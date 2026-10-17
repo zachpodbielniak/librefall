@@ -3,8 +3,8 @@
 #+categories: librefall game camera
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T16:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.2.0
 
 * Modes
 
@@ -12,7 +12,7 @@
 |--------------+--------------+--------------------------------------------------------+---------------------------|
 | free         | free         | its own point, flies with the look direction           | eye + forward             |
 | first person | first-person | player feet + eye height (1.7, or the motor's eye)     | eye + forward             |
-| third person | third-person | pivot - forward * =camera.distance= (spring arm, below) | the pivot                 |
+| third person | third-person | pivot - forward * the zoom's distance (=camera.distance= at first; spring arm, below) | the pivot                 |
 
 The pivot is the player's head shifted right by =camera.shoulder-offset= (third person only).  The start mode is =camera.mode= or =--camera=.
 
@@ -68,3 +68,16 @@ Drawing the player is the =third-person-body= feature, not the rig: see [[file:.
 - The view direction is offset by =sin(timer) * severity * (timer / start)= degrees along a unit axis (pitch share, yaw share) picked from a fixed xorshift sequence (presentation only; the gameplay random stream is untouched).
 - Severity: 50 degrees times the strength's share (low 25%, medium 50%, high 75%, very high 100%) times the damage factor.  DFU's factor is 1.5% per health point lost (clamped 0.015 .. 1); the rig only knows the fraction, so it uses 1.5% per percent of maximum health.
 - =lf_camera_rig_update()= advances the timer; =lf_camera_rig_get_target()= applies the offset in first person only.  =lf_camera_rig_get_look()= and the session's look (what the motor and melee use) never change.
+
+* Zoom into first person (M8, U8.4)
+
+The third-person arm's wanted length is libregnum's =LrgCameraZoom= ([[file:../../deps/libregnum/docs/modules/graphics/camera-zoom.org][camera-zoom.org]]), owned by the rig:
+
+- =lf_camera_rig_zoom(rig, notches)=: each mouse wheel notch moves the arm's target by =camera.zoom-step= (0.75) between =camera.zoom-min-distance= (1.5, the near end) and =camera.zoom-max-distance= (8, raised to =camera.distance= when that is farther); the arm eases there in =lf_camera_rig_update()= at =camera.zoom-speed= (10 per second, 0 jumps), so zooming is smooth from the farthest distance down.
+- Zooming in past the near end (a notch while the target is at the near end, or a fast spin that overshoots it by half a step) lets the arm reach the near end and then crosses into the eye: the mode becomes first person through =lf_camera_rig_set_mode()=, with =camera-mode-changed=.  A notch that only reaches the near end stops there, so the crossing is always one deliberate notch.
+- Zooming out of first person enters third person with the arm at its near end; further notches move it out.
+- The toggle key and scripts (=lf_camera_rig_set_mode()=, =lf.set_camera_mode=) and the zoom agree: entering first person remembers the distance, the toggle back returns to it.  =lf_camera_rig_set_distance()= jumps (0 enters first person) and becomes the distance the toggle returns to.  The free camera does not zoom.
+- Walls still shorten the arm that is used (the spring arm and its clearance above); the zoom is only the length wanted.
+
+The game window turns the wheel into zoom while =controls.camera-zoom-modifier= is held (=ctrl= by default; =alt=, =shift=, =none= for the wheel alone, =off=); the keys =camera-zoom-in= and =camera-zoom-out= (unbound by default) zoom one notch.  Who else wants the wheel first is in [[file:input.org][input.org]].  =lf.camera.*= drives it from scripts ([[file:../mods/scripting-api.org][scripting-api.org]]); =tests/test-camera-zoom.c= covers the states.
+

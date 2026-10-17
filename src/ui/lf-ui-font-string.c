@@ -21,6 +21,7 @@ struct _LfUiFontString {
 	LfUiJustify  justify;
 	gfloat       color[4];
 	gboolean     color_set;
+	gfloat       text_scale;   /* M8 (U8.4): 1 = the font's size */
 };
 
 G_DEFINE_FINAL_TYPE(LfUiFontString, lf_ui_font_string, LF_TYPE_UI_FRAME)
@@ -47,13 +48,15 @@ lf_ui_font_string_draw(
 	alpha = lf_ui_frame_get_effective_alpha(frame);
 	if (alpha <= 0.0f)
 		return;
+	lf_ui_skin_set_text_scale(skin, self->text_scale);
 	if (!self->color_set) {
 		lf_ui_skin_draw_text(skin, self->font, self->text, rect, self->justify, NULL);
-		return;
+	} else {
+		memcpy(rgba, self->color, sizeof(rgba));
+		rgba[3] *= alpha;
+		lf_ui_skin_draw_text(skin, self->font, self->text, rect, self->justify, rgba);
 	}
-	memcpy(rgba, self->color, sizeof(rgba));
-	rgba[3] *= alpha;
-	lf_ui_skin_draw_text(skin, self->font, self->text, rect, self->justify, rgba);
+	lf_ui_skin_set_text_scale(skin, 1.0f);
 }
 
 static void
@@ -81,6 +84,7 @@ lf_ui_font_string_init(LfUiFontString *self)
 	guint i;
 
 	self->justify = LF_UI_JUSTIFY_LEFT;
+	self->text_scale = 1.0f;
 	for (i = 0; i < 4; i++)
 		self->color[i] = 1.0f;
 }
@@ -103,7 +107,41 @@ lf_ui_font_string_measure(
 	skin = manager != NULL ? lf_ui_manager_get_skin(manager) : NULL;
 	if (skin == NULL)
 		return FALSE;
-	return lf_ui_skin_measure_text(skin, self->font, self->text, width, height);
+	{
+		gboolean ok;
+
+		lf_ui_skin_set_text_scale(skin, self->text_scale);
+		ok = lf_ui_skin_measure_text(skin, self->font, self->text, width, height);
+		lf_ui_skin_set_text_scale(skin, 1.0f);
+		return ok;
+	}
+}
+
+/*
+ * lf_ui_font_string_set_text_scale:
+ * Clamped like the skin's; the layout measures again.
+ */
+void
+lf_ui_font_string_set_text_scale(
+	LfUiFontString *self,
+	gfloat          scale
+){
+	g_return_if_fail(LF_IS_UI_FONT_STRING(self));
+
+	if (!(scale > 0.0f))
+		scale = 1.0f;
+	scale = CLAMP(scale, 0.25f, 4.0f);
+	if (scale == self->text_scale)
+		return;
+	self->text_scale = scale;
+	lf_ui_frame_invalidate_layout(LF_UI_FRAME(self));
+}
+
+gfloat
+lf_ui_font_string_get_text_scale(LfUiFontString *self)
+{
+	g_return_val_if_fail(LF_IS_UI_FONT_STRING(self), 1.0f);
+	return self->text_scale;
 }
 
 void

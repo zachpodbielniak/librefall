@@ -414,11 +414,9 @@ lf_action_bars_get_bar(
 gboolean
 lf_action_bars_get_enabled(LfActionBars *self)
 {
-	gboolean enabled;
-
 	g_return_val_if_fail(LF_IS_ACTION_BARS(self), FALSE);
-	g_object_get(self->config, "ui-action-bars", &enabled, NULL);
-	return enabled;
+	/* M8 (U8.4): ui.modern-hud turns the bars on too */
+	return lf_config_get_hud_piece(self->config, "ui-action-bars");
 }
 
 guint

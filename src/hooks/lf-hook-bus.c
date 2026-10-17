@@ -64,6 +64,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SPAWN_FLAT:
 	case LF_HOOK_DAMAGE:
 	case LF_HOOK_TOPIC_ASKED:
+	case LF_HOOK_WORLD_TOOLTIP:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -143,6 +144,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_GAME_COMPLETED:
 	case LF_HOOK_QUEST_TRACKED:
 	case LF_HOOK_MACRO_FINISHED:
+	case LF_HOOK_DAMAGE_APPLIED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

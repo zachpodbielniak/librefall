@@ -414,12 +414,17 @@ modern_draw_text(
 	/* M7 polish: text written into classic art keeps the art's FNT font
 	 * (the embedded classic skin draws it at this pass's scale) */
 	if (font_id != NULL && g_str_has_prefix(font_id, LF_UI_SKIN_ART_FONT_PREFIX)) {
+		/* M8: the classic skin draws with this skin's text scale */
+		lf_ui_skin_set_text_scale(LF_UI_SKIN(self->classic), lf_ui_skin_get_text_scale(skin));
 		lf_ui_skin_draw_text(LF_UI_SKIN(self->classic), font_id, text, rect, justify, color);
+		lf_ui_skin_set_text_scale(LF_UI_SKIN(self->classic), 1.0f);
 		return;
 	}
 	size = lf_ui_skin_modern_get_font_size(self, font_id);
 	if (size <= 0.0f)
 		return;
+	/* M8 (U8.4): a separate text size (lf_ui_skin_set_text_scale()) */
+	size *= lf_ui_skin_get_text_scale(skin);
 	font = draw_font(self);
 	if (font == NULL || !grl_font_is_valid(font))
 		return;
@@ -461,7 +466,7 @@ modern_draw_text(
 			grl_draw_text_ex(font, lines[i], &pos, screen_size,
 			                 screen_size * LF_UI_MODERN_SPACING_FACTOR, &fg);
 		}
-		y += size + LF_UI_SKIN_MODERN_LINE_SPACING;
+		y += size + LF_UI_SKIN_MODERN_LINE_SPACING * lf_ui_skin_get_text_scale(skin);
 	}
 }
 

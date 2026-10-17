@@ -124,6 +124,15 @@ config_bool(
 	return value;
 }
 
+/* M8 (U8.4): a HUD piece's option, or ui.modern-hud */
+static gboolean
+config_piece(
+	LfSession   *session,
+	const gchar *key
+){
+	return session != NULL && lf_config_get_hud_piece(lf_session_get_config(session), key);
+}
+
 static LfUiFrame *
 hud_part(
 	LfUiManager *ui,
@@ -171,7 +180,7 @@ on_herald(
 	if (state == NULL || text == NULL)
 		return;
 	session = (LfSession *)g_weak_ref_get(&state->session);
-	if (!config_bool(session, "ui-quest-herald"))
+	if (!config_piece(session, "ui-quest-herald"))
 		return;
 	/* a long backlog keeps only the latest few */
 	while (g_queue_get_length(state->heralds) >= 4)
@@ -204,6 +213,14 @@ update_herald(
 		return;
 	}
 	lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), state->herald_text);
+	{
+		gdouble text_scale = 1.0;
+
+		/* M8 (U8.4): the HUD's own text size */
+		if (lf_ui_manager_get_config(ui) != NULL)
+			g_object_get(lf_ui_manager_get_config(ui), "ui-hud-text-scale", &text_scale, NULL);
+		lf_ui_font_string_set_text_scale(LF_UI_FONT_STRING(frame), (gfloat)text_scale);
+	}
 	lf_ui_frame_set_alpha(frame, (gfloat)CLAMP(state->herald_left / HERALD_FADE, 0.0, 1.0));
 	set_shown(frame, TRUE);
 }
@@ -282,8 +299,15 @@ show_tracker(
 	gboolean       shown
 ){
 	LfUiFrame *root;
+	gdouble text_scale;
+	gfloat scale;
 	guint i;
 
+	/* M8 (U8.4): the HUD's own text size */
+	text_scale = 1.0;
+	if (lf_ui_manager_get_config(ui) != NULL)
+		g_object_get(lf_ui_manager_get_config(ui), "ui-hud-text-scale", &text_scale, NULL);
+	scale = (gfloat)text_scale;
 	root = hud_part(ui, "HudQuestTracker", LF_TYPE_UI_FRAME);
 	shown = shown && state->tracker_lines->len > 0;
 	set_shown(root, shown);
@@ -303,8 +327,11 @@ show_tracker(
 			continue;
 		}
 		text = (const gchar *)g_ptr_array_index(state->tracker_lines, i);
+		lf_ui_font_string_set_text_scale(LF_UI_FONT_STRING(line), scale);
+		lf_ui_win_place(line, 0.0f, TRACKER_LINE_H * scale * (gfloat)i, TRACKER_WIDTH - 4.0f,
+		                TRACKER_LINE_H * scale);
 		/* one line each: long ones are cut by the wrap's first line */
-		wrapped = lf_ui_win_wrap(w, text, TRACKER_WIDTH - 4.0f);
+		wrapped = lf_ui_win_wrap(w, text, (TRACKER_WIDTH - 4.0f) / scale);
 		if (wrapped != NULL && strchr(wrapped, '\n') != NULL)
 			*strchr(wrapped, '\n') = '\0';
 		lf_ui_font_string_set_text(LF_UI_FONT_STRING(line), wrapped != NULL ? wrapped : text);
@@ -320,7 +347,7 @@ show_tracker(
 		back = hud_part(ui, "HudQuestTrackerBack", LF_TYPE_UI_TEXTURE);
 		if (back != NULL)
 			lf_ui_frame_set_size(back, TRACKER_WIDTH,
-			                     TRACKER_LINE_H * (gfloat)state->tracker_lines->len + 4.0f);
+			                     TRACKER_LINE_H * scale * (gfloat)state->tracker_lines->len + 4.0f);
 	}
 }
 
@@ -354,7 +381,7 @@ update_beacon(
 	const gchar *arrow_text;
 
 	if (!allowed || w == NULL || !w->has_position || !state->view_valid ||
-	    !config_bool(session, "ui-quest-beacon") || w->step == LF_QUEST_WAYPOINT_STEP_AREA ||
+	    !config_piece(session, "ui-quest-beacon") || w->step == LF_QUEST_WAYPOINT_STEP_AREA ||
 	    w->step == LF_QUEST_WAYPOINT_STEP_HERE || w->step == LF_QUEST_WAYPOINT_STEP_NONE) {
 		hide_beacon(ui, state);
 		return;
@@ -681,12 +708,12 @@ lf_ui_guidance_update(
 	state->tracker_wait -= delta;
 	if (state->tracker_wait <= 0.0 || !state->tracker_shown) {
 		state->tracker_wait = TRACKER_PERIOD;
-		if (config_bool(session, "ui-quest-tracker") && free_view)
+		if (config_piece(session, "ui-quest-tracker") && free_view)
 			build_tracker(state, guidance);
 		else
 			g_ptr_array_set_size(state->tracker_lines, 0);
 	}
-	show_tracker(ui, win, state, free_view && config_bool(session, "ui-quest-tracker"));
+	show_tracker(ui, win, state, free_view && config_piece(session, "ui-quest-tracker"));
 
 	/* --- the waypoint: the beacon's label and the compass mark --- */
 	allowed = free_view && lf_quest_guidance_get_tier(guidance) != LF_QUEST_GUIDANCE_TIER_JOURNAL;

@@ -241,6 +241,33 @@ lf_ui_skin_measure_text(
 );
 
 /**
+ * lf_ui_skin_set_text_scale:
+ * @self: an #LfUiSkin
+ * @scale: the size factor of the text drawn and measured from now on
+ *   (1 for the font's own size; clamped to 0.25 .. 4)
+ *
+ * M8 (U8.4): a separate text size.  #LfUiFontString sets its own
+ * text scale around each of its draws and measurements (the HUD's pieces
+ * use `ui.hud-text-scale`); both built-in skins scale glyphs, advances
+ * and line heights by it, and lf_ui_skin_measure_text() reports scaled
+ * sizes.
+ */
+void
+lf_ui_skin_set_text_scale(
+	LfUiSkin *self,
+	gfloat    scale
+);
+
+/**
+ * lf_ui_skin_get_text_scale:
+ * @self: an #LfUiSkin
+ *
+ * Returns: the text scale in effect (1 by default)
+ */
+gfloat
+lf_ui_skin_get_text_scale(LfUiSkin *self);
+
+/**
  * lf_ui_skin_draw_fill:
  * @self: an #LfUiSkin
  * @rect: rectangle

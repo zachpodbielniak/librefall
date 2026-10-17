@@ -107,7 +107,8 @@ G_DECLARE_FINAL_TYPE(LfCameraRig, lf_camera_rig, LF, CAMERA_RIG, GObject)
  *
  * - %LF_CAMERA_MODE_FIRST_PERSON: eye at the player's eye height;
  * - %LF_CAMERA_MODE_THIRD_PERSON: orbiting behind the player at
- *   `camera.distance`, offset sideways by `camera.shoulder-offset`;
+ *   `camera.distance` (then the zoom's distance, lf_camera_rig_zoom()),
+ *   offset sideways by `camera.shoulder-offset`;
  * - %LF_CAMERA_MODE_FREE: a detached camera with its own position.
  *
  * Without a ground function the player keeps its height; with one,
@@ -409,6 +410,112 @@ lf_camera_rig_add_recoil(
 	gfloat          damage_fraction
 );
 
+/**
+ * lf_camera_rig_zoom:
+ * @self: an #LfCameraRig
+ * @notches: mouse wheel notches; positive zooms in (towards first
+ *   person), negative out
+ *
+ * M8 (U8.4): the third-person spring arm's zoom (libregnum's
+ * #LrgCameraZoom, `camera.zoom-*`).  Each notch moves the arm's target
+ * by `camera.zoom-step`; the arm eases there at `camera.zoom-speed` in
+ * lf_camera_rig_update().  Zooming in past the near end
+ * (`camera.zoom-min-distance`) lets the arm reach it and then crosses
+ * into first person; zooming out of first person enters third person
+ * with the arm at its near end.  Mode changes emit
+ * %LF_HOOK_CAMERA_MODE_CHANGED as lf_camera_rig_set_mode() does.  The
+ * free camera does not zoom.
+ *
+ * Returns: %TRUE when the zoom changed
+ */
+gboolean
+lf_camera_rig_zoom(
+	LfCameraRig *self,
+	gfloat       notches
+);
+
+/**
+ * lf_camera_rig_set_distance:
+ * @self: an #LfCameraRig
+ * @distance: the arm's length, engine units; 0 or less enters first
+ *   person
+ *
+ * Jumps the zoom (no easing): a positive distance enters third person
+ * at @distance within the zoom's limits and becomes the distance the
+ * first / third person toggle returns to.  The free camera ignores it.
+ */
+void
+lf_camera_rig_set_distance(
+	LfCameraRig *self,
+	gfloat       distance
+);
+
+/**
+ * lf_camera_rig_get_distance:
+ * @self: an #LfCameraRig
+ *
+ * The third-person arm's wanted length now (walls may shorten the arm
+ * that is used, see lf_camera_rig_get_clearance()).
+ *
+ * Returns: the length, 0 outside third person
+ */
+gfloat
+lf_camera_rig_get_distance(LfCameraRig *self);
+
+/**
+ * lf_camera_rig_get_zoom_target:
+ * @self: an #LfCameraRig
+ *
+ * Returns: the length the arm eases to, 0 outside third person
+ */
+gfloat
+lf_camera_rig_get_zoom_target(LfCameraRig *self);
+
+/**
+ * lf_camera_rig_is_zoom_crossing:
+ * @self: an #LfCameraRig
+ *
+ * Returns: %TRUE while the arm eases to its near end to cross into
+ *   first person
+ */
+gboolean
+lf_camera_rig_is_zoom_crossing(LfCameraRig *self);
+
+/**
+ * lf_camera_rig_set_zoom_limits:
+ * @self: an #LfCameraRig
+ * @min_distance: the arm's near end, where zooming in crosses into first
+ *   person (non-positive keeps it)
+ * @max_distance: its far end (non-positive keeps it)
+ * @step: distance per wheel notch (non-positive keeps it)
+ * @speed: easing rate per second, 0 jumps (negative keeps it)
+ *
+ * lf_camera_rig_new() takes them from `camera.zoom-min-distance`,
+ * `camera.zoom-max-distance`, `camera.zoom-step` and `camera.zoom-speed`.
+ */
+void
+lf_camera_rig_set_zoom_limits(
+	LfCameraRig *self,
+	gfloat       min_distance,
+	gfloat       max_distance,
+	gfloat       step,
+	gfloat       speed
+);
+
+/**
+ * lf_camera_rig_get_zoom_limits:
+ * @self: an #LfCameraRig
+ * @min_distance: (out) (optional): the near end
+ * @max_distance: (out) (optional): the far end
+ */
+void
+lf_camera_rig_get_zoom_limits(
+	LfCameraRig *self,
+	gfloat      *min_distance,
+	gfloat      *max_distance
+);
+
 G_END_DECLS
+
 
 #endif /* LF_CAMERA_RIG_H */

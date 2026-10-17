@@ -1141,6 +1141,33 @@ lf_entity_damage(
 	priv->health -= applied;
 	vitals_changed(self);
 	g_signal_emit(self, signals[SIGNAL_DAMAGED], 0, applied, source, attacker);
+
+	/* --- M8 (U8.4): what the hit did, for hit numbers and logs --- */
+	if (priv->hooks != NULL) {
+		g_autoptr(LfHookEvent) event = NULL;
+		gfloat at[3];
+
+		lf_entity_get_position(self, at);
+		event = lf_hook_event_new(LF_HOOK_DAMAGE_APPLIED);
+		lf_hook_event_set_int(event, "amount", (gint64)applied);
+		lf_hook_event_set_string(event, "source",
+		                         lf_enum_to_nick(LF_TYPE_DAMAGE_SOURCE, (gint)source));
+		lf_hook_event_set_int(event, "target-load-id", (gint64)priv->load_id);
+		lf_hook_event_set_string(event, "target-kind",
+		                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)priv->kind));
+		if (attacker != NULL)
+			lf_hook_event_set_int(event, "attacker-load-id",
+			                      (gint64)lf_entity_get_load_id(attacker));
+		lf_hook_event_set_int(event, "health", (gint64)priv->health);
+		lf_hook_event_set_int(event, "max-health", (gint64)lf_entity_get_max_health(self));
+		lf_hook_event_set_boolean(event, "fatal", priv->health <= 0);
+		lf_hook_event_set_double(event, "x", (gdouble)at[0]);
+		lf_hook_event_set_double(event, "y", (gdouble)at[1]);
+		lf_hook_event_set_double(event, "z", (gdouble)at[2]);
+		lf_hook_event_set_subject(event, self);
+		lf_hook_bus_emit(priv->hooks, event);
+	}
+
 	if (priv->health <= 0)
 		lf_entity_die(self, attacker);
 	return applied;

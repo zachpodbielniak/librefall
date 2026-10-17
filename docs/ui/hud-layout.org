@@ -1,0 +1,84 @@
+#+title: HUD layout
+#+description: Moving, locking, hiding and resetting every HUD piece: LfHudLayout over libregnum's LrgHudLayout, how the older pieces are moved, the layout editor window and the account's hud-layout.yaml
+#+authors: Zach Podbielniak
+#+categories: librefall ui hud m8
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player arranges the HUD: every piece can be moved, locked in place, hidden and reset, in the layout editor (=hud-layout=, End) or from scripts; the arrangement is the account's and kept in a small YAML file.  The pieces themselves are [[file:hud-pieces.org][hud-pieces.org]].
+
+* The pieces
+
+| Id | Label | Frame | Placed by |
+|----+-------+-------+-----------|
+| =compass= | Compass | =HudCompass= | its module ([[file:hud.org][hud.org]]) |
+| =vitals= | Vitals | =HudVitals= | its module |
+| =messages= | Messages | =HudMessages= | its module |
+| =mode-icon= | Mode icon | =HudModeIcon= | its module ([[file:hud-extras.org][hud-extras.org]]) |
+| =quest-tracker= | Quest tracker | =HudQuestTracker= | its module ([[file:../quests/quest-log.org][quests/quest-log.org]]) |
+| =quest-herald= | Herald | =HudQuestHerald= | its module |
+| =action-bars= | Action bars | =HudActionBars= | its module ([[file:action-bars.org][action-bars.org]]) |
+| =world-tooltip= | Tooltip | =HudWorldTooltip= | the layout: centre, 32 below |
+| =quick-loot= | Quick loot | =HudQuickLoot= | the layout: centre, 100 right, 8 up |
+| =target-frame= | Target | =HudTargetFrame= | the layout: top, 30 down |
+| =pickup-feed= | Pickups | =HudPickupFeed= | the layout: bottom right, 4 in, 34 up |
+| =mode-wheel= | Mode wheel | =HudModeWheel= | the layout: centre |
+
+Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (placed by the layout).
+
+* The model
+
+=LfHudLayout= (=hud/lf-hud-layout.h=, held by the session's =LfHud=) wraps libregnum's =LrgHudLayout= ([[file:../../deps/libregnum/docs/modules/hud/index.org][docs/modules/hud]]): per piece the game's default placement (an =LrgHudAnchor= of the canvas and an offset from it) and the player's placement, lock and hidden flag on top.
+
+- =lf_hud_layout_set_position()=, =lf_hud_layout_move_by()= and =lf_hud_layout_place_rect()= (a drag: the anchor becomes the canvas third the piece's centre lies in, so a piece dragged to the bottom right keeps its distance from that corner on any screen) place a piece; a locked piece refuses all three.
+- =lf_hud_layout_set_hidden()= hides a piece whatever its module shows; =lf_hud_layout_reset()= drops the placement, the lock and the hidden flag of one piece or (=NULL=) all.
+- Pieces their module places learn their default from where the module put them (=lf_hud_layout_learn_default()=, every frame, not saved), so their default is always the classic place.
+
+* Moving the pieces on the screen
+
+=lf_ui_hud_pieces_update()= applies the layout last in every UI update, after the modules' own updates:
+
+- a piece the layout places gets its anchor and offset (=lf_ui_frame_set_point()= on the canvas);
+- a piece its module places is moved by the difference between the player's placement and where the module put it: its own anchors are saved once and set again shifted (the compass, the vitals, the tracker ...), the action bars through =lf_ui_action_bars_set_offset()= (they anchor their rows every frame, so the offset is applied there; their rectangle is the union of the bars shown, =lf_ui_action_bars_get_bounds()=); without a placement the saved anchors come back;
+- a hidden piece is hidden after its module showed it.
+
+=lf_ui_hud_pieces_get_piece_rect()= keeps every piece's rectangle (where it is, or would be when shown) for the editor.  A piece its module never laid out (a quest tracker that never had a quest) has none yet and no box.
+
+* The layout editor
+
+=LF_UI_WINDOW_KIND_HUD_LAYOUT= (=hud-layout=, End; =lf-ui-hud-layout-window.h=): a lightly dimmed screen with one box per piece at its rectangle and a toolbar at the top.
+
+| Does | How |
+|------+-----|
+| select a piece | click its box |
+| move it | drag its box and let go (=lf_ui_hud_layout_window_drag()= for scripts); the arrow keys nudge the selection a unit |
+| lock / unlock | Lock (locked boxes are red and do not move) |
+| hide / show | Hide (hidden boxes are grey; the piece stays hidden in play) |
+| reset | Reset (the selection), Reset all |
+| text size | Text - and Text + (=ui.hud-text-scale= by =LF_UI_HUD_LAYOUT_WINDOW_TEXT_STEP=, 0.25) |
+| close | Done, Escape or End |
+
+The selection is gold, the status line shows the text size.  The toolbar sits at the top, or at the bottom while the selected piece is in the upper half of the screen, so it never covers the piece being placed.  While the editor is open the pieces hide like behind any window; the boxes show where they are.
+
+* The file
+
+The account's layout is =$XDG_CONFIG_HOME/librefall/hud-layout.yaml= (=LF_HUD_LAYOUT_FILE_NAME=), read when the session's HUD is attached and written after every change the player makes:
+
+#+begin_src yaml
+version: 1
+pieces:
+  compass:
+    anchor: top-left
+    x: 4
+    y: 4
+    locked: true
+  mode-icon:
+    hidden: true
+#+end_src
+
+Only pieces with a state are written.  A missing file is the default layout; a bad file (unknown keys or anchors, non-numbers) is refused with =LF_ERROR_INVALID_DATA=, a newer =version= with =LF_ERROR_INCOMPATIBLE=, and the default layout is used with a warning.  It is not part of the save games.  Profiles (U8.6) will keep a layout per profile.
+
+* Tests
+
+=tests/test-hud.c= (=/hud/layout=: pieces, learnt defaults, placements written at once, another layout reading the file, resets, refused files), =tests/test-ui-hud-pieces.c= (=/ui-hud-pieces/layout-moves=: a placed piece, the compass moved without drift and back, hidden, the action bars as one; =/ui-hud-pieces/editor=: boxes, select, lock, drag, hide, reset, text size, Done), libregnum's =tests/test-hud.c=.

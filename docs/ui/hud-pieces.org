@@ -1,0 +1,103 @@
+#+title: HUD pieces
+#+description: The modern HUD pieces of M8: world tooltips, the quick-loot plaque, the foe target frame, the pickup feed, hit numbers, the damage flash, the interaction mode wheel, the HUD text size and the modern HUD preset
+#+authors: Zach Podbielniak
+#+categories: librefall ui hud m8
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  Pieces of a modern HUD beside the classic one ([[file:hud.org][hud.org]]): every one is off by default (a plain run stays the base game), each has its own =ui.*= option, and =ui.modern-hud= turns them all on at once.  Where they sit is the HUD layout ([[file:hud-layout.org][hud-layout.org]]); the camera zoom of the same unit is in [[file:../game/camera.org][game/camera.org]].
+
+* Model and presentation
+
+The models live on the session and work headless (play scripts, addons, servers later); the UI only draws them.
+
+| Type | Header | Kind | Role |
+|------+--------+------+------|
+| =LfHud= | =hud/lf-hud.h= | final GObject, object data of the session (=lf_hud_attach()=) | owns the models below and the layout, follows the crosshair every tick, listens to the damage and pickup hooks |
+| =LfWorldTooltip= | =hud/lf-world-tooltip.h= | boxed record, =lf_world_tooltip_resolve()= | what the crosshair rests on, named |
+| =LfQuickLoot= | =hud/lf-quick-loot.h= | final GObject, signal =changed= | the plaque's container, selection and taking |
+| =LfTargetFrame= | =hud/lf-target-frame.h= | final GObject, signal =changed= | which foe the target frame shows |
+| =LfPickupFeed= | =hud/lf-pickup-feed.h= | final GObject over libregnum's =LrgFeed= | items and gold taken |
+| =LfHitNumbers= | =hud/lf-hit-numbers.h= | final GObject over libregnum's =LrgFloatingText= | damage numbers, the damage flash |
+| =LfInteractionWheel= | =hud/lf-interaction-wheel.h= | final GObject over libregnum's =LrgRadialMenu= | the activation modes as a wheel |
+| =LfHudLayout= | =hud/lf-hud-layout.h= | final GObject over libregnum's =LrgHudLayout= | [[file:hud-layout.org][hud-layout.org]] |
+| HUD frames | =ui/windows/hud/lf-ui-hud-pieces.h= | frame tree =HudPieces= | the pieces on the screen, the layout applied to every piece |
+
+The generic parts are libregnum's HUD module ([[file:../../deps/libregnum/docs/modules/hud/index.org][docs/modules/hud]]): layouts and their file, floating combat text, radial menus and feeds.
+
+** Every tick
+
+=LfHud= runs on =post-update= (late).  =lf_hud_update()= ages the hit numbers, the flash and the feed and, while =ui.world-tooltips=, =ui.quick-loot= or =ui.target-frame= is on, looks along =lf_session_get_player_ray()= (the ray =lf_session_activate()= casts, so the tooltip names what activating would reach): the tooltip, then the plaque's container (a body or pile the tooltip names while it is in reach), then the target frame's foe.  A change of space, a load and a new game clear everything; nothing is saved with the character.
+
+* World tooltips
+
+The behaviour of jefetienne's World Tooltips mod for Daggerfall Unity (MIT), re-derived from its description: no code is ported ([[file:../licenses.org][licenses.org]]).  Looking at something shows its name below the crosshair, the activate key with what activating does in the current mode, and a detail line.
+
+=lf_world_tooltip_resolve()= takes the nearest within =LF_WORLD_TOOLTIP_DISTANCE= (8 units) of:
+
+| Kind (=LfWorldTooltipKind=) | From | Title | Action (grab / talk; steal; info) | Detail |
+|------+------+-------+--------+--------|
+| =loot= | =lf_loot_system_pick()=: a treasure pile, dropped items, shelves, a container | the container's name, else "Treasure", "Dropped items", "Shelves", "Container" | Search; Search; Examine | "3 items", "1 item", "Empty" |
+| =corpse= | a body (container of kind corpse) | the foe's name ("Rat"), else "Body" | Search; Search; Examine | the items |
+| =person= | =lf_npc_manager_pick()= | the person's name, else "Guard" or "Townsperson" | Talk; Pickpocket; Examine | "Guard" for the watch |
+| =enemy= | =lf_entity_manager_raycast()= (living monsters and class enemies) | the foe's name | none | "Level 4" |
+| =door= | an action door (=lf_activation_probe()=) | "Door" | Open / Close, Try when locked; Pick the lock; Examine | "Locked" |
+| =building= | a building's door outside | its name from the building directory ("The Rusty Relic", "Residence") | Enter, nothing when shut; Pick the lock; Examine | "Closed" (=lf_building_directory_is_door_locked()=) |
+| =exit= | a static door inside a dungeon or building | "Exit" | Leave; Leave; Examine | |
+| =entrance= | a dungeon's entrance outside | the location's name | Enter; Enter; Examine | "Dungeon" |
+| =action= | a lever or other action object | "Mechanism" | Use; Use; Examine | |
+| =ladder= | a ladder | "Ladder" | Climb; Climb; Examine | |
+
+A candidate counts only when no wall is nearer along the ray.  =in_reach= says whether activating would reach it (the tooltip greys the action line otherwise).  The texts are librefall's own.
+
+** The world-tooltip hook
+
+When the tooltip changes (another target, other texts), =LfHud= runs =world-tooltip= (transform) with =kind=, =title=, =action=, =detail=, =load-id=, =distance=, =in-reach=, =mode=; handlers may rewrite =title=, =action= and =detail= (an empty string drops the line) or set =hide= to show nothing.  The same target does not run the hook again ([[file:../hooks/reference.org][hooks/reference.org]]).
+
+* The quick-loot plaque
+
+=ui.quick-loot=: looking at a body, a treasure pile or dropped items within reach (not shop shelves or a house's containers, whose loot window keeps the crime rules) lists its items on a plaque right of the crosshair, =LF_QUICK_LOOT_ROWS= (6) at a time around the selection, gold as "35 Gold Pieces", stacks with their count ("Arrow (20)").
+
+| Input | Does |
+|-------+------|
+| =quick-loot-take= (Y) | takes the selected item (=lf_loot_system_take()=, so =item-picked-up= runs and gold goes to the purse); the next item moves into the row |
+| =quick-loot-take-all= (P) | takes everything (=lf_loot_system_take_all()=) |
+| =quick-loot-next= (PageDown), =quick-loot-previous= (PageUp), the mouse wheel without a modifier | cycles through the stack, wrapping |
+| =activate= (E) | unchanged: opens the loot window |
+
+An emptied container is no longer shown.  The keys act only while the plaque shows.
+
+* The foe target frame
+
+=ui.target-frame=: a frame at the top with the foe's name, level and a health bar.  =LfTargetFrame='s rules: a living foe under the crosshair is the target at once; when the crosshair leaves it, a foe the player hit stays =LF_TARGET_FRAME_HIT_SECONDS= (8 s, every hit restarts it), a foe only looked at =LF_TARGET_FRAME_LOOK_SECONDS= (1 s); a hit (=damage-applied= with the player as attacker) on another foe while looking at none makes that one the target; a target that died stays =LF_TARGET_FRAME_DEAD_SECONDS= (1.5 s) with an empty bar.  Foes are held weakly.
+
+* The pickup feed
+
+=ui.pickup-feed=: what the player takes (=item-picked-up=: the quick loot, the loot window, scripts) scrolls in at the bottom right, newest at the bottom, for =LF_PICKUP_FEED_SECONDS= (4 s), fading over the last second; =LF_PICKUP_FEED_ROWS= (6) rows.  Gold is summed in one row ("+ 47 gold"), more of the same item adds to its row ("+ Arrow x 30") while it shows.
+
+* Hit numbers and the damage flash
+
+=ui.hit-numbers=: damage the player deals (=damage-applied= with the player as attacker; the amount actually taken) rises from the foe's head (=LF_HIT_NUMBERS_HEAD_HEIGHT=, 1.6 units above its feet): gold, a killing blow orange and larger, with a short pop, an ease-out rise and a fade over =LF_HIT_NUMBERS_LIFETIME= (1.1 s); quick hits on one foe stack above each other.  At most =LF_HIT_NUMBERS_MAX= (16).  The game window projects them with its camera (=lf_ui_hud_pieces_set_view()=, libregnum's waypoint projection); numbers behind the viewer or off screen are not drawn.
+
+=ui.damage-flash=: damage the player takes flashes the screen's four edges red, three strips each so the red shades inwards; a quarter strength for the lightest hit up to full for a fifth of the health or more, fading over =LF_HIT_NUMBERS_FLASH_SECONDS= (0.6 s); a weaker hit never dims a stronger flash.  God mode applies no damage and so no flash.  It is apart from the near-death warning (=enhancements.near-death-warning=, [[file:hud-extras.org][hud-extras.org]]).
+
+* The interaction mode wheel
+
+=ui.mode-wheel=: holding =interaction-wheel= (Tab) opens a wheel of Daggerfall's activation modes in their order clockwise from the top: steal, grab, info, talk, with the current mode selected.  While it is open the mouse moves its pointer instead of the view (=lf_game_mouse_look_m8()=), the wheel steps it; letting the key go sets the mode pointed at (=lf_activation_set_mode()=) and posts "Talk mode." on the message line.  The four mode keys (F1 .. F4) keep working.  The mode icon of the large HUD and =ui.interaction-mode-icon= show the result as before.
+
+* The HUD text size
+
+=ui.hud-text-scale= (0.5 .. 3, default 1) sizes the text of the HUD's pieces apart from =ui.scale=: the message line, the quest tracker and herald, and every piece above.  Font strings carry a text scale (=lf_ui_font_string_set_text_scale()=) that both skins honour for drawing and measuring (=lf_ui_skin_set_text_scale()=, [[file:skins.org][skins.org]]); the pieces' rows space themselves by it.  The layout editor's Text buttons change it in steps of a quarter.
+
+* The modern HUD preset
+
+=ui.modern-hud= shows every piece of M8 whatever their own options say: =ui.quest-tracker=, =ui.quest-beacon=, =ui.quest-herald=, =ui.action-bars=, =ui.world-tooltips=, =ui.quick-loot=, =ui.target-frame=, =ui.pickup-feed=, =ui.hit-numbers=, =ui.damage-flash=, =ui.mode-wheel= (=lf_config_get_hud_piece()=, =lf_config_get_modern_hud_pieces()=).  Switching it off goes back to the pieces' own options.
+
+* Frames
+
+=HudPieces= (stratum low, no clicks) holds =HudDamageFlash= (=HudDamageFlashTop0= .. =Right2=), =HudWorldTooltip= (=...Back=, =...Title=, =...Action=, =...Detail=), =HudQuickLoot= (=...Back=, =...Select=, =...Title=, =...Row0= .. =...Row5=, =...Hint=), =HudTargetFrame= (=...Back=, =...Name=, =...BarBack=, =...Bar=), =HudPickupFeed= (=...Row0= .. =...Row5=), =HudHitNumbers= (=HudHitNumber0= .. =HudHitNumber15=) and =HudModeWheel= (stratum high: =...Title=, =...Item0= .. =...Item3= with =...Text=).  Pieces hide while a built-in window is open; addons may hide or replace them by name ([[file:addons.org][addons.org]]).
+
+* Scripts and tests
+
+=lf.hud.*= reads and drives everything here ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  =tests/test-hud.c= (models over the synthetic world: tooltips of piles, bodies, people, foes, doors, levers and exits, modes, the hook; plaque cycling and taking; target selection; the feed; numbers, the flash and =damage-applied=; the wheel; the layout file; the preset), =tests/test-ui-hud-pieces.c= (the frames, the text size, windows, the layout on screen, the editor), =tests/window/m8-hud.lua= and =m8-hud-modern.lua= (screenshots of every piece in both skins).

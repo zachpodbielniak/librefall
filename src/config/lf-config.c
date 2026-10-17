@@ -49,6 +49,10 @@ enum {
 	PROP_CAMERA_SHOULDER_OFFSET,
 	PROP_CAMERA_MOUSE_SENSITIVITY,
 	PROP_CAMERA_INVERT_Y,
+	PROP_CAMERA_ZOOM_MIN_DISTANCE,
+	PROP_CAMERA_ZOOM_MAX_DISTANCE,
+	PROP_CAMERA_ZOOM_STEP,
+	PROP_CAMERA_ZOOM_SPEED,
 
 	/* controls: */
 	PROP_CONTROLS_HEAD_BOBBING,
@@ -66,6 +70,7 @@ enum {
 	PROP_CONTROLS_JOYSTICK_LOOK_SENSITIVITY,
 	PROP_CONTROLS_JOYSTICK_CURSOR_SENSITIVITY,
 	PROP_CONTROLS_JOYSTICK_MOVEMENT_THRESHOLD,
+	PROP_CONTROLS_CAMERA_ZOOM_MODIFIER,
 
 	/* world: */
 	PROP_WORLD_START_LOCATION,
@@ -128,6 +133,15 @@ enum {
 	PROP_UI_ACTION_BAR_COUNT,
 	PROP_UI_ACTION_BAR_SHOWN,
 	PROP_UI_ACTION_BAR_PAGES,
+	PROP_UI_MODERN_HUD,
+	PROP_UI_WORLD_TOOLTIPS,
+	PROP_UI_QUICK_LOOT,
+	PROP_UI_TARGET_FRAME,
+	PROP_UI_PICKUP_FEED,
+	PROP_UI_HIT_NUMBERS,
+	PROP_UI_DAMAGE_FLASH,
+	PROP_UI_MODE_WHEEL,
+	PROP_UI_HUD_TEXT_SCALE,
 
 	/* enhancements: */
 	PROP_ENHANCEMENTS_ENEMY_INFIGHTING,
@@ -279,7 +293,17 @@ static const DefaultBinding default_bindings[] = {
 	{ "action-bar-1-11",    { "Minus", NULL } },
 	{ "action-bar-1-12",    { "Equal", NULL } },
 	{ "action-bar-page-next",     { "RightBracket", NULL } },
-	{ "action-bar-page-previous", { "LeftBracket", NULL } }
+	{ "action-bar-page-previous", { "LeftBracket", NULL } },
+	/* M8 (U8.4): the quick-loot plaque, the mode wheel and the HUD
+	 * layout editor; the HUD's keys act only with their pieces on (the
+	 * camera-zoom-in / -out keys start unbound: the wheel zooms with
+	 * controls.camera-zoom-modifier) */
+	{ "quick-loot-take",          { "Y", NULL } },
+	{ "quick-loot-take-all",      { "P", NULL } },
+	{ "quick-loot-next",          { "PageDown", NULL } },
+	{ "quick-loot-previous",      { "PageUp", NULL } },
+	{ "interaction-wheel",        { "Tab", NULL } },
+	{ "hud-layout",               { "End", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -879,6 +903,45 @@ lf_config_class_init(LfConfigClass *klass)
 		"Invert vertical mouse look", FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:camera-zoom-min-distance:
+	 *
+	 * The near end of the third-person zoom.
+	 */
+	properties[PROP_CAMERA_ZOOM_MIN_DISTANCE] = g_param_spec_double("camera-zoom-min-distance", NULL,
+		"Nearest third-person camera distance of the mouse wheel zoom; zooming in past it "
+		"crosses into first person (M8)",
+		0.5, 10.0, 1.5, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-zoom-max-distance:
+	 *
+	 * The far end of the third-person zoom.
+	 */
+	properties[PROP_CAMERA_ZOOM_MAX_DISTANCE] = g_param_spec_double("camera-zoom-max-distance", NULL,
+		"Farthest third-person camera distance of the mouse wheel zoom (raised to camera.distance "
+		"when that is farther; M8)",
+		1.0, 30.0, 8.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-zoom-step:
+	 *
+	 * Distance per wheel notch.
+	 */
+	properties[PROP_CAMERA_ZOOM_STEP] = g_param_spec_double("camera-zoom-step", NULL,
+		"How far one notch of the mouse wheel moves the third-person camera (M8)",
+		0.05, 5.0, 0.75, RW_FLAGS);
+
+	/**
+	 * LfConfig:camera-zoom-speed:
+	 *
+	 * How fast the camera eases to the zoom.
+	 */
+	properties[PROP_CAMERA_ZOOM_SPEED] = g_param_spec_double("camera-zoom-speed", NULL,
+		"How fast the third-person camera eases to the zoomed distance, per second (0 jumps; "
+		"M8)",
+		0.0, 60.0, 10.0, RW_FLAGS);
+
+	/**
 	 * LfConfig:controls-head-bobbing:
 	 *
 	 * Bob the first-person view while walking.
@@ -1025,6 +1088,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking "
 		"speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7)",
 		0.1, 1.0, 0.9, RW_FLAGS);
+
+	/**
+	 * LfConfig:controls-camera-zoom-modifier:
+	 *
+	 * The key that makes the mouse wheel zoom the camera.
+	 */
+	properties[PROP_CONTROLS_CAMERA_ZOOM_MODIFIER] = g_param_spec_enum("controls-camera-zoom-modifier", NULL,
+		"The key held with the mouse wheel to zoom the camera from the farthest third-person "
+		"distance into first person: ctrl, alt, shift, none (the wheel alone) or off (M8)",
+		LF_TYPE_ZOOM_MODIFIER, LF_ZOOM_MODIFIER_CTRL, RW_FLAGS);
 
 	/**
 	 * LfConfig:world-start-location:
@@ -1529,6 +1602,98 @@ lf_config_class_init(LfConfigClass *klass)
 		"Pages of the first action bar (1 to 6), turned with the action-bar-page-next and "
 		"action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8)",
 		1, 6, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-modern-hud:
+	 *
+	 * Every modern HUD piece at once.
+	 */
+	properties[PROP_UI_MODERN_HUD] = g_param_spec_boolean("ui-modern-hud", NULL,
+		"The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, "
+		"action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, "
+		"damage flash, mode wheel) whatever their own options say (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-world-tooltips:
+	 *
+	 * Names of what the crosshair rests on.
+	 */
+	properties[PROP_UI_WORLD_TOOLTIPS] = g_param_spec_boolean("ui-world-tooltips", NULL,
+		"Show the name of what the crosshair rests on (people, foes, doors, buildings, loot) and "
+		"what activating it does, below the crosshair (re-derived from the World Tooltips mod; "
+		"M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-quick-loot:
+	 *
+	 * Loot from a plaque without the loot window.
+	 */
+	properties[PROP_UI_QUICK_LOOT] = g_param_spec_boolean("ui-quick-loot", NULL,
+		"Looking at a treasure pile or a body within reach shows a plaque listing its items: "
+		"quick-loot-take (Y) takes the selected one, quick-loot-take-all (P) everything, the mouse "
+		"wheel and quick-loot-next / -previous cycle (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-target-frame:
+	 *
+	 * The foe's name and health.
+	 */
+	properties[PROP_UI_TARGET_FRAME] = g_param_spec_boolean("ui-target-frame", NULL,
+		"A frame at the top of the screen with the name and health of the foe the player looks "
+		"at or hit last (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-pickup-feed:
+	 *
+	 * Items and gold taken, in a corner.
+	 */
+	properties[PROP_UI_PICKUP_FEED] = g_param_spec_boolean("ui-pickup-feed", NULL,
+		"List the items and gold the player takes in a corner of the screen for a few seconds "
+		"(M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-hit-numbers:
+	 *
+	 * Floating damage numbers.
+	 */
+	properties[PROP_UI_HIT_NUMBERS] = g_param_spec_boolean("ui-hit-numbers", NULL,
+		"Damage the player deals floats up from the foe as numbers (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-damage-flash:
+	 *
+	 * A red flash at the screen's edges when hit.
+	 */
+	properties[PROP_UI_DAMAGE_FLASH] = g_param_spec_boolean("ui-damage-flash", NULL,
+		"The edges of the screen flash red when the player is hurt, stronger for heavier hits "
+		"(M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-mode-wheel:
+	 *
+	 * The interaction mode wheel.
+	 */
+	properties[PROP_UI_MODE_WHEEL] = g_param_spec_boolean("ui-mode-wheel", NULL,
+		"Holding the interaction-wheel key shows a wheel of the steal, grab, info and talk "
+		"modes; point at one and let go to choose it (M8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-hud-text-scale:
+	 *
+	 * The size of the HUD's text.
+	 */
+	properties[PROP_UI_HUD_TEXT_SCALE] = g_param_spec_double("ui-hud-text-scale", NULL,
+		"Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, "
+		"hit numbers), apart from ui.scale (M8)",
+		0.5, 3.0, 1.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:enhancements-enemy-infighting:
@@ -2793,6 +2958,46 @@ lf_config_get_camera_mode(LfConfig *self)
 {
 	g_return_val_if_fail(LF_IS_CONFIG(self), LF_CAMERA_MODE_FIRST_PERSON);
 	return (LfCameraMode)g_value_get_enum(&self->values[PROP_CAMERA_MODE]);
+}
+
+/* the HUD pieces ui.modern-hud turns on (M8) */
+static const gchar * const modern_hud_pieces[] = {
+	"ui-quest-tracker", "ui-quest-beacon", "ui-quest-herald", "ui-action-bars",
+	"ui-world-tooltips", "ui-quick-loot", "ui-target-frame", "ui-pickup-feed",
+	"ui-hit-numbers", "ui-damage-flash", "ui-mode-wheel", NULL
+};
+
+/*
+ * lf_config_get_hud_piece:
+ * The piece's own boolean, or TRUE under ui.modern-hud for the pieces of
+ * the preset; FALSE for a name that is no boolean property.
+ */
+gboolean
+lf_config_get_hud_piece(
+	LfConfig    *self,
+	const gchar *key
+){
+	GParamSpec *pspec;
+	gboolean value;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+	g_return_val_if_fail(key != NULL, FALSE);
+
+	pspec = g_object_class_find_property(G_OBJECT_GET_CLASS(self), key);
+	if (pspec == NULL || G_PARAM_SPEC_VALUE_TYPE(pspec) != G_TYPE_BOOLEAN)
+		return FALSE;
+	value = FALSE;
+	g_object_get(self, key, &value, NULL);
+	if (value)
+		return TRUE;
+	return g_strv_contains(modern_hud_pieces, key) &&
+	       g_value_get_boolean(&self->values[PROP_UI_MODERN_HUD]);
+}
+
+const gchar * const *
+lf_config_get_modern_hud_pieces(void)
+{
+	return modern_hud_pieces;
 }
 
 void

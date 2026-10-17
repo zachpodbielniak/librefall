@@ -21,6 +21,8 @@ The classic HUD, drawn from your data's art on a 320x200 canvas scaled to the wi
 
 =ui.skin: modern= replaces the classic art with libregnum's theme for windows that support it.  The pause menu's "full screen" box hides the HUD.
 
+A modern HUD is there for the asking (M8, all off by default; =ui.modern-hud: true= turns every piece on, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]): names under the crosshair of what you look at and what activating does (=ui.world-tooltips=), a plaque listing a pile's or body's items so you can take one (Y) or all (P) without the loot window (=ui.quick-loot=), the foe's name and health at the top (=ui.target-frame=), what you picked up at the bottom right (=ui.pickup-feed=), damage numbers rising from foes (=ui.hit-numbers=), a red flash at the screen's edges when you are hurt (=ui.damage-flash=) and a wheel of the activation modes on Tab (=ui.mode-wheel=).  The HUD layout editor (End) moves, locks, hides and resets every HUD piece, the classic ones too, and sets the HUD's own text size (=ui.hud-text-scale=); the layout is kept for every character in =hud-layout.yaml= of the configuration directory ([[file:../ui/hud-layout.org][ui/hud-layout.org]]).  Ctrl and the mouse wheel zoom the camera from far behind you into first person and back.
+
 * Windows
 
 | Window | Key | What |
@@ -31,6 +33,7 @@ The classic HUD, drawn from your data's art on a 320x200 canvas scaled to the wi
 | use magic item | U | items with "cast when used" enchantments |
 | quest journal | L | active quests' notes, finished quests, the message log |
 | quest log | J | quests by region, objectives, tracking, abandon and reclaim, search (M8) |
+| HUD layout | End | move, lock, hide and reset the HUD's pieces; the HUD text size (M8) |
 | automap | M | the 3D map of the dungeon or interior you are in (what you have seen), or the town map outside |
 | travel map | V | the world map: regions, discovered locations, fast travel |
 | rest | R | rest for hours, rest until healed, loiter |

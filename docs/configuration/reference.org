@@ -26,6 +26,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
 | =camera.mouse-sensitivity= | number | =0.14999999999999999= | 0.01 .. 5 | Mouse look sensitivity in degrees per pixel |
 | =camera.invert-y= | boolean | =false= |  | Invert vertical mouse look |
+| =camera.zoom-min-distance= | number | =1.5= | 0.5 .. 10 | Nearest third-person camera distance of the mouse wheel zoom; zooming in past it crosses into first person (M8) |
+| =camera.zoom-max-distance= | number | =8= | 1 .. 30 | Farthest third-person camera distance of the mouse wheel zoom (raised to camera.distance when that is farther; M8) |
+| =camera.zoom-step= | number | =0.75= | 0.05 .. 5 | How far one notch of the mouse wheel moves the third-person camera (M8) |
+| =camera.zoom-speed= | number | =10= | 0 .. 60 | How fast the third-person camera eases to the zoomed distance, per second (0 jumps; M8) |
 | =controls.head-bobbing= | boolean | =true= |  | Bob the first-person view while walking |
 | =controls.toggle-sneak= | boolean | =false= |  | The sneak key toggles sneaking instead of being held |
 | =controls.handedness= | enum | =right= | right, left, by-hand, dual-wield | First-person weapon hand: right (classic), left, by-hand or dual-wield |
@@ -41,6 +45,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =controls.joystick-look-sensitivity= | number | =1= | 0.1 .. 4 | Scale of the gamepad's right stick look, 120 degrees per second at full lean times this (Daggerfall Unity JoystickLookSensitivity; M7) |
 | =controls.joystick-cursor-sensitivity= | number | =1= | 0.1 .. 5 | Scale of the pointer the gamepad's left stick moves while a window is open, 600 pixels per second at full lean times this; PadA clicks (Daggerfall Unity JoystickCursorSensitivity; M7) |
 | =controls.joystick-movement-threshold= | number | =0.90000000000000002= | 0.1 .. 1 | How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7) |
+| =controls.camera-zoom-modifier= | enum | =ctrl= | off, ctrl, alt, shift, none | The key held with the mouse wheel to zoom the camera from the farthest third-person distance into first person: ctrl, alt, shift, none (the wheel alone) or off (M8) |
 | =world.start-location= | string | ="Daggerfall"= |  | Location to start at (e.g. "Daggerfall", "Privateer's Hold") |
 | =world.start-region= | string | =null= |  | Region used to disambiguate the start location (null: any) |
 | =world.view-distance= | integer | =2= | 1 .. 10 | Streamed terrain radius around the player in world map pixels |
@@ -93,6 +98,15 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.action-bar-count= | integer | =2= | 1 .. 6 | How many action bars are in use (1 to 6); the keys of a bar in use work even while it is not shown (M8) |
 | =ui.action-bar-shown= | string | ="1,2"= |  | The action bars shown on the HUD, a comma-separated list of bar numbers such as "1,2" (bars beyond ui.action-bar-count never show; M8) |
 | =ui.action-bar-pages= | integer | =2= | 1 .. 6 | Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) |
+| =ui.modern-hud= | boolean | =false= |  | The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel) whatever their own options say (M8) |
+| =ui.world-tooltips= | boolean | =false= |  | Show the name of what the crosshair rests on (people, foes, doors, buildings, loot) and what activating it does, below the crosshair (re-derived from the World Tooltips mod; M8) |
+| =ui.quick-loot= | boolean | =false= |  | Looking at a treasure pile or a body within reach shows a plaque listing its items: quick-loot-take (Y) takes the selected one, quick-loot-take-all (P) everything, the mouse wheel and quick-loot-next / -previous cycle (M8) |
+| =ui.target-frame= | boolean | =false= |  | A frame at the top of the screen with the name and health of the foe the player looks at or hit last (M8) |
+| =ui.pickup-feed= | boolean | =false= |  | List the items and gold the player takes in a corner of the screen for a few seconds (M8) |
+| =ui.hit-numbers= | boolean | =false= |  | Damage the player deals floats up from the foe as numbers (M8) |
+| =ui.damage-flash= | boolean | =false= |  | The edges of the screen flash red when the player is hurt, stronger for heavier hits (M8) |
+| =ui.mode-wheel= | boolean | =false= |  | Holding the interaction-wheel key shows a wheel of the steal, grab, info and talk modes; point at one and let go to choose it (M8) |
+| =ui.hud-text-scale= | number | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |
 | =enhancements.enhanced-combat-ai= | boolean | =true= |  | Enemies strafe, back off and flee at low health (Daggerfall Unity EnhancedCombatAI) |
 | =enhancements.dungeon-ambient-light-scale= | number | =1= | 0 .. 1 | Scale of the ambient light inside dungeons (0: only torches and light sources) |

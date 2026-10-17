@@ -149,6 +149,12 @@ G_BEGIN_DECLS
  *   key, a click or a script; decision: deny leaves it unused; U8.3)
  * @LF_HOOK_MACRO_FINISHED: a macro run ended: finished, stopped
  *   (cancelled) or failed (broadcast; U8.3)
+ * @LF_HOOK_DAMAGE_APPLIED: an entity lost health to damage, after
+ *   %LF_HOOK_DAMAGE and the hit itself (broadcast; hit numbers, the
+ *   target frame, the damage flash, combat logs; U8.4)
+ * @LF_HOOK_WORLD_TOOLTIP: the world tooltip of what is under the
+ *   crosshair is about to change; handlers may rewrite its title, action
+ *   and detail or hide it (transform; U8.4)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -279,6 +285,10 @@ typedef enum {
 	/* M8 (U8.3): action bars and macros */
 	LF_HOOK_ACTION_USED,
 	LF_HOOK_MACRO_FINISHED,
+
+	/* M8 (U8.4): camera and HUD */
+	LF_HOOK_DAMAGE_APPLIED,
+	LF_HOOK_WORLD_TOOLTIP,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1715,6 +1725,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   actions, mod actions, quick-keybind mode, conflicts (M8, U8.3)
  * @LF_UI_WINDOW_KIND_QUEST_LOG: the quest log: tracked quests, objectives,
  *   abandon and reclaim, filter, sort and search (M8, U8.2)
+ * @LF_UI_WINDOW_KIND_HUD_LAYOUT: the HUD layout editor: move, lock and
+ *   reset the HUD's pieces, the HUD text size (M8, U8.4)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1756,7 +1768,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_TELEPORT,
 	LF_UI_WINDOW_KIND_QUEST_LOG,
 	LF_UI_WINDOW_KIND_MACROS,
-	LF_UI_WINDOW_KIND_KEYBINDINGS
+	LF_UI_WINDOW_KIND_KEYBINDINGS,
+	LF_UI_WINDOW_KIND_HUD_LAYOUT
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
@@ -3385,6 +3398,63 @@ typedef enum {
 
 GType lf_user_macro_scope_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_USER_MACRO_SCOPE (lf_user_macro_scope_get_type())
+
+/**
+ * LfZoomModifier:
+ * @LF_ZOOM_MODIFIER_OFF: the mouse wheel never zooms the camera
+ * @LF_ZOOM_MODIFIER_CTRL: Ctrl and the wheel zoom (the default)
+ * @LF_ZOOM_MODIFIER_ALT: Alt and the wheel zoom
+ * @LF_ZOOM_MODIFIER_SHIFT: Shift and the wheel zoom (except over an
+ *   action bar, where Shift and the wheel turn its page)
+ * @LF_ZOOM_MODIFIER_NONE: the wheel alone zooms (except while the
+ *   quick-loot plaque shows, where it cycles the loot)
+ *
+ * Which key turns the mouse wheel into the camera zoom
+ * (`controls.camera-zoom-modifier`, U8.4).
+ */
+typedef enum {
+	LF_ZOOM_MODIFIER_OFF,
+	LF_ZOOM_MODIFIER_CTRL,
+	LF_ZOOM_MODIFIER_ALT,
+	LF_ZOOM_MODIFIER_SHIFT,
+	LF_ZOOM_MODIFIER_NONE
+} LfZoomModifier;
+
+GType lf_zoom_modifier_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ZOOM_MODIFIER (lf_zoom_modifier_get_type())
+
+/**
+ * LfWorldTooltipKind:
+ * @LF_WORLD_TOOLTIP_KIND_NONE: nothing to describe
+ * @LF_WORLD_TOOLTIP_KIND_PERSON: a townsperson or quest person
+ * @LF_WORLD_TOOLTIP_KIND_ENEMY: a living foe (or a creature)
+ * @LF_WORLD_TOOLTIP_KIND_CORPSE: a body that can be searched
+ * @LF_WORLD_TOOLTIP_KIND_LOOT: a treasure pile or dropped items
+ * @LF_WORLD_TOOLTIP_KIND_DOOR: an action door
+ * @LF_WORLD_TOOLTIP_KIND_BUILDING: the door of a building outside
+ * @LF_WORLD_TOOLTIP_KIND_EXIT: the way out of an interior or dungeon
+ * @LF_WORLD_TOOLTIP_KIND_ENTRANCE: a dungeon's entrance
+ * @LF_WORLD_TOOLTIP_KIND_ACTION: a lever, switch or other usable thing
+ * @LF_WORLD_TOOLTIP_KIND_LADDER: a ladder
+ *
+ * What a world tooltip describes (#LfWorldTooltip, U8.4).
+ */
+typedef enum {
+	LF_WORLD_TOOLTIP_KIND_NONE,
+	LF_WORLD_TOOLTIP_KIND_PERSON,
+	LF_WORLD_TOOLTIP_KIND_ENEMY,
+	LF_WORLD_TOOLTIP_KIND_CORPSE,
+	LF_WORLD_TOOLTIP_KIND_LOOT,
+	LF_WORLD_TOOLTIP_KIND_DOOR,
+	LF_WORLD_TOOLTIP_KIND_BUILDING,
+	LF_WORLD_TOOLTIP_KIND_EXIT,
+	LF_WORLD_TOOLTIP_KIND_ENTRANCE,
+	LF_WORLD_TOOLTIP_KIND_ACTION,
+	LF_WORLD_TOOLTIP_KIND_LADDER
+} LfWorldTooltipKind;
+
+GType lf_world_tooltip_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WORLD_TOOLTIP_KIND (lf_world_tooltip_kind_get_type())
 
 /**
  * lf_enum_from_nick:

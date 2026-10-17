@@ -104,6 +104,12 @@ struct _LfGame {
 	GrlRenderTexture *retro_target;    /* nullable */
 	gboolean          retro_active;    /* the 3D pass drew into it */
 
+	/* M8 (U8.4): the interaction mode wheel's pointer while it is open
+	 * (the mouse look moves it instead of the view), canvas units from
+	 * the wheel's centre */
+	gfloat           wheel_pointer[2];
+	gboolean         wheel_by_key;     /* the key opened it: letting go closes */
+
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
 	gchar          *screenshot_error;  /* why the last capture failed, or NULL */
@@ -227,6 +233,18 @@ G_GNUC_INTERNAL void
 lf_game_input_m8(
 	LfGame   *game,
 	gboolean  ui_consumed
+);
+
+/*
+ * lf_game_mouse_look_m8:
+ * U8.4: while the interaction mode wheel is open the mouse moves its
+ * pointer instead of the view; TRUE when it took the movement.
+ */
+G_GNUC_INTERNAL gboolean
+lf_game_mouse_look_m8(
+	LfGame *game,
+	gfloat  delta_x,
+	gfloat  delta_y
 );
 
 /*

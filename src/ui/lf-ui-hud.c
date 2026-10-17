@@ -390,6 +390,7 @@ messages_on_update(
 ){
 	LfUiHud *hud;
 	gdouble delta;
+	gdouble text_scale;
 	gfloat line;
 	gfloat y;
 	guint count;
@@ -418,8 +419,11 @@ messages_on_update(
 		}
 	}
 
-	/* the rows */
-	line = message_line_height(hud) + HUD_MESSAGE_SPACING;
+	/* the rows (M8, U8.4: in the HUD's own text size) */
+	text_scale = 1.0;
+	if (lf_ui_manager_get_config(hud->ui) != NULL)
+		g_object_get(lf_ui_manager_get_config(hud->ui), "ui-hud-text-scale", &text_scale, NULL);
+	line = message_line_height(hud) * (gfloat)text_scale + HUD_MESSAGE_SPACING;
 	count = g_queue_get_length(&hud->messages);
 	y = HUD_MESSAGE_TOP;
 	if (count > 0 && hud->timer < 0.0)
@@ -443,6 +447,7 @@ messages_on_update(
 			continue;
 		}
 		lf_ui_font_string_set_text(LF_UI_FONT_STRING(row), (const gchar *)link->data);
+		lf_ui_font_string_set_text_scale(LF_UI_FONT_STRING(row), (gfloat)text_scale);
 		lf_ui_frame_set_point(row, LF_UI_POINT_TOP, frame, LF_UI_POINT_TOP,
 		                      0.0f, y + line * (gfloat)i);
 		lf_ui_frame_show(row);

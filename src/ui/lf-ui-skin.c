@@ -180,6 +180,39 @@ lf_ui_skin_draw_text(
 		iface->draw_text(self, font, text, rect, justify, color);
 }
 
+/* M8 (U8.4): the text scale lives on the skin object as qdata
+ * (thousandths; 0 means 1) so the skin interface needs no new slot */
+static GQuark
+text_scale_quark(void)
+{
+	return g_quark_from_static_string("lf-ui-skin-text-scale");
+}
+
+void
+lf_ui_skin_set_text_scale(
+	LfUiSkin *self,
+	gfloat    scale
+){
+	g_return_if_fail(LF_IS_UI_SKIN(self));
+
+	if (!(scale > 0.0f))
+		scale = 1.0f;
+	scale = CLAMP(scale, 0.25f, 4.0f);
+	g_object_set_qdata(G_OBJECT(self), text_scale_quark(),
+	                   GINT_TO_POINTER((gint)(scale * 1000.0f + 0.5f)));
+}
+
+gfloat
+lf_ui_skin_get_text_scale(LfUiSkin *self)
+{
+	gint thousandths;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN(self), 1.0f);
+
+	thousandths = GPOINTER_TO_INT(g_object_get_qdata(G_OBJECT(self), text_scale_quark()));
+	return thousandths > 0 ? (gfloat)thousandths / 1000.0f : 1.0f;
+}
+
 gboolean
 lf_ui_skin_measure_text(
 	LfUiSkin    *self,
@@ -208,6 +241,9 @@ lf_ui_skin_measure_text(
 			*out_height = height;
 		return FALSE;
 	}
+	/* M8: the skins measure at the font's own size; the scale is linear */
+	width *= lf_ui_skin_get_text_scale(self);
+	height *= lf_ui_skin_get_text_scale(self);
 	if (out_width != NULL)
 		*out_width = width;
 	if (out_height != NULL)

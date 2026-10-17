@@ -18,7 +18,7 @@ LfUiFrame *frame = lf_ui_manager_create_frame(ui, "Frame", "MyAddonFrame", NULL 
 |--------------+------------------+-------|
 | =Frame=      | =LfUiFrame=      | nothing (a container) |
 | =Texture=    | =LfUiTexture=    | one image source, or a solid colour (=lf_ui_texture_set_color()=, WoW's =SetColorTexture=) |
-| =FontString= | =LfUiFontString= | text with a font id, justification and colour; sizes itself to its text without an explicit size |
+| =FontString= | =LfUiFontString= | text with a font id, justification, colour and a text scale (M8: =lf_ui_font_string_set_text_scale()=, [[file:skins.org][skins.org]]); sizes itself to its text without an explicit size |
 | =Button=     | =LfUiButton=     | normal/pushed/disabled texture plus a highlight while hovered; mouse enabled; an optional label child |
 
 Creation, in order: type lookup (unknown: =LF_ERROR_NOT_FOUND=), name check (taken: =LF_ERROR_FAILED=; names are global and freed on destruction), construction, parenting (=NULL= parent = =UIParent=), the =ui-frame-created= hook (fields =type=, =name=, =owner=; the frame is the subject), then the =on-load= script.  A handler that destroys the new frame makes creation fail with =LF_ERROR_FAILED=.

@@ -69,6 +69,8 @@ typedef struct {
 	guint             from_bar;
 	guint             from_index;
 	gchar            *hint;
+	/* M8 (U8.4): the HUD layout's move of the bars (canvas units) */
+	gfloat            offset[2];
 } BarsState;
 
 static void
@@ -841,7 +843,8 @@ lf_ui_action_bars_update(
 			lf_ui_frame_hide(strip);
 			continue;
 		}
-		lf_ui_frame_set_point(strip, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, y);
+		lf_ui_frame_set_point(strip, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, state->offset[0],
+		                      y + state->offset[1]);
 		lf_ui_frame_show(strip);
 		y -= LF_UI_ACTION_BARS_SLOT_SIZE + BAR_ROW_GAP;
 		for (index = 0; index < LF_ACTION_BAR_SLOTS; index++)
@@ -866,7 +869,7 @@ lf_ui_action_bars_update(
 	show(lf_ui_manager_get_frame(ui, "HudActionBarsHint"), state->hint != NULL);
 	if (lf_ui_manager_get_frame(ui, "HudActionBarsHint") != NULL)
 		lf_ui_frame_set_point(lf_ui_manager_get_frame(ui, "HudActionBarsHint"), LF_UI_POINT_BOTTOM, NULL,
-		                      LF_UI_POINT_BOTTOM, 0.0f, y - 2.0f);
+		                      LF_UI_POINT_BOTTOM, state->offset[0], y - 2.0f + state->offset[1]);
 	update_cursor(ui, w, state, bars);
 	return TRUE;
 }
@@ -920,6 +923,80 @@ lf_ui_action_bars_handle_action(
 }
 
 /* --- small setters --- */
+
+/* M8 (U8.4): the HUD layout moves the bars as one piece */
+void
+lf_ui_action_bars_set_offset(
+	LfUiManager *ui,
+	gfloat       dx,
+	gfloat       dy
+){
+	BarsState *state;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(ui));
+
+	state = bars_state(ui);
+	if (state == NULL || !isfinite(dx) || !isfinite(dy))
+		return;
+	state->offset[0] = dx;
+	state->offset[1] = dy;
+}
+
+void
+lf_ui_action_bars_get_offset(
+	LfUiManager *ui,
+	gfloat      *dx,
+	gfloat      *dy
+){
+	BarsState *state;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(ui));
+
+	state = bars_state(ui);
+	if (dx != NULL)
+		*dx = state != NULL ? state->offset[0] : 0.0f;
+	if (dy != NULL)
+		*dy = state != NULL ? state->offset[1] : 0.0f;
+}
+
+/* the union of the bars shown (their last layout) */
+gboolean
+lf_ui_action_bars_get_bounds(
+	LfUiManager *ui,
+	LfUiRect    *out
+){
+	gboolean any;
+	guint bar;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	any = FALSE;
+	memset(out, 0, sizeof(*out));
+	for (bar = 0; bar < LF_ACTION_BARS_MAX; bar++) {
+		g_autofree gchar *name = g_strdup_printf("HudActionBar%u", bar + 1);
+		LfUiFrame *strip;
+		LfUiRect rect;
+		gfloat right;
+		gfloat bottom;
+
+		strip = lf_ui_manager_get_frame(ui, name);
+		if (strip == NULL || !lf_ui_frame_is_shown(strip) || !lf_ui_frame_get_rect(strip, &rect))
+			continue;
+		if (!any) {
+			*out = rect;
+			any = TRUE;
+			continue;
+		}
+		right = MAX(out->x + out->width, rect.x + rect.width);
+		bottom = MAX(out->y + out->height, rect.y + rect.height);
+		out->x = MIN(out->x, rect.x);
+		out->y = MIN(out->y, rect.y);
+		out->width = right - out->x;
+		out->height = bottom - out->y;
+	}
+	return any;
+}
 
 void
 lf_ui_action_bars_set_input(

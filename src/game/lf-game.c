@@ -1199,6 +1199,9 @@ lf_game_window_on_mouse_look(
 		return;
 	if (fabsf(delta_x) > LF_GAME_MOUSE_MAX_DELTA || fabsf(delta_y) > LF_GAME_MOUSE_MAX_DELTA)
 		return;
+	/* M8 (U8.4): the open mode wheel takes the mouse */
+	if (lf_game_mouse_look_m8(game, delta_x, delta_y))
+		return;
 
 	/* M3: a vanilla swing gesture (attack held, weapon drawn) moves the
 	 * weapon, not the view (Daggerfall Unity's WeaponManager) */
@@ -1505,6 +1508,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "macros");
 		if (lf_input_was_pressed(game->input, "keybindings"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "keybindings");
+		/* M8 (U8.4): the HUD layout editor (End) */
+		if (lf_input_was_pressed(game->input, "hud-layout"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "hud-layout");
 		if (lf_input_was_pressed(game->input, "pause") && !game->captured)
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "pause");
 		/* windows want the pointer */

@@ -39,6 +39,8 @@
 
 A hit on static geometry whose point lies inside a static door's box grown by =LF_ACTIVATION_DOOR_POINT_TOLERANCE= (0.1) counts as that door: Daggerfall Unity tests the wall hit point against its door boxes (=DaggerfallStaticDoors.HasHit=), and RMB door boxes sit in the building's wall.
 
+=lf_activation_probe(eye, direction, &result, &tag)= (M8, U8.4) is the picking alone: what an activation along that ray would aim at (the scene object or =NULL= for static geometry, the hit and its collision tag for ladders), with no hook and no behaviour.  The world tooltips use it ([[file:../ui/hud-pieces.org][ui/hud-pieces.org]]).
+
 =lf_activation_activate_object(object, &result, &error)= skips picking: the object counts as hit at distance 0 (always in reach), at its position.  Scripts (=lf.world.activate()=) and tests use it.
 
 * The activate hook

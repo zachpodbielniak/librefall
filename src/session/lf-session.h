@@ -324,6 +324,25 @@ lf_session_teleport_player(
 );
 
 /**
+ * lf_session_get_player_ray:
+ * @self: an #LfSession
+ * @eye: (out caller-allocates) (array fixed-size=3): the player's eye
+ * @direction: (out caller-allocates) (array fixed-size=3): the unit
+ *   look direction
+ *
+ * The ray lf_session_activate() casts (M8, U8.4: world tooltips, the
+ * quick-loot plaque and the target frame look along it too).
+ *
+ * Returns: %FALSE for a session without a player
+ */
+gboolean
+lf_session_get_player_ray(
+	LfSession *self,
+	gfloat    *eye,
+	gfloat    *direction
+);
+
+/**
  * lf_session_activate:
  * @self: an #LfSession
  * @out_result: (out caller-allocates) (optional): what happened

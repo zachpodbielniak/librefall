@@ -18,11 +18,18 @@
  * M7 acceptance: the arm also keeps LF_CAMERA_RIG_CLEARANCE of room
  * around the eye (fourteen short rays), so a wall beside the camera or
  * the ground below it is never cut by the near plane.
+ *
+ * M8 (U8.4): the arm's wanted length is libregnum's LrgCameraZoom
+ * (camera.zoom-*): the wheel moves its target, the arm eases there, and
+ * zooming in past the near end crosses into first person (the zoom's
+ * "crossed" signal sets the mode); every other mode change (the toggle
+ * key, scripts) is handed back to the zoom so both agree.
  */
 
 #include "librefall.h"
 #include "physics/lf-physics-private.h"
 
+#include <libregnum.h>
 #include <math.h>
 
 #define PITCH_LIMIT (89.0f)
@@ -83,6 +90,10 @@ struct _LfCameraRig {
 	/* M7 contract (movement lane): the head bob's view offset */
 	gfloat            bob_side;           /* along the view's right */
 	gfloat            bob_nod[2];         /* pitch, yaw degrees */
+
+	/* M8 (U8.4): the arm's wanted length, and the crossing into the eye */
+	LrgCameraZoom    *zoom;               /* owned */
+	gboolean          syncing;            /* a mode change the zoom made */
 };
 
 G_DEFINE_FINAL_TYPE(LfCameraRig, lf_camera_rig, G_TYPE_OBJECT)
@@ -93,6 +104,9 @@ lf_camera_rig_dispose(GObject *object)
 	LfCameraRig *self;
 
 	self = LF_CAMERA_RIG(object);
+	if (self->zoom != NULL)
+		g_signal_handlers_disconnect_by_data(self->zoom, self);
+	g_clear_object(&self->zoom);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->collision);
 	lf_camera_rig_set_ground_func(self, NULL, NULL, NULL);
@@ -117,6 +131,28 @@ lf_camera_rig_init(LfCameraRig *self)
 	self->eye_height = LF_CAMERA_RIG_EYE_HEIGHT;
 	self->arm = -1.0f;
 	self->recoil_seed = 0x2545F491u;
+	self->zoom = lrg_camera_zoom_new(1.5f, 8.0f);
+	lrg_camera_zoom_set_distance(self->zoom, self->distance);
+	lrg_camera_zoom_set_resume_distance(self->zoom, self->distance);
+}
+
+/* the zoom crossed into or out of first person: the rig follows */
+static void
+on_zoom_crossed(
+	LrgCameraZoom *zoom,
+	gboolean       first_person,
+	gpointer       user_data
+){
+	LfCameraRig *self;
+
+	(void)zoom;
+	self = LF_CAMERA_RIG(user_data);
+	if (self->syncing || self->mode == LF_CAMERA_MODE_FREE)
+		return;
+	self->syncing = TRUE;
+	lf_camera_rig_set_mode(self, first_person ? LF_CAMERA_MODE_FIRST_PERSON
+	                                          : LF_CAMERA_MODE_THIRD_PERSON);
+	self->syncing = FALSE;
 }
 
 LfCameraRig *
@@ -127,6 +163,10 @@ lf_camera_rig_new(
 	LfCameraRig *self;
 	gdouble distance;
 	gdouble shoulder;
+	gdouble zoom_min;
+	gdouble zoom_max;
+	gdouble zoom_step;
+	gdouble zoom_speed;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 	g_return_val_if_fail(hooks == NULL || LF_IS_HOOK_BUS(hooks), NULL);
@@ -137,6 +177,10 @@ lf_camera_rig_new(
 	g_object_get(config,
 	             "camera-distance", &distance,
 	             "camera-shoulder-offset", &shoulder,
+	             "camera-zoom-min-distance", &zoom_min,
+	             "camera-zoom-max-distance", &zoom_max,
+	             "camera-zoom-step", &zoom_step,
+	             "camera-zoom-speed", &zoom_speed,
 	             NULL);
 	self->distance = (gfloat)distance;
 	self->shoulder = (gfloat)shoulder;
@@ -145,6 +189,15 @@ lf_camera_rig_new(
 	self->mode = lf_config_get_camera_mode(config);
 	if (self->mode != LF_CAMERA_MODE_FREE)
 		self->body_mode = self->mode;
+
+	/* M8 (U8.4): the zoom starts at camera.distance (within its limits) */
+	lf_camera_rig_set_zoom_limits(self, (gfloat)zoom_min, MAX((gfloat)zoom_max, (gfloat)distance),
+	                              (gfloat)zoom_step, (gfloat)zoom_speed);
+	lrg_camera_zoom_set_distance(self->zoom, self->distance);
+	lrg_camera_zoom_set_resume_distance(self->zoom, self->distance);
+	if (self->body_mode == LF_CAMERA_MODE_FIRST_PERSON)
+		lrg_camera_zoom_set_first_person(self->zoom, TRUE);
+	g_signal_connect(self->zoom, "crossed", G_CALLBACK(on_zoom_crossed), self);
 	return self;
 }
 
@@ -212,6 +265,13 @@ lf_camera_rig_set_mode(
 
 	previous = self->mode;
 	self->mode = mode;
+
+	/* M8 (U8.4): a change the zoom did not make is handed to it */
+	if (!self->syncing && mode != LF_CAMERA_MODE_FREE) {
+		self->syncing = TRUE;
+		lrg_camera_zoom_set_first_person(self->zoom, mode == LF_CAMERA_MODE_FIRST_PERSON);
+		self->syncing = FALSE;
+	}
 
 	if (self->hooks != NULL) {
 		g_autoptr(LfHookEvent) event = NULL;
@@ -435,11 +495,30 @@ lf_camera_rig_update(
 	else if (!self->body_driven)
 		update_body(self, input, delta);
 
+	/* M8 (U8.4): the zoom eases the arm (and may cross into the eye) */
+	if (self->mode != LF_CAMERA_MODE_FREE)
+		lrg_camera_zoom_update(self->zoom, MAX(delta, 0.0f));
 	update_spring_arm(self, delta);
 	update_recoil(self, delta);
 }
 
 /* --- derived camera --- */
+
+/*
+ * The third-person arm's wanted length: the zoom's, or the near end while
+ * the zoom stands in first person (a third person the zoom did not choose
+ * yet, such as the first frame after a toggle).
+ */
+static gfloat
+arm_length(LfCameraRig *self)
+{
+	gfloat length;
+
+	length = lrg_camera_zoom_get_distance(self->zoom);
+	if (length <= 0.0f)
+		length = lrg_camera_zoom_get_min_distance(self->zoom);
+	return length;
+}
 
 /* eye height point, shifted sideways in third person */
 static void
@@ -481,7 +560,7 @@ arm_geometry(
 	head[1] = self->player[1] + self->eye_height;
 	head[2] = self->player[2];
 	for (axis = 0; axis < 3; axis++)
-		wanted[axis] = p[axis] - fwd[axis] * self->distance;
+		wanted[axis] = p[axis] - fwd[axis] * arm_length(self);
 	for (axis = 0; axis < 3; axis++)
 		dir[axis] = wanted[axis] - head[axis];
 	len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
@@ -716,9 +795,9 @@ lf_camera_rig_get_eye(
 		}
 		pivot(self, p);
 		forward_full(self, fwd);
-		eye[0] = p[0] - fwd[0] * self->distance;
-		eye[1] = p[1] - fwd[1] * self->distance;
-		eye[2] = p[2] - fwd[2] * self->distance;
+		eye[0] = p[0] - fwd[0] * arm_length(self);
+		eye[1] = p[1] - fwd[1] * arm_length(self);
+		eye[2] = p[2] - fwd[2] * arm_length(self);
 		return;
 	case LF_CAMERA_MODE_FIRST_PERSON:
 	default:
@@ -931,4 +1010,105 @@ lf_camera_rig_add_recoil(
 	angle = (gfloat)((gdouble)self->recoil_seed / 4294967296.0 * 2.0 * G_PI);
 	self->recoil_axis[0] = cosf(angle);
 	self->recoil_axis[1] = sinf(angle);
+}
+
+/* --- M8 (U8.4): the zoom --- */
+
+/*
+ * lf_camera_rig_zoom:
+ * The free camera does not zoom.  Zooming out of first person enters
+ * third person through the zoom's "crossed" signal (on_zoom_crossed()).
+ */
+gboolean
+lf_camera_rig_zoom(
+	LfCameraRig *self,
+	gfloat       notches
+){
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), FALSE);
+
+	if (self->mode == LF_CAMERA_MODE_FREE || !isfinite(notches) || notches == 0.0f)
+		return FALSE;
+	return lrg_camera_zoom_scroll(self->zoom, notches);
+}
+
+/*
+ * lf_camera_rig_set_distance:
+ * A jump without easing; the free camera keeps its mode.
+ */
+void
+lf_camera_rig_set_distance(
+	LfCameraRig *self,
+	gfloat       distance
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	if (!isfinite(distance) || self->mode == LF_CAMERA_MODE_FREE)
+		return;
+	lrg_camera_zoom_set_distance(self->zoom, distance);
+	if (distance > 0.0f)
+		lrg_camera_zoom_set_resume_distance(self->zoom, distance);
+	self->arm = -1.0f;
+}
+
+gfloat
+lf_camera_rig_get_distance(LfCameraRig *self)
+{
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), 0.0f);
+
+	if (self->mode != LF_CAMERA_MODE_THIRD_PERSON)
+		return 0.0f;
+	return arm_length(self);
+}
+
+gfloat
+lf_camera_rig_get_zoom_target(LfCameraRig *self)
+{
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), 0.0f);
+
+	if (self->mode != LF_CAMERA_MODE_THIRD_PERSON)
+		return 0.0f;
+	return MAX(lrg_camera_zoom_get_target(self->zoom), lrg_camera_zoom_get_min_distance(self->zoom));
+}
+
+gboolean
+lf_camera_rig_is_zoom_crossing(LfCameraRig *self)
+{
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), FALSE);
+	return self->mode == LF_CAMERA_MODE_THIRD_PERSON && lrg_camera_zoom_is_crossing(self->zoom);
+}
+
+/*
+ * lf_camera_rig_set_zoom_limits:
+ * Non-positive or non-finite values keep the current ones.
+ */
+void
+lf_camera_rig_set_zoom_limits(
+	LfCameraRig *self,
+	gfloat       min_distance,
+	gfloat       max_distance,
+	gfloat       step,
+	gfloat       speed
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	lrg_camera_zoom_set_limits(self->zoom, min_distance,
+	                           max_distance > 0.0f ? max_distance
+	                                               : lrg_camera_zoom_get_max_distance(self->zoom));
+	lrg_camera_zoom_set_step(self->zoom, step);
+	if (isfinite(speed) && speed >= 0.0f)
+		lrg_camera_zoom_set_speed(self->zoom, speed);
+}
+
+void
+lf_camera_rig_get_zoom_limits(
+	LfCameraRig *self,
+	gfloat      *min_distance,
+	gfloat      *max_distance
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	if (min_distance != NULL)
+		*min_distance = lrg_camera_zoom_get_min_distance(self->zoom);
+	if (max_distance != NULL)
+		*max_distance = lrg_camera_zoom_get_max_distance(self->zoom);
 }

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall hooks
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
 #+version: 0.1.0
 
 Status column: /emitted/ means the engine emits it today; /planned/ points are defined so configs and mods can register now, and start firing when the phase that owns them lands.
@@ -102,8 +102,15 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =quest-herald=        | consumable | the herald announces a quest event; a consuming handler shows its own announcement instead of the HUD's | =uid= (int), =quest= (name), =kind= (=LfQuestHeraldKind= nick: =started=, =journal-updated=, =done=, =failed=, =last-day=), =title=, =text= | emitted (=LfQuestGuidance=, U8.2) |
 | =action-used=         | decision   | an action bar slot is about to be used (its key, a click, =lf.actionbar.use()=); deny leaves it unused ("That cannot be used now.") | =bar=, =slot= (ints, from 1), =kind= (=LfActionSlotKind= nick), =id= (the content's id) | emitted (=lf_action_bars_use()=, U8.3; [[file:../ui/action-bars.org][ui/action-bars.org]]) |
 | =macro-finished=      | broadcast  | a macro run ended | =macro= (id), =name=, =state= (=finished=, =cancelled=, =failed=), =task= (int), =error= (string, a failure's reason) | emitted (=LfMacroRunner=, U8.3; [[file:../ui/macros.org][ui/macros.org]]) |
+| =damage-applied=      | broadcast  | an entity lost health to damage (=lf_entity_damage()=, after =damage=, god mode and the clamp to the health left; nothing applied, no event), before a fatal hit's =entity-died=; subject: the target | =amount= (int, applied), =source= (=LfDamageSource= nick), =target-load-id=, =target-kind=, =attacker-load-id= (when there is one), =health=, =max-health= (ints, after the hit), =fatal= (bool), =x=, =y=, =z= (doubles, the target's feet) | emitted (=lf_entity_damage()=, U8.4: hit numbers, the target frame, the damage flash; [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) |
+| =world-tooltip=       | transform  | the world tooltip under the crosshair changed (another target or other texts; =LfHud=, every tick while a piece follows the crosshair) | =kind= (=LfWorldTooltipKind= nick), =title=, =action=, =detail= (strings, read back; an empty string drops the line), =load-id= (int), =distance= (double), =in-reach= (bool), =mode= (=LfActivationMode= nick), =hide= (bool, set it to show nothing) | emitted (=LfHud=, U8.4; [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
+
+* M8 ordering (U8.4)
+
+- A hit: =damage= (transform: the amount) → the health falls → =LfEntity::damaged= → =damage-applied= (what was taken; =LfHud= runs late: the hit number, the target frame, the flash) → at 0 health =entity-died=.
+- The crosshair: every =post-update= (late) =LfHud= looks along the player's ray; when what it names changed, =world-tooltip= (transform) runs once before the tooltip shows.
 
 * M7 ordering
 

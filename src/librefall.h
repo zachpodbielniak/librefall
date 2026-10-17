@@ -416,6 +416,18 @@
 #include "ui/windows/actionbar/lf-ui-macro-window.h"
 #include "ui/windows/actionbar/lf-ui-keybind-window.h"
 
+/* U8.4 (camera and HUD) */
+#include "hud/lf-world-tooltip.h"
+#include "hud/lf-quick-loot.h"
+#include "hud/lf-target-frame.h"
+#include "hud/lf-pickup-feed.h"
+#include "hud/lf-hit-numbers.h"
+#include "hud/lf-interaction-wheel.h"
+#include "hud/lf-hud-layout.h"
+#include "hud/lf-hud.h"
+#include "ui/windows/hud/lf-ui-hud-pieces.h"
+#include "ui/windows/hud/lf-ui-hud-layout-window.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

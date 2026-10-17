@@ -96,6 +96,7 @@ The source is GLib's Mersenne Twister (=GRand=) seeded with =debug.seed=.  With 
 | =lf_session_get_player_look()= | the stored look |
 | =lf_session_get_player_position()= / =lf_session_teleport_player()= | the motor's feet in the current space |
 | =lf_session_activate(&result)= | =lf_activation_activate()= from the motor's eye along the look direction (sin yaw cos pitch, sin pitch, cos yaw cos pitch) |
+| =lf_session_get_player_ray(eye, dir)= | that ray (M8: world tooltips, quick loot and the target frame look along it; =LfHud=, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) |
 | =lf_session_set_player_character(name, class)= | M2's character record (entities replace it in M3); =NULL= for either clears it |
 | =lf_session_get_player_name()= / =_class()= | the record, =NULL= before a game started |
 

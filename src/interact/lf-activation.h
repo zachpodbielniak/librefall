@@ -267,6 +267,31 @@ lf_activation_activate(
 );
 
 /**
+ * lf_activation_probe:
+ * @self: an #LfActivation
+ * @eye: (array fixed-size=3): ray origin (the player's eye)
+ * @direction: (array fixed-size=3): view direction
+ * @out_result: (out caller-allocates) (optional): the hit (outcome
+ *   %LF_ACTIVATION_OUTCOME_NOTHING)
+ * @out_tag: (out) (optional): the collision tag of the hit
+ *   (%LF_COLLISION_TAG_LADDER for ladders)
+ *
+ * M8 (U8.4): what lf_activation_activate() would aim at along this ray,
+ * without emitting %LF_HOOK_ACTIVATE or doing anything (world tooltips).
+ *
+ * Returns: (transfer none) (nullable): the scene object hit, %NULL for
+ *   static geometry or nothing
+ */
+LfSceneObject *
+lf_activation_probe(
+	LfActivation       *self,
+	const gfloat       *eye,
+	const gfloat       *direction,
+	LfActivationResult *out_result,
+	guint32            *out_tag
+);
+
+/**
  * lf_activation_activate_object:
  * @self: an #LfActivation
  * @object: a scene object of the active space

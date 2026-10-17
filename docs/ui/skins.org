@@ -22,6 +22,8 @@ Frames draw only through the active skin, so a skin switch changes every window 
 | =measure_text= | the size of a text in a font (no graphics context needed) |
 | =draw_fill=    | a solid rectangle |
 
+*Text scale* (M8, U8.4): =lf_ui_skin_set_text_scale(skin, scale)= sets the size factor of the text drawn and measured until it is set back (kept on the skin object, 0.25 .. 4); both built-in skins scale glyphs, advances and line heights by it (the modern skin hands it to its classic part for art fonts), and =lf_ui_skin_measure_text()= reports scaled sizes.  =LfUiFontString= sets its own text scale (=lf_ui_font_string_set_text_scale()=) around each draw and measurement and back to 1 after, so a skin of a third party needs nothing more than reading =lf_ui_skin_get_text_scale()= in its =draw_text=.  The HUD's pieces use =ui.hud-text-scale= ([[file:hud-pieces.org][hud-pieces.org]]).
+
 =lf_ui_skin_new(kind)= creates the built-in skin of a kind: =LfUiSkinClassic= or =LfUiSkinModern=; a value outside =LfUiSkinKind= is =LF_ERROR_UNSUPPORTED=.  =lf_ui_manager_load_skin(ui, assets)= creates the =ui.skin= skin (falling back to classic, with a message, if it cannot be created), loads it and activates it; =ui.scale= is then applied to either skin and followed live.  The skin is picked when the window starts; switching =ui.skin= while running comes with the M10 options window.
 
 * The classic skin

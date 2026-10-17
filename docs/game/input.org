@@ -79,6 +79,11 @@ Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =Joystic
 | center-view        | Home            | levels the view (M7, DFU CenterView) |
 | switch-hand        | H               | =lf_melee_switch_hand()= (M7, DFU SwitchHand) |
 | ui-click, ui-right-click, ui-middle-click, ui-back | PadA, PadY, PadX, PadB | the pad's window pointer: its buttons and Escape (M7, DFU JoystickUIActions) |
+| camera-zoom-in, camera-zoom-out | (none) | one notch of the camera zoom (M8, U8.4; [[file:camera.org][camera.org]]) |
+| quick-loot-take, quick-loot-take-all | Y, P | the quick-loot plaque: take the selected item, take everything (M8, U8.4; =ui.quick-loot=) |
+| quick-loot-next, quick-loot-previous | PageDown, PageUp | the plaque's selection (M8) |
+| interaction-wheel  | Tab             | held: the interaction mode wheel (M8; =ui.mode-wheel=) |
+| hud-layout         | End             | the HUD layout editor (M8; [[file:../ui/hud-layout.org][ui/hud-layout.org]]) |
 
 * Controls: auto-run, slide, key look, sticks, smoothing (M7)
 
@@ -113,6 +118,19 @@ U8.3 ([[file:../ui/action-bars.org][ui/action-bars.org]]):
 - =lf_input_trigger(input, action)= makes an action read as pressed on the next poll without a key and without =input-action= (an action bar's =action= slot, a macro's =/action=; the hook stays silent so a macro's own press does not stop the macro).  An action the configuration does not list is refused.  =lf_input_has_action()= asks first.
 - =lf_input_get_last_device()= is the device of the last press of a bound input, or the gamepad when a stick leaned past the dead zone; the game sets the keyboard again when the mouse moves (=lf_input_set_last_device()=).  The action bars show gamepad glyphs while it is the gamepad.
 - =lf_input_gamepad_name(code)= is the inverse of =lf_input_parse_key()= for the gamepad ("PadA"), for the key binding window.
+
+* The mouse wheel (M8)
+
+The wheel is no action: the game window (=lf-game-m8.c=) gives each frame's wheel movement to the first that wants it:
+
+1. Shift with the pointer free over an action bar: the bar's page (U8.3);
+2. the open interaction mode wheel: a step around it (U8.4);
+3. the quick-loot plaque while it shows and no modifier is held: the next or previous item (U8.4);
+4. the camera zoom while =controls.camera-zoom-modifier= is held (Ctrl by default, or Alt, Shift, nothing with =none=; never with =off=; U8.4).
+
+So the modifiers do not fight: Shift pages a bar only over a bar with the pointer free, and with =controls.camera-zoom-modifier: shift= zooms everywhere else; with =none= the plain wheel zooms unless the plaque shows.  Ctrl is also =sneak='s default key (with =controls.toggle-sneak= a Ctrl held to zoom toggles sneaking); choose =alt= (=slide=) or rebind =sneak= when that matters.  Windows read the wheel themselves while open.
+
+While the interaction mode wheel is open the mouse moves its pointer instead of the view (=lf_game_mouse_look_m8()=).
 
 * Testing
 

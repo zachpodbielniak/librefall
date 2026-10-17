@@ -1666,6 +1666,11 @@ create_m7(LfSession *self)
 	lf_key_bindings_attach(self);
 	lf_macro_runner_attach(self);
 	lf_action_bars_attach(self);
+
+	/* U8.4: the modern HUD's models (tooltips, quick loot, target frame,
+	 * pickup feed, hit numbers, mode wheel) and the account's HUD layout;
+	 * nothing saved with the character */
+	lf_hud_attach(self);
 }
 
 /*
@@ -2379,6 +2384,33 @@ lf_session_activate(
 	}
 
 	return lf_activation_activate(self->activation, eye, direction, out_result, error);
+}
+
+/*
+ * lf_session_get_player_ray:
+ * The ray lf_session_activate() casts: the motor's eye and the look.
+ */
+gboolean
+lf_session_get_player_ray(
+	LfSession *self,
+	gfloat    *eye,
+	gfloat    *direction
+){
+	gfloat yaw;
+	gfloat pitch;
+
+	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
+	g_return_val_if_fail(eye != NULL && direction != NULL, FALSE);
+
+	if (self->motor == NULL)
+		return FALSE;
+	yaw = (gfloat)((gdouble)self->yaw * G_PI / 180.0);
+	pitch = (gfloat)((gdouble)self->pitch * G_PI / 180.0);
+	direction[0] = sinf(yaw) * cosf(pitch);
+	direction[1] = sinf(pitch);
+	direction[2] = cosf(yaw) * cosf(pitch);
+	lf_player_motor_get_eye_position(self->motor, eye);
+	return TRUE;
 }
 
 const gchar *

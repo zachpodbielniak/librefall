@@ -18,7 +18,8 @@
  * M4: chargen, progression, music, lighting, frontend; M5: magic; the
  * lanes applied by the M6 contract: travel, weather, automap, quest; M6:
  * npc, talk, society, economy, crime; the lanes applied by the M7
- * contract: special, nav; M7: mainquest) means
+ * contract: special, nav; M7: mainquest; M8: guidance, task, actionbar,
+ * macro, slash, camera, hud) means
  * one new file and one X(<area>) line in LF_SCRIPT_API_MODULES below;
  * nothing else changes.  Registration and the `lf` namespace prelude
  * follow the order of the list, then the order of each table.
@@ -77,7 +78,9 @@ G_BEGIN_DECLS
 	X(task) \
 	X(actionbar) \
 	X(macro) \
-	X(slash)
+	X(slash) \
+	X(camera) \
+	X(hud)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -89,7 +92,8 @@ G_BEGIN_DECLS
                                      "chargen", "progression", "music", "lighting", "frontend", \
                                      "magic", "travel", "weather", "automap", "quest", "npc", \
                                      "talk", "society", "economy", "crime", "special", "nav", \
-                                     "mainquest", "guidance", "actionbar", "macro", "slash", NULL }
+                                     "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
+                                     "hud", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

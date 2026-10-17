@@ -282,6 +282,32 @@ LfCameraMode
 lf_config_get_camera_mode(LfConfig *self);
 
 /**
+ * lf_config_get_hud_piece:
+ * @self: an #LfConfig
+ * @key: a HUD piece's boolean property, e.g. "ui-quick-loot"
+ *
+ * Whether a HUD piece shows: its own option, or `ui.modern-hud` for the
+ * pieces of the modern preset (lf_config_get_modern_hud_pieces()).
+ *
+ * Returns: %TRUE when the piece is on; %FALSE for an unknown or
+ *   non-boolean key
+ */
+gboolean
+lf_config_get_hud_piece(
+	LfConfig    *self,
+	const gchar *key
+);
+
+/**
+ * lf_config_get_modern_hud_pieces:
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the boolean
+ *   options `ui.modern-hud` turns on
+ */
+const gchar * const *
+lf_config_get_modern_hud_pieces(void);
+
+/**
  * lf_config_set_camera_mode:
  * @self: an #LfConfig
  * @mode: the start camera mode

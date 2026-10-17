@@ -234,6 +234,49 @@ lf_ui_action_bars_slot_at(
 );
 
 /**
+ * lf_ui_action_bars_set_offset:
+ * @ui: the UI manager
+ * @dx: canvas units right
+ * @dy: canvas units down
+ *
+ * M8 (U8.4): moves the bars (and the quick-bind hint) as one piece from
+ * their place at the bottom; the HUD layout sets it.
+ */
+void
+lf_ui_action_bars_set_offset(
+	LfUiManager *ui,
+	gfloat       dx,
+	gfloat       dy
+);
+
+/**
+ * lf_ui_action_bars_get_offset:
+ * @ui: the UI manager
+ * @dx: (out) (optional): canvas units right
+ * @dy: (out) (optional): canvas units down
+ */
+void
+lf_ui_action_bars_get_offset(
+	LfUiManager *ui,
+	gfloat      *dx,
+	gfloat      *dy
+);
+
+/**
+ * lf_ui_action_bars_get_bounds:
+ * @ui: the UI manager
+ * @out: (out caller-allocates): the union of the bars shown, canvas
+ *   units (their last layout)
+ *
+ * Returns: %FALSE when no bar shows
+ */
+gboolean
+lf_ui_action_bars_get_bounds(
+	LfUiManager *ui,
+	LfUiRect    *out
+);
+
+/**
  * lf_ui_action_bars_get_slot_rect:
  * @ui: the UI manager
  * @bar: a bar

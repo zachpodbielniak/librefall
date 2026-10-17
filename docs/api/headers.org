@@ -20,6 +20,19 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =lf-version.h.in= | [[file:core.org][api/core.org]] |
 | =librefall.h= | [[file:core.org][api/core.org]] |
 
+* =src/hud/=
+
+| Header | Documented in |
+|--------+---------------|
+| =hud/lf-hud.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-world-tooltip.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-quick-loot.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-target-frame.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-pickup-feed.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-hit-numbers.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-interaction-wheel.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-hud-layout.h= | [[file:../ui/hud-layout.org][ui/hud-layout.org]] |
+
 * =src/actionbar/=
 
 | Header | Documented in |
@@ -477,6 +490,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =ui/windows/hud/lf-ui-hud-extras.h= | [[file:../ui/hud-extras.org][ui/hud-extras.org]] |
+| =ui/windows/hud/lf-ui-hud-pieces.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =ui/windows/hud/lf-ui-hud-layout-window.h= | [[file:../ui/hud-layout.org][ui/hud-layout.org]] |
 
 * =src/ui/windows/input/=
 

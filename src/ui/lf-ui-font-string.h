@@ -82,6 +82,30 @@ const gchar *
 lf_ui_font_string_get_font(LfUiFontString *self);
 
 /**
+ * lf_ui_font_string_set_text_scale:
+ * @self: an #LfUiFontString
+ * @scale: the text's size factor (1 the font's own size; clamped to
+ *   0.25 .. 4)
+ *
+ * M8 (U8.4): the HUD's pieces set `ui.hud-text-scale` here, apart from
+ * the UI's scale; the measured size follows (lf_ui_skin_set_text_scale()).
+ */
+void
+lf_ui_font_string_set_text_scale(
+	LfUiFontString *self,
+	gfloat          scale
+);
+
+/**
+ * lf_ui_font_string_get_text_scale:
+ * @self: an #LfUiFontString
+ *
+ * Returns: the text's size factor
+ */
+gfloat
+lf_ui_font_string_get_text_scale(LfUiFontString *self);
+
+/**
  * lf_ui_font_string_set_justify:
  * @self: an #LfUiFontString
  * @justify: horizontal alignment

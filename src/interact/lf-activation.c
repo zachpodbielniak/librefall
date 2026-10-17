@@ -925,6 +925,55 @@ lf_activation_activate(
 	return run_target(self, &target, out_result, error);
 }
 
+/*
+ * lf_activation_probe:
+ * pick() without the hook or any behaviour: what an activation along
+ * this ray would aim at.  The tag says ladder hits.
+ */
+LfSceneObject *
+lf_activation_probe(
+	LfActivation       *self,
+	const gfloat       *eye,
+	const gfloat       *direction,
+	LfActivationResult *out_result,
+	guint32            *out_tag
+){
+	LfTarget target;
+	gfloat dir[3];
+	gfloat len;
+
+	g_return_val_if_fail(LF_IS_ACTIVATION(self), NULL);
+	g_return_val_if_fail(eye != NULL && direction != NULL, NULL);
+
+	result_clear(out_result);
+	if (out_tag != NULL)
+		*out_tag = 0;
+	memset(&target, 0, sizeof(target));
+	len = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	            direction[2] * direction[2]);
+	if (!(len > 1e-6f) || !isfinite(len) ||
+	    !isfinite(eye[0]) || !isfinite(eye[1]) || !isfinite(eye[2]))
+		return NULL;
+	dir[0] = direction[0] / len;
+	dir[1] = direction[1] / len;
+	dir[2] = direction[2] / len;
+	pick(self, eye, dir, &target);
+	if (!target.hit)
+		return NULL;
+	if (out_result != NULL) {
+		out_result->hit = TRUE;
+		out_result->distance = target.distance;
+		memcpy(out_result->position, target.position, sizeof(out_result->position));
+		if (target.object != NULL) {
+			out_result->object_load_id = lf_scene_object_get_load_id(target.object);
+			out_result->object_kind = lf_scene_object_get_kind(target.object);
+		}
+	}
+	if (out_tag != NULL)
+		*out_tag = target.tag;
+	return target.object;
+}
+
 /* as if the ray hit @object at distance 0 */
 gboolean
 lf_activation_activate_object(

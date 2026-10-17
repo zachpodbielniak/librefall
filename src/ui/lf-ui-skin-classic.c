@@ -880,7 +880,7 @@ get_atlas(LfUiClassicFont *font)
 	return font->atlas;
 }
 
-/* draws one line at a pen position (virtual units) */
+/* draws one line at a pen position (virtual units), glyphs @scale times their size */
 static void
 draw_line(
 	LfUiSkinClassic *self,
@@ -890,7 +890,8 @@ draw_line(
 	const gchar     *end,
 	gfloat           x,
 	gfloat           y,
-	const GrlColor  *color
+	const GrlColor  *color,
+	gfloat           scale
 ){
 	const gchar *p;
 	gfloat fixed_height;
@@ -916,10 +917,11 @@ draw_line(
 			src.y = (gfloat)(((guint)glyph / LF_UI_CLASSIC_ATLAS_COLUMNS) * LF_FNT_GLYPH_DIMENSION);
 			src.width = glyph_width;
 			src.height = fixed_height;
-			dst = to_screen(self, x, y, glyph_width, fixed_height);
+			/* M8: the text scale sizes the glyph, not its source */
+			dst = to_screen(self, x, y, glyph_width * scale, fixed_height * scale);
 			grl_draw_texture_pro(atlas, &src, &dst, &origin, 0.0f, color);
 		}
-		x += (gfloat)advance;
+		x += (gfloat)advance * scale;
 	}
 }
 
@@ -945,6 +947,7 @@ classic_draw_text(
 	GrlColor shadow;
 	gfloat shadow_rgba[4];
 	const gchar *line;
+	gfloat scale;
 	gfloat y;
 
 	self = LF_UI_SKIN_CLASSIC(skin);
@@ -954,6 +957,8 @@ classic_draw_text(
 	atlas = get_atlas(font);
 	if (atlas == NULL)
 		return;
+	/* M8 (U8.4): a separate text size (lf_ui_skin_set_text_scale()) */
+	scale = lf_ui_skin_get_text_scale(skin);
 
 	fg = to_color(color != NULL ? color : classic_text_color);
 	memcpy(shadow_rgba, classic_shadow_color, sizeof(shadow_rgba));
@@ -970,7 +975,7 @@ classic_draw_text(
 		end = strchr(line, '\n');
 		if (end == NULL)
 			end = line + strlen(line);
-		width = (gfloat)line_width(font, line, end);
+		width = (gfloat)line_width(font, line, end) * scale;
 		x = rect->x;
 		if (justify == LF_UI_JUSTIFY_CENTER)
 			x = rect->x + (rect->width - width) * 0.5f;
@@ -978,10 +983,10 @@ classic_draw_text(
 			x = rect->x + rect->width - width;
 		x = (gfloat)(gint)x;
 
-		draw_line(self, font, atlas, line, end, x + 1.0f, y + 1.0f, &shadow);
-		draw_line(self, font, atlas, line, end, x, y, &fg);
+		draw_line(self, font, atlas, line, end, x + 1.0f, y + 1.0f, &shadow, scale);
+		draw_line(self, font, atlas, line, end, x, y, &fg, scale);
 
-		y += (gfloat)(lf_fnt_file_get_fixed_height(font->fnt) + LF_UI_SKIN_CLASSIC_LINE_SPACING);
+		y += (gfloat)(lf_fnt_file_get_fixed_height(font->fnt) + LF_UI_SKIN_CLASSIC_LINE_SPACING) * scale;
 		line = *end == '\n' ? end + 1 : NULL;
 	}
 }

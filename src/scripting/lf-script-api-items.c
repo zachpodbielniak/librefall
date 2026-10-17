@@ -439,6 +439,76 @@ host_items_container_items(
 	return TRUE;
 }
 
+/* M8 (U8.4): one axis of a container's position (engine space) */
+static gboolean
+container_axis(
+	gpointer       user_data,
+	const gchar   *name,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	guint          axis,
+	GError       **error
+){
+	LfLootSystem *loot;
+	LfContainer *container;
+	gfloat position[3];
+
+	if (!lf_script_check_arity(name, n_args, 1, 1, error))
+		return FALSE;
+	loot = require_loot(user_data, name, error);
+	if (loot == NULL)
+		return FALSE;
+	container = require_container(loot, name, args, 0, error);
+	if (container == NULL)
+		return FALSE;
+	lf_container_get_position(container, position);
+	lf_script_return_double(return_value, (gdouble)position[axis]);
+	return TRUE;
+}
+
+/* lf.items.container_x(id) -> number */
+static gboolean
+host_items_container_x(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return container_axis(user_data, "lf.items.container_x", n_args, args, return_value, 0, error);
+}
+
+/* lf.items.container_y(id) -> number (the floor under it) */
+static gboolean
+host_items_container_y(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return container_axis(user_data, "lf.items.container_y", n_args, args, return_value, 1, error);
+}
+
+/* lf.items.container_z(id) -> number */
+static gboolean
+host_items_container_z(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return container_axis(user_data, "lf.items.container_z", n_args, args, return_value, 2, error);
+}
+
 /* lf.items.open(id) -> true; the loot window (LfSession::container-opened) */
 static gboolean
 host_items_open(
@@ -574,6 +644,9 @@ const LfHostFunction lf_script_api_items_functions[] = {
 	{ "lf_items_containers", host_items_containers },
 	{ "lf_items_container_id", host_items_container_id },
 	{ "lf_items_container_items", host_items_container_items },
+	{ "lf_items_container_x", host_items_container_x },
+	{ "lf_items_container_y", host_items_container_y },
+	{ "lf_items_container_z", host_items_container_z },
 	{ "lf_items_open", host_items_open },
 	{ "lf_items_take", host_items_take },
 	{ "lf_items_take_all", host_items_take_all },

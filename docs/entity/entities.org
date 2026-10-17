@@ -43,7 +43,8 @@ Then the vitals are refilled (=FillVitalSigns=): maximum fatigue =(Strength + En
 3. =debug.god-mode= (=lf_player_set_god_mode()=) turns the player's hits into 0;
 4. 0 cancels the hit: nothing changes, no signal;
 5. health drops by the amount (at most the remaining health), =vitals-changed= and =damaged= (amount, source, attacker) fire;
-6. at 0 health =lf_entity_die(entity, attacker)=.
+6. M8 (U8.4): the =damage-applied= broadcast hook reports what the hit did: =amount= (applied), =source=, =target-load-id=, =target-kind=, =attacker-load-id=, =health=, =max-health=, =fatal=, =x=, =y=, =z= (hit numbers, the target frame, the damage flash: [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]);
+7. at 0 health =lf_entity_die(entity, attacker)=.
 
 =lf_entity_die()= runs once: the =die= vfunc (base: health 0, dead flag; =LfEnemy= also turns its billboard into a corpse), =died= (killer), then the =entity-died= hook (=load-id=, =kind=, =name=, =mobile-id= for enemies, =killer-load-id=, =x=, =y=, =z=).  The session connects every entity's =died= to =lf_death_handle()= (U3.5) and the player's to =LfSession::player-died=.
 

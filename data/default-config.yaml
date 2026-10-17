@@ -48,6 +48,14 @@ camera:
   mouse-sensitivity: 0.14999999999999999
   # Invert vertical mouse look
   invert-y: false
+  # Nearest third-person camera distance of the mouse wheel zoom; zooming in past it crosses into first person (M8) [0.5 .. 10]
+  zoom-min-distance: 1.5
+  # Farthest third-person camera distance of the mouse wheel zoom (raised to camera.distance when that is farther; M8) [1 .. 30]
+  zoom-max-distance: 8
+  # How far one notch of the mouse wheel moves the third-person camera (M8) [0.05 .. 5]
+  zoom-step: 0.75
+  # How fast the third-person camera eases to the zoomed distance, per second (0 jumps; M8) [0 .. 60]
+  zoom-speed: 10
 
 controls:
   # Bob the first-person view while walking
@@ -80,6 +88,8 @@ controls:
   joystick-cursor-sensitivity: 1
   # How far (0.1 .. 1 of the travel) the gamepad's left stick leans for full walking speed; less lean walks slower (Daggerfall Unity JoystickMovementThreshold; M7) [0.1 .. 1]
   joystick-movement-threshold: 0.90000000000000002
+  # The key held with the mouse wheel to zoom the camera from the farthest third-person distance into first person: ctrl, alt, shift, none (the wheel alone) or off (M8) [off, ctrl, alt, shift, none]
+  camera-zoom-modifier: ctrl
 
 world:
   # Location to start at (e.g. "Daggerfall", "Privateer's Hold")
@@ -196,6 +206,24 @@ ui:
   action-bar-shown: "1,2"
   # Pages of the first action bar (1 to 6), turned with the action-bar-page-next and action-bar-page-previous keys or Shift and the mouse wheel over a bar (M8) [1 .. 6]
   action-bar-pages: 2
+  # The modern HUD preset: shows every HUD piece of M8 (quest tracker, beacon and herald, action bars, world tooltips, quick loot, target frame, pickup feed, hit numbers, damage flash, mode wheel) whatever their own options say (M8)
+  modern-hud: false
+  # Show the name of what the crosshair rests on (people, foes, doors, buildings, loot) and what activating it does, below the crosshair (re-derived from the World Tooltips mod; M8)
+  world-tooltips: false
+  # Looking at a treasure pile or a body within reach shows a plaque listing its items: quick-loot-take (Y) takes the selected one, quick-loot-take-all (P) everything, the mouse wheel and quick-loot-next / -previous cycle (M8)
+  quick-loot: false
+  # A frame at the top of the screen with the name and health of the foe the player looks at or hit last (M8)
+  target-frame: false
+  # List the items and gold the player takes in a corner of the screen for a few seconds (M8)
+  pickup-feed: false
+  # Damage the player deals floats up from the foe as numbers (M8)
+  hit-numbers: false
+  # The edges of the screen flash red when the player is hurt, stronger for heavier hits (M8)
+  damage-flash: false
+  # Holding the interaction-wheel key shows a wheel of the steal, grab, info and talk modes; point at one and let go to choose it (M8)
+  mode-wheel: false
+  # Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) [0.5 .. 3]
+  hud-text-scale: 1
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -324,6 +352,8 @@ input:
   center-view: ["Home"]
   character-sheet: ["F7"]
   crouch: ["C"]
+  hud-layout: ["End"]
+  interaction-wheel: ["Tab"]
   inventory: ["I"]
   item-maker: ["Equal"]
   jump: ["Space"]
@@ -341,6 +371,10 @@ input:
   potion-maker: ["F10"]
   quest-journal: ["L"]
   quest-log: ["J"]
+  quick-loot-next: ["PageDown"]
+  quick-loot-previous: ["PageUp"]
+  quick-loot-take: ["Y"]
+  quick-loot-take-all: ["P"]
   quickload: ["F12"]
   quicksave: ["F9"]
   ready-weapon: ["Z"]

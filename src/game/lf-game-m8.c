@@ -21,6 +21,7 @@
 #include "lf-game-private.h"
 
 #include <libregnum.h>
+#include <math.h>
 
 /* the beacon's colour: the gold of the quest marks */
 #define BEACON_R (250)
@@ -42,16 +43,18 @@ lf_game_draw_world_m8(
 	if (game->session == NULL)
 		return;
 
-	/* the view for the HUD's label (one frame late, which is invisible) */
+	/* the view for the HUD's label and the hit numbers (one frame late,
+	 * which is invisible) */
 	if (game->ui != NULL) {
 		g_object_get(game->config, "video-fov", &fov, NULL);
 		lf_camera_rig_get_target(game->rig, target);
 		lf_ui_guidance_set_view(game->ui, eye, target, (gfloat)fov);
+		lf_ui_hud_pieces_set_view(game->ui, eye, target, (gfloat)fov);
 	}
 
 	guidance = lf_quest_guidance_get_for_session(game->session);
 	beacon = FALSE;
-	g_object_get(game->config, "ui-quest-beacon", &beacon, NULL);
+	beacon = lf_config_get_hud_piece(game->config, "ui-quest-beacon");
 	if (guidance == NULL || !beacon ||
 	    lf_quest_guidance_get_tier(guidance) == LF_QUEST_GUIDANCE_TIER_JOURNAL ||
 	    (game->ui != NULL && lf_ui_windows_any_open(game->ui)))
@@ -106,6 +109,159 @@ lf_game_capture_keys_m8(LfGame *game)
 	return taken;
 }
 
+/* --- U8.4: camera zoom and the HUD's input --- */
+
+/* the zoom modifier of controls.camera-zoom-modifier is held */
+static gboolean
+zoom_modifier_held(
+	LfGame   *game,
+	gboolean  shift,
+	gboolean  ctrl,
+	gboolean  alt
+){
+	gint modifier;
+
+	modifier = LF_ZOOM_MODIFIER_CTRL;
+	g_object_get(game->config, "controls-camera-zoom-modifier", &modifier, NULL);
+	switch (modifier) {
+	case LF_ZOOM_MODIFIER_CTRL:
+		return ctrl && !alt;
+	case LF_ZOOM_MODIFIER_ALT:
+		return alt && !ctrl;
+	case LF_ZOOM_MODIFIER_SHIFT:
+		return shift && !ctrl && !alt;
+	case LF_ZOOM_MODIFIER_NONE:
+		return TRUE;
+	case LF_ZOOM_MODIFIER_OFF:
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * input_hud_m8:
+ * The wheel goes to the first that wants it: Shift over an action bar
+ * (with the pointer free) turns its page, the open mode wheel steps,
+ * the shown quick-loot plaque cycles (no modifier held), the camera
+ * zooms (controls.camera-zoom-modifier).  Then, in play, the zoom keys,
+ * the quick-loot keys and the mode wheel's key.
+ */
+static void
+input_hud_m8(
+	LfGame   *game,
+	gboolean  ui_consumed,
+	gboolean  shift,
+	gfloat    pointer_x,
+	gfloat    pointer_y
+){
+	LfHud *hud;
+	LfQuickLoot *loot;
+	LfInteractionWheel *wheel;
+	gboolean ctrl;
+	gboolean alt;
+	gboolean play;
+	gboolean plaque;
+	gfloat notches;
+
+	hud = lf_hud_get_for_session(game->session);
+	ctrl = grl_input_is_key_down(GRL_KEY_LEFT_CONTROL) || grl_input_is_key_down(GRL_KEY_RIGHT_CONTROL);
+	alt = grl_input_is_key_down(GRL_KEY_LEFT_ALT) || grl_input_is_key_down(GRL_KEY_RIGHT_ALT);
+	play = !ui_consumed && !lf_ui_windows_any_open(game->ui) && !game->paused;
+	loot = hud != NULL ? lf_hud_get_quick_loot(hud) : NULL;
+	wheel = hud != NULL ? lf_hud_get_interaction_wheel(hud) : NULL;
+	plaque = hud != NULL && loot != NULL && lf_hud_is_enabled(hud, "ui-quick-loot") &&
+	         lf_quick_loot_get_count(loot) > 0;
+
+	/* --- the mouse wheel --- */
+	notches = grl_input_get_mouse_wheel_move();
+	if (notches != 0.0f) {
+		if (shift && !game->captured &&
+		    lf_ui_action_bars_wheel(game->ui, pointer_x, pointer_y, notches)) {
+			/* U8.3: the bar under the pointer turned */
+		} else if (play && wheel != NULL && lf_interaction_wheel_is_open(wheel)) {
+			lf_interaction_wheel_step(wheel, notches > 0.0f ? -1 : 1);
+		} else if (play && plaque && !shift && !ctrl && !alt) {
+			lf_quick_loot_cycle(loot, notches > 0.0f ? -1 : 1);
+		} else if (play && zoom_modifier_held(game, shift, ctrl, alt)) {
+			lf_camera_rig_zoom(game->rig, notches);
+		}
+	}
+	if (!play || hud == NULL)
+		return;
+
+	/* --- the zoom keys --- */
+	if (lf_input_was_pressed(game->input, "camera-zoom-in"))
+		lf_camera_rig_zoom(game->rig, 1.0f);
+	if (lf_input_was_pressed(game->input, "camera-zoom-out"))
+		lf_camera_rig_zoom(game->rig, -1.0f);
+
+	/* --- the quick-loot keys (only while the plaque shows) --- */
+	if (plaque) {
+		if (lf_input_was_pressed(game->input, "quick-loot-take"))
+			lf_quick_loot_take(loot);
+		else if (lf_input_was_pressed(game->input, "quick-loot-take-all"))
+			lf_quick_loot_take_all(loot);
+		if (lf_input_was_pressed(game->input, "quick-loot-next"))
+			lf_quick_loot_cycle(loot, 1);
+		if (lf_input_was_pressed(game->input, "quick-loot-previous"))
+			lf_quick_loot_cycle(loot, -1);
+	}
+
+	/* --- the mode wheel: held open, chosen when let go (a wheel a
+	 * script opened stays until the script closes it) --- */
+	if (wheel != NULL && lf_hud_is_enabled(hud, "ui-mode-wheel")) {
+		if (lf_input_was_pressed(game->input, "interaction-wheel") && !lf_interaction_wheel_is_open(wheel)) {
+			game->wheel_pointer[0] = 0.0f;
+			game->wheel_pointer[1] = 0.0f;
+			game->wheel_by_key = lf_hud_open_wheel(hud);
+		} else if (game->wheel_by_key && lf_interaction_wheel_is_open(wheel) &&
+		           !lf_input_is_down(game->input, "interaction-wheel")) {
+			lf_hud_close_wheel(hud, TRUE);
+			game->wheel_by_key = FALSE;
+		}
+	} else if (wheel != NULL && lf_interaction_wheel_is_open(wheel)) {
+		lf_hud_close_wheel(hud, FALSE);
+		game->wheel_by_key = FALSE;
+	}
+	if (wheel != NULL && !lf_interaction_wheel_is_open(wheel))
+		game->wheel_by_key = FALSE;
+}
+
+/* the wheel's pointer stays within this many canvas units of its centre */
+#define WHEEL_POINTER_RADIUS (48.0f)
+
+gboolean
+lf_game_mouse_look_m8(
+	LfGame *game,
+	gfloat  delta_x,
+	gfloat  delta_y
+){
+	LfInteractionWheel *wheel;
+	LfHud *hud;
+	gfloat scale;
+	gfloat length;
+
+	if (game->session == NULL)
+		return FALSE;
+	hud = lf_hud_get_for_session(game->session);
+	wheel = hud != NULL ? lf_hud_get_interaction_wheel(hud) : NULL;
+	if (wheel == NULL || !lf_interaction_wheel_is_open(wheel))
+		return FALSE;
+	scale = game->ui != NULL ? lf_ui_manager_get_canvas_scale(game->ui) : 1.0f;
+	if (scale <= 0.0f)
+		scale = 1.0f;
+	game->wheel_pointer[0] += delta_x / scale;
+	game->wheel_pointer[1] += delta_y / scale;
+	length = sqrtf(game->wheel_pointer[0] * game->wheel_pointer[0] +
+	               game->wheel_pointer[1] * game->wheel_pointer[1]);
+	if (length > WHEEL_POINTER_RADIUS) {
+		game->wheel_pointer[0] *= WHEEL_POINTER_RADIUS / length;
+		game->wheel_pointer[1] *= WHEEL_POINTER_RADIUS / length;
+	}
+	lf_interaction_wheel_point(wheel, game->wheel_pointer[0], game->wheel_pointer[1]);
+	return TRUE;
+}
+
 void
 lf_game_input_m8(
 	LfGame   *game,
@@ -146,20 +302,17 @@ lf_game_input_m8(
 			(grl_input_is_key_down(GRL_KEY_LEFT_ALT) || grl_input_is_key_down(GRL_KEY_RIGHT_ALT)
 			     ? LF_MACRO_MOD_ALT : 0u));
 
-	/* --- the pointer carried content follows; Shift and the wheel --- */
+	/* --- the pointer carried content and dragged boxes follow --- */
 	scale = lf_ui_manager_get_canvas_scale(game->ui);
 	if (scale <= 0.0f)
 		scale = 1.0f;
 	x = game->pad_pointer ? game->pad_pointer_at[0] : (gfloat)grl_input_get_mouse_x();
 	y = game->pad_pointer ? game->pad_pointer_at[1] : (gfloat)grl_input_get_mouse_y();
 	lf_ui_action_bars_set_pointer(game->ui, x / scale, y / scale);
-	if (shift && !game->captured) {
-		gfloat wheel;
+	lf_ui_hud_layout_window_set_pointer(game->ui, x / scale, y / scale);
 
-		wheel = grl_input_get_mouse_wheel_move();
-		if (wheel != 0.0f)
-			lf_ui_action_bars_wheel(game->ui, x / scale, y / scale, wheel);
-	}
+	/* --- U8.4: the wheel, the zoom, quick loot, the mode wheel --- */
+	input_hud_m8(game, ui_consumed, shift, x / scale, y / scale);
 
 	/* --- the bars' keys, in play only (a window takes the keys) --- */
 	if (bars == NULL || ui_consumed || lf_ui_windows_any_open(game->ui) || game->paused)
