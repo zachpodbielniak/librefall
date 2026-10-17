@@ -22,6 +22,7 @@
 #include "lf-types.h"
 #include "lf-enums.h"
 #include "items/lf-item-template-table.h"
+#include "items/lf-item-tier.h"
 
 G_BEGIN_DECLS
 
@@ -703,6 +704,355 @@ void
 lf_item_set_time_health_leech(
 	LfItem  *self,
 	guint32  classic_minute
+);
+
+/* --- M11 (U11.1): gear tiers, affixes, sockets, services' marks --- */
+
+/**
+ * LF_ITEM_STATE_VERSION:
+ *
+ * The layout version of lf_item_save_state() (its "version" key).  1 is
+ * the layout of v0.1.0 .. v0.4 (no key); 2 adds the "gear" dictionary
+ * (M11).  lf_item_new_from_state() reads both; save sections that hold
+ * items convert version 1 states on load (docs/save/conversion.org).
+ */
+#define LF_ITEM_STATE_VERSION (2)
+
+/**
+ * lf_item_get_tier:
+ * @self: an #LfItem
+ *
+ * The item's gear tier.  An artifact always answers
+ * %LF_ITEM_TIER_ARTIFACT; an item never rolled answers
+ * %LF_ITEM_TIER_NONE.
+ *
+ * Returns: the tier
+ */
+LfItemTier
+lf_item_get_tier(LfItem *self);
+
+/**
+ * lf_item_set_tier:
+ * @self: an #LfItem
+ * @tier: the tier
+ */
+void
+lf_item_set_tier(
+	LfItem     *self,
+	LfItemTier  tier
+);
+
+/**
+ * lf_item_get_item_level:
+ * @self: an #LfItem
+ *
+ * Returns: the item level the piece was rolled at (0: never rolled)
+ */
+gint
+lf_item_get_item_level(LfItem *self);
+
+/**
+ * lf_item_set_item_level:
+ * @self: an #LfItem
+ * @level: the item level, 0 .. 100
+ */
+void
+lf_item_set_item_level(
+	LfItem *self,
+	gint    level
+);
+
+/**
+ * lf_item_get_affix_count:
+ * @self: an #LfItem
+ *
+ * Returns: the number of affixes (rolled, a curse's, a gem's, a set's)
+ */
+guint
+lf_item_get_affix_count(LfItem *self);
+
+/**
+ * lf_item_get_affix:
+ * @self: an #LfItem
+ * @index: the affix, below lf_item_get_affix_count()
+ * @out_kind: (out) (optional): what it changes
+ * @out_id: (out) (optional) (transfer none): its id in the gear table
+ * @out_param: (out) (optional): the attribute or skill it names, -1 none
+ * @out_value: (out) (optional): its value (negative for a curse)
+ * @out_source: (out) (optional) (transfer none): "roll", "curse",
+ *   "gem:<gem id>", "legendary"
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_item_get_affix(
+	LfItem        *self,
+	guint          index,
+	LfAffixKind   *out_kind,
+	const gchar  **out_id,
+	gint          *out_param,
+	gint          *out_value,
+	const gchar  **out_source
+);
+
+/**
+ * lf_item_add_affix:
+ * @self: an #LfItem
+ * @kind: what it changes
+ * @id: its id in the gear table
+ * @param: the attribute or skill (-1 for the other kinds)
+ * @value: its value
+ * @source: (nullable): where it came from ("roll" when %NULL)
+ *
+ * Adds an affix and refreshes the values affixes set on the item
+ * (lf_item_refresh_gear()).
+ */
+void
+lf_item_add_affix(
+	LfItem      *self,
+	LfAffixKind  kind,
+	const gchar *id,
+	gint         param,
+	gint         value,
+	const gchar *source
+);
+
+/**
+ * lf_item_remove_affixes:
+ * @self: an #LfItem
+ * @source: (nullable): the source whose affixes go, %NULL for all
+ *
+ * Returns: the number removed
+ */
+guint
+lf_item_remove_affixes(
+	LfItem      *self,
+	const gchar *source
+);
+
+/**
+ * lf_item_get_affix_total:
+ * @self: an #LfItem
+ * @kind: a kind
+ * @param: the attribute or skill, -1 for any
+ *
+ * Returns: the sum of the item's affixes of @kind (and @param)
+ */
+gint
+lf_item_get_affix_total(
+	LfItem      *self,
+	LfAffixKind  kind,
+	gint         param
+);
+
+/**
+ * lf_item_refresh_gear:
+ * @self: an #LfItem
+ *
+ * Recomputes what affixes set on the item itself from the values it had
+ * before its first affix: value (worth), weight (lightness) and maximum
+ * condition (durability; the condition keeps its share).
+ */
+void
+lf_item_refresh_gear(LfItem *self);
+
+/**
+ * lf_item_get_base_value:
+ * @self: an #LfItem
+ *
+ * Returns: the value before affixes (the value when there are none)
+ */
+gint
+lf_item_get_base_value(LfItem *self);
+
+/**
+ * lf_item_get_socket_count:
+ * @self: an #LfItem
+ *
+ * Returns: the number of gem sockets
+ */
+guint
+lf_item_get_socket_count(LfItem *self);
+
+/**
+ * lf_item_set_socket_count:
+ * @self: an #LfItem
+ * @count: the sockets, 0 .. 3 (new ones are empty; removed ones lose
+ *   their gem and its affixes)
+ */
+void
+lf_item_set_socket_count(
+	LfItem *self,
+	guint   count
+);
+
+/**
+ * lf_item_get_socket:
+ * @self: an #LfItem
+ * @index: a socket
+ *
+ * Returns: (nullable) (transfer none): the gem id set in it, %NULL when
+ *   empty or out of range
+ */
+const gchar *
+lf_item_get_socket(
+	LfItem *self,
+	guint   index
+);
+
+/**
+ * lf_item_set_socket:
+ * @self: an #LfItem
+ * @index: a socket below lf_item_get_socket_count()
+ * @gem: (nullable): the gem id, %NULL to empty it
+ *
+ * Only records the gem; #LfGear adds its affixes.
+ */
+void
+lf_item_set_socket(
+	LfItem      *self,
+	guint        index,
+	const gchar *gem
+);
+
+/**
+ * lf_item_get_legendary:
+ * @self: an #LfItem
+ *
+ * Returns: (nullable) (transfer none): the legendary record's id
+ */
+const gchar *
+lf_item_get_legendary(LfItem *self);
+
+/**
+ * lf_item_set_legendary:
+ * @self: an #LfItem
+ * @id: (nullable): a legendary record's id
+ */
+void
+lf_item_set_legendary(
+	LfItem      *self,
+	const gchar *id
+);
+
+/**
+ * lf_item_get_set_id:
+ * @self: an #LfItem
+ *
+ * Returns: (nullable) (transfer none): the gear set the piece belongs to
+ */
+const gchar *
+lf_item_get_set_id(LfItem *self);
+
+/**
+ * lf_item_set_set_id:
+ * @self: an #LfItem
+ * @id: (nullable): a gear set's id
+ */
+void
+lf_item_set_set_id(
+	LfItem      *self,
+	const gchar *id
+);
+
+/**
+ * lf_item_get_hone:
+ * @self: an #LfItem
+ *
+ * Returns: how many times the weapon was honed (each adds a point of
+ *   damage)
+ */
+gint
+lf_item_get_hone(LfItem *self);
+
+/**
+ * lf_item_set_hone:
+ * @self: an #LfItem
+ * @hone: the hones, 0 .. 10
+ */
+void
+lf_item_set_hone(
+	LfItem *self,
+	gint    hone
+);
+
+/**
+ * lf_item_is_locked:
+ * @self: an #LfItem
+ *
+ * Returns: %TRUE when the player locked the item: it is never sold,
+ *   dropped, salvaged or disenchanted until unlocked
+ */
+gboolean
+lf_item_is_locked(LfItem *self);
+
+/**
+ * lf_item_set_locked:
+ * @self: an #LfItem
+ * @locked: the lock
+ */
+void
+lf_item_set_locked(
+	LfItem   *self,
+	gboolean  locked
+);
+
+/**
+ * lf_item_is_junk:
+ * @self: an #LfItem
+ *
+ * Returns: %TRUE for a poor tier item or one the player marked as junk
+ *   (and not locked): what "sell all junk" sells
+ */
+gboolean
+lf_item_is_junk(LfItem *self);
+
+/**
+ * lf_item_set_junk:
+ * @self: an #LfItem
+ * @junk: the player's junk mark
+ */
+void
+lf_item_set_junk(
+	LfItem   *self,
+	gboolean  junk
+);
+
+/**
+ * lf_item_is_cursed:
+ * @self: an #LfItem
+ *
+ * Returns: %TRUE while a curse holds (its "curse" affixes work, merchants
+ *   refuse it; a temple lifts it)
+ */
+gboolean
+lf_item_is_cursed(LfItem *self);
+
+/**
+ * lf_item_set_cursed:
+ * @self: an #LfItem
+ * @cursed: the curse
+ */
+void
+lf_item_set_cursed(
+	LfItem   *self,
+	gboolean  cursed
+);
+
+/**
+ * lf_item_apply_damage_bonus:
+ * @self: a weapon
+ * @damage: the damage of a hit before the weapon's own bonus
+ *
+ * The weapon's damage affixes (per cent) and its hones (a point each)
+ * on a hit that did damage; 0 stays 0.
+ *
+ * Returns: the damage
+ */
+gint
+lf_item_apply_damage_bonus(
+	LfItem *self,
+	gint    damage
 );
 
 G_END_DECLS

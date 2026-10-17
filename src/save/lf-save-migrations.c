@@ -67,6 +67,8 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_ACHIEVEMENTS_SAVE_SECTION, LF_SAVE_VERSION_ACHIEVEMENTS },
 	{ LF_SKILL_TRACKER_SAVE_SECTION, LF_SAVE_VERSION_SKILL_GAINS },
 	{ LF_MAP_PINS_SAVE_SECTION, LF_SAVE_VERSION_MAP_PINS },
+	{ LF_GEAR_SAVE_SECTION, LF_SAVE_VERSION_GEAR },
+	{ LF_REVENANTS_SAVE_SECTION, LF_SAVE_VERSION_REVENANTS },
 };
 
 guint
@@ -133,14 +135,189 @@ typedef struct {
 } SectionStep;
 
 /*
- * No built-in section has changed its layout since v0.1.0 yet.  The
- * first one that does adds its step here, e.g.
+ * M11 (U11.1): item states 1 -> 2.
  *
- *   { "player", 1, "the stamina pool", player_1_to_2, "a{sv}" },
- *
- * and raises LF_SAVE_VERSION_PLAYER to 2.
+ * Every LfItem state (lf_item_save_state()) gained a "version" (2) and an
+ * optional "gear" dictionary.  An item state of v0.1.0 .. v0.4 has no
+ * "version"; the step finds every such state anywhere in a section (an
+ * a{sv} holding "template", "group-index", "enchantments" and "magic")
+ * and stamps it version 2 without "gear": a piece that never rolled a
+ * tier, exactly what the old item was.  Everything else is copied as it
+ * is.  The sections that hold items (player, entities, loot, economy,
+ * transport) take this step from 1 to 2.
  */
+static gboolean
+has_key(
+	GVariant    *dict,
+	const gchar *key
+){
+	g_autoptr(GVariant) value = NULL;
+
+	value = g_variant_lookup_value(dict, key, NULL);
+	return value != NULL;
+}
+
+static gboolean
+is_item_state(GVariant *dict)
+{
+	return has_key(dict, "template") && has_key(dict, "group-index") &&
+	       has_key(dict, "enchantments") && has_key(dict, "magic");
+}
+
+/* (transfer full) @value with every unversioned item state stamped */
+static GVariant *
+stamp_items(GVariant *value)
+{
+	GVariantBuilder builder;
+	GVariantIter iter;
+	GVariant *child;
+
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		g_autoptr(GVariant) inner = NULL;
+
+		inner = g_variant_get_variant(value);
+		return g_variant_ref_sink(g_variant_new_variant(stamp_items(inner)));
+	}
+	if (!g_variant_is_container(value))
+		return g_variant_ref(value);
+
+	g_variant_builder_init(&builder, g_variant_get_type(value));
+	g_variant_iter_init(&iter, value);
+	while ((child = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = child;
+		g_autoptr(GVariant) stamped = NULL;
+
+		stamped = stamp_items(owned);
+		g_variant_builder_add_value(&builder, stamped);
+	}
+	/* an item state of layout 1: add its version */
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT) && is_item_state(value) &&
+	    !has_key(value, "version"))
+		g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(2));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+static GVariant *
+items_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	return stamp_items(state);
+}
+
+/*
+ * M11 (U11.2): entities 2 -> 3.
+ *
+ * Every enemy record (lf_entity_save_state() of an LfEnemy: an a{sv}
+ * holding "mobile-id" and "load-id") gained a "foe" dictionary: what
+ * the foe stands as (elite, champion), its powers, its damage scale,
+ * Meaner Monsters, its summoner and its kind's name.  Every foe of an
+ * older save was one of Daggerfall's: the step gives each record
+ * {"rank": "plain", "affixes": [], "damage-scale": 1.0, "meaner": false,
+ * "summoner": 0, "kind-name": its "name"}.  The section's shape
+ * ("spaces" -> space -> load id -> record, "next-dynamic-id") is
+ * otherwise copied as it is.
+ */
+static GVariant *
+plain_foe_record(GVariant *record)
+{
+	GVariantDict dict;
+	GVariantDict foe;
+	const gchar *name;
+
+	g_variant_dict_init(&dict, record);
+	if (g_variant_dict_contains(&dict, "foe") || !g_variant_dict_contains(&dict, "mobile-id"))
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+	if (!g_variant_lookup(record, "name", "&s", &name))
+		name = "";
+	g_variant_dict_init(&foe, NULL);
+	g_variant_dict_insert(&foe, "rank", "s", "plain");
+	g_variant_dict_insert_value(&foe, "affixes", g_variant_new_strv(NULL, 0));
+	g_variant_dict_insert(&foe, "damage-scale", "d", 1.0);
+	g_variant_dict_insert(&foe, "meaner", "b", FALSE);
+	g_variant_dict_insert(&foe, "summoner", "t", (guint64)0);
+	g_variant_dict_insert(&foe, "kind-name", "s", name);
+	g_variant_dict_insert_value(&dict, "foe", g_variant_dict_end(&foe));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+static GVariant *
+entities_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) spaces = NULL;
+	GVariantBuilder out_spaces;
+	GVariantDict dict;
+	GVariantIter iter;
+	const gchar *space;
+	GVariant *records;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	spaces = g_variant_lookup_value(state, "spaces", G_VARIANT_TYPE_VARDICT);
+	if (spaces == NULL)
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+
+	g_variant_builder_init(&out_spaces, G_VARIANT_TYPE_VARDICT);
+	g_variant_iter_init(&iter, spaces);
+	while (g_variant_iter_next(&iter, "{&sv}", &space, &records)) {
+		g_autoptr(GVariant) owned = records;
+		GVariantBuilder out_records;
+		GVariantIter inner;
+		const gchar *key;
+		GVariant *record;
+
+		if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+			/* not ours to judge: the restore refuses it with its own message */
+			g_variant_builder_add(&out_spaces, "{sv}", space, owned);
+			continue;
+		}
+		g_variant_builder_init(&out_records, G_VARIANT_TYPE_VARDICT);
+		g_variant_iter_init(&inner, owned);
+		while (g_variant_iter_next(&inner, "{&sv}", &key, &record)) {
+			g_autoptr(GVariant) owned_record = record;
+			g_autoptr(GVariant) converted = NULL;
+
+			converted = g_variant_is_of_type(owned_record, G_VARIANT_TYPE_VARDICT)
+			            ? plain_foe_record(owned_record) : g_variant_ref(owned_record);
+			g_variant_builder_add(&out_records, "{sv}", key, converted);
+		}
+		g_variant_builder_add(&out_spaces, "{sv}", space, g_variant_builder_end(&out_records));
+	}
+	g_variant_dict_insert_value(&dict, "spaces", g_variant_builder_end(&out_spaces));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * Adding a step: one row per section and version, e.g.
+ *
+ *   { "player", 2, "the stamina pool", player_2_to_3, "a{sv}" },
+ *
+ * and raise the section's LF_SAVE_VERSION_* in lf-save-migrations-private.h.
+ */
+#define ITEMS_STEP "item states gain a layout version (2) for gear tiers (M11)"
 static const SectionStep section_steps[] = {
+	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "entities", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "loot", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "economy", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ LF_TRANSPORT_SAVE_SECTION, 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "entities", 2, "every foe gains its \"foe\" state, plain (elite and champion foes, M11)",
+	  entities_2_to_3, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

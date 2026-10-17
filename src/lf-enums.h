@@ -186,6 +186,22 @@ G_BEGIN_DECLS
  *   U8.7, docs/mods/settings.org)
  * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
  *   back to the player (broadcast; U8.7, docs/mods/agent.org)
+ * @LF_HOOK_LOOT_GENERATED: a treasure pile or a foe's body was just
+ *   filled from the loot tables; handlers may change its items (transform;
+ *   M11 U11.1, docs/items/tiers.org: gear tiers roll here)
+ * @LF_HOOK_LOOT_TIER: a piece's tier and item level were rolled; handlers
+ *   may change them (transform; M11 U11.1)
+ * @LF_HOOK_ENEMY_PROMOTED: a freshly spawned foe is about to become an
+ *   elite or a champion; handlers may change its rank, name and powers
+ *   (transform; M11 U11.2)
+ * @LF_HOOK_REVENANT_CREATED: a foe that killed the player or escaped
+ *   became a revenant, or a revenant did so again (broadcast; M12 U12.3,
+ *   docs/entity/revenants.org)
+ * @LF_HOOK_REVENANT_RETURNED: a revenant stood again in the world, with
+ *   its band (broadcast; M12 U12.3)
+ * @LF_HOOK_REVENANT_ENDED: a feud ended: the revenant was killed, spared
+ *   as an ally, beaten in its lair, slain by another or forgotten
+ *   (broadcast; M12 U12.3)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -339,6 +355,18 @@ typedef enum {
 	LF_HOOK_FORMULA_FALL_DAMAGE,
 	LF_HOOK_MOD_SETTING_CHANGED,
 	LF_HOOK_AUTOPLAY_CHANGED,
+
+	/* M11 (U11.1): gear tiers */
+	LF_HOOK_LOOT_GENERATED,
+	LF_HOOK_LOOT_TIER,
+
+	/* M11 (U11.2): elite and champion foes */
+	LF_HOOK_ENEMY_PROMOTED,
+
+	/* M12 (U12.3): revenants and feuds */
+	LF_HOOK_REVENANT_CREATED,
+	LF_HOOK_REVENANT_RETURNED,
+	LF_HOOK_REVENANT_ENDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1796,6 +1824,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_TUTORIAL: one tutorial's popup (M8, U8.6)
  * @LF_UI_WINDOW_KIND_OVERHAULS: the Overhauls picker: the replacement
  *   packs found, their order and on/off state (M9, U9.1)
+ * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
+ *   found (M11, U11.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1849,7 +1879,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_GALLERY,
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
-	LF_UI_WINDOW_KIND_OVERHAULS
+	LF_UI_WINDOW_KIND_OVERHAULS,
+	LF_UI_WINDOW_KIND_LOOT_CODEX
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

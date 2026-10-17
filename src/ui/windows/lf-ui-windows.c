@@ -45,6 +45,7 @@ inventory_view_clear(LfUiWinInventory *view)
 	g_clear_pointer(&view->local, g_ptr_array_unref);
 	g_clear_pointer(&view->remote, g_ptr_array_unref);
 	g_clear_pointer(&view->info, g_free);
+	g_clear_object(&view->info_item);
 }
 
 /* drops the signal and hook connections (the manager is going) */
@@ -816,6 +817,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M9 (U9.1) */
 	case LF_UI_WINDOW_KIND_OVERHAULS:
 		return LF_UI_OVERHAULS_WINDOW_NAME;
+	/* M11 (U11.1) */
+	case LF_UI_WINDOW_KIND_LOOT_CODEX:
+		return LF_UI_LOOT_CODEX_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1559,7 +1563,9 @@ lf_ui_windows_install(
 		/* M8 (U8.6) */
 		LF_UI_PROFILES_WINDOW_NAME, LF_UI_MODS_WINDOW_NAME, LF_UI_TUTORIALS_WINDOW_NAME,
 		LF_UI_GALLERY_WINDOW_NAME, LF_UI_FEATURES_WINDOW_NAME, LF_UI_TUTORIAL_POPUP_NAME,
-		LF_UI_CONSOLE_NAME
+		LF_UI_CONSOLE_NAME,
+		/* M11 (U11.1) */
+		LF_UI_LOOT_BANNER_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1631,7 +1637,11 @@ lf_ui_windows_install(
 	    /* M8 (U8.6): the front end's pages, the tutorial popup, the console */
 	    !lf_ui_frontend_windows_install(ui, session, &local) ||
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
-	    !lf_ui_explore_install(ui, session, &local)) {
+	    !lf_ui_explore_install(ui, session, &local) ||
+	    /* M11 (U11.1): the pickup banner (the codex is built on first open) */
+	    !lf_ui_gear_install(ui, session, &local) ||
+	    /* M12 (U12.3): the revenants' words and the kill-or-spare choice */
+	    !lf_ui_revenants_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1938,6 +1948,10 @@ lf_ui_windows_handle_action(
 	if (lf_ui_explore_handle_action(ui, action))
 		return TRUE;
 
+	/* M11 (U11.1): the loot codex (Apostrophe) */
+	if (lf_ui_gear_handle_action(ui, action))
+		return TRUE;
+
 	if (strcmp(action, "pause") == 0) {
 		LfUiWindowKind top;
 
@@ -1948,6 +1962,7 @@ lf_ui_windows_handle_action(
 		if ((top == LF_UI_WINDOW_KIND_INVENTORY || top == LF_UI_WINDOW_KIND_LOOT) &&
 		    w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info != NULL) {
 			g_clear_pointer(&w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info, g_free);
+			g_clear_object(&w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info_item);
 			lf_ui_inventory_window_refresh(w, top == LF_UI_WINDOW_KIND_LOOT);
 			return TRUE;
 		}
