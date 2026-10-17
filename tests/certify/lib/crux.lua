@@ -20,12 +20,14 @@
 --      its next object) and by its riddles (a "show text with input"
 --      action whose right answer runs the chain on to a teleporter).
 --   2. The route.  Dijkstra from the player's region to the last
---      object's: drops, teleporters and riddles cost their walk, and a
---      region the map cannot join (a lift, a moving bridge, a door the
---      walk grid does not see through) is crossed by carrying the player
---      to the next object's standing point (lf.player.teleport), at a
---      cost far above any walk, so the route carries only where the map
---      has no way.
+--      object's: drops, teleporters and riddles cost their walk; a use a
+--      flight with Levitate reaches from where the player stands
+--      (lf.nav.fly_reach) costs more than a walk; and a region nothing
+--      joins (a moving bridge at rest, a sealed chamber) is crossed by
+--      carrying the player to the next object's standing point
+--      (lf.player.teleport), at a cost far above any walk or flight, so
+--      the route carries only where the map has no way.  Before a carry
+--      the levers in reach are pulled and the lifts in reach ridden.
 --   3. The walk.  Inside a region the player walks the walk grid's path
 --      (lf.nav.path, lf.player.walk_to waypoint by waypoint); a drop is
 --      a walk off the edge; a teleporter is walked onto (walk-on
@@ -33,11 +35,13 @@
 --      activation ray and trigger flags); a riddle is activated, its
 --      question read (lf.mainquest.question) and answered
 --      (lf.mainquest.answers: the answers TEXT.RSC accepts) through the
---      main quest's riddle path; the last object is activated by the
---      player.  A walk that stalls is carried to its goal.
+--      main quest's riddle path; a flight casts Levitate and flies with
+--      lf.player.fly_to; a lift is walked onto and ridden until it rests;
+--      the last object is activated by the player.
 --
 -- What the walk did is logged ("crux: ...") and counted: crux.stats
--- (metres walked, drops, teleporters, riddles, carries).  The walk
+-- (metres walked, drops, teleporters, riddles, levers, rides, flights,
+-- carries).  The walk
 -- asserts that the global was set by the player's activation of the
 -- last object.
 
@@ -55,6 +59,11 @@ local DROP_MAX = 12.0
 -- Crux's own teleporters, so carries stay few and short
 local CARRY_BASE = 50.0
 local CARRY_PER_M = 5.0
+-- a flight with Levitate: dearer than a walk or the Crux's own
+-- teleporters (a player keeps to their feet where they can), far
+-- cheaper than a carry
+local FLY_BASE = 10.0
+local FLY_PER_M = 0.5
 -- the walk grid's search limit for long paths
 local PATH_SEARCH = 2000000
 -- ticks a waypoint may take, a teleporter may take to fire
@@ -283,7 +292,10 @@ local MOVERS = {
 local function find_levers(objects)
 	local levers = {}
 	for id, o in pairs(objects) do
-		if DIRECT_TRIGGERS[o.trigger] then
+		-- a lever is activated; a lift or a moving floor (walked onto)
+		-- carries whoever stands on it
+		local ride = not DIRECT_TRIGGERS[o.trigger] and WALK_TRIGGERS[o.trigger] and MOVERS[o.kind]
+		if DIRECT_TRIGGERS[o.trigger] or ride then
 			-- a riddle's chain goes on from its next object once answered
 			local riddle = o.kind == "show-text-with-input"
 			local seen = riddle and { [id] = true } or {}
@@ -303,7 +315,8 @@ local function find_levers(objects)
 			if moves and not teleports then
 				local stand = standing_point(o.pos)
 				if stand ~= nil then
-					table.insert(levers, { id = id, stand = stand, region = stand.region })
+					table.insert(levers, { id = id, stand = stand, region = stand.region,
+					                       how = ride and "ride" or "activate" })
 				end
 			end
 		end
@@ -358,6 +371,11 @@ local function plan(map, start, goal_region, carry)
 		if not map.bad["use:" .. u.region .. ">" .. u.id] then
 			add(u.region, { to = to, cost = 1.0 + 300.0 * (map.used[u.id] or 0),
 			                move = { kind = "use", use = u } })
+		end
+		-- a use the player reaches levitating from where they stand
+		if map.flyable ~= nil and map.flyable[u.id] and u.region ~= start then
+			add(start, { to = u.region, move = { kind = "fly", use = u },
+			             cost = FLY_BASE + FLY_PER_M * dist(map.from, u.stand) })
 		end
 		if carry then
 			for region, _ in pairs(map.regions) do
@@ -498,6 +516,114 @@ local function walker(goal, tolerance)
 	end
 end
 
+-- the Levitate spell of SPELLS.STD the player flies the gaps with
+local LEVITATE_ID = 4
+local LEVITATE_NAME = "Levitate"
+-- a flight ends within FLY_REACH of its goal; one that makes no
+-- headway for FLY_STALL ticks is planned again, FLY_REPLANS times
+local FLY_REACH = 0.3
+local FLY_STALL = 120
+local FLY_REPLANS = 3
+-- the flight searches' lattice points (LF_FLIGHT_PATH_DEFAULT_SEARCH,
+-- which lf.player.fly_to() uses)
+local FLY_SEARCH = 400000
+
+-- the spellbook's Levitate, learned once (a player buys it at the Mages
+-- Guild before the Crux, which cannot be crossed without it)
+local function levitate_spell()
+	for i = 0, lf.magic.spell_count() - 1 do
+		if lf.magic.spell_name(i) == LEVITATE_NAME then
+			return i
+		end
+	end
+	local index = lf.magic.learn(LEVITATE_ID)
+	log("learned " .. LEVITATE_NAME)
+	return index
+end
+
+-- a step function flying the player to @goal with Levitate: cast,
+-- lf.player.fly_to() (the route through the Crux's collision, steered
+-- by the engine), planned again when it makes no headway, then the
+-- spell wears off over the landing spot; returns "done", "failed" (no
+-- route, or the spell refused) or nil while flying
+local function flyer(goal)
+	local phase = "cast"
+	local still = 0
+	local best = nil
+	local replans = 0
+	local ticks = 0
+	local start = nil
+	local function fly()
+		still = 0
+		best = nil
+		return lf.player.fly_to(goal.x, goal.y + 0.05, goal.z, FLY_REACH)
+	end
+	return function()
+		ticks = ticks + 1
+		if phase == "cast" then
+			lf.player.stop()
+			start = feet()
+			if not lf.magic.has_effect(LEVITATE_NAME) and not lf.magic.cast(levitate_spell()) then
+				log("the player could not cast " .. LEVITATE_NAME)
+				return "failed"
+			end
+			if not fly() then
+				log(string.format("no flight from %.1f,%.1f,%.1f to %.1f,%.1f,%.1f", start.x, start.y,
+				                  start.z, goal.x, goal.y, goal.z))
+				return "failed"
+			end
+			log(string.format("levitating %.1f m to %.1f,%.1f,%.1f", dist(start, goal), goal.x, goal.y,
+			                  goal.z))
+			phase = "fly"
+			return nil
+		end
+		if phase == "fly" then
+			local f = feet()
+			if not lf.player.flying() then
+				crux.stats.flights = crux.stats.flights + 1
+				crux.stats.flown = crux.stats.flown + dist(start, f)
+				phase = "land"
+				ticks = 0
+				return nil
+			end
+			-- the spell wore off in the air: cast it again
+			if not lf.magic.has_effect(LEVITATE_NAME) and not lf.magic.cast(levitate_spell()) then
+				log("the player could not cast " .. LEVITATE_NAME .. " again")
+				lf.player.stop()
+				return "failed"
+			end
+			local d = dist(f, goal)
+			if best == nil or d < best - 0.05 then
+				best = d
+				still = 0
+			else
+				still = still + 1
+			end
+			if still > FLY_STALL then
+				-- pushed off the route (a moving platform): plan again
+				replans = replans + 1
+				lf.player.stop()
+				if replans > FLY_REPLANS or not fly() then
+					log("the flight stalled")
+					return "failed"
+				end
+			end
+			return nil
+		end
+		-- the landing: hover over the spot until the spell wears off,
+		-- then settle on the floor
+		if lf.magic.has_effect(LEVITATE_NAME) then
+			lf.magic.run_rounds(1)
+			return nil
+		end
+		if lf.player.grounded() or ticks > FIRE_TICKS then
+			lf.player.look(lf.player.yaw(), 0)
+			return "done"
+		end
+		return nil
+	end
+end
+
 -- carries the player to @p (a gap the map cannot cross on foot)
 local function carry(p, why)
 	local f = feet()
@@ -510,14 +636,20 @@ end
 
 -- a step function performing one move; returns "done" when it is over
 local function performer(move, global)
+	local rest = nil
 	local sub = nil
 	local phase = "go"
 	local ticks = 0
 	local tries = 0
 	return function()
 		ticks = ticks + 1
+		if move.kind == "fly" then
+			-- no walk joins these parts: the player levitates across
+			sub = sub or flyer(move.use.stand)
+			return sub()
+		end
 		if move.kind == "carry" then
-			carry(move.use.stand, "no walk joins these parts of the Crux")
+			carry(move.use.stand, move.why or "no walk, teleporter or flight joins these parts of the Crux")
 			return "done"
 		end
 		if move.kind == "drop" then
@@ -552,9 +684,9 @@ local function performer(move, global)
 		end
 		-- a use or a lever: walk to its standing point, then use it
 		local thing = move.use or move.lever
-		local how = move.use and move.use.how or "activate"
+		local how = move.use and move.use.how or move.lever.how
 		if phase == "go" then
-			sub = sub or walker(thing.stand, how == "walk-on" and 0.3 or 1.2)
+			sub = sub or walker(thing.stand, (how == "walk-on" or how == "ride") and 0.3 or 1.2)
 			local r = sub()
 			if r == "stalled" then
 				log("the walk to", thing.id, "stalled")
@@ -562,6 +694,36 @@ local function performer(move, global)
 			end
 			if r == "done" then
 				phase = "use"
+			end
+			return nil
+		end
+		if phase == "use" and how == "ride" then
+			-- a step onto the lift sets it off (walk-on triggers fire while
+			-- the player moves), then the player stands still and rides
+			if ticks == 1 or rest == nil then
+				lf.player.face(thing.id)
+				lf.player.move(1, 0)
+				rest = { pos = object_pos(thing.id), feet = feet(), still = 0, moved = false }
+				ticks = 0
+				return nil
+			end
+			if ticks == 8 then
+				lf.player.stop()
+			end
+			local p = object_pos(thing.id)
+			if dist(p, rest.pos) > 0.01 then
+				rest.moved = true
+				rest.still = 0
+			else
+				rest.still = rest.still + 1
+			end
+			rest.pos = p
+			if (rest.moved and rest.still > 60) or ticks > 900 then
+				local f = feet()
+				crux.stats.rides = crux.stats.rides + 1
+				log(string.format("rode %s %.1f m to %.1f,%.1f,%.1f%s", thing.id, dist(rest.feet, f), f.x,
+				                  f.y, f.z, rest.moved and "" or " (it did not move)"))
+				return "done"
 			end
 			return nil
 		end
@@ -640,7 +802,8 @@ function crux.walk(global)
 		end
 		if crux.stats == nil or decisions == 0 then
 			crux.stats = { walked = 0, drops = 0, teleports = 0, riddles = 0, carries = 0,
-			               carried = 0, retries = 0, levers = 0, doors = 0 }
+			               carried = 0, retries = 0, levers = 0, doors = 0, flights = 0, flown = 0,
+			               rides = 0 }
 		end
 		-- a riddle asked on the way is answered as the player knows it
 		if lf.mainquest.question() ~= nil then
@@ -662,6 +825,8 @@ function crux.walk(global)
 				-- the map promised a way the walk did not find: not again
 				if current.move.kind == "drop" then
 					bad[current.from .. ">" .. current.move.drop.to] = true
+				elseif current.move.kind == "fly" then
+					bad["fly:" .. current.from .. ">" .. current.move.use.id] = true
 				elseif current.move.use ~= nil then
 					bad["use:" .. current.from .. ">" .. current.move.use.id] = true
 				elseif current.move.lever ~= nil then
@@ -685,8 +850,10 @@ function crux.walk(global)
 			if current.move.kind == "use" and current.move.use.what == "global" then
 				local s = crux.stats
 				log(string.format("crossed: walked %.0f m, %d drops, %d doors, %d teleporters, " ..
-				                  "%d riddles, %d levers, %d carries (%.0f m)", s.walked, s.drops,
-				                  s.doors, s.teleports, s.riddles, s.levers, s.carries, s.carried))
+				                  "%d riddles, %d levers, %d rides, %d flights (%.0f m), " ..
+				                  "%d carries (%.0f m)", s.walked, s.drops, s.doors, s.teleports,
+				                  s.riddles, s.levers, s.rides, s.flights, s.flown, s.carries,
+				                  s.carried))
 				lf.test.assert(lf.quest.global(global), "the Crux's last object set global " .. global)
 				finished = true
 				return true
@@ -732,7 +899,11 @@ function crux.walk(global)
 					near, best = u, dist(f, u.stand)
 				end
 			end
-			carry(near.stand, "the player stands off the walk grid")
+			-- flown down to it when a flight finds it, else carried
+			local how = lf.nav.fly_path(f.x, f.y, f.z, near.stand.x, near.stand.y + 0.05, near.stand.z,
+			                            FLY_SEARCH) ~= nil and "fly" or "carry"
+			local move = { kind = how, use = near, why = "the player stands off the walk grid" }
+			current = { move = move, from = 0, step = performer(move, global) }
 			return false
 		end
 		local moves = plan(map, start, "goal", true)
@@ -757,6 +928,35 @@ function crux.walk(global)
 				else
 					move = lever_moves[1]
 				end
+			elseif map.flyable_region ~= start then
+				-- no lever or lift left in reach: the uses a flight reaches
+				-- from here, searched once per region and map
+				map.flyable = {}
+				map.flyable_region = start
+				map.from = f
+				local count = 0
+				local candidates = {}
+				local goals = {}
+				for _, u in ipairs(map.uses) do
+					if u.region ~= start and not bad["fly:" .. start .. ">" .. u.id] then
+						candidates[#candidates + 1] = u
+						goals[#goals + 1] = string.format("%.3f,%.3f,%.3f", u.stand.x, u.stand.y + 0.05,
+						                                  u.stand.z)
+					end
+				end
+				if #candidates > 0 then
+					-- one flood of the space for all of them
+					local mask = lf.nav.fly_reach(f.x, f.y, f.z, table.concat(goals, ","), FLY_SEARCH)
+					for i, u in ipairs(candidates) do
+						if string.sub(mask, i, i) == "1" then
+							map.flyable[u.id] = true
+							count = count + 1
+						end
+					end
+				end
+				log(string.format("%d uses in flight from region %d", count, start))
+				moves = plan(map, start, "goal", true)
+				move = moves[1]
 			end
 		end
 		current = { move = move, from = start, step = performer(move, global) }

@@ -25,6 +25,16 @@
  *   rebake() -> int           drops the space's grid and bakes it again
  *                             with the action models where they stand
  *                             now; its sample count (M7 acceptance)
+ *   fly_path(x, y, z, x2, y2, z2[, max_search]) -> string|nil
+ *                             a route the player's capsule flies (while
+ *                             levitating) through the space's collision,
+ *                             "x,y,z,..." as path(); nil when there is
+ *                             none (lf_flight_path_find(); any space)
+ *   fly_reach(x, y, z, goals[, max_search]) -> string
+ *                             which of the goals ("x,y,z,x,y,z,...") a
+ *                             flight from the feet position reaches, one
+ *                             "1" or "0" per goal, in one flood
+ *                             (lf_flight_path_reach())
  *
  * path() takes an optional seventh argument, the samples the search may
  * expand (default 40000): long walks across a big dungeon need more, and
@@ -232,11 +242,157 @@ host_nav_rebake(
 	return TRUE;
 }
 
+/* lf.nav.fly_path(x, y, z, x2, y2, z2[, max_search]) -> "x,y,z,..." or nil */
+static gboolean
+host_nav_fly_path(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) path_error = NULL;
+	g_autofree gfloat *points = NULL;
+	LfPlayerMotor *motor;
+	LfCollisionWorld *collision;
+	LfSession *session;
+	GString *out;
+	gfloat start[3];
+	gfloat goal[3];
+	gdouble max_search;
+	guint n_floats;
+	guint i;
+
+	(void)scripting;
+	max_search = 0.0;
+	if (!lf_script_check_arity("lf.nav.fly_path", n_args, 6, 7, error) ||
+	    !lf_script_require_position("lf.nav.fly_path", args, 0, start, error) ||
+	    !lf_script_require_position("lf.nav.fly_path", args, 3, goal, error) ||
+	    (n_args == 7 && !lf_script_require_number("lf.nav.fly_path", args, 6, &max_search, error)))
+		return FALSE;
+	if (!isfinite(max_search) || max_search < 0.0 || max_search > 10000000.0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.nav.fly_path: the search limit must be 0 .. 10000000");
+		return FALSE;
+	}
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.nav.fly_path", error);
+	if (session == NULL)
+		return FALSE;
+	motor = lf_session_get_player_motor(session);
+	collision = motor != NULL ? lf_player_motor_get_collision_world(motor) : NULL;
+	if (collision == NULL)
+		return TRUE;
+	points = lf_flight_path_find(collision, start, goal, LF_PLAYER_MOTOR_RADIUS,
+	                             LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, (guint)max_search,
+	                             &n_floats, &path_error);
+	if (points == NULL) {
+		g_debug("lf.nav.fly_path: %s", path_error->message);
+		return TRUE;
+	}
+	out = g_string_new(NULL);
+	for (i = 0; i < n_floats; i++) {
+		gchar number[G_ASCII_DTOSTR_BUF_SIZE];
+
+		if (i > 0)
+			g_string_append_c(out, ',');
+		g_string_append(out, g_ascii_formatd(number, sizeof(number), "%.3f", (gdouble)points[i]));
+	}
+	lf_script_return_string(return_value, out->str);
+	g_string_free(out, TRUE);
+	return TRUE;
+}
+
+/* lf.nav.fly_reach(x, y, z, "x,y,z,...", max_search) -> "1001..." */
+static gboolean
+host_nav_fly_reach(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) reach_error = NULL;
+	g_autoptr(GArray) goals = NULL;
+	g_auto(GStrv) parts = NULL;
+	g_autofree gboolean *reached = NULL;
+	g_autofree gchar *mask = NULL;
+	LfPlayerMotor *motor;
+	LfCollisionWorld *collision;
+	LfSession *session;
+	const gchar *text;
+	gfloat start[3];
+	gdouble max_search;
+	guint n_goals;
+	guint i;
+
+	(void)scripting;
+	max_search = 0.0;
+	if (!lf_script_check_arity("lf.nav.fly_reach", n_args, 4, 5, error) ||
+	    !lf_script_require_position("lf.nav.fly_reach", args, 0, start, error) ||
+	    (n_args == 5 && !lf_script_require_number("lf.nav.fly_reach", args, 4, &max_search, error)))
+		return FALSE;
+	text = lf_script_require_string("lf.nav.fly_reach", args, 3, error);
+	if (text == NULL)
+		return FALSE;
+	if (!isfinite(max_search) || max_search < 0.0 || max_search > 10000000.0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.nav.fly_reach: the search limit must be 0 .. 10000000");
+		return FALSE;
+	}
+
+	/* --- the goals: three numbers each --- */
+	goals = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	parts = g_strsplit(text, ",", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		gchar *end;
+		gfloat value;
+
+		if (parts[i][0] == '\0' && parts[i + 1] == NULL && i > 0)
+			break;
+		value = (gfloat)g_ascii_strtod(parts[i], &end);
+		if (end == parts[i] || *end != '\0' || !isfinite(value)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+			            "lf.nav.fly_reach: goal number %u (\"%s\") is not a number", i + 1, parts[i]);
+			return FALSE;
+		}
+		g_array_append_val(goals, value);
+	}
+	if (goals->len % 3 != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.nav.fly_reach: the goals need three numbers each, got %u", goals->len);
+		return FALSE;
+	}
+
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.nav.fly_reach", error);
+	if (session == NULL)
+		return FALSE;
+	n_goals = goals->len / 3;
+	reached = g_new0(gboolean, MAX(n_goals, 1));
+	motor = lf_session_get_player_motor(session);
+	collision = motor != NULL ? lf_player_motor_get_collision_world(motor) : NULL;
+	if (collision != NULL && n_goals > 0 &&
+	    lf_flight_path_reach(collision, start, (const gfloat *)(gpointer)goals->data, goals->len,
+	                         LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f,
+	                         (guint)max_search, reached, &reach_error) < 0) {
+		g_propagate_prefixed_error(error, g_steal_pointer(&reach_error), "lf.nav.fly_reach: ");
+		return FALSE;
+	}
+	mask = g_new0(gchar, n_goals + 1);
+	for (i = 0; i < n_goals; i++)
+		mask[i] = reached[i] ? '1' : '0';
+	lf_script_return_string(return_value, mask);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_nav_functions[] = {
 	{ "lf_nav_path", host_nav_path },
 	{ "lf_nav_samples", host_nav_samples },
 	{ "lf_nav_project", host_nav_project },
 	{ "lf_nav_region", host_nav_region },
 	{ "lf_nav_rebake", host_nav_rebake },
+	{ "lf_nav_fly_path", host_nav_fly_path },
+	{ "lf_nav_fly_reach", host_nav_fly_reach },
 	{ NULL, NULL }
 };

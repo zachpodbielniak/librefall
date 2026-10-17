@@ -858,6 +858,112 @@ test_player_input_survives_frames(
 	g_assert_cmpint(quit_code(session), ==, -1);
 }
 
+/*
+ * lf.player.fly_to(): a levitating player (a Levitate bundle) in the
+ * synthetic exterior
+ * flies to a point above and beside them (yaw and pitch steered each
+ * tick along lf_flight_path_find()); flying() reports the flight until
+ * it arrives; stop() ends one; without a route it returns false.
+ */
+static void
+test_player_fly_to(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfEffectBundle) levitate = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *owner = NULL;
+	g_autofree gchar *code = NULL;
+	LrgScripting *scripting;
+	LfEffectManager *effects;
+	gfloat start[3];
+	gfloat feet[3];
+	gfloat goal[3];
+	guint i;
+
+	(void)data;
+	if (!lua_available()) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	root = g_build_filename(g_get_user_data_dir(), "game", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(root, 0700), ==, 0);
+	arena2 = lf_tl_make_overworld(root);
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(f->config, f->hooks, vfs, &error);
+	g_assert_no_error(error);
+	lf_mod_host_set_session(f->host, session);
+
+	/* outside, settled on the terrain */
+	owner = load_lua(f, "fly.lua",
+		"lf.world.enter_dungeon('Castle Test')\n"
+		"lf.world.exit()\n"
+		"bad_goal = not pcall(lf.player.fly_to, 1, 2)\n"
+		"bad_tolerance = not pcall(lf.player.fly_to, 1, 2, 3, 0)\n");
+	g_assert_true(global_boolean(f, owner, "bad_goal"));
+	g_assert_true(global_boolean(f, owner, "bad_tolerance"));
+	for (i = 0; i < 120; i++)
+		lf_session_step(session, 1.0 / 60.0);
+	lf_session_get_player_position(session, start);
+
+	/* levitating (a Levitate bundle on the player): fly 4 m up and 6 m over */
+	effects = lf_entity_get_effects(LF_ENTITY(lf_session_get_player(session)));
+	levitate = lf_effect_manager_create_bundle_for_key(effects, LF_BUNDLE_TYPE_SPELL, "Levitate");
+	g_assert_nonnull(lf_effect_manager_assign_bundle(effects, levitate,
+	                                                 LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS));
+	lf_effect_manager_update(effects, 0.0);
+	g_assert_true(lf_effect_manager_has_flag(effects, LF_ENTITY_EFFECT_FLAGS_LEVITATING));
+	goal[0] = start[0] + 6.0f;
+	goal[1] = start[1] + 4.0f;
+	goal[2] = start[2] - 3.0f;
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(f->host, owner));
+	code = g_strdup_printf("started = lf.player.fly_to(%f, %f, %f, 0.25)\n"
+	                       "flying = lf.player.flying()\n",
+	                       (gdouble)goal[0], (gdouble)goal[1], (gdouble)goal[2]);
+	g_assert_true(lrg_scripting_load_string(scripting, "fly", code, &error));
+	g_assert_no_error(error);
+	g_assert_true(global_boolean(f, owner, "started"));
+	g_assert_true(global_boolean(f, owner, "flying"));
+
+	/* a window's idle keyboard every frame does not stop the flight;
+	 * where it ends (before the short default Levitate wears off) */
+	for (i = 0; i < 600 && global_boolean(f, owner, "flying"); i++) {
+		lf_session_set_player_input(session, NULL);
+		lf_session_step(session, 1.0 / 60.0);
+		g_assert_true(lrg_scripting_load_string(scripting, "check", "flying = lf.player.flying()\n",
+		                                        &error));
+		g_assert_no_error(error);
+	}
+	lf_session_get_player_position(session, feet);
+	g_assert_false(global_boolean(f, owner, "flying"));
+	g_assert_true(lf_effect_manager_has_flag(effects, LF_ENTITY_EFFECT_FLAGS_LEVITATING));
+	g_assert_cmpfloat(fabsf(feet[0] - goal[0]), <, 0.5f);
+	g_assert_cmpfloat(fabsf(feet[1] - goal[1]), <, 0.5f);
+	g_assert_cmpfloat(fabsf(feet[2] - goal[2]), <, 0.5f);
+
+	/* stop() ends a flight in progress */
+	g_clear_pointer(&code, g_free);
+	code = g_strdup_printf("lf.player.fly_to(%f, %f, %f)\n"
+	                       "lf.player.stop()\n"
+	                       "flying = lf.player.flying()\n",
+	                       (gdouble)start[0], (gdouble)(start[1] + 2.0f), (gdouble)start[2]);
+	g_assert_true(lrg_scripting_load_string(scripting, "stop", code, &error));
+	g_assert_no_error(error);
+	g_assert_false(global_boolean(f, owner, "flying"));
+
+	/* into the ground: no route */
+	g_clear_pointer(&code, g_free);
+	code = g_strdup_printf("routed = lf.player.fly_to(%f, %f, %f)\n", (gdouble)start[0],
+	                       (gdouble)(start[1] - 50.0f), (gdouble)start[2]);
+	g_assert_true(lrg_scripting_load_string(scripting, "buried", code, &error));
+	g_assert_no_error(error);
+	g_assert_false(global_boolean(f, owner, "routed"));
+}
+
 /* --- lf.ui and lf.test.screenshot need the game's window --- */
 
 static void
@@ -984,6 +1090,8 @@ main(
 	           fixture_setup, test_world_synthetic, fixture_teardown);
 	g_test_add("/script-play/player/input-survives-frames", Fixture, NULL,
 	           fixture_setup, test_player_input_survives_frames, fixture_teardown);
+	g_test_add("/script-play/player/fly-to", Fixture, NULL,
+	           fixture_setup, test_player_fly_to, fixture_teardown);
 	g_test_add("/script-play/ui/without-game", Fixture, NULL,
 	           fixture_setup, test_ui_without_game, fixture_teardown);
 	g_test_add("/script-play/play/scripts-compile", Fixture, NULL,

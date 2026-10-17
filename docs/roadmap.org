@@ -36,7 +36,8 @@ Done.  A plain =librefall= run is a new game with a quick-start character (=star
 Integration wired the session to its world (the player follows =space-changed=, ladders and teleport actions), the UI to the window (skin loading, pointer and Escape routed to frames while the mouse is free) and removed every M2 stub.  Checks: [[file:testing/00_index.org][testing/]]; manual list: [[file:testing/playthrough.org][testing/playthrough.org]].
 
 Post-M7 polish:
-- the player's arrows hit walking townspeople as a swing does: anyone but a guard falls (murder), a guard is assaulted ([[file:combat/melee.org][combat/melee.org]]; =/m6-integration/shoot-townsfolk=).
+- the player's arrows hit walking townspeople as a swing does: anyone but a guard falls (murder), a guard is assaulted ([[file:combat/melee.org][combat/melee.org]]; =/m6-integration/shoot-townsfolk=);
+- flight paths: =lf_flight_path_find()= / =lf_flight_path_reach()= route a levitating capsule through the collision world, =lf.player.fly_to()= flies along them, =lf.nav.fly_path= / =fly_reach= expose them ([[file:physics/flight-path.org][physics/flight-path.org]]); the Crux walk flies with Levitate and rides lifts where a flight or a lift joins its parts.
 
 Left for later milestones:
 - walk-on / walk-into RDB triggers (pressure plates): the motor knows its ground object but does not yet feed =lf_action_system_receive()= (M3, with combat contacts);
@@ -220,7 +221,7 @@ Final acceptance fixes (after the M7 final verification):
 - =tests/certify/cert-daedra.lua= accepts Hircine's quest X0C00Y00 from the Glenmoril Witches, plays it and checks the Hircine Ring on the user's data.
 
 Left for later milestones:
-- the Mantellan Crux walk still carries the player across the gaps its walk grid cannot join (about 245 m in four carries of a route of about 500 m: chasms, lifts and moving bridges); a planner that flies with the Crux's spells and rides its lifts would remove them;
+- the Mantellan Crux walk still carries the player across four gaps (about 245 m of about 520 m): the post-M7 flight planner shows each starts in a closed volume of air, three of them closed even without the action objects, so they are joined only by the Crux's rotating bridges in a lever order the walk does not work out ([[file:testing/certification.org][testing/certification.org]]);
 - the parity audit's remaining =missing= rows are not base-game features (shadows; optional Daggerfall Unity deviations: random dungeon textures, smaller dungeons, the alternative enemy selection, the undocked large HUD);
 - books found by =lf_book_catalog_resolve_item()= without a title in the catalog keep the generic name.
 

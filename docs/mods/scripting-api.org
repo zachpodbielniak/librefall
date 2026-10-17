@@ -84,6 +84,8 @@ Conventions: positions are engine units (Daggerfall units / 40, Y up, north is -
 | =crouch([on])=, =sneak([on])= | boolean, default true | =true= | latched |
 | =walk_to(x, z [, tolerance])= | engine X, Z, tolerance default 0.5 | =true= at once | a =pre-update= handler (late priority, owned by the script) turns the look towards the target and walks until within tolerance |
 | =walking()= | none | boolean | =walk_to()= still under way |
+| =fly_to(x, y, z [, tolerance])= | engine X, Y, Z (feet), tolerance default 0.3 | =true= once routed, =false= without a route | plans a route through the space's collision (=lf_flight_path_find()=) and steers along it in the same =pre-update= handler, pitch included; the player flies only while levitating (it casts nothing); =move()= and =stop()= end it ([[file:../physics/flight-path.org][physics/flight-path.org]]) |
+| =flying()= | none | boolean | =fly_to()= still under way |
 | =state()= | none | =LfMotorState= nick | needs the motor |
 | =grounded()= | none | boolean | needs the motor |
 | =activate()= | none | =LfActivationOutcome= nick (=exited=, =entered-building=, =door-toggled=, =nothing=, ...) | =lf_session_activate()=: from the eye along the look, the =activate= hook runs first |
@@ -540,6 +542,8 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 | =project(x, y, z)= | "x,y,z" of the floor sample under a feet position (a metre sideways, 0.42 above, 3 below), =nil= without one (M7 acceptance) |
 | =region(x, y, z)= | the connected walkable region of that sample (=lf_nav_grid_get_region()=), 0 without one (M7 acceptance) |
 | =rebake()= | drops the space's grid and bakes it again with the action models where they stand now (=lf_nav_grid_forget_for_world()=); its sample count (M7 acceptance: the Crux walk after a lever) |
+| =fly_path(x, y, z, x2, y2, z2[, max_search])= | a route "x,y,z,..." the player's capsule flies (levitating) between two feet positions through the space's collision (=lf_flight_path_find()=), =nil= without one; any space; =max_search= lattice points (default 400000, at most 10000000) ([[file:../physics/flight-path.org][physics/flight-path.org]]) |
+| =fly_reach(x, y, z, goals[, max_search])= | =goals= "x,y,z,x,y,z,..."; one ="1"= or ="0"= per goal a flight from the feet position reaches, in one flood (=lf_flight_path_reach()=) |
 
 *** lf.mainquest (=src/scripting/lf-script-api-mainquest.c=, M7; U7.1, [[file:../quests/main-quest.org][quests/main-quest.org]])
 

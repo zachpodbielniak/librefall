@@ -1427,6 +1427,7 @@ lf_script_api_finalize(GObject *object)
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
 	g_free(self->owner);
+	g_free(self->fly_points);
 	g_hash_table_unref(self->handler_ids);
 	g_hash_table_unref(self->watch_counts);
 	g_string_free(self->watch_log, TRUE);

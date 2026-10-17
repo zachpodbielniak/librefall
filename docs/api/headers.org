@@ -253,6 +253,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =physics/lf-collision-world.h= | [[file:../physics/collision-world.org][physics/collision-world.org]] |
+| =physics/lf-flight-path.h= | [[file:../physics/flight-path.org][physics/flight-path.org]] |
 | =physics/lf-head-bobber.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-motor-types.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-movement.h= | [[file:../physics/movement.org][physics/movement.org]] |

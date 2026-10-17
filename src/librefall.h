@@ -85,6 +85,7 @@
 /* M2 spine: physics, world spaces, interaction, session, UI */
 #include "physics/lf-collision-world.h"
 #include "physics/lf-player-motor.h"
+#include "physics/lf-flight-path.h"
 #include "world/lf-world.h"
 #include "interact/lf-action-system.h"
 #include "interact/lf-activation.h"

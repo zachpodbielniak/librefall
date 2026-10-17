@@ -1,0 +1,50 @@
+#+title: Flight paths
+#+description: Routes through free space for a levitating capsule: LfFlightPath, lf.nav.fly_path / fly_reach, lf.player.fly_to
+#+authors: Zach Podbielniak
+#+categories: librefall physics navigation
+#+created: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-16T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The walk grid (=LfNavGrid=, [[file:../entity/navigation.org][entity/navigation.org]]) knows floors: it routes a walker and joins regions by steps, ramps and stairs.  A levitating player (Daggerfall's Levitate effect, which flies along the look: [[file:movement.org][movement.org]]) crosses chasms, shafts and gaps the walk grid cannot join.  =src/physics/lf-flight-path.h= finds such routes through the space's =LfCollisionWorld= itself, with the same capsule the player motor moves.
+
+Nothing in the base game needs it: classic Daggerfall has no autopilot.  It serves scripts and mods (=lf.player.fly_to()=), the certification's walk through the Mantellan Crux ([[file:../testing/certification.org][testing/certification.org]]) and anything else that flies.
+
+* The search
+
+=lf_flight_path_find(collision, start, goal, radius, height, spacing, max_search, &n, &error)=:
+
+1. *Free points.*  A feet position from the walk grid may sit a few centimetres in its floor, and a capsule that starts inside geometry sweeps nowhere; the start and the goal are lifted (0, 5, 10, 20, 35, 50 or 75 cm) to the first height where the capsule overlaps nothing (=lf_collision_world_can_stand()=).  A point with no room within 75 cm fails with =LF_ERROR_NOT_FOUND= ("no room for the flyer").
+2. *Straight there.*  When the capsule sweeps from the free start to the free goal untouched, the route is that one leg.
+3. *A\* over a lattice.*  Otherwise a cubic lattice anchored at the free start (=spacing=, default =LF_FLIGHT_PATH_DEFAULT_SPACING= = 1 m), 26 neighbours a point, costs the flown distance, heuristic 1.2 × the straight distance to the goal (slightly greedy, far fewer points, routes within a few per cent of the shortest).  A step is flown only when =lf_flight_path_is_clear()= holds for it.  The search ends at the first point within 3.5 spacings of the goal with a clear sweep to it, or after =max_search= expanded points (default =LF_FLIGHT_PATH_DEFAULT_SEARCH= = 400000), or when the volume around the start is exhausted.
+4. *Shortening.*  The lattice route is string-pulled: from each kept waypoint, the furthest of the next 64 that one clear sweep reaches.  A route across a room is a handful of legs, not a lattice walk.
+5. *The real ends.*  The first waypoint is =start= and the last =goal= as given, with the lifted points between when they differ.
+
+=lf_flight_path_is_clear(collision, from, to, radius, height)= is the step test: =lf_collision_world_move_capsule_snap()= with no step, no ground snap and a 90° slope limit, clear when the capsule ends within 3 cm of =to= (nothing stopped or deflected it).  Objects with collision block where they stand now: a closed door or a platform at rest is a wall to the planner.
+
+Errors: =LF_ERROR_INVALID_DATA= for a bad capsule (radius ≤ 0, height < 2 × radius), a spacing under 10 cm, non-finite positions or a goal further than the lattice's 21-bit axes reach; =LF_ERROR_NOT_FOUND= for no room or no route, its message says whether the search limit was reached or the space around the start is closed ("the space is closed after N points").
+
+* Many goals at once
+
+=lf_flight_path_reach(collision, start, goals, n_floats, radius, height, spacing, max_search, reached, &error)= answers "which of these can I fly to?" in one breadth-first flood of the same lattice: every visited point tries the goals still open within reach.  It stops when every goal is reached, the volume is exhausted or =max_search= points were visited, and returns the count (=-1= and =LF_ERROR_INVALID_DATA= for bad arguments; =0= without error when the start has no room).  A goal with no room for the capsule is never reached.  When most goals lie outside the flyer's volume this costs one flood instead of one exhausted search per goal (the Crux walk asks for 20 goals at a time: about 70 s of searches became under a second each decision).
+
+* Scripts
+
+| Call | What |
+|------+------|
+| =lf.nav.fly_path(x, y, z, x2, y2, z2[, max_search])= | the route "x,y,z,..." from one feet position to another for the player's capsule (=LF_PLAYER_MOTOR_RADIUS=, =LF_PLAYER_MOTOR_STANDING_HEIGHT=), =nil= without one; any space |
+| =lf.nav.fly_reach(x, y, z, goals[, max_search])= | =goals= is "x,y,z,x,y,z,..."; one ="1"= or ="0"= per goal |
+| =lf.player.fly_to(x, y, z[, tolerance])= | plans the route and steers along it: the same =pre-update= handler as =walk_to()= turns the look, pitch included, towards each waypoint (passed within 30 cm) and moves forward; the last within =tolerance= (default 0.3).  =false= without a route.  It does not cast anything: the player flies only while levitating (else the steering walks).  =move()= and =stop()= end it |
+| =lf.player.flying()= | a =fly_to()= is under way |
+
+Reference: [[file:../mods/scripting-api.org][mods/scripting-api.org]].
+
+* Costs
+
+The search is single-threaded and headless; each step is one capsule sweep against the collision world's BVH.  On the Mantellan Crux (=make test-certify=) a search that exhausts a closed volume visits 90 000 .. 200 000 points in well under a second at 1 m spacing; at 0.5 m the same volumes take eight times the points and found no passage the 1 m lattice missed.
+
+* Tests
+
+=tests/test-flight-path.c= (synthetic collision): a floor and a chasm crossed in one leg, a start sunk in its floor lifted out, a 120 m wall crossed through its window (every leg clear, a handful of legs), a sealed room (=LF_ERROR_NOT_FOUND=), bad arguments, and =lf_flight_path_reach()= over goals behind the window, inside the sealed room, across the chasm and buried in a slab.  =tests/test-script-play.c= (=/script-play/player/fly-to=) flies a player with a Levitate bundle 4 m up and 7 m across the synthetic exterior with =lf.player.fly_to()= while a window's idle keyboard is handed over every frame, then checks =stop()= and a route into the ground.

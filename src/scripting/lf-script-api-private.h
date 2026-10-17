@@ -122,6 +122,11 @@ struct _LfScriptApi {
 	gfloat           walk_tolerance;
 	gboolean         jump_pending;   /* lf.player.jump() not yet handed to a tick */
 	guint            walk_handler;   /* input_tick() pre-update handler, 0 before first use */
+	gboolean         flying;         /* lf.player.fly_to() in progress */
+	gfloat          *fly_points;     /* its route, 3 floats a waypoint (owned) */
+	guint            fly_count;      /* waypoints */
+	guint            fly_index;      /* the waypoint flown to now */
+	gfloat           fly_tolerance;  /* the last waypoint's */
 
 	/* lf.test: watched hooks */
 	GHashTable      *watch_counts;   /* hook nick -> GUINT_TO_POINTER(count) */

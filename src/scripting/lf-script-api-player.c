@@ -14,6 +14,9 @@
  *   move(forward, right[, run]), stop()    latch movement input
  *   jump(), crouch(on), sneak(on)
  *   walk_to(x, z[, tolerance]), walking()  steer each tick until there
+ *   fly_to(x, y, z[, tolerance]), flying() the same through the air along
+ *                                          lf_flight_path_find() while the
+ *                                          player levitates
  *   state(), grounded()                    the motor
  *   activate()                             along the look direction
  *   name(), class()                        the character
@@ -35,7 +38,10 @@
  * otherwise undo a script's move() after one tick.  Once the script
  * stops, the keyboard has the player again.  The same handler steers
  * walk_to(): it turns the look towards the target and walks forward
- * until within tolerance.
+ * until within tolerance.  fly_to() plans a route through the space's
+ * collision first (lf_flight_path_find()) and then turns the look,
+ * pitch included, towards each waypoint in turn: a levitating motor
+ * flies along the look, so the player follows the route.
  *
  * Engine space: Y up, 1 unit = 40 Daggerfall units, yaw 0 looks along +Z
  * and the view direction is (sin yaw cos pitch, sin pitch,
@@ -53,6 +59,9 @@
 
 /* how far below the aim point approach() looks for a floor */
 #define LF_SCRIPT_APPROACH_PROBE_DROP (6.0f)
+
+/* a fly_to() waypoint before the last is passed within this many metres */
+#define LF_SCRIPT_FLY_REACH (0.3f)
 
 /* the session (LF_ERROR_UNSUPPORTED without one) */
 static LfSession *
@@ -517,8 +526,9 @@ host_player_move(
 	    require_session(user_data, "lf.player.move", error) == NULL)
 		return FALSE;
 
-	/* explicit movement replaces a walk_to() in progress */
+	/* explicit movement replaces a walk_to() or fly_to() in progress */
 	self->walking = FALSE;
+	self->flying = FALSE;
 	self->input.forward = forward;
 	self->input.right = right;
 	self->input.run = n_args == 3 && lf_script_value_is_truthy(&args[2]);
@@ -548,6 +558,7 @@ host_player_stop(
 		return FALSE;
 
 	self->walking = FALSE;
+	self->flying = FALSE;
 	self->input.forward = 0.0f;
 	self->input.right = 0.0f;
 	self->input.up = 0.0f;
@@ -658,6 +669,54 @@ input_active(const LfMotorInput *input)
 }
 
 /*
+ * fly_tick:
+ * One tick of a fly_to(): waypoints within reach (the last within the
+ * caller's tolerance) are passed; the look turns to the next one, pitch
+ * included, and the player moves forward; past the last one the flight
+ * ends and the movement stops.
+ */
+static void
+fly_tick(LfScriptApi *self)
+{
+	gfloat feet[3];
+	gdouble dx;
+	gdouble dy;
+	gdouble dz;
+	gdouble flat;
+
+	dx = 0.0;
+	dy = 0.0;
+	dz = 0.0;
+	lf_session_get_player_position(self->session, feet);
+	while (self->fly_index < self->fly_count) {
+		const gfloat *w;
+		gfloat reach;
+
+		w = self->fly_points + self->fly_index * 3;
+		reach = self->fly_index + 1 == self->fly_count ? self->fly_tolerance : LF_SCRIPT_FLY_REACH;
+		dx = (gdouble)(w[0] - feet[0]);
+		dy = (gdouble)(w[1] - feet[1]);
+		dz = (gdouble)(w[2] - feet[2]);
+		if (sqrt(dx * dx + dy * dy + dz * dz) > (gdouble)reach)
+			break;
+		self->fly_index++;
+	}
+	if (self->fly_index >= self->fly_count) {
+		self->flying = FALSE;
+		self->input.forward = 0.0f;
+		self->input.right = 0.0f;
+		push_input(self);
+		return;
+	}
+	flat = sqrt(dx * dx + dz * dz);
+	lf_session_set_player_look(self->session, (gfloat)(atan2(dx, dz) * 180.0 / G_PI),
+	                           (gfloat)(atan2(dy, flat) * 180.0 / G_PI));
+	self->input.forward = 1.0f;
+	self->input.right = 0.0f;
+	push_input(self);
+}
+
+/*
  * input_tick:
  * The script's pre-update handler: before the motor steps, a pending
  * jump goes over once, an active latched input goes over again (see the
@@ -685,6 +744,10 @@ input_tick(
 		self->input.jump = TRUE;
 		push_input(self);
 		self->input.jump = FALSE;
+	}
+	if (self->flying) {
+		fly_tick(self);
+		return FALSE;
 	}
 	if (!self->walking) {
 		if (input_active(&self->input))
@@ -749,6 +812,91 @@ host_player_walk_to(
 	self->walk_tolerance = (gfloat)tolerance;
 	self->walking = TRUE;
 	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/* lf.player.fly_to(x, y, z[, tolerance]) -> bool; false without a route */
+static gboolean
+host_player_fly_to(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) path_error = NULL;
+	LfScriptApi *self;
+	LfSession *session;
+	LfPlayerMotor *motor;
+	LfCollisionWorld *collision;
+	gfloat *points;
+	gfloat feet[3];
+	gfloat goal[3];
+	gdouble tolerance;
+	guint n_floats;
+
+	(void)scripting;
+	self = LF_SCRIPT_API(user_data);
+	if (!lf_script_check_arity("lf.player.fly_to", n_args, 3, 4, error) ||
+	    !lf_script_require_position("lf.player.fly_to", args, 0, goal, error))
+		return FALSE;
+	tolerance = 0.3;
+	if (n_args == 4 && !lf_script_require_number("lf.player.fly_to", args, 3, &tolerance, error))
+		return FALSE;
+	if (!isfinite(goal[0]) || !isfinite(goal[1]) || !isfinite(goal[2]) || !isfinite(tolerance) ||
+	    tolerance <= 0.0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "lf.player.fly_to: x, y, z must be finite and tolerance positive");
+		return FALSE;
+	}
+	session = require_session(user_data, "lf.player.fly_to", error);
+	if (session == NULL)
+		return FALSE;
+
+	/* --- the route through the space's collision --- */
+	motor = lf_session_get_player_motor(session);
+	collision = motor != NULL ? lf_player_motor_get_collision_world(motor) : NULL;
+	lf_session_get_player_position(session, feet);
+	points = collision != NULL
+	         ? lf_flight_path_find(collision, feet, goal, LF_PLAYER_MOTOR_RADIUS,
+	                               LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, 0, &n_floats, &path_error)
+	         : NULL;
+	if (points == NULL) {
+		if (path_error != NULL)
+			g_debug("lf.player.fly_to: %s", path_error->message);
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+
+	/* --- steered by input_tick() from the first waypoint after the start --- */
+	ensure_input_handler(self);
+	g_free(self->fly_points);
+	self->fly_points = points;
+	self->fly_count = n_floats / 3;
+	self->fly_index = 1;
+	self->fly_tolerance = (gfloat)tolerance;
+	self->walking = FALSE;
+	self->flying = TRUE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/* lf.player.flying() -> true while a fly_to() has not arrived */
+static gboolean
+host_player_flying(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.player.flying", n_args, 0, 0, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, LF_SCRIPT_API(user_data)->flying);
 	return TRUE;
 }
 
@@ -1259,6 +1407,8 @@ const LfHostFunction lf_script_api_player_functions[] = {
 	{ "lf_player_sneak", host_player_sneak },
 	{ "lf_player_walk_to", host_player_walk_to },
 	{ "lf_player_walking", host_player_walking },
+	{ "lf_player_fly_to", host_player_fly_to },
+	{ "lf_player_flying", host_player_flying },
 	{ "lf_player_state", host_player_state },
 	{ "lf_player_grounded", host_player_grounded },
 	{ "lf_player_activate", host_player_activate },
