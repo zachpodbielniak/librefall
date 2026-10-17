@@ -191,6 +191,9 @@ G_BEGIN_DECLS
  *   M11 U11.1, docs/items/tiers.org: gear tiers roll here)
  * @LF_HOOK_LOOT_TIER: a piece's tier and item level were rolled; handlers
  *   may change them (transform; M11 U11.1)
+ * @LF_HOOK_ENEMY_PROMOTED: a freshly spawned foe is about to become an
+ *   elite or a champion; handlers may change its rank, name and powers
+ *   (transform; M11 U11.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -348,6 +351,9 @@ typedef enum {
 	/* M11 (U11.1): gear tiers */
 	LF_HOOK_LOOT_GENERATED,
 	LF_HOOK_LOOT_TIER,
+
+	/* M11 (U11.2): elite and champion foes */
+	LF_HOOK_ENEMY_PROMOTED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

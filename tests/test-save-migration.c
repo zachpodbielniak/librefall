@@ -1102,7 +1102,7 @@ test_upgrade_directory(
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
 	g_assert_cmpuint(result->from_format, ==, 1);
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
-	g_assert_cmpuint(result->steps, ==, 6);   /* the document step, M11's five item steps */
+	g_assert_cmpuint(result->steps, ==, 7);   /* the document step, M11's five item steps, the foe step */
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1216,8 +1216,10 @@ test_describe(
 	g_assert_nonnull(strstr(text, "format:      1 (this librefall writes 2)"));
 	g_assert_nonnull(strstr(text, "ledger"));
 	g_assert_nonnull(strstr(text, "mod: kept"));
-	/* the document step and M11's item step of the five item sections */
-	g_assert_nonnull(strstr(text, "conversion:  6 steps"));
+	/* the document step, M11's item step of the five item sections and
+	 * the entities' foe step (U11.2) */
+	g_assert_nonnull(strstr(text, "conversion:  7 steps"));
+	g_assert_nonnull(strstr(text, "section \"entities\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "format 1 -> 2"));
 	g_assert_nonnull(strstr(text, "section \"player\" 1 -> 2"));
 
@@ -1471,6 +1473,86 @@ test_v1_item_states(
 	g_assert_true(lf_item_is_locked(cloak));
 }
 
+/*
+ * test_v2_foe_states:
+ * tests/fixtures/saves/v2/brood.yaml (format 2, entities at version 2:
+ * two foe records without the "foe" dictionary of M11 U11.2) loads
+ * through the entities step 2 -> 3: the living rat and the slain one are
+ * plain foes with their old fields; the save writes version 3 with each
+ * record's "foe", and an elite made of the living rat comes back from it.
+ */
+static void
+test_v2_foe_states(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *name = NULL;
+	LfEntityManager *entities;
+	LfEntity *alive;
+	LfEntity *slain;
+	LfFoes *foes;
+	const guint64 alive_id = G_GUINT64_CONSTANT(18446462598732840961);
+	const guint64 slain_id = G_GUINT64_CONSTANT(18446462598732840962);
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "brood", "brood");
+	g_assert_true(lf_save_game_load(f->save, "brood", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	/* both foes, plain, as they were */
+	entities = lf_session_get_entities(f->session);
+	alive = lf_entity_manager_find(entities, alive_id);
+	slain = lf_entity_manager_find(entities, slain_id);
+	g_assert_nonnull(alive);
+	g_assert_nonnull(slain);
+	g_assert_true(LF_IS_ENEMY(alive));
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(alive)), ==, LF_FOE_RANK_PLAIN);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(slain)), ==, LF_FOE_RANK_PLAIN);
+	g_assert_cmpuint(lf_enemy_get_affixes(LF_ENEMY(alive)), ==, 0);
+	g_assert_cmpfloat(lf_enemy_get_damage_scale(LF_ENEMY(alive)), ==, 1.0);
+	g_assert_false(lf_enemy_is_meaner(LF_ENEMY(alive)));
+	g_assert_cmpuint(lf_enemy_get_summoner(LF_ENEMY(alive)), ==, 0);
+	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
+	g_assert_cmpint(lf_entity_get_health(alive), ==, 8);
+	g_assert_cmpint(lf_entity_get_max_health(alive), ==, 10);
+	g_assert_true(lf_enemy_is_hostile(LF_ENEMY(alive)));
+	g_assert_false(lf_entity_is_dead(alive));
+	g_assert_true(lf_entity_is_dead(slain));
+	g_assert_null(lf_foes_describe(LF_ENEMY(alive)));
+
+	/* an elite of the living one; the save writes version 3 */
+	foes = lf_foes_get_for_session(f->session);
+	g_assert_true(lf_foes_promote(foes, LF_ENEMY(alive), LF_FOE_RANK_ELITE, 0));
+	name = g_strdup(lf_entity_get_name(alive));
+	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Elite", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 3);
+	path = slot_file(f->dir, "brood");
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "entities");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'rank': <'elite'>"));
+		g_assert_nonnull(strstr(text, "'rank': <'plain'>"));
+	}
+
+	/* and back */
+	g_assert_true(lf_save_game_load(f->save, "brood", &error));
+	g_assert_no_error(error);
+	alive = lf_entity_manager_find(lf_session_get_entities(f->session), alive_id);
+	g_assert_nonnull(alive);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(alive)), ==, LF_FOE_RANK_ELITE);
+	g_assert_cmpstr(lf_entity_get_name(alive), ==, name);
+	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
+}
+
 gint
 main(
 	gint    argc,
@@ -1494,6 +1576,7 @@ main(
 	ADD("/save-migration/describe", test_describe);
 	ADD("/save-migration/script-sections", test_script_sections);
 	ADD("/save-migration/v1/item-states", test_v1_item_states);
+	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
 
 #undef ADD
 	return g_test_run();

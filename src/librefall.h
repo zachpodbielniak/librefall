@@ -461,6 +461,9 @@
 #include "gear/lf-gear-table.h"
 #include "gear/lf-gear.h"
 #include "ui/windows/gear/lf-ui-gear.h"
+/* M11 (U11.2): elite and champion foes */
+#include "foes/lf-foe-rank.h"
+#include "foes/lf-foes.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

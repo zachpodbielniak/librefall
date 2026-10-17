@@ -39,7 +39,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_TIME           (1)
 #define LF_SAVE_VERSION_WORLD          (1)
 #define LF_SAVE_VERSION_PLAYER         (2)   /* M11: item states at layout 2 */
-#define LF_SAVE_VERSION_ENTITIES       (2)   /* M11: item states at layout 2 */
+#define LF_SAVE_VERSION_ENTITIES       (3)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2) */
 #define LF_SAVE_VERSION_LOOT           (2)   /* M11: item states at layout 2 */
 #define LF_SAVE_VERSION_ACTIONS        (1)
 #define LF_SAVE_VERSION_HOOKS          (1)

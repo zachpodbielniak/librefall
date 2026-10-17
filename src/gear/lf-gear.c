@@ -2044,8 +2044,10 @@ player_of(LfGear *self)
 /*
  * on_generated:
  * The loot of a pile or a body: the source's level (a body: the foe's;
- * a pile: the dungeon's grade), its theme (creature themes), a boss, the
- * theme's own drops, then every eligible item's roll.
+ * a pile: the dungeon's grade), its theme (creature themes), a boss (M11
+ * U11.2: an elite's or a champion's body too, the event's "rank"), the
+ * theme's own drops, then every eligible item's roll.  The source is
+ * written back as the event's "source" for later handlers.
  */
 static gboolean
 on_generated(
@@ -2083,12 +2085,18 @@ on_generated(
 			theme = lf_gear_table_find_theme_for_mobile(self->table, (gint)mobile_id);
 		if ((theme != NULL && theme->boss) || level >= d->boss_level)
 			source = LF_GEAR_SOURCE_BOSS;
+		/* M11 (U11.2): an elite's or a champion's body rolls as a boss's */
+		if (g_strcmp0(lf_hook_event_get_string(event, "rank"), "elite") == 0 ||
+		    g_strcmp0(lf_hook_event_get_string(event, "rank"), "champion") == 0)
+			source = LF_GEAR_SOURCE_BOSS;
 	} else {
 		source = LF_GEAR_SOURCE_TREASURE;
 		dungeon_type = lf_hook_event_get_int(event, "dungeon-type", -1);
 		if (dungeon_type >= 0 && (guint)dungeon_type < d->dungeon_levels->len)
 			level = g_array_index(d->dungeon_levels, gint, dungeon_type);
 	}
+	/* M11 (U11.2): the source decided, for later handlers (the plain cap) */
+	lf_hook_event_set_string(event, "source", lf_enum_to_nick(LF_TYPE_GEAR_SOURCE, (gint)source));
 	player = player_of(self);
 	luck = player != NULL ? lf_entity_get_attribute(player, LF_ATTRIBUTE_LUCK) : 50;
 	if (theme != NULL && theme->tiers && lf_session_get_item_templates(self->session) != NULL)

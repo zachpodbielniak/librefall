@@ -65,6 +65,7 @@ mods:
 | =loose-encumbrance= | the weight you carry before slowing down | how much more (2 x) |
 | =auto-loot= | takes everything from bodies and treasure piles you walk up to | how often it looks (0.5 s) |
 | =gear-tiers= | gear tiers on loot (M11; [[file:../items/tiers.org][items/tiers.org]]) | drought protection, cursed finds, unknown finds, loot beams (all on) |
+| =meaner-monsters= | Meaner Monsters (Ralzar, MIT): many monsters harder, rats, bats and zombies weaker (M11; [[file:../entity/foes.org][entity/foes.org]]) | larger werewolf, wereboar and dragonling (on) |
 
 =librefall --list-mods= marks them =[built-in]= (=[built-in, off]= while off).  Your own copy of one in =~/.local/share/librefall/mods/= replaces it.
 

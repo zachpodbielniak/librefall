@@ -42,7 +42,7 @@ The ladder's shape is re-derived from the behaviour Daggerfall Online's loot rar
 =LfGear= listens to =loot-generated= (priority -1000, before mods), which =LfLootSystem= emits right after a pile or a body is filled from the loot tables and before a body's carried kit joins it (a foe never fights with rolled gear, and its worn kit never rolls).
 
 1. *The source level.*  A body: the foe's level.  A treasure pile: the dungeon's grade (=dungeon-levels=, by DFRegion dungeon type 0 .. 18, our own grading).
-2. *The source.*  =corpse= (x1), =treasure= (x1.3), =boss= (x2.5: a Daedra theme or a foe of level 18 and more), =script= (x1).
+2. *The source.*  =corpse= (x1), =treasure= (x1.3), =boss= (x2.5: a Daedra theme or a foe of level 18 and more; M11 U11.2: an elite's or a champion's body, [[file:../entity/foes.org][entity/foes.org]]), =script= (x1).  With =foes.plain-loot-cap= an ordinary foe's body never holds a tier above the cap (a =corpse= source only).
 3. *The theme.*  With =loot.creature-themes= the foe's mobile id picks a creature theme (below): its multiplier, its drops, its signature legendary; =beast= rolls no tiers at all.
 4. *The thresholds* per mille, nested (a better tier never claims more of the draw than a worse): for uncommon, rare, epic and legendary =min(cap, base + per-level x level) x source x theme x luck=, luck =1 + (Luck - 50) / 100= clamped to 0.5 .. 1.5, plus the drought bonus.
 5. *One draw* in [0, 1000): below legendary's threshold is legendary, below epic's epic, and so on; past uncommon's a second draw against =max(poor-floor, poor-chance - poor-per-level x level)= decides poor or common.
