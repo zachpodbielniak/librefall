@@ -879,7 +879,7 @@ world_ground(
 	return lf_overworld_get_ground_height(LF_OVERWORLD(user_data), x, z, out_height);
 }
 
-/* places @steed by the player: the horse to the right, a wagon behind */
+/* places @steed by the player: the horse to one side, a wagon behind */
 static gboolean
 place_beside(
 	LfSteeds *self,
@@ -901,7 +901,7 @@ place_beside(
 	rad = yaw * (gfloat)(G_PI / 180.0);
 	side = steed->kind == LF_STEED_KIND_HORSE ? BESIDE_SIDE + (gfloat)slot * FOLLOW_SPACING : 0.0f;
 	behind = steed->kind == LF_STEED_KIND_WAGON ? BESIDE_BEHIND + (gfloat)slot * FOLLOW_SPACING * 2.0f : 0.0f;
-	/* right of the facing (+90 degrees), behind it */
+	/* beside the facing (90 degrees off it), behind it */
 	feet[0] += cosf(rad) * side - sinf(rad) * behind;
 	feet[2] += -sinf(rad) * side - cosf(rad) * behind;
 	overworld = lf_world_get_overworld(world_of(self));

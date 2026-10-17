@@ -44,7 +44,9 @@ local function look_at(id, distance, side)
 	local px = x + (side or 0)
 	local pz = z + distance
 	lf.player.teleport(px, y + 0.2, pz)
-	local yaw = math.deg(math.atan(x - px, z - pz))
+	-- Lua 5.1 has atan2, 5.3 a two-argument atan
+	local atan2 = math.atan2 or math.atan
+	local yaw = math.deg(atan2(x - px, z - pz))
 	lf.player.look(yaw, -8)
 end
 
@@ -75,7 +77,7 @@ local steps = {
 		lf.steeds.add_horse("Sun", "palomino")
 		lf.steeds.add_horse("Ash", "grey")
 		lf.test.assert_eq(lf.steeds.count("horse"), 3, "three horses")
-		look_at(horse, 8, 2)
+		look_at(horse, 14, 4)
 	end },
 
 	{ name = "03-yard-stable", wait = 10, act = function()
