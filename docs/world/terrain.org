@@ -68,6 +68,8 @@ A DFU terrain-local position =(x, y, z)= is at engine =map pixel origin + (x, y,
 3. *Detail*: =GetNoise(nx, ny, 0.3, 0.5, 0.5, 1) * GetNoise(nx, ny, 0.9, 0.5, 0.5, 1) * 10= with world-continuous =nx = px * 128 + x=, =ny = (500 - py) * 128 + y=.
 4. Clamped up to =LF_TERRAIN_OCEAN_ELEVATION= (27.2) and normalized by =LF_TERRAIN_MAX_HEIGHT= (1539), clamped to 0..1.
 
+=lf_terrain_generate_raw_heights()= is the same before step 4 (M15: the seabed reads the relief the clamp hides).  With a seabed set on the sampler (=lf_terrain_sampler_set_seabed()=, =sea.deep-water=) a sample's clamped sea cells are lowered to it after the tiles are classified ([[file:../sea/seabed.org][sea/seabed.org]]).
+
 The cubic is DFU's =CubicInterpolator= (=A = (v3 - v2) - (v0 - v1)=, =B = (v0 - v1) - A=, =C = v2 - v0=, =D = v1=), which is not Catmull-Rom: linear data bends slightly (=f(0.25) = v1 + 0.34375 d= for step =d=).
 
 Engine heights are =normalized * 1539 * terrain scale=; the scale is the sampler's =terrain-scale= (default =LF_TERRAIN_DEFAULT_SCALE= = 1.25, the value of DFU's game scene; the prefab default is 1.5).  It is applied by =lf_terrain_sample_sample_height()=, =lf_terrain_sample_get_chunk_data()= and everything placed on the terrain.

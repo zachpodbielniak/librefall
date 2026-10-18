@@ -245,10 +245,10 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Real-time sailing, rowboat to carrack | =Come-Sail-Away= | missing: DFU ship boarding | re-derive | art, lrg (waves, buoyancy) | L | 15 |
-| Deep waters: seabed, coastline, deep swimming, fish | =Deep-Waters= | missing | re-derive | lrg (terrain carving) | L | 15 |
-| Quays and berths | =naval/quays.js= | missing | MIT | art | M | 15 |
-| Shipyards, crew halls, lighthouses | =Shipyards= | missing | MIT | art, wdr | M | 15 |
+| Real-time sailing, rowboat to carrack | =Come-Sail-Away= | done (U15.1, [[file:../sea/ships.org][sea/ships.org]]) | re-derive | art, lrg (waves, buoyancy) | L | 15 |
+| Deep waters: seabed, coastline, deep swimming, fish | =Deep-Waters= | done but the fish (U15.1, [[file:../sea/seabed.org][sea/seabed.org]]; fish: M13's fishing on the region API) | re-derive | lrg (terrain carving) | L | 15 |
+| Quays and berths | =naval/quays.js= | done (U15.1, [[file:../sea/harbours.org][sea/harbours.org]]; the quay is not walkable) | MIT | art | M | 15 |
+| Shipyards, crew halls, lighthouses | =Shipyards= | done (U15.1, [[file:../sea/harbours.org][sea/harbours.org]]) | MIT | art, wdr | M | 15 |
 | Naval combat, boarding, pillage | =Naval-Combat= | missing | MIT | lrg, art | L | 15 |
 | Living crews, sea lanes, night watch | =naval/crewLife.js= | missing | MIT | - | L | 15 |
 | Captain's Sea (contracts, marque, charts, trade goods) | =Captains-Sea= | missing | MIT | - | L | 15 |
