@@ -309,6 +309,15 @@ G_BEGIN_DECLS
  *   (broadcast; M15 U15.2)
  * @LF_HOOK_SHIP_CAPTURED: a won ship is taken as a prize or plundered;
  *   handlers may change the cargo's gold (transform; M15 U15.2)
+ * @LF_HOOK_SPIRIT_RELEASE: the dead player releases the spirit (WoW style
+ *   death, death.mode spirit); "cancel" keeps the player at the prompt
+ *   (transform; M21 U21.6, docs/combat/death.org)
+ * @LF_HOOK_SPIRIT_HEALER: the spirit healer (or resurrection stone) the
+ *   released ghost goes to is chosen; handlers may name another (transform;
+ *   M21 U21.6)
+ * @LF_HOOK_SPIRIT_RESURRECT: the ghost (or the dead at the prompt) is about
+ *   to be resurrected; the penalties are read back and "cancel" refuses
+ *   (transform; M21 U21.6)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -547,6 +556,10 @@ typedef enum {
 	LF_HOOK_NAVAL_ENGAGED,
 	LF_HOOK_SHIP_SUNK,
 	LF_HOOK_SHIP_CAPTURED,
+	/* M21 (U21.6): WoW style death */
+	LF_HOOK_SPIRIT_RELEASE,
+	LF_HOOK_SPIRIT_HEALER,
+	LF_HOOK_SPIRIT_RESURRECT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

@@ -669,6 +669,10 @@
 #include "captain/lf-captain.h"
 #include "ui/windows/captain/lf-ui-captain.h"
 
+/* M21 (U21.6): WoW style death, spirit healers and resurrection stones */
+#include "spirit/lf-spirit-rules.h"
+#include "spirit/lf-spirit.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

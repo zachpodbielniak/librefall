@@ -226,6 +226,47 @@ share_of(
 
 /* --- the parts' updates --- */
 
+/*
+ * update_spirit:
+ * M21 (U21.6): while the player is a ghost the banner shows the corpse
+ * direction and what may be done here; the button beside it resurrects.
+ */
+static void
+update_spirit(
+	LfUiWindows *w,
+	LfSession   *session
+){
+	g_autofree gchar *line = NULL;
+	LfSpirit *spirit;
+
+	spirit = lf_spirit_get_for_session(session);
+	line = spirit != NULL ? lf_spirit_describe(spirit) : NULL;
+	lf_ui_win_set_shown(w, "HudSpiritBack", line != NULL);
+	lf_ui_win_set_shown(w, "HudSpiritText", line != NULL);
+	lf_ui_win_set_shown(w, "HudSpiritButton", line != NULL);
+	if (line != NULL)
+		lf_ui_win_set_text(w, "HudSpiritText", line);
+}
+
+/* the banner's button: resurrect where the ghost may */
+static void
+spirit_action(
+	LfUiWindows *w,
+	gint         id,
+	LfHookEvent *args
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSession) session = NULL;
+	LfSpirit *spirit;
+
+	(void)id;
+	(void)args;
+	session = lf_ui_windows_get_session(w);
+	spirit = session != NULL ? lf_spirit_get_for_session(session) : NULL;
+	if (spirit != NULL && !lf_spirit_resurrect(spirit, &error))
+		lf_session_post_message(session, error->message);
+}
+
 static void
 update_near_death(
 	LfUiWindows *w,
@@ -657,6 +698,7 @@ lf_ui_hud_extras_update(
 	windows = lf_ui_windows_any_open(ui);
 	large = config_bool(session, "ui-large-hud");
 	update_near_death(w, state, session, windows || lf_session_is_player_dead(session), elapsed);
+	update_spirit(w, session);
 	update_riding(w, session, windows, large);
 	update_breath(w, session, windows || lf_session_is_player_dead(session));
 	update_mode_icon(w, session, windows, large);
@@ -994,6 +1036,27 @@ lf_ui_hud_extras_create(
 	part = texture(w, root, "HudNearDeath", NULL, &local);
 	if (part != NULL) {
 		lf_ui_frame_set_all_points(part, NULL);
+		lf_ui_frame_hide(part);
+	}
+	/* M21 (U21.6): the ghost's banner under the veil */
+	part = texture(w, root, "HudSpiritBack", NULL, &local);
+	if (part != NULL) {
+		lf_ui_frame_set_size(part, 310.0f, 12.0f);
+		lf_ui_frame_set_point(part, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 2.0f);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.05f, 0.05f, 0.1f, 0.7f);
+		lf_ui_frame_hide(part);
+	}
+	part = lf_ui_win_make(w, "FontString", "HudSpiritText", root, &local);
+	if (part != NULL) {
+		lf_ui_frame_set_point(part, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 4.0f);
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(part), 0.7f, 0.85f, 1.0f, 1.0f);
+		lf_ui_frame_hide(part);
+	}
+	part = lf_ui_win_make(w, "Button", "HudSpiritButton", root, &local);
+	if (part != NULL) {
+		lf_ui_frame_set_size(part, 310.0f, 12.0f);
+		lf_ui_frame_set_point(part, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 2.0f);
+		lf_ui_win_on_click(part, w, spirit_action, 0);
 		lf_ui_frame_hide(part);
 	}
 	part = texture(w, root, "HudRidingView", HORSE_ART, &local);

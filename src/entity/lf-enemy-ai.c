@@ -1116,7 +1116,12 @@ blocked_by_illusion(
 	guint concealment;
 	gint chance;
 
-	if (self->target == NULL || lf_enemy_get_definition(self->enemy)->sees_through_invisibility)
+	if (self->target == NULL)
+		return FALSE;
+	/* M21 (U21.6): a ghost is not seen, heard or followed, whatever sees through */
+	if (lf_spirit_entity_is_ghost(self->target))
+		return TRUE;
+	if (lf_enemy_get_definition(self->enemy)->sees_through_invisibility)
 		return FALSE;
 	effects = lf_entity_get_effects(self->target);
 	if (effects == NULL)

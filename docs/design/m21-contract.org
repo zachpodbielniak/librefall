@@ -1,0 +1,43 @@
+#+title: M21 contract: World of Warcraft style play
+#+description: Units, ordering and shared rules of milestone 21 (v0.15.0): controllers, transmog and the appearance collection, item tooltips with mod-extensible lines, the loot filter, photo mode, death, release and spirit healers
+#+authors: Zach Podbielniak
+#+categories: librefall design m21
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M21 brings play features of World of Warcraft that Daggerfall lacks, each behind an option and, where a classic rule would change, off by default: controller support, the appearance collection and transmogrification, WoW style item tooltips that mods extend, a loot filter, a photo mode, and WoW style death with a corpse run, release and spirit healers.  It ends at =v0.15.0= when every item of the roadmap's M21 list is reachable in the game, documented and covered by tests.
+
+This file is created by whichever unit lands first and extended by the others; the units edit only their own rows and sections so the integration can merge them.
+
+* How M21 runs
+
+As [[file:m15-contract.org][M15's "How M15 runs"]]: each unit works in its own worktree (=trees/m21-<unit>= on =feat/m21-<unit>=, from master), builds against a libregnum tree (the shared one read-only, or its own worktree when it needs a generic change), edits the shared lists (the hook points, the window kinds, the script API areas, the property sections, the save version tables, the docs indexes) by appending, and does not bump =config.mk=, tag or push.  New input actions start unbound.
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]).  U21.6 adds the new section =spirit= at version 1 and changes no existing section, so it has no conversion step; U21.3 saves nothing.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U21.6 | =m21-death= | WoW style death (=death.mode spirit=, never with =activities.permadeath=): release the spirit at a death prompt, the corpse stays marked on the compass and maps, the ghost stands at the closest spirit healer (temples, graveyards and shrines of the map, closest by the road network's travel cost) or, in dungeons and delves, at the closest resurrection stone by navigation-mesh walking path (never the straight line); the ghost runs faster, sees grey (the M14 grade), touches and fights nothing and is ignored by foes; resurrection at the corpse (within a radius) or at the healer with the resurrection sickness and an optional durability loss; offered resurrections with a timer; hooks =spirit-release=, =spirit-healer=, =spirit-resurrect=; the =spirit= save section; =lf.spirit.*= |
+
+* Landed
+
+** U21.6 WoW style death, release and spirit healers
+
+The design is in [[file:../combat/death.org][combat/death.org]] ("WoW style death"); the manual: "Spirit" in [[file:../manual/playing.org][manual/playing.org]] and the =death.*= rows of [[file:../manual/options.org][manual/options.org]].
+
+- *Types* (=src/spirit/=): =LfSpirit= (final, attached by the session: the state machine alive, dead, ghost; release; the three resurrections; offers; stones; healers; the save section), the boxed =LfSpiritPlace=, =LfSpiritStone=, =LfSpiritHealer=, the enums =LfSpiritState=, =LfSpiritHow=, =LfSpiritSiteKind=, and the pure rules of =lf-spirit-rules.h= (=lf_spirit_healers_collect()=, =lf_spirit_healer_choose()=, =lf_spirit_stone_choose()=, =lf_spirit_poly_mesh_path_length()=, =lf_spirit_navigator_path_length()=, the ghost's grade and speed).  =LfDeathMode= gained =spirit= (=death.mode=); =LfCombatFeel= gained =lf_combat_feel_wear_worn()= and =lf_combat_feel_start_debuff()= (the respawn now uses them too).
+- *libregnum*: no change.  The path length is the length of =lrg_nav_poly_mesh_find_path()='s straightened path, computed in librefall (=lf_spirit_path_points_length()=).
+- *Hooks* (appended after =ship-captured=, transforms): =spirit-release=, =spirit-healer=, =spirit-resurrect= (on death is the existing =player-died=).
+- *Options*: =death.mode= =spirit= (default stays =classic=), =death.spirit-corpse-radius= (30), =death.spirit-offer-seconds= (60); the existing =death.durability-loss=, =death.debuff-seconds=, =death.debuff-attributes= and =death.respawn-health= apply to its resurrections.  *Action*: =spirit=, unbound.  *Window kinds*, *CLI flags*: none (the death screen gained the prompt's buttons, the HUD a ghost banner).
+- *Saved*: section =spirit= version 1 (new, no conversion; =test-save-migration= checks every old fixture loads with no death).
+- *Script API*: =lf.spirit.*= (19 functions, [[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+- *Tests*: =tests/test-spirit.c= (the healer choice by road route against the straight line on a walled map, the stone choice by walking path against the straight line on a U shaped mesh, the ghost's grade and speed, the world's healers, stones lit by walking, the release flow, the corpse and its direction and pin, the ghost's restrictions, the corpse and healer resurrections with the sickness timer and the durability loss, offers and their timer, the hooks, classic and hardcore unaffected, the save state and a real slot, =lf.spirit= from Lua), =tests/test-entities.c= (=/entities/ai/ghost=), =tests/test-save-migration.c= (old fixtures load alive).  =tests/play/m21-death.lua= plays a death, the release and the run back.
+- *Seams*: U21.1 (controllers) maps a pad button to the =spirit= action or calls =lf_spirit_resurrect()=; U21.5 (photo mode) may read =lf_spirit_session_is_ghost()= to refuse a photo's dead frame; U21.2 (transmog) has none.  M17's online death and M19's instances: see "Online seam" in [[file:../combat/death.org][combat/death.org]] (what a server would need; nothing here changes a receipt).
+- *Left*: spirit healers are places (no NPC, no corpse model, no stone object); the healers' placement uses the map's temple and graveyard locations and a shrine for empty regions (not checked against the real distribution); a corpse inside an instance cannot be re-entered after leaving it; =make test-window= has no shot of the ghost's grey (the grade is checked as numbers).

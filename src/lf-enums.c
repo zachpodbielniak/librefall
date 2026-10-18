@@ -180,6 +180,9 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_NAVAL_ENGAGED, "naval-engaged"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_SHIP_SUNK, "ship-sunk"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_SHIP_CAPTURED, "ship-captured"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_SPIRIT_RELEASE, "spirit-release"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_SPIRIT_HEALER, "spirit-healer"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_SPIRIT_RESURRECT, "spirit-resurrect"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

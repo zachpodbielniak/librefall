@@ -553,9 +553,30 @@ test_every_fixture(
 			slot = g_strdup_printf("%s-v%u", stem, version);
 			copy = install_fixture(f->dir, version, stem, slot);
 			g_test_message("loading fixture %s/%s", version_name, file);
+			/* M21 (U21.6): none of the old layouts has a "spirit" section, so a ghost
+			 * in the game before the load is no ghost after it */
+			{
+				g_autoptr(GVariant) ghost = NULL;
+				g_autoptr(GError) ghost_error = NULL;
+
+				ghost = g_variant_ref_sink(g_variant_parse(NULL,
+					"{'state': <'ghost'>, "
+					"'corpse': <('dungeon:1,1', 5, 5, 0, 0, 0, 1.0, 2.0, 3.0, 0.0)>, "
+					"'home': <('dungeon:1,1', 5, 5, 0, 0, 0, 1.0, 2.0, 3.0, 0.0)>}",
+					NULL, NULL, &ghost_error));
+				g_assert_no_error(ghost_error);
+				g_assert_true(lf_spirit_restore_state(lf_spirit_get_for_session(f->session), ghost,
+				                                      &ghost_error));
+				g_assert_cmpint(lf_spirit_get_state(lf_spirit_get_for_session(f->session)), ==,
+				                LF_SPIRIT_STATE_GHOST);
+			}
 			if (!lf_save_game_load(f->save, slot, &error))
 				g_error("fixture %s/%s does not load: %s", version_name, file, error->message);
 			assert_wren(f);
+			g_assert_cmpint(lf_spirit_get_state(lf_spirit_get_for_session(f->session)), ==,
+			                LF_SPIRIT_STATE_ALIVE);
+			g_assert_null(lf_spirit_get_corpse(lf_spirit_get_for_session(f->session)));
+			g_assert_false(lf_spirit_entity_is_ghost(LF_ENTITY(lf_session_get_player(f->session))));
 			g_assert_nonnull(ledger.loaded);
 			loaded++;
 		}
@@ -1051,6 +1072,8 @@ test_builtin_table(
 	/* M10 (U10.4): the motor's parkour state */
 	g_assert_cmpuint(lf_save_game_get_builtin_version(LF_MOVEMENT_SAVE_SECTION), ==, 2);
 	g_assert_cmpuint(lf_save_game_get_builtin_version("ledger"), ==, 0);
+	/* M21 (U21.6): the spirit's section starts at 1 */
+	g_assert_cmpuint(lf_save_game_get_builtin_version(LF_SPIRIT_SAVE_SECTION), ==, 1);
 }
 
 /* --- --upgrade-saves --- */

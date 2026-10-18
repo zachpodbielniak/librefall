@@ -299,6 +299,8 @@ enum {
 	PROP_DEATH_DEBUFF_SECONDS,
 	PROP_DEATH_DEBUFF_ATTRIBUTES,
 	PROP_DEATH_RESPAWN_HEALTH,
+	PROP_DEATH_SPIRIT_CORPSE_RADIUS,
+	PROP_DEATH_SPIRIT_OFFER_SECONDS,
 	PROP_ARROWS_RECOVERY,
 	PROP_ARROWS_HIT_RECOVERY,
 	PROP_ARROWS_MISS_RECOVERY,
@@ -3394,7 +3396,9 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_DEATH_MODE] = g_param_spec_enum("death-mode", NULL,
 		"classic: the death screen, then the title or the load window; respawn: back at the last "
-		"temple, town or dungeon entrance with the death.* penalties (M11)",
+		"temple, town or dungeon entrance with the death.* penalties (M11); spirit: WoW style, "
+		"release your spirit, run back as a ghost from the closest spirit healer (resurrection "
+		"stone in dungeons) and resurrect at your corpse or at the healer with a sickness (M21)",
 		LF_TYPE_DEATH_MODE, LF_DEATH_MODE_CLASSIC, RW_FLAGS);
 
 	/**
@@ -3441,6 +3445,25 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_DEATH_RESPAWN_HEALTH] = g_param_spec_int("death-respawn-health", NULL,
 		"With death.mode respawn, the percent of the maximum health the player comes back with (M11)",
 		1, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-spirit-corpse-radius:
+	 *
+	 * How near a ghost must come to its corpse to resurrect there.
+	 */
+	properties[PROP_DEATH_SPIRIT_CORPSE_RADIUS] = g_param_spec_int("death-spirit-corpse-radius", NULL,
+		"With death.mode spirit, the metres within which a ghost resurrects at its corpse (M21)",
+		2, 500, 30, RW_FLAGS);
+
+	/**
+	 * LfConfig:death-spirit-offer-seconds:
+	 *
+	 * How long an offered resurrection waits.
+	 */
+	properties[PROP_DEATH_SPIRIT_OFFER_SECONDS] = g_param_spec_int("death-spirit-offer-seconds", NULL,
+		"With death.mode spirit, the seconds an offered resurrection (a spell, a script, a mod) "
+		"can be accepted, 0 for no limit (M21)",
+		0, 3600, 60, RW_FLAGS);
 
 	/**
 	 * LfConfig:arrows-recovery:

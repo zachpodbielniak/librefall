@@ -1765,6 +1765,8 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* M21 (U21.6): WoW style death (save section "spirit") */
+	lf_spirit_attach(self);
 	/* U12.3: revenants and feuds (save section "revenants" and the
 	 * ledger file of the profile) */
 	lf_revenants_attach(self);
@@ -2483,6 +2485,11 @@ lf_session_activate(
 	if (self->motor == NULL || self->activation == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
 		            "the session has no player to activate with (not made by lf_session_new)");
+		return FALSE;
+	}
+	/* M21 (U21.6): a ghost touches nothing */
+	if (lf_spirit_session_is_ghost(self)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "A ghost touches nothing.");
 		return FALSE;
 	}
 

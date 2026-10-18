@@ -119,6 +119,16 @@ lf_game_input_m11(
 	    (!lf_ui_windows_any_open(game->ui) || lf_ui_windows_is_open(game->ui, LF_UI_WINDOW_KIND_HUNT_BOARD)))
 		lf_ui_windows_handle_action(game->ui, "hunt-board");
 
+	/* M21 (U21.6): the spirit key (unbound by default) resurrects a ghost
+	 * where it may; the refusal goes to the message line */
+	if (lf_input_was_pressed(game->input, "spirit") && lf_spirit_get_for_session(game->session) != NULL &&
+	    lf_spirit_session_is_ghost(game->session) && !game->paused) {
+		g_autoptr(GError) spirit_error = NULL;
+
+		if (!lf_spirit_resurrect(lf_spirit_get_for_session(game->session), &spirit_error))
+			lf_session_post_message(game->session, spirit_error->message);
+	}
+
 	/* U11.5: the healing supply and fletching keys, in play only; the
 	 * refusals (cooldown, nothing to use, option off) go to the message
 	 * line */

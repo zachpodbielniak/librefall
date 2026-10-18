@@ -19,7 +19,57 @@
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
 
+#include <math.h>
+
 #define DEATH_ART "classic:DIE_00I0.IMG"
+
+/* M21 (U21.6): the spirit prompt's buttons (click ids) */
+#define DEATH_ID_ANY     (0)
+#define DEATH_ID_ACCEPT  (1)
+#define DEATH_ID_RELEASE (2)
+
+/*
+ * death_spirit:
+ * M21 (U21.6): the session's spirit when death.mode spirit holds the
+ * dead at the release prompt, else NULL (the classic death screen).
+ */
+static LfSpirit *
+death_spirit(LfUiWindows *w)
+{
+	g_autoptr(LfSession) session = NULL;
+	LfSpirit *spirit;
+
+	session = lf_ui_windows_get_session(w);
+	spirit = session != NULL ? lf_spirit_get_for_session(session) : NULL;
+	if (spirit == NULL || !lf_spirit_is_enabled(spirit) || lf_spirit_get_state(spirit) != LF_SPIRIT_STATE_DEAD)
+		return NULL;
+	return spirit;
+}
+
+/* the prompt: "Release spirit" and, while someone offers one, "Accept resurrection" */
+static void
+death_apply_prompt(LfUiWindows *w)
+{
+	g_autofree gchar *accept = NULL;
+	LfSpirit *spirit;
+	const gchar *from;
+	gdouble left;
+	gboolean show;
+
+	spirit = death_spirit(w);
+	show = spirit != NULL && w->death_ready;
+	lf_ui_win_set_shown(w, "DeathScreenRelease", show);
+	from = show ? lf_spirit_get_offer(spirit, &left) : NULL;
+	lf_ui_win_set_shown(w, "DeathScreenAccept", from != NULL);
+	if (from != NULL) {
+		if (left > 0.0)
+			accept = g_strdup_printf("Accept resurrection (%s, %d s)", from, (gint)ceil(left));
+		else
+			accept = g_strdup_printf("Accept resurrection (%s)", from);
+		lf_ui_win_set_text(w, "DeathScreenAcceptText", accept);
+	}
+	lf_ui_win_set_text(w, "DeathScreenReleaseText", "Release spirit");
+}
 
 /* fade and art from the elapsed time */
 static void
@@ -34,6 +84,7 @@ death_apply(LfUiWindows *w)
 		lf_ui_texture_set_color(LF_UI_TEXTURE(fade), 0.0f, 0.0f, 0.0f, alpha);
 	w->death_ready = w->death_time >= LF_UI_WIN_DEATH_SCREEN_SECONDS;
 	lf_ui_win_set_shown(w, "DeathScreenImage", w->death_ready);
+	death_apply_prompt(w);
 }
 
 void
@@ -70,6 +121,19 @@ lf_ui_death_screen_advance(LfUiWindows *w)
 	session = lf_ui_windows_get_session(w);
 	if (session == NULL)
 		return;
+
+	/* --- M21 (U21.6): death.mode spirit: the click releases the spirit --- */
+	if (death_spirit(w) != NULL) {
+		if (lf_spirit_release(death_spirit(w), &error)) {
+			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+			return;
+		}
+		/* a hook refused or the place cannot be entered: stay at the prompt */
+		g_message("death screen: no release: %s", error->message);
+		lf_session_post_message(session, error->message);
+		g_clear_error(&error);
+		return;
+	}
 
 	/* --- M11 (U11.5): death.mode respawn brings the player back --- */
 	if (lf_combat_feel_get_for_session(session) != NULL &&
@@ -133,10 +197,41 @@ death_on_update(
 
 	(void)slot;
 	w = (LfUiWindows *)user_data;
-	if (!lf_ui_frame_is_visible(frame) || w->death_ready)
+	if (!lf_ui_frame_is_visible(frame))
 		return;
+	if (w->death_ready) {
+		/* M21 (U21.6): the offer's clock runs while the prompt shows */
+		death_apply_prompt(w);
+		return;
+	}
 	w->death_time += args != NULL ? lf_hook_event_get_double(args, "delta", 0.0) : 0.0;
 	death_apply(w);
+}
+
+/* M21 (U21.6): the buttons of the spirit prompt */
+static void
+death_on_button(
+	LfUiWindows *w,
+	gint         id,
+	LfHookEvent *args
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSession) session = NULL;
+	LfSpirit *spirit;
+
+	(void)args;
+	spirit = death_spirit(w);
+	session = lf_ui_windows_get_session(w);
+	if (spirit == NULL || !w->death_ready || session == NULL)
+		return;
+	if (id == DEATH_ID_ACCEPT) {
+		if (lf_spirit_accept_offer(spirit, &error))
+			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+		else
+			lf_session_post_message(session, error->message);
+		return;
+	}
+	lf_ui_death_screen_advance(w);
 }
 
 static void
@@ -148,6 +243,36 @@ death_on_click(
 	(void)id;
 	(void)args;
 	lf_ui_death_screen_advance(w);
+}
+
+/* a prompt button: a dark box with its label, clickable */
+static void
+death_make_button(
+	LfUiWindows  *w,
+	LfUiFrame    *panel,
+	const gchar  *name,
+	gfloat        x,
+	gfloat        y,
+	gint          id,
+	GError      **error
+){
+	g_autofree gchar *text_name = NULL;
+	LfUiFrame *button;
+	LfUiFrame *text;
+
+	button = lf_ui_win_make(w, "Texture", name, panel, error);
+	if (button == NULL)
+		return;
+	lf_ui_win_place(button, x, y, id == DEATH_ID_ACCEPT ? 180.0f : 120.0f, 14.0f);
+	lf_ui_texture_set_color(LF_UI_TEXTURE(button), 0.1f, 0.1f, 0.14f, 0.92f);
+	lf_ui_frame_set_level(button, lf_ui_frame_get_level(panel) + 10);
+	lf_ui_win_on_click(button, w, death_on_button, id);
+	text_name = g_strdup_printf("%sText", name);
+	text = lf_ui_win_make(w, "FontString", text_name, button, error);
+	if (text != NULL) {
+		lf_ui_frame_set_point(text, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(text), 0.9f, 0.9f, 0.78f, 1.0f);
+	}
 }
 
 /*
@@ -195,6 +320,11 @@ lf_ui_death_screen_create(
 		lf_ui_texture_set_source(LF_UI_TEXTURE(image), DEATH_ART);
 		lf_ui_frame_hide(image);
 	}
+	/* M21 (U21.6): the spirit prompt, over the art */
+	death_make_button(w, panel, "DeathScreenRelease", 100.0f, 150.0f, DEATH_ID_RELEASE, &local);
+	death_make_button(w, panel, "DeathScreenAccept", 70.0f, 168.0f, DEATH_ID_ACCEPT, &local);
+	lf_ui_win_set_shown(w, "DeathScreenRelease", FALSE);
+	lf_ui_win_set_shown(w, "DeathScreenAccept", FALSE);
 	if (local != NULL) {
 		root = lf_ui_manager_get_frame(ui, LF_UI_DEATH_SCREEN_NAME);
 		if (root != NULL)

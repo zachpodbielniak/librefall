@@ -472,12 +472,14 @@ What a death leads to and what a respawn costs ([[file:../combat/feel.org][comba
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
-| =death.mode= | =classic= | =classic=, =respawn= | classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11) |
+| =death.mode= | =classic= | =classic=, =respawn=, =spirit= | classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11); spirit: WoW style, release your spirit, run back as a ghost from the closest spirit healer (a resurrection stone in dungeons) and resurrect at your corpse or at the healer with a sickness (M21); never applies with =activities.permadeath= |
 | =death.gold-loss= | =10= | 0 .. 100 | With death.mode respawn, the percent of the gold carried a death costs (M11) |
-| =death.durability-loss= | =10= | 0 .. 100 | With death.mode respawn, the percent of its maximum condition every worn piece loses (M11) |
-| =death.debuff-seconds= | =300= | 0 .. 86400 | With death.mode respawn, the seconds the attribute penalty lasts after a respawn, 0 for none (M11) |
-| =death.debuff-attributes= | =10= | 0 .. 50 | With death.mode respawn, the points every attribute loses while the penalty lasts (M11) |
-| =death.respawn-health= | =50= | 1 .. 100 | With death.mode respawn, the percent of the maximum health the player comes back with (M11) |
+| =death.durability-loss= | =10= | 0 .. 100 | With death.mode respawn, the percent of its maximum condition every worn piece loses (M11); with death.mode spirit, the same at a spirit healer's resurrection only, 0 turns it off (M21) |
+| =death.debuff-seconds= | =300= | 0 .. 86400 | With death.mode respawn, the seconds the attribute penalty lasts after a respawn, 0 for none (M11); with death.mode spirit, the resurrection sickness at a spirit healer (M21) |
+| =death.debuff-attributes= | =10= | 0 .. 50 | With death.mode respawn, the points every attribute loses while the penalty lasts (M11); with death.mode spirit, the resurrection sickness's (M21) |
+| =death.respawn-health= | =50= | 1 .. 100 | With death.mode respawn, the percent of the maximum health the player comes back with (M11); with death.mode spirit, of the health, fatigue and magicka a resurrection leaves (M21) |
+| =death.spirit-corpse-radius= | =30= | 2 .. 500 | With death.mode spirit, the metres within which a ghost resurrects at its corpse (M21) |
+| =death.spirit-offer-seconds= | =60= | 0 .. 3600 | With death.mode spirit, the seconds an offered resurrection (a spell, a script, a mod) can be accepted, 0 for no limit (M21) |
 
 ** =arrows=
 

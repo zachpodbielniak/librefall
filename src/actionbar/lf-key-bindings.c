@@ -136,6 +136,8 @@ static const struct {
 	{ "naval-grapple", "Throw the grapples", "interaction" },
 	/* M15 (U15.3): unbound (go below to the cabin at the helm, or back up) */
 	{ "ship-cabin", "Go below to the cabin", "interaction" },
+	/* M21 (U21.6): unbound (resurrect a ghost at its corpse or healer) */
+	{ "spirit", "Resurrect (a ghost, with death.mode spirit)", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

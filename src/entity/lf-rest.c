@@ -295,7 +295,7 @@ lf_rest_start(
 		return FALSE;
 	}
 	player = lf_session_get_player(session);
-	if (player == NULL || lf_session_is_player_dead(session) ||
+	if (player == NULL || lf_session_is_player_dead(session) || lf_spirit_session_is_ghost(session) ||
 	    lf_entity_is_dead(LF_ENTITY(player))) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: the player cannot rest now");
 		return FALSE;

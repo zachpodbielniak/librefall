@@ -54,7 +54,7 @@ require_feel(
  * Respawn
  * ========================================================================= */
 
-/* lf.combat.death_mode() -> "classic" or "respawn" */
+/* lf.combat.death_mode() -> "classic", "respawn" or "spirit" */
 static gboolean
 host_combat_death_mode(
 	LrgScripting  *scripting,

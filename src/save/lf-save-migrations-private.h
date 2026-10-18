@@ -97,6 +97,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SEA            (1)   /* sea/lf-sea.c (U15.1) */
 #define LF_SAVE_VERSION_NAVAL          (1)   /* sea/lf-naval.c (U15.2) */
 #define LF_SAVE_VERSION_CAPTAIN        (1)   /* captain/lf-captain.c (U15.3) */
+#define LF_SAVE_VERSION_SPIRIT         (1)   /* spirit/lf-spirit.c (U21.6) */
 
 /*
  * lf_save_migrations_builtin_version:

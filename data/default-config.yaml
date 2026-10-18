@@ -566,7 +566,7 @@ progression:
   signature-spells: false
 
 death:
-  # classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11) [classic, respawn]
+  # classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11); spirit: WoW style, release your spirit, run back as a ghost from the closest spirit healer (resurrection stone in dungeons) and resurrect at your corpse or at the healer with a sickness (M21) [classic, respawn, spirit]
   mode: classic
   # With death.mode respawn, the percent of the gold carried a death costs (M11) [0 .. 100]
   gold-loss: 10
@@ -578,6 +578,10 @@ death:
   debuff-attributes: 10
   # With death.mode respawn, the percent of the maximum health the player comes back with (M11) [1 .. 100]
   respawn-health: 50
+  # With death.mode spirit, the metres within which a ghost resurrects at its corpse (M21) [2 .. 500]
+  spirit-corpse-radius: 30
+  # With death.mode spirit, the seconds an offered resurrection (a spell, a script, a mod) can be accepted, 0 for no limit (M21) [0 .. 3600]
+  spirit-offer-seconds: 60
 
 arrows:
   # Arrows are recovered by chance: from a foe's body by arrows.hit-recovery, stuck in the world by arrows.miss-recovery (classic: every hit lands in the body, every miss is lost) (M11)

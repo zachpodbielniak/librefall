@@ -101,6 +101,10 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_RAID_DEFEND:
 	/* M15 (U15.2): a prize's cargo */
 	case LF_HOOK_SHIP_CAPTURED:
+	/* M21 (U21.6): release, healer choice and resurrection */
+	case LF_HOOK_SPIRIT_RELEASE:
+	case LF_HOOK_SPIRIT_HEALER:
+	case LF_HOOK_SPIRIT_RESURRECT:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

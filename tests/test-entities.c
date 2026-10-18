@@ -1828,6 +1828,44 @@ test_ai_magic(void)
 	arena_clear(&a);
 }
 
+/*
+ * M21 (U21.6): a ghost is not seen, heard or followed, even by a foe that
+ * sees through invisibility; the foe comes for the living player again.
+ */
+static void
+test_ai_ghost(void)
+{
+	Arena a;
+	LfEnemy *rat;
+	LfEnemyAi *ai;
+	gfloat feet[3] = { 0.0f, 0.0f, -6.0f };
+	gfloat start;
+	guint i;
+
+	arena_init(&a, FALSE);
+	rat = lf_entity_manager_spawn_enemy(a.manager, ID_RAT, feet, NULL);
+	ai = lf_enemy_get_ai(rat);
+	g_assert_false(lf_spirit_entity_is_ghost(LF_ENTITY(a.player)));
+	lf_spirit_entity_set_ghost(LF_ENTITY(a.player), TRUE);
+	g_assert_true(lf_spirit_entity_is_ghost(LF_ENTITY(a.player)));
+	g_assert_false(lf_spirit_entity_is_ghost(LF_ENTITY(rat)));
+	g_assert_false(lf_spirit_entity_is_ghost(NULL));
+	start = gap(LF_ENTITY(rat), LF_ENTITY(a.player));
+	for (i = 0; i < 4 * 60; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_cmpint(lf_enemy_ai_get_state(ai), !=, LF_ENEMY_AI_STATE_PURSUING);
+	g_assert_cmpint(lf_enemy_ai_get_state(ai), !=, LF_ENEMY_AI_STATE_ATTACKING);
+	g_assert_cmpfloat(gap(LF_ENTITY(rat), LF_ENTITY(a.player)), >, start - 0.5f);
+
+	/* resurrected: found */
+	lf_spirit_entity_set_ghost(LF_ENTITY(a.player), FALSE);
+	for (i = 0; i < 6 * 60; i++)
+		lf_entity_manager_update(a.manager, 1.0f / 60.0f);
+	g_assert_true(lf_enemy_ai_get_target(ai) == LF_ENTITY(a.player));
+	g_assert_cmpfloat(gap(LF_ENTITY(rat), LF_ENTITY(a.player)), <, start - 1.0f);
+	arena_clear(&a);
+}
+
 /* classic AI (no enhanced combat AI) walks straight to melee range */
 static void
 test_ai_classic(void)
@@ -2489,6 +2527,7 @@ main(
 	g_test_add_func("/entities/ai/flyer", test_ai_flyer);
 	g_test_add_func("/entities/ai/infighting", test_ai_infighting);
 	g_test_add_func("/entities/ai/magic", test_ai_magic);
+	g_test_add_func("/entities/ai/ghost", test_ai_ghost);
 	g_test_add_func("/entities/manager/registry", test_manager_registry);
 	g_test_add_func("/entities/manager/fall-and-traps", test_manager_fall_and_traps);
 	g_test_add_func("/entities/manager/dungeon-spawns", test_manager_dungeon_spawns);

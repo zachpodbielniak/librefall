@@ -114,12 +114,15 @@ G_BEGIN_DECLS
  * @LF_DEATH_MODE_CLASSIC: Daggerfall's: the death screen, then the title
  *   (or the load window)
  * @LF_DEATH_MODE_RESPAWN: back at the respawn point with a penalty
+ * @LF_DEATH_MODE_SPIRIT: WoW style (M21 U21.6, #LfSpirit): release the
+ *   spirit, run back as a ghost; never applies with activities.permadeath
  *
  * What a death leads to (option `death.mode`).
  */
 typedef enum {
 	LF_DEATH_MODE_CLASSIC = 0,
-	LF_DEATH_MODE_RESPAWN
+	LF_DEATH_MODE_RESPAWN,
+	LF_DEATH_MODE_SPIRIT
 } LfDeathMode;
 
 GType lf_death_mode_get_type(void) G_GNUC_CONST;
@@ -338,6 +341,42 @@ gint
 lf_combat_feel_condition_loss(
 	gint max_condition,
 	gint percent
+);
+
+/**
+ * lf_combat_feel_wear_worn:
+ * @self: an #LfCombatFeel
+ * @percent: the percent of its maximum condition every worn piece loses
+ *
+ * The durability loss of a death (the respawn's, and #LfSpirit's
+ * resurrection at a spirit healer): every worn piece loses @percent of
+ * its maximum condition (at least 1 when @percent is above 0), worn down
+ * and never broken by it.
+ *
+ * Returns: how many pieces lost condition
+ */
+gint
+lf_combat_feel_wear_worn(
+	LfCombatFeel *self,
+	gint          percent
+);
+
+/**
+ * lf_combat_feel_start_debuff:
+ * @self: an #LfCombatFeel
+ * @seconds: how long it lasts (0 clears it)
+ * @attributes: the points every attribute loses meanwhile (0 .. 50)
+ *
+ * Starts the timed attribute penalty: the respawn's, and #LfSpirit's
+ * resurrection sickness.  It follows its clock, survives magic rounds
+ * and is saved in the "combat" section; see
+ * lf_combat_feel_get_debuff_remaining().
+ */
+void
+lf_combat_feel_start_debuff(
+	LfCombatFeel *self,
+	gint          seconds,
+	gint          attributes
 );
 
 /**

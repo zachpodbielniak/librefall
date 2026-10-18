@@ -392,6 +392,8 @@ apply_speed(
 	attribute = speed_attribute_for(lf_entity_get_attribute(LF_ENTITY(self->player),
 	                                                        LF_ATTRIBUTE_SPEED),
 	                                lf_progression_get_speed_scale(self));
+	/* M21 (U21.6): a ghost runs faster */
+	attribute = lf_spirit_boost_speed(session, attribute);
 	if (lf_player_motor_get_speed_attribute(motor) != attribute)
 		lf_player_motor_set_speed_attribute(motor, attribute);
 }
