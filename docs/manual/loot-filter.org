@@ -1,0 +1,64 @@
+#+title: The loot filter
+#+description: Choosing what you loot: rules by rarity colour, value, weight, kind, material and more, the presets, the editor, profiles you can share, and what a filter never touches
+#+authors: Zach Podbielniak
+#+categories: librefall manual items
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+Looting every corpse and chest by hand gets old when each one holds a dozen scraps.  The loot filter lets you say what you want: "take quest items and gold, show anything rare or better in its colour, hide the junk".  It is off in a plain game (Daggerfall's looting: every item listed, "take all" takes all); you turn it on in the editor or with =loot.filter-enabled: true=.
+
+* Turning it on
+
+1. Open any loot window (a body or a pile) and press *Filter* (the small button above Exit), or set =loot.filter-profile: valuables= and =loot.filter-enabled: true= in =config.yaml=.
+2. In the editor press *Preset* until the one you want is named, or build your own.
+3. Close it.  Your edits act at once; press *Save* to keep them as a profile.
+
+The filter acts on *bodies and treasure piles*.  What you dropped, what lies on shop shelves and what is in your house is never filtered.
+
+* What a rule does
+
+Rules are tried from the top; the first one that matches an item decides.  An item no rule matches gets the *Else* action.  Each rule does one of four things:
+
+| Action | In the lists | "Take all" | When you open the pile |
+|--------+--------------+------------+------------------------|
+| take | shown | takes it | taken at once |
+| show | shown (in the rule's colour, if it has one) | takes it | nothing |
+| hide | not shown | leaves it | nothing |
+| leave | shown | leaves it | nothing |
+
+*Quest items and gold are never hidden or left behind*, whatever your rules say: if one would be, it is shown and taken like normal.  Hidden items are not gone: the *Show N* button in the loot window lists the N hidden ones (press *Hide* to hide them again), and clicking one takes it.
+
+* What a rule can look at
+
+A rule matches when all of its conditions hold: the rarity colour (tier) at least or at most (classic loot without tiers counts as common, so turn on =loot.tiers= to filter by colour), the value in gold, the weight, the gold per kilogram, the kind of item (weapon, armour, clothing, jewellery, magic item, artifact, book, potion, ingredient, gem, quest, gold, other currency, map, deed, decor, misc), the equipment slot (head, chest, ring and so on), the material (leather, chain, iron to daedric), the armour weight class (leather, chain, plate), enchanted or not, a piece of the name, whether you can use it (your class's forbidden weapons, metals and armour weights) and, once appearances are collected, whether the item's look is new to you.  Mods can add more.
+
+* The editor
+
+#+begin_example
+Loot filter: valuables (on)
+1. Quest items: quest              [On] [take] [-][+][^][v][x]
+2. Gold: gold/currency             [On] [take] [-][+][^][v][x]
+3. Rare and better: tier >= rare   [On] [take] [-][+][^][v][x]
+...
+[Preset: Only valuables] [Filter: on] [Else: hide]
+[Add] [New: Worth 100 gold]   [Save] [Profile]
+[Previous] [Next]                              [Close]
+#+end_example
+
+- *On / Off* switches a rule without deleting it.  The action button cycles take, show, hide, leave.
+- *-* and *+* move the rule's main number: the tier, the value (1, 5, 10, 25, 50, 100, 250, 500, 1000 ...), the gold per kilogram or the weight.
+- *^* and *v* move a rule up or down: a rule higher up wins over the ones below.  *x* deletes it.
+- *Add* appends the quick rule named on the button; *New* picks the next one (quest items, gold, uncommon, rare or epic and better, worth 100 gold, 50 gold per kilogram, junk, weapons, armour, ingredients, enchanted, new looks, usable by me, heavy and cheap).  Move it up to make it win.
+- *Preset* applies the next preset: *Off* (show everything, the default), *Hoarder* (take everything), *Only valuables* (quest items, gold, rare and better and what is worth 100 gold or more; the rest hidden) and *Rare and better* (only blue and up, in their colours).  A preset replaces your rules: save yours first.
+- *Filter: on / off* is the master switch.  *Else* is what happens to items no rule matches.
+
+Everything is a button, so it works with a pad and a mouse alike.
+
+* Profiles, sharing and the file
+
+*Save* writes your rules to =~/.config/librefall/loot-filters/<name>.yaml= (the profile's name, lowercased) and sets =loot.filter-profile= to it, so the game starts with it.  *Profile* loads the next saved profile.  The files are plain YAML: copy one to a friend, or edit it by hand.  The format and every condition are in [[file:../items/loot-filter.org][items/loot-filter.org]]; a file with a mistake is refused with a message naming the rule and the key, and nothing changes.
+
+* Options
+
+=loot.filter-enabled= (default =false=), =loot.filter-profile= (default =classic=: a file in the =loot-filters= directory, else a preset of that name) and =loot.filter-auto-take= (default =true=: "take" rules take as the pile opens; =false=: only "take all" does).  See [[file:options.org][options.org]].  Mods can add rules, predicates and decisions with =lf.lootfilter= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).

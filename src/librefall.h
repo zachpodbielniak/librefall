@@ -669,6 +669,10 @@
 #include "captain/lf-captain.h"
 #include "ui/windows/captain/lf-ui-captain.h"
 
+/* M21 (U21.4): the loot filter and its editor */
+#include "loot/lf-loot-filter.h"
+#include "ui/windows/lootfilter/lf-ui-loot-filter-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

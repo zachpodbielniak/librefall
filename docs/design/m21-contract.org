@@ -1,0 +1,39 @@
+#+title: M21 contract: controllers, collections, tooltips, filters, photos and death
+#+description: Units, ordering and shared rules of milestone 21 (v0.15.0): controller support, transmog and appearance collection, item tooltips, the loot filter, photo mode, and World of Warcraft style death with spirit healers; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m21
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M21 ends at =v0.15.0=: six quality-of-life and World of Warcraft style features, each behind its option and defaulting to Daggerfall's behaviour, documented and covered by hermetic tests.  Six units run in parallel worktrees (=trees/m21-<unit>= on =feat/m21-<unit>=); shared files are touched only by appending at the ends of lists so the integrator can merge them.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U21.1 | =m21-controllers= | controller (gamepad) support |
+| U21.2 | =m21-transmog= | transmog and appearance collection |
+| U21.3 | =m21-tooltips= | World of Warcraft style item tooltips with mod-extensible lines |
+| U21.4 | =m21-lootfilter= | the loot filter: ordered rules by rarity colour, value, weight, kind, slot, material, armour weight, enchanted, name, usable and new appearance that take, show, hide or leave what corpses and piles hold; presets, YAML profiles in the configuration directory, an editor window, the loot window's "show hidden"; [[file:../items/loot-filter.org][items/loot-filter.org]] |
+| U21.5 | =m21-photo= | photo mode |
+| U21.6 | =m21-death= | World of Warcraft style death, release and spirit healers |
+
+* Landed
+
+** U21.4 the loot filter
+
+Branch =feat/m21-lootfilter= (worktree =trees/m21-lootfilter=); no libregnum change: the filter is a librefall type (a generic rule engine did not emerge: the conditions are about items, tiers and careers).  Design page: [[file:../items/loot-filter.org][items/loot-filter.org]]; player page: [[file:../manual/loot-filter.org][manual/loot-filter.org]].
+
+- Types (=src/loot/lf-loot-filter.h=, public): enums =LfLootAction= (=take=, =show=, =hide=, =leave=), =LfLootTri=, =LfLootKind= (17 item kinds), =LfLootSlot= (14 slot classes), flags =LfLootCondition= (17 bits); boxed =LfLootRule= (reference counted, public fields, setters) and =LfLootDecision=; the final type =LfLootFilter= (properties =name=, =default-action=, =enabled=, =show-hidden=; signal =changed=); =LfLootItemFunc= for the two seams; the classification functions =lf_loot_classify_item()=, =lf_loot_item_slot()=, =lf_loot_item_material()=, =lf_loot_item_is_protected()=, =lf_loot_item_default_usable()=; presets and profile files (=lf_loot_filter_apply_preset()=, =_profile_dir()=, =_profile_path()=, =_list_profiles()=, =_load_profile()=, =_save_profile()=, =_delete_profile()=, =_save_options()=).  =LfLootSystem= owns a filter (=lf_loot_system_get_filter()=) and gained =lf_loot_system_filter_active()=, =_get_decision()=, =_get_visible_items()=, =_count_hidden()=, =_take_everything()=, =_apply_open()= and =_set_auto_take()=; =lf_loot_system_take_all()= honours the filter.  =lf_session_open_container()= applies the opening rules and plays the rule's sound.  =LfQuickLoot= lists the visible items and gained =lf_quick_loot_get_highlight()=.  The editor: =src/ui/windows/lootfilter/lf-ui-loot-filter-window.h= (=lf_ui_loot_filter_window_open()= and the test helpers).
+- Hooks (appended before =LF_HOOK_LAST=): =loot-filter-predicate= (decision) and =loot-filter-decide= (transform); rows in the hook reference.
+- Options (section =loot=, appended): =loot.filter-enabled= (=false=), =loot.filter-profile= (="classic"=), =loot.filter-auto-take= (=true=).  =make regen= was run.
+- Window kind =LF_UI_WINDOW_KIND_LOOT_FILTER= (appended, nick =loot-filter=); the loot window gained two buttons ("Show N" / "Hide", "Filter") and highlights rows.  No input actions (nothing bound), no CLI flags.
+- Saved: nothing.  Profiles are YAML files in =loot-filters/= beside =config.yaml= (version 1, =LF_LOOT_FILTER_VERSION=); the save game is untouched, so no migration step and no fixture.
+- Script functions: =lf.lootfilter.*= (22, module =lootfilter= appended to =LF_SCRIPT_API_MODULES= and the nested areas).
+- Seams: *U21.2*: install the "appearance not yet collected" test with =lf_loot_filter_set_appearance_func(lf_loot_system_get_filter(loot), func, data, destroy)=; until then =new-appearance: true= matches nothing.  *U21.3*: nothing needed; a tooltip may read =lf_loot_system_get_decision()= to say "the filter would hide this".  *U21.1*: the editor is all buttons (no text entry), the loot window's two new buttons are ordinary buttons; the controller's focus walk reaches them like any other.  *U21.6*: nothing.
+- Tests: =tests/test-loot-filter.c= (15 cases: classification, every predicate, the usable test, order, defaults, quest-item and gold safety, the two hooks, YAML round trips and two dozen bad profiles, rules added by YAML, presets, profile files, the loot system classic and filtered, the changed signal, the rule description) and =tests/test-loot-filter-window.c= (the editor and the loot window on the synthetic session, a Lua mod adding a rule and a predicate).  =tests/play/m21-lootfilter.lua= (real data, headless; run once, passes) takes, leaves and hides the piles of Privateer's Hold through the filter.  No window screenshot script: the window is covered by the synthetic-session test only.
+- Docs: [[file:../items/loot-filter.org][items/loot-filter.org]], [[file:../manual/loot-filter.org][manual/loot-filter.org]], the manual's options page, the scripting API, the hook reference, [[file:../api/headers.org][api/headers.org]], the configuration reference (regenerated).
+- Left: professions materials do not lie in containers (they go to the materials bag), so there is no "profession material" kind beyond =ingredient=; a mod uses a predicate for finer cases; the filter does not act in shops, houses or on what the player dropped by design; the editor edits one threshold per rule with =-= / =+= (a rule's other numbers and its text, colour, sound and predicates come from YAML or a script); the shared multiplayer containers of M17 (if they use =LfLootSystem= the filter applies, if they have their own list they do not).

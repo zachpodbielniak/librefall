@@ -1657,6 +1657,22 @@ Captain's Sea, the cabins, ocean holes and the Eltheric Ocean.  The model functi
 | =ocean()=, =islands([x, z [, metres]])=, =visited()= | out on the Eltheric Ocean; ="id\tkind\tx\tz\tradius\theight\tname"= lines; the islands set foot on, joined by commas |
 | =open([harbour])=, =window_take(index)=, =window_lines()= | the harbourmaster's window; a line taken as a click and Take; its lines, =nil= closed |
 
+** lf.lootfilter (=src/scripting/lf-script-api-lootfilter.c=, M21 U21.4; [[file:../items/loot-filter.org][items/loot-filter.org]])
+
+The loot filter of the session's loot system.  Rules are YAML mappings (=name=, =action=, =enabled=, =color=, =sound=, =when= with the conditions); rule numbers count from 1; container ids and item uids are decimal strings.  Bad YAML and unknown profiles raise their message and change nothing.  A rule whose =when= lists =predicates: [my-check]= asks the =loot-filter-predicate= hook: connect a handler with =lf.on("loot-filter-predicate", "fn")= and answer =lf.event_vote("allow")=; =loot-filter-decide= lets a handler change =action= with =lf.event_set("action", "hide")=.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()=, =set_enabled(on)= | whether the filter acts (=loot.filter-enabled= at run time) |
+| =name()=, =preset(nick)=, =load_profile(name)=, =save_profile()= | the profile's name; =true= for a known preset (=classic=, =hoarder=, =valuables=, =rare-and-better=); =true= (a saved profile, else a preset; unknown raises); =true= (writes the profile file) |
+| =default_action()=, =set_default_action(nick)= | =take=, =show=, =hide= or =leave= |
+| =rule_count()=, =rule_name(i)=, =clear_rules()= | the number of rules; a rule's name, =nil= past the end |
+| =add_rule(yaml)=, =remove_rule(i)=, =move_rule(i, delta)=, =set_rule_enabled(i, on)= | the rule's number (a rule of the same name is replaced in place); =true= when it existed; =true= when it moved; =true= when it exists |
+| =to_yaml()=, =load_yaml(yaml)= | the profile as YAML; =true= (the whole text is checked first) |
+| =show_hidden()=, =set_show_hidden(on)= | whether hidden items are listed anyway |
+| =evaluate(container_id, uid)=, =kind(container_id, uid)= | the action the filter picks for an item of a container; its kind nick |
+| =apply(container_id)= | stacks taken: what opening the container does (the take rules) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

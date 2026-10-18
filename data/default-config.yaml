@@ -512,6 +512,12 @@ loot:
   beams: true
   # A banner in the tier's colour when a rare or better piece is picked up (M11)
   banners: true
+  # The loot filter acts on corpses and treasure piles: rules by rarity, value, weight, kind, material and more take, highlight, hide or leave items (M21; false: Daggerfall's looting)
+  filter-enabled: false
+  # The loot filter's profile: a file in the loot-filters directory beside config.yaml, or a preset (classic, hoarder, valuables, rare-and-better) (M21)
+  filter-profile: "classic"
+  # With loot.filter-enabled, items a rule says to take are taken as the container opens (false: only by take all) (M21)
+  filter-auto-take: true
 
 foes:
   # Now and then a freshly spawned foe is an elite: stronger, named "Name the Epithet", glowing, with better loot (M11; false: Daggerfall's foes)

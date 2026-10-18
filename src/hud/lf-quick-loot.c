@@ -18,6 +18,11 @@ struct _LfQuickLoot {
 	LfLootSystem *loot;        /* owned, nullable */
 	LfContainer  *container;   /* owned, nullable */
 	gint          selected;
+
+	/* M21 (U21.4): the items the loot filter lets the plaque list */
+	GPtrArray    *visible;     /* LfItem (owned), NULL: rebuild on next use */
+	guint         source_count;/* the container's item count it was built from */
+	gulong        filter_handler;
 };
 
 G_DEFINE_FINAL_TYPE(LfQuickLoot, lf_quick_loot, G_TYPE_OBJECT)
@@ -30,11 +35,36 @@ enum {
 static guint signals[N_SIGNALS];
 
 static void
+emit_changed(LfQuickLoot *self);
+
+/* the rules or a switch of the loot filter changed: list again */
+static void
+on_filter_changed(
+	LfLootFilter *filter,
+	gpointer      user_data
+){
+	LfQuickLoot *self;
+
+	(void)filter;
+	self = LF_QUICK_LOOT(user_data);
+	g_clear_pointer(&self->visible, g_ptr_array_unref);
+	if (self->container != NULL) {
+		if (self->selected >= (gint)lf_quick_loot_get_count(self))
+			self->selected = (gint)lf_quick_loot_get_count(self) - 1;
+		emit_changed(self);
+	}
+}
+
+static void
 lf_quick_loot_dispose(GObject *object)
 {
 	LfQuickLoot *self;
 
 	self = LF_QUICK_LOOT(object);
+	if (self->filter_handler != 0 && self->loot != NULL)
+		g_signal_handler_disconnect(lf_loot_system_get_filter(self->loot), self->filter_handler);
+	self->filter_handler = 0;
+	g_clear_pointer(&self->visible, g_ptr_array_unref);
 	g_clear_object(&self->container);
 	g_clear_object(&self->loot);
 	G_OBJECT_CLASS(lf_quick_loot_parent_class)->dispose(object);
@@ -64,6 +94,9 @@ lf_quick_loot_new(LfLootSystem *loot)
 
 	self = (LfQuickLoot *)g_object_new(LF_TYPE_QUICK_LOOT, NULL);
 	self->loot = loot != NULL ? (LfLootSystem *)g_object_ref(loot) : NULL;
+	if (self->loot != NULL)
+		self->filter_handler = g_signal_connect(lf_loot_system_get_filter(self->loot), "changed",
+		                                        G_CALLBACK(on_filter_changed), self);
 	return self;
 }
 
@@ -73,14 +106,47 @@ items_of(LfQuickLoot *self)
 	return self->container != NULL ? lf_container_get_items(self->container) : NULL;
 }
 
+/*
+ * visible_items:
+ * The items the plaque lists: the container's, minus what the loot filter
+ * hides (unless "show hidden" is on).  Rebuilt when the filter changed or
+ * the container's item count differs from the one it was built from.
+ */
+static GPtrArray *
+visible_items(LfQuickLoot *self)
+{
+	LfItemCollection *items;
+	guint count;
+
+	items = items_of(self);
+	if (items == NULL)
+		return NULL;
+	count = lf_item_collection_get_count(items);
+	if (self->visible != NULL && self->source_count != count)
+		g_clear_pointer(&self->visible, g_ptr_array_unref);
+	if (self->visible == NULL) {
+		if (self->loot != NULL) {
+			self->visible = lf_loot_system_get_visible_items(self->loot, self->container);
+		} else {
+			guint i;
+
+			self->visible = g_ptr_array_new_with_free_func(g_object_unref);
+			for (i = 0; i < count; i++)
+				g_ptr_array_add(self->visible, g_object_ref(lf_item_collection_get_item(items, i)));
+		}
+		self->source_count = count;
+	}
+	return self->visible;
+}
+
 guint
 lf_quick_loot_get_count(LfQuickLoot *self)
 {
-	LfItemCollection *items;
+	GPtrArray *visible;
 
 	g_return_val_if_fail(LF_IS_QUICK_LOOT(self), 0);
-	items = items_of(self);
-	return items != NULL ? lf_item_collection_get_count(items) : 0;
+	visible = visible_items(self);
+	return visible != NULL ? visible->len : 0;
 }
 
 /* the selection within the items, -1 for none */
@@ -119,6 +185,7 @@ lf_quick_loot_set_container(
 		return;
 	}
 	g_set_object(&self->container, container);
+	g_clear_pointer(&self->visible, g_ptr_array_unref);
 	self->selected = 0;
 	clamp_selection(self);
 	emit_changed(self);
@@ -136,14 +203,38 @@ lf_quick_loot_get_item(
 	LfQuickLoot *self,
 	guint        index
 ){
-	LfItemCollection *items;
+	GPtrArray *visible;
 
 	g_return_val_if_fail(LF_IS_QUICK_LOOT(self), NULL);
 
-	items = items_of(self);
-	if (items == NULL || index >= lf_item_collection_get_count(items))
+	visible = visible_items(self);
+	if (visible == NULL || index >= visible->len)
 		return NULL;
-	return lf_item_collection_get_item(items, index);
+	return (LfItem *)g_ptr_array_index(visible, index);
+}
+
+gboolean
+lf_quick_loot_get_highlight(
+	LfQuickLoot *self,
+	guint        index,
+	gfloat      *out_rgb
+){
+	g_autoptr(LfLootDecision) decision = NULL;
+	LfItem *item;
+
+	g_return_val_if_fail(LF_IS_QUICK_LOOT(self), FALSE);
+	g_return_val_if_fail(out_rgb != NULL, FALSE);
+
+	item = lf_quick_loot_get_item(self, index);
+	if (item == NULL || self->loot == NULL || self->container == NULL)
+		return FALSE;
+	decision = lf_loot_system_get_decision(self->loot, self->container, item);
+	if (!decision->has_color)
+		return FALSE;
+	out_rgb[0] = decision->color[0];
+	out_rgb[1] = decision->color[1];
+	out_rgb[2] = decision->color[2];
+	return TRUE;
 }
 
 gchar *
@@ -233,6 +324,7 @@ lf_quick_loot_get_first_row(LfQuickLoot *self)
 static void
 after_take(LfQuickLoot *self)
 {
+	g_clear_pointer(&self->visible, g_ptr_array_unref);
 	if (lf_quick_loot_get_count(self) == 0)
 		g_clear_object(&self->container);
 	clamp_selection(self);
@@ -267,6 +359,7 @@ lf_quick_loot_take_all(LfQuickLoot *self)
 	if (self->loot == NULL || self->container == NULL || lf_quick_loot_get_count(self) == 0)
 		return 0;
 	taken = lf_loot_system_take_all(self->loot, self->container);
+	g_clear_pointer(&self->visible, g_ptr_array_unref);
 	after_take(self);
 	return taken;
 }

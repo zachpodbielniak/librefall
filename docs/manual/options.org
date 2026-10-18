@@ -427,6 +427,9 @@ Gear tiers ([[file:../items/tiers.org][items/tiers.org]]); off in a plain run (t
 | =loot.creature-themes= | =true= | boolean | Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no gear) and their signature legendaries (M11) |
 | =loot.beams= | =true= | boolean | A beam of light in the best tier's colour over piles and bodies with uncommon or better gear (M11) |
 | =loot.banners= | =true= | boolean | A banner in the tier's colour when a rare or better piece is picked up (M11) |
+| =loot.filter-enabled= | =false= | boolean | The loot filter acts on corpses and treasure piles: rules by rarity, value, weight, kind, material and more take, highlight, hide or leave items; quest items and gold are never hidden (M21; [[file:loot-filter.org][loot-filter.org]]) |
+| =loot.filter-profile= | =classic= | text | The filter's profile: a file in =loot-filters/= beside =config.yaml=, else a preset (=classic=, =hoarder=, =valuables=, =rare-and-better=) (M21) |
+| =loot.filter-auto-take= | =true= | boolean | With the filter on, items a rule says to take are taken as the container opens; =false=: only "take all" takes them (M21) |
 
 ** =foes=
 

@@ -867,6 +867,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M15 (U15.3) */
 	case LF_UI_WINDOW_KIND_HARBOURMASTER:
 		return LF_UI_HARBOURMASTER_WINDOW_NAME;
+	/* M21 (U21.4) */
+	case LF_UI_WINDOW_KIND_LOOT_FILTER:
+		return LF_UI_LOOT_FILTER_WINDOW_NAME;
 	default:
 		return NULL;
 	}
