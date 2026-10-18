@@ -308,6 +308,10 @@ lf_game_input_m8(
 		scale = 1.0f;
 	x = game->pad_pointer ? game->pad_pointer_at[0] : (gfloat)grl_input_get_mouse_x();
 	y = game->pad_pointer ? game->pad_pointer_at[1] : (gfloat)grl_input_get_mouse_y();
+	if (game->script_pointer) {
+		x = game->script_pointer_at[0];
+		y = game->script_pointer_at[1];
+	}
 	lf_ui_action_bars_set_pointer(game->ui, x / scale, y / scale);
 	/* M21 (U21.3): the item tooltips follow the pointer, and the compare
 	 * modifier: Shift, or the item-tooltip-compare action (a pad button) */

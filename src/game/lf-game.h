@@ -151,6 +151,25 @@ LfCameraRig *
 lf_game_get_rig(LfGame *self);
 
 /**
+ * lf_game_set_script_pointer:
+ * @self: an #LfGame
+ * @active: whether a script holds the UI pointer (the mouse and the pad's
+ *   cursor are ignored while it does)
+ * @x: the pointer, screen pixels
+ * @y: the pointer, screen pixels
+ *
+ * M21 (U21.3): lets a script rest the pointer on a frame (lf.ui.hover())
+ * across frames, as the windowed checks of the item tooltips need.
+ */
+void
+lf_game_set_script_pointer(
+	LfGame   *self,
+	gboolean  active,
+	gfloat    x,
+	gfloat    y
+);
+
+/**
  * lf_game_get_input:
  * @self: an #LfGame
  *

@@ -6,7 +6,7 @@
 -- Run by `make test-window` (tests/window/README.org).  The quick start in
 -- Privateer's Hold with ui.item-tooltips on (docs/items/tooltips.org).
 -- One PNG per step:
---   01-tooltip     the inventory open, the pointer resting on a carried
+--   01-tooltip     the inventory open (a dagger worn, a claymore carried), the pointer resting on a carried
 --                  item: its tooltip beside the pointer
 --   02-compare     the comparison held: the item's tooltip with the deltas
 --                  and the worn item's tooltip beside it
@@ -23,6 +23,11 @@ lf.config_set("ui.item-tooltips", true)
 local steps = {
 	{ name = "01-tooltip", wait = 20, act = function()
 		lf.test.assert_eq(lf.world.space(), "dungeon", "the quick start is in the dungeon")
+		-- a dagger worn, a claymore carried: the carried one's tooltip compares against the worn one
+		local worn = lf.combat.give_weapon(113)
+		local carried = lf.combat.give_weapon(122)
+		lf.test.assert(worn ~= nil and carried ~= nil, "two weapons")
+		lf.items.equip(worn)
 		lf.test.assert(lf.ui.open("inventory"), "the inventory opens")
 	end, ready = function()
 		return lf.ui.is_open("inventory") and lf.ui.hover("InventoryWindowLocalItem0")
@@ -40,6 +45,7 @@ local steps = {
 		lf.ui.hover("InventoryWindowLocalItem0")
 	end, check = function()
 		lf.tooltip.compare_held(false)
+		lf.ui.hover()
 		lf.ui.close("inventory")
 	end }
 }
@@ -126,3 +132,5 @@ function frame(event)
 		lf.test.assert(false, tostring(err))
 	end
 end
+
+lf.on("draw-hud", "frame")

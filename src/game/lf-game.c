@@ -1393,6 +1393,20 @@ apply_controls(
 		lf_melee_switch_hand(lf_session_get_melee(game->session));
 }
 
+void
+lf_game_set_script_pointer(
+	LfGame   *self,
+	gboolean  active,
+	gfloat    x,
+	gfloat    y
+){
+	g_return_if_fail(LF_IS_GAME(self));
+
+	self->script_pointer = active;
+	self->script_pointer_at[0] = x;
+	self->script_pointer_at[1] = y;
+}
+
 /*
  * route_ui_input:
  * While the pointer is free (not captured for mouse look), the pointer
@@ -1434,6 +1448,11 @@ lf_game_route_ui_input(LfGame *game)
 		/* M8 (U8.3): the pointer snaps onto a near action bar button
 		 * (only what the UI sees: the pointer itself keeps moving) */
 		lf_game_assist_pointer_m8(game, &x, &y);
+	}
+	/* M21 (U21.3): a script's pointer (lf.ui.hover) replaces both */
+	if (game->script_pointer) {
+		x = game->script_pointer_at[0];
+		y = game->script_pointer_at[1];
 	}
 
 	lf_ui_manager_pointer_move(game->ui, x, y);

@@ -16,8 +16,9 @@
  *                                 container: lf.items.open(id)
  *   close(window) -> bool         hide it; true when it was open
  *   is_open(window) -> bool       it is shown
- *   hover(frame) -> bool          rests the pointer on the centre of a shown
- *                                 frame (M21: item tooltips)
+ *   hover([frame]) -> bool        rests the pointer on the centre of a shown
+ *                                 frame and holds it there (M21: item
+ *                                 tooltips); without a frame lets go
  *   any_open() -> bool            any built-in window is shown (the game
  *                                 then holds the simulation, as classic)
  *   click(frame) -> bool          a left click at the centre of a shown
@@ -264,9 +265,11 @@ host_ui_click(
 }
 
 /*
- * lf.ui.hover(frame) -> bool: rests the pointer on the centre of a shown
- * frame (M21, U21.3: the item tooltips show while the pointer rests on an
- * item).  The window's own pointer takes the place on the next frame.
+ * lf.ui.hover([frame]) -> bool: rests the pointer on the centre of a shown
+ * frame and holds it there across frames (M21, U21.3: the item tooltips
+ * show while the pointer rests on an item; the real mouse and the pad's
+ * cursor are ignored until the script lets go with lf.ui.hover() without
+ * a frame).
  */
 static gboolean
 host_ui_hover(
@@ -277,20 +280,32 @@ host_ui_hover(
 	gpointer       user_data,
 	GError       **error
 ){
+	LfGame *game;
 	LfUiManager *ui;
 	LfUiFrame *frame;
 	LfUiRect rect;
 	const gchar *name;
 	gfloat scale;
+	gfloat x;
+	gfloat y;
 
 	(void)scripting;
-	if (!lf_script_check_arity("lf.ui.hover", n_args, 1, 1, error))
+	if (!lf_script_check_arity("lf.ui.hover", n_args, 0, 1, error))
 		return FALSE;
-	name = lf_script_require_string("lf.ui.hover", args, 0, error);
-	if (name == NULL)
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), "lf.ui.hover", error);
+	if (game == NULL)
 		return FALSE;
 	ui = require_ui(user_data, "lf.ui.hover", error);
 	if (ui == NULL)
+		return FALSE;
+	if (n_args == 0) {
+		/* let go: the mouse has the pointer again */
+		lf_game_set_script_pointer(game, FALSE, 0.0f, 0.0f);
+		lf_script_return_boolean(return_value, TRUE);
+		return TRUE;
+	}
+	name = lf_script_require_string("lf.ui.hover", args, 0, error);
+	if (name == NULL)
 		return FALSE;
 	frame = lf_ui_manager_get_frame(ui, name);
 	if (frame == NULL || !lf_ui_frame_is_visible(frame) || !lf_ui_frame_get_rect(frame, &rect)) {
@@ -301,8 +316,11 @@ host_ui_hover(
 	scale = lf_ui_manager_get_canvas_scale(ui);
 	if (scale <= 0.0f)
 		scale = 1.0f;
-	lf_ui_item_tooltip_set_pointer(ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
-	lf_ui_manager_pointer_move(ui, (rect.x + rect.width * 0.5f) * scale, (rect.y + rect.height * 0.5f) * scale);
+	x = (rect.x + rect.width * 0.5f) * scale;
+	y = (rect.y + rect.height * 0.5f) * scale;
+	lf_game_set_script_pointer(game, TRUE, x, y);
+	lf_ui_item_tooltip_set_pointer(ui, x / scale, y / scale);
+	lf_ui_manager_pointer_move(ui, x, y);
 	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
 }
