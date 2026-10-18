@@ -807,6 +807,33 @@ guint
 lf_server_config_get_raids_mount_chance(LfServerConfig *self);
 
 /**
+ * lf_server_config_get_raids_town_watch:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-town-watch (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_town_watch(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_repair_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-repair-hours (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_repair_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_plane_blocks:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-plane-blocks (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_plane_blocks(LfServerConfig *self);
+
+/**
  * lf_server_config_list_bots_rooms:
  * @self: an #LfServerConfig
  *

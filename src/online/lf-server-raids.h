@@ -46,14 +46,17 @@
 
 #include "lf-types.h"
 #include "items/lf-item-template-table.h"
+#include "online/lf-server-session-source.h"
 
 G_BEGIN_DECLS
 
 /**
  * LF_SERVER_RAIDS_SECTION:
  *
- * The section of the world record the raids are stored in (version 1):
- * the regions' boss timers, the lockouts, the mounts won, the counters.
+ * The section of the world record the raids are stored in (version 2):
+ * the regions' boss timers, the lockouts, the mounts won, the counters,
+ * the damage of raided towns and the rewards owed to players who were
+ * away (version 1 had neither).
  */
 #define LF_SERVER_RAIDS_SECTION "raids"
 
@@ -137,6 +140,12 @@ GType lf_raid_state_get_type(void) G_GNUC_CONST;
  * @LF_RAID_NOTICE_LIST: a line of the list of raids (nick "list")
  * @LF_RAID_NOTICE_TAGGED: the player tagged the raid's boss (nick
  *   "tagged")
+ * @LF_RAID_NOTICE_WATCH: the town watch took up arms, or one of its
+ *   guards fell (nick "watch")
+ * @LF_RAID_NOTICE_SIGIL: a gate's warden fell: the sigil stone in its
+ *   plane is unguarded (nick "sigil")
+ * @LF_RAID_NOTICE_DAMAGE: a town lies wrecked, or rebuilt (nick "damage")
+ * @LF_RAID_NOTICE_OWED: what the player was paid while away (nick "owed")
  *
  * The number of a world event of kind %LF_WORLD_EVENT_RAID: what the
  * line is about.
@@ -151,7 +160,11 @@ typedef enum {
 	LF_RAID_NOTICE_LOCKED,
 	LF_RAID_NOTICE_STATUS,
 	LF_RAID_NOTICE_LIST,
-	LF_RAID_NOTICE_TAGGED
+	LF_RAID_NOTICE_TAGGED,
+	LF_RAID_NOTICE_WATCH,
+	LF_RAID_NOTICE_SIGIL,
+	LF_RAID_NOTICE_DAMAGE,
+	LF_RAID_NOTICE_OWED
 } LfRaidNotice;
 
 GType lf_raid_notice_get_type(void) G_GNUC_CONST;
@@ -193,6 +206,11 @@ GType lf_raid_site_kind_get_type(void) G_GNUC_CONST;
  * @ends: the realm clock's seconds a gate collapses at, 0 none
  * @tagged_by: the account that hurt the raid's boss first, "" before
  * @defeats: how often the region's boss fell
+ * @position: (array fixed-size=3): the site in @room's frame (outside:
+ *   relative to the map pixel's scene origin, as players report theirs);
+ *   a gate's portal stands there
+ * @plane_room: an Oblivion gate's plane ("dungeon:X,Y:plane-N"), "" when
+ *   the gate is fought at its portal
  *
  * A snapshot of a raid or of a region's boss that waits.  Reference
  * counted; never changes.
@@ -219,6 +237,8 @@ typedef struct {
 	guint64      ends;
 	gchar       *tagged_by;
 	guint        defeats;
+	gdouble      position[3];
+	gchar       *plane_room;
 } LfRaid;
 
 GType lf_raid_get_type(void) G_GNUC_CONST;
@@ -241,6 +261,26 @@ void
 lf_raid_unref(LfRaid *self);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfRaid, lf_raid_unref)
+
+/**
+ * lf_raid_new:
+ * @id: the raid's number
+ * @kind: what kind of raid
+ * @name: the raid's name
+ * @room: the room it is fought in
+ *
+ * A snapshot as a player's game makes it from the realm's news (an
+ * active raid, every other field at its default).
+ *
+ * Returns: (transfer full): the snapshot
+ */
+LfRaid *
+lf_raid_new(
+	guint        id,
+	LfRaidKind   kind,
+	const gchar *name,
+	const gchar *room
+);
 
 /* --- pure rules --- */
 
@@ -672,6 +712,56 @@ lf_server_raids_get_count(
 	LfServerRaids *self,
 	LfRaidKind     kind,
 	LfRaidState    state
+);
+
+/**
+ * lf_server_raids_set_world_source:
+ * @self: an #LfServerRaids
+ * @source: (nullable): the realm's own game data (its session source,
+ *   the server key arena2), %NULL for none
+ *
+ * With the realm's game data the raids grow Oblivion planes for their
+ * gates (raids-plane-blocks), wreck real buildings of the towns they
+ * sack, set their sites on the ground and, when the administrator listed
+ * no site (raids-sites), make the default sites from the world map: a
+ * boss site in the wilderness near a town of every region and a town site
+ * at every city.
+ */
+void
+lf_server_raids_set_world_source(
+	LfServerRaids         *self,
+	LfServerSessionSource *source
+);
+
+/**
+ * lf_server_raids_get_town_damage:
+ * @self: an #LfServerRaids
+ * @town: a town site's town
+ * @out_wrecked: (out) (optional): its wrecked buildings
+ * @out_casualties: (out) (optional): its dead not yet replaced
+ *
+ * Returns: %TRUE when the town carries damage of a lost raid
+ */
+gboolean
+lf_server_raids_get_town_damage(
+	LfServerRaids *self,
+	const gchar   *town,
+	guint         *out_wrecked,
+	guint         *out_casualties
+);
+
+/**
+ * lf_server_raids_get_owed:
+ * @self: an #LfServerRaids
+ * @account: an account
+ *
+ * Returns: the renown owed to @account for raids won while it was away
+ *   (paid when it next comes), 0 for none
+ */
+gint
+lf_server_raids_get_owed(
+	LfServerRaids *self,
+	const gchar   *account
 );
 
 /**

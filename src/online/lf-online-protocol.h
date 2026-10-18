@@ -514,10 +514,12 @@ lf_online_display_name_is_valid(const gchar *name);
  * @map_x: (out) (optional): the map pixel X (0 for a custom interior)
  * @map_y: (out) (optional): the map pixel Y (0 for a custom interior)
  *
- * Parses a room key: "exterior:X,Y", "dungeon:X,Y",
- * "interior:X,Y:BX,BY:R" or "interior:custom:NAME", with the map pixel
- * inside Daggerfall's 1000 x 500 map, block numbers and the record below
- * 1024, and a custom name of 1 to 64 letters, digits, '_', '-' or '.'.
+ * Parses a room key: "exterior:X,Y", "dungeon:X,Y", "dungeon:X,Y:TAG"
+ * (M19: a custom dungeon at the pixel, an online gate's Oblivion plane;
+ * TAG 1 to 32 letters, digits, '-' or '_'), "interior:X,Y:BX,BY:R" or
+ * "interior:custom:NAME", with the map pixel inside Daggerfall's 1000 x
+ * 500 map, block numbers and the record below 1024, and a custom name of
+ * 1 to 64 letters, digits, '_', '-' or '.'.
  * The server accepts no other room.
  *
  * Returns: %TRUE when @key is a valid room key

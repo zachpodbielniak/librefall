@@ -40,10 +40,26 @@
 #define NAME_LIMIT (48)
 #define COORD_LIMIT (1.0e7)
 
+/* the town watch: Daggerfall's city watch mobile (MobileTypes.Knight_CityWatch) */
+#define GUARD_MOBILE (LF_CRIME_CITY_WATCH_MOBILE)
+#define GUARD_NAME "Guard of the town watch"
+
+/* how near a player stands to a gate's portal to step in, to the sigil to take it */
+#define PORTAL_REACH (6.0)
+#define SIGIL_REACH (4.0)
+
+/* the levels of the default sites made from the world map */
+#define DERIVED_BOSS_LEVEL (20u)
+#define DERIVED_TOWN_LEVEL (12u)
+
+/* a town record's shape in the raids section: name, wrecked keys, dead, next repair */
+#define TOWN_TYPE "(saiut)"
+
 typedef enum {
 	ROLE_BOSS,
 	ROLE_ADD,
-	ROLE_WAVE
+	ROLE_WAVE,
+	ROLE_GUARD      /* the town watch: an ally of the players */
 } Role;
 
 typedef struct {
@@ -54,7 +70,25 @@ typedef struct {
 	gchar          *room;
 	gdouble         pos[3];
 	guint           level;
+	gint            map_x;      /* the room's map pixel, -1 for a room of no pixel */
+	gint            map_y;
+	gboolean        derived;    /* made from the world map (not the administrator's) */
+	gboolean        grounded;   /* its height was read from the realm's terrain */
 } Site;
+
+/* the lasting damage a lost raid leaves in a town (the seam of M13's town damage book) */
+typedef struct {
+	GArray   *wrecked;      /* gint building keys, oldest first */
+	guint     casualties;   /* the dead not yet replaced (guards and townspeople) */
+	guint64   next_repair;  /* realm clock seconds of the next rebuilt building or replaced dead */
+} Town;
+
+/* what a player who was away is owed: the renown, the mounts won */
+typedef struct {
+	gint       renown;
+	GPtrArray *mounts;      /* gchar* "name\x1fcoat" */
+	GPtrArray *raids;       /* gchar* the raids' names, for the line */
+} Owed;
 
 typedef struct {
 	Site        *site;
@@ -74,13 +108,14 @@ typedef struct {
 } SavedRegion;
 
 typedef struct {
-	guint32  id;
-	Role     role;
-	gchar   *name;
-	gint     mobile;
-	guint    level;
-	gboolean alive;
-	gdouble  pos[3];
+	guint32      id;
+	Role         role;
+	gchar       *name;
+	gint         mobile;
+	guint        level;
+	gboolean     alive;
+	gdouble      pos[3];
+	const gchar *room;      /* borrowed: the raid's site room or its plane's */
 } RaidFoe;
 
 typedef struct {
@@ -103,6 +138,12 @@ typedef struct {
 	gboolean     standing;       /* its foes stand in a running room */
 	guint        cycle;          /* a boss's cycle when it stirred */
 	gboolean     captain;        /* town raids: the captain was sent */
+	gchar       *plane_room;     /* gates: the Oblivion plane's room, NULL: fought at the portal */
+	LfCustomDungeon *plane;      /* gates: the plane (sent to the players who step in) */
+	gdouble      sigil[3];       /* gates: the sigil stone in the plane (its centre) */
+	gboolean     warden_down;    /* gates: the warden fell, the sigil may be taken */
+	gboolean     watch_called;   /* the town watch took up arms */
+	guint        guards_fallen;  /* guards of the watch that fell in this raid */
 } Raid;
 
 struct _LfServerRaids {
@@ -130,6 +171,11 @@ struct _LfServerRaids {
 	gpointer              loot_data;
 	GDestroyNotify        loot_destroy;
 	LfItemTemplateTable  *templates;    /* borrowed */
+	GHashTable           *towns;        /* town name -> Town* */
+	GHashTable           *owed;         /* account -> Owed* */
+	LfServerSessionSource *source;      /* the realm's game data, NULL */
+	gulong                joined_id;
+	GVariant             *refused;      /* a stored section that could not be read: kept as stored */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerRaids, lf_server_raids, G_TYPE_OBJECT)
@@ -166,7 +212,11 @@ G_DEFINE_ENUM_TYPE(LfRaidNotice, lf_raid_notice,
 	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_LOCKED, "locked"),
 	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_STATUS, "status"),
 	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_LIST, "list"),
-	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_TAGGED, "tagged"))
+	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_TAGGED, "tagged"),
+	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_WATCH, "watch"),
+	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_SIGIL, "sigil"),
+	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_DAMAGE, "damage"),
+	G_DEFINE_ENUM_VALUE(LF_RAID_NOTICE_OWED, "owed"))
 
 G_DEFINE_ENUM_TYPE(LfRaidSiteKind, lf_raid_site_kind,
 	G_DEFINE_ENUM_VALUE(LF_RAID_SITE_BOSS, "boss"),
@@ -188,8 +238,29 @@ raid_snapshot_new(void)
 	self->town = g_strdup("");
 	self->room = g_strdup("");
 	self->tagged_by = g_strdup("");
+	self->plane_room = g_strdup("");
 	self->phase = 1;
 	self->health_percent = 100;
+	return self;
+}
+
+LfRaid *
+lf_raid_new(
+	guint        id,
+	LfRaidKind   kind,
+	const gchar *name,
+	const gchar *room
+){
+	LfRaid *self;
+
+	self = raid_snapshot_new();
+	self->id = id;
+	self->kind = kind;
+	self->state = LF_RAID_STATE_ACTIVE;
+	g_free(self->name);
+	self->name = g_strdup(name != NULL ? name : "");
+	g_free(self->room);
+	self->room = g_strdup(room != NULL ? room : "");
 	return self;
 }
 
@@ -214,6 +285,7 @@ lf_raid_unref(LfRaid *self)
 	g_free(self->town);
 	g_free(self->room);
 	g_free(self->tagged_by);
+	g_free(self->plane_room);
 	g_free(self);
 }
 
@@ -392,6 +464,8 @@ raid_free(gpointer data)
 
 	raid = (Raid *)data;
 	g_free(raid->name);
+	g_free(raid->plane_room);
+	g_clear_pointer(&raid->plane, lf_custom_dungeon_unref);
 	g_ptr_array_unref(raid->foes);
 	g_free(raid);
 }
@@ -483,6 +557,14 @@ notice_room(
 	players = lf_server_list_room_players(self->server, raid->site->room);
 	for (i = 0; i < players->len; i++)
 		notice_account(self, (const gchar *)g_ptr_array_index(players, i), raid, kind, text);
+	/* a gate's plane hears it too */
+	if (raid->plane_room != NULL) {
+		g_autoptr(GPtrArray) inside = NULL;
+
+		inside = lf_server_list_room_players(self->server, raid->plane_room);
+		for (i = 0; i < inside->len; i++)
+			notice_account(self, (const gchar *)g_ptr_array_index(inside, i), raid, kind, text);
+	}
 }
 
 static void
@@ -508,9 +590,9 @@ raid_health_percent(
 	RaidFoe *boss;
 
 	boss = raid_boss_of(raid);
-	if (boss == NULL || !boss->alive || !raid->standing ||
-	    !lf_server_world_find_foe(self->world, raid->site->room, boss->id, &view) ||
-	    view.max_health == 0)
+	if (boss == NULL || !boss->alive)
+		return boss != NULL ? 0 : 100;
+	if (!lf_server_world_find_foe(self->world, boss->room, boss->id, &view) || view.max_health == 0)
 		return 100;
 	return (guint)MIN(((guint64)view.health * 100 + view.max_health - 1) / view.max_health, 100u);
 }
@@ -543,6 +625,9 @@ snapshot_raid(
 	out->participants = raid->size;
 	out->health_percent = raid_health_percent(self, raid);
 	out->ends = raid->ends;
+	memcpy(out->position, raid->site->pos, sizeof(out->position));
+	g_free(out->plane_room);
+	out->plane_room = g_strdup(raid->plane_room != NULL ? raid->plane_room : "");
 	first = lrg_mmo_tag_board_get_first(self->board, raid->id);
 	g_free(out->tagged_by);
 	out->tagged_by = g_strdup(first != NULL ? first : "");
@@ -575,6 +660,7 @@ snapshot_waiting(Region *region)
 	out->level = region->site->level;
 	out->next_spawn = region->next_spawn;
 	out->defeats = region->defeats;
+	memcpy(out->position, region->site->pos, sizeof(out->position));
 	return out;
 }
 
@@ -600,7 +686,14 @@ foe_stats(
 	lf_server_raids_scale(raid->kind, raid->size, &health_mult, &damage_mult);
 	base = (gdouble)lf_server_config_get_raids_health_base(config(self)) +
 	       (gdouble)lf_server_config_get_raids_health_per_level(config(self)) * (gdouble)raid->level;
-	if (foe->role == ROLE_BOSS) {
+	if (foe->role == ROLE_GUARD) {
+		/* the town's own: a third of a boss's health, a raider's hand, never scaled to the players */
+		health_mult = 1.0;
+		damage_mult = 1.0;
+		base /= 3.0;
+		dmin = 1.0 + (gdouble)(raid->level / 2);
+		dmax = 2.0 + (gdouble)raid->level;
+	} else if (foe->role == ROLE_BOSS) {
 		dmin = 2.0 + (gdouble)raid->level;
 		dmax = 4.0 + 2.0 * (gdouble)raid->level;
 		damage_mult *= 1.5 * lf_world_bosses_phase_damage(raid->phase);
@@ -636,21 +729,24 @@ foe_entry(
 	g_variant_dict_insert(&dict, "health", "u", health);
 	g_variant_dict_insert(&dict, "damage-min", "u", damage_min);
 	g_variant_dict_insert(&dict, "damage-max", "u", damage_max);
-	g_variant_dict_insert(&dict, "armor", "u", foe->role == ROLE_BOSS ? 10u : 0u);
-	g_variant_dict_insert(&dict, "speed", "d", 3.5);
+	g_variant_dict_insert(&dict, "armor", "u", foe->role == ROLE_BOSS ? 10u : foe->role == ROLE_GUARD ? 20u : 0u);
+	g_variant_dict_insert(&dict, "speed", "d", foe->role == ROLE_GUARD ? 4.0 : 3.5);
 	g_variant_dict_insert(&dict, "x", "d", foe->pos[0]);
 	g_variant_dict_insert(&dict, "y", "d", foe->pos[1]);
 	g_variant_dict_insert(&dict, "z", "d", foe->pos[2]);
 	g_variant_dict_insert(&dict, "gold", "u", 0u);
 	g_variant_dict_insert(&dict, "transient", "b", TRUE);
+	if (foe->role == ROLE_GUARD)
+		g_variant_dict_insert(&dict, "ally", "b", TRUE);
 	return g_variant_dict_end(&dict);
 }
 
-/* every living foe of @raid as an aa{sv} (floating) */
+/* every living foe of @raid in @room as an aa{sv} (floating) */
 static GVariant *
 foes_of(
 	LfServerRaids *self,
-	Raid          *raid
+	Raid          *raid,
+	const gchar   *room
 ){
 	GVariantBuilder builder;
 	guint i;
@@ -660,7 +756,7 @@ foes_of(
 		RaidFoe *foe;
 
 		foe = (RaidFoe *)g_ptr_array_index(raid->foes, i);
-		if (foe->alive)
+		if (foe->alive && g_strcmp0(foe->room, room) == 0)
 			g_variant_builder_add_value(&builder, foe_entry(self, raid, foe));
 	}
 	return g_variant_builder_end(&builder);
@@ -711,6 +807,7 @@ raid_add_foe(
 	foe->mobile = mobile;
 	foe->level = raid->level;
 	foe->alive = TRUE;
+	foe->room = raid->site->room;
 	memcpy(foe->pos, raid->site->pos, sizeof(foe->pos));
 	if (role != ROLE_BOSS || order > 0) {
 		/* round the site on a ring, the ring wider with every foe */
@@ -751,19 +848,27 @@ raider_mobile(
 	return raid->level < 12 ? 7 : 15;
 }
 
-/* puts @entries of @raid into the world: now when its room runs, else when it opens */
+/* the room the raid's boss stands in: a gate's plane, else the site's room */
+static const gchar *
+boss_room(Raid *raid)
+{
+	return raid->plane_room != NULL ? raid->plane_room : raid->site->room;
+}
+
+/* puts @entries of @raid into @room: now when the room runs, else when it opens */
 static void
 raid_materialize(
 	LfServerRaids *self,
 	Raid          *raid,
+	const gchar   *room,
 	GVariant      *entries
 ){
 	g_autoptr(GError) error = NULL;
 
-	if (!lf_server_world_add_foes(self->world, raid->site->room, entries, &error))
+	if (!lf_server_world_add_foes(self->world, room, entries, &error))
 		g_warning("online server: the foes of raid %u (%s) are refused: %s", raid->id, raid->name,
 		          error->message);
-	raid->standing = lf_server_world_is_room_run(self->world, raid->site->room);
+	raid->standing = lf_server_world_is_room_run(self->world, boss_room(raid));
 }
 
 /* sends a wave: new foes into the world, told to the room */
@@ -791,7 +896,7 @@ raid_send_wave(
 		if (foe != NULL)
 			g_variant_builder_add_value(&builder, foe_entry(self, raid, foe));
 	}
-	raid_materialize(self, raid, g_variant_builder_end(&builder));
+	raid_materialize(self, raid, raid->site->room, g_variant_builder_end(&builder));
 	text = raid->kind == LF_RAID_KIND_GATE
 	       ? g_strdup_printf("Wave %u of %u pours out of the gate.", raid->wave, raid->waves)
 	       : g_strdup_printf("Wave %u of %u of the raiders attacks.", raid->wave, raid->waves);
@@ -813,11 +918,11 @@ raid_rescale(
 		guint damage_max;
 
 		foe = (RaidFoe *)g_ptr_array_index(raid->foes, i);
-		if (!foe->alive)
+		/* the town watch is the town's: it never scales with the players */
+		if (!foe->alive || foe->role == ROLE_GUARD)
 			continue;
 		foe_stats(self, raid, foe, &health, &damage_min, &damage_max);
-		lf_server_world_rescale_foe(self->world, raid->site->room, foe->id, health, damage_min,
-		                            damage_max);
+		lf_server_world_rescale_foe(self->world, foe->room, foe->id, health, damage_min, damage_max);
 	}
 }
 
@@ -828,11 +933,11 @@ raid_drop_foe(
 	Raid          *raid,
 	RaidFoe       *foe
 ){
-	lf_server_world_remove_foe(self->world, raid->site->room, foe->id);
+	lf_server_world_remove_foe(self->world, foe->room, foe->id);
 	g_ptr_array_remove(raid->foes, foe);
 }
 
-/* takes every foe (or only the company of the boss) out of the world */
+/* takes every foe (or only the company the boss called) out of the world */
 static void
 raid_drop_foes(
 	LfServerRaids *self,
@@ -845,7 +950,7 @@ raid_drop_foes(
 		RaidFoe *foe;
 
 		foe = (RaidFoe *)g_ptr_array_index(raid->foes, i - 1);
-		if (only_company && foe->role == ROLE_BOSS)
+		if (only_company && foe->role != ROLE_ADD)
 			continue;
 		raid_drop_foe(self, raid, foe);
 	}
@@ -881,6 +986,166 @@ raid_new(
 	return raid;
 }
 
+static void site_ground(LfServerRaids *self, Site *site);
+static void site_pixel(Site *site);
+static gint compare_keys(gconstpointer a, gconstpointer b);
+static Town *town_get(LfServerRaids *self, const gchar *town, gboolean create);
+
+/*
+ * The site of a raid for the players' games (a world event of kind
+ * raid-site): "KIND|ROOM|X|Y|Z|PLANE" with the site in the room's frame
+ * and the gate's plane room ("" none); number 1 while it stands, 0 when
+ * it is over.  The games mark it on the map and the compass and stand a
+ * gate's portal there.
+ */
+static gchar *
+raid_site_text(Raid *raid)
+{
+	gchar x[G_ASCII_DTOSTR_BUF_SIZE];
+	gchar y[G_ASCII_DTOSTR_BUF_SIZE];
+	gchar z[G_ASCII_DTOSTR_BUF_SIZE];
+
+	g_ascii_formatd(x, sizeof(x), "%.2f", raid->site->pos[0]);
+	g_ascii_formatd(y, sizeof(y), "%.2f", raid->site->pos[1]);
+	g_ascii_formatd(z, sizeof(z), "%.2f", raid->site->pos[2]);
+	return g_strdup_printf("%s|%s|%s|%s|%s|%s", lf_enum_to_nick(LF_TYPE_RAID_KIND, (gint)raid->kind),
+	                       raid->site->room, x, y, z, raid->plane_room != NULL ? raid->plane_room : "");
+}
+
+/* tells @account (or everybody, NULL) where @raid stands, or that it is over */
+static void
+announce_site(
+	LfServerRaids *self,
+	Raid          *raid,
+	const gchar   *account,
+	gboolean       standing
+){
+	g_autofree gchar *text = NULL;
+
+	text = raid_site_text(raid);
+	if (account != NULL)
+		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_RAID_SITE, raid->id, raid->name, text,
+		                       standing ? 1 : 0);
+	else
+		lf_server_world_broadcast(self->world, LF_WORLD_EVENT_RAID_SITE, raid->id, raid->name, text,
+		                          standing ? 1 : 0);
+}
+
+/*
+ * The town watch takes up arms against a town raid or a gate's Daedra
+ * (M12's town watch, M13's raids' defence, on the realm): raids-town-watch
+ * guards less the town's dead not yet replaced stand round the site as
+ * allies of the players (the world's "ally" foes): they fight the
+ * raiders, the raiders fight back, and a guard who falls is one more of
+ * the town's dead.
+ */
+static void
+call_watch(
+	LfServerRaids *self,
+	Raid          *raid
+){
+	g_autofree gchar *text = NULL;
+	GVariantBuilder builder;
+	Town *town;
+	guint guards;
+	guint lost;
+	guint i;
+
+	if (raid->watch_called || raid->kind == LF_RAID_KIND_WORLD_BOSS)
+		return;
+	raid->watch_called = TRUE;
+	guards = lf_server_config_get_raids_town_watch(config(self));
+	if (guards == 0)
+		return;
+	town = town_get(self, raid->site->town, FALSE);
+	lost = town != NULL ? MIN(town->casualties, guards) : 0;
+	guards -= lost;
+	if (guards == 0) {
+		text = g_strdup_printf("The town watch of %s lies dead or wounded from the last raid: nobody "
+		                       "stands guard.", raid->site->town);
+		notice_room(self, raid, LF_RAID_NOTICE_WATCH, text);
+		return;
+	}
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; i < guards; i++) {
+		RaidFoe *guard;
+
+		guard = raid_add_foe(raid, ROLE_GUARD, GUARD_NAME, GUARD_MOBILE, i, guards);
+		if (guard == NULL)
+			break;
+		/* a wider ring than the raiders': the guards come from the streets round it */
+		guard->pos[0] = raid->site->pos[0] + cos((gdouble)i * 2.0 * G_PI / (gdouble)guards + 0.4) * 7.0;
+		guard->pos[2] = raid->site->pos[2] + sin((gdouble)i * 2.0 * G_PI / (gdouble)guards + 0.4) * 7.0;
+		g_variant_builder_add_value(&builder, foe_entry(self, raid, guard));
+	}
+	raid_materialize(self, raid, raid->site->room, g_variant_builder_end(&builder));
+	text = lost > 0
+	       ? g_strdup_printf("The town watch of %s takes up arms: %u guards (%u still missing since the "
+	                         "last raid).", raid->site->town, guards, lost)
+	       : g_strdup_printf("The town watch of %s takes up arms: %u guards.", raid->site->town, guards);
+	notice_room(self, raid, LF_RAID_NOTICE_WATCH, text);
+}
+
+/*
+ * An Oblivion gate's plane on the realm (M13's planes, online): with the
+ * realm's own game data and raids-plane-blocks the gate grows a plane as
+ * a player's gate does (lf_gates_make_plane(): the same blocks for the
+ * same seed), the realm's session source builds it as the room
+ * "dungeon:X,Y:plane-<id>" (its Daedra are the plan's, from the plane's
+ * markers), the sigil stone is placed in its keep (lf_gates_locate_sigil())
+ * and the warden stands before it.  Without them the gate is fought at
+ * its portal.
+ */
+static gboolean
+raid_open_plane(
+	LfServerRaids *self,
+	Raid          *raid,
+	gfloat        *out_warden
+){
+	g_autoptr(LfCustomDungeon) plane = NULL;
+	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *tag = NULL;
+	g_autofree gchar *key = NULL;
+	LfWorld *world;
+	gfloat sigil[3];
+	gfloat approach[3];
+	guint32 seed;
+	gint keep_x;
+	gint keep_z;
+
+	if (self->source == NULL || lf_server_config_get_raids_plane_blocks(config(self)) < 2 ||
+	    raid->site->map_x < 0 || !g_str_has_prefix(raid->site->room, "exterior:"))
+		return FALSE;
+	world = lf_session_get_world(lf_server_session_source_get_session(self->source));
+	seed = (guint32)(mix(seed_of(self), raid->id, (guint64)(raid->site->map_x * 1000 + raid->site->map_y), 13) &
+	                 0xffffffffu);
+	tag = g_strdup_printf("%s%u", LF_GATES_PLANE_TAG_PREFIX, raid->id);
+	plane = lf_gates_make_plane(lf_world_get_blocks(world), seed, tag, (gint)raid->level,
+	                            lf_server_config_get_raids_plane_blocks(config(self)), &keep_x, &keep_z, &error);
+	key = g_strdup_printf("dungeon:%d,%d:%s", raid->site->map_x, raid->site->map_y, tag);
+	if (plane == NULL ||
+	    !lf_server_session_source_add_custom_dungeon(self->source, key, plane, &error) ||
+	    (plan = lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(self->source), key, &error)) == NULL) {
+		g_warning("online server: the plane of %s: %s", raid->name, error != NULL ? error->message : "none");
+		if (plane != NULL)
+			lf_server_session_source_remove_custom_dungeon(self->source, key);
+		return FALSE;
+	}
+	if (!lf_gates_locate_sigil(world, keep_x, keep_z, sigil, approach)) {
+		g_warning("online server: the plane of %s has no place for its sigil", raid->name);
+		lf_server_session_source_remove_custom_dungeon(self->source, key);
+		return FALSE;
+	}
+	lf_gates_warden_feet(sigil, approach, out_warden);
+	raid->sigil[0] = sigil[0];
+	raid->sigil[1] = sigil[1];
+	raid->sigil[2] = sigil[2];
+	raid->plane_room = g_steal_pointer(&key);
+	raid->plane = lf_custom_dungeon_ref(plane);
+	return TRUE;
+}
+
 /* a raid stands: it is listed, its foes are in the world, everyone hears of it */
 static void
 raid_begin(
@@ -889,12 +1154,14 @@ raid_begin(
 	const gchar   *announcement
 ){
 	g_autoptr(LfRaid) snapshot = NULL;
-	g_autoptr(GVariant) entries = NULL;
 
 	g_ptr_array_add(self->raids, raid);
-	entries = g_variant_ref_sink(foes_of(self, raid));
-	raid_materialize(self, raid, g_variant_ref(entries));
+	raid_materialize(self, raid, raid->site->room, foes_of(self, raid, raid->site->room));
+	if (raid->plane_room != NULL)
+		raid_materialize(self, raid, raid->plane_room, foes_of(self, raid, raid->plane_room));
 	notice_all(self, raid, LF_RAID_NOTICE_ANNOUNCE, announcement);
+	announce_site(self, raid, NULL, TRUE);
+	call_watch(self, raid);
 	snapshot = snapshot_raid(self, raid);
 	g_signal_emit(self, signals[SIGNAL_STARTED], 0, snapshot);
 }
@@ -909,6 +1176,7 @@ start_boss(
 	Raid *raid;
 	gint mobile;
 
+	site_ground(self, region->site);
 	name = lf_world_bosses_make_name(seed_of(self), region->site->region, region->cycle);
 	mobile = lf_world_bosses_pick_mobile(seed_of(self), region->site->region, region->cycle,
 	                                     (gint)region->site->level);
@@ -931,17 +1199,29 @@ start_gate(
 	g_autofree gchar *name = NULL;
 	g_autofree gchar *warden = NULL;
 	g_autofree gchar *text = NULL;
+	RaidFoe *boss;
 	Raid *raid;
+	gfloat feet[3];
 	guint n;
 	guint i;
 
+	site_ground(self, site);
 	name = g_strdup_printf("Oblivion Gate of %s", site->town);
 	raid = raid_new(self, LF_RAID_KIND_GATE, site, name);
 	raid->waves = lf_server_config_get_raids_gate_waves(config(self));
 	raid->ends = world_seconds(self) +
 	             (guint64)lf_server_config_get_raids_gate_lifetime_hours(config(self)) * 3600u;
 	warden = g_strdup_printf("Warden of the Gate of %s", site->town);
-	raid_add_foe(raid, ROLE_BOSS, warden, lf_gates_warden_for_level((gint)raid->level), 0, 1);
+	boss = raid_add_foe(raid, ROLE_BOSS, warden, lf_gates_warden_for_level((gint)raid->level), 0, 1);
+	/* the warden guards the sigil in the plane when the realm can grow one, else the portal */
+	if (boss != NULL && raid_open_plane(self, raid, feet)) {
+		boss->room = raid->plane_room;
+		boss->pos[0] = feet[0];
+		boss->pos[1] = feet[1];
+		boss->pos[2] = feet[2];
+		g_free(boss->name);
+		boss->name = g_strdup_printf("Warden of the Sigil of %s", site->town);
+	}
 	raid->next_wave_us = lf_server_world_now_us(self->world) +
 	                     (gint64)lf_server_config_get_raids_gate_wave_seconds(config(self)) * G_USEC_PER_SEC;
 	/* the first wave comes with the gate */
@@ -965,6 +1245,7 @@ start_town(
 	guint n;
 	guint i;
 
+	site_ground(self, site);
 	name = g_strdup_printf("Raid on %s", site->town);
 	raid = raid_new(self, LF_RAID_KIND_TOWN, site, name);
 	raid->waves = lf_server_config_get_raids_town_waves(config(self));
@@ -979,7 +1260,7 @@ start_town(
 	return raid;
 }
 
-/* a raid that is over leaves the list; its foes leave the world */
+/* a raid that is over leaves the list; its foes leave the world, its plane the source */
 static void
 raid_end(
 	LfServerRaids *self,
@@ -987,6 +1268,9 @@ raid_end(
 ){
 	raid_drop_foes(self, raid, FALSE);
 	lrg_mmo_tag_board_clear(self->board, raid->id);
+	announce_site(self, raid, NULL, FALSE);
+	if (raid->plane_room != NULL && self->source != NULL)
+		lf_server_session_source_remove_custom_dungeon(self->source, raid->plane_room);
 	if (raid->site->kind == LF_RAID_SITE_BOSS) {
 		Region *region;
 
@@ -1025,7 +1309,44 @@ format_time(gint64 unix_time)
 	return g_date_time_format(when, "%Y-%m-%d %H:%M UTC");
 }
 
-/* pays everyone who earned the won raid; the accounts paid come back */
+/* what a player away is owed, made on first need */
+static Owed *
+owed_get(
+	LfServerRaids *self,
+	const gchar   *account
+){
+	Owed *owed;
+
+	owed = (Owed *)g_hash_table_lookup(self->owed, account);
+	if (owed == NULL) {
+		owed = g_new0(Owed, 1);
+		owed->mounts = g_ptr_array_new_with_free_func(g_free);
+		owed->raids = g_ptr_array_new_with_free_func(g_free);
+		g_hash_table_replace(self->owed, g_strdup(account), owed);
+	}
+	return owed;
+}
+
+static void
+owed_free(gpointer data)
+{
+	Owed *owed;
+
+	owed = (Owed *)data;
+	g_ptr_array_unref(owed->mounts);
+	g_ptr_array_unref(owed->raids);
+	g_free(owed);
+}
+
+/*
+ * Pays everyone who earned the won raid; the accounts paid come back.
+ * Everyone the tag board names is paid wherever they are: a player who
+ * died in the fight is paid like the living, and one who left the realm
+ * gets the gold and the loot as a letter of the realm (U17.1's mail,
+ * waiting in the mailbox) and the renown and any mount when they next
+ * come (the "owed" of the raids' section).  Both are locked out like the
+ * others.  A guest that left takes nothing: its character left with it.
+ */
 static GPtrArray *
 raid_pay(
 	LfServerRaids *self,
@@ -1049,11 +1370,14 @@ raid_pay(
 	for (i = 0; eligible[i] != NULL; i++) {
 		g_autofree gchar *line = NULL;
 		g_autofree gchar *until = NULL;
+		g_autofree gchar *mount_name = NULL;
 		g_autoptr(GVariant) loot = NULL;
+		g_autoptr(GError) error = NULL;
 		const gchar *account;
+		const gchar *coat;
 		guint gold;
 		gint renown;
-		gboolean mount;
+		gboolean playing;
 		gint64 reset;
 
 		account = eligible[i];
@@ -1076,39 +1400,300 @@ raid_pay(
 			loot = self->loot_func(snapshot, account, self->loot_data);
 		if (loot != NULL)
 			g_variant_ref_sink(loot);
-		if (!lf_server_world_grant_reward(self->world, account, gold, loot, raid->name))
-			continue;
-		loot = NULL;
-		lf_server_world_add_renown(self->world, account, renown, raid->name);
-		g_ptr_array_add(paid, g_strdup(account));
-		if (lock_key[0] != '\0') {
-			lrg_mmo_lockout_lock(self->lockout, account, lock_key, now);
-			self->dirty = TRUE;
+
+		/* --- the reward: in hand when playing (alive or dead), else by the realm's mail --- */
+		playing = g_strcmp0(lf_server_find_player(self->server, account), account) == 0;
+		if (playing) {
+			if (!lf_server_world_grant_reward(self->world, account, gold,
+			                                  loot != NULL ? g_variant_ref(loot) : NULL, raid->name))
+				continue;
+			lf_server_world_add_renown(self->world, account, renown, raid->name);
+		} else {
+			g_autofree gchar *text = NULL;
+
+			text = g_strdup_printf("Your share of the reward for %s, earned in the fight: %u gold%s. "
+			                       "The renown is yours when you come back.", raid->name, gold,
+			                       loot != NULL ? " and the spoils" : "");
+			if (!lf_server_world_mail_reward(self->world, account, "The realm", raid->name, text, gold,
+			                                 loot != NULL ? g_variant_ref(loot) : NULL, &error)) {
+				g_message("online server: %s's share of %s is not sent: %s", account, raid->name,
+				          error->message);
+				continue;
+			}
+			owed_get(self, account)->renown += renown;
+			g_ptr_array_add(owed_get(self, account)->raids, g_strdup(raid->name));
 		}
-		mount = FALSE;
+		g_ptr_array_add(paid, g_strdup(account));
+		if (lock_key[0] != '\0')
+			lrg_mmo_lockout_lock(self->lockout, account, lock_key, now);
+		self->dirty = TRUE;
+
+		/* --- the rare mount, once per account and region --- */
 		if (raid->kind == LF_RAID_KIND_WORLD_BOSS && !mount_key_has(self, account, raid->site->region) &&
 		    g_rand_int_range(self->rand, 0, 1000) <
 		    (gint32)lf_server_config_get_raids_mount_chance(config(self))) {
-			g_autofree gchar *mount_name = NULL;
 			g_autofree gchar *key = NULL;
-			const gchar *coat;
 
 			mount_name = lf_server_raids_make_mount(raid->name, raid->site->region, &coat);
 			key = g_strdup_printf("%s\x1f%d", account, raid->site->region);
 			g_hash_table_add(self->mounts, g_steal_pointer(&key));
-			lf_server_world_notify(self->world, account, LF_WORLD_EVENT_MOUNT, raid->id, mount_name,
-			                       coat, (gint)raid->id);
+			if (playing)
+				lf_server_world_notify(self->world, account, LF_WORLD_EVENT_MOUNT, raid->id, mount_name,
+				                       coat, (gint)raid->id);
+			else
+				g_ptr_array_add(owed_get(self, account)->mounts,
+				                g_strdup_printf("%s\x1f%s", mount_name, coat));
 			g_signal_emit(self, signals[SIGNAL_MOUNT], 0, account, mount_name, snapshot);
-			mount = TRUE;
 		}
-		line = g_strdup_printf("%s paid you %u gold and %d renown%s.", raid->name, gold, renown,
-		                       mount ? "; a mount is yours" : "");
-		notice_account(self, account, raid, LF_RAID_NOTICE_REWARD, line);
+		if (playing) {
+			line = g_strdup_printf("%s paid you %u gold and %d renown%s.", raid->name, gold, renown,
+			                       mount_name != NULL ? "; a mount is yours" : "");
+			notice_account(self, account, raid, LF_RAID_NOTICE_REWARD, line);
+		}
 	}
 	return paid;
 }
 
-/* the raid is over: won (the boss fell) or failed */
+/* ------------------------------------------------------------------ */
+/* Towns: the damage of lost raids                                    */
+
+static void
+town_free(gpointer data)
+{
+	Town *town;
+
+	town = (Town *)data;
+	g_array_unref(town->wrecked);
+	g_free(town);
+}
+
+static Town *
+town_get(
+	LfServerRaids *self,
+	const gchar   *name,
+	gboolean       create
+){
+	Town *town;
+
+	town = (Town *)g_hash_table_lookup(self->towns, name);
+	if (town == NULL && create) {
+		town = g_new0(Town, 1);
+		town->wrecked = g_array_new(FALSE, FALSE, sizeof(gint));
+		g_hash_table_replace(self->towns, g_strdup(name), town);
+	}
+	return town;
+}
+
+/*
+ * Whether raiders wreck a building of this type: shops, taverns and
+ * houses (M13's town damage, feat/m13-gaps lf-living.c wreckable(): the
+ * same rule, so the realm's and a player's damage agree).
+ */
+static gboolean
+wreckable(LfBuildingType type)
+{
+	switch (type) {
+	case LF_BUILDING_TYPE_ALCHEMIST:
+	case LF_BUILDING_TYPE_ARMORER:
+	case LF_BUILDING_TYPE_BOOKSELLER:
+	case LF_BUILDING_TYPE_CLOTHING_STORE:
+	case LF_BUILDING_TYPE_FURNITURE_STORE:
+	case LF_BUILDING_TYPE_GEM_STORE:
+	case LF_BUILDING_TYPE_GENERAL_STORE:
+	case LF_BUILDING_TYPE_LIBRARY:
+	case LF_BUILDING_TYPE_PAWN_SHOP:
+	case LF_BUILDING_TYPE_WEAPON_SMITH:
+	case LF_BUILDING_TYPE_TAVERN:
+	case LF_BUILDING_TYPE_HOUSE1:
+	case LF_BUILDING_TYPE_HOUSE2:
+	case LF_BUILDING_TYPE_HOUSE3:
+	case LF_BUILDING_TYPE_HOUSE4:
+	case LF_BUILDING_TYPE_HOUSE5:
+	case LF_BUILDING_TYPE_HOUSE6:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * The wreckable buildings of the town at the site's pixel, by key
+ * (LfBuildingDirectory's, as the players' games number them), from the
+ * realm's own game data; empty without it or for a pixel of no town.
+ */
+static GArray *
+town_buildings(
+	LfServerRaids *self,
+	Site          *site
+){
+	g_autoptr(LfBuildingDirectory) directory = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWorld *world;
+	LfMapsFile *maps;
+	GArray *keys;
+	guint region;
+	guint index;
+	guint i;
+
+	keys = g_array_new(FALSE, FALSE, sizeof(gint));
+	if (self->source == NULL || site->map_x < 0)
+		return keys;
+	world = lf_session_get_world(lf_server_session_source_get_session(self->source));
+	maps = lf_world_get_maps(world);
+	if (maps == NULL ||
+	    !lf_maps_file_find_location_at_map_pixel(maps, site->map_x, site->map_y, &region, &index, NULL) ||
+	    (location = lf_maps_file_get_location(maps, region, index, &error)) == NULL)
+		return keys;
+	directory = lf_building_directory_new();
+	if (!lf_building_directory_set_location(directory, location, lf_world_get_blocks(world), NULL, &error)) {
+		g_message("online server: the buildings of %s: %s", site->town, error->message);
+		return keys;
+	}
+	for (i = 0; i < lf_building_directory_get_count(directory); i++) {
+		const LfBuildingInfo *info;
+
+		info = lf_building_directory_get_building(directory, i);
+		if (info != NULL && wreckable(info->building_type))
+			g_array_append_val(keys, info->key);
+	}
+	return keys;
+}
+
+/* the town's damage for the players' games: "Town|key,key,...|dead" (kind town, number wrecked) */
+static void
+announce_town(
+	LfServerRaids *self,
+	Site          *site,
+	const gchar   *account
+){
+	g_autoptr(GString) text = NULL;
+	Town *town;
+	guint i;
+
+	town = town_get(self, site->town, FALSE);
+	text = g_string_new(site->town);
+	g_string_append_c(text, '|');
+	for (i = 0; town != NULL && i < town->wrecked->len; i++)
+		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", g_array_index(town->wrecked, gint, i));
+	g_string_append_printf(text, "|%u", town != NULL ? town->casualties : 0u);
+	if (account != NULL)
+		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_TOWN, 0, site->room, text->str,
+		                       town != NULL ? (gint)town->wrecked->len : 0);
+	else
+		lf_server_world_broadcast(self->world, LF_WORLD_EVENT_TOWN, 0, site->room, text->str,
+		                          town != NULL ? (gint)town->wrecked->len : 0);
+}
+
+/*
+ * A lost raid leaves its town damaged (M13's town damage on the realm):
+ * half the raiders still standing, and one more, wreck as many buildings
+ * not wrecked yet (the realm's game data names them; without it no
+ * building is named and only the dead are counted), each wrecked
+ * building costs a life, and so does every guard who fell.  The town
+ * rebuilds a building, or replaces one of its dead, every
+ * raids-repair-hours of the realm clock.  Returns the buildings newly
+ * wrecked.
+ */
+static guint
+damage_town(
+	LfServerRaids *self,
+	Raid          *raid,
+	gboolean       lost
+){
+	g_autoptr(GArray) keys = NULL;
+	Town *town;
+	guint wanted;
+	guint wrecked;
+	guint dead;
+	guint i;
+
+	dead = raid->guards_fallen;
+	wrecked = 0;
+	if (!lost && dead == 0)
+		return 0;
+	town = town_get(self, raid->site->town, TRUE);
+	if (lost) {
+		guint standing;
+
+		standing = raid_alive(raid, ROLE_WAVE) + raid_alive(raid, ROLE_BOSS) + raid_alive(raid, ROLE_ADD);
+		wanted = (standing + 1) / 2 + 1;
+		keys = town_buildings(self, raid->site);
+		/* the pick: from a hash of the realm and the raid, buildings already wrecked skipped */
+		for (i = 0; i < keys->len && wrecked < wanted; i++) {
+			gint key;
+			guint j;
+			gboolean taken;
+
+			key = g_array_index(keys, gint, (guint)((mix(seed_of(self), raid->id, i, 21) + i) % keys->len));
+			taken = FALSE;
+			for (j = 0; j < town->wrecked->len && !taken; j++)
+				taken = g_array_index(town->wrecked, gint, j) == key;
+			if (taken)
+				continue;
+			g_array_append_val(town->wrecked, key);
+			wrecked++;
+		}
+		/* the townspeople: one for each building burnt, at least one */
+		dead += MAX(wrecked, 1u);
+	}
+	town->casualties += dead;
+	if (town->next_repair == 0)
+		town->next_repair = world_seconds(self) +
+		                    (guint64)lf_server_config_get_raids_repair_hours(config(self)) * 3600u;
+	self->dirty = TRUE;
+	announce_town(self, raid->site, NULL);
+	return wrecked;
+}
+
+/* the towns mend on the realm clock: one building, or one of the dead, a period */
+static void
+repair_towns(LfServerRaids *self)
+{
+	g_autoptr(GPtrArray) names = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint64 now;
+	guint64 period;
+	guint i;
+
+	now = world_seconds(self);
+	period = (guint64)lf_server_config_get_raids_repair_hours(config(self)) * 3600u;
+	names = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->towns);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		if (((Town *)value)->next_repair != 0 && ((Town *)value)->next_repair <= now)
+			g_ptr_array_add(names, key);
+	for (i = 0; i < names->len; i++) {
+		const gchar *name;
+		Town *town;
+		guint j;
+
+		name = (const gchar *)g_ptr_array_index(names, i);
+		town = town_get(self, name, FALSE);
+		/* every period that passed (a realm that slept catches up) */
+		while (town->next_repair != 0 && town->next_repair <= now) {
+			if (town->wrecked->len > 0)
+				g_array_remove_index(town->wrecked, 0);
+			if (town->casualties > 0)
+				town->casualties--;
+			town->next_repair = town->wrecked->len > 0 || town->casualties > 0 ? town->next_repair + period : 0;
+		}
+		self->dirty = TRUE;
+		for (j = 0; j < self->sites->len; j++) {
+			Site *site;
+
+			site = (Site *)g_ptr_array_index(self->sites, j);
+			if (site->kind == LF_RAID_SITE_TOWN && g_strcmp0(site->town, name) == 0)
+				announce_town(self, site, NULL);
+		}
+		if (town->next_repair == 0)
+			g_hash_table_remove(self->towns, name);
+	}
+}
+
+/* the raid is over: won (the boss fell, the sigil was taken) or failed */
 static void
 raid_finish(
 	LfServerRaids *self,
@@ -1118,23 +1703,29 @@ raid_finish(
 	g_autoptr(LfRaid) snapshot = NULL;
 	g_autoptr(GPtrArray) paid = NULL;
 	g_autofree gchar *text = NULL;
-	g_auto(GStrv) accounts = NULL;
+	guint wrecked;
 	guint k;
 	guint i;
 
 	k = (guint)raid->kind;
 	raid->state = won ? LF_RAID_STATE_WON : LF_RAID_STATE_FAILED;
+	wrecked = 0;
 	if (won) {
 		paid = raid_pay(self, raid);
 		self->won[k]++;
 		text = g_strdup_printf(raid->kind == LF_RAID_KIND_WORLD_BOSS ? "%s has fallen!"
-		                       : raid->kind == LF_RAID_KIND_GATE ? "%s is closed: its warden has fallen!"
+		                       : raid->kind == LF_RAID_KIND_GATE
+		                         ? (raid->plane_room != NULL ? "%s is closed: its sigil stone is taken!"
+		                                                     : "%s is closed: its warden has fallen!")
 		                       : "%s is beaten back!", raid->name);
 	} else {
 		self->failed[k]++;
-		text = g_strdup_printf(raid->kind == LF_RAID_KIND_GATE ? "%s collapsed unclosed."
+		text = g_strdup_printf(raid->kind == LF_RAID_KIND_GATE ? "%s collapsed unclosed: its Daedra had their way."
 		                       : "%s was lost: the raiders have their way.", raid->name);
 	}
+	/* a town keeps its dead guards, and a lost raid wrecks it (gates and town raids) */
+	if (raid->kind != LF_RAID_KIND_WORLD_BOSS)
+		wrecked = damage_town(self, raid, !won);
 	snapshot = snapshot_raid(self, raid);
 	snapshot->state = raid->state;
 	/* a world boss's region starts its next timer; one boss at a time */
@@ -1153,6 +1744,15 @@ raid_finish(
 		}
 	}
 	notice_all(self, raid, won ? LF_RAID_NOTICE_WON : LF_RAID_NOTICE_FAILED, text);
+	if (!won && raid->kind != LF_RAID_KIND_WORLD_BOSS) {
+		g_autofree gchar *line = NULL;
+		Town *town;
+
+		town = town_get(self, raid->site->town, FALSE);
+		line = g_strdup_printf("%s lies wrecked: %u buildings burnt, %u dead to mourn.", raid->site->town,
+		                       wrecked, town != NULL ? town->casualties : 0u);
+		notice_all(self, raid, LF_RAID_NOTICE_DAMAGE, line);
+	}
 	raid_end(self, raid);
 	self->dirty = TRUE;
 	if (won) {
@@ -1196,10 +1796,19 @@ raid_enter_phase(
 		RaidFoe *add;
 
 		add = raid_add_foe(raid, ROLE_ADD, "Servant", raider_mobile(self, raid, i), i, adds);
-		if (add != NULL)
-			g_variant_builder_add_value(&builder, foe_entry(self, raid, add));
+		if (add == NULL)
+			continue;
+		/* at the boss's side, in its room (a gate's plane) */
+		if (boss != NULL) {
+			guint j;
+
+			for (j = 0; j < 3; j++)
+				add->pos[j] = boss->pos[j] + (add->pos[j] - raid->site->pos[j]);
+			add->room = boss->room;
+		}
+		g_variant_builder_add_value(&builder, foe_entry(self, raid, add));
 	}
-	raid_materialize(self, raid, g_variant_builder_end(&builder));
+	raid_materialize(self, raid, boss_room(raid), g_variant_builder_end(&builder));
 	text = g_strdup_printf(phase == 2 ? "%s calls for aid!" : "%s rages!",
 	                       boss != NULL ? boss->name : raid->name);
 	notice_room(self, raid, LF_RAID_NOTICE_PHASE, text);
@@ -1220,7 +1829,7 @@ raid_reset(
 	if (in_room) {
 		raid_drop_foes(self, raid, TRUE);
 		if (boss != NULL)
-			lf_server_world_heal_foe(self->world, raid->site->room, boss->id);
+			lf_server_world_heal_foe(self->world, boss->room, boss->id);
 	} else {
 		/* the room slept: its foes are gone with it; the company too */
 		guint i;
@@ -1242,7 +1851,11 @@ raid_reset(
 		raid_rescale(self, raid);
 }
 
-/* the player's life: in the room, in range of the raid's site, alive */
+/*
+ * Whether @account fights @raid now: alive, and in range of its site in
+ * the site's room, or anywhere in a gate's plane (the plane is the
+ * raid's own).
+ */
 static gboolean
 fighting(
 	LfServerRaids *self,
@@ -1250,13 +1863,71 @@ fighting(
 	const gchar   *account
 ){
 	LfServerVitals vitals;
+	const gchar *room;
 	gdouble at[3];
 
-	if (!lf_server_get_player_position(self->server, account, at))
+	room = lf_server_get_player_room(self->server, account);
+	if (room == NULL || !lf_server_get_player_position(self->server, account, at))
 		return FALSE;
 	if (!lf_server_world_get_vitals(self->world, account, &vitals) || vitals.dead)
 		return FALSE;
-	return distance(at, raid->site->pos) <= lf_server_config_get_raids_tag_range(config(self));
+	if (raid->plane_room != NULL && g_strcmp0(room, raid->plane_room) == 0)
+		return TRUE;
+	return g_strcmp0(room, raid->site->room) == 0 &&
+	       distance(at, raid->site->pos) <= lf_server_config_get_raids_tag_range(config(self));
+}
+
+/* the players of the raid's rooms (its site's and its plane's) */
+static GPtrArray *
+raid_players(
+	LfServerRaids *self,
+	Raid          *raid
+){
+	GPtrArray *players;
+
+	players = lf_server_list_room_players(self->server, raid->site->room);
+	if (raid->plane_room != NULL) {
+		g_autoptr(GPtrArray) inside = NULL;
+		guint i;
+
+		inside = lf_server_list_room_players(self->server, raid->plane_room);
+		for (i = 0; i < inside->len; i++)
+			g_ptr_array_add(players, g_ptr_array_index(inside, i));
+		/* the copies move to @players, which frees them */
+		g_ptr_array_set_free_func(inside, NULL);
+	}
+	return players;
+}
+
+/*
+ * A town raid's limit passed while nobody fought in the street (its room
+ * asleep, so nothing ran there): the town watch meets the raiders alone,
+ * M13's way (the living world's raids): each guard is worth
+ * LF_TOWN_WATCH_RAID_STRENGTH, each raider still to come one, the
+ * captain three.  The watch holds the town when it is the stronger; the
+ * fight costs it a guard in three either way.
+ */
+static gboolean
+watch_holds(
+	LfServerRaids *self,
+	Raid          *raid
+){
+	Town *town;
+	guint guards;
+	guint lost;
+	guint strength;
+	guint raiders;
+
+	guards = lf_server_config_get_raids_town_watch(config(self));
+	town = town_get(self, raid->site->town, FALSE);
+	lost = town != NULL ? MIN(town->casualties, guards) : 0;
+	guards -= lost;
+	guards = guards > raid->guards_fallen ? guards - raid->guards_fallen : 0;
+	strength = guards * LF_TOWN_WATCH_RAID_STRENGTH;
+	raiders = raid_alive(raid, ROLE_WAVE) + (raid->waves > raid->wave ? raid->waves - raid->wave : 0) *
+	          wave_foes(self, raid) + (raid->captain ? raid_alive(raid, ROLE_BOSS) : 1u) * 3u;
+	raid->guards_fallen += (guards + 2) / 3;
+	return strength > raiders;
 }
 
 static void
@@ -1270,17 +1941,19 @@ raid_update(
 	RaidFoe *boss;
 	gint64 now;
 	guint in_range;
+	gboolean street;
 	guint i;
 
 	now = lf_server_world_now_us(self->world);
 	boss = raid_boss_of(raid);
+	street = lf_server_world_is_room_run(self->world, raid->site->room);
 
-	/* the room slept (nobody was there): its foes are gone and the raid starts over */
-	if (raid->standing && !lf_server_world_is_room_run(self->world, raid->site->room)) {
+	/* the boss's room slept (nobody was there): its foes are gone and the raid starts over */
+	if (raid->standing && !lf_server_world_is_room_run(self->world, boss_room(raid))) {
 		raid->standing = FALSE;
 		if (raid->engaged || raid->phase > 1)
 			raid_reset(self, raid, FALSE);
-	} else if (!raid->standing && lf_server_world_is_room_run(self->world, raid->site->room)) {
+	} else if (!raid->standing && lf_server_world_is_room_run(self->world, boss_room(raid))) {
 		raid->standing = TRUE;
 	}
 
@@ -1299,13 +1972,23 @@ raid_update(
 		return;
 	}
 	if (raid->kind == LF_RAID_KIND_TOWN && raid->limit_us > 0 && now >= raid->limit_us) {
-		raid_finish(self, raid, FALSE);
+		gboolean held;
+
+		/* nobody came: the watch alone decides (with players there, the fight did) */
+		held = !raid->engaged && !street && watch_holds(self, raid);
+		if (held) {
+			g_autofree gchar *text = NULL;
+
+			text = g_strdup_printf("The town watch of %s drove the raiders off alone.", raid->site->town);
+			notice_all(self, raid, LF_RAID_NOTICE_WATCH, text);
+		}
+		raid_finish(self, raid, held);
 		return;
 	}
 
-	/* who fights: in the room, in range, alive: tagged, counted, scaled for */
+	/* who fights: in range of the site (or in the plane), alive: tagged, counted, scaled for */
 	in_range = 0;
-	players = lf_server_list_room_players(self->server, raid->site->room);
+	players = raid_players(self, raid);
 	for (i = 0; i < players->len; i++) {
 		const gchar *account;
 
@@ -1334,17 +2017,14 @@ raid_update(
 			raid->alone_since_us = now;
 		else if (now - raid->alone_since_us >=
 		         (gint64)lf_server_config_get_raids_reset_seconds(config(self)) * G_USEC_PER_SEC) {
-			if (raid->standing)
-				raid_reset(self, raid, TRUE);
-			else
-				raid_reset(self, raid, FALSE);
+			raid_reset(self, raid, raid->standing);
 			return;
 		}
 	}
 
 	/* the boss's phase follows its health */
 	if (boss != NULL && boss->alive && raid->standing &&
-	    lf_server_world_find_foe(self->world, raid->site->room, boss->id, &view) && view.alive) {
+	    lf_server_world_find_foe(self->world, boss->room, boss->id, &view) && view.alive) {
 		guint phase;
 
 		phase = lf_world_bosses_phase_for((gint)view.health, (gint)view.max_health);
@@ -1352,9 +2032,9 @@ raid_update(
 			raid_enter_phase(self, raid, phase);
 	}
 
-	/* waves */
-	if (raid->kind == LF_RAID_KIND_GATE && raid->wave < raid->waves && boss != NULL && boss->alive &&
-	    raid->standing && now >= raid->next_wave_us) {
+	/* a gate's waves pour into the street while it stands (its warden lives, or its plane is open) */
+	if (raid->kind == LF_RAID_KIND_GATE && raid->wave < raid->waves && boss != NULL &&
+	    (boss->alive || raid->plane_room != NULL) && street && now >= raid->next_wave_us) {
 		raid->next_wave_us = now + (gint64)lf_server_config_get_raids_gate_wave_seconds(config(self)) *
 		                           G_USEC_PER_SEC;
 		raid_send_wave(self, raid);
@@ -1377,7 +2057,7 @@ raid_update(
 			g_variant_builder_init(&builder, G_VARIANT_TYPE("aa{sv}"));
 			if (captain != NULL)
 				g_variant_builder_add_value(&builder, foe_entry(self, raid, captain));
-			raid_materialize(self, raid, g_variant_builder_end(&builder));
+			raid_materialize(self, raid, raid->site->room, g_variant_builder_end(&builder));
 			text = g_strdup_printf("%s leads the raiders in person!", name);
 			notice_room(self, raid, LF_RAID_NOTICE_WAVE, text);
 		}
@@ -1386,6 +2066,49 @@ raid_update(
 
 /* ------------------------------------------------------------------ */
 /* The world's signals                                                */
+
+/* the raid whose foe @id stands in @room, NULL */
+static Raid *
+raid_of_foe(
+	LfServerRaids *self,
+	const gchar   *room,
+	guint          id,
+	RaidFoe      **out_foe
+){
+	Raid *raid;
+	guint i;
+
+	raid = raid_find(self, raid_id_of_foe(id));
+	for (i = 0; raid != NULL && i < raid->foes->len; i++) {
+		RaidFoe *foe;
+
+		foe = (RaidFoe *)g_ptr_array_index(raid->foes, i);
+		if (foe->id == id && g_strcmp0(foe->room, room) == 0) {
+			if (out_foe != NULL)
+				*out_foe = foe;
+			return raid;
+		}
+	}
+	return NULL;
+}
+
+/* the gate whose plane is @room, NULL */
+static Raid *
+raid_of_plane(
+	LfServerRaids *self,
+	const gchar   *room
+){
+	guint i;
+
+	for (i = 0; room != NULL && i < self->raids->len; i++) {
+		Raid *raid;
+
+		raid = (Raid *)g_ptr_array_index(self->raids, i);
+		if (raid->plane_room != NULL && g_strcmp0(raid->plane_room, room) == 0)
+			return raid;
+	}
+	return NULL;
+}
 
 static void
 on_foe_hurt(
@@ -1403,8 +2126,11 @@ on_foe_hurt(
 	(void)world;
 	(void)health;
 	self = LF_SERVER_RAIDS(user_data);
-	raid = raid_find(self, raid_id_of_foe(id));
-	if (raid == NULL || g_strcmp0(raid->site->room, room) != 0)
+	/* a raid's own foe, or any foe of a gate's plane (its Daedra are the plan's) */
+	raid = raid_of_foe(self, room, id, NULL);
+	if (raid == NULL)
+		raid = raid_of_plane(self, room);
+	if (raid == NULL || account == NULL || account[0] == '\0')
 		return;
 	/* everyone who hurts a raid's foe tags the raid */
 	if (lrg_mmo_tag_board_tag(self->board, raid->id, account, (gdouble)damage) && is_person(account)) {
@@ -1426,26 +2152,39 @@ on_foe_died(
 	gpointer       user_data
 ){
 	LfServerRaids *self;
+	RaidFoe *foe;
 	Raid *raid;
-	guint i;
 
 	(void)world;
 	(void)killer;
 	self = LF_SERVER_RAIDS(user_data);
-	raid = raid_find(self, raid_id_of_foe(id));
-	if (raid == NULL || g_strcmp0(raid->site->room, room) != 0)
+	foe = NULL;
+	raid = raid_of_foe(self, room, id, &foe);
+	if (raid == NULL || foe == NULL || !foe->alive)
 		return;
-	for (i = 0; i < raid->foes->len; i++) {
-		RaidFoe *foe;
+	foe->alive = FALSE;
+	if (foe->role == ROLE_GUARD) {
+		g_autofree gchar *text = NULL;
 
-		foe = (RaidFoe *)g_ptr_array_index(raid->foes, i);
-		if (foe->id != id)
-			continue;
-		foe->alive = FALSE;
-		if (foe->role == ROLE_BOSS)
-			raid_finish(self, raid, TRUE);
+		/* one more of the town's dead (counted when the raid ends) */
+		raid->guards_fallen++;
+		text = g_strdup_printf("A guard of the town watch of %s falls.", raid->site->town);
+		notice_room(self, raid, LF_RAID_NOTICE_WATCH, text);
 		return;
 	}
+	if (foe->role != ROLE_BOSS)
+		return;
+	if (raid->kind == LF_RAID_KIND_GATE && raid->plane_room != NULL) {
+		g_autofree gchar *text = NULL;
+
+		/* in a plane the gate closes when its sigil is taken: the warden only guarded it */
+		raid->warden_down = TRUE;
+		text = g_strdup_printf("%s falls: the sigil stone is unguarded. Take it to close the gate "
+		                       "(/raid sigil).", foe->name);
+		notice_room(self, raid, LF_RAID_NOTICE_SIGIL, text);
+		return;
+	}
+	raid_finish(self, raid, TRUE);
 }
 
 /* the foes of the raids a room opens with */
@@ -1467,13 +2206,11 @@ provide_foes(
 		guint j;
 
 		raid = (Raid *)g_ptr_array_index(self->raids, i);
-		if (g_strcmp0(raid->site->room, room) != 0)
-			continue;
 		for (j = 0; j < raid->foes->len; j++) {
 			RaidFoe *foe;
 
 			foe = (RaidFoe *)g_ptr_array_index(raid->foes, j);
-			if (foe->alive) {
+			if (foe->alive && g_strcmp0(foe->room, room) == 0) {
 				g_variant_builder_add_value(&builder, foe_entry(self, raid, foe));
 				any = TRUE;
 			}
@@ -1696,6 +2433,7 @@ lf_server_raids_add_site(
 	site->pos[1] = y;
 	site->pos[2] = z;
 	site->level = level;
+	site_pixel(site);
 	g_ptr_array_add(self->sites, site);
 	if (kind == LF_RAID_SITE_BOSS) {
 		Region *record;
@@ -2067,7 +2805,7 @@ lf_server_raids_get_boss_entity(
 	boss = raid != NULL ? raid_boss_of(raid) : NULL;
 	if (boss == NULL || !boss->alive)
 		return 0;
-	return lf_server_world_get_entity_id(self->world, raid->site->room, boss->id);
+	return lf_server_world_get_entity_id(self->world, boss->room, boss->id);
 }
 
 guint
@@ -2083,8 +2821,10 @@ lf_server_raids_get_foe_count(
 
 	raid = raid_find(self, id);
 	n = 0;
+	/* the raid's foes, not the town watch beside them */
 	for (i = 0; raid != NULL && i < raid->foes->len; i++)
-		if (((RaidFoe *)g_ptr_array_index(raid->foes, i))->alive)
+		if (((RaidFoe *)g_ptr_array_index(raid->foes, i))->alive &&
+		    ((RaidFoe *)g_ptr_array_index(raid->foes, i))->role != ROLE_GUARD)
 			n++;
 	return n;
 }
@@ -2252,6 +2992,10 @@ lf_server_raids_tick(
 		start_schedules(self);
 	}
 
+	/* the towns mend */
+	if (g_hash_table_size(self->towns) > 0)
+		repair_towns(self);
+
 	/* bosses whose timers are up, and bosses a restarted realm still owes */
 	seconds = world_seconds(self);
 	g_hash_table_iter_init(&iter, self->regions);
@@ -2288,6 +3032,274 @@ lf_server_raids_clear(LfServerRaids *self)
 		raid = (Raid *)g_ptr_array_index(self->raids, 0);
 		raid_end(self, raid);
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* A player comes                                                     */
+
+/*
+ * A player comes: what the realm owed them for raids won while they were
+ * away (the renown, any mount; the gold and the spoils came as a letter),
+ * where the raids stand (for the map and the compass) and which towns
+ * are wrecked (for the doors).
+ */
+static void
+on_player_joined(
+	LfServer    *server,
+	const gchar *account,
+	const gchar *display_name,
+	gpointer     user_data
+){
+	LfServerRaids *self;
+	Owed *owed;
+	guint i;
+
+	(void)server;
+	(void)display_name;
+	self = LF_SERVER_RAIDS(user_data);
+	if (!lf_server_raids_is_enabled(self) || account == NULL || !is_person(account))
+		return;
+	owed = (Owed *)g_hash_table_lookup(self->owed, account);
+	if (owed != NULL && lf_server_world_add_renown(self->world, account, owed->renown, "raids")) {
+		g_autofree gchar *names = NULL;
+		g_autofree gchar *line = NULL;
+
+		g_ptr_array_add(owed->raids, NULL);
+		names = g_strjoinv(", ", (gchar **)owed->raids->pdata);
+		g_ptr_array_remove_index(owed->raids, owed->raids->len - 1);
+		line = g_strdup_printf("While you were away %s paid you %d renown; the gold and the spoils wait in "
+		                       "your mailbox (/mail list).", names, owed->renown);
+		notice_account(self, account, NULL, LF_RAID_NOTICE_OWED, line);
+		for (i = 0; i < owed->mounts->len; i++) {
+			const gchar *joined;
+			const gchar *split;
+			g_autofree gchar *name = NULL;
+
+			joined = (const gchar *)g_ptr_array_index(owed->mounts, i);
+			split = strchr(joined, '\x1f');
+			name = g_strndup(joined, (gsize)(split - joined));
+			lf_server_world_notify(self->world, account, LF_WORLD_EVENT_MOUNT, 0, name, split + 1, 0);
+		}
+		g_hash_table_remove(self->owed, account);
+		self->dirty = TRUE;
+	}
+	for (i = 0; i < self->raids->len; i++)
+		announce_site(self, (Raid *)g_ptr_array_index(self->raids, i), account, TRUE);
+	for (i = 0; i < self->sites->len; i++) {
+		Site *site;
+
+		site = (Site *)g_ptr_array_index(self->sites, i);
+		if (site->kind == LF_RAID_SITE_TOWN && town_get(self, site->town, FALSE) != NULL)
+			announce_town(self, site, account);
+	}
+}
+
+gboolean
+lf_server_raids_get_town_damage(
+	LfServerRaids *self,
+	const gchar   *town,
+	guint         *out_wrecked,
+	guint         *out_casualties
+){
+	Town *record;
+
+	g_return_val_if_fail(LF_IS_SERVER_RAIDS(self), FALSE);
+	g_return_val_if_fail(town != NULL, FALSE);
+
+	record = town_get(self, town, FALSE);
+	if (out_wrecked != NULL)
+		*out_wrecked = record != NULL ? record->wrecked->len : 0;
+	if (out_casualties != NULL)
+		*out_casualties = record != NULL ? record->casualties : 0;
+	return record != NULL;
+}
+
+gint
+lf_server_raids_get_owed(
+	LfServerRaids *self,
+	const gchar   *account
+){
+	Owed *owed;
+
+	g_return_val_if_fail(LF_IS_SERVER_RAIDS(self), 0);
+	g_return_val_if_fail(account != NULL, 0);
+
+	owed = (Owed *)g_hash_table_lookup(self->owed, account);
+	return owed != NULL ? owed->renown : 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* The realm's own game data: default sites, the ground               */
+
+/* the map pixel of a site's room, -1 for a room of no pixel */
+static void
+site_pixel(Site *site)
+{
+	LfOnlineSpaceKind kind;
+	gint x;
+	gint y;
+
+	site->map_x = -1;
+	site->map_y = -1;
+	if (lf_online_room_key_parse(site->room, &kind, &x, &y) && !g_str_has_prefix(site->room, "interior:custom:")) {
+		site->map_x = x;
+		site->map_y = y;
+	}
+}
+
+/*
+ * A site made from the world map stands on the ground: the height of
+ * the terrain at its place in its pixel, read once from the realm's own
+ * session (it enters the pixel outside).  The administrator's sites keep
+ * the height they were given.
+ */
+static void
+site_ground(
+	LfServerRaids *self,
+	Site          *site
+){
+	g_autoptr(GError) error = NULL;
+	LfOverworld *overworld;
+	LfSession *session;
+	LfWorld *world;
+	gfloat origin[3];
+	gfloat height;
+	GVariantDict state;
+
+	if (!site->derived || site->grounded || self->source == NULL || site->map_x < 0)
+		return;
+	site->grounded = TRUE;
+	session = lf_server_session_source_get_session(self->source);
+	world = lf_session_get_world(session);
+	g_variant_dict_init(&state, NULL);
+	g_variant_dict_insert(&state, "space", "s", "exterior");
+	g_variant_dict_insert(&state, "map-x", "i", (gint32)site->map_x);
+	g_variant_dict_insert(&state, "map-y", "i", (gint32)site->map_y);
+	if (!lf_world_restore_state(world, g_variant_dict_end(&state), &error)) {
+		g_message("online server: the ground of %s: %s", site->town, error->message);
+		return;
+	}
+	overworld = lf_world_get_overworld(world);
+	if (overworld == NULL ||
+	    !lf_overworld_get_pixel_scene_origin(overworld, site->map_x, site->map_y, origin))
+		return;
+	if (site->kind == LF_RAID_SITE_BOSS) {
+		gfloat feet[3];
+
+		/* a boss stands where a player arriving at the pixel would */
+		if (lf_overworld_get_map_pixel_start(overworld, site->map_x, site->map_y, feet)) {
+			site->pos[0] = (gdouble)(feet[0] - origin[0]);
+			site->pos[1] = (gdouble)(feet[1] - origin[1]);
+			site->pos[2] = (gdouble)(feet[2] - origin[2]);
+			return;
+		}
+	}
+	if (lf_overworld_get_ground_height(overworld, origin[0] + (gfloat)site->pos[0],
+	                                   origin[2] + (gfloat)site->pos[2], &height))
+		site->pos[1] = (gdouble)(height - origin[1]);
+}
+
+/*
+ * The default sites of a realm with its own ARENA2 and no raids-sites:
+ * for every region with locations, a boss site on a wilderness pixel two
+ * to four pixels from one of its locations (a hash of the realm's name
+ * and the region picks both, as an offline game picks a boss's site),
+ * and a town site at each of its cities, its portal before the middle of
+ * the town's south edge (where an offline gate's portal stands), until
+ * the realm's 256 sites are full.  Bosses come before towns.
+ */
+static void
+derive_sites(LfServerRaids *self)
+{
+	LfMapsFile *maps;
+	LfWorld *world;
+	guint regions;
+	guint region;
+	guint pass;
+
+	world = lf_session_get_world(lf_server_session_source_get_session(self->source));
+	maps = lf_world_get_maps(world);
+	if (maps == NULL)
+		return;
+	regions = lf_maps_file_get_region_count(maps);
+	for (pass = 0; pass < 2; pass++) {
+		for (region = 0; region < regions && self->sites->len < LF_SERVER_RAIDS_MAX_SITES; region++) {
+			g_autoptr(LfRegion) decoded = NULL;
+			g_autoptr(GError) error = NULL;
+			const LfLocationSummary *summaries;
+			const gchar *region_name;
+			guint n;
+			guint i;
+
+			region_name = lf_maps_file_get_region_name(region);
+			decoded = lf_maps_file_get_region(maps, region, &error);
+			if (decoded == NULL || region_name == NULL || !name_ok(region_name))
+				continue;
+			summaries = lf_region_get_locations(decoded, &n);
+			if (n == 0)
+				continue;
+			if (pass == 0) {
+				const LfLocationSummary *town;
+				g_autofree gchar *room = NULL;
+				guint attempt;
+
+				town = &summaries[mix(seed_of(self), region, 0, 6) % n];
+				for (attempt = 0; attempt < 24; attempt++) {
+					guint64 hash;
+					gint x;
+					gint y;
+					gint dx;
+					gint dy;
+
+					hash = mix(seed_of(self), region, attempt, 100);
+					dx = 2 + (gint)(hash % 3);
+					dy = 2 + (gint)((hash >> 8) % 3);
+					x = town->map_pixel_x + ((hash >> 16) & 1 ? dx : -dx);
+					y = town->map_pixel_y + ((hash >> 17) & 1 ? dy : -dy);
+					if (x < 0 || y < 0 || x >= 1000 || y >= 500 ||
+					    lf_maps_file_find_location_at_map_pixel(maps, x, y, NULL, NULL, NULL) ||
+					    lf_maps_file_get_region_for_map_pixel(maps, x, y) != (gint)region)
+						continue;
+					room = g_strdup_printf("exterior:%d,%d", x, y);
+					break;
+				}
+				if (room != NULL && name_ok(town->name) &&
+				    lf_server_raids_add_site(self, LF_RAID_SITE_BOSS, (gint)region, region_name, town->name,
+				                             room, 0.0, 0.0, 0.0, DERIVED_BOSS_LEVEL, NULL))
+					((Site *)g_ptr_array_index(self->sites, self->sites->len - 1))->derived = TRUE;
+				continue;
+			}
+			for (i = 0; i < n && self->sites->len < LF_SERVER_RAIDS_MAX_SITES; i++) {
+				g_autoptr(LfLocation) location = NULL;
+				g_autofree gchar *room = NULL;
+				gdouble x;
+
+				if (summaries[i].location_type != LF_LOCATION_TYPE_TOWN_CITY || !name_ok(summaries[i].name))
+					continue;
+				location = lf_maps_file_get_location(maps, region, i, NULL);
+				x = location != NULL ? (gdouble)lf_location_get_width(location) * LF_RMB_SIDE * 0.5 : 0.0;
+				room = g_strdup_printf("exterior:%d,%d", summaries[i].map_pixel_x, summaries[i].map_pixel_y);
+				if (lf_server_raids_add_site(self, LF_RAID_SITE_TOWN, -1, "", summaries[i].name, room, x, 0.0,
+				                             LF_GATES_TOWN_DISTANCE, DERIVED_TOWN_LEVEL, NULL))
+					((Site *)g_ptr_array_index(self->sites, self->sites->len - 1))->derived = TRUE;
+			}
+		}
+	}
+	g_message("online server: %u raid sites from the world map", self->sites->len);
+}
+
+void
+lf_server_raids_set_world_source(
+	LfServerRaids         *self,
+	LfServerSessionSource *source
+){
+	g_return_if_fail(LF_IS_SERVER_RAIDS(self));
+	g_return_if_fail(source == NULL || LF_IS_SERVER_SESSION_SOURCE(source));
+
+	g_set_object(&self->source, source);
+	/* the administrator's list overrides: the map's sites only stand in for none */
+	if (source != NULL && self->sites->len == 0)
+		derive_sites(self);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2350,7 +3362,7 @@ answer_status(
 		Raid *raid;
 
 		raid = (Raid *)g_ptr_array_index(self->raids, i);
-		if (g_strcmp0(raid->site->room, room) != 0)
+		if (g_strcmp0(raid->site->room, room) != 0 && g_strcmp0(raid->plane_room, room) != 0)
 			continue;
 		snapshot = snapshot_raid(self, raid);
 		if (raid->waves > 0)
@@ -2395,6 +3407,125 @@ answer_lockouts(
 		notice_account(self, account, NULL, LF_RAID_NOTICE_LIST, "You are not locked out of any raid.");
 }
 
+/*
+ * /raid enter: a player at a gate's portal steps into its plane.  The
+ * realm sends the plane (a world event of kind plane: the room's key and
+ * the plane in lf_custom_dungeon_to_text()'s form); the game builds it
+ * from its own BLOCKS.BSA and enters it, and its room key is the plane's.
+ */
+static void
+answer_enter(
+	LfServerRaids *self,
+	const gchar   *account
+){
+	g_autofree gchar *text = NULL;
+	const gchar *room;
+	gdouble at[3];
+	guint i;
+
+	room = lf_server_get_player_room(self->server, account);
+	if (room == NULL || !lf_server_get_player_position(self->server, account, at)) {
+		notice_account(self, account, NULL, LF_RAID_NOTICE_STATUS, "You are not at a gate.");
+		return;
+	}
+	for (i = 0; i < self->raids->len; i++) {
+		Raid *raid;
+
+		raid = (Raid *)g_ptr_array_index(self->raids, i);
+		if (raid->kind != LF_RAID_KIND_GATE || g_strcmp0(raid->site->room, room) != 0 ||
+		    distance(at, raid->site->pos) > PORTAL_REACH)
+			continue;
+		if (raid->plane == NULL) {
+			notice_account(self, account, raid, LF_RAID_NOTICE_STATUS,
+			               "This gate leads nowhere the realm keeps: fight its warden here.");
+			return;
+		}
+		{
+			g_autofree gchar *plane = NULL;
+			gchar x[G_ASCII_DTOSTR_BUF_SIZE];
+			gchar y[G_ASCII_DTOSTR_BUF_SIZE];
+			gchar z[G_ASCII_DTOSTR_BUF_SIZE];
+
+			/* "X,Y,Z#PLANE": where the sigil stone stands, then the plane */
+			plane = lf_custom_dungeon_to_text(raid->plane);
+			g_ascii_formatd(x, sizeof(x), "%.2f", raid->sigil[0]);
+			g_ascii_formatd(y, sizeof(y), "%.2f", raid->sigil[1]);
+			g_ascii_formatd(z, sizeof(z), "%.2f", raid->sigil[2]);
+			text = g_strdup_printf("%s,%s,%s#%s", x, y, z, plane);
+		}
+		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_PLANE, raid->id, raid->plane_room, text, 0);
+		return;
+	}
+	notice_account(self, account, NULL, LF_RAID_NOTICE_STATUS, "You are not at a gate.");
+}
+
+/*
+ * /raid sigil: a player in a gate's plane, within reach of its sigil
+ * stone and its warden fallen, takes the stone: the gate closes and
+ * everyone who earned it is paid.
+ */
+static void
+answer_sigil(
+	LfServerRaids *self,
+	const gchar   *account
+){
+	LfServerVitals vitals;
+	const gchar *room;
+	gdouble at[3];
+	Raid *raid;
+
+	room = lf_server_get_player_room(self->server, account);
+	raid = raid_of_plane(self, room);
+	if (raid == NULL || !lf_server_get_player_position(self->server, account, at)) {
+		notice_account(self, account, NULL, LF_RAID_NOTICE_STATUS, "There is no sigil stone here.");
+		return;
+	}
+	if (!lf_server_world_get_vitals(self->world, account, &vitals) || vitals.dead) {
+		notice_account(self, account, raid, LF_RAID_NOTICE_STATUS, "The dead cannot take the sigil stone.");
+		return;
+	}
+	if (distance(at, raid->sigil) > SIGIL_REACH) {
+		notice_account(self, account, raid, LF_RAID_NOTICE_STATUS, "The sigil stone is out of reach.");
+		return;
+	}
+	if (!raid->warden_down) {
+		notice_account(self, account, raid, LF_RAID_NOTICE_STATUS, "The warden guards the sigil stone.");
+		return;
+	}
+	/* the hand that takes it counts as the last blow */
+	lrg_mmo_tag_board_tag(self->board, raid->id, account, 0.0);
+	raid_finish(self, raid, TRUE);
+}
+
+/* /raid towns: the damage the realm's towns carry */
+static void
+answer_towns(
+	LfServerRaids *self,
+	const gchar   *account
+){
+	g_autoptr(GPtrArray) names = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	guint i;
+
+	names = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->towns);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(names, key);
+	g_ptr_array_sort(names, compare_keys);
+	if (names->len == 0)
+		notice_account(self, account, NULL, LF_RAID_NOTICE_LIST, "No town carries the marks of a raid.");
+	for (i = 0; i < names->len; i++) {
+		g_autofree gchar *line = NULL;
+		Town *town;
+
+		town = town_get(self, (const gchar *)g_ptr_array_index(names, i), FALSE);
+		line = g_strdup_printf("%s: %u buildings wrecked, %u dead to replace.",
+		                       (const gchar *)g_ptr_array_index(names, i), town->wrecked->len, town->casualties);
+		notice_account(self, account, NULL, LF_RAID_NOTICE_LIST, line);
+	}
+}
+
 gboolean
 lf_server_raids_handle(
 	LfServerRaids *self,
@@ -2422,9 +3553,15 @@ lf_server_raids_handle(
 		answer_status(self, account);
 	else if (g_strcmp0(text, "lockouts") == 0)
 		answer_lockouts(self, account);
+	else if (g_strcmp0(text, "enter") == 0)
+		answer_enter(self, account);
+	else if (g_strcmp0(text, "sigil") == 0)
+		answer_sigil(self, account);
+	else if (g_strcmp0(text, "towns") == 0)
+		answer_towns(self, account);
 	else
 		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_REFUSED, 0, "",
-		                       "raid: list, status or lockouts", 0);
+		                       "raid: list, status, lockouts, enter, sigil or towns", 0);
 	return TRUE;
 }
 
@@ -2446,6 +3583,8 @@ lf_server_raids_save_state(LfServerRaids *self)
 	GVariantBuilder mounts;
 	GVariantBuilder won;
 	GVariantBuilder failed;
+	GVariantBuilder towns;
+	GVariantBuilder owed;
 	GVariantDict dict;
 	g_autoptr(GPtrArray) sorted = NULL;
 	g_autoptr(GPtrArray) keys = NULL;
@@ -2512,9 +3651,59 @@ lf_server_raids_save_state(LfServerRaids *self)
 		g_variant_builder_add(&won, "u", self->won[i]);
 		g_variant_builder_add(&failed, "u", self->failed[i]);
 	}
+	/* v2: the towns' damage, sorted by name (M13's town damage book's shape) */
+	g_ptr_array_set_size(keys, 0);
+	g_hash_table_iter_init(&iter, self->towns);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(keys, key);
+	g_ptr_array_sort(keys, compare_keys);
+	g_variant_builder_init(&towns, G_VARIANT_TYPE("a" TOWN_TYPE));
+	for (i = 0; i < keys->len; i++) {
+		Town *town;
+
+		town = town_get(self, (const gchar *)g_ptr_array_index(keys, i), FALSE);
+		g_variant_builder_add(&towns, "(s@aiut)", (const gchar *)g_ptr_array_index(keys, i),
+		                      g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, town->wrecked->data,
+		                                                town->wrecked->len, sizeof(gint32)),
+		                      town->casualties, town->next_repair);
+	}
+	/* v2: what players away are owed, sorted by account */
+	g_ptr_array_set_size(keys, 0);
+	g_hash_table_iter_init(&iter, self->owed);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(keys, key);
+	g_ptr_array_sort(keys, compare_keys);
+	g_variant_builder_init(&owed, G_VARIANT_TYPE("a(sia(ss)as)"));
+	for (i = 0; i < keys->len; i++) {
+		GVariantBuilder mounts_of;
+		GVariantBuilder raids_of;
+		Owed *one;
+		guint j;
+
+		one = (Owed *)g_hash_table_lookup(self->owed, g_ptr_array_index(keys, i));
+		g_variant_builder_init(&mounts_of, G_VARIANT_TYPE("a(ss)"));
+		for (j = 0; j < one->mounts->len; j++) {
+			const gchar *joined;
+			const gchar *split;
+			g_autofree gchar *name = NULL;
+
+			joined = (const gchar *)g_ptr_array_index(one->mounts, j);
+			split = strchr(joined, '\x1f');
+			name = g_strndup(joined, (gsize)(split - joined));
+			g_variant_builder_add(&mounts_of, "(ss)", name, split + 1);
+		}
+		g_variant_builder_init(&raids_of, G_VARIANT_TYPE("as"));
+		for (j = 0; j < one->raids->len; j++)
+			g_variant_builder_add(&raids_of, "s", (const gchar *)g_ptr_array_index(one->raids, j));
+		g_variant_builder_add(&owed, "(si@a(ss)@as)", (const gchar *)g_ptr_array_index(keys, i), one->renown,
+		                      g_variant_builder_end(&mounts_of), g_variant_builder_end(&raids_of));
+	}
+
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "next-id", "u", self->next_id);
 	g_variant_dict_insert_value(&dict, "regions", g_variant_builder_end(&regions));
+	g_variant_dict_insert_value(&dict, "towns", g_variant_builder_end(&towns));
+	g_variant_dict_insert_value(&dict, "owed", g_variant_builder_end(&owed));
 	g_variant_dict_insert_value(&dict, "lockouts", lrg_mmo_lockout_to_variant(self->lockout));
 	g_variant_dict_insert_value(&dict, "mounts", g_variant_builder_end(&mounts));
 	g_variant_dict_insert_value(&dict, "won", g_variant_builder_end(&won));
@@ -2542,9 +3731,13 @@ lf_server_raids_restore_state(
 	g_autoptr(GVariant) mounts = NULL;
 	g_autoptr(GVariant) won = NULL;
 	g_autoptr(GVariant) failed = NULL;
+	g_autoptr(GVariant) towns = NULL;
+	g_autoptr(GVariant) owed = NULL;
 	g_autoptr(LrgMmoLockout) probe = NULL;
 	g_autoptr(GHashTable) staged_regions = NULL;
 	g_autoptr(GHashTable) staged_mounts = NULL;
+	g_autoptr(GHashTable) staged_towns = NULL;
+	g_autoptr(GHashTable) staged_owed = NULL;
 	GVariantIter iter;
 	guint32 next_id;
 	guint32 counters[2][3];
@@ -2558,6 +3751,8 @@ lf_server_raids_restore_state(
 		lrg_mmo_lockout_clear(self->lockout);
 		g_hash_table_remove_all(self->mounts);
 		g_hash_table_remove_all(self->saved);
+		g_hash_table_remove_all(self->towns);
+		g_hash_table_remove_all(self->owed);
 		memset(self->won, 0, sizeof(self->won));
 		memset(self->failed, 0, sizeof(self->failed));
 		self->next_id = 0;
@@ -2633,6 +3828,80 @@ lf_server_raids_restore_state(
 		}
 	}
 
+	/* v2: the towns' damage (a v1 section, converted by its step, has none) */
+	staged_towns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, town_free);
+	towns = g_variant_lookup_value(state, "towns", NULL);
+	if (towns != NULL) {
+		GVariant *keys;
+		const gchar *name;
+		guint32 dead;
+		guint64 repair;
+
+		if (!g_variant_is_of_type(towns, G_VARIANT_TYPE("a" TOWN_TYPE)))
+			return bad_state(error, "towns are not a" TOWN_TYPE);
+		g_variant_iter_init(&iter, towns);
+		while (g_variant_iter_next(&iter, "(&s@aiut)", &name, &keys, &dead, &repair)) {
+			g_autoptr(GVariant) owned = keys;
+			const gint32 *list;
+			gsize n;
+			Town *town;
+
+			list = (const gint32 *)g_variant_get_fixed_array(owned, &n, sizeof(gint32));
+			if (!name_ok(name) || g_hash_table_contains(staged_towns, name) || n > 4096 ||
+			    (repair == 0 && (n > 0 || dead > 0)))
+				return bad_state(error, "a town is malformed or repeated");
+			town = g_new0(Town, 1);
+			town->wrecked = g_array_sized_new(FALSE, FALSE, sizeof(gint), (guint)n);
+			if (n > 0)
+				g_array_append_vals(town->wrecked, list, (guint)n);
+			town->casualties = dead;
+			town->next_repair = repair;
+			g_hash_table_replace(staged_towns, g_strdup(name), town);
+		}
+	}
+
+	/* v2: what players away are owed */
+	staged_owed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, owed_free);
+	owed = g_variant_lookup_value(state, "owed", NULL);
+	if (owed != NULL) {
+		GVariant *mounts_of;
+		GVariant *raids_of;
+		const gchar *account;
+		gint32 renown;
+
+		if (!g_variant_is_of_type(owed, G_VARIANT_TYPE("a(sia(ss)as)")))
+			return bad_state(error, "owed is not a(sia(ss)as)");
+		g_variant_iter_init(&iter, owed);
+		while (g_variant_iter_next(&iter, "(&si@a(ss)@as)", &account, &renown, &mounts_of, &raids_of)) {
+			g_autoptr(GVariant) own_mounts = mounts_of;
+			g_autoptr(GVariant) own_raids = raids_of;
+			GVariantIter inner;
+			const gchar *mount;
+			const gchar *coat;
+			const gchar *raid_name;
+			Owed *one;
+
+			if (account[0] == '\0' || strlen(account) > 128 || renown < 0 ||
+			    g_hash_table_contains(staged_owed, account))
+				return bad_state(error, "an owed reward is malformed or repeated");
+			one = g_new0(Owed, 1);
+			one->renown = renown;
+			one->mounts = g_ptr_array_new_with_free_func(g_free);
+			one->raids = g_ptr_array_new_with_free_func(g_free);
+			g_hash_table_replace(staged_owed, g_strdup(account), one);
+			g_variant_iter_init(&inner, own_mounts);
+			while (g_variant_iter_next(&inner, "(&s&s)", &mount, &coat)) {
+				if (mount[0] == '\0' || strchr(mount, '\x1f') != NULL || strlen(mount) > 64 ||
+				    coat[0] == '\0' || strlen(coat) > 32)
+					return bad_state(error, "an owed mount is malformed");
+				g_ptr_array_add(one->mounts, g_strdup_printf("%s\x1f%s", mount, coat));
+			}
+			g_variant_iter_init(&inner, own_raids);
+			while (g_variant_iter_next(&inner, "&s", &raid_name))
+				g_ptr_array_add(one->raids, g_strdup(raid_name));
+		}
+	}
+
 	memset(counters, 0, sizeof(counters));
 	won = g_variant_lookup_value(state, "won", NULL);
 	failed = g_variant_lookup_value(state, "failed", NULL);
@@ -2654,6 +3923,10 @@ lf_server_raids_restore_state(
 
 	/* --- apply --- */
 	self->next_id = next_id;
+	g_hash_table_unref(self->towns);
+	self->towns = g_steal_pointer(&staged_towns);
+	g_hash_table_unref(self->owed);
+	self->owed = g_steal_pointer(&staged_owed);
 	lrg_mmo_lockout_restore(self->lockout, lockouts, NULL);
 	g_hash_table_remove_all(self->mounts);
 	{
@@ -2701,7 +3974,14 @@ lf_server_raids_restore_state(
 static GVariant *
 section_provider(gpointer user_data)
 {
-	return lf_server_raids_save_state(LF_SERVER_RAIDS(user_data));
+	LfServerRaids *self;
+
+	self = LF_SERVER_RAIDS(user_data);
+	/* a stored section the realm could not read is written back as it was: never lost
+	 * (not floating: the world's dictionary takes its own reference) */
+	if (self->refused != NULL)
+		return self->refused;
+	return lf_server_raids_save_state(self);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2713,6 +3993,8 @@ lf_server_raids_finalize(GObject *object)
 	LfServerRaids *self;
 
 	self = LF_SERVER_RAIDS(object);
+	if (self->server != NULL && self->joined_id != 0)
+		g_signal_handler_disconnect(self->server, self->joined_id);
 	if (self->world != NULL) {
 		g_signal_handler_disconnect(self->world, self->due_id);
 		g_signal_handler_disconnect(self->world, self->hurt_id);
@@ -2726,6 +4008,10 @@ lf_server_raids_finalize(GObject *object)
 	g_clear_pointer(&self->regions, g_hash_table_unref);
 	g_clear_pointer(&self->saved, g_hash_table_unref);
 	g_clear_pointer(&self->mounts, g_hash_table_unref);
+	g_clear_pointer(&self->towns, g_hash_table_unref);
+	g_clear_pointer(&self->owed, g_hash_table_unref);
+	g_clear_pointer(&self->refused, g_variant_unref);
+	g_clear_object(&self->source);
 	g_clear_pointer(&self->sites, g_ptr_array_unref);
 	g_clear_object(&self->board);
 	g_clear_object(&self->lockout);
@@ -2776,6 +4062,8 @@ lf_server_raids_init(LfServerRaids *self)
 	self->raids = g_ptr_array_new_with_free_func(raid_free);
 	self->board = lrg_mmo_tag_board_new();
 	self->mounts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->towns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, town_free);
+	self->owed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, owed_free);
 	self->rand = g_rand_new();
 }
 
@@ -2799,6 +4087,8 @@ lf_server_raids_new(LfServer *server)
 	self->lockout = lrg_mmo_lockout_new(schedule, LRG_RESET_PERIOD_WEEKLY);
 
 	self->due_id = g_signal_connect(self->world, "event-due", G_CALLBACK(on_event_due), self);
+	/* after the world's own handler: the character plays when the raids greet it */
+	self->joined_id = g_signal_connect(server, "player-joined", G_CALLBACK(on_player_joined), self);
 	self->hurt_id = g_signal_connect(self->world, "foe-hurt", G_CALLBACK(on_foe_hurt), self);
 	self->died_id = g_signal_connect(self->world, "foe-died", G_CALLBACK(on_foe_died), self);
 	lf_server_world_add_foe_provider(self->world, provide_foes, self, NULL);
@@ -2813,8 +4103,9 @@ lf_server_raids_new(LfServer *server)
 
 		section = g_variant_lookup_value(record, LF_SERVER_RAIDS_SECTION, G_VARIANT_TYPE_VARDICT);
 		if (section != NULL && !lf_server_raids_restore_state(self, section, &error)) {
-			/* never replaced: the realm runs the defaults and the record is left until the next save */
-			g_warning("online server: the stored raids are refused: %s", error->message);
+			/* never lost: the realm runs the defaults and every save writes the section back as stored */
+			g_warning("online server: the stored raids are refused (kept as stored): %s", error->message);
+			self->refused = g_variant_ref(section);
 			g_clear_error(&error);
 		}
 	} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {

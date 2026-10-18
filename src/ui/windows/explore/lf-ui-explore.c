@@ -10,6 +10,9 @@
  *   HudPinLabel           the chosen pin's name and distance over it
  *   HudCompassWayOutMark  green, on HudCompass: the way out
  *   HudCompassPinMark     cyan, on HudCompass: the chosen pin
+ *   HudCompassRaidMark    red, on HudCompass (M19 U19.3): online, the
+ *                         realm's raid where the player is (its site, or
+ *                         the sigil stone of the gate's plane)
  *
  * The compass marks use the detect markers' placement
  * (lf_ui_hud_marker_lerp(), as U8.2's quest mark).
@@ -37,6 +40,8 @@ typedef struct {
 	gfloat    way_out_lerp;
 	gboolean  pin_shown;
 	gfloat    pin_lerp;
+	gboolean  raid_shown;
+	gfloat    raid_lerp;
 	gchar    *pin_label;
 	gboolean  echo_pending;   /* a lever moved something this frame */
 } ExploreState;
@@ -248,6 +253,22 @@ lf_ui_explore_update(LfUiManager *ui)
 
 	/* --- the chosen pin --- */
 	update_pin(ui, state, session, free_view);
+
+	/* --- M19: the realm's raid where the player is (online only) --- */
+	{
+		LfOnlineWorld *online;
+		gfloat where[3];
+		gfloat feet[3];
+
+		online = free_view ? lf_online_world_get_for_session(session) : NULL;
+		shown = online != NULL && lf_online_world_get_raid_mark(online, session, NULL, where);
+		lf_session_get_player_position(session, feet);
+		state->raid_shown = shown;
+		state->raid_lerp = place_mark(compass_mark(ui, "HudCompassRaidMark", 0.95f, 0.15f, 0.10f), session,
+		                              shown ? atan2f(where[0] - feet[0], where[2] - feet[2]) * 180.0f /
+		                                      (gfloat)G_PI : 0.0f,
+		                              shown, FALSE);
+	}
 
 	/* --- the lever echo's message, once per chain --- */
 	if (state->echo_pending && lf_dungeon_sense_get_for_session(session) != NULL) {
@@ -595,6 +616,23 @@ lf_ui_explore_get_pin_mark(
 		return FALSE;
 	if (out_lerp != NULL)
 		*out_lerp = state->pin_lerp;
+	return TRUE;
+}
+
+gboolean
+lf_ui_explore_get_raid_mark(
+	LfUiManager *ui,
+	gfloat      *out_lerp
+){
+	ExploreState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = explore_state(ui);
+	if (state == NULL || !state->raid_shown)
+		return FALSE;
+	if (out_lerp != NULL)
+		*out_lerp = state->raid_lerp;
 	return TRUE;
 }
 

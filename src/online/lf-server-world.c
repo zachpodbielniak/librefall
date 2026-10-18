@@ -118,6 +118,10 @@ typedef struct {
 	GHashTable *damagers;    /* account -> GUINT damage */
 	guint32    published;    /* the flags last published */
 	gboolean   transient;    /* M19: a raid's foe: never remembered, never respawns */
+	gboolean   ally;         /* M19: a defender of the town (the town watch): fights the
+	                          * other foes, is never attacked by players */
+	guint32    target_foe;   /* M19: the foe it fights (an ally's quarry, or the ally a
+	                          * hostile foe turned on), 0: none */
 } Foe;
 
 typedef struct {
@@ -146,6 +150,7 @@ typedef struct {
 	gdouble     spawn[3];
 	gboolean    inn;
 	gint64      empty_since; /* monotonic µs, 0 while somebody is here */
+	gboolean    allies;      /* M19: a living guard of the town watch stands here (this tick) */
 } Sim;
 
 typedef struct {
@@ -1250,9 +1255,10 @@ foe_flags(Foe *foe)
 
 	mobile = foe->mobile >= 0 && foe->mobile < 0xffff ? ((guint32)foe->mobile + 1u) << 16 : 0u;
 	if (!foe->alive)
-		return LF_WORLD_FOE_DEAD | (foe->items->len == 0 && foe->gold == 0 ? 0x2u : 0u) | mobile;
+		return LF_WORLD_FOE_DEAD | (foe->items->len == 0 && foe->gold == 0 ? 0x2u : 0u) | mobile |
+		       (foe->ally ? LF_WORLD_FOE_ALLY : 0u);
 	percent = foe->max_health > 0 ? (foe->health * 100 + foe->max_health - 1) / foe->max_health : 0;
-	return (MIN(percent, 100u) << 8) | mobile;
+	return (MIN(percent, 100u) << 8) | mobile | (foe->ally ? LF_WORLD_FOE_ALLY : 0u);
 }
 
 static void
@@ -1332,6 +1338,7 @@ foe_reset(
 	memcpy(foe->pos, foe->home, sizeof(foe->pos));
 	foe->respawn_at = 0;
 	g_clear_pointer(&foe->target, g_free);
+	foe->target_foe = 0;
 	foe->cooldown = 0.0;
 	g_hash_table_remove_all(foe->damagers);
 	g_ptr_array_unref(foe->items);
@@ -1366,6 +1373,7 @@ foe_from_plan(
 	foe->plan_gold = g_variant_lookup(owned, "gold", "u", &u) ? u : 0;
 	foe->plan_items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
 	(void)g_variant_lookup(owned, "transient", "b", &foe->transient);
+	(void)g_variant_lookup(owned, "ally", "b", &foe->ally);
 	foe->items = g_ptr_array_new_with_free_func(item_free);
 	foe->damagers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	foe_reset(self, foe);
@@ -1879,7 +1887,8 @@ foe_died(
 	LfServerWorld *self,
 	Sim           *sim,
 	Foe           *foe,
-	Character     *killer
+	Character     *killer,
+	const gchar   *slayer
 ){
 	GHashTableIter iter;
 	gpointer key;
@@ -1906,11 +1915,15 @@ foe_died(
 		gain = c == killer ? (gint)MAX(foe->level, 1u) : (gint)MAX(foe->level / 2, 1u);
 		change_renown(self, c, gain, foe->name);
 	}
+	/* M19: a foe may fall to another (the town watch, or a raider cutting a guard
+	 * down): @slayer names it and nobody's blow was the last */
 	broadcast_room(self, sim->key, LF_WORLD_EVENT_KILLED, foe->entity,
-	               lf_server_get_player_display_name(self->server, killer->account), foe->name, 0,
-	               NULL);
+	               killer != NULL ? lf_server_get_player_display_name(self->server, killer->account)
+	                              : (slayer != NULL ? slayer : "a foe"),
+	               foe->name, 0, NULL);
 	publish_foe(self, sim, foe);
-	g_signal_emit(self, signals[SIGNAL_FOE_DIED], 0, sim->key, foe->id, killer->account);
+	g_signal_emit(self, signals[SIGNAL_FOE_DIED], 0, sim->key, foe->id,
+	              killer != NULL ? killer->account : "");
 }
 
 static void
@@ -1939,6 +1952,11 @@ act_attack(
 		return;
 	}
 	foe = (Foe *)found;
+	if (foe->ally) {
+		/* M19: the town watch fights beside the players */
+		refuse(self, c->account, "that is a guard of the town watch");
+		return;
+	}
 	if (distance(at, foe->pos) > lf_server_config_get_melee_reach(config(self))) {
 		refuse(self, c->account, "too far to hit");
 		return;
@@ -1974,12 +1992,122 @@ act_attack(
 	g_signal_emit(self, signals[SIGNAL_FOE_HURT], 0, sim->key, foe->id, c->account, damage,
 	              foe->health);
 	if (foe->health == 0)
-		foe_died(self, sim, foe, c);
+		foe_died(self, sim, foe, c, NULL);
 	else
 		publish_foe(self, sim, foe);
 }
 
-/* one tick of a foe: pick a player, walk to them, strike */
+/* walks @foe toward @target_at until @reach is left; TRUE when it moved */
+static gboolean
+foe_walk(
+	Foe           *foe,
+	const gdouble *target_at,
+	gdouble        reach,
+	gdouble        step
+){
+	gdouble d;
+	gdouble move;
+	guint i;
+
+	d = distance(foe->pos, target_at);
+	if (d <= reach)
+		return FALSE;
+	move = MIN(foe->speed * step, d - reach);
+	for (i = 0; i < 3; i++)
+		foe->pos[i] += (target_at[i] - foe->pos[i]) * move / d;
+	foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
+	return TRUE;
+}
+
+/* the nearest living foe of the other side (allies against the rest) within @radius */
+static Foe *
+nearest_opponent(
+	Sim     *sim,
+	Foe     *foe,
+	gdouble  radius
+){
+	GHashTableIter iter;
+	gpointer value;
+	Foe *best;
+	gdouble best_d;
+
+	best = NULL;
+	best_d = radius;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *other;
+		gdouble d;
+
+		other = (Foe *)value;
+		if (other == foe || !other->alive || other->ally == foe->ally)
+			continue;
+		d = distance(foe->pos, other->pos);
+		if (d <= best_d) {
+			best_d = d;
+			best = other;
+		}
+	}
+	return best;
+}
+
+/* the foe @foe fights (its target_foe), kept while it lives, stays of the other side and is near */
+static Foe *
+foe_quarry(
+	Sim     *sim,
+	Foe     *foe,
+	gdouble  radius
+){
+	Foe *quarry;
+
+	quarry = foe->target_foe != 0 ? (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(foe->target_foe))
+	                              : NULL;
+	if (quarry != NULL && (!quarry->alive || quarry->ally == foe->ally ||
+	                       distance(foe->pos, quarry->pos) > radius * 2.0))
+		quarry = NULL;
+	if (quarry == NULL)
+		quarry = nearest_opponent(sim, foe, radius);
+	foe->target_foe = quarry != NULL ? quarry->id : 0;
+	return quarry;
+}
+
+/*
+ * M19: one blow of @foe on another foe (a guard of the town watch on a
+ * raider, or a raider on a guard): the same hit chance and damage roll
+ * as on a player; the struck foe turns on its attacker when it fights
+ * nobody, and a foe brought to nothing falls with @foe named as its
+ * slayer (nobody's kill: the renown goes to the players who hurt it).
+ */
+static void
+foe_strike_foe(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Foe           *victim
+){
+	guint damage;
+
+	foe->cooldown = lf_server_config_get_foe_attack_interval(config(self));
+	if ((gint)g_rand_int_range(self->rand, 0, 100) >= FOE_HIT_CHANCE ||
+	    (gint)g_rand_int_range(self->rand, 0, 100) < (gint)victim->armor)
+		return;
+	damage = foe->damage_min +
+	         (guint)g_rand_int_range(self->rand, 0, (gint)(foe->damage_max - foe->damage_min) + 1);
+	damage = MIN(MAX(damage, 1u), victim->health);
+	victim->health -= damage;
+	if (victim->target == NULL && victim->target_foe == 0)
+		victim->target_foe = foe->id;
+	if (victim->health == 0)
+		foe_died(self, sim, victim, NULL, foe->name);
+	else
+		publish_foe(self, sim, victim);
+}
+
+/*
+ * One tick of a foe: pick a player (or, M19, a guard of the town watch
+ * when no player is near), walk to them, strike.  An ally (the town
+ * watch) fights the nearest foe of the other side instead and never
+ * turns on a player.
+ */
 static void
 foe_tick(
 	LfServerWorld *self,
@@ -1992,6 +2120,7 @@ foe_tick(
 	gdouble target_at[3];
 	gdouble d;
 	Character *victim;
+	Foe *quarry;
 	gboolean moved;
 	guint i;
 
@@ -1999,6 +2128,33 @@ foe_tick(
 		return;
 	aggro = lf_server_config_get_foe_aggro_radius(config(self));
 	victim = NULL;
+	quarry = NULL;
+	if (foe->cooldown > 0.0)
+		foe->cooldown -= step;
+
+	/* --- M19: a guard of the town watch: the nearest raider, else home --- */
+	if (foe->ally) {
+		g_clear_pointer(&foe->target, g_free);
+		quarry = foe_quarry(sim, foe, aggro * 2.0);
+		if (quarry != NULL) {
+			moved = foe_walk(foe, quarry->pos, FOE_REACH * 0.9, step);
+			if (distance(foe->pos, quarry->pos) <= FOE_REACH && foe->cooldown <= 0.0) {
+				guint32 id;
+
+				/* a fall may end a raid, which takes its foes (this one too) out */
+				id = foe->id;
+				foe_strike_foe(self, sim, foe, quarry);
+				if (g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id)) != foe)
+					return;
+				moved = TRUE;
+			}
+		} else {
+			moved = foe_walk(foe, foe->home, 0.05, step);
+		}
+		if (moved || foe->published != foe_flags(foe))
+			publish_foe(self, sim, foe);
+		return;
+	}
 
 	/* keep the current target while it is here, alive and not too far */
 	if (foe->target != NULL) {
@@ -2035,32 +2191,29 @@ foe_tick(
 		if (victim != NULL)
 			foe->target = g_strdup(victim->account);
 	}
+	/* M19: no player to fight: a guard of the town watch near it */
+	if (victim == NULL && sim->allies)
+		quarry = foe_quarry(sim, foe, aggro);
+	else
+		foe->target_foe = 0;
 
 	moved = FALSE;
-	if (foe->cooldown > 0.0)
-		foe->cooldown -= step;
-	if (victim == NULL) {
+	if (quarry != NULL) {
+		moved = foe_walk(foe, quarry->pos, FOE_REACH * 0.9, step);
+		if (distance(foe->pos, quarry->pos) <= FOE_REACH && foe->cooldown <= 0.0) {
+			guint32 id;
+
+			id = foe->id;
+			foe_strike_foe(self, sim, foe, quarry);
+			if (g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id)) != foe)
+				return;
+			moved = TRUE;
+		}
+	} else if (victim == NULL) {
 		/* nobody: back home */
-		d = distance(foe->pos, foe->home);
-		if (d > 0.05) {
-			gdouble move;
-
-			move = MIN(foe->speed * step, d);
-			for (i = 0; i < 3; i++)
-				foe->pos[i] += (foe->home[i] - foe->pos[i]) * move / d;
-			moved = TRUE;
-		}
+		moved = foe_walk(foe, foe->home, 0.05, step);
 	} else {
-		d = distance(foe->pos, target_at);
-		if (d > FOE_REACH * 0.9) {
-			gdouble move;
-
-			move = MIN(foe->speed * step, d - FOE_REACH * 0.9);
-			for (i = 0; i < 3; i++)
-				foe->pos[i] += (target_at[i] - foe->pos[i]) * move / d;
-			foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
-			moved = TRUE;
-		}
+		moved = foe_walk(foe, target_at, FOE_REACH * 0.9, step);
 		if (distance(foe->pos, target_at) <= FOE_REACH && foe->cooldown <= 0.0) {
 			foe->cooldown = lf_server_config_get_foe_attack_interval(config(self));
 			victim->resting = FALSE;
@@ -2091,9 +2244,12 @@ sim_tick(
 	gdouble        step
 ){
 	g_autoptr(GPtrArray) players = NULL;
+	g_autoptr(GArray) ids = NULL;
 	GHashTableIter iter;
+	gpointer key;
 	gpointer value;
 	gint64 now;
+	guint i;
 
 	players = lf_server_list_room_players(self->server, sim->key);
 	if (players->len == 0) {
@@ -2103,11 +2259,29 @@ sim_tick(
 	}
 	sim->empty_since = 0;
 	now = now_unix(self);
+	/*
+	 * The foes by id, looked up again one by one: a foe may fall to
+	 * another (M19's town watch) and a raid may take foes out of the
+	 * room while the tick runs (LfServerWorld::foe-died), which a hash
+	 * iterator would not survive.
+	 */
+	ids = g_array_sized_new(FALSE, FALSE, sizeof(guint32), g_hash_table_size(sim->foes));
+	sim->allies = FALSE;
 	g_hash_table_iter_init(&iter, sim->foes);
-	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		guint32 id;
+
+		id = GPOINTER_TO_UINT(key);
+		g_array_append_val(ids, id);
+		if (((Foe *)value)->ally && ((Foe *)value)->alive)
+			sim->allies = TRUE;
+	}
+	for (i = 0; i < ids->len; i++) {
 		Foe *foe;
 
-		foe = (Foe *)value;
+		foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(g_array_index(ids, guint32, i)));
+		if (foe == NULL)
+			continue;
 		/* respawn timers run while the room is awake (and are kept in its memory) */
 		if (!foe->alive && foe->respawn_at != 0 && now >= foe->respawn_at) {
 			foe_reset(self, foe);
@@ -2585,7 +2759,7 @@ act_taunt(
 
 	sim = player_sim(self, c->account, at);
 	found = sim != NULL ? sim_find_entity(sim, target, &kind) : NULL;
-	if (found == NULL || kind != 0 || !((Foe *)found)->alive) {
+	if (found == NULL || kind != 0 || !((Foe *)found)->alive || ((Foe *)found)->ally) {
 		refuse(self, c->account, "no foe to taunt there");
 		return;
 	}
@@ -2602,6 +2776,7 @@ act_taunt(
 	c->taunt_ready_us = now + (gint64)(LF_SERVER_WORLD_TAUNT_SECONDS * G_USEC_PER_SEC);
 	g_free(foe->target);
 	foe->target = g_strdup(c->account);
+	foe->target_foe = 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -5092,6 +5267,9 @@ lf_server_world_foreach_foe(
 		Foe *foe;
 
 		foe = (Foe *)value;
+		/* M19: the town watch is no foe of the players (nor of their bots) */
+		if (foe->ally)
+			continue;
 		view.id = foe->id;
 		view.entity = foe->entity;
 		view.name = foe->name;
@@ -5574,14 +5752,14 @@ lf_server_world_grant_reward(
 	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
 	g_return_val_if_fail(account != NULL && reason != NULL, FALSE);
 
-	c = character_get(self, account);
-	if (c == NULL || !c->online || c->dead)
-		return FALSE;
-	if (items != NULL) {
+	if (items != NULL)
 		owned = g_variant_ref_sink(items);
-		if (!g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)")))
-			return FALSE;
-	}
+	/* the dead are paid too (M19: a raider slain before the kill earned it) */
+	c = character_get(self, account);
+	if (c == NULL || !c->online)
+		return FALSE;
+	if (owned != NULL && !g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)")))
+		return FALSE;
 	grant_gold(self, c, gold, "reward", reason);
 	made = items_from_plan(self, owned);
 	/* the items leave the array one by one: the character owns them now */
@@ -5685,4 +5863,101 @@ lf_server_world_skip_wall_clock(
 	g_return_if_fail(LF_IS_SERVER_WORLD(self));
 
 	self->offset_us += (gint64)MIN(seconds, (guint64)G_MAXINT32 * 4u) * G_USEC_PER_SEC;
+}
+
+gboolean
+lf_server_world_mail_reward(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *from_name,
+	const gchar    *subject,
+	const gchar    *text,
+	guint           gold,
+	GVariant       *items,
+	GError        **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	g_autoptr(GPtrArray) made = NULL;
+	g_autoptr(GVariant) record = NULL;
+	GVariantBuilder letters;
+	GVariantDict letter;
+	GVariantDict box;
+	GVariantIter iter;
+	GVariant *existing;
+	Pending *pending;
+	guint64 next;
+	gint64 now;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL && from_name != NULL && subject != NULL && text != NULL, FALSE);
+
+	if (items != NULL)
+		owned = g_variant_ref_sink(items);
+	if (owned != NULL && !g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)"))) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "reward items are not a(syuay)");
+		return FALSE;
+	}
+	if (gold > LF_WORLD_MAX_GOLD) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a reward of %u gold is too much", gold);
+		return FALSE;
+	}
+	/* only a stored realm character has a mailbox (a guest's character leaves with it) */
+	if (!lf_online_account_is_valid(account) || lf_server_account_is_bot(account)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s has no mailbox", account);
+		return FALSE;
+	}
+	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
+	                                     account, error);
+	if (record == NULL)
+		return FALSE;
+	mailbox = load_mailbox(self, account, error);
+	if (mailbox == NULL)
+		return FALSE;
+	mails = g_variant_lookup_value(mailbox, "mails", G_VARIANT_TYPE("aa{sv}"));
+	if (!g_variant_lookup(mailbox, "next-id", "t", &next) || next == 0)
+		next = 1;
+	now = now_unix(self);
+
+	/*
+	 * The realm's letter: delivered at once and never refused for a full
+	 * mailbox (a reward earned is never lost; a player's own letters
+	 * still wait for room).  Its items get the realm's uids now; the
+	 * receipts are signed when the player takes them (mail-take).
+	 */
+	made = items_from_plan(self, owned);
+	g_variant_dict_init(&letter, NULL);
+	g_variant_dict_insert(&letter, "id", "t", next);
+	g_variant_dict_insert(&letter, "from", "s", "");
+	g_variant_dict_insert(&letter, "from-name", "s", from_name);
+	g_variant_dict_insert(&letter, "subject", "s", subject);
+	g_variant_dict_insert(&letter, "text", "s", text);
+	g_variant_dict_insert(&letter, "gold", "u", gold);
+	g_variant_dict_insert(&letter, "sent", "x", now);
+	g_variant_dict_insert(&letter, "deliver", "x", now);
+	g_variant_dict_insert_value(&letter, "items", items_to_variant(made));
+	g_variant_builder_init(&letters, G_VARIANT_TYPE("aa{sv}"));
+	if (mails != NULL) {
+		g_variant_iter_init(&iter, mails);
+		while ((existing = g_variant_iter_next_value(&iter)) != NULL) {
+			g_variant_builder_add_value(&letters, existing);
+			g_variant_unref(existing);
+		}
+	}
+	g_variant_builder_add_value(&letters, g_variant_dict_end(&letter));
+	g_variant_dict_init(&box, NULL);
+	g_variant_dict_insert(&box, "next-id", "t", next + 1);
+	g_variant_dict_insert_value(&box, "mails", g_variant_builder_end(&letters));
+	if (!save_mailbox(self, account, g_variant_dict_end(&box), error))
+		return FALSE;
+
+	/* told when it is delivered (now) if the player happens to be playing */
+	pending = g_new0(Pending, 1);
+	pending->recipient = g_strdup(account);
+	pending->deliver = now;
+	pending->from = g_strdup(from_name);
+	pending->subject = g_strdup(subject);
+	g_ptr_array_add(self->pending, pending);
+	return TRUE;
 }

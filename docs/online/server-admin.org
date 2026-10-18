@@ -97,7 +97,7 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =bots-fill-period= | =600= | game seconds between two checks that bring crews back to =bots-rooms= (the realm event =bots-fill=; U17.3) |
 | =bots-thinks-per-tick= | =64= | the most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3) |
 | =raids-enabled= | =false= | whether the realm runs world raids: a boss per region, Oblivion gates, town raids ([[file:raids.org][raids.org]]; M19 U19.3) |
-| =raids-sites= | empty | the sites, separated by semicolons: =boss\|REGION\|Region name\|Town\|ROOM\|X\|Y\|Z\|LEVEL= and =town\|Town\|ROOM\|X\|Y\|Z\|LEVEL= (checked whole at start) |
+| =raids-sites= | empty | the sites, separated by semicolons: =boss\|REGION\|Region name\|Town\|ROOM\|X\|Y\|Z\|LEVEL= and =town\|Town\|ROOM\|X\|Y\|Z\|LEVEL= (checked whole at start); empty with =arena2= set: the default sites made from the world map |
 | =raids-tag-range= | =60= | units from a raid's site within which a player counts as fighting it |
 | =raids-tag-seconds= | =6= | seconds in range that earn a player a raid's rewards without a blow |
 | =raids-min-share= | =2= | percent of a raid's damage that earns a player its rewards |
@@ -118,6 +118,9 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =raids-lockout-day= | =2= | the weekday (1 Monday .. 7 Sunday, UTC) the weekly world boss lockout resets on |
 | =raids-lockout-hour= | =4= | the hour (UTC) of the weekly lockout reset |
 | =raids-mount-chance= | =100= | per mille of paid players that win the region's mount from a world boss, once per mount |
+| =raids-town-watch= | =4= | guards of the town watch a town sends against a town raid or a gate's Daedra, less its dead not yet replaced (0: no watch) |
+| =raids-repair-hours= | =24= | game hours a raided town takes to rebuild one wrecked building or replace one of its dead |
+| =raids-plane-blocks= | =5= | dungeon blocks of a gate's Oblivion plane with the realm's own =arena2= (0: the gate is fought at its portal) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 

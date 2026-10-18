@@ -260,7 +260,17 @@ test_room_keys(void)
 	g_assert_false(lf_online_room_key_parse("exterior:-1,0", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("exterior:01,2", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("exterior:1,2 ", NULL, NULL, NULL));
-	g_assert_false(lf_online_room_key_parse("dungeon:1,2:3", NULL, NULL, NULL));
+	/* M19: a custom dungeon at a pixel (a gate's plane) has a tag of 1 .. 32 word characters */
+	g_assert_true(lf_online_room_key_parse("dungeon:5,6:plane-3", &kind, &x, &y));
+	g_assert_cmpint(kind, ==, LF_ONLINE_SPACE_DUNGEON);
+	g_assert_cmpint(x, ==, 5);
+	g_assert_cmpint(y, ==, 6);
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a b", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a.b", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:abcdefghijabcdefghijabcdefghijabc", NULL, NULL,
+	                                        NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2;x", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:1,2:3,4", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:1,2:3,4:1024", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:custom:", NULL, NULL, NULL));

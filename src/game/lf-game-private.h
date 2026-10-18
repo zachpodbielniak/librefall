@@ -545,7 +545,9 @@ lf_game_look_draw_view(
  * lf_game_draw_world_gates:
  * Inside the world state's 3D pass, after M11's: the open Oblivion
  * gate's portal and column of light in the street, the sigil stone in
- * its plane (M13 U13.4; lf-game-gates.c).
+ * its plane (M13 U13.4; lf-game-gates.c); online (M19 U19.3) the realm's
+ * raid where the player is: a gate's portal, its plane's sigil stone, a
+ * boss's or a raided town's column of light.
  */
 G_GNUC_INTERNAL void
 lf_game_draw_world_gates(

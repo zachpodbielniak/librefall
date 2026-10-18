@@ -79,6 +79,41 @@ lf_server_session_source_get_session(LfServerSessionSource *self);
 GVariant *
 lf_server_session_source_plan_session(LfSession *session);
 
+/**
+ * lf_server_session_source_add_custom_dungeon:
+ * @self: an #LfServerSessionSource
+ * @key: the room's key, "dungeon:X,Y:TAG" with @dungeon's tag
+ * @dungeon: the custom dungeon (a reference is kept)
+ * @error: return location for a #GError
+ *
+ * M19 (U19.3): the room @key is built from @dungeon (an online gate's
+ * Oblivion plane) until it is removed again; any other "dungeon:X,Y:TAG"
+ * room plans nothing.
+ *
+ * Returns: %TRUE when registered; %LF_ERROR_INVALID_DATA for a key that
+ *   is not the dungeon's, or the validation's error against BLOCKS.BSA
+ */
+gboolean
+lf_server_session_source_add_custom_dungeon(
+	LfServerSessionSource  *self,
+	const gchar            *key,
+	LfCustomDungeon        *dungeon,
+	GError                **error
+);
+
+/**
+ * lf_server_session_source_remove_custom_dungeon:
+ * @self: an #LfServerSessionSource
+ * @key: a room key of lf_server_session_source_add_custom_dungeon()
+ *
+ * Returns: %TRUE when it was registered
+ */
+gboolean
+lf_server_session_source_remove_custom_dungeon(
+	LfServerSessionSource *self,
+	const gchar           *key
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_SESSION_SOURCE_H */

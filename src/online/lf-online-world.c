@@ -12,6 +12,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-feature-online-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -61,7 +62,10 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_DEPARTED, "departed"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CLOUD, "cloud"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_RAID, "raid"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_MOUNT, "mount"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_MOUNT, "mount"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_RAID_SITE, "raid-site"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_PLANE, "plane"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TOWN, "town"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -218,7 +222,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_MOUNT && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_TOWN && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -543,6 +547,10 @@ struct _LfOnlineWorld {
 	gboolean        has_weather;
 	gint64          weather_day;
 	guint8          weather[LF_WORLD_WEATHER_SLOTS];
+	/* M19: the raids that stand and the towns' damage */
+	GHashTable     *raids;       /* GUINT id -> LfRaid* */
+	GHashTable     *towns;       /* room key -> GArray* of gint building keys */
+	GHashTable     *sigils;      /* plane room key -> gdouble[3] the sigil stone */
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineWorld, lf_online_world, G_TYPE_OBJECT)
@@ -577,6 +585,122 @@ keep_receipt(
 	g_ptr_array_add(self->receipts, g_variant_ref(receipt));
 	while (self->receipts->len > MAX_RECEIPTS)
 		g_ptr_array_remove_index(self->receipts, 0);
+}
+
+/*
+ * M19: a raid's site ("KIND|ROOM|X|Y|Z|PLANE"): kept while it stands,
+ * dropped when it is over; a malformed one is ignored (the realm's
+ * messages were checked, the text's fields are checked here).
+ */
+static void
+keep_raid_site(
+	LfOnlineWorld *self,
+	guint          id,
+	const gchar   *name,
+	const gchar   *text,
+	gboolean       standing
+){
+	g_auto(GStrv) f = NULL;
+	LfRaid *raid;
+	gint kind;
+	guint i;
+	gdouble at[3];
+
+	if (!standing) {
+		raid = (LfRaid *)g_hash_table_lookup(self->raids, GUINT_TO_POINTER(id));
+		if (raid != NULL && raid->plane_room[0] != '\0')
+			g_hash_table_remove(self->sigils, raid->plane_room);
+		g_hash_table_remove(self->raids, GUINT_TO_POINTER(id));
+		return;
+	}
+	f = g_strsplit(text, "|", -1);
+	if (id == 0 || g_strv_length(f) != 6 || !lf_enum_from_nick(LF_TYPE_RAID_KIND, f[0], &kind) ||
+	    !lf_online_room_key_parse(f[1], NULL, NULL, NULL) ||
+	    (f[5][0] != '\0' && !lf_online_room_key_parse(f[5], NULL, NULL, NULL)))
+		return;
+	for (i = 0; i < 3; i++) {
+		gchar *end;
+
+		at[i] = g_ascii_strtod(f[2 + i], &end);
+		if (*end != '\0' || f[2 + i][0] == '\0' || !isfinite(at[i]) || fabs(at[i]) > 1.0e7)
+			return;
+	}
+	raid = lf_raid_new(id, (LfRaidKind)kind, name, f[1]);
+	memcpy(raid->position, at, sizeof(at));
+	g_free(raid->plane_room);
+	raid->plane_room = g_strdup(f[5]);
+	g_hash_table_replace(self->raids, GUINT_TO_POINTER(id), raid);
+}
+
+/*
+ * M19: a gate's plane ("X,Y,Z#PLANE": the sigil stone, then the plane in
+ * lf_custom_dungeon_to_text()'s form): the stone is kept by the plane's
+ * room for the game's drawing, compass and /raid sigil.
+ */
+static void
+keep_sigil(
+	LfOnlineWorld *self,
+	const gchar   *room,
+	const gchar   *text
+){
+	g_auto(GStrv) halves = NULL;
+	g_auto(GStrv) f = NULL;
+	gdouble *at;
+	guint i;
+
+	halves = g_strsplit(text, "#", 2);
+	if (g_strv_length(halves) != 2 || !lf_online_room_key_parse(room, NULL, NULL, NULL))
+		return;
+	f = g_strsplit(halves[0], ",", -1);
+	if (g_strv_length(f) != 3)
+		return;
+	at = g_new(gdouble, 3);
+	for (i = 0; i < 3; i++) {
+		gchar *end;
+
+		at[i] = g_ascii_strtod(f[i], &end);
+		if (*end != '\0' || f[i][0] == '\0' || !isfinite(at[i]) || fabs(at[i]) > 1.0e7) {
+			g_free(at);
+			return;
+		}
+	}
+	g_hash_table_replace(self->sigils, g_strdup(room), at);
+}
+
+/* M19: a town's wrecked buildings ("TOWN|KEY,...|DEAD"), by its room */
+static void
+keep_town(
+	LfOnlineWorld *self,
+	const gchar   *room,
+	const gchar   *text
+){
+	g_auto(GStrv) f = NULL;
+	g_auto(GStrv) keys = NULL;
+	GArray *wrecked;
+	guint i;
+
+	f = g_strsplit(text, "|", -1);
+	if (g_strv_length(f) != 3 || !lf_online_room_key_parse(room, NULL, NULL, NULL))
+		return;
+	wrecked = g_array_new(FALSE, FALSE, sizeof(gint));
+	keys = g_strsplit(f[1], ",", -1);
+	for (i = 0; f[1][0] != '\0' && keys[i] != NULL && i < 4096; i++) {
+		gchar *end;
+		gint64 key;
+		gint value;
+
+		key = g_ascii_strtoll(keys[i], &end, 10);
+		if (*end != '\0' || keys[i][0] == '\0' || key < 0 || key > G_MAXINT32)
+			continue;
+		value = (gint)key;
+		g_array_append_val(wrecked, value);
+	}
+	if (wrecked->len == 0) {
+		g_array_unref(wrecked);
+		g_hash_table_remove(self->towns, room);
+		return;
+	}
+	g_hash_table_replace(self->towns, g_strdup(room), wrecked);
 }
 
 static void
@@ -629,6 +753,15 @@ on_message(
 			break;
 		case LF_WORLD_EVENT_RENOWN:
 			self->renown = number;
+			break;
+		case LF_WORLD_EVENT_RAID_SITE:
+			keep_raid_site(self, (guint)entity, name, text, number != 0);
+			break;
+		case LF_WORLD_EVENT_TOWN:
+			keep_town(self, name, text);
+			break;
+		case LF_WORLD_EVENT_PLANE:
+			keep_sigil(self, name, text);
 			break;
 		case LF_WORLD_EVENT_HIT:
 		case LF_WORLD_EVENT_DAMAGED:
@@ -787,6 +920,10 @@ on_state(
 	self->resting = FALSE;
 	self->travelling = FALSE;
 	self->has_weather = FALSE;
+	/* the realm tells its raids and towns again at the next log in */
+	g_hash_table_remove_all(self->raids);
+	g_hash_table_remove_all(self->towns);
+	g_hash_table_remove_all(self->sigils);
 	g_clear_pointer(&self->chunks, g_byte_array_unref);
 	g_clear_pointer(&self->cloud_list, g_variant_unref);
 	g_clear_pointer(&self->character, g_variant_unref);
@@ -824,6 +961,9 @@ lf_online_world_finalize(GObject *object)
 	g_clear_pointer(&self->chunks, g_byte_array_unref);
 	g_free(self->chunk_slot);
 	g_clear_pointer(&self->receipts, g_ptr_array_unref);
+	g_clear_pointer(&self->raids, g_hash_table_unref);
+	g_clear_pointer(&self->towns, g_hash_table_unref);
+	g_clear_pointer(&self->sigils, g_hash_table_unref);
 	G_OBJECT_CLASS(lf_online_world_parent_class)->finalize(object);
 }
 
@@ -861,6 +1001,9 @@ lf_online_world_init(LfOnlineWorld *self)
 {
 	self->receipts = g_ptr_array_new_with_free_func((GDestroyNotify)g_variant_unref);
 	self->scale = LF_WORLD_TIME_DEFAULT_SCALE;
+	self->raids = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, (GDestroyNotify)lf_raid_unref);
+	self->towns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_array_unref);
+	self->sigils = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 }
 
 LfOnlineWorld *
@@ -1217,5 +1360,180 @@ lf_online_world_get_weather(
 		*day = self->weather_day;
 	if (slots != NULL)
 		memcpy(slots, self->weather, sizeof(self->weather));
+	return TRUE;
+}
+
+static gint
+compare_raid_ids(
+	gconstpointer a,
+	gconstpointer b
+){
+	guint x;
+	guint y;
+
+	x = (*(LfRaid * const *)a)->id;
+	y = (*(LfRaid * const *)b)->id;
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
+GPtrArray *
+lf_online_world_list_raids(LfOnlineWorld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	GPtrArray *out;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+
+	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_raid_unref);
+	g_hash_table_iter_init(&iter, self->raids);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		g_ptr_array_add(out, lf_raid_ref((LfRaid *)value));
+	g_ptr_array_sort(out, compare_raid_ids);
+	return out;
+}
+
+gboolean
+lf_online_world_is_wrecked(
+	LfOnlineWorld *self,
+	const gchar   *room,
+	gint           building_key
+){
+	GArray *wrecked;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+
+	wrecked = room != NULL ? (GArray *)g_hash_table_lookup(self->towns, room) : NULL;
+	for (i = 0; wrecked != NULL && i < wrecked->len; i++)
+		if (g_array_index(wrecked, gint, i) == building_key)
+			return TRUE;
+	return FALSE;
+}
+
+guint
+lf_online_world_get_wrecked_count(
+	LfOnlineWorld *self,
+	const gchar   *room
+){
+	GArray *wrecked;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), 0);
+
+	wrecked = room != NULL ? (GArray *)g_hash_table_lookup(self->towns, room) : NULL;
+	return wrecked != NULL ? wrecked->len : 0;
+}
+
+LfRaid *
+lf_online_world_find_raid(
+	LfOnlineWorld *self,
+	const gchar   *room
+){
+	GHashTableIter iter;
+	gpointer value;
+	LfRaid *best;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+
+	best = NULL;
+	if (room == NULL)
+		return NULL;
+	g_hash_table_iter_init(&iter, self->raids);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfRaid *raid;
+
+		raid = (LfRaid *)value;
+		if ((g_strcmp0(raid->room, room) == 0 || g_strcmp0(raid->plane_room, room) == 0) &&
+		    (best == NULL || raid->id < best->id))
+			best = raid;
+	}
+	return best != NULL ? lf_raid_ref(best) : NULL;
+}
+
+gboolean
+lf_online_world_get_sigil(
+	LfOnlineWorld *self,
+	const gchar   *room,
+	gdouble       *out
+){
+	const gdouble *at;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	at = room != NULL ? (const gdouble *)g_hash_table_lookup(self->sigils, room) : NULL;
+	if (at == NULL)
+		return FALSE;
+	memcpy(out, at, 3 * sizeof(gdouble));
+	return TRUE;
+}
+
+LfOnlineWorld *
+lf_online_world_get_for_session(LfSession *session)
+{
+	LfOnlineClient *client;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	client = (LfOnlineClient *)g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY);
+	if (client == NULL || lf_online_client_get_state(client) != LF_ONLINE_STATE_ONLINE)
+		return NULL;
+	return lf_online_world_get_for_client(client);
+}
+
+gboolean
+lf_online_world_get_raid_mark(
+	LfOnlineWorld *self,
+	LfSession     *session,
+	gboolean      *out_sigil,
+	gfloat        *out
+){
+	g_autoptr(LfRaid) raid = NULL;
+	LfOnlineSpaceKind kind;
+	const gchar *room;
+	gdouble sigil[3];
+	gfloat origin[3];
+	LfWorld *world;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (self->client == NULL)
+		return FALSE;
+	room = lf_online_client_get_room(self->client);
+	if (out_sigil != NULL)
+		*out_sigil = FALSE;
+	/* in a gate's plane: its sigil stone */
+	if (lf_online_world_get_sigil(self, room, sigil)) {
+		out[0] = (gfloat)sigil[0];
+		out[1] = (gfloat)sigil[1];
+		out[2] = (gfloat)sigil[2];
+		if (out_sigil != NULL)
+			*out_sigil = TRUE;
+		return TRUE;
+	}
+	/* outside: the site of a raid standing in this pixel, in engine space */
+	raid = lf_online_world_find_raid(self, room);
+	world = lf_session_get_world(session);
+	if (raid == NULL || g_strcmp0(raid->room, room) != 0 || world == NULL ||
+	    !lf_online_room_key_parse(room, &kind, &x, &y))
+		return FALSE;
+	memset(origin, 0, sizeof(origin));
+	if (kind == LF_ONLINE_SPACE_EXTERIOR &&
+	    (lf_world_get_overworld(world) == NULL ||
+	     !lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin)))
+		return FALSE;
+	out[0] = (gfloat)raid->position[0] + origin[0];
+	out[1] = (gfloat)raid->position[1] + origin[1];
+	out[2] = (gfloat)raid->position[2] + origin[2];
+	if (kind == LF_ONLINE_SPACE_EXTERIOR) {
+		gfloat ground;
+
+		if (lf_overworld_get_ground_height(lf_world_get_overworld(world), out[0], out[2], &ground))
+			out[1] = ground;
+	}
 	return TRUE;
 }

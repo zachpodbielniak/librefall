@@ -40,6 +40,7 @@
 #include <glib/gstdio.h>
 
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-raids-private.h"
 
 #define PASSWORD "correct horse battery staple"
 #define ROOM "exterior:5,5"
@@ -163,7 +164,9 @@ realm_setup(
 	             "respawn-seconds", 1u, "mail-delay", 0u, "foe-respawn-seconds", 0u,
 	             "raids-enabled", raids, "raids-sites", sites, "raids-health-base", 12u,
 	             "raids-health-per-level", 0u, "raids-tag-seconds", 1.0, "raids-mount-chance", 0u,
-	             "raids-boss-interval-hours", 120u, "raids-reset-seconds", 600u, NULL);
+	             "raids-boss-interval-hours", 120u, "raids-reset-seconds", 600u,
+	             /* the town watch is tested on its own (test_watch) */
+	             "raids-town-watch", 0u, NULL);
 	server_start(realm);
 	return TRUE;
 }
@@ -1738,7 +1741,7 @@ test_gate(void)
 	lf_server_world_set_world_seconds(server_world(&realm),
 	                                  lf_server_world_get_world_seconds(server_world(&realm)) +
 	                                  169u * 3600u);
-	g_assert_true(wait_heard(&realm, ha->events, "collapsed unclosed.", 1));
+	g_assert_true(wait_heard(&realm, ha->events, "collapsed unclosed", 1));
 	g_assert_null(lf_server_raids_get(raids, again->id));
 	g_assert_cmpuint(lf_server_raids_get_count(raids, LF_RAID_KIND_GATE, LF_RAID_STATE_FAILED), ==, 1);
 	g_assert_cmpuint(gold_grants(ha), ==, 1);
@@ -1992,7 +1995,7 @@ test_commands(void)
 	lf_online_world_request(world_of(a), LF_WORLD_ACTION_RAID, 0, "lockouts", 0);
 	g_assert_true(wait_heard(&realm, ha->events, "You are not locked out of any raid.", 1));
 	lf_online_world_request(world_of(a), LF_WORLD_ACTION_RAID, 0, "nonsense", 0);
-	g_assert_true(wait_heard(&realm, ha->events, "raid: list, status or lockouts", 1));
+	g_assert_true(wait_heard(&realm, ha->events, "raid: list, status, lockouts, enter, sigil or towns", 1));
 
 	/* a standing boss: list and status name it */
 	raid = lf_server_raids_stir_boss(raids, 3, &error);
@@ -2182,6 +2185,575 @@ test_clear(void)
 	realm_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* M19 finish: players away or dead, the town watch, lasting damage    */
+
+typedef struct {
+	LfOnlineWorld *world;
+} MailWait;
+
+static gboolean
+has_letter(gpointer data)
+{
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) letters = NULL;
+
+	mailbox = lf_online_world_get_mailbox(((MailWait *)data)->world);
+	if (mailbox == NULL)
+		return FALSE;
+	letters = g_variant_get_child_value(mailbox, 0);
+	return g_variant_n_children(letters) > 0;
+}
+
+/*
+ * A player who tagged the boss and left before the kill: locked out like
+ * the others, the gold and the spoils in the mailbox at once, the renown
+ * and the mount when the player comes back.
+ */
+static void
+test_offline_reward(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	LfOnlineClient *again;
+	Heard *ha;
+	Heard *hb;
+	g_autoptr(LfRaid) raid = NULL;
+	g_autoptr(GPtrArray) fighters = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) mailbox = NULL;
+	LfServerRaids *raids;
+	MailWait wait;
+	guint64 letter;
+	guint32 gold;
+	gint renown_before;
+
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	g_object_set(realm.config, "raids-mount-chance", 1000u, NULL);
+	raids = raids_of(&realm);
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "aldric", "Aldric");
+	b = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "brienne", "Brienne");
+	ha = heard_of(a);
+	enter(&realm, a, ROOM, 1.0);
+	enter(&realm, b, ROOM, 2.0);
+	raid = lf_server_raids_stir_boss(raids, 3, &error);
+	g_assert_no_error(error);
+	wait_standing(&realm, raid->id);
+	/* both stand in range long enough to earn it, then Brienne leaves the realm */
+	run_for(&realm, 1.3);
+	renown_before = lf_online_world_get_renown(world_of(b));
+	lf_online_client_disconnect(b);
+	run_for(&realm, 0.5);
+	fighters = fighters_of(a, NULL, NULL);
+	g_assert_true(fight_boss(&realm, raid->id, fighters));
+	g_assert_true(wait_heard(&realm, ha->events, "paid you", 1));
+
+	/* Brienne is paid all the same: locked out, owed the renown, the mount won */
+	g_assert_cmpint(lf_server_raids_get_lockout_until(raids, "brienne", LF_RAID_KIND_WORLD_BOSS, 3), >, 0);
+	g_assert_cmpint(lf_server_raids_get_owed(raids, "brienne"), ==, 20 + 3 * 1);
+	g_assert_true(lf_server_raids_has_mount(raids, "brienne", 3));
+	g_assert_true(lf_server_raids_has_mount(raids, "aldric", 3));
+
+	/* what is owed survives a restart (the raids' section v2) */
+	realm_restart(&realm);
+	raids = raids_of(&realm);
+	g_assert_cmpint(lf_server_raids_get_owed(raids, "brienne"), ==, 23);
+
+	/* she comes back: the line, the renown, the mount; the letter holds the gold */
+	again = realm_join(&realm, LF_ONLINE_MODE_LOGIN, "brienne", "Brienne");
+	hb = heard_of(again);
+	g_assert_true(wait_heard(&realm, hb->events, "While you were away", 1));
+	g_assert_true(wait_heard(&realm, hb->events, "mount:", 1));
+	g_assert_cmpint(lf_server_raids_get_owed(raids, "brienne"), ==, 0);
+	g_assert_cmpint(lf_online_world_get_renown(world_of(again)), >=, renown_before + 23);
+	g_assert_true(lf_online_world_request(world_of(again), LF_WORLD_ACTION_MAIL_LIST, 0, NULL, 0));
+	wait.world = world_of(again);
+	g_assert_true(run_until(&realm, has_letter, &wait, 10.0));
+	mailbox = lf_online_world_get_mailbox(world_of(again));
+	{
+		g_autoptr(GVariant) letters = NULL;
+		const gchar *from;
+		const gchar *subject;
+		const gchar *text;
+		gint64 sent;
+		GVariant *items;
+
+		letters = g_variant_get_child_value(mailbox, 0);
+		g_variant_get_child(letters, 0, "(t&s&s&sux@a(tsyu))", &letter, &from, &subject, &text, &gold, &sent,
+		                    &items);
+		g_variant_unref(items);
+		g_assert_cmpstr(from, ==, "The realm");
+		g_assert_cmpstr(subject, ==, raid->name);
+		g_assert_nonnull(strstr(text, "Your share of the reward"));
+		/* a boss's gold: 300 + 40 a level + 5 a player it grew for (two) */
+		g_assert_cmpuint(gold, ==, 300 + 40 + 5 * 2);
+	}
+	g_assert_true(lf_online_world_request(world_of(again), LF_WORLD_ACTION_MAIL_TAKE, letter, NULL, 0));
+	g_assert_true(wait_heard(&realm, hb->grants, "0:gold:350", 1));
+	/* paid once: nothing is owed any more after another restart */
+	realm_restart(&realm);
+	g_assert_cmpint(lf_server_raids_get_owed(raids_of(&realm), "brienne"), ==, 0);
+	realm_teardown(&realm);
+}
+
+typedef struct {
+	Realm       *realm;
+	const gchar *account;
+} Account;
+
+static gboolean
+is_dead(gpointer data)
+{
+	LfServerVitals vitals;
+
+	return lf_server_world_get_vitals(server_world(((Account *)data)->realm), ((Account *)data)->account,
+	                                  &vitals) && vitals.dead;
+}
+
+/* a player slain by the boss before the kill is paid like the living */
+static void
+test_dead_reward(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	Heard *hb;
+	g_autoptr(LfRaid) raid = NULL;
+	g_autoptr(GPtrArray) fighters = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerRaids *raids;
+	LfServerVitals vitals;
+	Account dead;
+
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	/* the boss strikes often, and nobody stands up again during the test */
+	g_object_set(realm.config, "foe-attack-interval", 0.3, "respawn-seconds", 600u, "raids-health-base", 60u,
+	             "raids-min-share", 0u, "raids-tag-seconds", 0.3, NULL);
+	raids = raids_of(&realm);
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	b = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Brienne");
+	hb = heard_of(b);
+	g_assert_true(lf_server_world_shape_guest(server_world(&realm), lf_online_client_get_account(a), NULL, 1,
+	                                          10000, 10, NULL));
+	/* Brienne lasts a blow or two of the boss */
+	g_assert_true(lf_server_world_shape_guest(server_world(&realm), lf_online_client_get_account(b), NULL, 1,
+	                                          30, 10, NULL));
+	/* Brienne stands on the boss's spot, Aldric a little away */
+	enter(&realm, b, ROOM, 0.5);
+	enter(&realm, a, ROOM, 1.5);
+	raid = lf_server_raids_stir_boss(raids, 3, &error);
+	g_assert_no_error(error);
+	wait_standing(&realm, raid->id);
+	/* her blow (when it lands) or her time in range tags the boss before it cuts her down */
+	lf_online_world_request(world_of(b), LF_WORLD_ACTION_ATTACK,
+	                        lf_server_raids_get_boss_entity(raids, raid->id), NULL, 0);
+	dead.realm = &realm;
+	dead.account = lf_online_client_get_account(b);
+	g_assert_true(run_until(&realm, is_dead, &dead, 10.0));
+	fighters = fighters_of(a, NULL, NULL);
+	g_assert_true(fight_boss(&realm, raid->id, fighters));
+	/* still dead, and paid */
+	g_assert_true(lf_server_world_get_vitals(server_world(&realm), dead.account, &vitals));
+	g_assert_true(vitals.dead);
+	g_assert_true(wait_heard(&realm, hb->events, "paid you", 1));
+	g_assert_cmpuint(gold_grants(hb), ==, 1);
+	g_assert_cmpint(lf_server_raids_get_lockout_until(raids, dead.account, LF_RAID_KIND_WORLD_BOSS, 3), >, 0);
+	realm_teardown(&realm);
+}
+
+/* the guards of the town watch replicated to a client */
+typedef struct {
+	LfOnlineClient *client;
+	guint           wanted;
+} Guards;
+
+static guint
+count_guards(LfOnlineClient *client)
+{
+	g_autoptr(GArray) ids = NULL;
+	guint n;
+	guint i;
+
+	ids = lf_online_client_list_entities(client);
+	n = 0;
+	for (i = 0; i < ids->len; i++) {
+		LfOnlineEntityKind kind;
+		guint32 flags;
+
+		if (lf_online_client_get_entity(client, g_array_index(ids, guint64, i), &kind, NULL, NULL, NULL,
+		                                &flags) &&
+		    kind == LF_ONLINE_ENTITY_FOE && (flags & LF_WORLD_FOE_ALLY) != 0 && (flags & LF_WORLD_FOE_DEAD) == 0)
+			n++;
+	}
+	return n;
+}
+
+static gboolean
+guards_seen(gpointer data)
+{
+	return count_guards(((Guards *)data)->client) >= ((Guards *)data)->wanted;
+}
+
+/* a guard's entity seen by @client, 0 for none */
+static guint64
+first_guard(LfOnlineClient *client)
+{
+	g_autoptr(GArray) ids = NULL;
+	guint i;
+
+	ids = lf_online_client_list_entities(client);
+	for (i = 0; i < ids->len; i++) {
+		LfOnlineEntityKind kind;
+		guint32 flags;
+
+		if (lf_online_client_get_entity(client, g_array_index(ids, guint64, i), &kind, NULL, NULL, NULL,
+		                                &flags) &&
+		    kind == LF_ONLINE_ENTITY_FOE && (flags & LF_WORLD_FOE_ALLY) != 0)
+			return g_array_index(ids, guint64, i);
+	}
+	return 0;
+}
+
+/*
+ * The town watch: a town raid calls raids-town-watch guards that stand
+ * as allies (flag ally), nobody may strike them, and they fight the
+ * raiders: with nobody striking, the raiders fall to them and the next
+ * wave comes.
+ */
+static void
+test_watch(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	Heard *ha;
+	g_autoptr(LfRaid) raid = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerRaids *raids;
+	Guards guards;
+	guint64 guard;
+
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	/* fights that end in a few blows: raiders of 2 health, guards of 4 */
+	g_object_set(realm.config, "raids-town-watch", 3u, "foe-attack-interval", 0.2, "raids-wave-size", 2u,
+	             "foe-aggro-radius", 30.0, NULL);
+	raids = raids_of(&realm);
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	ha = heard_of(a);
+	/* in the room (it runs), out of the raiders' senses but near enough to see the fight */
+	enter(&realm, a, ROOM, 45.0);
+	raid = lf_server_raids_start_town_raid(raids, "Wayrest", &error);
+	g_assert_no_error(error);
+	g_assert_true(wait_heard(&realm, ha->events, "The town watch of Wayrest takes up arms: 3 guards.", 1));
+	guards.client = a;
+	guards.wanted = 3;
+	g_assert_true(run_until(&realm, guards_seen, &guards, 5.0));
+	/* the guards are not the raid's foes */
+	g_assert_cmpuint(lf_server_raids_get_foe_count(raids, raid->id), ==, 2);
+	/* and nobody strikes them */
+	guard = first_guard(a);
+	g_assert_cmpuint(guard, !=, 0);
+	lf_online_world_request(world_of(a), LF_WORLD_ACTION_ATTACK, guard, NULL, 0);
+	g_assert_true(wait_heard(&realm, ha->events, "that is a guard of the town watch", 1));
+	/* the watch beats the first wave alone: the second comes */
+	g_assert_true(wait_heard(&realm, ha->events, "Wave 2 of 3 of the raiders attacks.", 1));
+	realm_teardown(&realm);
+}
+
+typedef struct {
+	LfServerRaids *raids;
+	const gchar   *town;
+} TownWait;
+
+static gboolean
+town_whole(gpointer data)
+{
+	return !lf_server_raids_get_town_damage(((TownWait *)data)->raids, ((TownWait *)data)->town, NULL, NULL);
+}
+
+/*
+ * A lost town raid leaves its town damaged: its dead (without the
+ * realm's game data no building is named), told to every player and
+ * kept across a restart; the town mends one loss each
+ * raids-repair-hours of the realm clock.  The watch the next raid calls
+ * is short of the dead.
+ */
+static void
+test_town_damage(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	Heard *ha;
+	g_autoptr(LfRaid) raid = NULL;
+	g_autoptr(LfRaid) next = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerRaids *raids;
+	TownWait wait;
+	guint wrecked;
+	guint dead;
+
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	g_object_set(realm.config, "raids-town-limit-seconds", 30u, "raids-repair-hours", 2u, NULL);
+	raids = raids_of(&realm);
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	ha = heard_of(a);
+	enter(&realm, a, ROOM, 400.0);
+	raid = lf_server_raids_start_town_raid(raids, "Wayrest", &error);
+	g_assert_no_error(error);
+	/* nobody fights: the limit passes and the town is lost */
+	run_for(&realm, 0.6);
+	lf_server_world_skip_wall_clock(server_world(&realm), 31);
+	g_assert_true(wait_heard(&realm, ha->events, "was lost: the raiders have their way.", 1));
+	g_assert_true(wait_heard(&realm, ha->events, "Wayrest lies wrecked: 0 buildings burnt", 1));
+	g_assert_true(lf_server_raids_get_town_damage(raids, "Wayrest", &wrecked, &dead));
+	g_assert_cmpuint(wrecked, ==, 0);
+	/* the townspeople: one at least (no building to burn without the game's data) */
+	g_assert_cmpuint(dead, ==, 1);
+	g_assert_true(wait_heard(&realm, ha->events, "town:" ROOM ":Wayrest||1", 1));
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_RAID, 0, "towns", 0));
+	g_assert_true(wait_heard(&realm, ha->events, "Wayrest: 0 buildings wrecked, 1 dead to replace.", 1));
+
+	/* kept across a restart; a newcomer is told */
+	realm_restart(&realm);
+	raids = raids_of(&realm);
+	g_assert_true(lf_server_raids_get_town_damage(raids, "Wayrest", NULL, &dead));
+	g_assert_cmpuint(dead, ==, 1);
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	ha = heard_of(a);
+	g_assert_true(wait_heard(&realm, ha->events, "town:" ROOM ":Wayrest||1", 1));
+
+	/* the watch of the next raid is one short */
+	g_object_set(realm.config, "raids-town-watch", 2u, NULL);
+	enter(&realm, a, ROOM, 400.0);
+	next = lf_server_raids_start_town_raid(raids, "Wayrest", &error);
+	g_assert_no_error(error);
+	g_assert_true(wait_heard(&realm, ha->events, "takes up arms: 1 guards (1 still missing since the last raid).", 1));
+	lf_server_raids_clear(raids);
+
+	/* two game hours later the dead are replaced: the town is whole again and the players told */
+	lf_server_world_set_world_seconds(server_world(&realm),
+	                                  lf_server_world_get_world_seconds(server_world(&realm)) + 2u * 3600u + 60u);
+	wait.raids = raids;
+	wait.town = "Wayrest";
+	g_assert_true(run_until(&realm, town_whole, &wait, 10.0));
+	g_assert_true(wait_heard(&realm, ha->events, "town:" ROOM ":Wayrest||0", 1));
+	realm_teardown(&realm);
+}
+
+/*
+ * Nobody in the street when the limit passes: the watch meets the
+ * raiders alone (M13's strength rule): five guards (15) hold against
+ * three raiders, two waves to come and the captain (12); with three on
+ * the roll and two still dead from the first raid (3) it does not.
+ */
+static void
+test_watch_alone(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	Heard *ha;
+	g_autoptr(LfRaid) raid = NULL;
+	g_autoptr(LfRaid) lost = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerRaids *raids;
+	guint dead;
+
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	g_object_set(realm.config, "raids-town-limit-seconds", 30u, "raids-town-watch", 5u, NULL);
+	raids = raids_of(&realm);
+	/* a player elsewhere hears the news; Wayrest's street is asleep */
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	ha = heard_of(a);
+	enter(&realm, a, OTHER_ROOM, 0.0);
+	raid = lf_server_raids_start_town_raid(raids, "Wayrest", &error);
+	g_assert_no_error(error);
+	run_for(&realm, 0.6);
+	lf_server_world_skip_wall_clock(server_world(&realm), 31);
+	g_assert_true(wait_heard(&realm, ha->events, "The town watch of Wayrest drove the raiders off alone.", 1));
+	g_assert_true(wait_heard(&realm, ha->events, "is beaten back!", 1));
+	g_assert_cmpuint(lf_server_raids_get_count(raids, LF_RAID_KIND_TOWN, LF_RAID_STATE_WON), ==, 1);
+	/* the fight cost the watch two of its five */
+	g_assert_true(lf_server_raids_get_town_damage(raids, "Wayrest", NULL, &dead));
+	g_assert_cmpuint(dead, ==, 2);
+	g_assert_cmpuint(gold_grants(ha), ==, 0);
+
+	/* one guard left on the roll cannot hold */
+	g_object_set(realm.config, "raids-town-watch", 3u, NULL);
+	lost = lf_server_raids_start_town_raid(raids, "Wayrest", &error);
+	g_assert_no_error(error);
+	run_for(&realm, 0.6);
+	lf_server_world_skip_wall_clock(server_world(&realm), 31);
+	g_assert_true(wait_heard(&realm, ha->events, "Raid on Wayrest was lost", 1));
+	g_assert_cmpuint(lf_server_raids_get_count(raids, LF_RAID_KIND_TOWN, LF_RAID_STATE_FAILED), ==, 1);
+	realm_teardown(&realm);
+}
+
+/* the raids' section v1 (M19's first) converts through its step: towns and owed empty, nothing else lost */
+static void
+test_raids_v1_record(void)
+{
+	Realm realm;
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	guint steps;
+
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3", "world-raids-v1.gvariant",
+	                        NULL);
+	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
+	                                            &error));
+	g_assert_no_error(error);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
+	g_assert_no_error(error);
+	/* one step: raids 1 -> 2 (the clock is at 2 already) */
+	g_assert_cmpuint(steps, ==, 1);
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) versions = NULL;
+		g_autoptr(GVariant) raids = NULL;
+		g_autoptr(GVariant) towns = NULL;
+		g_autoptr(GVariant) owed = NULL;
+		g_autoptr(GVariant) lockouts = NULL;
+		g_autoptr(GVariant) mounts = NULL;
+		guint32 version;
+
+		sections = g_variant_get_child_value(converted, 1);
+		versions = g_variant_get_child_value(converted, 2);
+		g_assert_true(g_variant_lookup(versions, "raids", "u", &version));
+		g_assert_cmpuint(version, ==, 2);
+		raids = g_variant_lookup_value(sections, "raids", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(raids);
+		towns = g_variant_lookup_value(raids, "towns", G_VARIANT_TYPE("a(saiut)"));
+		owed = g_variant_lookup_value(raids, "owed", G_VARIANT_TYPE("a(sia(ss)as)"));
+		lockouts = g_variant_lookup_value(raids, "lockouts", G_VARIANT_TYPE("a(ssx)"));
+		mounts = g_variant_lookup_value(raids, "mounts", G_VARIANT_TYPE("a(ss)"));
+		g_assert_nonnull(towns);
+		g_assert_nonnull(owed);
+		g_assert_cmpuint(g_variant_n_children(towns), ==, 0);
+		g_assert_cmpuint(g_variant_n_children(owed), ==, 0);
+		g_assert_cmpuint(g_variant_n_children(lockouts), ==, 1);
+		g_assert_cmpuint(g_variant_n_children(mounts), ==, 1);
+	}
+	/* a v1 section that names towns was never written: the step refuses it, nothing converts */
+	{
+		g_autofree gchar *broken = NULL;
+		g_autoptr(GVariant) bad = NULL;
+		g_autoptr(GVariant) none = NULL;
+		gchar *at;
+
+		at = strstr(text, "'next-id'");
+		g_assert_nonnull(at);
+		broken = g_strdup_printf("%.*s'towns': <@a(saiut) []>, %s", (gint)(at - text), text, at);
+		bad = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), broken, NULL,
+		                                         NULL, &error));
+		g_assert_no_error(error);
+		none = lf_server_store_convert(LF_SERVER_RECORD_WORLD, bad, NULL, &error);
+		g_assert_null(none);
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+	}
+
+	/* planted in a real store: the realm keeps the timers, the mount and the counters */
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	{
+		g_autoptr(LrgMmoStore) raw = NULL;
+		g_autoptr(GVariant) normal = NULL;
+		g_autoptr(GBytes) old = NULL;
+		GVariantBuilder changes;
+		guint64 revision;
+
+		lf_server_stop(realm.server);
+		g_clear_object(&realm.server);
+		raw = lrg_mmo_store_new(realm.store, &error);
+		g_assert_no_error(error);
+		normal = g_variant_get_normal_form(stored);
+		revision = 0;
+		old = lrg_mmo_store_read(raw, "librefall/world", &revision, NULL);
+		g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
+		g_variant_builder_add(&changes, "(st@ay)", "librefall/world", revision,
+		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
+		                                                g_variant_get_size(normal), 1));
+		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		g_assert_no_error(error);
+		g_clear_object(&raw);
+		server_start(&realm);
+	}
+	g_assert_true(lf_server_raids_has_mount(raids_of(&realm), "wren", 3));
+	g_assert_cmpuint(lf_server_raids_get_count(raids_of(&realm), LF_RAID_KIND_WORLD_BOSS, LF_RAID_STATE_WON), ==, 2);
+	g_assert_cmpuint(lf_server_raids_get_count(raids_of(&realm), LF_RAID_KIND_TOWN, LF_RAID_STATE_FAILED), ==, 1);
+	{
+		g_autoptr(LfRaid) boss = NULL;
+
+		boss = lf_server_raids_get_boss(raids_of(&realm), 3);
+		g_assert_nonnull(boss);
+		g_assert_cmpuint(boss->defeats, ==, 2);
+		g_assert_cmpuint(boss->next_spawn, ==, 7000000);
+	}
+	g_assert_false(lf_server_raids_get_town_damage(raids_of(&realm), "Wayrest", NULL, NULL));
+	realm_teardown(&realm);
+}
+
+/* broken towns and owed rewards are refused whole; a good state goes in */
+static void
+test_state_v2(void)
+{
+	Realm realm;
+	g_autoptr(GError) error = NULL;
+	LfServerRaids *raids;
+	static const gchar * const broken[] = {
+		"{'towns': <@a(saiut) [('', [1], uint32 0, uint64 5)]>}",
+		"{'towns': <@a(saiut) [('Wayrest', [1], uint32 0, uint64 0)]>}",
+		"{'towns': <@a(saiut) [('Wayrest', @ai [], uint32 1, uint64 9), ('Wayrest', @ai [], uint32 1, uint64 9)]>}",
+		"{'towns': <[uint32 1]>}",
+		"{'owed': <@a(sia(ss)as) [('', 3, @a(ss) [], @as [])]>}",
+		"{'owed': <@a(sia(ss)as) [('wren', -1, @a(ss) [], @as [])]>}",
+		"{'owed': <@a(sia(ss)as) [('wren', 3, [('', 'white')], @as [])]>}",
+		"{'owed': <@a(sia(ss)as) [('wren', 3, @a(ss) [], @as []), ('wren', 1, @a(ss) [], @as [])]>}",
+		NULL
+	};
+	guint i;
+
+	if (!realm_setup(&realm, TRUE, SITES))
+		return;
+	raids = raids_of(&realm);
+	for (i = 0; broken[i] != NULL; i++) {
+		g_autoptr(GVariant) state = NULL;
+
+		state = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT, broken[i], NULL, NULL, &error));
+		g_assert_no_error(error);
+		g_assert_false(lf_server_raids_restore_state(raids, state, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+	}
+	{
+		g_autoptr(GVariant) state = NULL;
+		guint wrecked;
+		guint dead;
+
+		state = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT,
+			"{'towns': <@a(saiut) [('Wayrest', [65537, 131074], uint32 3, uint64 99999999)]>, "
+			"'owed': <@a(sia(ss)as) [('wren', 7, [('Vorgath Charger', 'white')], ['Vorgath'])]>}",
+			NULL, NULL, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_server_raids_restore_state(raids, state, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_server_raids_get_town_damage(raids, "Wayrest", &wrecked, &dead));
+		g_assert_cmpuint(wrecked, ==, 2);
+		g_assert_cmpuint(dead, ==, 3);
+		g_assert_cmpint(lf_server_raids_get_owed(raids, "wren"), ==, 7);
+	}
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int    argc,
@@ -2212,6 +2784,13 @@ main(
 	g_test_add_func("/server-raids/commands", test_commands);
 	g_test_add_func("/server-raids/loot", test_loot);
 	g_test_add_func("/server-raids/clear", test_clear);
+	g_test_add_func("/server-raids/offline-reward", test_offline_reward);
+	g_test_add_func("/server-raids/dead-reward", test_dead_reward);
+	g_test_add_func("/server-raids/watch", test_watch);
+	g_test_add_func("/server-raids/town-damage", test_town_damage);
+	g_test_add_func("/server-raids/watch-alone", test_watch_alone);
+	g_test_add_func("/server-raids/raids-v1-record", test_raids_v1_record);
+	g_test_add_func("/server-raids/state-v2", test_state_v2);
 
 	return g_test_run();
 }

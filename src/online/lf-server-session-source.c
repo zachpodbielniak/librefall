@@ -17,8 +17,9 @@
 #include <string.h>
 
 struct _LfServerSessionSource {
-	GObject    parent_instance;
-	LfSession *session;
+	GObject     parent_instance;
+	LfSession  *session;
+	GHashTable *customs;    /* M19: room key -> LfCustomDungeon* (an online gate's plane) */
 };
 
 static void lf_server_session_source_iface_init(LfServerRoomSourceInterface *iface);
@@ -241,6 +242,28 @@ session_source_build_plan(
 	/* the overworld's foes are each game's own encounters */
 	if (kind == LF_ONLINE_SPACE_EXTERIOR || g_str_has_prefix(key, "interior:custom:"))
 		return g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+	/*
+	 * M19: "dungeon:X,Y:TAG" is a custom dungeon at the pixel: the plane of
+	 * an online gate the raids registered is built from its description;
+	 * any other (a delve's instance, a plane that closed) plans nothing and
+	 * stays the players' own.
+	 */
+	if (kind == LF_ONLINE_SPACE_DUNGEON && strchr(key + strlen("dungeon:"), ':') != NULL) {
+		LfCustomDungeon *custom;
+
+		custom = (LfCustomDungeon *)g_hash_table_lookup(self->customs, key);
+		if (custom == NULL)
+			return g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+		g_variant_dict_init(&state, NULL);
+		g_variant_dict_insert(&state, "space", "s", "dungeon");
+		g_variant_dict_insert(&state, "map-x", "i", (gint32)x);
+		g_variant_dict_insert(&state, "map-y", "i", (gint32)y);
+		g_variant_dict_insert_value(&state, "custom-dungeon", lf_custom_dungeon_to_variant(custom));
+		g_variant_dict_insert(&state, "has-return", "b", FALSE);
+		if (!lf_world_restore_state(lf_session_get_world(self->session), g_variant_dict_end(&state), error))
+			return NULL;
+		return lf_server_session_source_plan_session(self->session);
+	}
 
 	g_variant_dict_init(&state, NULL);
 	g_variant_dict_insert(&state, "space", "s", kind == LF_ONLINE_SPACE_DUNGEON ? "dungeon"
@@ -281,6 +304,7 @@ static void
 lf_server_session_source_dispose(GObject *object)
 {
 	g_clear_object(&LF_SERVER_SESSION_SOURCE(object)->session);
+	g_clear_pointer(&LF_SERVER_SESSION_SOURCE(object)->customs, g_hash_table_unref);
 	G_OBJECT_CLASS(lf_server_session_source_parent_class)->dispose(object);
 }
 
@@ -293,7 +317,8 @@ lf_server_session_source_class_init(LfServerSessionSourceClass *klass)
 static void
 lf_server_session_source_init(LfServerSessionSource *self)
 {
-	(void)self;
+	self->customs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                      (GDestroyNotify)lf_custom_dungeon_unref);
 }
 
 LfServerSessionSource *
@@ -346,4 +371,46 @@ lf_server_session_source_get_session(LfServerSessionSource *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER_SESSION_SOURCE(self), NULL);
 	return self->session;
+}
+
+gboolean
+lf_server_session_source_add_custom_dungeon(
+	LfServerSessionSource  *self,
+	const gchar            *key,
+	LfCustomDungeon        *dungeon,
+	GError                **error
+){
+	LfOnlineSpaceKind kind;
+	g_autofree gchar *expected = NULL;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_SERVER_SESSION_SOURCE(self), FALSE);
+	g_return_val_if_fail(key != NULL && dungeon != NULL, FALSE);
+
+	if (!lf_online_room_key_parse(key, &kind, &x, &y) || kind != LF_ONLINE_SPACE_DUNGEON) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a dungeon room key: %s", key);
+		return FALSE;
+	}
+	/* the key a player's game makes of the dungeon (lf_world_get_space_key()) */
+	expected = g_strdup_printf("dungeon:%d,%d:%s", x, y, lf_custom_dungeon_get_tag(dungeon));
+	if (g_strcmp0(expected, key) != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the room %s is not %s", key, expected);
+		return FALSE;
+	}
+	if (!lf_custom_dungeon_validate(dungeon, lf_world_get_blocks(lf_session_get_world(self->session)), error))
+		return FALSE;
+	g_hash_table_replace(self->customs, g_strdup(key), lf_custom_dungeon_ref(dungeon));
+	return TRUE;
+}
+
+gboolean
+lf_server_session_source_remove_custom_dungeon(
+	LfServerSessionSource *self,
+	const gchar           *key
+){
+	g_return_val_if_fail(LF_IS_SERVER_SESSION_SOURCE(self), FALSE);
+	g_return_val_if_fail(key != NULL, FALSE);
+
+	return g_hash_table_remove(self->customs, key);
 }

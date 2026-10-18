@@ -192,6 +192,47 @@ draw_sigil(
 	grl_draw_end_blend_mode();
 }
 
+/*
+ * M19 (U19.3): the realm's raid where the player is: a gate's portal and
+ * its column of light at the gate's site (the realm's news), the sigil
+ * stone in its plane, and over a world boss's spot or a raided town's
+ * square a column of light in the boss's orange or the raid's gold.
+ */
+static void
+draw_online_raid(
+	LfGame       *game,
+	const gfloat *eye,
+	gdouble       time
+){
+	g_autoptr(LfRaid) raid = NULL;
+	LfOnlineWorld *world;
+	LrgBeaconShape shape;
+	gboolean sigil;
+	gfloat where[3];
+
+	world = lf_online_world_get_for_session(game->session);
+	if (world == NULL || !lf_online_world_get_raid_mark(world, game->session, &sigil, where))
+		return;
+	if (sigil) {
+		draw_sigil(eye, where, time);
+		return;
+	}
+	raid = lf_online_world_find_raid(world,
+	                                 lf_online_client_get_room(lf_online_world_get_client(world)));
+	if (raid == NULL)
+		return;
+	if (raid->kind == LF_RAID_KIND_GATE)
+		draw_portal(eye, where, time);
+	if (!lrg_beacon_compute(NULL, eye, where, time, &shape))
+		return;
+	if (raid->kind == LF_RAID_KIND_GATE)
+		lrg_beacon_draw(&shape, GATE_R, GATE_G, GATE_B);
+	else if (raid->kind == LF_RAID_KIND_WORLD_BOSS)
+		lrg_beacon_draw(&shape, 255, 140, 20);
+	else
+		lrg_beacon_draw(&shape, 240, 200, 60);
+}
+
 void
 lf_game_draw_world_gates(
 	LfGame       *game,
@@ -204,10 +245,11 @@ lf_game_draw_world_gates(
 
 	if (game->session == NULL)
 		return;
+	time = lf_session_get_time(game->session);
+	draw_online_raid(game, eye, time);
 	gates = lf_gates_get_for_session(game->session);
 	if (gates == NULL)
 		return;
-	time = lf_session_get_time(game->session);
 	if (lf_gates_get_position(gates, where)) {
 		draw_portal(eye, where, time);
 		/* the column of light that shows it from the town and the road */

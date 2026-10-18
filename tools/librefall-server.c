@@ -351,6 +351,8 @@ main(
 		lf_server_raids_use_item_templates(lf_server_get_raids(server),
 		                                   lf_session_get_item_templates(
 		                                       lf_server_session_source_get_session(source)));
+		/* M19: the raids' planes, wrecked buildings, grounded and default sites */
+		lf_server_raids_set_world_source(lf_server_get_raids(server), source);
 		/* the map: the server plans, prices and decides online journeys */
 		lf_server_world_set_maps(lf_server_get_world(server),
 		                         lf_world_get_maps(lf_session_get_world(

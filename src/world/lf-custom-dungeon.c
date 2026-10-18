@@ -372,3 +372,126 @@ lf_custom_dungeon_new_from_variant(
 		return NULL;
 	return (LfCustomDungeon *)g_steal_pointer(&self);
 }
+
+/* --- M19 (U19.3): the short text form a realm sends its players --- */
+
+gchar *
+lf_custom_dungeon_to_text(LfCustomDungeon *self)
+{
+	GString *text;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint i;
+
+	g_return_val_if_fail(self != NULL, NULL);
+
+	/* TAG|x,z,s,NAME;...|mobile,...|load=mobile,...  (names hold no separators) */
+	text = g_string_new(self->tag);
+	g_string_append_c(text, '|');
+	for (i = 0; i < self->blocks->len; i++) {
+		const LfDungeonBlock *block;
+
+		block = &g_array_index(self->blocks, LfDungeonBlock, i);
+		g_string_append_printf(text, "%s%d,%d,%d,%s", i > 0 ? ";" : "", block->x, block->z,
+		                       block->is_starting_block ? 1 : 0, block->block_name);
+	}
+	g_string_append_c(text, '|');
+	for (i = 0; i < self->roster->len; i++)
+		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", g_array_index(self->roster, gint, i));
+	g_string_append_c(text, '|');
+	i = 0;
+	g_hash_table_iter_init(&iter, self->overrides);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_string_append_printf(text, "%s%" G_GUINT64_FORMAT "=%d", i++ > 0 ? "," : "", *(guint64 *)key,
+		                       GPOINTER_TO_INT(value) - 1);
+	return g_string_free(text, FALSE);
+}
+
+/* one whole decimal number of @text (an optional sign, digits, nothing else) */
+static gboolean
+text_number(
+	const gchar *text,
+	gint64      *out
+){
+	gchar *end;
+
+	if (text == NULL || text[0] == '\0')
+		return FALSE;
+	*out = g_ascii_strtoll(text, &end, 10);
+	return *end == '\0' && *out > -G_MAXINT32 && *out < G_MAXINT32;
+}
+
+LfCustomDungeon *
+lf_custom_dungeon_new_from_text(
+	const gchar  *text,
+	GError      **error
+){
+	g_autoptr(LfCustomDungeon) self = NULL;
+	g_auto(GStrv) parts = NULL;
+	g_auto(GStrv) blocks = NULL;
+	g_auto(GStrv) roster = NULL;
+	g_auto(GStrv) overrides = NULL;
+	guint i;
+
+	g_return_val_if_fail(text != NULL, NULL);
+
+	parts = g_strsplit(text, "|", -1);
+	if (g_strv_length(parts) != 4 || (self = lf_custom_dungeon_new(parts[0])) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "custom dungeon text: not TAG|BLOCKS|ROSTER|OVERRIDES");
+		return NULL;
+	}
+	blocks = g_strsplit(parts[1], ";", -1);
+	for (i = 0; blocks[i] != NULL; i++) {
+		g_auto(GStrv) f = NULL;
+		gint64 x;
+		gint64 z;
+		gint64 starting;
+
+		f = g_strsplit(blocks[i], ",", -1);
+		if (g_strv_length(f) != 4 || !text_number(f[0], &x) || !text_number(f[1], &z) ||
+		    !text_number(f[2], &starting) || (starting != 0 && starting != 1) || x < -128 || x > 127 ||
+		    z < -128 || z > 127 || !lf_custom_dungeon_add_block(self, (gint)x, (gint)z, starting == 1, f[3])) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom dungeon text: block \"%s\" does not fit",
+			            blocks[i]);
+			return NULL;
+		}
+	}
+	roster = g_strsplit(parts[2], ",", -1);
+	for (i = 0; parts[2][0] != '\0' && roster[i] != NULL; i++) {
+		gint64 mobile;
+
+		if (!text_number(roster[i], &mobile) || mobile < 0 || mobile > 0xffff) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom dungeon text: roster \"%s\"", roster[i]);
+			return NULL;
+		}
+		lf_custom_dungeon_add_roster(self, (gint)mobile);
+	}
+	overrides = g_strsplit(parts[3], ",", -1);
+	for (i = 0; parts[3][0] != '\0' && overrides[i] != NULL; i++) {
+		gchar *equals;
+		gchar *end;
+		guint64 load_id;
+		gint64 mobile;
+
+		equals = strchr(overrides[i], '=');
+		if (equals == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom dungeon text: override \"%s\"",
+			            overrides[i]);
+			return NULL;
+		}
+		*equals = '\0';
+		load_id = g_ascii_strtoull(overrides[i], &end, 10);
+		if (overrides[i][0] == '\0' || *end != '\0' || !text_number(equals + 1, &mobile) || mobile < -1 ||
+		    mobile > 0xffff) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "custom dungeon text: override of \"%s\"",
+			            overrides[i]);
+			return NULL;
+		}
+		lf_custom_dungeon_set_override(self, load_id, (gint)mobile);
+	}
+	if (!lf_custom_dungeon_validate(self, NULL, error))
+		return NULL;
+	return (LfCustomDungeon *)g_steal_pointer(&self);
+}

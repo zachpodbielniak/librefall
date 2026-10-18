@@ -96,6 +96,9 @@ enum {
 	PROP_RAIDS_LOCKOUT_DAY,
 	PROP_RAIDS_LOCKOUT_HOUR,
 	PROP_RAIDS_MOUNT_CHANCE,
+	PROP_RAIDS_TOWN_WATCH,
+	PROP_RAIDS_REPAIR_HOURS,
+	PROP_RAIDS_PLANE_BLOCKS,
 	N_PROPS
 };
 
@@ -636,6 +639,24 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Per mille of paid players that win the region's mount from a world boss, once per mount (M19 U19.3)",
 		0, 1000, 100, RW_FLAGS);
 
+	/* LfServerConfig:raids-town-watch (U19.3) */
+	properties[PROP_RAIDS_TOWN_WATCH] = g_param_spec_uint("raids-town-watch", NULL,
+		"Guards of the town watch a town sends against a town raid or a gate's Daedra, less its dead "
+		"not yet replaced (M19 U19.3; 0: no watch)",
+		0, 12, 4, RW_FLAGS);
+
+	/* LfServerConfig:raids-repair-hours (U19.3) */
+	properties[PROP_RAIDS_REPAIR_HOURS] = g_param_spec_uint("raids-repair-hours", NULL,
+		"Game hours of the realm clock a raided town takes to rebuild one wrecked building or replace "
+		"one of its dead (M19 U19.3)",
+		1, 8760, 24, RW_FLAGS);
+
+	/* LfServerConfig:raids-plane-blocks (U19.3) */
+	properties[PROP_RAIDS_PLANE_BLOCKS] = g_param_spec_uint("raids-plane-blocks", NULL,
+		"Dungeon blocks of an Oblivion gate's plane, its sigil keep included, when the realm has its own "
+		"ARENA2 (M19 U19.3; 0: the gate is fought at its portal)",
+		0, 8, 5, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1150,3 +1171,6 @@ UINT_GETTER(lf_server_config_get_raids_reset_seconds, PROP_RAIDS_RESET_SECONDS)
 UINT_GETTER(lf_server_config_get_raids_lockout_day, PROP_RAIDS_LOCKOUT_DAY)
 UINT_GETTER(lf_server_config_get_raids_lockout_hour, PROP_RAIDS_LOCKOUT_HOUR)
 UINT_GETTER(lf_server_config_get_raids_mount_chance, PROP_RAIDS_MOUNT_CHANCE)
+UINT_GETTER(lf_server_config_get_raids_town_watch, PROP_RAIDS_TOWN_WATCH)
+UINT_GETTER(lf_server_config_get_raids_repair_hours, PROP_RAIDS_REPAIR_HOURS)
+UINT_GETTER(lf_server_config_get_raids_plane_blocks, PROP_RAIDS_PLANE_BLOCKS)

@@ -282,8 +282,8 @@ lf_server_world_broadcast(
  * Pays a reward to a playing account: @gold into the realm character and
  * @items (an a(syuay) of plan items, floating reference consumed, may be
  * NULL) into its inventory, each with a signed "reward" receipt naming
- * @reason.  FALSE when the account is not playing or is dead (nothing
- * paid), or the items are not a(syuay).
+ * @reason.  A dead player is paid as well.  FALSE when the account is
+ * not playing (nothing paid), or the items are not a(syuay).
  */
 gboolean
 lf_server_world_grant_reward(
@@ -315,6 +315,27 @@ void
 lf_server_world_remove_section_provider(
 	LfServerWorld *self,
 	const gchar   *name
+);
+
+/*
+ * M19: a reward for a stored realm character that is not playing: a
+ * letter from @from_name with @gold and @items (a(syuay) plan items,
+ * floating reference consumed, may be NULL) in its mailbox, delivered at
+ * once and never refused for a full mailbox; the gold and items arrive
+ * (with their signed receipts) when the player takes the letter (/mail).
+ * LF_ERROR_NOT_FOUND for an account without a stored character (a guest,
+ * a bot), or the store's error.
+ */
+gboolean
+lf_server_world_mail_reward(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *from_name,
+	const gchar    *subject,
+	const gchar    *text,
+	guint           gold,
+	GVariant       *items,
+	GError        **error
 );
 
 /* the world's wall clock in Unix seconds (moved on by lf_server_world_advance()) */

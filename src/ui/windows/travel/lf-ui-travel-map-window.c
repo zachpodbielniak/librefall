@@ -598,7 +598,9 @@ place_event_mark(
 /*
  * refresh_event_marks (M13, U13.4):
  * The open Oblivion gate's town (deep red) and the world bosses
- * stirring or standing at their sites (orange) in the open region.
+ * stirring or standing at their sites (orange) in the open region; online
+ * (M19, U19.3) the realm's raids that stand: its gates (deep red), its
+ * world bosses (orange) and its raided towns (gold).
  */
 static void
 refresh_event_marks(
@@ -638,6 +640,28 @@ refresh_event_marks(
 					continue;
 				if (place_event_mark(w, state, region_frame, shown, boss->site_x, boss->site_y, 1.0f, 0.55f,
 				                     0.05f))
+					shown++;
+			}
+		}
+		/* M19: the realm's raids, at the pixels of their rooms */
+		if (lf_online_world_get_for_session(session) != NULL) {
+			g_autoptr(GPtrArray) raids = NULL;
+
+			raids = lf_online_world_list_raids(lf_online_world_get_for_session(session));
+			for (i = 0; i < raids->len; i++) {
+				LfRaid *raid;
+				LfOnlineSpaceKind kind;
+				gint x;
+				gint y;
+
+				raid = (LfRaid *)g_ptr_array_index(raids, i);
+				if (!lf_online_room_key_parse(raid->room, &kind, &x, &y) ||
+				    g_str_has_prefix(raid->room, "interior:custom:"))
+					continue;
+				if (place_event_mark(w, state, region_frame, shown, x, y,
+				                     raid->kind == LF_RAID_KIND_GATE ? 0.85f : raid->kind == LF_RAID_KIND_TOWN ? 0.95f : 1.0f,
+				                     raid->kind == LF_RAID_KIND_GATE ? 0.08f : raid->kind == LF_RAID_KIND_TOWN ? 0.80f : 0.55f,
+				                     raid->kind == LF_RAID_KIND_GATE ? 0.04f : raid->kind == LF_RAID_KIND_TOWN ? 0.20f : 0.05f))
 					shown++;
 			}
 		}
