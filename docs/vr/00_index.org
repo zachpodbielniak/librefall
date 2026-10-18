@@ -1,0 +1,15 @@
+#+title: VR
+#+description: Playing in a VR headset (M14, U14.7): the OpenXR session, the tracking-to-world rig, stereo rendering, the controllers, the world-space UI and the comfort options
+#+authors: Zach Podbielniak
+#+categories: librefall vr m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+VR arrived in M14 (unit U14.7, [[file:../design/m14-contract.org][m14-contract.org]]).  =--vr= (or =video.vr: true=) starts the game in a headset through libregnum's OpenXR service (=LrgOpenXRService=, libregnum's =docs/modules/vr/index.org=): both eyes are drawn from the headset's pose, the head turns the camera without turning the body, the controllers aim, activate, swing, cast and point at a panel showing the HUD and the windows, and the comfort options (snap or smooth turning, the vignette, seated play, height calibration) come from =LrgVRComfort=.  Without an OpenXR runtime and a connected headset, or with a libregnum built without the OpenXR loader, =--vr= refuses to start with a clear message and exit status 9 ([[file:../manual/command-line.org][manual/command-line.org]]); it never crashes and never falls back to the desktop silently.
+
+- [[file:session.org][session.org]]: =LfVr=: starting and stopping the headset, the probe before the window opens, the frame of input (=LfVrFrame=), what =lf_vr_apply()= does to the session and the UI, the options it follows, failure behaviour
+- [[file:rig.org][rig.org]]: =LfVrRig=: tracking space onto the world, recentring and the height calibration, seated and standing, head look decoupled from the body yaw, the eyes' view matrices
+- [[file:input.org][input.org]]: the controllers: the button map, the aim ray (activation, spells and bows through =lf_session_set_aim_ray()=), swings (=LfVrGesture=, classic Daggerfall's gesture sectors), thrusts and the off-hand trigger for casting, movement and turning, the comfort state machine
+- [[file:ui.org][ui.org]]: =LfVrPanel=: the HUD and windows on a quad in front of the player, where it stands, the ray to canvas mapping, clicks with the trigger
+- [[file:rendering.org][rendering.org]]: the game window's VR pass: the panel texture, each eye's world pass, the panel quad, the controller ray, the vignette, the desktop mirror; building with or without OpenXR, running on a real runtime, testing on the simulated headset

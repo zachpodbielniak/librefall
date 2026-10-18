@@ -145,6 +145,10 @@ struct _LfSession {
 	LfMotorInput    input;       /* latched; yaw replaced per tick */
 	gfloat          yaw;
 	gfloat          pitch;
+	/* M14 (U14.7): a VR controller's aim, lf_session_set_aim_ray() */
+	gboolean        aim_set;
+	gfloat          aim_origin[3];
+	gfloat          aim_direction[3];
 	gdouble         fixed_dt;
 	gdouble         accumulator;
 	gdouble         time;
@@ -2402,6 +2406,11 @@ lf_session_activate(
 	direction[1] = sinf(pitch);
 	direction[2] = cosf(yaw) * cosf(pitch);
 	lf_player_motor_get_eye_position(self->motor, eye);
+	/* M14 (U14.7): a VR controller points instead of the eyes */
+	if (self->aim_set) {
+		memcpy(eye, self->aim_origin, sizeof(self->aim_origin));
+		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
+	}
 
 	/* --- M3: a container in reach, not behind the first wall, opens --- */
 	if (self->loot != NULL) {
@@ -2481,6 +2490,59 @@ lf_session_get_player_ray(
 	direction[1] = sinf(pitch);
 	direction[2] = cosf(yaw) * cosf(pitch);
 	lf_player_motor_get_eye_position(self->motor, eye);
+	/* M14 (U14.7): the VR controller's aim */
+	if (self->aim_set) {
+		memcpy(eye, self->aim_origin, sizeof(self->aim_origin));
+		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
+	}
+	return TRUE;
+}
+
+/*
+ * lf_session_set_aim_ray:
+ * M14 (U14.7): the controller's ray replaces the look's for aiming.
+ */
+void
+lf_session_set_aim_ray(
+	LfSession    *self,
+	const gfloat *origin,
+	const gfloat *direction
+){
+	gfloat length;
+
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	self->aim_set = FALSE;
+	if (origin == NULL || direction == NULL)
+		return;
+	if (!isfinite(origin[0]) || !isfinite(origin[1]) || !isfinite(origin[2]) ||
+	    !isfinite(direction[0]) || !isfinite(direction[1]) || !isfinite(direction[2]))
+		return;
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	               direction[2] * direction[2]);
+	if (length < 1e-6f)
+		return;
+	memcpy(self->aim_origin, origin, sizeof(self->aim_origin));
+	self->aim_direction[0] = direction[0] / length;
+	self->aim_direction[1] = direction[1] / length;
+	self->aim_direction[2] = direction[2] / length;
+	self->aim_set = TRUE;
+}
+
+gboolean
+lf_session_get_aim_ray(
+	LfSession *self,
+	gfloat    *origin,
+	gfloat    *direction
+){
+	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
+
+	if (!self->aim_set)
+		return FALSE;
+	if (origin != NULL)
+		memcpy(origin, self->aim_origin, sizeof(self->aim_origin));
+	if (direction != NULL)
+		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
 	return TRUE;
 }
 

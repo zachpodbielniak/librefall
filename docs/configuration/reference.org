@@ -22,6 +22,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.retro-mode= | enum | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =video.dungeon-textures= | enum | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's table, from the dungeon's location id and its climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =video.render-scale= | number | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) |
+| =video.vr= | boolean | =false= |  | Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the vr.* options tune it |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -218,3 +219,15 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =vr.turn= | enum | =snap= | smooth, snap | How the main hand's stick turns you: snap (by vr.snap-angle, once per push; the comfortable one) or smooth (at vr.turn-speed) |
+| =vr.snap-angle= | number | =45= | 15 .. 90 | Degrees one snap turn turns you |
+| =vr.turn-speed= | number | =120= | 10 .. 360 | Smooth turning at full stick, degrees per second |
+| =vr.vignette= | boolean | =true= |  | Darken the edges of the view while you move or turn by stick (and blink on a snap turn): eases motion sickness |
+| =vr.vignette-strength= | number | =0.59999999999999998= | 0 .. 1 | How far the comfort vignette closes at full speed (0 .. 1) |
+| =vr.seated= | boolean | =false= |  | Seated play: your view stays at standing height whatever your head's height (a real crouch does not crouch); standing, a real crouch lowers the view |
+| =vr.height= | number | =0= | -1 .. 1 | Metres added to the eye height the headset is calibrated to (the main stick's click recalibrates): negative for a shorter view |
+| =vr.resolution-scale= | number | =1= | 0.5 .. 2 | Each eye's image size relative to the runtime's recommendation (sharper text above 1, faster below); read when the headset starts |
+| =vr.ui-distance= | number | =1.3999999999999999= | 0.5 .. 4 | How far ahead (metres) the panel with the windows and the HUD stands |
+| =vr.ui-width= | number | =1.6000000000000001= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
+| =vr.swing-speed= | number | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
+| =vr.main-hand= | enum | =right= | left, right | The hand that aims, swings, activates and turns (right or left); the other moves and casts |

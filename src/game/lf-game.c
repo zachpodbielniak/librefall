@@ -758,6 +758,8 @@ session_input(LfGame *game)
 		input.jump = lf_input_was_pressed(game->input, "jump");
 		/* M10: Jump held catches a lip in the air (parkour) */
 		input.jump_held = lf_input_is_down(game->input, "jump");
+		/* M14 (U14.7): the headset's movement stick */
+		lf_game_vr_motor_input(game, &input);
 	}
 	/*
 	 * The rig holds the look sync_rig() gave it plus this frame's mouse
@@ -822,8 +824,11 @@ update_session(
 		return;
 	}
 
+	/* M14 (U14.7): the headset turns the camera before the input reads it */
+	lf_game_vr_frame(game, delta);
 	session_input(game);
 	game_actions(game);
+	lf_game_vr_actions(game);
 
 	/* a built-in window (inventory, pause, save/load, death) holds the
 	 * simulation, as classic Daggerfall pauses behind its windows */
@@ -898,57 +903,78 @@ lf_world_state_draw(LrgGameState *state)
 
 		(void)lf_game_travel_camera(self->game, eye, target);
 	}
+	lf_game_draw_world_scene(self->game, eye);
+}
 
-	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
-	if (self->game->overworld != NULL)
-		lf_overworld_draw(self->game->overworld, eye);
-	if (self->game->session != NULL) {
+/*
+ * lf_game_draw_world_scene:
+ * The world pass from @eye inside the current camera (matrices set):
+ * the desktop view's, and in a headset each eye's (M14, U14.7).
+ */
+void
+lf_game_draw_world_scene(
+	LfGame       *game,
+	const gfloat *eye_in
+){
+	gfloat eye[3];
+
+	/* the passes below take a writable eye */
+	memcpy(eye, eye_in, sizeof(eye));
+
+	/* M14 (U14.7): the hooks fire once per frame, not once per eye */
+	if (!game->vr_eye_pass)
+		lf_hook_bus_emit_simple(game->hooks, LF_HOOK_PRE_DRAW);
+	if (game->overworld != NULL)
+		lf_overworld_draw(game->overworld, eye);
+	if (game->session != NULL) {
 		LfWorld *world;
 
 		/* the session world's space: overworld outside, scene inside */
-		world = lf_session_get_world(self->game->session);
+		world = lf_session_get_world(game->session);
 		/* M4: everything of the world draws lit (U4.6) */
 		lf_perf_begin(LF_PERF_LIGHTING);
-		lf_lighting_begin_draw(lf_session_get_lighting(self->game->session), eye);
+		lf_lighting_begin_draw(lf_session_get_lighting(game->session), eye);
 		lf_perf_end(LF_PERF_LIGHTING);
 		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
 			lf_overworld_draw(lf_world_get_overworld(world), eye);
-		else if (self->game->shown != NULL)
-			lf_scene_draw(self->game->shown, eye);
+		else if (game->shown != NULL)
+			lf_scene_draw(game->shown, eye);
 
 		/* M3: enemies, corpses and treasure piles */
 		lf_perf_begin(LF_PERF_ACTORS);
-		if (lf_session_get_entities(self->game->session) != NULL)
-			lf_entity_manager_draw(lf_session_get_entities(self->game->session),
-			                       lf_session_get_assets(self->game->session), eye);
-		if (lf_session_get_loot(self->game->session) != NULL)
-			lf_loot_system_draw(lf_session_get_loot(self->game->session),
-			                    lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_entities(game->session) != NULL)
+			lf_entity_manager_draw(lf_session_get_entities(game->session),
+			                       lf_session_get_assets(game->session), eye);
+		if (lf_session_get_loot(game->session) != NULL)
+			lf_loot_system_draw(lf_session_get_loot(game->session),
+			                    lf_session_get_assets(game->session), eye);
 		/* M6: the people of the space (U6.3) */
-		if (lf_session_get_npcs(self->game->session) != NULL)
-			lf_npc_manager_draw(lf_session_get_npcs(self->game->session),
-			                    lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_npcs(game->session) != NULL)
+			lf_npc_manager_draw(lf_session_get_npcs(game->session),
+			                    lf_session_get_assets(game->session), eye);
 		/* M5: missiles, trails, impacts (U5.3) */
-		if (lf_session_get_spell_cast(self->game->session) != NULL)
-			lf_spell_cast_draw(lf_session_get_spell_cast(self->game->session),
-			                   lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_spell_cast(game->session) != NULL)
+			lf_spell_cast_draw(lf_session_get_spell_cast(game->session),
+			                   lf_session_get_assets(game->session), eye);
 		lf_perf_end(LF_PERF_ACTORS);
-		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
+		lf_lighting_end_draw(lf_session_get_lighting(game->session));
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
-		lf_game_draw_world_m7(self->game, eye);
+		lf_game_draw_world_m7(game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light */
-		lf_game_draw_world_m8(self->game, eye);
+		lf_game_draw_world_m8(game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
-		lf_game_draw_world_look(self->game, eye);
+		lf_game_draw_world_look(game, eye);
 		/* M10 (U10.3): the horses and wagons outside */
-		if (lf_steeds_get_for_session(self->game->session) != NULL)
-			lf_steeds_draw(lf_steeds_get_for_session(self->game->session),
-			               lf_session_get_assets(self->game->session), eye,
-			               lf_session_get_fixed_dt(self->game->session) > 0.0 ?
-			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
+		if (lf_steeds_get_for_session(game->session) != NULL)
+			lf_steeds_draw(lf_steeds_get_for_session(game->session),
+			               lf_session_get_assets(game->session), eye,
+			               game->vr_eye_pass ? 0.0 :
+			               lf_session_get_fixed_dt(game->session) > 0.0 ?
+			               lf_session_get_fixed_dt(game->session) : 1.0 / 60.0);
 	}
-	lf_scene_draw(self->game->scene, eye);
-	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
+	lf_scene_draw(game->scene, eye);
+	if (!game->vr_eye_pass)
+		lf_hook_bus_emit_simple(game->hooks, LF_HOOK_POST_DRAW);
 }
 
 /* the world moves in the window's pre_update; nothing per state */
@@ -1167,6 +1193,9 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 
 	/* the front end's menus want the pointer */
 	set_capture(self, !lf_game_front_end_active(self->game));
+
+	/* M14 (U14.7): video.vr / --vr: the headset binds to this context */
+	lf_game_setup_vr(self->game);
 }
 
 static void
@@ -1180,6 +1209,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		g_clear_pointer(&self->game->features, g_ptr_array_unref);
 	}
 	/* GPU data goes while the window (and its context) still exists */
+	lf_game_shutdown_vr(self->game);
 	g_clear_object(&self->game->retro_target);
 	g_clear_object(&self->game->colour_grade);
 	if (self->game->overworld != NULL)
@@ -1470,6 +1500,9 @@ lf_game_window_pre_update_body(
 	if (lf_game_front_end_active(game)) {
 		lf_input_poll(game->input);
 		lf_game_route_ui_input(game);
+		/* M14 (U14.7): the controller points at the menus' panel */
+		lf_game_vr_frame(game, delta);
+		lf_game_vr_actions(game);
 		/* M8 (U8.6): screenshots of the menus too; console lines run */
 		lf_game_frontend_actions(game);
 		lf_game_frontend_update_menus(game, delta);
@@ -1993,6 +2026,22 @@ lf_game_window_draw_world(LrgGame3DTemplate *self)
 	(void)self;
 }
 
+/*
+ * lf_game_window_post_draw:
+ * The desktop frame (the 3D template ends the camera and draws the UI),
+ * then M14 (U14.7): the headset's frame, both eyes and the panel.
+ */
+static void
+lf_game_window_post_draw(LrgGameTemplate *template)
+{
+	gint width;
+	gint height;
+
+	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->post_draw(template);
+	lrg_game_template_get_window_size(template, &width, &height);
+	lf_game_vr_render(LF_GAME_WINDOW(template)->game, width, height);
+}
+
 static void
 lf_game_window_class_init(LfGameWindowClass *klass)
 {
@@ -2007,6 +2056,7 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->shutdown = lf_game_window_shutdown;
 	template_class->pre_update = lf_game_window_pre_update;
 	template_class->pre_draw = lf_game_window_pre_draw;
+	template_class->post_draw = lf_game_window_post_draw;
 	template_class->create_initial_state = lf_game_window_create_initial_state;
 	template_class->on_focus_lost = lf_game_window_on_focus_lost;
 	t3d_class->draw_world = lf_game_window_draw_world;
@@ -2040,6 +2090,9 @@ lf_game_dispose(GObject *object)
 		self->sync_hook_id = 0;
 	}
 	g_clear_object(&self->window);
+	/* M14 (U14.7) */
+	g_clear_object(&self->vr);
+	g_clear_error(&self->vr_error);
 	if (self->front_end != NULL) {
 		g_clear_signal_handler(&self->game_started_id, self->front_end);
 		g_clear_signal_handler(&self->stage_changed_id, self->front_end);
@@ -2313,6 +2366,12 @@ lf_game_run(
 	argv[1] = NULL;
 	status = lrg_game_template_run(LRG_GAME_TEMPLATE(self->window), 1, argv);
 
+	/* M14 (U14.7): --vr without a runtime or headset (main exits 9) */
+	if (self->vr_error != NULL) {
+		g_propagate_error(error, g_steal_pointer(&self->vr_error));
+		return FALSE;
+	}
+
 	if (self->upload_error != NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
 		            "uploading the scene failed: %s", self->upload_error);
@@ -2524,4 +2583,29 @@ lf_game_get_addon_host(LfGame *self)
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
 	return self->addons;
+}
+
+/* --- M14 (U14.7): the headset --- */
+
+void
+lf_game_set_vr(
+	LfGame *self,
+	LfVr   *vr
+){
+	g_return_if_fail(LF_IS_GAME(self));
+	g_return_if_fail(vr == NULL || LF_IS_VR(vr));
+
+	if (self->vr == vr)
+		return;
+	if (self->vr != NULL)
+		lf_vr_stop(self->vr);
+	g_set_object(&self->vr, vr);
+}
+
+LfVr *
+lf_game_get_vr(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return self->vr;
 }

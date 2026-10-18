@@ -1277,6 +1277,8 @@ resolve_hit(LfMelee *self)
 			memset(&flight, 0, sizeof(flight));
 			memcpy(flight.position, eye, sizeof(flight.position));
 			memcpy(flight.direction, forward, sizeof(flight.direction));
+			/* M14 (U14.7): a VR controller aims the arrow */
+			(void)lf_session_get_aim_ray(self->session, flight.position, flight.direction);
 			flight.tick = self->tick;
 			flight.bow = self->swing_weapon != NULL ? (LfItem *)g_object_ref(self->swing_weapon) : NULL;
 			g_array_append_val(self->arrows, flight);

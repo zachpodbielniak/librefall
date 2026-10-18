@@ -88,6 +88,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.retro-mode= | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =video.render-scale= | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution and scale it up smoothly; the HUD and windows stay sharp; =video.retro-mode= wins when it is on (M8; [[file:../frontend/graphics.org][frontend/graphics.org]]) |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
+| =video.vr= | =false= | boolean | Play in a VR headset through OpenXR (=--vr=): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the =vr= options below tune it (M14; [[file:../vr/00_index.org][vr/]]) |
 
 ** =camera=
 
@@ -438,6 +439,25 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 |-----+---------+--------+---------|
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+
+** =vr=
+
+Playing in a headset (M14, [[file:../vr/00_index.org][vr/]]): inert unless =video.vr= is on (=--vr=).  Changes in a running game apply at once, except =vr.resolution-scale=.  The controller map is in [[file:controls.org][controls.org]].
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =vr.turn= | =snap= | snap, smooth | How the main hand's stick turns you: snap (by =vr.snap-angle=, once per push; the comfortable one) or smooth (at =vr.turn-speed=) |
+| =vr.snap-angle= | =45= | 15 .. 90 | Degrees one snap turn turns you |
+| =vr.turn-speed= | =120= | 10 .. 360 | Smooth turning at full stick, degrees per second |
+| =vr.vignette= | =true= | boolean | Darken the edges of the view while you move or turn by stick (and blink on a snap turn): eases motion sickness |
+| =vr.vignette-strength= | =0.6= | 0 .. 1 | How far the comfort vignette closes at full speed |
+| =vr.seated= | =false= | boolean | Seated play: your view stays at standing height whatever your head's height (a real crouch does not crouch); standing, a real crouch lowers the view |
+| =vr.height= | =0= | -1 .. 1 | Metres added to the eye height the headset is calibrated to (the main stick's click recalibrates): negative for a shorter view |
+| =vr.resolution-scale= | =1= | 0.5 .. 2 | Each eye's image size relative to the runtime's recommendation (sharper text above 1, faster below); read when the headset starts |
+| =vr.ui-distance= | =1.4= | 0.5 .. 4 | How far ahead (metres) the panel with the windows and the HUD stands |
+| =vr.ui-width= | =1.6= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
+| =vr.swing-speed= | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
+| =vr.main-hand= | =right= | right, left | The hand that aims, swings, activates and turns; the other moves and casts |
 
 ** =input=
 

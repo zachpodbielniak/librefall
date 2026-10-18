@@ -1,0 +1,38 @@
+#+title: The VR rig
+#+description: LfVrRig: the headset's tracking space mapped onto the world, recentring, height calibration, seated and standing play, the eyes' views
+#+authors: Zach Podbielniak
+#+categories: librefall vr m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+=src/vr/lf-vr-rig.h= (=LfVrRig=, final) is pure math: it maps poses in the runtime's tracking space (metres, Y up, -Z ahead, column-major matrices as =LrgVRService= reports them) into engine space (one unit is about a metre, =LF_WORLD_SCALE=).
+
+* The mapping
+
+For a tracking point p and rotation R:
+
+#+begin_example
+world(p).xz = anchor.xz + Ry(phi) * (p.xz - centre.xz)
+world(p).y  = anchor.y  + (p.y - centre.y) + vr.height
+world(R)    = Ry(phi) * R
+phi         = body yaw + 180 degrees - head heading at the recentre
+#+end_example
+
+- The *anchor* is the camera rig's first-person eye (=lf_vr_rig_set_anchor()=, every frame): where the player's eyes are in the game, crouch and head bob included.  The motor moves the anchor; real walking in the room moves the head away from it by as much (room scale is drawn, it does not move the body through walls).
+- The *body yaw* (=lf_vr_rig_set_body_yaw()=, the =LfCameraRig= convention: 0 = +Z, 90 = +X) is the heading the recentred head faces.  Only comfort turning changes it (=lf_vr_rig_turn()=, [[file:input.org][input.org]]); looking around never does.  The camera's look is the head's (=lf_vr_rig_get_head()=), so head yaw and body yaw are decoupled.
+- *Recentring*: the first tracked head pose after =lf_vr_rig_new()= or =lf_vr_rig_recenter()= (the main hand's stick click) takes its heading as the body's forward and its floor point as the point under the anchor.  An identity pose (what a runtime reports before it tracks) is ignored.
+
+* Height
+
+The recentre also calibrates the height (=lrg_vr_comfort_calibrate_height()=): the tracked head height maps to =LF_VR_REFERENCE_EYE_HEIGHT= (1.7 m, the camera rig's eye height), so the calibrated head sits exactly on the anchor.  The OpenXR service tracks in the =LOCAL= space, whose origin is the head at the start, so a calibration is always needed.
+
+- *Standing* (=vr.seated: false=): centre.y is the reference height less the calibration's adjustment, so a real crouch lowers the view by as much as the head went down.
+- *Seated* (=vr.seated: true=): centre.y follows the head every frame, so the view stays at the anchor's height whatever the seated head does (the game's own crouch still crouches); the comfort state asks for the calibration until it ran.
+- =vr.height= (=lf_vr_rig_set_height_offset()=) adds to every height: a taller or shorter view than the calibration gives.
+
+* The eyes
+
+The runtime reports each eye's pose (the head's pose times the eye's offset of half the IPD along the head's X axis) and projection in =lrg_vr_service_begin_view()=.  =lf_vr_rig_get_view(rig, eye_pose, view, eye)= maps the eye's pose into the world and inverts it (a rigid inverse) into the view matrix, and gives the eye's engine position, which billboards, culling and the lights face.  The projection is the runtime's, unchanged (an asymmetric frustum per eye).
+
+=lf_vr_rig_pose_ray()= gives a controller's position and its -Z axis as a ray; =lf_vr_rig_get_head_axes()= the head's right, up and forward in the world (the swings' frame).

@@ -343,6 +343,44 @@ lf_session_get_player_ray(
 );
 
 /**
+ * lf_session_set_aim_ray:
+ * @self: an #LfSession
+ * @origin: (array fixed-size=3) (nullable): the aim's origin, engine
+ *   space, %NULL to aim along the look again
+ * @direction: (array fixed-size=3) (nullable): its direction (normalized
+ *   here)
+ *
+ * M14 (U14.7): aims with something other than the eyes (a VR
+ * controller).  While set, lf_session_get_player_ray() returns this ray,
+ * so activation, the HUD's tooltips, spells and bows aim along it; melee
+ * reach and the look itself stay the head's.  A zero or non-finite
+ * direction clears it.
+ */
+void
+lf_session_set_aim_ray(
+	LfSession    *self,
+	const gfloat *origin,
+	const gfloat *direction
+);
+
+/**
+ * lf_session_get_aim_ray:
+ * @self: an #LfSession
+ * @origin: (out caller-allocates) (optional) (array fixed-size=3): the aim
+ *   ray's origin
+ * @direction: (out caller-allocates) (optional) (array fixed-size=3): its
+ *   unit direction
+ *
+ * Returns: %TRUE while lf_session_set_aim_ray() holds a ray
+ */
+gboolean
+lf_session_get_aim_ray(
+	LfSession *self,
+	gfloat    *origin,
+	gfloat    *direction
+);
+
+/**
  * lf_session_activate:
  * @self: an #LfSession
  * @out_result: (out caller-allocates) (optional): what happened

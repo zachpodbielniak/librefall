@@ -697,3 +697,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
+
+* =src/vr/=
+
+| Header | Documented in |
+|--------+---------------|
+| =vr/lf-vr.h= | [[file:../vr/session.org][vr/session.org]] |
+| =vr/lf-vr-rig.h= | [[file:../vr/rig.org][vr/rig.org]] |
+| =vr/lf-vr-gesture.h= | [[file:../vr/input.org][vr/input.org]] |
+| =vr/lf-vr-panel.h= | [[file:../vr/ui.org][vr/ui.org]] |

@@ -115,6 +115,13 @@ struct _LfGame {
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
 	gchar          *screenshot_error;  /* why the last capture failed, or NULL */
+
+	/* M14 (U14.7), lf-game-vr.c: the headset (video.vr / --vr) */
+	LfVr             *vr;              /* owned, nullable */
+	GError           *vr_error;        /* why it did not start, or NULL */
+	LfVrFrame         vr_frame;        /* this frame's headset input */
+	GrlRenderTexture *vr_ui_target;    /* the panel's texture, nullable */
+	gboolean          vr_eye_pass;     /* drawing an eye, not the desktop */
 };
 
 struct _LfGameWindow {
@@ -461,6 +468,50 @@ lf_game_draw_ui_travel(
 	gint    width,
 	gint    height
 );
+
+/*
+ * M14 (U14.7), lf-game-vr.c: the headset.  lf_game_draw_world_scene()
+ * is the world pass of the world state (lf-game.c), drawn once per eye.
+ * lf_game_setup_vr() starts the headset in post_startup (a failure
+ * quits the window and lf_game_run() returns the error);
+ * lf_game_vr_frame() reads it before the session's input (and turns the
+ * camera to the head); lf_game_vr_motor_input() adds its movement stick;
+ * lf_game_vr_render() draws both eyes and the panel after the desktop
+ * frame; lf_game_shutdown_vr() stops it while the context exists.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_scene(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_setup_vr(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_vr_frame(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_vr_motor_input(
+	LfGame       *game,
+	LfMotorInput *input
+);
+
+G_GNUC_INTERNAL void
+lf_game_vr_actions(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_vr_render(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_vr(LfGame *game);
 
 G_END_DECLS
 

@@ -38,6 +38,8 @@ video:
   dungeon-textures: classic
   # Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) [0.25 .. 1]
   render-scale: 1
+  # Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the vr.* options tune it
+  vr: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -474,6 +476,32 @@ morrowind:
   path: null
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
+
+vr:
+  # How the main hand's stick turns you: snap (by vr.snap-angle, once per push; the comfortable one) or smooth (at vr.turn-speed) [smooth, snap]
+  turn: snap
+  # Degrees one snap turn turns you [15 .. 90]
+  snap-angle: 45
+  # Smooth turning at full stick, degrees per second [10 .. 360]
+  turn-speed: 120
+  # Darken the edges of the view while you move or turn by stick (and blink on a snap turn): eases motion sickness
+  vignette: true
+  # How far the comfort vignette closes at full speed (0 .. 1) [0 .. 1]
+  vignette-strength: 0.59999999999999998
+  # Seated play: your view stays at standing height whatever your head's height (a real crouch does not crouch); standing, a real crouch lowers the view
+  seated: false
+  # Metres added to the eye height the headset is calibrated to (the main stick's click recalibrates): negative for a shorter view [-1 .. 1]
+  height: 0
+  # Each eye's image size relative to the runtime's recommendation (sharper text above 1, faster below); read when the headset starts [0.5 .. 2]
+  resolution-scale: 1
+  # How far ahead (metres) the panel with the windows and the HUD stands [0.5 .. 4]
+  ui-distance: 1.3999999999999999
+  # The panel's width in metres (its height follows the window's shape) [0.4 .. 4]
+  ui-width: 1.6000000000000001
+  # How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike [0.5 .. 10]
+  swing-speed: 2
+  # The hand that aims, swings, activates and turns (right or left); the other moves and casts [left, right]
+  main-hand: right
 
 # Input bindings: action: key or [keys]
 input:
