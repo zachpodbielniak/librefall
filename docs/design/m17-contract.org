@@ -1,0 +1,55 @@
+#+title: M17 contract: online, shared world and bots
+#+description: Units, ordering, shared rules and the save conversion contract of milestone 17 (v0.11.0): server-run rooms and the shared world, bot brains on the player-scripting API, server bots, integration; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m17
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M17 is the second online milestone of the [[file:../roadmap.org][roadmap]] ("Online", the table row M17 =v0.11.0=): the shared world and bots.  It ends at =v0.11.0= when every item of that row is reachable, documented and covered by tests, server state converts like saves do, and the exit checks pass: the units' play scripts (=tests/play/m17-*.lua=), the server's headless room tests, and every target of the integration.
+
+M17 builds on M16 (=v0.10.0=: the wire, presence and groups, =librefall-server= on =LrgMmo*=) for everything online.  The bot brains (U17.2) do not: they run offline in a single-player session and are what U17.3 attaches to the server's bodies.
+
+* How M17 runs
+
+As [[file:m8-contract.org][M8's "How M8 runs"]], with the parallel worktrees of [[file:m11-contract.org][M11]]: each unit works in its own worktree (=trees/m17-<unit>= on =feat/m17-<unit>=, from master), builds against the main checkout's libregnum read-only unless it changes libregnum (then its own =trees/m17-<unit>-lrg= branch), and touches the shared files (=src/lf-enums.h= hook points and window kinds, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= command table, the docs indexes) minimally, appending at the end of each list so the integration can merge.
+
+- Options default to Daggerfall's behaviour: a plain run stays the base game and needs no server; each feature group has its option group (=bots.*=, the server's =online.*=) off by default.
+- Rule changes go through U8.7's formula hooks wherever one exists; a unit adds a hook point (append-only) only where a mod needs one.
+- Each unit commits on its branch (Conventional Commits, no attribution), does not bump =config.mk=, tag or push; U17.4 merges in the order below, bumps =VERSION_MINOR= to 11 (=0.11.0=) in the last merge, tags =v0.11.0= and pushes with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+- A unit verifies fast: =make=, its own test binaries, the few existing ones it touches, =tests/test-m7-docs=, =make gir= for public headers, its window or play script once.  U17.4 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+- Units that need M16's server and transport (U17.1, U17.3) start from master once M16's integration merged =feat/m16-server=; until then they work against its declared headers.  U17.2 needs none of it.
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]): a change of a saved layout raises that section's =LF_SAVE_VERSION_*= (or =LF_SAVE_FORMAT_VERSION=) and registers its step in =src/save/lf-save-migrations.c= in the same commit, with a hand-written old-layout fixture under =tests/fixtures/saves/= and a test that loads it field by field.  New sections start at version 1.  Never lose player data.
+
+For M17 in particular: *server state follows the same contract*.  Realm characters on =LrgMmoStore=, cloud saves, dungeon memory, mail and renown are =LrgSaveDocument= sections with their own versions, converted on read by =LrgSaveMigrator= exactly like a save file (document steps, then section steps, atomically on a copy; a gap or a failing step refuses the record and changes nothing).  A cloud save is a save document; a realm character loaded by a newer server is converted, never dropped.  Fixtures of server records live under =tests/fixtures/server/= with the same rules as save fixtures.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U17.1 | =m17-world= | The shared world on the server: server-run rooms (foes, doors, loot, dungeon memory and respawn), shared sky and event clocks, online waits (rest and travel with others in the room), online death and signed receipts, cloud saves, realm characters on =LrgMmoStore=, renown, inspect cards, mail |
+| U17.2 | =m17-bots= | Bot brains on the player-scripting API: the actor action layer (=LfActor=: the player, companion bodies, later server bodies), roles (tank, healer, damage), difficulty (reaction, aim, decisions), personality (aggressive, cautious, loot-greedy, chatty), behaviours (follow, assist, fight, loot by rules, rest, flee, return to town), the abstract party model and the offline companions (=bots.companions=), deterministic and on a per-frame budget, =lf.bots=; offline-capable |
+| U17.3 | =m17-server-bots= | Server bots: U17.2's brains on the server's player entities (an =LfActor= implementation of the server's bodies, the server's parties as =LfBotParty=), filling parties, dungeons and empty realms, leaving when humans come; load tests of a realm |
+| U17.4 | master | Integration: merges U17.1 .. U17.3 in this order, resolves the shared lists, the exit scripts, every target, the roadmap and dfo-gap status, =v0.11.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+** U17.2 bot brains
+
+- No libregnum change; nothing needs the M16 server or transport (offline in a single-player session).
+- Types (=src/bots/=, [[file:../bots/bots.org][bots/bots.org]]): =LfActor= (GInterface, the controller target: =get_name=, =get_entity=, =get_session=, =move_to=, =engage=, =get_engaged=, =tick=, =take=, =say=, =closes_in=; shared =lf_actor_get_position()=, =_is_alive()=, =_get_health_fraction()=, =_taunt()=, =_get_heal_cost()=, =_cast_heal()=, =_find_healing_potion()=, =_drink_potion()=, =LF_ACTOR_HEAL_RANGE=); =LfPlayerActor= (final: the session's player through =LfAgent='s walker and the player's melee, =lf_player_actor_get_swings()=); =LfBodyActor= (final: an =LfEnemy= class body on a commanded AI, =_get_body()=, =_set_body()=, =_release()=); =LfBotParty= (GInterface: leader, members, focus, =lf_bot_party_has_entity()=) and =LfBotLocalParty= (final: the offline party); =LfBot= (final brain; signals =behaviour-changed=, =chat=); =LfBots= (final, object data of the session: companions, the player's brain, the budget, the section, =/companion=).  Enums (=G_DEFINE_ENUM_TYPE= in =lf-bot.c=): =LfBotRole= (=tank=, =healer=, =damage=), =LfBotDifficulty= (=easy=, =normal=, =hard=, =expert=), =LfBotPersonality= (flags: =aggressive=, =cautious=, =loot-greedy=, =chatty=), =LfBotCommand= (=follow=, =assist=, =hold=, =attack=, =rest=, =return=), =LfBotBehaviour= (=idle=, =follow=, =fight=, =heal=, =loot=, =rest=, =flee=, =return=, =dead=), =LfBotLootRule= (=none=, =gold=, =valuables=, =all=), =LfBotChatReason=; the plain struct =LfBotSkill= and =lf_bot_difficulty_get_skill()=.
+- Changed (shared code): =LfEnemyAi= gains a commanded mode (=lf_enemy_ai_set_commanded()= / =_is_commanded()=: no =GetTargets=, allies ignore their own side's blows; =lf_enemy_ai_command_move()= / =_get_command_point()=: a pursuit-like walk to a point; =lf_enemy_ai_set_aim_error()= / =_get_aim_error()=: a share of melee hits miss), and =may_target()= now lets a hostile enemy always fight the player's allies (the documented rule; before, only with =enhancements.enemy-infighting=).  =LfEntity= gains =lf_entity_set_saved()= / =_get_saved()=; =LfEntityManager='s space records skip unsaved entities ([[file:../entity/ai.org][entity/ai.org]]).
+- No friendly fire inside the party: =LfBots= zeroes the =damage= amount (a very late handler) when one member's blow hits another member's body (a player swing that catches a companion in front).
+- Hooks (append-only after =arrow-landed=): =bot-chat= (consumable: =bot=, =name=, =reason=, =line=).
+- Options (new section =bots=, all off or neutral): =bots.enabled= (false), =bots.companions= (false), =bots.max-companions= (3), =bots.difficulty= (=normal=), =bots.thinks-per-frame= (8), =bots.chat= (true).  No actions, no key bindings, no CLI flags; the slash command =/companion= (list, recruit, dismiss, follow, assist, hold, attack, rest, return).
+- Saved: new section =bots= at version 1 (=LF_SAVE_VERSION_BOTS=: =next-id= and the companions); no other layout changed (the companion bodies never enter the =entities= section).  New section, so no old-layout fixture; =tests/test-bots.c= covers the round trip, broken records, a section that is no dictionary, a real save and load, a save without the section and a new game.
+- Script functions =lf.bots.*= (=src/scripting/lf-script-api-bots.c=): =spawn=, =attach_player=, =remove=, =clear=, =list=, =count=, =role=, =difficulty=, =personality=, =loot_rule=, =command=, =behaviour=, =target=, =entity=, =name=, =kills=, =heals=, =taunts=, =looted=, =lines=, =say=, =update_us=, =thinks=.
+- Tests: =tests/test-bots.c= (16 cases; see [[file:../bots/bots.org][bots/bots.org]], "Tests"), =tests/play/m17-bots.lua= (run once, passes: in the real Privateer's Hold a hard tank and healer plus the player's own expert damage brain kill two thieves in 889 ticks (tank: 1 kill, 5 taunts; healer: 2 heals; player: 2 kills), then the player walks out and both companions come along with new bodies outside; 2066 ticks).  Docs: [[file:../bots/bots.org][bots/bots.org]], the scripting API, the hook reference, the header map, save conversion, entity AI, the manual's options and playing pages.
+- Left: in the play run the companions looted nothing (the thieves' bodies held nothing the default =valuables= rule takes); looting is covered by the GTest.  No line of sight in the brain's perception; the player actor fights in melee only and does not use the rest system; companions' gear is fixed (no trading or equipping) and they heal only with the brain's heal spell; the delve companion of U12.5 is not on master (the actor and party interfaces are what it would plug into); server bots and the server's =LfActor= are U17.3.
