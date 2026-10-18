@@ -634,12 +634,16 @@ lf_atmosphere_paint_weather(
 GVariant *
 lf_atmosphere_save_state(LfAtmosphere *self)
 {
+	g_autoptr(GVariant) field = NULL;
 	GVariantBuilder b;
 
 	g_return_val_if_fail(LF_IS_ATMOSPHERE(self), NULL);
 
+	/* the field's state is (transfer full) and not floating: the builder
+	 * takes its own reference */
+	field = lrg_weather_field_save_state(self->field);
 	g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
-	g_variant_builder_add(&b, "{sv}", "field", lrg_weather_field_save_state(self->field));
+	g_variant_builder_add(&b, "{sv}", "field", field);
 	g_variant_builder_add(&b, "{sv}", "snow", g_variant_new_double(lrg_snow_cover_get_level(self->snow)));
 	g_variant_builder_add(&b, "{sv}", "spun-up", g_variant_new_boolean(self->spun_up));
 	return g_variant_ref_sink(g_variant_builder_end(&b));
@@ -823,10 +827,18 @@ on_post_update(
 	/* --- the fronts --- */
 	weather = lf_session_get_weather(session);
 	if (fronts) {
+		guint steps;
+		gboolean new_day;
+
 		if (!self->spun_up)
 			lf_atmosphere_spin_up(self, day);
-		if (lf_atmosphere_advance(self, elapsed, day - (gint64)(elapsed / DAY_SECONDS)) > 0 &&
-		    weather != NULL)
+		steps = lf_atmosphere_advance(self, elapsed, day - (gint64)(elapsed / DAY_SECONDS));
+		/* today's wind blows now: an advance of whole days (a rest, a
+		 * journey, a raised clock) ends on the last day it stepped */
+		new_day = self->field_day != day;
+		if (new_day)
+			apply_wind(self, day);
+		if ((steps > 0 || new_day) && weather != NULL)
 			lf_weather_refresh_slots(weather, lf_world_time_get_season(clock));
 	}
 

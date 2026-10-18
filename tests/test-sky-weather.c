@@ -287,7 +287,10 @@ test_state(void)
 	g_assert_false(lf_atmosphere_restore_state(b, bad, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
-	g_assert_false(lf_atmosphere_restore_state(b, g_variant_new_boolean(TRUE), &error));
+	g_clear_pointer(&bad, g_variant_unref);
+	/* not a dictionary (sunk: restore_state takes no ownership) */
+	bad = g_variant_ref_sink(g_variant_new_boolean(TRUE));
+	g_assert_false(lf_atmosphere_restore_state(b, bad, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 }
 
@@ -517,6 +520,10 @@ game_open(
 	             "start-cell-x", LF_TS_EMPTY_X, "start-cell-y", LF_TS_EMPTY_Y,
 	             "weather-fronts", fronts, "weather-snow-cover", fronts, "weather-wind", fronts,
 	             "video-sky-bodies", fronts, "video-sky-time-lapse", fronts, NULL);
+	/* a fixed seed (the tests ran on a clock seed): 117 starts the clock
+	 * where the two days raised in /sky-weather/session/fronts end on a
+	 * whole day, the case where the fronts' wind once lagged a day */
+	g_object_set(t->world.config, "debug-seed", 117, NULL);
 	t->session = lf_ts_world_new_session(&t->world);
 	options = lf_new_game_options_new_from_config(t->world.config);
 	g_assert_true(lf_new_game_start(t->session, options, &error));
