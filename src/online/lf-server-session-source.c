@@ -7,7 +7,8 @@
  * M17 unit U17.1.  For each room the source's session enters the space
  * through lf_world_restore_state() (the same transitions a saved game
  * uses) and reads it back as a plan; the session is the source's alone,
- * so the plans are as deterministic as the session's seed.
+ * so the plans are as deterministic as the session's seed.  Object ids
+ * are Daggerfall's load ids folded to 32 bits (take_id()).
  */
 
 #include "librefall.h"
@@ -61,13 +62,16 @@ plan_items(LfItemCollection *items)
 }
 
 /*
- * a load id the plan can name (32 bits, not used by another object).  The
- * scene's ids of an ordinary space fit; those of a custom dungeon (M19,
- * U19.4: a super dungeon's wing) are 64-bit hashes of the block and the
- * marker, which are folded into 32 bits (the two halves xored) and moved
- * on to the next free number: every machine folds the same ids the same
- * way, and the realm names an object by its plan id, never by the
- * client's load id.
+ * take_id:
+ * The plan's 32-bit id of an object.  Daggerfall's load ids are 64-bit
+ * (block, record and object packed together): a small one is used as it
+ * is; a larger one is folded (its high half into its low half) and, when
+ * that collides with an id already taken, the next free one is used.
+ * The objects are walked in the scene's order, so a space plans the same
+ * ids every time.  Clients never name objects by these ids: they match
+ * the realm's doors by position and stand puppets for its foes.  M19
+ * (U19.4): a custom dungeon's (a super dungeon wing's) ids are 64-bit
+ * hashes of the block and the marker and are folded the same way.
  */
 static gboolean
 take_id(
@@ -76,23 +80,13 @@ take_id(
 	guint32    *out
 ){
 	guint32 id;
-	guint tries;
 
 	if (load_id == 0)
 		return FALSE;
-	if (load_id <= G_MAXUINT32) {
-		if (g_hash_table_contains(ids, GUINT_TO_POINTER((guint32)load_id)))
-			return FALSE;
-		id = (guint32)load_id;
-	} else {
-		id = (guint32)((load_id ^ (load_id >> 32)) & 0xffffffffu);
-		for (tries = 0; tries < 4096; tries++, id++) {
-			if (id != 0 && !g_hash_table_contains(ids, GUINT_TO_POINTER(id)))
-				break;
-		}
-		if (tries >= 4096)
-			return FALSE;
-	}
+	id = load_id <= G_MAXUINT32 ? (guint32)load_id
+	                            : (guint32)(load_id ^ (load_id >> 32));
+	while (id == 0 || g_hash_table_contains(ids, GUINT_TO_POINTER(id)))
+		id++;
 	g_hash_table_add(ids, GUINT_TO_POINTER(id));
 	*out = id;
 	return TRUE;
@@ -185,6 +179,10 @@ lf_server_session_source_plan_session(LfSession *session)
 		g_variant_dict_insert(&door, "id", "u", id);
 		add_position(&door, at);
 		g_variant_dict_insert(&door, "open", "b", lf_scene_object_get_open(object));
+		/* the door's classic lock level: picks and bashes are the server's */
+		g_variant_dict_insert(&door, "lock", "u",
+		                      (guint32)(actions != NULL
+		                                ? MAX(lf_action_system_get_door_lock(actions, object), 0) : 0));
 		g_variant_dict_insert(&door, "locked", "b",
 		                      actions != NULL && lf_action_system_get_door_lock(actions, object) > 0);
 		g_variant_builder_add_value(&doors, g_variant_dict_end(&door));
@@ -414,7 +412,9 @@ lf_server_session_source_new_for_arena2(
 	}
 	/* the smallest world: the server reads spaces, it never draws them */
 	config = lf_config_new();
-	g_object_set(config, "world-view-distance", 1, NULL);
+	/* it never saves: an autosave would land in the server user's data */
+	g_object_set(config, "world-view-distance", 1, "saves-autosave", FALSE,
+	             "saves-autosave-on-transition", FALSE, NULL);
 	hooks = lf_hook_bus_new();
 	vfs = lf_vfs_new(arena2);
 	session = lf_session_new(config, hooks, vfs, error);

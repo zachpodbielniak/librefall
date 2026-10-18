@@ -37,12 +37,12 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 
 New record kinds at format 3 ([[file:world.org][world.org]]), read and written with =lf_server_store_load_record()= / =lf_server_store_save_record()= (sections by name, each at its current version; a section the kind does not have is refused).
 
-- =character= v3 (M19 U19.4): v2 and =content= (a{sv}), the big content's ledger ([[file:../bigcontent/sigils.org][bigcontent/sigils.org]]: =sigils= a{su}, =attuned= as, =earned= u, =nodes= as, =lockouts= a{st} in realm clock seconds, =clears= a{su}).
-- =character= v2: =name= (s), =class= (s), =level= (u), =health= (u), =max-health= (u), =gold= (u), =attributes= (ay, eight), =renown= (i), =kills= (u), =deaths= (u), =imported= (b), =created= (x), =equipped= (at, worn realm item ids), =history= (a(stxsay), the last 32 receipts).  v1 (the development layout) lacks =renown= and =equipped=.
+- =character= v4 (M19 U19.4): v3 and =content= (a{sv}), the big content's ledger ([[file:../bigcontent/sigils.org][bigcontent/sigils.org]]: =sigils= a{su}, =attuned= as, =earned= u, =nodes= as, =lockouts= a{st} in realm clock seconds, =clears= a{su}).
+- =character= v3 (M17 U17.1): =name= (s), =class= (s), =level= (u), =health= (u), =max-health= (u), =gold= (u), =attributes= (ay, eight), =skills= (ay, the 35 =LfSkill= values), =renown= (i), =kills= (u), =deaths= (u), =imported= (b), =created= (x), =equipped= (at, worn realm item ids), =history= (a(stxsay), the last 32 receipts).  v1 (the development layout) lacks =renown= and =equipped=; v2 lacks =skills=.
 - =inventory= v1: =items= (a(tsyuay): realm id, name, =LfItemTier=, value, item state).
 - =mailbox= v1: =next-id= (t), =mails= (aa{sv}: =id= t, =from= s (account), =from-name= s, =subject= s, =text= s, =gold= u, =sent= x, =deliver= x, =items= a(tsyuay)).
-- =memory= v1: =key= (s), =saved= (x), =expires= (x), =foes= (a(ubuxua(tsyuay)): id, alive, health, respawn time, gold, body items), =doors= (a(ub): id, open), =containers= (a(uua(tsyuay)): id, gold, items).
-- =clock= v1: =seconds= (t, world seconds), =scale= (d).  =receipts= v1: =serial= (t, the last receipt serial), =next-item= (t, the next realm item id).
+- =memory= v2: =key= (s), =saved= (x), =expires= (x), =foes= (a(ubuxua(tsyuay)): id, alive, health, respawn time, gold, body items), =doors= (a(ubu): id, open, lock level; =LF_SERVER_MEMORY_PLAN_LOCK= (0xffffffff) for "the plan's"), =containers= (a(uua(tsyuay)): id, gold, items).  v1's doors were =a(ub)=.
+- =clock= v2: =seconds= (t, world seconds), =scale= (d), =weather-day= (x, the classic day the weather belongs to, -1 none), =weather= (ay, the six climate weathers, empty with no day).  v1 had no weather.  =receipts= v1: =serial= (t, the last receipt serial), =next-item= (t, the next realm item id).
 - =cloud= v1: =slots= (aa{sv}, at most =cloud-slots=): =slot= (s, a save slot name), =saved= (x, Unix seconds it was stored), =character= (s), =format= (u, the save's =LF_SAVE_FORMAT_VERSION=), =data= (ay, the whole save file, zlib).  The save inside is a save document of the game: it is converted by the game's own steps (=lf_save_upgrade_directory()= on a private copy, [[file:../save/conversion.org][save/conversion.org]]) when it is stored and every time it is fetched, and written back converted, so a save stored by an older server arrives in the current format; one that cannot be converted is refused and kept as it is.  Fixture: =v3/cloud-v1-wren.gvariant= (its slot's data is filled with the compressed =tests/fixtures/saves/v1/wren.yaml= by the test).
 
 ** Earlier formats
@@ -67,8 +67,11 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | account 2 -> 3 | document | adds =settings= v1 {} |
 | =profile= 1 -> 2 | section | =zone= becomes =space= (dropped when it is no longer a valid room key: never guessed), =x=, =y=, =z= one =position= |
 | =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
-| =character= 2 -> 3 | section | adds =content= (the empty big content ledger: M19 U19.4; fixture =v3/character-v2-brann.gvariant=, two steps from =v3/character-v1-tamsin.gvariant=) |
 | =character= 1 -> 2 | section | adds =renown= (kills - 5 * deaths, at least 0) and =equipped= [] (U17.1; fixture =v3/character-v1-tamsin.gvariant=) |
+| =character= 2 -> 3 | section | adds =skills=, each =LF_SERVER_CHARACTER_DEFAULT_SKILL= (10) (U17.1; fixture =v3/character-v2-ilse.gvariant=) |
+| =character= 3 -> 4 | section | adds =content=, the empty big content ledger (M19 U19.4; fixture =v3/character-v3-brann.gvariant=; =v3/character-v2-ilse.gvariant= takes two steps, =v3/character-v1-tamsin.gvariant= three) |
+| =memory= 1 -> 2 | section | each door =(id, open)= becomes =(id, open, LF_SERVER_MEMORY_PLAN_LOCK)=: the plan's lock, what v1 kept (U17.1; fixture =v3/room-v1-crypt.gvariant=) |
+| =clock= 1 -> 2 | section | adds =weather-day= -1 and =weather= [] (the server rolls the day's weather at start) (U17.1; fixture =v3/world-v1.gvariant=) |
 
 * Adding a step
 

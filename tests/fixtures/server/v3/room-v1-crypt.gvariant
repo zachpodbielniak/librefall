@@ -1,0 +1,1 @@
+(uint32 3, {'memory': <{'key': <'dungeon:101,200'>, 'saved': <int64 1771000000>, 'expires': <int64 4102444800>, 'foes': <[(uint32 10, false, uint32 0, int64 0, uint32 7, @a(tsyuay) [])]>, 'doors': <[(uint32 20, true), (uint32 21, false)]>, 'containers': <@a(uua(tsyuay)) []>}>}, {'memory': uint32 1})

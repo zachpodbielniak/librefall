@@ -59,7 +59,7 @@ A run ends on completion, =abandon= by the leader, the =content-run-seconds= (54
 
 * Saved state
 
-Each realm character's =character= section is at version 3: it gains =content=, the ledger's state (=a{sv}=).  The step 2 -> 3 gives a v2 character the empty ledger; v1 characters convert through both steps; a ledger the character's record holds that the ledger refuses is skipped (logged) and costs the big content, never the character.  Runs, gates and the serpent are never stored (the realm clock's schedules restart them).  See [[file:../online/state.org][online/state.org]] and [[file:../save/conversion.org][save/conversion.org]].
+Each realm character's =character= section is at version 4: it gains =content=, the ledger's state (=a{sv}=), on top of U17.1's version 3 (the skills).  The step 3 -> 4 gives a v3 character the empty ledger; v2 characters convert through two steps (skills, ledger) and v1 characters through three; a ledger the character's record holds that the ledger refuses is skipped (logged) and costs the big content, never the character.  Runs, gates and the serpent are never stored (the realm clock's schedules restart them).  See [[file:../online/state.org][online/state.org]] and [[file:../save/conversion.org][save/conversion.org]].
 
 * The client
 
@@ -71,4 +71,4 @@ The realm's serpent is not drawn; claims carry no proof; the first run puts the 
 
 * Tests
 
-=tests/test-server-content.c= (the whole realm: off, the ledger, solo and group runs with a real fight, Elite Gates, the serpent, shared quests, leaving), =tests/test-server-store.c= (the character v2 fixture's step).
+=tests/test-server-content.c= (the whole realm: off, the ledger, solo and group runs with a real fight, Elite Gates, the serpent, shared quests, leaving), =tests/test-server-store.c= (the character v3 fixture's step, the v2 and v1 fixtures through every step).

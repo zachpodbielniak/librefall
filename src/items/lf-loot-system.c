@@ -64,6 +64,7 @@ G_DEFINE_FINAL_TYPE(LfLootSystem, lf_loot_system, G_TYPE_OBJECT)
 enum {
 	SIGNAL_CONTAINER_ADDED,
 	SIGNAL_CONTAINER_REMOVED,
+	SIGNAL_REMOTE_TAKE,
 	N_SIGNALS
 };
 
@@ -127,6 +128,21 @@ lf_loot_system_class_init(LfLootSystemClass *klass)
 	 */
 	signals[SIGNAL_CONTAINER_REMOVED] = g_signal_new("container-removed", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_CONTAINER);
+
+	/**
+	 * LfLootSystem::remote-take:
+	 * @loot: the loot system
+	 * @container: the remote #LfContainer
+	 * @item: the #LfItem asked for
+	 *
+	 * The player takes from a remote container (M17): a handler sends
+	 * the request and returns %TRUE; nothing moves here.
+	 *
+	 * Returns: %TRUE when a handler took care of it
+	 */
+	signals[SIGNAL_REMOTE_TAKE] = g_signal_new("remote-take", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, g_signal_accumulator_true_handled, NULL, NULL, G_TYPE_BOOLEAN, 2,
+		LF_TYPE_CONTAINER, LF_TYPE_ITEM);
 }
 
 static void
@@ -487,7 +503,8 @@ lf_loot_system_enter_space(
 
 		keep = g_ptr_array_new_with_free_func(g_object_unref);
 		for (i = 0; i < self->containers->len; i++)
-			g_ptr_array_add(keep, g_object_ref(g_ptr_array_index(self->containers, i)));
+			if (!lf_container_get_remote((LfContainer *)g_ptr_array_index(self->containers, i)))
+				g_ptr_array_add(keep, g_object_ref(g_ptr_array_index(self->containers, i)));
 		g_hash_table_replace(self->spaces, g_strdup(self->active_key), keep);
 	}
 	drop_active(self);
@@ -781,13 +798,24 @@ remove_container(
 	if (!g_ptr_array_remove(self->containers, container))
 		return;
 	if (lf_container_get_kind(container) == LF_CONTAINER_KIND_RANDOM_TREASURE &&
-	    self->active_key != NULL) {
+	    !lf_container_get_remote(container) && self->active_key != NULL) {
 		list = removed_for(self, self->active_key);
 		load_id = lf_container_get_load_id(container);
 		g_array_append_val(list, load_id);
 	}
 	self->dirty = TRUE;
 	g_signal_emit(self, signals[SIGNAL_CONTAINER_REMOVED], 0, held);
+}
+
+void
+lf_loot_system_remove(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
+	g_return_if_fail(LF_IS_CONTAINER(container));
+
+	remove_container(self, container);
 }
 
 /*
@@ -819,6 +847,14 @@ lf_loot_system_take(
 	source = lf_container_get_items(container);
 	if (!lf_item_collection_contains(source, item))
 		return FALSE;
+	/* M17: another authority's container: a request, nothing moves */
+	if (lf_container_get_remote(container)) {
+		gboolean handled;
+
+		handled = FALSE;
+		g_signal_emit(self, signals[SIGNAL_REMOTE_TAKE], 0, container, item, &handled);
+		return handled;
+	}
 
 	player = LF_ENTITY(self->player);
 	held = (LfItem *)g_object_ref(item);
@@ -925,6 +961,9 @@ containers_state(GPtrArray *containers)
 	for (i = 0; i < containers->len; i++) {
 		g_autoptr(GVariant) state = NULL;
 
+		/* the realm's containers are never the save's (M17) */
+		if (lf_container_get_remote((LfContainer *)g_ptr_array_index(containers, i)))
+			continue;
 		state = lf_container_save_state((LfContainer *)g_ptr_array_index(containers, i));
 		g_variant_builder_add(&builder, "v", state);
 	}
