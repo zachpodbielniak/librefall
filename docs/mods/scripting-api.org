@@ -317,6 +317,13 @@ The session's =LfLighting= as of its last update: the ambient colour, the sun or
 | =light_radius(i)= | zero-based index | number | reach in metres |
 | =enabled()= | none | boolean | the debug switch (=lf_lighting_get_enabled()=) |
 | =set_enabled(on)= | truthy value | the value set | =false= draws the world unlit (as M3); the rules keep running |
+| =shadow_passes()= | none | integer | M14: the shadow passes planned for the last frame (0 with =video.shadows= off or without a context) ([[file:../world/shadows.org][world/shadows.org]]) |
+| =shadow_ready()= | none | boolean | M14: every pass of the last frame was rendered (or reused), so the shadows are drawn |
+| =shadow_cascades()= | none | integer | M14: the sun's (or moon's) cascades planned |
+| =shadow_lights()= | none | integer | M14: point lights with a shadow cube (the torch, spells, key lights) |
+| =air()= | none | boolean | M14: the volumetric air is on in this space |
+| =cluster_slots()= | none | integer | M14: lights per light grid cell (16 classic, 32 with =video.clustered-lights=) |
+| =window_lights()= | none | integer | M14: daylight window lights of the interior (=video.interior-lighting= =daylight=) |
 
 ** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0; casting functions U5.3; choices and items integration)
 

@@ -251,6 +251,83 @@ lf_lighting_get_window_emission(
 gfloat
 lf_lighting_get_torch_intensity(LfLighting *self);
 
+/*
+ * M14 (U14.1): shadows and the interior lighting rules.
+ *
+ * lf_lighting_is_shadow_pass:
+ * TRUE between lf_lighting_begin_shadow_pass() and its end: the draw
+ * paths then draw only shadow casters (static models and terrain, no
+ * sky, no billboards), and lf_lighting_get_draw_shader() is the caster
+ * shader.
+ *
+ * lf_lighting_scene_add_window / _get_window_count / _get_window:
+ * The windows of an interior (engine space: the glass's centre and its
+ * face normal, either side), recorded by the interior builder from the
+ * window faces of its models, kept as scene data.
+ *
+ * lf_lighting_window_lights:
+ * The daylight the windows of @scene let in under @rules: one point
+ * light a metre inside each window (toward the middle of the scene's
+ * bounds), of the rules' colour and reach, at most 24; empty when the
+ * rules light no windows.
+ */
+gboolean
+lf_lighting_is_shadow_pass(void);
+
+void
+lf_lighting_scene_add_window(
+	LfScene      *scene,
+	const gfloat *centre,
+	const gfloat *normal
+);
+
+guint
+lf_lighting_scene_get_window_count(LfScene *scene);
+
+gboolean
+lf_lighting_scene_get_window(
+	LfScene *scene,
+	guint    index,
+	gfloat  *out_centre,
+	gfloat  *out_normal
+);
+
+void
+lf_lighting_window_lights(
+	LfScene               *scene,
+	const LfInteriorLight *rules,
+	GArray                *out_lights
+);
+
+/*
+ * lf_lighting_get_interior_rules:
+ * The interior lighting rules' answer of the last update (classic
+ * outside interiors).
+ * lf_lighting_get_window_light_count:
+ * Window lights of the last upload (tests).
+ */
+void
+lf_lighting_get_interior_rules(
+	LfLighting      *self,
+	LfInteriorLight *out
+);
+
+guint
+lf_lighting_get_window_light_count(LfLighting *self);
+
+/*
+ * lf_lighting_get_shadow_renderer:
+ * The shadow renderer while video.shadows is on (after a prepare), else
+ * NULL.
+ * lf_lighting_get_light_set:
+ * The light set (NULL before the first draw or prepare).
+ */
+LrgShadowRenderer *
+lf_lighting_get_shadow_renderer(LfLighting *self);
+
+LrgLightSet *
+lf_lighting_get_light_set(LfLighting *self);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_PRIVATE_H */

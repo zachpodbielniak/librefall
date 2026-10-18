@@ -87,6 +87,17 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.texture-filter= | ="point-mipmapped"= | string | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
 | =video.retro-mode= | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =video.render-scale= | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution and scale it up smoothly; the HUD and windows stay sharp; =video.retro-mode= wins when it is on (M8; [[file:../frontend/graphics.org][frontend/graphics.org]]) |
+| =video.shadows= | =off= | off, low, medium, high, ultra | 3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the torch), high (three cascades, two shadowed lights: the torch and a spell or a key light), ultra (four cascades, four shadowed lights, softer edges) (M14; [[file:../world/shadows.org][world/shadows.org]]) |
+| =video.shadow-distance= | =80= | 10 .. 1000 | How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, ultra: one and a half) |
+| =video.spell-shadows= | =true= | boolean | Spell lights (Light, missiles, impacts, the casting hand) cast shadows when =video.shadows= has shadowed lights |
+| =video.volumetric-air= | =false= | boolean | Light in the air: dust that the torch and the braziers shine through in dungeons, sun shafts behind buildings at dawn and dusk; shafts need =video.shadows= |
+| =video.volumetric-density= | =1= | 0 .. 4 | How thick the volumetric air is, as a multiple of librefall's own |
+| =video.clustered-lights= | =false= | boolean | Sort the point lights into clusters stacked 4 metres high with up to 32 lights each, so every candle and torch of stacked dungeon levels lights its own surroundings |
+| =video.interior-lighting= | =classic= | classic, daylight | Building interiors: classic (the day or night ambient) or daylight (daylight through the windows by day with the candles dimmed, the candles alone at night) |
+| =video.lut-time-of-day= | =false= | boolean | Grade the 3D view with colour lookup tables blended by the hour, the weather and the space, on top of =colour.*= ([[file:../look/luts.org][look/luts.org]]) |
+| =video.lut-strength= | =1= | 0 .. 1 | How much of the lookup tables' colour the 3D view takes |
+| =video.lut-dir= | =null= | path | A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables |
+| =video.colour-lut= | =null= | path | A =.cube= colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 
 ** =camera=

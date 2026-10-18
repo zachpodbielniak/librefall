@@ -1106,6 +1106,15 @@ lf_scene_draw(
 	eye.y = camera_position[1];
 	eye.z = camera_position[2];
 
+	/* M14: a shadow pass draws the static models only (billboards face
+	 * the eye, not the light) */
+	if (lf_lighting_is_shadow_pass()) {
+		lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
+		draw_objects(self);
+		draw_props(self);
+		return;
+	}
+
 	mark_emissive_flats(self);
 	lf_perf_begin(LF_PERF_MODELS);
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);

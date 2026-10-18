@@ -17,6 +17,7 @@
 - [[file:overworld.org][overworld.org]]: LfOverworld, the streamed world in the game: loading, hooks, floating origin, rendering, --overworld
 - [[file:sky.org][sky.org]]: the classic painted sky (SKY??.DAT, NITE??I0.IMG with stars) on LrgSkyDome's band
 - [[file:lighting.org][lighting.org]]: LfLighting, light records of the builders, ambient/sun/moon/torch rules, drawing with LrgLightSet (M4)
+- [[file:shadows.org][shadows.org]]: video.shadows (cascaded sun, torch, spell and key light cubes), the shadow pass, the volumetric air, clustered lights, the interior lighting rules, the presets (M14, U14.1)
 - [[file:spaces.org][spaces.org]]: LfWorld, the space switcher (exterior, dungeon, interior), transitions, arrivals, collision per space (M2)
 - [[file:buildings.org][buildings.org]]: LfBuildingDirectory, the buildings of a town: the MAPS merge, names from FALL.EXE, hours, doors, discovery, the town map's plates (M6, U6.2)
 - [[file:performance.org][performance.org]]: frame timing (LIBREFALL_PERF_LOG), the perf scenes (tests/perf), GPU billboards, map pixel culling, streaming and collision costs, measurements before and after (performance lane)

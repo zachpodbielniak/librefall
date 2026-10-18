@@ -44,6 +44,18 @@ enum {
 	PROP_VIDEO_RETRO_MODE,
 	PROP_VIDEO_DUNGEON_TEXTURES,
 	PROP_VIDEO_RENDER_SCALE,
+	/* M14 (U14.1): lighting */
+	PROP_VIDEO_SHADOWS,
+	PROP_VIDEO_SHADOW_DISTANCE,
+	PROP_VIDEO_SPELL_SHADOWS,
+	PROP_VIDEO_VOLUMETRIC_AIR,
+	PROP_VIDEO_VOLUMETRIC_DENSITY,
+	PROP_VIDEO_CLUSTERED_LIGHTS,
+	PROP_VIDEO_INTERIOR_LIGHTING,
+	PROP_VIDEO_LUT_TIME_OF_DAY,
+	PROP_VIDEO_LUT_STRENGTH,
+	PROP_VIDEO_LUT_DIR,
+	PROP_VIDEO_COLOUR_LUT,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -1197,6 +1209,118 @@ lf_config_class_init(LfConfigClass *klass)
 		"Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it "
 		"up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8)",
 		0.25, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-shadows:
+	 *
+	 * 3D shadow maps (M14).
+	 */
+	properties[PROP_VIDEO_SHADOWS] = g_param_spec_enum("video-shadows", NULL,
+		"3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the "
+		"torch), high (three cascades, two shadowed lights: the torch and a spell or a key "
+		"light), ultra (four cascades, four shadowed lights, softer edges) (M14)",
+		LF_TYPE_SHADOW_QUALITY, LF_SHADOW_QUALITY_OFF, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-shadow-distance:
+	 *
+	 * How far the sun's and moon's shadows reach.
+	 */
+	properties[PROP_VIDEO_SHADOW_DISTANCE] = g_param_spec_double("video-shadow-distance", NULL,
+		"How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, "
+		"ultra: one and a half) (M14)",
+		10.0, 1000.0, 80.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-spell-shadows:
+	 *
+	 * Spell lights cast shadows.
+	 */
+	properties[PROP_VIDEO_SPELL_SHADOWS] = g_param_spec_boolean("video-spell-shadows", NULL,
+		"Spell lights (Light, missiles, impacts, the casting hand) cast shadows when "
+		"video.shadows has shadowed lights (high and ultra; medium shadows the torch only) (M14)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-volumetric-air:
+	 *
+	 * The volumetric air pass.
+	 */
+	properties[PROP_VIDEO_VOLUMETRIC_AIR] = g_param_spec_boolean("video-volumetric-air", NULL,
+		"Light in the air: dust that the torch and the braziers shine through in dungeons, "
+		"sun shafts behind buildings at dawn and dusk; shafts need video.shadows (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-volumetric-density:
+	 *
+	 * How thick the volumetric air is.
+	 */
+	properties[PROP_VIDEO_VOLUMETRIC_DENSITY] = g_param_spec_double("video-volumetric-density", NULL,
+		"How thick the volumetric air is, as a multiple of librefall's own (0 .. 4) (M14)",
+		0.0, 4.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-clustered-lights:
+	 *
+	 * Clustered point lights.
+	 */
+	properties[PROP_VIDEO_CLUSTERED_LIGHTS] = g_param_spec_boolean("video-clustered-lights", NULL,
+		"Sort the point lights into clusters of the light grid stacked 4 metres high with up "
+		"to 32 lights each, so every candle and torch of stacked dungeon levels lights its "
+		"own surroundings (classic: one layer of 16) (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-interior-lighting:
+	 *
+	 * The interior lighting rules.
+	 */
+	properties[PROP_VIDEO_INTERIOR_LIGHTING] = g_param_spec_enum("video-interior-lighting", NULL,
+		"Building interiors: classic (the day or night ambient) or daylight (daylight "
+		"through the windows by day with the candles dimmed, the candles alone at night) (M14)",
+		LF_TYPE_INTERIOR_LIGHTING, LF_INTERIOR_LIGHTING_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-lut-time-of-day:
+	 *
+	 * Colour lookup tables by time of day and weather.
+	 */
+	properties[PROP_VIDEO_LUT_TIME_OF_DAY] = g_param_spec_boolean("video-lut-time-of-day", NULL,
+		"Grade the 3D view with colour lookup tables blended by the hour (dawn, day, dusk, "
+		"night), the weather (rain, snow, fog) and the space (dungeons), on top of colour.* "
+		"(M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-lut-strength:
+	 *
+	 * How much of the lookup tables' colour is used.
+	 */
+	properties[PROP_VIDEO_LUT_STRENGTH] = g_param_spec_double("video-lut-strength", NULL,
+		"How much of the lookup tables' colour the 3D view takes (0 .. 1) (M14)",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-lut-dir:
+	 *
+	 * The player's time-of-day lookup tables.
+	 */
+	properties[PROP_VIDEO_LUT_DIR] = g_param_spec_string("video-lut-dir", NULL,
+		"A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, "
+		"fog.cube and dungeon.cube replace the built-in tables of video.lut-time-of-day "
+		"(null: none) (M14)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-colour-lut:
+	 *
+	 * The player's own lookup table.
+	 */
+	properties[PROP_VIDEO_COLOUR_LUT] = g_param_spec_string("video-colour-lut", NULL,
+		"A .cube colour lookup table (3D or 1D) the 3D view is graded with after the "
+		"time-of-day tables (null: none) (M14)",
+		NULL, RW_FLAGS);
 
 	/**
 	 * LfConfig:camera-mode:

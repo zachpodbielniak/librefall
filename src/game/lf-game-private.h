@@ -579,6 +579,21 @@ lf_game_draw_world_living(
 	const gfloat *eye
 );
 
+/*
+ * M14 (U14.1): lf_game_draw_shadows() runs first in the window's
+ * pre_draw (outside the 3D camera and any render texture): it plans the
+ * shadow passes of the session's lighting (lf_lighting_prepare_shadows())
+ * for this frame's view and draws the world's static models and terrain
+ * into each (lf_lighting_begin_shadow_pass()).  Nothing with
+ * video.shadows off.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_shadows(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

@@ -16,11 +16,19 @@
 
 /* the table, indexed by LfGraphicsPreset (custom has none) */
 static const LfGraphicsPresetValues preset_values[] = {
-	{ 0, NULL, 0.0 },                   /* custom */
-	{ 1, "point", 0.5 },                /* low */
-	{ 2, "point-mipmapped", 1.0 },      /* medium: the defaults */
-	{ 3, "bilinear", 1.0 },             /* high */
-	{ 4, "trilinear", 1.0 }             /* ultra */
+	/* custom */
+	{ 0, NULL, 0.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE },
+	/* low */
+	{ 1, "point", 0.5, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE },
+	/* medium: the defaults (classic lighting) */
+	{ 2, "point-mipmapped", 1.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE,
+	  LF_INTERIOR_LIGHTING_CLASSIC, FALSE },
+	/* high: M14 shadows, clusters, daylit interiors, the time-of-day grade */
+	{ 3, "bilinear", 1.0, LF_SHADOW_QUALITY_MEDIUM, TRUE, FALSE,
+	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE },
+	/* ultra: and the volumetric air */
+	{ 4, "trilinear", 1.0, LF_SHADOW_QUALITY_HIGH, TRUE, TRUE,
+	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE }
 };
 
 gboolean
@@ -52,6 +60,11 @@ lf_graphics_preset_apply(
 	             "video-texture-filter", values.texture_filter,
 	             "video-render-scale", values.render_scale,
 	             "video-retro-mode", LF_RETRO_MODE_OFF,
+	             "video-shadows", values.shadows,
+	             "video-clustered-lights", values.clustered_lights,
+	             "video-volumetric-air", values.volumetric_air,
+	             "video-interior-lighting", values.interior_lighting,
+	             "video-lut-time-of-day", values.lut_time_of_day,
 	             NULL);
 	return TRUE;
 }
@@ -64,6 +77,11 @@ lf_graphics_preset_detect(LfConfig *config)
 	gint retro;
 	gdouble scale;
 	gint preset;
+	gint shadows;
+	gboolean clustered;
+	gboolean air;
+	gint interior;
+	gboolean lut;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), LF_GRAPHICS_PRESET_CUSTOM);
 
@@ -72,6 +90,11 @@ lf_graphics_preset_detect(LfConfig *config)
 	             "video-texture-filter", &filter,
 	             "video-render-scale", &scale,
 	             "video-retro-mode", &retro,
+	             "video-shadows", &shadows,
+	             "video-clustered-lights", &clustered,
+	             "video-volumetric-air", &air,
+	             "video-interior-lighting", &interior,
+	             "video-lut-time-of-day", &lut,
 	             NULL);
 	if (retro != LF_RETRO_MODE_OFF)
 		return LF_GRAPHICS_PRESET_CUSTOM;
@@ -79,7 +102,9 @@ lf_graphics_preset_detect(LfConfig *config)
 		const LfGraphicsPresetValues *v = &preset_values[preset];
 
 		if (v->view_distance == distance && g_strcmp0(v->texture_filter, filter) == 0 &&
-		    fabs(v->render_scale - scale) < 0.001)
+		    fabs(v->render_scale - scale) < 0.001 && (gint)v->shadows == shadows &&
+		    !v->clustered_lights == !clustered && !v->volumetric_air == !air &&
+		    (gint)v->interior_lighting == interior && !v->lut_time_of_day == !lut)
 			return (LfGraphicsPreset)preset;
 	}
 	return LF_GRAPHICS_PRESET_CUSTOM;

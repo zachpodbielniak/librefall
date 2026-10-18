@@ -237,6 +237,76 @@ lf_lighting_set_dungeon_scale(
 gfloat
 lf_lighting_get_dungeon_scale(LfLighting *self);
 
+/**
+ * lf_lighting_prepare_shadows:
+ * @self: an #LfLighting
+ * @eye: (array fixed-size=3): the camera, engine space
+ * @forward: (array fixed-size=3): the view direction
+ * @up: (array fixed-size=3): the camera's up
+ * @fovy: vertical field of view (degrees)
+ * @aspect: the 3D view's width over height
+ *
+ * M14 (U14.1): with `video.shadows` on, hands this frame's lights to the
+ * light set and plans the shadow passes (the sun's cascades in the
+ * light's direction, the torch's, spells' and key lights' cubes);
+ * `video.clustered-lights` and `video.volumetric-air` are applied here
+ * as well.  Call it once per frame before the 3D pass, outside
+ * BeginMode3D(); render each pass between lf_lighting_begin_shadow_pass()
+ * and lf_lighting_end_shadow_pass().  Without a context, with lighting
+ * off or with `video.shadows` off, nothing is planned.
+ *
+ * Returns: the number of shadow passes (0: none)
+ */
+guint
+lf_lighting_prepare_shadows(
+	LfLighting   *self,
+	const gfloat *eye,
+	const gfloat *forward,
+	const gfloat *up,
+	gfloat        fovy,
+	gfloat        aspect
+);
+
+/**
+ * lf_lighting_begin_shadow_pass:
+ * @self: an #LfLighting
+ * @pass: 0 .. the passes of lf_lighting_prepare_shadows() - 1
+ *
+ * Binds the pass; the world's static models and terrain drawn now (with
+ * lf_lighting_get_draw_shader(), as always) render as shadow casters.
+ *
+ * Returns: %FALSE when the pass cannot be bound (stop then)
+ */
+gboolean
+lf_lighting_begin_shadow_pass(
+	LfLighting *self,
+	guint       pass
+);
+
+/**
+ * lf_lighting_shadow_pass_is_current:
+ * @self: an #LfLighting
+ * @pass: a pass of lf_lighting_prepare_shadows()
+ *
+ * Returns: %TRUE when the pass's shadow is still good from an earlier
+ *   frame (its light and camera have not moved for a few frames): skip
+ *   it
+ */
+gboolean
+lf_lighting_shadow_pass_is_current(
+	LfLighting *self,
+	guint       pass
+);
+
+/**
+ * lf_lighting_end_shadow_pass:
+ * @self: an #LfLighting
+ *
+ * Ends the pass and restores the screen target.
+ */
+void
+lf_lighting_end_shadow_pass(LfLighting *self);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_H */

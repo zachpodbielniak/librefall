@@ -135,6 +135,20 @@ Fix: libregnum =physics/lrg-collision-mesh.c= caches each instance's world box a
 - *Map pixel sampling on the main thread* (fixed by the M7 contract): about 14 ms per pixel (sampling 8.5, nature 4.5).  The window samples on worker threads now ([[file:overworld.org][overworld.org]], "Threaded streaming"); the main thread builds the scenes only.  To be measured again by U7.4.
 - The GPU billboard upload of a streamed tile (3-5 ms in that frame) and its terrain upload (4-9 ms).
 
+* M14 lighting
+
+U14.1 ([[file:shadows.org][shadows.org]]) measured the perf scenes uncapped (=--set video.vsync=false --set video.target-fps=0=, =PERF_HOLD= 120 .. 300, 1280 x 800, the private headless mutter on the Radeon 890M) on 2026-10-17, while other milestone units were building on the same machine (load average 20 .. 30): the absolute numbers swing with that load (whole lines where every stage, input and UI included, took five to eight times its usual time), so compare the minimum frame times and the =shadows= stage rather than the averages.
+
+| Configuration | Dungeon (start) | City and wilderness | =shadows= stage (CPU) | Notes |
+|---------------+-----------------+---------------------+-----------------------+-------|
+| classic (all off) | 159 FPS | 108 .. 213 FPS, min 4.1 .. 4.4 ms | 0.01 ms | the reference |
+| =video.lut-time-of-day= | 76 .. 166 FPS | 87 .. 166 FPS, min 4.1 .. 4.2 ms | 0.01 ms | a full-window render texture and the grade's pass |
+| =video.shadows: medium= | 75 FPS | 115 .. 150 FPS (lightly loaded lines), min 4.1 .. 4.5 ms | 0.01 .. 0.05 ms (0.44 while a pass renders) | still camera: every pass reused by the cache |
+| =shadows: high=, air, clusters (before the cluster square was halved) | 53 FPS, models 15.9 ms GPU | 95 .. 124 FPS | 0.02 .. 0.43 ms | the dungeon's cost is the air march (8 .. 12 steps of shadow lookups per fragment) |
+| the high and ultra presets | 13 .. 22 FPS | 7 .. 26 FPS, min 17 .. 40 ms | 0.03 .. 12.5 ms | measured during the heaviest load: every stage inflated; to measure again on a quiet machine |
+
+What the numbers say: the shadow passes themselves are cheap once the cache holds a still camera and still lights (=SHADOW_REFRESH_FRAMES= 8); a moving camera re-renders the cascades, and a moving torch its cube, each frame (=shadows= 0.4 .. 2.7 ms CPU in the first, moving lines).  The model batches cull their chunks against each pass (a torch's cube face draws the few chunks within its 8 m).  The clustered grid uploads cells x cells x layers x slots floats every frame, so it uses a 512 m square of 6 layers (2.2 MB); the classic grid is untouched.  The air and the 5 x 5 filter of =ultra= are fragment-bound and the reason the presets that use them are not inside the 60 FPS budget in the start dungeon on this GPU; =high= (no air) is the intended 60 FPS setting.  The integration (U14.9) repeats the scenes on a quiet machine.
+
 * Visual checks
 
 The perf scenes and =make test-window= were captured before and after and compared pixel by pixel: all static content is identical (mean difference 0.00 on the noon city, gate and wilderness views); the only differences are NPCs, random encounters, rain and the weapon swing, which depend on timing.  One window-test view (=m3-windows/11-exterior-entrance=) now shows the dungeon entrance it was meant to show: at 4-18 FPS the script's walk had not arrived when it took the picture.

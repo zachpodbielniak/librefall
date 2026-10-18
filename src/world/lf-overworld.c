@@ -1767,10 +1767,13 @@ lf_overworld_draw(
 		self->sky_radius = lf_overworld_get_draw_distance(self) * SKY_RADIUS_RATIO;
 		lrg_sky_dome_set_radius(self->sky, self->sky_radius);
 	}
-	lf_perf_begin(LF_PERF_SKY);
-	update_sky(self);
-	lrg_sky_dome_draw(self->sky, &eye);
-	lf_perf_end(LF_PERF_SKY);
+	/* M14: a shadow pass casts with the terrain and the scenes only */
+	if (!lf_lighting_is_shadow_pass()) {
+		lf_perf_begin(LF_PERF_SKY);
+		update_sky(self);
+		lrg_sky_dome_draw(self->sky, &eye);
+		lf_perf_end(LF_PERF_SKY);
+	}
 
 	/* 2. terrain (its own floating origin), lit while a lighting draws
 	 * (the shader reference is dropped again right away, as for the

@@ -51,23 +51,67 @@ look_view(LfGame *game)
 	return view;
 }
 
-/* the effect, following colour.* every frame (cheap: a few properties) */
+/*
+ * current_lut:
+ * M14 (U14.1): the lookup table of video.lut-time-of-day and
+ * video.colour-lut for the session's hour, weather and space (NULL when
+ * both are off or there is no session).
+ */
+static LrgColorLut *
+current_lut(LfGame *game)
+{
+	LfLookLuts *luts;
+	LfWorldTime *clock;
+	LfWeatherType weather;
+	LfSpace space;
+	gboolean time_of_day;
+	gdouble hour;
+
+	g_object_get(game->config, "video-lut-time-of-day", &time_of_day, NULL);
+	luts = lf_look_luts_get_for_config(game->config);
+	if (!time_of_day && lf_look_luts_get_user(luts) == NULL)
+		return NULL;
+
+	hour = 12.0;
+	weather = LF_WEATHER_TYPE_SUNNY;
+	space = LF_SPACE_EXTERIOR;
+	if (game->session != NULL) {
+		clock = lf_session_get_world_time(game->session);
+		if (clock != NULL)
+			hour = (gdouble)lf_world_time_get_hour(clock) +
+			       (gdouble)lf_world_time_get_minute(clock) / 60.0;
+		if (lf_session_get_weather(game->session) != NULL)
+			weather = lf_weather_get_weather(lf_session_get_weather(game->session));
+		if (lf_session_get_world(game->session) != NULL)
+			space = lf_world_get_space(lf_session_get_world(game->session));
+	}
+	return lf_look_luts_compose(luts, time_of_day, hour, weather, space);
+}
+
+/* the effect, following colour.* every frame (cheap: a few properties),
+ * with the M14 lookup table after it */
 static LrgColorGrade *
 current_grade(LfGame *game)
 {
 	g_autoptr(LfColourGrade) look = NULL;
+	g_autoptr(LrgColorLut) lut = NULL;
+	gdouble strength;
 
 	look = lf_colour_grade_new_from_config(game->config);
 	/* M13 (U13.4): an Oblivion plane burns red */
 	if (game->session != NULL && lf_gates_get_for_session(game->session) != NULL)
 		lf_gates_apply_look(lf_gates_get_for_session(game->session), look);
-	if (lf_colour_grade_is_identity(look)) {
+	lut = current_lut(game);
+	g_object_get(game->config, "video-lut-strength", &strength, NULL);
+	if (lf_colour_grade_is_identity(look) && (lut == NULL || strength <= 0.0)) {
 		/* keep the effect (and its compiled shader) for a later change */
 		return NULL;
 	}
+
 	if (game->colour_grade == NULL)
 		game->colour_grade = lrg_color_grade_new();
 	lf_colour_grade_configure(look, game->colour_grade);
+	lrg_color_grade_set_lut(game->colour_grade, lut, (gfloat)strength);
 	return game->colour_grade;
 }
 

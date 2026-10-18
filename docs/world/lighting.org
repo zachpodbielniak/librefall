@@ -85,6 +85,8 @@ Every update also asks the player's effects for a spell light (=lf_effects_get_s
 
 A dungeon has up to about 90 point lights (Privateer's Hold) and a city at night about 155 (Daggerfall); the shader used to receive only the 16 nearest the eye, so distant rooms and streets went dark and lights popped while walking.  =lf_lighting_begin_draw()= now gives its =LrgLightSet= a light grid (=lrg_light_set_set_grid()=, numbers in =data/tables/lighting.yaml= =shading/grid-cell= 8 m and =shading/grid-cells= 128, a 1024 m square around the eye): every light is sorted into the 8 m cells its radius reaches (at most 16 per cell, strongest relative to its reach first) and each fragment adds the lights of its own cell.  Billboards are lit from the same cell lists on the CPU.  =grid-cells: 0= returns to the old 16 nearest lights.
 
+With =video.clustered-lights= (M14) the grid is stacked into layers of 4 m with up to 32 lights a cell, so stacked dungeon levels keep their own lights; =video.shadows= adds shadow maps, =video.volumetric-air= the light in the air and =video.interior-lighting= daylit interiors: see [[file:shadows.org][shadows.org]].
+
 ** Light limit and the outdoor torch
 
 The shader sums ambient, sun and lights without Unity's tonemapping.  Two rules keep the player's torch from turning nearby walls white outside at night:
@@ -156,6 +158,8 @@ See [[file:../mods/scripting-api.org][mods/scripting-api.org]].
 | =lights()= | point lights of the active space |
 | =light_x(i)=, =light_y(i)=, =light_z(i)=, =light_radius(i)= | one of them, engine space, zero-based |
 | =enabled()=, =set_enabled(b)= | the debug switch |
+| =shadow_passes()=, =shadow_ready()=, =shadow_cascades()=, =shadow_lights()= | M14: the shadow plan of the last frame ([[file:shadows.org][shadows.org]]) |
+| =air()=, =cluster_slots()=, =window_lights()= | M14: the air, lights per cluster, daylight window lights |
 
 * Tests
 

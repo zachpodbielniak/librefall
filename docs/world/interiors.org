@@ -88,6 +88,10 @@ The bad-model table keys on the block's name, because the builder receives a blo
 
 Every face of a submesh textured from a door archive is one door (=MeshReader.LoadVertices=).  Archives above 100 are reduced to their base (=archive % 100=) except 331 (dungeon ruin entrances, record 0 is plain stone and not a door) and 156 (Scourg exterior); door bases are 74 (building), 56 (dungeon entrance), 331 and 95 (dungeon exit).  The door centre is the midpoint of the face's points 0 and 2 in model space (=GetStaticDoors=), carried through the model matrix.  Inside a building these doors lead outside, so each becomes an =LF_SCENE_MARKER_ENTER= and (M2) a =static-door= scene object of type =building= without a building key: =lf_scene_find_closest_static_door()= finds the way out, its normal points into the room.
 
+** Windows (M14)
+
+Every face of an interior model whose texture is a window (=lf_assets_is_exterior_window()=, Daggerfall Unity's =ClimateSwaps.IsExteriorWindow=; DFU disables their glow inside) is recorded with its centre and face normal in engine space (=lf_lighting_scene_add_window()=, scene data); with =video.interior-lighting= =daylight= the lighting puts a daylight point light a metre inside each by day ([[file:shadows.org][shadows.org]], "Interior lighting rules").
+
 ** Collision (M2)
 
 Every interior model is appended to the scene's collision sink with the model batch's transform; the ladder model 41409 is tagged =LF_COLLISION_TAG_LADDER=.

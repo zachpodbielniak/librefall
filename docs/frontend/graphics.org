@@ -19,6 +19,15 @@ A preset is a name for values of options that exist already; it is not an option
 | high | 3 | bilinear | 1 |
 | ultra | 4 | trilinear | 1 |
 
+M14 (U14.1) added the lighting options ([[file:../world/shadows.org][world/shadows.org]], [[file:../look/luts.org][look/luts.org]]); low and medium keep the classic lighting:
+
+| Preset | =video.shadows= | =video.clustered-lights= | =video.volumetric-air= | =video.interior-lighting= | =video.lut-time-of-day= |
+|--------+------+------+------+------+------|
+| low | off | false | false | classic | false |
+| medium | off | false | false | classic | false |
+| high | medium | true | false | daylight | true |
+| ultra | high | true | true | daylight | true |
+
 Medium is librefall's defaults.  =lf_graphics_preset_apply()= sets the preset's values and turns =video.retro-mode= off (it would hide the render scale); =lf_graphics_preset_detect()= names the preset the options hold now, =custom= when none (or with retro mode on).  The options window's *Graphics preset* row (video page) shows the detected preset and steps to the next (from custom to low or ultra); the four options are saved like any edited row.  =lf.frontend.graphics_preset()=, =set_graphics_preset(nick)=.
 
 * Render scale
