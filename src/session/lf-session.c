@@ -1760,6 +1760,9 @@ create_m7(LfSession *self)
 	/* M15 (U15.1): owned ships at the helm, the harbours, deep water
 	 * (save section "sea", sea.*) */
 	lf_sea_attach(self);
+	/* M15 (U15.2): naval combat, crews, sea lanes, ambushes (save
+	 * section "naval", sea.combat and the rest) */
+	lf_naval_attach(self);
 }
 
 /*

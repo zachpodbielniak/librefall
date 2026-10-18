@@ -598,6 +598,16 @@ sea:
   harbours: true
   # The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea (inert while sea.enabled is off) (M15)
   lighthouses: true
+  # Naval combat: pirates, privateers and (once you attack a merchant or the navy) navy patrols sail out to fight you; your ballistae fire broadsides to port and starboard (Crouch at the helm fires the side you look at), Activate alongside throws the grapples and you fight her crew on her deck for her hull or her hold (inert while sea.enabled is off) (M15)
+  combat: false
+  # Your hands draw 2 gold a day each: paid, their morale holds; unpaid, it falls, and the unhappiest desert in port.  Morale speeds the reload and wins boardings (inert while sea.enabled is off) (M15)
+  living-crews: false
+  # Trade routes between the port towns, drawn on the map, with merchant ships sailing them (inert while sea.enabled is off) (M15)
+  lanes: false
+  # Pirates may ambush a crossing: Daggerfall's ship travel stops at sea with you at the passage ship's helm, and a sea lane sailed at the helm may be watched (needs sea.combat) (M15)
+  ambushes: false
+  # The chance that pirates ambush one crossing (a ship passage, or twenty minutes on a sea lane at the helm) with sea.ambushes (M15) [0 .. 1]
+  ambush-chance: 0.14999999999999999
 
 # Input bindings: action: key or [keys]
 input:

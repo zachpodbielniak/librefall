@@ -1187,6 +1187,8 @@ helm_filter(
 
 	/* --- the player rides at the helm, the look turning with her --- */
 	stand_at_helm(self, ship, FALSE);
+	if (self->helm_input != NULL)
+		self->helm_input(self, input, delta, self->helm_input_data);
 	if (ship->heading != before) {
 		lf_session_get_player_look(self->session, &yaw, &pitch);
 		lf_session_set_player_look(self->session, yaw + (gfloat)(ship->heading - before), pitch);

@@ -13,6 +13,13 @@
 
 G_BEGIN_DECLS
 
+/* M15 (U15.2): sees the helm's keys after the ship stepped (naval
+ * combat's broadsides on Crouch) */
+typedef void (*LfSeaHelmInputFunc)(LfSea              *sea,
+                                   const LfMotorInput *input,
+                                   gdouble             delta,
+                                   gpointer            user_data);
+
 struct _LfSea {
 	GObject      parent_instance;
 
@@ -43,6 +50,10 @@ struct _LfSea {
 
 	gpointer       view;         /* lf-sea-draw.c's GPU side */
 	GDestroyNotify view_free;
+
+	/* M15 (U15.2): LfNaval's look at the helm's keys */
+	LfSeaHelmInputFunc helm_input;
+	gpointer           helm_input_data;
 };
 
 /* lf-sea.c: a boolean option (FALSE without a config) */

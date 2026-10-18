@@ -196,6 +196,17 @@ With =sea.enabled= you sail your own ships ([[file:../sea/00_index.org][sea/]]);
 - *Deep water*: the sea has a floor (=sea.deep-water=): swim down (Crouch) to the seabed; shallows, deep water and the abyss lie further out.
 - *Lighthouses* burn from dusk to dawn: their beams show the harbours from far out.
 
+* Sea fights, crews and lanes (M15)
+
+With =sea.combat= ([[file:../sea/naval.org][sea/naval.org]]) the sea is not empty:
+
+- *Who sails*: merchants (never hostile), pirates and privateers (always), and navy patrols, which hunt you once you have fired on or boarded a merchant or the navy.  Pirates' sails are black, privateers' red, the navy's blue.  A hostile ship within 700 m bears down on you; the line under the helm's shows your broadsides, your crew's morale and the nearest foe.
+- *Broadsides*: your ship's ballistae (a sloop 1 a side, a cog 2, a caravel 3, a carrack 5) fire square to her side; Crouch fires the side you look at, laid for the nearest ship on that beam.  Turn her side to the enemy.  A side takes 10 s to reload with two hands to each gun, longer short-handed or with low morale.  Bolts hole the hull, chained bolts the rigging (a ship that has lost her rigging cannot set full sail), scatter shot the crew.
+- *Boarding*: alongside an enemy (sides within 12 m, closing slowly), Activate throws the grapples: the crews fight, then you cross to her deck and fight her best hands.  Kill them and she is yours: take her into your fleet (half your hands sail her) or her cargo's gold.  Leave her deck first and the grapples part.  A ship that strikes her colours is taken without a fight.
+- *Crews* (=sea.living-crews=): every hand has a name and draws 2 gold a day; unpaid hands lose heart and desert in port.  Victories raise morale, losses and retreats lower it.
+- *Sea lanes* (=sea.lanes=): merchants sail between the port towns; the lanes are drawn on the map.
+- *Ambushes* (=sea.ambushes=): a ship passage on the travel map may be attacked near its port: you are put at the passage ship's helm with the pirates closing; beat them or outrun them and the passage goes on.  Sailing a lane at the helm may draw them too.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

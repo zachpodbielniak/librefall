@@ -43,6 +43,8 @@ G_BEGIN_DECLS
  * @LF_MAP_INK_SELECTION: the selected place's ring
  * @LF_MAP_INK_ROAD: a road on the world and region sheets (M10 U10.5)
  * @LF_MAP_INK_TRACK: a track, drawn dashed (M10 U10.5)
+ * @LF_MAP_INK_SEA_LANE: a sea lane between two port towns, drawn
+ *   dashed over the sea (M15 U15.2)
  *
  * The inks of the map sheets (lf_map_ink_get_color()).
  */
@@ -63,7 +65,8 @@ typedef enum {
 	LF_MAP_INK_PLACE,
 	LF_MAP_INK_SELECTION,
 	LF_MAP_INK_ROAD,
-	LF_MAP_INK_TRACK
+	LF_MAP_INK_TRACK,
+	LF_MAP_INK_SEA_LANE
 } LfMapInk;
 
 GType lf_map_ink_get_type(void) G_GNUC_CONST;
@@ -302,6 +305,26 @@ lf_map_ink_get_camera(
 	gdouble         sheet_width,
 	gdouble         sheet_height,
 	LfMapInkCamera *out_camera
+);
+
+/**
+ * lf_map_ink_paint_sea_lanes:
+ * @canvas: the sheet
+ * @transform: map pixels to the sheet
+ * @segments: (element-type gdouble): four numbers a lane in map pixel
+ *   coordinates (x0, y0, x1, y1), as lf_naval_get_lane_segments() gives
+ *
+ * The sea lanes (M15 U15.2) inked as dashed blue strokes; the world and
+ * region tabs of lf_map_ink_paint_sheet() call it when their model has
+ * lanes (lf_map_model_set_sea_lanes()).
+ *
+ * Returns: the lanes drawn
+ */
+guint
+lf_map_ink_paint_sea_lanes(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	GArray               *segments
 );
 
 /**

@@ -1,0 +1,127 @@
+#+title: Naval combat, crews, sea lanes and ambushes
+#+description: LfNaval (M15 U15.2): AI ships under the sailing laws, broadsides of ballistae, the damage model, boarding and deck fights, prizes, living crews with wages and morale, sea lanes with merchant traffic, ambushes on crossings, the save section naval
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Where it lives
+
+| Part | Source |
+|------+--------|
+| The laws, lanes, crews, the session's fights | =src/sea/lf-naval.h=, =src/sea/lf-naval.c= (=LfNaval=, attached after =LfSea=) |
+| The AI ships and the shots drawn | =lf_naval_draw()=, =lf_sea_draw_other_ship()= / =lf_sea_draw_shot()= in =src/sea/lf-sea-draw.c= |
+| The HUD line, the keys, the prize's message box | =src/game/lf-game-sea.c= |
+| The lanes on the map | =lf_map_ink_paint_sea_lanes()= ([[file:../map/00_index.org][map/]]), =lf_map_model_set_sea_lanes()= |
+| =lf.naval.*= | =src/scripting/lf-script-api-naval.c= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+
+Re-derived from the described behaviour of the Daggerfall Unity sea mods (Come Sail Away's fights, the ship ambushes of Warm Ashes; their licences are permissions, not open licences): no code, number, mesh, picture or text of theirs ([[file:../licenses.org][licenses.org]]).  Tamriel has no gunpowder, so the guns are ballistae: bolts, chained bolts and scatter shot.
+
+Everything here needs =sea.enabled= ([[file:ships.org][ships.org]]) and =sea.combat=; the lanes =sea.lanes=, the wages =sea.living-crews=, the ambushes =sea.ambushes=.  All four are off by default: a plain run is Daggerfall's.
+
+* AI ships
+
+=LfNavalShip= is a ship sailed by the AI: a lane's *merchant* (never hostile), a *pirate* or a *privateer* (always hostile), or a *navy* patrol (hostile once the player is infamous: fired on or boarded a merchant or the navy).  Each holds an =LfShip= (U15.1's record) and sails with the same laws (=lf_ship_step()=: the wind, the points of sail, the seabed under her keel), plus her faction, state (=LfNavalState=: sailing, engaging, fleeing, grappled, struck, sunk), crew morale, rigging (0 .. 1: caps the sail she can set), the reloads of her two broadsides, her cargo's worth and, for a merchant, her lane.
+
+=lf_naval_spawn_ship()= puts one to sea: refused on land or in water shallower than her draft plus a metre, and with =sea.combat= off (merchants only need =sea.enabled=).  Her hands: a navy ship fully manned, others three in five and up.  Her name is two words of our own, hashed from the seed and her id.
+
+What she does every tick (=lf_naval_step()=, run at the session's pre-update):
+
+- *Engaging* (a hostile ship within 700 m of the ship at the player's helm, =naval-engaged=): over 180 m she sails to intercept, steering for where the player's ship will be when she arrives (at most 60 s ahead); within 180 m she turns square across the player's bearing to bring a broadside to bear, under less sail.  Within 330 m she fires the side that bears (the player within 22 degrees of her beam) when it is loaded: privateers chain shot while the player's rigging holds, pirates who outnumber the player scatter shot, the rest bolts.  A pirate or privateer with a third more hands than the player throws her grapples once alongside (=lf_naval_grapple()=; after the player cuts them she waits 30 s).
+- *Beaten* (her hull under a quarter, her hands under half her minimum, her morale under 15): within 400 m she strikes her colours (a pirate, privateer or merchant: anchored, a prize to take), else, and always for the navy, she runs.
+- *Fleeing*: away from the player until 1200 m off.
+- *Sailing*: a merchant on to the end of her lane she is heading for; the others hold their course.
+- *The wind*: a ship that cannot point at her goal holds a tack at the edge of her no-go zone (fore-and-aft 48, square 72 degrees off the wind) and goes about every 45 s, or sooner when the other tack serves 40 degrees better; a ship with oars rows into the wind instead.  One that touches ground wears round (turns 150 degrees) and goes about.
+
+Ships further than 3 km from the player are let go; a sunk one stays in sight 30 s.
+
+* Broadsides
+
+=lf_naval_get_guns()=: rowboat 0, sloop 1, cog 2, caravel 3, carrack 5 ballistae a side.  =lf_naval_fire()= fires one side of the ship at the player's helm (id 0) or of a naval ship:
+
+- *Aim by her heading*: square to her side.  The elevation is laid for the nearest ship within 40 degrees of that beam (=lf_naval_solve_elevation()=: the low arc that lands at its range from the gun's height, 0 .. 45 degrees), for 340 m when that one is out of reach, else for 120 m.
+- *The spread*: each gun up to 0.7 degrees off in elevation and 1.2 degrees in bearing (the session's own xorshift, saved: the same game fires the same), so a long shot misses more; her way carries the shot.
+- *The flight*: 58 m/s, gravity 9.81 m/s², stepped at 60 Hz.  A shot strikes the first ship whose hull it is inside (her length and beam, from her keel to 1.2 m over her deck; chain shot also her rig, up to 0.6 of her length higher); one that falls into the sea is gone.
+- *The reload* (=lf_naval_get_reload_seconds()=): 10 s with two hands to every gun of both sides (the player counts as one), up to four times as long short-handed; a crew under 50 morale takes up to half again as long.  A side still loading refuses to fire.
+
+* The damage model
+
+=lf_naval_apply_hit()=:
+
+| Shot | Hull | Rigging | Hands |
+|------+------+---------+-------|
+| =bolt= | 16 (a stouter hull, U15.1's upgrade, less: /(1 + 0.2 a level)) | - | one time in four |
+| =chain= | 3 | 0.12 | - |
+| =scatter= | 2 | - | two, three on a lucky roll |
+
+At no hull she is a wreck (=ship-sunk=).  A naval ship loses 1.5 morale a hit.  The player's hands lost take 3 morale each from the rest; the sail the player's ship can set is capped by her rigging.  Firing on a merchant or the navy (a hit) makes the player infamous: merchants flee, the navy engages.
+
+* Boarding
+
+=lf_naval_can_grapple()=: a ship lies alongside the player's helm ship (the gap between their sides, middles less half beams, at most 12 m) closing at under 3 m/s.  Activate at the helm with one alongside grapples her (a peaceful merchant alongside does not: Activate leaves the helm as usual), as do the =naval-grapple= action and =lf.naval.grapple()=.
+
+1. *The crews fight* (=lf_naval_resolve_melee()=): each side's strength is its hands times (0.5 + morale / 100); the enemy loses its share of the strength (at most nine in ten), the player's crew half the enemy's share (at most six in ten).
+2. *The deck fight*: the player crosses to her deck, a custom interior ("boarding:ID", [[file:../world/00_index.org][world/]]'s =lf_world_enter_custom_interior()=, laid from the ship's hold U10.3's caravan uses) where her best hands left standing, at most six, stand in a loose line before the player: rogues, barbarians and thieves for pirates, spellswords, warriors and rogues for privateers, knights, warriors and archers for the navy.  The rest strike when they fall (a hand talked down by Etiquette or Streetwise, as Daggerfall's language skills pacify foes, counts as fallen).
+3. *Won*: her colours come down (=struck=), the player is back at the rail and at their own helm, the crew gains 10 morale, and =LfNaval::prize-offered= asks (the windowed game's message box: "Take her" / "Her cargo"; =lf.naval.claim()=).
+4. *Cut*: leaving her deck first (her door) parts the grapples; the crew loses 10 morale and she fights on.
+
+A struck ship is taken without a fight.  Boarding a merchant or the navy makes the player infamous.
+
+* Prizes
+
+=lf_naval_claim_prize()= runs =ship-captured= (transform: =gold=), then:
+
+- =ship=: she joins the fleet (=lf_sea_own_ship()=) at anchor where she lies, with her damage, upgrades and cargo, and half the hands of the ship she was taken from as her prize crew (their names and morale go with them).  =lf_naval_get_prizes()= lists the fleet ids taken.
+- =cargo=: her hold's worth in gold (the type's price x 0.06, twice for a merchant, 1.2 times for a pirate, half for the navy, give or take a quarter), and 5 morale for the crew's share; plundered, she limps away.
+
+* Living crews
+
+=LfCrewMember=: a hand's name (our own syllables, =lf_crew_member_make_name()=), morale (0 .. 100, 60 when signed on), wage (2 gold a day), days served and days unpaid.  =lf_naval_get_crew()= keeps each of the player's ships' roster as long as her crew count (U15.1's crew hall hires and pays off; fights lose hands, the last signed first).  =lf_naval_get_morale()= is the mean.
+
+With =sea.living-crews=, at each turn of the day (=lf_naval_pay_wages()=) every hand is paid while the gold lasts: paid, morale drifts up 2 towards 70; unpaid, it owes the day and loses 15.  Hands under 20 morale desert a berthed ship.  Morale moves the reload and wins boardings; victories raise it (10, and 5 for a cargo's share), losses and retreats lower it.
+
+* Sea lanes
+
+=LfSeaLane= joins two port towns, from the middle of one's map pixel to the other's; its id is its ends' pixels, the lower first.  =lf_sea_lanes_build()= joins each port to its two nearest within 60 map pixels, once a pair, keeping a lane only when at least half the pixels along it are sea (U15.1's =lf_seabed_is_sea_pixel()=).  With =sea.lanes= the session surveys the port towns within 40 pixels of each 16-pixel cell the player reaches (=lf_naval_survey_lanes()=: each town's location read once for Daggerfall's port flag); =lf_naval_add_lane()= adds a mod's or test's own.
+
+*Traffic*: a lane carries one merchant for every 8 km (one to four).  =lf_sea_lane_get_merchant()= places each: there and back at 4.5 m/s on the lane clock (the game's seconds over its time scale), from a point hashed from the seed, the lane and the merchant: the same arguments always give the same place.  Every 2 s the merchants within 1500 m of the player whose water is deep enough come into being (a cog, caravel, sloop or carrack, hashed), and a lane's merchant 2500 m off goes.
+
+*The map*: the world and region tabs ink the known lanes as dashed blue strokes (=LF_MAP_INK_SEA_LANE=) while =sea.lanes= is on.
+
+* Ambushes on crossings
+
+With =sea.combat= and =sea.ambushes= (=sea.ambush-chance=, 0.15 by default):
+
+- *Daggerfall's ship travel*: a passage that arrives (not interrupted on land) rolls the chance once (=lf_naval_roll_ambush()=, deterministic from the seed, the crossing's ends and the day).  An ambush falls as the ship nears port: the first open water walking back from the crossing's end (a sea pixel with a point 4 m deep) is where the player stands at the helm of a passage cog (her hands aboard), and =lf_naval_ambush()= closes in.  Once no hostile ship is within 1500 m (sunk, taken, outrun) for 8 s, the passage goes on to its port and the cog is gone; if she sinks, the passage is lost.
+- *A sea lane sailed at the helm*: every minute within 1500 m of a lane rolls a twentieth of the chance.
+- =lf_naval_ambush()=: one or two pirates (one in four a privateer), each the size of the player's ship or one smaller or larger, 350 to 500 m off, closing (=naval-engaged=, reason =ambush=).
+
+* Hooks
+
+| Hook | Reduction | Fields |
+|------+-----------+--------|
+| =naval-engaged= | broadcast | =ship-id=, =faction=, =class=, =name=, =reason= (=intercept=, =fired=, =ambush=) |
+| =ship-sunk= | broadcast | =ship-id=, =faction= (=player= for the player's), =class=, =name=, =owned=, =by-player= |
+| =ship-captured= | transform | =ship-id=, =faction=, =class=, =name=, =prize= (=ship=, =cargo=), =gold= (read back) |
+
+* Keys
+
+| Key | What |
+|-----+------|
+| Crouch at the helm | fire the broadside on the side you look at (bolts) |
+| Activate at the helm, a ship alongside | throw the grapples |
+| =naval-fire-port=, =naval-fire-starboard=, =naval-grapple= (unbound) | the same from any binding |
+
+The HUD's second line at the helm shows each broadside's reload, the hands and their morale, a prize waiting and the nearest hostile ship's kind, range and quarter (=lf_naval_describe()=).
+
+* The save section
+
+Section =naval=, version 1 (=LF_SAVE_VERSION_NAVAL=, [[file:../save/conversion.org][save/conversion.org]]): =ships= (=aa{sv}=: each one's id, =lf_ship_save_state()= record, faction, state, morale, rigging, reloads, cargo's worth, lane and merchant, tack), =fleet= (=aa{sv}=: a fleet id's rigging, reloads and =crew= roster), =prizes= (=au=), the boarding (=boarding=, =boarding-fleet=, =fighters-wanted=, =fighters-after=, =spawned=, =fighters= =at=), =prize=, =passage= and =passage-to=, =next-id=, =names=, =rng=, =infamous=, =last-day=.  =lf_naval_restore_state()= checks every ship before anything changes; a broken section costs the fights and the crews' names, never the character.  Saves without it have no AI ships and give the fleet fresh hands.  U15.1's =sea= section is unchanged (version 1): crews' names live here, keyed by fleet id.
+
+* What is left
+
+- Ramming: ships pass through each other; only grapples join them.
+- The player's own hands do not stand on the boarded deck as entities (their part is the melee's numbers); the deck is the ship's hold, not a model of her deck (U15.3's detailed ships and walkable decks).
+- Merchants spawn and despawn around the player rather than sailing the whole bay unseen; a merchant sunk can be replaced by her lane's next one once out of sight.
+- Letters of marque, contracts and trade goods are U15.3's (Captain's Sea).

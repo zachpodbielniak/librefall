@@ -92,6 +92,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.5): a respawn's penalties, an arrow's recovery */
 	case LF_HOOK_PLAYER_RESPAWN:
 	case LF_HOOK_ARROW_LANDED:
+	/* M15 (U15.2): a prize's cargo */
+	case LF_HOOK_SHIP_CAPTURED:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -178,6 +180,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_AUTOPLAY_CHANGED:
 	case LF_HOOK_TRAVEL_STARTED:
 	case LF_HOOK_TRAVEL_STOPPED:
+	/* M15 (U15.2): a fight joined, a ship gone down */
+	case LF_HOOK_NAVAL_ENGAGED:
+	case LF_HOOK_SHIP_SUNK:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

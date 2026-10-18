@@ -113,6 +113,7 @@ struct _LfMapModel {
 	gint                region;        /* the chosen region, -1 the player's */
 	gint                selected;
 	LfRoadNetwork      *roads;         /* M10 U10.2's network, inked on the world tabs */
+	GArray             *sea_lanes;     /* M15 U15.2: gdouble x0, y0, x1, y1 a lane */
 
 	/* the player */
 	gboolean            has_player;
@@ -355,6 +356,7 @@ lf_map_model_dispose(GObject *object)
 	self = LF_MAP_MODEL(object);
 	g_clear_object(&self->town);
 	g_clear_object(&self->roads);
+	g_clear_pointer(&self->sea_lanes, g_array_unref);
 	g_clear_object(&self->geometry);
 	g_clear_object(&self->automap);
 	g_clear_object(&self->plan);
@@ -899,6 +901,35 @@ lf_map_model_get_roads(LfMapModel *self)
 	g_return_val_if_fail(LF_IS_MAP_MODEL(self), NULL);
 
 	return self->roads;
+}
+
+/* the same lanes again is no change */
+void
+lf_map_model_set_sea_lanes(
+	LfMapModel *self,
+	GArray     *segments
+){
+	g_return_if_fail(LF_IS_MAP_MODEL(self));
+
+	if (segments != NULL && segments->len == 0)
+		segments = NULL;
+	if (segments == NULL && self->sea_lanes == NULL)
+		return;
+	if (segments != NULL && self->sea_lanes != NULL && segments->len == self->sea_lanes->len &&
+	    memcmp(segments->data, self->sea_lanes->data, segments->len * sizeof(gdouble)) == 0)
+		return;
+	g_clear_pointer(&self->sea_lanes, g_array_unref);
+	if (segments != NULL)
+		self->sea_lanes = g_array_ref(segments);
+	changed(self);
+}
+
+GArray *
+lf_map_model_get_sea_lanes(LfMapModel *self)
+{
+	g_return_val_if_fail(LF_IS_MAP_MODEL(self), NULL);
+
+	return self->sea_lanes;
 }
 
 gint
@@ -2025,6 +2056,22 @@ lf_map_model_refresh(
 		journey = lf_journey_get_for_session(session);
 		if (journey != NULL && lf_journey_get_roads(journey) != NULL)
 			lf_map_model_set_roads(self, lf_journey_get_roads(journey));
+	}
+	/* M15 (U15.2): the sea lanes known, while sea.lanes is on */
+	{
+		g_autoptr(GArray) lanes = NULL;
+		LfNaval *naval;
+		gboolean enabled;
+		gboolean on;
+
+		naval = lf_naval_get_for_session(session);
+		enabled = FALSE;
+		on = FALSE;
+		if (naval != NULL && lf_session_get_config(session) != NULL)
+			g_object_get(lf_session_get_config(session), "sea-enabled", &enabled, "sea-lanes", &on, NULL);
+		if (naval != NULL && enabled && on)
+			lanes = lf_naval_get_lane_segments(naval);
+		lf_map_model_set_sea_lanes(self, lanes);
 	}
 
 	/* the town and the dungeon */

@@ -116,6 +116,11 @@ static const struct {
 	{ "ship-anchor", "Drop or weigh the anchor", "movement" },
 	{ "ship-sail-raise", "Set more sail", "movement" },
 	{ "ship-sail-lower", "Take in sail", "movement" },
+	/* M15 (U15.2): unbound (at the helm Crouch fires the side you look
+	 * at and Activate alongside throws the grapples) */
+	{ "naval-fire-port", "Fire the port broadside", "interaction" },
+	{ "naval-fire-starboard", "Fire the starboard broadside", "interaction" },
+	{ "naval-grapple", "Throw the grapples", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

@@ -540,6 +540,7 @@
 #include "sea/lf-harbour.h"
 #include "sea/lf-sea.h"
 #include "ui/windows/sea/lf-ui-sea.h"
+#include "sea/lf-naval.h"
 
 #undef LIBREFALL_INSIDE
 

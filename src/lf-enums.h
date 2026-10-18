@@ -217,6 +217,12 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_NAVAL_ENGAGED: a hostile ship engaged the player at sea
+ *   (broadcast; M15 U15.2, docs/sea/naval.org)
+ * @LF_HOOK_SHIP_SUNK: a ship went down: a naval one or the player's
+ *   (broadcast; M15 U15.2)
+ * @LF_HOOK_SHIP_CAPTURED: a won ship is taken as a prize or plundered;
+ *   handlers may change the cargo's gold (transform; M15 U15.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +397,10 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M15 (U15.2): naval combat */
+	LF_HOOK_NAVAL_ENGAGED,
+	LF_HOOK_SHIP_SUNK,
+	LF_HOOK_SHIP_CAPTURED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

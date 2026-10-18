@@ -546,7 +546,7 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 
 ** =sea=
 
-Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/]]); off in a plain run, where Daggerfall's sea and its ship travel are as they were.  The other three switches are inert while =sea.enabled= is off.
+Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/]]); off in a plain run, where Daggerfall's sea and its ship travel are as they were.  The other switches are inert while =sea.enabled= is off.  Naval combat, the crews' wages, the sea lanes and the ambushes (M15 U15.2, [[file:../sea/naval.org][sea/naval.org]]) are off by default too.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -554,6 +554,11 @@ Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/
 | =sea.deep-water= | =true= | boolean | The sea is deep: its ground is lowered to a seabed (Daggerfall's hidden relief) and you swim and dive down to it (terrain loaded from then on) (M15) |
 | =sea.harbours= | =true= | boolean | A quay with berths, a shipyard, a crew hall and a lighthouse at every coastal town (M15) |
 | =sea.lighthouses= | =true= | boolean | The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea (M15) |
+| =sea.combat= | =false= | boolean | Naval combat: pirates, privateers and (once you attack a merchant or the navy) navy patrols fight you; broadsides of ballistae (Crouch at the helm fires the side you look at), grapples (Activate alongside) and a fight on her deck for her hull or her hold (M15) |
+| =sea.living-crews= | =false= | boolean | Your hands draw 2 gold a day each: paid, their morale holds; unpaid, it falls, and the unhappiest desert in port; morale speeds the reload and wins boardings (M15) |
+| =sea.lanes= | =false= | boolean | Trade routes between the port towns, drawn on the map, sailed by merchant ships (M15) |
+| =sea.ambushes= | =false= | boolean | Pirates may ambush a crossing: Daggerfall's ship travel stops at sea with you at the passage ship's helm; a sea lane sailed at the helm may be watched (needs =sea.combat=) (M15) |
+| =sea.ambush-chance= | =0.15= | 0 .. 1 | The chance of an ambush on one crossing (a passage, or twenty minutes on a lane at the helm) (M15) |
 
 ** =input=
 

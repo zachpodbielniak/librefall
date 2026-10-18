@@ -51,6 +51,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =mastery= | 1 | new in M11 U11.4 (the leveling mode and its allowances, the specialisation and its perks, the signature spell, the masteries announced); a save without it is a classic character |
 | =combat= | 1 | new in M11 U11.5 (the respawn point, the respawn penalty's clock, the healing supply's cooldown; [[file:../combat/feel.org][combat/feel.org]]); a save without it starts with the point of the space it loads into and no penalty |
 | =sea= | 1 | new in M15 U15.1 (the owned ships, their crews, cargo and upgrades, where each lies, and the voyage: the ship at the helm and her anchor; [[file:../sea/ships.org][sea/ships.org]]); a save without it owns no ships |
+| =naval= | 1 | new in M15 U15.2 (the AI ships near the player, the boarding and the prize, the prizes taken, the crews' names, wages and morale, the infamy, an ambushed passage; [[file:../sea/naval.org][sea/naval.org]]); a save without it has no AI ships and gives the fleet fresh hands.  U15.2 leaves =sea= at version 1 |
 
 * The conversion
 

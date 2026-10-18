@@ -49,7 +49,8 @@ G_DEFINE_ENUM_TYPE(LfMapInk, lf_map_ink,
 	G_DEFINE_ENUM_VALUE(LF_MAP_INK_PLACE, "place"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_INK_SELECTION, "selection"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_INK_ROAD, "road"),
-	G_DEFINE_ENUM_VALUE(LF_MAP_INK_TRACK, "track"))
+	G_DEFINE_ENUM_VALUE(LF_MAP_INK_TRACK, "track"),
+	G_DEFINE_ENUM_VALUE(LF_MAP_INK_SEA_LANE, "sea-lane"))
 
 static const guint8 inks[][4] = {
 	{ 228, 209, 164, 255 },  /* paper */
@@ -68,7 +69,8 @@ static const guint8 inks[][4] = {
 	{  92,  40,  28, 255 },  /* place */
 	{ 180,  30,  30, 255 },  /* selection */
 	{ 120,  62,  30, 230 },  /* road: a reddish brown */
-	{ 120,  86,  52, 190 }   /* track */
+	{ 120,  86,  52, 190 },  /* track */
+	{  36,  86, 132, 210 }   /* sea lane: a deep blue */
 };
 
 void
@@ -1000,6 +1002,43 @@ lf_map_ink_paint_roads(
 	return drawn;
 }
 
+/*
+ * The sea lanes (M15 U15.2): each lane a dashed stroke from port to
+ * port, as wide as a road.
+ */
+guint
+lf_map_ink_paint_sea_lanes(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	GArray               *segments
+){
+	gdouble scale;
+	guint drawn;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MAP_CANVAS(canvas), 0);
+	g_return_val_if_fail(transform != NULL, 0);
+	g_return_val_if_fail(segments != NULL, 0);
+
+	scale = lf_map_transform_get_scale(transform);
+	drawn = 0;
+	for (i = 0; i + 3 < segments->len; i += 4) {
+		gdouble ax;
+		gdouble ay;
+		gdouble bx;
+		gdouble by;
+
+		lf_map_transform_apply(transform, g_array_index(segments, gdouble, i), g_array_index(segments, gdouble, i + 1),
+		                       &ax, &ay);
+		lf_map_transform_apply(transform, g_array_index(segments, gdouble, i + 2),
+		                       g_array_index(segments, gdouble, i + 3), &bx, &by);
+		lf_map_canvas_draw_line(canvas, ax, ay, bx, by, CLAMP(scale * 0.4, 1.0, 2.5), CLAMP(scale * 1.2, 4.0, 10.0),
+		                        inks[LF_MAP_INK_SEA_LANE]);
+		drawn++;
+	}
+	return drawn;
+}
+
 guint
 lf_map_ink_paint_sheet(
 	LfMapModel  *model,
@@ -1041,6 +1080,9 @@ lf_map_ink_paint_sheet(
 		/* M10 (U10.5): U10.2's roads and tracks, under the places */
 		if (lf_map_model_get_roads(model) != NULL)
 			lf_map_ink_paint_roads(canvas, &transform, lf_map_model_get_roads(model));
+		/* M15 (U15.2): the sea lanes, dashed */
+		if (lf_map_model_get_sea_lanes(model) != NULL)
+			lf_map_ink_paint_sea_lanes(canvas, &transform, lf_map_model_get_sea_lanes(model));
 		paint_places(model, tab, canvas, &transform);
 		break;
 	}

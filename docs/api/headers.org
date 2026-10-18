@@ -705,6 +705,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =sea/lf-harbour.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
 | =sea/lf-sea.h= | [[file:../sea/ships.org][sea/ships.org]] |
 | =ui/windows/sea/lf-ui-sea.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
+| =sea/lf-naval.h= | [[file:../sea/naval.org][sea/naval.org]] |
 
 * =src/l10n/=
 
