@@ -260,7 +260,11 @@ test_room_keys(void)
 	g_assert_false(lf_online_room_key_parse("exterior:-1,0", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("exterior:01,2", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("exterior:1,2 ", NULL, NULL, NULL));
-	g_assert_false(lf_online_room_key_parse("dungeon:1,2:3", NULL, NULL, NULL));
+	/* U19.1: a dungeon may end in an instance tag (letters, digits, '-') */
+	g_assert_true(lf_online_room_key_parse("dungeon:1,2:3", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a_b", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a:b", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:1,2:3,4", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:1,2:3,4:1024", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:custom:", NULL, NULL, NULL));

@@ -17,9 +17,14 @@
  *   brains    every bot steps (its actor's motor: walking, blows); then
  *             at most bots-thinks-per-tick brains think, round robin
  *   balance   once a second: fill-ins whose player left or who no
- *             longer fit their group leave, fill-ins follow their leader
- *             into another room, crews shrink as players enter their
- *             room, a crew leader's hunt moves to the nearest foe
+ *             longer fit their group leave, fill-ins travel with their
+ *             leader (U19.1 party travel: through a door of the same
+ *             map pixel they walk to where the leader left and come in
+ *             where the leader came in; on the leader's journey they
+ *             arrive with the leader; anywhere else they wait, and leave
+ *             when left behind too long), crews shrink as players enter
+ *             their room, a crew leader's hunt moves to the nearest foe;
+ *             a group finder instance's bots (U19.1) stay in it
  *
  * Bots join groups with the groups' own messages (the leader's invite,
  * the bot's accept), so the rules of U16.3 hold for them; they answer
@@ -42,6 +47,16 @@
 /* the bots' work is logged this often while bots play (seconds) */
 #define REPORT_EVERY (60.0)
 
+/* U19.1: a fill-in this near the leader's way out goes through it (m) */
+#define DOOR_REACH (2.0)
+
+/* U19.1: a fill-in left behind this long (real seconds) leaves */
+#define LEFT_BEHIND_SECONDS (300.0)
+
+/* U19.1: a party journey's bots join the leader for this long after the
+ * wait (the game makes the journey, then enters the destination) */
+#define JOURNEY_GRACE_SECONDS (120.0)
+
 /* the ids of mirrored player bodies (never a replicated entity id) */
 #define PLAYER_BODY_BASE (G_GUINT64_CONSTANT(1) << 62)
 
@@ -61,6 +76,14 @@ typedef struct {
 	LfServerActor    *actor;
 	LfBot            *bot;
 	gint              behaviour;  /* the last seen (deaths, kills) */
+	/* U19.1 party travel */
+	gchar            *instance;   /* a finder instance's room: the bot stays in it */
+	gchar            *exit_room;  /* the room the leader was last seen in with the bot */
+	gdouble           exit_at[3]; /* where the leader stood there last */
+	gboolean          walking;    /* walking to exit_at to follow through a door */
+	gchar            *journey;    /* the map pixel "x,y" of the leader's journey */
+	gdouble           journey_until;
+	gdouble           behind;     /* seconds left behind */
 } Bot;
 
 typedef struct {
@@ -142,6 +165,9 @@ bot_free(gpointer data)
 	g_free(bot->account);
 	g_free(bot->owner);
 	g_free(bot->crew);
+	g_free(bot->instance);
+	g_free(bot->exit_room);
+	g_free(bot->journey);
 	g_free(bot);
 }
 
@@ -1085,6 +1111,204 @@ hunt(
 }
 
 /* ------------------------------------------------------------------ */
+/* U19.1: party travel                                                */
+
+/* whether two room keys are spaces of the same map pixel (a door apart) */
+static gboolean
+same_pixel(
+	const gchar *a,
+	const gchar *b
+){
+	gint ax;
+	gint ay;
+	gint bx;
+	gint by;
+
+	return lf_online_room_key_parse(a, NULL, &ax, &ay) && lf_online_room_key_parse(b, NULL, &bx, &by) &&
+	       ax == bx && ay == by;
+}
+
+/* the bot goes into @room where the leader stands, and follows again */
+static void
+come_in(
+	LfServerBots  *self,
+	Bot           *bot,
+	const gchar   *room,
+	const gdouble *at
+){
+	g_autoptr(GError) error = NULL;
+
+	if (!lf_server_place_bot(self->server, bot->account, room, at[0] + 1.0, at[1], at[2] + 1.0, 0.0,
+	                         &error)) {
+		g_debug("online server: %s cannot follow: %s", bot->account, error->message);
+		return;
+	}
+	bot->walking = FALSE;
+	bot->behind = 0.0;
+	g_clear_pointer(&bot->journey, g_free);
+	g_free(bot->exit_room);
+	bot->exit_room = g_strdup(room);
+	memcpy(bot->exit_at, at, sizeof(bot->exit_at));
+	if (lf_bot_get_command(bot->bot) == LF_BOT_COMMAND_HOLD)
+		lf_bot_set_command(bot->bot, LF_BOT_COMMAND_FOLLOW);
+}
+
+/*
+ * A fill-in and its leader, once a second.  Same room: the bot follows as
+ * its brain does, and remembers where the leader stands (the way out the
+ * leader may take).  The leader went through a door of the same map
+ * pixel: the bot walks to where the leader was last seen and, there,
+ * comes in where the leader stands.  The leader made a journey the bot
+ * was on: the bot arrives where the leader arrived.  A finder instance's
+ * bot never leaves its instance.  Anything else: the bot waits where it
+ * is.  FALSE when it has been left behind too long.
+ */
+static gboolean
+travel_with_leader(
+	LfServerBots  *self,
+	Bot           *bot,
+	const gchar   *room,
+	const gchar   *leader_room,
+	const gdouble *at
+){
+	gint x;
+	gint y;
+
+	if (g_strcmp0(leader_room, room) == 0) {
+		bot->behind = 0.0;
+		bot->walking = FALSE;
+		g_free(bot->exit_room);
+		bot->exit_room = g_strdup(room);
+		memcpy(bot->exit_at, at, sizeof(bot->exit_at));
+		return TRUE;
+	}
+	if (bot->instance != NULL)
+		return TRUE;
+
+	/* the leader's journey: the bot arrives where the leader arrived */
+	if (bot->journey != NULL && bot->journey_until > self->clock &&
+	    lf_online_room_key_parse(leader_room, NULL, &x, &y)) {
+		g_autofree gchar *pixel = g_strdup_printf("%d,%d", x, y);
+
+		if (g_strcmp0(pixel, bot->journey) == 0) {
+			come_in(self, bot, leader_room, at);
+			return TRUE;
+		}
+	}
+
+	/* a door of the same map pixel: walk to the way out, then come in */
+	if (room != NULL && same_pixel(room, leader_room) && g_strcmp0(bot->exit_room, room) == 0) {
+		gfloat feet[3];
+		gfloat point[3];
+		gdouble dx;
+		gdouble dz;
+
+		if (lf_actor_get_position(LF_ACTOR(bot->actor), feet)) {
+			dx = (gdouble)feet[0] - bot->exit_at[0];
+			dz = (gdouble)feet[2] - bot->exit_at[2];
+			if (dx * dx + dz * dz <= DOOR_REACH * DOOR_REACH) {
+				come_in(self, bot, leader_room, at);
+				return TRUE;
+			}
+		}
+		if (!bot->walking) {
+			point[0] = (gfloat)bot->exit_at[0];
+			point[1] = (gfloat)bot->exit_at[1];
+			point[2] = (gfloat)bot->exit_at[2];
+			lf_bot_set_command(bot->bot, LF_BOT_COMMAND_HOLD);
+			lf_bot_set_hold_point(bot->bot, point);
+			bot->walking = TRUE;
+		}
+		bot->behind += BALANCE_EVERY;
+		return bot->behind < LEFT_BEHIND_SECONDS;
+	}
+
+	/* elsewhere: the bot waits for the leader to come back */
+	bot->behind += BALANCE_EVERY;
+	return bot->behind < LEFT_BEHIND_SECONDS;
+}
+
+/* LfServerWorld::travelled: the bots near the leader go on its journey */
+static void
+on_travelled(
+	LfServerWorld *world,
+	const gchar   *account,
+	guint64        target,
+	gpointer       user_data
+){
+	LfServerBots *self;
+	const gchar *room;
+	guint i;
+
+	(void)world;
+	self = LF_SERVER_BOTS(user_data);
+	room = lf_server_get_player_room(self->server, account);
+	for (i = 0; i < self->order->len; i++) {
+		Bot *bot;
+
+		bot = (Bot *)g_ptr_array_index(self->order, i);
+		if (bot->owner == NULL || bot->instance != NULL || !in_group_of(self, bot->account, account) ||
+		    g_strcmp0(lf_server_get_player_room(self->server, bot->account), room) != 0)
+			continue;
+		g_free(bot->journey);
+		bot->journey = g_strdup_printf("%d,%d", lf_world_travel_target_get_x(target),
+		                               lf_world_travel_target_get_y(target));
+		bot->journey_until = self->clock + JOURNEY_GRACE_SECONDS;
+	}
+}
+
+gchar *
+lf_server_bots_join_instance(
+	LfServerBots  *self,
+	const gchar   *leader,
+	LfBotRole      role,
+	const gchar   *room,
+	guint          level,
+	GError       **error
+){
+	gdouble spawn[3];
+	Bot *bot;
+
+	g_return_val_if_fail(LF_IS_SERVER_BOTS(self), NULL);
+	g_return_val_if_fail(leader != NULL && room != NULL, NULL);
+
+	if (!enabled(self)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "this realm has no bots");
+		return NULL;
+	}
+	if (!lf_server_world_get_spawn(lf_server_get_world(self->server), room, spawn))
+		memset(spawn, 0, sizeof(spawn));
+	spawn[0] += 1.5 * cos((gdouble)self->next_id * 1.3);
+	spawn[2] += 1.5 * sin((gdouble)self->next_id * 1.3);
+	bot = spawn_bot(self, role, leader, NULL, room, spawn, level, error);
+	if (bot == NULL)
+		return NULL;
+	bot->instance = g_strdup(room);
+	/* the group's own way in (a raid takes more than five) */
+	group_command(self, leader, LF_PARTY_COMMAND_INVITE, bot->account, NULL, 0);
+	group_command(self, bot->account, LF_PARTY_COMMAND_ACCEPT, leader, NULL, 0);
+	if (!in_group_of(self, bot->account, leader)) {
+		remove_bot(self, bot, "no room in the group");
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the group has no seat for a bot");
+		return NULL;
+	}
+	refresh_parties(self);
+	return g_strdup(bot->account);
+}
+
+const gchar *
+lf_server_bots_get_instance(
+	LfServerBots *self,
+	const gchar  *account
+){
+	Bot *bot;
+
+	g_return_val_if_fail(LF_IS_SERVER_BOTS(self), NULL);
+	bot = bot_get(self, account);
+	return bot != NULL ? bot->instance : NULL;
+}
+
+/* ------------------------------------------------------------------ */
 /* The balance                                                        */
 
 static void
@@ -1143,16 +1367,14 @@ balance(LfServerBots *self)
 					continue;
 				}
 			}
-			/* the leader went elsewhere: the bot follows (party travel is M19's) */
+			/* U19.1: party travel instead of an instant follow */
 			leader_room = lf_server_get_player_room(self->server, leader);
-			if (leader_room != NULL && g_strcmp0(leader_room, room) != 0 &&
-			    !lf_server_is_player_bot(self->server, leader) &&
+			if (leader_room != NULL && !lf_server_is_player_bot(self->server, leader) &&
 			    lf_server_get_player_position(self->server, leader, at)) {
-				g_autoptr(GError) error = NULL;
-
-				if (!lf_server_place_bot(self->server, bot->account, leader_room, at[0], at[1], at[2],
-				                         0.0, &error))
-					g_debug("online server: %s cannot follow: %s", bot->account, error->message);
+				if (!travel_with_leader(self, bot, room, leader_room, at)) {
+					g_ptr_array_add(going, g_strdup(bot->account));
+					g_ptr_array_add(why, (gpointer)"left-behind");
+				}
 			}
 			continue;
 		}
@@ -1938,6 +2160,8 @@ lf_server_bots_new(LfServer *server)
 	g_signal_connect_object(lf_server_get_world(server), "foe-died", G_CALLBACK(on_foe_died), self,
 	                        (GConnectFlags)0);
 	g_signal_connect_object(lf_server_get_world(server), "player-died", G_CALLBACK(on_player_died), self,
+	                        (GConnectFlags)0);
+	g_signal_connect_object(lf_server_get_world(server), "travelled", G_CALLBACK(on_travelled), self,
 	                        (GConnectFlags)0);
 	return self;
 }

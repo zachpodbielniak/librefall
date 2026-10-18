@@ -23,12 +23,18 @@
  *
  * Notices and refusals also go to the message line.  The peers' bodies
  * and name plates are U16.2; this unit replicates them.
+ *
+ * U19.1: the group finder's game side (lf-finder-game.c) runs with the
+ * others; its window opens on the "group-finder" action (unbound by
+ * default), and inside an instance's dungeon the room reported is the
+ * instance's.
  */
 
 #include "librefall.h"
 #include "online/lf-feature-online-private.h"
 #include "online/lf-party-game-private.h"
 #include "online/lf-world-game-private.h"
+#include "online/lf-finder-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -44,6 +50,7 @@ struct _LfFeatureOnline {
 	LfOnlineClient *client;      /* owned */
 	LfPartyGame    *party;       /* owned: U16.3 parties and raid groups */
 	LfWorldGame    *world;       /* owned: U17.1 the shared world */
+	LfFinderGame   *finder;      /* owned: U19.1 the group finder */
 	guint           update_id;
 	guint           draw_id;
 	gulong          state_id;
@@ -94,6 +101,14 @@ follow_player(LfFeatureOnline *self)
 	room = lf_online_room_key_for_world(world);
 	if (room == NULL || !room_origin(session, room, origin))
 		return;
+	/* U19.1: a member of an instance in its dungeon is in the instance's room */
+	{
+		gchar *instance;
+
+		instance = lf_finder_game_room_key(self->finder, room);
+		g_free(room);
+		room = instance;
+	}
 	lf_session_get_player_position(session, feet);
 	lf_session_get_player_look(session, &yaw, NULL);
 
@@ -152,6 +167,18 @@ auto_connect(LfFeatureOnline *self)
 		lf_ui_online_window_open(ui);
 }
 
+/* the finder window's Enter button */
+static gboolean
+finder_enter(
+	gpointer   user_data,
+	GError   **error
+){
+	LfFeatureOnline *self;
+
+	self = (LfFeatureOnline *)user_data;
+	return self->finder != NULL && lf_finder_game_enter(self->finder, error);
+}
+
 static gboolean
 online_update(
 	LfHookEvent *event,
@@ -173,8 +200,10 @@ online_update(
 
 	/* the UI and the session may come after the activation (front end) */
 	ui = lf_game_get_ui(self->game);
-	if (ui != NULL && lf_ui_online_window_get_client(ui) != self->client)
+	if (ui != NULL && lf_ui_online_window_get_client(ui) != self->client) {
 		lf_ui_online_window_set_client(ui, self->client, lf_game_get_config(self->game));
+		lf_ui_finder_window_set_finder(ui, lf_finder_game_get_finder(self->finder), finder_enter, self, NULL);
+	}
 	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY) != self->client)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
 	auto_connect(self);
@@ -187,11 +216,33 @@ online_update(
 		else if (!lf_ui_windows_any_open(ui))
 			lf_ui_online_window_open(ui);
 	}
+	/* U19.1: the group finder's key, window and place */
+	if (ui != NULL) {
+		LfWorld *world;
+		LfLocation *location;
+		gint x;
+		gint y;
+
+		if (input != NULL && lf_input_was_pressed(input, "group-finder")) {
+			if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_FINDER))
+				lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_FINDER);
+			else if (!lf_ui_windows_any_open(ui))
+				lf_ui_finder_window_open(ui);
+		}
+		world = lf_session_get_world(session);
+		if (world != NULL && lf_world_get_space(world) != LF_SPACE_NONE) {
+			lf_world_get_map_pixel(world, &x, &y);
+			location = lf_world_get_location(world);
+			lf_ui_finder_window_set_here(ui, x, y, location != NULL ? lf_location_get_name(location) : NULL);
+		}
+	}
 	follow_player(self);
 	lf_party_game_update(self->party, session);
 	lf_world_game_update(self->world, session);
+	lf_finder_game_update(self->finder, session);
 	return FALSE;
 }
+
 
 /* the HUD indicator, top right */
 static gboolean
@@ -325,6 +376,7 @@ online_activate(
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
 	self->party = lf_party_game_new(game, self->client);
 	self->world = lf_world_game_new(self->client);
+	self->finder = lf_finder_game_new(self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -333,8 +385,10 @@ online_activate(
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, self->client, config);
+		lf_ui_finder_window_set_finder(ui, lf_finder_game_get_finder(self->finder), finder_enter, self, NULL);
+	}
 	session = lf_game_get_session(game);
 	if (session != NULL)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
@@ -363,13 +417,16 @@ online_deactivate(
 	}
 	g_clear_object(&self->hooks);
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
+		lf_ui_finder_window_set_finder(ui, NULL, NULL, NULL, NULL);
+	}
 	session = lf_game_get_session(game);
 	if (session != NULL)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->world, lf_world_game_free);
+	g_clear_pointer(&self->finder, lf_finder_game_free);
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
@@ -388,6 +445,7 @@ lf_feature_online_finalize(GObject *object)
 	self = LF_FEATURE_ONLINE(object);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->world, lf_world_game_free);
+	g_clear_pointer(&self->finder, lf_finder_game_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

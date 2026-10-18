@@ -567,6 +567,11 @@
 #include "online/lf-server-bot-party.h"
 #include "online/lf-server-bots.h"
 
+/* M19 (U19.1): the group finder */
+#include "online/lf-online-finder.h"
+#include "online/lf-server-finder.h"
+#include "ui/windows/finder/lf-ui-finder-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

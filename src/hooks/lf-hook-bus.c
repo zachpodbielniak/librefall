@@ -59,6 +59,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ITEM_USED:
 	/* M17 (U17.2): a bot's line a mod says instead */
 	case LF_HOOK_BOT_CHAT:
+	/* M19 (U19.1): a way into a finder instance a mod (a delve) takes */
+	case LF_HOOK_FINDER_ENTER:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:

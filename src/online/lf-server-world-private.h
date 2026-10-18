@@ -51,6 +51,10 @@ lf_server_world_save(
 	GError        **error
 );
 
+/* U19.1: writes the memory of every running room (the server stops) */
+void
+lf_server_world_save_rooms(LfServerWorld *self);
+
 /* --- U17.3: what the server's bots read and set --- */
 
 /* a foe of a running room (strings borrowed for the call) */

@@ -568,6 +568,54 @@ test_world_records(void)
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 
+	/* U19.1: the finder record, new at format 3: read as it is, field by field */
+	{
+		g_autoptr(GVariant) queue = NULL;
+		g_autoptr(GVariant) instances = NULL;
+		g_autoptr(GVariant) completions = NULL;
+		g_autoptr(GVariant) tickets = NULL;
+		g_autoptr(GVariant) table = NULL;
+		g_autoptr(GVariant) entries = NULL;
+		const gchar *mode;
+		gint64 age;
+		guint64 next_id;
+		guint64 formed;
+
+		stored = load_fixture("v3/finder-v1-realm.gvariant");
+		converted = lf_server_store_convert(LF_SERVER_RECORD_FINDER, stored, &steps, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(steps, ==, 0);
+		queue = section(converted, "queue", &version);
+		g_assert_cmpuint(version, ==, 1);
+		tickets = g_variant_lookup_value(queue, "tickets", G_VARIANT_TYPE("a(sxa(suu))"));
+		g_assert_cmpuint(g_variant_n_children(tickets), ==, 1);
+		g_variant_get_child(tickets, 0, "(&sx@a(suu))", &mode, &age, NULL);
+		g_assert_cmpstr(mode, ==, "dungeon-101-200");
+		g_assert_cmpint(age, ==, 20000000);
+		instances = section(converted, "instances", &version);
+		g_assert_cmpuint(version, ==, 1);
+		table = g_variant_lookup_value(instances, "table", G_VARIANT_TYPE("(ta(tsuxas))"));
+		g_variant_get(table, "(t@a(tsuxas))", &next_id, &entries);
+		g_assert_cmpuint(next_id, ==, 8);
+		g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
+		completions = section(converted, "completions", &version);
+		g_assert_cmpuint(version, ==, 1);
+		g_assert_true(g_variant_lookup(completions, "formed", "t", &formed));
+		g_assert_cmpuint(formed, ==, 5);
+		g_clear_pointer(&stored, g_variant_unref);
+		g_clear_pointer(&converted, g_variant_unref);
+
+		/* a finder record of a newer server is refused */
+		stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+			"(uint32 3, {'queue': <@a{sv} {}>}, {'queue': uint32 2})", NULL, NULL, &error));
+		g_assert_no_error(error);
+		converted = lf_server_store_convert(LF_SERVER_RECORD_FINDER, stored, &steps, &error);
+		g_assert_null(converted);
+		g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+		g_clear_error(&error);
+		g_clear_pointer(&stored, g_variant_unref);
+	}
+
 	/* a cloud record of a newer server is refused */
 	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 		"(uint32 3, {'cloud': <@a{sv} {}>}, {'cloud': uint32 2})", NULL, NULL, &error));

@@ -166,6 +166,14 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_CLOUD_SAVE: server (U17.1): one cloud save,
  *   "(sxay)": slot, stored (Unix s), the compressed save converted to the
  *   server's save format (nick "cloud-save")
+ * @LF_ONLINE_OPCODE_FINDER: client (U19.1): a group finder request,
+ *   "(yyiiuus)": #LfFinderCommand, #LfFinderKind, map x, map y, delve
+ *   tier, role mask, text (lf-online-finder.h) (nick "finder")
+ * @LF_ONLINE_OPCODE_FINDER_STATE: server (U19.1): the player's queue,
+ *   proposal or instance (lf-online-finder.h) (nick "finder-state")
+ * @LF_ONLINE_OPCODE_FINDER_EVENT: server (U19.1): something happened in
+ *   the group finder, "(ysssu)": #LfFinderEventKind, who, activity,
+ *   text, number (nick "finder-event")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -188,6 +196,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_IMPORT = 12,
 	LF_ONLINE_OPCODE_MAIL = 13,
 	LF_ONLINE_OPCODE_CLOUD = 14,
+	/* U19.1 the group finder */
+	LF_ONLINE_OPCODE_FINDER = 15,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -209,7 +219,10 @@ typedef enum {
 	LF_ONLINE_OPCODE_CARD = 80,
 	LF_ONLINE_OPCODE_MAILBOX = 81,
 	LF_ONLINE_OPCODE_CLOUD_LIST = 82,
-	LF_ONLINE_OPCODE_CLOUD_SAVE = 83
+	LF_ONLINE_OPCODE_CLOUD_SAVE = 83,
+	/* U19.1 the group finder */
+	LF_ONLINE_OPCODE_FINDER_STATE = 84,
+	LF_ONLINE_OPCODE_FINDER_EVENT = 85
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;
@@ -625,6 +638,50 @@ lf_online_entity_state_parse(
 	gdouble             *yaw,
 	guint32             *flags
 );
+
+/* --- U19.1: instances (a room per group) --- */
+
+/**
+ * LF_ONLINE_MAX_INSTANCE_TAG:
+ *
+ * The longest instance tag of a dungeon room key.
+ */
+#define LF_ONLINE_MAX_INSTANCE_TAG (32)
+
+/**
+ * lf_online_room_key_get_instance:
+ * @key: a room key
+ *
+ * The instance tag of a dungeon instance's room key
+ * ("dungeon:<x>,<y>:<tag>": the group finder's instances and M12's
+ * delves; the tag is letters, digits and '-').
+ *
+ * Returns: (transfer none) (nullable): the tag inside @key, %NULL for a
+ *   room that is no instance or a bad key
+ */
+const gchar *
+lf_online_room_key_get_instance(const gchar *key);
+
+/**
+ * lf_online_room_key_get_base:
+ * @key: a room key
+ *
+ * Returns: (transfer full) (nullable): @key without its instance tag (the
+ *   classic room the instance copies), a copy of @key for a room that is
+ *   no instance, %NULL for a bad key
+ */
+gchar *
+lf_online_room_key_get_base(const gchar *key);
+
+/**
+ * lf_online_instance_tag_is_valid:
+ * @tag: (nullable): an instance tag
+ *
+ * Returns: whether @tag is 1 to %LF_ONLINE_MAX_INSTANCE_TAG letters,
+ *   digits and '-'
+ */
+gboolean
+lf_online_instance_tag_is_valid(const gchar *tag);
 
 G_END_DECLS
 

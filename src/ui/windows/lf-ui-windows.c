@@ -831,6 +831,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M16 (U16.1) */
 	case LF_UI_WINDOW_KIND_ONLINE:
 		return LF_UI_ONLINE_WINDOW_NAME;
+	/* M19 (U19.1) */
+	case LF_UI_WINDOW_KIND_FINDER:
+		return LF_UI_FINDER_WINDOW_NAME;
 	default:
 		return NULL;
 	}

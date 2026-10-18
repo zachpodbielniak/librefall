@@ -178,6 +178,7 @@ typedef struct {
 	guint64    travel_target;
 	guint      travel_minutes;
 	gchar     *travel_name;
+	gchar     *travel_leader; /* U19.1: on this leader's party journey */
 	guint64    open_container;
 	gboolean   dirty;
 	/* U17.3: runtime spell points (never stored: full at join), the foe
@@ -232,6 +233,7 @@ enum {
 	SIGNAL_EVENT_DUE,
 	SIGNAL_FOE_DIED,
 	SIGNAL_PLAYER_DIED,
+	SIGNAL_TRAVELLED,
 	N_SIGNALS
 };
 
@@ -691,6 +693,7 @@ character_free(gpointer data)
 	g_free(c->name);
 	g_free(c->class_name);
 	g_free(c->travel_name);
+	g_free(c->travel_leader);
 	g_ptr_array_unref(c->items);
 	g_array_unref(c->equipped);
 	g_ptr_array_unref(c->history);
@@ -1527,6 +1530,7 @@ sim_open(
 	LfServerWorld *self,
 	const gchar   *key
 ){
+	g_autofree gchar *base = NULL;
 	g_autoptr(GVariant) plan = NULL;
 	g_autoptr(GVariant) record = NULL;
 	g_autoptr(GError) error = NULL;
@@ -1534,8 +1538,10 @@ sim_open(
 
 	if (g_hash_table_contains(self->sims, key))
 		return;
-	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key,
-	                                        &error);
+	/* U19.1: an instance runs the plan of the room it copies, its memory is its own */
+	base = lf_online_room_key_get_base(key);
+	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty,
+	                                        base != NULL ? base : key, &error);
 	if (plan == NULL) {
 		g_warning("online server: no plan for %s: %s", key, error->message);
 		return;
@@ -1566,6 +1572,22 @@ sim_open(
 	}
 	g_hash_table_replace(self->sims, g_strdup(key), sim);
 	sim_publish_all(self, sim);
+}
+
+/* writes the memory of a running room (it keeps running) */
+static void
+sim_remember(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	g_autoptr(GError) error = NULL;
+	GVariantDict sections;
+
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
+	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_ROOM,
+	                                 sim->key, g_variant_dict_end(&sections), &error))
+		g_warning("online server: the memory of %s: %s", sim->key, error->message);
 }
 
 /* writes the memory and takes the room's objects away, so it may close */
@@ -2453,11 +2475,85 @@ travel_stop(
 	Character     *c,
 	const gchar   *why
 ){
+	GHashTableIter iter;
+	gpointer value;
+
 	if (!c->travelling)
 		return;
 	c->travelling = FALSE;
 	g_clear_pointer(&c->travel_name, g_free);
+	g_clear_pointer(&c->travel_leader, g_free);
 	send_event(self, c->account, LF_WORLD_EVENT_TRAVELLING, 0, NULL, why, 0);
+
+	/* U19.1: a leader's journey that ends early ends the party's */
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Character *other;
+
+		other = (Character *)value;
+		if (other->travelling && g_strcmp0(other->travel_leader, c->account) == 0)
+			travel_stop(self, other, "leader");
+	}
+}
+
+/*
+ * U19.1 party travel: a group's leader who sets out takes the members
+ * who stand near (the same room, within group-range), are not on a
+ * journey, alive and out of combat.  They wait with the leader (their
+ * own moves, a foe or death end only their part), and arrive when the
+ * leader arrives; the leader giving up ends the party's journey.  A
+ * member is told "travelling" with the leader's name as its text, so
+ * its game knows the journey is the party's.  Bots are not characters
+ * here: LfServerBots follows the "travelled" signal.
+ */
+static void
+party_travel(
+	LfServerWorld *self,
+	Character     *leader,
+	gdouble        wait
+){
+	g_auto(GStrv) members = NULL;
+	const gchar *room;
+	const gchar *display;
+	gdouble range;
+	guint i;
+
+	if (g_strcmp0(lf_server_groups_get_leader(lf_server_get_groups(self->server), leader->account),
+	              leader->account) != 0)
+		return;
+	members = lf_server_groups_list_members(lf_server_get_groups(self->server), leader->account);
+	room = lf_server_get_player_room(self->server, leader->account);
+	display = lf_server_get_player_display_name(self->server, leader->account);
+	range = lf_server_config_get_group_range(config(self));
+	for (i = 0; members != NULL && members[i] != NULL; i++) {
+		Character *c;
+		gdouble at[3];
+
+		if (g_strcmp0(members[i], leader->account) == 0 || lf_server_account_is_bot(members[i]))
+			continue;
+		c = character_get(self, members[i]);
+		if (c == NULL || !c->online || c->dead || c->travelling ||
+		    g_strcmp0(lf_server_get_player_room(self->server, c->account), room) != 0 ||
+		    !lf_server_get_player_position(self->server, c->account, at) ||
+		    distance(at, leader->travel_at) > range || in_combat(self, c))
+			continue;
+		if (c->resting) {
+			c->resting = FALSE;
+			send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, "travel", 0);
+		}
+		c->travelling = TRUE;
+		/* the member's own count never ends it: the leader's arrival does */
+		c->travel_left = G_MAXDOUBLE;
+		c->travel_target = leader->travel_target;
+		c->travel_minutes = leader->travel_minutes;
+		g_free(c->travel_name);
+		c->travel_name = g_strdup(leader->travel_name);
+		g_free(c->travel_leader);
+		c->travel_leader = g_strdup(leader->account);
+		memcpy(c->travel_at, at, sizeof(at));
+		send_event(self, c->account, LF_WORLD_EVENT_TRAVELLING, c->travel_target, c->travel_name,
+		           display != NULL ? display : leader->account, (gint)MAX(ceil(wait), 1.0));
+	}
 }
 
 static void
@@ -2511,6 +2607,8 @@ act_travel(
 		broadcast_room(self, room, LF_WORLD_EVENT_DEPARTED, 0,
 		               lf_server_get_player_display_name(self->server, c->account),
 		               c->travel_name, 0, c->account);
+	/* U19.1: the party near the leader comes along */
+	party_travel(self, c, wait);
 }
 
 static void
@@ -2537,6 +2635,8 @@ travel_tick(
 		travel_stop(self, c, "attacked");
 		return;
 	}
+	if (c->travel_leader != NULL)
+		return;
 	c->travel_left -= step;
 	if (c->travel_left > 1.0e-9)
 		return;
@@ -2544,6 +2644,28 @@ travel_tick(
 	name = g_steal_pointer(&c->travel_name);
 	send_event(self, c->account, LF_WORLD_EVENT_ARRIVED, c->travel_target, name, NULL,
 	           (gint)c->travel_minutes);
+
+	/* U19.1: the members on the leader's journey arrive with the leader */
+	{
+		GHashTableIter iter;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, self->characters);
+		while (g_hash_table_iter_next(&iter, NULL, &value)) {
+			Character *other;
+			g_autofree gchar *other_name = NULL;
+
+			other = (Character *)value;
+			if (!other->travelling || g_strcmp0(other->travel_leader, c->account) != 0)
+				continue;
+			other->travelling = FALSE;
+			g_clear_pointer(&other->travel_leader, g_free);
+			other_name = g_steal_pointer(&other->travel_name);
+			send_event(self, other->account, LF_WORLD_EVENT_ARRIVED, other->travel_target, other_name,
+			           NULL, (gint)other->travel_minutes);
+		}
+	}
+	g_signal_emit(self, signals[SIGNAL_TRAVELLED], 0, c->account, c->travel_target);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3829,6 +3951,21 @@ lf_server_world_save(
 }
 
 void
+lf_server_world_save_rooms(LfServerWorld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	/* U19.1: a restart keeps what happened in the running rooms (an
+	 * instance's slain foes) as their sleep would */
+	g_hash_table_iter_init(&iter, self->sims);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		sim_remember(self, (Sim *)value);
+}
+
+void
 lf_server_world_advance(
 	LfServerWorld *self,
 	gdouble        seconds
@@ -3960,6 +4097,10 @@ lf_server_world_class_init(LfServerWorldClass *klass)
 	signals[SIGNAL_FOE_DIED] = g_signal_new("foe-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT,
 		G_TYPE_STRING);
+	/* LfServerWorld::travelled (account, target): U19.1, a journey's wait
+	 * ended and the player may arrive at the map pixel of the target */
+	signals[SIGNAL_TRAVELLED] = g_signal_new("travelled", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_UINT64);
 	/* LfServerWorld::player-died (account, room) */
 	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);

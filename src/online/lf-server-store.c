@@ -35,6 +35,13 @@
  *     "cloud" v1 {slots aa{sv}}: each slot a whole save file of the
  *               game (zlib), converted by the game's save steps when
  *               fetched
+ *   finder record (U19.1, new in format 3)
+ *     "queue" v1 {tickets a(sxa(suu)), activities a(syiius)}: the
+ *               queued (and proposed) tickets with their ages
+ *     "instances" v1 {table (ta(tsuxas)), extra a(tsuubba{su}a{ss})}:
+ *               LrgMmoInstances' table without bots, and per instance
+ *               its tag, objective, progress and roles
+ *     "completions" v1 {accounts a{su}, formed t, next-proposal u}
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -55,7 +62,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ROOM, "room"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WORLD, "world"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD, "cloud"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD, "cloud"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_FINDER, "finder"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -71,6 +79,10 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define CLOCK_SECTION_VERSION     (1)
 #define RECEIPTS_SECTION_VERSION  (1)
 #define CLOUD_SECTION_VERSION     (1)
+/* U19.1 */
+#define QUEUE_SECTION_VERSION       (1)
+#define INSTANCES_SECTION_VERSION   (1)
+#define COMPLETIONS_SECTION_VERSION (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -395,6 +407,12 @@ build_migrator(LfServerRecordKind kind)
 		 * steps when they are fetched (lf-server-world.c) */
 		lrg_save_migrator_set_section_version(migrator, "cloud", CLOUD_SECTION_VERSION);
 		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_FINDER) {
+		/* U19.1: new at version 1; a later layout adds its steps here */
+		lrg_save_migrator_set_section_version(migrator, "queue", QUEUE_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "instances", INSTANCES_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "completions", COMPLETIONS_SECTION_VERSION);
+		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
@@ -423,6 +441,8 @@ get_migrator(LfServerRecordKind kind)
 {
 	static gsize world_once[5] = { 0, 0, 0, 0, 0 };
 	static LrgSaveMigrator *world[5] = { NULL, NULL, NULL, NULL, NULL };
+	static gsize finder_once = 0;
+	static LrgSaveMigrator *finder = NULL;
 	static gsize realm_once = 0;
 	static gsize account_once = 0;
 	static gsize groups_once = 0;
@@ -447,6 +467,14 @@ get_migrator(LfServerRecordKind kind)
 			g_once_init_leave(&world_once[index], 1);
 		}
 		return world[index];
+	}
+	if (kind == LF_SERVER_RECORD_FINDER) {
+		/* U19.1 */
+		if (g_once_init_enter(&finder_once)) {
+			finder = build_migrator(LF_SERVER_RECORD_FINDER);
+			g_once_init_leave(&finder_once, 1);
+		}
+		return finder;
 	}
 	if (kind == LF_SERVER_RECORD_GROUPS) {
 		if (g_once_init_enter(&groups_once)) {
@@ -959,6 +987,12 @@ static const SectionInfo cloud_sections[] = {
 	{ "cloud", CLOUD_SECTION_VERSION },
 	{ NULL, 0 }
 };
+static const SectionInfo finder_sections[] = {
+	{ "queue", QUEUE_SECTION_VERSION },
+	{ "instances", INSTANCES_SECTION_VERSION },
+	{ "completions", COMPLETIONS_SECTION_VERSION },
+	{ NULL, 0 }
+};
 
 /* the store key of a shared world record, or NULL with @error */
 static gchar *
@@ -989,6 +1023,10 @@ world_record_key(
 			break;
 		*sections = cloud_sections;
 		return g_strconcat("librefall/cloud/", name, NULL);
+	case LF_SERVER_RECORD_FINDER:
+		/* U19.1: one record for the realm's finder */
+		*sections = finder_sections;
+		return g_strdup("librefall/finder");
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_GROUPS:

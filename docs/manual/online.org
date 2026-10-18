@@ -93,6 +93,17 @@ A realm may run bots (its host decides: [[file:../online/bots.org][online/bots.o
 - They never roll for loot (they pass) and answer ready checks at once.
 - Some places of a realm have a crew of bots of their own while too few people are there; as people come the crew leaves.
 
+* The group finder
+
+A realm finds groups for you (its host decides: [[file:../online/finder.org][online/finder.org]]): a dungeon of five, a delve of a tier (up to five) or a raid, by role.  Open the group finder window with the =group-finder= action (unbound: bind it in the key binding window), or type =/finder=.
+
+- Choose the activity (Dungeon, Delve and its tier, Raid), the place (Here: where you stand, or =x,y Name= on the map) and the roles you offer (Tank, Healer, Damage), then Queue.  =/finder queue dungeon here tank healer= does the same; =/finder queue delve 101,200 8 damage= queues for a tier 8 delve.  A group's leader queues the whole group; the members' roles are the ones they set with =/finder roles=.
+- When a group is found you have =finder-accept-seconds= (30 by default) to Accept (=/finder accept=) or Decline.  If somebody declines, everybody else goes back into the queue at their place.  After a while a short group starts anyway; on a realm with bots, bots take the empty seats.
+- The group is formed for you (the tank leads, or your party's leader) and gets an instance: its own copy of the dungeon.  Enter (=/finder enter=) takes you there; members of the group walking into the dungeon are in the instance too.  Slay enough of its foes and everyone is paid; Quit (=/finder quit=) leaves the instance and the group and takes you back where you were.
+- If you lose the connection your seat waits for a few minutes; a bot may take it when it is free.  Changing roles while queued keeps your place.
+- =/finder share QUEST= offers one of your quests to your group; the others see the offer and =/finder take QUEST= starts it in their game.  =/finder quests= lists the offers.
+- Party travel: when your group's leader sets out on a journey, you come along if you stand near; you arrive together.  Your bots follow you through doors and on journeys; elsewhere they wait for you.
+
 * What a realm shares in M16
 
 M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat and friends arrive with M16's next units (parties and raid groups are above); the shared foes, doors and loot came with M17 (above).  Your save stays on your computer: quests and the rest of your game are your own; the realm keeps its realm character beside it.

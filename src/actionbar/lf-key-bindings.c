@@ -112,6 +112,8 @@ static const struct {
 	{ "fletch-arrows", "Fletch arrows", "interaction" },
 	/* M16 (U16.1): unbound by default (features: online) */
 	{ "online", "Online window", "interface" },
+	/* M19 (U19.1): unbound by default (features: online) */
+	{ "group-finder", "Group finder", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

@@ -83,6 +83,29 @@ lf_server_bots_say(
 void
 lf_server_bots_count_request(LfServerBots *self);
 
+/*
+ * U19.1: a bot of @role for the group finder's instance @room: it joins
+ * @leader's group (a raid too), stands at the room's start and never
+ * leaves the instance to follow anybody.  Returns its account (free it),
+ * or NULL with @error (no bots, the realm's limit, a full group).
+ */
+gchar *
+lf_server_bots_join_instance(
+	LfServerBots  *self,
+	const gchar   *leader,
+	LfBotRole      role,
+	const gchar   *room,
+	guint          level,
+	GError       **error
+);
+
+/* the finder instance's room a bot belongs to, NULL */
+const gchar *
+lf_server_bots_get_instance(
+	LfServerBots *self,
+	const gchar  *account
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_BOTS_PRIVATE_H */

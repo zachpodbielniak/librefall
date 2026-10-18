@@ -221,6 +221,10 @@ G_BEGIN_DECLS
  *   the player killed a foe (broadcast; M16 U16.3, docs/online/parties.org)
  * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
  *   consumes it speaks instead (consumable; M17 U17.2, docs/bots/bots.org)
+ * @LF_HOOK_FINDER_ENTER: the player goes into a group finder instance; a
+ *   handler that consumes it takes the player in itself (an M12 delve's
+ *   layout), else the classic dungeon is entered (consumable; M19 U19.1,
+ *   docs/online/finder.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -399,6 +403,8 @@ typedef enum {
 	LF_HOOK_PARTY_KILL_CREDIT,
 	/* M17 (U17.2): bots */
 	LF_HOOK_BOT_CHAT,
+	/* M19 (U19.1): the group finder */
+	LF_HOOK_FINDER_ENTER,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1866,6 +1872,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
+ * @LF_UI_WINDOW_KIND_FINDER: the group finder: queue for a dungeon, a
+ *   delve or a raid by role, answer a proposal, the instance (M19, U19.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1924,7 +1932,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_ONLINE
+	LF_UI_WINDOW_KIND_ONLINE,
+	LF_UI_WINDOW_KIND_FINDER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

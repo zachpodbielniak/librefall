@@ -3,6 +3,38 @@ The %s window is not available.,The %s window is not available.
 Options,Options
 "%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
 "%s: %s, %u near","%s: %s, %u near"
+Back in the queue for %s (%u waiting).,Back in the queue for %s (%u waiting).
+Queued for %s (%u waiting).,Queued for %s (%u waiting).
+Out of the queue for %s (%s).,Out of the queue for %s (%s).
+Out of the queue for %s: %s.,Out of the queue for %s: %s.
+A group for %s is found: /finder accept or /finder decline within %u seconds.,A group for %s is found: /finder accept or /finder decline within %u seconds.
+%s declined the group for %s: you are back in the queue.,%s declined the group for %s: you are back in the queue.
+"The group for %s is ready, led by %s: /finder enter.","The group for %s is ready, led by %s: /finder enter."
+%s: %u foes slain.,%s: %u foes slain.
+%s is done: %u gold each.,%s is done: %u gold each.
+%s takes a seat as %s.,%s takes a seat as %s.
+%s left the group for %s (%s).,%s left the group for %s (%s).
+The instance of %s closed.,The instance of %s closed.
+Group finder: %s,Group finder: %s
+%s now offers: %s.,%s now offers: %s.
+%s shares the quest %s: /finder take %s.,%s shares the quest %s: /finder take %s.
+%s took the quest %s.,%s took the quest %s.
+no game is running,no game is running
+you are in no instance,you are in no instance
+"there is no dungeon at %d,%d","there is no dungeon at %d,%d"
+You leave the instance.,You leave the instance.
+no quests run in this game,no quests run in this game
+You are not online.,You are not online.
+You are nowhere yet.,You are nowhere yet.
+"A place is x,y or here.","A place is x,y or here."
+"/finder queue dungeon|delve|raid [x,y|here] [TIER] [tank healer damage]","/finder queue dungeon|delve|raid [x,y|here] [TIER] [tank healer damage]"
+Delve tiers are 1 .. %d.,Delve tiers are 1 .. %d.
+"Roles are tank, healer and damage.","Roles are tank, healer and damage."
+/finder roles tank|healer|damage ...,/finder roles tank|healer|damage ...
+/finder share|take QUEST,/finder share|take QUEST
+%s offers %s.,%s offers %s.
+Nobody offered you a quest.,Nobody offered you a quest.
+"/finder [queue KIND [x,y|here] [TIER] [ROLE ...] | leave | accept | decline | roles ROLE ... | enter | quit | status | share QUEST | take QUEST | quests]","/finder [queue KIND [x,y|here] [TIER] [ROLE ...] | leave | accept | decline | roles ROLE ... | enter | quit | status | share QUEST | take QUEST | quests]"
 you are not playing on a realm,you are not playing on a realm
 not a save name: %s,not a save name: %s
 an empty save,an empty save
@@ -58,6 +90,7 @@ A letter from %s: %s,A letter from %s: %s
 The realm stirs: %s.,The realm stirs: %s.
 %s is now your realm character (%d items).,%s is now your realm character (%d items).
 Your letter to %s is on its way.,Your letter to %s is on its way.
+%s takes the party to %s; the journey takes %d seconds (stay near; moving leaves the party's journey).,%s takes the party to %s; the journey takes %d seconds (stay near; moving leaves the party's journey).
 You set out for %s; the journey takes %d seconds (the realm's time does not skip).,You set out for %s; the journey takes %d seconds (the realm's time does not skip).
 Your journey is off (%s).,Your journey is off (%s).
 %s sets out for %s.,%s sets out for %s.
@@ -194,6 +227,53 @@ Rim,Rim
 Show,Show
 Bars: uses towards the next point,Bars: uses towards the next point
 Achievement earned,Achievement earned
+tank,tank
+healer,healer
+damage,damage
+Delve,Delve
+Raid,Raid
+Dungeon,Dungeon
+Online play is off (features: online).,Online play is off (features: online).
+Not connected: the group finder is the realm's.,Not connected: the group finder is the realm's.
+"Queued for %s: %lld s so far, %u waiting.","Queued for %s: %lld s so far, %u waiting."
+A group for %s: you are its %s. Accept within %u s.,A group for %s: you are its %s. Accept within %u s.
+"%s: done, %u foes slain. Quit when you are ready.","%s: done, %u foes slain. Quit when you are ready."
+"%s, as %s: %u of %u foes slain.","%s, as %s: %u of %u foes slain."
+"%s, as %s: the instance is ready.","%s, as %s: the instance is ready."
+"Not queued: choose an activity and your roles, then Queue.","Not queued: choose an activity and your roles, then Queue."
+", bot",", bot"
+Tier %u,Tier %u
+"(choose: x,y Name)","(choose: x,y Name)"
+Tank,Tank
+Healer,Healer
+Damage,Damage
+%s declined: back in the queue.,%s declined: back in the queue.
+Out of the queue: %s.,Out of the queue: %s.
+Out of the queue (%s).,Out of the queue (%s).
+The instance closed.,The instance closed.
+"Type the map pixel as x,y and a name.","Type the map pixel as x,y and a name."
+That is no place on the map.,That is no place on the map.
+Offer at least one role.,Offer at least one role.
+"The place: x,y Name","The place: x,y Name"
+Choose the place first.,Choose the place first.
+Title,Title
+Group finder,Group finder
+KindLabel,KindLabel
+Activity,Activity
+Kind,Kind
+Tier,Tier
+WhereLabel,WhereLabel
+Where,Where
+Here,Here
+RolesLabel,RolesLabel
+Roles,Roles
+Queue,Queue
+Leave,Leave
+Leave queue,Leave queue
+Accept,Accept
+Decline,Decline
+Quit,Quit
+Quit instance,Quit instance
 " v"," v"
 Yes,Yes
 No,No
@@ -253,7 +333,6 @@ Reset all,Reset all
 Text -,Text -
 Text +,Text +
 Done,Done
-Title,Title
 HUD layout,HUD layout
 Loot,Loot
 %s take  %s all%s,%s take  %s all%s
@@ -401,7 +480,6 @@ Settings: %s (%u/%u),Settings: %s (%u/%u)
 Every setting is back to its default.,Every setting is back to its default.
 Previous,Previous
 Next,Next
-Online play is off (features: online).,Online play is off (features: online).
 Connecting to %s...,Connecting to %s...
 Logging in...,Logging in...
 Online in %s as %s (guest).,Online in %s as %s (guest).
