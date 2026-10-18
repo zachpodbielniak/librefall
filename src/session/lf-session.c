@@ -1739,6 +1739,9 @@ create_m7(LfSession *self)
 	/* M10 (U10.3): owned horses and wagons (save section "steeds"),
 	 * the caravan's interior, the merchant yards (steeds.*) */
 	lf_steeds_attach(self);
+	/* M13 (U13.9): things to do (save section "activities"; the family
+	 * tree is the account's file) */
+	lf_activities_attach(self);
 }
 
 /*

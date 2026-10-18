@@ -940,6 +940,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_m8(self->game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
 		lf_game_draw_world_look(self->game, eye);
+		/* M13 (U13.9): items lying in the world */
+		lf_game_draw_world_activities(self->game, eye);
 		/* M10 (U10.3): the horses and wagons outside */
 		if (lf_steeds_get_for_session(self->game->session) != NULL)
 			lf_steeds_draw(lf_steeds_get_for_session(self->game->session),
@@ -1586,6 +1588,8 @@ lf_game_window_pre_update_body(
 	lf_game_input_m8(game, ui_consumed);
 	/* M8 (U8.8): the map pin and sense pulse keys */
 	lf_game_input_look(game, ui_consumed);
+	/* M13 (U13.9): the activities' windows, epitaphs and key */
+	lf_game_input_activities(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

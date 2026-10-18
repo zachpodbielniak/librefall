@@ -190,6 +190,10 @@ G_BEGIN_DECLS
  *   set out (broadcast; U10.2, docs/travel/realtime.org)
  * @LF_HOOK_TRAVEL_STOPPED: a real-time journey or the road autopilot
  *   stopped, with the reason (broadcast; U10.2)
+ * @LF_HOOK_ACTIVITY_EVENT: something happened in one of the activities:
+ *   a bounty taken or paid, a search, an item picked up, an ambient line,
+ *   a gravestone read, an heir, a hand or game won or lost, an arena
+ *   bout (broadcast; M13 U13.9, docs/activities/00_index.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -346,6 +350,8 @@ typedef enum {
 	/* M10 (U10.2) */
 	LF_HOOK_TRAVEL_STARTED,
 	LF_HOOK_TRAVEL_STOPPED,
+	/* M13 (U13.9): things to do */
+	LF_HOOK_ACTIVITY_EVENT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1809,6 +1815,12 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   U10.3)
  * @LF_UI_WINDOW_KIND_HOLDINGS: the owned horses, wagons and cargo (M10,
  *   U10.3)
+ * @LF_UI_WINDOW_KIND_BOUNTY_BOARD: a town's bounty board (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_CARD_GAME: Twenty-One against a patron (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_BOARD_GAME: the mill board against a patron (M13,
+ *   U13.9)
+ * @LF_UI_WINDOW_KIND_ARENA: the arena league (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_FAMILY_LINE: the family tree (M13, U13.9)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1865,7 +1877,12 @@ typedef enum {
 	LF_UI_WINDOW_KIND_OVERHAULS,
 	LF_UI_WINDOW_KIND_MAP,
 	LF_UI_WINDOW_KIND_STEED_YARD,
-	LF_UI_WINDOW_KIND_HOLDINGS
+	LF_UI_WINDOW_KIND_HOLDINGS,
+	LF_UI_WINDOW_KIND_BOUNTY_BOARD,
+	LF_UI_WINDOW_KIND_CARD_GAME,
+	LF_UI_WINDOW_KIND_BOARD_GAME,
+	LF_UI_WINDOW_KIND_ARENA,
+	LF_UI_WINDOW_KIND_FAMILY_LINE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

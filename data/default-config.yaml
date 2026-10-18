@@ -475,6 +475,32 @@ morrowind:
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
 
+activities:
+  # Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13)
+  bounty-boards: false
+  # Searchables: chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once a day for small finds with a Luck roll (M13)
+  searchables: false
+  # World items: small items lie on the floors of houses, shops and taverns and can be picked up (M13)
+  world-items: false
+  # Ambient text: now and then a line about the place, the time of day and the weather (M13)
+  ambient-text: false
+  # Seconds of play between two checks for an ambient line (with activities.ambient-text) [5 .. 3600]
+  ambient-text-seconds: 90
+  # Gravestone lore: the activate key reads a gravestone's epitaph (M13)
+  gravestones: false
+  # The family line: the account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13)
+  family-line: false
+  # Permadeath (with activities.family-line): after a death the heir continues instead of a load
+  permadeath: false
+  # Percent of the gold an heir inherits (with activities.family-line) [0 .. 100]
+  heir-gold-percent: 50
+  # Tavern games: Twenty-One and the mill board against patrons, for wagers (M13)
+  tavern-games: false
+  # The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13)
+  arena: false
+  # Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing)
+  anywhere: false
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -494,6 +520,7 @@ input:
   action-bar-page-next: ["RightBracket"]
   action-bar-page-previous: ["LeftBracket"]
   activate: ["E"]
+  activities: ["Enter"]
   attack: ["MouseLeft"]
   auto-run: ["MouseMiddle"]
   automap: ["M"]

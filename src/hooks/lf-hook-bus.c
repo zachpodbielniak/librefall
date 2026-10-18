@@ -162,6 +162,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_AUTOPLAY_CHANGED:
 	case LF_HOOK_TRAVEL_STARTED:
 	case LF_HOOK_TRAVEL_STOPPED:
+	/* M13 (U13.9): the activities' events */
+	case LF_HOOK_ACTIVITY_EVENT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

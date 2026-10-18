@@ -142,6 +142,19 @@ With =steeds.enabled= your horse and wagon are in the world ([[file:../steeds/00
 - *Care*: horses tire as you ride, hunger over three days and grow attached the more you ride and feed them; a tired, hungry or neglected horse is slower.  Feed one at a stable (25 gold: fed and rested), with plant ingredients (=lf.steeds.feed=), or leave it at a stable where it is cared for while you are away.
 - *Wagons*: a cart carries 400 kg and is quick, the wagon Daggerfall's 750 kg, the caravan 1500 kg at a slow pace.  Wagons wear as they travel and are slower when worn; a broken wagon must be mended at a wagon yard.  Step into your caravan (activate it, or Enter in the holdings window) to reach its load from inside.
 
+* Things to do (M13)
+
+Each of these is switched on by its own =activities.*= option ([[file:../activities/00_index.org][activities/]]):
+
+- *Bounty boards*: in a town every other bulletin board is a bounty board.  Activate it to read four notices that change every three days (kill a pack of beasts of your level, or bring some ingredients) and take up to three.  Kills count wherever you make them; a done bounty is paid (gold and goodwill with the region's people) at any bounty board, a fetch when you hand the items over.
+- *Searching*: activate a chest, crate, coffin, sarcophagus, shelf, gravestone (in steal mode when gravestones are readable), sack, basket, pot or pile of remains to search it.  Luck helps; each object can be searched once a day.
+- *Things lying around*: houses, shops and taverns have a few small things lying about the first time you enter them; activate one to pick it up.
+- *Ambient text*: now and then a line about where you are, the hour and the weather appears on the message line.
+- *Gravestones*: activate a gravestone to read its epitaph.
+- *The family line*: your characters form a family tree (the activities key, Enter, outside towns).  Retire (Retire, then Confirm) and an heir of the next generation takes up the road with half your gold, your house deeds and your most valuable piece as the family heirloom.  With =activities.permadeath= a death does the same: the death screen hands the game to the heir.
+- *Tavern games*: in a tavern Enter opens the card table: Twenty-One against a patron for 10, 50 or 100 gold.  Its Mill button opens the mill board (nine men's morris): click a point to place a stone, then a stone and a point to move it; a mill takes one of the patron's stones.
+- *The arena*: in a city Enter opens the arena league.  Challenge the champion one rank above you (an entry fee of 25 gold); beat them in the street to take their rank and the purse.  Yield to give up.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

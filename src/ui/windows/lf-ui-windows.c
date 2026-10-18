@@ -824,6 +824,13 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_STEED_YARD_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_HOLDINGS:
 		return LF_UI_HOLDINGS_WINDOW_NAME;
+	/* M13 (U13.9) */
+	case LF_UI_WINDOW_KIND_BOUNTY_BOARD:
+	case LF_UI_WINDOW_KIND_CARD_GAME:
+	case LF_UI_WINDOW_KIND_BOARD_GAME:
+	case LF_UI_WINDOW_KIND_ARENA:
+	case LF_UI_WINDOW_KIND_FAMILY_LINE:
+		return lf_ui_activities_root_name(kind);
 	default:
 		return NULL;
 	}
@@ -1742,6 +1749,9 @@ lf_ui_windows_open(
 		return FALSE;
 	if (lf_ui_win_root_name(kind) == NULL)
 		return FALSE;
+	/* M13 (U13.9): the activity windows are built on first open */
+	if (lf_ui_activities_is_kind(kind) && !lf_ui_activities_ensure(ui))
+		return FALSE;
 	/* the crafting stations: debug.spellmaker-anywhere, or a guild
 	 * hall's service (M6, U6.2) */
 	if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
@@ -1963,6 +1973,10 @@ lf_ui_windows_handle_action(
 
 	/* M10 (U10.3): the holdings (KPEnter), the call (Pause) */
 	if (lf_ui_steeds_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.9): the activities of the place (Enter) */
+	if (lf_ui_activities_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

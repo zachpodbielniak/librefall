@@ -1,0 +1,34 @@
+#+title: The family line
+#+description: LfFamilyLine (M13 U13.9, re-derived from Project Legacy): the account's family tree, heirs, retiring and permadeath
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+Re-derived from the described behaviour of Project Legacy (a Daggerfall Unity mod; no code or text of it): a character belongs to a family, and when their story ends an heir of the next generation takes it up.  With =activities.family-line= on:
+
+- every character the player plays (created, loaded, saved) is kept in the tree: a new name is a new founder (generation 1);
+- *retiring* (the family window's Retire, twice; =lf.activities.retire()=) ends the story as =retired=;
+- with =activities.permadeath= on, *death* ends it as =dead= (=slain by <killer>=); the death screen's click hands the game to the heir instead of the title or the load window.  Old saves are never deleted: a save of the ancestor still loads;
+- the heir (=lf_family_line_make_heir()=): a new first name (librefall's name parts) and the family's surname (the last word of the parent's name), the parent's race and class, level 1, =activities.heir-gold-percent= (50) percent of the gold, every deed (=LF_ITEM_GROUP_DEEDS=: the house) and the heirloom: the most valuable item that is no gold, quest item or deed, renamed "<item> of the <surname>".  The heir is a quick-start character of that class (=lf_player_new_quick()=) standing where the parent stood;
+- one heir per member: the tree is a line, one generation after another.
+
+* The account file
+
+The tree is account scope, not part of a save: =family-line.yaml= (=LF_FAMILY_LINE_FILE_NAME=) in the active profile's data directory (=lf_profile_build_data_path()=), written whenever it changes.
+
+#+begin_src yaml
+version: 1
+members:
+  - { id: 1, parent: 0, generation: 1, name: "Ilsa Vane", race: 1, gender: 1, career: "Spellsword",
+      level: 9, gold: 1300, fate: retired, cause: "retired", heirloom: "Ruby" }
+#+end_src
+
+=lf_family_line_load()= parses and validates the whole file before replacing the tree: a missing file is an empty tree, a malformed one (=LF_ERROR_INVALID_DATA=: a member without an id or name, an unknown fate) or another version (=LF_ERROR_UNKNOWN_VERSION=) leaves it as it was and is logged.
+
+* Events
+
+=activity-event= reports =family-line= events =heir-after-retiring= and =heir-after-death= (amount: the heir's gold).

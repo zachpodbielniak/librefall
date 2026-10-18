@@ -518,6 +518,15 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M13 (U13.9): things to do */
+#include "activities/lf-activity-games.h"
+#include "activities/lf-arena-league.h"
+#include "activities/lf-bounty-board.h"
+#include "activities/lf-family-line.h"
+#include "activities/lf-world-lore.h"
+#include "activities/lf-activities.h"
+#include "ui/windows/activities/lf-ui-activities.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

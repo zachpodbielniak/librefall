@@ -1,0 +1,25 @@
+#+title: Tavern games
+#+description: LfCardGame (Twenty-One) and LfBoardGame (the mill board) (M13 U13.9): rules, the patrons' play, wagers
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+With =activities.tavern-games= on, the =activities= key in a tavern opens the card table; its Mill button the mill board.  Both are played against a patron for a stake of 10, 50 or 100 gold, which the purse must cover.  The stake is not taken up front: when a hand or game ends only the difference moves, so a hand left open (a save, a closed window) costs nothing.  Outside taverns only =activities.anywhere= (scripts, tests) allows them.
+
+* Twenty-One (=LfCardGame=)
+
+- The deck: four suits (Daggers, Wands, Crowns, Moons) of Ace, two to ten, Knight, Queen, King; a fresh shuffle every hand from the table's own seeded =LfRandom=.
+- The deal: player, patron, player, patron.  A two-card 21 on either side ends the hand at once.
+- The player hits (one card; over 21 loses) or stands.  Then the patron draws while under 17 (=LF_CARD_GAME_DEALER_STANDS=; a soft 17 stands) and the hand is settled: closer to 21 wins, a tie is a push.
+- Aces count one, one of them eleven while that stays at 21 or under (=lf_card_hand_total()=).
+- The payout (=lf_card_game_get_payout()=, the stake included): a win twice the stake, a natural (two-card 21 beating anything but the patron's natural) two and a half times, a push the stake, a loss nothing.
+
+* The mill board (=LfBoardGame=)
+
+A nine men's morris: 24 points on three squares joined at their middles.  Each side places nine stones in turn (the player first), then moves a stone along a line to an empty neighbour, or flies it anywhere with three left.  Three of a side in a line (a mill, 16 of them) takes one of the opponent's stones that stands in no mill, or any when all do; a move that closes a mill is only legal with its take.  A side left with two stones (after placing) or without a move loses; 200 plies (=LF_BOARD_GAME_MAX_PLIES=) without a winner is a draw.
+
+=lf_board_game_legal_moves()= lists every legal move (a mill once per possible take).  The patron (=lf_board_game_choose_move()=) searches two plies: each of its moves, then the player's best reply, scoring stones (100 each, on the board and in hand), stones standing in mills (8) and mobility; ties are broken by the game's seeded random source.  A win pays the stake, a loss takes it, a draw neither, conceding takes it.
+
+=activity-event= reports =tavern-games= events =win=, =natural=, =push=, =lose=, =board-won=, =board-lost=, =board-drawn=, =board-forfeit=.

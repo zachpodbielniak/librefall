@@ -69,6 +69,18 @@ lf_ui_death_screen_advance(LfUiWindows *w)
 	if (session == NULL)
 		return;
 
+	/* --- M13 (U13.9): with activities.permadeath the heir continues --- */
+	if (lf_activities_get_for_session(session) != NULL &&
+	    lf_activities_heir_waits(lf_activities_get_for_session(session))) {
+		if (lf_activities_continue_line(lf_activities_get_for_session(session), LF_FAMILY_FATE_DEAD, NULL,
+		                                &error) != NULL) {
+			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+			return;
+		}
+		g_warning("death: no heir: %s", error->message);
+		g_clear_error(&error);
+	}
+
 	/* --- the title menu of the front end --- */
 	front_end = (LfFrontEnd *)g_weak_ref_get(&w->front_end);
 	if (front_end != NULL && lf_front_end_get_session(front_end) == session &&
