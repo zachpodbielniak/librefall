@@ -78,6 +78,8 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =holdings= | KPEnter (keypad Enter; the holdings window: your horses, wagons and cargo, with =steeds.enabled=; M10) |
 | =call-steed= | Pause (call your parked steeds within 400 m, with =steeds.enabled=; M10) |
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
+| =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
+| =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

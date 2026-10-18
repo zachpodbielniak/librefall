@@ -73,6 +73,14 @@ struct _LfWeaponView {
 
 	/* post-M7: screen pixels the weapon stands above a large HUD */
 	gfloat        bottom_offset;
+
+	/* M11 (U11.5): the off-hand weapon drawn idle (combat.both-hands),
+	 * the weapon lowered while the casting hands are readied */
+	gboolean      off_shown;
+	LfWeaponType  off_type;
+	gboolean      off_left;
+	gint          off_material;
+	gboolean      readied;
 };
 
 G_DEFINE_FINAL_TYPE(LfWeaponView, lf_weapon_view, G_TYPE_OBJECT)
@@ -434,6 +442,19 @@ lf_weapon_view_update(
 		g_clear_object(&cast);
 	}
 
+	/* --- M11 (U11.5): the other hand's weapon when dual wielding --- */
+	{
+		gboolean both;
+		LfItem *off;
+
+		both = FALSE;
+		g_object_get(self->config, "combat-both-hands", &both, NULL);
+		off = both ? lf_melee_get_off_hand(melee, &self->off_left) : NULL;
+		self->off_shown = off != NULL;
+		self->off_type = off != NULL ? lf_item_get_weapon_type(off) : LF_WEAPON_TYPE_NONE;
+		self->off_material = off != NULL ? lf_item_get_material(off) : -1;
+	}
+
 	g_object_get(self->config, "controls-head-bobbing", &bobbing, NULL);
 	if (bobbing && moving && self->state == LF_WEAPON_STATE_IDLE) {
 		self->bob_phase = fmodf(self->bob_phase + delta * BOB_FREQUENCY * 2.0f * (gfloat)G_PI,
@@ -566,11 +587,22 @@ lf_weapon_view_set_bottom_offset(
 	self->bottom_offset = isfinite(pixels) && pixels > 0.0f ? pixels : 0.0f;
 }
 
-void
-lf_weapon_view_draw(
-	LfWeaponView *self,
-	gint          width,
-	gint          height
+/*
+ * draw_frame:
+ * One weapon frame: the record of @state of @type's CIF at @frame, laid
+ * out on the classic view, mirrored for the left hand, bobbing, above a
+ * large HUD.  Returns FALSE when the file or frame is missing.
+ */
+static gboolean
+draw_frame(
+	LfWeaponView  *self,
+	LfWeaponType   type,
+	LfWeaponState  state,
+	gint           frame,
+	gboolean       left,
+	gint           material,
+	gint           width,
+	gint           height
 ){
 	const LfWeaponAnim *anim;
 	const gchar *name;
@@ -584,35 +616,30 @@ lf_weapon_view_draw(
 	guint record_width;
 	guint record_height;
 	guint frames;
-	gint frame;
 	gboolean flipped;
 
-	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
-
-	if (!self->visible || !self->ready || self->casting || width <= 0 || height <= 0)
-		return;
-	name = lf_weapon_view_get_cif_name(self->type);
+	name = lf_weapon_view_get_cif_name(type);
 	if (name == NULL)
-		return;
+		return FALSE;
 	file = get_file(self, name);
 	if (file == NULL)
-		return;
+		return FALSE;
 
 	/* the record of the state and the frame the melee is on */
-	anim = lf_weapon_view_get_anim(self->type, self->state);
+	anim = lf_weapon_view_get_anim(type, state);
 	frames = lf_cif_rci_file_get_frame_count(file, (guint)anim->record);
 	if (frames == 0 || !lf_cif_rci_file_get_size(file, (guint)anim->record,
 	                                              &record_width, &record_height)) {
 		report_once(self, name, NULL);
-		return;
+		return FALSE;
 	}
-	frame = CLAMP(self->frame, 0, (gint)frames - 1);
-	texture = get_texture(self, file, name, (guint)anim->record, (guint)frame, self->material);
+	frame = CLAMP(frame, 0, (gint)frames - 1);
+	texture = get_texture(self, file, name, (guint)anim->record, (guint)frame, material);
 	if (texture == NULL)
-		return;
+		return FALSE;
 
 	/* the classic placement, bobbing, mirroring */
-	lf_weapon_view_layout(anim, self->state, self->left, (gint)record_width, (gint)record_height,
+	lf_weapon_view_layout(anim, state, left, (gint)record_width, (gint)record_height,
 	                      (gfloat)width, (gfloat)height, rect);
 	if (self->bob_weight > 0.0f) {
 		rect[0] += sinf(self->bob_phase) * BOB_AMPLITUDE_X * self->bob_weight *
@@ -620,7 +647,7 @@ lf_weapon_view_draw(
 		rect[1] += fabsf(cosf(self->bob_phase)) * BOB_AMPLITUDE_Y * self->bob_weight *
 		           (gfloat)height / CLASSIC_HEIGHT;
 	}
-	flipped = lf_weapon_view_is_flipped(self->state, self->left);
+	flipped = lf_weapon_view_is_flipped(state, left);
 	rect[1] -= self->bottom_offset;
 
 	src.x = 0.0f;
@@ -638,6 +665,44 @@ lf_weapon_view_draw(
 	white.b = 255;
 	white.a = 255;
 	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
+	return TRUE;
+}
+
+void
+lf_weapon_view_draw(
+	LfWeaponView *self,
+	gint          width,
+	gint          height
+){
+	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
+
+	if (!self->visible || !self->ready || self->casting || self->readied || width <= 0 ||
+	    height <= 0)
+		return;
+	/* M11 (U11.5): the off hand idle first, under the swinging one */
+	if (self->off_shown)
+		draw_frame(self, self->off_type, LF_WEAPON_STATE_IDLE, 0, self->off_left,
+		           self->off_material, width, height);
+	draw_frame(self, self->type, self->state, self->frame, self->left, self->material, width, height);
+}
+
+/* M11 (U11.5): the casting hands are readied (the game sets it per frame) */
+void
+lf_weapon_view_set_readied(
+	LfWeaponView *self,
+	gboolean      readied
+){
+	g_return_if_fail(LF_IS_WEAPON_VIEW(self));
+
+	self->readied = readied;
+}
+
+gboolean
+lf_weapon_view_is_off_hand_shown(LfWeaponView *self)
+{
+	g_return_val_if_fail(LF_IS_WEAPON_VIEW(self), FALSE);
+
+	return self->off_shown;
 }
 
 void

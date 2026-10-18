@@ -320,6 +320,40 @@ lf_spell_cast_draw_hand(
 void
 lf_spell_cast_release_gpu(LfSpellCast *self);
 
+/* --- M11 (U11.5): readied spellcasting hands --- */
+
+/**
+ * lf_spell_cast_get_readied_element:
+ * @self: an #LfSpellCast
+ * @out_element: (out) (optional): the ready spell's element
+ *
+ * Returns: %TRUE while the player holds a ready spell and no cast
+ *   animation plays (what combat.readied-hands draws)
+ */
+gboolean
+lf_spell_cast_get_readied_element(
+	LfSpellCast     *self,
+	LfEffectElement *out_element
+);
+
+/**
+ * lf_spell_cast_draw_readied_hands:
+ * @self: an #LfSpellCast
+ * @assets: the asset store (the element's CIF)
+ * @screen_width: window width in pixels
+ * @screen_height: window height in pixels
+ *
+ * combat.readied-hands: while a spell is ready the element's hands stand
+ * on their first cast frame, lowered and breathing, until the cast.
+ */
+void
+lf_spell_cast_draw_readied_hands(
+	LfSpellCast *self,
+	LfAssets    *assets,
+	gint         screen_width,
+	gint         screen_height
+);
+
 G_END_DECLS
 
 #endif /* LF_SPELL_CAST_H */

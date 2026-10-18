@@ -1423,6 +1423,27 @@ resolve_hit(LfMelee *self)
 }
 
 /*
+ * arrow_recovered:
+ * M11 (U11.5): whether a landed arrow is recovered: the session's combat
+ * feel decides (arrows.recovery, the arrow-landed hook) and sticks a
+ * recovered miss in the world; without one, the classic rule (a hit is,
+ * a miss is not).
+ */
+static gboolean
+arrow_recovered(
+	LfMelee      *self,
+	LfEntity     *target,
+	const gfloat *point
+){
+	LfCombatFeel *feel;
+
+	feel = self->session != NULL ? lf_combat_feel_get_for_session(self->session) : NULL;
+	if (feel == NULL)
+		return target != NULL;
+	return lf_combat_feel_land_arrow(feel, target, point);
+}
+
+/*
  * arrow_hit:
  * DFU WeaponManager.WeaponDamage for an arrow (arrowHit): the attack
  * formulas with the bow, the hit or parry sound, blood, the knock-back
@@ -1473,8 +1494,10 @@ arrow_hit(
 				                            applied >= lf_entity_get_max_health(target) / 4);
 		}
 	}
-	/* the arrow ends up in the target's inventory */
-	if (lf_entity_get_items(target) != NULL && lf_session_get_item_templates(self->session) != NULL) {
+	/* the arrow ends up in the target's inventory (M11, U11.5: when the
+	 * combat feel's arrow-landed says it is recovered; classic: always) */
+	if (lf_entity_get_items(target) != NULL && lf_session_get_item_templates(self->session) != NULL &&
+	    arrow_recovered(self, target, point)) {
 		g_autoptr(LfItem) arrow = NULL;
 
 		arrow = lf_item_builder_create_weapon(lf_session_get_item_templates(self->session),
@@ -1582,8 +1605,16 @@ step_arrows(
 			continue;
 		}
 		if (wall <= length || flight->age >= LF_ENEMY_AI_ARROW_LIFESPAN) {
-			if (wall <= length)
+			if (wall <= length) {
+				gfloat stuck[3];
+
 				lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_HIT, wall_hit.position, 1.0f);
+				/* M11 (U11.5): a miss may stick where it struck, a little
+				 * back along its flight (arrows.recovery) */
+				for (k = 0; k < 3; k++)
+					stuck[k] = wall_hit.position[k] - flight->direction[k] * 0.15f;
+				arrow_recovered(self, NULL, stuck);
+			}
 			g_array_remove_index(self->arrows, i);
 			continue;
 		}
@@ -1782,6 +1813,48 @@ lf_melee_is_left_hand(LfMelee *self)
 	if (self->state != LF_WEAPON_STATE_IDLE)
 		return self->swing_left;
 	resolve_hand(self, FALSE, &weapon, &left);
+	return left;
+}
+
+/*
+ * lf_melee_get_off_hand:
+ * M11 (U11.5): the hand that does not swing next, when both hold a
+ * swinging weapon under dual-wield (the weapon view draws it idle).
+ */
+LfItem *
+lf_melee_get_off_hand(
+	LfMelee  *self,
+	gboolean *out_left
+){
+	LfEquipTable *equipment;
+	LfPlayer *player;
+	LfItem *right;
+	LfItem *left;
+	LfItem *shown;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), NULL);
+
+	if (out_left != NULL)
+		*out_left = FALSE;
+	player = get_player(self);
+	equipment = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	if (equipment == NULL || get_handedness(self) != LF_HANDEDNESS_DUAL_WIELD)
+		return NULL;
+	right = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_RIGHT_HAND));
+	left = usable_weapon(lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_LEFT_HAND));
+	if (right == NULL || left == NULL || right == left)
+		return NULL;
+	if (lf_item_get_weapon_type(right) == LF_WEAPON_TYPE_BOW ||
+	    lf_item_get_weapon_type(left) == LF_WEAPON_TYPE_BOW)
+		return NULL;
+	if (weapon_type_of(self, right) == LF_WEAPON_TYPE_WERECREATURE)
+		return NULL;
+	shown = lf_melee_get_weapon(self);
+	if (shown == left) {
+		return right;
+	}
+	if (out_left != NULL)
+		*out_left = TRUE;
 	return left;
 }
 

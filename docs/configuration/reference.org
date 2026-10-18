@@ -215,6 +215,29 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =progression.leveling-choice= | boolean | =false= |  | Character creation shows the path page, where the leveling mode is chosen (M11) |
 | =progression.specialisations= | boolean | =false= |  | A character may specialise in one school of magic (on the path page or later): its spells cost less and work stronger, with a perk tree that grows with the school's skill (M11) |
 | =progression.signature-spells= | boolean | =false= |  | One spell of the spellbook may be the character's signature: it grows a level with use (to 5), costing less and working stronger, and carries an extra effect from level 4 (M11) |
+| =death.mode= | enum | =classic= | classic, respawn | classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11) |
+| =death.gold-loss= | integer | =10= | 0 .. 100 | With death.mode respawn, the percent of the gold carried a death costs (M11) |
+| =death.durability-loss= | integer | =10= | 0 .. 100 | With death.mode respawn, the percent of its maximum condition every worn piece loses (M11) |
+| =death.debuff-seconds= | integer | =300= | 0 .. 86400 | With death.mode respawn, the seconds the attribute penalty lasts after a respawn, 0 for none (M11) |
+| =death.debuff-attributes= | integer | =10= | 0 .. 50 | With death.mode respawn, the points every attribute loses while the penalty lasts (M11) |
+| =death.respawn-health= | integer | =50= | 1 .. 100 | With death.mode respawn, the percent of the maximum health the player comes back with (M11) |
+| =arrows.recovery= | boolean | =false= |  | Arrows are recovered by chance: from a foe's body by arrows.hit-recovery, stuck in the world by arrows.miss-recovery (classic: every hit lands in the body, every miss is lost) (M11) |
+| =arrows.hit-recovery= | integer | =50= | 0 .. 100 | With arrows.recovery, the percent of arrows that hit a foe and stay whole in its body (M11) |
+| =arrows.miss-recovery= | integer | =75= | 0 .. 100 | With arrows.recovery, the percent of arrows that miss and stick in the world to be picked up (M11) |
+| =arrows.fletching= | boolean | =false= |  | The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11) |
+| =combat.readied-hands= | boolean | =false= |  | The casting hands are held up while a spell is ready to cast, and the weapon lowered (M11) |
+| =combat.both-hands= | boolean | =false= |  | With controls.handedness dual-wield and a weapon in each hand, the off-hand weapon is drawn too (M11) |
+| =combat.hit-flash= | boolean | =false= |  | A struck foe flashes red for a moment (M11) |
+| =combat.impact-sprays= | boolean | =false= |  | A hit throws a spray of the foe's blood, bone dust or sparks (M11) |
+| =wallet.enabled= | boolean | =false= |  | The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11) |
+| =wallet.capacity= | integer | =5000= | 100 .. 10000000 | With wallet.enabled, the gold the purse holds (M11) |
+| =wallet.gold-per-kilogram= | integer | =400= | 1 .. 100000 | Gold pieces per kilogram of carried weight (classic 400) (M11) |
+| =wallet.overflow-to-bank= | boolean | =true= |  | With wallet.enabled, gold above the capacity is deposited in the region's bank (false: dropped at the feet) (M11) |
+| =supply.quick-heal= | boolean | =false= |  | Bandages heal and healing potions are drunk with the quick-heal action and from the action bars, under a shared cooldown (M11) |
+| =supply.cooldown= | integer | =20= | 0 .. 600 | With supply.quick-heal, the seconds between two bandages or healing potions (M11) |
+| =supply.bandage-heal= | integer | =15= | 1 .. 100 | With supply.quick-heal, the percent of the maximum health a bandage restores, plus a tenth of the Medical skill (M11) |
+| =supply.repair-kits= | boolean | =false= |  | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
+| =supply.repair-amount= | integer | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

@@ -280,6 +280,28 @@ lf_melee_is_bow_drawn(LfMelee *self);
 gboolean
 lf_melee_lower_bow(LfMelee *self);
 
+/* --- M11 (U11.5): both hands drawn --- */
+
+/**
+ * lf_melee_get_off_hand:
+ * @self: an #LfMelee
+ * @out_left: (out) (optional): whether the off-hand weapon is the left
+ *   hand's
+ *
+ * With `controls.handedness` dual-wield and a swinging weapon (not a
+ * bow, not a shield) in each hand: the weapon of the hand that is not
+ * the one lf_melee_get_weapon() shows, which the weapon view draws idle
+ * on the other side (combat.both-hands).  A lycanthrope's claws have no
+ * off hand.
+ *
+ * Returns: (transfer none) (nullable): the off-hand weapon
+ */
+LfItem *
+lf_melee_get_off_hand(
+	LfMelee  *self,
+	gboolean *out_left
+);
+
 G_END_DECLS
 
 #endif /* LF_MELEE_H */

@@ -226,12 +226,18 @@ lf_game_draw_world_m11(
 	const gfloat *eye
 );
 
-/* the loot-codex key (U11.1; lf-game-m11.c) */
+/* the loot-codex key (U11.1), the quick-heal and fletch-arrows keys
+ * (U11.5; lf-game-m11.c) */
 G_GNUC_INTERNAL void
 lf_game_input_m11(
 	LfGame   *game,
 	gboolean  ui_consumed
 );
+
+/* U11.5: TRUE when combat.readied-hands holds the hands up this frame
+ * (a ready spell, first person, no window, no cast playing) */
+G_GNUC_INTERNAL gboolean
+lf_game_hands_readied_m11(LfGame *game);
 
 /*
  * lf_game_capture_keys_m8:

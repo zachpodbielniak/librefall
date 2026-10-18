@@ -1,0 +1,137 @@
+#+title: Combat feel
+#+description: LfCombatFeel (M11 U11.5): the death-penalty respawn, recoverable arrows and fletching, readied spellcasting hands, both hands drawn when dual wielding, the hit flash and impact sprays, the wallet, the healing supply and repair kits
+#+authors: Zach Podbielniak
+#+categories: librefall combat m11
+#+created: 2026-10-17T17:30:00-04:00
+#+updated: 2026-10-17T17:30:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfCombatFeel= (=src/feel/lf-combat-feel.{h,c}=) is object data of a session (=lf_combat_feel_attach()=, from =lf-session.c= after the foes).  It holds the rules of milestone 11's combat-feel features, each behind its options and every one of them off in a plain run, so the base game stays Daggerfall's:
+
+| Group | Options | What it changes |
+|-------+---------+-----------------|
+| Respawn | =death.mode= (=classic=, =respawn=), =death.gold-loss=, =death.durability-loss=, =death.debuff-seconds=, =death.debuff-attributes=, =death.respawn-health= | the death screen's click brings the player back at the last temple, town or dungeon entrance with a penalty instead of the title |
+| Arrows | =arrows.recovery=, =arrows.hit-recovery=, =arrows.miss-recovery=, =arrows.fletching= | arrows are recovered by chance from bodies and from the world; arrows are made of wood |
+| Hands and hits | =combat.readied-hands=, =combat.both-hands=, =combat.hit-flash=, =combat.impact-sprays= | the casting hands while a spell is ready, the off-hand weapon, the struck foe's flash, sprays of blood, dust or sparks |
+| Wallet | =wallet.enabled=, =wallet.capacity=, =wallet.gold-per-kilogram=, =wallet.overflow-to-bank= | a purse that holds so much gold, the rest to the bank or the ground; the weight of gold |
+| Supplies | =supply.quick-heal=, =supply.cooldown=, =supply.bandage-heal=, =supply.repair-kits=, =supply.repair-amount= | bandages and healing potions with one key and a cooldown, on the action bars too; repair kits in the field |
+
+The features are re-derived from what Daggerfall Online and Daggerfall Unity's community mods do (DFO's death penalty and respawn, recoverable arrows, the "readied hands" and dual-wield views, hit feedback, a wallet, bandages and repair tools); no code was copied (see [[file:../licenses.org][licenses.org]]).
+
+* Respawn (=death.mode respawn=)
+
+** The respawn point
+
+The point (=LfRespawnPoint=: kind, map pixel, a temple's building key, feet and yaw) follows the space changes (=space-changed= and =location-enter=, =lf_combat_feel_note_space()=):
+
+| Space entered | Point |
+|---------------+-------|
+| a dungeon | =dungeon=: its map pixel and the arrival (the entrance walked in through, or the start marker of a new game) |
+| a temple (building type =temple=) | =temple=: its map pixel, block and record, and the arrival (its enter marker) |
+| the exterior at a location | =town=: its map pixel; a temple of the same town stays the point |
+| anything else | the point stays |
+
+A new game takes its start space as the first point; a save keeps the point (section =combat=).  =lf_combat_feel_set_respawn_point()= sets one (scripts, tests).
+
+** The respawn
+
+=lf_combat_feel_respawn()= (the death screen's click with =death.mode respawn=; =lf.combat.respawn=):
+
+1. refuses for a living player or a classic mode (=LF_ERROR_NOT_ALLOWED=);
+2. =player-respawn= (transform) may change "gold-loss", "durability-loss" (percents), "debuff-seconds", "debuff-attributes", "health" (percent) or set "cancel";
+3. the player is taken to the point: the same space is a teleport; another space is entered as fast travel does (the exterior of the point's map pixel, =LF_ARRIVAL_ORIGIN=, then =lf_world_enter_dungeon()= or =lf_world_enter_building()=) and the player stands at the point's feet; a town is its map pixel's origin; without a point the player stands at the arrival of the space it died in.  A point that cannot be entered is an error and the player stays dead (the death screen goes the classic way);
+4. =lf_combat_feel_gold_loss()= of the purse (=death.gold-loss= percent, rounded down);
+5. every worn piece loses =lf_combat_feel_condition_loss()= of its maximum condition (=death.durability-loss= percent, at least 1), never below 1 (a respawn wears gear, it never breaks it);
+6. the player lives again (=lf_session_revive_player()=, =lf_entity_revive()=) with =death.respawn-health= percent of the maximum health and full fatigue;
+7. the penalty: =death.debuff-attributes= points off every attribute for =death.debuff-seconds= seconds (a direct modifier of the effect manager, merged again after every magic round and every load; it ends on the post-update clock with "You feel yourself again.");
+8. =inventory-changed= (reason =respawn=), the message line ("You come to, 100 gold poorer."), =LfCombatFeel::respawned=.
+
+* Arrows
+
+** Recovery (=arrows.recovery=)
+
+=LfMelee= hands every landing of the player's arrows to =lf_combat_feel_land_arrow()=:
+
+| Landing | Classic | With =arrows.recovery= |
+|---------+---------+------------------------|
+| a foe hit | the arrow goes into the foe's inventory (its body) | the same, by =arrows.hit-recovery= percent |
+| the world (a wall, the floor) | lost | it sticks, by =arrows.miss-recovery= percent |
+
+The draws are the session's seeded random source (=--seed= plays repeat).  =arrow-landed= (transform) may change "recover" afterwards.  A stuck arrow joins the pile of stuck arrows within =LF_COMBAT_FEEL_STUCK_MERGE= (1 m) or makes a new one: a dropped-loot container named "Stuck arrows" of the loot system (=lf_loot_system_add_pile()=), placed 15 cm back along the flight from where it struck.  The player picks it up as any pile (activate, take); being loot of its space, it is saved and restored with that space's loot (section =loot=).
+
+** Fletching (=arrows.fletching=)
+
+The =fletch-arrows= action (and =lf.combat.fletch=) makes arrows of one piece of wood the player carries that is not worn, locked or a quest item: a staff makes =LF_COMBAT_FEEL_STAFF_ARROWS= (12), a torch =LF_COMBAT_FEEL_TORCH_ARROWS= (3); a carried ingredient whose name holds "feather" adds =LF_COMBAT_FEEL_FEATHER_BONUS= (3) and is used up.  The arrows join the player's stack ("You fletch 15 arrows.").  This is the simple materials recipe until M13's professions.
+
+* Hands and hits
+
+** Readied spellcasting hands (=combat.readied-hands=)
+
+While the player holds a ready spell and no cast animation plays (=lf_spell_cast_get_readied_element()=) the hands of the spell's element stand on the first frame of their cast animation, lowered a fifth of their height and breathing a little (=lf_spell_cast_draw_readied_hands()=), and the weapon is lowered (=lf_weapon_view_set_readied()=).  The cast itself plays as before.  No window may be open.
+
+** Both hands drawn (=combat.both-hands=)
+
+With =controls.handedness= =dual-wield= and a swinging weapon in each hand (no bow, no shield, no lycanthrope's claws) =lf_melee_get_off_hand()= names the hand that does not swing next; the weapon view draws its idle frame on the other side (mirrored for the left hand) under the swinging one.  The two alternate as dual-wield swings do.
+
+** The hit flash and impact sprays (=combat.hit-flash=, =combat.impact-sprays=)
+
+Every hit that reaches an enemy (=damage=, seen after every transform at priority 100000) with damage above 0:
+
+- flashes its billboard red for =LF_COMBAT_FEEL_FLASH_SECONDS= (0.18 s; =lf_mobile_billboard_flash()=, drawn unlit over any glow, fading on the billboard's update);
+- bursts a spray at its centre by its blood index (=lf_combat_feel_impact_for_blood()=): 0 red blood falling fast, 1 pale bone dust drifting, 2 bright sparks (additive).  The sprays are libregnum particle systems (=LrgParticleSystem=, a cone upwards with gravity; the post-update ages them), drawn with =LrgParticleBillboardRenderer= in the 3D pass; =LfCombatFeel::impact= reports each burst.
+
+* The wallet (=wallet.enabled=)
+
+- The purse holds =wallet.capacity= gold (=lf_combat_feel_get_wallet_capacity()=, =_get_wallet_room()=).
+- Gold taken from piles and bodies never goes above it: the loot system's gold limit (=lf_loot_system_set_gold_limit()=) takes what fits and leaves the rest in the container; a full purse takes nothing.
+- Gold from anything else (quest rewards, sales, withdrawals) above the capacity leaves the purse on the next tick (=lf_combat_feel_enforce_wallet()=): into the account of the region the player is in (=wallet.overflow-to-bank=, a deposit of =LfBank=) or, without a bank or with the option off, onto the ground at the player's feet as a pile named "Gold".  The message line says which.
+- =wallet.gold-per-kilogram= (classic 400) sets how much gold weighs (=lf_player_set_gold_per_kilogram()=, used by =lf_player_get_encumbrance()=); it applies with or without the wallet.
+
+* Healing supply and repair kits
+
+** Healing (=supply.quick-heal=)
+
+- A *bandage* is Daggerfall's bandage (useless items 2, index 2).  Used from the inventory, an action bar or the quick-heal key it restores =lf_combat_feel_bandage_heal()=: =supply.bandage-heal= percent of the maximum health plus a tenth of the Medical skill percent (at least 1), and trains Medical.  Not while at full health.
+- A *healing potion* (a potion whose recipe is =Heal-Health=) is drunk as always, under the same cooldown.
+- The *cooldown* (=supply.cooldown= seconds) starts after each and refuses the next ("You must wait 12 more seconds.").  Action bar slots of bandages and healing potions show it (the slot's cooldown and its greyed state, =lf_combat_feel_get_item_cooldown()=).
+- The *quick-heal* action (CapsLock) uses the first healing potion carried, else a bandage (=lf_combat_feel_quick_heal()=).
+
+** Repair kits (=supply.repair-kits=)
+
+A *repair kit* is a flask of oil (useless items 2, index 3; =lf_combat_feel_create_supply()= names one "Repair kit").  Used from the inventory or an action bar it mends the most worn equipped piece (the lowest share of its maximum condition) by =lf_combat_feel_repair_amount()= (=supply.repair-amount= percent of its maximum, at least 1, never past it) and is used up (=lf_combat_feel_repair()=).  Nothing worn needs mending: refused, nothing used.
+
+The inventory window and the action bars ask the combat feel first (=lf_combat_feel_use_item()=; the action bars through =lf_player_actions_use_item()=): what it does not handle goes the classic way.
+
+* Saved state
+
+Section =combat=, version 1 (=LF_SAVE_VERSION_COMBAT=, =lf_combat_feel_save_state()=):
+
+| Key | Type | Meaning |
+|-----+------+---------|
+| =respawn= | =a{sv}= | the point: =kind= (=LfRespawnKind= nick), =map-x=, =map-y=, =block-x=, =block-y=, =record= (ints), =x=, =y=, =z=, =yaw= (doubles) |
+| =debuff-seconds= | =d= | seconds left on the penalty |
+| =debuff-attributes= | =i= | its points (0 .. 50) |
+| =cooldown= | =d= | seconds left on the supply's cooldown |
+| =cooldown-duration= | =d= | its full length |
+
+=lf_combat_feel_restore_state()= checks everything before it changes anything (=LF_ERROR_INVALID_DATA=: not a dictionary, no point, an unknown kind, a missing field, a map pixel out of range, negative clocks); a broken section costs the point and the clocks, never the character.  A save without the section (before M11) starts the session with the point of the space it loads into and no penalty.  Stuck arrows are loot piles of their space (section =loot=, unchanged).
+
+* Hooks
+
+| Hook | Reduction | Fields |
+|------+-----------+--------|
+| =player-respawn= | transform | =kind=, =map-x=, =map-y=; =gold-loss=, =durability-loss= (percents), =debuff-seconds=, =debuff-attributes=, =health= (percent), =cancel= (bool) read back; subject: the player |
+| =arrow-landed= | transform | =hit= (bool), =x=, =y=, =z=, =target-load-id= (hits; subject: the target), =recover= (bool) read back |
+
+See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Script functions
+
+=lf.combat.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =death_mode=, =respawn=, =respawn_kind=, =respawn_map=, =debuff=, =gold_loss=, =fletch=, =stuck_arrows=, =stick_arrow=, =hit=, =spray=, =sprays=, =off_hand=, =readied=, =wallet_capacity=, =wallet_room=, =quick_heal=, =cooldown=, =repair=, =give_supply=, =ready_spell=, =give_weapon=.
+
+* Tests
+
+- =tests/test-combat-feel.c= (=make tests=): the pure rules (gold, condition, bandages, repair amounts, sprays of the blood indices, the nicks and the hooks' reductions); the respawn in the synthetic dungeon (the first point, the classic and the living refusals, a hook's refusal and its gold-loss change, the entrance, the gold, the dagger's condition, half health, the penalty and its clock) and from the town (the town's centre, a point in another space entered again, no point, a point that cannot be entered); arrows (classic, 400 seeded draws against 50 and 75 percent, one merged pile, certain and never, a mod keeping every arrow, taking a pile); fletching (a staff with a feather, a torch, no wood, worn wood); the wallet (off, the bank, the ground, the loot window's partial take and refusal, the weight of gold); healing (off, full health, a bandage with Medical, the cooldown and its clock, quick-heal's potion first, nothing left); repair kits (off, the most worn piece, the maximum, nothing to mend, not a kit); the dual-wield off hand and the weapon view; the readied hands' gate; the flash and the sprays and their fade; the save state, its refusals and a save round trip; =lf.combat= from Lua.
+- =tests/window/m11-combat.lua= (=make test-window=): both hands drawn, the readied hands, a struck foe's flash and spray.

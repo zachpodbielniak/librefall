@@ -108,6 +108,8 @@ static const struct {
 	{ "holdings", "Holdings", "interface" },
 	{ "call-steed", "Call your steeds", "interaction" },
 	{ "loot-codex", "Loot codex", "interface" },
+	{ "quick-heal", "Quick heal", "interaction" },
+	{ "fletch-arrows", "Fletch arrows", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

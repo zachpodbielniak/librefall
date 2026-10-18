@@ -409,6 +409,39 @@ lf_mobile_billboard_get_highlight(
 	gfloat            *out_rgb
 );
 
+/* --- M11 (U11.5): the hit flash --- */
+
+/**
+ * lf_mobile_billboard_flash:
+ * @self: an #LfMobileBillboard
+ * @rgb: (array fixed-size=3): the flash colour (0 .. 1 each)
+ * @seconds: how long it lasts (at most 5), 0 to stop it
+ *
+ * A struck foe's flash (combat.hit-flash): while it lasts the living
+ * quad is tinted @rgb and drawn unlit, over a glow; it fades with
+ * lf_mobile_billboard_update().
+ */
+void
+lf_mobile_billboard_flash(
+	LfMobileBillboard *self,
+	const gfloat      *rgb,
+	gfloat             seconds
+);
+
+/**
+ * lf_mobile_billboard_get_flash:
+ * @self: an #LfMobileBillboard
+ * @out_rgb: (out caller-allocates) (array fixed-size=3) (optional): its
+ *   colour
+ *
+ * Returns: seconds left of the flash, 0 for none
+ */
+gfloat
+lf_mobile_billboard_get_flash(
+	LfMobileBillboard *self,
+	gfloat            *out_rgb
+);
+
 G_END_DECLS
 
 #endif /* LF_MOBILE_BILLBOARD_H */

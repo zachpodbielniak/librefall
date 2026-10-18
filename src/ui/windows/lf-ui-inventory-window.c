@@ -1139,14 +1139,28 @@ use_item(
 	hold = (LfItem *)g_object_ref(item);
 	manager = lf_entity_get_effects(LF_ENTITY(ctx->player));
 
-	/* --- M11 (U11.3): a mod's use (Roleplay & Realism's bandage) --- */
+	/* --- M11: a mod's use first (U11.3: Roleplay & Realism's bandage),
+	 * then the healing supply and repair kits (U11.5; the combat feel
+	 * tells the inventory), so an item takes one path, as in
+	 * lf_player_actions_use_item() --- */
 	{
 		g_autoptr(LfSession) session = NULL;
+		LfCombatFeel *feel;
+		gboolean handled;
 
 		session = lf_ui_windows_get_session(w);
 		if (session != NULL && lf_player_actions_emit_item_used(session, item)) {
 			lf_ui_win_inventory_changed(w, "use", item);
 			return;
+		}
+		feel = session != NULL ? lf_combat_feel_get_for_session(session) : NULL;
+		if (feel != NULL) {
+			if (lf_combat_feel_use_item(feel, item, &handled, &error) == NULL && handled) {
+				show_info(w, loot, g_strdup(error->message));
+				return;
+			}
+			if (handled)
+				return;
 		}
 	}
 

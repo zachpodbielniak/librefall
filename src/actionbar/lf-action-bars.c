@@ -207,6 +207,13 @@ provider_query(
 		}
 		state->count = lf_item_get_stack_count(item);
 		state->usable = lf_player_actions_item_is_usable(self->session, item);
+		/* M11 (U11.5): the healing supply's cooldown on its slots */
+		if (lf_combat_feel_get_for_session(self->session) != NULL) {
+			state->cooldown_remaining = lf_combat_feel_get_item_cooldown(
+				lf_combat_feel_get_for_session(self->session), item, &state->cooldown_duration);
+			if (state->cooldown_remaining > 0.0)
+				state->usable = FALSE;
+		}
 		state->active = player != NULL && lf_entity_get_equipment(player) != NULL &&
 		                lf_equip_table_get_slot(lf_entity_get_equipment(player), item) != LF_EQUIP_SLOT_NONE;
 		break;

@@ -517,6 +517,9 @@
 #include "physics/lf-parkour.h"
 #include "ui/lf-parkour-hands.h"
 
+/* M11 (U11.5): combat feel */
+#include "feel/lf-combat-feel.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

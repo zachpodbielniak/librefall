@@ -90,6 +90,10 @@ struct _LfMobileBillboard {
 	gboolean           highlighted;
 	gfloat             highlight[3]; /* the glow's colour, 0 .. 1 */
 
+	/* M11 (U11.5): the hit flash */
+	gfloat             flash_left;   /* seconds, 0 none */
+	gfloat             flash[3];     /* its colour, 0 .. 1 */
+
 	/* presentation */
 	LrgBillboardBatch *batch;        /* one quad, created on first draw */
 	gboolean           warned;       /* missing texture logged once */
@@ -787,6 +791,9 @@ lf_mobile_billboard_update(
 
 	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
 
+	/* M11 (U11.5): the hit flash fades whatever the state */
+	if (isfinite(delta) && delta > 0.0f)
+		self->flash_left = MAX(self->flash_left - delta, 0.0f);
 	if (self->corpse || !isfinite(delta) || delta <= 0.0f)
 		return;
 	hold = (LfMobileBillboard *)g_object_ref(self);
@@ -977,6 +984,13 @@ lf_mobile_billboard_draw(
 		tint.g = (guint8)CLAMP(self->highlight[1] * 255.0f, 0.0f, 255.0f);
 		tint.b = (guint8)CLAMP(self->highlight[2] * 255.0f, 0.0f, 255.0f);
 	}
+	/* M11 (U11.5): a struck foe flashes in the flash colour, unlit */
+	if (self->flash_left > 0.0f && !self->corpse) {
+		glows = TRUE;
+		tint.r = (guint8)CLAMP(self->flash[0] * 255.0f, 0.0f, 255.0f);
+		tint.g = (guint8)CLAMP(self->flash[1] * 255.0f, 0.0f, 255.0f);
+		tint.b = (guint8)CLAMP(self->flash[2] * 255.0f, 0.0f, 255.0f);
+	}
 	lrg_billboard_batch_set_emissive(self->batch, 0, glows);
 	if (lf_mobile_billboard_is_spectral(self)) {
 		tint.a = LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA;
@@ -1082,4 +1096,36 @@ lf_mobile_billboard_get_highlight(
 		for (i = 0; i < 3; i++)
 			out_rgb[i] = self->highlight[i];
 	return self->highlighted;
+}
+
+/* M11 (U11.5): the hit flash */
+void
+lf_mobile_billboard_flash(
+	LfMobileBillboard *self,
+	const gfloat      *rgb,
+	gfloat             seconds
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
+	g_return_if_fail(rgb != NULL);
+
+	self->flash_left = isfinite(seconds) && seconds > 0.0f ? MIN(seconds, 5.0f) : 0.0f;
+	for (i = 0; i < 3; i++)
+		self->flash[i] = CLAMP(rgb[i], 0.0f, 1.0f);
+}
+
+gfloat
+lf_mobile_billboard_get_flash(
+	LfMobileBillboard *self,
+	gfloat            *out_rgb
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), 0.0f);
+
+	if (out_rgb != NULL)
+		for (i = 0; i < 3; i++)
+			out_rgb[i] = self->flash[i];
+	return self->flash_left;
 }

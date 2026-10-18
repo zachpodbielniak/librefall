@@ -78,6 +78,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_STEEDS         (2)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2 */
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
+#define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
 
 /*
  * lf_save_migrations_builtin_version:

@@ -217,6 +217,10 @@ lf_player_actions_item_is_usable(
 	effects = player != NULL ? lf_entity_get_effects(player) : NULL;
 	if (is_potion(item))
 		return TRUE;
+	/* M11 (U11.5): bandages and repair kits with their options */
+	if (lf_combat_feel_get_for_session(session) != NULL &&
+	    lf_combat_feel_item_is_usable(lf_combat_feel_get_for_session(session), item))
+		return TRUE;
 	if (effects != NULL && lf_enchant_is_usable(item, lf_effect_manager_get_registry(effects)))
 		return TRUE;
 	if (lf_item_get_equip_slot(item) != LF_EQUIP_SLOT_NONE)
@@ -310,6 +314,24 @@ lf_player_actions_use_item(
 	if (lf_player_actions_emit_item_used(session, keep)) {
 		lf_player_actions_notify_inventory(session, "use", keep);
 		return "mod";
+	}
+
+	/* --- M11 (U11.5): the healing supply and repair kits, after the mods'
+	 * uses: a mod that consumed the item (Roleplay & Realism's bandage,
+	 * U11.3) replaces the supply's use, so an item takes one path --- */
+	if (lf_combat_feel_get_for_session(session) != NULL) {
+		const gchar *done;
+		gboolean handled;
+
+		done = lf_combat_feel_use_item(lf_combat_feel_get_for_session(session), keep, &handled,
+		                               &refused);
+		if (handled) {
+			if (done == NULL) {
+				g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s", refused->message);
+				return NULL;
+			}
+			return done;
+		}
 	}
 
 	/* --- potions --- */

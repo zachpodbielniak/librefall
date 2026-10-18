@@ -52,6 +52,8 @@ lf_ui_death_screen_reset(
  * back to its title (LfGame then shows the menu).  Without a front end
  * librefall goes straight to what the player would pick there: the load
  * window when a save exists, else a new game with the configured start.
+ * M11 (U11.5): with death.mode respawn the click brings the player back
+ * (lf_combat_feel_respawn()) and the screen closes.
  */
 void
 lf_ui_death_screen_advance(LfUiWindows *w)
@@ -68,6 +70,18 @@ lf_ui_death_screen_advance(LfUiWindows *w)
 	session = lf_ui_windows_get_session(w);
 	if (session == NULL)
 		return;
+
+	/* --- M11 (U11.5): death.mode respawn brings the player back --- */
+	if (lf_combat_feel_get_for_session(session) != NULL &&
+	    lf_combat_feel_get_death_mode(lf_combat_feel_get_for_session(session)) == LF_DEATH_MODE_RESPAWN) {
+		if (lf_combat_feel_respawn(lf_combat_feel_get_for_session(session), &error)) {
+			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+			return;
+		}
+		/* a hook refused or the point cannot be entered: the classic way */
+		g_message("death screen: no respawn: %s", error->message);
+		g_clear_error(&error);
+	}
 
 	/* --- the title menu of the front end --- */
 	front_end = (LfFrontEnd *)g_weak_ref_get(&w->front_end);
