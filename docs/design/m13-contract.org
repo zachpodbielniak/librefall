@@ -1,0 +1,58 @@
+#+title: M13 contract: living world
+#+description: Units, ordering and shared rules of milestone 13 (v0.7.0): professions and fishing, world quests, hunts, Oblivion gates and world bosses, real estate and businesses, the living world, survival, law and standing, things to do; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M13 is "Milestone 13: living world" of the [[file:../roadmap.org][roadmap]].  It ends at =v0.7.0= when every item of the roadmap's M13 list is reachable in the game, documented and covered by tests, every new saved section loads from its first version and every save of an earlier version still loads, and the exit checks pass: the units' play scripts (=tests/play/m13-*.lua=) and window scripts (=tests/window/m13-*.lua=), and every target of the integration.
+
+* How M13 runs
+
+As [[file:m8-contract.org][M8's "How M8 runs"]], with the parallel fan-out of [[file:m11-contract.org][M11]]: each unit works in its own worktree (=trees/m13-<unit>= on =feat/m13-<unit>=, from master), builds against the main checkout's libregnum read-only unless it changes libregnum (then its own =trees/m13-<unit>-lrg= branch), and touches the shared files (=src/lf-enums.h= hook points and window kinds, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= table, the docs indexes) only by appending at the ends of lists, so U13.10 can merge them.
+
+- Options default to Daggerfall's behaviour: a plain run stays the base game; every feature group of M13 is off by default behind its option group (=professions.*=, =fishing.*=, ...) or a built-in mod in =data/mods/=.
+- Rule changes go through U8.7's formula hooks (=src/rules/lf-formula-hooks.h=) wherever one exists; a unit adds a hook point (append-only) only where a mod needs one.
+- Items that M13 makes or hands out (gathered materials, crafts, rewards) carry the M11 tiers ([[file:../items/tiers.org][items/tiers.org]]).
+- Each unit commits on its branch (Conventional Commits, no attribution), does not bump =config.mk=, tag or push; U13.10 merges in the order below, bumps =VERSION_MINOR= to 7 (=0.7.0=) in the last merge, tags =v0.7.0= and pushes with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+- A unit verifies fast: =make=, its own test binaries, the few existing ones it touches, =tests/test-m7-docs=, =make gir= for public headers, its window or play script once.  U13.10 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]): a change of a saved layout raises that section's =LF_SAVE_VERSION_*= (or =LF_SAVE_FORMAT_VERSION=) and registers its step in =src/save/lf-save-migrations.c= in the same commit, with a hand-written old-layout fixture under =tests/fixtures/saves/= and a test that loads it field by field.  New sections start at version 1, and a save without the section loads with the section's empty state.  Item extensions follow M11's item layout version ([[file:m11-contract.org][M11's "Save conversion"]]).  Never lose player data.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U13.1 | =m13-professions= | Professions on libregnum's =src/profession/=, redesigned for single player: gathering (mining, skinning, herbalism, logging, fishing, foraging) and crafting (blacksmithing, armoursmithing, leatherworking, tailoring, alchemy, enchanting, cooking, jewelcrafting, fletching), ranks and specialisations, recipes, crafting stations with timing acts, masterworks, the materials bag, gather nodes with respawn timers; fishing with a dedicated auto-repeating cast, a bite timing act and catch tables, =lf.fish.*= for scripts and macros |
+| U13.2 | =m13-worldquests= | World quests: timed objectives on the map rolling from templates per region, climate and faction, reward types, emissary bonuses; on the M8 quest log, map and 3D waypoint |
+| U13.3 | =m13-hunts= | Hunts (prey): a named foe at normal, hard or nightmare, tracked from signs and torment events, ambushes, tiered rewards; revenants as prey |
+| U13.4 | =m13-gates= | Oblivion gates as a timed world event near towns with Oblivion planes and a sigil keep, solo-scaled; offline world bosses per region on a timer |
+| U13.5 | =m13-estate= | Real estate (buy, sell, rent, upkeep, prices that move with the economy, decoration), businesses in owned buildings (staff, prices, stock, accounts, weekly results, events), investments (term deposits, ventures, bonds, shares) and the ledger window |
+| U13.6 | =m13-living= | The living world: NPC day plans and sleep, travellers and caravans between towns on the M10 roads, raiding parties on towns (re-derived) |
+| U13.7 | =m13-survival= | Survival (re-derived from Climates & Calories): hunger, thirst, sleep, wetness, felt temperature, camping and fires, regional tavern menus, rest consumables and the warnings |
+| U13.8 | =m13-law= | Law and standing: challenged on sight, sentences that pay the debt, timed banishment and pardons, temple penance, the visible-law page, guild probation, stolen goods and fences |
+| U13.9 | =m13-things= | Things to do: bounty boards, searchables, world items, ambient text (our own lines), gravestone lore, the family line (re-derived from Project Legacy), tavern card and board games, the offline arena league |
+| U13.10 | master | Integration: merges U13.1 .. U13.9 in this order, resolves the shared lists, the exit scripts and window shots, every target, the roadmap and dfo-gap status, =v0.7.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+** U13.8 law and standing
+
+- No libregnum change.  Branch =feat/m13-law= from master (M10 merged; not on top of =feat/m13-professions= or M11): this copy of the contract is the contract commit's plus this section.
+- Types (=src/crime/=): =LfLaw= (=lf-law.h=, final, object data of the session: bounties, challenges, community service, timed banishment, pardons, penance, venues, guild probation, stolen marks and fences, the law page's lines; signals =challenged= and =changed=), the enums =LfLawAnswer= (=pay=, =surrender=, =resist=), =LfLawVenue= (=none=, =temple=, =palace=, =fence=), =LfLawPenance= (=gold=, =deed=); private =lf-law-private.h= (the shops' sale check and stolen-take note); the page =src/ui/windows/law/lf-ui-law-window.h= (=LF_UI_WINDOW_KIND_LAW=, appended) with the challenge box.  Ported in part from Daggerfall Online's =standing.js=, =standingHost.js= and =stolenGoods.js= (MIT, [[file:../licenses.org][licenses.org]]).
+- Edits outside =src/crime/=: =lf-crime-system.c= (the classic per-minute call of the watch yields to =law.challenge=; private =lf_crime_system_charge()=, =lf_crime_system_seen_by_person()=, =lf_crime_system_guard_within()=), =lf-guild-manager.c= (=guild-expelling= before a rank-check expulsion; a deny keeps the member at rank 0), =lf-shop.c= (stolen goods refused or reported at a sale; shoplifted pieces marked), =lf-ui-court-window.c= (prison offers community service in a message box), =lf-ui-windows.c= (root name, install, the =law= action), =lf-game.c= and =lf-key-bindings.c= (the =law= action).
+- Hooks (append-only after =autoplay-changed= on master; U13.10 puts them after the earlier units'): =law-challenged=, =law-answered=, =bounty-changed=, =banishment-changed=, =penance-done=, =guild-expelling= (decision), =guild-probation=, =item-fenced=, =community-service= (the rest broadcast).
+- Options (new section =law=): =law.enabled= (false), =law.challenge= (true), =law.banish-days= (30), =law.community-service= (true), =law.stolen-goods= (true), =law.report-chance= (25), =law.fence-rate= (50), =law.guild-probation= (true), =law.probation-days= (14), =law.services-anywhere= (false).  With =law.enabled= off nothing changes: the crime system, court and guilds are Daggerfall's.
+- Action (appended): =law= (KPSubtract, interface): the law page.  No CLI flags.
+- Saved: new section =law= at version 1 (=LF_SAVE_VERSION_LAW=): bounties, banishment terms, the challenge clocks, penance and pardon counts, deeds, the community service, probations, stolen marks.  The crime section already saves the legal reputations and the banishment flags; it keeps its layout (the terms live in the law section).  Stolen marks are kept by item uid in the law section, so =LfItem='s state and every section that holds items are unchanged: no item layout version, no step (and nothing for M11's item layout to merge).  A save without the section loads the empty law, and a classic banishment gets its term on the first tick: fixture =tests/fixtures/saves/v2/wren-banished.yaml= (format 2, crime section with a banishment and -30 in region 0; also loaded by =/save-migration/fixtures/every-version=).  Loading a save without the section in a running game resets the law (=LfSaveGame::loaded=).
+- Script functions: =lf.law.*= (31): =enabled=, =bounty=, =bounty_crime=, =add_bounty=, =clear_bounty=, =known=, =fine=, =challenge=, =challenged=, =answer=, =banished=, =banish=, =pardon=, =pardon_price=, =buy_pardon=, =penance=, =penance_price=, =serve=, =service=, =probation=, =probations=, =breach=, =stolen=, =mark_stolen=, =stolen_count=, =fence_price=, =fence=, =confiscate=, =venue=, =lines=, =open=.
+- Tests: =tests/test-law.c= (13: off by default, bounties, challenges (pay, grace, a guard who sees the player, the timeout, surrender and the court, resist, the cooldown, refusals), community service (done and failed), banishment (the court's term, entering a banishing region's town with and without challenges, the term's end, a classic banishment's term, for ever), pardons (bought, earned by a quest), penance (gold, deeds, prices), probation (the rules, a forbidden crime, cleared, the rank check's expulsion as probation, the second breach, the end below the lowest rank, off), stolen goods (venues, furniture, a merged stack, merchants refusing and reporting, fence prices, the fence, the court, off), the state round trip with eleven broken states and a save slot, the old-layout fixture, =lf.law= from Lua, the law page and the challenge and community service boxes); =tests/window/m13-law.lua= (the law page, after a deed, the challenge box).  Existing binaries run: =test-crime=, =test-economy=, =test-society=, =test-save-migration=, =test-ui-windows=, =test-action-bars=, =test-config=, =test-hook-bus=, =test-m7-docs=.
+- Docs: [[file:../crime/law.org][crime/law.org]], the hook reference, the scripting API, the manual's options, controls and playing pages, the header table, save/conversion.org, licenses.org, the window README.
+- Left: guards exist only when the city watch is called for a crime (Daggerfall has no wandering guards), so "seen by a guard" is a city watch entity within 20 metres or the classic call of the watch by a person who sees the player.  Probation does not block promotions or services.  A stolen piece that merges into an honest stack marks the stack.  Fences have no stock to buy back from.  Pardons from "nobles" are bought in palaces; there is no noble's dialogue for them.  The challenge has no voiced guard or approach animation; the box appears where the player stands.
