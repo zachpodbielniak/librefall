@@ -711,6 +711,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
+| =world/lf-custom-dungeon.h= | [[file:../world/custom-dungeons.org][world/custom-dungeons.org]] |
+| =events/lf-gates.h= | [[file:../events/gates.org][events/gates.org]] |
+| =events/lf-world-bosses.h= | [[file:../events/world-bosses.org][events/world-bosses.org]] |
 
 * =src/l10n/=
 

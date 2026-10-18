@@ -1133,9 +1133,9 @@ test_upgrade_directory(
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
 	g_assert_cmpuint(result->from_format, ==, 1);
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
-	/* the format step, movement 1 -> 2 (M10), M11's five item steps,
-	 * the foe step (U11.2), the player's skills step (U11.4) */
-	g_assert_cmpuint(result->steps, ==, 9);
+	/* the format step, movement 1 -> 2 (M10), M11's five item steps, the foe step (U11.2),
+	 * the player's skills step (U11.4) and the world step (M13, U13.4) */
+	g_assert_cmpuint(result->steps, ==, 10);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1250,10 +1250,11 @@ test_describe(
 	g_assert_nonnull(strstr(text, "ledger"));
 	g_assert_nonnull(strstr(text, "mod: kept"));
 	/* the format step, movement 1 -> 2 (M10 parkour), M11's item step of
-	 * the five item sections, the entities' foe step (U11.2) and the
-	 * player's skills step (U11.4) */
-	g_assert_nonnull(strstr(text, "conversion:  9 steps"));
+	 * the five item sections, the entities' foe step (U11.2), the
+	 * player's skills step (U11.4) and the world's custom dungeon (U13.4) */
+	g_assert_nonnull(strstr(text, "conversion:  10 steps"));
 	g_assert_nonnull(strstr(text, "section \"player\" 2 -> 3"));
+	g_assert_nonnull(strstr(text, "section \"world\" 1 -> 2"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "format 1 -> 2"));
 	g_assert_nonnull(strstr(text, "section \"movement\" 1 -> 2"));
@@ -1816,6 +1817,70 @@ test_steeds_cargo(
 	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 2);
 }
 
+/*
+ * test_v2_world_custom_dungeon:
+ * M13 (U13.4): the world section 1 -> 2.  tests/fixtures/saves/v2/
+ * brood.yaml holds a version 1 world (the Castle Test dungeon, a classic
+ * dungeon): it loads through the step unchanged, in the same dungeon,
+ * not in a custom one, and the save writes world version 2 still without
+ * a "custom-dungeon".  A version 1 world that claims a custom dungeon
+ * (no such save was ever written) is refused by the step and the load
+ * fails as a whole, leaving the game as it was.
+ */
+static void
+test_v2_world_custom_dungeon(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	g_autofree gchar *space_key = NULL;
+	LfWorld *world;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "brood", "brood");
+	g_assert_true(lf_save_game_load(f->save, "brood", &error));
+	g_assert_no_error(error);
+	world = lf_session_get_world(f->session);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+	g_assert_null(lf_world_get_custom_dungeon(world));
+	space_key = lf_world_get_space_key(world);
+	g_assert_cmpstr(space_key, ==, "dungeon:101,200");
+
+	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Brood", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "world"), ==, 2);
+	path = slot_file(f->dir, "brood");
+	{
+		g_autoptr(GVariant) state = NULL;
+
+		state = read_section(path, "world");
+		g_assert_false(g_variant_lookup(state, "custom-dungeon", "@a{sv}", NULL));
+	}
+
+	/* a v1 world that names a custom dungeon cannot be */
+	/* the world section's own space key (the header repeats it first) */
+	at = strstr(copy, "\nworld:");
+	g_assert_nonnull(at);
+	at = strstr(at, "'space-key': <'dungeon:101,200'>,");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'custom-dungeon': <{'tag': <'plane-1'>}>,\n      %s", (gint)(at - copy), copy, at);
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+}
+
 gint
 main(
 	gint    argc,
@@ -1842,6 +1907,7 @@ main(
 	ADD("/save-migration/v1/item-states", test_v1_item_states);
 	ADD("/save-migration/steeds-cargo", test_steeds_cargo);
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
+	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
 
 #undef ADD
 	return g_test_run();

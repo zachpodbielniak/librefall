@@ -566,6 +566,10 @@
 #include "online/lf-server-actor.h"
 #include "online/lf-server-bot-party.h"
 #include "online/lf-server-bots.h"
+/* M13 (U13.4): custom dungeons, Oblivion gates and world bosses */
+#include "world/lf-custom-dungeon.h"
+#include "events/lf-gates.h"
+#include "events/lf-world-bosses.h"
 
 #undef LIBREFALL_INSIDE
 

@@ -35,6 +35,7 @@
 
 #include "librefall.h"
 #include "formats/lf-maps-file-private.h"
+#include "world/lf-scene-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -122,8 +123,10 @@ struct _LfWorld {
 	LfBuildingKey     interior_key;
 	gint              building_type;
 	gchar            *block_name;
+	LfCustomDungeon  *custom;       /* M13 (U13.4): the custom dungeon inside, owned */
 
-	/* the way back out of an interior, relative to a map pixel origin */
+	/* the way back out of an interior (or a custom dungeon), relative to
+	 * a map pixel origin */
 	gboolean          has_return;
 	gint              return_x;
 	gint              return_y;
@@ -439,6 +442,9 @@ space_event(
 	if (self->space == LF_SPACE_DUNGEON) {
 		event = lf_hook_event_new(enter ? LF_HOOK_DUNGEON_ENTER : LF_HOOK_DUNGEON_EXIT);
 		set_location_fields(event, self->location);
+		/* M13 (U13.4): a custom dungeon names itself */
+		if (self->custom != NULL)
+			lf_hook_event_set_string(event, "custom-tag", lf_custom_dungeon_get_tag(self->custom));
 		return event;
 	}
 	if (self->space != LF_SPACE_INTERIOR)
@@ -909,6 +915,7 @@ leave_inside(LfWorld *self)
 	g_clear_pointer(&self->location, lf_location_unref);
 	g_clear_pointer(&self->block_name, g_free);
 	g_clear_pointer(&self->custom_key, g_free);
+	g_clear_pointer(&self->custom, lf_custom_dungeon_unref);
 	memset(&self->interior_key, 0, sizeof(self->interior_key));
 	self->building_type = -1;
 }
@@ -1115,6 +1122,7 @@ enter_inside(
 	const LfBuildingKey  *key,
 	gint                  building_type,
 	gchar                *block_name,
+	LfCustomDungeon      *custom,
 	const LfArrivalPoint *eye_point
 ){
 	g_autoptr(LfHookEvent) exit_event = NULL;
@@ -1137,6 +1145,8 @@ enter_inside(
 		self->interior_key = *key;
 	self->building_type = building_type;
 	self->block_name = block_name;
+	if (custom != NULL)
+		self->custom = lf_custom_dungeon_ref(custom);
 	attach_scene(self);
 
 	settle_feet(self, eye_point->position, self->arrival.position);
@@ -1405,8 +1415,136 @@ lf_world_enter_dungeon(
 		eye.yaw = yaw_of(eye.position[0] - door[0], eye.position[2] - door[2]);
 
 	/* 4. commit */
-	enter_inside(self, LF_SPACE_DUNGEON, scene, location, NULL, -1, NULL, &eye);
+	enter_inside(self, LF_SPACE_DUNGEON, scene, location, NULL, -1, NULL, NULL, &eye);
 	return TRUE;
+}
+
+/*
+ * capture_return_here:
+ * M13 (U13.4): the way back out of a custom dungeon entered from the
+ * street is where the player stood (relative to that map pixel's
+ * origin, so it survives the overworld restart a load does), facing the
+ * way they faced.  Entered from anywhere else there is none: the exit
+ * then uses the location's dungeon entrance.
+ */
+static void
+capture_return_here(LfWorld *self)
+{
+	LfStreamingPlan *plan;
+	gfloat origin[3];
+	gint x;
+	gint y;
+
+	if (self->space != LF_SPACE_EXTERIOR || self->overworld == NULL || !self->has_feet) {
+		self->has_return = FALSE;
+		return;
+	}
+	plan = lf_overworld_get_streaming_plan(self->overworld);
+	lf_streaming_plan_engine_to_map_pixel(plan, self->feet, &x, &y);
+	lf_streaming_plan_get_map_pixel_origin(plan, x, y, origin);
+	self->return_x = x;
+	self->return_y = y;
+	self->return_offset[0] = self->feet[0] - origin[0];
+	self->return_offset[1] = self->feet[1] - origin[1];
+	self->return_offset[2] = self->feet[2] - origin[2];
+	self->return_yaw = self->has_arrival ? self->arrival.yaw : YAW_NORTH;
+	self->has_return = TRUE;
+}
+
+/*
+ * lf_world_enter_custom_dungeon:
+ * M13 (U13.4).  lf_world_enter_dungeon() for a layout the game made:
+ * every block of @dungeon through lf_dungeon_builder_add_rdb() (the
+ * location's climate and dungeon textures), the enemy markers rewritten
+ * to the dungeon's roster and overrides, the arrival at the starting
+ * block's enter marker (else its start marker), the way back captured
+ * when entered from the street.
+ */
+gboolean
+lf_world_enter_custom_dungeon(
+	LfWorld          *self,
+	LfLocation       *location,
+	LfCustomDungeon  *dungeon,
+	GError          **error
+){
+	g_autoptr(LfScene) scene = NULL;
+	const LfDungeonBlock *list;
+	LfBuildOptions options;
+	LfArrivalPoint eye;
+	gint table[LF_DUNGEON_TEXTURE_TABLE_LENGTH];
+	gfloat door[3] = { 0.0f, 0.0f, 0.0f };
+	gboolean entered;
+	gboolean was_outside;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
+	g_return_val_if_fail(location != NULL, FALSE);
+	g_return_val_if_fail(dungeon != NULL, FALSE);
+
+	/* 1. check and build (fallible; nothing changed yet) */
+	if (!lf_custom_dungeon_validate(dungeon, self->blocks, error))
+		return FALSE;
+	build_options(self, location, FALSE, &options);
+	dungeon_texture_table(self, location, table);
+	scene = lf_scene_new(self->assets, self->hooks);
+	list = lf_custom_dungeon_get_blocks(dungeon, &n);
+	for (i = 0; i < n; i++) {
+		g_autoptr(LfRdbBlock) block = NULL;
+		guint index;
+
+		if (!lf_blocks_file_find_block(self->blocks, list[i].block_name, &index)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "custom dungeon block %s not found",
+			            list[i].block_name);
+			return FALSE;
+		}
+		block = lf_blocks_file_get_rdb(self->blocks, index, error);
+		if (block == NULL)
+			return FALSE;
+		if (!lf_dungeon_builder_add_rdb(scene, block, list[i].x, list[i].z, list[i].is_starting_block, table,
+		                                &options, error))
+			return FALSE;
+	}
+
+	/* 2. the enemies: the roster and the overrides replace the markers' own */
+	for (i = 0; i < lf_scene_get_spawn_count(scene); i++) {
+		const LfSceneSpawn *spawn;
+		gint mobile;
+
+		spawn = lf_scene_get_spawn(scene, i);
+		if (spawn->kind != LF_SPAWN_KIND_FIXED_ENEMY && spawn->kind != LF_SPAWN_KIND_RANDOM_ENEMY)
+			continue;
+		mobile = lf_custom_dungeon_pick_enemy(dungeon, spawn->load_id);
+		if (mobile >= 0)
+			lf_scene_set_spawn_enemy(scene, i, mobile);
+	}
+
+	/* 3. the arrival: walking in, the enter marker, else the start */
+	entered = lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, eye.position);
+	if (!entered && !lf_scene_get_marker(scene, LF_SCENE_MARKER_START, 0, eye.position)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "custom dungeon %s has no start or enter marker", lf_custom_dungeon_get_tag(dungeon));
+		return FALSE;
+	}
+	eye.yaw = YAW_NORTH;
+	if (entered && find_scene_door(scene, LF_DUNGEON_EXIT_DOOR_MODEL, eye.position, door))
+		eye.yaw = yaw_of(eye.position[0] - door[0], eye.position[2] - door[2]);
+
+	/* 4. the way back while the street is still current, then commit */
+	was_outside = self->space == LF_SPACE_EXTERIOR;
+	if (was_outside)
+		capture_return_here(self);
+	else if (self->custom == NULL)
+		self->has_return = FALSE;
+	enter_inside(self, LF_SPACE_DUNGEON, scene, location, NULL, -1, NULL, dungeon, &eye);
+	return TRUE;
+}
+
+LfCustomDungeon *
+lf_world_get_custom_dungeon(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+	return self->space == LF_SPACE_DUNGEON ? self->custom : NULL;
 }
 
 /*
@@ -1604,7 +1742,7 @@ lf_world_enter_building(
 	if (door_index < 0)
 		key.door_index = 0;
 	enter_inside(self, LF_SPACE_INTERIOR, scene, location, &key, building_type,
-	             (gchar *)g_steal_pointer(&block_name), &eye);
+	             (gchar *)g_steal_pointer(&block_name), NULL, &eye);
 	return TRUE;
 }
 
@@ -1624,6 +1762,7 @@ lf_world_exit_interior(
 	const LfLocationSummary *summary;
 	LfArrivalPoint arrival;
 	LfSpace previous;
+	gboolean custom;
 	gint map_x;
 	gint map_y;
 
@@ -1639,7 +1778,8 @@ lf_world_exit_interior(
 	/* 1. the target pixel; load it (fallible; the inside space stays) */
 	location = lf_location_ref(self->location);
 	summary = lf_location_get_summary(location);
-	if (self->space == LF_SPACE_INTERIOR && self->has_return) {
+	custom = self->custom != NULL && self->has_return;
+	if ((self->space == LF_SPACE_INTERIOR || custom) && self->has_return) {
 		map_x = self->return_x;
 		map_y = self->return_y;
 	} else {
@@ -1657,7 +1797,7 @@ lf_world_exit_interior(
 	/* 3. the arrival, with the exterior collision attached */
 	self->space = LF_SPACE_EXTERIOR;
 	attach_exterior(self);
-	if (previous == LF_SPACE_INTERIOR && self->has_return) {
+	if ((previous == LF_SPACE_INTERIOR || custom) && self->has_return) {
 		gfloat origin[3];
 
 		lf_streaming_plan_get_map_pixel_origin(lf_overworld_get_streaming_plan(self->overworld),
@@ -1980,6 +2120,9 @@ lf_world_get_space_key(LfWorld *self)
 		return g_strdup("exterior");
 	case LF_SPACE_DUNGEON:
 		lf_world_get_map_pixel(self, &map_x, &map_y);
+		/* M13 (U13.4): a custom dungeon at the same pixel is its own space */
+		if (self->custom != NULL)
+			return g_strdup_printf("dungeon:%d,%d:%s", map_x, map_y, lf_custom_dungeon_get_tag(self->custom));
 		return g_strdup_printf("dungeon:%d,%d", map_x, map_y);
 	case LF_SPACE_INTERIOR:
 		if (self->custom_key != NULL)
@@ -2069,7 +2212,15 @@ lf_world_save_state(LfWorld *self)
 			g_variant_dict_insert(&dict, "custom-interior", "s", self->custom_key);
 	}
 
-	/* the way back out of an interior */
+	/* M13 (U13.4): the custom dungeon the player is in (world version 2) */
+	if (self->space == LF_SPACE_DUNGEON && self->custom != NULL) {
+		g_autoptr(GVariant) described = NULL;
+
+		described = lf_custom_dungeon_to_variant(self->custom);
+		g_variant_dict_insert_value(&dict, "custom-dungeon", described);
+	}
+
+	/* the way back out of an interior or a custom dungeon */
 	g_variant_dict_insert(&dict, "has-return", "b", self->has_return);
 	if (self->has_return) {
 		g_variant_dict_insert(&dict, "return-map-x", "i", (gint32)self->return_x);
@@ -2146,6 +2297,7 @@ lf_world_restore_state(
 	GError   **error
 ){
 	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfCustomDungeon) custom_dungeon = NULL;
 	GVariantDict dict;
 	const gchar *nick;
 	gint space;
@@ -2163,7 +2315,7 @@ lf_world_restore_state(
 	gboolean was_smaller;
 	gint saved_smaller;
 	gboolean ok;
-	const gchar *custom;
+	const gchar *custom_interior;
 
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(state != NULL, FALSE);
@@ -2214,12 +2366,23 @@ lf_world_restore_state(
 		if (!g_variant_dict_lookup(&dict, "door-index", "i", &door_index))
 			door_index = -1;
 	}
-	custom = NULL;
+	custom_interior = NULL;
 	if (space == LF_SPACE_INTERIOR)
-		(void)g_variant_dict_lookup(&dict, "custom-interior", "&s", &custom);
+		(void)g_variant_dict_lookup(&dict, "custom-interior", "&s", &custom_interior);
+	/* M13 (U13.4): a custom dungeon comes back from its own description */
+	if (space == LF_SPACE_DUNGEON) {
+		g_autoptr(GVariant) described = NULL;
+
+		described = g_variant_dict_lookup_value(&dict, "custom-dungeon", G_VARIANT_TYPE_VARDICT);
+		if (described != NULL) {
+			custom_dungeon = lf_custom_dungeon_new_from_variant(described, error);
+			if (custom_dungeon == NULL)
+				goto out;
+		}
+	}
 	if (!g_variant_dict_lookup(&dict, "has-return", "b", &has_return))
 		has_return = FALSE;
-	if (has_return && space == LF_SPACE_INTERIOR) {
+	if (has_return && (space == LF_SPACE_INTERIOR || custom_dungeon != NULL)) {
 		if (!state_int(&dict, "return-map-x", &return_map[0], error) ||
 		    !state_int(&dict, "return-map-y", &return_map[1], error) ||
 		    !state_double(&dict, "return-x", &return_point[0], error) ||
@@ -2268,7 +2431,7 @@ lf_world_restore_state(
 	if (g_variant_dict_lookup(&dict, "dungeon-smaller", "b", &was_smaller))
 		saved_smaller = was_smaller ? 1 : 0;
 
-	if (space != LF_SPACE_EXTERIOR && custom == NULL) {
+	if (space != LF_SPACE_EXTERIOR && custom_interior == NULL) {
 		location = location_at(self, map_x, map_y, error);
 		if (location == NULL)
 			goto out;
@@ -2280,11 +2443,12 @@ lf_world_restore_state(
 		ok = lf_world_teleport_map_pixel(self, map_x, map_y, LF_ARRIVAL_ORIGIN, error);
 		break;
 	case LF_SPACE_DUNGEON:
-		ok = lf_world_enter_dungeon(self, location, FALSE, error);
+		ok = custom_dungeon != NULL ? lf_world_enter_custom_dungeon(self, location, custom_dungeon, error)
+		                    : lf_world_enter_dungeon(self, location, FALSE, error);
 		break;
 	case LF_SPACE_INTERIOR:
-		if (custom != NULL)
-			ok = lf_world_enter_custom_interior(self, custom, error);
+		if (custom_interior != NULL)
+			ok = lf_world_enter_custom_interior(self, custom_interior, error);
 		else
 			ok = lf_world_enter_building(self, location, (guint)block_x, (guint)block_y,
 			                             (guint)record, door_index, error);
@@ -2303,11 +2467,11 @@ lf_world_restore_state(
 	 * player at the start marker instead of the saved position
 	 * (lf_world_take_dungeon_layout_changed()).
 	 */
-	self->layout_changed = space == LF_SPACE_DUNGEON && saved_smaller >= 0 &&
+	self->layout_changed = space == LF_SPACE_DUNGEON && custom_dungeon == NULL && saved_smaller >= 0 &&
 	                       (saved_smaller == 1) != lf_location_get_dungeon_layout_replaced(location);
 
 	/* --- 3. the way back out, as saved --- */
-	self->has_return = has_return && space == LF_SPACE_INTERIOR;
+	self->has_return = has_return && (space == LF_SPACE_INTERIOR || custom_dungeon != NULL || custom_interior != NULL);
 	if (self->has_return) {
 		self->return_x = return_map[0];
 		self->return_y = return_map[1];
@@ -2493,7 +2657,7 @@ lf_world_enter_custom_interior(
 	memset(&building, 0, sizeof(building));
 	g_free(self->custom_pending);
 	self->custom_pending = g_strdup(key);
-	enter_inside(self, LF_SPACE_INTERIOR, scene, location, &building, -1, NULL, &eye);
+	enter_inside(self, LF_SPACE_INTERIOR, scene, location, &building, -1, NULL, NULL, &eye);
 	return TRUE;
 }
 

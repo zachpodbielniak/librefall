@@ -615,6 +615,44 @@ online:
   # Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password)
   auto-connect: false
 
+gates:
+  # Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world)
+  enabled: false
+  # Game hours of one gate window: each window may open one gate at a time drawn from the game's seed (M13) [1 .. 8760]
+  interval-hours: 72
+  # Per mille of gate windows that open a gate (M13) [0 .. 1000]
+  chance: 600
+  # Game hours after a gate closed or collapsed before another opens (M13) [0 .. 8760]
+  cooldown-hours: 48
+  # Game hours an unclosed gate stays open before it collapses on its own (M13) [1 .. 8760]
+  lifetime-hours: 168
+  # Game hours between two Daedra raids of an open gate on its town (0: no raids) (M13) [0 .. 720]
+  raid-hours: 12
+  # Daedra that come out of an open gate in one raid (M13) [1 .. 12]
+  raid-size: 3
+  # Dungeon blocks of an Oblivion plane, the sigil keep included (border blocks come on top) (M13) [2 .. 24]
+  plane-blocks: 5
+  # An Oblivion plane is drawn through a red, burning colour grade (M13)
+  plane-tint: true
+  # Players the Daedra of a plane and a raid are scaled for (1 offline; online raids set it) (M13) [1 .. 40]
+  party-size: 1
+
+world-bosses:
+  # Each region has a rare named boss at a wilderness site on a respawn timer: announced, marked on the map, with phases, adds and a signature drop (M13; false: Daggerfall's world)
+  enabled: false
+  # Game hours after a world boss fell before its region's next boss stirs (M13) [1 .. 8760]
+  interval-hours: 120
+  # A world boss's health is its rolled health times this, before the level and party scaling (M13) [1 .. 100]
+  health: 8
+  # A world boss's blows do this many times their damage in its first phase (M13) [1 .. 10]
+  damage: 1.5
+  # Foes a world boss calls to its side when it enters its second and its third phase (M13) [0 .. 8]
+  adds: 2
+  # Per mille of world boss kills that drop its signature legendary (the first kill of each boss always does) (M13) [0 .. 1000]
+  signature-chance: 250
+  # Players a world boss is scaled for (1 offline; online raids set it) (M13) [1 .. 40]
+  party-size: 1
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

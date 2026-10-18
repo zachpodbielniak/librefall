@@ -948,6 +948,8 @@ lf_world_state_draw(LrgGameState *state)
 			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
 		/* M11 (U11.1): the loot beams; (U11.5) the impact sprays */
 		lf_game_draw_world_m11(self->game, eye);
+		/* M13 (U13.4): the Oblivion gate's portal, the sigil stone */
+		lf_game_draw_world_gates(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);

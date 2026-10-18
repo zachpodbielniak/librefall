@@ -69,9 +69,14 @@ GType lf_colour_preset_get_type(void) G_GNUC_CONST;
  * @contrast: 1 neutral
  * @dungeon_floor: the least ambient light in dungeons, 0 .. 1 of white
  * @night_floor: the least ambient light outside at night
+ * @lift: (array fixed-size=3): the shadows' colour shift per channel, 0
+ *   neutral (M13 U13.4: a place's own look, lf_gates_apply_look())
+ * @gain: (array fixed-size=3): the highlights' colour gain per channel,
+ *   1 neutral (M13 U13.4)
  *
  * The effective look: a preset adjusted by the colour.* options
- * (lf_colour_grade_new_from_config()).  Reference counted.
+ * (lf_colour_grade_new_from_config()), and by the place the player is
+ * in (an Oblivion plane).  Reference counted.
  */
 typedef struct {
 	/*< private >*/
@@ -85,6 +90,8 @@ typedef struct {
 	gdouble        contrast;
 	gdouble        dungeon_floor;
 	gdouble        night_floor;
+	gdouble        lift[3];
+	gdouble        gain[3];
 } LfColourGrade;
 
 GType lf_colour_grade_get_type(void) G_GNUC_CONST;
@@ -139,8 +146,8 @@ lf_colour_grade_unref(LfColourGrade *self);
  * Whether the 3D view is drawn unchanged (the floors do not count; see
  * lf_colour_grade_has_floor()).
  *
- * Returns: %TRUE for neutral exposure, saturation, warmth, gamma and
- *   contrast
+ * Returns: %TRUE for neutral exposure, saturation, warmth, gamma,
+ *   contrast, lift and gain
  */
 gboolean
 lf_colour_grade_is_identity(const LfColourGrade *self);
@@ -160,8 +167,8 @@ lf_colour_grade_has_floor(const LfColourGrade *self);
  * @effect: libregnum's colour grade effect to set
  *
  * Maps the look onto @effect: exposure, saturation, contrast, gamma (on
- * every channel) and warmth as the temperature; tint, lift and gain stay
- * neutral, the intensity 1.  The identity look gives an identity effect
+ * every channel), warmth as the temperature, lift and gain; the tint
+ * stays neutral, the intensity 1.  The identity look gives an identity effect
  * (lrg_color_grade_is_identity()).
  */
 void

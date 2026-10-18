@@ -1,0 +1,60 @@
+#+title: M13 contract: living world
+#+description: Units, ordering and shared rules of milestone 13 (v0.7.0): professions and fishing, world quests, hunts, Oblivion gates and world bosses, real estate and businesses, the living world, survival, law and standing, things to do; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M13 is "Milestone 13: living world" of the [[file:../roadmap.org][roadmap]].  It ends at =v0.7.0= when every item of the roadmap's M13 list is reachable in the game, documented and covered by tests, every new saved section loads from its first version and every save of an earlier version still loads, and the exit checks pass: the units' play scripts (=tests/play/m13-*.lua=) and window scripts (=tests/window/m13-*.lua=), and every target of the integration.
+
+* How M13 runs
+
+As [[file:m8-contract.org][M8's "How M8 runs"]], with the parallel fan-out of [[file:m11-contract.org][M11]]: each unit works in its own worktree (=trees/m13-<unit>= on =feat/m13-<unit>=, from master), builds against the main checkout's libregnum read-only unless it changes libregnum (then its own =trees/m13-<unit>-lrg= branch), and touches the shared files (=src/lf-enums.h= hook points and window kinds, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= table, the docs indexes) only by appending at the ends of lists, so U13.10 can merge them.
+
+- Options default to Daggerfall's behaviour: a plain run stays the base game; every feature group of M13 is off by default behind its option group (=professions.*=, =fishing.*=, ...) or a built-in mod in =data/mods/=.
+- Rule changes go through U8.7's formula hooks (=src/rules/lf-formula-hooks.h=) wherever one exists; a unit adds a hook point (append-only) only where a mod needs one.
+- Items that M13 makes or hands out (gathered materials, crafts, rewards) carry the M11 tiers ([[file:../items/tiers.org][items/tiers.org]]).
+- Each unit commits on its branch (Conventional Commits, no attribution), does not bump =config.mk=, tag or push; U13.10 merges in the order below, bumps =VERSION_MINOR= to 7 (=0.7.0=) in the last merge, tags =v0.7.0= and pushes with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+- A unit verifies fast: =make=, its own test binaries, the few existing ones it touches, =tests/test-m7-docs=, =make gir= for public headers, its window or play script once.  U13.10 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]): a change of a saved layout raises that section's =LF_SAVE_VERSION_*= (or =LF_SAVE_FORMAT_VERSION=) and registers its step in =src/save/lf-save-migrations.c= in the same commit, with a hand-written old-layout fixture under =tests/fixtures/saves/= and a test that loads it field by field.  New sections start at version 1, and a save without the section loads with the section's empty state.  Item extensions follow M11's item layout version ([[file:m11-contract.org][M11's "Save conversion"]]).  Never lose player data.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U13.1 | =m13-professions= | Professions on libregnum's =src/profession/=, redesigned for single player: gathering (mining, skinning, herbalism, logging, fishing, foraging) and crafting (blacksmithing, armoursmithing, leatherworking, tailoring, alchemy, enchanting, cooking, jewelcrafting, fletching), ranks and specialisations, recipes, crafting stations with timing acts, masterworks, the materials bag, gather nodes with respawn timers; fishing with a dedicated auto-repeating cast, a bite timing act and catch tables, =lf.fish.*= for scripts and macros |
+| U13.2 | =m13-worldquests= | World quests: timed objectives on the map rolling from templates per region, climate and faction, reward types, emissary bonuses; on the M8 quest log, map and 3D waypoint |
+| U13.3 | =m13-hunts= | Hunts (prey): a named foe at normal, hard or nightmare, tracked from signs and torment events, ambushes, tiered rewards; revenants as prey |
+| U13.4 | =m13-gates= | Oblivion gates as a timed world event near towns with Oblivion planes and a sigil keep, solo-scaled; offline world bosses per region on a timer |
+| U13.5 | =m13-estate= | Real estate (buy, sell, rent, upkeep, prices that move with the economy, decoration), businesses in owned buildings (staff, prices, stock, accounts, weekly results, events), investments (term deposits, ventures, bonds, shares) and the ledger window |
+| U13.6 | =m13-living= | The living world: NPC day plans and sleep, travellers and caravans between towns on the M10 roads, raiding parties on towns (re-derived) |
+| U13.7 | =m13-survival= | Survival (re-derived from Climates & Calories): hunger, thirst, sleep, wetness, felt temperature, camping and fires, regional tavern menus, rest consumables and the warnings |
+| U13.8 | =m13-law= | Law and standing: challenged on sight, sentences that pay the debt, timed banishment and pardons, temple penance, the visible-law page, guild probation, stolen goods and fences |
+| U13.9 | =m13-things= | Things to do: bounty boards, searchables, world items, ambient text (our own lines), gravestone lore, the family line (re-derived from Project Legacy), tavern card and board games, the offline arena league |
+| U13.10 | master | Integration: merges U13.1 .. U13.9 in this order, resolves the shared lists, the exit scripts and window shots, every target, the roadmap and dfo-gap status, =v0.7.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+** U13.4 Oblivion gates and world bosses (=feat/m13-gates=)
+
+Merged =feat/m11-foes= first (champions for wardens and bosses, gear tiers for the rewards).  Pages: [[file:../events/gates.org][events/gates.org]], [[file:../events/world-bosses.org][events/world-bosses.org]], [[file:../world/custom-dungeons.org][world/custom-dungeons.org]].
+
+- Types: =LfCustomDungeon= (boxed, =src/world/lf-custom-dungeon.h=) and =lf_world_enter_custom_dungeon()= / =lf_world_get_custom_dungeon()= (=src/world/lf-world.h=); =LfGates=, =LfGate= (boxed), =LfGateCloseReason= (=src/events/lf-gates.h=); =LfWorldBosses=, =LfWorldBoss= (boxed), =LfWorldBossState= (=src/events/lf-world-bosses.h=); =LfColourGrade= gained =lift[3]= and =gain[3]= (appended fields, neutral by default); the private =lf_scene_set_spawn_enemy()=; =lf_ui_guidance_push_herald()=, =lf_ui_travel_map_window_get_event_mark_count()=.
+- Attached in =create_m7()= after =lf_foes_attach()=: =lf_gates_attach()=, =lf_world_bosses_attach()= (=src/session/lf-session.c=, two lines).
+- Hooks (appended): =gate-opened=, =gate-closed=, =world-boss-spawned=, =world-boss-defeated= (broadcast); =dungeon-enter= / =dungeon-exit= carry =custom-tag= in a custom dungeon.
+- Options: =gates.*= (=enabled=, =interval-hours=, =chance=, =cooldown-hours=, =lifetime-hours=, =raid-hours=, =raid-size=, =plane-blocks=, =plane-tint=, =party-size=) and =world-bosses.*= (=enabled=, =interval-hours=, =health=, =damage=, =adds=, =signature-chance=, =party-size=), all off by default; =property_sections= gained =gates= and =world-bosses= at its end, and =yaml_path_for_pspec()= matches a dashed section whole (=world-bosses-enabled= is =world-bosses.enabled=).
+- Saves: new sections =gates= (1) and =world-bosses= (1); =world= raised to 2 (an optional =custom-dungeon=) with the step 1 -> 2 (passes a v1 world, refuses one naming a custom dungeon); test =/save-migration/v2/world-custom-dungeon= on =v2/brood.yaml=; =test-save-migration='s step counts went from 7 to 8.
+- Script API: =lf.gates.*= (=src/scripting/lf-script-api-gates.c=) and =lf.bosses.*= (=src/scripting/lf-script-api-bosses.c=), two module lines and two nested areas appended.
+- Achievements: the category =world-events= with =gate-closer=, =gate-warden=, =world-boss-slayer=, =world-boss-regions= (=data/achievements.yaml=; =test-achievements= now counts 8 categories).
+- Presentation: the portal, its column of light and the sigil stone drawn procedurally (=src/game/lf-game-gates.c=, after M11's beams); the plane's look in =lf-game-look.c='s grade; the herald queue takes the gates' and bosses' announcements; the travel map marks the gate's town (deep red) and bosses' sites (orange).
+- Tests: =tests/test-gates.c= (13 cases), =tests/test-world-bosses.c= (7), the world step in =test-save-migration=; =tests/window/m13-gates.lua= (4 shots, run once: passes).
+- Left: no town watch fights the raiders (U12.4 is not on this branch: raiders fight the player; the integration can let the watch take them); the compass shows no gate or boss mark (the travel map does); world bosses have no leash (a boss dragged far from its site stays there); the plane uses the town's climate textures, and its red comes from the grade only (no lighting change); the M19 raid form only has its API (=gates.party-size=, =world-bosses.party-size=, =lf_world_bosses_tag()=).
+

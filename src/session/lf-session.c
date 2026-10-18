@@ -1754,6 +1754,10 @@ create_m7(LfSession *self)
 	/* M17 (U17.2): bot brains and companions (save section "bots";
 	 * bots.*: nothing runs while off) */
 	lf_bots_attach(self);
+	/* M13 (U13.4): Oblivion gates and world bosses (after the foes: they
+	 * promote their wardens and bosses through them) */
+	lf_gates_attach(self);
+	lf_world_bosses_attach(self);
 }
 
 /*

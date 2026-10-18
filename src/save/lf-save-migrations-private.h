@@ -37,7 +37,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_HEADER         (1)
 #define LF_SAVE_VERSION_SESSION        (1)
 #define LF_SAVE_VERSION_TIME           (1)
-#define LF_SAVE_VERSION_WORLD          (1)
+#define LF_SAVE_VERSION_WORLD          (2)   /* M13: an optional "custom-dungeon" (U13.4) */
 #define LF_SAVE_VERSION_PLAYER         (3)   /* M11: item states at layout 2; 3: skills past 100, gains (U11.4) */
 #define LF_SAVE_VERSION_ENTITIES       (3)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2) */
 #define LF_SAVE_VERSION_LOOT           (2)   /* M11: item states at layout 2 */
@@ -80,6 +80,8 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
 #define LF_SAVE_VERSION_BOTS           (1)   /* bots/lf-bots.c (U17.2) */
+#define LF_SAVE_VERSION_GATES          (1)   /* events/lf-gates.c (U13.4) */
+#define LF_SAVE_VERSION_WORLD_BOSSES   (1)   /* events/lf-world-bosses.c (U13.4) */
 
 /*
  * lf_save_migrations_builtin_version:

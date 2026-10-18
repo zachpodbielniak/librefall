@@ -194,6 +194,15 @@ Off in a plain run.  With =bots.companions= on ([[file:options.org][options.org]
 - =/companion follow= (the default: they keep their places beside you, the tank ahead, the others behind, and fight what comes near you), =assist= (only what you fight and what attacks the party), =hold= (stay here), =attack= (everything they see), =rest= (stay and recover), =return= (go back with you); add a name to order only that one.
 - Tanks taunt the foes that attack you and keep them busy, healers mend whoever falls below six tenths of their health (with their own spell points), damage companions hit the foe you are fighting, or the weakest one, and archers step back from foes that come close.  When they are badly hurt they drink a healing potion if they carry one, or run; afterwards they rest.  What they pick up from bodies and piles (gold and valuables by default, everything for loot-greedy ones) goes into your inventory.
 - They follow you through doors into dungeons, buildings and back outside, and they are saved with your game.  A companion that falls is gone.
+* Oblivion gates and world bosses (M13)
+
+With =gates.enabled= an Oblivion gate opens now and then near a town of the region you are in ([[file:../events/gates.org][events/gates.org]]):
+
+- The herald announces it ("An Oblivion gate has opened near ...") and the travel map marks its town in deep red.  In the street it stands south of the town, a burning ring with a red column of light above it.
+- Walk into it (or activate it) to enter its *Oblivion plane*: a red, burning dungeon full of Daedra.  The *sigil stone* glows at the far end, in the sigil keep, guarded by its warden.  Activate the stone to take it: the gate closes, you are back outside with Daedric spoils (tiered with gear tiers) and gold.
+- Leave a gate open and Daedra raid its town every half a day, pouring out of the portal if you are near.  An unclosed gate collapses after a week.  After a gate closes, two days pass before another opens.
+
+With =world-bosses.enabled= each region keeps a *world boss* ([[file:../events/world-bosses.org][events/world-bosses.org]]): the herald names it when it stirs in the wilds near a town, the travel map marks its site in orange, and it rises when you come near.  It is a champion with a name of its own and far more health; below two thirds and one third of its health it calls foes to its side and hits harder.  Its body holds extra gear and, on the region's first kill, its signature legendary.  Five days after it falls the region's next boss stirs.
 
 * Saving
 

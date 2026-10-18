@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "bots", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", NULL
+	"replacements", "dfmod", "morrowind", "online", "gates", "world-bosses", NULL
 };
 
 enum {
@@ -305,6 +305,26 @@ enum {
 	PROP_BOTS_DIFFICULTY,
 	PROP_BOTS_THINKS_PER_FRAME,
 	PROP_BOTS_CHAT,
+	/* gates: (M13, U13.4) */
+	PROP_GATES_ENABLED,
+	PROP_GATES_INTERVAL_HOURS,
+	PROP_GATES_CHANCE,
+	PROP_GATES_COOLDOWN_HOURS,
+	PROP_GATES_LIFETIME_HOURS,
+	PROP_GATES_RAID_HOURS,
+	PROP_GATES_RAID_SIZE,
+	PROP_GATES_PLANE_BLOCKS,
+	PROP_GATES_PLANE_TINT,
+	PROP_GATES_PARTY_SIZE,
+
+	/* world-bosses: (M13, U13.4) */
+	PROP_WORLD_BOSSES_ENABLED,
+	PROP_WORLD_BOSSES_INTERVAL_HOURS,
+	PROP_WORLD_BOSSES_HEALTH,
+	PROP_WORLD_BOSSES_DAMAGE,
+	PROP_WORLD_BOSSES_ADDS,
+	PROP_WORLD_BOSSES_SIGNATURE_CHANCE,
+	PROP_WORLD_BOSSES_PARTY_SIZE,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -541,15 +561,27 @@ new_features_table(void)
 
 /*
  * yaml_path_for_pspec:
- * "camera-mode" -> "camera.mode": the first dash separates the section.
+ * "camera-mode" -> "camera.mode": the first dash separates the section,
+ * except for a section whose own name has a dash (M13: "world-bosses"),
+ * which is matched whole first.
  */
 static gchar *
 yaml_path_for_pspec(GParamSpec *pspec)
 {
 	const gchar *name;
 	const gchar *dash;
+	guint s;
 
 	name = g_param_spec_get_name(pspec);
+	for (s = 0; property_sections[s] != NULL; s++) {
+		gsize length;
+
+		if (strchr(property_sections[s], '-') == NULL)
+			continue;
+		length = strlen(property_sections[s]);
+		if (strncmp(name, property_sections[s], length) == 0 && name[length] == '-')
+			return g_strdup_printf("%s.%s", property_sections[s], name + length + 1);
+	}
 	dash = strchr(name, '-');
 	if (dash == NULL)
 		return g_strdup(name);
@@ -3216,6 +3248,164 @@ lf_config_class_init(LfConfigClass *klass)
 		"Bots greet, acknowledge commands and (chatty ones) remark on fights on the message "
 		"line (M17)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-enabled:
+	 *
+	 * Oblivion gates open near towns.
+	 */
+	properties[PROP_GATES_ENABLED] = g_param_spec_boolean("gates-enabled", NULL,
+		"Now and then an Oblivion gate opens near a town of the region the player is in: announced, "
+		"marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone "
+		"closes it (M13; false: Daggerfall's world)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-interval-hours:
+	 *
+	 * Game hours of one scheduling window.
+	 */
+	properties[PROP_GATES_INTERVAL_HOURS] = g_param_spec_int("gates-interval-hours", NULL,
+		"Game hours of one gate window: each window may open one gate at a time drawn from the "
+		"game's seed (M13)",
+		1, 24 * 365, 72, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-chance:
+	 *
+	 * Per mille of windows that open a gate.
+	 */
+	properties[PROP_GATES_CHANCE] = g_param_spec_int("gates-chance", NULL,
+		"Per mille of gate windows that open a gate (M13)",
+		0, 1000, 600, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-cooldown-hours:
+	 *
+	 * Game hours without a new gate after one closed.
+	 */
+	properties[PROP_GATES_COOLDOWN_HOURS] = g_param_spec_int("gates-cooldown-hours", NULL,
+		"Game hours after a gate closed or collapsed before another opens (M13)",
+		0, 24 * 365, 48, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-lifetime-hours:
+	 *
+	 * Game hours a gate stays open.
+	 */
+	properties[PROP_GATES_LIFETIME_HOURS] = g_param_spec_int("gates-lifetime-hours", NULL,
+		"Game hours an unclosed gate stays open before it collapses on its own (M13)",
+		1, 24 * 365, 168, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-raid-hours:
+	 *
+	 * Game hours between two raids of an open gate.
+	 */
+	properties[PROP_GATES_RAID_HOURS] = g_param_spec_int("gates-raid-hours", NULL,
+		"Game hours between two Daedra raids of an open gate on its town (0: no raids) (M13)",
+		0, 24 * 30, 12, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-raid-size:
+	 *
+	 * Daedra of one raid.
+	 */
+	properties[PROP_GATES_RAID_SIZE] = g_param_spec_int("gates-raid-size", NULL,
+		"Daedra that come out of an open gate in one raid (M13)",
+		1, 12, 3, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-plane-blocks:
+	 *
+	 * Dungeon blocks of an Oblivion plane.
+	 */
+	properties[PROP_GATES_PLANE_BLOCKS] = g_param_spec_int("gates-plane-blocks", NULL,
+		"Dungeon blocks of an Oblivion plane, the sigil keep included (border blocks come on top) (M13)",
+		2, 24, 5, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-plane-tint:
+	 *
+	 * The red look of an Oblivion plane.
+	 */
+	properties[PROP_GATES_PLANE_TINT] = g_param_spec_boolean("gates-plane-tint", NULL,
+		"An Oblivion plane is drawn through a red, burning colour grade (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:gates-party-size:
+	 *
+	 * The party the planes scale to.
+	 */
+	properties[PROP_GATES_PARTY_SIZE] = g_param_spec_int("gates-party-size", NULL,
+		"Players the Daedra of a plane and a raid are scaled for (1 offline; online raids set it) (M13)",
+		1, 40, 1, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-enabled:
+	 *
+	 * Rare bosses in each region.
+	 */
+	properties[PROP_WORLD_BOSSES_ENABLED] = g_param_spec_boolean("world-bosses-enabled", NULL,
+		"Each region has a rare named boss at a wilderness site on a respawn timer: announced, marked "
+		"on the map, with phases, adds and a signature drop (M13; false: Daggerfall's world)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-interval-hours:
+	 *
+	 * Game hours before a region's boss comes back.
+	 */
+	properties[PROP_WORLD_BOSSES_INTERVAL_HOURS] = g_param_spec_int("world-bosses-interval-hours", NULL,
+		"Game hours after a world boss fell before its region's next boss stirs (M13)",
+		1, 24 * 365, 120, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-health:
+	 *
+	 * A world boss's health multiplier.
+	 */
+	properties[PROP_WORLD_BOSSES_HEALTH] = g_param_spec_double("world-bosses-health", NULL,
+		"A world boss's health is its rolled health times this, before the level and party scaling (M13)",
+		1.0, 100.0, 8.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-damage:
+	 *
+	 * A world boss's damage multiplier.
+	 */
+	properties[PROP_WORLD_BOSSES_DAMAGE] = g_param_spec_double("world-bosses-damage", NULL,
+		"A world boss's blows do this many times their damage in its first phase (M13)",
+		1.0, 10.0, 1.5, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-adds:
+	 *
+	 * Adds a boss calls in each later phase.
+	 */
+	properties[PROP_WORLD_BOSSES_ADDS] = g_param_spec_int("world-bosses-adds", NULL,
+		"Foes a world boss calls to its side when it enters its second and its third phase (M13)",
+		0, 8, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-signature-chance:
+	 *
+	 * Per mille of kills that drop the boss's signature piece.
+	 */
+	properties[PROP_WORLD_BOSSES_SIGNATURE_CHANCE] = g_param_spec_int("world-bosses-signature-chance", NULL,
+		"Per mille of world boss kills that drop its signature legendary (the first kill of each boss "
+		"always does) (M13)",
+		0, 1000, 250, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-party-size:
+	 *
+	 * The party the bosses scale to.
+	 */
+	properties[PROP_WORLD_BOSSES_PARTY_SIZE] = g_param_spec_int("world-bosses-party-size", NULL,
+		"Players a world boss is scaled for (1 offline; online raids set it) (M13)",
+		1, 40, 1, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

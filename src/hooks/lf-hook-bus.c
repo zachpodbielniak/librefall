@@ -182,6 +182,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_TRAVEL_STOPPED:
 	/* M16 (U16.3): a group member's kill near the player */
 	case LF_HOOK_PARTY_KILL_CREDIT:
+	/* M13 (U13.4): gates and world bosses */
+	case LF_HOOK_GATE_OPENED:
+	case LF_HOOK_GATE_CLOSED:
+	case LF_HOOK_WORLD_BOSS_SPAWNED:
+	case LF_HOOK_WORLD_BOSS_DEFEATED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;
