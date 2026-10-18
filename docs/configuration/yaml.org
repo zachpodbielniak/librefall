@@ -69,4 +69,4 @@ features:
 
 * Changing the schema
 
-Options are the GObject properties of =LfConfig= (=src/config/lf-config.c=).  A property named =section-key= is the YAML key =section.key=.  After adding one run =make regen=; =test-config= fails if =data/default-config.yaml= no longer matches the schema.
+Options are the GObject properties of =LfConfig= (=src/config/lf-config.c=).  A property named =section-key= is the YAML key =section.key=: the first dash separates the section, except for a section whose own name has a dash (=world-bosses=, M13), matched whole first (=world-bosses-enabled= is =world-bosses.enabled=).  After adding one run =make regen=; =test-config= fails if =data/default-config.yaml= no longer matches the schema.

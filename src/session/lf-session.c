@@ -1737,6 +1737,10 @@ create_m7(LfSession *self)
 	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
 	 * Monsters (saved with each foe in the entities section) */
 	lf_foes_attach(self);
+	/* M13 (U13.4): Oblivion gates and world bosses (after the foes: they
+	 * promote their wardens and bosses through them) */
+	lf_gates_attach(self);
+	lf_world_bosses_attach(self);
 }
 
 /*

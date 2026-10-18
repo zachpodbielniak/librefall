@@ -80,8 +80,12 @@ test_builtin(void)
 	guint points;
 
 	categories = lf_achievements_get_categories(a);
-	g_assert_cmpuint(g_strv_length(categories), ==, 7);
+	g_assert_cmpuint(g_strv_length(categories), ==, 8);
 	g_assert_true(g_strv_contains((const gchar * const *)categories, "main-quest"));
+	/* M13 (U13.4): the world events' gates and bosses */
+	g_assert_cmpstr(lf_achievements_get_category_name(a, "world-events"), ==, "World Events");
+	g_assert_nonnull(lf_achievements_get(a, "gate-closer"));
+	g_assert_nonnull(lf_achievements_get(a, "world-boss-regions"));
 	g_assert_cmpstr(lf_achievements_get_category_name(a, "endings"), ==, "Endings");
 	g_assert_cmpuint(lf_achievements_count(a, NULL, NULL, NULL, &total), >=, 30);
 	g_assert_cmpuint(total, >, 0);
@@ -151,7 +155,7 @@ test_malformed(void)
 			g_error("case %u: '%s' lacks '%s'", i, error->message, cases[i].words);
 		g_assert_cmpuint(lf_achievements_count(a, NULL, NULL, NULL, NULL), ==, before);
 		categories = lf_achievements_get_categories(a);
-		g_assert_cmpuint(g_strv_length(categories), ==, 7);
+		g_assert_cmpuint(g_strv_length(categories), ==, 8);
 	}
 	/* a good one adds its category and achievements */
 	{

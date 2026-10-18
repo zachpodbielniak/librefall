@@ -53,6 +53,20 @@ lf_scene_get_draw_bounds(
 guint
 lf_scene_get_content_serial(LfScene *self);
 
+/*
+ * lf_scene_set_spawn_enemy:
+ * M13 (U13.4): turns spawn @index into a fixed enemy marker placing
+ * @mobile_id (no gender flags), for custom dungeons
+ * (lf_world_enter_custom_dungeon()).  FALSE for an index out of range
+ * or a spawn that is not an enemy marker.
+ */
+gboolean
+lf_scene_set_spawn_enemy(
+	LfScene *self,
+	guint    index,
+	gint     mobile_id
+);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_PRIVATE_H */

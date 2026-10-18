@@ -500,6 +500,11 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M13 (U13.4): custom dungeons, Oblivion gates and world bosses */
+#include "world/lf-custom-dungeon.h"
+#include "events/lf-gates.h"
+#include "events/lf-world-bosses.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

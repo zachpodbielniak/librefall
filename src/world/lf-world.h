@@ -29,6 +29,7 @@
 #include "world/lf-scene-object.h"
 #include "world/lf-world-time.h"
 #include "world/lf-overworld.h"
+#include "world/lf-custom-dungeon.h"
 #include "physics/lf-collision-world.h"
 
 G_BEGIN_DECLS
@@ -179,6 +180,45 @@ lf_world_enter_dungeon(
 	gboolean     prefer_enter_marker,
 	GError     **error
 );
+
+/**
+ * lf_world_enter_custom_dungeon:
+ * @self: an #LfWorld
+ * @location: the location the dungeon belongs to (its map pixel, its
+ *   climate and dungeon textures); it needs no dungeon of its own
+ * @dungeon: the layout and enemies (a reference is kept while inside)
+ * @error: return location for a #GError
+ *
+ * M13 (U13.4).  Builds @dungeon's blocks (lf_dungeon_builder_add_rdb()
+ * each), rewrites its enemy markers to lf_custom_dungeon_pick_enemy()
+ * and puts the player at the starting block's enter marker (else its
+ * start marker).  Entered from the exterior, the way back out is where
+ * the player stood: lf_world_exit_interior() returns there.  The space
+ * is %LF_SPACE_DUNGEON with the key "dungeon:<x>,<y>:<tag>";
+ * %LF_HOOK_DUNGEON_ENTER and %LF_HOOK_DUNGEON_EXIT carry "custom-tag".
+ * Saved with the world (world section version 2), so a load rebuilds it.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_FOUND or
+ *   %LF_ERROR_INVALID_DATA (lf_custom_dungeon_validate(), no marker)
+ *   leave the current space untouched
+ */
+gboolean
+lf_world_enter_custom_dungeon(
+	LfWorld          *self,
+	LfLocation       *location,
+	LfCustomDungeon  *dungeon,
+	GError          **error
+);
+
+/**
+ * lf_world_get_custom_dungeon:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the custom dungeon the player is
+ *   in, %NULL anywhere else
+ */
+LfCustomDungeon *
+lf_world_get_custom_dungeon(LfWorld *self);
 
 /**
  * lf_world_enter_building:

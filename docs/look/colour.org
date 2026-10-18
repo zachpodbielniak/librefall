@@ -49,7 +49,7 @@ The =colour.*= options adjust the preset; at their defaults they keep it as it i
 
 * The grade of the 3D view
 
-=lf_colour_grade_configure()= maps the look onto an =LrgColorGrade=: exposure, saturation, contrast, gamma on every channel and the warmth as the temperature; tint, lift and gain stay neutral.  The grade's steps (libregnum's documentation lists them) are: exposure, white balance (warmth scales red up and blue down, so black stays black), lift, gamma and gain, contrast around the middle grey, saturation against the Rec. 709 luminance.
+=lf_colour_grade_configure()= maps the look onto an =LrgColorGrade=: exposure, saturation, contrast, gamma on every channel, the warmth as the temperature, and the lift and gain per channel (neutral from the options; M13 U13.4: an Oblivion plane sets them, =lf_gates_apply_look()=, [[file:../events/gates.org][events/gates.org]]); the tint stays neutral.  The grade's steps (libregnum's documentation lists them) are: exposure, white balance (warmth scales red up and blue down, so black stays black), lift, gamma and gain, contrast around the middle grey, saturation against the Rec. 709 luminance.
 
 The game window draws the 3D pass (sky, world, effects, beacons) into a render texture of the window's size while the look is not the identity (=lf_game_look_target_size()=), and draws it to the screen through the grade's shader before the HUD (=lf_game_look_draw_view()=).  With =video.retro-mode= the retro mode's own low-resolution target is graded the same way.  The identity look keeps the classic direct path: no target, no shader, nothing changes for a plain run.  Without GLSL 330 the shader does not compile; the view is then drawn ungraded (a warning is logged once).
 

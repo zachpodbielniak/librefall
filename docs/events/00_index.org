@@ -1,0 +1,12 @@
+#+title: World events
+#+description: Index of the world events: Oblivion gates and offline world bosses (M13)
+#+authors: Zach Podbielniak
+#+categories: librefall events index m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+* Pages
+
+- [[file:gates.org][gates.org]]: Oblivion gates (M13 U13.4): the scheduler, the portal, the Oblivion plane and its sigil keep, the reward, the raids, the collapse, scaling and the party size, hooks, options, saves, scripts
+- [[file:world-bosses.org][world-bosses.org]]: offline world bosses (M13 U13.4): the timers, the sites, names and kinds, the phases and adds, scaling, tagging, the signature drop, hooks, options, saves, scripts

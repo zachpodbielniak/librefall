@@ -194,6 +194,13 @@ G_BEGIN_DECLS
  * @LF_HOOK_ENEMY_PROMOTED: a freshly spawned foe is about to become an
  *   elite or a champion; handlers may change its rank, name and powers
  *   (transform; M11 U11.2)
+ * @LF_HOOK_GATE_OPENED: an Oblivion gate opened near a town (broadcast;
+ *   M13 U13.4, docs/events/gates.org)
+ * @LF_HOOK_GATE_CLOSED: an Oblivion gate closed: its sigil stone was
+ *   taken, it collapsed or a script closed it (broadcast; M13 U13.4)
+ * @LF_HOOK_WORLD_BOSS_SPAWNED: a region's world boss stood up at its
+ *   site (broadcast; M13 U13.4, docs/events/world-bosses.org)
+ * @LF_HOOK_WORLD_BOSS_DEFEATED: a world boss fell (broadcast; M13 U13.4)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -354,6 +361,12 @@ typedef enum {
 
 	/* M11 (U11.2): elite and champion foes */
 	LF_HOOK_ENEMY_PROMOTED,
+
+	/* M13 (U13.4): Oblivion gates and world bosses */
+	LF_HOOK_GATE_OPENED,
+	LF_HOOK_GATE_CLOSED,
+	LF_HOOK_WORLD_BOSS_SPAWNED,
+	LF_HOOK_WORLD_BOSS_DEFEATED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

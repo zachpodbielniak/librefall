@@ -669,6 +669,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/gear/lf-ui-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
 | =foes/lf-foe-rank.h= | [[file:../entity/foes.org][entity/foes.org]] |
 | =foes/lf-foes.h= | [[file:../entity/foes.org][entity/foes.org]] |
+| =world/lf-custom-dungeon.h= | [[file:../world/custom-dungeons.org][world/custom-dungeons.org]] |
+| =events/lf-gates.h= | [[file:../events/gates.org][events/gates.org]] |
+| =events/lf-world-bosses.h= | [[file:../events/world-bosses.org][events/world-bosses.org]] |
 
 * =src/l10n/=
 

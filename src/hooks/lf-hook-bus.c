@@ -165,6 +165,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ACHIEVEMENT_UNLOCKED:
 	case LF_HOOK_MOD_SETTING_CHANGED:
 	case LF_HOOK_AUTOPLAY_CHANGED:
+	/* M13 (U13.4): gates and world bosses */
+	case LF_HOOK_GATE_OPENED:
+	case LF_HOOK_GATE_CLOSED:
+	case LF_HOOK_WORLD_BOSS_SPAWNED:
+	case LF_HOOK_WORLD_BOSS_DEFEATED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;
