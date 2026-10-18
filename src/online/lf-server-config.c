@@ -44,6 +44,20 @@ enum {
 	PROP_AUTH_BURST,
 	PROP_AUTH_RATE,
 	PROP_FLOOD_STRIKES,
+	/* M18 (U18.1): trade and the auction houses */
+	PROP_MARKET,
+	PROP_MARKET_CUT,
+	PROP_MARKET_REALM_CUT,
+	PROP_MARKET_DEPOSIT,
+	PROP_MARKET_MIN_DEPOSIT,
+	PROP_MARKET_MAX_LISTINGS,
+	PROP_MARKET_HOUSE_LISTINGS,
+	PROP_MARKET_MAX_PRICE,
+	PROP_MARKET_PRICE_FACTOR,
+	PROP_MARKET_MAX_DEPOSIT_GOLD,
+	PROP_MARKET_RATE,
+	PROP_MARKET_BURST,
+	PROP_TRADE_DISTANCE,
 	N_PROPS
 };
 
@@ -313,6 +327,124 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Messages dropped by the rate limit before a flooding player is removed",
 		1, 100000, 50, RW_FLAGS);
 
+	/* --- M18 (U18.1): trade and the auction houses --- */
+
+	/**
+	 * LfServerConfig:market:
+	 *
+	 * Whether the realm runs player trade and the auction houses.
+	 */
+	properties[PROP_MARKET] = g_param_spec_boolean("market", NULL,
+		"Run player trade and the auction houses",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-cut:
+	 *
+	 * The regional houses' share of a sale, per mille.
+	 */
+	properties[PROP_MARKET_CUT] = g_param_spec_uint("market-cut", NULL,
+		"The regional houses' cut of a sale, per mille (50 = 5 %)",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-realm-cut:
+	 *
+	 * The realm-wide house's share of a sale, per mille.
+	 */
+	properties[PROP_MARKET_REALM_CUT] = g_param_spec_uint("market-realm-cut", NULL,
+		"The realm-wide house's cut of a sale, per mille",
+		0, 1000, 75, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-deposit:
+	 *
+	 * The deposit of a short lot, per mille of its minimum bid.
+	 */
+	properties[PROP_MARKET_DEPOSIT] = g_param_spec_uint("market-deposit", NULL,
+		"The deposit of a 12-hour lot, per mille of its minimum bid (doubled for 24 hours, four times for 48)",
+		0, 1000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-min-deposit:
+	 *
+	 * The smallest deposit of a short lot.
+	 */
+	properties[PROP_MARKET_MIN_DEPOSIT] = g_param_spec_uint("market-min-deposit", NULL,
+		"The smallest deposit of a 12-hour lot, in gold",
+		0, 1000000, 1, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-max-listings:
+	 *
+	 * Open lots one account may have in all houses together.
+	 */
+	properties[PROP_MARKET_MAX_LISTINGS] = g_param_spec_uint("market-max-listings", NULL,
+		"Open lots one account may have in all houses together",
+		1, 1000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-house-listings:
+	 *
+	 * Open lots one house holds.
+	 */
+	properties[PROP_MARKET_HOUSE_LISTINGS] = g_param_spec_uint("market-house-listings", NULL,
+		"Open lots one house holds",
+		1, 800, 500, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-max-price:
+	 *
+	 * The highest minimum bid, buyout or bid.
+	 */
+	properties[PROP_MARKET_MAX_PRICE] = g_param_spec_uint("market-max-price", NULL,
+		"The highest minimum bid, buyout or bid, in gold",
+		1, G_MAXUINT32, 10000000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-price-factor:
+	 *
+	 * The highest price as a multiple of the item's value (0: no bound).
+	 */
+	properties[PROP_MARKET_PRICE_FACTOR] = g_param_spec_uint("market-price-factor", NULL,
+		"The highest minimum bid or buyout as a multiple of the item's value (0: no such bound)",
+		0, 1000000, 1000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-max-deposit-gold:
+	 *
+	 * The most gold one deposit into the purse may bring.
+	 */
+	properties[PROP_MARKET_MAX_DEPOSIT_GOLD] = g_param_spec_uint("market-max-deposit-gold", NULL,
+		"The most gold one deposit into a purse may bring",
+		1, G_MAXUINT32, 1000000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-rate:
+	 *
+	 * Market and trade requests per second one player regains.
+	 */
+	properties[PROP_MARKET_RATE] = g_param_spec_double("market-rate", NULL,
+		"Market and trade requests per second one player regains",
+		0.01, 1000.0, 4.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-burst:
+	 *
+	 * Market and trade requests one player may make at once.
+	 */
+	properties[PROP_MARKET_BURST] = g_param_spec_uint("market-burst", NULL,
+		"Market and trade requests one player may make at once",
+		1, 10000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:trade-distance:
+	 *
+	 * How close two players stand to trade.
+	 */
+	properties[PROP_TRADE_DISTANCE] = g_param_spec_double("trade-distance", NULL,
+		"How close two players stand to trade, in metres, in the same room",
+		0.5, 1000.0, 5.0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
@@ -723,3 +855,17 @@ UINT_GETTER(lf_server_config_get_page_budget, PROP_PAGE_BUDGET)
 UINT_GETTER(lf_server_config_get_auth_burst, PROP_AUTH_BURST)
 DOUBLE_GETTER(lf_server_config_get_auth_rate, PROP_AUTH_RATE)
 UINT_GETTER(lf_server_config_get_flood_strikes, PROP_FLOOD_STRIKES)
+/* M18 (U18.1) */
+BOOL_GETTER(lf_server_config_get_market, PROP_MARKET)
+UINT_GETTER(lf_server_config_get_market_cut, PROP_MARKET_CUT)
+UINT_GETTER(lf_server_config_get_market_realm_cut, PROP_MARKET_REALM_CUT)
+UINT_GETTER(lf_server_config_get_market_deposit, PROP_MARKET_DEPOSIT)
+UINT_GETTER(lf_server_config_get_market_min_deposit, PROP_MARKET_MIN_DEPOSIT)
+UINT_GETTER(lf_server_config_get_market_max_listings, PROP_MARKET_MAX_LISTINGS)
+UINT_GETTER(lf_server_config_get_market_house_listings, PROP_MARKET_HOUSE_LISTINGS)
+UINT_GETTER(lf_server_config_get_market_max_price, PROP_MARKET_MAX_PRICE)
+UINT_GETTER(lf_server_config_get_market_price_factor, PROP_MARKET_PRICE_FACTOR)
+UINT_GETTER(lf_server_config_get_market_max_deposit_gold, PROP_MARKET_MAX_DEPOSIT_GOLD)
+DOUBLE_GETTER(lf_server_config_get_market_rate, PROP_MARKET_RATE)
+UINT_GETTER(lf_server_config_get_market_burst, PROP_MARKET_BURST)
+DOUBLE_GETTER(lf_server_config_get_trade_distance, PROP_TRADE_DISTANCE)

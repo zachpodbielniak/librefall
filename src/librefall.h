@@ -557,6 +557,11 @@
 #include "professions/lf-professions.h"
 #include "professions/lf-fishing.h"
 #include "ui/windows/professions/lf-ui-professions.h"
+/* M18 (U18.1): player trade and the auction houses */
+#include "online/lf-online-market.h"
+#include "online/lf-server-item-authority.h"
+#include "online/lf-server-delivery.h"
+#include "online/lf-server-market.h"
 
 #undef LIBREFALL_INSIDE
 

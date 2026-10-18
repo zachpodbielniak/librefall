@@ -460,6 +460,17 @@ lf_online_client_send(
  * Emitted for every notice of the server (the message of the day too).
  */
 
+/**
+ * LfOnlineClient::message:
+ * @client: the #LfOnlineClient
+ * @opcode: the #LfOnlineOpcode of a service message (M18: trade states
+ *   and market replies)
+ * @payload: its validated payload
+ *
+ * Emitted while online for the server messages the client itself does
+ * not interpret, so the services built on it (#LfOnlineMarket) can.
+ */
+
 G_END_DECLS
 
 #endif /* LF_ONLINE_CLIENT_H */

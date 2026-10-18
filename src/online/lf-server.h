@@ -354,6 +354,55 @@ lf_server_get_dropped_messages(LfServer *self);
 guint64
 lf_server_get_clamped_inputs(LfServer *self);
 
+/* --- M18 (U18.1): what the services on the server need of it --- */
+
+/**
+ * lf_server_send_to:
+ * @self: an #LfServer
+ * @account: a logged-in account
+ * @opcode: a server-to-client opcode
+ * @payload: (transfer floating): its payload
+ *
+ * Sends one message to a player (services such as the market answer
+ * through it).
+ *
+ * Returns: %TRUE when queued; %FALSE when the player is not online
+ */
+gboolean
+lf_server_send_to(
+	LfServer       *self,
+	const gchar    *account,
+	LfOnlineOpcode  opcode,
+	GVariant       *payload
+);
+
+/**
+ * lf_server_get_player_name:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: (transfer none) (nullable): the display name of the
+ *   logged-in player, %NULL when the account is not online
+ */
+const gchar *
+lf_server_get_player_name(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_is_guest:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: %TRUE when the account plays as a guest (or is not online)
+ */
+gboolean
+lf_server_is_guest(
+	LfServer    *self,
+	const gchar *account
+);
+
 /**
  * LfServer::player-joined:
  * @server: the #LfServer

@@ -118,6 +118,7 @@ struct _LfServer {
 	gboolean          iterating;
 	guint64           dropped;
 	guint64           clamped;
+	LfServerMarket   *market;      /* M18: trade and the auction houses */
 };
 
 G_DEFINE_FINAL_TYPE(LfServer, lf_server, G_TYPE_OBJECT)
@@ -932,12 +933,21 @@ on_message(
 		lf_server_accounts_revoke(self->accounts, lf_server_identity_get_token(peer->identity));
 		peer->close_at_us = g_get_monotonic_time() + CLOSE_GRACE_US;
 		break;
+	case LF_ONLINE_OPCODE_TRADE:
+	case LF_ONLINE_OPCODE_MARKET:
+		/* M18: the market answers (or refuses) every one of them */
+		if (self->market != NULL)
+			lf_server_market_handle(self->market, lf_server_identity_get_account(peer->identity),
+			                        opcode, payload);
+		break;
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_WELCOME:
 	case LF_ONLINE_OPCODE_REFUSE:
 	case LF_ONLINE_OPCODE_STATE:
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
+	case LF_ONLINE_OPCODE_TRADE_STATE:
+	case LF_ONLINE_OPCODE_MARKET_REPLY:
 	default:
 		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, "unexpected message");
 		break;
@@ -1156,6 +1166,8 @@ lf_server_iterate(LfServer *self)
 	lrg_mmo_realm_expire(self->realm, now);
 	reap_peers(self, now);
 	sweep_rooms(self);
+	if (self->market != NULL)
+		lf_server_market_sweep(self->market);
 	if (now - self->last_autosave_us >= AUTOSAVE_US) {
 		self->last_autosave_us = now;
 		autosave(self);
@@ -1195,6 +1207,7 @@ lf_server_dispose(GObject *object)
 	}
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
+	g_clear_object(&self->market);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
 }
 
@@ -1327,6 +1340,11 @@ lf_server_new(
 	                                          radius / 2.0);
 	self->auth_gate = lrg_mmo_gate_new(GATE_ORIGINS, lf_server_config_get_auth_burst(config),
 	                                   lf_server_config_get_auth_rate(config));
+	/* --- M18: trade and the auction houses, on the same store --- */
+	self->market = lf_server_market_new(self, self->store, config, NULL, NULL, error);
+	if (self->market == NULL)
+		return NULL;
+
 	g_signal_connect_object(self->realm, "tick", G_CALLBACK(on_tick), self, (GConnectFlags)0);
 	g_signal_connect_object(self->realm, "session-ended", G_CALLBACK(on_session_ended), self,
 	                        (GConnectFlags)0);
@@ -1559,4 +1577,62 @@ lf_server_get_clamped_inputs(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), 0);
 	return self->clamped;
+}
+
+/* ------------------------------------------------------------------ */
+/* M18 (U18.1): what the services on the server need of it            */
+
+LfServerMarket *
+lf_server_get_market(LfServer *server)
+{
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+	return server->market;
+}
+
+gboolean
+lf_server_send_to(
+	LfServer       *self,
+	const gchar    *account,
+	LfOnlineOpcode  opcode,
+	GVariant       *payload
+){
+	g_autoptr(GVariant) owned = NULL;
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(payload != NULL, FALSE);
+
+	owned = g_variant_ref_sink(payload);
+	if (account == NULL || lf_online_opcode_is_from_client(opcode))
+		return FALSE;
+	peer = find_account(self, account);
+	if (peer == NULL)
+		return FALSE;
+	return send_message(self, peer, opcode, owned);
+}
+
+const gchar *
+lf_server_get_player_name(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer != NULL ? lf_server_identity_get_display_name(peer->identity) : NULL;
+}
+
+gboolean
+lf_server_is_guest(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), TRUE);
+
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer == NULL || lf_server_identity_is_guest(peer->identity);
 }

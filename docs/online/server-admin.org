@@ -66,6 +66,19 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =auth-burst= | =5= | log-in attempts one address may make at once |
 | =auth-rate= | =0.2= | log-in attempts per second an address regains |
 | =flood-strikes= | =50= | messages dropped by the rate limit before a flooding player is removed |
+| =market= | =true= | player trade and the auction houses run ([[file:market.org][market.org]]) |
+| =market-cut= | =50= | the regional houses' cut of a sale, per mille (50 = 5 %) |
+| =market-realm-cut= | =75= | the realm-wide house's cut of a sale, per mille |
+| =market-deposit= | =20= | the deposit of a 12-hour lot, per mille of its minimum bid (twice for 24 hours, four times for 48) |
+| =market-min-deposit= | =1= | the smallest deposit of a 12-hour lot, in gold |
+| =market-max-listings= | =20= | open lots one account may have in all houses together |
+| =market-house-listings= | =500= | open lots one house holds |
+| =market-max-price= | =10000000= | the highest minimum bid, buyout or bid, in gold |
+| =market-price-factor= | =1000= | the highest minimum bid or buyout as a multiple of the item's value (0: no such bound) |
+| =market-max-deposit-gold= | =1000000= | the most gold one deposit into a purse may bring |
+| =market-rate= | =4= | market and trade requests per second one player regains |
+| =market-burst= | =20= | market and trade requests one player may make at once |
+| =trade-distance= | =5= | how close two players stand to trade, in metres, in the same room |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 
