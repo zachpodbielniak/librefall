@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=librefall
+GenericName=Daggerfall engine
+Comment=Play The Elder Scrolls II: Daggerfall from your own game data
+Exec=librefall
+Icon=librefall
+Terminal=false
+Categories=Game;RolePlaying;
+Keywords=daggerfall;elder scrolls;rpg;
+StartupWMClass=librefall

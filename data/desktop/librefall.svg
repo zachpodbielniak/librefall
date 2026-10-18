@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- librefall icon: a shield with a falling star over a dark bay.
+     Copyright (C) 2026 Zach Podbielniak, SPDX-License-Identifier: AGPL-3.0-or-later.
+     Drawn for librefall; no game art. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e2a4a"/>
+      <stop offset="1" stop-color="#3b2a52"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8c56b"/>
+      <stop offset="1" stop-color="#a67c2e"/>
+    </linearGradient>
+  </defs>
+  <path d="M128 12 L228 44 L220 140 C212 196 172 228 128 246 C84 228 44 196 36 140 L28 44 Z"
+        fill="url(#sky)" stroke="url(#rim)" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M60 176 C92 160 112 186 140 172 C168 158 184 170 200 162 L196 178 C176 206 152 222 128 232 C100 220 76 202 60 176 Z"
+        fill="#16324a"/>
+  <path d="M170 52 L96 150" stroke="#f3e2a9" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
+  <path d="M182 40 L190 58 L210 60 L195 73 L200 93 L182 82 L164 93 L169 73 L154 60 L174 58 Z"
+        fill="#f6d36b" stroke="#fff4c8" stroke-width="2" stroke-linejoin="round"/>
+  <text x="128" y="150" font-family="serif" font-size="64" font-weight="bold"
+        text-anchor="middle" fill="#e8c56b">LF</text>
+</svg>

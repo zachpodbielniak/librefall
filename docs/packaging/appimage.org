@@ -1,0 +1,70 @@
+#+title: The AppImage
+#+description: make appimage: a self-contained librefall AppImage built in a podman container on an old-enough base; what it bundles, what the host provides, make test-appimage
+#+authors: Zach Podbielniak
+#+categories: librefall packaging m20
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+* Building
+
+#+begin_src sh
+make appimage                      # build/appimage/librefall-VERSION-ARCH.AppImage (+ .sha256)
+make test-appimage                 # smoke test; LIBREFALL_ARENA2=... adds a headless game
+make appimage UBUNTU_VERSION=24.04 PACKAGING_JOBS=4
+#+end_src
+
+What =make appimage= does (=packaging/packaging.mk=):
+
+1. =appimage-tools=: downloads appimagetool =1.9.1= and the AppImage type 2 runtime =20251108= (both FOSS, from the AppImage project's GitHub releases) into =build/cache/appimage/=, once, and checks their SHA-256 against the values pinned in =packaging/packaging.mk= every time (x86_64 and aarch64 are pinned).  Nothing is assumed installed on the host.
+2. =appimage-builder=: =podman build= of =packaging/appimage/Containerfile=: Ubuntu =UBUNTU_VERSION= (default 24.04) with the =deps.yaml= groups the AppImage uses (=--groups=), plus =patchelf=, =file= and =rsync=.  podman caches it.
+3. =packaging/export-sources.sh= copies the sources (librefall and =LIBREGNUM_DIR= with its submodules, no build outputs) to =build/appimage/src=.
+4. =podman run --cpus=PACKAGING_JOBS= runs =packaging/appimage/build-appimage.sh= in it: a release build with =PREFIX=/usr=, =make install= of librefall and libregnum into an AppDir, the libraries, RUNPATHs, headers, =AppRun=, the desktop file and the icon, then appimagetool with the pinned runtime and a =.sha256=.
+
+Why a container on an older base: glibc runs programs built against the same or an older glibc only.  Built on Ubuntu 24.04 (glibc 2.39), the AppImage runs on Ubuntu 24.04+, Debian 13, Fedora 40+, Arch and anything newer; built on the host's Fedora 44 (glibc 2.43) it would not run on most of them.  Older bases (Ubuntu 22.04, Debian 12) lack the GLib (2.80, =girepository-2.0=) and libdex librefall needs.
+
+* What is inside
+
+| Part | Where |
+|------+-------|
+| =librefall=, =lf-dump= (and =librefall-server= once it exists) | =usr/bin= |
+| =liblibrefall=, =liblibregnum= (graylib/raylib, yaml-glib and crispy are linked into it), and every library =ldd= finds that the host does not provide: GLib, GIO, json-glib, libyaml, libsoup, libdex, girepository, LuaJIT, OpenSSL, SQLite, libpq, LZ4, liblzma, the OpenXR loader, ... | =usr/lib= (RUNPATH =$ORIGIN=, the binaries =$ORIGIN/../lib=) |
+| the typelibs: =Librefall-1=, =Libregnum-1=, =Graylib-1= and GLib's =GLib=, =GObject=, =Gio=, =GModule= | =usr/lib/girepository-1.0= (=GI_TYPELIB_PATH=) |
+| =data/=: the default configuration, =default-config.c=, =example-config.c=, the example mods and UI addon (the tables, achievements, world quests and strings are compiled in) | =usr/share/librefall= (=LIBREFALL_DATADIR=) |
+| the headers of librefall, libregnum, graylib, raylib, yaml-glib and crispy, and a relocatable =librefall-1.pc= (=${pcfiledir}=) | =usr/include=, =usr/lib/pkgconfig= (=PKG_CONFIG_PATH=) |
+| =librefall.desktop=, =librefall.svg= (our own icon, =data/desktop/=), the license | the AppDir's root, =usr/share= |
+
+Never game data: the ARENA2 directory, Morrowind's files and any Bethesda asset stay on the player's disk, found as usual ([[file:../manual/game-data.org][manual/game-data.org]]).
+
+** What the host provides
+
+=packaging/appimage/excludelist= names what is not bundled, because it must match the machine: the C library (=libc=, =libm=, the dynamic loader, ...), the GPU drivers and GL dispatch (=libGL=, =libEGL=, =libGLX=, =libdrm=, =libgbm=, Vulkan), the display stack (X11, xcb, Wayland, xkbcommon: GLFW opens them at run time), the sound stack (ALSA, PulseAudio, PipeWire, JACK: miniaudio opens them at run time), =libgcc_s=, =libstdc++=, =udev=, =systemd=, fontconfig, freetype, expat.  Every desktop Linux has them.
+
+** Scripting backends
+
+| Backend | In the AppImage |
+|---------+-----------------|
+| Lua (LuaJIT) | yes |
+| native (=.so= mods) | yes |
+| crispy C (mods, =config.c=) | yes when the host has =gcc=, =pkg-config= and GLib's and json-glib's development headers: =AppRun= puts the bundled headers and =librefall-1.pc= first on =PKG_CONFIG_PATH= |
+| Python, PyGObject, Gjs | dropped: they would need a whole Python with PyGObject and SpiderMonkey with its typelibs inside the image (hundreds of MB, and a second Python next to the host's).  Mods in those languages need a distribution build (=make distrobox=, the container image) |
+
+** AppRun
+
+=AppRun= sets =LIBREFALL_DATADIR=, =GI_TYPELIB_PATH=, =PKG_CONFIG_PATH=, =GIO_MODULE_DIR= (the bundled, empty module directory: the host's GIO modules are built against the host's GLib, not the bundled one, so there is no GIO TLS in the AppImage for now) and =GIO_USE_VFS=local=, but no =LD_LIBRARY_PATH= (which would leak into the host's gcc when a crispy mod compiles).  Its first argument may name a bundled tool:
+
+#+begin_src sh
+./librefall-0.14.0-x86_64.AppImage --new-game
+./librefall-0.14.0-x86_64.AppImage lf-dump --help
+./librefall-0.14.0-x86_64.AppImage --sandbox          # the in-process sandbox works inside it
+#+end_src
+
+=--sandbox= needs nothing from the host and works in the AppImage: the mount point (=$APPDIR=) is added to the readable paths ([[file:../sandbox/sandbox.org][sandbox/sandbox.org]]).
+
+* Testing
+
+=make test-appimage= (=packaging/appimage/test-appimage.sh=) checks a built AppImage in a temporary home, never touching the user's configuration or saves: the =.sha256=, =--appimage-extract=, no bundled ELF file with a missing library (=ldd=), =--version=, =--help= (with its examples), =--license=, =lf-dump --help=, =--generate-yaml-config= (the =sandbox:= section), =--list-mods= (the bundled example mods through the bundled Lua backend), =--list-saves=, the AppImage run directly (FUSE) or with =APPIMAGE_EXTRACT_AND_RUN=1=, and, with =LIBREFALL_ARENA2= set, a headless =--no-window= quick start of 300 frames, plain and with =--sandbox=.
+
+* Requirements on the build host
+
+podman (rootless is fine), curl and rsync.  Nothing is installed on the host; the container image and =build/appimage/= can be removed at any time.

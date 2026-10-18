@@ -269,13 +269,23 @@ help:
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
 	@echo "  regen        regenerate default-config.yaml and the option reference"
 	@echo "  compile-commands  write compile_commands.json for clangd"
+	@echo "  install-deps install (or, on an image-based host, print) the build packages"
+	@echo "               (INSTALL_DEPS_ARGS=\"--print\", \"--dry-run\", \"--minimal\", \"--dev\")"
+	@echo "  regen-deps   rewrite the package tables of README.org and docs/building.org"
+	@echo "  appimage     build-appimage in a podman container: build/appimage/librefall-VERSION-ARCH.AppImage"
+	@echo "  test-appimage  smoke-test that AppImage (LIBREFALL_ARENA2 adds a headless game)"
+	@echo "  distrobox    build and install into a distrobox (DISTRO=fedora|ubuntu|arch, DISTROBOX_ARGS)"
+	@echo "  build-container  podman images $(CONTAINER_REGISTRY)/librefall[-server]:$(VERSION)"
+	@echo "  push-container   push them (needs podman login quay.io first)"
 	@echo "  install      install library, binaries, headers, data, gir"
 	@echo "  clean        remove the current build type's outputs"
 	@echo "  clean-all    remove every build output (not libregnum's)"
 	@echo "  show-config  print the effective configuration"
 	@echo ""
 	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr TEST_JOBS=N (default: nproc)"
+	@echo "         FEDORA_VERSION=$(FEDORA_VERSION) UBUNTU_VERSION=$(UBUNTU_VERSION) PACKAGING_JOBS=$(PACKAGING_JOBS)"
 
 include rules.mk
+include packaging/packaging.mk
 
 -include $(LIB_OBJS:.o=.d) $(BIN_OBJS:.o=.d)

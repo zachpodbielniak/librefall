@@ -173,3 +173,19 @@ lf_fs_get_account_config_dir(void)
 {
 	return g_strdup(lf_profile_get_config_dir(lf_profile_get_active()));
 }
+
+/*
+ * lf_fs_get_install_data_dir:
+ * $LIBREFALL_DATADIR (absolute) over the compiled-in LF_DATADIR, read on
+ * every call so tests and AppRun can set it at any time.
+ */
+const gchar *
+lf_fs_get_install_data_dir(void)
+{
+	const gchar *env;
+
+	env = g_getenv(LF_DATADIR_ENV);
+	if (env != NULL && g_path_is_absolute(env))
+		return env;
+	return LF_DATADIR;
+}

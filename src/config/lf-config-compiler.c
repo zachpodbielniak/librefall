@@ -262,7 +262,7 @@ lf_config_compiler_find_source(const gchar *explicit_path)
 		return path;
 	g_free(path);
 
-	path = g_build_filename(LF_DATADIR, "librefall", "config.c", NULL);
+	path = g_build_filename(lf_fs_get_install_data_dir(), "librefall", "config.c", NULL);
 	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
 		return path;
 	g_free(path);

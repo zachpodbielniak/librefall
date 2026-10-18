@@ -1,0 +1,116 @@
+# packaging/deps.yaml - the build and run-time packages of librefall
+# (and the libregnum submodule it builds) on Fedora, Arch and Ubuntu.
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The one source of the package lists: packaging/install-deps.sh installs
+# (or prints) them, and `make regen-deps` writes the tables in README.org
+# and docs/building.org from them (tests/test-packaging.c fails when the
+# tables drift).  The shape is deliberately plain so the installer can
+# read it with awk before yq or anything else is installed:
+#
+#   groups:
+#     <id>:
+#       purpose: <text>
+#       kind: required | recommended | optional | dev
+#       fedora: <space separated packages, "" for none>
+#       arch: <...>
+#       ubuntu: <...>   (Debian uses the same names)
+#
+# kind: required builds a working game; recommended is installed by
+# default (Wayland input, sound, TLS, music); optional adds features
+# (scripting backends, .dfmod, VR, bubblewrap) and is installed by default
+# too; dev is only for the test and sanitizer targets (--dev).
+
+groups:
+  toolchain:
+    purpose: "Toolchain"
+    kind: required
+    fedora: "gcc make pkgconf-pkg-config git"
+    arch: "gcc make pkgconf git"
+    ubuntu: "gcc make pkg-config git"
+  glib:
+    purpose: "GLib stack"
+    kind: required
+    fedora: "glib2-devel json-glib-devel libyaml-devel libsoup3-devel libdex-devel"
+    arch: "glib2 glib2-devel json-glib libyaml libsoup3 libdex"
+    ubuntu: "libglib2.0-dev libjson-glib-dev libyaml-dev libsoup-3.0-dev libdex-dev"
+  introspection:
+    purpose: "Introspection (make gir, PyGObject and Gjs mods)"
+    kind: required
+    fedora: "gobject-introspection-devel"
+    arch: "gobject-introspection"
+    ubuntu: "gobject-introspection libgirepository-2.0-dev libgirepository1.0-dev"
+  graphics:
+    purpose: "raylib (via graylib), X11 and OpenGL"
+    kind: required
+    fedora: "mesa-libGL-devel mesa-libEGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel"
+    arch: "mesa libglvnd libx11 libxrandr libxinerama libxcursor libxi"
+    ubuntu: "libgl-dev libegl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev"
+  wayland:
+    purpose: "raylib Wayland backend (real mouse lock in Wayland sessions)"
+    kind: recommended
+    fedora: "wayland-devel wayland-protocols-devel libxkbcommon-devel"
+    arch: "wayland wayland-protocols libxkbcommon"
+    ubuntu: "libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev"
+  engine:
+    purpose: "libregnum required extras"
+    kind: required
+    fedora: "openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel"
+    arch: "openssl sqlite postgresql-libs zlib readline"
+    ubuntu: "libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libreadline-dev"
+  audio:
+    purpose: "Sound (ALSA backend; PipeWire/PulseAudio at run time)"
+    kind: recommended
+    fedora: "alsa-lib-devel"
+    arch: "alsa-lib"
+    ubuntu: "libasound2-dev"
+  runtime:
+    purpose: "Run time: TLS for GIO, the General MIDI SoundFont for music"
+    kind: recommended
+    fedora: "glib-networking fluid-soundfont-gm"
+    arch: "glib-networking soundfont-fluid"
+    ubuntu: "glib-networking fluid-soundfont-gm"
+  scripting-lua:
+    purpose: "Lua scripting backend (LuaJIT)"
+    kind: optional
+    fedora: "luajit-devel"
+    arch: "luajit"
+    ubuntu: "libluajit-5.1-dev"
+  scripting-gi:
+    purpose: "Python, PyGObject and Gjs scripting backends"
+    kind: optional
+    fedora: "python3-devel python3-gobject gjs-devel"
+    arch: "python python-gobject gjs"
+    ubuntu: "python3-dev python3-gi libgjs-dev"
+  dfmod:
+    purpose: ".dfmod bundles (LZ4 / LZMA compressed Daggerfall Unity mods)"
+    kind: optional
+    fedora: "lz4-devel xz-devel"
+    arch: "lz4 xz"
+    ubuntu: "liblz4-dev liblzma-dev"
+  vr:
+    purpose: "VR (the OpenXR loader; a runtime such as Monado or SteamVR to play)"
+    kind: optional
+    fedora: "openxr-devel"
+    arch: "openxr"
+    ubuntu: "libopenxr-dev"
+  sandbox:
+    purpose: "--sandbox outer layer (bubblewrap; the in-process sandbox needs nothing)"
+    kind: optional
+    fedora: "bubblewrap"
+    arch: "bubblewrap"
+    ubuntu: "bubblewrap"
+  sanitizers:
+    purpose: "Sanitizer builds (make DEBUG=1 ASAN=1)"
+    kind: dev
+    fedora: "libasan libubsan"
+    arch: ""
+    ubuntu: ""
+  test-window:
+    purpose: "make test-window's private headless display"
+    kind: dev
+    fedora: "mutter dbus-daemon"
+    arch: "mutter dbus"
+    ubuntu: "mutter dbus-daemon"

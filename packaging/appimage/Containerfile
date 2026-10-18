@@ -1,0 +1,27 @@
+# packaging/appimage/Containerfile - the AppImage build environment
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The AppImage is built on an older distribution than the machines it runs
+# on: everything links against this base's glibc (2.39 on Ubuntu 24.04),
+# and glibc only runs binaries built against the same or an older one.
+# The packages come from packaging/deps.yaml through install-deps.sh, so
+# the image never needs a list of its own.  `make appimage` builds this
+# image (podman, never docker) and runs build-appimage.sh in it.
+
+ARG UBUNTU_VERSION=24.04
+FROM docker.io/library/ubuntu:${UBUNTU_VERSION}
+
+ARG APPIMAGE_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,audio,runtime,scripting-lua,dfmod,vr
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# install-deps.sh reads deps.yaml with awk; it needs nothing else
+COPY install-deps.sh deps.yaml /opt/librefall-packaging/
+RUN apt-get update \
+	&& /opt/librefall-packaging/install-deps.sh --yes --distro ubuntu --groups "${APPIMAGE_GROUPS}" \
+	&& apt-get install -y --no-install-recommends patchelf file rsync ca-certificates \
+	&& rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build

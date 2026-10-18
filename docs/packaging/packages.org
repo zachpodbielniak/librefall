@@ -1,0 +1,49 @@
+#+title: The package map
+#+description: packaging/deps.yaml: the build and run-time packages on Fedora, Arch and Ubuntu, install-deps.sh, make install-deps and make regen-deps
+#+authors: Zach Podbielniak
+#+categories: librefall packaging m20
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+* One file
+
+=packaging/deps.yaml= lists every package librefall (and the libregnum it builds) needs, grouped by purpose, for Fedora, Arch and Ubuntu (Debian uses Ubuntu's names).  Everything else reads it:
+
+| Reader | What it does with it |
+|--------+----------------------|
+| =packaging/install-deps.sh= (=make install-deps=) | installs the packages with dnf, pacman or apt-get |
+| =make regen-deps= | writes the table between the =# BEGIN deps.yaml= and =# END deps.yaml= lines of README.org and [[file:../building.org][building.org]] |
+| =tests/test-packaging.c= (=make tests=) | fails when either table differs from the file, when a group lacks a distribution, and checks the installer's modes |
+| the AppImage, distrobox and container builds | install from it inside their containers (=--groups=) |
+
+The file's shape is fixed (=groups:=, then per group =purpose=, =kind=, =fedora=, =arch=, =ubuntu=, each a quoted, space separated list), so the installer reads it with awk on a fresh box that has no YAML tool yet.
+
+| Kind | Installed by default | Meaning |
+|------+----------------------+---------|
+| required | yes | a working build |
+| recommended | yes | Wayland input, sound, TLS and music |
+| optional | yes | features: Lua, Python/PyGObject/Gjs, =.dfmod=, VR, bubblewrap |
+| dev | only with =--dev= | sanitizers, =make test-window='s headless display |
+
+* install-deps.sh
+
+#+begin_src sh
+make install-deps                                   # install everything but dev
+make install-deps INSTALL_DEPS_ARGS=--print         # one line of package names
+packaging/install-deps.sh --dry-run --dev           # the command it would run
+packaging/install-deps.sh --distro arch --print --minimal
+packaging/install-deps.sh --groups toolchain,glib,scripting-lua --print
+packaging/install-deps.sh --yes                     # unattended (containers, boxes)
+#+end_src
+
+- The distribution comes from =/etc/os-release= (=ID=, then =ID_LIKE=: Fedora, Arch and its derivatives, Ubuntu, Debian and theirs) or =--distro=.
+- On an image-based host (=/run/ostree-booted= outside a container: Fedora Atomic, Immutablue, Hyacinth Macaw, bootc) it never installs anything: it prints the list and says to add it to the image build.  =--print= and =--dry-run= never change anything anywhere.
+- It uses =sudo= when not root; Ubuntu gets =apt-get update= first and =--no-install-recommends=.
+- =-h= / =--help= (with examples) and =--license=; ShellCheck-clean.
+
+* The table
+
+The generated table is in [[file:../building.org][building.org]] and README.org.  Package names that differ in a non-obvious way: the GL headers (Fedora =mesa-libGL-devel=, Arch =mesa= / =libglvnd=, Ubuntu =libgl-dev=), PostgreSQL's client (=libpq-devel=, =postgresql-libs=, =libpq-dev=), the SoundFont (=fluid-soundfont-gm=, Arch =soundfont-fluid=), the introspection runtime (Ubuntu splits =libgirepository-2.0-dev= from =gobject-introspection=).  Arch ships headers with the libraries, so its lists are the libraries themselves.
+
+Verified: Fedora 44, Ubuntu 24.04 and Arch (rolling, October 2026) each built and installed librefall in a distrobox from these lists ([[file:distrobox.org][distrobox.org]]), and the AppImage's Ubuntu container builds from them.

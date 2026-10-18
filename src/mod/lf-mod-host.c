@@ -974,7 +974,7 @@ lf_mod_host_add_bundled_search_paths(LfModHost *self)
 	g_return_if_fail(LF_IS_MOD_HOST(self));
 
 	/* install-data copies data/mods to $(datadir)/librefall/mods */
-	installed = g_build_filename(LF_DATADIR, "librefall", "mods", NULL);
+	installed = g_build_filename(lf_fs_get_install_data_dir(), "librefall", "mods", NULL);
 	if (g_file_test(installed, G_FILE_TEST_IS_DIR))
 		lf_mod_host_add_bundled_search_path(self, installed);
 #ifdef LF_DEV_PROJECT_DIR

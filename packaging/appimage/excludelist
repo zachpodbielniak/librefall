@@ -1,0 +1,56 @@
+# packaging/appimage/excludelist - libraries the AppImage takes from the host
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One extended regular expression per line, matched against a library's
+# file name.  These must come from the machine the AppImage runs on: the
+# C library (newer is compatible, older is not), the GPU drivers and the
+# display and sound stacks (they must match the host's servers and
+# hardware), and the C++ runtime and udev, which the host's drivers load
+# in their own version.  Everything else ldd finds is bundled.
+^ld-linux.*\.so
+^libc\.so\.
+^libm\.so\.
+^libmvec\.so\.
+^libdl\.so\.
+^libpthread\.so\.
+^librt\.so\.
+^libresolv\.so\.
+^libutil\.so\.
+^libanl\.so\.
+^libnsl\.so\.
+^libBrokenLocale\.so\.
+^libgcc_s\.so\.
+^libstdc\+\+\.so\.
+^libGL\.so\.
+^libGLX.*\.so\.
+^libGLdispatch\.so\.
+^libOpenGL\.so\.
+^libEGL.*\.so\.
+^libgbm\.so\.
+^libdrm.*\.so\.
+^libvulkan\.so\.
+^libX11.*\.so\.
+^libxcb.*\.so\.
+^libXau\.so\.
+^libXdmcp\.so\.
+^libXext\.so\.
+^libXrandr\.so\.
+^libXinerama\.so\.
+^libXcursor\.so\.
+^libXi\.so\.
+^libXrender\.so\.
+^libXfixes\.so\.
+^libwayland-.*\.so\.
+^libxkbcommon.*\.so\.
+^libasound\.so\.
+^libpulse.*\.so\.
+^libjack.*\.so\.
+^libpipewire.*\.so\.
+^libudev\.so\.
+^libsystemd\.so\.
+^libfontconfig\.so\.
+^libfreetype\.so\.
+^libexpat\.so\.
+^libcom_err\.so\.
