@@ -1664,6 +1664,37 @@ fighter_place(
 		lf_server_teleport_player(self->server, f->account, at[0], at[1], at[2]);
 }
 
+/*
+ * bot_role:
+ * A side's bots: the last of two or more is a healer, every third a
+ * tank, the others damage.
+ */
+static LfBotRole
+bot_role(
+	Match   *m,
+	Fighter *bot
+){
+	guint index;
+	guint count;
+	guint i;
+
+	index = 0;
+	count = 0;
+	for (i = 0; i < m->fighters->len; i++) {
+		Fighter *f;
+
+		f = (Fighter *)g_ptr_array_index(m->fighters, i);
+		if (!f->bot || f->team != bot->team)
+			continue;
+		if (f == bot)
+			index = count;
+		count++;
+	}
+	if (count >= 2 && index == count - 1)
+		return LF_BOT_ROLE_HEALER;
+	return index % 3 == 2 ? LF_BOT_ROLE_TANK : LF_BOT_ROLE_DAMAGE;
+}
+
 /* the bots of a match come once its map is laid out */
 static void
 match_spawn_bots(
@@ -1697,9 +1728,8 @@ match_spawn_bots(
 		if (!f->bot || !g_str_has_prefix(f->account, PLACEHOLDER_PREFIX))
 			continue;
 		map_point(m, m->map->spawn[f->team], at);
-		account = lf_server_bots_spawn(lf_server_get_bots(self->server),
-		                               i % 3 == 2 ? LF_BOT_ROLE_TANK : LF_BOT_ROLE_DAMAGE, m->room, at,
-		                               level, &error);
+		account = lf_server_bots_spawn(lf_server_get_bots(self->server), bot_role(m, f), m->room, at, level,
+		                               &error);
 		if (account == NULL) {
 			g_warning("online server: pvp match %" G_GUINT64_FORMAT ": no bot: %s", m->id,
 			          error->message);
@@ -1716,6 +1746,30 @@ match_spawn_bots(
 		lf_bot_set_command(lf_server_bots_get_bot(lf_server_get_bots(self->server), f->account),
 		                   LF_BOT_COMMAND_ATTACK);
 		fighter_place(self, m, f);
+	}
+	/* each side's bots are one group: the healer heals the others */
+	{
+		guint t;
+
+		for (t = 0; t < LF_PVP_TEAMS; t++) {
+			g_autoptr(GPtrArray) side = NULL;
+
+			side = g_ptr_array_new();
+			for (i = 0; i < m->fighters->len; i++) {
+				Fighter *f;
+
+				f = (Fighter *)g_ptr_array_index(m->fighters, i);
+				if (f->bot && !f->left && f->team == t && lf_server_account_is_bot(f->account))
+					g_ptr_array_add(side, f->account);
+			}
+			if (side->len < 2)
+				continue;
+			g_ptr_array_add(side, NULL);
+			if (!lf_server_bots_form_group(lf_server_get_bots(self->server),
+			                               (const gchar * const *)side->pdata))
+				g_debug("online server: pvp match %" G_GUINT64_FORMAT ": side %u's bots are no group",
+				        m->id, t);
+		}
 	}
 }
 

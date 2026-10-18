@@ -227,6 +227,23 @@ lf_server_bots_spawn(
 );
 
 /**
+ * lf_server_bots_form_group:
+ * @self: an #LfServerBots
+ * @accounts: (array zero-terminated=1): two or more bots' accounts
+ *
+ * The bots form one group under the first (the group's own invite and
+ * accept), so their brains share a party: a healer heals the others,
+ * all strike the leader's foe (U19.2: a match side's bots).
+ *
+ * Returns: %TRUE when every bot joined
+ */
+gboolean
+lf_server_bots_form_group(
+	LfServerBots        *self,
+	const gchar * const *accounts
+);
+
+/**
  * lf_server_bots_dismiss:
  * @self: an #LfServerBots
  * @account: a player

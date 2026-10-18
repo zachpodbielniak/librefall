@@ -821,6 +821,31 @@ lf_server_bots_spawn(
 	return g_strdup(bot->account);
 }
 
+gboolean
+lf_server_bots_form_group(
+	LfServerBots        *self,
+	const gchar * const *accounts
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_BOTS(self), FALSE);
+
+	if (accounts == NULL || accounts[0] == NULL || accounts[1] == NULL)
+		return FALSE;
+	for (i = 0; accounts[i] != NULL; i++)
+		if (bot_get(self, accounts[i]) == NULL)
+			return FALSE;
+	/* the groups' own way in: the first invites, each accepts */
+	for (i = 1; accounts[i] != NULL; i++) {
+		group_command(self, accounts[0], LF_PARTY_COMMAND_INVITE, accounts[i], NULL, 0);
+		group_command(self, accounts[i], LF_PARTY_COMMAND_ACCEPT, accounts[0], NULL, 0);
+		if (!in_group_of(self, accounts[i], accounts[0]))
+			return FALSE;
+	}
+	refresh_parties(self);
+	return TRUE;
+}
+
 /* ------------------------------------------------------------------ */
 /* Fill-ins                                                           */
 

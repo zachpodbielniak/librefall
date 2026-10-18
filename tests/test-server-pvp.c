@@ -1450,7 +1450,7 @@ test_bots(void)
 	guint i;
 
 	realm_setup(&realm);
-	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 6u, "pvp-battleground-size", 2u, "pvp-battleground-seconds", 60u,
+	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 6u, "pvp-battleground-size", 3u, "pvp-battleground-seconds", 60u,
 	             "pvp-flag-captures", 100u, NULL);
 	realm_start(&realm);
 	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
@@ -1463,20 +1463,35 @@ test_bots(void)
 	g_assert_nonnull(room);
 	g_assert_true(put(&realm, a, room, 0.0));
 	advance(&realm, 0.5);
-	/* three bots: one beside Ann, two against her */
-	g_assert_cmpuint(lf_server_get_bot_count(realm.server), ==, 3);
+	/* five bots: two beside Ann, three against her */
+	g_assert_cmpuint(lf_server_get_bot_count(realm.server), ==, 5);
 	mates = lf_server_pvp_list_match(pvp(&realm), "ann", (guint)lf_server_pvp_get_match_team(pvp(&realm), "ann"));
 	rivals = lf_server_pvp_list_match(pvp(&realm), "ann", 1u - (guint)lf_server_pvp_get_match_team(pvp(&realm), "ann"));
-	g_assert_cmpuint(g_strv_length(mates), ==, 2);
-	g_assert_cmpuint(g_strv_length(rivals), ==, 2);
-	for (i = 0; rivals[i] != NULL; i++) {
-		g_assert_true(lf_server_account_is_bot(rivals[i]));
-		g_assert_cmpstr(lf_server_get_player_room(realm.server, rivals[i]), ==, room);
+	g_assert_cmpuint(g_strv_length(mates), ==, 3);
+	g_assert_cmpuint(g_strv_length(rivals), ==, 3);
+	{
+		guint healers;
+
+		healers = 0;
+		for (i = 0; rivals[i] != NULL; i++) {
+			LfBot *bot;
+
+			g_assert_true(lf_server_account_is_bot(rivals[i]));
+			g_assert_cmpstr(lf_server_get_player_room(realm.server, rivals[i]), ==, room);
+			/* a side's bots are one group */
+			g_assert_nonnull(lf_server_groups_get_leader(lf_server_get_groups(realm.server), rivals[i]));
+			bot = lf_server_bots_get_bot(lf_server_get_bots(realm.server), rivals[i]);
+			g_assert_nonnull(bot);
+			if (lf_bot_get_role(bot) == LF_BOT_ROLE_HEALER)
+				healers++;
+		}
+		g_assert_cmpuint(healers, ==, 1);
 	}
 	/* the bots fight: the rivals come for Ann's flag, where she stands */
 	advance(&realm, 1.5);
 	g_assert_true(lf_server_pvp_are_enemies(pvp(&realm), rivals[0], "ann"));
 	g_assert_false(lf_server_pvp_are_enemies(pvp(&realm), mates[0], mates[1]));
+	g_assert_false(lf_server_pvp_are_enemies(pvp(&realm), rivals[0], rivals[1]));
 	for (i = 0; i < 60 && count_prefix(heard_of(a)->world, "hit:") == 0; i++)
 		advance(&realm, 0.5);
 	g_assert_cmpuint(count_prefix(heard_of(a)->world, "hit:"), >, 0);
