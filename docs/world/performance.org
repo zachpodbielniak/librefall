@@ -133,3 +133,16 @@ The perf scenes and =make test-window= were captured before and after and compar
 - =tests/test-frustum.c=: the frustum planes against boxes ahead, behind, beside, past the far plane and around the eye, for a moved and a turned camera.
 - =tests/test-builders.c= =/builders/scene/draw-bounds=: the culling box of a flat (its quad's size), following a move, empty when hidden.
 - libregnum =tests/test-billboard-batch.c= =/billboard-batch/gpu-path= (with a display): the GPU path lit like the CPU path, a moved billboard leaving its place, a hidden one gone, an unlit tint; =tests/test-terrain.c= (normals across chunk edges, unchanged); =tests/test-collision-mesh.c= =/instances/bounds-cache= and =/instances/tree-matches-linear= (400 random rays and sphere sweeps over 300 instances against one-instance worlds).
+
+* M14 (U14.3): the world look's cost
+
+=tests/perf/run-perf.sh scenes= (=PERF_HOLD=240=, vsync off, uncapped, 1280 x 800, the private mutter on the real GPU) at each graphics preset ([[file:../frontend/graphics.org][frontend/graphics.org]]: view distance, filter and render scale set with =--set=), once with every world look option at its default and once with all of them on (=video.water= shader, =video.windows= real, =video.heat-haze=, =video.horizon-ring=, =video.landforms=, =video.grass=, =video.trees= low-poly).  The figures are the median over the exterior lines (city at noon and midnight, the gate, the wilderness); =look= is the stage of the world look's pass.  The machine was shared with other builds (load average about 25), so absolute frame rates are noisy; the =look= stage is the better guide.
+
+| Preset | Classic | All on | =look= CPU / GPU ms |
+|--------+---------+--------+---------------------|
+| low    | 139 fps | 144 fps | 0.19 / 1.81 |
+| medium | 140 fps | 104 fps | 0.63 / 4.65 |
+| high   | 123 fps | 67 fps  | 1.04 / 8.38 |
+| ultra  | 97 fps  | 42 fps  | 2.01 / 14.46 |
+
+With the classic options the =look= stage is 0 (CPU) and the frame rate is unchanged.  The cost grows with the view distance: almost all of it is the low-poly trees (every tall nature billboard of every streamed pixel becomes about a hundred triangles), then the sea's far patches and the horizon ring; grass and the window glass are near the camera only.  Since these runs the tree batches are drawn per chunk of 8192 vertices with frustum culling (most trees are behind or beside the camera); a second run on the same loaded machine gave ultra 56 fps with everything on (=look= 3.0 / 6.4 ms) but was too noisy at the lower presets to replace the table.  At high and ultra, =video.trees= low-poly is the option to leave off on a weak GPU.

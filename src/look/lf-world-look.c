@@ -25,6 +25,7 @@
 #include "world/lf-scene-private.h"
 #include "world/lf-sky-private.h"
 #include "util/lf-perf-private.h"
+#include "world/lf-frustum-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -51,6 +52,7 @@
 #define TREE_MIN_HEIGHT     (2.5f)
 #define TREE_MIN_ASPECT     (0.75f)
 #define TREE_VARIANTS       (8u)
+#define TREE_CHUNK_VERTICES (8192u)
 
 /* water: near patches (waves) in a 4 x 4 window of NEAR_BLOCK, flat far
  * patches of FAR_BLOCK out to the view's reach */
@@ -945,8 +947,11 @@ lf_world_look_take_trees(
 		m.m14 = flats[i].position[2];
 		m.m15 = 1.0f;
 		matrix = grl_matrix_copy(&m);
-		if (pixel->trees == NULL)
+		if (pixel->trees == NULL) {
 			pixel->trees = lrg_static_batch_new();
+			/* small chunks: the culling of draw_trees() works per chunk */
+			lrg_static_batch_set_max_chunk_vertices(pixel->trees, TREE_CHUNK_VERTICES);
+		}
 		if (!lrg_tree_mesh_add_to_batch(mesh, pixel->trees, matrix, 0, 0, &error)) {
 			g_debug("world look: map pixel (%d, %d): tree skipped: %s", map_pixel_x, map_pixel_y,
 			        error->message);
@@ -1630,6 +1635,34 @@ lf_world_look_get_horizon_reach(
 /* ================================================================== */
 /* Trees                                                                */
 
+/* the view's frustum in draw space (as the overworld culls its scenes) */
+static void
+view_frustum(LfFrustum *frustum)
+{
+	Matrix view;
+	Matrix projection;
+	gfloat v[16];
+	gfloat p[16];
+
+	view = rlGetMatrixModelview();
+	projection = rlGetMatrixProjection();
+	v[0] = view.m0;   v[1] = view.m1;   v[2] = view.m2;   v[3] = view.m3;
+	v[4] = view.m4;   v[5] = view.m5;   v[6] = view.m6;   v[7] = view.m7;
+	v[8] = view.m8;   v[9] = view.m9;   v[10] = view.m10; v[11] = view.m11;
+	v[12] = view.m12; v[13] = view.m13; v[14] = view.m14; v[15] = view.m15;
+	p[0] = projection.m0;   p[1] = projection.m1;   p[2] = projection.m2;   p[3] = projection.m3;
+	p[4] = projection.m4;   p[5] = projection.m5;   p[6] = projection.m6;   p[7] = projection.m7;
+	p[8] = projection.m8;   p[9] = projection.m9;   p[10] = projection.m10; p[11] = projection.m11;
+	p[12] = projection.m12; p[13] = projection.m13; p[14] = projection.m14; p[15] = projection.m15;
+	lf_frustum_init(frustum, v, p);
+}
+
+/*
+ * draw_trees:
+ * Every pixel's tree batch under the pixel's translation, chunk by
+ * chunk, skipping the chunks outside the view (most of the trees are
+ * behind the camera or beside it).
+ */
 static void
 draw_trees(
 	LfWorldLook *self,
@@ -1638,13 +1671,17 @@ draw_trees(
 	GHashTableIter iter;
 	gpointer value;
 	GrlShader *shader;
+	LfFrustum frustum;
 
 	shader = lf_lighting_get_draw_shader();
+	view_frustum(&frustum);
 	g_hash_table_iter_init(&iter, self->pixels);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
 		g_autoptr(GError) error = NULL;
 		LookPixel *pixel = (LookPixel *)value;
 		gfloat origin[3];
+		guint n;
+		guint c;
 
 		if (pixel->trees == NULL)
 			continue;
@@ -1659,7 +1696,18 @@ draw_trees(
 			lrg_static_batch_set_shader(pixel->trees, shader);
 		grl_rlgl_push_matrix();
 		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
-		lrg_static_batch_draw(pixel->trees, LRG_STATIC_BATCH_ALL_LAYERS);
+		n = lrg_static_batch_get_chunk_count(pixel->trees);
+		for (c = 0; c < n; c++) {
+			gfloat lo[3];
+			gfloat hi[3];
+
+			lrg_static_batch_get_chunk_bounds(pixel->trees, c, &lo[0], &lo[1], &lo[2], &hi[0], &hi[1], &hi[2]);
+			lo[0] += origin[0]; lo[1] += origin[1]; lo[2] += origin[2];
+			hi[0] += origin[0]; hi[1] += origin[1]; hi[2] += origin[2];
+			if (!lf_frustum_test_box(&frustum, lo, hi))
+				continue;
+			lrg_static_batch_draw_chunk(pixel->trees, c);
+		}
 		grl_rlgl_pop_matrix();
 		if (shader != NULL)
 			lrg_static_batch_set_shader(pixel->trees, NULL);
