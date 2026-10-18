@@ -117,6 +117,10 @@ Daggerfall's General MIDI songs need a General MIDI SoundFont, which librefall d
 
 Without one the game warns once ("no music: no SoundFont ...") and plays no music.  On Fedora (and Immutablue images) the package is =fluid-soundfont-gm= (FluidR3 GM, MIT licensed); any other General MIDI =.sf2= works (GeneralUser GS, Timbres of Heaven, ...).  The SoundFont is validated completely before use (see libregnum's =docs/modules/audio/midi-synth.org=): a damaged file fails with =LF_ERROR_INVALID_DATA= instead of crashing.
 
+** MIDI out (M14)
+
+With =audio.midi-out= the player sends the songs to a system MIDI port through libregnum's =LrgMidiSequencer= instead of the synthesizer (no crossfades, CC 7 scaled by the volume, no SoundFont needed): [[file:midi-out.org][midi-out.org]].
+
 * Configuration
 
 | Key | Effect |

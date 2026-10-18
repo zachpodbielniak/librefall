@@ -232,6 +232,25 @@ lf_lighting_get_fog(
 );
 
 /*
+ * lf_lighting_set_fog_override / lf_lighting_get_fog_override:
+ * M14 (U14.6): a fog that replaces the space's own on every
+ * lf_lighting_update() while set (%NULL clears it): Better Ambience's
+ * dungeon fog (LfBetterAmbience sets it inside dungeons only).  The
+ * getter returns whether one is set.
+ */
+void
+lf_lighting_set_fog_override(
+	LfLighting          *self,
+	const LfFogSettings *fog
+);
+
+gboolean
+lf_lighting_get_fog_override(
+	LfLighting    *self,
+	LfFogSettings *out
+);
+
+/*
  * lf_lighting_get_window_emission:
  * @rgb: (out caller-allocates): 3 floats, the colour (times intensity)
  *   window texels emit in the active space: DFU's day glass by day, the

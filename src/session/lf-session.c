@@ -1792,6 +1792,12 @@ create_m7(LfSession *self)
 	/* M14 (U14.2): weather fronts, the daily wind, lying snow (save
 	 * section "atmosphere"; weather.*) */
 	lf_atmosphere_attach(self);
+	/* M14 (U14.6): immersive footsteps and armour sway, Better Ambience
+	 * (reverb zones, low-pass, dungeon fog), the sound beds (nothing
+	 * saved) */
+	lf_footsteps_attach(self);
+	lf_better_ambience_attach(self);
+	lf_sound_beds_attach(self);
 }
 
 /*

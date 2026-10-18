@@ -17,11 +17,15 @@ AGPL-3.0-or-later (see =LICENSE=).  Every source file carries =SPDX-License-Iden
 | Daggerfall Unity (DFU)         | MIT     | file-format readers, mesh/UV math, RMB/RDB layout, terrain, validation | file headers + this page   |
 | Daggerfall Online (DFO, JS)    | MIT     | design references, travel/QoL behaviour, format notes             | file headers + this page       |
 | DFO vendored MIT mods          | MIT     | Travel Options, Basic Roads, World Tooltips, ... (behaviour)      | per-feature docs               |
+| Immersive Footsteps 1.01 (Kirk.O) | MIT  | the footstep surface law, tile and floor tables, sway weights and clocks (M14) | =src/audio/lf-footsteps.c=, =data/tables/footsteps.yaml= + this page |
+| Better Ambience 0.1.4 (Joshua Steinhauer) | MIT | the dungeon reverb levels, the random dungeon fog, clip family names (M14) | =src/audio/lf-better-ambience.c=, =data/tables/*.yaml= + this page |
 
 MIT notices:
 
 - Daggerfall Unity: Copyright (c) 2009-2023 Daggerfall Workshop.  Permission is hereby granted, free of charge, to any person obtaining a copy of this software ... (full text in DFU's =LICENSE=).
 - Daggerfall Online: Copyright (c) 2026 Lattymoy.  MIT, same terms.
+- Immersive Footsteps: Author Kirk.O, "License: MIT License (http://www.opensource.org/licenses/mit-license.php)" (the header of =ImmersiveFootstepsMain.cs=; the repository https://github.com/magicono43/DFU-Mod_Immersive-Footsteps has no separate LICENSE file, so the main script's header is taken as the statement for the mod).
+- Better Ambience: Copyright (c) 2020 Josh Steinhauer.  MIT, same terms (=LICENSE= of https://github.com/joshcamas/daggerfall-unity-mods).
 
 ** Ported files
 
@@ -330,6 +334,10 @@ MIT notices:
 Rows marked with a unit are filled by that unit; the unit keeps the notice in the file header (see [[file:design/m2-contract.org][design/m2-contract.org]] and [[file:design/m3-contract.org][design/m3-contract.org]]).  M3 units add rows for their ports: =ClassFile.cs=, =DFCareer.cs=, =MonsterFile.cs=, =ItemsFile.cs= (U3.1); =DFRandom.cs=, =Game/Formulas/FormulaHelper.cs=, =Game/Utility/Dice100.cs= (U3.2); =Game/Entities/DaggerfallEntity.cs=, =PlayerEntity.cs=, =EnemyEntity.cs=, =EnemyBasics.cs= (table provenance), =Game/MobileUnit.cs=, =Game/EnemySenses.cs=, =EnemyMotor.cs=, =EnemyAttack.cs=, =Utility/RDBLayout.cs= enemies (U3.3); =Game/Items/*.cs=, =Internal/DaggerfallLoot.cs=, =Game/Items/LootTables.cs= (U3.4); =Game/WeaponManager.cs=, =FPSWeapon.cs=, =Game/Player/CameraRecoiler.cs=, =EnemyDeath.cs=, =PlayerDeath.cs= (U3.5); =Game/Serialization/SaveLoadManager.cs= (U3.6); =Game/UserInterfaceWindows/DaggerfallInventoryWindow.cs=, =DaggerfallPauseOptionsWindow.cs=, =DaggerfallUnitySaveGameWindow.cs= (U3.7); =Internal/DaggerfallAudioSource.cs=, =Game/SoundClips.cs= (U3.8).
 
 The M12 enemy tactics (U12.2) re-derive Daggerfall Online's tactics brain, cover index, tells and technique key (=src/ai/tactics.js=, =src/ai/cover.js=, =src/ai/tells.js=, =src/combat/techniques.js=; MIT, Copyright (c) 2026 Lattymoy) in C: =src/entity/lf-enemy-tactics.c= (strike tokens, the ring, recovering, backing off, cowards fleeing, kiting, the numbers of its =TACT= table), =src/physics/lf-prop-cover.c= (the clutter thresholds, the archives that are never cover, the radius and height shares, the two-way rule), =src/combat/lf-poise.c= (weight classes, blow classes, stagger times, the stagger's damage factor and immunity of its =TELL= table), the telegraph of =src/entity/lf-enemy-ai.c= (wind-up lengths, the glint's shape) and the idea of =src/combat/lf-weapon-technique.c=.  No code is copied; the notices are in the file headers.
+
+** M14 audio ports
+
+The immersive footsteps (=src/audio/lf-footsteps.c=, U14.6) port Immersive Footsteps 1.01 by Kirk.O from its two scripts as Daggerfall Online vendors them (=vendor/immersive-footsteps/Scripts/=): =DetermineExteriorClimateFootstep=, the tile and climate tables, =UpdateFootsteps_OnTransitionInterior= and its floor archive tables, =UpdateInteriorArmorFootstepSounds=, =CheckToUseArmorFootsteps=, =UpdateSwayMaterialWeights=, the =FixedUpdate= stride and sway clocks and =RollRandomFootstepAudioClip=.  The mod's 210 clips are its author's and are not shipped; the sets play Daggerfall's own DAGGER.SND clips, or loose files a player installs.  Better Ambience 0.1.4 by Joshua Steinhauer (=src/audio/lf-better-ambience.c=) is ported from =ReverbMod.cs= (the reverb zone and its three levels) and =FoggyDungeonsMod.cs= (=EnableDungeonFog=, =DisableDungeonFog=); its WAV clips (MIT, in the author's repository) are not shipped either: =data/tables/footsteps.yaml= and =data/tables/sound-beds.yaml= only name its files (=sfx_footstep_*=, =AmbientRaining=) so a player's copy installed as a replacement pack is used.  The reverb, low-pass, sound bed and MIDI sequencer code is libregnum's own (=LrgReverb= is written from the published description of Jezar's public-domain Freeverb design, =LrgLowPass= from Robert Bristow-Johnson's Audio EQ Cookbook formulas).
 
 ** Vendored through libregnum
 

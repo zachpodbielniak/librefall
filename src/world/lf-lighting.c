@@ -188,6 +188,8 @@ struct _LfLighting {
 	GArray       *window_ids;     /* guint light set ids of the window lights */
 	gboolean      clustered;      /* video.clustered-lights as applied */
 	LfScene      *scene;          /* the interior's scene (windows), not owned */
+	LfFogSettings fog_override;   /* M14 (U14.6): Better Ambience's dungeon fog */
+	gboolean      fog_override_set;
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
@@ -1155,6 +1157,9 @@ lf_lighting_update(
 		else if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
 			self->fog.end = MIN(self->fog.end, reach);
 	}
+	/* M14 (U14.6): an override (Better Ambience's dungeon fog) wins */
+	if (self->fog_override_set && space != LF_SPACE_NONE)
+		self->fog = self->fog_override;
 }
 
 /* =========================================================================
@@ -1278,6 +1283,31 @@ lf_lighting_get_fog_weather(LfLighting *self)
 {
 	g_return_val_if_fail(LF_IS_LIGHTING(self), LF_FOG_WEATHER_SUNNY);
 	return self->fog_weather;
+}
+
+/* M14 (U14.6): see lf-lighting-private.h */
+void
+lf_lighting_set_fog_override(
+	LfLighting          *self,
+	const LfFogSettings *fog
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	self->fog_override_set = fog != NULL;
+	if (fog != NULL)
+		self->fog_override = *fog;
+}
+
+gboolean
+lf_lighting_get_fog_override(
+	LfLighting    *self,
+	LfFogSettings *out
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+
+	if (self->fog_override_set && out != NULL)
+		*out = self->fog_override;
+	return self->fog_override_set;
 }
 
 gboolean

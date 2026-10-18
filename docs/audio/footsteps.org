@@ -1,0 +1,61 @@
+#+title: Immersive footsteps and armour sway
+#+description: LfFootsteps (M14 U14.6): the surface under the feet, the floor of a building and the boots choose the footstep clips, the armour's weight their volume; worn leather, chain and plate sway; a port of Immersive Footsteps 1.01 (MIT) onto Daggerfall's own clips
+#+authors: Zach Podbielniak
+#+categories: librefall audio footsteps m14
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfFootsteps= (=src/audio/lf-footsteps.c=) ports Immersive Footsteps 1.01 by Kirk.O (MIT; =ImmersiveFootstepsMain.cs= and =ImmersiveFootstepsObject.cs=, read from Daggerfall Online's vendored copy).  The session attaches one (=lf_footsteps_attach()=, object data); it ticks on every post-update and requests its sounds through =lf_session_play_sound()= (flat, as the classic stride), so it is device-free and headless runs emit the same requests.
+
+| Option | Default | Effect |
+|--------+---------+--------|
+| =audio.footsteps= | =classic= | =immersive=: =LfFootsteps= owns the stride; =LfSoundEvents= plays no classic step and hands it the soft landings (=lf_footsteps_play_step()=) |
+| =audio.footstep-volume= | =1= | factor on every immersive step (the mod's FootstepVolumeMulti) |
+| =audio.armor-sway= | =false= | the armour sway, with classic or immersive footsteps |
+| =audio.armor-sway-volume= | =1= | factor on every sway sound (ArmorSwayVolumeMulti) |
+
+The mod's own clips are its author's and are not part of librefall.  Every footstep set names a pair of Daggerfall's own DAGGER.SND clips, which play by default, and a family of replacement clips a pack can install as loose files (=Sound/<family>_000.wav= .. ; named as Better Ambience 0.1.4 names its WAV clips, so that mod's =Sound/= folder installed as a replacement pack is picked up).  =lf_sound_library_find_named_clip()= resolves those names to clip indices from =LF_SOUND_CLIP_NAMED_BASE= on, which =LfSfx= plays like any other.
+
+* The surface law
+
+All numbers are =data/tables/footsteps.yaml= (provenance-tagged): the mod's tile and floor tables, the sway weights, and librefall's clip pairs, volumes and timings.
+
+| Where | Rule (=lf_footsteps_*_set()=) |
+|-------+-------------------------------|
+| outside | the terrain tile under the feet (=lf_overworld_get_tile_at()=) and the map pixel's climate (=map-pixel-changed=, else the location's): tile 0 is deep water (shallow when the player stands on it: water walking), the shore tiles shallow water, path tiles the boots' own set; in winter snow wherever it snows (bog tiles of snowy swamps are mud); then woodlands and mountains: dirt tiles gravel, stone tiles the boots, the rest grass; deserts and the subtropics: gravel, the boots, else sand; swamps and the rainforest: bog mud, grass tiles grass, else mud; the ocean (off every ladder) a path |
+| a building | the floor: the first texture of the interior's static models (the =LfModelBatch= materials in first-use order) that is in a floor table decides wood, stone or tile (none, or building type -1: tile); iron and chain boots sound as plate and chain on any floor, otherwise wood is boards, stone a path in leather and bare without boots, tiles tiles in leather and bare without boots |
+| a dungeon | the tile floor rule |
+| no space | the boots' set |
+
+The armour ladder (=lf_armor_weight_for_material()=): iron (=0x0200=) and better is plate, chain (=0x0100=, =0x0103=) chain, anything else leather; only items of the armour group count, so shoes and other clothing are bare feet.
+
+* The clocks
+
+As the mod's =FixedUpdate=, at =LF_FOOTSTEPS_TICK= (0.02 s) under an accumulator, at most five ticks per call:
+
+- the slots are read every =LF_FOOTSTEPS_REFRESH_TICKS= (250 ticks, 5 s) and after every space change: the boots, the sway weight of each armour kind (head 2, arms 1 each, chest 3, gloves 1, legs 4), the kilograms of armour worn, the building's floor;
+- nothing advances while airborne, dead, in noclip, in water (wading and swimming are the movement's splashes, as with the classic stride) or standing still (below 0.1 m/s);
+- the stride timer adds 1.5 x the tick running, 0.7 x sneaking or crouching, 1 x walking; at the step interval (0.6 s) a step of the set under the feet plays at 0.7 (=LF_SOUND_EVENTS_FOOTSTEP_VOLUME=) x 1.25 / 0.6 / 1 x the set's volume x =audio.footstep-volume= x the weight factor; none on horseback or in the cart;
+- each armour kind worn sways on its own timer (1.8 x running, 0.5 x slow): at its interval its clink plays (Daggerfall's equip-leather, -chain, -plate clips at 0.25 .. 0.35, or Better Ambience's =sfx_footstep_armor_light= family) and the interval is re-rolled to 0.6 + 0.1 .. 0.4 - the leather weight x 0.02.
+
+A replacement family plays a random clip that is never the last one again (=RollRandomFootstepAudioClip=: a repeat steps one clip over); Daggerfall's pairs alternate.
+
+* Departures from the mod
+
+- Daggerfall's clips by default; the families are optional loose files.
+- The set is decided at every step, not only when the tile changes, so the mod's "Ocean leaves the last set" quirk is gone (the ocean is a path).
+- The sway re-roll applies to the armour that swayed (the mod re-rolls leather's interval after every chain and plate sway).
+- Shoes are bare feet (the mod reads their material value, 0, as leather).
+- The weight of the armour worn makes every step louder: 1 + min(kg / 30, 1) x 0.35 (librefall's own).
+- Water is left to the movement's splashes; the mod's swim strokes and landing clips are not ported (falls keep Daggerfall's sounds).
+
+* API
+
+=lf_footsteps_attach()= / =_get_for_session()=, =_set_library()=, =_owns_stride()=, =_update()=, =_refresh()=, =_play_step()=, =_get_set()=, =_get_floor()=, =_get_boots()=, =_get_sway_weight()=, =_get_armor_kg()=, =_get_armor_volume()=, =_get_set_clips()=, =_get_step_count()=, =_get_sway_count()=; signals =step= (set, clip, volume) and =sway= (weight, clip, volume); the laws =lf_armor_weight_for_material()=, =_for_item()=, =lf_footsteps_floor_for_texture()=, =_floor_for_scene()=, =_exterior_set()=, =_interior_set()=, =_armor_set()=; enums =LfFootstepMode=, =LfFootstepSet=, =LfArmorWeight=, =LfFloorType=.
+
+* Tests
+
+=tests/test-immersive-audio.c=: the whole surface law on the built-in tables (=/immersive-audio/surface-law=); five seconds of walking a dungeon floor give a step every 0.6 s of the bare-foot set alternating Daggerfall's stone pair at 0.56, running one and a half as many at 1.25 x, a soft landing a step of the set, and classic mode silences the footsteps (=/footsteps/stride=); plate boots and a chain cuirass give the plate set, a chain sway weight of 3 and a louder step, taking the boots off returns to bare feet at the next refresh (=/footsteps/armour=); a pack's =sfx_footstep_stone_*= files play instead and never twice in a row (=/footsteps/pack=); a plate cuirass sways with classic footsteps only while the option is on and the player moves (=/armor-sway=).

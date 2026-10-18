@@ -61,11 +61,14 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =audio/lf-ambience.h= | [[file:../audio/ambience.org][audio/ambience.org]] |
+| =audio/lf-better-ambience.h= | [[file:../audio/better-ambience.org][audio/better-ambience.org]] |
+| =audio/lf-footsteps.h= | [[file:../audio/footsteps.org][audio/footsteps.org]] |
 | =audio/lf-music.h= | [[file:../audio/music.org][audio/music.org]] |
 | =audio/lf-music-player.h= | [[file:../audio/music.org][audio/music.org]] |
 | =audio/lf-ogg.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
 | =audio/lf-sfx.h= | [[file:../audio/sound-effects.org][audio/sound-effects.org]] |
 | =audio/lf-sound-events.h= | [[file:../audio/sound-events.org][audio/sound-events.org]] |
+| =audio/lf-sound-beds.h= | [[file:../audio/sound-beds.org][audio/sound-beds.org]] |
 | =audio/lf-sound-library.h= | [[file:../audio/sound-library.org][audio/sound-library.org]] |
 
 * =src/automap/=

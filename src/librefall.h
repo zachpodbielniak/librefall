@@ -636,6 +636,12 @@
 #include "effects/lf-decals.h"
 #include "effects/lf-fp-widgets.h"
 
+/* M14 (U14.6): immersive footsteps and armour sway, Better Ambience
+ * (reverb zones, underwater low-pass, dungeon fog), sound beds */
+#include "audio/lf-footsteps.h"
+#include "audio/lf-better-ambience.h"
+#include "audio/lf-sound-beds.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */
