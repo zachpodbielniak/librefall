@@ -1,0 +1,51 @@
+#+title: M14 contract: look, sound and VR
+#+description: Units, ordering, shared rules and save conversion of milestone 14 (v0.8.0): lighting, sky and weather, world, the Morrowind layer, UI, audio, VR, accessibility
+#+authors: Zach Podbielniak
+#+categories: librefall design m14
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M14 ends at =v0.8.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 14: look, sound and VR") when every item of the roadmap's M14 list is reachable in the game, documented and covered by tests.  Mostly libregnum renderer, audio and VR work, upstream first.
+
+* How M14 runs
+
+As M10 ([[file:m10-contract.org][m10-contract.org]], "How M10 runs"): the units run in parallel worktrees (=trees/m14-*=, one branch each, libregnum work in =trees/m14-*-lrg= on the same branch name); each unit edits the shared files it needs itself, appending at the ends of lists; no unit bumps =config.mk=; the integration merges in the order below, moves the libregnum submodule pointer, bumps =VERSION_MINOR= and tags.  Every new part is behind an option whose default keeps the classic look and sound.
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): new sections start at version 1; a changed layout raises its section's version with a conversion step and an old-layout fixture.
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U14.1 | Lighting: 3D shadow maps and spell shadows, the volumetric air pass, clustered lights, interior lighting rules, full colour grading on the M8 presets |
+| U14.2 | Sky and weather: the enhanced sky (sun and moon discs, stars), weather by preset skies, volumetric clouds and cloud shadows, weather fronts and a regional weather map, distant storms, lightning bolts and delayed thunder, rain curtains, the rest time-lapse, daily wind with flora sway, snow that builds and takes tracks, seasonal nature flats |
+| U14.3 | World: the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees (our own meshes) |
+| U14.4 | The Morrowind layer (opt-in): first-person arms, hands and weapons, a skinned third-person body, armour and clothing mapped from Daggerfall items, weapon sheathing, spell effects, climbing and parkour animations |
+| U14.5 | UI: the Plus skin with a live skin switch, weapon glow, blood decals, first-person shield and weapon widgets, handheld torches |
+| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience, looping sound beds and a wind bed, MIDI out |
+| U14.7 | VR on libregnum's =src/vr/=: =--vr= / =video.vr=, head tracking, motion controllers, the world-space UI, comfort options |
+| U14.8 | Accessibility: reduced motion, colour-blind and high-contrast palettes, retro extras |
+| U14.9 | Integration: merge U14.1 .. U14.8, every target, =v0.8.0= |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** U14.4 the Morrowind layer
+
+Branch =feat/m14-morrowind= (worktree =trees/m14-morrowind=), libregnum branch =feat/m14-morrowind= (worktree =trees/m14-morrowind-lrg=, commit =cc636fe=).  This file was written on the branch as a copy of the contract with only this section; the integration reconciles it with the others.  Design page: [[file:../look/morrowind-layer.org][look/morrowind-layer.org]].
+
+- *libregnum (upstream)*: =LrgSkinnedMesh= (=src/graphics/lrg-skinned-mesh.h=: geometry with four validated, renormalised influences per vertex, inverse binds, the palette =world * inverse_bind= (=compute_palette()=, =compute_palette_from_skeleton()=), the CPU reference skinning and skinned bounds, GPU skinning with a GLSL 3.30 vertex shader and a 64-matrix palette whose bone attributes it adds to the raylib mesh's vertex array itself (graylib's raylib is built without =SUPPORT_GPU_SKINNING=), the CPU fallback past 64 bones or without vertex arrays, texture, tint, alpha cutoff, custom shaders); =lrg_bone_pose_compose()= (the hierarchical composition: the child's offset rotated and scaled by the parent) and =lrg_bone_pose_to_matrix()=; =LrgSkeleton= world poses now use =compose()= (=lrg_bone_pose_multiply()= kept its translation-only behaviour for additive layers).  Tests =tests/test-skinned-mesh.c= (11: limits, validation, renormalisation, the palette product, a two-bone arm bent at the elbow, pose matrices, a palette from an =LrgSkeleton=, the fallback limit, upload without a context, GPU readbacks of the GPU path and the CPU fallback); =test-animation= still passes (36).  Docs =docs/modules/graphics/skinned-mesh.org=, =docs/modules/animation/skeleton.org=.
+- *Types*: =LfMwSkeleton= (=src/mw/lf-mw-skeleton.h=), =LfMwCatalog= (=lf-mw-catalog.h=), =LfMwBodyPlan= (boxed, =lf-mw-body.h=: =lf_mw_race_id_for_daggerfall()=, slots, =lf_mw_body_assemble()=), =LfMwItemMap= (=lf-mw-item-map.h=, =data/tables/mw-item-map.yaml=), =LfMwStance=, =LfMwMotion=, =LfMwEffectStage= and the move mappings (=lf-mw-moves.h=: stances, swings, attack markers, motion groups, parkour motions, procedural poses, sheaths, effect meshes), =LfMwActor= (=lf-mw-actor.h=), =LfMwLayer= (=lf-mw-layer.h=); =lf_mw_matrix_multiply()=, =lf_mw_matrix_compose()=, =lf_mw_matrix_invert_rigid()=; =LfMwAnimation= gains =lf_mw_animation_find_marker()= and =find_marker_range()=; the game's part =src/game/lf-game-mw.{c,h}= (=lf_game_mw_get_actor()=, =lf_game_mw_draws_body()=, =lf_game_mw_get_error()=, =lf_game_mw_count_npc_bodies()=; private =lf_game_update_mw()=, =lf_game_draw_world_mw()=, =lf_game_draw_ui_mw()=, =lf_game_shutdown_mw()= called from =lf-game.c=).
+- *Changed APIs*: =LfNpcManager= gains =LfNpcDrawFunc= and =lf_npc_manager_set_draw_func()=; the =third-person-body= feature skips its sprite when the Morrowind body draws; the UI pass skips the weapon sprite, the M10 parkour hands and the casting hand while the Morrowind arms draw.
+- *Options*: =morrowind.bodies=, =morrowind.first-person=, =morrowind.npc-bodies= (all =false=), =morrowind.sheathing=, =morrowind.spell-effects= (=true=, only with the layer); =make regen= run.
+- *Hooks, actions, CLI flags*: none.
+- *Saved sections*: none (the layer is a view of the player's state).
+- *Script functions*: =lf.morrowind.active=, =error=, =parts=, =group=, =motion=, =stance=, =drawn=, =slot=, =kind=, =effect=, =npc_bodies= (new area module =src/scripting/lf-script-api-morrowind.c=, one =X(morrowind)= line, a nested area).
+- *Tests*: =tests/test-mw-layer.c= (25, synthetic NIFs, KFs and plugins: new fixtures =lf_test_mw_nif_biped()=, =_skins()=, =_rigid()=, =_effect()=, =lf_test_mw_kf_biped()=, =lf_test_mw_esm_bodies()=); =tests/arena2/test-arena2-mw-bodies.c= (3: every race and sex as a body and as arms animated idle and walk, armed and armoured attacks and casts, every item map id present in the masters: all pass on the reference install, 26 .. 30 parts per body, 12 per pair of arms); =tests/window/m14-morrowind.lua= (7 shots, reviewed: the arms idle with the longsword, chopping, slashing, the body walking in the mapped shirt and trousers, the sword sheathed on the hip, the body turned, a townsperson walking as a body in Daggerfall).
+- *Left / known limits*: arrows, quivers and the shield's own animation are not drawn; the beast races' first-person hand-to-hand groups are not layered over the common first-person KF; heads and hair come from the face index (Breton men's index 0 is bald), there is no face morphing; most Morrowind effects are particle systems, shown as a card of their texture; the static people of interiors stay sprites; the layer costs frame rate on the window tests' display (about 13 frames per second in Daggerfall's street with five bodies) and is not yet measured by the perf scenes; the third-person sword drawn while walking points forward as =walkforward1h= holds it.

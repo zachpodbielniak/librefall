@@ -3010,12 +3010,12 @@ lf_config_class_init(LfConfigClass *klass)
 	/**
 	 * LfConfig:morrowind-npc-bodies:
 	 *
-	 * M14 U14.4: the people of towns and interiors as Morrowind bodies of
-	 * the player's race instead of their sprites.
+	 * M14 U14.4: the walking townspeople as Morrowind bodies of their
+	 * race (the player's when they have none) instead of their sprites.
 	 */
 	properties[PROP_MORROWIND_NPC_BODIES] = g_param_spec_boolean("morrowind-npc-bodies", NULL,
-		"The people of towns and interiors as Morrowind bodies (of the player's race) instead "
-		"of sprites (needs your Morrowind install)", FALSE, RW_FLAGS);
+		"The walking townspeople as Morrowind bodies of their race (the player's when they have "
+		"none) instead of sprites (needs your Morrowind install)", FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:morrowind-sheathing:

@@ -494,7 +494,7 @@ morrowind:
   bodies: false
   # First person: Morrowind arms, hands and weapon models with Morrowind's swings instead of the weapon sprites (needs your Morrowind install)
   first-person: false
-  # The people of towns and interiors as Morrowind bodies (of the player's race) instead of sprites (needs your Morrowind install)
+  # The walking townspeople as Morrowind bodies of their race (the player's when they have none) instead of sprites (needs your Morrowind install)
   npc-bodies: false
   # With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back (two-handed, bows)
   sheathing: true

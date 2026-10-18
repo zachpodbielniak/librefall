@@ -19,9 +19,14 @@
 --   05-body-sheathed   third person, the weapon put away: it rides the
 --                      hip (one-handed) or the back
 --   06-body-turned     the camera turned to look at the body's front
+--   07-townsfolk       morrowind.npc-bodies: Daggerfall's street at noon
+--                      in third person, the townspeople walking as
+--                      Morrowind bodies
 -- Windows hold the simulation, so the script advances from draw-hud.
 
 local SHOT_LIMIT = 600
+local LOAD_LIMIT = 1500
+local walked_in = false
 
 local function dismiss_messages()
 	local guard = 0
@@ -103,6 +108,51 @@ local steps = {
 		dismiss_messages()
 		lf.player.look(lf.player.yaw() + 150, 0)
 	  end },
+	{ name = "07-townsfolk", wait = 60,
+	  act = function()
+		dismiss_messages()
+		lf.config_set("world.time-scale", 0)
+		lf.config_set("morrowind.npc-bodies", true)
+		lf.set_camera_mode("third-person")
+		lf.world.advance_to_hour(12)
+		lf.world.teleport_to("Daggerfall", "Daggerfall")
+	  end,
+	  ready = function()
+		dismiss_messages()
+		if lf.world.building_door(0) == nil then
+			return false
+		end
+		-- the arrival is outside the east gate: walk in along the street
+		if not walked_in then
+			walked_in = true
+			lf.player.walk_to(lf.player.x() - 30, lf.player.z(), 1.0)
+			return false
+		end
+		if lf.player.walking() or lf.npc.mobile_count() == 0 then
+			return false
+		end
+		-- look at the nearest townsperson further than 4 m
+		local nearest, best = nil, 0
+		for i = 0, lf.npc.count() - 1 do
+			local id = lf.npc.id(i)
+			local kind = lf.npc.kind(id)
+			if kind == "mobile" or kind == "guard" then
+				local d = lf.npc.distance(id)
+				if d > 3 and d < 20 and (nearest == nil or d < best) then
+					nearest, best = id, d
+				end
+			end
+		end
+		if nearest == nil then
+			return false
+		end
+		lf.npc.face(nearest)
+		return true
+	  end,
+	  check = function()
+		lf.log("townsfolk", lf.npc.mobile_count(), "as bodies", lf.morrowind.npc_bodies())
+		lf.test.assert(lf.morrowind.npc_bodies() > 0, "townspeople are drawn as Morrowind bodies")
+	  end },
 }
 
 local index = 1
@@ -123,7 +173,13 @@ function frame(event)
 		phase = "wait"
 		frames = 0
 	elseif phase == "wait" then
-		if frames >= step.wait then
+		if step.ready and not step.done then
+			lf.test.assert(frames < LOAD_LIMIT, step.name .. ": ready in time")
+			if step.ready() then
+				step.done = true
+				frames = 0
+			end
+		elseif frames >= step.wait then
 			lf.test.screenshot(step.name .. ".png")
 			phase = "shot"
 			frames = 0

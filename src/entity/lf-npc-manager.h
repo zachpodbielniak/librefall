@@ -402,8 +402,9 @@ typedef gboolean (*LfNpcDrawFunc)(LfNpc        *npc,
 /**
  * lf_npc_manager_set_draw_func:
  * @self: an #LfNpcManager
- * @func: (nullable) (scope notified): the function, %NULL for billboards only
- * @user_data: (closure): data for @func
+ * @func: (nullable) (scope notified) (closure user_data): the function, %NULL
+ *   for billboards only
+ * @user_data: data for @func
  * @destroy: (nullable): frees @user_data when replaced
  *
  * M14 U14.4: lets the Morrowind layer draw townspeople as bodies.

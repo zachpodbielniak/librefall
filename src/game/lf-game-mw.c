@@ -369,6 +369,8 @@ connect_sources(
 	if (melee == state->melee && effects == state->effects && npcs == state->npcs)
 		return;
 	disconnect_sources(state);
+	if (npcs == NULL)
+		g_hash_table_remove_all(state->npc_bodies);
 	if (melee != NULL) {
 		state->melee = melee;
 		g_object_add_weak_pointer(G_OBJECT(melee), (gpointer *)&state->melee);
@@ -469,8 +471,19 @@ lf_game_update_mw(
 
 	g_return_if_fail(LF_IS_GAME(game));
 
-	if (game->session == NULL || !layer_wanted(game))
+	if (game->session == NULL)
 		return;
+	if (!layer_wanted(game)) {
+		/* switched off: back to the classic sprites everywhere */
+		state = (MwState *)g_object_get_data(G_OBJECT(game), MW_STATE_KEY);
+		if (state != NULL) {
+			disconnect_sources(state);
+			g_clear_object(&state->body);
+			g_clear_object(&state->arms);
+			g_hash_table_remove_all(state->npc_bodies);
+		}
+		return;
+	}
 	state = get_state(game);
 	if (!ensure_layer(game, state))
 		return;
@@ -746,9 +759,23 @@ draw_npc(
 		player = state->game->session != NULL ? lf_session_get_player(state->game->session) : NULL;
 		if (race == LF_RACE_NONE && player != NULL)
 			race = lf_player_get_race(player);
-		actor = lf_mw_layer_create_actor(state->layer, race,
-		                                 lf_npc_get_gender(npc) == LF_MOBILE_GENDER_FEMALE, FALSE,
-		                                 (guint)(id % 7), (guint)(id % 5), NULL, &error);
+		/* everyday clothes, varied by the person: a shirt, trousers or
+		 * a skirt, shoes (Morrowind's common sets 01 .. 05) */
+		{
+			gboolean female = lf_npc_get_gender(npc) == LF_MOBILE_GENDER_FEMALE;
+			g_autofree gchar *shirt = g_strdup_printf("common_shirt_0%u", (guint)(id % 5) + 1);
+			g_autofree gchar *legs = g_strdup_printf(female && id % 2 == 0 ? "common_skirt_0%u"
+			                                         : "common_pants_0%u", (guint)((id / 5) % 5) + 1);
+			g_autofree gchar *shoes = g_strdup_printf("common_shoes_0%u", (guint)((id / 25) % 5) + 1);
+			const gchar *outfit[4];
+
+			outfit[0] = shirt;
+			outfit[1] = legs;
+			outfit[2] = shoes;
+			outfit[3] = NULL;
+			actor = lf_mw_layer_create_actor(state->layer, race, female, FALSE, (guint)(id % 7),
+			                                 (guint)(id % 5), outfit, &error);
+		}
 		if (actor == NULL)
 			return FALSE;
 		body = g_new0(NpcBody, 1);

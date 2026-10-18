@@ -118,7 +118,7 @@ lf_mw_actor_get_part_slot(
 );
 
 /**
- * lf_mw_actor_get_part_mesh:
+ * lf_mw_actor_get_part_mesh: (skip)
  * @self: an #LfMwActor
  * @index: a part
  * Returns: (transfer none) (nullable): its skinned mesh
