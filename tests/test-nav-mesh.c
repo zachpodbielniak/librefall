@@ -15,6 +15,7 @@
  */
 
 #include <librefall.h>
+#include "entity/lf-nav-mesh-private.h"
 #include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
@@ -694,6 +695,52 @@ test_option(void)
 	g_assert_cmpint(lf_navigator_get_configured_kind(NULL), ==, LF_NAVIGATOR_KIND_GRID);
 }
 
+/* the bake cache: the same input loads the cached bake, the same mesh */
+static void
+test_bake_cache(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionGeometry) other = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(LrgNavPolyMeshCache) cache = lrg_nav_poly_mesh_cache_new(LF_NAV_MESH_CACHE_ENTRIES);
+	g_autoptr(LfNavMesh) baked = lf_nav_mesh_new();
+	g_autoptr(LfNavMesh) loaded = lf_nav_mesh_new();
+	g_autoptr(LfNavMesh) moved = lf_nav_mesh_new();
+	g_autoptr(GError) error = NULL;
+	g_autofree gfloat *p1 = NULL;
+	g_autofree gfloat *p2 = NULL;
+	const gfloat start[3] = { -5.0f, 0.0f, -6.0f };
+	const gfloat goal[3] = { 5.0f, 0.0f, 6.0f };
+	guint n1;
+	guint n2;
+
+	snake(g);
+	collision = collision_of(g);
+	g_assert_true(lf_nav_mesh_bake_with_cache(baked, g, collision, NULL, cache, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lrg_nav_poly_mesh_cache_get_misses(cache), ==, 1);
+	g_assert_true(lf_nav_mesh_bake_with_cache(loaded, g, collision, NULL, cache, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lrg_nav_poly_mesh_cache_get_hits(cache), ==, 1);
+	g_assert_cmpuint(lf_navigator_get_node_count(LF_NAVIGATOR(loaded)), ==,
+	                 lf_navigator_get_node_count(LF_NAVIGATOR(baked)));
+	p1 = lf_navigator_find_path(LF_NAVIGATOR(baked), start, goal, 0, NULL, NULL, NULL, &n1, &error);
+	g_assert_no_error(error);
+	p2 = lf_navigator_find_path(LF_NAVIGATOR(loaded), start, goal, 0, NULL, NULL, NULL, &n2, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(p1);
+	g_assert_cmpmem(p1, n1 * sizeof(gfloat), p2, n2 * sizeof(gfloat));
+
+	/* other geometry: a miss and a bake of its own */
+	room(other, -10.0f, -10.0f, 10.0f, 10.0f, 0.0f, 4.0f);
+	g_assert_true(lf_nav_mesh_bake_with_cache(moved, other, NULL, NULL, cache, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lrg_nav_poly_mesh_cache_get_misses(cache), ==, 2);
+	g_assert_cmpuint(lrg_nav_poly_mesh_cache_get_size(cache), ==, 2);
+	g_assert_cmpuint(lf_navigator_get_node_count(LF_NAVIGATOR(moved)), <,
+	                 lf_navigator_get_node_count(LF_NAVIGATOR(baked)));
+}
+
 int
 main(
 	int    argc,
@@ -707,5 +754,6 @@ main(
 	g_test_add_func("/nav-mesh/doors", test_doors);
 	g_test_add_func("/nav-mesh/failures", test_failures);
 	g_test_add_func("/nav-mesh/option", test_option);
+	g_test_add_func("/nav-mesh/bake-cache", test_bake_cache);
 	return g_test_run();
 }
