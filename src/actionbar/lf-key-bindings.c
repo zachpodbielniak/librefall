@@ -112,6 +112,8 @@ static const struct {
 	{ "fletch-arrows", "Fletch arrows", "interaction" },
 	/* M16 (U16.1): unbound by default (features: online) */
 	{ "online", "Online window", "interface" },
+	/* M13 (U13.5): keypad 4 (with estate.enabled, business.enabled or invest.enabled) */
+	{ "estate", "Estate: properties, businesses, investments", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

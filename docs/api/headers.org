@@ -706,6 +706,18 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
 
+* =src/estate/= (M13, U13.5)
+
+| Header | Documented in |
+|--------+---------------|
+| =estate/lf-estate-market.h= | [[file:../economy/estate.org][economy/estate.org]] |
+| =estate/lf-ledger.h= | [[file:../economy/estate.org][economy/estate.org]] |
+| =estate/lf-estate.h= | [[file:../economy/estate.org][economy/estate.org]] |
+| =estate/lf-stock-source.h= | [[file:../economy/business.org][economy/business.org]] |
+| =estate/lf-business.h= | [[file:../economy/business.org][economy/business.org]] |
+| =estate/lf-investments.h= | [[file:../economy/investments.org][economy/investments.org]] |
+| =ui/windows/estate/lf-ui-estate.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
 * =src/l10n/=
 
 | Header | Documented in |

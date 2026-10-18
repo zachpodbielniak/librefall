@@ -445,6 +445,16 @@ lf_bank_restore_state(
 void
 lf_bank_reset(LfBank *self);
 
+/* M13 (U13.5): adds @amount (negative to draw) to the region's account;
+ * FALSE and nothing changes when the region is out of range or the
+ * account would fall below 0 (the estate's rents, wages and returns) */
+gboolean
+lf_bank_add_balance(
+	LfBank *self,
+	gint    region,
+	gint    amount
+);
+
 /* the economy's random stream */
 LfRandom *
 lf_economy_get_random(LfEconomy *self);

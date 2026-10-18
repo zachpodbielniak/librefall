@@ -217,6 +217,18 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_ESTATE_PRICE: a property's market value (transform: field
+ *   "value"; M13 U13.5, docs/economy/estate.org)
+ * @LF_HOOK_ESTATE_EVENT: something happened to a property: bought,
+ *   sold, rented, let, a tenant's rent or damage, upkeep (broadcast;
+ *   M13 U13.5)
+ * @LF_HOOK_BUSINESS_DEMAND: a business's customers of the week
+ *   (transform: field "value"; M13 U13.5, docs/economy/business.org)
+ * @LF_HOOK_BUSINESS_EVENT: something happened to a business: opened,
+ *   its week, theft, inspection, a rival, hires (broadcast; M13 U13.5)
+ * @LF_HOOK_INVESTMENT_EVENT: something happened to an investment:
+ *   interest, a venture's return or loss, coupons, a default
+ *   (broadcast; M13 U13.5, docs/economy/investments.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +403,13 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+
+	/* M13 (U13.5): real estate, businesses, investments */
+	LF_HOOK_ESTATE_PRICE,
+	LF_HOOK_ESTATE_EVENT,
+	LF_HOOK_BUSINESS_DEMAND,
+	LF_HOOK_BUSINESS_EVENT,
+	LF_HOOK_INVESTMENT_EVENT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1858,6 +1877,13 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
+ * @LF_UI_WINDOW_KIND_PROPERTY_MARKET: the property market of the town
+ *   (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_PROPERTIES: the player's properties: tenants,
+ *   repairs, furniture, storage (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_BUSINESS: business management: staff, prices,
+ *   stock, accounts (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_LEDGER: the investments and the ledger (M13, U13.5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1916,7 +1942,11 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_ONLINE
+	LF_UI_WINDOW_KIND_ONLINE,
+	LF_UI_WINDOW_KIND_PROPERTY_MARKET,
+	LF_UI_WINDOW_KIND_PROPERTIES,
+	LF_UI_WINDOW_KIND_BUSINESS,
+	LF_UI_WINDOW_KIND_LEDGER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

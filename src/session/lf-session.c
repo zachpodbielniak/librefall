@@ -1751,6 +1751,9 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* U13.5: real estate, businesses and investments (save sections
+	 * "estate", "businesses", "investments") */
+	lf_estate_attach(self);
 }
 
 /*

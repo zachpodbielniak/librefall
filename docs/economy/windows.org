@@ -54,3 +54,25 @@ Without the art (no classic skin, no INVE00I0.IMG) the same frames draw a plain 
 * Shop quality
 
 Entering a shop with =ui.shop-quality= "popup" emits the economy's =shop-quality= signal; the merchant window file shows =lf_economy_get_shop_quality_text()= (TEXT.RSC 266 .. 270 by quality) in the message box.  The box is a message box: it waits for its click like DFU's =PresentShopQuality= popup, and a window opened while it is up (the shopkeeper's services, the trade window) draws above it (the window stack, [[file:../ui/windows.org][ui/windows.org]]).  With "hud" the economy posts the lines to the HUD with =lf_session_post_message_for()=, each shown for =ui.shop-quality-hud-delay= seconds (DFU =AddHUDText(text, ShopQualityHUDDelay)=).
+
+* Estate windows (M13, U13.5)
+
+The property market (=PropertyMarketWindow=, kind =property-market=), the properties (=PropertiesWindow=, =properties=), business management (=BusinessWindow=, =business=) and the investments and ledger (=LedgerWindow=, =ledger=), in =src/ui/windows/estate/=.  They are built the first time one opens (=lf_ui_windows_open()= of their kinds calls =lf_ui_estate_ensure()=); the =estate= action (keypad 4; M10 already has a =holdings= action for the steeds) opens the properties window (the ledger when only investments are on) and closes an open one.  Each is a 320x200 panel with the same frames, =<Root>= being the root's name:
+
+| Frame | What |
+|-------+------|
+| =<Root>Title=, =<Root>Info= | the title (with the page, "(2/3)") and the information line |
+| =<Root>Row<N>Label=, =<Root>Row<N>A=, =<Root>Row<N>B= | ten rows: the label and up to two buttons |
+| =<Root>Status= | what the last click did, or the refusal |
+| =<Root>Tool0= .. =<Root>Tool5= | six tool buttons |
+| =<Root>Previous=, =<Root>Next=, =<Root>Close= | paging and closing |
+| =<Root>Market=, =<Root>Properties=, =<Root>Business=, =<Root>Ledger= | to the other three windows (the window's own is hidden) |
+
+| Window | Rows | Buttons and tools |
+|--------+------+-------------------|
+| market | the town's listings: name, type, quality, price or weekly rent; the information line has the market index, the region's conditions and the player's gold (purse and account) | A: Buy or Rent |
+| properties | the player's properties: name, town, state, condition, the tenant and their rent | A: Select, B: Sell (End for a rental); tools on the selected one: Home, Let / Evict, Repair, Pay owed, Furnish (places the kind the information line names before the player, then moves on to the next kind), Storage (the first chest of the property the player stands in) |
+| business | by tab (tools List, Staff, Hire, Stock, Accounts, New): the businesses (A Select, B Collect); the staff (A Fire); the week's candidates (A Hire); the price level and the restock target (A -10, B +10), one row per stock source (A +10, B +50 units), the till (A Collect), Close; last week's result and the business's ledger lines; for New, the vacant properties (A Open the kind named in the information line, B Kind: the next kind) | |
+| ledger | by tab (tools Holdings, Offers, All, Estate, Business, Invest): the investments (A Withdraw; a venture on the road has none); the month's offers (A and B invest the minimum or ten times it); the ledger's entries, newest first, all or one account | the information line has the three accounts' totals |
+
+Every click re-reads the rows and acts on the holding of the row clicked, so a page never acts on stale data; =lf_ui_estate_get_row()= and =lf_ui_estate_get_status()= read them back for tests and scripts.

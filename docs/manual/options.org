@@ -569,6 +569,16 @@ Online play on a librefall realm (M16), used only with =features: online: true= 
 | =online.ca-file= | =null= | string | A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store |
 | =online.auto-connect= | =false= | boolean | Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password) |
 
+** =estate=, =business=, =invest=
+
+Real estate, businesses and investments (M13), each off by default so a plain run stays the base game ([[file:../economy/estate.org][economy/estate.org]], [[file:../economy/business.org][business.org]], [[file:../economy/investments.org][investments.org]]).  Turning one off closes its market and stops its weeks; what you own stays saved.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =estate.enabled= | =false= | boolean | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | =false= | boolean | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | =false= | boolean | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

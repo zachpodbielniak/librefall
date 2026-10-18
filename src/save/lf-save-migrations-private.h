@@ -79,6 +79,9 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
+#define LF_SAVE_VERSION_ESTATE         (1)   /* estate/lf-estate.c (U13.5) */
+#define LF_SAVE_VERSION_BUSINESSES     (1)   /* estate/lf-business.c (U13.5) */
+#define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */
 
 /*
  * lf_save_migrations_builtin_version:
