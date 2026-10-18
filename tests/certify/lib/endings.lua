@@ -101,6 +101,12 @@ function endings.run(names)
 	add({ "save-the-choice", function()
 		lf.test.assert(lf.quest.has_item(cert.uid("S0000008"), "I.01"), "the player carries the Mantella")
 		cert.save(SLOT)
+		-- from here on the player keeps the Mantella: S0000008's
+		-- foes (F.00, placed at S.07) ask for it when injured (S.22,
+		-- message 1040), and a yes hands it to them and sets global 1
+		-- (S.28 -> S.31), Daggerfall's recipient, whatever the ending
+		-- played; the choice belongs to the recipient met below
+		cert.answers({ S0000008 = 1 })
 		return true
 	end })
 

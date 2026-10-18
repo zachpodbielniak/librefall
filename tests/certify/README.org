@@ -16,7 +16,7 @@ Run them with =make test-certify= (all; =make test-play= runs them after the pla
 | =cert-daedra.lua= | Hircine summoned by the Glenmoril Witches, X0C00Y00 accepted and played, the Hircine Ring carried |
 | =cert-mainquest.lua= | S0000001 .. S0000022 in story order (=lib/mainquest.lua=) |
 | =cert-save.lua= | the same walk, saved and loaded at every stage boundary |
-| =cert-endings-blades.lua=, =-underking=, =-daggerfall=, =-sentinel=, =-wayrest=, =-orsinium=, =-king-of-worms= | the final choice, saved, then the script's ending from the save (=lib/endings.lua=); =cert-endings-underking.lua= plays the blades ending first (see its header) |
+| =cert-endings-blades.lua=, =-underking=, =-daggerfall=, =-sentinel=, =-wayrest=, =-orsinium=, =-king-of-worms= | the final choice, saved, then the script's ending from the save (=lib/endings.lua=) |
 
 =lib/= holds the libraries (=cert.lua=, =mainquest.lua=, =crux.lua=: the walk through the Mantellan Crux, =endings.lua=: the endings); =make test-certify= only runs the scripts at the top of this directory.
 
