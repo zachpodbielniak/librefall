@@ -711,3 +711,16 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
+
+* =src/online/=
+
+| Header | Documented in |
+|--------+---------------|
+| =online/lf-online-protocol.h= | [[file:../online/protocol.org][online/protocol.org]] |
+| =online/lf-online-tls.h= | [[file:../online/security.org][online/security.org]] |
+| =online/lf-server-config.h= | [[file:../online/server-admin.org][online/server-admin.org]] |
+| =online/lf-server-store.h= | [[file:../online/state.org][online/state.org]] |
+| =online/lf-server-accounts.h= | [[file:../online/security.org][online/security.org]] |
+| =online/lf-server.h= | [[file:../online/architecture.org][online/architecture.org]] |
+| =online/lf-online-client.h= | [[file:../online/architecture.org][online/architecture.org]] |
+| =ui/windows/online/lf-ui-online-window.h= | [[file:../manual/online.org][manual/online.org]] |
