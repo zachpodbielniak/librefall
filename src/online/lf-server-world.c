@@ -1,0 +1,3641 @@
+/*
+ * lf-server-world.c - the shared world on the server
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M17 unit U17.1.  Everything here runs on the server's thread at the
+ * realm's fixed tick (lf_server_world_tick() from LfServer's on_tick):
+ *
+ *   rooms       a room with players gets a Sim from its plan (or from its
+ *               memory when it was here recently); foes pick the nearest
+ *               player within foe-aggro-radius, walk to them in a straight
+ *               line (the server has no geometry: the clients draw the
+ *               foes where the server says) and strike every
+ *               foe-attack-interval; players strike with world-action
+ *               "attack" (reach, rate and the dice are the server's);
+ *               doors and containers answer "use", "open" and "take";
+ *               every change is published through the LfServerRoom.  A
+ *               room empty for ROOM_SLEEP_US is written to its memory
+ *               record and put to sleep.
+ *   players     a realm character per playing account (the cloud save):
+ *               health, gold, renown, kills, deaths, the items the server
+ *               handed out, the worn ones, the last receipts.  Loaded at
+ *               join, written at important transactions and at leave.
+ *   clock       one LfWorldTime driven by the tick at world-time-scale;
+ *               every player gets it at join and every CLOCK_EVERY_US;
+ *               scheduled events fire on it.
+ *   receipts    HMAC-SHA256 over (kind, serial, time, body) with a
+ *               32-byte key from a 0600 file: what the server signed, no
+ *               client can make up.
+ *   mail        letters wait in the recipient's mailbox record for
+ *               mail-delay seconds, their gold and items already taken
+ *               from the sender.
+ *
+ * Nothing a client sends is trusted: every request is checked against
+ * the server's own state (the player's authoritative position, the
+ * room, the character's inventory and gold) and a refusal changes
+ * nothing.
+ */
+
+#include "librefall.h"
+#include "online/lf-server-world-private.h"
+
+#include <errno.h>
+#include <math.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <glib/gstdio.h>
+
+/* an empty room sleeps (its memory written) after this */
+#define ROOM_SLEEP_US (2 * G_TIME_SPAN_SECOND)
+
+/* every player gets the clock again this often */
+#define CLOCK_EVERY_US (30 * G_TIME_SPAN_SECOND)
+
+/* the characters and the counters are written this often */
+#define SAVE_EVERY_US (60 * G_TIME_SPAN_SECOND)
+
+/* how near a foe must be to strike, and how fast it walks without a plan's speed */
+#define FOE_REACH (2.0)
+#define FOE_SPEED (3.0)
+
+/* the chance in percent a foe's blow lands */
+#define FOE_HIT_CHANCE (70)
+
+/* a player who rests and moves further than this stops resting */
+#define REST_MOVE (1.0)
+
+/* plan limits (lf_server_world_check_plan()) */
+#define PLAN_MAX_OBJECTS (256)
+#define PLAN_MAX_ITEMS (64)
+#define PLAN_MAX_HEALTH (100000)
+
+/* import bounds */
+#define IMPORT_MAX_LEVEL (100)
+#define IMPORT_MAX_GOLD (1000000u)
+#define IMPORT_MAX_ITEM_VALUE (1000000)
+
+/* a new realm character */
+#define NEW_HEALTH (25)
+
+#define KEY_BYTES (32)
+
+typedef struct {
+	guint64  id;
+	gchar   *name;
+	guint8   tier;
+	guint32  value;
+	GBytes  *state;
+} Item;
+
+typedef struct {
+	guint32    id;
+	guint64    entity;
+	gchar     *name;
+	gint32     mobile;
+	guint      level;
+	guint      max_health;
+	guint      health;
+	guint      damage_min;
+	guint      damage_max;
+	guint      armor;
+	gdouble    speed;
+	gdouble    home[3];
+	gdouble    pos[3];
+	gdouble    yaw;
+	gboolean   alive;
+	gint64     respawn_at;   /* Unix seconds, 0: none */
+	gchar     *target;       /* the account it fights */
+	gdouble    cooldown;
+	guint      gold;         /* its body's gold and items when dead */
+	GPtrArray *items;        /* Item* */
+	guint      plan_gold;    /* what it carries when it (re)spawns */
+	GVariant  *plan_items;   /* a(syuay) */
+	GHashTable *damagers;    /* account -> GUINT damage */
+	guint32    published;    /* the flags last published */
+} Foe;
+
+typedef struct {
+	guint32  id;
+	guint64  entity;
+	gdouble  pos[3];
+	gboolean open;
+	gboolean locked;
+} Door;
+
+typedef struct {
+	guint32    id;
+	guint64    entity;
+	gchar     *name;
+	gdouble    pos[3];
+	guint      gold;
+	GPtrArray *items;        /* Item* */
+} Container;
+
+typedef struct {
+	gchar      *key;
+	GHashTable *foes;        /* GUINT id -> Foe* */
+	GHashTable *doors;       /* GUINT id -> Door* */
+	GHashTable *containers;  /* GUINT id -> Container* */
+	gdouble     spawn[3];
+	gboolean    inn;
+	gint64      empty_since; /* monotonic µs, 0 while somebody is here */
+} Sim;
+
+typedef struct {
+	gchar     *account;
+	gboolean   guest;
+	gchar     *name;
+	gchar     *class_name;
+	guint      level;
+	guint      health;
+	guint      max_health;
+	guint      gold;
+	guint8     attributes[LF_WORLD_ATTRIBUTES];
+	gint       renown;
+	guint      kills;
+	guint      deaths;
+	gboolean   imported;
+	gint64     created;
+	GPtrArray *items;        /* Item* */
+	GArray    *equipped;     /* guint64 */
+	GPtrArray *history;      /* GVariant* receipts, newest last */
+	/* runtime only */
+	gboolean   online;
+	gboolean   dead;
+	gint64     respawn_at_us;
+	gboolean   resting;
+	gdouble    rest_at[3];
+	gdouble    heal;         /* fraction of a point of health */
+	gdouble    heal_report;  /* seconds since the last healed event */
+	gint64     last_blow_us;
+	guint64    open_container;
+	gboolean   dirty;
+} Character;
+
+typedef struct {
+	gchar    *name;
+	guint64   period;
+	guint64   offset;
+	gboolean  announce;
+	gint64    last;          /* the last occurrence fired (-1: none yet) */
+} Schedule;
+
+typedef struct {
+	gchar   *recipient;
+	gint64   deliver;        /* Unix seconds */
+	gchar   *from;
+	gchar   *subject;
+} Pending;
+
+struct _LfServerWorld {
+	GObject              parent_instance;
+	LfServer            *server;      /* borrowed: the server owns its world */
+	LfServerRoomSource  *source;
+	LfServerRoomSource  *empty;       /* the default: plans without anything */
+	LfItemTemplateTable *templates;
+	LfWorldTime         *clock;
+	gdouble              clock_frac;
+	GHashTable          *sims;        /* room key -> Sim* */
+	GHashTable          *characters;  /* account -> Character* */
+	GPtrArray           *schedules;   /* Schedule* */
+	GPtrArray           *pending;     /* Pending*: undelivered letters */
+	GRand               *rand;
+	guint8               key[KEY_BYTES];
+	guint64              serial;
+	guint64              next_item;
+	gint64               offset_us;   /* lf_server_world_advance() */
+	gint64               last_clock_us;
+	gint64               last_save_us;
+};
+
+G_DEFINE_FINAL_TYPE(LfServerWorld, lf_server_world, G_TYPE_OBJECT)
+
+enum {
+	SIGNAL_EVENT_DUE,
+	SIGNAL_FOE_DIED,
+	SIGNAL_PLAYER_DIED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
+static void sim_sleep(LfServerWorld *self, Sim *sim);
+static void character_save(LfServerWorld *self, Character *c);
+
+/* ------------------------------------------------------------------ */
+/* Small things                                                       */
+
+static gint64
+now_us(LfServerWorld *self)
+{
+	return g_get_monotonic_time() + self->offset_us;
+}
+
+static gint64
+now_unix(LfServerWorld *self)
+{
+	return g_get_real_time() / G_USEC_PER_SEC + self->offset_us / G_USEC_PER_SEC;
+}
+
+static void
+item_free(gpointer data)
+{
+	Item *item;
+
+	item = (Item *)data;
+	g_free(item->name);
+	g_clear_pointer(&item->state, g_bytes_unref);
+	g_free(item);
+}
+
+static Item *
+item_new(
+	guint64      id,
+	const gchar *name,
+	guint8       tier,
+	guint32      value,
+	GBytes      *state
+){
+	Item *item;
+
+	item = g_new0(Item, 1);
+	item->id = id;
+	item->name = g_strdup(name);
+	item->tier = tier;
+	item->value = value;
+	item->state = state != NULL ? g_bytes_ref(state) : g_bytes_new(NULL, 0);
+	return item;
+}
+
+/* "(tsyuay)" of an item */
+static GVariant *
+item_to_variant(Item *item)
+{
+	return g_variant_new("(tsyu@ay)", item->id, item->name, item->tier, item->value,
+	                     g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, item->state, TRUE));
+}
+
+/* a(tsyuay) -> Item*; @next numbers items without an id */
+static GPtrArray *
+items_from_variant(
+	LfServerWorld *self,
+	GVariant      *items
+){
+	GPtrArray *out;
+	GVariantIter iter;
+	guint64 id;
+	const gchar *name;
+	guint8 tier;
+	guint32 value;
+	GVariant *state;
+
+	out = g_ptr_array_new_with_free_func(item_free);
+	if (items == NULL || !g_variant_is_of_type(items, G_VARIANT_TYPE("a(tsyuay)")))
+		return out;
+	g_variant_iter_init(&iter, items);
+	while (g_variant_iter_next(&iter, "(t&syu@ay)", &id, &name, &tier, &value, &state)) {
+		g_autoptr(GBytes) bytes = NULL;
+
+		bytes = g_variant_get_data_as_bytes(state);
+		g_variant_unref(state);
+		if (id == 0)
+			id = self->next_item++;
+		else if (id >= self->next_item)
+			self->next_item = id + 1;
+		g_ptr_array_add(out, item_new(id, name, tier, value, bytes));
+	}
+	return out;
+}
+
+static GVariant *
+items_to_variant(GPtrArray *items)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tsyuay)"));
+	for (i = 0; items != NULL && i < items->len; i++)
+		g_variant_builder_add_value(&builder, item_to_variant((Item *)g_ptr_array_index(items, i)));
+	return g_variant_builder_end(&builder);
+}
+
+/* a plan's a(syuay) -> new Item* with realm-wide ids */
+static GPtrArray *
+items_from_plan(
+	LfServerWorld *self,
+	GVariant      *items
+){
+	GPtrArray *out;
+	GVariantIter iter;
+	const gchar *name;
+	guint8 tier;
+	guint32 value;
+	GVariant *state;
+
+	out = g_ptr_array_new_with_free_func(item_free);
+	if (items == NULL)
+		return out;
+	g_variant_iter_init(&iter, items);
+	while (g_variant_iter_next(&iter, "(&syu@ay)", &name, &tier, &value, &state)) {
+		g_autoptr(GBytes) bytes = NULL;
+
+		bytes = g_variant_get_data_as_bytes(state);
+		g_variant_unref(state);
+		g_ptr_array_add(out, item_new(self->next_item++, name, tier, value, bytes));
+	}
+	return out;
+}
+
+static Item *
+items_find(
+	GPtrArray *items,
+	guint64    id,
+	guint     *index
+){
+	guint i;
+
+	for (i = 0; items != NULL && i < items->len; i++) {
+		Item *item;
+
+		item = (Item *)g_ptr_array_index(items, i);
+		if (item->id == id) {
+			if (index != NULL)
+				*index = i;
+			return item;
+		}
+	}
+	return NULL;
+}
+
+static gdouble
+distance(
+	const gdouble *a,
+	const gdouble *b
+){
+	return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+	            (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+/* a receipt body's value: never ';' or '=' (they separate the pairs) */
+static gchar *
+clean_value(const gchar *value)
+{
+	gchar *out;
+	gchar *p;
+
+	out = g_strdup(value != NULL ? value : "");
+	for (p = out; *p != '\0'; p++)
+		if (*p == ';' || *p == '=')
+			*p = '_';
+	return out;
+}
+
+static LfServerConfig *
+config(LfServerWorld *self)
+{
+	return lf_server_get_config(self->server);
+}
+
+/* ------------------------------------------------------------------ */
+/* Messages to players                                                */
+
+static void
+send_event(
+	LfServerWorld    *self,
+	const gchar      *account,
+	LfWorldEventKind  kind,
+	guint64           entity,
+	const gchar      *name,
+	const gchar      *text,
+	gint              number
+){
+	lf_server_send(self->server, account, LF_ONLINE_OPCODE_WORLD_EVENT,
+	               g_variant_new("(ytssi)", (guint8)kind, entity, name != NULL ? name : "",
+	                             text != NULL ? text : "", (gint32)number));
+}
+
+static void
+refuse(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *why
+){
+	send_event(self, account, LF_WORLD_EVENT_REFUSED, 0, NULL, why, 0);
+}
+
+/* every player of a room */
+static void
+broadcast_room(
+	LfServerWorld    *self,
+	const gchar      *key,
+	LfWorldEventKind  kind,
+	guint64           entity,
+	const gchar      *name,
+	const gchar      *text,
+	gint              number,
+	const gchar      *except
+){
+	g_autoptr(GPtrArray) players = NULL;
+	guint i;
+
+	players = lf_server_list_room_players(self->server, key);
+	for (i = 0; i < players->len; i++) {
+		const gchar *account;
+
+		account = (const gchar *)g_ptr_array_index(players, i);
+		if (g_strcmp0(account, except) != 0)
+			send_event(self, account, kind, entity, name, text, number);
+	}
+}
+
+static void
+send_clock(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	lf_server_send(self->server, account, LF_ONLINE_OPCODE_CLOCK,
+	               g_variant_new("(txd)", lf_world_time_to_seconds(self->clock), g_get_real_time(),
+	                             lf_world_time_get_time_scale(self->clock)));
+}
+
+/* ------------------------------------------------------------------ */
+/* Receipts                                                           */
+
+static void
+compute_mac(
+	LfServerWorld *self,
+	const gchar   *kind,
+	guint64        serial,
+	gint64         time,
+	const gchar   *body,
+	guint8        *out
+){
+	g_autoptr(GHmac) hmac = NULL;
+	g_autoptr(GVariant) signed_part = NULL;
+	gsize length;
+
+	/* the signed bytes: the normal form of (kind, serial, time, body) */
+	signed_part = g_variant_ref_sink(g_variant_new("(stxs)", kind, serial, time, body));
+	hmac = g_hmac_new(G_CHECKSUM_SHA256, self->key, KEY_BYTES);
+	g_hmac_update(hmac, (const guchar *)g_variant_get_data(signed_part),
+	              (gssize)g_variant_get_size(signed_part));
+	length = KEY_BYTES;
+	g_hmac_get_digest(hmac, out, &length);
+}
+
+GVariant *
+lf_server_world_sign(
+	LfServerWorld *self,
+	const gchar   *kind,
+	const gchar   *body
+){
+	guint8 mac[KEY_BYTES];
+	guint64 serial;
+	gint64 time;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+	g_return_val_if_fail(kind != NULL && body != NULL, NULL);
+
+	serial = ++self->serial;
+	time = now_unix(self);
+	compute_mac(self, kind, serial, time, body, mac);
+	return g_variant_ref_sink(g_variant_new("(stxs@ay)", kind, serial, time, body,
+	                                        g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, mac,
+	                                                                  KEY_BYTES, 1)));
+}
+
+gboolean
+lf_server_world_verify(
+	LfServerWorld  *self,
+	GVariant       *receipt,
+	GError        **error
+){
+	g_autoptr(GVariant) mac_variant = NULL;
+	guint8 expected[KEY_BYTES];
+	const guint8 *mac;
+	const gchar *kind;
+	const gchar *body;
+	guint64 serial;
+	gint64 time;
+	gsize length;
+	guint8 diff;
+	gsize i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	if (receipt == NULL || !g_variant_is_of_type(receipt, G_VARIANT_TYPE(LF_WORLD_RECEIPT_TYPE))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a receipt");
+		return FALSE;
+	}
+	g_variant_get(receipt, "(&stx&s@ay)", &kind, &serial, &time, &body, &mac_variant);
+	mac = (const guint8 *)g_variant_get_fixed_array(mac_variant, &length, 1);
+	if (length != KEY_BYTES || serial == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a damaged receipt");
+		return FALSE;
+	}
+	compute_mac(self, kind, serial, time, body, expected);
+	/* constant time: a forger learns nothing from how long it took */
+	diff = 0;
+	for (i = 0; i < KEY_BYTES; i++)
+		diff |= (guint8)(expected[i] ^ mac[i]);
+	if (diff != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "the receipt was not signed by this server");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* signs, keeps it in the character's history and tells the player */
+static GVariant *
+issue_receipt(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *kind,
+	const gchar   *body
+){
+	GVariant *receipt;
+
+	receipt = lf_server_world_sign(self, kind, body);
+	g_ptr_array_add(c->history, g_variant_ref(receipt));
+	while (c->history->len > LF_SERVER_WORLD_HISTORY)
+		g_ptr_array_remove_index(c->history, 0);
+	c->dirty = TRUE;
+	return receipt;
+}
+
+/*
+ * load_key:
+ * The receipt key: 32 random bytes in a file only the server's user may
+ * read.  A missing file is created (mode 0600); a file others may read,
+ * or of the wrong size, is refused: a leaked key lets anyone forge.
+ */
+static gboolean
+load_key(
+	LfServerWorld  *self,
+	GError        **error
+){
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *contents = NULL;
+	const gchar *configured;
+	const gchar *store;
+	GStatBuf st;
+	gsize length;
+
+	configured = lf_server_config_get_receipt_key(config(self));
+	store = lf_server_store_get_location(lf_server_get_store(self->server));
+	if (configured[0] != '\0') {
+		path = g_strdup(configured);
+	} else if (g_strcmp0(store, ":memory:") == 0) {
+		guint i;
+
+		/* a server without a disk has a key for this run only */
+		for (i = 0; i < KEY_BYTES; i += 4) {
+			guint32 r;
+
+			r = g_random_int();
+			memcpy(self->key + i, &r, 4);
+		}
+		return TRUE;
+	} else if (g_str_has_prefix(store, "postgres:")) {
+		path = g_build_filename(g_get_user_data_dir(), "librefall-server", "receipt.key", NULL);
+	} else {
+		g_autofree gchar *dir = NULL;
+
+		dir = g_path_get_dirname(store);
+		path = g_build_filename(dir, "receipt.key", NULL);
+	}
+
+	if (g_stat(path, &st) == 0) {
+		if ((st.st_mode & 077) != 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "the receipt key %s may be read by others: chmod 600 it", path);
+			return FALSE;
+		}
+		if (!g_file_get_contents(path, &contents, &length, error))
+			return FALSE;
+		if (length != KEY_BYTES) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "the receipt key %s is damaged", path);
+			return FALSE;
+		}
+		memcpy(self->key, contents, KEY_BYTES);
+		return TRUE;
+	}
+
+	/* a new key from the kernel's generator, written 0600 and never overwritten */
+	{
+		g_autofree gchar *dir = NULL;
+		gint random_fd;
+		gint fd;
+		gssize got;
+
+		dir = g_path_get_dirname(path);
+		if (g_mkdir_with_parents(dir, 0700) != 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot create %s", dir);
+			return FALSE;
+		}
+		random_fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+		got = random_fd >= 0 ? read(random_fd, self->key, KEY_BYTES) : -1;
+		if (random_fd >= 0)
+			close(random_fd);
+		if (got != KEY_BYTES) {
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "no random bytes for the receipt key");
+			return FALSE;
+		}
+		fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+		if (fd < 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot create the receipt key %s: %s", path,
+			            g_strerror(errno));
+			return FALSE;
+		}
+		got = write(fd, self->key, KEY_BYTES);
+		close(fd);
+		if (got != KEY_BYTES) {
+			g_unlink(path);
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot write the receipt key %s", path);
+			return FALSE;
+		}
+		g_message("online server: created the receipt key %s", path);
+	}
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Realm characters                                                   */
+
+static void
+character_free(gpointer data)
+{
+	Character *c;
+
+	c = (Character *)data;
+	g_free(c->account);
+	g_free(c->name);
+	g_free(c->class_name);
+	g_ptr_array_unref(c->items);
+	g_array_unref(c->equipped);
+	g_ptr_array_unref(c->history);
+	g_free(c);
+}
+
+static Character *
+character_new(const gchar *account)
+{
+	Character *c;
+	guint i;
+
+	c = g_new0(Character, 1);
+	c->account = g_strdup(account);
+	c->items = g_ptr_array_new_with_free_func(item_free);
+	c->equipped = g_array_new(FALSE, FALSE, sizeof(guint64));
+	c->history = g_ptr_array_new_with_free_func((GDestroyNotify)g_variant_unref);
+	c->level = 1;
+	c->health = NEW_HEALTH;
+	c->max_health = NEW_HEALTH;
+	for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
+		c->attributes[i] = 50;
+	c->class_name = g_strdup("");
+	return c;
+}
+
+static gboolean
+character_wears(
+	Character *c,
+	guint64    id
+){
+	guint i;
+
+	for (i = 0; i < c->equipped->len; i++)
+		if (g_array_index(c->equipped, guint64, i) == id)
+			return TRUE;
+	return FALSE;
+}
+
+static void
+character_unwear(
+	Character *c,
+	guint64    id
+){
+	guint i;
+
+	for (i = 0; i < c->equipped->len; i++) {
+		if (g_array_index(c->equipped, guint64, i) == id) {
+			g_array_remove_index(c->equipped, i);
+			return;
+		}
+	}
+}
+
+/* the "character" section as stored (v2) */
+static GVariant *
+character_section(Character *c)
+{
+	GVariantDict dict;
+	GVariantBuilder history;
+	guint i;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "name", "s", c->name != NULL ? c->name : "");
+	g_variant_dict_insert(&dict, "class", "s", c->class_name);
+	g_variant_dict_insert(&dict, "level", "u", (guint32)c->level);
+	g_variant_dict_insert(&dict, "health", "u", (guint32)c->health);
+	g_variant_dict_insert(&dict, "max-health", "u", (guint32)c->max_health);
+	g_variant_dict_insert(&dict, "gold", "u", (guint32)c->gold);
+	g_variant_dict_insert_value(&dict, "attributes",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, c->attributes,
+	                                                      LF_WORLD_ATTRIBUTES, 1));
+	g_variant_dict_insert(&dict, "renown", "i", (gint32)c->renown);
+	g_variant_dict_insert(&dict, "kills", "u", (guint32)c->kills);
+	g_variant_dict_insert(&dict, "deaths", "u", (guint32)c->deaths);
+	g_variant_dict_insert(&dict, "imported", "b", c->imported);
+	g_variant_dict_insert(&dict, "created", "x", c->created);
+	g_variant_dict_insert_value(&dict, "equipped",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_UINT64, c->equipped->data,
+	                                                      c->equipped->len, sizeof(guint64)));
+	g_variant_builder_init(&history, G_VARIANT_TYPE("a" LF_WORLD_RECEIPT_TYPE));
+	for (i = 0; i < c->history->len; i++)
+		g_variant_builder_add_value(&history, (GVariant *)g_ptr_array_index(c->history, i));
+	g_variant_dict_insert_value(&dict, "history", g_variant_builder_end(&history));
+	return g_variant_dict_end(&dict);
+}
+
+/* reads a stored character; a damaged field keeps the default */
+static void
+character_load_section(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *section,
+	GVariant      *inventory
+){
+	g_autoptr(GVariant) attributes = NULL;
+	g_autoptr(GVariant) equipped = NULL;
+	g_autoptr(GVariant) history = NULL;
+	g_autoptr(GVariant) items = NULL;
+	const gchar *text;
+	guint32 u;
+	gint32 i32;
+
+	if (g_variant_lookup(section, "name", "&s", &text)) {
+		g_free(c->name);
+		c->name = g_strdup(text);
+	}
+	if (g_variant_lookup(section, "class", "&s", &text)) {
+		g_free(c->class_name);
+		c->class_name = g_strdup(text);
+	}
+	if (g_variant_lookup(section, "level", "u", &u) && u >= 1)
+		c->level = u;
+	if (g_variant_lookup(section, "max-health", "u", &u) && u >= 1)
+		c->max_health = u;
+	if (g_variant_lookup(section, "health", "u", &u))
+		c->health = MIN(u, c->max_health);
+	if (g_variant_lookup(section, "gold", "u", &u))
+		c->gold = MIN(u, LF_WORLD_MAX_GOLD);
+	if (g_variant_lookup(section, "renown", "i", &i32))
+		c->renown = MAX(i32, 0);
+	if (g_variant_lookup(section, "kills", "u", &u))
+		c->kills = u;
+	if (g_variant_lookup(section, "deaths", "u", &u))
+		c->deaths = u;
+	(void)g_variant_lookup(section, "imported", "b", &c->imported);
+	(void)g_variant_lookup(section, "created", "x", &c->created);
+	attributes = g_variant_lookup_value(section, "attributes", G_VARIANT_TYPE_BYTESTRING);
+	if (attributes != NULL && g_variant_get_size(attributes) == LF_WORLD_ATTRIBUTES)
+		memcpy(c->attributes, g_variant_get_data(attributes), LF_WORLD_ATTRIBUTES);
+	equipped = g_variant_lookup_value(section, "equipped", G_VARIANT_TYPE("at"));
+	if (equipped != NULL) {
+		const guint64 *ids;
+		gsize n;
+
+		ids = (const guint64 *)g_variant_get_fixed_array(equipped, &n, sizeof(guint64));
+		g_array_set_size(c->equipped, 0);
+		g_array_append_vals(c->equipped, ids, (guint)n);
+	}
+	history = g_variant_lookup_value(section, "history", G_VARIANT_TYPE("a" LF_WORLD_RECEIPT_TYPE));
+	if (history != NULL) {
+		GVariantIter iter;
+		GVariant *receipt;
+
+		g_variant_iter_init(&iter, history);
+		while ((receipt = g_variant_iter_next_value(&iter)) != NULL)
+			g_ptr_array_add(c->history, receipt);
+	}
+	if (inventory != NULL) {
+		items = g_variant_lookup_value(inventory, "items", G_VARIANT_TYPE("a(tsyuay)"));
+		if (items != NULL) {
+			g_ptr_array_unref(c->items);
+			c->items = items_from_variant(self, items);
+		}
+	}
+	if (c->health == 0)
+		c->health = MAX(c->max_health / 2, 1u);
+}
+
+static void
+character_save(
+	LfServerWorld *self,
+	Character     *c
+){
+	g_autoptr(GError) error = NULL;
+	GVariantDict sections;
+	GVariantDict inventory;
+
+	/* guests are not kept */
+	if (c->guest) {
+		c->dirty = FALSE;
+		return;
+	}
+	g_variant_dict_init(&inventory, NULL);
+	g_variant_dict_insert_value(&inventory, "items", items_to_variant(c->items));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "character", character_section(c));
+	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
+	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
+	                                 c->account, g_variant_dict_end(&sections), &error))
+		g_warning("online server: character %s: %s", c->account, error->message);
+	else
+		c->dirty = FALSE;
+}
+
+/* the "(ssuuuuiuuba(tsyub))" of the character message */
+static void
+send_character(
+	LfServerWorld *self,
+	Character     *c
+){
+	GVariantBuilder items;
+	guint i;
+
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(tsyub)"));
+	for (i = 0; i < c->items->len && i < 256; i++) {
+		Item *item;
+
+		item = (Item *)g_ptr_array_index(c->items, i);
+		g_variant_builder_add(&items, "(tsyub)", item->id, item->name, item->tier, item->value,
+		                      character_wears(c, item->id));
+	}
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_CHARACTER,
+	               g_variant_new("(ssuuuuiuub@a(tsyub))", c->name != NULL ? c->name : "",
+	                             c->class_name, (guint32)c->level, (guint32)c->health,
+	                             (guint32)c->max_health, (guint32)c->gold, (gint32)c->renown,
+	                             (guint32)c->kills, (guint32)c->deaths, c->imported,
+	                             g_variant_builder_end(&items)));
+}
+
+static void
+send_receipt(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *receipt
+){
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_RECEIPT, g_variant_ref(receipt));
+}
+
+static Character *
+character_get(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	return account != NULL ? (Character *)g_hash_table_lookup(self->characters, account) : NULL;
+}
+
+static void
+change_renown(
+	LfServerWorld *self,
+	Character     *c,
+	gint           delta,
+	const gchar   *why
+){
+	gint64 next;
+
+	next = (gint64)c->renown + delta;
+	next = CLAMP(next, 0, (gint64)G_MAXINT32);
+	if ((gint)next == c->renown)
+		return;
+	c->renown = (gint)next;
+	c->dirty = TRUE;
+	if (c->online)
+		send_event(self, c->account, LF_WORLD_EVENT_RENOWN, 0, NULL, why, c->renown);
+}
+
+/* puts a server-held item into the character and tells the player */
+static void
+grant_item(
+	LfServerWorld *self,
+	Character     *c,
+	Item          *item,
+	const gchar   *kind,
+	const gchar   *where
+){
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *place = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+
+	name = clean_value(item->name);
+	place = clean_value(where);
+	body = g_strdup_printf("account=%s;item=%" G_GUINT64_FORMAT ";name=%s;value=%u;from=%s",
+	                       c->account, item->id, name, item->value, place);
+	receipt = issue_receipt(self, c, kind, body);
+	g_ptr_array_add(c->items, item);
+	c->dirty = TRUE;
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_GRANT,
+	               g_variant_new("(tsyu@ay@" LF_WORLD_RECEIPT_TYPE ")", item->id, item->name,
+	                             item->tier, item->value,
+	                             g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, item->state, TRUE),
+	                             receipt));
+}
+
+static void
+grant_gold(
+	LfServerWorld *self,
+	Character     *c,
+	guint          gold,
+	const gchar   *kind,
+	const gchar   *where
+){
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *place = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	guint64 total;
+
+	if (gold == 0)
+		return;
+	total = MIN((guint64)c->gold + gold, (guint64)LF_WORLD_MAX_GOLD);
+	gold = (guint)(total - c->gold);
+	c->gold = (guint)total;
+	place = clean_value(where);
+	body = g_strdup_printf("account=%s;gold=%u;total=%u;from=%s", c->account, gold, c->gold, place);
+	receipt = issue_receipt(self, c, kind, body);
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_GRANT,
+	               g_variant_new("(tsyu@ay@" LF_WORLD_RECEIPT_TYPE ")", (guint64)0, "gold",
+	                             (guint8)LF_ITEM_TIER_NONE, (guint32)gold,
+	                             g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, "", 0, TRUE,
+	                                                     NULL, NULL),
+	                             receipt));
+}
+
+/* ------------------------------------------------------------------ */
+/* Plans                                                              */
+
+static gboolean
+plan_fail(
+	GError      **error,
+	const gchar  *what
+){
+	g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "room plan: %s", what);
+	return FALSE;
+}
+
+static gboolean
+plan_coords(
+	GVariant *entry,
+	gdouble  *out
+){
+	if (!g_variant_lookup(entry, "x", "d", &out[0]) || !g_variant_lookup(entry, "y", "d", &out[1]) ||
+	    !g_variant_lookup(entry, "z", "d", &out[2]))
+		return FALSE;
+	return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]) && fabs(out[0]) < 1.0e7 &&
+	       fabs(out[1]) < 1.0e7 && fabs(out[2]) < 1.0e7;
+}
+
+static gboolean
+plan_items_ok(GVariant *entry)
+{
+	g_autoptr(GVariant) items = NULL;
+	GVariantIter iter;
+	const gchar *name;
+	guint8 tier;
+	guint32 value;
+	GVariant *state;
+	gboolean ok;
+
+	items = g_variant_lookup_value(entry, "items", NULL);
+	if (items == NULL)
+		return TRUE;
+	if (!g_variant_is_of_type(items, G_VARIANT_TYPE("a(syuay)")) ||
+	    g_variant_n_children(items) > PLAN_MAX_ITEMS)
+		return FALSE;
+	ok = TRUE;
+	g_variant_iter_init(&iter, items);
+	while (ok && g_variant_iter_next(&iter, "(&syu@ay)", &name, &tier, &value, &state)) {
+		ok = name[0] != '\0' && strlen(name) <= 64 && g_utf8_validate(name, -1, NULL) &&
+		     tier <= LF_ITEM_TIER_ARTIFACT && g_variant_get_size(state) <= LF_PARTY_ITEM_STATE_LIMIT;
+		g_variant_unref(state);
+	}
+	return ok;
+}
+
+/* checks one list of a plan: unique nonzero ids and per-kind fields */
+static gboolean
+plan_list_ok(
+	GVariant     *plan,
+	const gchar  *list,
+	gint          kind,
+	GHashTable   *ids,
+	GError      **error
+){
+	g_autoptr(GVariant) entries = NULL;
+	GVariantIter iter;
+	GVariant *entry;
+
+	entries = g_variant_lookup_value(plan, list, NULL);
+	if (entries == NULL)
+		return TRUE;
+	if (!g_variant_is_of_type(entries, G_VARIANT_TYPE("aa{sv}")) ||
+	    g_variant_n_children(entries) > PLAN_MAX_OBJECTS)
+		return plan_fail(error, "a list is not aa{sv} or too long");
+	g_variant_iter_init(&iter, entries);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		guint32 id;
+		gdouble at[3];
+		const gchar *name;
+
+		if (!g_variant_lookup(owned, "id", "u", &id) || id == 0 ||
+		    g_hash_table_contains(ids, GUINT_TO_POINTER(id)))
+			return plan_fail(error, "an object without a unique nonzero id");
+		g_hash_table_add(ids, GUINT_TO_POINTER(id));
+		if (!plan_coords(owned, at))
+			return plan_fail(error, "an object without a finite position");
+		if (g_variant_lookup(owned, "name", "&s", &name) &&
+		    (strlen(name) > 64 || !g_utf8_validate(name, -1, NULL)))
+			return plan_fail(error, "a name longer than 64 bytes");
+		if (!plan_items_ok(owned))
+			return plan_fail(error, "bad items");
+		if (kind == 0) {
+			guint32 health;
+			guint32 dmin;
+			guint32 dmax;
+			guint32 armor;
+			gdouble speed;
+
+			if (!g_variant_lookup(owned, "health", "u", &health) || health == 0 ||
+			    health > PLAN_MAX_HEALTH)
+				return plan_fail(error, "a foe without health of 1 .. 100000");
+			if (!g_variant_lookup(owned, "damage-min", "u", &dmin))
+				dmin = 1;
+			if (!g_variant_lookup(owned, "damage-max", "u", &dmax))
+				dmax = dmin;
+			if (dmin > dmax || dmax > PLAN_MAX_HEALTH)
+				return plan_fail(error, "a foe's damage minimum is above its maximum");
+			if (g_variant_lookup(owned, "armor", "u", &armor) && armor > 95)
+				return plan_fail(error, "a foe's armor is above 95");
+			if (g_variant_lookup(owned, "speed", "d", &speed) &&
+			    (!isfinite(speed) || speed < 0.0 || speed > 100.0))
+				return plan_fail(error, "a foe's speed is not 0 .. 100");
+		}
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_world_check_plan(
+	GVariant  *plan,
+	GError   **error
+){
+	g_autoptr(GVariant) spawn = NULL;
+	g_autoptr(GHashTable) ids = NULL;
+
+	if (plan == NULL || !g_variant_is_of_type(plan, G_VARIANT_TYPE_VARDICT))
+		return plan_fail(error, "not an a{sv}");
+	/* the room publishes every object under its id: unique across the lists */
+	ids = g_hash_table_new(g_direct_hash, g_direct_equal);
+	spawn = g_variant_lookup_value(plan, "spawn", NULL);
+	if (spawn != NULL) {
+		gdouble s[3];
+
+		if (!g_variant_is_of_type(spawn, G_VARIANT_TYPE("(ddd)")))
+			return plan_fail(error, "spawn is not (ddd)");
+		g_variant_get(spawn, "(ddd)", &s[0], &s[1], &s[2]);
+		if (!isfinite(s[0]) || !isfinite(s[1]) || !isfinite(s[2]))
+			return plan_fail(error, "spawn is not finite");
+	}
+	return plan_list_ok(plan, "foes", 0, ids, error) && plan_list_ok(plan, "doors", 1, ids, error) &&
+	       plan_list_ok(plan, "containers", 2, ids, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* Sims                                                               */
+
+static void
+foe_free(gpointer data)
+{
+	Foe *foe;
+
+	foe = (Foe *)data;
+	g_free(foe->name);
+	g_free(foe->target);
+	g_ptr_array_unref(foe->items);
+	g_clear_pointer(&foe->plan_items, g_variant_unref);
+	g_hash_table_unref(foe->damagers);
+	g_free(foe);
+}
+
+static void
+container_free(gpointer data)
+{
+	Container *container;
+
+	container = (Container *)data;
+	g_free(container->name);
+	g_ptr_array_unref(container->items);
+	g_free(container);
+}
+
+static void
+sim_free(gpointer data)
+{
+	Sim *sim;
+
+	sim = (Sim *)data;
+	g_free(sim->key);
+	g_hash_table_unref(sim->foes);
+	g_hash_table_unref(sim->doors);
+	g_hash_table_unref(sim->containers);
+	g_free(sim);
+}
+
+static guint32
+foe_flags(Foe *foe)
+{
+	guint percent;
+
+	if (!foe->alive)
+		return LF_WORLD_FOE_DEAD | (foe->items->len == 0 && foe->gold == 0 ? 0x2u : 0u);
+	percent = foe->max_health > 0 ? (foe->health * 100 + foe->max_health - 1) / foe->max_health : 0;
+	return (MIN(percent, 100u) << 8);
+}
+
+static void
+publish_foe(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe
+){
+	g_autoptr(GError) error = NULL;
+	LfServerRoom *room;
+	guint64 entity;
+
+	room = lf_server_get_room(self->server, sim->key);
+	if (room == NULL)
+		return;
+	foe->published = foe_flags(foe);
+	entity = lf_server_room_publish(room, foe->id,
+	                                foe->alive ? LF_ONLINE_ENTITY_FOE : LF_ONLINE_ENTITY_LOOT,
+	                                foe->name, foe->pos[0], foe->pos[1], foe->pos[2], foe->yaw,
+	                                foe->published, &error);
+	if (entity == 0)
+		g_warning("online server: foe %u of %s: %s", foe->id, sim->key, error->message);
+	else
+		foe->entity = entity;
+}
+
+static void
+publish_door(
+	LfServerWorld *self,
+	Sim           *sim,
+	Door          *door
+){
+	g_autoptr(GError) error = NULL;
+	LfServerRoom *room;
+	guint64 entity;
+
+	room = lf_server_get_room(self->server, sim->key);
+	if (room == NULL)
+		return;
+	entity = lf_server_room_publish(room, door->id, LF_ONLINE_ENTITY_DOOR, "door",
+	                                door->pos[0], door->pos[1], door->pos[2], 0.0,
+	                                (door->open ? LF_WORLD_DOOR_OPEN : 0u) |
+	                                (door->locked ? LF_WORLD_DOOR_LOCKED : 0u), &error);
+	if (entity != 0)
+		door->entity = entity;
+}
+
+static void
+publish_container(
+	LfServerWorld *self,
+	Sim           *sim,
+	Container     *container
+){
+	g_autoptr(GError) error = NULL;
+	LfServerRoom *room;
+	guint64 entity;
+
+	room = lf_server_get_room(self->server, sim->key);
+	if (room == NULL)
+		return;
+	entity = lf_server_room_publish(room, container->id, LF_ONLINE_ENTITY_LOOT, container->name,
+	                                container->pos[0], container->pos[1], container->pos[2], 0.0,
+	                                container->items->len == 0 && container->gold == 0
+	                                ? LF_WORLD_LOOT_EMPTY : 0u, &error);
+	if (entity != 0)
+		container->entity = entity;
+}
+
+/* a foe stands again where the plan put it, with its plan's loot */
+static void
+foe_reset(
+	LfServerWorld *self,
+	Foe           *foe
+){
+	foe->alive = TRUE;
+	foe->health = foe->max_health;
+	memcpy(foe->pos, foe->home, sizeof(foe->pos));
+	foe->respawn_at = 0;
+	g_clear_pointer(&foe->target, g_free);
+	foe->cooldown = 0.0;
+	g_hash_table_remove_all(foe->damagers);
+	g_ptr_array_unref(foe->items);
+	foe->items = items_from_plan(self, foe->plan_items);
+	foe->gold = foe->plan_gold;
+}
+
+static Sim *
+sim_from_plan(
+	LfServerWorld *self,
+	const gchar   *key,
+	GVariant      *plan
+){
+	g_autoptr(GVariant) foes = NULL;
+	g_autoptr(GVariant) doors = NULL;
+	g_autoptr(GVariant) containers = NULL;
+	g_autoptr(GVariant) spawn = NULL;
+	GVariantIter iter;
+	GVariant *entry;
+	Sim *sim;
+
+	sim = g_new0(Sim, 1);
+	sim->key = g_strdup(key);
+	sim->foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, foe_free);
+	sim->doors = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	sim->containers = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, container_free);
+	(void)g_variant_lookup(plan, "inn", "b", &sim->inn);
+	spawn = g_variant_lookup_value(plan, "spawn", G_VARIANT_TYPE("(ddd)"));
+	if (spawn != NULL)
+		g_variant_get(spawn, "(ddd)", &sim->spawn[0], &sim->spawn[1], &sim->spawn[2]);
+
+	foes = g_variant_lookup_value(plan, "foes", G_VARIANT_TYPE("aa{sv}"));
+	if (foes != NULL) {
+		g_variant_iter_init(&iter, foes);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			const gchar *name;
+			Foe *foe;
+			guint32 u;
+
+			foe = g_new0(Foe, 1);
+			g_variant_lookup(owned, "id", "u", &foe->id);
+			foe->name = g_strdup(g_variant_lookup(owned, "name", "&s", &name) ? name : "foe");
+			if (!g_variant_lookup(owned, "mobile", "i", &foe->mobile))
+				foe->mobile = -1;
+			foe->level = g_variant_lookup(owned, "level", "u", &u) && u > 0 ? u : 1;
+			g_variant_lookup(owned, "health", "u", &u);
+			foe->max_health = u;
+			foe->damage_min = g_variant_lookup(owned, "damage-min", "u", &u) ? u : 1;
+			foe->damage_max = g_variant_lookup(owned, "damage-max", "u", &u) ? u : foe->damage_min;
+			foe->armor = g_variant_lookup(owned, "armor", "u", &u) ? u : 0;
+			if (!g_variant_lookup(owned, "speed", "d", &foe->speed))
+				foe->speed = FOE_SPEED;
+			plan_coords(owned, foe->home);
+			foe->plan_gold = g_variant_lookup(owned, "gold", "u", &u) ? u : 0;
+			foe->plan_items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
+			foe->items = g_ptr_array_new_with_free_func(item_free);
+			foe->damagers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+			foe_reset(self, foe);
+			g_hash_table_replace(sim->foes, GUINT_TO_POINTER(foe->id), foe);
+		}
+	}
+	doors = g_variant_lookup_value(plan, "doors", G_VARIANT_TYPE("aa{sv}"));
+	if (doors != NULL) {
+		g_variant_iter_init(&iter, doors);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			Door *door;
+
+			door = g_new0(Door, 1);
+			g_variant_lookup(owned, "id", "u", &door->id);
+			plan_coords(owned, door->pos);
+			(void)g_variant_lookup(owned, "open", "b", &door->open);
+			(void)g_variant_lookup(owned, "locked", "b", &door->locked);
+			g_hash_table_replace(sim->doors, GUINT_TO_POINTER(door->id), door);
+		}
+	}
+	containers = g_variant_lookup_value(plan, "containers", G_VARIANT_TYPE("aa{sv}"));
+	if (containers != NULL) {
+		g_variant_iter_init(&iter, containers);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			g_autoptr(GVariant) items = NULL;
+			Container *container;
+			const gchar *name;
+			guint32 u;
+
+			container = g_new0(Container, 1);
+			g_variant_lookup(owned, "id", "u", &container->id);
+			container->name = g_strdup(g_variant_lookup(owned, "name", "&s", &name) ? name
+			                                                                      : "container");
+			plan_coords(owned, container->pos);
+			container->gold = g_variant_lookup(owned, "gold", "u", &u) ? u : 0;
+			items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
+			container->items = items_from_plan(self, items);
+			g_hash_table_replace(sim->containers, GUINT_TO_POINTER(container->id), container);
+		}
+	}
+	return sim;
+}
+
+static gboolean
+sim_is_empty(Sim *sim)
+{
+	return g_hash_table_size(sim->foes) == 0 && g_hash_table_size(sim->doors) == 0 &&
+	       g_hash_table_size(sim->containers) == 0;
+}
+
+/* the memory record: what changed since the plan, and when it lapses */
+static GVariant *
+sim_memory(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	GVariantBuilder foes;
+	GVariantBuilder doors;
+	GVariantBuilder containers;
+	GVariantDict memory;
+	GHashTableIter iter;
+	gpointer value;
+	gint64 now;
+
+	now = now_unix(self);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("a(ubuxua(tsyuay))"));
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *foe;
+
+		foe = (Foe *)value;
+		g_variant_builder_add(&foes, "(ubuxu@a(tsyuay))", foe->id, foe->alive,
+		                      (guint32)foe->health, foe->respawn_at, (guint32)foe->gold,
+		                      items_to_variant(foe->items));
+	}
+	g_variant_builder_init(&doors, G_VARIANT_TYPE("a(ub)"));
+	g_hash_table_iter_init(&iter, sim->doors);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		g_variant_builder_add(&doors, "(ub)", ((Door *)value)->id, ((Door *)value)->open);
+	g_variant_builder_init(&containers, G_VARIANT_TYPE("a(uua(tsyuay))"));
+	g_hash_table_iter_init(&iter, sim->containers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Container *container;
+
+		container = (Container *)value;
+		g_variant_builder_add(&containers, "(uu@a(tsyuay))", container->id,
+		                      (guint32)container->gold, items_to_variant(container->items));
+	}
+	g_variant_dict_init(&memory, NULL);
+	g_variant_dict_insert(&memory, "key", "s", sim->key);
+	g_variant_dict_insert(&memory, "saved", "x", now);
+	g_variant_dict_insert(&memory, "expires", "x",
+	                      now + (gint64)lf_server_config_get_room_memory_seconds(config(self)));
+	g_variant_dict_insert_value(&memory, "foes", g_variant_builder_end(&foes));
+	g_variant_dict_insert_value(&memory, "doors", g_variant_builder_end(&doors));
+	g_variant_dict_insert_value(&memory, "containers", g_variant_builder_end(&containers));
+	return g_variant_dict_end(&memory);
+}
+
+/* applies a memory that has not lapsed; objects it does not name keep the plan */
+static void
+sim_apply_memory(
+	LfServerWorld *self,
+	Sim           *sim,
+	GVariant      *memory
+){
+	g_autoptr(GVariant) foes = NULL;
+	g_autoptr(GVariant) doors = NULL;
+	g_autoptr(GVariant) containers = NULL;
+	GVariantIter iter;
+	gint64 now;
+
+	now = now_unix(self);
+	foes = g_variant_lookup_value(memory, "foes", G_VARIANT_TYPE("a(ubuxua(tsyuay))"));
+	if (foes != NULL) {
+		guint32 id;
+		gboolean alive;
+		guint32 health;
+		gint64 respawn;
+		guint32 gold;
+		GVariant *items;
+
+		g_variant_iter_init(&iter, foes);
+		while (g_variant_iter_next(&iter, "(ubuxu@a(tsyuay))", &id, &alive, &health, &respawn,
+		                           &gold, &items)) {
+			Foe *foe;
+
+			foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id));
+			if (foe != NULL && (alive || respawn == 0 || respawn > now)) {
+				/* still dead (or wounded): its body keeps what was left */
+				foe->alive = alive;
+				foe->health = alive ? CLAMP(health, 1u, foe->max_health) : 0;
+				foe->respawn_at = alive ? 0 : respawn;
+				foe->gold = gold;
+				g_ptr_array_unref(foe->items);
+				foe->items = items_from_variant(self, items);
+			}
+			/* a foe whose respawn time passed while nobody was here stands again (the plan) */
+			g_variant_unref(items);
+		}
+	}
+	doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ub)"));
+	if (doors != NULL) {
+		guint32 id;
+		gboolean open;
+
+		g_variant_iter_init(&iter, doors);
+		while (g_variant_iter_next(&iter, "(ub)", &id, &open)) {
+			Door *door;
+
+			door = (Door *)g_hash_table_lookup(sim->doors, GUINT_TO_POINTER(id));
+			if (door != NULL)
+				door->open = open;
+		}
+	}
+	containers = g_variant_lookup_value(memory, "containers", G_VARIANT_TYPE("a(uua(tsyuay))"));
+	if (containers != NULL) {
+		guint32 id;
+		guint32 gold;
+		GVariant *items;
+
+		g_variant_iter_init(&iter, containers);
+		while (g_variant_iter_next(&iter, "(uu@a(tsyuay))", &id, &gold, &items)) {
+			Container *container;
+
+			container = (Container *)g_hash_table_lookup(sim->containers, GUINT_TO_POINTER(id));
+			if (container != NULL) {
+				container->gold = gold;
+				g_ptr_array_unref(container->items);
+				container->items = items_from_variant(self, items);
+			}
+			g_variant_unref(items);
+		}
+	}
+}
+
+static void
+sim_publish_all(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		publish_foe(self, sim, (Foe *)value);
+	g_hash_table_iter_init(&iter, sim->doors);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		publish_door(self, sim, (Door *)value);
+	g_hash_table_iter_init(&iter, sim->containers);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		publish_container(self, sim, (Container *)value);
+}
+
+/* a room opened: its plan, its memory when it has one, published */
+static void
+sim_open(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) error = NULL;
+	Sim *sim;
+
+	if (g_hash_table_contains(self->sims, key))
+		return;
+	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key,
+	                                        &error);
+	if (plan == NULL) {
+		g_warning("online server: no plan for %s: %s", key, error->message);
+		return;
+	}
+	if (!lf_server_world_check_plan(plan, &error)) {
+		g_warning("online server: the plan of %s is refused: %s", key, error->message);
+		return;
+	}
+	sim = sim_from_plan(self, key, plan);
+	if (sim_is_empty(sim)) {
+		/* nothing to run: the room stays an M16 room */
+		sim_free(sim);
+		return;
+	}
+	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_ROOM,
+	                                     key, &error);
+	if (record != NULL) {
+		g_autoptr(GVariant) memory = NULL;
+		gint64 expires;
+
+		memory = g_variant_lookup_value(record, "memory", G_VARIANT_TYPE_VARDICT);
+		if (memory != NULL && g_variant_lookup(memory, "expires", "x", &expires) &&
+		    expires > now_unix(self))
+			sim_apply_memory(self, sim, memory);
+	} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+		/* a damaged memory is forgotten, never half-applied */
+		g_warning("online server: the memory of %s: %s", key, error->message);
+	}
+	g_hash_table_replace(self->sims, g_strdup(key), sim);
+	sim_publish_all(self, sim);
+}
+
+/* writes the memory and takes the room's objects away, so it may close */
+static void
+sim_sleep(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	g_autoptr(GError) error = NULL;
+	GVariantDict sections;
+	LfServerRoom *room;
+	GHashTableIter iter;
+	gpointer key;
+
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
+	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_ROOM,
+	                                 sim->key, g_variant_dict_end(&sections), &error))
+		g_warning("online server: the memory of %s: %s", sim->key, error->message);
+	room = lf_server_get_room(self->server, sim->key);
+	if (room != NULL) {
+		g_hash_table_iter_init(&iter, sim->foes);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			lf_server_room_remove(room, GPOINTER_TO_UINT(key));
+		g_hash_table_iter_init(&iter, sim->doors);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			lf_server_room_remove(room, GPOINTER_TO_UINT(key));
+		g_hash_table_iter_init(&iter, sim->containers);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			lf_server_room_remove(room, GPOINTER_TO_UINT(key));
+	}
+}
+
+/* the sim of the room a playing account is in */
+static Sim *
+player_sim(
+	LfServerWorld *self,
+	const gchar   *account,
+	gdouble       *position
+){
+	const gchar *room;
+
+	room = lf_server_get_player_room(self->server, account);
+	if (room == NULL || !lf_server_get_player_position(self->server, account, position))
+		return NULL;
+	return (Sim *)g_hash_table_lookup(self->sims, room);
+}
+
+/* a foe, door or container of @sim by its replicated entity id */
+static gpointer
+sim_find_entity(
+	Sim      *sim,
+	guint64   entity,
+	gint     *kind
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Foe *)value)->entity == entity) {
+			*kind = 0;
+			return value;
+		}
+	g_hash_table_iter_init(&iter, sim->doors);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Door *)value)->entity == entity) {
+			*kind = 1;
+			return value;
+		}
+	g_hash_table_iter_init(&iter, sim->containers);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Container *)value)->entity == entity) {
+			*kind = 2;
+			return value;
+		}
+	return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Combat                                                             */
+
+/* the server's dice for a blow: d(3 + level) plus strength's bonus */
+static guint
+player_damage(
+	LfServerWorld *self,
+	Character     *c
+){
+	gint bonus;
+	gint roll;
+
+	bonus = ((gint)c->attributes[0] - 50) / 10;
+	roll = 1 + g_rand_int_range(self->rand, 0, 3 + (gint)c->level);
+	return (guint)MAX(roll + bonus, 1);
+}
+
+static void
+player_died(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *c,
+	Foe           *killer
+){
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *foe_name = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	guint lost;
+
+	c->dead = TRUE;
+	c->resting = FALSE;
+	c->health = 0;
+	c->deaths++;
+	c->respawn_at_us = now_us(self) +
+	                   (gint64)lf_server_config_get_respawn_seconds(config(self)) * G_USEC_PER_SEC;
+	/* the gold a death costs falls to the foe's body: others may recover it */
+	lost = (guint)(((guint64)c->gold * lf_server_config_get_death_gold_percent(config(self))) / 100);
+	c->gold -= lost;
+	killer->gold += lost;
+	foe_name = clean_value(killer->name);
+	body = g_strdup_printf("account=%s;room=%s;foe=%s;gold-lost=%u;deaths=%u", c->account,
+	                       sim->key, foe_name, lost, c->deaths);
+	receipt = issue_receipt(self, c, "death", body);
+	send_event(self, c->account, LF_WORLD_EVENT_DIED, killer->entity, killer->name, NULL,
+	           (gint)lost);
+	send_receipt(self, c, receipt);
+	change_renown(self, c, -5, "you died");
+	send_character(self, c);
+	character_save(self, c);
+	g_signal_emit(self, signals[SIGNAL_PLAYER_DIED], 0, c->account, sim->key);
+}
+
+static void
+foe_died(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Character     *killer
+){
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint respawn;
+
+	foe->alive = FALSE;
+	foe->health = 0;
+	g_clear_pointer(&foe->target, g_free);
+	respawn = lf_server_config_get_foe_respawn_seconds(config(self));
+	foe->respawn_at = respawn > 0 ? now_unix(self) + respawn : 0;
+
+	/* kill credit: the killing blow gets the foe's level of renown,
+	 * everybody else who hurt it half */
+	g_hash_table_iter_init(&iter, foe->damagers);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		Character *c;
+		gint gain;
+
+		c = character_get(self, (const gchar *)key);
+		if (c == NULL)
+			continue;
+		c->kills++;
+		gain = c == killer ? (gint)MAX(foe->level, 1u) : (gint)MAX(foe->level / 2, 1u);
+		change_renown(self, c, gain, foe->name);
+	}
+	broadcast_room(self, sim->key, LF_WORLD_EVENT_KILLED, foe->entity,
+	               lf_server_get_player_display_name(self->server, killer->account), foe->name, 0,
+	               NULL);
+	publish_foe(self, sim, foe);
+	g_signal_emit(self, signals[SIGNAL_FOE_DIED], 0, sim->key, foe->id, killer->account);
+}
+
+static void
+act_attack(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	gdouble at[3];
+	gint64 now;
+	gpointer found;
+	gint kind;
+	Sim *sim;
+	Foe *foe;
+	guint damage;
+	gpointer before;
+
+	sim = player_sim(self, c->account, at);
+	if (sim == NULL) {
+		refuse(self, c->account, "nothing to fight here");
+		return;
+	}
+	found = sim_find_entity(sim, target, &kind);
+	if (found == NULL || kind != 0 || !((Foe *)found)->alive) {
+		refuse(self, c->account, "no foe to hit there");
+		return;
+	}
+	foe = (Foe *)found;
+	if (distance(at, foe->pos) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far to hit");
+		return;
+	}
+	now = now_us(self);
+	if (c->last_blow_us != 0 &&
+	    now - c->last_blow_us < (gint64)(lf_server_config_get_attack_interval(config(self)) *
+	                                    G_USEC_PER_SEC)) {
+		refuse(self, c->account, "too fast");
+		return;
+	}
+	c->last_blow_us = now;
+	c->resting = FALSE;
+
+	/* the foe turns on whoever hits it when it fights nobody */
+	if (foe->target == NULL)
+		foe->target = g_strdup(c->account);
+	if ((gint)g_rand_int_range(self->rand, 0, 100) < (gint)foe->armor) {
+		send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, NULL, 0);
+		return;
+	}
+	/* one roll (MIN() would evaluate its arguments twice) */
+	damage = player_damage(self, c);
+	damage = MIN(damage, foe->health);
+	foe->health -= damage;
+	before = g_hash_table_lookup(foe->damagers, c->account);
+	g_hash_table_replace(foe->damagers, g_strdup(c->account),
+	                     GUINT_TO_POINTER(GPOINTER_TO_UINT(before) + damage));
+	send_event(self, c->account, LF_WORLD_EVENT_DAMAGED, foe->entity, foe->name,
+	           foe->health == 0 ? "dead" : NULL, (gint)damage);
+	if (foe->health == 0)
+		foe_died(self, sim, foe, c);
+	else
+		publish_foe(self, sim, foe);
+}
+
+/* one tick of a foe: pick a player, walk to them, strike */
+static void
+foe_tick(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	GPtrArray     *players,
+	gdouble        step
+){
+	gdouble aggro;
+	gdouble target_at[3];
+	gdouble d;
+	Character *victim;
+	gboolean moved;
+	guint i;
+
+	if (!foe->alive)
+		return;
+	aggro = lf_server_config_get_foe_aggro_radius(config(self));
+	victim = NULL;
+
+	/* keep the current target while it is here, alive and not too far */
+	if (foe->target != NULL) {
+		Character *c;
+
+		c = character_get(self, foe->target);
+		if (c != NULL && !c->dead && g_strcmp0(lf_server_get_player_room(self->server, c->account),
+		                                       sim->key) == 0 &&
+		    lf_server_get_player_position(self->server, c->account, target_at) &&
+		    distance(foe->pos, target_at) <= aggro * 2.0)
+			victim = c;
+		else
+			g_clear_pointer(&foe->target, g_free);
+	}
+	/* else the nearest player in reach of its senses */
+	if (victim == NULL) {
+		gdouble best;
+
+		best = aggro;
+		for (i = 0; i < players->len; i++) {
+			Character *c;
+			gdouble pos[3];
+
+			c = character_get(self, (const gchar *)g_ptr_array_index(players, i));
+			if (c == NULL || c->dead || !lf_server_get_player_position(self->server, c->account, pos))
+				continue;
+			d = distance(foe->pos, pos);
+			if (d <= best) {
+				best = d;
+				victim = c;
+				memcpy(target_at, pos, sizeof(target_at));
+			}
+		}
+		if (victim != NULL)
+			foe->target = g_strdup(victim->account);
+	}
+
+	moved = FALSE;
+	if (foe->cooldown > 0.0)
+		foe->cooldown -= step;
+	if (victim == NULL) {
+		/* nobody: back home */
+		d = distance(foe->pos, foe->home);
+		if (d > 0.05) {
+			gdouble move;
+
+			move = MIN(foe->speed * step, d);
+			for (i = 0; i < 3; i++)
+				foe->pos[i] += (foe->home[i] - foe->pos[i]) * move / d;
+			moved = TRUE;
+		}
+	} else {
+		d = distance(foe->pos, target_at);
+		if (d > FOE_REACH * 0.9) {
+			gdouble move;
+
+			move = MIN(foe->speed * step, d - FOE_REACH * 0.9);
+			for (i = 0; i < 3; i++)
+				foe->pos[i] += (target_at[i] - foe->pos[i]) * move / d;
+			foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
+			moved = TRUE;
+		}
+		if (distance(foe->pos, target_at) <= FOE_REACH && foe->cooldown <= 0.0) {
+			foe->cooldown = lf_server_config_get_foe_attack_interval(config(self));
+			victim->resting = FALSE;
+			if ((gint)g_rand_int_range(self->rand, 0, 100) < FOE_HIT_CHANCE) {
+				guint damage;
+
+				damage = foe->damage_min +
+				         (guint)g_rand_int_range(self->rand, 0,
+				                                 (gint)(foe->damage_max - foe->damage_min) + 1);
+				damage = MIN(MAX(damage, 1u), victim->health);
+				victim->health -= damage;
+				victim->dirty = TRUE;
+				send_event(self, victim->account, LF_WORLD_EVENT_HIT, foe->entity, foe->name, NULL,
+				           (gint)damage);
+				if (victim->health == 0)
+					player_died(self, sim, victim, foe);
+			}
+		}
+	}
+	if (moved || foe->published != foe_flags(foe))
+		publish_foe(self, sim, foe);
+}
+
+static void
+sim_tick(
+	LfServerWorld *self,
+	Sim           *sim,
+	gdouble        step
+){
+	g_autoptr(GPtrArray) players = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	gint64 now;
+
+	players = lf_server_list_room_players(self->server, sim->key);
+	if (players->len == 0) {
+		if (sim->empty_since == 0)
+			sim->empty_since = now_us(self);
+		return;
+	}
+	sim->empty_since = 0;
+	now = now_unix(self);
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *foe;
+
+		foe = (Foe *)value;
+		/* respawn timers run while the room is awake (and are kept in its memory) */
+		if (!foe->alive && foe->respawn_at != 0 && now >= foe->respawn_at) {
+			foe_reset(self, foe);
+			publish_foe(self, sim, foe);
+			continue;
+		}
+		foe_tick(self, sim, foe, players, step);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Doors and containers                                               */
+
+static void
+act_use(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	gdouble at[3];
+	gpointer found;
+	gint kind;
+	Sim *sim;
+	Door *door;
+
+	sim = player_sim(self, c->account, at);
+	found = sim != NULL ? sim_find_entity(sim, target, &kind) : NULL;
+	if (found == NULL || kind != 1) {
+		refuse(self, c->account, "no door there");
+		return;
+	}
+	door = (Door *)found;
+	if (distance(at, door->pos) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far away");
+		return;
+	}
+	if (door->locked) {
+		refuse(self, c->account, "the door is locked");
+		return;
+	}
+	door->open = !door->open;
+	publish_door(self, sim, door);
+	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, NULL, door->open ? 1 : 0);
+}
+
+/* a container, or a slain foe's body: its gold and items */
+static gboolean
+find_loot(
+	Sim         *sim,
+	guint64      target,
+	GPtrArray ***items,
+	guint      **gold,
+	gdouble    **pos,
+	const gchar **name,
+	Foe        **body
+){
+	gpointer found;
+	gint kind;
+
+	*body = NULL;
+	found = sim_find_entity(sim, target, &kind);
+	if (found == NULL || kind == 1)
+		return FALSE;
+	if (kind == 0) {
+		Foe *foe;
+
+		foe = (Foe *)found;
+		if (foe->alive)
+			return FALSE;
+		*items = &foe->items;
+		*gold = &foe->gold;
+		*pos = foe->pos;
+		*name = foe->name;
+		*body = foe;
+		return TRUE;
+	}
+	*items = &((Container *)found)->items;
+	*gold = &((Container *)found)->gold;
+	*pos = ((Container *)found)->pos;
+	*name = ((Container *)found)->name;
+	return TRUE;
+}
+
+static void
+send_contents(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint64        target,
+	guint          gold,
+	GPtrArray     *items
+){
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tsyu)"));
+	for (i = 0; i < items->len && i < 64; i++) {
+		Item *item;
+
+		item = (Item *)g_ptr_array_index(items, i);
+		g_variant_builder_add(&builder, "(tsyu)", item->id, item->name, item->tier, item->value);
+	}
+	lf_server_send(self->server, account, LF_ONLINE_OPCODE_CONTENTS,
+	               g_variant_new("(tu@a(tsyu))", target, (guint32)gold,
+	                             g_variant_builder_end(&builder)));
+}
+
+static void
+act_open(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	GPtrArray **items;
+	guint *gold;
+	gdouble *pos;
+	const gchar *name;
+	gdouble at[3];
+	Foe *body;
+	Sim *sim;
+
+	sim = player_sim(self, c->account, at);
+	if (sim == NULL || !find_loot(sim, target, &items, &gold, &pos, &name, &body)) {
+		refuse(self, c->account, "nothing to open there");
+		return;
+	}
+	if (distance(at, pos) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far away");
+		return;
+	}
+	c->open_container = target;
+	send_contents(self, c->account, target, *gold, *items);
+}
+
+/* the others looking into the same container see what is left */
+static void
+tell_lookers(
+	LfServerWorld *self,
+	Character     *taker,
+	guint64        target,
+	const gchar   *what,
+	guint          gold,
+	GPtrArray     *items
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Character *c;
+
+		c = (Character *)value;
+		if (c == taker || !c->online || c->open_container != target)
+			continue;
+		send_event(self, c->account, LF_WORLD_EVENT_TAKEN, target,
+		           lf_server_get_player_display_name(self->server, taker->account), what, 0);
+		send_contents(self, c->account, target, gold, items);
+	}
+}
+
+/* a slain foe's item under the taker's group rule (U16.3) */
+static gboolean
+share_body_item(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *source,
+	Item          *item
+){
+	GVariantBuilder items;
+
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
+	g_variant_builder_add(&items, "(syu@ay)", item->name, item->tier, item->value,
+	                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, item->state, TRUE));
+	return lf_server_groups_share_loot(lf_server_get_groups(self->server), c->account, source,
+	                                   g_variant_builder_end(&items));
+}
+
+static void
+act_take(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target,
+	guint64        item_id
+){
+	GPtrArray **items;
+	guint *gold;
+	gdouble *pos;
+	const gchar *name;
+	gdouble at[3];
+	Foe *body;
+	Sim *sim;
+	guint index;
+	Item *item;
+
+	sim = player_sim(self, c->account, at);
+	if (sim == NULL || !find_loot(sim, target, &items, &gold, &pos, &name, &body)) {
+		refuse(self, c->account, "nothing to take there");
+		return;
+	}
+	if (distance(at, pos) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far away");
+		return;
+	}
+	if (item_id == 0) {
+		guint amount;
+
+		/* the gold: whoever asks first gets it, the second finds none */
+		amount = *gold;
+		if (amount == 0) {
+			refuse(self, c->account, "the gold is gone");
+			return;
+		}
+		*gold = 0;
+		grant_gold(self, c, amount, "take", name);
+		tell_lookers(self, c, target, "gold", *gold, *items);
+	} else {
+		item = items_find(*items, item_id, &index);
+		if (item == NULL) {
+			refuse(self, c->account, "that item is gone");
+			return;
+		}
+		/* out of the container first: nobody else can take it now */
+		item = (Item *)g_ptr_array_steal_index(*items, index);
+		tell_lookers(self, c, target, item->name, *gold, *items);
+		if (body != NULL && share_body_item(self, c, name, item)) {
+			/* the group's rule hands it out (item-awarded gives it) */
+			item_free(item);
+		} else {
+			grant_item(self, c, item, "take", name);
+		}
+	}
+	if (body != NULL) {
+		publish_foe(self, sim, body);
+	} else {
+		GHashTableIter iter;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, sim->containers);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			if (((Container *)value)->entity == target)
+				publish_container(self, sim, (Container *)value);
+	}
+	send_character(self, c);
+	character_save(self, c);
+}
+
+/* U16.3: the group gave an item of a server-run room's body */
+static void
+on_item_awarded(
+	LfServerGroups *groups,
+	const gchar    *account,
+	const gchar    *name,
+	GBytes         *state,
+	gpointer        user_data
+){
+	LfServerWorld *self;
+	Character *c;
+	g_autoptr(GVariant) variant = NULL;
+	guint8 tier;
+	guint32 value;
+	gint32 parsed;
+
+	(void)groups;
+	self = LF_SERVER_WORLD(user_data);
+	c = character_get(self, account);
+	if (c == NULL)
+		return;
+	/* the server's own bytes: the tier and value as the room held them */
+	tier = LF_ITEM_TIER_NONE;
+	value = 0;
+	variant = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, state, FALSE));
+	if (g_variant_is_normal_form(variant) && g_variant_lookup(variant, "value", "i", &parsed) &&
+	    parsed > 0)
+		value = (guint32)parsed;
+	grant_item(self, c, item_new(self->next_item++, name, tier, value, state), "award", "group");
+	send_character(self, c);
+	character_save(self, c);
+}
+
+/* ------------------------------------------------------------------ */
+/* Rest                                                               */
+
+static gboolean
+in_combat(
+	LfServerWorld *self,
+	Character     *c
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->sims);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		GHashTableIter foes;
+		gpointer foe;
+
+		g_hash_table_iter_init(&foes, ((Sim *)value)->foes);
+		while (g_hash_table_iter_next(&foes, NULL, &foe))
+			if (((Foe *)foe)->alive && g_strcmp0(((Foe *)foe)->target, c->account) == 0)
+				return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+act_rest(
+	LfServerWorld *self,
+	Character     *c,
+	gboolean       start
+){
+	gdouble at[3];
+
+	if (!start) {
+		if (c->resting) {
+			c->resting = FALSE;
+			send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, NULL, 0);
+		}
+		return;
+	}
+	if (in_combat(self, c)) {
+		refuse(self, c->account, "you cannot rest with enemies near");
+		return;
+	}
+	if (!lf_server_get_player_position(self->server, c->account, at)) {
+		refuse(self, c->account, "enter a place first");
+		return;
+	}
+	/* the realm's time never skips: rest heals over real time instead */
+	c->resting = TRUE;
+	c->heal = 0.0;
+	c->heal_report = 0.0;
+	memcpy(c->rest_at, at, sizeof(at));
+	send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, NULL, 1);
+}
+
+static void
+rest_tick(
+	LfServerWorld *self,
+	Character     *c,
+	gdouble        step
+){
+	gdouble at[3];
+	gdouble rate;
+	const gchar *room;
+	Sim *sim;
+
+	if (!c->resting)
+		return;
+	if (!lf_server_get_player_position(self->server, c->account, at) ||
+	    distance(at, c->rest_at) > REST_MOVE) {
+		c->resting = FALSE;
+		send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, "moved", 0);
+		return;
+	}
+	room = lf_server_get_player_room(self->server, c->account);
+	sim = room != NULL ? (Sim *)g_hash_table_lookup(self->sims, room) : NULL;
+	rate = lf_server_config_get_rest_heal_rate(config(self));
+	/* an inn (a plan's flag, or any interior the plan marks) heals faster */
+	if (sim != NULL && sim->inn)
+		rate *= lf_server_config_get_inn_heal_factor(config(self));
+	c->heal += rate * step;
+	c->heal_report += step;
+	while (c->heal >= 1.0 && c->health < c->max_health) {
+		c->health++;
+		c->heal -= 1.0;
+		c->dirty = TRUE;
+	}
+	if (c->health >= c->max_health) {
+		c->resting = FALSE;
+		send_event(self, c->account, LF_WORLD_EVENT_HEALED, 0, NULL, NULL, (gint)c->health);
+		send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, "rested", 0);
+		send_character(self, c);
+	} else if (c->heal_report >= 1.0) {
+		c->heal_report = 0.0;
+		send_event(self, c->account, LF_WORLD_EVENT_HEALED, 0, NULL, NULL, (gint)c->health);
+	}
+}
+
+static void
+respawn_tick(
+	LfServerWorld *self,
+	Character     *c
+){
+	const gchar *room;
+	Sim *sim;
+
+	if (!c->dead || now_us(self) < c->respawn_at_us)
+		return;
+	c->dead = FALSE;
+	c->health = MAX(c->max_health / 2, 1u);
+	c->dirty = TRUE;
+	room = lf_server_get_player_room(self->server, c->account);
+	sim = room != NULL ? (Sim *)g_hash_table_lookup(self->sims, room) : NULL;
+	if (sim != NULL)
+		lf_server_teleport_player(self->server, c->account, sim->spawn[0], sim->spawn[1],
+		                          sim->spawn[2]);
+	send_event(self, c->account, LF_WORLD_EVENT_RESPAWNED, 0, NULL, NULL, (gint)c->health);
+	send_character(self, c);
+}
+
+/* ------------------------------------------------------------------ */
+/* Import                                                             */
+
+/*
+ * The offline character a client brings is checked in full: once per
+ * account, never for guests, every number within bounds a real
+ * character can reach, every item a well formed state whose value is
+ * what the item says (with the server's own data: an item that parses,
+ * its name and value taken from the parsed item).  Anything wrong
+ * refuses the whole import; nothing changes.
+ */
+static void
+handle_import(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *payload
+){
+	g_autoptr(GVariant) attributes = NULL;
+	g_autoptr(GVariant) items = NULL;
+	g_autoptr(GPtrArray) imported = NULL;
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *clean = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	const gchar *name;
+	const gchar *class_name;
+	guint32 level;
+	guint32 health;
+	guint32 max_health;
+	guint32 gold;
+	const guint8 *attrs;
+	gsize n_attrs;
+	GVariantIter iter;
+	const gchar *item_name;
+	guint8 tier;
+	guint32 value;
+	GVariant *state;
+	guint i;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests have no realm character: log in with an account");
+		return;
+	}
+	if (c->imported) {
+		refuse(self, c->account, "a character was imported into this account already");
+		return;
+	}
+	g_variant_get(payload, "(&s&suuuu@ay@a(syuay))", &name, &class_name, &level, &health,
+	              &max_health, &gold, &attributes, &items);
+	attrs = (const guint8 *)g_variant_get_fixed_array(attributes, &n_attrs, 1);
+	if (name[0] == '\0' || level < 1 || level > IMPORT_MAX_LEVEL || max_health < 1 ||
+	    max_health > 50 + level * 30 || health > max_health || gold > IMPORT_MAX_GOLD ||
+	    n_attrs != LF_WORLD_ATTRIBUTES) {
+		refuse(self, c->account, "the character is not one the game can make");
+		return;
+	}
+	for (i = 0; i < LF_WORLD_ATTRIBUTES; i++) {
+		if (attrs[i] < 1 || attrs[i] > 100) {
+			refuse(self, c->account, "an attribute is out of range");
+			return;
+		}
+	}
+
+	imported = g_ptr_array_new_with_free_func(item_free);
+	g_variant_iter_init(&iter, items);
+	while (g_variant_iter_next(&iter, "(&syu@ay)", &item_name, &tier, &value, &state)) {
+		g_autoptr(GVariant) owned = state;
+		g_autoptr(GVariant) dict = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		gint32 stated;
+
+		bytes = g_variant_get_data_as_bytes(owned);
+		dict = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, bytes, FALSE));
+		if (!g_variant_is_normal_form(dict) || !g_variant_lookup(dict, "value", "i", &stated) ||
+		    stated < 0 || stated > IMPORT_MAX_ITEM_VALUE || (guint32)stated != value) {
+			refuse(self, c->account, "an item is damaged or not what it claims");
+			return;
+		}
+		if (self->templates != NULL) {
+			g_autoptr(LfItem) parsed = NULL;
+			g_autoptr(GError) error = NULL;
+
+			/* with the server's data the item must be one the game makes */
+			parsed = lf_item_new_from_state(self->templates, dict, &error);
+			if (parsed == NULL) {
+				refuse(self, c->account, "an item is not one the game can make");
+				return;
+			}
+			g_ptr_array_add(imported, item_new(0, lf_item_get_name(parsed),
+			                                   (guint8)lf_item_get_tier(parsed),
+			                                   (guint32)MAX(lf_item_get_value(parsed), 0), bytes));
+		} else {
+			g_ptr_array_add(imported, item_new(0, item_name, tier, value, bytes));
+		}
+	}
+
+	/* everything checked: the character becomes the realm character */
+	g_free(c->name);
+	c->name = g_strdup(name);
+	g_free(c->class_name);
+	c->class_name = g_strdup(class_name);
+	c->level = level;
+	c->max_health = max_health;
+	c->health = MAX(health, 1u);
+	c->gold = MIN((guint)c->gold + gold, LF_WORLD_MAX_GOLD);
+	memcpy(c->attributes, attrs, LF_WORLD_ATTRIBUTES);
+	c->imported = TRUE;
+	for (i = 0; i < imported->len; i++) {
+		Item *item;
+
+		item = (Item *)g_ptr_array_index(imported, i);
+		item->id = self->next_item++;
+		g_ptr_array_add(c->items, item_new(item->id, item->name, item->tier, item->value,
+		                                   item->state));
+	}
+	clean = clean_value(name);
+	body = g_strdup_printf("account=%s;name=%s;level=%u;gold=%u;items=%u", c->account, clean,
+	                       level, gold, imported->len);
+	receipt = issue_receipt(self, c, "import", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_IMPORTED, 0, c->name, NULL, (gint)imported->len);
+	send_character(self, c);
+}
+
+/* ------------------------------------------------------------------ */
+/* Inspect cards                                                      */
+
+static void
+act_inspect(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *name
+){
+	GVariantBuilder gear;
+	const gchar *account;
+	Character *other;
+	guint i;
+
+	account = lf_server_find_player(self->server, name);
+	other = character_get(self, account);
+	if (other == NULL) {
+		refuse(self, c->account, "nobody of that name plays now");
+		return;
+	}
+	g_variant_builder_init(&gear, G_VARIANT_TYPE("a(syu)"));
+	for (i = 0; i < other->equipped->len && i < 16; i++) {
+		Item *item;
+
+		item = items_find(other->items, g_array_index(other->equipped, guint64, i), NULL);
+		if (item != NULL)
+			g_variant_builder_add(&gear, "(syu)", item->name, item->tier, item->value);
+	}
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_CARD,
+	               g_variant_new("(sssuiuu@a(syu))",
+	                             lf_server_get_player_display_name(self->server, other->account),
+	                             other->name != NULL ? other->name : "", other->class_name,
+	                             (guint32)other->level, (gint32)other->renown,
+	                             (guint32)other->kills, (guint32)other->deaths,
+	                             g_variant_builder_end(&gear)));
+}
+
+static void
+act_equip(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        id,
+	gboolean       on
+){
+	if (items_find(c->items, id, NULL) == NULL) {
+		refuse(self, c->account, "you have no such item");
+		return;
+	}
+	if (on && !character_wears(c, id)) {
+		if (c->equipped->len >= 16) {
+			refuse(self, c->account, "you wear too much already");
+			return;
+		}
+		g_array_append_val(c->equipped, id);
+	} else if (!on) {
+		character_unwear(c, id);
+	}
+	c->dirty = TRUE;
+	send_character(self, c);
+}
+
+/* ------------------------------------------------------------------ */
+/* Mail                                                               */
+
+static GVariant *
+load_mailbox(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GError        **error
+){
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) local = NULL;
+	GVariant *mailbox;
+
+	record = lf_server_store_load_record(lf_server_get_store(self->server),
+	                                     LF_SERVER_RECORD_MAILBOX, account, &local);
+	if (record == NULL) {
+		GVariantDict dict;
+
+		if (!g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+			g_propagate_error(error, g_steal_pointer(&local));
+			return NULL;
+		}
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert(&dict, "next-id", "t", (guint64)1);
+		g_variant_dict_insert_value(&dict, "mails", g_variant_new_array(G_VARIANT_TYPE_VARDICT,
+		                                                                NULL, 0));
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+	}
+	mailbox = g_variant_lookup_value(record, "mailbox", G_VARIANT_TYPE_VARDICT);
+	if (mailbox == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a mailbox record without its mailbox");
+		return NULL;
+	}
+	return mailbox;
+}
+
+static gboolean
+save_mailbox(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GVariant       *mailbox,
+	GError        **error
+){
+	GVariantDict sections;
+
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "mailbox", mailbox);
+	return lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_MAILBOX,
+	                                   account, g_variant_dict_end(&sections), error);
+}
+
+/* the account a letter goes to: a playing player, or a stored character */
+static gchar *
+mail_recipient(
+	LfServerWorld *self,
+	const gchar   *name
+){
+	g_autoptr(GVariant) record = NULL;
+	const gchar *playing;
+
+	playing = lf_server_find_player(self->server, name);
+	if (playing != NULL)
+		return lf_server_is_player_guest(self->server, playing) ? NULL : g_strdup(playing);
+	if (!lf_online_account_is_valid(name))
+		return NULL;
+	record = lf_server_store_load_record(lf_server_get_store(self->server),
+	                                     LF_SERVER_RECORD_CHARACTER, name, NULL);
+	return record != NULL ? g_strdup(name) : NULL;
+}
+
+static void
+handle_mail(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *payload
+){
+	g_autoptr(GVariant) ids = NULL;
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	g_autoptr(GPtrArray) attached = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *to = NULL;
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *clean = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	const gchar *recipient;
+	const gchar *subject;
+	const gchar *text;
+	const guint64 *wanted;
+	GVariantBuilder letters;
+	GVariantDict letter;
+	GVariantDict box;
+	GVariantIter iter;
+	GVariant *existing;
+	guint32 gold;
+	guint64 next;
+	gsize n;
+	gint64 now;
+	guint delay;
+	guint i;
+	Pending *pending;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests cannot send mail");
+		return;
+	}
+	g_variant_get(payload, "(&s&s&su@at)", &recipient, &subject, &text, &gold, &ids);
+	to = mail_recipient(self, recipient);
+	if (to == NULL) {
+		refuse(self, c->account, "no realm character of that name");
+		return;
+	}
+	if (g_strcmp0(to, c->account) == 0) {
+		refuse(self, c->account, "you cannot write to yourself");
+		return;
+	}
+	if (gold > c->gold) {
+		refuse(self, c->account, "you do not have that much gold");
+		return;
+	}
+	wanted = (const guint64 *)g_variant_get_fixed_array(ids, &n, sizeof(guint64));
+	for (i = 0; i < n; i++) {
+		guint j;
+
+		if (items_find(c->items, wanted[i], NULL) == NULL || character_wears(c, wanted[i])) {
+			refuse(self, c->account, "you cannot send an item you do not carry (or wear)");
+			return;
+		}
+		for (j = 0; j < i; j++) {
+			if (wanted[j] == wanted[i]) {
+				refuse(self, c->account, "an item is attached twice");
+				return;
+			}
+		}
+	}
+	mailbox = load_mailbox(self, to, &error);
+	if (mailbox == NULL) {
+		g_warning("online server: mailbox of %s: %s", to, error->message);
+		refuse(self, c->account, "the recipient's mailbox cannot be read");
+		return;
+	}
+	mails = g_variant_lookup_value(mailbox, "mails", G_VARIANT_TYPE("aa{sv}"));
+	if (mails == NULL || g_variant_n_children(mails) >= LF_SERVER_WORLD_MAILBOX) {
+		refuse(self, c->account, "the recipient's mailbox is full");
+		return;
+	}
+	if (!g_variant_lookup(mailbox, "next-id", "t", &next) || next == 0)
+		next = 1;
+
+	/* the attachments leave the sender now: the letter carries them */
+	attached = g_ptr_array_new_with_free_func(item_free);
+	for (i = 0; i < n; i++) {
+		guint index;
+
+		if (items_find(c->items, wanted[i], &index) != NULL)
+			g_ptr_array_add(attached, g_ptr_array_steal_index(c->items, index));
+	}
+	c->gold -= gold;
+	now = now_unix(self);
+	delay = lf_server_config_get_mail_delay(config(self));
+
+	g_variant_dict_init(&letter, NULL);
+	g_variant_dict_insert(&letter, "id", "t", next);
+	g_variant_dict_insert(&letter, "from", "s", c->account);
+	g_variant_dict_insert(&letter, "from-name", "s",
+	                      lf_server_get_player_display_name(self->server, c->account));
+	g_variant_dict_insert(&letter, "subject", "s", subject);
+	g_variant_dict_insert(&letter, "text", "s", text);
+	g_variant_dict_insert(&letter, "gold", "u", gold);
+	g_variant_dict_insert(&letter, "sent", "x", now);
+	g_variant_dict_insert(&letter, "deliver", "x", now + (gint64)delay);
+	g_variant_dict_insert_value(&letter, "items", items_to_variant(attached));
+	g_variant_builder_init(&letters, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, mails);
+	while ((existing = g_variant_iter_next_value(&iter)) != NULL) {
+		g_variant_builder_add_value(&letters, existing);
+		g_variant_unref(existing);
+	}
+	g_variant_builder_add_value(&letters, g_variant_dict_end(&letter));
+	g_variant_dict_init(&box, NULL);
+	g_variant_dict_insert(&box, "next-id", "t", next + 1);
+	g_variant_dict_insert_value(&box, "mails", g_variant_builder_end(&letters));
+	if (!save_mailbox(self, to, g_variant_dict_end(&box), &error)) {
+		/* the letter could not be kept: the sender keeps everything */
+		while (attached->len > 0)
+			g_ptr_array_add(c->items, g_ptr_array_steal_index(attached, 0));
+		c->gold += gold;
+		g_warning("online server: mail to %s: %s", to, error->message);
+		refuse(self, c->account, "the letter could not be sent");
+		return;
+	}
+
+	clean = clean_value(subject);
+	body = g_strdup_printf("account=%s;to=%s;mail=%" G_GUINT64_FORMAT ";gold=%u;items=%u;subject=%s",
+	                       c->account, to, next, gold, attached->len, clean);
+	receipt = issue_receipt(self, c, "mail-send", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_SENT, 0, recipient, subject, (gint)delay);
+	send_character(self, c);
+
+	pending = g_new0(Pending, 1);
+	pending->recipient = g_strdup(to);
+	pending->deliver = now + (gint64)delay;
+	pending->from = g_strdup(lf_server_get_player_display_name(self->server, c->account));
+	pending->subject = g_strdup(subject);
+	g_ptr_array_add(self->pending, pending);
+}
+
+static void
+pending_free(gpointer data)
+{
+	Pending *pending;
+
+	pending = (Pending *)data;
+	g_free(pending->recipient);
+	g_free(pending->from);
+	g_free(pending->subject);
+	g_free(pending);
+}
+
+static void
+act_mail_list(
+	LfServerWorld *self,
+	Character     *c
+){
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder out;
+	GVariantIter iter;
+	GVariant *letter;
+	gint64 now;
+	guint count;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests have no mailbox");
+		return;
+	}
+	mailbox = load_mailbox(self, c->account, &error);
+	if (mailbox == NULL) {
+		refuse(self, c->account, "your mailbox cannot be read");
+		return;
+	}
+	mails = g_variant_lookup_value(mailbox, "mails", G_VARIANT_TYPE("aa{sv}"));
+	now = now_unix(self);
+	count = 0;
+	g_variant_builder_init(&out, G_VARIANT_TYPE("a(tsssuxa(tsyu))"));
+	if (mails != NULL) {
+		g_variant_iter_init(&iter, mails);
+		while ((letter = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = letter;
+			g_autoptr(GVariant) items = NULL;
+			GVariantBuilder attached;
+			GVariantIter item_iter;
+			guint64 id;
+			const gchar *from;
+			const gchar *subject;
+			const gchar *text;
+			guint32 gold;
+			gint64 sent;
+			gint64 deliver;
+			guint64 item_id;
+			const gchar *item_name;
+			guint8 tier;
+			guint32 value;
+			GVariant *state;
+
+			if (!g_variant_lookup(owned, "deliver", "x", &deliver) || deliver > now ||
+			    count >= LF_SERVER_WORLD_MAILBOX)
+				continue;
+			g_variant_lookup(owned, "id", "t", &id);
+			if (!g_variant_lookup(owned, "from-name", "&s", &from))
+				from = "";
+			if (!g_variant_lookup(owned, "subject", "&s", &subject))
+				subject = "";
+			if (!g_variant_lookup(owned, "text", "&s", &text))
+				text = "";
+			if (!g_variant_lookup(owned, "gold", "u", &gold))
+				gold = 0;
+			if (!g_variant_lookup(owned, "sent", "x", &sent))
+				sent = 0;
+			g_variant_builder_init(&attached, G_VARIANT_TYPE("a(tsyu)"));
+			items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(tsyuay)"));
+			if (items != NULL) {
+				g_variant_iter_init(&item_iter, items);
+				while (g_variant_iter_next(&item_iter, "(t&syu@ay)", &item_id, &item_name, &tier,
+				                           &value, &state)) {
+					g_variant_builder_add(&attached, "(tsyu)", item_id, item_name, tier, value);
+					g_variant_unref(state);
+				}
+			}
+			g_variant_builder_add(&out, "(tsssux@a(tsyu))", id, from, subject, text, gold, sent,
+			                      g_variant_builder_end(&attached));
+			count++;
+		}
+	}
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_MAILBOX,
+	               g_variant_new("(@a(tsssuxa(tsyu)))", g_variant_builder_end(&out)));
+}
+
+static void
+act_mail_take(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        mail_id
+){
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	g_autoptr(GVariant) taken = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder keep;
+	GVariantDict box;
+	GVariantIter iter;
+	GVariant *letter;
+	guint64 next;
+	gint64 now;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests have no mailbox");
+		return;
+	}
+	mailbox = load_mailbox(self, c->account, &error);
+	if (mailbox == NULL) {
+		refuse(self, c->account, "your mailbox cannot be read");
+		return;
+	}
+	mails = g_variant_lookup_value(mailbox, "mails", G_VARIANT_TYPE("aa{sv}"));
+	if (!g_variant_lookup(mailbox, "next-id", "t", &next))
+		next = 1;
+	now = now_unix(self);
+	g_variant_builder_init(&keep, G_VARIANT_TYPE("aa{sv}"));
+	if (mails != NULL) {
+		g_variant_iter_init(&iter, mails);
+		while ((letter = g_variant_iter_next_value(&iter)) != NULL) {
+			guint64 id;
+			gint64 deliver;
+
+			if (taken == NULL && g_variant_lookup(letter, "id", "t", &id) && id == mail_id &&
+			    g_variant_lookup(letter, "deliver", "x", &deliver) && deliver <= now) {
+				taken = letter;
+				continue;
+			}
+			g_variant_builder_add_value(&keep, letter);
+			g_variant_unref(letter);
+		}
+	}
+	if (taken == NULL) {
+		g_variant_builder_clear(&keep);
+		refuse(self, c->account, "no such letter");
+		return;
+	}
+	/* the letter goes first: a second take finds nothing */
+	g_variant_dict_init(&box, NULL);
+	g_variant_dict_insert(&box, "next-id", "t", next);
+	g_variant_dict_insert_value(&box, "mails", g_variant_builder_end(&keep));
+	if (!save_mailbox(self, c->account, g_variant_dict_end(&box), &error)) {
+		refuse(self, c->account, "your mailbox cannot be written");
+		return;
+	}
+	{
+		g_autoptr(GVariant) items = NULL;
+		g_autoptr(GPtrArray) list = NULL;
+		const gchar *from;
+		guint32 gold;
+
+		if (!g_variant_lookup(taken, "from-name", "&s", &from))
+			from = "mail";
+		if (g_variant_lookup(taken, "gold", "u", &gold) && gold > 0)
+			grant_gold(self, c, gold, "mail-take", from);
+		items = g_variant_lookup_value(taken, "items", G_VARIANT_TYPE("a(tsyuay)"));
+		list = items_from_variant(self, items);
+		while (list->len > 0)
+			grant_item(self, c, (Item *)g_ptr_array_steal_index(list, 0), "mail-take", from);
+	}
+	character_save(self, c);
+	send_character(self, c);
+}
+
+/* letters that came due while their recipient plays */
+static void
+mail_tick(LfServerWorld *self)
+{
+	gint64 now;
+	guint i;
+
+	now = now_unix(self);
+	for (i = 0; i < self->pending->len; i++) {
+		Pending *pending;
+		Character *c;
+
+		pending = (Pending *)g_ptr_array_index(self->pending, i);
+		if (pending->deliver > now)
+			continue;
+		c = character_get(self, pending->recipient);
+		if (c != NULL && c->online)
+			send_event(self, c->account, LF_WORLD_EVENT_MAIL, 0, pending->from, pending->subject, 0);
+		g_ptr_array_remove_index(self->pending, i);
+		i--;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Requests                                                           */
+
+gboolean
+lf_server_world_handle(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          opcode,
+	GVariant      *payload
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL && payload != NULL, FALSE);
+
+	/* U16.3's loot names items the client holds: in a server-run room the
+	 * bodies are the server's, so there is nothing of the client's to share */
+	if (opcode == LF_ONLINE_OPCODE_LOOT) {
+		if (!lf_server_world_is_room_run(self, lf_server_get_player_room(self->server, account)))
+			return FALSE;
+		refuse(self, account, "the bodies here are the realm's: open them to loot");
+		return TRUE;
+	}
+	if (opcode != LF_ONLINE_OPCODE_WORLD_ACTION && opcode != LF_ONLINE_OPCODE_IMPORT &&
+	    opcode != LF_ONLINE_OPCODE_MAIL)
+		return FALSE;
+	c = character_get(self, account);
+	if (c == NULL)
+		return TRUE;
+
+	if (opcode == LF_ONLINE_OPCODE_IMPORT) {
+		handle_import(self, c, payload);
+		return TRUE;
+	}
+	if (opcode == LF_ONLINE_OPCODE_MAIL) {
+		handle_mail(self, c, payload);
+		return TRUE;
+	}
+
+	{
+		guint8 action;
+		guint64 target;
+		const gchar *text;
+		guint32 number;
+
+		g_variant_get(payload, "(yt&su)", &action, &target, &text, &number);
+		/* the dead act no more until they stand again */
+		if (c->dead && action != LF_WORLD_ACTION_CHARACTER && action != LF_WORLD_ACTION_INSPECT &&
+		    action != LF_WORLD_ACTION_MAIL_LIST) {
+			refuse(self, account, "you are dead");
+			return TRUE;
+		}
+		switch ((LfWorldAction)action) {
+		case LF_WORLD_ACTION_ATTACK:
+			act_attack(self, c, target);
+			break;
+		case LF_WORLD_ACTION_USE:
+			act_use(self, c, target);
+			break;
+		case LF_WORLD_ACTION_OPEN:
+			act_open(self, c, target);
+			break;
+		case LF_WORLD_ACTION_TAKE:
+			act_take(self, c, target, (guint64)number);
+			break;
+		case LF_WORLD_ACTION_REST:
+			act_rest(self, c, TRUE);
+			break;
+		case LF_WORLD_ACTION_STOP_REST:
+			act_rest(self, c, FALSE);
+			break;
+		case LF_WORLD_ACTION_INSPECT:
+			act_inspect(self, c, text);
+			break;
+		case LF_WORLD_ACTION_EQUIP:
+		case LF_WORLD_ACTION_UNEQUIP:
+			act_equip(self, c, (guint64)number, action == LF_WORLD_ACTION_EQUIP);
+			break;
+		case LF_WORLD_ACTION_MAIL_LIST:
+			act_mail_list(self, c);
+			break;
+		case LF_WORLD_ACTION_MAIL_TAKE:
+			act_mail_take(self, c, target);
+			break;
+		case LF_WORLD_ACTION_CHARACTER:
+		default:
+			send_character(self, c);
+			break;
+		}
+	}
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* The tick                                                           */
+
+static void
+clock_tick(
+	LfServerWorld *self,
+	gdouble        step
+){
+	gdouble advance;
+	guint64 seconds;
+	guint i;
+
+	advance = step * lf_world_time_get_time_scale(self->clock) + self->clock_frac;
+	if (advance >= 1.0) {
+		guint64 whole;
+
+		whole = (guint64)advance;
+		self->clock_frac = advance - (gdouble)whole;
+		lf_world_time_from_seconds(self->clock, lf_world_time_to_seconds(self->clock) + whole);
+	} else {
+		self->clock_frac = advance;
+	}
+	seconds = lf_world_time_to_seconds(self->clock);
+
+	/* scheduled events: each occurrence once, in order */
+	for (i = 0; i < self->schedules->len; i++) {
+		Schedule *schedule;
+		gint64 occurrence;
+
+		schedule = (Schedule *)g_ptr_array_index(self->schedules, i);
+		if (seconds < schedule->offset)
+			continue;
+		occurrence = (gint64)((seconds - schedule->offset) / schedule->period);
+		if (schedule->last < 0) {
+			/* the first sight of the clock sets the baseline */
+			schedule->last = occurrence;
+			continue;
+		}
+		while (schedule->last < occurrence) {
+			schedule->last++;
+			g_signal_emit(self, signals[SIGNAL_EVENT_DUE], 0, schedule->name,
+			              (guint64)schedule->last);
+			if (schedule->announce) {
+				GHashTableIter iter;
+				gpointer value;
+
+				g_hash_table_iter_init(&iter, self->characters);
+				while (g_hash_table_iter_next(&iter, NULL, &value))
+					if (((Character *)value)->online)
+						send_event(self, ((Character *)value)->account, LF_WORLD_EVENT_SCHEDULED,
+						           0, schedule->name, NULL, (gint)MIN(schedule->last, G_MAXINT32));
+			}
+		}
+	}
+}
+
+static gboolean
+save_counters(
+	LfServerWorld  *self,
+	GError        **error
+){
+	GVariantDict clock;
+	GVariantDict receipts;
+	GVariantDict sections;
+
+	g_variant_dict_init(&clock, NULL);
+	g_variant_dict_insert(&clock, "seconds", "t", lf_world_time_to_seconds(self->clock));
+	g_variant_dict_insert(&clock, "scale", "d", lf_world_time_get_time_scale(self->clock));
+	g_variant_dict_init(&receipts, NULL);
+	g_variant_dict_insert(&receipts, "serial", "t", self->serial);
+	g_variant_dict_insert(&receipts, "next-item", "t", self->next_item);
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "clock", g_variant_dict_end(&clock));
+	g_variant_dict_insert_value(&sections, "receipts", g_variant_dict_end(&receipts));
+	return lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_WORLD,
+	                                   NULL, g_variant_dict_end(&sections), error);
+}
+
+void
+lf_server_world_tick(
+	LfServerWorld *self,
+	gdouble        step
+){
+	GHashTableIter iter;
+	gpointer value;
+	g_autoptr(GPtrArray) sleeping = NULL;
+	gint64 now;
+	guint i;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	now = now_us(self);
+	clock_tick(self, step);
+
+	/* rooms: run the busy ones, put the long empty ones to sleep */
+	sleeping = g_ptr_array_new_with_free_func(g_free);
+	g_hash_table_iter_init(&iter, self->sims);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Sim *sim;
+
+		sim = (Sim *)value;
+		sim_tick(self, sim, step);
+		if (sim->empty_since != 0 && now - sim->empty_since >= ROOM_SLEEP_US)
+			g_ptr_array_add(sleeping, g_strdup(sim->key));
+	}
+	for (i = 0; i < sleeping->len; i++) {
+		const gchar *key;
+
+		key = (const gchar *)g_ptr_array_index(sleeping, i);
+		sim_sleep(self, (Sim *)g_hash_table_lookup(self->sims, key));
+		g_hash_table_remove(self->sims, key);
+	}
+
+	/* players: rest, respawn */
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Character *c;
+
+		c = (Character *)value;
+		if (!c->online)
+			continue;
+		rest_tick(self, c, step);
+		respawn_tick(self, c);
+	}
+	mail_tick(self);
+
+	if (now - self->last_clock_us >= CLOCK_EVERY_US) {
+		self->last_clock_us = now;
+		g_hash_table_iter_init(&iter, self->characters);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			if (((Character *)value)->online)
+				send_clock(self, ((Character *)value)->account);
+	}
+	if (now - self->last_save_us >= SAVE_EVERY_US) {
+		g_autoptr(GError) error = NULL;
+
+		self->last_save_us = now;
+		if (!lf_server_world_save(self, &error))
+			g_warning("online server: %s", error->message);
+	}
+}
+
+gboolean
+lf_server_world_save(
+	LfServerWorld  *self,
+	GError        **error
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Character *)value)->dirty)
+			character_save(self, (Character *)value);
+	return save_counters(self, error);
+}
+
+void
+lf_server_world_advance(
+	LfServerWorld *self,
+	gdouble        seconds
+){
+	gint64 left;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	/* the tests' clock: real time moves on by @seconds in fixed ticks */
+	left = (gint64)(seconds * G_USEC_PER_SEC);
+	while (left > 0) {
+		gint64 tick;
+
+		tick = MIN(left, (gint64)(G_USEC_PER_SEC / 20));
+		self->offset_us += tick;
+		lf_server_world_tick(self, (gdouble)tick / (gdouble)G_USEC_PER_SEC);
+		left -= tick;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Players come and go                                                */
+
+static void
+on_player_joined(
+	LfServer    *server,
+	const gchar *account,
+	const gchar *display,
+	gpointer     user_data
+){
+	LfServerWorld *self;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) error = NULL;
+	Character *c;
+
+	self = LF_SERVER_WORLD(user_data);
+	c = character_new(account);
+	c->guest = lf_server_is_player_guest(server, account);
+	c->name = g_strdup(display);
+	c->created = now_unix(self);
+	if (!c->guest) {
+		record = lf_server_store_load_record(lf_server_get_store(server),
+		                                     LF_SERVER_RECORD_CHARACTER, account, &error);
+		if (record != NULL) {
+			g_autoptr(GVariant) section = NULL;
+			g_autoptr(GVariant) inventory = NULL;
+
+			section = g_variant_lookup_value(record, "character", G_VARIANT_TYPE_VARDICT);
+			inventory = g_variant_lookup_value(record, "inventory", G_VARIANT_TYPE_VARDICT);
+			if (section != NULL)
+				character_load_section(self, c, section, inventory);
+		} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+			/* never replace a character the server cannot read */
+			g_warning("online server: character %s: %s", account, error->message);
+			c->guest = TRUE;
+		} else {
+			c->dirty = TRUE;
+		}
+	}
+	c->online = TRUE;
+	g_hash_table_replace(self->characters, g_strdup(account), c);
+	send_clock(self, account);
+	send_character(self, c);
+}
+
+static void
+on_player_left(
+	LfServer    *server,
+	const gchar *account,
+	gpointer     user_data
+){
+	LfServerWorld *self;
+	Character *c;
+
+	(void)server;
+	self = LF_SERVER_WORLD(user_data);
+	c = character_get(self, account);
+	if (c == NULL)
+		return;
+	c->online = FALSE;
+	character_save(self, c);
+	g_hash_table_remove(self->characters, account);
+}
+
+static void
+on_room_opened(
+	LfServer     *server,
+	LfServerRoom *room,
+	gpointer      user_data
+){
+	(void)server;
+	sim_open(LF_SERVER_WORLD(user_data), lf_server_room_get_key(room));
+}
+
+/* ------------------------------------------------------------------ */
+/* Life cycle                                                         */
+
+static void
+lf_server_world_finalize(GObject *object)
+{
+	LfServerWorld *self;
+
+	self = LF_SERVER_WORLD(object);
+	g_clear_object(&self->source);
+	g_clear_object(&self->empty);
+	g_clear_object(&self->templates);
+	g_clear_object(&self->clock);
+	g_clear_pointer(&self->sims, g_hash_table_unref);
+	g_clear_pointer(&self->characters, g_hash_table_unref);
+	g_clear_pointer(&self->schedules, g_ptr_array_unref);
+	g_clear_pointer(&self->pending, g_ptr_array_unref);
+	g_clear_pointer(&self->rand, g_rand_free);
+	memset(self->key, 0, sizeof(self->key));
+	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
+}
+
+static void
+lf_server_world_class_init(LfServerWorldClass *klass)
+{
+	G_OBJECT_CLASS(klass)->finalize = lf_server_world_finalize;
+
+	/* LfServerWorld::event-due (name, occurrence) */
+	signals[SIGNAL_EVENT_DUE] = g_signal_new("event-due", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_UINT64);
+	/* LfServerWorld::foe-died (room, object id, killer) */
+	signals[SIGNAL_FOE_DIED] = g_signal_new("foe-died", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT,
+		G_TYPE_STRING);
+	/* LfServerWorld::player-died (account, room) */
+	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);
+}
+
+static void
+schedule_free(gpointer data)
+{
+	g_free(((Schedule *)data)->name);
+	g_free(data);
+}
+
+static void
+lf_server_world_init(LfServerWorld *self)
+{
+	self->sims = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, sim_free);
+	self->characters = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, character_free);
+	self->schedules = g_ptr_array_new_with_free_func(schedule_free);
+	self->pending = g_ptr_array_new_with_free_func(pending_free);
+	self->rand = g_rand_new();
+	self->clock = lf_world_time_new();
+	self->empty = LF_SERVER_ROOM_SOURCE(lf_server_plan_source_new());
+	self->next_item = 1;
+}
+
+LfServerWorld *
+lf_server_world_new(
+	LfServer  *server,
+	GError   **error
+){
+	g_autoptr(LfServerWorld) self = NULL;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) local = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+
+	self = (LfServerWorld *)g_object_new(LF_TYPE_SERVER_WORLD, NULL);
+	self->server = server;
+	if (!load_key(self, error))
+		return NULL;
+	lf_world_time_set_time_scale(self->clock, lf_server_config_get_world_time_scale(config(self)));
+	lf_world_time_set_classic_start(self->clock);
+
+	record = lf_server_store_load_record(lf_server_get_store(server), LF_SERVER_RECORD_WORLD, NULL,
+	                                     &local);
+	if (record != NULL) {
+		g_autoptr(GVariant) clock = NULL;
+		g_autoptr(GVariant) receipts = NULL;
+		guint64 seconds;
+
+		clock = g_variant_lookup_value(record, "clock", G_VARIANT_TYPE_VARDICT);
+		receipts = g_variant_lookup_value(record, "receipts", G_VARIANT_TYPE_VARDICT);
+		if (clock != NULL && g_variant_lookup(clock, "seconds", "t", &seconds))
+			lf_world_time_from_seconds(self->clock, seconds);
+		if (receipts != NULL) {
+			(void)g_variant_lookup(receipts, "serial", "t", &self->serial);
+			if (!g_variant_lookup(receipts, "next-item", "t", &self->next_item) ||
+			    self->next_item == 0)
+				self->next_item = 1;
+		}
+	} else if (!g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+		g_propagate_error(error, g_steal_pointer(&local));
+		return NULL;
+	}
+
+	g_signal_connect_object(server, "player-joined", G_CALLBACK(on_player_joined), self,
+	                        (GConnectFlags)0);
+	g_signal_connect_object(server, "player-left", G_CALLBACK(on_player_left), self,
+	                        (GConnectFlags)0);
+	g_signal_connect_object(server, "room-opened", G_CALLBACK(on_room_opened), self,
+	                        (GConnectFlags)0);
+	g_signal_connect_object(lf_server_get_groups(server), "item-awarded",
+	                        G_CALLBACK(on_item_awarded), self, (GConnectFlags)0);
+	self->last_clock_us = now_us(self);
+	self->last_save_us = self->last_clock_us;
+	return g_steal_pointer(&self);
+}
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                         */
+
+void
+lf_server_world_set_room_source(
+	LfServerWorld      *self,
+	LfServerRoomSource *source
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(source == NULL || LF_IS_SERVER_ROOM_SOURCE(source));
+	g_set_object(&self->source, source);
+}
+
+LfServerRoomSource *
+lf_server_world_get_room_source(LfServerWorld *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+	return self->source;
+}
+
+void
+lf_server_world_set_item_templates(
+	LfServerWorld       *self,
+	LfItemTemplateTable *templates
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_set_object(&self->templates, templates);
+}
+
+void
+lf_server_world_set_seed(
+	LfServerWorld *self,
+	guint32        seed
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_rand_set_seed(self->rand, seed);
+}
+
+gboolean
+lf_server_world_is_room_run(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	return key != NULL && g_hash_table_contains(self->sims, key);
+}
+
+GVariant *
+lf_server_world_describe_room(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	g_autoptr(GPtrArray) players = NULL;
+	GVariantBuilder foes;
+	GVariantBuilder doors;
+	GVariantBuilder containers;
+	GVariantDict dict;
+	GHashTableIter iter;
+	gpointer value;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return NULL;
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("a(usbuddd)"));
+	g_variant_builder_init(&containers, G_VARIANT_TYPE("a(usuu)"));
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *foe;
+
+		foe = (Foe *)value;
+		g_variant_builder_add(&foes, "(usbuddd)", foe->id, foe->name, foe->alive,
+		                      (guint32)foe->health, foe->pos[0], foe->pos[1], foe->pos[2]);
+		if (!foe->alive)
+			g_variant_builder_add(&containers, "(usuu)", foe->id, foe->name, (guint32)foe->gold,
+			                      (guint32)foe->items->len);
+	}
+	g_variant_builder_init(&doors, G_VARIANT_TYPE("a(ubb)"));
+	g_hash_table_iter_init(&iter, sim->doors);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		g_variant_builder_add(&doors, "(ubb)", ((Door *)value)->id, ((Door *)value)->open,
+		                      ((Door *)value)->locked);
+	g_hash_table_iter_init(&iter, sim->containers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Container *container;
+
+		container = (Container *)value;
+		g_variant_builder_add(&containers, "(usuu)", container->id, container->name,
+		                      (guint32)container->gold, (guint32)container->items->len);
+	}
+	players = lf_server_list_room_players(self->server, key);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "foes", g_variant_builder_end(&foes));
+	g_variant_dict_insert_value(&dict, "doors", g_variant_builder_end(&doors));
+	g_variant_dict_insert_value(&dict, "containers", g_variant_builder_end(&containers));
+	g_variant_dict_insert(&dict, "players", "u", (guint32)players->len);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+guint64
+lf_server_world_get_entity_id(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        object_id
+){
+	Sim *sim;
+	gpointer found;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return 0;
+	found = g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(object_id));
+	if (found != NULL)
+		return ((Foe *)found)->entity;
+	found = g_hash_table_lookup(sim->doors, GUINT_TO_POINTER(object_id));
+	if (found != NULL)
+		return ((Door *)found)->entity;
+	found = g_hash_table_lookup(sim->containers, GUINT_TO_POINTER(object_id));
+	return found != NULL ? ((Container *)found)->entity : 0;
+}
+
+guint64
+lf_server_world_get_world_seconds(LfServerWorld *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+	return lf_world_time_to_seconds(self->clock);
+}
+
+void
+lf_server_world_set_world_seconds(
+	LfServerWorld *self,
+	guint64        seconds
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	lf_world_time_from_seconds(self->clock, seconds);
+	self->clock_frac = 0.0;
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Character *)value)->online)
+			send_clock(self, ((Character *)value)->account);
+}
+
+gboolean
+lf_server_world_schedule(
+	LfServerWorld *self,
+	const gchar   *name,
+	guint64        period,
+	guint64        offset,
+	gboolean       announce
+){
+	Schedule *schedule;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	if (name == NULL || name[0] == '\0' || strlen(name) > 64 || !g_utf8_validate(name, -1, NULL) ||
+	    period < 60)
+		return FALSE;
+	lf_server_world_unschedule(self, name);
+	schedule = g_new0(Schedule, 1);
+	schedule->name = g_strdup(name);
+	schedule->period = period;
+	schedule->offset = offset % period;
+	schedule->announce = announce;
+	schedule->last = -1;
+	g_ptr_array_add(self->schedules, schedule);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_unschedule(
+	LfServerWorld *self,
+	const gchar   *name
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	for (i = 0; i < self->schedules->len; i++) {
+		if (g_strcmp0(((Schedule *)g_ptr_array_index(self->schedules, i))->name, name) == 0) {
+			g_ptr_array_remove_index(self->schedules, i);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+GVariant *
+lf_server_world_get_character(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	g_autoptr(GVariant) record = NULL;
+	GVariantDict dict;
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	c = character_get(self, account);
+	if (c != NULL) {
+		g_variant_dict_init(&dict, character_section(c));
+		g_variant_dict_insert_value(&dict, "items", items_to_variant(c->items));
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+	}
+	if (account == NULL || !lf_online_account_is_valid(account))
+		return NULL;
+	record = lf_server_store_load_record(lf_server_get_store(self->server),
+	                                     LF_SERVER_RECORD_CHARACTER, account, NULL);
+	if (record == NULL)
+		return NULL;
+	{
+		g_autoptr(GVariant) section = NULL;
+		g_autoptr(GVariant) inventory = NULL;
+		g_autoptr(GVariant) items = NULL;
+
+		section = g_variant_lookup_value(record, "character", G_VARIANT_TYPE_VARDICT);
+		if (section == NULL)
+			return NULL;
+		inventory = g_variant_lookup_value(record, "inventory", G_VARIANT_TYPE_VARDICT);
+		items = inventory != NULL ? g_variant_lookup_value(inventory, "items",
+		                                                   G_VARIANT_TYPE("a(tsyuay)")) : NULL;
+		g_variant_dict_init(&dict, section);
+		g_variant_dict_insert_value(&dict, "items", items != NULL ? g_variant_ref(items)
+		                            : g_variant_new_array(G_VARIANT_TYPE("(tsyuay)"), NULL, 0));
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+	}
+}
+
+gint
+lf_server_world_get_renown(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	g_autoptr(GVariant) character = NULL;
+	gint32 renown;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	character = lf_server_world_get_character(self, account);
+	if (character == NULL || !g_variant_lookup(character, "renown", "i", &renown))
+		return 0;
+	return renown;
+}
+
+gboolean
+lf_server_world_add_renown(
+	LfServerWorld *self,
+	const gchar   *account,
+	gint           delta,
+	const gchar   *reason
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = character_get(self, account);
+	if (c == NULL || !c->online)
+		return FALSE;
+	change_renown(self, c, delta, reason);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_give_gold(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	const gchar   *reason
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = character_get(self, account);
+	if (c == NULL || !c->online)
+		return FALSE;
+	grant_gold(self, c, gold, "reward", reason != NULL ? reason : "the realm");
+	send_character(self, c);
+	character_save(self, c);
+	return TRUE;
+}

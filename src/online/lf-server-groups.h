@@ -196,6 +196,37 @@ lf_server_groups_get_loot_rule(
 	const gchar    *account
 );
 
+/**
+ * lf_server_groups_share_loot:
+ * @self: an #LfServerGroups
+ * @account: the playing looter
+ * @source: (nullable): where the items lie (a body's name)
+ * @items: (transfer floating): the items, a(syuay) (name, #LfItemTier,
+ *   value, state), held by the server
+ * U17.1: hands out the items of a server-run room's body under the
+ * looter's group rule.  The winners' items reach them through
+ * #LfServerGroups::item-awarded (the shared world puts them into the
+ * winner's realm inventory); the awards only announce them.
+ * Returns: %FALSE when the looter keeps everything (no group, free for
+ *   all, nobody near): the caller gives the items itself
+ */
+gboolean
+lf_server_groups_share_loot(
+	LfServerGroups *self,
+	const gchar    *account,
+	const gchar    *source,
+	GVariant       *items
+);
+
+/**
+ * LfServerGroups::item-awarded:
+ * @groups: the #LfServerGroups
+ * @account: the winner
+ * @item: the item's name
+ * @state: the item's state
+ * U17.1: an item of a server-run room's body was awarded.
+ */
+
 G_END_DECLS
 
 #endif /* LF_SERVER_GROUPS_H */

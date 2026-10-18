@@ -548,6 +548,12 @@
 #include "online/lf-server-groups.h"
 #include "online/lf-party-frames.h"
 
+/* M17 (U17.1): the shared world */
+#include "online/lf-server-room-source.h"
+#include "online/lf-server-world.h"
+#include "online/lf-server-session-source.h"
+#include "online/lf-online-world.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

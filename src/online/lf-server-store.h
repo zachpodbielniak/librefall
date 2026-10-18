@@ -49,12 +49,27 @@ G_BEGIN_DECLS
  *   "groups" (next group id, the groups with their members) (nick
  *   "groups")
  *
+ * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
+ *   account (U17.1): sections "character" (v2: name, class, level,
+ *   vitals, gold, attributes, renown, kills, deaths, worn items, the
+ *   receipts) and "inventory" (v1: the items) (nick "character")
+ * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
+ *   "mailbox" (v1) (nick "mailbox")
+ * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
+ *   section "memory" (v1: cleared foes, doors, containers, when it
+ *   lapses) (nick "room")
+ * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
+ *   (v1) and "receipts" (v1) (nick "world")
  * The kinds of stored record; each has its own chain of steps.
  */
 typedef enum {
 	LF_SERVER_RECORD_REALM,
 	LF_SERVER_RECORD_ACCOUNT,
-	LF_SERVER_RECORD_GROUPS
+	LF_SERVER_RECORD_GROUPS,
+	LF_SERVER_RECORD_CHARACTER,
+	LF_SERVER_RECORD_MAILBOX,
+	LF_SERVER_RECORD_ROOM,
+	LF_SERVER_RECORD_WORLD
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -217,6 +232,44 @@ lf_server_store_save_groups(
 	LfServerStore  *self,
 	GVariant       *groups,
 	GError        **error
+);
+
+/**
+ * lf_server_store_load_record:
+ * @self: an #LfServerStore
+ * @kind: a record kind of U17.1 (character, mailbox, room or world)
+ * @name: the record's name: the account (character, mailbox), the room
+ *   key (room); ignored for the world
+ * @error: return location for a #GError
+ * Reads (and if needed converts) a record of the shared world.
+ * Returns: (transfer full) (nullable): its sections by name (a{sv}), or
+ *   %NULL with %LF_ERROR_NOT_FOUND when there is none yet
+ */
+GVariant *
+lf_server_store_load_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+);
+
+/**
+ * lf_server_store_save_record:
+ * @self: an #LfServerStore
+ * @kind: a record kind of U17.1
+ * @name: the record's name (as lf_server_store_load_record())
+ * @sections: (transfer floating): the sections by name (a{sv}); each
+ *   must be a section of @kind and is written at its current version
+ * @error: return location for a #GError
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GVariant            *sections,
+	GError             **error
 );
 
 /**

@@ -25,6 +25,12 @@
  *               created x and last-seen x
  *   groups record (U16.3, new in format 3)
  *     format 3: "groups" v1 {next-id t, groups aa{sv}}
+ *   character, mailbox, room and world records (U17.1, new in format 3)
+ *     "character" v1: the development layout of U17.1 (no renown, no
+ *               worn items); v2 adds renown i (earned back from the
+ *               kills and deaths) and equipped at
+ *     "inventory" v1, "mailbox" v1, "memory" v1, "clock" v1,
+ *     "receipts" v1
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -40,7 +46,11 @@
 G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_GROUPS, "groups"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_GROUPS, "groups"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CHARACTER, "character"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ROOM, "room"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WORLD, "world"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -48,6 +58,13 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define PROFILE_SECTION_VERSION  (3)
 #define SETTINGS_SECTION_VERSION (1)
 #define GROUPS_SECTION_VERSION   (1)
+/* U17.1 */
+#define CHARACTER_SECTION_VERSION (2)
+#define INVENTORY_SECTION_VERSION (1)
+#define MAILBOX_SECTION_VERSION   (1)
+#define MEMORY_SECTION_VERSION    (1)
+#define CLOCK_SECTION_VERSION     (1)
+#define RECEIPTS_SECTION_VERSION  (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -282,6 +299,44 @@ profile_section_2_to_3(
 }
 
 /* ------------------------------------------------------------------ */
+/* Steps: character record (U17.1)                                    */
+
+/*
+ * character v1 -> v2: renown and the worn items.  A v1 character earned
+ * no renown on record; it gets what the v2 rules would have given it for
+ * the same history (a point per kill, five less per death, never below
+ * zero), and wears nothing until the player equips again.
+ */
+static GVariant *
+character_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) with_renown = NULL;
+	guint32 kills;
+	guint32 deaths;
+	gint64 renown;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v1 is not a dictionary");
+		return NULL;
+	}
+	if (!g_variant_lookup(state, "kills", "u", &kills))
+		kills = 0;
+	if (!g_variant_lookup(state, "deaths", "u", &deaths))
+		deaths = 0;
+	renown = (gint64)kills - 5 * (gint64)deaths;
+	if (renown < 0)
+		renown = 0;
+	if (renown > G_MAXINT32)
+		renown = G_MAXINT32;
+	with_renown = dict_set(state, "renown", g_variant_new_int32((gint32)renown));
+	return dict_set(with_renown, "equipped", g_variant_new_array(G_VARIANT_TYPE_UINT64, NULL, 0));
+}
+
+/* ------------------------------------------------------------------ */
 /* Migrators                                                          */
 
 static LrgSaveMigrator *
@@ -313,6 +368,22 @@ build_migrator(LfServerRecordKind kind)
 		 * layout adds its section step here */
 		lrg_save_migrator_set_section_version(migrator, "groups", GROUPS_SECTION_VERSION);
 		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_CHARACTER) {
+		lrg_save_migrator_set_section_version(migrator, "character", CHARACTER_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
+		ok = lrg_save_migrator_add_section_step(migrator, "character", 1,
+		         "character: renown and the worn items",
+		         character_section_1_to_2, NULL, NULL, &error);
+	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
+		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_ROOM) {
+		lrg_save_migrator_set_section_version(migrator, "memory", MEMORY_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_WORLD) {
+		lrg_save_migrator_set_section_version(migrator, "clock", CLOCK_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "receipts", RECEIPTS_SECTION_VERSION);
+		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
@@ -339,6 +410,8 @@ build_migrator(LfServerRecordKind kind)
 static LrgSaveMigrator *
 get_migrator(LfServerRecordKind kind)
 {
+	static gsize world_once[4] = { 0, 0, 0, 0 };
+	static LrgSaveMigrator *world[4] = { NULL, NULL, NULL, NULL };
 	static gsize realm_once = 0;
 	static gsize account_once = 0;
 	static gsize groups_once = 0;
@@ -352,6 +425,17 @@ get_migrator(LfServerRecordKind kind)
 			g_once_init_leave(&realm_once, 1);
 		}
 		return realm;
+	}
+	if (kind >= LF_SERVER_RECORD_CHARACTER && kind <= LF_SERVER_RECORD_WORLD) {
+		guint index;
+
+		/* U17.1's kinds */
+		index = (guint)kind - (guint)LF_SERVER_RECORD_CHARACTER;
+		if (g_once_init_enter(&world_once[index])) {
+			world[index] = build_migrator(kind);
+			g_once_init_leave(&world_once[index], 1);
+		}
+		return world[index];
 	}
 	if (kind == LF_SERVER_RECORD_GROUPS) {
 		if (g_once_init_enter(&groups_once)) {
@@ -832,4 +916,157 @@ lf_server_store_save_groups(
 	lrg_save_document_set_section(document, "groups", owned, GROUPS_SECTION_VERSION);
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
 	return write_document(self, GROUPS_KEY, out, NULL, 0, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.1: the shared world's records                                  */
+
+typedef struct {
+	const gchar *name;
+	guint        version;
+} SectionInfo;
+
+static const SectionInfo character_sections[] = {
+	{ "character", CHARACTER_SECTION_VERSION },
+	{ "inventory", INVENTORY_SECTION_VERSION },
+	{ NULL, 0 }
+};
+static const SectionInfo mailbox_sections[] = {
+	{ "mailbox", MAILBOX_SECTION_VERSION },
+	{ NULL, 0 }
+};
+static const SectionInfo room_sections[] = {
+	{ "memory", MEMORY_SECTION_VERSION },
+	{ NULL, 0 }
+};
+static const SectionInfo world_sections[] = {
+	{ "clock", CLOCK_SECTION_VERSION },
+	{ "receipts", RECEIPTS_SECTION_VERSION },
+	{ NULL, 0 }
+};
+
+/* the store key of a shared world record, or NULL with @error */
+static gchar *
+world_record_key(
+	LfServerRecordKind    kind,
+	const gchar          *name,
+	const SectionInfo   **sections,
+	GError              **error
+){
+	switch (kind) {
+	case LF_SERVER_RECORD_CHARACTER:
+	case LF_SERVER_RECORD_MAILBOX:
+		if (name == NULL || !lf_online_account_is_valid(name))
+			break;
+		*sections = kind == LF_SERVER_RECORD_CHARACTER ? character_sections : mailbox_sections;
+		return g_strconcat(kind == LF_SERVER_RECORD_CHARACTER ? "librefall/character/"
+		                                                      : "librefall/mail/", name, NULL);
+	case LF_SERVER_RECORD_ROOM:
+		if (name == NULL || !lf_online_room_key_parse(name, NULL, NULL, NULL))
+			break;
+		*sections = room_sections;
+		return g_strconcat("librefall/room/", name, NULL);
+	case LF_SERVER_RECORD_WORLD:
+		*sections = world_sections;
+		return g_strdup("librefall/world");
+	case LF_SERVER_RECORD_REALM:
+	case LF_SERVER_RECORD_ACCOUNT:
+	case LF_SERVER_RECORD_GROUPS:
+	default:
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: %s records have their own functions",
+		            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind));
+		return NULL;
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad %s record name",
+	            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind));
+	return NULL;
+}
+
+GVariant *
+lf_server_store_load_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autofree gchar *key = NULL;
+	const SectionInfo *sections;
+	GVariantDict dict;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	sections = NULL;
+	key = world_record_key(kind, name, &sections, error);
+	if (key == NULL)
+		return NULL;
+	document = read_document(self, kind, key, error);
+	if (document == NULL)
+		return NULL;
+	g_variant_dict_init(&dict, NULL);
+	for (i = 0; sections[i].name != NULL; i++) {
+		GVariant *section;
+
+		section = lrg_save_document_get_section(document, sections[i].name);
+		if (section != NULL)
+			g_variant_dict_insert_value(&dict, sections[i].name, section);
+	}
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+gboolean
+lf_server_store_save_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GVariant            *sections,
+	GError             **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autofree gchar *key = NULL;
+	const SectionInfo *known;
+	GVariantIter iter;
+	const gchar *section_name;
+	GVariant *value;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(sections != NULL, FALSE);
+
+	owned = g_variant_ref_sink(sections);
+	known = NULL;
+	key = world_record_key(kind, name, &known, error);
+	if (key == NULL)
+		return FALSE;
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: sections are an a{sv}");
+		return FALSE;
+	}
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	g_variant_iter_init(&iter, owned);
+	while (g_variant_iter_next(&iter, "{&sv}", &section_name, &value)) {
+		guint i;
+		gboolean found;
+
+		found = FALSE;
+		for (i = 0; known[i].name != NULL; i++) {
+			if (g_strcmp0(known[i].name, section_name) == 0) {
+				lrg_save_document_set_section(document, section_name, value, known[i].version);
+				found = TRUE;
+				break;
+			}
+		}
+		g_variant_unref(value);
+		if (!found) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "server store: %s records have no section %s",
+			            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind), section_name);
+			return FALSE;
+		}
+	}
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return write_document(self, key, out, NULL, 0, error);
 }

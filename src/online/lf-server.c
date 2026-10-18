@@ -28,6 +28,7 @@
 
 #include "librefall.h"
 #include "online/lf-server-groups-private.h"
+#include "online/lf-server-world-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -98,6 +99,7 @@ struct _LfServer {
 	LfServerStore    *store;
 	LfServerAccounts *accounts;
 	LfServerGroups   *groups;      /* U16.3 */
+	LfServerWorld    *world;       /* U17.1 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
 	LrgMmoRealm      *realm;
@@ -941,6 +943,10 @@ on_message(
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
 	default:
+		/* U17.1: the shared world (and the loot of its server-run rooms) */
+		if (lf_server_world_handle(self->world, lf_server_identity_get_account(peer->identity),
+		                           opcode, payload))
+			break;
 		/* U16.3: the group messages */
 		if (lf_server_groups_handle(self->groups, lf_server_identity_get_account(peer->identity),
 		                            opcode, payload))
@@ -1080,7 +1086,6 @@ on_tick(
 
 	(void)realm;
 	(void)number;
-	(void)step;
 	self = LF_SERVER(user_data);
 	now = g_get_monotonic_time();
 	g_hash_table_iter_init(&iter, self->peers);
@@ -1092,6 +1097,7 @@ on_tick(
 			send_state(self, peer, now);
 	}
 	lf_server_groups_tick(self->groups);
+	lf_server_world_tick(self->world, step);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1203,6 +1209,7 @@ lf_server_dispose(GObject *object)
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
 	g_clear_object(&self->groups);
+	g_clear_object(&self->world);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
 }
 
@@ -1326,6 +1333,11 @@ lf_server_new(
 	if (!lf_server_groups_load(self->groups, error))
 		return NULL;
 
+	/* --- U17.1: the shared world: the clock, the receipt key --- */
+	self->world = lf_server_world_new(self, error);
+	if (self->world == NULL)
+		return NULL;
+
 	/* --- accounts: the worker opens its own connection to the store --- */
 	self->accounts = lf_server_accounts_new(config, location, error);
 	if (self->accounts == NULL)
@@ -1426,6 +1438,9 @@ lf_server_stop(LfServer *self)
 		drop_peer(self, g_array_index(ids, guint32, i));
 
 	if (!lf_server_groups_save(self->groups, &groups_error))
+		g_warning("online server: %s", groups_error->message);
+	g_clear_error(&groups_error);
+	if (!lf_server_world_save(self->world, &groups_error))
 		g_warning("online server: %s", groups_error->message);
 	save_realm(self);
 	if (self->source_id != 0) {
@@ -1650,4 +1665,77 @@ lf_server_get_player_display_name(
 
 	peer = account != NULL ? find_account(self, account) : NULL;
 	return peer != NULL ? lf_server_identity_get_display_name(peer->identity) : NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.1: what the shared world needs                                 */
+
+LfServerWorld *
+lf_server_get_world(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->world;
+}
+
+gboolean
+lf_server_teleport_player(
+	LfServer    *self,
+	const gchar *account,
+	gdouble      x,
+	gdouble      y,
+	gdouble      z
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+
+	peer = account != NULL ? find_account(self, account) : NULL;
+	if (peer == NULL || peer->room == NULL || !isfinite(x) || !isfinite(y) || !isfinite(z))
+		return FALSE;
+	peer->pos[0] = x;
+	peer->pos[1] = y;
+	peer->pos[2] = z;
+	publish_body(self, peer);
+	/* the next state message carries it even when nothing else moved */
+	peer->last_state_us = 0;
+	return TRUE;
+}
+
+GPtrArray *
+lf_server_list_room_players(
+	LfServer    *self,
+	const gchar *key
+){
+	GHashTableIter iter;
+	gpointer value;
+	GPtrArray *out;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	out = g_ptr_array_new_with_free_func(g_free);
+	if (key == NULL)
+		return out;
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0 && g_strcmp0(peer->room, key) == 0)
+			g_ptr_array_add(out, g_strdup(lf_server_identity_get_account(peer->identity)));
+	}
+	g_ptr_array_sort_values(out, (GCompareFunc)g_strcmp0);
+	return out;
+}
+
+gboolean
+lf_server_is_player_guest(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer != NULL && lf_server_identity_is_guest(peer->identity);
 }

@@ -2,3 +2,5 @@
 #+description: Hand-written librefall-server records of every state format, read by tests/test-server-store.c
 
 Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v3/= are the formats; =account-*= are account records, =realm= the realm record.
+
+=v3/character-v1-tamsin.gvariant= (U17.1) is a realm character record of format 3 whose =character= section is still at version 1 (the development layout without =renown= and =equipped=): =tests/test-online-world.c= converts it through the section step and checks every field.
