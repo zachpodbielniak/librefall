@@ -133,6 +133,6 @@ lf.server.state_set("visits=" .. visits)        -- written at the next save
 
 * Left
 
-- Chat itself is the presence unit's (U16.2): =lf_server_mods_filter_chat()= is the call its chat path makes; until the units are joined the filter is reached through the API only.
+- Chat itself is the presence unit's (U16.2): its chat path calls =lf_server_mods_filter_chat()= for every line after the mute, rate and length checks (the M16 integration); a block is told to the speaker with the handler's =reason= (or "The realm did not take that line."), and a rewrite that is not clean text is refused the same way.  A slash command typed in the chat window that neither the presence nor the macro runner knows goes to the realm as =command= (=server-command= handlers may take it); the answer is a system line of the chat log.
 - Content is declared, not shipped: the server lists the client mods a player needs; it does not send files.
 - A hook handler's time is not budgeted (only the tick is); a handler that loops forever holds the server.  Lua handlers could get the tick's count hook in a later unit.

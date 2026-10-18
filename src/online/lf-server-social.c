@@ -1226,7 +1226,9 @@ handle_chat(
 	g_autoptr(GPtrArray) list = NULL;
 	g_autofree gchar *why = NULL;
 	g_autofree gchar *channel_name = NULL;
+	g_autofree gchar *filtered = NULL;
 	const gchar *target_field;
+	LfServerMods *mods;
 	Player *recipient;
 	guint64 entity;
 	gint64 now;
@@ -1259,6 +1261,29 @@ handle_chat(
 		self->dropped++;
 		refuse(self, sender, LF_TR("That line is too long."));
 		return;
+	}
+
+	/* the realm's mods see every line first (server-chat, U16.5): they
+	 * may rewrite it or block it (the M16 integration) */
+	mods = lf_server_get_mods(self->server);
+	if (mods != NULL) {
+		g_autofree gchar *reason = NULL;
+
+		filtered = lf_server_mods_filter_chat(mods, sender->account,
+		                                      lf_enum_to_nick(LF_TYPE_ONLINE_CHAT_CHANNEL,
+		                                                      (gint)channel),
+		                                      text, &reason);
+		if (filtered == NULL) {
+			refuse(self, sender, reason != NULL && reason[0] != '\0'
+			                     ? reason : LF_TR("The realm did not take that line."));
+			return;
+		}
+		/* a rewritten line still has to be one the wire carries */
+		if (!lf_online_text_is_clean(filtered, LF_ONLINE_MAX_TEXT) || filtered[0] == '\0') {
+			refuse(self, sender, LF_TR("The realm did not take that line."));
+			return;
+		}
+		text = filtered;
 	}
 
 	target_field = "";

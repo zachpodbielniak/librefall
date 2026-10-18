@@ -29,7 +29,7 @@ The *Local* tab shows say, yell, emotes, rolls, notices and social events (=LF_O
 
 * Typing
 
-=lf_ui_chat_window_submit()= takes the box's line: =lf_online_presence_execute()= (a plain line goes to the current channel, a chat command does its work); a slash command that is not a chat command goes to the session's macro runner (=/cast=, =/use=, a mod's command); what fails is said in the log.
+=lf_ui_chat_window_submit()= takes the box's line: =lf_online_presence_execute()= (a plain line goes to the current channel, a chat command does its work); a slash command that is not a chat command goes to the session's macro runner when it knows it (=/cast=, =/use=, a mod's command, a command of the realm's server mods); any other goes to the realm itself (=lf_online_client_send_command()=), whose =server-command= handlers may take it ([[file:../online/server-mods.org][online/server-mods.org]]), and the realm's answer is a system line of the log (M16 integration); what fails is said in the log.
 
 * The chat HUD
 

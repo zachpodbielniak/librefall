@@ -2074,6 +2074,18 @@ lf_server_groups_list_members(
 	return out;
 }
 
+guint64
+lf_server_groups_get_group_id(
+	LfServerGroups *self,
+	const gchar    *account
+){
+	Group *group;
+
+	g_return_val_if_fail(LF_IS_SERVER_GROUPS(self), 0);
+	group = group_of(self, account);
+	return group != NULL ? group->id : 0;
+}
+
 const gchar *
 lf_server_groups_get_leader(
 	LfServerGroups *self,

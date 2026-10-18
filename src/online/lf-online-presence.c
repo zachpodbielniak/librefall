@@ -1475,6 +1475,24 @@ lf_online_presence_init(LfOnlinePresence *self)
 	self->channel = LF_ONLINE_CHAT_SAY;
 }
 
+/* the realm's answer to a slash command (U16.5's command-result): a
+ * system line of the chat log, where a command typed in the chat window
+ * shows its answer (the M16 integration) */
+static void
+on_command_result(
+	LfOnlineClient *client,
+	guint64         request,
+	gboolean        ok,
+	const gchar    *text,
+	gpointer        user_data
+){
+	(void)client;
+	(void)request;
+	(void)ok;
+	if (text != NULL && text[0] != '\0')
+		lf_online_presence_add_system_line(LF_ONLINE_PRESENCE(user_data), text);
+}
+
 LfOnlinePresence *
 lf_online_presence_new(LfOnlineClient *client)
 {
@@ -1485,5 +1503,8 @@ lf_online_presence_new(LfOnlineClient *client)
 	self = (LfOnlinePresence *)g_object_new(LF_TYPE_ONLINE_PRESENCE, NULL);
 	self->client = client;
 	g_object_add_weak_pointer(G_OBJECT(client), (gpointer *)&self->client);
+	/* the client owns the presence: the handler goes with the presence */
+	g_signal_connect_object(client, "command-result", G_CALLBACK(on_command_result), self,
+	                        (GConnectFlags)0);
 	return self;
 }

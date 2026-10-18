@@ -325,6 +325,30 @@ lf_ui_chat_window_get_tab(LfUiManager *ui)
 
 /* --- typing --- */
 
+/* whether the macro runner knows @line's slash command (built-ins, the
+ * game's, mods' and the realm's registered commands) */
+static gboolean
+first_word_known(
+	LfMacroRunner *runner,
+	const gchar   *line
+){
+	g_autofree gchar *word = NULL;
+	const gchar *start;
+	const gchar *end;
+
+	start = line;
+	while (*start == ' ' || *start == '\t')
+		start++;
+	if (*start != '/')
+		return TRUE;
+	start++;
+	end = start;
+	while (*end != '\0' && *end != ' ' && *end != '\t')
+		end++;
+	word = g_strndup(start, (gsize)(end - start));
+	return lf_macro_runner_has_command(runner, word);
+}
+
 gboolean
 lf_ui_chat_window_submit(
 	LfUiManager *ui,
@@ -352,7 +376,14 @@ lf_ui_chat_window_submit(
 		session = w != NULL ? lf_ui_windows_get_session(w) : NULL;
 		runner = session != NULL ? lf_macro_runner_get_for_session(session) : NULL;
 		g_clear_error(&error);
-		if (runner != NULL && lf_macro_runner_execute(runner, line, &error)) {
+		if (runner != NULL && first_word_known(runner, line)) {
+			if (lf_macro_runner_execute(runner, line, &error)) {
+				refresh_if_open(ui);
+				return TRUE;
+			}
+		} else if (lf_online_client_send_command(lf_ui_online_window_get_client(ui), line) != 0) {
+			/* nobody here knows it: the realm's server-command handlers may
+			 * (the answer arrives as a command result in the chat log) */
 			refresh_if_open(ui);
 			return TRUE;
 		}

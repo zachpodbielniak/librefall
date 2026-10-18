@@ -1378,6 +1378,36 @@ lf_server_init(LfServer *self)
 	self->zones = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
+/*
+ * party_members:
+ * The presence's party resolver (LfServerPartyFunc): the accounts of
+ * @account's party or raid group, and a name-plate colour slot from the
+ * group's id (1 .. 255, the same for every member).  The server is
+ * borrowed: it owns the presence, which drops the resolver first.
+ */
+static gchar **
+party_members(
+	LfServerSocial *social,
+	const gchar    *account,
+	guint          *slot,
+	gpointer        user_data
+){
+	LfServer *self;
+	gchar **members;
+	guint64 id;
+
+	(void)social;
+	self = (LfServer *)user_data;
+	if (self->groups == NULL)
+		return NULL;
+	members = lf_server_groups_list_members(self->groups, account);
+	if (members == NULL)
+		return NULL;
+	id = lf_server_groups_get_group_id(self->groups, account);
+	*slot = id != 0 ? (guint)((id - 1) % 255) + 1 : 1;
+	return members;
+}
+
 LfServer *
 lf_server_new(
 	LfServerConfig  *config,
@@ -1451,8 +1481,11 @@ lf_server_new(
 	if (self->accounts == NULL)
 		return NULL;
 
-	/* --- U16.2: presence --- */
+	/* --- U16.2: presence; its party slot is U16.3's groups (the M16
+	 * integration): party chat reaches the group, name plates take the
+	 * group's colour --- */
 	self->social = lf_server_social_new(self);
+	lf_server_social_set_party_func(self->social, party_members, self, NULL);
 
 	/* --- realm, replication and the log-in gate --- */
 	self->realm = lrg_mmo_realm_new(lf_server_config_get_max_players(config),

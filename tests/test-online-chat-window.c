@@ -195,11 +195,14 @@ test_chat_window(
 	g_assert_cmpstr(lf_ui_button_get_text(LF_UI_BUTTON(
 		lf_ui_manager_get_frame(t->ui, "ChatWindowTabWhisper"))), ==, "[Whisper]");
 
-	/* an unknown command is said, not sent */
+	/* a command nobody here knows goes to the realm (its server-command
+	 * handlers may take it; M16 integration, U16.2 x U16.5); the realm's
+	 * answer is a system line of the log */
 	g_assert_true(lf_ui_chat_window_click(t->ui, "TabAll"));
-	g_assert_false(lf_ui_chat_window_submit(t->ui, "/frobnicate now"));
+	g_assert_true(lf_ui_chat_window_submit(t->ui, "/frobnicate now"));
+	g_assert_true(lf_tr_wait_line(&t->realm, t->wren, "unknown command: frobnicate", 1));
 	rows = lf_ui_chat_window_get_rows(t->ui);
-	g_assert_true(rows_contain(rows, "frobnicate"));
+	g_assert_true(rows_contain(rows, "unknown command: frobnicate"));
 	g_clear_pointer(&rows, g_strfreev);
 
 	/* a mod hides lines through "chat-received" (the feature's handler

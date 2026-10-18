@@ -145,6 +145,20 @@ lf_server_groups_list_members(
 );
 
 /**
+ * lf_server_groups_get_group_id:
+ * @self: an #LfServerGroups
+ * @account: an account
+ *
+ * Returns: the id of @account's group (stable while it lasts, kept by
+ *   the store), 0 when @account is in none
+ */
+guint64
+lf_server_groups_get_group_id(
+	LfServerGroups *self,
+	const gchar    *account
+);
+
+/**
  * lf_server_groups_get_leader:
  * @self: an #LfServerGroups
  * @account: an account

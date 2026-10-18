@@ -106,8 +106,9 @@ lf_ui_chat_window_type(LfUiManager *ui);
  * @line: a typed line
  *
  * What the input box does with its line: lf_online_presence_execute(),
- * else the session's macro runner for other slash commands; a refusal
- * goes to the chat log.
+ * else the session's macro runner for the slash commands it knows, else
+ * (online) the realm as a command for its server-command handlers
+ * (M16: U16.2 x U16.5); a refusal goes to the chat log.
  *
  * Returns: %TRUE when the line was taken
  */
