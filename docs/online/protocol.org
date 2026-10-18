@@ -24,13 +24,28 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 4 | =ack= | client | =(t)=: page sequence | 16 B | a replication page was applied |
 | 5 | =ping= | client | =(x)=: client time (µs) | 16 B | latency probe and keep-alive |
 | 6 | =bye= | client | =()= | 8 B | orderly logout; ends the session token |
+| 7 | =appearance= | client | =(yyy)=: =LfRace=, =LfMobileGender=, outfit 0 .. 3 | 16 B | how the player's body looks (U16.2) |
+| 8 | =chat= | client | =(yss)=: =LfOnlineChatChannel= (not =system=), target (a whisper's display name, a custom channel), text (clean, 1 .. 512 bytes) | 1 KiB | a chat line (U16.2) |
+| 9 | =emote= | client | =(ys)=: =LfOnlineEmote= (not =none=), target display name or "" | 128 B | an emote (U16.2) |
+| 10 | =roll= | client | =(uu)=: lowest, highest (at most 1000000, lowest <= highest) | 16 B | dice the server rolls (U16.2) |
+| 11 | =social= | client | =(yss)=: =LfOnlineSocialAction=, target, text (a report's reason) | 1 KiB | friends, ignores, channels, reports, the roster (U16.2) |
+| 12 | =moderate= | client | =(ysus)=: =LfOnlineModAction=, target, minutes (at most ten years), text | 1 KiB | a staff command; the server checks the role (U16.2) |
 | 64 | =welcome= | server | =(ussssssxbtu)=: protocol, server version, realm, message of the day, account, display name, session token, token expiry (Unix s), guest, the player's entity id, ticks per second | 8 KiB | the log-in succeeded |
 | 65 | =refuse= | server | =(ussu)=: =LfOnlineRefusal=, message, server version, protocol | 4 KiB | refused; the server closes the connection after it |
 | 66 | =state= | server | =(tdddsm(ta(ttddday)at))=: last input applied, authoritative position x, y, z, room key, maybe a replication page (sequence; updates: entity id, revision, x, y, z, state; removed ids) | 1000 KiB | one tick's state |
 | 67 | =pong= | server | =(xx)=: the client time echoed, server Unix time (µs) | 32 B | the answer to a ping |
 | 68 | =notice= | server | =(us)=: =LfOnlineNoticeKind= (=info=, =motd=, =warning=, =shutdown=), text | 4 KiB | a line for the player |
+| 69 | =chat-line= | server | =(ysssxt)=: channel, sender display name, target (a whisper's recipient, a custom channel), text, Unix time, the sender's entity id or 0 | 2 KiB | a chat line delivered (U16.2) |
+| 70 | =emote-shown= | server | =(tsys)=: entity id, actor display name, emote, target display name | 256 B | an emote seen (U16.2) |
+| 71 | =roll-result= | server | =(tsuuu)=: entity id, display name, lowest, highest, result (within the range) | 128 B | a roll (U16.2) |
+| 72 | =roster= | server | =(a(ssstyy))=: display name, room key or "", guild tag (8 bytes; M20), entity id, =LfOnlineRole=, =LfOnlineRosterFlags= (guest, friend, same room) | 256 KiB | everyone online (U16.2) |
+| 73 | =presence= | server | =(y(ssstyy))=: =LfOnlinePresenceKind= (=joined=, =left=, =changed=), the entry | 1 KiB | one roster change (U16.2) |
+| 74 | =friends= | server | =(a(sysb))=: display name, =LfOnlineFriendState= (=outgoing=, =incoming=, =friend=, =ignored=), room key or "", online | 64 KiB | the friend and ignore list (U16.2) |
+| 75 | =social-event= | server | =(yss)=: =LfOnlineSocialEvent=, display name or "", text | 2 KiB | a friend's request or news, a mute, a channel joined or left, a refusal (U16.2) |
 
-An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
+An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.  A player's flags (U16.2) are =lf_online_player_flags_pack()=: race, gender, outfit, the emote shown, the party colour slot, the role, a guest ([[file:presence.org][presence.org]]).
+
+The presence messages (U16.2) were added at the ends of both ranges without changing an existing payload, so the protocol stays version 1.  Every text a player writes passes =lf_online_text_is_clean()= (UTF-8 without control or format characters); a message that fails is a protocol error like any other.
 
 * Sequences
 

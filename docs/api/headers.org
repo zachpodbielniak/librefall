@@ -719,3 +719,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server.h= | [[file:../online/architecture.org][online/architecture.org]] |
 | =online/lf-online-client.h= | [[file:../online/architecture.org][online/architecture.org]] |
 | =ui/windows/online/lf-ui-online-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =online/lf-online-social.h= | [[file:../online/presence.org][online/presence.org]] |
+| =online/lf-server-social.h= | [[file:../online/presence.org][online/presence.org]], [[file:../online/moderation.org][online/moderation.org]] |
+| =online/lf-online-presence.h= | [[file:../online/presence.org][online/presence.org]] |
+| =ui/windows/online/lf-ui-chat-window.h= | [[file:../ui/chat-window.org][ui/chat-window.org]] |
+| =ui/windows/online/lf-ui-roster-window.h= | [[file:../ui/roster-window.org][ui/roster-window.org]] |

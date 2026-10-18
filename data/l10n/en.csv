@@ -504,6 +504,7 @@ Log in,Log in
 Register,Register
 Guest,Guest
 Disconnect,Disconnect
+Players,Players
 here,here
 travelling,travelling
 "a dungeon at %d,%d","a dungeon at %d,%d"
@@ -519,7 +520,6 @@ ignored,ignored
 offline,offline
 %u shown (filter: %s),%u shown (filter: %s)
 %u shown,%u shown
-Players,Players
 [Players],[Players]
 [Friends],[Friends]
 Friends,Friends

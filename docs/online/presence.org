@@ -1,0 +1,113 @@
+#+title: Presence
+#+description: The other players on a realm (M16, U16.2): peer bodies and name plates, the roster, chat channels and their routing, emotes, dice, friends and ignores, the limits, the hooks and the slots later units fill
+#+authors: Zach Podbielniak
+#+categories: librefall online presence chat m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* The pieces
+
+#+begin_example
+ game (features: online)                              librefall-server
+ ------------------------                             ----------------
+ LfFeatureOnline                                      LfServer
+   LfOnlinePeers   <- player bodies (replication) ---   publish_body (flags: look, pose, role, party)
+   name plates, chat HUD                                LfServerSocial
+   slash commands (macro runner, owner "online")          chat routing, emotes, dice, roster,
+   chat window, roster window                             friends, ignores, channels, reports,
+   LfOnlineClient                                         moderation, the console
+     LfOnlinePresence <- chat-line, emote-shown, -----    LrgMmoGate x 2 (chat, social requests)
+                         roll-result, roster,             LfServerStore: "social", "moderation",
+                         presence, friends,                 "reports", report records
+                         social-event
+                      -- appearance, chat, emote, roll,
+                         social, moderate ------------->
+#+end_example
+
+=LfServerSocial= (=src/online/lf-server-social.h=) belongs to the server and decides everything; =LfOnlinePresence= (=src/online/lf-online-presence.h=, one per =LfOnlineClient=) keeps what the server said and sends what the player asks.  The messages are opcodes 7 .. 12 (client) and 69 .. 75 (server) of [[file:protocol.org][protocol.org]].
+
+* Peer bodies
+
+Every replicated player of the room is drawn as the third-person body is ([[file:../entity/player-body.org][entity/player-body.org]]): an =LfPlayerBody= billboard of the race's and gender's townsperson archive from the player's own ARENA2, eight directions, walking while it moves.  =LfOnlinePeers= (private, =src/online/lf-online-peers.c=) follows the client's interpolated entities each frame, turns room positions into engine positions with the room's origin, and drops the bodies of players who left the room or the interest radius.
+
+The look travels in the body's replicated flags (=lf_online_player_flags_pack()=): bits 0 .. 3 the =LfRace=, 4 .. 5 the =LfMobileGender=, 6 .. 7 the outfit, 8 .. 15 the emote shown, 16 .. 23 the party colour slot, 24 .. 25 the =LfOnlineRole=, 26 a guest.  The owner sends its race, gender and outfit in an =appearance= message (the feature sends it when the character changes and after every log-in); the server builds the flags, so the pose, the role and the party slot are its own.  Values out of range read as the defaults: a bad client cannot break another's drawing.
+
+Before a billboard is drawn the feature emits =peer-body-draw= (consumable; fields =entity=, =name=, =race=, =gender=, =emote=, =party-slot=, =x=, =y=, =z=, =yaw=, =walking=): a handler returning true draws the body itself.  That is the slot of the M14 Morrowind body; M16 itself draws billboards only.
+
+** Poses
+
+An emote puts its value in the body's flags for =LF_SERVER_SOCIAL_EMOTE_SECONDS= (4).  Daggerfall's townsfolk have no wave or bow records, so the billboard keeps standing and the emote shows as its chat line; the hook's =emote= field lets a mod's body pose.
+
+* Name plates
+
+In the HUD pass, while online and no window is open (=online.name-plates=, true), each peer within =online.name-plate-distance= (60) gets its name over its head: the roster's display name, the guild tag in angle brackets when the roster has one (the slot M20's guilds fill; empty in M16), "[Mod]" or "[Admin]" before the staff's names.  The colour is the party slot's (one of six hues, U16.3's groups), the staff's gold, or white.  Nearer plates are larger.  The projection is libregnum's =lrg_waypoint_indicator_compute()= with the camera's eye, target and =video.fov=.
+
+* The roster
+
+The server sends the whole roster (=roster=) at log-in and on request (=social roster=, the roster window does it when it opens), and every change (=presence=): a player joined, left, or changed room or role.  An entry is the display name, the room key ("" between rooms), the guild tag slot, the body's entity id, the role, and marks for the receiver: a guest, a friend, in the receiver's room.  Account ids are never shown to other players: everything is addressed by display name (case does not matter).
+
+=lf_online_presence_get_roster()=, =_find_player()= and =_find_entity()= read it; =/who [filter]= writes it into the chat log; the roster window lists it ([[file:../ui/roster-window.org][ui/roster-window.org]]).
+
+* Chat channels
+
+| Channel | Command | Who hears it |
+|---------+---------+--------------|
+| say | =/s=, =/say=, or a line without a command | the sender's room, within =say-distance= (40 world units) |
+| yell | =/y=, =/yell= | the whole room |
+| whisper | =/w NAME TEXT=, =/whisper=, =/tell=, =/r TEXT= (=/reply=) | one player online, anywhere (and the sender's own copy) |
+| party | =/p=, =/party= | the sender's party, through the resolver U16.3 installs; without one "You are not in a party." |
+| realm | =/g=, =/realm= | everyone in the =realm= channel (everyone joins it at first) |
+| trade | =/trade= | everyone in the =trade= channel (joined at first) |
+| custom | =/c NAME TEXT= | everyone who =/join=ed the channel NAME |
+
+A channel command without text switches where lines without a command go (=/y= alone, =/c lfg= alone); the chat window shows the current one.  =/join NAME= and =/leave NAME= change the channels (=realm= and =trade= too); names are 1 to 24 ASCII letters, digits, =-= or =_=, in any case.  A player is in at most =max-channels= (10); accounts keep their channels in their record, guests until they leave.
+
+Names with spaces need no quotes when the player is on the roster or the friend list ("/w old dorn hello" finds "Old Dorn"); quotes work too (=/w "Old Dorn" hello=).
+
+** Routing, on the server
+
+- Say: the sender must be in a room; the receivers are the room's players within =say-distance= of the sender (positions from the server's integration, never the client's word).
+- Yell: the room.  Whisper: the named player (not oneself).  Party: the resolver's members online.  Realm, trade, custom: the channel's members; the sender must be one.
+- A receiver who ignores the sender gets nothing, for every channel, emotes and rolls included; a whisperer is not told.
+- Every line is checked: the client's text must be clean (=lf_online_text_is_clean()=: UTF-8 without control or format characters, at most 512 bytes; a message that fails is a protocol error and ends the connection), at most =chat-max-length= characters (255; longer is refused), and one token of the player's chat bucket (=chat-burst= 5, =chat-rate= 1 per second; =LrgMmoGate=).
+- A flood (ten lines dropped by the bucket within a minute) mutes the player for =flood-mute= seconds (300; 0 never).
+- The server keeps each player's last six lines (any channel) as a report's context ([[file:moderation.org][moderation.org]]).
+
+** The chat log
+
+=LfOnlinePresence= keeps the last 200 lines (=LF_ONLINE_PRESENCE_LOG_LINES=): every chat line, emote, roll, notice and social event, as =LfOnlineChatLine= records (channel, sender, target, text, time, the sender's entity, outgoing).  =lf_online_chat_line_format()= writes them as the windows show them ("Wren says: hello", "To Dorn: hi", "Dorn whispers: hi", "[Trade] Wren: ...").  Each line is offered to the =chat-received= hook (consumable; fields =channel=, =sender=, =target=, =text=, =entity=, =outgoing=): a handler returning true hides it from the chat window and the HUD (it stays in the log).  The HUD shows the newest =online.chat-lines= (6) shown lines for =online.chat-fade= seconds (30) at the bottom left; the chat window shows them all by tab ([[file:../ui/chat-window.org][ui/chat-window.org]]).
+
+* Emotes
+
+=/wave=, =/bow=, =/dance=, =/cheer=, =/laugh=, =/point=, =/salute=, =/kneel=, =/sit=, =/cry=, =/shrug=, =/clap=, =/thank=, =/flex= (=LfOnlineEmote=; the nicks are the commands), each with an optional target: a display name of a player in the same room ("Wren waves at Dorn.").  The server checks the target is there, takes a chat token, refuses a muted player, sets the pose and sends =emote-shown= to the room within =say-distance= (minus the players who ignore the sender).  The line is written by the receiver from the emote's words (=lf_online_emote_describe()=, our own phrasing, translatable).
+
+* Dice
+
+=/roll= (1-100), =/roll N= (1-N) or =/roll N-M= (at most 1000000): the client names the range, the server rolls (=GRand= seeded from the kernel) and sends one =roll-result= to the room within =say-distance=, so everyone reads the same number: "Wren rolls 4 (1-6).".  A range the protocol refuses (low above high, beyond the limit) is a protocol error.
+
+* Friends and ignores
+
+| Command | What it does |
+|---------+--------------|
+| =/friend NAME= | asks a player online to be friends (both see the request; mutual requests make friends at once) |
+| =/accept NAME= | accepts a request |
+| =/unfriend NAME= | declines or withdraws a request, or ends a friendship |
+| =/ignore NAME= | hides a player's chat, emotes, rolls and friend requests (a player online, or one of the friend list) |
+| =/unignore NAME= | stops ignoring |
+
+A friendship is kept on both sides in the accounts' records ("social" section: the other account, the state, the name last seen), so either record alone tells the truth and a change while the other is offline is written into its record.  A friend logging in or out tells its friends online ("Dorn is online.", "Dorn went offline."), and the friend list (=friends=) carries each friend's online state and room.  Guests keep no friends; their ignores last until they leave.  Limits: =max-friends= (100, requests included) and =max-ignores= (100) per account.  An ignored or full receiver: the request seems sent and nothing reaches it.
+
+* Requests and limits
+
+Friend, ignore, channel, report, roster and staff requests take a token of the social bucket (=social-burst= 10, =social-rate= 0.5 per second); emotes and rolls take chat tokens.  Refusals come back as =social-event= =refused= with the reason (the chat log shows it); staff answers come as notices.  =lf_server_social_get_dropped()= counts what the limits dropped.
+
+* Slots for later units
+
+- *Party (U16.3)*: =lf_server_social_set_party_func()= installs who is in a player's party and its colour slot; party chat, the name plate colours and the =party-slot= field of =peer-body-draw= follow it.  U16.3's groups replace the test's resolver.
+- *Guild tag (M20)*: the roster entry's =guild tag= and the name plate's angle brackets; empty in M16.
+- *Morrowind body (M14)*: =peer-body-draw=.
+
+* Scripts
+
+=lf.online.chat(line)=, =chat_log(n)=, =roster()=, =friends()=, =open_chat()=, =open_roster()=, =chat_click(part)=, =roster_click(part)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  The chat commands are also slash commands of the session's macro runner while the =online= feature is active (owner =online=; =/say= and =/s= are overridden with =lf_macro_runner_override_command()= and post to the message line as before when offline), so macros can talk: =/y [combat] Help!=.

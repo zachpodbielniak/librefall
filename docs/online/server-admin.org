@@ -31,12 +31,18 @@ Players set =online.server: play.example.org= and, for a self-signed certificate
 | =--generate-cert HOST= | write a self-signed certificate and key for HOST to =--tls-cert= / =--tls-key= (default next to the configuration) and exit; =--days N= sets the validity (365) |
 | =--create-account ACCOUNT= | create an account, the password from =$LIBREFALL_SERVER_PASSWORD= or one line on standard input (never the command line), and exit; works with =allow-registration= off |
 | =--ban ACCOUNT=, =--unban ACCOUNT= | ban (every session token dies) or lift a ban, and exit |
+| =--set-role ACCOUNT=ROLE= | give an account the role =player=, =moderator= or =admin= in its profile and exit (an account that never played gets a record); the way to make the first admin (U16.2, [[file:moderation.org][moderation.org]]) |
+| =--no-console= | do not read staff commands from standard input (U16.2) |
 | =-V=, =--version= | the version, the protocol version and the state format |
 | =--license=, =-h=, =--help= | the licence (AGPL-3.0-or-later: a public server offers its source to its players), usage with examples |
 
 Precedence: defaults < the YAML file < =--set= < the dedicated flags.  Exit statuses: 0 ok, 2 usage, 3 configuration, 4 the server could not start (the store, the certificate, the port), 5 an administration command failed.  SIGINT and SIGTERM stop the server cleanly: every player gets a =shutdown= refusal, the profiles and the realm are written.
 
 Administration commands open the store's account tables directly; run them while the server is stopped, or against the same store while it runs (SQLite's WAL and PostgreSQL both allow it; a ban takes effect on the next log-in or token use).
+
+* The console
+
+While it runs the server reads one staff command per line from standard input: =who=, =kick=, =mute=, =unmute=, =ban=, =unban=, =role=, =announce=, =reports=, =report N=, =close N=, =help=, and =stop= (U16.2).  The console acts as an admin; the commands and their answers are in [[file:moderation.org][moderation.org]].  Under a service manager standard input is usually =/dev/null=: the server stops reading at its end and goes on serving; =--no-console= does not read it at all.
 
 * =server.yaml=
 
@@ -81,7 +87,7 @@ The configured =realm-name= and =motd= win over the stored ones and are written 
 
 * The store
 
-The server keeps the realm record (name, creation time, message of the day, the entity counter, statistics) and one profile per account (display name, last space and position, role, creation and last-seen times) in libregnum's =LrgMmoStore=, in the same database as the account credentials.  SQLite runs in WAL mode with full synchronous commits; back it up with =sqlite3 realm.db .backup copy.db= (or stop the server and copy the files).  For PostgreSQL use =store: "postgres:host=db dbname=realm user=realm sslmode=verify-full"= and back up with =pg_dump=; the connection string is never logged.  Guests are not stored.
+The server keeps the realm record (name, creation time, message of the day, the entity counter, statistics) and one profile per account (display name, last space and position, role, creation and last-seen times) in libregnum's =LrgMmoStore=, in the same database as the account credentials.  SQLite runs in WAL mode with full synchronous commits; back it up with =sqlite3 realm.db .backup copy.db= (or stop the server and copy the files).  For PostgreSQL use =store: "postgres:host=db dbname=realm user=realm sslmode=verify-full"= and back up with =pg_dump=; the connection string is never logged.  Guests are not stored.  Since U16.2 an account's record also holds its friends, ignores and chat channels and its mute, and the realm keeps the players' reports ([[file:state.org][state.org]], format 4).
 
 Records written by an older server are converted when they are read and written back in the current format; the old bytes stay beside them under =<key>.v<N>= ([[file:state.org][state.org]]).  The log says "converted ... from format N".
 

@@ -101,7 +101,7 @@ Every task (macros, their scripts, and anything any script starts with =lf.spawn
 
 * Slash commands of mods
 
-=lf.slash.register(name, function_name [, help])= adds =/name=: the function is called with the argument in the mod's own context (any backend); a Lua handler may =lf.spawn()= a coroutine.  Built-in names and taken ones are refused.  Unloading the mod removes its commands and cancels its tasks.  From C: =lf_macro_runner_register_command()=.
+=lf.slash.register(name, function_name [, help])= adds =/name=: the function is called with the argument in the mod's own context (any backend); a Lua handler may =lf.spawn()= a coroutine.  Built-in names and taken ones are refused.  Unloading the mod removes its commands and cancels its tasks.  From C: =lf_macro_runner_register_command()=.  A built-in may be taken over from C with =lf_macro_runner_override_command()= until its owner unregisters (the online feature sends =/say= and =/s= to the room's chat while it is active, M16 U16.2, and registers the chat commands of [[file:../manual/chat.org][manual/chat.org]] under the owner =online=).
 
 * The macro window
 

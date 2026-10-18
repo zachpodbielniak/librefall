@@ -1,0 +1,40 @@
+#+title: Chat window
+#+description: The chat window (M16, U16.2): the chat log by channel tabs, typing a line or a command, the chat HUD, frame names and the test entry points
+#+authors: Zach Podbielniak
+#+categories: librefall ui online chat m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+=src/ui/windows/online/lf-ui-chat-window.{h,c}=: a 320x200 panel (=LF_UI_WINDOW_KIND_CHAT=, nick =chat=, root =ChatWindow=) built the first time it opens, like the online window, so it needs no line in =lf_ui_windows_install()=.  It shows the chat log of the online client's =LfOnlinePresence= ([[file:../online/presence.org][online/presence.org]]); the client is the one the online feature gave the online window (=lf_ui_online_window_set_client()=).  Without a client it does not open.
+
+* Opening
+
+The =chat-window= action (unbound by default), the online window's *Chat* button while online, =lf_ui_chat_window_open()= or =lf.online.open_chat()=.  The =chat= action (unbound) opens only the input box for one line (=lf_ui_chat_window_type()=), labelled with the channel lines go to.
+
+* Parts
+
+| Frame | What |
+|-------+------|
+| =ChatWindowTitle=, =ChatWindowChannel= | the title and "Lines go to: Say" |
+| =ChatWindowTabAll= .. =ChatWindowTabChannels= | the tabs (=LfUiChatTab=: all, local, whisper, party, realm, trade, channels); the chosen one in brackets |
+| =ChatWindowLine0= .. =ChatWindowLine12= | 13 rows, the newest at the bottom, cut at 60 characters |
+| =ChatWindowType= | the input box for a line |
+| =ChatWindowOlder=, =ChatWindowNewer= | scroll a page back or forward in the tab |
+| =ChatWindowClose= | close |
+
+The *Local* tab shows say, yell, emotes, rolls, notices and social events (=LF_ONLINE_CHAT_SYSTEM=); the others their channel.  Hidden lines (the =chat-received= hook) never show (=lf_ui_chat_tab_shows()=).  The window refreshes on every new line while open.
+
+* Typing
+
+=lf_ui_chat_window_submit()= takes the box's line: =lf_online_presence_execute()= (a plain line goes to the current channel, a chat command does its work); a slash command that is not a chat command goes to the session's macro runner (=/cast=, =/use=, a mod's command); what fails is said in the log.
+
+* The chat HUD
+
+The online feature draws the newest =online.chat-lines= lines (6; 0 for none) at the bottom left while no window is open, each for =online.chat-fade= seconds (30), coloured by channel (say white, yell red, whisper pink, party blue, channels amber, system yellow).
+
+* Tests
+
+=lf_ui_chat_window_get_rows()=, =_set_tab()=, =_get_tab()=, =_click(part)= and =lf.online.chat_click(part)=; =tests/test-online-chat-window.c= runs them against a local realm.

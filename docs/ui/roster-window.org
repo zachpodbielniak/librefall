@@ -1,0 +1,39 @@
+#+title: Roster window
+#+description: The roster window (M16, U16.2): who is online and where, friends, requests and ignored players, the name filter, acting on a chosen player, frame names and the test entry points
+#+authors: Zach Podbielniak
+#+categories: librefall ui online roster m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+=src/ui/windows/online/lf-ui-roster-window.{h,c}=: a 320x200 panel (=LF_UI_WINDOW_KIND_ROSTER=, nick =roster=, root =RosterWindow=) built on first use.  Its lists are the presence's ([[file:../online/presence.org][online/presence.org]]); opening it asks the server for the roster afresh.  Every button only sends a request; the lists change when the server answers.
+
+* Opening
+
+The =roster= action (unbound by default), the online window's *Players* button while online, =lf_ui_roster_window_open()= or =lf.online.open_roster()=.
+
+* Pages
+
+| Page | A row |
+|------+-------|
+| Players | "* " for a friend, the name, the guild tag (M20's slot), where: "here" (the same room), "outside at X,Y", "a dungeon at X,Y", "indoors", "travelling"; "(moderator)", "(admin)", "(guest)" |
+| Friends | the name and "online, outside at X,Y", "offline", "asked" (your request), "asks to be your friend", "ignored" |
+
+Ten rows a page (=LF_UI_ROSTER_WINDOW_ROWS=); *Previous* and *Next* turn pages.  *Filter* asks for a part of the names (any case; empty shows all) and keeps it until changed.
+
+* Acting on a player
+
+Click a row to choose it ("> " marks it), then:
+
+| Button | Request |
+|--------+---------|
+| *Whisper* | the input box "Whisper to NAME"; the line goes as a whisper |
+| *Friend* | asks; accepts when the player asked you; ends a friendship or withdraws your request |
+| *Ignore* | ignores, or stops ignoring an ignored player |
+| *Report* | the input box "Why do you report NAME?"; the reason goes to the staff ([[file:../online/moderation.org][online/moderation.org]]) |
+
+* Frames and tests
+
+=RosterWindowPlayers=, =RosterWindowFriends=, =RosterWindowCount=, =RosterWindowRow0= .. =RosterWindowRow9=, =RosterWindowFilter=, =RosterWindowPrevious=, =RosterWindowNext=, =RosterWindowWhisper=, =RosterWindowFriend=, =RosterWindowIgnore=, =RosterWindowReport=, =RosterWindowClose=.  =lf_ui_roster_window_get_rows()=, =_show_friends()=, =_set_filter()=, =_select()=, =_get_selected()=, =_click(part)= and =lf.online.roster_click(part)=; =tests/test-online-chat-window.c= covers them.
