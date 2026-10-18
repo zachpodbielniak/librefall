@@ -14,7 +14,7 @@ A connection is TLS over TCP (GIO's TLS through libregnum's =LrgNetServer= / =Lr
 
 * Opcodes
 
-Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  The group messages of U16.3 (7 .. 10 and 69 .. 73) are listed after U16.1's; their content checks live in =lf_party_validate_payload()= ([[file:parties.org][parties.org]]).  The client hands every server message it does not handle itself to =LfOnlineClient::message=.
+Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  The group messages of U16.3 (7 .. 10 and 69 .. 73) are listed after U16.1's; their content checks live in =lf_party_validate_payload()= ([[file:parties.org][parties.org]]).  The target messages of U16.4 (11 and 74) follow, checked by =lf_multibox_validate_payload()= ([[file:multiboxing.org][multiboxing.org]]).  The client hands every server message it does not handle itself to =LfOnlineClient::message=.
 
 | Opcode | Nick | Direction | Payload | Limit | Meaning |
 |--------+------+-----------+---------+-------+---------|
@@ -38,6 +38,8 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 71 | =loot-roll= | server | =(ussyuyu)=: roll id, item, looter's display name, tier, value, mode (0 roll, 1 assign), seconds | 512 B | an item waits for the player's roll or assignment |
 | 72 | =loot-award= | server | =(usssyuay)=: roll id (0: none), item, winner, winner's display name, =LfPartyRollChoice=, roll (0 .. 100), the item's state (the winner only, else empty) | 8.5 KiB | who got an item |
 | 73 | =credit= | server | =(ssis)=: account, display name, mobile id, the foe's name | 512 B | a member near the player killed a foe |
+| 11 | =target= | client | =(yssddd)=: =LfMultiboxTargetKind= (=none=, =foe=, =member=), a foe's name (up to 64 bytes, only for =foe=), a member's account (only for =member=), the foe's position x, y, z in the room's frame | 256 B | what the player targets, for its group's =/assist= (U16.4, [[file:multiboxing.org][multiboxing.org]]) |
+| 74 | =member-target= | server | =(ssyssddd)=: the member's account, the room the server has it in ("" for none), then the fields of =target= | 512 B | what a member of the player's group targets (only members of the sender's group; a member target outside it is dropped) |
 
 An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
 

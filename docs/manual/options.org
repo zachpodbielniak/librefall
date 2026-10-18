@@ -556,6 +556,20 @@ Online play on a librefall realm (M16), used only with =features: online: true= 
 | =online.ca-file= | =null= | string | A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store |
 | =online.auto-connect= | =false= | boolean | Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password) |
 
+** =multibox=
+
+Several of your own clients on one machine (M16, [[file:online.org][online.org]] "Multiboxing"); =librefall --multibox N= sets these per client.  The broadcast is a private Unix socket among your own clients, never the network ([[file:../online/multiboxing.org][online/multiboxing.org]]).  =/follow=, =/assist= and =/target= work with =features: online= whatever these say.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =multibox.broadcast= | =false= | boolean | Join a broadcast group of your own clients on this machine (features: online): the leader's presses of multibox.actions are replayed in the others; a private Unix socket, never the network |
+| =multibox.group= | ="main"= | string | The broadcast group's name (letters, digits, '-' and '_'); clients of one group share one leader |
+| =multibox.leader= | =false= | boolean | This client leads its broadcast group (sends its presses); the others replay them |
+| =multibox.actions= | ="action-bar-1-*,jump,ready-weapon,recast-spell"= | string | Input actions the leader broadcasts and members replay, comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are) |
+| =multibox.follow-distance= | =3.0= | 1.0 .. 20.0 | Metres /follow stays behind the member it follows |
+| =multibox.window-x= | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
+| =multibox.window-y= | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

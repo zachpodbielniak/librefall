@@ -27,6 +27,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-server-multibox-private.h"
 #include "online/lf-server-groups-private.h"
 
 #include <math.h>
@@ -941,6 +942,11 @@ on_message(
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
 	default:
+		/* U16.4: what a player targets, for its group's /assist */
+		if (opcode == LF_ONLINE_OPCODE_TARGET) {
+			lf_server_relay_target(self, lf_server_identity_get_account(peer->identity), payload);
+			break;
+		}
 		/* U16.3: the group messages */
 		if (lf_server_groups_handle(self->groups, lf_server_identity_get_account(peer->identity),
 		                            opcode, payload))

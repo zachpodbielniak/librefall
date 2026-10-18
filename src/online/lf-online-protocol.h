@@ -137,6 +137,14 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_CREDIT: server (U16.3): a group member near the
  *   player killed a foe, "(ssis)": account, display name, mobile id, name
  *   (nick "credit")
+ * @LF_ONLINE_OPCODE_TARGET: client (U16.4): what the player targets now,
+ *   for its group's /assist, "(yssddd)": #LfMultiboxTargetKind, a foe's
+ *   name, a member's account, the foe's position x, y, z in the room's
+ *   frame (nick "target")
+ * @LF_ONLINE_OPCODE_MEMBER_TARGET: server (U16.4): what a member of the
+ *   player's group targets, "(ssyssddd)": the member's account, the room
+ *   the server has it in, then the fields of %LF_ONLINE_OPCODE_TARGET
+ *   (nick "member-target")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -154,6 +162,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_VITALS = 8,
 	LF_ONLINE_OPCODE_KILL = 9,
 	LF_ONLINE_OPCODE_LOOT = 10,
+	/* U16.4 multiboxing */
+	LF_ONLINE_OPCODE_TARGET = 11,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -164,7 +174,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_PARTY_EVENT = 70,
 	LF_ONLINE_OPCODE_LOOT_ROLL = 71,
 	LF_ONLINE_OPCODE_LOOT_AWARD = 72,
-	LF_ONLINE_OPCODE_CREDIT = 73
+	LF_ONLINE_OPCODE_CREDIT = 73,
+	/* U16.4 multiboxing */
+	LF_ONLINE_OPCODE_MEMBER_TARGET = 74
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

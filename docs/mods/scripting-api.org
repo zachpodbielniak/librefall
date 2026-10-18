@@ -1241,6 +1241,24 @@ The player's online party or raid group, as the server last described it, and th
 | =roll(choice, [id])= | rolls ="need"=, ="greed"= or ="pass"= for the oldest open roll (or roll =id=); =false= without one |
 | =frames()= | how many party frames the HUD shows (on a 1280x720 screen) |
 
+** lf.multibox (=src/scripting/lf-script-api-multibox.c=, M16 U16.4; [[file:../online/multiboxing.org][online/multiboxing.org]])
+
+Multiboxing: =/follow=, =/assist=, =/target= and the local key broadcast, as the slash commands do them.  Without the =online= feature (no =LfMultibox= on the session) reads return empty values and actions =false=; a refused action returns =false= and logs why at debug level.
+
+| Function | Returns |
+|----------+---------|
+| =follow([name])= | starts following a member (display name, account or ="partyN"=; no name: the party target); =true= when following |
+| =stop_follow()= | stops following |
+| =following()= | the account followed, or ="" |
+| =assist([name])= | targets what the member (or the party target) targets; =true= when a target was set |
+| =target(name)= | targets a member (the party target) or the nearest living creature or person of that name (the macro target); =true= when found |
+| =member_target(account)= | what a member last told its group it targets: ="foe:Name"=, ="member:account"=, ="none"=, or ="" when it told nothing |
+| =role()= | the broadcast link's role: ="leader"=, ="member"=, or ="" without =multibox.broadcast= |
+| =peers()= | a leader's authenticated clients |
+| =connected()= | a member's link to its leader is up (a leader: it listens) |
+| =broadcasting([on])= | whether a leader's presses go out (after setting it with =on=) |
+| =invite()= | invites every client of the broadcast group that reported a realm name and is not in the group; the invitations sent |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

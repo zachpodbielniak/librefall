@@ -6,7 +6,7 @@
 #+updated: 2026-10-17T21:00:00-04:00
 #+version: 0.1.0
 
-M8 unit U8.6 (=src/frontend/lf-profile.{h,c}=).  A profile is a name that selects where everything of one player lives, so several characters can run side by side, each from its own =librefall --profile NAME= process (the base for multiboxing in M16).
+M8 unit U8.6 (=src/frontend/lf-profile.{h,c}=).  A profile is a name that selects where everything of one player lives, so several characters can run side by side, each from its own =librefall --profile NAME= process (the base for multiboxing in M16: =librefall --multibox N= starts N clients on profiles =box-1= .. =box-N=, see [[file:../online/multiboxing.org][online/multiboxing.org]]).
 
 * What a profile holds
 

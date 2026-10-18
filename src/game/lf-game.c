@@ -1147,6 +1147,22 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 	 */
 	grl_input_set_exit_key(GRL_KEY_NULL);
 
+	/* M16 (U16.4): multibox.window-x / -y place the window (a
+	 * --multibox launch tiles its clients); -1 leaves it to the system */
+	{
+		gint window_x;
+		gint window_y;
+		LrgWindow *window;
+
+		g_object_get(self->game->config, "multibox-window-x", &window_x,
+		             "multibox-window-y", &window_y, NULL);
+		window = lrg_game_template_get_window(template);
+		if (window_x >= 0 && window_y >= 0 && LRG_IS_GRL_WINDOW(window) &&
+		    lrg_grl_window_get_grl_window(LRG_GRL_WINDOW(window)) != NULL)
+			grl_window_set_position(lrg_grl_window_get_grl_window(LRG_GRL_WINDOW(window)),
+			                        window_x, window_y);
+	}
+
 	/* features add flats and hooks before the loading state uploads */
 	self->game->features = lf_feature_activate_all(self->game, self->game->config);
 

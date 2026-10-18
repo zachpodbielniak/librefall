@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", NULL
+	"replacements", "dfmod", "morrowind", "online", "multibox", NULL
 };
 
 enum {
@@ -346,6 +346,15 @@ enum {
 	PROP_ONLINE_DISPLAY_NAME,
 	PROP_ONLINE_CA_FILE,
 	PROP_ONLINE_AUTO_CONNECT,
+
+	/* multibox: (M16 U16.4, several of the player's own clients) */
+	PROP_MULTIBOX_BROADCAST,
+	PROP_MULTIBOX_GROUP,
+	PROP_MULTIBOX_LEADER,
+	PROP_MULTIBOX_ACTIONS,
+	PROP_MULTIBOX_FOLLOW_DISTANCE,
+	PROP_MULTIBOX_WINDOW_X,
+	PROP_MULTIBOX_WINDOW_Y,
 
 	N_PROPS
 };
@@ -3471,6 +3480,70 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_ONLINE_AUTO_CONNECT] = g_param_spec_boolean("online-auto-connect", NULL,
 		"Connect to online.server when a game starts (as a guest without online.account, "
 		"else the online window asks for the password)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-broadcast:
+	 *
+	 * M16: join the local key broadcast of the player's own clients.
+	 */
+	properties[PROP_MULTIBOX_BROADCAST] = g_param_spec_boolean("multibox-broadcast", NULL,
+		"Join a broadcast group of your own clients on this machine (features: online): the "
+		"leader's presses of multibox.actions are replayed in the others; a private Unix socket, "
+		"never the network", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-group:
+	 *
+	 * M16: the broadcast group's name.
+	 */
+	properties[PROP_MULTIBOX_GROUP] = g_param_spec_string("multibox-group", NULL,
+		"The broadcast group's name (letters, digits, '-' and '_'); clients of one group share "
+		"one leader", "main", RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-leader:
+	 *
+	 * M16: this client broadcasts.
+	 */
+	properties[PROP_MULTIBOX_LEADER] = g_param_spec_boolean("multibox-leader", NULL,
+		"This client leads its broadcast group (sends its presses); the others replay them",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-actions:
+	 *
+	 * M16: what the broadcast sends.
+	 */
+	properties[PROP_MULTIBOX_ACTIONS] = g_param_spec_string("multibox-actions", NULL,
+		"Input actions the leader broadcasts and members replay, comma separated, '*' "
+		"patterns allowed (the console, saving, pause and UI clicks never are)",
+		"action-bar-1-*,jump,ready-weapon,recast-spell", RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-follow-distance:
+	 *
+	 * M16: how close /follow stays.
+	 */
+	properties[PROP_MULTIBOX_FOLLOW_DISTANCE] = g_param_spec_double("multibox-follow-distance", NULL,
+		"Metres /follow stays behind the member it follows", 1.0, 20.0, 3.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-window-x:
+	 *
+	 * M16: the window's place (librefall --multibox sets it).
+	 */
+	properties[PROP_MULTIBOX_WINDOW_X] = g_param_spec_int("multibox-window-x", NULL,
+		"The game window's left edge on the desktop when it opens (-1: where the system "
+		"puts it; Wayland compositors may ignore it)", -1, 16384, -1, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-window-y:
+	 *
+	 * M16: the window's place (librefall --multibox sets it).
+	 */
+	properties[PROP_MULTIBOX_WINDOW_Y] = g_param_spec_int("multibox-window-y", NULL,
+		"The game window's top edge on the desktop when it opens (-1: where the system "
+		"puts it)", -1, 16384, -1, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

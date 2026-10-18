@@ -23,7 +23,12 @@
  * outdoors, dungeon, swimming, stealth, mounted, casting, each with a
  * "no" form (nocombat, nomod:shift), and the unit of a group
  * ("@target", "@player", "target=player") for exists, dead, harm and
- * help (the target by default).  See docs/ui/macros.org.
+ * help (the target by default).  M16 (U16.4) adds the group's
+ * conditions: party (in a party or a raid group), group[:party/raid],
+ * raid, leader, follow (following a member), member (the unit is in the
+ * player's group), and named units ("@Brienne", "target=Brienne",
+ * "@party2") which an #LfMacroUnitFunc resolves.  See
+ * docs/ui/macros.org and docs/online/multiboxing.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -74,6 +79,12 @@ G_BEGIN_DECLS
  * @target_exists: the macro's target exists
  * @target_dead: it is dead
  * @target_hostile: it is hostile
+ * @in_group: the player is in an online party or raid group (M16)
+ * @in_raid: the group is a raid group (M16)
+ * @group_leader: the player leads its group (M16)
+ * @following: the player follows a member (`/follow`, M16)
+ * @target_member: the target is a member of the player's group (the
+ *   party target, M16)
  *
  * What macro conditions are evaluated against; #LfMacroRunner fills it
  * from the session, tests fill it by hand.
@@ -91,6 +102,11 @@ typedef struct {
 	gboolean target_exists;
 	gboolean target_dead;
 	gboolean target_hostile;
+	gboolean in_group;
+	gboolean in_raid;
+	gboolean group_leader;
+	gboolean following;
+	gboolean target_member;
 } LfMacroState;
 
 GType lf_macro_state_get_type(void) G_GNUC_CONST;
@@ -111,6 +127,61 @@ lf_macro_state_copy(const LfMacroState *state);
  */
 void
 lf_macro_state_free(LfMacroState *state);
+
+/**
+ * LfMacroUnitState:
+ * @exists: the unit is there (a member: online)
+ * @dead: it is dead
+ * @hostile: it is hostile (members never are)
+ * @member: it is a member of the player's group
+ *
+ * What the conditions of a group see of a named unit ("@Brienne",
+ * "target=Brienne", "@party2"), as an #LfMacroUnitFunc reports it.
+ */
+typedef struct {
+	gboolean exists;
+	gboolean dead;
+	gboolean hostile;
+	gboolean member;
+} LfMacroUnitState;
+
+GType lf_macro_unit_state_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MACRO_UNIT_STATE (lf_macro_unit_state_get_type())
+
+/**
+ * lf_macro_unit_state_copy:
+ * @state: an #LfMacroUnitState
+ *
+ * Returns: (transfer full): a copy
+ */
+LfMacroUnitState *
+lf_macro_unit_state_copy(const LfMacroUnitState *state);
+
+/**
+ * lf_macro_unit_state_free:
+ * @state: (nullable): an #LfMacroUnitState
+ */
+void
+lf_macro_unit_state_free(LfMacroUnitState *state);
+
+/**
+ * LfMacroUnitFunc:
+ * @unit: a unit name as the macro wrote it ("Brienne", "party2")
+ * @select: %TRUE when a command makes @unit the target (`/target
+ *   Brienne`), %FALSE when only conditions look at it
+ * @out_state: (out caller-allocates): what the conditions see
+ * @user_data: (closure): the data given with the function
+ *
+ * Resolves a named unit (M16: the members of the player's group).
+ *
+ * Returns: %TRUE when @unit names something the function knows (then
+ *   @out_state is filled, and with @select it became the target); %FALSE
+ *   leaves the unit unknown: it does not exist
+ */
+typedef gboolean (*LfMacroUnitFunc)(const gchar      *unit,
+                                    gboolean          select,
+                                    LfMacroUnitState *out_state,
+                                    gpointer          user_data);
 
 /**
  * LfMacroProgram:
@@ -235,6 +306,33 @@ lf_macro_program_select(
 	const LfMacroProgram *program,
 	guint                 line,
 	const LfMacroState   *state
+);
+
+/**
+ * lf_macro_program_select_unit:
+ * @program: an #LfMacroProgram
+ * @line: a line index
+ * @state: what the conditions see
+ * @func: (scope call) (closure user_data) (nullable): resolves named
+ *   units, %NULL: named units do not exist
+ * @user_data: data for @func
+ * @out_unit: (out) (optional) (transfer none) (nullable): the unit of the
+ *   condition group that held: %NULL for none given (or no groups),
+ *   "target", "player", or a name as written ("Brienne")
+ *
+ * lf_macro_program_select() with named units: a group whose unit is a
+ * name ("[@Brienne,help]") asks @func once what the name is.
+ *
+ * Returns: (transfer none) (nullable): as lf_macro_program_select()
+ */
+const gchar *
+lf_macro_program_select_unit(
+	const LfMacroProgram  *program,
+	guint                  line,
+	const LfMacroState    *state,
+	LfMacroUnitFunc        func,
+	gpointer               user_data,
+	const gchar          **out_unit
 );
 
 /**

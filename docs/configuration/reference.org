@@ -272,3 +272,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =online.display-name= | string | =null= |  | The name other players see (null: the account, or a guest name) |
 | =online.ca-file= | string | =null= |  | A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store |
 | =online.auto-connect= | boolean | =false= |  | Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password) |
+| =multibox.broadcast= | boolean | =false= |  | Join a broadcast group of your own clients on this machine (features: online): the leader's presses of multibox.actions are replayed in the others; a private Unix socket, never the network |
+| =multibox.group= | string | ="main"= |  | The broadcast group's name (letters, digits, '-' and '_'); clients of one group share one leader |
+| =multibox.leader= | boolean | =false= |  | This client leads its broadcast group (sends its presses); the others replay them |
+| =multibox.actions= | string | ="action-bar-1-*,jump,ready-weapon,recast-spell"= |  | Input actions the leader broadcasts and members replay, comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are) |
+| =multibox.follow-distance= | number | =3= | 1 .. 20 | Metres /follow stays behind the member it follows |
+| =multibox.window-x= | integer | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
+| =multibox.window-y= | integer | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |

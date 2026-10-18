@@ -112,6 +112,10 @@ static const struct {
 	{ "fletch-arrows", "Fletch arrows", "interaction" },
 	/* M16 (U16.1): unbound by default (features: online) */
 	{ "online", "Online window", "interface" },
+	/* M16 (U16.4): unbound by default (features: online) */
+	{ "follow", "Follow the party target", "interaction" },
+	{ "assist", "Assist the party target", "interaction" },
+	{ "multibox-broadcast", "Key broadcast on / off", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

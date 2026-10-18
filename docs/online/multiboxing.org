@@ -1,0 +1,143 @@
+#+title: Multiboxing
+#+description: Several of the player's own clients on one machine (M16, U16.4): profiles and librefall --multibox, /follow on the agent, /assist and /target through the group's target messages, the group's macro conditions, the local key broadcast and its security policy, lf.multibox
+#+authors: Zach Podbielniak
+#+categories: librefall online multiboxing m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Multiboxing is one person playing several characters at once, each in its own client on the same machine.  librefall supports it openly and keeps it to the player's own clients: nothing here lets a client act for another player, and nothing of the key broadcast leaves the machine.
+
+| Piece | Where | What |
+|-------+-------+------|
+| profiles | M8 (=src/frontend/lf-profile.h=, [[file:../frontend/profiles.org][frontend/profiles.org]]) | each client's own configuration, key bindings, macros, saves and account files |
+| the launcher | =librefall --multibox N= (=src/main.c=, =lf_multibox_plan_launch()=) | N clients, N profiles, tiled windows, one broadcast group |
+| =LfMultibox= | =src/online/lf-multibox.h= | the session's multiboxing: =/follow=, =/assist=, =/target=, the group's macro conditions, the broadcast's replay and sending |
+| =LfMultiboxLink= | =src/online/lf-multibox-link.h= | the local broadcast link: a private Unix socket, the secret, the handshake |
+| the target messages | =target= (11) and =member-target= (74), [[file:protocol.org][protocol.org]] | what each member targets, for the others' =/assist= |
+| the server's relay | =src/online/lf-server-multibox.c= (private) | =target= to the sender's group as =member-target= |
+| the feature's side | =src/online/lf-multibox-game.c= (private) | the link of =multibox.broadcast=, the options, the session's =LfMultibox= every frame |
+| scripts | =lf.multibox= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) | the same as the slash commands |
+
+All of it lives in the =online= feature: without =features: online: true= no =LfMultibox= exists and no socket is opened.  The broadcast also needs =multibox.broadcast: true=.
+
+* Clients and profiles
+
+Every client is a profile (=--profile NAME=), so each has its own =config.yaml= (with its =input:= bindings and its =online.account=), its macros and action bars, its saves and its screenshots.  The realm allows one seat per account (=LF_ONLINE_REFUSAL_ALREADY_ONLINE=), so each client logs in with its own account (or plays as a guest).  The hello's profile field carries the client's profile name (the online window sends =lf_profile_get_name(lf_profile_get_active())=); the server accepts and ignores it in M16.
+
+** librefall --multibox N
+
+=librefall --multibox N= (2 .. =LF_MULTIBOX_MAX_CLIENTS= = 8) does not start a game itself.  It
+
+1. builds the clients' command lines with =lf_multibox_plan_launch()=: client /i/ runs =--profile BASE-i= (=BASE= is =--profile= when given, else =box=), =--set multibox.broadcast=true=, =--set multibox.group=BASE=, =--set multibox.leader=true= for client 1 and =false= for the others, =--set multibox.window-x/-y= for its tile, =--set video.width=960 --set video.height=540=, then every other option of the original command line (so a later =--set= of the user wins);
+2. creates the profiles that do not exist yet (=lf_multibox_prepare_profiles()=; existing ones are left alone);
+3. starts them (=g_spawn_async()= of =/proc/self/exe=) and waits for all; it exits 0 when every client did.
+
+The windows tile in a grid as square as it gets (=ceil(sqrt(N))= columns) from the desktop's top left: 2 side by side, 3 and 4 in two rows, up to 8 in three.  =multibox.window-x= and =-y= place a window when it opens (=grl_window_set_position()= in the game window's post-startup); Wayland compositors may ignore positions (gowl and other tiling compositors tile the windows themselves).
+
+#+begin_src sh
+librefall --multibox 3 --set features.online=true --set online.server=realm.example.org
+librefall --multibox 2 --profile duo --arena2 ~/games/DAGGER/ARENA2
+#+end_src
+
+A documented manual alternative is to start the clients by hand, one per profile, with the same options set in each profile's =config.yaml=.
+
+* /follow
+
+=/follow [Name]= (=lf_multibox_follow()=) walks the player after a member of its online group: a display name or an account (case does not matter), =partyN= (the Nth member other than the player), or no name for the party target (=lf.party.set_target()=, a click on a party frame, =/target Name=).  =/follow off= or =/stopfollow= stops it.  The unbound =follow= action follows the party target.
+
+Every frame (=lf_multibox_update()=) the member's position comes from its replicated body when the client has it (the freshest: the player's room's replication), else from the group's last report when the member is in the same room.  The position is in the room's frame; outside, the map pixel's scene origin turns it into engine space as the online feature does for the player's own position.  When the player is farther than =multibox.follow-distance= (3 m by default, 1 .. 20) the session's =LfAgent= walks there with that tolerance (=lf_agent_goto()=: along the walk grid inside, straight with obstacle avoidance outside; it never teleports), running when more than 8 m behind; a new goal is given when the member moved a metre from the last one, at most four times a second.  An agent that gave up (blocked, timed out) is tried again after the same interval.
+
+Following stops (=LfMultibox::follow-changed=, =lf_multibox_get_stop_reason()=) when:
+
+- the player presses an input action of its own (=LF_HOOK_INPUT_ACTION=): reason =input=.  Actions that only move the view do not count (=toggle-camera=, =toggle-free-camera=, =camera-zoom-in=, =camera-zoom-out=, =center-view=, =look-up=, =look-down=, =screenshot=).  Actions replayed from the key broadcast do not count either: =lf_input_trigger()= never fires the hook;
+- the member is out of sight (not in the player's room, no position) for =LF_MULTIBOX_LOST_SECONDS= (5) or farther than =LF_MULTIBOX_FOLLOW_RANGE= (100 m): =lost=;
+- the member leaves the group, the player does, or the client goes offline: =left=;
+- =/follow off=, =/stopfollow=, =lf.multibox.stop_follow()=: =stopped=.
+
+The =[follow]= / =[nofollow]= macro conditions see whether the player is following.
+
+* /assist and /target
+
+Every client tells its group what its player targets (=report_target()= in =lf-multibox.c=): when the macro target or the party target changes, when a targeted foe moved more than 2 m, and when the group's size changes, at most twice a second, it sends =target= (11): the kind (=LfMultiboxTargetKind=: =none=, =foe=, =member=), a foe's name and its position in the room's frame, or a member's account.  The server relays it as =member-target= (74) to the sender's group's other playing members, adding the room it has the sender in (=lf_server_relay_target()=); a member target that is not in the sender's group is dropped, so nobody learns other accounts through it.  The realm's token bucket limits it like any message.  =lf_multibox_get_member_target()= (=lf.multibox.member_target()=) reads what each member last told.
+
+=/assist [Name]= (=lf_multibox_assist()=; the unbound =assist= action for the party target) then targets:
+
+- a member, when the assisted member targets one: it becomes the party target;
+- a foe, when the assisted member targets one in the player's room: each client runs its own foes in M16 (M17's server-run rooms share them), so the player's own living creature or person of exactly that name nearest to where the member sees it, within =LF_MULTIBOX_ASSIST_RADIUS= (8 m), else the nearest of that name within the macro target range (25 m), becomes the macro target.
+
+It fails (=LF_ERROR_NOT_FOUND=) for no such member, a member without a target, a target in another room or not seen here; outside a group =LF_ERROR_NOT_ALLOWED=.
+
+=/target Name= (the runner's built-in, extended by the provider of =lf_macro_runner_set_units()=) targets a member of the group first (the party target) and only then the nearest foe whose name contains =Name=; =lf_multibox_target()= is the same for scripts.  Any change of the macro target (=LfMacroRunner::target-changed=: =/target=, =/cleartarget=, =/assist= of a foe, a script) clears the party target, so the two never disagree; =/cleartarget= clears both.
+
+* Macro conditions
+
+=LfMultibox= is the runner's units provider (=lf_macro_runner_set_units()=): it fills the group's fields of =LfMacroState= (=in_group=, =in_raid=, =group_leader=, =following=, and =target_member= with =target_exists= / =target_dead= for a party target when no entity is targeted) and resolves named units (=LfMacroUnitFunc=, =lf_macro_runner_resolve_unit()=): a member by display name, account or =partyN= exists while online, is dead at 0 health, is never hostile and is a member; with =select= (=/target Name=) it becomes the party target.  The conditions ([[file:../ui/macros.org][ui/macros.org]]): =party=, =group= (=group:party=, =group:raid=), =raid=, =leader=, =follow=, =member=, and the units =@Name=, =target=Name=, =@partyN=.  A named unit becomes the argument of a command given none, which is how =/invite=, =/follow=, =/assist= and =/target= take part:
+
+#+begin_example
+/invite [@Brienne,nomember] ; [@Carl,nomember]
+/follow [nofollow,party] Aldric
+/assist [@Aldric,exists]
+/cast [@party2,dead] Resurrect; [@party2,help] Heal
+#+end_example
+
+* The broadcast link
+
+With =multibox.broadcast: true= the online feature opens an =LfMultiboxLink= in the group =multibox.group= (="main"=): the client with =multibox.leader: true= listens, the others connect.  A link that cannot open (the group has a leader already, an unsafe directory) is reported on the message line and tried again every five seconds.
+
+** What is broadcast
+
+The leader's =LfMultibox= sends every press of an action of =multibox.actions= (comma separated, =*= patterns; default =action-bar-1-*,jump,ready-weapon,recast-spell=) that the player made on the leader's keyboard or mouse (=LF_HOOK_INPUT_ACTION=; presses made by macros or action bars through =lf_input_trigger()= are not hooks and are not sent).  A member replays an action it receives with =lf_input_trigger()= only when its own =multibox.actions= lists it too and its input knows the action, so a leader cannot make a member press what that member's player did not choose.  Each client runs its own bindings: a broadcast =action-bar-1-3= presses the member's own slot 3, typically a macro of its own (=/assist Aldric= then =/cast Fireball=).
+
+These actions are never broadcast whatever the lists say, because they act on the client rather than the character: =console=, =quicksave=, =quickload=, =pause=, =screenshot=, =keybindings=, =macros=, =online=, =multibox-broadcast=, and every =ui-*= action.  Held movement is not broadcast (only presses are); followers use =/follow=.
+
+The leader pauses its broadcast with the unbound =multibox-broadcast= action, =/multibox off= / =on= or =lf.multibox.broadcasting(false)=; =/multibox= tells the group's state.  Members report their realm display name to the leader (=name= lines), and the leader's =/multibox invite= (=lf_multibox_invite_peers()=) invites every one that is not in its group yet.
+
+** The protocol
+
+Lines of at most =LF_MULTIBOX_LINE_MAX= (256) bytes on a Unix stream socket, never blocking, read every frame:
+
+| From | Line | When |
+|------+------+------|
+| leader | =LFMB1 hello <nonce L>= | at once, on accepting |
+| member | =auth <profile> <nonce M> <HMAC-SHA256(secret, "member" L M group profile)>= | answering the hello |
+| leader | =ok <HMAC-SHA256(secret, "leader" L M group)>= or =refused <why>= | after checking the proof |
+| leader | =action <name>= | every broadcast press, only to authenticated members |
+| member | =name <display name>= / =name= | after =ok= and whenever it changes (offline: none) |
+
+Nonces are 32 random bytes from =getrandom()= in hex; the proofs' fields are joined with newlines and compared in constant time.  A member accepts actions only after the leader's own proof checked out.
+
+* Security policy
+
+The key broadcast is strictly local and strictly the player's own:
+
+- *Local*: an =AF_UNIX= stream socket at =$XDG_RUNTIME_DIR/librefall/multibox/<group>.sock= (=g_get_user_runtime_dir()=), never a TCP or UDP port; no address, no port, nothing to reach from another machine.  Nothing of it is ever sent to the realm or to another player's client; the realm sees ordinary separate connections.
+- *Private directory*: =librefall/multibox= is created with mode 0700 and checked on every open (=lf_multibox_ensure_directory()=): a directory, not a link, owned by the user, without any permission for the group or others.  A wrong one is refused (=LF_ERROR_NOT_ALLOWED=), never repaired silently: fix it with =chmod 0700=.
+- *The per-machine secret*: the file =secret= in that directory holds 32 random bytes (hex), created exclusively with mode 0600 (=O_CREAT|O_EXCL|O_NOFOLLOW=) on first use (=lf_multibox_load_secret()=).  An existing one must be a regular file (not a link) of the user's, unreadable to others, and well formed; otherwise it is refused.  Every client of the user on this machine reads the same file; delete it to rotate the secret (all clients then need a restart).
+- *Mutual proof*: a member proves it can read the secret before it hears anything; the leader proves it back before the member replays anything.  A process of the same user that cannot read the file, or a fake leader on the socket path, is refused (=lf_multibox_link_get_refused_count()=, the log names the reason).
+- *Same user*: the leader checks the connecting process's user id with =SO_PEERCRED= and refuses other users outright (the private directory already keeps them out).
+- *Bounded*: at most =LF_MULTIBOX_MAX_PEERS= (16) members, =LF_MULTIBOX_HANDSHAKE_SECONDS= (2) to authenticate, lines of 256 bytes, action names of 64 lower-case letters, digits and dashes; anything else drops the peer.
+- *The socket*: bound in the private directory and set to 0600; the leader replaces a stale socket of a leader that died (one of the user's, that no one answers on) and removes its socket when it goes.
+- *What may be replayed*: only actions both sides list, never the client actions above.  Members never send actions.
+
+This is a feature for one person's own clients.  It does not and cannot drive another player's game: there is no network path, and every peer must hold the user's secret.
+
+* Options, actions, commands
+
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =multibox.broadcast= | =false= | join a broadcast group (needs =features: online=) |
+| =multibox.group= | ="main"= | the group's name (=lf_multibox_group_is_valid()=) |
+| =multibox.leader= | =false= | this client leads (listens, sends) |
+| =multibox.actions= | ="action-bar-1-*,jump,ready-weapon,recast-spell"= | what is broadcast and replayed |
+| =multibox.follow-distance= | =3.0= | metres =/follow= stays behind |
+| =multibox.window-x=, =multibox.window-y= | =-1= | where the window opens (=--multibox= sets them) |
+
+Input actions, unbound by default and listed in the key binding window: =follow= (follow the party target), =assist= (assist the party target), =multibox-broadcast= (the leader's broadcast off / on).  Slash commands (owner =multibox=): =/follow=, =/stopfollow=, =/assist=, =/multibox=; =/target= is the runner's own.  CLI: =--multibox N= ([[file:../manual/command-line.org][manual/command-line.org]]).  No hook points, no saved sections, no server state.
+
+* Tests
+
+- =tests/test-multibox-link.c=: names; authenticated members receive the leader's actions in order; display names and profiles listed; reconnection to the next leader; one leader per group; the directory 0700, the secret and the socket 0600, a Unix socket path and no port; a stale socket replaced; an open directory, a readable, damaged or linked secret refused; a peer with a forged proof, a silent one (the deadline) and a flood refused and never sent anything; a fake leader without the secret refused by the member, whatever it sends after.
+- =tests/test-multibox.c=: the launch plan (argument vectors, tiles, the leader, errors) and the profiles of N clients (made once, each its own configuration, data and saves); =librefall --multibox 1= is a usage error; the conditions and named units parsed and evaluated; the target payloads; in a TLS realm on localhost with two guests: =/follow= walks Brienne's session to Aldric's replicated body, keeps up when he moves, ignores a view key, stops on her own key, on =/follow off= and when he leaves the group; =/assist= picks the foe of Aldric's name nearest to where he sees it (not a farther one), a member target becomes the party target, a member target outside the group is dropped by the server; =/target Aldric= becomes the party target and reaches Aldric as =member-target= with the room; a foe's name replaces it; =/cleartarget=; the broadcast in the session: a member replays only actions of its list (=jump=, not =console= or =attack=), a replay does not stop =/follow=, a leader sends only the player's own presses of its list while on.

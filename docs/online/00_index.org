@@ -14,3 +14,4 @@ Online play arrived in M16 (unit U16.1, [[file:../design/m16-contract.org][m16-c
 - [[file:security.org][security.org]]: TLS and trust, passwords and tokens, guests, rate limits, what the server trusts from a client and what it never does
 - [[file:state.org][state.org]]: the server's persistent state: records, their layouts in every format, the conversion steps, backups, adding a step
 - [[file:parties.org][parties.org]]: parties and raid groups (U16.3): invitations, leaders, raid subgroups, loot rules and rolls, ready checks, party frames, map pins, shared kill credit, persistence, the slash commands and =lf.party=
+- [[file:multiboxing.org][multiboxing.org]]: multiboxing (U16.4): several of your own clients on one machine through profiles and =librefall --multibox N=, =/follow=, =/assist=, =/target=, the group's macro conditions, the local key broadcast and its security policy, =lf.multibox=

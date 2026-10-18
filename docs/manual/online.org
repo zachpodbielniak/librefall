@@ -69,6 +69,16 @@ On a realm you can group up with other players ([[file:../online/parties.org][on
 - *Portal Stone*: when your Portal Stone carries you somewhere, the group members near you are told and may follow within a minute with =/portal= (they arrive in the same map pixel).
 - If you disconnect you stay in your group (shown offline) and are back in it when you log in again, even after the realm restarted; a member away longer than the realm's limit (half an hour by default) leaves the group.
 
+* Multiboxing
+
+You may play several characters of your own at once on one machine ([[file:../online/multiboxing.org][online/multiboxing.org]] has the details).  Each client is its own profile, so each has its own configuration, key bindings, macros and saves, and its own realm account (an account plays one client at a time).
+
+- =librefall --multibox 3 --set features.online=true= starts three clients (profiles =box-1= .. =box-3=, made when missing) in tiled windows; =box-1= leads the broadcast group.  Set each profile's =online.account= (or play guests) and group them with =/invite=; the leader's =/multibox invite= invites every client of its broadcast group at once.
+- =/follow Name= (or the =follow= key on the party target) walks after a member of your group; any key of your own, the member leaving the group or getting out of sight stops it; =/stopfollow= or =/follow off= too.
+- =/assist Name= (or the =assist= key) targets what that member targets: the same creature in your own world (each client runs its own foes in M16) or the same member.  =/target Name= targets a member of your group before any creature of that name.
+- Macro conditions for groups: =[party]=, =[group:raid]=, =[leader]=, =[follow]= / =[nofollow]=, =[member]= and named units such as =[@Aldric,nofollow]= or =[@party2,dead]= ([[file:../ui/macros.org][ui/macros.org]]).
+- *Key broadcast* (=multibox.broadcast=): the actions of =multibox.actions= (the first action bar's keys, jump, ready weapon, recast by default) pressed in the leader client are pressed in the other clients of its group too, each running its own bar's macros.  The =multibox-broadcast= key or =/multibox off= / =on= pauses it; =/multibox= tells the group's state.  It only reaches your own clients on this computer: a private socket in your runtime directory, protected by a secret file only you can read; it never goes over the network or to another player.  Moving keys are not broadcast; followers use =/follow=.
+
 * What a realm shares in M16
 
 M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat and friends arrive with M16's next units (parties and raid groups are above); the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).

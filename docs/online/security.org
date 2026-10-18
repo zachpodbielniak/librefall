@@ -42,3 +42,7 @@ Nothing a client sends but its own input, and that only within bounds:
 - Every message is validated in full before it is acted on ([[file:protocol.org][protocol.org]], "Validation"); a malformed one closes the connection.
 
 The server never logs passwords, tokens or a PostgreSQL connection string; refusals are logged with the peer's address and the reason.
+
+* The local key broadcast
+
+Multiboxing's key broadcast (U16.4, [[file:multiboxing.org][multiboxing.org]] "Security policy") never touches the realm or the network: it is a Unix domain socket in =$XDG_RUNTIME_DIR/librefall/multibox= (0700) among one user's own clients, each peer proving it can read the 0600 per-machine secret file with an HMAC-SHA256 challenge (both ways), the leader also checking the peer's user id.  What the realm sees of multiboxing is ordinary: one connection per account, and the =target= message every client sends its group for =/assist=, relayed only to the sender's group.
