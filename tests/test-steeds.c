@@ -1148,7 +1148,9 @@ test_save_round_trip(
 	g_assert_false(lf_steeds_restore_state(t->steeds, broken, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
-	g_assert_false(lf_steeds_restore_state(t->steeds, g_variant_new_int32(3), &error));
+	g_clear_pointer(&broken, g_variant_unref);
+	broken = g_variant_ref_sink(g_variant_new_int32(3));
+	g_assert_false(lf_steeds_restore_state(t->steeds, broken, &error));
 	g_clear_error(&error);
 	g_assert_cmpuint(lf_steeds_get_count(t->steeds, LF_STEED_KIND_HORSE), ==, 2);
 

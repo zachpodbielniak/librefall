@@ -2215,10 +2215,13 @@ lf_steeds_save_state(LfSteeds *self)
 	g_variant_builder_init(&cargo, G_VARIANT_TYPE("a{uv}"));
 	g_hash_table_iter_init(&iter, self->cargo);
 	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		g_autoptr(GVariant) items = NULL;
+
 		if (lf_item_collection_get_count((LfItemCollection *)value) == 0)
 			continue;
-		g_variant_builder_add(&cargo, "{uv}", GPOINTER_TO_UINT(key),
-		                      lf_item_collection_save_state((LfItemCollection *)value));
+		/* the collection's state is a full reference: "v" takes its own */
+		items = lf_item_collection_save_state((LfItemCollection *)value);
+		g_variant_builder_add(&cargo, "{uv}", GPOINTER_TO_UINT(key), items);
 	}
 	g_variant_builder_init(&state, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&state, "{sv}", "next-id", g_variant_new_uint32(self->next_id));
