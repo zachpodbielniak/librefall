@@ -761,8 +761,8 @@ typedef gdouble (*LfShipDepthFunc)(
  * @wind: the wind
  * @controls: the helmsman's intent
  * @delta: seconds
- * @depth_func: (scope call): the water's depth
- * @user_data: (closure): data for @depth_func
+ * @depth_func: (scope call) (closure user_data): the water's depth
+ * @user_data: data for @depth_func
  *
  * One step under way: the sail set eases by @controls' sail, the target
  * speed is the sail speed plus the oars' (rowed by the hands, at least

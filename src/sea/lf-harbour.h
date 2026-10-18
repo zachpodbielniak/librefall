@@ -52,6 +52,16 @@ GType lf_harbour_place_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_HARBOUR_PLACE (lf_harbour_place_get_type())
 
 /**
+ * LF_HARBOUR_PORT_REACH:
+ *
+ * Metres from a port town's middle within which its harbour's shore may
+ * lie (Daggerfall marks towns ports that stand a few kilometres inland:
+ * their port is on the nearest coast); other towns' shore lies within
+ * 900 m.
+ */
+#define LF_HARBOUR_PORT_REACH (6000.0)
+
+/**
  * LF_HARBOUR_MAX_BERTHS:
  *
  * The most berths a harbour has.
@@ -140,7 +150,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfHarbour, lf_harbour_unref)
  * of the shore) carries the quay.  The berths lie at its head on both
  * sides, the shipyard and the crew hall on the land at its foot either
  * side, the lighthouse on the nearest point of the shore 40 to 200
- * metres along it.
+ * metres along it.  A port town's shore may lie up to
+ * %LF_HARBOUR_PORT_REACH from its middle (its port on the nearest coast).
  *
  * Returns: (transfer full) (nullable): the harbour, %NULL with
  *   %LF_ERROR_NOT_FOUND (no town there) or %LF_ERROR_NOT_ALLOWED (not a

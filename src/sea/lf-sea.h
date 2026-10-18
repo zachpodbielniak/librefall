@@ -369,8 +369,11 @@ lf_sea_find_harbour(
  * @world_x: Daggerfall world X
  * @world_z: Daggerfall world Z
  *
+ * The harbours of the towns within 8 map pixels whose quay lies within
+ * 1.6 map pixels (about 1.3 km) of the point (a port town's port may lie
+ * kilometres from the town).
+ *
  * Returns: (transfer container) (element-type LfHarbour): the harbours
- *   of the pixel and its eight neighbours
  */
 GPtrArray *
 lf_sea_get_harbours_near(

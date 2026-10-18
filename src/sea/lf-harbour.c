@@ -18,6 +18,7 @@
 #define BEARINGS      (32)
 #define WALK_STEP     (3.0)      /* metres */
 #define LAND_SEARCH   (900.0)    /* metres from the town's middle to its shore, at most */
+#define PORT_SEARCH   (LF_HARBOUR_PORT_REACH)  /* a port town's port may lie further out */
 #define BERTH_OUT     (6.0)      /* the berths lie past the deep point */
 #define BERTH_SPACING (14.0)     /* metres between berths along the head */
 #define POST_SIDE     (14.0)     /* the shipyard and the crew hall, beside the foot */
@@ -127,7 +128,8 @@ walk_bearing(
 	gdouble   z,
 	gdouble   bearing,
 	gdouble   berth_depth,
-	gdouble   quay_reach
+	gdouble   quay_reach,
+	gdouble   land_search
 ){
 	Reach reach;
 	gdouble metres;
@@ -135,7 +137,7 @@ walk_bearing(
 	memset(&reach, 0, sizeof(reach));
 	reach.bearing = bearing;
 	reach.shore = -1.0;
-	for (metres = 0.0; metres <= LAND_SEARCH + quay_reach; metres += WALK_STEP) {
+	for (metres = 0.0; metres <= land_search + quay_reach; metres += WALK_STEP) {
 		gdouble px;
 		gdouble pz;
 		gdouble depth;
@@ -145,7 +147,7 @@ walk_bearing(
 		if (reach.shore < 0.0) {
 			if (depth > 0.0)
 				reach.shore = metres;
-			else if (metres > LAND_SEARCH)
+			else if (metres > land_search)
 				return reach;
 			continue;
 		}
@@ -283,7 +285,8 @@ lf_harbour_lay_out(
 		Reach reach;
 
 		reach = walk_bearing(seabed, middle_x, middle_z, (gdouble)i * 360.0 / (gdouble)BEARINGS,
-		                     berth_depth, quay_reach);
+		                     berth_depth, quay_reach,
+		                     lf_location_is_port_town(location) ? PORT_SEARCH : LAND_SEARCH);
 		if (!reach.found)
 			continue;
 		/* the shortest quay, then the nearest shore */

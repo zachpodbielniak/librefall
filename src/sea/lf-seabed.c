@@ -23,7 +23,7 @@
 #define N_HEIGHTS     (HDIM * HDIM)
 #define OCEAN_CLIMATE (223)
 /* raw grids kept; the oldest goes past this */
-#define CACHE_SIZE    (12)
+#define CACHE_SIZE    (32)
 /* metres between two height cells */
 #define CELL_METRES   ((gdouble)LF_TERRAIN_SIZE / (gdouble)(HDIM - 1))
 /* the stone tile of the seabed */

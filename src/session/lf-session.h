@@ -1180,8 +1180,8 @@ typedef gboolean (*LfSessionInputFilter)(
 /**
  * lf_session_set_input_filter:
  * @self: an #LfSession
- * @filter: (nullable) (scope notified): the filter, %NULL for none
- * @user_data: (closure): data for @filter
+ * @filter: (nullable) (scope notified) (closure user_data): the filter, %NULL for none
+ * @user_data: data for @filter
  * @notify: (nullable): frees @user_data when the filter is replaced
  *
  * M15 (U15.1): one filter sees the player's input every tick before the

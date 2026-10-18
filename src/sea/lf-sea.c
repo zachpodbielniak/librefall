@@ -31,6 +31,11 @@
 #define SURFACE_MARGIN   (800.0f)
 /* a harbour "here": its places within this many metres of the player */
 #define HERE_REACH       (90.0)
+/* the towns whose harbours are looked for around a point (map pixels
+ * each way: a port town's port lies up to 6 km away), and how near
+ * their quay must be (map pixels) */
+#define HARBOUR_SCAN     (8)
+#define HARBOUR_NEAR     (1.6)
 /* wading ashore: the shore within this many metres of her side */
 #define ASHORE_REACH     (25.0)
 
@@ -653,6 +658,8 @@ lf_sea_get_harbour(
 	                             lf_world_data_get_for_vfs(lf_session_get_vfs(self->session)) : NULL,
 	                             map_x, map_y, &error);
 	if (harbour == NULL) {
+		if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND))
+			g_debug("sea: no harbour at %d,%d: %s", map_x, map_y, error->message);
 		g_hash_table_add(self->no_harbour, key);
 		return NULL;
 	}
@@ -693,12 +700,15 @@ lf_sea_get_harbours_near(
 		return list;
 	px = (gint)floor(world_x / (gdouble)LF_WORLD_MAP_TERRAIN_DIM);
 	py = (LF_MAP_PIXEL_HEIGHT - 1) - (gint)floor(world_z / (gdouble)LF_WORLD_MAP_TERRAIN_DIM);
-	for (dy = -1; dy <= 1; dy++) {
-		for (dx = -1; dx <= 1; dx++) {
+	/* a port town's port may lie kilometres from it: the towns of a
+	 * wider square, their harbours kept when their quay is near */
+	for (dy = -HARBOUR_SCAN; dy <= HARBOUR_SCAN; dy++) {
+		for (dx = -HARBOUR_SCAN; dx <= HARBOUR_SCAN; dx++) {
 			LfHarbour *harbour;
 
 			harbour = lf_sea_get_harbour(self, px + dx, py + dy);
-			if (harbour != NULL)
+			if (harbour != NULL && hypot(harbour->quay[0] - world_x, harbour->quay[1] - world_z) <=
+			                       HARBOUR_NEAR * (gdouble)LF_WORLD_MAP_TERRAIN_DIM)
 				g_ptr_array_add(list, lf_harbour_ref(harbour));
 		}
 	}

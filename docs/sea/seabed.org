@@ -12,7 +12,7 @@ Daggerfall's terrain sampler (Daggerfall Unity's DefaultTerrainSampler, [[file:.
 
 - =lf_terrain_generate_raw_heights()= is =lf_terrain_generate_heights()= before the clamp and the normalization (one code path: the clamped heights are unchanged).
 - The depth law (=lf_seabed_depth_from_raw()=): (ocean elevation - raw height) x =LF_SEABED_DEPTH_GAIN= (1.6) x the terrain scale, never under 0 and never more than 95 % of the sea level (34 m above the map's zero at the default scale 1.25), so the floor never leaves the map.
-- =lf_seabed_get_depth()= (world coordinates) and =lf_seabed_get_depth_at_pixel()= (a pixel's u east, v north) interpolate the 129 x 129 raw grid bilinearly; raw grids are cached per pixel (twelve, behind a lock, so terrain workers may share the seabed).  The same WOODS.WLD always gives the same depths.
+- =lf_seabed_get_depth()= (world coordinates) and =lf_seabed_get_depth_at_pixel()= (a pixel's u east, v north) interpolate the 129 x 129 raw grid bilinearly; raw grids are cached per pixel (32, behind a lock, so terrain workers may share the seabed).  The same WOODS.WLD always gives the same depths.
 - =lf_seabed_get_ground_height()=: the seabed under the sea, the unflattened land elsewhere (absolute metres).
 - =lf_seabed_get_sea_level()=: the sea's surface, ocean elevation x terrain scale; engine Y is that less the streaming origin's height (=lf_sea_get_sea_level()=).
 
