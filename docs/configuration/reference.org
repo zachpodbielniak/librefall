@@ -249,6 +249,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ai.navigation= | enum | =grid= | grid, navmesh | How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) |
 | =ai.tactics= | boolean | =false= |  | Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor) |
 | =ai.prop-cover= | boolean | =false= |  | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12) |
+| =ai.town-watch= | boolean | =false= |  | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

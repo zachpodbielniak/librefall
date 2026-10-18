@@ -182,6 +182,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_REVENANT_CREATED:
 	case LF_HOOK_REVENANT_RETURNED:
 	case LF_HOOK_REVENANT_ENDED:
+	case LF_HOOK_WATCH_CALLED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

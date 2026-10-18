@@ -313,6 +313,8 @@ enum {
 	/* ai: (M12, U12.2) */
 	PROP_AI_TACTICS,
 	PROP_AI_PROP_COVER,
+	/* ai: (M12, U12.4) */
+	PROP_AI_TOWN_WATCH,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -3267,6 +3269,17 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_AI_PROP_COVER] = g_param_spec_boolean("ai-prop-cover", NULL,
 		"Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-town-watch:
+	 *
+	 * The town watch fights hostile monsters in town (M12).
+	 */
+	properties[PROP_AI_TOWN_WATCH] = g_param_spec_boolean("ai-town-watch", NULL,
+		"The town watch fights hostile monsters in town: guards within the call radius "
+		"come to a monster, fight it and respawn after a while; helping them raises the "
+		"region's reputation (M12; off: classic, the watch only answers crimes)",
 		FALSE, RW_FLAGS);
 
 	/**

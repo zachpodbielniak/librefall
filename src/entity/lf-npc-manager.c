@@ -2004,27 +2004,34 @@ count_guards(LfEntityManager *entities)
 	return count;
 }
 
-/* SpawnCityGuard: a hostile city watch enemy at @feet facing @yaw */
-static gboolean
+/*
+ * spawn_guard:
+ * SpawnCityGuard: a city watch enemy at @feet facing @yaw.  Answering a
+ * crime (@target the player) it is hostile and knows the player at
+ * once; as a town watch defender (U12.4, @defender) it stays friendly
+ * to the player and goes for the monster @target.  Returns the guard
+ * (owned by the entity manager), NULL with @error set.
+ */
+static LfEnemy *
 spawn_guard(
 	LfEntityManager  *entities,
 	const gfloat     *feet,
 	gfloat            yaw,
+	LfEntity         *target,
+	gboolean          defender,
 	GError          **error
 ){
 	LfEnemy *guard;
-	LfPlayer *player;
 
 	guard = lf_entity_manager_spawn_enemy(entities, LF_NPC_CITY_WATCH_MOBILE_ID, feet, error);
 	if (guard == NULL)
-		return FALSE;
+		return NULL;
 	lf_entity_set_yaw(LF_ENTITY(guard), yaw);
-	lf_enemy_set_hostile(guard, TRUE);
-	/* responding to a crime: the watch comes for the player at once */
-	player = lf_entity_manager_get_player(entities);
-	if (player != NULL && lf_enemy_get_ai(guard) != NULL)
-		lf_enemy_ai_respond_private(lf_enemy_get_ai(guard), LF_ENTITY(player));
-	return TRUE;
+	lf_enemy_set_hostile(guard, !defender);
+	lf_enemy_set_defender(guard, defender);
+	if (target != NULL && lf_enemy_get_ai(guard) != NULL)
+		lf_enemy_ai_respond_private(lf_enemy_get_ai(guard), target);
+	return guard;
 }
 
 /*
@@ -2045,6 +2052,7 @@ lf_npc_manager_spawn_guards(
 ){
 	LfEntityManager *entities;
 	LfWorld *world;
+	LfEntity *player_entity;
 	gfloat player[3];
 	gfloat yaw;
 	guint spawned;
@@ -2061,6 +2069,8 @@ lf_npc_manager_spawn_guards(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "no city watch without enemy data");
 		return 0;
 	}
+	player_entity = lf_entity_manager_get_player(entities) != NULL
+	                ? LF_ENTITY(lf_entity_manager_get_player(entities)) : NULL;
 	if (count_guards(entities) > LF_NPC_MAX_ACTIVE_GUARDS)
 		return 0;
 	if (count == 0)
@@ -2084,7 +2094,7 @@ lf_npc_manager_spawn_guards(
 			return 0;
 		}
 		for (i = 0; i < count; i++) {
-			if (!spawn_guard(entities, arrival.position, arrival.yaw, error))
+			if (spawn_guard(entities, arrival.position, arrival.yaw, player_entity, FALSE, error) == NULL)
 				return spawned;
 			spawned++;
 		}
@@ -2116,7 +2126,8 @@ lf_npc_manager_spawn_guards(
 		dz = feet[2] - player[2];
 		if (dx * dx + dz * dz > LF_NPC_GUARD_FROM_NPC_RANGE * LF_NPC_GUARD_FROM_NPC_RANGE)
 			continue;
-		if (!spawn_guard(entities, feet, lf_mobile_npc_get_yaw(walker), error))
+		if (spawn_guard(entities, feet, lf_mobile_npc_get_yaw(walker), player_entity, FALSE,
+		                error) == NULL)
 			return spawned;
 		spawned++;
 		if (g_ptr_array_find(self->npcs, npc, &index))
@@ -2136,8 +2147,118 @@ lf_npc_manager_spawn_guards(
 		lf_city_navigation_cell_to_world(self->navigation, x, y, at);
 		if (!pop_allowed(at, player, yaw) && attempts < count * 4)
 			continue;
-		if (!spawn_guard(entities, at, lf_entity_yaw_towards(at, player), error))
+		if (spawn_guard(entities, at, lf_entity_yaw_towards(at, player), player_entity, FALSE,
+		                error) == NULL)
 			return spawned;
+		spawned++;
+	}
+	return spawned;
+}
+
+/*
+ * lf_npc_manager_spawn_defenders_private:
+ * The town watch answering a monster (U12.4, after Daggerfall Online's
+ * townWatch: the crime response's places, around the monster instead
+ * of the player): guards among the townsfolk within @radius of the
+ * monster are converted where they stand, the rest come from walkable
+ * tiles 12.8 m .. @radius (at most 51.2 m) from it, out of the
+ * player's view where possible.  Outside in a town only; the city
+ * watch's cap of five counts every guard about.
+ */
+guint
+lf_npc_manager_spawn_defenders_private(
+	LfNpcManager  *self,
+	LfSession     *session,
+	LfEntity      *monster,
+	guint          count,
+	gfloat         radius,
+	GPtrArray     *out,
+	GError       **error
+){
+	LfEntityManager *entities;
+	LfWorld *world;
+	LfEnemy *guard;
+	gfloat player[3];
+	gfloat center[3];
+	gfloat yaw;
+	gfloat far;
+	guint spawned;
+	guint attempts;
+	guint about;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_NPC_MANAGER(self), 0);
+	g_return_val_if_fail(LF_IS_SESSION(session), 0);
+	g_return_val_if_fail(LF_IS_ENTITY(monster), 0);
+	g_return_val_if_fail(error == NULL || *error == NULL, 0);
+
+	world = lf_session_get_world(session);
+	entities = lf_session_get_entities(session);
+	if (world == NULL || entities == NULL || lf_entity_manager_get_catalog(entities) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "no town watch without enemy data");
+		return 0;
+	}
+	lf_session_get_player_position(session, player);
+	if (lf_world_get_space(world) != LF_SPACE_EXTERIOR || self->navigation == NULL ||
+	    !in_town_range(self, player)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "no town watch outside a town");
+		return 0;
+	}
+	/* the shared cap: never more than five of the watch about */
+	about = count_guards(entities);
+	if (about >= LF_NPC_MAX_ACTIVE_GUARDS)
+		return 0;
+	count = MIN(count, LF_NPC_MAX_ACTIVE_GUARDS - about);
+	lf_session_get_player_look(session, &yaw, NULL);
+	lf_entity_get_position(monster, center);
+	spawned = 0;
+
+	/* --- guards among the townsfolk near the monster turn out --- */
+	for (i = self->mobiles->len; i > 0 && spawned < count; i--) {
+		LfMobileNpc *walker;
+		LfNpc *npc;
+		gfloat feet[3];
+		gfloat dx;
+		gfloat dz;
+		guint index;
+
+		walker = (LfMobileNpc *)g_ptr_array_index(self->mobiles, i - 1);
+		npc = lf_mobile_npc_get_npc(walker);
+		if (lf_npc_get_kind(npc) != LF_NPC_KIND_GUARD)
+			continue;
+		lf_npc_get_position(npc, feet);
+		dx = feet[0] - center[0];
+		dz = feet[2] - center[2];
+		if (dx * dx + dz * dz > radius * radius)
+			continue;
+		guard = spawn_guard(entities, feet, lf_entity_yaw_towards(feet, center), monster, TRUE, error);
+		if (guard == NULL)
+			return spawned;
+		if (out != NULL)
+			g_ptr_array_add(out, guard);
+		spawned++;
+		if (g_ptr_array_find(self->npcs, npc, &index))
+			drop_person(self, index);
+	}
+
+	/* --- the rest come from nearby streets, preferably unseen --- */
+	far = MAX(MIN(radius, LF_NPC_GUARD_SPAWN_MAX), LF_NPC_GUARD_SPAWN_MIN + 1.0f);
+	for (attempts = 0; spawned < count && attempts < count * 8; attempts++) {
+		gfloat at[3];
+		gint x;
+		gint y;
+
+		if (!lf_city_navigation_find_spawn_cell(self->navigation, self->stream, center,
+		                                        LF_NPC_GUARD_SPAWN_MIN, far, &x, &y))
+			continue;
+		lf_city_navigation_cell_to_world(self->navigation, x, y, at);
+		if (!pop_allowed(at, player, yaw) && attempts < count * 4)
+			continue;
+		guard = spawn_guard(entities, at, lf_entity_yaw_towards(at, center), monster, TRUE, error);
+		if (guard == NULL)
+			return spawned;
+		if (out != NULL)
+			g_ptr_array_add(out, guard);
 		spawned++;
 	}
 	return spawned;

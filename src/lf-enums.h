@@ -225,6 +225,8 @@ G_BEGIN_DECLS
  * @LF_HOOK_REVENANT_ENDED: a feud ended: the revenant was killed, spared
  *   as an ally, beaten in its lair, slain by another or forgotten
  *   (broadcast; M12 U12.3)
+ * @LF_HOOK_WATCH_CALLED: the town watch answered a monster in town
+ *   (broadcast; U12.4, docs/crime/town-watch.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -403,6 +405,7 @@ typedef enum {
 	LF_HOOK_REVENANT_CREATED,
 	LF_HOOK_REVENANT_RETURNED,
 	LF_HOOK_REVENANT_ENDED,
+	LF_HOOK_WATCH_CALLED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

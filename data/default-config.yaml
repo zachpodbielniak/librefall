@@ -542,6 +542,8 @@ ai:
   tactics: false
   # Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)
   prop-cover: false
+  # The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes)
+  town-watch: false
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
