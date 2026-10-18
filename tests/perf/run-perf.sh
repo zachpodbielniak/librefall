@@ -22,7 +22,7 @@ usage () {
 	echo 'run-perf.sh - run one perf scene with the frame timing log'
 	echo ''
 	echo 'run-perf.sh [-o OUT] [-d DISPLAY] [-t SECONDS] SCENE [LIBREFALL ARGS...]'
-	echo '  SCENE: scenes, castle or walk (tests/perf/SCENE.steps.lua)'
+	echo '  SCENE: scenes, castle, walk or foes (tests/perf/SCENE.steps.lua)'
 	echo '  -o OUT      output directory (default build/<type>/perf)'
 	echo '  -d DISPLAY  run-display.sh mode: headless (default), host, auto, xvfb'
 	echo '  -t SECONDS  timeout (default 900)'
