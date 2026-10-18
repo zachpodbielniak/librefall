@@ -79,6 +79,17 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =market-rate= | =4= | market and trade requests per second one player regains |
 | =market-burst= | =20= | market and trade requests one player may make at once |
 | =trade-distance= | =5= | how close two players stand to trade, in metres, in the same room |
+| =crafting= | =true= | online professions, the notice board and crafting orders run ([[file:crafting.org][crafting.org]]) |
+| =crafting-cut= | =50= | the guild's cut of a crafting order's fee, per mille (to the ledger account =house-crafting=) |
+| =crafting-claim-seconds= | =3600= | how long a crafter holds a claimed order before others may take it, in seconds |
+| =crafting-max-orders= | =10= | open crafting orders one account may post |
+| =crafting-board-size= | =500= | open crafting orders the notice board holds |
+| =crafting-max-fee= | =1000000= | the highest fee of a crafting order, in gold |
+| =crafting-max-materials= | =1000= | the most units one material deposit may bring into the realm materials |
+| =crafting-gather-cooldown= | =5= | seconds between two gathers of one node kind by one account |
+| =crafting-writ-reward= | =25= | the base reward of a writ in gold (more for harder recipes) |
+| =crafting-rate= | =4= | crafting requests per second one player regains |
+| =crafting-burst= | =20= | crafting requests one player may make at once |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 

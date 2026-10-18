@@ -1,4 +1,4 @@
 #+title: Server state fixtures
 #+description: Hand-written librefall-server records of every state format, read by tests/test-server-store.c
 
-Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v4/= are the formats; =account-*= are account records, =realm= the realm record; from format 4 (M18) =house-*= are auction house records and =mailbox-*= market mailboxes, which begin at format 4.
+Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v5/= are the formats; =account-*= are account records, =realm= the realm record; from format 4 (M18) =house-*= are auction house records and =mailbox-*= market mailboxes, which begin at format 4.  From format 5 (M18, U18.2) =crafter-*= are an account's realm professions and =board-*= the notice board, which begin at format 5.

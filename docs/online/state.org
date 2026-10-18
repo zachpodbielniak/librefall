@@ -1,5 +1,5 @@
 #+title: Server state
-#+description: The persistent state of librefall-server (M16, U16.1; M18, U18.1): records, their layouts in every format, the conversion steps on LrgSaveMigrator, backups, adding a step
+#+description: The persistent state of librefall-server (M16, U16.1; M18, U18.1 and U18.2): records, their layouts in every format, the conversion steps on LrgSaveMigrator, backups, adding a step
 #+authors: Zach Podbielniak
 #+categories: librefall online server save m16
 #+created: 2026-10-18T00:00:00-04:00
@@ -20,10 +20,22 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/account/<account>= | =account= | =profile=, =settings= |
 | =librefall/house/<house>= | =house= (M18) | =house=, =listings=, =history= |
 | =librefall/mailbox/<account>= | =mailbox= (M18) | =mailbox= |
+| =librefall/crafter/<account>= | =crafter= (M18, U18.2) | =professions= |
+| =librefall/board/realm= | =board= (M18, U18.2) | =orders= |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
-** Format 4 (current)
+** Format 5 (current)
+
+Format 5 (M18, U18.2) adds the realm's =crafting= section and two record kinds; account, house and mailbox records are unchanged.
+
+- =crafting= v1 (realm): =pending= (as: the accounts whose crafter journal holds planned entries, finished at the start).
+- =professions= v1 (crafter): =state= (a{sv}: =lf_professions_save_state()=, the bag always empty: the realm materials are ledger balances), =journal= (aa{sv}, oldest first, at most 32 finished entries kept: =intent= s, =action= u (=LfCraftAction=), =kind= s (=convert=, =fulfil= or =none=), =op= s (the ledger operation), optional =take= / =give= a{sx}, =item= a{sv} (a ticket's market item record), =order= s, =requester= s, =body= a{sv} (the reply), =status= s (=planned=, =applied=, =failed=), =created= x), =gathered= (a{sx}: the last gather time per node kind).
+- =orders= v1 (board): =entries= (aa{sv}, one per open order: =order= s, =requester= s, =requester-name= s, =recipe= s, =profession= s, =crafter= s (addressed, "" for anyone), =worker= s, =worker-name= s, =note= s, =materials= a{sx} (the escrow), =fee= x, =created= x, =expiry= x, =claimed-until= x, =cut= u, =pending= b (written, not yet created in the ledger)).
+
+The realm materials, product tickets and work orders are libregnum's =LrgMmoMarket= records (=market/balance/...=, =market/item/...=, =market/order/...=).
+
+** Format 4
 
 Format 4 (M18, U18.1) adds the realm's =market= section and two record kinds; account records are unchanged.
 
@@ -49,6 +61,7 @@ Format 4 (M18, U18.1) adds the realm's =market= section and two record kinds; ac
 | 2 | =realm= v2: adds =motd= | renamed =profile=; =profile= v2: =name=, =space=, =position= |
 | 3 | adds =stats=; =realm= v3 | adds =settings=; =profile= v3 |
 | 4 | adds =market= v1 | unchanged; house and mailbox records begin |
+| 5 | adds =crafting= v1 | unchanged (houses and mailboxes too); crafter and board records begin |
 
 Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
 
@@ -66,8 +79,11 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
 | realm 3 -> 4 | document | adds =market= v1 with the counters at 1 and no escrow |
 | account 3 -> 4 | document | nothing (format 4 changed realm records only) |
+| realm 4 -> 5 | document | adds =crafting= v1 with no pending accounts |
+| account 4 -> 5 | document | nothing (format 5 changed realm records only) |
+| house 4 -> 5, mailbox 4 -> 5 | document | nothing |
 
-House and mailbox records begin at format 4 and have no steps yet; =tests/fixtures/server/v4/= holds one of each, read field by field by =tests/test-server-store.c= (=market-records=), and =v3/realm.gvariant= converts to format 4 (=realm-v3=).
+Crafter and board records begin at format 5 and have no steps yet; =tests/fixtures/server/v5/= holds one of each (=crafting-records=).  =v4/realm.gvariant= converts to format 5 (=realm-v4=), and the format 4 house and mailbox fixtures take their no-op step.  House and mailbox records began at format 4; =tests/fixtures/server/v4/= holds one of each, read field by field by =tests/test-server-store.c= (=market-records=), and =v3/realm.gvariant= converts to format 4 (=realm-v3=).
 
 * Adding a step
 
