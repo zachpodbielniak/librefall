@@ -1164,8 +1164,7 @@ lf_online_world_cloud(
 		size = g_bytes_get_size(packed);
 		if (size > LF_WORLD_CLOUD_LIMIT) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            LF_TR("the save is too large for the realm (%u KiB)"),
-			            (guint)(size / 1024));
+			            LF_TR("the save is too large for the realm (%u KiB)"), (guint)(size / 1024));
 			return FALSE;
 		}
 		/* in chunks of LF_WORLD_CLOUD_CHUNK, in order on the one stream */

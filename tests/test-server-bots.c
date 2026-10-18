@@ -793,6 +793,82 @@ test_crews(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Doors                                                              */
+
+static gboolean
+door_open(
+	Realm   *realm,
+	guint32  want
+){
+	g_autoptr(GVariant) snapshot = NULL;
+	g_autoptr(GVariant) doors = NULL;
+	GVariantIter iter;
+	guint32 id;
+	gboolean open;
+	gboolean locked;
+
+	snapshot = lf_server_world_describe_room(lf_server_get_world(realm->server), ROOM);
+	g_assert_nonnull(snapshot);
+	doors = g_variant_lookup_value(snapshot, "doors", G_VARIANT_TYPE("a(ubb)"));
+	g_variant_iter_init(&iter, doors);
+	while (g_variant_iter_next(&iter, "(ubb)", &id, &open, &locked))
+		if (id == want)
+			return open && !locked;
+	g_assert_not_reached();
+	return FALSE;
+}
+
+static void
+test_doors(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) joined = NULL;
+	GVariantBuilder doors;
+	GVariantDict plan;
+	LfServerActor *actor;
+	LfOnlineClient *a;
+	guint64 door;
+	guint tries;
+	Realm realm;
+
+	realm_setup(&realm, FALSE);
+	/* a locked door beside the start, and a magically held one */
+	g_variant_builder_init(&doors, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_parsed(&doors, "{'id': <uint32 20>, 'x': <1.0>, 'y': <0.0>, 'z': <0.0>, "
+	                             "'open': <false>, 'locked': <true>, 'lock': <uint32 3>}");
+	g_variant_builder_add_parsed(&doors, "{'id': <uint32 21>, 'x': <0.0>, 'y': <0.0>, 'z': <1.0>, "
+	                             "'open': <false>, 'locked': <true>, 'lock': <uint32 25>}");
+	g_variant_dict_init(&plan, NULL);
+	g_variant_dict_insert_value(&plan, "doors", g_variant_builder_end(&doors));
+	g_variant_dict_insert_value(&plan, "spawn", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
+	g_assert_true(lf_server_plan_source_set_plan(realm.plans, ROOM, g_variant_dict_end(&plan), &error));
+	g_assert_no_error(error);
+	realm_start(&realm);
+	a = guest(&realm, "Doorman");
+	enter(&realm, a, ROOM, 0.0);
+	joined = lf_server_bots_fill_party(lf_server_get_bots(realm.server), lf_online_client_get_account(a), 1,
+	                                   "tank", &error);
+	g_assert_no_error(error);
+	actor = lf_server_bots_get_actor(lf_server_get_bots(realm.server), joined[0]);
+	g_assert_true(lf_server_place_bot(realm.server, joined[0], NULL, 0.5, 0.0, 0.5, 0.0, &error));
+
+	/* --- the magic lock holds whatever the bot tries --- */
+	door = lf_server_world_get_entity_id(lf_server_get_world(realm.server), ROOM, 21);
+	g_assert_false(lf_server_actor_open_door(actor, door));
+	g_assert_false(door_open(&realm, 21));
+
+	/* --- the plain lock: picked or bashed open, as a player would --- */
+	door = lf_server_world_get_entity_id(lf_server_get_world(realm.server), ROOM, 20);
+	g_assert_cmpuint(door, !=, 0);
+	for (tries = 0; tries < 300 && !door_open(&realm, 20); tries++)
+		lf_server_actor_open_door(actor, door);
+	g_test_message("doors: open after %u tries (%u refusals)", tries, lf_server_actor_get_refusals(actor));
+	g_assert_true(door_open(&realm, 20));
+	g_assert_true(lf_server_actor_request(actor, LF_WORLD_ACTION_CHARACTER, 0, NULL, 0));
+	realm_teardown(&realm);
+}
+
+/* ------------------------------------------------------------------ */
 /* Answers                                                            */
 
 static void
@@ -993,6 +1069,7 @@ main(
 	g_test_add_func("/server-bots/identity", test_identity);
 	g_test_add_func("/server-bots/fill-party", test_fill_party);
 	g_test_add_func("/server-bots/crews", test_crews);
+	g_test_add_func("/server-bots/doors", test_doors);
 	g_test_add_func("/server-bots/answers", test_answers);
 	g_test_add_func("/server-bots/state", test_state);
 	g_test_add_func("/server-bots/load", test_load);
