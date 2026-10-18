@@ -82,7 +82,7 @@ The banker of a region's capital (the city named like the region, else its first
 - *Mailbox*: what waits for you: items you won, items that did not sell or came back from a trade, and notes of sales.  *Collect* or *Collect all* puts them into your pack.  Traded and returned items are collected by themselves.
 - *Deposit* and *Withdraw* move gold between your pack and your purse.
 
-If the connection drops in the middle of a sale, a deposit or a collect, the game puts nothing back until it is online again and has asked the realm what happened: nothing is lost or doubled.
+If the connection drops, or the game stops or crashes, in the middle of a sale, a deposit or a collect, the game puts nothing back until that account is online again and has asked the realm what happened: nothing is lost or doubled.  Meanwhile the unanswered requests wait in a small journal file in the =online= folder next to your saves (=market-REALM-ACCOUNT.journal=); leave it there.
 
 * Hosting a realm
 

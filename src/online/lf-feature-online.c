@@ -192,12 +192,15 @@ online_update(
 		{
 			g_autofree gchar *saves = NULL;
 			g_autofree gchar *journals = NULL;
+			LfSaveGame *save_game;
 
-			/* the market journal lives with the saves (per profile) */
-			g_object_get(lf_game_get_config(self->game), "saves-dir", &saves, NULL);
+			/* the market journal lives with the saves (the profile's) */
+			save_game = lf_session_get_save_game(session);
+			if (save_game != NULL)
+				saves = g_strdup(lf_save_game_get_directory(save_game));
 			if (saves == NULL || saves[0] == '\0') {
 				g_free(saves);
-				saves = g_build_filename(g_get_user_data_dir(), "librefall", "saves", NULL);
+				saves = lf_save_game_default_directory();
 			}
 			journals = g_build_filename(saves, "online", NULL);
 			lf_online_goods_set_journal_dir(self->goods, journals);
