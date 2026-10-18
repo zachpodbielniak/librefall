@@ -705,12 +705,15 @@ GType lf_motor_state_get_type(void) G_GNUC_CONST;
  * @LF_UI_SKIN_KIND_CLASSIC: Daggerfall's own art: 320x200 virtual
  *   canvas, FNT fonts, IMG/CIF textures
  * @LF_UI_SKIN_KIND_MODERN: libregnum's themed widgets at native resolution
+ * @LF_UI_SKIN_KIND_PLUS: M14 (U14.5): the modern canvas and text with
+ *   librefall's own procedural nine-slice panels, shadows and hover glows
  *
  * The UI skins selectable with `ui.skin`.
  */
 typedef enum {
 	LF_UI_SKIN_KIND_CLASSIC,
-	LF_UI_SKIN_KIND_MODERN
+	LF_UI_SKIN_KIND_MODERN,
+	LF_UI_SKIN_KIND_PLUS
 } LfUiSkinKind;
 
 GType lf_ui_skin_kind_get_type(void) G_GNUC_CONST;
@@ -3678,6 +3681,68 @@ typedef enum {
 
 GType lf_graphics_preset_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_GRAPHICS_PRESET (lf_graphics_preset_get_type())
+
+/**
+ * LfUiPlusPanel:
+ * @LF_UI_PLUS_PANEL_FRAME: the frame around a window's art: a gilt rim
+ *   with corner studs over a dark border
+ * @LF_UI_PLUS_PANEL_PLATE: the body of a filled plate (librefall's own
+ *   windows): a vertical gradient with a thin rim, tinted by the fill
+ * @LF_UI_PLUS_PANEL_GLOW: the hover glow of a button: a soft rim, clear
+ *   centre
+ *
+ * The nine-slice panels the Plus skin draws (M14, U14.5); every one is
+ * generated at run time (lf_ui_skin_plus_build_panel_image()).
+ */
+typedef enum {
+	LF_UI_PLUS_PANEL_FRAME,
+	LF_UI_PLUS_PANEL_PLATE,
+	LF_UI_PLUS_PANEL_GLOW
+} LfUiPlusPanel;
+
+GType lf_ui_plus_panel_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_UI_PLUS_PANEL (lf_ui_plus_panel_get_type())
+
+/**
+ * LfFpShieldShape:
+ * @LF_FP_SHIELD_SHAPE_NONE: no shield in the off hand
+ * @LF_FP_SHIELD_SHAPE_BUCKLER: a small round buckler
+ * @LF_FP_SHIELD_SHAPE_ROUND: a round shield
+ * @LF_FP_SHIELD_SHAPE_KITE: a kite shield
+ * @LF_FP_SHIELD_SHAPE_TOWER: a tall tower shield
+ *
+ * The outline the first-person shield widget draws (M14, U14.5), by the
+ * shield's template.
+ */
+typedef enum {
+	LF_FP_SHIELD_SHAPE_NONE,
+	LF_FP_SHIELD_SHAPE_BUCKLER,
+	LF_FP_SHIELD_SHAPE_ROUND,
+	LF_FP_SHIELD_SHAPE_KITE,
+	LF_FP_SHIELD_SHAPE_TOWER
+} LfFpShieldShape;
+
+GType lf_fp_shield_shape_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_FP_SHIELD_SHAPE (lf_fp_shield_shape_get_type())
+
+/**
+ * LfFpLightKind:
+ * @LF_FP_LIGHT_KIND_NONE: no light source carried
+ * @LF_FP_LIGHT_KIND_TORCH: a torch
+ * @LF_FP_LIGHT_KIND_LANTERN: a lantern
+ * @LF_FP_LIGHT_KIND_CANDLE: a candle
+ *
+ * The handheld light the first-person torch widget draws (M14, U14.5).
+ */
+typedef enum {
+	LF_FP_LIGHT_KIND_NONE,
+	LF_FP_LIGHT_KIND_TORCH,
+	LF_FP_LIGHT_KIND_LANTERN,
+	LF_FP_LIGHT_KIND_CANDLE
+} LfFpLightKind;
+
+GType lf_fp_light_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_FP_LIGHT_KIND (lf_fp_light_kind_get_type())
 
 /**
  * lf_enum_from_nick:

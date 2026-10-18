@@ -84,7 +84,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =audio.soundfont= | string | =null= |  | SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music) |
 | =audio.music-enabled= | boolean | =true= |  | Play MIDI.BSA music chosen by the song manager |
 | =audio.alternate-music= | boolean | =false= |  | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |
-| =ui.skin= | enum | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
+| =ui.skin= | enum | =classic= | classic, modern, plus | UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once |
 | =ui.scale= | integer | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
 | =ui.crosshair= | boolean | =true= |  | Draw a crosshair in the middle of the view |
 | =ui.quest-clocks-as-countdown= | boolean | =false= |  | Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown) |
@@ -225,3 +225,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =video.weapon-glow= | boolean | =false= |  | Enchanted weapons glow in the first-person view, coloured by the school of their enchantment |
+| =video.blood-decals= | boolean | =false= |  | Hits leave blood decals on the walls and floors the spray reaches; they fade after a while |
+| =video.handheld-torch= | boolean | =false= |  | A carried torch, lantern or candle is held in the free hand in first person, and the player's light flickers with its flame |
+| =ui.shield-widget= | boolean | =false= |  | Draw the equipped shield in the off hand in first person |
+| =ui.weapon-widget= | boolean | =false= |  | Show the condition of the readied weapon (and shield) beside the first-person view |

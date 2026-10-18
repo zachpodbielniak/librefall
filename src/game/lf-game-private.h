@@ -115,6 +115,11 @@ struct _LfGame {
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
 	gchar          *screenshot_error;  /* why the last capture failed, or NULL */
+
+	/* M14 (U14.5): blood decals and the first-person widgets
+	 * (lf-game-uifx.c), created with the first presented frame */
+	LfDecals       *decals;            /* nullable */
+	LfFpWidgets    *fp_widgets;        /* nullable */
 };
 
 struct _LfGameWindow {
@@ -224,6 +229,43 @@ G_GNUC_INTERNAL void
 lf_game_draw_world_m11(
 	LfGame       *game,
 	const gfloat *eye
+);
+
+/*
+ * lf_game_present_uifx:
+ * M14 (U14.5), per presented frame after present_m3: the decals age, the
+ * first-person widgets follow the player's hands, the player's light
+ * flickers with a held flame.  (lf-game-uifx.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_present_uifx(
+	LfGame  *game,
+	gdouble  delta
+);
+
+/*
+ * lf_game_draw_world_uifx:
+ * M14 (U14.5), inside the 3D pass after M11's: the blood decals.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_uifx(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/*
+ * lf_game_draw_ui_uifx:
+ * M14 (U14.5), in the UI pass right after the first-person weapon: the
+ * shield or the handheld light and the condition bars (@shown: the
+ * weapon view's visibility, FALSE while the hands climb).
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_ui_uifx(
+	LfGame   *game,
+	gint      width,
+	gint      height,
+	gfloat    bottom_offset,
+	gboolean  shown
 );
 
 /* the loot-codex key (U11.1; lf-game-m11.c) */

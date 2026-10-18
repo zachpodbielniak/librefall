@@ -325,6 +325,8 @@ present_m3(
 		                      lf_player_motor_get_state(lf_session_get_player_motor(game->session)) !=
 		                      LF_MOTOR_STATE_IDLE);
 	}
+	/* M14 (U14.5): decals, the first-person widgets */
+	lf_game_present_uifx(game, delta);
 
 	if (game->ui != NULL && player != NULL) {
 		gfloat health;
@@ -948,6 +950,8 @@ lf_world_state_draw(LrgGameState *state)
 			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
 		/* M11 (U11.1): the loot beams */
 		lf_game_draw_world_m11(self->game, eye);
+		/* M14 (U14.5): the blood decals */
+		lf_game_draw_world_uifx(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1955,6 +1959,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 			lf_weapon_view_set_bottom_offset(self->game->weapon_view, weapon_offset);
 			lf_weapon_view_draw(self->game->weapon_view, width, height);
 		}
+		/* M14 (U14.5): the shield or the handheld light, the condition bars */
+		lf_game_draw_ui_uifx(self->game, width, height, weapon_offset, !show_hands);
 	}
 	/* M5: the casting hand (U5.3) */
 	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
@@ -2062,6 +2068,9 @@ lf_game_dispose(GObject *object)
 	g_clear_object(&self->sfx);
 	g_clear_object(&self->sounds);
 	g_clear_object(&self->weapon_view);
+	/* M14 (U14.5) */
+	g_clear_object(&self->decals);
+	g_clear_object(&self->fp_widgets);
 	g_clear_pointer(&self->features, g_ptr_array_unref);
 	g_clear_object(&self->shown);
 	g_clear_object(&self->ui);

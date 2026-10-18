@@ -959,6 +959,21 @@ In =lf.gear=:
 | =banner()=, =show_banner(uid)= | the pickup banner's text (=nil= hidden), shows it for an item |
 | =codex_open()=, =codex_line(row)= | opens the loot codex window (=loot.tiers=), a row's text of the open codex |
 
+** lf.fx (=src/scripting/lf-script-api-fx.c=, M14 U14.5; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]], [[file:../combat/blood-decals.org][combat/blood-decals.org]])
+
+The first-person effects and the props to show them.  =hands=, =condition=, =spray= and =decals= read what the windowed game presents (headless they answer ="none"=, =-1= and =0=).
+
+| Function | Returns |
+|----------+---------|
+| =school()= | the school the readied weapon's enchantment glows in (="destruction"= .. ="mysticism"=, =LfSkill= nicks), ="none"= |
+| =enchant_weapon(type, param)= | =true= after giving the readied weapon this one classic enchantment (an =LfEnchantmentType= number and its parameter; its other enchantments go: a prop for showing the glows), =false= with bare hands; a type outside 0 .. 26 raises |
+| =give_shield(shape[, material])= | the uid of a new ="buckler"=, ="round"=, ="kite"= or ="tower"= shield (material: an armour material number, default =0x201= steel) in the inventory; equip it with =lf.items.equip(uid)=; other shapes raise |
+| =give_light(kind)= | the uid of a new ="torch"=, ="lantern"= or ="candle"= in the inventory |
+| =hands()= | what the off hand shows: ="shield:<shape>"=, ="light:<kind>"= or ="none"= |
+| =condition()= | the weapon widget's weapon condition 0 .. 1, -1 for none |
+| =spray()= | the decals a spray from a metre ahead of the eye along the look added (0 without the game's decals) |
+| =decals()=, =clear_decals()= | the decals lying in the space; =true= after removing them |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

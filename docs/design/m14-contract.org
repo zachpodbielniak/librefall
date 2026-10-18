@@ -1,0 +1,50 @@
+#+title: M14 contract: look, sound and VR
+#+description: Units, ordering, shared rules and save conversion of milestone 14 (v0.8.0): lighting, sky and weather, world, the Morrowind layer, UI, audio, VR, accessibility
+#+authors: Zach Podbielniak
+#+categories: librefall design m14
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M14 ends at =v0.8.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 14: look, sound and VR") when every item of the roadmap's M14 list is reachable in the game, documented and covered by tests.  Mostly libregnum renderer, audio and VR work, upstream first.
+
+* How M14 runs
+
+As M10 ([[file:m10-contract.org][m10-contract.org]], "How M10 runs"): the units run in parallel worktrees (=trees/m14-*=, one branch each, libregnum work in =trees/m14-*-lrg= on the same branch name); each unit edits the shared files it needs itself, appending at the ends of lists; no unit bumps =config.mk=; the integration merges in the order below, moves the libregnum submodule pointer, bumps =VERSION_MINOR= and tags.  Every new part is behind an option whose default keeps the classic look and sound.
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): new sections start at version 1; a changed layout raises its section's version with a conversion step and an old-layout fixture.
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U14.1 | Lighting: 3D shadow maps and spell shadows, the volumetric air pass, clustered lights, interior lighting rules, full colour grading on the M8 presets |
+| U14.2 | Sky and weather: the enhanced sky (sun and moon discs, stars), weather by preset skies, volumetric clouds and cloud shadows, weather fronts and a regional weather map, distant storms, lightning bolts and delayed thunder, rain curtains, the rest time-lapse, daily wind with flora sway, snow that builds and takes tracks, seasonal nature flats |
+| U14.3 | World: the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees (our own meshes) |
+| U14.4 | The Morrowind layer (opt-in): first-person arms, hands and weapons, a skinned third-person body, armour and clothing mapped from Daggerfall items, weapon sheathing, spell effects, climbing and parkour animations |
+| U14.5 | UI: the Plus skin with a live skin switch, weapon glow, blood decals, first-person shield and weapon widgets, handheld torches |
+| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience, looping sound beds and a wind bed, MIDI out |
+| U14.7 | VR on libregnum's =src/vr/=: =--vr= / =video.vr=, head tracking, motion controllers, the world-space UI, comfort options |
+| U14.8 | Accessibility: reduced motion, colour-blind and high-contrast palettes, retro extras |
+| U14.9 | Integration: merge U14.1 .. U14.8, every target, =v0.8.0= |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** U14.5 UI and effects
+
+Branch =feat/m14-uifx= (worktree =trees/m14-uifx=); no libregnum change (=LrgNineSlice= was not needed: the nine-slice grid is ten lines of =lf_ui_skin_plus_nine_slice()=).  This file was written on the branch as a copy of the contract with only this section; the integration reconciles the copies.  Design pages: [[file:../ui/skins.org][ui/skins.org]] (the Plus skin, the live switch), [[file:../combat/weapon-view.org][combat/weapon-view.org]] (the glow), [[file:../combat/blood-decals.org][combat/blood-decals.org]], [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]].
+
+- *Types*: =LfUiSkinPlus= (=src/ui/lf-ui-skin-plus.h=, final, the third =LfUiSkin=: every vfunc its own, an embedded =LfUiSkinModern= for canvas, text and art decoding; generated nine-slice =frame= / =plate= / =glow= panels, drop shadows, plates for librefall's own fills, button glows); =LfDecals= (=src/effects/lf-decals.h=, final, with the plain value =LfDecal=); =LfFpWidgets= (=src/effects/lf-fp-widgets.h=, final); the glow helpers =src/effects/lf-weapon-glow.h= (functions); the game glue =src/game/lf-game-uifx.c= (=lf_game_present_uifx()=, =lf_game_draw_world_uifx()=, =lf_game_draw_ui_uifx()=; =LfGame= gains =decals= and =fp_widgets=).
+- *Enums*: =LfUiSkinKind= gains =LF_UI_SKIN_KIND_PLUS= ("plus", appended); new =LfUiPlusPanel= (frame, plate, glow), =LfFpShieldShape= (none, buckler, round, kite, tower), =LfFpLightKind= (none, torch, lantern, candle), appended at the end of =lf-enums.h=.
+- *Changed APIs*: =lf_ui_skin_new()= builds the Plus skin; =lf_ui_skin_get_art_skin()= (declared in =lf-ui-skin-classic.h=); =LfUiManager= gains the live switch (=lf_ui_manager_switch_skin()=, =lf_ui_manager_get_skin_switch_count()=, the =skin-changed= signal, the =SKIN_CHANGED= UI event, =notify::ui-skin= followed once a skin was loaded; =lf_ui_manager_set_skin()= over an active skin is a switch); the built-in windows rebuild their open contents on =skin-changed=; =LfUiButton= glows in the Plus skin; =lf_weapon_view_get_glow()=; =lf_lighting_set_torch_flicker()= / =get_torch_flicker()= (one field, one multiply in =upload_torch()=, two functions at the end of =lf-lighting.c=: small hunks against U14.1's).
+- *Options* (all default off / classic): =ui.skin= gains =plus= and switches live (the options window's row lost its restart mark); =video.weapon-glow=, =video.blood-decals=, =video.handheld-torch=, =ui.shield-widget=, =ui.weapon-widget= (appended at the end of the property list, =make regen= run; rows on the options window's Look page).
+- *Hooks, actions, CLI flags, saved sections*: none (decals and widgets are presentation only; nothing is saved).  The decals listen to =damage-applied= (late) and =space-changed=.
+- *Script functions*: the new area =lf.fx= (=src/scripting/lf-script-api-fx.c=, one line in =LF_SCRIPT_API_MODULES= and the nested list): =school=, =enchant_weapon=, =give_shield=, =give_light=, =hands=, =condition=, =spray=, =decals=, =clear_decals=.
+- *Tests*: =tests/test-ui-plus.c= (8: every vfunc the Plus skin's own, the canvas, loading and metrics, the load error, the thresholds, the nine-slice grid, the generated images pixel by pixel, a GPU pass read back), =tests/test-uifx.c= (11: glow colours and pulse, schools by enchantment and custom effect, the weapon view's glow, decal placement in a room, ageing and the cap, the session wiring and references, the widget items, the widget state, the widgets on a session, the torch flicker, the options), =tests/test-ui-windows.c= =/ui-windows/skins= with Plus and =/ui-windows/live-skin-switch=; =tests/window/m14-plus.lua= (15 shots: the HUD and eleven windows in Plus, the switch to modern, classic and back with the inventory open) and =tests/window/m14-effects.lua= (10 shots: the condition bars, three glows, blood on the floor, round and kite shields, the torch and the lantern, everything off), both passing; PNGs reviewed.
+- *Left / known limits*: U11.5's impact sprays were not on master, so the decals spray from =damage-applied= with their own rays (the integration may also spawn them from U11.5's sprays; one call to =lf_decals_spray()=); every target bleeds red (no dust for skeletons, no ectoplasm); the decals are unlit triangles darkened by the ambient light, not projected through the light set; the Plus skin keeps the player's Daggerfall art inside its frames (its controls' labels are painted into it, see ui/skins.org), so it restyles around the classic windows rather than replacing their art, while librefall's own windows get full plates; the hover glow follows the real pointer (scripts cannot hover, so the window shots show no glow; the GPU test does); the shield and lights are vector shapes, not recoloured Daggerfall art (no first-person shield art exists in ARENA2); light sources are "held" when carried, as the lighting's =player-torch-from-items= treats them (no use action).

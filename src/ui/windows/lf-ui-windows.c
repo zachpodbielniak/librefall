@@ -447,11 +447,8 @@ art_skin(LfUiWindows *w)
 	skin = lf_ui_manager_get_skin(w->ui);
 	if (skin == NULL)
 		return NULL;
-	if (LF_IS_UI_SKIN_CLASSIC(skin))
-		return LF_UI_SKIN_CLASSIC(skin);
-	if (LF_IS_UI_SKIN_MODERN(skin))
-		return lf_ui_skin_modern_get_classic(LF_UI_SKIN_MODERN(skin));
-	return NULL;
+	/* M14 (U14.5): the Plus skin decodes through its modern skin */
+	return lf_ui_skin_get_art_skin(skin);
 }
 
 gboolean
@@ -980,6 +977,53 @@ on_opening(
 		break;
 	default:
 		break;
+	}
+}
+
+/*
+ * on_skin_changed:
+ * M14 (U14.5): the live skin switch.  The frames stay; the open built-in
+ * windows rebuild their contents for the new skin in place (the open
+ * order, tabs and selections stay: refresh, not reset).  The lanes'
+ * windows lay out every frame and listen to "SKIN_CHANGED" themselves.
+ */
+static void
+on_skin_changed(
+	LfUiManager *ui,
+	LfUiSkin    *skin,
+	gpointer     user_data
+){
+	LfUiWindows *w;
+	guint i;
+
+	(void)skin;
+	(void)user_data;
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL)
+		return;
+	for (i = 0; i < w->stack->len; i++) {
+		LfUiWindowKind kind;
+
+		kind = g_array_index(w->stack, LfUiWindowKind, i);
+		if (!kind_is_open(w, kind))
+			continue;
+		switch (kind) {
+		case LF_UI_WINDOW_KIND_INVENTORY:
+			lf_ui_inventory_window_refresh(w, FALSE);
+			break;
+		case LF_UI_WINDOW_KIND_LOOT:
+			lf_ui_inventory_window_refresh(w, TRUE);
+			break;
+		case LF_UI_WINDOW_KIND_PAUSE:
+			lf_ui_pause_menu_refresh(w);
+			break;
+		case LF_UI_WINDOW_KIND_SAVE:
+		case LF_UI_WINDOW_KIND_LOAD:
+			lf_ui_save_window_reload(w);
+			break;
+		default:
+			break;
+		}
 	}
 }
 
@@ -1711,6 +1755,8 @@ lf_ui_windows_install(
 		w->inventory_hook = lf_hook_bus_connect(hooks, LF_HOOK_INVENTORY_CHANGED,
 			on_inventory_changed, w, NULL, LF_HOOK_PRIORITY_LATE);
 	}
+	/* M14 (U14.5): open windows rebuild after a live skin switch */
+	g_signal_connect(ui, "skin-changed", G_CALLBACK(on_skin_changed), NULL);
 	w->installed = TRUE;
 	return TRUE;
 }

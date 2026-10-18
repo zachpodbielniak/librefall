@@ -45,6 +45,9 @@
 /* how fast the bob settles when the player stops (per second) */
 #define BOB_SETTLE (6.0f)
 
+/* M14 (U14.5): the glow's halo, classic pixels around the weapon */
+#define GLOW_SPREAD (2.5f)
+
 struct _LfWeaponView {
 	GObject       parent_instance;
 
@@ -73,6 +76,11 @@ struct _LfWeaponView {
 
 	/* post-M7: screen pixels the weapon stands above a large HUD */
 	gfloat        bottom_offset;
+
+	/* M14 (U14.5): video.weapon-glow */
+	LfSkill       glow_school;   /* LF_SKILL_NONE: no glow */
+	gfloat        glow_rgb[3];
+	gdouble       glow_time;     /* seconds, the pulse */
 };
 
 G_DEFINE_FINAL_TYPE(LfWeaponView, lf_weapon_view, G_TYPE_OBJECT)
@@ -313,6 +321,7 @@ lf_weapon_view_init(LfWeaponView *self)
 	self->type = LF_WEAPON_TYPE_MELEE;
 	self->state = LF_WEAPON_STATE_IDLE;
 	self->material = -1;
+	self->glow_school = LF_SKILL_NONE;
 	self->files = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
@@ -432,6 +441,19 @@ lf_weapon_view_update(
 		cast = ref != NULL ? g_weak_ref_get(ref) : NULL;
 		self->casting = cast != NULL && lf_spell_cast_is_casting(LF_SPELL_CAST(cast));
 		g_clear_object(&cast);
+	}
+
+	/* --- M14 (U14.5): the readied weapon's enchantment glows --- */
+	{
+		gboolean glow;
+
+		glow = FALSE;
+		g_object_get(self->config, "video-weapon-glow", &glow, NULL);
+		self->glow_school = glow && weapon != NULL ?
+		                    lf_weapon_glow_get_school(weapon, NULL) : LF_SKILL_NONE;
+		if (!lf_weapon_glow_get_color(self->glow_school, self->glow_rgb))
+			self->glow_school = LF_SKILL_NONE;
+		self->glow_time += (gdouble)delta;
 	}
 
 	g_object_get(self->config, "controls-head-bobbing", &bobbing, NULL);
@@ -638,6 +660,53 @@ lf_weapon_view_draw(
 	white.b = 255;
 	white.a = 255;
 	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
+
+	/* M14 (U14.5): an enchanted weapon's glow: the frame added eight
+	 * times around itself and once over itself in the school's colour,
+	 * pulsing */
+	if (self->glow_school != LF_SKILL_NONE) {
+		static const gfloat dirs[9][2] = {
+			{ 0.0f, 0.0f }, { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+			{ 0.7f, 0.7f }, { -0.7f, 0.7f }, { 0.7f, -0.7f }, { -0.7f, -0.7f }
+		};
+		GrlColor glow;
+		gfloat spread;
+		gfloat alpha;
+		guint i;
+
+		alpha = lf_weapon_glow_pulse(self->glow_time);
+		glow.r = (guint8)(self->glow_rgb[0] * 255.0f);
+		glow.g = (guint8)(self->glow_rgb[1] * 255.0f);
+		glow.b = (guint8)(self->glow_rgb[2] * 255.0f);
+		glow.a = (guint8)(alpha * 0.5f * 255.0f);
+		spread = GLOW_SPREAD * (gfloat)width / CLASSIC_WIDTH;
+		grl_draw_begin_blend_mode(GRL_BLEND_ADDITIVE);
+		for (i = 0; i < G_N_ELEMENTS(dirs); i++) {
+			GrlRectangle halo;
+
+			halo = dst;
+			halo.x += dirs[i][0] * spread;
+			halo.y += dirs[i][1] * spread;
+			grl_draw_texture_pro(texture, &src, &halo, &origin, 0.0f, &glow);
+		}
+		grl_draw_end_blend_mode();
+	}
+}
+
+/* M14 (U14.5) */
+LfSkill
+lf_weapon_view_get_glow(
+	LfWeaponView *self,
+	gfloat       *rgb
+){
+	g_return_val_if_fail(LF_IS_WEAPON_VIEW(self), LF_SKILL_NONE);
+
+	if (rgb != NULL) {
+		rgb[0] = self->glow_school != LF_SKILL_NONE ? self->glow_rgb[0] : 0.0f;
+		rgb[1] = self->glow_school != LF_SKILL_NONE ? self->glow_rgb[1] : 0.0f;
+		rgb[2] = self->glow_school != LF_SKILL_NONE ? self->glow_rgb[2] : 0.0f;
+	}
+	return self->glow_school;
 }
 
 void

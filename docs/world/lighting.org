@@ -76,6 +76,7 @@ The copy is redone only when its source changes: another scene, a scene's light 
 - Position: the player's eye (feet + =LF_CAMERA_RIG_EYE_HEIGHT=), colour warm white, reach =LF_LIGHTING_TORCH_RADIUS= (8 m) x =enhancements.player-torch-light-scale= (0 puts it out).
 - On in dungeons, outside while the city lights are on, and in interiors without a light source.
 - =enhancements.player-torch-from-items=: on in any space only while the player carries a light source with condition left (templates 247 torch, 248 lantern, 253 candle; reach from the table x the scale, intensity x 1.25).  DFU lights only the item the player /used/; librefall has no use action for light sources yet, so carrying one lights it.
+- M14 (U14.5): =lf_lighting_set_torch_flicker(lighting, factor)= scales the torch's drawn intensity (0 .. 2, 1 steady; the rules and =lf_lighting_get_torch()= are unchanged).  With =video.handheld-torch= the game passes the held flame's flicker every frame ([[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]).
 
 ** Spell lights (M5, U5.2b)
 

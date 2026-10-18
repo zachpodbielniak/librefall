@@ -106,8 +106,8 @@ struct _LfUiSkinInterface {
  *
  * Creates the built-in skin of @kind (not loaded yet).
  *
- * Returns: (transfer full) (nullable): the skin (#LfUiSkinClassic or
- *   #LfUiSkinModern), or %NULL with %LF_ERROR_UNSUPPORTED for a value
+ * Returns: (transfer full) (nullable): the skin (#LfUiSkinClassic,
+ *   #LfUiSkinModern or, M14, #LfUiSkinPlus), or %NULL with %LF_ERROR_UNSUPPORTED for a value
  *   that is not an #LfUiSkinKind
  */
 LfUiSkin *
