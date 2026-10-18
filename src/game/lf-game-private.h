@@ -467,6 +467,18 @@ lf_game_look_draw_view(
 	const GrlRectangle *dest
 );
 
+/*
+ * lf_game_draw_world_gates:
+ * Inside the world state's 3D pass, after M11's: the open Oblivion
+ * gate's portal and column of light in the street, the sigil stone in
+ * its plane (M13 U13.4; lf-game-gates.c).
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_gates(
+	LfGame       *game,
+	const gfloat *eye
+);
+
 G_GNUC_INTERNAL void
 lf_game_draw_world_look(
 	LfGame       *game,

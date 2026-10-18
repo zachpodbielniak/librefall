@@ -1769,6 +1769,10 @@ create_m7(LfSession *self)
 	/* U13.3: hunts (save section "hunts"; after the ledger: revenants
 	 * can be prey) */
 	lf_hunts_attach(self);
+	/* M13 (U13.4): Oblivion gates and world bosses (after the foes: they
+	 * promote their wardens and bosses through them) */
+	lf_gates_attach(self);
+	lf_world_bosses_attach(self);
 }
 
 /*

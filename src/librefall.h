@@ -575,6 +575,11 @@
 #include "hunts/lf-hunts.h"
 #include "ui/windows/hunts/lf-ui-hunts.h"
 
+/* M13 (U13.4): custom dungeons, Oblivion gates and world bosses */
+#include "world/lf-custom-dungeon.h"
+#include "events/lf-gates.h"
+#include "events/lf-world-bosses.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

@@ -22,3 +22,4 @@
 - [[file:performance.org][performance.org]]: frame timing (LIBREFALL_PERF_LOG), the perf scenes (tests/perf), GPU billboards, map pixel culling, streaming and collision costs, measurements before and after (performance lane)
 - [[file:location-alerts.org][location-alerts.org]]: LfLocationAlerts, "You are entering ..." and the dungeons' flavour lines (M7 parity)
 - [[file:weather.org][weather.org]]: LfWeather, regional weather from the climate weathers, sky, fog, sunlight, music and ambience, the rain/snow/fog view (M8 lane travel)
+- [[file:custom-dungeons.org][custom-dungeons.org]]: LfCustomDungeon, dungeons laid out by the game from RDB blocks (a roster, overrides), entered, left and saved by LfWorld (M13 U13.4)

@@ -151,6 +151,10 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_WORLD_QUEST_EXPIRED, "world-quest-expired"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_HUNT_STARTED, "hunt-started"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_HUNT_ENDED, "hunt-ended"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_GATE_OPENED, "gate-opened"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_GATE_CLOSED, "gate-closed"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_WORLD_BOSS_SPAWNED, "world-boss-spawned"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_WORLD_BOSS_DEFEATED, "world-boss-defeated"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

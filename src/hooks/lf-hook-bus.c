@@ -196,6 +196,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M13 (U13.3): hunts */
 	case LF_HOOK_HUNT_STARTED:
 	case LF_HOOK_HUNT_ENDED:
+	/* M13 (U13.4): gates and world bosses */
+	case LF_HOOK_GATE_OPENED:
+	case LF_HOOK_GATE_CLOSED:
+	case LF_HOOK_WORLD_BOSS_SPAWNED:
+	case LF_HOOK_WORLD_BOSS_DEFEATED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

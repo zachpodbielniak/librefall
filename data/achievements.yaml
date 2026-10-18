@@ -30,6 +30,8 @@ categories:
     name: Character
   - id: delves
     name: Delves
+  - id: world-events
+    name: World Events
 
 achievements:
   # --- quests ---
@@ -415,3 +417,33 @@ achievements:
     points: 10
     criteria:
       - { id: escort, description: The long road walked, hook: world-quest-completed, where: { template: the-long-road }, count: 1 }
+
+  # --- world events (M13 U13.4: Oblivion gates and world bosses) ---
+  - id: gate-closer
+    name: Sealer of the Rift
+    description: Close an Oblivion gate by taking its sigil stone.
+    category: world-events
+    points: 15
+    criteria:
+      - { id: gates, description: Gates closed, hook: gate-closed, where: { reason: sigil }, count: 1 }
+  - id: gate-warden
+    name: Bane of Oblivion
+    description: Close ten Oblivion gates.
+    category: world-events
+    points: 40
+    criteria:
+      - { id: gates, description: Gates closed, hook: gate-closed, where: { reason: sigil }, count: 10 }
+  - id: world-boss-slayer
+    name: Giant Killer
+    description: Defeat a world boss.
+    category: world-events
+    points: 15
+    criteria:
+      - { id: bosses, description: World bosses defeated, hook: world-boss-defeated, count: 1 }
+  - id: world-boss-regions
+    name: Terror of the Wilds
+    description: Defeat the world bosses of five regions.
+    category: world-events
+    points: 40
+    criteria:
+      - { id: regions, description: Regions freed, hook: world-boss-defeated, distinct: region, count: 5 }

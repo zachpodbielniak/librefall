@@ -623,6 +623,27 @@ lf_scene_get_spawn(
 	return &g_array_index(self->spawns, LfSceneSpawn, index);
 }
 
+gboolean
+lf_scene_set_spawn_enemy(
+	LfScene *self,
+	guint    index,
+	gint     mobile_id
+){
+	LfSceneSpawn *spawn;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->spawns->len || mobile_id < 0 || mobile_id > 0xff)
+		return FALSE;
+	spawn = &g_array_index(self->spawns, LfSceneSpawn, index);
+	if (spawn->kind != LF_SPAWN_KIND_FIXED_ENEMY && spawn->kind != LF_SPAWN_KIND_RANDOM_ENEMY)
+		return FALSE;
+	spawn->kind = LF_SPAWN_KIND_FIXED_ENEMY;
+	spawn->faction_or_mobile_id = (guint16)mobile_id;
+	spawn->flags = 0;
+	return TRUE;
+}
+
 /*
  * lf_scene_add_light:
  * Light records are kept in build order (M4 contract); #LfLighting

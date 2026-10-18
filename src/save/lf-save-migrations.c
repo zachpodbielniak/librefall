@@ -79,6 +79,8 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_PROFESSIONS_SAVE_SECTION, LF_SAVE_VERSION_PROFESSIONS },
 	{ LF_WORLD_QUESTS_SAVE_SECTION, LF_SAVE_VERSION_WORLD_QUESTS },
 	{ LF_HUNTS_SAVE_SECTION, LF_SAVE_VERSION_HUNTS },
+	{ LF_GATES_SAVE_SECTION, LF_SAVE_VERSION_GATES },
+	{ LF_WORLD_BOSSES_SAVE_SECTION, LF_SAVE_VERSION_WORLD_BOSSES },
 };
 
 guint
@@ -438,6 +440,38 @@ player_2_to_3(
  * and raise the section's LF_SAVE_VERSION_* in lf-save-migrations-private.h.
  */
 #define ITEMS_STEP "item states gain a layout version (2) for gear tiers (M11)"
+/*
+ * M13 (U13.4): world 1 -> 2.
+ *
+ * The world state gained an optional "custom-dungeon" dictionary (the
+ * Oblivion plane the player is in, lf_world_enter_custom_dungeon()).  A
+ * world state of v0.1.0 .. v0.6 was never inside a custom dungeon: it
+ * converts unchanged.  The step still checks the shape, so a broken
+ * section is refused with the step's name.
+ */
+static GVariant *
+world_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) stray = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	stray = g_variant_lookup_value(state, "custom-dungeon", NULL);
+	if (stray != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "a version 1 world state cannot hold a custom dungeon");
+		return NULL;
+	}
+	return g_variant_ref(state);
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -451,6 +485,8 @@ static const SectionStep section_steps[] = {
 	  entities_2_to_3, "a{sv}" },
 	{ "player", 2, "the player's skills past 100 and skill gains, zero (progression, M11)",
 	  player_2_to_3, "a{sv}" },
+	{ "world", 1, "the world may hold a custom dungeon; a v1 world never did (Oblivion planes, M13)",
+	  world_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

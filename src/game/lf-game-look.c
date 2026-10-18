@@ -58,6 +58,9 @@ current_grade(LfGame *game)
 	g_autoptr(LfColourGrade) look = NULL;
 
 	look = lf_colour_grade_new_from_config(game->config);
+	/* M13 (U13.4): an Oblivion plane burns red */
+	if (game->session != NULL && lf_gates_get_for_session(game->session) != NULL)
+		lf_gates_apply_look(lf_gates_get_for_session(game->session), look);
 	if (lf_colour_grade_is_identity(look)) {
 		/* keep the effect (and its compiled shader) for a later change */
 		return NULL;
