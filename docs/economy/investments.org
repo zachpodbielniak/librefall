@@ -1,0 +1,43 @@
+#+title: Investments
+#+description: LfInvestments: the banks' monthly offers, term deposits, caravan ventures, trade company shares, treasury bonds and their defaults, stakes in a town's shops, and the save section "estate-investments" (M13, U13.5)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m13
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =invest.enabled= (off by default) the bank of the region the player stands in offers investments every month.  The gold comes from the purse, then the region's account, and goes back into the account; the ledger books it all (account =invest=).  The estate owns the investments (=lf_estate_get_investments()=); the code is =src/estate/lf-investments.{h,c}=, the numbers are in [[file:../../data/tables/estate.yaml][data/tables/estate.yaml]].  Every outcome is seeded per investment and period, so a game's investments go the same way in every run.  Investments between players come in M18 (each record has an owner id).
+
+* The offers
+
+=lf_investments_get_offers_here()= (or =lf_investments_get_offers(region, shop keys)=) lists, for the month:
+
+| Kind | Offer |
+|------+-------|
+| =deposit= | one per =deposit-terms= row: 3 months at 5 ‰ a month, 6 at 7 ‰, 12 at 10 ‰; at least =deposit-min= (100) gold |
+| =venture= | two caravan ventures of the month ("Wool caravan over the hill passes", our own words): 1 .. 2 months, a risk of =venture-risk= (10 .. 55 %; +15 under war or a crime wave), an expected return of =venture-return= (15 .. 70 %) that grows with the risk; at least 200 gold |
+| =company= | shares of the region's trade company at this week's price; as many whole shares as the gold buys |
+| =bond= | a treasury bond of 6 or 12 months (by the month): a coupon of 6 ‰ a month (+ half the risk) in peace, 14 ‰ at war; the default risk is 5 % under war, +2 under plague, +2 under famine, a month; at least 500 gold |
+| =stake= | a stake in up to two of the town's shops and taverns: weekly dividends; at least 250 gold |
+
+=lf_investments_invest(offer, amount)= takes the gold (refusing below the minimum or when short) and opens the investment (=opened=).
+
+* What happens
+
+| Kind | Every week | Every month | At the end |
+|------+------------+-------------+------------|
+| =deposit= | | interest compounds into its value (=interest=) | at maturity the value is paid out (=matured=); =lf_investments_withdraw()= before that returns only the principal |
+| =venture= | when due it comes home: a d100 below its risk loses it (0 .. 50 % salvaged, =lost=), else it returns the principal plus 50 .. 150 % of the expected return (=returned=) | | cannot be withdrawn on the road |
+| =company= | its value is the shares × this week's price | | sold at any time at the value |
+| =bond= | | a d100 below the default risk defaults it (=bond-recovery=, 40 %, is paid, =defaulted=); else the coupon is paid (=coupon=) | at maturity the principal (=matured=); sold early for 90 % |
+| =stake= | a dividend of -15 .. +35 ‰ of its value × the region's index: paid out (=dividend=) or taken from its value (=loss=) | | sold back at any time at its value |
+
+=lf_investments_get_share_price(region, week)= is a walk: a start of =share-price= (40 .. 160) seeded per region, then for each of the last 52 weeks a swing of ±=share-swing= (60) ‰ plus a tenth of the region's market index away from 1000 (prosperity lifts, war sinks).
+
+=investment-event= carries =event=, =id=, =amount=, =region= and =text= for =opened=, =interest=, =matured=, =withdrawn=, =returned=, =lost=, =coupon=, =defaulted=, =dividend= and =loss=.
+
+* Save section
+
+The section ="estate-investments"= (=lf_investments_save_state()=, =a{sv}=, version 1): =version= (u), =next-id= (u), =investments= (=a(usiiisiiiiiuui)=: id, owner, kind, key, region, name, principal, value, shares, rate, risk, opened minute, maturity minute, earned).  A save without it loads with no investments.

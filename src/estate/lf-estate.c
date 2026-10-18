@@ -79,7 +79,8 @@ struct _LfEstate {
 	LfSession      *session;        /* weak */
 	LfHookBus      *hooks;          /* owned, nullable */
 	gchar          *owner;          /* this instance's hook owner */
-	guint           hook_ids[3];
+	guint           hook_ids[4];
+	gboolean        section_seen;   /* the "estate" section came with this load */
 
 	LfLedger       *ledger;         /* owned */
 	LfBusinesses   *businesses;     /* owned */
@@ -2378,6 +2379,7 @@ estate_load(
 	/* a broken section costs the holdings, never the character */
 	if (!lf_estate_restore_state(LF_ESTATE(user_data), state, &local))
 		g_message("estate: save section skipped: %s", local->message);
+	LF_ESTATE(user_data)->section_seen = TRUE;
 	draw_here(LF_ESTATE(user_data));
 	return TRUE;
 }
@@ -2447,8 +2449,27 @@ on_post_update(
 
 	(void)event;
 	self = LF_ESTATE(user_data);
+	/* loads run inside one call: no update falls between a load's
+	 * sections and its hook */
+	self->section_seen = FALSE;
 	if (self->session != NULL && lf_session_get_world_time(self->session) != NULL)
 		lf_estate_advance_to(self, lf_economy_now(self->session));
+	return FALSE;
+}
+
+/* a save without the section (every save before M13) has no holdings */
+static gboolean
+on_load(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfEstate *self;
+
+	(void)event;
+	self = LF_ESTATE(user_data);
+	if (!self->section_seen)
+		lf_estate_reset(self);
+	self->section_seen = FALSE;
 	return FALSE;
 }
 
@@ -2486,6 +2507,8 @@ lf_estate_attach(LfSession *session)
 		                                             on_post_update, self, NULL, 0);
 		self->hook_ids[2] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_INTERIOR_ENTER, self->owner,
 		                                             on_interior_enter, self, NULL, 0);
+		self->hook_ids[3] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, self->owner, on_load, self,
+		                                             NULL, 0);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL) {

@@ -288,7 +288,8 @@ lf_estate_new(guint64 seed);
  * @session: an #LfSession
  *
  * The session's estate, created once: registers the save sections
- * "estate", "businesses" and "investments", clears everything on a new
+ * "estate", "estate-businesses" and "estate-investments" (in that load
+ * order), clears everything on a new
  * game, steps the weeks after each update (%LF_HOOK_POST_UPDATE) and
  * draws placed furniture when an owned interior is entered.
  *

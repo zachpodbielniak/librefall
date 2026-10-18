@@ -40,6 +40,9 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =macros= | 1 | new in U8.3 (the character's macros; [[file:../ui/macros.org][ui/macros.org]]); a save without it starts with none (the account's macros live in =$XDG_CONFIG_HOME/librefall/macros.yaml=, outside saves) |
 | =achievements= | 1 | new in U8.5 (the character's achievements, =LRG_ACHIEVEMENT_STATE_TYPE=; [[file:../achievements/achievements.org][achievements/achievements.org]]); a save without it starts with none (the account's live in =$XDG_DATA_HOME/librefall/achievements.yaml=) |
 | =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
+| =estate= | 1 | new in M13 U13.5 (properties, furniture with the chests' items, condition overrides, the ledger, the week clock; [[file:../economy/estate.org][economy/estate.org]]); a save without it loads with no properties, businesses or investments (the bank's own house is unchanged) |
+| =estate-businesses= | 1 | new in M13 U13.5 (businesses with their staff and last week; [[file:../economy/business.org][economy/business.org]]); loads after =estate=; a save without it loads with none |
+| =estate-investments= | 1 | new in M13 U13.5 (deposits, ventures, shares, bonds, stakes; [[file:../economy/investments.org][economy/investments.org]]); a save without it loads with none |
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
 
 * The conversion

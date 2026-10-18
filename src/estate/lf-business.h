@@ -14,7 +14,7 @@
  * costs and the profit or loss booked in the ledger; theft, inspections
  * and rivals happen.  The week is seeded per business per week, so it is
  * the same in every run of a game.  Off by default (business.enabled).
- * Saved as the section "businesses" (version 1).  See
+ * Saved as the section "estate-businesses" (version 1).  See
  * docs/economy/business.org.
  */
 
@@ -35,9 +35,9 @@ G_BEGIN_DECLS
 
 /**
  * LF_BUSINESSES_SAVE_SECTION:
- * The save section of the businesses (version 1).
+ * The save section of the businesses (version 1; named after the estate so it loads after it: sections load in name order).
  */
-#define LF_BUSINESSES_SAVE_SECTION "businesses"
+#define LF_BUSINESSES_SAVE_SECTION "estate-businesses"
 
 /**
  * LfStaffRole:
@@ -529,7 +529,7 @@ lf_businesses_run_week(
  * lf_businesses_save_state:
  * @self: an #LfBusinesses
  *
- * Returns: (transfer full): the section "businesses"
+ * Returns: (transfer full): the section "estate-businesses"
  */
 GVariant *
 lf_businesses_save_state(LfBusinesses *self);

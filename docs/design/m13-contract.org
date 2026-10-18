@@ -12,17 +12,17 @@ M13 is "Milestone 13: living world" of the [[file:../roadmap.org][roadmap]].  It
 
 * How M13 runs
 
-As [[file:m8-contract.org][M8's "How M8 runs"]], with the parallel fan-out of [[file:m11-contract.org][M11]]: each unit works in its own worktree (=trees/m13-<unit>= on =feat/m13-<unit>=, from master), builds against the main checkout's libregnum read-only unless it changes libregnum (then its own =trees/m13-<unit>-lrg= branch), and touches the shared files (=src/lf-enums.h= hook points and window kinds, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= table, the docs indexes) only by appending at the ends of lists, so U13.10 can merge them.
+As [[file:m8-contract.org][M8's "How M8 runs"]], with the parallel fan-out of M11 (=m11-contract.org=): each unit works in its own worktree (=trees/m13-<unit>= on =feat/m13-<unit>=, from master), builds against the main checkout's libregnum read-only unless it changes libregnum (then its own =trees/m13-<unit>-lrg= branch), and touches the shared files (=src/lf-enums.h= hook points and window kinds, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the script API module table, the =lf-dump= table, the docs indexes) only by appending at the ends of lists, so U13.10 can merge them.
 
 - Options default to Daggerfall's behaviour: a plain run stays the base game; every feature group of M13 is off by default behind its option group (=professions.*=, =fishing.*=, ...) or a built-in mod in =data/mods/=.
 - Rule changes go through U8.7's formula hooks (=src/rules/lf-formula-hooks.h=) wherever one exists; a unit adds a hook point (append-only) only where a mod needs one.
-- Items that M13 makes or hands out (gathered materials, crafts, rewards) carry the M11 tiers ([[file:../items/tiers.org][items/tiers.org]]).
+- Items that M13 makes or hands out (gathered materials, crafts, rewards) carry the M11 tiers (=items/tiers.org=).
 - Each unit commits on its branch (Conventional Commits, no attribution), does not bump =config.mk=, tag or push; U13.10 merges in the order below, bumps =VERSION_MINOR= to 7 (=0.7.0=) in the last merge, tags =v0.7.0= and pushes with the tag ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
 - A unit verifies fast: =make=, its own test binaries, the few existing ones it touches, =tests/test-m7-docs=, =make gir= for public headers, its window or play script once.  U13.10 runs every target (=make clean all=, =make tests=, =make gir=, the ASAN build, =test-arena2=, =test-play=, =test-certify=, =test-window=).
 
 * Save conversion
 
-As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]): a change of a saved layout raises that section's =LF_SAVE_VERSION_*= (or =LF_SAVE_FORMAT_VERSION=) and registers its step in =src/save/lf-save-migrations.c= in the same commit, with a hand-written old-layout fixture under =tests/fixtures/saves/= and a test that loads it field by field.  New sections start at version 1, and a save without the section loads with the section's empty state.  Item extensions follow M11's item layout version ([[file:m11-contract.org][M11's "Save conversion"]]).  Never lose player data.
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]): a change of a saved layout raises that section's =LF_SAVE_VERSION_*= (or =LF_SAVE_FORMAT_VERSION=) and registers its step in =src/save/lf-save-migrations.c= in the same commit, with a hand-written old-layout fixture under =tests/fixtures/saves/= and a test that loads it field by field.  New sections start at version 1, and a save without the section loads with the section's empty state.  Item extensions follow M11's item layout version (M11 contract, "Save conversion").  Never lose player data.
 
 * Units
 

@@ -12,7 +12,7 @@
  * bonds of the region's treasury (coupons, and a default chance tied to
  * war, plague and famine) and stakes in the town's shops (weekly
  * dividends).  Outcomes are seeded per investment per period.  Off by
- * default (invest.enabled).  Saved as the section "investments"
+ * default (invest.enabled).  Saved as the section "estate-investments"
  * (version 1).  See docs/economy/investments.org.
  */
 
@@ -34,7 +34,7 @@ G_BEGIN_DECLS
  * LF_INVESTMENTS_SAVE_SECTION:
  * The save section of the investments (version 1).
  */
-#define LF_INVESTMENTS_SAVE_SECTION "investments"
+#define LF_INVESTMENTS_SAVE_SECTION "estate-investments"
 
 /**
  * LfInvestmentKind:
@@ -361,7 +361,7 @@ lf_investments_run_month(
  * lf_investments_save_state:
  * @self: an #LfInvestments
  *
- * Returns: (transfer full): the section "investments"
+ * Returns: (transfer full): the section "estate-investments"
  */
 GVariant *
 lf_investments_save_state(LfInvestments *self);

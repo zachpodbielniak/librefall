@@ -1582,6 +1582,17 @@ test_save_game(
 	go_to_town(t);
 	property = owned_property(t, 0, 10);
 	g_assert_true(lf_estate_set_home(t->estate, property, &error));
+	{
+		g_autoptr(LfInvestmentOffer) deposit = NULL;
+		guint shop;
+
+		shop = owned_property(t, 1, 10);
+		fund(t, 100000, 100000);
+		g_assert_cmpuint(lf_businesses_open(lf_estate_get_businesses(t->estate), shop, LF_BUSINESS_KIND_SHOP,
+		                                    "Saved Shop", &error), >, 0);
+		deposit = offer_of(t, LF_INVESTMENT_KIND_DEPOSIT, 12);
+		g_assert_cmpuint(lf_investments_invest(lf_estate_get_investments(t->estate), deposit, 500, &error), >, 0);
+	}
 	save = lf_session_get_save_game(t->session);
 	g_assert_true(lf_save_game_save(save, "estate", LF_SAVE_KIND_MANUAL, "estate", &error));
 	g_assert_no_error(error);
@@ -1589,8 +1600,25 @@ test_save_game(
 	g_assert_cmpuint(lf_estate_get_properties(t->estate)->len, ==, 0);
 	g_assert_true(lf_save_game_load(save, "estate", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_estate_get_properties(t->estate)->len, ==, 1);
+	g_assert_cmpuint(lf_estate_get_properties(t->estate)->len, ==, 2);
 	g_assert_cmpint(lf_estate_get_property(t->estate, property)->state, ==, LF_PROPERTY_STATE_HOME);
+	g_assert_cmpuint(lf_businesses_get_all(lf_estate_get_businesses(t->estate))->len, ==, 1);
+	g_assert_cmpstr(((LfBusiness *)g_ptr_array_index(lf_businesses_get_all(lf_estate_get_businesses(t->estate)), 0))->name,
+	                ==, "Saved Shop");
+	g_assert_cmpuint(lf_investments_get_all(lf_estate_get_investments(t->estate))->len, ==, 1);
+
+	/* a save from before M13 has no estate sections: no holdings after it */
+	lf_save_game_unregister_section(save, LF_ESTATE_SAVE_SECTION);
+	lf_save_game_unregister_section(save, LF_BUSINESSES_SAVE_SECTION);
+	lf_save_game_unregister_section(save, LF_INVESTMENTS_SAVE_SECTION);
+	g_assert_true(lf_save_game_save(save, "old", LF_SAVE_KIND_MANUAL, "old", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_estate_get_properties(t->estate)->len, ==, 2);
+	g_assert_true(lf_save_game_load(save, "old", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_estate_get_properties(t->estate)->len, ==, 0);
+	g_assert_cmpuint(lf_businesses_get_all(lf_estate_get_businesses(t->estate))->len, ==, 0);
+	g_assert_cmpuint(lf_investments_get_all(lf_estate_get_investments(t->estate))->len, ==, 0);
 }
 
 /* ------------------------------------------------------------------ */
