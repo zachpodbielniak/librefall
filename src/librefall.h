@@ -669,6 +669,16 @@
 #include "captain/lf-captain.h"
 #include "ui/windows/captain/lf-ui-captain.h"
 
+/* M16 (U16.1): online: the wire, the server, the client */
+#include "online/lf-online-protocol.h"
+#include "online/lf-online-tls.h"
+#include "online/lf-server-config.h"
+#include "online/lf-server-store.h"
+#include "online/lf-server-accounts.h"
+#include "online/lf-server.h"
+#include "online/lf-online-client.h"
+#include "ui/windows/online/lf-ui-online-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

@@ -76,6 +76,8 @@ We have nothing to trade.,We have nothing to trade.
 A traveller bound for %s greets you.,A traveller bound for %s greets you.
 %s is asleep.,%s is asleep.
 Someone,Someone
+"%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
+"%s: %s, %u near","%s: %s, %u near"
 Detect-Enemy,Detect-Enemy
 Detect-Magic,Detect-Magic
 Detect-Treasure,Detect-Treasure
@@ -470,6 +472,43 @@ Settings: %s (%u/%u),Settings: %s (%u/%u)
 Every setting is back to its default.,Every setting is back to its default.
 Previous,Previous
 Next,Next
+Online play is off (features: online).,Online play is off (features: online).
+Connecting to %s...,Connecting to %s...
+Logging in...,Logging in...
+Online in %s as %s (guest).,Online in %s as %s (guest).
+Online in %s as %s.,Online in %s as %s.
+Refused: %s,Refused: %s
+Connection failed: %s,Connection failed: %s
+Not connected.,Not connected.
+Not connected: choose a server.,Not connected: choose a server.
+Status0,Status0
+Status1,Status1
+(none),(none)
+(guest),(guest)
+(automatic),(automatic)
+"Accounts are 1 to 64 letters, digits, _ or -.","Accounts are 1 to 64 letters, digits, _ or -."
+"Names are 3 to 32 letters, digits, spaces, ' or -.","Names are 3 to 32 letters, digits, spaces, ' or -."
+Choose a server first.,Choose a server first.
+"Choose an account first, or play as a guest.","Choose an account first, or play as a guest."
+A connection is open already.,A connection is open already.
+New password for %s (12 or more characters),New password for %s (12 or more characters)
+Password for %s,Password for %s
+Server (host or host:port),Server (host or host:port)
+Account (empty: guest),Account (empty: guest)
+Name others see (empty: automatic),Name others see (empty: automatic)
+Online,Online
+ServerLabel,ServerLabel
+Server,Server
+ServerValue,ServerValue
+AccountLabel,AccountLabel
+AccountValue,AccountValue
+NameLabel,NameLabel
+NameValue,NameValue
+Login,Login
+Log in,Log in
+Register,Register
+Guest,Guest
+Disconnect,Disconnect
 Finished Quests,Finished Quests
 Notebook,Notebook
 Messages,Messages

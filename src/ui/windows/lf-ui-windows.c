@@ -867,6 +867,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M15 (U15.3) */
 	case LF_UI_WINDOW_KIND_HARBOURMASTER:
 		return LF_UI_HARBOURMASTER_WINDOW_NAME;
+	/* M16 (U16.1) */
+	case LF_UI_WINDOW_KIND_ONLINE:
+		return LF_UI_ONLINE_WINDOW_NAME;
 	default:
 		return NULL;
 	}

@@ -136,6 +136,8 @@ static const struct {
 	{ "naval-grapple", "Throw the grapples", "interaction" },
 	/* M15 (U15.3): unbound (go below to the cabin at the helm, or back up) */
 	{ "ship-cabin", "Go below to the cabin", "interaction" },
+	/* M16 (U16.1): unbound by default (features: online) */
+	{ "online", "Online window", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

@@ -2047,6 +2047,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   (M15, U15.1)
  * @LF_UI_WINDOW_KIND_HARBOURMASTER: a harbourmaster's contracts, letters of
  *   marque, charts and market (M15, U15.3)
+ * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
+ *   (M16, U16.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2122,7 +2124,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_ARENA,
 	LF_UI_WINDOW_KIND_FAMILY_LINE,
 	LF_UI_WINDOW_KIND_HARBOUR,
-	LF_UI_WINDOW_KIND_HARBOURMASTER
+	LF_UI_WINDOW_KIND_HARBOURMASTER,
+	LF_UI_WINDOW_KIND_ONLINE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
