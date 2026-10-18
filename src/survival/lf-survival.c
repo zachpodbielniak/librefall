@@ -849,7 +849,14 @@ lf_survival_get_provisions(LfSurvival *self)
 	builder = g_strv_builder_new();
 	for (i = 0; i < self->data.provisions->len; i++)
 		g_strv_builder_add(builder, ((const LfSvItem *)g_ptr_array_index(self->data.provisions, i))->id);
-	return g_strv_builder_unref_to_strv(builder);
+	/* g_strv_builder_end() + unref, not g_strv_builder_unref_to_strv()
+	 * (GLib 2.82): the AppImage builds against GLib 2.80 (M20) */
+	{
+		gchar **strv = g_strv_builder_end(builder);
+
+		g_strv_builder_unref(builder);
+		return strv;
+	}
 }
 
 const gchar *
@@ -2081,7 +2088,14 @@ lf_survival_get_menu_rows(
 
 		g_strv_builder_take(builder, g_strdup_printf("%s (%d)", item->name, row->price));
 	}
-	return g_strv_builder_unref_to_strv(builder);
+	/* g_strv_builder_end() + unref, not g_strv_builder_unref_to_strv()
+	 * (GLib 2.82): the AppImage builds against GLib 2.80 (M20) */
+	{
+		gchar **strv = g_strv_builder_end(builder);
+
+		g_strv_builder_unref(builder);
+		return strv;
+	}
 }
 
 gboolean
