@@ -18,7 +18,10 @@
 --                        Daggerfall selected, a script marker
 --   08-world-temples     the filter on temples only (dungeons stay hidden
 --                        until discovered)
---   09-held-town         the held map in the city
+--   09-world-roads       travel.roads on: U10.2's roads and tracks inked
+--                        on the world tab (the U10.5 seam)
+--   10-region-roads      the same roads on the Daggerfall region tab
+--   11-held-town         the held map in the city
 -- Windows hold the simulation, so the script advances from draw-hud,
 -- once the quick start's message boxes are closed.
 
@@ -98,8 +101,23 @@ local steps = {
 		lf.test.assert(lf.map.places() > 0, "temples known")
 	end },
 
-	{ name = "09-held-town", wait = 40, act = function()
+	{ name = "09-world-roads", wait = 30, act = function()
 		lf.map.set_filter("all")
+		lf.config_set("travel.roads", true)
+		lf.test.assert(lf.roads.build(), "the road network")
+		lf.test.assert(lf.map.refresh(), "the map reads the roads")
+		lf.test.assert(lf.map.click("World"), "the world tab")
+	end, check = function()
+		lf.test.assert(lf.roads.ready(), "the roads are built")
+		lf.log("world with roads:", lf.map.status())
+	end },
+
+	{ name = "10-region-roads", wait = 20, act = function()
+		lf.test.assert(lf.map.click("Region"), "the region tab")
+		lf.map.zoom(2.0)
+	end },
+
+	{ name = "11-held-town", wait = 40, act = function()
 		lf.test.assert(lf.map.close(), "closed")
 		lf.test.assert(lf.map.hold(true), "the held map")
 	end }

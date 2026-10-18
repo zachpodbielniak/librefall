@@ -313,7 +313,8 @@ lf_map_ink_get_camera(
  * The roads and tracks of @roads inked over the land: every edge between
  * two map pixels in view is a pen stroke from centre to centre, roads
  * solid and tracks dashed and thinner, both a little wider as the sheet
- * zooms in.  The world and region tabs of lf_map_ink_paint_sheet() call
+ * zooms in.  Tracks are left out below 1.5 sheet pixels a map pixel
+ * (the whole bay), where only the roads read.  The world and region tabs of lf_map_ink_paint_sheet() call
  * it when their model has a network (lf_map_model_set_roads()).
  *
  * Returns: the edges drawn

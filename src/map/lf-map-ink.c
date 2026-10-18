@@ -922,6 +922,7 @@ lf_map_ink_paint_roads(
 	gdouble scale;
 	gdouble sw;
 	gdouble sh;
+	gboolean with_tracks;
 	guint drawn;
 	gint x0;
 	gint y0;
@@ -958,6 +959,10 @@ lf_map_ink_paint_roads(
 	x1 = MIN(999, (gint)ceil(max_x) + 1);
 	y1 = MIN(499, (gint)ceil(max_y) + 1);
 	scale = lf_map_transform_get_scale(transform);
+	/* the tracks join the roads only from the zoom band where villages
+	 * and taverns show (lf_map_ink_band_for_scale()): over the whole bay
+	 * thousands of tracks would hide the land */
+	with_tracks = scale >= 1.5;
 	drawn = 0;
 
 	for (y = y0; y <= y1; y++) {
@@ -968,7 +973,7 @@ lf_map_ink_paint_roads(
 			gdouble ay;
 
 			road = lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_ROAD);
-			track = lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_TRACK);
+			track = with_tracks ? lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_TRACK) : 0;
 			if (road == 0 && track == 0)
 				continue;
 			lf_map_transform_apply(transform, (gdouble)x + 0.5, (gdouble)y + 0.5, &ax, &ay);
@@ -983,7 +988,7 @@ lf_map_ink_paint_roads(
 				lf_map_transform_apply(transform, (gdouble)(x + dirs[d].dx) + 0.5,
 				                       (gdouble)(y + dirs[d].dy) + 0.5, &bx, &by);
 				if (is_road)
-					lf_map_canvas_draw_line(canvas, ax, ay, bx, by, CLAMP(scale * 0.45, 1.0, 3.0),
+					lf_map_canvas_draw_line(canvas, ax, ay, bx, by, CLAMP(scale * 0.45, 0.8, 3.0),
 					                        0.0, inks[LF_MAP_INK_ROAD]);
 				else
 					lf_map_canvas_draw_line(canvas, ax, ay, bx, by, CLAMP(scale * 0.3, 1.0, 2.0),
