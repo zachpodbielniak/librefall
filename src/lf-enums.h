@@ -309,6 +309,10 @@ G_BEGIN_DECLS
  *   (broadcast; M15 U15.2)
  * @LF_HOOK_SHIP_CAPTURED: a won ship is taken as a prize or plundered;
  *   handlers may change the cargo's gold (transform; M15 U15.2)
+ * @LF_HOOK_ITEM_TOOLTIP: an item's tooltip was assembled; handlers add,
+ *   replace or remove lines through lf.tooltip or
+ *   lf_item_tooltips_get_building() (broadcast; M21 U21.3,
+ *   docs/mods/tooltips.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -547,6 +551,9 @@ typedef enum {
 	LF_HOOK_NAVAL_ENGAGED,
 	LF_HOOK_SHIP_SUNK,
 	LF_HOOK_SHIP_CAPTURED,
+
+	/* M21 (U21.3): item tooltips */
+	LF_HOOK_ITEM_TOOLTIP,
 
 	LF_HOOK_LAST
 } LfHookPoint;

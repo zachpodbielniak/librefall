@@ -136,6 +136,8 @@ static const struct {
 	{ "naval-grapple", "Throw the grapples", "interaction" },
 	/* M15 (U15.3): unbound (go below to the cabin at the helm, or back up) */
 	{ "ship-cabin", "Go below to the cabin", "interaction" },
+	/* M21 (U21.3): unbound; Shift holds the comparison already, this is the seam for a pad button */
+	{ "item-tooltip-compare", "Hold to compare an item tooltip with what is worn", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

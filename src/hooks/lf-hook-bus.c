@@ -233,6 +233,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M15 (U15.2): a fight joined, a ship gone down */
 	case LF_HOOK_NAVAL_ENGAGED:
 	case LF_HOOK_SHIP_SUNK:
+	/* M21 (U21.3): an item tooltip was assembled */
+	case LF_HOOK_ITEM_TOOLTIP:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

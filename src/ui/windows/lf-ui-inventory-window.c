@@ -497,15 +497,21 @@ list_show(
 			lf_ui_gear_border_show(w, full, item);
 		}
 		if (item == NULL) {
-			if (button != NULL)
+			if (button != NULL) {
 				lf_ui_button_set_enabled(LF_UI_BUTTON(button), FALSE);
+				lf_ui_item_tooltip_unbind(button);
+			}
 			if (icon != NULL)
 				lf_ui_frame_hide(icon);
 			set_part_text(w, loot, count_name, NULL);
 			continue;
 		}
-		if (button != NULL)
+		if (button != NULL) {
 			lf_ui_button_set_enabled(LF_UI_BUTTON(button), TRUE);
+			/* M21 (U21.3): the WoW style tooltip while ui.item-tooltips is on */
+			lf_ui_item_tooltip_bind(button, item,
+			                        remote ? LF_TOOLTIP_SOURCE_LOOT : LF_TOOLTIP_SOURCE_INVENTORY, NULL, -1);
+		}
 		item_icon(item, FALSE, &archive, &record);
 		source = g_strdup_printf("texture:%d/%d/0", archive, record);
 		if (icon != NULL) {
@@ -931,6 +937,18 @@ accessories_refresh(
 		if (icon == NULL)
 			continue;
 		item = ctx->equip != NULL ? lf_equip_table_get_item(ctx->equip, (LfEquipSlot)i) : NULL;
+		{
+			g_autofree gchar *button_name = g_strdup_printf("Accessory%u", i);
+			LfUiFrame *slot_button = get_part(w, loot, button_name, LF_TYPE_UI_BUTTON);
+
+			/* M21 (U21.3): the worn item's tooltip */
+			if (slot_button != NULL) {
+				if (item != NULL)
+					lf_ui_item_tooltip_bind(slot_button, item, LF_TOOLTIP_SOURCE_PAPER_DOLL, NULL, -1);
+				else
+					lf_ui_item_tooltip_unbind(slot_button);
+			}
+		}
 		if (item == NULL) {
 			lf_ui_frame_hide(icon);
 			continue;
@@ -1587,6 +1605,61 @@ build_list(
 	}
 }
 
+/* M21 (U21.3): which window's doll a resolver reads */
+typedef struct {
+	LfUiWindows *w;       /* a reference on the windows' state */
+	gboolean     loot;
+} DollTip;
+
+static void
+doll_tip_free(gpointer data)
+{
+	DollTip *tip;
+
+	tip = (DollTip *)data;
+	lf_ui_windows_state_unref(tip->w);
+	g_free(tip);
+}
+
+/* the worn item under the pointer: the topmost doll layer there (as doll_action) */
+static LfItem *
+doll_tip_resolve(
+	LfUiFrame       *frame,
+	gfloat           x,
+	gfloat           y,
+	LfTooltipSource *out_source,
+	gpointer         user_data
+){
+	DollTip *tip;
+	LfUiWinInventory *view;
+	InvContext ctx;
+	LfItem *found;
+	LfUiRect rect;
+	guint i;
+
+	tip = (DollTip *)user_data;
+	view = &tip->w->inv[tip->loot ? 1 : 0];
+	found = NULL;
+	*out_source = LF_TOOLTIP_SOURCE_PAPER_DOLL;
+	context_get(tip->w, tip->loot, &ctx);
+	if (ctx.equip != NULL && lf_ui_frame_get_rect(frame, &rect)) {
+		x -= rect.x;
+		y -= rect.y;
+		for (i = view->doll_count; i > 0 && found == NULL; i--) {
+			const LfUiRect *layer;
+
+			layer = &view->doll_rects[i - 1];
+			if (x < layer->x || y < layer->y || x >= layer->x + layer->width ||
+			    y >= layer->y + layer->height)
+				continue;
+			found = lf_equip_table_get_item(ctx.equip, view->doll_slots[i - 1]);
+			break;
+		}
+	}
+	context_clear(&ctx);
+	return found;
+}
+
 /* the paper doll: a button over its layers */
 static void
 build_doll(
@@ -1603,6 +1676,15 @@ build_doll(
 		return;
 	lf_ui_win_place(doll, DOLL_X, DOLL_Y, DOLL_W, DOLL_H);
 	lf_ui_win_on_click(doll, w, inventory_action, (loot ? 10000 : 0) + ACT(ACT_DOLL, 0));
+	{
+		DollTip *tip;
+
+		/* M21 (U21.3): the tooltip of the worn item under the pointer */
+		tip = g_new0(DollTip, 1);
+		tip->w = lf_ui_windows_state_ref(w);
+		tip->loot = loot;
+		lf_ui_item_tooltip_bind_resolver(doll, doll_tip_resolve, tip, doll_tip_free);
+	}
 	prefix = part(loot, "Doll");
 	lf_ui_win_doll_build(w, prefix, doll, error);
 }

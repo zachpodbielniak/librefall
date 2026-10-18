@@ -309,6 +309,19 @@ lf_game_input_m8(
 	x = game->pad_pointer ? game->pad_pointer_at[0] : (gfloat)grl_input_get_mouse_x();
 	y = game->pad_pointer ? game->pad_pointer_at[1] : (gfloat)grl_input_get_mouse_y();
 	lf_ui_action_bars_set_pointer(game->ui, x / scale, y / scale);
+	/* M21 (U21.3): the item tooltips follow the pointer, and the compare
+	 * modifier: Shift, or the item-tooltip-compare action (a pad button) */
+	lf_ui_item_tooltip_set_pointer(game->ui, x / scale, y / scale);
+	{
+		LfItemTooltips *tooltips;
+
+		tooltips = lf_item_tooltips_get_for_session(game->session);
+		if (tooltips != NULL) {
+			lf_item_tooltips_set_compare_held(tooltips, "keyboard", shift);
+			lf_item_tooltips_set_compare_held(tooltips, "action",
+			                                  lf_input_is_down(game->input, "item-tooltip-compare"));
+		}
+	}
 	lf_ui_hud_layout_window_set_pointer(game->ui, x / scale, y / scale);
 
 	/* --- U8.4: the wheel, the zoom, quick loot, the mode wheel --- */
