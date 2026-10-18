@@ -145,7 +145,7 @@ GType lf_trade_state_get_type(void) G_GNUC_CONST;
  *   aa{sv} (nick "mailbox")
  * @LF_MARKET_ACTION_COLLECT: take a delivery: args "entry" t; body
  *   "entry" a{sv} with the item state to add to the pack (nick "collect")
- * @LF_MARKET_ACTION_NOTIFY: (server only) a pushed event: body "kind" u
+ * @LF_MARKET_ACTION_NOTIFY: a pushed event, from the server only: body "kind" u
  *   (#LfMarketDeliveryKind), "text" s, "coins" x (the purse) (nick "notify")
  * @LF_MARKET_ACTION_RESOLVE: after a lost connection, which goods-moving
  *   requests the server carried out: args "pending" a(uss) (the action,

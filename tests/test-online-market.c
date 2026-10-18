@@ -1532,12 +1532,20 @@ test_intents(void)
 	g_autoptr(GVariant) sword = NULL;
 	g_autoptr(GVariant) other = NULL;
 	g_autoptr(GVariant) body = NULL;
+	g_autofree gchar *message = NULL;
 	PurseWait wait;
 	GVariantDict args;
 
 	if (!realm_setup(&realm, NULL))
 		return;
 	wren = player_new(&realm, "wren", "Wren", 10.0);
+	wait_room(&realm);
+
+	/* asking the nearest player with nobody near is refused */
+	trade(wren, LF_TRADE_ACTION_INVITE, "", 0, NULL, LF_TRADE_STATE_CANCELLED);
+	trade_view(wren, NULL, NULL, NULL, NULL, NULL, NULL, &message);
+	g_assert_cmpstr(message, ==, "Nobody stands near enough to trade");
+	g_assert_cmpuint(lf_server_market_get_trade_count(lf_server_get_market(realm.server)), ==, 0);
 
 	/* one intent, one deposit: the repeat is answered, never applied */
 	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 100, "dep-a"), ==, LF_MARKET_STATUS_OK);

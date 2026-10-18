@@ -27,6 +27,8 @@
  *     swap; a cancelled trade gives the item back;
  *   - the auction house window: Browse rows, Bid through the input box,
  *     Sell with a minimum and a buyout, the Mailbox tab, Deposit;
+ *   - lf.market from a Lua script: the purse, a deposit, a listing,
+ *     refusals of unknown items, houses and trade actions;
  *   - offline: no window, the goods refuse; lf_market_capital_index().
  */
 
@@ -1016,6 +1018,73 @@ test_market_window(
 }
 
 /* ------------------------------------------------------------------ */
+/* lf.market                                                          */
+
+static void
+test_script(
+	Gt            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *owner = NULL;
+	g_autofree gchar *source = NULL;
+	GValue value = G_VALUE_INIT;
+	LrgScripting *scripting;
+	LfItem *sword;
+
+	(void)data;
+	if (!t->ready) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(), LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("no Lua backend in the linked libregnum");
+		return;
+	}
+	sword = give_weapon(t, 0);
+	/* the online feature leaves the goods on the session like this */
+	g_object_set_data(G_OBJECT(t->session), "lf-online-goods", t->goods);
+	source = g_strdup_printf(
+		"assert(lf.market.state() == 'online')\n"
+		"assert(lf.market.purse() == -1)\n"
+		"assert(lf.market.deposit(50) > 0)\n"
+		"assert(lf.market.deposit(0) == 0)\n"
+		"assert(lf.market.sell(%" G_GUINT64_FORMAT ", 'region-3', 20, 0, 'medium') > 0)\n"
+		"assert(lf.market.sell(424242, 'region-3', 20) == 0)\n"
+		"assert(lf.market.sell(1, 'nowhere', 20) == 0)\n"
+		"assert(lf.market.pending() == 2)\n"
+		"assert(lf.market.trade_state() == 'none')\n"
+		"assert(lf.market.trade('invite', '') == true)\n"
+		"assert(not pcall(lf.market.trade, 'haggle'))\n"
+		"assert(lf.market.offer(424242) == false)\n"
+		"assert(lf.market.row(0) == '')\n"
+		"assert(lf.market.status() == '')\n"
+		"ok = true\n", lf_item_get_uid(sword));
+	dir = g_build_filename(g_get_user_data_dir(), "scripts", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	path = g_build_filename(dir, "market.lua", NULL);
+	g_assert_true(g_file_set_contents(path, source, -1, &error));
+	host = lf_mod_host_new(t->world.config, t->world.hooks, NULL);
+	lf_mod_host_set_session(host, t->session);
+	owner = lf_mod_host_load_script_file(host, path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(owner);
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner));
+	g_assert_true(lrg_scripting_get_global(scripting, "ok", &value, &error));
+	g_assert_true(g_value_get_boolean(&value));
+	g_value_unset(&value);
+	/* what the script asked happened */
+	g_assert_true(run_until(t, nothing_pending, NULL));
+	g_assert_cmpint(server_purse(t, "wren"), ==, 50 - 2);
+	g_assert_cmpuint(lf_server_market_get_listing_count(lf_server_get_market(t->server), "region-3"), ==, 1);
+	g_assert_false(carries(t, sword));
+	g_object_set_data(G_OBJECT(t->session), "lf-online-goods", NULL);
+}
+
+/* ------------------------------------------------------------------ */
 /* Offline                                                            */
 
 static void
@@ -1074,6 +1143,7 @@ main(
 	g_test_add("/online/goods/lost-answers", Gt, NULL, gt_setup, test_goods_lost_answers, gt_teardown);
 	g_test_add("/online/goods/trade-window", Gt, NULL, gt_setup, test_trade_window, gt_teardown);
 	g_test_add("/online/goods/market-window", Gt, NULL, gt_setup, test_market_window, gt_teardown);
+	g_test_add("/online/goods/script", Gt, NULL, gt_setup, test_script, gt_teardown);
 	g_test_add("/online/goods/offline", Gt, NULL, gt_setup, test_offline, gt_teardown);
 
 	return g_test_run();

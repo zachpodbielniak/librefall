@@ -81,6 +81,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
 | =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
 | =online= | unbound (the online window, with =features: online=; M16; bind it under =input:= or in the key binding window) |
+| =trade= | unbound (asks the nearest player near enough to trade, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

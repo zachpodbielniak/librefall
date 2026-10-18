@@ -24,11 +24,17 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 4 | =ack= | client | =(t)=: page sequence | 16 B | a replication page was applied |
 | 5 | =ping= | client | =(x)=: client time (µs) | 16 B | latency probe and keep-alive |
 | 6 | =bye= | client | =()= | 8 B | orderly logout; ends the session token |
+| 7 | =trade= | client | =(usxa{sv})=: =LfTradeAction= (=invite=, =accept=, =decline=, =offer-item=, =remove-item=, =set-gold=, =confirm=, =cancel=), target (the partner's account; "" invites the nearest player near enough; for =offer-item= the offer's intent), number (gold or an offered item's index), item state (=offer-item= only) | 16 KiB | M18: a step of a direct trade ([[file:market.org][market.org]]) |
+| 8 | =market= | client | =(tua{sv})=: request id (nonzero), =LfMarketAction=, arguments | 16 KiB | M18: a market request; the actions and their arguments and bodies are listed with =LfMarketAction= (=src/online/lf-online-market.h=) |
 | 64 | =welcome= | server | =(ussssssxbtu)=: protocol, server version, realm, message of the day, account, display name, session token, token expiry (Unix s), guest, the player's entity id, ticks per second | 8 KiB | the log-in succeeded |
 | 65 | =refuse= | server | =(ussu)=: =LfOnlineRefusal=, message, server version, protocol | 4 KiB | refused; the server closes the connection after it |
 | 66 | =state= | server | =(tdddsm(ta(ttddday)at))=: last input applied, authoritative position x, y, z, room key, maybe a replication page (sequence; updates: entity id, revision, x, y, z, state; removed ids) | 1000 KiB | one tick's state |
 | 67 | =pong= | server | =(xx)=: the client time echoed, server Unix time (µs) | 32 B | the answer to a ping |
 | 68 | =notice= | server | =(us)=: =LfOnlineNoticeKind= (=info=, =motd=, =warning=, =shutdown=), text | 4 KiB | a line for the player |
+| 69 | =trade-state= | server | =(tussxa(sa{sv})xa(sa{sv})bbs)=: trade id, =LfTradeState=, partner account, partner name, the player's gold and items (market item id, item record), the partner's gold and items, both agreements, a message | 2 x 12 items x 16 KiB + 4 KiB | M18: the trade as this player sees it, after every change |
+| 70 | =market-reply= | server | =(tuua{sv})=: request id (0 for a pushed notice), =LfMarketAction=, =LfMarketStatus=, body | 512 KiB | M18: the answer to a market request, or a =notify= |
+
+The market's dictionaries (arguments and bodies) hold at most 64 keys of 1 .. 32 ASCII letters, digits and =-=, values checked like every other field (strings, finite numbers, nested dictionaries to a bounded depth); the receiver still reads every field with a typed lookup and refuses what it does not expect.  A =market= request may not carry the server's =notify= action; =resolve= (appended after it) is a client request.
 
 An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
 

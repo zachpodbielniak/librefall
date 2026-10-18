@@ -39,6 +39,9 @@
 #include <string.h>
 #include <graylib.h>
 
+/* how long the game waits at its end for the market's pending answers */
+#define GOODS_DRAIN_US (2 * G_USEC_PER_SEC)
+
 /* corrections smaller than this are left to the next input */
 #define TELEPORT_DISTANCE (LF_ONLINE_CORRECTION_DISTANCE * 4.0)
 
@@ -373,6 +376,19 @@ online_deactivate(
 		self->draw_id = 0;
 	}
 	g_clear_object(&self->hooks);
+	/* M18: answers the goods still wait for, for a moment, so a request
+	 * sent just before the game stops is not left unresolved */
+	if (self->goods != NULL && self->client != NULL) {
+		gint64 deadline;
+
+		deadline = g_get_monotonic_time() + GOODS_DRAIN_US;
+		while (lf_online_goods_get_pending_count(self->goods) > 0 &&
+		       lf_online_client_get_state(self->client) == LF_ONLINE_STATE_ONLINE &&
+		       g_get_monotonic_time() < deadline) {
+			lf_online_client_iterate(self->client);
+			g_usleep(1000);
+		}
+	}
 	ui = lf_game_get_ui(game);
 	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
