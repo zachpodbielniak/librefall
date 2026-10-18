@@ -1437,7 +1437,14 @@ lf_world_quests_get_pending_mounts(LfWorldQuests *self)
 	builder = g_strv_builder_new();
 	for (i = 0; i < self->mounts_pending->len; i++)
 		g_strv_builder_add(builder, (const gchar *)g_ptr_array_index(self->mounts_pending, i));
-	return g_strv_builder_unref_to_strv(builder);
+	/* g_strv_builder_end() + unref, not g_strv_builder_unref_to_strv()
+	 * (GLib 2.82): the AppImage builds against GLib 2.80 (tooling lane) */
+	{
+		gchar **strv = g_strv_builder_end(builder);
+
+		g_strv_builder_unref(builder);
+		return strv;
+	}
 }
 
 /*
