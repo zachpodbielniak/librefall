@@ -26,7 +26,8 @@
 G_DEFINE_ENUM_TYPE(LfSpiritSiteKind, lf_spirit_site_kind,
 	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SITE_TEMPLE, "temple"),
 	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SITE_GRAVEYARD, "graveyard"),
-	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SITE_SHRINE, "shrine"))
+	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SITE_TOWN, "town"),
+	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SITE_WAYSIDE, "wayside"))
 
 G_DEFINE_BOXED_TYPE(LfSpiritHealer, lf_spirit_healer, lf_spirit_healer_copy, lf_spirit_healer_free)
 
@@ -72,28 +73,141 @@ healer_new(
 	return healer;
 }
 
+/* the world map's size in pixels (MAPS.BSA's pixels are 0 .. 999, 0 .. 499) */
+#define MAP_W (1000)
+#define MAP_H (500)
+
 /*
- * shrine_index:
- * The location of a region without a temple or a graveyard that holds
- * its shrine: the first city, else the first hamlet, else the first
- * village, else the first location (file order throughout).
+ * Coverage:
+ * One byte per map pixel and reach: set where a healer lies within the
+ * reach.  A healer marks the disc of each reach around its pixel, so
+ * "is this location covered" is one lookup and the passes stay linear
+ * in the number of locations.
  */
+typedef struct {
+	guint8 *town;    /* within LF_SPIRIT_TOWN_REACH of a healer */
+	guint8 *wild;    /* within LF_SPIRIT_WILD_REACH of a healer */
+} Coverage;
+
+static void
+mark_disc(
+	guint8  *grid,
+	gint     cx,
+	gint     cy,
+	gdouble  reach
+){
+	gint r;
+	gint x;
+	gint y;
+
+	r = (gint)floor(reach);
+	for (y = cy - r; y <= cy + r; y++) {
+		if (y < 0 || y >= MAP_H)
+			continue;
+		for (x = cx - r; x <= cx + r; x++) {
+			if (x < 0 || x >= MAP_W)
+				continue;
+			if ((gdouble)((x - cx) * (x - cx) + (y - cy) * (y - cy)) <= reach * reach)
+				grid[y * MAP_W + x] = 1;
+		}
+	}
+}
+
+static gboolean
+covered(
+	const guint8 *grid,
+	gint          x,
+	gint          y
+){
+	/* a pixel off the map is never covered: such a location gets a healer */
+	if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H)
+		return FALSE;
+	return grid[y * MAP_W + x] != 0;
+}
+
+/* adds a healer and marks its reach */
+static void
+place_healer(
+	GPtrArray               *healers,
+	Coverage                *coverage,
+	gint                     region,
+	gint                     location,
+	const LfLocationSummary *summary,
+	LfSpiritSiteKind         kind
+){
+	g_ptr_array_add(healers, healer_new(region, location, summary, kind));
+	mark_disc(coverage->town, summary->map_pixel_x, summary->map_pixel_y, LF_SPIRIT_TOWN_REACH);
+	mark_disc(coverage->wild, summary->map_pixel_x, summary->map_pixel_y, LF_SPIRIT_WILD_REACH);
+}
+
+/* a settlement: the towns the healers' second pass covers, larger first */
 static gint
-shrine_index(
-	const LfLocationSummary *summaries,
+settlement_rank(LfLocationType type)
+{
+	switch (type) {
+	case LF_LOCATION_TYPE_TOWN_CITY:
+		return 0;
+	case LF_LOCATION_TYPE_TOWN_HAMLET:
+		return 1;
+	case LF_LOCATION_TYPE_TOWN_VILLAGE:
+		return 2;
+	default:
+		return -1;
+	}
+}
+
+GPtrArray *
+lf_spirit_healers_place(
+	const LfLocationSummary *locations,
+	const gint              *regions,
 	guint                    n
 ){
-	static const LfLocationType wanted[] = {
-		LF_LOCATION_TYPE_TOWN_CITY, LF_LOCATION_TYPE_TOWN_HAMLET, LF_LOCATION_TYPE_TOWN_VILLAGE
-	};
-	guint w;
+	g_autoptr(GPtrArray) healers = NULL;
+	g_autofree guint8 *town = NULL;
+	g_autofree guint8 *wild = NULL;
+	g_autofree gint *local = NULL;
+	Coverage coverage;
+	guint base;
 	guint i;
+	gint rank;
 
-	for (w = 0; w < G_N_ELEMENTS(wanted); w++)
+	g_return_val_if_fail(n == 0 || (locations != NULL && regions != NULL), NULL);
+
+	healers = g_ptr_array_new_with_free_func((GDestroyNotify)lf_spirit_healer_free);
+	town = g_new0(guint8, MAP_W * MAP_H);
+	wild = g_new0(guint8, MAP_W * MAP_H);
+	coverage.town = town;
+	coverage.wild = wild;
+
+	/* --- each location's index in its region (the array is grouped by region) --- */
+	local = g_new0(gint, MAX(n, 1u));
+	base = 0;
+	for (i = 0; i < n; i++) {
+		if (i > 0 && regions[i] != regions[i - 1])
+			base = i;
+		local[i] = (gint)(i - base);
+	}
+
+	/* --- 1. temples and graveyards, in file order --- */
+	for (i = 0; i < n; i++) {
+		if (locations[i].location_type == LF_LOCATION_TYPE_RELIGION_TEMPLE)
+			place_healer(healers, &coverage, regions[i], local[i], &locations[i], LF_SPIRIT_SITE_TEMPLE);
+		else if (locations[i].location_type == LF_LOCATION_TYPE_GRAVEYARD)
+			place_healer(healers, &coverage, regions[i], local[i], &locations[i], LF_SPIRIT_SITE_GRAVEYARD);
+	}
+
+	/* --- 2. settlements out of reach: cities, then hamlets, then villages --- */
+	for (rank = 0; rank < 3; rank++)
 		for (i = 0; i < n; i++)
-			if (summaries[i].location_type == wanted[w])
-				return (gint)i;
-	return n > 0 ? 0 : -1;
+			if (settlement_rank(locations[i].location_type) == rank &&
+			    !covered(town, locations[i].map_pixel_x, locations[i].map_pixel_y))
+				place_healer(healers, &coverage, regions[i], local[i], &locations[i], LF_SPIRIT_SITE_TOWN);
+
+	/* --- 3. every other place out of reach: a wayside healer --- */
+	for (i = 0; i < n; i++)
+		if (!covered(wild, locations[i].map_pixel_x, locations[i].map_pixel_y))
+			place_healer(healers, &coverage, regions[i], local[i], &locations[i], LF_SPIRIT_SITE_WAYSIDE);
+	return (GPtrArray *)g_steal_pointer(&healers);
 }
 
 GPtrArray *
@@ -101,49 +215,40 @@ lf_spirit_healers_collect(
 	LfMapsFile  *maps,
 	GError     **error
 ){
-	g_autoptr(GPtrArray) healers = NULL;
-	guint regions;
+	g_autoptr(GPtrArray) kept = NULL;
+	g_autoptr(GArray) locations = NULL;
+	g_autoptr(GArray) regions = NULL;
+	guint n_regions;
 	guint r;
 
 	g_return_val_if_fail(LF_IS_MAPS_FILE(maps), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	healers = g_ptr_array_new_with_free_func((GDestroyNotify)lf_spirit_healer_free);
-	regions = lf_maps_file_get_region_count(maps);
-	for (r = 0; r < regions; r++) {
-		g_autoptr(LfRegion) region = NULL;
+	/* --- every region's summaries, in file order (the regions stay
+	 * referenced while the names are borrowed) --- */
+	n_regions = lf_maps_file_get_region_count(maps);
+	kept = g_ptr_array_new_with_free_func((GDestroyNotify)lf_region_unref);
+	locations = g_array_new(FALSE, FALSE, sizeof(LfLocationSummary));
+	regions = g_array_new(FALSE, FALSE, sizeof(gint));
+	for (r = 0; r < n_regions; r++) {
 		const LfLocationSummary *summaries;
-		guint before;
+		LfRegion *region;
 		guint n;
 		guint i;
+		gint index;
 
 		region = lf_maps_file_get_region(maps, r, error);
 		if (region == NULL)
 			return NULL;
+		g_ptr_array_add(kept, region);
 		summaries = lf_region_get_locations(region, &n);
-		before = healers->len;
-
-		/* --- temples and graveyards, in file order --- */
-		for (i = 0; i < n; i++) {
-			if (summaries[i].location_type == LF_LOCATION_TYPE_RELIGION_TEMPLE)
-				g_ptr_array_add(healers, healer_new((gint)r, (gint)i, &summaries[i],
-				                                    LF_SPIRIT_SITE_TEMPLE));
-			else if (summaries[i].location_type == LF_LOCATION_TYPE_GRAVEYARD)
-				g_ptr_array_add(healers, healer_new((gint)r, (gint)i, &summaries[i],
-				                                    LF_SPIRIT_SITE_GRAVEYARD));
-		}
-
-		/* --- a region with neither gets its shrine --- */
-		if (healers->len == before && n > 0) {
-			gint index;
-
-			index = shrine_index(summaries, n);
-			if (index >= 0)
-				g_ptr_array_add(healers, healer_new((gint)r, index, &summaries[index],
-				                                    LF_SPIRIT_SITE_SHRINE));
-		}
+		index = (gint)r;
+		g_array_append_vals(locations, summaries, n);
+		for (i = 0; i < n; i++)
+			g_array_append_val(regions, index);
 	}
-	return (GPtrArray *)g_steal_pointer(&healers);
+	return lf_spirit_healers_place((const LfLocationSummary *)(gpointer)locations->data,
+	                               (const gint *)(gpointer)regions->data, locations->len);
 }
 
 /* the straight-line map pixel distance */
@@ -167,7 +272,8 @@ lf_spirit_healer_choose(
 ){
 	const LfSpiritHealer *best;
 	const LfSpiritHealer *nearest;
-	g_autofree guint *order = NULL;
+	g_autofree gdouble *distance = NULL;
+	guint order[LF_SPIRIT_ROAD_CANDIDATES];
 	gdouble best_cost;
 	gdouble nearest_distance;
 	guint candidates;
@@ -181,31 +287,27 @@ lf_spirit_healer_choose(
 	if (healers == NULL || healers->len == 0)
 		return NULL;
 
-	/* --- the straight-line nearest, the fallback and the candidates' order:
-	 * insertion order by distance, ties by index (stable) --- */
-	order = g_new0(guint, healers->len);
+	/* --- the straight-line nearest few: the fallback and the candidates,
+	 * in order of distance, ties by index (a partial insertion into a
+	 * short list: the world has thousands of healers) --- */
+	distance = g_new(gdouble, healers->len);
+	memset(order, 0, sizeof(order));
+	candidates = 0;
 	for (i = 0; i < healers->len; i++) {
-		gdouble d;
-
-		d = pixel_distance((const LfSpiritHealer *)g_ptr_array_index(healers, i), map_x, map_y);
-		for (j = i; j > 0; j--) {
-			gdouble other;
-
-			other = pixel_distance((const LfSpiritHealer *)g_ptr_array_index(healers, order[j - 1]),
-			                       map_x, map_y);
-			if (other <= d)
-				break;
+		distance[i] = pixel_distance((const LfSpiritHealer *)g_ptr_array_index(healers, i), map_x, map_y);
+		if (candidates == LF_SPIRIT_ROAD_CANDIDATES && distance[i] >= distance[order[candidates - 1]])
+			continue;
+		j = candidates < LF_SPIRIT_ROAD_CANDIDATES ? candidates++ : candidates - 1;
+		for (; j > 0 && distance[order[j - 1]] > distance[i]; j--)
 			order[j] = order[j - 1];
-		}
 		order[j] = i;
 	}
 	nearest = (const LfSpiritHealer *)g_ptr_array_index(healers, order[0]);
-	nearest_distance = pixel_distance(nearest, map_x, map_y);
+	nearest_distance = distance[order[0]];
 
 	/* --- with roads, the cheapest route of the nearest few --- */
 	best = NULL;
 	best_cost = G_MAXDOUBLE;
-	candidates = MIN(healers->len, (guint)LF_SPIRIT_ROAD_CANDIDATES);
 	for (i = 0; roads != NULL && i < candidates; i++) {
 		g_autoptr(LfRoadRoute) route = NULL;
 		const LfSpiritHealer *healer;
@@ -368,10 +470,12 @@ lf_spirit_stone_choose(
 	return straight;
 }
 
-gint
-lf_spirit_ghost_speed_attribute(gint attribute)
+gdouble
+lf_spirit_ghost_speed(gdouble speed)
 {
-	return MIN(CLAMP(attribute, 1, 100) + LF_SPIRIT_GHOST_SPEED_BONUS, 100);
+	if (!isfinite(speed) || speed < 0.0)
+		return 0.0;
+	return speed * LF_SPIRIT_GHOST_SPEED_MULTIPLIER;
 }
 
 void
@@ -385,4 +489,33 @@ lf_spirit_apply_ghost_look(LfColourGrade *look)
 	look->contrast *= 0.9;
 	look->warmth = CLAMP(look->warmth - 0.35, -1.0, 1.0);
 	look->gamma *= 1.1;
+}
+
+void
+lf_spirit_ghostly_pixels(
+	guint8  *rgba,
+	gsize    n_bytes,
+	gdouble  amount
+){
+	gsize i;
+
+	g_return_if_fail(rgba != NULL || n_bytes == 0);
+
+	amount = isfinite(amount) ? CLAMP(amount, 0.0, 1.0) : 0.0;
+	for (i = 0; i + 3 < n_bytes; i += 4) {
+		gdouble light;
+		gdouble spirit[3];
+		guint c;
+
+		if (rgba[i + 3] == 0)
+			continue;
+		/* the lightness, lifted: a dark robe still shines */
+		light = (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]) / 255.0;
+		light = sqrt(CLAMP(light, 0.0, 1.0));
+		spirit[0] = 150.0 + 95.0 * light;
+		spirit[1] = 190.0 + 60.0 * light;
+		spirit[2] = 255.0;
+		for (c = 0; c < 3; c++)
+			rgba[i + c] = (guint8)floor((gdouble)rgba[i + c] + (spirit[c] - (gdouble)rgba[i + c]) * amount + 0.5);
+	}
 }

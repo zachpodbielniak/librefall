@@ -373,6 +373,37 @@ lf_delves_leave(
 );
 
 /**
+ * lf_delves_reenter:
+ * @self: an #LfDelves
+ * @error: return location for a #GError
+ *
+ * M21 (U21.6): enters the run's instance again from outside, at its
+ * entrance, as it was left (its foes, treasure, doors and map are kept,
+ * nothing is rolled anew).  A run is kept while the player is outside
+ * it only as long as the corpse of a WoW style death lies in it
+ * (lf_spirit_holds_space()): the ghost runs back in through the
+ * dungeon's door.
+ *
+ * Returns: %TRUE when the player stands in the instance;
+ *   %LF_ERROR_FAILED without a run
+ */
+gboolean
+lf_delves_reenter(
+	LfDelves  *self,
+	GError   **error
+);
+
+/**
+ * lf_delves_get_run_space_key:
+ * @self: an #LfDelves
+ *
+ * Returns: (nullable): the space key of the run's instance
+ *   ("dungeon:x,y:delve"), %NULL without a run
+ */
+const gchar *
+lf_delves_get_run_space_key(LfDelves *self);
+
+/**
  * lf_delves_in_run:
  * @self: an #LfDelves
  *

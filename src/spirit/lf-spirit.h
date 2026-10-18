@@ -8,16 +8,20 @@
  * activities.permadeath) a death does not end at the death screen: the
  * dead player may release the spirit, the corpse stays where it fell
  * (marked on the compass and the maps), and the player stands again as a
- * ghost at the closest spirit healer (outdoors and in towns: a temple,
- * graveyard or shrine of the map, closest by the road network's travel
- * cost) or at the closest resurrection stone (in dungeons, delves and
- * instances: the entrance stone and the checkpoint stones the player lit,
+ * ghost at the closest spirit healer (outdoors and in towns: the healer
+ * of a temple, a graveyard, a town or a wayside place of the map, closest
+ * by the road network's travel cost; the healer stands there as a figure
+ * only the ghost sees and speaks to) or at the closest resurrection stone
+ * (in dungeons, delves and instances: the entrance stone at the door and
+ * the checkpoint stones the player lit, drawn as glowing standing stones,
  * closest by the navigation mesh's walking path, never the straight
- * line).  A ghost runs faster, touches and fights nothing, is ignored by
- * foes, sees the world grey, and resurrects at the corpse (reduced
- * health, fatigue and magicka) or at the healer (the same, plus the
- * resurrection sickness and the durability loss).  Saved in the section
- * "spirit" version 1.  See docs/combat/death.org.
+ * line).  A ghost runs half again as fast, touches and fights nothing but
+ * passes doorways (back into the instance that holds its corpse), is
+ * ignored by foes, sees the world grey, and resurrects at the corpse
+ * (drawn where it fell; reduced health, fatigue and magicka) or at the
+ * healer or a stone (the same, plus the resurrection sickness and the
+ * durability loss).  Saved in the section "spirit" version 1.  See
+ * docs/combat/death.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -30,6 +34,7 @@
 #include <glib-object.h>
 
 #include "lf-types.h"
+#include "assets/lf-assets.h"
 #include "spirit/lf-spirit-rules.h"
 
 G_BEGIN_DECLS
@@ -77,6 +82,80 @@ G_BEGIN_DECLS
  * The name of the map pin that marks the corpse.
  */
 #define LF_SPIRIT_CORPSE_PIN "Your corpse"
+
+/**
+ * LF_SPIRIT_HEALER_DISTANCE:
+ *
+ * The metres in front of the ghost's arrival the spirit healer stands
+ * (less when a wall is nearer).
+ */
+#define LF_SPIRIT_HEALER_DISTANCE (4.0)
+
+/**
+ * LF_SPIRIT_ACTIVATE_REACH:
+ *
+ * The metres from the eye to the near side of the spirit healer, a
+ * resurrection stone or the corpse within which the ghost activates it
+ * (lf_spirit_activate()): the healer can be spoken to from where the
+ * release put the ghost.
+ */
+#define LF_SPIRIT_ACTIVATE_REACH (5.0)
+
+/**
+ * LF_SPIRIT_HEALER_ASK_SECONDS:
+ *
+ * How long the spirit healer's question stands after the ghost speaks to
+ * it: speaking again (or the spirit action) within it is the answer.
+ */
+#define LF_SPIRIT_HEALER_ASK_SECONDS (15.0)
+
+/**
+ * LF_SPIRIT_HEALER_ARCHIVE:
+ *
+ * The spirit healer's figure: a TEXTURE archive of the player's own
+ * data (the temple's robed elder with his staff, record
+ * %LF_SPIRIT_HEALER_RECORD), drawn pale and shining.
+ */
+#define LF_SPIRIT_HEALER_ARCHIVE (181)
+
+/**
+ * LF_SPIRIT_HEALER_RECORD:
+ *
+ * The record of %LF_SPIRIT_HEALER_ARCHIVE.
+ */
+#define LF_SPIRIT_HEALER_RECORD (2)
+
+/**
+ * LF_SPIRIT_STONE_ARCHIVE:
+ *
+ * A resurrection stone's look: the outdoor standing stone of the
+ * player's own data (record %LF_SPIRIT_STONE_RECORD), drawn larger and
+ * glowing.
+ */
+#define LF_SPIRIT_STONE_ARCHIVE (212)
+
+/**
+ * LF_SPIRIT_STONE_RECORD:
+ *
+ * The record of %LF_SPIRIT_STONE_ARCHIVE.
+ */
+#define LF_SPIRIT_STONE_RECORD (18)
+
+/**
+ * LF_SPIRIT_CORPSE_ARCHIVE:
+ *
+ * The player's corpse: the fallen person of the player's own data
+ * (record %LF_SPIRIT_CORPSE_RECORD, the body Daggerfall leaves of a
+ * slain human foe).
+ */
+#define LF_SPIRIT_CORPSE_ARCHIVE (380)
+
+/**
+ * LF_SPIRIT_CORPSE_RECORD:
+ *
+ * The record of %LF_SPIRIT_CORPSE_ARCHIVE.
+ */
+#define LF_SPIRIT_CORPSE_RECORD (1)
 
 /**
  * LfSpiritState:
@@ -200,6 +279,95 @@ void
 lf_spirit_stone_free(LfSpiritStone *self);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSpiritStone, lf_spirit_stone_free)
+
+/**
+ * LfSpiritSightKind:
+ * @LF_SPIRIT_SIGHT_CORPSE: the player's corpse, where it fell (seen while
+ *   dead or a ghost)
+ * @LF_SPIRIT_SIGHT_HEALER: the spirit healer the ghost was sent to (seen
+ *   only by the ghost, as in WoW)
+ * @LF_SPIRIT_SIGHT_STONE: a resurrection stone of the dungeon (seen by
+ *   everyone while death.mode is spirit)
+ *
+ * What a visible thing of the WoW style death is.
+ */
+typedef enum {
+	LF_SPIRIT_SIGHT_CORPSE = 0,
+	LF_SPIRIT_SIGHT_HEALER,
+	LF_SPIRIT_SIGHT_STONE
+} LfSpiritSightKind;
+
+GType lf_spirit_sight_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SPIRIT_SIGHT_KIND (lf_spirit_sight_kind_get_type())
+
+/**
+ * LfSpiritSight:
+ * @kind: what it is
+ * @position: engine position of its feet in the active space
+ * @archive: the TEXTURE archive it is drawn with
+ * @record: the record
+ * @scale: the billboard's size against the record's own
+ * @home: whether it is the ghost's chosen healer or stone
+ * @name: (not nullable): its name ("Your corpse", the healer's place,
+ *   the stone's)
+ *
+ * One visible thing of the active space (lf_spirit_get_sights()).
+ */
+typedef struct {
+	LfSpiritSightKind kind;
+	gfloat            position[3];
+	guint             archive;
+	guint             record;
+	gfloat            scale;
+	gboolean          home;
+	gchar            *name;
+} LfSpiritSight;
+
+GType lf_spirit_sight_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SPIRIT_SIGHT (lf_spirit_sight_get_type())
+
+/**
+ * lf_spirit_sight_copy:
+ * @self: a sight
+ *
+ * Returns: (transfer full): a copy
+ */
+LfSpiritSight *
+lf_spirit_sight_copy(const LfSpiritSight *self);
+
+/**
+ * lf_spirit_sight_free:
+ * @self: (transfer full): a sight
+ */
+void
+lf_spirit_sight_free(LfSpiritSight *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSpiritSight, lf_spirit_sight_free)
+
+/**
+ * lf_spirit_sight_pick:
+ * @sights: (element-type LfSpiritSight): the sights
+ * @eye: (array fixed-size=3): the ray's origin
+ * @direction: (array fixed-size=3): its direction (unit length)
+ * @reach: the farthest along the ray, metres
+ * @out_distance: (out) (optional): the distance to the one picked
+ *
+ * The sight the ray meets first within @reach (to the sight's near
+ * side): each is an upright
+ * cylinder over its feet (a figure 2.2 m tall and 0.7 m about, a stone
+ * 1.8 m and 0.7 m, a corpse 0.9 m and 1.0 m); an eye standing inside a
+ * cylinder does not meet it.  Pure: walls are the caller's.
+ *
+ * Returns: the index in @sights, -1 for none
+ */
+gint
+lf_spirit_sight_pick(
+	GPtrArray    *sights,
+	const gfloat *eye,
+	const gfloat *direction,
+	gdouble       reach,
+	gdouble      *out_distance
+);
 
 #define LF_TYPE_SPIRIT (lf_spirit_get_type())
 G_DECLARE_FINAL_TYPE(LfSpirit, lf_spirit, LF, SPIRIT, GObject)
@@ -350,8 +518,9 @@ lf_spirit_get_home(
 /**
  * lf_spirit_get_corpse_direction:
  * @self: an #LfSpirit
- * @out_bearing: (out) (optional): the bearing to the corpse in degrees,
- *   0 north (Daggerfall's yaw), clockwise
+ * @out_bearing: (out) (optional): the compass bearing to the corpse in
+ *   degrees, 0 north, 90 east, clockwise (the look's yaw towards it is
+ *   180 - bearing, #LfCameraRig's yaw looking along +Z, which is south)
  * @out_distance: (out) (optional): the straight distance in metres
  * @out_elsewhere: (out) (optional): %TRUE when the corpse lies in another
  *   space (an interior or dungeon: the direction then leads to its door)
@@ -598,6 +767,155 @@ GPtrArray *
 lf_spirit_get_healers(LfSpirit *self);
 
 /**
+ * lf_spirit_get_sights:
+ * @self: an #LfSpirit
+ *
+ * The visible things of the active space, in engine coordinates: the
+ * corpse while the player is dead or a ghost and it lies here; the
+ * spirit healer, for the ghost only, %LF_SPIRIT_HEALER_DISTANCE in front
+ * of the place the release put it (fewer metres before a wall, on the
+ * ground); and every resurrection stone of the space while
+ * lf_spirit_is_enabled().  The presentation draws them
+ * (lf_spirit_draw()); lf_spirit_activate() picks them.
+ *
+ * Returns: (transfer full) (element-type LfSpiritSight): the sights
+ */
+GPtrArray *
+lf_spirit_get_sights(LfSpirit *self);
+
+/**
+ * lf_spirit_activate:
+ * @self: an #LfSpirit
+ * @eye: (array fixed-size=3): the activation ray's origin
+ * @direction: (array fixed-size=3): its direction
+ * @out_kind: (out) (optional): what was activated
+ * @error: return location for a #GError
+ *
+ * The ghost's activation (lf_session_activate() asks first): the sight
+ * the ray meets within %LF_SPIRIT_ACTIVATE_REACH, not behind a wall.
+ *
+ * - The corpse: resurrection at the corpse.
+ * - The spirit healer: the first word is its question (the price, the
+ *   sickness and the wear, posted as a message; the question stands
+ *   %LF_SPIRIT_HEALER_ASK_SECONDS); speaking again within it is the
+ *   answer: resurrection at the healer.
+ * - A resurrection stone (any stone of the space): resurrection there,
+ *   with the healer's price.
+ *
+ * Returns: %TRUE when a sight was used; %FALSE with %LF_ERROR_NOT_FOUND
+ *   when the ray meets none (or the player is no ghost), with another
+ *   error when the resurrection was refused (a hook)
+ */
+gboolean
+lf_spirit_activate(
+	LfSpirit           *self,
+	const gfloat       *eye,
+	const gfloat       *direction,
+	LfSpiritSightKind  *out_kind,
+	GError            **error
+);
+
+/**
+ * lf_spirit_is_healer_asking:
+ * @self: an #LfSpirit
+ *
+ * Returns: %TRUE while the spirit healer's question stands
+ */
+gboolean
+lf_spirit_is_healer_asking(LfSpirit *self);
+
+/**
+ * lf_spirit_holds_space:
+ * @session: (nullable): a session
+ * @space_key: a space key (lf_world_get_space_key())
+ *
+ * Whether the player's corpse lies in @space_key while the player is dead
+ * or a ghost.  The owner of an instance (#LfDelves) keeps such an
+ * instance (its run) when the ghost leaves it, so the ghost may run back
+ * in (lf_spirit_enter_corpse_space()).
+ *
+ * Returns: %TRUE when the corpse holds @space_key
+ */
+gboolean
+lf_spirit_holds_space(
+	LfSession   *session,
+	const gchar *space_key
+);
+
+/**
+ * lf_spirit_enter_corpse_space:
+ * @self: an #LfSpirit
+ * @error: return location for a #GError
+ *
+ * The ghost goes in through the door of the space its corpse lies in,
+ * from the corpse's location outside: a building or a classic dungeon
+ * as through its door, an instance (a delve) by entering the run that
+ * holds the corpse again (lf_delves_reenter(), at the instance's
+ * entrance, its foes and treasure as they were left).  The ghost then
+ * stands at the space's arrival and runs to the corpse.
+ *
+ * Returns: %TRUE when the ghost stands in the corpse's space;
+ *   %LF_ERROR_NOT_ALLOWED for no ghost or an instance no offline owner
+ *   keeps (an M19 online instance, a run that ended)
+ */
+gboolean
+lf_spirit_enter_corpse_space(
+	LfSpirit  *self,
+	GError   **error
+);
+
+/**
+ * lf_spirit_ghost_door:
+ * @self: an #LfSpirit
+ * @door: a static door (a building's or a dungeon's) the ghost activates
+ * @out_handled: (out): whether this call went through the door
+ * @error: return location for a #GError
+ *
+ * A ghost passes doorways (WoW's ghosts take zone lines and instance
+ * portals), but the door of a location whose instance holds the corpse
+ * leads back into that instance (lf_spirit_enter_corpse_space()), not
+ * into the classic dungeon.  Other doors are left to #LfActivation
+ * (@out_handled %FALSE).
+ *
+ * Returns: %FALSE with @error when the instance could not be entered
+ */
+gboolean
+lf_spirit_ghost_door(
+	LfSpirit       *self,
+	LfSceneObject  *door,
+	gboolean       *out_handled,
+	GError        **error
+);
+
+/**
+ * lf_spirit_draw:
+ * @self: an #LfSpirit
+ * @assets: the asset store (the player's own data)
+ * @eye: (array fixed-size=3): the camera position
+ *
+ * Presentation: draws lf_spirit_get_sights() in the 3D pass as upright
+ * billboards of the player's own data (the healer pale and shining, the
+ * stones glowing, the corpse as it lies) and a pale column of light over
+ * the corpse and the healer for the ghost.  Needs a graphics context; a
+ * missing texture draws nothing.
+ */
+void
+lf_spirit_draw(
+	LfSpirit     *self,
+	LfAssets     *assets,
+	const gfloat *eye
+);
+
+/**
+ * lf_spirit_release_gpu:
+ * @self: an #LfSpirit
+ *
+ * Drops the GPU data of lf_spirit_draw() (while the context exists).
+ */
+void
+lf_spirit_release_gpu(LfSpirit *self);
+
+/**
  * lf_spirit_apply_look:
  * @self: an #LfSpirit
  * @look: (inout): the grade of the 3D view
@@ -611,19 +929,6 @@ gboolean
 lf_spirit_apply_look(
 	LfSpirit      *self,
 	LfColourGrade *look
-);
-
-/**
- * lf_spirit_boost_speed:
- * @session: (nullable): the session
- * @attribute: the Speed attribute the motor would get
- *
- * Returns: @attribute, raised for a ghost (lf_spirit_ghost_speed_attribute())
- */
-gint
-lf_spirit_boost_speed(
-	LfSession *session,
-	gint       attribute
 );
 
 /**

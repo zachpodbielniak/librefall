@@ -18,6 +18,7 @@
 #include "librefall.h"
 #include "feel/lf-combat-feel.h"
 #include "save/lf-save-migrations-private.h"
+#include "spirit/lf-spirit-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -43,6 +44,12 @@ G_DEFINE_ENUM_TYPE(LfSpiritHow, lf_spirit_how,
 	G_DEFINE_ENUM_VALUE(LF_SPIRIT_HOW_HEALER, "healer"),
 	G_DEFINE_ENUM_VALUE(LF_SPIRIT_HOW_OFFER, "offer"))
 
+G_DEFINE_ENUM_TYPE(LfSpiritSightKind, lf_spirit_sight_kind,
+	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SIGHT_CORPSE, "corpse"),
+	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SIGHT_HEALER, "healer"),
+	G_DEFINE_ENUM_VALUE(LF_SPIRIT_SIGHT_STONE, "stone"))
+
+G_DEFINE_BOXED_TYPE(LfSpiritSight, lf_spirit_sight, lf_spirit_sight_copy, lf_spirit_sight_free)
 G_DEFINE_BOXED_TYPE(LfSpiritPlace, lf_spirit_place, lf_spirit_place_copy, lf_spirit_place_free)
 G_DEFINE_BOXED_TYPE(LfSpiritStone, lf_spirit_stone, lf_spirit_stone_copy, lf_spirit_stone_free)
 
@@ -92,12 +99,127 @@ lf_spirit_stone_free(LfSpiritStone *self)
 	g_free(self);
 }
 
+LfSpiritSight *
+lf_spirit_sight_copy(const LfSpiritSight *self)
+{
+	LfSpiritSight *copy;
+
+	g_return_val_if_fail(self != NULL, NULL);
+
+	copy = g_new0(LfSpiritSight, 1);
+	*copy = *self;
+	copy->name = g_strdup(self->name != NULL ? self->name : "");
+	return copy;
+}
+
+void
+lf_spirit_sight_free(LfSpiritSight *self)
+{
+	if (self == NULL)
+		return;
+	g_free(self->name);
+	g_free(self);
+}
+
+/* the upright cylinder a sight is picked by: height and radius */
+static void
+sight_shape(
+	LfSpiritSightKind  kind,
+	gdouble           *height,
+	gdouble           *radius
+){
+	switch (kind) {
+	case LF_SPIRIT_SIGHT_CORPSE:
+		*height = 0.9;
+		*radius = 1.0;
+		break;
+	case LF_SPIRIT_SIGHT_STONE:
+		*height = 1.8;
+		*radius = 0.7;
+		break;
+	case LF_SPIRIT_SIGHT_HEALER:
+	default:
+		*height = 2.2;
+		*radius = 0.7;
+		break;
+	}
+}
+
+/*
+ * lf_spirit_sight_pick:
+ * Ray against upright cylinders: the ray's closest approach to each
+ * sight's axis over the ground plane, then the height there.  An eye
+ * inside a cylinder (the ghost standing on its stone) does not meet it.
+ */
+gint
+lf_spirit_sight_pick(
+	GPtrArray    *sights,
+	const gfloat *eye,
+	const gfloat *direction,
+	gdouble       reach,
+	gdouble      *out_distance
+){
+	gdouble best_t;
+	gint best;
+	guint i;
+
+	g_return_val_if_fail(eye != NULL && direction != NULL, -1);
+
+	if (out_distance != NULL)
+		*out_distance = -1.0;
+	best = -1;
+	best_t = G_MAXDOUBLE;
+	for (i = 0; sights != NULL && i < sights->len; i++) {
+		const LfSpiritSight *sight;
+		gdouble height;
+		gdouble radius;
+		gdouble px;
+		gdouble pz;
+		gdouble dxz;
+		gdouble t;
+		gdouble qx;
+		gdouble qy;
+		gdouble qz;
+
+		sight = (const LfSpiritSight *)g_ptr_array_index(sights, i);
+		sight_shape(sight->kind, &height, &radius);
+		px = (gdouble)sight->position[0] - (gdouble)eye[0];
+		pz = (gdouble)sight->position[2] - (gdouble)eye[2];
+		/* standing in it (the ghost put on its stone) is not touching it */
+		if (hypot(px, pz) <= radius)
+			continue;
+
+		/* --- the closest approach over the ground plane --- */
+		dxz = (gdouble)direction[0] * direction[0] + (gdouble)direction[2] * direction[2];
+		t = dxz > 1e-9 ? (px * direction[0] + pz * direction[2]) / dxz : 0.0;
+		t = MAX(t, 0.0);
+		/* the reach is to its near side */
+		if (t - radius > reach)
+			continue;
+		qx = (gdouble)eye[0] + direction[0] * t;
+		qy = (gdouble)eye[1] + direction[1] * t;
+		qz = (gdouble)eye[2] + direction[2] * t;
+		if (hypot(qx - sight->position[0], qz - sight->position[2]) > radius)
+			continue;
+		if (qy < (gdouble)sight->position[1] - 0.3 || qy > (gdouble)sight->position[1] + height)
+			continue;
+		if (t < best_t) {
+			best_t = t;
+			best = (gint)i;
+		}
+	}
+	if (best >= 0 && out_distance != NULL)
+		*out_distance = best_t;
+	return best;
+}
+
 enum {
 	HOOK_DIED,
 	HOOK_SPACE,
 	HOOK_POST_UPDATE,
 	HOOK_NEW_GAME,
 	HOOK_LOAD,
+	HOOK_MOVE_SPEED,   /* connected only while a ghost walks */
 	N_HOOKS
 };
 
@@ -141,6 +263,14 @@ struct _LfSpirit {
 	gboolean         near_corpse;    /* the last tick's, for the edge */
 	gboolean         near_home;
 	gboolean         section_seen;
+	LfSpiritPlace   *healer_spot;    /* runtime: where the healer stands, lazily */
+	gdouble          healer_asked;   /* seconds the healer's question stands */
+	gulong           config_ids[2];  /* notify::death-mode, ::activities-permadeath */
+	LfConfig        *config;         /* owned while connected */
+
+	/* presentation (lf-spirit-draw.c) */
+	gpointer         view;
+	GDestroyNotify   view_free;
 };
 
 G_DEFINE_FINAL_TYPE(LfSpirit, lf_spirit, G_TYPE_OBJECT)
@@ -157,6 +287,15 @@ lf_spirit_dispose(GObject *object)
 			if (self->hook_ids[i] != 0)
 				lf_hook_bus_disconnect(self->hooks, self->hook_ids[i]);
 	g_clear_object(&self->hooks);
+	if (self->config != NULL)
+		for (i = 0; i < G_N_ELEMENTS(self->config_ids); i++)
+			if (self->config_ids[i] != 0)
+				g_signal_handler_disconnect(self->config, self->config_ids[i]);
+	memset(self->config_ids, 0, sizeof(self->config_ids));
+	g_clear_object(&self->config);
+	if (self->view != NULL && self->view_free != NULL)
+		self->view_free(self->view);
+	self->view = NULL;
 	if (self->session != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 	self->session = NULL;
@@ -174,6 +313,7 @@ lf_spirit_finalize(GObject *object)
 	g_free(self->offer_from);
 	lf_spirit_place_free(self->corpse);
 	lf_spirit_place_free(self->home);
+	lf_spirit_place_free(self->healer_spot);
 	g_clear_pointer(&self->stones, g_ptr_array_unref);
 	g_clear_pointer(&self->healers, g_ptr_array_unref);
 	G_OBJECT_CLASS(lf_spirit_parent_class)->finalize(object);
@@ -332,19 +472,20 @@ player_feet(
 }
 
 /*
- * place_here:
- * A place at the player's feet in the active space.  Outside the floating
- * origin moves the engine's coordinates, so the position is kept in
- * Daggerfall world coordinates (as the map pins do).
+ * place_at:
+ * A place at engine position @feet in the active space, facing @yaw.
+ * Outside the floating origin moves the engine's coordinates, so the
+ * position is kept in Daggerfall world coordinates (as the map pins do).
  */
 static LfSpiritPlace *
-place_here(LfSpirit *self)
-{
+place_at(
+	LfSpirit     *self,
+	const gfloat *feet,
+	gfloat        yaw
+){
 	LfSpiritPlace *place;
 	LfWorld *world;
 	LfBuildingKey key;
-	gfloat feet[3];
-	gfloat yaw;
 
 	world = world_of(self);
 	if (world == NULL)
@@ -359,17 +500,29 @@ place_here(LfSpirit *self)
 		place->block_y = (gint)key.block_y;
 		place->record = (gint)key.record;
 	}
-	player_feet(self, feet);
 	place->position[0] = feet[0];
 	place->position[1] = feet[1];
 	place->position[2] = feet[2];
 	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL)
 		lf_streaming_plan_engine_to_world(lf_overworld_get_streaming_plan(lf_world_get_overworld(world)),
 		                                  feet, &place->position[0], &place->position[2]);
-	yaw = 0.0f;
-	lf_session_get_player_look(self->session, &yaw, NULL);
 	place->yaw = (gdouble)yaw;
 	return place;
+}
+
+/* a place at the player's feet, facing its look */
+static LfSpiritPlace *
+place_here(LfSpirit *self)
+{
+	gfloat feet[3];
+	gfloat yaw;
+
+	if (world_of(self) == NULL)
+		return NULL;
+	player_feet(self, feet);
+	yaw = 0.0f;
+	lf_session_get_player_look(self->session, &yaw, NULL);
+	return place_at(self, feet, yaw);
 }
 
 /*
@@ -450,22 +603,51 @@ stand_at_arrival(LfSpirit *self)
 }
 
 /*
+ * enter_instance:
+ * An instance is rebuilt by its owner: a delve is entered again through
+ * the run that holds it (lf_delves_reenter(); LfDelves keeps the run
+ * while the corpse lies in it, lf_spirit_holds_space()).  Nothing offline
+ * keeps another instance (M19's online ones are the server's).
+ */
+static gboolean
+enter_instance(
+	LfSpirit            *self,
+	const LfSpiritPlace *place,
+	GError             **error
+){
+	LfDelves *delves;
+
+	delves = self->session != NULL ? lf_delves_get_for_session(self->session) : NULL;
+	if (delves != NULL && lf_delves_in_run(delves) &&
+	    g_strcmp0(lf_delves_get_run_space_key(delves), place->space) == 0)
+		return lf_delves_reenter(delves, error);
+	g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+	                    "That place is gone: it cannot be entered again from outside.");
+	return FALSE;
+}
+
+/*
  * enter_place:
- * Takes the player to @place: the active space is a teleport; another is
- * entered as travel does (the exterior of the place's map pixel, then in
- * through the building's or the dungeon's door).  An instance (a delve)
- * cannot be entered again from outside.
+ * Takes the player into the space of @place: the active space is a
+ * teleport; another is entered as travel does (the exterior of the
+ * place's map pixel unless the player already stands there, then in
+ * through the building's or the dungeon's door; an instance through its
+ * owner, enter_instance()).  With @at_place the player then stands at
+ * @place itself, else at the space's arrival.
  */
 static gboolean
 enter_place(
 	LfSpirit            *self,
 	const LfSpiritPlace *place,
+	gboolean             at_place,
 	GError             **error
 ){
 	g_autofree gchar *now = NULL;
 	gfloat feet[3];
 	LfLocation *location;
 	LfWorld *world;
+	gint map_x;
+	gint map_y;
 
 	world = world_of(self);
 	if (world == NULL) {
@@ -474,14 +656,21 @@ enter_place(
 	}
 	now = lf_world_get_space_key(world);
 	if (g_strcmp0(now, place->space) != 0) {
-		if (space_is_instance(place->space)) {
-			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
-			                    "That place cannot be entered again from outside.");
-			return FALSE;
+		/* --- outside the place's location first --- */
+		map_x = -1;
+		map_y = -1;
+		lf_world_get_map_pixel(world, &map_x, &map_y);
+		if (!space_is_exterior(now) || map_x != place->map_x || map_y != place->map_y ||
+		    space_is_exterior(place->space)) {
+			if (!lf_world_teleport_map_pixel(world, place->map_x, place->map_y, LF_ARRIVAL_ORIGIN, error))
+				return FALSE;
 		}
-		if (!lf_world_teleport_map_pixel(world, place->map_x, place->map_y, LF_ARRIVAL_ORIGIN, error))
-			return FALSE;
-		if (!space_is_exterior(place->space)) {
+
+		/* --- then in through its door --- */
+		if (space_is_instance(place->space)) {
+			if (!enter_instance(self, place, error))
+				return FALSE;
+		} else if (!space_is_exterior(place->space)) {
 			location = lf_world_get_location(world);
 			if (location == NULL) {
 				g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "spirit: no location at %d,%d",
@@ -489,7 +678,7 @@ enter_place(
 				return FALSE;
 			}
 			if (space_is_dungeon(place->space)) {
-				if (!lf_world_enter_dungeon(world, location, FALSE, error))
+				if (!lf_world_enter_dungeon(world, location, TRUE, error))
 					return FALSE;
 			} else if (!lf_world_enter_building(world, location, (guint)place->block_x,
 			                                    (guint)place->block_y, (guint)place->record, -1, error)) {
@@ -497,6 +686,8 @@ enter_place(
 			}
 		}
 	}
+	if (!at_place)
+		return TRUE;
 	if (!place_engine(self, place, feet)) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "spirit: the place is not in this space");
 		return FALSE;
@@ -554,14 +745,6 @@ lf_spirit_entity_set_ghost(
 	g_object_set_data(G_OBJECT(entity), GHOST_MARK_KEY, ghost ? GINT_TO_POINTER(1) : NULL);
 }
 
-gint
-lf_spirit_boost_speed(
-	LfSession *session,
-	gint       attribute
-){
-	return lf_spirit_session_is_ghost(session) ? lf_spirit_ghost_speed_attribute(attribute) : attribute;
-}
-
 gboolean
 lf_spirit_apply_look(
 	LfSpirit      *self,
@@ -607,7 +790,39 @@ lf_spirit_get_home(
 	return self->state == LF_SPIRIT_STATE_GHOST ? self->home : NULL;
 }
 
-/* the ghost's marks on the player: god mode and the enemy AI's mark */
+/* formula-move-speed while a ghost: every speed of the motor, faster */
+static gboolean
+on_move_speed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSpirit *self;
+
+	self = LF_SPIRIT(user_data);
+	if (self->state == LF_SPIRIT_STATE_GHOST)
+		lf_hook_event_set_double(event, "value",
+		                         lf_spirit_ghost_speed(lf_hook_event_get_double(event, "value", 0.0)));
+	return FALSE;
+}
+
+/* the ghost's run: the speed hook is connected only while it is needed */
+static void
+want_speed_hook(
+	LfSpirit *self,
+	gboolean  want
+){
+	if (self->hooks == NULL)
+		return;
+	if (want && self->hook_ids[HOOK_MOVE_SPEED] == 0)
+		self->hook_ids[HOOK_MOVE_SPEED] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_FORMULA_MOVE_SPEED,
+			LF_SPIRIT_HOOK_OWNER, on_move_speed, self, NULL, 0);
+	else if (!want && self->hook_ids[HOOK_MOVE_SPEED] != 0) {
+		lf_hook_bus_disconnect(self->hooks, self->hook_ids[HOOK_MOVE_SPEED]);
+		self->hook_ids[HOOK_MOVE_SPEED] = 0;
+	}
+}
+
+/* the ghost's marks on the player: god mode, the enemy AI's mark, the run */
 static void
 apply_ghost_marks(
 	LfSpirit *self,
@@ -616,6 +831,7 @@ apply_ghost_marks(
 	LfPlayer *player;
 	gboolean god;
 
+	want_speed_hook(self, ghost);
 	player = player_of(self);
 	if (player == NULL)
 		return;
@@ -691,6 +907,8 @@ lf_spirit_reset(LfSpirit *self)
 	self->stone_clock = 0.0;
 	self->near_corpse = FALSE;
 	self->near_home = FALSE;
+	g_clear_pointer(&self->healer_spot, lf_spirit_place_free);
+	self->healer_asked = 0.0;
 	emit_changed(self);
 }
 
@@ -752,8 +970,10 @@ lf_spirit_get_corpse_direction(
 	if (!corpse_reach(self, reach, &elsewhere))
 		return FALSE;
 	player_feet(self, feet);
-	/* Daggerfall's yaw: the look is (sin yaw, cos yaw) over X and Z */
-	bearing = atan2((gdouble)reach[0] - (gdouble)feet[0], (gdouble)reach[2] - (gdouble)feet[2]) *
+	/* a compass bearing, clockwise from north: east is engine +X, north
+	 * engine -Z (docs/world/coordinates.org); the look's yaw towards it is
+	 * 180 - bearing */
+	bearing = atan2((gdouble)reach[0] - (gdouble)feet[0], (gdouble)feet[2] - (gdouble)reach[2]) *
 	          180.0 / G_PI;
 	if (bearing < 0.0)
 		bearing += 360.0;
@@ -957,10 +1177,75 @@ lf_spirit_get_stones(
 }
 
 /*
+ * entrance_position:
+ * The dungeon's entrance in the active space: its enter marker (the
+ * exit door's side, where a walk in arrives), else its start marker, on
+ * the ground below it; else the arrival.  Works whenever the space was
+ * entered, so a dungeon entered before death.mode was spirit still gets
+ * its stone at the door, not where the player happened to arrive.
+ */
+static gboolean
+entrance_position(
+	LfSpirit *self,
+	gfloat   *out
+){
+	LfArrivalPoint arrival;
+	LfCollisionWorld *collision;
+	LfScene *scene;
+	LfWorld *world;
+	gfloat height;
+
+	world = world_of(self);
+	if (world == NULL)
+		return FALSE;
+	scene = lf_world_get_scene(world);
+	if (scene != NULL && (lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, out) ||
+	                      lf_scene_get_marker(scene, LF_SCENE_MARKER_START, 0, out))) {
+		collision = lf_world_get_collision(world);
+		if (collision != NULL && lf_collision_world_probe_ground(collision, out, 4.0f, &height))
+			out[1] = height;
+		return TRUE;
+	}
+	if (!lf_world_get_arrival(world, &arrival))
+		return FALSE;
+	out[0] = arrival.position[0];
+	out[1] = arrival.position[1];
+	out[2] = arrival.position[2];
+	return TRUE;
+}
+
+/* the space's entrance stone, lit once (TRUE when one stands now) */
+static gboolean
+light_entrance(LfSpirit *self)
+{
+	g_autofree gchar *space = NULL;
+	LfWorld *world;
+	gfloat at[3];
+	guint i;
+
+	world = world_of(self);
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON)
+		return FALSE;
+	space = lf_world_get_space_key(world);
+	for (i = 0; i < self->stones->len; i++) {
+		const LfSpiritStone *stone;
+
+		stone = (const LfSpiritStone *)g_ptr_array_index(self->stones, i);
+		if (stone->entrance && g_strcmp0(stone->space, space) == 0)
+			return TRUE;
+	}
+	if (!entrance_position(self, at))
+		return FALSE;
+	push_stone(self, space, "Entrance stone", at, TRUE);
+	return TRUE;
+}
+
+/*
  * on_space:
  * A dungeon entered lights its entrance stone (once; the stones of the
  * classic dungeons are kept); the stones of instances other than the one
- * entered are forgotten (a delve is rebuilt every run).
+ * entered are forgotten (a delve is rebuilt every run), except the
+ * instance a corpse lies in (the ghost may run back into it).
  */
 static gboolean
 on_space(
@@ -969,13 +1254,13 @@ on_space(
 ){
 	g_autofree gchar *space = NULL;
 	LfSpirit *self;
-	LfArrivalPoint arrival;
 	LfWorld *world;
 	guint i;
 
 	(void)event;
 	self = LF_SPIRIT(user_data);
 	world = world_of(self);
+	g_clear_pointer(&self->healer_spot, lf_spirit_place_free);
 	if (world == NULL || !lf_spirit_is_enabled(self))
 		return FALSE;
 	space = lf_world_get_space_key(world);
@@ -985,15 +1270,31 @@ on_space(
 		const LfSpiritStone *stone;
 
 		stone = (const LfSpiritStone *)g_ptr_array_index(self->stones, i - 1);
-		if (space_is_instance(stone->space) && g_strcmp0(stone->space, space) != 0)
+		if (space_is_instance(stone->space) && g_strcmp0(stone->space, space) != 0 &&
+		    !(self->corpse != NULL && g_strcmp0(self->corpse->space, stone->space) == 0))
 			g_ptr_array_remove_index(self->stones, i - 1);
 	}
 
 	/* --- the entrance stone --- */
-	if (lf_world_get_space(world) == LF_SPACE_DUNGEON && stone_count_of(self, space) == 0 &&
-	    lf_world_get_arrival(world, &arrival))
-		push_stone(self, space, "Entrance stone", arrival.position, TRUE);
+	light_entrance(self);
 	return FALSE;
+}
+
+/* death.mode (or permadeath) changed: a dungeon the player stands in
+ * gets its entrance stone the moment the mode becomes spirit */
+static void
+on_mode_notify(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfSpirit *self;
+
+	(void)config;
+	(void)pspec;
+	self = LF_SPIRIT(user_data);
+	if (lf_spirit_is_enabled(self))
+		light_entrance(self);
 }
 
 /* a walk in a dungeon lights a checkpoint where no stone is near */
@@ -1054,6 +1355,298 @@ lf_spirit_get_healers(LfSpirit *self)
 	if (self->healers == NULL)
 		g_message("spirit: no healers: %s", error->message);
 	return self->healers;
+}
+
+/* =========================================================================
+ * Sights: the corpse, the spirit healer, the stones
+ * ========================================================================= */
+
+/*
+ * healer_engine:
+ * Where the ghost's spirit healer stands in the active space: in front
+ * of the place the release put the ghost (its home, facing the way the
+ * arrival faces), %LF_SPIRIT_HEALER_DISTANCE away or a little before
+ * the first wall, on the ground.  Worked out once per space and kept as
+ * a place (world coordinates outside, so the floating origin cannot move
+ * it).
+ *
+ * Returns: %FALSE for no ghost, a stone home or a home elsewhere
+ */
+static gboolean
+healer_engine(
+	LfSpirit *self,
+	gfloat   *out
+){
+	LfCollisionWorld *collision;
+	LfCollisionHit hit;
+	gfloat home[3];
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat height;
+	gdouble distance;
+	gdouble yaw;
+
+	if (self->state != LF_SPIRIT_STATE_GHOST || self->home == NULL || self->home_stone ||
+	    !place_engine(self, self->home, home))
+		return FALSE;
+	if (self->healer_spot != NULL && place_engine(self, self->healer_spot, out))
+		return TRUE;
+
+	/* --- ahead of the arrival, short of a wall --- */
+	yaw = self->home->yaw * G_PI / 180.0;
+	direction[0] = (gfloat)sin(yaw);
+	direction[1] = 0.0f;
+	direction[2] = (gfloat)cos(yaw);
+	origin[0] = home[0];
+	origin[1] = home[1] + 1.0f;
+	origin[2] = home[2];
+	distance = LF_SPIRIT_HEALER_DISTANCE;
+	collision = lf_world_get_collision(world_of(self));
+	if (collision != NULL &&
+	    lf_collision_world_raycast(collision, origin, direction, (gfloat)distance + 0.8f, &hit))
+		distance = MAX((gdouble)hit.distance - 0.8, 1.2);
+	out[0] = home[0] + direction[0] * (gfloat)distance;
+	out[1] = home[1];
+	out[2] = home[2] + direction[2] * (gfloat)distance;
+
+	/* --- on the ground --- */
+	origin[0] = out[0];
+	origin[1] = home[1] + 1.5f;
+	origin[2] = out[2];
+	if (collision != NULL && lf_collision_world_probe_ground(collision, origin, 4.0f, &height))
+		out[1] = height;
+	g_clear_pointer(&self->healer_spot, lf_spirit_place_free);
+	self->healer_spot = place_at(self, out, (gfloat)(self->home->yaw + 180.0));
+	return TRUE;
+}
+
+static void
+add_sight(
+	GPtrArray         *sights,
+	LfSpiritSightKind  kind,
+	const gfloat      *position,
+	guint              archive,
+	guint              record,
+	gfloat             scale,
+	gboolean           home,
+	const gchar       *name
+){
+	LfSpiritSight *sight;
+
+	sight = g_new0(LfSpiritSight, 1);
+	sight->kind = kind;
+	sight->position[0] = position[0];
+	sight->position[1] = position[1];
+	sight->position[2] = position[2];
+	sight->archive = archive;
+	sight->record = record;
+	sight->scale = scale;
+	sight->home = home;
+	sight->name = g_strdup(name != NULL ? name : "");
+	g_ptr_array_add(sights, sight);
+}
+
+GPtrArray *
+lf_spirit_get_sights(LfSpirit *self)
+{
+	g_autofree gchar *space = NULL;
+	GPtrArray *sights;
+	gfloat at[3];
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SPIRIT(self), NULL);
+
+	sights = g_ptr_array_new_with_free_func((GDestroyNotify)lf_spirit_sight_free);
+	if (world_of(self) == NULL || lf_world_get_space(world_of(self)) == LF_SPACE_NONE)
+		return sights;
+	space = lf_world_get_space_key(world_of(self));
+
+	/* --- the corpse, while there is one --- */
+	if (self->state != LF_SPIRIT_STATE_ALIVE && self->corpse != NULL && place_engine(self, self->corpse, at))
+		add_sight(sights, LF_SPIRIT_SIGHT_CORPSE, at, LF_SPIRIT_CORPSE_ARCHIVE, LF_SPIRIT_CORPSE_RECORD,
+		          1.0f, FALSE, LF_SPIRIT_CORPSE_PIN);
+
+	/* --- the healer: only the dead see it --- */
+	if (healer_engine(self, at))
+		add_sight(sights, LF_SPIRIT_SIGHT_HEALER, at, LF_SPIRIT_HEALER_ARCHIVE, LF_SPIRIT_HEALER_RECORD,
+		          1.15f, TRUE, self->home_name);
+
+	/* --- the stones of this space --- */
+	if (lf_spirit_is_enabled(self) || self->state != LF_SPIRIT_STATE_ALIVE) {
+		for (i = 0; i < self->stones->len; i++) {
+			const LfSpiritStone *stone;
+			gboolean home;
+
+			stone = (const LfSpiritStone *)g_ptr_array_index(self->stones, i);
+			if (g_strcmp0(stone->space, space) != 0)
+				continue;
+			at[0] = (gfloat)stone->position[0];
+			at[1] = (gfloat)stone->position[1];
+			at[2] = (gfloat)stone->position[2];
+			home = self->state == LF_SPIRIT_STATE_GHOST && self->home_stone && self->home != NULL &&
+			       g_strcmp0(self->home->space, space) == 0 &&
+			       fabs(self->home->position[0] - stone->position[0]) < 0.5 &&
+			       fabs(self->home->position[2] - stone->position[2]) < 0.5;
+			add_sight(sights, LF_SPIRIT_SIGHT_STONE, at, LF_SPIRIT_STONE_ARCHIVE, LF_SPIRIT_STONE_RECORD,
+			          1.8f, home, stone->name);
+		}
+	}
+	return sights;
+}
+
+gboolean
+lf_spirit_is_healer_asking(LfSpirit *self)
+{
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+
+	return self->state == LF_SPIRIT_STATE_GHOST && self->healer_asked > 0.0;
+}
+
+/* a stone the ghost touches becomes its home before it rises there */
+static void
+home_at_stone(
+	LfSpirit            *self,
+	const LfSpiritSight *sight
+){
+	g_clear_pointer(&self->home, lf_spirit_place_free);
+	self->home = place_at(self, sight->position, 0.0f);
+	g_free(self->home_name);
+	self->home_name = g_strdup(sight->name);
+	self->home_stone = TRUE;
+}
+
+gboolean
+lf_spirit_activate(
+	LfSpirit           *self,
+	const gfloat       *eye,
+	const gfloat       *direction,
+	LfSpiritSightKind  *out_kind,
+	GError            **error
+){
+	g_autoptr(GPtrArray) sights = NULL;
+	const LfSpiritSight *sight;
+	LfCollisionWorld *collision;
+	LfCollisionHit hit;
+	gdouble distance;
+	gint index;
+
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+	g_return_val_if_fail(eye != NULL && direction != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* --- the sight along the ray, not behind a wall --- */
+	if (self->state != LF_SPIRIT_STATE_GHOST) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "You are no ghost.");
+		return FALSE;
+	}
+	sights = lf_spirit_get_sights(self);
+	index = lf_spirit_sight_pick(sights, eye, direction, LF_SPIRIT_ACTIVATE_REACH, &distance);
+	collision = world_of(self) != NULL ? lf_world_get_collision(world_of(self)) : NULL;
+	if (index >= 0 && collision != NULL && distance > 0.0 &&
+	    lf_collision_world_raycast(collision, eye, direction, (gfloat)distance, &hit) &&
+	    (gdouble)hit.distance < distance - 0.05)
+		index = -1;
+	if (index < 0) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "Nothing of the dead is there.");
+		return FALSE;
+	}
+	sight = (const LfSpiritSight *)g_ptr_array_index(sights, index);
+	if (out_kind != NULL)
+		*out_kind = sight->kind;
+
+	switch (sight->kind) {
+	case LF_SPIRIT_SIGHT_CORPSE:
+		return lf_spirit_resurrect_at_corpse(self, error);
+	case LF_SPIRIT_SIGHT_STONE:
+		if (!sight->home)
+			home_at_stone(self, sight);
+		return lf_spirit_resurrect_at_healer(self, error);
+	case LF_SPIRIT_SIGHT_HEALER:
+	default:
+		/* the first word is the healer's question, the second the answer */
+		if (self->healer_asked > 0.0)
+			return lf_spirit_resurrect_at_healer(self, error);
+		self->healer_asked = LF_SPIRIT_HEALER_ASK_SECONDS;
+		post(self, "The spirit healer: \"It is not yet your time.  I can return you to life here, but your "
+		           "gear will wear and the sickness of the grave will follow you a while.  Or run back to "
+		           "your body.  Speak to me again to return.\"");
+		emit_changed(self);
+		return TRUE;
+	}
+}
+
+gboolean
+lf_spirit_holds_space(
+	LfSession   *session,
+	const gchar *space_key
+){
+	LfSpirit *self;
+
+	if (session == NULL || space_key == NULL)
+		return FALSE;
+	self = lf_spirit_get_for_session(session);
+	return self != NULL && self->state != LF_SPIRIT_STATE_ALIVE && self->corpse != NULL &&
+	       g_strcmp0(self->corpse->space, space_key) == 0;
+}
+
+gboolean
+lf_spirit_enter_corpse_space(
+	LfSpirit  *self,
+	GError   **error
+){
+	g_autoptr(LfSpiritPlace) corpse = NULL;
+	g_autofree gchar *message = NULL;
+
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (self->state != LF_SPIRIT_STATE_GHOST || self->corpse == NULL) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You are no ghost.");
+		return FALSE;
+	}
+	/* a copy: the transition's hooks may touch the corpse */
+	corpse = lf_spirit_place_copy(self->corpse);
+	if (!enter_place(self, corpse, FALSE, error))
+		return FALSE;
+	if (space_is_instance(corpse->space)) {
+		message = g_strdup("You pass back into the place where your body lies.");
+		post(self, message);
+	}
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_spirit_ghost_door(
+	LfSpirit       *self,
+	LfSceneObject  *door,
+	gboolean       *out_handled,
+	GError        **error
+){
+	LfWorld *world;
+	gint map_x;
+	gint map_y;
+
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+	g_return_val_if_fail(out_handled != NULL, FALSE);
+
+	*out_handled = FALSE;
+	world = world_of(self);
+	if (self->state != LF_SPIRIT_STATE_GHOST || self->corpse == NULL || world == NULL ||
+	    !LF_IS_SCENE_OBJECT(door) || !space_is_instance(self->corpse->space) ||
+	    lf_world_get_space(world) != LF_SPACE_EXTERIOR ||
+	    lf_scene_object_get_kind(door) != LF_SCENE_OBJECT_KIND_STATIC_DOOR ||
+	    lf_scene_object_get_building(door) != NULL)
+		return TRUE;
+	map_x = -1;
+	map_y = -1;
+	lf_world_get_map_pixel(world, &map_x, &map_y);
+	if (map_x != self->corpse->map_x || map_y != self->corpse->map_y)
+		return TRUE;
+
+	/* --- the dungeon's door of the instance that holds the corpse --- */
+	*out_handled = TRUE;
+	return lf_spirit_enter_corpse_space(self, error);
 }
 
 /* =========================================================================
@@ -1128,14 +1721,9 @@ release_to_stone(
 	space = lf_world_get_space_key(world);
 	player_feet(self, from);
 
-	/* --- a dungeon entered before the option was on has no stones: its
-	 * arrival is the entrance stone --- */
-	if (stone_count_of(self, space) == 0) {
-		LfArrivalPoint arrival;
-
-		if (lf_world_get_arrival(world, &arrival))
-			push_stone(self, space, "Entrance stone", arrival.position, TRUE);
-	}
+	/* --- a dungeon entered before the option was on: its entrance
+	 * stone is lit now, at its door (the markers), lazily --- */
+	light_entrance(self);
 	positions = stone_positions(self, space, &count);
 	if (count == 0) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "There is no resurrection stone here.");
@@ -1423,6 +2011,8 @@ resurrect(
 	self->offer_left = 0.0;
 	self->near_corpse = FALSE;
 	self->near_home = FALSE;
+	g_clear_pointer(&self->healer_spot, lf_spirit_place_free);
+	self->healer_asked = 0.0;
 	if (how == LF_SPIRIT_HOW_HEALER && debuff_seconds > 0)
 		message = g_strdup("The healer's hands raise you, and the sickness of the grave clings to you.");
 	else
@@ -1455,7 +2045,7 @@ lf_spirit_resurrect_at_corpse(
 
 	/* --- a corpse behind a door: the ghost is taken to it --- */
 	corpse = lf_spirit_place_copy(self->corpse);
-	if (!place_engine(self, corpse, here) && !enter_place(self, corpse, error))
+	if (!place_engine(self, corpse, here) && !enter_place(self, corpse, TRUE, error))
 		return FALSE;
 	return resurrect(self, LF_SPIRIT_HOW_CORPSE, error);
 }
@@ -1524,6 +2114,9 @@ lf_spirit_describe(LfSpirit *self)
 		return g_strdup_printf("Ghost: %s.  %s offers resurrection: accept.", where, self->offer_from);
 	if (lf_spirit_can_resurrect_at_corpse(self))
 		return g_strdup_printf("Ghost: %s.  Resurrect at your corpse.", where);
+	if (self->healer_asked > 0.0 && lf_spirit_can_resurrect_at_healer(self))
+		return g_strdup_printf("Ghost: %s.  The spirit healer asks: return to life here (sickness and wear)?",
+		                       where);
 	if (lf_spirit_can_resurrect_at_healer(self))
 		return g_strdup_printf("Ghost: %s.  Resurrect at %s (sickness and wear).", where,
 		                       self->home_name != NULL ? self->home_name : "the healer");
@@ -1624,6 +2217,13 @@ on_post_update(
 			post(self, "The offer of resurrection lapses.");
 			emit_changed(self);
 		}
+	}
+
+	/* --- the healer's question runs out --- */
+	if (self->healer_asked > 0.0) {
+		self->healer_asked = MAX(self->healer_asked - delta, 0.0);
+		if (self->healer_asked <= 0.0)
+			emit_changed(self);
 	}
 
 	/* --- a walk lights stones --- */
@@ -1903,6 +2503,8 @@ lf_spirit_restore_state(
 	self->stones = (GPtrArray *)g_steal_pointer(&stones);
 	self->near_corpse = FALSE;
 	self->near_home = FALSE;
+	g_clear_pointer(&self->healer_spot, lf_spirit_place_free);
+	self->healer_asked = 0.0;
 	return TRUE;
 }
 
@@ -1969,6 +2571,13 @@ lf_spirit_attach(LfSession *session)
 		self->hook_ids[HOOK_LOAD] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, owner,
 			on_load, self, NULL, 0);
 	}
+	if (lf_session_get_config(session) != NULL) {
+		self->config = (LfConfig *)g_object_ref(lf_session_get_config(session));
+		self->config_ids[0] = g_signal_connect(self->config, "notify::death-mode",
+		                                       G_CALLBACK(on_mode_notify), self);
+		self->config_ids[1] = g_signal_connect(self->config, "notify::activities-permadeath",
+		                                       G_CALLBACK(on_mode_notify), self);
+	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
 		lf_save_game_register_section(save, LF_SPIRIT_SAVE_SECTION, LF_SAVE_VERSION_SPIRIT,
@@ -1990,4 +2599,26 @@ lf_spirit_get_session(LfSpirit *self)
 	g_return_val_if_fail(LF_IS_SPIRIT(self), NULL);
 
 	return self->session;
+}
+
+gpointer
+lf_spirit_get_view_private(LfSpirit *self)
+{
+	g_return_val_if_fail(LF_IS_SPIRIT(self), NULL);
+
+	return self->view;
+}
+
+void
+lf_spirit_set_view_private(
+	LfSpirit       *self,
+	gpointer        view,
+	GDestroyNotify  view_free
+){
+	g_return_if_fail(LF_IS_SPIRIT(self));
+
+	if (self->view != NULL && self->view_free != NULL)
+		self->view_free(self->view);
+	self->view = view;
+	self->view_free = view_free;
 }

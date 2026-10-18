@@ -1024,6 +1024,26 @@ test_death_screen_spirit(
 	g_assert_cmpint(lf_spirit_get_state(spirit), ==, LF_SPIRIT_STATE_GHOST);
 	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
 	g_assert_false(lf_session_is_player_dead(t->session));
+
+	/* a release from elsewhere (a script, a mod) takes the screen with it */
+	{
+		g_autoptr(GError) error = NULL;
+
+		/* the ghost stands at its stone: it rises there */
+		g_assert_true(lf_spirit_resurrect_at_healer(spirit, &error));
+		g_assert_no_error(error);
+	}
+	g_assert_cmpint(lf_spirit_get_state(spirit), ==, LF_SPIRIT_STATE_ALIVE);
+	lf_entity_die(LF_ENTITY(player_of(t)), NULL);
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_true(lf_spirit_release(spirit, &error));
+		g_assert_no_error(error);
+	}
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
 }
 
 /* ------------------------------------------------------------------ */

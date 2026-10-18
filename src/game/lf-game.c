@@ -584,6 +584,9 @@ shutdown_m3(LfGame *game)
 		lf_loot_system_release_gpu(lf_session_get_loot(game->session));
 	if (lf_steeds_get_for_session(game->session) != NULL)
 		lf_steeds_release_gpu(lf_steeds_get_for_session(game->session));
+	/* M21 (U21.6) */
+	if (lf_spirit_get_for_session(game->session) != NULL)
+		lf_spirit_release_gpu(lf_spirit_get_for_session(game->session));
 	/* M14 (U14.6): off the device before it closes */
 	if (lf_better_ambience_get_for_session(game->session) != NULL)
 		lf_better_ambience_detach_mix(lf_better_ambience_get_for_session(game->session));

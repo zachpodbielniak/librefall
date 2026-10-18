@@ -1667,10 +1667,13 @@ The WoW style death (=death.mode spirit=, never with =activities.permadeath=): t
 | =release()= | =true= when the dead player released the spirit (a ghost now, at its healer or stone) |
 | =resurrect()=, =resurrect_corpse()=, =resurrect_healer()=, =accept()= | =true= when the player lives again: the one action (an offer, else the corpse, else the healer), at the corpse (within =death.spirit-corpse-radius=), at the healer or stone (within 12 m; the sickness and the durability loss), by the standing offer |
 | =can_corpse()=, =can_healer()= | the ghost may rise there now |
-| =corpse()=, =direction()=, =home()= | ="space\tmap_x\tmap_y\tx\ty\tz\tkiller"=; ="bearing\tdistance\telsewhere"= (degrees clockwise from north, metres); ="name\tstone\tmap_x\tmap_y"= of the ghost's healer or stone; each =nil= without one |
+| =corpse()=, =direction()=, =home()= | ="space\tmap_x\tmap_y\tx\ty\tz\tkiller"=; ="bearing\tdistance\telsewhere"= (a compass bearing: degrees clockwise from north, so the look's yaw towards the corpse is =180 - bearing=; metres); ="name\tstone\tmap_x\tmap_y"= of the ghost's healer or stone; each =nil= without one |
 | =offer(from [, seconds])=, =offer_state()=, =decline()= | =true= (the dead or the ghost is offered a resurrection; seconds 0 for no limit, left out for =death.spirit-offer-seconds=); ="from\tseconds"= or =nil=; =true= when one stood |
 | =add_stone([name])=, =stones([space])= | =true= (a stone lit where the player stands, in a dungeon); ="space\tx\ty\tz\tname\tentrance"= lines of the space's stones |
-| =healers([region])= | ="region\tlocation\tmap_x\tmap_y\tkind\tname"= lines of the spirit healers (=temple=, =graveyard=, =shrine=) |
+| =healers([region])= | ="region\tlocation\tmap_x\tmap_y\tkind\tname"= lines of the spirit healers (=temple=, =graveyard=, =town=, =wayside=) |
+| =sights()= | ="kind\tx\ty\tz\tname\thome"= lines of what the dead see in the active space (=corpse=, =healer=, =stone=; engine coordinates of the feet; =home= =true= for the ghost's own healer or stone) |
+| =asking()= | the spirit healer's question stands (the ghost spoke to it; =lf.player.activate()= at it again answers) |
+| =enter()= | =true= when the ghost went into the space its corpse lies in (a building, a dungeon, the delve run that holds it), standing at its arrival |
 | =describe()= | the HUD banner's line, =nil= for a player that is no ghost |
 
 ** Script files: lf_mod_host_load_script_file()

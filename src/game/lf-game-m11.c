@@ -70,6 +70,9 @@ lf_game_draw_world_m11(
 	/* U11.5: the sprays of blood, dust and sparks */
 	if (lf_combat_feel_get_for_session(game->session) != NULL)
 		lf_combat_feel_draw(lf_combat_feel_get_for_session(game->session), eye);
+	/* M21 (U21.6): the spirit healer, the resurrection stones, the corpse */
+	if (lf_spirit_get_for_session(game->session) != NULL && lf_session_get_assets(game->session) != NULL)
+		lf_spirit_draw(lf_spirit_get_for_session(game->session), lf_session_get_assets(game->session), eye);
 	tiers = FALSE;
 	beams = FALSE;
 	g_object_get(game->config, "loot-tiers", &tiers, "loot-beams", &beams, NULL);

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall combat m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T16:00:00-04:00
+#+updated: 2026-10-18T20:00:00-04:00
 #+version: 0.1.0
 
 * The flow
@@ -31,7 +31,7 @@ Enemies hit the player through =lf_entity_damage()= at their billboard's attack 
 
 * WoW style death: release, ghost, spirit healers (M21, U21.6)
 
-=death.mode spirit= replaces the death screen's trip to the title with a WoW style death.  It is =LfSpirit= ([[file:../../src/spirit/lf-spirit.h][src/spirit/lf-spirit.h]], attached by the session; the pure rules are in [[file:../../src/spirit/lf-spirit-rules.h][lf-spirit-rules.h]]).  The default, =death.mode classic=, is Daggerfall's death screen and load, untouched.  =death.mode respawn= (M11, [[file:feel.org][feel.org]]) is its own mode and is untouched too.
+=death.mode spirit= replaces the death screen's trip to the title with a WoW style death.  It is =LfSpirit= ([[file:../../src/spirit/lf-spirit.h][src/spirit/lf-spirit.h]], attached by the session; the pure rules are in [[file:../../src/spirit/lf-spirit-rules.h][lf-spirit-rules.h]], the drawing in =src/spirit/lf-spirit-draw.c=).  The default, =death.mode classic=, is Daggerfall's death screen and load, untouched.  =death.mode respawn= (M11, [[file:feel.org][feel.org]]) is its own mode and is untouched too.
 
 ** Never in a hardcore game
 
@@ -47,7 +47,7 @@ Enemies hit the player through =lf_entity_damage()= at their billboard's attack 
 
 ** The prompt
 
-The death screen (after its fade and art, 3 s) shows =Release spirit=; a click anywhere on it, the Pause key, the button, or =lf.spirit.release()= releases.  When someone offers a resurrection (=lf_spirit_offer_resurrection()=, =lf.spirit.offer()=, a mod) it also shows =Accept resurrection (<who>, <seconds> s)=.  An offer runs out after =death.spirit-offer-seconds= (60; 0 for never; a call may give its own) and may be declined; accepting it resurrects the dead player at the corpse and a ghost where it stands (=how= =offer=, see the penalties below).
+The death screen (after its fade and art, 3 s) shows =Release spirit=; a click anywhere on it, the Pause key, the button, or =lf.spirit.release()= releases.  When someone offers a resurrection (=lf_spirit_offer_resurrection()=, =lf.spirit.offer()=, a mod) it also shows =Accept resurrection (<who>, <seconds> s)=.  An offer runs out after =death.spirit-offer-seconds= (60; 0 for never; a call may give its own) and may be declined; accepting it resurrects the dead player at the corpse and a ghost where it stands (=how= =offer=, see the penalties below).  The screen closes itself when the spirit leaves the prompt any other way (a script's or a mod's release, an accepted offer).
 
 ** Release: where the ghost stands
 
@@ -55,31 +55,59 @@ The corpse stays where the player died.  =lf_spirit_release()= first emits =spir
 
 *** Outdoors, in towns, in buildings: the spirit healer
 
-Healers are placed from the map's own locations (=lf_spirit_healers_collect()=), deterministically, in region and location order:
+WoW puts a graveyard by every town and along the roads; the healers are placed the same way from the map's own locations (=lf_spirit_healers_collect()=, the passes in =lf_spirit_healers_place()=), deterministically, over the regions and their locations in file order:
 
-- every location whose type is a *temple* or a *graveyard* holds a healer;
-- a region that has neither gets one *shrine*: its first city, else its first hamlet, else its first village, else its first location;
-- a region without locations has none.
+1. every *temple* and every *graveyard* location holds a healer;
+2. every city, then every hamlet, then every village (the larger settlement first, so a cluster's healer stands in its largest town) farther than =LF_SPIRIT_TOWN_REACH= (2 map pixels, 1.6 km) from every healer placed so far gets one of its own (kind =town=);
+3. every other location (a dungeon, a farm, a tavern, a coven) farther than =LF_SPIRIT_WILD_REACH= (3 map pixels, 2.5 km) from every healer gets a *wayside* one (kind =wayside=).
 
-The same maps always give the same healers in the same order (=lf.spirit.healers()= lists them).  The closest one is chosen *by travel distance* from the corpse's map pixel (the pixel of the location a building or dungeon belongs to): with the road network (=lf_world_get_roads()=) the six healers nearest by straight line are routed with =lf_road_network_find_route()= (roads and tracks cheap, open ground dear, water never crossed) and the cheapest route wins; a healer no route reaches is passed over.  *Fallback* (documented): without a road network, or when no candidate has a route, the straight-line map pixel distance decides.  Ties go to the earlier healer.  A world without maps puts the ghost at the arrival of the space it died in.  =spirit-healer= (a transform) lets mods choose another graveyard (=map-x=, =map-y=, =name=) or refuse.  The ghost then stands at that location's arrival point; that spot is its *home*.
+So every settlement has a healer within 1.6 km and every place one within 2.5 km, by construction.  A coverage bitmap of the 1000 x 500 map pixels per reach makes each check one lookup.  On the real map (=tests/arena2/test-arena2-spirit.c=, which measures every region and asserts the bounds) this gives 9707 healers: 1043 temples, 774 graveyards, 3157 towns and 4733 wayside ones; the 3444 settlements lie at most 2.00 px (1638 m) from their nearest healer, median 0 (most have their own), and the 15251 locations at most 3.00 px (2458 m), median 0.  The opening's corpse (outside Privateer's Hold) now has its healer at Gothway Garden, 1 km off (the first pass's nearest was 3.7 km).
+
+The closest one is chosen *by travel distance* from the corpse's map pixel (the pixel of the location a building or dungeon belongs to): with the road network (=lf_world_get_roads()=) the six healers nearest by straight line (found in one pass over the thousands) are routed with =lf_road_network_find_route()= (roads and tracks cheap, open ground dear, water never crossed) and the cheapest route wins; a healer no route reaches is passed over.  *Fallback* (documented): without a road network, or when no candidate has a route, the straight-line map pixel distance decides.  Ties go to the earlier healer.  A world without maps puts the ghost at the arrival of the space it died in.  =spirit-healer= (a transform) lets mods choose another graveyard (=map-x=, =map-y=, =name=) or refuse.  The ghost then stands at that location's arrival point; that spot is its *home*.
 
 *** Dungeons, delves and instances: the resurrection stone
 
 A dungeon (a delve's or an instance's layout too) has *resurrection stones*:
 
-- the *entrance stone*, lit where the space was entered (the =space-changed= hook);
+- the *entrance stone*, lit at the dungeon's door: the space's enter marker (the exit door's side, where a walk in arrives), else its start marker, on the ground below it, else the arrival.  It is lit when the space is entered (=space-changed=), the moment =death.mode= becomes spirit (or =activities.permadeath= is turned off) while the player stands in a dungeon, and lazily at a release in a dungeon that has none (a dungeon entered before the mode, a state without stones).  So a dungeon entered before the mode was switched still gets its stone at its door, not where the player happened to arrive;
 - *checkpoint stones*, lit by walking: every second the player is alive in a dungeon with the mode on, if no stone of that space is within 60 m (straight line), one is lit at the player's feet ("A resurrection stone answers your passing"), up to 48 per space; =lf.spirit.add_stone()= and mods light more.
 
-The ghost is put at the stone with the *shortest walking path* from the corpse, never the straight-line closest: =lf_spirit_stone_choose()= asks the space's navigator (=ai.navigation=: the grid or the navigation mesh, =lf_navigator_ensure_for_world()=) for the path and measures it (=lf_spirit_navigator_path_length()=; on a mesh =lrg_nav_poly_mesh_find_path()=, the funnel-straightened path's length).  A stone behind a wall is as far as the way round.  Stones no path reaches are passed over; if none is reachable the straight-line nearest is the fallback.  =tests/test-spirit.c= bakes a U shaped mesh whose straight-line nearest stone (14 m across the void) is 70 m away by path and checks the nearer-by-path stone wins.  The stones of a classic dungeon are kept with the save; the stones of an instance (a delve) are forgotten when it is left (it is rebuilt every run).  =spirit-healer= with =kind= =stone= lets mods choose another stone.
+The ghost is put at the stone with the *shortest walking path* from the corpse, never the straight-line closest: =lf_spirit_stone_choose()= asks the space's navigator (=ai.navigation=: the grid or the navigation mesh, =lf_navigator_ensure_for_world()=) for the path and measures it (=lf_spirit_navigator_path_length()=; on a mesh =lrg_nav_poly_mesh_find_path()=, the funnel-straightened path's length).  A stone behind a wall is as far as the way round.  Stones no path reaches are passed over; if none is reachable the straight-line nearest is the fallback.  =tests/test-spirit.c= bakes a U shaped mesh whose straight-line nearest stone (14 m across the void) is 70 m away by path and checks the nearer-by-path stone wins.  The stones of a classic dungeon are kept with the save; the stones of an instance (a delve) are forgotten when it is left (it is rebuilt every run), except the instance the corpse lies in.  =spirit-healer= with =kind= =stone= lets mods choose another stone.
+
+** What the dead see
+
+The WoW style death is drawn, not only pointed to (=lf_spirit_get_sights()= lists the visible things of the active space in engine coordinates; =lf_spirit_draw()= draws them in the 3D pass, after the combat sprays; =lf_spirit_release_gpu()= at shutdown).  The art is the player's own data, picked and processed at run time; nothing is committed:
+
+| Sight | Seen by | Where | Look |
+|-------+---------+-------+------|
+| the *corpse* | the dead and the ghost | where the player fell (in its space) | =TEXTURE.380= record 1, the fallen body Daggerfall leaves of a slain human (=LF_SPIRIT_CORPSE_ARCHIVE=); for the ghost a pale column of light over it (=LrgBeacon=, 150 m tall), seen from afar |
+| the *spirit healer* | *the ghost only* | =LF_SPIRIT_HEALER_DISTANCE= (4 m) in front of the place the release put the ghost, facing the way the arrival faces; a wall nearer takes it 0.8 m short of the wall (at least 1.2 m); on the ground (the collision probe) | =TEXTURE.181= record 2, the temple's robed elder with his staff, made a pale, luminous spirit of the same shape (=lf_spirit_ghostly_pixels()=: each visible pixel's lightness, lifted, as a blue-white glow), emissive, 1.15 times its size, with a column of light |
+| a *resurrection stone* | everyone while the mode is spirit | each stone of the space | =TEXTURE.212= record 18, the outdoor standing stone, with half the spirit's glow mixed in (=lf_spirit_ghostly_pixels()= at 0.45), emissive, 1.8 times its size; the ghost's own stone brighter |
+
+*Only the ghost sees the healer* (the documented choice): in WoW the spirit healer is visible only to the dead, which also keeps the towns' graveyards from filling with figures the living cannot use.  The corpse is seen by the dead player too (it lies there from the death on); the stones are part of the dungeon for everyone, so a living player sees where the next death would send it.
+
+** Touching them: the healer, the stones, the corpse
+
+A ghost's activation (=lf_session_activate()=) asks the spirit first (=lf_spirit_activate()=): the ray meets a sight (=lf_spirit_sight_pick()=: an upright cylinder over each, a figure 2.2 m tall and 0.7 m about, a stone 1.8 m and 0.7 m, a corpse 0.9 m and 1.0 m; within =LF_SPIRIT_ACTIVATE_REACH=, 5 m to its near side, so the healer can be spoken to from the arrival; an eye standing inside a cylinder, as on its own stone, does not meet it; not behind a wall):
+
+- *the spirit healer*: speaking to it first asks its question (a message: "It is not yet your time.  I can return you to life here, but your gear will wear and the sickness of the grave will follow you a while.  Or run back to your body.  Speak to me again to return."; the banner says the healer asks; the question stands =LF_SPIRIT_HEALER_ASK_SECONDS=, 15 s, =lf_spirit_is_healer_asking()=).  Speaking again within it (or the =spirit= action, or the banner's button) is the answer: the resurrection at the healer with its price;
+- *a resurrection stone* (any stone of the space, not only the one the release chose; it becomes the ghost's home): the resurrection there, with the healer's price;
+- *the corpse*: the resurrection at the corpse.
+
+The result is =consumed=.  Otherwise a ghost *passes doorways*: a static door (a building's door, a dungeon's entrance outside, the exit inside) and an action door work as for the living (WoW's ghosts take zone lines and instance portals, and a ghost has to run back through the dungeon it died in); containers, people, levers and the rest are refused ("A ghost touches nothing").
 
 ** The ghost
 
 - *Marks*: the player entity is revived at full health under god mode (nothing hurts it), has no weapon readied, and carries the mark =lf_spirit_entity_is_ghost()= reads.  The save restores them on load.
-- *Run*: the Speed attribute the motor gets is raised by 40 (capped at 100); a ghost never tires.
-- *Cannot interact or fight*: no weapon can be readied or swung (=LfMelee=), no spell cast and no item used (=lf_player_actions_*=), nothing activated (=lf_session_activate()=: doors, containers, people), no rest and no fast travel.
+- *Run*: WoW's ghost runs half again as fast.  While the player is a ghost the spirit connects =formula-move-speed= (the motor's speed of every step: walk, run, sneak, swim) and multiplies it by =LF_SPIRIT_GHOST_SPEED_MULTIPLIER= (1.5, =lf_spirit_ghost_speed()=); the handler goes at the resurrection.  So a fast character's ghost is faster too (the first pass raised the Speed attribute by 40, capped at 100, which gave a fast character nothing).  On the real map the play script's ghost ran 975 m (straight line) back to its body in 121 s, at least 8 m/s.  A ghost never tires.
+- *Cannot interact or fight*: no weapon can be readied or swung (=LfMelee=), no spell cast and no item used (=lf_player_actions_*=), nothing activated but the sights and doorways above, no rest and no fast travel.
 - *Foes ignore it*: the enemy AI's illusion check (=blocked_by_illusion=) always blocks a ghost, even for foes that see through invisibility, so it is not seen, heard or followed.
-- *Grey*: =lf_spirit_apply_look()= layers the ghost's grade (saturation x0.08, a stop darker, cooler, flatter) on the player's own M14 colour options in =current_grade()= every frame (=lf_spirit_apply_ghost_look()=).
-- *The corpse direction indicator*: the corpse is marked by a map pin named "Your corpse" that takes the compass mark of the chosen pin (the pin the player had chosen comes back at the resurrection) and shows on the travel map and the automaps; a HUD banner at the top shows =Ghost: Your corpse lies 120 m NE= (=lf_spirit_get_corpse_direction()=, =lf_spirit_describe()=).  A corpse inside a building or dungeon the ghost is not in is reached through its door: the direction leads to the location's start outside, and "behind a door" is said.
+- *Grey*: =lf_spirit_apply_look()= layers the ghost's grade (saturation x0.08, a stop darker, cooler, flatter) on the player's own M14 colour options in =current_grade()= every frame (=lf_spirit_apply_ghost_look()=).  =tests/window/m21-death.lua= shoots it.
+- *The corpse direction indicator*: the corpse is marked by a map pin named "Your corpse" that takes the compass mark of the chosen pin (the pin the player had chosen comes back at the resurrection) and shows on the travel map and the automaps; a HUD banner low over the view (above the vitals and the compass, clear of the message lines) shows =Ghost: Your corpse lies 120 m NE= (=lf_spirit_get_corpse_direction()=: a compass bearing, 0 north, clockwise; the look's yaw towards it is 180 minus it; =lf_spirit_describe()=).  A corpse inside a building or dungeon the ghost is not in is reached through its door: the direction leads to the location's start outside, and "behind a door" is said.
+
+** Running back into an instance
+
+WoW lets the ghost run back into the instance it died in.  Offline, the instances are delves (=LfDelves=, [[file:../delves/delves.org][delves/delves.org]]): while the corpse lies in the run's instance (=lf_spirit_holds_space()=), a ghost that walks out keeps the run (and the instance's stones); the dungeon's door outside then leads into the run's instance again, at its entrance, as it was left (=lf_spirit_ghost_door()=, =lf_spirit_enter_corpse_space()=, =lf_delves_reenter()=), and the ghost runs to its body inside.  Rising at the corpse from just outside the door (=lf_spirit_resurrect_at_corpse()= within the radius of the location's start) enters the instance the same way and stands the player at the corpse.  When the ghost rises outside (an offer, a healer), the run ends on the next update as if the player had just left it.  An instance nothing offline keeps (a run that ended, M19's online instances) cannot be entered again: =LF_ERROR_NOT_ALLOWED= ("That place is gone"), and the ghost resurrects at its healer instead.  A classic dungeon or a building needs nothing of this: its door is the way in.
 
 ** Resurrection
 
@@ -87,8 +115,8 @@ All of them leave the player alive at =death.respawn-health= percent (default 50
 
 | How | When | Cost |
 |-----+------+------|
-| =corpse= | the ghost is within =death.spirit-corpse-radius= metres (30) of the corpse (a corpse behind a door: of the door; the ghost is then taken to the corpse inside) | none |
-| =healer= | the ghost is within 12 m of its healer or stone | the *resurrection sickness* and the *durability loss* |
+| =corpse= | the ghost is within =death.spirit-corpse-radius= metres (30) of the corpse (a corpse behind a door: of the door; the ghost is then taken to the corpse inside), or activates the corpse | none |
+| =healer= | the ghost is within 12 m of its healer or stone (the =spirit= action, the banner's button, =lf.spirit.resurrect_healer()=), answers the spirit healer's question, or touches a resurrection stone | the *resurrection sickness* and the *durability loss* |
 | =offer= | a standing offer is accepted | none |
 
 The *sickness* is the timed attribute penalty of the respawn mode (=death.debuff-seconds= 300, =death.debuff-attributes= 10, through =lf_combat_feel_start_debuff()=: it follows its clock, survives magic rounds and is saved in the "combat" section).  The *durability loss* (=death.durability-loss=, 10 percent of every worn piece's maximum condition, at least 1, never breaking a piece; =lf_combat_feel_wear_worn()=) is WoW's death durability loss: *optional*, set the option to 0 to turn it off.  There is no gold loss.
@@ -97,20 +125,20 @@ The HUD banner offers a button and the =spirit= input action (unbound by default
 
 ** Save
 
-Section =spirit=, version 1 (new in M21: no existing section changed, so there is no conversion step; a save without it loads as alive, which =tests/test-spirit.c= and the old-layout fixtures under tests/fixtures/saves/ both exercise).  The state is an =a{sv}=: ="state"= (nick), ="killer"=, ="corpse"= and ="home"= (each =(siiiiidddd)=: space key, map x, map y, block x, block y, record, x, y, z, yaw), ="home-name"=, ="home-stone"=, ="pin"= and ="prior-chosen"= (the pin ids), ="offer-from"=, ="offer-left"=, ="stones"= (=a(sdddsb)=).  A broken state is refused (=LF_ERROR_INVALID_DATA=, nothing changed) and the section skipped on a load: it costs the death state, never the character.  A dead player cannot be saved (the save refuses), so a save holds alive or ghost states.
+Section =spirit=, version 1 (new in M21: no existing section changed, so there is no conversion step; a save without it loads as alive, which =tests/test-spirit.c= and the old-layout fixtures under tests/fixtures/saves/ both exercise).  The state is an =a{sv}=: ="state"= (nick), ="killer"=, ="corpse"= and ="home"= (each =(siiiiidddd)=: space key, map x, map y, block x, block y, record, x, y, z, yaw), ="home-name"=, ="home-stone"=, ="pin"= and ="prior-chosen"= (the pin ids), ="offer-from"=, ="offer-left"=, ="stones"= (=a(sdddsb)=).  The healer's spot and its question are not saved: the spot is worked out again from the home, the question asked again.  A broken state is refused (=LF_ERROR_INVALID_DATA=, nothing changed) and the section skipped on a load: it costs the death state, never the character.  A dead player cannot be saved (the save refuses), so a save holds alive or ghost states.
 
 ** Hooks and scripts
 
-Three new hook points ([[file:../hooks/reference.org][hooks/reference.org]]): =spirit-release= (on release), =spirit-healer= (choose the graveyard or stone), =spirit-resurrect= (the penalties).  /On death/ is the existing =player-died=.  Signals: =LfSpirit::released=, =::resurrected=, =::changed=.  Scripts: [[file:../mods/scripting-api.org][lf.spirit]].
+Three hook points ([[file:../hooks/reference.org][hooks/reference.org]]): =spirit-release= (on release), =spirit-healer= (choose the graveyard or stone), =spirit-resurrect= (the penalties).  /On death/ is the existing =player-died=; the ghost's run uses the existing =formula-move-speed=.  Signals: =LfSpirit::released=, =::resurrected=, =::changed=.  Scripts: [[file:../mods/scripting-api.org][lf.spirit]] (=sights()=, =asking()=, =enter()= list, ask and use the above).
 
 ** Online seam (M17)
 
-M17's online death (signed receipts, the server's authority over a character's state) is not changed by this: =death.mode spirit= is a client side presentation of the same death.  Nothing here writes the character's gold, items or stats except the durability loss and the timed sickness, which a server would have to apply itself.  For an online death a server would need to: (1) learn the death through its own =player-died= receipt (killer and place, as today); (2) decide the release itself and answer with the spirit healer or stone (the closest-by-path choice needs the instance's navigation mesh, which the instance server has), as a signed "release" receipt carrying the place; (3) own the corpse position and the resurrection grant (corpse radius, healer proximity, offers from other players' casts as signed offers); (4) apply the sickness timer and the durability loss as signed state changes; and (5) refuse every action of a ghost the client would also refuse (it accepts no attack, spell, use or activation from a ghost).  M19's instances and raids reuse the stone rule (their entrance and boss stones through =lf_spirit_add_stone()=) when they are wired; offline dungeons and delves work now.
+M17's online death (signed receipts, the server's authority over a character's state) is not changed by this: =death.mode spirit= is a client side presentation of the same death.  Nothing here writes the character's gold, items or stats except the durability loss and the timed sickness, which a server would have to apply itself.  For an online death a server would need to: (1) learn the death through its own =player-died= receipt (killer and place, as today); (2) decide the release itself and answer with the spirit healer or stone (the closest-by-path choice needs the instance's navigation mesh, which the instance server has), as a signed "release" receipt carrying the place; (3) own the corpse position and the resurrection grant (corpse radius, healer proximity, offers from other players' casts as signed offers); (4) apply the sickness timer and the durability loss as signed state changes; and (5) refuse every action of a ghost the client would also refuse (it accepts no attack, spell, use or activation from a ghost but the sights and doorways).
+
+*What M19 needs for online instances and raids*: the instance server keeps the instance while a member's corpse lies in it (the =lf_spirit_holds_space()= rule, server side), lets the ghost's client enter it again through the portal (the role =lf_delves_reenter()= plays offline: a server message that re-joins the member to the running instance at its entrance), lights its entrance and boss stones (=lf_spirit_add_stone()= on the client once the server names them, or a server-sent stone list), and decides the release's stone with the instance's navigation mesh.  Until then a corpse in an online instance is out of reach once its ghost has left: the ghost rises at its healer.
 
 ** Left
 
-- Spirit healers are places, not people: there is no healer NPC to talk to, no "interact with the healer" and no visible tombstone or corpse model at the death spot, only the map pin, the compass mark and the HUD banner (a corpse model and a healer figure need art and billboards).
-- The healers' placement is derived from the map's temple and graveyard locations; in the real data a region's temples may all be standalone locations far from towns (the shrine rule fills only empty regions).  Checking the real distribution is a =test-arena2= job.
-- Resurrection stones are points, not drawn objects.
-- A corpse in an instance (a delve) cannot be entered again once the instance is left: the ghost resurrects at its healer instead.
-- Death in a space with no navigator (the exterior has none) uses roads only; death at sea is an outdoor one.
+- The healer and the stones are drawn as billboards of the player's data (no 3D model, no animation: the healer's figure is its first frame); a mod can replace the textures as any flat's.
+- Outdoors the run back is the player's own: there is no path finding for the ghost; the banner, the pin and the compass point the straight way (the play script steers round obstacles itself).
+- M19's online instances: see above.

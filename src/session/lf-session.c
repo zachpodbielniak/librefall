@@ -2463,6 +2463,63 @@ lf_session_teleport_player(
 }
 
 /*
+ * activate_as_ghost:
+ * M21 (U21.6).  The spirit's sights first (lf_spirit_activate()); then
+ * doors: a static door (a building's, a dungeon's entrance or exit) is
+ * passed, the door of an instance that holds the corpse leading back
+ * into it (lf_spirit_ghost_door()), and an action door opens as for the
+ * living (a ghost runs back through the dungeon it died in); everything
+ * else (containers, people, levers) is refused.
+ */
+static gboolean
+activate_as_ghost(
+	LfSession           *self,
+	const gfloat        *eye,
+	const gfloat        *direction,
+	LfActivationResult  *out_result,
+	GError             **error
+){
+	g_autoptr(GError) local = NULL;
+	LfSpirit *spirit;
+	LfSceneObject *object;
+	LfSceneObjectKind kind;
+	gboolean handled;
+
+	spirit = lf_spirit_get_for_session(self);
+	if (out_result != NULL)
+		memset(out_result, 0, sizeof(*out_result));
+	if (lf_spirit_activate(spirit, eye, direction, NULL, &local)) {
+		if (out_result != NULL) {
+			out_result->outcome = LF_ACTIVATION_OUTCOME_CONSUMED;
+			out_result->hit = TRUE;
+		}
+		return TRUE;
+	}
+	if (!g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+
+	object = lf_activation_probe(self->activation, eye, direction, NULL, NULL);
+	kind = object != NULL ? lf_scene_object_get_kind(object) : LF_SCENE_OBJECT_KIND_ACTION;
+	if (object == NULL || (kind != LF_SCENE_OBJECT_KIND_STATIC_DOOR && kind != LF_SCENE_OBJECT_KIND_DOOR)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "A ghost touches nothing.");
+		return FALSE;
+	}
+	handled = FALSE;
+	if (!lf_spirit_ghost_door(spirit, object, &handled, error))
+		return FALSE;
+	if (handled) {
+		if (out_result != NULL) {
+			out_result->outcome = LF_ACTIVATION_OUTCOME_ENTERED_BUILDING;
+			out_result->hit = TRUE;
+		}
+		return TRUE;
+	}
+	return lf_activation_activate(self->activation, eye, direction, out_result, error);
+}
+
+/*
  * lf_session_activate:
  * The look direction is LfCameraRig's forward vector:
  * (sin yaw cos pitch, sin pitch, cos yaw cos pitch).
@@ -2487,12 +2544,6 @@ lf_session_activate(
 		            "the session has no player to activate with (not made by lf_session_new)");
 		return FALSE;
 	}
-	/* M21 (U21.6): a ghost touches nothing */
-	if (lf_spirit_session_is_ghost(self)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "A ghost touches nothing.");
-		return FALSE;
-	}
-
 	yaw = (gfloat)((gdouble)self->yaw * G_PI / 180.0);
 	pitch = (gfloat)((gdouble)self->pitch * G_PI / 180.0);
 	direction[0] = sinf(yaw) * cosf(pitch);
@@ -2504,6 +2555,11 @@ lf_session_activate(
 		memcpy(eye, self->aim_origin, sizeof(self->aim_origin));
 		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
 	}
+
+	/* --- M21 (U21.6): a ghost speaks to its spirit healer, touches its
+	 * stone or its corpse, and passes doorways; it touches nothing else --- */
+	if (lf_spirit_session_is_ghost(self))
+		return activate_as_ghost(self, eye, direction, out_result, error);
 
 	/* --- M3: a container in reach, not behind the first wall, opens --- */
 	if (self->loot != NULL) {

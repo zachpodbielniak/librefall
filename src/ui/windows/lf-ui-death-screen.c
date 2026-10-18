@@ -199,6 +199,20 @@ death_on_update(
 	w = (LfUiWindows *)user_data;
 	if (!lf_ui_frame_is_visible(frame))
 		return;
+	/* M21 (U21.6): the spirit left the prompt elsewhere (a script, a mod,
+	 * the spirit action): the screen goes with it */
+	{
+		g_autoptr(LfSession) session = NULL;
+		LfSpirit *spirit;
+
+		session = lf_ui_windows_get_session(w);
+		spirit = session != NULL ? lf_spirit_get_for_session(session) : NULL;
+		if (spirit != NULL && lf_spirit_is_enabled(spirit) &&
+		    lf_spirit_get_state(spirit) != LF_SPIRIT_STATE_DEAD && !lf_session_is_player_dead(session)) {
+			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+			return;
+		}
+	}
 	if (w->death_ready) {
 		/* M21 (U21.6): the offer's clock runs while the prompt shows */
 		death_apply_prompt(w);

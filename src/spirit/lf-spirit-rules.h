@@ -42,12 +42,31 @@ G_BEGIN_DECLS
 #define LF_SPIRIT_ROAD_CANDIDATES (6)
 
 /**
- * LF_SPIRIT_GHOST_SPEED_BONUS:
+ * LF_SPIRIT_GHOST_SPEED_MULTIPLIER:
  *
- * Points the ghost's Speed attribute is raised by for the motor (the
- * walking and running speeds follow it; capped at 100).
+ * The ghost's movement speed against the living's (WoW's ghost runs half
+ * again as fast): every speed the motor works out (walk, run, sneak,
+ * swim) is multiplied by it while the player is a ghost.
  */
-#define LF_SPIRIT_GHOST_SPEED_BONUS (40)
+#define LF_SPIRIT_GHOST_SPEED_MULTIPLIER (1.5)
+
+/**
+ * LF_SPIRIT_TOWN_REACH:
+ *
+ * The farthest (straight-line map pixels, a pixel is 819.2 m) a city,
+ * hamlet or village lies from its nearest spirit healer: a settlement
+ * farther from every healer gets one of its own (lf_spirit_healers_collect()).
+ */
+#define LF_SPIRIT_TOWN_REACH (2.0)
+
+/**
+ * LF_SPIRIT_WILD_REACH:
+ *
+ * The farthest (straight-line map pixels) any other location (a
+ * dungeon, a farm, a tavern, a coven) lies from its nearest spirit
+ * healer: a wayside healer stands at a location farther from every one.
+ */
+#define LF_SPIRIT_WILD_REACH (3.0)
 
 /**
  * LF_SPIRIT_STONE_SPACING:
@@ -61,15 +80,19 @@ G_BEGIN_DECLS
  * LfSpiritSiteKind:
  * @LF_SPIRIT_SITE_TEMPLE: a temple location of the map
  * @LF_SPIRIT_SITE_GRAVEYARD: a graveyard location of the map
- * @LF_SPIRIT_SITE_SHRINE: the shrine of a region that has neither: its
- *   first city, else hamlet, else village, else first location
+ * @LF_SPIRIT_SITE_TOWN: the graveyard of a settlement (a city, hamlet or
+ *   village) farther than %LF_SPIRIT_TOWN_REACH from every other healer
+ * @LF_SPIRIT_SITE_WAYSIDE: a wayside graveyard at another location
+ *   (a dungeon, a farm, a tavern) farther than %LF_SPIRIT_WILD_REACH from
+ *   every other healer
  *
- * What a spirit healer stands at.  The nicks are saved and scripted.
+ * What a spirit healer stands at.  The nicks are scripted.
  */
 typedef enum {
 	LF_SPIRIT_SITE_TEMPLE = 0,
 	LF_SPIRIT_SITE_GRAVEYARD,
-	LF_SPIRIT_SITE_SHRINE
+	LF_SPIRIT_SITE_TOWN,
+	LF_SPIRIT_SITE_WAYSIDE
 } LfSpiritSiteKind;
 
 GType lf_spirit_site_kind_get_type(void) G_GNUC_CONST;
@@ -117,16 +140,45 @@ lf_spirit_healer_free(LfSpiritHealer *self);
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSpiritHealer, lf_spirit_healer_free)
 
 /**
+ * lf_spirit_healers_place:
+ * @locations: (array length=n): every location of the map, grouped by
+ *   region in file order
+ * @regions: (array length=n): the region index of each
+ * @n: locations
+ *
+ * The placement of lf_spirit_healers_collect() over plain summaries
+ * (the passes are described there).
+ *
+ * Returns: (transfer full) (element-type LfSpiritHealer): the healers
+ */
+GPtrArray *
+lf_spirit_healers_place(
+	const LfLocationSummary *locations,
+	const gint              *regions,
+	guint                    n
+);
+
+/**
  * lf_spirit_healers_collect:
  * @maps: the maps file
  * @error: return location for a #GError
  *
  * Places the spirit healers of the world.  Placement is data derived and
- * deterministic: in every region, in location order, each location whose
- * type is a temple or a graveyard holds a healer; a region that has none
- * gets one shrine at its first city, else its first hamlet, else its
- * first village, else its first location.  A region without locations
- * has no healer.  The same maps give the same healers in the same order.
+ * deterministic, in four passes over the regions and their locations in
+ * file order:
+ *
+ * 1. every temple and every graveyard location holds a healer;
+ * 2. every city, then every hamlet, then every village (the larger
+ *    settlement first, so a cluster's healer stands in its largest
+ *    town) farther than %LF_SPIRIT_TOWN_REACH map pixels from every
+ *    healer placed so far gets one of its own (%LF_SPIRIT_SITE_TOWN);
+ * 3. every other location farther than %LF_SPIRIT_WILD_REACH from every
+ *    healer gets a wayside one (%LF_SPIRIT_SITE_WAYSIDE).
+ *
+ * So every settlement has a healer within %LF_SPIRIT_TOWN_REACH and
+ * every location one within %LF_SPIRIT_WILD_REACH (test-arena2-spirit
+ * measures it on the real map).  A world without locations has no
+ * healer.  The same maps give the same healers in the same order.
  *
  * Returns: (transfer full) (element-type LfSpiritHealer) (nullable): the
  *   healers (an empty array for a world without locations), %NULL on a
@@ -262,13 +314,34 @@ lf_spirit_stone_choose(
 );
 
 /**
- * lf_spirit_ghost_speed_attribute:
- * @attribute: the player's Speed attribute for the motor (1 .. 100)
+ * lf_spirit_ghost_speed:
+ * @speed: a living player's movement speed (engine units a second)
  *
- * Returns: the ghost's, %LF_SPIRIT_GHOST_SPEED_BONUS higher, at most 100
+ * Returns: the ghost's: @speed times %LF_SPIRIT_GHOST_SPEED_MULTIPLIER
+ *   (0 for a negative or non-finite @speed)
  */
-gint
-lf_spirit_ghost_speed_attribute(gint attribute);
+gdouble
+lf_spirit_ghost_speed(gdouble speed);
+
+/**
+ * lf_spirit_ghostly_pixels:
+ * @rgba: (array length=n_bytes): RGBA8 pixels, rewritten in place
+ * @n_bytes: the buffer's size (4 a pixel)
+ * @amount: how far, 0 (unchanged) .. 1 (wholly the spirit's light)
+ *
+ * The spirit healer's look from a figure of the player's own data: every
+ * visible pixel becomes a pale, luminous blue-white of the same shape
+ * (its lightness kept as the shading, lifted so even a dark robe glows),
+ * mixed in by @amount (1 for the healer, less for a stone's glow);
+ * transparent pixels stay transparent.  Pure: the presentation uploads
+ * the result (lf_spirit_draw()).
+ */
+void
+lf_spirit_ghostly_pixels(
+	guint8  *rgba,
+	gsize    n_bytes,
+	gdouble  amount
+);
 
 /**
  * lf_spirit_apply_ghost_look:

@@ -1041,21 +1041,22 @@ lf_ui_hud_extras_create(
 	/* M21 (U21.6): the ghost's banner under the veil */
 	part = texture(w, root, "HudSpiritBack", NULL, &local);
 	if (part != NULL) {
-		lf_ui_frame_set_size(part, 310.0f, 12.0f);
-		lf_ui_frame_set_point(part, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 2.0f);
+		lf_ui_frame_set_size(part, 320.0f, 12.0f);
+		/* low, above the vitals and the compass: the message lines own the top */
+		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -38.0f);
 		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.05f, 0.05f, 0.1f, 0.7f);
 		lf_ui_frame_hide(part);
 	}
 	part = lf_ui_win_make(w, "FontString", "HudSpiritText", root, &local);
 	if (part != NULL) {
-		lf_ui_frame_set_point(part, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 4.0f);
+		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -40.0f);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(part), 0.7f, 0.85f, 1.0f, 1.0f);
 		lf_ui_frame_hide(part);
 	}
 	part = lf_ui_win_make(w, "Button", "HudSpiritButton", root, &local);
 	if (part != NULL) {
 		lf_ui_frame_set_size(part, 310.0f, 12.0f);
-		lf_ui_frame_set_point(part, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, 2.0f);
+		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -38.0f);
 		lf_ui_win_on_click(part, w, spirit_action, 0);
 		lf_ui_frame_hide(part);
 	}

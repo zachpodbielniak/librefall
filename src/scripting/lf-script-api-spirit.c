@@ -454,6 +454,72 @@ host_spirit_describe(
 	return TRUE;
 }
 
+/* lf.spirit.sights() -> "kind\tx\ty\tz\tname\thome" lines of the active space */
+static gboolean
+host_spirit_sights(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GPtrArray) sights = NULL;
+	g_autoptr(GString) text = NULL;
+	guint i;
+
+	SPIRIT_BEGIN("lf.spirit.sights", 0, 0);
+	sights = lf_spirit_get_sights(spirit);
+	text = g_string_new(NULL);
+	for (i = 0; i < sights->len; i++) {
+		const LfSpiritSight *sight;
+
+		sight = (const LfSpiritSight *)g_ptr_array_index(sights, i);
+		g_string_append_printf(text, "%s%s\t%.2f\t%.2f\t%.2f\t%s\t%s", i > 0 ? "\n" : "",
+		                       lf_enum_to_nick(LF_TYPE_SPIRIT_SIGHT_KIND, (gint)sight->kind),
+		                       sight->position[0], sight->position[1], sight->position[2], sight->name,
+		                       sight->home ? "true" : "false");
+	}
+	lf_script_return_string(return_value, text->str);
+	return TRUE;
+}
+
+/* lf.spirit.asking() -> the spirit healer's question stands */
+static gboolean
+host_spirit_asking(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	SPIRIT_BEGIN("lf.spirit.asking", 0, 0);
+	lf_script_return_boolean(return_value, lf_spirit_is_healer_asking(spirit));
+	return TRUE;
+}
+
+/* lf.spirit.enter() -> true when the ghost went into its corpse's space */
+static gboolean
+host_spirit_enter(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) refused = NULL;
+	gboolean ok;
+
+	SPIRIT_BEGIN("lf.spirit.enter", 0, 0);
+	ok = lf_spirit_enter_corpse_space(spirit, &refused);
+	if (!ok)
+		g_debug("lf.spirit.enter: %s", refused->message);
+	lf_script_return_boolean(return_value, ok);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_spirit_functions[] = {
 	{ "lf_spirit_enabled", host_spirit_enabled },
 	{ "lf_spirit_state", host_spirit_state },
@@ -474,5 +540,8 @@ const LfHostFunction lf_script_api_spirit_functions[] = {
 	{ "lf_spirit_stones", host_spirit_stones },
 	{ "lf_spirit_healers", host_spirit_healers },
 	{ "lf_spirit_describe", host_spirit_describe },
+	{ "lf_spirit_sights", host_spirit_sights },
+	{ "lf_spirit_asking", host_spirit_asking },
+	{ "lf_spirit_enter", host_spirit_enter },
 	{ NULL, NULL }
 };
