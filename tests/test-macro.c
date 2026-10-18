@@ -674,6 +674,38 @@ test_runner_slash(
 	g_assert_false(lf_macro_runner_has_command(f->runner, "fish"));
 	g_assert_cmpuint(lf_macro_runner_unregister_owner(f->runner, "tests"), ==, 1);
 	g_assert_false(lf_macro_runner_has_command(f->runner, "count"));
+
+	/* M16 (U16.2): a built-in overridden (the online feature's /say),
+	 * listed once, and back when the override goes */
+	g_string_truncate(seen, 0);
+	g_assert_true(lf_macro_runner_override_command(f->runner, "/say", "online", "online", cmd_count,
+	                                               seen, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_macro_runner_override_command(f->runner, "say", NULL, NULL, cmd_count, seen,
+	                                                NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_false(lf_macro_runner_override_command(f->runner, "nosuch", NULL, NULL, cmd_count, seen,
+	                                                NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_true(lf_macro_runner_execute(f->runner, "/say hello", &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(seen->str, ==, "[hello]");
+	{
+		g_auto(GStrv) listed = lf_macro_runner_list_commands(f->runner);
+		guint i;
+		guint says;
+
+		says = 0;
+		for (i = 0; listed[i] != NULL; i++)
+			says += g_strcmp0(listed[i], "say") == 0;
+		g_assert_cmpuint(says, ==, 1);
+	}
+	g_assert_cmpuint(lf_macro_runner_unregister_owner(f->runner, "online"), ==, 1);
+	g_assert_true(lf_macro_runner_execute(f->runner, "/say back to the message line", &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(seen->str, ==, "[hello]");
 }
 
 static void

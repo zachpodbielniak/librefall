@@ -2147,6 +2147,7 @@ static const gchar console_help[] =
 	"report N                    one report with its context\n"
 	"close N                     close a report\n"
 	"help                        this list\n"
+	"stop                        stop the server (librefall-server's console)\n"
 	"NAME is a display name (quoted when it has spaces) or an account id.";
 
 /* the next word of @p (a quoted one may hold spaces); advances @p */

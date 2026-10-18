@@ -34,7 +34,10 @@ enum {
 	ACT_REGISTER,
 	ACT_GUEST,
 	ACT_DISCONNECT,
-	ACT_CLOSE
+	ACT_CLOSE,
+	/* U16.2 */
+	ACT_CHAT,
+	ACT_PLAYERS
 };
 
 typedef struct {
@@ -223,6 +226,9 @@ refresh(LfUiWindows *w)
 	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Register", !busy);
 	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Guest", !busy);
 	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Disconnect", busy);
+	/* U16.2: the chat and roster windows while online */
+	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Chat", now == LF_ONLINE_STATE_ONLINE);
+	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Players", now == LF_ONLINE_STATE_ONLINE);
 }
 
 static void
@@ -492,6 +498,14 @@ ow_action(
 			lf_online_client_disconnect(client);
 		refresh(w);
 		break;
+	case ACT_CHAT:
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_ONLINE);
+		lf_ui_chat_window_open(w->ui);
+		break;
+	case ACT_PLAYERS:
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_ONLINE);
+		lf_ui_roster_window_open(w->ui);
+		break;
 	case ACT_CLOSE:
 	default:
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_ONLINE);
@@ -623,6 +637,10 @@ build(
 		       180.0f, 90.0f, ACT_DISCONNECT, &local);
 		button(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Close"), LF_TR("Close"), 242.0f, 180.0f,
 		       70.0f, ACT_CLOSE, &local);
+		button(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Chat"), LF_TR("Chat"), 104.0f, 180.0f,
+		       60.0f, ACT_CHAT, &local);
+		button(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Players"), LF_TR("Players"), 170.0f, 180.0f,
+		       66.0f, ACT_PLAYERS, &local);
 	}
 	if (local != NULL || root == NULL) {
 		root = lf_ui_manager_get_frame(w->ui, LF_UI_ONLINE_WINDOW_NAME);

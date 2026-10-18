@@ -9,6 +9,9 @@
  * whom, and can open and click the online window (window tests).  The
  * client belongs to the "online" feature; without it every function
  * reports "disabled" or FALSE.  Credentials never pass through scripts.
+ * U16.2 adds the presence: lf.online.chat (a typed line or command),
+ * chat_log, roster, friends, open_chat, open_roster, chat_click and
+ * roster_click.  Lists come back as one line per entry.
  * See docs/mods/scripting-api.org.
  */
 
@@ -175,6 +178,276 @@ host_online_click(
 	return TRUE;
 }
 
+/* ------------------------------------------------------------------ */
+/* U16.2: presence                                                    */
+
+static LfOnlinePresence *
+online_presence(LfScriptApi *self)
+{
+	LfOnlineClient *client;
+
+	client = online_client(self);
+	return client != NULL ? lf_online_client_get_presence(client) : NULL;
+}
+
+/* lf.online.chat(line) -> whether the line or command was sent */
+static gboolean
+host_online_chat(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GError) local = NULL;
+	LfOnlinePresence *presence;
+	const gchar *line;
+	gboolean ok;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.online.chat", n_args, 1, 1, error))
+		return FALSE;
+	line = lf_script_require_string("lf.online.chat", args, 0, error);
+	if (line == NULL)
+		return FALSE;
+	presence = online_presence(LF_SCRIPT_API(user_data));
+	ok = presence != NULL && lf_online_presence_execute(presence, line, &local);
+	/* a refusal is the script's answer, not its failure */
+	if (!ok && local != NULL && presence != NULL)
+		lf_online_presence_add_system_line(presence, local->message);
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, ok);
+	return TRUE;
+}
+
+/* lf.online.chat_log([n]) -> the last n (20) shown lines, newest last */
+static gboolean
+host_online_chat_log(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GPtrArray) lines = NULL;
+	LfOnlinePresence *presence;
+	GString *text;
+	gdouble wanted;
+	guint start;
+	guint i;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.online.chat_log", n_args, 0, 1, error))
+		return FALSE;
+	wanted = 20.0;
+	if (n_args == 1 && !lf_script_require_number("lf.online.chat_log", args, 0, &wanted, error))
+		return FALSE;
+	wanted = CLAMP(wanted, 0.0, (gdouble)LF_ONLINE_PRESENCE_LOG_LINES);
+	text = g_string_new(NULL);
+	presence = online_presence(LF_SCRIPT_API(user_data));
+	if (presence != NULL && wanted >= 1.0) {
+		lines = lf_online_presence_get_lines(presence);
+		start = lines->len > (guint)wanted ? lines->len - (guint)wanted : 0;
+		for (i = start; i < lines->len; i++) {
+			g_autofree gchar *line = NULL;
+
+			if (lf_online_chat_line_is_hidden(g_ptr_array_index(lines, i)))
+				continue;
+			line = lf_online_chat_line_format(g_ptr_array_index(lines, i));
+			if (text->len > 0)
+				g_string_append_c(text, '\n');
+			g_string_append(text, line);
+		}
+	}
+	g_value_init(return_value, G_TYPE_STRING);
+	g_value_take_string(return_value, g_string_free(text, FALSE));
+	return TRUE;
+}
+
+/* lf.online.roster() -> the display names online, one per line */
+static gboolean
+host_online_roster(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GPtrArray) roster = NULL;
+	LfOnlinePresence *presence;
+	GString *text;
+	guint i;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.online.roster", n_args, 0, 0, error))
+		return FALSE;
+	text = g_string_new(NULL);
+	presence = online_presence(LF_SCRIPT_API(user_data));
+	if (presence != NULL) {
+		roster = lf_online_presence_get_roster(presence);
+		for (i = 0; i < roster->len; i++) {
+			if (text->len > 0)
+				g_string_append_c(text, '\n');
+			g_string_append(text, lf_online_roster_entry_get_display_name(g_ptr_array_index(roster, i)));
+		}
+	}
+	g_value_init(return_value, G_TYPE_STRING);
+	g_value_take_string(return_value, g_string_free(text, FALSE));
+	return TRUE;
+}
+
+/* lf.online.friends() -> "Name state online|offline" lines */
+static gboolean
+host_online_friends(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GPtrArray) friends = NULL;
+	LfOnlinePresence *presence;
+	GString *text;
+	guint i;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.online.friends", n_args, 0, 0, error))
+		return FALSE;
+	text = g_string_new(NULL);
+	presence = online_presence(LF_SCRIPT_API(user_data));
+	if (presence != NULL) {
+		friends = lf_online_presence_get_friends(presence);
+		for (i = 0; i < friends->len; i++) {
+			LfOnlineFriend *friend;
+
+			friend = (LfOnlineFriend *)g_ptr_array_index(friends, i);
+			if (text->len > 0)
+				g_string_append_c(text, '\n');
+			g_string_append_printf(text, "%s %s %s", lf_online_friend_get_display_name(friend),
+			                       lf_enum_to_nick(LF_TYPE_ONLINE_FRIEND_STATE,
+			                                       (gint)lf_online_friend_get_state(friend)),
+			                       lf_online_friend_is_online(friend) ? "online" : "offline");
+		}
+	}
+	g_value_init(return_value, G_TYPE_STRING);
+	g_value_take_string(return_value, g_string_free(text, FALSE));
+	return TRUE;
+}
+
+typedef gboolean (*OpenFunc)(LfUiManager *ui);
+typedef gboolean (*ClickFunc)(LfUiManager *ui, const gchar *part);
+
+static gboolean
+open_window(
+	const gchar   *name,
+	OpenFunc       open,
+	guint          n_args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+
+	if (!lf_script_check_arity(name, n_args, 0, 0, error))
+		return FALSE;
+	ui = online_ui(LF_SCRIPT_API(user_data));
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, ui != NULL && open(ui));
+	return TRUE;
+}
+
+static gboolean
+click_window(
+	const gchar   *name,
+	ClickFunc      click,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+	const gchar *part;
+
+	if (!lf_script_check_arity(name, n_args, 1, 1, error))
+		return FALSE;
+	part = lf_script_require_string(name, args, 0, error);
+	if (part == NULL)
+		return FALSE;
+	ui = online_ui(LF_SCRIPT_API(user_data));
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, ui != NULL && click(ui, part));
+	return TRUE;
+}
+
+/* lf.online.open_chat() -> whether the chat window opened */
+static gboolean
+host_online_open_chat(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	return open_window("lf.online.open_chat", lf_ui_chat_window_open, n_args, return_value,
+	                   user_data, error);
+}
+
+/* lf.online.open_roster() -> whether the roster window opened */
+static gboolean
+host_online_open_roster(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	return open_window("lf.online.open_roster", lf_ui_roster_window_open, n_args, return_value,
+	                   user_data, error);
+}
+
+/* lf.online.chat_click(part) -> whether a button of the chat window was clicked */
+static gboolean
+host_online_chat_click(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return click_window("lf.online.chat_click", lf_ui_chat_window_click, n_args, args,
+	                    return_value, user_data, error);
+}
+
+/* lf.online.roster_click(part) -> whether a button of the roster window was clicked */
+static gboolean
+host_online_roster_click(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return click_window("lf.online.roster_click", lf_ui_roster_window_click, n_args, args,
+	                    return_value, user_data, error);
+}
+
 const LfHostFunction lf_script_api_online_functions[] = {
 	{ "lf_online_state", host_online_state },
 	{ "lf_online_status", host_online_status },
@@ -182,5 +455,14 @@ const LfHostFunction lf_script_api_online_functions[] = {
 	{ "lf_online_near", host_online_near },
 	{ "lf_online_open_window", host_online_open_window },
 	{ "lf_online_click", host_online_click },
+	/* U16.2 */
+	{ "lf_online_chat", host_online_chat },
+	{ "lf_online_chat_log", host_online_chat_log },
+	{ "lf_online_roster", host_online_roster },
+	{ "lf_online_friends", host_online_friends },
+	{ "lf_online_open_chat", host_online_open_chat },
+	{ "lf_online_open_roster", host_online_open_roster },
+	{ "lf_online_chat_click", host_online_chat_click },
+	{ "lf_online_roster_click", host_online_roster_click },
 	{ NULL, NULL }
 };
