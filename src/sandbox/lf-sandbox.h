@@ -26,6 +26,7 @@
 
 #include "lf-types.h"
 #include "config/lf-config.h"
+#include "online/lf-server.h"
 
 G_BEGIN_DECLS
 
@@ -146,6 +147,41 @@ lf_sandbox_new_server_policy(
 	const gchar * const *read_paths,
 	gboolean             require_landlock
 );
+
+/**
+ * lf_sandbox_new_server_policy_for: (skip)
+ * @server: a started #LfServer (its listen port is bound, its store open)
+ * @config_file: (nullable): the server's YAML configuration, kept
+ *   readable
+ * @require_landlock: fail without Landlock
+ *
+ * The policy of `librefall-server --sandbox` for @server (M16): the
+ * listen port (lf_server_get_port()) is the only port it binds; the
+ * directory of a SQLite store (the database, its journal and WAL) is the
+ * only writable place, and for a PostgreSQL or in-memory store an empty
+ * state directory ($XDG_STATE_HOME/librefall-server) stands in; the
+ * configuration file and the server mods' directory (`mods-dir`) stay
+ * readable; no programs.  See lf_sandbox_new_server_policy().
+ *
+ * Returns: (transfer full): the policy (not applied)
+ */
+LrgSandbox *
+lf_sandbox_new_server_policy_for(
+	LfServer    *server,
+	const gchar *config_file,
+	gboolean     require_landlock
+);
+
+/**
+ * lf_sandbox_get_server_state_dir:
+ * @server: an #LfServer
+ *
+ * Returns: (transfer full): the directory `librefall-server --sandbox`
+ *   leaves writable for @server: a SQLite store's directory, else
+ *   $XDG_STATE_HOME/librefall-server
+ */
+gchar *
+lf_sandbox_get_server_state_dir(LfServer *server);
 
 /**
  * lf_sandbox_apply: (skip)

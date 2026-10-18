@@ -32,7 +32,9 @@ Players set =online.server: play.example.org= and, for a self-signed certificate
 | =--create-account ACCOUNT= | create an account, the password from =$LIBREFALL_SERVER_PASSWORD= or one line on standard input (never the command line), and exit; works with =allow-registration= off |
 | =--ban ACCOUNT=, =--unban ACCOUNT= | ban (every session token dies) or lift a ban, and exit |
 | =--set-role ACCOUNT=ROLE= | give an account the role =player=, =moderator= or =admin= in its profile and exit (an account that never played gets a record); the way to make the first admin (U16.2, [[file:moderation.org][moderation.org]]) |
-| =--no-console= | do not read staff commands from standard input (U16.2) |
+| =--no-console= | do not read console commands from standard input (U16.2) |
+| =--sandbox= | run sandboxed once listening: only the listen port binds, only the store's directory is writable, the configuration and =mods-dir= stay readable, no programs (Landlock, seccomp, no_new_privs; [[file:../sandbox/sandbox.org][sandbox/sandbox.org]] "The server"); exit status 6 when it cannot be applied (M16 integration) |
+| =--sandbox-optional= | with =--sandbox=, on a kernel without Landlock: run with no_new_privs and seccomp only instead of refusing to start |
 | =-V=, =--version= | the version, the protocol version and the state format |
 | =--license=, =-h=, =--help= | the licence (AGPL-3.0-or-later: a public server offers its source to its players), usage with examples |
 
@@ -46,7 +48,7 @@ Administration commands open the store's account tables directly; run them while
 
 * The console
 
-While it runs the server reads one staff command per line from standard input: =who=, =kick=, =mute=, =unmute=, =ban=, =unban=, =role=, =announce=, =reports=, =report N=, =close N=, =help=, and =stop= (U16.2).  The console acts as an admin; the commands and their answers are in [[file:moderation.org][moderation.org]].  Under a service manager standard input is usually =/dev/null=: the server stops reading at its end and goes on serving; =--no-console= does not read it at all.
+While it runs the server reads one console command per line from standard input: the staff's =who=, =kick=, =mute=, =unmute=, =ban=, =unban=, =role=, =announce=, =reports=, =report N=, =close N= (U16.2); =mods= and the server mods' console commands (U16.5, [[file:server-mods.org][server-mods.org]]); =help= (both lists) and =stop=.  The staff's words go to the presence, every other line to the server mods (the M16 integration made it one console).  The console acts as an admin; the commands and their answers are in [[file:moderation.org][moderation.org]].  Under a service manager standard input is usually =/dev/null=: the server stops reading at its end and goes on serving; =--no-console= does not read it at all.
 
 * =server.yaml=
 

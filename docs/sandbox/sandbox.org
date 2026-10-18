@@ -60,7 +60,7 @@ Writable means regular files and directories only: no symlinks, sockets, FIFOs o
 
 ** The network
 
-Offline (the only play this build has) the game gets no network: seccomp refuses every socket that is not =AF_UNIX= or =AF_NETLINK= and Landlock refuses TCP (and, ABI 10, UDP) binds and connects.  The online feature (M16) will ask for =LRG_SANDBOX_NETWORK_CLIENT= with its server's port (and port 53 for the server's name) when online play is on: =sandbox_network()= in =src/main.c= is that seam, and =lf_sandbox_new_game_policy()= already takes the mode and the port.
+Offline the game gets no network: seccomp refuses every socket that is not =AF_UNIX= or =AF_NETLINK= and Landlock refuses TCP (and, ABI 10, UDP) binds and connects.  With the online feature on (=features: online: true=, M16; wired in the M16 integration) =sandbox_network()= in =src/main.c= asks for =LRG_SANDBOX_NETWORK_CLIENT=: connects only to =online.server='s port (7710 when it names none) and port 53 for the server's name, never a bind; while =online.server= is unset any port may be connected (the online window then asks for the server), and a malformed =online.server= keeps the network shut.  A server chosen in the online window on another port than =online.server='s cannot be reached in a sandboxed session: set =online.server= first.
 
 * Saved variables
 
@@ -81,7 +81,16 @@ if lf.mod.sandboxed() then lf.log("running under --sandbox") end
 
 * The server
 
-=lf_sandbox_new_server_policy(port, state_dir, read_paths, require_landlock)= is the policy for =librefall-server --sandbox=: the system read-only, the given paths (the server's configuration, ARENA2, its server mods) read-only, the state directory (its store) read-write, =LRG_SANDBOX_NETWORK_SERVER= with only the listen port (no other port binds, no outgoing TCP connects, accepted connections work), no programs.  The server applies it once its listen socket is bound and its certificate, key and store are open.  =librefall-server= lands on master with M16; its =--sandbox= flag, the =sandbox.*= keys of =server.yaml= and the container image's =CMD= switch to it in the M16 integration (the server stage of the =Containerfile=, [[file:../packaging/containers.org][packaging/containers.org]]).  The policy itself is implemented and tested now (=tests/test-sandbox.c=, =/sandbox/apply/server=).
+=lf_sandbox_new_server_policy(port, state_dir, read_paths, require_landlock)= is the policy for =librefall-server --sandbox=: the system read-only, the given paths (the server's configuration, ARENA2, its server mods) read-only, the state directory (its store) read-write, =LRG_SANDBOX_NETWORK_SERVER= with only the listen port (no other port binds, no outgoing TCP connects, accepted connections work), no programs.  The server applies it once its listen socket is bound and its certificate, key and store are open.  
+
+=librefall-server --sandbox= (M16 integration) applies =lf_sandbox_new_server_policy_for(server, config_file, require_landlock)= once =lf_server_start()= returned: the listen port is =lf_server_get_port()= (the real one when =--port 0=); the writable state directory is =lf_sandbox_get_server_state_dir()=, the directory of a SQLite store (the database, its journal and WAL), or for a PostgreSQL or in-memory store an empty =$XDG_STATE_HOME/librefall-server=; the configuration file (=--config=, or the default =server.yaml= when it exists) and =mods-dir= stay readable.  Without Landlock it refuses to start (exit status 6) unless =--sandbox-optional= is given (then no_new_privs and seccomp only).  What it means for an administrator:
+
+- The store keeps working (accounts, profiles, groups, reports, mod state) and the realm serves players; the certificate, key and mods were loaded before the lock.
+- A PostgreSQL store keeps its open connection, but a lost connection cannot be opened again (no outgoing connects): restart the server.
+- Server mods cannot start programs or write files; Python and Gjs mods that import modules lazily read them from the system paths, which stay readable.
+- The container image's =CMD= is =--sandbox --no-console --port 7710= (the server stage of the =Containerfile=, [[file:../packaging/containers.org][packaging/containers.org]]).
+
+Tested by =/sandbox/server-policy-for= (the state directory and the policy derived from a started server, a SQLite and an in-memory store) and =/sandbox/apply/realm-server= (a real realm server sandboxed in a freshly executed process serves a guest over TLS and keeps its store, while another port does not bind, a file beside the store's directory and the configuration are not written and no program starts).
 
 * Kernels
 
@@ -102,6 +111,8 @@ Landlock restricts every thread at once on kernels with =LANDLOCK_RESTRICT_SELF_
 | =sandbox.bubblewrap= | =never= | =never=, =auto=, =always=: the bubblewrap outer layer |
 | =sandbox.require-landlock= | =true= | refuse to start on a kernel without Landlock |
 | =sandbox.write-paths= | empty | extra writable directories |
+| =librefall-server --sandbox= | off | the server sandboxed once it listens (M16) |
+| =librefall-server --sandbox-optional= | off | with =--sandbox=: no Landlock is no refusal |
 
 Exit status 10: the sandbox could not be applied (no Landlock with =sandbox.require-landlock=, an unsupported architecture, =sandbox.bubblewrap=always= without bwrap).  With =-v= the policy and what the kernel enforced are printed.
 

@@ -34,7 +34,7 @@ One multi-stage file at the top of the tree:
 |-------+------+----------|
 | =build= | =fedora:${FEDORA_VERSION}= | the =deps.yaml= packages (=install-deps.sh --groups=), =make all PREFIX=/usr=, =make install= of librefall and libregnum into =/stage/game=, the server's binary and libraries into =/stage/server=; then, for each, the run-time packages: every library the staged ELF files link (=ldd=), by the RPM that owns it (=rpm -qf=), so the list cannot drift |
 | =game= | =fedora:${FEDORA_VERSION}= | those packages plus what ldd cannot see (=python3-gobject=, =gjs=, =gobject-introspection=, =mesa-dri-drivers=, =glib-networking=, =fluid-soundfont-gm=), the staged install, the user =player= (uid 1000); =ENTRYPOINT librefall=, =CMD --help= |
-| =server= | =fedora:${FEDORA_VERSION}= | the server's packages, =librefall-server=, the system user =librefall= (home =/var/lib/librefall-server=), =EXPOSE 7710/tcp=; =ENTRYPOINT librefall-server=, =CMD --port 7710=; the build fails when the branch has no =librefall-server= |
+| =server= | =fedora:${FEDORA_VERSION}= | the server's packages, =librefall-server=, the system user =librefall= (home =/var/lib/librefall-server=), =EXPOSE 7710/tcp=; =ENTRYPOINT librefall-server=, =CMD --sandbox --no-console --port 7710=; the build fails when the branch has no =librefall-server= |
 
 Neither image contains game data, headers or static libraries.
 
@@ -59,7 +59,7 @@ podman run -d --name realm -p 7710:7710 \
     quay.io/zachpodbielniak/librefall-server:0.14.0
 #+end_src
 
-On SELinux hosts use =--security-opt label=disable= for the data rather than =:z= / =:Z=: those relabel the files of your Daggerfall install (=container_file_t=) on the host; =restorecon -RF DIR= puts the labels back.  The Daggerfall data is a read-only volume at =/data/dagger= (=LIBREFALL_ARENA2=/data/dagger/ARENA2= is set; mount the directory that holds =ARENA2=, so =FALL.EXE= beside it is found).  The game's saves, configuration and mods live in its home (=/home/player=, a volume for =.local/share/librefall=); the server's state in =/var/lib/librefall-server=.  =--sandbox= works in both (Landlock and seccomp need no privileges; podman's default seccomp profile allows the =landlock_*= and =seccomp= calls); the server's =CMD= gains =--sandbox= in the M16 integration, when =librefall-server= has the flag ([[file:../sandbox/sandbox.org][sandbox/sandbox.org]]).
+On SELinux hosts use =--security-opt label=disable= for the data rather than =:z= / =:Z=: those relabel the files of your Daggerfall install (=container_file_t=) on the host; =restorecon -RF DIR= puts the labels back.  The Daggerfall data is a read-only volume at =/data/dagger= (=LIBREFALL_ARENA2=/data/dagger/ARENA2= is set; mount the directory that holds =ARENA2=, so =FALL.EXE= beside it is found).  The game's saves, configuration and mods live in its home (=/home/player=, a volume for =.local/share/librefall=); the server's state in =/var/lib/librefall-server=.  =--sandbox= works in both (Landlock and seccomp need no privileges; podman's default seccomp profile allows the =landlock_*= and =seccomp= calls); the server's =CMD= runs it with =--sandbox= (the M16 integration; [[file:../sandbox/sandbox.org][sandbox/sandbox.org]] "The server").  A Landlock-less kernel makes the server refuse to start (exit status 6): pass =--sandbox-optional= (or your own =CMD=) there.
 
 * The Forgejo release
 

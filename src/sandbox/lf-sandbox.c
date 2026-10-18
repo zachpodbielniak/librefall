@@ -377,6 +377,57 @@ lf_sandbox_new_server_policy(
 	return sandbox;
 }
 
+gchar *
+lf_sandbox_get_server_state_dir(LfServer *server)
+{
+	g_autofree gchar *absolute = NULL;
+	const gchar *location;
+
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+
+	location = lf_server_store_get_location(lf_server_get_store(server));
+	/* a database file: its directory holds the journal and the WAL too */
+	if (location != NULL && location[0] != '\0' && strcmp(location, ":memory:") != 0 &&
+	    !g_str_has_prefix(location, "postgres:")) {
+		absolute = g_canonicalize_filename(location, NULL);
+		return g_path_get_dirname(absolute);
+	}
+	/* PostgreSQL (its connection is open before the lock) or in memory:
+	 * nothing local to write but an empty state directory */
+	return g_build_filename(g_get_user_state_dir(), "librefall-server", NULL);
+}
+
+LrgSandbox *
+lf_sandbox_new_server_policy_for(
+	LfServer    *server,
+	const gchar *config_file,
+	gboolean     require_landlock
+){
+	g_autofree gchar *state_dir = NULL;
+	g_autofree gchar *config_path = NULL;
+	g_autofree gchar *mods_path = NULL;
+	const gchar *read_paths[3];
+	const gchar *mods_dir;
+	guint n;
+
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+
+	state_dir = lf_sandbox_get_server_state_dir(server);
+	n = 0;
+	if (config_file != NULL && config_file[0] != '\0') {
+		config_path = g_canonicalize_filename(config_file, NULL);
+		read_paths[n++] = config_path;
+	}
+	mods_dir = lf_server_config_get_mods_dir(lf_server_get_config(server));
+	if (mods_dir != NULL && mods_dir[0] != '\0') {
+		mods_path = g_canonicalize_filename(mods_dir, NULL);
+		read_paths[n++] = mods_path;
+	}
+	read_paths[n] = NULL;
+	return lf_sandbox_new_server_policy((guint16)lf_server_get_port(server), state_dir,
+	                                    read_paths, require_landlock);
+}
+
 /* where distributions put libdecor's plugins */
 static const gchar * const libdecor_plugin_dirs[] = {
 	"/usr/lib64/libdecor/plugins-1",

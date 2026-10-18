@@ -12,8 +12,8 @@
 #           link (found with ldd and rpm, so the list cannot go stale)
 #           plus the scripting runtimes, running librefall as a normal
 #           user;
-#   server  the same for librefall-server (once tools/librefall-server.c
-#           exists, M16), as the user `librefall', exposing its port.
+#   server  the same for librefall-server (M16), as the user `librefall',
+#           exposing its port, sandboxed (--sandbox).
 #
 # Neither image contains game data: mount your Daggerfall data at run time
 # (docs/packaging/containers.org):
@@ -125,6 +125,9 @@ ENV LIBREFALL_ARENA2=/data/dagger/ARENA2
 VOLUME ["/var/lib/librefall-server", "/data/dagger"]
 EXPOSE 7710/tcp
 ENTRYPOINT ["/usr/bin/librefall-server"]
-# M16 integration: add "--sandbox" here once librefall-server has the flag
-# (lf_sandbox_new_server_policy(), docs/sandbox/sandbox.org)
-CMD ["--port", "7710"]
+# sandboxed once it listens (M16 integration; docs/sandbox/sandbox.org "The
+# server"): only port 7710 binds, only the store's directory
+# (~/.local/share/librefall-server) is writable, the configuration
+# (~/.config/librefall-server/server.yaml) and mods-dir stay readable, no
+# programs.  Standard input is no console in a container.
+CMD ["--sandbox", "--no-console", "--port", "7710"]

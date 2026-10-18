@@ -26,6 +26,7 @@
 #define EXIT_CONFIG  (3)
 #define EXIT_START   (4)
 #define EXIT_ADMIN   (5)
+#define EXIT_SANDBOX (6)
 
 static gchar   *opt_config = NULL;
 static gchar  **opt_set = NULL;
@@ -43,6 +44,8 @@ static gchar   *opt_ban = NULL;
 static gchar   *opt_unban = NULL;
 static gchar   *opt_set_role = NULL;
 static gboolean opt_no_console = FALSE;
+static gboolean opt_sandbox = FALSE;
+static gboolean opt_sandbox_optional = FALSE;
 static gboolean opt_version = FALSE;
 static gboolean opt_license = FALSE;
 
@@ -82,6 +85,12 @@ static GOptionEntry entries[] = {
 	  "Give an account a role (player, moderator, admin) and exit", "ACCOUNT=ROLE" },
 	{ "no-console", 0, 0, G_OPTION_ARG_NONE, &opt_no_console,
 	  "Do not read staff commands from standard input", NULL },
+	{ "sandbox", 0, 0, G_OPTION_ARG_NONE, &opt_sandbox,
+	  "Run sandboxed once listening (Landlock, seccomp, no_new_privs): only the listen port binds, only the store's directory is writable, no programs",
+	  NULL },
+	{ "sandbox-optional", 0, 0, G_OPTION_ARG_NONE, &opt_sandbox_optional,
+	  "With --sandbox: on a kernel without Landlock, run with no_new_privs and seccomp only instead of refusing to start",
+	  NULL },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
 	  "Print the version and the protocol version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
@@ -92,7 +101,8 @@ static GOptionEntry entries[] = {
 static const gchar description[] =
 	"Runs a librefall realm: players connect with the game's online feature\n"
 	"(features: online: true) over TLS.  Exit status: 0 ok, 2 usage, 3 configuration,\n"
-	"4 the server could not start, 5 an administration command failed.\n"
+	"4 the server could not start, 5 an administration command failed,\n"
+	"6 --sandbox could not be applied.\n"
 	"\n"
 	"Examples:\n"
 	"  librefall-server --generate-cert play.example.org\n"
@@ -102,6 +112,7 @@ static const gchar description[] =
 	"  LIBREFALL_SERVER_PASSWORD='long secret phrase' librefall-server --create-account wren\n"
 	"  librefall-server --print-config > server.yaml\n"
 	"  librefall-server --set-role wren=admin\n"
+	"  librefall-server --sandbox --store /srv/realm/realm.db --no-console\n"
 	"  librefall-server --set mods-dir=/srv/realm/mods --set mods-allow=example-server-lua\n"
 	"\n"
 	"While it runs, every line on standard input is a console command (unless\n"
@@ -416,6 +427,43 @@ on_console(
 	return G_SOURCE_CONTINUE;
 }
 
+/*
+ * apply_sandbox:
+ * --sandbox (M16): once the server listens and its certificate, key,
+ * store and mods are loaded, the lock goes on: only the listen port
+ * binds, only the store's directory is writable, the configuration and
+ * mods-dir stay readable, no programs (lf_sandbox_new_server_policy_for()).
+ */
+static gboolean
+apply_sandbox(LfServer *server)
+{
+	g_autoptr(LrgSandbox) policy = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *fallback = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *state = NULL;
+	const gchar *config_file;
+
+	config_file = opt_config;
+	if (config_file == NULL) {
+		dir = config_dir();
+		fallback = g_build_filename(dir, "server.yaml", NULL);
+		if (g_file_test(fallback, G_FILE_TEST_IS_REGULAR))
+			config_file = fallback;
+	}
+	policy = lf_sandbox_new_server_policy_for(server, config_file, !opt_sandbox_optional);
+	if (!lf_sandbox_apply(policy, &error)) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return FALSE;
+	}
+	state = lf_sandbox_get_server_state_dir(server);
+	g_print("librefall-server: sandboxed (Landlock ABI %d%s): port %u only, writes to %s only\n",
+	        lrg_sandbox_get_applied_abi(policy),
+	        lrg_sandbox_get_threads_synced(policy) ? "" : ", earlier threads unrestricted",
+	        lf_server_get_port(server), state);
+	return TRUE;
+}
+
 static gboolean
 on_signal(gpointer user_data)
 {
@@ -488,6 +536,8 @@ main(
 	}
 	g_print("librefall-server %s: realm \"%s\" on port %u\n", LF_VERSION_STRING,
 	        lf_server_get_realm_name(server), lf_server_get_port(server));
+	if (opt_sandbox && !apply_sandbox(server))
+		return EXIT_SANDBOX;
 
 	loop = g_main_loop_new(NULL, FALSE);
 	g_unix_signal_add(SIGINT, on_signal, loop);

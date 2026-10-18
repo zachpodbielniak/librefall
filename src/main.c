@@ -1870,18 +1870,32 @@ run_multibox(
 
 /*
  * sandbox_network:
- * tooling lane: what network the sandboxed game keeps.  Offline play (the only
- * play on this build) needs none; the online feature (M16) asks for
- * LRG_SANDBOX_NETWORK_CLIENT with its server's port when it is on.
+ * What network the sandboxed game keeps.  Offline play needs none.  With
+ * the online feature (M16; the M16 integration wired it) the game
+ * connects out to its realm only: online.server's port (7710 when it
+ * names none), or any port while online.server is unset (the online
+ * window then asks for the server; a malformed one keeps the network
+ * shut and the online window reports it).
  */
 static LrgSandboxNetwork
 sandbox_network(
 	LfConfig *config,
 	guint16  *port
 ){
-	(void)config;
+	g_autofree gchar *server = NULL;
+	g_autofree gchar *host = NULL;
+	guint server_port;
+
 	*port = 0;
-	return LRG_SANDBOX_NETWORK_NONE;
+	if (!lf_config_feature_is_enabled(config, "online", FALSE))
+		return LRG_SANDBOX_NETWORK_NONE;
+	g_object_get(config, "online-server", &server, NULL);
+	if (server == NULL || server[0] == '\0')
+		return LRG_SANDBOX_NETWORK_CLIENT;
+	if (!lf_online_parse_address(server, &host, &server_port, NULL))
+		return LRG_SANDBOX_NETWORK_NONE;
+	*port = (guint16)server_port;
+	return LRG_SANDBOX_NETWORK_CLIENT;
 }
 
 /*

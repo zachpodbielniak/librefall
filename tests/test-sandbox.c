@@ -10,7 +10,12 @@
  * variables but can neither write the configuration nor start a program,
  * the process cannot exec, write outside the saves and saved variables or
  * open IP sockets, and still reads ARENA2.  The server's policy binds only
- * its listen port.  Cases that need Landlock skip on a kernel without it.
+ * its listen port.  M16: librefall-server --sandbox's policy for a real
+ * LfServer (lf_sandbox_new_server_policy_for()), and a real realm server
+ * sandboxed in a freshly executed process of this binary serving a guest
+ * over TLS while it can neither bind another port, write outside its
+ * store's directory nor start a program.  Cases that need Landlock skip on
+ * a kernel without it.
  */
 
 #include <librefall.h>
@@ -531,11 +536,315 @@ test_apply_server(void)
 	run_forked(server_child);
 }
 
+/* --- librefall-server --sandbox (M16): a real realm server --- */
+
+typedef struct {
+	gchar *dir;
+	gchar *state;
+	gchar *store;
+	gchar *conf_file;
+	gchar *mods;
+	gchar *cert;
+	gchar *key;
+} ServerPaths;
+
+static void
+server_paths_clear(ServerPaths *paths)
+{
+	g_free(paths->dir);
+	g_free(paths->state);
+	g_free(paths->store);
+	g_free(paths->conf_file);
+	g_free(paths->mods);
+	g_free(paths->cert);
+	g_free(paths->key);
+}
+
+static LfServerConfig *
+realm_config(ServerPaths *paths)
+{
+	LfServerConfig *config;
+
+	config = lf_server_config_new();
+	g_object_set(config, "bind", "127.0.0.1", "port", 0u, "store", paths->store,
+	             "tls-certificate", paths->cert, "tls-key", paths->key, "realm-name", "Sandboxed",
+	             "mods-dir", paths->mods, NULL);
+	return config;
+}
+
+/* the policy derived from a started server, without applying it */
+static void
+test_server_policy_for(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerConfig) config = NULL;
+	g_autoptr(LfServer) server = NULL;
+	g_autoptr(LrgSandbox) policy = NULL;
+	g_autofree gchar *state = NULL;
+	ServerPaths paths;
+
+	memset(&paths, 0, sizeof(paths));
+	paths.dir = g_dir_make_tmp("lf-sandbox-realm-XXXXXX", &error);
+	g_assert_no_error(error);
+	paths.state = g_build_filename(paths.dir, "state", NULL);
+	paths.store = g_build_filename(paths.state, "realm.db", NULL);
+	paths.mods = g_build_filename(paths.dir, "mods", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(paths.mods, 0700), ==, 0);
+	paths.conf_file = write_file(paths.dir, "server.yaml", "realm-name: Sandboxed\n");
+	paths.cert = g_build_filename(paths.dir, "cert.pem", NULL);
+	paths.key = g_build_filename(paths.dir, "key.pem", NULL);
+	if (!lf_online_tls_generate_self_signed("localhost", 2, paths.cert, paths.key, &error)) {
+		g_test_skip("built without GnuTLS: no test certificate");
+		server_paths_clear(&paths);
+		return;
+	}
+	config = realm_config(&paths);
+	server = lf_server_new(config, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_server_start(server, &error));
+	g_assert_no_error(error);
+
+	/* the store's directory, never anything else */
+	state = lf_sandbox_get_server_state_dir(server);
+	g_assert_cmpstr(state, ==, paths.state);
+	policy = lf_sandbox_new_server_policy_for(server, paths.conf_file, TRUE);
+	g_assert_cmpint(lrg_sandbox_get_network(policy), ==, LRG_SANDBOX_NETWORK_SERVER);
+	g_assert_true(lrg_sandbox_get_require_landlock(policy));
+	g_assert_false(lrg_sandbox_get_allow_exec(policy));
+	lf_server_stop(server);
+	g_clear_object(&server);
+
+	/* a PostgreSQL or in-memory store writes nothing local */
+	g_object_set(config, "store", ":memory:", NULL);
+	server = lf_server_new(config, &error);
+	g_assert_no_error(error);
+	g_clear_pointer(&state, g_free);
+	state = lf_sandbox_get_server_state_dir(server);
+	g_assert_true(g_str_has_suffix(state, "librefall-server"));
+	g_assert_true(g_str_has_prefix(state, g_get_user_state_dir()));
+	g_clear_object(&server);
+	server_paths_clear(&paths);
+}
+
+static gboolean
+client_settled(LfOnlineClient *client)
+{
+	LfOnlineState state;
+
+	state = lf_online_client_get_state(client);
+	return state == LF_ONLINE_STATE_ONLINE || state == LF_ONLINE_STATE_REFUSED ||
+	       state == LF_ONLINE_STATE_FAILED || state == LF_ONLINE_STATE_OFFLINE;
+}
+
+#define REALM_CHILD_ENV "LF_TEST_SANDBOX_REALM_DIR"
+
+/* the paths of a realm below @dir (made by the parent, used by both) */
+static void
+server_paths_init(
+	ServerPaths *paths,
+	const gchar *dir
+){
+	memset(paths, 0, sizeof(*paths));
+	paths->dir = g_strdup(dir);
+	paths->state = g_build_filename(dir, "state", NULL);
+	paths->store = g_build_filename(paths->state, "realm.db", NULL);
+	paths->mods = g_build_filename(dir, "mods", NULL);
+	paths->conf_file = g_build_filename(dir, "server.yaml", NULL);
+	paths->cert = g_build_filename(dir, "cert.pem", NULL);
+	paths->key = g_build_filename(dir, "key.pem", NULL);
+}
+
+/*
+ * The server's side, in its own freshly executed process (this binary
+ * with REALM_CHILD_ENV set): a real LfServer, sandboxed once it listens;
+ * it serves the guest the parent connects, keeps its store, and can
+ * neither bind another port, write outside the store's directory nor
+ * start a program.  A forked child of the test process would inherit
+ * GLib's thread pool state without its threads (the TLS handshake hangs).
+ */
+static void
+test_realm_child(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerConfig) config = NULL;
+	g_autoptr(LfServer) server = NULL;
+	g_autoptr(LrgSandbox) policy = NULL;
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) stats = NULL;
+	g_autofree gchar *outside = NULL;
+	g_autofree gchar *port_text = NULL;
+	g_autofree gchar *port_tmp = NULL;
+	ServerPaths paths;
+	const gchar *dir;
+	guint16 port;
+	guint16 other;
+	gboolean joined;
+	guint64 logins;
+	gint64 deadline;
+
+	dir = g_getenv(REALM_CHILD_ENV);
+	g_assert_nonnull(dir);
+	server_paths_init(&paths, dir);
+	config = realm_config(&paths);
+	server = lf_server_new(config, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_server_start(server, &error));
+	g_assert_no_error(error);
+	port = (guint16)lf_server_get_port(server);
+	other = free_port();
+	if (other == port)
+		other = (guint16)(port + 1);
+
+	/* the port goes to the parent once the lock is on (below) */
+	port_tmp = g_build_filename(dir, "port.tmp", NULL);
+	port_text = g_strdup_printf("%u", (guint)port);
+	policy = lf_sandbox_new_server_policy_for(server, paths.conf_file, TRUE);
+	g_assert_true(lf_sandbox_apply(policy, &error));
+	g_assert_no_error(error);
+
+	/* nothing but the listen port, the store's directory and no programs */
+	g_assert_cmpint(bind_loopback(other), ==, -EACCES);
+	g_assert_cmpint(try_exec(), ==, EPERM);
+	outside = g_build_filename(paths.dir, "outside.txt", NULL);
+	g_assert_cmpint(open(outside, O_WRONLY | O_CREAT | O_CLOEXEC, 0600), ==, -1);
+	g_assert_cmpint(errno, ==, EACCES);
+	g_assert_cmpint(open(paths.conf_file, O_WRONLY | O_CLOEXEC), ==, -1);
+	g_assert_cmpint(errno, ==, EACCES);
+	g_assert_false(g_file_set_contents(port_tmp, port_text, -1, NULL));
+
+	/* tell the parent through the one writable place */
+	{
+		g_autofree gchar *in_state = g_build_filename(paths.state, "port", NULL);
+
+		g_assert_true(g_file_set_contents(in_state, port_text, -1, &error));
+		g_assert_no_error(error);
+	}
+
+	/* the parent's guest comes and goes */
+	joined = FALSE;
+	deadline = g_get_monotonic_time() + 60 * G_USEC_PER_SEC;
+	while (g_get_monotonic_time() < deadline) {
+		g_main_context_iteration(NULL, FALSE);
+		lf_server_iterate(server);
+		if (lf_server_get_player_count(server) > 0)
+			joined = TRUE;
+		else if (joined)
+			break;
+		g_usleep(1000);
+	}
+	g_assert_true(joined);
+	g_assert_cmpuint(lf_server_get_player_count(server), ==, 0);
+
+	/* the store still writes: the visit's login is kept */
+	lf_server_stop(server);
+	g_clear_object(&server);
+	store = lf_server_store_new(paths.store, &error);
+	g_assert_no_error(error);
+	realm = lf_server_store_load_realm(store, "Sandboxed", &error);
+	g_assert_no_error(error);
+	stats = lf_server_store_load_stats(store, &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
+	g_assert_cmpuint(logins, >=, 1);
+	server_paths_clear(&paths);
+}
+
+static void
+test_apply_realm_server(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfOnlineClient) client = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *exe = NULL;
+	g_autofree gchar *port_file = NULL;
+	g_auto(GStrv) envp = NULL;
+	ServerPaths paths;
+	const gchar *argv[4];
+	guint64 port;
+	GPid pid;
+	gint status = 0;
+	gint64 deadline;
+
+	if (lrg_sandbox_get_landlock_abi() < 4) {
+		g_test_skip("Landlock TCP port rules need ABI 4 (Linux 6.7)");
+		return;
+	}
+	dir = g_dir_make_tmp("lf-sandbox-realm-XXXXXX", &error);
+	g_assert_no_error(error);
+	server_paths_init(&paths, dir);
+	g_assert_cmpint(g_mkdir_with_parents(paths.mods, 0700), ==, 0);
+	g_assert_cmpint(g_mkdir_with_parents(paths.state, 0700), ==, 0);
+	g_assert_true(g_file_set_contents(paths.conf_file, "realm-name: Sandboxed\n", -1, &error));
+	g_assert_no_error(error);
+	if (!lf_online_tls_generate_self_signed("localhost", 2, paths.cert, paths.key, &error)) {
+		g_test_skip("built without GnuTLS: no test certificate");
+		server_paths_clear(&paths);
+		return;
+	}
+
+	/* the server in a fresh process of this binary */
+	exe = g_file_read_link("/proc/self/exe", &error);
+	g_assert_no_error(error);
+	argv[0] = exe;
+	argv[1] = "-p";
+	argv[2] = "/sandbox/realm-child";
+	argv[3] = NULL;
+	envp = g_get_environ();
+	envp = g_environ_setenv(envp, REALM_CHILD_ENV, dir, TRUE);
+	g_assert_true(g_spawn_async(NULL, (gchar **)argv, envp, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
+	                            &pid, &error));
+	g_assert_no_error(error);
+
+	/* its port, written once it is sandboxed */
+	port_file = g_build_filename(paths.state, "port", NULL);
+	port = 0;
+	deadline = g_get_monotonic_time() + 30 * G_USEC_PER_SEC;
+	while (port == 0 && g_get_monotonic_time() < deadline) {
+		g_autofree gchar *text = NULL;
+
+		if (g_file_get_contents(port_file, &text, NULL, NULL))
+			g_ascii_string_to_unsigned(text, 10, 1, 65535, &port, NULL);
+		if (port == 0)
+			g_usleep(10000);
+	}
+	g_assert_cmpuint(port, !=, 0);
+
+	/* a guest over TLS reaches the sandboxed server, then leaves */
+	client = lf_online_client_new();
+	g_assert_true(lf_online_client_set_trust_file(client, paths.cert, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_online_client_connect(client, "localhost", (guint16)port, LF_ONLINE_MODE_GUEST,
+	                                       "", "", "Warden", NULL));
+	deadline = g_get_monotonic_time() + 30 * G_USEC_PER_SEC;
+	while (!client_settled(client) && g_get_monotonic_time() < deadline) {
+		g_main_context_iteration(NULL, FALSE);
+		lf_online_client_iterate(client);
+		g_usleep(1000);
+	}
+	g_assert_cmpint(lf_online_client_get_state(client), ==, LF_ONLINE_STATE_ONLINE);
+	lf_online_client_disconnect(client);
+	deadline = g_get_monotonic_time() + G_USEC_PER_SEC / 2;
+	while (g_get_monotonic_time() < deadline) {
+		g_main_context_iteration(NULL, FALSE);
+		lf_online_client_iterate(client);
+		g_usleep(1000);
+	}
+
+	g_assert_cmpint(waitpid(pid, &status, 0), ==, pid);
+	g_spawn_close_pid(pid);
+	g_assert_true(WIFEXITED(status));
+	g_assert_cmpint(WEXITSTATUS(status), ==, 0);
+	server_paths_clear(&paths);
+}
+
 gint
 main(
 	gint    argc,
 	gchar **argv
 ){
+	/* the isolated data dirs hold no GSettings schemas: no proxy lookup */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/sandbox/saved-variables", test_saved_variables_dirs);
@@ -544,5 +853,11 @@ main(
 	g_test_add_func("/sandbox/bwrap-argv", test_bwrap_argv);
 	g_test_add_func("/sandbox/apply/game", test_apply_game);
 	g_test_add_func("/sandbox/apply/server", test_apply_server);
+	g_test_add_func("/sandbox/server-policy-for", test_server_policy_for);
+	g_test_add_func("/sandbox/apply/realm-server", test_apply_realm_server);
+	/* the server's side of /sandbox/apply/realm-server, only in the
+	 * process that test starts */
+	if (g_getenv(REALM_CHILD_ENV) != NULL)
+		g_test_add_func("/sandbox/realm-child", test_realm_child);
 	return g_test_run();
 }
