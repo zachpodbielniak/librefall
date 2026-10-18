@@ -1,0 +1,99 @@
+#+title: Accessibility and the retro view
+#+description: Reduced motion and the global flash intensity, colour-blind filters, the high-contrast UI, the palettized and dithered 3D view and the 4:3 aspect with 1.2-tall pixels (M14, U14.8)
+#+authors: Zach Podbielniak
+#+categories: librefall look m14 accessibility
+#+created: 2026-10-17T23:45:00-04:00
+#+updated: 2026-10-17T23:45:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M14 unit U14.8 ([[file:../design/m14-contract.org][m14-contract.org]]) adds the accessibility options and the retro presentation extras.  Every option defaults off, so a plain run is the base game; each is listed in the user manual ([[file:../manual/options.org][manual/options.org]], sections =a11y= and =video=) and on the options window's Look page.
+
+| Option | What it does |
+|--------+--------------|
+| =a11y.reduced-motion= | no head bob, no weapon or held-map sway, the hit's camera shake capped at "low", flashes at most a quarter |
+| =a11y.flash-intensity= | the one dial every full-screen flash consults (0 .. 1) |
+| =a11y.colour-blind=, =a11y.colour-blind-mode= | protanopia, deuteranopia or tritanopia; correct (daltonize) or simulate |
+| =a11y.high-contrast= | the high-contrast theme of both skins, a larger crosshair, a large pointer |
+| =video.palettize=, =video.dither= | the 3D view in Daggerfall's 256 colours, with an ordered dither |
+| =video.aspect-correct= | the 3D view at 4:3; in retro mode Daggerfall's 320 x 200 grid with pixels 1.2 tall |
+
+The questions the game asks are pure functions of =LfConfig= in =src/look/lf-accessibility.h= (=lf_a11y_*=), so the game window, the HUD, the weather, the skins and any later effect get the same answers; the colour arithmetic is libregnum's (=LrgColorblindFilter=, =LrgPalettize=: [[file:../../deps/libregnum/docs/modules/postprocess/accessibility.org][postprocess/accessibility.org]], [[file:../../deps/libregnum/docs/modules/postprocess/palettize.org][postprocess/palettize.org]]), the same steps in each effect's shader and its CPU reference, so what the tests check is what the screen shows.
+
+* Reduced motion and the flash intensity
+
+** The global flash intensity
+
+=lf_a11y_get_flash_intensity(config)= is =a11y.flash-intensity= (clamped to 0 .. 1), at most =LF_A11Y_REDUCED_FLASH= (0.25) under =a11y.reduced-motion=; =lf_a11y_scale_flash(config, alpha)= multiplies a flash's opacity by it.  Every full-screen flash goes through it:
+
+- the damage flash (U8.4, =lf-ui-hud-pieces.c=): the edge strips' alpha is the hit numbers' flash scaled; at 0 the piece is not shown at all (=lf_ui_hud_pieces_get_flash_alpha()= reports the scaled value);
+- lightning (=LfWeatherView=): =lf_weather_view_set_flash_scale()= sets the =LrgLightning='s flash intensity to its own strength times the scale; the game sets it every frame before the weather's overlay.  U14.2's overhead bolts take the same call (their flashes are the lightning effect's); the distant storms' flashes on the horizon (=LfSkyView=) are scaled by =a11y.flash-intensity= at each sync (the M14 integration).
+
+A later flash (a spell's burst, a cinematic's white-out) calls =lf_a11y_scale_flash()= on its alpha.
+
+** Motion
+
+=lf_a11y_get_motion_scale(config, effect)= is 1 normally; under =a11y.reduced-motion= it is 0 for =head-bob= and =weapon-sway= and =LF_A11Y_REDUCED_SHAKE= (0.25) for =camera-shake=.  The motions' own options still apply on top (=controls.head-bobbing=, =controls.camera-recoil=).
+
+| Motion | Where | Reduced |
+|--------+-------+---------|
+| head bob | =lf_game_head_bob_m7()= (=LfHeadBobber='s eye offset and nod) | the bobber is held at rest and the offsets are 0 at once |
+| weapon bob | =LfWeaponView= | the idle weapon does not bob |
+| held map | =LfHeldMap= (=lf_held_map_set_sway()=, set by the map window every update) | the paper does not breathe |
+| camera shake | the hit recoil (=lf_camera_rig_add_recoil()=) | =lf_a11y_get_camera_recoil()= caps =controls.camera-recoil= at =low= (a quarter of =very-high=) |
+
+* Colour-blind filters
+
+=a11y.colour-blind= picks protanopia, deuteranopia or tritanopia; =a11y.colour-blind-mode= =correct= (the default, for players) daltonizes, =simulate= shows what such a viewer sees (for checking art and UI colours).  =lf_a11y_configure_colour_blind()= maps the options onto libregnum's =LrgColorblindFilter=: one 3x3 matrix in linear light, the full-severity simulation matrices of Machado, Oliveira and Fernandes (2009), corrections as =I + D (I - S)= with the error shifted into the channels the viewer still tells apart.
+
+- The 3D view: the filter is the last of the view's post passes (below), so it corrects what the player finally sees, after the colour grade and the palette.
+- The UI: =lf_ui_skin_apply_accessibility()= (called by =LfUiManager= before every UI pass) gives the skin the same filter; =lf_ui_skin_draw_text()= and =lf_ui_skin_draw_fill()= recolour their colours through its CPU reference.  This is done in the skin interface's dispatch, so both skins (and any later one) follow; textures (the classic art, icons) are drawn as they are, and text drawn with the skin's own default colour keeps it.
+
+* High contrast
+
+=a11y.high-contrast=, for both skins (again in the skin interface's dispatch):
+
+- text is drawn at full brightness with its hue kept (=lf_a11y_high_contrast_text()=: the brightest channel raised to 1, a near-black colour white) inside a black outline: eight copies offset by =LF_UI_SKIN_OUTLINE= canvas units (at least a pixel) under the text;
+- dark translucent fills (window and plaque backdrops: alpha below 1, no channel above 0.4) become a near-black at least 90 % opaque, so text over them always reads; other fills (bars, markers, the damage flash) keep their hue and alpha at full brightness (=lf_a11y_high_contrast_fill()=);
+- the crosshair grows from 9 to =LF_A11Y_CROSSHAIR_SIZE= (15) canvas units with bars two units thick and opaque (=lf-ui-hud.c=, following the option live);
+- a large yellow pointer outlined in black is drawn at the free pointer (the gamepad's, else the mouse's), =LF_A11Y_CURSOR_SIZE= pixels at 1080 rows; the system cursor's tip sits on its tip (the template does not hand the window out to hide it).
+
+* The view's post passes
+
+With a colour grade, =video.palettize= or =a11y.colour-blind= on, the 3D pass draws into a render texture (retro mode's low target, the render scale's, or one of the window's size) and =lf_game_look_draw_view()= draws it through the passes in a fixed order, each into an intermediate target of the view's own size and the last one to the screen:
+
+1. the colour grade (M8, =LrgColorGrade=; [[file:colour.org][colour.org]]),
+2. the palette (=video.palettize=, =LrgPalettize=): each pixel to the nearest of Daggerfall's 256 colours (=ART_PAL.COL=, through =lf_assets_get_palette()=; the effect's lookup table is rebuilt only when that palette changes), with =video.dither= an 8 x 8 Bayer dither at =LF_A11Y_DITHER_STRENGTH= (0.09, about one step of the palette's ramps) first.  In retro mode the pass runs at the retro target's resolution, so the dither's cells are the retro pixels; when the palette is the last pass its dither scale is the view's pixel size on the screen;
+3. the colour-blind filter.
+
+The HUD and windows are drawn after the view, at the window's resolution (they get high contrast and the UI side of the colour-blind filter instead).  =lf.a11y.passes()= reports the passes of the last frame.
+
+* The 4:3 view and 1.2-tall pixels
+
+=lf_a11y_get_view_frame(aspect_correct, retro_mode, render_scale, width, height, &frame)= says where the 3D view goes.  Without =video.aspect-correct= it is =lf_render_target_size()='s target over the whole window.  With it:
+
+- the view is the largest centred 4:3 rectangle of the window, the rest black bars (=end_retro()= draws them);
+- in retro mode the target is Daggerfall's own grid, 320 x 200 (or 640 x 400), stretched to that rectangle: each pixel is 1.2 times as tall as wide, as the DOS game looked on a 4:3 monitor.  raylib takes the projection's aspect from the target, which would squash the picture, so the frame's =camera_aspect= (the rectangle's 4:3) goes to libregnum's =lrg_camera3d_set_aspect()= in the window's =pre_draw= and the stretched picture is undistorted;
+- otherwise the target is the rectangle's size times =video.render-scale=.
+
+| Window | Options | Target | Drawn at | Camera aspect |
+|--------+---------+--------+----------+---------------|
+| 1920 x 1080 | aspect-correct | 1440 x 1080 | x 240, 1440 x 1080 | target's |
+| 1920 x 1080 | aspect-correct, render-scale 0.5 | 720 x 540 | x 240, 1440 x 1080 | target's |
+| 1920 x 1080 | aspect-correct, retro 320x200 | 320 x 200, point | x 240, 1440 x 1080 | 4:3 |
+| 800 x 1000 | aspect-correct | 800 x 600 | y 200, 800 x 600 | target's |
+
+* Subtitles and remapping
+
+Daggerfall has no spoken lines in play (the intro's narration is in its videos, which carry no separate track), and quests play only sound effects, so there is nothing to subtitle yet; a spoken-audio feature would add its captions through the HUD's message line.  Every key is already remappable since M8 (the options window's Keys page, =input.*=).
+
+* Script API
+
+=lf.a11y= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =flash()=, =motion(effect)=, =recoil()=, =view_frame(w, h)=, =passes()=.
+
+* Tests
+
+- =tests/test-accessibility.c=: the options' defaults and YAML mapping (bad values refused, state unchanged), the flash intensity and its cap, the motion scales and the capped recoil, the held map's still paper, the high-contrast colours, the skin's outlined text and filtered fills through a recording skin (the fill matching the filter's CPU reference), the effects' setup (the grey palette's nearest colour), the view frames above, the damage flash honouring the intensity on a started synthetic game (classic, half, reduced, none) and the crosshair growing under high contrast.
+- libregnum =tests/test-accessibility-filters.c=: the colour-blind matrices on known colours, palettize's nearest colour, lookup table and dither, the camera's aspect override.
+- =tests/window/m14-access.lua=: a shot of each colour-blind filter, both simulated and corrected, the high-contrast UI in both skins, the palettized and dithered views (retro and full resolution) and the 4:3 view with 1.2-tall pixels (=make test-window=).

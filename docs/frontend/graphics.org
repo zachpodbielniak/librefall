@@ -28,7 +28,16 @@ M14 (U14.1) added the lighting options ([[file:../world/shadows.org][world/shado
 | high | medium | true | false | daylight | true |
 | ultra | high | true | true | daylight | true |
 
-Medium is librefall's defaults.  =lf_graphics_preset_apply()= sets the preset's values and turns =video.retro-mode= off (it would hide the render scale); =lf_graphics_preset_detect()= names the preset the options hold now, =custom= when none (or with retro mode on).  The options window's *Graphics preset* row (video page) shows the detected preset and steps to the next (from custom to low or ultra); the four options are saved like any edited row.  =lf.frontend.graphics_preset()=, =set_graphics_preset(nick)=.
+The M14 integration added the sky ([[file:../world/enhanced-sky.org][world/enhanced-sky.org]]: =video.sky-bodies=, =video.sky-procedural= and =video.sky-clouds= together) and the world look ([[file:../look/world-look.org][look/world-look.org]]); low and medium keep the classic look.  =video.landforms= changes the ground you walk on and stays out of the presets; the =weather.*= options are play, not looks, and stay out too:
+
+| Preset | sky | =video.sky-cloud-shadows= | =video.water= | =video.windows= | =video.horizon-ring= | =video.grass= | =video.trees= | =video.heat-haze= |
+|--------+------+------+------+------+------+------+------+------|
+| low | false | false | classic | classic | false | false | classic | false |
+| medium | false | false | classic | classic | false | false | classic | false |
+| high | true | false | shader | real | true | false | classic | false |
+| ultra | true | true | shader | real | true | true | low-poly | true |
+
+Medium is librefall's defaults.  =lf_graphics_preset_apply()= sets the preset's values and turns =video.retro-mode= off (it would hide the render scale); =lf_graphics_preset_detect()= names the preset the options hold now, =custom= when none (or with retro mode on).  The options window's *Graphics preset* row (video page) shows the detected preset and steps to the next (from custom to low or ultra); the options it sets are saved like any edited row.  =lf.frontend.graphics_preset()=, =set_graphics_preset(nick)=.
 
 * Render scale
 

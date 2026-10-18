@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -541,6 +541,16 @@ enum {
 	PROP_VR_UI_WIDTH,
 	PROP_VR_SWING_SPEED,
 	PROP_VR_MAIN_HAND,
+
+	/* a11y: and the retro video keys (M14 U14.8, docs/look/accessibility.org) */
+	PROP_A11Y_REDUCED_MOTION,
+	PROP_A11Y_FLASH_INTENSITY,
+	PROP_A11Y_COLOUR_BLIND,
+	PROP_A11Y_COLOUR_BLIND_MODE,
+	PROP_A11Y_HIGH_CONTRAST,
+	PROP_VIDEO_PALETTIZE,
+	PROP_VIDEO_DITHER,
+	PROP_VIDEO_ASPECT_CORRECT,
 
 	N_PROPS
 };
@@ -5188,6 +5198,88 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_VR_MAIN_HAND] = g_param_spec_enum("vr-main-hand", NULL,
 		"The hand that aims, swings, activates and turns (right or left); the other moves "
 		"and casts", LRG_TYPE_VR_HAND, LRG_VR_HAND_RIGHT, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-reduced-motion:
+	 *
+	 * Limit the camera and view motion and the screen flashes.
+	 */
+	properties[PROP_A11Y_REDUCED_MOTION] = g_param_spec_boolean("a11y-reduced-motion", NULL,
+		"Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most "
+		"controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a "
+		"quarter of their strength (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-flash-intensity:
+	 *
+	 * The strength of full-screen flashes.
+	 */
+	properties[PROP_A11Y_FLASH_INTENSITY] = g_param_spec_double("a11y-flash-intensity", NULL,
+		"The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 "
+		"(classic); a11y.reduced-motion caps it at 0.25 (M14)",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-colour-blind:
+	 *
+	 * A colour-blind filter over the 3D view and the UI's colours.
+	 */
+	properties[PROP_A11Y_COLOUR_BLIND] = g_param_spec_enum("a11y-colour-blind", NULL,
+		"A colour vision filter over the 3D view (after the colour grade) and the UI's text and "
+		"fill colours: off, protanopia, deuteranopia or tritanopia (M14)",
+		LF_TYPE_COLOUR_BLIND, LF_COLOUR_BLIND_OFF, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-colour-blind-mode:
+	 *
+	 * Correct the colours for such a viewer, or simulate what they see.
+	 */
+	properties[PROP_A11Y_COLOUR_BLIND_MODE] = g_param_spec_enum("a11y-colour-blind-mode", NULL,
+		"What a11y.colour-blind does: correct (shift what the viewer cannot tell apart into "
+		"colours they can) or simulate (show what such a viewer sees) (M14)",
+		LF_TYPE_COLOUR_BLIND_MODE, LF_COLOUR_BLIND_MODE_CORRECT, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-high-contrast:
+	 *
+	 * The high-contrast UI theme.
+	 */
+	properties[PROP_A11Y_HIGH_CONTRAST] = g_param_spec_boolean("a11y-high-contrast", NULL,
+		"High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger "
+		"crosshair and a large pointer (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-palettize:
+	 *
+	 * Draw the 3D view with Daggerfall's 256 colours.
+	 */
+	properties[PROP_VIDEO_PALETTIZE] = g_param_spec_boolean("video-palettize", NULL,
+		"Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel "
+		"the nearest colour, after the colour grade (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-dither:
+	 *
+	 * An ordered dither before the palette.
+	 */
+	properties[PROP_VIDEO_DITHER] = g_param_spec_boolean("video-dither", NULL,
+		"With video.palettize, an ordered (8 x 8 Bayer) dither before the palette, so gradients "
+		"become patterns instead of bands (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-aspect-correct:
+	 *
+	 * The 3D view at 4:3, retro pixels 1.2 tall.
+	 */
+	properties[PROP_VIDEO_ASPECT_CORRECT] = g_param_spec_boolean("video-aspect-correct", NULL,
+		"Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn "
+		"at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as "
+		"wide, as on a 1990s monitor (M14)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

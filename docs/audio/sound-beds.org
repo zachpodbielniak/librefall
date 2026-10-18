@@ -25,7 +25,7 @@
 | a building | the wind x 0.55, muffled | the rain x 0.55, muffled | - | - | - | - |
 | a dungeon | - | - | - | - | - | 1 |
 
-- *The wind*: =lf_sound_beds_set_wind_strength()= is the input of the sky's daily wind (U14.2); until it is given (or with a value below 0) the weather's wind of the table is used: sunny 0.2, cloudy 0.3, overcast 0.4, fog 0.1, rain 0.55, thunder 0.9, snow 0.5.
+- *The wind*: a strength given with =lf_sound_beds_set_wind_strength()= wins; otherwise, with =weather.wind= on, the bed follows the day's wind of the session's atmosphere (=lf_atmosphere_get_wind()=, the wind the flora sways in; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]], wired by the M14 integration); otherwise (or with a value below 0) the weather's wind of the table is used: sunny 0.2, cloudy 0.3, overcast 0.4, fog 0.1, rain 0.55, thunder 0.9, snow 0.5.
 - *Rain*: rain 0.7, thunder 1, nothing else.
 - *Day* is 6:00 .. 18:00.
 - *Muffled*: the outdoor bed's own =LrgLowPass= glides to 500 Hz (0.3 s) while the player is indoors or under ground; it is open outside.

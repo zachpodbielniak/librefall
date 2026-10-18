@@ -127,6 +127,14 @@ static const OptRow audio_rows[] = {
 	{ "audio.alternate-music", LF_N("Alternate music"), 0.0, 0 },
 	{ "audio.positional-sfx", LF_N("Positional sound"), 0.0, 0 },
 	{ "audio.soundfont", "SoundFont", 0.0, OPT_SOUNDFONT | OPT_RESTART },
+	/* M14 integration: the immersive audio (U14.6) */
+	{ "audio.footsteps", LF_N("Footsteps"), 0.0, 0 },
+	{ "audio.armor-sway", LF_N("Armour sway"), 0.0, 0 },
+	{ "audio.reverb", LF_N("Reverb"), 0.0, 0 },
+	{ "audio.low-pass", LF_N("Muffled sounds"), 0.0, 0 },
+	{ "audio.dungeon-fog", LF_N("Dungeon fog"), 0.0, 0 },
+	{ "audio.sound-beds", LF_N("Sound beds"), 0.0, 0 },
+	{ "audio.sound-bed-volume", LF_N("Sound bed volume"), 0.05, OPT_PERCENT },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -212,6 +220,37 @@ static const OptRow look_rows[] = {
 	{ "video.handheld-torch", LF_N("Handheld torch"), 0.0, 0 },
 	{ "ui.shield-widget", LF_N("Shield in view"), 0.0, 0 },
 	{ "ui.weapon-widget", LF_N("Weapon condition"), 0.0, 0 },
+	/* M14 (U14.8): accessibility and the retro view (the page scrolls) */
+	{ "a11y.reduced-motion", LF_N("Reduced motion"), 0.0, 0 },
+	{ "a11y.flash-intensity", LF_N("Flash strength"), 0.1, OPT_PERCENT },
+	{ "a11y.colour-blind", LF_N("Colour-blind filter"), 0.0, 0 },
+	{ "a11y.colour-blind-mode", LF_N("Colour-blind mode"), 0.0, 0 },
+	{ "a11y.high-contrast", LF_N("High contrast"), 0.0, 0 },
+	{ "video.palettize", LF_N("256 colours"), 0.0, 0 },
+	{ "video.dither", LF_N("Dither"), 0.0, 0 },
+	{ "video.aspect-correct", LF_N("4:3 view"), 0.0, 0 },
+	/* M14 integration: lighting (U14.1), the sky (U14.2), the world look
+	 * (U14.3) and the Morrowind layer (U14.4); the graphics preset sets
+	 * the lighting, sky and world rows together */
+	{ "video.shadows", LF_N("Shadows"), 0.0, 0 },
+	{ "video.volumetric-air", LF_N("Light in the air"), 0.0, 0 },
+	{ "video.clustered-lights", LF_N("Clustered lights"), 0.0, 0 },
+	{ "video.interior-lighting", LF_N("Interior lighting"), 0.0, 0 },
+	{ "video.lut-time-of-day", LF_N("Time-of-day colours"), 0.0, 0 },
+	{ "video.sky-bodies", LF_N("Sun, moons and stars"), 0.0, 0 },
+	{ "video.sky-procedural", LF_N("Procedural sky"), 0.0, 0 },
+	{ "video.sky-clouds", LF_N("Clouds"), 0.0, 0 },
+	{ "video.sky-cloud-shadows", LF_N("Cloud shadows"), 0.0, 0 },
+	{ "video.sky-time-lapse", LF_N("Sky time-lapse"), 0.0, 0 },
+	{ "video.water", LF_N("Water"), 0.0, 0 },
+	{ "video.windows", LF_N("Windows"), 0.0, 0 },
+	{ "video.heat-haze", LF_N("Heat haze"), 0.0, 0 },
+	{ "video.horizon-ring", LF_N("Distant land"), 0.0, 0 },
+	{ "video.grass", LF_N("Grass"), 0.0, 0 },
+	{ "video.trees", LF_N("Trees"), 0.0, 0 },
+	{ "morrowind.bodies", LF_N("Morrowind bodies"), 0.0, 0 },
+	{ "morrowind.first-person", LF_N("Morrowind arms"), 0.0, 0 },
+	{ "morrowind.npc-bodies", LF_N("Morrowind townspeople"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -1055,9 +1094,21 @@ options_action(
 				g_hash_table_add(st->edited_keys, g_strdup("video.height"));
 			/* M8 (U8.6): a preset changes the options it names */
 			if ((rows[index].flags & OPT_PRESET) != 0) {
-				g_hash_table_add(st->edited_keys, g_strdup("world.view-distance"));
-				g_hash_table_add(st->edited_keys, g_strdup("video.texture-filter"));
-				g_hash_table_add(st->edited_keys, g_strdup("video.retro-mode"));
+				/* M14: and the lighting (U14.1), the sky (U14.2) and the
+				 * world look (U14.3) the presets set since the M14
+				 * integration (lf_graphics_preset_apply()) */
+				static const gchar * const preset_keys[] = {
+					"world.view-distance", "video.texture-filter", "video.retro-mode",
+					"video.shadows", "video.clustered-lights", "video.volumetric-air",
+					"video.interior-lighting", "video.lut-time-of-day", "video.sky-bodies",
+					"video.sky-procedural", "video.sky-clouds", "video.sky-cloud-shadows",
+					"video.water", "video.windows", "video.horizon-ring", "video.grass",
+					"video.trees", "video.heat-haze"
+				};
+				guint k;
+
+				for (k = 0; k < G_N_ELEMENTS(preset_keys); k++)
+					g_hash_table_add(st->edited_keys, g_strdup(preset_keys[k]));
 			}
 			commit(st, config, NULL);
 		}

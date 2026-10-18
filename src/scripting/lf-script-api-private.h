@@ -116,7 +116,8 @@ G_BEGIN_DECLS
 	X(law) \
 	X(activities) \
 	X(morrowind) \
-	X(fx)
+	X(fx) \
+	X(a11y)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -130,7 +131,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "morrowind", "fx", NULL }
+                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "morrowind", "fx", "a11y", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

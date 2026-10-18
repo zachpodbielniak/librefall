@@ -340,6 +340,36 @@ configured_volume(LfSoundBeds *self)
 	return (gfloat)CLAMP(bed * sfx * master, 0.0, 1.0);
 }
 
+/*
+ * current_wind:
+ * M14 integration (U14.2 x U14.6): the wind bed's strength.  A strength
+ * set with lf_sound_beds_set_wind_strength() wins; otherwise, with
+ * weather.wind on and the session's atmosphere attached, the day's wind
+ * of lf_atmosphere_get_wind() (the one the flora sways in); otherwise -1:
+ * the weather's table wind.
+ */
+static gfloat
+current_wind(LfSoundBeds *self)
+{
+	LfAtmosphere *atmosphere;
+	LfWorldTime *clock;
+	gboolean daily;
+	gfloat strength;
+
+	if (self->wind >= 0.0f)
+		return self->wind;
+	daily = FALSE;
+	g_object_get(self->config, "weather-wind", &daily, NULL);
+	atmosphere = lf_atmosphere_get_for_session(self->session);
+	clock = lf_session_get_world_time(self->session);
+	if (!daily || atmosphere == NULL || clock == NULL)
+		return -1.0f;
+	strength = 0.0f;
+	lf_atmosphere_get_wind(atmosphere, (gint64)(lf_world_time_to_classic(clock) / 1440u), NULL, NULL,
+	                       &strength);
+	return CLAMP(strength, 0.0f, 1.0f);
+}
+
 void
 lf_sound_beds_update(LfSoundBeds *self)
 {
@@ -353,7 +383,7 @@ lf_sound_beds_update(LfSoundBeds *self)
 		return;
 	g_object_get(self->config, "audio-sound-beds", &enabled, NULL);
 	if (enabled)
-		lf_sound_beds_compute_levels(self->session, self->wind, &self->levels);
+		lf_sound_beds_compute_levels(self->session, current_wind(self), &self->levels);
 	else
 		memset(&self->levels, 0, sizeof(self->levels));
 

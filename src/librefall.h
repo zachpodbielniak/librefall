@@ -648,6 +648,9 @@
 #include "vr/lf-vr-panel.h"
 #include "vr/lf-vr.h"
 
+/* M14 (U14.8): accessibility and the retro view */
+#include "look/lf-accessibility.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

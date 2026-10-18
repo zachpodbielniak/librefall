@@ -319,6 +319,13 @@ Sound volume,Sound volume
 Music,Music
 Alternate music,Alternate music
 Positional sound,Positional sound
+Footsteps,Footsteps
+Armour sway,Armour sway
+Reverb,Reverb
+Muffled sounds,Muffled sounds
+Dungeon fog,Dungeon fog
+Sound beds,Sound beds
+Sound bed volume,Sound bed volume
 Mouse sensitivity,Mouse sensitivity
 Invert mouse,Invert mouse
 Head bobbing,Head bobbing
@@ -378,6 +385,33 @@ Blood decals,Blood decals
 Handheld torch,Handheld torch
 Shield in view,Shield in view
 Weapon condition,Weapon condition
+Reduced motion,Reduced motion
+Flash strength,Flash strength
+Colour-blind filter,Colour-blind filter
+Colour-blind mode,Colour-blind mode
+High contrast,High contrast
+256 colours,256 colours
+Dither,Dither
+4:3 view,4:3 view
+Shadows,Shadows
+Light in the air,Light in the air
+Clustered lights,Clustered lights
+Interior lighting,Interior lighting
+Time-of-day colours,Time-of-day colours
+"Sun, moons and stars","Sun, moons and stars"
+Procedural sky,Procedural sky
+Clouds,Clouds
+Cloud shadows,Cloud shadows
+Sky time-lapse,Sky time-lapse
+Water,Water
+Windows,Windows
+Heat haze,Heat haze
+Distant land,Distant land
+Grass,Grass
+Trees,Trees
+Morrowind bodies,Morrowind bodies
+Morrowind arms,Morrowind arms
+Morrowind townspeople,Morrowind townspeople
 On,On
 Off,Off
 Auto,Auto

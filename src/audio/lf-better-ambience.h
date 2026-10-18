@@ -123,7 +123,7 @@ typedef struct {
 } LfDungeonFog;
 
 /**
- * lf_reverb_zone_get_preset:
+ * lf_reverb_zone_get_preset: (skip)
  * @zone: a zone
  * @level: the configured level
  *
@@ -229,7 +229,7 @@ void
 lf_better_ambience_update(LfBetterAmbience *self);
 
 /**
- * lf_better_ambience_get_effects:
+ * lf_better_ambience_get_effects: (skip)
  * @self: an #LfBetterAmbience
  *
  * Returns: (transfer none): the low-pass and the reverb, in that order
@@ -238,7 +238,7 @@ LrgAudioEffectChain *
 lf_better_ambience_get_effects(LfBetterAmbience *self);
 
 /**
- * lf_better_ambience_get_reverb:
+ * lf_better_ambience_get_reverb: (skip)
  * @self: an #LfBetterAmbience
  *
  * Returns: (transfer none): the reverb
@@ -247,7 +247,7 @@ LrgReverb *
 lf_better_ambience_get_reverb(LfBetterAmbience *self);
 
 /**
- * lf_better_ambience_get_low_pass:
+ * lf_better_ambience_get_low_pass: (skip)
  * @self: an #LfBetterAmbience
  *
  * Returns: (transfer none): the low-pass

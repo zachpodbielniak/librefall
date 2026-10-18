@@ -827,6 +827,10 @@ on_held_update(
 	delta = args != NULL ? lf_hook_event_get_double(args, "elapsed",
 	                                                lf_hook_event_get_double(args, "delta", 0.0))
 	                     : 0.0;
+	/* M14 (U14.8): a11y.reduced-motion holds the paper still */
+	lf_held_map_set_sway(state->held,
+	                     lf_a11y_get_motion_scale(lf_ui_manager_get_config(lf_ui_frame_get_manager(frame)),
+	                                              LF_MOTION_EFFECT_WEAPON_SWAY));
 	lf_held_map_update(state->held, delta);
 	if (!lf_held_map_get_held(state->held))
 		return;

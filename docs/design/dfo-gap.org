@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 14 (=v0.8.0=, look, sound and VR) delivered the rows marked =done (U14.n ...)= and =partial (U14.n ...)=: 3D shadows, the volumetric air, clustered lights and interior lighting rules, colour lookup tables; the enhanced sky, preset skies, clouds, fronts and the weather map, distant storms, bolts and delayed thunder, rain curtains, the time-lapse, the daily wind with flora sway, lying snow with tracks, seasonal tints; the water shader, real windows, heat haze, the horizon ring, landforms, grass and low-poly trees; the Morrowind layer on the player's own data; the Plus skin, weapon glow, blood decals, first-person widgets, handheld torches; immersive footsteps, Better Ambience's effects, sound beds, MIDI out; =--vr=; reduced motion, colour-blind and high-contrast palettes and the retro extras ([[file:m14-contract.org][m14-contract.org]]).
 - Milestone 13 (=v0.7.0=, living world) delivered the rows marked =done (U13.n ...)= and =partial (U13.n ...)=: professions and fishing with the materials bag, world quests, hunts, Oblivion gates and world bosses (solo), real estate, businesses and investments, the living world's day plans, travellers, caravans and raids, survival, law and standing, and the things to do (bounty boards, searchables, world items, ambient text, gravestones, the family line, tavern games, the arena league) ([[file:m13-contract.org][m13-contract.org]]).
 - Milestone 12 (=v0.6.0=, smarter foes and delves) delivered the rows marked =done (U12.n ...)=: the navigation mesh and =LfNavigator=, the tactics layer with props as cover, telegraphed blows, poise and weapon techniques, revenants and feuds, the town watch against monsters, and solo delves with tiers, affixes, keys, the journey and the companion ([[file:m12-contract.org][m12-contract.org]]).
 - Milestone 11 (=v0.5.0=, loot and foes) delivered the rows marked =done (U11.n ...)=: gear tiers with affixes, legendaries, sockets, sets, the codex and the item services; elite and champion foes and Meaner Monsters; the rule mods as built-in mods (Roleplay & Realism, Unleveled Loot, physical combat, DFO balance); skills past 100, master perks, the leveling choice, specialisations and signature spells; the combat feel (respawn, arrows, readied and both hands, hit flash and sprays, the wallet, the healing supply and repair kits).  Partial: Roleplay & Realism's items (nine pieces) and the balance arc (BAL3, FULL-GUARD and the Master Skills floor).
@@ -87,7 +88,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Mages Guild library bookshelf (base game) | =bookshelf.js= | done (U8.8, [[file:../economy/furniture.org][economy/furniture.org]]) | MIT | - | S | 8 |
 | Potion maker ingredient checks (base game) | - | done (U8.8: units per stack) | MIT | - | S | 8 |
 | Animal flats' sounds near the player (base game) | =animalAmbience.js= | done (U8.8, [[file:../audio/animals.org][audio/animals.org]]) | MIT | - | S | 8 |
-| Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | partial: modern skin, fewer windows, restart to switch | MIT | - | L | 14 |
+| Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | done (U14.5: =ui.skin= =plus= over every window, switched live; [[file:../ui/skins.org][ui/skins.org]]; the classic art kept inside its frames) | MIT | - | L | 14 |
 | Held map, one map with world / town / dungeon tabs | =Held-Map-Arc=, =Enhanced-Maps-Arc= | done (U10.1: the map window with world, region, town and dungeon tabs, =ui.map-window= unified; the held map =ui.held-map=, procedural thumbs, no arms until M14; [[file:../map/map-window.org][map/map-window.org]], [[file:../map/held-map.org][map/held-map.org]]) | MIT (held-map art: confirm) | art | L | 10 |
 | 3D automap inked on parchment | =Dungeon-Map-3D= | done (U10.1: =ui.dungeon-map= inked, an orthographic cutaway on parchment; [[file:../map/ink.org][map/ink.org]]) | MIT | lrg | M | 10 |
 | 2D floor automap, map tabs | =automap/automapFloors.js= | done (U10.1: the floor plan, one storey at a time, from the automap's reveal; [[file:../map/floor-plan.org][map/floor-plan.org]]) | MIT | - | M | 10 |
@@ -166,16 +167,16 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Readied spellcasting hands | =Readied-Spellcasting-Hands= | done (U11.5: =combat.readied-hands=; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
 | Two hands (both weapons drawn, mirrored fists) | =Two-Hands= | done (U11.5: =combat.both-hands= draws the off-hand weapon; [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (weapon view) | M | 11 |
 | Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | done (U11.5: =combat.hit-flash=, =combat.impact-sprays= (blood, dust, sparks); [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (tint) | S | 11 |
-| Weapon glow | =Weapon-Glow= | missing | MIT | lrg (shader) | M | 14 |
-| Blood decals, bleeding | =Blood-Arc= | missing | MIT | lrg (decals) | M | 14 |
+| Weapon glow | =Weapon-Glow= | done (U14.5, =video.weapon-glow=; [[file:../combat/weapon-view.org][combat/weapon-view.org]]) | MIT | lrg (shader) | M | 14 |
+| Blood decals, bleeding | =Blood-Arc= | done (U14.5, =video.blood-decals=; [[file:../combat/blood-decals.org][combat/blood-decals.org]]; red for every target, no bleeding over time) | MIT | lrg (decals) | M | 14 |
 | Weapon techniques (per-type active skills) | =Weapon-Techniques= | done (U12.2, [[file:../combat/techniques.org][combat/techniques.org]]) | MIT | lrg (FX) | L | 12 |
 | Dwarven Thunderlock (gun), Gilded rung | =Dwarven-Thunderlock=, =Gilded= | missing | MIT code; art is Mac's | art | L | not planned |
-| Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | missing | re-derive; sprites user art | art | M | 14 |
-| Handheld torches | =Handheld-Torches= | partial: torch light from items | re-derive | art | M | 14 |
+| Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | partial (U14.5: the shield and the weapon's condition widgets, =ui.shield-widget=, =ui.weapon-widget=; vector shapes, no new weapon kinds; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) | re-derive; sprites user art | art | M | 14 |
+| Handheld torches | =Handheld-Torches= | done (U14.5, =video.handheld-torch=: torch, lantern, candle in the free hand, the light flickering) | re-derive | art | M | 14 |
 | Physical items (dropped items lie in the world) | =Physical-Items= | done (U13.9: =activities.world-items=, items lying in houses, shops and taverns, picked up and kept per space; [[file:../activities/world.org][activities/world.org]]) | re-derive | - | M | 13 |
 | Class skins, Eye of the Beholder sprites | =Eye-Of-The-Beholder= | partial: 8-direction body | re-derive; user art | art | M | 9 |
 | Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | partial (U13.9: =activities.family-line=, the family tree, heirs, the heirloom and the deed, =activities.permadeath=; no marriage; [[file:../activities/family.org][activities/family.org]]) | re-derive | - | L | 13 |
-| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | partial: the readers (U9.4: BSA, ESM, NIF, KF, DDS; [[file:../installation/morrowind.org][installation/morrowind.org]]); drawing is M14 | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
+| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | done (U9.4 readers; U14.4 drawing: bodies, first-person arms, mapped gear, sheathing, spell effects, parkour poses; [[file:../look/morrowind-layer.org][look/morrowind-layer.org]]; no arrows, quivers or face morphs) | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
 
 ** Enemy AI
 
@@ -218,29 +219,29 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| 3D shadow maps (the parity audit's last =missing= rows) | =Enhanced-Lighting-Arc= EL2 | missing: =lrg-shadow-map.h= is 2D | MIT | lrg | L | 14 |
-| Volumetric air pass, clustered lights | EL3 | partial: light grid | MIT | lrg | L | 14 |
-| Enhanced sky (sun and moon discs, stars) | =render/enhancedSky.js= | missing | MIT | lrg | M | 14 |
-| Dynamic skies (preset sky textures by weather) | =Dynamic-Skies= | missing | re-derive; user art | lrg | M | 14 |
-| Volumetric clouds and cloud shadows | =Volumetric-Clouds-Arc= | missing | MIT | lrg | L | 14 |
-| Weather fronts, regional weather map, distant storms, bolts, rain curtains | =Weather-Arc= | partial: DFU weather, local rain / snow / fog / flash | MIT | lrg | L | 14 |
-| Rest time-lapse of the sky | =Clock-Arc= | missing | MIT | - | S | 14 |
+| 3D shadow maps (the parity audit's last =missing= rows) | =Enhanced-Lighting-Arc= EL2 | done (U14.1: =LrgShadowRenderer=, cascades and point cubes, spell shadows; [[file:../world/shadows.org][world/shadows.org]]; billboards neither cast nor receive) | MIT | lrg | L | 14 |
+| Volumetric air pass, clustered lights | EL3 | done (U14.1: =video.volumetric-air=, =video.clustered-lights=; [[file:../world/lighting.org][world/lighting.org]]) | MIT | lrg | L | 14 |
+| Enhanced sky (sun and moon discs, stars) | =render/enhancedSky.js= | done (U14.2, =video.sky-bodies=; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) | MIT | lrg | M | 14 |
+| Dynamic skies (preset sky textures by weather) | =Dynamic-Skies= | done (U14.2, =video.sky-procedural=: procedural preset skies by weather, no new art) | re-derive; user art | lrg | M | 14 |
+| Volumetric clouds and cloud shadows | =Volumetric-Clouds-Arc= | partial (U14.2: =video.sky-clouds= layered slices, not a raymarched volume; =video.sky-cloud-shadows= on terrain only) | MIT | lrg | L | 14 |
+| Weather fronts, regional weather map, distant storms, bolts, rain curtains | =Weather-Arc= | done (U14.2: =weather.fronts= with the map window's weather, =weather.distant-storms=, =weather.thunder-delay= bolts, =weather.rain-curtains=) | MIT | lrg | L | 14 |
+| Rest time-lapse of the sky | =Clock-Arc= | done (U14.2, =video.sky-time-lapse=) | MIT | - | S | 14 |
 | Water shader (waves, reflection, shoreline) | =Water-Arc= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; screen-space reflection, no planar) | MIT | lrg | L | 14 |
-| Windfall: daily wind, flora sway, wind audio | =Windfall= | partial: particles drift | re-derive | lrg (vertex sway) | M | 14 |
-| Snow that builds, melts and takes tracks | =Snowfall=, =EE9-Surface-Field-Design= | partial: snow particles | re-derive (Snowfall), MIT (EE9) | lrg | L | 14 |
-| Seasons of the Iliac Bay (seasonal nature flats) | =Seasons-Iliac-Bay= | partial: DFU winter archives | re-derive; user art (=.dfmod=) | M9 reader | M | 14 |
+| Windfall: daily wind, flora sway, wind audio | =Windfall= | done (U14.2 =weather.wind= daily wind and flora sway; the wind bed of U14.6 follows it since the M14 integration) | re-derive | lrg (vertex sway) | M | 14 |
+| Snow that builds, melts and takes tracks | =Snowfall=, =EE9-Surface-Field-Design= | partial (U14.2, =weather.snow-cover=: builds, melts and takes tracks on terrain, not on roofs or models) | re-derive (Snowfall), MIT (EE9) | lrg | L | 14 |
+| Seasons of the Iliac Bay (seasonal nature flats) | =Seasons-Iliac-Bay= | partial (U14.2, =weather.seasonal-flats=: seasonal tints and the classic winter archives; new seasonal art only through packs) | re-derive; user art (=.dfmod=) | M9 reader | M | 14 |
 | Real windows (interior-mapped rooms) | =Real-Windows= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; interior mapping on a world grid of rooms) | MIT | lrg | M | 14 |
 | Heat haze | =Heat-Haze= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]) | re-derive | lrg (post) | S | 14 |
 | Horizon ring and aerial haze | =render/farRing.js= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]) | MIT | lrg (terrain LOD) | L | 14 |
 | Landforms (raised ranges, river beds, cut roads) | =Landforms= | partial (U14.3, [[file:../look/world-look.org][look/world-look.org]]: hills, ridges and gullies; no river beds or cut roads) | MIT | lrg (terrain) | L | 14 |
 | Grass meadow, low-poly trees | =Enhanced-Environments-Arc=, =Low-Poly-Trees= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; our own meshes) | MIT (grass code; tufts: confirm), re-derive trees | lrg (instancing), art | L | 14 |
-| Improved interior lighting rules | =improvedInteriorLighting.js= | partial | re-derive | - | S | 14 |
-| Retro extras (palettize, dither, aspect) | =Retro-Mode= | partial: =video.retro-mode= | MIT (DFU) | lrg (LUT) | S | 14 |
-| Immersive footsteps (surface steps, armour sway) | =Immersive-Footsteps= | missing: DFU footsteps | MIT code; clips: confirm | art | M | 14 |
-| Better Ambience (reverb, dungeon fog, shake, low-pass) | =Better-Ambience= | partial: recoil shake | MIT (with clips) | lrg (reverb bus) | M | 14 |
-| Looping sound beds, wind bed | =enhancedSounds.js= | partial: one-shots only | MIT | - | S | 14 |
-| MIDI out to a device | =midiOut.js= | missing | MIT | - | S | 14 |
-| Reduced motion, colour-blind and high-contrast palettes | =uiPrefs.js= | partial: shake level; =lrg= colour-blind filter unused | MIT | - | S | 14 |
+| Improved interior lighting rules | =improvedInteriorLighting.js= | done (U14.1, =video.interior-lighting= =daylight=: windows by day, candles at night) | re-derive | - | S | 14 |
+| Retro extras (palettize, dither, aspect) | =Retro-Mode= | done (U14.8: =video.palettize=, =video.dither=, =video.aspect-correct=; [[file:../look/accessibility.org][look/accessibility.org]]) | MIT (DFU) | lrg (LUT) | S | 14 |
+| Immersive footsteps (surface steps, armour sway) | =Immersive-Footsteps= | partial (U14.6: =audio.footsteps=, =audio.armor-sway= with their rules; Immersive Footsteps' clips not shipped (no clip licence), the families silent until a player installs them; [[file:../audio/footsteps.org][audio/footsteps.org]]) | MIT code; clips: confirm | art | M | 14 |
+| Better Ambience (reverb, dungeon fog, shake, low-pass) | =Better-Ambience= | partial (U14.6: =audio.reverb= zones, =audio.low-pass=, =audio.dungeon-fog=; Better Ambience's clips not vendored, its camera shake and rain particles not ported; [[file:../audio/better-ambience.org][audio/better-ambience.org]]) | MIT (with clips) | lrg (reverb bus) | M | 14 |
+| Looping sound beds, wind bed | =enhancedSounds.js= | done (U14.6, =audio.sound-beds=: layered beds and a wind bed on the daily wind; [[file:../audio/sound-beds.org][audio/sound-beds.org]]) | MIT | - | S | 14 |
+| MIDI out to a device | =midiOut.js= | done (U14.6, =audio.midi-out=: ALSA sequencer; not tried on real hardware; [[file:../audio/midi-out.org][audio/midi-out.org]]) | MIT | - | S | 14 |
+| Reduced motion, colour-blind and high-contrast palettes | =uiPrefs.js= | done (U14.8: =a11y.reduced-motion=, =a11y.flash-intensity=, =a11y.colour-blind= on libregnum's real filter, =a11y.high-contrast=) | MIT | - | S | 14 |
 | Tamriel continent beyond the bay | =Tamriel= | missing | MIT (map art: confirm) | art, lrg | M | 14 |
 | Beautiful villages and cities, World of Daggerfall, windmills, aquatic sprites | =Beautiful-Towns= and others | missing | re-derive / with credit | wdr, art | L | 9 (data as user mods) |
 
@@ -340,7 +341,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Investments for gold | bank | 13: done (=v0.7.0=, [[file:../economy/investments.org][economy/investments.org]]), 18 |
 | Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid) |
 | World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 |
-| VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14 |
+| VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14: done (=v0.8.0=, [[file:../vr/00_index.org][vr/]]; the stereo GL path not yet run on a headset: no OpenXR runtime on the build hosts) |
 | Grouping and parties online | social | 16 |
 | Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16 |
 | Server-side mods | server mod host | 16 |

@@ -17,18 +17,26 @@
 /* the table, indexed by LfGraphicsPreset (custom has none) */
 static const LfGraphicsPresetValues preset_values[] = {
 	/* custom */
-	{ 0, NULL, 0.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE },
+	{ 0, NULL, 0.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
+	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
 	/* low */
-	{ 1, "point", 0.5, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE },
-	/* medium: the defaults (classic lighting) */
+	{ 1, "point", 0.5, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
+	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
+	/* medium: the defaults (the classic look) */
 	{ 2, "point-mipmapped", 1.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE,
-	  LF_INTERIOR_LIGHTING_CLASSIC, FALSE },
-	/* high: M14 shadows, clusters, daylit interiors, the time-of-day grade */
+	  LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
+	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
+	/* high: M14 shadows, clusters, daylit interiors, the time-of-day grade;
+	 * the sun, moons, stars, procedural sky and clouds; the water shader,
+	 * real windows and the distant land */
 	{ 3, "bilinear", 1.0, LF_SHADOW_QUALITY_MEDIUM, TRUE, FALSE,
-	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE },
-	/* ultra: and the volumetric air */
+	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE,
+	  TRUE, FALSE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
+	/* ultra: and the volumetric air, the clouds' shadows, grass, low-poly
+	 * trees and the heat haze */
 	{ 4, "trilinear", 1.0, LF_SHADOW_QUALITY_HIGH, TRUE, TRUE,
-	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE }
+	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE,
+	  TRUE, TRUE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, TRUE, LF_TREE_LOOK_LOW_POLY, TRUE }
 };
 
 gboolean
@@ -65,6 +73,16 @@ lf_graphics_preset_apply(
 	             "video-volumetric-air", values.volumetric_air,
 	             "video-interior-lighting", values.interior_lighting,
 	             "video-lut-time-of-day", values.lut_time_of_day,
+	             "video-sky-bodies", values.sky,
+	             "video-sky-procedural", values.sky,
+	             "video-sky-clouds", values.sky,
+	             "video-sky-cloud-shadows", values.cloud_shadows,
+	             "video-water", values.water,
+	             "video-windows", values.windows,
+	             "video-horizon-ring", values.horizon_ring,
+	             "video-grass", values.grass,
+	             "video-trees", values.trees,
+	             "video-heat-haze", values.heat_haze,
 	             NULL);
 	return TRUE;
 }
@@ -82,6 +100,16 @@ lf_graphics_preset_detect(LfConfig *config)
 	gboolean air;
 	gint interior;
 	gboolean lut;
+	gboolean bodies;
+	gboolean procedural;
+	gboolean clouds;
+	gboolean cloud_shadows;
+	gint water;
+	gint windows;
+	gboolean ring;
+	gboolean grass;
+	gint trees;
+	gboolean haze;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), LF_GRAPHICS_PRESET_CUSTOM);
 
@@ -95,6 +123,16 @@ lf_graphics_preset_detect(LfConfig *config)
 	             "video-volumetric-air", &air,
 	             "video-interior-lighting", &interior,
 	             "video-lut-time-of-day", &lut,
+	             "video-sky-bodies", &bodies,
+	             "video-sky-procedural", &procedural,
+	             "video-sky-clouds", &clouds,
+	             "video-sky-cloud-shadows", &cloud_shadows,
+	             "video-water", &water,
+	             "video-windows", &windows,
+	             "video-horizon-ring", &ring,
+	             "video-grass", &grass,
+	             "video-trees", &trees,
+	             "video-heat-haze", &haze,
 	             NULL);
 	if (retro != LF_RETRO_MODE_OFF)
 		return LF_GRAPHICS_PRESET_CUSTOM;
@@ -104,7 +142,11 @@ lf_graphics_preset_detect(LfConfig *config)
 		if (v->view_distance == distance && g_strcmp0(v->texture_filter, filter) == 0 &&
 		    fabs(v->render_scale - scale) < 0.001 && (gint)v->shadows == shadows &&
 		    !v->clustered_lights == !clustered && !v->volumetric_air == !air &&
-		    (gint)v->interior_lighting == interior && !v->lut_time_of_day == !lut)
+		    (gint)v->interior_lighting == interior && !v->lut_time_of_day == !lut &&
+		    !v->sky == !bodies && !v->sky == !procedural && !v->sky == !clouds &&
+		    !v->cloud_shadows == !cloud_shadows && (gint)v->water == water &&
+		    (gint)v->windows == windows && !v->horizon_ring == !ring && !v->grass == !grass &&
+		    (gint)v->trees == trees && !v->heat_haze == !haze)
 			return (LfGraphicsPreset)preset;
 	}
 	return LF_GRAPHICS_PRESET_CUSTOM;

@@ -8,6 +8,7 @@
 
 The look arrived in M8 (unit U8.8, [[file:../design/m8-contract.org][m8-contract.org]]).  A plain run keeps the classic look: the =classic= preset is the identity.
 
+- [[file:accessibility.org][accessibility.org]] (M14, U14.8): reduced motion and the global flash intensity, the colour-blind filters, the high-contrast UI, the palettized and dithered view and the 4:3 aspect; the =a11y.*= options, =video.palettize=, =video.dither=, =video.aspect-correct=, =lf.a11y=
 - [[file:colour.org][colour.org]]: =LfColourGrade=, the presets (=classic=, =bright=, =soft=, =vivid=), the =colour.*= options, the grade of the 3D view through libregnum's =LrgColorGrade=, the ambient floor in dungeons and at night, the options window's Look page, =lf.look=
 - [[file:luts.org][luts.org]]: colour lookup tables over the grade: =video.lut-time-of-day= (dawn, day, dusk, night, rain, snow, fog, dungeon), the player's =.cube= files (=video.lut-dir=, =video.colour-lut=), =LfLookLuts= (M14, U14.1)
 - [[file:world-look.org][world-look.org]]: M14 (U14.3) the world look: =LfWorldLook=, the water shader (outside and in dungeons), real windows, heat haze, the horizon ring and its aerial haze, landforms (and their gameplay impact), grass and low-poly trees; the =video.*= options and their cost

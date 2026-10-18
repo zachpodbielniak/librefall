@@ -1098,6 +1098,29 @@ test_sound_bed_layers(void)
 	g_assert_cmpfloat_with_epsilon(lrg_sound_bed_get_level(outdoor, "wind"), 0.7f * 0.9f, EPS);
 	g_assert_cmpfloat_with_epsilon(lrg_sound_bed_get_level(outdoor, "rain"), 0.8f, EPS);
 
+	/* M14 integration (U14.2 x U14.6): with weather.wind the wind bed
+	 * follows the atmosphere's daily wind, the one the flora sways in */
+	g_object_set(fx.world.config, "weather-wind", TRUE, NULL);
+	run(&fx, 1);
+	{
+		LfAtmosphere *atmosphere;
+		gfloat daily;
+
+		atmosphere = lf_atmosphere_get_for_session(fx.session);
+		g_assert_nonnull(atmosphere);
+		daily = -1.0f;
+		lf_atmosphere_get_wind(atmosphere,
+		                       (gint64)(lf_world_time_to_classic(lf_session_get_world_time(fx.session)) / 1440u),
+		                       NULL, NULL, &daily);
+		g_assert_cmpfloat(daily, >=, 0.0f);
+		lf_sound_beds_get_levels(beds, &levels);
+		g_assert_cmpfloat_with_epsilon(levels.wind, daily, EPS);
+		g_assert_cmpfloat_with_epsilon(lrg_sound_bed_get_level(outdoor, "wind"), 0.7f * daily, EPS);
+	}
+	g_object_set(fx.world.config, "weather-wind", FALSE, NULL);
+	run(&fx, 1);
+	g_assert_cmpfloat_with_epsilon(lrg_sound_bed_get_level(outdoor, "wind"), 0.7f * 0.9f, EPS);
+
 	/* indoors: muffled and quieter */
 	enter_tavern(&fx);
 	run(&fx, 1);

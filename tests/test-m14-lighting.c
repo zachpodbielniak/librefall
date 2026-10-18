@@ -226,6 +226,14 @@ test_presets(void)
 	gboolean clustered;
 	gboolean air;
 	gboolean tod;
+	gboolean sky;
+	gboolean cloud_shadows;
+	gboolean ring;
+	gboolean grass;
+	gboolean haze;
+	gint water;
+	gint windows;
+	gint trees;
 
 	/* the defaults are still "medium", whose lighting is classic */
 	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_MEDIUM);
@@ -264,6 +272,50 @@ test_presets(void)
 	g_assert_false(clustered);
 	g_assert_cmpint(interior, ==, LF_INTERIOR_LIGHTING_CLASSIC);
 	g_assert_false(tod);
+
+	/* M14 integration: the sky (U14.2) and the world look (U14.3) join
+	 * the presets: medium and low keep the classic look */
+	g_object_get(config, "video-sky-bodies", &sky, "video-sky-cloud-shadows", &cloud_shadows,
+	             "video-water", &water, "video-windows", &windows, "video-horizon-ring", &ring,
+	             "video-grass", &grass, "video-trees", &trees, "video-heat-haze", &haze, NULL);
+	g_assert_false(sky);
+	g_assert_false(cloud_shadows);
+	g_assert_cmpint(water, ==, LF_WATER_LOOK_CLASSIC);
+	g_assert_cmpint(windows, ==, LF_WINDOW_LOOK_CLASSIC);
+	g_assert_false(ring);
+	g_assert_false(grass);
+	g_assert_cmpint(trees, ==, LF_TREE_LOOK_CLASSIC);
+	g_assert_false(haze);
+	g_assert_true(lf_graphics_preset_get_values(LF_GRAPHICS_PRESET_LOW, &v));
+	g_assert_false(v.sky);
+	g_assert_cmpint(v.water, ==, LF_WATER_LOOK_CLASSIC);
+
+	/* high: the sky, the water shader, real windows and the distant land */
+	g_assert_true(lf_graphics_preset_apply(config, LF_GRAPHICS_PRESET_HIGH));
+	g_object_get(config, "video-sky-procedural", &sky, "video-sky-cloud-shadows", &cloud_shadows,
+	             "video-water", &water, "video-windows", &windows, "video-horizon-ring", &ring,
+	             "video-grass", &grass, "video-trees", &trees, "video-heat-haze", &haze, NULL);
+	g_assert_true(sky);
+	g_assert_false(cloud_shadows);
+	g_assert_cmpint(water, ==, LF_WATER_LOOK_SHADER);
+	g_assert_cmpint(windows, ==, LF_WINDOW_LOOK_REAL);
+	g_assert_true(ring);
+	g_assert_false(grass);
+	g_assert_cmpint(trees, ==, LF_TREE_LOOK_CLASSIC);
+	g_assert_false(haze);
+
+	/* ultra: grass, low-poly trees, the haze and the clouds' shadows; a
+	 * world option of its own is "custom" */
+	g_assert_true(lf_graphics_preset_apply(config, LF_GRAPHICS_PRESET_ULTRA));
+	g_object_get(config, "video-sky-cloud-shadows", &cloud_shadows, "video-grass", &grass,
+	             "video-trees", &trees, "video-heat-haze", &haze, NULL);
+	g_assert_true(cloud_shadows);
+	g_assert_true(grass);
+	g_assert_cmpint(trees, ==, LF_TREE_LOOK_LOW_POLY);
+	g_assert_true(haze);
+	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_ULTRA);
+	g_object_set(config, "video-sky-clouds", FALSE, NULL);
+	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_CUSTOM);
 }
 
 /* the sum of the weights */

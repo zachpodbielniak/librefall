@@ -32,14 +32,14 @@ Pause (Escape twice) or the title menu, *Options*.  Seven pages:
 | Page | Options |
 |------+---------|
 | Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin (classic, modern or plus; switches at once, M14), large HUD, tooltips, retro mode, 16-item lists, graphics preset (low, medium, high, ultra: view distance, texture filter, render scale; M8), render scale, main menu (full or classic) |
-| Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont * |
+| Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont *; footsteps, armour sway, reverb, muffled sounds, the dungeon fog, the sound beds and their volume (M14; [[file:../audio/00_index.org][audio/]]) |
 | Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera *, gamepad, stick dead zone, mouse smoothing, bow drawback, stick look speed, stick pointer speed, stick full speed |
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
 | Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial, illegal rest warning, the wagon at dungeon exits, the large HUD docked, its undocked size and place, the weapon above it |
 | Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand, dungeon textures, smaller dungeons, varied random enemies, replacement packs * |
-| Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]); weapon glow, blood decals, handheld torch, shield in view, weapon condition (M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
+| Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]); weapon glow, blood decals, handheld torch, shield in view, weapon condition (M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]); reduced motion, the flash strength, the colour-blind filter and its mode, high contrast, 256 colours, dither, the 4:3 view (M14; [[file:../look/accessibility.org][look/accessibility.org]]); shadows, light in the air, clustered lights, interior lighting, time-of-day colours, the sun, moons and stars, the procedural sky, clouds and their shadows, the sky's time-lapse, water, windows, heat haze, distant land, grass, trees, the Morrowind bodies, arms and townspeople (M14; [[file:../look/00_index.org][look/]], [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
 
-Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Controls, Keys, Look).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
+Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Audio, Controls, Keys, Look).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
 
 The *Overhauls* button at the bottom opens the replacement pack picker ([[file:overhauls.org][overhauls.org]]).
 
@@ -101,6 +101,9 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.weapon-glow= | =false= | boolean | Enchanted weapons glow in the first-person view in the colour of their enchantment's school: Destruction ember red, Restoration green, Illusion violet, Alteration blue, Thaumaturgy gold, Mysticism cyan (M14; [[file:../combat/weapon-view.org][combat/weapon-view.org]]) |
 | =video.blood-decals= | =false= | boolean | Hits leave blood on the walls behind the target and a pool on the floor under it; the splats fade after two minutes, and a new space starts clean (M14; [[file:../combat/blood-decals.org][combat/blood-decals.org]]) |
 | =video.handheld-torch= | =false= | boolean | A torch, lantern or candle you carry is held in your free hand in first person (not with a shield, a bow or a two-handed weapon), and your light flickers with its flame (M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
+| =video.palettize= | =false= | boolean | Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14; [[file:../look/accessibility.org][look/accessibility.org]]) |
+| =video.dither= | =false= | boolean | With =video.palettize=, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14) |
+| =video.aspect-correct= | =false= | boolean | Show the 3D view at 4:3 in the middle of the window; with =video.retro-mode= it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14) |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =video.sky-bodies= | =false= | boolean | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky (M14; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
 | =video.sky-procedural= | =false= | boolean | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) (M14) |
@@ -811,6 +814,18 @@ Playing in a headset (M14, [[file:../vr/00_index.org][vr/]]): inert unless =vide
 | =vr.ui-width= | =1.6= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
 | =vr.swing-speed= | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
 | =vr.main-hand= | =right= | right, left | The hand that aims, swings, activates and turns; the other moves and casts |
+
+** =a11y=
+
+Accessibility (M14; [[file:../look/accessibility.org][look/accessibility.org]]).  Everything is off by default: a plain run is the base game.  The options window's Look page lists them under the colour options (the page scrolls).  =a11y.flash-intensity= is the one dial every full-screen flash consults (the damage flash, lightning); =a11y.reduced-motion= caps it at a quarter and stills the camera.  The colour-blind filter recolours the 3D view (after the colour grade and the palette) and the UI's text and fill colours; the UI's art is drawn as it is.  High contrast works in both skins.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =a11y.reduced-motion= | =false= | boolean | Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength |
+| =a11y.flash-intensity= | =1= | 0 .. 1 | The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); =a11y.reduced-motion= caps it at 0.25 |
+| =a11y.colour-blind= | =off= | off, protanopia, deuteranopia, tritanopia | A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours |
+| =a11y.colour-blind-mode= | =correct= | correct, simulate | What =a11y.colour-blind= does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees, for checking art) |
+| =a11y.high-contrast= | =false= | boolean | High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer |
 
 ** =input=
 

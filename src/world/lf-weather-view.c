@@ -59,6 +59,9 @@ struct _LfWeatherView {
 	GRand              *rand;        /* presentation only */
 	gfloat              time;
 	gboolean            thunder_delay;  /* M14: bolts, thunder by distance */
+
+	/* M14 (U14.8): the lightning's own flash strength, before the scale */
+	gfloat              flash_base;
 };
 
 enum {
@@ -157,6 +160,7 @@ lf_weather_view_init(LfWeatherView *self)
 	lrg_weather_add_effect(weather, LRG_WEATHER_EFFECT(self->storm_rain));
 	g_object_unref(self->storm_rain);
 	self->lightning = lrg_lightning_new();
+	self->flash_base = lrg_lightning_get_flash_intensity(self->lightning);
 	lrg_weather_effect_set_target_intensity(LRG_WEATHER_EFFECT(self->lightning), 1.0f);
 	lrg_weather_add_effect(weather, LRG_WEATHER_EFFECT(self->lightning));
 	g_object_unref(self->lightning);
@@ -413,4 +417,20 @@ lf_weather_view_get_lightning(LfWeatherView *self)
 {
 	g_return_val_if_fail(LF_IS_WEATHER_VIEW(self), NULL);
 	return self->lightning;
+}
+
+/*
+ * lf_weather_view_set_flash_scale:
+ * M14 (U14.8): the lightning's flash is its own strength times @scale
+ * (the game passes lf_a11y_get_flash_intensity()).
+ */
+void
+lf_weather_view_set_flash_scale(
+	LfWeatherView *self,
+	gfloat         scale
+){
+	g_return_if_fail(LF_IS_WEATHER_VIEW(self));
+
+	scale = isfinite(scale) ? CLAMP(scale, 0.0f, 1.0f) : 1.0f;
+	lrg_lightning_set_flash_intensity(self->lightning, self->flash_base * scale);
 }

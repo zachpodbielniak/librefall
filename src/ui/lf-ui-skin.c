@@ -15,6 +15,16 @@
 
 G_DEFINE_INTERFACE(LfUiSkin, lf_ui_skin, G_TYPE_OBJECT)
 
+/* M14 (U14.8): what lf_ui_skin_apply_accessibility() last set */
+typedef struct {
+	gboolean             high_contrast;
+	gfloat               outline;   /* canvas units */
+	LrgColorblindFilter *filter;    /* the active filter, nullable */
+	LrgColorblindFilter *spare;     /* configured every call */
+} AccessState;
+
+static AccessState *access_state(LfUiSkin *self);
+
 static void
 lf_ui_skin_default_init(LfUiSkinInterface *iface)
 {
@@ -181,8 +191,157 @@ lf_ui_skin_draw_text(
 	/* M9: whole engine strings are translated as they are drawn */
 	text = lf_l10n_translate(lf_l10n_get_default(), text);
 	iface = LF_UI_SKIN_GET_IFACE(self);
-	if (iface->draw_text != NULL)
-		iface->draw_text(self, font, text, rect, justify, color);
+	if (iface->draw_text == NULL)
+		return;
+	/* M14 (U14.8): high contrast outlines the text; filters recolour it */
+	{
+		AccessState *state;
+		gfloat c[4];
+		gfloat edge[4];
+		gint dx;
+		gint dy;
+
+		state = access_state(self);
+		/* the skin's own default colour is only known to the skin */
+		if (state == NULL || (!state->high_contrast && (state->filter == NULL || color == NULL))) {
+			iface->draw_text(self, font, text, rect, justify, color);
+			return;
+		}
+		if (color != NULL) {
+			c[0] = color[0];
+			c[1] = color[1];
+			c[2] = color[2];
+			c[3] = color[3];
+		} else {
+			c[0] = c[1] = c[2] = c[3] = 1.0f;
+		}
+		if (state->high_contrast)
+			lf_a11y_high_contrast_text(c, c);
+		if (state->filter != NULL)
+			lrg_colorblind_filter_apply_rgb(state->filter, c, c);
+		if (state->high_contrast) {
+			edge[0] = edge[1] = edge[2] = 0.0f;
+			edge[3] = c[3];
+			for (dy = -1; dy <= 1; dy++) {
+				for (dx = -1; dx <= 1; dx++) {
+					LfUiRect moved;
+
+					if (dx == 0 && dy == 0)
+						continue;
+					moved = *rect;
+					moved.x += (gfloat)dx * state->outline;
+					moved.y += (gfloat)dy * state->outline;
+					iface->draw_text(self, font, text, &moved, justify, edge);
+				}
+			}
+		}
+		iface->draw_text(self, font, text, rect, justify, c);
+	}
+}
+
+/* --- M14 (U14.8): the accessibility state, qdata on the skin --- */
+
+static GQuark
+access_quark(void)
+{
+	return g_quark_from_static_string("lf-ui-skin-accessibility");
+}
+
+static void
+access_state_free(gpointer data)
+{
+	AccessState *state;
+
+	state = (AccessState *)data;
+	g_clear_object(&state->filter);
+	g_clear_object(&state->spare);
+	g_free(state);
+}
+
+static AccessState *
+access_state(LfUiSkin *self)
+{
+	return (AccessState *)g_object_get_qdata(G_OBJECT(self), access_quark());
+}
+
+/*
+ * lf_ui_skin_apply_accessibility:
+ * The state is made on the first call; a later call only updates it.
+ * The outline is about a third of a canvas unit, at least one pixel.
+ */
+void
+lf_ui_skin_apply_accessibility(
+	LfUiSkin *self,
+	LfConfig *config,
+	gint      screen_width,
+	gint      screen_height
+){
+	AccessState *state;
+	gfloat width;
+	gfloat height;
+	gfloat scale;
+
+	g_return_if_fail(LF_IS_UI_SKIN(self));
+	g_return_if_fail(LF_IS_CONFIG(config));
+
+	state = access_state(self);
+	if (state == NULL) {
+		state = g_new0(AccessState, 1);
+		g_object_set_qdata_full(G_OBJECT(self), access_quark(), state, access_state_free);
+	}
+	state->high_contrast = lf_a11y_get_high_contrast(config);
+	if (state->spare == NULL)
+		state->spare = lrg_colorblind_filter_new();
+	if (lf_a11y_configure_colour_blind(config, state->spare)) {
+		if (state->filter == NULL)
+			state->filter = (LrgColorblindFilter *)g_object_ref(state->spare);
+	} else {
+		g_clear_object(&state->filter);
+	}
+	scale = 1.0f;
+	if (screen_width > 0 && screen_height > 0)
+		lf_ui_skin_get_canvas(self, screen_width, screen_height, &width, &height, &scale);
+	state->outline = MAX(LF_UI_SKIN_OUTLINE, 1.0f / MAX(scale, 0.01f));
+}
+
+gboolean
+lf_ui_skin_get_high_contrast(LfUiSkin *self)
+{
+	AccessState *state;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN(self), FALSE);
+
+	state = access_state(self);
+	return state != NULL && state->high_contrast;
+}
+
+gboolean
+lf_ui_skin_filter_color(
+	LfUiSkin     *self,
+	gboolean      text,
+	const gfloat *in,
+	gfloat       *out
+){
+	AccessState *state;
+	guint k;
+
+	g_return_val_if_fail(LF_IS_UI_SKIN(self), FALSE);
+	g_return_val_if_fail(in != NULL && out != NULL, FALSE);
+
+	for (k = 0; k < 4; k++)
+		out[k] = in[k];
+	state = access_state(self);
+	if (state == NULL || (!state->high_contrast && state->filter == NULL))
+		return FALSE;
+	if (state->high_contrast) {
+		if (text)
+			lf_a11y_high_contrast_text(out, out);
+		else
+			lf_a11y_high_contrast_fill(out, out);
+	}
+	if (state->filter != NULL)
+		lrg_colorblind_filter_apply_rgb(state->filter, out, out);
+	return TRUE;
 }
 
 /* M8 (U8.4): the text scale lives on the skin object as qdata
@@ -266,12 +425,18 @@ lf_ui_skin_draw_fill(
 ){
 	LfUiSkinInterface *iface;
 
+	gfloat filtered[4];
+
 	g_return_if_fail(LF_IS_UI_SKIN(self));
 	g_return_if_fail(rect != NULL && color != NULL);
 
 	iface = LF_UI_SKIN_GET_IFACE(self);
-	if (iface->draw_fill != NULL)
-		iface->draw_fill(self, rect, color);
+	if (iface->draw_fill == NULL)
+		return;
+	/* M14 (U14.8): high contrast and the colour-blind filter */
+	if (lf_ui_skin_filter_color(self, FALSE, color, filtered))
+		color = filtered;
+	iface->draw_fill(self, rect, color);
 }
 
 /*

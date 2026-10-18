@@ -200,7 +200,7 @@ lf_sound_beds_get_levels(
 );
 
 /**
- * lf_sound_beds_get_outdoor:
+ * lf_sound_beds_get_outdoor: (skip)
  * @self: an #LfSoundBeds
  *
  * Returns: (transfer none): the wind and rain bed
@@ -209,7 +209,7 @@ LrgSoundBed *
 lf_sound_beds_get_outdoor(LfSoundBeds *self);
 
 /**
- * lf_sound_beds_get_local:
+ * lf_sound_beds_get_local: (skip)
  * @self: an #LfSoundBeds
  *
  * Returns: (transfer none): the place's bed

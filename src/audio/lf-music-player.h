@@ -264,7 +264,7 @@ lf_music_player_get_song(LfMusicPlayer *self);
 #define LF_MUSIC_PLAYER_MIDI_LOOKAHEAD (0.1)
 
 /**
- * lf_music_player_open_midi_output:
+ * lf_music_player_open_midi_output: (skip)
  * @config: the configuration (`audio.midi-out`)
  * @error: return location for a #GError
  *
@@ -285,7 +285,7 @@ lf_music_player_open_midi_output(
 );
 
 /**
- * lf_music_player_set_midi_output:
+ * lf_music_player_set_midi_output: (skip)
  * @self: an #LfMusicPlayer
  * @output: (nullable): where the MIDI songs go instead of the internal
  *   synthesizer, %NULL for the synthesizer again
@@ -304,7 +304,7 @@ lf_music_player_set_midi_output(
 );
 
 /**
- * lf_music_player_get_midi_output:
+ * lf_music_player_get_midi_output: (skip)
  * @self: an #LfMusicPlayer
  *
  * Returns: (transfer none) (nullable): the MIDI output, %NULL while the

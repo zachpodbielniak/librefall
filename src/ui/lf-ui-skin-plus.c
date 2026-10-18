@@ -650,7 +650,12 @@ plus_draw_fill(
 	LfUiSkinPlus *self;
 
 	self = LF_UI_SKIN_PLUS(skin);
-	if (self->gpu_ready && lf_ui_skin_plus_is_plate(rect, color)) {
+	/* outside a pass (no begin() since the last release) there is no
+	 * context to draw into: nothing draws (the classic fill underneath
+	 * would reach rlgl without a batch) */
+	if (!self->gpu_ready)
+		return;
+	if (lf_ui_skin_plus_is_plate(rect, color)) {
 		lf_ui_skin_plus_draw_panel(self, LF_UI_PLUS_PANEL_PLATE, rect, color);
 		self->plates++;
 		return;

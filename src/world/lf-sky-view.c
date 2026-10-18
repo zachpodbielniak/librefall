@@ -77,6 +77,7 @@ struct _LfSkyView {
 	gboolean              curtains_on;
 	gboolean              thunder_on;
 	gboolean              wind_on;
+	gfloat                flash_scale;  /* a11y.flash-intensity (M14 U14.8) */
 	gboolean              snow_on;
 
 	LrgSkyBodies         *bodies;
@@ -167,6 +168,7 @@ static void
 lf_sky_view_init(LfSkyView *self)
 {
 	g_weak_ref_init(&self->session, NULL);
+	self->flash_scale = 1.0f;
 	self->bodies = lrg_sky_bodies_new();
 	lrg_sky_bodies_set_stars(self->bodies, STAR_COUNT, STAR_SEED);
 	self->clouds = lrg_cloud_layer_new(0x0c10d5u);
@@ -597,6 +599,9 @@ lf_sky_view_sync(
 	self->clouds_on = option(config, "video-sky-clouds");
 	self->shadows_on = self->clouds_on && option(config, "video-sky-cloud-shadows");
 	self->time_lapse = option(config, "video-sky-time-lapse");
+	/* M14 integration (U14.2 x U14.8): the horizon's flashes follow the
+	 * global flash intensity, as the overhead storm's do */
+	self->flash_scale = (gfloat)lf_a11y_get_flash_intensity(config);
 	self->storms_on = option(config, "weather-fronts") && option(config, "weather-distant-storms");
 	self->curtains_on = option(config, "weather-fronts") && option(config, "weather-rain-curtains");
 	self->thunder_on = option(config, "weather-thunder-delay");
@@ -802,7 +807,7 @@ draw_horizon(
 
 	if (self->n_sightings == 0)
 		return;
-	flash = lrg_lightning_get_flash_level(self->storm_lightning);
+	flash = lrg_lightning_get_flash_level(self->storm_lightning) * self->flash_scale;
 
 	rlDrawRenderBatchActive();
 	rlDisableDepthTest();
