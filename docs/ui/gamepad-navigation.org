@@ -1,0 +1,29 @@
+#+title: Gamepad navigation
+#+description: The focus ring: driving every window with the d-pad, confirm, back and the bumpers
+#+categories: librefall ui controller
+#+authors: Zach Podbielniak
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 1.0.0
+
+M21, unit U21.1 (=src/ui/lf-ui-nav.h=).  The pad's pointer (the left stick moving an arrow, M7) is still there; this is the other way: a gold *focus ring* the d-pad moves from button to button, so a window works without aiming.  The state lives on the =LfUiManager=; frames own nothing.  How the game uses it is in [[file:../game/controller.org][game/controller.org]].
+
+* Stops
+
+A frame is a *stop* when it is visible, mouse-enabled, has a size and its centre on the canvas, and is a Button or has an =OnClick= script.  The *topmost window* is the one whose top-level frame (a child of =UIParent=) holds the topmost stop and sits in the strata =LF_UI_STRATA_HIGH= up to (not including) =LF_UI_STRATA_TOOLTIP=: the windows and menus, a message box over a window before it.  The HUD (below =HIGH=) never takes the ring.  =lf_ui_nav_get_stops()= lists the stops of that window in reading order; =lf_ui_nav_is_active()= is "there is a window with a stop".
+
+Because the rule is about frames and not about window kinds, every window in the game, the title menu and the full menu included, is navigable, and so is a mod's or addon's window that uses buttons or click scripts.  =tests/test-ui-nav.c= opens every window kind that opens on the synthetic session and walks the ring through it.
+
+* Moving
+
+=lf_ui_nav_move()= takes a direction.  With the ring off it comes up on the stop under the UI's hover, else on the first stop.  Otherwise it goes to the stop past the focus's centre in that direction that shares the focus's row or column (the rectangles overlap across) and is nearest; when no stop does, the one with the lowest score, *distance along plus three times the gap across*.  With nothing at all that way it *wraps* to the far side of the same row or column (a stop sharing it, farthest back along); when none shares a row or column the ring stays rather than jumping across the window.
+
+* Confirm, back, tabs
+
+- The game hands the UI the focus's centre (=lf_ui_nav_get_pointer()=) in place of the mouse position while the ring rests on a frame; =ui-click=, =ui-right-click=, =ui-middle-click= then press and release there like the mouse, so what a button does on a click is exactly what confirm does, and item buttons right-click (use) on Y.  The mouse moving (=lf_ui_nav_note_mouse()=) or the stick's pointer clears the ring.
+- =ui-back= closes the top window (the pause action: the same as Escape).
+- =lf_ui_nav_cycle_tab()=: the bumpers click the next or previous *tab* of the window, left to right and wrapping, counted from the focused tab or else the tab last cycled to; the ring stays put.  A tab is a Button whose name has "Tab" followed by a capital letter or digit ("OptionsWindowTab3", "TabMagicItems"; names ending "Selected" or "Mark" are decorations) or a frame marked with =lf_ui_nav_mark_tab()=.  A window without tabs gets PageUp and PageDown through =lf_ui_manager_key()= instead (the map windows scroll with them).
+
+* Drawing
+
+=lf_ui_nav_get_focus_rect()= gives the focus's rectangle in screen pixels (layout rectangle times the canvas scale); the game draws a dark and a gold outline around it last (=lf_game_draw_ui_pad()=) and, while the pad is the last device used, the prompts line with the connected family's glyphs along the bottom.

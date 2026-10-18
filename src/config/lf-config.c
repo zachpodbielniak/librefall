@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "controller", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -572,6 +572,19 @@ enum {
 	PROP_SEA_OCEAN_HOLES,
 	PROP_SEA_OPEN_OCEAN,
 
+	/* controller: (M21, U21.1) */
+	PROP_CONTROLLER_FAMILY,
+	PROP_CONTROLLER_PROFILE,
+	PROP_CONTROLLER_OFFER,
+	PROP_CONTROLLER_OFFERED,
+	PROP_CONTROLLER_INVERT_LOOK_Y,
+	PROP_CONTROLLER_LOOK_CURVE,
+	PROP_CONTROLLER_VIBRATION,
+	PROP_CONTROLLER_VIBRATION_STRENGTH,
+	PROP_CONTROLLER_PROMPTS,
+	PROP_CONTROLLER_STEAM_DECK_LAYOUT,
+	PROP_CONTROLLER_KEYBOARD_HINT,
+
 	N_PROPS
 };
 
@@ -649,6 +662,14 @@ static const DefaultBinding default_bindings[] = {
 	{ "ui-right-click",     { "PadY", NULL } },
 	{ "ui-middle-click",    { "PadX", NULL } },
 	{ "ui-back",            { "PadB", NULL } },
+	/* M21 (U21.1): the pad moves the focus ring of a window and cycles
+	 * its tabs (the actions only act while a window is open) */
+	{ "ui-nav-up",          { "PadUp", NULL } },
+	{ "ui-nav-down",        { "PadDown", NULL } },
+	{ "ui-nav-left",        { "PadLeft", NULL } },
+	{ "ui-nav-right",       { "PadRight", NULL } },
+	{ "ui-tab-previous",    { "PadLB", NULL } },
+	{ "ui-tab-next",        { "PadRB", NULL } },
 	/* M8 (U8.3): the first action bar's buttons and pages; they act only
 	 * with ui.action-bars (the other bars' buttons start unbound) */
 	{ "action-bar-1-1",     { "1", NULL } },
@@ -5484,6 +5505,121 @@ lf_config_class_init(LfConfigClass *klass)
 		"own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back "
 		"over the edge to return (inert while sea.enabled is off) (M15)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-family:
+	 *
+	 * Which controller family to assume.
+	 */
+	properties[PROP_CONTROLLER_FAMILY] = g_param_spec_string("controller-family", NULL,
+		"The controller family the button glyphs and the preset follow: \"auto\" detects the pad "
+		"(Steam Deck, Xbox, PlayStation ids and names), or one of generic, xbox-360, xbox-one, "
+		"xbox-series, dualshock4, dualsense, dualsense-edge, switch-pro, steam-controller, "
+		"steam-deck, steam-frame to force it (M21)",
+		"auto", RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-profile:
+	 *
+	 * The family whose preset the one-click setup applied.
+	 */
+	properties[PROP_CONTROLLER_PROFILE] = g_param_spec_string("controller-profile", NULL,
+		"The controller family whose preset the \"Use controller\" setup applied (null while "
+		"none was); the pad's bindings themselves are in the input section, this only records "
+		"what applied them (M21)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-offer:
+	 *
+	 * Offer the setup when a controller first connects.
+	 */
+	properties[PROP_CONTROLLER_OFFER] = g_param_spec_boolean("controller-offer", NULL,
+		"When a controller connects and no controller profile was applied, offer the \"Use "
+		"controller\" setup once (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-offered:
+	 *
+	 * The offer was made.
+	 */
+	properties[PROP_CONTROLLER_OFFERED] = g_param_spec_boolean("controller-offered", NULL,
+		"The \"Use controller\" offer was already shown; it is never made twice (set by the "
+		"game, reset it to see the offer again) (M21)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-invert-look-y:
+	 *
+	 * Invert the right stick's vertical look.
+	 */
+	properties[PROP_CONTROLLER_INVERT_LOOK_Y] = g_param_spec_boolean("controller-invert-look-y", NULL,
+		"Invert the right stick's vertical look (push up to look down), apart from camera.invert-y "
+		"which is the mouse's (M21)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-look-curve:
+	 *
+	 * Response curve of the right stick.
+	 */
+	properties[PROP_CONTROLLER_LOOK_CURVE] = g_param_spec_double("controller-look-curve", NULL,
+		"Response curve of the right stick's look: 1 is linear (classic), higher bends it so small "
+		"leans turn slowly and a full lean still turns at full speed (the lean is raised to this "
+		"power) (M21)",
+		1.0, 3.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-vibration:
+	 *
+	 * Rumble the pad on hits.
+	 */
+	properties[PROP_CONTROLLER_VIBRATION] = g_param_spec_boolean("controller-vibration", NULL,
+		"Rumble the controller when you are hit or hit hard, through Linux force feedback (inert "
+		"on other systems and for pads Steam Input owns, whose rumble comes from Steam) (M21)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-vibration-strength:
+	 *
+	 * How strong the rumble is.
+	 */
+	properties[PROP_CONTROLLER_VIBRATION_STRENGTH] = g_param_spec_double("controller-vibration-strength", NULL,
+		"Strength of the rumble, 0.1 .. 1 of the motors' power (needs controller.vibration) (M21)",
+		0.1, 1.0, 0.7, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-prompts:
+	 *
+	 * Button prompts for the pad.
+	 */
+	properties[PROP_CONTROLLER_PROMPTS] = g_param_spec_boolean("controller-prompts", NULL,
+		"Show the pad's button prompts (Select, Back, Tabs) along the bottom while a window is "
+		"open and the pad was used last, with the glyph names of the detected controller (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-steam-deck-layout:
+	 *
+	 * Handheld layout on a Steam Deck.
+	 */
+	properties[PROP_CONTROLLER_STEAM_DECK_LAYOUT] = g_param_spec_boolean("controller-steam-deck-layout", NULL,
+		"On a Steam Deck (SteamDeck=1 or the Deck's DMI name) start at the Deck's own 1280x800 "
+		"with a larger HUD text (ui.hud-text-scale 1.25) when video.width, video.height and "
+		"ui.hud-text-scale are still at their defaults; set any of them to keep it (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:controller-keyboard-hint:
+	 *
+	 * Point at the on-screen keyboard.
+	 */
+	properties[PROP_CONTROLLER_KEYBOARD_HINT] = g_param_spec_boolean("controller-keyboard-hint", NULL,
+		"While a text field has the focus and the pad was used last on a Steam Deck, Steam "
+		"Controller or Steam Frame, show a hint to open Steam's on-screen keyboard (Steam button "
+		"and X) (M21)",
+		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

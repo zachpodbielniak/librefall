@@ -239,6 +239,30 @@ text_line(
 }
 
 /* places @frame at (@x, @y) of its parent's top-left, @width wide, one line */
+/*
+ * pad_or_key:
+ * M21 (U21.1): the key a prompt names for @action: the pad's while the pad
+ * was the last device used and binds it, else the keyboard's (and the
+ * other way round when one device binds nothing).
+ */
+static const gchar *
+pad_or_key(
+	LfUiManager   *ui,
+	LfKeyBindings *keys,
+	const gchar   *action
+){
+	LfController *controller;
+	const gchar *key;
+	gboolean pad;
+
+	controller = lf_controller_get_for_ui(ui);
+	pad = controller != NULL && lf_controller_get_pad_in_use(controller);
+	key = lf_key_bindings_get_key_for_device(keys, action, pad);
+	if (key == NULL)
+		key = lf_key_bindings_get_key_for_device(keys, action, !pad);
+	return key;
+}
+
 static void
 place_line(
 	LfUiFrame *frame,
@@ -324,8 +348,8 @@ update_tooltip(
 
 		/* the activate key's label, as the action bars show keys */
 		keys = lf_key_bindings_get_for_session(session);
-		key = keys != NULL ? lf_key_bindings_get_key_for_device(keys, "activate", FALSE) : NULL;
-		label = key != NULL ? lf_key_bindings_key_label(key) : NULL;
+		key = keys != NULL ? pad_or_key(ui, keys, "activate") : NULL;
+		label = key != NULL ? lf_controller_ui_key_label(ui, key, FALSE) : NULL;
 		text = label != NULL ? g_strdup_printf("%s  %s", label, tooltip->action) : g_strdup(tooltip->action);
 		action = part(ui, "HudWorldTooltipAction", LF_TYPE_UI_FONT_STRING);
 		set_text(action, text, scale);
@@ -439,10 +463,10 @@ update_quick_loot(
 		const gchar *k1;
 		const gchar *k2;
 
-		k1 = lf_key_bindings_get_key_for_device(keys, "quick-loot-take", FALSE);
-		k2 = lf_key_bindings_get_key_for_device(keys, "quick-loot-take-all", FALSE);
-		take = k1 != NULL ? lf_key_bindings_key_label(k1) : NULL;
-		all = k2 != NULL ? lf_key_bindings_key_label(k2) : NULL;
+		k1 = pad_or_key(ui, keys, "quick-loot-take");
+		k2 = pad_or_key(ui, keys, "quick-loot-take-all");
+		take = k1 != NULL ? lf_controller_ui_key_label(ui, k1, FALSE) : NULL;
+		all = k2 != NULL ? lf_controller_ui_key_label(ui, k2, FALSE) : NULL;
 		hint = g_strdup_printf(LF_TR("%s take  %s all%s"), take != NULL ? take : "-", all != NULL ? all : "-",
 		                       count > 1 ? "  wheel: next" : "");
 	}

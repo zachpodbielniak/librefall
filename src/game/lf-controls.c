@@ -80,7 +80,9 @@ lf_controls_frame(
 ){
 	gdouble threshold;
 	gdouble look_sensitivity;
+	gdouble look_curve;
 	gboolean invert;
+	gboolean pad_invert;
 	gfloat sx;
 	gfloat sy;
 	gfloat lean;
@@ -98,6 +100,8 @@ lf_controls_frame(
 	             "controls-joystick-movement-threshold", &threshold,
 	             "controls-joystick-look-sensitivity", &look_sensitivity,
 	             "camera-invert-y", &invert,
+	             "controller-look-curve", &look_curve,
+	             "controller-invert-look-y", &pad_invert,
 	             NULL);
 
 	/* --- 1. keys --- */
@@ -137,8 +141,15 @@ lf_controls_frame(
 		gfloat look;
 
 		look = LF_CONTROLS_STICK_LOOK_RATE * (gfloat)look_sensitivity * delta;
+		/* M21 (U21.1): controller.look-curve bends the response (1 is
+		 * linear: small leans turn slowly, a full lean full speed) */
+		if (look_curve > 1.0) {
+			sx = copysignf(powf(fabsf(sx), (gfloat)look_curve), sx);
+			sy = copysignf(powf(fabsf(sy), (gfloat)look_curve), sy);
+		}
 		out->turn -= sx * look;
-		out->pitch += (invert ? sy : -sy) * look;
+		/* camera.invert-y and controller.invert-look-y both flip it; both flip it back */
+		out->pitch += ((invert != pad_invert) ? sy : -sy) * look;
 	}
 
 	if (self->auto_run) {

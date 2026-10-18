@@ -831,3 +831,5 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =vr/lf-vr-rig.h= | [[file:../vr/rig.org][vr/rig.org]] |
 | =vr/lf-vr-gesture.h= | [[file:../vr/input.org][vr/input.org]] |
 | =vr/lf-vr-panel.h= | [[file:../vr/ui.org][vr/ui.org]] |
+| =controller/lf-controller.h= | [[file:../game/controller.org][game/controller.org]] |
+| =ui/lf-ui-nav.h= | [[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]] |

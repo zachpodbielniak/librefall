@@ -173,9 +173,99 @@ The mode stays until another mode key is pressed (or the mode wheel chooses one,
 - A second Escape, with the pointer released, opens the pause menu (Save, Load, Exit, volumes, Head Bobbing, Options, Continue).  In windows, Escape closes the top window (in character creation it steps back).
 - With a bow and =controls.bow-drawback=, holding attack draws the bow and keeps it drawn; letting go shoots.  Activate lowers it without a shot, as do ten seconds drawn.
 - With =combat.techniques= (M12), holding attack 0.6 s before a swing charges a weapon technique: in the =vanilla= mode hold still, then drag (thrust with a blade lunges, a side swing with an axe sweeps, a chop with a blunt weapon stun-bashes, anything else is a power attack); in the =click= mode a click swings when you let go, and a long press releases the weapon's own technique; the =hold= mode has none ([[file:../combat/techniques.org][combat/techniques.org]]).  A technique costs fatigue: "You are too tired." means a plain swing.
-- A gamepad drives the windows too: while a window has the pointer, the left stick moves a pointer (an arrow; =controls.joystick-cursor-sensitivity=), =PadA= clicks (=ui-click=), =PadY= right-clicks (=ui-right-click=), =PadX= middle-clicks (=ui-middle-click=) and =PadB= closes the top window (=ui-back=).  Moving the mouse takes the pointer back.
+- A gamepad drives the windows too (see "Gamepads and controllers" above for the focus ring and the d-pad): while a window has the pointer, the left stick moves a pointer (an arrow; =controls.joystick-cursor-sensitivity=), =PadA= clicks (=ui-click=), =PadY= right-clicks (=ui-right-click=), =PadX= middle-clicks (=ui-middle-click=) and =PadB= closes the top window (=ui-back=).  Moving the mouse takes the pointer back.
 - The mouse wheel (M8): Shift over an action bar (pointer free) turns its page; while the mode wheel is open it steps the wheel; while the quick-loot plaque shows it cycles the items; Ctrl and the wheel zoom the camera ([[file:../game/input.org][game/input.org]]).
 - Windows take the pointer as long as they are open.  In Wayland sessions the lock is a real one when librefall was built with the Wayland backend ([[file:installing.org][installing.org]]; otherwise see [[file:troubleshooting.org][troubleshooting.org]]).
+
+* Gamepads and controllers
+
+librefall plays with a pad as well as with the keyboard and mouse: Xbox 360, One and Series controllers, PlayStation DualShock 4, DualSense and DualSense Edge, the Nintendo Switch Pro controller, Valve's Steam Controller, the Steam Deck's own controls and the Steam Frame's controllers.  The game finds out which one is connected (from its name and USB ids; =controller.family= overrides it) and shows that pad's own button names everywhere it prompts: A, B, X, Y on an Xbox pad; Cross, Circle, Square, Triangle on a PlayStation one; L1 / R1 on a Deck; the right face button is A on a Switch pad.  The sticks always work (left walks, right looks: =controls.joystick-deadzone=, =controls.joystick-look-sensitivity=, =controller.look-curve=, =controller.invert-look-y=); the buttons below are what the setup binds.
+
+** One-click setup
+
+Plug the pad in and let the game set it up.  Any of these does the same thing:
+
+- the question that appears once when a pad first connects ("DualSense found.  Set it up for librefall?"; Yes sets it up, No is remembered; =controller.offer= switches it off, resetting =controller.offered= asks again);
+- the *Use controller* button of the title menu and of the full main menu (it shows only while a pad is connected, and reads *Controller set up* afterwards);
+- the *Use controller* row of the Controls page of the options window (">" or a click sets up, "<" takes the pad back to the defaults); with no pad connected, the *Controller type* row below it picks the layout to set up.
+
+The setup binds every button of the game below to the pad, saves them to your =config.yaml= (the profile is in the configuration, never in a save) and turns =controls.enable-controller= and =controller.vibration= on.  It does not touch a single keyboard or mouse binding, and a pad button you had bound to some other action loses it so no button does two things.  It records which family it set up in =controller.profile=.  Setting up again after swapping pads re-applies it for the new family.
+
+** The buttons
+
+Names are the Xbox ones; the other families' glyphs for the same button are in the table after it.
+
+| Button | Does | Action |
+|--------+------+--------|
+| left stick | walk | analog |
+| right stick | look | analog |
+| A | jump | =jump= |
+| B | crouch | =crouch= |
+| X | activate (use, talk, open) | =activate= |
+| Y | ready or sheathe the weapon | =ready-weapon= |
+| RT | attack | =attack= |
+| LT | cast the ready spell | =cast-spell= |
+| left stick click | run | =run= |
+| right stick click | first or third person | =toggle-camera= |
+| d-pad up | inventory | =inventory= |
+| d-pad right | quest journal | =quest-journal= |
+| d-pad down | automap | =automap= |
+| d-pad left | spellbook | =spellbook= |
+| Menu | pause menu | =pause= |
+| View | interaction mode wheel | =interaction-wheel= |
+| LB held + A, B, X, Y | action bar 1, buttons 1 to 4 | =action-bar-1-1= .. =action-bar-1-4= |
+| LB held + d-pad up, right, down, left | action bar 1, buttons 5 to 8 | =action-bar-1-5= .. =action-bar-1-8= |
+| RB held + A, B, X, Y | action bar 1, buttons 9 to 12 | =action-bar-1-9= .. =action-bar-1-12= |
+| RB held + d-pad right / left | next / previous action bar page | =action-bar-page-next=, =action-bar-page-previous= |
+| RB held + d-pad up / down | character sheet / rest | =character-sheet=, =rest= |
+
+"Held + button" is a chord: a binding written =PadLB+PadA= ("Pad" names are the Xbox positions; the key binding window takes chords too).  While a chord is held its button does not also act on its own, so LB and A fire the action bar button, not a jump.
+
+| Position | Xbox | PlayStation | Switch Pro | Steam Deck | Steam Frame |
+|----------+------+-------------+------------+------------+-------------|
+| bottom face (A) | A | Cross | B | A | A |
+| right face (B) | B | Circle | A | B | B |
+| left face (X) | X | Square | Y | X | X |
+| top face (Y) | Y | Triangle | X | Y | Y |
+| left shoulder | LB | L1 | L | L1 | L1 |
+| right shoulder | RB | R1 | R | R1 | R1 |
+| left trigger | LT | L2 | ZL | L2 | L2 |
+| right trigger | RT | R2 | ZR | R2 | R2 |
+| left small centre | View (360: Back) | Share (DualSense: Create) | - | View | View |
+| right small centre | Menu (360: Start) | Options | + | Menu | Menu |
+| stick clicks | LS, RS | L3, R3 | LS, RS | L3, R3 | L3, R3 |
+
+On a Switch Pro controller the setup confirms with the right face button (its A) and cancels with the bottom one (its B), the Nintendo way, so the prompts always read "A Select, B Back".  The other families confirm with the bottom button.
+
+** Windows by pad
+
+Every window can be driven by the pad, with a gold focus ring (the left stick still moves a pointer, the mouse takes over when it moves):
+
+| Action | Pad | Does |
+|--------+-----+------|
+| =ui-nav-up=, =ui-nav-down=, =ui-nav-left=, =ui-nav-right= | d-pad | move the focus ring to the nearest button that way (past an edge it wraps to the far side of the row or column) |
+| =ui-click= | A / Cross | click the focused button (what the mouse's left click does) |
+| =ui-right-click= | Y / Triangle | right-click it (use an item, and so on) |
+| =ui-middle-click= | X / Square | middle-click it |
+| =ui-back= | B / Circle | close the top window |
+| =ui-tab-previous=, =ui-tab-next= | LB, RB (L1, R1) | switch to the previous or next tab of the window (windows without tabs page with PageUp and PageDown) |
+
+While a window is open the pad's buttons are the window's: the d-pad that opens the inventory in the world moves the ring in it instead, and no other pad binding acts until the window closes.  While a pad is in use and a window is open the bottom of the screen reads the prompts of the connected family ("Cross Select  Circle Back  L1 / R1 Tabs"; =controller.prompts=).
+
+The action bars show the pad's glyph on each button while the pad is in use (a chord shows as "LB+A"), and the world tooltips and the quick-loot plaque name the pad's buttons.
+
+** Steam Deck and Steam Frame
+
+The Deck is detected from =SteamDeck=1= (Steam sets it for games) or its DMI name.  In Steam's game mode every pad reaches the game as one virtual Xbox 360 pad; the game treats that as the Deck, so the prompts read L1 / R1 and the Deck's labels.  The Deck's back buttons (L4, R4, L5, R5) and the Frame's grips are not seen by the game directly: bind them to buttons in Steam Input's controller layout (for example to LB and RB), and the chords above reach them.  Two things follow the Deck:
+
+- *the layout*: with =controller.steam-deck-layout= and =video.width=, =video.height= and =ui.hud-text-scale= still at their defaults, the game starts at the Deck's 1280x800 (the 320x200 classic screen fits it exactly four times: interface scale 4, no borders) with the HUD text at 1.25.  Anything you set yourself is kept.
+- *the keyboard*: while a text field has the focus and the pad was used last, the top of the screen reads "Press Steam + X for the on-screen keyboard" (=controller.keyboard-hint=).
+
+The Steam Frame is recognised by the name of its controllers ("Steam Frame ..."); inside Steam Input it arrives as the virtual pad, so choose =steam-frame= in the *Controller type* row (or =controller.family=) for its glyphs.  Valve's product ids for it are not published where the game could rely on them; the matching is documented in libregnum's =docs/modules/input/controller.org=.
+
+** Vibration
+
+With =controller.vibration= (on once a pad is set up) the pad rumbles when you are hit (harder with the share of your health lost) and when you land a hit (a light tap), =controller.vibration-strength= scales it.  This uses Linux force feedback on the pad's input device; raylib has no rumble.  It does nothing on other systems, for pads Steam Input owns (the Deck and the Frame in Steam's game mode take their rumble from Steam) or for pads whose driver has no force feedback; the game says so once in its log and goes on.
 
 * VR controllers
 

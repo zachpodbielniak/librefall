@@ -919,6 +919,30 @@ sea:
   # Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (inert while sea.enabled is off) (M15)
   open-ocean: false
 
+controller:
+  # The controller family the button glyphs and the preset follow: "auto" detects the pad (Steam Deck, Xbox, PlayStation ids and names), or one of generic, xbox-360, xbox-one, xbox-series, dualshock4, dualsense, dualsense-edge, switch-pro, steam-controller, steam-deck, steam-frame to force it (M21)
+  family: "auto"
+  # The controller family whose preset the "Use controller" setup applied (null while none was); the pad's bindings themselves are in the input section, this only records what applied them (M21)
+  profile: null
+  # When a controller connects and no controller profile was applied, offer the "Use controller" setup once (M21)
+  offer: true
+  # The "Use controller" offer was already shown; it is never made twice (set by the game, reset it to see the offer again) (M21)
+  offered: false
+  # Invert the right stick's vertical look (push up to look down), apart from camera.invert-y which is the mouse's (M21)
+  invert-look-y: false
+  # Response curve of the right stick's look: 1 is linear (classic), higher bends it so small leans turn slowly and a full lean still turns at full speed (the lean is raised to this power) (M21) [1 .. 3]
+  look-curve: 1
+  # Rumble the controller when you are hit or hit hard, through Linux force feedback (inert on other systems and for pads Steam Input owns, whose rumble comes from Steam) (M21)
+  vibration: false
+  # Strength of the rumble, 0.1 .. 1 of the motors' power (needs controller.vibration) (M21) [0.1 .. 1]
+  vibration-strength: 0.69999999999999996
+  # Show the pad's button prompts (Select, Back, Tabs) along the bottom while a window is open and the pad was used last, with the glyph names of the detected controller (M21)
+  prompts: true
+  # On a Steam Deck (SteamDeck=1 or the Deck's DMI name) start at the Deck's own 1280x800 with a larger HUD text (ui.hud-text-scale 1.25) when video.width, video.height and ui.hud-text-scale are still at their defaults; set any of them to keep it (M21)
+  steam-deck-layout: true
+  # While a text field has the focus and the pad was used last on a Steam Deck, Steam Controller or Steam Frame, show a hint to open Steam's on-screen keyboard (Steam button and X) (M21)
+  keyboard-hint: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -1095,7 +1119,13 @@ input:
   ui-back: ["PadB"]
   ui-click: ["PadA"]
   ui-middle-click: ["PadX"]
+  ui-nav-down: ["PadDown"]
+  ui-nav-left: ["PadLeft"]
+  ui-nav-right: ["PadRight"]
+  ui-nav-up: ["PadUp"]
   ui-right-click: ["PadY"]
+  ui-tab-next: ["PadRB"]
+  ui-tab-previous: ["PadLB"]
   use-magic-item: ["U", "N"]
   world-quests: ["KP2"]
 

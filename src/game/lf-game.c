@@ -1414,6 +1414,9 @@ lf_game_route_ui_input(LfGame *game)
 	y = (gfloat)grl_input_get_mouse_y();
 	consumed = FALSE;
 
+	/* M21 (U21.1): the d-pad moves the focus ring, the bumpers cycle tabs */
+	lf_game_pad_nav_input(game, x, y);
+
 	/*
 	 * M7: the gamepad's UI pointer (DFU's controller cursor): the left
 	 * stick moves it from where the mouse is, ui-click / ui-right-click
@@ -1431,6 +1434,8 @@ lf_game_route_ui_input(LfGame *game)
 		                                        game->frame_delta, x, y, width, height, &x, &y);
 		game->pad_pointer_at[0] = x;
 		game->pad_pointer_at[1] = y;
+		/* M21 (U21.1): a focus ring hands the UI the focused frame's centre */
+		lf_game_pad_nav_pointer(game, &x, &y);
 		/* M8 (U8.3): the pointer snaps onto a near action bar button
 		 * (only what the UI sees: the pointer itself keeps moving) */
 		lf_game_assist_pointer_m8(game, &x, &y);
@@ -1462,7 +1467,9 @@ lf_game_route_ui_input(LfGame *game)
 				game->pad_clicks_down &= ~bit;
 		}
 	}
-	if ((lf_input_was_pressed(game->input, "pause") || lf_input_was_pressed(game->input, "ui-back")) &&
+	/* (M21: ui-back with a window open closes it in lf_game_pad_nav_input()) */
+	if ((lf_input_was_pressed(game->input, "pause") ||
+	     (lf_input_was_pressed(game->input, "ui-back") && !lf_ui_windows_any_open(game->ui))) &&
 	    lf_ui_manager_get_focus(game->ui) != NULL)
 		consumed |= lf_ui_manager_key(game->ui, "Escape", TRUE);
 
@@ -1551,6 +1558,9 @@ lf_game_window_pre_update_body(
 	game->frame_delta = (gfloat)delta;
 
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_update(template, delta);
+
+	/* M21 (U21.1): the controller watch and the pad's window mode, before the input poll */
+	lf_game_pad_frame(game);
 
 	/* M4: the front end's menus get input and the UI; the world waits */
 	if (lf_game_front_end_active(game)) {
@@ -2059,6 +2069,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 			lf_ui_manager_draw(self->game->ui, width, height);
 		}
 		emit_draw_hud(self->game, width, height, TRUE);
+		lf_game_draw_ui_pad(self->game, width, height);
 		draw_access_pointer(self->game, height);
 		if (self->game->screenshot_path != NULL)
 			take_screenshot(self->game);
@@ -2153,6 +2164,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 
 	emit_draw_hud(self->game, width, height, FALSE);
+	/* M21 (U21.1): the focus ring, the pad's prompts, the keyboard hint */
+	lf_game_draw_ui_pad(self->game, width, height);
 	if (lf_a11y_get_high_contrast(self->game->config))
 		draw_access_pointer(self->game, height);
 	else
@@ -2270,6 +2283,7 @@ lf_game_dispose(GObject *object)
 	g_clear_object(&self->shown);
 	g_clear_object(&self->ui);
 	g_clear_object(&self->session);
+	lf_game_pad_shutdown(self);
 	g_clear_object(&self->input);
 	g_clear_object(&self->rig);
 	g_clear_object(&self->scene);
@@ -2366,6 +2380,8 @@ lf_game_new(
 	self->scene = (LfScene *)g_object_ref(scene);
 	self->title = g_strdup(title != NULL ? title : "librefall");
 	self->input = lf_input_new(config, hooks);
+	/* M21 (U21.1): the controller watch, the pad's offer and rumble */
+	lf_game_pad_init(self);
 	/* rebinding in the options window takes effect at once; the
 	 * handler goes with the input map */
 	g_signal_connect_object(config, "binding-changed", G_CALLBACK(on_binding_changed),
@@ -2468,6 +2484,13 @@ lf_game_get_input(LfGame *self)
 	return self->input;
 }
 
+LfController *
+lf_game_get_controller(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->controller;
+}
+
 const gchar *
 lf_game_get_title(LfGame *self)
 {
@@ -2493,6 +2516,10 @@ lf_game_run(
 
 	self->window = (LfGameWindow *)g_object_new(LF_TYPE_GAME_WINDOW, NULL);
 	self->window->game = self;
+
+	/* M21 (U21.1): on a Steam Deck the 1280x800 handheld layout, when the
+	 * options are still at their defaults */
+	lf_controller_apply_deck_layout(self->config, lf_controller_is_steam_deck_host());
 
 	/* libregnum's standalone host opens the window from these before
 	 * the configure vfunc runs, so they must be set here */
@@ -2577,6 +2604,8 @@ lf_game_new_for_session(
 
 	/* the UI: frames are headless, the skin is loaded with the window */
 	self->ui = lf_ui_manager_new(config, hooks);
+	/* M21 (U21.1): the menus and the options window find the controller here */
+	lf_controller_attach_ui(self->controller, self->ui);
 	if (!lf_ui_hud_create(self->ui, session, &error))
 		report_optional("HUD", error);
 	return self;

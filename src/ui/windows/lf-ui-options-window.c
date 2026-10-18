@@ -81,6 +81,8 @@ typedef enum {
 #define OPT_RESOLUTION  (1u << 2)   /* video.width + video.height presets */
 #define OPT_SOUNDFONT   (1u << 3)   /* auto or one of the found SoundFonts */
 #define OPT_PRESET      (1u << 4)   /* M8 (U8.6): the graphics presets over the video options */
+#define OPT_USE_PAD     (1u << 5)   /* M21 (U21.1): the "Use controller" action row */
+#define OPT_PAD_FAMILY  (1u << 6)   /* M21 (U21.1): auto, or one of the controller families */
 
 typedef struct {
 	const gchar *key;     /* dotted LfConfig key */
@@ -157,6 +159,17 @@ static const OptRow controls_rows[] = {
 	{ "controls.joystick-look-sensitivity", LF_N("Stick look speed"), 0.1, 0 },
 	{ "controls.joystick-cursor-sensitivity", LF_N("Stick pointer speed"), 0.1, 0 },
 	{ "controls.joystick-movement-threshold", LF_N("Stick full speed at"), 0.05, OPT_PERCENT },
+	/* M21 (U21.1): the controller (the page scrolls) */
+	{ "controller.profile", LF_N("Use controller"), 0.0, OPT_USE_PAD },
+	{ "controller.family", LF_N("Controller type"), 0.0, OPT_PAD_FAMILY },
+	{ "controller.invert-look-y", LF_N("Invert stick look"), 0.0, 0 },
+	{ "controller.look-curve", LF_N("Stick look curve"), 0.25, 0 },
+	{ "controller.vibration", LF_N("Vibration"), 0.0, 0 },
+	{ "controller.vibration-strength", LF_N("Vibration strength"), 0.1, OPT_PERCENT },
+	{ "controller.prompts", LF_N("Pad prompts"), 0.0, 0 },
+	{ "controller.keyboard-hint", LF_N("Keyboard hint"), 0.0, 0 },
+	{ "controller.offer", LF_N("Offer pad setup"), 0.0, 0 },
+	{ "controller.steam-deck-layout", LF_N("Steam Deck layout"), 0.0, OPT_RESTART },
 	{ NULL, NULL, 0.0, 0 }
 };
 
@@ -429,6 +442,12 @@ row_value_text(
 	}
 	if ((row->flags & OPT_PRESET) != 0)
 		return g_strdup(lf_graphics_preset_get_label(lf_graphics_preset_detect(config)));
+	if ((row->flags & OPT_USE_PAD) != 0) {
+		g_autofree gchar *profile = NULL;
+
+		profile = lf_controller_get_profile(config);
+		return g_strdup(profile != NULL ? profile : LF_N("Set up"));
+	}
 	pspec = key_pspec(config, row->key);
 	if (pspec == NULL)
 		return g_strdup("?");
@@ -530,6 +549,30 @@ step_soundfont(
 	return TRUE;
 }
 
+/* auto, then every controller family (wrapping) */
+static gboolean
+step_pad_family(
+	LfConfig *config,
+	gint      direction
+){
+	g_autofree gchar *current = NULL;
+	LfControllerFamily family;
+	gint index;
+	gint count;
+
+	/* index 0 is "auto"; 1 .. count the families after "unknown" */
+	count = (gint)LF_CONTROLLER_FAMILY_STEAM_FRAME;
+	g_object_get(config, "controller-family", &current, NULL);
+	index = 0;
+	if (current != NULL && lf_controller_family_from_nick(current, &family) &&
+	    family != LF_CONTROLLER_FAMILY_UNKNOWN)
+		index = (gint)family;
+	index = (index + direction + count + 1) % (count + 1);
+	g_object_set(config, "controller-family",
+	             index == 0 ? "auto" : lf_controller_family_get_nick((LfControllerFamily)index), NULL);
+	return TRUE;
+}
+
 /*
  * step_row:
  * One click on a row: booleans toggle, numbers move by the row's step
@@ -550,6 +593,8 @@ step_row(
 		return step_resolution(config, direction);
 	if ((row->flags & OPT_SOUNDFONT) != 0)
 		return step_soundfont(config, direction);
+	if ((row->flags & OPT_PAD_FAMILY) != 0)
+		return step_pad_family(config, direction);
 	if ((row->flags & OPT_PRESET) != 0) {
 		gint preset;
 
@@ -1007,8 +1052,19 @@ refresh(LfUiWindows *w)
 				value = g_strdup("...");
 			else if (keys == NULL || keys[0] == NULL)
 				value = g_strdup("-");
-			else
-				value = g_strjoinv(", ", (gchar **)keys);
+			else {
+				/* M21 (U21.1): a gamepad key reads as the connected family's glyph while a pad is connected */
+				g_autoptr(GString) text = g_string_new(NULL);
+				guint k;
+
+				for (k = 0; keys[k] != NULL; k++) {
+					g_autofree gchar *shown = NULL;
+
+					shown = lf_controller_ui_key_text(w->ui, keys[k]);
+					g_string_append_printf(text, "%s%s", k > 0 ? ", " : "", shown);
+				}
+				value = g_strdup(text->str);
+			}
 		}
 
 		row = lf_ui_win_get(w, row_name, LF_TYPE_UI_BUTTON);
@@ -1034,6 +1090,54 @@ refresh(LfUiWindows *w)
 /* ------------------------------------------------------------------ */
 /* actions                                                            */
 /* ------------------------------------------------------------------ */
+
+/*
+ * use_controller:
+ * The "Use controller" row (M21, U21.1): the one-click setup for the
+ * connected pad (or for `controller.family` when it names one and no pad
+ * is connected), saved to the user's file; with @undo the pad's bindings
+ * go back to the engine's.  The status line says how it went.
+ */
+static void
+use_controller(
+	LfUiWindows *w,
+	OptState    *st,
+	LfConfig    *config,
+	gboolean     undo
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *nick = NULL;
+	LfController *controller;
+	LfControllerFamily family;
+	gboolean ok;
+
+	if (undo) {
+		if (lf_controller_clear_preset(config, TRUE, &error))
+			set_status(st, LF_N("Controller bindings reset; keyboard keys untouched."));
+		else
+			set_status(st, error->message);
+		return;
+	}
+	controller = lf_controller_get_for_ui(w->ui);
+	family = controller != NULL && lf_controller_is_connected(controller)
+	             ? lf_controller_get_family(controller) : LF_CONTROLLER_FAMILY_UNKNOWN;
+	/* no pad: a type chosen below still sets its layout up */
+	if (family == LF_CONTROLLER_FAMILY_UNKNOWN) {
+		g_object_get(config, "controller-family", &nick, NULL);
+		if (nick == NULL || !lf_controller_family_from_nick(nick, &family) ||
+		    family == LF_CONTROLLER_FAMILY_UNKNOWN) {
+			set_status(st, LF_N("No controller found: plug one in, or pick its type below."));
+			return;
+		}
+	}
+	ok = lf_controller_apply_preset(config, family, TRUE, &error);
+	if (ok)
+		line = g_strdup_printf(LF_TR("%s set up and saved."), lf_controller_family_get_display_name(family));
+	else
+		line = g_strdup_printf(LF_TR("Set up, but not saved: %s"), error->message);
+	set_status(st, line);
+}
 
 static void
 options_action(
@@ -1088,6 +1192,11 @@ options_action(
 		index += (gint)st->scroll;
 		if (index >= row_count(rows))
 			break;
+		/* M21 (U21.1): "Use controller" sets the pad up (">" or the row), "<" takes it back */
+		if ((rows[index].flags & OPT_USE_PAD) != 0) {
+			use_controller(w, st, config, kind == OPT_ID_LESS);
+			break;
+		}
 		if (step_row(config, &rows[index], kind == OPT_ID_LESS ? -1 : 1)) {
 			g_hash_table_add(st->edited_keys, g_strdup(rows[index].key));
 			if ((rows[index].flags & OPT_RESOLUTION) != 0)

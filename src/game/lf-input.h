@@ -65,6 +65,30 @@ lf_input_parse_key(
 );
 
 /**
+ * lf_input_parse_binding:
+ * @name: a key name as lf_input_parse_key() reads it, or (M21) a gamepad
+ *   chord: two gamepad button names joined by "+", the button held first
+ *   ("PadLB+PadA": A while the left bumper is held)
+ * @device: (out): which device the input refers to
+ * @code: (out): the key, mouse button or gamepad code of the input
+ * @mod_code: (out) (optional): the #GrlGamepadButton held with it for a
+ *   chord, -1 for a plain key
+ *
+ * What the key bindings of the `input:` section may contain.  A chord's
+ * modifier must be a gamepad button (not a stick direction), the other
+ * input a gamepad button or stick direction, and the two differ.
+ *
+ * Returns: %TRUE when @name is a key or a chord
+ */
+gboolean
+lf_input_parse_binding(
+	const gchar   *name,
+	LfInputDevice *device,
+	gint          *code,
+	gint          *mod_code
+);
+
+/**
  * lf_input_key_name:
  * @code: a keyboard key code (graylib / raylib)
  *
@@ -394,6 +418,34 @@ lf_input_set_last_device(
 	LfInput       *self,
 	LfInputDevice  device
 );
+
+/**
+ * lf_input_set_pad_ui_mode:
+ * @self: an #LfInput
+ * @ui_mode: whether the pad navigates a window
+ *
+ * M21 (U21.1): while a window is open the pad's d-pad, face buttons and
+ * bumpers move the focus ring through it, so every gamepad binding of an
+ * action whose name does not start with "ui-" reads as not held (the
+ * d-pad that opens the inventory in the world must not also close it
+ * while it moves the focus).  Keyboard and mouse bindings are not
+ * affected.  The game sets this every frame from whether a window is
+ * open.
+ */
+void
+lf_input_set_pad_ui_mode(
+	LfInput  *self,
+	gboolean  ui_mode
+);
+
+/**
+ * lf_input_get_pad_ui_mode:
+ * @self: an #LfInput
+ *
+ * Returns: the mode lf_input_set_pad_ui_mode() set
+ */
+gboolean
+lf_input_get_pad_ui_mode(LfInput *self);
 
 G_END_DECLS
 
