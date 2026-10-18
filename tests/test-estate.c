@@ -48,6 +48,17 @@ typedef struct {
 /* fixture                                                             */
 /* ------------------------------------------------------------------ */
 
+/* the length of a (transfer full) array, which it frees */
+static guint
+len_of(GPtrArray *array)
+{
+	guint n;
+
+	n = array->len;
+	g_ptr_array_unref(array);
+	return n;
+}
+
 static gboolean
 on_event(
 	LfHookEvent *event,
@@ -334,7 +345,11 @@ test_detached(void)
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_estate_get_conditions(again, 4, 7), ==, LF_REGION_CONDITION_PROSPERITY);
 	g_assert_cmpuint(lf_estate_get_week(again), ==, 30 / 7);
-	g_assert_false(lf_estate_restore_state(again, g_variant_new_int32(3), &error));
+	{
+		g_autoptr(GVariant) not_a_state = g_variant_ref_sink(g_variant_new_int32(3));
+
+		g_assert_false(lf_estate_restore_state(again, not_a_state, &error));
+	}
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
 	{
@@ -410,7 +425,11 @@ test_ledger(void)
 	g_assert_cmpuint(lf_ledger_get_entries(copy)->len, ==, 2000);
 	g_assert_cmpint(lf_ledger_get_total(copy, LF_LEDGER_ACCOUNT_INVEST), ==, 2100);
 	g_assert_cmpuint(lf_ledger_record(copy, 9999, LF_LEDGER_ACCOUNT_ESTATE, 0, "x", 1), ==, 2104 + 1);
-	g_assert_false(lf_ledger_restore_state(copy, g_variant_new_string("no"), &error));
+	{
+		g_autoptr(GVariant) not_a_ledger = g_variant_ref_sink(g_variant_new_string("no"));
+
+		g_assert_false(lf_ledger_restore_state(copy, not_a_ledger, &error));
+	}
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
 	g_assert_cmpuint(lf_ledger_get_entries(copy)->len, ==, 2000);
@@ -459,7 +478,7 @@ test_buy_sell(
 
 	(void)data;
 	/* outside a town nothing is listed */
-	g_assert_cmpuint(lf_estate_get_listings(t->estate)->len, ==, 0);
+	g_assert_cmpuint(len_of(lf_estate_get_listings(t->estate)), ==, 0);
 	go_to_town(t);
 	key = house_for_sale(t);
 	listing = listing_of(t, key);
@@ -534,7 +553,7 @@ test_buy_sell(
 
 	/* estate.enabled off: the market closes */
 	g_object_set(lf_session_get_config(t->session), "estate-enabled", FALSE, NULL);
-	g_assert_cmpuint(lf_estate_get_listings(t->estate)->len, ==, 0);
+	g_assert_cmpuint(len_of(lf_estate_get_listings(t->estate)), ==, 0);
 	fund(t, 1000000, 0);
 	g_assert_cmpuint(lf_estate_buy(t->estate, key, &error), ==, 0);
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
@@ -599,7 +618,7 @@ test_rent_upkeep(
 	listing = listing_of(t, key);
 	rent = listing->price;
 	g_assert_cmpint(rent, ==, lf_estate_get_weekly_rent(t->estate, listing->value));
-	g_assert_cmpuint(lf_estate_get_listings(t->estate)->len, <=, 12);
+	g_assert_cmpuint(len_of(lf_estate_get_listings(t->estate)), <=, 12);
 
 	/* the first week now, then from the account */
 	fund(t, rent, 3 * rent);
@@ -1011,7 +1030,7 @@ test_business(
 	g_assert_cmpuint(shop->staff->len, ==, 1);
 	g_assert_cmpstr(((LfStaffMember *)g_ptr_array_index(shop->staff, 0))->name, ==,
 	                ((LfStaffMember *)g_ptr_array_index(candidates, 0))->name);
-	g_assert_cmpuint(lf_businesses_get_candidates(businesses, id)->len, ==, 2);
+	g_assert_cmpuint(len_of(lf_businesses_get_candidates(businesses, id)), ==, 2);
 	g_assert_cmpuint(lf_businesses_hire(businesses, id, 7, &error), ==, 0);
 	g_clear_error(&error);
 	lf_business_simulate_week(businesses, shop, week, &a);
@@ -1368,6 +1387,7 @@ test_investments(
 	Es            *t,
 	gconstpointer  data
 ){
+	gint64 value;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfInvestmentOffer) deposit = NULL;
 	g_autoptr(LfInvestmentOffer) venture = NULL;
@@ -1387,7 +1407,7 @@ test_investments(
 
 	(void)data;
 	investments = lf_estate_get_investments(t->estate);
-	g_assert_cmpuint(lf_investments_get_offers_here(investments)->len, ==, 0);
+	g_assert_cmpuint(len_of(lf_investments_get_offers_here(investments)), ==, 0);
 	go_to_town(t);
 	deposit = offer_of(t, LF_INVESTMENT_KIND_DEPOSIT, 3);
 	venture = offer_of(t, LF_INVESTMENT_KIND_VENTURE, 0);
@@ -1462,11 +1482,13 @@ test_investments(
 	g_assert_nonnull(inv);
 	g_assert_cmpint(inv->value, ==, 10 * lf_investments_get_share_price(investments, 0, lf_estate_get_week(t->estate)));
 	before = balance(t);
-	g_assert_cmpint(lf_investments_withdraw(investments, shares, &error), ==, inv->value);
+	/* the withdrawal frees the record: its value is read first */
+	value = inv->value;
+	g_assert_cmpint(lf_investments_withdraw(investments, shares, &error), ==, value);
 
 	/* off: no offers, no investing */
 	g_object_set(lf_session_get_config(t->session), "invest-enabled", FALSE, NULL);
-	g_assert_cmpuint(lf_investments_get_offers_here(investments)->len, ==, 0);
+	g_assert_cmpuint(len_of(lf_investments_get_offers_here(investments)), ==, 0);
 	g_assert_cmpuint(lf_investments_invest(investments, deposit, 1000, &error), ==, 0);
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 }
@@ -1599,10 +1621,18 @@ test_save_sections(
 	g_assert_cmpint(lf_businesses_get(businesses, id)->stock, <=, 20);
 
 	/* broken states refuse and change nothing */
-	g_assert_false(lf_investments_restore_state(investments, g_variant_new_boolean(TRUE), &error));
+	{
+		g_autoptr(GVariant) not_investments = g_variant_ref_sink(g_variant_new_boolean(TRUE));
+
+		g_assert_false(lf_investments_restore_state(investments, not_investments, &error));
+	}
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
-	g_assert_false(lf_businesses_restore_state(businesses, g_variant_new_boolean(TRUE), &error));
+	{
+		g_autoptr(GVariant) not_businesses = g_variant_ref_sink(g_variant_new_boolean(TRUE));
+
+		g_assert_false(lf_businesses_restore_state(businesses, not_businesses, &error));
+	}
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
 	g_assert_cmpuint(lf_investments_get_all(investments)->len, ==, 1);

@@ -913,7 +913,7 @@ give_item(
 	if (item == NULL)
 		return FALSE;
 	if (out_name != NULL)
-		*out_name = g_strdup(lf_item_get_name(item));
+		*out_name = lf_item_get_name(item);   /* (transfer full) */
 	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player_of(self))), item);
 	return TRUE;
 }
@@ -1142,6 +1142,7 @@ lf_activities_pick_up(
 	guint          id,
 	GError       **error
 ){
+	g_autofree gchar *item_name = NULL;
 	g_autoptr(LfHookEvent) event = NULL;
 	g_autofree gchar *space = NULL;
 	g_autofree gchar *text = NULL;
@@ -1168,7 +1169,8 @@ lf_activities_pick_up(
 		return FALSE;
 	}
 	item = (LfItem *)g_object_ref(w->item);
-	text = g_strdup_printf("You pick up %s.", lf_item_get_name(item));
+	item_name = lf_item_get_name(item);
+	text = g_strdup_printf("You pick up %s.", item_name);
 	g_ptr_array_remove_index(self->items, i);
 	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), item);
 	if (self->hooks != NULL) {
@@ -1178,7 +1180,7 @@ lf_activities_pick_up(
 		lf_hook_event_set_int(event, "template", lf_item_get_template_index(item));
 		lf_hook_event_set_string(event, "group", lf_enum_to_nick(LF_TYPE_ITEM_GROUP, (gint)lf_item_get_group(item)));
 		lf_hook_event_set_int(event, "group-index", lf_item_get_group_index(item));
-		lf_hook_event_set_string(event, "name", lf_item_get_name(item));
+		lf_hook_event_set_string(event, "name", item_name);
 		lf_hook_event_set_int(event, "count", lf_item_get_stack_count(item));
 		lf_hook_event_set_int(event, "container-load-id", 0);
 		lf_hook_bus_emit(self->hooks, event);
@@ -1462,6 +1464,7 @@ lf_activities_continue_line(
 	const gchar   *cause,
 	GError       **error
 ){
+	g_autofree gchar *heirloom_label = NULL;
 	g_autoptr(LfPlayer) next = NULL;
 	g_autoptr(GPtrArray) carried = NULL;
 	g_autofree gchar *heirloom_name = NULL;
@@ -1498,8 +1501,8 @@ lf_activities_continue_line(
 	heirloom = lf_activities_choose_heirloom(self);
 	gold = lf_entity_get_gold(LF_ENTITY(player));
 	inherit = gold * CLAMP(option_int(self, "activities-heir-gold-percent", 50), 0, 100) / 100;
-	if (!lf_family_line_end(self->family, member->id, fate, cause, gold,
-	                        heirloom != NULL ? lf_item_get_name(heirloom) : NULL, error))
+	heirloom_label = heirloom != NULL ? lf_item_get_name(heirloom) : NULL;
+	if (!lf_family_line_end(self->family, member->id, fate, cause, gold, heirloom_label, error))
 		return NULL;
 	heir = lf_family_line_make_heir(self->family, member->id, self->seed ^ (guint64)lf_activities_get_day(self),
 	                                inherit, error);
@@ -1528,7 +1531,8 @@ lf_activities_continue_line(
 
 		lf_item_collection_remove(old_items, item);
 		if (item == heirloom) {
-			g_autofree gchar *named = g_strdup_printf("%s of the %s", lf_item_get_name(item), surname);
+			g_autofree gchar *base = lf_item_get_name(item);
+			g_autofree gchar *named = g_strdup_printf("%s of the %s", base, surname);
 
 			lf_item_set_custom_name(item, named);
 			heirloom_name = g_strdup(named);
@@ -1967,6 +1971,8 @@ lf_activities_reset(LfActivities *self)
 GVariant *
 lf_activities_save_state(LfActivities *self)
 {
+	g_autoptr(GVariant) bounties = NULL;
+	g_autoptr(GVariant) arena = NULL;
 	GVariantBuilder state;
 	GVariantBuilder searched;
 	GVariantBuilder items;
@@ -1988,21 +1994,26 @@ lf_activities_save_state(LfActivities *self)
 	g_variant_builder_init(&items, G_VARIANT_TYPE("a(sdddv)"));
 	for (i = 0; i < self->items->len; i++) {
 		const LfWorldItem *w = (const LfWorldItem *)g_ptr_array_index(self->items, i);
+		/* lf_item_save_state() is (transfer full): the builder takes its own reference */
+		g_autoptr(GVariant) item_state = lf_item_save_state(w->item);
 
 		g_variant_builder_add(&items, "(sdddv)", w->space, (gdouble)w->position[0], (gdouble)w->position[1],
-		                      (gdouble)w->position[2], lf_item_save_state(w->item));
+		                      (gdouble)w->position[2], item_state);
 	}
 	g_variant_builder_init(&scattered, G_VARIANT_TYPE_STRING_ARRAY);
 	g_hash_table_iter_init(&iter, self->scattered);
 	while (g_hash_table_iter_next(&iter, &key, NULL))
 		g_variant_builder_add(&scattered, "s", (const gchar *)key);
 
+	/* the parts' states are (transfer full): the builder takes its own references */
+	bounties = lf_bounty_board_save_state(self->bounties);
+	arena = lf_arena_league_save_state(self->arena);
 	g_variant_builder_init(&state, G_VARIANT_TYPE_VARDICT);
-	g_variant_builder_add(&state, "{sv}", "bounties", lf_bounty_board_save_state(self->bounties));
+	g_variant_builder_add(&state, "{sv}", "bounties", bounties);
 	g_variant_builder_add(&state, "{sv}", "searched", g_variant_builder_end(&searched));
 	g_variant_builder_add(&state, "{sv}", "items", g_variant_builder_end(&items));
 	g_variant_builder_add(&state, "{sv}", "scattered", g_variant_builder_end(&scattered));
-	g_variant_builder_add(&state, "{sv}", "arena", lf_arena_league_save_state(self->arena));
+	g_variant_builder_add(&state, "{sv}", "arena", arena);
 	return g_variant_ref_sink(g_variant_builder_end(&state));
 }
 

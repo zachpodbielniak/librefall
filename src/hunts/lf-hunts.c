@@ -511,7 +511,10 @@ emit_hook(
 		lf_hook_event_set_int(event, "currency", currency);
 		lf_hook_event_set_int(event, "gold", gold);
 		if (reward != NULL) {
-			lf_hook_event_set_string(event, "reward", lf_item_get_name(reward));
+			/* lf_item_get_name() is (transfer full) */
+			g_autofree gchar *reward_name = lf_item_get_name(reward);
+
+			lf_hook_event_set_string(event, "reward", reward_name);
 			lf_hook_event_set_string(event, "tier",
 			                         lf_enum_to_nick(LF_TYPE_ITEM_TIER, (gint)lf_item_get_tier(reward)));
 		}
@@ -1608,10 +1611,12 @@ end_hunt(
 				lf_item_collection_add(lf_entity_get_items(player), reward);
 		}
 		self->completed[difficulty_slot(difficulty)]++;
-		if (reward != NULL)
+		if (reward != NULL) {
+			g_autofree gchar *reward_name = lf_item_get_name(reward);
+
 			text = g_strdup_printf(LF_TR("%s is dead. The hunt pays %d gold and %d hunt marks, and its hoard holds %s."),
-			                       lf_prey_get_name(hunt->prey), gold, currency, lf_item_get_name(reward));
-		else
+			                       lf_prey_get_name(hunt->prey), gold, currency, reward_name);
+		} else
 			text = g_strdup_printf(LF_TR("%s is dead. The hunt pays %d gold and %d hunt marks."),
 			                       lf_prey_get_name(hunt->prey), gold, currency);
 	} else if (outcome == LF_HUNT_OUTCOME_SPARED) {
@@ -1991,6 +1996,8 @@ lf_hunts_describe(LfHunts *self)
 static GVariant *
 hunt_state(Hunt *hunt)
 {
+	/* lf_prey_save_state() is (transfer full): the builder takes its own reference */
+	g_autoptr(GVariant) prey_state = lf_prey_save_state(hunt->prey);
 	GVariantBuilder signs;
 	GVariantBuilder builder;
 	guint i;
@@ -2005,7 +2012,7 @@ hunt_state(Hunt *hunt)
 	}
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "id", g_variant_new_uint32(hunt->id));
-	g_variant_builder_add(&builder, "{sv}", "prey", lf_prey_save_state(hunt->prey));
+	g_variant_builder_add(&builder, "{sv}", "prey", prey_state);
 	g_variant_builder_add(&builder, "{sv}", "start", g_variant_new("(dd)", hunt->start_x, hunt->start_z));
 	g_variant_builder_add(&builder, "{sv}", "lair", g_variant_new("(dd)", hunt->lair_x, hunt->lair_z));
 	g_variant_builder_add(&builder, "{sv}", "signs", g_variant_builder_end(&signs));

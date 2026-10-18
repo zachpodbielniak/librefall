@@ -1592,10 +1592,12 @@ lf_law_fence(
 		total += price;
 		g_ptr_array_add(held, g_object_ref(item));
 		if (self->hooks != NULL) {
+			g_autofree gchar *item_name = lf_item_get_name(item);   /* (transfer full) */
+
 			event = lf_hook_event_new(LF_HOOK_ITEM_FENCED);
 			lf_hook_event_set_subject(event, G_OBJECT(item));
 			lf_hook_event_set_int(event, "uid", (gint64)lf_item_get_uid(item));
-			lf_hook_event_set_string(event, "name", lf_item_get_name(item));
+			lf_hook_event_set_string(event, "name", item_name);
 			lf_hook_event_set_int(event, "price", price);
 			lf_hook_bus_emit(self->hooks, event);
 		}

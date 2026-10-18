@@ -1243,21 +1243,26 @@ test_save(
 		for (i = 0; broken[i] != NULL; i++) {
 			g_autoptr(GVariant) bad = NULL;
 
-			bad = g_variant_ref_sink(g_variant_parse(NULL, broken[i], NULL, NULL, &error));
+			/* g_variant_parse() returns a full (not floating) reference */
+			bad = g_variant_parse(NULL, broken[i], NULL, NULL, &error);
 			g_assert_no_error(error);
 			g_assert_false(lf_law_restore_state(law(f), bad, &error));
 			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 			g_clear_error(&error);
 			g_assert_cmpint(lf_law_get_bounty(law(f), TOWN_REGION), ==, 100);
 		}
-		g_assert_false(lf_law_restore_state(law(f), g_variant_new_int32(1), &error));
-		g_clear_error(&error);
+		{
+			g_autoptr(GVariant) not_a_dict = g_variant_ref_sink(g_variant_new_int32(1));
+
+			g_assert_false(lf_law_restore_state(law(f), not_a_dict, &error));
+			g_clear_error(&error);
+		}
 	}
 	/* an empty state of version 1 is the empty law */
 	{
 		g_autoptr(GVariant) empty = NULL;
 
-		empty = g_variant_ref_sink(g_variant_parse(NULL, "{'version': <uint32 1>}", NULL, NULL, &error));
+		empty = g_variant_parse(NULL, "{'version': <uint32 1>}", NULL, NULL, &error);
 		g_assert_true(lf_law_restore_state(law(f), empty, &error));
 		g_assert_cmpint(lf_law_get_bounty(law(f), TOWN_REGION), ==, 0);
 		g_assert_true(lf_law_restore_state(law(f), state, &error));

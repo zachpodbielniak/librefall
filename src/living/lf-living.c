@@ -1800,6 +1800,7 @@ lf_living_street_allowance(
 GVariant *
 lf_living_save_state(LfLiving *self)
 {
+	g_autoptr(GVariant) random_state = NULL;
 	GVariantBuilder groups;
 	GVariantBuilder plundered;
 	GHashTableIter iter;
@@ -1836,7 +1837,9 @@ lf_living_save_state(LfLiving *self)
 	g_hash_table_iter_init(&iter, self->plundered);
 	while (g_hash_table_iter_next(&iter, &key, &value))
 		g_variant_builder_add(&plundered, "(st)", (const gchar *)key, *(guint64 *)value);
-	return g_variant_new("(tt@(ttu)dua" GROUP_TYPE "a(st))", self->clock, self->next_raid, lf_random_get_state(self->random),
+	/* lf_random_get_state() is (transfer full); "@" takes its own reference */
+	random_state = lf_random_get_state(self->random);
+	return g_variant_new("(tt@(ttu)dua" GROUP_TYPE "a(st))", self->clock, self->next_raid, random_state,
 	                     self->spawn_timer, self->next_id, &groups, &plundered);
 }
 

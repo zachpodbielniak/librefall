@@ -1575,8 +1575,10 @@ test_session_heir(
 		LfItem *item = lf_item_collection_get_item(lf_entity_get_items(LF_ENTITY(next)), i);
 
 		if (item == heirloom) {
+			g_autofree gchar *name = lf_item_get_name(item);
+
 			has_heirloom = TRUE;
-			g_assert_true(g_str_has_suffix(lf_item_get_name(item), "of the Vane"));
+			g_assert_true(g_str_has_suffix(name, "of the Vane"));
 		}
 		has_deed = has_deed || lf_item_get_group(item) == LF_ITEM_GROUP_DEEDS;
 	}

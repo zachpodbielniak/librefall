@@ -656,9 +656,10 @@ test_save_state(void)
 	{
 		g_autoptr(GVariant) bad = NULL;
 		g_autoptr(GVariant) now = NULL;
+		g_autoptr(GVariant) not_a_state = g_variant_ref_sink(g_variant_new_int32(3));
 		GVariantDict dict;
 
-		g_assert_false(lf_world_quests_restore_state(back, g_variant_new_int32(3), &error));
+		g_assert_false(lf_world_quests_restore_state(back, not_a_state, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 		g_clear_error(&error);
 		/* a newer layout */
@@ -1111,7 +1112,11 @@ test_gather(
 		g_assert_nonnull(node);
 		g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(node)), ==, 1);
 		item = lf_item_collection_get_item(lf_container_get_items(node), 0);
-		g_assert_cmpstr(lf_item_get_name(item), ==, "Testy");
+		{
+			g_autofree gchar *name = lf_item_get_name(item);
+
+			g_assert_cmpstr(name, ==, "Testy");
+		}
 		g_assert_false(lf_world_quest_gather_is_collected(LF_WORLD_QUEST_GATHER(lf_world_quest_get_objective(quest)),
 		                                                  i));
 		lf_loot_system_take(loot, node, item);
@@ -1232,7 +1237,11 @@ test_deliver(
 	g_assert_cmpuint(parcel_uid, !=, 0);
 	items = lf_entity_get_items(player(f));
 	parcel = g_object_ref(lf_item_collection_find(items, parcel_uid));
-	g_assert_cmpstr(lf_item_get_name(parcel), ==, "Parcel for Testy");
+	{
+		g_autofree gchar *name = lf_item_get_name(parcel);
+
+		g_assert_cmpstr(name, ==, "Parcel for Testy");
+	}
 	go_to(f, quest, 2.0f);
 
 	/* without the parcel the recipient waits */

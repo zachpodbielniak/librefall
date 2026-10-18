@@ -42,6 +42,16 @@ static const gchar * const border_names[] = { "B0000012.RDB", "B0000013.RDB", NU
  * Pure rules
  * ========================================================================= */
 
+/* whether a gate is open (lf_gates_get_open() hands over a copy) */
+static gboolean
+gate_is_open(LfGates *gates)
+{
+	g_autoptr(LfGate) gate = NULL;
+
+	gate = lf_gates_get_open(gates);
+	return gate != NULL;
+}
+
 static void
 test_schedule(void)
 {
@@ -577,7 +587,7 @@ test_session_scheduler(
 	g_assert_false(lf_gates_is_enabled(f->gates));
 	g_object_set(f->world.config, "gates-chance", 1000, "gates-interval-hours", 2, NULL);
 	pass_hours(f, 30.0);
-	g_assert_null(lf_gates_get_open(f->gates));
+	g_assert_false(gate_is_open(f->gates));
 	g_assert_cmpuint(spy.opened, ==, 0);
 
 	/* --- on: the next opening is foretold, and comes on time --- */
@@ -587,7 +597,7 @@ test_session_scheduler(
 	now = lf_world_time_to_seconds(lf_session_get_world_time(f->session));
 	g_assert_cmpuint(next, >=, now);
 	g_assert_cmpuint(next, <, now + 2 * 2 * 3600);
-	for (guard = 0; guard < 16 && lf_gates_get_open(f->gates) == NULL; guard++)
+	for (guard = 0; guard < 16 && !gate_is_open(f->gates); guard++)
 		pass_hours(f, 0.5);
 	gate = lf_gates_get_open(f->gates);
 	g_assert_nonnull(gate);
@@ -622,8 +632,8 @@ test_session_scheduler(
 	g_assert_cmpstr(spy.reason, ==, "script");
 	g_assert_cmpuint(lf_gates_get_closed_count(f->gates), ==, 0);
 	pass_hours(f, 47.0);
-	g_assert_null(lf_gates_get_open(f->gates));
-	for (guard = 0; guard < 16 && lf_gates_get_open(f->gates) == NULL; guard++)
+	g_assert_false(gate_is_open(f->gates));
+	for (guard = 0; guard < 16 && !gate_is_open(f->gates); guard++)
 		pass_hours(f, 1.0);
 	{
 		g_autoptr(LfGate) second = NULL;
@@ -635,7 +645,7 @@ test_session_scheduler(
 
 	/* --- a new game forgets it all --- */
 	lf_gates_reset(f->gates);
-	g_assert_null(lf_gates_get_open(f->gates));
+	g_assert_false(gate_is_open(f->gates));
 	g_assert_null(lf_gates_get_last_announcement(f->gates));
 
 	lf_hook_bus_disconnect(f->world.hooks, handlers[0]);
@@ -953,7 +963,7 @@ test_session_sigil(
 	}
 
 	/* closed for good: the hook, the count, the street, the achievement */
-	g_assert_null(lf_gates_get_open(f->gates));
+	g_assert_false(gate_is_open(f->gates));
 	g_assert_cmpuint(spy.closed, ==, 1);
 	g_assert_cmpstr(spy.reason, ==, "sigil");
 	g_assert_cmpuint(lf_gates_get_closed_count(f->gates), ==, 1);
@@ -967,11 +977,11 @@ test_session_sigil(
 
 	/* the cooldown: nothing for 48 hours even at chance 1000 */
 	pass_hours(f, 40.0);
-	g_assert_null(lf_gates_get_open(f->gates));
+	g_assert_false(gate_is_open(f->gates));
 	g_assert_true(lf_gates_get_next_opening(f->gates, &next));
 	pass_hours(f, 10.0);
 	pass_hours(f, 1.0);
-	g_assert_nonnull(lf_gates_get_open(f->gates));
+	g_assert_true(gate_is_open(f->gates));
 
 	lf_hook_bus_disconnect(f->world.hooks, handler);
 	g_free(spy.reason);
@@ -1122,9 +1132,9 @@ test_session_collapse(
 	gate = open_here(f);
 	g_assert_cmpuint(gate->next_raid, ==, 0);
 	pass_hours(f, 9.0);
-	g_assert_nonnull(lf_gates_get_open(f->gates));
+	g_assert_true(gate_is_open(f->gates));
 	pass_hours(f, 1.5);
-	g_assert_null(lf_gates_get_open(f->gates));
+	g_assert_false(gate_is_open(f->gates));
 	g_assert_cmpuint(spy.closed, ==, 1);
 	g_assert_cmpstr(spy.reason, ==, "collapsed");
 	g_assert_cmpuint(lf_gates_get_closed_count(f->gates), ==, 0);

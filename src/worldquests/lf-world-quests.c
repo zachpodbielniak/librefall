@@ -1105,7 +1105,8 @@ give_gear(
 	if (gear != NULL && lf_gear_is_eligible(gear, item))
 		lf_gear_apply_tier(gear, item, tier, level, random);
 	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), item);
-	return g_strdup(lf_item_get_name(item));
+	/* lf_item_get_name() is already (transfer full) */
+	return lf_item_get_name(item);
 }
 
 /* one reward, unless its chance fails; FALSE when it was not paid */

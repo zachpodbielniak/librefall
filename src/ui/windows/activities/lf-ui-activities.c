@@ -265,9 +265,14 @@ card_rows(LfActivities *act)
 		else
 			add_row(rows, 0, NULL, NULL, g_strdup_printf("%s hand (%d):", patron ? "The patron's" : "Your",
 			                                             lf_card_game_get_total(game, patron)));
-		for (i = 0; i < n; i++)
+		for (i = 0; i < n; i++) {
+			g_autofree gchar *card = NULL;
+
+			/* lf_card_name() is (transfer full) */
+			card = lf_card_name(hand[i]);
 			add_row(rows, 0, NULL, NULL, i == 1 && hidden ? g_strdup("  a card face down") :
-			        g_strconcat("  ", lf_card_name(hand[i]), NULL));
+			        g_strconcat("  ", card, NULL));
+		}
 	}
 	return rows;
 }

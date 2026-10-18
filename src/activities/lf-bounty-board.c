@@ -536,8 +536,8 @@ lf_bounty_board_restore_state(
 	GVariantIter iter;
 	gint32 kind, st, x, y, region, level, mobile, group, index, count, progress, gold, reputation;
 	guint32 period, slot, taken_day, expires;
-	const gchar *issuer;
-	const gchar *target;
+	gchar *issuer;
+	gchar *target;
 	const gchar *key;
 	gsize i;
 
@@ -560,6 +560,9 @@ lf_bounty_board_restore_state(
 	g_variant_iter_init(&iter, taken);
 	while (g_variant_iter_next(&iter, BOUNTY_STATE_TYPE, &kind, &st, &x, &y, &period, &slot, &region, &level, &mobile,
 	                           &group, &index, &count, &progress, &gold, &reputation, &taken_day, &expires, &issuer, &target)) {
+		/* BOUNTY_STATE_TYPE's "s" copies the strings: freed each round */
+		g_autofree gchar *owned_issuer = issuer;
+		g_autofree gchar *owned_target = target;
 		LfBounty *b;
 
 		if (kind < LF_BOUNTY_KIND_KILL || kind > LF_BOUNTY_KIND_FETCH || st < LF_BOUNTY_STATE_TAKEN ||
@@ -583,8 +586,8 @@ lf_bounty_board_restore_state(
 		b->progress = progress;
 		b->taken_day = taken_day;
 		b->expires_day = expires;
-		b->issuer = g_strdup(issuer);
-		b->target = target[0] != '\0' ? g_strdup(target) : NULL;
+		b->issuer = g_strdup(owned_issuer);
+		b->target = owned_target[0] != '\0' ? g_strdup(owned_target) : NULL;
 		b->gold = MAX(gold, 0);
 		b->reputation = reputation;
 		g_ptr_array_add(list, b);

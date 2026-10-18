@@ -202,8 +202,9 @@ test_table_refusals(void)
 	/* not a mapping at all */
 	{
 		g_autoptr(LfProfessionsTable) refused = NULL;
+		g_autoptr(GVariant) not_a_table = g_variant_ref_sink(g_variant_new_string("no"));
 
-		refused = lf_professions_table_new_from_data(g_variant_new_string("no"), &error);
+		refused = lf_professions_table_new_from_data(not_a_table, &error);
 		g_assert_null(refused);
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 		g_clear_error(&error);

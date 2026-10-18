@@ -130,8 +130,13 @@ test_prey_state(void)
 	g_assert_null(lf_prey_new_from_state(other, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
-	g_assert_null(lf_prey_new_from_state(g_variant_new_string("prey"), &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	{
+		/* a floating value is never sunk by a (transfer none) reader */
+		g_autoptr(GVariant) not_a_record = g_variant_ref_sink(g_variant_new_string("prey"));
+
+		g_assert_null(lf_prey_new_from_state(not_a_record, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	}
 }
 
 static void
