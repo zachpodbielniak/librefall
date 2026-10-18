@@ -1570,6 +1570,58 @@ test_refused(void)
 	realm_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* The Portal Stone's party follow                                    */
+
+static void
+test_portal(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	LfOnlineClient *c;
+	const gchar *where;
+	const gchar *opener;
+	gint x;
+	gint y;
+
+	if (!realm_setup(&realm))
+		return;
+	a = realm_guest(&realm, "Aldric");
+	b = realm_guest(&realm, "Brienne");
+	c = realm_guest(&realm, "Cyrus");
+	join(&realm, a, b);
+	join(&realm, a, c);
+	place(&realm, a, "exterior:5,6", 0.0);
+	place(&realm, b, "exterior:5,6", 4.0);
+	place(&realm, c, "exterior:9,9", 0.0);
+
+	/* Aldric's stone opens a portal to pixel (123, 45): Brienne may follow */
+	g_assert_true(lf_online_party_send(party_of(a), LF_PARTY_COMMAND_PORTAL, NULL, "Daggerfall",
+	                                   45u * 1000u + 123u));
+	g_assert_true(wait_heard(&realm, heard_of(b)->events, "portal:", 1));
+	g_assert_true(lf_online_party_get_portal(party_of(b), &x, &y, &where, &opener));
+	g_assert_cmpint(x, ==, 123);
+	g_assert_cmpint(y, ==, 45);
+	g_assert_cmpstr(where, ==, "Daggerfall");
+	g_assert_cmpstr(opener, ==, "Aldric");
+	lf_online_party_close_portal(party_of(b));
+	g_assert_false(lf_online_party_get_portal(party_of(b), NULL, NULL, NULL, NULL));
+	/* Cyrus is elsewhere; Aldric does not follow himself */
+	run_for(&realm, 0.2);
+	g_assert_false(has_prefix(heard_of(c)->events, "portal:"));
+	g_assert_false(lf_online_party_get_portal(party_of(a), NULL, NULL, NULL, NULL));
+
+	/* nobody near: refused; off the map: the encoder refuses it */
+	g_assert_true(lf_online_party_send(party_of(c), LF_PARTY_COMMAND_PORTAL, NULL, "Wayrest", 7));
+	g_assert_true(wait_heard(&realm, heard_of(c)->events, "refused:", 1));
+	g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, "*bad group message*");
+	g_assert_false(lf_online_party_send(party_of(a), LF_PARTY_COMMAND_PORTAL, NULL, "Nowhere",
+	                                    600u * 1000u));
+	g_test_assert_expected_messages();
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1593,6 +1645,7 @@ main(
 	g_test_add_func("/online/parties/reconnect", test_reconnect);
 	g_test_add_func("/online/parties/store", test_store);
 	g_test_add_func("/online/parties/refused", test_refused);
+	g_test_add_func("/online/parties/portal", test_portal);
 
 	return g_test_run();
 }

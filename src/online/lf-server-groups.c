@@ -1370,7 +1370,38 @@ handle_loot(
 }
 
 /* ------------------------------------------------------------------ */
-/* Credit and vitals                                                  */
+/* Credit, portals and vitals                                         */
+
+/* a member's Portal Stone opened a portal: the members near may follow */
+static void
+cmd_portal(
+	LfServerGroups *self,
+	Member         *sender,
+	const gchar    *place,
+	guint           pixel
+){
+	g_autoptr(GPtrArray) near = NULL;
+	guint told;
+	guint i;
+
+	if (sender->group == NULL) {
+		refuse(self, sender->account, "you are not in a group");
+		return;
+	}
+	near = near_members(self, sender->group, sender);
+	told = 0;
+	for (i = 0; i < near->len; i++) {
+		const gchar *to;
+
+		to = (const gchar *)g_ptr_array_index(near, i);
+		if (g_strcmp0(to, sender->account) == 0)
+			continue;
+		send_event(self, to, LF_PARTY_EVENT_PORTAL, sender, place, pixel);
+		told++;
+	}
+	if (told == 0)
+		refuse(self, sender->account, "nobody of your group is near to follow");
+}
 
 static void
 handle_kill(
@@ -1508,6 +1539,9 @@ lf_server_groups_handle(
 			break;
 		case LF_PARTY_COMMAND_ASSIGN:
 			cmd_assign(self, sender, number, target);
+			break;
+		case LF_PARTY_COMMAND_PORTAL:
+			cmd_portal(self, sender, text, number);
 			break;
 		default:
 			refuse(self, sender->account, "unknown group command");

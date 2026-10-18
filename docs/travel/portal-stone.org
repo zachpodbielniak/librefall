@@ -8,7 +8,7 @@
 
 * Overview
 
-M10 unit U10.2, solo (a party following through it is M16).  =src/travel/lf-portal-stone.{h,c}= is our own variation on Daggerfall Online's Portal Stone (=portalStone.js=, MIT License, Copyright (c) 2026 Lattymoy).  There it is a one-use stone, bought for shards, opening a portal anywhere on the map for a game without fast travel; librefall keeps its fast travel, so the stone is reusable and returns the player to places it was bound to.
+M10 unit U10.2, solo; M16 (U16.3) lets the online group members near the player follow through it with =/portal= ([[file:../online/parties.org][online/parties.org]], "The Portal Stone's party follow").  =src/travel/lf-portal-stone.{h,c}= is our own variation on Daggerfall Online's Portal Stone (=portalStone.js=, MIT License, Copyright (c) 2026 Lattymoy).  There it is a one-use stone, bought for shards, opening a portal anywhere on the map for a game without fast travel; librefall keeps its fast travel, so the stone is reusable and returns the player to places it was bound to.
 
 * The item
 

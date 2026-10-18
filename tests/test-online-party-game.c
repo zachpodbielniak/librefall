@@ -518,6 +518,48 @@ test_receive_item(
 	g_assert_cmpuint(lf_item_collection_get_count(items), ==, before + 1);
 }
 
+static gboolean
+portal_open(Fx *f)
+{
+	return lf_online_party_get_portal(lf_online_party_get_for_client(f->player), NULL, NULL, NULL,
+	                                  NULL);
+}
+
+static void
+test_portal(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfMacroRunner *runner;
+	gint x;
+	gint y;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_true(lf_macro_runner_has_command(runner, "portal"));
+	g_assert_false(lf_macro_runner_execute(runner, "/portal", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* Aldric, near, opens a portal to the town: Brienne follows */
+	same_room(f);
+	g_assert_true(lf_online_party_send(lf_online_party_get_for_client(f->leader),
+	                                   LF_PARTY_COMMAND_PORTAL, NULL, LF_TS_TOWN_NAME,
+	                                   (guint)LF_TS_TOWN_Y * 1000u + (guint)LF_TS_TOWN_X));
+	g_assert_true(run_until(f, portal_open));
+	g_assert_true(lf_macro_runner_execute(runner, "/portal", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(f->session), &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+	g_assert_false(portal_open(f));
+}
+
 int
 main(
 	int   argc,
@@ -531,6 +573,7 @@ main(
 	g_test_add("/online/party-game/credit", Fx, NULL, fx_setup, test_credit, fx_teardown);
 	g_test_add("/online/party-game/loot", Fx, NULL, fx_setup, test_loot, fx_teardown);
 	g_test_add("/online/party-game/receive-item", Fx, NULL, fx_setup, test_receive_item, fx_teardown);
+	g_test_add("/online/party-game/portal", Fx, NULL, fx_setup, test_portal, fx_teardown);
 
 	return g_test_run();
 }

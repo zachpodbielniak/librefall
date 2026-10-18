@@ -80,6 +80,10 @@ When the player kills a foe (=entity-died= with the player as the killer) the ga
 1. gives QBN "kill N" credit where it is safe (=lf_quest_session_world_share_kill()=): if the player's quest world spawned a living enemy of that mobile id for a quest foe, the one nearest the player falls (=lf_entity_die()= without a killer), so the foe's kill count and the world stay in step.  A quest foe not spawned in the player's world yet, or of another kind, takes no credit: crediting a count without a body would let a quest finish with its foe still standing, or before its place was ever visited.
 2. emits =party-kill-credit= ([[file:../hooks/reference.org][hooks/reference.org]]) for world quests and mods: the killer, the mobile id, the foe's name and whether a quest foe took the credit.
 
+* The Portal Stone's party follow
+
+M10's Portal Stone ([[file:../travel/portal-stone.org][travel/portal-stone.org]]) carries its owner alone; in a group it opens a portal the members near may follow.  When the stone carries the player (its =travelled= signal), the game sends =LF_PARTY_COMMAND_PORTAL= with the place's name and map pixel (y * 1000 + x) before the arrival reaches the server, so the server still knows who stood near; it tells each online member in the same room within =group-range= (=portal= event; nobody near is a refusal).  For =LF_PARTY_PORTAL_SECONDS= (60) the member may type =/portal= to be carried to that map pixel (=lf_world_teleport_map_pixel()=, the pixel's origin, the random encounters skipped as the stone does; =lf_online_party_get_portal()=).  The follower lands at the pixel, not on the bound spot itself (only the stone's owner knows it).
+
 * Messages
 
 The group opcodes follow U16.1's at the end of each direction's range ([[file:protocol.org][protocol.org]]): =party= (7), =vitals= (8), =kill= (9), =loot= (10) from the client, =party-state= (69), =party-event= (70), =loot-roll= (71), =loot-award= (72), =credit= (73) from the server.  Every one is checked in full before it is acted on (=lf_party_validate_payload()=): enums in range, accounts and room keys well formed, strings in UTF-8 within their limits, vitals within their maximum (=LF_PARTY_MAX_VITAL=), at most sixteen items of bounded size, finite coordinates.  A malformed one closes the connection as any malformed message does.  A well formed command the sender may not give (a member kicking, a roll that is not theirs, a rule that does not exist) is answered with a =refused= event naming why, and changes nothing.  The realm's token bucket rate-limits group messages like every other.
@@ -103,6 +107,7 @@ The =online= feature registers them on the session's macro runner (owner =online
 | =/readycheck= | start a ready check (leader) |
 | =/lootroll need/greed/pass [N]= | roll for the oldest open item, or item N |
 | =/assign N Name= | give item N as master looter |
+| =/portal= | follow the Portal Stone portal a member near opened |
 
 =/roll= is left to the dice of U16.2's presence; the loot roll is =/lootroll=.
 
@@ -120,5 +125,6 @@ The =online= feature registers them on the session's macro runner (owner =online
 * Tests
 
 - =tests/test-online-parties.c=: the shared rules; on a TLS realm in the process with several clients: invitations (by name, accept, decline, lapse, a full party, who may invite), leaders (promotion, kicks, the leader leaving, disbanding), raid subgroups, every loot rule (round robin skipping a far member, master looter assigning and keeping, need / greed with need winning, all passing, below the threshold, by value without tiers, the deadline), the same seed giving the same winner, ready checks with answers and the deadline, party frames data, frame layout and click to target, map pins, kill credit only near, a reconnect, a server restart and the offline timeout, the groups record, malformed and unauthorised commands.
-- =tests/test-online-party-game.c=: the game's side on the session fixture: the slash commands, the map pin and the player's vitals, the =party-kill-credit= hook, a killed body's items handed out round robin and the won item in the inventory, a damaged item refused.
+- =tests/test-online-party-game.c=: the game's side on the session fixture: the slash commands, the map pin and the player's vitals, the =party-kill-credit= hook, a killed body's items handed out round robin and the won item in the inventory, a damaged item refused, following a member's portal with =/portal=.
+- =test-online-parties= also checks the portal: told to the members near only, nobody near refused, a pixel off the map refused by the encoder.
 - libregnum's =tests/test-mmo.c= (=/mmo/group/raid=): promotion, invitations, capacity, subgroups, a closed group.

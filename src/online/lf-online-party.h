@@ -67,6 +67,12 @@ G_BEGIN_DECLS
 #define LF_PARTY_ROLL_SECONDS (30)
 
 /**
+ * LF_PARTY_PORTAL_SECONDS:
+ * How long a member's Portal Stone portal stays open to follow.
+ */
+#define LF_PARTY_PORTAL_SECONDS (60)
+
+/**
  * LF_PARTY_ROLL_VALUE:
  * Without gear tiers (a classic item, %LF_ITEM_TIER_NONE), items worth at
  * least this much gold are rolled for under need / greed.
@@ -202,6 +208,9 @@ GType lf_party_ready_get_type(void) G_GNUC_CONST;
  *   "pass"
  * @LF_PARTY_COMMAND_ASSIGN: the master looter gives roll number to the
  *   target
+ * @LF_PARTY_COMMAND_PORTAL: the player's Portal Stone opened a portal
+ *   to text (the place's name) at map pixel number (y * 1000 + x); the
+ *   members near may follow
  *
  * A group command (the first field of %LF_ONLINE_OPCODE_PARTY; nicks
  * "invite" .. "assign").
@@ -220,7 +229,8 @@ typedef enum {
 	LF_PARTY_COMMAND_READY_CHECK,
 	LF_PARTY_COMMAND_READY,
 	LF_PARTY_COMMAND_ROLL,
-	LF_PARTY_COMMAND_ASSIGN
+	LF_PARTY_COMMAND_ASSIGN,
+	LF_PARTY_COMMAND_PORTAL
 } LfPartyCommand;
 
 GType lf_party_command_get_type(void) G_GNUC_CONST;
@@ -250,6 +260,9 @@ GType lf_party_command_get_type(void) G_GNUC_CONST;
  * @LF_PARTY_EVENT_REFUSED: the player's command was refused (text: why)
  * @LF_PARTY_EVENT_ONLINE: a member came back
  * @LF_PARTY_EVENT_OFFLINE: a member went offline (stays in the group)
+ * @LF_PARTY_EVENT_PORTAL: a member near the player opened a Portal Stone
+ *   portal (text: the place; number: its map pixel, y * 1000 + x), open
+ *   for %LF_PARTY_PORTAL_SECONDS
  *
  * What a %LF_ONLINE_OPCODE_PARTY_EVENT tells (nicks "invited" ..
  * "offline").
@@ -271,7 +284,8 @@ typedef enum {
 	LF_PARTY_EVENT_READY_DONE,
 	LF_PARTY_EVENT_REFUSED,
 	LF_PARTY_EVENT_ONLINE,
-	LF_PARTY_EVENT_OFFLINE
+	LF_PARTY_EVENT_OFFLINE,
+	LF_PARTY_EVENT_PORTAL
 } LfPartyEventKind;
 
 GType lf_party_event_kind_get_type(void) G_GNUC_CONST;
@@ -712,6 +726,37 @@ lf_online_party_get_roll(
 	LfItemTier     *tier,
 	gboolean       *assign
 );
+
+/**
+ * lf_online_party_get_portal:
+ * @self: an #LfOnlineParty
+ * @map_x: (out) (optional): the portal's map pixel X
+ * @map_y: (out) (optional): the portal's map pixel Y
+ * @place: (out) (optional) (transfer none): the place's name
+ * @opener: (out) (optional) (transfer none): who opened it
+ *
+ * The latest Portal Stone portal a member near the player opened, while
+ * it is open (%LF_PARTY_PORTAL_SECONDS).
+ *
+ * Returns: %TRUE when one is open
+ */
+gboolean
+lf_online_party_get_portal(
+	LfOnlineParty  *self,
+	gint           *map_x,
+	gint           *map_y,
+	const gchar   **place,
+	const gchar   **opener
+);
+
+/**
+ * lf_online_party_close_portal:
+ * @self: an #LfOnlineParty
+ *
+ * Forgets the open portal (followed, or refused).
+ */
+void
+lf_online_party_close_portal(LfOnlineParty *self);
 
 /**
  * lf_online_party_set_target:

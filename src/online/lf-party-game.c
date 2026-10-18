@@ -13,7 +13,10 @@
  *   - the map source "online-party": a pin per member;
  *   - entity-died: the player's kills go to the server (kill credit for
  *     the members near) and, under a loot rule other than free-for-all,
- *     the body's items go to the group's rule instead of staying in it.
+ *     the body's items go to the group's rule instead of staying in it;
+ *   - the Portal Stone's "travelled": the members near may follow
+ *     (/portal) to the same map pixel for a minute (M10's solo stone,
+ *     its party follow).
  *
  * Every frame it sends the player's vitals (when they changed, at most
  * four times a second).  From the server it takes: events and rolls (the
@@ -42,6 +45,8 @@ struct _LfPartyGame {
 	LfSession      *session;     /* weak: the session attached to */
 	LfHookBus      *hooks;       /* owned: the session's, while attached */
 	guint           died_id;
+	LfPortalStone  *stone;       /* weak: the session's */
+	gulong          stone_id;
 	gulong          event_id;
 	gulong          roll_id;
 	gulong          award_id;
@@ -205,6 +210,34 @@ cmd_party(
 			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no roll is open");
 			return FALSE;
 		}
+	} else if (g_strcmp0(command, "portal") == 0) {
+		LfSession *session;
+		LfWorld *world;
+		const gchar *place;
+		gint x;
+		gint y;
+
+		/* "/portal": follow the latest portal a member near opened */
+		session = lf_macro_runner_get_session(runner);
+		world = session != NULL ? lf_session_get_world(session) : NULL;
+		if (!lf_online_party_get_portal(party, &x, &y, &place, NULL)) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no portal is open to follow");
+			return FALSE;
+		}
+		if (world == NULL)
+			return not_online(error);
+		if (!lf_world_teleport_map_pixel(world, x, y, LF_ARRIVAL_ORIGIN, error))
+			return FALSE;
+		if (lf_session_get_encounters(session) != NULL)
+			lf_encounters_prevent_spawns(lf_session_get_encounters(session), session);
+		{
+			g_autofree gchar *line = NULL;
+
+			line = g_strdup_printf(LF_TR("You follow the portal to %s."), place);
+			lf_session_post_message(session, line);
+		}
+		lf_online_party_close_portal(party);
+		return TRUE;
 	} else if (g_strcmp0(command, "assign") == 0) {
 		guint64 id;
 
@@ -236,7 +269,8 @@ static const struct {
 	{ "ready", "/ready [no] - start a ready check (the leader), or answer one" },
 	{ "readycheck", "/readycheck - ask who is ready (the leader)" },
 	{ "lootroll", "/lootroll need|greed|pass [N] - roll for an item" },
-	{ "assign", "/assign N Name - give an item as master looter" }
+	{ "assign", "/assign N Name - give an item as master looter" },
+	{ "portal", "/portal - follow a party member's Portal Stone portal" }
 };
 
 void
@@ -343,6 +377,9 @@ on_event(
 		break;
 	case LF_PARTY_EVENT_OFFLINE:
 		line = g_strdup_printf(LF_TR("%s went offline."), name);
+		break;
+	case LF_PARTY_EVENT_PORTAL:
+		line = g_strdup_printf(LF_TR("%s opens a portal to %s: /portal to follow"), name, text);
 		break;
 	default:
 		return;
@@ -514,6 +551,28 @@ on_entity_died(
 	return FALSE;
 }
 
+/* the player's stone carried the player: the members near may follow */
+static void
+on_stone_travelled(
+	LfPortalStone *stone,
+	guint          index,
+	gpointer       user_data
+){
+	LfPartyGame *self;
+	const gchar *place;
+	gint x;
+	gint y;
+
+	self = (LfPartyGame *)user_data;
+	place = lf_portal_stone_get_bind(stone, index, &x, &y);
+	if (place == NULL || !lf_online_party_in_group(self->party) || x < 0 || y < 0 || x >= 1000 ||
+	    y >= 500)
+		return;
+	/* sent before the arrival's ENTER: the server still knows who was near */
+	lf_online_party_send(self->party, LF_PARTY_COMMAND_PORTAL, NULL, place,
+	                     (guint)y * 1000u + (guint)x);
+}
+
 /* the members' pins on every map tab that can place them */
 static void
 map_source(
@@ -566,6 +625,21 @@ map_source(
 	}
 }
 
+/* the session's Portal Stone, once it has one */
+static void
+attach_stone(
+	LfPartyGame *self,
+	LfSession   *session
+){
+	if (self->stone != NULL)
+		return;
+	self->stone = lf_portal_stone_get_for_session(session);
+	if (self->stone == NULL)
+		return;
+	g_object_add_weak_pointer(G_OBJECT(self->stone), (gpointer *)&self->stone);
+	self->stone_id = g_signal_connect(self->stone, "travelled", G_CALLBACK(on_stone_travelled), self);
+}
+
 static void
 detach(LfPartyGame *self)
 {
@@ -573,6 +647,11 @@ detach(LfPartyGame *self)
 		lf_hook_bus_disconnect(self->hooks, self->died_id);
 	self->died_id = 0;
 	g_clear_object(&self->hooks);
+	if (self->stone != NULL) {
+		g_signal_handler_disconnect(self->stone, self->stone_id);
+		g_object_remove_weak_pointer(G_OBJECT(self->stone), (gpointer *)&self->stone);
+		self->stone = NULL;
+	}
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
 		LfMapModel *model;
@@ -608,6 +687,7 @@ attach(
 	if (runner != NULL)
 		lf_party_game_register_commands(runner, self->party);
 	lf_map_model_add_source(lf_map_model_attach(session), MAP_SOURCE, map_source, self, NULL);
+	attach_stone(self, session);
 }
 
 /* the bodies the player killed under a sharing rule: their items go to it */
@@ -662,7 +742,8 @@ lf_party_game_update(
 	}
 	if (session != self->session)
 		attach(self, session);
-	/* the runner may come after the session (the front end) */
+	/* the runner and the stone may come after the session (the front end) */
+	attach_stone(self, session);
 	if (!self->commands && lf_macro_runner_get_for_session(session) != NULL) {
 		lf_party_game_register_commands(lf_macro_runner_get_for_session(session), self->party);
 		self->commands = TRUE;

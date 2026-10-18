@@ -53,7 +53,8 @@ G_DEFINE_ENUM_TYPE(LfPartyCommand, lf_party_command,
 	G_DEFINE_ENUM_VALUE(LF_PARTY_COMMAND_READY_CHECK, "ready-check"),
 	G_DEFINE_ENUM_VALUE(LF_PARTY_COMMAND_READY, "ready"),
 	G_DEFINE_ENUM_VALUE(LF_PARTY_COMMAND_ROLL, "roll"),
-	G_DEFINE_ENUM_VALUE(LF_PARTY_COMMAND_ASSIGN, "assign"))
+	G_DEFINE_ENUM_VALUE(LF_PARTY_COMMAND_ASSIGN, "assign"),
+	G_DEFINE_ENUM_VALUE(LF_PARTY_COMMAND_PORTAL, "portal"))
 
 G_DEFINE_ENUM_TYPE(LfPartyEventKind, lf_party_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_INVITED, "invited"),
@@ -72,7 +73,8 @@ G_DEFINE_ENUM_TYPE(LfPartyEventKind, lf_party_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_READY_DONE, "ready-done"),
 	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_REFUSED, "refused"),
 	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_ONLINE, "online"),
-	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_OFFLINE, "offline"))
+	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_OFFLINE, "offline"),
+	G_DEFINE_ENUM_VALUE(LF_PARTY_EVENT_PORTAL, "portal"))
 
 /* the object data key of the client's view */
 #define PARTY_KEY "lf-online-party"
@@ -180,10 +182,10 @@ lf_party_validate_payload(
 		guint32 number;
 
 		g_variant_get(payload, "(y&s&su)", &command, &target, &text, &number);
-		(void)number;
 		/* the target may be a display name: free text within the limit */
-		return command <= LF_PARTY_COMMAND_ASSIGN && text_ok(target, LF_ONLINE_MAX_DISPLAY_NAME * 2) &&
-		       text_ok(text, 64);
+		return command <= LF_PARTY_COMMAND_PORTAL && text_ok(target, LF_ONLINE_MAX_DISPLAY_NAME * 2) &&
+		       text_ok(text, 64) &&
+		       (command != LF_PARTY_COMMAND_PORTAL || number < 1000u * 500u);
 	}
 	case LF_ONLINE_OPCODE_VITALS: {
 		guint32 v[7];
@@ -234,9 +236,9 @@ lf_party_validate_payload(
 		guint32 number;
 
 		g_variant_get(payload, "(y&s&s&su)", &kind, &account, &display, &text, &number);
-		(void)number;
-		return kind <= LF_PARTY_EVENT_OFFLINE && account_or_empty(account) &&
-		       text_ok(display, LF_ONLINE_MAX_DISPLAY_NAME) && text_ok(text, 1024);
+		return kind <= LF_PARTY_EVENT_PORTAL && account_or_empty(account) &&
+		       text_ok(display, LF_ONLINE_MAX_DISPLAY_NAME) && text_ok(text, 1024) &&
+		       (kind != LF_PARTY_EVENT_PORTAL || number < 1000u * 500u);
 	}
 	case LF_ONLINE_OPCODE_LOOT_ROLL: {
 		guint32 roll;
@@ -411,6 +413,12 @@ struct _LfOnlineParty {
 	guint32          vitals[7];
 	gboolean         vitals_sent;
 	guint            serial;
+	/* the latest portal a member near opened */
+	gint             portal_x;
+	gint             portal_y;
+	gchar           *portal_place;
+	gchar           *portal_opener;
+	gint64           portal_until;
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineParty, lf_online_party, G_TYPE_OBJECT)
@@ -447,6 +455,7 @@ forget_group(LfOnlineParty *self)
 	g_array_set_size(self->rolls, 0);
 	g_clear_pointer(&self->target, g_free);
 	self->vitals_sent = FALSE;
+	lf_online_party_close_portal(self);
 }
 
 static void
@@ -590,6 +599,15 @@ handle_event(
 		forget_group(self);
 		self->serial++;
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
+		break;
+	case LF_PARTY_EVENT_PORTAL:
+		g_free(self->portal_place);
+		g_free(self->portal_opener);
+		self->portal_place = g_strdup(text);
+		self->portal_opener = g_strdup(display);
+		self->portal_x = (gint)(number % 1000u);
+		self->portal_y = (gint)(number / 1000u);
+		self->portal_until = g_get_monotonic_time() + LF_PARTY_PORTAL_SECONDS * G_USEC_PER_SEC;
 		break;
 	case LF_PARTY_EVENT_DECLINED:
 	case LF_PARTY_EVENT_LEFT:
@@ -743,6 +761,8 @@ lf_online_party_finalize(GObject *object)
 	g_free(self->leader);
 	g_free(self->master);
 	g_free(self->target);
+	g_free(self->portal_place);
+	g_free(self->portal_opener);
 	g_ptr_array_unref(self->members);
 	g_ptr_array_unref(self->invites);
 	g_array_unref(self->rolls);
@@ -1150,6 +1170,38 @@ lf_online_party_get_roll(
 		return TRUE;
 	}
 	return FALSE;
+}
+
+gboolean
+lf_online_party_get_portal(
+	LfOnlineParty  *self,
+	gint           *map_x,
+	gint           *map_y,
+	const gchar   **place,
+	const gchar   **opener
+){
+	g_return_val_if_fail(LF_IS_ONLINE_PARTY(self), FALSE);
+
+	if (self->portal_place == NULL || g_get_monotonic_time() >= self->portal_until)
+		return FALSE;
+	if (map_x != NULL)
+		*map_x = self->portal_x;
+	if (map_y != NULL)
+		*map_y = self->portal_y;
+	if (place != NULL)
+		*place = self->portal_place;
+	if (opener != NULL)
+		*opener = self->portal_opener;
+	return TRUE;
+}
+
+void
+lf_online_party_close_portal(LfOnlineParty *self)
+{
+	g_return_if_fail(LF_IS_ONLINE_PARTY(self));
+	g_clear_pointer(&self->portal_place, g_free);
+	g_clear_pointer(&self->portal_opener, g_free);
+	self->portal_until = 0;
 }
 
 gboolean
