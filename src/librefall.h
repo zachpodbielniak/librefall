@@ -453,6 +453,10 @@
 #include "look/lf-colour-grade.h"
 #include "explore/lf-map-pins.h"
 #include "explore/lf-way-out.h"
+
+/* M12: navigation (U12.1) */
+#include "entity/lf-navigator.h"
+#include "entity/lf-nav-mesh.h"
 #include "explore/lf-dungeon-sense.h"
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"

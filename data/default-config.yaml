@@ -519,6 +519,10 @@ supply:
   # With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) [1 .. 100]
   repair-amount: 25
 
+ai:
+  # How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) [grid, navmesh]
+  navigation: grid
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

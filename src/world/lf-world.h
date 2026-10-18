@@ -423,6 +423,16 @@ LfWorldTime *
 lf_world_get_clock(LfWorld *self);
 
 /**
+ * lf_world_get_config:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none): the configuration given to lf_world_new()
+ *   (the navigator chooses by `ai.navigation`, M12)
+ */
+LfConfig *
+lf_world_get_config(LfWorld *self);
+
+/**
  * lf_world_get_maps:
  * @self: an #LfWorld
  *

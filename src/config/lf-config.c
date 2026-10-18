@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -298,6 +298,9 @@ enum {
 	PROP_SUPPLY_BANDAGE_HEAL,
 	PROP_SUPPLY_REPAIR_KITS,
 	PROP_SUPPLY_REPAIR_AMOUNT,
+
+	/* ai: (M12) */
+	PROP_AI_NAVIGATION,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -3144,6 +3147,18 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_SUPPLY_REPAIR_AMOUNT] = g_param_spec_int("supply-repair-amount", NULL,
 		"With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11)",
 		1, 100, 25, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-navigation:
+	 *
+	 * The navigator of dungeons and interiors (M12).
+	 */
+	properties[PROP_AI_NAVIGATION] = g_param_spec_enum("ai-navigation", NULL,
+		"How enemies, the agent and the quest guidance find their way in dungeons and "
+		"interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh "
+		"(the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, "
+		"drops and ladders); baked when a space is entered (M12)",
+		LF_TYPE_NAVIGATOR_KIND, LF_NAVIGATOR_KIND_GRID, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

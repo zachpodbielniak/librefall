@@ -473,6 +473,14 @@ The healing supply and repair kits ([[file:../combat/feel.org][combat/feel.org]]
 | =supply.repair-kits= | =false= | boolean | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
 
+** =ai=
+
+How the enemies think (M12).  =navigation= picks the navigator every walker in dungeons and interiors asks for its way: the enemies following a target they lost sight of (with =enhancements.enemy-pathfinding=), the player playing itself (=lf.agent=), the quest guidance's next step and the way-out compass.  =grid= is the walk grid of floor samples librefall has used since M7; =navmesh= bakes the space into a navigation mesh for the enemies' capsule when it is entered: it keeps paths off walls and corners, climbs stairs and ramps the grid misses, drops off ledges up to 2.5 m (one way) and treats doors as ways the walker may open ([[file:../entity/navigation.org][entity/navigation.org]]).  The bake takes about as long as the grid's (a tenth to half a second for most dungeons).  A change applies to the next space entered.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =ai.navigation= | =grid= | =grid=, =navmesh= | How enemies, the agent and the quest guidance find their way in dungeons and interiors: the walk grid or the navigation mesh (M12) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).
@@ -543,7 +551,6 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 |-----+---------+--------+---------|
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
-
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

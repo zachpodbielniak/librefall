@@ -412,7 +412,7 @@ test_way_out_grid(void)
 	gfloat bearing;
 
 	/* the second exit: farther as the crow flies, nearer to walk */
-	g_assert_true(lf_way_out_find(grid, feet, exits, 6, NULL, NULL, &way));
+	g_assert_true(lf_way_out_find(LF_NAVIGATOR(grid), feet, exits, 6, NULL, NULL, &way));
 	g_assert_true(way.found);
 	g_assert_true(way.walkable);
 	g_assert_cmpuint(way.exit_index, ==, 1);
@@ -426,7 +426,7 @@ test_way_out_grid(void)
 	g_assert_cmpfloat(way.bearing, <, 135.0f);
 
 	/* only the snake: it is found and longer than the straight 12 m */
-	g_assert_true(lf_way_out_find(grid, feet, exits, 3, NULL, NULL, &way));
+	g_assert_true(lf_way_out_find(LF_NAVIGATOR(grid), feet, exits, 3, NULL, NULL, &way));
 	g_assert_cmpuint(way.exit_index, ==, 0);
 	g_assert_true(way.walkable);
 	g_assert_cmpfloat(way.distance, >, 30.0f);
@@ -434,12 +434,12 @@ test_way_out_grid(void)
 	g_assert_cmpfloat(fabsf(way.next[2] - 6.0f), >, 1.0f);
 
 	/* without a grid: the nearest as the crow flies, not walkable */
-	g_assert_true(lf_way_out_find(empty, feet, exits, 6, NULL, NULL, &way));
+	g_assert_true(lf_way_out_find(LF_NAVIGATOR(empty), feet, exits, 6, NULL, NULL, &way));
 	g_assert_false(way.walkable);
 	g_assert_cmpuint(way.exit_index, ==, 0);
 	g_assert_cmpfloat_with_epsilon(way.distance, 12.0f, EPS);
 	/* no exits: nothing */
-	g_assert_false(lf_way_out_find(grid, feet, NULL, 0, NULL, NULL, &way));
+	g_assert_false(lf_way_out_find(LF_NAVIGATOR(grid), feet, NULL, 0, NULL, NULL, &way));
 	g_assert_false(way.found);
 }
 

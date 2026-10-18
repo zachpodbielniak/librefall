@@ -24,6 +24,7 @@
 #include "lf-types.h"
 #include "physics/lf-collision-world.h"
 #include "world/lf-collision-geometry.h"
+#include "entity/lf-navigator.h"
 
 G_BEGIN_DECLS
 
@@ -105,17 +106,6 @@ G_BEGIN_DECLS
  */
 #define LF_NAV_GRID_DEFAULT_SEARCH (40000u)
 
-/**
- * LfNavObjectFunc:
- * @load_id: the load id of the scene object (a door) a link crosses
- * @user_data: data given to lf_nav_grid_find_path()
- *
- * Decides whether a link blocked by a scene object can be used now:
- * the enemy opens the door, or the door is already open.
- *
- * Returns: %TRUE when the link may be walked
- */
-typedef gboolean (*LfNavObjectFunc)(guint64 load_id, gpointer user_data);
 
 #define LF_TYPE_NAV_GRID (lf_nav_grid_get_type())
 
@@ -138,6 +128,9 @@ G_DECLARE_FINAL_TYPE(LfNavGrid, lf_nav_grid, LF, NAV_GRID, GObject)
  * for clearance and walls.  Queries run A* over the samples (octile
  * distance, a small cost for samples beside walls) and straighten the
  * result where the straight line stays over linked ground.
+ *
+ * The grid implements #LfNavigator (M12): with `ai.navigation: grid`
+ * (the default) it is what lf_navigator_ensure_for_world() bakes.
  *
  * The grid is a plain value of engine-space positions: it does not
  * follow floating origin shifts, which only exteriors use (enemies of

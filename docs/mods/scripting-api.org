@@ -1173,15 +1173,18 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 
 The functions are listed in the file's header comment and in [[file:../magic/curses.org][magic/curses.org]], [[file:../magic/daedra.org][magic/daedra.org]], [[file:../magic/artifacts.org][magic/artifacts.org]]: =curse()=, =stage()=, =infect(curse)=, =make_cursed(curse [, clan])=, =cure()=, =clan()=, =set_clan(clan)=, =feed()=, =sated()=, =transformed()=, =shapechange([force])=, =check_rest()=, =check_travel()=, =give_artifact(name)=, =has_artifact(name)=, =daedra_count()=, =daedra(index)=, =summon(...)=, =answer(index, faction, accept)=, =set_daedra_reputation(faction, reputation)=.
 
-*** lf.nav (=src/scripting/lf-script-api-nav.c=, enemy AI lane)
+*** lf.nav (=src/scripting/lf-script-api-nav.c=, enemy AI lane; the navigator from M12)
+
+Every function except =fly_path= and =fly_reach= asks the space's navigator (=lf_navigator_ensure_for_world()=): the walk grid, or the navigation mesh with =ai.navigation: navmesh= (M12, [[file:../entity/navigation.org][entity/navigation.org]]).
 
 | Function | Returns |
 |----------+---------|
-| =path(x, y, z, x2, y2, z2[, max_search[, doors]])= | the walk-grid waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the samples the search may expand (default 40000, at most 10000000), =doors= true to cross action doors (the walker opens them) |
-| =samples()= | walkable samples of the current space's grid, 0 without one |
+| =path(x, y, z, x2, y2, z2[, max_search[, doors]])= | the navigator's waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the nodes the search may expand (grid samples, default 40000; mesh polygons, default 20000; at most 10000000), =doors= true to cross action doors (the walker opens them) |
+| =samples()= | walkable samples of the current space's grid (polygons of its mesh), 0 without one |
+| =kind()= | ="grid"= or ="navmesh"=, the navigator the space uses now, =nil= without one (M12) |
 | =project(x, y, z)= | "x,y,z" of the floor sample under a feet position (a metre sideways, 0.42 above, 3 below), =nil= without one (M7 acceptance) |
-| =region(x, y, z)= | the connected walkable region of that sample (=lf_nav_grid_get_region()=), 0 without one (M7 acceptance) |
-| =rebake()= | drops the space's grid and bakes it again with the action models where they stand now (=lf_nav_grid_forget_for_world()=); its sample count (M7 acceptance: the Crux walk after a lever) |
+| =region(x, y, z)= | the connected walkable region of that sample (=lf_navigator_get_region()=), 0 without one (M7 acceptance) |
+| =rebake()= | drops the space's navigators and bakes again with the action models where they stand now (=lf_navigator_forget_for_world()=); its node count (M7 acceptance: the Crux walk after a lever) |
 | =fly_path(x, y, z, x2, y2, z2[, max_search])= | a route "x,y,z,..." the player's capsule flies (levitating) between two feet positions through the space's collision (=lf_flight_path_find()=), =nil= without one; any space; =max_search= lattice points (default 400000, at most 10000000) ([[file:../physics/flight-path.org][physics/flight-path.org]]) |
 | =fly_reach(x, y, z, goals[, max_search])= | =goals= "x,y,z,x,y,z,..."; one ="1"= or ="0"= per goal a flight from the feet position reaches, in one flood (=lf_flight_path_reach()=) |
 

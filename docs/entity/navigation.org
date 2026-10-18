@@ -1,12 +1,59 @@
-#+title: LfNavGrid
-#+description: The layered walk grid enemies follow through dungeons and buildings: baking, links, doors, queries, path repair
+#+title: Navigation
+#+description: LfNavigator and its two navigators, the layered walk grid (LfNavGrid) and the navigation mesh (LfNavMesh) enemies, the agent and the quest guidance follow through dungeons and buildings: baking, links, doors, queries, path repair, the ai.navigation switch
 #+authors: Zach Podbielniak
 #+categories: librefall entity navigation
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.2.0
 
 =src/entity/lf-nav-grid.{h,c}= (enemy AI lane).  Daggerfall Unity's enemies only steer: =ClearPathToPosition=, =ObstacleCheck=, =FallCheck= and =FindDetour= get them around a pillar but not through a dungeon.  librefall gives an enemy that cannot see its target a path along the floors to where the target was, and keeps DFU's steering for everything in sight.
+
+* The navigator (M12)
+
+=src/entity/lf-navigator.{h,c}= declares =LfNavigator=, a =GInterface= every walker in a dungeon or interior asks for its way: =LfEnemyAi= (pursuit, path repair), =LfAgent= (the player playing itself, M8), the quest guidance's next step (M8), the way-out compass and =lf.nav=.  Two navigators implement it: the walk grid (=LfNavGrid=, below) and the navigation mesh (=LfNavMesh=, "The navigation mesh").  The interface is the grid's query set: =get_kind()=, =get_node_count()= (samples or polygons), =get_bake_seconds()=, =project()= (the floor under the feet: within about a metre, a step above to 3 m below), =project_near()= (the floor nearest a point off it within a radius, in the region of a given position: a door set in a wall), =get_region()= and =is_connected()= (doors count as connected), =find_path()= (waypoints after the start to the goal's floor, doors decided by an =LfNavObjectFunc= on the door's load id, =LF_ERROR_NOT_FOUND= when there is none) and =block()= (path repair).
+
+=ai.navigation= ([[file:../manual/options.org][manual/options.org]]) chooses: =lf_navigator_ensure_for_world(world, error)= returns the attached navigator of that kind or bakes it (=lf_nav_grid_ensure_for_world()= / =lf_nav_mesh_ensure_for_world()=); the entity manager calls it during every space transition into a dungeon or interior, so the bake happens while the space loads, never at the first pursuit.  Each navigator attaches to the collision world under its own key (=lf_navigator_lookup()= prefers the mesh), so switching the option in a space bakes the other one beside the first; =lf_navigator_forget_for_world()= drops both.  The default is =grid=: a plain run stays as it was.
+
+* The navigation mesh (M12)
+
+=src/entity/lf-nav-mesh.{h,c}=: =LfNavMesh= hands the space to libregnum's =LrgNavPolyMesh= ([[file:../../deps/libregnum/docs/modules/pathfinding/nav-poly-mesh.org][libregnum: voxel-baked polygon navigation meshes]]), which rasterises triangles into a heightfield, keeps the floors with head room, connects neighbours within a step (on their real heights), erodes by the agent's radius, merges the rest into rectangles joined by portals, finds drops at ledges and connects off-mesh links; paths run A* over the polygons and the funnel algorithm straightens them.  The input:
+
+- the space's static triangles (=lf_scene_get_collision_geometry()=): water surfaces are left out (pools are walked on their floors, as the grid does); triangles tagged =LF_COLLISION_TAG_LADDER= only obstruct, and each ladder (its triangles grouped by overlapping bounds) becomes a two-way link from its foot to its top;
+- the collision of the scene's action models and containers at the pose the collision world holds now: platforms, bridges and the Mantellan Crux's walkways are floors, as for the grid; =lf_navigator_forget_for_world()= rebakes after a lever;
+- each action door, not rasterised (an open door would wall off the side it swung to), but an area box around its closed slab (=lf_scene_object_get_start_transform()= and its bounds, 0.3 m wider each side, 0.6 m below and above its bottom): the doorway becomes polygons tagged with the door, which a path crosses only when the caller's =LfNavObjectFunc= allows the door's load id (the enemy AI: open, or closed and unlocked for enemies that open doors), never without one.  =lf_nav_mesh_set_door_blocked()= closes a door for every query without a rebake (a dynamic obstacle).
+
+| Constant | Value | Meaning |
+|----------+-------+---------|
+| =LF_NAV_MESH_CELL_SIZE= | 0.2 m | heightfield column |
+| =LF_NAV_MESH_CELL_HEIGHT= | 0.1 m | heightfield layer (head room) |
+| =LF_NAV_MESH_AGENT_RADIUS= | 0.2 m | erosion: one cell, so Daggerfall's doorways stay open |
+| =LF_NAV_MESH_CORNER_MARGIN= | 0.25 m | paths keep this far from the corners they turn round (portals narrowed at both ends), the rest of the enemies' 0.35 m capsule |
+| =LF_NAV_MESH_AGENT_HEIGHT= | 1.0 m | head room, as =LF_NAV_GRID_CLEARANCE= |
+| =LF_NAV_MESH_MAX_CLIMB= | 0.42 m | step, as =LF_NAV_GRID_CLIMB= |
+| =LF_NAV_MESH_MAX_SLOPE= | 50 degrees | as =LF_NAV_GRID_MAX_SLOPE= |
+| =LF_NAV_MESH_MAX_DROP= | 2.5 m | drop links, one way, well under the 5 m from which falls hurt |
+| =LF_NAV_MESH_DEFAULT_SEARCH= | 20 000 | polygons a query expands at most |
+
+Ladder links are kept off (=lf_nav_mesh_set_ladders_enabled()=): no walker climbs a ladder on a path yet, and an enemy sent to one would only stand at its foot.  On top of libregnum's queries the mesh keeps the grid's semantics: projection looks within half a metre, then a metre, for floors within a step of the feet, then in bands down to 3 m below; =project_near()= uses libregnum's region-restricted nearest point; paths start after the start unless the feet stand off the mesh (in a nook, against a wall), when the floor they project onto comes first.
+
+Measured with real data (=make test-arena2= and =lf-dump navmesh ARENA2 --stats=, release build).  The mesh figures were taken with other builds loading the machine (load average about 30); the grid's are given idle and under a similar load for comparison:
+
+| Dungeon | Mesh polygons | Mesh bake (loaded) | Grid samples | Grid bake idle / loaded |
+|---------+---------------+--------------------+--------------+-------------------------|
+| Privateer's Hold | 4 658 (77 regions, 58 doors, 414 drops) | 0.32 - 0.45 s | 84 428 | 0.07 / 1.8 s |
+| Daggerfall | 11 599 | 1.06 s | 300 006 | 0.31 s |
+| Wayrest | 18 389 | 1.37 s | 333 749 | 0.46 / 2.1 s |
+| Sentinel | 10 881 | 1.19 s | 250 749 | 0.34 s |
+| Scourg Barrow | 18 901 | 1.67 s | 328 828 | 0.45 / 3.4 s |
+| Direnni Tower | 11 738 | 1.01 s | 248 244 | 0.32 s |
+| Orsinium | 11 487 | 1.19 s | 300 596 | 0.54 / 2.3 s |
+| Mantellan Crux | 8 895 | 0.82 s | 192 295 | 0.26 / 2.6 s |
+
+Under the same load the mesh bakes as fast as the grid or faster, inside the 3 s budget of =tests/arena2/test-arena2-navmesh.c=, so it is not cached on disk; libregnum's =lrg_nav_poly_mesh_save()= / =lrg_nav_poly_mesh_load()= (a versioned binary form) are there should a larger level need a cache keyed by its blocks.
+
+In Privateer's Hold the mesh joins 17 of the 33 walking enemies to the player's start where the grid joins 6 (every one of the grid's among them): the start's part of the dungeon is reached up long stairways the grid's samples miss.  The test walks each of those paths with an enemy-sized capsule through the collision world (doors removed) and all arrive; every leg, sampled every 0.25 m, stays on the mesh within a step and meets no static wall at knee height.
+
+=lf-dump navmesh ARENA2 [--location NAME] [--stats] [--out DIR]= prints the statistics and writes the mesh as Wavefront OBJ (polygons grouped by region, links as lines) for a look in a modelling tool ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
 
 * Why a grid and not LrgNavMesh
 

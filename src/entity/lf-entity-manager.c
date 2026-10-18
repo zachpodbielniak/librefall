@@ -1005,16 +1005,18 @@ on_space_changed(
 	self->space_key = lf_world_get_space_key(world);
 	g_hash_table_remove_all(self->hurt21);
 	populate(self);
-	/* M7 (enemy AI lane request 4): the walk grid of a dungeon or an
-	 * interior is baked during the transition, not at the first pursuit */
+	/* M7 (enemy AI lane request 4): the navigator of a dungeon or an
+	 * interior (the walk grid or, M12, the navigation mesh, as
+	 * ai.navigation says) is baked during the transition, not at the
+	 * first pursuit */
 	if ((space == LF_SPACE_DUNGEON || space == LF_SPACE_INTERIOR) && self->config != NULL) {
 		g_autoptr(GError) error = NULL;
 		gboolean pathfinding;
 
 		pathfinding = TRUE;
 		g_object_get(self->config, "enhancements-enemy-pathfinding", &pathfinding, NULL);
-		if (pathfinding && lf_nav_grid_ensure_for_world(world, &error) == NULL && error != NULL)
-			g_debug("entity manager: no walk grid: %s", error->message);
+		if (pathfinding && lf_navigator_ensure_for_world(world, &error) == NULL && error != NULL)
+			g_debug("entity manager: no navigator: %s", error->message);
 	}
 }
 

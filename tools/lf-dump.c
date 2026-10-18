@@ -139,7 +139,8 @@ static const gchar examples[] =
 	"  lf-dump worlddata ARENA2 --location Daggerfall --out WorldData\n"
 	"  lf-dump worlddata ARENA2 --location TVRNAS01.RMB --record 0 --format yaml\n"
 	"  lf-dump roads ARENA2 --location \"Daggerfall>Wayrest\" --out maps\n"
-	"  lf-dump worlddata --stats ~/.local/share/librefall/WorldData\n";
+	"  lf-dump worlddata --stats ~/.local/share/librefall/WorldData\n"
+	"  lf-dump navmesh ARENA2 --location \"Privateer's Hold\" --stats --out /tmp/nav\n";
 
 static const gchar license_text[] =
 	"lf-dump - part of librefall\n"
