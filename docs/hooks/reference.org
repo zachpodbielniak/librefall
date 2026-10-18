@@ -176,6 +176,22 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
+* M13 ordering (U13.2)
+
+- A world quest: rolled onto its region's board (=LfWorldQuests::board-changed=) → taken up: =world-quest-started= → =LfWorldQuests::started= → tracked (=quest-tracked=) → its objective placed near the player (=entity-spawned= per foe) → =entity-died= / =item-picked-up= / =npc-clicked= (the boards' handler at -200, before the quest world) report progress → on the boards' next update the rewards (=reputation-changed=, =inventory= additions) → =world-quest-completed= → =LfWorldQuests::completed= → untracked; or its time runs out: =world-quest-expired= → =LfWorldQuests::expired= → the slot's next quest (=board-changed=).
+
+* M13 ordering (U13.3)
+
+- A prey's stand: =lf_hunts_stand_prey()= spawns its kind → =entity-spawned= (=LfHunts= at -1150: its level, =lf_foes_promote()= with its =enemy-promoted=, the difficulty's health and blows, its name) → =LfRevenants= (-1100) and =LfFoes= (-1000) see a special foe; a revenant prey stands through =lf_revenants_stand()= (=revenant-returned=, which =LfHunts= also follows for a revenant prey that returned on its own).
+- A kill: =entity-died= (=LfHunts=: a board prey's body gets the reward piece) → =hunt-ended=; a revenant prey: =lf_revenants_kill()= / =lf_revenants_spare()= → =revenant-ended= → =hunt-ended=.
+- A curse: while it lasts =LfHunts= listens on =formula-move-speed= / =formula-to-hit=; it disconnects when the curse is over.
+- A load: the sections (=hunts= restored) → =load= (=LfHunts= at -80: the standing prey relinked, the pins rewritten).
+
+* M13 ordering (U13.4)
+
+- A gate: the scheduler's window comes (=post-update=) → =gate-opened= → =LfGates::opened= and the herald.  Walking into the portal: the plane's =dungeon-enter= (=custom-tag= =plane-<id>=) → =space-changed= → the plane's Daedra on =entity-spawned= (=LfGates= scales them) → the warden.  The sigil: the reward's =loot-generated= (gear tiers roll it) → back in the street (=dungeon-exit=, =space-changed=) → =gate-closed= (=reason= =sigil=; the achievements count it) → =LfGates::closed= and the herald.
+- A world boss: =entity-spawned= (=LfFoes= rolls as for any spawn when =foes.*= are on) → =enemy-promoted= (champion, unless it already stands special) → its name, health and blows → =world-boss-spawned=.  Its death: =entity-died= (=world-boss-defeated=) → its body's =loot-generated= (=LfWorldBosses= at -1500 adds the pieces and the signature, then gear tiers at -1000).
+
 * M13 ordering (U13.8)
 
 - A witnessed crime: =crime-committed= → (the law, with law.enabled) =bounty-changed= → =guild-probation= for each guild whose rules it breaks → the classic pursuit.
@@ -187,15 +203,6 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 - A formula: the formula computes its classic result → its =formula-*= transform (only when a handler is connected; the session's bus, [[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) → the formula's own clamp → the caller applies it.  An attack: =formula-armor= and =formula-to-hit= inside the roll → =formula-attack-damage= → =damage= → =damage-applied=.  A landing: =formula-fall-damage= → =player-landed= (its =damage=) → =damage=.
 - "Play itself": =lf.player.play_itself()= → =autoplay-changed= (=started=); a pressed =input-action= (early priority) → =autoplay-changed= (=input=) → the task's grace step → the agent's =control-released= (scripts drop their latched input).
-
-* M13 ordering (U13.2)
-
-- A world quest: rolled onto its region's board (=LfWorldQuests::board-changed=) → taken up: =world-quest-started= → =LfWorldQuests::started= → tracked (=quest-tracked=) → its objective placed near the player (=entity-spawned= per foe) → =entity-died= / =item-picked-up= / =npc-clicked= (the boards' handler at -200, before the quest world) report progress → on the boards' next update the rewards (=reputation-changed=, =inventory= additions) → =world-quest-completed= → =LfWorldQuests::completed= → untracked; or its time runs out: =world-quest-expired= → =LfWorldQuests::expired= → the slot's next quest (=board-changed=).
-
-* M13 ordering (U13.4)
-
-- A gate: the scheduler's window comes (=post-update=) → =gate-opened= → =LfGates::opened= and the herald.  Walking into the portal: the plane's =dungeon-enter= (=custom-tag= =plane-<id>=) → =space-changed= → the plane's Daedra on =entity-spawned= (=LfGates= scales them) → the warden.  The sigil: the reward's =loot-generated= (gear tiers roll it) → back in the street (=dungeon-exit=, =space-changed=) → =gate-closed= (=reason= =sigil=; the achievements count it) → =LfGates::closed= and the herald.
-- A world boss: =entity-spawned= (=LfFoes= rolls as for any spawn when =foes.*= are on) → =enemy-promoted= (champion, unless it already stands special) → its name, health and blows → =world-boss-spawned=.  Its death: =entity-died= (=world-boss-defeated=) → its body's =loot-generated= (=LfWorldBosses= at -1500 adds the pieces and the signature, then gear tiers at -1000).
 
 * M11 ordering (U11.2)
 
@@ -234,13 +241,6 @@ When a point starts firing, the phase that wires it updates its row here in the 
 - A delve's spawn: =entity-spawned= (=LfDelves= at -1100: the tier's level, health and damage) → =LfFoes= at -1000 (its own options) → =LfDelves= at -900 (the tier's elites and champions: =enemy-promoted=; the keeper) → the rest.
 - A run: =dungeon-enter= (=instance= "delve") → =space-changed= → the foes counted → =delve-started=.  A kill: =entity-died= → the count → the keeper's spawn (=entity-spawned= as above).  The keeper's death: =entity-died= → the rewards (into the pack) → =delve-completed= → the achievements.
 - A hit in a delve: =damage= (=LfFoes= at -100) → =LfDelves= at -50 (the companion's protection, its damage taken, the healer's ward) → mods.
-
-* M13 ordering (U13.3)
-
-- A prey's stand: =lf_hunts_stand_prey()= spawns its kind → =entity-spawned= (=LfHunts= at -1150: its level, =lf_foes_promote()= with its =enemy-promoted=, the difficulty's health and blows, its name) → =LfRevenants= (-1100) and =LfFoes= (-1000) see a special foe; a revenant prey stands through =lf_revenants_stand()= (=revenant-returned=, which =LfHunts= also follows for a revenant prey that returned on its own).
-- A kill: =entity-died= (=LfHunts=: a board prey's body gets the reward piece) → =hunt-ended=; a revenant prey: =lf_revenants_kill()= / =lf_revenants_spare()= → =revenant-ended= → =hunt-ended=.
-- A curse: while it lasts =LfHunts= listens on =formula-move-speed= / =formula-to-hit=; it disconnects when the curse is over.
-- A load: the sections (=hunts= restored) → =load= (=LfHunts= at -80: the standing prey relinked, the pins rewritten).
 
 * M8 ordering (U8.5)
 

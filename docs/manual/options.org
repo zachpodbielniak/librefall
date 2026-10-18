@@ -528,6 +528,19 @@ Fishing ([[file:../professions/fishing.org][professions/fishing.org]]); off in a
 | =fishing.repeat= | =toggle= | =off=, =hold=, =toggle= | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
 | =fishing.timing-act= | =true= | boolean | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |
 
+** =worldquests=
+
+World quests: every region keeps a board of timed objectives that roll in as old ones expire ([[file:playing.org][playing.org]], "World quests"; [[file:../quests/world-quests.org][quests/world-quests.org]]).  Off by default.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =worldquests.enabled= | =false= | boolean | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
+| =worldquests.board-size= | 4 | 1 .. 8 | World quests on a region's board at a time (M13) |
+| =worldquests.auto-start= | =true= | boolean | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
+| =worldquests.show-offers= | =true= | boolean | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
+| =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
+| =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
+
 ** =hunts=
 
 Hunts: prey from the hunt boards of taverns and guild halls ([[file:../entity/hunts.org][entity/hunts.org]]); off in a plain run.
@@ -570,6 +583,61 @@ A rare named boss in each region on a timer ([[file:../events/world-bosses.org][
 | =world-bosses.adds= | =2= | 0 .. 8 | Foes a world boss calls to its side when it enters its second and its third phase (M13) |
 | =world-bosses.signature-chance= | =250= | 0 .. 1000 | Per mille of kills that drop its signature legendary (the first kill of each region's boss always does) (M13) |
 | =world-bosses.party-size= | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline) (M13) |
+
+** =estate=, =business=, =invest=
+
+Real estate, businesses and investments (M13), each off by default so a plain run stays the base game ([[file:../economy/estate.org][economy/estate.org]], [[file:../economy/business.org][business.org]], [[file:../economy/investments.org][investments.org]]).  Turning one off closes its market and stops its weeks; what you own stays saved.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =estate.enabled= | =false= | boolean | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | =false= | boolean | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | =false= | boolean | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
+
+** =living=
+
+The living world (M13, [[file:../living/00_index.org][living/]]): day plans in towns and parties on the roads.  Everything is off by default.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =living.schedules= | =false= | boolean | Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty ([[file:../living/day-plans.org][living/day-plans.org]]) |
+| =living.travellers= | =false= | boolean | Travellers walk the roads between towns, seen near you and simulated far away ([[file:../living/roads.org][living/roads.org]]) |
+| =living.caravans= | =false= | boolean | Guarded merchant caravans travel the roads; trade with their people, defend them from bandits |
+| =living.raids= | =false= | boolean | Now and then a raiding party marches on a town near you along the roads, announced when it sets out |
+| =living.max-groups= | =12= | number 0 .. 64 | The most traveller parties and caravans on the roads at once (raids not counted) |
+| =living.near-distance= | =1= | number 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
+| =living.bandit-chance= | =10= | number 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
+| =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
+
+** =survival=
+
+Survival (M13): hunger, thirst, sleep debt, wetness and a felt temperature from the climate, the season, the hour, the weather, your clothes and fires; camping, campfires, the survival pack and regional tavern menus.  Off by default: a plain run plays Daggerfall's rules ([[file:../survival/survival.org][survival/survival.org]]).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =survival.enabled= | =false= | boolean | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
+| =survival.rate= | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
+| =survival.damage= | =true= | boolean | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |
+| =survival.auto-consume= | =true= | boolean | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
+| =survival.rest-warning= | =false= | boolean | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
+| =survival.hud= | =true= | boolean | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |
+
+** =law=
+
+Law and standing beyond Daggerfall's crime and court ([[file:../crime/law.org][crime/law.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =law.enabled= | =false= | boolean | Bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13) |
+| =law.challenge= | =true= | boolean | A guard who sees a player the watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay, come quietly or resist; replaces the classic call of the watch (M13) |
+| =law.banish-days= | =30= | 0 .. 3650 | Days a court's banishment lasts; 0: for ever, as Daggerfall (M13) |
+| =law.community-service= | =true= | boolean | The court offers 8 hours of community service per day of prison, within twice the days, while staying in the region (M13) |
+| =law.stolen-goods= | =true= | boolean | Stolen items are marked: merchants refuse them, fences buy them, a guilty verdict takes them (M13) |
+| =law.report-chance= | =25= | 0 .. 100 | Percent chance a merchant offered stolen goods reports a theft (M13) |
+| =law.fence-rate= | =50= | 1 .. 100 | Percent of a shop's price a fence pays for stolen goods (M13) |
+| =law.guild-probation= | =true= | boolean | A breach of a guild's rules is probation first, expulsion on a second breach (M13) |
+| =law.probation-days= | =14= | 1 .. 365 | Days a guild probation lasts (M13) |
+| =law.services-anywhere= | =false= | boolean | Buy pardons, do penance and fence goods from the law page anywhere (M13) |
 
 ** =activities=
 
@@ -660,74 +728,6 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 |-----+---------+--------+---------|
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
-
-** =worldquests=
-
-World quests: every region keeps a board of timed objectives that roll in as old ones expire ([[file:playing.org][playing.org]], "World quests"; [[file:../quests/world-quests.org][quests/world-quests.org]]).  Off by default.
-
-| Key | Default | Values | Meaning |
-|-----+---------+--------+---------|
-| =worldquests.enabled= | =false= | boolean | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
-| =worldquests.board-size= | 4 | 1 .. 8 | World quests on a region's board at a time (M13) |
-| =worldquests.auto-start= | =true= | boolean | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
-| =worldquests.show-offers= | =true= | boolean | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
-| =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
-| =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
-
-** =estate=, =business=, =invest=
-
-Real estate, businesses and investments (M13), each off by default so a plain run stays the base game ([[file:../economy/estate.org][economy/estate.org]], [[file:../economy/business.org][business.org]], [[file:../economy/investments.org][investments.org]]).  Turning one off closes its market and stops its weeks; what you own stays saved.
-
-| Key | Default | Values | Meaning |
-|-----+---------+--------+---------|
-| =estate.enabled= | =false= | boolean | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
-| =business.enabled= | =false= | boolean | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
-| =invest.enabled= | =false= | boolean | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
-
-** =living=
-
-The living world (M13, [[file:../living/00_index.org][living/]]): day plans in towns and parties on the roads.  Everything is off by default.
-
-| Key | Default | Values | Meaning |
-|-----+---------+--------+---------|
-| =living.schedules= | =false= | boolean | Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty ([[file:../living/day-plans.org][living/day-plans.org]]) |
-| =living.travellers= | =false= | boolean | Travellers walk the roads between towns, seen near you and simulated far away ([[file:../living/roads.org][living/roads.org]]) |
-| =living.caravans= | =false= | boolean | Guarded merchant caravans travel the roads; trade with their people, defend them from bandits |
-| =living.raids= | =false= | boolean | Now and then a raiding party marches on a town near you along the roads, announced when it sets out |
-| =living.max-groups= | =12= | number 0 .. 64 | The most traveller parties and caravans on the roads at once (raids not counted) |
-| =living.near-distance= | =1= | number 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
-| =living.bandit-chance= | =10= | number 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
-| =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
-
-** =survival=
-
-Survival (M13): hunger, thirst, sleep debt, wetness and a felt temperature from the climate, the season, the hour, the weather, your clothes and fires; camping, campfires, the survival pack and regional tavern menus.  Off by default: a plain run plays Daggerfall's rules ([[file:../survival/survival.org][survival/survival.org]]).
-
-| Key | Default | Values | Meaning |
-|-----+---------+--------+---------|
-| =survival.enabled= | =false= | boolean | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
-| =survival.rate= | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
-| =survival.damage= | =true= | boolean | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |
-| =survival.auto-consume= | =true= | boolean | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
-| =survival.rest-warning= | =false= | boolean | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
-| =survival.hud= | =true= | boolean | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |
-
-** =law=
-
-Law and standing beyond Daggerfall's crime and court ([[file:../crime/law.org][crime/law.org]]); off in a plain run.
-
-| Key | Default | Values | Meaning |
-|-----+---------+--------+---------|
-| =law.enabled= | =false= | boolean | Bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13) |
-| =law.challenge= | =true= | boolean | A guard who sees a player the watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay, come quietly or resist; replaces the classic call of the watch (M13) |
-| =law.banish-days= | =30= | 0 .. 3650 | Days a court's banishment lasts; 0: for ever, as Daggerfall (M13) |
-| =law.community-service= | =true= | boolean | The court offers 8 hours of community service per day of prison, within twice the days, while staying in the region (M13) |
-| =law.stolen-goods= | =true= | boolean | Stolen items are marked: merchants refuse them, fences buy them, a guilty verdict takes them (M13) |
-| =law.report-chance= | =25= | 0 .. 100 | Percent chance a merchant offered stolen goods reports a theft (M13) |
-| =law.fence-rate= | =50= | 1 .. 100 | Percent of a shop's price a fence pays for stolen goods (M13) |
-| =law.guild-probation= | =true= | boolean | A breach of a guild's rules is probation first, expulsion on a second breach (M13) |
-| =law.probation-days= | =14= | 1 .. 365 | Days a guild probation lasts (M13) |
-| =law.services-anywhere= | =false= | boolean | Buy pardons, do penance and fence goods from the law page anywhere (M13) |
 
 ** =input=
 

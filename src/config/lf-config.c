@@ -567,7 +567,7 @@ static const DefaultBinding default_bindings[] = {
 	{ "interaction-wheel",        { "Tab", NULL } },
 	{ "hud-layout",               { "End", NULL } },
 	/* M8 (U8.5): the character windows (letters are taken but F and G,
-	 * which stay free for mods) */
+	 * which stayed free for mods until M13's fish and professions keys) */
 	{ "skills",                   { "Comma", NULL } },
 	{ "reputation",               { "Period", NULL } },
 	{ "achievements",             { "Semicolon", NULL } },
