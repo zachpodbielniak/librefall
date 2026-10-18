@@ -22,6 +22,8 @@
 #include "ui/windows/lf-ui-windows-private.h"
 #include "ui/windows/magic/lf-ui-magic-private.h"
 
+#include <string.h>
+
 #define INPUT_STATE_KEY "lf-ui-input-box"
 
 enum {
@@ -101,6 +103,16 @@ answer(
 		func(ui, text, user_data);
 	if (destroy != NULL)
 		destroy(user_data);
+	/* M16: a password leaves no copy behind */
+	if (state->prompt.secret) {
+		if (text != NULL)
+			memset(text, 0, strlen(text));
+		if (state->prompt.typed != NULL && state->prompt.typed->len > 0) {
+			memset(state->prompt.typed->str, 0, state->prompt.typed->len);
+			g_string_truncate(state->prompt.typed, 0);
+		}
+		state->prompt.secret = FALSE;
+	}
 }
 
 static void
@@ -195,6 +207,7 @@ lf_ui_input_box_open(
 	/* a box already waiting answers NULL first */
 	answer(ui, FALSE);
 	state->prompt.max_chars = max_chars > 0 ? max_chars : LF_UI_INPUT_BOX_MAX_CHARS;
+	state->prompt.secret = FALSE;
 	if (!lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_INPUT_BOX)) {
 		if (destroy != NULL)
 			destroy(user_data);
@@ -247,5 +260,24 @@ lf_ui_input_box_cancel(LfUiManager *ui)
 	if (state == NULL || !state->pending)
 		return FALSE;
 	answer(ui, FALSE);
+	return TRUE;
+}
+
+gboolean
+lf_ui_input_box_set_secret(
+	LfUiManager *ui,
+	gboolean     secret
+){
+	LfUiWindows *w;
+	InputState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	w = lf_ui_windows_state_peek(ui);
+	state = input_state(ui);
+	if (w == NULL || state == NULL || !state->pending)
+		return FALSE;
+	state->prompt.secret = secret;
+	lf_ui_magic_prompt_show(w, &state->prompt);
 	return TRUE;
 }

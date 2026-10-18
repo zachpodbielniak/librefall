@@ -1,0 +1,56 @@
+#+title: Server state
+#+description: The persistent state of librefall-server (M16, U16.1): records, their layouts in every format, the conversion steps on LrgSaveMigrator, backups, adding a step
+#+authors: Zach Podbielniak
+#+categories: librefall online server save m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* The contract
+
+The save conversion contract of every milestone since M8 ([[file:../design/m8-contract.org][m8-contract.org]], "Save conversion") applies to the server's state: a record written by any earlier server must still load, converted step by step, and never lose data.  =LfServerStore= (=src/online/lf-server-store.h=) keeps every record as an =LrgSaveDocument= variant (=(ua{sv}a{su})=: the format version, the sections by name, their versions) in libregnum's =LrgMmoStore=, and converts with =LrgSaveMigrator=: document steps from the stored format to =LF_SERVER_STATE_FORMAT=, then each known section's steps; a missing or failing step stops the read with an error and changes nothing.  A converted record is written back at once, in the same transaction as a copy of its old bytes under =<key>.v<N>= (the first time only).
+
+=lf_server_store_convert()= converts a record without a store; =tests/test-server-store.c= runs it on the hand-written fixtures of every format in =tests/fixtures/server/v<N>/= and checks the result field by field, and runs a planted v1 record through a real store (conversion on read, the backup, no second conversion).
+
+* Records
+
+| Key | Kind | Sections |
+|-----+------+----------|
+| =librefall/realm= | =realm= | =realm=, =stats= |
+| =librefall/account/<account>= | =account= | =profile=, =settings= |
+
+** Format 3 (current)
+
+- =realm= v3: =name= (s), =created= (x, Unix s), =motd= (s), =next-entity= (t, the next replicated entity id, so ids are not reused across restarts), =protocol= (u, the protocol last served).
+- =stats= v1: =logins= (t), =peak-players= (u).
+- =profile= v3: =display-name= (s), =space= (s, a room key or empty), =position= ((ddd), in that room's frame), =role= (s: =player=; U16.2 adds =moderator= and =admin=), =created= (x; 0 for profiles converted from before format 3), =last-seen= (x).
+- =settings= v1: an =a{sv}= for per-account settings (U16.2: chat and friend preferences); empty until then.
+
+** Earlier formats
+
+| Format | Realm record | Account record |
+|--------+--------------+----------------|
+| 1 | =realm= v1: =name=, =created= | =player= v1: =name=, =zone=, =x=, =y=, =z= |
+| 2 | =realm= v2: adds =motd= | renamed =profile=; =profile= v2: =name=, =space=, =position= |
+| 3 | adds =stats=; =realm= v3 | adds =settings=; =profile= v3 |
+
+Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
+
+* Steps
+
+| Step | Scope | What it does |
+|------+-------+--------------|
+| realm 1 -> 2 | document | nothing (format 2 changed account records only) |
+| realm 2 -> 3 | document | adds =stats= v1 (zero logins, zero peak) |
+| =realm= 1 -> 2 | section | adds =motd= "" |
+| =realm= 2 -> 3 | section | adds =next-entity= 1 and =protocol= |
+| account 1 -> 2 | document | renames =player= to =profile= (its version stays 1) |
+| account 2 -> 3 | document | adds =settings= v1 {} |
+| =profile= 1 -> 2 | section | =zone= becomes =space= (dropped when it is no longer a valid room key: never guessed), =x=, =y=, =z= one =position= |
+| =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
+
+* Adding a step
+
+1. Raise the section's version (=*_SECTION_VERSION= in =lf-server-store.c=) or =LF_SERVER_STATE_FORMAT= for a record-level change.
+2. Write the step (=LrgSaveSectionStepFunc= or =LrgSaveDocumentStepFunc=) and register it in =build_migrator()=, with a description.
+3. Add a fixture of the old layout under =tests/fixtures/server/v<N>/= (hand-written, invented data) and a test that converts it field by field; update this page's tables.

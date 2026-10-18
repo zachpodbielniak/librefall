@@ -11,6 +11,7 @@
 
 #include "librefall.h"
 #include "features/lf-feature-builtin-private.h"
+#include "online/lf-feature-online-private.h"
 
 typedef struct {
 	gboolean active;
@@ -134,6 +135,8 @@ lf_feature_registry_ensure_builtin(void)
 {
 	lf_feature_registry_register(LF_TYPE_FEATURE_THIRD_PERSON_BODY);
 	lf_feature_registry_register(LF_TYPE_FEATURE_HUD);
+	/* M16 (U16.1): online play, off by default */
+	lf_feature_registry_register(LF_TYPE_FEATURE_ONLINE);
 }
 
 gchar *

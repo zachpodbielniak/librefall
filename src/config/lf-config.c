@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "online", NULL
 };
 
 enum {
@@ -349,6 +349,13 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+
+	/* online: (M16 U16.1, the online feature's connection) */
+	PROP_ONLINE_SERVER,
+	PROP_ONLINE_ACCOUNT,
+	PROP_ONLINE_DISPLAY_NAME,
+	PROP_ONLINE_CA_FILE,
+	PROP_ONLINE_AUTO_CONNECT,
 
 	N_PROPS
 };
@@ -3488,6 +3495,50 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-server:
+	 *
+	 * M16: the realm the online feature connects to.
+	 */
+	properties[PROP_ONLINE_SERVER] = g_param_spec_string("online-server", NULL,
+		"The realm server for online play (features: online), HOST or HOST:PORT "
+		"(default port 7710); null: none", NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-account:
+	 *
+	 * M16: the account the connect window offers.
+	 */
+	properties[PROP_ONLINE_ACCOUNT] = g_param_spec_string("online-account", NULL,
+		"The account the online window logs in with (null: play as a guest); the password "
+		"is never stored", NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-display-name:
+	 *
+	 * M16: the name other players see.
+	 */
+	properties[PROP_ONLINE_DISPLAY_NAME] = g_param_spec_string("online-display-name", NULL,
+		"The name other players see (null: the account, or a guest name)", NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-ca-file:
+	 *
+	 * M16: trusted certificates for a private realm.
+	 */
+	properties[PROP_ONLINE_CA_FILE] = g_param_spec_string("online-ca-file", NULL,
+		"A PEM file of certificates to trust for the realm (a self-signed server's "
+		"certificate); null: the system's trust store", NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-auto-connect:
+	 *
+	 * M16: connect when the game starts.
+	 */
+	properties[PROP_ONLINE_AUTO_CONNECT] = g_param_spec_boolean("online-auto-connect", NULL,
+		"Connect to online.server when a game starts (as a guest without online.account, "
+		"else the online window asks for the password)", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -1,0 +1,44 @@
+#+title: Online security
+#+description: How librefall's online play is protected (M16, U16.1): TLS and trust, passwords and tokens, guests, rate limits, what the server trusts from a client
+#+authors: Zach Podbielniak
+#+categories: librefall online security m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Transport
+
+- Every connection is TLS (GIO with glib-networking's GnuTLS backend).  A server refuses to start without a certificate unless =allow-plaintext= is on *and* it listens on a loopback address (development only).
+- The client checks the certificate chain against the system's trust store, or only against =online.ca-file= for a private realm, and always checks the host name; an untrusted or mismatched certificate fails the connection, it is never accepted on a prompt or silently.
+- =librefall-server --generate-cert HOST= makes an ECDSA P-256 key (mode 0600) and a self-signed certificate (the host as common name and subject alternative name; =localhost= adds 127.0.0.1 and ::1) that players trust by giving its file to =online.ca-file=.  Existing files are never overwritten.
+
+* Accounts and tokens
+
+- Passwords are libregnum's =LrgMmoAuth=: PBKDF2-HMAC-SHA256 with 600000 iterations and a random salt; 12 to 1024 bytes.  The hashing runs on the account service's own thread, never in the server's tick.
+- A log-in returns a random bearer token valid for one hour, stored on the server only as a hash.  =resume= with the token logs in again and *rotates* it (the old one dies); =bye= revokes it; a ban (=librefall-server --ban=) changes the account's generation and so invalidates every token.  The client wipes passwords and tokens from memory after use, and the masked password box wipes its text when it closes.
+- Unknown accounts, wrong passwords and banned accounts get the same answer (=bad-credentials=), so the log-in cannot probe which accounts exist.
+- Guests are accounts without credentials: an id =guest-XXXXXXXX= from the kernel's random generator, a display name, a random token (=g.= and 64 hex digits) that resumes the guest until =guest-token-seconds= after its last use; held in memory only, never stored, and gone when the server stops.  Account names starting with =guest-= are reserved.
+- One seat per account: a second log-in while the account plays is refused (=already-online=).
+
+* Rate limits
+
+| Limit | Where | What happens |
+|-------+-------+--------------|
+| connections | =max-players= plus a margin (at most 64) for refusals | further connections are not accepted; a full realm says =full= |
+| TLS handshakes | libregnum: at most 128 at once, 10 s each | slow handshakes are dropped |
+| hello deadline | =hello-timeout= | =timeout= |
+| log-in attempts per address | =LrgMmoGate=: =auth-burst=, regained at =auth-rate= per second | =rate-limited= |
+| messages per player | =LrgMmoRealm=: burst 100, 50 per second | dropped; past =flood-strikes= drops the player is removed with =rate-limited= |
+| idle players | =idle-timeout= | =timeout= |
+| message size | per opcode ([[file:protocol.org][protocol.org]]); 1 MiB per message, 4 MiB queued per connection | =protocol=, or the connection is closed when its queue is full |
+
+* What the server trusts
+
+Nothing a client sends but its own input, and that only within bounds:
+
+- Movement is a displacement per input; the server integrates it into the authoritative position, shortened to =max-speed= per elapsed time (with 25 % and 0.25 units of slack for jitter).  The client's prediction is corrected by every state message.
+- The room is checked against the room key grammar and Daggerfall's map; the arrival position is taken as the spawn in that room (M16 has no server-side world geometry yet: M17's server-side session will check arrivals against it).
+- Replicated state is built by the server alone from its own data; the client cannot publish objects.
+- Every message is validated in full before it is acted on ([[file:protocol.org][protocol.org]], "Validation"); a malformed one closes the connection.
+
+The server never logs passwords, tokens or a PostgreSQL connection string; refusals are logged with the peer's address and the reason.

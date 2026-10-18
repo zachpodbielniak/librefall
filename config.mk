@@ -149,6 +149,17 @@ DEP_CFLAGS += -DLF_HAS_LZMA=1 $(shell $(PKG_CONFIG) --cflags liblzma)
 DEP_LIBS += $(shell $(PKG_CONFIG) --libs liblzma)
 endif
 
+# M16 (U16.1): librefall-server --generate-cert and the online tests make
+# self-signed TLS certificates with GnuTLS (Fedora: gnutls-devel; the TLS
+# transport itself is GIO's, through glib-networking).  Optional: without
+# it --generate-cert fails with LF_ERROR_UNSUPPORTED and the TLS tests
+# skip.
+HAS_GNUTLS := $(shell $(PKG_CONFIG) --exists gnutls 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_GNUTLS),1)
+DEP_CFLAGS += -DLF_HAS_GNUTLS=1 $(shell $(PKG_CONFIG) --cflags gnutls)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs gnutls)
+endif
+
 # =============================================================================
 # libregnum scripting backends
 # =============================================================================
