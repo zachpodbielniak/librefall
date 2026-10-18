@@ -562,6 +562,8 @@ shutdown_m3(LfGame *game)
 		lf_entity_manager_release_gpu(lf_session_get_entities(game->session));
 	if (lf_session_get_loot(game->session) != NULL)
 		lf_loot_system_release_gpu(lf_session_get_loot(game->session));
+	if (lf_steeds_get_for_session(game->session) != NULL)
+		lf_steeds_release_gpu(lf_steeds_get_for_session(game->session));
 	if (game->sfx != NULL) {
 		lf_sfx_stop_all(game->sfx);
 		lf_sfx_attach_session(game->sfx, NULL);
@@ -936,6 +938,12 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_m8(self->game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
 		lf_game_draw_world_look(self->game, eye);
+		/* M10 (U10.3): the horses and wagons outside */
+		if (lf_steeds_get_for_session(self->game->session) != NULL)
+			lf_steeds_draw(lf_steeds_get_for_session(self->game->session),
+			               lf_session_get_assets(self->game->session), eye,
+			               lf_session_get_fixed_dt(self->game->session) > 0.0 ?
+			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);

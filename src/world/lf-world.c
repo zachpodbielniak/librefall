@@ -34,6 +34,7 @@
  */
 
 #include "librefall.h"
+#include "formats/lf-maps-file-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -139,7 +140,30 @@ struct _LfWorld {
 	LayoutPolicy     *layouts;
 	gulong            layouts_notify;
 	gboolean          layout_changed; /* a restore entered another layout than saved */
+
+	/* M10 (U10.3): interiors built by their owners (a wagon's caravan),
+	 * prefix -> CustomInterior; the key of the one the player is in */
+	GHashTable       *custom_funcs;
+	gchar            *custom_key;
+	gchar            *custom_pending;  /* handed to enter_inside() */
 };
+
+typedef struct {
+	LfWorldCustomInteriorFunc func;
+	gpointer                  data;
+	GDestroyNotify            destroy;
+} CustomInterior;
+
+static void
+custom_interior_free(gpointer data)
+{
+	CustomInterior *custom;
+
+	custom = (CustomInterior *)data;
+	if (custom->destroy != NULL)
+		custom->destroy(custom->data);
+	g_free(custom);
+}
 
 G_DEFINE_FINAL_TYPE(LfWorld, lf_world, G_TYPE_OBJECT)
 
@@ -884,6 +908,7 @@ leave_inside(LfWorld *self)
 	g_clear_object(&self->scene);
 	g_clear_pointer(&self->location, lf_location_unref);
 	g_clear_pointer(&self->block_name, g_free);
+	g_clear_pointer(&self->custom_key, g_free);
 	memset(&self->interior_key, 0, sizeof(self->interior_key));
 	self->building_type = -1;
 }
@@ -1101,6 +1126,8 @@ enter_inside(
 	leave_inside(self);
 
 	self->space = space;
+	/* M10 (U10.3): a custom interior's key, set before the enter hooks */
+	self->custom_key = g_steal_pointer(&self->custom_pending);
 	self->scene = (LfScene *)g_object_ref(scene);
 	self->location = lf_location_ref(location);
 	summary = lf_location_get_summary(location);
@@ -1149,6 +1176,9 @@ lf_world_dispose(GObject *object)
 	g_clear_object(&self->assets);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
+	g_clear_pointer(&self->custom_funcs, g_hash_table_unref);
+	g_clear_pointer(&self->custom_key, g_free);
+	g_clear_pointer(&self->custom_pending, g_free);
 
 	G_OBJECT_CLASS(lf_world_parent_class)->dispose(object);
 }
@@ -1952,6 +1982,8 @@ lf_world_get_space_key(LfWorld *self)
 		lf_world_get_map_pixel(self, &map_x, &map_y);
 		return g_strdup_printf("dungeon:%d,%d", map_x, map_y);
 	case LF_SPACE_INTERIOR:
+		if (self->custom_key != NULL)
+			return g_strdup_printf("interior:custom:%s", self->custom_key);
 		lf_world_get_map_pixel(self, &map_x, &map_y);
 		memset(&key, 0, sizeof(key));
 		lf_world_get_interior(self, &key, NULL);
@@ -2032,6 +2064,9 @@ lf_world_save_state(LfWorld *self)
 		g_variant_dict_insert(&dict, "building-type", "i", (gint32)self->building_type);
 		if (self->block_name != NULL)
 			g_variant_dict_insert(&dict, "block-name", "s", self->block_name);
+		/* M10 (U10.3): rebuilt by its owner's function on load */
+		if (self->custom_key != NULL)
+			g_variant_dict_insert(&dict, "custom-interior", "s", self->custom_key);
 	}
 
 	/* the way back out of an interior */
@@ -2128,6 +2163,7 @@ lf_world_restore_state(
 	gboolean was_smaller;
 	gint saved_smaller;
 	gboolean ok;
+	const gchar *custom;
 
 	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
 	g_return_val_if_fail(state != NULL, FALSE);
@@ -2178,6 +2214,9 @@ lf_world_restore_state(
 		if (!g_variant_dict_lookup(&dict, "door-index", "i", &door_index))
 			door_index = -1;
 	}
+	custom = NULL;
+	if (space == LF_SPACE_INTERIOR)
+		(void)g_variant_dict_lookup(&dict, "custom-interior", "&s", &custom);
 	if (!g_variant_dict_lookup(&dict, "has-return", "b", &has_return))
 		has_return = FALSE;
 	if (has_return && space == LF_SPACE_INTERIOR) {
@@ -2229,7 +2268,7 @@ lf_world_restore_state(
 	if (g_variant_dict_lookup(&dict, "dungeon-smaller", "b", &was_smaller))
 		saved_smaller = was_smaller ? 1 : 0;
 
-	if (space != LF_SPACE_EXTERIOR) {
+	if (space != LF_SPACE_EXTERIOR && custom == NULL) {
 		location = location_at(self, map_x, map_y, error);
 		if (location == NULL)
 			goto out;
@@ -2244,8 +2283,11 @@ lf_world_restore_state(
 		ok = lf_world_enter_dungeon(self, location, FALSE, error);
 		break;
 	case LF_SPACE_INTERIOR:
-		ok = lf_world_enter_building(self, location, (guint)block_x, (guint)block_y,
-		                             (guint)record, door_index, error);
+		if (custom != NULL)
+			ok = lf_world_enter_custom_interior(self, custom, error);
+		else
+			ok = lf_world_enter_building(self, location, (guint)block_x, (guint)block_y,
+			                             (guint)record, door_index, error);
 		break;
 	default:
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
@@ -2292,4 +2334,173 @@ out:
 		g_hash_table_unref(saved_pins);
 	g_variant_dict_clear(&dict);
 	return ok;
+}
+
+/* --- M10 (U10.3): interiors built by their owners --- */
+
+void
+lf_world_set_custom_interior_func(
+	LfWorld                    *self,
+	const gchar                *prefix,
+	LfWorldCustomInteriorFunc   func,
+	gpointer                    user_data,
+	GDestroyNotify              destroy
+){
+	CustomInterior *custom;
+
+	g_return_if_fail(LF_IS_WORLD(self));
+	g_return_if_fail(prefix != NULL && prefix[0] != '\0' && strchr(prefix, ':') == NULL);
+
+	if (self->custom_funcs == NULL)
+		self->custom_funcs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+		                                           custom_interior_free);
+	if (func == NULL) {
+		g_hash_table_remove(self->custom_funcs, prefix);
+		if (destroy != NULL)
+			destroy(user_data);
+		return;
+	}
+	custom = g_new0(CustomInterior, 1);
+	custom->func = func;
+	custom->data = user_data;
+	custom->destroy = destroy;
+	g_hash_table_replace(self->custom_funcs, g_strdup(prefix), custom);
+}
+
+/* a location of no map: @name at the player's pixel, its region's */
+static LfLocation *
+stand_in_location(
+	LfWorld     *self,
+	const gchar *name,
+	gint         map_x,
+	gint         map_y
+){
+	LfLocation *location;
+	gint region;
+
+	location = lf_location_new_private();
+	location->name = g_strdup(name);
+	location->exterior_name = g_strdup(name);
+	region = self->maps != NULL ? lf_maps_file_get_region_for_map_pixel(self->maps, map_x, map_y) : -1;
+	location->region_index = region >= 0 ? (guint)region : 0;
+	location->summary.map_pixel_x = map_x;
+	location->summary.map_pixel_y = map_y;
+	location->summary.location_type = LF_LOCATION_TYPE_HOME_POOR;
+	lf_location_fix_pointers(location);
+	return location;
+}
+
+/*
+ * lf_world_enter_custom_interior:
+ * The owner's function lays out the block; the landing is the
+ * interior's start (or first door) facing away from the door, as for a
+ * building; from the exterior the way back is where the player stands.
+ */
+gboolean
+lf_world_enter_custom_interior(
+	LfWorld      *self,
+	const gchar  *key,
+	GError      **error
+){
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autofree gchar *prefix = NULL;
+	g_autofree gchar *name = NULL;
+	CustomInterior *custom;
+	LfBuildingKey building;
+	LfArrivalPoint eye;
+	const gchar *colon;
+	gfloat door[3];
+	guint record;
+	guint n_doors;
+	guint i;
+	gint map_x;
+	gint map_y;
+
+	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
+	g_return_val_if_fail(key != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* 1. the owner builds the block (fallible; nothing changed yet) */
+	colon = strchr(key, ':');
+	prefix = colon != NULL ? g_strndup(key, (gsize)(colon - key)) : g_strdup(key);
+	custom = self->custom_funcs != NULL ?
+	         (CustomInterior *)g_hash_table_lookup(self->custom_funcs, prefix) : NULL;
+	if (custom == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no interior is built for \"%s\"", key);
+		return FALSE;
+	}
+	record = 0;
+	block = custom->func(self, key, &record, &name, error, custom->data);
+	if (block == NULL)
+		return FALSE;
+	scene = lf_scene_new(self->assets, self->hooks);
+	if (!lf_interior_builder_build(scene, block, record, NULL, error))
+		return FALSE;
+	if (!lf_scene_get_start(scene, eye.position) &&
+	    !lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, eye.position)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "the interior \"%s\" has no enter marker", key);
+		return FALSE;
+	}
+	eye.yaw = YAW_NORTH;
+	copy3(door, eye.position);
+	n_doors = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_ENTER);
+	if (n_doors > 0) {
+		gfloat best;
+
+		best = G_MAXFLOAT;
+		for (i = 0; i < n_doors; i++) {
+			gfloat marker[3];
+			gfloat d;
+
+			lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, i, marker);
+			d = (marker[0] - eye.position[0]) * (marker[0] - eye.position[0]) +
+			    (marker[2] - eye.position[2]) * (marker[2] - eye.position[2]);
+			if (d < best) {
+				best = d;
+				copy3(door, marker);
+			}
+		}
+		eye.yaw = yaw_of(eye.position[0] - door[0], eye.position[2] - door[2]);
+	}
+
+	/* 2. the way back: where the player stands outside */
+	if (!lf_world_get_map_pixel(self, &map_x, &map_y)) {
+		map_x = 0;
+		map_y = 0;
+	}
+	if (self->space == LF_SPACE_EXTERIOR && self->overworld != NULL && self->has_feet) {
+		LfStreamingPlan *plan;
+		gfloat origin[3];
+
+		plan = lf_overworld_get_streaming_plan(self->overworld);
+		lf_streaming_plan_engine_to_map_pixel(plan, self->feet, &map_x, &map_y);
+		lf_streaming_plan_get_map_pixel_origin(plan, map_x, map_y, origin);
+		self->return_x = map_x;
+		self->return_y = map_y;
+		self->return_offset[0] = self->feet[0] - origin[0];
+		self->return_offset[1] = self->feet[1] - origin[1];
+		self->return_offset[2] = self->feet[2] - origin[2];
+		self->return_yaw = self->has_arrival ? self->arrival.yaw : YAW_NORTH;
+		self->has_return = TRUE;
+	} else if (self->space == LF_SPACE_DUNGEON) {
+		self->has_return = FALSE;
+	}
+
+	/* 3. commit: no building of any map */
+	location = stand_in_location(self, name != NULL ? name : prefix, map_x, map_y);
+	memset(&building, 0, sizeof(building));
+	g_free(self->custom_pending);
+	self->custom_pending = g_strdup(key);
+	enter_inside(self, LF_SPACE_INTERIOR, scene, location, &building, -1, NULL, &eye);
+	return TRUE;
+}
+
+const gchar *
+lf_world_get_custom_interior(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+
+	return self->space == LF_SPACE_INTERIOR ? self->custom_key : NULL;
 }

@@ -1805,6 +1805,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   packs found, their order and on/off state (M9, U9.1)
  * @LF_UI_WINDOW_KIND_MAP: the one map window with its world, region, town
  *   and dungeon tabs (M10, U10.1)
+ * @LF_UI_WINDOW_KIND_STEED_YARD: a stable's or wagon yard's offers (M10,
+ *   U10.3)
+ * @LF_UI_WINDOW_KIND_HOLDINGS: the owned horses, wagons and cargo (M10,
+ *   U10.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1859,7 +1863,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_MAP
+	LF_UI_WINDOW_KIND_MAP,
+	LF_UI_WINDOW_KIND_STEED_YARD,
+	LF_UI_WINDOW_KIND_HOLDINGS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

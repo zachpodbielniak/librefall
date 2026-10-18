@@ -40,11 +40,17 @@ static const gchar *const front_end_keys[] = {
 	"ui-tutorials", "ui-loading-screenshots", "debug-console", NULL
 };
 
+/* M10 (U10.3) */
+static const gchar *const steeds_keys[] = {
+	"steeds-enabled", "steeds-follow", "steeds-care", "steeds-yards", NULL
+};
+
 static const OptionGroup groups[] = {
 	{ "Modern HUD", hud_keys },
 	{ "Quests", quest_keys },
 	{ "Achievements", achievement_keys },
-	{ "Front end", front_end_keys }
+	{ "Front end", front_end_keys },
+	{ "Steeds", steeds_keys }
 };
 
 #define ENHANCEMENTS_PREFIX "enhancements-"

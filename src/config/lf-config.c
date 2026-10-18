@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -228,6 +228,13 @@ enum {
 	PROP_EXPLORE_LEVER_ECHO,
 	PROP_EXPLORE_LEVER_ECHO_SECONDS,
 
+	/* steeds: (M10, U10.3) */
+	PROP_STEEDS_ENABLED,
+	PROP_STEEDS_FOLLOW,
+	PROP_STEEDS_FOLLOW_DISTANCE,
+	PROP_STEEDS_CARE,
+	PROP_STEEDS_YARDS,
+
 	/* saves: */
 	PROP_SAVES_DIR,
 	PROP_SAVES_AUTOSAVE,
@@ -384,9 +391,14 @@ static const DefaultBinding default_bindings[] = {
 	{ "map-pin",                  { "Slash", NULL } },
 	{ "sense-pulse",              { "Backslash", NULL } },
 	/* M10 (U10.2): the road autopilot and the travel view (only with
-	 * travel.autopilot and travel.view) */
-	{ "follow-road",              { "Apostrophe", NULL } },
-	{ "travel-view",              { "CapsLock", NULL } }
+	 * travel.autopilot and travel.view); U10.5 moved them off Apostrophe
+	 * and CapsLock, which M11 takes (docs/manual/controls.org) */
+	{ "follow-road",              { "RightAlt", NULL } },
+	{ "travel-view",              { "KPSubtract", NULL } },
+	/* M10 (U10.3): the holdings window, the call to the steeds (only
+	 * with steeds.enabled) */
+	{ "holdings",                 { "KPEnter", NULL } },
+	{ "call-steed",               { "Pause", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2467,6 +2479,57 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_EXPLORE_LEVER_ECHO_SECONDS] = g_param_spec_double("explore-lever-echo-seconds", NULL,
 		"Seconds the lever echo marks what moved (M8)",
 		0.5, 60.0, 5.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-enabled:
+	 *
+	 * Owned horses and wagons in the world (M10, U10.3).
+	 */
+	properties[PROP_STEEDS_ENABLED] = g_param_spec_boolean("steeds-enabled", NULL,
+		"Your horse and wagon walk the world: they follow you or wait where you leave them, need "
+		"care (stamina, hunger, bond), come in coats and three wagon sizes (the large one a "
+		"caravan to step into), wear with distance, and are bought, fed, stabled and mended at the "
+		"towns' stables and wagon yards (M10)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-follow:
+	 *
+	 * Dismounted steeds follow the player.
+	 */
+	properties[PROP_STEEDS_FOLLOW] = g_param_spec_boolean("steeds-follow", NULL,
+		"When you dismount your steeds follow you (false: they wait where you got off until "
+		"called) (M10)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-follow-distance:
+	 *
+	 * How far behind a following steed walks.
+	 */
+	properties[PROP_STEEDS_FOLLOW_DISTANCE] = g_param_spec_double("steeds-follow-distance", NULL,
+		"Metres behind you a following horse keeps (the wagon a little more) (M10)",
+		1.5, 20.0, 3.5, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-care:
+	 *
+	 * Horses have needs.
+	 */
+	properties[PROP_STEEDS_CARE] = g_param_spec_boolean("steeds-care", NULL,
+		"Horses tire, hunger and bond with you on game time, and a tired, hungry or neglected "
+		"horse is slower (false: they never change) (M10)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-yards:
+	 *
+	 * Merchant yards in towns.
+	 */
+	properties[PROP_STEEDS_YARDS] = g_param_spec_boolean("steeds-yards", NULL,
+		"A stable and a wagon yard beside every town's tavern, placed through the world data "
+		"(needs mods.world-data) (M10)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

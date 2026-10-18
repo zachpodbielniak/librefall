@@ -496,6 +496,10 @@
 #include "travel/lf-travel-view.h"
 #include "ui/windows/travel/lf-ui-journey.h"
 
+/* M10 (U10.3): steeds and wagons, the merchant yards, the holdings */
+#include "steeds/lf-steeds.h"
+#include "ui/windows/steeds/lf-ui-steeds.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

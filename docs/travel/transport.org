@@ -31,6 +31,17 @@ The riding animation (=lf_transport_get_frame()=, 0 .. 3): the post-update hook 
 
 The inventory window's wagon button shows the wagon as a loot view; putting an item there in the remove mode goes through =lf_transport_put_in_wagon()=; the button again goes back to the inventory.  Difference: DFU switches the remote list of the open loot window; librefall's loot window shows one container, so the wagon replaces a corpse or pile being looted.
 
+* The steeds' rules (M10)
+
+The transport stays Daggerfall's, with four run-time settings an owner sets (=src/steeds/=, [[file:../steeds/steeds.org][steeds/steeds.org]]); none is saved and all start classic:
+
+| Function | |
+|----------+--|
+| =lf_transport_set_ride_scale(mode, scale)= | scales the horse's or the cart's ride base (0.05 .. 4); a rider of that mode feels it at once.  =lf_transport_get_ride_base(mode)= is the scaled base |
+| =lf_transport_get_ride_speed(mode)= | the walking pace of a mode for the player's Speed attribute ((Speed + scaled base) / =LF_TRANSPORT_SPEED_UNIT_RATIO=; on foot the walk): the pace real-time travel and the autopilot ride at |
+| =lf_transport_set_wagon_kg_limit(kg)= | the wagon's weight limit (items already inside stay) |
+| =lf_transport_set_check_func(func, ...)= | one =LfTransportCheckFunc= consulted before mounting ("horse", "cart") and opening the wagon ("wagon"): a deny vote refuses with its message; for the wagon an allow vote grants access where the classic rule would refuse (a wagon standing beside the player, the caravan's inside) |
+
 * The ship
 
 =DaggerfallBankManager.shipCoords=: the small ship lies at map pixel (2, 2), the large one at (5, 5) (=lf_transport_ship_coords()=).  Setting =ship= away from the ship keeps the map pixel and the feet, then teleports to the ship's pixel (a random start marker); aboard (=lf_transport_is_on_ship()=: boarded and at the ship's pixel) it returns to the kept pixel.  Difference: DFU restores the exact feet; librefall arrives at a start marker of that pixel, because the floating origin does not keep stored engine positions stable.

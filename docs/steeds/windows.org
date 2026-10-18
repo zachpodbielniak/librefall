@@ -1,0 +1,40 @@
+#+title: The steeds' windows
+#+description: The merchant yard window and the holdings window (Steeds and Cargo tabs) of M10 U10.3, and the holdings and call-steed keys
+#+authors: Zach Podbielniak
+#+categories: librefall steeds ui m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=src/ui/windows/steeds/lf-ui-steeds.h= (=lf_ui_steeds_install()=, called by =lf_ui_windows_install()=) builds two windows of our own (no classic art: a dark panel, a title, a list of rows, a note line and buttons; the rows are the shared list widget of the magic windows).  Both show only with =steeds.enabled=; otherwise the HUD says "Steeds are off (steeds.enabled in the options)."  Every rule is =LfSteeds='; the windows show and forward, and refresh on =LfSteeds::changed=.
+
+* The yard window
+
+=LF_UI_STEED_YARD_WINDOW_NAME= ("SteedYardWindow", window kind =steed-yard=) opens when the player activates a yard's post ([[file:yards.org][yards.org]]) or with =lf_ui_steed_yard_window_open()= (=lf.steeds.open_yard()=).  The title names the yard and the town, the gold shows top right, the rows list =lf_steeds_get_offers()= (an offer that cannot be taken now is dimmed), Take takes the chosen row and the note line says how it went ("Done: ...", or the refusal).  =lf_ui_steed_yard_window_take()= (=lf.steeds.yard_take()=) chooses and takes a row as a click would.
+
+| Frame | |
+|-------+--|
+| =SteedYardWindowTitle=, =SteedYardWindowGold= | the yard and the town, the player's gold |
+| =SteedYardWindowRow0= .. =Row8=, =RowUp=, =RowDown= | the offers |
+| =SteedYardWindowNote= | the outcome |
+| =SteedYardWindowTake=, =SteedYardWindowExit= | |
+
+* The holdings window
+
+=LF_UI_HOLDINGS_WINDOW_NAME= ("HoldingsWindow", window kind =holdings=) toggles with the =holdings= key (KPEnter) and opens with =lf_ui_holdings_window_open()= (=lf.steeds.open_holdings()=).  Two tabs:
+
+- *Steeds*: one row per owned horse and wagon, the active ones marked with =*=: "Shadow, Black horse, following", "Caravan, parked at 207,213", "Sand, Dun horse, stabled in Daggerfall".  The chosen row's needs show below (a horse's stamina, hunger, bond and pace; a wagon's condition, capacity and mending cost).  Ride makes the chosen steed the active one, Park / Follow parks or calls it, Enter steps into the caravan;
+- *Cargo*: each wagon with its load and capacity, then what it carries.
+
+=lf_ui_holdings_window_get_lines()= (=lf.steeds.holdings_lines()=) returns the open tab's rows.
+
+* Keys
+
+| Action | Default | |
+|--------+---------+--|
+| =holdings= | KPEnter | the holdings window |
+| =call-steed= | Pause | the call: parked steeds within 400 units follow again ("You whistle, and your steeds come.") |
+
+Both are rebindable ([[file:../manual/controls.org][manual/controls.org]]).

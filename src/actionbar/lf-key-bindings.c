@@ -105,6 +105,8 @@ static const struct {
 	{ "sense-pulse", "Dungeon sense", "interaction" },
 	{ "follow-road", "Follow the road", "movement" },
 	{ "travel-view", "Travel view", "interface" },
+	{ "holdings", "Holdings", "interface" },
+	{ "call-steed", "Call your steeds", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

@@ -42,6 +42,7 @@
 - [[file:look/00_index.org][look/]]: colour and brightness presets, the grade of the 3D view, the ambient floor (M8)
 - [[file:explore/00_index.org][explore/]]: map pins, the way-out compass, the dungeon sense pulse and the lever echo (M8)
 - [[file:l10n/00_index.org][l10n/]]: localization (M9): the engine's string table, =ui.language=, Daggerfall Unity translation packs, fallback glyphs for the classic fonts
+- [[file:steeds/00_index.org][steeds/]]: owned horses and wagons: following, care, coats, wagon sizes and upkeep, the caravan, the merchant yards, the holdings window (M10)
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port
 - [[file:entity/00_index.org][entity/]]: entities, the player, races, progression and rest, enemies, directional billboards, enemy AI, the entity manager, NPCs and townsfolk (M6)

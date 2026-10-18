@@ -335,7 +335,7 @@ The one map of M10 (=src/map/=, =src/ui/windows/map/=, =src/scripting/lf-script-
 These are never ported, only re-derived from documented behaviour:
 
 - DFO =src/**/mw*.js= and other OpenMW-derived files: GPLv3 and depend on Morrowind data.
-- DFO vendor mods without a real license (README says "permission granted to Mac" or is a placeholder): eye-of-the-beholder, immersive-travel, horse-cart-and-cargo, grimoire-ui, low-poly-trees, weapon-widget and similar.
+- DFO vendor mods without a real license (README says "permission granted to Mac" or is a placeholder): eye-of-the-beholder, immersive-travel, horse-cart-and-cargo, grimoire-ui, low-poly-trees, weapon-widget and similar.  M10's steeds (=src/steeds/=, U10.3) are re-derived from horse-cart-and-cargo's described behaviour (a horse and cart that follow, care, coats, wagons, upkeep, yards): no code, model, texture or text of it is used; horses are drawn from the player's own Daggerfall art (palette recolours at run time), wagons as placeholder boxes.
 - Decompiled DLL ports in DFO (Immersive Travel, Eye of the Beholder).
 
 * Game data

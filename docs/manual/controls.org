@@ -71,8 +71,10 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =achievements= | Semicolon (the achievements window, M8) |
 | =map-pin= | Slash (a map pin where the player stands, or the pin there removed; M8) |
 | =sense-pulse= | Backslash (the dungeon sense, with =explore.sense-pulse=; M8) |
-| =follow-road= | Apostrophe (with =travel.autopilot=: follow the road you stand on the way you face; again stops, and after a stop goes on with the journey; M10) |
-| =travel-view= | CapsLock (with =travel.view=: the lifted travel view; a left click on the ground rides there; M10) |
+| =follow-road= | RightAlt (with =travel.autopilot=: follow the road you stand on the way you face; again stops, and after a stop goes on with the journey; M10) |
+| =travel-view= | KPSubtract (keypad minus; with =travel.view=: the lifted travel view; a left click on the ground rides there; M10) |
+| =holdings= | KPEnter (keypad Enter; the holdings window: your horses, wagons and cargo, with =steeds.enabled=; M10) |
+| =call-steed= | Pause (call your parked steeds within 400 m, with =steeds.enabled=; M10) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |
@@ -80,6 +82,8 @@ Climbing has no key of its own: walk into a wall and keep pushing; a Climbing sk
 | =rest= | R |
 | =transport= | T |
 | =pause= | Escape |
+
+Every letter, digit and function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys are left for later milestones (and keypad plus, =KPAdd=, too).  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
 
 ** Action bars
 

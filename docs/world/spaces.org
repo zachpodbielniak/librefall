@@ -68,6 +68,10 @@ The world does not move the player.  =space-changed= handlers (the session) put 
 - Arrival: the return point (interior), the dungeon entrance (dungeon: =LF_ARRIVAL_DUNGEON_ENTRANCE=), else the location origin.
 - Then the exterior arrival tail below.
 
+** lf_world_enter_custom_interior(key) (M10)
+
+An interior of no location (a wagon's caravan, [[file:../steeds/caravan.org][steeds/caravan.org]]).  =lf_world_set_custom_interior_func(prefix, func)= registers the builder of the keys starting with =prefix= (an =LfWorldCustomInteriorFunc= returning an RMB block, the building record and a name); entering lays the block's building out with the interior builder, lands on its start marker (else its first door face) facing away from the door, and from the exterior keeps the player's own feet as the return point.  The space is =interior= with building type -1, an all-zero building key and a stand-in location (the builder's name, the player's map pixel and its region) so the interior hooks fire as for a building; the space key is ="interior:custom:KEY"=, =lf_world_get_custom_interior()= the key.  The world's save state adds ="custom-interior"=, and a restore calls the builder again (so it must be registered before a load); a missing builder is =LF_ERROR_NOT_FOUND=.  Leaving is =lf_world_exit_interior()= or the interior's door, back to the return point.
+
 ** lf_world_teleport_map_pixel(x, y, arrival)
 
 =StreamingWorld.TeleportToCoordinates=: always a fresh overworld start at the pixel (clamped to the map), leaving any inside space (with its exit hook) and dropping any return point.  Arrivals (=LfArrival=):

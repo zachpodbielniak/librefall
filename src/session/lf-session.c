@@ -1736,6 +1736,9 @@ create_m7(LfSession *self)
 	lf_portal_stone_attach(self);
 	lf_journey_attach(self);
 	lf_carriages_attach(self);
+	/* M10 (U10.3): owned horses and wagons (save section "steeds"),
+	 * the caravan's interior, the merchant yards (steeds.*) */
+	lf_steeds_attach(self);
 }
 
 /*

@@ -370,7 +370,8 @@ lf_transport_allow_dungeon_wagon(
  * @error: return location for a #GError
  *
  * TransferItem's rules for the wagon: no horse or cart, and the load
- * stays within %LF_TRANSPORT_WAGON_KG_LIMIT.
+ * stays within lf_transport_get_wagon_kg_limit() (%LF_TRANSPORT_WAGON_KG_LIMIT
+ * unless the steeds set another).
  *
  * Returns: %TRUE when @item fits; else %LF_ERROR_NOT_ALLOWED
  */
@@ -456,6 +457,146 @@ lf_transport_restore_state(
 	LfTransport  *self,
 	GVariant     *state,
 	GError      **error
+);
+
+/* --- M10 (U10.3): the steeds' rules ---------------------------------- */
+
+/**
+ * LF_TRANSPORT_SPEED_UNIT_RATIO:
+ *
+ * PlayerSpeedChanger's classic-to-engine speed divisor: a riding speed
+ * is (Speed attribute + ride base) / this, in units per second.
+ */
+#define LF_TRANSPORT_SPEED_UNIT_RATIO (39.5f)
+
+/**
+ * LfTransportCheckFunc:
+ * @transport: the #LfTransport
+ * @what: "horse" or "cart" (mounting) or "wagon" (opening the wagon)
+ * @error: return location for the refusal's message
+ * @user_data: the data given to lf_transport_set_check_func()
+ *
+ * Consulted before the classic rules: %LF_HOOK_DECISION_DENY refuses
+ * (with @error set, else "Your WHAT is not here."); for "wagon",
+ * %LF_HOOK_DECISION_ALLOW grants access where the classic rules would
+ * refuse it (a wagon standing beside the player, the caravan's inside);
+ * %LF_HOOK_DECISION_NO_OPINION keeps the classic rules.  Mounting still
+ * needs the horse or cart item.
+ *
+ * Returns: the decision
+ */
+typedef LfHookDecision (*LfTransportCheckFunc) (LfTransport  *transport,
+                                                const gchar  *what,
+                                                GError      **error,
+                                                gpointer      user_data);
+
+/**
+ * lf_transport_get_ride_base:
+ * @self: an #LfTransport
+ * @mode: a mode
+ *
+ * The riding speed base the motor gets for @mode:
+ * %LF_TRANSPORT_HORSE_RIDE_BASE or %LF_TRANSPORT_CART_RIDE_BASE times
+ * the mode's scale (lf_transport_set_ride_scale()).
+ *
+ * Returns: the base, 0 on foot or ship
+ */
+gfloat
+lf_transport_get_ride_base(
+	LfTransport     *self,
+	LfTransportMode  mode
+);
+
+/**
+ * lf_transport_get_ride_speed:
+ * @self: an #LfTransport
+ * @mode: a mode
+ *
+ * The walking pace of @mode for the player's Speed attribute, in units
+ * per second (the run key adds the motor's run bonus on top).  Real-time
+ * travel and the autopilot use it to know how fast the player rides a
+ * horse or cart, steeds' care included.
+ *
+ * Returns: units per second; on foot (or ship) the walking speed
+ */
+gfloat
+lf_transport_get_ride_speed(
+	LfTransport     *self,
+	LfTransportMode  mode
+);
+
+/**
+ * lf_transport_set_ride_scale:
+ * @self: an #LfTransport
+ * @mode: %LF_TRANSPORT_MODE_HORSE or %LF_TRANSPORT_MODE_CART
+ * @scale: the factor, clamped to 0.05 .. 4 (a bad value is 1)
+ *
+ * Scales the riding speed base of @mode (the steeds' care and wagon,
+ * M10 U10.3); a rider of @mode feels it at once.  Not saved: the owner
+ * sets it again after a load.  New transport: 1.
+ */
+void
+lf_transport_set_ride_scale(
+	LfTransport     *self,
+	LfTransportMode  mode,
+	gfloat           scale
+);
+
+/**
+ * lf_transport_get_ride_scale:
+ * @self: an #LfTransport
+ * @mode: a mode
+ *
+ * Returns: the scale of @mode (1 on foot or ship)
+ */
+gfloat
+lf_transport_get_ride_scale(
+	LfTransport     *self,
+	LfTransportMode  mode
+);
+
+/**
+ * lf_transport_set_wagon_kg_limit:
+ * @self: an #LfTransport
+ * @kg: what the wagon carries (a bad value is
+ *   %LF_TRANSPORT_WAGON_KG_LIMIT)
+ *
+ * The wagon's weight limit (the steeds' wagon sizes).  Items already in
+ * the wagon stay when the limit falls; only new ones are refused.  Not
+ * saved.
+ */
+void
+lf_transport_set_wagon_kg_limit(
+	LfTransport *self,
+	gdouble      kg
+);
+
+/**
+ * lf_transport_get_wagon_kg_limit:
+ * @self: an #LfTransport
+ *
+ * Returns: the wagon's weight limit in kilograms
+ */
+gdouble
+lf_transport_get_wagon_kg_limit(LfTransport *self);
+
+/**
+ * lf_transport_set_check_func:
+ * @self: an #LfTransport
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): the check,
+ *   %NULL for none
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data when replaced or disposed
+ *
+ * Installs the check consulted before mounting and opening the wagon
+ * (#LfTransportCheckFunc).  One check at a time; the steeds install it.
+ */
+void
+lf_transport_set_check_func(
+	LfTransport          *self,
+	LfTransportCheckFunc  func,
+	gpointer              user_data,
+	GDestroyNotify        destroy
 );
 
 G_END_DECLS

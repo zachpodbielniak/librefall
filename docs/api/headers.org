@@ -687,6 +687,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
 | =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
 | =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
+| =steeds/lf-steeds.h= | [[file:../steeds/steeds.org][steeds/steeds.org]] |
+| =ui/windows/steeds/lf-ui-steeds.h= | [[file:../steeds/windows.org][steeds/windows.org]] |
 
 * =src/l10n/=
 

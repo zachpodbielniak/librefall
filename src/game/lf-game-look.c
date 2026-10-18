@@ -146,6 +146,11 @@ lf_game_input_look(
 		lf_ui_windows_handle_action(game->ui, "map-pin");
 	if (lf_input_was_pressed(game->input, "sense-pulse"))
 		lf_ui_windows_handle_action(game->ui, "sense-pulse");
+	/* M10 (U10.3): the holdings window and the call */
+	if (lf_input_was_pressed(game->input, "holdings"))
+		lf_ui_windows_handle_action(game->ui, "holdings");
+	if (lf_input_was_pressed(game->input, "call-steed"))
+		lf_ui_windows_handle_action(game->ui, "call-steed");
 }
 
 /* the colour of a mark's kind */
