@@ -19,6 +19,7 @@
  */
 
 #include "librefall.h"
+#include "world/lf-scene-private.h"
 
 #include <string.h>
 
@@ -121,6 +122,65 @@ lf_animal_sounds_new(guint64 seed)
 	return self;
 }
 
+/*
+ * The animals of a scene (U14.10): the flats of archive 201 with a call,
+ * found once per scene content (a scene holds up to 10^5 flats, and the
+ * tick runs sixteen times a second), kept on the scene itself as object
+ * data: x, y, z (scene space) and the clip, four floats each.  Any change
+ * of the scene's flats (lf_scene_get_content_serial()) finds them again.
+ */
+#define ANIMAL_CACHE_KEY "lf-animal-sounds-cache"
+
+typedef struct {
+	guint   serial;
+	guint   flats;
+	GArray *animals;   /* gfloat, four per animal */
+} AnimalCache;
+
+static void
+animal_cache_free(gpointer data)
+{
+	AnimalCache *cache;
+
+	cache = (AnimalCache *)data;
+	g_array_unref(cache->animals);
+	g_free(cache);
+}
+
+/* the scene's animals, rebuilt when its flats changed */
+static const GArray *
+scene_animals(LfScene *scene)
+{
+	AnimalCache *cache;
+	guint i;
+
+	cache = (AnimalCache *)g_object_get_data(G_OBJECT(scene), ANIMAL_CACHE_KEY);
+	if (cache != NULL && cache->serial == lf_scene_get_content_serial(scene) &&
+	    cache->flats == lf_scene_get_flat_count(scene))
+		return cache->animals;
+	if (cache == NULL) {
+		cache = g_new0(AnimalCache, 1);
+		cache->animals = g_array_new(FALSE, FALSE, sizeof(gfloat));
+		g_object_set_data_full(G_OBJECT(scene), ANIMAL_CACHE_KEY, cache, animal_cache_free);
+	}
+	g_array_set_size(cache->animals, 0);
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		guint archive;
+		guint record;
+		gfloat at[4];
+		gint clip;
+
+		if (!lf_scene_get_flat(scene, i, &archive, &record, at) ||
+		    archive != LF_ANIMAL_SOUNDS_ARCHIVE || (clip = lf_animal_sound_for_record(record)) < 0)
+			continue;
+		at[3] = (gfloat)clip;
+		g_array_append_vals(cache->animals, at, 4);
+	}
+	cache->serial = lf_scene_get_content_serial(scene);
+	cache->flats = lf_scene_get_flat_count(scene);
+	return cache->animals;
+}
+
 /* the animals of one scene whose positions are @origin + the flat's */
 static void
 collect_scene(
@@ -129,20 +189,17 @@ collect_scene(
 	const gfloat *feet,
 	GArray       *out
 ){
+	const GArray *animals;
 	guint i;
 
-	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
-		guint archive;
-		guint record;
+	animals = scene_animals(scene);
+	for (i = 0; i + 3 < animals->len; i += 4) {
 		gfloat at[4];
 		gfloat dx;
 		gfloat dy;
 		gfloat dz;
-		gint clip;
 
-		if (!lf_scene_get_flat(scene, i, &archive, &record, at) ||
-		    archive != LF_ANIMAL_SOUNDS_ARCHIVE || (clip = lf_animal_sound_for_record(record)) < 0)
-			continue;
+		memcpy(at, &g_array_index(animals, gfloat, i), sizeof(at));
 		at[0] += origin[0];
 		at[1] += origin[1];
 		at[2] += origin[2];
@@ -151,7 +208,6 @@ collect_scene(
 		dz = at[2] - feet[2];
 		if (dx * dx + dy * dy + dz * dz > LF_ANIMAL_SOUNDS_MAX_DISTANCE * LF_ANIMAL_SOUNDS_MAX_DISTANCE)
 			continue;
-		at[3] = (gfloat)clip;
 		g_array_append_vals(out, at, 4);
 	}
 }

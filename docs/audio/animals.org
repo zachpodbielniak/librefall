@@ -21,7 +21,7 @@ Horses, cows, pigs, cats and dogs in towns and dungeons call now and then while 
 | 9, 10 | dog (100) |
 | 2 (camel), 11 (seagull), others | none |
 
-Every classic update (=LF_ANIMAL_SOUNDS_TICK=, 1/16 s) each animal flat with a call within =LF_ANIMAL_SOUNDS_MAX_DISTANCE= (768 classic units, 19.2 m) of the player rolls the classic random number (0 .. 32767); a roll of 100 or less plays its call at the flat (=lf_session_play_sound()=): about one call in twenty seconds per animal.  The flats are those of the active dungeon or interior, or of every loaded exterior pixel (their scene's origin added).
+Every classic update (=LF_ANIMAL_SOUNDS_TICK=, 1/16 s) each animal flat with a call within =LF_ANIMAL_SOUNDS_MAX_DISTANCE= (768 classic units, 19.2 m) of the player rolls the classic random number (0 .. 32767); a roll of 100 or less plays its call at the flat (=lf_session_play_sound()=): about one call in twenty seconds per animal.  The flats are those of the active dungeon or interior, or of every loaded exterior pixel (their scene's origin added).  Since U14.10 a scene's animals are found once per scene content (the flats of archive 201 with a call, kept as object data on the scene and found again when =lf_scene_get_content_serial()= changes): a view distance of 4 loads over 10^5 flats, and walking all of them sixteen times a second took 5 ms of every frame.
 
 Deviation: DFU rolls with the classic random stream the whole game shares.  =LfAnimalSounds= has its own =LfRandom= seeded from the session's seed, so the animals change no other random stream (shop stock, loot, enemies stay as they were).  The calls count as ambient sounds (=lf_ambience_clip_is_ambient()=), so tests that count sounds skip them as they skip =LfAmbience='s.
 

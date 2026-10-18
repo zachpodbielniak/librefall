@@ -139,7 +139,11 @@ lf_air_settings_for(
 		out->density = 0.0012f + 0.0048f * low;
 		out->anisotropy = 0.8f;
 		out->intensity = 1.0f + 1.5f * low;
-		out->steps = 12;
+		/* high sun: a thin haze lit everywhere, in closed form (no march,
+		 * no shadow lookups: the shafts of a thin haze do not show, and the
+		 * march cost 4 ms of the city's frame); the low sun's thicker haze
+		 * marches the sun's shadow cascades for its shafts */
+		out->steps = low > 0.0f ? 12 : 0;
 		out->distance = 160.0f;
 		out->tint[1] = 1.0f - 0.12f * low;
 		out->tint[2] = 1.0f - 0.3f * low;

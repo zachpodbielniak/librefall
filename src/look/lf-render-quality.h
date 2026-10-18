@@ -137,7 +137,8 @@ lf_shadow_settings_for_quality(
  * @density: scattering per metre
  * @anisotropy: the phase function's g
  * @intensity: multiplier of the scattered light
- * @steps: march steps
+ * @steps: march steps, 0 for the closed form of a thin haze (no march, no
+ *   shafts: outside while the sun is high)
  * @distance: march distance (metres)
  * @tint: (array fixed-size=3): the air's colour, 0 .. 1
  *
