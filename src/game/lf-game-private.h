@@ -534,6 +534,16 @@ lf_game_draw_ui_travel(
 	gint    height
 );
 
+/*
+ * M13 (U13.6), lf-game-living.c: the bodies of the parties near the
+ * player (in the actors' pass) and the caravans' trade window.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_living(
+	LfGame       *game,
+	const gfloat *eye
+);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

@@ -1437,6 +1437,36 @@ Every function except =fly_path= and =fly_reach= asks the space's navigator (=lf
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
 
+** lf.living (=src/scripting/lf-script-api-living.c=, M13 U13.6; [[file:../living/00_index.org][living/]])
+
+Day plans, parties on the roads and raids.  Functions that act return =true= (or an id) or the refusal as a string; party ids are integers.  Roles, activities, kinds and outcomes are the enums' nicks ([[file:../living/day-plans.org][living/day-plans.org]], [[file:../living/roads.org][living/roads.org]]).
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled([feature])= | boolean | ="schedules"=, ="travellers"=, ="caravans"=, ="raids"= (the =living.*= options); none: any of them; another name raises |
+| =activity(role, hour [, seed [, open, close]])= | activity nick | =lf_day_plan_get_activity()=; without hours a keeper works 8 .. 18; an unknown role raises |
+| =presence(activity, role, building_type)= | ="away"=, ="present"=, ="asleep"= | |
+| =street_share(hour)= | number | the share of walkers out, 0 .. 1 |
+| =patrons(hour, seed)= | integer | a tavern's extra patrons |
+| =towns()= | integer | the towns parties travel between |
+| =add_town(name, x, y [, type])= | =true= | a town (=LfLocationType= nick, default =town-city=); the first call replaces the map's towns; off the map raises |
+| =count([kind])=, =groups([kind])= | integer; ids, comma separated | the parties on the roads |
+| =group(id)= | ="kind,state,origin,destination,x,y,members,guards,gold,near"= or =nil= | =near= or =far= last |
+| =travelled(id)=, =length(id)= | number or =nil= | metres along the route, the route's metres |
+| =bodies(id)= | integer | bodies standing near the player (0 far) |
+| =body(id, i)= | ="x,y,z"= or =nil= | body =i= (0-based; the caravan's horse last) in engine coordinates |
+| =spawn(kind, from, to)= | id or why not | =lf_living_spawn()=; raiders are announced |
+| =remove(id)= | boolean | |
+| =advance(hours)= | =true= | the abstract simulation (0 .. a year) |
+| =update()= | integer | near and far now; the parties near |
+| =attack(id)= | =true= or why not | bandits beset the party (=caravan-attacked= may call it off) |
+| =trade(id [, goods])= | =true= or why not | a caravan's shop readied and =LfLiving::trade-requested= emitted: the windowed game opens the merchant's services, or with =goods= true the trade window buying the wagon's goods |
+| =raid([town])= | id or why not | raiders sent to the town, or one near the player |
+| =defend(id, strength)= | boolean | defenders added to a pending raid's town |
+| =outcome(id)= | ="pending"=, ="repelled"=, ="plundered"= or =nil= | |
+| =plundered(town)= | boolean | while the plunder lasts |
+| =next_raid()= | number | world second of the next scheduled raid, 0 before one is drawn |
+
 * Hook handlers
 
 =lf.on(hook, "function_name", priority)= connects a C handler to the bus that calls the named script function each time the hook fires.  Functions are referenced by name because no libregnum bridge can carry a script function object into C; the name is resolved at call time, so the function may be defined after =lf.on()=.

@@ -266,6 +266,18 @@ G_BEGIN_DECLS
  * @LF_HOOK_INVESTMENT_EVENT: something happened to an investment:
  *   interest, a venture's return or loss, coupons, a default
  *   (broadcast; M13 U13.5, docs/economy/investments.org)
+ * @LF_HOOK_LIVING_ACTIVITY: a townsperson's activity of the hour under
+ *   `living.schedules` (transform; U13.6, docs/living/day-plans.org)
+ * @LF_HOOK_LIVING_GROUP_SPAWNED: a party took to the roads (broadcast;
+ *   U13.6, docs/living/roads.org)
+ * @LF_HOOK_CARAVAN_ATTACKED: bandits are about to beset a caravan or
+ *   travellers (consumable: consuming calls it off; U13.6)
+ * @LF_HOOK_RAID_ANNOUNCED: a raiding party set out for a town
+ *   (broadcast; U13.6)
+ * @LF_HOOK_RAID_DEFEND: a raid reached its town: the defenders'
+ *   strength (transform; U13.6, the town watch's seam)
+ * @LF_HOOK_RAID_ENDED: a raid was repelled or plundered its town
+ *   (broadcast; U13.6)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -422,6 +434,13 @@ typedef enum {
 	/* M10 (U10.2) */
 	LF_HOOK_TRAVEL_STARTED,
 	LF_HOOK_TRAVEL_STOPPED,
+	/* M13 (U13.6) */
+	LF_HOOK_LIVING_ACTIVITY,
+	LF_HOOK_LIVING_GROUP_SPAWNED,
+	LF_HOOK_CARAVAN_ATTACKED,
+	LF_HOOK_RAID_ANNOUNCED,
+	LF_HOOK_RAID_DEFEND,
+	LF_HOOK_RAID_ENDED,
 
 	/* M11 (U11.1): gear tiers */
 	LF_HOOK_LOOT_GENERATED,

@@ -325,3 +325,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =estate.enabled= | boolean | =false= |  | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
 | =business.enabled= | boolean | =false= |  | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
 | =invest.enabled= | boolean | =false= |  | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
+| =living.schedules= | boolean | =false= |  | Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty (M13) |
+| =living.travellers= | boolean | =false= |  | Travellers walk the roads between towns, seen near you and simulated far away (M13) |
+| =living.caravans= | boolean | =false= |  | Guarded merchant caravans travel the roads; trade with their people, defend them from bandits (M13) |
+| =living.raids= | boolean | =false= |  | Now and then a raiding party marches on a town near you along the roads, announced when it sets out (M13) |
+| =living.max-groups= | integer | =12= | 0 .. 64 | The most traveller parties and caravans on the roads at once (raids not counted) |
+| =living.near-distance= | integer | =1= | 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
+| =living.bandit-chance= | integer | =10= | 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
+| =living.raid-interval= | integer | =14= | 1 .. 365 | Days between raids on the towns near you, on average |

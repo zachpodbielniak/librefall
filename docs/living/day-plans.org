@@ -1,0 +1,87 @@
+#+title: Day plans and sleep
+#+description: What townspeople do at each hour: roles, tempers, activities and where that puts them, the beds, tavern patrons and the walkers in the streets (living.schedules, M13 U13.6)
+#+authors: Zach Podbielniak
+#+categories: librefall living m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =living.schedules= on (off by default) the people of a town follow day plans.  The plans are pure laws (=src/living/lf-day-plan.h=): a person's *role*, their *temper* (from a seed: their load id) and the *hour* give their *activity*, and the activity with the building they were placed in gives their *presence* there.  Nothing about the plans is saved: they are derived again every time a space is entered, so a save never holds a schedule.
+
+The shape follows Daggerfall Online's living day (=systems/livingWorld/dayPlan.js=, MIT License, Copyright (c) 2026 Lattymoy): the job sets the day, the temper sets the rest.  The hours and shares are ours and much simpler; DFO's walking residents with routes through the town are not ported.
+
+* Roles
+
+=lf_day_plan_role_for()= reads the person's default service (=LfNpcService=) and the building's type:
+
+| Role (nick) | Who |
+|-------------+-----|
+| =shopkeeper= | merchant and bank services |
+| =innkeeper= | the tavern service |
+| =guild-member= | guild services outside temples |
+| =priest= | guild services in a temple, or anyone else in a temple |
+| =noble= | people of a palace |
+| =watch= | the town watch (for scripts and the town watch unit; the city guards are spawned for crimes, not placed) |
+| =commoner= | everyone else |
+
+* Tempers
+
+Each person's seed is mixed (a 32-bit finaliser) so neighbouring load ids differ:
+
+- Wake hour =lf_day_plan_get_wake_hour()=: 5, 6 or 7 (innkeepers 9, nobles 8).
+- Bed hour =lf_day_plan_get_bed_hour()=: 21, 22 or 23 (innkeepers 2, past midnight).
+- =lf_day_plan_goes_to_tavern()=: two in five spend their evenings in a tavern.
+- Two commoners in three run errands by day; the rest keep the house.
+- The watch keeps one of three eight-hour shifts (06, 14 or 22) and sleeps the eight hours after it.
+
+* Activities
+
+=lf_day_plan_get_activity(role, hour, open_hour, close_hour, seed)=, in order:
+
+1. Shopkeepers, guild members and innkeepers *work* while their building is open (=open_hour= <= hour < =close_hour=; =open_hour= -1 means 8 .. 18, or always for an innkeeper; =open_hour= = =close_hour= means closed today), whatever their temper, so an open shop always has its keeper: the plan never contradicts Daggerfall's opening hours.
+2. Outside their waking hours everyone *sleeps*.
+3. Innkeepers work; priests keep the *temple* 6 .. 20; nobles are *home* (at court); the watch is on *patrol* in its shift, else home; commoners are on an *errand* 8 .. 17 (two in three).
+4. From 18 to bed a tavern-goer is at the *tavern* (not priests); everyone else is *home*.
+
+* Presence in a building
+
+=lf_day_plan_get_presence(activity, role, building_type)=:
+
+| Activity | Present when | Else |
+|----------+--------------+------|
+| =work= | always (it is their building) | |
+| =sleep= | a residence (houses, the house for sale, the palace), or the innkeeper in a tavern: *asleep* | away |
+| =home= | a residence or a tavern | away (a shop is nobody's home) |
+| =temple= | a temple | away |
+| =tavern= | a tavern | away |
+| =errand=, =patrol= | never | away |
+
+The people of the town (=LfNpcManager=, =place_interior=) then apply it, the session's clock giving the hour and the classic opening rule (=lf_npc_people_hidden()=: the building's hours, guild hall access, the thieves' house) giving whether the doors are open:
+
+- *Away*: the person is not placed and their billboard is hidden (as Daggerfall hides the people of a closed shop).
+- *Present*: as Daggerfall places them.  In an open shop everyone awake stays (an errand there is shopping there), so the classic customers of a shop are kept.
+- *Asleep*: the person is placed, their service becomes =none=, their billboard is hidden (lying down) and they are moved onto the interior's beds (ARCH3D models 41000 .. 41002, found in the building's RMB model records with =lf_living_collect_beds()=, one sleeper per bed in record order; the rest sleep where they stand).  Clicking a sleeper (grab or talk) answers "/name/ is asleep." and consumes =npc-clicked=; the steal mode goes on as usual (a sleeper can be robbed).
+
+With =living.schedules= off the classic rule alone applies and no hook is emitted.
+
+* Taverns
+
+A tavern gets =lf_day_plan_tavern_patrons(hour, building key)= extra patrons when entered: three to six from 18 to 23, one or two at midday, at most one in the morning, one from midnight to 2, none from 2 to 6 (=LF_DAY_PLAN_MAX_PATRONS= is 6).  Each looks like one of the tavern's own people and stands 1.2 .. 2.6 m from one of them on open floor: a ray down finds the floor level with theirs (within 0.3 m) and a ray across finds no wall, counter or table between.  They are static people with the talk service, a new billboard in the interior's scene, and load ids scoped like the building's people (positions from =0x8000=), so killing one is remembered like any other.
+
+* The streets
+
+=lf_living_street_allowance()= sets how many townsfolk the population pass lets out: classically all by day and none at night; with schedules the hour's share (=lf_day_plan_street_share()=) of the town's maximum, rounded up: none from 0 to 4, 5 % at 5, 20 % at 6, 50 % at 7, 80 % at 8, everyone 9 .. 17, then 70, 50, 30, 15 and 5 % from 18 to 22 as the taverns fill.  Walkers beyond the allowance are recycled as the classic night recycles them (out of sight).
+
+* The hook
+
+=living-activity= (transform) is emitted for every placed person under =living.schedules=, with the fields =role=, =activity= (nicks), =hour=, =building-type=, =open= (boolean) and =name=; the subject is the =LfNpc=.  A handler that sets =activity= to another nick changes what the person does this visit (a mod's own schedules, festivals, curfews).  When a handler changes the activity, the open-shop rule above does not override it.
+
+* Script functions
+
+=lf.living.activity(role, hour [, seed [, open, close]])=, =lf.living.presence(activity, role, building_type)=, =lf.living.street_share(hour)=, =lf.living.patrons(hour, seed)=, =lf.living.enabled("schedules")= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+=tests/test-living.c=: =/living/day-plan= (roles, the keeper's hours, the open shop at dawn, the innkeeper round the clock, priests, nobles, 300 tempers, the watch's eight hours, presence, the street share, patrons, beds), =/living/schedules/store= (open and closed, a mod's activity, classic off), =/living/schedules/sleep= (a house at 2: both asleep with service none and hidden billboards, one on the bed, the click answered; by day nobody asleep; classic off hides them), =/living/schedules/tavern= (more people at 20 than at 4, the patrons' load ids unique), =/living/schedules/streets= (the allowance by the hour, on and off).

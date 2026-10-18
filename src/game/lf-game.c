@@ -928,6 +928,8 @@ lf_world_state_draw(LrgGameState *state)
 		if (lf_session_get_npcs(self->game->session) != NULL)
 			lf_npc_manager_draw(lf_session_get_npcs(self->game->session),
 			                    lf_session_get_assets(self->game->session), eye);
+		/* M13 (U13.6): the parties on the roads near the player */
+		lf_game_draw_world_living(self->game, eye);
 		/* M5: missiles, trails, impacts (U5.3) */
 		if (lf_session_get_spell_cast(self->game->session) != NULL)
 			lf_spell_cast_draw(lf_session_get_spell_cast(self->game->session),

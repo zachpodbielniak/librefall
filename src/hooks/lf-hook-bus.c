@@ -57,6 +57,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_QUEST_HERALD:
 	/* M11 (U11.3): an item's use a mod takes over */
 	case LF_HOOK_ITEM_USED:
+	case LF_HOOK_CARAVAN_ATTACKED:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -96,6 +97,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M13 (U13.5): a property's value, a business's customers */
 	case LF_HOOK_ESTATE_PRICE:
 	case LF_HOOK_BUSINESS_DEMAND:
+	case LF_HOOK_LIVING_ACTIVITY:
+	case LF_HOOK_RAID_DEFEND:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -208,6 +211,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ESTATE_EVENT:
 	case LF_HOOK_BUSINESS_EVENT:
 	case LF_HOOK_INVESTMENT_EVENT:
+	case LF_HOOK_LIVING_GROUP_SPAWNED:
+	case LF_HOOK_RAID_ANNOUNCED:
+	case LF_HOOK_RAID_ENDED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

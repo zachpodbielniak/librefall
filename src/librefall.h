@@ -589,6 +589,10 @@
 #include "estate/lf-investments.h"
 #include "ui/windows/estate/lf-ui-estate.h"
 
+/* M13 (U13.6): the living world */
+#include "living/lf-day-plan.h"
+#include "living/lf-living.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

@@ -727,6 +727,24 @@ invest:
   # Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13)
   enabled: false
 
+living:
+  # Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty (M13)
+  schedules: false
+  # Travellers walk the roads between towns, seen near you and simulated far away (M13)
+  travellers: false
+  # Guarded merchant caravans travel the roads; trade with their people, defend them from bandits (M13)
+  caravans: false
+  # Now and then a raiding party marches on a town near you along the roads, announced when it sets out (M13)
+  raids: false
+  # The most traveller parties and caravans on the roads at once (raids not counted) [0 .. 64]
+  max-groups: 12
+  # Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated [0 .. 4]
+  near-distance: 1
+  # Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) [0 .. 100]
+  bandit-chance: 10
+  # Days between raids on the towns near you, on average [1 .. 365]
+  raid-interval: 14
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
