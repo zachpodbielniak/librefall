@@ -130,10 +130,16 @@ G_BEGIN_DECLS
  *   "character")
  * @LF_WORLD_ACTION_TRAVEL: set out on a fast journey to the map pixel
  *   @target (lf_world_travel_target()), @text the destination's name,
- *   @number the journey's game minutes: the realm's time never skips,
- *   the player waits in real time instead (nick "travel")
+ *   @number the minutes the client planned and the travel options
+ *   (lf_world_travel_number()): the server plans, prices and decides
+ *   the journey; the realm's time never skips, the player waits in real
+ *   time instead (nick "travel")
  * @LF_WORLD_ACTION_STOP_TRAVEL: give up the journey being waited for
  *   (nick "stop-travel")
+ * @LF_WORLD_ACTION_PICK: pick the lock of the door @target with the
+ *   classic interior rule (nick "pick")
+ * @LF_WORLD_ACTION_BASH: bash the door @target with the classic rule
+ *   (nick "bash")
  * @LF_WORLD_ACTION_HEAL: cast the realm's heal spell on the player @text
  *   (an account; the caster's own for itself), paid in the caster's
  *   spell points (nick "heal"; M17 U17.3)
@@ -163,6 +169,8 @@ typedef enum {
 	LF_WORLD_ACTION_CHARACTER,
 	LF_WORLD_ACTION_TRAVEL,
 	LF_WORLD_ACTION_STOP_TRAVEL,
+	LF_WORLD_ACTION_PICK,
+	LF_WORLD_ACTION_BASH,
 	/* U17.3: server bots */
 	LF_WORLD_ACTION_HEAL,
 	LF_WORLD_ACTION_TAUNT,
@@ -275,16 +283,68 @@ GType lf_world_cloud_op_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_WORLD_CLOUD_OP (lf_world_cloud_op_get_type())
 
 /**
- * LF_WORLD_CLOUD_LIMIT:
- * The largest compressed save a cloud message carries, in bytes.
+ * LF_WORLD_CLOUD_CHUNK:
+ * The most compressed bytes one cloud message carries: a save travels in
+ * as many chunks as it needs.
  */
-#define LF_WORLD_CLOUD_LIMIT (900u * 1024u)
+#define LF_WORLD_CLOUD_CHUNK (512u * 1024u)
+
+/**
+ * LF_WORLD_CLOUD_LIMIT:
+ * The largest compressed cloud save, in bytes (all its chunks).
+ */
+#define LF_WORLD_CLOUD_LIMIT (16u * 1024u * 1024u)
+
+/**
+ * LF_WORLD_CLOUD_CHUNKS:
+ * The most chunks one cloud save travels in.
+ */
+#define LF_WORLD_CLOUD_CHUNKS (LF_WORLD_CLOUD_LIMIT / LF_WORLD_CLOUD_CHUNK)
 
 /**
  * LF_WORLD_CLOUD_RAW_LIMIT:
  * The largest save file (uncompressed) a cloud save may hold, in bytes.
  */
-#define LF_WORLD_CLOUD_RAW_LIMIT (32u * 1024u * 1024u)
+#define LF_WORLD_CLOUD_RAW_LIMIT (128u * 1024u * 1024u)
+
+/**
+ * LF_WORLD_SKILLS:
+ * The skills a realm character holds (#LfSkill, %LF_SKILL_COUNT).
+ */
+#define LF_WORLD_SKILLS (35)
+
+/**
+ * LF_WORLD_WEATHER_SLOTS:
+ * The climate weathers of one realm day (#LfWeatherClimate slots).
+ */
+#define LF_WORLD_WEATHER_SLOTS (6)
+
+/**
+ * LF_WORLD_TRAVEL_CAUTIOUS:
+ * Travel request flag (bits 0 .. 7 of its number): travel cautiously.
+ */
+#define LF_WORLD_TRAVEL_CAUTIOUS (1u << 0)
+
+/**
+ * LF_WORLD_TRAVEL_INN:
+ * Travel request flag: sleep at inns.
+ */
+#define LF_WORLD_TRAVEL_INN (1u << 1)
+
+/**
+ * LF_WORLD_TRAVEL_SHIP:
+ * Travel request flag: take a ship where the way crosses the sea.
+ */
+#define LF_WORLD_TRAVEL_SHIP (1u << 2)
+
+/**
+ * lf_world_travel_number:
+ * @minutes: the game minutes the client planned
+ * @flags: %LF_WORLD_TRAVEL_CAUTIOUS, %LF_WORLD_TRAVEL_INN,
+ *   %LF_WORLD_TRAVEL_SHIP
+ * Returns: the number of a travel request (minutes in bits 8 .. 31)
+ */
+#define lf_world_travel_number(minutes, flags) ((((guint32)(minutes)) << 8) | ((guint32)(flags) & 0xffu))
 
 /**
  * LF_WORLD_CLOUD_SLOTS:
@@ -520,7 +580,8 @@ lf_online_world_get_mailbox(LfOnlineWorld *self);
  * @self: an #LfOnlineWorld
  * @container: (out) (optional): the container they belong to
  * Returns: (transfer full) (nullable): the last contents message
- *   ("(tua(tsyu))")
+ *   ("(tua(tsyuay))": container, gold, the items with their realm id,
+ *   name, tier, value and state)
  */
 GVariant *
 lf_online_world_get_contents(
@@ -583,6 +644,21 @@ lf_online_world_cloud(
 	const gchar     *slot,
 	GBytes          *data,
 	GError         **error
+);
+
+/**
+ * lf_online_world_get_weather:
+ * @self: an #LfOnlineWorld
+ * @day: (out) (optional): the realm day the weathers belong to
+ * @slots: (out caller-allocates) (array fixed-size=6) (optional): the
+ *   six #LfWeatherType values of the day's climate slots
+ * Returns: whether the realm told the weather yet
+ */
+gboolean
+lf_online_world_get_weather(
+	LfOnlineWorld *self,
+	gint64        *day,
+	guint8        *slots
 );
 
 /**
@@ -667,6 +743,19 @@ lf_world_cloud_decompress(
  * @saved: when it was stored (Unix seconds)
  * @data: the save file (decompressed)
  * The realm sent a cloud save.
+ */
+
+/**
+ * LfOnlineWorld::journey:
+ * @world: the #LfOnlineWorld
+ * @planned: the travel target asked for
+ * @arrival: the travel target the journey ends at (another one when it
+ *   was interrupted)
+ * @name: the destination's name
+ * @minutes: the game minutes the journey took
+ * @gold: the gold the realm charged for it
+ * @interrupted: whether an ambush stopped it on the way
+ * The realm's wait is over and it decided the journey: the game runs it.
  */
 
 /**

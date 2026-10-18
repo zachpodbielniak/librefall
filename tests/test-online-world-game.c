@@ -13,7 +13,9 @@
  *   - the session source reads a headless session's space as a plan the
  *     server accepts; exteriors are empty; bad keys refused;
  *   - the realm clock becomes the session's world time; the day's
- *     climate weathers are the realm's roll (its name and the day);
+ *     climate weathers are the realm's (rolled on the server);
+ *   - the realm's chest is a remote pile in the loot window: taking is a
+ *     request, the grant brings the item, the save never holds it;
  *   - in the server-run room the session defers: its own enemies leave,
  *     a puppet stands where the server's foe is, the player's blow on it
  *     is cancelled locally and lands on the server's foe;
@@ -476,8 +478,10 @@ test_defer(
 		if (LF_IS_ENEMY(entity))
 			g_assert_true(LF_ENEMY(entity) == puppet);
 	}
-	/* the session's own containers left */
-	g_assert_cmpuint(lf_loot_system_get_count(lf_session_get_loot(f->session)), ==, 0);
+	/* the session's own containers left: only the realm's (remote) remain */
+	for (i = 0; i < lf_loot_system_get_count(lf_session_get_loot(f->session)); i++)
+		g_assert_true(lf_container_get_remote(
+			lf_loot_system_get_container(lf_session_get_loot(f->session), i)));
 }
 
 static gboolean
@@ -550,7 +554,7 @@ test_loot_rest_import(
 		contents = lf_online_world_get_contents(world, NULL);
 		items = g_variant_get_child_value(contents, 2);
 		g_assert_cmpuint(g_variant_n_children(items), ==, 1);
-		g_variant_get_child(items, 0, "(tsyu)", &id, NULL, NULL, NULL);
+		g_variant_get_child(items, 0, "(tsyu@ay)", &id, NULL, NULL, NULL, NULL);
 		before_count = lf_item_collection_get_count(
 			lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session))));
 		command = g_strdup_printf("/take %" G_GUINT64_FORMAT, id);
@@ -795,6 +799,12 @@ in_room(Fx *f)
 	return g_strcmp0(lf_online_client_get_room(f->client), f->room) == 0;
 }
 
+static gboolean
+rich(Fx *f)
+{
+	return lf_entity_get_gold(LF_ENTITY(lf_session_get_player(f->session))) >= 200;
+}
+
 /*
  * Online, a fast journey waits for the realm: the session's own trip is
  * denied, the server's wait passes in real time, then the journey runs
@@ -829,6 +839,12 @@ test_travel(
 	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
 	g_assert_cmpint(x, ==, LF_TS_DUNGEON_X);
 
+	/* the realm plans with the server's map and charges the realm's gold */
+	lf_server_world_set_maps(lf_server_get_world(f->server),
+	                         lf_world_get_maps(lf_session_get_world(f->session)));
+	g_assert_true(lf_server_world_give_gold(lf_server_get_world(f->server), "brienne", 100, "test"));
+	g_assert_true(run_until(f, rich));
+
 	/* the realm's clock is the session's */
 	clock = lf_session_get_world_time(f->session);
 	run_for(f, 0.2);
@@ -854,9 +870,29 @@ test_travel(
 	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
 	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
 	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
-	/* the inn was paid by the player's own gold */
+	/* the realm's price (its own plan: the same 104 minutes, the inn) was
+	 * charged to the realm character with a receipt, and paid here too */
+	g_assert_cmpint(plan.total_cost, >, 0);
 	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(lf_session_get_player(f->session))), ==,
-	                100 - plan.total_cost);
+	                200 - plan.total_cost);
+	{
+		g_autoptr(GVariant) character = NULL;
+		g_autoptr(GVariant) receipts = NULL;
+		g_autoptr(GVariant) receipt = NULL;
+		g_autofree gchar *kind = NULL;
+		g_autofree gchar *minutes = NULL;
+		guint32 gold;
+
+		character = lf_server_world_get_character(lf_server_get_world(f->server), "brienne");
+		g_assert_true(g_variant_lookup(character, "gold", "u", &gold));
+		g_assert_cmpuint(gold, ==, 100 - (guint)plan.total_cost);
+		receipts = lf_online_world_get_receipts(lf_online_world_get_for_client(f->client));
+		receipt = g_variant_get_child_value(receipts, g_variant_n_children(receipts) - 1);
+		g_variant_get_child(receipt, 0, "s", &kind);
+		g_assert_cmpstr(kind, ==, "travel");
+		minutes = lf_world_receipt_get_field(receipt, "minutes");
+		g_assert_cmpstr(minutes, ==, "104");
+	}
 
 	/* the trip's hours did not pass: the session follows the realm's clock */
 	run_for(f, 0.1);
@@ -981,18 +1017,20 @@ test_cloud(
 }
 
 
-/* the realm's weather: rolled from the realm's name and the day */
+/* the realm's weather: the server's roll lands in the session's weather */
+static gboolean
+weather_told(Fx *f)
+{
+	return lf_online_world_get_weather(lf_online_world_get_for_client(f->client), NULL, NULL);
+}
+
 static void
 test_weather(
 	Fx            *f,
 	gconstpointer  data
 ){
-	g_autoptr(LfRandom) random = NULL;
-	LfWeatherType rolled[6];
+	guint8 server[LF_WORLD_WEATHER_SLOTS];
 	LfWeather *weather;
-	LfWorldTime *clock;
-	const gchar *realm;
-	guint64 seed;
 	guint i;
 
 	(void)data;
@@ -1002,36 +1040,92 @@ test_weather(
 	}
 	weather = lf_session_get_weather(f->session);
 	g_assert_nonnull(weather);
-	for (i = 0; i < 6; i++)
-		lf_weather_set_climate_weather(weather, (LfWeatherClimate)i, LF_WEATHER_TYPE_SNOW);
 	g_assert_true(run_until(f, online));
+	g_assert_true(run_until(f, weather_told));
 	run_for(f, 0.1);
-	for (i = 0; i < 6; i++)
-		rolled[i] = lf_weather_get_climate_weather(weather, (LfWeatherClimate)i);
+	g_assert_cmpint(lf_server_world_get_weather(lf_server_get_world(f->server), server), >=, 0);
+	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+		g_assert_cmpint(lf_weather_get_climate_weather(weather, (LfWeatherClimate)i), ==,
+		                (gint)server[i]);
+	/* the session's own daily roll does not replace the realm's day */
+	lf_weather_update(weather, f->session, 0.016);
+	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+		g_assert_cmpint(lf_weather_get_climate_weather(weather, (LfWeatherClimate)i), ==,
+		                (gint)server[i]);
+}
 
-	/* the same roll as any other client of the realm makes */
-	clock = lf_session_get_world_time(f->session);
-	realm = lf_online_client_get_realm_name(f->client);
-	g_assert_nonnull(realm);
-	seed = G_GUINT64_CONSTANT(14695981039346656037);
-	for (; *realm != '\0'; realm++)
-		seed = (seed ^ (guint8)*realm) * G_GUINT64_CONSTANT(1099511628211);
-	seed ^= (lf_world_time_to_seconds(clock) / 86400) * G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
-	for (i = 0; i < 6; i++)
-		lf_weather_set_climate_weather(weather, (LfWeatherClimate)i, LF_WEATHER_TYPE_SNOW);
-	random = lf_random_new(seed);
-	lf_weather_roll_climate_weathers(weather, lf_world_time_get_season(clock), random);
-	for (i = 0; i < 6; i++)
-		g_assert_cmpint(lf_weather_get_climate_weather(weather, (LfWeatherClimate)i), ==, rolled[i]);
-	/* and not all snow any more: the roll replaced the six slots */
-	{
-		gboolean all_snow;
+/*
+ * The realm's chest in the normal loot window: a remote pile with the
+ * real item, taken through the loot system as a request, granted by the
+ * realm; never in the save.
+ */
+static gboolean
+has_pile(Fx *f)
+{
+	LfLootSystem *loot;
+	guint i;
 
-		all_snow = TRUE;
-		for (i = 0; i < 6; i++)
-			all_snow = all_snow && rolled[i] == LF_WEATHER_TYPE_SNOW;
-		g_assert_false(all_snow);
+	loot = lf_session_get_loot(f->session);
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *container;
+
+		container = lf_loot_system_get_container(loot, i);
+		if (lf_container_get_remote(container) &&
+		    lf_item_collection_get_count(lf_container_get_items(container)) > 0)
+			return TRUE;
 	}
+	return FALSE;
+}
+
+static guint before_items;
+
+static gboolean
+item_in_pack(Fx *f)
+{
+	return lf_item_collection_get_count(
+		lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)))) > before_items;
+}
+
+static void
+test_loot_window(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) state = NULL;
+	LfLootSystem *loot;
+	LfContainer *pile;
+	LfItem *item;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	g_assert_true(run_until(f, has_pile));
+	loot = lf_session_get_loot(f->session);
+	pile = NULL;
+	for (i = 0; i < lf_loot_system_get_count(loot); i++)
+		if (lf_container_get_remote(lf_loot_system_get_container(loot, i)))
+			pile = lf_loot_system_get_container(loot, i);
+	g_assert_nonnull(pile);
+	g_assert_cmpstr(lf_container_get_name(pile), ==, "Chest");
+	/* the pile is never in the save */
+	state = lf_loot_system_save_state(loot);
+	{
+		g_autofree gchar *text = g_variant_print(state, FALSE);
+
+		g_assert_null(strstr(text, "Chest"));
+	}
+	/* the window's take is a request: the item leaves the pile at once
+	 * and arrives through the realm's grant */
+	before_items = lf_item_collection_get_count(
+		lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session))));
+	item = lf_item_collection_get_item(lf_container_get_items(pile), 0);
+	g_assert_true(lf_loot_system_take(loot, pile, item));
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(pile)), ==, 0);
+	g_assert_true(run_until(f, item_in_pack));
 }
 
 gint
@@ -1054,5 +1148,6 @@ main(
 	g_test_add("/online/world-game/cloud", Fx, NULL, fx_setup, test_cloud, fx_teardown);
 	g_test_add("/online/world-game/raids", Fx, "outside", fx_setup, test_raids, fx_teardown);
 	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
+	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
 	return g_test_run();
 }

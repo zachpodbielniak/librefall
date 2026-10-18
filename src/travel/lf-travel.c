@@ -771,13 +771,20 @@ rest_player(LfSession *session)
 		lf_entity_set_magicka(entity, lf_entity_get_max_magicka(entity));
 }
 
-gboolean
-lf_travel_execute(
-	LfTravel            *self,
-	LfSession           *session,
-	const LfTravelPlan  *plan,
-	LfTravelResult      *out_result,
-	GError             **error
+/*
+ * execute:
+ * lf_travel_execute() and, with @decided (M17: the realm planned,
+ * priced and rolled the trip), lf_travel_execute_decided(): the gold
+ * check, the price and the ambush roll are then @decided's.
+ */
+static gboolean
+execute(
+	LfTravel              *self,
+	LfSession             *session,
+	const LfTravelPlan    *plan,
+	const LfTravelResult  *decided,
+	LfTravelResult        *out_result,
+	GError               **error
 ){
 	g_autofree gchar *destination = NULL;
 	LfTravelResult result;
@@ -818,8 +825,8 @@ lf_travel_execute(
 		return FALSE;
 	}
 
-	/* --- 3. the gold --- */
-	if (!lf_travel_can_afford(session, plan)) {
+	/* --- 3. the gold (the realm's price was charged already) --- */
+	if (decided == NULL && !lf_travel_can_afford(session, plan)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
 		            "travel: you do not have enough gold (%d needed)", plan->total_cost);
 		return FALSE;
@@ -831,8 +838,13 @@ lf_travel_execute(
 	result.to_y = plan->to_y;
 	result.minutes = plan->minutes;
 	result.side = -1;
-	if (self->encounters && random != NULL &&
-	    lf_encounters_roll_travel_interruption(plan, maps, random, &minutes)) {
+	if (decided != NULL) {
+		result.to_x = decided->to_x;
+		result.to_y = decided->to_y;
+		result.minutes = decided->minutes;
+		result.interrupted = decided->interrupted;
+	} else if (self->encounters && random != NULL &&
+	           lf_encounters_roll_travel_interruption(plan, maps, random, &minutes)) {
 		result.interrupted = TRUE;
 		result.minutes = lf_travel_plan_get_point(plan, maps, minutes, &result.to_x,
 		                                          &result.to_y);
@@ -841,10 +853,10 @@ lf_travel_execute(
 	/* --- 5. the journey: the world first, it may fail --- */
 	if (!lf_world_teleport_map_pixel(world, result.to_x, result.to_y, LF_ARRIVAL_ORIGIN, error))
 		return FALSE;
-	if (player != NULL && plan->total_cost > 0)
+	result.gold_paid = decided != NULL ? decided->gold_paid : plan->total_cost;
+	if (player != NULL && result.gold_paid > 0)
 		lf_entity_set_gold(LF_ENTITY(player),
-		                   lf_entity_get_gold(LF_ENTITY(player)) - plan->total_cost);
-	result.gold_paid = plan->total_cost;
+		                   MAX(lf_entity_get_gold(LF_ENTITY(player)) - result.gold_paid, 0));
 	if (!result.interrupted) {
 		result.side = position_at_location(session, plan);
 		result.at_location = result.side >= 0;
@@ -878,6 +890,30 @@ lf_travel_execute(
 	if (out_result != NULL)
 		*out_result = result;
 	return TRUE;
+}
+
+gboolean
+lf_travel_execute(
+	LfTravel            *self,
+	LfSession           *session,
+	const LfTravelPlan  *plan,
+	LfTravelResult      *out_result,
+	GError             **error
+){
+	return execute(self, session, plan, NULL, out_result, error);
+}
+
+gboolean
+lf_travel_execute_decided(
+	LfTravel              *self,
+	LfSession             *session,
+	const LfTravelPlan    *plan,
+	const LfTravelResult  *decided,
+	LfTravelResult        *out_result,
+	GError               **error
+){
+	g_return_val_if_fail(decided != NULL, FALSE);
+	return execute(self, session, plan, decided, out_result, error);
 }
 
 gboolean

@@ -159,17 +159,27 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_MAILBOX: server (U17.1): the delivered letters (nick
  *   "mailbox")
  * @LF_ONLINE_OPCODE_CLOUD: client (U17.1): a cloud save request,
- *   "(ysay)": #LfWorldCloudOp, slot, the compressed save (put only)
- *   (nick "cloud")
+ *   "(ysuuay)": #LfWorldCloudOp, slot, chunk index, chunk count, the
+ *   chunk of the compressed save (put only) (nick "cloud")
  * @LF_ONLINE_OPCODE_CLOUD_LIST: server (U17.1): the account's cloud
  *   saves, "(a(sxsuu))" (nick "cloud-list")
- * @LF_ONLINE_OPCODE_CLOUD_SAVE: server (U17.1): one cloud save,
- *   "(sxay)": slot, stored (Unix s), the compressed save converted to the
- *   server's save format (nick "cloud-save")
+ * @LF_ONLINE_OPCODE_CLOUD_SAVE: server (U17.1): one chunk of a cloud
+ *   save, "(sxuuay)": slot, stored (Unix s), chunk index, chunk count,
+ *   the chunk of the compressed save converted to the server's save
+ *   format (nick "cloud-save")
+ * @LF_ONLINE_OPCODE_WEATHER: server (U17.1): the realm day's climate
+ *   weathers, "(xay)": the day, six #LfWeatherType values (nick
+ *   "weather")
+ * @LF_ONLINE_OPCODE_JOURNEY: server (U17.1): the journey the realm
+ *   decided, "(ttsuub)": the target asked for, the arrival target, the
+ *   destination's name, game minutes, gold charged, interrupted (nick
+ *   "journey")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
- * append-only (later units add theirs at the end of each range).
+ * append-only (later units add theirs at the end of each range).  The
+ * shared world of M17 (U17.1) starts at 32 and 96 so that it never
+ * meets the values M16's parallel units take below them.
  */
 typedef enum {
 	LF_ONLINE_OPCODE_HELLO = 1,
@@ -184,10 +194,10 @@ typedef enum {
 	LF_ONLINE_OPCODE_KILL = 9,
 	LF_ONLINE_OPCODE_LOOT = 10,
 	/* U17.1 the shared world (the integration renumbers appended values) */
-	LF_ONLINE_OPCODE_WORLD_ACTION = 11,
-	LF_ONLINE_OPCODE_IMPORT = 12,
-	LF_ONLINE_OPCODE_MAIL = 13,
-	LF_ONLINE_OPCODE_CLOUD = 14,
+	LF_ONLINE_OPCODE_WORLD_ACTION = 32,
+	LF_ONLINE_OPCODE_IMPORT = 33,
+	LF_ONLINE_OPCODE_MAIL = 34,
+	LF_ONLINE_OPCODE_CLOUD = 35,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -200,16 +210,18 @@ typedef enum {
 	LF_ONLINE_OPCODE_LOOT_AWARD = 72,
 	LF_ONLINE_OPCODE_CREDIT = 73,
 	/* U17.1 the shared world */
-	LF_ONLINE_OPCODE_CLOCK = 74,
-	LF_ONLINE_OPCODE_WORLD_EVENT = 75,
-	LF_ONLINE_OPCODE_CONTENTS = 76,
-	LF_ONLINE_OPCODE_GRANT = 77,
-	LF_ONLINE_OPCODE_RECEIPT = 78,
-	LF_ONLINE_OPCODE_CHARACTER = 79,
-	LF_ONLINE_OPCODE_CARD = 80,
-	LF_ONLINE_OPCODE_MAILBOX = 81,
-	LF_ONLINE_OPCODE_CLOUD_LIST = 82,
-	LF_ONLINE_OPCODE_CLOUD_SAVE = 83
+	LF_ONLINE_OPCODE_CLOCK = 96,
+	LF_ONLINE_OPCODE_WORLD_EVENT = 97,
+	LF_ONLINE_OPCODE_CONTENTS = 98,
+	LF_ONLINE_OPCODE_GRANT = 99,
+	LF_ONLINE_OPCODE_RECEIPT = 100,
+	LF_ONLINE_OPCODE_CHARACTER = 101,
+	LF_ONLINE_OPCODE_CARD = 102,
+	LF_ONLINE_OPCODE_MAILBOX = 103,
+	LF_ONLINE_OPCODE_CLOUD_LIST = 104,
+	LF_ONLINE_OPCODE_CLOUD_SAVE = 105,
+	LF_ONLINE_OPCODE_WEATHER = 106,
+	LF_ONLINE_OPCODE_JOURNEY = 107
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

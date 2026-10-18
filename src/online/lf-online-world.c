@@ -31,6 +31,9 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CHARACTER, "character"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TRAVEL, "travel"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_STOP_TRAVEL, "stop-travel"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_PICK, "pick"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BASH, "bash"),
+
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_HEAL, "heal"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TAUNT, "taunt"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"),
@@ -127,7 +130,7 @@ items_ok(
 		if (ok && with_state) {
 			g_autoptr(GVariant) state = NULL;
 
-			state = g_variant_get_child_value(owned, 3);
+			state = g_variant_get_child_value(owned, offset + 3);
 			ok = g_variant_get_size(state) >= 1 &&
 			     g_variant_get_size(state) <= LF_PARTY_ITEM_STATE_LIMIT;
 		}
@@ -153,7 +156,9 @@ lf_world_validate_payload(
 		if (action == LF_WORLD_ACTION_TRAVEL)
 			return (target >> 32) < (guint64)LF_WORLD_MAP_WIDTH &&
 			       (target & 0xffffffffu) < (guint64)LF_WORLD_MAP_HEIGHT &&
-			       number >= 1 && number <= LF_WORLD_TRAVEL_MAX_MINUTES &&
+			       (number >> 8) >= 1 && (number >> 8) <= LF_WORLD_TRAVEL_MAX_MINUTES &&
+			       (number & 0xffu) <= (LF_WORLD_TRAVEL_CAUTIOUS | LF_WORLD_TRAVEL_INN |
+			                            LF_WORLD_TRAVEL_SHIP) &&
 			       text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 		if (action == LF_WORLD_ACTION_BOTS)
 			return number <= 64 && text_ok(text, 128);
@@ -163,6 +168,7 @@ lf_world_validate_payload(
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
 		g_autoptr(GVariant) attributes = NULL;
+		g_autoptr(GVariant) skills = NULL;
 		g_autoptr(GVariant) items = NULL;
 		const gchar *name;
 		const gchar *class_name;
@@ -171,12 +177,13 @@ lf_world_validate_payload(
 		guint32 max_health;
 		guint32 gold;
 
-		g_variant_get(payload, "(&s&suuuu@ay@a(syuay))", &name, &class_name, &level, &health,
-		              &max_health, &gold, &attributes, &items);
+		g_variant_get(payload, "(&s&suuuu@ay@ay@a(syuay))", &name, &class_name, &level, &health,
+		              &max_health, &gold, &attributes, &skills, &items);
 		return text_ok(name, LF_ONLINE_MAX_DISPLAY_NAME) && name[0] != '\0' &&
 		       text_ok(class_name, 32) && level >= 1 && health <= max_health &&
 		       max_health <= LF_PARTY_MAX_VITAL && gold <= LF_WORLD_MAX_GOLD &&
 		       g_variant_get_size(attributes) == LF_WORLD_ATTRIBUTES &&
+		       g_variant_get_size(skills) == LF_WORLD_SKILLS &&
 		       items_ok(items, LF_WORLD_IMPORT_ITEMS, TRUE);
 	}
 	case LF_ONLINE_OPCODE_MAIL: {
@@ -218,8 +225,8 @@ lf_world_validate_payload(
 		guint64 container;
 		guint32 gold;
 
-		g_variant_get(payload, "(tu@a(tsyu))", &container, &gold, &items);
-		return container != 0 && gold <= LF_WORLD_MAX_GOLD && items_ok(items, 64, FALSE);
+		g_variant_get(payload, "(tu@a(tsyuay))", &container, &gold, &items);
+		return container != 0 && gold <= LF_WORLD_MAX_GOLD && items_ok(items, 64, TRUE);
 	}
 	case LF_ONLINE_OPCODE_GRANT: {
 		g_autoptr(GVariant) state = NULL;
@@ -309,13 +316,18 @@ lf_world_validate_payload(
 	case LF_ONLINE_OPCODE_CLOUD: {
 		g_autoptr(GVariant) data = NULL;
 		const gchar *slot;
+		guint32 index;
+		guint32 count;
 		guint8 op;
 
-		g_variant_get(payload, "(y&s@ay)", &op, &slot, &data);
-		if (op > LF_WORLD_CLOUD_DELETE || g_variant_get_size(data) > LF_WORLD_CLOUD_LIMIT)
+		g_variant_get(payload, "(y&suu@ay)", &op, &slot, &index, &count, &data);
+		if (op > LF_WORLD_CLOUD_DELETE || g_variant_get_size(data) > LF_WORLD_CLOUD_CHUNK)
 			return FALSE;
-		/* only a put carries a save; every op but list names a slot */
+		/* only a put carries a save, in chunks; every op but list names a slot */
 		if ((op == LF_WORLD_CLOUD_PUT) != (g_variant_get_size(data) > 0))
+			return FALSE;
+		if (op == LF_WORLD_CLOUD_PUT ? (count == 0 || count > LF_WORLD_CLOUD_CHUNKS || index >= count)
+		                             : (count != 0 || index != 0))
 			return FALSE;
 		return op == LF_WORLD_CLOUD_LIST ? slot[0] == '\0'
 		                                 : lf_save_game_is_valid_slot_name(slot);
@@ -348,11 +360,47 @@ lf_world_validate_payload(
 		g_autoptr(GVariant) data = NULL;
 		const gchar *slot;
 		gint64 saved;
+		guint32 index;
+		guint32 count;
 
-		g_variant_get(payload, "(&sx@ay)", &slot, &saved, &data);
+		g_variant_get(payload, "(&sxuu@ay)", &slot, &saved, &index, &count, &data);
 		(void)saved;
 		return lf_save_game_is_valid_slot_name(slot) && g_variant_get_size(data) > 0 &&
-		       g_variant_get_size(data) <= LF_WORLD_CLOUD_LIMIT;
+		       g_variant_get_size(data) <= LF_WORLD_CLOUD_CHUNK && count >= 1 &&
+		       count <= LF_WORLD_CLOUD_CHUNKS && index < count;
+	}
+	case LF_ONLINE_OPCODE_WEATHER: {
+		g_autoptr(GVariant) slots = NULL;
+		const guint8 *values;
+		gsize n;
+		gint64 day;
+		guint i;
+
+		g_variant_get(payload, "(x@ay)", &day, &slots);
+		values = (const guint8 *)g_variant_get_fixed_array(slots, &n, 1);
+		if (day < 0 || n != LF_WORLD_WEATHER_SLOTS)
+			return FALSE;
+		for (i = 0; i < n; i++)
+			if (values[i] >= LF_WEATHER_TYPE_COUNT)
+				return FALSE;
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_JOURNEY: {
+		guint64 planned;
+		guint64 arrival;
+		const gchar *name;
+		guint32 minutes;
+		guint32 gold;
+		gboolean interrupted;
+
+		g_variant_get(payload, "(tt&suub)", &planned, &arrival, &name, &minutes, &gold, &interrupted);
+		(void)interrupted;
+		return (planned >> 32) < (guint64)LF_WORLD_MAP_WIDTH &&
+		       (planned & 0xffffffffu) < (guint64)LF_WORLD_MAP_HEIGHT &&
+		       (arrival >> 32) < (guint64)LF_WORLD_MAP_WIDTH &&
+		       (arrival & 0xffffffffu) < (guint64)LF_WORLD_MAP_HEIGHT &&
+		       minutes <= LF_WORLD_TRAVEL_MAX_MINUTES && gold <= LF_WORLD_MAX_GOLD &&
+		       text_ok(name, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	default:
 		return FALSE;
@@ -487,6 +535,14 @@ struct _LfOnlineWorld {
 	gboolean        resting;
 	gboolean        travelling;
 	GVariant       *cloud_list;
+	/* a cloud save arriving in chunks */
+	gchar          *chunk_slot;
+	GByteArray     *chunks;
+	guint           chunk_next;
+	/* the realm's weather */
+	gboolean        has_weather;
+	gint64          weather_day;
+	guint8          weather[LF_WORLD_WEATHER_SLOTS];
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineWorld, lf_online_world, G_TYPE_OBJECT)
@@ -498,6 +554,7 @@ enum {
 	SIGNAL_CHANGED,
 	SIGNAL_CLOUD_LIST,
 	SIGNAL_CLOUD_SAVE,
+	SIGNAL_JOURNEY,
 	N_SIGNALS
 };
 
@@ -647,15 +704,64 @@ on_message(
 		g_autoptr(GError) error = NULL;
 		const gchar *slot;
 		gint64 saved;
+		guint32 index;
+		guint32 count;
 
-		g_variant_get(payload, "(&sx@ay)", &slot, &saved, &data);
-		packed = g_variant_get_data_as_bytes(data);
+		g_variant_get(payload, "(&sxuu@ay)", &slot, &saved, &index, &count, &data);
+		/* chunks arrive in order on the one stream: a new first chunk
+		 * starts over, anything out of order drops what was gathered */
+		if (index == 0) {
+			g_free(self->chunk_slot);
+			self->chunk_slot = g_strdup(slot);
+			g_clear_pointer(&self->chunks, g_byte_array_unref);
+			self->chunks = g_byte_array_new();
+			self->chunk_next = 0;
+		}
+		if (self->chunks == NULL || index != self->chunk_next ||
+		    g_strcmp0(slot, self->chunk_slot) != 0 ||
+		    self->chunks->len + g_variant_get_size(data) > LF_WORLD_CLOUD_LIMIT) {
+			g_warning("online world: cloud save %s: chunk %u out of order", slot, index);
+			g_clear_pointer(&self->chunks, g_byte_array_unref);
+			break;
+		}
+		g_byte_array_append(self->chunks, (const guint8 *)g_variant_get_data(data),
+		                    (guint)g_variant_get_size(data));
+		self->chunk_next++;
+		if (self->chunk_next < count)
+			break;
+		packed = g_byte_array_free_to_bytes(g_steal_pointer(&self->chunks));
 		file = lf_world_cloud_decompress(packed, LF_WORLD_CLOUD_RAW_LIMIT, &error);
 		if (file == NULL) {
 			g_warning("online world: cloud save %s: %s", slot, error->message);
 			break;
 		}
 		g_signal_emit(self, signals[SIGNAL_CLOUD_SAVE], 0, slot, saved, file);
+		break;
+	}
+	case LF_ONLINE_OPCODE_WEATHER: {
+		g_autoptr(GVariant) slots = NULL;
+		const guint8 *values;
+		gsize n;
+
+		g_variant_get(payload, "(x@ay)", &self->weather_day, &slots);
+		values = (const guint8 *)g_variant_get_fixed_array(slots, &n, 1);
+		memcpy(self->weather, values, MIN(n, sizeof(self->weather)));
+		self->has_weather = TRUE;
+		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
+		break;
+	}
+	case LF_ONLINE_OPCODE_JOURNEY: {
+		guint64 planned;
+		guint64 arrival;
+		const gchar *name;
+		guint32 minutes;
+		guint32 gold;
+		gboolean interrupted;
+
+		g_variant_get(payload, "(tt&suub)", &planned, &arrival, &name, &minutes, &gold, &interrupted);
+		self->travelling = FALSE;
+		g_signal_emit(self, signals[SIGNAL_JOURNEY], 0, planned, arrival, name, minutes, gold,
+		              interrupted);
 		break;
 	}
 	default:
@@ -680,6 +786,8 @@ on_state(
 	self->dead = FALSE;
 	self->resting = FALSE;
 	self->travelling = FALSE;
+	self->has_weather = FALSE;
+	g_clear_pointer(&self->chunks, g_byte_array_unref);
 	g_clear_pointer(&self->cloud_list, g_variant_unref);
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
@@ -713,6 +821,8 @@ lf_online_world_finalize(GObject *object)
 	g_clear_pointer(&self->mailbox, g_variant_unref);
 	g_clear_pointer(&self->contents, g_variant_unref);
 	g_clear_pointer(&self->cloud_list, g_variant_unref);
+	g_clear_pointer(&self->chunks, g_byte_array_unref);
+	g_free(self->chunk_slot);
 	g_clear_pointer(&self->receipts, g_ptr_array_unref);
 	G_OBJECT_CLASS(lf_online_world_parent_class)->finalize(object);
 }
@@ -741,6 +851,9 @@ lf_online_world_class_init(LfOnlineWorldClass *klass)
 	signals[SIGNAL_CLOUD_SAVE] = g_signal_new("cloud-save", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_INT64,
 		G_TYPE_BYTES);
+	signals[SIGNAL_JOURNEY] = g_signal_new("journey", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 6, G_TYPE_UINT64, G_TYPE_UINT64,
+		G_TYPE_STRING, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_BOOLEAN);
 }
 
 static void
@@ -877,6 +990,7 @@ lf_online_world_build_import(
 	LfEntity *entity;
 	LfPlayer *player;
 	guint8 attributes[LF_WORLD_ATTRIBUTES];
+	guint8 skills[LF_WORLD_SKILLS];
 	const gchar *name;
 	const gchar *class_name;
 	gint gold;
@@ -894,6 +1008,8 @@ lf_online_world_build_import(
 	for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
 		attributes[i] = (guint8)CLAMP(lf_entity_get_permanent_attribute(entity, (LfAttribute)i),
 		                              1, 100);
+	for (i = 0; i < LF_WORLD_SKILLS; i++)
+		skills[i] = (guint8)CLAMP(lf_entity_get_skill(entity, (LfSkill)i), 1, 100);
 	name = lf_session_get_player_name(session);
 	class_name = lf_session_get_player_class(session);
 	gold = lf_entity_get_gold(entity);
@@ -923,7 +1039,7 @@ lf_online_world_build_import(
 		                                              (GDestroyNotify)g_variant_unref,
 		                                              g_variant_ref(normal)));
 	}
-	return g_variant_ref_sink(g_variant_new("(ssuuuu@ay@a(syuay))",
+	return g_variant_ref_sink(g_variant_new("(ssuuuu@ay@ay@a(syuay))",
 	                                        name != NULL && name[0] != '\0' ? name : "Adventurer",
 	                                        class_name != NULL ? class_name : "",
 	                                        (guint32)MAX(lf_entity_get_level(entity), 1),
@@ -932,6 +1048,8 @@ lf_online_world_build_import(
 	                                        (guint32)CLAMP(gold, 0, (gint)LF_WORLD_MAX_GOLD),
 	                                        g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, attributes,
 	                                                                  LF_WORLD_ATTRIBUTES, 1),
+	                                        g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, skills,
+	                                                                  LF_WORLD_SKILLS, 1),
 	                                        g_variant_builder_end(&items)));
 }
 
@@ -1019,6 +1137,9 @@ lf_online_world_cloud(
 ){
 	g_autoptr(GBytes) packed = NULL;
 	GVariant *bytes;
+	gsize size;
+	guint count;
+	guint i;
 
 	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
 
@@ -1040,19 +1161,35 @@ lf_online_world_cloud(
 		packed = lf_world_cloud_compress(data, error);
 		if (packed == NULL)
 			return FALSE;
-		if (g_bytes_get_size(packed) > LF_WORLD_CLOUD_LIMIT) {
+		size = g_bytes_get_size(packed);
+		if (size > LF_WORLD_CLOUD_LIMIT) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            LF_TR("the save is too large for the realm (%u KiB)"),
-			            (guint)(g_bytes_get_size(packed) / 1024));
+			            LF_TR("the save is too large for the realm (%u KiB)"), (guint)(size / 1024));
 			return FALSE;
 		}
-		bytes = g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, packed, TRUE);
-	} else {
-		bytes = g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, NULL, 0, TRUE, NULL, NULL);
+		/* in chunks of LF_WORLD_CLOUD_CHUNK, in order on the one stream */
+		count = (guint)((size + LF_WORLD_CLOUD_CHUNK - 1) / LF_WORLD_CLOUD_CHUNK);
+		for (i = 0; i < count; i++) {
+			g_autoptr(GBytes) chunk = NULL;
+			gsize offset;
+
+			offset = (gsize)i * LF_WORLD_CLOUD_CHUNK;
+			chunk = g_bytes_new_from_bytes(packed, offset, MIN(size - offset, LF_WORLD_CLOUD_CHUNK));
+			bytes = g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, chunk, TRUE);
+			if (!lf_online_client_send(self->client, LF_ONLINE_OPCODE_CLOUD,
+			                           g_variant_new("(ysuu@ay)", (guint8)op, slot, (guint32)i,
+			                                         (guint32)count, bytes))) {
+				g_set_error_literal(error, LF_ERROR, LF_ERROR_IO,
+				                    LF_TR("the realm could not be reached"));
+				return FALSE;
+			}
+		}
+		return TRUE;
 	}
+	bytes = g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, NULL, 0, TRUE, NULL, NULL);
 	if (!lf_online_client_send(self->client, LF_ONLINE_OPCODE_CLOUD,
-	                           g_variant_new("(ys@ay)", (guint8)op,
-	                                         op == LF_WORLD_CLOUD_LIST ? "" : slot, bytes))) {
+	                           g_variant_new("(ysuu@ay)", (guint8)op,
+	                                         op == LF_WORLD_CLOUD_LIST ? "" : slot, 0u, 0u, bytes))) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_IO, LF_TR("the realm could not be reached"));
 		return FALSE;
 	}
@@ -1064,4 +1201,21 @@ lf_online_world_get_cloud_list(LfOnlineWorld *self)
 {
 	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
 	return self->cloud_list != NULL ? g_variant_ref(self->cloud_list) : NULL;
+}
+
+gboolean
+lf_online_world_get_weather(
+	LfOnlineWorld *self,
+	gint64        *day,
+	guint8        *slots
+){
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+
+	if (!self->has_weather)
+		return FALSE;
+	if (day != NULL)
+		*day = self->weather_day;
+	if (slots != NULL)
+		memcpy(slots, self->weather, sizeof(self->weather));
+	return TRUE;
 }
