@@ -373,7 +373,7 @@ read_state(
 	if (applied != NULL && applied->len > 0) {
 		g_autoptr(GVariant) out = NULL;
 
-		out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+		out = lrg_save_document_to_variant(document);
 		if (!lf_server_store_write_mod(store, entry->id, out, stored, version, error)) {
 			g_clear_pointer(&entry->state_text, g_free);
 			return FALSE;
@@ -424,7 +424,7 @@ save_entry(
 	lrg_save_document_set_section(document, STATE_SECTION, g_variant_dict_end(&state),
 	                              entry->state_version);
 	lrg_save_document_set_section(document, META_SECTION, g_variant_dict_end(&meta), META_VERSION);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	out = lrg_save_document_to_variant(document);
 	if (!lf_server_store_write_mod(store, entry->id, out, NULL, 0, error))
 		return FALSE;
 	entry->state_dirty = FALSE;

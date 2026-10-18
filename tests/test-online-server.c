@@ -774,6 +774,7 @@ test_malformed_client(void)
 	LfOnlineClient *client;
 	g_autoptr(GBytes) junk = NULL;
 	g_autoptr(GBytes) wrong = NULL;
+	g_autoptr(GBytes) empty = NULL;
 	g_autoptr(GError) error = NULL;
 
 	if (!realm_setup(&realm, NULL))
@@ -788,8 +789,8 @@ test_malformed_client(void)
 
 	/* a server opcode from a client */
 	client = realm_guest(&realm, "Bravo");
-	wrong = lrg_mmo_protocol_encode(LF_ONLINE_OPCODE_NOTICE, 999, g_bytes_new_static("", 0),
-	                                FALSE, &error);
+	empty = g_bytes_new_static("", 0);
+	wrong = lrg_mmo_protocol_encode(LF_ONLINE_OPCODE_NOTICE, 999, empty, FALSE, &error);
 	g_assert_no_error(error);
 	g_assert_true(lf_online_client_send_raw(client, wrong));
 	g_assert_true(run_until(&realm, refused, client, 5.0));

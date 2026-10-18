@@ -748,6 +748,12 @@ test_realm_child(void)
 	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
 	g_assert_cmpuint(logins, >=, 1);
 	server_paths_clear(&paths);
+	/* a sandboxed process cannot be inspected by LeakSanitizer's exit
+	 * check (it needs /proc and ptrace): leave without it, as the forked
+	 * children above do; a failed check above has aborted already */
+	fflush(stdout);
+	fflush(stderr);
+	_exit(0);
 }
 
 static void

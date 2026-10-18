@@ -470,8 +470,12 @@ test_loot(
 	/* the items leave the body; one each, round robin */
 	g_assert_true(run_until(f, two_awards));
 	g_assert_cmpuint(lf_item_collection_get_count(carried), ==, 0);
-	g_snprintf(wanted, sizeof(wanted), "%s:%s", lf_item_get_name(first),
-	           lf_online_client_get_account(f->player));
+	{
+		g_autofree gchar *first_name = lf_item_get_name(first);
+
+		g_snprintf(wanted, sizeof(wanted), "%s:%s", first_name,
+		           lf_online_client_get_account(f->player));
+	}
 	g_assert_true(g_strcmp0((const gchar *)g_ptr_array_index(f->awards, 0), wanted) == 0 ||
 	              g_strcmp0((const gchar *)g_ptr_array_index(f->awards, 1), wanted) == 0);
 	run_for(f, 0.2);
@@ -502,7 +506,7 @@ test_receive_item(
 	item = lf_item_new(lf_session_get_item_templates(f->session), LF_ITEM_GROUP_USELESS_ITEMS2, 0,
 	                   &error);
 	g_assert_no_error(error);
-	state = g_variant_ref_sink(lf_item_save_state(item));
+	state = lf_item_save_state(item);
 	normal = g_variant_get_normal_form(state);
 	bytes = g_variant_get_data_as_bytes(normal);
 	items = lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)));

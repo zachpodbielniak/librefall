@@ -474,6 +474,10 @@ realm_thread(gpointer data)
 		g_main_context_iteration(realm->context, FALSE), g_usleep(500);
 	lf_server_stop(realm->server);
 	g_clear_object(&realm->server);
+	/* the listener's cancelled accept finishes in this context: run it,
+	 * or its task and the context keep each other alive */
+	while (g_main_context_iteration(realm->context, FALSE))
+		;
 	g_main_context_pop_thread_default(realm->context);
 	return NULL;
 }
@@ -927,7 +931,7 @@ test_state(void)
 		g_clear_pointer(&stored, g_variant_unref);
 		stored = lf_server_store_read_mod(direct, "counter", &error);
 		g_assert_no_error(error);
-		g_assert_true(lf_server_store_write_mod(direct, "counter", g_variant_ref(planted), NULL, 0,
+		g_assert_true(lf_server_store_write_mod(direct, "counter", planted, NULL, 0,
 		                                        &error));
 		g_assert_no_error(error);
 	}
@@ -972,6 +976,19 @@ test_state(void)
 
 /* --- the protocol of the mod messages --- */
 
+/* lf_online_validate() borrows the payload: a floating one is sunk here */
+static gboolean
+validate_sunk(
+	guint      opcode,
+	GVariant  *payload,
+	GError   **error
+){
+	g_autoptr(GVariant) owned = NULL;
+
+	owned = g_variant_ref_sink(payload);
+	return lf_online_validate(opcode, owned, error);
+}
+
 static void
 test_protocol(void)
 {
@@ -979,37 +996,37 @@ test_protocol(void)
 	g_autofree gchar *id = NULL;
 	g_autofree gchar *min = NULL;
 
-	g_assert_true(lf_online_validate(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)1,
+	g_assert_true(validate_sunk(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)1,
 	                                 "roll 2d6"), &error));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)1,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)1,
 	                                  "Roll"), NULL));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)1,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)1,
 	                                  "roll \x01"), NULL));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)0,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", (guint64)0,
 	                                  "roll"), NULL));
-	g_assert_true(lf_online_validate(LF_ONLINE_OPCODE_RULE,
+	g_assert_true(validate_sunk(LF_ONLINE_OPCODE_RULE,
 	                                 g_variant_new_parsed("(uint64 2, 'formula-gold', {'value': <int64 3>})"),
 	                                 &error));
 	g_assert_no_error(error);
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_RULE,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_RULE,
 	                                  g_variant_new_parsed("(uint64 2, 'formula-move-speed', @a{sv} {})"),
 	                                  NULL));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_RULE,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_RULE,
 	                                  g_variant_new_parsed("(uint64 2, 'damage', @a{sv} {})"), NULL));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_RULE,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_RULE,
 	                                  g_variant_new_parsed("(uint64 2, 'formula-gold', {'Bad Key': <1>})"),
 	                                  NULL));
-	g_assert_true(lf_online_validate(LF_ONLINE_OPCODE_MODS,
+	g_assert_true(validate_sunk(LF_ONLINE_OPCODE_MODS,
 	                                 g_variant_new_parsed("([('a', '1', 'x', ['b >= 1.2'])], ['formula-gold'], [('roll', 'r')])"),
 	                                 &error));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_MODS,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_MODS,
 	                                  g_variant_new_parsed("([('a', '1', 'x', ['b >= x'])], @as [], @a(ss) [])"),
 	                                  NULL));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_RULE_RESULT,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_RULE_RESULT,
 	                                  g_variant_new_parsed("(uint64 1, true, <'text'>)"), NULL));
-	g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_RULE_RESULT,
+	g_assert_false(validate_sunk(LF_ONLINE_OPCODE_RULE_RESULT,
 	                                  g_variant_new_parsed("(uint64 1, true, <nan>)"), NULL));
-	g_assert_true(lf_online_validate(LF_ONLINE_OPCODE_RULE_RESULT,
+	g_assert_true(validate_sunk(LF_ONLINE_OPCODE_RULE_RESULT,
 	                                 g_variant_new_parsed("(uint64 1, true, <2.5>)"), &error));
 
 	g_assert_true(lf_online_mod_requirement_parse("helper >= 1.2.0", &id, &min));

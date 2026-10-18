@@ -389,7 +389,7 @@ send_request(
 	/* the encoder validates again; a refusal there is a bad request */
 	if (!lf_online_validate((guint)opcode, owned, error))
 		return FALSE;
-	if (!lf_online_client_send(self->client, opcode, g_variant_ref(owned))) {
+	if (!lf_online_client_send(self->client, opcode, owned)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s", LF_TR("The server cannot be reached."));
 		return FALSE;
 	}

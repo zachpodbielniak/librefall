@@ -661,8 +661,13 @@ login_finished(
 
 	/* M16 (U16.5): the mod manifest first, so the client can refuse a
 	 * server whose client mods it lacks before it is online */
-	if (self->mods != NULL)
-		send_message(self, peer, LF_ONLINE_OPCODE_MODS, lf_server_mods_build_manifest(self->mods));
+	if (self->mods != NULL) {
+		g_autoptr(GVariant) manifest = NULL;
+
+		/* a full reference (not floating): borrowed by the encoder */
+		manifest = lf_server_mods_build_manifest(self->mods);
+		send_message(self, peer, LF_ONLINE_OPCODE_MODS, manifest);
+	}
 	send_message(self, peer, LF_ONLINE_OPCODE_WELCOME,
 	             g_variant_new("(ussssssxbtu)", (guint32)LF_ONLINE_PROTOCOL_VERSION,
 	                           LF_VERSION_STRING, self->realm_name, self->motd,

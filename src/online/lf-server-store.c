@@ -597,7 +597,7 @@ lf_server_store_convert(
 	}
 	if (steps != NULL)
 		*steps = applied != NULL ? applied->len : 0;
-	return g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return lrg_save_document_to_variant(document);
 }
 
 /* ------------------------------------------------------------------ */
@@ -723,6 +723,7 @@ write_document(
 	g_autoptr(GBytes) bytes = NULL;
 	g_autoptr(GError) local = NULL;
 	g_autofree gchar *backup_key = NULL;
+	g_autoptr(GVariant) batch = NULL;
 	GVariantBuilder changes;
 	guint64 revision;
 
@@ -744,7 +745,9 @@ write_document(
 			g_variant_builder_add(&changes, "(st@ay)", backup_key, (guint64)0,
 			                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, backup, TRUE));
 	}
-	if (!lrg_mmo_store_commit(self->store, g_variant_builder_end(&changes), &local)) {
+	/* the batch is borrowed by the store: sink the builder's floating one */
+	batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+	if (!lrg_mmo_store_commit(self->store, batch, &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, local->message);
 		return FALSE;
 	}
@@ -895,7 +898,7 @@ write_realm(
 	lrg_save_document_set_section(document, "realm", realm, REALM_SECTION_VERSION);
 	lrg_save_document_set_section(document, "stats", stats, STATS_SECTION_VERSION);
 	lrg_save_document_set_section(document, "reports", reports, REPORTS_SECTION_VERSION);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	out = lrg_save_document_to_variant(document);
 	return write_document(self, REALM_KEY, out, NULL, 0, error);
 }
 
@@ -1031,7 +1034,7 @@ write_account(
 		                              account_section_version(account_extras[i]));
 	}
 	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	out = lrg_save_document_to_variant(document);
 	return write_document(self, key, out, NULL, 0, error);
 }
 
@@ -1279,7 +1282,7 @@ lf_server_store_add_report(
 	section = g_variant_ref_sink(g_variant_dict_end(&dict));
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
 	lrg_save_document_set_section(document, "report", section, REPORT_SECTION_VERSION);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	out = lrg_save_document_to_variant(document);
 	key = report_key(number);
 	if (!write_document(self, key, out, NULL, 0, error))
 		return 0;
@@ -1356,7 +1359,7 @@ lf_server_store_close_report(
 	section = g_variant_ref_sink(g_variant_dict_end(&dict));
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
 	lrg_save_document_set_section(document, "report", section, REPORT_SECTION_VERSION);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	out = lrg_save_document_to_variant(document);
 	key = report_key(number);
 	if (!write_document(self, key, out, NULL, 0, error))
 		return FALSE;
@@ -1413,7 +1416,7 @@ lf_server_store_save_groups(
 	}
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
 	lrg_save_document_set_section(document, "groups", owned, GROUPS_SECTION_VERSION);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	out = lrg_save_document_to_variant(document);
 	return write_document(self, GROUPS_KEY, out, NULL, 0, error);
 }
 
@@ -1479,6 +1482,7 @@ lf_server_store_write_mod(
 	g_autoptr(GError) local = NULL;
 	g_autofree gchar *key = NULL;
 	g_autofree gchar *backup_key = NULL;
+	g_autoptr(GVariant) batch = NULL;
 	GVariantBuilder changes;
 	guint64 revision;
 	guint64 backup_revision;
@@ -1514,7 +1518,9 @@ lf_server_store_write_mod(
 			                                               backup_bytes, TRUE));
 		}
 	}
-	if (!lrg_mmo_store_commit(self->store, g_variant_builder_end(&changes), &local)) {
+	/* the batch is borrowed by the store: sink the builder's floating one */
+	batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+	if (!lrg_mmo_store_commit(self->store, batch, &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, local->message);
 		return FALSE;
 	}

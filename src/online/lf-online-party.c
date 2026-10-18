@@ -998,10 +998,11 @@ lf_online_party_offer_loot(
 		g_autoptr(GVariant) state = NULL;
 		g_autoptr(GVariant) normal = NULL;
 		g_autofree gchar *name = NULL;
-		const gchar *full;
+		g_autofree gchar *full = NULL;
 
 		item = (LfItem *)g_ptr_array_index(items, i);
-		state = g_variant_ref_sink(lf_item_save_state(item));
+		/* transfer full (already sunk): no second reference */
+		state = lf_item_save_state(item);
 		normal = g_variant_get_normal_form(state);
 		if (g_variant_get_size(normal) == 0 || g_variant_get_size(normal) > LF_PARTY_ITEM_STATE_LIMIT)
 			continue;

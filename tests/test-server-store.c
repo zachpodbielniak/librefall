@@ -47,7 +47,8 @@ load_fixture(const gchar *relative)
 	value = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
 	                        &error);
 	g_assert_no_error(error);
-	return g_variant_ref_sink(value);
+	/* g_variant_parse() returns a full reference, never a floating one */
+	return value;
 }
 
 /* the section @name of a converted record, with its version */
@@ -274,7 +275,7 @@ test_report_record(void)
 	g_assert_cmpuint(g_strv_length((gchar **)context), ==, 2);
 
 	/* no earlier format of a report exists: refused, never guessed */
-	older = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	older = (g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 		"(uint32 3, {'report': <@a{sv} {}>}, {'report': uint32 1})", NULL, NULL, &error));
 	g_assert_no_error(error);
 	g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_REPORT, older, &steps, &error));
@@ -570,7 +571,7 @@ test_refused(void)
 	g_autoptr(GError) error = NULL;
 
 	/* a record from a newer server */
-	newer = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	newer = (g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 		"(uint32 4, {'profile': <@a{sv} {}>}, {'profile': uint32 4})", NULL, NULL, &error));
 	g_assert_no_error(error);
 	result = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, newer, NULL, &error);
@@ -579,7 +580,7 @@ test_refused(void)
 	g_clear_error(&error);
 
 	/* a damaged v1 profile: its step fails, nothing comes back */
-	damaged = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	damaged = (g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 		"(uint32 1, {'player': <'not a dictionary'>}, {'player': uint32 1})", NULL, NULL, &error));
 	g_assert_no_error(error);
 	result = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, damaged, NULL, &error);
@@ -604,6 +605,7 @@ plant_record(
 	g_autoptr(LrgMmoStore) store = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GVariant) batch = NULL;
 	GVariantBuilder changes;
 
 	store = lrg_mmo_store_new(path, &error);
@@ -612,7 +614,8 @@ plant_record(
 	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
 	g_variant_builder_add(&changes, "(st@ay)", key, (guint64)0,
 	                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, bytes, TRUE));
-	g_assert_true(lrg_mmo_store_commit(store, g_variant_builder_end(&changes), &error));
+	batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+	g_assert_true(lrg_mmo_store_commit(store, batch, &error));
 	g_assert_no_error(error);
 }
 

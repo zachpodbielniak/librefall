@@ -662,6 +662,18 @@ test_conditions(void)
 }
 
 /* the target messages: only well-formed ones pass */
+/* lf_multibox_validate_payload() borrows the payload: sunk here */
+static gboolean
+multibox_valid(
+	guint     opcode,
+	GVariant *payload
+){
+	g_autoptr(GVariant) owned = NULL;
+
+	owned = g_variant_ref_sink(payload);
+	return lf_multibox_validate_payload(opcode, owned);
+}
+
 static void
 test_payloads(void)
 {
@@ -669,34 +681,34 @@ test_payloads(void)
 	g_autoptr(GBytes) frame = NULL;
 	const gchar *room = "exterior:100,200";
 
-	g_assert_true(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	              g_variant_new("(yssddd)", 0, "", "", 0.0, 0.0, 0.0)));
-	g_assert_true(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	              g_variant_new("(yssddd)", 1, "Rat", "", 1.0, 2.0, 3.0)));
-	g_assert_true(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	              g_variant_new("(yssddd)", 2, "", "guest-1", 0.0, 0.0, 0.0)));
 	/* a kind out of range, fields a kind does not use, bad names, numbers */
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 3, "", "", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 0, "Rat", "", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 1, "", "", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 1, "Rat\n", "", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 2, "", "not an account!", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 1, "Rat", "", NAN, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 1, "Rat", "", 0.0, 1.0e9, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(ysdd)", 1, "Rat", 0.0, 0.0)));
-	g_assert_true(lf_multibox_validate_payload(LF_ONLINE_OPCODE_MEMBER_TARGET,
+	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_MEMBER_TARGET,
 	              g_variant_new("(ssyssddd)", "guest-1", room, 1, "Rat", "", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_MEMBER_TARGET,
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_MEMBER_TARGET,
 	               g_variant_new("(ssyssddd)", "guest-1", "nowhere", 1, "Rat", "", 0.0, 0.0, 0.0)));
-	g_assert_false(lf_multibox_validate_payload(LF_ONLINE_OPCODE_PING, g_variant_new("(x)", (gint64)1)));
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_PING, g_variant_new("(x)", (gint64)1)));
 
 	/* the protocol refuses to send a bad one, and decodes a good one */
 	g_assert_null(lf_online_encode(LF_ONLINE_OPCODE_TARGET, 1,
