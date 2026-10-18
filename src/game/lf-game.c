@@ -587,7 +587,8 @@ set_far_clip(LfGame *game)
 	far_clip = LF_GAME_FAR_CLIP;
 	world = lf_session_get_world(game->session);
 	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL)
-		far_clip = MAX(far_clip, lf_overworld_get_draw_distance(lf_world_get_overworld(world)));
+		/* M14 (U14.3): out to the horizon ring when it is on */
+		far_clip = MAX(far_clip, lf_overworld_get_view_reach(lf_world_get_overworld(world)));
 	lrg_game_3d_template_set_far_clip(LRG_GAME_3D_TEMPLATE(game->window), far_clip);
 }
 
@@ -903,6 +904,8 @@ lf_world_state_draw(LrgGameState *state)
 	}
 
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
+	/* M14 (U14.3): the world look's frame (sun, sky, heat haze) */
+	lf_game_world_look_prepare(self->game);
 	if (self->game->overworld != NULL)
 		lf_overworld_draw(self->game->overworld, eye);
 	if (self->game->session != NULL) {
@@ -1197,6 +1200,8 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	/* GPU data goes while the window (and its context) still exists */
 	g_clear_object(&self->game->retro_target);
 	g_clear_object(&self->game->colour_grade);
+	/* M14 (U14.3): the heat haze's target */
+	g_object_set_data(G_OBJECT(self->game), "lf-game-look-haze-target", NULL);
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
 	if (self->game->session != NULL) {

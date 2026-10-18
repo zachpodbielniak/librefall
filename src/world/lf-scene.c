@@ -1184,6 +1184,76 @@ lf_scene_draw(
 	lf_perf_end(LF_PERF_FLATS);
 }
 
+/* --- M14 (U14.3): the window glass pass (documented in lf-scene-private.h) --- */
+
+gboolean
+lf_scene_has_window_materials(LfScene *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (lf_model_batch_has_windows(self->models))
+		return TRUE;
+	g_hash_table_iter_init(&iter, self->object_models);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (lf_model_batch_has_windows((LfModelBatch *)value))
+			return TRUE;
+	g_hash_table_iter_init(&iter, self->prop_batches);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (lf_model_batch_has_windows((LfModelBatch *)value))
+			return TRUE;
+	return FALSE;
+}
+
+void
+lf_scene_draw_windows(
+	LfScene   *self,
+	GrlShader *shader
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(GRL_IS_SHADER(shader));
+
+	lf_model_batch_draw_windows(self->models, shader);
+	/* objects and props as draw_objects() and draw_props() place them */
+	for (i = 0; i < self->objects->len; i++) {
+		LfSceneObject *object;
+		LfModelBatch *batch;
+		LfTransform transform;
+		guint32 model_id;
+
+		object = (LfSceneObject *)g_ptr_array_index(self->objects, i);
+		model_id = lf_scene_object_get_model_id(object);
+		batch = model_id != 0 ? (LfModelBatch *)g_hash_table_lookup(self->object_models,
+		                                                            GUINT_TO_POINTER(model_id)) : NULL;
+		if (batch == NULL || !lf_model_batch_has_windows(batch))
+			continue;
+		lf_scene_object_get_transform(object, &transform);
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(transform.m);
+		lf_model_batch_draw_windows(batch, shader);
+		grl_rlgl_pop_matrix();
+	}
+	for (i = 0; i < self->props->len; i++) {
+		const ModelProp *prop;
+		LfModelBatch *batch;
+
+		prop = &g_array_index(self->props, ModelProp, i);
+		if (!prop->visible)
+			continue;
+		batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, prop->mesh);
+		if (batch == NULL || !lf_model_batch_has_windows(batch))
+			continue;
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(prop->transform.m);
+		lf_model_batch_draw_windows(batch, shader);
+		grl_rlgl_pop_matrix();
+	}
+}
+
 /* --- M2: collision sink and scene objects (contract U2.0) --- */
 
 LfCollisionGeometry *

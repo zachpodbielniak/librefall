@@ -12,6 +12,11 @@
  * animated water tile under DFU's horizon colour and transparency, and
  * the exponential fog becomes a full screen tint of the fog colour (the
  * renderer has no fog).  See docs/physics/water.org.
+ *
+ * M14 (U14.3): with video.water shader the regions are drawn instead
+ * with libregnum's #LrgWaterSurface (calm waves, the scene reflected
+ * and refracted, foam along the region's edges where it meets the
+ * walls); see docs/look/world-look.org.
  */
 
 #include "librefall.h"
@@ -46,6 +51,11 @@ struct _LfWaterRenderer {
 	LfWater        *built_from;  /* weak, compared only */
 	gboolean        built;
 	LfWater        *scratch;     /* owned: a collision world's water */
+
+	/* M14 (U14.3): the shaded surface and what it was built from */
+	LrgWaterSurface *shaded;
+	gdouble          shaded_signature;
+	LfWater         *shaded_from;  /* weak, compared only */
 };
 
 G_DEFINE_FINAL_TYPE(LfWaterRenderer, lf_water_renderer, G_TYPE_OBJECT)
@@ -58,7 +68,9 @@ lf_water_renderer_dispose(GObject *object)
 	self = LF_WATER_RENDERER(object);
 	g_clear_object(&self->batch);
 	g_clear_weak_pointer(&self->built_from);
+	g_clear_weak_pointer(&self->shaded_from);
 	g_clear_object(&self->scratch);
+	g_clear_object(&self->shaded);
 
 	G_OBJECT_CLASS(lf_water_renderer_parent_class)->dispose(object);
 }
@@ -247,6 +259,145 @@ lf_water_renderer_draw(
 	grl_draw_end_blend_mode();
 }
 
+/* --- M14 (U14.3): the shaded dungeon water --- */
+
+/* the region bounds for the foam callback */
+typedef struct {
+	gfloat bounds[4];
+} RegionEdge;
+
+/* foam along the region's edge, where the water meets the walls */
+static gfloat
+edge_foam(
+	gfloat   x,
+	gfloat   z,
+	gpointer user_data
+){
+	const RegionEdge *edge = (const RegionEdge *)user_data;
+	gfloat d;
+
+	d = MIN(MIN(x - edge->bounds[0], edge->bounds[2] - x), MIN(z - edge->bounds[1], edge->bounds[3] - z));
+	return 1.0f - CLAMP(d / LF_WATER_RENDERER_FOAM_WIDTH, 0.0f, 1.0f);
+}
+
+gboolean
+lf_water_renderer_build_shaded(
+	LfWaterRenderer  *self,
+	LfWater          *water,
+	GError          **error
+){
+	GrlColor shallow = { 46, 72, 62, 255 };
+	GrlColor deep = { 12, 26, 24, 255 };
+	GrlColor foam = { 170, 186, 176, 255 };
+	GrlColor horizon = { FOG_R * 2, FOG_G * 2, FOG_B * 2, 255 };
+	GrlColor zenith = { FOG_R, FOG_G, FOG_B, 255 };
+	GrlColor black = { 0, 0, 0, 255 };
+	const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WATER_RENDERER(self), FALSE);
+	g_return_val_if_fail(water == NULL || LF_IS_WATER(water), FALSE);
+
+	if (self->shaded == NULL) {
+		self->shaded = lrg_water_surface_new();
+		/* still dungeon pools: the default waves, a third as high */
+		lrg_water_surface_set_wave_scale(self->shaded, LF_WATER_RENDERER_DUNGEON_WAVES);
+		lrg_water_surface_set_optics(self->shaded, 0.4f, 0.7f, 0.02f, 6.0f);
+		lrg_water_surface_set_colors(self->shaded, &shallow, &deep, &foam);
+		lrg_water_surface_set_sky(self->shaded, &horizon, &zenith);
+		lrg_water_surface_set_sun(self->shaded, down, &black);
+	}
+	lrg_water_surface_clear(self->shaded);
+	self->shaded_signature = water_signature(water);
+	g_set_weak_pointer(&self->shaded_from, water);
+
+	n = water != NULL ? lf_water_get_region_count(water) : 0;
+	for (i = 0; i < n; i++) {
+		RegionEdge edge;
+		gfloat y;
+		guint cx;
+		guint cz;
+
+		lf_water_get_region(water, i, edge.bounds, &y, NULL);
+		/* a vertex about every LF_WATER_RENDERER_SHADED_SPACING, within
+		 * the patch limit */
+		cx = (guint)CLAMP(ceilf(fabsf(edge.bounds[2] - edge.bounds[0]) / LF_WATER_RENDERER_SHADED_SPACING),
+		                  1.0f, 200.0f);
+		cz = (guint)CLAMP(ceilf(fabsf(edge.bounds[3] - edge.bounds[1]) / LF_WATER_RENDERER_SHADED_SPACING),
+		                  1.0f, 200.0f);
+		if (!lrg_water_surface_add_grid(self->shaded, edge.bounds[0], edge.bounds[1], edge.bounds[2],
+		                                edge.bounds[3], y, cx, cz, edge_foam, &edge, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+LrgWaterSurface *
+lf_water_renderer_get_shaded(LfWaterRenderer *self)
+{
+	g_return_val_if_fail(LF_IS_WATER_RENDERER(self), NULL);
+	return self->shaded;
+}
+
+/* the session's water: the motor's, else its collision world's planes */
+static LfWater *
+session_water(
+	LfWaterRenderer *self,
+	LfSession       *session
+){
+	LfPlayerMotor *motor;
+	LfWater *water;
+
+	motor = lf_session_get_player_motor(session);
+	if (motor == NULL)
+		return NULL;
+	water = lf_player_motor_get_water(motor);
+	if (water == NULL) {
+		if (lf_player_motor_get_collision_world(motor) == NULL)
+			return NULL;
+		if (self->scratch == NULL)
+			self->scratch = lf_water_new();
+		lf_collision_world_fill_water(lf_player_motor_get_collision_world(motor), self->scratch);
+		water = self->scratch;
+	}
+	return water;
+}
+
+void
+lf_water_renderer_draw_session_from(
+	LfWaterRenderer *self,
+	LfSession       *session,
+	const gfloat    *eye
+){
+	g_autoptr(GError) error = NULL;
+	LfWater *water;
+	gint look;
+
+	g_return_if_fail(LF_IS_WATER_RENDERER(self));
+	g_return_if_fail(LF_IS_SESSION(session));
+
+	g_object_get(lf_session_get_config(session), "video-water", &look, NULL);
+	if (eye == NULL || look != LF_WATER_LOOK_SHADER) {
+		lf_water_renderer_draw_session(self, session);
+		return;
+	}
+	water = session_water(self, session);
+	if (water == NULL || lf_water_get_region_count(water) == 0)
+		return;
+	if (self->shaded == NULL || water != self->shaded_from || water_signature(water) != self->shaded_signature) {
+		if (!lf_water_renderer_build_shaded(self, water, &error)) {
+			g_warning("water renderer: %s", error->message);
+			lf_water_renderer_draw_session(self, session);
+			return;
+		}
+	}
+	/* the room so far, for the reflection and the refraction */
+	(void)lrg_water_surface_capture_scene(self->shaded);
+	if (!lrg_water_surface_draw(self->shaded, eye, (gfloat)fmod(lf_session_get_time(session), 3600.0)))
+		lf_water_renderer_draw_session(self, session);
+}
+
 void
 lf_water_renderer_draw_session(
 	LfWaterRenderer *self,
@@ -383,4 +534,6 @@ lf_water_renderer_release_gpu(LfWaterRenderer *self)
 
 	if (self->batch != NULL)
 		lrg_static_batch_unload(self->batch);
+	if (self->shaded != NULL)
+		lrg_water_surface_release_gpu(self->shaded);
 }

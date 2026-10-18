@@ -619,6 +619,9 @@
 #include "world/lf-atmosphere.h"
 #include "world/lf-sky-view.h"
 
+/* M14 (U14.3): the world look (water, windows, haze, horizon, landforms, grass, trees) */
+#include "look/lf-world-look.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

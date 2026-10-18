@@ -22,6 +22,7 @@
 #define LF_WATER_RENDERER_H
 
 #include <glib-object.h>
+#include <libregnum.h>
 #include "lf-types.h"
 #include "world/lf-coords.h"
 #include "assets/lf-assets.h"
@@ -137,6 +138,77 @@ lf_water_renderer_draw(
 	LfAssets        *assets,
 	gint             ground_archive,
 	gdouble          time
+);
+
+/**
+ * LF_WATER_RENDERER_FOAM_WIDTH:
+ *
+ * M14 (U14.3): how far from a region's edge the shaded water foams.
+ */
+#define LF_WATER_RENDERER_FOAM_WIDTH (1.2f)
+
+/**
+ * LF_WATER_RENDERER_SHADED_SPACING:
+ *
+ * M14 (U14.3): the shaded water's grid spacing in engine units.
+ */
+#define LF_WATER_RENDERER_SHADED_SPACING (0.75f)
+
+/**
+ * LF_WATER_RENDERER_DUNGEON_WAVES:
+ *
+ * M14 (U14.3): the shaded dungeon water's wave height, a share of
+ * #LrgWaterSurface's default waves.
+ */
+#define LF_WATER_RENDERER_DUNGEON_WAVES (0.35f)
+
+/**
+ * lf_water_renderer_build_shaded:
+ * @self: an #LfWaterRenderer
+ * @water: (nullable): the water regions
+ * @error: return location for a #GError
+ *
+ * M14 (U14.3, video.water shader): one #LrgWaterSurface patch per
+ * region at its surface, a vertex every
+ * %LF_WATER_RENDERER_SHADED_SPACING (at most 200 cells a side), with a
+ * shore factor rising to 1 within %LF_WATER_RENDERER_FOAM_WIDTH of the
+ * region's edge (foam where the water meets the walls).
+ *
+ * Returns: %TRUE when every region became a patch
+ */
+gboolean
+lf_water_renderer_build_shaded(
+	LfWaterRenderer  *self,
+	LfWater          *water,
+	GError          **error
+);
+
+/**
+ * lf_water_renderer_get_shaded: (skip)
+ * @self: an #LfWaterRenderer
+ *
+ * Returns: (transfer none) (nullable): the shaded surface of the last
+ *   lf_water_renderer_build_shaded(), or %NULL before one
+ */
+LrgWaterSurface *
+lf_water_renderer_get_shaded(LfWaterRenderer *self);
+
+/**
+ * lf_water_renderer_draw_session_from:
+ * @self: an #LfWaterRenderer
+ * @session: the session
+ * @eye: (array fixed-size=3) (nullable): the camera
+ *
+ * M14 (U14.3): with video.water shader (and an eye) the session's water
+ * through the water shader, the frame drawn so far captured for its
+ * reflection and refraction; otherwise, or when the shader is
+ * unavailable, lf_water_renderer_draw_session().
+ */
+void
+lf_water_renderer_draw_session_from(
+	LfWaterRenderer *self,
+	LfSession       *session,
+	const gfloat    *eye
 );
 
 /**

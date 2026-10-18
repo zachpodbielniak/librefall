@@ -74,6 +74,10 @@ struct _LfTerrainSampler {
 	 * take a reference under the lock (lf_terrain_sampler_set_roads()) */
 	GMutex        roads_lock;
 	LfRoadNetwork *roads;
+	/* M14 (U14.3): landform detail added to new samples (under the
+	 * same lock; NULL with video.landforms off) */
+	LrgTerrainDetail *landforms;
+	gdouble           landform_relief;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -894,6 +898,7 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->maps);
 	g_clear_object(&self->blocks);
 	g_clear_object(&self->roads);
+	g_clear_object(&self->landforms);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
 }
@@ -940,6 +945,100 @@ lf_terrain_sampler_get_roads(LfTerrainSampler *self)
 	roads = self->roads != NULL ? (LfRoadNetwork *)g_object_ref(self->roads) : NULL;
 	g_mutex_unlock(&self->roads_lock);
 	return roads;
+}
+
+void
+lf_terrain_sampler_set_landform_relief(
+	LfTerrainSampler *self,
+	gdouble           relief
+){
+	LrgTerrainDetail *detail;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+
+	relief = isfinite(relief) ? CLAMP(relief, 0.0, LF_TERRAIN_MAX_LANDFORM_RELIEF) : 0.0;
+	detail = NULL;
+	if (relief > 0.0) {
+		/* rolling hills with ridged, eroded crests, warped off the
+		 * noise lattice; one seed for the whole world */
+		detail = lrg_terrain_detail_new(LF_WORLD_LOOK_LANDFORM_SEED);
+		lrg_terrain_detail_set_amplitude(detail, (gfloat)relief);
+		lrg_terrain_detail_set_wavelength(detail, LF_WORLD_LOOK_LANDFORM_WAVELENGTH);
+		lrg_terrain_detail_set_octaves(detail, 5);
+		lrg_terrain_detail_set_ridge(detail, 0.55f);
+		lrg_terrain_detail_set_warp(detail, 0.35f);
+	}
+	g_mutex_lock(&self->roads_lock);
+	g_clear_object(&self->landforms);
+	self->landforms = detail;
+	self->landform_relief = relief;
+	g_mutex_unlock(&self->roads_lock);
+}
+
+gdouble
+lf_terrain_sampler_get_landform_relief(LfTerrainSampler *self)
+{
+	gdouble relief;
+
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), 0.0);
+	g_mutex_lock(&self->roads_lock);
+	relief = self->landform_relief;
+	g_mutex_unlock(&self->roads_lock);
+	return relief;
+}
+
+LfWoodsFile *
+lf_terrain_sampler_get_woods(LfTerrainSampler *self)
+{
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), NULL);
+	return self->woods;
+}
+
+/*
+ * apply_landforms:
+ * M14 (U14.3): adds the landform detail to the heights in place.  The
+ * heights are normalised (0 .. 1 of LF_TERRAIN_MAX_HEIGHT), the detail
+ * is in engine units (metres), so it is scaled by 1 / (max height x
+ * terrain scale); the sample grid is world-continuous (x east, y
+ * north, as the extra noise of lf_terrain_generate_heights()), so
+ * neighbouring pixels share their edge heights.  The detail fades in
+ * over LF_WORLD_LOOK_LANDFORM_FADE above the ocean elevation: water,
+ * beaches and the coastline stay where they are.
+ */
+static void
+apply_landforms(
+	LrgTerrainDetail *detail,
+	gfloat           *heights,
+	gint              map_pixel_x,
+	gint              map_pixel_y,
+	gfloat            terrain_scale
+){
+	g_autofree gfloat *weights = NULL;
+	gdouble step;
+	gsize i;
+
+	weights = g_new(gfloat, N_HEIGHTS);
+	for (i = 0; i < N_HEIGHTS; i++) {
+		gfloat t;
+
+		t = (heights[i] * LF_TERRAIN_MAX_HEIGHT - LF_TERRAIN_OCEAN_ELEVATION) /
+		    LF_WORLD_LOOK_LANDFORM_FADE;
+		t = CLAMP(t, 0.0f, 1.0f);
+		weights[i] = t * t * (3.0f - 2.0f * t);
+	}
+	step = (gdouble)LF_TERRAIN_SIZE / (gdouble)(HDIM - 1);
+	lrg_terrain_detail_apply(detail, heights, N_HEIGHTS, HDIM, HDIM,
+	                         (gdouble)map_pixel_x * (gdouble)LF_TERRAIN_SIZE,
+	                         (gdouble)(LF_MAP_PIXEL_HEIGHT - map_pixel_y) * (gdouble)LF_TERRAIN_SIZE,
+	                         step, step, weights,
+	                         1.0f / (LF_TERRAIN_MAX_HEIGHT * terrain_scale));
+	for (i = 0; i < N_HEIGHTS; i++) {
+		gfloat floor_height;
+
+		/* never under the sea floor the classic heights clamp to */
+		floor_height = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
+		heights[i] = CLAMP(heights[i], floor_height, 1.0f);
+	}
 }
 
 LfTerrainSampler *
@@ -1114,6 +1213,8 @@ lf_terrain_sampler_sample(
 	g_autoptr(GError) find_error = NULL;
 	g_autofree guint8 *tile_data = NULL;
 	g_autoptr(LfRoadNetwork) roads = NULL;
+	g_autoptr(LrgTerrainDetail) landforms = NULL;
+	g_autofree gfloat *classic = NULL;
 	gsize n_tile_data;
 	guint region;
 	guint location;
@@ -1154,17 +1255,44 @@ lf_terrain_sampler_sample(
 	sample->heights = lf_terrain_generate_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
 	sample->tilemap = g_new0(guint8, N_TILES);
 
-	/* location: average, ground tiles, flatten */
-	if (sample->location != NULL) {
-		calc_average_max(sample);
-		if (set_location_tiles(self, sample))
-			lf_terrain_blend_location(sample->heights, N_HEIGHTS, &sample->rect,
-			                          sample->average_height);
+	/* M14 (U14.3): landforms.  The classic heights are kept for
+	 * everything gameplay reads off them (the location's average
+	 * height, the ground tiles); the detailed copy becomes the
+	 * sample's heights, so the terrain mesh, the ground height the
+	 * player walks on and the nature placement all use the same
+	 * numbers.  A location flattens both the same way. */
+	g_mutex_lock(&self->roads_lock);
+	landforms = self->landforms != NULL ? (LrgTerrainDetail *)g_object_ref(self->landforms) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (landforms != NULL) {
+		classic = (gfloat *)g_memdup2(sample->heights, N_HEIGHTS * sizeof(gfloat));
+		apply_landforms(landforms, sample->heights, map_pixel_x, map_pixel_y, sample->terrain_scale);
 	}
 
-	/* DefaultTerrainTexturing, then the 0xff placeholders back to 0 */
-	tile_data = lf_terrain_tiles_generate_tile_data(sample->heights, N_HEIGHTS, map_pixel_x,
-	                                                map_pixel_y, &n_tile_data);
+	/* location: average, ground tiles, flatten */
+	if (sample->location != NULL) {
+		gfloat *detailed;
+
+		/* the average of the classic heights: the town sits where it
+		 * always did */
+		detailed = sample->heights;
+		if (classic != NULL)
+			sample->heights = classic;
+		calc_average_max(sample);
+		sample->heights = detailed;
+		if (set_location_tiles(self, sample)) {
+			lf_terrain_blend_location(sample->heights, N_HEIGHTS, &sample->rect,
+			                          sample->average_height);
+			if (classic != NULL)
+				lf_terrain_blend_location(classic, N_HEIGHTS, &sample->rect,
+				                          sample->average_height);
+		}
+	}
+
+	/* DefaultTerrainTexturing, then the 0xff placeholders back to 0
+	 * (from the classic heights: landforms move no tile) */
+	tile_data = lf_terrain_tiles_generate_tile_data(classic != NULL ? classic : sample->heights,
+	                                                N_HEIGHTS, map_pixel_x, map_pixel_y, &n_tile_data);
 	/* M10 (U10.2): roads and tracks at Basic Roads' seam, after the
 	 * ground is classified and before the marching squares blend it,
 	 * then the heights under the road are smoothed */

@@ -20,6 +20,7 @@
 #include "librefall.h"
 #include "world/lf-lighting-private.h"
 #include "world/lf-frustum-private.h"
+#include "world/lf-scene-private.h"
 
 #include <libregnum.h>
 #include <rlgl.h>
@@ -31,6 +32,7 @@ typedef struct {
 	GrlImage *image;     /* own texture of a replacement material, nullable */
 	gchar    *material;  /* its key */
 	gboolean  cutout;
+	gboolean  window;    /* M14 (U14.3): window glass with its mask set */
 } MaterialKey;
 
 struct _LfModelBatch {
@@ -475,9 +477,10 @@ lf_model_batch_upload(
 
 			emission = lf_assets_get_window_emission(self->assets, mk->archive, mk->record,
 			                                         0, &emission_error);
-			if (emission != NULL)
+			if (emission != NULL) {
 				lrg_static_batch_set_material_emission(self->batch, m, emission);
-			else if (emission_error != NULL)
+				mk->window = TRUE;
+			} else if (emission_error != NULL)
 				g_warning("model batch: window mask TEXTURE.%03u record %u: %s",
 				          mk->archive, mk->record, emission_error->message);
 		}
@@ -548,6 +551,48 @@ draw_casters(LfModelBatch *self)
 			continue;
 		lrg_static_batch_draw_chunk(batch, i);
 	}
+}
+
+gboolean
+lf_model_batch_has_windows(LfModelBatch *self)
+{
+	guint m;
+
+	g_return_val_if_fail(LF_IS_MODEL_BATCH(self), FALSE);
+	for (m = 0; m < self->keys->len; m++)
+		if (g_array_index(self->keys, MaterialKey, m).window)
+			return TRUE;
+	return FALSE;
+}
+
+/*
+ * lf_model_batch_draw_windows:
+ * M14 (U14.3): the chunks whose material is window glass (its mask
+ * set at upload), again, with @shader (the world look's glass pass).
+ */
+void
+lf_model_batch_draw_windows(
+	LfModelBatch *self,
+	GrlShader    *shader
+){
+	guint n;
+	guint c;
+
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+	g_return_if_fail(GRL_IS_SHADER(shader));
+
+	if (!lrg_static_batch_is_uploaded(self->batch))
+		return;
+	n = lrg_static_batch_get_chunk_count(self->batch);
+	lrg_static_batch_set_shader(self->batch, shader);
+	for (c = 0; c < n; c++) {
+		guint m;
+
+		m = lrg_static_batch_get_chunk_material(self->batch, c);
+		if (m < self->keys->len && g_array_index(self->keys, MaterialKey, m).window)
+			lrg_static_batch_draw_chunk(self->batch, c);
+	}
+	lrg_static_batch_set_shader(self->batch, NULL);
 }
 
 void

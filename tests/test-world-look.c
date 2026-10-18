@@ -1,0 +1,551 @@
+/*
+ * test-world-look.c - M14 (U14.3) the world look: option mapping,
+ * landforms in the terrain sampler (collision height == visual height,
+ * tiles and towns unchanged), low-poly trees replacing tree billboards,
+ * the shaded dungeon water, and the climate helpers (temperature, heat
+ * haze, tree shapes, grass, shore foam)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Headless and hermetic: the synthetic overworld of lf_tl_make_overworld()
+ * (no real ARENA2), G_TEST_OPTION_ISOLATE_DIRS.
+ */
+
+#include <librefall.h>
+#include "fixtures/lf-test-world.h"
+#include "fixtures/lf-test-data.h"
+
+#include <math.h>
+#include <string.h>
+
+/* a wilderness pixel of the fixture and the fixture's town */
+#define WILD_X  (50)
+#define WILD_Y  (50)
+#define DOCKS_X (100)
+#define DOCKS_Y (200)
+
+#define HDIM (LF_TERRAIN_HEIGHTMAP_DIM)
+
+typedef struct {
+	gchar        *root;
+	gchar        *arena2;
+	LfVfs        *vfs;
+	LfHookBus    *hooks;
+	LfAssets     *assets;
+	LfWoodsFile  *woods;
+	LfMapsFile   *maps;
+	LfBlocksFile *blocks;
+} World;
+
+/* the synthetic world; @tall_nature: nature records 1 x 3 m (trees) */
+static void
+world_open(
+	World    *w,
+	gboolean  tall_nature
+){
+	g_autofree gchar *woods = NULL;
+	g_autofree gchar *maps = NULL;
+	g_autofree gchar *blocks = NULL;
+	g_autoptr(GError) error = NULL;
+
+	w->root = g_dir_make_tmp("lf-world-look-XXXXXX", NULL);
+	g_assert_nonnull(w->root);
+	w->arena2 = lf_tl_make_overworld(w->root);
+	if (tall_nature) {
+		g_autoptr(GBytes) nature = NULL;
+		g_autofree gchar *path = NULL;
+
+		/* 40 x 120 texels: 1 x 3 engine units, a tree's shape */
+		nature = lf_td_texture_archive(LF_TL_NATURE_RECORDS, 40, 120);
+		path = g_build_filename(w->arena2, "TEXTURE.504", NULL);
+		g_assert_true(g_file_set_contents(path, g_bytes_get_data(nature, NULL),
+		                                  (gssize)g_bytes_get_size(nature), NULL));
+	}
+	w->vfs = lf_vfs_new(w->arena2);
+	w->hooks = lf_hook_bus_new();
+	w->assets = lf_assets_new(w->vfs, w->hooks);
+	woods = g_build_filename(w->arena2, "WOODS.WLD", NULL);
+	maps = g_build_filename(w->arena2, "MAPS.BSA", NULL);
+	blocks = g_build_filename(w->arena2, "BLOCKS.BSA", NULL);
+	w->woods = lf_woods_file_new_from_file(woods, &error);
+	g_assert_no_error(error);
+	w->maps = lf_maps_file_new_from_file(maps, &error);
+	g_assert_no_error(error);
+	w->blocks = lf_blocks_file_new_from_file(blocks, &error);
+	g_assert_no_error(error);
+}
+
+static void
+world_close(World *w)
+{
+	g_clear_object(&w->blocks);
+	g_clear_object(&w->maps);
+	g_clear_object(&w->woods);
+	g_clear_object(&w->assets);
+	g_clear_object(&w->hooks);
+	g_clear_object(&w->vfs);
+	lf_td_rm_rf(w->root);
+	g_free(w->arena2);
+	g_free(w->root);
+}
+
+static LfTerrainSample *
+sample_pixel(
+	World   *w,
+	gdouble  relief,
+	gint     x,
+	gint     y
+){
+	g_autoptr(LfTerrainSampler) sampler = NULL;
+	g_autoptr(GError) error = NULL;
+	LfTerrainSample *sample;
+
+	sampler = lf_terrain_sampler_new(w->woods, w->maps, w->blocks);
+	lf_terrain_sampler_set_landform_relief(sampler, relief);
+	g_assert_cmpfloat(lf_terrain_sampler_get_landform_relief(sampler), ==, relief);
+	sample = lf_terrain_sampler_sample(sampler, x, y, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(sample);
+	return sample;
+}
+
+/* ------------------------------------------------------------------ */
+/* Options                                                              */
+
+static void
+test_options(void)
+{
+	g_autoptr(LfConfig) config = lf_config_new();
+	g_autoptr(GError) error = NULL;
+	LfWorldLookSettings s;
+
+	/* the defaults are the base game */
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_true(lf_world_look_settings_is_classic(&s));
+	g_assert_cmpint(s.water, ==, LF_WATER_LOOK_CLASSIC);
+	g_assert_cmpint(s.windows, ==, LF_WINDOW_LOOK_CLASSIC);
+	g_assert_cmpint(s.trees, ==, LF_TREE_LOOK_CLASSIC);
+	g_assert_false(s.heat_haze || s.horizon_ring || s.landforms || s.grass);
+	g_assert_cmpint(s.horizon_distance, ==, 8);
+	g_assert_cmpfloat(s.landform_relief, ==, 10.0);
+	g_assert_cmpfloat(lf_world_look_get_landform_relief(config), ==, 0.0);
+
+	/* the YAML keys and nicks */
+	g_assert_true(lf_config_set_from_string(config, "video.water", "shader", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.windows", "real", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.trees", "low-poly", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.heat-haze", "true", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.horizon-ring", "true", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.horizon-distance", "12", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.landforms", "true", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.landform-relief", "6.5", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.grass", "true", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.grass-density", "0.4", &error));
+	g_assert_true(lf_config_set_from_string(config, "video.grass-distance", "30", &error));
+	g_assert_no_error(error);
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_false(lf_world_look_settings_is_classic(&s));
+	g_assert_cmpint(s.water, ==, LF_WATER_LOOK_SHADER);
+	g_assert_cmpint(s.windows, ==, LF_WINDOW_LOOK_REAL);
+	g_assert_cmpint(s.trees, ==, LF_TREE_LOOK_LOW_POLY);
+	g_assert_true(s.heat_haze && s.horizon_ring && s.landforms && s.grass);
+	g_assert_cmpint(s.horizon_distance, ==, 12);
+	g_assert_cmpfloat_with_epsilon(s.grass_density, 0.4, 1e-9);
+	g_assert_cmpfloat_with_epsilon(s.grass_distance, 30.0, 1e-9);
+	g_assert_cmpfloat_with_epsilon(lf_world_look_get_landform_relief(config), 6.5, 1e-9);
+
+	/* bad values are errors and change nothing */
+	g_assert_false(lf_config_set_from_string(config, "video.water", "ocean", &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_assert_false(lf_config_set_from_string(config, "video.horizon-distance", "99", &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_cmpint(s.water, ==, LF_WATER_LOOK_SHADER);
+	g_assert_cmpint(s.horizon_distance, ==, 12);
+}
+
+/* ------------------------------------------------------------------ */
+/* Landforms                                                            */
+
+static void
+test_landforms_sampler(void)
+{
+	World w;
+	g_autoptr(LfTerrainSample) classic = NULL;
+	g_autoptr(LfTerrainSample) detailed = NULL;
+	g_autoptr(LfTerrainSample) again = NULL;
+	g_autoptr(LfTerrainSample) town_classic = NULL;
+	g_autoptr(LfTerrainSample) town_detailed = NULL;
+	g_autoptr(LfTerrainSample) east = NULL;
+	g_autoptr(LfTerrainSample) east_classic = NULL;
+	const gfloat *hec;
+	const gfloat *hc;
+	const gfloat *hd;
+	const gfloat *he;
+	gsize n;
+	gfloat scale;
+	gfloat max_diff;
+	gsize i;
+	gint y;
+	LfTerrainRect rect;
+
+	world_open(&w, FALSE);
+	classic = sample_pixel(&w, 0.0, WILD_X, WILD_Y);
+	detailed = sample_pixel(&w, 10.0, WILD_X, WILD_Y);
+	again = sample_pixel(&w, 10.0, WILD_X, WILD_Y);
+
+	/* deterministic */
+	hd = lf_terrain_sample_get_heights(detailed, &n);
+	g_assert_cmpuint(n, ==, (gsize)HDIM * HDIM);
+	g_assert_cmpmem(hd, n * sizeof(gfloat), lf_terrain_sample_get_heights(again, NULL), n * sizeof(gfloat));
+
+	/* the wilderness gains relief within the relief (normalised units) */
+	hc = lf_terrain_sample_get_heights(classic, NULL);
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(detailed);
+	max_diff = 0.0f;
+	for (i = 0; i < n; i++) {
+		gfloat d = fabsf(hd[i] - hc[i]) * scale;
+
+		g_assert_cmpfloat(d, <=, 10.0f + 1e-3f);
+		max_diff = MAX(max_diff, d);
+		/* never under the sea floor */
+		g_assert_cmpfloat(hd[i], >=, LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT - 1e-6f);
+	}
+	g_assert_cmpfloat(max_diff, >, 1.0f);
+
+	/* gameplay data is the classic one: the same ground tiles */
+	g_assert_cmpmem(lf_terrain_sample_get_tilemap(classic, NULL), (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM,
+	                lf_terrain_sample_get_tilemap(detailed, NULL), (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+
+	/* the detail continues across the pixel edge exactly as the classic
+	 * heights do (no new seam) */
+	east = sample_pixel(&w, 10.0, WILD_X + 1, WILD_Y);
+	east_classic = sample_pixel(&w, 0.0, WILD_X + 1, WILD_Y);
+	he = lf_terrain_sample_get_heights(east, NULL);
+	hec = lf_terrain_sample_get_heights(east_classic, NULL);
+	for (y = 0; y < HDIM; y++) {
+		gfloat seam_classic = fabsf(hc[y * HDIM + HDIM - 1] - hec[y * HDIM]);
+		gfloat seam = fabsf(hd[y * HDIM + HDIM - 1] - he[y * HDIM]);
+
+		g_assert_cmpfloat(seam, <=, seam_classic + 1e-5f);
+	}
+
+	/* a town: the same average height, the same tiles, flat as before */
+	town_classic = sample_pixel(&w, 0.0, DOCKS_X, DOCKS_Y);
+	town_detailed = sample_pixel(&w, 10.0, DOCKS_X, DOCKS_Y);
+	g_assert_nonnull(lf_terrain_sample_get_location(town_detailed));
+	g_assert_cmpfloat(lf_terrain_sample_get_average_height(town_classic), ==,
+	                  lf_terrain_sample_get_average_height(town_detailed));
+	g_assert_cmpmem(lf_terrain_sample_get_tilemap(town_classic, NULL), (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM,
+	                lf_terrain_sample_get_tilemap(town_detailed, NULL), (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+	lf_terrain_sample_get_location_rect(town_detailed, &rect);
+	{
+		gfloat u;
+		gfloat v;
+
+		/* the middle of the location rectangle (tile units) */
+		u = (rect.x_min + rect.x_max) * 0.5f / (gfloat)LF_TERRAIN_TILEMAP_DIM;
+		v = (rect.y_min + rect.y_max) * 0.5f / (gfloat)LF_TERRAIN_TILEMAP_DIM;
+		g_assert_cmpfloat_with_epsilon(lf_terrain_sample_sample_height(town_detailed, u, v),
+		                               lf_terrain_sample_sample_height(town_classic, u, v), 1e-3f);
+	}
+
+	/* out of range is clamped, not an error */
+	{
+		g_autoptr(LfTerrainSampler) sampler = lf_terrain_sampler_new(w.woods, w.maps, w.blocks);
+
+		lf_terrain_sampler_set_landform_relief(sampler, 500.0);
+		g_assert_cmpfloat(lf_terrain_sampler_get_landform_relief(sampler), ==, LF_TERRAIN_MAX_LANDFORM_RELIEF);
+		lf_terrain_sampler_set_landform_relief(sampler, NAN);
+		g_assert_cmpfloat(lf_terrain_sampler_get_landform_relief(sampler), ==, 0.0);
+	}
+	world_close(&w);
+}
+
+/* the ground the player walks on is the terrain that is drawn */
+static void
+test_landforms_collision_matches_visual(void)
+{
+	World w;
+	g_autoptr(LfConfig) config = lf_config_new();
+	g_autoptr(LfOverworld) overworld = NULL;
+	g_autoptr(LfTerrainSample) sample = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat start[3];
+	gfloat origin[3];
+	gfloat offset;
+	gboolean first;
+	gint i;
+	gint j;
+
+	world_open(&w, FALSE);
+	g_object_set(config, "world-view-distance", 1, "video-landforms", TRUE, "video-landform-relief", 12.0, NULL);
+	overworld = lf_overworld_new(config, w.hooks, w.assets, w.woods, w.maps, w.blocks);
+	g_assert_cmpfloat(lf_terrain_sampler_get_landform_relief(lf_overworld_get_sampler(overworld)), ==, 12.0);
+	g_assert_true(lf_overworld_start_at_map_pixel(overworld, WILD_X, WILD_Y, start, &error));
+	g_assert_no_error(error);
+
+	/* the visual heights: the sample the terrain chunk was made of */
+	sample = lf_terrain_sampler_sample(lf_overworld_get_sampler(overworld), WILD_X, WILD_Y, &error);
+	g_assert_no_error(error);
+	lf_streaming_plan_get_map_pixel_origin(lf_overworld_get_streaming_plan(overworld), WILD_X, WILD_Y, origin);
+
+	/* at every 8th heightmap vertex the collision ground (what the
+	 * motor stands on) equals the sample's height, up to the constant
+	 * floating-origin offset */
+	first = TRUE;
+	offset = 0.0f;
+	for (j = 1; j < HDIM - 1; j += 8) {
+		for (i = 1; i < HDIM - 1; i += 8) {
+			gfloat u = (gfloat)i / (gfloat)(HDIM - 1);
+			gfloat v = (gfloat)j / (gfloat)(HDIM - 1);
+			gfloat x = origin[0] + u * LF_TERRAIN_SIZE;
+			gfloat z = origin[2] - v * LF_TERRAIN_SIZE;
+			gfloat ground;
+			gfloat visual;
+
+			g_assert_true(lf_overworld_get_ground_height(overworld, x, z, &ground));
+			visual = lf_terrain_sample_sample_height(sample, u, v);
+			if (first) {
+				offset = ground - visual;
+				first = FALSE;
+			}
+			g_assert_cmpfloat_with_epsilon(ground - visual, offset, 2e-3f);
+		}
+	}
+	/* the start position is on that ground */
+	{
+		gfloat ground;
+
+		g_assert_true(lf_overworld_get_ground_height(overworld, start[0], start[2], &ground));
+		g_assert_cmpfloat_with_epsilon(start[1], ground, 1e-3f);
+	}
+	world_close(&w);
+}
+
+/* ------------------------------------------------------------------ */
+/* Low-poly trees                                                       */
+
+static void
+test_trees_replace_billboards(void)
+{
+	World w;
+	g_autoptr(LfConfig) classic_config = lf_config_new();
+	g_autoptr(LfConfig) tree_config = lf_config_new();
+	g_autoptr(LfOverworld) classic = NULL;
+	g_autoptr(LfOverworld) trees = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat start[3];
+	guint classic_flats;
+	guint tree_flats;
+	guint n_trees;
+
+	world_open(&w, TRUE);
+	g_object_set(classic_config, "world-view-distance", 1, NULL);
+	g_object_set(tree_config, "world-view-distance", 1, "video-trees", LF_TREE_LOOK_LOW_POLY, NULL);
+	classic = lf_overworld_new(classic_config, w.hooks, w.assets, w.woods, w.maps, w.blocks);
+	trees = lf_overworld_new(tree_config, w.hooks, w.assets, w.woods, w.maps, w.blocks);
+	g_assert_true(lf_overworld_start_at_map_pixel(classic, WILD_X, WILD_Y, start, &error));
+	g_assert_true(lf_overworld_start_at_map_pixel(trees, WILD_X, WILD_Y, start, &error));
+	g_assert_no_error(error);
+
+	classic_flats = lf_overworld_get_flat_count(classic);
+	tree_flats = lf_overworld_get_flat_count(trees);
+	n_trees = lf_world_look_get_tree_count(lf_overworld_get_world_look(trees));
+	/* every tall nature billboard became a tree, nothing else changed */
+	g_assert_cmpuint(classic_flats, >, 0);
+	g_assert_cmpuint(n_trees, ==, classic_flats);
+	g_assert_cmpuint(tree_flats, ==, 0);
+	g_assert_cmpuint(lf_world_look_get_tree_count(lf_overworld_get_world_look(classic)), ==, 0);
+	world_close(&w);
+
+	/* short nature (the fixture's 0.2 x 0.4 records) stays billboards */
+	world_open(&w, FALSE);
+	{
+		g_autoptr(LfOverworld) small = NULL;
+
+		small = lf_overworld_new(tree_config, w.hooks, w.assets, w.woods, w.maps, w.blocks);
+		g_assert_true(lf_overworld_start_at_map_pixel(small, WILD_X, WILD_Y, start, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_world_look_get_tree_count(lf_overworld_get_world_look(small)), ==, 0);
+		g_assert_cmpuint(lf_overworld_get_flat_count(small), >, 0);
+	}
+	world_close(&w);
+}
+
+static void
+test_tree_rules(void)
+{
+	guint32 seed;
+	guint palms;
+	guint conifers;
+
+	g_assert_true(lf_world_look_is_tree(1.0f, 3.0f));
+	g_assert_true(lf_world_look_is_tree(3.5f, 3.2f));     /* a broad crown */
+	g_assert_false(lf_world_look_is_tree(1.0f, 2.2f));    /* too low: a bush */
+	g_assert_false(lf_world_look_is_tree(6.0f, 3.0f));    /* a wide thicket */
+	g_assert_false(lf_world_look_is_tree(0.0f, 5.0f));
+	g_assert_false(lf_world_look_is_tree(1.0f, NAN));
+
+	palms = 0;
+	conifers = 0;
+	for (seed = 0; seed < 4000; seed += 7) {
+		LrgTreeShape desert = lf_world_look_tree_shape(224, FALSE, seed);
+		LrgTreeShape mountain = lf_world_look_tree_shape(226, FALSE, seed);
+
+		g_assert_true(desert == LRG_TREE_SHAPE_PALM || desert == LRG_TREE_SHAPE_DEAD ||
+		              desert == LRG_TREE_SHAPE_SHRUB);
+		g_assert_true(mountain == LRG_TREE_SHAPE_CONIFER || mountain == LRG_TREE_SHAPE_DEAD);
+		palms += desert == LRG_TREE_SHAPE_PALM;
+		conifers += mountain == LRG_TREE_SHAPE_CONIFER;
+		/* no leaves in winter */
+		g_assert_cmpint(lf_world_look_tree_shape(231, TRUE, seed), !=, LRG_TREE_SHAPE_BROADLEAF);
+		/* the same seed, the same tree */
+		g_assert_cmpint(lf_world_look_tree_shape(231, FALSE, seed), ==, lf_world_look_tree_shape(231, FALSE, seed));
+	}
+	g_assert_cmpuint(palms, >, 300);
+	g_assert_cmpuint(conifers, >, 450);
+}
+
+/* ------------------------------------------------------------------ */
+/* Heat haze, grass, shore                                              */
+
+static void
+test_temperature_and_haze(void)
+{
+	gdouble desert_noon;
+	gdouble desert_night;
+	gdouble mountain_noon;
+	gdouble rain;
+
+	desert_noon = lf_world_look_air_temperature(225, 14, 0, LF_WORLD_SEASON_SUMMER, LF_WEATHER_TYPE_SUNNY);
+	desert_night = lf_world_look_air_temperature(225, 2, 0, LF_WORLD_SEASON_SUMMER, LF_WEATHER_TYPE_SUNNY);
+	mountain_noon = lf_world_look_air_temperature(226, 14, 0, LF_WORLD_SEASON_SUMMER, LF_WEATHER_TYPE_SUNNY);
+	rain = lf_world_look_air_temperature(225, 14, 0, LF_WORLD_SEASON_SUMMER, LF_WEATHER_TYPE_RAIN);
+	g_assert_cmpfloat_with_epsilon(desert_noon, 36.0 + 7.0 + 4.0, 1e-9);
+	g_assert_cmpfloat_with_epsilon(desert_night, 36.0 - 7.0 + 4.0, 1e-9);
+	g_assert_cmpfloat(mountain_noon, <, LF_WORLD_LOOK_HAZE_TEMPERATURE);
+	g_assert_cmpfloat(rain, <, desert_noon);
+	g_assert_cmpfloat(lf_world_look_air_temperature(231, 14, 0, LF_WORLD_SEASON_WINTER, LF_WEATHER_TYPE_SNOW),
+	                  <, 5.0);
+
+	/* hot desert afternoon: full haze; night: none; mountains: none */
+	g_assert_cmpfloat_with_epsilon(lf_world_look_heat_haze_amount(desert_noon, 1.0), 1.0, 1e-9);
+	g_assert_cmpfloat(lf_world_look_heat_haze_amount(desert_noon, 0.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_heat_haze_amount(mountain_noon, 1.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_heat_haze_amount(LF_WORLD_LOOK_HAZE_TEMPERATURE + 5.0, 1.0), ==, 0.5);
+	g_assert_cmpfloat(lf_world_look_heat_haze_amount(NAN, 1.0), ==, 0.0);
+}
+
+static void
+test_grass_and_shore(void)
+{
+	g_autofree guint8 *tiles = g_new0(guint8, (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+	gint c;
+	gint r;
+
+	g_assert_cmpfloat(lf_world_look_grass_density(231, FALSE, LF_TERRAIN_TILE_GRASS), ==, 1.0f);
+	g_assert_cmpfloat(lf_world_look_grass_density(231, TRUE, LF_TERRAIN_TILE_GRASS), ==, 0.0f);
+	g_assert_cmpfloat(lf_world_look_grass_density(231, FALSE, LF_TERRAIN_TILE_DIRT), ==, 0.0f);
+	g_assert_cmpfloat(lf_world_look_grass_density(224, FALSE, LF_TERRAIN_TILE_GRASS), <,
+	                  lf_world_look_grass_density(228, FALSE, LF_TERRAIN_TILE_GRASS));
+	g_assert_cmpfloat(lf_world_look_grass_density(223, FALSE, LF_TERRAIN_TILE_GRASS), ==, 0.0f);
+
+	/* land (grass) west of column 64, water east of it */
+	for (r = 0; r < LF_TERRAIN_TILEMAP_DIM; r++)
+		for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++)
+			tiles[r * LF_TERRAIN_TILEMAP_DIM + c] = c < 64 ? LF_TERRAIN_TILE_GRASS : LF_TERRAIN_TILE_WATER;
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, 10, 5), ==, 0.0f);   /* land */
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, 64, 5), ==, 1.0f);   /* the beach */
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, 65, 5), <, 1.0f);
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, 65, 5), >, 0.0f);
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, 66, 5), <, lf_world_look_shore_factor(tiles, 65, 5));
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, 100, 5), ==, 0.0f);  /* open sea */
+	g_assert_cmpfloat(lf_world_look_shore_factor(tiles, -5, 500), ==, 0.0f); /* clamped */
+}
+
+/* ------------------------------------------------------------------ */
+/* The shaded dungeon water and the look's lifetime                     */
+
+static void
+test_shaded_dungeon_water(void)
+{
+	g_autoptr(LfWaterRenderer) renderer = lf_water_renderer_new();
+	g_autoptr(LfWater) water = lf_water_new();
+	g_autoptr(GError) error = NULL;
+	LrgWaterSurface *surface;
+	const gfloat *foam;
+	guint n;
+
+	lf_water_add_region(water, 0.0f, 0.0f, 6.0f, 3.0f, -1.0f, 1);
+	lf_water_add_region(water, 10.0f, 0.0f, 11.5f, 1.5f, -2.0f, 1);
+	g_assert_null(lf_water_renderer_get_shaded(renderer));
+	g_assert_true(lf_water_renderer_build_shaded(renderer, water, &error));
+	g_assert_no_error(error);
+	surface = lf_water_renderer_get_shaded(renderer);
+	g_assert_nonnull(surface);
+	g_assert_cmpuint(lrg_water_surface_get_patch_count(surface), ==, 2);
+	/* 6 x 3 at 0.75: 8 x 4 cells */
+	foam = lrg_water_surface_get_patch_foam(surface, 0, &n);
+	g_assert_cmpuint(n, ==, 9 * 5);
+	/* foam at the walls, none in the middle */
+	g_assert_cmpfloat(foam[0], ==, 1.0f);
+	g_assert_cmpfloat(foam[2 * 9 + 4], <, 0.1f);
+	/* calm: a third of the default waves */
+	g_assert_cmpfloat(lrg_water_surface_get_max_height(surface), <, 0.1f);
+
+	/* rebuilt from nothing: no patches */
+	g_assert_true(lf_water_renderer_build_shaded(renderer, NULL, &error));
+	g_assert_cmpuint(lrg_water_surface_get_patch_count(surface), ==, 0);
+}
+
+static void
+test_look_lifetime(void)
+{
+	g_autoptr(LfConfig) config = lf_config_new();
+	g_autoptr(LfWorldLook) look = lf_world_look_new(config);
+	LfWorldLookSettings s;
+
+	/* no session: no haze, nothing counted, the reach is the view's */
+	lf_world_look_prepare(look, NULL);
+	g_assert_cmpfloat(lf_world_look_get_heat_haze(look), ==, 0.0);
+	g_assert_true(lrg_heat_haze_is_identity(lf_world_look_get_heat_haze_effect(look)));
+	g_assert_cmpuint(lf_world_look_get_grass_count(look), ==, 0);
+	g_assert_cmpuint(lf_world_look_get_water_vertex_count(look), ==, 0);
+	g_assert_cmpuint(lf_world_look_get_horizon_vertex_count(look), ==, 0);
+	g_assert_cmpfloat(lf_world_look_get_horizon_reach(look, 2000.0f), ==, 2000.0f);
+
+	/* the ring reaches its distance beyond the streamed terrain */
+	g_object_set(config, "video-horizon-ring", TRUE, "video-horizon-distance", 4, NULL);
+	g_assert_cmpfloat_with_epsilon(lf_world_look_get_horizon_reach(look, 2000.0f),
+	                               2000.0f - LF_TERRAIN_SIZE * 0.5f + 4.0f * LF_TERRAIN_SIZE, 1e-3f);
+	lf_world_look_prepare(look, NULL);
+	lf_world_look_get_settings(look, &s);
+	g_assert_true(s.horizon_ring);
+	/* unloading what was never loaded is harmless */
+	lf_world_look_pixel_unloaded(look, 3, 4);
+	lf_world_look_release_gpu(look);
+}
+
+int
+main(
+	int    argc,
+	char **argv
+){
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
+
+	g_test_add_func("/world-look/options", test_options);
+	g_test_add_func("/world-look/landforms/sampler", test_landforms_sampler);
+	g_test_add_func("/world-look/landforms/collision-matches-visual", test_landforms_collision_matches_visual);
+	g_test_add_func("/world-look/trees/replace-billboards", test_trees_replace_billboards);
+	g_test_add_func("/world-look/trees/rules", test_tree_rules);
+	g_test_add_func("/world-look/haze/temperature", test_temperature_and_haze);
+	g_test_add_func("/world-look/grass-and-shore", test_grass_and_shore);
+	g_test_add_func("/world-look/water/dungeon", test_shaded_dungeon_water);
+	g_test_add_func("/world-look/lifetime", test_look_lifetime);
+
+	return g_test_run();
+}

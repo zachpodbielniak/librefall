@@ -24,6 +24,8 @@
 #include <string.h>
 
 #define LOOK_VIEW_KEY "lf-game-look-view"
+/* M14 (U14.3): the heat haze's own target when a grade follows it */
+#define HAZE_TARGET_KEY "lf-game-look-haze-target"
 
 /* the chosen pin's beacon: the cyan of its compass mark */
 #define PIN_R (80)
@@ -115,6 +117,18 @@ current_grade(LfGame *game)
 	return game->colour_grade;
 }
 
+/* M14 (U14.3): the haze effect when this frame has heat haze */
+static LrgHeatHaze *
+current_haze(LfGame *game)
+{
+	LfWorldLook *look;
+
+	look = lf_game_get_world_look(game);
+	if (look == NULL || lf_world_look_get_heat_haze(look) <= 0.0)
+		return NULL;
+	return lf_world_look_get_heat_haze_effect(look);
+}
+
 gboolean
 lf_game_look_target_size(
 	LfGame *game,
@@ -123,7 +137,7 @@ lf_game_look_target_size(
 	gint   *out_width,
 	gint   *out_height
 ){
-	if (width <= 0 || height <= 0 || current_grade(game) == NULL)
+	if (width <= 0 || height <= 0 || (current_grade(game) == NULL && current_haze(game) == NULL))
 		return FALSE;
 	*out_width = width;
 	*out_height = height;
@@ -138,10 +152,55 @@ lf_game_look_draw_view(
 	const GrlRectangle *dest
 ){
 	LrgColorGrade *grade;
+	LrgHeatHaze *haze;
 
 	grade = current_grade(game);
-	if (grade == NULL)
+	haze = current_haze(game);
+	if (grade == NULL && haze == NULL)
 		return FALSE;
+	if (haze != NULL && grade == NULL) {
+		/* M14 (U14.3): the shimmer straight to the screen */
+		lrg_heat_haze_draw_texture(haze, texture, source, dest);
+		return TRUE;
+	}
+	if (haze != NULL) {
+		GrlRenderTexture *target;
+		GrlRectangle full;
+		GrlRectangle flipped;
+		gint w;
+		gint h;
+
+		/* haze first into a target of the destination's size, then
+		 * the grade of that (render textures are stored bottom up) */
+		w = (gint)dest->width;
+		h = (gint)dest->height;
+		target = (GrlRenderTexture *)g_object_get_data(G_OBJECT(game), HAZE_TARGET_KEY);
+		if (target != NULL && (grl_render_texture_get_width(target) != w ||
+		                       grl_render_texture_get_height(target) != h)) {
+			g_object_set_data(G_OBJECT(game), HAZE_TARGET_KEY, NULL);
+			target = NULL;
+		}
+		if (target == NULL && w > 0 && h > 0) {
+			target = grl_render_texture_new(w, h);
+			if (target != NULL && !grl_render_texture_is_valid(target))
+				g_clear_object(&target);
+			if (target != NULL)
+				g_object_set_data_full(G_OBJECT(game), HAZE_TARGET_KEY, target, g_object_unref);
+		}
+		if (target != NULL) {
+			full.x = 0.0f;
+			full.y = 0.0f;
+			full.width = (gfloat)w;
+			full.height = (gfloat)h;
+			grl_render_texture_begin(target);
+			lrg_heat_haze_draw_texture(haze, texture, source, &full);
+			grl_render_texture_end(target);
+			flipped = full;
+			flipped.height = -(gfloat)h;
+			lrg_color_grade_draw_texture(grade, grl_render_texture_get_texture(target), &flipped, dest);
+			return TRUE;
+		}
+	}
 	/* draws plainly itself when the shader is missing */
 	lrg_color_grade_draw_texture(grade, texture, source, dest);
 	return TRUE;

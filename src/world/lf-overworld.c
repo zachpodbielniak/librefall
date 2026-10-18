@@ -122,6 +122,9 @@ struct _LfOverworld {
 	GThreadPool       *pool;              /* NULL until threaded */
 	GMutex             prefetch_lock;
 	GHashTable        *prefetch;          /* pixel key -> Prefetch * (a ref) */
+
+	/* M14 (U14.3): water shader, windows, horizon, grass, trees */
+	LfWorldLook       *look;
 };
 
 enum {
@@ -254,6 +257,7 @@ lf_overworld_dispose(GObject *object)
 	g_clear_object(&self->clock);
 	g_clear_object(&self->plan);
 	g_clear_object(&self->sampler);
+	g_clear_object(&self->look);
 	g_clear_object(&self->blocks);
 	g_clear_object(&self->maps);
 	g_clear_object(&self->assets);
@@ -343,6 +347,11 @@ overworld_new(
 	self->blocks = blocks != NULL ? (LfBlocksFile *)g_object_ref(blocks) : NULL;
 
 	self->sampler = lf_terrain_sampler_new(woods, maps, blocks);
+	/* M14 (U14.3): landforms are part of the heights from the first
+	 * pixel on (video.landforms applies to overworlds made after it
+	 * changes: the next game or load) */
+	lf_terrain_sampler_set_landform_relief(self->sampler, lf_world_look_get_landform_relief(config));
+	self->look = lf_world_look_new(config);
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);
 	self->sky = lrg_sky_dome_new();
@@ -563,6 +572,7 @@ add_nature(
 	guint               n_ready
 ){
 	g_autofree LfNatureFlat *own = NULL;
+	g_autofree gboolean *taken = NULL;
 	const LfNatureFlat *flats;
 	gfloat origin[3];
 	guint n_flats;
@@ -581,10 +591,18 @@ add_nature(
 	origin[1] = -rec->anchor[1];
 	origin[2] = -rec->anchor[2];
 
+	/* M14 (U14.3): with video.trees low-poly the tree billboards become
+	 * the world look's meshes and are left out here */
+	taken = g_new0(gboolean, MAX(n_flats, 1u));
+	lf_world_look_take_trees(self->look, self->assets, rec->x, rec->y, sample, flats, n_flats, taken);
+
 	skipped = 0;
 	for (i = 0; i < n_flats; i++) {
 		g_autoptr(GError) error = NULL;
 		guint before;
+
+		if (taken[i])
+			continue;
 
 		before = lf_scene_get_flat_count(rec->scene);
 		if (!lf_world_nature_add_to_scene(rec->scene, &flats[i], 1, origin, &error)) {
@@ -666,6 +684,8 @@ load_pixel_from(
 		if (tilemap != NULL && n_tiles == (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM)
 			rec->tiles = (guint8 *)g_memdup2(tilemap, n_tiles);
 	}
+	/* M14 (U14.3): the tiles and climate the world look reads */
+	lf_world_look_pixel_loaded(self->look, x, y, sample);
 
 	if (!set_chunk(self, rec, sample, &error)) {
 		g_warning("overworld: map pixel (%d, %d): terrain chunk rejected: %s",
@@ -801,6 +821,7 @@ clear_pixels(LfOverworld *self)
 
 		p = &g_array_index(gone, LfMapPixel, i);
 		g_signal_emit(self, signals[SIGNAL_PIXEL_UNLOADED], 0, p->x, p->y);
+		lf_world_look_pixel_unloaded(self->look, p->x, p->y);
 	}
 	g_hash_table_remove_all(self->pixels);
 }
@@ -817,6 +838,7 @@ unload_pixel(
 	if (rec == NULL)
 		return;
 	g_signal_emit(self, signals[SIGNAL_PIXEL_UNLOADED], 0, x, y);
+	lf_world_look_pixel_unloaded(self->look, x, y);
 	if (rec->has_chunk)
 		lrg_terrain_remove_chunk(self->terrain, x, y);
 	if (rec->location_built)
@@ -1893,8 +1915,27 @@ lf_overworld_draw(
 		grl_rlgl_push_matrix();
 		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
 		lf_scene_draw(rec->scene, local_eye);
+		/* M14 (U14.3): video.windows real, the glass over the walls */
+		lf_world_look_draw_scene_windows(self->look, rec->scene, local_eye);
 		grl_rlgl_pop_matrix();
 	}
+
+	/* 4. M14 (U14.3): the world look's own pass (nothing when classic) */
+	lf_world_look_draw(self->look, self, camera_position);
+}
+
+LfWorldLook *
+lf_overworld_get_world_look(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->look;
+}
+
+gfloat
+lf_overworld_get_view_reach(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0.0f);
+	return lf_world_look_get_horizon_reach(self->look, lf_overworld_get_draw_distance(self));
 }
 
 void
@@ -1906,6 +1947,7 @@ lf_overworld_release_gpu(LfOverworld *self)
 	g_return_if_fail(LF_IS_OVERWORLD(self));
 
 	lrg_terrain_unload(self->terrain);
+	lf_world_look_release_gpu(self->look);
 	lf_sky_release_gpu(self->painted);
 	lrg_sky_dome_set_band_texture(self->sky, NULL);
 	if (self->sky_view != NULL)

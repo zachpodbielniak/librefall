@@ -614,6 +614,17 @@ lf_game_shutdown_sky(LfGame *game);
 G_GNUC_INTERNAL LfSkyView *
 lf_game_get_sky_view(LfGame *game);
 
+/*
+ * M14 (U14.3, lf-game-worldlook.c): the world look of the session's
+ * overworld (NULL without one), and its frame: sun, sky and heat haze
+ * from the session, and the far plane out to the horizon ring.
+ */
+G_GNUC_INTERNAL LfWorldLook *
+lf_game_get_world_look(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_world_look_prepare(LfGame *game);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

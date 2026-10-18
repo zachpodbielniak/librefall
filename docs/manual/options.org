@@ -104,6 +104,17 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.sky-clouds= | =false= | boolean | Draw a drifting, layered cloud deck whose cover follows the weather (M14) |
 | =video.sky-cloud-shadows= | =false= | boolean | The clouds' shadows drift over the ground by day (with video.sky-clouds) (M14) |
 | =video.sky-time-lapse= | =false= | boolean | While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time (M14) |
+| =video.water= | =classic= | classic, shader | The look of water outside and in dungeons: classic (the animated water tiles) or shader (waves, the sky and the scene reflected and refracted, shoreline foam) (M14; [[file:../look/world-look.org][look/world-look.org]]) |
+| =video.windows= | =classic= | classic, real | Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) |
+| =video.heat-haze= | =false= | boolean | A heat shimmer about the horizon outside when the air is hot: deserts and the subtropics on sunny afternoons, by climate, hour, season and weather (M14) |
+| =video.horizon-ring= | =false= | boolean | Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14) |
+| =video.horizon-distance= | =8= | 1 .. 64 | How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) |
+| =video.landforms= | =false= | boolean | Add rolling hills, ridges and gullies to the wilderness terrain (the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; from the next game or load (M14) |
+| =video.landform-relief= | =10= | 1 .. 40 | The largest rise or fall the landforms add, in metres (M14) |
+| =video.grass= | =false= | boolean | Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind and fading out with distance (M14) |
+| =video.grass-density= | =0.7= | 0.1 .. 1 | How thick the grass grows (M14) |
+| =video.grass-distance= | =45= | 10 .. 120 | How far from you grass grows, in metres (M14) |
+| =video.trees= | =classic= | classic, low-poly | Trees: classic (the nature billboards) or low-poly (librefall's own low-poly trees by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay billboards); for the land streamed after the change (M14) |
 
 ** =camera=
 
