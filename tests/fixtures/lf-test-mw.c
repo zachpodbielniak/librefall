@@ -1045,3 +1045,463 @@ lf_test_mw_write_install(
 	g_assert_true(g_file_set_contents(path, ini->str, (gssize)ini->len, NULL));
 	g_string_free(ini, TRUE);
 }
+
+/* --- M14 bodies --- */
+
+GBytes *
+lf_test_mw_nif_biped(void)
+{
+	static const gfloat at_pelvis[3] = { 0, 0, 80 };
+	static const gfloat at_spine[3] = { 0, 0, 20 };
+	static const gfloat at_r_upper[3] = { 10, 0, 0 };
+	static const gfloat at_l_upper[3] = { -10, 0, 0 };
+	static const gfloat down20[3] = { 0, 0, -20 };
+	static const gfloat at_weapon[3] = { 0, 1, -2 };
+	static const gint32 root_children[1] = { 1 };
+	static const gint32 pelvis_children[1] = { 2 };
+	static const gint32 spine_children[3] = { 3, 4, 10 };
+	static const gint32 r_upper_children[1] = { 5 };
+	static const gint32 r_fore_children[2] = { 6, 7 };
+	static const gint32 r_hand_children[2] = { 8, 9 };
+	static const gint32 l_upper_children[1] = { 11 };
+	static const gint32 l_fore_children[2] = { 12, 13 };
+	static const gint32 l_hand_children[1] = { 14 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+
+	nif = lf_test_mw_nif_new();
+	node(nif, "NiNode", "Bip01", 0, NULL, NULL, 0, NULL, 1, root_children);                    /* 0 */
+	node(nif, "NiNode", "Bip01 Pelvis", 0, at_pelvis, NULL, 0, NULL, 1, pelvis_children);      /* 1 */
+	node(nif, "NiNode", "Bip01 Spine2", 0, at_spine, NULL, 0, NULL, 3, spine_children);        /* 2 */
+	node(nif, "NiNode", "Chest", 0, NULL, NULL, 0, NULL, 0, NULL);                             /* 3 */
+	node(nif, "NiNode", "Bip01 R UpperArm", 0, at_r_upper, NULL, 0, NULL, 1, r_upper_children); /* 4 */
+	node(nif, "NiNode", "Bip01 R Forearm", 0, down20, NULL, 0, NULL, 2, r_fore_children);      /* 5 */
+	node(nif, "NiNode", "Right Forearm", 0, NULL, NULL, 0, NULL, 0, NULL);                     /* 6 */
+	node(nif, "NiNode", "Bip01 R Hand", 0, down20, NULL, 0, NULL, 2, r_hand_children);         /* 7 */
+	node(nif, "NiNode", "Right Hand", 0, NULL, NULL, 0, NULL, 0, NULL);                        /* 8 */
+	node(nif, "NiNode", "Weapon Bone", 0, at_weapon, NULL, 0, NULL, 0, NULL);                  /* 9 */
+	node(nif, "NiNode", "Bip01 L UpperArm", 0, at_l_upper, NULL, 0, NULL, 1, l_upper_children); /* 10 */
+	node(nif, "NiNode", "Bip01 L Forearm", 0, down20, NULL, 0, NULL, 2, l_fore_children);      /* 11 */
+	node(nif, "NiNode", "Left Forearm", 0, NULL, NULL, 0, NULL, 0, NULL);                      /* 12 */
+	node(nif, "NiNode", "Bip01 L Hand", 0, down20, NULL, 0, NULL, 1, l_hand_children);         /* 13 */
+	node(nif, "NiNode", "Left Hand", 0, NULL, NULL, 0, NULL, 0, NULL);                         /* 14 */
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+/* a NiSourceTexture naming an external file */
+static void
+source_texture(
+	LfTestMwNif *nif,
+	const gchar *file
+){
+	GByteArray *b = nif->b;
+
+	lf_test_mw_nif_block(nif, "NiSourceTexture");
+	object_net(b, "", -1, -1);
+	lf_tw_u8(b, 1);
+	lf_test_mw_nif_string(b, file);
+	lf_tw_u32(b, 5);
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 3);
+	lf_tw_u8(b, 1);
+}
+
+/* a texturing property whose base slot is @source */
+static void
+texturing(
+	LfTestMwNif *nif,
+	gint32       source
+){
+	GByteArray *b = nif->b;
+	guint i;
+
+	lf_test_mw_nif_block(nif, "NiTexturingProperty");
+	object_net(b, "", -1, -1);
+	lf_tw_u16(b, 0);
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 7);
+	lf_tw_u32(b, 1);
+	tex_desc(b, source);
+	for (i = 0; i < 5; i++)
+		lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+}
+
+/* NiTriShapeData of one triangle */
+static void
+triangle_data(
+	LfTestMwNif  *nif,
+	const gfloat *vertices
+){
+	static const gfloat normals[9] = { 0, -1, 0,  0, -1, 0,  0, -1, 0 };
+	static const gfloat uvs[6] = { 0, 0,  1, 0,  0, 1 };
+	GByteArray *b = nif->b;
+
+	lf_test_mw_nif_block(nif, "NiTriShapeData");
+	lf_test_mw_nif_geometry_data(b, 3, vertices, normals, NULL, uvs);
+	lf_tw_u16(b, 1);
+	lf_tw_u32(b, 3);
+	lf_tw_u16(b, 0);
+	lf_tw_u16(b, 1);
+	lf_tw_u16(b, 2);
+	lf_tw_u16(b, 0);
+}
+
+/* NiSkinData: identity overall transform, one bone whose offset is the
+ * inverse of a bind at @bind (a translation), every vertex weight 1 */
+static void
+one_bone_skin_data(
+	LfTestMwNif  *nif,
+	const gfloat *bind
+){
+	GByteArray *b = nif->b;
+	guint i;
+
+	lf_test_mw_nif_block(nif, "NiSkinData");
+	for (i = 0; i < 9; i++)
+		lf_tw_f32(b, identity_rotation[i]);
+	for (i = 0; i < 3; i++)
+		lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_u32(b, 1);
+	lf_tw_i32(b, -1);
+	for (i = 0; i < 9; i++)
+		lf_tw_f32(b, identity_rotation[i]);
+	lf_tw_f32(b, -bind[0]);
+	lf_tw_f32(b, -bind[1]);
+	lf_tw_f32(b, -bind[2]);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_zeros(b, 16);
+	lf_tw_u16(b, 3);
+	for (i = 0; i < 3; i++) {
+		lf_tw_u16(b, (guint16)i);
+		lf_tw_f32(b, 1.0f);
+	}
+}
+
+GBytes *
+lf_test_mw_nif_skins(void)
+{
+	static const gfloat at_spine[3] = { 0, 0, 100 };
+	static const gfloat hand_from_spine[3] = { 10, 0, -40 };
+	static const gfloat hand_bind[3] = { 10, 0, 60 };
+	static const gfloat chest[9] = { -2, 0, 98,  2, 0, 98,  0, 0, 102 };
+	static const gfloat hand[9] = { 9, 0, 59,  11, 0, 59,  10, 0, 61 };
+	static const gint32 root_children[3] = { 1, 3, 7 };
+	static const gint32 spine_children[1] = { 2 };
+	static const gint32 props[1] = { 11 };
+	static const gint32 chest_bones[1] = { 1 };
+	static const gint32 hand_bones[1] = { 2 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+	GByteArray *b;
+
+	nif = lf_test_mw_nif_new();
+	b = nif->b;
+	node(nif, "NiNode", "Bip01", 0, NULL, NULL, 0, NULL, 3, root_children);            /* 0 */
+	node(nif, "NiNode", "Bip01 Spine2", 0, at_spine, NULL, 0, NULL, 1, spine_children); /* 1 */
+	node(nif, "NiNode", "Bip01 R Hand", 0, hand_from_spine, NULL, 0, NULL, 0, NULL);    /* 2 */
+
+	shape(nif, "NiTriShape", "Tri Chest", 0, 1, props, 4, 5);                          /* 3 */
+	triangle_data(nif, chest);                                                          /* 4 */
+	lf_test_mw_nif_block(nif, "NiSkinInstance");                                        /* 5 */
+	lf_tw_i32(b, 6);
+	lf_tw_i32(b, 0);
+	lf_test_mw_nif_refs(b, 1, chest_bones);
+	one_bone_skin_data(nif, at_spine);                                                  /* 6 */
+
+	shape(nif, "NiTriShape", "Tri Right Hand 0", 0, 1, props, 8, 9);                   /* 7 */
+	triangle_data(nif, hand);                                                           /* 8 */
+	lf_test_mw_nif_block(nif, "NiSkinInstance");                                        /* 9 */
+	lf_tw_i32(b, 10);
+	lf_tw_i32(b, 0);
+	lf_test_mw_nif_refs(b, 1, hand_bones);
+	one_bone_skin_data(nif, hand_bind);                                                 /* 10 */
+
+	texturing(nif, 12);                                                                 /* 11 */
+	source_texture(nif, "tx_test_skin.tga");                                            /* 12 */
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+GBytes *
+lf_test_mw_nif_rigid(const gchar *name)
+{
+	static const gfloat vertices[9] = { 1, 0, 0,  2, 0, 0,  1, 0, 1 };
+	static const gint32 root_children[1] = { 1 };
+	static const gint32 props[1] = { 3 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+
+	nif = lf_test_mw_nif_new();
+	node(nif, "NiNode", "Root", 0, NULL, NULL, 0, NULL, 1, root_children);  /* 0 */
+	shape(nif, "NiTriShape", name, 0, 1, props, 2, -1);                     /* 1 */
+	triangle_data(nif, vertices);                                           /* 2 */
+	texturing(nif, 4);                                                      /* 3 */
+	source_texture(nif, "tx_test_part.tga");                                /* 4 */
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+GBytes *
+lf_test_mw_nif_effect(void)
+{
+	static const gint32 props[1] = { 1 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+
+	nif = lf_test_mw_nif_new();
+	node(nif, "NiNode", "Root", 0, NULL, NULL, 1, props, 0, NULL);  /* 0 */
+	texturing(nif, 2);                                              /* 1 */
+	source_texture(nif, "tx_test_glow.tga");                        /* 2 */
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+GBytes *
+lf_test_mw_kf_biped(void)
+{
+	static const struct {
+		gfloat       time;
+		const gchar *text;
+	} keys[] = {
+		{ 0.0f, "Idle: Start" },
+		{ 1.0f, "Idle: Stop\r\nWalkForward: Start" },
+		{ 2.0f, "WalkForward: Stop\r\nWalkForward1h: Start" },
+		{ 3.0f, "WalkForward1h: Stop\r\nIdle1h: Start" },
+		{ 4.0f, "Idle1h: Stop\r\nWeaponOneHand: Chop Start" },
+		{ 4.5f, "WeaponOneHand: Chop Hit" },
+		{ 5.0f, "WeaponOneHand: Chop Small Follow Stop\r\nSlash Start" },
+		{ 5.5f, "WeaponOneHand: Slash Hit" },
+		{ 6.0f, "WeaponOneHand: Slash Small Follow Stop" },
+		{ 7.0f, "SpellCast: Target Start" },
+		{ 7.5f, "SpellCast: Target Release" },
+		{ 8.0f, "SpellCast: Target Stop\r\nJump: Start" },
+		{ 9.0f, "Jump: Stop" }
+	};
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+	GByteArray *b;
+	gfloat s45;
+	guint i;
+
+	nif = lf_test_mw_nif_new();
+	b = nif->b;
+	s45 = (gfloat)sin(G_PI / 4.0);
+
+	/* 0 */
+	lf_test_mw_nif_block(nif, "NiSequenceStreamHelper");
+	object_net(b, "biped anim", 1, 4);
+
+	/* 1 */
+	lf_test_mw_nif_block(nif, "NiTextKeyExtraData");
+	lf_tw_i32(b, 2);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, G_N_ELEMENTS(keys));
+	for (i = 0; i < G_N_ELEMENTS(keys); i++) {
+		lf_tw_f32(b, keys[i].time);
+		lf_test_mw_nif_string(b, keys[i].text);
+	}
+
+	/* 2, 3 */
+	lf_test_mw_nif_block(nif, "NiStringExtraData");
+	lf_tw_i32(b, 3);
+	lf_tw_u32(b, 10);
+	lf_test_mw_nif_string(b, "Bip01");
+	lf_test_mw_nif_block(nif, "NiStringExtraData");
+	lf_tw_i32(b, -1);
+	lf_tw_u32(b, 10);
+	lf_test_mw_nif_string(b, "Bip01 R UpperArm");
+
+	/* 4, 5 */
+	lf_test_mw_nif_block(nif, "NiKeyframeController");
+	lf_test_mw_nif_time_controller(b, 5, 0x8, 0.0f, 9.0f, -1);
+	lf_tw_i32(b, 6);
+	lf_test_mw_nif_block(nif, "NiKeyframeController");
+	lf_test_mw_nif_time_controller(b, -1, 0x8, 0.0f, 9.0f, -1);
+	lf_tw_i32(b, 7);
+
+	/* 6: Bip01, a constant translation off to the side (root motion) */
+	lf_test_mw_nif_block(nif, "NiKeyframeData");
+	lf_tw_u32(b, 0);
+	key_group_header(b, 1, 1);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 5.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	key_group_header(b, 0, 0);
+
+	/* 7: the right upper arm: 0 -> 90 degrees about X -> 0 */
+	lf_test_mw_nif_block(nif, "NiKeyframeData");
+	lf_tw_u32(b, 3);
+	lf_tw_u32(b, 1);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_zeros(b, 12);
+	lf_tw_f32(b, 4.5f);
+	lf_tw_f32(b, s45);
+	lf_tw_f32(b, s45);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 9.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_zeros(b, 12);
+	key_group_header(b, 0, 0);
+	key_group_header(b, 0, 0);
+
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+/* a RACE with RADT flags @flags */
+static void
+esm_race(
+	LfTestMwEsm *esm,
+	const gchar *id,
+	guint32      flags
+){
+	GByteArray *d;
+	guint i;
+
+	lf_test_mw_esm_record(esm, "RACE", 0);
+	lf_test_mw_esm_sub_string(esm, "NAME", id);
+	lf_test_mw_esm_sub_string(esm, "FNAM", id);
+	d = g_byte_array_new();
+	for (i = 0; i < 7; i++) {
+		lf_tw_i32(d, -1);
+		lf_tw_i32(d, 0);
+	}
+	for (i = 0; i < 16; i++)
+		lf_tw_i32(d, 40);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_u32(d, flags);
+	lf_test_mw_esm_sub(esm, "RADT", d->data, d->len);
+	g_byte_array_unref(d);
+}
+
+/* a BODY: part index, vampire, flags, kind */
+static void
+esm_body(
+	LfTestMwEsm *esm,
+	const gchar *id,
+	const gchar *model,
+	const gchar *race,
+	guint8       part,
+	guint8       vampire,
+	guint8       flags,
+	guint8       kind
+){
+	guint8 bydt[4];
+
+	bydt[0] = part;
+	bydt[1] = vampire;
+	bydt[2] = flags;
+	bydt[3] = kind;
+	lf_test_mw_esm_record(esm, "BODY", 0);
+	lf_test_mw_esm_sub_string(esm, "NAME", id);
+	lf_test_mw_esm_sub_string(esm, "MODL", model);
+	lf_test_mw_esm_sub_string(esm, "FNAM", race);
+	lf_test_mw_esm_sub(esm, "BYDT", bydt, sizeof bydt);
+}
+
+/* an ARMO of AODT @type putting @body on @n_slots slots */
+static void
+esm_armor(
+	LfTestMwEsm  *esm,
+	const gchar  *id,
+	gint          type,
+	guint         n_slots,
+	const guint8 *slots,
+	const gchar  *body
+){
+	GByteArray *d;
+	guint i;
+
+	lf_test_mw_esm_record(esm, "ARMO", 0);
+	lf_test_mw_esm_sub_string(esm, "NAME", id);
+	lf_test_mw_esm_sub_string(esm, "MODL", "a\\test_gnd.nif");
+	d = g_byte_array_new();
+	lf_tw_i32(d, type);
+	lf_tw_f32(d, 10.0f);
+	lf_tw_i32(d, 10);
+	lf_tw_i32(d, 100);
+	lf_tw_i32(d, 0);
+	lf_tw_i32(d, 5);
+	lf_test_mw_esm_sub(esm, "AODT", d->data, d->len);
+	g_byte_array_unref(d);
+	for (i = 0; i < n_slots; i++) {
+		lf_test_mw_esm_sub(esm, "INDX", &slots[i], 1);
+		lf_test_mw_esm_sub_string(esm, "BNAM", body);
+	}
+}
+
+GBytes *
+lf_test_mw_esm_bodies(void)
+{
+	static const guint8 chest_slot[1] = { 3 };
+	static const guint8 head_slot[1] = { 0 };
+	static const guint8 feet_slots[2] = { 15, 16 };
+	LfTestMwEsm *esm;
+	GByteArray *d;
+
+	esm = lf_test_mw_esm_new(1, "librefall tests", "synthetic bodies", NULL);
+	esm_race(esm, "Breton", 1);
+	esm_race(esm, "Khajiit", 3);
+
+	/* skin: part 3 chest, 5 hand, 7 forearm, 0 head, 1 hair, 9 foot */
+	esm_body(esm, "b_n_breton_m_chest", "b\\test_skins.nif", "Breton", 3, 0, 0, 0);
+	esm_body(esm, "b_n_breton_m_hand", "b\\test_skins.nif", "Breton", 5, 0, 0, 0);
+	esm_body(esm, "b_n_breton_m_hand.1st", "b\\test_hand.1st.nif", "Breton", 5, 0, 0, 0);
+	esm_body(esm, "b_n_breton_m_forearm", "b\\test_forearm.nif", "Breton", 7, 0, 0, 0);
+	esm_body(esm, "b_n_breton_m_head_01", "b\\test_head_01.nif", "Breton", 0, 0, 0, 0);
+	esm_body(esm, "b_n_breton_m_head_02", "b\\test_head_02.nif", "Breton", 0, 0, 0, 0);
+	esm_body(esm, "b_v_breton_m_head_01", "b\\test_vampire.nif", "Breton", 0, 1, 0, 0);
+	esm_body(esm, "b_n_breton_m_hair_01", "b\\test_hair.nif", "Breton", 1, 0, 0, 0);
+	esm_body(esm, "b_n_breton_f_chest", "b\\test_female_skins.nif", "Breton", 3, 0, 1, 0);
+	esm_body(esm, "b_n_khajiit_m_foot", "b\\test_forearm.nif", "Khajiit", 9, 0, 0, 0);
+	esm_body(esm, "b_n_khajiit_m_chest", "b\\test_skins.nif", "Khajiit", 3, 0, 0, 0);
+
+	/* worn parts: kind 2 armour, 1 clothing */
+	esm_body(esm, "a_test_cuirass", "a\\test_cuirass.nif", "", 3, 0, 0, 2);
+	esm_body(esm, "a_test_helm", "a\\test_helm.nif", "", 0, 0, 0, 2);
+	esm_body(esm, "a_test_boot", "a\\test_boot.nif", "", 9, 0, 0, 2);
+	esm_body(esm, "c_test_shirt", "c\\test_shirt.nif", "", 3, 0, 0, 1);
+
+	esm_armor(esm, "test_cuirass", 1, 1, chest_slot, "a_test_cuirass");
+	esm_armor(esm, "test_helm", 0, 1, head_slot, "a_test_helm");
+	esm_armor(esm, "test_boots", 5, 2, feet_slots, "a_test_boot");
+
+	lf_test_mw_esm_record(esm, "CLOT", 0);
+	lf_test_mw_esm_sub_string(esm, "NAME", "test_shirt");
+	d = g_byte_array_new();
+	lf_tw_i32(d, 2);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_u16(d, 5);
+	lf_tw_u16(d, 20);
+	lf_test_mw_esm_sub(esm, "CTDT", d->data, d->len);
+	g_byte_array_unref(d);
+	lf_test_mw_esm_sub(esm, "INDX", &chest_slot[0], 1);
+	lf_test_mw_esm_sub_string(esm, "BNAM", "c_test_shirt");
+
+	lf_test_mw_esm_record(esm, "WEAP", 0);
+	lf_test_mw_esm_sub_string(esm, "NAME", "iron longsword");
+	lf_test_mw_esm_sub_string(esm, "MODL", "w\\test_sword.nif");
+	d = g_byte_array_new();
+	lf_tw_f32(d, 20.0f);
+	lf_tw_i32(d, 50);
+	lf_tw_u16(d, 1);
+	lf_tw_u16(d, 800);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_f32(d, 1.0f);
+	lf_tw_u16(d, 50);
+	lf_tw_u8(d, 1);
+	lf_tw_u8(d, 10);
+	lf_tw_u8(d, 1);
+	lf_tw_u8(d, 12);
+	lf_tw_u8(d, 1);
+	lf_tw_u8(d, 9);
+	lf_tw_u32(d, 0);
+	lf_test_mw_esm_sub(esm, "WPDT", d->data, d->len);
+	g_byte_array_unref(d);
+
+	return lf_test_mw_esm_finish(esm);
+}

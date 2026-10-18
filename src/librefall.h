@@ -480,6 +480,13 @@
 #include "mw/lf-mw-mesh.h"
 #include "mw/lf-mw-animation.h"
 #include "mw/lf-mw-vfs.h"
+#include "mw/lf-mw-skeleton.h"
+#include "mw/lf-mw-catalog.h"
+#include "mw/lf-mw-body.h"
+#include "mw/lf-mw-item-map.h"
+#include "mw/lf-mw-moves.h"
+#include "mw/lf-mw-actor.h"
+#include "mw/lf-mw-layer.h"
 
 /* M9 (U9.5): the world-data replacement layer */
 #include "worlddata/lf-world-data.h"
