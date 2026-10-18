@@ -515,6 +515,8 @@ A rare named boss in each region on a timer ([[file:../events/world-bosses.org][
 | =world-bosses.adds= | =2= | 0 .. 8 | Foes a world boss calls to its side when it enters its second and its third phase (M13) |
 | =world-bosses.signature-chance= | =250= | 0 .. 1000 | Per mille of kills that drop its signature legendary (the first kill of each region's boss always does) (M13) |
 | =world-bosses.party-size= | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline) (M13) |
+| =world-bosses.weekly-lockout= | =false= | boolean | A region's world boss pays its signature legendary and its mount once per game week; a kill in the same week drops the body's pieces and nothing more: the single-player form of a realm's weekly loot lockout (M19) |
+| =world-bosses.mount-chance= | =50= | 0 .. 1000 | Per mille of paying kills that drop the boss's rare mount, once per region: a horse in one of the rarest coats named for the boss, added to the stable when steeds are on (M19) |
 
 ** =saves=
 

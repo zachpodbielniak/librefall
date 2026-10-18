@@ -157,6 +157,43 @@ arrive(
 	post(self, line);
 }
 
+/*
+ * A world boss's mount (M19): a horse of the coat the realm names, added
+ * to the player's stable.  With steeds off, or a full stable, the line
+ * says so and nothing is added (the realm remembers the mount as won).
+ */
+static void
+add_mount(
+	LfWorldGame *self,
+	const gchar *name,
+	const gchar *coat
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSteed) horse = NULL;
+	g_autofree gchar *line = NULL;
+	LfSteeds *steeds;
+	gint coat_value;
+
+	steeds = self->session != NULL ? lf_steeds_get_for_session(self->session) : NULL;
+	if (steeds == NULL || !lf_steeds_is_enabled(steeds)) {
+		line = g_strdup_printf(LF_TR("%s is yours, but steeds are off in this game: turn on "
+		                             "steeds.enabled to keep it."), name);
+		post(self, line);
+		return;
+	}
+	if (!lf_enum_from_nick(LF_TYPE_HORSE_COAT, coat != NULL ? coat : "", &coat_value))
+		coat_value = LF_HORSE_COAT_WHITE;
+	horse = lf_steed_new_horse(name, (LfHorseCoat)coat_value);
+	if (lf_steeds_add(steeds, horse, &error) == 0) {
+		line = g_strdup_printf(LF_TR("%s is yours, but your stable cannot take it: %s"), name,
+		                       error->message);
+		post(self, line);
+		return;
+	}
+	line = g_strdup_printf(LF_TR("%s joins your stable."), name);
+	post(self, line);
+}
+
 static void
 on_event(
 	LfOnlineWorld *world,
@@ -246,6 +283,13 @@ on_event(
 		line = g_strcmp0(text, "deleted") == 0
 		       ? g_strdup_printf(LF_TR("Cloud save %s deleted."), name)
 		       : g_strdup_printf(LF_TR("Cloud save %s stored on the realm."), name);
+		break;
+	case LF_WORLD_EVENT_RAID:
+		/* M19: the news of the realm's raids (announced, phases, waves, rewards, lockouts) */
+		line = text != NULL && text[0] != '\0' ? g_strdup(text) : NULL;
+		break;
+	case LF_WORLD_EVENT_MOUNT:
+		add_mount(self, name, text);
 		break;
 	case LF_WORLD_EVENT_MISSED:
 	case LF_WORLD_EVENT_DOOR:
@@ -575,7 +619,8 @@ follow_doors(
 static void
 follow_foes(
 	LfWorldGame *self,
-	LfSession   *session
+	LfSession   *session,
+	gboolean     replace_own
 ){
 	g_autoptr(GArray) ids = NULL;
 	g_autoptr(GPtrArray) gone = NULL;
@@ -589,9 +634,10 @@ follow_foes(
 	entities = lf_session_get_entities(session);
 	if (entities == NULL)
 		return;
-	/* the session's own enemies: the server runs this room's foes */
+	/* the session's own enemies: the server runs this room's foes (an exterior keeps its own:
+	 * only the raids' foes are the server's there) */
 	gone = g_ptr_array_new();
-	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+	for (i = 0; replace_own && i < lf_entity_manager_get_count(entities); i++) {
 		LfEntity *entity;
 
 		entity = lf_entity_manager_get_entity(entities, i);
@@ -685,27 +731,41 @@ realm_weather(
 	lf_weather_roll_climate_weathers(weather, lf_world_time_get_season(clock), random);
 }
 
-/* whether the server runs the room the client is in */
-static gboolean
-room_is_run(LfWorldGame *self)
+/*
+ * How much of the room the server runs: 0 nothing (the session's own
+ * world), 1 everything (a dungeon or interior with the server's foes,
+ * doors or loot) and 2 the foes of a raid in an exterior (M19: the
+ * session's own world stays, a puppet stands for each of the server's
+ * foes).
+ */
+static gint
+room_mode(LfWorldGame *self)
 {
 	g_autoptr(GArray) ids = NULL;
 	const gchar *room;
+	gboolean exterior;
 	guint i;
 
 	room = lf_online_client_get_room(self->client);
-	if (room == NULL || g_str_has_prefix(room, "exterior:"))
-		return FALSE;
+	if (room == NULL)
+		return 0;
+	exterior = g_str_has_prefix(room, "exterior:");
 	ids = lf_online_client_list_entities(self->client);
 	for (i = 0; i < ids->len; i++) {
 		LfOnlineEntityKind kind;
 
-		if (lf_online_client_get_entity(self->client, g_array_index(ids, guint64, i), &kind, NULL,
-		                                NULL, NULL, NULL) && kind != LF_ONLINE_ENTITY_PLAYER &&
-		    kind != LF_ONLINE_ENTITY_OBJECT)
-			return TRUE;
+		if (!lf_online_client_get_entity(self->client, g_array_index(ids, guint64, i), &kind, NULL,
+		                                 NULL, NULL, NULL))
+			continue;
+		if (exterior) {
+			/* the raids put foes (and their bodies) here; nothing else of an exterior is the server's */
+			if (kind == LF_ONLINE_ENTITY_FOE)
+				return 2;
+		} else if (kind != LF_ONLINE_ENTITY_PLAYER && kind != LF_ONLINE_ENTITY_OBJECT) {
+			return 1;
+		}
 	}
-	return FALSE;
+	return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -764,7 +824,7 @@ lf_world_game_update(
 	LfWorldGame *self,
 	LfSession   *session
 ){
-	gboolean run;
+	gint mode;
 
 	g_return_if_fail(self != NULL);
 
@@ -800,14 +860,19 @@ lf_world_game_update(
 
 	realm_weather(self, session);
 
-	run = room_is_run(self);
-	if (!run) {
+	mode = room_mode(self);
+	if (mode == 0) {
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
 		return;
 	}
 	self->deferring = TRUE;
+	if (mode == 2) {
+		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
+		follow_foes(self, session, FALSE);
+		return;
+	}
 	/* the room's containers are the server's: the session's own leave once */
 	if (g_strcmp0(self->cleared, lf_online_client_get_room(self->client)) != 0 &&
 	    lf_session_get_loot(session) != NULL) {
@@ -815,7 +880,7 @@ lf_world_game_update(
 		g_free(self->cleared);
 		self->cleared = g_strdup(lf_online_client_get_room(self->client));
 	}
-	follow_foes(self, session);
+	follow_foes(self, session, TRUE);
 	follow_doors(self, session);
 }
 
@@ -1189,6 +1254,19 @@ cmd_world(
 		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_MAIL_LIST, 0, NULL, 0);
 	}
+	if (g_strcmp0(command, "raid") == 0) {
+		const gchar *what;
+
+		/* M19: the realm's raids; the server answers with notices */
+		what = words[0] == NULL || words[0][0] == '\0' ? "list" : words[0];
+		if (g_strcmp0(what, "list") != 0 && g_strcmp0(what, "status") != 0 &&
+		    g_strcmp0(what, "lockouts") != 0) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			                    LF_TR("/raid [list | status | lockouts]"));
+			return FALSE;
+		}
+		return lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, what, 0);
+	}
 	if (g_strcmp0(command, "bots") == 0) {
 		g_autoptr(GString) roles = NULL;
 		guint64 count;
@@ -1238,6 +1316,7 @@ static const struct {
 	{ "mail", "/mail [send NAME [gold=N] [item=ID] TEXT | take ID]: your letters" },
 	{ "cloud", "/cloud [list | save SLOT | load SLOT | delete SLOT]: your saves on the realm" },
 	{ "bots", "/bots [fill [N] [ROLE ...] | dismiss | list]: bots for your party" },
+	{ "raid", "/raid [list | status | lockouts]: the realm's world raids, the one you are at, your lockouts" },
 };
 
 void

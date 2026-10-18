@@ -33,7 +33,8 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_STOP_TRAVEL, "stop-travel"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_HEAL, "heal"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TAUNT, "taunt"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -55,7 +56,9 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TRAVELLING, "travelling"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_ARRIVED, "arrived"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_DEPARTED, "departed"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CLOUD, "cloud"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CLOUD, "cloud"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_RAID, "raid"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_MOUNT, "mount"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -154,6 +157,8 @@ lf_world_validate_payload(
 			       text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 		if (action == LF_WORLD_ACTION_BOTS)
 			return number <= 64 && text_ok(text, 128);
+		if (action == LF_WORLD_ACTION_RAID)
+			return text_ok(text, 64);
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
@@ -206,7 +211,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_CLOUD && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_MOUNT && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;

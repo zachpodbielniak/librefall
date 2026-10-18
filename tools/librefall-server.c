@@ -347,6 +347,10 @@ main(
 		lf_server_world_set_item_templates(lf_server_get_world(server),
 		                                   lf_session_get_item_templates(
 		                                       lf_server_session_source_get_session(source)));
+		/* M19: the raids' personal loot is rolled from the same templates */
+		lf_server_raids_use_item_templates(lf_server_get_raids(server),
+		                                   lf_session_get_item_templates(
+		                                       lf_server_session_source_get_session(source)));
 	}
 	if (!lf_server_start(server, &error)) {
 		g_printerr("librefall-server: %s\n", error->message);

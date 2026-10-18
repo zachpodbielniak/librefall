@@ -116,6 +116,7 @@ typedef struct {
 	GVariant  *plan_items;   /* a(syuay) */
 	GHashTable *damagers;    /* account -> GUINT damage */
 	guint32    published;    /* the flags last published */
+	gboolean   transient;    /* M19: a raid's foe: never remembered, never respawns */
 } Foe;
 
 typedef struct {
@@ -199,6 +200,19 @@ typedef struct {
 } Schedule;
 
 typedef struct {
+	gchar                 *name;
+	LfServerSectionFunc    func;
+	gpointer               data;
+	GDestroyNotify         destroy;
+} SectionProvider;
+
+typedef struct {
+	LfServerFoeProvider  func;
+	gpointer             data;
+	GDestroyNotify       destroy;
+} Provider;
+
+typedef struct {
 	gchar   *recipient;
 	gint64   deliver;        /* Unix seconds */
 	gchar   *from;
@@ -217,6 +231,8 @@ struct _LfServerWorld {
 	GHashTable          *characters;  /* account -> Character* */
 	GPtrArray           *schedules;   /* Schedule* */
 	GPtrArray           *pending;     /* Pending*: undelivered letters */
+	GPtrArray           *providers;   /* M19: Provider*: foes a room opens with */
+	GPtrArray           *sections;    /* M19: SectionProvider*: extra sections of the world record */
 	GRand               *rand;
 	guint8               key[KEY_BYTES];
 	guint64              serial;
@@ -232,12 +248,14 @@ enum {
 	SIGNAL_EVENT_DUE,
 	SIGNAL_FOE_DIED,
 	SIGNAL_PLAYER_DIED,
+	SIGNAL_FOE_HURT,
 	N_SIGNALS
 };
 
 static guint signals[N_SIGNALS];
 
 static void sim_sleep(LfServerWorld *self, Sim *sim);
+static void sim_apply_providers(LfServerWorld *self, Sim *sim);
 static void character_save(LfServerWorld *self, Character *c);
 
 /* ------------------------------------------------------------------ */
@@ -1275,6 +1293,39 @@ foe_reset(
 	foe->gold = foe->plan_gold;
 }
 
+/* a foe from one entry of a plan's "foes" (the plan was checked) */
+static Foe *
+foe_from_plan(
+	LfServerWorld *self,
+	GVariant      *owned
+){
+	const gchar *name;
+	Foe *foe;
+	guint32 u;
+
+	foe = g_new0(Foe, 1);
+	g_variant_lookup(owned, "id", "u", &foe->id);
+	foe->name = g_strdup(g_variant_lookup(owned, "name", "&s", &name) ? name : "foe");
+	if (!g_variant_lookup(owned, "mobile", "i", &foe->mobile))
+		foe->mobile = -1;
+	foe->level = g_variant_lookup(owned, "level", "u", &u) && u > 0 ? u : 1;
+	g_variant_lookup(owned, "health", "u", &u);
+	foe->max_health = u;
+	foe->damage_min = g_variant_lookup(owned, "damage-min", "u", &u) ? u : 1;
+	foe->damage_max = g_variant_lookup(owned, "damage-max", "u", &u) ? u : foe->damage_min;
+	foe->armor = g_variant_lookup(owned, "armor", "u", &u) ? u : 0;
+	if (!g_variant_lookup(owned, "speed", "d", &foe->speed))
+		foe->speed = FOE_SPEED;
+	plan_coords(owned, foe->home);
+	foe->plan_gold = g_variant_lookup(owned, "gold", "u", &u) ? u : 0;
+	foe->plan_items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
+	(void)g_variant_lookup(owned, "transient", "b", &foe->transient);
+	foe->items = g_ptr_array_new_with_free_func(item_free);
+	foe->damagers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	foe_reset(self, foe);
+	return foe;
+}
+
 static Sim *
 sim_from_plan(
 	LfServerWorld *self,
@@ -1304,29 +1355,9 @@ sim_from_plan(
 		g_variant_iter_init(&iter, foes);
 		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
 			g_autoptr(GVariant) owned = entry;
-			const gchar *name;
 			Foe *foe;
-			guint32 u;
 
-			foe = g_new0(Foe, 1);
-			g_variant_lookup(owned, "id", "u", &foe->id);
-			foe->name = g_strdup(g_variant_lookup(owned, "name", "&s", &name) ? name : "foe");
-			if (!g_variant_lookup(owned, "mobile", "i", &foe->mobile))
-				foe->mobile = -1;
-			foe->level = g_variant_lookup(owned, "level", "u", &u) && u > 0 ? u : 1;
-			g_variant_lookup(owned, "health", "u", &u);
-			foe->max_health = u;
-			foe->damage_min = g_variant_lookup(owned, "damage-min", "u", &u) ? u : 1;
-			foe->damage_max = g_variant_lookup(owned, "damage-max", "u", &u) ? u : foe->damage_min;
-			foe->armor = g_variant_lookup(owned, "armor", "u", &u) ? u : 0;
-			if (!g_variant_lookup(owned, "speed", "d", &foe->speed))
-				foe->speed = FOE_SPEED;
-			plan_coords(owned, foe->home);
-			foe->plan_gold = g_variant_lookup(owned, "gold", "u", &u) ? u : 0;
-			foe->plan_items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
-			foe->items = g_ptr_array_new_with_free_func(item_free);
-			foe->damagers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-			foe_reset(self, foe);
+			foe = foe_from_plan(self, owned);
 			g_hash_table_replace(sim->foes, GUINT_TO_POINTER(foe->id), foe);
 		}
 	}
@@ -1397,6 +1428,9 @@ sim_memory(
 		Foe *foe;
 
 		foe = (Foe *)value;
+		/* a raid's foe is never remembered: the raid owns it */
+		if (foe->transient)
+			continue;
 		g_variant_builder_add(&foes, "(ubuxu@a(tsyuay))", foe->id, foe->alive,
 		                      (guint32)foe->health, foe->respawn_at, (guint32)foe->gold,
 		                      items_to_variant(foe->items));
@@ -1521,6 +1555,88 @@ sim_publish_all(
 		publish_container(self, sim, (Container *)value);
 }
 
+/*
+ * Adds foes (an aa{sv} of plan entries) to @sim: entries that fail the
+ * plan checks, or whose id the room already uses, are refused whole.
+ */
+static gboolean
+sim_add_foes(
+	LfServerWorld  *self,
+	Sim            *sim,
+	GVariant       *foes,
+	GError        **error
+){
+	g_autoptr(GVariant) plan = NULL;
+	GVariantDict dict;
+	GVariantIter iter;
+	GVariant *entry;
+	GList *added;
+	GList *l;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "foes", foes);
+	plan = g_variant_ref_sink(g_variant_dict_end(&dict));
+	if (!lf_server_world_check_plan(plan, error))
+		return FALSE;
+	/* the ids may clash with the room's own objects */
+	g_variant_iter_init(&iter, foes);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		guint32 id;
+
+		g_variant_lookup(owned, "id", "u", &id);
+		if (g_hash_table_contains(sim->doors, GUINT_TO_POINTER(id)) ||
+		    g_hash_table_contains(sim->containers, GUINT_TO_POINTER(id))) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "the room %s already has an object %u", sim->key, id);
+			return FALSE;
+		}
+	}
+	added = NULL;
+	g_variant_iter_init(&iter, foes);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		Foe *foe;
+		guint32 id;
+
+		/* a foe the room already has is left as it is (adding is idempotent) */
+		g_variant_lookup(owned, "id", "u", &id);
+		if (g_hash_table_contains(sim->foes, GUINT_TO_POINTER(id)))
+			continue;
+		foe = foe_from_plan(self, owned);
+		g_hash_table_replace(sim->foes, GUINT_TO_POINTER(foe->id), foe);
+		added = g_list_prepend(added, foe);
+	}
+	/* a sim of a room with players publishes what it gained */
+	for (l = added; l != NULL; l = l->next)
+		publish_foe(self, sim, (Foe *)l->data);
+	g_list_free(added);
+	return TRUE;
+}
+
+/* the raids' foes of a room that opens (providers may add none) */
+static void
+sim_apply_providers(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	guint i;
+
+	for (i = 0; self->providers != NULL && i < self->providers->len; i++) {
+		g_autoptr(GVariant) foes = NULL;
+		g_autoptr(GError) error = NULL;
+		Provider *provider;
+
+		provider = (Provider *)g_ptr_array_index(self->providers, i);
+		foes = provider->func(sim->key, provider->data);
+		if (foes == NULL)
+			continue;
+		g_variant_ref_sink(foes);
+		if (!sim_add_foes(self, sim, foes, &error))
+			g_warning("online server: raid foes of %s refused: %s", sim->key, error->message);
+	}
+}
+
 /* a room opened: its plan, its memory when it has one, published */
 static void
 sim_open(
@@ -1545,6 +1661,8 @@ sim_open(
 		return;
 	}
 	sim = sim_from_plan(self, key, plan);
+	/* M19: the foes the raids stand in this room */
+	sim_apply_providers(self, sim);
 	if (sim_is_empty(sim)) {
 		/* nothing to run: the room stays an M16 room */
 		sim_free(sim);
@@ -1712,7 +1830,7 @@ foe_died(
 	foe->alive = FALSE;
 	foe->health = 0;
 	g_clear_pointer(&foe->target, g_free);
-	respawn = lf_server_config_get_foe_respawn_seconds(config(self));
+	respawn = foe->transient ? 0 : lf_server_config_get_foe_respawn_seconds(config(self));
 	foe->respawn_at = respawn > 0 ? now_unix(self) + respawn : 0;
 
 	/* kill credit: the killing blow gets the foe's level of renown,
@@ -1793,6 +1911,9 @@ act_attack(
 	                     GUINT_TO_POINTER(GPOINTER_TO_UINT(before) + damage));
 	send_event(self, c->account, LF_WORLD_EVENT_DAMAGED, foe->entity, foe->name,
 	           foe->health == 0 ? "dead" : NULL, (gint)damage);
+	/* M19: the raids tag a foe for everyone who hurt it */
+	g_signal_emit(self, signals[SIGNAL_FOE_HURT], 0, sim->key, foe->id, c->account, damage,
+	              foe->health);
 	if (foe->health == 0)
 		foe_died(self, sim, foe, c);
 	else
@@ -3659,6 +3780,10 @@ lf_server_world_handle(
 			/* LfServerBots answers it first when the realm has bots */
 			refuse(self, account, "this realm has no bots");
 			break;
+		case LF_WORLD_ACTION_RAID:
+			/* LfServerRaids answers it first when the realm runs raids */
+			refuse(self, account, "this realm has no raids");
+			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
 			send_character(self, c);
@@ -3732,6 +3857,7 @@ save_counters(
 	GVariantDict clock;
 	GVariantDict receipts;
 	GVariantDict sections;
+	guint i;
 
 	g_variant_dict_init(&clock, NULL);
 	g_variant_dict_insert(&clock, "seconds", "t", lf_world_time_to_seconds(self->clock));
@@ -3742,6 +3868,13 @@ save_counters(
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "clock", g_variant_dict_end(&clock));
 	g_variant_dict_insert_value(&sections, "receipts", g_variant_dict_end(&receipts));
+	/* M19: the sections others keep in the world record (the raids) */
+	for (i = 0; self->sections != NULL && i < self->sections->len; i++) {
+		SectionProvider *provider;
+
+		provider = (SectionProvider *)g_ptr_array_index(self->sections, i);
+		g_variant_dict_insert_value(&sections, provider->name, provider->func(provider->data));
+	}
 	return lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_WORLD,
 	                                   NULL, g_variant_dict_end(&sections), error);
 }
@@ -3943,6 +4076,8 @@ lf_server_world_finalize(GObject *object)
 	g_clear_pointer(&self->characters, g_hash_table_unref);
 	g_clear_pointer(&self->schedules, g_ptr_array_unref);
 	g_clear_pointer(&self->pending, g_ptr_array_unref);
+	g_clear_pointer(&self->providers, g_ptr_array_unref);
+	g_clear_pointer(&self->sections, g_ptr_array_unref);
 	g_clear_pointer(&self->rand, g_rand_free);
 	memset(self->key, 0, sizeof(self->key));
 	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
@@ -3960,6 +4095,10 @@ lf_server_world_class_init(LfServerWorldClass *klass)
 	signals[SIGNAL_FOE_DIED] = g_signal_new("foe-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT,
 		G_TYPE_STRING);
+	/* LfServerWorld::foe-hurt (room, object id, account, damage, health left) */
+	signals[SIGNAL_FOE_HURT] = g_signal_new("foe-hurt", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_STRING, G_TYPE_UINT,
+		G_TYPE_STRING, G_TYPE_UINT, G_TYPE_UINT);
 	/* LfServerWorld::player-died (account, room) */
 	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);
@@ -4581,4 +4720,369 @@ lf_server_world_get_foe(
 	out->yaw = foe->yaw;
 	out->target = foe->target;
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* M19: what the raids read and set                                   */
+
+static void
+provider_free(gpointer data)
+{
+	Provider *provider;
+
+	provider = (Provider *)data;
+	if (provider->destroy != NULL)
+		provider->destroy(provider->data);
+	g_free(provider);
+}
+
+void
+lf_server_world_add_foe_provider(
+	LfServerWorld       *self,
+	LfServerFoeProvider  func,
+	gpointer             user_data,
+	GDestroyNotify       destroy
+){
+	Provider *provider;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(func != NULL);
+
+	if (self->providers == NULL)
+		self->providers = g_ptr_array_new_with_free_func(provider_free);
+	provider = g_new0(Provider, 1);
+	provider->func = func;
+	provider->data = user_data;
+	provider->destroy = destroy;
+	g_ptr_array_add(self->providers, provider);
+}
+
+/*
+ * The running sim of an open room; a room that is open but plans
+ * nothing (an M16 room) gets an empty sim to hold the raid's foes.  NULL
+ * when nobody has the room open: the providers fill it when it opens.
+ */
+static Sim *
+sim_ensure(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	g_autoptr(GVariant) empty = NULL;
+	GVariantDict dict;
+	Sim *sim;
+
+	sim = (Sim *)g_hash_table_lookup(self->sims, key);
+	if (sim != NULL)
+		return sim;
+	if (lf_server_get_room(self->server, key) == NULL)
+		return NULL;
+	sim_open(self, key);
+	sim = (Sim *)g_hash_table_lookup(self->sims, key);
+	if (sim != NULL)
+		return sim;
+	g_variant_dict_init(&dict, NULL);
+	empty = g_variant_ref_sink(g_variant_dict_end(&dict));
+	sim = sim_from_plan(self, key, empty);
+	g_hash_table_replace(self->sims, g_strdup(key), sim);
+	return sim;
+}
+
+gboolean
+lf_server_world_add_foes(
+	LfServerWorld  *self,
+	const gchar    *key,
+	GVariant       *foes,
+	GError        **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(key != NULL && foes != NULL, FALSE);
+
+	owned = g_variant_ref_sink(foes);
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE("aa{sv}"))) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "foes are not aa{sv}");
+		return FALSE;
+	}
+	sim = sim_ensure(self, key);
+	if (sim == NULL) {
+		/* a room nobody has open: the providers stand the foes when it opens, but
+		 * a plan that could never be accepted is still refused now */
+		g_autoptr(GVariant) plan = NULL;
+		GVariantDict dict;
+
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert_value(&dict, "foes", owned);
+		plan = g_variant_ref_sink(g_variant_dict_end(&dict));
+		return lf_server_world_check_plan(plan, error);
+	}
+	return sim_add_foes(self, sim, owned, error);
+}
+
+gboolean
+lf_server_world_remove_foe(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+){
+	LfServerRoom *room;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || !g_hash_table_contains(sim->foes, GUINT_TO_POINTER(id)))
+		return FALSE;
+	room = lf_server_get_room(self->server, key);
+	if (room != NULL)
+		lf_server_room_remove(room, id);
+	g_hash_table_remove(sim->foes, GUINT_TO_POINTER(id));
+	return TRUE;
+}
+
+gboolean
+lf_server_world_rescale_foe(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id,
+	guint          max_health,
+	guint          damage_min,
+	guint          damage_max
+){
+	Foe *foe;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	foe = sim != NULL ? (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id)) : NULL;
+	if (foe == NULL || !foe->alive || max_health == 0 || max_health > PLAN_MAX_HEALTH ||
+	    damage_min > damage_max || damage_max > PLAN_MAX_HEALTH)
+		return FALSE;
+	/* the wounds keep their share: a boss at half health stays at half */
+	foe->health = MAX((guint)(((guint64)foe->health * max_health + foe->max_health / 2) /
+	                         MAX(foe->max_health, 1u)), 1u);
+	foe->health = MIN(foe->health, max_health);
+	foe->max_health = max_health;
+	foe->damage_min = damage_min;
+	foe->damage_max = damage_max;
+	publish_foe(self, sim, foe);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_heal_foe(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+){
+	Foe *foe;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	foe = sim != NULL ? (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id)) : NULL;
+	if (foe == NULL || !foe->alive)
+		return FALSE;
+	foe->health = foe->max_health;
+	g_clear_pointer(&foe->target, g_free);
+	g_hash_table_remove_all(foe->damagers);
+	publish_foe(self, sim, foe);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_find_foe(
+	LfServerWorld   *self,
+	const gchar     *key,
+	guint32          id,
+	LfServerFoeView *out
+){
+	Foe *foe;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	foe = sim != NULL ? (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id)) : NULL;
+	if (foe == NULL)
+		return FALSE;
+	out->id = foe->id;
+	out->entity = foe->entity;
+	out->name = foe->name;
+	out->alive = foe->alive;
+	out->health = foe->health;
+	out->max_health = foe->max_health;
+	out->level = foe->level;
+	memcpy(out->pos, foe->pos, sizeof(out->pos));
+	out->yaw = foe->yaw;
+	out->target = foe->alive ? foe->target : NULL;
+	return TRUE;
+}
+
+void
+lf_server_world_notify(
+	LfServerWorld    *self,
+	const gchar      *account,
+	LfWorldEventKind  kind,
+	guint64           entity,
+	const gchar      *name,
+	const gchar      *text,
+	gint              number
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(account != NULL);
+
+	send_event(self, account, kind, entity, name, text, number);
+}
+
+void
+lf_server_world_broadcast(
+	LfServerWorld    *self,
+	LfWorldEventKind  kind,
+	guint64           entity,
+	const gchar      *name,
+	const gchar      *text,
+	gint              number
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Character *)value)->online && !lf_server_account_is_bot(((Character *)value)->account))
+			send_event(self, ((Character *)value)->account, kind, entity, name, text, number);
+}
+
+gboolean
+lf_server_world_grant_reward(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GPtrArray) made = NULL;
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL && reason != NULL, FALSE);
+
+	c = character_get(self, account);
+	if (c == NULL || !c->online || c->dead)
+		return FALSE;
+	if (items != NULL) {
+		owned = g_variant_ref_sink(items);
+		if (!g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)")))
+			return FALSE;
+	}
+	grant_gold(self, c, gold, "reward", reason);
+	made = items_from_plan(self, owned);
+	/* the items leave the array one by one: the character owns them now */
+	while (made->len > 0)
+		grant_item(self, c, (Item *)g_ptr_array_steal_index(made, 0), "reward", reason);
+	c->dirty = TRUE;
+	return TRUE;
+}
+
+static void
+section_provider_free(gpointer data)
+{
+	SectionProvider *provider;
+
+	provider = (SectionProvider *)data;
+	if (provider->destroy != NULL)
+		provider->destroy(provider->data);
+	g_free(provider->name);
+	g_free(provider);
+}
+
+void
+lf_server_world_add_section_provider(
+	LfServerWorld        *self,
+	const gchar          *name,
+	LfServerSectionFunc   func,
+	gpointer              user_data,
+	GDestroyNotify        destroy
+){
+	SectionProvider *provider;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(name != NULL && func != NULL);
+
+	if (self->sections == NULL)
+		self->sections = g_ptr_array_new_with_free_func(section_provider_free);
+	provider = g_new0(SectionProvider, 1);
+	provider->name = g_strdup(name);
+	provider->func = func;
+	provider->data = user_data;
+	provider->destroy = destroy;
+	g_ptr_array_add(self->sections, provider);
+}
+
+gint64
+lf_server_world_unix_now(LfServerWorld *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+	return now_unix(self);
+}
+
+void
+lf_server_world_remove_foe_provider(
+	LfServerWorld       *self,
+	LfServerFoeProvider  func,
+	gpointer             user_data
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	for (i = 0; self->providers != NULL && i < self->providers->len; i++) {
+		Provider *provider;
+
+		provider = (Provider *)g_ptr_array_index(self->providers, i);
+		if (provider->func == func && provider->data == user_data) {
+			/* the owner is going away: its destroy notify is not called */
+			provider->destroy = NULL;
+			g_ptr_array_remove_index(self->providers, i);
+			return;
+		}
+	}
+}
+
+void
+lf_server_world_remove_section_provider(
+	LfServerWorld *self,
+	const gchar   *name
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	for (i = 0; self->sections != NULL && i < self->sections->len; i++) {
+		SectionProvider *provider;
+
+		provider = (SectionProvider *)g_ptr_array_index(self->sections, i);
+		if (g_strcmp0(provider->name, name) == 0) {
+			provider->destroy = NULL;
+			g_ptr_array_remove_index(self->sections, i);
+			return;
+		}
+	}
+}
+
+void
+lf_server_world_skip_wall_clock(
+	LfServerWorld *self,
+	guint64        seconds
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	self->offset_us += (gint64)MIN(seconds, (guint64)G_MAXINT32 * 4u) * G_USEC_PER_SEC;
 }

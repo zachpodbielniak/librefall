@@ -1,0 +1,137 @@
+#+title: World raids
+#+description: Group content run by the realm (M19, U19.3): world bosses on a timer per region with everyone in range tagging and a weekly loot lockout, Oblivion gates as world raids, town raids, scaling, phases, personal rewards, the rare mount, persistence, the /raid command and what the game shows
+#+authors: Zach Podbielniak
+#+categories: librefall online raids m19
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M19's third unit (U19.3, [[file:../design/m19-contract.org][m19-contract.org]]) brings the offline world events of M13, the world bosses ([[file:../events/world-bosses.org][events/world-bosses.org]]) and the Oblivion gates ([[file:../events/gates.org][events/gates.org]]), to the shared world as *raids*.  =LfServerRaids= (=src/online/lf-server-raids.h=, owned by =LfServer=, =lf_server_get_raids()=) runs them on the realm's thread, after the shared world and the bots, in the rooms of the shared world ([[file:world.org][world.org]]): the foes are the server's, a player's blow is a =world-action attack= like any other, and nothing a client says is trusted.  Three kinds:
+
+| Kind | What | Won by | Lost by |
+|------+------+--------+---------|
+| =world-boss= | one named boss per region on a timer of the realm clock, announced to everyone, standing at its site | the boss's death | never: it stands until it falls |
+| =gate= | an Oblivion gate opens at a town on a window of the realm clock; its warden stands at the portal and Daedra pour out in waves | the warden's death | the realm clock passes the gate's life: it collapses |
+| =town= | raiders march on a town in waves, the last led by their captain | the captain's death | the real-time limit passes |
+
+Off in a plain realm: the server key =raids-enabled= is =false=, no site is tick-driven, =/raid= answers "this realm has no raids", and a client that never connects to a realm never sees any of it (the offline forms keep their own options, =world-bosses.*= and =gates.*=).  The generic parts, a weekly lockout book and a tag board, live upstream in libregnum: =LrgMmoLockout= and =LrgMmoTagBoard= ([[file:../../deps/libregnum/docs/modules/mmo/raids.org][docs/modules/mmo/raids.org]] there).
+
+#+begin_example
+ game                                   librefall-server
+ ----                                   ----------------
+ LfWorldGame (lf-world-game.c)           LfServerRaids (lf-server-raids.c)
+   /raid ----- world-action raid ----->    sites, timers (the realm clock), windows
+   <- world-event raid (the news) -----    raids: foes, tag board, phases, waves
+   <- world-event mount --------------     personal rewards, weekly lockouts, mounts
+   <- grant (gold, items, receipts) --   LfServerWorld: the rooms the foes stand in
+   puppets for the raid's foes             (transient foes, providers, the foe-hurt signal)
+   (also in exterior rooms)
+#+end_example
+
+* Sites
+
+A raid needs a *site*: a room and a place in it.  The host adds them (=lf_server_raids_add_site()=) or the administrator lists them in the server key =raids-sites= (checked whole when the configuration is validated and again when the server starts; a bad entry stops the start):
+
+#+begin_example
+raids-sites: "boss|3|Wayrest Region|Wayrest|exterior:5,5|0|0|0|10;town|Wayrest|exterior:5,5|0|0|0|10"
+#+end_example
+
+| Entry | Fields |
+|-------+--------|
+| =boss= | =boss|REGION|Region name|Town|ROOM|X|Y|Z|LEVEL=: the boss of region =REGION= (0 .. 255) stands at =X Y Z= of room =ROOM=, near =Town=, made for =LEVEL= (1 .. 100) |
+| =town= | =town|Town|ROOM|X|Y|Z|LEVEL=: gates and town raids may come to =Town= and are fought at =X Y Z= of =ROOM= |
+
+Names are 1 .. 48 bytes of printable UTF-8 without =|= or =;=; =ROOM= is a room key ([[file:protocol.org][protocol.org]]): an exterior pixel (=exterior:X,Y=), a dungeon or an interior; coordinates are finite; a region has one boss site and a town one town site; a realm holds at most =LF_SERVER_RAIDS_MAX_SITES= (256).  Exterior rooms work: the game's =LfWorldGame= shows the server's foes there as puppets (below).  The server never picks sites from a Daggerfall install: which pixel is a good place for a boss is the administrator's (or a mod's) call; a realm with an =arena2= key still gets its raids' personal loot rolled from the install's item templates ("The rewards").
+
+* World bosses
+
+Each boss site makes a *region record* (state, cycle, kills, timer).  The first timer is a share of =raids-boss-interval-hours= (at most a quarter, a hash of the realm and the region, at least a minute); after a kill the next boss stirs =raids-boss-interval-hours= (120) game hours of the realm clock later, so =world-time-scale= (12) makes it ten real hours.
+
+When the timer is up the boss *stands*: its name and kind are those of offline bosses (=lf_world_bosses_make_name()=, =lf_world_bosses_pick_mobile()= from the realm's name and the region's cycle), it is announced to *everybody* playing ("Vorgath the Ashen has risen near Wayrest in Wayrest Region!"), and its foe is put into the site's room: at once when the room runs, otherwise through the world's foe provider when the room opens.  It stays until it dies.
+
+** Tagging: everyone in range
+
+A raid keeps an =LrgMmoTagBoard= keyed by its id.  A player *tags* the raid by:
+
+- hurting any of its foes (the world's =foe-hurt= signal: damage counts), or
+- standing within =raids-tag-range= (60) units of the site, alive and in the room, while it lives (seconds in range count, each tick).
+
+Nobody has to be first and nobody is shut out of a boss somebody else started.  The first to tag is only the raid's =tagged_by=.  A player who tags is told "You join the fight against X.".
+
+** Scaling
+
+Boss health is =raids-health-base + raids-health-per-level * level= times =lf_server_raids_scale()=: a world boss gains 90 % health and 10 % damage per player past the first (offline's =lf_world_bosses_scale()=), a gate's Daedra and a town's raiders 70 % and 10 % (=lf_gates_scale()=); at most =LF_SERVER_RAIDS_MAX_SIZE= (40) players count.  The players counted are those fighting (tagged and in range right now); the size only grows during a fight, and every living foe of the raid is rescaled as it does, keeping its wounds' share: a boss at half health stays at half.  Blows do =(2 + level) .. (4 + 2 * level)= times 1.5 and the scaling.
+
+** Phases and the company
+
+A boss's health decides its phase (=lf_world_bosses_phase_for()=): below 66 % the second, below 33 % the third.  Entering one it hits harder (=lf_world_bosses_phase_damage()=: 1.25, then 1.5 times) and calls a company of foes to its side (at least two, half a wave), told to everyone in the room ("X calls for aid!", "X rages!"); the company are lighter foes (a sixth of the boss's health) and leave with the boss.
+
+** The leash and the reset
+
+A raid that has been fought resets when nobody is left to fight it: every =raids-reset-seconds= (45) seconds without a player in range the boss heals, its company leaves, its phase and size start over and the tag board is forgotten.  A room that falls asleep (nobody there for two seconds) takes its foes with it: the raid notices and resets the same way, and the boss stands again at full health when the room opens, because a raid's foes are /transient/: never kept in a room's memory, never respawning (plan key =transient=, [[file:world.org][world.org]]).
+
+** Rewards, the weekly lockout and the mount
+
+When the boss dies the raid asks its tag board who earned the rewards (=lrg_mmo_tag_board_get_eligible()=): a player who did at least =raids-min-share= (2) percent of the damage, or stood in range for =raids-tag-seconds= (6) seconds; someone who only passed by earns nothing.  For each of them, people only (the realm's bots are not paid):
+
+1. a *weekly lockout* (=LrgMmoLockout=, keyed per account and =boss:<region>=, resetting weekly on =raids-lockout-day= (2, Tuesday) at =raids-lockout-hour= (4) UTC): a player who has been paid by this region's boss in the current week is told "You are locked out of X's rewards until <time>." and gets nothing; the kill still counts for everyone else.  Only world bosses are locked; gates and town raids are not.
+2. otherwise *personal* rewards, each with a signed =reward= receipt ([[file:world.org][world.org]], "Signed receipts"): gold (=300= for a boss, =150= for a gate or a town, plus =40= a level and =5= a player), renown (=20 + 3 * level= for a boss, =15 + 2 * level= for a gate, =10 + 2 * level= for a town raid; =lf_server_world_add_renown()=) and loot (=lf_server_raids_set_loot_func()=; with =lf_server_raids_use_item_templates()= one weapon or armour piece of the realm's own item templates, rare for a boss or a captain, uncommon for a gate).  A player who is offline or dead at the kill is paid nothing and not locked (nothing was paid).
+3. a world boss rolls the *rare mount* for each paid player, =raids-mount-chance= (100) per mille, once per account and region: "<First>'s Charger" (the boss's first word, at most 14 characters: a steed's name holds 24), a horse in one of the rarest coats (white, palomino, black or grey; the same for the same boss, =lf_server_raids_make_mount()=).  The player is sent a world event =mount= (name, coat); the game adds the steed to its stable ("The game's side").
+
+The lockout reads the world's wall clock, which tests and administrators move with =lf_server_world_skip_wall_clock()=; everything is in the world record's =raids= section, so a restart keeps every lockout, mount and timer ("Saving").
+
+* Oblivion gates
+
+A gate opens on a *window* of the realm clock: the event =raids-gate= (=lf_server_world_schedule()=, every =raids-gate-interval-hours= (72) game hours); each window's draw is a hash of the realm's name and the window (the same realm and window draw the same), and =raids-gate-chance= (600) per mille open one at a town site chosen among the towns no raid stands at; one gate at a time.  =lf_server_raids_open_gate()= opens one by hand.
+
+A gate stands at the site's room: its *warden* (=lf_gates_warden_for_level()=: a Daedroth, a Daedra Seducer or a Daedra Lord, "Warden of the Gate of <town>") at the portal and the first *wave* of Daedra (=lf_gates_roster_for_level()=) round it; while the warden lives a new wave comes every =raids-gate-wave-seconds= (60) real seconds, up to =raids-gate-waves= (4), each =raids-wave-size= (3, plus a player in two) Daedra.  Killing the warden closes the gate: its Daedra go back through it, everybody in range is paid, "<gate> is closed: its warden has fallen!".  A gate left open for =raids-gate-lifetime-hours= (168) game hours collapses ("collapsed unclosed.").
+
+The plane's maze of M13 stays a single-player place: online the gate's raid is fought at the portal in the street (the server has no Oblivion plane to run), with the same warden, Daedra and rewards.
+
+* Town raids
+
+The event =raids-town= (every =raids-town-interval-hours= (96) game hours, =raids-town-chance= (500) per mille) or =lf_server_raids_start_town_raid()=: raiders (orcs below level 12, skeletal warriors later) come in =raids-town-waves= (3) waves; a wave is sent as soon as the one before it is dead; when the last is down their *captain* (the boss of the raid, with phases like any boss) comes out.  The raid is won when the captain dies and lost when =raids-town-limit-seconds= (900, real time) pass.  A lost raid pays nobody and leaves nothing behind but the count of lost raids (the town is "sacked" in the message only: this unit keeps no town state).
+
+* The game's side
+
+=LfWorldGame= (=src/online/lf-world-game.c=):
+
+- the news of a raid (world events of kind =raid=) become message lines, so the announcement reaches a player in any room; the =reward= and =locked= lines too;
+- the =mount= event adds the steed (=lf_steeds_add()=, a horse named for the boss in the given coat) when steeds are on; with steeds off the line says so and nothing is added;
+- puppets for the raid's foes in an *exterior* room: the game's own foes stay (an exterior is not a dungeon), and a puppet stands where each replicated foe is; the player's blows on a puppet go to the server like inside a server-run room;
+- the slash command =/raid [list|status|lockouts]= (owner =online-world=): the realm's raids and the bosses' timers, the raid the player is at, the player's lockouts with their end.
+
+* Messages
+
+No new opcode: the raids use the world messages of U17.1.  =world-action= has the appended action =raid= (nick =raid=, @text =list=, =status= or =lockouts=; answered by =LfServerRaids= before the world sees it, or refused with "this realm has no raids"), and =world-event= the appended kinds =raid= (entity: the raid's id, name: the raid's name, text: the line, number: the =LfRaidNotice=) and =mount= (name: the mount's name, text: the coat's nick, number: the raid's id).  A world event of an unknown kind past =mount= is refused by =lf_world_validate_payload()=.
+
+* Saving
+
+The world record ([[file:state.org][state.org]]) has a new section =raids= at version 1 (new sections need no step; a record from before has none and loads with the defaults): =next-id= (u), =regions= (aa{sv}: =region= i, =cycle= u, =defeats= u, =state= y (waiting 0, active 1), =next-spawn= t realm clock seconds), =lockouts= (=a(ssx)= of =LrgMmoLockout=), =mounts= (a(ss) account and region), =won= and =failed= (au, three counters by kind).  A boss that stood when the realm stopped is stored as active and stands again (at full health) at the next tick; gate and town raids are not stored.  =lf_server_raids_restore_state()= refuses a state that is no dictionary, a region out of 0 .. 255 or twice, a bad state, lockouts that =LrgMmoLockout= refuses (the book is staged first), a mount without an account or a numeric region, or counters that are not three numbers, as a whole and changes nothing; regions whose sites the realm has not added yet wait and are written back unchanged.
+
+* Server keys
+
+All off or neutral by default; see [[file:server-admin.org][server-admin.org]] for the table: =raids-enabled=, =raids-sites=, =raids-tag-range=, =raids-tag-seconds=, =raids-min-share=, =raids-boss-interval-hours=, =raids-gate-interval-hours=, =raids-gate-chance=, =raids-gate-lifetime-hours=, =raids-gate-wave-seconds=, =raids-gate-waves=, =raids-town-interval-hours=, =raids-town-chance=, =raids-town-limit-seconds=, =raids-town-waves=, =raids-wave-size=, =raids-health-base=, =raids-health-per-level=, =raids-reset-seconds=, =raids-lockout-day=, =raids-lockout-hour=, =raids-mount-chance=.
+
+* Seams for the group finder (U19.1) and the rest
+
+- instances: a raid is fought in the room of its site; the group finder may place a party into a room of its own for a raid (the site's room key is the raid's =room=) and ask =lf_server_raids_list()= for what stands; the raids already scale to whoever is in range, so a raid group of 40 and a party of 5 both work;
+- bots (U17.3, =lf_server_bots_fill_party()=) fill a raid's party like any room's: they fight and tag but are never paid or locked out;
+- PvP queue bots and battlegrounds (U19.2) use the same =foe-hurt= and transient foes, but raids make no use of teams;
+- world quests shared by a region (U19.4) can use =LrgMmoTagBoard= the same way: tag by range and hit, pay everyone eligible;
+- =LfServerRaids::won= and =::mount= are what achievements (U19.5) listen to.
+
+* What is left
+
+- no Oblivion plane online (the raid is the street fight at the portal); no town watch (U12.4 is not on this branch: the town's guards do not help the raiders' foes die);
+- the foes of the server are the world's: straight-line walkers with melee only; a boss's company and waves are the same kind of foe;
+- a player who is offline at the kill is paid nothing (there is no mailed reward); a player who is dead is not paid either;
+- sites are the administrator's: the server does not pick wilderness pixels near towns from a Daggerfall install, and a realm needs no install to run raids;
+- exterior rooms show puppets only; no loot window, the raid's rewards are granted to the character directly;
+- the game shows no map mark or compass pin for a raid: the herald lines and =/raid list= are the way to find one.
+
+* Tests
+
+=tests/test-server-raids.c= (23 cases against a TLS realm in the process, a temporary store and real clients): the pure rules, the sites (refusals, the 256th, the key's text), a boss from announcement to the weekly lockout (two players paid, the same week's kill paying nobody, the next week paying again), the boss's timer on the realm clock, tagging by range and by presence (a bystander far away and a client in another room unpaid), the minimum share, phases with their company (and the company leaving with the boss), scaling to one, two and three players, the leash (the room asleep, and in a running room), the mount (once per account, the event and the signal), persistence across a restart (timers, lockouts, mounts, counters; a lockout still holding after the player logs in again), a boss owed after a restart, broken states refused field by field, a world record without the section (the fixture =tests/fixtures/server/v3/world-v1-realm.gvariant=), a gate (the warden, three waves, closed by the warden, collapsing on the realm clock), the window opening one gate and only one, a chance of zero opening none, a town raid (three waves, the captain, the win), its limit, =/raid= (list, status, lockouts, the refusal with raids off), personal loot from a loot function, and the end of the server.  =tests/test-online-world-game.c= has the game's side.

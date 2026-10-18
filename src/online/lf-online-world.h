@@ -142,6 +142,10 @@ G_BEGIN_DECLS
  * @LF_WORLD_ACTION_BOTS: ask the realm for bots: @text "fill [ROLE ...]"
  *   with @number bots, "dismiss" or "list" (nick "bots"; U17.3, answered
  *   by #LfServerBots)
+ * @LF_WORLD_ACTION_RAID: ask about the realm's raids: @text "list" (the
+ *   open raids and the bosses' timers), "status" (the raid the player is
+ *   in), "lockouts" (the player's lockouts and when they end) (nick
+ *   "raid"; M19 U19.3, answered by #LfServerRaids)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -162,7 +166,9 @@ typedef enum {
 	/* U17.3: server bots */
 	LF_WORLD_ACTION_HEAL,
 	LF_WORLD_ACTION_TAUNT,
-	LF_WORLD_ACTION_BOTS
+	LF_WORLD_ACTION_BOTS,
+	/* M19 (U19.3): world raids */
+	LF_WORLD_ACTION_RAID
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -212,6 +218,12 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   their display name, text the destination (nick "departed")
  * @LF_WORLD_EVENT_CLOUD: a cloud save changed: name the slot, text
  *   "saved" or "deleted", number its stored size in bytes (nick "cloud")
+ * @LF_WORLD_EVENT_RAID: a world raid's news: entity the raid's id (0 for
+ *   a line about no raid), name the raid's name, text the line, number
+ *   the #LfRaidNotice (nick "raid"; M19 U19.3)
+ * @LF_WORLD_EVENT_MOUNT: the player won a mount: name its name, text its
+ *   coat's nick (#LfHorseCoat), number the raid's id (nick "mount"; M19
+ *   U19.3: the game adds the steed)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -234,7 +246,10 @@ typedef enum {
 	LF_WORLD_EVENT_TRAVELLING,
 	LF_WORLD_EVENT_ARRIVED,
 	LF_WORLD_EVENT_DEPARTED,
-	LF_WORLD_EVENT_CLOUD
+	LF_WORLD_EVENT_CLOUD,
+	/* M19 (U19.3): world raids */
+	LF_WORLD_EVENT_RAID,
+	LF_WORLD_EVENT_MOUNT
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;

@@ -30,7 +30,9 @@
  *               worn items); v2 adds renown i (earned back from the
  *               kills and deaths) and equipped at
  *     "inventory" v1, "mailbox" v1, "memory" v1, "clock" v1,
- *     "receipts" v1
+ *     "receipts" v1; "raids" v1 (M19 U19.3: the raids' boss timers,
+ *               weekly lockouts, mounts won; new in the world record,
+ *               a record without it loads with the defaults)
  *   cloud record (U17.1, new in format 3)
  *     "cloud" v1 {slots aa{sv}}: each slot a whole save file of the
  *               game (zlib), converted by the game's save steps when
@@ -71,6 +73,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define CLOCK_SECTION_VERSION     (1)
 #define RECEIPTS_SECTION_VERSION  (1)
 #define CLOUD_SECTION_VERSION     (1)
+/* M19 (U19.3) */
+#define RAIDS_SECTION_VERSION     (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -389,6 +393,8 @@ build_migrator(LfServerRecordKind kind)
 	} else if (kind == LF_SERVER_RECORD_WORLD) {
 		lrg_save_migrator_set_section_version(migrator, "clock", CLOCK_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "receipts", RECEIPTS_SECTION_VERSION);
+		/* M19: "raids" is new at version 1; a world record from before has none */
+		lrg_save_migrator_set_section_version(migrator, "raids", RAIDS_SECTION_VERSION);
 		ok = TRUE;
 	} else if (kind == LF_SERVER_RECORD_CLOUD) {
 		/* new at version 1; the saves inside convert with the game's own
@@ -953,6 +959,7 @@ static const SectionInfo room_sections[] = {
 static const SectionInfo world_sections[] = {
 	{ "clock", CLOCK_SECTION_VERSION },
 	{ "receipts", RECEIPTS_SECTION_VERSION },
+	{ "raids", RAIDS_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo cloud_sections[] = {

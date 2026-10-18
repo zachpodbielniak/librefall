@@ -24,7 +24,11 @@
  *   - online, a fast journey waits for the realm and then runs in the
  *     session without moving the realm's clock; offline it is classic;
  *   - /cloud save and /cloud load: a whole save goes up and comes back
- *     as a new local slot that loads, never over an existing one.
+ *     as a new local slot that loads, never over an existing one;
+ *   - world raids (M19): in an exterior a raid's foes make the session
+ *     defer with puppets, the news and /raid answers become lines, a blow
+ *     on the boss's puppet hurts the server's boss, the mount event adds
+ *     a steed (or says steeds are off).
  */
 
 #include <librefall.h>
@@ -37,6 +41,7 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
 #include "online/lf-world-game-private.h"
+#include "online/lf-server-world-private.h"
 
 #define PASSWORD "correct horse battery staple"
 
@@ -604,6 +609,178 @@ test_offline_commands(
 
 
 /* ------------------------------------------------------------------ */
+/* World raids (M19, U19.3)                                           */
+
+static gboolean in_room(Fx *f);
+
+static gboolean
+heard_raid_news(Fx *f)
+{
+	return heard(f, "raid:") && deferring(f);
+}
+
+static gboolean
+heard_raid_list(Fx *f)
+{
+	guint i;
+
+	for (i = 0; i < f->events->len; i++) {
+		const gchar *line;
+
+		line = (const gchar *)g_ptr_array_index(f->events, i);
+		if (g_str_has_prefix(line, "raid:") && g_str_has_suffix(line, ":8") &&
+		    strstr(line, "world boss") != NULL)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+heard_mount(Fx *f)
+{
+	return heard(f, "mount:");
+}
+
+static guint64 raid_strike_entity;
+
+/* strikes the boss (the player's own blows are the puppet's, when there is one) until it is hurt */
+static gboolean
+raid_boss_hurt(Fx *f)
+{
+	g_autoptr(GPtrArray) list = NULL;
+	static gint64 last = 0;
+	gint64 now;
+	guint i;
+
+	list = lf_server_raids_list(lf_server_get_raids(f->server));
+	for (i = 0; i < list->len; i++)
+		if (((LfRaid *)g_ptr_array_index(list, i))->state == LF_RAID_STATE_ACTIVE &&
+		    ((LfRaid *)g_ptr_array_index(list, i))->health_percent < 95)
+			return TRUE;
+	now = g_get_monotonic_time();
+	if (raid_strike_entity != 0 && now - last > 70 * 1000) {
+		last = now;
+		lf_online_world_request(lf_online_world_get_for_client(f->client), LF_WORLD_ACTION_ATTACK,
+		                        raid_strike_entity, NULL, 0);
+	}
+	return FALSE;
+}
+
+/*
+ * The game's side of a world raid: in an exterior the realm's raid foes
+ * make the session defer (puppets, the session's own world stays), the
+ * announcement and the answers of /raid become lines, a blow on the
+ * boss's puppet reaches the server's boss, and the mount event adds a
+ * steed when steeds are on and says so when they are off.
+ */
+static void
+test_raids(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRaid) raid = NULL;
+	LfMacroRunner *runner;
+	LfOnlineWorld *world;
+	LfSteeds *steeds;
+	LfEnemy *puppet;
+	guint64 boss;
+	gfloat feet[3];
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_object_set(f->config, "raids-enabled", TRUE, "raids-health-base", 500u,
+	             "raids-health-per-level", 0u, "foe-attack-interval", 30.0, NULL);
+	g_assert_true(run_until(f, online));
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(g_str_has_prefix(f->room, "exterior:"));
+	g_assert_true(lf_server_raids_add_site(lf_server_get_raids(f->server), LF_RAID_SITE_BOSS, 2,
+	                                       "Test Region", "Testburg", f->room,
+	                                       (gdouble)feet[0] + 1.0, (gdouble)feet[1], (gdouble)feet[2],
+	                                       1, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0], feet[1], feet[2], 0.0));
+	g_assert_true(run_until(f, in_room));
+	/* an exterior with no raid is the session's own world */
+	run_for(f, 0.3);
+	g_assert_false(lf_world_game_is_deferring(f->game));
+
+	/* a boss stirs: the news reaches the player and the exterior defers (puppets only) */
+	raid = lf_server_raids_stir_boss(lf_server_get_raids(f->server), 2, &error);
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_raid_news));
+	g_assert_true(heard(f, "raid:"));
+	boss = lf_server_raids_get_boss_entity(lf_server_get_raids(f->server), raid->id);
+	g_assert_cmpuint(boss, !=, 0);
+	g_assert_true(lf_world_game_is_deferring(f->game));
+	run_for(f, 0.3);
+	puppet = lf_world_game_get_puppet(f->game, boss);
+	if (puppet == NULL) {
+		/* the fixture's catalog may lack the boss's mobile: the server's path is the same */
+		g_test_message("no puppet: the catalog lacks the boss's mobile");
+		raid_strike_entity = boss;
+	} else {
+		raid_strike_entity = boss;
+		g_assert_false(lf_enemy_is_hostile(puppet));
+		/* the player's blow on the puppet is the server's boss hurt */
+		lf_entity_damage(LF_ENTITY(puppet), 5, LF_DAMAGE_SOURCE_MELEE,
+		                 LF_ENTITY(lf_session_get_player(f->session)));
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==,
+		                lf_entity_get_max_health(LF_ENTITY(puppet)));
+	}
+	g_assert_true(run_until(f, raid_boss_hurt));
+
+	/* /raid asks the realm; the answers are lines; a bad sub-command is refused */
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(runner);
+	g_assert_true(lf_macro_runner_has_command(runner, "raid"));
+	g_assert_true(lf_macro_runner_execute(runner, "/raid", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_raid_list));
+	g_assert_true(lf_macro_runner_execute(runner, "/raid status", &error));
+	g_assert_true(lf_macro_runner_execute(runner, "/raid lockouts", &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_macro_runner_execute(runner, "/raid frob", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+
+	/* the mount: with steeds off the line says so and no steed comes */
+	world = lf_online_world_get_for_client(f->client);
+	(void)world;
+	lf_server_world_notify(lf_server_get_world(f->server), "brienne", LF_WORLD_EVENT_MOUNT, 0,
+	                       "Test's Charger", "white", 1);
+	g_assert_true(run_until(f, heard_mount));
+	steeds = lf_steeds_get_for_session(f->session);
+	if (steeds != NULL) {
+		g_assert_false(lf_steeds_is_enabled(steeds));
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 0);
+		/* with steeds on the horse is added in the coat the realm names */
+		g_object_set(f->world.config, "steeds-enabled", TRUE, NULL);
+		lf_server_world_notify(lf_server_get_world(f->server), "brienne", LF_WORLD_EVENT_MOUNT, 0,
+		                       "Second Charger", "palomino", 1);
+		run_for(f, 0.4);
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
+		{
+			g_autoptr(GPtrArray) owned = NULL;
+			LfSteed *horse;
+
+			owned = lf_steeds_list(steeds);
+			horse = (LfSteed *)g_ptr_array_index(owned, 0);
+			g_assert_cmpstr(horse->name, ==, "Second Charger");
+			g_assert_cmpint(horse->coat, ==, LF_HORSE_COAT_PALOMINO);
+		}
+		/* an unknown coat is the white one rather than a lost mount */
+		lf_server_world_notify(lf_server_get_world(f->server), "brienne", LF_WORLD_EVENT_MOUNT, 0,
+		                       "Third Charger", "plaid", 1);
+		run_for(f, 0.4);
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 2);
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* Online waits and cloud saves                                       */
 
 static gboolean
@@ -875,6 +1052,7 @@ main(
 	           fx_teardown);
 	g_test_add("/online/world-game/travel", Fx, "outside", fx_setup, test_travel, fx_teardown);
 	g_test_add("/online/world-game/cloud", Fx, NULL, fx_setup, test_cloud, fx_teardown);
+	g_test_add("/online/world-game/raids", Fx, "outside", fx_setup, test_raids, fx_teardown);
 	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
 	return g_test_run();
 }

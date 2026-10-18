@@ -30,6 +30,7 @@
 #include "online/lf-server-groups-private.h"
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-bots-private.h"
+#include "online/lf-server-raids-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -103,6 +104,7 @@ struct _LfServer {
 	LfServerGroups   *groups;      /* U16.3 */
 	LfServerWorld    *world;       /* U17.1 */
 	LfServerBots     *bots;        /* U17.3 */
+	LfServerRaids    *raids;       /* M19 U19.3 */
 	GHashTable       *by_account;  /* account -> Peer* (borrowed), U17.3 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
@@ -1008,6 +1010,10 @@ on_message(
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
 	default:
+		/* M19: a player's question about the realm's raids */
+		if (lf_server_raids_handle(self->raids, lf_server_identity_get_account(peer->identity),
+		                           opcode, payload))
+			break;
 		/* U17.3: a player's request for bots */
 		if (lf_server_bots_handle(self->bots, lf_server_identity_get_account(peer->identity),
 		                          opcode, payload))
@@ -1169,6 +1175,8 @@ on_tick(
 	lf_server_world_tick(self->world, step);
 	/* U17.3: the bots think on the room the world just ran */
 	lf_server_bots_tick(self->bots, step);
+	/* M19: the raids fight over the rooms the world just ran */
+	lf_server_raids_tick(self->raids, step);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1279,6 +1287,7 @@ lf_server_dispose(GObject *object)
 	}
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
+	g_clear_object(&self->raids);
 	g_clear_object(&self->bots);
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
@@ -1437,6 +1446,11 @@ lf_server_new(
 	/* --- U17.3: the realm's bots (after the realm: they take its seats) --- */
 	self->bots = lf_server_bots_new(self);
 
+	/* --- M19 U19.3: the realm's raids (after the world: they stand foes in its rooms) --- */
+	self->raids = lf_server_raids_new(self);
+	if (!lf_server_raids_add_sites(self->raids, lf_server_config_get_raids_sites(config), error))
+		return NULL;
+
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
 	          (guint)self->logins);
@@ -1503,6 +1517,8 @@ lf_server_stop(LfServer *self)
 
 	/* U17.3: the bots leave first: their groups are not stored with them */
 	lf_server_bots_clear(self->bots);
+	/* M19: the raids' foes leave the rooms (what the raids store stays) */
+	lf_server_raids_clear(self->raids);
 
 	/* tell everyone, then give the bytes a moment to leave */
 	g_hash_table_iter_init(&iter, self->peers);
@@ -1839,6 +1855,13 @@ lf_server_get_bots(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
 	return self->bots;
+}
+
+LfServerRaids *
+lf_server_get_raids(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->raids;
 }
 
 /* puts @peer into the room @key at a point (the realm zone, the body) */

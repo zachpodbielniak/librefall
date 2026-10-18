@@ -1122,6 +1122,8 @@ Offline world bosses.  Most functions take an optional region (the player's regi
 | =spawn([distance])= | metres in front of the player (8) | its load id | =lf_world_bosses_spawn_near_player()=; raises while it stands |
 | =find(id)= | load id | the region of the standing boss with that id, -1 | |
 | =tag(region, party)= | region, a party name | =true= when the party tagged it now | the first tag wins |
+| =lockout_until([region])= | region | world seconds the region's weekly lockout ends at, 0 none | =world-bosses.weekly-lockout= (M19 U19.3) |
+| =has_mount([region])= | region | =true= when the player won the region's boss's mount | =world-bosses.mount-chance= (M19 U19.3) |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 

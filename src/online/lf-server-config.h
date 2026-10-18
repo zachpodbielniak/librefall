@@ -600,6 +600,204 @@ guint
 lf_server_config_get_bots_thinks_per_tick(LfServerConfig *self);
 
 /**
+ * lf_server_config_get_raids_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether raids-enabled (M19 U19.3)
+ */
+gboolean
+lf_server_config_get_raids_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_sites:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the text of raids-sites (M19 U19.3)
+ */
+const gchar *
+lf_server_config_get_raids_sites(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_tag_range:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-tag-range (M19 U19.3)
+ */
+gdouble
+lf_server_config_get_raids_tag_range(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_tag_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-tag-seconds (M19 U19.3)
+ */
+gdouble
+lf_server_config_get_raids_tag_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_min_share:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-min-share (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_min_share(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_boss_interval_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-boss-interval-hours (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_boss_interval_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_gate_interval_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-gate-interval-hours (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_gate_interval_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_gate_chance:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-gate-chance (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_gate_chance(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_gate_lifetime_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-gate-lifetime-hours (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_gate_lifetime_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_gate_wave_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-gate-wave-seconds (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_gate_wave_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_gate_waves:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-gate-waves (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_gate_waves(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_town_interval_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-town-interval-hours (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_town_interval_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_town_chance:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-town-chance (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_town_chance(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_town_limit_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-town-limit-seconds (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_town_limit_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_town_waves:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-town-waves (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_town_waves(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_wave_size:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-wave-size (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_wave_size(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_health_base:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-health-base (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_health_base(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_health_per_level:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-health-per-level (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_health_per_level(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_reset_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-reset-seconds (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_reset_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_lockout_day:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-lockout-day (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_lockout_day(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_lockout_hour:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-lockout-hour (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_lockout_hour(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_raids_mount_chance:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the value of raids-mount-chance (M19 U19.3)
+ */
+guint
+lf_server_config_get_raids_mount_chance(LfServerConfig *self);
+
+/**
  * lf_server_config_list_bots_rooms:
  * @self: an #LfServerConfig
  *

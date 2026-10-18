@@ -58,7 +58,8 @@ G_BEGIN_DECLS
  *   section "memory" (v1: cleared foes, doors, containers, when it
  *   lapses) (nick "room")
  * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
- *   (v1) and "receipts" (v1) (nick "world")
+ *   (v1) and "receipts" (v1), and (M19 U19.3) "raids" (v1: boss timers,
+ *   weekly lockouts, mounts won) (nick "world")
  * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section
  *   "cloud" (v1: the slots, each a whole save file of the game, kept
  *   compressed and converted by the game's own save steps when it is

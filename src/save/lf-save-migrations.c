@@ -465,6 +465,51 @@ world_1_to_2(
 	return g_variant_ref(state);
 }
 
+/*
+ * M19 (U19.3): world-bosses 1 -> 2.
+ *
+ * The section gained the weekly loot lockouts ("lockouts", a(ssx):
+ * account, key, reset period) and the mounts won ("mounts", ai: the
+ * regions).  A boss of v0.7 .. v0.12 never locked anyone out and never
+ * dropped a mount: the step adds both empty and copies the bosses as
+ * they are.  A state that is not a dictionary, or whose "bosses" is not
+ * a list of dictionaries, is refused with the step's name; so is one
+ * that already holds the new keys (a version 1 section never did).
+ */
+static GVariant *
+world_bosses_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) bosses = NULL;
+	GVariantDict dict;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	bosses = g_variant_lookup_value(state, "bosses", NULL);
+	if (bosses == NULL || !g_variant_is_of_type(bosses, G_VARIANT_TYPE("aa{sv}"))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "the \"bosses\" of a version 1 world-bosses state are not an aa{sv}");
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	if (g_variant_dict_contains(&dict, "lockouts") || g_variant_dict_contains(&dict, "mounts")) {
+		g_variant_dict_clear(&dict);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "a version 1 world-bosses state cannot hold lockouts or mounts");
+		return NULL;
+	}
+	g_variant_dict_insert_value(&dict, "lockouts",
+	                            g_variant_new_array(G_VARIANT_TYPE("(ssx)"), NULL, 0));
+	g_variant_dict_insert_value(&dict, "mounts", g_variant_new_array(G_VARIANT_TYPE_INT32, NULL, 0));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -480,6 +525,8 @@ static const SectionStep section_steps[] = {
 	  player_2_to_3, "a{sv}" },
 	{ "world", 1, "the world may hold a custom dungeon; a v1 world never did (Oblivion planes, M13)",
 	  world_1_to_2, "a{sv}" },
+	{ LF_WORLD_BOSSES_SAVE_SECTION, 1, "world bosses gain the weekly lockouts and the mounts won, empty (M19)",
+	  world_bosses_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

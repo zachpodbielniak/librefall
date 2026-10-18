@@ -325,6 +325,8 @@ enum {
 	PROP_WORLD_BOSSES_ADDS,
 	PROP_WORLD_BOSSES_SIGNATURE_CHANCE,
 	PROP_WORLD_BOSSES_PARTY_SIZE,
+	PROP_WORLD_BOSSES_WEEKLY_LOCKOUT,
+	PROP_WORLD_BOSSES_MOUNT_CHANCE,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -3406,6 +3408,28 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_WORLD_BOSSES_PARTY_SIZE] = g_param_spec_int("world-bosses-party-size", NULL,
 		"Players a world boss is scaled for (1 offline; online raids set it) (M13)",
 		1, 40, 1, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-weekly-lockout:
+	 *
+	 * One boss reward per region per game week.
+	 */
+	properties[PROP_WORLD_BOSSES_WEEKLY_LOCKOUT] = g_param_spec_boolean("world-bosses-weekly-lockout", NULL,
+		"A region's world boss pays its signature legendary and its mount once per game week: a kill in "
+		"the same week still drops the body's pieces, nothing more (the single-player form of an online "
+		"realm's weekly loot lockout) (M19)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-mount-chance:
+	 *
+	 * The rare mount of a world boss.
+	 */
+	properties[PROP_WORLD_BOSSES_MOUNT_CHANCE] = g_param_spec_int("world-bosses-mount-chance", NULL,
+		"Per mille of kills of a region's boss that drop its mount, once per region: a horse in one of "
+		"the rarest coats named for the boss, added to the player's stable when steeds are on "
+		"(M19; 0: never)",
+		0, 1000, 50, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

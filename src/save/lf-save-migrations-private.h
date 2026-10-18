@@ -81,7 +81,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
 #define LF_SAVE_VERSION_BOTS           (1)   /* bots/lf-bots.c (U17.2) */
 #define LF_SAVE_VERSION_GATES          (1)   /* events/lf-gates.c (U13.4) */
-#define LF_SAVE_VERSION_WORLD_BOSSES   (1)   /* events/lf-world-bosses.c (U13.4) */
+#define LF_SAVE_VERSION_WORLD_BOSSES   (2)   /* events/lf-world-bosses.c (U13.4); 2: lockouts, mounts (U19.3) */
 
 /*
  * lf_save_migrations_builtin_version:
