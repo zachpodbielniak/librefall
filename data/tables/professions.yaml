@@ -1,0 +1,371 @@
+# professions.yaml - professions, materials, gather nodes, recipes, stations, fishing (LfProfessionsTable)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M13 U13.1 (docs/professions/professions.org, docs/professions/fishing.org).
+# librefall's own names and numbers, for libregnum's profession module
+# (LrgProfessionDef, LrgRecipeDef, LrgGatherNodeDef, LrgSkillBand) as
+# librefall uses it in single player: every profession may be learned
+# (they are all secondary), ranks are trained for gold, specialisations
+# are chosen at a rank.  The whole table is checked before it is used
+# (lf_professions_table_new_from_data()): a bad record fails it.
+#
+# Sections:
+#   ranks           the default ranks (name, skill cap, character level,
+#                   gold); a profession may list its own
+#   professions     id: name, category (gathering | crafting | service),
+#                   description, optional ranks, optional specialisations
+#                   (id: name, rank index needed, masterwork bonus per
+#                   mille, double-yield bonus per mille)
+#   materials       id: name, kind, weight (kg per unit), value (gold),
+#                   optional bait (fishing bait), optional food
+#                   {health, fatigue} (eaten from the bag)
+#   nodes           id: profession, skill, respawn (game hours), flat
+#                   [archive, record] (TEXTURE flat), places (dungeon |
+#                   exterior | corpse), climates (LfWeatherClimate nicks,
+#                   empty for all), mobiles (corpse nodes: the foes'
+#                   mobile ids), yields [{material, count: [lo, hi],
+#                   chance per mille}]
+#   stations        id: name, buildings (LfBuildingType nicks whose
+#                   interiors hold the station)
+#   recipes         id: profession, name, skill, station (or none), time
+#                   (seconds), source (starter | trainer | ...), cost
+#                   (trainer gold), optional specialisation, reagents
+#                   {material: count}, product: one of
+#                     {material: id, count: n}
+#                     {item: {group, index, material}, count: n}
+#                     {potion: name}   (a potion-recipes.yaml name)
+#                     {gem: id}        (a gear.yaml gem)
+#   masterwork      the critical craft: base, per-skill (per mille per
+#                   skill point past the recipe's), perfect (multiplier
+#                   per cent of a perfect timing act), cap
+#   gather          the yield roll: bonus per skill (per mille per point
+#                   past the node's), uncommon and rare chances per mille
+#   fishing         bite [min, max] seconds, cast seconds, window seconds,
+#                   catch chance without a reel (base + per skill, cap),
+#                   bait bite factor per cent, catches [{material, waters,
+#                   climates, hours [from, to), bait, skill, weight}]
+provenance:
+  source: "librefall (own design and tuning, M13 U13.1); profession shapes follow libregnum's src/profession/ module"
+  license: "AGPL-3.0-or-later"
+  notes: "our own names and numbers; no Bethesda text"
+data:
+  ranks:
+    - {name: Novice, cap: 25, level: 1, cost: 0}
+    - {name: Apprentice, cap: 50, level: 3, cost: 150}
+    - {name: Journeyman, cap: 75, level: 6, cost: 600}
+    - {name: Expert, cap: 100, level: 10, cost: 1500}
+    - {name: Master, cap: 125, level: 15, cost: 4000}
+
+  professions:
+    mining:         {name: Mining, category: gathering, description: "Ore and stone from veins underground and rocks outside."}
+    skinning:       {name: Skinning, category: gathering, description: "Hides and pelts from the beasts you slay."}
+    herbalism:      {name: Herbalism, category: gathering, description: "Herbs and flowers by climate."}
+    logging:        {name: Logging, category: gathering, description: "Timber from fallen trunks and dead trees."}
+    fishing:        {name: Fishing, category: gathering, description: "Fish from rivers, the coast and flooded halls."}
+    foraging:       {name: Foraging, category: gathering, description: "Mushrooms, roots and berries off the beaten path."}
+    blacksmithing:
+      name: Blacksmithing
+      category: crafting
+      description: "Ingots and weapons at the forge and anvil."
+      specialisations:
+        bladesmith:  {name: Bladesmith, rank: 3, masterwork: 120}
+        hammersmith: {name: Hammersmith, rank: 3, masterwork: 120}
+    armoursmithing:
+      name: Armoursmithing
+      category: crafting
+      description: "Plate armour at the forge and anvil."
+      specialisations:
+        plate-wright: {name: Plate-wright, rank: 3, masterwork: 120}
+    leatherworking:
+      name: Leatherworking
+      category: crafting
+      description: "Leather and leather armour at the tanning rack."
+      specialisations:
+        tanner: {name: Tanner, rank: 3, double: 150}
+    tailoring:      {name: Tailoring, category: crafting, description: "Cloth and clothes at the loom."}
+    alchemy:
+      name: Alchemy
+      category: crafting
+      description: "Potions from herbs at the alchemy table; the potion maker teaches it too."
+      specialisations:
+        elixirist: {name: Elixirist, rank: 3, double: 200}
+    enchanting:     {name: Enchanting, category: crafting, description: "Arcane dust and runes; the item maker teaches it too."}
+    cooking:        {name: Cooking, category: service, description: "Meals that heal and refresh, at any hearth."}
+    jewelcrafting:
+      name: Jewelcrafting
+      category: crafting
+      description: "Cut gems for sockets at the jeweller's bench."
+      specialisations:
+        gem-cutter: {name: Gem-cutter, rank: 3, masterwork: 150}
+    fletching:      {name: Fletching, category: crafting, description: "Arrows and bows at the fletcher's bench."}
+
+  materials:
+    # ores, stone and metal
+    iron-ore:       {name: Iron Ore, kind: ore, weight: 0.5, value: 4}
+    silver-ore:     {name: Silver Ore, kind: ore, weight: 0.5, value: 10}
+    mithril-ore:    {name: Mithril Ore, kind: ore, weight: 0.4, value: 30}
+    ebony-ore:      {name: Ebony Ore, kind: ore, weight: 0.6, value: 80}
+    coal:           {name: Coal, kind: ore, weight: 0.3, value: 2}
+    stone:          {name: Stone, kind: stone, weight: 1.0, value: 1}
+    iron-ingot:     {name: Iron Ingot, kind: metal, weight: 0.4, value: 12}
+    steel-ingot:    {name: Steel Ingot, kind: metal, weight: 0.4, value: 25}
+    silver-ingot:   {name: Silver Ingot, kind: metal, weight: 0.4, value: 30}
+    mithril-ingot:  {name: Mithril Ingot, kind: metal, weight: 0.3, value: 90}
+    ebony-ingot:    {name: Ebony Ingot, kind: metal, weight: 0.5, value: 240}
+    # rough gems (jewelcrafting cuts them into Daggerfall's gems)
+    rough-ruby:     {name: Rough Ruby, kind: gem, weight: 0.1, value: 40}
+    rough-emerald:  {name: Rough Emerald, kind: gem, weight: 0.1, value: 40}
+    rough-sapphire: {name: Rough Sapphire, kind: gem, weight: 0.1, value: 40}
+    rough-amber:    {name: Rough Amber, kind: gem, weight: 0.1, value: 20}
+    # hides and leather
+    rat-pelt:       {name: Rat Pelt, kind: hide, weight: 0.2, value: 1}
+    bat-wing:       {name: Bat Wing Leather, kind: hide, weight: 0.2, value: 3}
+    bear-hide:      {name: Bear Hide, kind: hide, weight: 2.0, value: 15}
+    tiger-pelt:     {name: Striped Pelt, kind: hide, weight: 1.5, value: 20}
+    chitin:         {name: Chitin Plate, kind: hide, weight: 0.8, value: 12}
+    leather:        {name: Cured Leather, kind: leather, weight: 0.5, value: 8}
+    # plants
+    marshwort:      {name: Marshwort, kind: herb, weight: 0.05, value: 3}
+    emberbloom:     {name: Emberbloom, kind: herb, weight: 0.05, value: 5}
+    frostpetal:     {name: Frostpetal, kind: herb, weight: 0.05, value: 5}
+    duskroot:       {name: Duskroot, kind: herb, weight: 0.05, value: 6}
+    sunthistle:     {name: Sun Thistle, kind: herb, weight: 0.05, value: 4}
+    cave-moss:      {name: Cave Moss, kind: herb, weight: 0.05, value: 4}
+    flax:           {name: Flax, kind: fibre, weight: 0.1, value: 2}
+    linen:          {name: Linen Bolt, kind: cloth, weight: 0.3, value: 10}
+    # wood
+    rough-timber:   {name: Rough Timber, kind: wood, weight: 1.5, value: 2}
+    plank:          {name: Seasoned Plank, kind: wood, weight: 1.0, value: 5}
+    arrow-shaft:    {name: Arrow Shafts, kind: wood, weight: 0.05, value: 1}
+    feather:        {name: Feathers, kind: misc, weight: 0.01, value: 1}
+    # forage and bait
+    cap-mushroom:   {name: Cap Mushroom, kind: forage, weight: 0.1, value: 2}
+    wild-berries:   {name: Wild Berries, kind: forage, weight: 0.1, value: 1, food: {health: 2, fatigue: 2}}
+    grubs:          {name: Grubs, kind: bait, weight: 0.02, value: 1, bait: true}
+    lure:           {name: Feathered Lure, kind: bait, weight: 0.02, value: 4, bait: true}
+    # fish
+    river-trout:    {name: River Trout, kind: fish, weight: 0.6, value: 4}
+    silver-perch:   {name: Silver Perch, kind: fish, weight: 0.4, value: 3}
+    mudfish:        {name: Mudfish, kind: fish, weight: 0.8, value: 2}
+    sea-bream:      {name: Sea Bream, kind: fish, weight: 0.9, value: 6}
+    reef-snapper:   {name: Reef Snapper, kind: fish, weight: 1.0, value: 9}
+    blind-cavefish: {name: Blind Cavefish, kind: fish, weight: 0.3, value: 8}
+    glowfin:        {name: Glowfin, kind: fish, weight: 0.3, value: 25}
+    old-boot:       {name: Waterlogged Boot, kind: junk, weight: 0.8, value: 0}
+    # meals
+    grilled-fish:   {name: Grilled Fish, kind: meal, weight: 0.3, value: 6, food: {health: 12, fatigue: 8}}
+    hunters-stew:   {name: Hunter's Stew, kind: meal, weight: 0.5, value: 12, food: {health: 25, fatigue: 20}}
+    # enchanting
+    arcane-dust:    {name: Arcane Dust, kind: arcane, weight: 0.01, value: 15}
+    # what U11.1's salvage and disenchanting gather (the gear table's names)
+    scrap-metal:    {name: Scrap Metal, kind: salvage, weight: 0.2, value: 2}
+    gem-dust:       {name: Gem Dust, kind: salvage, weight: 0.01, value: 5}
+    cloth-scraps:   {name: Cloth Scraps, kind: salvage, weight: 0.05, value: 1}
+
+  nodes:
+    iron-vein:
+      profession: mining
+      skill: 1
+      respawn: 24
+      flat: [212, 7]
+      places: [dungeon]
+      yields: [{material: iron-ore, count: [1, 3], chance: 1000}, {material: coal, count: [1, 2], chance: 500}, {material: rough-amber, count: [1, 1], chance: 40}]
+    silver-vein:
+      profession: mining
+      skill: 40
+      respawn: 36
+      flat: [212, 7]
+      places: [dungeon]
+      yields: [{material: silver-ore, count: [1, 2], chance: 1000}, {material: rough-sapphire, count: [1, 1], chance: 60}]
+    mithril-vein:
+      profession: mining
+      skill: 75
+      respawn: 48
+      flat: [212, 7]
+      places: [dungeon]
+      yields: [{material: mithril-ore, count: [1, 2], chance: 1000}, {material: rough-emerald, count: [1, 1], chance: 80}, {material: ebony-ore, count: [1, 1], chance: 60}]
+    boulder:
+      profession: mining
+      skill: 1
+      respawn: 24
+      flat: [212, 17]
+      places: [exterior]
+      yields: [{material: stone, count: [2, 4], chance: 1000}, {material: iron-ore, count: [1, 1], chance: 300}, {material: rough-ruby, count: [1, 1], chance: 30}]
+    cave-moss-patch:
+      profession: herbalism
+      skill: 1
+      respawn: 24
+      flat: [213, 15]
+      places: [dungeon]
+      yields: [{material: cave-moss, count: [1, 3], chance: 1000}]
+    marshwort-patch:
+      profession: herbalism
+      skill: 1
+      respawn: 12
+      flat: [502, 21]
+      places: [exterior]
+      climates: [swamp, jungle]
+      yields: [{material: marshwort, count: [1, 3], chance: 1000}, {material: flax, count: [1, 2], chance: 300}]
+    emberbloom-patch:
+      profession: herbalism
+      skill: 20
+      respawn: 12
+      flat: [503, 9]
+      places: [exterior]
+      climates: [desert, subtropical]
+      yields: [{material: emberbloom, count: [1, 2], chance: 1000}, {material: sunthistle, count: [1, 2], chance: 500}]
+    frostpetal-patch:
+      profession: herbalism
+      skill: 30
+      respawn: 12
+      flat: [504, 22]
+      places: [exterior]
+      climates: [mountains, woodlands]
+      yields: [{material: frostpetal, count: [1, 2], chance: 1000}, {material: flax, count: [1, 2], chance: 400}]
+    duskroot-patch:
+      profession: herbalism
+      skill: 50
+      respawn: 18
+      flat: [504, 21]
+      places: [exterior]
+      climates: [woodlands, swamp, jungle]
+      yields: [{material: duskroot, count: [1, 2], chance: 1000}]
+    fallen-trunk:
+      profession: logging
+      skill: 1
+      respawn: 24
+      flat: [504, 31]
+      places: [exterior]
+      climates: [woodlands, mountains, subtropical, jungle, swamp]
+      yields: [{material: rough-timber, count: [1, 3], chance: 1000}, {material: feather, count: [1, 3], chance: 300}]
+    dead-tree:
+      profession: logging
+      skill: 25
+      respawn: 36
+      flat: [503, 11]
+      places: [exterior]
+      climates: [desert, mountains]
+      yields: [{material: rough-timber, count: [2, 3], chance: 1000}]
+    mushroom-ring:
+      profession: foraging
+      skill: 1
+      respawn: 12
+      flat: [504, 23]
+      places: [exterior, dungeon]
+      yields: [{material: cap-mushroom, count: [1, 3], chance: 1000}, {material: grubs, count: [1, 3], chance: 600}]
+    berry-bush:
+      profession: foraging
+      skill: 10
+      respawn: 12
+      flat: [504, 2]
+      places: [exterior]
+      climates: [woodlands, subtropical, mountains]
+      yields: [{material: wild-berries, count: [2, 4], chance: 1000}, {material: grubs, count: [1, 2], chance: 300}]
+    small-beast:
+      profession: skinning
+      skill: 1
+      respawn: 0
+      places: [corpse]
+      mobiles: [0, 3]
+      yields: [{material: rat-pelt, count: [1, 2], chance: 1000}, {material: bat-wing, count: [1, 1], chance: 400}]
+    great-beast:
+      profession: skinning
+      skill: 30
+      respawn: 0
+      places: [corpse]
+      mobiles: [4, 5]
+      yields: [{material: bear-hide, count: [1, 2], chance: 1000}, {material: tiger-pelt, count: [1, 1], chance: 500}]
+    crawler:
+      profession: skinning
+      skill: 45
+      respawn: 0
+      places: [corpse]
+      mobiles: [6, 20]
+      yields: [{material: chitin, count: [1, 2], chance: 1000}]
+
+  stations:
+    forge:          {name: Forge, buildings: [weapon-smith, armorer]}
+    anvil:          {name: Anvil, buildings: [weapon-smith, armorer]}
+    tanning-rack:   {name: Tanning Rack, buildings: [armorer, general-store]}
+    loom:           {name: Loom, buildings: [clothing-store]}
+    alchemy-table:  {name: Alchemy Table, buildings: [alchemist, guild-hall]}
+    enchanting-altar: {name: Enchanting Altar, buildings: [guild-hall]}
+    jewellers-bench: {name: Jeweller's Bench, buildings: [gem-store]}
+    fletchers-bench: {name: Fletcher's Bench, buildings: [weapon-smith, general-store]}
+    hearth:         {name: Hearth, buildings: [tavern, house1, house2, house3, house4, house5, house6, palace]}
+
+  recipes:
+    # blacksmithing
+    smelt-iron:      {profession: blacksmithing, name: Smelt Iron, skill: 1, station: forge, time: 2, source: starter, reagents: {iron-ore: 2, coal: 1}, product: {material: iron-ingot, count: 1}}
+    smelt-steel:     {profession: blacksmithing, name: Smelt Steel, skill: 25, station: forge, time: 2, source: trainer, cost: 80, reagents: {iron-ingot: 2, coal: 2}, product: {material: steel-ingot, count: 1}}
+    smelt-silver:    {profession: blacksmithing, name: Smelt Silver, skill: 40, station: forge, time: 2, source: trainer, cost: 150, reagents: {silver-ore: 2, coal: 1}, product: {material: silver-ingot, count: 1}}
+    smelt-mithril:   {profession: blacksmithing, name: Smelt Mithril, skill: 75, station: forge, time: 3, source: trainer, cost: 600, reagents: {mithril-ore: 2, coal: 2}, product: {material: mithril-ingot, count: 1}}
+    smelt-ebony:     {profession: blacksmithing, name: Smelt Ebony, skill: 100, station: forge, time: 3, source: trainer, cost: 1500, reagents: {ebony-ore: 3, coal: 3}, product: {material: ebony-ingot, count: 1}}
+    reclaim-scrap:   {profession: blacksmithing, name: Reclaim Scrap, skill: 1, station: forge, time: 2, source: starter, reagents: {scrap-metal: 4}, product: {material: iron-ingot, count: 1}}
+    iron-dagger:     {profession: blacksmithing, name: Iron Dagger, skill: 5, station: anvil, time: 3, source: starter, reagents: {iron-ingot: 2}, product: {item: {group: weapons, index: 0, material: 0}, count: 1}}
+    iron-longsword:  {profession: blacksmithing, name: Iron Longsword, skill: 20, station: anvil, time: 3, source: trainer, cost: 60, reagents: {iron-ingot: 4, leather: 1}, product: {item: {group: weapons, index: 7, material: 0}, count: 1}}
+    steel-longsword: {profession: blacksmithing, name: Steel Longsword, skill: 45, station: anvil, time: 3, source: trainer, cost: 250, specialisation: bladesmith, reagents: {steel-ingot: 4, leather: 1}, product: {item: {group: weapons, index: 7, material: 1}, count: 1}}
+    steel-warhammer: {profession: blacksmithing, name: Steel Warhammer, skill: 45, station: anvil, time: 3, source: trainer, cost: 250, specialisation: hammersmith, reagents: {steel-ingot: 5, plank: 1}, product: {item: {group: weapons, index: 13, material: 1}, count: 1}}
+    silver-saber:    {profession: blacksmithing, name: Silver Saber, skill: 60, station: anvil, time: 3, source: trainer, cost: 500, reagents: {silver-ingot: 4, leather: 1}, product: {item: {group: weapons, index: 6, material: 2}, count: 1}}
+    mithril-katana:  {profession: blacksmithing, name: Mithril Katana, skill: 90, station: anvil, time: 4, source: trainer, cost: 1500, specialisation: bladesmith, reagents: {mithril-ingot: 4, leather: 2}, product: {item: {group: weapons, index: 8, material: 5}, count: 1}}
+    # armoursmithing
+    iron-helm:       {profession: armoursmithing, name: Iron Helm, skill: 1, station: anvil, time: 3, source: starter, reagents: {iron-ingot: 3}, product: {item: {group: armor, index: 5, material: 512}, count: 1}}
+    iron-cuirass:    {profession: armoursmithing, name: Iron Cuirass, skill: 15, station: anvil, time: 4, source: trainer, cost: 80, reagents: {iron-ingot: 6, leather: 2}, product: {item: {group: armor, index: 0, material: 512}, count: 1}}
+    steel-gauntlets: {profession: armoursmithing, name: Steel Gauntlets, skill: 40, station: anvil, time: 3, source: trainer, cost: 250, reagents: {steel-ingot: 3, leather: 1}, product: {item: {group: armor, index: 1, material: 513}, count: 1}}
+    steel-cuirass:   {profession: armoursmithing, name: Steel Cuirass, skill: 55, station: anvil, time: 4, source: trainer, cost: 450, specialisation: plate-wright, reagents: {steel-ingot: 6, leather: 2}, product: {item: {group: armor, index: 0, material: 513}, count: 1}}
+    mithril-helm:    {profession: armoursmithing, name: Mithril Helm, skill: 85, station: anvil, time: 4, source: trainer, cost: 1200, reagents: {mithril-ingot: 3, leather: 1}, product: {item: {group: armor, index: 5, material: 517}, count: 1}}
+    # leatherworking
+    cure-leather:    {profession: leatherworking, name: Cure Leather, skill: 1, station: tanning-rack, time: 2, source: starter, reagents: {rat-pelt: 3}, product: {material: leather, count: 1}}
+    cure-hide:       {profession: leatherworking, name: Cure Heavy Hide, skill: 25, station: tanning-rack, time: 2, source: trainer, cost: 60, reagents: {bear-hide: 1}, product: {material: leather, count: 3}}
+    leather-boots:   {profession: leatherworking, name: Leather Boots, skill: 5, station: tanning-rack, time: 3, source: starter, reagents: {leather: 3}, product: {item: {group: armor, index: 6, material: 0}, count: 1}}
+    leather-cuirass: {profession: leatherworking, name: Leather Cuirass, skill: 30, station: tanning-rack, time: 3, source: trainer, cost: 120, reagents: {leather: 6, chitin: 1}, product: {item: {group: armor, index: 0, material: 0}, count: 1}}
+    # tailoring
+    weave-linen:     {profession: tailoring, name: Weave Linen, skill: 1, station: loom, time: 2, source: starter, reagents: {flax: 4}, product: {material: linen, count: 1}}
+    respin-scraps:   {profession: tailoring, name: Respin Scraps, skill: 1, station: loom, time: 2, source: starter, reagents: {cloth-scraps: 4}, product: {material: linen, count: 1}}
+    linen-shirt:     {profession: tailoring, name: Linen Shirt, skill: 10, station: loom, time: 3, source: starter, reagents: {linen: 2}, product: {item: {group: mens-clothing, index: 10}, count: 1}}
+    # alchemy
+    draught-stamina: {profession: alchemy, name: Stamina Draught, skill: 1, station: alchemy-table, time: 2, source: starter, reagents: {marshwort: 2, cave-moss: 1}, product: {potion: stamina}}
+    draught-healing: {profession: alchemy, name: Healing Draught, skill: 20, station: alchemy-table, time: 2, source: trainer, cost: 80, reagents: {frostpetal: 2, cave-moss: 2}, product: {potion: healing}}
+    draught-power:   {profession: alchemy, name: Power Draught, skill: 45, station: alchemy-table, time: 2, source: trainer, cost: 200, reagents: {emberbloom: 2, duskroot: 1}, product: {potion: restorePower}}
+    # enchanting
+    grind-dust:      {profession: enchanting, name: Grind Arcane Dust, skill: 1, station: enchanting-altar, time: 2, source: starter, reagents: {gem-dust: 3}, product: {material: arcane-dust, count: 1}}
+    dust-from-glow:  {profession: enchanting, name: Glowfin Dust, skill: 35, station: enchanting-altar, time: 2, source: trainer, cost: 150, reagents: {glowfin: 1}, product: {material: arcane-dust, count: 2}}
+    # cooking (any hearth)
+    grill-fish:      {profession: cooking, name: Grilled Fish, skill: 1, station: hearth, time: 2, source: starter, reagents: {river-trout: 1}, product: {material: grilled-fish, count: 1}}
+    grill-perch:     {profession: cooking, name: Grilled Perch, skill: 1, station: hearth, time: 2, source: starter, reagents: {silver-perch: 1}, product: {material: grilled-fish, count: 1}}
+    hunters-stew:    {profession: cooking, name: Hunter's Stew, skill: 30, station: hearth, time: 3, source: trainer, cost: 60, reagents: {cap-mushroom: 2, mudfish: 1, wild-berries: 1}, product: {material: hunters-stew, count: 2}}
+    # jewelcrafting: Daggerfall's gems for U11.1's sockets
+    cut-amber:       {profession: jewelcrafting, name: Cut Amber, skill: 1, station: jewellers-bench, time: 3, source: starter, reagents: {rough-amber: 1}, product: {gem: amber}}
+    cut-ruby:        {profession: jewelcrafting, name: Cut Ruby, skill: 30, station: jewellers-bench, time: 3, source: trainer, cost: 200, reagents: {rough-ruby: 1}, product: {gem: ruby}}
+    cut-emerald:     {profession: jewelcrafting, name: Cut Emerald, skill: 45, station: jewellers-bench, time: 3, source: trainer, cost: 300, reagents: {rough-emerald: 1}, product: {gem: emerald}}
+    cut-sapphire:    {profession: jewelcrafting, name: Cut Sapphire, skill: 45, station: jewellers-bench, time: 3, source: trainer, cost: 300, specialisation: gem-cutter, reagents: {rough-sapphire: 1, arcane-dust: 1}, product: {gem: sapphire}}
+    # fletching
+    saw-planks:      {profession: fletching, name: Saw Planks, skill: 1, station: fletchers-bench, time: 2, source: starter, reagents: {rough-timber: 2}, product: {material: plank, count: 1}}
+    whittle-shafts:  {profession: fletching, name: Whittle Shafts, skill: 1, station: fletchers-bench, time: 2, source: starter, reagents: {plank: 1}, product: {material: arrow-shaft, count: 10}}
+    iron-arrows:     {profession: fletching, name: Iron Arrows, skill: 5, station: fletchers-bench, time: 2, source: starter, reagents: {arrow-shaft: 10, feather: 5, iron-ingot: 1}, product: {item: {group: weapons, index: 18, material: 0}, count: 10}}
+    short-bow:       {profession: fletching, name: Short Bow, skill: 35, station: fletchers-bench, time: 3, source: trainer, cost: 150, reagents: {plank: 3, leather: 1}, product: {item: {group: weapons, index: 16, material: 0}, count: 1}}
+
+  masterwork: {base: 20, per-skill: 3, perfect: 300, cap: 400}
+  gather: {per-skill: 8, uncommon: 60, rare: 8, skill-cap: 600}
+
+  fishing:
+    profession: fishing
+    cast: 1.0
+    bite: [2.0, 7.0]
+    window: 1.6
+    catch-base: 450
+    catch-per-skill: 4
+    catch-cap: 900
+    bait-bite: 60
+    catches:
+      - {material: river-trout, waters: [river], hours: [0, 24], skill: 1, weight: 40}
+      - {material: silver-perch, waters: [river], climates: [woodlands, mountains], hours: [5, 11], skill: 1, weight: 30}
+      - {material: mudfish, waters: [river], climates: [swamp, jungle, subtropical], hours: [0, 24], skill: 1, weight: 40}
+      - {material: sea-bream, waters: [coast], hours: [0, 24], skill: 1, weight: 45}
+      - {material: reef-snapper, waters: [coast], climates: [subtropical, jungle, desert], hours: [6, 20], skill: 30, weight: 25}
+      - {material: blind-cavefish, waters: [dungeon], hours: [0, 24], skill: 1, weight: 50}
+      - {material: glowfin, waters: [dungeon, coast], hours: [20, 4], skill: 40, weight: 6}
+      - {material: glowfin, waters: [river, dungeon], bait: lure, hours: [0, 24], skill: 20, weight: 20}
+      - {material: old-boot, waters: [river, coast, dungeon], hours: [0, 24], skill: 1, weight: 8}

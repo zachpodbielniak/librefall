@@ -1,0 +1,36 @@
+#+title: Weapon techniques
+#+description: Charged swings on the classic swing directions: power attack, lunge, sweep, stun bash; fatigue costs (U12.2, combat.techniques)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m12
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+With =combat.techniques= on, a swing that starts after the attack was held for 0.6 s (=LF_WEAPON_TECHNIQUE_CHARGE_SECONDS=) is charged and becomes a technique of the weapon in hand.  There is no key of its own: techniques ride Daggerfall's swing directions.  The idea of a technique per weapon kind that costs fatigue comes from Daggerfall Online's technique key (=src/combat/techniques.js=, MIT); the table and the way it is triggered are librefall's own.  The table lives in =src/combat/lf-weapon-technique.{h,c}=; =LfMelee= applies it.
+
+* Charging
+
+| Swing mode (=controls.weapon-swing-mode=) | How |
+|---------------+-----|
+| =vanilla= | hold attack still for 0.6 s, then make the gesture: its direction picks the technique |
+| =click= | with the option on a click swings on its release; a press held 0.6 s releases a charged swing in the weapon's own technique's direction |
+| =hold= | swings back to back and never charges |
+
+=lf_melee_get_charge()= reports the seconds held; =lf_melee_attack_technique()= starts a charged swing from a script or a test.
+
+* The techniques
+
+| Technique (=LfWeaponTechnique= nick) | Weapon and direction | Effect | Fatigue |
+|-----------+-----------+--------+---------|
+| =power-attack= | any charged swing that is not one of the others (bare hands too) | damage x 1.5, poise damage x 2 | 3 points |
+| =lunge= | long or short blade, thrust (up) | reaches 1 m further along the look, damage x 1.25, poise x 1.25 | 3 points |
+| =sweep= | axe, side swing (left or right) | strikes every other foe within reach and 60 degrees of the look as well, each with its own attack roll at damage x 0.85 | 5 points |
+| =stun-bash= | blunt weapon, chop (down) | poise damage x 3, and a landed blow staggers the target ([[file:poise.org][poise.org]]) even without =combat.poise= | 5 points |
+
+lf_weapon_technique_choose() picks: no charge, no technique; bows have none.  A point of fatigue is 64 of the entity's units (what the HUD shows as one); the cost is paid when the swing starts, on top of the swing's own fatigue.  A player who cannot pay gets "You are too tired." and a plain swing.  A technique posts its name on the HUD and emits =LfMelee::technique=; =lf_melee_get_technique()= reports the swing's technique while it plays.
+
+Techniques have no state to save.
+
+* Tests
+
+=tests/test-tactics.c=: =/tactics/technique/choice= (the table, every weapon kind and direction, the click mode's own direction, bows, the numbers), =damage-and-fatigue= (the same number of landed blows deal more powered than plain; each charged swing costs exactly its price plus the swing's; too tired gives a plain swing), =lunge= (a foe 3 m away is reached only by the lunge), =sweep= (two foes in the arc are both rolled against every sweep), =stun-bash= (a landed bash staggers; a staggered player cannot swing until the stagger ends), =click-charge= (a quick click is plain, a held one the mace's stun bash).

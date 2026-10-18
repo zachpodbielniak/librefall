@@ -151,3 +151,7 @@ See [[file:../hooks/reference.org][hooks/reference.org]].
 * M11: past 100 and the remastered leveling
 
 =lf_player_raise_skills()= reads the permanent skills (=lf_entity_get_base_skill()=).  With =progression.softcap= the career's skills climb past 100 to 200 on a cost ladder with a bank, and the 95 lock is lifted; in the remastered leveling the level follows the skill points gained and =LfProgression='s level ups apply attribute bonuses at once and give 12 points with at most 5 to each attribute (=lf_progression_get_attribute_allowance()=).  Both are set by =LfMastery= ([[file:mastery.org][mastery.org]]) and applied by =LfProgression= to every player it follows (=lf_progression_set_softcap()=, =lf_progression_set_leveling()=).
+
+* Survival's rest (M13)
+
+=lf_rest_start()= asks =lf_survival_check_rest()= after the vagrancy rule: with =survival.rest-warning= a poisoned or diseased player is warned once and a second try within the game hour rests.  With =survival.enabled= every rest sleeps as a bed, a camp, a fire or the bare ground, which decides how much sleep debt an hour pays back ([[file:../survival/survival.org][survival/survival.org]]).

@@ -41,6 +41,7 @@ Times before the first key hold the first value, after the last key the last val
 | =is_sequence()=, =get_start_time()=, =get_stop_time()= | the file |
 | =get_text_key_count()=, =get_text_key(i, &time)= | the markers |
 | =get_group_names()=, =find_group(group, &start, &stop)= | the groups with a Start marker, and a group's Start and Stop times |
+| =find_marker(group, event, &time)=, =find_marker_range(group, start_event, stop_event, &start, &stop)= | any marker of a group (="WeaponOneHand: Chop Hit"=), and a range whose stop comes at or after its start (M14); a key line without a colon continues the group of the line before it in the same key (="WeaponOneHand: Chop Small Follow Stop"= then ="Slash Start"=) |
 | =get_track_count()=, =get_track_name(i)=, =find_track(name)=, =get_track_keys()=, =get_track_rotation_type()= | the tracks |
 | =sample()= | evaluate a track |
 

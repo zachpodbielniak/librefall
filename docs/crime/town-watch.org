@@ -1,0 +1,82 @@
+#+title: The town watch
+#+description: Guards fighting the hostile monsters that get into a town: the call, the defenders, the roster and its respawn, the player's reward (M12, U12.4)
+#+authors: Zach Podbielniak
+#+categories: librefall crime ai m12
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+In Daggerfall Unity the city watch exists only for a crime: nothing ever puts a guard between a monster and the player.  With =ai.town-watch= on (off by default, so a plain run stays the base game) the watch also defends its town.  A hostile monster near the player in a town (a night spawn, a wandering monster, a hostile summon, a revenant) raises a call; guards come from nearby, fight it with the ordinary enemy AI, can die, and their places in the town's roster return after a while.  A player who helps kill such a monster earns a little reputation with the region's people, and the watch never charges anyone for killing a monster.
+
+The behaviour is re-derived from the description of Daggerfall Online's =systems/town/townWatch.js= (MIT, [[file:../licenses.org][licenses.org]]) on Daggerfall Unity's own pieces: the guards' places of =PlayerEntity.SpawnCityGuards=, the witnessed-crime arrival countdown and =EnemySenses.GetTargets=.  The roster, the respawn and the reward are ours.
+
+- =LfTownWatch= (=src/crime/lf-town-watch.h=): the session's watch, object data of the session (=lf_town_watch_get_for_session()=), ticking on =post-update=.
+- =lf_enemy_is_defender()= / =lf_enemy_set_defender()= / =lf_enemy_is_watch_foe()= (=src/entity/lf-enemy.h=): the defender flag and the targeting rule.
+- =lf_npc_manager_spawn_defenders_private()= (=src/entity/lf-npc-private.h=): where defenders come from.
+- Hook =watch-called=, signals =LfTownWatch::called= and =LfTownWatch::helped=, script functions =lf.watch.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* When the watch answers
+
+A *threat* is a living, hostile enemy that is neither of the city watch's team nor of the player's allies and is no defender itself (=lf_town_watch_is_threat()=), while the player is outside inside a town's area (=lf_crime_is_player_in_town(session, TRUE, TRUE)=: a city, hamlet, village, farm, wealthy home, tavern or temple location).  Every tick of =lf_town_watch_update()=:
+
+1. Off, or the player not outside in a town: any defenders walk away and nothing else happens.
+2. A crime is pursued (=lf_crime_system_get_crime()= is not =none=): the defenders become the ordinary watch on the spot (hostile, the defender flag cleared, hunting the player), and nobody defends a wanted player.  Hurting a defender is Assault and killing one Murder, exactly as for any guard (the crime system goes by the city watch's team).
+3. A threat within =LF_TOWN_WATCH_CALL_RADIUS= (77.5 m, the crime response's reach) of the player, with no defender out and fewer than =LF_TOWN_WATCH_MAX_WAVES= (3) calls answered in this incident, starts Daggerfall Unity's witnessed-crime countdown (5 .. 10 seconds, the session's seeded source).  When it runs out, =lf_town_watch_call()= sends the guards.
+4. Idle defenders (no monster as their target) go for the threat nearest to them.
+5. No threat and no defender fighting one: the quiet time grows; after =LF_TOWN_WATCH_QUIET_SECONDS= (10 s) the defenders walk away (removed from the active space, no bodies, no fallen) and the incident's wave count starts over.
+
+* The call
+
+=lf_town_watch_call()= (also =lf.watch.call()=) answers at once, without the countdown and the wave limit: two to four guards, never more than the roster's free places, =LF_TOWN_WATCH_MAX_DEFENDERS= (4) out at once, and the city watch's cap of five guards about (crime guards count).  They come from nearby, as the crime response does around the player but around the monster:
+
+- walking guards among the townsfolk within the call radius of the monster turn out where they stand (the person leaves the street);
+- the rest come from walkable cells of the town's grid 12.8 .. 51.2 m from the monster, out of the player's view where possible.
+
+Each defender is a city watch enemy (mobile 146, team =city-watch=), not hostile to the player, with the defender flag, already after the monster (=lf_enemy_ai_respond_private()=).  Then =watch-called= is emitted (fields below) and =LfTownWatch::called(monster, count)=.  Off, a monster that is no threat, or the player not outside in a town is =LF_ERROR_NOT_ALLOWED=; no free guard returns 0 without an error.
+
+* Fighting
+
+The enemy AI's target choice (=may_target()= in =src/entity/lf-enemy-ai.c=) has one extra rule: a defender and a hostile monster may always target each other (=lf_enemy_is_watch_foe()=), whatever =enhancements.enemy-infighting= says; everything else is the classic =GetTargets= priority (+10 seen, +5 for a candidate without a target, 30 - distance).  So a defender never turns on the player, and a monster picks between the player and the nearest defender as it would between any two targets; a monster a defender attacks turns on it.  The blows are the enemy AI's own melee and missiles, with the usual damage and death.  The player's swings spare defenders the way they spare any friendly enemy (Daggerfall Unity's =MeleeAttackFriendlyProtection=).
+
+* The roster and the respawn
+
+Each town (by map pixel) fields =LF_TOWN_WATCH_ROSTER= (6) guards.  A defender that dies takes a place for =LF_TOWN_WATCH_RESPAWN_MINUTES= (60) game minutes, so resting or waiting brings them back; =lf_town_watch_get_available()= is the roster less the fallen and the defenders out, =lf_town_watch_get_fallen_count()= the places still empty.  A town's fallen are remembered across visits for the session; a load or a new game fills every roster again.  Together with the wave limit this keeps a monster the watch cannot beat from drawing guards forever.
+
+* Helping the watch
+
+The watch remembers the threats the player hurt (=damage-applied= with the player as the attacker).  When such a monster dies in town, whoever struck the last blow, =LfTownWatch::helped(region, delta)= fires and the people of the town's region (=lf_faction_table_get_region_faction()=) think better of the player: +=LF_TOWN_WATCH_REPUTATION= (1), without propagation, reason ="town-watch"=, at most =LF_TOWN_WATCH_REPUTATION_PER_DAY= (5) per game day and region (past the cap =delta= is 0).  A monster the player never touched earns nothing.  Killing monsters is never a crime: the crime system only charges blows at people and at the city watch's team.
+
+* Raids and Oblivion gates (M13)
+
+Joined at the M13 integration:
+
+- The living world's raids ([[file:../living/roads.org][living/roads.org]]): with =ai.town-watch= the watch connects to =raid-defend= (early priority) and adds its roster to the town's defenders, =LF_TOWN_WATCH_ROSTER= (6) guards of =LF_TOWN_WATCH_RAID_STRENGTH= (3) each, less the fallen whose places are not back yet when the raid strikes the town the player is in.
+- The Daedra of an Oblivion gate ([[file:../events/gates.org][events/gates.org]]) are ordinary hostile monsters: once they follow the player into the town the watch answers them like any monster.  The portal stands outside the town's south edge, so a fight at the portal itself stays the player's.
+
+* Saving
+
+Nothing of the watch's own is saved.  The defenders are enemies of the active space: their records carry an optional ="defender"= boolean (written only for a defender), so they defend again after a load; every other enemy's record is the layout it always was, and a record without the key (every earlier save) reads as no defender, so no conversion step is needed.  The roster, the incident and the day's reward count belong to a session.
+
+* Hook
+
+| Point | Reduction | Subject | Fields |
+|-------+-----------+---------+--------|
+| =watch-called= | broadcast | the monster | =monster-load-id=, =guards= (who came), =region=, =wave= (1 .. 3 in an incident; the next wave's number for a direct call), =fallen= (the town's fallen) |
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =ai.town-watch= | =false= | the town watch fights hostile monsters in town |
+
+* Tests
+
+=tests/test-town-watch.c=, on the session fixture's town: off by default, the call after the countdown (two to four friendly guards after the monster, the hook and the signal, nothing beyond the radius, allies are no threats), the guards and a monster targeting each other and trading blows through the enemy AI, the fallen and the hour's respawn, the reward and its day cap with no crime and no arrest, a crime enlisting the defenders, the quiet time, the option and leaving the town dismissing them, the defender flag in the enemy record, =lf.watch.*= headless.
+
+* What is left
+
+- No message or sound announces the watch yet (the HUD could show it; =watch-called= is there for a mod).
+- Interiors: the watch defends the streets only; monsters inside buildings are the player's.
+- Online (M19): only the local player's monsters bring defenders.

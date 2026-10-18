@@ -1,0 +1,49 @@
+#+title: The VR session
+#+description: LfVr: starting the headset, the probe, the per-frame input, applying it to the session and the UI, options and failures
+#+authors: Zach Podbielniak
+#+categories: librefall vr m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+=src/vr/lf-vr.h= (=LfVr=, final) is the headset layer.  It owns an =LrgVRService= (the game's is an =LrgOpenXRService=; tests hand it libregnum's simulated headset, =lrg_vr_stub_new_simulated()=), the =LfVrRig= ([[file:rig.org][rig.org]]), one =LfVrGesture= per hand ([[file:input.org][input.org]]) and the =LfVrPanel= ([[file:ui.org][ui.org]]).  It reads no keyboard and draws nothing itself: the game window draws ([[file:rendering.org][rendering.org]]).
+
+* Starting
+
+1. =main= checks before any game data or window: with =video.vr= on (=--vr= sets it) it calls =lf_vr_probe()=, which is =lrg_openxr_service_probe()=: libregnum was built with OpenXR, the loader finds an active runtime (its =active_runtime.json=, or =XR_RUNTIME_JSON=), the runtime draws with OpenGL or EGL, and it has a head-mounted display system.  Any failure prints =librefall: --vr: <reason>= and exits with status 9 (=LF_EXIT_VR=).  The probe creates an OpenXR instance without a session and destroys it again.  =--vr --no-window --frames 0= is therefore a quick "is my headset ready" check: it probes and runs no frames.
+2. The game window opens as usual (it holds the GL context the session binds to, and stays as the desktop mirror).  In =post_startup= =lf_game_setup_vr()= makes an =LfVr= (or uses the one =lf_game_set_vr()= gave it), calls =lf_vr_start()= (=lrg_vr_service_initialize()=: the session, one swapchain per eye at =vr.resolution-scale= times the runtime's recommended size, the controllers' action set), switches a third-person camera to first person, and takes the camera's yaw as the body yaw.
+3. When the session cannot start (the runtime went away between the probe and the window, the GL context is unsuitable) the window quits at once and =lf_game_run()= returns the =LRG_VR_ERROR= error prefixed =--vr:=; =main= maps that domain to exit status 9 in the game and in the viewers alike.
+
+A quit from the headset's dashboard (=lf_vr_should_quit()=) closes the game as the window's close button does.  =lf_vr_stop()= shuts the session down while the GL context still exists (the window's shutdown).
+
+* Each frame
+
+=lf_game_vr_frame()= runs before the session's input (and in the front end's menus): =lf_vr_update(vr, eye, delta, &frame)= with the camera rig's first-person eye as the anchor polls the runtime and fills an =LfVrFrame=:
+
+| Field | Meaning |
+|-------+---------|
+| =head_tracked=, =head=, =head_yaw=, =head_pitch= | the head in the world; the camera rig's look is set to the head's (=lf_camera_rig_set_look()=), so the desktop mirror, the HUD's tooltips, melee reach and the listener follow the head |
+| =move_forward=, =move_right=, =run= | the off hand's stick past the dead zone, and its click; added to the motor input (head-relative: the motor's yaw is the head's) |
+| =turned= | degrees the body turned to the right this frame (comfort turning, [[file:input.org][input.org]]) |
+| =aim_valid=, =aim_origin=, =aim_direction= | the main hand's ray |
+| =offhand_valid=, =offhand_origin=, =offhand_direction= | the off hand's |
+| =trigger_held=, =trigger_pressed= | the main hand's trigger (past 0.6, =LF_VR_TRIGGER_DOWN=) |
+| =activate=, =jump=, =ready_weapon=, =cast=, =menu=, =recenter= | press edges ([[file:input.org][input.org]]) |
+| =swing= | a stroke of the main hand as an =LfSwingDirection= |
+| =vignette= | the comfort vignette, 0 .. 1 |
+
+=lf_game_vr_actions()= runs after the keyboard's actions and calls =lf_vr_apply(vr, session, ui, ui_modal, &frame)=, where =ui_modal= is "a window is open or the front end shows its menus":
+
+- the session aims along the main hand while it is tracked (=lf_session_set_aim_ray()=), and along the eyes again when it is not;
+- modal: the panel stays where it was placed when the window opened and the main hand's ray drives the UI's pointer, the trigger its left button ([[file:ui.org][ui.org]]); a click pulses the hand;
+- otherwise the panel follows the head lazily (the HUD) and the frame plays: activate (=lf_session_activate()= along the aim), a swing strikes in its direction (=lf_melee_attack()=, the weapon must be drawn), a drawn bow follows the trigger, cast releases the ready spell (=lf_effect_manager_cast_ready_spell()=) or readies the last one (=lf_effect_manager_recast_last_spell()=), ready-weapon draws or sheathes; swings and casts pulse the hand.
+
+The menu button is the game's: Escape to a focused or open window (back out), else the pause menu.  Jump goes into the motor input.
+
+* Options
+
+=video.vr= (off) turns VR on.  The =vr= section tunes it; =LfVr= follows changes live (it listens to the configuration's =notify=), except =vr.resolution-scale=, read when the session starts.  The keys and their ranges are in [[file:../manual/options.org][manual/options.org]] and [[file:../configuration/reference.org][configuration/reference.org]]: =vr.turn=, =vr.snap-angle=, =vr.turn-speed=, =vr.vignette=, =vr.vignette-strength=, =vr.seated=, =vr.height=, =vr.resolution-scale=, =vr.ui-distance=, =vr.ui-width=, =vr.swing-speed=, =vr.main-hand=.
+
+* Saves, hooks, scripts
+
+VR saves nothing (the options are configuration), adds no hook point and no script function.  The pre-draw and post-draw hooks fire once per frame, not once per eye.  =lf_game_set_vr()= / =lf_game_get_vr()= give C code the layer (a test or a C configuration can present through a simulated headset).

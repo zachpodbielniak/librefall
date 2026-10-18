@@ -741,7 +741,7 @@ plan(
 ){
 	g_autoptr(GError) error = NULL;
 	LfWorld *world;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	DoorQuery doors;
 	gfloat feet[3];
 
@@ -765,22 +765,22 @@ plan(
 		self->path_age = -REPLAN_SECONDS * 2.0;
 		return;
 	}
-	grid = lf_nav_grid_ensure_for_world(world, &error);
+	grid = lf_navigator_ensure_for_world(world, &error);
 	if (grid == NULL)
 		return;
 	doors.scene = lf_world_get_scene(world);
 	doors.actions = lf_session_get_action_system(self->session);
 	lf_session_get_player_position(self->session, feet);
-	self->path = lf_nav_grid_find_path(grid, feet, goal, 0, door_links, &doors,
-	                                   NULL, &self->path_floats, NULL);
+	self->path = lf_navigator_find_path(grid, feet, goal, 0, door_links, &doors,
+	                                    NULL, &self->path_floats, NULL);
 	if (self->path == NULL) {
 		gfloat near[3];
 
 		/* a goal off the grid (a door in a wall, a person on a table):
 		 * the path goes to the floor beside it, the goal follows */
-		if (lf_nav_grid_project_near(grid, goal, feet, GOAL_NEAR_RADIUS, near)) {
-			self->path = lf_nav_grid_find_path(grid, feet, near, 0, door_links, &doors,
-			                                   NULL, &self->path_floats, NULL);
+		if (lf_navigator_project_near(grid, goal, feet, GOAL_NEAR_RADIUS, near)) {
+			self->path = lf_navigator_find_path(grid, feet, near, 0, door_links, &doors,
+			                                    NULL, &self->path_floats, NULL);
 			if (self->path != NULL) {
 				self->path = g_renew(gfloat, self->path, self->path_floats + 3);
 				memcpy(&self->path[self->path_floats], goal, sizeof(gfloat) * 3);

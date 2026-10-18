@@ -270,6 +270,19 @@ lf_held_map_sheet_to_screen(
 	gdouble   *out_y
 );
 
+/**
+ * lf_held_map_set_sway:
+ * @self: an #LfHeldMap
+ * @scale: 0 .. 1 of the paper's slow sway (1 by default)
+ *
+ * M14 (U14.8): a11y.reduced-motion holds the paper still (0).
+ */
+void
+lf_held_map_set_sway(
+	LfHeldMap *self,
+	gdouble    scale
+);
+
 G_END_DECLS
 
 #endif /* LF_HELD_MAP_H */

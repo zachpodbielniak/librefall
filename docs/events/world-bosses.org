@@ -1,0 +1,79 @@
+#+title: World bosses
+#+description: Offline world bosses: a rare named boss per region on a respawn timer at a wilderness site, its phases and adds, solo scaling, the party size and tagging for the raid form, the signature drop, hooks, options, saves and scripts (M13 U13.4)
+#+authors: Zach Podbielniak
+#+categories: librefall events bosses m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M13 unit U13.4 ("Offline world bosses" of the [[file:../roadmap.org][roadmap]]'s milestone 13).  With =world-bosses.enabled= every region the player visits keeps one *world boss*: a rare named foe that stirs at a wilderness site a few map pixels from one of the region's towns, is announced and marked on the travel map, stands up when the player comes near, fights in three phases and drops tiered loot with a chance of its signature legendary.  Once killed, the region's next boss stirs after =world-bosses.interval-hours=.  Solo scaled offline; the raid form is M19, for which the party size and the tag are already in the API.  Off in a plain run.
+
+| Piece | Where |
+|-------+-------|
+| the bosses, their timers, sites, phases, tags | =src/events/lf-world-bosses.h= (=LfWorldBosses=, object data of the session, =lf_world_bosses_attach()=; =LfWorldBoss= snapshots) |
+| the champion it is built on | =lf_foes_promote()= ([[file:../entity/foes.org][entity/foes.org]]) |
+| the body's tiers | gear tiers on =loot-generated= ([[file:../items/tiers.org][items/tiers.org]]) |
+| the herald, the map | =LfWorldBosses::announce=; the travel map's event marks |
+| achievements | =world-boss-slayer=, =world-boss-regions= |
+| scripts | =lf.bosses.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+
+* A boss's cycle
+
+Each region's record is a small state machine (=LfWorldBossState=):
+
+1. *waiting*: the record is made on the region's first visit with its first timer, a quarter of the interval at most; after a kill the timer is =world-bosses.interval-hours= (120);
+2. *stirring*: the timer is up (or =lf_world_bosses_stir()=): the boss of the region's cycle gets its name, kind, level and site; the herald: "<Name> stirs in the wilds near <town>";
+3. *standing*: the player is in the street within =LF_WORLD_BOSSES_SITE_RANGE= (1) map pixel of the site and the site's pixel is loaded: it stands at the pixel's centre on the ground; =world-boss-spawned=; the herald: "<Name> has risen near <town>!".  =lf_world_bosses_spawn_near_player()= stands it in front of the player in any space (scripts, tests);
+4. killed: =world-boss-defeated=, the herald, back to *waiting*, the cycle counts up.
+
+Everything of a cycle is a hash of the game's seed, the region and the cycle:
+
+- the *name*: two syllables and an epithet from our own lists ("Vorgath the Ashen", =lf_world_bosses_make_name()=);
+- the *kind* by the player's level (=lf_world_bosses_pick_mobile()=): orc warlords, giants and wereboars below 6; giants, gargoyles, werewolves and orc warlords below 12; gargoyles, liches, dragonlings and ancient vampires below 18; ancient liches, Daedra Lords, ancient vampires and dragonlings after;
+- the *site*: a map pixel 2 .. 4 pixels from one of the region's locations that has no location of its own and lies in the region (when the region map says; else the first empty one);
+- the *signature*: one of gear.yaml's legendaries.
+
+* The fight
+
+A standing boss is a champion foe (=lf_foes_promote()=: shielding and swift, from level 12 summoner, shielding and fire aura) whose name is its own, whose health is its rolled health times =world-bosses.health= (8) and the scaling, and whose blows do =world-bosses.damage= (1.5) times the scaling.  It is hostile and after the player.
+
+*Phases* (=lf_world_bosses_phase_for()=): below two thirds of its health it enters its second phase, below one third its third.  Each new phase raises its blows (1.25, then 1.5 times) and calls =world-bosses.adds= (2) foes to its side (orcs below level 12, skeletal warriors after; their summoner is the boss).  The herald: "<Name> calls for aid!", "<Name> rages!".
+
+* Scaling, the party and the tag
+
+=lf_world_bosses_scale()=: 5 % more health a level past the first and 2 % more damage; each player past the first (=world-bosses.party-size=, 1 offline) adds 90 % health and 10 % damage.  The first party to hurt a standing boss *tags* it (=lf_world_bosses_tag()=; offline the player's first blow tags it =solo=, =LF_WORLD_BOSSES_SOLO=); the kill is credited to the tag (=tagged-by= of =world-boss-defeated=).  The M19 raid form sets the party size and the parties' names.
+
+* The body
+
+Before gear tiers roll (=loot-generated= at priority -1500) the boss's body gains a weapon and an armour piece; with gear tiers every piece rolls as a boss's (it is a champion).  Its *signature legendary* drops on the region's first kill, then at =world-bosses.signature-chance= per mille (250).
+
+* Hooks
+
+| Hook | When | Fields |
+|------+------+--------|
+| =world-boss-spawned= | a boss stood up; subject: the =LfEnemy= | =region=, =region-name=, =name=, =mobile-id=, =level=, =load-id=, =site-x=, =site-y=, =near=, =party-size=, =signature= |
+| =world-boss-defeated= | a boss fell; subject: the =LfEnemy= | the above, plus =tagged-by= (="" untagged) and =defeats= (the region's kills) |
+
+* Saving
+
+Section =world-bosses= (version 1; =lf_world_bosses_save_state()=): =bosses=, one dictionary per region: =region=, =region-name=, =state= (nick), =cycle=, =name=, =mobile-id=, =level=, =site-x=, =site-y=, =near=, =next-spawn=, =load-id=, =phase=, =defeats=, =tagged-by=, =signature=.  The standing boss's entity is the entity manager's (a dynamic enemy of the street, with its champion state); its name is put back when it is restored.  A malformed section is refused whole (=LF_ERROR_INVALID_DATA=).  A new game forgets every boss.
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =world-bosses.enabled= | =false= | a world boss per region |
+| =world-bosses.interval-hours= | =120= | game hours after a kill before the region's next boss stirs |
+| =world-bosses.health= | =8= | health multiplier before the scaling |
+| =world-bosses.damage= | =1.5= | damage multiplier in the first phase |
+| =world-bosses.adds= | =2= | foes called in each later phase |
+| =world-bosses.signature-chance= | =250= | per mille of kills (after the first) that drop the signature |
+| =world-bosses.party-size= | =1= | players a boss is scaled for |
+
+The section name has a dash: =LfConfig= maps the property =world-bosses-enabled= to =world-bosses.enabled= by matching dashed sections whole ([[file:../configuration/00_index.org][configuration/]]).
+
+* Tests
+
+=tests/test-world-bosses.c=: the naming rule, the kinds by level, the scaling and the phases; in a session the option off, the first timer, stirring (its name, kind and a wilderness site near a town), standing up (a champion, its name, health and blows), the solo tag, phases two and three (blows and adds), the kill (the hook's tag, the timer, the body's pieces and signature), the next boss; the party of four; standing up at the site from the street; the save round trip and the refusals; =lf.bosses= from Lua.

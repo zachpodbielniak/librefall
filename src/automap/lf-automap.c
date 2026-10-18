@@ -1153,3 +1153,21 @@ lf_automap_restore_state(
 	}
 	return TRUE;
 }
+
+/* M12 (U12.5): a delve run's instance starts afresh (another layout) */
+gboolean
+lf_automap_forget_space(
+	LfAutomap   *self,
+	const gchar *space_key
+){
+	gint index;
+
+	g_return_val_if_fail(LF_IS_AUTOMAP(self), FALSE);
+	g_return_val_if_fail(space_key != NULL, FALSE);
+
+	index = find_record(self, space_key);
+	if (index < 0 || (self->current != NULL && g_strcmp0(self->current->key, space_key) == 0))
+		return FALSE;
+	g_ptr_array_remove_index(self->records, (guint)index);
+	return TRUE;
+}

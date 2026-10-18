@@ -148,7 +148,10 @@ struct _LfNavGrid {
 	GArray     *heap;           /* HeapEntry */
 };
 
-G_DEFINE_FINAL_TYPE(LfNavGrid, lf_nav_grid, G_TYPE_OBJECT)
+static void lf_nav_grid_navigator_init(LfNavigatorInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE(LfNavGrid, lf_nav_grid, G_TYPE_OBJECT,
+	G_IMPLEMENT_INTERFACE(LF_TYPE_NAVIGATOR, lf_nav_grid_navigator_init))
 
 /* what lf_nav_grid_attach() leaves on the collision world */
 typedef struct {
@@ -2130,4 +2133,92 @@ lf_nav_grid_forget_for_world(LfWorld *world)
 		g_object_set_data(G_OBJECT(collision), ATTACH_KEY, NULL);
 	if (scene != NULL)
 		g_object_set_data(G_OBJECT(scene), FAILED_KEY, NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* LfNavigator (M12)                                                    */
+
+static LfNavigatorKind
+grid_get_kind(LfNavigator *self)
+{
+	(void)self;
+	return LF_NAVIGATOR_KIND_GRID;
+}
+
+static guint
+grid_get_node_count(LfNavigator *self)
+{
+	return lf_nav_grid_get_sample_count(LF_NAV_GRID(self));
+}
+
+static gdouble
+grid_get_bake_seconds(LfNavigator *self)
+{
+	return lf_nav_grid_get_bake_seconds(LF_NAV_GRID(self));
+}
+
+static gboolean
+grid_project(
+	LfNavigator  *self,
+	const gfloat *position,
+	gfloat       *out
+){
+	return lf_nav_grid_project(LF_NAV_GRID(self), position, out);
+}
+
+static gboolean
+grid_project_near(
+	LfNavigator  *self,
+	const gfloat *position,
+	const gfloat *from,
+	gfloat        radius,
+	gfloat       *out
+){
+	return lf_nav_grid_project_near(LF_NAV_GRID(self), position, from, radius, out);
+}
+
+static guint
+grid_get_region(
+	LfNavigator  *self,
+	const gfloat *position
+){
+	return lf_nav_grid_get_region(LF_NAV_GRID(self), position);
+}
+
+static gfloat *
+grid_find_path(
+	LfNavigator      *self,
+	const gfloat     *start,
+	const gfloat     *goal,
+	guint             max_search,
+	LfNavObjectFunc   object_func,
+	gpointer          user_data,
+	guint            *out_expanded,
+	guint            *n_floats,
+	GError          **error
+){
+	return lf_nav_grid_find_path(LF_NAV_GRID(self), start, goal, max_search, object_func, user_data,
+	                             out_expanded, n_floats, error);
+}
+
+static gboolean
+grid_block(
+	LfNavigator  *self,
+	const gfloat *from,
+	const gfloat *toward
+){
+	return lf_nav_grid_block(LF_NAV_GRID(self), from, toward);
+}
+
+static void
+lf_nav_grid_navigator_init(LfNavigatorInterface *iface)
+{
+	iface->get_kind = grid_get_kind;
+	iface->get_node_count = grid_get_node_count;
+	iface->get_bake_seconds = grid_get_bake_seconds;
+	iface->project = grid_project;
+	iface->project_near = grid_project_near;
+	iface->get_region = grid_get_region;
+	iface->find_path = grid_find_path;
+	iface->block = grid_block;
 }

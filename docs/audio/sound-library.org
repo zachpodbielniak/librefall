@@ -31,6 +31,10 @@ DAGGER.SND records are raw 8-bit unsigned mono samples at 11025 Hz; =lf_snd_file
 
 A replacement pack or a mod (the VFS pack and overlay layers) replaces a clip with Daggerfall Unity's =Sound/<ClipName>.wav= or =Sound/<ClipName>.ogg= (=ClipName= is the =SoundClips= member: =SpookyHigh=, =ArrowShoot=; =lf_dfu_find_sound()=), or librefall's older =sound/<index>.wav=, e.g. =sound/94.wav= for the door: the same lookup order as DFU's =SoundReplacement=, replacement first, then the archive.  A WAV must be PCM; an Ogg Vorbis clip is decoded once to a 16-bit PCM WAV image (=lf_ogg_vorbis_to_wav()=); anything else is a warning and the original plays ([[file:../mods/loose-files.org][mods/loose-files.org]]).  Overrides may also add clips past the end of DAGGER.SND.  Clips are cached on first use; =clear_cache()= after loading or unloading mods.
 
+** Named loose clips (M14)
+
+=lf_sound_library_find_named_clip (library, "sfx_footstep_stone_000")= finds a clip that is not in DAGGER.SND but installed by a pack or mod as =Sound/<name>.wav= or =.ogg= (the clips of DFU footstep and ambience mods), and gives it a clip index from =LF_SOUND_CLIP_NAMED_BASE= (=0x10000=) on; =lf_sound_library_get_wav()= and =LfSfx= play it like any other.  Names with a =/= or =..= are refused; a found name keeps its index, a missing one is remembered until =lf_sound_library_clear_cache()=; =lf_sound_library_get_clip_file_name()= gives the name back.  The immersive footsteps ([[file:footsteps.org][footsteps.org]]) and the sound beds ([[file:sound-beds.org][sound-beds.org]]) use them.
+
 * Clip names
 
 =lf_sound_clip_get_name(clip)= gives the stable name of a clip: DFU's =SoundClips= member in kebab case (=NormalDoorOpen= -> =normal-door-open=, =PlayerFootstepStone1= -> =player-footstep-stone1=).  =lf_sound_clip_from_name()= accepts that name, DFU's spelling (case, =-= and =_= ignored) or a decimal index.  The table (=src/audio/lf-sound-clips.c=) holds only names and numbers from DFU's MIT source; no game data.

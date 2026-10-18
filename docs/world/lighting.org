@@ -76,6 +76,7 @@ The copy is redone only when its source changes: another scene, a scene's light 
 - Position: the player's eye (feet + =LF_CAMERA_RIG_EYE_HEIGHT=), colour warm white, reach =LF_LIGHTING_TORCH_RADIUS= (8 m) x =enhancements.player-torch-light-scale= (0 puts it out).
 - On in dungeons, outside while the city lights are on, and in interiors without a light source.
 - =enhancements.player-torch-from-items=: on in any space only while the player carries a light source with condition left (templates 247 torch, 248 lantern, 253 candle; reach from the table x the scale, intensity x 1.25).  DFU lights only the item the player /used/; librefall has no use action for light sources yet, so carrying one lights it.
+- M14 (U14.5): =lf_lighting_set_torch_flicker(lighting, factor)= scales the torch's drawn intensity (0 .. 2, 1 steady; the rules and =lf_lighting_get_torch()= are unchanged).  With =video.handheld-torch= the game passes the held flame's flicker every frame ([[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]).
 
 ** Spell lights (M5, U5.2b)
 
@@ -84,6 +85,8 @@ Every update also asks the player's effects for a spell light (=lf_effects_get_s
 ** Every light lights its surroundings (light grid)
 
 A dungeon has up to about 90 point lights (Privateer's Hold) and a city at night about 155 (Daggerfall); the shader used to receive only the 16 nearest the eye, so distant rooms and streets went dark and lights popped while walking.  =lf_lighting_begin_draw()= now gives its =LrgLightSet= a light grid (=lrg_light_set_set_grid()=, numbers in =data/tables/lighting.yaml= =shading/grid-cell= 8 m and =shading/grid-cells= 128, a 1024 m square around the eye): every light is sorted into the 8 m cells its radius reaches (at most 16 per cell, strongest relative to its reach first) and each fragment adds the lights of its own cell.  Billboards are lit from the same cell lists on the CPU.  =grid-cells: 0= returns to the old 16 nearest lights.
+
+With =video.clustered-lights= (M14) the grid is stacked into layers of 4 m with up to 32 lights a cell, so stacked dungeon levels keep their own lights; =video.shadows= adds shadow maps, =video.volumetric-air= the light in the air and =video.interior-lighting= daylit interiors: see [[file:shadows.org][shadows.org]].
 
 ** Light limit and the outdoor torch
 
@@ -156,6 +159,8 @@ See [[file:../mods/scripting-api.org][mods/scripting-api.org]].
 | =lights()= | point lights of the active space |
 | =light_x(i)=, =light_y(i)=, =light_z(i)=, =light_radius(i)= | one of them, engine space, zero-based |
 | =enabled()=, =set_enabled(b)= | the debug switch |
+| =shadow_passes()=, =shadow_ready()=, =shadow_cascades()=, =shadow_lights()= | M14: the shadow plan of the last frame ([[file:shadows.org][shadows.org]]) |
+| =air()=, =cluster_slots()=, =window_lights()= | M14: the air, lights per cluster, daylight window lights |
 
 * Tests
 

@@ -32,6 +32,7 @@ struct _LfHeldMap {
 	gdouble  zoom;
 	gdouble  centre_u;
 	gdouble  centre_v;
+	gdouble  sway;     /* M14 (U14.8): 0 .. 1 of the breath */
 };
 
 G_DEFINE_FINAL_TYPE(LfHeldMap, lf_held_map, G_TYPE_OBJECT)
@@ -48,6 +49,7 @@ lf_held_map_init(LfHeldMap *self)
 	self->zoom = 1.0;
 	self->centre_u = 0.5;
 	self->centre_v = 0.5;
+	self->sway = 1.0;
 }
 
 LfHeldMap *
@@ -242,8 +244,8 @@ lf_held_map_get_quad(
 	ease = self->raise * self->raise * (3.0 - 2.0 * self->raise);
 	drop = (1.0 - ease) * (height + screen_height * 0.08);
 	/* the breath: a slow sway, only while raised */
-	sway_x = cos(self->time * 0.7) * screen_width * 0.004 * ease;
-	sway_y = sin(self->time * 1.1) * screen_height * 0.006 * ease;
+	sway_x = cos(self->time * 0.7) * screen_width * 0.004 * ease * self->sway;
+	sway_y = sin(self->time * 1.1) * screen_height * 0.006 * ease * self->sway;
 	cx = screen_width * 0.5 + sway_x;
 	near_y = screen_height * 0.97 + drop + sway_y;
 	far_y = near_y - height * PAPER_FORESHORTEN;
@@ -335,4 +337,14 @@ lf_held_map_sheet_to_screen(
 	if (out_y != NULL)
 		*out_y = q[1] + (q[7] - q[1]) * pv;
 	return pu >= 0.0 && pu <= 1.0 && pv >= 0.0 && pv <= 1.0;
+}
+
+void
+lf_held_map_set_sway(
+	LfHeldMap *self,
+	gdouble    scale
+){
+	g_return_if_fail(LF_IS_HELD_MAP(self));
+
+	self->sway = isfinite(scale) ? CLAMP(scale, 0.0, 1.0) : 1.0;
 }

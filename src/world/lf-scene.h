@@ -776,6 +776,57 @@ lf_scene_get_flat_model(
 	guint    flat
 );
 
+/* --- M13 (U13.9): the placed static models --- */
+
+/**
+ * lf_scene_add_placement:
+ * @self: an #LfScene
+ * @model_id: the ARCH3D model id
+ * @centre: (array fixed-size=3): the centre of its bounds, scene space
+ * @radius: half its horizontal extent in metres
+ *
+ * Records where a builder placed a static model (the builders call it
+ * through lf_scene_geometry_add_static_mesh()), so features that act on
+ * furniture (searchables, gravestones; docs/activities/world.org) can
+ * find a model by its id after the batch merged it.
+ */
+void
+lf_scene_add_placement(
+	LfScene      *self,
+	guint32       model_id,
+	const gfloat *centre,
+	gfloat        radius
+);
+
+/**
+ * lf_scene_get_placement_count:
+ * @self: an #LfScene
+ *
+ * Returns: the static models recorded with lf_scene_add_placement()
+ */
+guint
+lf_scene_get_placement_count(LfScene *self);
+
+/**
+ * lf_scene_get_placement:
+ * @self: an #LfScene
+ * @index: a placement index
+ * @model_id: (out) (optional): the model id
+ * @centre: (out caller-allocates) (array fixed-size=3) (optional): the
+ *   centre of its bounds
+ * @radius: (out) (optional): half its horizontal extent
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_scene_get_placement(
+	LfScene *self,
+	guint    index,
+	guint32 *model_id,
+	gfloat  *centre,
+	gfloat  *radius
+);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_H */

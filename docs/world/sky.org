@@ -8,7 +8,7 @@
 
 * Overview
 
-Exteriors draw Daggerfall's own sky: two 512x220 painted halves from a =SKY??.DAT= file, chosen by the player's climate, the season (or the weather) and the time of day, and at night the =NITE??I0.IMG= picture of the set with stars sprinkled over it.  The code is a port of Daggerfall Unity's =Internal/DaggerfallSky.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop) in =src/world/lf-sky.c= (private header =src/world/lf-sky-private.h=), driven by =LfOverworld= every frame.
+Exteriors draw Daggerfall's own sky: two 512x220 painted halves from a =SKY??.DAT= file, chosen by the player's climate, the season (or the weather) and the time of day, and at night the =NITE??I0.IMG= picture of the set with stars sprinkled over it.  The code is a port of Daggerfall Unity's =Internal/DaggerfallSky.cs= (MIT, Copyright (C) 2009-2023 Daggerfall Workshop) in =src/world/lf-sky.c= (private header =src/world/lf-sky-private.h=), driven by =LfOverworld= every frame.  M14's enhanced sky (moons, stars, clouds, the procedural sky by weather preset) draws over or instead of it: [[file:enhanced-sky.org][enhanced-sky.org]].
 
 libregnum's =LrgSkyDome= draws it: the two halves become the dome's horizon band and the gradient around the band takes the picture's colours.  Without the files (a stripped install) the overworld warns once and keeps the dome's generic time-of-day gradient with its sun disc, as before.
 

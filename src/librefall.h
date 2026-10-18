@@ -95,6 +95,7 @@
 #include "ui/lf-ui-skin.h"
 #include "ui/lf-ui-skin-classic.h"
 #include "ui/lf-ui-skin-modern.h"
+#include "ui/lf-ui-skin-plus.h"
 #include "ui/lf-ui-texture.h"
 #include "ui/lf-ui-font-string.h"
 #include "ui/lf-ui-button.h"
@@ -402,6 +403,7 @@
 
 /* U8.2 (quest log and guidance) */
 #include "quest/lf-quest-guidance.h"
+#include "quest/lf-quest-objective-source.h"
 #include "ui/windows/guidance/lf-ui-quest-log-window.h"
 #include "ui/windows/guidance/lf-ui-guidance.h"
 
@@ -453,6 +455,10 @@
 #include "look/lf-colour-grade.h"
 #include "explore/lf-map-pins.h"
 #include "explore/lf-way-out.h"
+
+/* M12: navigation (U12.1) */
+#include "entity/lf-navigator.h"
+#include "entity/lf-nav-mesh.h"
 #include "explore/lf-dungeon-sense.h"
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"
@@ -487,6 +493,14 @@
 #include "mw/lf-mw-mesh.h"
 #include "mw/lf-mw-animation.h"
 #include "mw/lf-mw-vfs.h"
+#include "mw/lf-mw-skeleton.h"
+#include "mw/lf-mw-catalog.h"
+#include "mw/lf-mw-body.h"
+#include "mw/lf-mw-item-map.h"
+#include "mw/lf-mw-moves.h"
+#include "mw/lf-mw-actor.h"
+#include "mw/lf-mw-layer.h"
+#include "game/lf-game-mw.h"
 
 /* M9 (U9.5): the world-data replacement layer */
 #include "worlddata/lf-world-data.h"
@@ -519,6 +533,19 @@
 
 /* M11 (U11.5): combat feel */
 #include "feel/lf-combat-feel.h"
+/* M12 (U12.2): tactics, poise, weapon techniques */
+#include "combat/lf-poise.h"
+#include "combat/lf-weapon-technique.h"
+#include "physics/lf-prop-cover.h"
+/* M12 (U12.3): revenants and feuds */
+#include "foes/lf-revenant.h"
+#include "foes/lf-revenants.h"
+#include "ui/windows/revenants/lf-ui-revenants.h"
+
+/* M12 (U12.5): delves */
+#include "delves/lf-delve-rules.h"
+#include "delves/lf-delves.h"
+#include "ui/windows/delves/lf-ui-delves.h"
 
 /* M17 (U17.2): bot brains, actors, parties, the session's bots */
 #include "bots/lf-actor.h"
@@ -541,6 +568,96 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M12 (U12.4): the town watch fighting monsters in town */
+#include "crime/lf-town-watch.h"
+
+/* M13 (U13.1): professions and fishing */
+#include "professions/lf-materials-bag.h"
+#include "professions/lf-timing-act.h"
+#include "professions/lf-professions-table.h"
+#include "professions/lf-professions.h"
+#include "professions/lf-fishing.h"
+#include "ui/windows/professions/lf-ui-professions.h"
+
+/* M13 (U13.2): world quests */
+#include "worldquests/lf-world-quest-template.h"
+#include "worldquests/lf-world-quest-objective.h"
+#include "worldquests/lf-world-quest-objectives.h"
+#include "worldquests/lf-world-quest.h"
+#include "worldquests/lf-world-quests.h"
+#include "ui/windows/worldquests/lf-ui-world-quests.h"
+
+/* M13 (U13.3): hunts */
+#include "hunts/lf-prey.h"
+#include "hunts/lf-hunts.h"
+#include "ui/windows/hunts/lf-ui-hunts.h"
+
+/* M13 (U13.4): custom dungeons, Oblivion gates and world bosses */
+#include "world/lf-custom-dungeon.h"
+#include "events/lf-gates.h"
+#include "events/lf-world-bosses.h"
+
+/* M13 (U13.5): real estate, businesses, investments, their windows */
+#include "estate/lf-estate-market.h"
+#include "estate/lf-ledger.h"
+#include "estate/lf-estate.h"
+#include "estate/lf-stock-source.h"
+#include "estate/lf-business.h"
+#include "estate/lf-investments.h"
+#include "ui/windows/estate/lf-ui-estate.h"
+
+/* M13 (U13.6): the living world */
+#include "living/lf-day-plan.h"
+#include "living/lf-living.h"
+
+/* M13 (U13.7): survival */
+#include "survival/lf-survival.h"
+#include "ui/windows/survival/lf-ui-survival.h"
+
+/* M13 (U13.8): law and standing */
+#include "crime/lf-law.h"
+#include "ui/windows/law/lf-ui-law-window.h"
+
+/* M13 (U13.9): things to do */
+#include "activities/lf-activity-games.h"
+#include "activities/lf-arena-league.h"
+#include "activities/lf-bounty-board.h"
+#include "activities/lf-family-line.h"
+#include "activities/lf-world-lore.h"
+#include "activities/lf-activities.h"
+#include "ui/windows/activities/lf-ui-activities.h"
+
+/* M14 (U14.1): shadows, volumetric air, clustered lights, interior
+ * lighting rules, colour lookup tables */
+#include "look/lf-render-quality.h"
+#include "look/lf-look-luts.h"
+
+/* M14 (U14.2): the enhanced sky and weather */
+#include "world/lf-atmosphere.h"
+#include "world/lf-sky-view.h"
+
+/* M14 (U14.3): the world look (water, windows, haze, horizon, landforms, grass, trees) */
+#include "look/lf-world-look.h"
+
+/* M14 (U14.5): weapon glow, blood decals, the first-person widgets */
+#include "effects/lf-weapon-glow.h"
+#include "effects/lf-decals.h"
+#include "effects/lf-fp-widgets.h"
+
+/* M14 (U14.6): immersive footsteps and armour sway, Better Ambience
+ * (reverb zones, underwater low-pass, dungeon fog), sound beds */
+#include "audio/lf-footsteps.h"
+#include "audio/lf-better-ambience.h"
+#include "audio/lf-sound-beds.h"
+
+/* M14 (U14.7): VR: the tracking-to-world rig, gestures, the UI panel, the headset layer */
+#include "vr/lf-vr-rig.h"
+#include "vr/lf-vr-gesture.h"
+#include "vr/lf-vr-panel.h"
+#include "vr/lf-vr.h"
+
+/* M14 (U14.8): accessibility and the retro view */
+#include "look/lf-accessibility.h"
 /* M16 (U16.1): online: the wire, the server, the client */
 #include "online/lf-online-protocol.h"
 #include "online/lf-online-tls.h"

@@ -1,0 +1,43 @@
+#+title: Custom dungeons
+#+description: LfCustomDungeon: dungeons laid out by the game from Daggerfall's RDB blocks, entered, saved and rebuilt by LfWorld (M13 U13.4)
+#+authors: Zach Podbielniak
+#+categories: librefall world dungeons m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A custom dungeon is a dungeon that is not a location's own: a grid of existing RDB blocks of the player's BLOCKS.BSA chosen by the game, with the enemies its markers place.  The Oblivion planes of [[file:../events/gates.org][events/gates.org]] are custom dungeons; delves and mods can use the same mechanism.
+
+| Piece | Where |
+|-------+-------|
+| the description | =src/world/lf-custom-dungeon.h= (=LfCustomDungeon=, a reference-counted boxed record) |
+| entering, leaving, saving | =src/world/lf-world.h= (=lf_world_enter_custom_dungeon()=, =lf_world_get_custom_dungeon()=; [[file:spaces.org][spaces.org]]) |
+| rewriting a marker | =src/world/lf-scene-private.h= (=lf_scene_set_spawn_enemy()=, private) |
+
+* The description
+
+- *Tag*: the dungeon's word in space keys: letters, digits, =-= and =_= (="plane-3"=).
+- *Blocks*: =lf_custom_dungeon_add_block()= (x, z, starting, the RDB name, stored upper case).  A cell holds one block, a dungeon at most =LF_CUSTOM_DUNGEON_MAX_BLOCKS= (64) and exactly one starting block (the entrance: it keeps the exit doors and the start markers).  Grid coordinates are signed bytes, as in MAPS.BSA.
+- *Roster*: mobile ids (=lf_custom_dungeon_add_roster()=).  Every enemy marker of the dungeon, fixed or random, places a roster entry chosen by a hash of the marker's load id, so the same marker always places the same enemy (=lf_custom_dungeon_pick_enemy()=).  Without a roster markers keep their own enemies.
+- *Overrides*: one marker's enemy by its load id, whatever the roster says (=lf_custom_dungeon_set_override()=).
+- =lf_custom_dungeon_validate()= wants blocks, one start and (with BLOCKS.BSA) dungeon blocks that exist.
+- =lf_custom_dungeon_to_variant()= / =lf_custom_dungeon_new_from_variant()=: =a{sv}= with ="tag"= (=s=), ="blocks"= (=a(iibs)=: x, z, starting, name), ="roster"= (=ai=), ="overrides"= (=a(ti)=); a malformed state (a missing field, a bad tag, a taken cell, no or two starts) is =LF_ERROR_INVALID_DATA=.
+
+* Entering
+
+=lf_world_enter_custom_dungeon(world, location, dungeon, error)=:
+
+1. checks the dungeon against BLOCKS.BSA (nothing changes on failure);
+2. builds every block with =lf_dungeon_builder_add_rdb()= at its cell, with @location's climate swaps and dungeon texture table (=video.dungeon-textures=), so the location needs no dungeon of its own;
+3. rewrites the enemy markers (=lf_custom_dungeon_pick_enemy()=, as fixed enemy markers);
+4. arrives at the starting block's enter marker (else its start marker), facing away from the exit door;
+5. from the street, keeps the way back: where the player stood, relative to that map pixel's origin;
+6. commits as =LF_SPACE_DUNGEON= with the space key ="dungeon:<x>,<y>:<tag>"= (so a custom dungeon at a town's pixel never shares records with a real dungeon there), and =dungeon-enter= / =dungeon-exit= carry =custom-tag=.
+
+=lf_world_exit_interior()= leaves it for the way back (else the location's dungeon entrance).  The entity manager, the loot system and the actions keep their per-space records under its key as for any dungeon.
+
+* Saving
+
+The world state (section =world=, version 2) holds the custom dungeon the player is in as ="custom-dungeon"=, and the way back as for an interior.  A load rebuilds it from that description through =lf_world_enter_custom_dungeon()=: no other system has to exist for the save to come back.  A version 1 world (v0.1.0 .. v0.6) never held one; its step 1 -> 2 passes it unchanged and refuses a v1 state that names one ([[file:../save/conversion.org][save/conversion.org]]).

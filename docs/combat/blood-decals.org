@@ -1,0 +1,41 @@
+#+title: Blood decals
+#+description: LfDecals: blood sprays that leave splats on walls and floors (M14, U14.5, video.blood-decals)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m14
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+With =video.blood-decals= (off by default) a hit leaves blood where its spray lands: splashes on the wall behind the target and a pool on the floor under it.  =LfDecals= (=src/effects/lf-decals.{h,c}=) keeps them; =LfGame= ages them every presented frame and draws them in the 3D pass after M11's loot beams (=src/game/lf-game-uifx.c=).  Presentation only: decals are not saved, and a new space starts clean.  Classic Daggerfall and Daggerfall Unity draw no decals; the behaviour is re-derived from what DFU's blood-decal mods do (no code of them is used).
+
+* Where blood lands
+
+=lf_decals_attach(decals, session)= connects to the session's =damage-applied= hook (late, after the HUD's hit numbers): every hit that took health sprays while the option is on.  The spray starts at the target's chest (=LF_DECALS_CHEST_HEIGHT=, 1.1 m over the feet the event reports) and flies away from the attacker (=attacker-load-id=, found in the entity manager); without an attacker it takes a level direction from the hit's seed.  =lf_decals_spray(decals, collision, origin, direction, seed)= casts up to five rays against the space's =LfCollisionWorld= within =LF_DECALS_SPRAY_REACH= (2.5 m):
+
+| Ray | Way | Decal |
+|-----+-----+-------|
+| 1 | along the direction, a little down | 0.14 m + 0.1 per metre flown, + a little at random |
+| 2, 3 | 25 degrees to each side, more down | as ray 1 |
+| 4 | steeply down along the direction | as ray 1 |
+| 5 | straight down | a pool, 0.32 .. 0.44 m |
+
+A direction of zero casts only ray 5.  Each hit adds a decal on the surface (=lf_decals_add()=): lifted =LF_DECALS_SURFACE_OFFSET= (12 mm) along the normal so it never fights the wall's depth, its radius clamped to 0.05 .. 2 m, turned by an angle from its seed.  Non-finite positions and zero normals are refused.  The seed comes from the target, the amount and the spray count, so the same hit lays the same splats.
+
+* Ageing and the cap
+
+A decal lasts =LF_DECALS_LIFETIME= (120 s); over its last =LF_DECALS_FADE= (20 s) it fades (=lf_decals_get_alpha()=), then =lf_decals_update()= drops it.  At most =LF_DECALS_DEFAULT_CAP= (96) lie in a space (=lf_decals_set_cap()=): another one evicts the oldest first.  =space-changed= clears the pool; =LfWorld::origin-shifted= moves it with the floating origin.
+
+* Drawing
+
+=lf_decals_draw(decals, eye)= draws every decal within =LF_DECALS_DRAW_DISTANCE= (48 m) as a dark red splat in the surface's plane: a lumpy disc of 14 rim points (radius 62 .. 100 % of the size, from the seed) and four droplets just past the rim, as triangles of both windings so either side shows.  The splats are not lit by the light set, so =LfGame= darkens them with the space's ambient light (=lf_decals_set_shade()=, clamped to 0.15 .. 1).  No texture is used: the shape is generated.
+
+* Script functions
+
+=lf.fx.spray()= sprays from a metre ahead of the eye along the look (the decals added), =lf.fx.decals()= counts them, =lf.fx.clear_decals()= removes them ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  The session keeps a reference to the attached decals (=lf_decals_get_for_session()=).
+
+* Tests
+
+- =tests/test-uifx.c= =/uifx/decals/placement=: a room of a floor and a wall; a spray toward the wall puts three splats on it (lifted off it, unit normals) and two on the floor, away from it two on the floor, no direction one, nothing without geometry or out of reach; the same seed gives the same splat; refused positions and normals; clamped sizes.
+- =/uifx/decals/aging-and-cap=: whole, half faded, gone; negative and NaN time ignored; the cap evicts the oldest; the origin shift.
+- =/uifx/decals/session=: the option off leaves nothing, on lays a pool under the target; an event without a position is ignored; the origin shift, a space change and a detach; the session holds the decals until it goes.
+- =tests/window/m14-effects.lua=: blood on a dungeon's wall and floor, photographed.

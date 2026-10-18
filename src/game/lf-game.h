@@ -22,6 +22,7 @@
 #include "game/lf-camera-rig.h"
 #include "session/lf-session.h"
 #include "ui/lf-ui-manager.h"
+#include "vr/lf-vr.h"
 
 G_BEGIN_DECLS
 
@@ -370,6 +371,32 @@ lf_game_set_mod_host(
  */
 LfUiAddonHost *
 lf_game_get_addon_host(LfGame *self);
+
+/**
+ * lf_game_set_vr:
+ * @self: an #LfGame, not running yet
+ * @vr: (nullable): the VR layer to present through, %NULL for the
+ *   default (an OpenXR one when video.vr is on)
+ *
+ * M14 (U14.7): the game starts @vr when its window opens (scripts and
+ * tests hand it a simulated headset, lf_vr_new() with an
+ * lrg_vr_stub_new_simulated()).
+ */
+void
+lf_game_set_vr(
+	LfGame *self,
+	LfVr   *vr
+);
+
+/**
+ * lf_game_get_vr:
+ * @self: an #LfGame
+ *
+ * Returns: (transfer none) (nullable): the VR layer, %NULL when the game
+ *   is not in a headset
+ */
+LfVr *
+lf_game_get_vr(LfGame *self);
 
 /**
  * lf_game_run:

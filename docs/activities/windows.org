@@ -1,0 +1,27 @@
+#+title: The activity windows
+#+description: The bounty board, card table, mill board, arena and family tree windows (M13 U13.9), their layout, frame names and the activities key
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+Five 320x200 windows (=src/ui/windows/activities/lf-ui-activities.h=), built the first time one opens: a title, an information line, ten rows a page (a label and up to two buttons), a status line, six tool buttons, Prev / Next, buttons to the other four windows (Bounties, Cards, Mill, Arena, Family) and Close.  They follow =LfActivities::changed=.
+
+| Kind | Root frame | Rows | Tools |
+|------+------------+------+-------|
+| =bounty-board= | =BountyBoardWindow= | the notices (Take), then "Your bounties:" (Claim when ready, Drop) | - |
+| =card-game= | =CardGameWindow= | both hands (the patron's second card face down during the player's turn) | Bet 10, Bet 50, Bet 100, Hit, Stand |
+| =board-game= | =BoardGameWindow= | stones and stakes beside the board; the points =BoardGameWindowPoint0= .. =23= (=o= the player's, =x= the patron's, =+= empty) | Bet 10, Bet 50, Bet 100, Cancel, Concede |
+| =arena= | =ArenaWindow= | the ladder, rank 1 first, "You" at the player's rank | Challenge, Yield |
+| =family-line= | =FamilyLineWindow= | the tree, indented by generation | Retire (then Confirm) |
+
+Frame names: =<Root>Title=, =<Root>Info=, =<Root>Row<n>Label=, =<Root>Row<n>A=, =<Root>Row<n>B=, =<Root>Tool<n>=, =<Root>Status=, =<Root>Previous=, =<Root>Next=, =<Root>Close= and =<Root><Bounties|Cards|Mill|Arena|Family>=.
+
+On the mill board a click places a stone; while moving, the first click picks up a stone (=O=), the second puts it down; a move that closes a mill marks its point (=*=) and the next click on a patron's stone takes it.
+
+* The activities key
+
+=activities= (default Enter; [[file:../manual/controls.org][manual/controls.org]]) closes an open activity window, or opens the card table in a tavern (tavern games on), the arena in a city (arena on), or the family tree (family line on); with none of them it says so.  A bounty board opens from the board itself.  The windows' state is per UI manager; =lf_ui_activities_get_row()= and =lf_ui_activities_get_status()= read them for tests and scripts.
+
+The game window (=src/game/lf-game-activities.c=) also opens the windows the session asks for (=lf_activities_take_window()=), shows texts in message boxes (a gravestone's epitaph, centred) and draws the items lying in the active space.

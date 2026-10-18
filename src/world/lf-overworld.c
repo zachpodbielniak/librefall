@@ -99,6 +99,9 @@ struct _LfOverworld {
 	gint               sky_weather;       /* LF_SKY_WEATHER_* */
 	gboolean           sky_warned;        /* painted sky failed once */
 	gfloat             sky_horizon[3];    /* last drawn horizon colour */
+	LfSkyView         *sky_view;          /* M14 U14.2: owned, nullable */
+	gboolean           snow_ground;       /* weather.snow-cover: no winter tiles */
+	gboolean           seasonal_flats;    /* weather.seasonal-flats */
 
 	GHashTable        *pixels;            /* pixel id + 1 -> PixelRecord */
 	GArray            *pending;           /* LfMapPixel, nearest first */
@@ -119,6 +122,9 @@ struct _LfOverworld {
 	GThreadPool       *pool;              /* NULL until threaded */
 	GMutex             prefetch_lock;
 	GHashTable        *prefetch;          /* pixel key -> Prefetch * (a ref) */
+
+	/* M14 (U14.3): water shader, windows, horizon, grass, trees */
+	LfWorldLook       *look;
 };
 
 enum {
@@ -246,10 +252,12 @@ lf_overworld_dispose(GObject *object)
 	g_clear_pointer(&self->current_location, lf_location_unref);
 	g_clear_object(&self->sky);
 	g_clear_object(&self->painted);
+	g_clear_object(&self->sky_view);
 	g_clear_object(&self->terrain);
 	g_clear_object(&self->clock);
 	g_clear_object(&self->plan);
 	g_clear_object(&self->sampler);
+	g_clear_object(&self->look);
 	g_clear_object(&self->blocks);
 	g_clear_object(&self->maps);
 	g_clear_object(&self->assets);
@@ -339,6 +347,11 @@ overworld_new(
 	self->blocks = blocks != NULL ? (LfBlocksFile *)g_object_ref(blocks) : NULL;
 
 	self->sampler = lf_terrain_sampler_new(woods, maps, blocks);
+	/* M14 (U14.3): landforms are part of the heights from the first
+	 * pixel on (video.landforms applies to overworlds made after it
+	 * changes: the next game or load) */
+	lf_terrain_sampler_set_landform_relief(self->sampler, lf_world_look_get_landform_relief(config));
+	self->look = lf_world_look_new(config);
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);
 	self->sky = lrg_sky_dome_new();
@@ -494,7 +507,8 @@ set_chunk(
 	gsize i;
 
 	lf_terrain_sample_get_chunk_data(sample, &heights, &n_heights, &materials, &variants, &n_cells);
-	archive = (guint)lf_terrain_sample_get_ground_archive(sample, is_winter(self));
+	/* with lying snow (M14) the ground keeps its own tiles in winter */
+	archive = (guint)lf_terrain_sample_get_ground_archive(sample, is_winter(self) && !self->snow_ground);
 
 	for (i = 0; i < n_cells; i++) {
 		guint material;
@@ -558,6 +572,7 @@ add_nature(
 	guint               n_ready
 ){
 	g_autofree LfNatureFlat *own = NULL;
+	g_autofree gboolean *taken = NULL;
 	const LfNatureFlat *flats;
 	gfloat origin[3];
 	guint n_flats;
@@ -576,15 +591,35 @@ add_nature(
 	origin[1] = -rec->anchor[1];
 	origin[2] = -rec->anchor[2];
 
+	/* M14 (U14.3): with video.trees low-poly the tree billboards become
+	 * the world look's meshes and are left out here */
+	taken = g_new0(gboolean, MAX(n_flats, 1u));
+	lf_world_look_take_trees(self->look, self->assets, rec->x, rec->y, sample, flats, n_flats, taken);
+
 	skipped = 0;
 	for (i = 0; i < n_flats; i++) {
 		g_autoptr(GError) error = NULL;
+		guint before;
 
+		if (taken[i])
+			continue;
+
+		before = lf_scene_get_flat_count(rec->scene);
 		if (!lf_world_nature_add_to_scene(rec->scene, &flats[i], 1, origin, &error)) {
 			if (skipped == 0)
 				g_debug("overworld: map pixel (%d, %d): nature flat %u.%u skipped: %s",
 				        rec->x, rec->y, flats[i].archive, flats[i].record, error->message);
 			skipped++;
+			continue;
+		}
+		/* M14 U14.2: nature sways in the wind; seasonal colours */
+		if (lf_scene_get_flat_count(rec->scene) > before) {
+			guint8 tint[4];
+
+			lf_scene_set_flat_sway(rec->scene, before, 1.0f);
+			if (self->seasonal_flats &&
+			    lf_sky_view_seasonal_tint(lf_world_time_get_season(self->clock), flats[i].record, tint))
+				lf_scene_set_flat_tint(rec->scene, before, tint);
 		}
 	}
 	if (skipped > 0)
@@ -649,6 +684,8 @@ load_pixel_from(
 		if (tilemap != NULL && n_tiles == (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM)
 			rec->tiles = (guint8 *)g_memdup2(tilemap, n_tiles);
 	}
+	/* M14 (U14.3): the tiles and climate the world look reads */
+	lf_world_look_pixel_loaded(self->look, x, y, sample);
 
 	if (!set_chunk(self, rec, sample, &error)) {
 		g_warning("overworld: map pixel (%d, %d): terrain chunk rejected: %s",
@@ -784,6 +821,7 @@ clear_pixels(LfOverworld *self)
 
 		p = &g_array_index(gone, LfMapPixel, i);
 		g_signal_emit(self, signals[SIGNAL_PIXEL_UNLOADED], 0, p->x, p->y);
+		lf_world_look_pixel_unloaded(self->look, p->x, p->y);
 	}
 	g_hash_table_remove_all(self->pixels);
 }
@@ -800,6 +838,7 @@ unload_pixel(
 	if (rec == NULL)
 		return;
 	g_signal_emit(self, signals[SIGNAL_PIXEL_UNLOADED], 0, x, y);
+	lf_world_look_pixel_unloaded(self->look, x, y);
 	if (rec->has_chunk)
 		lrg_terrain_remove_chunk(self->terrain, x, y);
 	if (rec->location_built)
@@ -1610,7 +1649,10 @@ update_sky(LfOverworld *self)
 	gfloat direction[3];
 	gfloat hours;
 
-	if (!update_painted_sky(self)) {
+	/* M14 U14.2: the procedural sky replaces the painted one */
+	if (self->sky_view != NULL && lf_sky_view_is_procedural(self->sky_view)) {
+		lf_sky_view_apply_dome(self->sky_view, self->sky);
+	} else if (!update_painted_sky(self)) {
 		hours = (gfloat)lf_world_time_get_hour(self->clock) +
 		        (gfloat)lf_world_time_get_minute(self->clock) / 60.0f +
 		        (gfloat)(lf_world_time_get_second(self->clock) / 3600.0);
@@ -1639,6 +1681,38 @@ lf_overworld_get_sky_horizon_color(
 	g_return_if_fail(rgb != NULL);
 
 	memcpy(rgb, self->sky_horizon, sizeof(self->sky_horizon));
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_set_sky_view(
+	LfOverworld *self,
+	LfSkyView   *view
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(view == NULL || LF_IS_SKY_VIEW(view));
+
+	g_set_object(&self->sky_view, view);
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_set_snow_ground(
+	LfOverworld *self,
+	gboolean     snow_ground
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	self->snow_ground = snow_ground ? TRUE : FALSE;
+}
+
+/* documented in lf-sky-private.h */
+void
+lf_overworld_set_seasonal_flats(
+	LfOverworld *self,
+	gboolean     seasonal
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	self->seasonal_flats = seasonal ? TRUE : FALSE;
 }
 
 /* documented in lf-sky-private.h */
@@ -1767,10 +1841,16 @@ lf_overworld_draw(
 		self->sky_radius = lf_overworld_get_draw_distance(self) * SKY_RADIUS_RATIO;
 		lrg_sky_dome_set_radius(self->sky, self->sky_radius);
 	}
-	lf_perf_begin(LF_PERF_SKY);
-	update_sky(self);
-	lrg_sky_dome_draw(self->sky, &eye);
-	lf_perf_end(LF_PERF_SKY);
+	/* M14: a shadow pass casts with the terrain and the scenes only */
+	if (!lf_lighting_is_shadow_pass()) {
+		lf_perf_begin(LF_PERF_SKY);
+		update_sky(self);
+		lrg_sky_dome_draw(self->sky, &eye);
+		/* M14 U14.2: the bodies, the horizon's weather and the clouds */
+		if (self->sky_view != NULL)
+			lf_sky_view_draw_sky(self->sky_view, camera_position, self->sky_radius);
+		lf_perf_end(LF_PERF_SKY);
+	}
 
 	/* 2. terrain (its own floating origin), lit while a lighting draws
 	 * (the shader reference is dropped again right away, as for the
@@ -1783,6 +1863,12 @@ lf_overworld_draw(
 	draw_terrain_chunks(self, culling ? &frustum : NULL);
 	if (shader != NULL)
 		lrg_terrain_set_shader(self->terrain, NULL);
+	/* M14 U14.2: lying snow, its tracks and the cloud shadows, a second
+	 * blended pass over the same chunks */
+	if (self->sky_view != NULL && lf_sky_view_begin_ground(self->sky_view, self->terrain)) {
+		draw_terrain_chunks(self, culling ? &frustum : NULL);
+		lf_sky_view_end_ground(self->sky_view, self->terrain);
+	}
 	lf_perf_end(LF_PERF_TERRAIN);
 
 	/* 3. pixel scenes the camera can see, each translated to its anchor */
@@ -1815,13 +1901,41 @@ lf_overworld_draw(
 		local_eye[0] = camera_position[0] - origin[0];
 		local_eye[1] = camera_position[1] - origin[1];
 		local_eye[2] = camera_position[2] - origin[2];
+		/* M14 U14.2: the day's wind in the trees */
+		if (self->sky_view != NULL) {
+			gfloat wind[5];
+			gdouble wind_time;
+
+			lf_sky_view_get_wind(self->sky_view, &wind[0], &wind[1], &wind[2], &wind[3], &wind[4],
+			                     &wind_time);
+			lf_scene_set_wind(rec->scene, wind[0], wind[1], wind[2], wind[3], wind[4], wind_time);
+		}
 
 		lf_perf_count(LF_PERF_COUNT_SCENES, 1);
 		grl_rlgl_push_matrix();
 		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
 		lf_scene_draw(rec->scene, local_eye);
+		/* M14 (U14.3): video.windows real, the glass over the walls */
+		lf_world_look_draw_scene_windows(self->look, rec->scene, local_eye);
 		grl_rlgl_pop_matrix();
 	}
+
+	/* 4. M14 (U14.3): the world look's own pass (nothing when classic) */
+	lf_world_look_draw(self->look, self, camera_position);
+}
+
+LfWorldLook *
+lf_overworld_get_world_look(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->look;
+}
+
+gfloat
+lf_overworld_get_view_reach(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0.0f);
+	return lf_world_look_get_horizon_reach(self->look, lf_overworld_get_draw_distance(self));
 }
 
 void
@@ -1833,8 +1947,11 @@ lf_overworld_release_gpu(LfOverworld *self)
 	g_return_if_fail(LF_IS_OVERWORLD(self));
 
 	lrg_terrain_unload(self->terrain);
+	lf_world_look_release_gpu(self->look);
 	lf_sky_release_gpu(self->painted);
 	lrg_sky_dome_set_band_texture(self->sky, NULL);
+	if (self->sky_view != NULL)
+		lf_sky_view_release_gpu(self->sky_view);
 
 	/* LfScene has no unload: dropping the scene frees its meshes now,
 	 * while the context is alive */

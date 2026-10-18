@@ -1752,6 +1752,24 @@ bind_place(
 /* persons                                                             */
 /* ------------------------------------------------------------------ */
 
+gboolean
+lf_qsw_is_questor(
+	LfQuestSessionWorld *self,
+	guint64              load_id
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), FALSE);
+
+	for (i = 0; i < self->persons->len; i++) {
+		const LfQswPerson *person = (const LfQswPerson *)g_ptr_array_index(self->persons, i);
+
+		if (person->questor && person->npc != NULL && lf_npc_get_load_id(person->npc) == load_id)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 LfQswPerson *
 lf_qsw_find_person(
 	LfQuestSessionWorld *self,

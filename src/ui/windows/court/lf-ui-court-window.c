@@ -87,6 +87,7 @@ typedef enum {
 	COURT_STEP_CONVINCE,    /* Debate / Bribe */
 	COURT_STEP_VERDICT,     /* click to continue */
 	COURT_STEP_PRISON,      /* the days count down */
+	COURT_STEP_SERVICE,     /* M13 (U13.8): prison or community service? */
 	COURT_STEP_DONE         /* served: the window closes */
 } CourtStep;
 
@@ -505,7 +506,78 @@ plead(
 	show_verdict(w);
 }
 
-/* after the verdict: the prison, or out */
+/* the prison's days count down */
+static void
+start_prison(LfUiWindows *w)
+{
+	CourtState *state;
+
+	state = court_state(w);
+	state->step = COURT_STEP_PRISON;
+	state->days_left = state->verdict.days;
+	state->day_timer = 0.0;
+	if (lf_ui_windows_is_open(w->ui, LF_UI_WINDOW_KIND_COURT))
+		refresh(w);
+}
+
+/* M13 (U13.8): the answer to the court's offer of community service */
+static void
+on_service_answered(
+	gint     button,
+	gpointer user_data
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	LfUiWindows *w;
+	CourtState *state;
+	LfLaw *law;
+
+	w = (LfUiWindows *)user_data;
+	state = court_state(w);
+	if (state == NULL || state->step != COURT_STEP_SERVICE)
+		return;
+	session = lf_ui_windows_get_session(w);
+	law = session != NULL ? lf_law_get_for_session(session) : NULL;
+	if (button == 0 && law != NULL) {
+		if (lf_law_serve_by_service(law, session, &state->verdict, &error)) {
+			/* the law applied the rest of the sentence */
+			state->step = COURT_STEP_DONE;
+			if (lf_ui_windows_is_open(w->ui, LF_UI_WINDOW_KIND_COURT))
+				lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_COURT);
+			return;
+		}
+		g_message("court: community service: %s", error->message);
+	}
+	start_prison(w);
+}
+
+/* M13 (U13.8): with law.community-service the court offers it for prison */
+static gboolean
+offer_service(LfUiWindows *w)
+{
+	static const gchar *const buttons[] = { "Serve the town", "Prison", NULL };
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *line = NULL;
+	const gchar *lines[2];
+	CourtState *state;
+	LfLaw *law;
+
+	state = court_state(w);
+	session = lf_ui_windows_get_session(w);
+	law = session != NULL ? lf_law_get_for_session(session) : NULL;
+	if (law == NULL || !lf_law_offers_service(law, &state->verdict))
+		return FALSE;
+	line = g_strdup_printf("The court allows %d hours of community service in place of %d days "
+	                       "in prison.", state->verdict.days * LF_LAW_SERVICE_HOURS_PER_DAY,
+	                       state->verdict.days);
+	lines[0] = line;
+	lines[1] = NULL;
+	state->step = COURT_STEP_SERVICE;
+	return lf_ui_message_box_show(w->ui, lines, buttons, on_service_answered,
+	                              lf_ui_windows_state_ref(w), lf_ui_windows_state_unref);
+}
+
+/* after the verdict: the prison (or community service), or out */
 static void
 continue_after_verdict(LfUiWindows *w)
 {
@@ -513,6 +585,8 @@ continue_after_verdict(LfUiWindows *w)
 
 	state = court_state(w);
 	if (state->verdict.days > 0 && state->verdict.punishment == LF_PUNISHMENT_PRISON) {
+		if (offer_service(w))
+			return;
 		state->step = COURT_STEP_PRISON;
 		state->days_left = state->verdict.days;
 		state->day_timer = 0.0;

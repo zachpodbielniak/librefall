@@ -114,6 +114,8 @@ main () {
     local failed=""
     local i
     local item
+    local secs
+    local started_all="${SECONDS}"
 
     if [[ "${#items[@]}" -eq 0 ]]
     then
@@ -147,8 +149,10 @@ main () {
                 wait -n
             done
             (
+                local started="${SECONDS}"
                 run_item "${items[i]}" > "${logs}/${i}.log" 2>&1
                 echo $? > "${logs}/${i}.rc"
+                echo $((SECONDS - started)) > "${logs}/${i}.secs"
             ) &
         done
         wait
@@ -157,12 +161,14 @@ main () {
         for i in "${!items[@]}"
         do
             item="${items[i]}"
+            secs="$(cat "${logs}/${i}.secs" 2> /dev/null)"
             if [[ "$(cat "${logs}/${i}.rc" 2> /dev/null)" == "0" ]]
             then
-                printf '  %-7s %s ok\n' "${label}" "${item}"
+                printf '  %-7s %s ok (%s s)\n' "${label}" "${item}" "${secs:-?}"
                 pass=$((pass + 1))
             else
-                printf '  %-7s %s FAILED (last lines of its log follow)\n' "${label}" "${item}"
+                printf '  %-7s %s FAILED after %s s (last lines of its log follow)\n' \
+                    "${label}" "${item}" "${secs:-?}"
                 tail -n 40 "${logs}/${i}.log" | sed 's/^/        | /'
                 fail=$((fail + 1))
                 failed="${failed} ${item}"
@@ -172,7 +178,7 @@ main () {
     fi
 
     echo ""
-    echo "${summary} passed: ${pass}, failed: ${fail}"
+    echo "${summary} passed: ${pass}, failed: ${fail} ($((SECONDS - started_all)) s, ${jobs} at once)"
     if [[ "${fail}" -ne 0 ]]
     then
         echo "Failed:${failed}"

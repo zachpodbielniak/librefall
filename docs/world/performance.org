@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world rendering performance
 #+created: 2026-10-16T06:00:00-04:00
-#+updated: 2026-10-16T06:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-18T09:00:00-04:00
+#+version: 0.2.0
 
 * Summary
 
@@ -49,6 +49,7 @@ Stages (CPU milliseconds per frame, and GPU milliseconds from =glQueryCounter= t
 | =actors=  | enemies, loot, NPCs, missiles                                                             |
 | =ui=      | weather overlay, weapon, hands, UI frames, HUD                                           |
 | =upload=  | GPU uploads of newly streamed map pixels (terrain chunks, scenes)                        |
+| =look=    | M14 (U14.3) the world look's pass: horizon ring, low-poly trees, grass, shaded sea ([[file:../look/world-look.org][look/world-look.org]]) |
 
 Counters: flats submitted, billboard batch draws, pixel scenes drawn and culled, terrain chunks drawn.  A line:
 
@@ -67,6 +68,7 @@ GPU times are elapsed time between timestamps: a stage the GPU waits on (=update
 | =scenes= | Privateer's Hold at the start, Daggerfall at noon (street, then the gate view), Daggerfall at midnight, wilderness (map pixel 200,210) at noon and midnight |
 | =castle= | Castle Daggerfall (=lf.world.enter_dungeon("Daggerfall")=), two views                                                        |
 | =walk=   | the eye moves east 3 units a frame through the wilderness, crossing a map pixel about every 270 frames                        |
+| =foes=   | 40 foes (orcs, every fifth an archer, every seventh a rat) spawned on a ring of 3 .. 9 m around the player in Privateer's Hold, in god mode, the view held on them, then behind (M12 exit; the AI options come from =--set=) |
 
 #+begin_src sh
 tests/perf/run-perf.sh scenes                                                     # default settings
@@ -76,6 +78,17 @@ PERF_HOLD=300 tests/perf/run-perf.sh -o /tmp/perf castle --set video.width=1280 
 #+end_src
 
 =perf record= works on the game (=perf_event_paranoid= 2 allows it for one's own processes); the build has no frame pointers, so use =--call-graph dwarf= for call chains.
+
+** 40 foes (M12)
+
+The M12 exit asks the perf scenes to keep 60 FPS with 40 foes.  =tests/perf/run-perf.sh foes= measures the classic AI, and the same scene with =--set enhancements.enhanced-combat-ai=true --set ai.tactics=true --set ai.prop-cover=true --set combat.telegraphs=true --set combat.poise=true --set ai.navigation=navmesh= the M12 AI (the scene closes the quick start's message boxes, which hold the simulation, and sets Orcish to 0 so no orc is talked down).  Measured at =v0.6.1= (release, vsync on, the headless mutter on the real GPU), each held step 600 frames:
+
+| AI      | held steps' FPS  | frame ms (max)  | CPU update ms a frame |
+|---------+------------------+-----------------+-----------------------|
+| classic | 60.0 every window | 16.67 (17.36)   | 2.4 .. 3.6            |
+| M12     | 59.2 .. 60.0      | 16.67 .. 16.88 (22.65) | 2.6 .. 4.9     |
+
+The two spikes of 140 .. 240 ms in both runs are the screenshots at the end of each held step (frames 787 and 1390), not the AI.  =tests/test-tactics.c= =/tactics/perf/forty-foes= checks the AI alone without drawing (under 4 ms a tick in a release build).
 
 * What was slow, and the fixes
 
@@ -123,6 +136,20 @@ Fix: libregnum =physics/lrg-collision-mesh.c= caches each instance's world box a
 - *Map pixel sampling on the main thread* (fixed by the M7 contract): about 14 ms per pixel (sampling 8.5, nature 4.5).  The window samples on worker threads now ([[file:overworld.org][overworld.org]], "Threaded streaming"); the main thread builds the scenes only.  To be measured again by U7.4.
 - The GPU billboard upload of a streamed tile (3-5 ms in that frame) and its terrain upload (4-9 ms).
 
+* M14 lighting
+
+U14.1 ([[file:shadows.org][shadows.org]]) measured the perf scenes uncapped (=--set video.vsync=false --set video.target-fps=0=, =PERF_HOLD= 120 .. 300, 1280 x 800, the private headless mutter on the Radeon 890M) on 2026-10-17, while other milestone units were building on the same machine (load average 20 .. 30): the absolute numbers swing with that load (whole lines where every stage, input and UI included, took five to eight times its usual time), so compare the minimum frame times and the =shadows= stage rather than the averages.
+
+| Configuration | Dungeon (start) | City and wilderness | =shadows= stage (CPU) | Notes |
+|---------------+-----------------+---------------------+-----------------------+-------|
+| classic (all off) | 159 FPS | 108 .. 213 FPS, min 4.1 .. 4.4 ms | 0.01 ms | the reference |
+| =video.lut-time-of-day= | 76 .. 166 FPS | 87 .. 166 FPS, min 4.1 .. 4.2 ms | 0.01 ms | a full-window render texture and the grade's pass |
+| =video.shadows: medium= | 75 FPS | 115 .. 150 FPS (lightly loaded lines), min 4.1 .. 4.5 ms | 0.01 .. 0.05 ms (0.44 while a pass renders) | still camera: every pass reused by the cache |
+| =shadows: high=, air, clusters (before the cluster square was halved) | 53 FPS, models 15.9 ms GPU | 95 .. 124 FPS | 0.02 .. 0.43 ms | the dungeon's cost is the air march (8 .. 12 steps of shadow lookups per fragment) |
+| the high and ultra presets | 13 .. 22 FPS | 7 .. 26 FPS, min 17 .. 40 ms | 0.03 .. 12.5 ms | measured during the heaviest load: every stage inflated; to measure again on a quiet machine |
+
+What the numbers say: the shadow passes themselves are cheap once the cache holds a still camera and still lights (=SHADOW_REFRESH_FRAMES= 8); a moving camera re-renders the cascades, and a moving torch its cube, each frame (=shadows= 0.4 .. 2.7 ms CPU in the first, moving lines).  The model batches cull their chunks against each pass (a torch's cube face draws the few chunks within its 8 m).  The clustered grid uploads cells x cells x layers x slots floats every frame, so it uses a 512 m square of 6 layers (2.2 MB); the classic grid is untouched.  The air and the 5 x 5 filter of =ultra= are fragment-bound and the reason the presets that use them are not inside the 60 FPS budget in the start dungeon on this GPU; =high= (no air) is the intended 60 FPS setting.  The integration (U14.9) repeats the scenes on a quiet machine.
+
 * Visual checks
 
 The perf scenes and =make test-window= were captured before and after and compared pixel by pixel: all static content is identical (mean difference 0.00 on the noon city, gate and wilderness views); the only differences are NPCs, random encounters, rain and the weapon swing, which depend on timing.  One window-test view (=m3-windows/11-exterior-entrance=) now shows the dungeon entrance it was meant to show: at 4-18 FPS the script's walk had not arrived when it took the picture.
@@ -132,3 +159,16 @@ The perf scenes and =make test-window= were captured before and after and compar
 - =tests/test-frustum.c=: the frustum planes against boxes ahead, behind, beside, past the far plane and around the eye, for a moved and a turned camera.
 - =tests/test-builders.c= =/builders/scene/draw-bounds=: the culling box of a flat (its quad's size), following a move, empty when hidden.
 - libregnum =tests/test-billboard-batch.c= =/billboard-batch/gpu-path= (with a display): the GPU path lit like the CPU path, a moved billboard leaving its place, a hidden one gone, an unlit tint; =tests/test-terrain.c= (normals across chunk edges, unchanged); =tests/test-collision-mesh.c= =/instances/bounds-cache= and =/instances/tree-matches-linear= (400 random rays and sphere sweeps over 300 instances against one-instance worlds).
+
+* M14 (U14.3): the world look's cost
+
+=tests/perf/run-perf.sh scenes= (=PERF_HOLD=240=, vsync off, uncapped, 1280 x 800, the private mutter on the real GPU) at each graphics preset ([[file:../frontend/graphics.org][frontend/graphics.org]]: view distance, filter and render scale set with =--set=), once with every world look option at its default and once with all of them on (=video.water= shader, =video.windows= real, =video.heat-haze=, =video.horizon-ring=, =video.landforms=, =video.grass=, =video.trees= low-poly).  The figures are the median over the exterior lines (city at noon and midnight, the gate, the wilderness); =look= is the stage of the world look's pass.  The machine was shared with other builds (load average about 25), so absolute frame rates are noisy; the =look= stage is the better guide.
+
+| Preset | Classic | All on | =look= CPU / GPU ms |
+|--------+---------+--------+---------------------|
+| low    | 139 fps | 144 fps | 0.19 / 1.81 |
+| medium | 140 fps | 104 fps | 0.63 / 4.65 |
+| high   | 123 fps | 67 fps  | 1.04 / 8.38 |
+| ultra  | 97 fps  | 42 fps  | 2.01 / 14.46 |
+
+With the classic options the =look= stage is 0 (CPU) and the frame rate is unchanged.  The cost grows with the view distance: almost all of it is the low-poly trees (every tall nature billboard of every streamed pixel becomes about a hundred triangles), then the sea's far patches and the horizon ring; grass and the window glass are near the camera only.  Since these runs the tree batches are drawn per chunk of 8192 vertices with frustum culling (most trees are behind or beside the camera); a second run on the same loaded machine gave ultra 56 fps with everything on (=look= 3.0 / 6.4 ms) but was too noisy at the lower presets to replace the table.  At high and ultra, =video.trees= low-poly is the option to leave off on a weak GPU.

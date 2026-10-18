@@ -1,0 +1,104 @@
+# tavern-menus.yaml - what taverns serve by region, with prices (LfSurvival)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M13 unit U13.7.  Re-derived from the documented behaviour of a
+# Daggerfall Unity mod (Climates & Calories: regional tavern menus);
+# every dish name and price is ours.  Dishes are eaten or drunk at the
+# table (hunger: minutes of hunger answered; thirst: thirst answered;
+# warmth: degrees of warmth for the next hours).  A menu row names a
+# dish or a provision of data/tables/survival.yaml (bought into the
+# pack) with its price in gold.  Menus are chosen by the player's region
+# (MAPNAMES index, 0 .. 61), then by the pixel's climate (CLIMATE.PAK
+# 223 .. 232), then "default".  See docs/survival/taverns.org.
+provenance:
+  source: "re-derived from the documented behaviour of Ralzar's Climates & Calories (Daggerfall Unity mod); librefall's own dishes, names and prices"
+  license: "AGPL-3.0-or-later (librefall's own data)"
+  notes: "our own names and prices only"
+data:
+  dishes:
+    barley-stew:    {name: Barley Stew, kind: meal, hunger: 420, thirst: 5, warmth: 4}
+    roast-fowl:     {name: Roast Fowl, kind: meal, hunger: 480}
+    fish-pie:       {name: Fish Pie, kind: meal, hunger: 400}
+    mutton-broth:   {name: Mutton Broth, kind: meal, hunger: 300, thirst: 10, warmth: 6}
+    spiced-lamb:    {name: Spiced Lamb, kind: meal, hunger: 480}
+    date-bread:     {name: Date Bread and Cheese, kind: meal, hunger: 260}
+    bean-pottage:   {name: Bean Pottage, kind: meal, hunger: 360, warmth: 3}
+    small-ale:      {name: Small Ale, kind: drink, thirst: 35, hunger: 20}
+    dark-ale:       {name: Dark Ale, kind: drink, thirst: 30, hunger: 30, warmth: 2}
+    cider:          {name: Apple Cider, kind: drink, thirst: 40}
+    mint-tea:       {name: Mint Tea, kind: drink, thirst: 45}
+    mulled-wine:    {name: Mulled Wine, kind: drink, thirst: 25, warmth: 8}
+    spring-water:   {name: Cup of Water, kind: drink, thirst: 30}
+  menus:
+    - id: high-rock-north
+      name: "Northern taproom"
+      regions: [1, 4, 15, 16, 23, 26, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
+      items:
+        - [mutton-broth, 4]
+        - [barley-stew, 5]
+        - [roast-fowl, 7]
+        - [dark-ale, 2]
+        - [mulled-wine, 4]
+        - [spring-water, 0]
+        - [rations, 5]
+        - [salt-meat, 7]
+        - [firewood, 2]
+        - [tinder, 4]
+        - [sleeping-draught, 18]
+    - id: high-rock-heartland
+      name: "Bay-side inn"
+      regions: [2, 3, 5, 6, 9, 12, 13, 17, 18, 19, 21, 24, 27, 30, 31, 57, 58, 59, 60]
+      items:
+        - [fish-pie, 5]
+        - [roast-fowl, 6]
+        - [bean-pottage, 3]
+        - [small-ale, 1]
+        - [cider, 2]
+        - [spring-water, 0]
+        - [rations, 4]
+        - [hard-bread, 2]
+        - [waterskin, 9]
+        - [firewood, 2]
+        - [tinder, 3]
+        - [sleeping-draught, 15]
+    - id: hammerfell-coast
+      name: "Harbour kitchen"
+      regions: [8, 14, 20, 22, 28, 29, 42, 55]
+      items:
+        - [fish-pie, 4]
+        - [spiced-lamb, 7]
+        - [date-bread, 3]
+        - [mint-tea, 2]
+        - [small-ale, 2]
+        - [spring-water, 1]
+        - [rations, 4]
+        - [dried-fruit, 2]
+        - [waterskin, 8]
+        - [sleeping-draught, 16]
+    - id: hammerfell-sands
+      name: "Caravan house"
+      regions: [0, 7, 10, 11, 25, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 61]
+      climates: [224, 225]
+      items:
+        - [spiced-lamb, 6]
+        - [date-bread, 3]
+        - [mint-tea, 1]
+        - [spring-water, 2]
+        - [dried-fruit, 2]
+        - [rations, 5]
+        - [waterskin, 7]
+        - [tent, 95]
+    - id: default
+      name: "Common room"
+      items:
+        - [barley-stew, 4]
+        - [roast-fowl, 6]
+        - [small-ale, 1]
+        - [spring-water, 0]
+        - [rations, 4]
+        - [waterskin, 9]
+        - [bedroll, 28]
+        - [firewood, 2]
+        - [tinder, 3]

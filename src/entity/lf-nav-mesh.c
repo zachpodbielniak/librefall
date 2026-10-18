@@ -1,0 +1,799 @@
+/*
+ * lf-nav-mesh.c - the navigation mesh of a dungeon or interior
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Input for libregnum's LrgNavPolyMesh, the door filter, and the
+ * walk-grid semantics of #LfNavigator on top of its queries:
+ *
+ * - static triangles: walkable, except water (left out, as the grid
+ *   does: pools are walked on their floors) and ladders (obstacles; a
+ *   link per ladder instead);
+ * - action models and containers: their collision at the pose the
+ *   collision world holds now (walkable faces are floors: platforms,
+ *   the Mantellan Crux's walkways), as the grid's rasterise_objects();
+ * - action doors: not rasterised (an open door would otherwise wall
+ *   off the side it swung to, a closed one its doorway); an area box
+ *   around the closed slab tags the doorway instead.  Tag i + 1 is the
+ *   i-th door; LADDER_TAG marks ladder links.
+ */
+
+#include "librefall.h"
+#include "entity/lf-nav-mesh.h"
+#include "physics/lf-physics-private.h"
+
+#include <math.h>
+#include <string.h>
+
+#define ATTACH_KEY "lf-nav-mesh"
+#define FAILED_KEY "lf-nav-mesh-failed"
+
+/* the tag of every ladder link */
+#define LADDER_TAG (0x7fffffffu)
+
+/* how far below the feet a floor may be (as the grid's PROJECT_DROP) */
+#define PROJECT_DROP (3.0f)
+
+/* feet farther than this (flat, summed axes) from their floor are off the mesh */
+#define ON_MESH (0.15f)
+
+/* extents a path's projected ends are snapped with */
+#define SNAP_EXTENT (0.3f)
+
+/* door boxes reach this far past the slab and below/above its bottom */
+#define DOOR_MARGIN (LF_NAV_MESH_CELL_SIZE * 1.5f)
+#define DOOR_BELOW (0.6f)
+#define DOOR_ABOVE (0.6f)
+
+struct _LfNavMesh {
+	GObject         parent_instance;
+
+	LrgNavPolyMesh *mesh;
+	GArray         *doors;          /* guint64 load ids, tag = index + 1 */
+	guint           n_ladders;
+	gboolean        ladders;
+};
+
+static void lf_nav_mesh_navigator_init(LfNavigatorInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE(LfNavMesh, lf_nav_mesh, G_TYPE_OBJECT,
+	G_IMPLEMENT_INTERFACE(LF_TYPE_NAVIGATOR, lf_nav_mesh_navigator_init))
+
+/* what lf_nav_mesh_attach() leaves on the collision world */
+typedef struct {
+	LfNavMesh *mesh;
+	LfScene   *scene;           /* weak */
+	gboolean   tied;
+} Attachment;
+
+static void
+attachment_free(gpointer data)
+{
+	Attachment *attachment;
+
+	attachment = (Attachment *)data;
+	g_clear_weak_pointer(&attachment->scene);
+	g_clear_object(&attachment->mesh);
+	g_free(attachment);
+}
+
+static void
+lf_nav_mesh_finalize(GObject *object)
+{
+	LfNavMesh *self;
+
+	self = LF_NAV_MESH(object);
+	g_clear_object(&self->mesh);
+	g_clear_pointer(&self->doors, g_array_unref);
+	G_OBJECT_CLASS(lf_nav_mesh_parent_class)->finalize(object);
+}
+
+static void
+lf_nav_mesh_class_init(LfNavMeshClass *klass)
+{
+	G_OBJECT_CLASS(klass)->finalize = lf_nav_mesh_finalize;
+}
+
+/* the libregnum mesh with librefall's agent */
+static LrgNavPolyMesh *
+new_poly_mesh(void)
+{
+	LrgNavPolyMesh *mesh;
+
+	mesh = lrg_nav_poly_mesh_new();
+	g_object_set(mesh,
+	             "cell-size", (gfloat)LF_NAV_MESH_CELL_SIZE,
+	             "cell-height", (gfloat)LF_NAV_MESH_CELL_HEIGHT,
+	             "agent-radius", (gfloat)LF_NAV_MESH_AGENT_RADIUS,
+	             "agent-height", (gfloat)LF_NAV_MESH_AGENT_HEIGHT,
+	             "max-climb", (gfloat)LF_NAV_MESH_MAX_CLIMB,
+	             "max-slope", (gfloat)LF_NAV_MESH_MAX_SLOPE,
+	             "max-drop", (gfloat)LF_NAV_MESH_MAX_DROP,
+	             "corner-margin", (gfloat)LF_NAV_MESH_CORNER_MARGIN,
+	             NULL);
+	lrg_nav_poly_mesh_set_tag_enabled(mesh, LADDER_TAG, FALSE);
+	return mesh;
+}
+
+static void
+lf_nav_mesh_init(LfNavMesh *self)
+{
+	self->mesh = new_poly_mesh();
+	self->doors = g_array_new(FALSE, FALSE, sizeof(guint64));
+}
+
+LfNavMesh *
+lf_nav_mesh_new(void)
+{
+	return (LfNavMesh *)g_object_new(LF_TYPE_NAV_MESH, NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* Bake                                                                 */
+
+/* the world-space triangles of @geometry under @transform */
+static void
+add_transformed(
+	LrgNavPolyMesh      *mesh,
+	LfCollisionGeometry *geometry,
+	const LfTransform   *transform,
+	gboolean             walkable
+){
+	g_autoptr(GArray) out = NULL;
+	const gfloat *vertices;
+	guint n_floats;
+	guint i;
+
+	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	if (vertices == NULL || n_floats < 9)
+		return;
+	out = g_array_sized_new(FALSE, FALSE, sizeof(gfloat), n_floats);
+	g_array_set_size(out, n_floats - n_floats % 9);
+	for (i = 0; i + 3 <= out->len; i += 3)
+		lf_transform_apply(transform, vertices + i, &g_array_index(out, gfloat, i));
+	lrg_nav_poly_mesh_add_triangles(mesh, (const gfloat *)(gpointer)out->data, out->len, walkable);
+}
+
+/* the box of an object's local bounds under @transform */
+static void
+transformed_bounds(
+	LfSceneObject     *object,
+	const LfTransform *transform,
+	gfloat            *lo,
+	gfloat            *hi
+){
+	gfloat min[3];
+	gfloat max[3];
+	guint corner;
+	guint k;
+
+	lf_scene_object_get_local_bounds(object, min, max);
+	for (k = 0; k < 3; k++) {
+		lo[k] = G_MAXFLOAT;
+		hi[k] = -G_MAXFLOAT;
+	}
+	for (corner = 0; corner < 8; corner++) {
+		gfloat p[3];
+		gfloat q[3];
+
+		p[0] = (corner & 1u) ? max[0] : min[0];
+		p[1] = (corner & 2u) ? max[1] : min[1];
+		p[2] = (corner & 4u) ? max[2] : min[2];
+		lf_transform_apply(transform, p, q);
+		for (k = 0; k < 3; k++) {
+			lo[k] = MIN(lo[k], q[k]);
+			hi[k] = MAX(hi[k], q[k]);
+		}
+	}
+}
+
+/* ladder triangles grouped into ladders by overlapping bounds */
+typedef struct {
+	gfloat lo[3];
+	gfloat hi[3];
+} Ladder;
+
+static void
+add_ladder_triangle(
+	GArray       *ladders,
+	const gfloat *t
+){
+	Ladder l;
+	guint i;
+	guint k;
+
+	for (k = 0; k < 3; k++) {
+		l.lo[k] = MIN(t[k], MIN(t[3 + k], t[6 + k]));
+		l.hi[k] = MAX(t[k], MAX(t[3 + k], t[6 + k]));
+	}
+	for (i = 0; i < ladders->len; i++) {
+		Ladder *o;
+
+		o = &g_array_index(ladders, Ladder, i);
+		if (o->lo[0] - 0.2f <= l.hi[0] && l.lo[0] <= o->hi[0] + 0.2f &&
+		    o->lo[1] - 0.2f <= l.hi[1] && l.lo[1] <= o->hi[1] + 0.2f &&
+		    o->lo[2] - 0.2f <= l.hi[2] && l.lo[2] <= o->hi[2] + 0.2f) {
+			for (k = 0; k < 3; k++) {
+				o->lo[k] = MIN(o->lo[k], l.lo[k]);
+				o->hi[k] = MAX(o->hi[k], l.hi[k]);
+			}
+			return;
+		}
+	}
+	g_array_append_val(ladders, l);
+}
+
+/* joins ladders whose bounds overlap until none do */
+static void
+merge_ladders(GArray *ladders)
+{
+	gboolean merged;
+	guint i;
+	guint j;
+	guint k;
+
+	do {
+		merged = FALSE;
+		for (i = 0; i < ladders->len && !merged; i++) {
+			for (j = i + 1; j < ladders->len && !merged; j++) {
+				Ladder *a = &g_array_index(ladders, Ladder, i);
+				const Ladder *b = &g_array_index(ladders, Ladder, j);
+
+				if (a->lo[0] - 0.2f <= b->hi[0] && b->lo[0] <= a->hi[0] + 0.2f &&
+				    a->lo[1] - 0.2f <= b->hi[1] && b->lo[1] <= a->hi[1] + 0.2f &&
+				    a->lo[2] - 0.2f <= b->hi[2] && b->lo[2] <= a->hi[2] + 0.2f) {
+					for (k = 0; k < 3; k++) {
+						a->lo[k] = MIN(a->lo[k], b->lo[k]);
+						a->hi[k] = MAX(a->hi[k], b->hi[k]);
+					}
+					g_array_remove_index_fast(ladders, j);
+					merged = TRUE;
+				}
+			}
+		}
+	} while (merged);
+}
+
+/*
+ * lf_nav_mesh_bake:
+ * Builds a fresh libregnum mesh from the inputs of the file comment and
+ * swaps it in only when its bake succeeded.
+ */
+gboolean
+lf_nav_mesh_bake(
+	LfNavMesh            *self,
+	LfCollisionGeometry  *geometry,
+	LfCollisionWorld     *collision,
+	LfScene              *scene,
+	GError              **error
+){
+	g_autoptr(LrgNavPolyMesh) mesh = NULL;
+	g_autoptr(GArray) walk = NULL;
+	g_autoptr(GArray) solid = NULL;
+	g_autoptr(GArray) ladders = NULL;
+	g_autoptr(GArray) doors = NULL;
+	g_autoptr(GError) lrg_error = NULL;
+	const gfloat *vertices;
+	const guint32 *tags;
+	guint n_floats;
+	guint n_tags;
+	guint n_ladders;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), FALSE);
+	g_return_val_if_fail(LF_IS_COLLISION_GEOMETRY(geometry), FALSE);
+	g_return_val_if_fail(collision == NULL || LF_IS_COLLISION_WORLD(collision), FALSE);
+	g_return_val_if_fail(scene == NULL || LF_IS_SCENE(scene), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	tags = lf_collision_geometry_get_tags(geometry, &n_tags);
+	if (vertices == NULL || n_floats < 9) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		                    "navigation mesh: the space has no collision triangles");
+		return FALSE;
+	}
+
+	/* --- static triangles by tag --- */
+	mesh = new_poly_mesh();
+	walk = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	solid = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	ladders = g_array_new(FALSE, FALSE, sizeof(Ladder));
+	for (i = 0; i + 9 <= n_floats; i += 9) {
+		guint32 tag;
+
+		tag = (tags != NULL && i / 9 < n_tags) ? tags[i / 9] : LF_COLLISION_TAG_STATIC;
+		if (tag == LF_COLLISION_TAG_WATER)
+			continue;
+		if (tag == LF_COLLISION_TAG_LADDER) {
+			g_array_append_vals(solid, vertices + i, 9);
+			add_ladder_triangle(ladders, vertices + i);
+			continue;
+		}
+		g_array_append_vals(walk, vertices + i, 9);
+	}
+	lrg_nav_poly_mesh_add_triangles(mesh, (const gfloat *)(gpointer)walk->data, walk->len, TRUE);
+	lrg_nav_poly_mesh_add_triangles(mesh, (const gfloat *)(gpointer)solid->data, solid->len, FALSE);
+
+	/* --- the scene's objects --- */
+	doors = g_array_new(FALSE, FALSE, sizeof(guint64));
+	for (i = 0; scene != NULL && i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		LfCollisionGeometry *shape;
+		LfTransform transform;
+		LfSceneObjectKind kind;
+
+		object = lf_scene_get_object(scene, i);
+		if (object == NULL)
+			continue;
+		kind = lf_scene_object_get_kind(object);
+		if (kind == LF_SCENE_OBJECT_KIND_DOOR) {
+			guint64 load_id;
+			gfloat lo[3];
+			gfloat hi[3];
+
+			/* the closed slab's box, a little wider: the doorway */
+			lf_scene_object_get_start_transform(object, &transform);
+			transformed_bounds(object, &transform, lo, hi);
+			lo[0] -= DOOR_MARGIN;
+			lo[2] -= DOOR_MARGIN;
+			hi[0] += DOOR_MARGIN;
+			hi[2] += DOOR_MARGIN;
+			hi[1] = lo[1] + DOOR_ABOVE;
+			lo[1] -= DOOR_BELOW;
+			load_id = lf_scene_object_get_load_id(object);
+			g_array_append_val(doors, load_id);
+			lrg_nav_poly_mesh_add_area_box(mesh, lo, hi, doors->len);
+			continue;
+		}
+		if (kind != LF_SCENE_OBJECT_KIND_ACTION && kind != LF_SCENE_OBJECT_KIND_CONTAINER)
+			continue;
+		shape = lf_scene_object_get_collision(object);
+		if (shape == NULL)
+			continue;
+		if (collision == NULL ||
+		    !lf_collision_world_get_object_transform(collision, lf_scene_object_get_load_id(object),
+		                                             &transform))
+			lf_scene_object_get_transform(object, &transform);
+		add_transformed(mesh, shape, &transform, TRUE);
+	}
+
+	/* --- ladders: foot to top --- */
+	merge_ladders(ladders);
+	for (i = 0; i < ladders->len; i++) {
+		const Ladder *l;
+		gfloat foot[3];
+		gfloat top[3];
+
+		l = &g_array_index(ladders, Ladder, i);
+		foot[0] = top[0] = (l->lo[0] + l->hi[0]) * 0.5f;
+		foot[2] = top[2] = (l->lo[2] + l->hi[2]) * 0.5f;
+		foot[1] = l->lo[1];
+		top[1] = l->hi[1];
+		lrg_nav_poly_mesh_add_link(mesh, foot, top, TRUE, 2.0f, LADDER_TAG);
+	}
+
+	if (!lrg_nav_poly_mesh_bake(mesh, &lrg_error)) {
+		gboolean nothing;
+
+		nothing = g_error_matches(lrg_error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+		g_set_error(error, LF_ERROR, nothing ? LF_ERROR_NOT_FOUND : LF_ERROR_INVALID_DATA,
+		            "%s", lrg_error->message);
+		return FALSE;
+	}
+	n_ladders = 0;
+	for (i = 0; i < ladders->len; i++)
+		if (lrg_nav_poly_mesh_get_link_connected(mesh, i))
+			n_ladders++;
+
+	/* --- commit; the ladder switch carries over --- */
+	lrg_nav_poly_mesh_set_tag_enabled(mesh, LADDER_TAG, self->ladders);
+	g_clear_object(&self->mesh);
+	self->mesh = (LrgNavPolyMesh *)g_steal_pointer(&mesh);
+	g_array_unref(self->doors);
+	self->doors = (GArray *)g_steal_pointer(&doors);
+	self->n_ladders = n_ladders;
+	return TRUE;
+}
+
+LrgNavPolyMesh *
+lf_nav_mesh_get_poly_mesh(LfNavMesh *self)
+{
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), NULL);
+
+	return self->mesh;
+}
+
+guint
+lf_nav_mesh_get_door_count(LfNavMesh *self)
+{
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), 0);
+
+	return self->doors->len;
+}
+
+guint
+lf_nav_mesh_get_ladder_count(LfNavMesh *self)
+{
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), 0);
+
+	return self->n_ladders;
+}
+
+static guint32
+door_tag(
+	LfNavMesh *self,
+	guint64    load_id
+){
+	guint i;
+
+	for (i = 0; i < self->doors->len; i++)
+		if (g_array_index(self->doors, guint64, i) == load_id)
+			return i + 1;
+	return 0;
+}
+
+gboolean
+lf_nav_mesh_set_door_blocked(
+	LfNavMesh *self,
+	guint64    load_id,
+	gboolean   blocked
+){
+	guint32 tag;
+
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), FALSE);
+
+	tag = door_tag(self, load_id);
+	if (tag == 0)
+		return FALSE;
+	lrg_nav_poly_mesh_set_tag_enabled(self->mesh, tag, !blocked);
+	return TRUE;
+}
+
+void
+lf_nav_mesh_set_ladders_enabled(
+	LfNavMesh *self,
+	gboolean   enabled
+){
+	g_return_if_fail(LF_IS_NAV_MESH(self));
+
+	self->ladders = enabled ? TRUE : FALSE;
+	lrg_nav_poly_mesh_set_tag_enabled(self->mesh, LADDER_TAG, self->ladders);
+}
+
+/* ------------------------------------------------------------------ */
+/* Queries                                                              */
+
+/*
+ * project_poly:
+ * The floor under the feet as the grid finds it: within half a metre,
+ * then a metre; the floors within a step of the feet first, then the
+ * bands below down to PROJECT_DROP (each nearest in 3D to its band).
+ */
+static gboolean
+project_poly(
+	LfNavMesh    *self,
+	const gfloat *position,
+	gfloat       *out,
+	guint        *poly
+){
+	static const gfloat reach[2] = { 0.5f, 1.0f };
+	guint r;
+
+	for (r = 0; r < G_N_ELEMENTS(reach); r++) {
+		gfloat extents[3];
+		gfloat centre[3];
+		gfloat band;
+
+		extents[0] = extents[2] = reach[r];
+		extents[1] = LF_NAV_MESH_MAX_CLIMB + LF_NAV_MESH_CELL_HEIGHT;
+		if (lrg_nav_poly_mesh_find_nearest(self->mesh, position, extents, out, poly))
+			return TRUE;
+		memcpy(centre, position, sizeof(centre));
+		for (band = LF_NAV_MESH_MAX_CLIMB; band < PROJECT_DROP; band += 1.0f) {
+			gfloat top;
+
+			top = MIN(band + 1.0f, PROJECT_DROP);
+			centre[1] = position[1] - (band + top) * 0.5f;
+			extents[1] = (top - band) * 0.5f;
+			if (lrg_nav_poly_mesh_find_nearest(self->mesh, centre, extents, out, poly))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static LfNavigatorKind
+mesh_get_kind(LfNavigator *self)
+{
+	(void)self;
+	return LF_NAVIGATOR_KIND_NAVMESH;
+}
+
+static guint
+mesh_get_node_count(LfNavigator *navigator)
+{
+	return lrg_nav_poly_mesh_get_polygon_count(LF_NAV_MESH(navigator)->mesh);
+}
+
+static gdouble
+mesh_get_bake_seconds(LfNavigator *navigator)
+{
+	return lrg_nav_poly_mesh_get_bake_seconds(LF_NAV_MESH(navigator)->mesh);
+}
+
+static gboolean
+mesh_project(
+	LfNavigator  *navigator,
+	const gfloat *position,
+	gfloat       *out
+){
+	gfloat p[3];
+
+	if (!project_poly(LF_NAV_MESH(navigator), position, p, NULL))
+		return FALSE;
+	if (out != NULL)
+		memcpy(out, p, sizeof(p));
+	return TRUE;
+}
+
+static gboolean
+mesh_project_near(
+	LfNavigator  *navigator,
+	const gfloat *position,
+	const gfloat *from,
+	gfloat        radius,
+	gfloat       *out
+){
+	LfNavMesh *self;
+	gfloat centre[3];
+	gfloat extents[3];
+	gfloat p[3];
+	guint region;
+	guint poly;
+
+	self = LF_NAV_MESH(navigator);
+	region = 0;
+	if (from != NULL) {
+		if (!project_poly(self, from, NULL, &poly))
+			return FALSE;
+		region = lrg_nav_poly_mesh_get_polygon_region(self->mesh, poly);
+	}
+	/* floors a step above the point down to PROJECT_DROP below it */
+	memcpy(centre, position, sizeof(centre));
+	centre[1] = position[1] - (PROJECT_DROP - LF_NAV_MESH_MAX_CLIMB) * 0.5f;
+	extents[0] = extents[2] = MAX(radius, 0.0f);
+	extents[1] = (PROJECT_DROP + LF_NAV_MESH_MAX_CLIMB) * 0.5f;
+	if (!lrg_nav_poly_mesh_find_nearest_in_region(self->mesh, centre, extents, region, p, NULL))
+		return FALSE;
+	if (out != NULL)
+		memcpy(out, p, sizeof(p));
+	return TRUE;
+}
+
+static guint
+mesh_get_region(
+	LfNavigator  *navigator,
+	const gfloat *position
+){
+	LfNavMesh *self;
+	guint poly;
+
+	self = LF_NAV_MESH(navigator);
+	if (!project_poly(self, position, NULL, &poly))
+		return 0;
+	return lrg_nav_poly_mesh_get_polygon_region(self->mesh, poly);
+}
+
+/* the door filter: a door tag asks the caller about its load id */
+typedef struct {
+	LfNavMesh       *self;
+	LfNavObjectFunc  func;
+	gpointer         data;
+} DoorFilter;
+
+static gboolean
+door_filter(
+	guint32  tag,
+	gpointer user_data
+){
+	DoorFilter *filter;
+
+	filter = (DoorFilter *)user_data;
+	if (tag == LADDER_TAG)
+		return TRUE;    /* enabled or not, by the tag's own state */
+	if (tag == 0 || tag > filter->self->doors->len)
+		return FALSE;
+	if (filter->func == NULL)
+		return FALSE;
+	return filter->func(g_array_index(filter->self->doors, guint64, tag - 1), filter->data);
+}
+
+static gfloat *
+mesh_find_path(
+	LfNavigator      *navigator,
+	const gfloat     *start,
+	const gfloat     *goal,
+	guint             max_search,
+	LfNavObjectFunc   object_func,
+	gpointer          user_data,
+	guint            *out_expanded,
+	guint            *n_floats,
+	GError          **error
+){
+	static const gfloat snap[3] = { SNAP_EXTENT, SNAP_EXTENT, SNAP_EXTENT };
+	g_autoptr(GError) lrg_error = NULL;
+	LfNavMesh *self;
+	DoorFilter filter;
+	gfloat s[3];
+	gfloat g[3];
+	gfloat *points;
+	gfloat *out;
+	guint n;
+
+	self = LF_NAV_MESH(navigator);
+	*n_floats = 0;
+	if (out_expanded != NULL)
+		*out_expanded = 0;
+	if (!project_poly(self, start, s, NULL) || !project_poly(self, goal, g, NULL)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		                    "navigation mesh: no floor under the start or the goal");
+		return NULL;
+	}
+	filter.self = self;
+	filter.func = object_func;
+	filter.data = user_data;
+	points = lrg_nav_poly_mesh_find_path(self->mesh, s, g, snap,
+	                                     max_search > 0 ? max_search : LF_NAV_MESH_DEFAULT_SEARCH,
+	                                     door_filter, &filter, out_expanded, &n, &lrg_error);
+	if (points == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s", lrg_error->message);
+		return NULL;
+	}
+	/*
+	 * the waypoints start after the start (as the grid's), except when
+	 * the feet stand off the mesh (beside a wall, in a nook): then the
+	 * floor they were projected onto comes first
+	 */
+	if (n <= 3 || (fabsf(start[0] - s[0]) + fabsf(start[2] - s[2]) > ON_MESH)) {
+		*n_floats = n;
+		return points;
+	}
+	out = (gfloat *)g_memdup2(points + 3, sizeof(gfloat) * (n - 3));
+	g_free(points);
+	*n_floats = n - 3;
+	return out;
+}
+
+static gboolean
+mesh_block(
+	LfNavigator  *navigator,
+	const gfloat *from,
+	const gfloat *toward
+){
+	LfNavMesh *self;
+	gfloat p[3];
+
+	self = LF_NAV_MESH(navigator);
+	if (!project_poly(self, from, p, NULL))
+		return FALSE;
+	return lrg_nav_poly_mesh_block_portal(self->mesh, p, toward);
+}
+
+static void
+lf_nav_mesh_navigator_init(LfNavigatorInterface *iface)
+{
+	iface->get_kind = mesh_get_kind;
+	iface->get_node_count = mesh_get_node_count;
+	iface->get_bake_seconds = mesh_get_bake_seconds;
+	iface->project = mesh_project;
+	iface->project_near = mesh_project_near;
+	iface->get_region = mesh_get_region;
+	iface->find_path = mesh_find_path;
+	iface->block = mesh_block;
+}
+
+/* ------------------------------------------------------------------ */
+/* Attachment                                                           */
+
+void
+lf_nav_mesh_attach(
+	LfNavMesh        *self,
+	LfCollisionWorld *collision,
+	LfScene          *scene
+){
+	Attachment *attachment;
+
+	g_return_if_fail(LF_IS_NAV_MESH(self));
+	g_return_if_fail(LF_IS_COLLISION_WORLD(collision));
+	g_return_if_fail(scene == NULL || LF_IS_SCENE(scene));
+
+	attachment = g_new0(Attachment, 1);
+	attachment->mesh = (LfNavMesh *)g_object_ref(self);
+	attachment->tied = scene != NULL;
+	if (scene != NULL)
+		g_set_weak_pointer(&attachment->scene, scene);
+	g_object_set_data_full(G_OBJECT(collision), ATTACH_KEY, attachment, attachment_free);
+}
+
+LfNavMesh *
+lf_nav_mesh_lookup(
+	LfCollisionWorld *collision,
+	LfScene          *scene
+){
+	Attachment *attachment;
+
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(collision), NULL);
+
+	attachment = (Attachment *)g_object_get_data(G_OBJECT(collision), ATTACH_KEY);
+	if (attachment == NULL)
+		return NULL;
+	if (attachment->tied && (attachment->scene == NULL || (scene != NULL && attachment->scene != scene)))
+		return NULL;
+	return attachment->mesh;
+}
+
+/*
+ * lf_nav_mesh_ensure_for_world:
+ * Dungeons and interiors only; the bake runs once per scene (a failure
+ * is remembered on the scene).
+ */
+LfNavMesh *
+lf_nav_mesh_ensure_for_world(
+	LfWorld  *world,
+	GError  **error
+){
+	g_autoptr(LfNavMesh) mesh = NULL;
+	LfCollisionWorld *collision;
+	LfCollisionGeometry *geometry;
+	LfNavMesh *found;
+	LfScene *scene;
+	LfSpace space;
+
+	g_return_val_if_fail(LF_IS_WORLD(world), NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	space = lf_world_get_space(world);
+	if (space != LF_SPACE_DUNGEON && space != LF_SPACE_INTERIOR)
+		return NULL;
+	scene = lf_world_get_scene(world);
+	collision = lf_world_get_collision(world);
+	if (scene == NULL || collision == NULL)
+		return NULL;
+	found = lf_nav_mesh_lookup(collision, scene);
+	if (found != NULL)
+		return found;
+	if (g_object_get_data(G_OBJECT(scene), FAILED_KEY) != NULL)
+		return NULL;
+
+	geometry = lf_scene_get_collision_geometry(scene);
+	mesh = lf_nav_mesh_new();
+	if (geometry == NULL || !lf_nav_mesh_bake(mesh, geometry, collision, scene, error)) {
+		g_object_set_data(G_OBJECT(scene), FAILED_KEY, GINT_TO_POINTER(1));
+		return NULL;
+	}
+	g_debug("navigation mesh: baked %u polygons, %u portals, %u links (%u drops), %u doors, "
+	        "%u ladders in %.3f s",
+	        lrg_nav_poly_mesh_get_polygon_count(mesh->mesh), lrg_nav_poly_mesh_get_portal_count(mesh->mesh),
+	        lrg_nav_poly_mesh_get_link_count(mesh->mesh), lrg_nav_poly_mesh_get_drop_link_count(mesh->mesh),
+	        mesh->doors->len, mesh->n_ladders, lrg_nav_poly_mesh_get_bake_seconds(mesh->mesh));
+	lf_nav_mesh_attach(mesh, collision, scene);
+	return mesh;
+}
+
+void
+lf_nav_mesh_forget_for_world(LfWorld *world)
+{
+	LfCollisionWorld *collision;
+	LfScene *scene;
+
+	g_return_if_fail(LF_IS_WORLD(world));
+
+	collision = lf_world_get_collision(world);
+	scene = lf_world_get_scene(world);
+	if (collision != NULL)
+		g_object_set_data(G_OBJECT(collision), ATTACH_KEY, NULL);
+	if (scene != NULL)
+		g_object_set_data(G_OBJECT(scene), FAILED_KEY, NULL);
+}

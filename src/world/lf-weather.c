@@ -122,6 +122,11 @@ struct _LfWeather {
 	gint               map_y;
 
 	LfRandom          *random;           /* owned, nullable: the session's */
+
+	/* M14 U14.2: where the slots come from instead of the daily roll */
+	LfWeatherSlotFunc  slot_func;
+	gpointer           slot_data;
+	GDestroyNotify     slot_destroy;
 };
 
 enum {
@@ -141,6 +146,7 @@ lf_weather_dispose(GObject *object)
 	self = LF_WEATHER(object);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->random);
+	lf_weather_set_slot_func(self, NULL, NULL, NULL);
 	G_OBJECT_CLASS(lf_weather_parent_class)->dispose(object);
 }
 
@@ -377,10 +383,69 @@ lf_weather_roll_climate_weathers(
 	g_return_if_fail(LF_IS_WEATHER(self));
 	g_return_if_fail(LF_IS_RANDOM(random));
 
-	for (slot = 0; slot < LF_WEATHER_CLIMATE_COUNT; slot++)
-		self->slots[slot] = lf_weather_roll(self, (LfWeatherClimate)slot, season, random);
+	for (slot = 0; slot < LF_WEATHER_CLIMATE_COUNT; slot++) {
+		gint given;
+
+		/* a slot function (the weather fronts) wins over the table */
+		given = self->slot_func != NULL ?
+		        self->slot_func(self, (LfWeatherClimate)slot, season, self->slot_data) : -1;
+		if (given >= 0 && given < LF_WEATHER_TYPE_COUNT)
+			self->slots[slot] = (LfWeatherType)given;
+		else
+			self->slots[slot] = lf_weather_roll(self, (LfWeatherClimate)slot, season, random);
+	}
 	self->initialized = TRUE;
 	self->pending = TRUE;
+}
+
+/* documented in lf-weather.h */
+void
+lf_weather_set_slot_func(
+	LfWeather         *self,
+	LfWeatherSlotFunc  func,
+	gpointer           user_data,
+	GDestroyNotify     destroy
+){
+	GDestroyNotify old_destroy;
+	gpointer old_data;
+
+	g_return_if_fail(LF_IS_WEATHER(self));
+
+	old_destroy = self->slot_destroy;
+	old_data = self->slot_data;
+	self->slot_func = func;
+	self->slot_data = user_data;
+	self->slot_destroy = destroy;
+	if (old_destroy != NULL)
+		old_destroy(old_data);
+}
+
+/* documented in lf-weather.h */
+gboolean
+lf_weather_refresh_slots(
+	LfWeather     *self,
+	LfWorldSeason  season
+){
+	gboolean changed;
+	guint slot;
+
+	g_return_val_if_fail(LF_IS_WEATHER(self), FALSE);
+
+	if (self->slot_func == NULL || !self->initialized)
+		return FALSE;
+	changed = FALSE;
+	for (slot = 0; slot < LF_WEATHER_CLIMATE_COUNT; slot++) {
+		gint given;
+
+		given = self->slot_func(self, (LfWeatherClimate)slot, season, self->slot_data);
+		if (given < 0 || given >= LF_WEATHER_TYPE_COUNT || self->slots[slot] == (LfWeatherType)given)
+			continue;
+		self->slots[slot] = (LfWeatherType)given;
+		changed = TRUE;
+	}
+	if (changed)
+		self->pending = TRUE;
+	return changed;
 }
 
 LfWeatherType

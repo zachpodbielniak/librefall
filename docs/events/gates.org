@@ -1,0 +1,123 @@
+#+title: Oblivion gates
+#+description: Oblivion gates as a timed world event near towns: the scheduler, the portal, the Oblivion plane and its sigil keep, the reward, the raids, the collapse, scaling and the party size, hooks, options, saves and scripts (M13 U13.4)
+#+authors: Zach Podbielniak
+#+categories: librefall events gates m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M13 unit U13.4 ("Oblivion gates as a world event" of the [[file:../roadmap.org][roadmap]]'s milestone 13).  With =gates.enabled= an Oblivion gate opens now and then near a town of the region the player is in.  The herald announces it and the travel map marks its town; south of the town a burning portal stands in the street.  Walking into it leads to an *Oblivion plane*: a dungeon grown from Daggerfall's own dungeon blocks, burning red, held by Daedra, with a *sigil keep* at its far end where the *sigil stone* waits behind its warden.  Taking the stone closes the gate and rewards the player; a gate left open sends Daedra raids on its town until it collapses on its own.  Off in a plain run: Daggerfall's world, as classic has it.
+
+The idea is the Oblivion gates of The Elder Scrolls IV; the design, the code and every word here are our own.  No art is shipped: the portal and the stone are drawn procedurally, the plane is the player's own Daggerfall blocks through a colour grade.
+
+| Piece | Where |
+|-------+-------|
+| the gates, the scheduler, the planes, the raids, the reward | =src/events/lf-gates.h= (=LfGates=, object data of the session, =lf_gates_attach()=; =LfGate= snapshots) |
+| the plane as a dungeon | =src/world/lf-custom-dungeon.h=, =lf_world_enter_custom_dungeon()= ([[file:../world/custom-dungeons.org][world/custom-dungeons.org]]) |
+| the red look | =lf_gates_apply_look()= on the colour grade's lift and gain ([[file:../look/colour.org][look/colour.org]]) |
+| the herald | =LfGates::announce= into the guidance's herald (=lf_ui_guidance_push_herald()=, [[file:../quests/guidance.org][quests/guidance.org]]) |
+| the map mark | the travel map's event marks (=lf_ui_travel_map_window_get_event_mark_count()=) |
+| the portal, the stone | =src/game/lf-game-gates.c= (the game window's 3D pass) |
+| achievements | =gate-closer=, =gate-warden= ([[file:../achievements/00_index.org][achievements/]]) |
+| scripts | =lf.gates.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+
+* The scheduler
+
+Game time (=lf_world_time_to_seconds()=) is cut into *windows* of =gates.interval-hours= (72).  Each window's draw is a hash of the game's seed and the window's number (=lf_gates_schedule_window()=): with =gates.chance= per mille (600) the window opens a gate at an offset in its first nine tenths.  The draw does not depend on what happened before, so the same seed and the same game time give the same gate in every run.
+
+The windows are drawn in order as time passes (every post-update while =gates.enabled=; =lf_gates_update()=).  When a window's opening time has come:
+
+- one gate at a time: while a gate is open, the window is lost;
+- the cooldown: for =gates.cooldown-hours= (48) after a gate closed or collapsed, windows are lost;
+- the region is the player's (its map pixel's region, else the location's), the town one of the region's cities, hamlets and villages chosen by a hash of the seed, the window and the region (=lf_gates_pick_town()=); a region without towns loses the window.
+
+After a long rest or a journey only the last 64 windows are looked at.  =lf_gates_get_next_opening()= foretells the next window's opening (=lf.gates.next_opening()=).  =lf_gates_open_at()= and =lf_gates_open_near_player()= open one now (scripts, the console, tests).
+
+An opened gate: its number (1, 2, ... for the character), its town and region, the time it opened, =closes_at= (=gates.lifetime-hours= later, 168), its first raid (=gates.raid-hours= later, 12; none at 0), the player's level (what it scales to) and its plane's seed.  =gate-opened= fires, then the herald: "An Oblivion gate has opened near <town>".
+
+* The portal
+
+In the street, once the town's map pixel is loaded, the portal stands at the middle of the town's south edge, =LF_GATES_TOWN_DISTANCE= (24 m) out, on the terrain (=lf_gates_get_position()=).  It is drawn as an upright burning oval (=LF_GATES_PORTAL_RADIUS= 1.8 m across, =LF_GATES_PORTAL_HEIGHT= 4.6 m tall) turned to the camera, a pulsing veil of fire inside, two dark pillars, and a tall red column of light (libregnum's =LrgBeacon=) that shows it from the town and the road.
+
+Walking into it (within =LF_GATES_ENTER_RADIUS=, 1.6 m) or the activate key on it (within reach) enters the plane (=lf_gates_enter()=): the player is put a step out of the portal first, so the way back out of the plane is beside it, not in it.
+
+* The Oblivion plane
+
+On the first visit the plane is grown (=lf_gates_generate_plane()=) from the gate's seed:
+
+1. the starting block at (0, 0), then blocks added beside random blocks already laid until there are =gates.plane-blocks= (5), each a random pick of BLOCKS.BSA's plain dungeon blocks ("N", "L", "S"; a BLOCKS.BSA without them gives every block but the borders, so no water or special block is used while plain ones exist);
+2. every empty cell beside one of them becomes a border block, so no corridor opens onto nothing;
+3. the *sigil keep* is the interior block the farthest (in steps) from the start.
+
+=lf_gates_plane_is_connected()= checks a plane can be walked: every interior block is reached from the start through interior blocks, every edge meets a block and every border closes one.  Real dungeon blocks connect at the middle of each edge, which is what makes any such grid walkable.
+
+The plane is entered as a custom dungeon with the tag =plane-<id>= at the town's map pixel (space key ="dungeon:<x>,<y>:plane-<id>"=): the same layout on every visit, its Daedra and their deaths remembered as for any dungeon.  Its enemy markers place the roster of the gate's level (=lf_gates_roster_for_level()=, Daggerfall's daedra mobiles):
+
+| Level | Daedra |
+|-------+--------|
+| 1 .. 4 | imps, now and then a fire atronach |
+| 5 .. 9 | imps, fire and flesh atronachs |
+| 10 .. 15 | the four atronachs, frost and fire Daedra |
+| 16 .. | frost and fire Daedra, Daedroths, Daedra Seducers, iron atronachs |
+
+Daggerfall's atronachs stand at level 16 whatever the player's level, so early planes are mostly imps.
+
+Each Daedra arriving in the plane scales to the gate's level and party (below) and is hostile.
+
+The *sigil stone* stands at the keep block's marker nearest the middle of its markers (on a floor), at chest height; a keep without markers falls back to the marker farthest from the arrival, then the arrival itself, so every plane can be closed.  Its *approach* (=lf_gates_get_sigil_approach()=) is the nearest other marker of the keep on the stone's floor 2.5 .. 12 m away in clear sight of it, else a point 3 or 2 m round it with floor under it and nothing between, else the stone's own spot.  On the first visit its *warden* stands between the two, beside the stone: a Daedroth below level 8, a Daedra Seducer below 14, then a Daedra Lord (=lf_gates_warden_for_level()=), made a champion (shielding, fire aura) named "<kind>, Warden of the Sigil".  The stone is drawn as a floating ember with a slow halo.  When the warden falls the herald says the stone is unguarded.
+
+With =gates.plane-tint= the plane is seen through a red, burning grade: warmer, a deep red in the shadows (lift), red light in the highlights (gain), harsher and a little darker (=lf_gates_apply_look()=).  Nothing changes outside a plane.
+
+* The sigil
+
+The activate key on the stone (or =lf_gates_take_sigil()=, =lf.gates.take_sigil()=) takes it, warden or no warden:
+
+- the reward (=lf_gates_give_reward()=) into the player's inventory: a weapon, an armour piece and a piece of jewellery (one more every 10 levels), rolled as a Daedra Lord's body: =loot-generated= fires on them (kind =corpse=, mobile 31, rank =champion=), so with gear tiers ([[file:../items/tiers.org][items/tiers.org]]) they roll as a boss's and the daedra theme adds its drops, and the best piece is made at least rare; and gold, 150 + 40 a level;
+- the gate closes (=LF_GATE_CLOSE_SIGIL=): the player is back in the street beside where the portal stood, =gate-closed= fires with =reason= =sigil=, the count of closed gates rises (=lf_gates_get_closed_count()=), the cooldown starts, the herald: "The Oblivion gate near <town> is closed".
+
+* Raids and the collapse
+
+Every =gates.raid-hours= an open gate raids its town (=lf_gates_raid()=):
+
+- with the player in the street within =LF_GATES_RAID_RANGE= (400 m) of the portal, =gates.raid-size= (3) Daedra of the roster come out round it, scaled, hostile and after the player; the herald: "Daedra pour out of the Oblivion gate near <town>!";
+- otherwise the town is struck out of sight; the herald: "Daedra from the Oblivion gate raid <town>".  Raids missed while away are counted; one comes when the timer is next seen.
+
+There is no town watch on this branch: the raiders fight the player.  When the gate closes its raiders still about go back through it (they are removed).  Once =closes_at= passes, the gate *collapses* (=LF_GATE_CLOSE_COLLAPSED=): no reward, the cooldown, the herald.
+
+* Scaling and the raid form
+
+Everything in a plane and a raid scales to the gate's level and to =gates.party-size= (1 offline) with =lf_gates_scale()=: 4 % more health a level past the first and 3 % more damage every 2 levels; each player past the first adds 70 % health and 10 % damage.  The online raid form (M19) sets the party size; the hooks carry =party-size=.
+
+* Hooks
+
+| Hook | When | Fields |
+|------+------+--------|
+| =gate-opened= | a gate opened (the scheduler, a script) | =id=, =town=, =region-name=, =region=, =location=, =map-x=, =map-y=, =level=, =party-size=, =closes-at= |
+| =gate-closed= | a gate closed | the above without =closes-at=, plus =reason= (=sigil=, =collapsed=, =script=), =raids=, =slain=, =entered=, =warden-slain= |
+
+The plane's =dungeon-enter= and =dungeon-exit= carry =custom-tag=.  See [[file:../hooks/reference.org][hooks/reference.org]].
+
+* Saving
+
+Section =gates= (version 1; =lf_gates_save_state()=): =primed=, =next-window= (the first window not drawn), =cooldown-until=, =next-id=, =closed=, and the open gate under =open=: its fields (=id=, =region=, =location=, =town=, =region-name=, =map-x=, =map-y=, =opened-at=, =closes-at=, =next-raid=, =raids=, =level=, =seed=, =entered=, =warden-slain=, =slain=, =warden=), its plane once grown (=plane=, a custom dungeon description, with =keep-x= and =keep-z=), the =sigil= and =approach= positions and the =raiders= load ids.  A save made inside a plane comes back inside it (the world rebuilds the custom dungeon, [[file:../world/custom-dungeons.org][world/custom-dungeons.org]]); the warden and the plane's dead are the entity manager's.  A malformed section is refused whole (=LF_ERROR_INVALID_DATA=) and costs the gates, never the character.  A new game forgets every gate.
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =gates.enabled= | =false= | gates open near towns |
+| =gates.interval-hours= | =72= | game hours of one window |
+| =gates.chance= | =600= | per mille of windows that open a gate |
+| =gates.cooldown-hours= | =48= | game hours without a gate after one closed or collapsed |
+| =gates.lifetime-hours= | =168= | game hours before an unclosed gate collapses |
+| =gates.raid-hours= | =12= | game hours between two raids (0: none) |
+| =gates.raid-size= | =3= | Daedra of one raid |
+| =gates.plane-blocks= | =5= | dungeon blocks of a plane, the keep included |
+| =gates.plane-tint= | =true= | the plane's red look |
+| =gates.party-size= | =1= | players the Daedra scale for |
+
+* Tests
+
+=tests/test-gates.c=: the scheduler's draws (determinism, the chance, the offsets, the town), the scaling and the rosters, plane generation over 300 seeds (connected, the keep the farthest, borders), broken layouts refused, the custom dungeon record and its variant; in a session (the fixture's dungeon blocks rewritten with markers) the scheduler opening on time, the same gate for the same seed, one at a time, the cooldown, the option off; the portal, walking in, the space key, only Daedra, the warden at the sigil, the red look, out and back into the same plane; the sigil's reward, gold, hook, count and the achievement; raids near, out of sight and by the timer, raiders sent back; the collapse; the save round trip inside a plane and the refusals; =lf.gates= from Lua.  =tests/window/m13-gates.lua= shoots the portal in the street, the plane's look, the sigil and a world boss.

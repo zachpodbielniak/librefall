@@ -125,6 +125,20 @@ Asking a person where a quest's place or person is (the talk system's =topic-ask
 - abandoned runs are suspended again and runs suspended without being abandoned resume; tracked runs that left the log are untracked; runs in the log that were never noted are noted;
 - the quest world (=lf_qsw_repair()=): foes placed at the player's site that are short of the kills a "killed N" waits for and have no live enemy here are spawned again (the space was rebuilt, a load or a script dropped them); quest items the quest gave the player (a =give pc= or =get item= of them done, no =take= or =give item ... to= since, not dropped) that are neither carried nor lying in this space are given again; quest persons who belong here are put back.
 
+* Other objective sources (M13, U13.2)
+
+The log, the tracker, the marks and the waypoint also serve objectives that are not runs of the quest machine.  An =LfQuestObjectiveSource= (=src/quest/lf-quest-objective-source.h=, a GInterface) added with =lf_quest_guidance_add_source()= hands out uids from =LF_QUEST_OBJECTIVE_SOURCE_UID_BASE= (=1 << 62=, above every machine run) and answers:
+
+| Method | Used for |
+|--------+----------|
+| =owns(uid)= | a run that is still going (the guidance's =run_active()= for the range) |
+| =list_uids()= | the rows of the log (after the machine's) |
+| =get_log_item(uid)= | the row: title, zone, deadline, journal line, objectives with their sites (the guidance fills =tracked=; such runs are never abandoned) |
+| =get_target(uid, objective)= | the =target= step: where the objective's target stands in the active space |
+| =get_map_marks()= | marks shown untracked (a board's offers), besides the tracked runs' |
+
+Its =changed= signal emits =LfQuestGuidance::changed=.  Objectives of a source are worded and sited by the source; the waypoint resolves them like a quest's (=travel= to the site's map pixel, then the =target= step from =get_target()=, else the site's point).  Abandoning one is =LF_ERROR_NOT_ALLOWED=; removing a source (=lf_quest_guidance_remove_source()=) untracks its runs.  The world quests are the first source ([[file:world-quests.org][world-quests.org]]).
+
 * Save section "guidance"
 
 Registered by =lf_quest_guidance_attach()= at version 1 (=LF_SAVE_VERSION_GUIDANCE=, [[file:../save/conversion.org][save/conversion.org]]).  An =a{sv}=:

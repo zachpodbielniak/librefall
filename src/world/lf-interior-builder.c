@@ -36,6 +36,7 @@
 #include "world/lf-scene-geometry-private.h"
 #include "world/lf-lighting-private.h"
 
+#include <math.h>
 #include <string.h>
 
 /* TEXTURE.199 editor flats used by interiors (DFU InteriorMarkerTypes) */
@@ -283,6 +284,83 @@ add_static_doors(
 	                                   NULL, NULL);
 }
 
+/*
+ * add_windows:
+ * M14 (U14.1): every window face of an interior model (the textures
+ * lf_assets_is_exterior_window() names; DaggerfallInterior disables
+ * their glow) is recorded with its centre and face normal in engine
+ * space, for the interior lighting rules' daylight
+ * (lf_lighting_scene_add_window()).
+ */
+static void
+add_windows(
+	LfScene            *scene,
+	LfMesh             *mesh,
+	const LfTransform  *unity_world
+){
+	guint s;
+
+	mesh = lf_mesh_get_original(mesh);
+	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
+		const LfMeshPoint *pts;
+		const guint *faces;
+		guint archive;
+		guint record;
+		guint n_points;
+		guint n_faces;
+		guint first;
+		guint f;
+
+		lf_mesh_get_submesh_texture(mesh, s, &archive, &record);
+		if (!lf_assets_is_exterior_window(archive, record))
+			continue;
+		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
+		faces = lf_mesh_get_submesh_faces(mesh, s, &n_faces);
+		first = 0;
+		for (f = 0; f < n_faces; f++) {
+			gfloat centre[3] = { 0.0f, 0.0f, 0.0f };
+			gfloat tip[3];
+			gfloat world[3];
+			gfloat world_tip[3];
+			gfloat engine_centre[3];
+			gfloat engine_tip[3];
+			gfloat normal[3];
+			gfloat len;
+			guint v;
+			guint k;
+
+			if (faces[f] < 3 || first + faces[f] > n_points) {
+				first += faces[f];
+				continue;
+			}
+			/* the centre and face normal in Unity space, scaled */
+			for (v = 0; v < faces[f]; v++) {
+				centre[0] += pts[first + v].x;
+				centre[1] += -pts[first + v].y;
+				centre[2] += pts[first + v].z;
+			}
+			for (k = 0; k < 3; k++)
+				centre[k] = centre[k] / (gfloat)faces[f] * LF_WORLD_SCALE;
+			tip[0] = centre[0] + pts[first].nx;
+			tip[1] = centre[1] - pts[first].ny;
+			tip[2] = centre[2] + pts[first].nz;
+			lf_transform_apply(unity_world, centre, world);
+			lf_transform_apply(unity_world, tip, world_tip);
+			unity_to_engine(world, engine_centre);
+			unity_to_engine(world_tip, engine_tip);
+			for (k = 0; k < 3; k++)
+				normal[k] = engine_tip[k] - engine_centre[k];
+			len = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+			if (len > 1e-6f) {
+				for (k = 0; k < 3; k++)
+					normal[k] /= len;
+				lf_lighting_scene_add_window(scene, engine_centre, normal);
+			}
+			first += faces[f];
+		}
+	}
+}
+
 /* --- models (AddModels) --- */
 
 static gboolean
@@ -346,6 +424,7 @@ add_models(
 		if (!add_mesh(scene, mesh, obj->model_id_num, &local, error))
 			return FALSE;
 		add_static_doors(scene, block, building, m, mesh, &local);
+		add_windows(scene, mesh, &local);
 	}
 	return TRUE;
 }
