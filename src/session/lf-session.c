@@ -1751,6 +1751,9 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* U12.3: revenants and feuds (save section "revenants" and the
+	 * ledger file of the profile) */
+	lf_revenants_attach(self);
 }
 
 /*

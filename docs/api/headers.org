@@ -705,6 +705,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
+| =foes/lf-revenant.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
+| =foes/lf-revenants.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
+| =ui/windows/revenants/lf-ui-revenants.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
 
 * =src/l10n/=
 

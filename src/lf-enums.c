@@ -137,6 +137,9 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_FORMULA_SPELL_MAGNITUDE, "formula-spell-magnitude"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_PLAYER_RESPAWN, "player-respawn"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_ARROW_LANDED, "arrow-landed"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_REVENANT_CREATED, "revenant-created"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_REVENANT_RETURNED, "revenant-returned"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_REVENANT_ENDED, "revenant-ended"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

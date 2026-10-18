@@ -1057,6 +1057,27 @@ Combat feel: the respawn, arrows, hits and hands, the wallet, the healing supply
 | =give_supply(kind, count)= | ="bandage"= or ="repair-kit"=, a number | =true= when the stack reached the inventory | raises for another kind |
 | =ready_spell(spell)= | a spellbook name or ="#N"= | =true= when it is the ready spell (not cast; the attack key casts it) | raises for an unknown spell; =false= without the spell points |
 | =give_weapon(template)= | a FALL.EXE weapon template (113 dagger .. 131 arrow) | the new weapon's uid | into the inventory; raises for another template |
+** lf.revenants (=src/scripting/lf-script-api-revenants.c=, M12 U12.3; [[file:../entity/revenants.org][entity/revenants.org]])
+
+The feud ledger.  Revenants are named by their ledger id (a number), foes by load id (as =lf.entity=); an unknown id raises.  Nicks: deeds =slew=, =fled=; states =biding=, =out=, =yielded=, =ended=; fates (=LfRevenantEnd=) =none=, =slain=, =spared=, =lair-cleared=, =died=, =forgotten=; mercy =ally=, =nemesis=.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()= | none | =foes.revenants= | |
+| =count([living])= | truthy for living feuds only | records of the ledger | |
+| =ids()= | none | ids, comma separated (="3,1"=): the living first, strongest first, then the ended, newest first | =lf_revenants_list()= |
+| =of(id)= | load id | the revenant the foe stands as, =nil= | |
+| =badge(id)= | load id | the target frame's badge (="Revenant II: Elite Orc"=; a special foe's own, =nil= for a plain foe) | =lf_revenants_describe()= |
+| =get(id, field)= | revenant id, =name=, =given=, =kind=, =grade=, =level=, =rank=, =state=, =deed=, =fate=, =kills=, =escapes=, =returns=, =due=, =lair=, =trophy= or =load-id= | the field (=due=: game seconds until due, 0 when due; =lair=, =trophy=, =load-id=: =nil= when unset) | raises for an unknown field |
+| =record(id [, deed])= | load id, =slew= (default) or =fled= | the revenant's id | =lf_revenants_record()=: =revenant-created=; raises for the watch, a summon or a foe under =foes.min-level= |
+| =stand(id [, distance])= | revenant id, metres ahead of the player (4) | the load id of its foe | =lf_revenants_stand()=: =revenant-returned=; raises when it stands already |
+| =release(id)= | a standing revenant's id | =true=: its foe leaves the world and it bides | =lf_revenants_release()=; raises when it does not stand |
+| =flee(id)= | load id | =true= when the foe began to run | =lf_revenants_flee()= |
+| =band(id)= | revenant id | its followers alive in the active space | |
+| =taunt(id)= | revenant id | what it says as it returns | =lf_revenant_make_taunt()= |
+| =kill(id)= | a kneeling revenant's id | the trophy's name | =lf_revenants_kill()=: =revenant-ended=; raises unless it kneels here |
+| =spare(id)= | a kneeling revenant's id | =ally= or =nemesis= | =lf_revenants_spare()=; raises unless it kneels here |
+| =claim_lair(id, map_x, map_y, name)= | revenant id, a dungeon's map pixel and name | =true= | =lf_revenants_claim_lair()=: pinned on the travel map |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 

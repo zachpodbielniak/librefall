@@ -266,6 +266,11 @@ enum {
 	PROP_FOES_PLAIN_LOOT_CAP,
 	PROP_FOES_MEANER_MONSTERS,
 	PROP_FOES_MEANER_SIZES,
+	PROP_FOES_REVENANTS,
+	PROP_FOES_REVENANT_RETURN_CHANCE,
+	PROP_FOES_REVENANT_FLEE_CHANCE,
+	PROP_FOES_REVENANT_LAIRS,
+	PROP_FOES_REVENANT_BANDS,
 
 	/* progression: (M11, U11.4) */
 	PROP_PROGRESSION_SOFTCAP,
@@ -2886,6 +2891,58 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:foes-revenants:
+	 *
+	 * Revenants and feuds.
+	 */
+	properties[PROP_FOES_REVENANTS] = g_param_spec_boolean("foes-revenants", NULL,
+		"Revenants: a foe that kills the player, or escapes at low health, is remembered by the character "
+		"(across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other "
+		"dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; "
+		"false: Daggerfall's foes)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-return-chance:
+	 *
+	 * Per mille of fresh spawns a due revenant joins.
+	 */
+	properties[PROP_FOES_REVENANT_RETURN_CHANCE] = g_param_spec_int("foes-revenant-return-chance", NULL,
+		"Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant "
+		"joins; in its own lair it always stands (M12)",
+		0, 1000, 250, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-flee-chance:
+	 *
+	 * Per mille of eligible foes that flee at low health.
+	 */
+	properties[PROP_FOES_REVENANT_FLEE_CHANCE] = g_param_spec_int("foes-revenant-flee-chance", NULL,
+		"Per mille of eligible foes that break and run when the player's blows bring them under a fifth "
+		"of their health (a revenant three times as often); one that gets away becomes a revenant (M12)",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-lairs:
+	 *
+	 * Revenants claim lairs.
+	 */
+	properties[PROP_FOES_REVENANT_LAIRS] = g_param_spec_boolean("foes-revenant-lairs", NULL,
+		"A revenant of the second grade and up claims a dungeon near where it was made as its lair, "
+		"marked on the travel map; beating it there ends the feud (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-bands:
+	 *
+	 * Revenants gather followers.
+	 */
+	properties[PROP_FOES_REVENANT_BANDS] = g_param_spec_boolean("foes-revenant-bands", NULL,
+		"A returning revenant brings a band of its own kind, one follower a grade past the first, "
+		"three at most (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:progression-softcap:
 	 *
 	 * Skills past 100.
@@ -3211,7 +3268,6 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_AI_PROP_COVER] = g_param_spec_boolean("ai-prop-cover", NULL,
 		"Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)",
 		FALSE, RW_FLAGS);
-
 
 	/**
 	 * LfConfig:saves-dir:

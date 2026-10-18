@@ -1657,7 +1657,9 @@ lf_ui_windows_install(
 	    /* M10 (U10.3): the merchant yard and the holdings windows */
 	    !lf_ui_steeds_install(ui, session, &local) ||
 	    /* M11 (U11.1): the pickup banner (the codex is built on first open) */
-	    !lf_ui_gear_install(ui, session, &local)) {
+	    !lf_ui_gear_install(ui, session, &local) ||
+	    /* M12 (U12.3): the revenants' words and the kill-or-spare choice */
+	    !lf_ui_revenants_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 

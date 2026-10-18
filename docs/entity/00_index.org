@@ -19,6 +19,7 @@
 - [[file:player-body.org][player-body.org]]: =LfPlayerBody=, the third-person body as an eight-direction walking townsperson (M7 parity)
 - [[file:mastery.org][mastery.org]]: =LfMastery=, =LfLevelingMode=, =LfSpecialisation=, =LfArcanePerk=, =LfMasterPerkKind=: skills past 100 (the softcap), master perks, the classic or remastered leveling, arcane specialisations, signature spells (M11 U11.4)
 - [[file:foes.org][foes.org]]: =LfFoes=, =LfFoeRank=, =LfFoeAffix=: elite and champion foes, the naming rule, the champions' powers, the plain-foe loot cap, Meaner Monsters (M11 U11.2)
+- [[file:revenants.org][revenants.org]]: =LfRevenants=, =LfRevenant=: revenants and feuds: foes that kill the player or escape return stronger, renamed and taunting; the spawn injection rules, kill or spare, trophies, lairs, bands, the feud ledger and its file (M12 U12.3)
 
 * Layers
 

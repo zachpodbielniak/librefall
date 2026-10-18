@@ -527,6 +527,10 @@
 #include "combat/lf-poise.h"
 #include "combat/lf-weapon-technique.h"
 #include "physics/lf-prop-cover.h"
+/* M12 (U12.3): revenants and feuds */
+#include "foes/lf-revenant.h"
+#include "foes/lf-revenants.h"
+#include "ui/windows/revenants/lf-ui-revenants.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

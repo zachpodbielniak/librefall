@@ -217,6 +217,14 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_REVENANT_CREATED: a foe that killed the player or escaped
+ *   became a revenant, or a revenant did so again (broadcast; M12 U12.3,
+ *   docs/entity/revenants.org)
+ * @LF_HOOK_REVENANT_RETURNED: a revenant stood again in the world, with
+ *   its band (broadcast; M12 U12.3)
+ * @LF_HOOK_REVENANT_ENDED: a feud ended: the revenant was killed, spared
+ *   as an ally, beaten in its lair, slain by another or forgotten
+ *   (broadcast; M12 U12.3)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +399,10 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M12 (U12.3): revenants and feuds */
+	LF_HOOK_REVENANT_CREATED,
+	LF_HOOK_REVENANT_RETURNED,
+	LF_HOOK_REVENANT_ENDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
