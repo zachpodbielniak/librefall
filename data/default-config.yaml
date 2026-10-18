@@ -38,6 +38,16 @@ video:
   dungeon-textures: classic
   # Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) [0.25 .. 1]
   render-scale: 1
+  # Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky
+  sky-bodies: false
+  # Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow)
+  sky-procedural: false
+  # Draw a drifting, layered cloud deck whose cover follows the weather
+  sky-clouds: false
+  # The clouds' shadows drift over the ground by day (with video.sky-clouds)
+  sky-cloud-shadows: false
+  # While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time
+  sky-time-lapse: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -474,6 +484,22 @@ morrowind:
   path: null
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
+
+weather:
+  # Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them
+  fronts: false
+  # Storm clouds and their lightning on the horizon where a storm is near (with weather.fronts)
+  distant-storms: false
+  # Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound
+  thunder-delay: false
+  # Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts)
+  rain-curtains: false
+  # Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it
+  wind: false
+  # Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground)
+  snow-cover: false
+  # Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter
+  seasonal-flats: false
 
 # Input bindings: action: key or [keys]
 input:

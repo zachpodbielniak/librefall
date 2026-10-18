@@ -488,6 +488,62 @@ lf_scene_set_flat_position(
 		set_prop_translation(self, flat->prop, position);
 }
 
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_flat_sway(
+	LfScene *self,
+	guint    index,
+	gfloat   weight
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	lrg_billboard_batch_set_sway(self->billboards, g_array_index(self->flats, Flat, index).billboard,
+	                             weight);
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_flat_tint(
+	LfScene      *self,
+	guint         index,
+	const guint8 *rgba
+){
+	GrlColor tint;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	if (rgba == NULL) {
+		lrg_billboard_batch_set_tint(self->billboards,
+		                             g_array_index(self->flats, Flat, index).billboard, NULL);
+		return;
+	}
+	tint.r = rgba[0];
+	tint.g = rgba[1];
+	tint.b = rgba[2];
+	tint.a = rgba[3];
+	lrg_billboard_batch_set_tint(self->billboards, g_array_index(self->flats, Flat, index).billboard,
+	                             &tint);
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_wind(
+	LfScene *self,
+	gfloat   direction_x,
+	gfloat   direction_z,
+	gfloat   lean,
+	gfloat   gust,
+	gfloat   frequency,
+	gdouble  time
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+
+	lrg_billboard_batch_set_wind(self->billboards, direction_x, direction_z, lean, gust, frequency);
+	lrg_billboard_batch_set_wind_time(self->billboards, time);
+}
+
 void
 lf_scene_set_flat_visible(
 	LfScene  *self,

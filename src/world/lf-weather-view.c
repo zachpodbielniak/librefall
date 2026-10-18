@@ -58,7 +58,15 @@ struct _LfWeatherView {
 	guint               shown;       /* particles drawn this frame */
 	GRand              *rand;        /* presentation only */
 	gfloat              time;
+	gboolean            thunder_delay;  /* M14: bolts, thunder by distance */
 };
+
+enum {
+	SIGNAL_THUNDER,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(LfWeatherView, lf_weather_view, G_TYPE_OBJECT)
 
@@ -78,6 +86,23 @@ static void
 lf_weather_view_class_init(LfWeatherViewClass *klass)
 {
 	G_OBJECT_CLASS(klass)->finalize = lf_weather_view_finalize;
+
+	/* LfWeatherView::thunder (documented in lf-weather-view.h) */
+	signals[SIGNAL_THUNDER] = g_signal_new("thunder", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
+	                                       0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
+}
+
+/* the storm's thunder, heard after its bolt's distance (M14) */
+static void
+on_lightning_thunder(
+	LrgLightning *lightning,
+	gpointer      user_data
+){
+	LfWeatherView *self;
+
+	self = LF_WEATHER_VIEW(user_data);
+	if (self->thunder_delay)
+		g_signal_emit(self, signals[SIGNAL_THUNDER], 0, lrg_lightning_get_thunder_distance(lightning));
 }
 
 /* registers @effect under a new weather @id (the weather keeps it) */
@@ -135,6 +160,7 @@ lf_weather_view_init(LfWeatherView *self)
 	lrg_weather_effect_set_target_intensity(LRG_WEATHER_EFFECT(self->lightning), 1.0f);
 	lrg_weather_add_effect(weather, LRG_WEATHER_EFFECT(self->lightning));
 	g_object_unref(self->lightning);
+	g_signal_connect(self->lightning, "thunder", G_CALLBACK(on_lightning_thunder), self);
 
 	/* snow: slow white flakes */
 	weather = add_weather(self, "snow", "Snow");
@@ -352,4 +378,39 @@ lf_weather_view_get_manager(LfWeatherView *self)
 	g_return_val_if_fail(LF_IS_WEATHER_VIEW(self), NULL);
 
 	return G_OBJECT(self->manager);
+}
+
+/* documented in lf-weather-view.h */
+void
+lf_weather_view_set_thunder_delay(
+	LfWeatherView *self,
+	gboolean       enabled
+){
+	g_return_if_fail(LF_IS_WEATHER_VIEW(self));
+
+	enabled = enabled ? TRUE : FALSE;
+	if (self->thunder_delay == enabled)
+		return;
+	self->thunder_delay = enabled;
+	/* bolts 150 to 450 m away: their thunder follows in 0.4 to 1.3 s */
+	lrg_lightning_set_bolts_enabled(self->lightning, enabled);
+	lrg_lightning_set_thunder_from_distance(self->lightning, enabled);
+	lrg_lightning_set_bolt_shape(self->lightning, enabled ? 300.0f : 120.0f, enabled ? 160.0f : 80.0f,
+	                             enabled ? 1.6f : 0.8f);
+}
+
+/* documented in lf-weather-view.h */
+gboolean
+lf_weather_view_get_thunder_delay(LfWeatherView *self)
+{
+	g_return_val_if_fail(LF_IS_WEATHER_VIEW(self), FALSE);
+	return self->thunder_delay;
+}
+
+/* documented in lf-weather-view.h */
+LrgLightning *
+lf_weather_view_get_lightning(LfWeatherView *self)
+{
+	g_return_val_if_fail(LF_IS_WEATHER_VIEW(self), NULL);
+	return self->lightning;
 }

@@ -331,6 +331,59 @@ lf_weather_roll_climate_weathers(
 );
 
 /**
+ * LfWeatherSlotFunc:
+ * @weather: the #LfWeather
+ * @slot: the climate weather slot to fill
+ * @season: the season
+ * @user_data: (closure): the data given to lf_weather_set_slot_func()
+ *
+ * Where a slot's weather comes from instead of the daily roll (M14: the
+ * weather fronts of #LfAtmosphere).
+ *
+ * Returns: an #LfWeatherType, or -1 to roll the slot from the table
+ */
+typedef gint (*LfWeatherSlotFunc)(LfWeather     *weather,
+                                  LfWeatherClimate slot,
+                                  LfWorldSeason  season,
+                                  gpointer       user_data);
+
+/**
+ * lf_weather_set_slot_func:
+ * @self: an #LfWeather
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): the
+ *   slot source, %NULL for the table's daily roll
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data when replaced or disposed
+ *
+ * With a slot function every roll (lf_weather_roll_climate_weathers())
+ * asks it first; slots it answers -1 for are rolled as before.
+ */
+void
+lf_weather_set_slot_func(
+	LfWeather         *self,
+	LfWeatherSlotFunc  func,
+	gpointer           user_data,
+	GDestroyNotify     destroy
+);
+
+/**
+ * lf_weather_refresh_slots:
+ * @self: an #LfWeather
+ * @season: the season
+ *
+ * Asks the slot function again (the fronts moved); changed slots are
+ * applied at the next lf_weather_update() outside, as a roll is.
+ * Nothing happens without a slot function or before the first roll.
+ *
+ * Returns: %TRUE when a slot changed
+ */
+gboolean
+lf_weather_refresh_slots(
+	LfWeather     *self,
+	LfWorldSeason  season
+);
+
+/**
  * lf_weather_get_climate_weather:
  * @self: an #LfWeather
  * @slot: a slot

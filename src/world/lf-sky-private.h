@@ -219,6 +219,47 @@ lf_overworld_set_sky_weather(
 	gint         weather_style
 );
 
+/*
+ * lf_overworld_set_sky_view:
+ * @self: an #LfOverworld
+ * @view: (nullable): the enhanced sky (M14 U14.2), %NULL for none
+ *
+ * The overworld draws @view's bodies, horizon and clouds after its sky
+ * dome, its ground overlay after the terrain, uses its procedural sky
+ * when `video.sky-procedural` is on and gives the pixel scenes its wind.
+ * The overworld keeps a reference.
+ */
+void
+lf_overworld_set_sky_view(
+	LfOverworld *self,
+	LfSkyView   *view
+);
+
+/*
+ * lf_overworld_set_snow_ground:
+ * @self: an #LfOverworld
+ * @snow_ground: %TRUE with `weather.snow-cover`: the ground keeps its
+ *   snow-free tiles in winter (the lying snow whitens it instead);
+ *   pixels loaded afterwards follow it
+ */
+void
+lf_overworld_set_snow_ground(
+	LfOverworld *self,
+	gboolean     snow_ground
+);
+
+/*
+ * lf_overworld_set_seasonal_flats:
+ * @self: an #LfOverworld
+ * @seasonal: %TRUE with `weather.seasonal-flats`: nature flats loaded
+ *   afterwards take lf_sky_view_seasonal_tint()
+ */
+void
+lf_overworld_set_seasonal_flats(
+	LfOverworld *self,
+	gboolean     seasonal
+);
+
 G_END_DECLS
 
 #endif /* LF_SKY_PRIVATE_H */

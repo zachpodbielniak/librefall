@@ -1,0 +1,51 @@
+#+title: M14 contract: look, sound and VR
+#+description: Units, ordering, shared rules and save conversion of milestone 14 (v0.8.0): lighting, sky and weather, world, the Morrowind layer, UI, audio, VR, accessibility
+#+authors: Zach Podbielniak
+#+categories: librefall design m14
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M14 ends at =v0.8.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 14: look, sound and VR") when every item of the roadmap's M14 list is reachable in the game, documented and covered by tests.  Mostly libregnum renderer, audio and VR work, upstream first.
+
+* How M14 runs
+
+As M10 ([[file:m10-contract.org][m10-contract.org]], "How M10 runs"): the units run in parallel worktrees (=trees/m14-*=, one branch each, libregnum work in =trees/m14-*-lrg= on the same branch name); each unit edits the shared files it needs itself, appending at the ends of lists; no unit bumps =config.mk=; the integration merges in the order below, moves the libregnum submodule pointer, bumps =VERSION_MINOR= and tags.  Every new part is behind an option whose default keeps the classic look and sound.
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): new sections start at version 1; a changed layout raises its section's version with a conversion step and an old-layout fixture.
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U14.1 | Lighting: 3D shadow maps and spell shadows, the volumetric air pass, clustered lights, interior lighting rules, full colour grading on the M8 presets |
+| U14.2 | Sky and weather: the enhanced sky (sun and moon discs, stars), weather by preset skies, volumetric clouds and cloud shadows, weather fronts and a regional weather map, distant storms, lightning bolts and delayed thunder, rain curtains, the rest time-lapse, daily wind with flora sway, snow that builds and takes tracks, seasonal nature flats |
+| U14.3 | World: the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees (our own meshes) |
+| U14.4 | The Morrowind layer (opt-in): first-person arms, hands and weapons, a skinned third-person body, armour and clothing mapped from Daggerfall items, weapon sheathing, spell effects, climbing and parkour animations |
+| U14.5 | UI: the Plus skin with a live skin switch, weapon glow, blood decals, first-person shield and weapon widgets, handheld torches |
+| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience, looping sound beds and a wind bed, MIDI out |
+| U14.7 | VR on libregnum's =src/vr/=: =--vr= / =video.vr=, head tracking, motion controllers, the world-space UI, comfort options |
+| U14.8 | Accessibility: reduced motion, colour-blind and high-contrast palettes, retro extras |
+| U14.9 | Integration: merge U14.1 .. U14.8, every target, =v0.8.0= |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** U14.2 sky and weather
+
+Branch =feat/m14-sky= (worktree =trees/m14-sky=), libregnum branch =feat/m14-sky= (worktree =trees/m14-sky-lrg=, commits =ae908f5= and =ca1879f=).  This file was written on the branch as a copy of the contract (U14.1 creates the shared one on =feat/m14-lighting=) with only this section; the integration reconciles them.  Design page: [[file:../world/enhanced-sky.org][world/enhanced-sky.org]].
+
+- *libregnum (upstream)*: =LrgCelestial= (=src/weather/lrg-celestial.h=: moon phases, the lit span of a moon disc, orbit directions, the moon's orbit angle, the night factor, a deterministic star field, sky rotation, =LRG_SPEED_OF_SOUND= and =lrg_celestial_thunder_delay()=); =LrgSkyBodies= (=src/graphics/lrg-sky-bodies.h=: sun disc, up to four phased moons, stars); =LrgCloudLayer= (=src/weather/lrg-cloud-layer.h=: the layered cloud deck, CPU and GLSL noise in =lrg-cloud-layer-private.h=, =sample_density()=, =sample_shadow()=, =bake_shadow_image()= for a shadow pass); =LrgWeatherField= (=src/weather/lrg-weather-field.h=: advection, relaxation, seeded fronts, fixed steps, save state); =LrgSnowCover= (=src/weather/lrg-snow-cover.h=); =LrgGroundOverlay= (=src/weather/lrg-ground-overlay.h=: snow, tracks and cloud shadows as a second terrain pass); =LrgLightning= gains =thunder-from-distance=, =strike_at()=, =get_strike_distance()=, =get_thunder_distance()=, =get_pending_thunder_count()=; =LrgBillboardBatch= gains =set_sway()=, =get_sway()=, =set_wind()=, =set_wind_time()= (both draw paths and =get_corners()=).  Tests: =tests/test-sky-weather.c= (15) and three GPU readbacks in =tests/test-weather-render.c= (clouds, moon phase, ground overlay); docs =docs/modules/weather/index.org=, =docs/modules/graphics/sky-bodies.org=, =docs/modules/graphics/billboard-batch.org=.
+- *Types*: =LfAtmosphere= (=src/world/lf-atmosphere.h=, final: the weather field over the bay, the daily wind, the weather per place, sightings, the snow, the weather map image; attached to the session with =lf_atmosphere_attach()= from =lf-session.c=); =LfSkyView= (=src/world/lf-sky-view.h=, final: bodies, presets (=LfSkyPreset=), clouds, horizon storms and curtains, the ground overlay, the wind, seasonal tints, the time-lapse); the game's glue =src/game/lf-game-sky.c= (=lf_game_present_sky()=, =lf_game_shutdown_sky()=, =lf_game_get_sky_view()=).
+- *Changed APIs*: =LfWeather= gains =LfWeatherSlotFunc=, =lf_weather_set_slot_func()=, =lf_weather_refresh_slots()=; =LfWeatherView= gains =lf_weather_view_set_thunder_delay()=, =get_thunder_delay()=, =get_lightning()= and the =thunder= signal; =LfRest= gains =lf_rest_get_hour_progress()=; =LfMapModel= gains =lf_map_model_set_weather()= / =get_weather()= and =lf_map_ink_paint_weather()= paints the fronts on the world and region tabs; private: =lf_overworld_set_sky_view()=, =lf_overworld_set_snow_ground()=, =lf_overworld_set_seasonal_flats()= (=lf-sky-private.h=), =lf_scene_set_flat_sway()=, =lf_scene_set_flat_tint()=, =lf_scene_set_wind()= (=lf-scene-private.h=).  =LfAmbience= skips its random storm claps while =weather.thunder-delay= is on.
+- *Options* (all default off): =video.sky-bodies=, =video.sky-procedural=, =video.sky-clouds=, =video.sky-cloud-shadows=, =video.sky-time-lapse=, and the new =weather= section: =weather.fronts=, =weather.distant-storms=, =weather.thunder-delay=, =weather.rain-curtains=, =weather.wind=, =weather.snow-cover=, =weather.seasonal-flats= (=make regen= run).
+- *Hooks, actions, CLI flags*: none.
+- *Saved sections*: =atmosphere= version 1 (new; registered in =lf-save-migrations.c=).
+- *Script functions*: =lf.weather.fronts_at=, =set_front=, =wind=, =snow_level=, =set_snow_level=, =tracks=, =sky_sightings=, =sky_strike=, =sky_stars=, =sky_moon= (in =lf-script-api-weather.c=; no new module).
+- *Tests*: =tests/test-sky-weather.c= (13: the weather mapping, winds, the fronts per place and time and their determinism, sightings and the weather map image, snow by season and climate, the save state and its failures, the slot function, moon phases against the calendar, presets, seasonal tints, the option mapping, a headless session with everything on and one with everything off); =tests/window/m14-sky.lua= (7 shots, reviewed: day sun, painted sky with bodies, night moons and stars, clouds, a storm with lightning on the horizon, footprints in snow, the weather map).
+- *Left / known limits*: the seasonal flats are tints (and the classic winter archive), not new art: none may be shipped, and replacement packs remain the way to new seasonal textures; the clouds are layered slices, not a raymarched volume; cloud shadows reach terrain only (the overlay pass), not buildings or flats, until a shadow pass projects =lrg_cloud_layer_bake_shadow_image()= (U14.1); the snow overlay lies on terrain, not on roofs or models; =weather.snow-cover= and =weather.seasonal-flats= apply to map pixels loaded after the change; distant thunder plays DAGGER.SND's clips (no positional audio); the overhead storm's bolts are the libregnum lightning's (fixed 150-450 m).

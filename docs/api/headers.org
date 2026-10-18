@@ -677,6 +677,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =world/lf-terrain-tiles.h= | [[file:../world/terrain.org][world/terrain.org]] |
 | =world/lf-transform.h= | [[file:../world/locations.org][world/locations.org]] |
 | =world/lf-weather.h= | [[file:../world/weather.org][world/weather.org]] |
+| =world/lf-atmosphere.h= | [[file:../world/enhanced-sky.org][world/enhanced-sky.org]] |
+| =world/lf-sky-view.h= | [[file:../world/enhanced-sky.org][world/enhanced-sky.org]] |
 | =world/lf-weather-view.h= | [[file:../world/weather.org][world/weather.org]] |
 | =world/lf-world.h= | [[file:../world/spaces.org][world/spaces.org]] |
 | =world/lf-world-nature.h= | [[file:../world/terrain.org][world/terrain.org]] |

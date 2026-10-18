@@ -518,6 +518,10 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M14 (U14.2): the enhanced sky and weather */
+#include "world/lf-atmosphere.h"
+#include "world/lf-sky-view.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

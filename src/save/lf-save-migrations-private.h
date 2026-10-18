@@ -76,6 +76,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_MAP_PINS       (1)   /* explore/lf-map-pins.c (U8.8) */
 #define LF_SAVE_VERSION_JOURNEY        (1)   /* travel/lf-journey.c (U10.2) */
 #define LF_SAVE_VERSION_STEEDS         (1)   /* steeds/lf-steeds.c (U10.3) */
+#define LF_SAVE_VERSION_ATMOSPHERE     (1)   /* world/lf-atmosphere.c (U14.2) */
 
 /*
  * lf_save_migrations_builtin_version:

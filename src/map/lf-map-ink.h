@@ -19,6 +19,7 @@
 #include "map/lf-map-canvas.h"
 #include "map/lf-map-floors.h"
 #include "map/lf-map-model.h"
+#include "world/lf-atmosphere.h"
 #include "map/lf-map-transform.h"
 #include "travel/lf-roads.h"
 
@@ -323,6 +324,32 @@ lf_map_ink_paint_roads(
 	LfMapCanvas          *canvas,
 	const LfMapTransform *transform,
 	LfRoadNetwork        *roads
+);
+
+/**
+ * lf_map_ink_paint_weather:
+ * @canvas: the sheet
+ * @transform: the tab's map-pixel-to-sheet transform
+ * @atmosphere: the weather fronts (M14 U14.2)
+ * @season: the season
+ * @day: the game day
+ *
+ * The weather map over the land: every sheet pixel samples the field
+ * at its map pixel (lf_atmosphere_weather_from()) and blends a white
+ * haze for cloud, blue for rain, violet for storms and pale cyan for
+ * snow, clear sky untouched.  The world and region tabs of
+ * lf_map_ink_paint_sheet() call it when their model has fronts
+ * (lf_map_model_set_weather()).
+ *
+ * Returns: the sheet pixels painted
+ */
+guint
+lf_map_ink_paint_weather(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	LfAtmosphere         *atmosphere,
+	LfWorldSeason         season,
+	gint64                day
 );
 
 /**

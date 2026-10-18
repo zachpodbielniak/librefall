@@ -218,3 +218,15 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =video.sky-bodies= | boolean | =false= |  | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky |
+| =video.sky-procedural= | boolean | =false= |  | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) |
+| =video.sky-clouds= | boolean | =false= |  | Draw a drifting, layered cloud deck whose cover follows the weather |
+| =video.sky-cloud-shadows= | boolean | =false= |  | The clouds' shadows drift over the ground by day (with video.sky-clouds) |
+| =video.sky-time-lapse= | boolean | =false= |  | While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time |
+| =weather.fronts= | boolean | =false= |  | Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them |
+| =weather.distant-storms= | boolean | =false= |  | Storm clouds and their lightning on the horizon where a storm is near (with weather.fronts) |
+| =weather.thunder-delay= | boolean | =false= |  | Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound |
+| =weather.rain-curtains= | boolean | =false= |  | Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts) |
+| =weather.wind= | boolean | =false= |  | Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it |
+| =weather.snow-cover= | boolean | =false= |  | Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
+| =weather.seasonal-flats= | boolean | =false= |  | Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter |

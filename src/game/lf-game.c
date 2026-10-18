@@ -501,6 +501,8 @@ present_lanes(
 		                     lf_world_get_space(lf_session_get_world(game->session)));
 		lf_weather_view_update(game->weather_view, (gfloat)delta);
 	}
+	/* M14 (U14.2): the enhanced sky follows the session */
+	lf_game_present_sky(game, delta);
 	/* while a window holds the simulation, vitals do not change: one poll */
 	if (game->ui_events != NULL && game->paused)
 		lf_ui_event_bridge_poll(game->ui_events);
@@ -533,6 +535,7 @@ shutdown_lanes(LfGame *game)
 	g_clear_object(&game->addons);
 	g_clear_object(&game->ui_events);
 	release_automap_views(game);
+	lf_game_shutdown_sky(game);
 	if (game->session != NULL && lf_session_get_npcs(game->session) != NULL)
 		lf_npc_manager_release_gpu(lf_session_get_npcs(game->session));
 	g_clear_object(&game->weather_view);

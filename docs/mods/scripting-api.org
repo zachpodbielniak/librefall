@@ -510,6 +510,20 @@ The session's road network (built, or read from the cache, on first use).
 
 The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(climate, nick)=, =climate()=, =raining()=, =storming()=, =snowing()=, =overcast()=, =sky_index()=, =fog_density()=, =sunlight()=.  See [[file:../world/weather.org][world/weather.org]].
 
+M14 (U14.2, [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]):
+
+| Function | Returns |
+|----------+---------|
+| =fronts_at(x, y)= | the fronts' weather nick at map pixel (x, y) (woodlands, the current season) |
+| =set_front(x, y, moisture, storm)= | nothing; forces the field cell over map pixel (x, y) (0 .. 1 each; a pixel off the map raises) |
+| =wind()= | today's wind speed, metres per second |
+| =snow_level()=, =set_snow_level(level)= | the lying snow, 0 .. 1 |
+| =tracks()= | footprints kept in the snow |
+| =sky_sightings()= | windowed: distant showers and storms in view |
+| =sky_strike()= | windowed: a strike in the nearest distant storm; false without one |
+| =sky_stars()= | windowed: stars above the horizon now (0 by day) |
+| =sky_moon(masser)= | Masser's (true) or Secunda's (false) phase, 0 new .. 0.5 full |
+
 ** lf.automap (=src/scripting/lf-script-api-automap.c=, M8 automap lane, written by the M6 contract)
 
 | Function | Returns |

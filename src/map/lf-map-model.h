@@ -22,6 +22,7 @@
 #include "automap/lf-automap.h"
 #include "automap/lf-exterior-automap.h"
 #include "map/lf-map-transform.h"
+#include "world/lf-atmosphere.h"
 #include "map/lf-map-floors.h"
 
 G_BEGIN_DECLS
@@ -774,6 +775,42 @@ lf_map_model_set_roads(
  */
 LfRoadNetwork *
 lf_map_model_get_roads(LfMapModel *self);
+
+/**
+ * lf_map_model_set_weather:
+ * @self: an #LfMapModel
+ * @atmosphere: (nullable): the weather fronts (M14 U14.2), %NULL for none
+ * @season: the season the map reads them in
+ * @day: the game day (its wind)
+ *
+ * The world and region tabs paint the fronts over the land
+ * (lf_map_ink_paint_weather()).  lf_map_model_refresh() takes the
+ * session's while `weather.fronts` is on.  Emits #LfMapModel::changed
+ * when the atmosphere or its field changed (the field steps every game
+ * hour).
+ */
+void
+lf_map_model_set_weather(
+	LfMapModel    *self,
+	LfAtmosphere  *atmosphere,
+	LfWorldSeason  season,
+	gint64         day
+);
+
+/**
+ * lf_map_model_get_weather:
+ * @self: an #LfMapModel
+ * @out_season: (out) (optional): the season it was set with
+ * @out_day: (out) (optional): the day it was set with
+ *
+ * Returns: (transfer none) (nullable): the fronts the world tabs paint
+ */
+LfAtmosphere *
+lf_map_model_get_weather(
+	LfMapModel    *self,
+	LfWorldSeason *out_season,
+	gint64        *out_day
+);
 
 /**
  * lf_map_model_region_at:

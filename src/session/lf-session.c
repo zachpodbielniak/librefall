@@ -1739,6 +1739,9 @@ create_m7(LfSession *self)
 	/* M10 (U10.3): owned horses and wagons (save section "steeds"),
 	 * the caravan's interior, the merchant yards (steeds.*) */
 	lf_steeds_attach(self);
+	/* M14 (U14.2): weather fronts, the daily wind, lying snow (save
+	 * section "atmosphere"; weather.*) */
+	lf_atmosphere_attach(self);
 }
 
 /*

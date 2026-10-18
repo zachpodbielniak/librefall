@@ -995,6 +995,75 @@ lf_map_ink_paint_roads(
 	return drawn;
 }
 
+/*
+ * The weather (M14 U14.2): the inverse transform takes each sheet pixel
+ * back to a map pixel; the colours are lf_atmosphere_paint_weather()'s.
+ */
+guint
+lf_map_ink_paint_weather(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	LfAtmosphere         *atmosphere,
+	LfWorldSeason         season,
+	gint64                day
+){
+	LfMapTransform inverse;
+	gfloat wind;
+	guint painted;
+	guint w;
+	guint h;
+	guint x;
+	guint y;
+
+	g_return_val_if_fail(LF_IS_MAP_CANVAS(canvas), 0);
+	g_return_val_if_fail(transform != NULL, 0);
+	g_return_val_if_fail(LF_IS_ATMOSPHERE(atmosphere), 0);
+
+	if (!lf_map_transform_invert(transform, &inverse))
+		return 0;
+	lf_atmosphere_get_wind(atmosphere, day, NULL, NULL, &wind);
+	w = lf_map_canvas_get_width(canvas);
+	h = lf_map_canvas_get_height(canvas);
+	painted = 0;
+	for (y = 0; y < h; y++) {
+		for (x = 0; x < w; x++) {
+			guint8 rgba[4];
+			gdouble mx;
+			gdouble my;
+			gfloat m;
+			gfloat st;
+			gfloat cover;
+
+			lf_map_transform_apply(&inverse, (gdouble)x + 0.5, (gdouble)y + 0.5, &mx, &my);
+			if (mx < 0.0 || my < 0.0 || mx >= 1000.0 || my >= 500.0)
+				continue;
+			m = lf_atmosphere_get_moisture_at(atmosphere, mx, my);
+			st = lf_atmosphere_get_storm_at(atmosphere, mx, my);
+			cover = CLAMP((m - 0.30f) / 0.40f, 0.0f, 1.0f);
+			switch (lf_atmosphere_weather_from(m, st, wind, LF_CLIMATE_WOODLANDS, season)) {
+			case LF_WEATHER_TYPE_THUNDER:
+				rgba[0] = 96; rgba[1] = 52; rgba[2] = 140; rgba[3] = 150;
+				break;
+			case LF_WEATHER_TYPE_RAIN:
+				rgba[0] = 52; rgba[1] = 92; rgba[2] = 176;
+				rgba[3] = (guint8)(90.0f + 60.0f * MIN(1.0f, (m - 0.6f) / 0.3f));
+				break;
+			case LF_WEATHER_TYPE_SNOW:
+				rgba[0] = 190; rgba[1] = 228; rgba[2] = 246; rgba[3] = 150;
+				break;
+			default:
+				if (cover <= 0.05f)
+					continue;
+				rgba[0] = 250; rgba[1] = 250; rgba[2] = 250; rgba[3] = (guint8)(80.0f * cover);
+				break;
+			}
+			lf_map_canvas_blend_pixel(canvas, (gint)x, (gint)y, rgba);
+			painted++;
+		}
+	}
+	return painted;
+}
+
 guint
 lf_map_ink_paint_sheet(
 	LfMapModel  *model,
@@ -1036,6 +1105,16 @@ lf_map_ink_paint_sheet(
 		/* M10 (U10.5): U10.2's roads and tracks, under the places */
 		if (lf_map_model_get_roads(model) != NULL)
 			lf_map_ink_paint_roads(canvas, &transform, lf_map_model_get_roads(model));
+		/* M14 (U14.2): the weather fronts over the land and the roads */
+		{
+			LfAtmosphere *weather;
+			LfWorldSeason season;
+			gint64 day;
+
+			weather = lf_map_model_get_weather(model, &season, &day);
+			if (weather != NULL)
+				lf_map_ink_paint_weather(canvas, &transform, weather, season, day);
+		}
 		paint_places(model, tab, canvas, &transform);
 		break;
 	}

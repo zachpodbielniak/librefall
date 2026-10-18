@@ -94,3 +94,7 @@ Left for later: =LfOverworld='s sky (=lf_weather_get_sky_index()=, =lf_weather_s
 * Tests
 
 =tests/test-weather.c= (hermetic): the table, normalization and the missing table, the roll odds and determinism, the climate mappings, every weather's derived state and the hook, the climate weathers and their application, the session state machine outside (first roll, a forced slot with the hook, three days later) and inside (nothing until out), the save state and its validation, the sky colour from a synthetic SKY file (morning, afternoon, missing files, night without NITE art) and the view (clear, rain fading in, inside, snow, storm, fog).
+
+* Weather fronts (M14)
+
+With =weather.fronts= the climate weathers come from the fronts of =LfAtmosphere= instead of the table: =lf_weather_set_slot_func()= gives LfWeather a slot function every roll asks first (-1 rolls the slot as before), and =lf_weather_refresh_slots()= asks it again when the fronts moved; changed slots apply outside at the next update, like a roll, with the =weather-changed= hook.  See [[file:enhanced-sky.org][enhanced-sky.org]].  With =weather.thunder-delay= the view's storm strikes with bolts and emits =LfWeatherView::thunder= after each bolt's distance at the speed of sound (=lf_weather_view_set_thunder_delay()=).

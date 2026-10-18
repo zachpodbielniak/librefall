@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "weather", NULL
 };
 
 enum {
@@ -284,6 +284,20 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+
+	/* M14 U14.2: the enhanced sky (video.sky-*) and weather (weather.*) */
+	PROP_VIDEO_SKY_BODIES,
+	PROP_VIDEO_SKY_PROCEDURAL,
+	PROP_VIDEO_SKY_CLOUDS,
+	PROP_VIDEO_SKY_CLOUD_SHADOWS,
+	PROP_VIDEO_SKY_TIME_LAPSE,
+	PROP_WEATHER_FRONTS,
+	PROP_WEATHER_DISTANT_STORMS,
+	PROP_WEATHER_THUNDER_DELAY,
+	PROP_WEATHER_RAIN_CURTAINS,
+	PROP_WEATHER_WIND,
+	PROP_WEATHER_SNOW_COVER,
+	PROP_WEATHER_SEASONAL_FLATS,
 
 	N_PROPS
 };
@@ -2900,6 +2914,118 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/* --- M14 U14.2: the enhanced sky and weather (docs/world/sky.org) --- */
+
+	/**
+	 * LfConfig:video-sky-bodies:
+	 *
+	 * Sun disc, Masser and Secunda, stars.
+	 */
+	properties[PROP_VIDEO_SKY_BODIES] = g_param_spec_boolean("video-sky-bodies", NULL,
+		"Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star "
+		"field that turns with the night and the season over the sky", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-procedural:
+	 *
+	 * The procedural sky gradient instead of the painted sky.
+	 */
+	properties[PROP_VIDEO_SKY_PROCEDURAL] = g_param_spec_boolean("video-sky-procedural", NULL,
+		"Replace the painted SKY pictures with a procedural sky whose colours follow the time of "
+		"day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-clouds:
+	 *
+	 * Volumetric cloud deck.
+	 */
+	properties[PROP_VIDEO_SKY_CLOUDS] = g_param_spec_boolean("video-sky-clouds", NULL,
+		"Draw a drifting, layered cloud deck whose cover follows the weather", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-cloud-shadows:
+	 *
+	 * Cloud shadows on the ground.
+	 */
+	properties[PROP_VIDEO_SKY_CLOUD_SHADOWS] = g_param_spec_boolean("video-sky-cloud-shadows", NULL,
+		"The clouds' shadows drift over the ground by day (with video.sky-clouds)", FALSE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-time-lapse:
+	 *
+	 * Smooth sky while resting.
+	 */
+	properties[PROP_VIDEO_SKY_TIME_LAPSE] = g_param_spec_boolean("video-sky-time-lapse", NULL,
+		"While you rest or loiter the sun, moons, stars and clouds glide through the hours "
+		"instead of jumping an hour at a time", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-fronts:
+	 *
+	 * The simulated regional weather.
+	 */
+	properties[PROP_WEATHER_FRONTS] = g_param_spec_boolean("weather-fronts", NULL,
+		"Weather fronts drift across the Iliac Bay on the day's wind instead of each climate "
+		"rolling its weather every morning; the world and region maps show them", FALSE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-distant-storms:
+	 *
+	 * Storms on the horizon.
+	 */
+	properties[PROP_WEATHER_DISTANT_STORMS] = g_param_spec_boolean("weather-distant-storms", NULL,
+		"Storm clouds and their lightning on the horizon where a storm is near (with "
+		"weather.fronts)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-thunder-delay:
+	 *
+	 * Lightning bolts, thunder after the light.
+	 */
+	properties[PROP_WEATHER_THUNDER_DELAY] = g_param_spec_boolean("weather-thunder-delay", NULL,
+		"Storms strike with visible bolts and each thunder follows its flash by the bolt's "
+		"distance at the speed of sound", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-rain-curtains:
+	 *
+	 * Distant rain shafts.
+	 */
+	properties[PROP_WEATHER_RAIN_CURTAINS] = g_param_spec_boolean("weather-rain-curtains", NULL,
+		"Curtains of rain hang under the clouds where it rains in the distance (with "
+		"weather.fronts)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-wind:
+	 *
+	 * The daily wind.
+	 */
+	properties[PROP_WEATHER_WIND] = g_param_spec_boolean("weather-wind", NULL,
+		"Each day has its wind (direction and strength): trees and plants sway with it and "
+		"clouds and fronts drift with it", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-snow-cover:
+	 *
+	 * Snow that builds and takes tracks.
+	 */
+	properties[PROP_WEATHER_SNOW_COVER] = g_param_spec_boolean("weather-snow-cover", NULL,
+		"Snow settles on the ground while it snows and melts away in warm weather, and your "
+		"footsteps leave tracks in it (instead of winter swapping in snowy ground)", FALSE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-seasonal-flats:
+	 *
+	 * Seasonal trees and plants.
+	 */
+	properties[PROP_WEATHER_SEASONAL_FLATS] = g_param_spec_boolean("weather-seasonal-flats", NULL,
+		"Trees and plants change with the season: fresh in spring, full in summer, turning in "
+		"autumn, bare or snowy in winter", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
