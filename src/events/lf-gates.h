@@ -254,8 +254,8 @@ lf_gates_scale(
  * @n_mobiles: (out): the roster's length
  *
  * The Daedra a plane holds at @level (Daggerfall's daedra mobiles:
- * imps and atronachs early, fire and frost Daedra, Daedroths and
- * Seducers later).
+ * imps early with a rare fire atronach, then atronachs, fire and frost
+ * Daedra, Daedroths and Seducers).
  *
  * Returns: (transfer none) (array length=n_mobiles): mobile ids
  */
@@ -593,6 +593,25 @@ lf_gates_get_plane(LfGates *self);
  */
 gboolean
 lf_gates_get_sigil_position(
+	LfGates *self,
+	gfloat  *out
+);
+
+/**
+ * lf_gates_get_sigil_approach:
+ * @self: an #LfGates
+ * @out: (out caller-allocates) (array fixed-size=3): a point of open
+ *   floor before the stone (feet), engine space of the plane
+ *
+ * The nearest other marker of the keep on the stone's floor 2.5 .. 12 m
+ * from it in clear sight, else a point 3 or 2 m round it with floor and
+ * nothing between, else the stone's own spot.  The warden stands
+ * between it and the stone.
+ *
+ * Returns: %TRUE in a plane whose sigil is known
+ */
+gboolean
+lf_gates_get_sigil_approach(
 	LfGates *self,
 	gfloat  *out
 );

@@ -857,6 +857,7 @@ Oblivion gates.  One gate is open at a time; functions about it return =nil= (or
 | =enabled()= | none | =gates.enabled= | |
 | =id()= | none | the open gate's number, 0 none | |
 | =town()= | none | its town, =nil= none | |
+| =map_x()=, =map_y()= | none | its town's map pixel, =nil= none | for =lf.world.teleport()= |
 | =open([region, location])= | none, or a region and a town's location index | the new gate's number | =lf_gates_open_near_player()= / =lf_gates_open_at()=; raises while a gate is open, for an unknown location or for one argument |
 | =close()= | none | =true= when a gate closed (=reason= =script=) | a player in its plane is put back in the street |
 | =enter()= | none | =true= | =lf_gates_enter()=; raises without a gate or outside the street |
@@ -868,6 +869,7 @@ Oblivion gates.  One gate is open at a time; functions about it return =nil= (or
 | =warden()= | none | the keep warden's load id, =nil= before it stood | |
 | =x()=, =y()=, =z()= | none | the portal's foot | =nil= unless in the street with the town loaded |
 | =sigil_x()=, =sigil_y()=, =sigil_z()= | none | the sigil stone's centre | =nil= outside its plane |
+| =approach_x()=, =approach_y()=, =approach_z()= | none | open floor before the stone (feet): a keep marker on its floor in sight of it, else a point round it | =nil= outside its plane |
 | =next_opening()= | none | game seconds of the next scheduled opening, =nil= none within 64 windows | |
 | =closed()= | none | gates the character closed with their sigils | |
 | =raids()=, =slain()= | none | the open gate's raids and the Daedra of its plane killed | |

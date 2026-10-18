@@ -818,6 +818,13 @@ test_session_plane(
 	g_test_message("%u daedra", daedra);
 	g_assert_cmpuint(daedra, >=, 5 * 2);
 	g_assert_true(lf_gates_get_sigil_position(f->gates, sigil));
+	{
+		gfloat approach[3];
+
+		/* open floor before the stone, on its floor, the warden between */
+		g_assert_true(lf_gates_get_sigil_approach(f->gates, approach));
+		g_assert_cmpfloat(fabsf(approach[1] - (sigil[1] - 1.0f)), <, 1.01f);
+	}
 	warden_id = lf_gates_get_warden(f->gates);
 	g_assert_cmpuint(warden_id, !=, 0);
 	warden = lf_entity_manager_find(lf_session_get_entities(f->session), warden_id);
@@ -1259,6 +1266,7 @@ test_script(
 		"assert(not lf.gates.enabled())\n"
 		"assert(lf.gates.id() == 0)\n"
 		"assert(lf.gates.town() == nil)\n"
+		"assert(lf.gates.map_x() == nil)\n"
 		"assert(lf.gates.x() == nil)\n"
 		"assert(not lf.gates.close())\n"
 		"assert(not pcall(lf.gates.enter))\n"
@@ -1266,12 +1274,14 @@ test_script(
 		"local id = lf.gates.open()\n"
 		"assert(id == 1)\n"
 		"assert(lf.gates.town() == 'Sentinel Docks')\n"
+		"assert(lf.gates.map_x() == 100 and lf.gates.map_y() == 200)\n"
 		"assert(lf.gates.x() ~= nil and lf.gates.z() ~= nil)\n"
 		"assert(string.find(lf.gates.announcement(), 'Sentinel Docks', 1, true))\n"
 		"assert(lf.gates.raids() == 0)\n"
 		"assert(lf.gates.enter())\n"
 		"assert(lf.gates.in_plane())\n"
 		"assert(lf.gates.sigil_x() ~= nil)\n"
+		"assert(lf.gates.approach_x() ~= nil and lf.gates.approach_z() ~= nil)\n"
 		"assert(lf.gates.warden() ~= nil)\n"
 		"assert(lf.gates.slain() == 0)\n"
 		"assert(lf.gates.take_sigil())\n"

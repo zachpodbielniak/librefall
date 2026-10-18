@@ -97,6 +97,58 @@ host_gates_town(
 	return TRUE;
 }
 
+/* lf.gates.map_x() / map_y() -> the open gate's town's map pixel, nil none */
+static gboolean
+map_axis(
+	gpointer      user_data,
+	const gchar  *name,
+	guint         n_args,
+	gboolean      y,
+	GValue       *return_value,
+	GError      **error
+){
+	g_autoptr(LfGate) gate = NULL;
+	LfGates *gates;
+
+	if (!lf_script_check_arity(name, n_args, 0, 0, error))
+		return FALSE;
+	gates = require_gates(user_data, name, error);
+	if (gates == NULL)
+		return FALSE;
+	gate = lf_gates_get_open(gates);
+	if (gate != NULL)
+		lf_script_return_int(return_value, y ? gate->map_y : gate->map_x);
+	return TRUE;
+}
+
+static gboolean
+host_gates_map_x(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	return map_axis(user_data, "lf.gates.map_x", n_args, FALSE, return_value, error);
+}
+
+static gboolean
+host_gates_map_y(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	return map_axis(user_data, "lf.gates.map_y", n_args, TRUE, return_value, error);
+}
+
 /* lf.gates.open([region, location]) -> the new gate's number */
 static gboolean
 host_gates_open(
@@ -275,13 +327,13 @@ host_gates_warden(
 	return TRUE;
 }
 
-/* the portal's (what = FALSE) or the sigil's foot, axis @axis; nil when unknown */
+/* the portal's foot (@sigil 0), the sigil's centre (1) or its approach (2), axis @axis; nil when unknown */
 static gboolean
 position_axis(
 	gpointer      user_data,
 	const gchar  *name,
 	guint         n_args,
-	gboolean      sigil,
+	gint          sigil,
 	guint         axis,
 	GValue       *return_value,
 	GError      **error
@@ -295,7 +347,10 @@ position_axis(
 	gates = require_gates(user_data, name, error);
 	if (gates == NULL)
 		return FALSE;
-	known = sigil ? lf_gates_get_sigil_position(gates, point) : lf_gates_get_position(gates, point);
+	if (sigil == 2)
+		known = lf_gates_get_sigil_approach(gates, point);
+	else
+		known = sigil ? lf_gates_get_sigil_position(gates, point) : lf_gates_get_position(gates, point);
 	if (known)
 		lf_script_return_double(return_value, (gdouble)point[axis]);
 	return TRUE;
@@ -324,6 +379,10 @@ POSITION_HOST(host_gates_z, "lf.gates.z", FALSE, 2)
 POSITION_HOST(host_gates_sigil_x, "lf.gates.sigil_x", TRUE, 0)
 POSITION_HOST(host_gates_sigil_y, "lf.gates.sigil_y", TRUE, 1)
 POSITION_HOST(host_gates_sigil_z, "lf.gates.sigil_z", TRUE, 2)
+/* lf.gates.approach_x() / approach_y() / approach_z(): open floor before the sigil */
+POSITION_HOST(host_gates_approach_x, "lf.gates.approach_x", 2, 0)
+POSITION_HOST(host_gates_approach_y, "lf.gates.approach_y", 2, 1)
+POSITION_HOST(host_gates_approach_z, "lf.gates.approach_z", 2, 2)
 
 /* lf.gates.next_opening() -> game seconds of the next scheduled gate, nil none */
 static gboolean
@@ -418,6 +477,8 @@ const LfHostFunction lf_script_api_gates_functions[] = {
 	{ "lf_gates_enabled", host_gates_enabled },
 	{ "lf_gates_id", host_gates_id },
 	{ "lf_gates_town", host_gates_town },
+	{ "lf_gates_map_x", host_gates_map_x },
+	{ "lf_gates_map_y", host_gates_map_y },
 	{ "lf_gates_open", host_gates_open },
 	{ "lf_gates_close", host_gates_close },
 	{ "lf_gates_enter", host_gates_enter },
@@ -433,6 +494,9 @@ const LfHostFunction lf_script_api_gates_functions[] = {
 	{ "lf_gates_sigil_x", host_gates_sigil_x },
 	{ "lf_gates_sigil_y", host_gates_sigil_y },
 	{ "lf_gates_sigil_z", host_gates_sigil_z },
+	{ "lf_gates_approach_x", host_gates_approach_x },
+	{ "lf_gates_approach_y", host_gates_approach_y },
+	{ "lf_gates_approach_z", host_gates_approach_z },
 	{ "lf_gates_next_opening", host_gates_next_opening },
 	{ "lf_gates_closed", host_gates_closed },
 	{ "lf_gates_raids", host_gates_raids },

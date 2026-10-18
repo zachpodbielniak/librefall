@@ -47,7 +47,7 @@ Walking into it (within =LF_GATES_ENTER_RADIUS=, 1.6 m) or the activate key on i
 
 On the first visit the plane is grown (=lf_gates_generate_plane()=) from the gate's seed:
 
-1. the starting block at (0, 0), then blocks added beside random blocks already laid until there are =gates.plane-blocks= (5), each a random pick of BLOCKS.BSA's dungeon blocks that are not border ("B") blocks;
+1. the starting block at (0, 0), then blocks added beside random blocks already laid until there are =gates.plane-blocks= (5), each a random pick of BLOCKS.BSA's plain dungeon blocks ("N", "L", "S"; a BLOCKS.BSA without them gives every block but the borders, so no water or special block is used while plain ones exist);
 2. every empty cell beside one of them becomes a border block, so no corridor opens onto nothing;
 3. the *sigil keep* is the interior block the farthest (in steps) from the start.
 
@@ -57,14 +57,16 @@ The plane is entered as a custom dungeon with the tag =plane-<id>= at the town's
 
 | Level | Daedra |
 |-------+--------|
-| 1 .. 4 | imps, fire and flesh atronachs |
-| 5 .. 9 | fire, iron, flesh and ice atronachs, imps |
-| 10 .. 15 | frost and fire Daedra, Daedroths, iron and ice atronachs |
-| 16 .. | frost and fire Daedra, Daedroths, Daedra Seducers |
+| 1 .. 4 | imps, now and then a fire atronach |
+| 5 .. 9 | imps, fire and flesh atronachs |
+| 10 .. 15 | the four atronachs, frost and fire Daedra |
+| 16 .. | frost and fire Daedra, Daedroths, Daedra Seducers, iron atronachs |
+
+Daggerfall's atronachs stand at level 16 whatever the player's level, so early planes are mostly imps.
 
 Each Daedra arriving in the plane scales to the gate's level and party (below) and is hostile.
 
-The *sigil stone* stands at the keep block's marker nearest the middle of its markers (on a floor), at chest height; a keep without markers falls back to the marker farthest from the arrival, then the arrival itself, so every plane can be closed.  On the first visit its *warden* stands beside it: a Daedroth below level 8, a Daedra Seducer below 14, then a Daedra Lord (=lf_gates_warden_for_level()=), made a champion (shielding, fire aura) named "<kind>, Warden of the Sigil".  The stone is drawn as a floating ember with a slow halo.  When the warden falls the herald says the stone is unguarded.
+The *sigil stone* stands at the keep block's marker nearest the middle of its markers (on a floor), at chest height; a keep without markers falls back to the marker farthest from the arrival, then the arrival itself, so every plane can be closed.  Its *approach* (=lf_gates_get_sigil_approach()=) is the nearest other marker of the keep on the stone's floor 2.5 .. 12 m away in clear sight of it, else a point 3 or 2 m round it with floor under it and nothing between, else the stone's own spot.  On the first visit its *warden* stands between the two, beside the stone: a Daedroth below level 8, a Daedra Seducer below 14, then a Daedra Lord (=lf_gates_warden_for_level()=), made a champion (shielding, fire aura) named "<kind>, Warden of the Sigil".  The stone is drawn as a floating ember with a slow halo.  When the warden falls the herald says the stone is unguarded.
 
 With =gates.plane-tint= the plane is seen through a red, burning grade: warmer, a deep red in the shadows (lift), red light in the highlights (gain), harsher and a little darker (=lf_gates_apply_look()=).  Nothing changes outside a plane.
 
@@ -99,7 +101,7 @@ The plane's =dungeon-enter= and =dungeon-exit= carry =custom-tag=.  See [[file:.
 
 * Saving
 
-Section =gates= (version 1; =lf_gates_save_state()=): =primed=, =next-window= (the first window not drawn), =cooldown-until=, =next-id=, =closed=, and the open gate under =open=: its fields (=id=, =region=, =location=, =town=, =region-name=, =map-x=, =map-y=, =opened-at=, =closes-at=, =next-raid=, =raids=, =level=, =seed=, =entered=, =warden-slain=, =slain=, =warden=), its plane once grown (=plane=, a custom dungeon description, with =keep-x= and =keep-z=), the =sigil= position and the =raiders= load ids.  A save made inside a plane comes back inside it (the world rebuilds the custom dungeon, [[file:../world/custom-dungeons.org][world/custom-dungeons.org]]); the warden and the plane's dead are the entity manager's.  A malformed section is refused whole (=LF_ERROR_INVALID_DATA=) and costs the gates, never the character.  A new game forgets every gate.
+Section =gates= (version 1; =lf_gates_save_state()=): =primed=, =next-window= (the first window not drawn), =cooldown-until=, =next-id=, =closed=, and the open gate under =open=: its fields (=id=, =region=, =location=, =town=, =region-name=, =map-x=, =map-y=, =opened-at=, =closes-at=, =next-raid=, =raids=, =level=, =seed=, =entered=, =warden-slain=, =slain=, =warden=), its plane once grown (=plane=, a custom dungeon description, with =keep-x= and =keep-z=), the =sigil= and =approach= positions and the =raiders= load ids.  A save made inside a plane comes back inside it (the world rebuilds the custom dungeon, [[file:../world/custom-dungeons.org][world/custom-dungeons.org]]); the warden and the plane's dead are the entity manager's.  A malformed section is refused whole (=LF_ERROR_INVALID_DATA=) and costs the gates, never the character.  A new game forgets every gate.
 
 * Options
 

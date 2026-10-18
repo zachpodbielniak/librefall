@@ -149,13 +149,14 @@ lf_gates_scale(
  * The rosters (Daggerfall's mobile ids, data/tables/enemies.yaml): imp
  * 1, frost Daedra 25, fire Daedra 26, Daedroth 27, Daedra Seducer 29,
  * Daedra Lord 31, the atronachs 35 (fire), 36 (iron), 37 (flesh), 38
- * (ice).  Early planes are atronachs and imps; the Daedra proper come
- * as the player grows.
+ * (ice).  Early planes are imps with a rare fire atronach (the
+ * atronachs stand at level 16 in Daggerfall's table); the Daedra proper
+ * come as the player grows.
  */
-static const gint roster_low[] = { 1, 35, 37, 1 };
-static const gint roster_mid[] = { 35, 36, 37, 38, 1 };
-static const gint roster_high[] = { 25, 26, 27, 36, 38 };
-static const gint roster_top[] = { 25, 26, 27, 29 };
+static const gint roster_low[] = { 1, 1, 1, 1, 35 };
+static const gint roster_mid[] = { 1, 35, 37, 1 };
+static const gint roster_high[] = { 35, 36, 37, 38, 25, 26 };
+static const gint roster_top[] = { 25, 26, 27, 29, 36 };
 
 const gint *
 lf_gates_roster_for_level(
@@ -458,6 +459,7 @@ typedef struct {
 	gint             keep_z;
 	gboolean         has_sigil;
 	gfloat           sigil[3];
+	gfloat           approach[3]; /* open floor near the stone (the warden, a view) */
 	guint64          warden;     /* load id, 0 before it stood */
 	GArray          *raiders;    /* guint64 load ids */
 } OpenGate;
@@ -1090,35 +1092,54 @@ lf_gates_get_plane(LfGates *self)
 	return self->open != NULL ? self->open->plane : NULL;
 }
 
-/* BLOCKS.BSA's dungeon blocks: interior ones and "B" border ones */
+/*
+ * collect_rdb_names:
+ * BLOCKS.BSA's dungeon blocks: the border ("B") blocks, and the interior
+ * ones a plane grows from: the plain dungeon blocks ("N", "L", "S"),
+ * else (a BLOCKS.BSA without them) every block that is not a border.
+ * Water ("W") and special ("M") blocks are left out when plain ones
+ * exist: a plane is fought on dry floors.
+ */
 static void
 collect_rdb_names(
 	LfBlocksFile  *blocks,
 	GPtrArray    **out_interior,
 	GPtrArray    **out_borders
 ){
-	GPtrArray *interior;
+	GPtrArray *plain;
+	GPtrArray *other;
 	GPtrArray *borders;
 	guint i;
 
-	interior = g_ptr_array_new();
+	plain = g_ptr_array_new();
+	other = g_ptr_array_new();
 	borders = g_ptr_array_new();
 	for (i = 0; i < lf_blocks_file_get_count(blocks); i++) {
 		const gchar *name;
+		gchar letter;
 
 		if (lf_blocks_file_get_block_type(blocks, i) != LF_BLOCK_TYPE_RDB)
 			continue;
 		name = lf_blocks_file_get_block_name(blocks, i);
 		if (name == NULL)
 			continue;
-		if (g_ascii_toupper(name[0]) == 'B')
+		letter = g_ascii_toupper(name[0]);
+		if (letter == 'B')
 			g_ptr_array_add(borders, (gpointer)name);
+		else if (letter == 'N' || letter == 'L' || letter == 'S')
+			g_ptr_array_add(plain, (gpointer)name);
 		else
-			g_ptr_array_add(interior, (gpointer)name);
+			g_ptr_array_add(other, (gpointer)name);
 	}
-	g_ptr_array_add(interior, NULL);
+	if (plain->len > 0) {
+		g_ptr_array_unref(other);
+	} else {
+		g_ptr_array_unref(plain);
+		plain = other;
+	}
+	g_ptr_array_add(plain, NULL);
 	g_ptr_array_add(borders, NULL);
-	*out_interior = interior;
+	*out_interior = plain;
 	*out_borders = borders;
 }
 
@@ -1156,21 +1177,161 @@ ensure_plane(
 	return TRUE;
 }
 
+/* a candidate marker of the sigil and its rank (lower first) */
+typedef struct {
+	gfloat key;
+	guint  index;
+} SigilCandidate;
+
+static gint
+compare_candidates(
+	gconstpointer a,
+	gconstpointer b
+){
+	const SigilCandidate *x;
+	const SigilCandidate *y;
+
+	x = (const SigilCandidate *)a;
+	y = (const SigilCandidate *)b;
+	if (x->key < y->key)
+		return -1;
+	return x->key > y->key ? 1 : 0;
+}
+
+/*
+ * clear_line:
+ * Whether nothing stands between a chest-high point and the stone's
+ * chest-high centre: cast from @from towards @stone and ignore what is
+ * within a pace of the stone itself (its spot may hold a marker's
+ * object), so only a wall or a pillar on the way counts.
+ */
+static gboolean
+clear_line(
+	LfCollisionWorld *collision,
+	const gfloat     *from,
+	const gfloat     *stone
+){
+	LfCollisionHit hit;
+	gfloat direction[3];
+	gfloat length;
+
+	direction[0] = stone[0] - from[0];
+	direction[1] = stone[1] - from[1];
+	direction[2] = stone[2] - from[2];
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+	if (length < 1e-3f)
+		return TRUE;
+	if (!lf_collision_world_raycast(collision, from, direction, length, &hit))
+		return TRUE;
+	return hit.distance > length - 0.75f;
+}
+
+/*
+ * find_approach:
+ * Open floor before the stone (its floor is self->open->sigil[1] here):
+ * the nearest other marker 2.5 .. 12 m away on the same floor in clear
+ * sight of the stone, else a point 3 or 2 m away in one of sixteen
+ * directions with floor under it and nothing between, else the stone's
+ * own spot.  The warden stands between it and the stone; scripts and
+ * the window shots look at the stone from it.
+ */
+static void
+find_approach(
+	LfGates               *self,
+	LfCollisionWorld      *collision,
+	LfScene               *scene,
+	GArray                *candidates,
+	guint                  chosen,
+	const LfArrivalPoint  *arrival
+){
+	gfloat chest[3];
+	gfloat best;
+	gboolean found;
+	guint i;
+
+	(void)arrival;
+	memcpy(self->open->approach, self->open->sigil, sizeof(self->open->approach));
+	if (collision == NULL)
+		return;
+	chest[0] = self->open->sigil[0];
+	chest[1] = self->open->sigil[1] + 1.0f;
+	chest[2] = self->open->sigil[2];
+
+	/* a marker on the floor, in sight */
+	best = G_MAXFLOAT;
+	found = FALSE;
+	for (i = 0; i < candidates->len; i++) {
+		const LfSceneSpawn *spawn;
+		gfloat probe[3];
+		gfloat floor;
+		gfloat d;
+
+		if (i == chosen)
+			continue;
+		spawn = lf_scene_get_spawn(scene, g_array_index(candidates, SigilCandidate, i).index);
+		d = hypotf(spawn->position[0] - self->open->sigil[0], spawn->position[2] - self->open->sigil[2]);
+		probe[0] = spawn->position[0];
+		probe[1] = spawn->position[1] + 0.5f;
+		probe[2] = spawn->position[2];
+		if (d < 2.5f || d > 12.0f || d >= best ||
+		    !lf_collision_world_probe_ground(collision, probe, 4.0f, &floor) ||
+		    fabsf(floor - self->open->sigil[1]) > 1.0f)
+			continue;
+		probe[1] = floor + 1.0f;
+		if (!clear_line(collision, probe, chest))
+			continue;
+		best = d;
+		self->open->approach[0] = spawn->position[0];
+		self->open->approach[1] = floor;
+		self->open->approach[2] = spawn->position[2];
+		found = TRUE;
+	}
+	if (found)
+		return;
+
+	/* a point round the stone */
+	for (i = 0; i < 32; i++) {
+		gfloat angle;
+		gfloat distance;
+		gfloat point[3];
+		gfloat floor;
+
+		angle = (gfloat)(i % 16) * (gfloat)G_PI / 8.0f;
+		distance = i < 16 ? 3.0f : 2.0f;
+		point[0] = chest[0] + cosf(angle) * distance;
+		point[1] = chest[1];
+		point[2] = chest[2] + sinf(angle) * distance;
+		if (!clear_line(collision, point, chest) ||
+		    !lf_collision_world_probe_ground(collision, point, 2.0f, &floor) ||
+		    fabsf(floor - self->open->sigil[1]) > 0.6f)
+			continue;
+		self->open->approach[0] = point[0];
+		self->open->approach[1] = floor;
+		self->open->approach[2] = point[2];
+		return;
+	}
+}
+
 /*
  * find_sigil:
- * The sigil stone stands at the keep block's marker nearest the middle
- * of its markers (an RDB block's markers lie on its floors); a keep
- * without markers falls back to the marker farthest from the arrival,
- * then to the arrival itself, so every plane can be closed.
+ * The sigil stone stands on the floor at the keep block's marker
+ * nearest the middle of its markers (a block's markers float a little
+ * over its floors); a marker with no floor under it (one over a pit or
+ * in a wall) gives way to the next nearest.  A keep without markers
+ * falls back to the markers farthest from the arrival, then to the
+ * arrival itself, so every plane can be closed.
  */
 static void
 find_sigil(LfGates *self)
 {
+	g_autoptr(GArray) candidates = NULL;
+	LfCollisionWorld *collision;
 	LfArrivalPoint arrival;
 	LfScene *scene;
 	LfWorld *world;
 	gfloat centre[3] = { 0.0f, 0.0f, 0.0f };
-	gfloat best;
+	gboolean placed;
+	guint chosen;
 	guint in_keep;
 	guint n;
 	guint i;
@@ -1179,7 +1340,10 @@ find_sigil(LfGates *self)
 	scene = world != NULL ? lf_world_get_scene(world) : NULL;
 	if (scene == NULL || !lf_world_get_arrival(world, &arrival))
 		return;
+	collision = lf_world_get_collision(world);
 	n = lf_scene_get_spawn_count(scene);
+
+	/* --- the keep's markers and their middle --- */
 	in_keep = 0;
 	for (i = 0; i < n; i++) {
 		const LfSceneSpawn *spawn;
@@ -1192,44 +1356,76 @@ find_sigil(LfGates *self)
 		centre[2] += spawn->position[2];
 		in_keep++;
 	}
-	best = G_MAXFLOAT;
 	if (in_keep > 0) {
 		centre[0] /= (gfloat)in_keep;
 		centre[1] /= (gfloat)in_keep;
 		centre[2] /= (gfloat)in_keep;
-		for (i = 0; i < n; i++) {
-			const LfSceneSpawn *spawn;
-			gfloat d;
+	}
 
-			spawn = lf_scene_get_spawn(scene, i);
+	/* --- the candidates in order --- */
+	candidates = g_array_new(FALSE, FALSE, sizeof(SigilCandidate));
+	for (i = 0; i < n; i++) {
+		const LfSceneSpawn *spawn;
+		SigilCandidate candidate;
+		gfloat dx;
+		gfloat dy;
+		gfloat dz;
+
+		spawn = lf_scene_get_spawn(scene, i);
+		if (in_keep > 0) {
 			if (spawn->block_x != self->open->keep_x || spawn->block_z != self->open->keep_z)
 				continue;
-			d = (spawn->position[0] - centre[0]) * (spawn->position[0] - centre[0]) +
-			    (spawn->position[2] - centre[2]) * (spawn->position[2] - centre[2]);
-			if (d < best) {
-				best = d;
-				memcpy(self->open->sigil, spawn->position, sizeof(self->open->sigil));
-			}
+			dx = spawn->position[0] - centre[0];
+			dy = spawn->position[1] - centre[1];
+			dz = spawn->position[2] - centre[2];
+			candidate.key = dx * dx + dy * dy + dz * dz;
+		} else {
+			dx = spawn->position[0] - arrival.position[0];
+			dz = spawn->position[2] - arrival.position[2];
+			candidate.key = -(dx * dx + dz * dz);
 		}
-	} else {
-		gfloat far;
+		candidate.index = i;
+		g_array_append_val(candidates, candidate);
+	}
+	g_array_sort(candidates, compare_candidates);
 
-		far = -1.0f;
-		memcpy(self->open->sigil, arrival.position, sizeof(self->open->sigil));
-		for (i = 0; i < n; i++) {
-			const LfSceneSpawn *spawn;
-			gfloat d;
+	/* --- the first with a floor under it --- */
+	placed = FALSE;
+	chosen = 0;
+	for (i = 0; i < candidates->len && !placed; i++) {
+		const LfSceneSpawn *spawn;
+		gfloat probe[3];
+		gfloat floor;
 
-			spawn = lf_scene_get_spawn(scene, i);
-			d = (spawn->position[0] - arrival.position[0]) * (spawn->position[0] - arrival.position[0]) +
-			    (spawn->position[2] - arrival.position[2]) * (spawn->position[2] - arrival.position[2]);
-			if (d > far) {
-				far = d;
-				memcpy(self->open->sigil, spawn->position, sizeof(self->open->sigil));
-			}
+		spawn = lf_scene_get_spawn(scene, g_array_index(candidates, SigilCandidate, i).index);
+		probe[0] = spawn->position[0];
+		probe[1] = spawn->position[1] + 0.5f;
+		probe[2] = spawn->position[2];
+		if (collision != NULL && lf_collision_world_probe_ground(collision, probe, 4.0f, &floor)) {
+			self->open->sigil[0] = spawn->position[0];
+			self->open->sigil[1] = floor;
+			self->open->sigil[2] = spawn->position[2];
+			placed = TRUE;
+			chosen = i;
 		}
 	}
-	/* the stone floats at chest height */
+	if (!placed && candidates->len > 0) {
+		const LfSceneSpawn *spawn;
+
+		spawn = lf_scene_get_spawn(scene, g_array_index(candidates, SigilCandidate, 0).index);
+		memcpy(self->open->sigil, spawn->position, sizeof(self->open->sigil));
+		placed = TRUE;
+	}
+	if (!placed)
+		memcpy(self->open->sigil, arrival.position, sizeof(self->open->sigil));
+
+	/* --- the approach: open floor before the stone --- */
+	find_approach(self, collision, scene, candidates, chosen, &arrival);
+	g_debug("gates: sigil of gate %u in keep (%d, %d) of %u markers at %.1f %.1f %.1f, approached from "
+	        "%.1f %.1f %.1f", self->open->gate->id, self->open->keep_x, self->open->keep_z, in_keep,
+	        self->open->sigil[0], self->open->sigil[1], self->open->sigil[2], self->open->approach[0],
+	        self->open->approach[1], self->open->approach[2]);
+	/* the stone floats at chest height over the floor */
 	self->open->sigil[1] += 1.0f;
 	self->open->has_sigil = TRUE;
 }
@@ -1275,9 +1471,24 @@ raise_warden(LfGates *self)
 	entities = lf_session_get_entities(self->session);
 	if (entities == NULL)
 		return;
-	feet[0] = self->open->sigil[0] + WARDEN_OFFSET;
-	feet[1] = self->open->sigil[1] - 1.0f;
-	feet[2] = self->open->sigil[2];
+	/* between the stone and its approach: on the open floor before it */
+	{
+		gfloat dx;
+		gfloat dz;
+		gfloat length;
+
+		dx = self->open->approach[0] - self->open->sigil[0];
+		dz = self->open->approach[2] - self->open->sigil[2];
+		length = sqrtf(dx * dx + dz * dz);
+		if (length < 1e-3f) {
+			dx = 1.0f;
+			dz = 0.0f;
+			length = 1.0f;
+		}
+		feet[0] = self->open->sigil[0] + dx / length * MIN(WARDEN_OFFSET, length);
+		feet[1] = self->open->sigil[1] - 1.0f;
+		feet[2] = self->open->sigil[2] + dz / length * MIN(WARDEN_OFFSET, length);
+	}
 	warden = lf_entity_manager_spawn_enemy(entities, lf_gates_warden_for_level(self->open->gate->level), feet,
 	                                       NULL);
 	if (warden == NULL)
@@ -1388,6 +1599,20 @@ lf_gates_get_sigil_position(
 	if (self->open == NULL || !self->open->has_sigil || !lf_gates_is_in_plane(self))
 		return FALSE;
 	memcpy(out, self->open->sigil, sizeof(self->open->sigil));
+	return TRUE;
+}
+
+gboolean
+lf_gates_get_sigil_approach(
+	LfGates *self,
+	gfloat  *out
+){
+	g_return_val_if_fail(LF_IS_GATES(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (self->open == NULL || !self->open->has_sigil || !lf_gates_is_in_plane(self))
+		return FALSE;
+	memcpy(out, self->open->approach, sizeof(self->open->approach));
 	return TRUE;
 }
 
@@ -1865,9 +2090,12 @@ lf_gates_save_state(LfGates *self)
 			g_variant_dict_insert(&open, "keep-x", "i", (gint32)self->open->keep_x);
 			g_variant_dict_insert(&open, "keep-z", "i", (gint32)self->open->keep_z);
 		}
-		if (self->open->has_sigil)
+		if (self->open->has_sigil) {
 			g_variant_dict_insert(&open, "sigil", "(ddd)", (gdouble)self->open->sigil[0],
 			                      (gdouble)self->open->sigil[1], (gdouble)self->open->sigil[2]);
+			g_variant_dict_insert(&open, "approach", "(ddd)", (gdouble)self->open->approach[0],
+			                      (gdouble)self->open->approach[1], (gdouble)self->open->approach[2]);
+		}
 		g_variant_builder_init(&raiders, G_VARIANT_TYPE("at"));
 		for (i = 0; i < self->open->raiders->len; i++)
 			g_variant_builder_add(&raiders, "t", g_array_index(self->open->raiders, guint64, i));
@@ -1989,6 +2217,13 @@ lf_gates_restore_state(
 			open->sigil[1] = (gfloat)sigil[1];
 			open->sigil[2] = (gfloat)sigil[2];
 			open->has_sigil = TRUE;
+			/* the approach came with the sigil (else the stone's own spot) */
+			memcpy(open->approach, open->sigil, sizeof(open->approach));
+			if (g_variant_lookup(saved, "approach", "(ddd)", &sigil[0], &sigil[1], &sigil[2])) {
+				open->approach[0] = (gfloat)sigil[0];
+				open->approach[1] = (gfloat)sigil[1];
+				open->approach[2] = (gfloat)sigil[2];
+			}
 		}
 		raiders = g_variant_lookup_value(saved, "raiders", G_VARIANT_TYPE("at"));
 		if (raiders != NULL) {
