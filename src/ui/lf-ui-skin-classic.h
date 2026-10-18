@@ -273,6 +273,20 @@ lf_ui_skin_classic_get_image_size(
 	GError          **error
 );
 
+/**
+ * lf_ui_skin_get_art_skin:
+ * @self: an #LfUiSkin
+ *
+ * M14 (U14.5): the classic skin that decodes @self's art (image sizes,
+ * fonts): @self when it is an #LfUiSkinClassic, the embedded one of an
+ * #LfUiSkinModern or #LfUiSkinPlus.
+ *
+ * Returns: (transfer none) (nullable): the classic decoder, %NULL for
+ *   other skins
+ */
+LfUiSkinClassic *
+lf_ui_skin_get_art_skin(LfUiSkin *self);
+
 G_END_DECLS
 
 #endif /* LF_UI_SKIN_CLASSIC_H */

@@ -270,15 +270,33 @@ lf_sound_events_get_footstep_clips(
 		*out_second = second;
 }
 
+/* M14 (U14.6): immersive footsteps own the stride (audio.footsteps) */
+static LfFootsteps *
+immersive_footsteps(LfSoundEvents *self)
+{
+	LfFootsteps *footsteps;
+
+	if (self->session == NULL)
+		return NULL;
+	footsteps = lf_footsteps_get_for_session(self->session);
+	return footsteps != NULL && lf_footsteps_owns_stride(footsteps) ? footsteps : NULL;
+}
+
 /* one step, alternating the pair; flat as in DFU (customAudioSource) */
 static void
 play_step(
 	LfSoundEvents *self,
 	gfloat         volume
 ){
+	LfFootsteps *footsteps;
 	gint first;
 	gint second;
 
+	footsteps = immersive_footsteps(self);
+	if (footsteps != NULL) {
+		(void)lf_footsteps_play_step(footsteps, volume);
+		return;
+	}
 	lf_sound_events_get_footstep_clips(self, &first, &second);
 	request(self, self->alternate ? second : first, NULL, volume);
 	self->alternate = !self->alternate;
@@ -336,6 +354,12 @@ update_footsteps(LfSoundEvents *self)
 	 * movement's splash is the step (DFU swaps the clips) */
 	if (lf_player_motor_get_water_depth(motor) != LF_WATER_DEPTH_NONE)
 		return;
+
+	/* the immersive stride runs on its own clock (LfFootsteps) */
+	if (immersive_footsteps(self) != NULL) {
+		self->distance = 0.0f;
+		return;
+	}
 
 	self->distance += moved;
 	if (self->distance <= LF_SOUND_EVENTS_STEP_DISTANCE)
@@ -896,6 +920,13 @@ lf_sound_events_new(
 	connect_hook(self, LF_HOOK_MAP_PIXEL_CHANGED, on_map_pixel_changed);
 	connect_hook(self, LF_HOOK_ITEM_PICKED_UP, on_item_picked_up);
 	connect_hook(self, LF_HOOK_LEVEL_UP, on_level_up);
+
+	/* M14 (U14.6): the immersive footsteps and the sound beds find their
+	 * replacement clips and loops in the same library */
+	if (library != NULL) {
+		lf_footsteps_set_library(lf_footsteps_attach(session), library);
+		lf_sound_beds_set_library(lf_sound_beds_attach(session), library);
+	}
 
 	track_player(self);
 	return self;

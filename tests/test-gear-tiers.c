@@ -139,6 +139,24 @@ test_table_builtin(void)
 	g_assert_cmpstr(lf_gear_table_get_theme_id(table, 15), ==, "undead");
 	g_assert_cmpstr(lf_gear_table_get_theme_id(table, 0), ==, "beast");
 	g_assert_null(lf_gear_table_get_theme_id(table, 999));
+
+	/* the shared tables still hold their "gear" data: building the default
+	 * table borrowed it (v0.5.1: it dropped a reference it never took, a
+	 * use after free under the sanitizer once the data's last reference
+	 * went) */
+	{
+		GVariant *data;
+		g_autoptr(LfGearTable) again = NULL;
+		g_autoptr(GError) error = NULL;
+
+		data = lf_tables_get_data(lf_tables_get_default(), "gear");
+		g_assert_nonnull(data);
+		g_assert_true(g_variant_is_of_type(data, G_VARIANT_TYPE_VARDICT));
+		again = lf_gear_table_new_from_data(data, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(again);
+		g_assert_true(lf_tables_get_data(lf_tables_get_default(), "gear") == data);
+	}
 }
 
 /* a minimal valid table, with @extra appended under data */

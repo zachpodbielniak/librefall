@@ -1,0 +1,52 @@
+# sound-beds.yaml - the layered ambient loops (LfSoundBeds)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The layers of librefall's two sound beds: "outdoor" (wind and rain,
+# low-passed when heard from indoors) and "local" (the place's own
+# ambience: birds and crickets in the wild, the crowd in town, drips and a
+# deep moan in dungeons).  Each layer names a DAGGER.SND clip (SoundClips
+# index) and, optionally, a loose replacement file played instead when a
+# pack installs it (Sound/<pack>.wav; AmbientRaining is the indoor rain
+# loop of Better Ambience 0.1.4, MIT, Copyright (c) 2020 Josh Steinhauer,
+# which librefall does not ship).  Groups are LfSoundBedGroup nicks: the
+# environment sets a group's level, a layer plays at the group's level
+# times its own.  Scattered layers play once, then wait a random gap
+# between the two numbers (seconds).  The numbers are librefall's own.
+# See docs/audio/sound-beds.org.
+provenance:
+  source: "librefall (U14.6); clip indices are Daggerfall Unity's SoundClips (MIT, Copyright (C) 2009-2023 Daggerfall Workshop); the AmbientRaining loop name is Better Ambience 0.1.4's"
+  license: "AGPL-3.0-or-later (numbers); MIT (clip indices and the loop name)"
+  notes: "numbers only; group keys are LfSoundBedGroup nicks"
+data:
+  fade: 2.5
+  muffled-cutoff: 500.0
+  muffled-gain: 0.55
+  rate: 44100
+  layers:
+    - {name: wind, bed: outdoor, group: wind, clip: 70, level: 0.7}
+    - {name: rain, bed: outdoor, group: rain, clip: 389, level: 0.8, pack: AmbientRaining}
+    - {name: birds-1, bed: local, group: forest-day, clip: 437, level: 0.45, scatter: [4.0, 12.0]}
+    - {name: birds-2, bed: local, group: forest-day, clip: 438, level: 0.4, scatter: [6.0, 15.0]}
+    - {name: crickets, bed: local, group: forest-night, clip: 6, level: 0.35}
+    - {name: crowd-1, bed: local, group: town, clip: 441, level: 0.4, scatter: [3.0, 9.0]}
+    - {name: crowd-2, bed: local, group: town, clip: 444, level: 0.35, scatter: [4.0, 11.0]}
+    - {name: crowd-3, bed: local, group: town, clip: 447, level: 0.35, scatter: [5.0, 13.0]}
+    - {name: drips-1, bed: local, group: dungeon-drips, clip: 63, level: 0.5, scatter: [2.0, 7.0]}
+    - {name: drips-2, bed: local, group: dungeon-drips, clip: 26, level: 0.4, scatter: [3.0, 9.0]}
+    - {name: moan, bed: local, group: dungeon-wind, clip: 66, level: 0.2}
+  # wind strength by weather (LfWeatherType nicks) while no daily wind
+  # is given (lf_sound_beds_set_wind_strength())
+  wind:
+    sunny: 0.2
+    cloudy: 0.3
+    overcast: 0.4
+    fog: 0.1
+    rain: 0.55
+    thunder: 0.9
+    snow: 0.5
+  # rain loudness by weather
+  rain:
+    rain: 0.7
+    thunder: 1.0

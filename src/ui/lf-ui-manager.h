@@ -69,7 +69,9 @@ G_DECLARE_FINAL_TYPE(LfUiManager, lf_ui_manager, LF, UI_MANAGER, GObject)
  *   enabled visible frame; consumed input does not reach the game.
  *
  * The skin follows `ui.skin` and `ui.scale`; a skin switch at runtime
- * keeps every frame.  #LfGame owns the manager (presentation side);
+ * keeps every frame (M14: changing `ui.skin` after the first
+ * lf_ui_manager_load_skin() switches at once, see
+ * lf_ui_manager_switch_skin()).  #LfGame owns the manager (presentation side);
  * headless sessions have none.  Single-threaded.
  */
 
@@ -401,6 +403,50 @@ lf_ui_manager_load_skin(
 	LfAssets     *assets,
 	GError      **error
 );
+
+/**
+ * lf_ui_manager_switch_skin:
+ * @self: an #LfUiManager
+ * @kind: the skin wanted
+ * @error: return location for a #GError
+ *
+ * M14 (U14.5): the live skin switch.  Creates and loads the skin of
+ * @kind from the assets of the last lf_ui_manager_load_skin() and, once
+ * it loaded, makes it the active skin: every frame stays, the layout
+ * runs again at the last screen size, #LfUiManager::skin-changed is
+ * emitted (the built-in windows rebuild their open contents) and the UI
+ * event "SKIN_CHANGED" fires with "skin" (the kind's nick).  Changing
+ * `ui.skin` calls it.  A kind already active does nothing.
+ *
+ * Returns: %TRUE when @kind is active; %FALSE with %LF_ERROR_FAILED
+ *   before any skin was loaded, or the new skin's error (the current
+ *   skin stays)
+ */
+gboolean
+lf_ui_manager_switch_skin(
+	LfUiManager   *self,
+	LfUiSkinKind   kind,
+	GError       **error
+);
+
+/**
+ * lf_ui_manager_get_skin_switch_count:
+ * @self: an #LfUiManager
+ *
+ * Returns: how many times the active skin was replaced (the first skin
+ *   is not a switch)
+ */
+guint
+lf_ui_manager_get_skin_switch_count(LfUiManager *self);
+
+/**
+ * LfUiManager::skin-changed:
+ * @self: the manager
+ * @skin: the skin now active
+ *
+ * M14 (U14.5): another skin replaced the active one (after the new
+ * layout, before "SKIN_CHANGED" fires).
+ */
 
 /**
  * lf_ui_manager_get_frame_at:

@@ -20,8 +20,8 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "bots", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "gates", "world-bosses", NULL
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "bots", "saves", "mods", "debug",
+	"replacements", "dfmod", "morrowind", "online", NULL
 };
 
 enum {
@@ -44,6 +44,19 @@ enum {
 	PROP_VIDEO_RETRO_MODE,
 	PROP_VIDEO_DUNGEON_TEXTURES,
 	PROP_VIDEO_RENDER_SCALE,
+	/* M14 (U14.1): lighting */
+	PROP_VIDEO_SHADOWS,
+	PROP_VIDEO_SHADOW_DISTANCE,
+	PROP_VIDEO_SPELL_SHADOWS,
+	PROP_VIDEO_VOLUMETRIC_AIR,
+	PROP_VIDEO_VOLUMETRIC_DENSITY,
+	PROP_VIDEO_CLUSTERED_LIGHTS,
+	PROP_VIDEO_INTERIOR_LIGHTING,
+	PROP_VIDEO_LUT_TIME_OF_DAY,
+	PROP_VIDEO_LUT_STRENGTH,
+	PROP_VIDEO_LUT_DIR,
+	PROP_VIDEO_COLOUR_LUT,
+	PROP_VIDEO_VR,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -266,6 +279,11 @@ enum {
 	PROP_FOES_PLAIN_LOOT_CAP,
 	PROP_FOES_MEANER_MONSTERS,
 	PROP_FOES_MEANER_SIZES,
+	PROP_FOES_REVENANTS,
+	PROP_FOES_REVENANT_RETURN_CHANCE,
+	PROP_FOES_REVENANT_FLEE_CHANCE,
+	PROP_FOES_REVENANT_LAIRS,
+	PROP_FOES_REVENANT_BANDS,
 
 	/* progression: (M11, U11.4) */
 	PROP_PROGRESSION_SOFTCAP,
@@ -289,6 +307,10 @@ enum {
 	PROP_COMBAT_BOTH_HANDS,
 	PROP_COMBAT_HIT_FLASH,
 	PROP_COMBAT_IMPACT_SPRAYS,
+	/* combat: (M12, U12.2) */
+	PROP_COMBAT_TELEGRAPHS,
+	PROP_COMBAT_POISE,
+	PROP_COMBAT_TECHNIQUES,
 	PROP_WALLET_ENABLED,
 	PROP_WALLET_CAPACITY,
 	PROP_WALLET_GOLD_PER_KILOGRAM,
@@ -298,6 +320,30 @@ enum {
 	PROP_SUPPLY_BANDAGE_HEAL,
 	PROP_SUPPLY_REPAIR_KITS,
 	PROP_SUPPLY_REPAIR_AMOUNT,
+
+	/* ai: (M12) */
+	PROP_AI_NAVIGATION,
+	/* ai: (M12, U12.2) */
+	PROP_AI_TACTICS,
+	PROP_AI_PROP_COVER,
+	/* ai: (M12, U12.4) */
+	PROP_AI_TOWN_WATCH,
+
+	/* delves: (M12 U12.5, short instanced dungeons) */
+	PROP_DELVES_ENABLED,
+	PROP_DELVES_COMPANION,
+	PROP_DELVES_LAYOUT,
+	PROP_DELVES_SIZE,
+	PROP_DELVES_OBJECTIVE,
+	PROP_DELVES_AFFIXES,
+
+	/* hunts: (M13 U13.3) */
+	PROP_HUNTS_ENABLED,
+	PROP_HUNTS_TORMENT,
+	PROP_HUNTS_AMBUSH,
+	PROP_HUNTS_MAP_MARKS,
+	PROP_HUNTS_BOARD_ANYWHERE,
+
 	/* bots: (M17, U17.2) */
 	PROP_BOTS_ENABLED,
 	PROP_BOTS_COMPANIONS,
@@ -368,6 +414,152 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+	/* M14 U14.4: the Morrowind layer */
+	PROP_MORROWIND_BODIES,
+	PROP_MORROWIND_FIRST_PERSON,
+	PROP_MORROWIND_NPC_BODIES,
+	PROP_MORROWIND_SHEATHING,
+	PROP_MORROWIND_SPELL_EFFECTS,
+
+	/* professions: (M13 U13.1) */
+	PROP_PROFESSIONS_ENABLED,
+	PROP_PROFESSIONS_GATHER_NODES,
+	PROP_PROFESSIONS_TIMING_ACTS,
+	PROP_PROFESSIONS_STATIONS_ANYWHERE,
+	PROP_PROFESSIONS_BAG_WEIGHT,
+	PROP_PROFESSIONS_AUTO_SKIN,
+
+	/* fishing: (M13 U13.1) */
+	PROP_FISHING_ENABLED,
+	PROP_FISHING_REPEAT,
+	PROP_FISHING_TIMING_ACT,
+
+	/* worldquests: (M13 U13.2, world quest boards) */
+	PROP_WORLDQUESTS_ENABLED,
+	PROP_WORLDQUESTS_BOARD_SIZE,
+	PROP_WORLDQUESTS_AUTO_START,
+	PROP_WORLDQUESTS_SHOW_OFFERS,
+	PROP_WORLDQUESTS_EMISSARY_COUNT,
+	PROP_WORLDQUESTS_EMISSARY_GOLD,
+
+	/* estate:, business:, invest: (M13 U13.5) */
+	PROP_ESTATE_ENABLED,
+	PROP_BUSINESS_ENABLED,
+	PROP_INVEST_ENABLED,
+
+	/* living: (M13 U13.6, the living world) */
+	PROP_LIVING_SCHEDULES,
+	PROP_LIVING_TRAVELLERS,
+	PROP_LIVING_CARAVANS,
+	PROP_LIVING_RAIDS,
+	PROP_LIVING_MAX_GROUPS,
+	PROP_LIVING_NEAR_DISTANCE,
+	PROP_LIVING_BANDIT_CHANCE,
+	PROP_LIVING_RAID_INTERVAL,
+
+	/* survival: (M13 U13.7) */
+	PROP_SURVIVAL_ENABLED,
+	PROP_SURVIVAL_RATE,
+	PROP_SURVIVAL_DAMAGE,
+	PROP_SURVIVAL_AUTO_CONSUME,
+	PROP_SURVIVAL_REST_WARNING,
+	PROP_SURVIVAL_HUD,
+
+	/* law: (M13 U13.8) */
+	PROP_LAW_ENABLED,
+	PROP_LAW_CHALLENGE,
+	PROP_LAW_BANISH_DAYS,
+	PROP_LAW_COMMUNITY_SERVICE,
+	PROP_LAW_STOLEN_GOODS,
+	PROP_LAW_REPORT_CHANCE,
+	PROP_LAW_FENCE_RATE,
+	PROP_LAW_GUILD_PROBATION,
+	PROP_LAW_PROBATION_DAYS,
+	PROP_LAW_SERVICES_ANYWHERE,
+
+	/* activities: (M13 U13.9, things to do) */
+	PROP_ACTIVITIES_BOUNTY_BOARDS,
+	PROP_ACTIVITIES_SEARCHABLES,
+	PROP_ACTIVITIES_WORLD_ITEMS,
+	PROP_ACTIVITIES_AMBIENT_TEXT,
+	PROP_ACTIVITIES_AMBIENT_TEXT_SECONDS,
+	PROP_ACTIVITIES_GRAVESTONES,
+	PROP_ACTIVITIES_FAMILY_LINE,
+	PROP_ACTIVITIES_PERMADEATH,
+	PROP_ACTIVITIES_HEIR_GOLD_PERCENT,
+	PROP_ACTIVITIES_TAVERN_GAMES,
+	PROP_ACTIVITIES_ARENA,
+	PROP_ACTIVITIES_ANYWHERE,
+
+	/* M14 U14.2: the enhanced sky (video.sky-*) and weather (weather.*) */
+	PROP_VIDEO_SKY_BODIES,
+	PROP_VIDEO_SKY_PROCEDURAL,
+	PROP_VIDEO_SKY_CLOUDS,
+	PROP_VIDEO_SKY_CLOUD_SHADOWS,
+	PROP_VIDEO_SKY_TIME_LAPSE,
+	PROP_WEATHER_FRONTS,
+	PROP_WEATHER_DISTANT_STORMS,
+	PROP_WEATHER_THUNDER_DELAY,
+	PROP_WEATHER_RAIN_CURTAINS,
+	PROP_WEATHER_WIND,
+	PROP_WEATHER_SNOW_COVER,
+	PROP_WEATHER_SEASONAL_FLATS,
+
+	/* video: (M14 U14.3, the world look) */
+	PROP_VIDEO_WATER,
+	PROP_VIDEO_WINDOWS,
+	PROP_VIDEO_HEAT_HAZE,
+	PROP_VIDEO_HORIZON_RING,
+	PROP_VIDEO_HORIZON_DISTANCE,
+	PROP_VIDEO_LANDFORMS,
+	PROP_VIDEO_LANDFORM_RELIEF,
+	PROP_VIDEO_GRASS,
+	PROP_VIDEO_GRASS_DENSITY,
+	PROP_VIDEO_GRASS_DISTANCE,
+	PROP_VIDEO_TREES,
+
+	/* M14 (U14.5): UI and effects */
+	PROP_VIDEO_WEAPON_GLOW,
+	PROP_VIDEO_BLOOD_DECALS,
+	PROP_VIDEO_HANDHELD_TORCH,
+	PROP_UI_SHIELD_WIDGET,
+	PROP_UI_WEAPON_WIDGET,
+
+	/* audio: (M14 U14.6, immersive audio; classic by default) */
+	PROP_AUDIO_FOOTSTEPS,
+	PROP_AUDIO_FOOTSTEP_VOLUME,
+	PROP_AUDIO_ARMOR_SWAY,
+	PROP_AUDIO_ARMOR_SWAY_VOLUME,
+	PROP_AUDIO_REVERB,
+	PROP_AUDIO_LOW_PASS,
+	PROP_AUDIO_DUNGEON_FOG,
+	PROP_AUDIO_SOUND_BEDS,
+	PROP_AUDIO_SOUND_BED_VOLUME,
+	PROP_AUDIO_MIDI_OUT,
+
+	/* vr: (M14 U14.7, playing in a headset; inert unless video.vr) */
+	PROP_VR_TURN,
+	PROP_VR_SNAP_ANGLE,
+	PROP_VR_TURN_SPEED,
+	PROP_VR_VIGNETTE,
+	PROP_VR_VIGNETTE_STRENGTH,
+	PROP_VR_SEATED,
+	PROP_VR_HEIGHT,
+	PROP_VR_RESOLUTION_SCALE,
+	PROP_VR_UI_DISTANCE,
+	PROP_VR_UI_WIDTH,
+	PROP_VR_SWING_SPEED,
+	PROP_VR_MAIN_HAND,
+
+	/* a11y: and the retro video keys (M14 U14.8, docs/look/accessibility.org) */
+	PROP_A11Y_REDUCED_MOTION,
+	PROP_A11Y_FLASH_INTENSITY,
+	PROP_A11Y_COLOUR_BLIND,
+	PROP_A11Y_COLOUR_BLIND_MODE,
+	PROP_A11Y_HIGH_CONTRAST,
+	PROP_VIDEO_PALETTIZE,
+	PROP_VIDEO_DITHER,
+	PROP_VIDEO_ASPECT_CORRECT,
 
 	/* online: (M16 U16.1, the online feature's connection) */
 	PROP_ONLINE_SERVER,
@@ -480,7 +672,7 @@ static const DefaultBinding default_bindings[] = {
 	{ "interaction-wheel",        { "Tab", NULL } },
 	{ "hud-layout",               { "End", NULL } },
 	/* M8 (U8.5): the character windows (letters are taken but F and G,
-	 * which stay free for mods) */
+	 * which stayed free for mods until M13's fish and professions keys) */
 	{ "skills",                   { "Comma", NULL } },
 	{ "reputation",               { "Period", NULL } },
 	{ "achievements",             { "Semicolon", NULL } },
@@ -504,7 +696,35 @@ static const DefaultBinding default_bindings[] = {
 	/* M11 (U11.5): the healing supply and fletching (with supply.quick-heal,
 	 * arrows.fletching) */
 	{ "quick-heal",               { "CapsLock", NULL } },
-	{ "fletch-arrows",            { "RightControl", NULL } }
+	{ "fletch-arrows",            { "RightControl", NULL } },
+	/* M12 (U12.5): the delve window (with delves.enabled) */
+	{ "delve-board",              { "KPAdd", NULL } },
+	/* M13 (U13.1): fishing (cast, reel, auto-repeat), the professions
+	 * window and the materials bag (with professions.enabled) */
+	{ "fish",                     { "F", NULL } },
+	{ "professions",              { "G", NULL } },
+	{ "materials-bag",            { "KP1", NULL } },
+	{ "loot-codex",               { "Apostrophe", NULL } },
+	/* M13 (U13.2): the world quest board (with worldquests.enabled) */
+	{ "world-quests",             { "KP2", NULL } },
+	{ "loot-codex",               { "Apostrophe", NULL } },
+	/* M13 (U13.3): the hunt board (with hunts.enabled, in taverns and
+	 * guild halls) */
+	{ "hunt-board",               { "KP3", NULL } },
+	/* M13 (U13.5): the estate windows (properties, businesses, investments;
+	 * with estate.enabled, business.enabled or invest.enabled) */
+	{ "estate",                   { "KP4", NULL } },
+	/* M13 (U13.7): eat or drink, make camp, light a campfire (with
+	 * survival.enabled) */
+	{ "survival-use",             { "KP5", NULL } },
+	{ "camp",                     { "KP6", NULL } },
+	{ "campfire",                 { "KP7", NULL } },
+	/* M13 (U13.8): the law page (bounties, banishments, standing; with
+	 * law.enabled) */
+	{ "law",                      { "KP8", NULL } },
+	/* M13 (U13.9): the activities window of the place (tavern games, the
+	 * bounty board, the arena, the family tree; with an activity on) */
+	{ "activities",               { "Enter", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -1082,6 +1302,129 @@ lf_config_class_init(LfConfigClass *klass)
 		"Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it "
 		"up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8)",
 		0.25, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-shadows:
+	 *
+	 * 3D shadow maps (M14).
+	 */
+	properties[PROP_VIDEO_SHADOWS] = g_param_spec_enum("video-shadows", NULL,
+		"3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the "
+		"torch), high (three cascades, two shadowed lights: the torch and a spell or a key "
+		"light), ultra (four cascades, four shadowed lights, softer edges) (M14)",
+		LF_TYPE_SHADOW_QUALITY, LF_SHADOW_QUALITY_OFF, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-shadow-distance:
+	 *
+	 * How far the sun's and moon's shadows reach.
+	 */
+	properties[PROP_VIDEO_SHADOW_DISTANCE] = g_param_spec_double("video-shadow-distance", NULL,
+		"How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, "
+		"ultra: one and a half) (M14)",
+		10.0, 1000.0, 80.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-spell-shadows:
+	 *
+	 * Spell lights cast shadows.
+	 */
+	properties[PROP_VIDEO_SPELL_SHADOWS] = g_param_spec_boolean("video-spell-shadows", NULL,
+		"Spell lights (Light, missiles, impacts, the casting hand) cast shadows when "
+		"video.shadows has shadowed lights (high and ultra; medium shadows the torch only) (M14)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-volumetric-air:
+	 *
+	 * The volumetric air pass.
+	 */
+	properties[PROP_VIDEO_VOLUMETRIC_AIR] = g_param_spec_boolean("video-volumetric-air", NULL,
+		"Light in the air: dust that the torch and the braziers shine through in dungeons, "
+		"sun shafts behind buildings at dawn and dusk; shafts need video.shadows (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-volumetric-density:
+	 *
+	 * How thick the volumetric air is.
+	 */
+	properties[PROP_VIDEO_VOLUMETRIC_DENSITY] = g_param_spec_double("video-volumetric-density", NULL,
+		"How thick the volumetric air is, as a multiple of librefall's own (0 .. 4) (M14)",
+		0.0, 4.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-clustered-lights:
+	 *
+	 * Clustered point lights.
+	 */
+	properties[PROP_VIDEO_CLUSTERED_LIGHTS] = g_param_spec_boolean("video-clustered-lights", NULL,
+		"Sort the point lights into clusters of the light grid stacked 4 metres high with up "
+		"to 32 lights each, so every candle and torch of stacked dungeon levels lights its "
+		"own surroundings (classic: one layer of 16) (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-interior-lighting:
+	 *
+	 * The interior lighting rules.
+	 */
+	properties[PROP_VIDEO_INTERIOR_LIGHTING] = g_param_spec_enum("video-interior-lighting", NULL,
+		"Building interiors: classic (the day or night ambient) or daylight (daylight "
+		"through the windows by day with the candles dimmed, the candles alone at night) (M14)",
+		LF_TYPE_INTERIOR_LIGHTING, LF_INTERIOR_LIGHTING_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-lut-time-of-day:
+	 *
+	 * Colour lookup tables by time of day and weather.
+	 */
+	properties[PROP_VIDEO_LUT_TIME_OF_DAY] = g_param_spec_boolean("video-lut-time-of-day", NULL,
+		"Grade the 3D view with colour lookup tables blended by the hour (dawn, day, dusk, "
+		"night), the weather (rain, snow, fog) and the space (dungeons), on top of colour.* "
+		"(M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-lut-strength:
+	 *
+	 * How much of the lookup tables' colour is used.
+	 */
+	properties[PROP_VIDEO_LUT_STRENGTH] = g_param_spec_double("video-lut-strength", NULL,
+		"How much of the lookup tables' colour the 3D view takes (0 .. 1) (M14)",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-lut-dir:
+	 *
+	 * The player's time-of-day lookup tables.
+	 */
+	properties[PROP_VIDEO_LUT_DIR] = g_param_spec_string("video-lut-dir", NULL,
+		"A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, "
+		"fog.cube and dungeon.cube replace the built-in tables of video.lut-time-of-day "
+		"(null: none) (M14)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-colour-lut:
+	 *
+	 * The player's own lookup table.
+	 */
+	properties[PROP_VIDEO_COLOUR_LUT] = g_param_spec_string("video-colour-lut", NULL,
+		"A .cube colour lookup table (3D or 1D) the 3D view is graded with after the "
+		"time-of-day tables (null: none) (M14)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-vr:
+	 *
+	 * M14 (U14.7): play in a VR headset (--vr).
+	 */
+	properties[PROP_VIDEO_VR] = g_param_spec_boolean("video-vr", NULL,
+		"Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, "
+		"the windows and HUD on a panel in front of you; without an OpenXR runtime and a "
+		"connected headset the game refuses to start (exit status 9); the vr.* options tune it",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:camera-mode:
@@ -1674,7 +2017,8 @@ lf_config_class_init(LfConfigClass *klass)
 	 * UI skin.
 	 */
 	properties[PROP_UI_SKIN] = g_param_spec_enum("ui-skin", NULL,
-		"UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme)",
+		"UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus "
+		"(modern with librefall's own panels); switches at once",
 		LF_TYPE_UI_SKIN_KIND, LF_UI_SKIN_KIND_CLASSIC, RW_FLAGS);
 
 	/**
@@ -2924,6 +3268,58 @@ lf_config_class_init(LfConfigClass *klass)
 		TRUE, RW_FLAGS);
 
 	/**
+	 * LfConfig:foes-revenants:
+	 *
+	 * Revenants and feuds.
+	 */
+	properties[PROP_FOES_REVENANTS] = g_param_spec_boolean("foes-revenants", NULL,
+		"Revenants: a foe that kills the player, or escapes at low health, is remembered by the character "
+		"(across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other "
+		"dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; "
+		"false: Daggerfall's foes)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-return-chance:
+	 *
+	 * Per mille of fresh spawns a due revenant joins.
+	 */
+	properties[PROP_FOES_REVENANT_RETURN_CHANCE] = g_param_spec_int("foes-revenant-return-chance", NULL,
+		"Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant "
+		"joins; in its own lair it always stands (M12)",
+		0, 1000, 250, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-flee-chance:
+	 *
+	 * Per mille of eligible foes that flee at low health.
+	 */
+	properties[PROP_FOES_REVENANT_FLEE_CHANCE] = g_param_spec_int("foes-revenant-flee-chance", NULL,
+		"Per mille of eligible foes that break and run when the player's blows bring them under a fifth "
+		"of their health (a revenant three times as often); one that gets away becomes a revenant (M12)",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-lairs:
+	 *
+	 * Revenants claim lairs.
+	 */
+	properties[PROP_FOES_REVENANT_LAIRS] = g_param_spec_boolean("foes-revenant-lairs", NULL,
+		"A revenant of the second grade and up claims a dungeon near where it was made as its lair, "
+		"marked on the travel map; beating it there ends the feud (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-bands:
+	 *
+	 * Revenants gather followers.
+	 */
+	properties[PROP_FOES_REVENANT_BANDS] = g_param_spec_boolean("foes-revenant-bands", NULL,
+		"A returning revenant brings a band of its own kind, one follower a grade past the first, "
+		"three at most (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:progression-softcap:
 	 *
 	 * Skills past 100.
@@ -3113,6 +3509,33 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:combat-telegraphs:
+	 *
+	 * M12 (U12.2): enemies wind up their melee blows with a tell.
+	 */
+	properties[PROP_COMBAT_TELEGRAPHS] = g_param_spec_boolean("combat-telegraphs", NULL,
+		"Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-poise:
+	 *
+	 * M12 (U12.2): hits wear down poise; at zero the one hit staggers.
+	 */
+	properties[PROP_COMBAT_POISE] = g_param_spec_boolean("combat-poise", NULL,
+		"Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-techniques:
+	 *
+	 * M12 (U12.2): charged swings become weapon techniques.
+	 */
+	properties[PROP_COMBAT_TECHNIQUES] = g_param_spec_boolean("combat-techniques", NULL,
+		"Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:wallet-enabled:
 	 *
 	 * The wallet.
@@ -3192,6 +3615,153 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_SUPPLY_REPAIR_AMOUNT] = g_param_spec_int("supply-repair-amount", NULL,
 		"With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11)",
 		1, 100, 25, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-navigation:
+	 *
+	 * The navigator of dungeons and interiors (M12).
+	 */
+	properties[PROP_AI_NAVIGATION] = g_param_spec_enum("ai-navigation", NULL,
+		"How enemies, the agent and the quest guidance find their way in dungeons and "
+		"interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh "
+		"(the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, "
+		"drops and ladders); baked when a space is entered (M12)",
+		LF_TYPE_NAVIGATOR_KIND, LF_NAVIGATOR_KIND_GRID, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-tactics:
+	 *
+	 * M12 (U12.2): the tactics layer over the enhanced combat AI.
+	 */
+	properties[PROP_AI_TACTICS] = g_param_spec_boolean("ai-tactics", NULL,
+		"Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-prop-cover:
+	 *
+	 * M12 (U12.2): large billboard props block sight and missiles.
+	 */
+	properties[PROP_AI_PROP_COVER] = g_param_spec_boolean("ai-prop-cover", NULL,
+		"Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-town-watch:
+	 *
+	 * The town watch fights hostile monsters in town (M12).
+	 */
+	properties[PROP_AI_TOWN_WATCH] = g_param_spec_boolean("ai-town-watch", NULL,
+		"The town watch fights hostile monsters in town: guards within the call radius "
+		"come to a monster, fight it and respawn after a while; helping them raises the "
+		"region's reputation (M12; off: classic, the watch only answers crimes)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-enabled:
+	 *
+	 * Delves (M12, U12.5).
+	 */
+	properties[PROP_DELVES_ENABLED] = g_param_spec_boolean("delves-enabled", NULL,
+		"Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a "
+		"companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve "
+		"window in towns and at dungeons (M12)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-companion:
+	 *
+	 * The delve companion.
+	 */
+	properties[PROP_DELVES_COMPANION] = g_param_spec_boolean("delves-companion", NULL,
+		"With delves.enabled, the delve companion follows and fights beside the player in delves (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-layout:
+	 *
+	 * How a delve's blocks are chosen.
+	 */
+	properties[PROP_DELVES_LAYOUT] = g_param_spec_enum("delves-layout", NULL,
+		"How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or "
+		"generated (the dungeon's blocks laid out anew around its entrance) (M12)",
+		LF_TYPE_DELVE_LAYOUT_KIND, LF_DELVE_LAYOUT_KIND_SUBSET, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-size:
+	 *
+	 * Interior blocks of a delve.
+	 */
+	properties[PROP_DELVES_SIZE] = g_param_spec_int("delves-size", NULL,
+		"With delves.enabled, the interior blocks of a delve, closed by border blocks (M12)",
+		1, LF_DELVE_MAX_SIZE, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-objective:
+	 *
+	 * The share of foes a delve's objective asks for.
+	 */
+	properties[PROP_DELVES_OBJECTIVE] = g_param_spec_int("delves-objective", NULL,
+		"With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12)",
+		10, 100, 60, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-affixes:
+	 *
+	 * The week's affixes.
+	 */
+	properties[PROP_DELVES_AFFIXES] = g_param_spec_boolean("delves-affixes", NULL,
+		"With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-enabled:
+	 *
+	 * Hunts: prey from the hunt boards.
+	 */
+	properties[PROP_HUNTS_ENABLED] = g_param_spec_boolean("hunts-enabled", NULL,
+		"Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or "
+		"nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, "
+		"kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: "
+		"Daggerfall's taverns)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-torment:
+	 *
+	 * The prey harries its hunter.
+	 */
+	properties[PROP_HUNTS_TORMENT] = g_param_spec_boolean("hunts-torment", NULL,
+		"On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, "
+		"a curse slows the player's steps or spoils the aim, or it steals gold (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-ambush:
+	 *
+	 * The prey may strike first.
+	 */
+	properties[PROP_HUNTS_AMBUSH] = g_param_spec_boolean("hunts-ambush", NULL,
+		"A prey tracked close may ambush the player: it appears behind them and strikes first (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-map-marks:
+	 *
+	 * Signs and lairs on the map.
+	 */
+	properties[PROP_HUNTS_MAP_MARKS] = g_param_spec_boolean("hunts-map-marks", NULL,
+		"Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next "
+		"one chosen so its beacon and compass mark lead there (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-board-anywhere:
+	 *
+	 * The hunt board opens anywhere.
+	 */
+	properties[PROP_HUNTS_BOARD_ANYWHERE] = g_param_spec_boolean("hunts-board-anywhere", NULL,
+		"The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:bots-enabled:
@@ -3706,6 +4276,1106 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-enabled:
+	 *
+	 * Professions: gathering, crafting, the materials bag (M13 U13.1).
+	 */
+	properties[PROP_PROFESSIONS_ENABLED] = g_param_spec_boolean("professions-enabled", NULL,
+		"Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-gather-nodes:
+	 *
+	 * Place gather nodes in dungeons and outside (with professions on).
+	 */
+	properties[PROP_PROFESSIONS_GATHER_NODES] = g_param_spec_boolean("professions-gather-nodes", NULL,
+		"Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-timing-acts:
+	 *
+	 * Crafts at a station play a timing act (off: every craft is good).
+	 */
+	properties[PROP_PROFESSIONS_TIMING_ACTS] = g_param_spec_boolean("professions-timing-acts", NULL,
+		"A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-stations-anywhere:
+	 *
+	 * Craft without standing at the recipe's station.
+	 */
+	properties[PROP_PROFESSIONS_STATIONS_ANYWHERE] = g_param_spec_boolean("professions-stations-anywhere", NULL,
+		"Craft anywhere, without the recipe's station", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-bag-weight:
+	 *
+	 * How much of the materials bag's weight the player carries.
+	 */
+	properties[PROP_PROFESSIONS_BAG_WEIGHT] = g_param_spec_double("professions-bag-weight", NULL,
+		"How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full)",
+		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-auto-skin:
+	 *
+	 * Skin a beast's corpse when it is opened (with skinning learned).
+	 */
+	properties[PROP_PROFESSIONS_AUTO_SKIN] = g_param_spec_boolean("professions-auto-skin", NULL,
+		"Skin a slain beast when its body is opened (with skinning learned)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:fishing-enabled:
+	 *
+	 * Fishing with the fish key (M13 U13.1).
+	 */
+	properties[PROP_FISHING_ENABLED] = g_param_spec_boolean("fishing-enabled", NULL,
+		"Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:fishing-repeat:
+	 *
+	 * How the fish key repeats casts.
+	 */
+	properties[PROP_FISHING_REPEAT] = g_param_spec_enum("fishing-repeat", NULL,
+		"How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast "
+		"again until pressed again or cancelled)", LF_TYPE_FISHING_REPEAT, LF_FISHING_REPEAT_TOGGLE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:fishing-timing-act:
+	 *
+	 * The bite is a timing act.
+	 */
+	properties[PROP_FISHING_TIMING_ACT] = g_param_spec_boolean("fishing-timing-act", NULL,
+		"A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the "
+		"skill alone decides)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-enabled:
+	 *
+	 * World quest boards.
+	 */
+	properties[PROP_WORLDQUESTS_ENABLED] = g_param_spec_boolean("worldquests-enabled", NULL,
+		"World quests: every region keeps a board of timed objectives on the map (kill, gather, "
+		"rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in "
+		"the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests "
+		"only)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-board-size:
+	 *
+	 * World quests per region.
+	 */
+	properties[PROP_WORLDQUESTS_BOARD_SIZE] = g_param_spec_int("worldquests-board-size", NULL,
+		"World quests on a region's board at a time (M13)", 1, 8, 4, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-auto-start:
+	 *
+	 * Take up a world quest by coming to its spot.
+	 */
+	properties[PROP_WORLDQUESTS_AUTO_START] = g_param_spec_boolean("worldquests-auto-start", NULL,
+		"A world quest on offer is taken up when the player comes within about 110 m of its spot, "
+		"without the board (M13)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-show-offers:
+	 *
+	 * Mark the boards' offers on the maps.
+	 */
+	properties[PROP_WORLDQUESTS_SHOW_OFFERS] = g_param_spec_boolean("worldquests-show-offers", NULL,
+		"Mark every world quest on offer on the travel map, not only the tracked ones (M13)", TRUE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-emissary-count:
+	 *
+	 * World quests in one region on one day for the emissary's bonus.
+	 */
+	properties[PROP_WORLDQUESTS_EMISSARY_COUNT] = g_param_spec_int("worldquests-emissary-count", NULL,
+		"World quests done in one region on one game day that earn the emissary's bonus (0: no "
+		"emissary) (M13)", 0, 8, 3, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-emissary-gold:
+	 *
+	 * The emissary's gold.
+	 */
+	properties[PROP_WORLDQUESTS_EMISSARY_GOLD] = g_param_spec_int("worldquests-emissary-gold", NULL,
+		"Gold the emissary's bonus pays besides a rare piece of gear (M13)", 0, 100000, 500, RW_FLAGS);
+
+	/**
+	 * LfConfig:estate-enabled:
+	 *
+	 * Real estate (M13): buy, sell, rent and let houses and buildings.
+	 */
+	properties[PROP_ESTATE_ENABLED] = g_param_spec_boolean("estate-enabled", NULL,
+		"Real estate: the property market of towns, owned and rented properties, tenants, upkeep and "
+		"furniture (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:business-enabled:
+	 *
+	 * Businesses in the player's buildings (M13).
+	 */
+	properties[PROP_BUSINESS_ENABLED] = g_param_spec_boolean("business-enabled", NULL,
+		"Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs "
+		"estate.enabled to own a building)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:invest-enabled:
+	 *
+	 * Investments at the banks (M13).
+	 */
+	properties[PROP_INVEST_ENABLED] = g_param_spec_boolean("invest-enabled", NULL,
+		"Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds "
+		"and stakes in shops (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-schedules:
+	 *
+	 * Townspeople follow day plans (M13 U13.6).
+	 */
+	properties[PROP_LIVING_SCHEDULES] = g_param_spec_boolean("living-schedules", NULL,
+		"Townspeople follow day plans: keepers work their shop's hours and go home, people "
+		"sleep in their houses at night, taverns fill in the evening, the streets empty (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-travellers:
+	 *
+	 * Travellers walk the roads between towns.
+	 */
+	properties[PROP_LIVING_TRAVELLERS] = g_param_spec_boolean("living-travellers", NULL,
+		"Travellers walk the roads between towns, seen near you and simulated far away (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-caravans:
+	 *
+	 * Guarded merchant caravans travel the roads.
+	 */
+	properties[PROP_LIVING_CARAVANS] = g_param_spec_boolean("living-caravans", NULL,
+		"Guarded merchant caravans travel the roads; trade with their people, defend them "
+		"from bandits (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-raids:
+	 *
+	 * Raiding parties march on towns now and then.
+	 */
+	properties[PROP_LIVING_RAIDS] = g_param_spec_boolean("living-raids", NULL,
+		"Now and then a raiding party marches on a town near you along the roads, announced "
+		"when it sets out (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-max-groups:
+	 *
+	 * The most travellers and caravans on the roads at once.
+	 */
+	properties[PROP_LIVING_MAX_GROUPS] = g_param_spec_int("living-max-groups", NULL,
+		"The most traveller parties and caravans on the roads at once (raids not counted)",
+		0, 64, 12, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-near-distance:
+	 *
+	 * Map pixels within which parties stand in the world.
+	 */
+	properties[PROP_LIVING_NEAR_DISTANCE] = g_param_spec_int("living-near-distance", NULL,
+		"Parties within this many map pixels of you (each way) stand in the world; farther "
+		"ones are simulated", 0, 4, 1, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-bandit-chance:
+	 *
+	 * Percent chance a day of walking that bandits beset a party.
+	 */
+	properties[PROP_LIVING_BANDIT_CHANCE] = g_param_spec_int("living-bandit-chance", NULL,
+		"Percent chance, per day of walking off the roads, that bandits beset a party "
+		"(half on a road)", 0, 100, 10, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-raid-interval:
+	 *
+	 * Days between raids, on average.
+	 */
+	properties[PROP_LIVING_RAID_INTERVAL] = g_param_spec_int("living-raid-interval", NULL,
+		"Days between raids on the towns near you, on average", 1, 365, 14, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-enabled:
+	 *
+	 * Survival: hunger, thirst, sleep, wetness and the felt temperature
+	 * (M13; off: Daggerfall's rules).
+	 */
+	properties[PROP_SURVIVAL_ENABLED] = g_param_spec_boolean("survival-enabled", NULL,
+		"Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, "
+		"hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: "
+		"Daggerfall's rules)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-rate:
+	 *
+	 * How fast hunger, thirst and sleep debt grow.
+	 */
+	properties[PROP_SURVIVAL_RATE] = g_param_spec_double("survival-rate", NULL,
+		"How fast hunger, thirst and sleep debt grow (1: the table's rates; M13)",
+		0.1, 10.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-damage:
+	 *
+	 * Starving, dehydration, freezing and scorching heat hurt.
+	 */
+	properties[PROP_SURVIVAL_DAMAGE] = g_param_spec_boolean("survival-damage", NULL,
+		"Starving, dehydration, freezing and scorching heat cost health (M13; false: only "
+		"attribute penalties and fatigue)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-auto-consume:
+	 *
+	 * The pack answers hunger and thirst by itself; a rough rest takes a
+	 * sleeping draught.
+	 */
+	properties[PROP_SURVIVAL_AUTO_CONSUME] = g_param_spec_boolean("survival-auto-consume", NULL,
+		"Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a "
+		"sleeping draught before a rough rest (M13)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-rest-warning:
+	 *
+	 * A warning before resting poisoned or diseased.
+	 */
+	properties[PROP_SURVIVAL_REST_WARNING] = g_param_spec_boolean("survival-rest-warning", NULL,
+		"Warn before resting while poisoned or diseased; resting again within the hour rests "
+		"anyway (M13; works without survival.enabled)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-hud:
+	 *
+	 * The survival indicators on the HUD.
+	 */
+	properties[PROP_SURVIVAL_HUD] = g_param_spec_boolean("survival-hud", NULL,
+		"Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD "
+		"while survival is on (M13)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-enabled:
+	 *
+	 * Law and standing beyond the classic crime system.
+	 */
+	properties[PROP_LAW_ENABLED] = g_param_spec_boolean("law-enabled", NULL,
+		"Law and standing: bounties per region that sentences and fines pay, guards who "
+		"challenge a known criminal, timed banishment, pardons, temple penance, guild "
+		"probation, stolen goods and fences (M13; false: Daggerfall's crime and court only)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-challenge:
+	 *
+	 * Guards challenge known criminals on sight.
+	 */
+	properties[PROP_LAW_CHALLENGE] = g_param_spec_boolean("law-challenge", NULL,
+		"A guard who sees a player the region's watch knows (a bounty, a banishment, a legal "
+		"reputation below -10) stops them: pay the fine, come quietly or resist, instead of "
+		"the classic call of the watch (M13, with law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-banish-days:
+	 *
+	 * Days a court's banishment lasts.
+	 */
+	properties[PROP_LAW_BANISH_DAYS] = g_param_spec_int("law-banish-days", NULL,
+		"Days a court's banishment lasts before it lifts by itself; 0: for ever, as "
+		"Daggerfall (M13, with law.enabled)",
+		0, 3650, 30, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-community-service:
+	 *
+	 * The court offers community service instead of prison.
+	 */
+	properties[PROP_LAW_COMMUNITY_SERVICE] = g_param_spec_boolean("law-community-service", NULL,
+		"A prison sentence may be served as community service instead: 8 hours of work per "
+		"day of prison, within twice the days, while staying in the region (M13, with "
+		"law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-stolen-goods:
+	 *
+	 * Stolen items carry a mark.
+	 */
+	properties[PROP_LAW_STOLEN_GOODS] = g_param_spec_boolean("law-stolen-goods", NULL,
+		"Items stolen from houses and shops are marked stolen: merchants refuse them, fences "
+		"buy them at a discount, a guilty verdict takes them (M13, with law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-report-chance:
+	 *
+	 * The chance a merchant offered stolen goods calls the watch.
+	 */
+	properties[PROP_LAW_REPORT_CHANCE] = g_param_spec_int("law-report-chance", NULL,
+		"Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, "
+		"with law.stolen-goods)",
+		0, 100, 25, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-fence-rate:
+	 *
+	 * What fences pay.
+	 */
+	properties[PROP_LAW_FENCE_RATE] = g_param_spec_int("law-fence-rate", NULL,
+		"Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for "
+		"stolen goods (M13, with law.stolen-goods)",
+		1, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-guild-probation:
+	 *
+	 * Guild breaches put the player on probation.
+	 */
+	properties[PROP_LAW_GUILD_PROBATION] = g_param_spec_boolean("law-guild-probation", NULL,
+		"A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts "
+		"the player on probation instead of expelling them; a second breach expels (M13, with "
+		"law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-probation-days:
+	 *
+	 * Days a guild probation lasts.
+	 */
+	properties[PROP_LAW_PROBATION_DAYS] = g_param_spec_int("law-probation-days", NULL,
+		"Days a guild probation lasts (M13, with law.guild-probation)",
+		1, 365, 14, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-services-anywhere:
+	 *
+	 * Pardons, penance and fences anywhere.
+	 */
+	properties[PROP_LAW_SERVICES_ANYWHERE] = g_param_spec_boolean("law-services-anywhere", NULL,
+		"Buy pardons, do penance and fence goods from the law page anywhere, not only in "
+		"temples, palaces and fences (M13, with law.enabled)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-bounty-boards:
+	 *
+	 * Every other town bulletin board posts kill and fetch bounties (M13).
+	 */
+	properties[PROP_ACTIVITIES_BOUNTY_BOARDS] = g_param_spec_boolean("activities-bounty-boards", NULL,
+		"Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and "
+		"reputation (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-searchables:
+	 *
+	 * Furniture, containers and remains can be searched once a day (M13).
+	 */
+	properties[PROP_ACTIVITIES_SEARCHABLES] = g_param_spec_boolean("activities-searchables", NULL,
+		"Searchables: chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once "
+		"a day for small finds with a Luck roll (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-world-items:
+	 *
+	 * Small items lie in houses, shops and taverns (M13).
+	 */
+	properties[PROP_ACTIVITIES_WORLD_ITEMS] = g_param_spec_boolean("activities-world-items", NULL,
+		"World items: small items lie on the floors of houses, shops and taverns and can be picked up "
+		"(M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-ambient-text:
+	 *
+	 * Occasional flavour lines about the place, time and weather (M13).
+	 */
+	properties[PROP_ACTIVITIES_AMBIENT_TEXT] = g_param_spec_boolean("activities-ambient-text", NULL,
+		"Ambient text: now and then a line about the place, the time of day and the weather (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-ambient-text-seconds:
+	 *
+	 * Seconds of play between two checks for an ambient line.
+	 */
+	properties[PROP_ACTIVITIES_AMBIENT_TEXT_SECONDS] = g_param_spec_int("activities-ambient-text-seconds", NULL,
+		"Seconds of play between two checks for an ambient line (with activities.ambient-text)",
+		5, 3600, 90, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-gravestones:
+	 *
+	 * Gravestones are read for their epitaphs (M13).
+	 */
+	properties[PROP_ACTIVITIES_GRAVESTONES] = g_param_spec_boolean("activities-gravestones", NULL,
+		"Gravestone lore: the activate key reads a gravestone's epitaph (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-family-line:
+	 *
+	 * The family tree and heirs (M13, re-derived from Project Legacy).
+	 */
+	properties[PROP_ACTIVITIES_FAMILY_LINE] = g_param_spec_boolean("activities-family-line", NULL,
+		"The family line: the account's family tree; retiring hands the game to an heir with part of the "
+		"gold, the house and an heirloom (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-permadeath:
+	 *
+	 * With the family line, death hands the game to the heir.
+	 */
+	properties[PROP_ACTIVITIES_PERMADEATH] = g_param_spec_boolean("activities-permadeath", NULL,
+		"Permadeath (with activities.family-line): after a death the heir continues instead of a load",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-heir-gold-percent:
+	 *
+	 * The share of the gold an heir inherits.
+	 */
+	properties[PROP_ACTIVITIES_HEIR_GOLD_PERCENT] = g_param_spec_int("activities-heir-gold-percent", NULL,
+		"Percent of the gold an heir inherits (with activities.family-line)", 0, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-tavern-games:
+	 *
+	 * Cards and the mill board against tavern patrons (M13).
+	 */
+	properties[PROP_ACTIVITIES_TAVERN_GAMES] = g_param_spec_boolean("activities-tavern-games", NULL,
+		"Tavern games: Twenty-One and the mill board against patrons, for wagers (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-arena:
+	 *
+	 * The arena league of the big cities (M13).
+	 */
+	properties[PROP_ACTIVITIES_ARENA] = g_param_spec_boolean("activities-arena", NULL,
+		"The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-anywhere:
+	 *
+	 * Tavern games and arena bouts anywhere (scripts, tests, testing).
+	 */
+	properties[PROP_ACTIVITIES_ANYWHERE] = g_param_spec_boolean("activities-anywhere", NULL,
+		"Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and "
+		"testing)", FALSE, RW_FLAGS);
+
+	/* --- M14 U14.2: the enhanced sky and weather (docs/world/sky.org) --- */
+
+	/**
+	 * LfConfig:video-sky-bodies:
+	 *
+	 * Sun disc, Masser and Secunda, stars.
+	 */
+	properties[PROP_VIDEO_SKY_BODIES] = g_param_spec_boolean("video-sky-bodies", NULL,
+		"Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star "
+		"field that turns with the night and the season over the sky", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-procedural:
+	 *
+	 * The procedural sky gradient instead of the painted sky.
+	 */
+	properties[PROP_VIDEO_SKY_PROCEDURAL] = g_param_spec_boolean("video-sky-procedural", NULL,
+		"Replace the painted SKY pictures with a procedural sky whose colours follow the time of "
+		"day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-clouds:
+	 *
+	 * Volumetric cloud deck.
+	 */
+	properties[PROP_VIDEO_SKY_CLOUDS] = g_param_spec_boolean("video-sky-clouds", NULL,
+		"Draw a drifting, layered cloud deck whose cover follows the weather", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-cloud-shadows:
+	 *
+	 * Cloud shadows on the ground.
+	 */
+	properties[PROP_VIDEO_SKY_CLOUD_SHADOWS] = g_param_spec_boolean("video-sky-cloud-shadows", NULL,
+		"The clouds' shadows drift over the ground by day (with video.sky-clouds)", FALSE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-time-lapse:
+	 *
+	 * Smooth sky while resting.
+	 */
+	properties[PROP_VIDEO_SKY_TIME_LAPSE] = g_param_spec_boolean("video-sky-time-lapse", NULL,
+		"While you rest or loiter the sun, moons, stars and clouds glide through the hours "
+		"instead of jumping an hour at a time", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-fronts:
+	 *
+	 * The simulated regional weather.
+	 */
+	properties[PROP_WEATHER_FRONTS] = g_param_spec_boolean("weather-fronts", NULL,
+		"Weather fronts drift across the Iliac Bay on the day's wind instead of each climate "
+		"rolling its weather every morning; the world and region maps show them", FALSE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-distant-storms:
+	 *
+	 * Storms on the horizon.
+	 */
+	properties[PROP_WEATHER_DISTANT_STORMS] = g_param_spec_boolean("weather-distant-storms", NULL,
+		"Storm clouds and their lightning on the horizon where a storm is near (with "
+		"weather.fronts)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-thunder-delay:
+	 *
+	 * Lightning bolts, thunder after the light.
+	 */
+	properties[PROP_WEATHER_THUNDER_DELAY] = g_param_spec_boolean("weather-thunder-delay", NULL,
+		"Storms strike with visible bolts and each thunder follows its flash by the bolt's "
+		"distance at the speed of sound", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-rain-curtains:
+	 *
+	 * Distant rain shafts.
+	 */
+	properties[PROP_WEATHER_RAIN_CURTAINS] = g_param_spec_boolean("weather-rain-curtains", NULL,
+		"Curtains of rain hang under the clouds where it rains in the distance (with "
+		"weather.fronts)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-wind:
+	 *
+	 * The daily wind.
+	 */
+	properties[PROP_WEATHER_WIND] = g_param_spec_boolean("weather-wind", NULL,
+		"Each day has its wind (direction and strength): trees and plants sway with it and "
+		"clouds and fronts drift with it", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-snow-cover:
+	 *
+	 * Snow that builds and takes tracks.
+	 */
+	properties[PROP_WEATHER_SNOW_COVER] = g_param_spec_boolean("weather-snow-cover", NULL,
+		"Snow settles on the ground while it snows and melts away in warm weather, and your "
+		"footsteps leave tracks in it (instead of winter swapping in snowy ground)", FALSE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:weather-seasonal-flats:
+	 *
+	 * Seasonal trees and plants.
+	 */
+	properties[PROP_WEATHER_SEASONAL_FLATS] = g_param_spec_boolean("weather-seasonal-flats", NULL,
+		"Trees and plants change with the season: fresh in spring, full in summer, turning in "
+		"autumn, bare or snowy in winter", FALSE, RW_FLAGS);
+
+	/* --- M14 (U14.3): the world look (docs/look/world-look.org) --- */
+
+	/**
+	 * LfConfig:video-water:
+	 *
+	 * The look of water.
+	 */
+	properties[PROP_VIDEO_WATER] = g_param_spec_enum("video-water", NULL,
+		"The look of water outside and in dungeons: classic (the animated water tiles) or shader "
+		"(waves, reflections of the sky and the scene, refraction and shoreline foam) (M14)",
+		LF_TYPE_WATER_LOOK, LF_WATER_LOOK_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-windows:
+	 *
+	 * The look of building windows.
+	 */
+	properties[PROP_VIDEO_WINDOWS] = g_param_spec_enum("video-windows", NULL,
+		"Building windows: classic (an even glow at night) or real (glass: rooms glowing behind "
+		"the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14)",
+		LF_TYPE_WINDOW_LOOK, LF_WINDOW_LOOK_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-heat-haze:
+	 *
+	 * Heat shimmer over hot ground.
+	 */
+	properties[PROP_VIDEO_HEAT_HAZE] = g_param_spec_boolean("video-heat-haze", NULL,
+		"A heat shimmer about the horizon outside when the air is hot (deserts and the "
+		"subtropics on sunny afternoons, by climate, hour, season and weather) (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-horizon-ring:
+	 *
+	 * Distant terrain beyond the streamed world.
+	 */
+	properties[PROP_VIDEO_HORIZON_RING] = g_param_spec_boolean("video-horizon-ring", NULL,
+		"Draw the distant land beyond the streamed terrain (a low-detail ring from the world "
+		"map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-horizon-distance:
+	 *
+	 * How far the horizon ring reaches beyond the streamed terrain.
+	 */
+	properties[PROP_VIDEO_HORIZON_DISTANCE] = g_param_spec_int("video-horizon-distance", NULL,
+		"How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain "
+		"(M14)",
+		1, 64, 8, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-landforms:
+	 *
+	 * Terrain detail on top of the world map's heights.
+	 */
+	properties[PROP_VIDEO_LANDFORMS] = g_param_spec_boolean("video-landforms", NULL,
+		"Add rolling hills, ridges and gullies to the wilderness terrain (deterministic, the same "
+		"for everyone); towns, roads, water and the coast stay as they are, and what you walk on "
+		"is what you see; applies from the next game or load (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-landform-relief:
+	 *
+	 * The height of the landform detail.
+	 */
+	properties[PROP_VIDEO_LANDFORM_RELIEF] = g_param_spec_double("video-landform-relief", NULL,
+		"The largest rise or fall the landforms add to the terrain, in metres (M14)",
+		1.0, 40.0, 10.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-grass:
+	 *
+	 * Grass blades on grass ground.
+	 */
+	properties[PROP_VIDEO_GRASS] = g_param_spec_boolean("video-grass", NULL,
+		"Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind "
+		"and fading out with distance (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-grass-density:
+	 *
+	 * How thick the grass grows.
+	 */
+	properties[PROP_VIDEO_GRASS_DENSITY] = g_param_spec_double("video-grass-density", NULL,
+		"How thick the grass grows, 0.1 .. 1 (M14)",
+		0.1, 1.0, 0.7, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-grass-distance:
+	 *
+	 * How far the grass reaches.
+	 */
+	properties[PROP_VIDEO_GRASS_DISTANCE] = g_param_spec_double("video-grass-distance", NULL,
+		"How far from you grass grows, in metres (it thins out over the last third) (M14)",
+		10.0, 120.0, 45.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-trees:
+	 *
+	 * The look of trees.
+	 */
+	properties[PROP_VIDEO_TREES] = g_param_spec_enum("video-trees", NULL,
+		"Trees: classic (the nature billboards) or low-poly (librefall's own low-poly tree "
+		"models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay "
+		"billboards); applies to the land streamed after it changes (M14)",
+		LF_TYPE_TREE_LOOK, LF_TREE_LOOK_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-bodies:
+	 *
+	 * M14 U14.4: draw the player in third person as a skinned Morrowind
+	 * body of their race, dressed in the Morrowind pieces their armour
+	 * and clothing map to, animated from base_anim.  Needs the player's
+	 * Morrowind install; without one the game stays classic.
+	 */
+	properties[PROP_MORROWIND_BODIES] = g_param_spec_boolean("morrowind-bodies", NULL,
+		"Third person: the player as a skinned Morrowind body of their race, wearing the "
+		"Morrowind armour and clothing their gear maps to (needs your Morrowind install)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-first-person:
+	 *
+	 * M14 U14.4: Morrowind's first-person arms, hands and weapon models
+	 * (with its swing animations) instead of Daggerfall's weapon sprites.
+	 */
+	properties[PROP_MORROWIND_FIRST_PERSON] = g_param_spec_boolean("morrowind-first-person", NULL,
+		"First person: Morrowind arms, hands and weapon models with Morrowind's swings "
+		"instead of the weapon sprites (needs your Morrowind install)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-npc-bodies:
+	 *
+	 * M14 U14.4: the walking townspeople as Morrowind bodies of their
+	 * race (the player's when they have none) instead of their sprites.
+	 */
+	properties[PROP_MORROWIND_NPC_BODIES] = g_param_spec_boolean("morrowind-npc-bodies", NULL,
+		"The walking townspeople as Morrowind bodies of their race (the player's when they have "
+		"none) instead of sprites (needs your Morrowind install)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-sheathing:
+	 *
+	 * M14 U14.4: with Morrowind bodies, a weapon put away rides in its
+	 * sheath on the hip or the back.
+	 */
+	properties[PROP_MORROWIND_SHEATHING] = g_param_spec_boolean("morrowind-sheathing", NULL,
+		"With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back "
+		"(two-handed, bows)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-spell-effects:
+	 *
+	 * M14 U14.4: with the Morrowind layer, casting shows Morrowind's
+	 * magic effect at the hands, by the spell's element.
+	 */
+	properties[PROP_MORROWIND_SPELL_EFFECTS] = g_param_spec_boolean("morrowind-spell-effects", NULL,
+		"With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the "
+		"spell's element", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-weapon-glow:
+	 *
+	 * M14 (U14.5): enchanted weapons glow in the first-person view.
+	 */
+	properties[PROP_VIDEO_WEAPON_GLOW] = g_param_spec_boolean("video-weapon-glow", NULL,
+		"Enchanted weapons glow in the first-person view, coloured by the school of "
+		"their enchantment", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-blood-decals:
+	 *
+	 * M14 (U14.5): blood sprays leave decals on walls and floors.
+	 */
+	properties[PROP_VIDEO_BLOOD_DECALS] = g_param_spec_boolean("video-blood-decals", NULL,
+		"Hits leave blood decals on the walls and floors the spray reaches; they fade "
+		"after a while", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-handheld-torch:
+	 *
+	 * M14 (U14.5): a carried light source is held in the off hand.
+	 */
+	properties[PROP_VIDEO_HANDHELD_TORCH] = g_param_spec_boolean("video-handheld-torch", NULL,
+		"A carried torch, lantern or candle is held in the free hand in first person, "
+		"and the player's light flickers with its flame", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-shield-widget:
+	 *
+	 * M14 (U14.5): the equipped shield is drawn in first person.
+	 */
+	properties[PROP_UI_SHIELD_WIDGET] = g_param_spec_boolean("ui-shield-widget", NULL,
+		"Draw the equipped shield in the off hand in first person", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-weapon-widget:
+	 *
+	 * M14 (U14.5): the weapon condition widget.
+	 */
+	properties[PROP_UI_WEAPON_WIDGET] = g_param_spec_boolean("ui-weapon-widget", NULL,
+		"Show the condition of the readied weapon (and shield) beside the first-person "
+		"view", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-footsteps:
+	 *
+	 * Classic footsteps, or immersive ones from the surface under the
+	 * feet (M14 U14.6).
+	 */
+	properties[PROP_AUDIO_FOOTSTEPS] = g_param_spec_enum("audio-footsteps", NULL,
+		"Footsteps: classic (one pair of clips per space, a step every 2.5 m) or immersive "
+		"(Immersive Footsteps: the ground, floor and boots choose the clips, the armour's "
+		"weight their volume)",
+		LF_TYPE_FOOTSTEP_MODE, LF_FOOTSTEP_MODE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-footstep-volume:
+	 *
+	 * Volume factor of the immersive footsteps.
+	 */
+	properties[PROP_AUDIO_FOOTSTEP_VOLUME] = g_param_spec_double("audio-footstep-volume", NULL,
+		"Volume factor of the immersive footsteps", 0.0, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-armor-sway:
+	 *
+	 * Worn armour clinks while moving.
+	 */
+	properties[PROP_AUDIO_ARMOR_SWAY] = g_param_spec_boolean("audio-armor-sway", NULL,
+		"Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' "
+		"armour sway, with Daggerfall's equip sounds)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-armor-sway-volume:
+	 *
+	 * Volume factor of the armour sway.
+	 */
+	properties[PROP_AUDIO_ARMOR_SWAY_VOLUME] = g_param_spec_double("audio-armor-sway-volume", NULL,
+		"Volume factor of the armour sway", 0.0, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-reverb:
+	 *
+	 * Reverb zones (Better Ambience's dungeon reverb, extended).
+	 */
+	properties[PROP_AUDIO_REVERB] = g_param_spec_enum("audio-reverb", NULL,
+		"Reverb of the space you are in (Better Ambience): off, low, medium or high; "
+		"dungeons, caves, halls, rooms and under water each have their room",
+		LF_TYPE_REVERB_LEVEL, LF_REVERB_LEVEL_OFF, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-low-pass:
+	 *
+	 * Muffle everything with the head under water.
+	 */
+	properties[PROP_AUDIO_LOW_PASS] = g_param_spec_boolean("audio-low-pass", NULL,
+		"Muffle every sound while your head is under water (a low-pass on the mix)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-dungeon-fog:
+	 *
+	 * Better Ambience's random fog per dungeon.
+	 */
+	properties[PROP_AUDIO_DUNGEON_FOG] = g_param_spec_boolean("audio-dungeon-fog", NULL,
+		"Give every dungeon its own coloured fog (Better Ambience's foggy dungeons; not in "
+		"castles)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-sound-beds:
+	 *
+	 * Layered ambient loops per environment.
+	 */
+	properties[PROP_AUDIO_SOUND_BEDS] = g_param_spec_boolean("audio-sound-beds", NULL,
+		"Layered ambient loops: a wind bed and rain outside (muffled indoors), birds, "
+		"crickets, the crowd of a town, drips in dungeons", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-sound-bed-volume:
+	 *
+	 * Volume of the sound beds.
+	 */
+	properties[PROP_AUDIO_SOUND_BED_VOLUME] = g_param_spec_double("audio-sound-bed-volume", NULL,
+		"Volume of the sound beds (times the sound effect and master volumes)",
+		0.0, 1.0, 0.6, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-midi-out:
+	 *
+	 * A system MIDI port for the music instead of the synthesizer.
+	 */
+	properties[PROP_AUDIO_MIDI_OUT] = g_param_spec_string("audio-midi-out", NULL,
+		"Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA "
+		"sequencer port (\"128:0\", a client name such as \"FLUID Synth\") or \"auto\" "
+		"(null: the synthesizer)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-turn:
+	 *
+	 * M14 (U14.7): how the turn stick turns.
+	 */
+	properties[PROP_VR_TURN] = g_param_spec_enum("vr-turn", NULL,
+		"How the main hand's stick turns you: snap (by vr.snap-angle, once per push; the "
+		"comfortable one) or smooth (at vr.turn-speed)",
+		LRG_TYPE_VR_TURN_MODE, LRG_VR_TURN_MODE_SNAP, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-snap-angle:
+	 *
+	 * Degrees of one snap turn.
+	 */
+	properties[PROP_VR_SNAP_ANGLE] = g_param_spec_double("vr-snap-angle", NULL,
+		"Degrees one snap turn turns you", 15.0, 90.0, 45.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-turn-speed:
+	 *
+	 * Smooth turning at full stick, degrees per second.
+	 */
+	properties[PROP_VR_TURN_SPEED] = g_param_spec_double("vr-turn-speed", NULL,
+		"Smooth turning at full stick, degrees per second", 10.0, 360.0, 120.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-vignette:
+	 *
+	 * Darken the edges of the view while moving or turning.
+	 */
+	properties[PROP_VR_VIGNETTE] = g_param_spec_boolean("vr-vignette", NULL,
+		"Darken the edges of the view while you move or turn by stick (and blink on a snap "
+		"turn): eases motion sickness", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-vignette-strength:
+	 *
+	 * How far the vignette closes.
+	 */
+	properties[PROP_VR_VIGNETTE_STRENGTH] = g_param_spec_double("vr-vignette-strength", NULL,
+		"How far the comfort vignette closes at full speed (0 .. 1)", 0.0, 1.0, 0.6, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-seated:
+	 *
+	 * Seated play.
+	 */
+	properties[PROP_VR_SEATED] = g_param_spec_boolean("vr-seated", NULL,
+		"Seated play: your view stays at standing height whatever your head's height (a "
+		"real crouch does not crouch); standing, a real crouch lowers the view", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-height:
+	 *
+	 * Metres added to the calibrated eye height.
+	 */
+	properties[PROP_VR_HEIGHT] = g_param_spec_double("vr-height", NULL,
+		"Metres added to the eye height the headset is calibrated to (the main stick's click "
+		"recalibrates): negative for a shorter view", -1.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-resolution-scale:
+	 *
+	 * Eye image size relative to the runtime's recommendation.
+	 */
+	properties[PROP_VR_RESOLUTION_SCALE] = g_param_spec_double("vr-resolution-scale", NULL,
+		"Each eye's image size relative to the runtime's recommendation (sharper text above "
+		"1, faster below); read when the headset starts", 0.5, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-ui-distance:
+	 *
+	 * Metres from the eyes to the UI panel.
+	 */
+	properties[PROP_VR_UI_DISTANCE] = g_param_spec_double("vr-ui-distance", NULL,
+		"How far ahead (metres) the panel with the windows and the HUD stands", 0.5, 4.0, 1.4,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-ui-width:
+	 *
+	 * The UI panel's width in metres.
+	 */
+	properties[PROP_VR_UI_WIDTH] = g_param_spec_double("vr-ui-width", NULL,
+		"The panel's width in metres (its height follows the window's shape)", 0.4, 4.0, 1.6,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-swing-speed:
+	 *
+	 * Hand speed that swings the weapon.
+	 */
+	properties[PROP_VR_SWING_SPEED] = g_param_spec_double("vr-swing-speed", NULL,
+		"How fast (metres per second) the main hand must move to swing the weapon; the "
+		"swing's direction picks the strike", 0.5, 10.0, 2.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-main-hand:
+	 *
+	 * The hand that aims, swings and activates.
+	 */
+	properties[PROP_VR_MAIN_HAND] = g_param_spec_enum("vr-main-hand", NULL,
+		"The hand that aims, swings, activates and turns (right or left); the other moves "
+		"and casts", LRG_TYPE_VR_HAND, LRG_VR_HAND_RIGHT, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-reduced-motion:
+	 *
+	 * Limit the camera and view motion and the screen flashes.
+	 */
+	properties[PROP_A11Y_REDUCED_MOTION] = g_param_spec_boolean("a11y-reduced-motion", NULL,
+		"Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most "
+		"controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a "
+		"quarter of their strength (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-flash-intensity:
+	 *
+	 * The strength of full-screen flashes.
+	 */
+	properties[PROP_A11Y_FLASH_INTENSITY] = g_param_spec_double("a11y-flash-intensity", NULL,
+		"The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 "
+		"(classic); a11y.reduced-motion caps it at 0.25 (M14)",
+		0.0, 1.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-colour-blind:
+	 *
+	 * A colour-blind filter over the 3D view and the UI's colours.
+	 */
+	properties[PROP_A11Y_COLOUR_BLIND] = g_param_spec_enum("a11y-colour-blind", NULL,
+		"A colour vision filter over the 3D view (after the colour grade) and the UI's text and "
+		"fill colours: off, protanopia, deuteranopia or tritanopia (M14)",
+		LF_TYPE_COLOUR_BLIND, LF_COLOUR_BLIND_OFF, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-colour-blind-mode:
+	 *
+	 * Correct the colours for such a viewer, or simulate what they see.
+	 */
+	properties[PROP_A11Y_COLOUR_BLIND_MODE] = g_param_spec_enum("a11y-colour-blind-mode", NULL,
+		"What a11y.colour-blind does: correct (shift what the viewer cannot tell apart into "
+		"colours they can) or simulate (show what such a viewer sees) (M14)",
+		LF_TYPE_COLOUR_BLIND_MODE, LF_COLOUR_BLIND_MODE_CORRECT, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-high-contrast:
+	 *
+	 * The high-contrast UI theme.
+	 */
+	properties[PROP_A11Y_HIGH_CONTRAST] = g_param_spec_boolean("a11y-high-contrast", NULL,
+		"High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger "
+		"crosshair and a large pointer (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-palettize:
+	 *
+	 * Draw the 3D view with Daggerfall's 256 colours.
+	 */
+	properties[PROP_VIDEO_PALETTIZE] = g_param_spec_boolean("video-palettize", NULL,
+		"Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel "
+		"the nearest colour, after the colour grade (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-dither:
+	 *
+	 * An ordered dither before the palette.
+	 */
+	properties[PROP_VIDEO_DITHER] = g_param_spec_boolean("video-dither", NULL,
+		"With video.palettize, an ordered (8 x 8 Bayer) dither before the palette, so gradients "
+		"become patterns instead of bands (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-aspect-correct:
+	 *
+	 * The 3D view at 4:3, retro pixels 1.2 tall.
+	 */
+	properties[PROP_VIDEO_ASPECT_CORRECT] = g_param_spec_boolean("video-aspect-correct", NULL,
+		"Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn "
+		"at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as "
+		"wide, as on a 1990s monitor (M14)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:online-server:

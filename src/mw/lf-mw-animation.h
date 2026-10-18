@@ -177,6 +177,49 @@ lf_mw_animation_find_group(
 );
 
 /**
+ * lf_mw_animation_find_marker:
+ * @self: an #LfMwAnimation
+ * @group: a group such as "weapononehand", any case
+ * @event: an event such as "chop start" or "self release", any case
+ * @out_time: (out) (optional): the marker's time
+ *
+ * Finds the first "Group: Event" marker.  A text key may hold several
+ * lines; a line without a colon continues the group of the line before
+ * it in the same key ("WeaponOneHand: Chop Hit" then "Chop Small Follow
+ * Start").
+ *
+ * Returns: %TRUE when the marker exists
+ */
+gboolean
+lf_mw_animation_find_marker(
+	LfMwAnimation *self,
+	const gchar   *group,
+	const gchar   *event,
+	gfloat        *out_time
+);
+
+/**
+ * lf_mw_animation_find_marker_range:
+ * @self: an #LfMwAnimation
+ * @group: a group, any case
+ * @start_event: the event opening the range, such as "chop start"
+ * @stop_event: the event closing it, such as "chop small follow stop"
+ * @out_start: (out) (optional): the start time
+ * @out_stop: (out) (optional): the first @stop_event at or after it
+ *
+ * Returns: %TRUE when both markers exist in order
+ */
+gboolean
+lf_mw_animation_find_marker_range(
+	LfMwAnimation *self,
+	const gchar   *group,
+	const gchar   *start_event,
+	const gchar   *stop_event,
+	gfloat        *out_start,
+	gfloat        *out_stop
+);
+
+/**
  * lf_mw_animation_get_track_count:
  * @self: an #LfMwAnimation
  *

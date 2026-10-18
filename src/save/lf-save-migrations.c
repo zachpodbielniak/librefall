@@ -74,9 +74,22 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_GEAR_SAVE_SECTION, LF_SAVE_VERSION_GEAR },
 	{ LF_MASTERY_SAVE_SECTION, LF_SAVE_VERSION_MASTERY },
 	{ LF_COMBAT_FEEL_SAVE_SECTION, LF_SAVE_VERSION_COMBAT },
-	{ LF_BOTS_SAVE_SECTION, LF_SAVE_VERSION_BOTS },
+	{ LF_REVENANTS_SAVE_SECTION, LF_SAVE_VERSION_REVENANTS },
+	{ LF_DELVES_SAVE_SECTION, LF_SAVE_VERSION_DELVES },
+	{ LF_PROFESSIONS_SAVE_SECTION, LF_SAVE_VERSION_PROFESSIONS },
+	{ LF_WORLD_QUESTS_SAVE_SECTION, LF_SAVE_VERSION_WORLD_QUESTS },
+	{ LF_HUNTS_SAVE_SECTION, LF_SAVE_VERSION_HUNTS },
 	{ LF_GATES_SAVE_SECTION, LF_SAVE_VERSION_GATES },
 	{ LF_WORLD_BOSSES_SAVE_SECTION, LF_SAVE_VERSION_WORLD_BOSSES },
+	{ LF_ESTATE_SAVE_SECTION, LF_SAVE_VERSION_ESTATE },
+	{ LF_BUSINESSES_SAVE_SECTION, LF_SAVE_VERSION_BUSINESSES },
+	{ LF_INVESTMENTS_SAVE_SECTION, LF_SAVE_VERSION_INVESTMENTS },
+	{ LF_LIVING_SAVE_SECTION, LF_SAVE_VERSION_LIVING },
+	{ LF_SURVIVAL_SAVE_SECTION, LF_SAVE_VERSION_SURVIVAL },
+	{ LF_LAW_SAVE_SECTION, LF_SAVE_VERSION_LAW },
+	{ LF_ACTIVITIES_SAVE_SECTION, LF_SAVE_VERSION_ACTIVITIES },
+	{ LF_ATMOSPHERE_SAVE_SECTION, LF_SAVE_VERSION_ATMOSPHERE },
+	{ LF_BOTS_SAVE_SECTION, LF_SAVE_VERSION_BOTS },
 };
 
 guint
@@ -246,9 +259,12 @@ stamp_items(GVariant *value)
 
 	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
 		g_autoptr(GVariant) inner = NULL;
+		g_autoptr(GVariant) stamped = NULL;
 
+		/* stamp_items() returns a full reference: the box takes its own */
 		inner = g_variant_get_variant(value);
-		return g_variant_ref_sink(g_variant_new_variant(stamp_items(inner)));
+		stamped = stamp_items(inner);
+		return g_variant_ref_sink(g_variant_new_variant(stamped));
 	}
 	if (!g_variant_is_container(value))
 		return g_variant_ref(value);

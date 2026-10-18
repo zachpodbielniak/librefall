@@ -109,7 +109,15 @@ struct _LfScene {
 	gfloat             static_max[3];
 	GArray            *props;             /* ModelProp (U9.3) */
 	GHashTable        *prop_batches;      /* LfMesh* -> LfModelBatch (owned) */
+	GArray            *placements;        /* Placement (U13.9) */
 };
+
+/* one static model as a builder placed it (M13, U13.9) */
+typedef struct {
+	guint32 model_id;
+	gfloat  centre[3];
+	gfloat  radius;
+} Placement;
 
 /* LfSceneSpawn holds no pointers: copies are plain memory copies */
 LfSceneSpawn *
@@ -203,6 +211,7 @@ lf_scene_finalize(GObject *object)
 	g_ptr_array_unref(self->objects);
 	g_array_unref(self->props);
 	g_hash_table_unref(self->prop_batches);
+	g_array_unref(self->placements);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
 }
@@ -221,6 +230,7 @@ static void
 lf_scene_init(LfScene *self)
 {
 	self->billboards = lrg_billboard_batch_new();
+	self->placements = g_array_new(FALSE, FALSE, sizeof(Placement));
 	self->flats = g_array_new(FALSE, FALSE, sizeof(Flat));
 	self->markers = g_array_new(FALSE, FALSE, sizeof(Marker));
 	self->spawns = g_array_new(FALSE, FALSE, sizeof(LfSceneSpawn));
@@ -486,6 +496,62 @@ lf_scene_set_flat_position(
 	lrg_billboard_batch_set_position(self->billboards, flat->billboard, &pos);
 	if (flat->prop >= 0)
 		set_prop_translation(self, flat->prop, position);
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_flat_sway(
+	LfScene *self,
+	guint    index,
+	gfloat   weight
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	lrg_billboard_batch_set_sway(self->billboards, g_array_index(self->flats, Flat, index).billboard,
+	                             weight);
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_flat_tint(
+	LfScene      *self,
+	guint         index,
+	const guint8 *rgba
+){
+	GrlColor tint;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	if (rgba == NULL) {
+		lrg_billboard_batch_set_tint(self->billboards,
+		                             g_array_index(self->flats, Flat, index).billboard, NULL);
+		return;
+	}
+	tint.r = rgba[0];
+	tint.g = rgba[1];
+	tint.b = rgba[2];
+	tint.a = rgba[3];
+	lrg_billboard_batch_set_tint(self->billboards, g_array_index(self->flats, Flat, index).billboard,
+	                             &tint);
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_wind(
+	LfScene *self,
+	gfloat   direction_x,
+	gfloat   direction_z,
+	gfloat   lean,
+	gfloat   gust,
+	gfloat   frequency,
+	gdouble  time
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+
+	lrg_billboard_batch_set_wind(self->billboards, direction_x, direction_z, lean, gust, frequency);
+	lrg_billboard_batch_set_wind_time(self->billboards, time);
 }
 
 void
@@ -1096,6 +1162,15 @@ lf_scene_draw(
 	eye.y = camera_position[1];
 	eye.z = camera_position[2];
 
+	/* M14: a shadow pass draws the static models only (billboards face
+	 * the eye, not the light) */
+	if (lf_lighting_is_shadow_pass()) {
+		lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
+		draw_objects(self);
+		draw_props(self);
+		return;
+	}
+
 	mark_emissive_flats(self);
 	lf_perf_begin(LF_PERF_MODELS);
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
@@ -1107,6 +1182,76 @@ lf_scene_draw(
 	lf_perf_count(LF_PERF_COUNT_FLAT_BATCHES, 1);
 	lrg_billboard_batch_draw(self->billboards, &eye);
 	lf_perf_end(LF_PERF_FLATS);
+}
+
+/* --- M14 (U14.3): the window glass pass (documented in lf-scene-private.h) --- */
+
+gboolean
+lf_scene_has_window_materials(LfScene *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (lf_model_batch_has_windows(self->models))
+		return TRUE;
+	g_hash_table_iter_init(&iter, self->object_models);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (lf_model_batch_has_windows((LfModelBatch *)value))
+			return TRUE;
+	g_hash_table_iter_init(&iter, self->prop_batches);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (lf_model_batch_has_windows((LfModelBatch *)value))
+			return TRUE;
+	return FALSE;
+}
+
+void
+lf_scene_draw_windows(
+	LfScene   *self,
+	GrlShader *shader
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(GRL_IS_SHADER(shader));
+
+	lf_model_batch_draw_windows(self->models, shader);
+	/* objects and props as draw_objects() and draw_props() place them */
+	for (i = 0; i < self->objects->len; i++) {
+		LfSceneObject *object;
+		LfModelBatch *batch;
+		LfTransform transform;
+		guint32 model_id;
+
+		object = (LfSceneObject *)g_ptr_array_index(self->objects, i);
+		model_id = lf_scene_object_get_model_id(object);
+		batch = model_id != 0 ? (LfModelBatch *)g_hash_table_lookup(self->object_models,
+		                                                            GUINT_TO_POINTER(model_id)) : NULL;
+		if (batch == NULL || !lf_model_batch_has_windows(batch))
+			continue;
+		lf_scene_object_get_transform(object, &transform);
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(transform.m);
+		lf_model_batch_draw_windows(batch, shader);
+		grl_rlgl_pop_matrix();
+	}
+	for (i = 0; i < self->props->len; i++) {
+		const ModelProp *prop;
+		LfModelBatch *batch;
+
+		prop = &g_array_index(self->props, ModelProp, i);
+		if (!prop->visible)
+			continue;
+		batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, prop->mesh);
+		if (batch == NULL || !lf_model_batch_has_windows(batch))
+			continue;
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(prop->transform.m);
+		lf_model_batch_draw_windows(batch, shader);
+		grl_rlgl_pop_matrix();
+	}
 }
 
 /* --- M2: collision sink and scene objects (contract U2.0) --- */
@@ -1485,4 +1630,56 @@ lf_scene_get_flat_model(
 	g_return_val_if_fail(flat < self->flats->len, -1);
 
 	return g_array_index(self->flats, Flat, flat).prop;
+}
+
+/* --- M13 (U13.9): the placed static models --- */
+
+void
+lf_scene_add_placement(
+	LfScene      *self,
+	guint32       model_id,
+	const gfloat *centre,
+	gfloat        radius
+){
+	Placement p;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(centre != NULL);
+
+	p.model_id = model_id;
+	memcpy(p.centre, centre, sizeof(p.centre));
+	p.radius = radius;
+	g_array_append_val(self->placements, p);
+}
+
+guint
+lf_scene_get_placement_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+
+	return self->placements->len;
+}
+
+gboolean
+lf_scene_get_placement(
+	LfScene *self,
+	guint    index,
+	guint32 *model_id,
+	gfloat  *centre,
+	gfloat  *radius
+){
+	const Placement *p;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->placements->len)
+		return FALSE;
+	p = &g_array_index(self->placements, Placement, index);
+	if (model_id != NULL)
+		*model_id = p->model_id;
+	if (centre != NULL)
+		memcpy(centre, p->centre, sizeof(p->centre));
+	if (radius != NULL)
+		*radius = p->radius;
+	return TRUE;
 }

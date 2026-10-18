@@ -44,6 +44,9 @@
 - [[file:l10n/00_index.org][l10n/]]: localization (M9): the engine's string table, =ui.language=, Daggerfall Unity translation packs, fallback glyphs for the classic fonts
 - [[file:bots/00_index.org][bots/]]: bot brains (M17): the actor action layer (the player, companion bodies, server bodies), roles, difficulty, personality, behaviours, the offline party and companions, =lf.bots=
 - [[file:steeds/00_index.org][steeds/]]: owned horses and wagons: following, care, coats, wagon sizes and upkeep, the caravan, the merchant yards, the holdings window (M10)
+- [[file:living/00_index.org][living/]]: the living world (M13): townspeople's day plans and sleep, taverns busier in the evening, travellers and guarded caravans on the roads, bandits, raiding parties on towns
+- [[file:activities/00_index.org][activities/]]: things to do (M13): bounty boards, searchables, items lying in the world, ambient text, gravestone lore, the family line, tavern card and board games, the arena league
+- [[file:vr/00_index.org][vr/]]: playing in a VR headset (=--vr=): the OpenXR session, the tracking-to-world rig, stereo rendering, the motion controllers, the world-space UI panel, the comfort options (M14)
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port
 - [[file:entity/00_index.org][entity/]]: entities, the player, races, progression and rest, enemies, directional billboards, enemy AI, the entity manager, NPCs and townsfolk (M6)
@@ -55,5 +58,8 @@
 - [[file:media/00_index.org][media/]]: VID and FLC cinematics, the intro sequence, the in-game cinematics queue (M7)
 - [[file:testing/00_index.org][testing/]]: test layers (=make tests=, =test-arena2=, =test-play=, =test-window=, =test-certify=, the perf scenes), the certification scripts (M7) and the manual play-through checklist (M2 to M7)
 - [[file:features/00_index.org][features/]]: optional gameplay features
+- [[file:delves/00_index.org][delves/]]: delves (M12): short runs through a dungeon's few blocks with tiers, affixes, rewards, a companion, keys, a weekly bountiful delve and a journey
+- [[file:professions/00_index.org][professions/]]: professions (M13): gathering, gather nodes, crafting stations with timing acts, masterworks, the materials bag, fishing
 - [[file:online/00_index.org][online/]]: online play (M16): the wire protocol, =librefall-server=, accounts and security, the server's versioned state, the client feature
 - [[file:events/00_index.org][events/]]: world events (M13): Oblivion gates and their planes, offline world bosses
+- [[file:survival/00_index.org][survival/]]: survival (M13): hunger, thirst, sleep, wetness, the felt temperature, camping, campfires, the survival pack, regional tavern menus, the rest warning

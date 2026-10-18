@@ -1,0 +1,155 @@
+#+title: Revenants and feuds
+#+description: The feud ledger: foes that kill the player or escape return stronger, renamed and taunting; the spawn injection rules, the yield and the kill-or-spare choice, trophies, lairs, bands, the ledger file that survives a death, what is saved, the hooks and the script API (M12 U12.3)
+#+authors: Zach Podbielniak
+#+categories: librefall entity foes revenants m12
+#+created: 2026-10-17T18:00:00-04:00
+#+updated: 2026-10-17T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M12 unit U12.3 ("Revenants and feuds" of the [[file:../roadmap.org][roadmap]]'s milestone 12).  With =foes.revenants= a foe that kills the player, or breaks and runs at low health and gets away, is remembered by the character.  It comes back later, in another dungeon or a wilderness encounter, stronger (its level, its rank through the elite and champion foes of [[file:foes.org][foes.org]], its health and blows), under a name of its own ("Given the Epithet", the naming rule of special foes) and taunting.  Beaten, it yields: the player kills it for a trophy or spares it (an ally that tells of another revenant's lair, or a nemesis that returns).  From its second grade it brings a band and claims a dungeon as its lair, marked on the travel map; beaten there, its feud ends.
+
+Everything is off in a plain run (=foes.revenants= is =false=): Daggerfall's foes, as classic has them.  The shape is re-derived from Daggerfall Online's revenants (MIT; [[file:../licenses.org][licenses.org]]), on librefall's own numbers, lists and lines.
+
+| Part | Where |
+|------+-------|
+| the record and the rules | =src/foes/lf-revenant.{h,c}= (=LfRevenant=, =LfRevenantDeed=, =LfRevenantState=, =LfRevenantEnd=, =LfRevenantMercy=, =lf_revenant_*()=) |
+| the ledger in a session | =src/foes/lf-revenants.{h,c}= (=LfRevenants=, object data of the session, =lf_revenants_attach()= in =lf-session.c= after the foes) |
+| the words and the choice | =src/ui/windows/revenants/lf-ui-revenants.{h,c}= (HUD messages, the message box) |
+| the badge | =lf_revenants_describe()= in the target frame (=src/ui/windows/hud/lf-ui-hud-pieces.c=) |
+| scripts | =lf.revenants.*= (=src/scripting/lf-script-api-revenants.c=) |
+
+* A revenant's record
+
+| Field | Meaning |
+|-------+---------|
+| id | its id in the ledger, from 1, never reused (=next-id=) |
+| revision | the ledger revision of its last change; a merge keeps the copy of the higher revision |
+| seed | drawn from the foe's load id, kind and the game time; picks its name, epithets, return delays, powers and trophy, so one revenant always reads the same |
+| given, name | its given name (kept for good) and "Given the Epithet" (a new epithet with every grade) |
+| kind-name, mobile-id, humanoid | what it stands as; a person speaks its taunts, a beast's manner is told |
+| level, rank, affixes | the level and the foe rank it was made at; a champion's powers, kept between returns |
+| grade | 1 .. =LF_REVENANT_MAX_GRADE= (5): each deed after the first, and a nemesis's or a slipped-away revenant's return, raises it by one |
+| deed, kills, escapes, returns | its last deed (=slew=, =fled=) and its counts |
+| state, end | =biding=, =out= (standing as a foe), =yielded= (kneeling), =ended=; how a feud ended (=slain=, =spared=, =lair-cleared=, =died=, =forgotten=) |
+| born, due | game seconds (=lf_world_time_to_seconds()=) of its making and from which it may return |
+| origin | the world map pixel where it was made (its lair is picked near it) |
+| lair | a dungeon's location name and map pixel |
+| trophy | the name of the trophy its death gave |
+| load-id, space-key | the foe it stands as, while it stands |
+
+* Who becomes one
+
+Two deeds make a revenant (=lf_revenants_record()=), with =foes.revenants= on:
+
+| Deed | How |
+|------+-----|
+| *Slew* | =player-died= names the killer (=killer-load-id=): a foe of the active space becomes a revenant, or the revenant it stands as is raised a grade.  The killer is named at once and stands as the revenant (=out=); with Daggerfall's load on death the world it stood in is gone, and the ledger file (below) carries the revenant into the reloaded game as =biding=. |
+| *Fled* | A foe the player's blows bring under a fifth of its health (=LF_REVENANT_FLEE_HEALTH=) rolls once against =foes.revenant-flee-chance= (per mille, a revenant three times as often).  Won, it stops fighting and runs for =LF_REVENANT_FLEE_SECONDS= (6 s) at 4.5 m/s, turning round walls (a ray of the collision world).  Thirty metres off at any time, or more than twelve when its run ends, it has escaped: it is recorded (or raised) and leaves the world.  Caught within twelve metres, it is *cornered*: it turns, fights to the end and never runs again. |
+
+A band follower's deed counts for its leader.  Never the city watch, a summoned minion, or a foe under =foes.min-level=.  A sixth living revenant makes the weakest, oldest biding one *forgotten* (=LF_REVENANTS_MAX=, 5); the ledger keeps the newest twelve ended feuds (=LF_REVENANTS_ENDED_MAX=) and the ids of the records it dropped, so no merge raises them again.
+
+* Its return
+
+** When
+
+A revenant is due one to three game days after its deed (=lf_revenant_return_delay()=, by its seed and grade).  One left behind (its foe not found after a load or a change of space) is due again six hours later at the soonest (=LF_REVENANT_LOST_SECONDS=).  Only one revenant stands at a time.
+
+** The spawn injection rules
+
+1. A fresh spawn (=entity-spawned= without =restored=, never while a save loads) of a hostile foe that is neither the city watch, a summoned minion nor a band follower is a trigger.
+2. In a revenant's own lair (the player in a dungeon at its lair's map pixel), the lair's revenant always comes, due or not.
+3. Otherwise the due revenant of the highest grade (then the longest due) comes on =foes.revenant-return-chance= per mille of triggers (250: one in four), drawn on the session's seeded stream.
+4. It stands at the next post-update beside the foe it joins (1.5 m off), so a dungeon's foes and a wilderness encounter (=LfEncounters=, M6) both bring it.
+5. Entering its lair (=space-changed=) stands it too, beside the first hostile foe of the place or six metres ahead of the player.
+
+** Its strength
+
+=lf_revenants_stand()= spawns its kind and, inside that spawn's =entity-spawned= (priority -1100, before =LfFoes= rolls at -1000):
+
+| Step | Rule |
+|------+------|
+| level | its level + 2 a grade (=lf_revenant_level_for_grade()=, at most 100) |
+| rank | an elite, a champion from the third grade or when it was one (=lf_revenant_rank_for_grade()=); a champion's powers drawn once from its seed and kept |
+| promotion | =lf_foes_promote()=: =enemy-promoted=, the rank's health (=foes.elite-health= / =foes.champion-health=), blows and glow |
+| grade | its health times 1 + 0.25 a grade, its blows times 1 + 0.1 a grade (=lf_revenant_health_scale()=, =lf_revenant_damage_scale()=) |
+| name | its own, on the foe |
+| band | with =foes.revenant-bands=, one follower of its kind a grade past the first, three at most (=lf_revenant_band_size()=), round it a quarter turn apart |
+
+Then =revenant-returned= and =LfRevenants::returned=.  The first time it sees the player within 25 m (=LF_REVENANT_TAUNT_DISTANCE=; ten metres or the AI's sight), it taunts once (=LfRevenants::taunted=, a HUD message): a person by its last deed ("You let me go, Ayla. That was your mistake.") or, from the third grade, as one risen again; a beast's manner is told ("Grushnak the Scarred bares its teeth: it remembers you.").  The target frame names it in blood red with the badge "Revenant II: Elite Orc".
+
+* Beaten: kill or spare
+
+The player's blow that would kill a standing revenant leaves it at one health on its knees (=damage=, priority 900, after every transform): its fight is over, no blow reaches it, its badge reads "Revenant II: beaten, yielding".  =LfRevenants::yielded= asks the player (the message box "Kill" / "Spare"); dismissed, it kneels and asks again when the player steps back within 2.5 m after walking four metres off.  Left kneeling for 90 s of play, or 60 m away, it slips away a grade stronger.  Killed by anyone else before it yields, its feud ends (=died=), without a trophy.
+
+| Choice | What comes |
+|--------+------------|
+| *Kill* (=lf_revenants_kill()=) | its trophy goes into its body (the pack when it leaves none): a weapon at the player's level of the grade's tier (uncommon, rare, epic, epic, legendary; =lf_revenant_trophy_tier()=, through gear tiers when they run), named "Grushnak's Grudge" (=lf_revenant_make_trophy_name()=), identified.  The feud ends =slain=, or =lair-cleared= in its own lair. |
+| *Spare* (=lf_revenants_spare()=) | it leaves the world.  Half of the spared (=LF_REVENANT_ALLY_PER_MILLE=, seeded), and every one spared in its own lair, become *allies*: the feud ends =spared= and it tells of another living revenant's lair (claiming one for it when lairs are on; the HUD says so and the lair is pinned).  The rest are *nemeses*: they bide a grade stronger and return. |
+
+* Lairs
+
+From its second grade, with =foes.revenant-lairs=, a revenant claims a lair (=lf_revenants_pick_lair()=): of the three claimable dungeons (a labyrinth, keep, ruin, graveyard or coven; =lf_revenant_is_lair_type()=) nearest to where it was made in that region of MAPS.BSA, never that very pixel, one picked by its seed (=lf_revenant_pick_lair()=).  A lair is pinned on the travel map as "Lair: <location>" (=LfMapPins=, [[file:../explore/map-pins.org][explore/map-pins.org]]) while the feud lasts; the pin goes when it ends (only the ledger's own pin; one the player placed there stays).  In its lair it always stands, and beaten there its feud ends whichever the choice.  Scripts claim one with =lf.revenants.claim_lair=.
+
+* The feud ledger: deaths and reloads
+
+The ledger is saved as the section =revenants= (version 1), and also written, at every change, to the ledger file =<profile data>/revenants/<ledger-id>.yaml= (=lf_revenants_write_file()=; =lf_profile_build_data_path()=).  The file is how the feud survives Daggerfall's load on death: the death writes it, the reload merges it.
+
+- A ledger has an id (16 hex digits, not from the game's dice) and the character it belongs to.  A new game starts a new ledger.
+- Loading a save restores its section, merged with the ledger held when both are the same ledger; then the file of that ledger is merged (=lf_revenants_merge_file()=).  Per record the higher revision wins; forgotten ids stay dropped; the next id and revision are the higher.  So a death after the last save is never lost, and a revenant slain since is never raised by an older save.
+- A save without the section (from before M12, or written with the section of a mod not installed) keeps the ledger held when it belongs to the same character (the player's name), and starts a fresh one for another character.
+- The file writes standing and kneeling revenants as =biding= (a fresh world holds no foe for them).  The section keeps =out= with the foe's load id and space key; after a load, a revenant whose foe stands again in that space is linked to it, the others bide (due no sooner than six hours on).
+- A broken section is logged and skipped (the character loads; the ledger stays as it was); a broken or foreign file is refused and changes nothing.  A file write that fails is logged; the game goes on.
+
+The file:
+
+#+begin_src yaml
+version: 1
+ledger-id: 00c0ffee00c0ffee
+character: Wren
+type: a{sv}
+state: "{'ledger-id': <'00c0ffee00c0ffee'>, 'character': <'Wren'>, 'next-id': <uint32 4>, ...}"
+#+end_src
+
+=state= is =g_variant_print()= of the ledger (=lf_revenants_save_state()=): =ledger-id=, =character=, =next-id=, =revision=, =forgotten= (=au=), =records= (=av=, each the record's =a{sv}= of the table above: =id=, =revision=, =seed=, =given=, =name=, =kind-name=, =mobile-id=, =humanoid=, =level=, =grade=, =rank=, =affixes=, =deed=, =state=, =end=, =kills=, =escapes=, =returns=, =born=, =due=, and when set =origin-x= / =origin-y=, =lair-name= / =lair-x= / =lair-y=, =trophy=, =load-id= / =space-key=).  Every field is checked on read (=lf_revenant_new_from_state()=).  A hand-written file is =tests/fixtures/revenants/ledger-v1.yaml=.
+
+* Hooks
+
+| Hook | When | Fields |
+|------+------+--------|
+| =revenant-created= | a foe became a revenant or one was raised a grade (a deed, a nemesis spared, a slip away) | =id=, =name=, =kind-name=, =mobile-id=, =grade=, =deed=, =first= (bool), =due=, =lair-name=; the foe as subject and =load-id= when there is one |
+| =revenant-returned= | it stood again | the same and =lair= (bool: in its lair), =band=, =level= |
+| =revenant-ended= | a feud ended | the same and =end= (=LfRevenantEnd= nick), =trophy=, =informant-of= (an ally's word) |
+
+All three are broadcast ([[file:../hooks/reference.org][hooks/reference.org]]).  Signals of =LfRevenants=: =created=, =returned=, =taunted=, =yielded=, =ended=, =changed=.
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =foes.revenants= | =false= | the whole system |
+| =foes.revenant-return-chance= | 250 | per mille of fresh hostile spawns a due revenant joins |
+| =foes.revenant-flee-chance= | 50 | per mille of eligible foes that run under a fifth of their health (a revenant three times as often) |
+| =foes.revenant-lairs= | =true= | lairs from the second grade |
+| =foes.revenant-bands= | =true= | bands from the second grade |
+
+=foes.min-level= is also the floor of a revenant.  The manual's [[file:../manual/options.org][options]] and [[file:../manual/playing.org][playing]] pages tell the player.
+
+* Script API
+
+=lf.revenants.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled=, =count=, =ids=, =of=, =badge=, =get= (a record's field), =record=, =stand=, =release=, =flee=, =band=, =taunt=, =kill=, =spare=, =claim_lair=.
+
+* Tests
+
+- =tests/test-revenants.c=: the rules (strength per grade, ranks, bands, trophies, return delays, the naming rule's given name, epithets by grade); the lair rule on synthetic summaries; a record's state and its refusals; creation on the player's death (off and on, named at once, the hook, the file, a second kill raising the grade, the floor); the flight (the escape, the cornered foe, the lost roll); the return's level, rank, health, blows, powers, band, badge, taunt and refusals; the spawn injection's probability over 2000 seeded spawns (one in four within 60), the not-yet-due, one-at-a-time and disabled cases; the yield, the ask again, the kill with its trophy in the body, a death by another, the slip away; the spare (ally with its word of a lair, nemesis a grade stronger); the lair's pin, its stand when not due, its clearing and the ally in a lair; the cap; the ledger's state, merge and refusals; the ledger file (written at death, merged into an older state, broken and foreign files refused); the hand-written v1 file; a save, a death after it and the reload; a pre-M12 save of the same and of another character; =lf.revenants= from Lua.
+- =tests/window/m12-revenants.lua=: a returned revenant before the player, taunting, its name and badge in the target frame; on its knees.
+
+* Left
+
+- No revenant learns the player's habits, hides a weakness, makes a last stand or has a signature blow (Daggerfall Online's later feud arc); the telegraphed blows are U12.2's.
+- The choice is the message box, not a window of its own; a spared ally does not join the player as a companion (there are no companions until the delve companion of M12's delves).
+- The band follows its leader only by sharing its target; it does not scatter when the leader falls.
+- A fleeing foe runs in a straight line turned round walls by rays, without the navmesh (U12.1); a ledge does not stop it.
+- Lairs need a claimable dungeon in the region where the revenant was made; the synthetic test world has none, so the automatic claim is covered on synthetic summaries and the claim itself through =lf_revenants_claim_lair()=.
+- Online (M16 ..) the ledger is the character's; nothing here is replicated yet.

@@ -1338,3 +1338,22 @@ lf_loot_system_get_gold_limit(LfLootSystem *self)
 
 	return self->gold_limit;
 }
+
+/* M12 (U12.5): a delve run's instance starts afresh */
+gboolean
+lf_loot_system_forget_space(
+	LfLootSystem *self,
+	const gchar  *space_key
+){
+	gboolean dropped;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), FALSE);
+	g_return_val_if_fail(space_key != NULL, FALSE);
+
+	if (g_strcmp0(self->active_key, space_key) == 0)
+		return FALSE;
+	dropped = g_hash_table_remove(self->spaces, space_key);
+	if (g_hash_table_remove(self->removed, space_key))
+		dropped = TRUE;
+	return dropped;
+}

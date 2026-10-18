@@ -1,0 +1,131 @@
+#+title: The Morrowind layer
+#+description: M14 U14.4: Morrowind bodies, first-person arms, hands and weapons, armour and clothing mapped from Daggerfall items, weapon sheathing, spell effects, climbing and parkour poses and townspeople as bodies, all from the player's own Morrowind install on libregnum's GPU skinning
+#+authors: Zach Podbielniak
+#+categories: librefall look morrowind m14
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The Morrowind layer (M14 unit U14.4, [[file:../design/m14-contract.org][m14-contract.org]]) draws Daggerfall's people with Morrowind's bodies: the player in third person as a skinned body of their race, wearing the Morrowind armour and clothing their gear maps to; Morrowind's first-person arms, hands and weapon models with its swings instead of the weapon sprites; the townspeople as bodies.  It is opt-in and needs the player's own Morrowind install, read with the M9 readers ([[file:../formats/mw-nif.org][formats/mw-nif.org]], [[file:../formats/mw-kf.org][formats/mw-kf.org]], [[file:../formats/mw-esm.org][formats/mw-esm.org]], [[file:../installation/morrowind.org][installation/morrowind.org]]).  Nothing of Morrowind is shipped; every option defaults to the classic look, and without an install the game says why on the HUD and in the log and stays classic.
+
+Everything is librefall's own code from the public format descriptions; no OpenMW or Daggerfall Online =mw*= code is used ([[file:../licenses.org][licenses.org]]).
+
+| Option | Default | Does |
+|--------+---------+------|
+| =morrowind.bodies= | =false= | the player's third-person body |
+| =morrowind.first-person= | =false= | the first-person arms, hands and weapon |
+| =morrowind.npc-bodies= | =false= | townspeople as bodies |
+| =morrowind.sheathing= | =true= | a put-away weapon on the hip or the back (with bodies) |
+| =morrowind.spell-effects= | =true= | Morrowind's cast effect at the hands |
+
+* The pieces
+
+| Type | Header | Does |
+|------+--------+------|
+| =LrgSkinnedMesh= (libregnum) | =graphics/lrg-skinned-mesh.h= | a mesh posed by a bone matrix palette, skinned on the GPU (GLSL 3.30, 64 bones) with a CPU reference and fallback (libregnum's =docs/modules/graphics/skinned-mesh.org=) |
+| =LfMwSkeleton= | =mw/lf-mw-skeleton.h= | the nodes of a skeleton NIF as a pose: bind transforms decomposed (translation, quaternion, uniform scale), KF sampling with blending and the root lock, rotations in the node's or the character's frame, world matrices |
+| =LfMwCatalog= | =mw/lf-mw-catalog.h= | the RACE, BODY, ARMO, CLOT and WEAP records of the load order, later plugins winning, deleted records removed |
+| =LfMwBodyPlan= | =mw/lf-mw-body.h= | which mesh dresses each =LfMwPartSlot=: race to race, skin, clothing over it, armour over that |
+| =LfMwItemMap= | =mw/lf-mw-item-map.h= | Daggerfall item templates to Morrowind records (=data/tables/mw-item-map.yaml=) |
+| moves | =mw/lf-mw-moves.h= | stances, swings, motions, procedural poses, sheaths, effect meshes |
+| =LfMwActor= | =mw/lf-mw-actor.h= | one body: its parts as skinned meshes, the weapon, the effect, KF playback |
+| =LfMwLayer= | =mw/lf-mw-layer.h= | the install opened once: archives, catalog, item map, skeletons and KFs |
+| the game | =game/lf-game-mw.h=, =src/game/lf-game-mw.c= | the player's look and motion every frame, the draws |
+
+* Races and bodies
+
+=lf_mw_race_id_for_daggerfall()= maps Breton, Redguard, Nord, Dark Elf, High Elf, Wood Elf, Khajiit and Argonian to the Morrowind races of the same name (=LF_RACE_NONE= dresses a Breton).
+
+=lf_mw_body_assemble()= picks, for the race and sex, the BODY records of kind skin that are not the vampire variant: per body part index the right sex first (a woman's part missing falls back to the man's), and in first person the =.1st= meshes (=b_n_breton_m_hand.1st=) over the third-person ones; heads and hair are lists the face index chooses from.  Paired parts fill both sides (=lf_mw_body_part_index_get_slots()=).  Worn items then cover the slots their INDX entries name: clothing over skin, armour over clothing (a later item of the same kind wins); a helmet hides the hair; beast races wear no helmets (AODT 0) or boots (AODT 5) and no foot pieces at all.  First-person plans keep only the arm slots (=lf_mw_part_slot_is_first_person()=).
+
+The skeletons are =base_anim.nif= (=base_anim_female.nif= for women when present), =base_animkna.nif= for the beast races, =base_anim.1st.nif= and =base_animkna.1st.nif= in first person; the KFs =xbase_anim.kf=, =xbase_animkna.kf= and =xbase_anim.1st.kf= (the beast first-person KF holds only the hand-to-hand groups the game layers over the common one, so the beasts' arms play the common KF on their own skeleton).
+
+* Parts on the skeleton
+
+Every dressed slot hangs from a node of the skeleton (=lf_mw_part_slot_get_attach_node()=: ="Chest"=, ="Left Forearm"=, ="Weapon Bone"=, ...).  An =LfMwActor= turns each shape of each part's NIF into one =LrgSkinnedMesh=:
+
+- skinned shapes keep their skin-space vertices, four influences and inverse binds; each bone follows the actor's skeleton node of the same name (a missing one follows the attach node), so the palette is =world(node) * inverse_bind=;
+- rigid shapes (forearms, wrists, armour plates) are one-bone meshes riding their attach node; Morrowind stores one mesh for both sides, so a left-side rigid shape is mirrored across X once when it is built (the left attach nodes are the right ones mirrored across the body, which the real skeleton shows) and its triangles are turned back outwards;
+- a skins file (=b_n_breton_m_skins.nif= holds the chest and both hands) contributes only the shapes named after the slot's node (="Tri Chest"=, ="Tri Left Hand 0"=).
+
+Meshes are converted once per =LfMwVfs= (=lf_mw_actor_load_mesh()=) and textures uploaded once, on the first draw, so a town of bodies shares one copy of each.
+
+* Animation
+
+=lf_mw_actor_play()= plays the group of a motion (=lf_mw_motion_get_group()=) with the weapon's stance while it is drawn: =walkforward1h=, =runforward2c=, =idlehh=, =idlespell=; a group the KF lacks falls back to the plain one, then to =idle=.  The root bone's sideways motion is locked so walking plays in place (the game moves the body).
+
+| Daggerfall | Morrowind |
+|------------+-----------|
+| dagger, tanto, short sword, wakizashi, broadsword, saber, longsword, katana, mace, flail (club), war axe | one hand (=weapononehand=, =1h=) |
+| claymore, dai-katana, warhammer, battle axe | two hands close (=weapontwohand=, =2c=) |
+| staff | two hands wide (=weapontwowide=, =2w=) |
+| bows | =bowandarrow= (=1h= movement) |
+| fists, werecreature claws | =handtohand= (=hh=) |
+| swing up | =thrust= |
+| swing down | =chop= |
+| left, right, every diagonal | =slash= |
+
+An attack plays =<attack> start= to =<attack> small follow stop= of the stance's group (or the large follow-through, or the hit, when the small one is missing) once, then returns to the motion before.  The markers are read with =lf_mw_animation_find_marker_range()=, which also understands the continuation lines of the KF's text keys (="WeaponOneHand: Chop Small Follow Stop"= then ="Slash Start"= in one key).  A cast plays =spellcast= =target start= .. =target stop= (or =self=).
+
+* Climbing, parkour and the held map
+
+Morrowind has no climbing animation.  The M10 parkour states map to motions (=lf_mw_motion_for_parkour()=) that play a base group with a procedural pose on top (=lf_mw_motion_apply_pose()=), written in the character's frame (Morrowind X right, Y forward, Z up) with =lf_mw_skeleton_rotate_node_world()= so they do not depend on the biped bones' own axes:
+
+| State | Base group | Pose |
+|-------+------------+------|
+| hang, lower, leap | =idle= / =jump= | both arms raised over the head |
+| climb (and the M7 climbing motor) | =idle= | hand over hand: the arms alternate with the move's progress, the legs step |
+| mantle, clamber | =jump= | reaching forward and up onto the top, leaning in as the move goes on |
+| vault | =jump= | legs tucked, one hand planted |
+| flight | =jump= | |
+| the held map (M10) | =idle= | both forearms raised in front, holding the sheet |
+
+The first-person arms take the same poses, so climbing shows Morrowind's hands on the ledge instead of the M10 hand sprites.
+
+* Sheathing
+
+A weapon put away (the melee is not ready) rides its sheath when =morrowind.sheathing= is on: one-handed weapons on the left hip, blade down and back, following the pelvis; two-handed weapons and bows across the back, the grip over the right shoulder, following the upper spine.  The placement is fixed in the character's bind space and follows its bone: =world(bone) * bind_world(bone)^-1 * placement= (=lf_mw_sheath_compute()=).
+
+* Armour and clothing from Daggerfall items
+
+=data/tables/mw-item-map.yaml= (librefall's own mapping; template indices in Daggerfall Unity's =ItemEnums= order, Morrowind editor ids naming records of the player's masters):
+
+- armour templates 102 .. 112 to pieces (gauntlets are both gauntlets, bucklers to kite shields are shields, the tower shield a tower shield), and per armour material (leather 0, chain 256 / 257, plate 512 + n) piece to ARMO id, with a fallback material for pieces a material lacks: leather netch leather, chain imperial chain, iron, steel, silver (falls back to steel), elven glass, dwarven dwemer, mithril Bloodmoon's nordic mail, adamantium (falls back to ebony), ebony, orcish, daedric;
+- weapon templates 113 .. 130 to kinds and per weapon material (iron 0 .. daedric 9) kind to WEAP id, with fallbacks (iron has no staff: steel's);
+- clothing templates 141 .. 216 to CLOT ids (a dress is a shirt and a skirt; cloaks, straps and armbands have no Morrowind counterpart and are not shown).
+
+=lf_mw_item_map_new()= validates the whole table (a missing template, a fallback naming a missing material or a fallback cycle is =LF_ERROR_INVALID_DATA=).  The real-data test checks that every id the table names exists in the player's masters.
+
+* Spell effects
+
+=lf_mw_effect_get_mesh()= picks Morrowind's effect meshes by Daggerfall school and element: destruction by element (fire, shock and magic the destruction set, cold the frost set, poison the poison set), restoration, alteration (and thaumaturgy), illusion and mysticism their own; cast, hit and area stages.  A released spell of the player (=LfEffectManager::spell-released=) casts on the body and the arms and shows the cast effect at the right hand, additive and fading over the cast's length; a spell on the caster without an element is taken as restoration.  Most of Morrowind's effects are particle systems, which the mesh conversion skips; an effect without shapes shows its texture on a cross of two cards instead.
+
+* In the game
+
+=lf_game_update_mw()= runs after the session steps when any layer option is on: it opens the layer once (=lf_mw_layer_new_from_config()=), reads the player's race, sex, face, worn items and right-hand weapon (rebuilding the actors when any of them changes), the motor's mode and state (swimming, the parkour state and its progress, walking, running, sneaking, jumping) and the held map, the melee's ready state, and steps the body and the arms.  The melee's =swing= signal plays attacks.
+
+- *Third person*: =lf_game_draw_world_mw()= draws the body in the world's 3D pass at the player's feet, turned to the look and scaled by the race's height; the =third-person-body= feature skips its sprite then (=lf_game_mw_draws_body()=).
+- *First person*: =lf_game_draw_ui_mw()= draws the arms in the UI pass, in place of the weapon sprite, the M10 parkour hands and the casting hand, into their own render target (its own depth buffer, so the arms never sink into a wall) composited over the world.  The arms' skeleton is placed with its camera node (10 units further back, which frames the hands at the bottom of the view) at the eye, turned by the look's yaw and pitch.
+- *Townspeople*: with =morrowind.npc-bodies= the NPC manager's draw function (=lf_npc_manager_set_draw_func()=) draws the nearest 16 walking townspeople within 30 m as bodies of their own race (the player's when they have none) in everyday Morrowind clothes varied by the person, walking or idling with their walker; the others stay sprites.
+
+* Scripts
+
+=lf.morrowind.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) reads what the layer shows: =active=, =error=, =parts=, =group=, =motion=, =stance=, =drawn=, =slot=, =kind=, =effect=, =npc_bodies=.
+
+* Tests
+
+- =tests/test-skinned-mesh.c= (libregnum): the palette and CPU reference skinning on a synthetic two-bone arm, palettes from an =LrgSkeleton=, GPU readbacks of both draw paths.
+- =tests/test-mw-layer.c= (25 cases, synthetic NIFs, KFs and plugins from =tests/fixtures/lf-test-mw.c=): race mapping, slots, the catalog and overrides, body assembly (sexes, first person, worn layering, helmets, beast races, failures), the built-in item map and its failures, swings, stances, motions, parkour mapping, effect meshes, KF markers with continuation lines, skeleton posing (bind, sampling, the root lock, blending, rotations), procedural poses, sheath placements following their bone, actors (parts, skinned and rigid, mirroring, the mesh cache, playback, fallbacks, attacks, casts and effects, weapon drawn and sheathed, armour), the layer and its failures (no skeleton, no install, an install without skeletons).
+- =tests/arena2/test-arena2-mw-bodies.c= (real data, skips without an install): every race and sex as a body and as arms, idle and walk animated, the body about a person's height; a Nord in iron armour with a steel longsword sheathed, drawn, walking and chopping; Dark Elf arms swinging every way and casting; every id of the item map present in the masters.
+- =tests/window/m14-morrowind.lua=: the arms idle, chopping and slashing, the body walking dressed, the sheathed sword on the hip, the body turned, Daggerfall's townspeople as bodies.
+
+* Limits
+
+- Weapons and the shield are drawn; arrows, quivers and the shield's own animation (the =shield= group) are not.
+- The beast races' first-person hand-to-hand groups are not layered over the common first-person KF (their arms play the common one).
+- Heads and hair come from the face index, not from Daggerfall's face portrait; there is no face morphing.
+- Effects are the meshes' shapes or a card of their texture; Morrowind's particle systems are not simulated.
+- Townspeople are the walking ones of the NPC manager; the static people of interiors stay sprites.
+- On the window tests' headless display the layer costs frame rate (the town shot runs at about 13 frames per second); the perf scenes ([[file:../world/performance.org][world/performance.org]]) have not measured it yet.

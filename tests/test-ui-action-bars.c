@@ -438,13 +438,14 @@ test_keybind_window(
 	g_assert_true(lf_ui_keybind_window_get_quick_bind(f->ui));
 	tick(f);
 	g_assert_false(lf_ui_frame_is_shown(lf_ui_manager_get_frame(f->ui, "KeyBindWindowPanel")));
-	g_assert_true(lf_ui_keybind_window_key(f->ui, "G"));
+	/* keypad 0: a key no action holds (G was one until M13's professions) */
+	g_assert_true(lf_ui_keybind_window_key(f->ui, "KP0"));
 	g_assert_cmpstr(lf_ui_keybind_window_get_status(f->ui), ==, "Point at an action bar button first.");
 	slot_centre(f, 1, 1, &x, &y);
 	lf_ui_manager_pointer_move(f->ui, x, y);
 	g_assert_true(lf_ui_action_bars_get_hover(f->ui, NULL, NULL));
-	g_assert_true(lf_ui_keybind_window_key(f->ui, "G"));
-	g_assert_cmpstr(lf_config_get_binding(f->world.config, "action-bar-2-2")[0], ==, "G");
+	g_assert_true(lf_ui_keybind_window_key(f->ui, "KP0"));
+	g_assert_cmpstr(lf_config_get_binding(f->world.config, "action-bar-2-2")[0], ==, "KP0");
 	/* a taken key asks above the bars; Escape cancels the question */
 	g_assert_true(lf_ui_keybind_window_key(f->ui, "Q"));
 	tick(f);

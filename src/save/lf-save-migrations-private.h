@@ -79,9 +79,22 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
-#define LF_SAVE_VERSION_BOTS           (1)   /* bots/lf-bots.c (U17.2) */
+#define LF_SAVE_VERSION_REVENANTS      (1)   /* foes/lf-revenants.c (U12.3) */
+#define LF_SAVE_VERSION_DELVES         (1)   /* delves/lf-delves.c (U12.5) */
+#define LF_SAVE_VERSION_PROFESSIONS    (1)   /* professions/lf-professions.c (U13.1) */
+#define LF_SAVE_VERSION_WORLD_QUESTS   (1)   /* worldquests/lf-world-quests.c (U13.2) */
+#define LF_SAVE_VERSION_HUNTS          (1)   /* hunts/lf-hunts.c (U13.3) */
 #define LF_SAVE_VERSION_GATES          (1)   /* events/lf-gates.c (U13.4) */
 #define LF_SAVE_VERSION_WORLD_BOSSES   (2)   /* events/lf-world-bosses.c (U13.4); 2: lockouts, mounts (U19.3) */
+#define LF_SAVE_VERSION_ESTATE         (1)   /* estate/lf-estate.c (U13.5) */
+#define LF_SAVE_VERSION_BUSINESSES     (1)   /* estate/lf-business.c (U13.5) */
+#define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */
+#define LF_SAVE_VERSION_LIVING         (1)   /* living/lf-living.c (U13.6) */
+#define LF_SAVE_VERSION_SURVIVAL       (1)   /* survival/lf-survival.c (U13.7) */
+#define LF_SAVE_VERSION_LAW            (1)   /* crime/lf-law.c (U13.8) */
+#define LF_SAVE_VERSION_ACTIVITIES     (1)   /* activities/lf-activities.c (U13.9) */
+#define LF_SAVE_VERSION_ATMOSPHERE     (1)   /* world/lf-atmosphere.c (U14.2) */
+#define LF_SAVE_VERSION_BOTS           (1)   /* bots/lf-bots.c (U17.2) */
 
 /*
  * lf_save_migrations_builtin_version:

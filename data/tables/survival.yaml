@@ -1,0 +1,143 @@
+# survival.yaml - the numbers of survival: felt temperature, needs, fires, water, provisions (LfSurvival)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M13 unit U13.7.  Re-derived from the documented behaviour of a
+# Daggerfall Unity mod (Climates & Calories): a felt temperature from
+# the climate, the month, the hour, the weather, the space, the
+# altitude, clothes, wetness and fires; hunger, thirst, sleep debt and
+# wetness with stages.  No code or text of the mod is used; every number
+# and every name here is ours.  Temperatures are degrees of a felt
+# scale where 0 is comfortable and the bands are at +-10, +-30 and +-50.
+# Climates are CLIMATE.PAK values 223 .. 232 (ocean, desert, hot desert,
+# mountain, rainforest, swamp, subtropical, mountain woods, woodlands,
+# haunted woodlands); months 0 .. 11; hours 0 .. 23; weathers are
+# LfWeatherType values (sunny, cloudy, overcast, fog, rain, thunder,
+# snow).  Flats are TEXTURE archive and record pairs.  See
+# docs/survival/survival.org.
+provenance:
+  source: "re-derived from the documented behaviour of Ralzar's Climates & Calories (Daggerfall Unity mod); librefall's own numbers and names"
+  license: "AGPL-3.0-or-later (librefall's own data)"
+  notes: "numbers and our own item names only; no mod code or text"
+data:
+  # --- the felt temperature ---
+  # the natural temperature of each climate, 223 .. 232
+  climate-base: [4, 26, 34, -30, 18, 10, 22, -22, -6, -16]
+  # how much the hour swings in each climate (deserts swing hard)
+  hour-scale: [1.0, 2.0, 2.5, 2.0, 0.8, 1.0, 1.2, 1.6, 1.0, 1.0]
+  # the months, Morning Star .. Evening Star
+  month: [-18, -14, -8, -2, 4, 10, 15, 16, 9, 1, -8, -15]
+  # the hours, midnight .. 23
+  hour: [-12, -13, -14, -14, -13, -11, -8, -5, -2, 0, 2, 4, 5, 6, 6, 5, 3, 1, -2, -4, -6, -8, -10, -11]
+  # the weathers, sunny .. snow
+  weather: [2, 0, -4, -5, -8, -12, -14]
+  # under a roof: the street's reading scaled toward comfort, plus a little
+  interior-scale: 0.35
+  interior-offset: 4
+  # underground: the street barely reaches; a dungeon's own chill
+  dungeon-scale: 0.15
+  dungeon-offset: -12
+  # altitude (exterior): one degree colder per metres above the start
+  altitude-start: 60.0
+  altitude-per-degree: 20.0
+  # warmth of what is worn, by equipment slot (LfEquipSlot nicks)
+  warmth:
+    head: 3
+    cloak1: 8
+    cloak2: 8
+    chest-clothes: 5
+    chest-armor: 2
+    legs-clothes: 3
+    legs-armor: 1
+    feet: 3
+    gloves: 2
+    right-arm: 1
+    left-arm: 1
+  # clothes breathe: warmth above this natural temperature counts half
+  breathe-above: 10
+  # wetness eats warmth: one point per this much wetness
+  wet-per-warmth: 15.0
+  # and cools on its own: one degree per this much wetness
+  wet-per-degree: 20.0
+  # the temperature's band edges (warm / chilly, hot / cold, scorching / freezing)
+  bands: [10, 30, 50]
+
+  # --- fires and water ---
+  fire-warmth: 18
+  fire-radius: 4.0
+  fire-hours: 8
+  fire-flats: [[210, 0], [210, 1], [210, 20]]
+  # the campfire's own flat
+  campfire-flat: [210, 1]
+  water-flats: [[212, 0], [212, 2], [212, 8], [212, 9], [85, 0]]
+  water-radius: 3.0
+
+  # --- the needs ---
+  # stages: the first value of each stage after the first
+  hunger-stages: [240, 720, 1440]
+  thirst-stages: [50, 80, 100]
+  sleep-stages: [4.0, 8.0, 12.0]
+  wetness-stages: [5, 30, 100, 200]
+  # thirst per waking hour, and per ten degrees above warm
+  thirst-per-hour: 6.0
+  thirst-heat-per-ten: 0.3
+  thirst-max: 150
+  # waking hours before sleep debt grows, and its growth per hour after
+  awake-free-hours: 8.0
+  sleep-debt-per-hour: 0.5
+  sleep-debt-max: 24.0
+  # what an hour of rest pays back, by kind (bed, camp gear has its own)
+  rest-bed: 1.5
+  rest-fire: 1.0
+  rest-rough: 0.6
+  # a rough rest never pays below this
+  rough-floor: 2.0
+  # asleep, hunger and thirst grow at this share
+  asleep-rate: 0.5
+  # wetness per minute: rain, a storm, snow, wading; swimming soaks to
+  # at least swim-floor, under water to the most
+  wet-rain: 2.0
+  wet-thunder: 3.0
+  wet-snow: 0.5
+  wet-wading: 1.0
+  wet-swim-floor: 150
+  wet-max: 300
+  # drying per minute: anywhere, under a roof, by a fire, when warm
+  dry-base: 0.5
+  dry-interior: 1.0
+  dry-fire: 3.0
+  dry-warm: 1.0
+  # fatigue lost per minute for each ten degrees past comfortable
+  exposure-fatigue: 1
+  # minutes between hurts at the extremes (starving, dehydrated, freezing, scorching)
+  hurt-minutes: 30
+
+  # --- provisions (the survival pack; our own names) ---
+  # kind: food, water, skin, camp, fuel, tinder, rest
+  # hunger: minutes of hunger a portion answers; thirst: thirst it answers
+  # camp gear: sleep (per cent of a bed's pay), ward (per cent of
+  # encounter rolls a camp turns away), shelter (keeps rain off)
+  # skin: capacity in draughts of water
+  provisions:
+    rations:          {name: Travel Rations, kind: food, hunger: 300, weight: 0.5, value: 4}
+    hard-bread:       {name: Hard Bread, kind: food, hunger: 180, weight: 0.3, value: 2}
+    dried-fruit:      {name: Dried Fruit, kind: food, hunger: 90, thirst: 8, weight: 0.1, value: 2}
+    salt-meat:        {name: Salted Meat, kind: food, hunger: 360, thirst: -6, weight: 0.4, value: 6}
+    water:            {name: Water, kind: water, thirst: 30, weight: 0.25, value: 0}
+    waterskin:        {name: Waterskin, kind: skin, capacity: 8, weight: 0.5, value: 8}
+    bedroll:          {name: Bedroll, kind: camp, sleep: 85, ward: 25, weight: 3.0, value: 25}
+    tent:             {name: Canvas Tent, kind: camp, sleep: 100, ward: 50, shelter: true, weight: 8.0, value: 90}
+    firewood:         {name: Firewood Bundle, kind: fuel, weight: 2.0, value: 2}
+    tinder:           {name: Tinderbox, kind: tinder, weight: 0.2, value: 3}
+    sleeping-draught: {name: Sleeping Draught, kind: rest, sleep: 100, weight: 0.2, value: 15}
+
+  # what a new character carries when survival is on
+  starting-pack: {rations: 3, waterskin: 1, water: 8, bedroll: 1, firewood: 1, tinder: 1}
+
+  # the professions' bag foods (U13.1's materials): what eating one answers
+  bag-foods:
+    wild-berries:  {hunger: 45, thirst: 5}
+    river-trout:   {hunger: 90}
+    grilled-fish:  {hunger: 240}
+    hunters-stew:  {hunger: 480, thirst: 10}

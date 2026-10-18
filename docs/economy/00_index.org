@@ -20,7 +20,10 @@ Everything is ported from Daggerfall Unity (MIT; rows in [[file:../licenses.org]
 - [[file:taverns.org][taverns.org]]: rooms and food and drink
 - [[file:training.org][training.org]]: training at guilds and temples
 - [[file:furniture.org][furniture.org]]: shop shelves and private containers of interiors
-- [[file:windows.org][windows.org]]: the merchant services, trade, bank and tavern windows
+- [[file:windows.org][windows.org]]: the merchant services, trade, bank and tavern windows; the property market, properties, business and ledger windows (M13)
+- [[file:estate.org][estate.org]]: =LfEstate= (M13, U13.5): the property market, region conditions, owned and rented properties, tenants, upkeep, furniture and chests, the ledger
+- [[file:business.org][business.org]]: =LfBusinesses= (M13, U13.5): businesses in owned properties, staff, prices, stock sources, the weekly result, events
+- [[file:investments.org][investments.org]]: =LfInvestments= (M13, U13.5): term deposits, caravan ventures, trade company shares, treasury bonds, stakes in shops
 
 * How the economy follows the game
 

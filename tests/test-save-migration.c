@@ -1133,8 +1133,9 @@ test_upgrade_directory(
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
 	g_assert_cmpuint(result->from_format, ==, 1);
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
-	/* the format step, movement 1 -> 2 (M10), M11's five item steps, the foe step (U11.2),
-	 * the player's skills step (U11.4) and the world step (M13, U13.4) */
+	/* the format step, movement 1 -> 2 (M10), M11's five item steps,
+	 * the foe step (U11.2), the player's skills step (U11.4), the world
+	 * step (U13.4) */
 	g_assert_cmpuint(result->steps, ==, 10);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");

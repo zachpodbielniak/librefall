@@ -57,6 +57,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_QUEST_HERALD:
 	/* M11 (U11.3): an item's use a mod takes over */
 	case LF_HOOK_ITEM_USED:
+	case LF_HOOK_CARAVAN_ATTACKED:
 	/* M17 (U17.2): a bot's line a mod says instead */
 	case LF_HOOK_BOT_CHAT:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
@@ -94,6 +95,12 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.5): a respawn's penalties, an arrow's recovery */
 	case LF_HOOK_PLAYER_RESPAWN:
 	case LF_HOOK_ARROW_LANDED:
+	case LF_HOOK_PROFESSION_GATHERED:
+	/* M13 (U13.5): a property's value, a business's customers */
+	case LF_HOOK_ESTATE_PRICE:
+	case LF_HOOK_BUSINESS_DEMAND:
+	case LF_HOOK_LIVING_ACTIVITY:
+	case LF_HOOK_RAID_DEFEND:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -103,6 +110,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_BUILDING_LOCKED:
 	case LF_HOOK_QUEST_ABANDONED:
 	case LF_HOOK_ACTION_USED:
+	/* M13 (U13.8): a guild's expulsion may become probation */
+	case LF_HOOK_GUILD_EXPELLING:
 		return LF_HOOK_REDUCTION_DECISION;
 
 	case LF_HOOK_CONFIG_LOADED:
@@ -180,6 +189,23 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_AUTOPLAY_CHANGED:
 	case LF_HOOK_TRAVEL_STARTED:
 	case LF_HOOK_TRAVEL_STOPPED:
+	/* M12 (U12.3): revenants and feuds */
+	case LF_HOOK_REVENANT_CREATED:
+	case LF_HOOK_REVENANT_RETURNED:
+	case LF_HOOK_REVENANT_ENDED:
+	case LF_HOOK_WATCH_CALLED:
+	/* M12 (U12.5): a delve run started, a delve run completed */
+	case LF_HOOK_DELVE_STARTED:
+	case LF_HOOK_DELVE_COMPLETED:
+	case LF_HOOK_PROFESSION_CRAFTED:
+	case LF_HOOK_FISH_CAUGHT:
+	/* M13 (U13.2): world quests started, completed and expired */
+	case LF_HOOK_WORLD_QUEST_STARTED:
+	case LF_HOOK_WORLD_QUEST_COMPLETED:
+	case LF_HOOK_WORLD_QUEST_EXPIRED:
+	/* M13 (U13.3): hunts */
+	case LF_HOOK_HUNT_STARTED:
+	case LF_HOOK_HUNT_ENDED:
 	/* M16 (U16.3): a group member's kill near the player */
 	case LF_HOOK_PARTY_KILL_CREDIT:
 	/* M13 (U13.4): gates and world bosses */
@@ -187,6 +213,25 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_GATE_CLOSED:
 	case LF_HOOK_WORLD_BOSS_SPAWNED:
 	case LF_HOOK_WORLD_BOSS_DEFEATED:
+	/* M13 (U13.5): estate, business and investment events */
+	case LF_HOOK_ESTATE_EVENT:
+	case LF_HOOK_BUSINESS_EVENT:
+	case LF_HOOK_INVESTMENT_EVENT:
+	case LF_HOOK_LIVING_GROUP_SPAWNED:
+	case LF_HOOK_RAID_ANNOUNCED:
+	case LF_HOOK_RAID_ENDED:
+	case LF_HOOK_SURVIVAL_THRESHOLD:
+	/* M13 (U13.8): law and standing */
+	case LF_HOOK_LAW_CHALLENGED:
+	case LF_HOOK_LAW_ANSWERED:
+	case LF_HOOK_BOUNTY_CHANGED:
+	case LF_HOOK_BANISHMENT_CHANGED:
+	case LF_HOOK_PENANCE_DONE:
+	case LF_HOOK_GUILD_PROBATION:
+	case LF_HOOK_ITEM_FENCED:
+	case LF_HOOK_COMMUNITY_SERVICE:
+	/* M13 (U13.9): the activities' events */
+	case LF_HOOK_ACTIVITY_EVENT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

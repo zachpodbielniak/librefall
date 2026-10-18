@@ -4,7 +4,7 @@
 #+categories: librefall combat m3
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-15T16:00:00-04:00
-#+version: 0.1.0
+#+version: 0.2.0
 
 =LfWeaponView= (=src/combat/lf-weapon-view.{h,c}=) draws the frame =LfMelee= is on.  =LfGame= creates it at window start-up, calls =lf_weapon_view_update()= per presented frame (hidden outside first person and while dead) and draws it in the UI pass before the HUD frames, so the HUD and windows cover it.  Presentation only: nothing here touches the simulation.
 
@@ -47,6 +47,35 @@ A weapon's material (=lf_item_get_material()=, DFU =WeaponMaterialTypes=: 0 iron
 * Bob
 
 With =controls.head-bobbing= an idle weapon sways while the player walks: 1.6 cycles per second, +-3 classic pixels sideways and up to 4 down (=|cos|=), fading in and out at 6 per second when walking starts or stops.  Strikes never bob.
+
+* Glow (M14)
+
+With =video.weapon-glow= (M14, U14.5; off by default) an enchanted weapon glows: after the frame, the same frame is drawn nine more times with additive blending, once over itself and eight times around it 2.5 classic pixels away, in the colour of its enchantment's school, its opacity pulsing between 0.35 and 0.75 over 2.4 seconds (=lf_weapon_glow_pulse()=, halved per copy).  =lf_weapon_view_get_glow(view, rgb)= tells the school and colour of the last update.
+
+The school (=lf_weapon_glow_get_school(item, registry)=, =src/effects/lf-weapon-glow.{h,c}=) is that of the item's first enchantment that names one:
+
+| Enchantment | School |
+|-------------+--------|
+| cast when used, held or strikes | the school of the spell's first effect that has one (the player's SPELLS.STD through the effect registry); no school when the spell is missing or none of its effects is implemented |
+| potent versus, health leech | Destruction |
+| regenerates health, repairs objects | Restoration |
+| feather weight, increased weight allowance, strengthens armour | Alteration |
+| good reputation with | Illusion |
+| vampiric effect, absorbs spells, extra spell points, soul bound | Mysticism |
+| enhances skill, improves talents | Thaumaturgy |
+| a custom enchantment | its effect's school (=LfEffectProperties.magic_skill=) |
+| the drawbacks (deteriorates, takes damage, vision and walking problems, low damage versus, bad reactions, extra weight, weakens armour, bad reputation), the artifacts' special effect | none |
+
+| School | Colour (=lf_weapon_glow_get_color()=) |
+|--------+--------|
+| Destruction | ember red (1.00, 0.38, 0.16) |
+| Restoration | green (0.40, 1.00, 0.50) |
+| Illusion | violet (0.78, 0.42, 1.00) |
+| Alteration | blue (0.35, 0.62, 1.00) |
+| Thaumaturgy | gold (1.00, 0.85, 0.32) |
+| Mysticism | cyan (0.38, 0.95, 1.00) |
+
+Daggerfall draws no glow; the mapping and the colours are librefall's own.  Tests: =tests/test-uifx.c= =/uifx/glow/*=; =tests/window/m14-effects.lua=.
 
 * Failure behaviour
 

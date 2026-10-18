@@ -118,6 +118,7 @@ typedef struct {
 	LfCollisionGeometry *geometry;
 	LfCollisionWorld    *collision;
 	LfNavGrid           *grid;
+	LfNavMesh           *mesh;          /* M12: rig_finish_mesh() */
 	/* doors */
 	gchar               *root;
 	LfVfs               *vfs;
@@ -188,6 +189,19 @@ rig_finish(
 	}
 }
 
+/* as rig_finish() with the navigation mesh as the navigator (M12) */
+static void
+rig_finish_mesh(Rig *r)
+{
+	g_autoptr(GError) error = NULL;
+
+	rig_finish(r, FALSE);
+	r->mesh = lf_nav_mesh_new();
+	g_assert_true(lf_nav_mesh_bake(r->mesh, r->geometry, r->collision, r->scene, &error));
+	g_assert_no_error(error);
+	lf_nav_mesh_attach(r->mesh, r->collision, NULL);
+}
+
 static void
 rig_clear(Rig *r)
 {
@@ -201,6 +215,7 @@ rig_clear(Rig *r)
 		g_free(r->root);
 	}
 	g_clear_object(&r->grid);
+	g_clear_object(&r->mesh);
 	g_clear_object(&r->collision);
 	g_clear_object(&r->geometry);
 	g_clear_object(&r->player);
@@ -466,7 +481,7 @@ test_grid_steps(void)
  * reaches melee range, where it attacks.
  */
 static void
-test_path_around_obstacles(void)
+path_around_obstacles(gboolean mesh)
 {
 	Rig r;
 	LfEnemy *rat;
@@ -479,7 +494,10 @@ test_path_around_obstacles(void)
 
 	rig_init(&r);
 	maze(r.geometry);
-	rig_finish(&r, TRUE);
+	if (mesh)
+		rig_finish_mesh(&r);
+	else
+		rig_finish(&r, TRUE);
 	place_player(&r, 0.0f, 0.0f, 6.0f);
 	rat = spawn(&r, ID_RAT, 0.0f, 0.0f, -6.0f);
 	ai = lf_enemy_get_ai(rat);
@@ -514,6 +532,19 @@ test_path_around_obstacles(void)
 	g_assert_cmpfloat_with_epsilon(feet[1], 0.0f, 0.05f);
 	g_assert_cmpfloat(feet[2], >, 2.25f);
 	rig_clear(&r);
+}
+
+static void
+test_path_around_obstacles(void)
+{
+	path_around_obstacles(FALSE);
+}
+
+/* M12: the same pursuit on the navigation mesh */
+static void
+test_mesh_around_obstacles(void)
+{
+	path_around_obstacles(TRUE);
 }
 
 /* without the walk grid (pathfinding off) the same rat does not get through */
@@ -872,7 +903,7 @@ door_rooms(Rig *r)
  * baked a door link there.
  */
 static void
-test_door_opening(void)
+door_opening(gboolean mesh)
 {
 	Rig r;
 	DoorLog log;
@@ -884,8 +915,13 @@ test_door_opening(void)
 	rig_doors(&r);
 	door_rooms(&r);
 	door = add_door(&r, 0);
-	rig_finish(&r, TRUE);
-	g_assert_cmpuint(lf_nav_grid_get_door_link_count(r.grid), >, 0);
+	if (mesh) {
+		rig_finish_mesh(&r);
+		g_assert_cmpuint(lf_nav_mesh_get_door_count(r.mesh), ==, 1);
+	} else {
+		rig_finish(&r, TRUE);
+		g_assert_cmpuint(lf_nav_grid_get_door_link_count(r.grid), >, 0);
+	}
 	place_player(&r, 3.0f, 0.0f, 5.0f);
 	orc = spawn(&r, ID_ORC, -3.0f, 0.0f, -5.0f);
 	g_assert_true(lf_enemy_get_definition(orc)->can_open_doors);
@@ -900,6 +936,19 @@ test_door_opening(void)
 	g_assert_true(lf_action_system_is_open(r.actions, door));
 	g_assert_cmpfloat(gap(LF_ENTITY(orc), LF_ENTITY(r.player)), <=, LF_ENEMY_AI_MELEE_RANGE + 0.3f);
 	rig_clear(&r);
+}
+
+static void
+test_door_opening(void)
+{
+	door_opening(FALSE);
+}
+
+/* M12: an orc opens the door on its navigation-mesh path */
+static void
+test_mesh_door_opening(void)
+{
+	door_opening(TRUE);
 }
 
 /*
@@ -1169,11 +1218,13 @@ main(
 	g_test_add_func("/enemy-ai/grid/steps", test_grid_steps);
 	g_test_add_func("/enemy-ai/path/around-obstacles", test_path_around_obstacles);
 	g_test_add_func("/enemy-ai/path/option", test_pathfinding_option);
+	g_test_add_func("/enemy-ai/mesh/around-obstacles", test_mesh_around_obstacles);
 	g_test_add_func("/enemy-ai/flyer/altitude", test_flyer_altitude);
 	g_test_add_func("/enemy-ai/swimmer/confined", test_fish_confined);
 	g_test_add_func("/enemy-ai/ranged/attack", test_ranged_attack);
 	g_test_add_func("/enemy-ai/ranged/wall", test_arrow_hits_wall);
 	g_test_add_func("/enemy-ai/doors/open", test_door_opening);
+	g_test_add_func("/enemy-ai/mesh/door-open", test_mesh_door_opening);
 	g_test_add_func("/enemy-ai/doors/rats", test_door_closed_to_rats);
 	g_test_add_func("/enemy-ai/doors/locked", test_door_locked_bashing);
 	g_test_add_func("/enemy-ai/senses/search-and-give-up", test_search_and_give_up);

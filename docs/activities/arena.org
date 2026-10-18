@@ -1,0 +1,15 @@
+#+title: The arena league
+#+description: LfArenaLeague (M13 U13.9): the offline ladder of champions in the big cities, bouts, ranks and purses
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+With =activities.arena= on, the =activities= key in a city (location type =town-city=) opens the arena window.  One ladder (=data/tables/arena-league.yaml=) is kept by every city's arena: =ranks= (10) champions with invented names and titles, rank 1 the best; the player starts unranked (rank 11).
+
+- *Challenge* (the window's tool, =lf_activities_arena_challenge()=): the entry fee (25) is paid and the champion one rank above stands four paces ahead, hostile: a plain enemy of the table's mobile id for its original rank (orcs at the bottom, a daedroth at the top) at the player's level + 6 x (ranks - its rank + 1) / ranks, its health raised 8 percent a level over the enemy's own.  One bout at a time.
+- *A win* (the champion's =entity-died=): the player takes its rank, the champion steps down one, and the rank's purse is paid: 50 + 60 x (ranks - rank + 1) (110 for rank 10 .. 650 for rank 1).
+- *A loss*: the player dies, yields (the window's Yield: the champion leaves), or leaves the space while the champion stands; the champion's wins count up.  Only the fee is lost.
+
+The ladder and the record are saved in the =activities= section; a bout in progress is not (its fee is spent).  =activity-event= reports =arena= events =challenge=, =won=, =lost=.

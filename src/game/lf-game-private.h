@@ -115,6 +115,18 @@ struct _LfGame {
 	/* lf_game_request_screenshot(): the next drawn frame goes to a PNG */
 	gchar          *screenshot_path;   /* pending capture, or NULL */
 	gchar          *screenshot_error;  /* why the last capture failed, or NULL */
+
+	/* M14 (U14.5): blood decals and the first-person widgets
+	 * (lf-game-uifx.c), created with the first presented frame */
+	LfDecals       *decals;            /* nullable */
+	LfFpWidgets    *fp_widgets;        /* nullable */
+
+	/* M14 (U14.7), lf-game-vr.c: the headset (video.vr / --vr) */
+	LfVr             *vr;              /* owned, nullable */
+	GError           *vr_error;        /* why it did not start, or NULL */
+	LfVrFrame         vr_frame;        /* this frame's headset input */
+	GrlRenderTexture *vr_ui_target;    /* the panel's texture, nullable */
+	gboolean          vr_eye_pass;     /* drawing an eye, not the desktop */
 };
 
 struct _LfGameWindow {
@@ -226,6 +238,43 @@ lf_game_draw_world_m11(
 	const gfloat *eye
 );
 
+/*
+ * lf_game_present_uifx:
+ * M14 (U14.5), per presented frame after present_m3: the decals age, the
+ * first-person widgets follow the player's hands, the player's light
+ * flickers with a held flame.  (lf-game-uifx.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_present_uifx(
+	LfGame  *game,
+	gdouble  delta
+);
+
+/*
+ * lf_game_draw_world_uifx:
+ * M14 (U14.5), inside the 3D pass after M11's: the blood decals.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_uifx(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/*
+ * lf_game_draw_ui_uifx:
+ * M14 (U14.5), in the UI pass right after the first-person weapon: the
+ * shield or the handheld light and the condition bars (@shown: the
+ * weapon view's visibility, FALSE while the hands climb).
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_ui_uifx(
+	LfGame   *game,
+	gint      width,
+	gint      height,
+	gfloat    bottom_offset,
+	gboolean  shown
+);
+
 /* the loot-codex key (U11.1), the quick-heal and fletch-arrows keys
  * (U11.5; lf-game-m11.c) */
 G_GNUC_INTERNAL void
@@ -234,10 +283,42 @@ lf_game_input_m11(
 	gboolean  ui_consumed
 );
 
+/* the delve-board key (U12.5; lf-game-m12.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m12(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 /* U11.5: TRUE when combat.readied-hands holds the hands up this frame
  * (a ready spell, first person, no window, no cast playing) */
 G_GNUC_INTERNAL gboolean
 lf_game_hands_readied_m11(LfGame *game);
+
+/*
+ * lf_game_draw_world_m13:
+ * Inside the world state's 3D pass, after M11's: the gather nodes of
+ * the space that are ready, as billboards (U13.1).  (lf-game-m13.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m13(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the fish, professions and materials-bag keys (U13.1; lf-game-m13.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m13(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/* the world quest board's key (U13.2; lf-game-worldquests.c) */
+G_GNUC_INTERNAL void
+lf_game_input_world_quests(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
 
 /*
  * lf_game_capture_keys_m8:
@@ -415,20 +496,42 @@ lf_game_frontend_draw_loading(
  * map pin's beacon, the sense pulse's and the lever echo's marks, and
  * the map-pin and sense-pulse keys.
  *
- * lf_game_look_target_size: TRUE (and the window's size) when the 3D
- * pass must draw into a render texture because a grade is on (retro
- * mode has its own target, which the grade then draws too).
- * lf_game_look_draw_view: draws that target graded; FALSE when the
- * caller must draw it plainly (no grade, or no shader).
+ * lf_game_look_view_frame (M14, U14.8): the 3D pass's target and its
+ * place in the window: lf_a11y_get_view_frame() of video.retro-mode,
+ * video.render-scale and video.aspect-correct, or the window's size when
+ * only a grade or a filter needs a target; FALSE: straight to the
+ * window.  lf_game_look_get_view_rect / _get_camera_aspect read back
+ * the frame of this window size (the whole window when there is none).
+ * lf_game_look_draw_view: draws that target through the grade, the
+ * palette and the colour-blind filter, in that order; FALSE when the
+ * caller must draw it plainly (no pass is on).  lf_game_look_get_passes:
+ * the passes the last view drew ("grade,palettize,colour-blind").
+ * lf_game_look_shutdown frees the passes' GPU data.
  */
 G_GNUC_INTERNAL gboolean
-lf_game_look_target_size(
-	LfGame *game,
-	gint    width,
-	gint    height,
-	gint   *out_width,
-	gint   *out_height
+lf_game_look_view_frame(
+	LfGame      *game,
+	gint         width,
+	gint         height,
+	LfViewFrame *out
 );
+
+G_GNUC_INTERNAL gboolean
+lf_game_look_get_view_rect(
+	LfGame       *game,
+	gint          width,
+	gint          height,
+	GrlRectangle *out
+);
+
+G_GNUC_INTERNAL gfloat
+lf_game_look_get_camera_aspect(LfGame *game);
+
+G_GNUC_INTERNAL const gchar *
+lf_game_look_get_passes(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_look_shutdown(LfGame *game);
 
 G_GNUC_INTERNAL gboolean
 lf_game_look_draw_view(
@@ -456,8 +559,47 @@ lf_game_draw_world_look(
 	const gfloat *eye
 );
 
+/* M13 (U13.9): the items lying around, the activities' windows and key
+ * (lf-game-activities.c) */
+G_GNUC_INTERNAL void
+lf_game_draw_world_activities(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_activities(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_GNUC_INTERNAL void
 lf_game_input_look(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/* M13 (U13.5): the holdings key (lf-game-look.c) */
+G_GNUC_INTERNAL void
+lf_game_input_estate(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/*
+ * lf_game_draw_world_survival:
+ * Inside the world state's 3D pass: the campfires of the active space
+ * (U13.7).  (lf-game-survival.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_survival(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the survival-use, camp and campfire keys (U13.7; lf-game-survival.c) */
+G_GNUC_INTERNAL void
+lf_game_input_survival(
 	LfGame   *game,
 	gboolean  ui_consumed
 );
@@ -497,6 +639,135 @@ lf_game_draw_ui_travel(
 	gint    width,
 	gint    height
 );
+
+/*
+ * M13 (U13.6), lf-game-living.c: the bodies of the parties near the
+ * player (in the actors' pass) and the caravans' trade window.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_living(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/*
+ * M14 (U14.1): lf_game_draw_shadows() runs first in the window's
+ * pre_draw (outside the 3D camera and any render texture): it plans the
+ * shadow passes of the session's lighting (lf_lighting_prepare_shadows())
+ * for this frame's view and draws the world's static models and terrain
+ * into each (lf_lighting_begin_shadow_pass()).  Nothing with
+ * video.shadows off.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_shadows(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+/*
+ * M14 (U14.2), lf-game-sky.c: the enhanced sky and weather on screen.
+ * lf_game_present_sky() makes the game's #LfSkyView (kept as object
+ * data) on first use, gives it to the exterior overworld, syncs it and
+ * the weather view's thunder delay once a frame; the storm's and the
+ * horizon's thunder play through the session.  lf_game_shutdown_sky()
+ * drops the GPU parts while the window is alive.
+ */
+G_GNUC_INTERNAL void
+lf_game_present_sky(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_sky(LfGame *game);
+
+G_GNUC_INTERNAL LfSkyView *
+lf_game_get_sky_view(LfGame *game);
+
+/*
+ * M14 (U14.3, lf-game-worldlook.c): the world look of the session's
+ * overworld (NULL without one), and its frame: sun, sky and heat haze
+ * from the session, and the far plane out to the horizon ring.
+ */
+G_GNUC_INTERNAL LfWorldLook *
+lf_game_get_world_look(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_world_look_prepare(LfGame *game);
+
+/*
+ * M14 U14.4, the Morrowind layer (lf-game-mw.c): lf_game_update_mw()
+ * after the session steps (bodies, arms, motions), lf_game_draw_world_mw()
+ * in the 3D pass (the third-person body), lf_game_draw_ui_mw() in the UI
+ * pass in place of the weapon sprite and the parkour hands (TRUE when it
+ * drew the arms), lf_game_shutdown_mw() before the window closes.
+ */
+G_GNUC_INTERNAL void
+lf_game_update_mw(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_world_mw(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_draw_ui_mw(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_mw(LfGame *game);
+
+/*
+ * M14 (U14.7), lf-game-vr.c: the headset.  lf_game_draw_world_scene()
+ * is the world pass of the world state (lf-game.c), drawn once per eye.
+ * lf_game_setup_vr() starts the headset in post_startup (a failure
+ * quits the window and lf_game_run() returns the error);
+ * lf_game_vr_frame() reads it before the session's input (and turns the
+ * camera to the head); lf_game_vr_motor_input() adds its movement stick;
+ * lf_game_vr_render() draws both eyes and the panel after the desktop
+ * frame; lf_game_shutdown_vr() stops it while the context exists.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_scene(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_setup_vr(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_vr_frame(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_vr_motor_input(
+	LfGame       *game,
+	LfMotorInput *input
+);
+
+G_GNUC_INTERNAL void
+lf_game_vr_actions(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_vr_render(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_vr(LfGame *game);
 
 G_END_DECLS
 

@@ -83,6 +83,25 @@ lf_scene_geometry_add_static_mesh(
 	if (collide)
 		lf_collision_geometry_append_mesh(lf_scene_get_collision_geometry(scene), mesh,
 		                                  engine, lf_scene_geometry_model_tag(model_id));
+	/* M13 (U13.9): where the model stands, for the searchables */
+	if (model_id != 0) {
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat centre[3];
+		gfloat at[3];
+		gfloat a[3];
+		gfloat b[3];
+		guint k;
+
+		lf_mesh_get_bounds(mesh, lo, hi);
+		for (k = 0; k < 3; k++)
+			centre[k] = (lo[k] + hi[k]) * 0.5f;
+		lf_transform_apply(engine, centre, at);
+		lf_transform_apply(engine, lo, a);
+		lf_transform_apply(engine, hi, b);
+		lf_scene_add_placement(scene, model_id, at,
+		                       0.5f * sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2])));
+	}
 	return TRUE;
 }
 

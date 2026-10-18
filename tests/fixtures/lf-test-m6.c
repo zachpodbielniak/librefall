@@ -684,6 +684,19 @@ people_header(
 	lf_tw_zeros(b, 12);
 }
 
+/* U13.6: the store building's type and an extra interior model (0: none) */
+static guint8  people_store_type = LF_TM6_PEOPLE_STORE_TYPE;
+static guint32 people_store_extra;
+
+void
+lf_tm6_set_people_store(
+	guint8  building_type,
+	guint32 extra_model
+){
+	people_store_type = building_type;
+	people_store_extra = extra_model;
+}
+
 GBytes *
 lf_tm6_people_rmb(void)
 {
@@ -713,7 +726,7 @@ lf_tm6_people_rmb(void)
 		lf_tw_u16(b, (guint16)(i == LF_TM6_PEOPLE_STORE ? LF_TM6_FACTION_MERCHANTS : 0));
 		lf_tw_i16(b, 0);
 		lf_tw_u16(b, 0);
-		lf_tw_u8(b, (guint8)(i == LF_TM6_PEOPLE_STORE ? LF_TM6_PEOPLE_STORE_TYPE : 17));
+		lf_tw_u8(b, (guint8)(i == LF_TM6_PEOPLE_STORE ? people_store_type : 17));
 		lf_tw_u8(b, (guint8)(i == LF_TM6_PEOPLE_STORE ? 12 : 1));
 	}
 	lf_tw_zeros(b, 32 * 4);    /* section 2 */
@@ -751,9 +764,11 @@ lf_tm6_people_rmb(void)
 	start = b->len;
 	people_header(b, 1, 0, 0, 0, 0);
 	people_model(b, 1000, 0, 0, 0, 0);
-	people_header(b, 2, 1, 0, 2, 0);
+	people_header(b, (guint8)(people_store_extra != 0 ? 3 : 2), 1, 0, 2, 0);
 	people_model(b, 1000, 100, -40, 200, 0);
 	people_model(b, 2000, 0, 0, 0, 512);
+	if (people_store_extra != 0)
+		people_model(b, people_store_extra, 800, 0, 500, 0);
 	people_flat(b, 64, -32, 128, 199, 8, 0, 0);
 	people_flat(b, 400, 0, 300, 182, 2, LF_TM6_FACTION_MERCHANTS, 0);
 	people_flat(b, 600, 0, 300, 182, 3, 0, 32);

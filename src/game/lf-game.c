@@ -181,7 +181,8 @@ on_player_damaged(
 	game = LF_GAME(user_data);
 	if (amount <= 0)
 		return;
-	g_object_get(game->config, "controls-camera-recoil", &recoil, NULL);
+	/* M14 (U14.8): a11y.reduced-motion caps the shake at "low" */
+	recoil = (gint)lf_a11y_get_camera_recoil(game->config);
 	lf_camera_rig_add_recoil(game->rig, (LfCameraRecoil)recoil,
 	                         (gfloat)amount / (gfloat)MAX(lf_entity_get_max_health(player), 1));
 }
@@ -325,6 +326,8 @@ present_m3(
 		                      lf_player_motor_get_state(lf_session_get_player_motor(game->session)) !=
 		                      LF_MOTOR_STATE_IDLE);
 	}
+	/* M14 (U14.5): decals, the first-person widgets */
+	lf_game_present_uifx(game, delta);
 
 	if (game->ui != NULL && player != NULL) {
 		gfloat health;
@@ -379,6 +382,20 @@ setup_m3(LfGame *game)
 			game->sfx = lf_sfx_new(game->config, game->sounds);
 			lf_sfx_attach_session(game->sfx, game->session);
 		}
+	}
+	/* M14 (U14.6): Better Ambience's effects on the device mix and the
+	 * sound beds' streams (both inert while their options are off) */
+	if (game->sfx != NULL && lf_sfx_has_device(game->sfx)) {
+		g_autoptr(GError) error = NULL;
+		LfBetterAmbience *ambience;
+		LfSoundBeds *beds;
+
+		ambience = lf_better_ambience_get_for_session(game->session);
+		if (ambience != NULL && !lf_better_ambience_attach_mix(ambience))
+			g_debug("game: no effects on the audio mix");
+		beds = lf_sound_beds_get_for_session(game->session);
+		if (beds != NULL && !lf_sound_beds_start(beds, &error))
+			report_optional("sound beds", error);
 	}
 
 	if (game->ui != NULL) {
@@ -501,6 +518,8 @@ present_lanes(
 		                     lf_world_get_space(lf_session_get_world(game->session)));
 		lf_weather_view_update(game->weather_view, (gfloat)delta);
 	}
+	/* M14 (U14.2): the enhanced sky follows the session */
+	lf_game_present_sky(game, delta);
 	/* while a window holds the simulation, vitals do not change: one poll */
 	if (game->ui_events != NULL && game->paused)
 		lf_ui_event_bridge_poll(game->ui_events);
@@ -533,6 +552,7 @@ shutdown_lanes(LfGame *game)
 	g_clear_object(&game->addons);
 	g_clear_object(&game->ui_events);
 	release_automap_views(game);
+	lf_game_shutdown_sky(game);
 	if (game->session != NULL && lf_session_get_npcs(game->session) != NULL)
 		lf_npc_manager_release_gpu(lf_session_get_npcs(game->session));
 	g_clear_object(&game->weather_view);
@@ -564,6 +584,11 @@ shutdown_m3(LfGame *game)
 		lf_loot_system_release_gpu(lf_session_get_loot(game->session));
 	if (lf_steeds_get_for_session(game->session) != NULL)
 		lf_steeds_release_gpu(lf_steeds_get_for_session(game->session));
+	/* M14 (U14.6): off the device before it closes */
+	if (lf_better_ambience_get_for_session(game->session) != NULL)
+		lf_better_ambience_detach_mix(lf_better_ambience_get_for_session(game->session));
+	if (lf_sound_beds_get_for_session(game->session) != NULL)
+		lf_sound_beds_stop(lf_sound_beds_get_for_session(game->session));
 	if (game->sfx != NULL) {
 		lf_sfx_stop_all(game->sfx);
 		lf_sfx_attach_session(game->sfx, NULL);
@@ -584,7 +609,8 @@ set_far_clip(LfGame *game)
 	far_clip = LF_GAME_FAR_CLIP;
 	world = lf_session_get_world(game->session);
 	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL)
-		far_clip = MAX(far_clip, lf_overworld_get_draw_distance(lf_world_get_overworld(world)));
+		/* M14 (U14.3): out to the horizon ring when it is on */
+		far_clip = MAX(far_clip, lf_overworld_get_view_reach(lf_world_get_overworld(world)));
 	lrg_game_3d_template_set_far_clip(LRG_GAME_3D_TEMPLATE(game->window), far_clip);
 }
 
@@ -758,6 +784,8 @@ session_input(LfGame *game)
 		input.jump = lf_input_was_pressed(game->input, "jump");
 		/* M10: Jump held catches a lip in the air (parkour) */
 		input.jump_held = lf_input_is_down(game->input, "jump");
+		/* M14 (U14.7): the headset's movement stick */
+		lf_game_vr_motor_input(game, &input);
 	}
 	/*
 	 * The rig holds the look sync_rig() gave it plus this frame's mouse
@@ -822,8 +850,11 @@ update_session(
 		return;
 	}
 
+	/* M14 (U14.7): the headset turns the camera before the input reads it */
+	lf_game_vr_frame(game, delta);
 	session_input(game);
 	game_actions(game);
+	lf_game_vr_actions(game);
 
 	/* a built-in window (inventory, pause, save/load, death) holds the
 	 * simulation, as classic Daggerfall pauses behind its windows */
@@ -898,61 +929,98 @@ lf_world_state_draw(LrgGameState *state)
 
 		(void)lf_game_travel_camera(self->game, eye, target);
 	}
+	lf_game_draw_world_scene(self->game, eye);
+}
 
-	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
-	if (self->game->overworld != NULL)
-		lf_overworld_draw(self->game->overworld, eye);
-	if (self->game->session != NULL) {
+/*
+ * lf_game_draw_world_scene:
+ * The world pass from @eye inside the current camera (matrices set):
+ * the desktop view's, and in a headset each eye's (M14, U14.7).
+ */
+void
+lf_game_draw_world_scene(
+	LfGame       *game,
+	const gfloat *eye_in
+){
+	gfloat eye[3];
+
+	/* the passes below take a writable eye */
+	memcpy(eye, eye_in, sizeof(eye));
+
+	/* M14 (U14.7): the hooks and the world look's frame once per frame,
+	 * not once per eye */
+	if (!game->vr_eye_pass) {
+		lf_hook_bus_emit_simple(game->hooks, LF_HOOK_PRE_DRAW);
+		/* M14 (U14.3): the world look's frame (sun, sky, heat haze) */
+		lf_game_world_look_prepare(game);
+	}
+	if (game->overworld != NULL)
+		lf_overworld_draw(game->overworld, eye);
+	if (game->session != NULL) {
 		LfWorld *world;
 
 		/* the session world's space: overworld outside, scene inside */
-		world = lf_session_get_world(self->game->session);
+		world = lf_session_get_world(game->session);
 		/* M4: everything of the world draws lit (U4.6) */
 		lf_perf_begin(LF_PERF_LIGHTING);
-		lf_lighting_begin_draw(lf_session_get_lighting(self->game->session), eye);
+		lf_lighting_begin_draw(lf_session_get_lighting(game->session), eye);
 		lf_perf_end(LF_PERF_LIGHTING);
 		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
 			lf_overworld_draw(lf_world_get_overworld(world), eye);
-		else if (self->game->shown != NULL)
-			lf_scene_draw(self->game->shown, eye);
+		else if (game->shown != NULL)
+			lf_scene_draw(game->shown, eye);
 
 		/* M3: enemies, corpses and treasure piles */
 		lf_perf_begin(LF_PERF_ACTORS);
-		if (lf_session_get_entities(self->game->session) != NULL)
-			lf_entity_manager_draw(lf_session_get_entities(self->game->session),
-			                       lf_session_get_assets(self->game->session), eye);
-		if (lf_session_get_loot(self->game->session) != NULL)
-			lf_loot_system_draw(lf_session_get_loot(self->game->session),
-			                    lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_entities(game->session) != NULL)
+			lf_entity_manager_draw(lf_session_get_entities(game->session),
+			                       lf_session_get_assets(game->session), eye);
+		if (lf_session_get_loot(game->session) != NULL)
+			lf_loot_system_draw(lf_session_get_loot(game->session),
+			                    lf_session_get_assets(game->session), eye);
 		/* M6: the people of the space (U6.3) */
-		if (lf_session_get_npcs(self->game->session) != NULL)
-			lf_npc_manager_draw(lf_session_get_npcs(self->game->session),
-			                    lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_npcs(game->session) != NULL)
+			lf_npc_manager_draw(lf_session_get_npcs(game->session),
+			                    lf_session_get_assets(game->session), eye);
+		/* M13 (U13.6): the parties on the roads near the player */
+		lf_game_draw_world_living(game, eye);
 		/* M5: missiles, trails, impacts (U5.3) */
-		if (lf_session_get_spell_cast(self->game->session) != NULL)
-			lf_spell_cast_draw(lf_session_get_spell_cast(self->game->session),
-			                   lf_session_get_assets(self->game->session), eye);
+		if (lf_session_get_spell_cast(game->session) != NULL)
+			lf_spell_cast_draw(lf_session_get_spell_cast(game->session),
+			                   lf_session_get_assets(game->session), eye);
 		lf_perf_end(LF_PERF_ACTORS);
-		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
+		lf_lighting_end_draw(lf_session_get_lighting(game->session));
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
-		lf_game_draw_world_m7(self->game, eye);
+		lf_game_draw_world_m7(game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light */
-		lf_game_draw_world_m8(self->game, eye);
+		lf_game_draw_world_m8(game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
-		lf_game_draw_world_look(self->game, eye);
+		lf_game_draw_world_look(game, eye);
+		/* M13 (U13.9): items lying in the world */
+		lf_game_draw_world_activities(game, eye);
 		/* M10 (U10.3): the horses and wagons outside */
-		if (lf_steeds_get_for_session(self->game->session) != NULL)
-			lf_steeds_draw(lf_steeds_get_for_session(self->game->session),
-			               lf_session_get_assets(self->game->session), eye,
-			               lf_session_get_fixed_dt(self->game->session) > 0.0 ?
-			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
+		if (lf_steeds_get_for_session(game->session) != NULL)
+			lf_steeds_draw(lf_steeds_get_for_session(game->session),
+			               lf_session_get_assets(game->session), eye,
+			               game->vr_eye_pass ? 0.0 :
+			               lf_session_get_fixed_dt(game->session) > 0.0 ?
+			               lf_session_get_fixed_dt(game->session) : 1.0 / 60.0);
 		/* M11 (U11.1): the loot beams; (U11.5) the impact sprays */
-		lf_game_draw_world_m11(self->game, eye);
+		lf_game_draw_world_m11(game, eye);
+		/* M13 (U13.1): the gather nodes */
+		lf_game_draw_world_m13(game, eye);
 		/* M13 (U13.4): the Oblivion gate's portal, the sigil stone */
-		lf_game_draw_world_gates(self->game, eye);
+		lf_game_draw_world_gates(game, eye);
+		/* M13 (U13.7): the campfires */
+		lf_game_draw_world_survival(game, eye);
+		/* M14 (U14.4): the player's Morrowind body in third person */
+		lf_game_draw_world_mw(game, eye);
+		/* M14 (U14.5): the blood decals */
+		lf_game_draw_world_uifx(game, eye);
 	}
-	lf_scene_draw(self->game->scene, eye);
-	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
+	lf_scene_draw(game->scene, eye);
+	if (!game->vr_eye_pass)
+		lf_hook_bus_emit_simple(game->hooks, LF_HOOK_POST_DRAW);
 }
 
 /* the world moves in the window's pre_update; nothing per state */
@@ -1171,6 +1239,9 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 
 	/* the front end's menus want the pointer */
 	set_capture(self, !lf_game_front_end_active(self->game));
+
+	/* M14 (U14.7): video.vr / --vr: the headset binds to this context */
+	lf_game_setup_vr(self->game);
 }
 
 static void
@@ -1184,8 +1255,10 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		g_clear_pointer(&self->game->features, g_ptr_array_unref);
 	}
 	/* GPU data goes while the window (and its context) still exists */
+	lf_game_shutdown_vr(self->game);
 	g_clear_object(&self->game->retro_target);
 	g_clear_object(&self->game->colour_grade);
+	lf_game_look_shutdown(self->game);
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
 	if (self->game->session != NULL) {
@@ -1196,6 +1269,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 			lf_overworld_release_gpu(overworld);
 		g_clear_object(&self->game->shown);
 		lf_game_shutdown_m7(self->game);
+		lf_game_shutdown_mw(self->game);
 		shutdown_lanes(self->game);
 		shutdown_m3(self->game);
 		shutdown_m4(self->game);
@@ -1474,6 +1548,9 @@ lf_game_window_pre_update_body(
 	if (lf_game_front_end_active(game)) {
 		lf_input_poll(game->input);
 		lf_game_route_ui_input(game);
+		/* M14 (U14.7): the controller points at the menus' panel */
+		lf_game_vr_frame(game, delta);
+		lf_game_vr_actions(game);
 		/* M8 (U8.6): screenshots of the menus too; console lines run */
 		lf_game_frontend_actions(game);
 		lf_game_frontend_update_menus(game, delta);
@@ -1556,6 +1633,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "reputation");
 		if (lf_input_was_pressed(game->input, "achievements"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "achievements");
+		/* M13 (U13.8): the law page */
+		if (lf_input_was_pressed(game->input, "law"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "law");
 		/* M8 (U8.6): the developer console (Grave, with debug.console) */
 		if (lf_input_was_pressed(game->input, "console"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "console");
@@ -1591,6 +1671,15 @@ lf_game_window_pre_update_body(
 	/* M8 (U8.8): the map pin and sense pulse keys */
 	lf_game_input_look(game, ui_consumed);
 	lf_game_input_m11(game, ui_consumed);
+	/* M12 (U12.5): the delve board key */
+	lf_game_input_m12(game, ui_consumed);
+	lf_game_input_m13(game, ui_consumed);
+	lf_game_input_world_quests(game, ui_consumed);
+	lf_game_input_estate(game, ui_consumed);
+	/* M13 (U13.7): eat or drink, make camp, light a campfire */
+	lf_game_input_survival(game, ui_consumed);
+	/* M13 (U13.9): the activities' windows, epitaphs and key */
+	lf_game_input_activities(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
@@ -1607,6 +1696,8 @@ lf_game_window_pre_update_body(
 
 	if (game->session != NULL) {
 		update_session(game, delta);
+		/* M14 (U14.4): the Morrowind bodies follow the player */
+		lf_game_update_mw(game, delta);
 		camera = lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template));
 		lf_camera_rig_get_eye(game->rig, eye);
 		lf_camera_rig_get_target(game->rig, target);
@@ -1691,35 +1782,13 @@ take_screenshot(LfGame *game)
  * shown instead of the world).  Skipped without handlers.
  */
 /*
- * retro_size:
- * The 3D target's size for a @width x @height window
- * (lf_render_target_size()): video.retro-mode's 200 or 400 rows (M7
- * acceptance, DFU RetroRenderingMode, point sampled), else
- * video.render-scale's fraction (U8.6, smooth); FALSE when the view is
- * drawn straight to the window.
- */
-static gboolean
-retro_size(
-	LfGame   *game,
-	gint      width,
-	gint      height,
-	gint     *out_width,
-	gint     *out_height,
-	gboolean *out_point
-){
-	gint mode;
-	gdouble scale;
-
-	g_object_get(game->config, "video-retro-mode", &mode, "video-render-scale", &scale, NULL);
-	return lf_render_target_size((LfRetroMode)mode, scale, width, height, out_width, out_height,
-	                             out_point);
-}
-
-/*
  * view_target_size:
- * The 3D pass's render texture, if any: retro_size()'s (retro mode or the
- * render scale), else the window's own size while a colour grade is on
- * (U8.8; smooth, nothing is scaled).  FALSE: straight to the window.
+ * The 3D pass's render texture, if any: video.retro-mode's 200 or 400
+ * rows (M7 acceptance, DFU RetroRenderingMode, point sampled), else
+ * video.render-scale's fraction (U8.6, smooth), else the window's own
+ * size while a colour grade (U8.8) or an M14 filter is on; with
+ * video.aspect-correct a 4:3 view (M14, lf_game_look_view_frame()).
+ * FALSE: straight to the window.
  */
 static gboolean
 view_target_size(
@@ -1730,10 +1799,14 @@ view_target_size(
 	gint     *out_height,
 	gboolean *out_point
 ){
-	if (retro_size(game, width, height, out_width, out_height, out_point))
-		return TRUE;
-	*out_point = FALSE;
-	return lf_game_look_target_size(game, width, height, out_width, out_height);
+	LfViewFrame frame;
+
+	if (!lf_game_look_view_frame(game, width, height, &frame))
+		return FALSE;
+	*out_width = frame.target_width;
+	*out_height = frame.target_height;
+	*out_point = frame.point;
+	return TRUE;
 }
 
 /*
@@ -1755,6 +1828,9 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 	game = LF_GAME_WINDOW(template)->game;
 	game->retro_active = FALSE;
 	lrg_game_template_get_window_size(template, &width, &height);
+	/* M14 (U14.1): the shadow passes, before any 3D target is bound (the
+	 * 3D target keeps the window's aspect) */
+	lf_game_draw_shadows(game, width, height);
 	if (game->world_ready && !game->loading && !lf_game_front_end_active(game) &&
 	    view_target_size(game, width, height, &rw, &rh, &point)) {
 		if (game->retro_target != NULL && (grl_render_texture_get_width(game->retro_target) != rw ||
@@ -1785,6 +1861,10 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 	} else if (game->retro_target != NULL && !game->world_ready) {
 		g_clear_object(&game->retro_target);
 	}
+	/* M14 (U14.8): a stretched retro view (video.aspect-correct) keeps
+	 * the window's 4:3 shape in its projection */
+	lrg_camera3d_set_aspect(lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template)),
+	                        game->retro_active ? lf_game_look_get_camera_aspect(game) : 0.0f);
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_draw(template);
 }
 
@@ -1815,10 +1895,20 @@ end_retro(
 	src.y = 0.0f;
 	src.width = (gfloat)grl_render_texture_get_width(game->retro_target);
 	src.height = -(gfloat)grl_render_texture_get_height(game->retro_target);
-	dst.x = 0.0f;
-	dst.y = 0.0f;
-	dst.width = (gfloat)width;
-	dst.height = (gfloat)height;
+	/* M14 (U14.8): video.aspect-correct's 4:3 rectangle, black bars */
+	if (lf_game_look_get_view_rect(game, width, height, &dst) &&
+	    (dst.width < (gfloat)width || dst.height < (gfloat)height)) {
+		g_autoptr(GrlColor) bars = grl_color_new(0, 0, 0, 255);
+		gint right;
+		gint bottom;
+
+		right = (gint)(dst.x + dst.width);
+		bottom = (gint)(dst.y + dst.height);
+		grl_draw_rectangle(0, 0, width, (gint)dst.y, bars);
+		grl_draw_rectangle(0, bottom, width, height - bottom, bars);
+		grl_draw_rectangle(0, 0, (gint)dst.x, height, bars);
+		grl_draw_rectangle(right, 0, width - right, height, bars);
+	}
 	origin.x = 0.0f;
 	origin.y = 0.0f;
 	white.r = 255;
@@ -1860,6 +1950,60 @@ draw_pad_pointer(LfGame *game)
 	grl_draw_line(x, y + 12, x + 6, y + 12, &edge);
 }
 
+/*
+ * M14 (U14.8): under a11y.high-contrast a large yellow arrow, outlined in
+ * black, at the free pointer (the pad's, else the mouse's; the system
+ * cursor's tip sits on its tip), scaled with the window's height.
+ */
+static void
+draw_access_pointer(
+	LfGame *game,
+	gint    height
+){
+	GrlVector2 a;
+	GrlVector2 b;
+	GrlVector2 c;
+	GrlColor fill;
+	GrlColor edge;
+	gfloat size;
+	gfloat x;
+	gfloat y;
+
+	if (game->captured || !lf_a11y_get_high_contrast(game->config))
+		return;
+	if (game->pad_pointer) {
+		x = game->pad_pointer_at[0];
+		y = game->pad_pointer_at[1];
+	} else {
+		x = (gfloat)grl_input_get_mouse_x();
+		y = (gfloat)grl_input_get_mouse_y();
+	}
+	size = MAX((gfloat)LF_A11Y_CURSOR_SIZE * (gfloat)height / 1080.0f, 28.0f);
+	edge.r = 0;
+	edge.g = 0;
+	edge.b = 0;
+	edge.a = 255;
+	fill.r = 255;
+	fill.g = 230;
+	fill.b = 40;
+	fill.a = 255;
+	/* the outline: the same arrow, a little larger, behind */
+	a.x = x - 2.0f;
+	a.y = y - 3.0f;
+	b.x = x - 2.0f;
+	b.y = y + size + 3.0f;
+	c.x = x + size * 0.72f + 3.0f;
+	c.y = y + size * 0.72f + 1.0f;
+	grl_draw_triangle(&a, &b, &c, &edge);
+	a.x = x;
+	a.y = y;
+	b.x = x;
+	b.y = y + size;
+	c.x = x + size * 0.72f;
+	c.y = y + size * 0.72f;
+	grl_draw_triangle(&a, &b, &c, &fill);
+}
+
 static void
 emit_draw_hud(
 	LfGame   *game,
@@ -1883,6 +2027,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
 	LfGameWindow *self;
 	gfloat weapon_offset;
+	gboolean mw_arms;
 	gint width;
 	gint height;
 
@@ -1902,6 +2047,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 			lf_ui_manager_draw(self->game->ui, width, height);
 		}
 		emit_draw_hud(self->game, width, height, TRUE);
+		draw_access_pointer(self->game, height);
 		if (self->game->screenshot_path != NULL)
 			take_screenshot(self->game);
 		return;
@@ -1934,14 +2080,20 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 	/* M8 lane: the lightning flash and the fog veil (rain and snow are in
 	 * the 3D pass since the M7 contract) */
-	if (self->game->weather_view != NULL)
+	if (self->game->weather_view != NULL) {
+		/* M14 (U14.8): the global flash intensity */
+		lf_weather_view_set_flash_scale(self->game->weather_view,
+		                                (gfloat)lf_a11y_get_flash_intensity(self->game->config));
 		lf_weather_view_draw(self->game->weather_view, width, height);
+	}
 
 	/* M3: the first-person weapon under the HUD, standing above a docked
 	 * large HUD (post-M7; the offset uses the last frame's UI layout) */
 	weapon_offset = self->game->ui != NULL ? lf_ui_hud_extras_get_weapon_offset(self->game->ui) : 0.0f;
+	/* M14 (U14.4): the Morrowind arms hold the weapon, the ledge and the spell */
+	mw_arms = lf_game_draw_ui_mw(self->game, width, height);
 	/* M10 (U10.4): while climbing the hands are on the ledge, not on the weapon */
-	{
+	if (!mw_arms) {
 		LfParkourHandPose hands;
 		gboolean show_hands;
 
@@ -1959,9 +2111,11 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 			lf_weapon_view_set_readied(self->game->weapon_view, lf_game_hands_readied_m11(self->game));
 			lf_weapon_view_draw(self->game->weapon_view, width, height);
 		}
+		/* M14 (U14.5): the shield or the handheld light, the condition bars */
+		lf_game_draw_ui_uifx(self->game, width, height, weapon_offset, !show_hands);
 	}
 	/* M5: the casting hand (U5.3) */
-	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
+	if (!mw_arms && self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
 		lf_spell_cast_set_hand_offset(lf_session_get_spell_cast(self->game->session), weapon_offset);
 		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
 		                        lf_session_get_assets(self->game->session), width, height);
@@ -1983,7 +2137,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 
 	emit_draw_hud(self->game, width, height, FALSE);
-	draw_pad_pointer(self->game);
+	if (lf_a11y_get_high_contrast(self->game->config))
+		draw_access_pointer(self->game, height);
+	else
+		draw_pad_pointer(self->game);
 	lf_perf_end(LF_PERF_UI);
 
 	/* last: the capture holds everything this frame drew */
@@ -2004,6 +2161,22 @@ lf_game_window_draw_world(LrgGame3DTemplate *self)
 	(void)self;
 }
 
+/*
+ * lf_game_window_post_draw:
+ * The desktop frame (the 3D template ends the camera and draws the UI),
+ * then M14 (U14.7): the headset's frame, both eyes and the panel.
+ */
+static void
+lf_game_window_post_draw(LrgGameTemplate *template)
+{
+	gint width;
+	gint height;
+
+	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->post_draw(template);
+	lrg_game_template_get_window_size(template, &width, &height);
+	lf_game_vr_render(LF_GAME_WINDOW(template)->game, width, height);
+}
+
 static void
 lf_game_window_class_init(LfGameWindowClass *klass)
 {
@@ -2018,6 +2191,7 @@ lf_game_window_class_init(LfGameWindowClass *klass)
 	template_class->shutdown = lf_game_window_shutdown;
 	template_class->pre_update = lf_game_window_pre_update;
 	template_class->pre_draw = lf_game_window_pre_draw;
+	template_class->post_draw = lf_game_window_post_draw;
 	template_class->create_initial_state = lf_game_window_create_initial_state;
 	template_class->on_focus_lost = lf_game_window_on_focus_lost;
 	t3d_class->draw_world = lf_game_window_draw_world;
@@ -2051,6 +2225,9 @@ lf_game_dispose(GObject *object)
 		self->sync_hook_id = 0;
 	}
 	g_clear_object(&self->window);
+	/* M14 (U14.7) */
+	g_clear_object(&self->vr);
+	g_clear_error(&self->vr_error);
 	if (self->front_end != NULL) {
 		g_clear_signal_handler(&self->game_started_id, self->front_end);
 		g_clear_signal_handler(&self->stage_changed_id, self->front_end);
@@ -2070,6 +2247,9 @@ lf_game_dispose(GObject *object)
 	g_clear_object(&self->sfx);
 	g_clear_object(&self->sounds);
 	g_clear_object(&self->weapon_view);
+	/* M14 (U14.5) */
+	g_clear_object(&self->decals);
+	g_clear_object(&self->fp_widgets);
 	g_clear_pointer(&self->features, g_ptr_array_unref);
 	g_clear_object(&self->shown);
 	g_clear_object(&self->ui);
@@ -2324,6 +2504,12 @@ lf_game_run(
 	argv[1] = NULL;
 	status = lrg_game_template_run(LRG_GAME_TEMPLATE(self->window), 1, argv);
 
+	/* M14 (U14.7): --vr without a runtime or headset (main exits 9) */
+	if (self->vr_error != NULL) {
+		g_propagate_error(error, g_steal_pointer(&self->vr_error));
+		return FALSE;
+	}
+
 	if (self->upload_error != NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
 		            "uploading the scene failed: %s", self->upload_error);
@@ -2545,4 +2731,29 @@ lf_game_get_addon_host(LfGame *self)
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
 	return self->addons;
+}
+
+/* --- M14 (U14.7): the headset --- */
+
+void
+lf_game_set_vr(
+	LfGame *self,
+	LfVr   *vr
+){
+	g_return_if_fail(LF_IS_GAME(self));
+	g_return_if_fail(vr == NULL || LF_IS_VR(vr));
+
+	if (self->vr == vr)
+		return;
+	if (self->vr != NULL)
+		lf_vr_stop(self->vr);
+	g_set_object(&self->vr, vr);
+}
+
+LfVr *
+lf_game_get_vr(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+
+	return self->vr;
 }

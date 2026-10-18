@@ -435,7 +435,11 @@ test_session_party(
 	/* the raid form: a party of four, a boss of the same kind next cycle? the
 	 * kind may change; compare against the base health of each */
 	g_object_set(f->world.config, "world-bosses-party-size", 4, NULL);
-	g_assert_nonnull(lf_world_bosses_stir(f->bosses, 0, &error));
+	{
+		g_autoptr(LfWorldBoss) stirred = lf_world_bosses_stir(f->bosses, 0, &error);   /* (transfer full) */
+
+		g_assert_nonnull(stirred);
+	}
 	raid = lf_world_bosses_spawn_near_player(f->bosses, 6.0f, &error);
 	g_assert_no_error(error);
 	raid_health = lf_entity_get_max_health(LF_ENTITY(raid));

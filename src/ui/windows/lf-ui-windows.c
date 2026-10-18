@@ -447,11 +447,8 @@ art_skin(LfUiWindows *w)
 	skin = lf_ui_manager_get_skin(w->ui);
 	if (skin == NULL)
 		return NULL;
-	if (LF_IS_UI_SKIN_CLASSIC(skin))
-		return LF_UI_SKIN_CLASSIC(skin);
-	if (LF_IS_UI_SKIN_MODERN(skin))
-		return lf_ui_skin_modern_get_classic(LF_UI_SKIN_MODERN(skin));
-	return NULL;
+	/* M14 (U14.5): the Plus skin decodes through its modern skin */
+	return lf_ui_skin_get_art_skin(skin);
 }
 
 gboolean
@@ -828,6 +825,42 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M11 (U11.1) */
 	case LF_UI_WINDOW_KIND_LOOT_CODEX:
 		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M12 (U12.5) */
+	case LF_UI_WINDOW_KIND_DELVES:
+		return LF_UI_DELVES_WINDOW_NAME;
+	/* M13 (U13.1) */
+	case LF_UI_WINDOW_KIND_PROFESSIONS:
+		return LF_UI_PROFESSIONS_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_RECIPES:
+		return LF_UI_RECIPES_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_MATERIALS_BAG:
+		return LF_UI_MATERIALS_BAG_WINDOW_NAME;
+		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M13 (U13.2) */
+	case LF_UI_WINDOW_KIND_WORLD_QUESTS:
+		return LF_UI_WORLD_QUESTS_WINDOW_NAME;
+	/* M13 (U13.3) */
+	case LF_UI_WINDOW_KIND_HUNT_BOARD:
+		return LF_UI_HUNT_BOARD_WINDOW_NAME;
+	/* M13 (U13.5) */
+	case LF_UI_WINDOW_KIND_PROPERTY_MARKET:
+		return LF_UI_PROPERTY_MARKET_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PROPERTIES:
+		return LF_UI_PROPERTIES_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_BUSINESS:
+		return LF_UI_BUSINESS_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_LEDGER:
+		return LF_UI_LEDGER_WINDOW_NAME;
+	/* M13 (U13.8) */
+	case LF_UI_WINDOW_KIND_LAW:
+		return LF_UI_LAW_WINDOW_NAME;
+	/* M13 (U13.9) */
+	case LF_UI_WINDOW_KIND_BOUNTY_BOARD:
+	case LF_UI_WINDOW_KIND_CARD_GAME:
+	case LF_UI_WINDOW_KIND_BOARD_GAME:
+	case LF_UI_WINDOW_KIND_ARENA:
+	case LF_UI_WINDOW_KIND_FAMILY_LINE:
+		return lf_ui_activities_root_name(kind);
 	/* M16 (U16.1) */
 	case LF_UI_WINDOW_KIND_ONLINE:
 		return LF_UI_ONLINE_WINDOW_NAME;
@@ -983,6 +1016,53 @@ on_opening(
 		break;
 	default:
 		break;
+	}
+}
+
+/*
+ * on_skin_changed:
+ * M14 (U14.5): the live skin switch.  The frames stay; the open built-in
+ * windows rebuild their contents for the new skin in place (the open
+ * order, tabs and selections stay: refresh, not reset).  The lanes'
+ * windows lay out every frame and listen to "SKIN_CHANGED" themselves.
+ */
+static void
+on_skin_changed(
+	LfUiManager *ui,
+	LfUiSkin    *skin,
+	gpointer     user_data
+){
+	LfUiWindows *w;
+	guint i;
+
+	(void)skin;
+	(void)user_data;
+	w = lf_ui_windows_state_peek(ui);
+	if (w == NULL)
+		return;
+	for (i = 0; i < w->stack->len; i++) {
+		LfUiWindowKind kind;
+
+		kind = g_array_index(w->stack, LfUiWindowKind, i);
+		if (!kind_is_open(w, kind))
+			continue;
+		switch (kind) {
+		case LF_UI_WINDOW_KIND_INVENTORY:
+			lf_ui_inventory_window_refresh(w, FALSE);
+			break;
+		case LF_UI_WINDOW_KIND_LOOT:
+			lf_ui_inventory_window_refresh(w, TRUE);
+			break;
+		case LF_UI_WINDOW_KIND_PAUSE:
+			lf_ui_pause_menu_refresh(w);
+			break;
+		case LF_UI_WINDOW_KIND_SAVE:
+		case LF_UI_WINDOW_KIND_LOAD:
+			lf_ui_save_window_reload(w);
+			break;
+		default:
+			break;
+		}
 	}
 }
 
@@ -1580,7 +1660,11 @@ lf_ui_windows_install(
 		/* M10 (U10.3) */
 		LF_UI_STEED_YARD_WINDOW_NAME, LF_UI_HOLDINGS_WINDOW_NAME,
 		/* M11 (U11.1) */
-		LF_UI_LOOT_BANNER_NAME
+		LF_UI_LOOT_BANNER_NAME,
+		/* M13 (U13.3) */
+		LF_UI_HUNT_BOARD_WINDOW_NAME, LF_UI_HUNT_TRACKER_NAME,
+		/* M13 (U13.7) */
+		LF_UI_SURVIVAL_HUD_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1660,7 +1744,20 @@ lf_ui_windows_install(
 	    /* M10 (U10.3): the merchant yard and the holdings windows */
 	    !lf_ui_steeds_install(ui, session, &local) ||
 	    /* M11 (U11.1): the pickup banner (the codex is built on first open) */
-	    !lf_ui_gear_install(ui, session, &local)) {
+	    !lf_ui_gear_install(ui, session, &local) ||
+	    /* M12 (U12.3): the revenants' words and the kill-or-spare choice */
+	    !lf_ui_revenants_install(ui, session, &local) ||
+	    /* M13 (U13.1): the fishing HUD (the windows are built on first open) */
+	    !lf_ui_professions_install(ui, session, &local) ||
+	    /* M13 (U13.2): the world quest board (built on first open) */
+	    !lf_ui_world_quests_install(ui, session, &local) ||
+	    /* M13 (U13.3): the hunt board, the hunt tracker, the hunt's words */
+	    !lf_ui_hunts_install(ui, session, &local) ||
+	    /* M13 (U13.7): the survival indicators */
+	    !lf_ui_survival_install(ui, session, &local) ||
+	    /* M13 (U13.8): the guards' challenge box (the law page is built
+	     * on first open) */
+	    !lf_ui_law_window_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1714,6 +1811,8 @@ lf_ui_windows_install(
 		w->inventory_hook = lf_hook_bus_connect(hooks, LF_HOOK_INVENTORY_CHANGED,
 			on_inventory_changed, w, NULL, LF_HOOK_PRIORITY_LATE);
 	}
+	/* M14 (U14.5): open windows rebuild after a live skin switch */
+	g_signal_connect(ui, "skin-changed", G_CALLBACK(on_skin_changed), NULL);
 	w->installed = TRUE;
 	return TRUE;
 }
@@ -1752,6 +1851,12 @@ lf_ui_windows_open(
 	if (w == NULL || kind == LF_UI_WINDOW_KIND_LOOT)
 		return FALSE;
 	if (lf_ui_win_root_name(kind) == NULL)
+		return FALSE;
+	/* M13 (U13.5): the estate windows are built on first open */
+	if (lf_ui_estate_is_kind(kind) && !lf_ui_estate_ensure(ui))
+		return FALSE;
+	/* M13 (U13.9): the activity windows are built on first open */
+	if (lf_ui_activities_is_kind(kind) && !lf_ui_activities_ensure(ui))
 		return FALSE;
 	/* the crafting stations: debug.spellmaker-anywhere, or a guild
 	 * hall's service (M6, U6.2) */
@@ -1978,6 +2083,35 @@ lf_ui_windows_handle_action(
 
 	/* M11 (U11.1): the loot codex */
 	if (lf_ui_gear_handle_action(ui, action))
+		return TRUE;
+
+	/* M12 (U12.5): the delve window (keypad plus) */
+	if (lf_ui_delves_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.1): professions (G), the materials bag (keypad 1), the
+	 * fish key striking a craft */
+	if (lf_ui_professions_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.2): the world quest board (keypad 2) */
+	if (lf_ui_world_quests_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.3): the hunt board (keypad 3) */
+	if (lf_ui_hunts_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.5): the estate windows (keypad 4) */
+	if (lf_ui_estate_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.8): the law page */
+	if (lf_ui_law_window_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.9): the activities of the place (Enter) */
+	if (lf_ui_activities_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

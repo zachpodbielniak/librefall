@@ -67,6 +67,77 @@ lf_scene_set_spawn_enemy(
 	gint     mobile_id
 );
 
+/*
+ * lf_scene_set_flat_sway:
+ * M14 U14.2: how much flat @index bends in the scene's wind, 0 (rigid,
+ * the default) .. 1 (lrg_billboard_batch_set_sway()).  Nature flats
+ * sway (lf_world_nature_add_to_scene()), the location's flats do not.
+ */
+void
+lf_scene_set_flat_sway(
+	LfScene *self,
+	guint    index,
+	gfloat   weight
+);
+
+/*
+ * lf_scene_set_flat_tint:
+ * M14 U14.2: multiplies flat @index's colour by @rgba (4 bytes; %NULL:
+ * white), the seasonal nature flats.
+ */
+void
+lf_scene_set_flat_tint(
+	LfScene      *self,
+	guint         index,
+	const guint8 *rgba
+);
+
+/*
+ * lf_scene_set_wind:
+ * M14 U14.2: the wind the swaying flats bend in
+ * (lrg_billboard_batch_set_wind(), set_wind_time()); all zero is calm.
+ */
+void
+lf_scene_set_wind(
+	LfScene *self,
+	gfloat   direction_x,
+	gfloat   direction_z,
+	gfloat   lean,
+	gfloat   gust,
+	gfloat   frequency,
+	gdouble  time
+);
+
+/*
+ * lf_model_batch_has_windows / lf_model_batch_draw_windows:
+ * M14 (U14.3): whether a model batch has window glass materials (their
+ * masks set at upload), and its window chunks drawn again with @shader
+ * (the world look's glass pass, docs/look/world-look.org).
+ */
+G_GNUC_INTERNAL gboolean
+lf_model_batch_has_windows(LfModelBatch *self);
+
+G_GNUC_INTERNAL void
+lf_model_batch_draw_windows(
+	LfModelBatch *self,
+	GrlShader    *shader
+);
+
+/*
+ * lf_scene_has_window_materials / lf_scene_draw_windows:
+ * M14 (U14.3): whether anything of the scene's models has window
+ * glass, and every model, object and prop's window chunks drawn with
+ * @shader under their transforms, as lf_scene_draw() places them.
+ */
+G_GNUC_INTERNAL gboolean
+lf_scene_has_window_materials(LfScene *self);
+
+G_GNUC_INTERNAL void
+lf_scene_draw_windows(
+	LfScene   *self,
+	GrlShader *shader
+);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_PRIVATE_H */

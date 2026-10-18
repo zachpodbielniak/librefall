@@ -1,0 +1,53 @@
+#+title: VR input
+#+description: The motion controllers: the button map, aiming, activation, swings, casting, movement, turning and the comfort state machine
+#+authors: Zach Podbielniak
+#+categories: librefall vr m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+The controllers are read through =LrgVRService= (the OpenXR service binds the Index, Steam Frame, Touch, Vive and simple controller profiles).  The main hand is =vr.main-hand= (right); the other is the off hand.  Touch-style controllers report the left hand's X and Y as its A and B.
+
+* The button map
+
+| Control | Does |
+|---------+------|
+| main hand: point | aims: activation, spells and arrows go along its ray; on the panel, the pointer |
+| main hand: swing | a melee strike in the swing's direction (the weapon drawn) |
+| main trigger | draws and looses a bow; on the panel, the left mouse button |
+| main A | activate along the aim (doors, people, containers, levers, in the activation mode chosen) |
+| main B | jump |
+| main stick left / right | turn (=vr.turn=: snap or smooth) |
+| main stick click | recentre and recalibrate the height |
+| off stick | move (forward is where the head looks); clicked: run |
+| off trigger | cast the ready spell; with none ready, ready the last one cast |
+| off hand: thrust ahead | cast the ready spell |
+| off A (X) | draw or sheathe the weapon |
+| menu, off B (Y) | Escape: back out of a window, or the pause menu |
+
+The keyboard, mouse and gamepad keep working beside the controllers (the mouse look is overridden by the head each frame).  Windows that want typing (a save's name) still need the keyboard.
+
+* Aiming
+
+=lf_vr_apply()= hands the main hand's ray to the session (=lf_session_set_aim_ray()=, M14).  While it is set, =lf_session_get_player_ray()= returns it, so =lf_session_activate()= (and the container and person picks before it), the HUD's world tooltips, the player's spells (=lf_casting= aims the player's missiles from the session's aim ray) and bows (the arrow leaves along the ray) all aim with the hand.  Melee reach and the look itself stay the head's.  When the hand loses tracking the aim falls back to the eyes.
+
+* Swings
+
+=src/vr/lf-vr-gesture.h= (=LfVrGesture=, one per hand) follows the hand's engine position: the velocity is the frame-to-frame difference smoothed exponentially with a 20 ms time constant (=LF_VR_GESTURE_SMOOTHING=, the same at any frame rate).  =lf_vr_gesture_take_swing()= fires once when the hand's speed passes =vr.swing-speed= (2 m/s, =LF_VR_SWING_SPEED=) and re-arms when it falls below half that, so one stroke is one strike.  The direction is the velocity on the head's right and up axes cut into the sectors classic Daggerfall cuts a mouse gesture into (Daggerfall Unity's =TrackMouseAttack=, =lf_melee_gesture_direction()=): 30 degree cones about right, left and down, the upper half "up", the lower diagonals down-left and down-right.  The swing then starts the strike of that direction (=lf_melee_attack()=) with its usual damage, fatigue and sounds.
+
+* Casting
+
+The off hand's trigger casts the ready spell (or readies the last one, as the recast key does); a thrust of the off hand straight ahead faster than =LF_VR_THRUST_SPEED= (1.6 m/s), measured along the head's forward, casts the ready spell too (=lf_vr_gesture_take_thrust()=, once per push).  Spells aim along the main hand.
+
+* Movement and turning
+
+The off hand's stick moves (dead zone =LRG_VR_COMFORT_STICK_DEADZONE=, 0.15), forward being where the head looks; clicking it runs.  The main stick turns through libregnum's =LrgVRComfort=:
+
+- *snap* (=vr.turn: snap=, the default): past 0.7 (=LRG_VR_COMFORT_SNAP_THRESHOLD=) the body turns by =vr.snap-angle= (45 degrees) once; it re-arms only when the stick comes back under 0.3 (=LRG_VR_COMFORT_SNAP_REARM=), so a held stick never turns twice;
+- *smooth* (=vr.turn: smooth=): =vr.turn-speed= (120 degrees per second) times the deflection past the dead zone, rescaled to 0 .. 1.
+
+Turning happens before the head pose is read, so the frame that turns already looks the new way.
+
+* The comfort vignette
+
+With =vr.vignette= on (the default) the edges of the view darken while the player moves or turns by stick: the target is =vr.vignette-strength= (0.6) times the larger of the body's speed over 3 m/s and the stick turn rate over 120 degrees per second, clamped to 1; it closes at 6 per second and opens at 3 per second; a snap turn shuts it at once for 0.12 s (a blink that hides the jump).  The body's speed is the anchor's (a teleport through a door does not count); real head motion never vignettes.  The vignette is drawn per eye ([[file:rendering.org][rendering.org]]).

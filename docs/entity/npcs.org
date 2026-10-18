@@ -26,7 +26,7 @@
  LfGame lit pass ──▶ lf_npc_manager_draw() (townsfolk; static people are their scene's flats)
 #+end_example
 
-Everything except =lf_npc_manager_draw()= and =lf_npc_manager_release_gpu()= is headless and deterministic.
+Everything except =lf_npc_manager_draw()= and =lf_npc_manager_release_gpu()= is headless and deterministic.  =lf_npc_manager_set_draw_func()= (M14 U14.4) installs an =LfNpcDrawFunc= called inside the draw for every living walker before its billboard is added; when it returns =TRUE= it drew the person itself and no billboard is added.  The Morrowind layer draws the nearest townspeople as bodies this way ([[file:../look/morrowind-layer.org][look/morrowind-layer.org]]).
 
 * LfNpc
 

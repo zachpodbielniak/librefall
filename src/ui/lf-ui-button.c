@@ -61,6 +61,12 @@ lf_ui_button_draw(
 	if (self->enabled && self->highlight != NULL && manager != NULL &&
 	    lf_ui_manager_get_hover(manager) == frame)
 		lf_ui_skin_draw_texture(skin, self->highlight, rect, tint);
+	/* M14 (U14.5): the Plus skin glows around a hovered button that has
+	 * no highlight art of its own (most classic buttons are invisible
+	 * spots on a window's art) */
+	else if (self->enabled && self->highlight == NULL && manager != NULL &&
+	         LF_IS_UI_SKIN_PLUS(skin) && lf_ui_manager_get_hover(manager) == frame)
+		lf_ui_skin_plus_draw_highlight(LF_UI_SKIN_PLUS(skin), rect, self->is_pressed);
 }
 
 static void

@@ -478,7 +478,13 @@ apply_crosshair(
 	LfUiFrame *crosshair,
 	LfConfig  *config
 ){
+	LfUiManager *ui;
+	LfUiFrame *bar;
 	gboolean enabled;
+	gboolean high;
+	gfloat size;
+	gfloat thick;
+	gfloat alpha;
 
 	enabled = TRUE;
 	g_object_get(config, "ui-crosshair", &enabled, NULL);
@@ -486,6 +492,30 @@ apply_crosshair(
 		lf_ui_frame_show(crosshair);
 	else
 		lf_ui_frame_hide(crosshair);
+
+	/* M14 (U14.8): a larger, thicker, opaque crosshair under high contrast */
+	ui = lf_ui_frame_get_manager(crosshair);
+	if (ui == NULL)
+		return;
+	high = lf_a11y_get_high_contrast(config);
+	size = high ? LF_A11Y_CROSSHAIR_SIZE : HUD_CROSSHAIR_SIZE;
+	thick = high ? 2.0f : 1.0f;
+	alpha = high ? 1.0f : 0.75f;
+	lf_ui_frame_set_size(crosshair, size, size);
+	bar = lf_ui_manager_get_frame(ui, "HudCrosshairHorizontal");
+	if (bar != NULL) {
+		lf_ui_texture_set_color(LF_UI_TEXTURE(bar), 1.0f, 1.0f, 1.0f, alpha);
+		lf_ui_frame_set_point(bar, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 0.0f,
+		                      (size - thick) * 0.5f);
+		lf_ui_frame_set_size(bar, size, thick);
+	}
+	bar = lf_ui_manager_get_frame(ui, "HudCrosshairVertical");
+	if (bar != NULL) {
+		lf_ui_texture_set_color(LF_UI_TEXTURE(bar), 1.0f, 1.0f, 1.0f, alpha);
+		lf_ui_frame_set_point(bar, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT,
+		                      (size - thick) * 0.5f, 0.0f);
+		lf_ui_frame_set_size(bar, thick, size);
+	}
 }
 
 static void
@@ -671,6 +701,8 @@ build_hud(
 	config = lf_ui_manager_get_config(ui);
 	apply_crosshair(crosshair, config);
 	g_signal_connect_object(config, "notify::ui-crosshair",
+	                        G_CALLBACK(on_crosshair_config), crosshair, 0);
+	g_signal_connect_object(config, "notify::a11y-high-contrast",
 	                        G_CALLBACK(on_crosshair_config), crosshair, 0);
 
 	/* first values before the first update */

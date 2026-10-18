@@ -111,6 +111,28 @@ account(
 	return &self->accounts[region];
 }
 
+/* M13 (U13.5): the estate's payments into and out of an account */
+gboolean
+lf_bank_add_balance(
+	LfBank *self,
+	gint    region,
+	gint    amount
+){
+	Account *a;
+	gint64 gold;
+
+	g_return_val_if_fail(LF_IS_BANK(self), FALSE);
+
+	a = account(self, region);
+	if (a == NULL)
+		return FALSE;
+	gold = (gint64)a->gold + amount;
+	if (gold < 0 || gold > G_MAXINT)
+		return FALSE;
+	a->gold = (gint)gold;
+	return TRUE;
+}
+
 static gint
 bank_int(
 	const gchar *key,

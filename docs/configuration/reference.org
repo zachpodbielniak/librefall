@@ -22,6 +22,18 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =video.retro-mode= | enum | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =video.dungeon-textures= | enum | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's table, from the dungeon's location id and its climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story dungeons classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =video.render-scale= | number | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) |
+| =video.shadows= | enum | =off= | off, low, medium, high, ultra | 3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the torch), high (three cascades, two shadowed lights: the torch and a spell or a key light), ultra (four cascades, four shadowed lights, softer edges) (M14) |
+| =video.shadow-distance= | number | =80= | 10 .. 1000 | How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, ultra: one and a half) (M14) |
+| =video.spell-shadows= | boolean | =true= |  | Spell lights (Light, missiles, impacts, the casting hand) cast shadows when video.shadows has shadowed lights (high and ultra; medium shadows the torch only) (M14) |
+| =video.volumetric-air= | boolean | =false= |  | Light in the air: dust that the torch and the braziers shine through in dungeons, sun shafts behind buildings at dawn and dusk; shafts need video.shadows (M14) |
+| =video.volumetric-density= | number | =1= | 0 .. 4 | How thick the volumetric air is, as a multiple of librefall's own (0 .. 4) (M14) |
+| =video.clustered-lights= | boolean | =false= |  | Sort the point lights into clusters of the light grid stacked 4 metres high with up to 32 lights each, so every candle and torch of stacked dungeon levels lights its own surroundings (classic: one layer of 16) (M14) |
+| =video.interior-lighting= | enum | =classic= | classic, daylight | Building interiors: classic (the day or night ambient) or daylight (daylight through the windows by day with the candles dimmed, the candles alone at night) (M14) |
+| =video.lut-time-of-day= | boolean | =false= |  | Grade the 3D view with colour lookup tables blended by the hour (dawn, day, dusk, night), the weather (rain, snow, fog) and the space (dungeons), on top of colour.* (M14) |
+| =video.lut-strength= | number | =1= | 0 .. 1 | How much of the lookup tables' colour the 3D view takes (0 .. 1) (M14) |
+| =video.lut-dir= | string | =null= |  | A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables of video.lut-time-of-day (null: none) (M14) |
+| =video.colour-lut= | string | =null= |  | A .cube colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables (null: none) (M14) |
+| =video.vr= | boolean | =false= |  | Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the vr.* options tune it |
 | =camera.mode= | enum | =first-person= | free, first-person, third-person | Camera at startup: free, first-person or third-person |
 | =camera.distance= | number | =4= | 1 .. 30 | Third-person camera distance in meters |
 | =camera.shoulder-offset= | number | =0.59999999999999998= | -3 .. 3 | Third-person sideways offset in meters (negative: left shoulder) |
@@ -84,7 +96,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =audio.soundfont= | string | =null= |  | SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music) |
 | =audio.music-enabled= | boolean | =true= |  | Play MIDI.BSA music chosen by the song manager |
 | =audio.alternate-music= | boolean | =false= |  | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |
-| =ui.skin= | enum | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
+| =ui.skin= | enum | =classic= | classic, modern, plus | UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once |
 | =ui.scale= | integer | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
 | =ui.crosshair= | boolean | =true= |  | Draw a crosshair in the middle of the view |
 | =ui.quest-clocks-as-countdown= | boolean | =false= |  | Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown) |
@@ -209,6 +221,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =foes.plain-loot-cap= | enum | =none= | none, poor, common, uncommon, rare, epic, legendary, artifact | With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) |
 | =foes.meaner-monsters= | boolean | =false= |  | Meaner Monsters (Ralzar, MIT): many monsters spawn with harder levels, health, armour and blows, rats, bats and zombies weaker; the werewolf, wereboar and dragonling larger (M11) |
 | =foes.meaner-sizes= | boolean | =true= |  | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
+| =foes.revenants= | boolean | =false= |  | Revenants: a foe that kills the player, or escapes at low health, is remembered by the character (across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; false: Daggerfall's foes) |
+| =foes.revenant-return-chance= | integer | =250= | 0 .. 1000 | Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant joins; in its own lair it always stands (M12) |
+| =foes.revenant-flee-chance= | integer | =50= | 0 .. 1000 | Per mille of eligible foes that break and run when the player's blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
+| =foes.revenant-lairs= | boolean | =true= |  | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
+| =foes.revenant-bands= | boolean | =true= |  | A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12) |
 | =progression.softcap= | boolean | =false= |  | Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100) |
 | =progression.master-perks= | boolean | =false= |  | A skill at 100 grants its master perk: harder blows with its weapons, surer hits, dodges, locks and prices, faster running and swimming, softer falls, cheaper spells of its school (M11) |
 | =progression.leveling= | enum | =classic= | classic, remastered | How new characters level: classic (Daggerfall's level-up skill sum) or remastered (a level every 10 skill points, attribute bonuses from the skills used, 12 points to spend); the character keeps the mode it was created with (M11) |
@@ -229,6 +246,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =combat.both-hands= | boolean | =false= |  | With controls.handedness dual-wield and a weapon in each hand, the off-hand weapon is drawn too (M11) |
 | =combat.hit-flash= | boolean | =false= |  | A struck foe flashes red for a moment (M11) |
 | =combat.impact-sprays= | boolean | =false= |  | A hit throws a spray of the foe's blood, bone dust or sparks (M11) |
+| =combat.telegraphs= | boolean | =false= |  | Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12) |
+| =combat.poise= | boolean | =false= |  | Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12) |
+| =combat.techniques= | boolean | =false= |  | Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12) |
 | =wallet.enabled= | boolean | =false= |  | The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11) |
 | =wallet.capacity= | integer | =5000= | 100 .. 10000000 | With wallet.enabled, the gold the purse holds (M11) |
 | =wallet.gold-per-kilogram= | integer | =400= | 1 .. 100000 | Gold pieces per kilogram of carried weight (classic 400) (M11) |
@@ -238,6 +258,21 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =supply.bandage-heal= | integer | =15= | 1 .. 100 | With supply.quick-heal, the percent of the maximum health a bandage restores, plus a tenth of the Medical skill (M11) |
 | =supply.repair-kits= | boolean | =false= |  | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | integer | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
+| =ai.navigation= | enum | =grid= | grid, navmesh | How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) |
+| =ai.tactics= | boolean | =false= |  | Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor) |
+| =ai.prop-cover= | boolean | =false= |  | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12) |
+| =ai.town-watch= | boolean | =false= |  | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes) |
+| =delves.enabled= | boolean | =false= |  | Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12) |
+| =delves.companion= | boolean | =true= |  | With delves.enabled, the delve companion follows and fights beside the player in delves (M12) |
+| =delves.layout= | enum | =subset= | subset, generated | How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or generated (the dungeon's blocks laid out anew around its entrance) (M12) |
+| =delves.size= | integer | =2= | 1 .. 4 | With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) |
+| =delves.objective= | integer | =60= | 10 .. 100 | With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) |
+| =delves.affixes= | boolean | =true= |  | With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12) |
+| =hunts.enabled= | boolean | =false= |  | Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns) |
+| =hunts.torment= | boolean | =true= |  | On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13) |
+| =hunts.ambush= | boolean | =true= |  | A prey tracked close may ambush the player: it appears behind them and strikes first (M13) |
+| =hunts.map-marks= | boolean | =true= |  | Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13) |
+| =hunts.board-anywhere= | boolean | =false= |  | The hunt board key opens the board anywhere, not only in taverns and guild halls (M13) |
 | =bots.enabled= | boolean | =false= |  | Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17) |
 | =bots.companions= | boolean | =false= |  | Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17) |
 | =bots.max-companions= | integer | =3= | 1 .. 8 | With bots.companions, how many companions the party holds at once (M17) |
@@ -292,6 +327,123 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =morrowind.bodies= | boolean | =false= |  | Third person: the player as a skinned Morrowind body of their race, wearing the Morrowind armour and clothing their gear maps to (needs your Morrowind install) |
+| =morrowind.first-person= | boolean | =false= |  | First person: Morrowind arms, hands and weapon models with Morrowind's swings instead of the weapon sprites (needs your Morrowind install) |
+| =morrowind.npc-bodies= | boolean | =false= |  | The walking townspeople as Morrowind bodies of their race (the player's when they have none) instead of sprites (needs your Morrowind install) |
+| =morrowind.sheathing= | boolean | =true= |  | With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back (two-handed, bows) |
+| =morrowind.spell-effects= | boolean | =true= |  | With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the spell's element |
+| =professions.enabled= | boolean | =false= |  | Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13) |
+| =professions.gather-nodes= | boolean | =true= |  | Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on) |
+| =professions.timing-acts= | boolean | =true= |  | A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good) |
+| =professions.stations-anywhere= | boolean | =false= |  | Craft anywhere, without the recipe's station |
+| =professions.bag-weight= | number | =0= | 0 .. 1 | How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) |
+| =professions.auto-skin= | boolean | =true= |  | Skin a slain beast when its body is opened (with skinning learned) |
+| =fishing.enabled= | boolean | =false= |  | Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13) |
+| =fishing.repeat= | enum | =toggle= | off, hold, toggle | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
+| =fishing.timing-act= | boolean | =true= |  | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |
+| =worldquests.enabled= | boolean | =false= |  | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
+| =worldquests.board-size= | integer | =4= | 1 .. 8 | World quests on a region's board at a time (M13) |
+| =worldquests.auto-start= | boolean | =true= |  | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
+| =worldquests.show-offers= | boolean | =true= |  | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
+| =worldquests.emissary-count= | integer | =3= | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
+| =worldquests.emissary-gold= | integer | =500= | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
+| =estate.enabled= | boolean | =false= |  | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | boolean | =false= |  | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | boolean | =false= |  | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
+| =living.schedules= | boolean | =false= |  | Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty (M13) |
+| =living.travellers= | boolean | =false= |  | Travellers walk the roads between towns, seen near you and simulated far away (M13) |
+| =living.caravans= | boolean | =false= |  | Guarded merchant caravans travel the roads; trade with their people, defend them from bandits (M13) |
+| =living.raids= | boolean | =false= |  | Now and then a raiding party marches on a town near you along the roads, announced when it sets out (M13) |
+| =living.max-groups= | integer | =12= | 0 .. 64 | The most traveller parties and caravans on the roads at once (raids not counted) |
+| =living.near-distance= | integer | =1= | 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
+| =living.bandit-chance= | integer | =10= | 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
+| =living.raid-interval= | integer | =14= | 1 .. 365 | Days between raids on the towns near you, on average |
+| =survival.enabled= | boolean | =false= |  | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
+| =survival.rate= | number | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
+| =survival.damage= | boolean | =true= |  | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |
+| =survival.auto-consume= | boolean | =true= |  | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
+| =survival.rest-warning= | boolean | =false= |  | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
+| =survival.hud= | boolean | =true= |  | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |
+| =law.enabled= | boolean | =false= |  | Law and standing: bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13; false: Daggerfall's crime and court only) |
+| =law.challenge= | boolean | =true= |  | A guard who sees a player the region's watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay the fine, come quietly or resist, instead of the classic call of the watch (M13, with law.enabled) |
+| =law.banish-days= | integer | =30= | 0 .. 3650 | Days a court's banishment lasts before it lifts by itself; 0: for ever, as Daggerfall (M13, with law.enabled) |
+| =law.community-service= | boolean | =true= |  | A prison sentence may be served as community service instead: 8 hours of work per day of prison, within twice the days, while staying in the region (M13, with law.enabled) |
+| =law.stolen-goods= | boolean | =true= |  | Items stolen from houses and shops are marked stolen: merchants refuse them, fences buy them at a discount, a guilty verdict takes them (M13, with law.enabled) |
+| =law.report-chance= | integer | =25= | 0 .. 100 | Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, with law.stolen-goods) |
+| =law.fence-rate= | integer | =50= | 1 .. 100 | Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for stolen goods (M13, with law.stolen-goods) |
+| =law.guild-probation= | boolean | =true= |  | A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts the player on probation instead of expelling them; a second breach expels (M13, with law.enabled) |
+| =law.probation-days= | integer | =14= | 1 .. 365 | Days a guild probation lasts (M13, with law.guild-probation) |
+| =law.services-anywhere= | boolean | =false= |  | Buy pardons, do penance and fence goods from the law page anywhere, not only in temples, palaces and fences (M13, with law.enabled) |
+| =activities.bounty-boards= | boolean | =false= |  | Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13) |
+| =activities.searchables= | boolean | =false= |  | Searchables: chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once a day for small finds with a Luck roll (M13) |
+| =activities.world-items= | boolean | =false= |  | World items: small items lie on the floors of houses, shops and taverns and can be picked up (M13) |
+| =activities.ambient-text= | boolean | =false= |  | Ambient text: now and then a line about the place, the time of day and the weather (M13) |
+| =activities.ambient-text-seconds= | integer | =90= | 5 .. 3600 | Seconds of play between two checks for an ambient line (with activities.ambient-text) |
+| =activities.gravestones= | boolean | =false= |  | Gravestone lore: the activate key reads a gravestone's epitaph (M13) |
+| =activities.family-line= | boolean | =false= |  | The family line: the account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13) |
+| =activities.permadeath= | boolean | =false= |  | Permadeath (with activities.family-line): after a death the heir continues instead of a load |
+| =activities.heir-gold-percent= | integer | =50= | 0 .. 100 | Percent of the gold an heir inherits (with activities.family-line) |
+| =activities.tavern-games= | boolean | =false= |  | Tavern games: Twenty-One and the mill board against patrons, for wagers (M13) |
+| =activities.arena= | boolean | =false= |  | The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13) |
+| =activities.anywhere= | boolean | =false= |  | Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing) |
+| =video.sky-bodies= | boolean | =false= |  | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky |
+| =video.sky-procedural= | boolean | =false= |  | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) |
+| =video.sky-clouds= | boolean | =false= |  | Draw a drifting, layered cloud deck whose cover follows the weather |
+| =video.sky-cloud-shadows= | boolean | =false= |  | The clouds' shadows drift over the ground by day (with video.sky-clouds) |
+| =video.sky-time-lapse= | boolean | =false= |  | While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time |
+| =weather.fronts= | boolean | =false= |  | Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them |
+| =weather.distant-storms= | boolean | =false= |  | Storm clouds and their lightning on the horizon where a storm is near (with weather.fronts) |
+| =weather.thunder-delay= | boolean | =false= |  | Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound |
+| =weather.rain-curtains= | boolean | =false= |  | Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts) |
+| =weather.wind= | boolean | =false= |  | Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it |
+| =weather.snow-cover= | boolean | =false= |  | Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
+| =weather.seasonal-flats= | boolean | =false= |  | Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter |
+| =video.water= | enum | =classic= | classic, shader | The look of water outside and in dungeons: classic (the animated water tiles) or shader (waves, reflections of the sky and the scene, refraction and shoreline foam) (M14) |
+| =video.windows= | enum | =classic= | classic, real | Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) |
+| =video.heat-haze= | boolean | =false= |  | A heat shimmer about the horizon outside when the air is hot (deserts and the subtropics on sunny afternoons, by climate, hour, season and weather) (M14) |
+| =video.horizon-ring= | boolean | =false= |  | Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14) |
+| =video.horizon-distance= | integer | =8= | 1 .. 64 | How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) |
+| =video.landforms= | boolean | =false= |  | Add rolling hills, ridges and gullies to the wilderness terrain (deterministic, the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; applies from the next game or load (M14) |
+| =video.landform-relief= | number | =10= | 1 .. 40 | The largest rise or fall the landforms add to the terrain, in metres (M14) |
+| =video.grass= | boolean | =false= |  | Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind and fading out with distance (M14) |
+| =video.grass-density= | number | =0.69999999999999996= | 0.1 .. 1 | How thick the grass grows, 0.1 .. 1 (M14) |
+| =video.grass-distance= | number | =45= | 10 .. 120 | How far from you grass grows, in metres (it thins out over the last third) (M14) |
+| =video.trees= | enum | =classic= | classic, low-poly | Trees: classic (the nature billboards) or low-poly (librefall's own low-poly tree models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay billboards); applies to the land streamed after it changes (M14) |
+| =video.weapon-glow= | boolean | =false= |  | Enchanted weapons glow in the first-person view, coloured by the school of their enchantment |
+| =video.blood-decals= | boolean | =false= |  | Hits leave blood decals on the walls and floors the spray reaches; they fade after a while |
+| =video.handheld-torch= | boolean | =false= |  | A carried torch, lantern or candle is held in the free hand in first person, and the player's light flickers with its flame |
+| =ui.shield-widget= | boolean | =false= |  | Draw the equipped shield in the off hand in first person |
+| =ui.weapon-widget= | boolean | =false= |  | Show the condition of the readied weapon (and shield) beside the first-person view |
+| =audio.footsteps= | enum | =classic= | classic, immersive | Footsteps: classic (one pair of clips per space, a step every 2.5 m) or immersive (Immersive Footsteps: the ground, floor and boots choose the clips, the armour's weight their volume) |
+| =audio.footstep-volume= | number | =1= | 0 .. 2 | Volume factor of the immersive footsteps |
+| =audio.armor-sway= | boolean | =false= |  | Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' armour sway, with Daggerfall's equip sounds) |
+| =audio.armor-sway-volume= | number | =1= | 0 .. 2 | Volume factor of the armour sway |
+| =audio.reverb= | enum | =off= | off, low, medium, high | Reverb of the space you are in (Better Ambience): off, low, medium or high; dungeons, caves, halls, rooms and under water each have their room |
+| =audio.low-pass= | boolean | =false= |  | Muffle every sound while your head is under water (a low-pass on the mix) |
+| =audio.dungeon-fog= | boolean | =false= |  | Give every dungeon its own coloured fog (Better Ambience's foggy dungeons; not in castles) |
+| =audio.sound-beds= | boolean | =false= |  | Layered ambient loops: a wind bed and rain outside (muffled indoors), birds, crickets, the crowd of a town, drips in dungeons |
+| =audio.sound-bed-volume= | number | =0.59999999999999998= | 0 .. 1 | Volume of the sound beds (times the sound effect and master volumes) |
+| =audio.midi-out= | string | =null= |  | Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA sequencer port ("128:0", a client name such as "FLUID Synth") or "auto" (null: the synthesizer) |
+| =vr.turn= | enum | =snap= | smooth, snap | How the main hand's stick turns you: snap (by vr.snap-angle, once per push; the comfortable one) or smooth (at vr.turn-speed) |
+| =vr.snap-angle= | number | =45= | 15 .. 90 | Degrees one snap turn turns you |
+| =vr.turn-speed= | number | =120= | 10 .. 360 | Smooth turning at full stick, degrees per second |
+| =vr.vignette= | boolean | =true= |  | Darken the edges of the view while you move or turn by stick (and blink on a snap turn): eases motion sickness |
+| =vr.vignette-strength= | number | =0.59999999999999998= | 0 .. 1 | How far the comfort vignette closes at full speed (0 .. 1) |
+| =vr.seated= | boolean | =false= |  | Seated play: your view stays at standing height whatever your head's height (a real crouch does not crouch); standing, a real crouch lowers the view |
+| =vr.height= | number | =0= | -1 .. 1 | Metres added to the eye height the headset is calibrated to (the main stick's click recalibrates): negative for a shorter view |
+| =vr.resolution-scale= | number | =1= | 0.5 .. 2 | Each eye's image size relative to the runtime's recommendation (sharper text above 1, faster below); read when the headset starts |
+| =vr.ui-distance= | number | =1.3999999999999999= | 0.5 .. 4 | How far ahead (metres) the panel with the windows and the HUD stands |
+| =vr.ui-width= | number | =1.6000000000000001= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
+| =vr.swing-speed= | number | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
+| =vr.main-hand= | enum | =right= | left, right | The hand that aims, swings, activates and turns (right or left); the other moves and casts |
+| =a11y.reduced-motion= | boolean | =false= |  | Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength (M14) |
+| =a11y.flash-intensity= | number | =1= | 0 .. 1 | The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); a11y.reduced-motion caps it at 0.25 (M14) |
+| =a11y.colour-blind= | enum | =off= | off, protanopia, deuteranopia, tritanopia | A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours: off, protanopia, deuteranopia or tritanopia (M14) |
+| =a11y.colour-blind-mode= | enum | =correct= | correct, simulate | What a11y.colour-blind does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees) (M14) |
+| =a11y.high-contrast= | boolean | =false= |  | High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer (M14) |
+| =video.palettize= | boolean | =false= |  | Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14) |
+| =video.dither= | boolean | =false= |  | With video.palettize, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14) |
+| =video.aspect-correct= | boolean | =false= |  | Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14) |
 | =online.server= | string | =null= |  | The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none |
 | =online.account= | string | =null= |  | The account the online window logs in with (null: play as a guest); the password is never stored |
 | =online.display-name= | string | =null= |  | The name other players see (null: the account, or a guest name) |

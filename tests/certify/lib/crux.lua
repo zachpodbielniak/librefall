@@ -76,6 +76,17 @@ local DIRECT_TRIGGERS = { [2] = true, [6] = true, [8] = true, [9] = true }
 
 crux.stats = nil
 
+-- whether a crossing searches the levers' order (crux.solver(), below)
+-- before its first carry.  The search is deterministic (--seed 1): on
+-- the same data and options every crossing's search replays the same
+-- orders to the same result, and it costs minutes of replays per
+-- crossing (tens of minutes with ai.navigation=navmesh, which bakes a
+-- mesh per replay).  cert-mainquest.lua certifies it; the scripts that
+-- cross the Crux again (cert-save.lua, cert-endings-*.lua) turn it off,
+-- and their crossings pull the levers in reach once each before a carry
+-- (the walk's own rule, also what follows a fruitless search).
+crux.lever_search = true
+
 local function log(...)
 	lf.log("crux:", ...)
 end
@@ -1108,7 +1119,8 @@ function crux.walk(global)
 		local moves = plan(map, start, "goal", true)
 		lf.test.assert(moves ~= nil and #moves > 0, "a route through the Crux")
 		local move = moves[1]
-		if move.kind == "carry" and not solved[start] and not crux.stats.dry and #map.levers > 0 then
+		if move.kind == "carry" and crux.lever_search and not solved[start] and not crux.stats.dry and
+		   #map.levers > 0 then
 			-- M8 (U8.8): first work out the levers' order, once per region
 			solved[start] = true
 			current = { move = { kind = "solve" }, from = start, step = crux.solver(global) }

@@ -97,6 +97,11 @@ struct _LfMusicPlayer {
 	gboolean      track_loop;
 	gdouble       track_position;   /* headless clock of the .ogg */
 	gdouble       track_duration;
+	/* M14 (U14.6): MIDI out */
+	LrgMidiOutput    *midi_out;     /* owned, nullable */
+	LrgMidiSequencer *sequencer;    /* owned while midi_out is set */
+	GBytes           *smf;          /* the MIDI song playing (for a move) */
+	gboolean          smf_loop;
 #endif
 
 	LfMusic      *music;            /* owned while attached */
@@ -132,6 +137,9 @@ lf_music_player_dispose(GObject *object)
 	if (self->track != NULL)
 		lrg_music_track_stop(self->track);
 	g_clear_object(&self->track);
+	g_clear_object(&self->sequencer);
+	g_clear_object(&self->midi_out);
+	g_clear_pointer(&self->smf, g_bytes_unref);
 	g_clear_object(&self->synth);
 	g_clear_object(&self->bsa);
 	g_clear_object(&self->vfs);
@@ -212,15 +220,26 @@ lf_music_player_new_full(
 	g_autoptr(GBytes) bsa_bytes = NULL;
 	g_autoptr(GError) local = NULL;
 	g_autofree gchar *soundfont = NULL;
+	g_autoptr(LrgMidiOutput) midi_out = NULL;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
 	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	/* 1. the SoundFont */
-	soundfont = lf_music_player_find_soundfont(config, error);
-	if (soundfont == NULL)
+	/* 0. MIDI out (only with the device: headless runs stay hermetic) */
+	if (open_device) {
+		midi_out = lf_music_player_open_midi_output(config, &local);
+		if (midi_out == NULL && local != NULL) {
+			g_warning("music: %s; playing through the synthesizer", local->message);
+			g_clear_error(&local);
+		}
+	}
+
+	/* 1. the SoundFont (not needed when MIDI out plays the songs) */
+	soundfont = lf_music_player_find_soundfont(config, midi_out == NULL ? error : &local);
+	if (soundfont == NULL && midi_out == NULL)
 		return NULL;
+	g_clear_error(&local);
 
 	self = (LfMusicPlayer *)g_object_new(LF_TYPE_MUSIC_PLAYER, NULL);
 	self->config = (LfConfig *)g_object_ref(config);
@@ -241,7 +260,7 @@ lf_music_player_new_full(
 
 	/* 3. the synthesizer */
 	self->synth = lrg_midi_synth_new(LRG_MIDI_SYNTH_DEFAULT_SAMPLE_RATE);
-	if (!lrg_midi_synth_load_soundfont(self->synth, soundfont, &local)) {
+	if (soundfont != NULL && !lrg_midi_synth_load_soundfont(self->synth, soundfont, &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "SoundFont %s: %s",
 		            soundfont, local->message);
 		return NULL;
@@ -258,7 +277,10 @@ lf_music_player_new_full(
 	if (!lrg_midi_synth_has_stream(self->synth))
 		self->scratch = g_new0(gfloat, 2 * HEADLESS_CHUNK_FRAMES);
 
-	g_debug("music: SoundFont %s, %u songs in MIDI.BSA, %s", soundfont,
+	if (midi_out != NULL)
+		lf_music_player_set_midi_output(self, midi_out);
+
+	g_debug("music: SoundFont %s, %u songs in MIDI.BSA, %s", soundfont != NULL ? soundfont : "(none: MIDI out)",
 	        lf_midi_bsa_get_count(self->bsa),
 	        lrg_midi_synth_has_stream(self->synth) ? "streaming" : "headless");
 	return g_steal_pointer(&self);
@@ -387,6 +409,9 @@ play_ogg(
 	/* the synthesizer's song fades out, the replacement takes over */
 	if (lrg_midi_synth_is_playing(self->synth))
 		lrg_midi_synth_stop(self->synth, LF_MUSIC_PLAYER_CROSSFADE);
+	if (self->sequencer != NULL)
+		lrg_midi_sequencer_stop(self->sequencer);
+	g_clear_pointer(&self->smf, g_bytes_unref);
 	stop_track(self);
 	self->streamed = TRUE;
 	self->track_loop = original_loops(self, song);
@@ -496,12 +521,21 @@ lf_music_player_play(
 	loop = info != NULL && lf_smf_info_get_marker_count(info, LF_HMI_LOOP_START_MARKER) > 0;
 
 	stop_track(self);
-	if (!lrg_midi_synth_play(self->synth, smf, loop,
-	                         lrg_midi_synth_is_playing(self->synth) ? LF_MUSIC_PLAYER_CROSSFADE : 0.0,
-	                         &local)) {
+	if (self->sequencer != NULL) {
+		/* M14 (U14.6): MIDI out plays the song, no crossfade */
+		if (!lrg_midi_sequencer_play(self->sequencer, smf, loop, &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "song %s: %s", song, local->message);
+			return FALSE;
+		}
+	} else if (!lrg_midi_synth_play(self->synth, smf, loop,
+	                                lrg_midi_synth_is_playing(self->synth) ? LF_MUSIC_PLAYER_CROSSFADE : 0.0,
+	                                &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "song %s: %s", song, local->message);
 		return FALSE;
 	}
+	g_clear_pointer(&self->smf, g_bytes_unref);
+	self->smf = g_bytes_ref(smf);
+	self->smf_loop = loop;
 
 	g_free(self->song);
 	self->song = g_strdup(song);
@@ -530,6 +564,9 @@ lf_music_player_stop(LfMusicPlayer *self)
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
 	if (self->synth != NULL)
 		lrg_midi_synth_stop(self->synth, LF_MUSIC_PLAYER_CROSSFADE);
+	if (self->sequencer != NULL)
+		lrg_midi_sequencer_stop(self->sequencer);
+	g_clear_pointer(&self->smf, g_bytes_unref);
 	stop_track(self);
 	g_clear_pointer(&self->replacement, g_free);
 #endif
@@ -555,6 +592,13 @@ lf_music_player_update(
 	/* 1. volume */
 	self->volume = configured_volume(self->config);
 	lrg_midi_synth_set_volume(self->synth, (gfloat)self->volume);
+
+	/* 1b. MIDI out: the sequencer's clock and volume */
+	if (self->sequencer != NULL) {
+		lrg_midi_sequencer_set_volume(self->sequencer, (gfloat)self->volume);
+		if (delta > 0.0)
+			lrg_midi_sequencer_advance(self->sequencer, delta);
+	}
 
 	/* 2. samples */
 	if (lrg_midi_synth_has_stream(self->synth)) {
@@ -584,7 +628,9 @@ lf_music_player_update(
 
 	/* 3. the end of a song that does not loop */
 	if (self->song != NULL && !self->reported &&
-	    (self->streamed ? !lf_music_player_is_playing(self) : lrg_midi_synth_is_finished(self->synth))) {
+	    (self->streamed ? !lf_music_player_is_playing(self) :
+	     self->sequencer != NULL ? lrg_midi_sequencer_is_finished(self->sequencer) :
+	     lrg_midi_synth_is_finished(self->synth))) {
 		self->reported = TRUE;
 		if (self->music != NULL && self->session != NULL)
 			lf_music_song_finished(self->music, self->session);
@@ -608,6 +654,8 @@ lf_music_player_is_playing(LfMusicPlayer *self)
 			return lrg_music_track_is_playing(self->track);
 		return self->track_loop || self->track_position < self->track_duration;
 	}
+	if (self->sequencer != NULL)
+		return self->song != NULL && lrg_midi_sequencer_is_playing(self->sequencer);
 	return self->song != NULL && lrg_midi_synth_is_playing(self->synth);
 #else
 	return FALSE;
@@ -651,6 +699,8 @@ lf_music_player_get_position(LfMusicPlayer *self)
 	if (self->song != NULL && self->streamed)
 		return self->track != NULL ? (gdouble)lrg_music_track_get_position(self->track)
 		                           : self->track_position;
+	if (self->sequencer != NULL)
+		return self->song != NULL ? lrg_midi_sequencer_get_position(self->sequencer) : 0.0;
 	return self->song != NULL ? lrg_midi_synth_get_position(self->synth) : 0.0;
 #else
 	return 0.0;
@@ -664,6 +714,99 @@ lf_music_player_get_replacement(LfMusicPlayer *self)
 
 #ifdef LRG_AUDIO_HAS_MIDI_SYNTH
 	return self->song != NULL ? self->replacement : NULL;
+#else
+	return NULL;
+#endif
+}
+
+/* ------------------------------------------------------------------ */
+/* M14 (U14.6): MIDI out                                                */
+
+LrgMidiOutput *
+lf_music_player_open_midi_output(
+	LfConfig  *config,
+	GError   **error
+){
+	g_autofree gchar *port = NULL;
+	g_autoptr(GError) local = NULL;
+	LrgMidiOutputAlsa *alsa;
+
+	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	g_object_get(config, "audio-midi-out", &port, NULL);
+	if (port == NULL || port[0] == '\0')
+		return NULL;
+	if (!lrg_midi_output_alsa_is_available()) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "audio.midi-out %s: libregnum was built without ALSA (Fedora: alsa-lib-devel)", port);
+		return NULL;
+	}
+	alsa = lrg_midi_output_alsa_new(port, &local);
+	if (alsa == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "audio.midi-out %s: %s", port, local->message);
+		return NULL;
+	}
+	g_debug("music: MIDI out to ALSA port %s", lrg_midi_output_alsa_get_destination(alsa));
+	return LRG_MIDI_OUTPUT(alsa);
+}
+
+/*
+ * lf_music_player_set_midi_output:
+ * The synthesizer's song stops at once (a crossfade into another device
+ * is not possible); the MIDI song playing starts again on the new path.
+ */
+void
+lf_music_player_set_midi_output(
+	LfMusicPlayer *self,
+	LrgMidiOutput *output
+){
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	g_autoptr(GError) error = NULL;
+
+	g_return_if_fail(LF_IS_MUSIC_PLAYER(self));
+	g_return_if_fail(output == NULL || LRG_IS_MIDI_OUTPUT(output));
+
+	if (output == self->midi_out)
+		return;
+	if (self->sequencer != NULL)
+		lrg_midi_sequencer_stop(self->sequencer);
+	g_clear_object(&self->sequencer);
+	g_clear_object(&self->midi_out);
+	if (self->synth != NULL && lrg_midi_synth_is_playing(self->synth))
+		lrg_midi_synth_stop(self->synth, 0.0);
+	if (output != NULL) {
+		self->midi_out = (LrgMidiOutput *)g_object_ref(output);
+		self->sequencer = lrg_midi_sequencer_new(output);
+		lrg_midi_sequencer_set_lookahead(self->sequencer, LF_MUSIC_PLAYER_MIDI_LOOKAHEAD);
+		lrg_midi_sequencer_set_volume(self->sequencer, (gfloat)self->volume);
+	}
+
+	/* the MIDI song moves over */
+	if (self->smf != NULL && !self->streamed) {
+		gboolean ok;
+
+		if (self->sequencer != NULL)
+			ok = lrg_midi_sequencer_play(self->sequencer, self->smf, self->smf_loop, &error);
+		else
+			ok = lrg_midi_synth_play(self->synth, self->smf, self->smf_loop, 0.0, &error);
+		if (!ok)
+			g_warning("music: %s: %s", self->song != NULL ? self->song : "song", error->message);
+		self->reported = FALSE;
+	}
+#else
+	g_return_if_fail(LF_IS_MUSIC_PLAYER(self));
+	(void)output;
+#endif
+}
+
+LrgMidiOutput *
+lf_music_player_get_midi_output(LfMusicPlayer *self)
+{
+	g_return_val_if_fail(LF_IS_MUSIC_PLAYER(self), NULL);
+
+#ifdef LRG_AUDIO_HAS_MIDI_SYNTH
+	return self->midi_out;
 #else
 	return NULL;
 #endif

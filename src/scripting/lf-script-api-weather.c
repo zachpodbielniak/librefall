@@ -24,11 +24,25 @@
  *   fog_density()             the active space's exponential density
  *                             (0 for linear fog)
  *   sunlight()                the sunlight factor
+ *
+ * M14 U14.2 (the weather fronts, lying snow, the enhanced sky):
+ *   fronts_at(x, y)           the fronts' weather at map pixel (x, y)
+ *   set_front(x, y, m, s)     forces the field cell over map pixel
+ *                             (x, y) to moisture m and storminess s
+ *   wind()                    today's wind speed, metres per second
+ *   snow_level(), set_snow_level(level)   the lying snow, 0 .. 1
+ *   tracks()                  footprints in the snow
+ *   sky_sightings()           distant showers and storms in view
+ *                             (windowed: the game's sky view)
+ *   sky_strike()              a strike in the nearest distant storm
+ *   sky_stars()               stars above the horizon now
+ *   sky_moon(masser)          Masser's (true) or Secunda's phase
  */
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
 #include "world/lf-weather.h"
+#include "game/lf-game-private.h"
 
 /* the session's weather (after an arity check), or an error */
 static LfWeather *
@@ -366,6 +380,282 @@ host_weather_sunlight(
 	return TRUE;
 }
 
+/* --- M14 U14.2: the fronts, the snow, the sky --- */
+
+/* the session's atmosphere (after an arity check), or an error */
+static LfAtmosphere *
+require_atmosphere(
+	gpointer      user_data,
+	const gchar  *name,
+	guint         n_args,
+	guint         n_wanted,
+	GError      **error
+){
+	LfSession *session;
+	LfAtmosphere *atmosphere;
+
+	if (!lf_script_check_arity(name, n_args, n_wanted, n_wanted, error))
+		return NULL;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
+	if (session == NULL)
+		return NULL;
+	atmosphere = lf_atmosphere_get_for_session(session);
+	if (atmosphere == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: no atmosphere", name);
+	return atmosphere;
+}
+
+/* the game's sky view (windowed), or an error */
+static LfSkyView *
+require_sky(
+	gpointer      user_data,
+	const gchar  *name,
+	guint         n_args,
+	guint         n_wanted,
+	GError      **error
+){
+	LfGame *game;
+
+	if (!lf_script_check_arity(name, n_args, n_wanted, n_wanted, error))
+		return NULL;
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), name, error);
+	return game != NULL ? lf_game_get_sky_view(game) : NULL;
+}
+
+static gboolean
+host_weather_fronts_at(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfAtmosphere *atmosphere;
+	LfSession *session;
+	LfWorldTime *clock;
+	gdouble x;
+	gdouble y;
+
+	(void)scripting;
+	atmosphere = require_atmosphere(user_data, "lf.weather.fronts_at", n_args, 2, error);
+	if (atmosphere == NULL || !lf_script_require_number("lf.weather.fronts_at", args, 0, &x, error) ||
+	    !lf_script_require_number("lf.weather.fronts_at", args, 1, &y, error))
+		return FALSE;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.weather.fronts_at", error);
+	clock = lf_session_get_world_time(session);
+	lf_script_return_string(return_value, lf_enum_to_nick(LF_TYPE_WEATHER_TYPE,
+	                        (gint)lf_atmosphere_weather_at(atmosphere, x + 0.5, y + 0.5,
+	                                                       LF_CLIMATE_WOODLANDS,
+	                                                       lf_world_time_get_season(clock),
+	                                                       (gint64)(lf_world_time_to_classic(clock) / 1440u))));
+	return TRUE;
+}
+
+static gboolean
+host_weather_set_front(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfAtmosphere *atmosphere;
+	gdouble v[4];
+	guint i;
+
+	(void)scripting;
+	(void)return_value;
+	atmosphere = require_atmosphere(user_data, "lf.weather.set_front", n_args, 4, error);
+	if (atmosphere == NULL)
+		return FALSE;
+	for (i = 0; i < 4; i++)
+		if (!lf_script_require_number("lf.weather.set_front", args, i, &v[i], error))
+			return FALSE;
+	if (v[0] < 0.0 || v[1] < 0.0 || v[0] >= 1000.0 || v[1] >= 500.0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.weather.set_front: map pixel (%g, %g) outside the map", v[0], v[1]);
+		return FALSE;
+	}
+	lrg_weather_field_set_cell(lf_atmosphere_get_field(atmosphere),
+	                           (guint)(v[0] / LF_ATMOSPHERE_CELL_PIXELS),
+	                           (guint)(v[1] / LF_ATMOSPHERE_CELL_PIXELS), (gfloat)v[2], (gfloat)v[3]);
+	return TRUE;
+}
+
+static gboolean
+host_weather_wind(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfAtmosphere *atmosphere;
+	LfSession *session;
+	LfWorldTime *clock;
+
+	(void)scripting;
+	(void)args;
+	atmosphere = require_atmosphere(user_data, "lf.weather.wind", n_args, 0, error);
+	if (atmosphere == NULL)
+		return FALSE;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.weather.wind", error);
+	clock = lf_session_get_world_time(session);
+	lf_script_return_double(return_value, (gdouble)lf_atmosphere_get_wind(atmosphere,
+	                        (gint64)(lf_world_time_to_classic(clock) / 1440u), NULL, NULL, NULL));
+	return TRUE;
+}
+
+static gboolean
+host_weather_snow_level(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfAtmosphere *atmosphere;
+
+	(void)scripting;
+	(void)args;
+	atmosphere = require_atmosphere(user_data, "lf.weather.snow_level", n_args, 0, error);
+	if (atmosphere == NULL)
+		return FALSE;
+	lf_script_return_double(return_value, lrg_snow_cover_get_level(lf_atmosphere_get_snow(atmosphere)));
+	return TRUE;
+}
+
+static gboolean
+host_weather_set_snow_level(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfAtmosphere *atmosphere;
+	gdouble level;
+
+	(void)scripting;
+	(void)return_value;
+	atmosphere = require_atmosphere(user_data, "lf.weather.set_snow_level", n_args, 1, error);
+	if (atmosphere == NULL ||
+	    !lf_script_require_number("lf.weather.set_snow_level", args, 0, &level, error))
+		return FALSE;
+	lrg_snow_cover_set_level(lf_atmosphere_get_snow(atmosphere), level);
+	return TRUE;
+}
+
+static gboolean
+host_weather_tracks(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfAtmosphere *atmosphere;
+
+	(void)scripting;
+	(void)args;
+	atmosphere = require_atmosphere(user_data, "lf.weather.tracks", n_args, 0, error);
+	if (atmosphere == NULL)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     (gint64)lrg_snow_cover_get_track_count(lf_atmosphere_get_snow(atmosphere)));
+	return TRUE;
+}
+
+static gboolean
+host_weather_sky_sightings(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSkyView *sky;
+
+	(void)scripting;
+	(void)args;
+	sky = require_sky(user_data, "lf.weather.sky_sightings", n_args, 0, error);
+	if (sky == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, (gint64)lf_sky_view_get_sighting_count(sky));
+	return TRUE;
+}
+
+static gboolean
+host_weather_sky_strike(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSkyView *sky;
+
+	(void)scripting;
+	(void)args;
+	sky = require_sky(user_data, "lf.weather.sky_strike", n_args, 0, error);
+	if (sky == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_sky_view_strike(sky));
+	return TRUE;
+}
+
+static gboolean
+host_weather_sky_stars(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSkyView *sky;
+
+	(void)scripting;
+	(void)args;
+	sky = require_sky(user_data, "lf.weather.sky_stars", n_args, 0, error);
+	if (sky == NULL)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     (gint64)lrg_sky_bodies_count_visible_stars(lf_sky_view_get_bodies(sky)));
+	return TRUE;
+}
+
+static gboolean
+host_weather_sky_moon(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfWorldTime *clock;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.weather.sky_moon", n_args, 1, 1, error))
+		return FALSE;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.weather.sky_moon", error);
+	if (session == NULL || (clock = lf_session_get_world_time(session)) == NULL)
+		return FALSE;
+	lf_script_return_double(return_value,
+	                        lf_sky_view_moon_phase(clock, lf_script_value_is_truthy(&args[0])));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_weather_functions[] = {
 	{ "lf_weather_current", host_weather_current },
 	{ "lf_weather_set", host_weather_set },
@@ -379,5 +669,15 @@ const LfHostFunction lf_script_api_weather_functions[] = {
 	{ "lf_weather_sky_index", host_weather_sky_index },
 	{ "lf_weather_fog_density", host_weather_fog_density },
 	{ "lf_weather_sunlight", host_weather_sunlight },
+	{ "lf_weather_fronts_at", host_weather_fronts_at },
+	{ "lf_weather_set_front", host_weather_set_front },
+	{ "lf_weather_wind", host_weather_wind },
+	{ "lf_weather_snow_level", host_weather_snow_level },
+	{ "lf_weather_set_snow_level", host_weather_set_snow_level },
+	{ "lf_weather_tracks", host_weather_tracks },
+	{ "lf_weather_sky_sightings", host_weather_sky_sightings },
+	{ "lf_weather_sky_strike", host_weather_sky_strike },
+	{ "lf_weather_sky_stars", host_weather_sky_stars },
+	{ "lf_weather_sky_moon", host_weather_sky_moon },
 	{ NULL, NULL }
 };

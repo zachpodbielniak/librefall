@@ -493,10 +493,14 @@ update_target(
 	y = 2.0f + LINE_H * scale + 1.0f;
 
 	/* --- M11 (U11.2): a special foe's badge, its name in the rank's colour --- */
-	badge = LF_IS_ENEMY(target) ? lf_foes_describe(LF_ENEMY(target)) : NULL;
+	/* M12 (U12.3): a revenant's badge, in blood red */
+	badge = LF_IS_ENEMY(target) ? lf_revenants_describe(LF_ENEMY(target)) : NULL;
 	line = part(ui, "HudTargetFrameBadge", LF_TYPE_UI_FONT_STRING);
 	if (badge != NULL) {
-		lf_foe_rank_get_color(lf_enemy_get_rank(LF_ENEMY(target)), rgb);
+		if (lf_revenants_find_for_enemy(LF_ENEMY(target)) != NULL)
+			lf_revenants_get_badge_color(rgb);
+		else
+			lf_foe_rank_get_color(lf_enemy_get_rank(LF_ENEMY(target)), rgb);
 		if (part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING) != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING)),
 			                            rgb[0], rgb[1], rgb[2], 1.0f);
@@ -652,6 +656,9 @@ update_flash(
 	root = part(ui, "HudDamageFlash", LF_TYPE_UI_FRAME);
 	alpha = hud != NULL && lf_hud_is_enabled(hud, "ui-damage-flash")
 	        ? lf_hit_numbers_get_flash(lf_hud_get_hit_numbers(hud)) : 0.0f;
+	/* M14 (U14.8): the global flash intensity (a11y.flash-intensity,
+	 * a11y.reduced-motion) */
+	alpha = lf_a11y_scale_flash(lf_ui_manager_get_config(ui), alpha);
 	state->flash = alpha;
 	if (root == NULL)
 		return;

@@ -64,9 +64,15 @@ local function living_foe(other)
 	return nil
 end
 
--- in front of @id, looking at it, the frame told
+-- in front of @id, looking at it, the frame told.  The point looked at
+-- steps through a few heights, one a call, so a foe of any size is hit
+-- (the nearest foe depends on the seed's spawns: a rat stands lower than
+-- the 0.35 m an orc's middle is looked at)
+local LIFTS = { 0.35, 0.15, 0.6, 1.0 }
+local lift_index = 0
 local function face(id)
-	stand_before(lf.entity.x(id), lf.entity.y(id), lf.entity.z(id), 2.0, 0.35)
+	lift_index = lift_index % #LIFTS + 1
+	stand_before(lf.entity.x(id), lf.entity.y(id), lf.entity.z(id), 2.0, LIFTS[lift_index])
 	lf.hud.look()
 end
 

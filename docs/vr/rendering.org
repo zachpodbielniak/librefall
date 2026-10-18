@@ -1,0 +1,32 @@
+#+title: VR rendering
+#+description: The game window's VR pass: the panel texture, the stereo world pass, the panel, the ray and the vignette; building with OpenXR, running on a runtime, testing on the simulated headset
+#+authors: Zach Podbielniak
+#+categories: librefall vr m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+=src/game/lf-game-vr.c= draws the headset's frame after the desktop's, in the game window's =post_draw= (after the 3D template ended the camera and drew the UI):
+
+1. The UI (HUD, windows, front-end menus) draws into the panel's render texture, the window's size, on a transparent background, with the controller pointer's dot.
+2. =lrg_vr_service_begin_frame()=: the OpenXR service waits for the runtime's frame timing.  When the runtime does not want this frame drawn, nothing more happens.
+3. Per view (two for a stereo headset): =lrg_vr_service_begin_view()= binds the eye's swapchain image and viewport and reports the eye's pose and projection; the image is cleared to the template's background colour; the view matrix comes from the rig (=lf_vr_rig_get_view()=, [[file:rig.org][rig.org]]) and the projection is the runtime's, near clip =LF_VR_NEAR_CLIP= (5 cm) and the desktop camera's far clip.  Then the world pass (=lf_game_draw_world_scene()=, the very pass the desktop view draws: the overworld or the scene, lights, people, foes, loot, missiles, water, weather, beacons, steeds) from the eye's position, the panel quad (libregnum's =lrg_vr_draw_quad()=, the render texture flipped as render textures are stored bottom up), the main hand's ray, and the comfort vignette (a dark ring with a soft inner edge on a plane just past the near clip, in eye space, with no depth test).  =lrg_vr_service_end_view()= releases the image.
+4. =lrg_vr_service_end_frame()= submits the frame; the desktop framebuffer, viewport and matrices are restored.
+
+While the world is not shown (loading, the front end), the eyes show only the panel.  The world pass's pre-draw and post-draw hooks fire for the desktop view only, and per-frame animation in the pass (the steeds) advances once per frame, not once per eye.
+
+* The desktop mirror
+
+The window keeps drawing the game as usual from the camera rig, whose look is the head's: a mirror of what the player sees (one eye's view, without the panel's 3D placement).  It is what =make test-window= and screenshots capture.
+
+* Building
+
+The OpenXR backend is optional at build time: libregnum compiles it when =pkg-config openxr= finds the loader (=OPENXR=auto=; Fedora package =openxr-devel=, the run-time loader =openxr-libs=; [[file:../building.org][building.org]]).  Without it =--vr= fails with "libregnum was built without OpenXR" and exit status 9; everything else is unchanged.  librefall itself needs no conditional code.
+
+* Running on a real runtime
+
+Any OpenXR runtime with =XR_KHR_opengl_enable= (GLX) or =XR_MNDX_egl_enable= (EGL) works: SteamVR, or Monado (Fedora package =monado=, with =monado-service= running, or through the =XR_RUNTIME_JSON= of a Monado build).  The loader takes the runtime from =/etc/xdg/openxr/1/active_runtime.json=, =~/.config/openxr/1/active_runtime.json=, or =XR_RUNTIME_JSON=.  =librefall --vr --no-window --frames 0= checks it: exit 0 with a "VR: <runtime>, headset <name>" message, exit 9 with the reason otherwise.
+
+* Testing
+
+=tests/test-vr.c= runs on libregnum's simulated headset (=lrg_vr_stub_new_simulated()=: poses, buttons, axes and the frame loop set by the test) and points the OpenXR loader at a manifest that does not exist, so no real runtime is ever touched: the head pose onto the camera (recentring, decoupled head and body yaw, crouching, seated mode, recentring), the eyes' offsets and projections, the controller ray activating along itself through the session, swings in every sector and thrusts, the panel's ray to canvas mapping and a trigger click on a real UI button, comfort snap and smooth turning and the vignette, the dashboard quit, and =--vr= without a runtime: =lf_vr_start()= and =lf_vr_probe()= fail with =LRG_VR_ERROR=, and =librefall --vr= (and =-s video.vr=true=) exits 9 with a message naming =--vr= and OpenXR.  The GL pass itself needs a real runtime and is not covered by the hermetic tests.

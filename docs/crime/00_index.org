@@ -10,3 +10,5 @@ The M6 contract created this index; the interfaces are in [[file:../design/m6-co
 
 - [[file:crime.org][crime.org]]: =LfCrimeSystem= and =lf-crime-formulas.h=: crimes, legal reputation, guards, arrests, locked buildings and lock picking, pickpocketing, theft, vagrancy (U6.6)
 - [[file:court.org][court.org]]: =LfSentence=, the court window, prison and banishment (U6.6)
+- [[file:town-watch.org][town-watch.org]]: =LfTownWatch=, the town watch fighting monsters in town, =ai.town-watch= (M12, U12.4)
+- [[file:law.org][law.org]]: =LfLaw=: bounties, guards who challenge on sight, sentences that pay the debt, community service, timed banishment and pardons, temple penance, the law page, guild probation, stolen goods and fences (M13, U13.8)

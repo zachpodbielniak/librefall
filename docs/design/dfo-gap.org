@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design roadmap dfo
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 1.0.0
+#+updated: 2026-10-18T09:00:00-04:00
+#+version: 1.1.0
 
 * Overview
 
@@ -14,6 +14,10 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 14 (=v0.8.0=, look, sound and VR) delivered the rows marked =done (U14.n ...)= and =partial (U14.n ...)=: 3D shadows, the volumetric air, clustered lights and interior lighting rules, colour lookup tables; the enhanced sky, preset skies, clouds, fronts and the weather map, distant storms, bolts and delayed thunder, rain curtains, the time-lapse, the daily wind with flora sway, lying snow with tracks, seasonal tints; the water shader, real windows, heat haze, the horizon ring, landforms, grass and low-poly trees; the Morrowind layer on the player's own data; the Plus skin, weapon glow, blood decals, first-person widgets, handheld torches; immersive footsteps, Better Ambience's effects, sound beds, MIDI out; =--vr=; reduced motion, colour-blind and high-contrast palettes and the retro extras ([[file:m14-contract.org][m14-contract.org]]).
+- Milestone 13 (=v0.7.0=, living world) delivered the rows marked =done (U13.n ...)= and =partial (U13.n ...)=: professions and fishing with the materials bag, world quests, hunts, Oblivion gates and world bosses (solo), real estate, businesses and investments, the living world's day plans, travellers, caravans and raids, survival, law and standing, and the things to do (bounty boards, searchables, world items, ambient text, gravestones, the family line, tavern games, the arena league) ([[file:m13-contract.org][m13-contract.org]]).
+- Milestone 12 (=v0.6.0=, smarter foes and delves) delivered the rows marked =done (U12.n ...)=: the navigation mesh and =LfNavigator=, the tactics layer with props as cover, telegraphed blows, poise and weapon techniques, revenants and feuds, the town watch against monsters, and solo delves with tiers, affixes, keys, the journey and the companion ([[file:m12-contract.org][m12-contract.org]]).
+- Milestone 11 (=v0.5.0=, loot and foes) delivered the rows marked =done (U11.n ...)=: gear tiers with affixes, legendaries, sockets, sets, the codex and the item services; elite and champion foes and Meaner Monsters; the rule mods as built-in mods (Roleplay & Realism, Unleveled Loot, physical combat, DFO balance); skills past 100, master perks, the leveling choice, specialisations and signature spells; the combat feel (respawn, arrows, readied and both hands, hit flash and sprays, the wallet, the healing supply and repair kits).  Partial: Roleplay & Realism's items (nine pieces) and the balance arc (BAL3, FULL-GUARD and the Master Skills floor).
 - Milestone 9 (=v0.3.0=, bring your own mods) delivered the rows marked =done (U9.n ...)=: Daggerfall Unity loose files, sound and music packs, UI packs and the Overhauls picker, the =.dfmod= reader, glTF models, world-data replacement, localization and translation packs; the Morrowind readers are in, drawing with them is M14.
 - Milestone 8 (=v0.2.0=, guided play) delivered the rows marked =done (U8.n ...)=: DFO's quest guide arc, the HUD pieces, the hotbar as World of Warcraft action bars, tutorials, screenshots, the features pane, presets, render scale, the exploration aids, the base-game leftovers, formula hooks, per-mod settings and script save sections ([[file:m8-contract.org][m8-contract.org]]).  The bullet below describes the state before it.
 - librefall has almost none of DFO's extensions: its feature layer holds =third-person-body= and =hud= only (=src/features/lf-feature-builtin.c=).  It is ahead of DFO on hermetic, certified play (=tests/certify/=), the gamepad, scripting in five languages and UI addons.
@@ -84,7 +88,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Mages Guild library bookshelf (base game) | =bookshelf.js= | done (U8.8, [[file:../economy/furniture.org][economy/furniture.org]]) | MIT | - | S | 8 |
 | Potion maker ingredient checks (base game) | - | done (U8.8: units per stack) | MIT | - | S | 8 |
 | Animal flats' sounds near the player (base game) | =animalAmbience.js= | done (U8.8, [[file:../audio/animals.org][audio/animals.org]]) | MIT | - | S | 8 |
-| Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | partial: modern skin, fewer windows, restart to switch | MIT | - | L | 14 |
+| Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | done (U14.5: =ui.skin= =plus= over every window, switched live; [[file:../ui/skins.org][ui/skins.org]]; the classic art kept inside its frames) | MIT | - | L | 14 |
 | Held map, one map with world / town / dungeon tabs | =Held-Map-Arc=, =Enhanced-Maps-Arc= | done (U10.1: the map window with world, region, town and dungeon tabs, =ui.map-window= unified; the held map =ui.held-map=, procedural thumbs, no arms until M14; [[file:../map/map-window.org][map/map-window.org]], [[file:../map/held-map.org][map/held-map.org]]) | MIT (held-map art: confirm) | art | L | 10 |
 | 3D automap inked on parchment | =Dungeon-Map-3D= | done (U10.1: =ui.dungeon-map= inked, an orthographic cutaway on parchment; [[file:../map/ink.org][map/ink.org]]) | MIT | lrg | M | 10 |
 | 2D floor automap, map tabs | =automap/automapFloors.js= | done (U10.1: the floor plan, one storey at a time, from the automap's reveal; [[file:../map/floor-plan.org][map/floor-plan.org]]) | MIT | - | M | 10 |
@@ -138,106 +142,106 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Rarity ladder with rolled affixes | =Loot-Rarity=, =loot/lootRarity.js= | missing | MIT | - | L | 11 |
-| Legendary powers, affix kinds, signature drops | =Loot-Arc= 3-8 | missing | MIT | - | L | 11 |
-| Clothing rarity, cursed finds, hone, scrying, junk filter | =Loot-II-Arc= | missing | MIT | - | M | 11 |
-| Item lock / favourite | =item/itemLock.js= | missing | MIT | - | S | 11 |
-| Salvage, reforge, disenchant | =reforge.js= | missing | MIT | - | M | 11 |
-| Loot codex, drought (pity), creature-themed loot | =loot/lootCodex.js= | missing | MIT | - | M | 11 |
-| Loot banner | =Loot-Banner= | missing | MIT | rarity | S | 11 |
-| Gem sockets | =Gem-Sockets= | missing | MIT | - | M | 11 |
-| Elite and champion foes, loot cap, foe titles | =eliteFoes.js=, =champions.js= | missing | MIT | - | M | 11 |
-| Unleveled loot | =Unleveled-Loot= | missing | MIT | - | S | 11 |
-| Meaner Monsters | =Meaner-Monsters= | missing | MIT | - | S | 11 |
-| Roleplay & Realism rules | =Roleplay-Realism= | missing | MIT (code) | formula hooks | L | 11 |
-| Roleplay & Realism items (~60 items, bandages, enemy kit) | =Roleplay-Realism-Items= | missing | MIT (code); sprites user art | art | L | 11 |
-| Physical Combat and Armour Overhaul | =Physical-Combat-Overhaul= | missing | re-derive | formula hooks | L | 11 |
-| Balance rules (threat by location, one striking rule) | =Balance-Arc= | missing | MIT | formula hooks | M | 11 |
-| Skill softcap, master skills past 100 | =skillSoftcap.js=, =masterSkills.js= | missing | MIT | - | M | 11 |
-| Oblivion Remastered style leveling (new-game choice) | =Oblivion-Remaster-Leveling= | missing | re-derive | - | M | 11 |
-| Arcane specialisations, signature spells | =Arcane-Specialisations= | missing | MIT | - | L | 11 |
-| Death penalty respawn option | =deathPenalty.js= | missing: death to the menu | MIT | - | S | 11 |
-| Arrow supply, stuck arrows, fletching | =Arrow-Supply= | missing | MIT | lrg (stuck arrows) | M | 11 |
-| Wallet item | =Wallet= | missing | MIT | - | S | 11 |
-| Healing supply, repair kits, economy tuning | =Economy-Arc= phase 0 | missing | MIT | - | S | 11 |
-| Readied spellcasting hands | =Readied-Spellcasting-Hands= | missing | MIT | - | S | 11 |
-| Two hands (both weapons drawn, mirrored fists) | =Two-Hands= | partial: DFU alternation | MIT | lrg (weapon view) | M | 11 |
-| Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | partial: spell trails | MIT | lrg (tint) | S | 11 |
-| Weapon glow | =Weapon-Glow= | missing | MIT | lrg (shader) | M | 14 |
-| Blood decals, bleeding | =Blood-Arc= | missing | MIT | lrg (decals) | M | 14 |
-| Weapon techniques (per-type active skills) | =Weapon-Techniques= | missing | MIT | lrg (FX) | L | 12 |
+| Rarity ladder with rolled affixes | =Loot-Rarity=, =loot/lootRarity.js= | done (U11.1: =loot.tiers=, poor .. legendary and the artifact tier, item levels, affixes as data in =data/tables/gear.yaml=, rolled on piles and bodies; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | L | 11 |
+| Legendary powers, affix kinds, signature drops | =Loot-Arc= 3-8 | done (U11.1: seven affix kinds, legendary records with powers and signature drops by creature theme; no resistance affix; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | L | 11 |
+| Clothing rarity, cursed finds, hone, scrying, junk filter | =Loot-II-Arc= | done (U11.1: clothing tiers, =loot.curses= lifted at temples, hone, scry, the junk filter and the trade window's Junk button; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Item lock / favourite | =item/itemLock.js= | done (U11.1: the info box's Lock, refused by shops, drops and salvage; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | S | 11 |
+| Salvage, reforge, disenchant | =reforge.js= | done (U11.1: materials and magicka essence; materials feed only reforging until M13; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Loot codex, drought (pity), creature-themed loot | =loot/lootCodex.js= | done (U11.1: the loot codex window (Apostrophe), =loot.drought-protection=, =loot.creature-themes=; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Loot banner | =Loot-Banner= | done (U11.1: the pickup banner and loot beams, =loot.banners=, =loot.beams=; [[file:../items/tiers.org][items/tiers.org]]) | MIT | rarity | S | 11 |
+| Gem sockets | =Gem-Sockets= | done (U11.1: sockets on rolled gear, the info box's Gem; gear set bonuses too; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Elite and champion foes, loot cap, foe titles | =eliteFoes.js=, =champions.js= | done (U11.2: =foes.elites=, =foes.champions= with five powers, =foes.plain-loot-cap=, one naming rule, the target frame's badge; [[file:../entity/foes.org][entity/foes.org]]) | MIT | - | M | 11 |
+| Unleveled loot | =Unleveled-Loot= | done (U11.3: the built-in mod =unleveled-loot= on =formula-loot-material=; [[file:../mods/unleveled-loot.org][mods/unleveled-loot.org]]) | MIT | - | S | 11 |
+| Meaner Monsters | =Meaner-Monsters= | done (U11.2: =foes.meaner-monsters= and the built-in mod =meaner-monsters=; [[file:../entity/foes.org][entity/foes.org]]) | MIT | - | S | 11 |
+| Roleplay & Realism rules | =Roleplay-Realism= | done (U11.3: the built-in mod =roleplay-realism=: archery, weapon materials, encumbrance, no climbing armed, bandaging, bed sleeping; =equipDamage= waits for combat wear; [[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]) | MIT (code) | formula hooks | L | 11 |
+| Roleplay & Realism items (~60 items, bandages, enemy kit) | =Roleplay-Realism-Items= | partial (U11.3: nine custom pieces in loot drawn with their base's pictures, the bandage; no enemy kit, shops never stock them; [[file:../items/custom-items.org][items/custom-items.org]]) | MIT (code); sprites user art | art | L | 11 |
+| Physical Combat and Armour Overhaul | =Physical-Combat-Overhaul= | done (U11.3: re-derived as the built-in mod =physical-combat=; [[file:../mods/physical-combat.org][mods/physical-combat.org]]) | re-derive | formula hooks | L | 11 |
+| Balance rules (threat by location, one striking rule) | =Balance-Arc= | partial (U11.3: the built-in mod =dfo-balance=: BAL3 place threat, FULL-GUARD, and the Master Skills floor (U11.6); BAL1/2/4..9 not ported; [[file:../mods/dfo-balance.org][mods/dfo-balance.org]]) | MIT | formula hooks | M | 11 |
+| Skill softcap, master skills past 100 | =skillSoftcap.js=, =masterSkills.js= | done (U11.4: =progression.softcap= to 200, =progression.master-perks= for 19 skills; DFO's real-use law past 100 not ported; [[file:../entity/mastery.org][entity/mastery.org]]) | MIT | - | M | 11 |
+| Oblivion Remastered style leveling (new-game choice) | =Oblivion-Remaster-Leveling= | done (U11.4: =progression.leveling= remastered, chosen on the path page with =progression.leveling-choice=; [[file:../entity/mastery.org][entity/mastery.org]]) | re-derive | - | M | 11 |
+| Arcane specialisations, signature spells | =Arcane-Specialisations= | done (U11.4: =progression.specialisations= with a perk tree, =progression.signature-spells=; picked by script, no window yet; [[file:../entity/mastery.org][entity/mastery.org]]) | MIT | - | L | 11 |
+| Death penalty respawn option | =deathPenalty.js= | done (U11.5: =death.mode= respawn at the last temple, town or dungeon entrance with gold, durability and attribute penalties; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Arrow supply, stuck arrows, fletching | =Arrow-Supply= | done (U11.5: =arrows.recovery= (stuck arrows as loot piles), =arrows.fletching= on RightControl; [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (stuck arrows) | M | 11 |
+| Wallet item | =Wallet= | done (U11.5: =wallet.*=, the overflow to the bank or the ground, the weight of gold; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Healing supply, repair kits, economy tuning | =Economy-Arc= phase 0 | done (U11.5: =supply.quick-heal= on CapsLock with a shared cooldown, =supply.repair-kits=; one item path with Roleplay & Realism's bandage (U11.6); no economy tuning; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Readied spellcasting hands | =Readied-Spellcasting-Hands= | done (U11.5: =combat.readied-hands=; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Two hands (both weapons drawn, mirrored fists) | =Two-Hands= | done (U11.5: =combat.both-hands= draws the off-hand weapon; [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (weapon view) | M | 11 |
+| Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | done (U11.5: =combat.hit-flash=, =combat.impact-sprays= (blood, dust, sparks); [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (tint) | S | 11 |
+| Weapon glow | =Weapon-Glow= | done (U14.5, =video.weapon-glow=; [[file:../combat/weapon-view.org][combat/weapon-view.org]]) | MIT | lrg (shader) | M | 14 |
+| Blood decals, bleeding | =Blood-Arc= | done (U14.5, =video.blood-decals=; [[file:../combat/blood-decals.org][combat/blood-decals.org]]; red for every target, no bleeding over time) | MIT | lrg (decals) | M | 14 |
+| Weapon techniques (per-type active skills) | =Weapon-Techniques= | done (U12.2, [[file:../combat/techniques.org][combat/techniques.org]]) | MIT | lrg (FX) | L | 12 |
 | Dwarven Thunderlock (gun), Gilded rung | =Dwarven-Thunderlock=, =Gilded= | missing | MIT code; art is Mac's | art | L | not planned |
-| Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | missing | re-derive; sprites user art | art | M | 14 |
-| Handheld torches | =Handheld-Torches= | partial: torch light from items | re-derive | art | M | 14 |
-| Physical items (dropped items lie in the world) | =Physical-Items= | missing | re-derive | - | M | 13 |
+| Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | partial (U14.5: the shield and the weapon's condition widgets, =ui.shield-widget=, =ui.weapon-widget=; vector shapes, no new weapon kinds; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) | re-derive; sprites user art | art | M | 14 |
+| Handheld torches | =Handheld-Torches= | done (U14.5, =video.handheld-torch=: torch, lantern, candle in the free hand, the light flickering) | re-derive | art | M | 14 |
+| Physical items (dropped items lie in the world) | =Physical-Items= | done (U13.9: =activities.world-items=, items lying in houses, shops and taverns, picked up and kept per space; [[file:../activities/world.org][activities/world.org]]) | re-derive | - | M | 13 |
 | Class skins, Eye of the Beholder sprites | =Eye-Of-The-Beholder= | partial: 8-direction body | re-derive; user art | art | M | 9 |
-| Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | missing | re-derive | - | L | 13 |
-| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | partial: the readers (U9.4: BSA, ESM, NIF, KF, DDS; [[file:../installation/morrowind.org][installation/morrowind.org]]); drawing is M14 | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
+| Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | partial (U13.9: =activities.family-line=, the family tree, heirs, the heirloom and the deed, =activities.permadeath=; no marriage; [[file:../activities/family.org][activities/family.org]]) | re-derive | - | L | 13 |
+| Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | done (U9.4 readers; U14.4 drawing: bodies, first-person arms, mapped gear, sheathing, spell effects, parkour poses; [[file:../look/morrowind-layer.org][look/morrowind-layer.org]]; no arrows, quivers or face morphs) | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
 
 ** Enemy AI
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Navmesh per level (switchable) | =Enhanced-AI-Arc=, =ai/nav/*= | partial: DFU grid ([[file:../entity/navigation.org][navigation.org]]) | MIT | lrg (navmesh) | L | 12 |
-| Tactics, cover, crowd spacing, props block sight | =Tactics-Arc= | missing | MIT | - | L | 12 |
-| Telegraphed blows, poise, stagger | TACT4, =Feud-Arc= | missing | MIT | lrg (tells) | L | 12 |
-| Revenants and feuds (foes return stronger) | =Revenants=, =Feud-Arc= | missing | MIT | - | L | 12 |
-| Town watch defends against monsters | =town/townWatch.js= | missing | MIT | - | S | 12 |
+| Navmesh per level (switchable) | =Enhanced-AI-Arc=, =ai/nav/*= | done (U12.1, [[file:../entity/navigation.org][navigation.org]]: =LrgNavPolyMesh=, =LfNavigator=, =ai.navigation=) | MIT | lrg (navmesh) | L | 12 |
+| Tactics, cover, crowd spacing, props block sight | =Tactics-Arc= | done (U12.2, [[file:../combat/tactics.org][combat/tactics.org]]; walks through the navigator, U12.6) | MIT | - | L | 12 |
+| Telegraphed blows, poise, stagger | TACT4, =Feud-Arc= | done (U12.2, [[file:../combat/tactics.org][combat/tactics.org]], [[file:../combat/poise.org][combat/poise.org]]) | MIT | lrg (tells) | L | 12 |
+| Revenants and feuds (foes return stronger) | =Revenants=, =Feud-Arc= | done (U12.3, [[file:../entity/revenants.org][entity/revenants.org]]; learned habits and the last stand are later) | MIT | - | L | 12 |
+| Town watch defends against monsters | =town/townWatch.js= | done (U12.4, [[file:../crime/town-watch.org][crime/town-watch.org]]) | MIT | - | S | 12 |
 
 ** Living world, survival, crafting and law
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| NPC day plans, sleep, inter-town travellers, caravans | =Living-World=, =Living-World-II= | missing: DFU walkers | MIT | roads | L | 13 |
-| Raiding parties on towns | =Raiding-Parties= | missing | re-derive | - (online form: server) | M | 13 |
-| Survival needs: hunger, thirst, sleep, wet, temperature | =Climates-Calories= | missing | re-derive; icons user art | art | L | 13 |
-| Camping, campfires, braziers as fires | =survival/camp.js=, =Rest-Arc= | missing | re-derive (C&C), MIT (DFO's camp) | art | M | 13 |
-| Rest rework: consumables, warning while poisoned or diseased | =Rest-Arc= | missing | MIT | - | S | 13 |
-| Regional tavern menus | =survival/tavernMenu.js= | partial: base menu | re-derive | - | S | 13 |
-| Foraging (tools, wilderness gathering, quests) | =Foraging= | missing | re-derive | art | M | 13 |
-| Gathering acts (mine, log, herb, hunt, fish), redesigned offline | =Professions-Arc= | missing: =lrg= =src/profession/= unused | MIT | art | L | 13 |
-| Profession ranks, crafting stations, masterworks | =Professions-Arc= | missing | MIT | art | L | 13 |
-| Cooking with buffs | =cookItems.js= | missing | MIT; C&C dishes re-derive | art | M | 13 |
-| Alchemy over the potion maker | =alchemyItems.js= | partial: base potion maker | MIT | - | S | 13 |
-| Materials bag | =Materials-Bag= | missing | MIT | - | S | 13 |
-| Bounty boards (daily hunts on a ladder) | =Bounty-Boards= | missing | MIT | - | M | 13 |
-| Standing: challenged on sight, sentences pay, timed banishment, penance, visible law, probation | =Standing-Arc= REP1-6 | partial: base crime, court, expulsion | MIT | - | M | 13 |
-| Stolen goods and fences | STOLEN-GOODS | missing | MIT | - | S | 13 |
-| Searchables (corpses, graves, remains) | =Searchables= | missing | MIT | - | S | 13 |
-| Home decoration and rooms | DECOR1, =decor/= | partial: houses as storage | MIT | - | L | 13 |
-| Ambient text lines | =Ambient-Text= | missing | re-derive | - | S | 13 |
-| Gravestone lore, DFO's own books | =gravestoneLore.js=, =portBooks.js= | missing | MIT (text: write our own) | - | S | 13 |
-| Tavern cards vs patrons (Hold'em, Iliac Hand) | =Tavern-Cards= | missing | MIT | art (=lrg= =deckbuilder/=) | L | 13 |
-| King's Gambit board game | =Kings-Gambit= | missing | re-derive | art | M | 13 |
-| Offline arena league | =Arena= | missing | MIT logic; colosseum re-derive | art | L | 13 |
+| NPC day plans, sleep, inter-town travellers, caravans | =Living-World=, =Living-World-II= | done (U13.6: =living.schedules=, =living.travellers=, =living.caravans= on the M10 roads; [[file:../living/00_index.org][living/]]) | MIT | roads | L | 13 |
+| Raiding parties on towns | =Raiding-Parties= | done (U13.6: =living.raids=; the town watch adds its roster at the M13 integration; [[file:../living/roads.org][living/roads.org]]) | re-derive | - (online form: server) | M | 13 |
+| Survival needs: hunger, thirst, sleep, wet, temperature | =Climates-Calories= | done (U13.7: =survival.enabled=, our own numbers; [[file:../survival/survival.org][survival/survival.org]]) | re-derive; icons user art | art | L | 13 |
+| Camping, campfires, braziers as fires | =survival/camp.js=, =Rest-Arc= | done (U13.7: camping, campfires, braziers and fire bowls as fires; [[file:../survival/survival.org][survival/survival.org]]) | re-derive (C&C), MIT (DFO's camp) | art | M | 13 |
+| Rest rework: consumables, warning while poisoned or diseased | =Rest-Arc= | done (U13.7: sleeping draughts, =survival.rest-warning=; [[file:../survival/survival.org][survival/survival.org]]) | MIT | - | S | 13 |
+| Regional tavern menus | =survival/tavernMenu.js= | done (U13.7: five menus by region and climate; [[file:../survival/taverns.org][survival/taverns.org]]) | re-derive | - | S | 13 |
+| Foraging (tools, wilderness gathering, quests) | =Foraging= | partial (U13.1: forage nodes and berries by climate; no tools or foraging quests; [[file:../professions/professions.org][professions/professions.org]]) | re-derive | art | M | 13 |
+| Gathering acts (mine, log, herb, hunt, fish), redesigned offline | =Professions-Arc= | done (U13.1: =professions.enabled=, gather nodes, skinning, fishing; [[file:../professions/professions.org][professions/professions.org]]) | MIT | art | L | 13 |
+| Profession ranks, crafting stations, masterworks | =Professions-Arc= | done (U13.1: ranks, specialisations, stations, timing acts, masterworks; [[file:../professions/professions.org][professions/professions.org]]) | MIT | art | L | 13 |
+| Cooking with buffs | =cookItems.js= | partial (U13.1: meals heal and refresh, and answer hunger with survival on (the M13 integration); no buffs; [[file:../professions/professions.org][professions/professions.org]]) | MIT; C&C dishes re-derive | art | M | 13 |
+| Alchemy over the potion maker | =alchemyItems.js= | done (U13.1: alchemy brews the potion maker's potions from herbs; [[file:../professions/professions.org][professions/professions.org]]) | MIT | - | S | 13 |
+| Materials bag | =Materials-Bag= | done (U13.1: =LfMaterialsBag=, it takes over U11.1's materials; [[file:../professions/professions.org][professions/professions.org]]) | MIT | - | S | 13 |
+| Bounty boards (daily hunts on a ladder) | =Bounty-Boards= | done (U13.9: =activities.bounty-boards=; [[file:../activities/bounties.org][activities/bounties.org]]) | MIT | - | M | 13 |
+| Standing: challenged on sight, sentences pay, timed banishment, penance, visible law, probation | =Standing-Arc= REP1-6 | done (U13.8: =law.enabled=; [[file:../crime/law.org][crime/law.org]]) | MIT | - | M | 13 |
+| Stolen goods and fences | STOLEN-GOODS | done (U13.8: =law.stolen-goods=; [[file:../crime/law.org][crime/law.org]]) | MIT | - | S | 13 |
+| Searchables (corpses, graves, remains) | =Searchables= | done (U13.9: =activities.searchables=; [[file:../activities/world.org][activities/world.org]]) | MIT | - | S | 13 |
+| Home decoration and rooms | DECOR1, =decor/= | partial (U13.5: furniture placed and stored through the properties window and scripts; no move mode in the world; [[file:../economy/estate.org][economy/estate.org]]) | MIT | - | L | 13 |
+| Ambient text lines | =Ambient-Text= | done (U13.9: =activities.ambient-text=, our own lines; [[file:../activities/world.org][activities/world.org]]) | re-derive | - | S | 13 |
+| Gravestone lore, DFO's own books | =gravestoneLore.js=, =portBooks.js= | partial (U13.9: =activities.gravestones=, our own epitaphs; DFO's books not ported; [[file:../activities/world.org][activities/world.org]]) | MIT (text: write our own) | - | S | 13 |
+| Tavern cards vs patrons (Hold'em, Iliac Hand) | =Tavern-Cards= | partial (U13.9: Twenty-One against patrons (our own game, not Hold'em or Iliac Hand); [[file:../activities/games.org][activities/games.org]]) | MIT | art (=lrg= =deckbuilder/=) | L | 13 |
+| King's Gambit board game | =Kings-Gambit= | partial (U13.9: a mill board game against patrons, not King's Gambit; [[file:../activities/games.org][activities/games.org]]) | re-derive | art | M | 13 |
+| Offline arena league | =Arena= | done (U13.9: =activities.arena=; [[file:../activities/arena.org][activities/arena.org]]) | MIT logic; colosseum re-derive | art | L | 13 |
 
 ** Rendering, audio and accessibility
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| 3D shadow maps (the parity audit's last =missing= rows) | =Enhanced-Lighting-Arc= EL2 | missing: =lrg-shadow-map.h= is 2D | MIT | lrg | L | 14 |
-| Volumetric air pass, clustered lights | EL3 | partial: light grid | MIT | lrg | L | 14 |
-| Enhanced sky (sun and moon discs, stars) | =render/enhancedSky.js= | missing | MIT | lrg | M | 14 |
-| Dynamic skies (preset sky textures by weather) | =Dynamic-Skies= | missing | re-derive; user art | lrg | M | 14 |
-| Volumetric clouds and cloud shadows | =Volumetric-Clouds-Arc= | missing | MIT | lrg | L | 14 |
-| Weather fronts, regional weather map, distant storms, bolts, rain curtains | =Weather-Arc= | partial: DFU weather, local rain / snow / fog / flash | MIT | lrg | L | 14 |
-| Rest time-lapse of the sky | =Clock-Arc= | missing | MIT | - | S | 14 |
-| Water shader (waves, reflection, shoreline) | =Water-Arc= | partial: DFU water colour | MIT | lrg | L | 14 |
-| Windfall: daily wind, flora sway, wind audio | =Windfall= | partial: particles drift | re-derive | lrg (vertex sway) | M | 14 |
-| Snow that builds, melts and takes tracks | =Snowfall=, =EE9-Surface-Field-Design= | partial: snow particles | re-derive (Snowfall), MIT (EE9) | lrg | L | 14 |
-| Seasons of the Iliac Bay (seasonal nature flats) | =Seasons-Iliac-Bay= | partial: DFU winter archives | re-derive; user art (=.dfmod=) | M9 reader | M | 14 |
-| Real windows (interior-mapped rooms) | =Real-Windows= | missing | MIT | lrg | M | 14 |
-| Heat haze | =Heat-Haze= | missing | re-derive | lrg (post) | S | 14 |
-| Horizon ring and aerial haze | =render/farRing.js= | missing | MIT | lrg (terrain LOD) | L | 14 |
-| Landforms (raised ranges, river beds, cut roads) | =Landforms= | missing | MIT | lrg (terrain) | L | 14 |
-| Grass meadow, low-poly trees | =Enhanced-Environments-Arc=, =Low-Poly-Trees= | missing | MIT (grass code; tufts: confirm), re-derive trees | lrg (instancing), art | L | 14 |
-| Improved interior lighting rules | =improvedInteriorLighting.js= | partial | re-derive | - | S | 14 |
-| Retro extras (palettize, dither, aspect) | =Retro-Mode= | partial: =video.retro-mode= | MIT (DFU) | lrg (LUT) | S | 14 |
-| Immersive footsteps (surface steps, armour sway) | =Immersive-Footsteps= | missing: DFU footsteps | MIT code; clips: confirm | art | M | 14 |
-| Better Ambience (reverb, dungeon fog, shake, low-pass) | =Better-Ambience= | partial: recoil shake | MIT (with clips) | lrg (reverb bus) | M | 14 |
-| Looping sound beds, wind bed | =enhancedSounds.js= | partial: one-shots only | MIT | - | S | 14 |
-| MIDI out to a device | =midiOut.js= | missing | MIT | - | S | 14 |
-| Reduced motion, colour-blind and high-contrast palettes | =uiPrefs.js= | partial: shake level; =lrg= colour-blind filter unused | MIT | - | S | 14 |
+| 3D shadow maps (the parity audit's last =missing= rows) | =Enhanced-Lighting-Arc= EL2 | done (U14.1: =LrgShadowRenderer=, cascades and point cubes, spell shadows; [[file:../world/shadows.org][world/shadows.org]]; billboards neither cast nor receive) | MIT | lrg | L | 14 |
+| Volumetric air pass, clustered lights | EL3 | done (U14.1: =video.volumetric-air=, =video.clustered-lights=; [[file:../world/lighting.org][world/lighting.org]]) | MIT | lrg | L | 14 |
+| Enhanced sky (sun and moon discs, stars) | =render/enhancedSky.js= | done (U14.2, =video.sky-bodies=; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) | MIT | lrg | M | 14 |
+| Dynamic skies (preset sky textures by weather) | =Dynamic-Skies= | done (U14.2, =video.sky-procedural=: procedural preset skies by weather, no new art) | re-derive; user art | lrg | M | 14 |
+| Volumetric clouds and cloud shadows | =Volumetric-Clouds-Arc= | partial (U14.2: =video.sky-clouds= layered slices, not a raymarched volume; =video.sky-cloud-shadows= on terrain only) | MIT | lrg | L | 14 |
+| Weather fronts, regional weather map, distant storms, bolts, rain curtains | =Weather-Arc= | done (U14.2: =weather.fronts= with the map window's weather, =weather.distant-storms=, =weather.thunder-delay= bolts, =weather.rain-curtains=) | MIT | lrg | L | 14 |
+| Rest time-lapse of the sky | =Clock-Arc= | done (U14.2, =video.sky-time-lapse=) | MIT | - | S | 14 |
+| Water shader (waves, reflection, shoreline) | =Water-Arc= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; screen-space reflection, no planar) | MIT | lrg | L | 14 |
+| Windfall: daily wind, flora sway, wind audio | =Windfall= | done (U14.2 =weather.wind= daily wind and flora sway; the wind bed of U14.6 follows it since the M14 integration) | re-derive | lrg (vertex sway) | M | 14 |
+| Snow that builds, melts and takes tracks | =Snowfall=, =EE9-Surface-Field-Design= | partial (U14.2, =weather.snow-cover=: builds, melts and takes tracks on terrain, not on roofs or models) | re-derive (Snowfall), MIT (EE9) | lrg | L | 14 |
+| Seasons of the Iliac Bay (seasonal nature flats) | =Seasons-Iliac-Bay= | partial (U14.2, =weather.seasonal-flats=: seasonal tints and the classic winter archives; new seasonal art only through packs) | re-derive; user art (=.dfmod=) | M9 reader | M | 14 |
+| Real windows (interior-mapped rooms) | =Real-Windows= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; interior mapping on a world grid of rooms) | MIT | lrg | M | 14 |
+| Heat haze | =Heat-Haze= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]) | re-derive | lrg (post) | S | 14 |
+| Horizon ring and aerial haze | =render/farRing.js= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]) | MIT | lrg (terrain LOD) | L | 14 |
+| Landforms (raised ranges, river beds, cut roads) | =Landforms= | partial (U14.3, [[file:../look/world-look.org][look/world-look.org]]: hills, ridges and gullies; no river beds or cut roads) | MIT | lrg (terrain) | L | 14 |
+| Grass meadow, low-poly trees | =Enhanced-Environments-Arc=, =Low-Poly-Trees= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; our own meshes) | MIT (grass code; tufts: confirm), re-derive trees | lrg (instancing), art | L | 14 |
+| Improved interior lighting rules | =improvedInteriorLighting.js= | done (U14.1, =video.interior-lighting= =daylight=: windows by day, candles at night) | re-derive | - | S | 14 |
+| Retro extras (palettize, dither, aspect) | =Retro-Mode= | done (U14.8: =video.palettize=, =video.dither=, =video.aspect-correct=; [[file:../look/accessibility.org][look/accessibility.org]]) | MIT (DFU) | lrg (LUT) | S | 14 |
+| Immersive footsteps (surface steps, armour sway) | =Immersive-Footsteps= | partial (U14.6: =audio.footsteps=, =audio.armor-sway= with their rules; Immersive Footsteps' clips not shipped (no clip licence), the families silent until a player installs them; [[file:../audio/footsteps.org][audio/footsteps.org]]) | MIT code; clips: confirm | art | M | 14 |
+| Better Ambience (reverb, dungeon fog, shake, low-pass) | =Better-Ambience= | partial (U14.6: =audio.reverb= zones, =audio.low-pass=, =audio.dungeon-fog=; Better Ambience's clips not vendored, its camera shake and rain particles not ported; [[file:../audio/better-ambience.org][audio/better-ambience.org]]) | MIT (with clips) | lrg (reverb bus) | M | 14 |
+| Looping sound beds, wind bed | =enhancedSounds.js= | done (U14.6, =audio.sound-beds=: layered beds and a wind bed on the daily wind; [[file:../audio/sound-beds.org][audio/sound-beds.org]]) | MIT | - | S | 14 |
+| MIDI out to a device | =midiOut.js= | done (U14.6, =audio.midi-out=: ALSA sequencer; not tried on real hardware; [[file:../audio/midi-out.org][audio/midi-out.org]]) | MIT | - | S | 14 |
+| Reduced motion, colour-blind and high-contrast palettes | =uiPrefs.js= | done (U14.8: =a11y.reduced-motion=, =a11y.flash-intensity=, =a11y.colour-blind= on libregnum's real filter, =a11y.high-contrast=) | MIT | - | S | 14 |
 | Tamriel continent beyond the bay | =Tamriel= | missing | MIT (map art: confirm) | art, lrg | M | 14 |
 | Beautiful villages and cities, World of Daggerfall, windmills, aquatic sprites | =Beautiful-Towns= and others | missing | re-derive / with credit | wdr, art | L | 9 (data as user mods) |
 
@@ -326,18 +330,18 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10: done (=v0.4.0=, [[file:m10-contract.org][m10-contract.org]]) |
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
-| Gear tiers in WoW's colours | loot | 11 |
-| Delves with tiers, like WoW's | dungeons, companion | 12 (solo), 19 (groups) |
-| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
-| Hunts like retail WoW's prey system | quest, AI | 13 |
-| Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13 |
-| Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13 |
-| Real estate: buy, sell for profit, rent | economy | 13 (offline), 18 (between players) |
-| Businesses of several types | economy | 13 (offline), 18 (player shops) |
-| Investments for gold | bank | 13, 18 |
-| Oblivion gates and a world raid event | world events | 13 (solo), 19 (raid) |
-| World bosses like Mists of Pandaria's | world events | 13 (solo), 19 |
-| VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14 |
+| Gear tiers in WoW's colours | loot | 11: done (=v0.5.0=, [[file:m11-contract.org][m11-contract.org]]) |
+| Delves with tiers, like WoW's | dungeons, companion | 12 (solo): done (=v0.6.0=, [[file:../delves/delves.org][delves/delves.org]]), 19 (groups) |
+| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline): done (=v0.7.0=, [[file:../quests/world-quests.org][quests/world-quests.org]]), 19 (shared) |
+| Hunts like retail WoW's prey system | quest, AI | 13: done (=v0.7.0=, [[file:../entity/hunts.org][entity/hunts.org]]) |
+| Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13: done (=v0.7.0=, [[file:../professions/professions.org][professions/professions.org]]) |
+| Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13: done (=v0.7.0=, [[file:../professions/fishing.org][professions/fishing.org]]) |
+| Real estate: buy, sell for profit, rent | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/estate.org][economy/estate.org]]), 18 (between players) |
+| Businesses of several types | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/business.org][economy/business.org]]), 18 (player shops) |
+| Investments for gold | bank | 13: done (=v0.7.0=, [[file:../economy/investments.org][economy/investments.org]]), 18 |
+| Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid) |
+| World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 |
+| VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14: done (=v0.8.0=, [[file:../vr/00_index.org][vr/]]; the stereo GL path not yet run on a headset: no OpenXR runtime on the build hosts) |
 | Grouping and parties online | social | 16 |
 | Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16 |
 | Server-side mods | server mod host | 16 |
