@@ -827,6 +827,17 @@ Accessibility (M14; [[file:../look/accessibility.org][look/accessibility.org]]).
 | =a11y.colour-blind-mode= | =correct= | correct, simulate | What =a11y.colour-blind= does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees, for checking art) |
 | =a11y.high-contrast= | =false= | boolean | High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer |
 
+** =sea=
+
+Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/]]); off in a plain run, where Daggerfall's sea and its ship travel are as they were.  The other three switches are inert while =sea.enabled= is off.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =sea.enabled= | =false= | boolean | Sail your own ships in real time, from a rowboat to a carrack: buy them at the coastal towns' shipyards, hire hands at their crew halls, take the helm at the quay (the movement keys row and steer, Run with Forward / Back sets the sails, Jump drops the anchor) and dock at the berths; Daggerfall's ship travel stays as it is (M15) |
+| =sea.deep-water= | =true= | boolean | The sea is deep: its ground is lowered to a seabed (Daggerfall's hidden relief) and you swim and dive down to it (terrain loaded from then on) (M15) |
+| =sea.harbours= | =true= | boolean | A quay with berths, a shipyard, a crew hall and a lighthouse at every coastal town (M15) |
+| =sea.lighthouses= | =true= | boolean | The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea (M15) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

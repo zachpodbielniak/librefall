@@ -1,0 +1,79 @@
+#+title: Ships and sailing
+#+description: LfShipTable, LfShip, LfWind and LfSea: the five ship types, the sailing laws, the helm, the fleet's save section and the ships drawn
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Where it lives
+
+| Part | Source |
+|------+--------|
+| Ship types, owned ships, the wind, the laws | =src/sea/lf-ship.h=, =src/sea/lf-ship.c= |
+| The numbers | =data/tables/ships.yaml= (embedded, [[file:../rules/tables.org][rules/tables.org]]) |
+| The session's sea: the fleet, the helm, the trades, saves | =src/sea/lf-sea.h=, =src/sea/lf-sea.c= |
+| The ships, harbours and lighthouses drawn | =src/sea/lf-sea-draw.c=, =src/game/lf-game-sea.c= |
+| =lf.sea.*= | =src/scripting/lf-script-api-sea.c= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+
+Everything in =lf-ship.c= is pure (no session, no GPU) and covered by =tests/test-sea.c=.
+
+* The ship types
+
+=LfShipClass= (nicks =rowboat=, =sloop=, =cog=, =caravel=, =carrack=) names the five rows of =data/tables/ships.yaml=, our own numbers; =lf_ship_table_get_default()= parses them once and refuses a table with a type missing, a non-positive dimension, a crew minimum above its maximum, a type with neither oars nor sails, or harbour numbers out of range.
+
+| Type | Rig | Price | Hull | Cargo | Crew | Oars | Sail | Turn | Notes |
+|------+-----+-------+------+-------+------+------+------+------+-------|
+| Rowboat | none | 300 | 40 | 150 kg | 0 .. 1 | 2.2 m/s | - | 48 deg/s | one hand: the player rows |
+| Sloop | fore-and-aft | 4200 | 120 | 2500 kg | 1 .. 4 | 1.1 m/s (sweeps) | 6.2 m/s | 24 deg/s | the smallest sailing ship |
+| Cog | square | 9500 | 260 | 24000 kg | 4 .. 12 | - | 4.6 m/s | 10 deg/s | a deep hold, cannot point high |
+| Caravel | fore-and-aft | 16500 | 300 | 16000 kg | 6 .. 20 | - | 7.6 m/s | 15 deg/s | quick and close-winded |
+| Carrack | square | 31000 | 520 | 64000 kg | 12 .. 40 | - | 6.6 m/s | 8 deg/s | three masts, the largest hold |
+
+Each type also has its empty mass, length, beam, depth (keel to deck), masts and block coefficient.  The table's other numbers: the wind the sails are rated in (=wind.ideal= 8 m/s, at most =max-factor= 1.25 of the speed in a stronger one), the upgrades (=hull= +20 %, =sails= +8 %, =hold= +25 % a level, two levels, priced 15 / 18 / 12 % of the type's price times the level), the crew hall's fee (25 gold a hand), the resale share (50 % of the price times the hull's condition), the harbours' berth depth (5.2 m), quay reach (160 m) and berths per town size (city 4, hamlet 3, village 2).
+
+* Owned ships
+
+=LfShip= is a reference-counted record: id, type, name, state (=LfShipState=: =berthed=, =sailing=, =anchored=, =wrecked=), hull points, hands besides the player, cargo kilograms, the three upgrade levels, her middle in Daggerfall world coordinates (X east, Z north, 40 units a metre), her heading (the camera's yaw convention: 0 along engine +Z, south; 90 east), her speed through the water (negative astern), the sail set (0 furled .. 1 full), the rudder (-1 port .. 1 starboard) and the harbour id and berth she is tied up at.  =lf_ship_save_state()= / =lf_ship_new_from_state()= round-trip her; an unknown type or state or a non-finite number is refused, a crew or upgrade past the type's limits is clamped.
+
+* The wind
+
+=LfWind= is the direction the wind blows towards (yaw) and its speed.  =lf_wind_sample()= is a seeded field: each day of the year has a prevailing direction and strength (2.5 .. 11 m/s) hashed from the game's seed and the day; after noon the wind turns smoothly towards the next day's; it veers by up to 25 degrees on a slow swing through the day; gusts rise and fall over a quarter of an hour; the weather scales it (fog 0.5, cloud 1.1, rain 1.3, snow 1.2, thunder 1.9).  The same seed, day, hour and weather always give the same wind.  M14 U14.2 brings a daily wind with the weather; when it lands on master, =lf_sea_get_wind()= is the one place to read it instead (the override, =lf_sea_set_wind_override()=, stays for scripts and tests).  =lf_wind_angle_off()= is the angle between a heading and where the wind comes from: 0 head to wind, 180 dead downwind.
+
+* The laws
+
+- *Points of sail* (=lf_ship_sail_efficiency()=): nothing in irons; fore-and-aft canvas draws from 35 degrees off the wind, fully on the beam (90) and falls to 0.7 dead downwind; square canvas draws nothing inside 60 degrees, 0.95 on the beam, fully from 95 to 150 and 0.92 running.  A rowboat has no sails.
+- *Sail speed* (=lf_ship_get_sail_speed()=): the type's sail speed x the point of sail x the wind over the ideal (capped) x the sail set x the sails upgrade x the crew's speed factor x the cargo factor.
+- *Buoyancy* (=lf_ship_get_draft()=): Archimedes: her displacement (empty mass, cargo, 80 kg per hand and the player) over sea water's 1025 kg per cubic metre, her length, beam and block coefficient.  The freeboard is her depth less her draft; a negative freeboard is a swamped ship.  A full hold sits a carrack 1 m deeper.  The draft is what the water must clear: her keel needs the draft plus 0.2 m.
+- *Crews* (=lf_ship_get_crew_speed_factor()=, =_handling_factor()=): under her crew minimum she makes 0.4 + 0.6 x crew / minimum of her speed and 0.35 + 0.65 x crew / minimum of her turning and acceleration; from the minimum to her maximum each hand adds up to +15 % speed and +30 % handling.  A rowboat needs nobody.
+- *Cargo* (=lf_ship_get_cargo_factor()=): a full hold costs a fifth of her speed.
+- *The step* (=lf_ship_step()=, every tick at the helm): the sail eases by the asked trim (half the canvas a second); the target speed is the sail speed, or with the oars pulling the oars' speed (crew and cargo factors; at least half the sail speed with them) and backing at half; the speed moves to the target at the type's acceleration x the handling factor (slowing half again as fast); the anchor brakes her to a stop, a furled unrowed ship drifts to one; the rudder eases to the helm (2.5 a second) and turns her at the type's turn rate x the handling factor x her way (full from 1.5 m/s; at rest a sailing ship barely turns, a rowed boat pivots at 0.7); backing swings the bow the other way.  She moves along her heading unless the water at her bow (her stern, backing) is too shallow for her keel: then she stops aground, and struck at more than 0.5 m/s she loses 4 hull points per metre a second; at no hull she is a wreck.  A berthed or wrecked ship does not move.
+- *The swell* (=lf_ship_get_bob()=, =_get_heel()=, drawn only): she bobs 0.05 m in a calm and up to 0.6 m in a 16 m/s wind (less the longer she is) and heels away from the wind under sail, at most 18 degrees.
+
+* The helm
+
+=lf_sea_board()= takes the helm of the ship within reach: one berthed at the quay whose post the player stands at, or one whose hull lies within 5 m (swimming beside her).  Activating does the same (the quay's post, or the ship from the water), as does the =ship-helm= action.  She casts off (furled, the anchor up), and the player stands at her helm (abaft her middle; on the cog and larger on the quarterdeck) while the session's input filter (=lf_session_set_input_filter()=) gives the keys to the ship instead of the player's motor:
+
+| Key | At the helm |
+|-----+-------------|
+| Forward / Back | the oars pull / back water (a ship without oars: set / take in sail) |
+| Run + Forward / Back | set / take in sail (half the canvas a second) |
+| Strafe left / right (and Turn left / right) | the helm to port / starboard |
+| Jump | drop or weigh the anchor |
+| Activate | leave the helm |
+| =ship-sail-raise= / =ship-sail-lower= (unbound) | a quarter more or less canvas at once |
+| =ship-anchor=, =ship-helm= (unbound) | the anchor; take or leave the helm |
+
+The look turns with her.  =lf_sea_leave_helm()= (Activate at the helm): within 30 m (plus half her length) of a free berth she docks there and the player steps onto the quay's foot; near a shore (within 25 m of her side) she anchors and the player wades ashore; anywhere else she anchors and the player goes over her side into the water.  Inside (a dungeon, an interior) there is no helm: she is left at anchor.  The HUD's top line shows her name, speed in knots, the sail set, the anchor, the wind's quarter and strength and her hull (=lf_sea_describe_helm()=).
+
+* The save section
+
+Section =sea=, version 1 (=LF_SAVE_VERSION_SEA=, [[file:../save/conversion.org][save/conversion.org]]): =ships= (=aa{sv}=, each =lf_ship_save_state()=), =next-id=, =helm= (the ship at the helm, 0 none: the voyage) and =anchor=.  =lf_sea_restore_state()= checks every ship (and that ids are unique) before replacing the fleet; a broken section costs the fleet, never the character.  A save made at the helm comes back at the helm (the player's own position is the world's section).  Saves without the section own no ships.
+
+* Presentation
+
+=lf_sea_draw()= draws, outside and with =sea.enabled=, the owned ships within 1600 m and the harbours around the player from procedural low-poly shapes of our own (no Bethesda art): a hull of five stations narrowing to the stem and the keel, a gunwale, masts, square or fore-and-aft canvas filled by the sail set and bellied by it, oars swept while rowing, a quarterdeck on the larger ships, a wreck low and listing.  Colours are shaded by the scene's ambient and sun light.  They are drawn before the translucent water, so the sea's surface (with =sea.deep-water=) covers what lies below it.  A glTF model of our own through U9.3's model registry can replace them later (U15.3's detailed ships).
+
+* Scripts
+
+=lf.sea.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the fleet, the harbours, boarding and leaving, the anchor and the sails, the wind and its override, depth, regions and the coast, the trades, the lighthouses, the window.  Steering is the player's own movement (=lf.player.move=).

@@ -365,6 +365,8 @@ The activities of M13 (=src/activities/=, =src/ui/windows/activities/=, U13.9; [
 
 The Plus UI skin, the weapon glow and the blood decals of M14 (=src/ui/lf-ui-skin-plus.c=, =src/effects/lf-weapon-glow.c=, =src/effects/lf-decals.c=, U14.5) are librefall's own: the panels are generated at run time from signed distances, the glow's schools and colours and the splats' shapes are our own, and no Bethesda or Daggerfall Unity art is shipped or derived ([[file:ui/skins.org][ui/skins.org]], [[file:combat/blood-decals.org][combat/blood-decals.org]]).
 
+The sea of M15 (=src/sea/=, =src/ui/windows/sea/=, =src/scripting/lf-script-api-sea.c=, U15.1) re-derives the behaviour of Come Sail Away 2.1 (RedRoryOTheGlen, a Daggerfall Unity mod; Daggerfall Online carries it under a permission granted to its packager, not an open licence) from the description of what it does: a boat bought and put in the water near a port, rowed or sailed under sails a wind fills and the player trims, its cargo weighing it down, the helm taken and left, a beached boat stopping.  No code, number, mesh, picture, sound or text of the mod is used: the ship types, the laws (Archimedes' buoyancy, the points of sail), the wind field, the seabed, the harbours and every shape drawn are librefall's own.
+
 =src/formats/lf-hmi-file.c= (HMI songs and the HMI to SMF converter) and =src/formats/lf-smf-info.c= (SMF parser) port no code: they are written from public format descriptions listed in [[file:formats/hmi.org][formats/hmi.org]].  DFU does not convert HMI (it ships MIDI files converted offline); those files are not used.
 
 * Excluded sources

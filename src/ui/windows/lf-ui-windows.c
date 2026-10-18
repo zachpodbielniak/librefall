@@ -861,6 +861,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	case LF_UI_WINDOW_KIND_ARENA:
 	case LF_UI_WINDOW_KIND_FAMILY_LINE:
 		return lf_ui_activities_root_name(kind);
+	/* M15 (U15.1) */
+	case LF_UI_WINDOW_KIND_HARBOUR:
+		return LF_UI_HARBOUR_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1661,7 +1664,9 @@ lf_ui_windows_install(
 		/* M13 (U13.3) */
 		LF_UI_HUNT_BOARD_WINDOW_NAME, LF_UI_HUNT_TRACKER_NAME,
 		/* M13 (U13.7) */
-		LF_UI_SURVIVAL_HUD_NAME
+		LF_UI_SURVIVAL_HUD_NAME,
+		/* M15 (U15.1) */
+		LF_UI_HARBOUR_WINDOW_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1754,7 +1759,9 @@ lf_ui_windows_install(
 	    !lf_ui_survival_install(ui, session, &local) ||
 	    /* M13 (U13.8): the guards' challenge box (the law page is built
 	     * on first open) */
-	    !lf_ui_law_window_install(ui, session, &local)) {
+	    !lf_ui_law_window_install(ui, session, &local) ||
+	    /* M15 (U15.1): the harbour window (shipyards, crew halls) */
+	    !lf_ui_sea_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -2109,6 +2116,10 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.9): the activities of the place (Enter) */
 	if (lf_ui_activities_handle_action(ui, action))
+		return TRUE;
+
+	/* M15 (U15.1): the helm, the anchor, the sails (unbound by default) */
+	if (lf_ui_sea_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

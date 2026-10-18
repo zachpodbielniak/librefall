@@ -2033,6 +2033,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   U13.9)
  * @LF_UI_WINDOW_KIND_ARENA: the arena league (M13, U13.9)
  * @LF_UI_WINDOW_KIND_FAMILY_LINE: the family tree (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_HARBOUR: a harbour's shipyard or crew hall offers
+ *   (M15, U15.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2106,7 +2108,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_CARD_GAME,
 	LF_UI_WINDOW_KIND_BOARD_GAME,
 	LF_UI_WINDOW_KIND_ARENA,
-	LF_UI_WINDOW_KIND_FAMILY_LINE
+	LF_UI_WINDOW_KIND_FAMILY_LINE,
+	LF_UI_WINDOW_KIND_HARBOUR
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

@@ -883,6 +883,16 @@ a11y:
   # High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer (M14)
   high-contrast: false
 
+sea:
+  # Sail your own ships in real time, from a rowboat to a carrack: buy them at the coastal towns' shipyards, hire hands at their crew halls, take the helm at the quay (the movement keys row and steer, Run with Forward / Back sets the sails, Jump drops the anchor) and dock at the berths; Daggerfall's ship travel stays as it is (M15)
+  enabled: false
+  # The sea is deep: its ground is lowered to a seabed (Daggerfall's hidden relief) and you swim and dive down to it (terrain loaded from then on; inert while sea.enabled is off) (M15)
+  deep-water: true
+  # A quay with berths, a shipyard, a crew hall and a lighthouse at every coastal town (inert while sea.enabled is off) (M15)
+  harbours: true
+  # The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea (inert while sea.enabled is off) (M15)
+  lighthouses: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
