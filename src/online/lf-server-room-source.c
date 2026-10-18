@@ -65,6 +65,14 @@ plan_source_build_plan(
 	plan = (GVariant *)g_hash_table_lookup(self->plans, key);
 	if (plan != NULL)
 		return g_variant_ref(plan);
+	/* U19.1: an instance without a plan of its own is the room it copies */
+	if (lf_online_room_key_get_instance(key) != NULL) {
+		g_autofree gchar *base = lf_online_room_key_get_base(key);
+
+		plan = base != NULL ? (GVariant *)g_hash_table_lookup(self->plans, base) : NULL;
+		if (plan != NULL)
+			return g_variant_ref(plan);
+	}
 	return g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
 }
 

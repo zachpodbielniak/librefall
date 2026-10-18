@@ -14,12 +14,14 @@
 
 #include "librefall.h"
 
+#include <stdio.h>
 #include <string.h>
 
 G_DEFINE_ENUM_TYPE(LfFinderKind, lf_finder_kind,
 	G_DEFINE_ENUM_VALUE(LF_FINDER_KIND_DUNGEON, "dungeon"),
 	G_DEFINE_ENUM_VALUE(LF_FINDER_KIND_DELVE, "delve"),
-	G_DEFINE_ENUM_VALUE(LF_FINDER_KIND_RAID, "raid"))
+	G_DEFINE_ENUM_VALUE(LF_FINDER_KIND_RAID, "raid"),
+	G_DEFINE_ENUM_VALUE(LF_FINDER_KIND_RANDOM, "random"))
 
 G_DEFINE_ENUM_TYPE(LfFinderCommand, lf_finder_command,
 	G_DEFINE_ENUM_VALUE(LF_FINDER_COMMAND_QUEUE, "queue"),
@@ -148,6 +150,61 @@ lf_finder_roles_to_string(guint mask)
 	return g_string_free(out, FALSE);
 }
 
+gchar *
+lf_finder_delve_tag(
+	guint64 instance,
+	guint   tier,
+	guint   party,
+	guint32 seed,
+	guint   size
+){
+	return g_strdup_printf("f%" G_GUINT64_FORMAT "-t%u-p%u-s%u-n%u", instance, tier, party, seed, size);
+}
+
+gboolean
+lf_finder_tag_is_finder(const gchar *tag)
+{
+	gsize digits;
+
+	if (tag == NULL || tag[0] != 'f')
+		return FALSE;
+	digits = strspn(tag + 1, "0123456789");
+	return digits > 0 && (tag[1 + digits] == '\0' || tag[1 + digits] == '-');
+}
+
+gboolean
+lf_finder_parse_delve_tag(
+	const gchar *tag,
+	guint       *out_tier,
+	guint       *out_party,
+	guint32     *out_seed,
+	guint       *out_size
+){
+	guint64 id;
+	guint tier;
+	guint party;
+	guint seed;
+	guint size;
+	gint used;
+
+	if (!lf_finder_tag_is_finder(tag))
+		return FALSE;
+	used = 0;
+	if (sscanf(tag, "f%" G_GUINT64_FORMAT "-t%u-p%u-s%u-n%u%n", &id, &tier, &party, &seed, &size, &used) != 5 ||
+	    tag[used] != '\0' || tier < 1 || tier > LF_FINDER_DELVE_TIERS || party < 1 ||
+	    party > LF_FINDER_GROUP_SIZE || size < 1 || size > 4)
+		return FALSE;
+	if (out_tier != NULL)
+		*out_tier = tier;
+	if (out_party != NULL)
+		*out_party = party;
+	if (out_seed != NULL)
+		*out_seed = (guint32)seed;
+	if (out_size != NULL)
+		*out_size = size;
+	return TRUE;
+}
+
 static gboolean
 text_ok(
 	const gchar *text,
@@ -217,7 +274,7 @@ lf_finder_validate_payload(
 		const gchar *text;
 
 		g_variant_get(payload, "(yyiiuu&s)", &command, &kind, &x, &y, &tier, &roles, &text);
-		if (command > LF_FINDER_COMMAND_TAKE || kind > LF_FINDER_KIND_RAID ||
+		if (command > LF_FINDER_COMMAND_TAKE || kind > LF_FINDER_KIND_RANDOM ||
 		    roles > LF_FINDER_ROLES_ALL || !text_ok(text, LF_FINDER_MAX_NAME))
 			return FALSE;
 		switch ((LfFinderCommand)command) {
@@ -266,7 +323,7 @@ lf_finder_validate_payload(
 		(void)queued;
 		(void)seconds;
 		(void)completed;
-		if (status > LF_FINDER_STATUS_INSTANCE || kind > LF_FINDER_KIND_RAID ||
+		if (status > LF_FINDER_STATUS_INSTANCE || kind > LF_FINDER_KIND_RANDOM ||
 		    tier > LF_FINDER_DELVE_TIERS || roles > LF_FINDER_ROLES_ALL || waited < 0 ||
 		    role > LF_BOT_ROLE_DAMAGE || !text_ok(name, LF_FINDER_MAX_NAME) || !members_ok(members) ||
 		    progress > 100000 || objective > 100000)

@@ -139,6 +139,8 @@ kind_name(LfFinderKind kind)
 		return LF_TR("Delve");
 	case LF_FINDER_KIND_RAID:
 		return LF_TR("Raid");
+	case LF_FINDER_KIND_RANDOM:
+		return LF_TR("Random dungeon");
 	case LF_FINDER_KIND_DUNGEON:
 	default:
 		return LF_TR("Dungeon");
@@ -420,7 +422,7 @@ lf_ui_finder_window_set_activity(
 
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
 
-	if ((guint)kind > LF_FINDER_KIND_RAID || map_x < 0 || map_x >= LF_WORLD_MAP_WIDTH || map_y < 0 ||
+	if ((guint)kind > LF_FINDER_KIND_RANDOM || map_x < 0 || map_x >= LF_WORLD_MAP_WIDTH || map_y < 0 ||
 	    map_y >= LF_WORLD_MAP_HEIGHT || tier > LF_FINDER_DELVE_TIERS ||
 	    (name != NULL && strlen(name) > LF_FINDER_MAX_NAME))
 		return FALSE;
@@ -550,7 +552,7 @@ fw_action(
 	state = fw_state(w->ui);
 	switch (id) {
 	case ACT_KIND:
-		state->kind = (LfFinderKind)(((guint)state->kind + 1u) % 3u);
+		state->kind = (LfFinderKind)(((guint)state->kind + 1u) % 4u);
 		break;
 	case ACT_TIER:
 		state->tier = state->tier % LF_FINDER_DELVE_TIERS + 1u;
@@ -574,11 +576,11 @@ fw_action(
 		return;
 	case ACT_QUEUE:
 		set_note(state, NULL);
-		if (state->map_x < 0)
+		if (state->map_x < 0 && state->kind != LF_FINDER_KIND_RANDOM)
 			set_note(state, LF_TR("Choose the place first."));
 		else if (state->finder != NULL)
-			lf_online_finder_request(state->finder, LF_FINDER_COMMAND_QUEUE, state->kind, state->map_x,
-			                         state->map_y, state->kind == LF_FINDER_KIND_DELVE ? state->tier : 0,
+			lf_online_finder_request(state->finder, LF_FINDER_COMMAND_QUEUE, state->kind,
+			                         MAX(state->map_x, 0), MAX(state->map_y, 0), state->kind == LF_FINDER_KIND_DELVE ? state->tier : 0,
 			                         state->roles, state->name);
 		break;
 	case ACT_LEAVE:

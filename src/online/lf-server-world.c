@@ -211,6 +211,7 @@ typedef struct {
 	gint64   deliver;        /* Unix seconds */
 	gchar   *from;
 	gchar   *subject;
+	gboolean wait_online;    /* U19.1: told when the recipient is next online */
 } Pending;
 
 struct _LfServerWorld {
@@ -1583,13 +1584,68 @@ sim_publish_all(
 		publish_container(self, sim, (Container *)value);
 }
 
+/*
+ * U19.1: a finder delve's foes as M12 scales them: health by the tier and
+ * the group's size (lf_delve_foe_health_scale()), damage by the tier,
+ * the level by the tier's offset (lf_delve_tier_foe_level()); the tier
+ * and size travel in the room's instance tag.  Other plans pass through.
+ * Takes @plan, returns the plan to run.
+ */
+static GVariant *
+delve_scaled_plan(
+	const gchar *key,
+	GVariant    *plan
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) foes = NULL;
+	GVariantBuilder scaled;
+	GVariantDict out;
+	GVariantIter iter;
+	GVariant *foe;
+	gdouble health_scale;
+	gdouble damage_scale;
+	guint tier;
+	guint party;
+
+	owned = plan;
+	if (!lf_finder_parse_delve_tag(lf_online_room_key_get_instance(key), &tier, &party, NULL, NULL))
+		return g_steal_pointer(&owned);
+	foes = g_variant_lookup_value(owned, "foes", G_VARIANT_TYPE("aa{sv}"));
+	if (foes == NULL)
+		return g_steal_pointer(&owned);
+	health_scale = lf_delve_foe_health_scale((gint)tier, party, 0, FALSE);
+	damage_scale = lf_delve_foe_damage_scale((gint)tier, 0);
+	g_variant_builder_init(&scaled, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, foes);
+	while ((foe = g_variant_iter_next_value(&iter)) != NULL) {
+		GVariantDict d;
+		guint32 value;
+
+		g_variant_dict_init(&d, foe);
+		if (g_variant_dict_lookup(&d, "health", "u", &value))
+			g_variant_dict_insert(&d, "health", "u",
+			                      (guint32)MAX(ceil((gdouble)value * health_scale), 1.0));
+		if (g_variant_dict_lookup(&d, "damage-min", "u", &value))
+			g_variant_dict_insert(&d, "damage-min", "u", (guint32)ceil((gdouble)value * damage_scale));
+		if (g_variant_dict_lookup(&d, "damage-max", "u", &value))
+			g_variant_dict_insert(&d, "damage-max", "u", (guint32)ceil((gdouble)value * damage_scale));
+		if (g_variant_dict_lookup(&d, "level", "u", &value))
+			g_variant_dict_insert(&d, "level", "u",
+			                      (guint32)MAX(lf_delve_tier_foe_level((gint)tier, (gint)value, (gint)value), 1));
+		g_variant_builder_add_value(&scaled, g_variant_dict_end(&d));
+		g_variant_unref(foe);
+	}
+	g_variant_dict_init(&out, owned);
+	g_variant_dict_insert_value(&out, "foes", g_variant_builder_end(&scaled));
+	return g_variant_ref_sink(g_variant_dict_end(&out));
+}
+
 /* a room opened: its plan, its memory when it has one, published */
 static void
 sim_open(
 	LfServerWorld *self,
 	const gchar   *key
 ){
-	g_autofree gchar *base = NULL;
 	g_autoptr(GVariant) plan = NULL;
 	g_autoptr(GVariant) record = NULL;
 	g_autoptr(GError) error = NULL;
@@ -1597,10 +1653,12 @@ sim_open(
 
 	if (g_hash_table_contains(self->sims, key))
 		return;
-	/* U19.1: an instance runs the plan of the room it copies, its memory is its own */
-	base = lf_online_room_key_get_base(key);
-	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty,
-	                                        base != NULL ? base : key, &error);
+	/* U19.1: the source plans an instance (a finder delve's layout) or
+	 * the room it copies; its memory is its own */
+	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key,
+	                                        &error);
+	if (plan != NULL)
+		plan = delve_scaled_plan(key, plan);
 	if (plan == NULL) {
 		g_warning("online server: no plan for %s: %s", key, error->message);
 		return;
@@ -4021,6 +4079,86 @@ handle_mail(
 	g_ptr_array_add(self->pending, pending);
 }
 
+gboolean
+lf_server_world_send_realm_mail(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *subject,
+	const gchar    *text,
+	guint           gold,
+	GError        **error
+){
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	g_autoptr(GVariant) record = NULL;
+	GVariantBuilder letters;
+	GVariantDict letter;
+	GVariantDict box;
+	GVariantIter iter;
+	GVariant *existing;
+	guint64 next;
+	gint64 now;
+	Pending *pending;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	/* U19.1: a letter of the realm (a reward of a player who was away);
+	 * only a stored character has a mailbox */
+	if (account == NULL || !lf_online_account_is_valid(account) || lf_server_account_is_bot(account)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "no realm character %s", account);
+		return FALSE;
+	}
+	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
+	                                     account, NULL);
+	if (record == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s has no stored realm character (a guest)",
+		            account);
+		return FALSE;
+	}
+	mailbox = load_mailbox(self, account, error);
+	if (mailbox == NULL)
+		return FALSE;
+	mails = g_variant_lookup_value(mailbox, "mails", G_VARIANT_TYPE("aa{sv}"));
+	if (mails == NULL || g_variant_n_children(mails) >= LF_SERVER_WORLD_MAILBOX) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the mailbox of %s is full", account);
+		return FALSE;
+	}
+	if (!g_variant_lookup(mailbox, "next-id", "t", &next) || next == 0)
+		next = 1;
+	now = now_unix(self);
+	g_variant_dict_init(&letter, NULL);
+	g_variant_dict_insert(&letter, "id", "t", next);
+	g_variant_dict_insert(&letter, "from", "s", "");
+	g_variant_dict_insert(&letter, "from-name", "s", lf_server_get_realm_name(self->server));
+	g_variant_dict_insert(&letter, "subject", "s", subject != NULL ? subject : "");
+	g_variant_dict_insert(&letter, "text", "s", text != NULL ? text : "");
+	g_variant_dict_insert(&letter, "gold", "u", (guint32)gold);
+	g_variant_dict_insert(&letter, "sent", "x", now);
+	g_variant_dict_insert(&letter, "deliver", "x", now);
+	g_variant_dict_insert_value(&letter, "items", g_variant_new_array(G_VARIANT_TYPE("(tsyuay)"), NULL, 0));
+	g_variant_builder_init(&letters, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, mails);
+	while ((existing = g_variant_iter_next_value(&iter)) != NULL) {
+		g_variant_builder_add_value(&letters, existing);
+		g_variant_unref(existing);
+	}
+	g_variant_builder_add_value(&letters, g_variant_dict_end(&letter));
+	g_variant_dict_init(&box, NULL);
+	g_variant_dict_insert(&box, "next-id", "t", next + 1);
+	g_variant_dict_insert_value(&box, "mails", g_variant_builder_end(&letters));
+	if (!save_mailbox(self, account, g_variant_dict_end(&box), error))
+		return FALSE;
+	/* the player hears of it when it is delivered (at once, or at the next log-in) */
+	pending = g_new0(Pending, 1);
+	pending->recipient = g_strdup(account);
+	pending->deliver = now;
+	pending->from = g_strdup(lf_server_get_realm_name(self->server));
+	pending->subject = g_strdup(subject != NULL ? subject : "");
+	pending->wait_online = TRUE;
+	g_ptr_array_add(self->pending, pending);
+	return TRUE;
+}
+
 static void
 pending_free(gpointer data)
 {
@@ -4207,6 +4345,9 @@ mail_tick(LfServerWorld *self)
 		if (pending->deliver > now)
 			continue;
 		c = character_get(self, pending->recipient);
+		/* a realm letter waits to be announced until its player is back */
+		if (pending->wait_online && (c == NULL || !c->online))
+			continue;
 		if (c != NULL && c->online)
 			send_event(self, c->account, LF_WORLD_EVENT_MAIL, 0, pending->from, pending->subject, 0);
 		g_ptr_array_remove_index(self->pending, i);

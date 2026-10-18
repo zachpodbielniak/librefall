@@ -1664,6 +1664,184 @@ test_quests(void)
 	realm_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* A delve instance, end to end                                       */
+
+/* the health of foe @want of @room */
+static guint
+foe_health(
+	Realm       *realm,
+	const gchar *room,
+	guint32      want
+){
+	g_autoptr(GVariant) snapshot = NULL;
+	g_autoptr(GVariant) foes = NULL;
+	GVariantIter iter;
+	guint32 id;
+	const gchar *name;
+	gboolean alive;
+	guint32 hp;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+
+	snapshot = lf_server_world_describe_room(lf_server_get_world(realm->server), room);
+	g_assert_nonnull(snapshot);
+	foes = g_variant_lookup_value(snapshot, "foes", G_VARIANT_TYPE("a(usbuddd)"));
+	g_variant_iter_init(&iter, foes);
+	while (g_variant_iter_next(&iter, "(u&sbuddd)", &id, &name, &alive, &hp, &x, &y, &z))
+		if (id == want)
+			return hp;
+	g_assert_not_reached();
+	return 0;
+}
+
+static void
+test_delve_instance(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	g_autofree gchar *instance = NULL;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	LfServerVitals before;
+	LfServerVitals after;
+	LfDelveTier row;
+	GVariantDict plan;
+	GVariantBuilder foes;
+	const gchar *tag;
+	guint tier;
+	guint party;
+	guint32 seed;
+	guint size;
+	guint32 gold;
+	Realm realm;
+
+	realm_setup(&realm);
+	/* one sturdy rat of 4 health: the delve scales it */
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, 1.0, 4);
+	g_variant_dict_init(&plan, NULL);
+	g_variant_dict_insert_value(&plan, "foes", g_variant_builder_end(&foes));
+	g_variant_dict_insert_value(&plan, "spawn", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
+	g_assert_true(lf_server_plan_source_set_plan(realm.plans, DUNGEON, g_variant_dict_end(&plan), &error));
+	g_object_set(realm.config, "bots-enabled", TRUE, "finder-fill-after", 0u, NULL);
+	realm_start(&realm);
+	a = join(&realm, LF_ONLINE_MODE_REGISTER, "delia", "Delia");
+	b = join(&realm, LF_ONLINE_MODE_REGISTER, "bram", "Bram");
+	enter(&realm, a, OUTSIDE, 0.0);
+	enter(&realm, b, OUTSIDE, 1.0);
+
+	g_assert_true(lf_server_world_get_vitals(lf_server_get_world(realm.server), "delia", &before));
+	/* --- two players for a tier 5 delve: three bots join them --- */
+	g_assert_true(send_queue(a, LF_FINDER_KIND_DELVE, DX, DY, 5, TANK));
+	g_assert_true(send_queue(b, LF_FINDER_KIND_DELVE, DX, DY, 5, HEALER));
+	run_for(&realm, 0.2);
+	step(&realm);
+	g_assert_true(wait_status(&realm, a, LF_FINDER_STATUS_PROPOSED));
+	g_assert_true(send_command(a, LF_FINDER_COMMAND_ACCEPT, 0, NULL));
+	g_assert_true(send_command(b, LF_FINDER_COMMAND_ACCEPT, 0, NULL));
+	g_assert_true(wait_status(&realm, b, LF_FINDER_STATUS_INSTANCE));
+	instance = g_strdup(lf_server_finder_get_instance_room(finder(&realm), "delia"));
+
+	/* --- the room's tag names the delve: tier, the group of five, the layout --- */
+	tag = lf_online_room_key_get_instance(instance);
+	g_assert_true(lf_finder_parse_delve_tag(tag, &tier, &party, &seed, &size));
+	g_assert_cmpuint(tier, ==, 5);
+	g_assert_cmpuint(party, ==, 5);
+	g_assert_cmpuint(size, ==, 3);
+	g_assert_true(lf_finder_tag_is_finder(tag));
+	g_assert_false(lf_finder_parse_delve_tag("f3", NULL, NULL, NULL, NULL));
+	g_assert_false(lf_finder_parse_delve_tag("f3-t12-p5-s1-n2", NULL, NULL, NULL, NULL));
+
+	/* --- its foe as M12 scales it for the tier and the group --- */
+	g_assert_true(lf_server_world_is_room_run(lf_server_get_world(realm.server), instance));
+	g_assert_cmpuint(foe_health(&realm, instance, 10), ==,
+	                 (guint)MAX(ceil(4.0 * lf_delve_foe_health_scale(5, 5, 0, FALSE)), 1.0));
+	g_assert_cmpuint(foe_health(&realm, instance, 10), >, 4);
+
+	/* --- bram goes offline; delia's party slays the rat --- */
+	lf_online_client_disconnect(b);
+	run_for(&realm, 0.4);
+	enter(&realm, a, instance, 0.0);
+	/* the party (delia and the bots) slays the rat */
+	if (foe_alive(&realm, instance, 10))
+		slay(&realm, a, instance, 10);
+	g_assert_true(wait_heard(&realm, a, "events", "completed:"));
+
+	/* --- the tier's gold: in hand online, by the realm's mail offline --- */
+	lf_delve_tier_get(5, &row);
+	g_assert_true(lf_server_world_get_vitals(lf_server_get_world(realm.server), "delia", &after));
+	g_assert_cmpuint(after.gold, >=, before.gold + (guint)row.gold);
+	record = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_MAILBOX, "bram",
+	                                     &error);
+	g_assert_no_error(error);
+	mailbox = g_variant_lookup_value(record, "mailbox", G_VARIANT_TYPE_VARDICT);
+	mails = g_variant_lookup_value(mailbox, "mails", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(mails), ==, 1);
+	{
+		g_autoptr(GVariant) letter = g_variant_get_child_value(mails, 0);
+
+		g_assert_true(g_variant_lookup(letter, "gold", "u", &gold));
+		g_assert_cmpuint(gold, ==, (guint)row.gold);
+	}
+	g_assert_cmpuint(lf_server_finder_get_completions(finder(&realm), "bram"), ==, 1);
+	/* the letter reaches bram when he is back */
+	b = join(&realm, LF_ONLINE_MODE_LOGIN, "bram", "Bram");
+	g_assert_true(wait_heard(&realm, b, "world", "mail:"));
+	realm_teardown(&realm);
+}
+
+/* ------------------------------------------------------------------ */
+/* The random-dungeon queue                                           */
+
+static void
+test_random(void)
+{
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	const gchar *room;
+	Realm realm;
+
+	realm_setup(&realm);
+	g_object_set(realm.config, "finder-fill-after", 0u, NULL);
+	realm_start(&realm);
+	a = guest(&realm, "Rhosyn");
+	b = guest(&realm, "Rolf");
+	/* no list, no random queue */
+	g_assert_true(send_queue(a, LF_FINDER_KIND_RANDOM, 0, 0, 0, TANK));
+	g_assert_true(wait_heard(&realm, a, "events", "refused::this realm offers no random dungeons"));
+	realm_teardown(&realm);
+
+	realm_setup(&realm);
+	g_object_set(realm.config, "finder-fill-after", 0u, "finder-dungeons", "101,200=Castle Test", NULL);
+	realm_start(&realm);
+	a = guest(&realm, "Rhosyn");
+	b = guest(&realm, "Rolf");
+	/* the place asked is ignored: the realm picks */
+	g_assert_true(send_queue(a, LF_FINDER_KIND_RANDOM, 5, 5, 0, TANK));
+	g_assert_true(send_queue(b, LF_FINDER_KIND_RANDOM, 0, 0, 0, HEALER));
+	run_for(&realm, 0.2);
+	g_assert_cmpstr(lf_online_finder_get_activity(view_of(a), NULL, NULL, NULL, NULL), ==, "Random dungeon");
+	step(&realm);
+	g_assert_true(wait_status(&realm, a, LF_FINDER_STATUS_PROPOSED));
+	g_assert_true(send_command(a, LF_FINDER_COMMAND_ACCEPT, 0, NULL));
+	g_assert_true(send_command(b, LF_FINDER_COMMAND_ACCEPT, 0, NULL));
+	g_assert_true(wait_status(&realm, b, LF_FINDER_STATUS_INSTANCE));
+	room = lf_server_finder_get_instance_room(finder(&realm), account_of(a));
+	g_assert_true(g_str_has_prefix(room, DUNGEON ":f"));
+	g_assert_cmpstr(lf_online_finder_get_activity(view_of(b), NULL, NULL, NULL, NULL), ==, "Castle Test");
+	{
+		LfFinderKind kind;
+
+		lf_online_finder_get_activity(view_of(a), &kind, NULL, NULL, NULL);
+		g_assert_cmpint(kind, ==, LF_FINDER_KIND_DUNGEON);
+	}
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1682,5 +1860,7 @@ main(
 	g_test_add_func("/online/finder/fixture", test_fixture);
 	g_test_add_func("/online/finder/party-travel", test_party_travel);
 	g_test_add_func("/online/finder/quests", test_quests);
+	g_test_add_func("/online/finder/delve-instance", test_delve_instance);
+	g_test_add_func("/online/finder/random", test_random);
 	return g_test_run();
 }

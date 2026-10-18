@@ -756,6 +756,43 @@ lf_server_config_find_finder_raid(
 	GError         **error
 );
 
+/**
+ * lf_server_config_get_finder_dungeons:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the dungeons of the random-dungeon queue, as x,y=Name separated by semicolons (U19.1)
+ */
+const gchar *
+lf_server_config_get_finder_dungeons(LfServerConfig *self);
+
+/**
+ * lf_server_config_count_finder_dungeons:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the entries of finder-dungeons, %G_MAXUINT when one is malformed (U19.1)
+ */
+guint
+lf_server_config_count_finder_dungeons(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_dungeon:
+ * @self: an #LfServerConfig
+ * @index: an entry of finder-dungeons (from 0)
+ * @out_map_x: (out): its map pixel
+ * @out_map_y: (out): its map pixel
+ * @out_name: (out) (optional) (transfer full): its name
+ *
+ * Returns: whether the entry exists and reads (U19.1)
+ */
+gboolean
+lf_server_config_get_finder_dungeon(
+	LfServerConfig  *self,
+	guint            index,
+	gint            *out_map_x,
+	gint            *out_map_y,
+	gchar          **out_name
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

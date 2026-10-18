@@ -5,6 +5,7 @@ Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
 ", a cache",", a cache"
 "Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper.","Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper."
 " (bountiful)"," (bountiful)"
+"Group delve: %s, tier %d, %u strong.","Group delve: %s, tier %d, %u strong."
 The delve's keeper stirs.,The delve's keeper stirs.
 Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
 Your companion is down.,Your companion is down.
@@ -318,6 +319,7 @@ healer,healer
 damage,damage
 Delve,Delve
 Raid,Raid
+Random dungeon,Random dungeon
 Dungeon,Dungeon
 Online play is off (features: online).,Online play is off (features: online).
 Not connected: the group finder is the realm's.,Not connected: the group finder is the realm's.

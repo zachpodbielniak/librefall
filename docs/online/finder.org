@@ -20,6 +20,7 @@ An activity is a kind and a map pixel (a delve also a tier); its queue is a matc
 |------+------+-------+-------|
 | =dungeon= | =dungeon-<x>-<y>= | a tank, a healer, three damage | any dungeon the player names |
 | =delve= | =delve-<x>-<y>-t<tier>= | a tank, a healer, three damage (a group of up to five) | tiers 1 .. 11; the reward grows with the tier |
+| =random= | =random= | as a dungeon | the realm picks one of =finder-dungeons= when the group is found; the place a queue names is ignored; refused while =finder-dungeons= is empty |
 | =raid= | =raid-<x>-<y>= | =finder-raid-size= (10): two tanks, a healer per five seats (at least two), damage in the rest | the dungeons of =finder-raids= when the key is set, else any; the group becomes a raid group |
 
 The first ticket names the activity (the location's name when the player queues "here", or the name of =finder-raids=); =lf_finder_get_slots()= is the seat rule for both sides.
@@ -41,7 +42,7 @@ Every member answers within =finder-accept-seconds= (=/finder accept=, =/finder 
 
 1. The instance opens first (=lrg_mmo_instances_create()= with the players as members and the activity's seats as capacity).  When =finder-instances-max= instances are open, the proposal fails for everybody, who stay in the queue at their place.
 2. The group: a party ticket's leader leads, else the first tank, else the first player.  The players' own fill-in bots are dismissed; every player not yet in the leader's group leaves its old group and joins through the groups' own invite and accept (so U16.3's rules hold); a raid becomes a raid group as soon as the group exists.
-3. The room: =dungeon:<x>,<y>:f<id>= (an instance tag, [[file:protocol.org][protocol.org]]).  The server runs it from the plan of the dungeon it copies (=lf_online_room_key_get_base()=: the same foes, doors and loot as =dungeon:<x>,<y>=), with a memory of its own (its =room= record).
+3. The room: =dungeon:<x>,<y>:f<id>= (an instance tag, [[file:protocol.org][protocol.org]]); a delve's tag is =f<id>-t<tier>-p<party>-s<seed>-n<size>= (=lf_finder_delve_tag()=, =lf_finder_parse_delve_tag()=: the group's size counts the bots' seats when the realm has bots).  The room source plans an instance: =LfServerSessionSource= builds a delve's layout from its tag (=lf_delve_layout_build()= with the tag's seed and size, entered with =lf_world_enter_dungeon_layout()=), any other instance is the dungeon it copies (=LfServerPlanSource= falls back to the base key's plan); then a delve's foes are scaled by M12's rules for its tier and size (health =lf_delve_foe_health_scale()=, damage =lf_delve_foe_damage_scale()=, level =lf_delve_tier_foe_level()=).  The room keeps a memory of its own (its =room= record).
 4. The shared quest: slay =finder-objective-percent= of the instance's foes (rounded up, at least one), counted when the room runs.  A room without foes (no plan) has no objective.
 5. The bots: with =bots-enabled=, each empty seat gets a server bot of the role missing (=lf_server_bots_join_instance()=: the leader's level, it joins the group even past five for a raid, stands at the room's start and never leaves the instance to follow anybody).
 6. Every player is told "formed" with the room and the objective.
@@ -50,7 +51,7 @@ Every member answers within =finder-accept-seconds= (=/finder accept=, =/finder 
 
 - Admission (=lf_server_finder_admit()=, before the server opens the room for an =enter=): a member gets in; a member of the group who is no member yet (a newcomer the leader invited) takes a free seat, or a bot of a role the newcomer offers gives its seat up; otherwise "the instance is full".  Anybody else: "that instance belongs to another group".  A closed finder instance (=f<id>= no longer open): "that instance has closed".  An instance tag the finder does not own (an M12 delve played solo online) belongs to the first group inside: others are refused while it is in use.
 - Inside: the server knows who is in the room (=lrg_mmo_instances_enter()= / =_leave()=); the members' states are =outside=, =inside=, =offline=.
-- The shared quest: every foe falling in the room counts (=LfServerWorld::foe-died=); at the objective the quest completes: every member online gets =finder-reward-gold= (a delve =1 + tier / 4= times, a raid twice) with a signed =reward= receipt (=lf_server_world_give_gold()=), two renown, and a completion counted; the bots stop backfilling.
+- The shared quest: every foe falling in the room counts (=LfServerWorld::foe-died=); at the objective the quest completes: every member online gets =finder-reward-gold= (a delve the gold of M12's tier table, =lf_delve_tier_get()=, a raid twice) with a signed =reward= receipt (=lf_server_world_give_gold()=) and two renown; a member away (offline, or keeping the seat while offline) gets the gold as a letter of the realm (=lf_server_world_send_realm_mail()=, delivered and announced at the next log-in; guests have no mailbox); each member's completion is counted; the bots stop backfilling.
 - Leaving: =/finder quit= frees the seat (the player leaves the group too); a member who leaves the group the others are in loses the seat at the next check ("left-group"); a member who goes offline keeps the seat =finder-offline-seconds= (back in time: "joined", "back"), then loses it ("offline").  A free seat gets a bot again while the quest is not done; an instance with no player left closes, and so does one nobody has been inside for =finder-instance-empty-seconds= or that is =finder-instance-lifetime= old.  Its bots leave with it; its players are told "closed".
 
 * Party travel
@@ -66,8 +67,8 @@ Party travel replaces U17.3's instant follow of fill-ins:
 
 - =LfOnlineFinder= (the client's view, =lf_online_finder_get_for_client()=): the last state the server sent (status, activity, roles, wait, proposal, members, instance, progress) and the quests offered; signals =changed= and =event=.
 - Room keys: inside the instance's dungeon, a member reports the instance's room (=dungeon:<x>,<y>:f<id>=) instead of the classic dungeon's, so the server runs the group's own copy for it (=lf_finder_game_room_key()=, used by the =online= feature).
-- Entering (=/finder enter=, the window's Enter, =lf.finder.enter()=): the hook =finder-enter= first (consumable; [[file:../hooks/reference.org][hooks/reference.org]]): a handler that consumes it takes the player in itself (M12's delves build the delve's layout with =lf_world_enter_dungeon_layout()= and the instance tag at the M19 integration); otherwise the player goes to the instance's map pixel and into its dungeon.  The place the player stood is remembered.
-- Leaving: when the player is no member any more (quit, closed, the seat lost) while standing in the instance's dungeon, the game takes the player back to the remembered place (or outside the dungeon).
+- Entering (=/finder enter=, the window's Enter, =lf.finder.enter()=): the hook =finder-enter= first (consumable; [[file:../hooks/reference.org][hooks/reference.org]]): a handler that consumes it takes the player in itself; M12's delves do for a delve (=lf_delves_start_group()= with the tag's tier, size, seed and layout size, [[file:../delves/delves.org][delves/delves.org]], "Groups (M19)"); otherwise (a dungeon, a raid, or delves off) the player goes to the instance's map pixel and into its classic dungeon.  The place the player stood is remembered.
+- Leaving: when the player is no member any more (quit, closed, the seat lost) while standing in the instance's dungeon, a group delve's run ends (=lf_delves_leave()=) and the game takes the player back to the remembered place (or outside the dungeon).
 - Shared quests: =/finder share NAME= offers one of the player's quests by its name to the group (the online members get a =quest-offer=); =/finder quests= lists the offers; =/finder take NAME= starts the quest in the player's own game (=lf_quest_machine_start_quest_by_name()=) and tells the sharer (=quest-taken=).  Each game runs its own copy of the quest; the party's kill credit (U16.3) keeps "kill N" steps in step.
 - Messages: the finder's events become message lines (queued, a group found and how to answer, formed, progress, completion, seats taken and left, quests).
 
@@ -113,7 +114,7 @@ On the server, =lf_server_finder_queue()=, =_leave()=, =_answer()=, =_set_roles(
 
 * Server keys
 
-=finder-enabled=, =finder-queue-timeout=, =finder-accept-seconds=, =finder-fill-after=, =finder-level-spread=, =finder-raid-size=, =finder-raids=, =finder-instances-max=, =finder-instance-empty-seconds=, =finder-instance-lifetime=, =finder-objective-percent=, =finder-reward-gold=, =finder-offline-seconds= ([[file:server-admin.org][server-admin.org]]).
+=finder-enabled=, =finder-dungeons=, =finder-queue-timeout=, =finder-accept-seconds=, =finder-fill-after=, =finder-level-spread=, =finder-raid-size=, =finder-raids=, =finder-instances-max=, =finder-instance-empty-seconds=, =finder-instance-lifetime=, =finder-objective-percent=, =finder-reward-gold=, =finder-offline-seconds= ([[file:server-admin.org][server-admin.org]]).
 
 * Tests
 
@@ -124,7 +125,6 @@ On the server, =lf_server_finder_queue()=, =_leave()=, =_answer()=, =_set_roles(
 
 * Left
 
-- The server's foes in an instance are the dungeon's as planned: they are not scaled by the group's size or a delve's tier (M12's =lf_delve_party_health_scale()= and affixes are the game's), and a delve instance runs the dungeon's classic plan unless a room source plans the delve's layout; the delve's layout itself is entered through =finder-enter= at the M19 integration (M12 is not on this branch).
-- There is no random-dungeon queue (a ticket queues for one activity).
+- A delve instance's affixes (the week's) are not applied to the server's foes; the delve's keeper and the M12 run's own rewards stay each game's (the server's objective is the finder's share of foes).  =LfServerPlanSource= (tests, mods) has no blocks, so its delve rooms run the base dungeon's plan, scaled.
 - Instance rooms' memory records stay in the store after the instance closes (LrgMmoStore deletes nothing; their keys are never reused).
-- Rewards go to members online at completion.
+- A guest away at completion loses the gold (no mailbox).

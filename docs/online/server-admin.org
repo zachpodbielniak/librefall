@@ -107,7 +107,8 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =finder-instance-empty-seconds= | =900= | seconds an instance nobody is inside stays open (30 .. 86400; U19.1) |
 | =finder-instance-lifetime= | =14400= | seconds an instance stays open at most (600 .. 604800; U19.1) |
 | =finder-objective-percent= | =60= | the share of the foes of an instance its group slays to complete the shared quest (1 .. 100; U19.1) |
-| =finder-reward-gold= | =150= | gold each member gets for a completed dungeon (a delve 1 + tier / 4 times, a raid twice; U19.1) |
+| =finder-reward-gold= | =150= | gold each member gets for a completed dungeon (a delve the tier table's gold, a raid twice; members away get it by mail; U19.1) |
+| =finder-dungeons= | (empty) | the dungeons the random-dungeon queue picks from, as =x,y=Name= separated by semicolons (empty: no random queue; U19.1) |
 | =finder-offline-seconds= | =300= | seconds an instance member who went offline keeps the seat, and a restarted realm keeps the tickets of players not back yet (10 .. 86400; U19.1) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.

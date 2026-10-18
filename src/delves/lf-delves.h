@@ -357,6 +357,38 @@ lf_delves_start(
 );
 
 /**
+ * lf_delves_start_group:
+ * @self: an #LfDelves
+ * @region: the region of the delve's location
+ * @location: the location's index in the region
+ * @tier: the tier the group finder chose (1 .. 11)
+ * @party: the group's size (1 .. 5): foes' health scales with it, no companion
+ * @instance: the instance tag the realm gave the group's room
+ * @seed: the layout seed (from the tag)
+ * @size: the layout size (from the tag, 1 .. 4)
+ * @error: return location for a #GError
+ *
+ * M19 (U19.1): starts the group finder's delve: the layout the tag names
+ * (every member and the server build the same), the instance's tag as the
+ * space key's, no tier gate and no key (the realm chose), never saved
+ * (a load does not restart it alone).  The finder-enter hook calls it.
+ *
+ * Returns: %TRUE when the player is inside
+ */
+gboolean
+lf_delves_start_group(
+	LfDelves     *self,
+	gint          region,
+	gint          location,
+	gint          tier,
+	guint         party,
+	const gchar  *instance,
+	guint32       seed,
+	guint         size,
+	GError      **error
+);
+
+/**
  * lf_delves_leave:
  * @self: an #LfDelves
  * @error: return location for a #GError

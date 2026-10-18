@@ -122,7 +122,6 @@ fx_setup(
 	g_autofree gchar *store = NULL;
 	GVariantDict plan;
 
-	(void)data;
 	memset(f, 0, sizeof(*f));
 	f->entered = g_ptr_array_new_with_free_func(g_free);
 	f->dir = g_dir_make_tmp("lf-finder-game-XXXXXX", &error);
@@ -135,6 +134,9 @@ fx_setup(
 	saves = g_build_filename(f->world.root, "saves", NULL);
 	g_object_set(f->world.config, "debug-seed", 7, "saves-dir", saves, "start-in-dungeon", FALSE,
 	             "start-tutorial", FALSE, NULL);
+	/* the delve test: M12's delves take the finder's delve in */
+	if (g_strcmp0((const gchar *)data, "delve") == 0)
+		g_object_set(f->world.config, "delves-enabled", TRUE, NULL);
 	f->session = lf_ts_world_new_session(&f->world);
 	options = lf_new_game_options_new_from_config(f->world.config);
 	g_assert_true(lf_new_game_start(f->session, options, &error));
@@ -324,7 +326,8 @@ test_instance(
 	g_autofree gchar *mapped = NULL;
 	g_autofree gchar *outside_key = NULL;
 	g_autofree gchar *here_key = NULL;
-	const gchar *room;
+	g_autofree gchar *room = NULL;
+	const gchar *view_room;
 	LfMacroRunner *runner;
 	LfOnlineFinder *view;
 	LfWorld *world;
@@ -379,7 +382,8 @@ test_instance(
 	/* four bots took the other seats; the player heals or deals damage */
 	g_assert_cmpuint(g_variant_n_children(lf_online_finder_get_members(view)), ==, 5);
 	g_assert_cmpint(lf_online_finder_get_role(view), !=, LF_BOT_ROLE_TANK);
-	g_assert_cmpuint(lf_online_finder_get_instance(view, &room), !=, 0);
+	g_assert_cmpuint(lf_online_finder_get_instance(view, &view_room), !=, 0);
+	room = g_strdup(view_room);
 	g_assert_cmpstr(lf_online_room_key_get_instance(room), ==, "f1");
 
 	/* --- the instance's room stands for its dungeon only --- */
@@ -444,6 +448,84 @@ test_instance(
 	g_assert_true(lf_ui_finder_window_click(f->ui, "Close"));
 }
 
+static void
+test_delve(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSession) planner = NULL;
+	g_autoptr(LfServerSessionSource) source = NULL;
+	g_autoptr(GVariant) plan = NULL;
+	g_autofree gchar *here_key = NULL;
+	g_autofree gchar *mapped = NULL;
+	g_autofree gchar *room = NULL;
+	const gchar *view_room;
+	LfMacroRunner *runner;
+	LfDelves *delves;
+	LfWorld *world;
+	guint tier;
+	guint party;
+
+	(void)data;
+	connect_client(f);
+	runner = lf_macro_runner_get_for_session(f->session);
+	world = lf_session_get_world(f->session);
+	delves = lf_delves_get_for_session(f->session);
+	g_assert_nonnull(delves);
+	g_assert_true(lf_delves_is_enabled(delves));
+
+	/* --- a tier 2 delve here, a healer: bots fill the group --- */
+	g_assert_true(lf_macro_runner_execute(runner, "/finder queue delve here 2 healer", &error));
+	g_assert_no_error(error);
+	run_for(f, 0.2);
+	step(f);
+	g_assert_true(run_until(f, proposed));
+	g_assert_true(lf_macro_runner_execute(runner, "/finder accept", &error));
+	g_assert_true(run_until(f, in_instance));
+	/* a copy: the view's string goes with its next state */
+	lf_online_finder_get_instance(lf_finder_game_get_finder(f->game), &view_room);
+	room = g_strdup(view_room);
+	g_assert_true(lf_finder_parse_delve_tag(lf_online_room_key_get_instance(room), &tier, &party, NULL, NULL));
+	g_assert_cmpuint(tier, ==, 2);
+	g_assert_cmpuint(party, ==, 5);
+
+	/* --- entering: the delve takes the player into the group's layout --- */
+	g_assert_true(lf_macro_runner_execute(runner, "/finder enter", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_delves_in_run(delves));
+	g_assert_cmpint(lf_delves_get_run_tier(delves), ==, 2);
+	g_assert_cmpuint(lf_delves_get_run_party(delves), ==, 5);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+	g_assert_cmpstr(lf_world_get_instance(world), ==, lf_online_room_key_get_instance(room));
+	/* the room the client reports is the group's: the server admits it */
+	here_key = lf_online_room_key_for_world(world);
+	mapped = lf_finder_game_room_key(f->game, here_key);
+	g_assert_cmpstr(mapped, ==, room);
+	g_assert_true(lf_online_client_enter(f->client, mapped, 0.0, 0.0, 0.0, 0.0));
+	run_for(f, 0.3);
+	g_assert_cmpstr(lf_server_get_player_room(f->server, "gwendolyn"), ==, room);
+	/* entering again is no new run */
+	g_assert_true(lf_finder_game_enter(f->game, &error));
+	g_assert_no_error(error);
+
+	/* --- the server side: a session source plans the same delve layout --- */
+	planner = lf_ts_world_new_session(&f->world);
+	source = lf_server_session_source_new(planner);
+	plan = lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), room, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(plan);
+	g_assert_true(lf_server_world_check_plan(plan, NULL));
+	g_assert_cmpstr(lf_world_get_instance(lf_session_get_world(planner)), ==,
+	                lf_online_room_key_get_instance(room));
+
+	/* --- quitting ends the run and leads out --- */
+	g_assert_true(lf_macro_runner_execute(runner, "/finder quit", &error));
+	g_assert_true(run_until(f, idle));
+	g_assert_true(run_until(f, outside));
+	g_assert_false(lf_delves_in_run(delves));
+}
+
 int
 main(
 	int   argc,
@@ -453,5 +535,6 @@ main(
 
 	g_test_add("/online/finder-game/offline", Fx, NULL, fx_setup, test_offline, fx_teardown);
 	g_test_add("/online/finder-game/instance", Fx, NULL, fx_setup, test_instance, fx_teardown);
+	g_test_add("/online/finder-game/delve", Fx, "delve", fx_setup, test_delve, fx_teardown);
 	return g_test_run();
 }

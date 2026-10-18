@@ -87,6 +87,7 @@ enum {
 	PROP_FINDER_OBJECTIVE_PERCENT,
 	PROP_FINDER_REWARD_GOLD,
 	PROP_FINDER_OFFLINE_SECONDS,
+	PROP_FINDER_DUNGEONS,
 	N_PROPS
 };
 
@@ -577,6 +578,11 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Gold each member gets for a completed dungeon (a delve more by tier, a raid twice) (U19.1)",
 		0, 100000, 150, RW_FLAGS);
 
+	/* LfServerConfig:finder-dungeons (U19.1) */
+	properties[PROP_FINDER_DUNGEONS] = g_param_spec_string("finder-dungeons", NULL,
+		"The dungeons the random-dungeon queue picks from, as x,y=Name separated by semicolons (empty: no random queue) (U19.1)",
+		"", RW_FLAGS);
+
 	/* LfServerConfig:finder-offline-seconds (U19.1) */
 	properties[PROP_FINDER_OFFLINE_SECONDS] = g_param_spec_uint("finder-offline-seconds", NULL,
 		"Seconds an instance member who went offline keeps the seat, and a restarted realm keeps the tickets of players not back yet (U19.1)",
@@ -923,6 +929,10 @@ lf_server_config_validate(
 			g_propagate_error(error, g_steal_pointer(&local));
 			return FALSE;
 		}
+		if (lf_server_config_count_finder_dungeons(self) == G_MAXUINT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "finder-dungeons: an entry is not x,y=Name");
+			return FALSE;
+		}
 	}
 	return TRUE;
 }
@@ -1165,3 +1175,56 @@ UINT_GETTER(lf_server_config_get_finder_instance_lifetime, PROP_FINDER_INSTANCE_
 UINT_GETTER(lf_server_config_get_finder_objective_percent, PROP_FINDER_OBJECTIVE_PERCENT)
 UINT_GETTER(lf_server_config_get_finder_reward_gold, PROP_FINDER_REWARD_GOLD)
 UINT_GETTER(lf_server_config_get_finder_offline_seconds, PROP_FINDER_OFFLINE_SECONDS)
+STRING_GETTER(lf_server_config_get_finder_dungeons, PROP_FINDER_DUNGEONS)
+
+/* U19.1: the entries of finder-dungeons (G_MAXUINT: a malformed one) */
+guint
+lf_server_config_count_finder_dungeons(LfServerConfig *self)
+{
+	g_auto(GStrv) parts = NULL;
+	guint count;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), 0);
+
+	count = 0;
+	parts = g_strsplit(lf_server_config_get_finder_dungeons(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		gint x;
+		gint y;
+
+		g_strstrip(parts[i]);
+		if (parts[i][0] == '\0')
+			continue;
+		if (!parse_raid(parts[i], &x, &y, NULL))
+			return G_MAXUINT;
+		count++;
+	}
+	return count;
+}
+
+gboolean
+lf_server_config_get_finder_dungeon(
+	LfServerConfig  *self,
+	guint            index,
+	gint            *out_map_x,
+	gint            *out_map_y,
+	gchar          **out_name
+){
+	g_auto(GStrv) parts = NULL;
+	guint seen;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), FALSE);
+
+	seen = 0;
+	parts = g_strsplit(lf_server_config_get_finder_dungeons(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_strstrip(parts[i]);
+		if (parts[i][0] == '\0')
+			continue;
+		if (seen++ == index)
+			return parse_raid(parts[i], out_map_x, out_map_y, out_name);
+	}
+	return FALSE;
+}

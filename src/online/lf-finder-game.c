@@ -229,6 +229,7 @@ lf_finder_game_enter(
 	LfFinderKind kind;
 	LfLocation *location;
 	LfWorld *world;
+	gboolean ok;
 	guint tier;
 	gint x;
 	gint y;
@@ -248,7 +249,11 @@ lf_finder_game_enter(
 	}
 	activity = lf_online_finder_get_activity(self->finder, &kind, &x, &y, &tier);
 	world = lf_session_get_world(self->session);
-	if (in_dungeon_at(self->session, x, y))
+	/* already there: the classic dungeon of a dungeon or raid, the
+	 * instance's own layout of a delve */
+	if (in_dungeon_at(self->session, x, y) &&
+	    (kind != LF_FINDER_KIND_DELVE ||
+	     g_strcmp0(lf_world_get_instance(world), lf_online_room_key_get_instance(room)) == 0))
 		return TRUE;
 
 	/* the place to come back to */
@@ -278,7 +283,11 @@ lf_finder_game_enter(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, LF_TR("there is no dungeon at %d,%d"), x, y);
 		return FALSE;
 	}
-	return lf_world_enter_dungeon(world, location, FALSE, error);
+	/* our own reference: entering replaces the world's location */
+	location = lf_location_ref(location);
+	ok = lf_world_enter_dungeon(world, location, FALSE, error);
+	lf_location_unref(location);
+	return ok;
 }
 
 /* no longer a member: out of the instance's dungeon, back where the player was */
@@ -292,7 +301,13 @@ leave_instance(LfFinderGame *self)
 
 	self->leave_pending = FALSE;
 	if (self->session != NULL && in_dungeon_at(self->session, self->instance_x, self->instance_y)) {
+		LfDelves *delves;
+
 		world = lf_session_get_world(self->session);
+		/* a group delve ends with its instance */
+		delves = lf_delves_get_for_session(self->session);
+		if (delves != NULL && lf_delves_in_run(delves))
+			lf_delves_leave(delves, NULL);
 		x = self->return_x >= 0 ? self->return_x : self->instance_x;
 		y = self->return_y >= 0 ? self->return_y : self->instance_y;
 		if (!lf_world_teleport_map_pixel(world, x, y, LF_ARRIVAL_ORIGIN, &error))

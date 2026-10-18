@@ -54,6 +54,7 @@ enum {
 	HOOK_SPACE,
 	HOOK_NEW_GAME,
 	HOOK_LOAD,
+	HOOK_FINDER,
 	N_HOOKS
 };
 
@@ -94,6 +95,11 @@ typedef struct {
 	gboolean     keeper_coming;   /* the keeper is being spawned */
 	gdouble      seconds;
 	gint64       kill_xp;         /* companion experience earned by kills */
+	/* M19 (U19.1): a group finder delve: its own instance tag, layout
+	 * seed and size (from the tag), no gates, never saved */
+	gchar       *instance;
+	gboolean     group;
+	guint        size;
 } Run;
 
 struct _LfDelves {
@@ -164,6 +170,7 @@ run_clear(Run *run)
 {
 	g_clear_pointer(&run->name, g_free);
 	g_clear_pointer(&run->space_key, g_free);
+	g_clear_pointer(&run->instance, g_free);
 	g_clear_object(&run->random);
 	memset(run, 0, sizeof(*run));
 }
@@ -291,6 +298,13 @@ post(
 }
 
 /* the player stands in this run's instance */
+/* the run's instance tag: a finder delve's own, else "delve" */
+static const gchar *
+run_instance(LfDelves *self)
+{
+	return self->run.instance != NULL ? self->run.instance : LF_DELVES_INSTANCE;
+}
+
 static gboolean
 in_instance(LfDelves *self)
 {
@@ -298,7 +312,7 @@ in_instance(LfDelves *self)
 
 	world = world_of(self);
 	return self->run.active && world != NULL && lf_world_get_space(world) == LF_SPACE_DUNGEON &&
-	       g_strcmp0(lf_world_get_instance(world), LF_DELVES_INSTANCE) == 0;
+	       g_strcmp0(lf_world_get_instance(world), run_instance(self)) == 0;
 }
 
 static gfloat
@@ -572,6 +586,10 @@ layout_for(
 	gint kind;
 
 	blocks = lf_location_get_dungeon_blocks(location, &n);
+	/* a finder delve: the layout its tag names, the same for every member and the server */
+	if (self->run.active && self->run.group)
+		return lf_delve_layout_build(blocks, n, LF_DELVE_LAYOUT_KIND_SUBSET, self->run.size, self->run.seed,
+		                             out_n, error);
 	kind = LF_DELVE_LAYOUT_KIND_SUBSET;
 	if (self->session != NULL && lf_session_get_config(self->session) != NULL)
 		g_object_get(lf_session_get_config(self->session), "delves-layout", &kind, NULL);
@@ -1262,10 +1280,13 @@ enter_run(
 	/* --- a fresh instance: the earlier run's records go --- */
 	g_free(self->run.space_key);
 	self->run.space_key = g_strdup_printf("dungeon:%d,%d:%s", lf_location_get_summary(location)->map_pixel_x,
-	                                      lf_location_get_summary(location)->map_pixel_y, LF_DELVES_INSTANCE);
+	                                      lf_location_get_summary(location)->map_pixel_y, run_instance(self));
 	forget_space(self, self->run.space_key);
 	g_clear_object(&self->run.random);
 	self->run.random = lf_random_new((guint64)self->run.seed * 31u + (guint64)self->run.tier);
+	/* a finder delve's instance is the group's room: its records are the server's */
+	if (self->run.group)
+		g_debug("delves: the group's delve %s", self->run.space_key);
 	self->run.kills = 0;
 	self->run.keeper = 0;
 	self->run.completed = FALSE;
@@ -1274,7 +1295,7 @@ enter_run(
 	self->companion = 0;
 
 	self->run.entering = TRUE;
-	ok = lf_world_enter_dungeon_layout(world, location, layout, n, LF_DELVES_INSTANCE, TRUE, error);
+	ok = lf_world_enter_dungeon_layout(world, location, layout, n, run_instance(self), TRUE, error);
 	self->run.entering = FALSE;
 	lf_location_unref(location);
 	if (!ok)
@@ -1402,6 +1423,118 @@ end_run(LfDelves *self)
 	self->downed = FALSE;
 	run_clear(&self->run);
 	set_darkness(self, FALSE);
+}
+
+gboolean
+lf_delves_start_group(
+	LfDelves     *self,
+	gint          region,
+	gint          location,
+	gint          tier,
+	guint         party,
+	const gchar  *instance,
+	guint32       seed,
+	guint         size,
+	GError      **error
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autofree gchar *text = NULL;
+	LfLocation *loc;
+
+	g_return_val_if_fail(LF_IS_DELVES(self), FALSE);
+
+	/* the realm chose the tier and the group: no gates and no keys here */
+	if (!lf_delves_is_enabled(self)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "delves are off (delves.enabled)");
+		return FALSE;
+	}
+	if (self->run.active) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "a delve run is under way (%s, tier %d)",
+		            self->run.name != NULL ? self->run.name : "?", self->run.tier);
+		return FALSE;
+	}
+	if (tier < LF_DELVE_MIN_TIER || tier > LF_DELVE_MAX_TIER || party < 1 || party > LF_DELVE_MAX_PARTY ||
+	    instance == NULL || instance[0] == '\0' || size < 1 || size > 4) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "no such group delve (tier %d, %u members)", tier, party);
+		return FALSE;
+	}
+	loc = delve_location(self, region, location, error);
+	if (loc == NULL)
+		return FALSE;
+	run_clear(&self->run);
+	self->run.active = TRUE;
+	self->run.group = TRUE;
+	self->run.instance = g_strdup(instance);
+	self->run.size = size;
+	self->run.region = region;
+	self->run.location = location;
+	self->run.map_id = lf_location_get_summary(loc)->map_id;
+	self->run.name = g_strdup(lf_location_get_name(loc));
+	self->run.tier = tier;
+	self->run.party = party;
+	self->run.affixes = lf_delves_affixes_for_tier(self, tier);
+	self->run.seed = seed;
+	lf_location_unref(loc);
+	if (!enter_run(self, error)) {
+		run_clear(&self->run);
+		set_darkness(self, FALSE);
+		return FALSE;
+	}
+	text = g_strdup_printf(LF_TR("Group delve: %s, tier %d, %u strong."), self->run.name, tier, party);
+	post(self, text);
+	if (self->hooks != NULL) {
+		event = run_event(self, LF_HOOK_DELVE_STARTED);
+		lf_hook_bus_emit(self->hooks, event);
+	}
+	g_signal_emit(self, signals[SIGNAL_STARTED], 0, tier);
+	return TRUE;
+}
+
+/*
+ * finder-enter (M19 U19.1): the group finder takes the player into a
+ * delve instance: the run starts with the instance's tag, the layout its
+ * tag names and the group's size, so the room the client reports is the
+ * group's and its layout is the server's.  Not a delve, or delves off:
+ * the finder enters the classic dungeon.
+ */
+static gboolean
+on_finder_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(GError) error = NULL;
+	LfDelves *self;
+	LfMapsFile *maps;
+	const gchar *tag;
+	guint region;
+	guint location;
+	guint tier;
+	guint party;
+	guint32 seed;
+	guint size;
+	gint x;
+	gint y;
+
+	self = LF_DELVES(user_data);
+	tag = lf_hook_event_get_string(event, "instance");
+	if (g_strcmp0(lf_hook_event_get_string(event, "kind"), "delve") != 0 || !lf_delves_is_enabled(self) ||
+	    !lf_finder_parse_delve_tag(tag, &tier, &party, &seed, &size))
+		return FALSE;
+	x = (gint)lf_hook_event_get_int(event, "map-x", -1);
+	y = (gint)lf_hook_event_get_int(event, "map-y", -1);
+	maps = world_of(self) != NULL ? lf_world_get_maps(world_of(self)) : NULL;
+	if (maps == NULL || !lf_maps_file_find_location_at_map_pixel(maps, x, y, &region, &location, &error)) {
+		g_message("delves: no group delve at %d,%d: %s", x, y, error != NULL ? error->message : "no world");
+		return FALSE;
+	}
+	if (self->run.active)
+		lf_delves_leave(self, NULL);
+	if (!lf_world_teleport_map_pixel(world_of(self), x, y, LF_ARRIVAL_ORIGIN, &error) ||
+	    !lf_delves_start_group(self, (gint)region, (gint)location, (gint)tier, party, tag, seed, size, &error)) {
+		g_message("delves: the group delve %s: %s", tag, error->message);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 gboolean
@@ -2022,7 +2155,8 @@ lf_delves_save_state(LfDelves *self)
 			g_variant_builder_add(&talents, "{si}", lf_delve_talent_get_id(i), (gint32)self->ranks[i]);
 	g_variant_builder_add(&builder, "{sv}", "talents", g_variant_builder_end(&talents));
 
-	if (self->run.active) {
+	/* a finder delve is the realm's: a save never restarts it alone */
+	if (self->run.active && !self->run.group) {
 		g_autofree gchar *affixes = NULL;
 		GVariantBuilder run;
 
@@ -2280,6 +2414,9 @@ lf_delves_attach(LfSession *session)
 			on_new_game, self, NULL, 0);
 		self->hook_ids[HOOK_LOAD] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, owner,
 			on_load, self, NULL, 0);
+		/* M19 (U19.1): the group finder's delves */
+		self->hook_ids[HOOK_FINDER] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_FINDER_ENTER, owner,
+			on_finder_enter, self, NULL, 0);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

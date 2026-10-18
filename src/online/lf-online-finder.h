@@ -82,13 +82,17 @@ G_BEGIN_DECLS
  * @LF_FINDER_KIND_DELVE: an M12 delve of a tier, up to five (nick
  *   "delve")
  * @LF_FINDER_KIND_RAID: a dungeon run by a raid group (nick "raid")
+ * @LF_FINDER_KIND_RANDOM: a dungeon of five the realm picks from
+ *   finder-dungeons once the group is found (nick "random"; the map
+ *   pixel of a queue is ignored)
  *
  * What a queue is for.
  */
 typedef enum {
 	LF_FINDER_KIND_DUNGEON,
 	LF_FINDER_KIND_DELVE,
-	LF_FINDER_KIND_RAID
+	LF_FINDER_KIND_RAID,
+	LF_FINDER_KIND_RANDOM
 } LfFinderKind;
 
 GType lf_finder_kind_get_type(void) G_GNUC_CONST;
@@ -276,6 +280,58 @@ lf_finder_roles_from_string(
  */
 gchar *
 lf_finder_roles_to_string(guint mask);
+
+/**
+ * lf_finder_delve_tag:
+ * @instance: the instance's id
+ * @tier: the delve tier
+ * @party: the group's size (1 .. 5)
+ * @seed: the layout seed
+ * @size: the layout size (lf_delve_layout_build())
+ *
+ * The instance tag of a finder delve, "f<id>-t<tier>-p<party>-s<seed>-n<size>":
+ * the client builds the same delve layout from it, the server plans and
+ * scales the room by it.
+ *
+ * Returns: (transfer full): the tag
+ */
+gchar *
+lf_finder_delve_tag(
+	guint64 instance,
+	guint   tier,
+	guint   party,
+	guint32 seed,
+	guint   size
+);
+
+/**
+ * lf_finder_parse_delve_tag:
+ * @tag: (nullable): an instance tag
+ * @out_tier: (out) (optional): the delve tier
+ * @out_party: (out) (optional): the group's size
+ * @out_seed: (out) (optional): the layout seed
+ * @out_size: (out) (optional): the layout size
+ *
+ * Returns: whether @tag is a finder delve's tag with values in range
+ */
+gboolean
+lf_finder_parse_delve_tag(
+	const gchar *tag,
+	guint       *out_tier,
+	guint       *out_party,
+	guint32     *out_seed,
+	guint       *out_size
+);
+
+/**
+ * lf_finder_tag_is_finder:
+ * @tag: (nullable): an instance tag
+ *
+ * Returns: whether @tag is the group finder's ("f" and digits, then
+ *   anything after a '-')
+ */
+gboolean
+lf_finder_tag_is_finder(const gchar *tag);
 
 /**
  * lf_finder_validate_payload:

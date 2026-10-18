@@ -1641,7 +1641,7 @@ The player's online party or raid group, as the server last described it, and th
 
 ** lf.finder (=src/scripting/lf-script-api-finder.c=, M19 U19.1; [[file:../online/finder.org][online/finder.org]])
 
-The group finder of the player's realm: what the server last said of the player's queue, proposal and instance, and the same requests as =/finder= and the finder window.  Without the =online= feature, or offline, reads answer "nothing" ("", 0, =false=) and requests =false=; the server's answers arrive as a new state (and message lines).  Kinds are =dungeon=, =delve=, =raid=; roles are =tank=, =healer=, =damage= (=dps= and =any= are understood).
+The group finder of the player's realm: what the server last said of the player's queue, proposal and instance, and the same requests as =/finder= and the finder window.  Without the =online= feature, or offline, reads answer "nothing" ("", 0, =false=) and requests =false=; the server's answers arrive as a new state (and message lines).  Kinds are =dungeon=, =delve=, =raid=, =random= (the realm picks the dungeon; the place is ignored); roles are =tank=, =healer=, =damage= (=dps= and =any= are understood).
 
 | Function | Returns | Notes |
 |----------+---------+-------|

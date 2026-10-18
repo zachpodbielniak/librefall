@@ -340,6 +340,8 @@ mode_of(
 		return g_strdup_printf("delve-%d-%d-t%u", x, y, tier);
 	case LF_FINDER_KIND_RAID:
 		return g_strdup_printf("raid-%d-%d", x, y);
+	case LF_FINDER_KIND_RANDOM:
+		return g_strdup("random");
 	case LF_FINDER_KIND_DUNGEON:
 	default:
 		return g_strdup_printf("dungeon-%d-%d", x, y);
@@ -371,6 +373,8 @@ activity_get(
 	activity->tier = tier;
 	if (name != NULL && name[0] != '\0')
 		activity->name = g_strdup(name);
+	else if (kind == LF_FINDER_KIND_RANDOM)
+		activity->name = g_strdup("Random dungeon");
 	else if (kind == LF_FINDER_KIND_DELVE)
 		activity->name = g_strdup_printf("Delve %d,%d tier %u", x, y, tier);
 	else
@@ -700,7 +704,16 @@ lf_server_finder_queue(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "only a player online queues");
 		return FALSE;
 	}
-	if ((guint)kind > LF_FINDER_KIND_RAID || map_x < 0 || map_x >= LF_WORLD_MAP_WIDTH || map_y < 0 ||
+	/* a random dungeon is the realm's pick: the place asked is no place */
+	if (kind == LF_FINDER_KIND_RANDOM) {
+		if (lf_server_config_count_finder_dungeons(config(self)) == 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "this realm offers no random dungeons");
+			return FALSE;
+		}
+		map_x = map_y = 0;
+		name = NULL;
+	}
+	if ((guint)kind > LF_FINDER_KIND_RANDOM || map_x < 0 || map_x >= LF_WORLD_MAP_WIDTH || map_y < 0 ||
 	    map_y >= LF_WORLD_MAP_HEIGHT ||
 	    (kind == LF_FINDER_KIND_DELVE ? tier < 1 || tier > LF_FINDER_DELVE_TIERS : tier != 0) ||
 	    roles == 0 || roles > LF_FINDER_ROLES_ALL) {
@@ -1187,7 +1200,8 @@ static Instance *
 instance_new(
 	LfServerFinder *self,
 	guint64         id,
-	Activity       *activity
+	Activity       *activity,
+	const gchar    *tag
 ){
 	Instance *inst;
 	guint64 *key;
@@ -1195,7 +1209,8 @@ instance_new(
 	inst = g_new0(Instance, 1);
 	inst->id = id;
 	inst->activity = activity;
-	inst->tag = g_strdup_printf("f%" G_GUINT64_FORMAT, id);
+	/* a delve's tag carries its tier, size, seed and layout (lf_finder_delve_tag()) */
+	inst->tag = tag != NULL ? g_strdup(tag) : g_strdup_printf("f%" G_GUINT64_FORMAT, id);
 	inst->room = g_strdup_printf("dungeon:%d,%d:%s", activity->x, activity->y, inst->tag);
 	inst->role = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	inst->display = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
@@ -1220,28 +1235,43 @@ form(
 	g_autofree gchar *leader_owned = NULL;
 	const gchar *leader;
 	Instance *inst;
+	Activity *activity;
 	guint slots[3];
 	guint seats;
 	guint64 id;
 	guint i;
 
+	/* a random dungeon: the realm picks one of finder-dungeons now */
+	activity = proposal->activity;
+	if (activity->kind == LF_FINDER_KIND_RANDOM) {
+		g_autofree gchar *picked = NULL;
+		guint count;
+		gint px;
+		gint py;
+
+		count = lf_server_config_count_finder_dungeons(config(self));
+		if (count > 0 && lf_server_config_get_finder_dungeon(config(self),
+		                                                     (guint)g_random_int_range(0, (gint32)count), &px, &py,
+		                                                     &picked))
+			activity = activity_get(self, LF_FINDER_KIND_DUNGEON, px, py, 0, picked);
+	}
 	humans = g_ptr_array_new_with_free_func(g_free);
 	for (i = 0; i < proposal->order->len; i++)
 		g_ptr_array_add(humans, g_strdup((const gchar *)g_ptr_array_index(proposal->order, i)));
 
 	/* --- the instance first: when none is free, everybody waits in the queue --- */
-	seats = slots_of(self, proposal->activity->kind, slots);
+	seats = slots_of(self, activity->kind, slots);
 	builder = g_strv_builder_new();
 	for (i = 0; i < humans->len; i++)
 		g_strv_builder_add(builder, (const gchar *)g_ptr_array_index(humans, i));
 	members = g_strv_builder_end(builder);
 	g_strv_builder_unref(builder);
-	id = lrg_mmo_instances_create(self->table, proposal->activity->mode, seats,
+	id = lrg_mmo_instances_create(self->table, activity->mode, seats,
 	                              (const gchar * const *)members, now_us(self), &error);
 	if (id == 0) {
 		g_autoptr(GHashTable) nobody = NULL;
 
-		g_message("online server: no instance for %s: %s", proposal->activity->mode, error->message);
+		g_message("online server: no instance for %s: %s", activity->mode, error->message);
 		for (i = 0; i < humans->len; i++)
 			refuse(self, (const gchar *)g_ptr_array_index(humans, i),
 			       "every instance is in use: you stay in the queue");
@@ -1249,7 +1279,20 @@ form(
 		proposal_fail(self, proposal, nobody, "busy");
 		return;
 	}
-	inst = instance_new(self, id, proposal->activity);
+	/* a delve: its layout and its foes' scaling travel in the tag */
+	if (activity->kind == LF_FINDER_KIND_DELVE) {
+		g_autofree gchar *tag = NULL;
+		guint party;
+		guint32 seed;
+
+		party = lf_server_config_get_bots_enabled(config(self)) ? seats : MIN(humans->len, seats);
+		seed = (guint32)(g_str_hash(activity->mode) ^ (guint32)(id * 2654435761u));
+		tag = lf_finder_delve_tag(id, activity->tier, CLAMP(party, 1u, (guint)LF_FINDER_GROUP_SIZE),
+		                          seed, party >= 4 ? 3u : 2u);
+		inst = instance_new(self, id, activity, tag);
+	} else {
+		inst = instance_new(self, id, activity, NULL);
+	}
 	for (i = 0; i < humans->len; i++) {
 		const gchar *member;
 
@@ -1277,7 +1320,7 @@ form(
 	/* the group's own fill-ins leave: the finder seats its bots */
 	for (i = 0; i < humans->len; i++)
 		lf_server_bots_dismiss(lf_server_get_bots(self->server), (const gchar *)g_ptr_array_index(humans, i));
-	gather_group(self, leader, humans, proposal->activity->kind == LF_FINDER_KIND_RAID);
+	gather_group(self, leader, humans, activity->kind == LF_FINDER_KIND_RAID);
 
 	/* --- the room: run from the dungeon's plan; the quest is a share of its foes --- */
 	if (lf_server_open_room(self->server, inst->room, &error) == NULL)
@@ -1413,7 +1456,8 @@ complete(
 	inst->completed = TRUE;
 	switch (inst->activity->kind) {
 	case LF_FINDER_KIND_DELVE:
-		factor = 1.0 + 0.25 * (gdouble)inst->activity->tier;
+		/* the delve tier table's gold (M12), below */
+		factor = 1.0;
 		break;
 	case LF_FINDER_KIND_RAID:
 		factor = 2.0;
@@ -1424,6 +1468,12 @@ complete(
 		break;
 	}
 	gold = (guint)floor((gdouble)lf_server_config_get_finder_reward_gold(config(self)) * factor);
+	if (inst->activity->kind == LF_FINDER_KIND_DELVE) {
+		LfDelveTier row;
+
+		lf_delve_tier_get((gint)inst->activity->tier, &row);
+		gold = (guint)MAX(row.gold, 0);
+	}
 	world = lf_server_get_world(self->server);
 	list = members_of(inst);
 	for (i = 0; i < list->len; i++) {
@@ -1435,9 +1485,17 @@ complete(
 			continue;
 		g_hash_table_replace(self->completions, g_strdup(member),
 		                     GUINT_TO_POINTER(lf_server_finder_get_completions(self, member) + 1));
-		if (!is_online(self, member))
-			continue;
 		reason = g_strdup_printf("the group finder: %s", inst->activity->name);
+		if (!is_online(self, member) || g_hash_table_contains(inst->offline, member)) {
+			g_autoptr(GError) error = NULL;
+			g_autofree gchar *text = NULL;
+
+			/* away at the end: the reward waits in the realm's mail */
+			text = g_strdup_printf("Your share for %s while you were away.", inst->activity->name);
+			if (gold > 0 && !lf_server_world_send_realm_mail(world, member, "The group finder", text, gold, &error))
+				g_message("online server: finder reward for %s: %s", member, error->message);
+			continue;
+		}
 		if (gold > 0)
 			lf_server_world_give_gold(world, member, gold, reason);
 		lf_server_world_add_renown(world, member, COMPLETION_RENOWN, reason);
@@ -1498,7 +1556,7 @@ lf_server_finder_admit(
 	inst = (Instance *)g_hash_table_lookup(self->by_room, key);
 	if (inst == NULL) {
 		/* a finder tag is "f" and digits: such an instance has closed */
-		if (tag[0] == 'f' && tag[1] != '\0' && strspn(tag + 1, "0123456789") == strlen(tag + 1)) {
+		if (lf_finder_tag_is_finder(tag)) {
 			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "that instance has closed");
 			return FALSE;
 		}
@@ -2365,7 +2423,7 @@ load(
 			g_autofree gchar *expected = NULL;
 			Activity *activity;
 
-			if (kind > LF_FINDER_KIND_RAID) {
+			if (kind > LF_FINDER_KIND_RANDOM) {
 				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "finder record: bad activity %s", mode);
 				return FALSE;
 			}
@@ -2408,7 +2466,7 @@ load(
 				            "finder record: instance %" G_GUINT64_FORMAT " of an unknown activity", id);
 				return FALSE;
 			}
-			inst = instance_new(self, id, activity);
+			inst = instance_new(self, id, activity, NULL);
 			g_variant_iter_init(&member_iter, members);
 			while (g_variant_iter_next(&member_iter, "&s", &member)) {
 				gint64 *since;
@@ -2441,6 +2499,17 @@ load(
 			guint32 role;
 
 			inst = (Instance *)g_hash_table_lookup(self->instances, &id);
+			/* a delve's stored tag carries its layout: the room is keyed by it */
+			if (inst != NULL && g_strcmp0(inst->tag, tag) != 0 && lf_finder_tag_is_finder(tag) &&
+			    g_str_has_prefix(tag, inst->tag) && tag[strlen(inst->tag)] == '-' &&
+			    lf_online_instance_tag_is_valid(tag)) {
+				g_hash_table_remove(self->by_room, inst->room);
+				g_free(inst->tag);
+				g_free(inst->room);
+				inst->tag = g_strdup(tag);
+				inst->room = g_strdup_printf("dungeon:%d,%d:%s", inst->activity->x, inst->activity->y, tag);
+				g_hash_table_replace(self->by_room, inst->room, inst);
+			}
 			if (inst != NULL && g_strcmp0(inst->tag, tag) == 0) {
 				inst->objective = objective;
 				inst->progress = progress;
