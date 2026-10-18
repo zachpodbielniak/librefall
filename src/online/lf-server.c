@@ -905,6 +905,9 @@ on_message(
 			              "too many messages: slow down");
 		return;
 	}
+	/* strikes fade with good behaviour: a burst now and then is no flood */
+	if (peer->strikes > 0)
+		peer->strikes--;
 
 	switch ((LfOnlineOpcode)opcode) {
 	case LF_ONLINE_OPCODE_ENTER:

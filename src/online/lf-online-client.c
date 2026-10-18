@@ -38,6 +38,8 @@ G_DEFINE_ENUM_TYPE(LfOnlineState, lf_online_state,
 struct _LfOnlineClient {
 	GObject           parent_instance;
 	LrgNetClient     *net;
+	LrgNetClient     *stale_net;     /* closed while its poll ran: released after it */
+	guint             polling;
 	GTlsDatabase     *trust;
 	gboolean          plaintext;
 	gchar            *version;
@@ -121,12 +123,31 @@ set_state(
 }
 
 static void
+release_net(LrgNetClient *net)
+{
+	lrg_net_client_disconnect(net);
+	g_object_unref(net);
+}
+
+/*
+ * close_connection:
+ * A handler of the connection's own signals (a refusal, a broken
+ * frame) closes it while lrg_net_client_poll() runs on it: the client
+ * is then only detached here and released when the poll returns
+ * (poll_net()).
+ */
+static void
 close_connection(LfOnlineClient *self)
 {
 	if (self->net != NULL) {
 		g_signal_handlers_disconnect_by_data(self->net, self);
-		lrg_net_client_disconnect(self->net);
-		g_clear_object(&self->net);
+		if (self->polling > 0) {
+			if (self->stale_net != NULL)
+				release_net(self->stale_net);
+			self->stale_net = g_steal_pointer(&self->net);
+		} else {
+			release_net(g_steal_pointer(&self->net));
+		}
 	}
 	g_clear_object(&self->replica);
 	g_hash_table_remove_all(self->known);
@@ -149,6 +170,23 @@ fail(
 	self->refusal = refusal;
 	close_connection(self);
 	set_state(self, state);
+}
+
+/* polls the connection, then releases one its handlers closed */
+static void
+poll_net(LfOnlineClient *self)
+{
+	LrgNetClient *net;
+
+	if (self->net == NULL)
+		return;
+	net = (LrgNetClient *)g_object_ref(self->net);
+	self->polling++;
+	lrg_net_client_poll(net);
+	self->polling--;
+	g_object_unref(net);
+	if (self->polling == 0 && self->stale_net != NULL)
+		release_net(g_steal_pointer(&self->stale_net));
 }
 
 static gboolean
@@ -484,7 +522,7 @@ connect_done(
 	                                    self->display_request != NULL ? self->display_request : "",
 	                                    self->profile != NULL ? self->profile : ""));
 	wipe(&self->secret);
-	lrg_net_client_poll(self->net);
+	poll_net(self);
 }
 
 gboolean
@@ -561,7 +599,7 @@ lf_online_client_disconnect(LfOnlineClient *self)
 		lf_online_client_send(self, LF_ONLINE_OPCODE_BYE, g_variant_new("()"));
 		/* a few polls so the goodbye leaves before the socket closes */
 		for (i = 0; i < 4; i++)
-			lrg_net_client_poll(self->net);
+			poll_net(self);
 	}
 	self->attempt++;
 	close_connection(self);
@@ -690,7 +728,7 @@ lf_online_client_iterate(LfOnlineClient *self)
 	if (self->net == NULL)
 		return;
 	g_object_ref(self);
-	lrg_net_client_poll(self->net);
+	poll_net(self);
 	if (self->net != NULL && !lrg_net_client_is_connected(self->net))
 		on_disconnected(self->net, "the connection closed", self);
 
@@ -701,7 +739,7 @@ lf_online_client_iterate(LfOnlineClient *self)
 			self->last_ping_us = now;
 			lf_online_client_send(self, LF_ONLINE_OPCODE_PING, g_variant_new("(x)", now));
 		}
-		lrg_net_client_poll(self->net);
+		poll_net(self);
 	}
 	g_object_unref(self);
 }
@@ -978,6 +1016,8 @@ lf_online_client_dispose(GObject *object)
 	self = LF_ONLINE_CLIENT(object);
 	self->attempt++;
 	close_connection(self);
+	if (self->stale_net != NULL)
+		release_net(g_steal_pointer(&self->stale_net));
 	g_clear_object(&self->trust);
 	G_OBJECT_CLASS(lf_online_client_parent_class)->dispose(object);
 }
