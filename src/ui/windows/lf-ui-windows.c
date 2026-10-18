@@ -831,6 +831,11 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M16 (U16.1) */
 	case LF_UI_WINDOW_KIND_ONLINE:
 		return LF_UI_ONLINE_WINDOW_NAME;
+	/* M16 (U16.2) */
+	case LF_UI_WINDOW_KIND_CHAT:
+		return LF_UI_CHAT_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_ROSTER:
+		return LF_UI_ROSTER_WINDOW_NAME;
 	default:
 		return NULL;
 	}

@@ -217,6 +217,12 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_PEER_BODY_DRAW: another player's body is about to be drawn
+ *   as a billboard; a handler returning %TRUE draws it itself (a
+ *   Morrowind body; consumable; M16 U16.2)
+ * @LF_HOOK_CHAT_RECEIVED: a chat line, emote or roll reached the chat
+ *   log; a handler returning %TRUE hides it from the chat window and the
+ *   HUD (consumable; M16 U16.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +397,9 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M16 (U16.2): presence */
+	LF_HOOK_PEER_BODY_DRAW,
+	LF_HOOK_CHAT_RECEIVED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1858,6 +1867,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
+ * @LF_UI_WINDOW_KIND_CHAT: the chat window: the log by channel tabs, typing
+ *   (M16, U16.2)
+ * @LF_UI_WINDOW_KIND_ROSTER: the roster window: who is online, friends,
+ *   ignores (M16, U16.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1916,7 +1929,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_ONLINE
+	LF_UI_WINDOW_KIND_ONLINE,
+	LF_UI_WINDOW_KIND_CHAT,
+	LF_UI_WINDOW_KIND_ROSTER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

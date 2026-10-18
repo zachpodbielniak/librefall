@@ -1,8 +1,135 @@
 Key,Value
 The %s window is not available.,The %s window is not available.
 Options,Options
+/%s - online chat (docs/manual/chat.org),/%s - online chat (docs/manual/chat.org)
 "%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
 "%s: %s, %u near","%s: %s, %u near"
+"[Admin] ","[Admin] "
+"[Mod] ","[Mod] "
+%s says: %s,%s says: %s
+%s yells: %s,%s yells: %s
+To %s: %s,To %s: %s
+%s whispers: %s,%s whispers: %s
+[Party] %s: %s,[Party] %s: %s
+[Realm] %s: %s,[Realm] %s: %s
+[Trade] %s: %s,[Trade] %s: %s
+You are not online.,You are not online.
+The server cannot be reached.,The server cannot be reached.
+"Say something (one line, at most 512 bytes).","Say something (one line, at most 512 bytes)."
+Whisper to whom?,Whisper to whom?
+Which channel?,Which channel?
+You cannot speak there.,You cannot speak there.
+%s is not a name.,%s is not a name.
+%u online: %s,%u online: %s
+/w NAME TEXT,/w NAME TEXT
+Nobody has whispered to you yet.,Nobody has whispered to you yet.
+/c CHANNEL TEXT,/c CHANNEL TEXT
+Name a player or a channel.,Name a player or a channel.
+/report NAME REASON,/report NAME REASON
+"/roll, /roll N or /roll N-M (at most 1000000)","/roll, /roll N or /roll N-M (at most 1000000)"
+/mute NAME MINUTES [REASON],/mute NAME MINUTES [REASON]
+Name a player.,Name a player.
+%s wants to be your friend (/accept %s).,%s wants to be your friend (/accept %s).
+%s is now your friend.,%s is now your friend.
+%s is no longer on your friend list.,%s is no longer on your friend list.
+%s is online.,%s is online.
+%s went offline.,%s went offline.
+You joined %s.,You joined %s.
+You left %s.,You left %s.
+%s rolls %u (%u-%u).,%s rolls %u (%u-%u).
+%s waves.,%s waves.
+%s waves at %s.,%s waves at %s.
+%s bows.,%s bows.
+%s bows to %s.,%s bows to %s.
+%s dances.,%s dances.
+%s dances with %s.,%s dances with %s.
+%s cheers.,%s cheers.
+%s cheers for %s.,%s cheers for %s.
+%s laughs.,%s laughs.
+%s laughs at %s.,%s laughs at %s.
+%s points ahead.,%s points ahead.
+%s points at %s.,%s points at %s.
+%s salutes.,%s salutes.
+%s salutes %s.,%s salutes %s.
+%s kneels.,%s kneels.
+%s kneels before %s.,%s kneels before %s.
+%s sits down.,%s sits down.
+%s sits down by %s.,%s sits down by %s.
+%s weeps.,%s weeps.
+%s weeps on %s's shoulder.,%s weeps on %s's shoulder.
+%s shrugs.,%s shrugs.
+%s shrugs at %s.,%s shrugs at %s.
+%s claps.,%s claps.
+%s applauds %s.,%s applauds %s.
+%s gives thanks.,%s gives thanks.
+%s thanks %s.,%s thanks %s.
+%s flexes.,%s flexes.
+%s flexes at %s.,%s flexes at %s.
+%s does nothing.,%s does nothing.
+No player called %s is online.,No player called %s is online.
+Several players are called %s.,Several players are called %s.
+Guests cannot keep a friend list.,Guests cannot keep a friend list.
+You are your own friend already.,You are your own friend already.
+You ignore %s.,You ignore %s.
+%s is your friend already.,%s is your friend already.
+Your friend list is full.,Your friend list is full.
+Friend request sent to %s.,Friend request sent to %s.
+The request could not be kept; try again later.,The request could not be kept; try again later.
+%s did not ask to be your friend.,%s did not ask to be your friend.
+The friendship could not be kept; try again later.,The friendship could not be kept; try again later.
+%s is not on your friend list.,%s is not on your friend list.
+You do not ignore %s.,You do not ignore %s.
+You no longer ignore %s.,You no longer ignore %s.
+Your ignore list is full.,Your ignore list is full.
+You cannot ignore yourself.,You cannot ignore yourself.
+"Channel names are 1 to 24 letters, digits, - or _.","Channel names are 1 to 24 letters, digits, - or _."
+You are in %s already.,You are in %s already.
+You are in too many channels; leave one first.,You are in too many channels; leave one first.
+You are not in %s.,You are not in %s.
+You are muted until %s: %s,You are muted until %s: %s
+You are muted until %s.,You are muted until %s.
+You may speak again.,You may speak again.
+flooding the chat,flooding the chat
+You are speaking too fast.,You are speaking too fast.
+Too many requests: wait a moment.,Too many requests: wait a moment.
+You are muted for %d more minutes.,You are muted for %d more minutes.
+You are not anywhere yet.,You are not anywhere yet.
+You are not in a party.,You are not in a party.
+Join the %s channel first (/join %s).,Join the %s channel first (/join %s).
+You whisper to yourself.,You whisper to yourself.
+That line is too long.,That line is too long.
+Name a channel.,Name a channel.
+%s is not here.,%s is not here.
+You cannot report yourself.,You cannot report yourself.
+Say why you report the player.,Say why you report the player.
+The report could not be kept; try again later.,The report could not be kept; try again later.
+Report #%u about %s filed. Thank you.,Report #%u about %s filed. Thank you.
+Report #%u: %s about %s: %s,Report #%u: %s about %s: %s
+No such player.,No such player.
+No open reports.,No open reports.
+Only an administrator may do that.,Only an administrator may do that.
+Only the staff may do that.,Only the staff may do that.
+Say what to announce.,Say what to announce.
+Announcement: %s,Announcement: %s
+Announced to %u players.,Announced to %u players.
+Name a report number.,Name a report number.
+Report #%u closed.,Report #%u closed.
+Unban takes an account id.,Unban takes an account id.
+%s may log in again.,%s may log in again.
+You cannot do that to yourself.,You cannot do that to yourself.
+You cannot do that to staff of your rank or higher.,You cannot do that to staff of your rank or higher.
+Removed by the staff: %s,Removed by the staff: %s
+Removed by the staff.,Removed by the staff.
+%s was removed.,%s was removed.
+%s is muted for %u minutes.,%s is muted for %u minutes.
+%s may speak again.,%s may speak again.
+Banned: %s,Banned: %s
+Banned.,Banned.
+"%s is a guest: removed, not banned.","%s is a guest: removed, not banned."
+%s is banned.,%s is banned.
+"Roles are player, moderator and admin.","Roles are player, moderator and admin."
+Guests have no role.,Guests have no role.
+%s is now %s.,%s is now %s.
 Detect-Enemy,Detect-Enemy
 Detect-Magic,Detect-Magic
 Detect-Treasure,Detect-Treasure
@@ -324,6 +451,22 @@ Settings: %s (%u/%u),Settings: %s (%u/%u)
 Every setting is back to its default.,Every setting is back to its default.
 Previous,Previous
 Next,Next
+Local,Local
+Whisper,Whisper
+Party,Party
+Realm,Realm
+Trade,Trade
+Chans,Chans
+Yell,Yell
+Say,Say
+Lines go to: %s,Lines go to: %s
+Unknown command.,Unknown command.
+%s (or /command),%s (or /command)
+Chat,Chat
+Channel,Channel
+Type,Type
+Older,Older
+Newer,Newer
 Online play is off (features: online).,Online play is off (features: online).
 Connecting to %s...,Connecting to %s...
 Logging in...,Logging in...
@@ -361,6 +504,33 @@ Log in,Log in
 Register,Register
 Guest,Guest
 Disconnect,Disconnect
+here,here
+travelling,travelling
+"a dungeon at %d,%d","a dungeon at %d,%d"
+indoors,indoors
+"outside at %d,%d","outside at %d,%d"
+" (admin)"," (admin)"
+" (moderator)"," (moderator)"
+" (guest)"," (guest)"
+asked,asked
+asks to be your friend,asks to be your friend
+ignored,ignored
+"online, %s","online, %s"
+offline,offline
+%u shown (filter: %s),%u shown (filter: %s)
+%u shown,%u shown
+Players,Players
+[Players],[Players]
+[Friends],[Friends]
+Friends,Friends
+Show names with (empty: all),Show names with (empty: all)
+Whisper to %s,Whisper to %s
+Why do you report %s?,Why do you report %s?
+Players online,Players online
+Filter,Filter
+Friend,Friend
+Ignore,Ignore
+Report,Report
 Finished Quests,Finished Quests
 Notebook,Notebook
 Messages,Messages

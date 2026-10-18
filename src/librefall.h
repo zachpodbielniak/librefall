@@ -543,6 +543,13 @@
 #include "online/lf-online-client.h"
 #include "ui/windows/online/lf-ui-online-window.h"
 
+/* M16 (U16.2): presence: chat, roster, friends, moderation, peers */
+#include "online/lf-online-social.h"
+#include "online/lf-server-social.h"
+#include "online/lf-online-presence.h"
+#include "ui/windows/online/lf-ui-chat-window.h"
+#include "ui/windows/online/lf-ui-roster-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

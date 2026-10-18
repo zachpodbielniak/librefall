@@ -105,6 +105,41 @@ G_BEGIN_DECLS
  *   client time echoed, server Unix time in microseconds (nick "pong")
  * @LF_ONLINE_OPCODE_NOTICE: server: a notice, "(us)": #LfOnlineNoticeKind,
  *   text (nick "notice")
+ * @LF_ONLINE_OPCODE_APPEARANCE: client (U16.2): how the player's body
+ *   looks, "(yyy)": #LfRace, #LfMobileGender, outfit 0 .. 3 (nick
+ *   "appearance")
+ * @LF_ONLINE_OPCODE_CHAT: client (U16.2): a chat line, "(yss)":
+ *   #LfOnlineChatChannel, target (whisper: a display name; custom: the
+ *   channel), text (nick "chat")
+ * @LF_ONLINE_OPCODE_EMOTE: client (U16.2): an emote, "(ys)":
+ *   #LfOnlineEmote, target display name or "" (nick "emote")
+ * @LF_ONLINE_OPCODE_ROLL: client (U16.2): roll dice, "(uu)": the lowest
+ *   and the highest result (nick "roll")
+ * @LF_ONLINE_OPCODE_SOCIAL: client (U16.2): friends, ignores, channels,
+ *   reports and the roster, "(yss)": #LfOnlineSocialAction, target,
+ *   text (nick "social")
+ * @LF_ONLINE_OPCODE_MODERATE: client (U16.2): a staff command, "(ysus)":
+ *   #LfOnlineModAction, target, minutes, text (nick "moderate")
+ * @LF_ONLINE_OPCODE_CHAT_LINE: server (U16.2): a chat line delivered,
+ *   "(ysssxt)": #LfOnlineChatChannel, sender display name, target (the
+ *   whisper's other side, the channel), text, Unix time, the sender's
+ *   entity id or 0 (nick "chat-line")
+ * @LF_ONLINE_OPCODE_EMOTE_SHOWN: server (U16.2): an emote seen,
+ *   "(tsys)": entity id, actor display name, #LfOnlineEmote, target
+ *   display name (nick "emote-shown")
+ * @LF_ONLINE_OPCODE_ROLL_RESULT: server (U16.2): a roll, "(tsuuu)":
+ *   entity id, display name, lowest, highest, result (nick "roll-result")
+ * @LF_ONLINE_OPCODE_ROSTER: server (U16.2): who is online,
+ *   "(a(ssstyy))": entries of display name, room key, guild tag, entity
+ *   id, #LfOnlineRole, #LfOnlineRosterFlags (nick "roster")
+ * @LF_ONLINE_OPCODE_PRESENCE: server (U16.2): one roster change,
+ *   "(y(ssstyy))": #LfOnlinePresenceKind and the entry (nick "presence")
+ * @LF_ONLINE_OPCODE_FRIENDS: server (U16.2): the friend and ignore list,
+ *   "(a(sysb))": display name, #LfOnlineFriendState, room key ("" when
+ *   unknown), online (nick "friends")
+ * @LF_ONLINE_OPCODE_SOCIAL_EVENT: server (U16.2): a social event,
+ *   "(yss)": #LfOnlineSocialEvent, display name, text (nick
+ *   "social-event")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -117,11 +152,26 @@ typedef enum {
 	LF_ONLINE_OPCODE_ACK = 4,
 	LF_ONLINE_OPCODE_PING = 5,
 	LF_ONLINE_OPCODE_BYE = 6,
+	/* U16.2: presence */
+	LF_ONLINE_OPCODE_APPEARANCE = 7,
+	LF_ONLINE_OPCODE_CHAT = 8,
+	LF_ONLINE_OPCODE_EMOTE = 9,
+	LF_ONLINE_OPCODE_ROLL = 10,
+	LF_ONLINE_OPCODE_SOCIAL = 11,
+	LF_ONLINE_OPCODE_MODERATE = 12,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
 	LF_ONLINE_OPCODE_PONG = 67,
-	LF_ONLINE_OPCODE_NOTICE = 68
+	LF_ONLINE_OPCODE_NOTICE = 68,
+	/* U16.2: presence */
+	LF_ONLINE_OPCODE_CHAT_LINE = 69,
+	LF_ONLINE_OPCODE_EMOTE_SHOWN = 70,
+	LF_ONLINE_OPCODE_ROLL_RESULT = 71,
+	LF_ONLINE_OPCODE_ROSTER = 72,
+	LF_ONLINE_OPCODE_PRESENCE = 73,
+	LF_ONLINE_OPCODE_FRIENDS = 74,
+	LF_ONLINE_OPCODE_SOCIAL_EVENT = 75
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

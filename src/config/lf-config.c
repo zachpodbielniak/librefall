@@ -346,6 +346,11 @@ enum {
 	PROP_ONLINE_DISPLAY_NAME,
 	PROP_ONLINE_CA_FILE,
 	PROP_ONLINE_AUTO_CONNECT,
+	/* online: (M16 U16.2, presence) */
+	PROP_ONLINE_NAME_PLATES,
+	PROP_ONLINE_NAME_PLATE_DISTANCE,
+	PROP_ONLINE_CHAT_LINES,
+	PROP_ONLINE_CHAT_FADE,
 
 	N_PROPS
 };
@@ -3471,6 +3476,41 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_ONLINE_AUTO_CONNECT] = g_param_spec_boolean("online-auto-connect", NULL,
 		"Connect to online.server when a game starts (as a guest without online.account, "
 		"else the online window asks for the password)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-name-plates:
+	 *
+	 * M16 (U16.2): names over the other players.
+	 */
+	properties[PROP_ONLINE_NAME_PLATES] = g_param_spec_boolean("online-name-plates", NULL,
+		"Show the other players' names (with their guild tag and the staff's mark) over "
+		"their heads", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-name-plate-distance:
+	 *
+	 * M16 (U16.2): how far name plates show.
+	 */
+	properties[PROP_ONLINE_NAME_PLATE_DISTANCE] = g_param_spec_double("online-name-plate-distance",
+		NULL, "How far away the other players' name plates show, in world units",
+		1.0, 1000.0, 60.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-chat-lines:
+	 *
+	 * M16 (U16.2): the HUD's chat lines.
+	 */
+	properties[PROP_ONLINE_CHAT_LINES] = g_param_spec_int("online-chat-lines", NULL,
+		"Chat lines the HUD shows at the bottom left while online (0: none; the chat "
+		"window keeps them all)", 0, 20, 6, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-chat-fade:
+	 *
+	 * M16 (U16.2): how long a chat line stays on the HUD.
+	 */
+	properties[PROP_ONLINE_CHAT_FADE] = g_param_spec_double("online-chat-fade", NULL,
+		"Seconds a chat line stays on the HUD", 1.0, 3600.0, 30.0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -31,6 +31,8 @@
 #include "online/lf-server-config.h"
 #include "online/lf-server-store.h"
 #include "online/lf-server-accounts.h"
+#include "online/lf-online-social.h"
+#include "online/lf-server-social.h"
 
 G_BEGIN_DECLS
 
@@ -387,6 +389,169 @@ lf_server_get_clamped_inputs(LfServer *self);
  *
  * Emitted when an empty room without objects closed.
  */
+
+/* --- U16.2: presence (used by #LfServerSocial and later units) --- */
+
+/**
+ * lf_server_get_social:
+ * @self: an #LfServer
+ *
+ * Returns: (transfer none): the realm's presence: chat, roster, friends,
+ *   moderation
+ */
+LfServerSocial *
+lf_server_get_social(LfServer *self);
+
+/**
+ * lf_server_send_to:
+ * @self: an #LfServer
+ * @account: a logged-in account
+ * @opcode: a server opcode
+ * @payload: (transfer floating): its payload (validated before sending)
+ *
+ * Queues one message for a player.
+ *
+ * Returns: %TRUE when queued; %FALSE for an account not online or a
+ *   payload that does not validate
+ */
+gboolean
+lf_server_send_to(
+	LfServer       *self,
+	const gchar    *account,
+	LfOnlineOpcode  opcode,
+	GVariant       *payload
+);
+
+/**
+ * lf_server_notify:
+ * @self: an #LfServer
+ * @account: a logged-in account
+ * @kind: the notice's kind
+ * @text: the line
+ *
+ * Returns: %TRUE when queued
+ */
+gboolean
+lf_server_notify(
+	LfServer           *self,
+	const gchar        *account,
+	LfOnlineNoticeKind  kind,
+	const gchar        *text
+);
+
+/**
+ * lf_server_announce:
+ * @self: an #LfServer
+ * @kind: the notice's kind
+ * @text: the line
+ *
+ * Sends a notice to every logged-in player.
+ *
+ * Returns: how many players it went to
+ */
+guint
+lf_server_announce(
+	LfServer           *self,
+	LfOnlineNoticeKind  kind,
+	const gchar        *text
+);
+
+/**
+ * lf_server_list_players:
+ * @self: an #LfServer
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the logged-in
+ *   accounts, sorted
+ */
+gchar **
+lf_server_list_players(LfServer *self);
+
+/**
+ * lf_server_get_player_display_name:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: (nullable): its display name while it plays
+ */
+const gchar *
+lf_server_get_player_display_name(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_get_player_entity:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: the replicated body's entity id while it plays, 0 otherwise
+ */
+guint64
+lf_server_get_player_entity(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_is_player_guest:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: %TRUE for a guest playing now
+ */
+gboolean
+lf_server_is_player_guest(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_get_player_role:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: the role of a player online (from its profile), player
+ *   otherwise
+ */
+LfOnlineRole
+lf_server_get_player_role(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_set_player_role:
+ * @self: an #LfServer
+ * @account: an account playing now (not a guest)
+ * @role: the new role
+ *
+ * Changes the role and writes the profile at once.
+ *
+ * Returns: %TRUE when changed
+ */
+gboolean
+lf_server_set_player_role(
+	LfServer     *self,
+	const gchar  *account,
+	LfOnlineRole  role
+);
+
+/**
+ * lf_server_set_player_flags:
+ * @self: an #LfServer
+ * @account: an account playing now
+ * @flags: the body's flags (lf_online_player_flags_pack())
+ *
+ * Republishes the player's body with @flags when they changed.
+ *
+ * Returns: %TRUE when the player is online
+ */
+gboolean
+lf_server_set_player_flags(
+	LfServer    *self,
+	const gchar *account,
+	guint32      flags
+);
 
 G_END_DECLS
 

@@ -48,6 +48,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	switch (point) {
 	case LF_HOOK_INPUT_ACTION:
 	case LF_HOOK_CHAT_COMMAND:
+	/* M16 (U16.2): a peer's body drawn by a mod, a chat line hidden */
+	case LF_HOOK_PEER_BODY_DRAW:
+	case LF_HOOK_CHAT_RECEIVED:
 	case LF_HOOK_ACTIVATE:
 	case LF_HOOK_QUEST_PROMPT:
 	case LF_HOOK_QUEST_REQUEST:

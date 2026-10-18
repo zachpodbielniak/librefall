@@ -336,6 +336,96 @@ lf_server_config_get_auth_rate(LfServerConfig *self);
 guint
 lf_server_config_get_flood_strikes(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_say_distance:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how far say, emotes and rolls carry, in world units (U16.2)
+ */
+gdouble
+lf_server_config_get_say_distance(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_chat_max_length:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest chat line in characters (U16.2)
+ */
+guint
+lf_server_config_get_chat_max_length(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_chat_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: chat lines one player may send at once (U16.2)
+ */
+guint
+lf_server_config_get_chat_burst(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_chat_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: chat lines per second a player regains (U16.2)
+ */
+gdouble
+lf_server_config_get_chat_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_social_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: social requests one player may make at once (U16.2)
+ */
+guint
+lf_server_config_get_social_burst(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_social_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: social requests per second a player regains (U16.2)
+ */
+gdouble
+lf_server_config_get_social_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_max_friends:
+ * @self: an #LfServerConfig
+ *
+ * Returns: friends and requests one account keeps (U16.2)
+ */
+guint
+lf_server_config_get_max_friends(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_max_ignores:
+ * @self: an #LfServerConfig
+ *
+ * Returns: players one account may ignore (U16.2)
+ */
+guint
+lf_server_config_get_max_ignores(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_max_channels:
+ * @self: an #LfServerConfig
+ *
+ * Returns: channels one player may be in (U16.2)
+ */
+guint
+lf_server_config_get_max_channels(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_flood_mute:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds of the automatic mute for chat floods, 0 for none (U16.2)
+ */
+guint
+lf_server_config_get_flood_mute(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

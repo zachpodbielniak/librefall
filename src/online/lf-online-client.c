@@ -12,6 +12,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-online-presence-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -91,6 +92,9 @@ struct _LfOnlineClient {
 	gint64            last_input_us;
 	gint64            last_ping_us;
 	gint              latency_ms;
+
+	/* U16.2: the chat log, the roster, friends */
+	LfOnlinePresence *presence;
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineClient, lf_online_client, G_TYPE_OBJECT)
@@ -277,6 +281,7 @@ handle_welcome(
 	self->guest = guest;
 	self->entity_id = entity;
 	set_state(self, LF_ONLINE_STATE_ONLINE);
+	lf_online_presence_welcomed(self->presence);
 }
 
 /* the ids a page added and removed (the replica has no iterator) */
@@ -412,9 +417,23 @@ on_message(
 		const gchar *text;
 
 		g_variant_get(payload, "(u&s)", &kind, &text);
+		/* U16.2: notices also go to the chat log */
+		if (text[0] != '\0')
+			lf_online_presence_add_system_line(self->presence, text);
 		g_signal_emit(self, signals[SIGNAL_NOTICE], 0, (gint)kind, text);
 		break;
 	}
+	case LF_ONLINE_OPCODE_CHAT_LINE:
+	case LF_ONLINE_OPCODE_EMOTE_SHOWN:
+	case LF_ONLINE_OPCODE_ROLL_RESULT:
+	case LF_ONLINE_OPCODE_ROSTER:
+	case LF_ONLINE_OPCODE_PRESENCE:
+	case LF_ONLINE_OPCODE_FRIENDS:
+	case LF_ONLINE_OPCODE_SOCIAL_EVENT:
+		/* U16.2: presence, only while logged in */
+		if (self->state == LF_ONLINE_STATE_ONLINE)
+			lf_online_presence_handle(self->presence, opcode, payload);
+		break;
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_INPUT:
 	case LF_ONLINE_OPCODE_ENTER:
@@ -548,6 +567,8 @@ lf_online_client_connect(
 		return FALSE;
 
 	close_connection(self);
+	/* U16.2: the old roster and friends go; the chat log stays */
+	lf_online_presence_reset(self->presence);
 	self->attempt++;
 	self->mode = mode;
 	g_free(self->account_request);
@@ -1019,6 +1040,7 @@ lf_online_client_dispose(GObject *object)
 	if (self->stale_net != NULL)
 		release_net(g_steal_pointer(&self->stale_net));
 	g_clear_object(&self->trust);
+	g_clear_object(&self->presence);
 	G_OBJECT_CLASS(lf_online_client_parent_class)->dispose(object);
 }
 
@@ -1072,4 +1094,12 @@ lf_online_client_init(LfOnlineClient *self)
 	self->state = LF_ONLINE_STATE_OFFLINE;
 	self->latency_ms = -1;
 	self->known = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->presence = lf_online_presence_new(self);
+}
+
+LfOnlinePresence *
+lf_online_client_get_presence(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), NULL);
+	return self->presence;
 }

@@ -23,6 +23,14 @@
  *     format 3: document step 2 -> 3 adds "settings" v1 {}; "profile" v3
  *               names display-name s (was name) and adds role s,
  *               created x and last-seen x
+ *     format 4: (U16.2) document step 3 -> 4 adds "social" v1 {friends
+ *               a{s(us)}, ignored a{ss}, channels as} and "moderation"
+ *               v1 {muted-until x, mute-reason s, muted-by s, kicks u}
+ *   realm record, format 4: (U16.2) document step 3 -> 4 adds
+ *               "reports" v1 {next t, open at}
+ *   report record (U16.2, from format 4): "report" v1 {reporter s,
+ *               reporter-display s, target s, target-display s, reason s,
+ *               room s, context as, created x, status s, closed-by s}
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -37,16 +45,30 @@
 
 G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REPORT, "report"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
 #define STATS_SECTION_VERSION    (1)
 #define PROFILE_SECTION_VERSION  (3)
 #define SETTINGS_SECTION_VERSION (1)
+/* U16.2 */
+#define SOCIAL_SECTION_VERSION     (1)
+#define MODERATION_SECTION_VERSION (1)
+#define REPORTS_SECTION_VERSION    (1)
+#define REPORT_SECTION_VERSION     (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
+#define REPORT_KEY_PREFIX "librefall/report/"
+
+/* object data: the realm section last read or written, which a report's
+ * bookkeeping writes back beside the reports section */
+#define REALM_CACHE_KEY "lf-server-store-realm"
+
+/* the sections of an account record besides the profile, in order */
+static const gchar * const account_extras[] = { "settings", "social", "moderation", NULL };
 
 struct _LfServerStore {
 	GObject      parent_instance;
@@ -54,7 +76,8 @@ struct _LfServerStore {
 	gchar       *location;
 	GHashTable  *revisions;    /* key -> guint64*: the revision last read or written */
 	GVariant    *stats;        /* the realm's stats section, after load_realm */
-	GHashTable  *settings;     /* account -> its "settings" section, kept across saves */
+	GVariant    *reports;      /* the realm's reports section, after load_realm */
+	GHashTable  *accounts;     /* account -> GHashTable (section -> GVariant) of its record */
 	guint        conversions;
 };
 
@@ -199,6 +222,113 @@ account_document_2_to_3(
 	return TRUE;
 }
 
+/* ------------------------------------------------------------------ */
+/* U16.2: the sections of format 4 and their defaults                 */
+
+/* "social" v1: nobody befriended or ignored, the realm and trade
+ * channels joined */
+static GVariant *
+default_social(void)
+{
+	GVariantDict dict;
+	static const gchar * const channels[] = { "realm", "trade", NULL };
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "friends", g_variant_new_array(G_VARIANT_TYPE("{s(us)}"),
+	                                                                  NULL, 0));
+	g_variant_dict_insert_value(&dict, "ignored", g_variant_new_array(G_VARIANT_TYPE("{ss}"),
+	                                                                  NULL, 0));
+	g_variant_dict_insert_value(&dict, "channels", g_variant_new_strv(channels, -1));
+	return g_variant_dict_end(&dict);
+}
+
+/* "moderation" v1: not muted, never kicked */
+static GVariant *
+default_moderation(void)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "muted-until", "x", (gint64)0);
+	g_variant_dict_insert(&dict, "mute-reason", "s", "");
+	g_variant_dict_insert(&dict, "muted-by", "s", "");
+	g_variant_dict_insert(&dict, "kicks", "u", (guint32)0);
+	return g_variant_dict_end(&dict);
+}
+
+/* the realm's "reports" v1: none yet */
+static GVariant *
+default_reports(void)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "next", "t", (guint64)1);
+	g_variant_dict_insert_value(&dict, "open", g_variant_new_array(G_VARIANT_TYPE_UINT64, NULL, 0));
+	return g_variant_dict_end(&dict);
+}
+
+/* the default of an account section, floating; NULL for an unknown one */
+static GVariant *
+default_account_section(const gchar *section)
+{
+	if (g_strcmp0(section, "settings") == 0)
+		return g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0);
+	if (g_strcmp0(section, "social") == 0)
+		return default_social();
+	if (g_strcmp0(section, "moderation") == 0)
+		return default_moderation();
+	return NULL;
+}
+
+static guint32
+account_section_version(const gchar *section)
+{
+	if (g_strcmp0(section, "profile") == 0)
+		return PROFILE_SECTION_VERSION;
+	if (g_strcmp0(section, "settings") == 0)
+		return SETTINGS_SECTION_VERSION;
+	if (g_strcmp0(section, "social") == 0)
+		return SOCIAL_SECTION_VERSION;
+	if (g_strcmp0(section, "moderation") == 0)
+		return MODERATION_SECTION_VERSION;
+	return 0;
+}
+
+/* realm format 3 -> 4: the reports to the staff */
+static gboolean
+realm_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "reports"))
+		lrg_save_document_set_section(document, "reports", default_reports(),
+		                              REPORTS_SECTION_VERSION);
+	return TRUE;
+}
+
+/* account format 3 -> 4: friends, ignores and channels; the mute */
+static gboolean
+account_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)user_data;
+	if (!lrg_save_document_has_section(document, "profile"))
+		return step_failed(error, "account format 3 without its profile");
+	if (!lrg_save_document_has_section(document, "social"))
+		lrg_save_document_set_section(document, "social", default_social(),
+		                              SOCIAL_SECTION_VERSION);
+	if (!lrg_save_document_has_section(document, "moderation"))
+		lrg_save_document_set_section(document, "moderation", default_moderation(),
+		                              MODERATION_SECTION_VERSION);
+	return TRUE;
+}
+
 /* profile v1 -> v2: zone becomes space, x / y / z one position */
 static GVariant *
 profile_section_1_to_2(
@@ -291,27 +421,40 @@ build_migrator(LfServerRecordKind kind)
 	if (kind == LF_SERVER_RECORD_REALM) {
 		lrg_save_migrator_set_section_version(migrator, "realm", REALM_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "stats", STATS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "reports", REPORTS_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "realm: format 2 changed account records only",
 		         realm_document_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 2,
 		         "realm: the stats section (logins, peak players)",
 		         realm_document_2_to_3, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 3,
+		         "realm: the reports section (U16.2)",
+		         realm_document_3_to_4, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "realm", 1,
 		         "realm: the message of the day",
 		         realm_section_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "realm", 2,
 		         "realm: the entity counter and the protocol served",
 		         realm_section_2_to_3, NULL, NULL, &error);
+	} else if (kind == LF_SERVER_RECORD_REPORT) {
+		/* reports began with format 4: nothing older exists */
+		lrg_save_migrator_set_section_version(migrator, "report", REPORT_SECTION_VERSION);
+		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "social", SOCIAL_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "moderation", MODERATION_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "account: the player section is the profile",
 		         account_document_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 2,
 		         "account: the settings section",
 		         account_document_2_to_3, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 3,
+		         "account: the social and moderation sections (U16.2)",
+		         account_document_3_to_4, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "profile", 1,
 		         "profile: space and one position",
 		         profile_section_1_to_2, NULL, NULL, &error) &&
@@ -331,8 +474,10 @@ get_migrator(LfServerRecordKind kind)
 {
 	static gsize realm_once = 0;
 	static gsize account_once = 0;
+	static gsize report_once = 0;
 	static LrgSaveMigrator *realm = NULL;
 	static LrgSaveMigrator *account = NULL;
+	static LrgSaveMigrator *report = NULL;
 
 	if (kind == LF_SERVER_RECORD_REALM) {
 		if (g_once_init_enter(&realm_once)) {
@@ -340,6 +485,13 @@ get_migrator(LfServerRecordKind kind)
 			g_once_init_leave(&realm_once, 1);
 		}
 		return realm;
+	}
+	if (kind == LF_SERVER_RECORD_REPORT) {
+		if (g_once_init_enter(&report_once)) {
+			report = build_migrator(LF_SERVER_RECORD_REPORT);
+			g_once_init_leave(&report_once, 1);
+		}
+		return report;
 	}
 	if (g_once_init_enter(&account_once)) {
 		account = build_migrator(LF_SERVER_RECORD_ACCOUNT);
@@ -414,7 +566,8 @@ lf_server_store_finalize(GObject *object)
 	g_clear_pointer(&self->location, g_free);
 	g_clear_pointer(&self->revisions, g_hash_table_unref);
 	g_clear_pointer(&self->stats, g_variant_unref);
-	g_clear_pointer(&self->settings, g_hash_table_unref);
+	g_clear_pointer(&self->reports, g_variant_unref);
+	g_clear_pointer(&self->accounts, g_hash_table_unref);
 
 	G_OBJECT_CLASS(lf_server_store_parent_class)->finalize(object);
 }
@@ -429,8 +582,8 @@ static void
 lf_server_store_init(LfServerStore *self)
 {
 	self->revisions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-	self->settings = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
-	                                       (GDestroyNotify)g_variant_unref);
+	self->accounts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                       (GDestroyNotify)g_hash_table_unref);
 }
 
 LfServerStore *
@@ -639,6 +792,8 @@ lf_server_store_load_realm(
 		g_variant_dict_insert(&stats, "logins", "t", (guint64)0);
 		g_variant_dict_insert(&stats, "peak-players", "u", (guint32)0);
 		stats_state = g_variant_ref_sink(g_variant_dict_end(&stats));
+		g_clear_pointer(&self->reports, g_variant_unref);
+		self->reports = g_variant_ref_sink(default_reports());
 		if (!lf_server_store_save_realm(self, realm_state, stats_state, error))
 			return NULL;
 		return g_variant_ref(realm_state);
@@ -647,10 +802,19 @@ lf_server_store_load_realm(
 	self->stats = lrg_save_document_get_section(document, "stats");
 	if (self->stats != NULL)
 		g_variant_ref(self->stats);
+	g_clear_pointer(&self->reports, g_variant_unref);
+	self->reports = lrg_save_document_get_section(document, "reports");
+	if (self->reports != NULL)
+		g_variant_ref(self->reports);
+	else
+		self->reports = g_variant_ref_sink(default_reports());
 	if (!lrg_save_document_has_section(document, "realm")) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: the realm record has no realm");
 		return NULL;
 	}
+	g_object_set_data_full(G_OBJECT(self), REALM_CACHE_KEY,
+	                       g_variant_ref(lrg_save_document_get_section(document, "realm")),
+	                       (GDestroyNotify)g_variant_unref);
 	return g_variant_ref(lrg_save_document_get_section(document, "realm"));
 }
 
@@ -668,6 +832,26 @@ lf_server_store_load_stats(
 	return g_variant_ref(self->stats);
 }
 
+/* the realm's sections as cached, @realm replacing the realm section */
+static gboolean
+write_realm(
+	LfServerStore  *self,
+	GVariant       *realm,
+	GVariant       *stats,
+	GVariant       *reports,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) out = NULL;
+
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	lrg_save_document_set_section(document, "realm", realm, REALM_SECTION_VERSION);
+	lrg_save_document_set_section(document, "stats", stats, STATS_SECTION_VERSION);
+	lrg_save_document_set_section(document, "reports", reports, REPORTS_SECTION_VERSION);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return write_document(self, REALM_KEY, out, NULL, 0, error);
+}
+
 gboolean
 lf_server_store_save_realm(
 	LfServerStore  *self,
@@ -675,10 +859,9 @@ lf_server_store_save_realm(
 	GVariant       *stats,
 	GError        **error
 ){
-	g_autoptr(LrgSaveDocument) document = NULL;
 	g_autoptr(GVariant) realm_owned = NULL;
 	g_autoptr(GVariant) stats_owned = NULL;
-	g_autoptr(GVariant) out = NULL;
+	g_autoptr(GVariant) reports = NULL;
 
 	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
 	g_return_val_if_fail(realm != NULL, FALSE);
@@ -694,16 +877,115 @@ lf_server_store_save_realm(
 		stats_owned = g_variant_ref(self->stats);
 	if (stats_owned == NULL)
 		stats_owned = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+	reports = self->reports != NULL ? g_variant_ref(self->reports)
+	                                : g_variant_ref_sink(default_reports());
 
-	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
-	lrg_save_document_set_section(document, "realm", realm_owned, REALM_SECTION_VERSION);
-	lrg_save_document_set_section(document, "stats", stats_owned, STATS_SECTION_VERSION);
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
-	if (!write_document(self, REALM_KEY, out, NULL, 0, error))
+	if (!write_realm(self, realm_owned, stats_owned, reports, error))
 		return FALSE;
 	g_clear_pointer(&self->stats, g_variant_unref);
 	self->stats = g_variant_ref(stats_owned);
+	g_object_set_data_full(G_OBJECT(self), REALM_CACHE_KEY, g_variant_ref(realm_owned),
+	                       (GDestroyNotify)g_variant_unref);
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Accounts                                                           */
+
+/* the cached sections of @account's record, NULL when not cached */
+static GHashTable *
+cached_account(
+	LfServerStore *self,
+	const gchar   *account
+){
+	return (GHashTable *)g_hash_table_lookup(self->accounts, account);
+}
+
+/* caches every section of @document for @account */
+static GHashTable *
+cache_account(
+	LfServerStore   *self,
+	const gchar     *account,
+	LrgSaveDocument *document
+){
+	GHashTable *sections;
+	guint i;
+
+	sections = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                 (GDestroyNotify)g_variant_unref);
+	if (lrg_save_document_has_section(document, "profile"))
+		g_hash_table_insert(sections, g_strdup("profile"),
+		                    g_variant_ref(lrg_save_document_get_section(document, "profile")));
+	for (i = 0; account_extras[i] != NULL; i++) {
+		if (lrg_save_document_has_section(document, account_extras[i]))
+			g_hash_table_insert(sections, g_strdup(account_extras[i]),
+			                    g_variant_ref(lrg_save_document_get_section(document,
+			                                                                account_extras[i])));
+	}
+	g_hash_table_replace(self->accounts, g_strdup(account), sections);
+	return sections;
+}
+
+/* reads @account's record into the cache; NOT_FOUND without one */
+static GHashTable *
+load_account_sections(
+	LfServerStore  *self,
+	const gchar    *account,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autofree gchar *key = NULL;
+	GHashTable *sections;
+
+	if (!lf_online_account_is_valid(account)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad account id");
+		return NULL;
+	}
+	sections = cached_account(self, account);
+	if (sections != NULL)
+		return sections;
+	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
+	document = read_document(self, LF_SERVER_RECORD_ACCOUNT, key, error);
+	if (document == NULL)
+		return NULL;
+	if (!lrg_save_document_has_section(document, "profile")) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: no profile", key);
+		return NULL;
+	}
+	return cache_account(self, account, document);
+}
+
+/* writes @account's cached sections, defaults for the missing ones */
+static gboolean
+write_account(
+	LfServerStore  *self,
+	const gchar    *account,
+	GHashTable     *sections,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autofree gchar *key = NULL;
+	guint i;
+
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	lrg_save_document_set_section(document, "profile",
+	                              (GVariant *)g_hash_table_lookup(sections, "profile"),
+	                              PROFILE_SECTION_VERSION);
+	for (i = 0; account_extras[i] != NULL; i++) {
+		GVariant *value;
+
+		value = (GVariant *)g_hash_table_lookup(sections, account_extras[i]);
+		if (value == NULL) {
+			value = g_variant_ref_sink(default_account_section(account_extras[i]));
+			g_hash_table_insert(sections, g_strdup(account_extras[i]), value);
+		}
+		lrg_save_document_set_section(document, account_extras[i], value,
+		                              account_section_version(account_extras[i]));
+	}
+	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return write_document(self, key, out, NULL, 0, error);
 }
 
 GVariant *
@@ -714,6 +996,7 @@ lf_server_store_load_account(
 ){
 	g_autoptr(LrgSaveDocument) document = NULL;
 	g_autofree gchar *key = NULL;
+	GHashTable *sections;
 
 	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
 
@@ -721,18 +1004,18 @@ lf_server_store_load_account(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad account id");
 		return NULL;
 	}
+	/* a log-in reads the stored record afresh (an administrator may have
+	 * changed it with the server stopped) */
 	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
 	document = read_document(self, LF_SERVER_RECORD_ACCOUNT, key, error);
 	if (document == NULL)
 		return NULL;
-	if (lrg_save_document_has_section(document, "settings"))
-		g_hash_table_replace(self->settings, g_strdup(account),
-		                     g_variant_ref(lrg_save_document_get_section(document, "settings")));
 	if (!lrg_save_document_has_section(document, "profile")) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: no profile", key);
 		return NULL;
 	}
-	return g_variant_ref(lrg_save_document_get_section(document, "profile"));
+	sections = cache_account(self, account, document);
+	return g_variant_ref((GVariant *)g_hash_table_lookup(sections, "profile"));
 }
 
 gboolean
@@ -742,11 +1025,8 @@ lf_server_store_save_account(
 	GVariant       *profile,
 	GError        **error
 ){
-	g_autoptr(LrgSaveDocument) document = NULL;
 	g_autoptr(GVariant) owned = NULL;
-	g_autoptr(GVariant) out = NULL;
-	g_autofree gchar *key = NULL;
-	GVariant *settings;
+	GHashTable *sections;
 
 	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
 	g_return_val_if_fail(profile != NULL, FALSE);
@@ -758,14 +1038,289 @@ lf_server_store_save_account(
 		            "server store: bad account id or profile");
 		return FALSE;
 	}
-	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
+	sections = cached_account(self, account);
+	if (sections == NULL) {
+		g_autoptr(GError) local = NULL;
+
+		/* keep what a record written elsewhere holds; a new one starts
+		 * from the defaults */
+		sections = load_account_sections(self, account, &local);
+		if (sections == NULL && !g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+			g_propagate_error(error, g_steal_pointer(&local));
+			return FALSE;
+		}
+		if (sections == NULL) {
+			sections = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+			                                 (GDestroyNotify)g_variant_unref);
+			g_hash_table_replace(self->accounts, g_strdup(account), sections);
+		}
+	}
+	g_hash_table_replace(sections, g_strdup("profile"), g_variant_ref(owned));
+	return write_account(self, account, sections, error);
+}
+
+gboolean
+lf_server_store_has_account(
+	LfServerStore *self,
+	const gchar   *account
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	return lf_online_account_is_valid(account) &&
+	       load_account_sections(self, account, NULL) != NULL;
+}
+
+GVariant *
+lf_server_store_load_account_section(
+	LfServerStore  *self,
+	const gchar    *account,
+	const gchar    *section,
+	GError        **error
+){
+	GHashTable *sections;
+	GVariant *value;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	if (account_section_version(section) == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: accounts have no section %s", section != NULL ? section : "");
+		return NULL;
+	}
+	sections = load_account_sections(self, account, error);
+	if (sections == NULL)
+		return NULL;
+	value = (GVariant *)g_hash_table_lookup(sections, section);
+	if (value == NULL) {
+		value = g_variant_ref_sink(default_account_section(section));
+		g_hash_table_insert(sections, g_strdup(section), value);
+	}
+	return g_variant_ref(value);
+}
+
+gboolean
+lf_server_store_save_account_section(
+	LfServerStore  *self,
+	const gchar    *account,
+	const gchar    *section,
+	GVariant       *value,
+	GError        **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	GHashTable *sections;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(value != NULL, FALSE);
+
+	owned = g_variant_ref_sink(value);
+	if (account_section_version(section) == 0 || g_strcmp0(section, "profile") == 0 ||
+	    !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: %s is not a writable account section of a{sv}",
+		            section != NULL ? section : "");
+		return FALSE;
+	}
+	sections = load_account_sections(self, account, error);
+	if (sections == NULL)
+		return FALSE;
+	g_hash_table_replace(sections, g_strdup(section), g_variant_ref(owned));
+	return write_account(self, account, sections, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reports                                                            */
+
+static gchar *
+report_key(guint64 number)
+{
+	return g_strdup_printf(REPORT_KEY_PREFIX "%" G_GUINT64_FORMAT, number);
+}
+
+/* the realm record with @reports, the cached realm and stats kept */
+static gboolean
+write_reports(
+	LfServerStore  *self,
+	GVariant       *reports,
+	GError        **error
+){
+	GVariant *realm;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) stats = NULL;
+
+	owned = g_variant_ref_sink(reports);
+	realm = (GVariant *)g_object_get_data(G_OBJECT(self), REALM_CACHE_KEY);
+	if (realm == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "server store: the realm is not loaded");
+		return FALSE;
+	}
+	stats = self->stats != NULL ? g_variant_ref(self->stats)
+	                            : g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"),
+	                                                                     NULL, 0));
+	if (!write_realm(self, realm, stats, owned, error))
+		return FALSE;
+	g_clear_pointer(&self->reports, g_variant_unref);
+	self->reports = g_variant_ref(owned);
+	return TRUE;
+}
+
+/* the open list of the reports section */
+static GArray *
+open_reports(LfServerStore *self)
+{
+	g_autoptr(GVariant) list = NULL;
+	GArray *numbers;
+	GVariantIter iter;
+	guint64 number;
+
+	numbers = g_array_new(FALSE, FALSE, sizeof(guint64));
+	if (self->reports == NULL)
+		return numbers;
+	list = g_variant_lookup_value(self->reports, "open", G_VARIANT_TYPE("at"));
+	if (list == NULL)
+		return numbers;
+	g_variant_iter_init(&iter, list);
+	while (g_variant_iter_next(&iter, "t", &number))
+		g_array_append_val(numbers, number);
+	return numbers;
+}
+
+static GVariant *
+reports_section(
+	guint64  next,
+	GArray  *open
+){
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "next", "t", next);
+	g_variant_dict_insert_value(&dict, "open",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_UINT64, open->data,
+	                                                      open->len, sizeof(guint64)));
+	return g_variant_dict_end(&dict);
+}
+
+guint64
+lf_server_store_add_report(
+	LfServerStore  *self,
+	GVariant       *report,
+	GError        **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) section = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GArray) open = NULL;
+	g_autofree gchar *key = NULL;
+	GVariantDict dict;
+	guint64 number;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), 0);
+	g_return_val_if_fail(report != NULL, 0);
+
+	owned = g_variant_ref_sink(report);
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: a report is a{sv}");
+		return 0;
+	}
+	if (self->reports == NULL ||
+	    !g_variant_lookup(self->reports, "next", "t", &number) || number == 0)
+		number = 1;
+
+	g_variant_dict_init(&dict, owned);
+	g_variant_dict_insert(&dict, "created", "x", g_get_real_time() / G_USEC_PER_SEC);
+	g_variant_dict_insert(&dict, "status", "s", "open");
+	g_variant_dict_insert(&dict, "closed-by", "s", "");
+	section = g_variant_ref_sink(g_variant_dict_end(&dict));
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
-	lrg_save_document_set_section(document, "profile", owned, PROFILE_SECTION_VERSION);
-	settings = (GVariant *)g_hash_table_lookup(self->settings, account);
-	lrg_save_document_set_section(document, "settings",
-	                              settings != NULL ? settings :
-	                              g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0),
-	                              SETTINGS_SECTION_VERSION);
+	lrg_save_document_set_section(document, "report", section, REPORT_SECTION_VERSION);
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
-	return write_document(self, key, out, NULL, 0, error);
+	key = report_key(number);
+	if (!write_document(self, key, out, NULL, 0, error))
+		return 0;
+
+	open = open_reports(self);
+	g_array_append_val(open, number);
+	if (!write_reports(self, reports_section(number + 1, open), error))
+		return 0;
+	return number;
+}
+
+GVariant *
+lf_server_store_load_report(
+	LfServerStore  *self,
+	guint64         number,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	key = report_key(number);
+	document = read_document(self, LF_SERVER_RECORD_REPORT, key, error);
+	if (document == NULL)
+		return NULL;
+	if (!lrg_save_document_has_section(document, "report")) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: no report", key);
+		return NULL;
+	}
+	return g_variant_ref(lrg_save_document_get_section(document, "report"));
+}
+
+gboolean
+lf_server_store_close_report(
+	LfServerStore  *self,
+	guint64         number,
+	const gchar    *closed_by,
+	GError        **error
+){
+	g_autoptr(GVariant) report = NULL;
+	g_autoptr(GVariant) section = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GArray) open = NULL;
+	g_autofree gchar *key = NULL;
+	GVariantDict dict;
+	guint64 next;
+	guint i;
+	gboolean found;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+
+	open = open_reports(self);
+	found = FALSE;
+	for (i = 0; i < open->len; i++) {
+		if (g_array_index(open, guint64, i) == number) {
+			g_array_remove_index(open, i);
+			found = TRUE;
+			break;
+		}
+	}
+	if (!found) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no open report #%" G_GUINT64_FORMAT,
+		            number);
+		return FALSE;
+	}
+	report = lf_server_store_load_report(self, number, error);
+	if (report == NULL)
+		return FALSE;
+	g_variant_dict_init(&dict, report);
+	g_variant_dict_insert(&dict, "status", "s", "closed");
+	g_variant_dict_insert(&dict, "closed-by", "s", closed_by != NULL ? closed_by : "");
+	section = g_variant_ref_sink(g_variant_dict_end(&dict));
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	lrg_save_document_set_section(document, "report", section, REPORT_SECTION_VERSION);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	key = report_key(number);
+	if (!write_document(self, key, out, NULL, 0, error))
+		return FALSE;
+	if (self->reports == NULL || !g_variant_lookup(self->reports, "next", "t", &next))
+		next = number + 1;
+	return write_reports(self, reports_section(next, open), error);
+}
+
+GArray *
+lf_server_store_list_open_reports(LfServerStore *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return open_reports(self);
 }

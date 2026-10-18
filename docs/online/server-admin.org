@@ -66,6 +66,16 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =auth-burst= | =5= | log-in attempts one address may make at once |
 | =auth-rate= | =0.2= | log-in attempts per second an address regains |
 | =flood-strikes= | =50= | messages dropped by the rate limit before a flooding player is removed |
+| =say-distance= | =40= | how far /say and emotes carry in a room, in world units (U16.2) |
+| =chat-max-length= | =255= | the longest chat line in characters (U16.2) |
+| =chat-burst= | =5= | chat lines, emotes and rolls one player may send at once (U16.2) |
+| =chat-rate= | =1.0= | chat lines per second a player regains (U16.2) |
+| =social-burst= | =10= | friend, ignore, channel, report and staff requests one player may make at once (U16.2) |
+| =social-rate= | =0.5= | social requests per second a player regains (U16.2) |
+| =max-friends= | =100= | friends and pending requests one account keeps (U16.2) |
+| =max-ignores= | =100= | players one account may ignore (U16.2) |
+| =max-channels= | =10= | chat channels one player may be in (realm and trade count) (U16.2) |
+| =flood-mute= | =300= | seconds a player is muted after ten chat lines dropped by the rate limit within a minute (0: never) (U16.2) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 
