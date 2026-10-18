@@ -76,6 +76,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_FORMULA_LOCKPICK:
 	case LF_HOOK_FORMULA_MOVE_SPEED:
 	case LF_HOOK_FORMULA_FALL_DAMAGE:
+	/* M13 (U13.5): a property's value, a business's customers */
+	case LF_HOOK_ESTATE_PRICE:
+	case LF_HOOK_BUSINESS_DEMAND:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -160,6 +163,10 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ACHIEVEMENT_UNLOCKED:
 	case LF_HOOK_MOD_SETTING_CHANGED:
 	case LF_HOOK_AUTOPLAY_CHANGED:
+	/* M13 (U13.5): estate, business and investment events */
+	case LF_HOOK_ESTATE_EVENT:
+	case LF_HOOK_BUSINESS_EVENT:
+	case LF_HOOK_INVESTMENT_EVENT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

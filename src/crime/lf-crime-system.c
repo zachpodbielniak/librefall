@@ -38,6 +38,7 @@
  */
 
 #include "librefall.h"
+#include "economy/lf-economy-private.h"
 #include "crime/lf-crime-private.h"
 
 #include <math.h>
@@ -1404,6 +1405,11 @@ on_item_picked_up(
 	region = lf_crime_get_player_region(self->session);
 	if (economy != NULL && region >= 0 &&
 	    lf_bank_owns_house(lf_economy_get_bank(economy), region))
+		return FALSE;
+	/* M13 (U13.5): the player's own property, and its chests */
+	if (lf_estate_get_for_session(self->session) != NULL &&
+	    lf_estate_player_may_use(lf_estate_get_for_session(self->session),
+	                             lf_economy_current_building_key(self->session)))
 		return FALSE;
 
 	quality = interior_quality(self->session, &key);

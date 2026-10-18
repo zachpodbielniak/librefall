@@ -148,6 +148,25 @@ lf_game_input_look(
 		lf_ui_windows_handle_action(game->ui, "sense-pulse");
 }
 
+/* M13 (U13.5): the holdings key also closes an open estate window */
+void
+lf_game_input_estate(
+	LfGame   *game,
+	gboolean  ui_consumed
+){
+	guint kind;
+
+	if (game->ui == NULL || game->session == NULL || ui_consumed || game->paused ||
+	    !lf_input_was_pressed(game->input, "holdings"))
+		return;
+	for (kind = LF_UI_WINDOW_KIND_PROPERTY_MARKET; kind <= LF_UI_WINDOW_KIND_LEDGER; kind++)
+		if (lf_ui_windows_is_open(game->ui, (LfUiWindowKind)kind))
+			break;
+	if (lf_ui_windows_any_open(game->ui) && kind > LF_UI_WINDOW_KIND_LEDGER)
+		return;
+	lf_ui_windows_handle_action(game->ui, "holdings");
+}
+
 /* the colour of a mark's kind */
 static void
 mark_colour(

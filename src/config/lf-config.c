@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "estate", "business", "invest", NULL
 };
 
 enum {
@@ -254,6 +254,11 @@ enum {
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
 
+	/* estate:, business:, invest: (M13 U13.5) */
+	PROP_ESTATE_ENABLED,
+	PROP_BUSINESS_ENABLED,
+	PROP_INVEST_ENABLED,
+
 	N_PROPS
 };
 
@@ -367,7 +372,9 @@ static const DefaultBinding default_bindings[] = {
 	/* M8 (U8.8): a map pin where the player stands, the dungeon sense
 	 * pulse (only with explore.sense-pulse) */
 	{ "map-pin",                  { "Slash", NULL } },
-	{ "sense-pulse",              { "Backslash", NULL } }
+	{ "sense-pulse",              { "Backslash", NULL } },
+	/* M13 (U13.5): the holdings (properties, businesses, investments) */
+	{ "holdings",                 { "KPSubtract", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -2587,6 +2594,33 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:estate-enabled:
+	 *
+	 * Real estate (M13): buy, sell, rent and let houses and buildings.
+	 */
+	properties[PROP_ESTATE_ENABLED] = g_param_spec_boolean("estate-enabled", NULL,
+		"Real estate: the property market of towns, owned and rented properties, tenants, upkeep and "
+		"furniture (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:business-enabled:
+	 *
+	 * Businesses in the player's buildings (M13).
+	 */
+	properties[PROP_BUSINESS_ENABLED] = g_param_spec_boolean("business-enabled", NULL,
+		"Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs "
+		"estate.enabled to own a building)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:invest-enabled:
+	 *
+	 * Investments at the banks (M13).
+	 */
+	properties[PROP_INVEST_ENABLED] = g_param_spec_boolean("invest-enabled", NULL,
+		"Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds "
+		"and stakes in shops (M13)", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -816,6 +816,15 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M9 (U9.1) */
 	case LF_UI_WINDOW_KIND_OVERHAULS:
 		return LF_UI_OVERHAULS_WINDOW_NAME;
+	/* M13 (U13.5) */
+	case LF_UI_WINDOW_KIND_PROPERTY_MARKET:
+		return LF_UI_PROPERTY_MARKET_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PROPERTIES:
+		return LF_UI_PROPERTIES_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_BUSINESS:
+		return LF_UI_BUSINESS_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_LEDGER:
+		return LF_UI_LEDGER_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1724,6 +1733,9 @@ lf_ui_windows_open(
 		return FALSE;
 	if (lf_ui_win_root_name(kind) == NULL)
 		return FALSE;
+	/* M13 (U13.5): the estate windows are built on first open */
+	if (lf_ui_estate_is_kind(kind) && !lf_ui_estate_ensure(ui))
+		return FALSE;
 	/* the crafting stations: debug.spellmaker-anywhere, or a guild
 	 * hall's service (M6, U6.2) */
 	if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
@@ -1936,6 +1948,10 @@ lf_ui_windows_handle_action(
 
 	/* M8 (U8.8): a map pin here (Slash), the dungeon sense (Backslash) */
 	if (lf_ui_explore_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.5): the holdings windows (KPSubtract) */
+	if (lf_ui_estate_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

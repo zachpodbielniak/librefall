@@ -74,6 +74,9 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_ACHIEVEMENTS   (1)   /* achievement/lf-achievements.c (U8.5) */
 #define LF_SAVE_VERSION_SKILL_GAINS    (1)   /* character/lf-skill-tracker.c (U8.5) */
 #define LF_SAVE_VERSION_MAP_PINS       (1)   /* explore/lf-map-pins.c (U8.8) */
+#define LF_SAVE_VERSION_ESTATE         (1)   /* estate/lf-estate.c (U13.5) */
+#define LF_SAVE_VERSION_BUSINESSES     (1)   /* estate/lf-business.c (U13.5) */
+#define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */
 
 /*
  * lf_save_migrations_builtin_version:

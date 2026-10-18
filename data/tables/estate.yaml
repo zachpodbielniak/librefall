@@ -1,0 +1,180 @@
+# estate.yaml - the numbers of real estate, businesses and investments (LfEstate)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M13 unit U13.5.  librefall's own model, re-derived from the roadmap's
+# description (Daggerfall itself only sells one house per region through
+# its banks; that stays LfBank's).  Lists keyed by a building type have
+# one row per LfBuildingType value 0 .. 24 (0: not on the market); lists
+# keyed by a region condition have one row per LfRegionCondition bit
+# (war, plague, famine, witch-hunts, crime-wave, prosperity); lists keyed
+# by a business kind one row per LfBusinessKind (shop, tavern, smithy,
+# caravan, alchemist, bank-branch).  Prices are gold, rates per mille.
+# See docs/economy/estate.org, business.org and investments.org.
+provenance:
+  source: "librefall's own numbers (M13 U13.5)"
+  license: "AGPL-3.0-or-later"
+  notes: "prices, chances and rates only; no game data"
+data:
+  # --- the property market ---
+  # the base value of a building of quality 10 in a hamlet, by type
+  # (residences 17 .. 22, the house for sale 1, shops and the tavern)
+  base-value: [9000, 7000, 10000, 0, 0, 8000, 7500, 8000, 12000, 8500, 0, 0, 7000, 9500, 0, 14000, 0,
+               5000, 4500, 5500, 6000, 7000, 9000, 0, 0]
+  # the value of each quality point above or below 10, per mille of the base
+  quality-step: 40
+  # the town's size, per mille: city, hamlet, village, then anything else
+  town-factor: [1500, 1000, 700, 600]
+  # chance in percent that a building of each kind is on the market this
+  # month: residences for sale, residences for rent, shops and taverns for sale
+  listing-chance-sale: 18
+  listing-chance-rent: 12
+  listing-chance-shop: 8
+  # the most listings a town shows
+  listings-max: 12
+  # the market index of a region: 1000 plus the drift plus the conditions,
+  # clamped to these
+  index-range: [500, 1700]
+  # the monthly drift: each month draws a value in -drift-noise .. +drift-noise,
+  # the drift is the mean of the last drift-months draws
+  drift-noise: 120
+  drift-months: 6
+  # region conditions: the chance in percent of a month, the effect on
+  # the market index (per mille)
+  condition-chance: [6, 4, 5, 4, 8, 10]
+  condition-price: [-140, -220, -90, -40, -60, 140]
+  # the player's legal reputation in the region, clamped to +/- this,
+  # divided by two: per mille off the asking price and onto the sale price
+  renown-cap: 100
+  # the agent's cut of a sale, per mille of the value
+  sale-fee: 50
+  # a week's rent, per mille of the value
+  rent-rate: 6
+  # a week's upkeep, per mille of the value, at least upkeep-min
+  upkeep-rate: 1
+  upkeep-min: 4
+  # weeks of unpaid upkeep before the bank takes the property
+  repossess-weeks: 4
+  # a repair of one condition point, per mille of the value
+  repair-rate: 1
+
+  # --- tenants ---
+  # reliability range of a tenant (the chance in percent to pay on time)
+  tenant-reliability: [45, 95]
+  # the rent a tenant pays, per mille of the market rent
+  tenant-rent: [800, 1150]
+  # a week's chances in percent: damage, leaving; famine and plague add
+  # tenant-hardship to the chance of paying late
+  tenant-damage-chance: 6
+  tenant-damage: [5, 20]
+  tenant-leave-chance: 3
+  tenant-hardship: 15
+  # weeks late before a tenant is evicted by the agent
+  tenant-late-max: 3
+
+  # --- furniture (decoration) ---
+  # id, price in gold, Daggerfall model id (41000 + the furniture index),
+  # storage slots (0: not a chest)
+  furniture:
+    - [bed, 120, 41000, 0]
+    - [chest, 60, 41811, 1]
+    - [table, 50, 41108, 0]
+    - [chair, 20, 41100, 0]
+    - [shelf, 70, 41005, 0]
+    - [wardrobe, 90, 41032, 1]
+    - [cupboard, 80, 41034, 1]
+    - [bench, 30, 41106, 0]
+  # the share of a piece's price refunded when it is taken away, per mille
+  furniture-refund: 500
+  # the most pieces in one property
+  furniture-max: 40
+
+  # --- businesses ---
+  # the cost of opening a business of each kind
+  setup-cost: [1500, 2500, 2000, 4000, 2500, 10000]
+  # customers a week in a hamlet at price level 100, before staff
+  customers: [60, 90, 40, 12, 45, 25]
+  # what a customer pays at price level 100, and the wholesale cost of
+  # the unit of stock they take
+  unit-price: [14, 6, 30, 160, 22, 60]
+  unit-cost: [8, 3, 17, 90, 12, 0]
+  # stock units a customer takes (bank branches sell a service: 0)
+  stock-per-sale: [1, 1, 1, 1, 1, 0]
+  # customers one clerk serves a week; the owner's absence leaves a
+  # business without staff with owner-capacity
+  clerk-capacity: 40
+  owner-capacity: 15
+  # the demand of each kind under each region condition, per mille added
+  # (rows: war, plague, famine, witch-hunts, crime-wave, prosperity)
+  condition-demand:
+    - [-100, -150, 350, 100, -50, -100]
+    - [-150, -300, 0, 0, 300, -100]
+    - [-250, -300, -100, -100, -150, -150]
+    - [-50, -100, 0, 0, 0, 0]
+    - [-50, -100, 50, -100, 0, 50]
+    - [200, 200, 200, 200, 150, 250]
+  # price elasticity: demand changes by this per mille for each point of
+  # price level above or below 100
+  price-elasticity: 9
+  # the weekly random swing of demand, per mille either way
+  demand-swing: 150
+  # a week's event chances in percent: theft, inspection, rival
+  theft-chance: 7
+  inspection-chance: 6
+  rival-chance: 5
+  # a guard takes this off the theft chance
+  guard-theft: 4
+  # the share of the till a theft takes, per mille
+  theft-share: [100, 300]
+  # the inspection fine when prices are above inspection-price or no
+  # accountant keeps the books (on a d100 below 50)
+  inspection-fine: 200
+  inspection-price: 150
+  # a rival takes this off the demand (per mille) for rival-weeks weeks
+  rival-demand: 200
+  rival-weeks: 4
+  # weeks in debt before a business closes
+  debt-weeks: 2
+  # the staff a business hires at most
+  staff-max: 6
+  # candidates a week, their skill range, and the weekly wage: wage-base
+  # plus skill * wage-per-skill / 10
+  candidates: 3
+  staff-skill: [15, 85]
+  wage-base: 12
+  wage-per-skill: 4
+
+  # --- investments ---
+  # term deposits: (months, rate per mille a month)
+  deposit-terms:
+    - [3, 5]
+    - [6, 7]
+    - [12, 10]
+  deposit-min: 100
+  # caravan ventures: months, risk range in percent, return range in
+  # percent of the stake when the venture comes home; war and crime waves
+  # add venture-danger to the risk
+  venture-months: [1, 2]
+  venture-risk: [10, 55]
+  venture-return: [15, 70]
+  venture-danger: 15
+  venture-min: 200
+  # trade companies: the share price's starting range, its weekly swing
+  # (per mille either way), its drift with the region's market index
+  share-price: [40, 160]
+  share-swing: 60
+  # bonds: months, the coupon a month (per mille) in peace and in war,
+  # the default chance of a month (percent) under war, plague, famine,
+  # and what a default returns (per mille of the principal)
+  bond-months: [6, 12]
+  bond-coupon: [6, 14]
+  bond-default: [5, 2, 2]
+  bond-recovery: 400
+  bond-min: 500
+  # shares in a town's shops: the weekly dividend range, per mille of the
+  # stake, before the region's index
+  stake-dividend: [-15, 35]
+  stake-min: 250
+  # the ledger keeps this many entries (the oldest go)
+  ledger-max: 2000

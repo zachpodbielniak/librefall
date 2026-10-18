@@ -419,6 +419,18 @@ morrowind:
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
 
+estate:
+  # Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13)
+  enabled: false
+
+business:
+  # Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building)
+  enabled: false
+
+invest:
+  # Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13)
+  enabled: false
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -446,6 +458,7 @@ input:
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
+  holdings: ["KPSubtract"]
   hud-layout: ["End"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]

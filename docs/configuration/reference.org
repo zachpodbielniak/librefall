@@ -191,3 +191,6 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =estate.enabled= | boolean | =false= |  | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | boolean | =false= |  | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | boolean | =false= |  | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |

@@ -426,6 +426,13 @@ lf_game_input_look(
 	gboolean  ui_consumed
 );
 
+/* M13 (U13.5): the holdings key (lf-game-look.c) */
+G_GNUC_INTERNAL void
+lf_game_input_estate(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_GNUC_INTERNAL void
 lf_game_draw_ui_look(
 	LfGame *game,

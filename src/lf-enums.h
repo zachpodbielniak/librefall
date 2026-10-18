@@ -186,6 +186,18 @@ G_BEGIN_DECLS
  *   U8.7, docs/mods/settings.org)
  * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
  *   back to the player (broadcast; U8.7, docs/mods/agent.org)
+ * @LF_HOOK_ESTATE_PRICE: a property's market value (transform: field
+ *   "value"; M13 U13.5, docs/economy/estate.org)
+ * @LF_HOOK_ESTATE_EVENT: something happened to a property: bought,
+ *   sold, rented, let, a tenant's rent or damage, upkeep (broadcast;
+ *   M13 U13.5)
+ * @LF_HOOK_BUSINESS_DEMAND: a business's customers of the week
+ *   (transform: field "value"; M13 U13.5, docs/economy/business.org)
+ * @LF_HOOK_BUSINESS_EVENT: something happened to a business: opened,
+ *   its week, theft, inspection, a rival, hires (broadcast; M13 U13.5)
+ * @LF_HOOK_INVESTMENT_EVENT: something happened to an investment:
+ *   interest, a venture's return or loss, coupons, a default
+ *   (broadcast; M13 U13.5, docs/economy/investments.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -339,6 +351,13 @@ typedef enum {
 	LF_HOOK_FORMULA_FALL_DAMAGE,
 	LF_HOOK_MOD_SETTING_CHANGED,
 	LF_HOOK_AUTOPLAY_CHANGED,
+
+	/* M13 (U13.5): real estate, businesses, investments */
+	LF_HOOK_ESTATE_PRICE,
+	LF_HOOK_ESTATE_EVENT,
+	LF_HOOK_BUSINESS_DEMAND,
+	LF_HOOK_BUSINESS_EVENT,
+	LF_HOOK_INVESTMENT_EVENT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1796,6 +1815,13 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_TUTORIAL: one tutorial's popup (M8, U8.6)
  * @LF_UI_WINDOW_KIND_OVERHAULS: the Overhauls picker: the replacement
  *   packs found, their order and on/off state (M9, U9.1)
+ * @LF_UI_WINDOW_KIND_PROPERTY_MARKET: the property market of the town
+ *   (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_PROPERTIES: the player's properties: tenants,
+ *   repairs, furniture, storage (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_BUSINESS: business management: staff, prices,
+ *   stock, accounts (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_LEDGER: the investments and the ledger (M13, U13.5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1849,7 +1875,11 @@ typedef enum {
 	LF_UI_WINDOW_KIND_GALLERY,
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
-	LF_UI_WINDOW_KIND_OVERHAULS
+	LF_UI_WINDOW_KIND_OVERHAULS,
+	LF_UI_WINDOW_KIND_PROPERTY_MARKET,
+	LF_UI_WINDOW_KIND_PROPERTIES,
+	LF_UI_WINDOW_KIND_BUSINESS,
+	LF_UI_WINDOW_KIND_LEDGER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

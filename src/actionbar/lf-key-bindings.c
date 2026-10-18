@@ -100,6 +100,7 @@ static const struct {
 	{ "achievements", "Achievements", "interface" },
 	{ "map-pin", "Map pin here", "interface" },
 	{ "sense-pulse", "Dungeon sense", "interaction" },
+	{ "holdings", "Holdings", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
