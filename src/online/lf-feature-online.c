@@ -189,6 +189,19 @@ online_update(
 	if (self->goods == NULL || lf_online_goods_get_session(self->goods) != session) {
 		g_clear_object(&self->goods);
 		self->goods = lf_online_goods_new(self->market, session);
+		{
+			g_autofree gchar *saves = NULL;
+			g_autofree gchar *journals = NULL;
+
+			/* the market journal lives with the saves (per profile) */
+			g_object_get(lf_game_get_config(self->game), "saves-dir", &saves, NULL);
+			if (saves == NULL || saves[0] == '\0') {
+				g_free(saves);
+				saves = g_build_filename(g_get_user_data_dir(), "librefall", "saves", NULL);
+			}
+			journals = g_build_filename(saves, "online", NULL);
+			lf_online_goods_set_journal_dir(self->goods, journals);
+		}
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, self->goods);
 	}
 	if (ui != NULL && lf_ui_market_window_get_goods(ui) != self->goods)

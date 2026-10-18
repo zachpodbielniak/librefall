@@ -18,11 +18,22 @@
  *     was not is put back, what was is handed over.
  * So a request is applied to the pack exactly once whether or not its
  * answer arrived.  Items received from another player get a fresh uid.
+ *
+ * The pending requests are also journalled, per realm and account, in a
+ * file under the saves directory (written atomically and durably before
+ * a request is sent and after every answer): when the game stops with
+ * requests unanswered, the next run that logs in to that account loads
+ * them as unresolved and resolves them like a lost connection.  The
+ * journal's layout is versioned (LF_ONLINE_GOODS_JOURNAL_VERSION); a
+ * journal of an unknown version or that does not read is never
+ * overwritten or deleted.
  */
 
 #include "librefall.h"
 
+#include <errno.h>
 #include <string.h>
+#include <glib/gstdio.h>
 
 typedef struct {
 	LfMarketAction  action;      /* SELL (a listing or a trade offer), DEPOSIT, WITHDRAW, COLLECT */
@@ -47,6 +58,9 @@ struct _LfOnlineGoods {
 	GPtrArray      *pending;     /* Pending* */
 	GHashTable     *mailboxes;   /* request -> GINT_TO_POINTER(1: traded and returned, 2: all) */
 	guint64         resolving;   /* the RESOLVE request in flight, 0 for none */
+	gchar          *journal_dir; /* NULL: no journal */
+	gchar          *journal;     /* the file of the account logged in last */
+	gboolean        journal_held;/* a journal that could not be read: left alone */
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineGoods, lf_online_goods, G_TYPE_OBJECT)
@@ -121,12 +135,16 @@ find_intent(
 	return NULL;
 }
 
+static void journal_write(LfOnlineGoods *self);
+
+/* an answered (or never sent) request leaves the list and the journal */
 static void
 pending_remove(
 	LfOnlineGoods *self,
 	Pending       *pending
 ){
 	g_ptr_array_remove(self->pending, pending);
+	journal_write(self);
 }
 
 static LfEntity *
@@ -255,16 +273,18 @@ collect_entry(
 		if (other->action == LF_MARKET_ACTION_COLLECT && other->entry == entry)
 			return other->request;
 	}
+	/* journalled before it is sent */
 	intent = lf_online_market_new_intent();
-	request = lf_online_market_collect(self->market, entry, intent);
-	if (request == 0) {
-		g_free(intent);
-		return 0;
-	}
 	pending = pending_add(self, LF_MARKET_ACTION_COLLECT, intent);
-	pending->request = request;
 	pending->item_id = g_strdup(item_id != NULL ? item_id : "");
 	pending->entry = entry;
+	journal_write(self);
+	request = lf_online_market_collect(self->market, entry, intent);
+	if (request == 0) {
+		pending_remove(self, pending);
+		return 0;
+	}
+	pending->request = request;
 	return request;
 }
 
@@ -292,6 +312,207 @@ collect_entries(
 			collect_entry(self, id, item_id);
 		g_variant_unref(entry);
 	}
+}
+
+/* --- the journal ------------------------------------------------------- */
+
+/* a file name part: letters, digits, '-' and '_' kept, the rest '_' */
+static gchar *
+journal_part(const gchar *text)
+{
+	gchar *part;
+	gchar *p;
+
+	part = g_strdup(text != NULL && text[0] != '\0' ? text : "_");
+	for (p = part; *p != '\0'; p++) {
+		if (!g_ascii_isalnum(*p) && *p != '-' && *p != '_')
+			*p = '_';
+	}
+	return part;
+}
+
+static GVariant *
+journal_record(Pending *pending)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "action", "u", (guint32)pending->action);
+	g_variant_dict_insert(&dict, "intent", "s", pending->intent);
+	g_variant_dict_insert(&dict, "offer", "b", pending->offer);
+	g_variant_dict_insert(&dict, "coins", "x", pending->coins);
+	g_variant_dict_insert(&dict, "item-id", "s", pending->item_id != NULL ? pending->item_id : "");
+	g_variant_dict_insert(&dict, "entry", "t", pending->entry);
+	if (pending->item != NULL)
+		g_variant_dict_insert_value(&dict, "item", lf_item_save_state(pending->item));
+	return g_variant_dict_end(&dict);
+}
+
+/*
+ * journal_write:
+ * Rewrites the account's journal with every pending request, atomically
+ * (a temporary file renamed over it) and durably (synced); no pending
+ * request removes it.  A failure is said loudly: the requests still
+ * resolve while this run lasts.
+ */
+static void
+journal_write(LfOnlineGoods *self)
+{
+	g_autoptr(GVariant) document = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder records;
+	GVariantDict root;
+	guint i;
+
+	if (self->journal == NULL || self->journal_held)
+		return;
+	if (self->pending->len == 0) {
+		if (g_unlink(self->journal) != 0 && errno != ENOENT)
+			g_warning("online goods: cannot remove %s: %s", self->journal, g_strerror(errno));
+		return;
+	}
+	g_variant_builder_init(&records, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; i < self->pending->len; i++)
+		g_variant_builder_add_value(&records, journal_record((Pending *)g_ptr_array_index(self->pending, i)));
+	g_variant_dict_init(&root, NULL);
+	g_variant_dict_insert(&root, "version", "u", (guint32)LF_ONLINE_GOODS_JOURNAL_VERSION);
+	g_variant_dict_insert_value(&root, "pending", g_variant_builder_end(&records));
+	document = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&root)));
+	if (!g_file_set_contents_full(self->journal, (const gchar *)g_variant_get_data(document),
+	                              (gssize)g_variant_get_size(document),
+	                              (GFileSetContentsFlags)(G_FILE_SET_CONTENTS_CONSISTENT |
+	                                                      G_FILE_SET_CONTENTS_DURABLE),
+	                              0600, &error))
+		g_warning("online goods: cannot write the market journal %s: %s", self->journal, error->message);
+}
+
+static void resolve(LfOnlineGoods *self);
+
+/* one journalled request back as an unresolved pending one */
+static void
+journal_take(
+	LfOnlineGoods *self,
+	GVariant      *record
+){
+	g_autoptr(GVariant) state = NULL;
+	Pending *pending;
+	const gchar *intent;
+	const gchar *item_id;
+	guint32 action;
+
+	if (!g_variant_lookup(record, "action", "u", &action) || !g_variant_lookup(record, "intent", "&s", &intent) ||
+	    intent[0] == '\0' || find_intent(self, intent) != NULL)
+		return;
+	if (!g_variant_lookup(record, "item-id", "&s", &item_id))
+		item_id = "";
+	pending = pending_add(self, (LfMarketAction)action, g_strdup(intent));
+	pending->unresolved = TRUE;
+	pending->item_id = g_strdup(item_id);
+	(void)g_variant_lookup(record, "offer", "b", &pending->offer);
+	(void)g_variant_lookup(record, "coins", "x", &pending->coins);
+	(void)g_variant_lookup(record, "entry", "t", &pending->entry);
+	state = g_variant_lookup_value(record, "item", G_VARIANT_TYPE_VARDICT);
+	if (state != NULL) {
+		g_autoptr(GError) error = NULL;
+		LfItemTemplateTable *templates;
+
+		templates = lf_session_get_item_templates(self->session);
+		pending->item = templates != NULL ? lf_item_new_from_state(templates, state, &error) : NULL;
+		if (pending->item == NULL)
+			g_warning("online goods: a journalled item does not fit this game: %s",
+			          error != NULL ? error->message : "no item templates");
+		else
+			lf_item_renew_uid(pending->item);
+	}
+}
+
+/*
+ * journal_open:
+ * The account logged in: its journal file, and the requests a run that
+ * stopped left in it, now unresolved (resolve() asks about them).
+ */
+static void
+journal_open(LfOnlineGoods *self)
+{
+	LfOnlineClient *client;
+	g_autofree gchar *realm = NULL;
+	g_autofree gchar *account = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *contents = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GVariant) document = NULL;
+	g_autoptr(GVariant) records = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantIter iter;
+	GVariant *record;
+	guint32 version;
+	gsize length;
+
+	g_clear_pointer(&self->journal, g_free);
+	self->journal_held = FALSE;
+	client = lf_online_market_get_client(self->market);
+	if (self->journal_dir == NULL || lf_online_client_get_account(client) == NULL ||
+	    lf_online_client_is_guest(client))
+		return;
+	if (g_mkdir_with_parents(self->journal_dir, 0700) != 0) {
+		g_warning("online goods: cannot create %s: %s", self->journal_dir, g_strerror(errno));
+		return;
+	}
+	realm = journal_part(lf_online_client_get_realm_name(client));
+	account = journal_part(lf_online_client_get_account(client));
+	name = g_strdup_printf("market-%s-%s.journal", realm, account);
+	self->journal = g_build_filename(self->journal_dir, name, NULL);
+	if (!g_file_get_contents(self->journal, &contents, &length, &error)) {
+		if (!g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+			g_warning("online goods: cannot read %s: %s", self->journal, error->message);
+			self->journal_held = TRUE;
+		}
+		return;
+	}
+	bytes = g_bytes_new_take(g_steal_pointer(&contents), length);
+	document = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, bytes, FALSE));
+	records = g_variant_is_normal_form(document)
+	          ? g_variant_lookup_value(document, "pending", G_VARIANT_TYPE("aa{sv}")) : NULL;
+	if (records == NULL || !g_variant_lookup(document, "version", "u", &version) ||
+	    version != LF_ONLINE_GOODS_JOURNAL_VERSION) {
+		/* never lose what it may hold: left alone for a newer game or
+		 * the player to look at */
+		g_warning("online goods: %s does not read as a version %u journal; it is left alone",
+		          self->journal, (guint)LF_ONLINE_GOODS_JOURNAL_VERSION);
+		self->journal_held = TRUE;
+		return;
+	}
+	g_variant_iter_init(&iter, records);
+	while ((record = g_variant_iter_next_value(&iter)) != NULL) {
+		journal_take(self, record);
+		g_variant_unref(record);
+	}
+}
+
+void
+lf_online_goods_set_journal_dir(
+	LfOnlineGoods *self,
+	const gchar   *dir
+){
+	g_return_if_fail(LF_IS_ONLINE_GOODS(self));
+
+	g_free(self->journal_dir);
+	self->journal_dir = g_strdup(dir);
+	/* the next log-in opens the account's journal there */
+	g_clear_pointer(&self->journal, g_free);
+	if (dir != NULL && lf_online_client_get_state(lf_online_market_get_client(self->market)) ==
+	    LF_ONLINE_STATE_ONLINE) {
+		journal_open(self);
+		journal_write(self);
+		resolve(self);
+	}
+}
+
+const gchar *
+lf_online_goods_get_journal_path(LfOnlineGoods *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), NULL);
+	return self->journal;
 }
 
 /* --- after a lost connection ------------------------------------------ */
@@ -421,6 +642,10 @@ on_state(
 	(void)client;
 	self = LF_ONLINE_GOODS(user_data);
 	if (state == LF_ONLINE_STATE_ONLINE) {
+		/* the account's journal: what a stopped run left, and this run's
+		 * own requests written into it */
+		journal_open(self);
+		journal_write(self);
 		resolve(self);
 		return;
 	}
@@ -650,8 +875,12 @@ lf_online_goods_dispose(GObject *object)
 	/* nothing goes back unasked: the server may have carried a request
 	 * out, and a copy in the pack would double it */
 	if (self->pending != NULL && self->pending->len > 0)
-		g_warning("online goods: %u market requests end unanswered; what the server carried "
-		          "out waits there", self->pending->len);
+		g_message("online goods: %u market requests end unanswered%s", self->pending->len,
+		          self->journal != NULL ? "; the journal resolves them at the next log-in"
+		                                : " and no journal keeps them");
+	/* the journal keeps them for the next run of this account: clear
+	 * the list without rewriting it */
+	g_clear_pointer(&self->journal, g_free);
 	if (self->pending != NULL)
 		g_ptr_array_set_size(self->pending, 0);
 	g_clear_object(&self->market);
@@ -667,6 +896,8 @@ lf_online_goods_finalize(GObject *object)
 	self = LF_ONLINE_GOODS(object);
 	g_ptr_array_unref(self->pending);
 	g_hash_table_unref(self->mailboxes);
+	g_free(self->journal_dir);
+	g_free(self->journal);
 	G_OBJECT_CLASS(lf_online_goods_parent_class)->finalize(object);
 }
 
@@ -808,19 +1039,21 @@ lf_online_goods_sell(
 		return 0;
 	state = g_variant_ref_sink(lf_item_save_state(item));
 	name = lf_item_get_name(item);
+	/* journalled before it is sent */
 	intent = lf_online_market_new_intent();
+	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
+	pending->item = (LfItem *)g_object_ref(item);
+	journal_write(self);
 	request = lf_online_market_sell(self->market, house, state, name,
 	                                lf_enum_to_nick(LF_TYPE_EQUIP_SLOT, (gint)lf_item_get_equip_slot(item)),
 	                                minimum, buyout, duration, intent);
 	if (request == 0) {
-		g_free(intent);
+		pending_remove(self, pending);
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
 		return 0;
 	}
 	/* out of the pack until the auctioneer answers */
-	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
 	pending->request = request;
-	pending->item = (LfItem *)g_object_ref(item);
 	lf_item_collection_remove(lf_entity_get_items(player(self)), item);
 	return request;
 }
@@ -846,15 +1079,16 @@ lf_online_goods_offer(
 	}
 	state = g_variant_ref_sink(lf_item_save_state(item));
 	intent = lf_online_market_new_intent();
-	/* an offer's intent travels in the target field */
-	if (!lf_online_market_trade(self->market, LF_TRADE_ACTION_OFFER_ITEM, intent, 0, state)) {
-		g_free(intent);
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
-		return FALSE;
-	}
 	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
 	pending->offer = TRUE;
 	pending->item = (LfItem *)g_object_ref(item);
+	journal_write(self);
+	/* an offer's intent travels in the target field */
+	if (!lf_online_market_trade(self->market, LF_TRADE_ACTION_OFFER_ITEM, intent, 0, state)) {
+		pending_remove(self, pending);
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
+		return FALSE;
+	}
 	lf_item_collection_remove(lf_entity_get_items(player(self)), item);
 	return TRUE;
 }
@@ -880,17 +1114,18 @@ lf_online_goods_deposit(
 		return 0;
 	}
 	intent = lf_online_market_new_intent();
+	pending = pending_add(self, LF_MARKET_ACTION_DEPOSIT, intent);
+	pending->coins = coins;
+	journal_write(self);
 	request = lf_online_market_coins_request(self->market, LF_MARKET_ACTION_DEPOSIT, coins, intent);
 	if (request == 0) {
-		g_free(intent);
+		pending_remove(self, pending);
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
 		return 0;
 	}
 	/* out of the pack now; refunded on a refusal */
 	lf_entity_set_gold(entity, lf_entity_get_gold(entity) - (gint)coins);
-	pending = pending_add(self, LF_MARKET_ACTION_DEPOSIT, intent);
 	pending->request = request;
-	pending->coins = coins;
 	return request;
 }
 
@@ -908,14 +1143,15 @@ lf_online_goods_withdraw(
 	if (coins <= 0 || coins > G_MAXINT)
 		return 0;
 	intent = lf_online_market_new_intent();
+	pending = pending_add(self, LF_MARKET_ACTION_WITHDRAW, intent);
+	pending->coins = coins;
+	journal_write(self);
 	request = lf_online_market_coins_request(self->market, LF_MARKET_ACTION_WITHDRAW, coins, intent);
 	if (request == 0) {
-		g_free(intent);
+		pending_remove(self, pending);
 		return 0;
 	}
-	pending = pending_add(self, LF_MARKET_ACTION_WITHDRAW, intent);
 	pending->request = request;
-	pending->coins = coins;
 	return request;
 }
 

@@ -20,7 +20,9 @@
  * carried the request out); once online again the goods ask the server
  * (%LF_MARKET_ACTION_RESOLVE) and put back exactly what it did not take,
  * and hand over what it did, so nothing is lost or doubled.  Requests
- * still unanswered when the goods are destroyed stay with the server.
+ * still unanswered when the goods are destroyed stay in the journal
+ * (lf_online_goods_set_journal_dir()) and are resolved at the account's
+ * next log-in.
  * See docs/online/market.org.
  */
 
@@ -37,6 +39,15 @@
 #include "online/lf-online-market.h"
 
 G_BEGIN_DECLS
+
+/**
+ * LF_ONLINE_GOODS_JOURNAL_VERSION:
+ *
+ * The layout version of the market journal file
+ * ("market-REALM-ACCOUNT.journal": a GVariant a{sv} in normal form,
+ * "version" u and "pending" aa{sv}; see docs/online/market.org).
+ */
+#define LF_ONLINE_GOODS_JOURNAL_VERSION (1)
 
 #define LF_TYPE_ONLINE_GOODS (lf_online_goods_get_type())
 G_DECLARE_FINAL_TYPE(LfOnlineGoods, lf_online_goods, LF, ONLINE_GOODS, GObject)
@@ -71,6 +82,34 @@ lf_online_goods_get_market(LfOnlineGoods *self);
  */
 LfSession *
 lf_online_goods_get_session(LfOnlineGoods *self);
+
+/**
+ * lf_online_goods_set_journal_dir:
+ * @self: an #LfOnlineGoods
+ * @dir: (nullable): the directory of the market journals (the online
+ *   feature uses "online" under the saves directory), %NULL for none
+ *
+ * Journals the pending requests per realm and account: written
+ * atomically and durably before every request is sent and after every
+ * answer, loaded at the next log-in of that account (in this run or a
+ * later one) and resolved with %LF_MARKET_ACTION_RESOLVE, so a game that
+ * stops with requests unanswered loses nothing and doubles nothing.
+ */
+void
+lf_online_goods_set_journal_dir(
+	LfOnlineGoods *self,
+	const gchar   *dir
+);
+
+/**
+ * lf_online_goods_get_journal_path:
+ * @self: an #LfOnlineGoods
+ *
+ * Returns: (transfer none) (nullable): the journal file of the account
+ *   logged in last, %NULL without a journal directory or before a log-in
+ */
+const gchar *
+lf_online_goods_get_journal_path(LfOnlineGoods *self);
 
 /**
  * lf_online_goods_set_auto_collect:
