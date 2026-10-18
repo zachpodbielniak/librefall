@@ -117,6 +117,7 @@ lf_captain_enter_cabin(
 	GError    **error
 ){
 	g_autofree gchar *key = NULL;
+	gboolean on_deck;
 	LfShip *ship;
 	guint id;
 
@@ -128,6 +129,12 @@ lf_captain_enter_cabin(
 		return FALSE;
 	}
 	id = lf_sea_get_helm_ship(self->sea);
+	on_deck = FALSE;
+	if (id == 0 && self->deck_ship != 0) {
+		/* U15.3: from her deck (the cabin's door), not only her helm */
+		id = self->deck_ship;
+		on_deck = TRUE;
+	}
 	ship = id != 0 ? lf_sea_find_ship(self->sea, id) : NULL;
 	if (ship == NULL || lf_sea_plan(self->sea) == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Take the helm of your ship first.");
@@ -137,12 +144,20 @@ lf_captain_enter_cabin(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "The %s has no cabin.", ship->name);
 		return FALSE;
 	}
-	if (!lf_sea_get_anchor(self->sea) && fabs(ship->speed) > STILL_SPEED) {
+	if ((on_deck ? ship->state == LF_SHIP_STATE_SAILING : !lf_sea_get_anchor(self->sea)) &&
+	    fabs(ship->speed) > STILL_SPEED) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Drop the anchor before you go below.");
 		return FALSE;
 	}
 
 	/* --- below: the sea anchors her and leaves the helm (its hook) --- */
+	if (on_deck && ship->state != LF_SHIP_STATE_BERTHED) {
+		/* from the deck: the mate drops her anchor first */
+		ship->state = LF_SHIP_STATE_ANCHORED;
+		ship->speed = 0.0;
+		ship->sail = 0.0;
+	}
+	self->deck_ship = 0;
 	self->cabin_ship = id;
 	self->cabin_anchored = TRUE;
 	key = g_strdup_printf("%s:%u", LF_CAPTAIN_CABIN, id);
@@ -812,8 +827,12 @@ lf_captain_space_changed(LfCaptain *self)
 	exterior = world != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR;
 
 	/* --- the islands' ground belongs to the exterior --- */
-	if (!exterior)
+	if (!exterior) {
 		lf_captain_drop_islands(self, TRUE);
+		/* U15.3: and the decks */
+		lf_captain_drop_decks(self);
+		self->deck_ship = 0;
+	}
 
 	/* --- out of the cabin: back at her helm --- */
 	if (self->cabin_ship != 0 && lf_captain_get_cabin_ship(self) == 0) {

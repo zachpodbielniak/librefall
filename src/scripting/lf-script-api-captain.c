@@ -46,6 +46,11 @@
  *   enter_cabin() / leave_cabin() -> bool  refusals raise
  *   cabin() -> int                         the ship whose cabin the player is in, 0
  *   locker(ship) -> int                    items in her locker
+ *   ship_model(class) -> string            the class's model's source ("librefall:ship-sloop"
+ *                                          for ours, a mod's file's path)
+ *   decks() -> int                         the decks walkable now
+ *   deck() -> int                          the ship whose deck the player stands on, 0
+ *   step_on_deck() -> bool                 from the helm onto her deck; refusals raise
  *   holes([x, z]) -> string                "id\tx\tz\tregion\tlocation\tdepth" lines
  *   dive(id) -> bool                       down that hole; refusals raise
  *   flooded() -> bool
@@ -869,6 +874,60 @@ HOST(host_locker)
 	return TRUE;
 }
 
+/* --- detailed ships: models and decks --- */
+
+HOST(host_ship_model)
+{
+	LfCaptain *captain;
+	LfMesh *mesh;
+	gint klass;
+
+	(void)scripting;
+	if ((captain = require_captain(user_data, "lf.captain.ship_model", n_args, 1, 1, error)) == NULL ||
+	    !require_nick("lf.captain.ship_model", LF_TYPE_SHIP_CLASS, args, 0, &klass, error))
+		return FALSE;
+	mesh = lf_captain_get_ship_model(captain, (LfShipClass)klass);
+	lf_script_return_string(return_value, mesh != NULL ? lf_mesh_get_source(mesh) : NULL);
+	return TRUE;
+}
+
+HOST(host_decks)
+{
+	LfCaptain *captain;
+
+	(void)scripting;
+	(void)args;
+	if ((captain = require_captain(user_data, "lf.captain.decks", n_args, 0, 0, error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_captain_get_deck_count(captain));
+	return TRUE;
+}
+
+HOST(host_deck)
+{
+	LfCaptain *captain;
+
+	(void)scripting;
+	(void)args;
+	if ((captain = require_captain(user_data, "lf.captain.deck", n_args, 0, 0, error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_captain_get_deck_ship(captain));
+	return TRUE;
+}
+
+HOST(host_step_on_deck)
+{
+	LfCaptain *captain;
+
+	(void)scripting;
+	(void)args;
+	if ((captain = require_captain(user_data, "lf.captain.step_on_deck", n_args, 0, 0, error)) == NULL ||
+	    !lf_captain_step_on_deck(captain, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
 /* --- ocean holes --- */
 
 HOST(host_holes)
@@ -1080,6 +1139,10 @@ const LfHostFunction lf_script_api_captain_functions[] = {
 	{ "lf_captain_leave_cabin", host_leave_cabin },
 	{ "lf_captain_cabin", host_cabin },
 	{ "lf_captain_locker", host_locker },
+	{ "lf_captain_ship_model", host_ship_model },
+	{ "lf_captain_decks", host_decks },
+	{ "lf_captain_deck", host_deck },
+	{ "lf_captain_step_on_deck", host_step_on_deck },
 	{ "lf_captain_holes", host_holes },
 	{ "lf_captain_dive", host_dive },
 	{ "lf_captain_flooded", host_flooded },

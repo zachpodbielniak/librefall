@@ -1,5 +1,5 @@
 #+title: Captain's Sea, cabins and detailed ships
-#+description: M15 U15.3: the harbourmasters (contracts, letters of marque, sea charts, trade goods carried in the hold), the objective sources naval combat feeds, sailing cabins, detailed ships, the save section and the script API
+#+description: M15 U15.3: the harbourmasters (contracts, letters of marque, sea charts, trade goods carried in the hold), the objective sources naval combat feeds, sailing cabins, detailed ships (models through the model registry, walkable decks), the save section and the script API
 #+authors: Zach Podbielniak
 #+categories: librefall sea m15 captain
 #+created: 2026-10-18T00:00:00-04:00
@@ -14,11 +14,11 @@
 |--------+--------------|
 | =sea.captain= | a harbourmaster's post at every harbour: contracts, letters of marque, sea charts, the harbour's market of trade goods |
 | =sea.cabins= | the cog, the caravel and the carrack have a cabin to rest, save and keep things in |
-| =sea.detailed-ships= | stays, shrouds, ratlines, gun ports and their guns, a bowsprit, a crow's nest, pennants and lanterns, by distance |
+| =sea.detailed-ships= | the ships as models (ours, or a mod's through the model registry) with walkable decks; stays, shrouds, ratlines, gun ports and their guns, a bowsprit, a crow's nest, pennants and lanterns, by distance |
 | =sea.ocean-holes= | the drowned dungeons under the deep sea ([[file:ocean.org][ocean.org]]) |
 | =sea.open-ocean= | the Eltheric Ocean past the map's edge ([[file:ocean.org][ocean.org]]) |
 
-The pure parts are their own headers: =lf-sea-trade.h= (the goods and the markets), =lf-sea-contract.h= (contracts and the boards), =lf-sea-chart.h= (the charts' areas and features), =lf-eltheric.h= (the open ocean) and =lf-sea-objective.h= (the interface naval combat feeds).  The world side (cabins, holes, the open ocean) is =lf-captain-world.c=, the shapes =lf-captain-draw.c=, the window =src/ui/windows/captain/lf-ui-captain.h=.
+The pure parts are their own headers: =lf-sea-trade.h= (the goods and the markets), =lf-sea-contract.h= (contracts and the boards), =lf-sea-chart.h= (the charts' areas and features), =lf-eltheric.h= (the open ocean) and =lf-sea-objective.h= (the interface naval combat feeds).  The world side (cabins, holes, the open ocean) is =lf-captain-world.c=, the ships' models and walkable decks =lf-captain-deck.c=, the shapes =lf-captain-draw.c=, the window =src/ui/windows/captain/lf-ui-captain.h=.
 
 * The harbourmasters
 
@@ -111,7 +111,36 @@ Its door (or =ship-cabin= again, =lf_captain_leave_cabin()=) leads back up: the 
 
 * Detailed ships
 
-With =sea.detailed-ships= the ships get details of our own over the sea's hulls, drawn by distance (=lf_captain_get_detail_level()=):
+With =sea.detailed-ships= every ship is a model whose deck the player walks on, with details of our own drawn over it by distance.  The code is =src/captain/lf-captain-deck.c= (models, decks) and =lf-captain-draw.c= (drawing).
+
+** The models
+
+Each class's model is an added model of U9.3's model registry ([[file:../mods/models.org][mods/models.org]]) named =ship-= and the class's nick (=ship-rowboat=, =ship-sloop=, =ship-cog=, =ship-caravel=, =ship-carrack=; =LF_CAPTAIN_SHIP_MODEL_PREFIX=): a script's registration (=lf.models.register=) or a mod's =models/ship-sloop.glb= (with its sidecar) wins; without one the class has our built-in model (=lf_captain_build_ship_model()=), made from the ship table's numbers.  A broken file is a warning and ours is used.  =lf_captain_get_ship_model()= resolves each class once, again after a new game or a load.
+
+The model's origin is the main deck's middle (engine metres, +Z towards the bow; the keel lies the type's depth below), so a mod's model is made in that frame.  The built-in one is ours entirely:
+
+| Part | Shape |
+|------+-------|
+| hull | the sea's lines (five stations, the stem raked over a shorter keel), a band of paint under the deck edge (the wale: bare on the rowboat, blue on the sloop, red on the cog, white on the caravel, ochre on the carrack) over planking in alternating strakes, the bottom and the transom |
+| deck | flat at the origin, with the cargo hatch (cog and up) and a step at each mast's foot (the sea draws the masts and their canvas) |
+| bulwarks | 0.7 m on the sloop, 0.9 m on the bigger ships, with a rail along the top and across the stern, and an entry port 1.5 m wide amidships on each side; the rowboat has a gunwale (0.2 m) one steps over |
+| quarterdeck | cog, caravel, carrack: 1.2 m up over the after quarter, three steps up on the middle line, a rail round its top, the cabin's door under it beside the steps; the helm stands on it |
+
+They are colour materials (a white texel tinted), drawn through =LfModelBatch= under the scene's lighting, one batch a class; the sea then leaves its own hulls out (=hide_hulls= in =lf-sea-private.h=; wrecks keep the sea's).  The models carry the sea's bob and heel.
+
+** Walkable decks
+
+The ships within =LF_CAPTAIN_DECK_REACH= (150 m) of the player, outside, not wrecked, have their model's collision triangles (the sidecar's =collision= decides for a mod's: =none= has no deck) in the exterior's collision world as a moving object (=LfSceneObject=, load id =LF_CAPTAIN_DECK_LOAD_ID= plus the ship's id), placed every tick before the player moves at her place at sea level plus her freeboard, turned to her heading (=lf_captain_get_deck_transform()=; the deck stays level, without the bob and heel).  The player motor's moving platform carries whoever stands on one; standing on a deck is not standing on the water tile under it (the session's exterior water test asks the motor what the body stands on).
+
+- *Stepping onto the deck*: Activate at the helm (=lf_captain_step_on_deck()=) puts the player on her deck beside the helm, unless a free berth is near (then she docks as always, [[file:ships.org][ships.org]]).  The =ship-helm= action still leaves the helm the old way.
+- *Under way*: with hands aboard the mate keeps her helm amidships and her sails as set (the sea's own step, =lf_ship_step()=, each tick); with none, her canvas comes in and she drifts to a stop.  Run aground, the mate drops the anchor.
+- *Off her deck* (=lf_captain_get_deck_ship()= goes 0: the player swam off, went through the entry port or landed), a ship under way has her anchor dropped by the mate.
+- *Back at the helm*: Activate anywhere on her deck (the sea's boarding).
+- *The cabin's door*: on a cog, caravel or carrack with =sea.cabins=, Activate within 2 m of the door under the quarterdeck (=lf_captain_near_cabin_door()=) goes below (the mate drops the anchor first); coming up puts the player at her helm as before.
+
+** Details by distance
+
+Over the models (and the escorted merchantman), by distance (=lf_captain_get_detail_level()=):
 
 | Level | Within | Details |
 |-------+--------+---------|
@@ -120,7 +149,7 @@ With =sea.detailed-ships= the ships get details of our own over the sea's hulls,
 | 1 | 1200 m | the lanterns: at the stern and the main masthead, lit from dusk to dawn (the city lights' hours) |
 | 0 | beyond | none |
 
-The shapes are immediate triangles, boxes, cylinders and lines like the sea's; no models are uploaded.
+The details are immediate triangles, boxes, cylinders and lines like the sea's.
 
 * Saves
 
@@ -128,10 +157,12 @@ The section =captain=, version 1 (=LF_SAVE_VERSION_CAPTAIN=, [[file:../save/conv
 
 * Scripts
 
-=lf.captain.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the options, the posts, offers and Take, the boards, contracts and their turn-ins, sinkings and verdicts, letters, charts and features, prices and trades, the cabins and lockers, holes and diving, the open ocean and its islands, the harbourmaster's window.
+=lf.captain.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the options, the posts, offers and Take, the boards, contracts and their turn-ins, sinkings and verdicts, letters, charts and features, prices and trades, the cabins and lockers, the ships' models and decks, holes and diving, the open ocean and its islands, the harbourmaster's window.
 
 * Left
 
 - The harbourmasters stand in their own huts: Daggerfall's people do not talk about contracts.
-- Hunts count what an objective source reports; until naval combat (U15.2) lands only scripts sink pirates.
+- Hunts count what an objective source reports; U15.2's naval combat is on its own branch, so until the integration (U15.4) connects its sinkings (=lf_captain_add_objective_source()=, or =lf_captain_notify_ship_sunk()= from =ship-sunk=) only scripts sink pirates.
+- The decks stay level while the drawn ship bobs and heels a little; masts do not collide (their steps do); the quay has no collision, so one boards from a quay by Activate, not by walking on.
+- U15.2's deck fight is still laid out in the ship's hold (its own custom interior), not on these decks.
 - The escorted merchantman sails a straight line and cannot be attacked; U15.2's sea lanes may later carry her.

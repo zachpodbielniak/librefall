@@ -118,6 +118,10 @@ lf_captain_dispose(GObject *object)
 	}
 	if (self->sources != NULL)
 		g_ptr_array_set_size(self->sources, 0);
+	/* U15.3 detailed ships: the decks leave the collision world */
+	if (self->decks != NULL)
+		lf_captain_drop_decks(self);
+	lf_captain_forget_ship_models(self);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -144,6 +148,7 @@ lf_captain_finalize(GObject *object)
 	g_clear_pointer(&self->visited, g_hash_table_unref);
 	g_clear_pointer(&self->chart_cache, g_hash_table_unref);
 	g_clear_pointer(&self->island_chunks, g_hash_table_unref);
+	g_clear_pointer(&self->decks, g_hash_table_unref);
 	g_clear_pointer(&self->dungeons, g_array_unref);
 	g_clear_pointer(&self->towns, g_array_unref);
 	g_clear_pointer(&self->sources, g_ptr_array_unref);
@@ -218,6 +223,7 @@ lf_captain_init(LfCaptain *self)
 	self->chart_cache = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                          (GDestroyNotify)g_ptr_array_unref);
 	self->island_chunks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->decks = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, lf_captain_deck_free);
 	self->sources = g_ptr_array_new_with_free_func(source_free);
 	g_weak_ref_init(&self->map_model, NULL);
 	self->last_delta = 1.0 / 60.0;
@@ -2316,6 +2322,10 @@ lf_captain_reset(LfCaptain *self)
 	g_clear_pointer(&self->flooded, g_free);
 	self->flood_pending = FALSE;
 	self->in_ocean = FALSE;
+	/* the detailed ships: models resolved again (a mod may have come), no deck */
+	lf_captain_drop_decks(self);
+	self->deck_ship = 0;
+	lf_captain_forget_ship_models(self);
 	lf_captain_emit_changed(self);
 }
 
@@ -2363,6 +2373,41 @@ on_pre_update(
 	delta = lf_hook_event_get_double(event, "delta", 1.0 / 60.0);
 	self->last_delta = isfinite(delta) && delta > 0.0 ? MIN(delta, 1.0) : 1.0 / 60.0;
 	lf_captain_update(self);
+	/* U15.3: the decks move with their ships before the player moves */
+	lf_captain_update_decks(self);
+	return FALSE;
+}
+
+/*
+ * on_activate_deck:
+ * Before the sea's helm (-5): with the walkable decks, Activate at the
+ * helm steps onto her deck (unless a free berth is near: she docks as
+ * always), and on her deck at the cabin's door goes below.
+ */
+static gboolean
+on_activate_deck(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(GError) error = NULL;
+	LfCaptain *self;
+
+	(void)event;
+	self = LF_CAPTAIN(user_data);
+	if (self->sea == NULL || !lf_sea_is_enabled(self->sea) || !lf_captain_is_enabled(self, "sea-detailed-ships") ||
+	    lf_sea_plan(self->sea) == NULL)
+		return FALSE;
+	if (lf_sea_get_helm_ship(self->sea) != 0) {
+		if (lf_sea_helm_can_dock(self->sea))
+			return FALSE;
+		/* without a deck to stand on, the sea's way (over the side) */
+		return lf_captain_step_on_deck(self, NULL);
+	}
+	if (lf_captain_near_cabin_door(self) != 0) {
+		if (!lf_captain_enter_cabin(self, &error))
+			lf_captain_say(self, error->message);
+		return TRUE;
+	}
 	return FALSE;
 }
 
@@ -2541,6 +2586,8 @@ lf_captain_attach(LfSession *session)
 		connect_hook(self, LF_HOOK_SPACE_CHANGED, on_space_changed, -1);
 		/* before the sea's posts (-5): the harbourmaster and the locker */
 		connect_hook(self, LF_HOOK_ACTIVATE, on_activate, -4);
+		/* before the sea's helm (-5): the walkable decks and the cabin's door */
+		connect_hook(self, LF_HOOK_ACTIVATE, on_activate_deck, -6);
 		connect_hook(self, LF_HOOK_REST_START, on_rest_start, 0);
 	}
 	lf_captain_register_cabins(self);

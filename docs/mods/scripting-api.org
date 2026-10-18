@@ -1250,6 +1250,9 @@ Captain's Sea, the cabins, ocean holes and the Eltheric Ocean.  The model functi
 | =price(good [, harbour])=, =buy(good, units [, harbour])=, =sell(good, units [, harbour])= | ="buy,sell"= a unit; =true=; =true= |
 | =hold(ship [, good])=, =trade_ship([harbour])= | the units of a good aboard, or the hold's kilograms; the ship traded with there, 0 for none |
 | =enter_cabin()=, =leave_cabin()=, =cabin()=, =locker(ship)= | =true=; =true=; the ship whose cabin the player is in, 0; the items in her locker |
+| =ship_model(class)= | the source of the class's model (="librefall:ship-sloop"= for the built-in, a mod's file's path); an unknown class raises |
+| =decks()=, =deck()= | the walkable decks in the world now; the ship whose deck the player stands on, 0 |
+| =step_on_deck()= | =true=: from the helm onto her deck; refusals raise |
 | =holes([x, z])=, =dive(id)=, =flooded()= | the ocean holes near ="id\tx\tz\tregion\tlocation\tdepth"=; =true= (down into the drowned dungeon); in one |
 | =ocean()=, =islands([x, z [, metres]])=, =visited()= | out on the Eltheric Ocean; ="id\tkind\tx\tz\tradius\theight\tname"= lines; the islands set foot on, joined by commas |
 | =open([harbour])=, =window_take(index)=, =window_lines()= | the harbourmaster's window; a line taken as a click and Take; its lines, =nil= closed |

@@ -1075,6 +1075,148 @@ lf_captain_get_detail_level(gdouble metres);
 void
 lf_captain_release_gpu(LfCaptain *self);
 
+/* --- detailed ships: models and walkable decks --- */
+
+/**
+ * LF_CAPTAIN_SHIP_MODEL_PREFIX:
+ *
+ * The added-model names of the ships (docs/mods/models.org): a mod's
+ * =models/ship-sloop.glb= (the class's nick after the prefix) replaces
+ * the built-in sloop through the asset store's #LfModelRegistry.
+ */
+#define LF_CAPTAIN_SHIP_MODEL_PREFIX "ship-"
+
+/**
+ * LF_CAPTAIN_DECK_REACH:
+ *
+ * Metres from the player within which ships have walkable decks in the
+ * collision world.
+ */
+#define LF_CAPTAIN_DECK_REACH (150.0)
+
+/**
+ * LF_CAPTAIN_DECK_LOAD_ID:
+ *
+ * The load ids of the decks' collision objects: this plus the ship's
+ * id (far above the scenes' FNV ids' usual values and the lockers').
+ */
+#define LF_CAPTAIN_DECK_LOAD_ID (G_GUINT64_CONSTANT(0xdec0000000000000))
+
+/**
+ * lf_captain_build_ship_model:
+ * @table: the ship table
+ * @klass: the ship's class
+ *
+ * The built-in model of a class, our own: the hull's planking in two
+ * strakes over a painted wale, the flat deck with the deck's origin at
+ * the model's origin (engine metres, +Z towards the bow, the keel at
+ * minus the type's depth), the transom, bulwarks with their rail (a
+ * gunwale on the rowboat), the cargo hatch and the mast steps, and on
+ * the cog, the caravel and the carrack a raised quarterdeck with steps
+ * up to it, a rail round it and the cabin's door under it.  The mesh is
+ * in Daggerfall units like every model (docs/mods/models.org): colour
+ * materials, collision its own triangles.
+ *
+ * Returns: (transfer full): the model
+ */
+LfMesh *
+lf_captain_build_ship_model(
+	LfShipTable *table,
+	LfShipClass  klass
+);
+
+/**
+ * lf_captain_get_ship_model:
+ * @self: the captain
+ * @klass: the ship's class
+ *
+ * The model a class draws and walks on: the added model named
+ * %LF_CAPTAIN_SHIP_MODEL_PREFIX and the class's nick (a registration
+ * or a mod's =models/ship-NICK.glb= through the asset store's model
+ * registry; a broken file is a warning), else the built-in
+ * (lf_captain_build_ship_model()).  Resolved once per class until a new
+ * game or a load.
+ *
+ * Returns: (transfer none) (nullable): the model, %NULL without a ship
+ *   table
+ */
+LfMesh *
+lf_captain_get_ship_model(
+	LfCaptain   *self,
+	LfShipClass  klass
+);
+
+/**
+ * lf_captain_get_deck_transform:
+ * @self: the captain
+ * @ship: a ship's id
+ * @out: (out caller-allocates): the engine transform of her deck's
+ *   frame (the model's origin)
+ *
+ * Her place at sea level plus her freeboard, turned to her heading (the
+ * sea's bob and heel are left out: the deck one walks on stays level).
+ *
+ * Returns: %TRUE outside, for a ship of the fleet
+ */
+gboolean
+lf_captain_get_deck_transform(
+	LfCaptain   *self,
+	guint        ship,
+	LfTransform *out
+);
+
+/**
+ * lf_captain_get_deck_count:
+ * @self: the captain
+ *
+ * Returns: the ships whose decks are in the exterior's collision world
+ *   now (those within %LF_CAPTAIN_DECK_REACH of the player, not wrecked,
+ *   while sea.detailed-ships is on)
+ */
+guint
+lf_captain_get_deck_count(LfCaptain *self);
+
+/**
+ * lf_captain_get_deck_ship:
+ * @self: the captain
+ *
+ * Returns: the ship whose deck the player stands on (not at her helm),
+ *   0 for none
+ */
+guint
+lf_captain_get_deck_ship(LfCaptain *self);
+
+/**
+ * lf_captain_step_on_deck:
+ * @self: the captain
+ * @error: return location for a #GError
+ *
+ * Leaves the helm onto her deck, beside it (the Activate at the helm
+ * with sea.detailed-ships on, unless a free berth is near: then she
+ * docks as always).  Under way with hands aboard, the mate holds her
+ * course and her sails while the player walks; without hands she
+ * drifts.  The player away from her deck, the mate drops her anchor.
+ *
+ * Returns: %TRUE when the player stands on her deck; %FALSE with
+ *   %LF_ERROR_NOT_ALLOWED (detailed ships off, not at a helm, a wreck,
+ *   no deck in the collision world)
+ */
+gboolean
+lf_captain_step_on_deck(
+	LfCaptain  *self,
+	GError    **error
+);
+
+/**
+ * lf_captain_near_cabin_door:
+ * @self: the captain
+ *
+ * Returns: the ship whose cabin door the player stands at on her deck
+ *   (within 2 m, sea.cabins on), 0 for none
+ */
+guint
+lf_captain_near_cabin_door(LfCaptain *self);
+
 G_END_DECLS
 
 #endif /* LF_CAPTAIN_H */

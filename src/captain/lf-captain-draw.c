@@ -29,14 +29,57 @@
 #define NEAR_DRAW    (1600.0)
 
 typedef struct {
-	gfloat   light;    /* the scene's light on our colours, 0.2 .. 1 */
-	gboolean night;    /* the lanterns burn */
+	gfloat        light;    /* the scene's light on our colours, 0.2 .. 1 */
+	gboolean      night;    /* the lanterns burn */
+	/* U15.3: the ships' models, uploaded once per class */
+	LfModelBatch *hulls[LF_CAPTAIN_SHIP_CLASSES];
+	LfMesh       *hull_meshes[LF_CAPTAIN_SHIP_CLASSES];   /* weak: what each batch holds */
+	gboolean      hull_failed[LF_CAPTAIN_SHIP_CLASSES];
 } CaptainView;
 
 static void
 view_free(gpointer data)
 {
-	g_free(data);
+	CaptainView *view;
+	guint i;
+
+	view = (CaptainView *)data;
+	for (i = 0; i < LF_CAPTAIN_SHIP_CLASSES; i++)
+		g_clear_object(&view->hulls[i]);
+	g_free(view);
+}
+
+/* the class's model as a batch on the GPU, built on first need */
+static LfModelBatch *
+hull_batch(
+	LfCaptain   *self,
+	CaptainView *view,
+	LfAssets    *assets,
+	LfShipClass  klass
+){
+	g_autoptr(GError) error = NULL;
+	LfMesh *mesh;
+
+	mesh = lf_captain_get_ship_model(self, klass);
+	if (mesh == NULL || assets == NULL)
+		return NULL;
+	if (view->hulls[klass] != NULL && view->hull_meshes[klass] == mesh)
+		return view->hulls[klass];
+	if (view->hull_failed[klass] && view->hull_meshes[klass] == mesh)
+		return NULL;
+	g_clear_object(&view->hulls[klass]);
+	view->hull_meshes[klass] = mesh;
+	view->hull_failed[klass] = TRUE;
+	view->hulls[klass] = lf_model_batch_new(assets);
+	if (!lf_model_batch_add_mesh(view->hulls[klass], mesh, NULL, 0, &error) ||
+	    !lf_model_batch_upload(view->hulls[klass], &error)) {
+		g_warning("captain: the %s model cannot be drawn: %s", lf_enum_to_nick(LF_TYPE_SHIP_CLASS, (gint)klass),
+		          error != NULL ? error->message : "?");
+		g_clear_object(&view->hulls[klass]);
+		return NULL;
+	}
+	view->hull_failed[klass] = FALSE;
+	return view->hulls[klass];
 }
 
 static CaptainView *
@@ -685,6 +728,42 @@ lf_captain_draw(
 		grl_rlgl_pop_matrix();
 	}
 
+	/* --- the detailed ships: the fleet's hulls are their models (lit) --- */
+	self->sea->hide_hulls = FALSE;
+	if (lf_captain_is_enabled(self, "sea-detailed-ships")) {
+		gboolean drawn;
+
+		drawn = TRUE;
+		if (lighting != NULL)
+			lf_lighting_begin_draw(lighting, eye);
+		grl_rlgl_disable_backface_culling();
+		for (i = 0; i < self->sea->ships->len; i++) {
+			LfModelBatch *batch;
+			LfShip *ship;
+			gfloat freeboard;
+
+			ship = (LfShip *)g_ptr_array_index(self->sea->ships, i);
+			if (ship->state == LF_SHIP_STATE_WRECKED || hypot(ship->world_x - px, ship->world_z - pz) / UNITS > NEAR_DRAW)
+				continue;
+			batch = hull_batch(self, view, assets, ship->klass);
+			if (batch == NULL) {
+				drawn = FALSE;
+				continue;
+			}
+			if (!push_ship(self, ship, &wind, sea_y, time, &freeboard))
+				continue;
+			/* the model's origin is her deck */
+			grl_rlgl_translatef(0.0f, freeboard, 0.0f);
+			lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+			grl_rlgl_pop_matrix();
+		}
+		if (lighting != NULL)
+			lf_lighting_end_draw(lighting);
+		grl_rlgl_disable_backface_culling();
+		/* the sea leaves the hulls to the models from the next frame on */
+		self->sea->hide_hulls = drawn;
+	}
+
 	/* --- the detailed ships: the fleet's rigging and lanterns --- */
 	if (lf_captain_is_enabled(self, "sea-detailed-ships")) {
 		for (i = 0; i < self->sea->ships->len; i++) {
@@ -725,8 +804,10 @@ lf_captain_release_gpu(LfCaptain *self)
 {
 	g_return_if_fail(LF_IS_CAPTAIN(self));
 
-	/* nothing is uploaded: the shapes are immediate; the view goes */
+	/* the ships' model batches go with the view; the rest is immediate */
 	if (self->view != NULL && self->view_free != NULL)
 		self->view_free(self->view);
 	self->view = NULL;
+	if (self->sea != NULL)
+		self->sea->hide_hulls = FALSE;
 }

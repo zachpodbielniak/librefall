@@ -325,13 +325,15 @@ draw_ship(
 	grl_rlgl_rotatef((gfloat)ship->heading, 0.0f, 1.0f, 0.0f);
 	/* heel to starboard is a roll towards local -X */
 	grl_rlgl_rotatef(heel, 0.0f, 0.0f, 1.0f);
-	draw_hull(view, (gfloat)type->length, (gfloat)type->beam, freeboard, draft,
-	          ship->state == LF_SHIP_STATE_WRECKED);
+	/* U15.3: with the detailed ships their models draw the hulls */
+	if (!self->hide_hulls || ship->state == LF_SHIP_STATE_WRECKED)
+		draw_hull(view, (gfloat)type->length, (gfloat)type->beam, freeboard, draft,
+		          ship->state == LF_SHIP_STATE_WRECKED);
 	if (ship->state != LF_SHIP_STATE_WRECKED) {
 		draw_rig(view, type, ship, freeboard);
 		draw_oars(view, type, ship, freeboard, time);
 		/* a raised quarterdeck on the bigger ships */
-		if (ship->klass >= LF_SHIP_CLASS_COG) {
+		if (ship->klass >= LF_SHIP_CLASS_COG && !self->hide_hulls) {
 			GrlColor deck;
 
 			deck = shade(view, 150, 112, 72);

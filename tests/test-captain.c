@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "fixtures/lf-test-data.h"
+#include "fixtures/lf-test-gltf.h"
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-m6.h"
 #include "fixtures/lf-test-maps.h"
@@ -211,6 +212,147 @@ static void
 lf_test_objective_source_init(LfTestObjectiveSource *self)
 {
 	(void)self;
+}
+
+/* ------------------------------------------------------------------ */
+/* The ships' models                                                   */
+/* ------------------------------------------------------------------ */
+
+/* the ray straight down at a point of the deck's frame */
+static gboolean
+deck_height(
+	LfCollisionWorld *world,
+	gfloat            x,
+	gfloat            z,
+	gfloat           *out_y
+){
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat down[3];
+
+	origin[0] = x;
+	origin[1] = 6.0f;
+	origin[2] = z;
+	down[0] = 0.0f;
+	down[1] = -1.0f;
+	down[2] = 0.0f;
+	if (!lf_collision_world_raycast(world, origin, down, 20.0f, &hit))
+		return FALSE;
+	*out_y = hit.position[1];
+	return TRUE;
+}
+
+/* walks a standing capsule from @from by @motion over the deck */
+static void
+walk(
+	LfCollisionWorld *world,
+	const gfloat     *from,
+	gfloat            dx,
+	gfloat            dz,
+	LfCollisionMove  *out
+){
+	gfloat feet[3];
+	gfloat motion[3];
+	guint i;
+
+	memcpy(feet, from, sizeof(feet));
+	for (i = 0; i < 40; i++) {
+		motion[0] = dx / 40.0f;
+		motion[1] = -0.05f;
+		motion[2] = dz / 40.0f;
+		lf_collision_world_move_capsule(world, feet, LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT, motion,
+		                                LF_PLAYER_MOTOR_STEP_HEIGHT, LF_PLAYER_MOTOR_MAX_SLOPE, out);
+		memcpy(feet, out->position, sizeof(feet));
+	}
+}
+
+static void
+test_ship_models(void)
+{
+	g_autoptr(GError) error = NULL;
+	LfShipTable *table;
+	guint k;
+
+	table = lf_ship_table_get_default();
+	g_assert_nonnull(table);
+	for (k = LF_SHIP_CLASS_ROWBOAT; k <= LF_SHIP_CLASS_CARRACK; k++) {
+		g_autoptr(LfMesh) mesh = NULL;
+		g_autoptr(LfCollisionWorld) world = NULL;
+		g_autoptr(LfCollisionGeometry) geometry = NULL;
+		g_autoptr(LfSceneObject) object = NULL;
+		g_autofree gchar *source = NULL;
+		const LfShipType *type;
+		LfCollisionMove move;
+		LfTransform identity;
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat feet[3];
+		gfloat y;
+		gfloat half;
+
+		y = -100.0f;
+		type = lf_ship_table_get_ship_type(table, (LfShipClass)k);
+		mesh = lf_captain_build_ship_model(table, (LfShipClass)k);
+		g_assert_nonnull(mesh);
+		half = (gfloat)type->beam * 0.5f;
+		/* --- ours, colour materials, its own triangles collide --- */
+		source = g_strdup_printf("librefall:ship-%s", lf_enum_to_nick(LF_TYPE_SHIP_CLASS, (gint)k));
+		g_assert_cmpstr(lf_mesh_get_source(mesh), ==, source);
+		g_assert_cmpint(lf_mesh_get_collision(mesh), ==, LF_MESH_COLLISION_MODEL);
+		g_assert_cmpuint(lf_mesh_get_triangle_count(mesh), >, 40);
+		g_assert_cmpuint(lf_mesh_get_submesh_count(mesh), >=, 5);
+		{
+			guint archive;
+
+			g_assert_true(lf_mesh_get_submesh_texture(mesh, 0, &archive, NULL));
+			g_assert_cmpuint(archive, ==, LF_MESH_NO_TEXTURE);
+		}
+		/* --- the hull's size: the type's (Daggerfall units: 40 a metre, y and z flipped) --- */
+		lf_mesh_get_bounds(mesh, lo, hi);
+		g_assert_cmpfloat(fabsf(hi[1] / 40.0f - (gfloat)type->depth), <, 0.01f);       /* the keel */
+		g_assert_cmpfloat(hi[0] / 40.0f, <=, half + 0.01f);
+		g_assert_cmpfloat(lo[0] / 40.0f, >=, -half - 0.01f);
+		g_assert_cmpfloat(fabsf((hi[2] - lo[2]) / 40.0f - (gfloat)type->length), <, 0.01f);
+
+		/* --- the deck: walkable at the model's origin height --- */
+		geometry = lf_collision_geometry_new();
+		lf_collision_geometry_append_mesh(geometry, mesh, NULL, LF_COLLISION_TAG_STATIC);
+		lf_transform_identity(&identity);
+		object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, 77, &identity);
+		lf_scene_object_set_collision(object, geometry);
+		world = lf_collision_world_new();
+		g_assert_true(lf_collision_world_add_object(world, object, &error));
+		g_assert_no_error(error);
+		g_assert_true(deck_height(world, 0.0f, -0.05f * (gfloat)type->length, &y));
+		g_assert_cmpfloat(fabsf(y), <, 0.02f);
+		if (k >= LF_SHIP_CLASS_COG) {
+			/* the quarterdeck, 1.2 m up, and its steps */
+			g_assert_true(deck_height(world, -0.9f, -0.32f * (gfloat)type->length, &y));
+			g_assert_cmpfloat(fabsf(y - 1.2f), <, 0.02f);
+			feet[0] = 0.0f;
+			feet[1] = 0.02f;
+			feet[2] = -0.22f * (gfloat)type->length + 2.5f;
+			walk(world, feet, 0.0f, -3.5f, &move);
+			g_assert_true(move.grounded);
+			g_assert_cmpfloat(fabsf(move.position[1] - 1.2f), <, 0.05f);   /* up the steps */
+			g_assert_cmpuint(move.ground_load_id, ==, 77);
+		}
+		/* --- the bulwark holds the player aboard; the entry port lets them off --- */
+		feet[0] = 0.0f;
+		feet[1] = 0.02f;
+		feet[2] = -0.05f * (gfloat)type->length;
+		walk(world, feet, half + 3.0f, 0.0f, &move);
+		if (k == LF_SHIP_CLASS_ROWBOAT) {
+			/* a gunwale only: over it */
+			g_assert_cmpfloat(move.position[0], >, half);
+		} else {
+			g_assert_cmpfloat(move.position[0], <, half);
+			g_assert_true(move.hit_wall);
+			feet[2] = 0.15f * (gfloat)type->length;
+			walk(world, feet, half + 3.0f, 0.0f, &move);
+			g_assert_cmpfloat(move.position[0], >, half);
+		}
+	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -1626,6 +1768,280 @@ test_session_cabin(
 	}
 }
 
+/* a point of deep water off the town's harbour, far from its berths */
+static void
+deep_water_off_harbour(
+	Ca      *t,
+	gdouble *out_x,
+	gdouble *out_z
+){
+	LfStreamingPlan *plan;
+	LfHarbour *harbour;
+	gdouble x;
+	gdouble z;
+	gdouble step;
+	gfloat sea_y;
+
+	harbour = harbour_of(t);
+	g_assert_true(lf_harbour_get_place(harbour, LF_HARBOUR_PLACE_BERTH, 0, &x, &z, NULL));
+	g_assert_true(lf_sea_get_sea_level(t->sea, &sea_y));
+	plan = lf_overworld_get_streaming_plan(lf_world_get_overworld(lf_session_get_world(t->session)));
+	for (step = 150.0; step < 3000.0; step += 20.0) {
+		gfloat at[3];
+		gfloat ground;
+
+		/* deep water, and the ground the player meets there too (past
+		 * the town's flattened shelf) */
+		lf_streaming_plan_world_to_engine(plan, x, z - step * UNITS, at);
+		if (lf_sea_get_depth(t->sea, x, z - step * UNITS) >= 8.0 &&
+		    lf_overworld_get_ground_height(lf_world_get_overworld(lf_session_get_world(t->session)), at[0], at[2],
+		                                   &ground) &&
+		    ground <= sea_y + 0.05f) {
+			*out_x = x;
+			*out_z = z - step * UNITS;
+			return;
+		}
+	}
+	g_assert_not_reached();
+}
+
+/* the player's feet in @ship's deck frame */
+static void
+player_on_deck(
+	Ca     *t,
+	guint   ship,
+	gfloat *local
+){
+	LfTransform transform;
+	gfloat feet[3];
+	gfloat d[3];
+	gfloat rad;
+
+	g_assert_true(lf_captain_get_deck_transform(t->captain, ship, &transform));
+	lf_session_get_player_position(t->session, feet);
+	d[0] = feet[0] - transform.m[12];
+	d[1] = feet[1] - transform.m[13];
+	d[2] = feet[2] - transform.m[14];
+	rad = (gfloat)(lf_sea_find_ship(t->sea, ship)->heading * G_PI / 180.0);
+	local[0] = cosf(rad) * d[0] - sinf(rad) * d[2];
+	local[1] = d[1];
+	local[2] = sinf(rad) * d[0] + cosf(rad) * d[2];
+}
+
+static void
+test_session_decks(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	const LfShipType *type;
+	LfWorld *world;
+	LfShip *ship;
+	gfloat local[3];
+	gdouble x;
+	gdouble z;
+	gdouble before_x;
+	gdouble before_z;
+	guint sloop;
+	guint cog;
+
+	(void)data;
+	world = lf_session_get_world(t->session);
+	deep_water_off_harbour(t, &x, &z);
+
+	/* --- a sloop at sea, her helm taken: her deck is in the world --- */
+	sloop = own_berthed(t, LF_SHIP_CLASS_SLOOP, 0);
+	g_assert_true(lf_sea_place_ship(t->sea, sloop, x, z, 0.0, &error));
+	g_assert_no_error(error);
+	put_at(t, x, z, -1.0f);
+	g_assert_true(lf_sea_board(t->sea, sloop, &error));
+	g_assert_no_error(error);
+	ticks(t, 2);
+	g_assert_cmpuint(lf_captain_get_deck_count(t->captain), >=, 1);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, 0);
+	g_assert_nonnull(lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_SLOOP));
+	g_assert_true(lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_SLOOP) ==
+	              lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_SLOOP));
+
+	/* --- Activate at the helm: onto her deck, beside the helm --- */
+	g_assert_cmpint(activate(t), ==, LF_ACTIVATION_OUTCOME_CONSUMED);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, 0);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, sloop);
+	ticks(t, 90);
+	/* standing on her deck, not in the sea */
+	player_on_deck(t, sloop, local);
+	g_assert_cmpfloat(fabsf(local[1]), <, 0.1f);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, sloop);
+	g_assert_cmpint(lf_player_motor_get_mode(lf_session_get_player_motor(t->session)), ==, LF_MOTOR_MODE_GROUND);
+
+	/* --- under way the mate sails her; the deck carries the player --- */
+	ship = lf_sea_find_ship(t->sea, sloop);
+	type = lf_ship_table_get_ship_type(lf_sea_get_table(t->sea), ship->klass);
+	ship->crew = type->crew_min + 1;
+	ship->state = LF_SHIP_STATE_SAILING;
+	ship->sail = 1.0;
+	ship->speed = 3.0;
+	before_x = ship->world_x;
+	before_z = ship->world_z;
+	ticks(t, 120);
+	g_assert_cmpfloat(hypot(ship->world_x - before_x, ship->world_z - before_z) / UNITS, >, 3.0);
+	g_assert_cmpint(ship->state, ==, LF_SHIP_STATE_SAILING);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, sloop);
+	player_on_deck(t, sloop, local);
+	g_assert_cmpfloat(fabsf(local[1]), <, 0.15f);
+	g_assert_cmpfloat(fabsf(local[2]), <, (gfloat)type->length * 0.5f);
+	g_assert_cmpfloat(fabsf(local[0]), <, (gfloat)type->beam * 0.5f);
+
+	/* --- Activate on her deck: her helm again; again off it --- */
+	g_assert_cmpint(activate(t), ==, LF_ACTIVATION_OUTCOME_CONSUMED);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, sloop);
+	g_assert_true(lf_captain_step_on_deck(t->captain, &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_captain_step_on_deck(t->captain, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+
+	/* --- over the side: the mate drops her anchor --- */
+	put_at(t, ship->world_x + 40.0 * UNITS, ship->world_z, 1.0f);
+	ticks(t, 2);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, 0);
+	g_assert_cmpint(ship->state, ==, LF_SHIP_STATE_ANCHORED);
+	g_assert_cmpfloat(ship->speed, ==, 0.0);
+
+	/* --- a cog at anchor: from her deck through the cabin's door --- */
+	cog = own_berthed(t, LF_SHIP_CLASS_COG, 1);
+	g_assert_true(lf_sea_place_ship(t->sea, cog, x + 60.0 * UNITS, z, 90.0, &error));
+	g_assert_no_error(error);
+	put_at(t, x + 60.0 * UNITS, z, -1.0f);
+	g_assert_true(lf_sea_board(t->sea, cog, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_captain_step_on_deck(t->captain, &error));
+	g_assert_no_error(error);
+	ticks(t, 30);
+	/* on the quarterdeck beside the helm */
+	player_on_deck(t, cog, local);
+	g_assert_cmpfloat(fabsf(local[1] - 1.2f), <, 0.1f);
+	g_assert_cmpuint(lf_captain_near_cabin_door(t->captain), ==, 0);
+	{
+		LfTransform transform;
+		gfloat door[3];
+		gfloat feet[3];
+		gfloat half;
+
+		ship = lf_sea_find_ship(t->sea, cog);
+		type = lf_ship_table_get_ship_type(lf_sea_get_table(t->sea), ship->klass);
+		half = (gfloat)type->beam * 0.5f;
+		/* before the door under the quarterdeck, beside the steps */
+		door[0] = 0.5f * (0.8f + 0.72f * half);
+		door[1] = 0.05f;
+		door[2] = -0.22f * (gfloat)type->length + 0.8f;
+		g_assert_true(lf_captain_get_deck_transform(t->captain, cog, &transform));
+		lf_transform_apply(&transform, door, feet);
+		lf_session_teleport_player(t->session, feet);
+	}
+	ticks(t, 2);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, cog);
+	g_assert_cmpuint(lf_captain_near_cabin_door(t->captain), ==, cog);
+	g_assert_cmpint(activate(t), ==, LF_ACTIVATION_OUTCOME_CONSUMED);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_INTERIOR);
+	g_assert_cmpuint(lf_captain_get_cabin_ship(t->captain), ==, cog);
+	g_assert_cmpuint(lf_captain_get_deck_count(t->captain), ==, 0);
+	g_assert_true(lf_captain_leave_cabin(t->captain, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, cog);
+	ticks(t, 2);
+	g_assert_cmpuint(lf_captain_get_deck_count(t->captain), >=, 2);
+
+	/* --- the decks off: Activate leaves the helm the sea's way --- */
+	g_object_set(t->world.config, "sea-detailed-ships", FALSE, NULL);
+	ticks(t, 1);
+	g_assert_cmpuint(lf_captain_get_deck_count(t->captain), ==, 0);
+	g_assert_false(lf_captain_step_on_deck(t->captain, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(activate(t), ==, LF_ACTIVATION_OUTCOME_CONSUMED);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, 0);
+	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, 0);
+}
+
+/* a mod's ship model through the model registry */
+static void
+test_session_ship_model(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(GBytes) cube = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	LfModelRegistry *registry;
+	LfMesh *mesh;
+
+	(void)data;
+	dir = g_build_filename(g_get_tmp_dir(), "ship-models", NULL);
+	cube = lf_tg_cube_glb(3.0f, NULL, NULL, FALSE);
+	lf_tg_write(dir, "my-sloop.glb", cube);
+	lf_tg_write_text(dir, "broken.glb", "not a model");
+	path = g_build_filename(dir, "my-sloop.glb", NULL);
+	broken = g_build_filename(dir, "broken.glb", NULL);
+	registry = lf_assets_get_model_registry(lf_session_get_assets(t->session));
+
+	/* --- the built-in until a model of the name is registered --- */
+	mesh = lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_SLOOP);
+	g_assert_cmpstr(lf_mesh_get_source(mesh), ==, "librefall:ship-sloop");
+	g_assert_true(lf_model_registry_register(registry, "ship-sloop", path, &error));
+	g_assert_no_error(error);
+	/* resolved once: a new game resolves again */
+	g_assert_true(lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_SLOOP) == mesh);
+	lf_captain_reset(t->captain);
+	mesh = lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_SLOOP);
+	g_assert_cmpstr(lf_mesh_get_source(mesh), ==, path);
+	g_assert_cmpuint(lf_mesh_get_triangle_count(mesh), ==, 12);
+	/* the other classes keep ours */
+	g_assert_cmpstr(lf_mesh_get_source(lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_COG)), ==,
+	                "librefall:ship-cog");
+
+	/* --- a broken model: a warning and ours --- */
+	g_assert_true(lf_model_registry_register(registry, "ship-cog", broken, &error));
+	g_assert_no_error(error);
+	lf_captain_reset(t->captain);
+	g_test_expect_message(G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "*ship-cog model*");
+	mesh = lf_captain_get_ship_model(t->captain, LF_SHIP_CLASS_COG);
+	g_test_assert_expected_messages();
+	g_assert_cmpstr(lf_mesh_get_source(mesh), ==, "librefall:ship-cog");
+
+	/* --- the registered sloop is the deck walked on: the cube's top --- */
+	{
+		LfTransform transform;
+		gdouble x;
+		gdouble z;
+		guint sloop;
+
+		deep_water_off_harbour(t, &x, &z);
+		sloop = own_berthed(t, LF_SHIP_CLASS_SLOOP, 0);
+		g_assert_true(lf_sea_place_ship(t->sea, sloop, x, z, 0.0, &error));
+		g_assert_no_error(error);
+		put_at(t, x, z, -1.0f);
+		ticks(t, 2);
+		g_assert_cmpuint(lf_captain_get_deck_count(t->captain), ==, 1);
+		g_assert_true(lf_captain_get_deck_transform(t->captain, sloop, &transform));
+		{
+			LfCollisionHit hit;
+			gfloat origin[3];
+			gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+
+			origin[0] = transform.m[12];
+			origin[1] = transform.m[13] + 8.0f;
+			origin[2] = transform.m[14];
+			g_assert_true(lf_collision_world_raycast(lf_world_get_collision(lf_session_get_world(t->session)),
+			                                         origin, down, 20.0f, &hit));
+			g_assert_cmpuint(hit.object_load_id, ==, LF_CAPTAIN_DECK_LOAD_ID + sloop);
+			g_assert_cmpfloat(fabsf(hit.position[1] - (transform.m[13] + 3.0f)), <, 0.02f);
+		}
+	}
+}
+
 /* the first ocean hole of the synthetic sea */
 static LfSeaFeature *
 find_hole(Ca *t)
@@ -2095,6 +2511,11 @@ test_session_window_and_lua(
 		"assert(not pcall(lf.captain.enter_cabin))\n"
 		"assert(not pcall(lf.captain.leave_cabin))\n"
 		"assert(lf.captain.locker(77) == 0)\n"
+		"assert(lf.captain.ship_model('carrack') == 'librefall:ship-carrack')\n"
+		"assert(not pcall(lf.captain.ship_model, 'galleon'))\n"
+		"assert(lf.captain.decks() == 0)\n"
+		"assert(lf.captain.deck() == 0)\n"
+		"assert(not pcall(lf.captain.step_on_deck))\n"
 		"assert(type(lf.captain.holes()) == 'string')\n"
 		"assert(not pcall(lf.captain.dive, 'hole:1,1'))\n"
 		"assert(lf.captain.flooded() == false)\n"
@@ -2130,6 +2551,7 @@ main(
 	g_test_add_func("/captain/market", test_market);
 	g_test_add_func("/captain/contract-board", test_contract_board);
 	g_test_add_func("/captain/eltheric", test_eltheric);
+	g_test_add_func("/captain/ship-models", test_ship_models);
 	g_test_add("/captain/session/off", Ca, NULL, ca_setup_off, test_session_off, ca_teardown);
 	g_test_add("/captain/session/post-and-hunt", Ca, NULL, ca_setup, test_session_post_and_hunt, ca_teardown);
 	g_test_add("/captain/session/survey-and-deadline", Ca, NULL, ca_setup, test_session_survey_and_deadline,
@@ -2140,6 +2562,8 @@ main(
 	g_test_add("/captain/session/charts", Ca, NULL, ca_setup, test_session_charts, ca_teardown);
 	g_test_add("/captain/session/trade", Ca, NULL, ca_setup, test_session_trade, ca_teardown);
 	g_test_add("/captain/session/cabin", Ca, NULL, ca_setup, test_session_cabin, ca_teardown);
+	g_test_add("/captain/session/decks", Ca, NULL, ca_setup, test_session_decks, ca_teardown);
+	g_test_add("/captain/session/ship-model", Ca, NULL, ca_setup, test_session_ship_model, ca_teardown);
 	g_test_add("/captain/session/ocean-hole", Ca, NULL, ca_setup, test_session_ocean_hole, ca_teardown);
 	g_test_add("/captain/session/wreck", Ca, NULL, ca_setup, test_session_wreck, ca_teardown);
 	g_test_add("/captain/session/open-ocean", Ca, NULL, ca_setup, test_session_open_ocean, ca_teardown);

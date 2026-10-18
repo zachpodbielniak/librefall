@@ -1153,6 +1153,37 @@ lf_sea_leave_helm(
 	return TRUE;
 }
 
+void
+lf_sea_release_helm(LfSea *self)
+{
+	g_return_if_fail(LF_IS_SEA(self));
+
+	if (self->helm == 0)
+		return;
+	self->helm = 0;
+	self->aground = FALSE;
+	emit_changed(self);
+}
+
+gboolean
+lf_sea_helm_can_dock(LfSea *self)
+{
+	const LfShipType *type;
+	LfHarbour *harbour;
+	LfShip *ship;
+	guint berth;
+
+	g_return_val_if_fail(LF_IS_SEA(self), FALSE);
+
+	ship = lf_sea_find_ship(self, self->helm);
+	if (ship == NULL || ship->state == LF_SHIP_STATE_WRECKED)
+		return FALSE;
+	type = lf_ship_table_get_ship_type(self->table, ship->klass);
+	harbour = NULL;
+	berth = 0;
+	return free_berth_near(self, ship, LF_SEA_DOCK_REACH + type->length * 0.5, &harbour, &berth);
+}
+
 /*
  * helm_filter:
  * The session's input filter: at the helm the keys steer the ship.

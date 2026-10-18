@@ -34,6 +34,14 @@ typedef struct {
 	gfloat origin[3];
 } LfCaptainIslandChunk;
 
+/* M15 (U15.3): a ship's walkable deck in the exterior's collision world */
+typedef struct {
+	LfSceneObject *object;         /* owned: her deck's collision, moved with her */
+	LfShipClass    klass;
+} LfCaptainDeck;
+
+#define LF_CAPTAIN_SHIP_CLASSES (LF_SHIP_CLASS_CARRACK + 1)
+
 /* a source of sinkings listened to */
 typedef struct {
 	GWeakRef source;
@@ -79,6 +87,13 @@ struct _LfCaptain {
 	gboolean     in_ocean;
 	gboolean     bound_said;
 	GHashTable  *island_chunks;    /* island id -> LfCaptainIslandChunk * */
+
+	/* detailed ships: the models and the walkable decks */
+	LfMesh              *ship_models[LF_CAPTAIN_SHIP_CLASSES];     /* owned, resolved once */
+	LfCollisionGeometry *deck_geometry[LF_CAPTAIN_SHIP_CLASSES];   /* owned, from the models */
+	GHashTable          *decks;        /* ship id -> LfCaptainDeck * */
+	LfCollisionWorld    *deck_world;   /* owned: the collision world the decks are in */
+	guint                deck_ship;    /* the deck the player stands on (not at her helm) */
 
 	/* the objective sources */
 	GPtrArray   *sources;          /* LfCaptainSource * */
@@ -131,6 +146,22 @@ lf_captain_drop_islands(
 	LfCaptain *self,
 	gboolean   remove
 );
+
+/* lf-captain-deck.c: the decks' tick (before the player moves) */
+void
+lf_captain_update_decks(LfCaptain *self);
+
+/* lf-captain-deck.c: takes every deck out of the collision world */
+void
+lf_captain_drop_decks(LfCaptain *self);
+
+/* lf-captain-deck.c: frees an LfCaptainDeck (the decks table's values) */
+void
+lf_captain_deck_free(gpointer data);
+
+/* lf-captain-deck.c: forgets the resolved models (a new game, a load) */
+void
+lf_captain_forget_ship_models(LfCaptain *self);
 
 G_END_DECLS
 

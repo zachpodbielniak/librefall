@@ -2059,13 +2059,17 @@ run_tick(
 	 * tile (record 0, PlayerMotor.GetOnExteriorWaterMethod) --- */
 	{
 		LfOverworld *overworld;
+		guint64 ground;
 		guint record;
 
 		overworld = lf_world_get_space(self->world) == LF_SPACE_EXTERIOR
 		            ? lf_world_get_overworld(self->world) : NULL;
 		lf_player_motor_get_position(self->motor, feet);
+		/* M15 (U15.3): a body standing on an object (a ship's deck over
+		 * the sea) is not on the water tile under it */
+		lf_player_motor_get_contacts(self->motor, &ground, NULL);
 		lf_player_motor_set_on_water_tile(self->motor,
-		                                  overworld != NULL &&
+		                                  overworld != NULL && ground == LF_SCENE_OBJECT_LOAD_ID_NONE &&
 		                                  lf_overworld_get_tile_at(overworld, feet[0], feet[2], &record) &&
 		                                  record == 0);
 	}

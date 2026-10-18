@@ -48,6 +48,9 @@ struct _LfSea {
 	LfSeaOpenWaterFunc open_water;
 	gpointer           open_water_data;
 	GDestroyNotify     open_water_destroy;
+
+	/* M15 (U15.3): the detailed ships draw the hulls (their models) */
+	gboolean           hide_hulls;
 };
 
 /* lf-sea.c: a boolean option (FALSE without a config) */
@@ -78,6 +81,17 @@ lf_sea_ground_engine_y(
 	gdouble  world_x,
 	gdouble  world_z
 );
+
+/* lf-sea.c (U15.3): lets go of the helm, the player stays where they
+ * are and the ship as she is (the walkable decks: the player steps
+ * away from the helm onto her deck) */
+void
+lf_sea_release_helm(LfSea *self);
+
+/* lf-sea.c (U15.3): a free berth lies near the ship at the helm, so
+ * leaving the helm would tie her up there */
+gboolean
+lf_sea_helm_can_dock(LfSea *self);
 
 G_END_DECLS
 

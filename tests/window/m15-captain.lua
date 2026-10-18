@@ -19,6 +19,11 @@
 --   04-open-ocean        out past the western edge of the map at a
 --                        caravel's helm: open water and a small island
 --                        with its camp or ruin ahead
+--   05-deck              stepped off the caravel's helm onto her
+--                        quarterdeck, looking forward along her deck: the
+--                        ship's model (planking, the painted wale,
+--                        bulwarks with the entry ports, the hatch, the
+--                        steps down) under her masts
 -- Windows hold the simulation, so the script advances from draw-hud,
 -- once the quick start's message boxes are closed.
 
@@ -176,6 +181,19 @@ local steps = {
 		look_from(px, lf.sea.sea_level() + 4, pz, island[3], island[4], lf.sea.sea_level() + island[6] * 0.5)
 	end, check = function()
 		lf.test.assert(lf.captain.ocean(), "out on the Eltheric Ocean")
+	end },
+
+	{ name = "05-deck", wait = 90, act = function()
+		lf.test.assert(lf.captain.step_on_deck(), "onto the caravel's deck")
+	end, ready = function()
+		return lf.captain.deck() == caravel
+	end, before_shot = function()
+		-- her heading is the yaw that looks along her bow
+		local f = split(lf.sea.ship(caravel), "\t")
+		lf.player.look(f[9], -12)
+	end, check = function()
+		lf.test.assert(lf.captain.deck() == caravel, "still on her deck")
+		lf.test.assert(lf.captain.decks() >= 1, "her deck is walkable")
 	end }
 }
 

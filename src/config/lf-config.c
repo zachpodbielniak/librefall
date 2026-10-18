@@ -3505,8 +3505,9 @@ lf_config_class_init(LfConfigClass *klass)
 	 * Detailed ships (M15, U15.3).
 	 */
 	properties[PROP_SEA_DETAILED_SHIPS] = g_param_spec_boolean("sea-detailed-ships", NULL,
-		"Ships in more detail: stays, shrouds and ratlines, gun ports with their guns, a bowsprit, "
-		"a crow's nest, pennants and lanterns lit from dusk to dawn, less of it farther off "
+		"Ships as models (ours, or a mod's models/ship-NICK.glb) with walkable decks, stays, shrouds "
+		"and ratlines, gun ports with their guns, a bowsprit, a crow's nest, pennants and lanterns lit "
+		"from dusk to dawn, less of it farther off; Activate at the helm steps onto her deck "
 		"(inert while sea.enabled is off) (M15)",
 		FALSE, RW_FLAGS);
 
