@@ -53,6 +53,7 @@ struct _LfEntityManager {
 	LfEnemyCatalog   *catalog;     /* owned, nullable */
 	LfRandom         *random;      /* owned */
 	LfPlayer         *player;      /* owned, nullable */
+	LfItemTemplateTable *templates; /* owned, nullable: remembered inventories */
 	GPtrArray        *entities;    /* LfEntity (owned), active space */
 
 	/* per-space records: space key -> GVariant a{sv} (load id string ->
@@ -126,6 +127,7 @@ lf_entity_manager_finalize(GObject *object)
 	g_hash_table_unref(self->spaces);
 	g_hash_table_unref(self->hurt21);
 	g_free(self->space_key);
+	g_clear_object(&self->templates);
 	G_OBJECT_CLASS(lf_entity_manager_parent_class)->finalize(object);
 }
 
@@ -796,12 +798,15 @@ enemy_from_spawn(
  */
 static gboolean
 apply_record(
-	LfEnemy  *enemy,
-	GVariant *record
+	LfEntityManager *self,
+	LfEnemy         *enemy,
+	GVariant        *record
 ){
 	g_autoptr(GError) error = NULL;
 
-	if (!lf_entity_restore_state(LF_ENTITY(enemy), record, NULL, &error)) {
+	/* the templates restore a remembered inventory (without them a foe
+	 * that carries anything came back fresh: M17 found it on real data) */
+	if (!lf_entity_restore_state(LF_ENTITY(enemy), record, self->templates, &error)) {
 		g_debug("entity manager: record of %s ignored: %s",
 		        lf_entity_get_name(LF_ENTITY(enemy)), error->message);
 		return FALSE;
@@ -859,7 +864,7 @@ enemy_from_record(
 		return NULL;
 	}
 	load_sprite(self, enemy);
-	if (!apply_record(enemy, record))
+	if (!apply_record(self, enemy, record))
 		return NULL;
 	return (LfEnemy *)g_steal_pointer(&enemy);
 }
@@ -955,7 +960,7 @@ populate(LfEntityManager *self)
 		if (records != NULL) {
 			record = g_variant_lookup_value(records, key, G_VARIANT_TYPE_VARDICT);
 			if (record != NULL)
-				restored = apply_record(enemy, record);
+				restored = apply_record(self, enemy, record);
 		}
 		g_hash_table_add(used, g_steal_pointer(&key));
 		add_full(self, LF_ENTITY(enemy), restored);
@@ -1477,4 +1482,14 @@ lf_entity_manager_release_gpu(LfEntityManager *self)
 		if (LF_IS_ENEMY(entity) && lf_enemy_get_billboard(LF_ENEMY(entity)) != NULL)
 			lf_mobile_billboard_release_gpu(lf_enemy_get_billboard(LF_ENEMY(entity)));
 	}
+}
+
+void
+lf_entity_manager_set_item_templates(
+	LfEntityManager     *self,
+	LfItemTemplateTable *templates
+){
+	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
+
+	g_set_object(&self->templates, templates);
 }

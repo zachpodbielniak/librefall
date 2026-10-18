@@ -1,0 +1,184 @@
+#+title: Player against player
+#+description: Duels, the wild zone, rated arenas in seasons, battlegrounds (capture the flag, resource control, the Iliac Bay siege), queues on LrgMmoMatchmaker with bots filling them, leavers, deserters, honour, titles, the windows, the slash commands and lf.pvp (M19, U19.2)
+#+authors: Zach Podbielniak
+#+categories: librefall online pvp m19
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M19's unit U19.2 ([[file:../design/m19-contract.org][m19-contract.org]]) lets the players of a realm fight each other, always on the server's terms.  =LfServerPvp= (=src/online/lf-server-pvp.h=, owned by =LfServer=, =lf_server_get_pvp()=) decides who may strike whom and keeps the score of every fight; the blow itself is the shared world's (=world-action= =attack= on a player's body, [[file:world.org][world.org]]).  The client's view is =LfOnlinePvp= (=src/online/lf-online-pvp.h=, =lf_online_pvp_get_for_client()=); the game's side (=src/online/lf-pvp-game.c=, owned by the =online= feature) enters the match maps, stands puppets for the rivals and turns the events into lines.
+
+#+begin_example
+ game                                  librefall-server
+ ----                                  ----------------
+ LfPvpGame (lf-pvp-game.c)              LfServerPvp (lf-server-pvp.c)
+   /duel, /pvp, the PvP windows           duels: consent, countdown, yield
+   the match map (custom interior)        the wild zone: protection, honour
+   rivals' puppets -> world "attack" ---> who may strike whom (contexts)
+ LfOnlinePvp (the view)                   queues: LrgMmoMatchmaker team matches,
+   PVP ------------------------------->     bots filling a waiting queue
+   <-- PVP_STATE / PVP_EVENT /            matches: rooms, phases, objectives,
+       PVP_SCOREBOARD / PVP_RATINGS         leavers, deserters, results
+                                          seasons: LrgMmoSeason ratings (Elo),
+ LfServerWorld: strikes, PvP deaths,        champions, honour, history
+   respawns, the tally (character v4)    the "pvp" record (season, counter)
+#+end_example
+
+Nothing happens until the server key =pvp-enabled= is set: without it every PvP request is refused ("this realm has no fights between players") and so is every blow at a player.  The game's options are unchanged: offline play never meets any of it.
+
+* Who may strike whom
+
+A player may strike another player in exactly one of these contexts (=lf_server_pvp_are_enemies()=, which the realm's bots ask too):
+
+| Context | When |
+|---------+------|
+| duel | the two fight a duel that counted down |
+| match | both are in the same running match, on different sides, both present |
+| wild | both stand in the same room of the wild zone, are not in one group, and neither is protected |
+
+Everything else is refused with the reason as a world =refused= event: "you cannot fight other players here", "a duel is fought by two alone" (a third player, or a duellist striking someone else), "not your own side", "not your own group", "the fight has not begun" (a match's countdown, a duel's), "they are protected for a while", "you are not in the same match".  Healing an enemy of a duel or a match, or across a match's edge, is refused too ("you cannot help an enemy"); resting and journeys are refused while a duel or match runs.
+
+A blow at a player is the world's (=lf_server_world_strike_player()=): both alive, in the same room, within =melee-reach=, at most one per =attack-interval=, the server's dice (=1 + d(3 + level) + (strength - 50) / 10=), a tenth of the blows miss.  The victim stops resting and journeying.  In a duel the blow that would fell a player leaves one point instead: that player yields (no death, no loss).  Elsewhere the victim falls: a PvP death costs no gold and no renown (=lf_server_world_pvp_died()=), the killer and the victim get the kill and the death in their tally.
+
+* Duels
+
+=duel= (target: an account or display name) challenges a living player in the same room within =pvp-duel-range=; refused for oneself, a player who has a duel or challenge already, a player in a match, the dead, a match room, a player who blocks challenges (=duel-block= 1), and for =LF_PVP_DUEL_ASK_SECONDS= after the same player declined.  The challenged player hears =duel-challenged= and answers =duel-accept= or =duel-decline=; no answer within =LF_PVP_DUEL_ASK_SECONDS= withdraws it.  Accepted, the duel counts down =LF_PVP_DUEL_COUNTDOWN_SECONDS=, then runs:
+
+- one player yields (=yielded=): the other wins;
+- =duel-forfeit=: the other wins (=forfeit=); before the answer it withdraws the challenge;
+- a player more than twice =pvp-duel-range= from the duel's middle, or out of the room, flees (=fled=);
+- a player who leaves the realm loses (=left=);
+- after =pvp-duel-seconds= it is a draw (=time=).
+
+Duels count in the tally (=duels-won=, =duels-lost=) and give no honour.  =LfServerPvp::duel-ended= (first, second, winner or NULL, why) tells the server's code.
+
+* The wild zone
+
+=pvp-wild-zones= names its rooms: room keys separated by semicolons, a key ending in =*= every room starting with it (=exterior:*= is the whole overworld).  Match rooms are never wild.  Entering a wild room the player hears =wild= (1; leaving: 0) and is protected for =pvp-protect-seconds= (=protected= with the seconds), and again after standing up there; striking someone ends one's own protection.  A kill there gives the killer =pvp-kill-honor=, but not again for the same victim within =pvp-honor-repeat-seconds= (a guard against two friends farming each other); the victim stands again as after any death (=respawn-seconds=, where the room's plan says).
+
+* Queues and matchmaking
+
+=queue= with a mode (=LfPvpMode=):
+
+| Mode | Side | Map | Rated |
+|------+------+-----+-------|
+| =arena-2v2=, =arena-3v3=, =arena-5v5= | 2, 3, 5 | =arena= ("The Pit") | yes (the mode is the season's bracket) |
+| =capture-the-flag= | =pvp-battleground-size= | =capture-the-flag= ("Two Banners") | no |
+| =resource-control= | =pvp-battleground-size= | =resource-control= ("The Three Wells") | no |
+| =siege= | =pvp-battleground-size= | =iliac-siege= ("The Iliac Bay Siege") | no |
+
+With number 1 the group's leader queues the whole group (every member online, none a bot, the group no larger than a side); alone, the player.  Refused: a guest in an arena, anybody of the ticket in a match, a duel or a queue already, a deserter still waiting.  The ticket goes into libregnum's =LrgMmoMatchmaker= (one per server; the tickets live =pvp-queue-seconds=, =lrg_mmo_matchmaker_set_ticket_lifetime()=) with each member's rating (the bracket's rating in an arena, the base rating in a battleground).  Every member hears =queued=; =leave-queue= (any member) takes the whole ticket out and everyone of it hears =unqueued=; a lapsed ticket or a player who leaves the realm does the same.
+
+Once a second each mode asks =lrg_mmo_matchmaker_take_teams()= for two sides of the mode's size: whole tickets in FIFO order within the rating spread (=pvp-rating-spread=, widening by 5 for every second the oldest ticket waited), parties never split, the largest parties placed first and each to the side with the lowest rating total.  A match is made from them.
+
+** Bots in the queues
+
+With =bots-enabled= and =pvp-bot-fill-seconds= > 0, a mode whose oldest ticket waited that long and that has too few players for a match gets placeholders of the oldest ticket's rating until it is full, and the match is made at once (placeholders not taken never wait).  When the match's map is laid out the placeholders become the realm's bots (=lf_server_bots_spawn()=, damage and tank roles, the players' mean level), placed at their side's base.  Each second the match steers them: in an arena they attack every enemy they see; in capture the flag they go for the other side's flag (its carrier runs home); in resource control each holds a well; in the siege the attackers go for the first standing gate (striking it: the bots do not see gates, so the match strikes for them with the world action) and then the banner, the defenders hold the banner.  An arena with bots is a skirmish: nobody's rating moves.  The bots leave with the match.
+
+The realm's bots tell enemy players with =LfServerActor='s =is_hostile= (a player's body is hostile when =lf_server_pvp_are_enemies()= says so) and strike them with the world action =attack= on the player's replicated entity id (their mirror bodies of players carry it).
+
+* Matches
+
+** Rooms and maps
+
+Every match has its own room, =interior:custom:pvp:MAP:ID= (=lf_pvp_room_key()=, =lf_pvp_room_key_parse()=, =LF_PVP_ROOM_PREFIX=), opened when it is made.  Only its players may enter it: the server refuses everybody else's arrival with a notice ("that fight is not yours") and the player stays where it was (=lf_server_pvp_may_enter()=).  The match id comes from the =pvp= record's counter, so ids never repeat.
+
+The game enters a match's room as a custom interior of the session's world (prefix =pvp=, =lf_world_enter_custom_interior()=): =lf_pvp_game_build_map_block()= lays the map out from the player's own =BLOCKS.BSA=: one building, the interior with the most models among the blocks named for the map (the arena: the fighters' halls =FIGH*=, capture the flag: the castles =CAST*=, resource control: the temples =TEMP*=, the siege: the palaces =PALA*=), else of any block, without its people.  Every client builds the same hall from the same data, so every client arrives at the same start marker.  The server has no geometry: the first player's arrival anchors the map, and its bases, flags, wells, gates and banner are points at fixed offsets from the anchor (the table in =lf-server-pvp.c=, a small hall's worth: the bases 12 units either side, the wells at 0 and 7 units across, the gates 4 units before the attackers, the banner 8 units behind them).
+
+** Phases
+
+| Phase | What happens | Ends |
+|-------+--------------+------|
+| forming | the players are told (=match-found= with the room, =pvp-state=), come in and are placed at their base; the bots come with the first arrival | everyone arrived (then the countdown); after =pvp-enter-seconds= who did not come deserted |
+| countdown | everyone stands at full health at the base; nobody strikes | =pvp-countdown-seconds= |
+| running | the mode's rules | the mode's win, a side that left, or the time (=pvp-arena-seconds=, =pvp-battleground-seconds=) |
+| over | the scoreboard, honour, ratings; the arena's fallen stand again | =pvp-end-seconds=, then everyone is told the match is gone and the game leaves the map |
+
+** The modes
+
+- *Arenas*: the fallen stay down until the end (=lf_server_world_pvp_died()= with no respawn); the side whose last player falls loses, both at once is a draw; the time runs out: a draw.
+- *Capture the flag*: each side's flag stands by its base.  An enemy within 2.5 units of a flag at its stand or dropped picks it up and carries it; the carrier falling or leaving drops it where it was (=flag-dropped=); its own side touching a dropped flag brings it home (=flag-returned=), else it goes home after 30 seconds; a carrier at its own flag's stand while its own flag is home captures (=flag-captured=, a point).  =pvp-flag-captures= captures win; at the time the score decides (equal: a draw).
+- *Resource control*: three wells.  One side alone within 4 units of a well it does not hold takes it after 5 seconds (both sides near: nobody's clock runs).  Every second each held well gives its side a point; =pvp-resource-target= points win (both at once: a draw); at the time the score decides.
+- *The Iliac Bay siege*: side 0 attacks, side 1 defends two gates (replicated objects of =pvp-gate-health= health; their flags carry the kind, the side and the health in percent) and the keep's banner.  An attacker strikes a gate with the world action =attack= on its entity (the defenders' own strike is refused).  Once a gate is broken the attackers take the banner by holding it alone (within 3 units, no defender near; a defender near runs the clock back) for =pvp-siege-hold-seconds=; at the time the defenders win.
+
+Fallen battleground players stand again at their base after =pvp-respawn-seconds= at full health (=lf_server_pvp_get_respawn()=).  Objectives are told as =objective= events and in every =pvp-state= (once a second while a match runs).
+
+** Leavers, disconnects and deserters
+
+- A player who leaves the match's room while it runs (another arrival), or sends =leave-match=, leaves it as a *deserter*: no queue for =pvp-deserter-seconds= (=deserter= with the seconds; kept while the server runs, also across a reconnect).  The others hear =left=.
+- A player who disconnects keeps its place for =pvp-reconnect-seconds=: logging in again within it, the player hears =match-found= again, the game enters the map again and the server places it at its base.  Past it, it left as a deserter (=disconnected=).  While it is away it cannot be struck and counts for its side.
+- A side with nobody left during the countdown or the fight loses (=the other side left=); nobody left at all is a draw.  A side that never came loses (=the other side never came=); nobody came: the match ends without a result.
+- A leaver earns no honour but keeps its side's result: a rated arena records every player who started it, leavers too.
+
+** Results
+
+At the end every player hears =match-over= (number: 1 won, 2 lost, 0 draw; text: why) and gets the scoreboard (=pvp-scoreboard=: every player with side, kills, deaths, damage, healing, objectives, honour and rating change).  Honour: =pvp-win-honor= for a win, =pvp-loss-honor= for a loss, their mean for a draw, plus =pvp-kill-honor= per kill in a battleground.  A rated arena records the result in the season (=lrg_mmo_season_record_teams()=, the match id =librefall-pvp-ID= as its receipt, so a retry never counts twice) and every player hears =rating= with the change.  =LfServerPvp::match-started= and =::match-ended= tell the server's code.
+
+* Seasons and ratings
+
+Arena ratings live in libregnum's =LrgMmoSeason= on the server's own store (=lf_server_store_get_mmo_store()=): one rated season per bracket and season, =s<N>-arena-2v2= .. =s<N>-arena-5v5=, created with =lrg_mmo_season_create_rated()= (base =pvp-base-rating=, K =pvp-rating-k=, at most 1000 entrants).  A result moves every member of a side by the Elo change of the sides' mean ratings, never below zero.  A season lasts =pvp-season-days= (0: never ends).
+
+When the season's end passes (checked every tick on the realm's Unix time, also right at start for a season that ended while the realm was down), or an administrator calls =lf_server_pvp_end_season()=:
+
+1. each bracket's best (rating, then games, then account) who played becomes its champion and gets the title "Arena Champion, season N (2v2)";
+2. everyone who played a rated match gets =pvp-season-honor= (=lf_server_world_add_pvp_tally()=: a player who is away gets it in the stored character, converted and written back);
+3. the history keeps the season (number, start, end, champions; the newest 32);
+4. the next season begins: new rated seasons, everyone at the base rating again; every player hears =season=.
+
+The season's number, end, the match counter and the history are the =pvp= record ([[file:state.org][state.org]]), written when they change; ratings are the season's own records.  Both survive a restart.
+
+* The tally and titles
+
+Every realm character keeps a PvP tally and titles in its =character= section (v4, [[file:state.org][state.org]]): honour, PvP kills and deaths, duels won and lost, matches won, lost and drawn, up to 32 titles.  =ratings= answers =pvp-ratings=: the season, the player's brackets (rating, games), the season's best (a share of 64 rows per bracket), the tally and the titles.  Guests and bots keep nothing.
+
+* Messages
+
+The PvP opcodes ([[file:protocol.org][protocol.org]]): client =pvp= (44), server =pvp-state= (116), =pvp-event= (117), =pvp-scoreboard= (118), =pvp-ratings= (119).  Their content checks are =lf_pvp_validate_payload()=.  =LfPvpCommand=, =LfPvpMode=, =LfPvpPhase=, =LfPvpDuelPhase=, =LfPvpObjectiveKind= and =LfPvpEventKind= are registered enums with stable nicks.
+
+* The game's side
+
+=LfPvpGame= (=src/online/lf-pvp-game.c=), run by the =online= feature after the client each frame:
+
+- the match map: when the server names a match room the game enters its custom interior once; when the match is gone it leaves it (=lf_world_exit_interior()=);
+- rivals: every other player's body where it may be struck (the match's room while it runs, the wild zone, the duel's other player) gets a puppet, an =LfEnemy= of a warrior's mobile (144), not hostile, carrying nothing, marked =LF_PVP_RIVAL_KEY= (the shared world's deferring code leaves it alone); the =damage= hook (late) cancels every local blow on a puppet and sends the player's to the server; the server's =hit= events set the player's health (the shared world's game side);
+- the events become message lines; a match's end opens the scoreboard window when no other window is open;
+- slash commands (owner =online-pvp=; "you are not playing on a realm" offline):
+
+| Command | What |
+|---------+------|
+| =/duel NAME= | challenge |
+| =/duel accept [NAME]=, =/duel decline [NAME]= | answer |
+| =/duel forfeit= | give up (or withdraw) |
+| =/duel block=, =/duel allow= | refuse challenges, or take them again |
+| =/pvp queue MODE [party]= | queue (the whole group with =party=) |
+| =/pvp leave= | leave the queue |
+| =/pvp desert= | leave the match |
+| =/pvp score= | the scoreboard |
+| =/pvp ratings [BRACKET]= | the season's ratings |
+| =/pvp= | ask for the state |
+
+** The windows
+
+=src/ui/windows/online/lf-ui-pvp-window.h= ([[file:../manual/online.org][manual/online.org]]): the PvP window (=LF_UI_WINDOW_KIND_PVP_QUEUE=, the input action =pvp=, unbound): the queue, the match (mode, phase, time, scores, side), the duel, the wild zone; buttons to queue for each mode (alone, or the party with "Party" on), leave the queue, desert, and open the other two.  The scoreboard (=LF_UI_WINDOW_KIND_PVP_SCOREBOARD=) and the ratings (=LF_UI_WINDOW_KIND_PVP_RATINGS=, with Refresh).  Each asks the server for what it shows when it opens and refreshes on =LfOnlinePvp::changed=; =lf_ui_pvp_window_describe()= gives their lines, =lf_ui_pvp_window_click()= clicks for scripts and tests.
+
+** lf.pvp
+
+The script module ([[file:../mods/scripting-api.org][scripting-api.org]]): =queue=, =leave_queue=, =desert=, =duel=, =answer=, =forfeit=, =block_duels=, =request=, =queue_mode=, =match_room=, =phase=, =team=, =score=, =duel_phase=, =opponent=, =wild=, =rating=, =honor=.
+
+* Server keys
+
+=pvp-enabled= and the =pvp-*= keys of [[file:server-admin.org][server-admin.org]].  =lf_server_config_validate()= refuses a wild zone entry that is no room key (or =KIND:PREFIX*=) or a match room.
+
+* Tests
+
+=tests/test-server-pvp.c= (a realm in the process, registered clients, the realm's time moved on with =lf_server_bots_advance()=): the messages' checks both ways and the room keys; PvP off; duels (no blow before consent, a decline and the wait after it, a blocked player, oneself, an unknown name, the countdown, a third player kept out, the yield at one point and no death, the tallies, forfeit, fleeing, the draw by time, a disconnect); the wild zone (nothing outside it, protection, the group spared, a kill without gold lost, honour once, the protection after standing up, leaving it); a 2v2 arena from four solo tickets (two sides of two, the room closed to a fifth player, the countdown, own side spared, the fallen staying down, the last of a side, the result, the scoreboard, ratings ±16, honour, the map left, the season and ratings across a restart, the honour in the character); leavers (a disconnect back within the grace, a deserter past it, the side left alone wins, the leavers' loss rated, deserters refused a queue); a tie by time (equal ratings unmoved); 1v1 capture the flag (taken, dropped by a death, returned, captured, won), resource control (contested, taken alone, gathered, won) and the siege (the banner shut before a gate falls, the defenders' own gate refused, a gate broken with the world action, a defender holding the clock, the banner taken; the time keeps the keep for the defenders); bots filling a battleground queue, fighting the player, gone with the match; seasons (the champion's title and honour reaching a player who was away, the history, the next season at the base, a season ended while the realm was down rolled over at start and kept); the =character= v3 fixture planted in a real store converted at log-in and the tally kept across a restart.  =tests/test-online-pvp-game.c= (the session fixture's world with building interiors and a realm): the match maps' block (a known map, an unknown refused), a duel through the game (no puppet before it, the rival's puppet during it, the player's blow on it hurting the server's player and nothing locally, the puppet gone with the duel), a capture-the-flag match whose map the game enters (its room key the match's) and leaves when the match is gone, the windows' lines offline and online, =/duel= and =/pvp= registered and refused offline.  =tests/test-server-store.c= converts the fixtures through =character= 3 -> 4 and checks the =pvp= record.  libregnum: =/mmo/runtime/team-matches=, =/mmo/runtime/rated-seasons=.
+
+* What is left
+
+- The maps have no geometry on the server: their points are offsets from the arrival, chosen for a hall; in a real interior a base or a well may stand in a wall or beyond the hall's edge.  The real-data check (the window or play script in a real match map) was not run.
+- PvP bots are damage and tank only (no healer: a match's bots have no server group, so the brains' party healing has nobody to heal) and do not dodge or kite; they see no gates, so the match strikes gates for them.
+- Rivals' puppets are drawn as a warrior whatever the player looks like (the peer bodies of M16's presence unit are not on this base).
+- Deserter timers and duel blocks are runtime state, not stored.
+- No ranged or spell damage between players: the server's blow is melee only, like its foes'.

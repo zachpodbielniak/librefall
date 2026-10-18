@@ -70,9 +70,10 @@
 #define REST_MOVE (1.0)
 
 /* plan limits (lf_server_world_check_plan()) */
-#define PLAN_MAX_OBJECTS (256)
+#define PLAN_MAX_OBJECTS (2048)
 #define PLAN_MAX_ITEMS (64)
 #define PLAN_MAX_HEALTH (100000)
+#define PLAN_MAX_LOCK (255)
 
 /* import bounds */
 #define IMPORT_MAX_LEVEL (100)
@@ -125,6 +126,7 @@ typedef struct {
 	gdouble  pos[3];
 	gboolean open;
 	gboolean locked;
+	guint    lock;         /* the classic lock level, 0 when not locked */
 } Door;
 
 typedef struct {
@@ -156,6 +158,7 @@ typedef struct {
 	guint      max_health;
 	guint      gold;
 	guint8     attributes[LF_WORLD_ATTRIBUTES];
+	guint8     skills[LF_WORLD_SKILLS];
 	gint       renown;
 	guint      kills;
 	guint      deaths;
@@ -173,11 +176,15 @@ typedef struct {
 	gdouble    heal;         /* fraction of a point of health */
 	gdouble    heal_report;  /* seconds since the last healed event */
 	gint64     last_blow_us;
+	GHashTable *failed_picks; /* "room:door" -> GUINT Lockpicking it failed with */
+	GByteArray *upload;      /* a cloud save arriving in chunks */
+	gchar     *upload_slot;
+	guint      upload_next;
 	gboolean   travelling;
 	gdouble    travel_left;  /* real seconds still to wait */
 	gdouble    travel_at[3];
 	guint64    travel_target;
-	guint      travel_minutes;
+	LfTravelPlan travel_plan; /* the server's plan of the journey */
 	gchar     *travel_name;
 	guint64    open_container;
 	gboolean   dirty;
@@ -225,6 +232,10 @@ struct _LfServerWorld {
 	GPtrArray           *schedules;   /* Schedule* */
 	GPtrArray           *pending;     /* Pending*: undelivered letters */
 	GRand               *rand;
+	LfRandom            *random;      /* the classic rolls: picks, bashes, ambushes */
+	LfMapsFile          *maps;        /* the server's map: journeys */
+	LfWeather           *weather;     /* the realm's weather (built-in tables) */
+	gint64               weather_day; /* the realm day rolled, -1 none */
 	guint8               key[KEY_BYTES];
 	guint64              serial;
 	guint64              next_item;
@@ -483,6 +494,23 @@ send_clock(
 	                             lf_world_time_get_time_scale(self->clock)));
 }
 
+/* the realm day's climate weathers, once rolled */
+static void
+send_weather(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	guint8 slots[LF_WORLD_WEATHER_SLOTS];
+
+	if (self->weather_day < 0)
+		return;
+	(void)lf_server_world_get_weather(self, slots);
+	lf_server_send(self->server, account, LF_ONLINE_OPCODE_WEATHER,
+	               g_variant_new("(x@ay)", self->weather_day,
+	                             g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, slots,
+	                                                       LF_WORLD_WEATHER_SLOTS, 1)));
+}
+
 /* ------------------------------------------------------------------ */
 /* Receipts                                                           */
 
@@ -698,6 +726,9 @@ character_free(gpointer data)
 	g_free(c->name);
 	g_free(c->class_name);
 	g_free(c->travel_name);
+	g_free(c->upload_slot);
+	g_clear_pointer(&c->upload, g_byte_array_unref);
+	g_hash_table_unref(c->failed_picks);
 	g_ptr_array_unref(c->items);
 	g_array_unref(c->equipped);
 	g_ptr_array_unref(c->history);
@@ -722,6 +753,8 @@ character_new(const gchar *account)
 	c->max_health = NEW_HEALTH;
 	for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
 		c->attributes[i] = 50;
+	memset(c->skills, LF_SERVER_CHARACTER_DEFAULT_SKILL, sizeof(c->skills));
+	c->failed_picks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	c->class_name = g_strdup("");
 	c->max_magicka = c->attributes[1];
 	c->magicka = c->max_magicka;
@@ -756,7 +789,7 @@ character_unwear(
 	}
 }
 
-/* the "character" section as stored (v3) */
+/* the "character" section as stored (v4: U19.2 added the PvP tally) */
 static GVariant *
 character_section(Character *c)
 {
@@ -774,6 +807,9 @@ character_section(Character *c)
 	g_variant_dict_insert_value(&dict, "attributes",
 	                            g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, c->attributes,
 	                                                      LF_WORLD_ATTRIBUTES, 1));
+	g_variant_dict_insert_value(&dict, "skills",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, c->skills,
+	                                                      LF_WORLD_SKILLS, 1));
 	g_variant_dict_insert(&dict, "renown", "i", (gint32)c->renown);
 	g_variant_dict_insert(&dict, "kills", "u", (guint32)c->kills);
 	g_variant_dict_insert(&dict, "deaths", "u", (guint32)c->deaths);
@@ -810,6 +846,7 @@ character_load_section(
 	GVariant      *inventory
 ){
 	g_autoptr(GVariant) attributes = NULL;
+	g_autoptr(GVariant) skills = NULL;
 	g_autoptr(GVariant) equipped = NULL;
 	g_autoptr(GVariant) history = NULL;
 	g_autoptr(GVariant) items = NULL;
@@ -844,6 +881,9 @@ character_load_section(
 	attributes = g_variant_lookup_value(section, "attributes", G_VARIANT_TYPE_BYTESTRING);
 	if (attributes != NULL && g_variant_get_size(attributes) == LF_WORLD_ATTRIBUTES)
 		memcpy(c->attributes, g_variant_get_data(attributes), LF_WORLD_ATTRIBUTES);
+	skills = g_variant_lookup_value(section, "skills", G_VARIANT_TYPE_BYTESTRING);
+	if (skills != NULL && g_variant_get_size(skills) == LF_WORLD_SKILLS)
+		memcpy(c->skills, g_variant_get_data(skills), LF_WORLD_SKILLS);
 	equipped = g_variant_lookup_value(section, "equipped", G_VARIANT_TYPE("at"));
 	if (equipped != NULL) {
 		const guint64 *ids;
@@ -1149,6 +1189,12 @@ plan_list_ok(
 			    (!isfinite(speed) || speed < 0.0 || speed > 100.0))
 				return plan_fail(error, "a foe's speed is not 0 .. 100");
 		}
+		if (kind == 1) {
+			guint32 lock;
+
+			if (g_variant_lookup(owned, "lock", "u", &lock) && lock > PLAN_MAX_LOCK)
+				return plan_fail(error, "a door's lock level is above 255");
+		}
 	}
 	return TRUE;
 }
@@ -1385,6 +1431,11 @@ sim_from_plan(
 			plan_coords(owned, door->pos);
 			(void)g_variant_lookup(owned, "open", "b", &door->open);
 			(void)g_variant_lookup(owned, "locked", "b", &door->locked);
+			/* the lock level (classic: 1 .. 19 picks and bashes, 20 and
+			 * up is magically held); a locked door without one is 1 */
+			if (!g_variant_lookup(owned, "lock", "u", &door->lock))
+				door->lock = door->locked ? 1u : 0u;
+			door->locked = door->lock > 0;
 			g_hash_table_replace(sim->doors, GUINT_TO_POINTER(door->id), door);
 		}
 	}
@@ -1444,10 +1495,11 @@ sim_memory(
 		                      (guint32)foe->health, foe->respawn_at, (guint32)foe->gold,
 		                      items_to_variant(foe->items));
 	}
-	g_variant_builder_init(&doors, G_VARIANT_TYPE("a(ub)"));
+	g_variant_builder_init(&doors, G_VARIANT_TYPE("a(ubu)"));
 	g_hash_table_iter_init(&iter, sim->doors);
 	while (g_hash_table_iter_next(&iter, NULL, &value))
-		g_variant_builder_add(&doors, "(ub)", ((Door *)value)->id, ((Door *)value)->open);
+		g_variant_builder_add(&doors, "(ubu)", ((Door *)value)->id, ((Door *)value)->open,
+		                      (guint32)((Door *)value)->lock);
 	g_variant_builder_init(&containers, G_VARIANT_TYPE("a(uua(tsyuay))"));
 	g_hash_table_iter_init(&iter, sim->containers);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
@@ -1510,18 +1562,25 @@ sim_apply_memory(
 			g_variant_unref(items);
 		}
 	}
-	doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ub)"));
+	doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ubu)"));
 	if (doors != NULL) {
 		guint32 id;
+		guint32 lock;
 		gboolean open;
 
 		g_variant_iter_init(&iter, doors);
-		while (g_variant_iter_next(&iter, "(ub)", &id, &open)) {
+		while (g_variant_iter_next(&iter, "(ubu)", &id, &open, &lock)) {
 			Door *door;
 
 			door = (Door *)g_hash_table_lookup(sim->doors, GUINT_TO_POINTER(id));
-			if (door != NULL)
-				door->open = open;
+			if (door == NULL)
+				continue;
+			door->open = open;
+			/* MEMORY_DOOR_PLAN_LOCK: a memory of v1 knew no locks: the plan's */
+			if (lock != LF_SERVER_MEMORY_PLAN_LOCK) {
+				door->lock = lock;
+				door->locked = lock > 0;
+			}
 		}
 	}
 	containers = g_variant_lookup_value(memory, "containers", G_VARIANT_TYPE("a(uua(tsyuay))"));
@@ -2019,6 +2078,124 @@ act_use(
 	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, NULL, door->open ? 1 : 0);
 }
 
+/* the door @target of the player's room within reach, or NULL (refused) */
+static Door *
+door_in_reach(
+	LfServerWorld  *self,
+	Character      *c,
+	guint64         target,
+	Sim           **out_sim
+){
+	gdouble at[3];
+	gpointer found;
+	gint kind;
+	Sim *sim;
+	Door *door;
+
+	sim = player_sim(self, c->account, at);
+	found = sim != NULL ? sim_find_entity(sim, target, &kind) : NULL;
+	if (found == NULL || kind != 1) {
+		refuse(self, c->account, "no door there");
+		return NULL;
+	}
+	door = (Door *)found;
+	if (distance(at, door->pos) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far away");
+		return NULL;
+	}
+	*out_sim = sim;
+	return door;
+}
+
+/*
+ * act_pick:
+ * The classic interior lock pick (DaggerfallActionDoor via
+ * lf_crime_interior_lockpick_chance(): 5 x (level - lock) + Lockpicking,
+ * 5 .. 95 percent) with the realm character's level and Lockpicking and
+ * the server's dice.  A magically held lock (LF_ACTION_DOOR_MAGIC_LOCK
+ * and up) never opens; a failed lock is not tried again until the skill
+ * changed (as the game's own picking).
+ */
+static void
+act_pick(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	g_autofree gchar *key = NULL;
+	gpointer stored;
+	guint skill;
+	gint chance;
+	Sim *sim;
+	Door *door;
+
+	door = door_in_reach(self, c, target, &sim);
+	if (door == NULL)
+		return;
+	if (door->open || door->lock == 0) {
+		refuse(self, c->account, "the door is not locked");
+		return;
+	}
+	if (door->lock >= LF_ACTION_DOOR_MAGIC_LOCK) {
+		refuse(self, c->account, "the lock is magically held");
+		return;
+	}
+	skill = c->skills[LF_SKILL_LOCKPICKING];
+	key = g_strdup_printf("%s:%" G_GUINT64_FORMAT, sim->key, door->entity);
+	if (g_hash_table_lookup_extended(c->failed_picks, key, NULL, &stored) &&
+	    GPOINTER_TO_UINT(stored) == skill) {
+		refuse(self, c->account, "you cannot pick this lock");
+		return;
+	}
+	chance = lf_crime_interior_lockpick_chance((gint)c->level, (gint)door->lock, (gint)skill);
+	if (!lf_random_success_roll(self->random, chance)) {
+		g_hash_table_replace(c->failed_picks, g_steal_pointer(&key), GUINT_TO_POINTER(skill));
+		refuse(self, c->account, "you fail to pick the lock");
+		return;
+	}
+	door->lock = 0;
+	door->locked = FALSE;
+	door->open = TRUE;
+	publish_door(self, sim, door);
+	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "picked", 1);
+}
+
+/*
+ * act_bash:
+ * DaggerfallActionDoor.AttemptBash (lf_action_system_bash_door()): an
+ * open door slams shut; a closed one not magically held bursts open and
+ * unlocked when a d100 is at most 20 minus its lock level.
+ */
+static void
+act_bash(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	Sim *sim;
+	Door *door;
+
+	door = door_in_reach(self, c, target, &sim);
+	if (door == NULL)
+		return;
+	if (door->open) {
+		door->open = FALSE;
+		publish_door(self, sim, door);
+		send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "bashed", 0);
+		return;
+	}
+	if (door->lock >= LF_ACTION_DOOR_MAGIC_LOCK ||
+	    lf_random_dice100(self->random) > 20 - (gint)door->lock) {
+		refuse(self, c->account, "the door holds");
+		return;
+	}
+	door->lock = 0;
+	door->locked = FALSE;
+	door->open = TRUE;
+	publish_door(self, sim, door);
+	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "bashed", 1);
+}
+
 /* a container, or a slain foe's body: its gold and items */
 static gboolean
 find_loot(
@@ -2068,15 +2245,17 @@ send_contents(
 	GVariantBuilder builder;
 	guint i;
 
-	g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tsyu)"));
+	/* with the items' states: the game shows them in its loot window */
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tsyuay)"));
 	for (i = 0; i < items->len && i < 64; i++) {
 		Item *item;
 
 		item = (Item *)g_ptr_array_index(items, i);
-		g_variant_builder_add(&builder, "(tsyu)", item->id, item->name, item->tier, item->value);
+		g_variant_builder_add(&builder, "(tsyu@ay)", item->id, item->name, item->tier, item->value,
+		                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, item->state, TRUE));
 	}
 	lf_server_send(self->server, account, LF_ONLINE_OPCODE_CONTENTS,
-	               g_variant_new("(tu@a(tsyu))", target, (guint32)gold,
+	               g_variant_new("(tu@a(tsyuay))", target, (guint32)gold,
 	                             g_variant_builder_end(&builder)));
 }
 
@@ -2530,57 +2709,184 @@ travel_stop(
 	send_event(self, c->account, LF_WORLD_EVENT_TRAVELLING, 0, NULL, why, 0);
 }
 
+/*
+ * plan_journey:
+ * The journey from @from to @to as the server sees it.  With the map
+ * (lf_server_world_set_maps()): the classic plan (lf_travel_plan_compute()
+ * with the request's speed, inn and ship choices; the realm knows no
+ * horse, cart, owned ship or guild benefit of the player, so none
+ * apply), its minutes and price.  Without it the client's minutes must
+ * be at least what the distance allows at the quickest pace (25 minutes
+ * a pixel: a reckless crossing by ship) and nothing is charged.
+ */
+static gboolean
+plan_journey(
+	LfServerWorld *self,
+	gint           from_x,
+	gint           from_y,
+	gint           to_x,
+	gint           to_y,
+	guint          claimed,
+	guint          flags,
+	LfTravelPlan  *plan
+){
+	LfTravelOptions options;
+
+	lf_travel_options_init(&options);
+	options.speed_cautious = (flags & LF_WORLD_TRAVEL_CAUTIOUS) != 0;
+	options.sleep_inn = (flags & LF_WORLD_TRAVEL_INN) != 0;
+	options.travel_ship = (flags & LF_WORLD_TRAVEL_SHIP) != 0;
+	if (self->maps != NULL) {
+		lf_travel_plan_compute(self->maps, from_x, from_y, to_x, to_y, &options, plan);
+		return plan->minutes > 0;
+	}
+	memset(plan, 0, sizeof(*plan));
+	plan->from_x = from_x;
+	plan->from_y = from_y;
+	plan->to_x = to_x;
+	plan->to_y = to_y;
+	plan->options = options;
+	plan->minutes = (gint)claimed;
+	plan->days = lf_travel_time_days(plan->minutes);
+	return claimed >= 25u * (guint)MAX(ABS(to_x - from_x), ABS(to_y - from_y)) && claimed > 0;
+}
+
 static void
 act_travel(
 	LfServerWorld *self,
 	Character     *c,
 	guint64        target,
 	const gchar   *destination,
-	guint          minutes
+	guint          number
 ){
+	LfOnlineSpaceKind kind;
+	LfTravelPlan plan;
 	gdouble at[3];
 	gdouble wait;
 	const gchar *room;
+	gint from_x;
+	gint from_y;
+	gint to_x;
+	gint to_y;
 
 	if (c->travelling) {
 		refuse(self, c->account, "you are already on your way");
 		return;
 	}
-	if (minutes == 0 || minutes > LF_WORLD_TRAVEL_MAX_MINUTES ||
+	if ((number >> 8) == 0 || (number >> 8) > LF_WORLD_TRAVEL_MAX_MINUTES ||
 	    (target >> 32) >= (guint64)LF_WORLD_MAP_WIDTH ||
 	    (target & 0xffffffffu) >= (guint64)LF_WORLD_MAP_HEIGHT) {
 		refuse(self, c->account, "no such journey");
+		return;
+	}
+	/* the travel map's rules: outside, no foe at the player's throat */
+	room = lf_server_get_player_room(self->server, c->account);
+	if (room == NULL || !lf_server_get_player_position(self->server, c->account, at)) {
+		refuse(self, c->account, "enter a place first");
+		return;
+	}
+	if (!lf_online_room_key_parse(room, &kind, &from_x, &from_y) || kind != LF_ONLINE_SPACE_EXTERIOR) {
+		refuse(self, c->account, "you can only set out from outside");
 		return;
 	}
 	if (in_combat(self, c)) {
 		refuse(self, c->account, "you cannot travel with enemies near");
 		return;
 	}
-	if (!lf_server_get_player_position(self->server, c->account, at)) {
-		refuse(self, c->account, "enter a place first");
+	to_x = lf_world_travel_target_get_x(target);
+	to_y = lf_world_travel_target_get_y(target);
+	if (!plan_journey(self, from_x, from_y, to_x, to_y, number >> 8, number & 0xffu, &plan)) {
+		refuse(self, c->account, "no such journey");
+		return;
+	}
+	/* the price is the realm's, charged on arrival: refused when short now */
+	if ((guint)MAX(plan.total_cost, 0) > c->gold) {
+		refuse(self, c->account, "you do not have enough gold for the journey");
 		return;
 	}
 	if (c->resting) {
 		c->resting = FALSE;
 		send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, "travel", 0);
 	}
-	wait = (gdouble)minutes / 60.0 * lf_server_config_get_travel_wait_per_hour(config(self));
+	wait = (gdouble)plan.minutes / 60.0 * lf_server_config_get_travel_wait_per_hour(config(self));
 	wait = MIN(wait, lf_server_config_get_travel_wait_max(config(self)));
 	c->travelling = TRUE;
 	c->travel_left = wait;
 	c->travel_target = target;
-	c->travel_minutes = minutes;
+	c->travel_plan = plan;
 	g_free(c->travel_name);
-	c->travel_name = g_strdup(destination != NULL ? destination : "");
+	c->travel_name = g_strdup(destination != NULL && destination[0] != '\0' ? destination : "?");
 	memcpy(c->travel_at, at, sizeof(at));
 	/* the number is whole seconds, at least 1 while there is a wait */
 	send_event(self, c->account, LF_WORLD_EVENT_TRAVELLING, target, c->travel_name, NULL,
 	           (gint)MAX(ceil(wait), 1.0));
-	room = lf_server_get_player_room(self->server, c->account);
-	if (room != NULL)
-		broadcast_room(self, room, LF_WORLD_EVENT_DEPARTED, 0,
-		               lf_server_get_player_display_name(self->server, c->account),
-		               c->travel_name, 0, c->account);
+	broadcast_room(self, room, LF_WORLD_EVENT_DEPARTED, 0,
+	               lf_server_get_player_display_name(self->server, c->account),
+	               c->travel_name, 0, c->account);
+}
+
+/*
+ * arrive:
+ * The wait is over: the server decides the journey (the ambush roll of
+ * lf_encounters_roll_travel_interruption() with the server's dice when
+ * travel-encounters is on and the map is known), charges the price to
+ * the realm character with a "travel" receipt, and tells the player
+ * (journey, then arrived) so the game makes exactly this journey.
+ */
+static void
+arrive(
+	LfServerWorld *self,
+	Character     *c
+){
+	g_autoptr(GVariant) receipt = NULL;
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *clean = NULL;
+	LfTravelPlan *plan;
+	gboolean interrupted;
+	guint64 arrival;
+	guint cost;
+	gint minutes;
+	gint x;
+	gint y;
+
+	plan = &c->travel_plan;
+	c->travelling = FALSE;
+	name = g_steal_pointer(&c->travel_name);
+	cost = (guint)MAX(plan->total_cost, 0);
+	if (cost > c->gold) {
+		/* the gold went elsewhere while waiting: nothing happens */
+		send_event(self, c->account, LF_WORLD_EVENT_TRAVELLING, 0, NULL, "gold", 0);
+		return;
+	}
+	interrupted = FALSE;
+	minutes = plan->minutes;
+	x = plan->to_x;
+	y = plan->to_y;
+	if (self->maps != NULL && lf_server_config_get_travel_encounters(config(self))) {
+		gint at;
+
+		if (lf_encounters_roll_travel_interruption(plan, self->maps, self->random, &at)) {
+			interrupted = TRUE;
+			minutes = lf_travel_plan_get_point(plan, self->maps, at, &x, &y);
+		}
+	}
+	arrival = lf_world_travel_target(x, y);
+	c->gold -= cost;
+	c->dirty = TRUE;
+	clean = clean_value(name);
+	body = g_strdup_printf("account=%s;from=%d,%d;to=%d,%d;arrival=%d,%d;minutes=%d;gold=%u;"
+	                       "interrupted=%d;destination=%s", c->account, plan->from_x, plan->from_y,
+	                       plan->to_x, plan->to_y, x, y, minutes, cost, interrupted ? 1 : 0, clean);
+	receipt = issue_receipt(self, c, "travel", body);
+	character_save(self, c);
+	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_JOURNEY,
+	               g_variant_new("(ttsuub)", c->travel_target, arrival, name, (guint32)minutes,
+	                             (guint32)cost, interrupted));
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_ARRIVED, arrival, name,
+	           interrupted ? "interrupted" : NULL, minutes);
+	send_character(self, c);
 }
 
 static void
@@ -2590,7 +2896,6 @@ travel_tick(
 	gdouble        step
 ){
 	gdouble at[3];
-	g_autofree gchar *name = NULL;
 
 	if (!c->travelling)
 		return;
@@ -2610,19 +2915,19 @@ travel_tick(
 	c->travel_left -= step;
 	if (c->travel_left > 1.0e-9)
 		return;
-	c->travelling = FALSE;
-	name = g_steal_pointer(&c->travel_name);
-	send_event(self, c->account, LF_WORLD_EVENT_ARRIVED, c->travel_target, name, NULL,
-	           (gint)c->travel_minutes);
+	arrive(self, c);
 }
 
 /* ------------------------------------------------------------------ */
 /* Cloud saves                                                        */
 
 /*
- * A cloud save is a whole save file of the game, kept compressed in the
- * account's cloud record ("cloud" v1: slots aa{sv} of slot s, saved x,
- * character s, format u, data ay).  It is checked and converted with the
+ * A cloud save is a whole save file of the game, kept compressed: the
+ * account's cloud record ("cloud" v2: slots aa{sv} of slot s, saved x,
+ * character s, format u, size u, parts u, generation t) names it, its
+ * bytes are in "cloud-part" records (at most LF_SERVER_CLOUD_PART each,
+ * written in one transaction with the cloud record; a v1 slot converted
+ * keeps its bytes inline until it is written again).  It is checked and converted with the
  * game's own save steps (lf_save_upgrade_directory() on a private copy)
  * when it is stored and again whenever it is fetched, so a save stored
  * by an older server reaches the player in this server's format; a save
@@ -2753,22 +3058,191 @@ load_cloud(
 	return slots;
 }
 
+/* the name of part @n of a slot's save */
+static gchar *
+part_name(
+	const gchar *account,
+	const gchar *slot,
+	guint64      generation,
+	guint        n
+){
+	return g_strdup_printf("%s/%s/%" G_GUINT64_FORMAT "/%u", account, slot, generation, n);
+}
+
+/* the "part" section of @data (taken; the result is floating) */
+static GVariant *
+part_sections(GBytes *data)
+{
+	g_autoptr(GBytes) owned = data;
+	GVariantDict part;
+	GVariantDict sections;
+
+	g_variant_dict_init(&part, NULL);
+	g_variant_dict_insert_value(&part, "data", g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING,
+	                                                                    owned, TRUE));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "part", g_variant_dict_end(&part));
+	return g_variant_dict_end(&sections);
+}
+
+/* a slot's stored save (compressed): inline (a converted v1 slot) or its parts */
+static GBytes *
+read_slot(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GVariant       *entry,
+	GError        **error
+){
+	g_autoptr(GByteArray) gathered = NULL;
+	g_autoptr(GVariant) inline_data = NULL;
+	const gchar *slot;
+	guint64 generation;
+	guint32 parts;
+	guint32 size;
+	guint i;
+
+	if (!g_variant_lookup(entry, "slot", "&s", &slot) ||
+	    !g_variant_lookup(entry, "parts", "u", &parts) ||
+	    !g_variant_lookup(entry, "generation", "t", &generation) ||
+	    !g_variant_lookup(entry, "size", "u", &size)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a damaged cloud slot");
+		return NULL;
+	}
+	if (parts == 0) {
+		inline_data = g_variant_lookup_value(entry, "data", G_VARIANT_TYPE_BYTESTRING);
+		if (inline_data == NULL || g_variant_get_size(inline_data) == 0) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a cloud slot without data");
+			return NULL;
+		}
+		return g_variant_get_data_as_bytes(inline_data);
+	}
+	gathered = g_byte_array_new();
+	for (i = 0; i < parts; i++) {
+		g_autoptr(GVariant) record = NULL;
+		g_autoptr(GVariant) part = NULL;
+		g_autoptr(GVariant) data = NULL;
+		g_autofree gchar *name = NULL;
+
+		name = part_name(account, slot, generation, i);
+		record = lf_server_store_load_record(lf_server_get_store(self->server),
+		                                     LF_SERVER_RECORD_CLOUD_PART, name, error);
+		if (record == NULL)
+			return NULL;
+		part = g_variant_lookup_value(record, "part", G_VARIANT_TYPE_VARDICT);
+		data = part != NULL ? g_variant_lookup_value(part, "data", G_VARIANT_TYPE_BYTESTRING) : NULL;
+		if (data == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "cloud part %s is damaged", name);
+			return NULL;
+		}
+		g_byte_array_append(gathered, (const guint8 *)g_variant_get_data(data),
+		                    (guint)g_variant_get_size(data));
+	}
+	if (gathered->len != size) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a cloud save lost a part");
+		return NULL;
+	}
+	return g_byte_array_free_to_bytes(g_steal_pointer(&gathered));
+}
+
+/*
+ * write_slots:
+ * One transaction: the cloud record with @slots (@entry, when given, is
+ * the slot of @packed and goes in last), the parts of @packed under a new
+ * generation, and empty parts over the old ones of @old (a replaced or
+ * deleted slot).  All or nothing: a failure leaves the stored saves as
+ * they were.
+ */
 static gboolean
-save_cloud(
+write_slots(
 	LfServerWorld  *self,
 	const gchar    *account,
 	GVariant       *slots,
+	const gchar    *slot,
+	gint64          saved,
+	const gchar    *character,
+	guint           format,
+	GBytes         *packed,
+	GVariant       *old,
 	GError        **error
 ){
+	g_autoptr(GPtrArray) names = NULL;
+	g_autoptr(GArray) kinds = NULL;
+	g_autoptr(GPtrArray) sections = NULL;
+	g_autoptr(GBytes) empty = NULL;
+	GVariantBuilder next;
 	GVariantDict cloud;
-	GVariantDict sections;
+	GVariantDict outer;
+	GVariantIter iter;
+	GVariant *entry;
+	LfServerRecordKind kind;
+	guint64 generation;
+	guint32 parts;
+	guint i;
 
+	names = g_ptr_array_new_with_free_func(g_free);
+	kinds = g_array_new(FALSE, FALSE, sizeof(LfServerRecordKind));
+	sections = g_ptr_array_new();
+	empty = g_bytes_new_static("", 0);
+
+	g_variant_builder_init(&next, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, slots);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_variant_builder_add_value(&next, entry);
+		g_variant_unref(entry);
+	}
+	if (packed != NULL) {
+		GVariantDict d;
+		gsize size;
+
+		/* a new generation: the parts never overwrite the old ones in use */
+		generation = (guint64)g_get_real_time();
+		size = g_bytes_get_size(packed);
+		parts = (guint32)((size + LF_SERVER_CLOUD_PART - 1) / LF_SERVER_CLOUD_PART);
+		for (i = 0; i < parts; i++) {
+			gsize offset;
+
+			offset = (gsize)i * LF_SERVER_CLOUD_PART;
+			kind = LF_SERVER_RECORD_CLOUD_PART;
+			g_array_append_val(kinds, kind);
+			g_ptr_array_add(names, part_name(account, slot, generation, i));
+			g_ptr_array_add(sections, part_sections(g_bytes_new_from_bytes(
+				packed, offset, MIN(size - offset, LF_SERVER_CLOUD_PART))));
+		}
+		g_variant_dict_init(&d, NULL);
+		g_variant_dict_insert(&d, "slot", "s", slot);
+		g_variant_dict_insert(&d, "saved", "x", saved);
+		g_variant_dict_insert(&d, "character", "s", character != NULL ? character : "");
+		g_variant_dict_insert(&d, "format", "u", (guint32)format);
+		g_variant_dict_insert(&d, "parts", "u", parts);
+		g_variant_dict_insert(&d, "generation", "t", generation);
+		g_variant_dict_insert(&d, "size", "u", (guint32)size);
+		g_variant_builder_add_value(&next, g_variant_dict_end(&d));
+	}
+	/* the old parts are emptied (the store keeps no deletions) */
+	if (old != NULL && g_variant_lookup(old, "parts", "u", &parts) && parts > 0 &&
+	    g_variant_lookup(old, "generation", "t", &generation)) {
+		const gchar *old_slot;
+
+		(void)g_variant_lookup(old, "slot", "&s", &old_slot);
+		for (i = 0; i < parts; i++) {
+			kind = LF_SERVER_RECORD_CLOUD_PART;
+			g_array_append_val(kinds, kind);
+			g_ptr_array_add(names, part_name(account, old_slot, generation, i));
+			g_ptr_array_add(sections, part_sections(g_bytes_ref(empty)));
+		}
+	}
 	g_variant_dict_init(&cloud, NULL);
-	g_variant_dict_insert_value(&cloud, "slots", slots);
-	g_variant_dict_init(&sections, NULL);
-	g_variant_dict_insert_value(&sections, "cloud", g_variant_dict_end(&cloud));
-	return lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CLOUD,
-	                                   account, g_variant_dict_end(&sections), error);
+	g_variant_dict_insert_value(&cloud, "slots", g_variant_builder_end(&next));
+	g_variant_dict_init(&outer, NULL);
+	g_variant_dict_insert_value(&outer, "cloud", g_variant_dict_end(&cloud));
+	kind = LF_SERVER_RECORD_CLOUD;
+	g_array_append_val(kinds, kind);
+	g_ptr_array_add(names, g_strdup(account));
+	g_ptr_array_add(sections, g_variant_dict_end(&outer));
+	return lf_server_store_save_records(lf_server_get_store(self->server), names->len,
+	                                    (const LfServerRecordKind *)(gpointer)kinds->data,
+	                                    (const gchar * const *)names->pdata,
+	                                    (GVariant * const *)sections->pdata, error);
 }
 
 static void
@@ -2785,26 +3259,25 @@ send_cloud_list(
 	g_variant_iter_init(&iter, slots);
 	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
 		g_autoptr(GVariant) owned = entry;
-		g_autoptr(GVariant) data = NULL;
 		const gchar *slot;
 		const gchar *character;
 		gint64 saved;
 		guint32 format;
+		guint32 size;
 
 		if (!g_variant_lookup(owned, "slot", "&s", &slot) ||
 		    !g_variant_lookup(owned, "saved", "x", &saved) ||
 		    !g_variant_lookup(owned, "character", "&s", &character) ||
-		    !g_variant_lookup(owned, "format", "u", &format))
+		    !g_variant_lookup(owned, "format", "u", &format) ||
+		    !g_variant_lookup(owned, "size", "u", &size))
 			continue;
-		data = g_variant_lookup_value(owned, "data", G_VARIANT_TYPE_BYTESTRING);
-		g_variant_builder_add(&list, "(sxsuu)", slot, saved, character, format,
-		                      (guint32)(data != NULL ? g_variant_get_size(data) : 0));
+		g_variant_builder_add(&list, "(sxsuu)", slot, saved, character, format, size);
 	}
 	lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_CLOUD_LIST,
 	               g_variant_new("(@a(sxsuu))", g_variant_builder_end(&list)));
 }
 
-/* the slots without @slot, and (optional) the entry of @slot */
+/* the slots without @slot (floating), and (optional) the entry of @slot */
 static GVariant *
 cloud_without(
 	GVariant     *slots,
@@ -2831,24 +3304,147 @@ cloud_without(
 	return g_variant_builder_end(&kept);
 }
 
-static GVariant *
-cloud_entry(
-	const gchar *slot,
-	gint64       saved,
-	const gchar *character,
-	guint        format,
-	GBytes      *packed
+/* sends @packed as cloud-save chunks, in order on the player's one stream */
+static void
+send_cloud_save(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *slot,
+	gint64         saved,
+	GBytes        *packed
 ){
-	GVariantDict d;
+	gsize size;
+	guint32 chunks;
+	guint32 i;
 
-	g_variant_dict_init(&d, NULL);
-	g_variant_dict_insert(&d, "slot", "s", slot);
-	g_variant_dict_insert(&d, "saved", "x", saved);
-	g_variant_dict_insert(&d, "character", "s", character);
-	g_variant_dict_insert(&d, "format", "u", (guint32)format);
-	g_variant_dict_insert_value(&d, "data", g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING,
-	                                                                 packed, TRUE));
-	return g_variant_dict_end(&d);
+	size = g_bytes_get_size(packed);
+	chunks = (guint32)((size + LF_WORLD_CLOUD_CHUNK - 1) / LF_WORLD_CLOUD_CHUNK);
+	for (i = 0; i < chunks; i++) {
+		g_autoptr(GBytes) chunk = NULL;
+		gsize offset;
+
+		offset = (gsize)i * LF_WORLD_CLOUD_CHUNK;
+		chunk = g_bytes_new_from_bytes(packed, offset, MIN(size - offset, LF_WORLD_CLOUD_CHUNK));
+		lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_CLOUD_SAVE,
+		               g_variant_new("(sxuu@ay)", slot, saved, i, chunks,
+		                             g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, chunk,
+		                                                      TRUE)));
+	}
+}
+
+static void
+cloud_put(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *slots,
+	const gchar   *slot,
+	GBytes        *packed
+){
+	g_autoptr(GBytes) file = NULL;
+	g_autoptr(GBytes) converted = NULL;
+	g_autoptr(GBytes) repacked = NULL;
+	g_autoptr(GVariant) old = NULL;
+	g_autoptr(GVariant) kept = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	g_autoptr(GVariant) after = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *character = NULL;
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *digest = NULL;
+	guint format;
+
+	file = lf_world_cloud_decompress(packed, LF_WORLD_CLOUD_RAW_LIMIT, &error);
+	if (file == NULL) {
+		refuse(self, c->account, error->message);
+		return;
+	}
+	format = 0;
+	converted = cloud_convert(file, slot, &character, &format, NULL, &error);
+	if (converted == NULL) {
+		refuse(self, c->account, error->message);
+		return;
+	}
+	repacked = lf_world_cloud_compress(converted, &error);
+	if (repacked == NULL || g_bytes_get_size(repacked) > LF_WORLD_CLOUD_LIMIT) {
+		refuse(self, c->account, "the save is too large for the realm");
+		return;
+	}
+	kept = g_variant_ref_sink(cloud_without(slots, slot, &old));
+	if (old == NULL && g_variant_n_children(kept) >= lf_server_config_get_cloud_slots(config(self))) {
+		refuse(self, c->account, "your cloud slots are full: delete one first");
+		return;
+	}
+	if (!write_slots(self, c->account, kept, slot, now_unix(self),
+	                 character != NULL ? character : "", format, repacked, old, &error)) {
+		g_warning("online server: cloud save of %s: %s", c->account, error->message);
+		refuse(self, c->account, "the realm could not store the save");
+		return;
+	}
+	digest = g_compute_checksum_for_bytes(G_CHECKSUM_SHA256, converted);
+	body = g_strdup_printf("account=%s;slot=%s;bytes=%" G_GSIZE_FORMAT ";sha256=%s",
+	                       c->account, slot, g_bytes_get_size(converted), digest);
+	receipt = issue_receipt(self, c, "cloud-save", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_CLOUD, 0, slot, "saved",
+	           (gint)g_bytes_get_size(repacked));
+	after = load_cloud(self, c->account, NULL);
+	if (after != NULL)
+		send_cloud_list(self, c, after);
+}
+
+static void
+cloud_get(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *slots,
+	const gchar   *slot
+){
+	g_autoptr(GVariant) found = NULL;
+	g_autoptr(GVariant) kept = NULL;
+	g_autoptr(GBytes) packed = NULL;
+	g_autoptr(GBytes) file = NULL;
+	g_autoptr(GBytes) converted = NULL;
+	g_autoptr(GBytes) repacked = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *character = NULL;
+	gint64 saved;
+	guint32 parts;
+	guint format;
+	guint steps;
+
+	kept = g_variant_ref_sink(cloud_without(slots, slot, &found));
+	if (found == NULL) {
+		refuse(self, c->account, "no such cloud save");
+		return;
+	}
+	packed = g_variant_lookup(found, "saved", "x", &saved) ? read_slot(self, c->account, found, &error)
+	                                                      : NULL;
+	file = packed != NULL ? lf_world_cloud_decompress(packed, LF_WORLD_CLOUD_RAW_LIMIT, &error)
+	                      : NULL;
+	/* converted on read: a save an older server stored reaches the player
+	 * in this server's format; one that cannot be converted is kept */
+	steps = 0;
+	format = 0;
+	converted = file != NULL ? cloud_convert(file, slot, &character, &format, &steps, &error) : NULL;
+	if (converted == NULL) {
+		g_warning("online server: cloud save %s of %s: %s", slot, c->account, error->message);
+		refuse(self, c->account, "that cloud save cannot be read or converted by this realm");
+		return;
+	}
+	if (!g_variant_lookup(found, "parts", "u", &parts))
+		parts = 0;
+	repacked = steps > 0 ? lf_world_cloud_compress(converted, &error) : g_bytes_ref(packed);
+	if (repacked == NULL || g_bytes_get_size(repacked) > LF_WORLD_CLOUD_LIMIT) {
+		refuse(self, c->account, "that cloud save is too large to send");
+		return;
+	}
+	/* a converted save (or a v1 inline one) is written back as parts */
+	if ((steps > 0 || parts == 0) &&
+	    !write_slots(self, c->account, kept, slot, saved, character != NULL ? character : "", format,
+	                 repacked, found, &error))
+		g_warning("online server: cloud save %s of %s: %s", slot, c->account, error->message);
+	send_cloud_save(self, c, slot, saved, repacked);
 }
 
 static void
@@ -2860,10 +3456,13 @@ handle_cloud(
 	g_autoptr(GVariant) slots = NULL;
 	g_autoptr(GVariant) data = NULL;
 	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) whole = NULL;
 	const gchar *slot;
+	guint32 index;
+	guint32 count;
 	guint8 op;
 
-	g_variant_get(payload, "(y&s@ay)", &op, &slot, &data);
+	g_variant_get(payload, "(y&suu@ay)", &op, &slot, &index, &count, &data);
 	if (c->guest) {
 		refuse(self, c->account, "guests have no cloud saves");
 		return;
@@ -2872,6 +3471,28 @@ handle_cloud(
 		refuse(self, c->account, "this realm keeps no cloud saves");
 		return;
 	}
+	/* a put arrives in chunks, in order: gather them, act on the last */
+	if (op == LF_WORLD_CLOUD_PUT) {
+		if (index == 0) {
+			g_clear_pointer(&c->upload, g_byte_array_unref);
+			c->upload = g_byte_array_new();
+			g_free(c->upload_slot);
+			c->upload_slot = g_strdup(slot);
+			c->upload_next = 0;
+		}
+		if (c->upload == NULL || index != c->upload_next || g_strcmp0(slot, c->upload_slot) != 0 ||
+		    c->upload->len + g_variant_get_size(data) > LF_WORLD_CLOUD_LIMIT) {
+			g_clear_pointer(&c->upload, g_byte_array_unref);
+			refuse(self, c->account, "the save arrived out of order: send it again");
+			return;
+		}
+		g_byte_array_append(c->upload, (const guint8 *)g_variant_get_data(data),
+		                    (guint)g_variant_get_size(data));
+		c->upload_next++;
+		if (c->upload_next < count)
+			return;
+		whole = g_byte_array_free_to_bytes(g_steal_pointer(&c->upload));
+	}
 	slots = load_cloud(self, c->account, &error);
 	if (slots == NULL) {
 		/* a record the server cannot read is never replaced */
@@ -2879,140 +3500,13 @@ handle_cloud(
 		refuse(self, c->account, "your cloud saves cannot be read now");
 		return;
 	}
-
 	switch ((LfWorldCloudOp)op) {
-	case LF_WORLD_CLOUD_PUT: {
-		g_autoptr(GBytes) packed = NULL;
-		g_autoptr(GBytes) file = NULL;
-		g_autoptr(GBytes) converted = NULL;
-		g_autoptr(GBytes) repacked = NULL;
-		g_autoptr(GVariant) old = NULL;
-		g_autoptr(GVariant) kept = NULL;
-		g_autoptr(GVariant) receipt = NULL;
-		g_autofree gchar *character = NULL;
-		g_autofree gchar *body = NULL;
-		g_autofree gchar *digest = NULL;
-		GVariantBuilder next;
-		GVariantIter iter;
-		GVariant *entry;
-		guint format;
-
-		packed = g_variant_get_data_as_bytes(data);
-		file = lf_world_cloud_decompress(packed, LF_WORLD_CLOUD_RAW_LIMIT, &error);
-		if (file == NULL) {
-			refuse(self, c->account, error->message);
-			return;
-		}
-		format = 0;
-		converted = cloud_convert(file, slot, &character, &format, NULL, &error);
-		if (converted == NULL) {
-			refuse(self, c->account, error->message);
-			return;
-		}
-		repacked = lf_world_cloud_compress(converted, &error);
-		if (repacked == NULL || g_bytes_get_size(repacked) > LF_WORLD_CLOUD_LIMIT) {
-			refuse(self, c->account, "the save is too large for the realm");
-			return;
-		}
-		kept = g_variant_ref_sink(cloud_without(slots, slot, &old));
-		if (old == NULL && g_variant_n_children(kept) >= lf_server_config_get_cloud_slots(config(self))) {
-			refuse(self, c->account, "your cloud slots are full: delete one first");
-			return;
-		}
-		g_variant_builder_init(&next, G_VARIANT_TYPE("aa{sv}"));
-		g_variant_iter_init(&iter, kept);
-		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
-			g_variant_builder_add_value(&next, entry);
-			g_variant_unref(entry);
-		}
-		g_variant_builder_add_value(&next, cloud_entry(slot, now_unix(self),
-		                                               character != NULL ? character : "",
-		                                               format, repacked));
-		g_clear_pointer(&slots, g_variant_unref);
-		slots = g_variant_ref_sink(g_variant_builder_end(&next));
-		if (!save_cloud(self, c->account, g_variant_ref(slots), &error)) {
-			g_warning("online server: cloud save of %s: %s", c->account, error->message);
-			refuse(self, c->account, "the realm could not store the save");
-			return;
-		}
-		digest = g_compute_checksum_for_bytes(G_CHECKSUM_SHA256, converted);
-		body = g_strdup_printf("account=%s;slot=%s;bytes=%" G_GSIZE_FORMAT ";sha256=%s",
-		                       c->account, slot, g_bytes_get_size(converted), digest);
-		receipt = issue_receipt(self, c, "cloud-save", body);
-		character_save(self, c);
-		send_receipt(self, c, receipt);
-		send_event(self, c->account, LF_WORLD_EVENT_CLOUD, 0, slot, "saved",
-		           (gint)g_bytes_get_size(repacked));
-		send_cloud_list(self, c, slots);
+	case LF_WORLD_CLOUD_PUT:
+		cloud_put(self, c, slots, slot, whole);
 		break;
-	}
-	case LF_WORLD_CLOUD_GET: {
-		g_autoptr(GVariant) found = NULL;
-		g_autoptr(GVariant) kept = NULL;
-		g_autoptr(GVariant) stored = NULL;
-		g_autoptr(GBytes) packed = NULL;
-		g_autoptr(GBytes) file = NULL;
-		g_autoptr(GBytes) converted = NULL;
-		g_autoptr(GBytes) repacked = NULL;
-		g_autofree gchar *character = NULL;
-		gint64 saved;
-		guint format;
-		guint steps;
-
-		kept = g_variant_ref_sink(cloud_without(slots, slot, &found));
-		if (found == NULL) {
-			refuse(self, c->account, "no such cloud save");
-			return;
-		}
-		stored = g_variant_lookup_value(found, "data", G_VARIANT_TYPE_BYTESTRING);
-		if (stored == NULL || !g_variant_lookup(found, "saved", "x", &saved)) {
-			refuse(self, c->account, "that cloud save is damaged");
-			return;
-		}
-		format = 0;
-		packed = g_variant_get_data_as_bytes(stored);
-		file = lf_world_cloud_decompress(packed, LF_WORLD_CLOUD_RAW_LIMIT, &error);
-		/* converted on read: a save an older server stored reaches the
-		 * player in this server's format; one that cannot be is kept */
-		steps = 0;
-		converted = file != NULL ? cloud_convert(file, slot, &character, &format, &steps, &error)
-		                         : NULL;
-		if (converted == NULL) {
-			g_warning("online server: cloud save %s of %s: %s", slot, c->account, error->message);
-			refuse(self, c->account, "that cloud save cannot be converted by this realm");
-			return;
-		}
-		repacked = steps > 0 ? lf_world_cloud_compress(converted, &error) : g_bytes_ref(packed);
-		if (repacked == NULL || g_bytes_get_size(repacked) > LF_WORLD_CLOUD_LIMIT) {
-			refuse(self, c->account, "that cloud save is too large to send");
-			return;
-		}
-		if (steps > 0) {
-			GVariantBuilder next;
-			GVariantIter iter;
-			GVariant *entry;
-
-			/* write the converted save back (the old one is the store's
-			 * backup only through the record; never lose the slot) */
-			g_variant_builder_init(&next, G_VARIANT_TYPE("aa{sv}"));
-			g_variant_iter_init(&iter, kept);
-			while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
-				g_variant_builder_add_value(&next, entry);
-				g_variant_unref(entry);
-			}
-			g_variant_builder_add_value(&next, cloud_entry(slot, saved,
-			                                               character != NULL ? character : "",
-			                                               format, repacked));
-			if (!save_cloud(self, c->account, g_variant_builder_end(&next), &error))
-				g_warning("online server: cloud save %s of %s: %s", slot, c->account,
-				          error->message);
-		}
-		lf_server_send(self->server, c->account, LF_ONLINE_OPCODE_CLOUD_SAVE,
-		               g_variant_new("(sx@ay)", slot, saved,
-		                             g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, repacked,
-		                                                      TRUE)));
+	case LF_WORLD_CLOUD_GET:
+		cloud_get(self, c, slots, slot);
 		break;
-	}
 	case LF_WORLD_CLOUD_DELETE: {
 		g_autoptr(GVariant) found = NULL;
 		g_autoptr(GVariant) kept = NULL;
@@ -3022,7 +3516,7 @@ handle_cloud(
 			refuse(self, c->account, "no such cloud save");
 			return;
 		}
-		if (!save_cloud(self, c->account, g_variant_ref(kept), &error)) {
+		if (!write_slots(self, c->account, kept, NULL, 0, NULL, 0, NULL, found, &error)) {
 			g_warning("online server: cloud save of %s: %s", c->account, error->message);
 			refuse(self, c->account, "the realm could not delete the save");
 			return;
@@ -3056,6 +3550,7 @@ handle_import(
 	GVariant      *payload
 ){
 	g_autoptr(GVariant) attributes = NULL;
+	g_autoptr(GVariant) skills = NULL;
 	g_autoptr(GVariant) items = NULL;
 	g_autoptr(GPtrArray) imported = NULL;
 	g_autofree gchar *body = NULL;
@@ -3068,7 +3563,9 @@ handle_import(
 	guint32 max_health;
 	guint32 gold;
 	const guint8 *attrs;
+	const guint8 *skill_values;
 	gsize n_attrs;
+	gsize n_skills;
 	GVariantIter iter;
 	const gchar *item_name;
 	guint8 tier;
@@ -3084,9 +3581,20 @@ handle_import(
 		refuse(self, c->account, "a character was imported into this account already");
 		return;
 	}
-	g_variant_get(payload, "(&s&suuuu@ay@a(syuay))", &name, &class_name, &level, &health,
-	              &max_health, &gold, &attributes, &items);
+	g_variant_get(payload, "(&s&suuuu@ay@ay@a(syuay))", &name, &class_name, &level, &health,
+	              &max_health, &gold, &attributes, &skills, &items);
 	attrs = (const guint8 *)g_variant_get_fixed_array(attributes, &n_attrs, 1);
+	skill_values = (const guint8 *)g_variant_get_fixed_array(skills, &n_skills, 1);
+	if (n_skills != LF_WORLD_SKILLS) {
+		refuse(self, c->account, "the character is not one the game can make");
+		return;
+	}
+	for (i = 0; i < LF_WORLD_SKILLS; i++) {
+		if (skill_values[i] < 1 || skill_values[i] > 100) {
+			refuse(self, c->account, "a skill is out of range");
+			return;
+		}
+	}
 	if (name[0] == '\0' || level < 1 || level > IMPORT_MAX_LEVEL || max_health < 1 ||
 	    max_health > 50 + level * 30 || health > max_health || gold > IMPORT_MAX_GOLD ||
 	    n_attrs != LF_WORLD_ATTRIBUTES) {
@@ -3143,6 +3651,7 @@ handle_import(
 	c->health = MAX(health, 1u);
 	c->gold = MIN((guint)c->gold + gold, LF_WORLD_MAX_GOLD);
 	memcpy(c->attributes, attrs, LF_WORLD_ATTRIBUTES);
+	memcpy(c->skills, skill_values, LF_WORLD_SKILLS);
 	c->imported = TRUE;
 	for (i = 0; i < imported->len; i++) {
 		Item *item;
@@ -3719,6 +4228,12 @@ lf_server_world_handle(
 		case LF_WORLD_ACTION_STOP_TRAVEL:
 			travel_stop(self, c, "cancelled");
 			break;
+		case LF_WORLD_ACTION_PICK:
+			act_pick(self, c, target);
+			break;
+		case LF_WORLD_ACTION_BASH:
+			act_bash(self, c, target);
+			break;
 		case LF_WORLD_ACTION_HEAL:
 			act_heal(self, c, text);
 			break;
@@ -3761,6 +4276,29 @@ clock_tick(
 		self->clock_frac = advance;
 	}
 	seconds = lf_world_time_to_seconds(self->clock);
+
+	/*
+	 * the realm's weather: a new classic day rolls the six climate
+	 * weathers once, on the server (built-in tables, its dice), and
+	 * every player is told; the clients never roll a realm day
+	 */
+	{
+		gint64 day;
+
+		day = (gint64)(lf_world_time_to_classic(self->clock) / (24 * 60));
+		if (day != self->weather_day) {
+			GHashTableIter iter;
+			gpointer value;
+
+			lf_weather_roll_climate_weathers(self->weather, lf_world_time_get_season(self->clock),
+			                                 self->random);
+			self->weather_day = day;
+			g_hash_table_iter_init(&iter, self->characters);
+			while (g_hash_table_iter_next(&iter, NULL, &value))
+				if (((Character *)value)->online)
+					send_weather(self, ((Character *)value)->account);
+		}
+	}
 
 	/* scheduled events: each occurrence once, in order */
 	for (i = 0; i < self->schedules->len; i++) {
@@ -3806,6 +4344,16 @@ save_counters(
 	g_variant_dict_init(&clock, NULL);
 	g_variant_dict_insert(&clock, "seconds", "t", lf_world_time_to_seconds(self->clock));
 	g_variant_dict_insert(&clock, "scale", "d", lf_world_time_get_time_scale(self->clock));
+	{
+		guint8 slots[LF_WORLD_WEATHER_SLOTS];
+
+		(void)lf_server_world_get_weather(self, slots);
+		g_variant_dict_insert(&clock, "weather-day", "x", self->weather_day);
+		g_variant_dict_insert_value(&clock, "weather",
+		                            g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, slots,
+		                                                      self->weather_day >= 0
+		                                                      ? LF_WORLD_WEATHER_SLOTS : 0, 1));
+	}
 	g_variant_dict_init(&receipts, NULL);
 	g_variant_dict_insert(&receipts, "serial", "t", self->serial);
 	g_variant_dict_insert(&receipts, "next-item", "t", self->next_item);
@@ -3964,6 +4512,7 @@ on_player_joined(
 	c->magicka = c->max_magicka;
 	g_hash_table_replace(self->characters, g_strdup(account), c);
 	send_clock(self, account);
+	send_weather(self, account);
 	send_character(self, c);
 }
 
@@ -4014,6 +4563,9 @@ lf_server_world_finalize(GObject *object)
 	g_clear_pointer(&self->schedules, g_ptr_array_unref);
 	g_clear_pointer(&self->pending, g_ptr_array_unref);
 	g_clear_pointer(&self->rand, g_rand_free);
+	g_clear_object(&self->random);
+	g_clear_object(&self->maps);
+	g_clear_object(&self->weather);
 	memset(self->key, 0, sizeof(self->key));
 	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
 }
@@ -4050,6 +4602,9 @@ lf_server_world_init(LfServerWorld *self)
 	self->schedules = g_ptr_array_new_with_free_func(schedule_free);
 	self->pending = g_ptr_array_new_with_free_func(pending_free);
 	self->rand = g_rand_new();
+	self->random = lf_random_new((guint64)g_random_int() << 32 | g_random_int());
+	self->weather = lf_weather_new(NULL, NULL);
+	self->weather_day = -1;
 	self->clock = lf_world_time_new();
 	self->empty = LF_SERVER_ROOM_SOURCE(lf_server_plan_source_new());
 	self->next_item = 1;
@@ -4084,6 +4639,25 @@ lf_server_world_new(
 		receipts = g_variant_lookup_value(record, "receipts", G_VARIANT_TYPE_VARDICT);
 		if (clock != NULL && g_variant_lookup(clock, "seconds", "t", &seconds))
 			lf_world_time_from_seconds(self->clock, seconds);
+		/* clock v2: the day's weather survives a restart */
+		if (clock != NULL) {
+			g_autoptr(GVariant) weather = NULL;
+			gint64 day;
+
+			weather = g_variant_lookup_value(clock, "weather", G_VARIANT_TYPE_BYTESTRING);
+			if (g_variant_lookup(clock, "weather-day", "x", &day) && day >= 0 && weather != NULL &&
+			    g_variant_get_size(weather) == LF_WORLD_WEATHER_SLOTS) {
+				const guint8 *values;
+				guint i;
+
+				values = (const guint8 *)g_variant_get_data(weather);
+				for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+					if (values[i] < LF_WEATHER_TYPE_COUNT)
+						lf_weather_set_climate_weather(self->weather, (LfWeatherClimate)i,
+						                               (LfWeatherType)values[i]);
+				self->weather_day = day;
+			}
+		}
 		if (receipts != NULL) {
 			(void)g_variant_lookup(receipts, "serial", "t", &self->serial);
 			if (!g_variant_lookup(receipts, "next-item", "t", &self->next_item) ||
@@ -4144,6 +4718,8 @@ lf_server_world_set_seed(
 ){
 	g_return_if_fail(LF_IS_SERVER_WORLD(self));
 	g_rand_set_seed(self->rand, seed);
+	g_clear_object(&self->random);
+	self->random = lf_random_new((guint64)seed);
 }
 
 gboolean
@@ -4395,6 +4971,30 @@ lf_server_world_give_gold(
 	send_character(self, c);
 	character_save(self, c);
 	return TRUE;
+}
+
+void
+lf_server_world_set_maps(
+	LfServerWorld *self,
+	LfMapsFile    *maps
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_set_object(&self->maps, maps);
+}
+
+gint64
+lf_server_world_get_weather(
+	LfServerWorld *self,
+	guint8        *slots
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+	g_return_val_if_fail(slots != NULL, -1);
+
+	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+		slots[i] = (guint8)lf_weather_get_climate_weather(self->weather, (LfWeatherClimate)i);
+	return self->weather_day;
 }
 
 /* ------------------------------------------------------------------ */

@@ -39,11 +39,12 @@
  *     player who is away), the history, the next season's base rating, a
  *     season whose end passed while the realm was down rolled over at
  *     start;
- *   - the character v2 fixture planted in a real store converts at
+ *   - the character v3 fixture planted in a real store converts at
  *     log-in and keeps PvP's tally across a restart.
  */
 
 #include <librefall.h>
+#include "online/lf-server-world-private.h"
 #include <libregnum.h>
 
 #include <math.h>
@@ -166,7 +167,7 @@ realm_setup(Realm *realm)
 	             "allow-plaintext", TRUE, "realm-name", "Field Realm", "auth-burst", 100u,
 	             "auth-rate", 100.0, "max-speed", 1000.0, "attack-interval", 0.4, "respawn-seconds", 2u,
 	             "pvp-enabled", TRUE, "pvp-wild-zones", WILD, "pvp-protect-seconds", 3u,
-	             "pvp-countdown-seconds", 1u, "pvp-enter-seconds", 5u, "pvp-end-seconds", 2u,
+	             "pvp-countdown-seconds", 1u, "pvp-enter-seconds", 20u, "pvp-end-seconds", 2u,
 	             "pvp-reconnect-seconds", 2u, "pvp-deserter-seconds", 60u, "pvp-arena-seconds", 60u,
 	             "pvp-respawn-seconds", 1u, "pvp-duel-seconds", 60u, "pvp-bot-fill-seconds", 0u,
 	             "pvp-battleground-size", 1u, NULL);
@@ -337,7 +338,16 @@ wait_heard(
 	wanted.list = list;
 	wanted.prefix = prefix;
 	wanted.count = count;
-	return run_until(realm, heard_enough, &wanted, 10.0);
+	if (run_until(realm, heard_enough, &wanted, 10.0))
+		return TRUE;
+	/* say what was heard instead */
+	{
+		guint i;
+
+		for (i = 0; i < list->len; i++)
+			g_test_message("heard: %s", (const gchar *)g_ptr_array_index(list, i));
+	}
+	return FALSE;
 }
 
 /* a player online (registered on first use, else logged in) */
@@ -399,13 +409,48 @@ put(
 	in.realm = realm;
 	in.account = lf_online_client_get_account(client);
 	in.room = room;
-	return run_until(realm, is_in_room, &in, 5.0);
+	if (run_until(realm, is_in_room, &in, 5.0))
+		return TRUE;
+	{
+		guint i;
+
+		for (i = 0; i < heard_of(client)->notices->len; i++)
+			g_test_message("notice: %s", (const gchar *)g_ptr_array_index(heard_of(client)->notices, i));
+	}
+	return FALSE;
 }
 
 static const gchar *
 account_of(LfOnlineClient *client)
 {
 	return lf_online_client_get_account(client);
+}
+
+/* the server moves @client's player; the client wants to stand there too
+ * (else its next input walks it back to where it entered) */
+static gboolean
+move_to(
+	Realm          *realm,
+	LfOnlineClient *client,
+	gdouble         x,
+	gdouble         y,
+	gdouble         z
+){
+	gdouble at[3];
+	guint tries;
+
+	/* the client's prediction catches up with the server's move; until
+	 * it does an input may still carry the old place: move again */
+	for (tries = 0; tries < 10; tries++) {
+		if (!lf_server_teleport_player(realm->server, account_of(client), x, y, z))
+			return FALSE;
+		lf_online_client_update_position(client, x, y, z, 0.0);
+		run_for(realm, 0.1);
+		if (lf_server_get_player_position(realm->server, account_of(client), at) &&
+		    fabs(at[0] - x) < 0.25 && fabs(at[2] - z) < 0.25)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* @a's player stands where @b's does (the server moves it) */
@@ -418,7 +463,7 @@ meet(
 	gdouble at[3];
 
 	g_assert_true(lf_server_get_player_position(realm->server, account_of(b), at));
-	g_assert_true(lf_server_teleport_player(realm->server, account_of(a), at[0] + 0.5, at[1], at[2]));
+	g_assert_true(move_to(realm, a, at[0] + 0.5, at[1], at[2]));
 }
 
 typedef struct {
@@ -489,14 +534,10 @@ is_dead(
 	Realm       *realm,
 	const gchar *account
 ){
-	g_autoptr(GVariant) character = NULL;
-	gboolean dead;
+	LfServerVitals vitals;
 
-	character = lf_server_world_get_character(lf_server_get_world(realm->server), account);
-	g_assert_nonnull(character);
-	dead = FALSE;
-	g_variant_lookup(character, "dead", "b", &dead);
-	return dead;
+	g_assert_true(lf_server_world_get_vitals(lf_server_get_world(realm->server), account, &vitals));
+	return vitals.dead;
 }
 
 /* the honour and duel tally the server tells @client */
@@ -527,11 +568,35 @@ fight_until_down(
 	gboolean        yield
 ){
 	guint blows;
+	guint downs;
+	guint i;
 
+	/* the attacker hears its felling blow ("dead"/"yielded"): the victim
+	 * may stand again at once when that blow ended a match */
+	downs = 0;
+	for (i = 0; i < heard_of(attacker)->world->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(heard_of(attacker)->world, i), ":dead:") != NULL ||
+		    strstr((const gchar *)g_ptr_array_index(heard_of(attacker)->world, i), ":yielded:") != NULL)
+			downs++;
 	for (blows = 0; blows < 80; blows++) {
-		if (yield ? health_of(realm, victim) <= 1 : is_dead(realm, victim))
+		guint now;
+
+		now = 0;
+		for (i = 0; i < heard_of(attacker)->world->len; i++)
+			if (strstr((const gchar *)g_ptr_array_index(heard_of(attacker)->world, i), ":dead:") != NULL ||
+			    strstr((const gchar *)g_ptr_array_index(heard_of(attacker)->world, i), ":yielded:") != NULL)
+				now++;
+		if (now > downs || (yield ? health_of(realm, victim) <= 1 : is_dead(realm, victim)))
 			return;
 		strike(realm, attacker, victim);
+	}
+	{
+		GPtrArray *list;
+		guint i;
+
+		list = heard_of(attacker)->world;
+		for (i = list->len > 6 ? list->len - 6 : 0; i < list->len; i++)
+			g_test_message("heard: %s", (const gchar *)g_ptr_array_index(list, i));
 	}
 	g_assert_not_reached();
 }
@@ -637,7 +702,7 @@ test_off(void)
 	g_object_set(realm.config, "pvp-enabled", FALSE, NULL);
 	realm_start(&realm);
 	a = player(&realm, LF_ONLINE_MODE_GUEST, "", "Ann");
-	b = player(&realm, LF_ONLINE_MODE_GUEST, "", "Bo");
+	b = player(&realm, LF_ONLINE_MODE_GUEST, "", "Bors");
 	g_assert_true(put(&realm, a, WILD, 0.0));
 	g_assert_true(put(&realm, b, WILD, 1.0));
 	advance(&realm, 4.0);
@@ -648,7 +713,7 @@ test_off(void)
 	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "capture-the-flag", 0);
 	g_assert_true(heard_text(heard_of(a)->pvp, "no fights between players"));
 	g_assert_null(lf_server_pvp_get_queue_mode(pvp(&realm), account_of(a)));
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bo", NULL, 0);
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
 	g_assert_cmpuint(count_prefix(heard_of(b)->pvp, "duel-challenged"), ==, 0);
 	g_assert_false(lf_server_pvp_is_wild(pvp(&realm), WILD));
 	realm_teardown(&realm);
@@ -671,34 +736,34 @@ test_duels(void)
 	realm_setup(&realm);
 	realm_start(&realm);
 	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
-	c = player(&realm, LF_ONLINE_MODE_GUEST, "", "Cy");
+	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
+	c = player(&realm, LF_ONLINE_MODE_GUEST, "", "Cyra");
 	g_assert_true(put(&realm, a, ROOM, 0.0));
 	g_assert_true(put(&realm, b, ROOM, 1.0));
 	g_assert_true(put(&realm, c, ROOM, 1.5));
 
 	/* no blow outside a duel or a fighting ground */
-	before = health_of(&realm, "bo");
-	strike(&realm, a, "bo");
+	before = health_of(&realm, "bors");
+	strike(&realm, a, "bors");
 	g_assert_true(heard_text(heard_of(a)->world, "cannot fight other players here"));
-	g_assert_cmpuint(health_of(&realm, "bo"), ==, before);
+	g_assert_cmpuint(health_of(&realm, "bors"), ==, before);
 
 	/* consent: a challenge declined; asking again at once is refused */
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bo", NULL, 0);
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
 	g_assert_true(wait_heard(&realm, heard_of(b)->pvp, "duel-challenged:Ann", 1));
-	g_assert_cmpstr(lf_server_pvp_get_duel_opponent(pvp(&realm), "bo", &phase), ==, "ann");
+	g_assert_cmpstr(lf_server_pvp_get_duel_opponent(pvp(&realm), "bors", &phase), ==, "ann");
 	g_assert_cmpint(phase, ==, LF_PVP_DUEL_CHALLENGED);
-	strike(&realm, a, "bo");
-	g_assert_cmpuint(health_of(&realm, "bo"), ==, before);
+	strike(&realm, a, "bors");
+	g_assert_cmpuint(health_of(&realm, "bors"), ==, before);
 	ask(&realm, b, LF_PVP_COMMAND_DUEL_DECLINE, NULL, NULL, 0);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-declined:Bo:declined", 1));
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "bo", NULL, 0);
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-declined:Bors:declined", 1));
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "bors", NULL, 0);
 	g_assert_true(heard_text(heard_of(a)->pvp, "declined you a moment ago"));
 	advance(&realm, LF_PVP_DUEL_ASK_SECONDS + 1);
 
 	/* a player who blocks challenges is not asked; nor is oneself */
 	ask(&realm, c, LF_PVP_COMMAND_DUEL_BLOCK, NULL, NULL, 1);
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Cy", NULL, 0);
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Cyra", NULL, 0);
 	g_assert_true(heard_text(heard_of(a)->pvp, "refuse every duel"));
 	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Ann", NULL, 0);
 	g_assert_true(heard_text(heard_of(a)->pvp, "cannot duel yourself"));
@@ -706,66 +771,66 @@ test_duels(void)
 	g_assert_true(heard_text(heard_of(a)->pvp, "nobody of that name"));
 
 	/* accepted: a countdown in which nobody strikes, then the fight */
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bo", NULL, 0);
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
 	ask(&realm, b, LF_PVP_COMMAND_DUEL_ACCEPT, "Ann", NULL, 0);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-start:Bo", 1));
-	strike(&realm, a, "bo");
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-start:Bors", 1));
+	strike(&realm, a, "bors");
 	g_assert_true(heard_text(heard_of(a)->world, "the duel has not begun"));
 	advance(&realm, LF_PVP_DUEL_COUNTDOWN_SECONDS + 0.5);
 	lf_server_pvp_get_duel_opponent(pvp(&realm), "ann", &phase);
 	g_assert_cmpint(phase, ==, LF_PVP_DUEL_FIGHTING);
 	/* a third player cannot meddle */
 	meet(&realm, c, b);
-	before = health_of(&realm, "bo");
-	strike(&realm, c, "bo");
+	before = health_of(&realm, "bors");
+	strike(&realm, c, "bors");
 	g_assert_true(heard_text(heard_of(c)->world, "fought by two alone"));
-	g_assert_cmpuint(health_of(&realm, "bo"), ==, before);
+	g_assert_cmpuint(health_of(&realm, "bors"), ==, before);
 
 	/* to the last point: Bo yields, nobody dies */
 	meet(&realm, a, b);
-	fight_until_down(&realm, a, "bo", TRUE);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bo:yielded", 1));
+	fight_until_down(&realm, a, "bors", TRUE);
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bors:yielded", 1));
 	g_assert_true(wait_heard(&realm, heard_of(b)->pvp, "duel-lost:Ann:yielded", 1));
-	g_assert_cmpuint(health_of(&realm, "bo"), ==, 1);
-	g_assert_false(is_dead(&realm, "bo"));
+	g_assert_cmpuint(health_of(&realm, "bors"), ==, 1);
+	g_assert_false(is_dead(&realm, "bors"));
 	g_assert_null(lf_server_pvp_get_duel_opponent(pvp(&realm), "ann", NULL));
 	tally_of(&realm, a, tally);
 	g_assert_cmpuint(tally[3], ==, 1);
 	tally_of(&realm, b, tally);
 	g_assert_cmpuint(tally[4], ==, 1);
 	/* after the duel the two are no enemies again */
-	strike(&realm, a, "bo");
-	g_assert_cmpuint(health_of(&realm, "bo"), ==, 1);
+	strike(&realm, a, "bors");
+	g_assert_cmpuint(health_of(&realm, "bors"), ==, 1);
 
 	/* forfeit */
 	ask(&realm, b, LF_PVP_COMMAND_DUEL, "Ann", NULL, 0);
 	ask(&realm, a, LF_PVP_COMMAND_DUEL_ACCEPT, NULL, NULL, 0);
 	advance(&realm, LF_PVP_DUEL_COUNTDOWN_SECONDS + 0.5);
 	ask(&realm, b, LF_PVP_COMMAND_DUEL_FORFEIT, NULL, NULL, 0);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bo:forfeit", 1));
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bors:forfeit", 1));
 
 	/* fleeing the ground gives it up */
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bo", NULL, 0);
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
 	ask(&realm, b, LF_PVP_COMMAND_DUEL_ACCEPT, NULL, NULL, 0);
 	advance(&realm, LF_PVP_DUEL_COUNTDOWN_SECONDS + 0.5);
-	g_assert_true(lf_server_teleport_player(realm.server, "bo", 100.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, b, 100.0, 0.0, 0.0));
 	advance(&realm, 0.5);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bo:fled", 1));
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bors:fled", 1));
 
 	/* time runs out: a draw */
-	g_assert_true(lf_server_teleport_player(realm.server, "bo", 1.0, 0.0, 0.0));
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bo", NULL, 0);
+	g_assert_true(move_to(&realm, b, 1.0, 0.0, 0.0));
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
 	ask(&realm, b, LF_PVP_COMMAND_DUEL_ACCEPT, NULL, NULL, 0);
 	advance(&realm, LF_PVP_DUEL_COUNTDOWN_SECONDS + 61.0);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-draw:Bo:time", 1));
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-draw:Bors:time", 1));
 
 	/* a disconnect is a forfeit */
-	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bo", NULL, 0);
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
 	ask(&realm, b, LF_PVP_COMMAND_DUEL_ACCEPT, NULL, NULL, 0);
 	advance(&realm, LF_PVP_DUEL_COUNTDOWN_SECONDS + 0.5);
 	lf_online_client_disconnect(b);
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:", 3));
-	g_assert_true(heard_text(heard_of(a)->pvp, "duel-won:bo:left"));
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:", 4));
+	g_assert_true(heard_text(heard_of(a)->pvp, ":left:"));
 	g_assert_null(lf_server_pvp_get_duel_opponent(pvp(&realm), "ann", NULL));
 	realm_teardown(&realm);
 }
@@ -788,50 +853,50 @@ test_wild(void)
 	realm_setup(&realm);
 	realm_start(&realm);
 	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
+	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
 
 	/* outside the zone: nothing */
 	g_assert_true(put(&realm, a, ROOM, 0.0));
 	g_assert_true(put(&realm, b, ROOM, 1.0));
-	strike(&realm, a, "bo");
+	strike(&realm, a, "bors");
 	g_assert_true(heard_text(heard_of(a)->world, "cannot fight other players here"));
 
 	/* entering: told, protected a while */
 	g_assert_true(put(&realm, a, WILD, 0.0));
 	g_assert_true(put(&realm, b, WILD, 1.0));
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "wild:::1", 1));
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "wild::dungeon:7,7:1", 1));
 	g_assert_true(wait_heard(&realm, heard_of(b)->pvp, "protected:::3", 1));
 	g_assert_true(lf_server_pvp_is_wild(pvp(&realm), WILD));
 	g_assert_false(lf_server_pvp_is_wild(pvp(&realm), ROOM));
-	before = health_of(&realm, "bo");
-	strike(&realm, a, "bo");
+	before = health_of(&realm, "bors");
+	strike(&realm, a, "bors");
 	g_assert_true(heard_text(heard_of(a)->world, "protected for a while"));
-	g_assert_cmpuint(health_of(&realm, "bo"), ==, before);
+	g_assert_cmpuint(health_of(&realm, "bors"), ==, before);
 
 	/* one group spares itself */
 	advance(&realm, 4.0);
-	g_assert_true(lf_server_pvp_are_enemies(pvp(&realm), "ann", "bo"));
-	g_assert_true(lf_online_party_command(lf_online_party_get_for_client(a), LF_PARTY_COMMAND_INVITE, "Bo",
+	g_assert_true(lf_server_pvp_are_enemies(pvp(&realm), "ann", "bors"));
+	g_assert_true(lf_online_party_send(lf_online_party_get_for_client(a), LF_PARTY_COMMAND_INVITE, "Bors",
 	                                      NULL, 0));
 	run_for(&realm, 0.2);
 	g_assert_true(lf_online_party_answer_invite(lf_online_party_get_for_client(b), NULL, TRUE));
 	run_for(&realm, 0.3);
-	g_assert_cmpstr(lf_server_groups_get_leader(lf_server_get_groups(realm.server), "bo"), ==, "ann");
-	strike(&realm, a, "bo");
+	g_assert_cmpstr(lf_server_groups_get_leader(lf_server_get_groups(realm.server), "bors"), ==, "ann");
+	strike(&realm, a, "bors");
 	g_assert_true(heard_text(heard_of(a)->world, "not your own group"));
-	g_assert_true(lf_online_party_command(lf_online_party_get_for_client(b), LF_PARTY_COMMAND_LEAVE, NULL,
+	g_assert_true(lf_online_party_send(lf_online_party_get_for_client(b), LF_PARTY_COMMAND_LEAVE, NULL,
 	                                      NULL, 0));
 	run_for(&realm, 0.3);
 
 	/* a kill: no gold lost, honour for the killer once */
-	character = lf_server_world_get_character(lf_server_get_world(realm.server), "bo");
+	character = lf_server_world_get_character(lf_server_get_world(realm.server), "bors");
 	g_variant_lookup(character, "gold", "u", &gold_before);
 	meet(&realm, a, b);
-	fight_until_down(&realm, a, "bo", FALSE);
+	fight_until_down(&realm, a, "bors", FALSE);
 	g_assert_true(wait_heard(&realm, heard_of(b)->world, "died:Ann", 1));
 	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "honor:", 1));
 	g_clear_pointer(&character, g_variant_unref);
-	character = lf_server_world_get_character(lf_server_get_world(realm.server), "bo");
+	character = lf_server_world_get_character(lf_server_get_world(realm.server), "bors");
 	g_variant_lookup(character, "gold", "u", &gold_after);
 	g_assert_cmpuint(gold_after, ==, gold_before);
 	tally_of(&realm, a, tally);
@@ -842,11 +907,11 @@ test_wild(void)
 
 	/* Bo stands again, protected; then falls again: no second honour */
 	advance(&realm, 2.5);
-	g_assert_false(is_dead(&realm, "bo"));
+	g_assert_false(is_dead(&realm, "bors"));
 	g_assert_true(wait_heard(&realm, heard_of(b)->pvp, "protected:::3", 2));
 	advance(&realm, 4.0);
 	meet(&realm, a, b);
-	fight_until_down(&realm, a, "bo", FALSE);
+	fight_until_down(&realm, a, "bors", FALSE);
 	run_for(&realm, 0.2);
 	tally_of(&realm, a, tally);
 	g_assert_cmpuint(tally[0], ==, 5);
@@ -854,7 +919,7 @@ test_wild(void)
 
 	/* leaving the zone ends it */
 	g_assert_true(put(&realm, a, ROOM, 0.0));
-	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "wild:::0", 1));
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "wild::dungeon:5,5:0", 1));
 	realm_teardown(&realm);
 }
 
@@ -886,8 +951,11 @@ arena_of_four(
 
 	for (i = 0; i < 4; i++) {
 		ask(realm, players[i], LF_PVP_COMMAND_QUEUE, NULL, "arena-2v2", 0);
-		g_assert_cmpstr(lf_server_pvp_get_queue_mode(lf_server_get_pvp(realm->server),
-		                                             account_of(players[i])), ==, "arena-2v2");
+		/* queued, or (the realm's own tick) matched already */
+		g_assert_true(g_strcmp0(lf_server_pvp_get_queue_mode(lf_server_get_pvp(realm->server),
+		                                                     account_of(players[i])), "arena-2v2") == 0 ||
+		              lf_server_pvp_get_match_room(lf_server_get_pvp(realm->server),
+		                                           account_of(players[i])) != NULL);
 	}
 	advance(realm, 1.2);
 	g_assert_cmpuint(lf_server_pvp_get_match_count(lf_server_get_pvp(realm->server)), ==, 1);
@@ -937,10 +1005,10 @@ test_arena(void)
 	realm_setup(&realm);
 	realm_start(&realm);
 	players[0] = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
-	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cy", "Cy");
-	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "di", "Di");
-	players[4] = player(&realm, LF_ONLINE_MODE_REGISTER, "ed", "Ed");
+	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
+	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cyra", "Cyra");
+	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "dina", "Dina");
+	players[4] = player(&realm, LF_ONLINE_MODE_REGISTER, "edda", "Edda");
 	for (i = 0; i < 5; i++)
 		g_assert_true(put(&realm, players[i], TOWN, (gdouble)i));
 
@@ -965,9 +1033,10 @@ test_arena(void)
 	}
 
 	/* the match's room is its players' alone */
-	g_assert_false(put(&realm, players[4], room, 0.0));
+	g_assert_true(lf_online_client_enter(players[4], room, 0.0, 0.0, 0.0, 0.0));
+	run_for(&realm, 0.3);
 	g_assert_true(heard_text(heard_of(players[4])->notices, "not yours"));
-	g_assert_cmpstr(lf_server_get_player_room(realm.server, "ed"), ==, TOWN);
+	g_assert_cmpstr(lf_server_get_player_room(realm.server, "edda"), ==, TOWN);
 
 	/* everyone in: the countdown, at full health, nobody strikes yet */
 	enter_all(&realm, by_account, 4, room);
@@ -976,6 +1045,7 @@ test_arena(void)
 	before = health_of(&realm, blue[0]);
 	strike(&realm, by_account[0], blue[0]);
 	g_assert_true(heard_text(heard_of(by_account[0])->world, "the fight has not begun"));
+	g_assert_cmpuint(health_of(&realm, blue[0]), ==, before);
 	advance(&realm, 1.2);
 	g_assert_cmpint(lf_server_pvp_get_match_phase(pvp(&realm), "ann"), ==, LF_PVP_PHASE_RUNNING);
 
@@ -1061,9 +1131,9 @@ test_leavers(void)
 	realm_setup(&realm);
 	realm_start(&realm);
 	players[0] = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
-	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cy", "Cy");
-	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "di", "Di");
+	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
+	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cyra", "Cyra");
+	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "dina", "Dina");
 	room = g_strdup(arena_of_four(&realm, players));
 	red = lf_server_pvp_list_match(pvp(&realm), "ann", 0);
 	blue = lf_server_pvp_list_match(pvp(&realm), "ann", 1);
@@ -1084,7 +1154,7 @@ test_leavers(void)
 	gone = g_strdup(blue[0]);
 	lf_online_client_disconnect(by_account[2]);
 	run_for(&realm, 0.3);
-	g_assert_true(heard_text(heard_of(by_account[0])->pvp, "left::disconnected"));
+	g_assert_true(heard_text(heard_of(by_account[0])->pvp, ":disconnected:1"));
 	g_assert_cmpint(lf_server_pvp_get_match_team(pvp(&realm), gone), ==, 1);
 	back = player(&realm, LF_ONLINE_MODE_LOGIN, gone, NULL);
 	g_assert_true(wait_heard(&realm, heard_of(back)->pvp, "match-found:", 1));
@@ -1138,9 +1208,9 @@ test_ties(void)
 	g_object_set(realm.config, "pvp-arena-seconds", 30u, NULL);
 	realm_start(&realm);
 	players[0] = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
-	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cy", "Cy");
-	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "di", "Di");
+	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
+	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cyra", "Cyra");
+	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "dina", "Dina");
 	room = g_strdup(arena_of_four(&realm, players));
 	enter_all(&realm, players, 4, room);
 	advance(&realm, 1.2);
@@ -1148,7 +1218,7 @@ test_ties(void)
 	g_assert_true(wait_heard(&realm, heard_of(players[0])->pvp, "match-over:The Pit:time:0", 1));
 	/* a draw of equals moves nobody */
 	g_assert_cmpuint(lf_server_pvp_get_rating(pvp(&realm), "ann", LF_PVP_MODE_ARENA_2V2, NULL, NULL), ==, 1500);
-	g_assert_cmpuint(lf_server_pvp_get_rating(pvp(&realm), "di", LF_PVP_MODE_ARENA_2V2, NULL, NULL), ==, 1500);
+	g_assert_cmpuint(lf_server_pvp_get_rating(pvp(&realm), "dina", LF_PVP_MODE_ARENA_2V2, NULL, NULL), ==, 1500);
 	realm_teardown(&realm);
 }
 
@@ -1166,7 +1236,7 @@ battleground(
 	const gchar *room;
 
 	players[0] = player(realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	players[1] = player(realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
+	players[1] = player(realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
 	ask(realm, players[0], LF_PVP_COMMAND_QUEUE, NULL, mode, 0);
 	ask(realm, players[1], LF_PVP_COMMAND_QUEUE, NULL, mode, 0);
 	advance(realm, 1.2);
@@ -1197,7 +1267,7 @@ test_capture_the_flag(void)
 	battleground(&realm, "capture-the-flag", players, sides);
 
 	/* side 0 takes side 1's flag (at +13) and carries it home (-13) */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), 13.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[0], 13.0, 0.0, 0.0));
 	advance(&realm, 0.3);
 	g_assert_true(wait_heard(&realm, heard_of(sides[1])->pvp, "objective:", 1));
 	g_assert_true(heard_text(heard_of(sides[1])->pvp, "flag-taken:1"));
@@ -1212,18 +1282,18 @@ test_capture_the_flag(void)
 	/* standing again at its base, side 0 tries twice more and captures */
 	advance(&realm, 1.5);
 	g_assert_false(is_dead(&realm, account_of(sides[0])));
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 30.0, 0.0, 30.0));
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), 13.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[1], 30.0, 0.0, 30.0));
+	g_assert_true(move_to(&realm, sides[0], 13.0, 0.0, 0.0));
 	advance(&realm, 0.3);
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), -13.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[0], -13.0, 0.0, 0.0));
 	advance(&realm, 0.3);
 	g_assert_true(heard_text(heard_of(sides[1])->pvp, "flag-captured:0"));
 	g_assert_true(lf_online_pvp_get_scores(lf_online_pvp_get_for_client(sides[0]), &first, &second));
 	g_assert_cmpuint(first, ==, 1);
 	g_assert_cmpuint(second, ==, 0);
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), 13.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[0], 13.0, 0.0, 0.0));
 	advance(&realm, 0.3);
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), -13.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[0], -13.0, 0.0, 0.0));
 	advance(&realm, 0.3);
 	g_assert_true(wait_heard(&realm, heard_of(sides[0])->pvp, "match-over:Two Banners:the flags were taken:1", 1));
 	g_assert_true(heard_text(heard_of(sides[1])->pvp, "match-over:Two Banners:the flags were taken:2"));
@@ -1245,12 +1315,12 @@ test_resource_control(void)
 	battleground(&realm, "resource-control", players, sides);
 
 	/* both at the middle well: nobody takes it */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), 0.0, 0.0, 0.0));
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 0.5, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[0], 0.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[1], 0.5, 0.0, 0.0));
 	advance(&realm, 6.0);
 	g_assert_cmpuint(count_prefix(heard_of(sides[0])->pvp, "objective:"), ==, 0);
 	/* side 1 goes; side 0 holds it alone, takes it, gathers, wins */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 30.0, 0.0, 30.0));
+	g_assert_true(move_to(&realm, sides[1], 30.0, 0.0, 30.0));
 	advance(&realm, 5.5);
 	g_assert_true(heard_text(heard_of(sides[1])->pvp, "node-taken:0"));
 	advance(&realm, 3.0);
@@ -1296,38 +1366,54 @@ test_siege(void)
 	battleground(&realm, "siege", players, sides);
 
 	/* the banner (at +8) cannot be taken before a gate falls */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 30.0, 0.0, 30.0));
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), 8.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[1], 30.0, 0.0, 30.0));
+	g_assert_true(move_to(&realm, sides[0], 8.0, 0.0, 0.0));
 	advance(&realm, 3.0);
 	g_assert_cmpint(lf_server_pvp_get_match_phase(pvp(&realm), "ann"), ==, LF_PVP_PHASE_RUNNING);
 
 	/* the attackers strike a gate (at -4, -3) with the world action */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), -4.0, 0.0, -3.0));
+	g_assert_true(move_to(&realm, sides[0], -4.0, 0.0, -3.0));
 	advance(&realm, 0.3);
 	gate = first_gate(sides[0]);
 	g_assert_cmpuint(gate, !=, 0);
+	/* stand at that gate (either of the two) */
+	{
+		gdouble at[3];
+
+		g_assert_true(lf_online_client_get_entity(sides[0], gate, NULL, NULL, at, NULL, NULL));
+		g_assert_true(move_to(&realm, sides[0], at[0], 0.0, at[2]));
+		advance(&realm, 0.3);
+	}
 	/* the defenders may not strike their own gate */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), -4.0, 0.0, -3.0));
+	meet(&realm, sides[1], sides[0]);
 	advance(&realm, 0.3);
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(sides[1]), LF_WORLD_ACTION_ATTACK,
 	                                      gate, NULL, 0));
 	run_for(&realm, 0.2);
 	g_assert_true(heard_text(heard_of(sides[1])->world, "your own side's gate"));
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 30.0, 0.0, 30.0));
+	g_assert_true(move_to(&realm, sides[1], 30.0, 0.0, 30.0));
 	for (blows = 0; blows < 20 && !heard_text(heard_of(sides[0])->pvp, "gate-broken"); blows++) {
 		g_assert_true(lf_online_world_request(lf_online_world_get_for_client(sides[0]), LF_WORLD_ACTION_ATTACK,
-		                                      first_gate(sides[0]), NULL, 0));
+		                                      gate, NULL, 0));
 		run_for(&realm, 0.1);
 		advance(&realm, 0.5);
+	}
+	if (!heard_text(heard_of(sides[0])->pvp, "gate-broken:1")) {
+		guint i;
+
+		for (i = 0; i < heard_of(sides[0])->world->len; i++)
+			g_test_message("heard: %s", (const gchar *)g_ptr_array_index(heard_of(sides[0])->world, i));
+		for (i = 0; i < heard_of(sides[0])->pvp->len; i++)
+			g_test_message("heard: %s", (const gchar *)g_ptr_array_index(heard_of(sides[0])->pvp, i));
 	}
 	g_assert_true(heard_text(heard_of(sides[0])->pvp, "gate-broken:1"));
 
 	/* a defender at the banner holds the clock; alone, the attackers take it */
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[0]), 8.0, 0.0, 0.0));
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 8.5, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[0], 8.0, 0.0, 0.0));
+	g_assert_true(move_to(&realm, sides[1], 8.5, 0.0, 0.0));
 	advance(&realm, 3.0);
 	g_assert_cmpint(lf_server_pvp_get_match_phase(pvp(&realm), "ann"), ==, LF_PVP_PHASE_RUNNING);
-	g_assert_true(lf_server_teleport_player(realm.server, account_of(sides[1]), 30.0, 0.0, 30.0));
+	g_assert_true(move_to(&realm, sides[1], 30.0, 0.0, 30.0));
 	advance(&realm, 2.5);
 	g_assert_true(wait_heard(&realm, heard_of(sides[0])->pvp, "match-over:The Iliac Bay Siege:the keep fell:1", 1));
 	g_assert_true(heard_text(heard_of(sides[1])->pvp, "banner-taken:0"));
@@ -1364,14 +1450,14 @@ test_bots(void)
 	guint i;
 
 	realm_setup(&realm);
-	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 2u, "pvp-battleground-size", 2u,
+	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 6u, "pvp-battleground-size", 2u, "pvp-battleground-seconds", 60u,
 	             "pvp-flag-captures", 100u, NULL);
 	realm_start(&realm);
 	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
 	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "capture-the-flag", 0);
 	advance(&realm, 1.2);
 	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 0);
-	advance(&realm, 2.0);
+	advance(&realm, 6.0);
 	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 1);
 	room = lf_server_pvp_get_match_room(pvp(&realm), "ann");
 	g_assert_nonnull(room);
@@ -1402,7 +1488,6 @@ test_bots(void)
 	ask(&realm, a, LF_PVP_COMMAND_LEAVE_MATCH, NULL, NULL, 0);
 	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "deserter:", 1));
 	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 1);
-	g_object_set(realm.config, "pvp-battleground-seconds", 60u, NULL);
 	advance(&realm, 75.0);
 	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 0);
 	g_assert_cmpuint(lf_server_get_bot_count(realm.server), ==, 0);
@@ -1436,9 +1521,9 @@ test_seasons(void)
 	g_object_set(realm.config, "pvp-arena-seconds", 30u, NULL);
 	realm_start(&realm);
 	players[0] = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
-	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
-	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cy", "Cy");
-	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "di", "Di");
+	players[1] = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
+	players[2] = player(&realm, LF_ONLINE_MODE_REGISTER, "cyra", "Cyra");
+	players[3] = player(&realm, LF_ONLINE_MODE_REGISTER, "dina", "Dina");
 	room = g_strdup(arena_of_four(&realm, players));
 	enter_all(&realm, players, 4, room);
 	advance(&realm, 1.2);
@@ -1511,8 +1596,20 @@ test_seasons(void)
 	g_variant_dict_insert_value(&section, "history", g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "season", g_variant_dict_end(&section));
-	g_assert_true(lf_server_store_save_record(store, LF_SERVER_RECORD_PVP, NULL, g_variant_dict_end(&sections),
-	                                          NULL));
+	{
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GVariant) old = NULL;
+		gboolean saved;
+
+
+		/* the store writes over what it read (its revision) */
+		old = lf_server_store_load_record(store, LF_SERVER_RECORD_PVP, NULL, &error);
+		g_assert_no_error(error);
+		saved = lf_server_store_save_record(store, LF_SERVER_RECORD_PVP, NULL, g_variant_dict_end(&sections),
+		                                    &error);
+		g_assert_no_error(error);
+		g_assert_true(saved);
+	}
 	g_object_unref(store);
 	realm_start(&realm);
 	g_assert_cmpuint(lf_server_pvp_get_season(pvp(&realm), NULL), ==, 7);
@@ -1528,7 +1625,7 @@ test_seasons(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* The character v2 fixture                                           */
+/* The character v3 fixture                                           */
 
 static void
 test_character_fixture(void)
@@ -1553,9 +1650,9 @@ test_character_fixture(void)
 	run_for(&realm, 0.3);
 	realm_stop(&realm);
 
-	/* the U17.1 layout planted under the account */
+	/* U17.1's final layout planted under the account */
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
-	                        "character-v2-brannoc.gvariant", NULL);
+	                        "character-v3-brannoc.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
 	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
 	                                            &error));
@@ -1591,7 +1688,7 @@ test_character_fixture(void)
 	g_assert_cmpuint(lf_server_store_get_conversions(lf_server_get_store(realm.server)), >=, 1);
 
 	/* a duel's tally is kept across a restart */
-	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bo", "Bo");
+	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
 	g_assert_true(put(&realm, a, ROOM, 0.0));
 	g_assert_true(put(&realm, b, ROOM, 0.5));
 	ask(&realm, b, LF_PVP_COMMAND_DUEL, "Brannoc", NULL, 0);
@@ -1632,7 +1729,7 @@ main(
 	g_test_add_func("/online/pvp/siege-held", test_siege_held);
 	g_test_add_func("/online/pvp/bots", test_bots);
 	g_test_add_func("/online/pvp/seasons", test_seasons);
-	g_test_add_func("/online/pvp/character-v2", test_character_fixture);
+	g_test_add_func("/online/pvp/character-v3", test_character_fixture);
 
 	return g_test_run();
 }

@@ -49,27 +49,51 @@ G_BEGIN_DECLS
  *   "groups" (next group id, the groups with their members) (nick
  *   "groups")
  * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
- *   account (U17.1): sections "character" (v3: name, class, level,
- *   vitals, gold, attributes, renown, kills, deaths, worn items, the
- *   receipts; U19.2's PvP tally and titles) and "inventory" (v1: the
- *   items) (nick "character")
+ *   account (U17.1): sections "character" (v4: name, class, level,
+ *   vitals, gold, attributes, renown, kills, deaths, skills, worn
+ *   items, the receipts; U19.2's PvP tally and titles) and "inventory"
+ *   (v1: the items) (nick "character")
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
- *   section "memory" (v1: cleared foes, doors, containers, when it
- *   lapses) (nick "room")
+ *   section "memory" (v2: cleared foes, doors with their locks,
+ *   containers, when it lapses) (nick "room")
  * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
- *   (v1) and "receipts" (v1) (nick "world")
+ *   (v2, with the realm's weather) and "receipts" (v1) (nick "world")
  * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section
- *   "cloud" (v1: the slots, each a whole save file of the game, kept
- *   compressed and converted by the game's own save steps when it is
- *   fetched) (nick "cloud")
+ *   "cloud" (v2: the slots, each a whole save file of the game, kept
+ *   compressed in its part records and converted by the game's own save
+ *   steps when it is fetched) (nick "cloud")
+ * @LF_SERVER_RECORD_CLOUD_PART: one part of a cloud save (U17.1), named
+ *   "ACCOUNT/SLOT/GENERATION/N": section "part" (v1: data ay, at most
+ *   %LF_SERVER_CLOUD_PART bytes) (nick "cloud-part")
  * @LF_SERVER_RECORD_PVP: player against player (U19.2): section
  *   "season" (v1: the season's number, start and end, the match
  *   counter, the ended seasons) (nick "pvp"); the arenas' ratings are
  *   #LrgMmoSeason's own records in the same store
  * The kinds of stored record; each has its own chain of steps.
  */
+/**
+ * LF_SERVER_MEMORY_PLAN_LOCK:
+ * The lock level a remembered door of a "memory" v1 record converts to:
+ * the room plan's own lock (v1 remembered open or shut only).
+ */
+#define LF_SERVER_MEMORY_PLAN_LOCK (0xffffffffu)
+
+/**
+ * LF_SERVER_CLOUD_PART:
+ * The most bytes of a cloud save one part record holds (a store record
+ * holds at most a MiB).
+ */
+#define LF_SERVER_CLOUD_PART (960u * 1024u)
+
+/**
+ * LF_SERVER_CHARACTER_DEFAULT_SKILL:
+ * Every skill of a new realm character, and of a "character" v2 record
+ * converted to v3 (whose skills were never on record).
+ */
+#define LF_SERVER_CHARACTER_DEFAULT_SKILL (10)
+
 typedef enum {
 	LF_SERVER_RECORD_REALM,
 	LF_SERVER_RECORD_ACCOUNT,
@@ -79,6 +103,7 @@ typedef enum {
 	LF_SERVER_RECORD_ROOM,
 	LF_SERVER_RECORD_WORLD,
 	LF_SERVER_RECORD_CLOUD,
+	LF_SERVER_RECORD_CLOUD_PART,
 	LF_SERVER_RECORD_PVP
 } LfServerRecordKind;
 
@@ -261,6 +286,27 @@ lf_server_store_load_record(
 	LfServerRecordKind   kind,
 	const gchar         *name,
 	GError             **error
+);
+
+/**
+ * lf_server_store_save_records:
+ * @self: an #LfServerStore
+ * @n: how many records
+ * @kinds: (array length=n): their kinds (U17.1's)
+ * @names: (array length=n): their names
+ * @sections: (array length=n): their sections (a{sv}, transfer floating)
+ * @error: return location for a #GError
+ * Writes all @n records in one transaction (at most 256): all or none.
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_records(
+	LfServerStore             *self,
+	guint                      n,
+	const LfServerRecordKind  *kinds,
+	const gchar * const       *names,
+	GVariant * const          *sections,
+	GError                   **error
 );
 
 /**

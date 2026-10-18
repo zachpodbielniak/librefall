@@ -51,6 +51,8 @@
 #define PASSWORD "correct horse battery staple"
 #define ROOM "dungeon:101,200"
 #define OTHER_ROOM "dungeon:5,5"
+#define OUTSIDE "exterior:101,200"
+#define OUTSIDE_FOE "exterior:7,7"
 
 typedef struct {
 	gchar              *dir;
@@ -187,7 +189,10 @@ test_plan(
 	g_variant_builder_add_parsed(&doors, "{'id': <uint32 20>, 'x': <0.0>, 'y': <0.0>, 'z': <1.0>, "
 	                             "'open': <false>, 'locked': <false>}");
 	g_variant_builder_add_parsed(&doors, "{'id': <uint32 21>, 'x': <0.0>, 'y': <0.0>, 'z': <-1.0>, "
-	                             "'open': <false>, 'locked': <true>}");
+	                             "'open': <false>, 'locked': <true>, 'lock': <uint32 2>}");
+	/* a magically held door (classic lock 20 and up) */
+	g_variant_builder_add_parsed(&doors, "{'id': <uint32 22>, 'x': <0.0>, 'y': <0.0>, 'z': <2.0>, "
+	                             "'open': <false>, 'locked': <true>, 'lock': <uint32 25>}");
 
 	g_variant_builder_init(&containers, G_VARIANT_TYPE("aa{sv}"));
 	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
@@ -257,6 +262,10 @@ realm_setup(
 	realm->plans = lf_server_plan_source_new();
 	g_assert_true(lf_server_plan_source_set_plan(realm->plans, ROOM, test_plan(foe_health,
 	                                                                           foe_damage), &error));
+	g_assert_no_error(error);
+	/* an exterior with the rat (journeys are refused with a foe near) */
+	g_assert_true(lf_server_plan_source_set_plan(realm->plans, OUTSIDE_FOE,
+	                                             test_plan(foe_health, foe_damage), &error));
 	g_assert_no_error(error);
 	server_start(realm);
 	return TRUE;
@@ -518,6 +527,32 @@ foe_alive(
 }
 
 static gboolean
+door_state(
+	Realm    *realm,
+	guint32   door,
+	gboolean *out_locked
+){
+	g_autoptr(GVariant) room = NULL;
+	g_autoptr(GVariant) doors = NULL;
+	GVariantIter iter;
+	guint32 id;
+	gboolean open;
+	gboolean locked;
+
+	room = lf_server_world_describe_room(server_world(realm), ROOM);
+	doors = g_variant_lookup_value(room, "doors", G_VARIANT_TYPE("a(ubb)"));
+	g_variant_iter_init(&iter, doors);
+	while (g_variant_iter_next(&iter, "(ubb)", &id, &open, &locked)) {
+		if (id == door) {
+			*out_locked = locked;
+			return open;
+		}
+	}
+	g_assert_not_reached();
+	return FALSE;
+}
+
+static gboolean
 door_open(
 	Realm   *realm,
 	guint32  door
@@ -754,7 +789,7 @@ content_item(
 	g_assert_nonnull(contents);
 	items = g_variant_get_child_value(contents, 2);
 	g_variant_iter_init(&iter, items);
-	while (g_variant_iter_next(&iter, "(t&syu)", &id, &name, &tier, &value))
+	while (g_variant_iter_next(&iter, "(t&syu@ay)", &id, &name, &tier, &value, NULL))
 		if (g_strcmp0(name, wanted) == 0)
 			return id;
 	return 0;
@@ -1191,11 +1226,12 @@ test_character_fixture(void)
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	/* 1 -> 2 (U17.1), then 2 -> 3 (U19.2: the PvP tally) */
-	g_assert_cmpuint(steps, ==, 2);
+	/* v1 -> v2 (renown, worn items) -> v3 (skills) */
+	/* 1 -> 2 -> 3 (U17.1), then 3 -> 4 (U19.2: the PvP tally) */
+	g_assert_cmpuint(steps, ==, 3);
 	document = lrg_save_document_new_from_variant(converted, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 3);
+	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 4);
 	g_assert_cmpuint(lrg_save_document_get_section_version(document, "inventory"), ==, 1);
 	character = lrg_save_document_get_section(document, "character");
 	g_assert_true(g_variant_lookup(character, "name", "&s", &name));
@@ -1210,6 +1246,15 @@ test_character_fixture(void)
 	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
 	g_assert_nonnull(equipped);
 	g_assert_cmpuint(g_variant_n_children(equipped), ==, 0);
+	{
+		g_autoptr(GVariant) skills = NULL;
+
+		skills = g_variant_lookup_value(character, "skills", G_VARIANT_TYPE_BYTESTRING);
+		g_assert_nonnull(skills);
+		g_assert_cmpuint(g_variant_get_size(skills), ==, LF_WORLD_SKILLS);
+		g_assert_cmpuint(((const guint8 *)g_variant_get_data(skills))[LF_SKILL_LOCKPICKING], ==,
+		                 LF_SERVER_CHARACTER_DEFAULT_SKILL);
+	}
 
 	/* a character section from the future is refused */
 	{
@@ -1308,19 +1353,23 @@ import_payload(
 ){
 	GVariantBuilder items;
 	guint8 attributes[LF_WORLD_ATTRIBUTES];
+	guint8 skills[LF_WORLD_SKILLS];
 	guint i;
 
 	for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
 		attributes[i] = 50;
 	attributes[3] = (guint8)attribute;
+	/* every skill 40 (Lockpicking among them) */
+	memset(skills, 40, sizeof(skills));
 	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
 	g_variant_builder_add(&items, "(syu@ay)", "Dwarven Mace", (guint8)LF_ITEM_TIER_UNCOMMON,
 	                      (guint32)claimed, item_state(450));
 	g_variant_builder_add(&items, "(syu@ay)", "Torch", (guint8)LF_ITEM_TIER_NONE, 3u, item_state(3));
-	return g_variant_new("(ssuuuu@ay@a(syuay))", "Wren", "Bard", (guint32)level, 40u,
+	return g_variant_new("(ssuuuu@ay@ay@a(syuay))", "Wren", "Bard", (guint32)level, 40u,
 	                     (guint32)max_health, 500u,
 	                     g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, attributes,
 	                                               LF_WORLD_ATTRIBUTES, 1),
+	                     g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, skills, LF_WORLD_SKILLS, 1),
 	                     g_variant_builder_end(&items));
 }
 
@@ -1728,8 +1777,8 @@ test_travel(void)
 	b = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "brienne", "Brienne");
 	ha = heard_of(a);
 	hb = heard_of(b);
-	enter(&realm, a, OTHER_ROOM, 0.0);
-	enter(&realm, b, OTHER_ROOM, 0.5);
+	enter(&realm, a, OUTSIDE, 0.0);
+	enter(&realm, b, OUTSIDE, 0.5);
 	target = lf_world_travel_target(103, 201);
 	g_assert_cmpint(lf_world_travel_target_get_x(target), ==, 103);
 	g_assert_cmpint(lf_world_travel_target_get_y(target), ==, 201);
@@ -1737,7 +1786,7 @@ test_travel(void)
 	/* two game hours at half a second each: one real second of waiting */
 	before = lf_server_world_get_world_seconds(server_world(&realm));
 	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
-	                                      120));
+	                                      lf_world_travel_number(120, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, ha->events, "travelling:Daggerfall::1", 1));
 	g_assert_true(lf_online_world_is_travelling(world_of(a)));
 	/* the others in the room hear it */
@@ -1745,7 +1794,7 @@ test_travel(void)
 	g_assert_true(wait_heard(&realm, hb->events, departed, 1));
 	/* one journey at a time */
 	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
-	                                      120));
+	                                      lf_world_travel_number(120, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, ha->events, "refused::you are already on your way", 1));
 	g_assert_true(wait_heard(&realm, ha->events, "arrived:Daggerfall::120", 1));
 	g_assert_false(lf_online_world_is_travelling(world_of(a)));
@@ -1756,7 +1805,7 @@ test_travel(void)
 	/* moving away ends the wait */
 	g_object_set(realm.config, "travel-wait-per-hour", 100.0, NULL);
 	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
-	                                      600));
+	                                      lf_world_travel_number(600, 0)));
 	/* ten game hours at a hundred seconds each, capped at a minute */
 	g_assert_true(wait_heard(&realm, ha->events, "travelling:Daggerfall::60", 1));
 	lf_online_client_update_position(a, 5.0, 0.0, 0.0, 0.0);
@@ -1765,17 +1814,29 @@ test_travel(void)
 
 	/* or giving it up */
 	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
-	                                      600));
+	                                      lf_world_travel_number(600, 0)));
 	g_assert_true(wait_heard(&realm, hb->events, "travelling:Daggerfall::60", 1));
 	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_STOP_TRAVEL, 0, NULL, 0));
 	g_assert_true(wait_heard(&realm, hb->events, "travelling::cancelled:0", 1));
 	g_assert_cmpuint(count_prefix(hb->events, "arrived:"), ==, 0);
 
-	/* not with a foe at your throat: the rat of ROOM finds aldric */
-	enter(&realm, a, ROOM, 0.0);
+	/* without the server's map: a journey quicker than the distance allows */
+	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_TRAVEL,
+	                                      lf_world_travel_target(150, 201), "Far",
+	                                      lf_world_travel_number(60, 0)));
+	g_assert_true(wait_heard(&realm, hb->events, "refused::no such journey", 1));
+
+	/* only from outside */
+	enter(&realm, b, OTHER_ROOM, 0.0);
+	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
+	                                      lf_world_travel_number(120, 0)));
+	g_assert_true(wait_heard(&realm, hb->events, "refused::you can only set out from outside", 1));
+
+	/* not with a foe at your throat: the rat of an exterior finds aldric */
+	enter(&realm, a, OUTSIDE_FOE, 0.0);
 	g_assert_true(wait_heard(&realm, ha->events, "hit:Rat:", 1));
 	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
-	                                      120));
+	                                      lf_world_travel_number(120, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, ha->events, "refused::you cannot travel with enemies near", 1));
 	realm_teardown(&realm);
 }
@@ -2013,10 +2074,10 @@ test_cloud_fixture(void)
 	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 	                                            text, NULL, NULL, &error));
 	g_assert_no_error(error);
-	/* the record's own layout is current: no step */
+	/* the record's own layout: cloud v1 -> v2 (the save stays inline) */
 	record = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 1);
 	wren = save_fixture("v1", "wren.yaml");
 	packed = lf_world_cloud_compress(wren, &error);
 	g_assert_no_error(error);
@@ -2101,9 +2162,300 @@ test_cloud_fixture(void)
 		/* the time it was stored is kept */
 		g_assert_true(g_variant_lookup(slot, "saved", "x", &saved));
 		g_assert_cmpint(saved, ==, 1767225600);
+		/* and the save left the record for its part records */
+		g_assert_true(g_variant_lookup(slot, "parts", "u", &format));
+		g_assert_cmpuint(format, ==, 1);
+		g_assert_null(g_variant_lookup_value(slot, "data", NULL));
 	}
 	g_free(fetched.slot);
 	g_clear_pointer(&fetched.file, g_bytes_unref);
+	realm_teardown(&realm);
+}
+
+/* --- locks: the classic pick and bash on the server --- */
+
+static guint
+door_answers(Heard *heard)
+{
+	return count_prefix(heard->events, "door::") +
+	       count_prefix(heard->events, "refused::the door holds") +
+	       count_prefix(heard->events, "refused::you fail") +
+	       count_prefix(heard->events, "refused::you cannot pick") +
+	       count_prefix(heard->events, "refused::the lock is") +
+	       count_prefix(heard->events, "refused::the door is not");
+}
+
+/* sends @action on @door and waits for its answer */
+static void
+door_try(
+	Realm          *realm,
+	LfOnlineClient *client,
+	LfWorldAction   action,
+	guint32         door
+){
+	Heard *heard;
+	guint before;
+
+	heard = heard_of(client);
+	before = door_answers(heard);
+	g_assert_true(lf_online_world_request(world_of(client), action, entity(realm, door), NULL, 0));
+	{
+		gint64 deadline;
+
+		deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+		while (door_answers(heard) == before && g_get_monotonic_time() < deadline) {
+			realm_iterate(realm);
+			g_usleep(1000);
+		}
+	}
+	g_assert_cmpuint(door_answers(heard), >, before);
+}
+
+static void
+test_locks(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	Heard *ha;
+	gboolean locked;
+	guint tries;
+	guint i;
+
+	if (!realm_setup(&realm, 30, 0))
+		return;
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	ha = heard_of(a);
+	enter(&realm, a, ROOM, 0.0);
+	run_for(&realm, 0.3);
+	g_assert_false(door_state(&realm, 21, &locked));
+	g_assert_true(locked);
+
+	/* the classic pick (5 x (1 - 2) + 10 = 5 %): one try; a failed lock is
+	 * not tried again with the same skill */
+	door_try(&realm, a, LF_WORLD_ACTION_PICK, 21);
+	if (count_prefix(ha->events, "refused::you fail to pick the lock") == 1) {
+		door_try(&realm, a, LF_WORLD_ACTION_PICK, 21);
+		g_assert_cmpuint(count_prefix(ha->events, "refused::you cannot pick this lock"), ==, 1);
+		/* bashing: a d100 at most 20 - 2 opens it */
+		for (tries = 0; tries < 400 && !door_open(&realm, 21); tries++)
+			door_try(&realm, a, LF_WORLD_ACTION_BASH, 21);
+		g_assert_cmpuint(count_prefix(ha->events, "door::bashed:1"), ==, 1);
+		g_assert_cmpuint(count_prefix(ha->events, "refused::the door holds"), ==, tries - 1);
+	} else {
+		g_assert_cmpuint(count_prefix(ha->events, "door::picked:1"), ==, 1);
+	}
+	g_assert_true(door_state(&realm, 21, &locked));
+	g_assert_false(locked);
+	/* an open door is bashed shut; it stays unlocked */
+	door_try(&realm, a, LF_WORLD_ACTION_BASH, 21);
+	g_assert_true(wait_heard(&realm, ha->events, "door::bashed:0", 1));
+	g_assert_false(door_state(&realm, 21, &locked));
+	g_assert_false(locked);
+	door_try(&realm, a, LF_WORLD_ACTION_PICK, 21);
+	g_assert_true(wait_heard(&realm, ha->events, "refused::the door is not locked", 1));
+
+	/* a magically held door neither picks nor bashes */
+	door_try(&realm, a, LF_WORLD_ACTION_PICK, 22);
+	g_assert_true(wait_heard(&realm, ha->events, "refused::the lock is magically held", 1));
+	for (i = 0; i < 20; i++)
+		door_try(&realm, a, LF_WORLD_ACTION_BASH, 22);
+	g_assert_false(door_state(&realm, 22, &locked));
+	g_assert_true(locked);
+
+	/* the room remembers the broken lock (memory v2) */
+	enter(&realm, a, OTHER_ROOM, 0.0);
+	g_assert_true(run_until(&realm, asleep, &realm, 5.0));
+	enter(&realm, a, ROOM, 0.0);
+	g_assert_true(run_until(&realm, woke_in_memory, &realm, 5.0));
+	g_assert_false(door_state(&realm, 21, &locked));
+	g_assert_false(locked);
+	g_assert_false(door_state(&realm, 22, &locked));
+	g_assert_true(locked);
+	realm_teardown(&realm);
+}
+
+/* --- the realm's weather --- */
+
+static gboolean
+has_weather(gpointer data)
+{
+	return lf_online_world_get_weather(world_of(LF_ONLINE_CLIENT(data)), NULL, NULL);
+}
+
+static void
+test_weather(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	guint8 server[LF_WORLD_WEATHER_SLOTS];
+	guint8 seen_a[LF_WORLD_WEATHER_SLOTS];
+	guint8 seen_b[LF_WORLD_WEATHER_SLOTS];
+	gint64 day;
+	gint64 day_a;
+	gint64 again;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "aldric", "Aldric");
+	b = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Brienne");
+	g_assert_true(run_until(&realm, has_weather, a, 5.0));
+	g_assert_true(run_until(&realm, has_weather, b, 5.0));
+	day = lf_server_world_get_weather(server_world(&realm), server);
+	g_assert_cmpint(day, >=, 0);
+	g_assert_true(lf_online_world_get_weather(world_of(a), &day_a, seen_a));
+	g_assert_true(lf_online_world_get_weather(world_of(b), NULL, seen_b));
+	g_assert_cmpint(day_a, ==, day);
+	g_assert_cmpmem(seen_a, sizeof(seen_a), server, sizeof(server));
+	g_assert_cmpmem(seen_b, sizeof(seen_b), server, sizeof(server));
+
+	/* a new realm day: the server rolls once and tells everybody */
+	lf_server_world_set_world_seconds(server_world(&realm),
+	                                  lf_server_world_get_world_seconds(server_world(&realm)) + 86400);
+	run_for(&realm, 0.3);
+	again = lf_server_world_get_weather(server_world(&realm), server);
+	g_assert_cmpint(again, ==, day + 1);
+	g_assert_true(lf_online_world_get_weather(world_of(b), &day_a, seen_b));
+	g_assert_cmpint(day_a, ==, again);
+	g_assert_cmpmem(seen_b, sizeof(seen_b), server, sizeof(server));
+
+	/* kept across a restart (clock v2): the same day keeps its weather */
+	lf_online_client_disconnect(a);
+	lf_online_client_disconnect(b);
+	run_for(&realm, 0.3);
+	lf_server_stop(realm.server);
+	g_clear_object(&realm.server);
+	server_start(&realm);
+	g_assert_cmpint(lf_server_world_get_weather(server_world(&realm), seen_a), ==, again);
+	g_assert_cmpmem(seen_a, sizeof(seen_a), server, sizeof(server));
+	realm_teardown(&realm);
+}
+
+/* --- cloud saves larger than one message --- */
+
+static void
+test_cloud_large(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	Heard *ha;
+	Fetched fetched;
+	g_autoptr(GBytes) sage = NULL;
+	g_autoptr(GBytes) big = NULL;
+	g_autoptr(GBytes) packed = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GString) text = NULL;
+	g_autoptr(GRand) rand = NULL;
+	g_autofree gchar *noise = NULL;
+	const gchar *original;
+	const gchar *found;
+	gsize length;
+	guint i;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	memset(&fetched, 0, sizeof(fetched));
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "aldric", "Aldric");
+	ha = heard_of(a);
+	g_signal_connect(world_of(a), "cloud-save", G_CALLBACK(on_cloud_save), &fetched);
+
+	/* a real save whose mod section carries 3 MB of noise: ~1.5 MB packed */
+	sage = save_fixture("v2", "sage.yaml");
+	original = (const gchar *)g_bytes_get_data(sage, &length);
+	rand = g_rand_new_with_seed(7);
+	noise = g_malloc(3 * 1024 * 1024 + 1);
+	for (i = 0; i < 3 * 1024 * 1024; i++)
+		noise[i] = "0123456789abcdef"[g_rand_int_range(rand, 0, 16)];
+	noise[3 * 1024 * 1024] = '\0';
+	text = g_string_new_len(original, (gssize)length);
+	g_assert_cmpint(g_strstr_len(text->str, -1, "meet Brisienna in Daggerfall") != NULL, ==, TRUE);
+	{
+		gchar *at;
+		gsize offset;
+
+		at = g_strstr_len(text->str, -1, "meet Brisienna in Daggerfall");
+		offset = (gsize)(at - text->str);
+		g_string_erase(text, (gssize)offset, (gssize)strlen("meet Brisienna in Daggerfall"));
+		g_string_insert(text, (gssize)offset, noise);
+	}
+	big = g_bytes_new(text->str, text->len);
+	packed = lf_world_cloud_compress(big, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(g_bytes_get_size(packed), >, 2 * LF_WORLD_CLOUD_CHUNK);
+
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_PUT, "noisy", big, &error));
+	g_assert_no_error(error);
+	g_assert_true(wait_heard(&realm, ha->events, "cloud:noisy:saved:", 1));
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_GET, "noisy", NULL, &error));
+	g_assert_true(run_until(&realm, fetched_one, &fetched, 30.0));
+	found = (const gchar *)g_bytes_get_data(fetched.file, &length);
+	g_assert_nonnull(g_strstr_len(found, (gssize)length, noise));
+
+	/* chunks out of order are refused and nothing is stored */
+	{
+		GVariant *bytes;
+
+		bytes = g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, "x", 1, TRUE, NULL, NULL);
+		g_assert_true(lf_online_client_send(a, LF_ONLINE_OPCODE_CLOUD,
+		                                    g_variant_new("(ysuu@ay)", (guint8)LF_WORLD_CLOUD_PUT,
+		                                                  "broken", 1u, 3u, bytes)));
+		g_assert_true(wait_heard(&realm, ha->events, "refused::the save arrived out of order", 1));
+	}
+	g_free(fetched.slot);
+	g_clear_pointer(&fetched.file, g_bytes_unref);
+	realm_teardown(&realm);
+}
+
+/*
+ * The hand-written room memory of the v1 layout (doors open or shut, no
+ * locks), planted in a real store: the room wakes from it converted:
+ * the rat slain, door 20 open, door 21 still locked by its plan.
+ */
+static void
+test_room_fixture(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) normal = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LrgMmoStore) raw = NULL;
+	GVariantBuilder changes;
+	gboolean locked;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	lf_server_stop(realm.server);
+	g_clear_object(&realm.server);
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
+	                        "room-v1-crypt.gvariant", NULL);
+	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                                            text, NULL, NULL, &error));
+	g_assert_no_error(error);
+	normal = g_variant_get_normal_form(stored);
+	raw = lrg_mmo_store_new(realm.store, &error);
+	g_assert_no_error(error);
+	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
+	g_variant_builder_add(&changes, "(st@ay)", "librefall/room/" ROOM, (guint64)0,
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
+	                                                g_variant_get_size(normal), 1));
+	g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+	g_assert_no_error(error);
+	g_clear_object(&raw);
+	server_start(&realm);
+
+	a = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Aldric");
+	enter(&realm, a, ROOM, 0.0);
+	g_assert_true(run_until(&realm, woke_in_memory, &realm, 5.0));
+	g_assert_false(foe_alive(&realm, NULL));
+	g_assert_true(door_state(&realm, 20, &locked));
+	g_assert_false(locked);
+	g_assert_false(door_state(&realm, 21, &locked));
+	g_assert_true(locked);
+	g_assert_cmpuint(lf_server_store_get_conversions(lf_server_get_store(realm.server)), >=, 1);
 	realm_teardown(&realm);
 }
 
@@ -2134,5 +2486,9 @@ main(
 	g_test_add_func("/online/world/travel", test_travel);
 	g_test_add_func("/online/world/cloud", test_cloud);
 	g_test_add_func("/online/world/cloud-fixture", test_cloud_fixture);
+	g_test_add_func("/online/world/locks", test_locks);
+	g_test_add_func("/online/world/weather", test_weather);
+	g_test_add_func("/online/world/cloud-large", test_cloud_large);
+	g_test_add_func("/online/world/room-fixture", test_room_fixture);
 	return g_test_run();
 }

@@ -740,3 +740,6 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server-actor.h= | [[file:../online/bots.org][online/bots.org]] |
 | =online/lf-server-bot-party.h= | [[file:../online/bots.org][online/bots.org]] |
 | =online/lf-server-bots.h= | [[file:../online/bots.org][online/bots.org]] |
+| =online/lf-online-pvp.h= | [[file:../online/pvp.org][online/pvp.org]] |
+| =online/lf-server-pvp.h= | [[file:../online/pvp.org][online/pvp.org]] |
+| =ui/windows/online/lf-ui-pvp-window.h= | [[file:../manual/online.org][manual/online.org]] |

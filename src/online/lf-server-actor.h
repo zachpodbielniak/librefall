@@ -226,6 +226,46 @@ gboolean
 lf_server_actor_is_driven(LfServerActor *self);
 
 /**
+ * lf_server_actor_request:
+ * @self: a driven #LfServerActor (a bot)
+ * @action: a #LfWorldAction
+ * @target: its target (an entity, a letter, a travel target)
+ * @text: (nullable): its text
+ * @number: its number
+ *
+ * Asks the shared world for anything a client may ask, as the bot:
+ * through lf_server_world_handle(), so every rule of a player holds
+ * (M19's seams: doors, travel, the event systems' actions).
+ *
+ * Returns: %TRUE when the world did not refuse it
+ */
+gboolean
+lf_server_actor_request(
+	LfServerActor *self,
+	LfWorldAction  action,
+	guint64        target,
+	const gchar   *text,
+	guint32        number
+);
+
+/**
+ * lf_server_actor_open_door:
+ * @self: a driven #LfServerActor (a bot)
+ * @door: the door's replicated entity id
+ *
+ * One try at a locked door the way a player would: a pick
+ * (%LF_WORLD_ACTION_PICK) while the bot may still try that lock, else a
+ * bash (%LF_WORLD_ACTION_BASH).
+ *
+ * Returns: %TRUE when the door opened
+ */
+gboolean
+lf_server_actor_open_door(
+	LfServerActor *self,
+	guint64        door
+);
+
+/**
  * lf_server_actor_get_swings:
  * @self: an #LfServerActor
  *

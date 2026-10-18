@@ -2337,6 +2337,21 @@ match_tick(
 			fighter_leave(self, m, f, "disconnected", TRUE);
 	}
 
+	/* --- a side with nobody left (it left while the map was gathering) --- */
+	if (m->phase == LF_PVP_PHASE_COUNTDOWN || m->phase == LF_PVP_PHASE_RUNNING) {
+		guint a;
+		guint b;
+
+		a = side_present(m, 0, FALSE);
+		b = side_present(m, 1, FALSE);
+		if (a == 0 && b == 0)
+			match_finish(self, m, 2, "everyone left");
+		else if (a == 0)
+			match_finish(self, m, 1, "the other side left");
+		else if (b == 0)
+			match_finish(self, m, 0, "the other side left");
+	}
+
 	switch (m->phase) {
 	case LF_PVP_PHASE_FORMING: {
 		guint waiting;

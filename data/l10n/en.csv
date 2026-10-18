@@ -43,10 +43,47 @@ You receive %s.,You receive %s.
 %s receives %s (%s %u).,%s receives %s (%s %u).
 %s receives %s.,%s receives %s.
 %s's kill counts for your quest.,%s's kill counts for your quest.
+The Field of Honour,The Field of Honour
+%s takes the flag of side %d.,%s takes the flag of side %d.
+%s drops the flag of side %d.,%s drops the flag of side %d.
+The flag of side %d is home again.,The flag of side %d is home again.
+%s captures a flag for side %d!,%s captures a flag for side %d!
+%s takes a well for side %d.,%s takes a well for side %d.
+%s breaks a gate of the keep!,%s breaks a gate of the keep!
+%s takes the keep's banner!,%s takes the keep's banner!
+You challenge %s to a duel.,You challenge %s to a duel.
+%s challenges you to a duel (/duel accept or /duel decline).,%s challenges you to a duel (/duel accept or /duel decline).
+No duel with %s (%s).,No duel with %s (%s).
+The duel with %s begins in %d seconds.,The duel with %s begins in %d seconds.
+You won the duel against %s.,You won the duel against %s.
+You lost the duel against %s.,You lost the duel against %s.
+The duel with %s is a draw.,The duel with %s is a draw.
+You wait for %s.,You wait for %s.
+You no longer wait (%s).,You no longer wait (%s).
+A match waits for you: %s.,A match waits for you: %s.
+The fight begins in %d seconds.,The fight begins in %d seconds.
+Fight!,Fight!
+Victory (%s).,Victory (%s).
+Defeat (%s).,Defeat (%s).
+A draw (%s).,A draw (%s).
+%s falls to %s.,%s falls to %s.
+Your %s rating changes by %+d.,Your %s rating changes by %+d.
+You gain %d honour.,You gain %d honour.
+Arena season %d begins.,Arena season %d begins.
+You deserted: no queue for %d seconds.,You deserted: no queue for %d seconds.
+You are protected for %d seconds.,You are protected for %d seconds.
+You are no longer protected.,You are no longer protected.
+%s left the match (%s).,%s left the match (%s).
+You enter the wild zone: other players may attack you.,You enter the wild zone: other players may attack you.
+You leave the wild zone.,You leave the wild zone.
+You cannot reach the match: %s,You cannot reach the match: %s
+You are not playing on a realm.,You are not playing on a realm.
+/duel NAME | accept [NAME] | decline [NAME] | forfeit | block | allow,/duel NAME | accept [NAME] | decline [NAME] | forfeit | block | allow
+/pvp queue arena-2v2|arena-3v3|arena-5v5|capture-the-flag|resource-control|siege [party],/pvp queue arena-2v2|arena-3v3|arena-5v5|capture-the-flag|resource-control|siege [party]
+/pvp ratings [arena-2v2|arena-3v3|arena-5v5],/pvp ratings [arena-2v2|arena-3v3|arena-5v5]
 You cannot reach %s: %s,You cannot reach %s: %s
 %s hits you for %d.,%s hits you for %d.
 You slay %s.,You slay %s.
-%s falls to %s.,%s falls to %s.
 %s has slain you; you lose %d gold. You will stand again shortly.,%s has slain you; you lose %d gold. You will stand again shortly.
 %s has slain you. You will stand again shortly.,%s has slain you. You will stand again shortly.
 You stand again.,You stand again.
@@ -60,6 +97,8 @@ The realm stirs: %s.,The realm stirs: %s.
 Your letter to %s is on its way.,Your letter to %s is on its way.
 You set out for %s; the journey takes %d seconds (the realm's time does not skip).,You set out for %s; the journey takes %d seconds (the realm's time does not skip).
 Your journey is off (%s).,Your journey is off (%s).
+Your journey to %s is cut short.,Your journey to %s is cut short.
+You reach %s.,You reach %s.
 %s sets out for %s.,%s sets out for %s.
 Cloud save %s deleted.,Cloud save %s deleted.
 Cloud save %s stored on the realm.,Cloud save %s stored on the realm.
@@ -438,6 +477,56 @@ Log in,Log in
 Register,Register
 Guest,Guest
 Disconnect,Disconnect
+gathering,gathering
+about to begin,about to begin
+fighting,fighting
+over,over
+Not queued.,Not queued.
+No match.,No match.
+No duel.,No duel.
+Waiting for %s (%u s).,Waiting for %s (%u s).
+"Match %s: %s, %u s left.","Match %s: %s, %u s left."
+Score %u : %u (you are side %u).,Score %u : %u (you are side %u).
+You challenged %s.,You challenged %s.
+%s challenges you.,%s challenges you.
+Duel with %s.,Duel with %s.
+You are in the wild zone.,You are in the wild zone.
+No match yet.,No match yet.
+"%s: %u : %u, still fought.","%s: %u : %u, still fought."
+"%s: %u : %u, a draw.","%s: %u : %u, a draw."
+"%s: %u : %u, side %u won.","%s: %u : %u, side %u won."
+Name           Side  K/D   Damage Heal  Obj Honour Rating,Name           Side  K/D   Damage Heal  Obj Honour Rating
+No ratings yet.,No ratings yet.
+"%s, ends %s.","%s, ends %s."
+"%s: rating %u, %u games.","%s: rating %u, %u games."
+"Honour %u, kills %u, deaths %u, duels %u won %u lost.","Honour %u, kills %u, deaths %u, duels %u won %u lost."
+"Matches %u won, %u lost, %u drawn.","Matches %u won, %u lost, %u drawn."
+Titles: %s.,Titles: %s.
+Party: on,Party: on
+Party: off,Party: off
+Queues take your whole party (you lead it).,Queues take your whole party (you lead it).
+Queues take you alone.,Queues take you alone.
+Scoreboard,Scoreboard
+Arena ratings,Arena ratings
+Player against player,Player against player
+Queue2v2,Queue2v2
+Arena 2v2,Arena 2v2
+Queue3v3,Queue3v3
+Arena 3v3,Arena 3v3
+Queue5v5,Queue5v5
+Arena 5v5,Arena 5v5
+QueueFlags,QueueFlags
+Flags,Flags
+QueueWells,QueueWells
+Wells,Wells
+QueueSiege,QueueSiege
+Siege,Siege
+Party,Party
+Leave,Leave
+Leave queue,Leave queue
+Desert,Desert
+Ratings,Ratings
+Refresh,Refresh
 Finished Quests,Finished Quests
 Notebook,Notebook
 Messages,Messages

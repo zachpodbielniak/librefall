@@ -1260,6 +1260,31 @@ The player's online party or raid group, as the server last described it, and th
 | =roll(choice, [id])= | rolls ="need"=, ="greed"= or ="pass"= for the oldest open roll (or roll =id=); =false= without one |
 | =frames()= | how many party frames the HUD shows (on a 1280x720 screen) |
 
+** lf.pvp (=src/scripting/lf-script-api-pvp.c=, M19 U19.2; [[file:../online/pvp.org][online/pvp.org]])
+
+The player's duels, queues, matches and ratings as the server last told them, and the PvP requests (the same as =/duel= and =/pvp=).  Without the =online= feature, or offline, reads return empty values and requests =false=; every decision is the server's.
+
+| Function | Returns |
+|----------+---------|
+| =queue(mode, [party])= | queues for a mode (=LfPvpMode= nick: ="arena-2v2"=, ="arena-3v3"=, ="arena-5v5"=, ="capture-the-flag"=, ="resource-control"=, ="siege"=); truthy =party= queues the whole group (its leader only); an unknown mode is an error |
+| =leave_queue()= | leaves the queue (the whole ticket) |
+| =desert()= | leaves the match (a deserter while it runs) |
+| =duel(name)= | challenges a player in the same room |
+| =answer(accept, [challenger])= | accepts (truthy) or declines the challenge |
+| =forfeit()= | gives the duel up, or withdraws the challenge |
+| =block_duels(on)= | refuses (truthy) or allows challenges again |
+| =request(what)= | asks for ="state"=, ="scoreboard"= or ="ratings"=; anything else is an error |
+| =queue_mode()= | the mode waited for, or ="" |
+| =match_room()= | the match's room key, or ="" |
+| =phase()= | the match's phase: ="none"=, ="forming"=, ="countdown"=, ="running"=, ="over"= |
+| =team()= | the player's side (0 or 1), -1 without a match |
+| =score(side)= | that side's score |
+| =duel_phase()= | ="none"=, ="asked"=, ="challenged"=, ="countdown"=, ="fighting"= |
+| =opponent()= | the duel's other player, or ="" |
+| =wild()= | whether the player stands in the wild zone |
+| =rating(bracket)= | the bracket's rating the last ratings message told, 0 |
+| =honor()= | the honour the last ratings message told, 0 |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

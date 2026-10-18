@@ -27,6 +27,7 @@ struct _LfContainer {
 	gint              record;
 	LfEntity         *entity;    /* weak */
 	gboolean          generated;
+	gboolean          remote;    /* M17: the realm's, never saved */
 };
 
 G_DEFINE_FINAL_TYPE(LfContainer, lf_container, G_TYPE_OBJECT)
@@ -125,6 +126,24 @@ lf_container_get_items(LfContainer *self)
 	g_return_val_if_fail(LF_IS_CONTAINER(self), NULL);
 
 	return self->items;
+}
+
+void
+lf_container_set_remote(
+	LfContainer *self,
+	gboolean     remote
+){
+	g_return_if_fail(LF_IS_CONTAINER(self));
+
+	self->remote = remote;
+}
+
+gboolean
+lf_container_get_remote(LfContainer *self)
+{
+	g_return_val_if_fail(LF_IS_CONTAINER(self), FALSE);
+
+	return self->remote;
 }
 
 const gchar *
