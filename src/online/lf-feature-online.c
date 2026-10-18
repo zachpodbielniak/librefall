@@ -40,6 +40,7 @@ struct _LfFeatureOnline {
 	LfGame         *game;        /* borrowed: the game outlives its features */
 	LfHookBus      *hooks;       /* owned */
 	LfOnlineClient *client;      /* owned */
+	LfOnlineEstate *estate;      /* owned: M18, the realm's holdings */
 	guint           update_id;
 	guint           draw_id;
 	gulong          state_id;
@@ -173,6 +174,11 @@ online_update(
 		lf_ui_online_window_set_client(ui, self->client, lf_game_get_config(self->game));
 	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY) != self->client)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
+	/* M18: the realm's holdings for the realty window and lf.realty */
+	if (ui != NULL && lf_ui_realty_window_get_estate(ui) != self->estate)
+		lf_ui_realty_window_set_estate(ui, self->estate);
+	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY) != self->estate)
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY, self->estate);
 	auto_connect(self);
 
 	/* the online key opens the window, or closes it */
@@ -183,6 +189,9 @@ online_update(
 		else if (!lf_ui_windows_any_open(ui))
 			lf_ui_online_window_open(ui);
 	}
+	/* M18: the realty key (unbound by default) */
+	if (ui != NULL && input != NULL && lf_input_was_pressed(input, "realty"))
+		lf_ui_windows_handle_action(ui, "realty");
 	follow_player(self);
 	return FALSE;
 }
@@ -312,6 +321,7 @@ online_activate(
 		g_clear_object(&self->client);
 		return FALSE;
 	}
+	self->estate = lf_online_estate_new(self->client);
 	self->state_id = g_signal_connect(self->client, "state-changed", G_CALLBACK(on_state), self);
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
 
@@ -322,11 +332,15 @@ online_activate(
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, self->client, config);
+		lf_ui_realty_window_set_estate(ui, self->estate);
+	}
 	session = lf_game_get_session(game);
-	if (session != NULL)
+	if (session != NULL) {
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY, self->estate);
+	}
 	self->active = TRUE;
 	return TRUE;
 }
@@ -352,11 +366,16 @@ online_deactivate(
 	}
 	g_clear_object(&self->hooks);
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
+		lf_ui_realty_window_set_estate(ui, NULL);
+	}
 	session = lf_game_get_session(game);
-	if (session != NULL)
+	if (session != NULL) {
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY, NULL);
+	}
+	g_clear_object(&self->estate);
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
@@ -373,6 +392,7 @@ lf_feature_online_finalize(GObject *object)
 	LfFeatureOnline *self;
 
 	self = LF_FEATURE_ONLINE(object);
+	g_clear_object(&self->estate);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

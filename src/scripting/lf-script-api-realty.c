@@ -17,30 +17,14 @@
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
-#include "online/lf-feature-online-private.h"
 
 #include <string.h>
 
-#define ESTATE_KEY "lf-online-estate"
-
-/* the estate service of the feature's client, made on first use */
+/* the online feature's estate service, NULL without it */
 static LfOnlineEstate *
 realty(LfScriptApi *self)
 {
-	LfOnlineClient *client;
-	LfOnlineEstate *estate;
-
-	if (self->session == NULL)
-		return NULL;
-	client = (LfOnlineClient *)g_object_get_data(G_OBJECT(self->session), LF_FEATURE_ONLINE_CLIENT_KEY);
-	if (client == NULL)
-		return NULL;
-	estate = (LfOnlineEstate *)g_object_get_data(G_OBJECT(self->session), ESTATE_KEY);
-	if (estate == NULL || lf_online_estate_get_client(estate) != client) {
-		estate = lf_online_estate_new(client);
-		g_object_set_data_full(G_OBJECT(self->session), ESTATE_KEY, estate, g_object_unref);
-	}
-	return estate;
+	return self->session != NULL ? lf_online_estate_get_for_session(self->session) : NULL;
 }
 
 /*
@@ -169,52 +153,6 @@ REALTY_FUNCTION(open_wagon, LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, "owner:s,wagon:u
 REALTY_FUNCTION(unpark_wagon, LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON, "wagon:u")
 REALTY_FUNCTION(retrieve_wagon, LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON, "wagon:u")
 
-/*
- * The building facts of @key in the current town (the session's building
- * directory, the location's region and size, the map pixel): what a
- * claim or an appraisal sends.  FALSE outside a town or for an unknown
- * building.
- */
-static gboolean
-building_here(
-	LfScriptApi  *self,
-	gint          key,
-	GVariantDict *dict
-){
-	LfBuildingDirectory *directory;
-	LfLocation *location;
-	LfWorld *world;
-	gint x;
-	gint y;
-	guint i;
-
-	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
-	location = world != NULL ? lf_world_get_location(world) : NULL;
-	directory = self->session != NULL ? lf_session_get_buildings(self->session) : NULL;
-	if (location == NULL || directory == NULL)
-		return FALSE;
-	lf_world_get_map_pixel(world, &x, &y);
-	for (i = 0; i < lf_building_directory_get_count(directory); i++) {
-		const LfBuildingInfo *info;
-
-		info = lf_building_directory_get_building(directory, i);
-		if (info == NULL || info->key != key)
-			continue;
-		g_variant_dict_insert(dict, "map-x", "i", x);
-		g_variant_dict_insert(dict, "map-y", "i", y);
-		g_variant_dict_insert(dict, "building-key", "i", key);
-		g_variant_dict_insert(dict, "building-type", "i", (gint)info->building_type);
-		g_variant_dict_insert(dict, "quality", "i", info->quality);
-		g_variant_dict_insert(dict, "region", "i", (gint)lf_location_get_region_index(location));
-		g_variant_dict_insert(dict, "town-type", "i",
-		                      (gint)lf_location_get_summary(location)->location_type);
-		if (info->name != NULL)
-			g_variant_dict_insert(dict, "name", "s", info->name);
-		return TRUE;
-	}
-	return FALSE;
-}
-
 /* appraise_here(key) and claim_here(key, price): a building of this town */
 static gboolean
 building_request(
@@ -229,11 +167,13 @@ building_request(
 	LfScriptApi *self;
 	LfOnlineEstate *estate;
 	GVariantDict dict;
+	GVariant *facts;
 	gint64 key;
 	gint64 price;
 	guint wanted;
 
 	self = LF_SCRIPT_API(user_data);
+	price = 0;
 	wanted = action == LF_ONLINE_ESTATE_ACTION_CLAIM ? 2 : 1;
 	if (!lf_script_check_arity(name, n_args, wanted, wanted, error))
 		return FALSE;
@@ -245,11 +185,14 @@ building_request(
 	g_value_init(return_value, G_TYPE_INT64);
 	g_value_set_int64(return_value, 0);
 	estate = realty(self);
-	g_variant_dict_init(&dict, NULL);
-	if (estate == NULL || !building_here(self, (gint)key, &dict)) {
-		g_variant_dict_clear(&dict);
+	facts = self->session != NULL ? lf_online_estate_building_here(self->session, (gint)key) : NULL;
+	if (estate == NULL || facts == NULL) {
+		if (facts != NULL)
+			g_variant_unref(g_variant_ref_sink(facts));
 		return TRUE;
 	}
+	g_variant_dict_init(&dict, facts);
+	g_variant_unref(g_variant_ref_sink(facts));
 	if (wanted == 2)
 		g_variant_dict_insert(&dict, "price", "x", price);
 	g_value_set_int64(return_value, (gint64)lf_online_estate_request(estate, action, g_variant_dict_end(&dict)));

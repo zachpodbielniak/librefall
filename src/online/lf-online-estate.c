@@ -11,6 +11,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-feature-online-private.h"
 
 #include <string.h>
 
@@ -447,4 +448,98 @@ lf_online_estate_new(LfOnlineClient *client)
 	self->client = (LfOnlineClient *)g_object_ref(client);
 	self->handler = g_signal_connect(client, "message", G_CALLBACK(on_message), self);
 	return self;
+}
+
+/* ------------------------------------------------------------------ */
+/* The game's side                                                    */
+
+GPtrArray *
+lf_online_estate_town_buildings(LfSession *session)
+{
+	g_autoptr(GHashTable) seen = NULL;
+	LfBuildingDirectory *directory;
+	LfEconomy *economy;
+	GPtrArray *out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	out = g_ptr_array_new();
+	seen = g_hash_table_new(g_direct_hash, g_direct_equal);
+	directory = lf_session_get_buildings(session);
+	for (i = 0; directory != NULL && i < lf_building_directory_get_count(directory); i++) {
+		const LfBuildingInfo *info;
+
+		info = lf_building_directory_get_building(directory, i);
+		if (info != NULL && !g_hash_table_contains(seen, GINT_TO_POINTER(info->key))) {
+			g_hash_table_add(seen, GINT_TO_POINTER(info->key));
+			g_ptr_array_add(out, (gpointer)info);
+		}
+	}
+	economy = lf_session_get_economy(session);
+	if (economy != NULL) {
+		g_autoptr(GPtrArray) added = lf_economy_get_buildings(economy);
+
+		for (i = 0; added != NULL && i < added->len; i++) {
+			const LfBuildingInfo *info;
+
+			info = (const LfBuildingInfo *)g_ptr_array_index(added, i);
+			if (!g_hash_table_contains(seen, GINT_TO_POINTER(info->key))) {
+				g_hash_table_add(seen, GINT_TO_POINTER(info->key));
+				g_ptr_array_add(out, (gpointer)info);
+			}
+		}
+	}
+	return out;
+}
+
+GVariant *
+lf_online_estate_building_here(
+	LfSession *session,
+	gint       key
+){
+	g_autoptr(GPtrArray) buildings = NULL;
+	LfLocation *location;
+	LfWorld *world;
+	GVariantDict dict;
+	gint x;
+	gint y;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	world = lf_session_get_world(session);
+	location = world != NULL ? lf_world_get_location(world) : NULL;
+	if (location == NULL)
+		return NULL;
+	x = -1;
+	y = -1;
+	lf_world_get_map_pixel(world, &x, &y);
+	buildings = lf_online_estate_town_buildings(session);
+	for (i = 0; i < buildings->len; i++) {
+		const LfBuildingInfo *info;
+
+		info = (const LfBuildingInfo *)g_ptr_array_index(buildings, i);
+		if (info == NULL || info->key != key)
+			continue;
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert(&dict, "map-x", "i", x);
+		g_variant_dict_insert(&dict, "map-y", "i", y);
+		g_variant_dict_insert(&dict, "building-key", "i", key);
+		g_variant_dict_insert(&dict, "building-type", "i", (gint)info->building_type);
+		g_variant_dict_insert(&dict, "quality", "i", info->quality);
+		g_variant_dict_insert(&dict, "region", "i", (gint)lf_location_get_region_index(location));
+		g_variant_dict_insert(&dict, "town-type", "i", (gint)lf_location_get_summary(location)->location_type);
+		if (info->name != NULL && g_utf8_validate(info->name, -1, NULL) && strlen(info->name) <= 64)
+			g_variant_dict_insert(&dict, "name", "s", info->name);
+		return g_variant_dict_end(&dict);
+	}
+	return NULL;
+}
+
+LfOnlineEstate *
+lf_online_estate_get_for_session(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+	return (LfOnlineEstate *)g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY);
 }

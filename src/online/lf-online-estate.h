@@ -189,6 +189,38 @@ lf_online_estate_deed_id(
 	gint building_key
 );
 
+/**
+ * lf_online_estate_town_buildings:
+ * @session: the session
+ *
+ * The buildings of the current town: the session's building directory,
+ * then those the economy added (as the M13 estate sees them).
+ *
+ * Returns: (transfer container) (element-type LfBuildingInfo): the
+ *   buildings, borrowed from the session
+ */
+GPtrArray *
+lf_online_estate_town_buildings(LfSession *session);
+
+/**
+ * lf_online_estate_building_here:
+ * @session: the session
+ * @building_key: a building key of the current town
+ *
+ * The facts of a building of the current town as a claim or an
+ * appraisal sends them: the map pixel, the key, the building's type,
+ * quality and name from the session's building directory, the
+ * location's region and size.
+ *
+ * Returns: (transfer floating) (nullable): an a{sv} of the facts,
+ *   %NULL outside a town or for an unknown building
+ */
+GVariant *
+lf_online_estate_building_here(
+	LfSession *session,
+	gint       building_key
+);
+
 /* ------------------------------------------------------------------ */
 /* LfOnlineEstate: the client's service                               */
 
@@ -286,6 +318,16 @@ lf_online_estate_get_summary(LfOnlineEstate *self);
  */
 gint64
 lf_online_estate_get_purse(LfOnlineEstate *self);
+
+/**
+ * lf_online_estate_get_for_session:
+ * @session: the session
+ *
+ * Returns: (transfer none) (nullable): the online feature's estate
+ *   service while the feature runs
+ */
+LfOnlineEstate *
+lf_online_estate_get_for_session(LfSession *session);
 
 /**
  * LfOnlineEstate::reply:
