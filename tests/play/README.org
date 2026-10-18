@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T01:30:00-04:00
-#+version: 0.5.2
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.5.3
 
 * What this is
 
@@ -15,7 +15,7 @@ make test-play                               # every script, then tests/certify,
 make test-play-scripts                       # only the scripts of this directory
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 make test-play
 make test-play PLAY_FRAMES=36000             # shorter time limit
-make test-play TEST_JOBS=1                   # one script at a time with live output (default: 4 at once)
+make test-play TEST_JOBS=1                   # one script at a time with live output (default: one per CPU)
 #+end_src
 
 For one script, the command =make test-play= runs is:

@@ -114,11 +114,13 @@ gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
 # build or a single failed test fails the target.  The executable is built
 # first: test-world-load runs it headless against a synthetic ARENA2.
 # Test runs are parallel after the build: tests/run-parallel.sh runs at
-# most TEST_JOBS items at once, each in its own temporary XDG and saves
-# directories, and prints the results in order with the tail of every
-# failing log.  TEST_JOBS=1 runs everything serially with live output.
-# Window scripts always run one at a time (they share a display).
-TEST_JOBS ?= 4
+# most TEST_JOBS items at once (default: one per CPU), each in its own
+# temporary XDG and saves directories, and prints the results in order,
+# each with its seconds, with the tail of every failing log.
+# TEST_JOBS=1 runs everything serially with live output; pass a smaller
+# TEST_JOBS when other builds share the machine.  Window scripts run
+# WINDOW_JOBS at once (below).
+TEST_JOBS ?= $(shell nproc 2> /dev/null || echo 4)
 RUN_PARALLEL := $(CURDIR)/tests/run-parallel.sh
 
 tests: lib $(BIN) $(TEST_BINS)
@@ -128,19 +130,13 @@ tests: lib $(BIN) $(TEST_BINS)
 
 test: tests
 
-# The opt-in real-data targets never touch the user's directories: the
-# XDG data, config, cache and state directories point into a temporary
-# directory for the whole run (saves.dir defaults below XDG_DATA_HOME,
-# addon variables below XDG_CONFIG_HOME, compiled mods below
-# XDG_CACHE_HOME), which is removed afterwards.  The install locator
-# finds Steam, Flatpak Steam, GOG and Wine installs from $HOME, which
-# stays.  ISOLATE opens such a directory in a recipe, UNISOLATE removes
-# it.
-ISOLATE = iso=$$(mktemp -d) && \
-	export XDG_DATA_HOME="$$iso/data" XDG_CONFIG_HOME="$$iso/config" \
-	       XDG_CACHE_HOME="$$iso/cache" XDG_STATE_HOME="$$iso/state" && \
-	mkdir -p "$$XDG_DATA_HOME" "$$XDG_CONFIG_HOME" "$$XDG_CACHE_HOME" "$$XDG_STATE_HOME"
-UNISOLATE = rm -rf "$$iso"
+# The opt-in real-data targets never touch the user's directories:
+# tests/run-parallel.sh points each item's XDG data, config, cache and
+# state directories and its saves directory into a temporary directory
+# (saves.dir defaults below XDG_DATA_HOME, addon variables below
+# XDG_CONFIG_HOME, compiled mods below XDG_CACHE_HOME), which is removed
+# afterwards.  The install locator finds Steam, Flatpak Steam, GOG and
+# Wine installs from $HOME, which stays.
 
 # Opt-in: exercises readers, builders and importers against a real
 # ARENA2 directory.  Uses LIBREFALL_ARENA2 when set, otherwise the
@@ -194,54 +190,51 @@ test-play-scripts: bin
 # fires and the script loads in the world); a script whose header has a
 # "-- window-start: FLAGS" line starts with FLAGS instead (empty: the
 # intro and the title, the script loading with the front end).  Every
-# run goes through tests/window/run-display.sh with WINDOW_DISPLAY:
-# auto (default) uses a private headless mutter when it is installed (a
-# window the session does not show gets no frames and freezes the
-# check), else the session's display unless its screen shield is up,
-# else xvfb; host, headless and xvfb force one (host to watch a run).
-# See tests/window/README.org.
+# run goes through tests/window/run-window.sh and run-display.sh with
+# WINDOW_DISPLAY: auto (default) uses a private headless mutter when it
+# is installed (a window the session does not show gets no frames and
+# freezes the check), else the session's display unless its screen
+# shield is up, else xvfb; host, headless and xvfb force one (host to
+# watch a run).  Every private display is a compositor of its own, so
+# tests/run-parallel.sh runs WINDOW_JOBS scripts at once (they share the
+# GPU: the default is half TEST_JOBS, at most 4); on the host display
+# they run one at a time with live output.  See tests/window/README.org.
 WINDOW_SCRIPTS := $(sort $(wildcard tests/window/*.lua))
 WINDOW_SHOTS ?= $(OUTDIR)/screenshots
 WINDOW_TIMEOUT ?= 180
 WINDOW_DISPLAY ?= auto
 WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --seed 1
 WINDOW_START ?= --new-game --quick-start
+WINDOW_JOBS ?= $(shell j=$$(( $(TEST_JOBS) / 2 )); [ $$j -lt 1 ] && j=1; [ $$j -gt 4 ] && j=4; echo $$j)
 
 test-window: bin
-	@$(ISOLATE); pass=0; fail=0; failed=""; \
-	if [ -z "$(WINDOW_SCRIPTS)" ]; then echo "No tests/window/*.lua scripts."; fi; \
-	saves=$$(mktemp -d); \
-	for t in $(WINDOW_SCRIPTS); do \
-		shots="$(abspath $(WINDOW_SHOTS))/$$(basename $$t .lua)"; \
-		echo "  WINDOW  $$t -> $$shots"; \
-		rm -rf "$$shots"; $(MKDIR_P) "$$shots"; \
-		start="$(WINDOW_START)"; \
-		if grep -q '^-- window-start:' "$$t"; then \
-			start=$$(sed -n 's/^-- window-start:[[:space:]]*//p' "$$t" | head -n 1); \
-		fi; \
-		if (cd "$$shots" && "$(CURDIR)/tests/window/run-display.sh" $(WINDOW_DISPLAY) \
-				timeout $(WINDOW_TIMEOUT) $(abspath $(BIN)) $(WINDOW_FLAGS) $$start \
-				--saves-dir $$saves --script "$(CURDIR)/$$t"); then \
-			pass=$$((pass + 1)); \
-		else \
-			fail=$$((fail + 1)); failed="$$failed $$t"; \
-		fi; \
-	done; \
-	rm -rf "$$saves"; $(UNISOLATE); \
-	echo ""; \
-	echo "Window scripts passed: $$pass, failed: $$fail (screenshots in $(WINDOW_SHOTS))"; \
-	if [ $$fail -ne 0 ]; then echo "Failed:$$failed"; exit 1; fi
+	@if [ -z "$(WINDOW_SCRIPTS)" ]; then echo "No tests/window/*.lua scripts."; fi; \
+	mode="$(WINDOW_DISPLAY)"; \
+	if [ "$$mode" = auto ]; then mode=$$($(CURDIR)/tests/window/run-display.sh --pick); fi; \
+	jobs=$(WINDOW_JOBS); if [ "$$mode" = host ]; then jobs=1; fi; \
+	$(RUN_PARALLEL) $$jobs WINDOW "Window scripts" $(WINDOW_SCRIPTS) -- \
+		$(CURDIR)/tests/window/run-window.sh $(abspath $(WINDOW_SHOTS)) $$mode $(WINDOW_TIMEOUT) \
+		"$(WINDOW_START)" @ITEM@ -- $(abspath $(BIN)) $(WINDOW_FLAGS) --saves-dir @SAVES@; \
+	status=$$?; echo "Screenshots in $(WINDOW_SHOTS)"; exit $$status
 
 # Opt-in: the certification scripts (M7, docs/testing/certification.org).
 # Each tests/certify/*.lua plays a whole stretch of the game headless on
 # the user's data: the opening, each guild's first quest, the main quest
 # and every ending, driving the player through lf.test's quest helpers.
 # Same isolation and flags as test-play with a longer frame budget;
-# CERTIFY_SCRIPTS selects a subset.
-CERTIFY_SCRIPTS ?= $(sort $(wildcard tests/certify/*.lua))
+# CERTIFY_SCRIPTS selects a subset.  The long scripts (the main quest
+# walk, its saves and the seven endings, minutes each) start first so a
+# TEST_JOBS smaller than the list still ends with the short ones.
+CERTIFY_ALL := $(sort $(wildcard tests/certify/*.lua))
+CERTIFY_LONG := $(filter tests/certify/cert-mainquest.lua tests/certify/cert-save.lua \
+	tests/certify/cert-endings-%.lua,$(CERTIFY_ALL))
+CERTIFY_SCRIPTS ?= $(CERTIFY_LONG) $(filter-out $(CERTIFY_LONG),$(CERTIFY_ALL))
+# CERTIFY_OPTIONS adds options to every script's run, e.g. a milestone's
+# new options (-s ai.navigation=navmesh -s combat.poise=true).
 CERTIFY_FRAMES ?= 2000000
+CERTIFY_OPTIONS ?=
 CERTIFY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
-	--new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES)
+	--new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES) $(CERTIFY_OPTIONS)
 
 test-certify: bin
 	@if [ -z "$(CERTIFY_SCRIPTS)" ]; then echo "No tests/certify/*.lua scripts."; fi; \
@@ -272,7 +265,7 @@ help:
 	@echo "  test-play-scripts  only tests/play/*.lua"
 	@echo "  test-certify run tests/certify/*.lua: opening, guilds, main quest, endings"
 	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
-	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180)"
+	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180, WINDOW_JOBS)"
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
 	@echo "  regen        regenerate default-config.yaml and the option reference"
 	@echo "  compile-commands  write compile_commands.json for clangd"
@@ -281,7 +274,7 @@ help:
 	@echo "  clean-all    remove every build output (not libregnum's)"
 	@echo "  show-config  print the effective configuration"
 	@echo ""
-	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr TEST_JOBS=4"
+	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr TEST_JOBS=N (default: nproc)"
 
 include rules.mk
 

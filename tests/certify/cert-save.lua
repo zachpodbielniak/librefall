@@ -11,13 +11,17 @@
 -- quest variables, the journal, the gold, the inventory's size and
 -- where the player is must be what they were.  The walk's own blockers
 -- are cert-mainquest.lua's to report: here only a save that loses state
--- fails the run.  Fights use debug.god-mode.
+-- fails the run.  Fights use debug.god-mode.  The Crux's lever search
+-- (lib/crux.lua) is cert-mainquest.lua's: here it would replay the same
+-- orders to the same result.
 
 local cert = require("lib.cert")
 local mq = require("lib.mainquest")
+local crux = require("lib.crux")
 
 lf.config_set("debug.god-mode", true)
 lf.test.quest_watch()
 cert.blockers_fatal = false
+crux.lever_search = false
 
 cert.run(mq.steps({ save_at_boundaries = true }))
