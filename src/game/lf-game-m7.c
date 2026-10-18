@@ -162,7 +162,7 @@ lf_game_draw_world_m7(
 		return;
 	/* movement lane: the space's water surfaces (translucent, last) */
 	if (game->water != NULL)
-		lf_water_renderer_draw_session(game->water, game->session);
+		lf_water_renderer_draw_session_from(game->water, game->session, eye);
 	/* rain and snow around the eye (libregnum's weather renderers) */
 	if (game->weather_view != NULL)
 		lf_weather_view_draw_world(game->weather_view, eye);
@@ -230,16 +230,24 @@ lf_game_head_bob_m7(
 	gboolean enabled;
 	gfloat offset[2];
 	gfloat nod[2];
+	gfloat scale;
 
 	if (game->bobber == NULL || game->session == NULL)
 		return 0.0f;
 	motor = lf_session_get_player_motor(game->session);
 	g_object_get(game->config, "controls-head-bobbing", &enabled, NULL);
-	enabled = enabled && lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FIRST_PERSON &&
+	/* M14 (U14.8): a11y.reduced-motion stills the bob (it settles to rest) */
+	scale = (gfloat)lf_a11y_get_motion_scale(game->config, LF_MOTION_EFFECT_HEAD_BOB);
+	enabled = enabled && scale > 0.0f && lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_FIRST_PERSON &&
 	          !lf_session_is_player_dead(game->session);
 	lf_head_bobber_update(game->bobber, motor, enabled, (gfloat)delta);
 	lf_head_bobber_get_offset(game->bobber, offset);
 	lf_head_bobber_get_nod(game->bobber, nod);
+	if (scale <= 0.0f) {
+		/* no settling either: the eye stays put at once */
+		offset[0] = offset[1] = 0.0f;
+		nod[0] = nod[1] = 0.0f;
+	}
 	lf_camera_rig_set_view_offset(game->rig, offset[0], nod[0], nod[1]);
 	return offset[1];
 }

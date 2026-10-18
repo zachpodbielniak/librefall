@@ -421,6 +421,49 @@ lf_sound_clip_from_name(const gchar *name);
 gdouble
 lf_sound_wav_get_duration(GBytes *wav);
 
+/**
+ * LF_SOUND_CLIP_NAMED_BASE:
+ *
+ * The first clip index lf_sound_library_find_named_clip() hands out:
+ * clips beyond DAGGER.SND that exist only as loose replacement files.
+ */
+#define LF_SOUND_CLIP_NAMED_BASE (0x10000)
+
+/**
+ * lf_sound_library_find_named_clip:
+ * @self: an #LfSoundLibrary
+ * @name: a clip file's base name ("sfx_footstep_stone_000")
+ *
+ * M14 (U14.6): a clip that is not in DAGGER.SND but installed by a pack
+ * or mod as `Sound/<name>.wav` (or `.ogg`), such as the clips of a DFU
+ * footstep or ambience mod.  The first lookup of a name that exists
+ * gives it a clip index from %LF_SOUND_CLIP_NAMED_BASE on, which
+ * lf_sound_library_get_wav() and #LfSfx play like any other; later
+ * lookups give the same index.  A missing name is remembered until
+ * lf_sound_library_clear_cache().
+ *
+ * Returns: the clip, or %LF_SOUND_CLIP_NONE when no such file is installed
+ */
+gint
+lf_sound_library_find_named_clip(
+	LfSoundLibrary *self,
+	const gchar    *name
+);
+
+/**
+ * lf_sound_library_get_clip_file_name:
+ * @self: an #LfSoundLibrary
+ * @clip: a clip from lf_sound_library_find_named_clip()
+ *
+ * Returns: (nullable): the name the clip was found under, %NULL for a
+ *   DAGGER.SND clip
+ */
+const gchar *
+lf_sound_library_get_clip_file_name(
+	LfSoundLibrary *self,
+	gint            clip
+);
+
 G_END_DECLS
 
 #endif /* LF_SOUND_LIBRARY_H */

@@ -114,6 +114,34 @@ lf_dungeon_builder_build(
 	GError               **error
 );
 
+/**
+ * lf_dungeon_builder_build_layout:
+ * @scene: the scene to fill
+ * @blocks: BLOCKS.BSA
+ * @location: the location the layout belongs to (names in errors)
+ * @layout: (array length=n_layout): the blocks to lay out
+ * @n_layout: blocks in @layout
+ * @texture_table: (nullable) (array fixed-size=6): dungeon texture table
+ * @options: (nullable): build options
+ * @error: return location for a #GError
+ *
+ * lf_dungeon_builder_build() with a layout other than the location's
+ * (M12 delves).
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_dungeon_builder_build_layout(
+	LfScene               *scene,
+	LfBlocksFile          *blocks,
+	LfLocation            *location,
+	const LfDungeonBlock  *layout,
+	guint                  n_layout,
+	const gint            *texture_table,
+	const LfBuildOptions  *options,
+	GError               **error
+);
+
 G_END_DECLS
 
 #endif /* LF_DUNGEON_BUILDER_H */

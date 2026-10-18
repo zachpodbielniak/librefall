@@ -1,0 +1,83 @@
+# footsteps.yaml - immersive footsteps and armour sway (LfFootsteps)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The surface law of Immersive Footsteps 1.01 by Kirk.O (MIT): which
+# terrain tiles are shallow water, paths, dirt or stone in each kind of
+# climate, which interior floor textures are tile, stone or wood, and the
+# weight each worn armour slot gives the armour sway.  The tile and
+# archive numbers are the mod's (ImmersiveFootstepsObject.cs and
+# ImmersiveFootstepsMain.cs); the clip choices, volumes and timings below
+# them are librefall's own: every footstep set names the pair of
+# Daggerfall's own DAGGER.SND clips it plays (SoundClips indices) and,
+# optionally, a family of replacement clips a player can install as loose
+# files (Sound/<name>_000.wav ..), named as Better Ambience 0.1.4 by
+# Joshua Steinhauer (MIT) ships them.  No clip is part of librefall.  See
+# docs/audio/footsteps.org.
+provenance:
+  source: "Immersive Footsteps 1.01 (Kirk.O): tile tables Object.cs:365-467, floor archives Main.cs:62-117, sway weights Main.cs:571-603, intervals Object.cs:63-194; clip family names: Better Ambience 0.1.4 (Joshua Steinhauer) Sound/"
+  license: "MIT (Immersive Footsteps: Kirk.O; Better Ambience: Copyright (c) 2020 Josh Steinhauer); the volumes, timings and clip pairs are librefall's"
+  notes: "numbers only; set keys are LfFootstepSet nicks, armour keys LfArmorWeight nicks"
+data:
+  # seconds between two steps walking (FootstepFrequency) and the stride
+  # factors (run, sneak or crouch: "less than half speed")
+  step-interval: 0.6
+  run-factor: 1.5
+  slow-factor: 0.7
+  run-volume: 1.25
+  slow-volume: 0.6
+  # armour sway: the interval (ArmorSwayFrequency), its stride factors and
+  # the re-roll after each sway (interval + 0.1 .. 0.4 - leather weight x 0.02)
+  sway-interval: 0.6
+  sway-run-factor: 1.8
+  sway-slow-factor: 0.5
+  sway-reroll-min: 0.1
+  sway-reroll-max: 0.4
+  sway-leather-shorten: 0.02
+  # the weight of the armour worn makes every step louder, up to boost x
+  # at full-weight kilograms
+  armor-volume:
+    full-weight: 30.0
+    boost: 0.35
+  # head, right arm, left arm, chest, gloves, legs (the feet carry none)
+  sway-weights: [2, 1, 1, 3, 1, 4]
+  # sway clips: Daggerfall's equip clink, quiet, and the replacement family
+  sway:
+    leather: {classic: 417, volume: 0.25}
+    chain: {classic: 418, volume: 0.3, pack: sfx_footstep_armor_light, count: 11}
+    plate: {classic: 419, volume: 0.35, pack: sfx_footstep_armor_light, count: 11}
+  # footstep sets: the two classic clips alternated, a volume, and the
+  # replacement family (random, never the same clip twice in a row)
+  sets:
+    path: {classic: [310, 331], volume: 1.0, pack: sfx_footstep_dirt, count: 4}
+    stone: {classic: [309, 330], volume: 1.0, pack: sfx_footstep_stone, count: 4}
+    wood: {classic: [313, 333], volume: 1.0, pack: sfx_footstep_wood, count: 4}
+    tile: {classic: [309, 330], volume: 0.9, pack: sfx_footstep_stone, count: 4}
+    grass: {classic: [310, 331], volume: 0.8, pack: sfx_footstep_grass, count: 4}
+    gravel: {classic: [310, 331], volume: 1.0, pack: sfx_footstep_crunchy-grass, count: 5}
+    mud: {classic: [310, 331], volume: 0.9, pack: sfx_footstep_mud, count: 10}
+    sand: {classic: [310, 331], volume: 0.7, pack: sfx_footstep_dirt, count: 4}
+    snow: {classic: [311, 332], volume: 1.0, pack: sfx_footstep_crunchy-grass-wet, count: 3}
+    shallow-water: {classic: [346, 334], volume: 0.8, pack: sfx_footstep_water, count: 6}
+    deep-water: {classic: [312, 312], volume: 0.8, pack: sfx_footstep_water, count: 6}
+    unarmored: {classic: [309, 330], volume: 0.8, pack: sfx_footstep_stone, count: 4}
+    leather: {classic: [310, 331], volume: 1.0, pack: sfx_footstep_dirt, count: 4}
+    chain: {classic: [309, 330], volume: 1.1, pack: sfx_footstep_stone, count: 4}
+    plate: {classic: [309, 330], volume: 1.2, pack: sfx_footstep_stone, count: 4}
+  # terrain tile records (the rotate and flip bits dropped)
+  tiles:
+    shallow-water: [5, 6, 8, 20, 21, 23, 30, 31, 33, 34, 35, 36, 49]
+    path: [46, 47, 55]
+    temperate-dirt: [1, 4, 7, 10, 13, 25, 26, 28, 37, 38, 39, 51, 52, 54]
+    temperate-stone: [3, 14, 16, 17, 24, 27, 29, 32, 43, 44, 45, 50]
+    desert-gravel: [2, 9, 11, 12, 15, 18, 19, 22, 39, 40, 41, 42, 45, 53]
+    desert-stone: [3, 14, 16, 17, 24, 26, 27, 29, 32, 38, 43, 44]
+    swamp-bog: [1, 4, 7, 10, 13, 25, 26, 28, 37, 38, 39, 50, 51, 52, 54]
+    swamp-grass: [3, 14, 16, 17, 24, 27, 29, 32, 43, 44, 45]
+    swamp-snow-mud: [1, 7, 10, 11, 13, 25, 26, 28, 37, 38, 39, 43, 48, 50, 52]
+  # interior floor textures as archive * 1000 + record
+  floors:
+    wood: [28003, 66003, 116003, 128003, 166003, 171003, 316003, 328003, 344003, 428003]
+    stone: [60003, 140003, 160003, 163003, 340003, 360003, 366003, 416003, 460003, 466003]
+    tile: [16003, 37003, 40003, 41000, 41001, 41002, 41003, 44003, 63003, 111002, 111003, 137003, 141000, 141001, 141002, 141003, 144003, 311003, 337003, 341000, 341001, 341002, 341003, 363003, 411003, 437003, 440003, 444003, 463003]

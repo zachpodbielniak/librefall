@@ -1,0 +1,60 @@
+#+title: Poise and the stagger
+#+description: LfPoise: hits wear an entity's poise, heavy weapons more; at zero it staggers (U12.2, combat.poise)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m12
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+=LfPoise= (=src/combat/lf-poise.{h,c}=) is the poise meter of one entity, attached to it as object data on first use (=lf_poise_get_for()=; =lf_poise_peek()= never creates one).  With =combat.poise= on, every landed blow wears it; when it reaches zero the entity staggers.  The model is re-derived from Daggerfall Online's TELL1 poise (=src/ai/tells.js=, MIT): its weight classes, blow classes, stagger times, the stagger's damage factor and immunity.  Daggerfall Online fills its meter only during a foe's wind-up; librefall's runs all the time, with a larger share of health and a regeneration, so a stagger takes a flurry rather than one blow.
+
+* The meter
+
+| Who | Maximum |
+|-----+---------|
+| an enemy | a share of its maximum health by its classic weight class, never below the class's floor |
+| the player | 15 + Endurance / 4 + 15 percent of Strength (about 35 at 50 / 50) |
+
+| Weight class (classic units, DFU's =GetEnemyEntityWeightInClassicUnits=) | Share | Floor | Stagger |
+|-------------+-------+-------+---------|
+| light, below 200 | 35 % | 6 | 1.2 s |
+| medium, below 700 (humanoids, the player) | 50 % | 10 | 1.0 s (the player: 0.6 s) |
+| heavy, below 1500 | 65 % | 16 | 0.8 s |
+| massive | 80 % | 60 | 0.6 s |
+
+- =lf_poise_wear()= takes poise damage off; a blow restarts the regeneration delay.  After 3 s (=LF_POISE_REGEN_DELAY=) without a blow the meter comes back at a quarter of its maximum a second (=LF_POISE_REGEN_RATE=).
+- At zero the entity staggers for its class's time (=LfPoise::staggered=), the meter is whole again, and for 3 s after the stagger ends (=LF_POISE_STAGGER_IMMUNE=) nothing staggers it again.  Blows during a stagger or its immunity do not move the meter.
+- A staggered entity takes 25 percent more damage from every blow (=LF_POISE_STAGGER_TAKEN=, =lf_poise_damage_scale()=).
+- =lf_poise_stagger()= staggers directly (the stun bash), with the same immunity rules; the dead never stagger.
+
+* The weight of a blow
+
+Poise damage is the damage dealt times =lf_poise_blow_weight()= times a technique's factor ([[file:techniques.org][techniques.org]]):
+
+| Weapon | Weight |
+|--------+--------|
+| blunt (staff, mace, flail, warhammer) | 1.5 |
+| axe | 1.25 |
+| long blade | 1 |
+| short blade | 0.7 |
+| bare hands | 0.6 |
+| a monster's own attack | 1 (heavy monster 1.25, massive 1.5) |
+| arrow | 0.5 |
+| two-handed | x 1.15 |
+
+* Where it applies
+
+- the player's swings, sweeps and arrows (=src/combat/lf-melee.c=) on enemies;
+- enemies' blows and arrows (=strike()= in =src/entity/lf-enemy-ai.c=) on the player and, with infighting, on other enemies.
+
+Spells do not wear poise (a known limit of this unit).
+
+A staggered enemy does nothing (its tactic reads =staggered=, its sprite plays its hurt pose, a wind-up is cancelled, a strike token is handed on).  A staggered player cannot start a swing and a melee swing in progress breaks ("You stagger.").  The enemy AI steps its enemy's meter, the melee the player's.
+
+* Saves
+
+Poise and staggers are runtime state only and are not saved: a loaded game starts with whole meters (documented in the M12 contract).
+
+* Tests
+
+=tests/test-tactics.c=: =/tactics/poise/thresholds= (meters by class and for the player, wear below and at zero, the stagger's time and damage factor, the AI reporting it, immunity, regeneration, the forced stagger, the dead), =/tactics/poise/blow-weights= (blunt, axe, blades, hands, arrows, two-handed), =/tactics/poise/player-staggers= (three orcs' blows stagger the player with =combat.poise=), =/tactics/telegraph/holds-knockback=.

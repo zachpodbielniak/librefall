@@ -1,0 +1,109 @@
+#+title: World look
+#+description: M14 (U14.3) the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees: what each option does, the data it reads, its gameplay impact and its cost
+#+authors: Zach Podbielniak
+#+categories: librefall look m14
+#+created: 2026-10-17T23:30:00-04:00
+#+updated: 2026-10-17T23:30:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Unit U14.3 of [[file:../design/m14-contract.org][m14-contract.org]].  Seven additions to how the outside world looks, each behind its own =video.*= option and all off by default, so a plain run is the base game pixel for pixel.  The generic parts live upstream in libregnum (=docs/modules/graphics/world-look.org= there: =LrgTerrainDetail=, =LrgWaterSurface=, =LrgGrassField=, =LrgTreeMesh=, =LrgHorizonRing=, and =LrgHeatHaze= in its post effects); librefall's =LfWorldLook= (=src/look/lf-world-look.h=) decides what is on, feeds them Daggerfall's data (tilemaps, climates, WOODS.WLD, nature billboards, window masks) and says when they are rebuilt.
+
+| Option | Default | What it does |
+|--------+---------+--------------|
+| =video.water= | =classic= | =shader=: Gerstner waves, a Fresnel blend of a screen-space reflection and refraction, a sun glint, shoreline and crest foam, outside and in dungeons |
+| =video.windows= | =classic= | =real=: building windows as glass: rooms glowing behind them at night (each window its own, some dark, some flickering), the sky and sun reflected by day |
+| =video.heat-haze= | =false= | a shimmer about the horizon when the air is hot (by climate, hour, season and weather) |
+| =video.horizon-ring= | =false= | the distant land beyond the streamed terrain as a low-detail ring, fading into an aerial haze |
+| =video.horizon-distance= | =8= | how many map pixels the ring reaches beyond the streamed terrain |
+| =video.landforms= | =false= | rolling hills, ridges and gullies added to the wilderness heights |
+| =video.landform-relief= | =10= | the largest rise or fall the landforms add, in metres |
+| =video.grass= | =false= | instanced grass blades on grassy ground near the camera, by climate |
+| =video.grass-density= | =0.7= | how thick the grass grows (0.1 .. 1) |
+| =video.grass-distance= | =45= | how far grass reaches (metres; it thins out over the last third) |
+| =video.trees= | =classic= | =low-poly=: tree billboards replaced by librefall's own procedural low-poly trees by climate |
+
+All options apply at once except =video.landforms= (part of the terrain heights: the next game or load) and =video.trees= (the land streamed after the change).  None of them is saved in a save game.
+
+* Where it draws
+
+=LfOverworld= owns one =LfWorldLook= (=lf_overworld_get_world_look()=).  The game window calls =lf_world_look_prepare()= every frame before the world draws (=src/game/lf-game-worldlook.c=): it reads the sun from the session's =LfLighting=, the sky's horizon colour, the clock, the season, the weather and the climate under the player, works out the heat haze, and sets the far plane to =lf_overworld_get_view_reach()=.  Then:
+
+1. =lf_overworld_draw()= draws the sky, the terrain and every pixel scene as before; right after each scene, under its translation, =lf_world_look_draw_scene_windows()= draws the window glass (=video.windows= real).
+2. At its end, =lf_world_look_draw()= is the world look's own pass, while the lighting still draws (so everything is lit and fogged as the terrain is): the horizon ring, the low-poly trees, the grass, then the shaded sea (after capturing the frame for its reflection and refraction).  With the classic options it draws nothing (the =look= stage of the perf log stays at 0).
+3. M7's water pass (=lf_game_draw_world_m7()=) draws dungeon water: with =video.water= shader through =lf_water_renderer_draw_session_from()=.
+4. The heat haze is drawn over the 3D view by =lf_game_look_draw_view()= (=src/game/lf-game-look.c=): when the haze is on the 3D pass draws into a render texture as for the colour grade (=lf_game_look_target_size()=), and the haze and the grade are chained when both are on.
+
+The sky (U14.2) keeps the sky; the world look only reads the horizon colour.  The aerial haze is the lighting's distance fog, not a second haze model (below).
+
+* The water shader
+
+=video.water= shader.  =LrgWaterSurface= (libregnum's =docs/modules/graphics/world-look.org=) draws grid patches whose vertices the vertex shader moves by a sum of Gerstner waves; the fragment shader recomputes the wave normals per pixel (plus two small ripples), blends refraction and reflection by Schlick's Fresnel term and adds a sun glint and foam.
+
+** Outside
+
+Every water tile of Daggerfall's terrain lies at the ocean elevation (=LF_TERRAIN_OCEAN_ELEVATION= times the terrain scale): the sampler clamps the heights there.  So the sea is one plane, drawn just above the tiles' wave troughs (the tiles' own water texture shows through only where the land covers it):
+
+- Near the camera, a window of 4 x 4 blocks of 128 m (two blocks each side) carries the waves (three swells of 26, 15 and 12 m wavelength, a 4 m grid); beyond it, flat 256 m patches reach to the draw distance.  A block becomes a patch only when one of its tiles (every second tile is checked) is water.  The window is rebuilt when the camera crosses into another block pair, when the floating origin moves, or when pixels stream in or out.
+- Foam: =lf_world_look_shore_factor()= is 1 on a water tile beside land and falls to 0 three tiles out (computed once per streamed pixel with water); each vertex takes the mean of the four tiles around it, and the shader breaks it up with moving noise; crests foam too.
+- The frame drawn so far (sky, terrain, scenes, trees, grass) is copied (=lrg_water_surface_capture_scene()=, a framebuffer blit) for the near water's reflection and refraction: the reflection projects the point 40 m along the reflected ray and samples the frame there (faded at the screen's edges, rejected where it lands below the water, the sky colours behind); the refraction samples the frame through the waves' tilt.  The far patches blend over the frame with their own colours.
+- Colours by climate (tropical, swampy, temperate seas); the sky colours are the sky's horizon and a deeper zenith; the glint is the lighting's sun (none at night).
+- Not covered: water tiles inside a flattened location (harbours above sea level) keep the classic tiles, and the shader water casts no reflection of things drawn after it (people, monsters, horses).
+
+** In dungeons
+
+=lf_water_renderer_build_shaded()= makes one patch per =LfWater= region at its surface, a vertex every 0.75 units, with a shore factor rising to 1 within 1.2 units of the region's edge (foam where the water meets the walls), calm waves (a third of the defaults), murky colours and the dark room as its sky; the room drawn so far is captured for the reflection and refraction.  Without GLSL 3.3 the M7 translucent planes draw instead.  The underwater tint is unchanged.
+
+* Real windows
+
+=video.windows= real.  M7's lit windows give every exterior window texture an emission mask (MaterialReader's window styles); the lighting lights it evenly at night.  The real windows draw the same window triangles again (=lf_model_batch_draw_windows()=: the chunks whose material has a mask, for the scene's models, objects and props) with the glass shader, additively, depth equal, without depth writes:
+
+- At night (fading in from 17:30 to 19:00 and out from 05:30 to 07:00): interior mapping.  The ray from the eye through the glass is followed into a world grid of rooms (3.2 x 2.8 x 3.2 m, aligned to the world axes as Daggerfall's buildings are); the face it meets inside the room (the floor, the ceiling or a wall) shades the room's lamplight, so each window shows a room with depth that shifts as you move.  Each room (its grid cell, hashed) is lit or dark (about a quarter stay dark), brighter or dimmer, and a few flicker like a fire.
+- By day: the sky reflected (horizon to zenith by the reflected ray, Fresnel-weighted) and the sun's glint.
+- The glass fades out between 350 and 900 m.  The classic glow is still there under it.
+
+* Heat haze
+
+=video.heat-haze=.  =lf_world_look_air_temperature()= is librefall's own model: a base by climate (hot deserts 36 C, deserts 33, subtropical 29, rainforest 27, swamps 24, woodlands 17, mountain woods 13, mountains 9, the sea 18), a day swing of +-7 peaking at 14:00, +4 in summer and -9 in winter, and the weather (cloudy -2, overcast and fog -4, rain -6, thunder -7, snow -12).  =lf_world_look_heat_haze_amount()= is 0 below 28 C, rising smoothly to 1 at 38 C, times the daylight (the sun's height; none at night).  Outside only.  So a sunny summer afternoon in the Alik'r is at full shimmer, Daggerfall in summer never is.
+
+The haze is =LrgHeatHaze= with strength 0.0045 of the screen times the amount, its band at the middle of the screen (the horizon when looking level).  When M13's felt temperature (U13.7) lands it can feed the same function.
+
+* Horizon ring and aerial haze
+
+=video.horizon-ring=, =video.horizon-distance=.  =LrgHorizonRing= builds an annulus from just inside the streamed terrain's edge (the draw distance less half a pixel) to =video.horizon-distance= map pixels beyond it: 128 segments, 14 rings spaced geometrically, centred on the player's map pixel and rebuilt when it changes (or the origin, the distance or the season does).  Each vertex samples WOODS.WLD: the small height map bilinear between pixel centres times =LF_TERRAIN_BASE_HEIGHT_SCALE= plus the pixel's mean relief times =LF_TERRAIN_NOISE_MAP_SCALE=, never below the ocean, times the terrain scale (the classic heights without their bicubic detail); its colour comes from the climate (sand, rock, grass, swamp, the sea; snow in winter) with a little variation per pixel.  The inner edge is sunk 30 m so the streamed terrain covers the seam.
+
+The ring is drawn with the lighting's shader: lit like the terrain and fogged by the lighting's fog.  That fog is the aerial haze: =lf_overworld_get_view_reach()= is the ring's outer edge when the ring is on, the far plane follows it, and the clear-weather linear fog that used to end at the draw distance now ends at the ring's edge (=lf_lighting_update()=), so near land is clear, distant land fades into the sky's horizon colour and the ring's far edge is fully hazed.  Rain, snow and heavy fog keep their exponential fog, which hides the ring as it should.
+
+* Landforms
+
+=video.landforms=, =video.landform-relief=.  =lf_terrain_sampler_set_landform_relief()= adds =LrgTerrainDetail= (seed =LF_WORLD_LOOK_LANDFORM_SEED=, largest features 160 m, 5 octaves, ridge 0.55, warp 0.35) to each sample's heights in the terrain sampler, on the same world-continuous grid as the classic extra noise, so neighbouring pixels share their edges.
+
+Gameplay impact, by design:
+
+- What you walk on is what you see: the detail is part of the sample's heights, which make the terrain mesh, the ground the player and every actor stands on (=lf_overworld_get_ground_height()=, the same chunk) and the nature placement.  =tests/test-world-look.c= checks the collision ground against the sample at the heightmap's vertices.
+- The ground tiles are classified from the classic heights, and a location's average height comes from them: every tile, road, town and dungeon entrance is where it was, and towns are flattened exactly as before.
+- The detail fades in over 24 units above the ocean elevation and never goes below it: water, beaches and the coastline do not move.
+- Only the wilderness relief changes (by at most the relief), and with it where exactly an outdoor encounter or a camp stands, slopes and line of sight.  Saves store positions, not heights: a game saved with landforms on loads with them off and the player is put on the ground (as after any terrain change).
+
+The option is read when an overworld is made (a new game or a load).
+
+* Grass
+
+=video.grass=, =video.grass-density=, =video.grass-distance=.  =LrgGrassField= with 2 m cells and up to 16 blades a cell: around the camera (within the grass distance plus three cells), each cell's density is =lf_world_look_grass_density()= of the tile under its centre (grass tiles only: full in woodlands and rainforest, 0.85 in haunted woods and mountain woods, 0.7 in swamps and the subtropics, 0.55 in mountains, 0.25 in deserts; none on snow) times =video.grass-density=; blades are placed by hashing (seed, cell, slot) and stand on =lf_overworld_get_ground_height()=.  The blades are rebuilt when the camera has moved three cells, the origin moves, pixels stream, or the options or the season change.  One instanced draw: wind sway, base-to-tip colours by climate, lit by the lighting, fogged, dithered out over the last third of the distance.  Grass is only drawn; it hides nothing from enemies or the player.
+
+* Low-poly trees
+
+=video.trees= low-poly.  When a pixel's nature is laid out (=add_nature()= in the overworld) =lf_world_look_take_trees()= takes every billboard shaped like a tree (=lf_world_look_is_tree()=: at least 2.5 m high and at least 0.75 times as high as wide, from its billboard size) and leaves the rest (bushes, rocks, plants) as billboards.  Each taken flat becomes a tree of =lf_world_look_tree_shape()= for the pixel's climate (palms, dead trees and shrubs in deserts; palms and broadleaf trees in the subtropics and rainforest; dead and broadleaf trees in swamps; conifers in the mountains; conifers and broadleaf trees in the woods; dead trees and conifers in the haunted woodlands; bare in winter, conifers snowy), in the climate's colours, one of eight seeded variants, turned by the flat's seed and as tall as the billboard.  The trees of a pixel are one =LrgStaticBatch= in pixel space, drawn lit under the pixel's translation.  Billboard trees have no collision and neither have these.
+
+These are librefall's own meshes (libregnum's =LrgTreeMesh=): no part of Daggerfall Online's low-poly-trees mod, whose only licence is a permission (see [[file:../licenses.org][licenses.org]]), is used.
+
+* Cost
+
+Measured with =tests/perf/run-perf.sh scenes= at 1280 x 800 on the private mutter display; see [[file:../world/performance.org][world/performance.org]] (the =look= stage) for the numbers at each graphics preset.
+
+* API
+
+- =src/look/lf-world-look.h=: enums =LfWaterLook= (=classic=, =shader=), =LfWindowLook= (=classic=, =real=), =LfTreeLook= (=classic=, =low-poly=); struct =LfWorldLookSettings= and =lf_world_look_settings_from_config()=, =_settings_is_classic()=, =lf_world_look_get_landform_relief()=; the pure helpers =lf_world_look_air_temperature()=, =_heat_haze_amount()=, =_is_tree()=, =_tree_shape()=, =_grass_density()=, =_shore_factor()=; final =LfWorldLook=: =lf_world_look_new()=, =_get_settings()=, =_prepare()=, =_get_heat_haze()=, =_get_air_temperature()=, =_get_heat_haze_effect()=, =_take_trees()=, =_pixel_loaded()=, =_pixel_unloaded()=, =_draw()=, =_draw_scene_windows()=, =_get_tree_count()=, =_get_grass_count()=, =_get_water_vertex_count()=, =_get_horizon_vertex_count()=, =_get_horizon_reach()=, =_release_gpu()=; =lf_overworld_get_world_look()=, =lf_overworld_get_view_reach()=.
+- =src/world/lf-terrain-sampler.h=: =LF_TERRAIN_MAX_LANDFORM_RELIEF=, =lf_terrain_sampler_set_landform_relief()=, =_get_landform_relief()=, =_get_woods()=.
+- =src/physics/lf-water-renderer.h=: =lf_water_renderer_build_shaded()=, =_get_shaded()=, =_draw_session_from()= and the constants =LF_WATER_RENDERER_FOAM_WIDTH=, =_SHADED_SPACING=, =_DUNGEON_WAVES=.

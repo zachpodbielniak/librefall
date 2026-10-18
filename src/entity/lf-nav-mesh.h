@@ -1,0 +1,271 @@
+/*
+ * lf-nav-mesh.h - the navigation mesh of a dungeon or interior
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M12 U12.1.  The space's collision triangles voxel-baked by
+ * libregnum's LrgNavPolyMesh for the enemies' capsule into convex
+ * polygons, with the action doors as tagged areas (dynamic obstacles),
+ * drops down ledges and ladders as off-mesh links.  An #LfNavigator,
+ * chosen with `ai.navigation: navmesh`; see docs/entity/navigation.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_NAV_MESH_H
+#define LF_NAV_MESH_H
+
+#include <glib-object.h>
+#include <libregnum.h>
+
+#include "lf-types.h"
+#include "entity/lf-navigator.h"
+#include "physics/lf-collision-world.h"
+#include "world/lf-collision-geometry.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_NAV_MESH_CELL_SIZE:
+ *
+ * Edge of a heightfield column in metres.
+ */
+#define LF_NAV_MESH_CELL_SIZE (0.2f)
+
+/**
+ * LF_NAV_MESH_CELL_HEIGHT:
+ *
+ * Height of a heightfield layer in metres (head room is measured in
+ * layers; floors and steps use the real heights).
+ */
+#define LF_NAV_MESH_CELL_HEIGHT (0.1f)
+
+/**
+ * LF_NAV_MESH_AGENT_RADIUS:
+ *
+ * Radius the walkable surface is eroded by: one cell, so the doorways
+ * of Daggerfall's dungeons stay open; %LF_NAV_MESH_CORNER_MARGIN keeps
+ * paths off the corners for the rest of an enemy's capsule
+ * (%LF_ENEMY_AI_RADIUS).
+ */
+#define LF_NAV_MESH_AGENT_RADIUS (0.2f)
+
+/**
+ * LF_NAV_MESH_CORNER_MARGIN:
+ *
+ * How far paths keep from the corners they turn round.
+ */
+#define LF_NAV_MESH_CORNER_MARGIN (0.25f)
+
+/**
+ * LF_NAV_MESH_AGENT_HEIGHT:
+ *
+ * Free height a floor needs, as the grid's %LF_NAV_GRID_CLEARANCE.
+ */
+#define LF_NAV_MESH_AGENT_HEIGHT (1.0f)
+
+/**
+ * LF_NAV_MESH_MAX_CLIMB:
+ *
+ * Largest step between neighbouring floors, as %LF_NAV_GRID_CLIMB.
+ */
+#define LF_NAV_MESH_MAX_CLIMB (0.42f)
+
+/**
+ * LF_NAV_MESH_MAX_SLOPE:
+ *
+ * Steepest walkable triangle in degrees, as %LF_NAV_GRID_MAX_SLOPE.
+ */
+#define LF_NAV_MESH_MAX_SLOPE (50.0f)
+
+/**
+ * LF_NAV_MESH_MAX_DROP:
+ *
+ * Highest ledge paths drop down (one way), well under the 5 m from
+ * which falling hurts.
+ */
+#define LF_NAV_MESH_MAX_DROP (2.5f)
+
+/**
+ * LF_NAV_MESH_DEFAULT_SEARCH:
+ *
+ * Polygons one path query expands at most when the caller passes 0.
+ */
+#define LF_NAV_MESH_DEFAULT_SEARCH (20000u)
+
+#define LF_TYPE_NAV_MESH (lf_nav_mesh_get_type())
+
+G_DECLARE_FINAL_TYPE(LfNavMesh, lf_nav_mesh, LF, NAV_MESH, GObject)
+
+/**
+ * LfNavMesh:
+ *
+ * The navigation mesh of one space.  Baking hands libregnum the
+ * space's static triangles (water left out, ladder models as obstacles),
+ * the collision of its action models (platforms, bridges, moving walls)
+ * and containers where they stand, an area box per action door in its
+ * closed pose, a link per ladder and the drop links the bake finds.
+ * Doors are polygons tagged with the door: paths cross them when the
+ * caller's #LfNavObjectFunc allows the door's load id, or never without
+ * one, and lf_nav_mesh_set_door_blocked() closes one for every query.
+ * Ladder links are kept off (no walker climbs yet) until
+ * lf_nav_mesh_set_ladders_enabled().
+ *
+ * Positions are engine space; the mesh does not follow floating origin
+ * shifts (only exteriors shift, and they have no navigator).
+ */
+
+/**
+ * lf_nav_mesh_new:
+ *
+ * Returns: (transfer full): an empty mesh (every query fails)
+ */
+LfNavMesh *
+lf_nav_mesh_new(void);
+
+/**
+ * lf_nav_mesh_bake:
+ * @self: an #LfNavMesh
+ * @geometry: the space's static triangles
+ * @collision: (nullable): the collision world built from @geometry, for
+ *   the current poses of the scene's objects
+ * @scene: (nullable): the scene whose objects become doors, platforms
+ *   and obstacles; %NULL bakes the static triangles alone
+ * @error: return location for a #GError
+ *
+ * Replaces the mesh; on failure the previous one is kept.
+ * %LF_ERROR_NOT_FOUND when the space has no triangles or nothing is
+ * walkable, %LF_ERROR_INVALID_DATA when libregnum refuses the input
+ * (a level too large for the cell size).
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_nav_mesh_bake(
+	LfNavMesh            *self,
+	LfCollisionGeometry  *geometry,
+	LfCollisionWorld     *collision,
+	LfScene              *scene,
+	GError              **error
+);
+
+/**
+ * lf_nav_mesh_get_poly_mesh: (skip)
+ * @self: an #LfNavMesh
+ *
+ * Returns: (transfer none): the libregnum mesh (statistics, raycasts,
+ *   random points, the OBJ export)
+ */
+LrgNavPolyMesh *
+lf_nav_mesh_get_poly_mesh(LfNavMesh *self);
+
+/**
+ * lf_nav_mesh_get_door_count:
+ * @self: an #LfNavMesh
+ *
+ * Returns: the action doors of the last bake (each a tagged area)
+ */
+guint
+lf_nav_mesh_get_door_count(LfNavMesh *self);
+
+/**
+ * lf_nav_mesh_get_ladder_count:
+ * @self: an #LfNavMesh
+ *
+ * Returns: the ladder links of the last bake whose ends found floors
+ */
+guint
+lf_nav_mesh_get_ladder_count(LfNavMesh *self);
+
+/**
+ * lf_nav_mesh_set_door_blocked:
+ * @self: an #LfNavMesh
+ * @load_id: an action door's load id
+ * @blocked: %TRUE to close its way for every query whatever the
+ *   #LfNavObjectFunc says
+ *
+ * A dynamic obstacle, without a rebake.
+ *
+ * Returns: %FALSE when the last bake had no such door
+ */
+gboolean
+lf_nav_mesh_set_door_blocked(
+	LfNavMesh *self,
+	guint64    load_id,
+	gboolean   blocked
+);
+
+/**
+ * lf_nav_mesh_set_ladders_enabled:
+ * @self: an #LfNavMesh
+ * @enabled: whether paths may climb the ladder links
+ */
+void
+lf_nav_mesh_set_ladders_enabled(
+	LfNavMesh *self,
+	gboolean   enabled
+);
+
+/**
+ * lf_nav_mesh_attach:
+ * @self: an #LfNavMesh
+ * @collision: the collision world the mesh was baked against
+ * @scene: (nullable): the scene it was baked from
+ *
+ * Remembers the mesh as @collision's navigation mesh (object data; the
+ * collision world keeps a reference) for lf_nav_mesh_lookup(), tied to
+ * @scene when given.
+ */
+void
+lf_nav_mesh_attach(
+	LfNavMesh        *self,
+	LfCollisionWorld *collision,
+	LfScene          *scene
+);
+
+/**
+ * lf_nav_mesh_lookup:
+ * @collision: a collision world
+ * @scene: (nullable): the scene now shown, %NULL to accept any
+ *
+ * Returns: (transfer none) (nullable): the mesh attached to @collision
+ *   for @scene
+ */
+LfNavMesh *
+lf_nav_mesh_lookup(
+	LfCollisionWorld *collision,
+	LfScene          *scene
+);
+
+/**
+ * lf_nav_mesh_ensure_for_world:
+ * @world: the game world
+ * @error: return location for a #GError
+ *
+ * The mesh of the world's current dungeon or interior: the attached
+ * one, or one baked now (and attached).  Exteriors have none (%NULL
+ * without error); a failed bake is remembered for the scene.
+ *
+ * Returns: (transfer none) (nullable): the mesh
+ */
+LfNavMesh *
+lf_nav_mesh_ensure_for_world(
+	LfWorld  *world,
+	GError  **error
+);
+
+/**
+ * lf_nav_mesh_forget_for_world:
+ * @world: an #LfWorld
+ *
+ * Drops the mesh baked for the current space and a remembered failure.
+ */
+void
+lf_nav_mesh_forget_for_world(LfWorld *world);
+
+G_END_DECLS
+
+#endif /* LF_NAV_MESH_H */

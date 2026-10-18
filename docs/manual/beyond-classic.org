@@ -33,8 +33,21 @@ The camera sits on a spring arm: when a wall or a ceiling comes between the came
 
 - *One streamed world*: the whole Iliac Bay is walkable without loading screens between map pixels; terrain, nature and towns stream in on worker threads (=world.view-distance=).
 - *Rendering*: the painted classic sky, distance fog, the weather in 3D (rain and snow, lightning flashes), a light grid for many lights at night, lit windows, translucent spectral enemies, textures with mipmaps (=video.texture-filter=), and the UI and the cinematics scaled to any window size.  60 frames per second outdoors on an integrated GPU at the defaults ([[file:troubleshooting.org][troubleshooting.org]]).
+- *Sky and weather* (M14, all opt-in, [[file:options.org][options.org]] =video.sky-*= and =weather.*=): Masser and Secunda with their real phases and a turning star sky, a procedural sky that follows the weather, drifting clouds with shadows, weather fronts moving across the bay (shown on the world map), storms and rain on the horizon with thunder arriving after the lightning by its distance, a sky that glides through the hours while you rest, wind in the trees, snow that settles and keeps your footprints, and seasonal colours on the trees ([[file:../world/enhanced-sky.org][world/enhanced-sky.org]]).
 - *Movement*: climbing with Daggerfall Unity's optional advanced climbing (hanging, rappelling), swimming in dungeon water and the sea with breath and drowning, the head bob.
 - *Enemies* that find their way to you on the dungeon's walk grid when they lose sight of you (=enhancements.enemy-pathfinding=, librefall's addition), that fly, swim, shoot and shout (=enhancements.combat-voices=).
+
+* Immersive audio
+
+Off by default, each on its own option ([[file:options.org][options.org]], =audio=):
+
+- *Footsteps* (=audio.footsteps: immersive=, from the Immersive Footsteps mod): what you walk on chooses the sound: grass, gravel, mud, sand and snow by the climate, the tiles of roads and plazas, the wood, stone or tile floor of a building, the stone of a dungeon; iron and chain boots ring on hard ground, and the more armour you wear the heavier you sound.  Daggerfall's own footstep clips play; a pack can add a family of clips per ground (Better Ambience's =Sound/= folder works as one).
+- *Armour sway* (=audio.armor-sway=): worn leather, chain and plate clink while you move, faster when you run.
+- *Reverb* (=audio.reverb=, from Better Ambience): dungeons echo (low, medium or high), caves and mines boom, temples and palaces ring like halls, rooms are close, and under water everything is dense.
+- *Under water* (=audio.low-pass=): with your head under water every sound is muffled.
+- *Dungeon fog* (=audio.dungeon-fog=, from Better Ambience): every dungeon gets a fog of its own colour and depth, the same on every visit; castles keep theirs.
+- *Sound beds* (=audio.sound-beds=): continuous layers under Daggerfall's random ambient sounds: a wind bed that follows the wind, rain that you still hear muffled indoors, birds by day and crickets at night in the wild, the crowd of a town, drips and a deep moan in dungeons.
+- *MIDI out* (=audio.midi-out=): the music goes to a MIDI synthesizer of your system (an ALSA port such as FluidSynth's, or a hardware module) instead of the SoundFont.
 
 * Daggerfall Unity's options
 

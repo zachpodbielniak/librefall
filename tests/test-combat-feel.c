@@ -144,8 +144,10 @@ carry(
 	Fx     *f,
 	LfItem *item
 ){
-	g_assert_nonnull(item);
-	return lf_item_collection_add(lf_entity_get_items(player(f)), item);
+	g_autoptr(LfItem) owned = item;   /* (transfer full): the inventory keeps its own */
+
+	g_assert_nonnull(owned);
+	return lf_item_collection_add(lf_entity_get_items(player(f)), owned);
 }
 
 static LfItem *
@@ -1203,7 +1205,7 @@ test_save_state(
 	for (i = 0; i < G_N_ELEMENTS(broken); i++) {
 		g_autoptr(GVariant) bad = NULL;
 
-		bad = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT, broken[i], NULL, NULL, &error));
+		bad = g_variant_parse(G_VARIANT_TYPE_VARDICT, broken[i], NULL, NULL, &error);   /* non-floating, full */
 		g_assert_no_error(error);
 		g_assert_false(lf_combat_feel_restore_state(f->feel, bad, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);

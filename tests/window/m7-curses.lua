@@ -15,6 +15,15 @@
 -- the window itself (the offer is refused): the FLC is gone from the
 -- next shot.  The windows hold the simulation, so the script advances
 -- from draw-hud.
+--
+-- The refusal spawns Hircine's 3 .. 5 hostile foes 8 m and more away
+-- (data/tables/daedra.yaml, refused-foes), and the window steps the
+-- world by the wall clock (a frame's delta, up to a quarter second),
+-- so a loaded machine simulates many seconds in the 30 frames before
+-- the last shot: enough for the foes (or a wilderness encounter before)
+-- to kill the level-1 quick-start character, whose death window then
+-- stays open.  The run plays in god mode, so no amount of simulated
+-- time decides the result, and step 06 checks the refusal's foes.
 
 local SHOT_LIMIT = 600
 
@@ -30,6 +39,7 @@ end
 local steps = {
 	{ name = "00-outside", wait = 120,
 	  act = function()
+		lf.config_set("debug.god-mode", true)
 		dismiss_messages()
 		lf.world.exit()
 	  end },
@@ -90,10 +100,13 @@ local steps = {
 	  end },
 	{ name = "06-hircine-closed", wait = 30,
 	  act = function()
+		before_refusal = lf.entity.count()
 		lf.test.assert(lf.ui.close("daedra-summoned"), "the window closes")
 	  end,
 	  check = function()
 		lf.test.assert(not lf.ui.is_open("daedra-summoned"), "06: closed")
+		lf.test.assert(lf.entity.count() >= before_refusal + 3, "06: the refusal's foes came")
+		lf.test.assert(not lf.player.dead(), "06: alive (god mode)")
 		-- name what is still open when something is (a diagnosis for a
 		-- flaky run)
 		if lf.ui.any_open() then
@@ -116,6 +129,9 @@ local steps = {
 		lf.test.assert(not lf.ui.any_open(), "06: no window open")
 	  end },
 }
+
+-- the entities of the active space before the refusal (step 06)
+local before_refusal = 0
 
 local index = 1
 local phase = "act"

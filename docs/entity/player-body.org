@@ -25,3 +25,5 @@ The simulation part (=lf_player_body_update()=, =lf_player_body_get_frame()=) is
 * Tests
 
 =tests/test-parity-core.c=: the archives per race, gender and outfit, the forced archive, the beast archive over both, the eight views (front, back, mirrored sides, the heading turning), the walk's four frames, standing, teleports, short records.  =tests/test-game-shell.c=: the feature with a forced archive follows the rig, adds no scene flat and removes its hooks on deactivation.  =tests/window/m7-curses.lua=: the werewolf seen in first person (the claws) and third person (its sprite), then the person again.  =tests/arena2/test-arena2-parity.c= (=/arena2/parity/body-archives=): every archive of the three races, both genders and four outfits has its five walking records with frames and billboard sizes.
+
+With =morrowind.bodies= on and the player's Morrowind install found, the Morrowind layer draws the player as a skinned body of their race instead and this feature skips its sprite (=lf_game_mw_draws_body()=, [[file:../look/morrowind-layer.org][look/morrowind-layer.org]]).

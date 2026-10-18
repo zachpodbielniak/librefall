@@ -1,0 +1,111 @@
+#+title: Enhanced sky and weather
+#+description: M14 U14.2: sun and moon discs with the calendar's phases, stars, the procedural sky by weather preset, the cloud deck and its shadows, weather fronts and the weather map, distant storms, bolts and delayed thunder, rain curtains, the rest time-lapse, the daily wind and swaying flora, lying snow with tracks, seasonal nature flats
+#+authors: Zach Podbielniak
+#+categories: librefall world sky weather rendering
+#+created: 2026-10-17T00:00:00-04:00
+#+updated: 2026-10-17T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Milestone 14's sky and weather unit (U14.2) adds a modern sky and a simulated weather on top of the classic painted sky ([[file:sky.org][sky.org]]) and the classic regional weather ([[file:weather.org][weather.org]]).  Every part has its own option (=video.sky-*= for what is drawn, =weather.*= for what is simulated); with all of them off, the default, the game draws and rolls exactly what it did before.
+
+The generic parts live upstream in libregnum (=docs/modules/weather/index.org=, =docs/modules/graphics/sky-bodies.org=): =LrgCelestial= (moon phases, the lit part of a moon disc, orbits, a deterministic star field, thunder delay), =LrgSkyBodies= (the sun disc, moons and stars), =LrgCloudLayer= (the cloud deck, its noise shared by CPU and GLSL, cloud shadows), =LrgWeatherField= (fronts carried by the wind), =LrgSnowCover= (lying snow and tracks), =LrgGroundOverlay= (snow and cloud shadows as a second terrain pass), =LrgLightning='s distance-delayed thunder and =LrgBillboardBatch='s wind sway.  librefall adds two types:
+
+| Type | Header | Role |
+|------+--------+------|
+| =LfAtmosphere= | =src/world/lf-atmosphere.h= | the simulation: the weather field over the Iliac Bay, the daily wind, the weather it gives every climate, the storms near the player, the lying snow; session-attached, saved (section =atmosphere=), GPU-free |
+| =LfSkyView= | =src/world/lf-sky-view.h= | the presentation: bodies, presets, clouds, the horizon's storms and curtains, the ground overlay, the wind for the flats; owned by the game window, drawn by =LfOverworld= |
+
+* Options
+
+| Key | What it turns on |
+|-----+------------------|
+| =video.sky-bodies= | the sun disc (procedural sky), Masser and Secunda with their phases, the stars |
+| =video.sky-procedural= | the procedural sky by weather preset instead of the painted SKY pictures |
+| =video.sky-clouds= | the cloud deck |
+| =video.sky-cloud-shadows= | the clouds' shadows on the ground (with =video.sky-clouds=) |
+| =video.sky-time-lapse= | the sky glides through the hours while resting |
+| =weather.fronts= | the weather comes from fronts drifting across the bay instead of the daily per-climate roll; the map's world and region tabs show them |
+| =weather.distant-storms= | storm towers and their lightning on the horizon (with =weather.fronts=) |
+| =weather.thunder-delay= | storms strike with visible bolts and each thunder follows its flash by the distance at the speed of sound |
+| =weather.rain-curtains= | rain shafts under distant showers (with =weather.fronts=) |
+| =weather.wind= | a wind per day: trees and plants sway, clouds and fronts drift with it |
+| =weather.snow-cover= | snow settles while it snows, melts by season, takes footprints; winter no longer swaps in snowy ground tiles |
+| =weather.seasonal-flats= | nature flats coloured by season |
+
+The player-facing descriptions are in [[file:../manual/options.org][manual/options.org]].
+
+* The sun, the moons and the stars
+
+=LfSkyView= keeps one =LrgSkyBodies=.  The sun moves on LfWorldTime's arc (=lf_sky_view_sun_angle()=: rising due east, +X, at 6, overhead at 12, setting at 18), so the disc sits where LfLighting's sunlight comes from.  The disc is drawn only with the procedural sky: the painted SKY frames carry their own sun.
+
+Both moons follow the Daggerfall calendar exactly as =lf_world_time_get_lunar_phase()= does (Daggerfall Unity's =LunarPhases=): the day of the 32-day cycle is (day of year + year x 360 + 3 for Masser, - 1 for Secunda) modulo 32, full at 0 and new at 16.  =lf_sky_view_moon_phase()= turns that into a continuous phase (0 new, 0.5 full) with the hour of the day moving it smoothly: =lrg_celestial_moon_phase (days, 32, offset + 16)=.  =tests/test-sky-weather.c= checks it against the discrete phases over 64 days.  A moon trails the sun by its phase (=lrg_celestial_moon_orbit_angle()=: full moons rise at sunset); Masser (3.2 degrees, reddish) leans 14 degrees off the sun's arc, Secunda (1.7 degrees, pale) 24, so they part.  The lit part faces the sun; the dark side hides the stars at night and fades by day.  Moons dim by day and behind cloud.
+
+The 1400 stars are =lrg_celestial_generate_stars()= of a fixed seed (the same sky in every game).  They turn about the arc's axis with the sun plus a full turn over the year (=day of year / 360=), so each season shows its own night sky, and fade in from 3 degrees of sun height to 9 below (=lrg_celestial_night_factor()=), less under grey skies.
+
+* Procedural sky by weather preset
+
+=lf_sky_view_get_preset (weather, sun height)= gives an =LfSkyPreset=: the zenith and horizon colours, the sun's colour (hidden by heavy weather), the cloud colours and how much of the stars the weather lets through.  Each weather has its day sky (deep blue sunny, softer cloudy, grey overcast and fog, slate rain, near-black storms, pale snow) and a gloom that mutes the dawn and dusk glow; night is a dark blue gradient.  With =video.sky-procedural= the overworld puts the preset on its =LrgSkyDome= (=lf_sky_view_apply_dome()=) instead of the painted band; the fog colour follows the dome's horizon as before.
+
+* Clouds and cloud shadows
+
+The =LrgCloudLayer= deck sits 1600 m up, 450 m thick, in three slices with 2200 m noise cells.  Its cover follows the weather (=lf_atmosphere_cover_for_weather()=: sunny 0.18, cloudy 0.55, overcast 0.88, rain, fog and snow 0.95, storms 1) or, with the fronts, the field's moisture over the player (=lf_atmosphere_get_cloud_cover()=) when that is cloudier, easing 0.12 a second and snapping after a clock jump of over ten minutes (waiting, travel).  It drifts with the day's wind (6 to 24 m/s aloft); colours come from the preset (sunlit tops, shaded undersides, dusk tints, dark at night).
+
+Cloud shadows are =LrgGroundOverlay='s second terrain pass: the same noise seen along the sun from each ground point, darkening it by up to 45 % by day.  =lf_sky_view_get_clouds()= exposes the layer so a shadow-mapping pass (U14.1) can project the shadows itself with =lrg_cloud_layer_sample_shadow()= or the baked light map of =lrg_cloud_layer_bake_shadow_image()=.
+
+* Weather fronts and the weather map
+
+=LfAtmosphere= runs an =LrgWeatherField= of 125 x 63 cells, 8 x 8 map pixels (about 6.5 km) each, over the 1000 x 500 pixels of the bay:
+
+- every cell's base moisture is the mean of its pixels' climates (=lf_atmosphere_get_climate_moisture()=: deserts 0.22, subtropics 0.40, woodlands 0.47, the sea and mountains 0.50, haunted woods 0.52, swamps 0.58, rainforest 0.60);
+- the field steps every game hour: carried by the day's wind (=lf_atmosphere_get_wind()=: a pure function of the seed and the day, 1 to 12 m/s, mostly from the west and light, one day in six from anywhere), relaxing 3 % an hour to the base, storms fading twice as fast;
+- about seven fronts a day form somewhere (radius 4.5 cells, strength 0.55), a third of them stormy, placed by a hash of the seed and the step number;
+- the session hook after each tick follows the game clock, so resting, waiting and travel move the fronts as far as the time passed (at most ten days at once); a new game spins the field up over the three days before it.
+
+=lf_atmosphere_weather_from (moisture, storm, wind, climate, season)= reads a place: under 0.40 sunny, under 0.52 cloudy, under 0.62 overcast (fog in still air from 0.58), above that rain, thunder where the storminess passes 0.30, snow in winter outside the snow-free climates (thunder only above 0.55 storminess there); winter adds 0.04, summer takes 0.04, deserts 0.08.
+
+With =weather.fronts= the atmosphere is the session's =LfWeather= slot function (=lf_weather_set_slot_func()=): every daily roll asks it for each climate slot (the player's own climate for its slot), and whenever the field steps it refreshes the slots (=lf_weather_refresh_slots()=), which LfWeather applies outside at its next update as it applies a roll, with the =weather-changed= hook.  So the rest of the game (sky style, fog, music, ambience, particles, Daedra summoning) sees the fronts through the same =LfWeather= it always read.  Off, the slot function answers -1 and the table rolls as before.
+
+The map window's world and region tabs paint the fronts over the land (=lf_map_ink_paint_weather()=, from =lf_map_model_set_weather()= at each refresh while the option is on): a white haze for cloud, blue for rain, violet for storms, pale cyan for snow, clear sky untouched.  =lf_atmosphere_paint_weather()= gives the same picture as RGBA for tools.
+
+* Distant storms, bolts and thunder
+
+Each frame the sky view asks the atmosphere for the showers and storms between one and three cells away (=lf_atmosphere_find_near()=, storms first).  In their bearing it draws, after the cloud deck:
+
+- with =weather.rain-curtains=: nine soft shafts from the cloud base (1400 m, seen from its real distance) down past the horizon, faded at their sides and feet, leaning with the wind, grey for rain and pale for snow;
+- with =weather.distant-storms=: the storm's tower, soft dark blobs from the base to 6.5 km, and every 3 to 11 s a strike somewhere in the storm (an =LrgLightning= whose camera stands at the origin, its bolt projected onto the sky by direction), lighting up the tower.
+
+Each strike's thunder is queued at its real distance over 343 m/s (=lrg_lightning_set_thunder_from_distance()=): a storm 13 km away rumbles 38 s after its flash.  Within 20 km it plays DAGGER.SND's thunder (the roll beyond 8 km), quieter the further.
+
+With =weather.thunder-delay= the storm overhead (=LfWeatherView=) strikes with visible bolts 150 to 450 m away and emits =LfWeatherView::thunder= when each thunder arrives (0.4 to 1.3 s after the flash); the game plays the thunder clip then, and the ambience no longer plays its random thunder claps over it.
+
+* The rest time-lapse
+
+While resting or loitering every game hour takes =LF_REST_HOUR_SECONDS= of real time and the clock jumps an hour at a time.  With =video.sky-time-lapse= the sky shows the clock plus the part of the next hour the rest has run (=lf_rest_get_hour_progress()=), so the sun, moons and stars glide, the procedural sky's colours turn smoothly through dusk and dawn, and the clouds race with a quarter of the hours' drift.
+
+* Wind and swaying flora
+
+With =weather.wind= the day's wind bends every nature flat: =lf_world_nature_add_to_scene()='s flats get a sway weight of 1 (=lf_scene_set_flat_sway()=), and before each pixel scene draws the overworld gives it the wind (=lf_scene_set_wind()=, from =lf_sky_view_get_wind()=): a lean of 0.008 + 0.05 x strength and a gust of 0.006 + 0.035 x strength per metre of height at 1.1 + 1.8 x strength radians a second.  =LrgBillboardBatch= bends the corners above the pivot on both its draw paths, the phase varying with position so a wood does not wave in step.  Without wind the bend is zero and the flats draw as before.
+
+* Snow that builds and takes tracks
+
+With =weather.snow-cover= the atmosphere's =LrgSnowCover= follows the player outside: it builds while it snows (full in six hours) and melts by season (none in winter; spring 0.45, summer 1, autumn 0.25 of the twelve-hour melt), by night at 0.4 of that, at half in the mountains; snow-free climates keep none.  A new game in winter starts with 0.6 lying.  The overworld then loads snow-free ground tiles in winter (=lf_overworld_set_snow_ground()=) and the ground overlay whitens flat ground by the level (patchy while thin, lit by the day, a little of the ground's texture through), less where the player walked: every 0.7 m a footprint 0.2 m across, left and right of the path, which fresh snow fills and melting snow fades (=lrg_snow_cover_stamp()=, the newest 64 drawn).
+
+* Seasonal nature flats
+
+With =weather.seasonal-flats= nature flats loaded afterwards take =lf_sky_view_seasonal_tint()=: light fresh greens in spring, the plain art in summer, autumn colours (trees, the low records of a nature set, turn more than the bushes and rocks), and winter keeps the classic snowy archive.  No art is shipped: replacement packs can still supply their own nature textures.
+
+* Saves
+
+The atmosphere saves the section =atmosphere= (version 1, new): ="field"= (=lrg_weather_field_save_state()=: size, seed, step count, carried time, wind, moisture and storminess), ="snow"= (the level) and ="spun-up"=.  The tracks and the cloud drift are not saved.  A save without the section keeps the fresh atmosphere (spun up at its first use); a broken one is skipped with a message.  See [[file:../save/conversion.org][save/conversion.org]].
+
+* Scripts
+
+=lf.weather= gains =fronts_at(x, y)=, =set_front(x, y, moisture, storm)=, =wind()=, =snow_level()=, =set_snow_level(level)=, =tracks()= and, windowed, =sky_sightings()=, =sky_strike()=, =sky_stars()= and =sky_moon(masser)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Tests
+
+- =tests/test-sky-weather.c=: the weather mapping, the winds, the fronts per place and time (two atmospheres of one seed agree whatever the steps), sightings and the weather map image, the snow by season and climate, the save state and its failures, LfWeather's slot function, the moon phases against the calendar, the presets, the seasonal tints, the option mapping, and a headless session with the fronts, the snow, the sky view and the rest time-lapse, and one with everything off.
+- libregnum's =tests/test-sky-weather.c= and =tests/test-weather-render.c= cover the upstream parts.
+- =tests/window/m14-sky.lua= photographs the day sun, the night moons and stars, the clouds, a storm with lightning on the horizon, footprints in the snow and the weather map.

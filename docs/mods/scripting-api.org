@@ -317,6 +317,13 @@ The session's =LfLighting= as of its last update: the ambient colour, the sun or
 | =light_radius(i)= | zero-based index | number | reach in metres |
 | =enabled()= | none | boolean | the debug switch (=lf_lighting_get_enabled()=) |
 | =set_enabled(on)= | truthy value | the value set | =false= draws the world unlit (as M3); the rules keep running |
+| =shadow_passes()= | none | integer | M14: the shadow passes planned for the last frame (0 with =video.shadows= off or without a context) ([[file:../world/shadows.org][world/shadows.org]]) |
+| =shadow_ready()= | none | boolean | M14: every pass of the last frame was rendered (or reused), so the shadows are drawn |
+| =shadow_cascades()= | none | integer | M14: the sun's (or moon's) cascades planned |
+| =shadow_lights()= | none | integer | M14: point lights with a shadow cube (the torch, spells, key lights) |
+| =air()= | none | boolean | M14: the volumetric air is on in this space |
+| =cluster_slots()= | none | integer | M14: lights per light grid cell (16 classic, 32 with =video.clustered-lights=) |
+| =window_lights()= | none | integer | M14: daylight window lights of the interior (=video.interior-lighting= =daylight=) |
 
 ** lf.magic (=src/scripting/lf-script-api-magic.c=, M5 U5.0; casting functions U5.3; choices and items integration)
 
@@ -531,6 +538,20 @@ The session's road network (built, or read from the cache, on first use).
 ** lf.weather (=src/scripting/lf-script-api-weather.c=, M8 travel lane)
 
 The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(climate, nick)=, =climate()=, =raining()=, =storming()=, =snowing()=, =overcast()=, =sky_index()=, =fog_density()=, =sunlight()=.  See [[file:../world/weather.org][world/weather.org]].
+
+M14 (U14.2, [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]):
+
+| Function | Returns |
+|----------+---------|
+| =fronts_at(x, y)= | the fronts' weather nick at map pixel (x, y) (woodlands, the current season) |
+| =set_front(x, y, moisture, storm)= | nothing; forces the field cell over map pixel (x, y) (0 .. 1 each; a pixel off the map raises) |
+| =wind()= | today's wind speed, metres per second |
+| =snow_level()=, =set_snow_level(level)= | the lying snow, 0 .. 1 |
+| =tracks()= | footprints kept in the snow |
+| =sky_sightings()= | windowed: distant showers and storms in view |
+| =sky_strike()= | windowed: a strike in the nearest distant storm; false without one |
+| =sky_stars()= | windowed: stars above the horizon now (0 by day) |
+| =sky_moon(masser)= | Masser's (true) or Secunda's (false) phase, 0 new .. 0.5 full |
 
 ** lf.automap (=src/scripting/lf-script-api-automap.c=, M8 automap lane, written by the M6 contract)
 
@@ -860,6 +881,33 @@ Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions 
 | =sense_marks()=, =sense_left()=, =sense_cooldown()= | ="kind x y z;..."= nearest first; seconds shown; seconds to wait |
 | =echo(load_id)=, =echoes()=, =echo_text()= | an echo mark on an object (boolean); the marks shown; the echo's message or =nil= |
 
+** lf.estate, lf.business, lf.invest (=src/scripting/lf-script-api-estate.c=, M13 U13.5; [[file:../economy/estate.org][economy/estate.org]])
+
+Real estate, businesses and investments.  Records come back as text, one per line, fields separated by tabs; id lists comma-separated (="1,2"=).  Refusals (gold, the options off, unknown ids) raise.
+
+| Function | Returns |
+|----------+---------|
+| =lf.estate.listings()= | the town's listings: ="key\ttype\tquality\tname\tsale\|rent\tprice"= |
+| =lf.estate.buy(key)=, =lf.estate.rent(key)= | the new property's id |
+| =lf.estate.sell(id)=, =end_rent(id)=, =home(id)=, =let(id)=, =evict(id)=, =repair(id)=, =pay_owed(id)= | =true= |
+| =lf.estate.properties()=, =property(id)= | the ids; ="name\ttown\tstate\tcondition\tvalue\trent\ttenant\towed\tbusiness"= |
+| =lf.estate.sale_price(id)=, =here()= | what selling pays; the property the player stands in (0: none) |
+| =lf.estate.index([region])=, =conditions([region])= | the market index this month (per mille); the conditions (="war,plague"=, ="": none); the player's region by default |
+| =lf.estate.set_conditions(region, names)= | =true=: this month's conditions of the region (nicks =war=, =plague=, =famine=, =witch-hunts=, =crime-wave=, =prosperity=, comma-separated; an unknown one raises) |
+| =lf.estate.furnish(kind)=, =furniture([property])=, =remove_furniture(id)=, =storage([id])= | a piece placed before the player (its id); ="id\tkind\tx,y,z\tyaw\titems"= lines; =true=; =true= when a chest opened |
+| =lf.estate.week()=, =drawn()= | the last week run (classic day / 7); the pieces drawn in the interior the player stands in |
+| =lf.business.open(property, kind [, name])=, =close(id)= | the business's id (kinds: =shop=, =tavern=, =smithy=, =caravan=, =alchemist=, =bank-branch=); =true= |
+| =lf.business.list()=, =info(id)= | the ids; ="name\tkind\tprice level\tstock\ttill\treputation\tstaff\tweeks\tlast profit\tevents"= |
+| =lf.business.candidates(id)=, =staff(id)= | ="name\trole\tskill\twage"= lines; the same with the hire's id first |
+| =lf.business.hire(id, index)=, =fire(id, staff)= | the hire's id; =true= |
+| =lf.business.price(id, percent)=, =restock_target(id, units)= | =true= |
+| =lf.business.restock(id, units [, source])=, =collect(id)=, =sources()= | units stocked (=wholesale= by default); gold collected; the source names |
+| =lf.business.simulate(id)= | the coming week: ="customers,sales,revenue,profit,events"= |
+| =lf.invest.offers()=, =invest(index, amount)= | ="index\tkind\tname\trate\trisk\tminimum\tunit price"= lines; the investment's id |
+| =lf.invest.withdraw(id)=, =holdings()=, =holding(id)= | the gold paid out; the ids; ="kind\tname\tprincipal\tvalue\tearned\tmatures"= |
+| =lf.invest.share_price([region])= | the trade company's share price this week |
+| =lf.invest.ledger([account])=, =total(account)= | ="day\taccount\twhat\tamount"= lines, newest first, at most 50 (accounts =estate=, =business=, =invest=); an account's total |
+
 ** lf.models (=src/scripting/lf-script-api-models.c=, M9 U9.3; [[file:models.org][models.org]])
 
 Replacement and added glTF models.  Paths are file names as the script sees them (relative to the working directory).  Model files in a mod's =data/models/= need no script; these functions register files from elsewhere and place added models.
@@ -1076,6 +1124,333 @@ Combat feel: the respawn, arrows, hits and hands, the wallet, the healing supply
 | =give_supply(kind, count)= | ="bandage"= or ="repair-kit"=, a number | =true= when the stack reached the inventory | raises for another kind |
 | =ready_spell(spell)= | a spellbook name or ="#N"= | =true= when it is the ready spell (not cast; the attack key casts it) | raises for an unknown spell; =false= without the spell points |
 | =give_weapon(template)= | a FALL.EXE weapon template (113 dagger .. 131 arrow) | the new weapon's uid | into the inventory; raises for another template |
+** lf.revenants (=src/scripting/lf-script-api-revenants.c=, M12 U12.3; [[file:../entity/revenants.org][entity/revenants.org]])
+
+The feud ledger.  Revenants are named by their ledger id (a number), foes by load id (as =lf.entity=); an unknown id raises.  Nicks: deeds =slew=, =fled=; states =biding=, =out=, =yielded=, =ended=; fates (=LfRevenantEnd=) =none=, =slain=, =spared=, =lair-cleared=, =died=, =forgotten=; mercy =ally=, =nemesis=.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()= | none | =foes.revenants= | |
+| =count([living])= | truthy for living feuds only | records of the ledger | |
+| =ids()= | none | ids, comma separated (="3,1"=): the living first, strongest first, then the ended, newest first | =lf_revenants_list()= |
+| =of(id)= | load id | the revenant the foe stands as, =nil= | |
+| =badge(id)= | load id | the target frame's badge (="Revenant II: Elite Orc"=; a special foe's own, =nil= for a plain foe) | =lf_revenants_describe()= |
+| =get(id, field)= | revenant id, =name=, =given=, =kind=, =grade=, =level=, =rank=, =state=, =deed=, =fate=, =kills=, =escapes=, =returns=, =due=, =lair=, =trophy= or =load-id= | the field (=due=: game seconds until due, 0 when due; =lair=, =trophy=, =load-id=: =nil= when unset) | raises for an unknown field |
+| =record(id [, deed])= | load id, =slew= (default) or =fled= | the revenant's id | =lf_revenants_record()=: =revenant-created=; raises for the watch, a summon or a foe under =foes.min-level= |
+| =stand(id [, distance])= | revenant id, metres ahead of the player (4) | the load id of its foe | =lf_revenants_stand()=: =revenant-returned=; raises when it stands already |
+| =release(id)= | a standing revenant's id | =true=: its foe leaves the world and it bides | =lf_revenants_release()=; raises when it does not stand |
+| =flee(id)= | load id | =true= when the foe began to run | =lf_revenants_flee()= |
+| =band(id)= | revenant id | its followers alive in the active space | |
+| =taunt(id)= | revenant id | what it says as it returns | =lf_revenant_make_taunt()= |
+| =kill(id)= | a kneeling revenant's id | the trophy's name | =lf_revenants_kill()=: =revenant-ended=; raises unless it kneels here |
+| =spare(id)= | a kneeling revenant's id | =ally= or =nemesis= | =lf_revenants_spare()=; raises unless it kneels here |
+| =claim_lair(id, map_x, map_y, name)= | revenant id, a dungeon's map pixel and name | =true= | =lf_revenants_claim_lair()=: pinned on the travel map |
+** lf.watch (=src/scripting/lf-script-api-watch.c=, M12 U12.4; [[file:../crime/town-watch.org][crime/town-watch.org]])
+
+The town watch fighting monsters in town (=ai.town-watch=, off by default: =lf.config_set("ai.town-watch", true)=).  Load ids are the strings =lf.entity.*= returns.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()= | boolean | =ai.town-watch= is on |
+| =defenders()= | int | the living defenders of the active space |
+| =fallen()= | int | the town's fallen guards whose places have not returned yet |
+| =available()= | int | the guards the town can still send (the roster of 6 less the fallen and the defenders out) |
+| =helped()= | int | the monsters the player helped kill in town this session |
+| =calls()= | int | the calls answered this session |
+| =is_threat(load_id)= | boolean | a living hostile monster the watch answers (the player outside in a town); an unknown id is an error |
+| =call([load_id])= | int | sends guards at once (no countdown) at the monster, or at the threat nearest to the player; an error when the watch is off, outside a town or without a threat; 0 when no guard is free |
+| =dismiss()= | =true= | the defenders walk away |
+
+** lf.delves (=src/scripting/lf-script-api-delves.c=, M12 U12.5; [[file:../delves/delves.org][delves/delves.org]])
+
+Delves: the week, the board, layouts, a run, progress, the companion and the delve window.  Sites cross as ="region,location,bountiful,name;..."= (bountiful 1 or 0), a layout as ="name x z start;..."=, affixes as comma separated nicks, load ids as decimal strings.  Refusals of =start=, =leave=, =spend_talent= and the region functions raise with the engine's message.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()=, =board_available()= | none | =delves.enabled=; whether the board stands here | |
+| =week()=, =week_affixes()=, =affixes(tier)= | a tier | the delve week; its two affixes; the affixes at a tier | =lf_delve_affixes_for_tier()= |
+| =sites()=, =region_sites(region)= | a region | the board (nearest first, the bountiful one among them); every delve of a region | |
+| =layout(region, location)= | two numbers | the delve layout this week | =lf_delves_build_layout()= |
+| =start(region, location, tier [, party])= | numbers | =true= | =lf_delves_start()= (=delve-started= runs) |
+| =leave()= | none | =true= | out to the dungeon's entrance; an unfinished run gives nothing |
+| =in_run()=, =tier()=, =run_affixes()=, =bountiful()=, =party()= | none | the run's state | =tier()= 0 without a run |
+| =foes()=, =reachable()=, =objective()=, =kills()=, =keeper()=, =complete()= | none | the foes counted at the start, those the walk grid joins to the entrance, the kills that bring the keeper, the kills, the keeper's load id (=nil= before), whether the keeper fell | |
+| =rewards()= | none | the last completion's reward line, =nil= before any | |
+| =best_tier()=, =set_best_tier(tier)=, =completions([tier])= | a tier | the highest tier completed; =true= (the tiers above it open: scripts, tests, mods granting progress); runs completed (at a tier, or all) | |
+| =keys()=, =add_keys(n)= | a number | keys held; keys held after adding (negative takes, 0 .. 5) | |
+| =journey_xp()=, =journey_level()=, =add_journey_xp(xp)= | a number | the journey; levels gained (their rewards given) | |
+| =role()=, =set_role(nick)= | ="healer"=, ="tank"=, ="damage"= | the companion's role; =true= | |
+| =companion()=, =companion_level()=, =companion_xp()=, =add_companion_xp(xp)=, =companion_downed()= | a number | the companion's load id (=nil= outside a delve), level, experience; levels gained; whether it is down | |
+| =talent(id)=, =talent_points()=, =spend_talent(id)=, =reset_talents()= | a talent id | its rank; free points; =true=; =true= | ids in [[file:../delves/delves.org][delves/delves.org]] |
+| =open_board()=, =board_line(row)=, =board_tier(tier)=, =board_enter()= | numbers | the delve window opened; a line of it (=nil= closed); the tier chosen; whether Enter started a run | windowed games only |
+
+** lf.professions (=src/scripting/lf-script-api-professions.c=, M13 U13.1; [[file:../professions/professions.org][professions/professions.org]])
+
+The session's professions.  Refusals raise their sentence (=LF_ERROR_NOT_ALLOWED=, unknown ids =LF_ERROR_NOT_FOUND=); lists come back comma separated; tiers and grades are nicks.  =open=, =select= and =line= need the windowed game.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =professions.enabled= |
+| =all()=, =list()= | every profession of the table, the professions learned |
+| =learn(id)=, =unlearn(id)=, =knows(id)= | =true= (raises when refused), whether it was known, whether it is |
+| =skill(id)=, =max_skill(id)=, =set_skill(id, n)= | the skill and the rank's cap (0 not learned); sets the skill (clamped to the cap; new starter recipes come) |
+| =rank(id)=, =train_cost(id)=, =train(id[, free])= | the rank's name (=nil= not learned), the next rank's gold (=nil= not yet), trains it (the player pays unless =free=) |
+| =specialise(id, spec)=, =specialisation(id)= | chooses the specialisation (at its rank, once), the chosen one or =nil= |
+| =recipes([profession])=, =learn_recipe(id[, free])=, =knows_recipe(id)= | the known recipes by skill, learns one (the trainer's gold unless =free=), whether known |
+| =can_craft(id)= | =true=, or the reason it cannot be crafted here and now |
+| =craft(id[, grade])= | crafts at once with that grade (default =good=): the product's tier |
+| =masterwork()=, =masterwork_chance(id[, grade])= | whether the last craft was a masterwork; the odds per mille |
+| =begin(id)=, =strike()=, =act()=, =crafting()=, =result()= | starts the station's timing act; strikes it (the grade, ="none"= without one); ="position,start,width,perfect"= of the act (=nil= without); the running recipe; the last craft's sentence |
+| =gather(node)=, =last_gather()= | gathers once from a kind of node: the units; ="material tier count"= lines of the last gather |
+| =nodes()=, =node(i)=, =gather_node(i)=, =add_node(id, x, y, z)=, =aimed_node()= | the nodes placed in the space; ="id x y z ready respawn"= (=nil= past the end); gathers a placed node; places one (its index); the ready node under the player's aim (=nil= none) |
+| =skin(mobile)= | skins a body of that foe: the units |
+| =add_station(id, x, y, z)=, =station(id)= | places a station in the space; whether a station can be used here |
+| =bag(material[, tier])=, =bag_add(material, n[, tier])=, =bag_list()=, =bag_weight()= | units held (every tier without one); adds (or takes) units: the stack's count; ="material:tier:count"= stacks; the kilograms counted against encumbrance |
+| =eat(material)=, =bait([material])= | eats one unit of food; the bait (set when given, =""= for none) |
+| =open(window[, profession])=, =select(window, row)=, =line(window, row)= | opens =professions=, =recipes= or =materials-bag=; clicks a row; a row's text (details from 100) |
+
+** lf.fish (=src/scripting/lf-script-api-fish.c=, M13 U13.1; [[file:../professions/fishing.org][professions/fishing.org]])
+
+The session's fishing, for scripts and macro loops (=while not lf.cancelled() do lf.fish.cast() lf.wait(1) end=).
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =fishing.enabled= |
+| =cast()= | =true= when the line went out, =false= while one is out; raises when fishing cannot start (off, not learned, no water) |
+| =state()= | =idle=, =casting=, =waiting=, =bite=, =caught= or =escaped= |
+| =reel()= | the bite's grade (=miss=, =good=, =perfect=); ="none"= without a bite (the line comes in empty) |
+| =cancel()=, =repeat([on])=, =press()= | pulls the line in and stops the repeat; whether casts repeat (switching it); a press of the fish key: the state after it |
+| =water()=, =set_water([nick])= | =none=, =river=, =coast= or =dungeon= in reach; overrides the detection (=nil=: detect again) |
+| =catches()=, =last()= | catches landed this session; ="material tier grade"= of the last (=nil= before one) |
+| =status()=, =time_left()=, =act()= | the HUD's line; seconds until the state moves on; ="position,start,width,perfect"= of the bite's act (=nil= without) |
+
+** lf.worldquests (=src/scripting/lf-script-api-worldquests.c=, M13 U13.2; [[file:../quests/world-quests.org][quests/world-quests.org]])
+
+The world quest boards.  Quests are named by uid as a decimal string (uids do not fit script numbers); an unknown uid raises.  Regions are region indices.  Lists come comma separated.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()= | boolean | =worldquests.enabled= |
+| =regions()= | ="0,17"= | the regions with a board |
+| =board(region)= | ="uid,uid"= | the region's quests by slot, its board rolled now when it has none |
+| =active()= | ="uid,uid"= | the quests taken up and not done |
+| =update()= | integer | the quests replaced by running the clocks to now |
+| =info(uid, field)= | the field | =title=, =kind=, =state=, =template=, =region=, =region-name=, =location= (=nil= in the wild), =time-left= (game seconds), =progress=, =total=, =objective= (in words), =rewards= (in words), =map= (="x,y"=); another field raises |
+| =target(uid)= | ="x,y,z"= or =nil= | the objective's target in the active space (engine position) |
+| =start(uid)= | =true= | takes an offer up (raises when it is not on offer or the boards are off) |
+| =complete(uid)= | =true= | finishes a quest under way now, with its rewards |
+| =emissary(region)=, =emissary_paid(region)= | integer, boolean | the emissary's count today, its bonus paid |
+| =completed()= | integer | world quests done since the new game |
+| =mounts()= | ="a,b"= | the rare mounts earned |
+| =add_templates(yaml)= | integer | adds a templates document under the calling mod (raises on a bad one or an id loaded already); removed when the mod unloads |
+| =remove_templates()= | integer | the calling mod's templates removed |
+| =templates()= | ="id,id"= | the loaded templates |
+| =open()=, =window_line(row)=, =window_click(button)= | boolean, text, boolean | the board window (needs the game window): opens it, a row's text, clicks =Take=, =Map=, =Up=, =Down=, =Close= |
+
+** lf.hunts (=src/scripting/lf-script-api-hunts.c=, M13 U13.3; [[file:../entity/hunts.org][entity/hunts.org]])
+
+Hunts.  Offers are named by their index on the board of the player's location; difficulties are =LfHuntDifficulty= nicks (=normal=, =hard=, =nightmare=; absent: =normal=); positions are Daggerfall world coordinates unless a name says engine.  Refusals raise their sentence (=LF_ERROR_NOT_ALLOWED=, =LF_ERROR_NOT_FOUND=).  =open_board=, =board_line= and =tracker_line= need the windowed game.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()= | none | =hunts.enabled= | |
+| =available()= | none | a hunt board may be read here | =lf_hunts_board_available()= |
+| =board()= | none | the offers of the board here | =lf_hunts_list_board()= |
+| =offer(index, field [, difficulty])= | an offer, =name=, =kind=, =mobile-id=, =level=, =rank=, =affixes=, =difficulty=, =revenant=, =seed= or =humanoid= | the field of the offer read at the difficulty | raises for an unknown field or offer |
+| =accept(index [, difficulty])= | an offer | the prey's name | =lf_hunts_accept()=: =hunt-started= |
+| =active()= | none | a hunt is under way | |
+| =get(field)= | the fields of =offer=, or =id=, =signs=, =needed=, =revealed=, =radius= (metres), =stash=, =torments=, =next-torment= (game seconds until, -1 none), =hobble=, =unnerve= (seconds left), =ambush-attempts=, =load-id= (=nil= not standing) | the field of the hunt under way | raises without a hunt |
+| =mark(axis [, engine])= | =x= or =z= (with =engine= truthy also =y=) | the next sign's position, else the lair's; the engine position only outside (=nil= elsewhere) | |
+| =find(world_x, world_z)= | a world position | =true= when the next sign lay there | =lf_hunts_find_signs()= |
+| =sign(index)= | a found sign | its kind nick (=tracks=, =blood=, =remains=, =rumour=), =nil= not found | |
+| =rumour()= | none | =true= | =lf_hunts_ask_rumour()=: once a game day |
+| =torment()= | none | the torment's nick (=minions=, =hobble=, =unnerve=, =theft=) | =lf_hunts_torment()=: the schedule's next one now |
+| =ambush()= | none | the load id of the prey that struck | =lf_hunts_ambush()= |
+| =stand([distance])= | metres east of the player (5) | the load id of its foe | =lf_hunts_stand_prey()= |
+| =abandon()= | none | =true= | =lf_hunts_abandon()=: =hunt-ended= |
+| =tracker()= | none | the tracker's lines, one per line (="" no hunt) | =lf_hunts_describe()= |
+| =currency([marks])= | marks to set | the hunt marks | |
+| =completed(difficulty)= | a difficulty | prey slain at it | |
+| =vendor([index])= | a ware | the wares' count, or ="label:cost"= | |
+| =buy(index)= | a ware | the bought piece's uid, =true= for the lure | =lf_hunts_vendor_buy()= |
+| =open_board([anywhere [, difficulty [, vendor]]])= | truthy skips the place check | =true= when the board is open | =lf_ui_hunts_open_board()= |
+| =board_line(row)= | a row (0 .. 5) | the open board's row, =nil= empty | |
+| =tracker_line(row)= | a line (0 .. 3) | the HUD tracker's line, =nil= hidden | |
+
+** lf.gates (=src/scripting/lf-script-api-gates.c=, M13 U13.4; [[file:../events/gates.org][events/gates.org]])
+
+Oblivion gates.  One gate is open at a time; functions about it return =nil= (or 0) when none is.  Positions are engine space: the portal's only in the street with its town loaded, the sigil's only in its plane.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()= | none | =gates.enabled= | |
+| =id()= | none | the open gate's number, 0 none | |
+| =town()= | none | its town, =nil= none | |
+| =map_x()=, =map_y()= | none | its town's map pixel, =nil= none | for =lf.world.teleport()= |
+| =open([region, location])= | none, or a region and a town's location index | the new gate's number | =lf_gates_open_near_player()= / =lf_gates_open_at()=; raises while a gate is open, for an unknown location or for one argument |
+| =close()= | none | =true= when a gate closed (=reason= =script=) | a player in its plane is put back in the street |
+| =enter()= | none | =true= | =lf_gates_enter()=; raises without a gate or outside the street |
+| =leave()= | none | =true= | back out through the gate; raises outside a plane |
+| =in_plane()= | none | =true= in an Oblivion plane | |
+| =take_sigil()= | none | =true= | the reward, the gate closed; raises outside a plane |
+| =raid()= | none | Daedra that came out near the player (0 out of sight or no gate) | the timer does this every =gates.raid-hours= |
+| =raiders()= | none | raiders alive in the active space | |
+| =warden()= | none | the keep warden's load id, =nil= before it stood | |
+| =x()=, =y()=, =z()= | none | the portal's foot | =nil= unless in the street with the town loaded |
+| =sigil_x()=, =sigil_y()=, =sigil_z()= | none | the sigil stone's centre | =nil= outside its plane |
+| =approach_x()=, =approach_y()=, =approach_z()= | none | open floor before the stone (feet): a keep marker on its floor in sight of it, else a point round it | =nil= outside its plane |
+| =next_opening()= | none | game seconds of the next scheduled opening, =nil= none within 64 windows | |
+| =closed()= | none | gates the character closed with their sigils | |
+| =raids()=, =slain()= | none | the open gate's raids and the Daedra of its plane killed | |
+| =announcement()= | none | the herald's last text | |
+
+** lf.bosses (=src/scripting/lf-script-api-bosses.c=, M13 U13.4; [[file:../events/world-bosses.org][events/world-bosses.org]])
+
+Offline world bosses.  Most functions take an optional region (the player's region when left out) and return =nil= for a region the player has not been to.  Load ids are strings, as for =lf.entity=.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()= | none | =world-bosses.enabled= | |
+| =region()= | none | the player's region, -1 none | |
+| =state([region])= | region | =waiting=, =stirring= or =standing= | |
+| =name([region])=, =near([region])= | region | its name, the town its site is near | |
+| =mobile([region])=, =phase([region])=, =defeats([region])= | region | its kind (-1 waiting), its phase (1 .. 3), the region's kills | |
+| =site_x([region])=, =site_y([region])= | region | its site's map pixel | |
+| =next_spawn([region])= | region | game seconds it stirs at | |
+| =signature([region])=, =tagged_by([region])= | region | its signature legendary's id; the party that tagged it (=nil= untagged) | |
+| =load_id([region])= | region | its entity's load id while it stands | |
+| =stir([region])= | region | its name | =lf_world_bosses_stir()=; raises while it stands |
+| =spawn([distance])= | metres in front of the player (8) | its load id | =lf_world_bosses_spawn_near_player()=; raises while it stands |
+| =find(id)= | load id | the region of the standing boss with that id, -1 | |
+| =tag(region, party)= | region, a party name | =true= when the party tagged it now | the first tag wins |
+
+** lf.survival (=src/scripting/lf-script-api-survival.c=, M13 U13.7; [[file:../survival/survival.org][survival/survival.org]])
+
+The session's survival (=LfSurvival=).  Needs are =hunger=, =thirst=, =sleep=, =wetness=, =temperature=; provisions are the ids of =data/tables/survival.yaml= (=rations=, =water=, =waterskin=, =bedroll=, =tent=, =firewood=, =tinder=, ...); rest kinds =none=, =bed=, =camp=, =fire=, =rough=.  A refusal (survival off, nothing to eat, not in the wilderness, gold) raises with the player's message; an unknown need, provision or menu raises.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled([on])= | boolean | =survival.enabled=, switched when given |
+| =get(need)=, =set(need, value)= | number; the stage nick after | a need's value (the temperature: the last felt one); =set= tells the stage change like the game |
+| =stage(need)=, =level(need)= | string; integer | the stage nick (="hungry"=, ="chilly"=), its number (the temperature -3 .. 3) |
+| =status()= | string | ="hunger sated 12, thirst ..., temperature comfortable 4"= |
+| =temperature()=, =natural()=, =warmth()= | number | the felt and the natural temperature where the player stands, the warmth of what is worn |
+| =advance(minutes[, rest])= | string | runs the needs here for =minutes= (as =rest= sleeps), the status after |
+| =penalty(attribute)= | integer | what survival takes from an attribute now (="strength"=) |
+| =count(id)=, =add(id[, n])= | integer | the pack's count; =add= (negative takes) the new count |
+| =provisions()= | string | ="rations:3,hard-bread:0,..."= |
+| =starting_pack()= | boolean | the table's starting pack added |
+| =eat(id)=, =drink()=, =use()= | boolean | a portion from the pack; water here or a waterskin; the survival key |
+| =eat_bag_food(material)= | boolean | a professions bag food's worth (U13.1's meals); =false= for a material that is no food |
+| =water()= | boolean | at a water source (in water, by a well or fountain) |
+| =camp([hours])=, =rest_kind()= | boolean; string | make camp (8 hours by default); how the running rest sleeps |
+| =campfire()=, =add_fire(x, y, z[, hours])= | boolean; integer | light one a pace ahead; one at a point (its index) |
+| =fires()=, =fire(i)=, =heat(x, y, z)= | integer; ="x y z hours"= or =nil=; number | the burning campfires, one of them, the fires' warmth at a point |
+| =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)= | string; ="Name (price);..."= or =nil=; boolean | the tavern menu here or of a place, its rows, buying one ([[file:../survival/taverns.org][survival/taverns.org]]) |
+
+** lf.law (=src/scripting/lf-script-api-law.c=, M13 U13.8; [[file:../crime/law.org][crime/law.org]])
+
+The session's law (=LfLaw=).  Regions default to the player's; item ids are uids of items the player carries.  What the law refuses (no gold, the wrong place, nothing to atone for) returns =false= and posts the reason as a message; bad arguments raise.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()= | boolean | =law.enabled= |
+| =bounty([region])=, =bounty_crime([region])= | integer; crime nick | the gold owed; the bounty's worst crime (=none=) |
+| =add_bounty(gold [, crime [, region]])= | integer | the new bounty (crime =criminal-conspiracy= by default); gold 0 or less raises |
+| =clear_bounty([region])= | =true= | |
+| =known([region])= | boolean | the watch knows the player |
+| =fine([region])= | integer | what a challenge would ask |
+| =challenge()= | boolean | a guard stops the player now |
+| =challenged()= | integer | the waiting challenge's region, -1 |
+| =answer(answer)= | boolean | =pay=, =surrender=, =resist=; another word raises |
+| =banished([region])= | number | days left, -1 for ever, 0 none |
+| =banish(days [, region])= | =true= | 0 days: for ever; negative raises |
+| =pardon([region])= | boolean | lifts a banishment (=false= when there is none) |
+| =pardon_price([region])=, =buy_pardon([region])= | integer; boolean | in a temple or palace |
+| =penance(kind [, region])=, =penance_price([region])= | boolean; integer | =gold= or =deed=, in a temple |
+| =serve([plea])= | =service= or a punishment nick | judges the pursued crime (=lf_court_sentence()=) and serves it, prison as community service when offered |
+| =service()= | ="region,hours,days"= or =nil= | the running community service |
+| =probation(faction)=, =probations()= | number; factions, comma separated | days left |
+| =breach(faction)= | boolean | a breach of the guild's rules |
+| =stolen(uid)=, =mark_stolen(uid)=, =stolen_count()= | boolean; boolean; integer | |
+| =fence_price(uid)=, =fence(uid)= | integer; integer | the gold paid, -1 when refused |
+| =confiscate()= | integer | the stacks the court takes |
+| =venue()= | =none=, =temple=, =palace=, =fence= | where the player stands |
+| =lines()= | string | the law page's lines, ="\n"= joined |
+| =open()= | boolean | the law page (windowed game; raises headless) |
+
+** lf.activities (=src/scripting/lf-script-api-activities.c=, M13 U13.9; [[file:../activities/00_index.org][activities/]])
+
+Things to do.  Everything needs a session (headless too); what the game refuses (an option off, no tavern, a stake the purse cannot cover, a searched object) returns =false=, =-1= or =nil= without a message, bad arguments raise.  Kinds, outcomes and sides are the enums' nicks.
+
+| Function | Returns |
+|----------+---------|
+| =enabled(name)= | an activity's option (=bounty-boards=, =searchables=, =world-items=, =ambient-text=, =gravestones=, =family-line=, =tavern-games=, =arena=; an unknown name raises) |
+| =day()= | today's classic day |
+| =postings()= | the notices of the town's boards: ="slot\|kind\|target\|count\|gold"= lines joined by ="\n"= (empty outside towns) |
+| =take(slot)= | =true= when taken |
+| =bounties()= | the bounties carried: ="index\|kind\|target\|count\|gold\|progress\|state"= lines |
+| =claim(index)=, =abandon(index)= | the gold paid (=-1= refused); =true= |
+| =search(kind, key)= | searches an object of a kind (=chest=, =remains=, ...) by its key: the gold found, 0 for nothing or an item, =-1= when searched today |
+| =search_here()= | searches what the player looks at: =true= when searched |
+| =searched(key)= | searched today? |
+| =epitaph(key)= | a gravestone's words, ="\n"= separated |
+| =ambient()= | an ambient line for the place now (with =activities.ambient-text=), =nil= without one |
+| =place_item(group, index, x, y, z)=, =items()=, =pick_up(id)= | the new world item's id (0 none); the items lying here as ="id\|name\|x\|y\|z"= lines; =true= when picked up |
+| =deal(wager)=, =hit()=, =stand()= | Twenty-One: =true= when done |
+| =hand([patron])=, =total([patron])=, =outcome()= | the hand's card names (="\n"=), its total, the last outcome (=none=, =win=, =natural=, =push=, =lose=) |
+| =board_start(wager)=, =board_move(from, to [, take])=, =board_forfeit()= | the mill board: =true= when done (=from= -1 places; the patron answers at once) |
+| =board_point(i)=, =board_turn()=, =board_winner()= | =none=, =player= or =patron= |
+| =arena_rank()=, =arena_opponent()= | the player's rank (ranks + 1 unranked); the next champion's name or =nil= |
+| =arena_challenge()=, =arena_forfeit()= | the champion's load id (a string, as =lf.entity= takes it; =nil= refused); =true= |
+| =family()= | the family tree, one member a line |
+| =retire()= | the heir's name, =nil= when refused (family line off) |
+| =open(kind)= | asks the game window for an activity window (=bounty-board=, =card-game=, =board-game=, =arena=, =family-line=; another kind raises) |
+
+** lf.morrowind (=src/scripting/lf-script-api-morrowind.c=, M14 U14.4; [[file:../look/morrowind-layer.org][look/morrowind-layer.org]])
+
+What the Morrowind layer shows in the game window (headless runs raise =LF_ERROR_UNSUPPORTED=).  =arms= is truthy for the first-person arms, else the third-person body; while the layer is off or unavailable the functions return =false=, =0= or =nil=.
+
+| Function | Arguments | Returns |
+|----------+-----------+---------|
+| =active([arms])= | boolean | the body (or the arms) exists |
+| =error()= | none | why the layer stays classic (no install, no skeletons), =nil= when it runs or was never asked for |
+| =parts([arms])= | boolean | skinned meshes built |
+| =group([arms])= | boolean | the KF group playing (="walkforward1h"=, ="weapononehand"=) |
+| =motion([arms])= | boolean | the =LfMwMotion= nick (=idle=, =walk=, =attack=, =hang=, =hold-map=, ...) |
+| =stance([arms])= | boolean | the =LfMwStance= nick of the weapon (=one-hand=, =two-close=, =hand-to-hand=, ...) |
+| =drawn([arms])= | boolean | the weapon is in the hand (else sheathed) |
+| =slot(arms, slot)= | boolean, =LfMwPartSlot= nick (=cuirass=, =right-foot=, =head=, ...) | the BODY id dressing the slot, =nil= when bare |
+| =kind(arms, slot)= | the same | =skin=, =clothing= or =armor=, =nil= when bare |
+| =effect([arms])= | boolean | seconds the spell effect still shows |
+| =npc_bodies()= | none | townspeople drawn as bodies now |
+
+** lf.fx (=src/scripting/lf-script-api-fx.c=, M14 U14.5; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]], [[file:../combat/blood-decals.org][combat/blood-decals.org]])
+
+The first-person effects and the props to show them.  =hands=, =condition=, =spray= and =decals= read what the windowed game presents (headless they answer ="none"=, =-1= and =0=).
+
+| Function | Returns |
+|----------+---------|
+| =school()= | the school the readied weapon's enchantment glows in (="destruction"= .. ="mysticism"=, =LfSkill= nicks), ="none"= |
+| =enchant_weapon(type, param)= | =true= after giving the readied weapon this one classic enchantment (an =LfEnchantmentType= number and its parameter; its other enchantments go: a prop for showing the glows), =false= with bare hands; a type outside 0 .. 26 raises |
+| =give_shield(shape[, material])= | the uid of a new ="buckler"=, ="round"=, ="kite"= or ="tower"= shield (material: an armour material number, default =0x201= steel) in the inventory; equip it with =lf.items.equip(uid)=; other shapes raise |
+| =give_light(kind)= | the uid of a new ="torch"=, ="lantern"= or ="candle"= in the inventory |
+| =hands()= | what the off hand shows: ="shield:<shape>"=, ="light:<kind>"= or ="none"= |
+| =condition()= | the weapon widget's weapon condition 0 .. 1, -1 for none |
+| =spray()= | the decals a spray from a metre ahead of the eye along the look added (0 without the game's decals) |
+| =decals()=, =clear_decals()= | the decals lying in the space; =true= after removing them |
+
+** lf.a11y (=src/scripting/lf-script-api-a11y.c=, M14 U14.8; [[file:../look/accessibility.org][look/accessibility.org]])
+
+What the accessibility and retro options give.  The options are =a11y.*=, =video.palettize=, =video.dither= and =video.aspect-correct= keys of =lf.config_get= / =lf.config_set=; these read the effective values (a session is needed, headless too; =passes()= needs the windowed game).
+
+| Function | Returns |
+|----------+---------|
+| =flash()= | the global flash intensity, 0 .. 1 (=a11y.flash-intensity=, capped by =a11y.reduced-motion=) |
+| =motion(effect)= | the share of =head-bob=, =camera-shake= or =weapon-sway= shown (an unknown name raises) |
+| =recoil()= | the camera recoil in effect, a nick of =controls.camera-recoil= |
+| =view_frame(w, h)= | ="target_w,target_h,x,y,w,h,aspect"=: the 3D view's target and place in a w x h window (aspect 0: the target's own) |
+| =passes()= | the post passes the last 3D view drew, in order (="grade,palettize,colour-blind"=, =""= for none) |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
@@ -1192,15 +1567,18 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 
 The functions are listed in the file's header comment and in [[file:../magic/curses.org][magic/curses.org]], [[file:../magic/daedra.org][magic/daedra.org]], [[file:../magic/artifacts.org][magic/artifacts.org]]: =curse()=, =stage()=, =infect(curse)=, =make_cursed(curse [, clan])=, =cure()=, =clan()=, =set_clan(clan)=, =feed()=, =sated()=, =transformed()=, =shapechange([force])=, =check_rest()=, =check_travel()=, =give_artifact(name)=, =has_artifact(name)=, =daedra_count()=, =daedra(index)=, =summon(...)=, =answer(index, faction, accept)=, =set_daedra_reputation(faction, reputation)=.
 
-*** lf.nav (=src/scripting/lf-script-api-nav.c=, enemy AI lane)
+*** lf.nav (=src/scripting/lf-script-api-nav.c=, enemy AI lane; the navigator from M12)
+
+Every function except =fly_path= and =fly_reach= asks the space's navigator (=lf_navigator_ensure_for_world()=): the walk grid, or the navigation mesh with =ai.navigation: navmesh= (M12, [[file:../entity/navigation.org][entity/navigation.org]]).
 
 | Function | Returns |
 |----------+---------|
-| =path(x, y, z, x2, y2, z2[, max_search[, doors]])= | the walk-grid waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the samples the search may expand (default 40000, at most 10000000), =doors= true to cross action doors (the walker opens them) |
-| =samples()= | walkable samples of the current space's grid, 0 without one |
+| =path(x, y, z, x2, y2, z2[, max_search[, doors]])= | the navigator's waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the nodes the search may expand (grid samples, default 40000; mesh polygons, default 20000; at most 10000000), =doors= true to cross action doors (the walker opens them) |
+| =samples()= | walkable samples of the current space's grid (polygons of its mesh), 0 without one |
+| =kind()= | ="grid"= or ="navmesh"=, the navigator the space uses now, =nil= without one (M12) |
 | =project(x, y, z)= | "x,y,z" of the floor sample under a feet position (a metre sideways, 0.42 above, 3 below), =nil= without one (M7 acceptance) |
-| =region(x, y, z)= | the connected walkable region of that sample (=lf_nav_grid_get_region()=), 0 without one (M7 acceptance) |
-| =rebake()= | drops the space's grid and bakes it again with the action models where they stand now (=lf_nav_grid_forget_for_world()=); its sample count (M7 acceptance: the Crux walk after a lever) |
+| =region(x, y, z)= | the connected walkable region of that sample (=lf_navigator_get_region()=), 0 without one (M7 acceptance) |
+| =rebake()= | drops the space's navigators and bakes again with the action models where they stand now (=lf_navigator_forget_for_world()=); its node count (M7 acceptance: the Crux walk after a lever) |
 | =fly_path(x, y, z, x2, y2, z2[, max_search])= | a route "x,y,z,..." the player's capsule flies (levitating) between two feet positions through the space's collision (=lf_flight_path_find()=), =nil= without one; any space; =max_search= lattice points (default 400000, at most 10000000) ([[file:../physics/flight-path.org][physics/flight-path.org]]) |
 | =fly_reach(x, y, z, goals[, max_search])= | =goals= "x,y,z,x,y,z,..."; one ="1"= or ="0"= per goal a flight from the feet position reaches, in one flood (=lf_flight_path_reach()=) |
 
@@ -1283,6 +1661,36 @@ The group finder of the player's realm: what the server last said of the player'
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
+
+** lf.living (=src/scripting/lf-script-api-living.c=, M13 U13.6; [[file:../living/00_index.org][living/]])
+
+Day plans, parties on the roads and raids.  Functions that act return =true= (or an id) or the refusal as a string; party ids are integers.  Roles, activities, kinds and outcomes are the enums' nicks ([[file:../living/day-plans.org][living/day-plans.org]], [[file:../living/roads.org][living/roads.org]]).
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled([feature])= | boolean | ="schedules"=, ="travellers"=, ="caravans"=, ="raids"= (the =living.*= options); none: any of them; another name raises |
+| =activity(role, hour [, seed [, open, close]])= | activity nick | =lf_day_plan_get_activity()=; without hours a keeper works 8 .. 18; an unknown role raises |
+| =presence(activity, role, building_type)= | ="away"=, ="present"=, ="asleep"= | |
+| =street_share(hour)= | number | the share of walkers out, 0 .. 1 |
+| =patrons(hour, seed)= | integer | a tavern's extra patrons |
+| =towns()= | integer | the towns parties travel between |
+| =add_town(name, x, y [, type])= | =true= | a town (=LfLocationType= nick, default =town-city=); the first call replaces the map's towns; off the map raises |
+| =count([kind])=, =groups([kind])= | integer; ids, comma separated | the parties on the roads |
+| =group(id)= | ="kind,state,origin,destination,x,y,members,guards,gold,near"= or =nil= | =near= or =far= last |
+| =travelled(id)=, =length(id)= | number or =nil= | metres along the route, the route's metres |
+| =bodies(id)= | integer | bodies standing near the player (0 far) |
+| =body(id, i)= | ="x,y,z"= or =nil= | body =i= (0-based; the caravan's horse last) in engine coordinates |
+| =spawn(kind, from, to)= | id or why not | =lf_living_spawn()=; raiders are announced |
+| =remove(id)= | boolean | |
+| =advance(hours)= | =true= | the abstract simulation (0 .. a year) |
+| =update()= | integer | near and far now; the parties near |
+| =attack(id)= | =true= or why not | bandits beset the party (=caravan-attacked= may call it off) |
+| =trade(id [, goods])= | =true= or why not | a caravan's shop readied and =LfLiving::trade-requested= emitted: the windowed game opens the merchant's services, or with =goods= true the trade window buying the wagon's goods |
+| =raid([town])= | id or why not | raiders sent to the town, or one near the player |
+| =defend(id, strength)= | boolean | defenders added to a pending raid's town |
+| =outcome(id)= | ="pending"=, ="repelled"=, ="plundered"= or =nil= | |
+| =plundered(town)= | boolean | while the plunder lasts |
+| =next_raid()= | number | world second of the next scheduled raid, 0 before one is drawn |
 
 * Hook handlers
 

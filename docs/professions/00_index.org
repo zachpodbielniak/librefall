@@ -1,0 +1,12 @@
+#+title: Professions
+#+description: Professions, crafting, the materials bag, gather nodes and fishing (M13)
+#+authors: Zach Podbielniak
+#+categories: librefall professions index
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Pages
+
+- [[file:professions.org][professions.org]]: professions on libregnum's =src/profession/= in single player: the table, learning and ranks, specialisations, recipes, gathering and gather nodes, skinning, crafting stations, the timing act, masterworks and tiers, the materials bag, the potion and item makers, the saved section, the windows, scripts
+- [[file:fishing.org][fishing.org]]: fishing: the fish key and its repeat, water detection, the bite's timing act, catch tables, bait, =lf.fish= and macro loops, the fishing HUD

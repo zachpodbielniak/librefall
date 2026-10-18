@@ -1,0 +1,56 @@
+#+title: First-person widgets
+#+description: LfFpWidgets: the shield in the off hand, the handheld torch with its flicker, the weapon condition bars (M14, U14.5)
+#+authors: Zach Podbielniak
+#+categories: librefall combat m14
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+=LfFpWidgets= (=src/effects/lf-fp-widgets.{h,c}=) draws what the off hand holds in first person and how worn the gear in both hands is.  =LfGame= creates it with the first presented frame, updates it after the weapon view (=lf_fp_widgets_update(widgets, session, dt, moving)=) and draws it right after the first-person weapon, under the HUD; it shows exactly when the weapon view does (first person, alive, no Daedra on screen) and not while the hands climb.  Every option is off by default, so the classic view is unchanged.
+
+The behaviour is re-derived from descriptions of Daggerfall Online's shield and weapon widget mods and of Daggerfall Unity's handheld torch mods: their code is shared by permission only and is not used ([[file:../licenses.org][licenses.org]]).  Nothing is drawn from art: every shape is triangles, ellipses and lines in the classic 320x200 view stretched to the window, like the weapon view.
+
+* Which hand
+
+The off hand is the side the weapon is not drawn on: the left for a right-hand weapon, the right for a left-hand one (=controls.handedness=, =lf_melee_is_left_hand()=; =lf_fp_widgets_get_off_hand_left()=).  A sheathed weapon lowers both hands: nothing shows.
+
+* The shield (=ui.shield-widget=)
+
+The item in the left-hand slot when it is a shield, its outline by template (=lf_fp_widgets_shield_shape_for_item()=, =LfFpShieldShape=):
+
+| Template | Shape |
+|----------+-------|
+| Buckler | a round 32-pixel shield |
+| Round shield | a round 50-pixel shield |
+| Kite shield | a five-sided kite, pointed at the bottom |
+| Tower shield | a tall rectangle with cut corners |
+
+Its face takes the material's colour (=lf_fp_widgets_material_color()=: leather brown, chain grey, iron .. daedric plate each its own), a darker rim, a light sheen at the top and a metal boss.  It rests low at the screen's edge, bobs against the weapon while walking (=controls.head-bobbing=) and comes up into a guard toward the middle while the weapon swings (=lf_fp_widgets_get_guard()=, 0 .. 1 at =LF_FP_WIDGETS_GUARD_SPEED= per second).  A shield fills the off hand even with the widget off: no torch is drawn then.
+
+* The handheld torch (=video.handheld-torch=)
+
+The first carried light source with condition left (the lighting table's =light-items=: the torch, the lantern, the candle, as =enhancements.player-torch-from-items= uses them; =lf_fp_widgets_light_kind_for_item()=, =LfFpLightKind=), while the off hand is free: no shield, and a one-handed weapon or bare hands (a bow and two-handed weapons need both hands).
+
+| Light | Drawn |
+|-------+-------|
+| torch | a tilted wooden handle, a dark wrapping and a large flame |
+| lantern | a bail, a dark frame and warm glass with a bar, a small flame inside |
+| candle | a holder plate, the candle and a small flame |
+
+The flame is three ellipses (orange, yellow, a white core) that stretch with =lf_fp_widgets_flicker(time)= (three unrelated sines, 0.8 .. 1.15) and sway, over an additive warm glow.  While a light is held, =LfGame= passes the same factor to the player's light every frame (=lf_lighting_set_torch_flicker()=, [[file:../world/lighting.org][world/lighting.org]]): the walls flicker with the flame.  Without a held light the factor is 1.
+
+* The condition bars (=ui.weapon-widget=)
+
+Two thin vertical bars on the weapon's side above the HUD's row: the readied weapon's condition and the shield's (=lf_fp_widgets_get_weapon_condition()=, =get_shield_condition()=: condition over maximum, -1 for none, bare hands have none), filled from the bottom in a colour from green through yellow to red (=lf_fp_widgets_condition_color()=) over a dark trough.
+
+* Script functions
+
+=lf.fx.hands()= tells what the off hand shows (="shield:kite"=, ="light:torch"=, ="none"=), =lf.fx.condition()= the weapon bar; =lf.fx.give_shield(shape[, material])= and =lf.fx.give_light(kind)= put the props into the inventory ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  The session keeps a reference to the widgets that update from it (=lf_fp_widgets_get_for_session()=).
+
+* Tests
+
+- =tests/test-uifx.c= =/uifx/widgets/items=: shapes by template, lights by template and condition, material colours, the flicker's band and change, the condition colours.
+- =/uifx/widgets/state=: everything off by default; the shield's shape, colour and side, the guard in and out, the shield holding the hand with the widget off, the torch in a free hand and with bare hands, none with a bow, a burnt-out torch or the option off, the conditions, nobody's hands.
+- =/uifx/widgets/session=: a session without a readied weapon shows nothing; the session's reference.
+- =/uifx/torch-flicker=: the lighting's factor and its clamps.
+- =tests/window/m14-effects.lua=: the round and kite shields, the torch in a dark dungeon, the lantern, the condition bars, photographed.

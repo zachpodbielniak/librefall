@@ -217,6 +217,92 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_REVENANT_CREATED: a foe that killed the player or escaped
+ *   became a revenant, or a revenant did so again (broadcast; M12 U12.3,
+ *   docs/entity/revenants.org)
+ * @LF_HOOK_REVENANT_RETURNED: a revenant stood again in the world, with
+ *   its band (broadcast; M12 U12.3)
+ * @LF_HOOK_REVENANT_ENDED: a feud ended: the revenant was killed, spared
+ *   as an ally, beaten in its lair, slain by another or forgotten
+ *   (broadcast; M12 U12.3)
+ * @LF_HOOK_WATCH_CALLED: the town watch answered a monster in town
+ *   (broadcast; U12.4, docs/crime/town-watch.org)
+ * @LF_HOOK_DELVE_STARTED: the player entered a delve run (broadcast;
+ *   M12 U12.5, docs/delves/delves.org)
+ * @LF_HOOK_DELVE_COMPLETED: a delve run's keeper fell and its rewards
+ *   were given (broadcast; M12 U12.5)
+ * @LF_HOOK_PROFESSION_GATHERED: a gather (a node, a corpse) yielded a
+ *   material; handlers may change its count and tier (transform; M13
+ *   U13.1, docs/professions/professions.org)
+ * @LF_HOOK_PROFESSION_CRAFTED: a craft finished (broadcast; M13 U13.1)
+ * @LF_HOOK_FISH_CAUGHT: a cast ended with a catch (broadcast; M13 U13.1,
+ *   docs/professions/fishing.org)
+ * @LF_HOOK_WORLD_QUEST_STARTED: a world quest of a region's board was
+ *   taken up (broadcast; M13 U13.2, docs/quests/world-quests.org)
+ * @LF_HOOK_WORLD_QUEST_COMPLETED: a world quest's objective was met and
+ *   its rewards handed out (broadcast; M13 U13.2)
+ * @LF_HOOK_WORLD_QUEST_EXPIRED: a world quest's time ran out before it
+ *   was done; the board rolls its replacement (broadcast; M13 U13.2)
+ * @LF_HOOK_HUNT_STARTED: the player took a prey from a hunt board
+ *   (broadcast; M13 U13.3, docs/entity/hunts.org)
+ * @LF_HOOK_HUNT_ENDED: a hunt ended: the prey slain or spared, the hunt
+ *   abandoned or failed (broadcast; M13 U13.3)
+ * @LF_HOOK_GATE_OPENED: an Oblivion gate opened near a town (broadcast;
+ *   M13 U13.4, docs/events/gates.org)
+ * @LF_HOOK_GATE_CLOSED: an Oblivion gate closed: its sigil stone was
+ *   taken, it collapsed or a script closed it (broadcast; M13 U13.4)
+ * @LF_HOOK_WORLD_BOSS_SPAWNED: a region's world boss stood up at its
+ *   site (broadcast; M13 U13.4, docs/events/world-bosses.org)
+ * @LF_HOOK_WORLD_BOSS_DEFEATED: a world boss fell (broadcast; M13 U13.4)
+ * @LF_HOOK_ESTATE_PRICE: a property's market value (transform: field
+ *   "value"; M13 U13.5, docs/economy/estate.org)
+ * @LF_HOOK_ESTATE_EVENT: something happened to a property: bought,
+ *   sold, rented, let, a tenant's rent or damage, upkeep (broadcast;
+ *   M13 U13.5)
+ * @LF_HOOK_BUSINESS_DEMAND: a business's customers of the week
+ *   (transform: field "value"; M13 U13.5, docs/economy/business.org)
+ * @LF_HOOK_BUSINESS_EVENT: something happened to a business: opened,
+ *   its week, theft, inspection, a rival, hires (broadcast; M13 U13.5)
+ * @LF_HOOK_INVESTMENT_EVENT: something happened to an investment:
+ *   interest, a venture's return or loss, coupons, a default
+ *   (broadcast; M13 U13.5, docs/economy/investments.org)
+ * @LF_HOOK_LIVING_ACTIVITY: a townsperson's activity of the hour under
+ *   `living.schedules` (transform; U13.6, docs/living/day-plans.org)
+ * @LF_HOOK_LIVING_GROUP_SPAWNED: a party took to the roads (broadcast;
+ *   U13.6, docs/living/roads.org)
+ * @LF_HOOK_CARAVAN_ATTACKED: bandits are about to beset a caravan or
+ *   travellers (consumable: consuming calls it off; U13.6)
+ * @LF_HOOK_RAID_ANNOUNCED: a raiding party set out for a town
+ *   (broadcast; U13.6)
+ * @LF_HOOK_RAID_DEFEND: a raid reached its town: the defenders'
+ *   strength (transform; U13.6, the town watch's seam)
+ * @LF_HOOK_RAID_ENDED: a raid was repelled or plundered its town
+ *   (broadcast; U13.6)
+ * @LF_HOOK_SURVIVAL_THRESHOLD: a survival need (hunger, thirst, sleep,
+ *   wetness, the felt temperature) entered another stage (broadcast; M13
+ *   U13.7, docs/survival/survival.org)
+ * @LF_HOOK_LAW_CHALLENGED: a guard stops a known criminal (broadcast;
+ *   M13 U13.8, docs/crime/law.org)
+ * @LF_HOOK_LAW_ANSWERED: the player answered a guard's challenge
+ *   (broadcast; M13 U13.8)
+ * @LF_HOOK_BOUNTY_CHANGED: a region's bounty changed (broadcast; M13
+ *   U13.8)
+ * @LF_HOOK_BANISHMENT_CHANGED: a banishment started or ended (court,
+ *   term, pardon; broadcast; M13 U13.8)
+ * @LF_HOOK_PENANCE_DONE: a temple penance was done (broadcast; M13
+ *   U13.8)
+ * @LF_HOOK_GUILD_EXPELLING: a guild is about to expel the player; a
+ *   deny keeps the membership (decision; M13 U13.8: probation)
+ * @LF_HOOK_GUILD_PROBATION: a guild probation started, cleared or
+ *   ended in expulsion (broadcast; M13 U13.8)
+ * @LF_HOOK_ITEM_FENCED: a fence bought a stolen item (broadcast; M13
+ *   U13.8)
+ * @LF_HOOK_COMMUNITY_SERVICE: community service started, was done or
+ *   failed (broadcast; M13 U13.8)
+ * @LF_HOOK_ACTIVITY_EVENT: something happened in one of the activities:
+ *   a bounty taken or paid, a search, an item picked up, an ambient line,
+ *   a gravestone read, an heir, a hand or game won or lost, an arena
+ *   bout (broadcast; M13 U13.9, docs/activities/00_index.org)
  * @LF_HOOK_PARTY_KILL_CREDIT: a member of the player's online group near
  *   the player killed a foe (broadcast; M16 U16.3, docs/online/parties.org)
  * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
@@ -381,6 +467,13 @@ typedef enum {
 	/* M10 (U10.2) */
 	LF_HOOK_TRAVEL_STARTED,
 	LF_HOOK_TRAVEL_STOPPED,
+	/* M13 (U13.6) */
+	LF_HOOK_LIVING_ACTIVITY,
+	LF_HOOK_LIVING_GROUP_SPAWNED,
+	LF_HOOK_CARAVAN_ATTACKED,
+	LF_HOOK_RAID_ANNOUNCED,
+	LF_HOOK_RAID_DEFEND,
+	LF_HOOK_RAID_ENDED,
 
 	/* M11 (U11.1): gear tiers */
 	LF_HOOK_LOOT_GENERATED,
@@ -399,6 +492,59 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M12 (U12.3): revenants and feuds */
+	LF_HOOK_REVENANT_CREATED,
+	LF_HOOK_REVENANT_RETURNED,
+	LF_HOOK_REVENANT_ENDED,
+	/* M12 (U12.4): the town watch */
+	LF_HOOK_WATCH_CALLED,
+
+	/* M12 (U12.5): delves */
+	LF_HOOK_DELVE_STARTED,
+	LF_HOOK_DELVE_COMPLETED,
+
+	/* M13 (U13.1): professions and fishing */
+	LF_HOOK_PROFESSION_GATHERED,
+	LF_HOOK_PROFESSION_CRAFTED,
+	LF_HOOK_FISH_CAUGHT,
+
+	/* M13 (U13.2): world quests */
+	LF_HOOK_WORLD_QUEST_STARTED,
+	LF_HOOK_WORLD_QUEST_COMPLETED,
+	LF_HOOK_WORLD_QUEST_EXPIRED,
+
+	/* M13 (U13.3): hunts */
+	LF_HOOK_HUNT_STARTED,
+	LF_HOOK_HUNT_ENDED,
+
+	/* M13 (U13.4): Oblivion gates and world bosses */
+	LF_HOOK_GATE_OPENED,
+	LF_HOOK_GATE_CLOSED,
+	LF_HOOK_WORLD_BOSS_SPAWNED,
+	LF_HOOK_WORLD_BOSS_DEFEATED,
+
+	/* M13 (U13.5): real estate, businesses, investments */
+	LF_HOOK_ESTATE_PRICE,
+	LF_HOOK_ESTATE_EVENT,
+	LF_HOOK_BUSINESS_DEMAND,
+	LF_HOOK_BUSINESS_EVENT,
+	LF_HOOK_INVESTMENT_EVENT,
+
+	/* M13 (U13.7): survival */
+	LF_HOOK_SURVIVAL_THRESHOLD,
+
+	/* M13 (U13.8): law and standing */
+	LF_HOOK_LAW_CHALLENGED,
+	LF_HOOK_LAW_ANSWERED,
+	LF_HOOK_BOUNTY_CHANGED,
+	LF_HOOK_BANISHMENT_CHANGED,
+	LF_HOOK_PENANCE_DONE,
+	LF_HOOK_GUILD_EXPELLING,
+	LF_HOOK_GUILD_PROBATION,
+	LF_HOOK_ITEM_FENCED,
+	LF_HOOK_COMMUNITY_SERVICE,
+	/* M13 (U13.9): things to do */
+	LF_HOOK_ACTIVITY_EVENT,
 	/* M16 (U16.3): parties and raid groups */
 	LF_HOOK_PARTY_KILL_CREDIT,
 	/* M17 (U17.2): bots */
@@ -755,12 +901,15 @@ GType lf_motor_state_get_type(void) G_GNUC_CONST;
  * @LF_UI_SKIN_KIND_CLASSIC: Daggerfall's own art: 320x200 virtual
  *   canvas, FNT fonts, IMG/CIF textures
  * @LF_UI_SKIN_KIND_MODERN: libregnum's themed widgets at native resolution
+ * @LF_UI_SKIN_KIND_PLUS: M14 (U14.5): the modern canvas and text with
+ *   librefall's own procedural nine-slice panels, shadows and hover glows
  *
  * The UI skins selectable with `ui.skin`.
  */
 typedef enum {
 	LF_UI_SKIN_KIND_CLASSIC,
-	LF_UI_SKIN_KIND_MODERN
+	LF_UI_SKIN_KIND_MODERN,
+	LF_UI_SKIN_KIND_PLUS
 } LfUiSkinKind;
 
 GType lf_ui_skin_kind_get_type(void) G_GNUC_CONST;
@@ -1706,6 +1855,8 @@ GType lf_camera_recoil_get_type(void) G_GNUC_CONST;
  * @LF_DAMAGE_SOURCE_SPELL: a spell effect (M5)
  * @LF_DAMAGE_SOURCE_POISON: poison or disease
  * @LF_DAMAGE_SOURCE_SCRIPT: a script or console command
+ * @LF_DAMAGE_SOURCE_EXPOSURE: hunger, thirst, cold or heat (survival;
+ *   M13 U13.7)
  *
  * Where damage comes from (field "source" of %LF_HOOK_DAMAGE).
  */
@@ -1717,7 +1868,8 @@ typedef enum {
 	LF_DAMAGE_SOURCE_ACTION,
 	LF_DAMAGE_SOURCE_SPELL,
 	LF_DAMAGE_SOURCE_POISON,
-	LF_DAMAGE_SOURCE_SCRIPT
+	LF_DAMAGE_SOURCE_SCRIPT,
+	LF_DAMAGE_SOURCE_EXPOSURE
 } LfDamageSource;
 
 GType lf_damage_source_get_type(void) G_GNUC_CONST;
@@ -1870,6 +2022,31 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   U10.3)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_DELVES: the delve window: the delves near, the tier,
+ *   the week's affixes, the companion (M12, U12.5)
+ * @LF_UI_WINDOW_KIND_PROFESSIONS: the professions window (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_RECIPES: a profession's recipes and the crafting
+ *   timing act (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_WORLD_QUESTS: the world quest board of the
+ *   player's region (M13, U13.2)
+ * @LF_UI_WINDOW_KIND_HUNT_BOARD: the hunt board: prey to take, the hunt
+ *   under way, the hunt vendor (M13, U13.3)
+ * @LF_UI_WINDOW_KIND_PROPERTY_MARKET: the property market of the town
+ *   (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_PROPERTIES: the player's properties: tenants,
+ *   repairs, furniture, storage (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_BUSINESS: business management: staff, prices,
+ *   stock, accounts (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_LEDGER: the investments and the ledger (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_LAW: the law page: each region's laws, the bounties,
+ *   standing, banishments and probations (M13, U13.8)
+ * @LF_UI_WINDOW_KIND_BOUNTY_BOARD: a town's bounty board (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_CARD_GAME: Twenty-One against a patron (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_BOARD_GAME: the mill board against a patron (M13,
+ *   U13.9)
+ * @LF_UI_WINDOW_KIND_ARENA: the arena league (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_FAMILY_LINE: the family tree (M13, U13.9)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
  * @LF_UI_WINDOW_KIND_FINDER: the group finder: queue for a dungeon, a
@@ -1932,6 +2109,22 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_DELVES,
+	LF_UI_WINDOW_KIND_PROFESSIONS,
+	LF_UI_WINDOW_KIND_RECIPES,
+	LF_UI_WINDOW_KIND_MATERIALS_BAG,
+	LF_UI_WINDOW_KIND_WORLD_QUESTS,
+	LF_UI_WINDOW_KIND_HUNT_BOARD,
+	LF_UI_WINDOW_KIND_PROPERTY_MARKET,
+	LF_UI_WINDOW_KIND_PROPERTIES,
+	LF_UI_WINDOW_KIND_BUSINESS,
+	LF_UI_WINDOW_KIND_LEDGER,
+	LF_UI_WINDOW_KIND_LAW,
+	LF_UI_WINDOW_KIND_BOUNTY_BOARD,
+	LF_UI_WINDOW_KIND_CARD_GAME,
+	LF_UI_WINDOW_KIND_BOARD_GAME,
+	LF_UI_WINDOW_KIND_ARENA,
+	LF_UI_WINDOW_KIND_FAMILY_LINE,
 	LF_UI_WINDOW_KIND_ONLINE,
 	LF_UI_WINDOW_KIND_FINDER
 } LfUiWindowKind;
@@ -3734,6 +3927,140 @@ typedef enum {
 
 GType lf_graphics_preset_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_GRAPHICS_PRESET (lf_graphics_preset_get_type())
+
+/**
+ * LfNavigatorKind:
+ * @LF_NAVIGATOR_KIND_GRID: the walk grid (#LfNavGrid): floor samples
+ *   every half metre, linked by rays (librefall's since M7)
+ * @LF_NAVIGATOR_KIND_NAVMESH: the navigation mesh (#LfNavMesh): the
+ *   level voxel-baked into polygons for the enemies' capsule (M12)
+ *
+ * Which navigator dungeons and interiors use (`ai.navigation`): the
+ * enemies, the agent and the quest guidance all ask it through
+ * #LfNavigator.
+ */
+typedef enum {
+	LF_NAVIGATOR_KIND_GRID,
+	LF_NAVIGATOR_KIND_NAVMESH
+} LfNavigatorKind;
+
+GType lf_navigator_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_NAVIGATOR_KIND (lf_navigator_kind_get_type())
+
+/**
+ * LfEnemyTactic:
+ * @LF_ENEMY_TACTIC_NONE: no tactic (`ai.tactics` off, no target in sight, or out of the engage range): the classic motor
+ * @LF_ENEMY_TACTIC_ENGAGE: holds a strike token: steps in and strikes
+ * @LF_ENEMY_TACTIC_RING: waits its turn on the ring just outside reach, circling on its own slot
+ * @LF_ENEMY_TACTIC_RECOVER: struck: backs out of reach for a beat and hands its token on
+ * @LF_ENEMY_TACTIC_BACK_OFF: hurt badly in a short time: backs off and circles before it comes back
+ * @LF_ENEMY_TACTIC_FLEE: a coward (an animal, a thief's or mage's kind) at low health runs
+ * @LF_ENEMY_TACTIC_COVER: a shooter or caster between shots behind cover (a pillar, a door frame, a large prop)
+ * @LF_ENEMY_TACTIC_PEEK: a shooter or caster stepping out of cover to shoot
+ * @LF_ENEMY_TACTIC_KITE: a shooter backing away from a target that closed in
+ * @LF_ENEMY_TACTIC_STAGGERED: staggered (`combat.poise`): does nothing for a moment
+ *
+ * What the M12 tactics layer has an enemy do (lf_enemy_ai_get_tactic()).
+ */
+typedef enum {
+	LF_ENEMY_TACTIC_NONE,
+	LF_ENEMY_TACTIC_ENGAGE,
+	LF_ENEMY_TACTIC_RING,
+	LF_ENEMY_TACTIC_RECOVER,
+	LF_ENEMY_TACTIC_BACK_OFF,
+	LF_ENEMY_TACTIC_FLEE,
+	LF_ENEMY_TACTIC_COVER,
+	LF_ENEMY_TACTIC_PEEK,
+	LF_ENEMY_TACTIC_KITE,
+	LF_ENEMY_TACTIC_STAGGERED
+} LfEnemyTactic;
+
+GType lf_enemy_tactic_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENEMY_TACTIC (lf_enemy_tactic_get_type())
+
+/**
+ * LfWeaponTechnique:
+ * @LF_WEAPON_TECHNIQUE_NONE: a plain swing
+ * @LF_WEAPON_TECHNIQUE_POWER_ATTACK: a charged swing of any weapon: more damage and poise damage
+ * @LF_WEAPON_TECHNIQUE_LUNGE: a charged thrust of a blade: a longer reach
+ * @LF_WEAPON_TECHNIQUE_SWEEP: a charged side swing of an axe: strikes every foe in the arc
+ * @LF_WEAPON_TECHNIQUE_STUN_BASH: a charged chop of a blunt weapon: staggers what it hits
+ *
+ * The player's weapon techniques (`combat.techniques`, M12), chosen by
+ * lf_weapon_technique_choose() from the weapon and the swing direction.
+ */
+typedef enum {
+	LF_WEAPON_TECHNIQUE_NONE,
+	LF_WEAPON_TECHNIQUE_POWER_ATTACK,
+	LF_WEAPON_TECHNIQUE_LUNGE,
+	LF_WEAPON_TECHNIQUE_SWEEP,
+	LF_WEAPON_TECHNIQUE_STUN_BASH
+} LfWeaponTechnique;
+
+GType lf_weapon_technique_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WEAPON_TECHNIQUE (lf_weapon_technique_get_type())
+
+/**
+ * LfUiPlusPanel:
+ * @LF_UI_PLUS_PANEL_FRAME: the frame around a window's art: a gilt rim
+ *   with corner studs over a dark border
+ * @LF_UI_PLUS_PANEL_PLATE: the body of a filled plate (librefall's own
+ *   windows): a vertical gradient with a thin rim, tinted by the fill
+ * @LF_UI_PLUS_PANEL_GLOW: the hover glow of a button: a soft rim, clear
+ *   centre
+ *
+ * The nine-slice panels the Plus skin draws (M14, U14.5); every one is
+ * generated at run time (lf_ui_skin_plus_build_panel_image()).
+ */
+typedef enum {
+	LF_UI_PLUS_PANEL_FRAME,
+	LF_UI_PLUS_PANEL_PLATE,
+	LF_UI_PLUS_PANEL_GLOW
+} LfUiPlusPanel;
+
+GType lf_ui_plus_panel_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_UI_PLUS_PANEL (lf_ui_plus_panel_get_type())
+
+/**
+ * LfFpShieldShape:
+ * @LF_FP_SHIELD_SHAPE_NONE: no shield in the off hand
+ * @LF_FP_SHIELD_SHAPE_BUCKLER: a small round buckler
+ * @LF_FP_SHIELD_SHAPE_ROUND: a round shield
+ * @LF_FP_SHIELD_SHAPE_KITE: a kite shield
+ * @LF_FP_SHIELD_SHAPE_TOWER: a tall tower shield
+ *
+ * The outline the first-person shield widget draws (M14, U14.5), by the
+ * shield's template.
+ */
+typedef enum {
+	LF_FP_SHIELD_SHAPE_NONE,
+	LF_FP_SHIELD_SHAPE_BUCKLER,
+	LF_FP_SHIELD_SHAPE_ROUND,
+	LF_FP_SHIELD_SHAPE_KITE,
+	LF_FP_SHIELD_SHAPE_TOWER
+} LfFpShieldShape;
+
+GType lf_fp_shield_shape_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_FP_SHIELD_SHAPE (lf_fp_shield_shape_get_type())
+
+/**
+ * LfFpLightKind:
+ * @LF_FP_LIGHT_KIND_NONE: no light source carried
+ * @LF_FP_LIGHT_KIND_TORCH: a torch
+ * @LF_FP_LIGHT_KIND_LANTERN: a lantern
+ * @LF_FP_LIGHT_KIND_CANDLE: a candle
+ *
+ * The handheld light the first-person torch widget draws (M14, U14.5).
+ */
+typedef enum {
+	LF_FP_LIGHT_KIND_NONE,
+	LF_FP_LIGHT_KIND_TORCH,
+	LF_FP_LIGHT_KIND_LANTERN,
+	LF_FP_LIGHT_KIND_CANDLE
+} LfFpLightKind;
+
+GType lf_fp_light_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_FP_LIGHT_KIND (lf_fp_light_kind_get_type())
 
 /**
  * lf_enum_from_nick:

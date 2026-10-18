@@ -80,17 +80,29 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
 | =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
 | =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
+| =delve-board= | keypad plus, =KPAdd= (the delve window, in towns and at dungeons; with =delves.enabled=; M12) |
+| =professions= | G (the professions window, with =professions.enabled=; M13) |
+| =materials-bag= | keypad 1, =KP1= (the materials bag, with =professions.enabled=; M13) |
+| =fish= | F (cast near water, reel at a bite, toggle the repeat; strikes a craft's timing act in the recipes window; with =fishing.enabled=; M13) |
+| =world-quests= | keypad 2, =KP2= (the world quest board, with =worldquests.enabled=; M13) |
+| =hunt-board= | keypad 3, =KP3= (the hunt board in a tavern or guild hall, with =hunts.enabled=; M13) |
+| =estate= | keypad 4, =KP4= (your properties, businesses and investments; with =estate.enabled=, =business.enabled= or =invest.enabled=; M13) |
+| =survival-use= | keypad 5, =KP5= (eat or drink: at water drink and fill the waterskins, else the worse of hunger and thirst from the survival pack; with =survival.enabled=, M13) |
+| =camp= | keypad 6, =KP6= (make camp in the wilderness for eight hours with a bedroll or a tent; with =survival.enabled=, M13) |
+| =campfire= | keypad 7, =KP7= (light a campfire a pace ahead: firewood and a tinderbox; with =survival.enabled=, M13) |
+| =activities= | Enter (the activities of the place: the card table in a tavern, the arena in a city, the family tree; with the =activities.*= options; M13) |
 | =online= | unbound (the online window, with =features: online=; M16; bind it under =input:= or in the key binding window) |
 | =group-finder= | unbound (the group finder window, with =features: online=; M19; bind it under =input:= or in the key binding window) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |
 | =held-map= | unbound (the map held in the hands, M10) |
+| =law= | keypad 8, =KP8= (the law page: bounties, banishments, standing, the services of the place; M13, [[file:../crime/law.org][crime/law.org]]) |
 | =rest= | R |
 | =transport= | T |
 | =pause= | Escape |
 
-Every letter, digit and function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  Keypad plus (=KPAdd=), the keypad digits, Enter and RightShift are still free.  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
+Every letter but F and G (kept for mods until M13), every digit and every function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  M12's one key, =delve-board=, is keypad plus (=KPAdd=): U12.5 chose RightShift, which is free as an action key but is also a Shift for Shift and the mouse wheel over an action bar, so a page turn with the right Shift would have opened the delve window.  M13 takes the last two letters and the spare keys the earlier milestones left: =fish= on F and =professions= on G, then keypad 1 .. 8 for =materials-bag=, =world-quests=, =hunt-board=, =estate=, =survival-use=, =camp=, =campfire= and =law=, and Enter for =activities= (its units chose CapsLock, KPAdd, KPSubtract, RightAlt, RightShift and RightControl, all taken; the estate's window action is =estate=, since M10's =holdings= is the steeds' window).  Keypad 0 and 9 and RightShift are still free.  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
 
 ** Action bars
 
@@ -151,9 +163,31 @@ The mode stays until another mode key is pressed (or the mode wheel chooses one,
 - The game locks the mouse pointer to the window at the first frame (mouse look).  Escape releases it; a click in the window locks it again; losing the window's focus releases it.
 - A second Escape, with the pointer released, opens the pause menu (Save, Load, Exit, volumes, Head Bobbing, Options, Continue).  In windows, Escape closes the top window (in character creation it steps back).
 - With a bow and =controls.bow-drawback=, holding attack draws the bow and keeps it drawn; letting go shoots.  Activate lowers it without a shot, as do ten seconds drawn.
+- With =combat.techniques= (M12), holding attack 0.6 s before a swing charges a weapon technique: in the =vanilla= mode hold still, then drag (thrust with a blade lunges, a side swing with an axe sweeps, a chop with a blunt weapon stun-bashes, anything else is a power attack); in the =click= mode a click swings when you let go, and a long press releases the weapon's own technique; the =hold= mode has none ([[file:../combat/techniques.org][combat/techniques.org]]).  A technique costs fatigue: "You are too tired." means a plain swing.
 - A gamepad drives the windows too: while a window has the pointer, the left stick moves a pointer (an arrow; =controls.joystick-cursor-sensitivity=), =PadA= clicks (=ui-click=), =PadY= right-clicks (=ui-right-click=), =PadX= middle-clicks (=ui-middle-click=) and =PadB= closes the top window (=ui-back=).  Moving the mouse takes the pointer back.
 - The mouse wheel (M8): Shift over an action bar (pointer free) turns its page; while the mode wheel is open it steps the wheel; while the quick-loot plaque shows it cycles the items; Ctrl and the wheel zoom the camera ([[file:../game/input.org][game/input.org]]).
 - Windows take the pointer as long as they are open.  In Wayland sessions the lock is a real one when librefall was built with the Wayland backend ([[file:installing.org][installing.org]]; otherwise see [[file:troubleshooting.org][troubleshooting.org]]).
+
+* VR controllers
+
+With =--vr= ([[file:../vr/00_index.org][vr/]]) the motion controllers play beside the keyboard, mouse and gamepad.  The main hand is =vr.main-hand= (right); the other is the off hand.  These are fixed (not in the key binding window); the comfort options are the =vr= section of [[file:options.org][options.org]].
+
+| Control | Does |
+|---------+------|
+| main hand: point | aims: activating, spells and arrows go where it points; at the panel, the pointer |
+| main hand: swing | strikes with the drawn weapon in the swing's direction (faster than =vr.swing-speed=) |
+| main trigger | draws and looses a bow; at the panel, clicks |
+| main A | activate where the hand points |
+| main B | jump |
+| main stick left / right | turn: snap or smooth (=vr.turn=) |
+| main stick click | recentre the view and recalibrate the height |
+| off stick | walk where you look; clicked: run |
+| off trigger | cast the ready spell (with none ready: ready the last one) |
+| off hand: push ahead | cast the ready spell |
+| off A (X) | draw or sheathe the weapon |
+| menu, off B (Y) | Escape: close the window, or the pause menu |
+
+The HUD and the windows are on a panel in front of you: a window stays where it opened, the HUD follows when you turn away.  Turning your head looks around; only the stick turns your body.
 
 * Rebinding
 

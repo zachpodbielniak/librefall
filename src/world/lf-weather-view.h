@@ -18,6 +18,7 @@
 #define LF_WEATHER_VIEW_H
 
 #include <glib-object.h>
+#include <libregnum.h>
 
 #include "lf-types.h"
 #include "lf-enums.h"
@@ -176,6 +177,63 @@ lf_weather_view_is_flashing(LfWeatherView *self);
  */
 GObject *
 lf_weather_view_get_manager(LfWeatherView *self);
+
+/**
+ * LfWeatherView::thunder:
+ * @view: the #LfWeatherView
+ * @distance: metres from the bolt to the player
+ *
+ * With lf_weather_view_set_thunder_delay(): a storm's thunder arrives,
+ * its bolt's distance at the speed of sound after the flash (the game
+ * plays the thunder clip, quieter the further).
+ */
+
+/**
+ * lf_weather_view_set_thunder_delay:
+ * @self: an #LfWeatherView
+ * @enabled: `weather.thunder-delay`: storms strike with visible bolts
+ *   150 to 450 m away and each thunder follows its flash by the bolt's
+ *   distance over the speed of sound (#LfWeatherView::thunder)
+ *
+ * M14 U14.2.  Off (the default) the storm flashes as before.
+ */
+void
+lf_weather_view_set_thunder_delay(
+	LfWeatherView *self,
+	gboolean       enabled
+);
+
+/**
+ * lf_weather_view_get_thunder_delay:
+ * @self: an #LfWeatherView
+ *
+ * Returns: whether bolts and distance-delayed thunder are on
+ */
+gboolean
+lf_weather_view_get_thunder_delay(LfWeatherView *self);
+
+/**
+ * lf_weather_view_get_lightning: (skip)
+ * @self: an #LfWeatherView
+ *
+ * Returns: (transfer none): the storm's lightning (tests, scripts)
+ */
+LrgLightning *
+lf_weather_view_get_lightning(LfWeatherView *self);
+
+/**
+ * lf_weather_view_set_flash_scale:
+ * @self: an #LfWeatherView
+ * @scale: 0 .. 1 of the lightning's own flash strength
+ *
+ * Scales the lightning flash (M14: the global flash intensity,
+ * lf_a11y_get_flash_intensity(); the game sets it every frame).
+ */
+void
+lf_weather_view_set_flash_scale(
+	LfWeatherView *self,
+	gfloat         scale
+);
 
 G_END_DECLS
 

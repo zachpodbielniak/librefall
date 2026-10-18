@@ -442,6 +442,32 @@ lf_mobile_billboard_get_flash(
 	gfloat            *out_rgb
 );
 
+/* --- M12 (U12.2): telegraphed blows --- */
+
+/**
+ * lf_mobile_billboard_set_tell:
+ * @self: an #LfMobileBillboard
+ * @strength: 0 (none) .. 1 (the blow is about to land)
+ *
+ * The visual tell of a wind-up (`combat.telegraphs`): the living sprite
+ * is tinted towards a hot orange by @strength and drawn unlit, so it
+ * reads in a dark dungeon.  The enemy AI sets it every update.
+ */
+void
+lf_mobile_billboard_set_tell(
+	LfMobileBillboard *self,
+	gfloat             strength
+);
+
+/**
+ * lf_mobile_billboard_get_tell:
+ * @self: an #LfMobileBillboard
+ *
+ * Returns: the tell's strength, 0 .. 1
+ */
+gfloat
+lf_mobile_billboard_get_tell(LfMobileBillboard *self);
+
 G_END_DECLS
 
 #endif /* LF_MOBILE_BILLBOARD_H */

@@ -56,3 +56,7 @@ Neither classic Daggerfall nor Daggerfall Unity interrupt fast travel; DFO's Tra
 * Tests
 
 =tests/test-encounters.c=: every table of the choice, the spawn minutes, the roll odds (1/36, 1/24 over 36000 rolls), the dungeon and building rules, the ambush odds over 400 seeds (1 - 0.9^12 for a twelve-day camping walk), a forced spawn at the right distance, the catch-up (disabled, prevented, a week outside), a rest interrupted by a spawn, a quiet dungeon.
+
+* A camp's ward (M13)
+
+While the player rests at a camp pitched with the =camp= key (=survival.enabled=, [[file:../survival/survival.org][survival/survival.org]]), a spawn roll that succeeds is turned away with the camp's ward in per cent (=lf_survival_get_rest_ward()=: a bedroll 25, a tent 50, 25 more beside a fire, at most 90).

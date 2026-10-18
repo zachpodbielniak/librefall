@@ -70,6 +70,8 @@ Details for developers: [[file:../physics/movement.org][physics/movement.org]].
 - *Discovering*: locations become known by visiting them and from quests and people; the travel map only offers known places.  With =travel.discover-on-approach= dungeons are discovered as you come within =travel.discovery-radius= of them.
 - *The one map* (=ui.map-window= unified, or the =map= key): one window with tabs for the world, your region, the town you stand in and the dungeon or building you are in; inside only the plan is offered.  The world and region tabs show the places you know, filtered by kind (towns, taverns, temples, homes, dungeons, graveyards, covens); click one and press Travel to plan the journey on the travel map.  Quest sites, your own markers and automap notes show on every tab that can place them.  The dungeon tab draws the classic 3D automap, a 2D plan one storey at a time, or the level inked by hand (Style or Y).  With =ui.held-map= the map key instead raises a hand-drawn map you hold while walking; Escape lowers it ([[file:../map/00_index.org][map/]]).
 - *Roads and real-time travel* (M10, all off by default): =travel.roads= draws roads between the cities and hamlets and tracks to the villages into the land, generated from your own game data.  =travel.realtime= makes the travel map's trips over land a journey you watch: you walk or ride along the roads at up to x100 (x60 off the road), the clock keeping pace; foes, bad wounds and the places on the way stop it (RightAlt goes on), and at night you stay at an inn on the way or make camp.  =travel.autopilot= lets RightAlt follow the road you stand on to the next junction; any movement key takes over.  =travel.view= lifts the camera high over you with keypad minus (KPSubtract): far places are marked, and a click on the ground rides there.  =travel.carriages= puts a carriage and its driver outside the gates of the walled cities: talk to the driver for a fare, then ride in real time or arrive at once.  =travel.portal-stone= gives a new character a Portal Stone: use it from the inventory to bind up to five places and return to them.  More: [[file:../travel/realtime.org][travel/realtime.org]].
+
+- *Travellers, caravans and raids* (M13, all off by default): =living.travellers= and =living.caravans= put travellers and guarded merchant caravans on the roads between the towns near you; you meet them walking in file by day and camped at night.  Activate a caravan's people to trade with them (a general store on the road).  Bandits sometimes set upon them (=living.bandit-chance=): help the guards and the caravan goes on.  =living.raids= sends a raiding party down a road on a town near you now and then (=living.raid-interval=), announced when it sets out; meet it on the road or at the town's edge, or the town's defenders decide it and the town may be plundered.  More: [[file:../living/roads.org][living/roads.org]].
 - *Wandering monsters* appear outside at night and over time in dungeons (=world.random-encounters=).
 
 * Towns and people
@@ -79,7 +81,10 @@ Details for developers: [[file:../physics/movement.org][physics/movement.org]].
 - *Shops*: buy, sell, repair (=controls.instant-repairs=, =controls.allow-magic-repairs=), identify; the quality of a shop shows on entering (=ui.shop-quality=).  General stores sell a horse and a cart.
 - *Banks*: deposit and withdraw gold, letters of credit, loans (with due dates; default and the bank remembers), and houses and ships for sale.
 - *Taverns*: rooms for rent, food and drink.
+- *Holdings* (M13, each off by default): with =estate.enabled= some houses and buildings of every town are for sale or rent; the estate key (keypad 4) opens your properties, from where the market, your businesses and the ledger are a click away.  Prices follow the region's market: its slow drift and its war, plague, famine, witch hunts, crime waves and prosperous months; a good reputation in the region lowers what you pay and raises what you get.  Let a property to a tenant for a weekly rent (they may pay late, damage it or leave), pay its upkeep from your bank account in its region (owed for four weeks, the bank takes it), furnish it (Furnish places a piece before you; chests, wardrobes and cupboards keep your things), and rest there.  With =business.enabled= open a shop, tavern, smithy, caravan company, alchemist or bank branch in a property of yours: hire staff, set prices and stock, collect the till; each week brings customers, wages, thefts, inspections and rivals.  With =invest.enabled= the bank offers term deposits, caravan ventures, trade company shares, treasury bonds and stakes in the town's shops ([[file:../economy/estate.org][economy/estate.org]], [[file:../economy/business.org][business.org]], [[file:../economy/investments.org][investments.org]]).
+- *A living town* (M13, =living.schedules=, off by default): people keep hours.  Shopkeepers are in their shops exactly while the shops are open and go home after; at night people sleep in their houses (break in and you find them abed; they do not answer, though a pickpocket may try), the streets empty and the taverns fill with patrons in the evening.  More: [[file:../living/day-plans.org][living/day-plans.org]].
 - *The law*: theft, trespassing, assault, murder, pickpocketing and vagrancy (resting in the street; =ui.illegal-rest-warning= asks first) are crimes when seen.  Guards come and ask whether you surrender: yes, and the court judges you (a fine, prison time or banishment, by the classic rules); no, and they fight, though a blow that would kill you may still end in an arrest.  Harmful spells at townspeople are assault, and a killing spell is murder.  Each region remembers your legal reputation.
+- *Law and standing* (=law.enabled=, off by default; [[file:../crime/law.org][crime/law.org]]): each region keeps a bounty, the gold its law wants for the crimes it saw.  A guard who sees you when the watch knows your face stops you: pay the fine, come quietly (the court) or resist.  A sentence or a fine pays the debt; prison can be served as community service in the region.  A banishment lasts =law.banish-days= and entering a town of the region brings the watch; temples and palaces sell pardons, quests for the region earn them.  Temples take penance in gold or a deed of work.  A guild whose rules you break puts you on probation before it expels you.  Stolen goods are marked: merchants refuse (and may report) them, fences in Thieves Guild halls and shady taverns buy them, the court takes them.  The law page (KPSubtract) lists it all.
 
 * Guilds, temples and orders
 
@@ -117,7 +122,8 @@ On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches co
 
 * Resting and growing
 
-- *Rest* (R): for a number of hours, until healed, or loiter (=enhancements.loiter-limit-hours=).  Enemies nearby refuse rest; an approaching enemy interrupts it.  Resting in town streets is vagrancy.
+- *Rest* (R): for a number of hours, until healed, or loiter (=enhancements.loiter-limit-hours=).  Enemies nearby refuse rest; an approaching enemy interrupts it.  Resting in town streets is vagrancy.  With =survival.rest-warning= a poisoned or diseased character is warned first; resting again rests anyway.
+- *Survival* (=survival.enabled=, M13): you get hungry, thirsty, tired and wet, and you feel the cold and the heat of the climate, the season, the hour and the weather; clothes and fires warm you.  Small bars at the bottom left show each need (F, D, R, W, T).  Eat and drink with keypad 5 from your survival pack (rations, water in waterskins; at a river, a well or a fountain you drink your fill), buy meals and provisions at taverns (each region has its own menu), light a campfire with keypad 7 (firewood and a tinderbox) and make camp in the wilderness with keypad 6 (a bedroll or a tent): a bed, a camp or a fire rests you better than the bare ground.  Left unmet, needs cost attributes, fatigue and at the extremes health ([[file:../survival/survival.org][survival/survival.org]]).
 - *Skills* improve with use; enough skill increases raise the level, with bonus points for attributes on the character sheet.
 
 * Light, sound and music
@@ -185,6 +191,80 @@ Each of these is off in a plain run; turn them on in the options ([[file:options
 - *Hits* (=combat.hit-flash=, =combat.impact-sprays=): a struck foe flashes red and throws a spray of blood, bone dust (skeletons) or sparks.
 - *The wallet* (=wallet.enabled=): you carry at most 5 000 gold; more is sent to the bank of the region you are in (or left on the ground), and gold in a pile beyond what fits stays there.  =wallet.gold-per-kilogram= sets how heavy gold is.
 - *Healing supply* (=supply.quick-heal=): bandages heal (more with a better Medical skill) and healing potions are drunk from the inventory, an action bar or the quick-heal key (CapsLock: a potion first, else a bandage), then you wait 20 seconds for the next.  *Repair kits* (=supply.repair-kits=): a flask of oil mends a quarter of your most worn piece.
+* Revenants and feuds (M12)
+
+With =foes.revenants= your character remembers the foes that beat it ([[file:../entity/revenants.org][entity/revenants.org]]):
+
+- A foe that *kills you*, or that *breaks and runs* when you have it under a fifth of its health and gets away, becomes a *revenant*: it takes a name ("Grushnak the Butcher") and the HUD tells you it will come for you again.  This survives the death: when you load your last save, the feud is still there.
+- A day to three later it *returns*, in another dungeon or a wilderness encounter, stronger: higher level, an elite (a champion from its third grade), more health and harder blows.  It *taunts* you when it sees you, and the target frame names it in red with its grade ("Revenant II: Elite Orc").  Each time it kills you or gets away again it grows a grade.
+- From its second grade it brings a *band* of its own kind and claims a *lair*, a dungeon near where it was made, marked on your travel map ("Lair: ..."): in its lair it is always waiting.
+- A runaway you catch within a dozen metres is *cornered*: it turns and fights to the death.
+- Bring a revenant down and it *yields*, kneeling.  You choose: *Kill* it for its *trophy*, a weapon named for it in its grade's tier colour, found in its body; or *Spare* it: it may swear off the feud and tell you where another revenant lairs, or slink away and return as your *nemesis*.  Close the question and it waits; walk away too long and it slips off, stronger.  Beaten in its own lair, its feud ends either way.
+
+* Delves (M12)
+
+With =delves.enabled= ([[file:options.org][options.org]]: =delves=; [[file:../delves/delves.org][delves/delves.org]]) the delve-board key (keypad plus, =KPAdd=) opens the delve window wherever you stand at a town or a dungeon's site, outside or in one of its buildings.  It lists the delves of the region nearest first, the week's bountiful one in gold; pick one, choose a tier with Tier - and Tier + and your companion's role (healer, tank or damage), and press Enter.
+
+- A delve is a few blocks of the dungeon, laid out anew every week; you arrive at its entrance with your companion, Keldra, who follows you, fights at your side and levels with every delve.  She never dies: beaten down she rests ten seconds and rises.
+- Slay enough of the delve's foes (60% of them) and its keeper comes, a champion where the last foe fell.  Its fall completes the delve: gear of the tier's quality (uncommon at tier 1, rare from 4, epic from 8), gold, journey experience, companion experience, and from tier 4 a key.
+- Tiers 1 to 3 are open from the start; each higher tier opens when you completed the one below; tiers 9 to 11 cost a key to enter.  Higher tiers bring stronger foes, more elites and champions, and from tier 4 the week's affixes (Champions, Fire Aura, Darkness, Fortified, Frenzied, Swift).
+- The week's bountiful delve has a coffer that a key opens: another piece of a better tier and twice the gold.
+- Your journey grows with every delve: each level gives gold, every second one a key, every fifth a cache piece.  Your companion's levels give talent points (=lf.delves.spend_talent()=).
+- Leaving the delve (its exit door) brings you out at the dungeon's entrance; a delve left unfinished gives nothing.  A game saved inside a delve starts the delve again at its entrance when loaded.
+
+* Professions and fishing (M13)
+
+With =professions.enabled= the professions window (G) lists fifteen professions; any character may learn them all ([[file:../professions/professions.org][professions/professions.org]]).
+
+- *Gathering*: ore veins and cave moss grow in dungeons, herbs, fallen trunks, boulders and berry bushes outside by climate; activate one to gather it (it grows back in some hours).  Opening a slain beast's body skins it once you know skinning.
+- *Crafting*: in a smithy, an alchemist's, a gem store, a tavern and the other buildings with the recipe's station, choose a recipe and press Craft; strike while the marker is in the green zone (gold for perfect).  A masterwork comes out a tier better; what you make carries the tiers of M11.
+- *The materials bag* (keypad 1): everything gathered and the scrap salvage gives, kept apart from the inventory and weightless unless =professions.bag-weight= says otherwise; eat food and choose bait there.
+- *Ranks and specialisations*: train the next rank for gold when the skill nears the cap; at Expert choose a specialisation.
+- *Fishing* (=fishing.enabled=, [[file:../professions/fishing.org][professions/fishing.org]]): stand by a river, the coast or a flooded hall and press F; reel when the fish bites, or let your skill decide.  Pressed once, the key keeps casting until you press it again or walk away.
+
+* World quests (M13)
+
+With =worldquests.enabled= every region you travel through keeps a board of world quests ([[file:../quests/world-quests.org][quests/world-quests.org]]): timed objectives on the map that roll in as old ones expire.
+
+- *The board* (the =world-quests= action, keypad 2) lists the region's quests with their kind, time left and rewards.  *Take* takes one up; coming close to a quest's spot takes it up too (=worldquests.auto-start=).  *Map* shows its spot on the travel map, where every offer is marked (=worldquests.show-offers=).
+- *The kinds*: kill a named elite at a spot; gather nodes scattered in an area; rescue a captive (defeat the guards, then free them); escort a traveller along the road (stay close: they walk only while you are near, and wait out an ambush halfway); deliver a parcel to someone at a town's gate (you get the parcel when you take the quest); clear a camp of foes; hold a town's gate against waves.
+- *In the quest log* world quests have their own zone, *World Quests*, with their time left; they are tracked when taken up, and the waypoint and beacon lead to the spot and then to the target itself.  They cannot be abandoned: they simply run out.
+- *Rewards*: gold, a piece of gear of a tier, reputation with the region's people, materials, now and then a rare mount or an achievement.  Finish =worldquests.emissary-count= (3) in one region on one day for the emissary's bonus: =worldquests.emissary-gold= gold and a rare piece.
+
+* Hunts (M13)
+
+With =hunts.enabled= taverns and guild halls keep a *hunt board* (keypad 3, =hunt-board=; [[file:../entity/hunts.org][entity/hunts.org]]):
+
+- The board posts four *prey* a day, named foes ("Grawl the Cruel, Champion Orc, level 9"), and the revenants that hunt you.  Pick a *difficulty* first: *Normal* (an elite, three signs), *Hard* (a champion, four signs, it torments you) or *Nightmare* (a stronger champion, five signs, frequent torment, a likely ambush; dying ends the hunt), then *Hunt*.  One hunt at a time; *Abandon* gives it up.
+- *Signs*: the next sign is marked on your map and its beacon leads you out into the wilds.  Walk to it and you find tracks, a blood trail, the remains of its kill; each tells you which way it went, lies nearer its lair and shrinks the area the tracker shows ("lair within 620 m").  Once a day *Rumours* at a board gives you a sign without the walk.  The last sign reveals its lair, marked on the map.
+- *Torment* (hard and nightmare): every few hours of game time it harries you: its minions attack (outside or in a dungeon), a curse slows your steps or spoils your aim for two hours, or it cuts your purse (the gold comes back with its death).
+- *Ambush*: come within 150 m of its lair and it may strike first, from behind.  Otherwise it rises from its lair when you are near.
+- *Rewards*: kill it for a bounty, its stolen gold, a piece of gear (rare, epic or legendary by difficulty) and *hunt marks*.  The board's *Vendor* page sells lures (a sign at once) and gear for marks.
+- A revenant taken as prey stands as itself; beaten it yields as always: kill it for the full reward, spare it as an ally for half the marks.
+- The *hunt tracker* on the right of the HUD shows the prey, the signs, where the next one is and your curses.
+
+* Oblivion gates and world bosses (M13)
+
+With =gates.enabled= an Oblivion gate opens now and then near a town of the region you are in ([[file:../events/gates.org][events/gates.org]]):
+
+- The herald announces it ("An Oblivion gate has opened near ...") and the travel map marks its town in deep red.  In the street it stands south of the town, a burning ring with a red column of light above it.
+- Walk into it (or activate it) to enter its *Oblivion plane*: a red, burning dungeon full of Daedra.  The *sigil stone* glows at the far end, in the sigil keep, guarded by its warden.  Activate the stone to take it: the gate closes, you are back outside with Daedric spoils (tiered with gear tiers) and gold.
+- Leave a gate open and Daedra raid its town every half a day, pouring out of the portal if you are near.  An unclosed gate collapses after a week.  After a gate closes, two days pass before another opens.
+
+With =world-bosses.enabled= each region keeps a *world boss* ([[file:../events/world-bosses.org][events/world-bosses.org]]): the herald names it when it stirs in the wilds near a town, the travel map marks its site in orange, and it rises when you come near.  It is a champion with a name of its own and far more health; below two thirds and one third of its health it calls foes to its side and hits harder.  Its body holds extra gear and, on the region's first kill, its signature legendary.  Five days after it falls the region's next boss stirs.
+
+* Things to do (M13)
+
+Each of these is switched on by its own =activities.*= option ([[file:../activities/00_index.org][activities/]]):
+
+- *Bounty boards*: in a town every other bulletin board is a bounty board.  Activate it to read four notices that change every three days (kill a pack of beasts of your level, or bring some ingredients) and take up to three.  Kills count wherever you make them; a done bounty is paid (gold and goodwill with the region's people) at any bounty board, a fetch when you hand the items over.
+- *Searching*: activate a chest, crate, coffin, sarcophagus, shelf, gravestone (in steal mode when gravestones are readable), sack, basket, pot or pile of remains to search it.  Luck helps; each object can be searched once a day.
+- *Things lying around*: houses, shops and taverns have a few small things lying about the first time you enter them; activate one to pick it up.
+- *Ambient text*: now and then a line about where you are, the hour and the weather appears on the message line.
+- *Gravestones*: activate a gravestone to read its epitaph.
+- *The family line*: your characters form a family tree (the activities key, Enter, outside towns).  Retire (Retire, then Confirm) and an heir of the next generation takes up the road with half your gold, your house deeds and your most valuable piece as the family heirloom.  With =activities.permadeath= a death does the same: the death screen hands the game to the heir.
+- *Tavern games*: in a tavern Enter opens the card table: Twenty-One against a patron for 10, 50 or 100 gold.  Its Mill button opens the mill board (nine men's morris): click a point to place a stone, then a stone and a point to move it; a mill takes one of the patron's stones.
+- *The arena*: in a city Enter opens the arena league.  Challenge the champion one rank above you (an entry fee of 25 gold); beat them in the street to take their rank and the purse.  Yield to give up.
 
 * Companions (M17)
 

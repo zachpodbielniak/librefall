@@ -1,0 +1,48 @@
+#+title: Better Ambience: reverb zones, underwater low-pass, dungeon fog
+#+description: LfBetterAmbience (M14 U14.6): the acoustic zone of every space on libregnum's reverb, a low-pass on the mix with the head under water, a random fog per dungeon; a port of Better Ambience 0.1.4 (MIT)
+#+authors: Zach Podbielniak
+#+categories: librefall audio ambience m14
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfBetterAmbience= (=src/audio/lf-better-ambience.c=) ports two modules of Better Ambience 0.1.4 by Joshua Steinhauer (MIT, Copyright (c) 2020 Josh Steinhauer; https://github.com/joshcamas/daggerfall-unity-mods): =ReverbMod= (a reverb zone around the player in dungeons) and =FoggyDungeonsMod= (a random linear fog per dungeon).  The reverb extends to every space, and an underwater low-pass is added.  The session attaches one (object data); on every post-update it applies the zone, the cut-off and the fog.  Its effects are libregnum's =LrgLowPass= and =LrgReverb= in an =LrgAudioEffectChain= (low-pass first, so the tail is muffled too) that the game window puts on the device's final mix (=lf_better_ambience_attach_mix()= in =setup_m3()=, detached in =shutdown_m3()=); headless they only hold their parameters.
+
+| Option | Default | Effect |
+|--------+---------+--------|
+| =audio.reverb= | =off= | =low=, =medium=, =high=: the room of the zone you are in |
+| =audio.low-pass= | =false= | muffle the mix (600 Hz) while the head is under water |
+| =audio.dungeon-fog= | =false= | a coloured fog per dungeon, not in castles |
+
+* Zones
+
+=lf_better_ambience_select_zone()=: the head under water (=LF_WATER_DEPTH_SUBMERGED=) first, anywhere; then outside none, a building a room (temples and palaces a hall), a dungeon in a castle's blocks a hall (=lf_music_get_environment()= is =castle=: DFU =IsPlayerInsideDungeonCastle=), the cave-like dungeon types (natural cave, mine, volcanic caves, the harpy, spider and scorpion nests, the dragon's den) a cave, the rest a dungeon.
+
+| Zone | low | medium | high |
+|------+-----+--------+------|
+| =dungeon= (the mod's: Cave, Stoneroom, Quarry) | =cave= | =stone-room= | =quarry= |
+| =cave= | =cave= | =cave= | =quarry= |
+| =hall= | =room= | =hall= | =hall= |
+| =room= | =room= | =room= | =stone-room= |
+| =underwater= | =underwater= | =underwater= | =underwater= |
+| =none= | off | off | off |
+
+The presets are libregnum's (=docs/modules/audio/effects.org= in libregnum); Unity's AudioReverbZone presets are not reproduced number for number.  A preset change glides (30 ms) and the old room's tail rings out.
+
+* Low-pass
+
+With =audio.low-pass= and the head under water the cut-off glides to =LF_BETTER_AMBIENCE_UNDERWATER_CUTOFF= (600 Hz, 0.08 s time constant); otherwise the filter is open (it passes the samples untouched).  Sounds heard through walls are the sound beds' business: their outdoor bed (wind, rain) has its own low-pass indoors ([[file:sound-beds.org][sound-beds.org]]).
+
+* Dungeon fog
+
+=lf_better_ambience_compute_fog()= is =EnableDungeonFog=: from a generator seeded by the dungeon's name, a colour of three uniform numbers (times the darkness, 1), a start between 0 and 10 m and an end 80 .. 100 m after it, linear.  The seed is =g_str_hash()= of the name where the mod uses .NET's string hash, so a dungeon's colour differs from the mod's but is the same on every visit.  The fog reaches the lighting through =lf_lighting_set_fog_override()= (=src/world/lf-lighting-private.h=), which replaces the space's own fog on every lighting update while set; leaving the dungeon, entering a castle or turning the option off clears it.  The mod's ambient trilight tint ("Dungeon Lighting"), camera shake and rain particle tweaks are not part of this port.
+
+* API
+
+=lf_better_ambience_attach()= / =_get_for_session()=, =_update()=, =_get_effects()=, =_get_reverb()=, =_get_low_pass()=, =_attach_mix()=, =_detach_mix()=, =_get_zone()=, =_get_dungeon_fog()=; the laws =lf_reverb_zone_get_preset()=, =lf_better_ambience_select_zone()=, =_is_underwater()=, =_compute_fog()=; enums =LfReverbLevel=, =LfReverbZone=; the record =LfDungeonFog=.
+
+* Tests
+
+=tests/test-immersive-audio.c=: the preset table; the open air, the town, the tavern (a room, =stone-room= on high) and the dungeon (its type's zone and preset), off disables the reverb, headless the effects cannot go on a mix (=/better-ambience/reverb-zones=); a synthetic water region over the player submerges the head: the zone is underwater, the cut-off 600 Hz, a bright buzz through the effects comes out below a fifth of its level, the option off or leaving the water opens the filter (=/better-ambience/low-pass=); the fog is the same for a name and differs between names, within the mod's ranges, scaled by the darkness, given to the lighting in the dungeon and cleared outside (=/better-ambience/dungeon-fog=).

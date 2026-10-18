@@ -1,0 +1,34 @@
+#+title: Things to do
+#+description: The activities of M13 (U13.9): bounty boards, searchables, items lying in the world, ambient text, gravestone lore, the family line, tavern card and board games, the arena league
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+The activities arrived in M13 (unit U13.9, [[file:../design/m13-contract.org][m13-contract.org]]).  Every one is off by default behind its own option of the =activities:= section, so a plain run stays the base game.  =LfActivities= (=src/activities/lf-activities.h=) is attached to every session: it owns the pieces, handles the activate key, counts kills, moves gold, keeps the save section =activities= (version 1) and announces what happens on the =activity-event= hook ([[file:../hooks/reference.org][hooks/reference.org]]).  Scripts reach it through =lf.activities.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+Several features are re-derived from descriptions of other projects' behaviour, never from their code or text: the family line from Project Legacy, the ambient lines from Ambient Text (both Daggerfall Unity mods), the bounty boards, searchables and arena from the Daggerfall Online bible.  Every line, template, name part and number of the tables is librefall's own; the model and flat ids are Daggerfall's data indices ([[file:../licenses.org][licenses.org]]).
+
+| Option | Default | What |
+|--------+---------+------|
+| =activities.bounty-boards= | false | every other town bulletin board posts kill and fetch bounties |
+| =activities.searchables= | false | chests, crates, coffins, shelves, gravestones, sacks, baskets, pots and remains are searched once a day |
+| =activities.world-items= | false | small items lie in houses, shops and taverns |
+| =activities.ambient-text= | false | now and then a line about the place, time and weather |
+| =activities.ambient-text-seconds= | 90 | seconds of play between two checks |
+| =activities.gravestones= | false | gravestones are read for their epitaphs |
+| =activities.family-line= | false | the account's family tree; retiring hands on to an heir |
+| =activities.permadeath= | false | with the family line, death hands on to the heir too |
+| =activities.heir-gold-percent= | 50 | the share of the gold an heir inherits |
+| =activities.tavern-games= | false | Twenty-One and the mill board against patrons |
+| =activities.arena= | false | the arena league of the big cities |
+| =activities.anywhere= | false | tavern games and arena bouts anywhere (scripts, tests) |
+
+- [[file:bounties.org][bounties.org]]: =LfBountyBoard= and =LfBounty=: which boards, the notices, tiers, kills and fetches, rewards, expiry
+- [[file:world.org][world.org]]: searchables and their Luck roll, items lying in the world, ambient text, gravestone epitaphs, the scene placements they use
+- [[file:family.org][family.org]]: =LfFamilyLine=: the tree, its account file, heirs, retiring and permadeath
+- [[file:games.org][games.org]]: =LfCardGame= (Twenty-One) and =LfBoardGame= (the mill board), the patrons' rules and the wagers
+- [[file:arena.org][arena.org]]: =LfArenaLeague=: the ladder, champions, bouts, purses
+- [[file:windows.org][windows.org]]: the five windows, their layout and frame names, the =activities= key
+- [[file:saving.org][saving.org]]: the save section =activities= and what it holds

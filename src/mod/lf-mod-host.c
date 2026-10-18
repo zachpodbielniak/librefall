@@ -75,6 +75,9 @@ release_mod(
 		/* M8 (U8.5): its achievements (their progress waits for it) */
 		if (lf_achievements_get_for_session(self->session) != NULL)
 			lf_achievements_remove_owner(lf_achievements_get_for_session(self->session), mod_id);
+		/* M13 (U13.2): its world quest templates (rolled quests stay) */
+		if (lf_world_quests_get_for_session(self->session) != NULL)
+			lf_world_quests_remove_owner(lf_world_quests_get_for_session(self->session), mod_id);
 	}
 	g_debug("mod %s released: %u hook handler(s), %u overlay(s)", mod_id, handlers, overlays);
 }

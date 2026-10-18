@@ -1,0 +1,12 @@
+#+title: Survival
+#+description: Survival of M13: hunger, thirst, sleep debt, wetness and a felt temperature; camping, campfires and braziers, the survival pack, regional tavern menus and the warning before resting poisoned or diseased
+#+authors: Zach Podbielniak
+#+categories: librefall survival m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+Survival arrived in M13 (unit U13.7, [[file:../design/m13-contract.org][m13-contract.org]]), re-derived from the documented behaviour of a Daggerfall Unity mod (Climates & Calories); no code, text or art of it is used.  It is off in a plain run (=survival.enabled=).
+
+- [[file:survival.org][survival.org]]: =LfSurvival=: the felt temperature, the needs and their stages, penalties and hurts, the pack, eating and drinking, water sources, fires, camping and the rest kinds, the rest warning, the HUD indicators, the keys, the hook, the save section, =lf.survival=
+- [[file:taverns.org][taverns.org]]: the regional tavern menus (=data/tables/tavern-menus.yaml=): dishes, provisions, how a tavern finds its menu, buying

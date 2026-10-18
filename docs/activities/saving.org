@@ -1,0 +1,19 @@
+#+title: Saving the activities
+#+description: The save section activities (version 1, M13 U13.9) and what lives outside it
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+The save section =activities= (=LF_ACTIVITIES_SAVE_SECTION=, version 1, =LF_SAVE_VERSION_ACTIVITIES=) is an =a{sv}=:
+
+| Key | Type | What |
+|-----+------+------|
+| =bounties= | =a{sv}= | =taken= (=a(iiiiuuiiiiiiiiiuuss)=: kind, state, town x, town y, period, slot, region, level, mobile id, group, group index, count, progress, gold, reputation, taken day, expiry day, issuer, target) and =keys= (=as=: the notices taken before) |
+| =searched= | =a{st}= | object keys in hex -> the classic day each was searched |
+| =items= | =a(sdddv)= | the items lying in the world: space key, position, =lf_item_save_state()= |
+| =scattered= | =as= | the buildings whose items were laid |
+| =arena= | =a{sv}= | =rank=, =wins=, =losses=, =champions= (=a(sii)=: name, mobile id, wins; best first) |
+
+=lf_activities_restore_state()= validates every part into new objects before applying any; a broken section is logged and costs the activities, never the character.  A save without the section (every save before M13) loads with empty activities.  Not saved: a card hand or mill game in play (its stake was never taken), an arena bout in progress, the ambient timer.  The family tree is the account's file ([[file:family.org][family.org]]).

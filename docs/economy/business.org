@@ -1,0 +1,57 @@
+#+title: Businesses
+#+description: LfBusinesses: businesses in owned properties, staff, prices, stock and the LfStockSource extension point, the weekly demand model, events, accounts, bankruptcy and the save section "businesses" (M13, U13.5)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m13
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =business.enabled= (off by default) the player starts a business in a property of theirs ([[file:estate.org][estate.org]]): a shop, a tavern, a smithy, a caravan company, an alchemist or a bank branch.  They hire staff, set the prices and the stock, and every week the business takes customers, pays its costs and books it all in the ledger; thefts, inspections and rivals happen.  The estate owns the businesses (=lf_estate_get_businesses()=); the code is =src/estate/lf-business.{h,c}= and =lf-stock-source.{h,c}=, the numbers are in [[file:../../data/tables/estate.yaml][data/tables/estate.yaml]].  Online player shops come in M18 on the same records (each business has an owner id).
+
+* Opening and closing
+
+=lf_businesses_open(property, kind, name)= needs an owned property that is vacant or the player's home and the kind's =setup-cost= (shop 1500, tavern 2500, smithy 2000, caravan company 4000, alchemist 2500, bank branch 10000) from the purse, then the region's account.  A bank branch also needs a building of quality 12 or more in a city or hamlet.  Without a name it is called after the player ("Ilsa's Tavern").  The property's state becomes =business=; it cannot be sold or let until =lf_businesses_close()=, which moves the till into the account, lets the staff go and leaves the property vacant.
+
+* Staff
+
+=lf_businesses_get_candidates(id)= lists =candidates= (3) people looking for work this week, drawn per business per week: a name of our own lists, a role, a skill of =staff-skill= (15 .. 85) and a weekly wage of =wage-base= (12) + skill × =wage-per-skill= (4) / 10.  =lf_businesses_hire()= takes one (at most =staff-max=, 6); =lf_businesses_fire()= lets one go.
+
+| Role | Effect |
+|------+--------|
+| =clerk= | serves =clerk-capacity= (40) customers a week at skill 50 ((50 + skill) % of it); without clerks the business serves =owner-capacity= (15) |
+| =artisan= | three per mille of demand per skill point (at most +300 ‰): the cook, the smith, the alchemist, the teamster |
+| =guard= | =guard-theft= (4) points off the theft chance |
+| =accountant= | no inspection fine for missing books |
+
+* Prices and stock
+
+=lf_businesses_set_price_level(id, percent)= sets the prices at 50 .. 200 % of the usual; each point above 100 costs =price-elasticity= (9) ‰ of demand, each point below wins as much, and prices above 150 % lose reputation every week and draw fines at inspections.
+
+A business sells units of stock (=stock-per-sale= a customer; a bank branch sells a service and has none).  Stock comes from stock sources:
+
+- =LfStockSource= is a GInterface: =get_name=, =get_available(kind)= and =take(kind, units, &unit_cost, &quality)=.  =lf_businesses_add_stock_source()= adds one (its name must be new); the session adds the professions' materials bag (U13.1) as the source =crafted= (=src/professions/lf-professions-stock.c=, joined at the M13 integration): a shop takes cloth, leather, hides, gems, fibre, wood and stone, a tavern meals, fish and forage, a smithy metal, a caravan company ore, wood, stone, hides and fibre, an alchemist herbs and arcane materials, a bank branch nothing; the goods cost nothing and their quality is 45 + 10 per tier (a common unit 55, capped at 100).  Mods add their own sources the same way.
+- ="wholesale"= (=LfWholesaleStock=) is built in and cannot be removed: any amount at the kind's =unit-cost= × the region's market index, quality 50.
+
+=lf_businesses_restock(id, source, units)= takes goods (wholesale goods are paid before they are handed over, from the till, the purse and then the account) and books their cost; the stock's quality becomes the mean of old and new units.  =lf_businesses_set_restock_target(id, units)= tops the stock up from wholesale after every week (paid from the till and the account).
+
+* The week
+
+=lf_business_simulate_week(business, week)= is the demand model, a pure function of the business, the week and the seed (two calls give the same =LfBusinessWeek=):
+
+1. demand, per mille: 1000, plus half the region's index above 1000, plus the kind's =condition-demand= for each condition of the region that month (war brings a smithy +350, a crime wave a tavern +300, prosperity everyone +150 .. +250, plague takes from all), minus the price elasticity, plus 4 × (reputation - 50), plus the artisans' skill, plus 2 × (stock quality - 50), minus =rival-demand= (200) while a rival draws customers, plus a weekly swing of ±=demand-swing= (150) seeded per business per week;
+2. customers: the kind's =customers= × the town's size × demand, through =business-demand= (transform; field =value=, with =business=, =kind=, =week=, =region=);
+3. sales: the customers the staff can serve, at most the stock allows; revenue: sales × =unit-price= × price level × the region's index;
+4. costs: the staff's wages and the building's upkeep;
+5. events: a theft on a d100 below =theft-chance= (7; +5 in a crime wave, -4 per guard) takes 10 .. 30 % of the till and the week's takings; an inspection below =inspection-chance= (6) fines =inspection-fine= (200 × the town's size) when prices are above 150 % or, without an accountant, on a d100 below 50 (else it raises reputation); a rival below =rival-chance= (5) opens nearby for =rival-weeks= (4) weeks.
+
+=lf_businesses_run_week()= (the estate's week) applies it to every business: the stock sold goes, the takings go into the till, the ledger books takings, wages, upkeep, thefts and fines; the costs are paid from the till, then the region's account.  A business that cannot pay is in debt; after =debt-weeks= (2) weeks in a row it goes bankrupt and closes (=bankrupt=).  Serving nine in ten customers raises reputation by 2, serving fewer than six in ten lowers it by 3.  Then the wholesale restock runs.
+
+=lf_businesses_collect(id)= moves the till into the region's bank account.
+
+=business-event= carries =event=, =id= (the business), =amount=, =region= and =text= for =opened=, =closed=, =hired=, =fired=, =restocked=, =collected=, =theft=, =inspection=, =fine=, =rival=, =week= (=amount= is the week's profit) and =bankrupt=.
+
+* Save section
+
+The section ="estate-businesses"= (=lf_businesses_save_state()=, =a{sv}=, version 1): =version= (u), =next-id= and =next-staff= (u), =businesses= (=a(usus iiiiiiiii uuuu (uiiiiiiis) a(usiiiu))=: id, owner, property, name; kind, region, town type, price level, stock, stock quality, restock target, till, reputation; opened minute, rival weeks, debt weeks, weeks run; the last week: week, customers, sales, revenue, wages, upkeep, losses, profit, events; the staff: id, name, role, skill, wage, hired minute).  It loads after ="estate"= (sections load in name order; a business whose property is missing is refused); a save without it loads with no businesses.  The stock sources are not saved: they are registered by the code that provides them.

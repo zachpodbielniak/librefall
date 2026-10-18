@@ -1,6 +1,78 @@
 Key,Value
+Your companion reached level %d.,Your companion reached level %d.
+Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
+", a key",", a key"
+", a cache",", a cache"
+"Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper.","Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper."
+" (bountiful)"," (bountiful)"
+The delve's keeper stirs.,The delve's keeper stirs.
+Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
+Your companion is down.,Your companion is down.
+Your companion is back on its feet.,Your companion is back on its feet.
+The delve stirs anew.,The delve stirs anew.
+Caravan merchant bound for %s,Caravan merchant bound for %s
 The %s window is not available.,The %s window is not available.
 Options,Options
+%s sends its brood after you!,%s sends its brood after you!
+A curse of %s drags at your legs. You are hobbled.,A curse of %s drags at your legs. You are hobbled.
+You feel %s watching you. Your hands will not steady.,You feel %s watching you. Your hands will not steady.
+Something cut your purse: %d gold is gone. %s laughs from the dark.,Something cut your purse: %d gold is gone. %s laughs from the dark.
+"%s rifles your pack in the night, but finds no gold.","%s rifles your pack in the night, but finds no gold."
+"%s is dead. The hunt pays %d gold and %d hunt marks, and its hoard holds %s.","%s is dead. The hunt pays %d gold and %d hunt marks, and its hoard holds %s."
+%s is dead. The hunt pays %d gold and %d hunt marks.,%s is dead. The hunt pays %d gold and %d hunt marks.
+You spared %s. The hunt pays %d hunt marks.,You spared %s. The hunt pays %d hunt marks.
+You give up the hunt for %s.,You give up the hunt for %s.
+The hunt for %s has failed.,The hunt for %s has failed.
+It is here. Kill it!,It is here. Kill it!
+Its lair,Its lair
+Its lair is marked on your map,Its lair is marked on your map
+"Signs %u of %u, lair within %.0f m","Signs %u of %u, lair within %.0f m"
+Next sign,Next sign
+"Search the wilds, or ask a board","Search the wilds, or ask a board"
+It stole %d gold from you,It stole %d gold from you
+Hard,Hard
+Nightmare,Nightmare
+Normal,Normal
+Blood trail,Blood trail
+Remains,Remains
+Rumour,Rumour
+Tracks,Tracks
+"Fresh tracks, deep and wide apart. They lead %s.","Fresh tracks, deep and wide apart. They lead %s."
+"Broken branches and churned earth: it passed here, heading %s.","Broken branches and churned earth: it passed here, heading %s."
+"Prints in the soft ground, no older than a day, going %s.","Prints in the soft ground, no older than a day, going %s."
+"A trail of blood, still wet, winds away %s.","A trail of blood, still wet, winds away %s."
+Dark drops on the stones. Something wounded went %s.,Dark drops on the stones. Something wounded went %s.
+"Bloodied grass, trampled flat, points %s.","Bloodied grass, trampled flat, points %s."
+"The torn remains of its last kill. Its lair cannot be far, to the %s.","The torn remains of its last kill. Its lair cannot be far, to the %s."
+Gnawed bones and scattered gear. The stench comes from the %s.,Gnawed bones and scattered gear. The stench comes from the %s.
+What is left of a traveller. Whatever did this went %s.,What is left of a traveller. Whatever did this went %s.
+"A drover swears he saw it at dusk, out to the %s.","A drover swears he saw it at dusk, out to the %s."
+A hunter lowers her voice: it was last seen %s of here.,A hunter lowers her voice: it was last seen %s of here.
+"Over a cup, a guard tells of a beast that prowls %s.","Over a cup, a guard tells of a beast that prowls %s."
+%s: it is close now. Be ready.,%s: it is close now. Be ready.
+east,east
+north-east,north-east
+north,north
+north-west,north-west
+west,west
+south-west,south-west
+south,south
+south-east,south-east
+here,here
+Raiders out of %s are marching on %s; they will be there in about %d hours.,Raiders out of %s are marching on %s; they will be there in about %d hours.
+caravan,caravan
+travellers,travellers
+The %s bound for %s drove off the bandits.,The %s bound for %s drove off the bandits.
+Bandits overcame the %s bound for %s.,Bandits overcame the %s bound for %s.
+Raiders have plundered %s.,Raiders have plundered %s.
+The raiders were driven off from %s.,The raiders were driven off from %s.
+Bandits are attacking the caravan!,Bandits are attacking the caravan!
+Bandits are attacking the travellers!,Bandits are attacking the travellers!
+"Not now, we are under attack!","Not now, we are under attack!"
+We have nothing to trade.,We have nothing to trade.
+A traveller bound for %s greets you.,A traveller bound for %s greets you.
+%s is asleep.,%s is asleep.
+Someone,Someone
 "%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
 "%s: %s, %u near","%s: %s, %u near"
 Back in the queue for %s (%u waiting).,Back in the queue for %s (%u waiting).
@@ -42,7 +114,6 @@ the save is too large for the realm (%u KiB),the save is too large for the realm
 the realm could not be reached,the realm could not be reached
 offline,offline
 travelling,travelling
-here,here
 "dungeon %d,%d","dungeon %d,%d"
 "indoors %d,%d","indoors %d,%d"
 indoors,indoors
@@ -229,6 +300,19 @@ Rim,Rim
 Show,Show
 Bars: uses towards the next point,Bars: uses towards the next point
 Achievement earned,Achievement earned
+Week %u: %s   Keys %d   Journey %d,Week %u: %s   Keys %d   Journey %d
+no affixes,no affixes
+No delves in this region.,No delves in this region.
+"Tier %d: foes +%d levels, %s rewards%s","Tier %d: foes +%d levels, %s rewards%s"
+" (costs a key)"," (costs a key)"
+"Affixes: ","Affixes: "
+none,none
+"Companion: %s, level %d","Companion: %s, level %d"
+Talent points: %d free,Talent points: %d free
+Delves,Delves
+Tier -,Tier -
+Tier +,Tier +
+There is no delve board here.,There is no delve board here.
 tank,tank
 healer,healer
 damage,damage
@@ -344,6 +428,27 @@ Bottom,Bottom
 Left,Left
 Right,Right
 Mode,Mode
+foe,foe
+"Revenant %s (%s, %d)","Revenant %s (%s, %d)"
+Hunt marks: %d,Hunt marks: %d
+Hunt Vendor,Hunt Vendor
+Hunt Board,Hunt Board
+Board,Board
+Vendor,Vendor
+Buy,Buy
+Hunt,Hunt
+No prey is posted here today.,No prey is posted here today.
+You are not hunting anything.,You are not hunting anything.
+You ask around about your prey.,You ask around about your prey.
+Bought %s.,Bought %s.
+The lure draws out a new sign of your prey.,The lure draws out a new sign of your prey.
+The hunt is on. Its first sign is marked on your map.,The hunt is on. Its first sign is marked on your map.
+Rumours,Rumours
+There is no hunt board here. Look in a tavern or a guild hall.,There is no hunt board here. Look in a tavern or a guild hall.
+You take up the hunt for %s (%s).,You take up the hunt for %s (%s).
+You know where %s lairs now. It is marked on your map.,You know where %s lairs now. It is marked on your map.
+%s was hunting you! It strikes from behind.,%s was hunting you! It strikes from behind.
+%s rises from its lair.,%s rises from its lair.
 Video,Video
 Audio,Audio
 Controls,Controls
@@ -373,6 +478,13 @@ Sound volume,Sound volume
 Music,Music
 Alternate music,Alternate music
 Positional sound,Positional sound
+Footsteps,Footsteps
+Armour sway,Armour sway
+Reverb,Reverb
+Muffled sounds,Muffled sounds
+Dungeon fog,Dungeon fog
+Sound beds,Sound beds
+Sound bed volume,Sound bed volume
 Mouse sensitivity,Mouse sensitivity
 Invert mouse,Invert mouse
 Head bobbing,Head bobbing
@@ -427,6 +539,38 @@ Way-out compass,Way-out compass
 Dungeon sense,Dungeon sense
 Sense cooldown (s),Sense cooldown (s)
 Lever echo,Lever echo
+Weapon glow,Weapon glow
+Blood decals,Blood decals
+Handheld torch,Handheld torch
+Shield in view,Shield in view
+Weapon condition,Weapon condition
+Reduced motion,Reduced motion
+Flash strength,Flash strength
+Colour-blind filter,Colour-blind filter
+Colour-blind mode,Colour-blind mode
+High contrast,High contrast
+256 colours,256 colours
+Dither,Dither
+4:3 view,4:3 view
+Shadows,Shadows
+Light in the air,Light in the air
+Clustered lights,Clustered lights
+Interior lighting,Interior lighting
+Time-of-day colours,Time-of-day colours
+"Sun, moons and stars","Sun, moons and stars"
+Procedural sky,Procedural sky
+Clouds,Clouds
+Cloud shadows,Cloud shadows
+Sky time-lapse,Sky time-lapse
+Water,Water
+Windows,Windows
+Heat haze,Heat haze
+Distant land,Distant land
+Grass,Grass
+Trees,Trees
+Morrowind bodies,Morrowind bodies
+Morrowind arms,Morrowind arms
+Morrowind townspeople,Morrowind townspeople
 On,On
 Off,Off
 Auto,Auto
@@ -523,3 +667,12 @@ Notebook,Notebook
 Messages,Messages
 Current Quests,Current Quests
 Ag,Ag
+World Quests: %s  (emissary %u/%u%s),World Quests: %s  (emissary %u/%u%s)
+", paid",", paid"
+World Quests: %s,World Quests: %s
+World Quests: no region here,World Quests: no region here
+"At ","At "
+" (on offer)"," (on offer)"
+Rewards:,Rewards:
+No world quests here.,No world quests here.
+Take,Take

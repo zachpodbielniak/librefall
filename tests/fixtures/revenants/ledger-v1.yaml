@@ -1,0 +1,8 @@
+# A hand-written feud ledger file, layout 1 (U12.3, docs/entity/revenants.org).
+# Ledger 00c0ffee00c0ffee of Wren: a living grade-2 orc with a lair, an
+# ended feud with its trophy, and id 2 forgotten (pushed out earlier).
+version: 1
+ledger-id: 00c0ffee00c0ffee
+character: Wren
+type: a{sv}
+state: "{'ledger-id': <'00c0ffee00c0ffee'>, 'character': <'Wren'>, 'next-id': <uint32 4>, 'revision': <uint32 9>, 'forgotten': <[uint32 2]>, 'records': <[<{'id': <uint32 1>, 'revision': <uint32 7>, 'seed': <uint32 4242>, 'given': <'Grushnak'>, 'name': <'Grushnak the Gravedigger'>, 'kind-name': <'Orc'>, 'mobile-id': <7>, 'humanoid': <false>, 'level': <6>, 'grade': <2>, 'rank': <'elite'>, 'affixes': <''>, 'deed': <'slew'>, 'state': <'biding'>, 'end': <'none'>, 'kills': <uint32 2>, 'escapes': <uint32 0>, 'returns': <uint32 1>, 'born': <uint64 100000>, 'due': <uint64 300000>, 'origin-x': <101>, 'origin-y': <200>, 'lair-name': <'Castle Test'>, 'lair-x': <101>, 'lair-y': <200>}>, <{'id': <uint32 3>, 'revision': <uint32 9>, 'seed': <uint32 77>, 'given': <'Varis'>, 'name': <'Varis the Scarred'>, 'kind-name': <'Spellsword'>, 'mobile-id': <129>, 'humanoid': <true>, 'level': <4>, 'grade': <1>, 'rank': <'plain'>, 'affixes': <''>, 'deed': <'fled'>, 'state': <'ended'>, 'end': <'slain'>, 'kills': <uint32 0>, 'escapes': <uint32 1>, 'returns': <uint32 1>, 'born': <uint64 120000>, 'due': <uint64 250000>, 'trophy': <\"Varis' Requiem\">}>]>}"

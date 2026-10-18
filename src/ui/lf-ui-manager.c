@@ -52,7 +52,20 @@ struct _LfUiManager {
 
 	guint        world_ready_id;
 	guint        space_changed_id;
+
+	/* M14 (U14.5): the live skin switch */
+	LfAssets    *assets;        /* owned, nullable: what lf_ui_manager_load_skin() loaded from */
+	gint         screen_width;  /* of the last layout, 0 before one */
+	gint         screen_height;
+	guint        skin_switches; /* lf_ui_manager_get_skin_switch_count() */
 };
+
+enum {
+	SIGNAL_SKIN_CHANGED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(LfUiManager, lf_ui_manager, G_TYPE_OBJECT)
 
@@ -146,6 +159,8 @@ apply_scale(LfUiManager *self)
 		lf_ui_skin_classic_set_scale(LF_UI_SKIN_CLASSIC(self->skin), scale);
 	else if (LF_IS_UI_SKIN_MODERN(self->skin))
 		lf_ui_skin_modern_set_scale(LF_UI_SKIN_MODERN(self->skin), scale);
+	else if (LF_IS_UI_SKIN_PLUS(self->skin))
+		lf_ui_skin_plus_set_scale(LF_UI_SKIN_PLUS(self->skin), scale);
 }
 
 static void
@@ -157,6 +172,31 @@ on_scale_changed(
 	(void)config;
 	(void)pspec;
 	apply_scale(LF_UI_MANAGER(user_data));
+}
+
+/* --- M14 (U14.5): ui.skin follows the configuration at run time --- */
+
+static void
+on_skin_kind_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfUiManager *self;
+	g_autoptr(GError) error = NULL;
+	LfUiSkinKind kind;
+
+	(void)pspec;
+	self = LF_UI_MANAGER(user_data);
+	/* before the window loaded a skin the first load picks it up */
+	if (self->assets == NULL)
+		return;
+	kind = LF_UI_SKIN_KIND_CLASSIC;
+	g_object_get(config, "ui-skin", &kind, NULL);
+	if (!lf_ui_manager_switch_skin(self, kind, &error))
+		g_warning("UI skin '%s' could not be switched to (%s); keeping the current skin",
+		          lf_enum_to_nick(LF_TYPE_UI_SKIN_KIND, (gint)kind),
+		          error != NULL ? error->message : "unknown error");
 }
 
 /* --- GObject --- */
@@ -193,6 +233,7 @@ lf_ui_manager_dispose(GObject *object)
 		g_hash_table_remove_all(self->events);
 
 	g_clear_object(&self->skin);
+	g_clear_object(&self->assets);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
 
@@ -220,6 +261,11 @@ lf_ui_manager_class_init(LfUiManagerClass *klass)
 	object_class = G_OBJECT_CLASS(klass);
 	object_class->dispose = lf_ui_manager_dispose;
 	object_class->finalize = lf_ui_manager_finalize;
+
+	/* LfUiManager::skin-changed (documented in lf-ui-manager.h) */
+	signals[SIGNAL_SKIN_CHANGED] = g_signal_new("skin-changed",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 1, LF_TYPE_UI_SKIN);
 }
 
 static void
@@ -271,6 +317,9 @@ lf_ui_manager_new(
 		on_space_changed, self, NULL, 0);
 	g_signal_connect_object(config, "notify::ui-scale",
 		G_CALLBACK(on_scale_changed), self, 0);
+	/* M14 (U14.5): the live skin switch */
+	g_signal_connect_object(config, "notify::ui-skin",
+		G_CALLBACK(on_skin_kind_changed), self, 0);
 	return self;
 }
 
@@ -306,8 +355,68 @@ lf_ui_manager_set_skin(
 	g_return_if_fail(LF_IS_UI_MANAGER(self));
 	g_return_if_fail(skin == NULL || LF_IS_UI_SKIN(skin));
 
+	if (self->skin == skin)
+		return;
+	/* M14 (U14.5): replacing a skin is a switch: every frame stays, the
+	 * layout follows the new canvas, windows rebuild their contents */
+	if (self->skin != NULL && skin != NULL) {
+		g_autoptr(LfHookEvent) args = NULL;
+		const gchar *nick;
+
+		g_set_object(&self->skin, skin);
+		apply_scale(self);
+		self->skin_switches++;
+		if (self->screen_width > 0 && self->screen_height > 0)
+			lf_ui_manager_layout(self, self->screen_width, self->screen_height);
+		g_signal_emit(self, signals[SIGNAL_SKIN_CHANGED], 0, skin);
+		args = lf_ui_args_new();
+		nick = lf_enum_to_nick(LF_TYPE_UI_SKIN_KIND, (gint)lf_ui_skin_get_kind(skin));
+		lf_hook_event_set_string(args, "skin", nick != NULL ? nick : "");
+		lf_ui_manager_fire_event(self, "SKIN_CHANGED", args);
+		return;
+	}
 	g_set_object(&self->skin, skin);
 	apply_scale(self);
+}
+
+/*
+ * lf_ui_manager_switch_skin:
+ * Builds and loads the new skin before anything changes, so a skin that
+ * fails to load leaves the current one drawing.
+ */
+gboolean
+lf_ui_manager_switch_skin(
+	LfUiManager   *self,
+	LfUiSkinKind   kind,
+	GError       **error
+){
+	g_autoptr(LfUiSkin) skin = NULL;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (self->assets == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "no UI skin is loaded yet (lf_ui_manager_load_skin() runs with the window)");
+		return FALSE;
+	}
+	if (self->skin != NULL && lf_ui_skin_get_kind(self->skin) == kind)
+		return TRUE;
+	skin = lf_ui_skin_new(kind, error);
+	if (skin == NULL)
+		return FALSE;
+	if (!lf_ui_skin_load(skin, self->assets, error))
+		return FALSE;
+	lf_ui_manager_set_skin(self, skin);
+	return TRUE;
+}
+
+guint
+lf_ui_manager_get_skin_switch_count(LfUiManager *self)
+{
+	g_return_val_if_fail(LF_IS_UI_MANAGER(self), 0);
+
+	return self->skin_switches;
 }
 
 LfUiSkin *
@@ -349,6 +458,8 @@ lf_ui_manager_load_skin(
 	}
 	if (!lf_ui_skin_load(skin, assets, error))
 		return FALSE;
+	/* M14 (U14.5): later ui.skin changes switch with these assets */
+	g_set_object(&self->assets, assets);
 	lf_ui_manager_set_skin(self, skin);
 	return TRUE;
 }
@@ -713,6 +824,9 @@ lf_ui_manager_layout(
 
 	g_return_if_fail(LF_IS_UI_MANAGER(self));
 
+	/* M14 (U14.5): a skin switch lays out again at this size */
+	self->screen_width = screen_width;
+	self->screen_height = screen_height;
 	if (self->skin != NULL) {
 		lf_ui_skin_get_canvas(self->skin, screen_width, screen_height,
 		                      &self->canvas_width, &self->canvas_height,
@@ -835,6 +949,8 @@ lf_ui_manager_draw(
 	lf_ui_manager_layout(self, screen_width, screen_height);
 	order = draw_order(self);
 
+	/* M14 (U14.8): high contrast and the colour-blind filter */
+	lf_ui_skin_apply_accessibility(skin, self->config, screen_width, screen_height);
 	lf_ui_skin_begin(skin, screen_width, screen_height);
 	for (i = 0; i < order->len; i++) {
 		LfUiFrame *frame;

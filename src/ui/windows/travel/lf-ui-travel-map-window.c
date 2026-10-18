@@ -140,6 +140,8 @@ typedef struct {
 	guint               marks_shown;
 	guint               pin_frames;       /* U8.8: map pin frames created */
 	guint               pins_shown;
+	guint               event_frames;     /* M13 U13.4: gate and boss mark frames created */
+	guint               events_shown;
 	gboolean            open;
 
 	/* M7 parity (U7.3): a pick mode (the Mages Guild's teleport) takes
@@ -549,6 +551,105 @@ refresh_pin_marks(
 	state->pins_shown = shown;
 }
 
+/* one gate or boss mark of the open region at map pixel (@map_x, @map_y) */
+static gboolean
+place_event_mark(
+	LfUiWindows *w,
+	TravelState *state,
+	LfUiFrame   *region_frame,
+	guint        index,
+	gint         map_x,
+	gint         map_y,
+	gfloat       r,
+	gfloat       g,
+	gfloat       b
+){
+	g_autofree gchar *name = NULL;
+	LfUiFrame *frame;
+	gfloat size;
+	gint x;
+	gint y;
+
+	if (map_x < 0 || map_y < 0 || lf_travel_map_get_region_of_pixel(state->map, map_x, map_y) != state->region)
+		return FALSE;
+	lf_travel_map_pixel_to_panel(state->map, (guint)state->region, state->map_index, map_x, map_y, &x, &y);
+	if (!zoom_point(state, &x, &y))
+		return FALSE;
+	name = g_strdup_printf("TravelMapWindowEventMark%u", index);
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+	if (frame == NULL) {
+		g_autoptr(GError) error = NULL;
+
+		frame = lf_ui_win_make(w, "Texture", name, region_frame, &error);
+		if (frame == NULL)
+			return FALSE;
+		lf_ui_frame_set_mouse_enabled(frame, FALSE);
+		lf_ui_frame_set_level(frame, lf_ui_frame_get_level(region_frame) + 11);
+		state->event_frames++;
+	}
+	lf_ui_texture_set_color(LF_UI_TEXTURE(frame), r, g, b, 1.0f);
+	size = state->zoom ? 5.0f : 4.0f;
+	/* beside the dot (down and left), clear of the quest and pin marks */
+	lf_ui_win_place(frame, (gfloat)x - size - 1.0f, (gfloat)y + 1.0f, size, size);
+	lf_ui_frame_show(frame);
+	return TRUE;
+}
+
+/*
+ * refresh_event_marks (M13, U13.4):
+ * The open Oblivion gate's town (deep red) and the world bosses
+ * stirring or standing at their sites (orange) in the open region.
+ */
+static void
+refresh_event_marks(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	LfUiFrame *region_frame;
+	guint shown;
+	guint i;
+
+	shown = 0;
+	region_frame = lf_ui_win_get(w, "TravelMapWindowRegion", LF_TYPE_UI_TEXTURE);
+	if (state->region >= 0 && state->map != NULL && region_frame != NULL && session != NULL) {
+		LfGates *gates;
+		LfWorldBosses *bosses;
+
+		gates = lf_gates_get_for_session(session);
+		if (gates != NULL) {
+			g_autoptr(LfGate) gate = NULL;
+
+			gate = lf_gates_get_open(gates);
+			if (gate != NULL &&
+			    place_event_mark(w, state, region_frame, shown, gate->map_x, gate->map_y, 0.85f, 0.08f, 0.04f))
+				shown++;
+		}
+		bosses = lf_world_bosses_get_for_session(session);
+		if (bosses != NULL) {
+			g_autoptr(GPtrArray) list = NULL;
+
+			list = lf_world_bosses_list(bosses);
+			for (i = 0; i < list->len; i++) {
+				const LfWorldBoss *boss;
+
+				boss = (const LfWorldBoss *)g_ptr_array_index(list, i);
+				if (boss->state == LF_WORLD_BOSS_STATE_WAITING)
+					continue;
+				if (place_event_mark(w, state, region_frame, shown, boss->site_x, boss->site_y, 1.0f, 0.55f,
+				                     0.05f))
+					shown++;
+			}
+		}
+	}
+	for (i = shown; i < state->event_frames; i++) {
+		g_autofree gchar *name = g_strdup_printf("TravelMapWindowEventMark%u", i);
+
+		lf_ui_win_set_shown(w, name, FALSE);
+	}
+	state->events_shown = shown;
+}
+
 /* the crosshair lines through the identified pixel */
 static void
 refresh_crosshair(
@@ -796,6 +897,7 @@ refresh(LfUiWindows *w)
 	refresh_dots(w, state, session_travel(session));
 	refresh_quest_marks(w, state, session);
 	refresh_pin_marks(w, state, session);
+	refresh_event_marks(w, state, session);
 	refresh_crosshair(w, state);
 	refresh_buttons(w, state);
 	refresh_label(w, state, session);
@@ -2072,4 +2174,15 @@ lf_ui_travel_map_window_get_pin_mark_count(LfUiManager *ui)
 
 	state = travel_state(ui);
 	return state != NULL ? state->pins_shown : 0;
+}
+
+guint
+lf_ui_travel_map_window_get_event_mark_count(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0);
+
+	state = travel_state(ui);
+	return state != NULL ? state->events_shown : 0;
 }

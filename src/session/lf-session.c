@@ -25,6 +25,7 @@
 #include "save/lf-save-migrations-private.h"
 #include "combat/lf-casting-private.h"
 #include "items/lf-items-private.h"
+#include "professions/lf-professions-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -145,6 +146,10 @@ struct _LfSession {
 	LfMotorInput    input;       /* latched; yaw replaced per tick */
 	gfloat          yaw;
 	gfloat          pitch;
+	/* M14 (U14.7): a VR controller's aim, lf_session_set_aim_ray() */
+	gboolean        aim_set;
+	gfloat          aim_origin[3];
+	gfloat          aim_direction[3];
 	gdouble         fixed_dt;
 	gdouble         accumulator;
 	gdouble         time;
@@ -1726,6 +1731,9 @@ create_m7(LfSession *self)
 	 * pulse and the lever echo (nothing saved) */
 	lf_map_pins_attach(self);
 	lf_dungeon_sense_attach(self);
+	/* U12.4: the town watch fighting monsters in town (nothing saved
+	 * here; the defenders' flag rides the enemy records) */
+	lf_town_watch_attach(self);
 	/* U8.8, base-game leftovers: the towns' bulletin boards and the
 	 * animals' calls near the player */
 	lf_bulletin_boards_attach(self);
@@ -1751,6 +1759,49 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* U12.3: revenants and feuds (save section "revenants" and the
+	 * ledger file of the profile) */
+	lf_revenants_attach(self);
+	/* U12.5: delves (save section "delves") */
+	lf_delves_attach(self);
+	/* U13.1: professions (save section "professions", the materials bag
+	 * that takes over the gear's materials) and fishing */
+	lf_professions_attach(self);
+	lf_fishing_attach(self);
+	/* U13.2: the world quest boards (save section "worldquests"), the
+	 * quest log's objective source; idle while worldquests.enabled is off */
+	lf_world_quests_attach(self);
+	/* U13.3: hunts (save section "hunts"; after the ledger: revenants
+	 * can be prey) */
+	lf_hunts_attach(self);
+	/* M13 (U13.4): Oblivion gates and world bosses (after the foes: they
+	 * promote their wardens and bosses through them) */
+	lf_gates_attach(self);
+	lf_world_bosses_attach(self);
+	/* U13.5: real estate, businesses and investments (save sections
+	 * "estate", "businesses", "investments") */
+	lf_estate_attach(self);
+	/* M13 integration: the professions' bag is the businesses' "crafted"
+	 * stock source */
+	lf_professions_stock_register(self);
+	/* M13 (U13.6): the living world (save section "living") */
+	lf_living_attach(self);
+	/* U13.7: survival (survival.*, save section "survival") */
+	lf_survival_attach(self);
+	/* U13.8: law and standing (save section "law"; off by default) */
+	lf_law_attach(self);
+	/* M13 (U13.9): things to do (save section "activities"; the family
+	 * tree is the account's file) */
+	lf_activities_attach(self);
+	/* M14 (U14.2): weather fronts, the daily wind, lying snow (save
+	 * section "atmosphere"; weather.*) */
+	lf_atmosphere_attach(self);
+	/* M14 (U14.6): immersive footsteps and armour sway, Better Ambience
+	 * (reverb zones, low-pass, dungeon fog), the sound beds (nothing
+	 * saved) */
+	lf_footsteps_attach(self);
+	lf_better_ambience_attach(self);
+	lf_sound_beds_attach(self);
 	/* M17 (U17.2): bot brains and companions (save section "bots";
 	 * bots.*: nothing runs while off) */
 	lf_bots_attach(self);
@@ -2418,6 +2469,11 @@ lf_session_activate(
 	direction[1] = sinf(pitch);
 	direction[2] = cosf(yaw) * cosf(pitch);
 	lf_player_motor_get_eye_position(self->motor, eye);
+	/* M14 (U14.7): a VR controller points instead of the eyes */
+	if (self->aim_set) {
+		memcpy(eye, self->aim_origin, sizeof(self->aim_origin));
+		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
+	}
 
 	/* --- M3: a container in reach, not behind the first wall, opens --- */
 	if (self->loot != NULL) {
@@ -2497,6 +2553,59 @@ lf_session_get_player_ray(
 	direction[1] = sinf(pitch);
 	direction[2] = cosf(yaw) * cosf(pitch);
 	lf_player_motor_get_eye_position(self->motor, eye);
+	/* M14 (U14.7): the VR controller's aim */
+	if (self->aim_set) {
+		memcpy(eye, self->aim_origin, sizeof(self->aim_origin));
+		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
+	}
+	return TRUE;
+}
+
+/*
+ * lf_session_set_aim_ray:
+ * M14 (U14.7): the controller's ray replaces the look's for aiming.
+ */
+void
+lf_session_set_aim_ray(
+	LfSession    *self,
+	const gfloat *origin,
+	const gfloat *direction
+){
+	gfloat length;
+
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	self->aim_set = FALSE;
+	if (origin == NULL || direction == NULL)
+		return;
+	if (!isfinite(origin[0]) || !isfinite(origin[1]) || !isfinite(origin[2]) ||
+	    !isfinite(direction[0]) || !isfinite(direction[1]) || !isfinite(direction[2]))
+		return;
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	               direction[2] * direction[2]);
+	if (length < 1e-6f)
+		return;
+	memcpy(self->aim_origin, origin, sizeof(self->aim_origin));
+	self->aim_direction[0] = direction[0] / length;
+	self->aim_direction[1] = direction[1] / length;
+	self->aim_direction[2] = direction[2] / length;
+	self->aim_set = TRUE;
+}
+
+gboolean
+lf_session_get_aim_ray(
+	LfSession *self,
+	gfloat    *origin,
+	gfloat    *direction
+){
+	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
+
+	if (!self->aim_set)
+		return FALSE;
+	if (origin != NULL)
+		memcpy(origin, self->aim_origin, sizeof(self->aim_origin));
+	if (direction != NULL)
+		memcpy(direction, self->aim_direction, sizeof(self->aim_direction));
 	return TRUE;
 }
 

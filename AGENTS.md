@@ -30,7 +30,8 @@ make test-arena2     # opt-in: readers and builders against real data ($LIBREFAL
 make test-play       # opt-in: tests/play/*.lua headless new games against real data
 make test-window     # opt-in: tests/window/*.lua in the game window (display), keeps screenshots
 make test-certify    # opt-in: tests/certify/*.lua: opening, guilds, main quest, endings (M7)
-make tests TEST_JOBS=1   # test targets run 4 items at once after the build (tests/run-parallel.sh); 1 = serial, live output
+make tests TEST_JOBS=1   # test targets run nproc items at once after the build (tests/run-parallel.sh); 1 = serial, live output
+make test-certify CERTIFY_OPTIONS="-s ai.navigation=navmesh"   # the certification with a milestone's options on
 make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests   # sanitizers (build/sanitize)
 make clean           # current build type; never `make -j clean all`
 ```

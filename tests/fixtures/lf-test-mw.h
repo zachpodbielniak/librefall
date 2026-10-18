@@ -104,6 +104,62 @@ GBytes *lf_test_mw_dds_dxt1(guint width, guint height, guint mips, guint16 rgb56
  */
 void lf_test_mw_write_install(const gchar *root, gboolean with_tribunal);
 
+/* --- M14 bodies (the Morrowind layer) --- */
+
+/*
+ * a biped skeleton like base_anim.nif: "Bip01" -> "Bip01 Pelvis" (0 0 80)
+ * -> "Bip01 Spine2" (z 100, with the attach node "Chest") -> "Bip01 R
+ * UpperArm" (10 0 100) -> "Bip01 R Forearm" (10 0 80, attach "Right
+ * Forearm") -> "Bip01 R Hand" (10 0 60, attach "Right Hand" and "Weapon
+ * Bone" at 10 1 58), and the mirror image on the left (-10 ..., attach
+ * "Left Forearm", "Left Hand"); no shapes
+ */
+GBytes *lf_test_mw_nif_biped(void);
+
+/*
+ * a skins file: the bones "Bip01 Spine2" (z 100) and "Bip01 R Hand"
+ * (10 0 60) and two skinned shapes, "Tri Chest" (three vertices around
+ * 0 0 100, weight 1 on the spine) and "Tri Right Hand 0" (three
+ * vertices around 10 0 60, weight 1 on the hand), textures
+ * "tx_test_skin.tga"
+ */
+GBytes *lf_test_mw_nif_skins(void);
+
+/*
+ * a rigid part: the shape @name, one triangle (1 0 0) (2 0 0) (1 0 1)
+ * under a "Root" node, texture "tx_test_part.tga"
+ */
+GBytes *lf_test_mw_nif_rigid(const gchar *name);
+
+/* an effect made only of a particle system's texture: "Root" with a
+ * NiSourceTexture "tx_test_glow.tga" as a property and no shapes */
+GBytes *lf_test_mw_nif_effect(void);
+
+/*
+ * a biped KF: text keys Idle (0 .. 1), WalkForward (1 .. 2),
+ * WalkForward1h (2 .. 3), Idle1h (3 .. 4), WeaponOneHand Chop Start
+ * (4), Chop Hit (4.5), "WeaponOneHand: Chop Small Follow Stop" with the
+ * continuation line "Slash Start" (5), Slash Hit (5.5), Slash Small
+ * Follow Stop (6) (no thrust), SpellCast Target Start (7), Target
+ * Release (7.5), Target Stop (8), Jump (8 .. 9); tracks "Bip01"
+ * (constant translation 5 0 0) and "Bip01 R UpperArm" (rotation
+ * identity at 0, 90 degrees about X at 4.5, identity at 9)
+ */
+GBytes *lf_test_mw_kf_biped(void);
+
+/*
+ * a master for the body tests: RACE "Breton" (playable) and "Khajiit"
+ * (beast); BODY skin parts for Breton men (chest and hand in
+ * "b\test_skins.nif", "b_n_breton_m_hand.1st", forearm in
+ * "b\test_forearm.nif", heads 01 and 02, hair 01, a vampire head) and
+ * women (chest only), a Khajiit foot; armour parts "a_test_cuirass"
+ * (chest), "a_test_helm" (head), "a_test_boot" (foot) and the clothing
+ * part "c_test_shirt" (chest); ARMO "test_cuirass" (type 1), "test_helm"
+ * (type 0), "test_boots" (type 5, both feet); CLOT "test_shirt";
+ * WEAP "iron longsword" (model "w\test_sword.nif")
+ */
+GBytes *lf_test_mw_esm_bodies(void);
+
 G_END_DECLS
 
 #endif /* LF_TEST_MW_H */

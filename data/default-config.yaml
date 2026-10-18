@@ -38,6 +38,74 @@ video:
   dungeon-textures: classic
   # Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) [0.25 .. 1]
   render-scale: 1
+  # 3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the torch), high (three cascades, two shadowed lights: the torch and a spell or a key light), ultra (four cascades, four shadowed lights, softer edges) (M14) [off, low, medium, high, ultra]
+  shadows: off
+  # How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, ultra: one and a half) (M14) [10 .. 1000]
+  shadow-distance: 80
+  # Spell lights (Light, missiles, impacts, the casting hand) cast shadows when video.shadows has shadowed lights (high and ultra; medium shadows the torch only) (M14)
+  spell-shadows: true
+  # Light in the air: dust that the torch and the braziers shine through in dungeons, sun shafts behind buildings at dawn and dusk; shafts need video.shadows (M14)
+  volumetric-air: false
+  # How thick the volumetric air is, as a multiple of librefall's own (0 .. 4) (M14) [0 .. 4]
+  volumetric-density: 1
+  # Sort the point lights into clusters of the light grid stacked 4 metres high with up to 32 lights each, so every candle and torch of stacked dungeon levels lights its own surroundings (classic: one layer of 16) (M14)
+  clustered-lights: false
+  # Building interiors: classic (the day or night ambient) or daylight (daylight through the windows by day with the candles dimmed, the candles alone at night) (M14) [classic, daylight]
+  interior-lighting: classic
+  # Grade the 3D view with colour lookup tables blended by the hour (dawn, day, dusk, night), the weather (rain, snow, fog) and the space (dungeons), on top of colour.* (M14)
+  lut-time-of-day: false
+  # How much of the lookup tables' colour the 3D view takes (0 .. 1) (M14) [0 .. 1]
+  lut-strength: 1
+  # A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables of video.lut-time-of-day (null: none) (M14)
+  lut-dir: null
+  # A .cube colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables (null: none) (M14)
+  colour-lut: null
+  # Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the vr.* options tune it
+  vr: false
+  # Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky
+  sky-bodies: false
+  # Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow)
+  sky-procedural: false
+  # Draw a drifting, layered cloud deck whose cover follows the weather
+  sky-clouds: false
+  # The clouds' shadows drift over the ground by day (with video.sky-clouds)
+  sky-cloud-shadows: false
+  # While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time
+  sky-time-lapse: false
+  # The look of water outside and in dungeons: classic (the animated water tiles) or shader (waves, reflections of the sky and the scene, refraction and shoreline foam) (M14) [classic, shader]
+  water: classic
+  # Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) [classic, real]
+  windows: classic
+  # A heat shimmer about the horizon outside when the air is hot (deserts and the subtropics on sunny afternoons, by climate, hour, season and weather) (M14)
+  heat-haze: false
+  # Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14)
+  horizon-ring: false
+  # How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) [1 .. 64]
+  horizon-distance: 8
+  # Add rolling hills, ridges and gullies to the wilderness terrain (deterministic, the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; applies from the next game or load (M14)
+  landforms: false
+  # The largest rise or fall the landforms add to the terrain, in metres (M14) [1 .. 40]
+  landform-relief: 10
+  # Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind and fading out with distance (M14)
+  grass: false
+  # How thick the grass grows, 0.1 .. 1 (M14) [0.1 .. 1]
+  grass-density: 0.69999999999999996
+  # How far from you grass grows, in metres (it thins out over the last third) (M14) [10 .. 120]
+  grass-distance: 45
+  # Trees: classic (the nature billboards) or low-poly (librefall's own low-poly tree models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay billboards); applies to the land streamed after it changes (M14) [classic, low-poly]
+  trees: classic
+  # Enchanted weapons glow in the first-person view, coloured by the school of their enchantment
+  weapon-glow: false
+  # Hits leave blood decals on the walls and floors the spray reaches; they fade after a while
+  blood-decals: false
+  # A carried torch, lantern or candle is held in the free hand in first person, and the player's light flickers with its flame
+  handheld-torch: false
+  # Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14)
+  palettize: false
+  # With video.palettize, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14)
+  dither: false
+  # Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14)
+  aspect-correct: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -176,9 +244,29 @@ audio:
   music-enabled: true
   # Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons
   alternate-music: false
+  # Footsteps: classic (one pair of clips per space, a step every 2.5 m) or immersive (Immersive Footsteps: the ground, floor and boots choose the clips, the armour's weight their volume) [classic, immersive]
+  footsteps: classic
+  # Volume factor of the immersive footsteps [0 .. 2]
+  footstep-volume: 1
+  # Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' armour sway, with Daggerfall's equip sounds)
+  armor-sway: false
+  # Volume factor of the armour sway [0 .. 2]
+  armor-sway-volume: 1
+  # Reverb of the space you are in (Better Ambience): off, low, medium or high; dungeons, caves, halls, rooms and under water each have their room [off, low, medium, high]
+  reverb: off
+  # Muffle every sound while your head is under water (a low-pass on the mix)
+  low-pass: false
+  # Give every dungeon its own coloured fog (Better Ambience's foggy dungeons; not in castles)
+  dungeon-fog: false
+  # Layered ambient loops: a wind bed and rain outside (muffled indoors), birds, crickets, the crowd of a town, drips in dungeons
+  sound-beds: false
+  # Volume of the sound beds (times the sound effect and master volumes) [0 .. 1]
+  sound-bed-volume: 0.59999999999999998
+  # Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA sequencer port ("128:0", a client name such as "FLUID Synth") or "auto" (null: the synthesizer)
+  midi-out: null
 
 ui:
-  # UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) [classic, modern]
+  # UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once [classic, modern, plus]
   skin: classic
   # UI scale factor (0: the largest whole factor that fits the window) [0 .. 16]
   scale: 0
@@ -270,6 +358,10 @@ ui:
   held-map: false
   # How the map window's dungeon tab draws first: classic (the automap's 3D render), floor (a 2D plan, one storey at a time) or inked (the 3D map inked by hand on parchment) (M10) [classic, floor, inked]
   dungeon-map: classic
+  # Draw the equipped shield in the off hand in first person
+  shield-widget: false
+  # Show the condition of the readied weapon (and shield) beside the first-person view
+  weapon-widget: false
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)
@@ -448,6 +540,16 @@ foes:
   meaner-monsters: false
   # With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11)
   meaner-sizes: true
+  # Revenants: a foe that kills the player, or escapes at low health, is remembered by the character (across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; false: Daggerfall's foes)
+  revenants: false
+  # Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant joins; in its own lair it always stands (M12) [0 .. 1000]
+  revenant-return-chance: 250
+  # Per mille of eligible foes that break and run when the player's blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) [0 .. 1000]
+  revenant-flee-chance: 50
+  # A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12)
+  revenant-lairs: true
+  # A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12)
+  revenant-bands: true
 
 progression:
   # Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100)
@@ -496,6 +598,12 @@ combat:
   hit-flash: false
   # A hit throws a spray of the foe's blood, bone dust or sparks (M11)
   impact-sprays: false
+  # Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12)
+  telegraphs: false
+  # Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12)
+  poise: false
+  # Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)
+  techniques: false
 
 wallet:
   # The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)
@@ -518,6 +626,262 @@ supply:
   repair-kits: false
   # With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) [1 .. 100]
   repair-amount: 25
+
+ai:
+  # How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) [grid, navmesh]
+  navigation: grid
+  # Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor)
+  tactics: false
+  # Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)
+  prop-cover: false
+  # The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes)
+  town-watch: false
+
+delves:
+  # Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12)
+  enabled: false
+  # With delves.enabled, the delve companion follows and fights beside the player in delves (M12)
+  companion: true
+  # How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or generated (the dungeon's blocks laid out anew around its entrance) (M12) [subset, generated]
+  layout: subset
+  # With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) [1 .. 4]
+  size: 2
+  # With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) [10 .. 100]
+  objective: 60
+  # With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)
+  affixes: true
+
+professions:
+  # Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13)
+  enabled: false
+  # Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on)
+  gather-nodes: true
+  # A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good)
+  timing-acts: true
+  # Craft anywhere, without the recipe's station
+  stations-anywhere: false
+  # How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) [0 .. 1]
+  bag-weight: 0
+  # Skin a slain beast when its body is opened (with skinning learned)
+  auto-skin: true
+
+fishing:
+  # Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13)
+  enabled: false
+  # How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) [off, hold, toggle]
+  repeat: toggle
+  # A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides)
+  timing-act: true
+
+worldquests:
+  # World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only)
+  enabled: false
+  # World quests on a region's board at a time (M13) [1 .. 8]
+  board-size: 4
+  # A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13)
+  auto-start: true
+  # Mark every world quest on offer on the travel map, not only the tracked ones (M13)
+  show-offers: true
+  # World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) [0 .. 8]
+  emissary-count: 3
+  # Gold the emissary's bonus pays besides a rare piece of gear (M13) [0 .. 100000]
+  emissary-gold: 500
+
+hunts:
+  # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)
+  enabled: false
+  # On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13)
+  torment: true
+  # A prey tracked close may ambush the player: it appears behind them and strikes first (M13)
+  ambush: true
+  # Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13)
+  map-marks: true
+  # The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)
+  board-anywhere: false
+
+gates:
+  # Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world)
+  enabled: false
+  # Game hours of one gate window: each window may open one gate at a time drawn from the game's seed (M13) [1 .. 8760]
+  interval-hours: 72
+  # Per mille of gate windows that open a gate (M13) [0 .. 1000]
+  chance: 600
+  # Game hours after a gate closed or collapsed before another opens (M13) [0 .. 8760]
+  cooldown-hours: 48
+  # Game hours an unclosed gate stays open before it collapses on its own (M13) [1 .. 8760]
+  lifetime-hours: 168
+  # Game hours between two Daedra raids of an open gate on its town (0: no raids) (M13) [0 .. 720]
+  raid-hours: 12
+  # Daedra that come out of an open gate in one raid (M13) [1 .. 12]
+  raid-size: 3
+  # Dungeon blocks of an Oblivion plane, the sigil keep included (border blocks come on top) (M13) [2 .. 24]
+  plane-blocks: 5
+  # An Oblivion plane is drawn through a red, burning colour grade (M13)
+  plane-tint: true
+  # Players the Daedra of a plane and a raid are scaled for (1 offline; online raids set it) (M13) [1 .. 40]
+  party-size: 1
+
+world-bosses:
+  # Each region has a rare named boss at a wilderness site on a respawn timer: announced, marked on the map, with phases, adds and a signature drop (M13; false: Daggerfall's world)
+  enabled: false
+  # Game hours after a world boss fell before its region's next boss stirs (M13) [1 .. 8760]
+  interval-hours: 120
+  # A world boss's health is its rolled health times this, before the level and party scaling (M13) [1 .. 100]
+  health: 8
+  # A world boss's blows do this many times their damage in its first phase (M13) [1 .. 10]
+  damage: 1.5
+  # Foes a world boss calls to its side when it enters its second and its third phase (M13) [0 .. 8]
+  adds: 2
+  # Per mille of world boss kills that drop its signature legendary (the first kill of each boss always does) (M13) [0 .. 1000]
+  signature-chance: 250
+  # Players a world boss is scaled for (1 offline; online raids set it) (M13) [1 .. 40]
+  party-size: 1
+
+estate:
+  # Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13)
+  enabled: false
+
+business:
+  # Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building)
+  enabled: false
+
+invest:
+  # Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13)
+  enabled: false
+
+living:
+  # Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty (M13)
+  schedules: false
+  # Travellers walk the roads between towns, seen near you and simulated far away (M13)
+  travellers: false
+  # Guarded merchant caravans travel the roads; trade with their people, defend them from bandits (M13)
+  caravans: false
+  # Now and then a raiding party marches on a town near you along the roads, announced when it sets out (M13)
+  raids: false
+  # The most traveller parties and caravans on the roads at once (raids not counted) [0 .. 64]
+  max-groups: 12
+  # Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated [0 .. 4]
+  near-distance: 1
+  # Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) [0 .. 100]
+  bandit-chance: 10
+  # Days between raids on the towns near you, on average [1 .. 365]
+  raid-interval: 14
+
+survival:
+  # Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules)
+  enabled: false
+  # How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) [0.1 .. 10]
+  rate: 1
+  # Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue)
+  damage: true
+  # Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13)
+  auto-consume: true
+  # Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled)
+  rest-warning: false
+  # Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13)
+  hud: true
+
+law:
+  # Law and standing: bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13; false: Daggerfall's crime and court only)
+  enabled: false
+  # A guard who sees a player the region's watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay the fine, come quietly or resist, instead of the classic call of the watch (M13, with law.enabled)
+  challenge: true
+  # Days a court's banishment lasts before it lifts by itself; 0: for ever, as Daggerfall (M13, with law.enabled) [0 .. 3650]
+  banish-days: 30
+  # A prison sentence may be served as community service instead: 8 hours of work per day of prison, within twice the days, while staying in the region (M13, with law.enabled)
+  community-service: true
+  # Items stolen from houses and shops are marked stolen: merchants refuse them, fences buy them at a discount, a guilty verdict takes them (M13, with law.enabled)
+  stolen-goods: true
+  # Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, with law.stolen-goods) [0 .. 100]
+  report-chance: 25
+  # Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for stolen goods (M13, with law.stolen-goods) [1 .. 100]
+  fence-rate: 50
+  # A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts the player on probation instead of expelling them; a second breach expels (M13, with law.enabled)
+  guild-probation: true
+  # Days a guild probation lasts (M13, with law.guild-probation) [1 .. 365]
+  probation-days: 14
+  # Buy pardons, do penance and fence goods from the law page anywhere, not only in temples, palaces and fences (M13, with law.enabled)
+  services-anywhere: false
+
+activities:
+  # Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13)
+  bounty-boards: false
+  # Searchables: chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once a day for small finds with a Luck roll (M13)
+  searchables: false
+  # World items: small items lie on the floors of houses, shops and taverns and can be picked up (M13)
+  world-items: false
+  # Ambient text: now and then a line about the place, the time of day and the weather (M13)
+  ambient-text: false
+  # Seconds of play between two checks for an ambient line (with activities.ambient-text) [5 .. 3600]
+  ambient-text-seconds: 90
+  # Gravestone lore: the activate key reads a gravestone's epitaph (M13)
+  gravestones: false
+  # The family line: the account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13)
+  family-line: false
+  # Permadeath (with activities.family-line): after a death the heir continues instead of a load
+  permadeath: false
+  # Percent of the gold an heir inherits (with activities.family-line) [0 .. 100]
+  heir-gold-percent: 50
+  # Tavern games: Twenty-One and the mill board against patrons, for wagers (M13)
+  tavern-games: false
+  # The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13)
+  arena: false
+  # Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing)
+  anywhere: false
+
+weather:
+  # Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them
+  fronts: false
+  # Storm clouds and their lightning on the horizon where a storm is near (with weather.fronts)
+  distant-storms: false
+  # Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound
+  thunder-delay: false
+  # Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts)
+  rain-curtains: false
+  # Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it
+  wind: false
+  # Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground)
+  snow-cover: false
+  # Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter
+  seasonal-flats: false
+
+vr:
+  # How the main hand's stick turns you: snap (by vr.snap-angle, once per push; the comfortable one) or smooth (at vr.turn-speed) [smooth, snap]
+  turn: snap
+  # Degrees one snap turn turns you [15 .. 90]
+  snap-angle: 45
+  # Smooth turning at full stick, degrees per second [10 .. 360]
+  turn-speed: 120
+  # Darken the edges of the view while you move or turn by stick (and blink on a snap turn): eases motion sickness
+  vignette: true
+  # How far the comfort vignette closes at full speed (0 .. 1) [0 .. 1]
+  vignette-strength: 0.59999999999999998
+  # Seated play: your view stays at standing height whatever your head's height (a real crouch does not crouch); standing, a real crouch lowers the view
+  seated: false
+  # Metres added to the eye height the headset is calibrated to (the main stick's click recalibrates): negative for a shorter view [-1 .. 1]
+  height: 0
+  # Each eye's image size relative to the runtime's recommendation (sharper text above 1, faster below); read when the headset starts [0.5 .. 2]
+  resolution-scale: 1
+  # How far ahead (metres) the panel with the windows and the HUD stands [0.5 .. 4]
+  ui-distance: 1.3999999999999999
+  # The panel's width in metres (its height follows the window's shape) [0.4 .. 4]
+  ui-width: 1.6000000000000001
+  # How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike [0.5 .. 10]
+  swing-speed: 2
+  # The hand that aims, swings, activates and turns (right or left); the other moves and casts [left, right]
+  main-hand: right
+
+a11y:
+  # Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength (M14)
+  reduced-motion: false
+  # The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); a11y.reduced-motion caps it at 0.25 (M14) [0 .. 1]
+  flash-intensity: 1
+  # A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours: off, protanopia, deuteranopia or tritanopia (M14) [off, protanopia, deuteranopia, tritanopia]
+  colour-blind: off
+  # What a11y.colour-blind does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees) (M14) [correct, simulate]
+  colour-blind-mode: correct
+  # High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer (M14)
+  high-contrast: false
 
 bots:
   # Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17)
@@ -602,6 +966,16 @@ morrowind:
   path: null
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
+  # Third person: the player as a skinned Morrowind body of their race, wearing the Morrowind armour and clothing their gear maps to (needs your Morrowind install)
+  bodies: false
+  # First person: Morrowind arms, hands and weapon models with Morrowind's swings instead of the weapon sprites (needs your Morrowind install)
+  first-person: false
+  # The walking townspeople as Morrowind bodies of their race (the player's when they have none) instead of sprites (needs your Morrowind install)
+  npc-bodies: false
+  # With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back (two-handed, bows)
+  sheathing: true
+  # With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the spell's element
+  spell-effects: true
 
 online:
   # The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none
@@ -634,29 +1008,38 @@ input:
   action-bar-page-next: ["RightBracket"]
   action-bar-page-previous: ["LeftBracket"]
   activate: ["E"]
+  activities: ["Enter"]
   attack: ["MouseLeft"]
   auto-run: ["MouseMiddle"]
   automap: ["M"]
   call-steed: ["Pause"]
+  camp: ["KP6"]
+  campfire: ["KP7"]
   cast-spell: ["Backspace"]
   center-view: ["Home"]
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
+  delve-board: ["KPAdd"]
+  estate: ["KP4"]
+  fish: ["F"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]
   hud-layout: ["End"]
+  hunt-board: ["KP3"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]
   item-maker: ["Equal"]
   jump: ["Space"]
   keybindings: ["K"]
+  law: ["KP8"]
   look-down: ["Delete"]
   look-up: ["Insert"]
   loot-codex: ["Apostrophe"]
   macros: ["O"]
   map-pin: ["Slash"]
+  materials-bag: ["KP1"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
   mode-steal: ["F1"]
@@ -665,6 +1048,7 @@ input:
   move-forward: ["W", "Up"]
   pause: ["Escape"]
   potion-maker: ["F10"]
+  professions: ["G"]
   quest-journal: ["L"]
   quest-log: ["J"]
   quick-heal: ["CapsLock"]
@@ -688,6 +1072,7 @@ input:
   spellmaker: ["F8"]
   strafe-left: ["A"]
   strafe-right: ["D"]
+  survival-use: ["KP5"]
   switch-hand: ["H"]
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]
@@ -701,6 +1086,7 @@ input:
   ui-middle-click: ["PadX"]
   ui-right-click: ["PadY"]
   use-magic-item: ["U", "N"]
+  world-quests: ["KP2"]
 
 # Optional features: id: true|false or a mapping with enabled: and
 # feature-specific options.  See docs/features/.

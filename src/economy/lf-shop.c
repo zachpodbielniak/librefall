@@ -25,6 +25,7 @@
  */
 
 #include "librefall.h"
+#include "crime/lf-law-private.h"
 #include "economy/lf-economy-private.h"
 
 /* an item left for repair and the classic minute it is done */
@@ -400,6 +401,9 @@ lf_shop_sell(
 		if (!lf_shop_accepts(self, item))
 			return refuse(error, "The shop does not buy that.");
 	}
+	/* M13 (U13.8): merchants will not touch stolen goods (law.stolen-goods) */
+	if (!lf_law_check_sale(session, items, error))
+		return FALSE;
 
 	/* --- the price, the hooks' prices --- */
 	mode = self->building->building_type == LF_BUILDING_TYPE_GUILD_HALL ?
@@ -705,6 +709,9 @@ lf_shop_steal(
 	for (i = 0; i < held->len; i++) {
 		lf_item_collection_transfer(stock, LF_ITEM(g_ptr_array_index(held, i)),
 		                            lf_entity_get_items(LF_ENTITY(player)));
+		/* M13 (U13.8): what is shoplifted carries the stolen mark */
+		lf_law_note_taken(session, LF_ITEM(g_ptr_array_index(held, i)),
+		                  lf_entity_get_items(LF_ENTITY(player)));
 		lf_economy_inventory_changed(session, "steal", LF_ITEM(g_ptr_array_index(held, i)));
 	}
 	return TRUE;

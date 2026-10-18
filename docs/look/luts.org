@@ -1,0 +1,38 @@
+#+title: Colour lookup tables
+#+description: Full colour grading on the M8 presets: video.lut-time-of-day blends built-in lookup tables by the hour, the weather and the space; video.lut-dir and video.colour-lut load the player's .cube files; LfLookLuts and libregnum's LrgColorLut
+#+authors: Zach Podbielniak
+#+categories: librefall look m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M14 unit U14.1 ([[file:../design/m14-contract.org][m14-contract.org]]).  The M8 colour grade ([[file:colour.org][colour.org]]) adjusts exposure, white balance, contrast and saturation; a 3D lookup table can do anything a colourist does (split toning, crushed blacks, film emulation).  libregnum's =LrgColorLut= holds one table (=.cube= files, 3D or 1D) and =LrgColorGrade= applies it after the grade, in its shader ([[file:../../deps/libregnum/docs/modules/postprocess/color-lut.org][libregnum: color-lut.org]]).  =LfLookLuts= (=src/look/lf-look-luts.h=) chooses the table of the moment.  Everything is off by default: the classic look is unchanged.
+
+| Option | Default | What |
+|--------+---------+------|
+| =video.lut-time-of-day= | false | blend the built-in (or the player's) tables by the hour, the weather and the space |
+| =video.lut-strength= | 1 | how much of the tables' colour the 3D view takes |
+| =video.lut-dir= | null | a directory whose =dawn.cube= .. =dungeon.cube= replace the built-in tables |
+| =video.colour-lut= | null | one more =.cube= applied after them (on its own when the time of day is off) |
+
+* The built-in tables
+
+Eight tables of 17^3 entries, each our own grade baked by =lrg_color_grade_bake_lut()= (nothing is taken from anywhere): =dawn= (warm, soft, a rose lift), =day= (nearly neutral, crisper), =dusk= (golden highlights, deeper shadows), =night= (cool, muted, a blue lift), =rain= (grey and cool), =snow= (cold and bright), =fog= (flat, lifted blacks), =dungeon= (warm torchlight, deep shadows).
+
+* The blend (=lf_look_luts_weights()=)
+
+- Dungeons: the dungeon table alone.
+- Outside: night until 5, dawn 5 .. 8, day 8 .. 17, dusk 17 .. 20, night from 20; each crossing takes an hour (half each side).  The weather then takes 0.6 of the weight: rain and thunder to =rain=, snow to =snow=, fog to =fog=; overcast takes 0.3 to =rain=; sunny and cloudy nothing.
+- Interiors: the time of day at half strength, the other half =day=, no weather.
+
+=lf_look_luts_compose()= sums the tables by these weights, then applies the player's =video.colour-lut= table after the blend (sampled at the blend's grid points).  The result is cached while the hour moves less than five minutes and nothing else changes.  The game draws it through the M8 grade's =LrgColorGrade= (=src/game/lf-game-look.c=): the 3D view goes through a render texture while the grade or a table is on, and the HUD stays ungraded.
+
+* The player's tables
+
+=video.lut-dir= names a directory; each of =dawn.cube=, =day.cube=, =dusk.cube=, =night.cube=, =rain.cube=, =snow.cube=, =fog.cube=, =dungeon.cube= found there replaces the built-in table of that name (any size 2 .. 64, or a 1D table).  =video.colour-lut= names one table for the whole look.  A directory that does not exist, a file that does not parse or a missing =video.colour-lut= is reported once in the log (=look: colour lookup tables: ...=) and the tables loaded before stay: a broken file never changes the look half way.  The files are read when the options change (=lf_look_luts_get_for_config()=).
+
+* Tests
+
+=tests/test-m14-lighting.c= =/m14-lighting/lut-weights= (every hour, the crossings, the weathers, the spaces) and =/m14-lighting/luts= (the built-in tables, the player's directory and table, the composition, the cache, every failure leaving the tables as they were, the configuration's reload); libregnum's =tests/test-postprocess.c= (the =.cube= reader and writer) and =tests/test-light-set.c= =/light-set/color-grade-lut-shader= (the GPU lookup against the CPU reference).  =tests/window/m14-lighting.lua= shoots the dungeon and dusk tables.

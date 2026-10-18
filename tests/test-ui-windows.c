@@ -1456,7 +1456,9 @@ test_skins(
 	Win           *t,
 	gconstpointer  data
 ){
-	static const LfUiSkinKind kinds[] = { LF_UI_SKIN_KIND_CLASSIC, LF_UI_SKIN_KIND_MODERN };
+	/* M14 (U14.5): the Plus skin lays the windows out as the modern one */
+	static const LfUiSkinKind kinds[] = { LF_UI_SKIN_KIND_CLASSIC, LF_UI_SKIN_KIND_MODERN,
+	                                      LF_UI_SKIN_KIND_PLUS };
 	guint i;
 
 	(void)data;
@@ -1501,6 +1503,138 @@ test_skins(
 		g_assert_cmpfloat_with_epsilon(panel.y, (height - 200.0f) * 0.5f, 0.01);
 		lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_SAVE);
 	}
+}
+
+/* counts "SKIN_CHANGED" events of the listener */
+static guint
+skin_events(Win *t)
+{
+	guint n;
+	guint i;
+
+	n = 0;
+	for (i = 0; i < t->events->len; i++)
+		if (g_str_has_prefix((const gchar *)g_ptr_array_index(t->events, i), "SKIN_CHANGED"))
+			n++;
+	return n;
+}
+
+/* the "skin-changed" signal's count and the skin it carried */
+typedef struct {
+	guint     count;
+	LfUiSkin *last;   /* borrowed */
+} SkinSignal;
+
+static void
+on_skin_signal(
+	LfUiManager *ui,
+	LfUiSkin    *skin,
+	gpointer     user_data
+){
+	SkinSignal *signal;
+
+	(void)ui;
+	signal = (SkinSignal *)user_data;
+	signal->count++;
+	signal->last = skin;
+}
+
+/*
+ * test_live_skin_switch:
+ * M14 (U14.5): ui.skin changes at run time.  Every frame stays, the open
+ * windows stay open (and rebuild), each replaced skin is freed, the
+ * canvas follows the new skin; switching to the active kind does
+ * nothing; before the first load there is nothing to switch with.
+ */
+static void
+test_live_skin_switch(
+	Win           *t,
+	gconstpointer  data
+){
+	static const LfUiSkinKind order[] = { LF_UI_SKIN_KIND_MODERN, LF_UI_SKIN_KIND_PLUS,
+	                                      LF_UI_SKIN_KIND_CLASSIC, LF_UI_SKIN_KIND_PLUS };
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfUiManager) fresh = NULL;
+	SkinSignal signal;
+	LfUiFrame *listener;
+	LfUiRect exit_rect;
+	gpointer previous;
+	guint frames;
+	guint i;
+
+	(void)data;
+	listener = frame_of(t, "TestListener");
+	lf_ui_frame_register_event(listener, "SKIN_CHANGED");
+	memset(&signal, 0, sizeof(signal));
+	g_signal_connect(t->ui, "skin-changed", G_CALLBACK(on_skin_signal), &signal);
+
+	/* --- before any load: nothing to switch with, and no change --- */
+	fresh = lf_ui_manager_new(t->world.config, t->world.hooks);
+	g_assert_false(lf_ui_manager_switch_skin(fresh, LF_UI_SKIN_KIND_PLUS, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_FAILED);
+	g_clear_error(&error);
+	g_assert_null(lf_ui_manager_get_skin(fresh));
+
+	/* --- the first skin is no switch --- */
+	g_object_set(t->world.config, "ui-skin", LF_UI_SKIN_KIND_CLASSIC, NULL);
+	g_assert_true(lf_ui_manager_load_skin(t->ui, lf_session_get_assets(t->session), &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_ui_manager_get_skin_switch_count(t->ui), ==, 0);
+	g_assert_cmpuint(signal.count, ==, 0);
+	g_assert_null(lf_ui_manager_get_skin(fresh));
+
+	lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY);
+	lf_ui_windows_open(t->ui, LF_UI_WINDOW_KIND_PAUSE);
+	lf_ui_manager_layout(t->ui, 960, 600);
+	frames = lf_ui_manager_get_frame_count(t->ui);
+
+	/* --- each change of ui.skin switches at once --- */
+	for (i = 0; i < G_N_ELEMENTS(order); i++) {
+		gfloat width;
+		gfloat height;
+
+		previous = lf_ui_manager_get_skin(t->ui);
+		g_object_add_weak_pointer(G_OBJECT(previous), &previous);
+		g_object_set(t->world.config, "ui-skin", order[i], NULL);
+
+		g_assert_cmpint(lf_ui_skin_get_kind(lf_ui_manager_get_skin(t->ui)), ==, order[i]);
+		g_assert_true(signal.last == lf_ui_manager_get_skin(t->ui));
+		g_assert_cmpuint(signal.count, ==, i + 1);
+		g_assert_cmpuint(skin_events(t), ==, i + 1);
+		g_assert_cmpuint(lf_ui_manager_get_skin_switch_count(t->ui), ==, i + 1);
+		/* the replaced skin is gone: nothing else holds it */
+		g_assert_null(previous);
+		/* the same frames, the windows still open, laid out on the new
+		 * canvas at the last screen size (both canvases fit 320x200) */
+		g_assert_cmpuint(lf_ui_manager_get_frame_count(t->ui), ==, frames);
+		g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_INVENTORY));
+		g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_PAUSE));
+		lf_ui_manager_get_canvas_size(t->ui, &width, &height);
+		g_assert_cmpfloat_with_epsilon(width, 320.0, 0.5);
+		g_assert_cmpfloat_with_epsilon(height, 200.0, 0.5);
+		g_assert_true(lf_ui_frame_get_rect(frame_of(t, "InventoryWindowExitButton"), &exit_rect));
+		/* the art decoder follows the skin */
+		g_assert_nonnull(lf_ui_skin_get_art_skin(lf_ui_manager_get_skin(t->ui)));
+	}
+	g_assert_true(LF_IS_UI_SKIN_PLUS(lf_ui_manager_get_skin(t->ui)));
+
+	/* --- the active kind again: nothing happens --- */
+	g_assert_true(lf_ui_manager_switch_skin(t->ui, LF_UI_SKIN_KIND_PLUS, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_ui_manager_get_skin_switch_count(t->ui), ==, G_N_ELEMENTS(order));
+	g_assert_cmpuint(signal.count, ==, G_N_ELEMENTS(order));
+
+	/* --- a kind that is no skin keeps the current one --- */
+	g_assert_false(lf_ui_manager_switch_skin(t->ui, (LfUiSkinKind)99, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_clear_error(&error);
+	g_assert_true(LF_IS_UI_SKIN_PLUS(lf_ui_manager_get_skin(t->ui)));
+
+	/* --- closing after the switches works as ever --- */
+	g_assert_true(lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_PAUSE));
+	g_assert_true(lf_ui_windows_close(t->ui, LF_UI_WINDOW_KIND_INVENTORY));
+	g_assert_cmpuint(lf_ui_manager_get_frame_count(t->ui), ==, frames);
+	g_signal_handlers_disconnect_by_func(t->ui, (gpointer)on_skin_signal, &signal);
 }
 
 static void
@@ -1557,6 +1691,7 @@ main(
 	ADD("/ui-windows/death", test_death_screen);
 	ADD("/ui-windows/destroyed-parts", test_destroyed_parts);
 	ADD("/ui-windows/skins", test_skins);
+	ADD("/ui-windows/live-skin-switch", test_live_skin_switch);
 	ADD("/ui-windows/script/lf-ui", test_script_ui);
 #undef ADD
 	g_test_add_func("/ui-windows/outlives-manager", test_outlives_manager);

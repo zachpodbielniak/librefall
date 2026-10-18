@@ -42,6 +42,26 @@
 /* scene data key of the lighting zones (GArray of Zone) */
 #define ZONES_KEY "lf-lighting-zones"
 
+/* M14 (U14.1): scene data key of an interior's windows (GArray of
+ * gfloat: centre xyz, normal xyz per window) */
+#define WINDOWS_KEY "lf-lighting-windows"
+
+/* the most window lights an interior lights by day */
+#define MAX_WINDOW_LIGHTS (24)
+
+/* clustered lights: layer height (a dungeon storey) and layers */
+#define CLUSTER_LAYER_HEIGHT (4.0f)
+#define CLUSTER_LAYERS       (6)
+#define CLUSTER_SLOTS        (32)
+#define CLUSTER_CELLS        (64)
+
+/* the near plane the shadow cascades start at (raylib's 3D near plane
+ * is closer; nothing that near needs a sharp shadow) */
+#define SHADOW_NEAR          (0.05f)
+
+/* frames a shadow pass with an unchanged light and camera is reused */
+#define SHADOW_REFRESH_FRAMES (8)
+
 /* the environment variable that switches lighting off (debug) */
 #define DISABLE_ENV "LIBREFALL_NO_LIGHTING"
 
@@ -113,6 +133,7 @@ struct _LfLighting {
 	gfloat       torch_color[3];
 	gfloat       torch_radius;
 	gfloat       torch_intensity;
+	gfloat       torch_flicker;   /* M14 (U14.5): the handheld flame, 1 = steady */
 	gboolean     enabled;
 
 	/* what the lights were copied from (identity only, never used) */
@@ -125,6 +146,9 @@ struct _LfLighting {
 	gfloat       target[3];
 	gfloat       fade_from[3];
 	gfloat       fade_progress;   /* 1: done */
+
+	/* M12 (U12.5): a delve's darkness affix (1: none) */
+	gfloat       dungeon_scale;
 
 	/* presentation */
 	LrgLightSet *light_set;
@@ -151,12 +175,31 @@ struct _LfLighting {
 	/* distance fog (DFU WeatherManager) */
 	LfFogWeather  fog_weather;
 	LfFogSettings fog;            /* resolved by the last update */
+
+	/* M14 (U14.1): shadows, air, clusters, interior rules */
+	LrgShadowRenderer *shadows;
+	gboolean      synced;         /* the light set got this frame's lights */
+	gboolean      shadow_pass;    /* between begin/end_shadow_pass */
+	gfloat        sun_height;     /* sine of the sun's elevation, -1 at night */
+	gboolean      sun_is_sun;     /* the directional light is the sun (not the moon) */
+	gfloat        candle_scale;   /* multiplier of the space's own lights */
+	gfloat        uploaded_candle_scale;
+	LfInteriorLight interior;     /* the interior rules' answer */
+	GArray       *window_ids;     /* guint light set ids of the window lights */
+	gboolean      clustered;      /* video.clustered-lights as applied */
+	LfScene      *scene;          /* the interior's scene (windows), not owned */
+	LfFogSettings fog_override;   /* M14 (U14.6): Better Ambience's dungeon fog */
+	gboolean      fog_override_set;
 };
 
 G_DEFINE_FINAL_TYPE(LfLighting, lf_lighting, G_TYPE_OBJECT)
 
-/* the shader of the lighting between begin_draw and end_draw */
+/* the shader of the lighting between begin_draw and end_draw (or the
+ * caster shader during a shadow pass) */
 static GrlShader *draw_shader = NULL;
+
+/* M14: TRUE between lf_lighting_begin_shadow_pass() and its end */
+static gboolean in_shadow_pass = FALSE;
 
 /* =========================================================================
  * Table
@@ -423,6 +466,116 @@ lf_lighting_get_draw_shader(void)
 	return draw_shader;
 }
 
+gboolean
+lf_lighting_is_shadow_pass(void)
+{
+	return in_shadow_pass;
+}
+
+/* --- M14 (U14.1): the windows of interiors --- */
+
+void
+lf_lighting_scene_add_window(
+	LfScene      *scene,
+	const gfloat *centre,
+	const gfloat *normal
+){
+	GArray *windows;
+
+	g_return_if_fail(LF_IS_SCENE(scene));
+	g_return_if_fail(centre != NULL && normal != NULL);
+
+	windows = (GArray *)g_object_get_data(G_OBJECT(scene), WINDOWS_KEY);
+	if (windows == NULL) {
+		windows = g_array_new(FALSE, FALSE, sizeof(gfloat));
+		g_object_set_data_full(G_OBJECT(scene), WINDOWS_KEY, windows,
+		                       (GDestroyNotify)g_array_unref);
+	}
+	g_array_append_vals(windows, centre, 3);
+	g_array_append_vals(windows, normal, 3);
+}
+
+guint
+lf_lighting_scene_get_window_count(LfScene *scene)
+{
+	GArray *windows;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), 0);
+
+	windows = (GArray *)g_object_get_data(G_OBJECT(scene), WINDOWS_KEY);
+	return windows != NULL ? windows->len / 6 : 0;
+}
+
+gboolean
+lf_lighting_scene_get_window(
+	LfScene *scene,
+	guint    index,
+	gfloat  *out_centre,
+	gfloat  *out_normal
+){
+	GArray *windows;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+
+	windows = (GArray *)g_object_get_data(G_OBJECT(scene), WINDOWS_KEY);
+	if (windows == NULL || index >= windows->len / 6)
+		return FALSE;
+	if (out_centre != NULL)
+		memcpy(out_centre, &g_array_index(windows, gfloat, index * 6), 3 * sizeof(gfloat));
+	if (out_normal != NULL)
+		memcpy(out_normal, &g_array_index(windows, gfloat, index * 6 + 3), 3 * sizeof(gfloat));
+	return TRUE;
+}
+
+void
+lf_lighting_window_lights(
+	LfScene               *scene,
+	const LfInteriorLight *rules,
+	GArray                *out_lights
+){
+	gfloat min[3];
+	gfloat max[3];
+	gfloat middle[3] = { 0.0f, 0.0f, 0.0f };
+	guint count;
+	guint i;
+	guint k;
+
+	g_return_if_fail(LF_IS_SCENE(scene));
+	g_return_if_fail(rules != NULL && out_lights != NULL);
+
+	g_array_set_size(out_lights, 0);
+	if (!rules->windows)
+		return;
+	/* the room's middle decides which side of a window is inside */
+	lf_scene_get_bounds(scene, min, max);
+	for (k = 0; k < 3; k++)
+		middle[k] = (min[k] + max[k]) * 0.5f;
+	count = MIN(lf_lighting_scene_get_window_count(scene), MAX_WINDOW_LIGHTS);
+	for (i = 0; i < count; i++) {
+		LfSceneLight light;
+		gfloat centre[3];
+		gfloat normal[3];
+		gfloat to_middle;
+
+		lf_lighting_scene_get_window(scene, i, centre, normal);
+		to_middle = 0.0f;
+		for (k = 0; k < 3; k++)
+			to_middle += normal[k] * (middle[k] - centre[k]);
+		memset(&light, 0, sizeof(light));
+		light.kind = LF_SCENE_LIGHT_KIND_MARKER;
+		/* a metre inside the glass, toward the room */
+		for (k = 0; k < 3; k++) {
+			light.position[k] = centre[k] + normal[k] * (to_middle >= 0.0f ? 1.0f : -1.0f);
+			light.color[k] = rules->window_rgb[k];
+		}
+		light.radius = rules->window_radius;
+		light.intensity = 1.0f;
+		light.texture_archive = -1;
+		light.texture_record = -1;
+		g_array_append_val(out_lights, light);
+	}
+}
+
 /* =========================================================================
  * Object
  * ========================================================================= */
@@ -444,6 +597,7 @@ lf_lighting_dispose(GObject *object)
 		self->light_set = NULL;
 	}
 	g_clear_object(&self->light_set);
+	g_clear_object(&self->shadows);
 	g_clear_object(&self->config);
 
 	G_OBJECT_CLASS(lf_lighting_parent_class)->dispose(object);
@@ -458,6 +612,7 @@ lf_lighting_finalize(GObject *object)
 	g_array_unref(self->lights);
 	g_array_unref(self->cast_lights);
 	g_array_unref(self->cast_ids);
+	g_array_unref(self->window_ids);
 
 	G_OBJECT_CLASS(lf_lighting_parent_class)->finalize(object);
 }
@@ -481,6 +636,11 @@ lf_lighting_init(LfLighting *self)
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	self->cast_lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	self->cast_ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->dungeon_scale = 1.0f;
+	self->window_ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->candle_scale = 1.0f;
+	self->uploaded_candle_scale = 1.0f;
+	self->sun_height = -1.0f;
 	for (i = 0; i < 3; i++) {
 		self->ambient[i] = 1.0f;
 		self->target[i] = 1.0f;
@@ -495,6 +655,7 @@ lf_lighting_init(LfLighting *self)
 	self->torch_on = FALSE;
 	self->torch_radius = 0.0f;
 	self->torch_intensity = 0.0f;
+	self->torch_flicker = 1.0f;
 	self->fade_progress = 1.0f;
 	self->space = LF_SPACE_NONE;
 	self->have_source = FALSE;
@@ -748,7 +909,7 @@ dungeon_ambient(
 	/* U8.7: above 1 brightens (the bright-dungeons built-in mod) */
 	scale = CLAMP(config_double(self, "enhancements-dungeon-ambient-light-scale"), 0.0, 4.0);
 	for (k = 0; k < 3; k++)
-		out[k] = p->dungeon[k] * (gfloat)scale;
+		out[k] = p->dungeon[k] * (gfloat)scale * self->dungeon_scale;
 }
 
 void
@@ -813,19 +974,36 @@ lf_lighting_update(
 	/* a new space (or another dungeon) starts at its own ambient */
 	snap = first || space != previous_space || self->source != previous_source;
 
+	/* M14: classic rules unless an interior says otherwise */
+	{
+		static const gfloat unused[3] = { 0.0f, 0.0f, 0.0f };
+
+		lf_interior_lighting_rules(LF_INTERIOR_LIGHTING_CLASSIC, unused, 0.0f, 0.0f,
+		                           &self->interior);
+	}
+	self->scene = (space == LF_SPACE_INTERIOR && world != NULL) ? lf_world_get_scene(world) : NULL;
+
 	/* --- 2. ambient (PlayerAmbientLight.UpdateAmbientLight) --- */
 	switch (space) {
 	case LF_SPACE_DUNGEON:
 		dungeon_ambient(self, lf_world_get_scene(world), feet, target);
 		break;
-	case LF_SPACE_INTERIOR:
+	case LF_SPACE_INTERIOR: {
+		gint mode;
+
 		/* lit interiors use the classic levels, interiors without a light
 		 * source DFU's ambient-lit levels (never black) */
 		if (self->lights->len > 0)
 			memcpy(target, night ? p->interior_night : p->interior_day, sizeof(target));
 		else
 			memcpy(target, night ? p->ambient_only_night : p->ambient_only_day, sizeof(target));
+		/* M14 (U14.1): the interior lighting rules (classic: unchanged) */
+		g_object_get(self->config, "video-interior-lighting", &mode, NULL);
+		lf_interior_lighting_rules((LfInteriorLighting)mode, target, daylight, sunlight,
+		                           &self->interior);
+		memcpy(target, self->interior.ambient, sizeof(target));
 		break;
+	}
 	case LF_SPACE_EXTERIOR:
 		/* CalcDaytimeAmbientLight: lerp(night x scale, noon, daylight) */
 		for (k = 0; k < 3; k++)
@@ -869,10 +1047,20 @@ lf_lighting_update(
 		}
 	}
 
+	/* M14: the space's own lights burn at the rules' strength */
+	self->candle_scale = self->interior.candle_scale;
+	if (fabsf(self->candle_scale - self->uploaded_candle_scale) > 0.01f)
+		self->gpu_dirty = TRUE;
+
 	/* --- 3. sun by day, a faint moon by night (exteriors only) --- */
 	self->sun_on = FALSE;
+	self->sun_is_sun = FALSE;
+	self->sun_height = -1.0f;
 	if (space == LF_SPACE_EXTERIOR && clock != NULL && daylight > 0.0f) {
 		lf_world_time_get_sun_direction(clock, self->sun_direction);
+		/* the light travels down from the sun: its height is -y */
+		self->sun_height = -self->sun_direction[1];
+		self->sun_is_sun = TRUE;
 		for (k = 0; k < 3; k++)
 			self->sun_color[k] = p->sun_color[k] * p->sun_intensity * daylight * sunlight *
 			                     p->exposure;
@@ -959,11 +1147,19 @@ lf_lighting_update(
 		overworld = lf_world_get_overworld(world);
 		if (self->fog.sky_color)
 			lf_overworld_get_sky_horizon_color(overworld, self->fog.rgb);
-		/* the terrain ends at the draw distance: be fully fogged there */
-		reach = lf_overworld_get_draw_distance(overworld);
-		if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
+		/* the terrain ends at the draw distance: be fully fogged there;
+		 * M14 (U14.3): with video.horizon-ring the world reaches the
+		 * ring's edge and the clear-weather fog stretches to it (the
+		 * aerial haze) */
+		reach = lf_overworld_get_view_reach(overworld);
+		if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > lf_overworld_get_draw_distance(overworld))
+			self->fog.end = reach;
+		else if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
 			self->fog.end = MIN(self->fog.end, reach);
 	}
+	/* M14 (U14.6): an override (Better Ambience's dungeon fog) wins */
+	if (self->fog_override_set && space != LF_SPACE_NONE)
+		self->fog = self->fog_override;
 }
 
 /* =========================================================================
@@ -1087,6 +1283,31 @@ lf_lighting_get_fog_weather(LfLighting *self)
 {
 	g_return_val_if_fail(LF_IS_LIGHTING(self), LF_FOG_WEATHER_SUNNY);
 	return self->fog_weather;
+}
+
+/* M14 (U14.6): see lf-lighting-private.h */
+void
+lf_lighting_set_fog_override(
+	LfLighting          *self,
+	const LfFogSettings *fog
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	self->fog_override_set = fog != NULL;
+	if (fog != NULL)
+		self->fog_override = *fog;
+}
+
+gboolean
+lf_lighting_get_fog_override(
+	LfLighting    *self,
+	LfFogSettings *out
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+
+	if (self->fog_override_set && out != NULL)
+		*out = self->fog_override;
+	return self->fog_override_set;
 }
 
 gboolean
@@ -1226,9 +1447,64 @@ upload_lights(LfLighting *self)
 		id = lrg_light_set_add_point_light(self->light_set, light->position[0],
 		                                   light->position[1], light->position[2],
 		                                   &color, light->radius);
-		lrg_light_set_set_point_light_intensity(self->light_set, id, light->intensity);
+		/* M14: the interior rules dim candles by day (1: classic) */
+		lrg_light_set_set_point_light_intensity(self->light_set, id,
+		                                        light->intensity * self->candle_scale);
+		/* M14: the space's own lights may get a shadow (key lights) */
+		lrg_light_set_set_point_light_shadow(self->light_set, id, LF_SHADOW_PRIORITY_KEY);
 	}
+	self->uploaded_candle_scale = self->candle_scale;
 	self->gpu_dirty = FALSE;
+}
+
+/*
+ * spell_shadow_priority:
+ * video.spell-shadows: spell lights compete for shadow cubes.
+ */
+static guint
+spell_shadow_priority(LfLighting *self)
+{
+	gboolean on;
+
+	on = TRUE;
+	g_object_get(self->config, "video-spell-shadows", &on, NULL);
+	return on ? LF_SHADOW_PRIORITY_SPELL : 0;
+}
+
+/* M14: the window lights of an interior by day (replaced every frame) */
+static void
+upload_window_lights(LfLighting *self)
+{
+	g_autoptr(GArray) lights = NULL;
+	guint i;
+
+	for (i = 0; i < self->window_ids->len; i++)
+		lrg_light_set_remove_point_light(self->light_set,
+		                                 g_array_index(self->window_ids, guint, i));
+	g_array_set_size(self->window_ids, 0);
+	if (self->scene == NULL || !self->interior.windows)
+		return;
+	lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
+	lf_lighting_window_lights(self->scene, &self->interior, lights);
+	for (i = 0; i < lights->len; i++) {
+		const LfSceneLight *light;
+		GrlColor color;
+		gfloat scale;
+		guint id;
+
+		light = &g_array_index(lights, LfSceneLight, i);
+		/* the colour may pass 1: keep its hue, carry the rest as intensity */
+		scale = MAX(MAX(light->color[0], light->color[1]), MAX(light->color[2], 1.0f));
+		color.r = (guint8)CLAMP(light->color[0] / scale * 255.0f + 0.5f, 0.0f, 255.0f);
+		color.g = (guint8)CLAMP(light->color[1] / scale * 255.0f + 0.5f, 0.0f, 255.0f);
+		color.b = (guint8)CLAMP(light->color[2] / scale * 255.0f + 0.5f, 0.0f, 255.0f);
+		color.a = 255;
+		id = lrg_light_set_add_point_light(self->light_set, light->position[0],
+		                                   light->position[1], light->position[2],
+		                                   &color, light->radius);
+		lrg_light_set_set_point_light_intensity(self->light_set, id, scale);
+		g_array_append_val(self->window_ids, id);
+	}
 }
 
 /* the torch: one point light following the eye */
@@ -1256,8 +1532,10 @@ upload_torch(LfLighting *self)
 	lrg_light_set_set_point_light_color(self->light_set, self->torch_id, &color);
 	lrg_light_set_set_point_light_radius(self->light_set, self->torch_id, self->torch_radius);
 	lrg_light_set_set_point_light_intensity(self->light_set, self->torch_id,
-	                                        self->torch_intensity);
+	                                        self->torch_intensity * self->torch_flicker);
 	lrg_light_set_set_point_light_enabled(self->light_set, self->torch_id, TRUE);
+	lrg_light_set_set_point_light_shadow(self->light_set, self->torch_id,
+	                                     LF_SHADOW_PRIORITY_TORCH);
 }
 
 /* M5 (U5.2b): the spell light, a second point light like the torch */
@@ -1286,6 +1564,8 @@ upload_spell_light(LfLighting *self)
 	lrg_light_set_set_point_light_intensity(self->light_set, self->spell_id,
 	                                        self->spell_intensity);
 	lrg_light_set_set_point_light_enabled(self->light_set, self->spell_id, TRUE);
+	lrg_light_set_set_point_light_shadow(self->light_set, self->spell_id,
+	                                     spell_shadow_priority(self));
 }
 
 /* =========================================================================
@@ -1319,6 +1599,8 @@ upload_cast_lights(LfLighting *self)
 		                                   light->position[1], light->position[2],
 		                                   &color, light->radius);
 		lrg_light_set_set_point_light_intensity(self->light_set, id, light->intensity);
+		/* M14: spell shadows (the parity audit's last missing row) */
+		lrg_light_set_set_point_light_shadow(self->light_set, id, spell_shadow_priority(self));
 		g_array_append_val(self->cast_ids, id);
 	}
 }
@@ -1358,27 +1640,23 @@ lf_lighting_get_cast_light(
 	return &g_array_index(self->cast_lights, LfSceneLight, index);
 }
 
-void
-lf_lighting_begin_draw(
-	LfLighting   *self,
-	const gfloat *eye
-){
+/*
+ * ensure_light_set:
+ * The light set, made on first use (as M4 did in begin_draw), and its
+ * shader; FALSE without a context or GLSL 330 (stay unlit).
+ */
+static gboolean
+ensure_light_set(LfLighting *self)
+{
 	GrlShader *shader;
-	GrlColor ambient;
 
-	g_return_if_fail(LF_IS_LIGHTING(self));
-	g_return_if_fail(eye != NULL);
-
-	if (!self->enabled || self->drawing)
-		return;
-
-	/* without a context or GLSL 330 there is no shader: stay unlit */
 	if (self->light_set == NULL) {
 		const Params *p;
 
 		p = get_params();
 		self->light_set = lrg_light_set_new();
 		self->gpu_dirty = TRUE;
+		self->clustered = FALSE;
 		/* every light lights its own surroundings (a dungeon has 90, a
 		 * city 155): the light grid instead of the 16 nearest the eye */
 		if (p->grid_cells > 0)
@@ -1387,14 +1665,117 @@ lf_lighting_begin_draw(
 	}
 	shader = lrg_light_set_get_shader(self->light_set);
 	if (shader == NULL)
-		return;
+		return FALSE;
 	self->gpu_used = TRUE;
+	return TRUE;
+}
 
-	if (self->gpu_dirty)
+/*
+ * apply_render_options:
+ * M14 (U14.1): video.clustered-lights, video.shadows and
+ * video.volumetric-air on the light set (cheap: a few properties per
+ * frame).  Classic: one grid layer of 16, no renderer, no air.
+ */
+static void
+apply_render_options(LfLighting *self)
+{
+	LfShadowSettings shadow;
+	LfAirSettings air;
+	gboolean clustered;
+	gboolean air_on;
+	gdouble distance;
+	gdouble density;
+	gint quality;
+
+	g_object_get(self->config,
+	             "video-clustered-lights", &clustered,
+	             "video-shadows", &quality,
+	             "video-shadow-distance", &distance,
+	             "video-volumetric-air", &air_on,
+	             "video-volumetric-density", &density,
+	             NULL);
+
+	/* clusters: storeys of 4 m, 32 lights a cell, over a square of at
+	 * most CLUSTER_CELLS cells (the full 1024 m grid times layers and
+	 * slots would upload 16 MB a frame); only on a change, the grid's
+	 * lists are rebuilt from scratch */
+	if (clustered != self->clustered) {
+		const Params *p;
+
+		p = get_params();
+		if (clustered) {
+			if (p->grid_cells > 0)
+				lrg_light_set_set_grid(self->light_set, p->grid_cell,
+				                       MIN(p->grid_cells, CLUSTER_CELLS));
+			lrg_light_set_set_grid_layers(self->light_set, CLUSTER_LAYER_HEIGHT, CLUSTER_LAYERS);
+			lrg_light_set_set_grid_slots(self->light_set, CLUSTER_SLOTS);
+		} else {
+			if (p->grid_cells > 0)
+				lrg_light_set_set_grid(self->light_set, p->grid_cell, p->grid_cells);
+			lrg_light_set_set_grid_layers(self->light_set, CLUSTER_LAYER_HEIGHT, 1);
+			lrg_light_set_set_grid_slots(self->light_set, LRG_LIGHT_SET_GRID_SLOTS);
+		}
+		self->clustered = clustered;
+	}
+
+	/* shadows */
+	if (lf_shadow_settings_for_quality((LfShadowQuality)quality, distance, &shadow)) {
+		if (self->shadows == NULL)
+			self->shadows = lrg_shadow_renderer_new();
+		lrg_shadow_renderer_set_sun(self->shadows, shadow.sun_resolution, shadow.cascades,
+		                            shadow.distance, 0.6f);
+		lrg_shadow_renderer_set_points(self->shadows, MAX(shadow.point_resolution, 32u),
+		                               shadow.point_lights, shadow.point_distance);
+		lrg_shadow_renderer_set_filter(self->shadows, shadow.filter);
+		/* a still light or camera reuses its passes; moving casters
+		 * (doors, platforms) show within a few frames */
+		lrg_shadow_renderer_set_refresh(self->shadows, SHADOW_REFRESH_FRAMES);
+		lrg_light_set_set_shadow_renderer(self->light_set, self->shadows);
+	} else {
+		lrg_light_set_set_shadow_renderer(self->light_set, NULL);
+		if (self->shadows != NULL)
+			lrg_shadow_renderer_release_gpu(self->shadows);
+		g_clear_object(&self->shadows);
+	}
+
+	/* the volumetric air of the space */
+	if (air_on && lf_air_settings_for(self->space, self->sun_is_sun ? self->sun_height : -1.0f,
+	                                  density, &air) && air.density > 0.0f) {
+		GrlColor tint;
+
+		tint = to_color(air.tint);
+		lrg_light_set_set_air(self->light_set, air.density, air.anisotropy, air.intensity,
+		                      air.steps, air.distance, &tint);
+	} else {
+		lrg_light_set_clear_air(self->light_set);
+	}
+}
+
+/*
+ * sync_light_set:
+ * This frame's lights, ambient, sun, fog and emission into the light
+ * set; once per frame (the shadow plan and the draw must see the same
+ * light ids).
+ */
+static void
+sync_light_set(LfLighting *self)
+{
+	GrlColor ambient;
+
+	if (self->synced)
+		return;
+	if (self->gpu_dirty) {
 		upload_lights(self);
+		/* new lights mean new geometry (another space, streamed
+		 * pixels): no cached shadow pass is good any more */
+		if (self->shadows != NULL)
+			lrg_shadow_renderer_invalidate(self->shadows);
+	}
 	upload_torch(self);
 	upload_spell_light(self);
 	upload_cast_lights(self);
+	upload_window_lights(self);
+	apply_render_options(self);
 
 	ambient = to_color(self->ambient);
 	lrg_light_set_set_ambient(self->light_set, &ambient);
@@ -1429,14 +1810,135 @@ lf_lighting_begin_draw(
 		window = to_color(self->window);
 		lrg_light_set_set_emission(self->light_set, &window, 1.0f);
 	}
+	self->synced = TRUE;
+}
+
+void
+lf_lighting_begin_draw(
+	LfLighting   *self,
+	const gfloat *eye
+){
+	GrlShader *shader;
+
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(eye != NULL);
+
+	if (!self->enabled || self->drawing)
+		return;
+
+	/* without a context or GLSL 330 there is no shader: stay unlit */
+	if (!ensure_light_set(self))
+		return;
+	shader = lrg_light_set_get_shader(self->light_set);
+	sync_light_set(self);
 
 	/* sorts the lights into the grid around the eye and uploads the
-	 * uniforms */
+	 * uniforms (and, M14, the shadow atlases and the air) */
 	lrg_light_set_apply(self->light_set, eye[0], eye[1], eye[2]);
 
 	draw_shader = shader;
 	lrg_light_set_bind(self->light_set);
 	self->drawing = TRUE;
+}
+
+guint
+lf_lighting_prepare_shadows(
+	LfLighting   *self,
+	const gfloat *eye,
+	const gfloat *forward,
+	const gfloat *up,
+	gfloat        fovy,
+	gfloat        aspect
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 0);
+	g_return_val_if_fail(eye != NULL && forward != NULL && up != NULL, 0);
+
+	/* a frame begins: this frame's lights go to the light set once */
+	self->synced = FALSE;
+	if (!self->enabled || self->drawing || self->space == LF_SPACE_NONE ||
+	    !ensure_light_set(self))
+		return 0;
+	sync_light_set(self);
+	if (self->shadows == NULL)
+		return 0;
+	/* the light set selects with the same eye in begin_draw */
+	return lrg_shadow_renderer_update(self->shadows, self->light_set, eye, forward, up,
+	                                  fovy, aspect, SHADOW_NEAR);
+}
+
+gboolean
+lf_lighting_begin_shadow_pass(
+	LfLighting *self,
+	guint       pass
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+
+	if (self->shadows == NULL || self->drawing || self->shadow_pass)
+		return FALSE;
+	if (!lrg_shadow_renderer_begin_pass(self->shadows, pass))
+		return FALSE;
+	draw_shader = lrg_shadow_renderer_get_caster_shader(self->shadows);
+	in_shadow_pass = TRUE;
+	self->shadow_pass = TRUE;
+	return TRUE;
+}
+
+gboolean
+lf_lighting_shadow_pass_is_current(
+	LfLighting *self,
+	guint       pass
+){
+	g_return_val_if_fail(LF_IS_LIGHTING(self), FALSE);
+
+	return self->shadows != NULL && lrg_shadow_renderer_pass_is_current(self->shadows, pass);
+}
+
+void
+lf_lighting_end_shadow_pass(LfLighting *self)
+{
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	if (!self->shadow_pass)
+		return;
+	lrg_shadow_renderer_end_pass(self->shadows);
+	draw_shader = NULL;
+	in_shadow_pass = FALSE;
+	self->shadow_pass = FALSE;
+}
+
+LrgShadowRenderer *
+lf_lighting_get_shadow_renderer(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), NULL);
+
+	return self->shadows;
+}
+
+LrgLightSet *
+lf_lighting_get_light_set(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), NULL);
+
+	return self->light_set;
+}
+
+void
+lf_lighting_get_interior_rules(
+	LfLighting      *self,
+	LfInteriorLight *out
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(out != NULL);
+
+	*out = self->interior;
+}
+
+guint
+lf_lighting_get_window_light_count(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 0);
+
+	return self->window_ids->len;
 }
 
 void
@@ -1449,6 +1951,8 @@ lf_lighting_end_draw(LfLighting *self)
 	draw_shader = NULL;
 	lrg_light_set_unbind();
 	self->drawing = FALSE;
+	/* the next frame hands its lights over again */
+	self->synced = FALSE;
 }
 
 void
@@ -1457,7 +1961,13 @@ lf_lighting_release_gpu(LfLighting *self)
 	g_return_if_fail(LF_IS_LIGHTING(self));
 
 	lf_lighting_end_draw(self);
+	lf_lighting_end_shadow_pass(self);
+	if (self->shadows != NULL)
+		lrg_shadow_renderer_release_gpu(self->shadows);
+	g_clear_object(&self->shadows);
 	g_clear_object(&self->light_set);
+	g_array_set_size(self->window_ids, 0);
+	self->synced = FALSE;
 	self->gpu_used = FALSE;
 	self->gpu_dirty = TRUE;
 	self->torch_id = LRG_LIGHT_SET_INVALID_LIGHT;
@@ -1483,4 +1993,46 @@ lf_lighting_get_spell_light(
 	if (radius != NULL)
 		*radius = self->spell_on ? self->spell_radius : 0.0f;
 	return self->spell_on;
+}
+
+/* M12 (U12.5): the darkness affix */
+void
+lf_lighting_set_dungeon_scale(
+	LfLighting *self,
+	gfloat      scale
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	self->dungeon_scale = CLAMP(scale, 0.0f, 4.0f);
+}
+
+gfloat
+lf_lighting_get_dungeon_scale(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 1.0f);
+
+	return self->dungeon_scale;
+}
+
+/* --- M14 (U14.5): the handheld torch's flicker --- */
+
+void
+lf_lighting_set_torch_flicker(
+	LfLighting *self,
+	gfloat      factor
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	if (!isfinite(factor))
+		factor = 1.0f;
+	/* upload_torch() reads it every lf_lighting_begin_draw() */
+	self->torch_flicker = CLAMP(factor, 0.0f, 2.0f);
+}
+
+gfloat
+lf_lighting_get_torch_flicker(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 1.0f);
+
+	return self->torch_flicker;
 }

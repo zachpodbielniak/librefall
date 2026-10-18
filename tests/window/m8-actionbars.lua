@@ -152,10 +152,11 @@ local steps = {
 			return false
 		end
 		lf.test.assert(lf.actionbar.ui_hover(2, 2), "the pointer over bar 2, button 2")
-		lf.test.assert(lf.actionbar.ui_key("G"), "G binds it")
+		-- keypad 0: a key no action holds (G was one until M13's professions)
+		lf.test.assert(lf.actionbar.ui_key("KP0"), "KP0 binds it")
 		return true
 	end, check = function()
-		lf.test.assert_eq(lf.actionbar.keys("action-bar-2-2"), "G", "bar 2, button 2 on G")
+		lf.test.assert_eq(lf.actionbar.keys("action-bar-2-2"), "KP0", "bar 2, button 2 on KP0")
 	end },
 
 	{ name = "09-quick-conflict", wait = 10, act = function()

@@ -1,0 +1,392 @@
+# mw-item-map.yaml - Daggerfall item templates to Morrowind records (LfMwItemMap)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M14 U14.4 (docs/look/morrowind-layer.org).  librefall's own mapping:
+# which Morrowind ARMO, CLOT and WEAP record dresses the Morrowind body
+# for a Daggerfall item, by template index and material.  Only template
+# indices (Daggerfall Unity's ItemEnums order, as item-groups.yaml) and
+# Morrowind editor ids, which name records in the player's own
+# Morrowind.esm, Tribunal.esm and Bloodmoon.esm; no game text.
+#
+# armor: a Daggerfall armour template -> the Morrowind pieces it is
+#   (gauntlets are both gauntlets; shields by size).
+# armor-materials: a Daggerfall armour material (leather 0, chain 256
+#   and 257, plate 512 + n: iron 512 .. daedric 521) -> piece -> ARMO id;
+#   a piece the material lacks comes from "fallback" (a material),
+#   recursively.
+# weapons: a Daggerfall weapon template -> a Morrowind weapon kind.
+# weapon-materials: a Daggerfall weapon material (iron 0 .. daedric 9)
+#   -> kind -> WEAP id, with the same fallback.
+# clothing: a Daggerfall clothing template -> the CLOT ids worn for it
+#   (none: the piece has no Morrowind counterpart and is not shown).
+provenance:
+  source: "librefall's own mapping; template order from Daggerfall Unity ItemEnums.cs (Armor, Weapons, MensClothing, WomensClothing) and material codes from ArmorMaterialTypes / WeaponMaterialTypes"
+  license: "MIT for the template and material order (Copyright (c) 2009-2023 Daggerfall Workshop); the mapping AGPL-3.0-or-later"
+  notes: "template indices, material codes and Morrowind editor ids only; no game text"
+data:
+  armor:
+    - { template: 102, pieces: [cuirass] }
+    - { template: 103, pieces: [gauntlet-left, gauntlet-right] }
+    - { template: 104, pieces: [greaves] }
+    - { template: 105, pieces: [pauldron-left] }
+    - { template: 106, pieces: [pauldron-right] }
+    - { template: 107, pieces: [helm] }
+    - { template: 108, pieces: [boots] }
+    - { template: 109, pieces: [shield] }
+    - { template: 110, pieces: [shield] }
+    - { template: 111, pieces: [shield] }
+    - { template: 112, pieces: [towershield] }
+
+  armor-materials:
+    - material: 0
+      fallback: -1
+      ids:
+        cuirass: netch_leather_cuirass
+        greaves: netch_leather_greaves
+        boots: netch_leather_boots
+        helm: netch_leather_helm
+        pauldron-left: netch_leather_pauldron_left
+        pauldron-right: netch_leather_pauldron_right
+        gauntlet-left: netch_leather_gauntlet_left
+        gauntlet-right: netch_leather_gauntlet_right
+        shield: netch_leather_shield
+        towershield: netch_leather_towershield
+    - material: 256
+      fallback: 512
+      ids:
+        cuirass: imperial_chain_cuirass
+        greaves: imperial_chain_greaves
+        helm: imperial_chain_coif_helm
+        pauldron-left: imperial_chain_pauldron_left
+        pauldron-right: imperial_chain_pauldron_right
+    - material: 257
+      fallback: 256
+      ids: {}
+    - material: 512
+      fallback: 0
+      ids:
+        cuirass: iron_cuirass
+        greaves: iron_greaves
+        boots: iron boots
+        helm: iron_helmet
+        pauldron-left: iron_pauldron_left
+        pauldron-right: iron_pauldron_right
+        gauntlet-left: iron_gauntlet_left
+        gauntlet-right: iron_gauntlet_right
+        shield: iron_shield
+        towershield: iron_towershield
+    - material: 513
+      fallback: 512
+      ids:
+        cuirass: steel_cuirass
+        greaves: steel_greaves
+        boots: steel_boots
+        helm: steel_helm
+        pauldron-left: steel_pauldron_left
+        pauldron-right: steel_pauldron_right
+        gauntlet-left: steel_gauntlet_left
+        gauntlet-right: steel_gauntlet_right
+        shield: steel_shield
+        towershield: steel_towershield
+    - material: 514
+      fallback: 513
+      ids:
+        cuirass: silver_cuirass
+        helm: silver_helm
+    - material: 515
+      fallback: 513
+      ids:
+        cuirass: glass_cuirass
+        greaves: glass_greaves
+        boots: glass_boots
+        helm: glass_helm
+        pauldron-left: glass_pauldron_left
+        pauldron-right: glass_pauldron_right
+        gauntlet-left: glass_bracer_left
+        gauntlet-right: glass_bracer_right
+        shield: glass_shield
+        towershield: glass_towershield
+    - material: 516
+      fallback: 513
+      ids:
+        cuirass: dwemer_cuirass
+        greaves: dwemer_greaves
+        boots: dwemer_boots
+        helm: dwemer_helm
+        pauldron-left: dwemer_pauldron_left
+        pauldron-right: dwemer_pauldron_right
+        gauntlet-left: dwemer_bracer_left
+        gauntlet-right: dwemer_bracer_right
+        shield: dwemer_shield
+    - material: 517
+      fallback: 514
+      ids:
+        cuirass: BM_NordicMail_cuirass
+        greaves: BM_NordicMail_greaves
+        boots: BM_NordicMail_Boots
+        helm: BM_NordicMail_Helmet
+        pauldron-left: BM_NordicMail_PauldronL
+        pauldron-right: BM_NordicMail_PauldronR
+        gauntlet-left: BM_NordicMail_gauntletL
+        gauntlet-right: BM_NordicMail_gauntletR
+        shield: BM_NordicMail_Shield
+    - material: 518
+      fallback: 519
+      ids:
+        cuirass: adamantium_cuirass
+        greaves: adamantium_greaves
+        boots: adamantium boots
+        helm: adamantium_helm
+        pauldron-left: adamantium_pauldron_left
+        pauldron-right: adamantium_pauldron_right
+        gauntlet-left: adamantium_bracer_left
+        gauntlet-right: adamantium_bracer_right
+    - material: 519
+      fallback: 513
+      ids:
+        cuirass: ebony_cuirass
+        greaves: ebony_greaves
+        boots: ebony_boots
+        helm: ebony_closed_helm
+        pauldron-left: ebony_pauldron_left
+        pauldron-right: ebony_pauldron_right
+        gauntlet-left: ebony_bracer_left
+        gauntlet-right: ebony_bracer_right
+        shield: ebony_shield
+        towershield: ebony_towershield
+    - material: 520
+      fallback: 513
+      ids:
+        cuirass: orcish_cuirass
+        greaves: orcish_greaves
+        boots: orcish_boots
+        helm: orcish_helm
+        pauldron-left: orcish_pauldron_left
+        pauldron-right: orcish_pauldron_right
+        gauntlet-left: orcish_bracer_left
+        gauntlet-right: orcish_bracer_right
+        towershield: orcish_towershield
+    - material: 521
+      fallback: 519
+      ids:
+        cuirass: daedric_cuirass
+        greaves: daedric_greaves
+        boots: daedric_boots
+        helm: daedric_god_helm
+        pauldron-left: daedric_pauldron_left
+        pauldron-right: daedric_pauldron_right
+        gauntlet-left: daedric_gauntlet_left
+        gauntlet-right: daedric_gauntlet_right
+        shield: daedric_shield
+        towershield: daedric_towershield
+
+  weapons:
+    - { template: 113, kind: dagger }
+    - { template: 114, kind: tanto }
+    - { template: 115, kind: staff }
+    - { template: 116, kind: shortsword }
+    - { template: 117, kind: wakizashi }
+    - { template: 118, kind: broadsword }
+    - { template: 119, kind: saber }
+    - { template: 120, kind: longsword }
+    - { template: 121, kind: katana }
+    - { template: 122, kind: claymore }
+    - { template: 123, kind: dai-katana }
+    - { template: 124, kind: mace }
+    - { template: 125, kind: club }
+    - { template: 126, kind: warhammer }
+    - { template: 127, kind: battle-axe }
+    - { template: 128, kind: war-axe }
+    - { template: 129, kind: short-bow }
+    - { template: 130, kind: long-bow }
+
+  weapon-materials:
+    - material: 0
+      fallback: 1
+      ids:
+        dagger: iron dagger
+        tanto: iron tanto
+        shortsword: iron shortsword
+        wakizashi: iron wakizashi
+        broadsword: iron broadsword
+        saber: iron saber
+        longsword: iron longsword
+        claymore: iron claymore
+        mace: iron mace
+        club: iron club
+        warhammer: iron warhammer
+        battle-axe: iron battle axe
+        war-axe: iron war axe
+        short-bow: short bow
+        long-bow: long bow
+    - material: 1
+      fallback: -1
+      ids:
+        dagger: steel dagger
+        tanto: steel tanto
+        staff: steel staff
+        shortsword: steel shortsword
+        wakizashi: steel wakizashi
+        broadsword: steel broadsword
+        saber: steel saber
+        longsword: steel longsword
+        katana: steel katana
+        claymore: steel claymore
+        dai-katana: steel dai-katana
+        mace: steel mace
+        club: steel club
+        warhammer: steel warhammer
+        battle-axe: steel battle axe
+        war-axe: steel war axe
+        short-bow: short bow
+        long-bow: steel longbow
+    - material: 2
+      fallback: 1
+      ids:
+        dagger: silver dagger
+        staff: silver staff
+        shortsword: silver shortsword
+        longsword: silver longsword
+        claymore: silver claymore
+        war-axe: silver war axe
+    - material: 3
+      fallback: 1
+      ids:
+        dagger: glass dagger
+        staff: glass staff
+        longsword: glass longsword
+        claymore: glass claymore
+        war-axe: glass war axe
+    - material: 4
+      fallback: 1
+      ids:
+        shortsword: dwarven shortsword
+        claymore: dwarven claymore
+        mace: dwarven mace
+        warhammer: dwarven warhammer
+        battle-axe: dwarven battle axe
+        war-axe: dwarven war axe
+    - material: 5
+      fallback: 2
+      ids: {}
+    - material: 6
+      fallback: 7
+      ids:
+        shortsword: adamantium_shortsword
+        claymore: adamantium_claymore
+        mace: adamantium_mace
+        war-axe: adamantium_axe
+    - material: 7
+      fallback: 1
+      ids:
+        shortsword: ebony shortsword
+        broadsword: ebony broadsword
+        longsword: ebony longsword
+        staff: ebony staff
+        mace: ebony mace
+        war-axe: ebony war axe
+    - material: 8
+      fallback: 1
+      ids:
+        battle-axe: orcish battle axe
+        warhammer: orcish warhammer
+    - material: 9
+      fallback: 7
+      ids:
+        dagger: daedric dagger
+        tanto: daedric tanto
+        staff: daedric staff
+        shortsword: daedric shortsword
+        wakizashi: daedric wakizashi
+        longsword: daedric longsword
+        katana: daedric katana
+        claymore: daedric claymore
+        dai-katana: daedric dai-katana
+        mace: daedric mace
+        club: daedric club
+        warhammer: daedric warhammer
+        battle-axe: daedric battle axe
+        war-axe: daedric war axe
+        long-bow: daedric long bow
+
+  clothing:
+    # men's clothing
+    - { template: 141, ids: [] }
+    - { template: 142, ids: [] }
+    - { template: 143, ids: [common_robe_02] }
+    - { template: 144, ids: [] }
+    - { template: 145, ids: [] }
+    - { template: 146, ids: [expensive_shirt_01] }
+    - { template: 147, ids: [common_shoes_01] }
+    - { template: 148, ids: [expensive_shoes_01] }
+    - { template: 149, ids: [common_shoes_02] }
+    - { template: 150, ids: [common_shoes_03] }
+    - { template: 151, ids: [common_pants_01] }
+    - { template: 152, ids: [common_pants_02] }
+    - { template: 153, ids: [common_skirt_01] }
+    - { template: 154, ids: [] }
+    - { template: 155, ids: [] }
+    - { template: 156, ids: [common_shirt_03, common_pants_03] }
+    - { template: 157, ids: [expensive_shirt_02] }
+    - { template: 158, ids: [common_shirt_02] }
+    - { template: 159, ids: [expensive_shirt_03] }
+    - { template: 160, ids: [common_robe_03] }
+    - { template: 161, ids: [common_shirt_04] }
+    - { template: 162, ids: [common_skirt_02] }
+    - { template: 163, ids: [common_robe_01] }
+    - { template: 164, ids: [expensive_robe_01] }
+    - { template: 165, ids: [common_shirt_01] }
+    - { template: 166, ids: [common_shirt_01] }
+    - { template: 167, ids: [common_shirt_05] }
+    - { template: 168, ids: [common_shirt_05] }
+    - { template: 169, ids: [common_shirt_02] }
+    - { template: 170, ids: [common_shirt_02] }
+    - { template: 171, ids: [expensive_shirt_01] }
+    - { template: 172, ids: [expensive_shirt_01] }
+    - { template: 173, ids: [common_shirt_04] }
+    - { template: 174, ids: [common_skirt_03] }
+    - { template: 175, ids: [common_skirt_04] }
+    - { template: 176, ids: [extravagant_shirt_01] }
+    - { template: 177, ids: [] }
+    - { template: 178, ids: [common_shirt_01] }
+    - { template: 179, ids: [common_shirt_05] }
+    - { template: 180, ids: [common_shirt_03] }
+    - { template: 181, ids: [] }
+    # women's clothing
+    - { template: 182, ids: [common_shirt_02] }
+    - { template: 183, ids: [expensive_shirt_02] }
+    - { template: 184, ids: [common_shirt_01] }
+    - { template: 185, ids: [expensive_shirt_01] }
+    - { template: 186, ids: [common_shoes_01] }
+    - { template: 187, ids: [expensive_shoes_01] }
+    - { template: 188, ids: [common_shoes_02] }
+    - { template: 189, ids: [common_shoes_03] }
+    - { template: 190, ids: [common_pants_01] }
+    - { template: 191, ids: [] }
+    - { template: 192, ids: [] }
+    - { template: 193, ids: [common_shirt_03, common_pants_03] }
+    - { template: 194, ids: [extravagant_shirt_01] }
+    - { template: 195, ids: [extravagant_shirt_02, extravagant_skirt_01] }
+    - { template: 196, ids: [expensive_shirt_03, expensive_skirt_01] }
+    - { template: 197, ids: [common_shirt_04, common_skirt_02] }
+    - { template: 198, ids: [expensive_skirt_02] }
+    - { template: 199, ids: [common_skirt_03] }
+    - { template: 200, ids: [common_robe_01] }
+    - { template: 201, ids: [expensive_robe_01] }
+    - { template: 202, ids: [common_shirt_01] }
+    - { template: 203, ids: [common_shirt_01] }
+    - { template: 204, ids: [common_shirt_05] }
+    - { template: 205, ids: [common_shirt_05] }
+    - { template: 206, ids: [common_shirt_02] }
+    - { template: 207, ids: [common_shirt_02] }
+    - { template: 208, ids: [expensive_shirt_01] }
+    - { template: 209, ids: [expensive_shirt_01] }
+    - { template: 210, ids: [common_shirt_04] }
+    - { template: 211, ids: [common_skirt_04] }
+    - { template: 212, ids: [common_skirt_05] }
+    - { template: 213, ids: [common_pants_04] }
+    - { template: 214, ids: [common_shirt_01] }
+    - { template: 215, ids: [common_shirt_05] }
+    - { template: 216, ids: [common_shirt_03] }

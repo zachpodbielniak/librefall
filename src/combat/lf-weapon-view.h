@@ -157,6 +157,26 @@ lf_weapon_view_set_readied(
 gboolean
 lf_weapon_view_is_off_hand_shown(LfWeaponView *self);
 
+/**
+ * lf_weapon_view_get_glow:
+ * @self: an #LfWeaponView
+ * @rgb: (out caller-allocates) (array fixed-size=3) (optional): the glow
+ *   colour (black without a glow)
+ *
+ * M14 (U14.5, `video.weapon-glow`): the glow of the weapon of the last
+ * lf_weapon_view_update(): an enchanted weapon glows in the colour of its
+ * enchantment's school (lf_weapon_glow_get_school()), pulsing
+ * (lf_weapon_glow_pulse()), drawn additively around the frame.
+ *
+ * Returns: the school it glows in, %LF_SKILL_NONE for no glow (the
+ *   option off, no weapon, no enchantment that names a school)
+ */
+LfSkill
+lf_weapon_view_get_glow(
+	LfWeaponView *self,
+	gfloat       *rgb
+);
+
 G_END_DECLS
 
 #endif /* LF_WEAPON_VIEW_H */

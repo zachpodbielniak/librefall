@@ -1,0 +1,31 @@
+#+title: Searchables, items in the world, ambient text, gravestones
+#+description: The world's small things to do (M13 U13.9): searchable furniture and remains with a seeded Luck roll, items lying in houses and shops, ambient lines, gravestone epitaphs
+#+authors: Zach Podbielniak
+#+categories: librefall activities m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Scene placements
+
+The builders merge static models into one batch, so a model cannot be found by its id afterwards.  Since U13.9 =lf_scene_geometry_add_static_mesh()= also records every placement with =lf_scene_add_placement()= (model id, the centre of its bounds, half its horizontal extent); =lf_scene_get_placement()= reads them back.  The activities look along the player's ray (=lf_session_get_player_ray()=) for the nearest searchable placement or flat within =LF_ACTIVITIES_REACH= (2.5 m) of it; outside, every loaded map pixel's scene counts with its origin.
+
+* Searchables
+
+=data/tables/searchables.yaml= lists the kinds (=LfSearchableKind=: =chest=, =crate=, =coffin=, =sarcophagus=, =shelf=, =tombstone=, =sack=, =basket=, =pot=, =remains=) with their ARCH3D model id ranges and TEXTURE flat records (the ids as the Daggerfall Online bible and Daggerfall Unity's flats catalogue list them), a base chance, a gold range and items.  With =activities.searchables= on, the activate key on one searches it:
+
+- once a day per object: the object's key is =lf_searchable_key(space, position)= (the space and the position to a quarter metre, FNV-1a), the day the session clock's;
+- =lf_searchable_roll()=: a pure function of the world seed, the key, the day, the searcher's Luck and level: the Luck roll against =chance + (Luck - 50) / 2= clamped to 5 .. 95 percent, then =item-chance= (40) percent one of the kind's items, else 1 .. =gold= + 2 x level gold.  An item the install lacks becomes a little gold;
+- the find goes into the purse or the pack; the message line says what was found (=You search the chest and find 12 gold.=).
+
+* Items lying in the world
+
+With =activities.world-items= on, the first time the player enters a house, shop or tavern (not temples, palaces, guild halls, banks or ships) one to three small items from the table's =scatter= list lie on its treasure and spawn markers, seeded by the building.  They are drawn as billboards of their templates' world textures; the activate key on one picks it up (=item-picked-up= with =container-load-id= 0).  =lf_activities_place_item()= lays any item anywhere in the active space (scripts, mods).  Items keep their space key and position in the save section.
+
+* Ambient text
+
+With =activities.ambient-text= on, every =activities.ambient-text-seconds= (90) of play, and on entering a place, a dungeon or a building, on a change of weather and of the hour, a line may show on the message line: the table's =chance= (35) percent of the time, never twice within 20 seconds.  =data/tables/ambient-text.yaml= holds librefall's own lines (106 of them), each with optional filters: places (=wilderness=, =village=, =town=, =city=, =dungeon=, =graveyard=, =tavern=, =interior=), times (=dawn= 5-6, =day= 7-17, =dusk= 18-19, =night=), weathers (=LfWeatherType= nicks) and climates (=desert=, =mountain=, =rainforest=, =swamp=, =subtropical=, =woodland=, =haunted=, =ocean= from the CLIMATE.PAK values).  =lf_ambient_text_select()= picks among the matching lines, one plus its filter count as the weight, skipping the line shown last.
+
+* Gravestones
+
+With =activities.gravestones= on, the activate key on a gravestone (the =tombstone= models and flats) shows its epitaph in a message box (in steal mode with searchables on, it is searched instead).  =lf_epitaph_generate(seed, stone key, names, bank)= is pure: a name from the install's NAMEGEN.DAT (librefall's own name parts of =data/tables/epitaphs.yaml= without it), the years of the Third Era (died 300 .. 405, aged 6 .. 96) and one of librefall's own templates with the name, a trade and kin filled in.

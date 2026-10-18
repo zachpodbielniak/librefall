@@ -20,6 +20,7 @@
 #include "lf-types.h"
 #include "lf-enums.h"
 #include "assets/lf-assets.h"
+#include "config/lf-config.h"
 #include "ui/lf-ui-frame.h"
 
 G_BEGIN_DECLS
@@ -106,8 +107,8 @@ struct _LfUiSkinInterface {
  *
  * Creates the built-in skin of @kind (not loaded yet).
  *
- * Returns: (transfer full) (nullable): the skin (#LfUiSkinClassic or
- *   #LfUiSkinModern), or %NULL with %LF_ERROR_UNSUPPORTED for a value
+ * Returns: (transfer full) (nullable): the skin (#LfUiSkinClassic,
+ *   #LfUiSkinModern or, M14, #LfUiSkinPlus), or %NULL with %LF_ERROR_UNSUPPORTED for a value
  *   that is not an #LfUiSkinKind
  */
 LfUiSkin *
@@ -283,6 +284,66 @@ lf_ui_skin_draw_fill(
 	LfUiSkin       *self,
 	const LfUiRect *rect,
 	const gfloat   *color
+);
+
+/**
+ * LF_UI_SKIN_OUTLINE:
+ * The high-contrast text outline, canvas units (at least a pixel).
+ */
+#define LF_UI_SKIN_OUTLINE (0.34f)
+
+/**
+ * lf_ui_skin_apply_accessibility:
+ * @self: an #LfUiSkin
+ * @config: the configuration
+ * @screen_width: the screen's width (for the outline's pixel size)
+ * @screen_height: the screen's height
+ *
+ * M14 (U14.8): takes a11y.high-contrast and a11y.colour-blind for the
+ * draws that follow.  #LfUiManager calls it before every UI pass, so
+ * both skins (and any later one: it is done in the interface's dispatch)
+ * draw text and fills through it: under high contrast text is drawn at
+ * full brightness (lf_a11y_high_contrast_text()) with a black outline of
+ * %LF_UI_SKIN_OUTLINE units, fills as lf_a11y_high_contrast_fill(); a
+ * colour-blind filter then recolours both (its CPU reference, the same
+ * arithmetic as the 3D view's shader).  Textures are drawn unchanged.
+ */
+void
+lf_ui_skin_apply_accessibility(
+	LfUiSkin *self,
+	LfConfig *config,
+	gint      screen_width,
+	gint      screen_height
+);
+
+/**
+ * lf_ui_skin_get_high_contrast:
+ * @self: an #LfUiSkin
+ *
+ * Returns: whether the last lf_ui_skin_apply_accessibility() turned high
+ *   contrast on
+ */
+gboolean
+lf_ui_skin_get_high_contrast(LfUiSkin *self);
+
+/**
+ * lf_ui_skin_filter_color:
+ * @self: an #LfUiSkin
+ * @text: whether the colour is a text colour (else a fill's)
+ * @in: (array fixed-size=4): an RGBA colour
+ * @out: (out caller-allocates) (array fixed-size=4): the colour drawn
+ *
+ * The colour lf_ui_skin_draw_text() or lf_ui_skin_draw_fill() draws for
+ * @in under the skin's accessibility state.
+ *
+ * Returns: %TRUE when the state changes colours (@out may then differ)
+ */
+gboolean
+lf_ui_skin_filter_color(
+	LfUiSkin     *self,
+	gboolean      text,
+	const gfloat *in,
+	gfloat       *out
 );
 
 G_END_DECLS

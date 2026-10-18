@@ -15,6 +15,13 @@
  * The sense pulse's and the lever echo's marks are drawn over the 3D
  * view (so through walls) as small diamonds at the projected points,
  * with the view the 3D pass last used.
+ *
+ * M14 (U14.8): the view's post passes run in a fixed order, each into a
+ * render texture of the view's own size and the last one to the screen:
+ * the heat haze (U14.3), the colour grade with its lookup table (U14.1), the palette (video.palettize, video.dither) and the
+ * colour-blind filter (a11y.colour-blind) last, so it corrects what the
+ * player finally sees.  video.aspect-correct places the view in a
+ * centred 4:3 rectangle (lf_a11y_get_view_frame()) with black bars.
  */
 
 #include "lf-game-private.h"
@@ -24,6 +31,7 @@
 #include <string.h>
 
 #define LOOK_VIEW_KEY "lf-game-look-view"
+#define A11Y_VIEW_KEY "lf-game-a11y-view"
 
 /* the chosen pin's beacon: the cyan of its compass mark */
 #define PIN_R (80)
@@ -51,36 +59,313 @@ look_view(LfGame *game)
 	return view;
 }
 
-/* the effect, following colour.* every frame (cheap: a few properties) */
+/*
+ * current_lut:
+ * M14 (U14.1): the lookup table of video.lut-time-of-day and
+ * video.colour-lut for the session's hour, weather and space (NULL when
+ * both are off or there is no session).
+ */
+static LrgColorLut *
+current_lut(LfGame *game)
+{
+	LfLookLuts *luts;
+	LfWorldTime *clock;
+	LfWeatherType weather;
+	LfSpace space;
+	gboolean time_of_day;
+	gdouble hour;
+
+	g_object_get(game->config, "video-lut-time-of-day", &time_of_day, NULL);
+	luts = lf_look_luts_get_for_config(game->config);
+	if (!time_of_day && lf_look_luts_get_user(luts) == NULL)
+		return NULL;
+
+	hour = 12.0;
+	weather = LF_WEATHER_TYPE_SUNNY;
+	space = LF_SPACE_EXTERIOR;
+	if (game->session != NULL) {
+		clock = lf_session_get_world_time(game->session);
+		if (clock != NULL)
+			hour = (gdouble)lf_world_time_get_hour(clock) +
+			       (gdouble)lf_world_time_get_minute(clock) / 60.0;
+		if (lf_session_get_weather(game->session) != NULL)
+			weather = lf_weather_get_weather(lf_session_get_weather(game->session));
+		if (lf_session_get_world(game->session) != NULL)
+			space = lf_world_get_space(lf_session_get_world(game->session));
+	}
+	return lf_look_luts_compose(luts, time_of_day, hour, weather, space);
+}
+
+/* the effect, following colour.* every frame (cheap: a few properties),
+ * with the M14 lookup table after it */
 static LrgColorGrade *
 current_grade(LfGame *game)
 {
 	g_autoptr(LfColourGrade) look = NULL;
+	g_autoptr(LrgColorLut) lut = NULL;
+	gdouble strength;
 
 	look = lf_colour_grade_new_from_config(game->config);
-	if (lf_colour_grade_is_identity(look)) {
+	/* M13 (U13.4): an Oblivion plane burns red */
+	if (game->session != NULL && lf_gates_get_for_session(game->session) != NULL)
+		lf_gates_apply_look(lf_gates_get_for_session(game->session), look);
+	lut = current_lut(game);
+	g_object_get(game->config, "video-lut-strength", &strength, NULL);
+	if (lf_colour_grade_is_identity(look) && (lut == NULL || strength <= 0.0)) {
 		/* keep the effect (and its compiled shader) for a later change */
 		return NULL;
 	}
+
 	if (game->colour_grade == NULL)
 		game->colour_grade = lrg_color_grade_new();
 	lf_colour_grade_configure(look, game->colour_grade);
+	lrg_color_grade_set_lut(game->colour_grade, lut, (gfloat)strength);
 	return game->colour_grade;
 }
 
+/* M14 (U14.3): the haze effect when this frame has heat haze */
+static LrgHeatHaze *
+current_haze(LfGame *game)
+{
+	LfWorldLook *look;
+
+	look = lf_game_get_world_look(game);
+	if (look == NULL || lf_world_look_get_heat_haze(look) <= 0.0)
+		return NULL;
+	return lf_world_look_get_heat_haze_effect(look);
+}
+
+/* --- M14 (U14.8): the view's frame and its accessibility passes --- */
+
+/* the post passes, in their order */
+typedef enum {
+	PASS_HAZE,
+	PASS_GRADE,
+	PASS_PALETTE,
+	PASS_COLOUR_BLIND
+} PassKind;
+
+/* the effects and the intermediate targets; GPU data, freed with the window */
+typedef struct {
+	LrgColorblindFilter *colour_blind;
+	LrgPalettize        *palettize;
+	LfPalette           *palette;   /* the one the effect holds, nullable */
+	GrlRenderTexture    *pass[2];
+	LfViewFrame          frame;     /* of this frame's 3D pass */
+	gboolean             frame_valid;
+	gint                 window[2];
+	gchar                passes[48];
+} A11yView;
+
+static void
+a11y_view_free(gpointer data)
+{
+	A11yView *view;
+
+	view = (A11yView *)data;
+	g_clear_object(&view->colour_blind);
+	g_clear_object(&view->palettize);
+	g_clear_pointer(&view->palette, lf_palette_unref);
+	g_clear_object(&view->pass[0]);
+	g_clear_object(&view->pass[1]);
+	g_free(view);
+}
+
+static A11yView *
+a11y_view(LfGame *game)
+{
+	A11yView *view;
+
+	view = (A11yView *)g_object_get_data(G_OBJECT(game), A11Y_VIEW_KEY);
+	if (view == NULL) {
+		view = g_new0(A11yView, 1);
+		g_object_set_data_full(G_OBJECT(game), A11Y_VIEW_KEY, view, a11y_view_free);
+	}
+	return view;
+}
+
 gboolean
-lf_game_look_target_size(
-	LfGame *game,
-	gint    width,
-	gint    height,
-	gint   *out_width,
-	gint   *out_height
+lf_game_look_view_frame(
+	LfGame      *game,
+	gint         width,
+	gint         height,
+	LfViewFrame *out
 ){
-	if (width <= 0 || height <= 0 || current_grade(game) == NULL)
+	A11yView *view;
+	gboolean target;
+	gboolean aspect;
+	gdouble scale;
+	gint mode;
+
+	mode = LF_RETRO_MODE_OFF;
+	scale = 1.0;
+	aspect = FALSE;
+	g_object_get(game->config, "video-retro-mode", &mode, "video-render-scale", &scale,
+	             "video-aspect-correct", &aspect, NULL);
+	target = lf_a11y_get_view_frame(aspect, (LfRetroMode)mode, scale, width, height, out);
+	/* a grade or a filter needs the view in a texture of the window's size */
+	if (!target && width > 0 && height > 0 &&
+	    (current_grade(game) != NULL || current_haze(game) != NULL ||
+	     lf_a11y_view_needs_target(game->config))) {
+		out->target_width = width;
+		out->target_height = height;
+		out->point = FALSE;
+		target = TRUE;
+	}
+	view = a11y_view(game);
+	view->frame = *out;
+	view->frame_valid = TRUE;
+	view->window[0] = width;
+	view->window[1] = height;
+	return target;
+}
+
+gboolean
+lf_game_look_get_view_rect(
+	LfGame       *game,
+	gint          width,
+	gint          height,
+	GrlRectangle *out
+){
+	A11yView *view;
+
+	view = a11y_view(game);
+	if (!view->frame_valid || view->window[0] != width || view->window[1] != height) {
+		out->x = 0.0f;
+		out->y = 0.0f;
+		out->width = (gfloat)width;
+		out->height = (gfloat)height;
 		return FALSE;
-	*out_width = width;
-	*out_height = height;
+	}
+	out->x = view->frame.x;
+	out->y = view->frame.y;
+	out->width = view->frame.width;
+	out->height = view->frame.height;
 	return TRUE;
+}
+
+gfloat
+lf_game_look_get_camera_aspect(LfGame *game)
+{
+	A11yView *view;
+
+	view = a11y_view(game);
+	return view->frame_valid ? view->frame.camera_aspect : 0.0f;
+}
+
+const gchar *
+lf_game_look_get_passes(LfGame *game)
+{
+	return a11y_view(game)->passes;
+}
+
+void
+lf_game_look_shutdown(LfGame *game)
+{
+	/* the effects' shaders and the targets go while the context lives */
+	g_object_set_data(G_OBJECT(game), A11Y_VIEW_KEY, NULL);
+}
+
+/* video.palettize: the effect with Daggerfall's palette, NULL when off */
+static LrgPalettize *
+current_palettize(
+	LfGame   *game,
+	A11yView *view
+){
+	LfPalette *palette;
+	gboolean on;
+
+	on = FALSE;
+	g_object_get(game->config, "video-palettize", &on, NULL);
+	if (!on || game->session == NULL)
+		return NULL;
+	if (view->palettize == NULL)
+		view->palettize = lrg_palettize_new();
+	/* the palette is set (and the table built) only when it changes */
+	palette = lf_assets_get_palette(lf_session_get_assets(game->session), NULL);
+	if (palette != view->palette) {
+		g_clear_pointer(&view->palette, lf_palette_unref);
+		if (palette != NULL)
+			view->palette = lf_palette_ref(palette);
+		else
+			lrg_palettize_clear_palette(view->palettize);
+		return lf_a11y_configure_palettize(game->config, palette, view->palettize)
+		       ? view->palettize : NULL;
+	}
+	return lf_a11y_configure_palettize(game->config, NULL, view->palettize) ? view->palettize : NULL;
+}
+
+/* a11y.colour-blind: the filter, NULL when off */
+static LrgColorblindFilter *
+current_colour_blind(
+	LfGame   *game,
+	A11yView *view
+){
+	gint kind;
+
+	kind = LF_COLOUR_BLIND_OFF;
+	g_object_get(game->config, "a11y-colour-blind", &kind, NULL);
+	if (kind == LF_COLOUR_BLIND_OFF)
+		return NULL;
+	if (view->colour_blind == NULL)
+		view->colour_blind = lrg_colorblind_filter_new();
+	return lf_a11y_configure_colour_blind(game->config, view->colour_blind) ? view->colour_blind : NULL;
+}
+
+/* one pass of @texture's @source into @dest of the current target */
+static void
+draw_pass(
+	LfGame             *game,
+	A11yView           *view,
+	PassKind            kind,
+	GrlTexture         *texture,
+	const GrlRectangle *source,
+	const GrlRectangle *dest
+){
+	/* each draws plainly itself when its shader is missing */
+	switch (kind) {
+	case PASS_HAZE:
+		/* M14 (U14.3): the heat shimmer, before the grade */
+		lrg_heat_haze_draw_texture(current_haze(game), texture, source, dest);
+		break;
+	case PASS_GRADE:
+		lrg_color_grade_draw_texture(game->colour_grade, texture, source, dest);
+		break;
+	case PASS_PALETTE:
+		lrg_palettize_draw_texture(view->palettize, texture, source, dest);
+		break;
+	case PASS_COLOUR_BLIND:
+	default:
+		lrg_colorblind_filter_draw_texture(view->colour_blind, texture, source, dest);
+		break;
+	}
+}
+
+/* the intermediate target @i of @width x @height, NULL when unavailable */
+static GrlRenderTexture *
+pass_target(
+	A11yView *view,
+	guint     i,
+	gint      width,
+	gint      height,
+	gboolean  point
+){
+	GrlRenderTexture *rt;
+
+	rt = view->pass[i];
+	if (rt != NULL && (grl_render_texture_get_width(rt) != width ||
+	                   grl_render_texture_get_height(rt) != height))
+		g_clear_object(&view->pass[i]);
+	if (view->pass[i] == NULL) {
+		view->pass[i] = grl_render_texture_new(width, height);
+		if (view->pass[i] == NULL || !grl_render_texture_is_valid(view->pass[i])) {
+			g_clear_object(&view->pass[i]);
+			return NULL;
+		}
+	}
+	grl_texture_set_filter(grl_render_texture_get_texture(view->pass[i]),
+	                       point ? GRL_TEXTURE_FILTER_POINT : GRL_TEXTURE_FILTER_BILINEAR);
+	return view->pass[i];
 }
 
 gboolean
@@ -90,13 +375,70 @@ lf_game_look_draw_view(
 	const GrlRectangle *source,
 	const GrlRectangle *dest
 ){
-	LrgColorGrade *grade;
+	static const gchar * const names[4] = { "haze", "grade", "palettize", "colour-blind" };
+	A11yView *view;
+	PassKind kinds[4];
+	GrlTexture *from;
+	GrlRectangle src;
+	GrlRectangle full;
+	gint width;
+	gint height;
+	guint n;
+	guint i;
 
-	grade = current_grade(game);
-	if (grade == NULL)
+	view = a11y_view(game);
+	n = 0;
+	if (current_haze(game) != NULL)
+		kinds[n++] = PASS_HAZE;
+	if (current_grade(game) != NULL)
+		kinds[n++] = PASS_GRADE;
+	if (current_palettize(game, view) != NULL)
+		kinds[n++] = PASS_PALETTE;
+	if (current_colour_blind(game, view) != NULL)
+		kinds[n++] = PASS_COLOUR_BLIND;
+	view->passes[0] = '\0';
+	for (i = 0; i < n; i++) {
+		g_strlcat(view->passes, i > 0 ? "," : "", sizeof(view->passes));
+		g_strlcat(view->passes, names[kinds[i]], sizeof(view->passes));
+	}
+	if (n == 0)
 		return FALSE;
-	/* draws plainly itself when the shader is missing */
-	lrg_color_grade_draw_texture(grade, texture, source, dest);
+
+	/* the palette's dither follows the view's pixels where it is drawn */
+	width = MAX((gint)fabsf(source->width), 1);
+	height = MAX((gint)fabsf(source->height), 1);
+	if (view->palettize != NULL)
+		lrg_palettize_set_dither_scale(view->palettize,
+		                               kinds[n - 1] == PASS_PALETTE ? MAX(dest->width / (gfloat)width, 1.0f)
+		                                                            : 1.0f);
+
+	from = texture;
+	src = *source;
+	full.x = 0.0f;
+	full.y = 0.0f;
+	full.width = (gfloat)width;
+	full.height = (gfloat)height;
+	for (i = 0; i + 1 < n; i++) {
+		GrlRenderTexture *rt;
+		g_autoptr(GrlColor) black = NULL;
+
+		rt = pass_target(view, i % 2, width, height, view->frame_valid && view->frame.point);
+		if (rt == NULL)
+			break;
+		black = grl_color_new(0, 0, 0, 255);
+		grl_render_texture_begin(rt);
+		grl_draw_clear_background(black);
+		draw_pass(game, view, kinds[i], from, &src, &full);
+		grl_render_texture_end(rt);
+		/* render textures are stored bottom up */
+		from = grl_render_texture_get_texture(rt);
+		src.x = 0.0f;
+		src.y = 0.0f;
+		src.width = (gfloat)width;
+		src.height = -(gfloat)height;
+	}
+	/* the last pass (or, without a target, the one reached) to the screen */
+	draw_pass(game, view, kinds[MIN(i, n - 1)], from, &src, dest);
 	return TRUE;
 }
 
@@ -243,4 +585,23 @@ lf_game_draw_ui_look(
 	echoes = lf_dungeon_sense_get_echoes(sense);
 	if (echoes->len > 0)
 		draw_marks(view, echoes, width, height, 0.95f, size * 1.4f);
+}
+
+/* M13 (U13.5): the estate key also closes an open estate window */
+void
+lf_game_input_estate(
+	LfGame   *game,
+	gboolean  ui_consumed
+){
+	guint kind;
+
+	if (game->ui == NULL || game->session == NULL || ui_consumed || game->paused ||
+	    !lf_input_was_pressed(game->input, "estate"))
+		return;
+	for (kind = LF_UI_WINDOW_KIND_PROPERTY_MARKET; kind <= LF_UI_WINDOW_KIND_LEDGER; kind++)
+		if (lf_ui_windows_is_open(game->ui, (LfUiWindowKind)kind))
+			break;
+	if (lf_ui_windows_any_open(game->ui) && kind > LF_UI_WINDOW_KIND_LEDGER)
+		return;
+	lf_ui_windows_handle_action(game->ui, "estate");
 }
