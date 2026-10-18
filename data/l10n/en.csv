@@ -44,7 +44,13 @@ You receive %s.,You receive %s.
 %s receives %s.,%s receives %s.
 %s's kill counts for your quest.,%s's kill counts for your quest.
 You cannot reach %s: %s,You cannot reach %s: %s
+%s's arrow hits you for %d.,%s's arrow hits you for %d.
+%s's spell hurts you for %d.,%s's spell hurts you for %d.
 %s hits you for %d.,%s hits you for %d.
+%s looses an arrow at you.,%s looses an arrow at you.
+That was your last arrow.,That was your last arrow.
+The spell is resisted.,The spell is resisted.
+The spell misses.,The spell misses.
 You slay %s.,You slay %s.
 %s falls to %s.,%s falls to %s.
 %s has slain you; you lose %d gold. You will stand again shortly.,%s has slain you; you lose %d gold. You will stand again shortly.

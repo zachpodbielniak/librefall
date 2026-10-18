@@ -49,7 +49,7 @@ A bot is a player the server runs itself:
 
 | Brain's intent | What the server does |
 |----------------+----------------------|
-| =move_to= | the motor walks (3 units/s) or runs (5) straight to the point (the server has no room geometry; its foes walk straight too) and moves the authoritative body |
+| =move_to= | the motor walks (3 units/s) or runs (5) to the point and moves the authoritative body: straight, or along the room's walk mesh when the room has geometry, opening the doors on its way (U17.5, [[file:combat.org][combat.org]]) |
 | =engage= | in =melee-reach=, one blow per =attack-interval= on the world's clock (never refused as "too fast"); the difficulty's aim error wastes a share of them (=aim / 90=, never sent); the rest are world-action =attack= |
 | =take_from_pile= | world-action =take= (item 0: the gold) |
 | =taunt= | world-action =taunt= within =foe-aggro-radius= (out of it the tank closes in first) |
@@ -87,7 +87,7 @@ Every room of =bots-rooms= (room keys separated by semicolons) is kept at =bots-
 
 * Doors and other world actions
 
-=lf_server_actor_request()= asks the world for any action a client may (=lf_server_world_handle()=, all of a player's rules), and =lf_server_actor_open_door()= tries a locked door the way a player does: U17.1's classic pick (=pick=, a failed lock not tried again until the skill changes), else a bash (=bash=); a magically held lock never opens.  The brains themselves never meet a door (the server's rooms have no geometry, the bots walk straight), so these are seams for M19.  A fast journey (=travel=) is the client's to finish after the realm's wait: a bot follows its leader into the new room instead.
+=lf_server_actor_request()= asks the world for any action a client may (=lf_server_world_handle()=, all of a player's rules), and =lf_server_actor_open_door()= tries a locked door the way a player does: U17.1's classic pick (=pick=, a failed lock not tried again until the skill changes), else a bash (=bash=); a magically held lock never opens.  U17.5: a bot's motor meets the doors of its path on a room with geometry and uses them (or picks and bashes a locked one) when it comes within reach.  A fast journey (=travel=) is the client's to finish after the realm's wait: a bot follows its leader into the new room instead.
 
 * The realm's rules the bots brought
 
@@ -127,7 +127,7 @@ The tick is 50 ms, so a realm of 200 bots spends about 2 % of it, and 1 000 bots
 
 * What is left
 
-- Bots walk straight lines (the server has no room geometry, U17.1's foes neither) and fight in melee only; no bows, no spells but the heal, no potions on the server.
+- (U17.5, [[file:combat.org][combat.org]]: bots walk the room's walk mesh, damage bots shoot a bow and healers cast a bolt at range.)  No potions on the server; tanks fight in melee only.
 - A fill-in follows its leader into another room at once (instant, at the leader's spot): real party travel and shared quests are M19's group finder.
 - Bots never speak on a channel players read: =LfServerBots::chat= carries their lines for U16.2's chat.
 - The brains' looting works on the server's piles (=bots-loot=), but the default is =none= so bots never take what people could; in a group, a body's items go through the group's rule (the bots pass on rolls).

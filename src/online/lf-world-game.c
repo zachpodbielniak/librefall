@@ -531,7 +531,11 @@ on_spell_hit(
 	player = LF_ENTITY(lf_session_get_player(self->session));
 	if (entity == 0 || player == NULL)
 		return FALSE;
-	last = lf_effect_manager_get_last_spell(lf_entity_get_effects(player));
+	/* a touch spell hits while it is still the ready spell (the last
+	 * spell is set when the release is over); a missile after */
+	last = lf_effect_manager_get_ready_spell(lf_entity_get_effects(player));
+	if (last == NULL)
+		last = lf_effect_manager_get_last_spell(lf_entity_get_effects(player));
 	text = last != NULL ? lf_world_spell_to_text(lf_effect_bundle_get_settings(last)) : NULL;
 	if (text != NULL)
 		lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, entity, text, 0);

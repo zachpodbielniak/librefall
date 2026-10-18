@@ -1,0 +1,121 @@
+#+title: Server combat
+#+description: How the realm's rooms fight (M17, U17.5): room geometry baked into a walk and sight mesh, foes that path round walls and through doors, Daggerfall's formulas for foes and players, arrows and spells as world actions with their flight and line of sight, the PvP harm guard, bots at range, the tests and the real-data smoke
+#+authors: Zach Podbielniak
+#+categories: librefall online m17
+#+created: 2026-10-18T18:00:00-04:00
+#+updated: 2026-10-18T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+U17.1 ran rooms on the server ([[file:world.org][world.org]]) without their geometry: foes walked in straight lines, fought in melee with a dice formula of the server's own and the only offensive world action was a melee =attack=.  U17.5 makes the server fight for real:
+
+- *Room geometry*: a plan may carry its walls and floors; the server bakes them (and the doors' boxes) into an =LrgNavLevel= (libregnum, its =docs/modules/pathfinding/nav-level.org=): a walk mesh for paths and a sight mesh for lines of sight, with doors that are open, closed, locked or sealed.  Foes path round walls and through doors (opening them when their mobile can), never through locked ones; they notice only the players they see; arrows and spells need a clear line.
+- *Classic rules*: a foe whose mobile id the enemy catalog knows has a classic body (an =LfEnemy=: its career, armour, spells, an archer's bow) and fights with Daggerfall's formulas (=lf_formulas_calculate_attack_full()=: to-hit, the struck body part's armour, the monster's attacks); a player's blow is the session's melee formula with the realm character's held weapon, skills and attributes.
+- *Arrows and spells*: the world actions =shoot= and =cast= for players (and bots); foes with ranged combat shoot and spellcasting foes cast, as Daggerfall's AI decides on its classic tick.  Spells run through the session's magic code on the server: the classic cost, silence, absorption, reflection, resistances and saving throws (=LfEffectManager=), damage over magic rounds.
+- *PvP hook*: shots, spells and blows aimed at players are refused unless a harm guard (=lf_server_world_set_harm_func()=) allows them; M19's PvP (U19.2) is that guard.
+- *Bots at range*: damage bots carry a long bow and shoot, healers cast the realm's bolt with the spell points their heals do not need; bots walk the walk mesh and open the doors on their way.
+
+Server keys ([[file:server-admin.org][server-admin.org]]): =room-navigation= (true), =foe-ranged= (true), =shoot-range= (51.2), =spell-range= (51.2).  Nothing changes offline; no game option, hook, key binding or script function.
+
+* Room geometry
+
+** The plan's geometry
+
+A plan's ="geometry"= is an =ay= of little-endian float32, nine per triangle (three corners, Y up), at most 2 000 000 triangles; =lf_server_world_check_plan()= refuses a length that is not whole triangles and any corner that is not finite.  Doors are left out of it: a door is its ="box"= =(dddddd)= (minimum then maximum corner of the closed door), or without one a box of 1.2 x 2.2 x 1.2 around its position.  =LfServerSessionSource= writes both: the scene's static collision triangles (water planes left out), every movable model that is not a door at its start transform, and each door's closed collision bounds.  Privateer's Hold: 8329 triangles and 58 doors.
+
+** The walk and sight mesh
+
+When a room with geometry opens (and =room-navigation= is on) the world makes its =LrgNavLevel= (=src/online/lf-server-combat.c=) with M12's agent for Daggerfall's dungeons: cells of 0.2 m, a radius of one cell (the corner margin of 0.25 m keeps paths off corners), a metre of head room, 0.42 m steps, 50 degree slopes, ledges of up to 2.5 m dropped down.  A level under 20 000 triangles bakes at once; a larger one on a worker thread while the room runs without it (foes walk straight and see everything until it is ready).  The level is kept for the room's key across its sleeps (the geometry never changes); the doors take the room's states whenever the room wakes and whenever a door changes (=use=, =pick=, =bash=, a foe opening it).  Door states: open; closed (a foe that opens doors, or a bot, passes); locked with a classic lock level (bots pass: they pick or bash); sealed, a lock of 20 and up (nobody).  The Hold bakes in about 0.2 s: 4656 polygons in 77 regions.
+
+** Foes walking
+
+Each tick a foe with a target (or going home) walks: straight when the room has no mesh yet or the straight walk stays on the mesh through open doors and ends on the floor under the goal (=lrg_nav_level_can_walk()=: not the storey above or below); else along a path (=lrg_nav_level_find_path()=), asked again every 0.75 s when the goal moved more than a metre, and after a failed ask (no way: a locked door, another region) only every 1.5 s.  On its way a foe that can open doors (=can-open-doors=: most of Daggerfall's) opens each closed door its current leg passes through when it comes within 3 m; a rat waits at a closed door until somebody opens it.
+
+** Sight
+
+A foe takes as a new target only a player it sees (eye 1.5 m above its feet to the player's chest at 0.9 m, no triangle and no door that is not open in between) within =foe-aggro-radius=; it keeps chasing a target it lost sight of.  A taunt (=taunt=) still turns it on the taunter without sight.  Melee blows, shots and spells need the line too.
+
+* Foes
+
+** Classic bodies
+
+=lf_server_world_set_enemies()= gives the world its enemy catalog (=librefall-server= passes its session's, with MONSTER.BSA and the classes' careers; without it the built-in tables).  Every foe whose mobile id the catalog knows gets an =LfEnemy= (=lf_server_combat_new_foe_body()=) at the plan's level and health: its career, attributes and skills, its armour value per body part, its spells (=lf_enemy_spells_assign()= with the world's =LfMagic=, =lf_server_world_set_magic()=) and, for a mobile with ranged combat, an iron long bow (with the world's item templates).  A foe of an unknown mobile keeps the plan's dice of U17.1 (its armour the miss chance, 70 % of its blows landing for the plan's damage).
+
+** Melee
+
+In reach every =foe-attack-interval=: a spellcasting foe first tries a touch or caster spell (=lf_enemy_spells_choose()= for the distance, Daggerfall casts until its spell points run out), else =lf_formulas_calculate_attack_full()= with the realm character's body (below): Daggerfall's to-hit with the struck body part's armour and the monster's up to three attacks, its first attack's damage range the plan's (the session source reads the mobile's into it; a hand-made room may set its own).
+
+** At range
+
+On Daggerfall's classic tick (16 per second) and between 6 and 51.2 m with its target in sight: a foe with ranged combat (every humanoid class that does not cast, as =DFU EnemyMotor.hasBowAttack=) looses an arrow one time in 32; a spellcasting foe (the classes that cast and the monsters with spell lists: imps, liches, daedra ...) casts a ranged spell one time in 40 (=lf_enemy_spells_choose()=); =foe-ranged= off keeps them in melee.  The arrow flies at 35 m/s, a spell missile at 25 m/s; the player hears =shot= ("incoming") at once.
+
+** Damage over time and death
+
+Effects that last (damage over rounds, silence, paralysis) run in the bodies' effect managers: a magic round every game minute of the realm clock (60 / =world-time-scale= real seconds) and the managers' update every tick.  A foe whose health a lingering spell takes to 0 falls (kill credit to whoever hurt it, the killing blow to the last it fought); a player dies of it without losing gold to anybody.
+
+* Players
+
+** The realm character's body
+
+The formulas take entities: each playing realm character has a classic body (an =LfServerBody= of kind player), rebuilt whenever the character changes: its level, attributes, skills, maximum health and spell points, and its worn items read with the world's item templates and equipped (their armour values; the right hand's weapon is the weapon).  Health and spell points always follow the character, which stays the authority.
+
+** Melee
+
+=attack= on a foe with a classic body is =lf_formulas_calculate_attack()= with the held weapon (fists without one; an ineffective material misses with "ineffective"); a foe of the plan's dice keeps U17.1's blow.  =attack= on a player's body is refused ("you cannot attack another player here") unless the harm guard allows it.
+
+** =shoot=
+
+=world-action shoot= (target: a foe's or a player's entity): refused without a target in the room ("no target to shoot there"), at a player the guard does not allow, on a realm without item templates ("the realm cannot read bows"), without a worn bow ("you hold no bow") or arrows ("you have no arrows"), beyond =shoot-range= ("out of range"), without a clear line ("no clear shot"), or sooner than the classic bow cooldown by Speed (=lf_formulas_bow_cooldown_time()=, "too fast").  Otherwise one arrow of the realm character's stack is spent (the stack's state rewritten, the last arrow removed), the shooter hears =shot= ("loosed", the arrows left) and a player shot at hears =shot= ("incoming").  The arrow flies at 35 m/s; when it arrives the target must still be within 1.2 m of where it was aimed and in sight, else it misses (=missed=, "arrow"); then the formula with the bow (=lf_formulas_calculate_attack()=): =damaged= ("arrow", or "dead") with the damage, or =missed=.
+
+** =cast=
+
+=world-action cast= carries its spell as text (=lf_world_spell_to_text()= / =lf_world_spell_from_text()=: the target and element nicks, then each effect's key and its eleven settings; at most three effects, 420 bytes) and a target (0 for a spell on oneself or around oneself).  Refused when the text is no spell ("no such spell"), while silenced ("you are silenced"), when the classic cost (=lf_magic_total_costs()= with the body's skills) exceeds the spell points ("not enough spell points"), sooner than =attack-interval= after the last cast, and for touch and ranged spells without a target, at a player the guard does not allow, beyond =melee-reach= (touch) or =spell-range= ("out of range"), or without a clear line ("no clear line").  Paid, by its target:
+
+| Target | What happens |
+|--------+--------------|
+| caster | the bundle on the caster's own body at once (a heal heals) |
+| touch | the target's body at once |
+| at range | a missile at 25 m/s; on arrival (within 1.2 m of the aim, in sight) the target's body |
+| area around caster | every living foe within 4 m, and every player the guard allows |
+| area at range | a missile to the target; on arrival every foe (and allowed player) within 4 m of the impact |
+
+On a body =lf_effect_manager_receive_spell()= runs Daggerfall's =AssignBundle=: absorption (the cost refunded), reflection (back onto the caster's body: the caster takes it), resistances and saving throws (an effect without magnitude resisted is dropped).  The caster hears =spell= with the target, the spell's first effect key as its name, "landed" or "resisted" and the health it took; a player reached hears =hit= ("spell").  A foe of the plan's dice has no body to cast at ("the spell finds no hold on it").
+
+** Messages on the client
+
+The game routes its own bow and spells to the realm when the target is a realm puppet (=LfWorldGame=, [[file:world.org][world.org]] "The game's side"): =arrow-landed= on a puppet sends =shoot= (and the arrow is not recovered locally), =spell-hit= on a puppet sends =cast= with the player's last released spell, and only a blow within reach is still an =attack=.  The puppets' damage stays zero locally; the realm's answers arrive as events: "X's arrow hits you for N", "X's spell hurts you for N", "X looses an arrow at you", "That was your last arrow", "The spell is resisted", "The spell misses".
+
+* PvP: the harm guard
+
+=lf_server_world_set_harm_func()= installs an =LfServerHarmFunc= that answers, for an attacker, a victim and the action (=attack=, =shoot=, =cast=), =LF_SERVER_HARM_REFUSED= (the default without a guard: the realm has no PvP), =LF_SERVER_HARM_LETHAL= (a wild zone, a match: the victim may die) or =LF_SERVER_HARM_YIELD= (a duel: the last point of health stays).  An allowed harm uses the same classic rules; =LfServerWorld::player-harmed= (attacker, victim, action, damage, down) tells the guard's owner.  A lethal death is the realm's death with a =death= receipt naming the slayer and no gold lost.  =lf_server_get_player_entity_id()= and =lf_server_find_player_by_entity()= map accounts and bodies (the same functions as U19.2's).
+
+* Bots
+
+- *Training and arms* (=lf_server_world_equip_guest()=): every bot gets 20 + 5 per level in its role's skills (tank: Long Blade, Critical Strike; healer: Restoration, Destruction, Hand-to-Hand; damage: Archery, Critical Strike; all Dodging), the realm's default in the rest; with the world's item templates a tank wears an iron longsword and a damage bot an iron long bow with 60 arrows.
+- *At range* (=lf_server_actor_set_ranged()=): an armed damage bot with arrows left stands and shoots its engaged foe once it is in sight within =shoot-range= (a shot every 1.5 s); a healer casts the realm's bolt (=LF_SERVER_COMBAT_BOT_SPELL=, a fire Damage-Health at range) every 2 s while its spell points stay above two heals' worth; out of arrows or points they close in as before.  =lf_server_actor_get_shots()=, =_get_casts()=.
+- *Walking*: the motor walks straight when it can and otherwise along a path of the room's walk mesh (=lf_server_world_find_path()=: closed and locked doors pass, the bot opens them; sealed never), asked again when the destination moved; a closed door on its next leg within reach is used, or picked and bashed when locked.  Arrival counts storeys (a point under the floor is not reached).  =lf_server_actor_get_path_count()=.
+- *Senses*: a bot perceives the foes it sees and those already fighting; a crew's leader hunts the nearest foe it can walk to (same region of the walk mesh, storeys count) and keeps hunting it until it falls.
+
+* Server state
+
+The room memory's section =memory= is version 3: =places= =a(uddddu)= keeps each living foe's place (x y z, yaw) and spell points, so a room wakes with its foes where they stood after a chase.  Step 2 -> 3 adds an empty =places= (v2 put every foe back at its plan's place with full spell points, which is what it meant); fixture =tests/fixtures/server/v3/room-v2-hold.gvariant=, and =room-v1-crypt= now converts through both steps ([[file:state.org][state.org]]).  =LF_SERVER_STATE_FORMAT= stays 3; no save layout changed.
+
+* Tests
+
+- libregnum =tests/test-nav-level.c=: a path round a wall, walks and sight blocked by the wall and clear through the gap, a walk to a point under the floor refused; doors closed, open, locked, sealed; the asynchronous bake; failures.
+- =tests/test-server-combat.c= (players are the realm's own seats, the world's simulated clock): a rat behind a wall that does not see the player, taunted round the wall's end and never through it (the same room without geometry crossed straight); a closed door holding a rat until a player opens it, a warrior opening it itself, a locked door holding the warrior; shots (no bow, a clear line, out of range, at a player without PvP, one arrow spent, too fast, the flight, the hit, no arrows left, a realm without item templates); an archer and an imp at range; a bolt's classic cost and damage, junk, no clear line, a touch too far, not enough spell points; silence resisted then landed between players and the silenced refused; PvP refused without a guard, a duel that never kills, a lethal kill; a chasing foe remembered where it stood; an archer bot shooting and a healer bot casting.
+- =tests/test-server-store.c=: the =memory= v2 fixture's step field by field, v1's two steps.
+- =tests/test-online-world.c=, =test-online-world-game.c= (blows retried: the realm's to-hit may miss), =test-server-bots.c= pass with the classic rules.
+- Real data (=make test-arena2=, =tests/arena2/test-arena2-online-world.c= "combat"): the Hold with its geometry, the session's catalog, spells and items, and a crew of five bots for ten simulated minutes.  Over four runs (the numbers vary a little from run to run): 8329 triangles and 58 doors baked in 0.14 .. 0.44 s into 4656 polygons (77 regions); 41 of 42 foes on the walk mesh at the start; after 600 s 16 .. 17 foes slain and every living foe but at most one (the one that began off it) on the walk mesh: none walked into a wall; foes asked for 29 .. 79 paths, every one found; the bots walked 1500 .. 1700 paths, loosed 27 .. 78 arrows and cast 4 bolts; foes loosed 2 arrows and cast 4 .. 18 spells; 17 .. 71 missiles struck and 9 .. 18 missed (the target moved or slipped out of sight); no request refused.
+- =tests/test-online-world-game.c= "ranged": the game's arrow landing on a puppet becomes the realm's =shoot= (answered; the arrow not recovered locally), a spell reaching a puppet the realm's =cast= of the player's spell, the puppet unhurt locally.
+
+* What is left
+
+- Foes do not climb ladders or swim on the server (the walk mesh leaves ladders and water out); bots neither.
+- A flying foe walks the walk mesh like the others.
+- A spellcasting foe's area spells around itself reach only its target; area spells of players reach every foe within 4 m.
+- Foe touch spells and melee alternate as Daggerfall's (a caster casts while it has spell points); there is no enhanced combat AI (strafing, retreat) on the server.
+- The session's formula hooks (=formula-*=) and =damage= hooks do not run on the server (the server has no session bus); mods change server combat through the plan and the catalog only.
+- Server shots and casts raise no skill.
+- The client's own arrow and spell still fly locally (the visual) and the realm decides after the client's own flight: a server shot from the game waits for both flights.

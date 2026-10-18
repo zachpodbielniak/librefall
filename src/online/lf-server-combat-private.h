@@ -19,8 +19,7 @@
 #include <glib-object.h>
 #include <libregnum.h>
 
-#include "lf-types.h"
-#include "online/lf-online-world.h"
+/* included after <librefall.h> (its types: LfEnemy, LfItem ...) */
 
 G_BEGIN_DECLS
 

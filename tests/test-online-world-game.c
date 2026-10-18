@@ -39,6 +39,7 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
 #include "online/lf-world-game-private.h"
+#include "online/lf-server-world-private.h"
 
 #define PASSWORD "correct horse battery staple"
 
@@ -955,6 +956,79 @@ test_loot_window(
 	g_assert_true(run_until(f, item_in_pack));
 }
 
+
+/* U17.5: the client's bow and spells on a puppet go to the realm */
+static gboolean
+heard_shoot_answer(Fx *f)
+{
+	return heard(f, "refused::you hold no bow") || heard(f, "refused::the realm cannot read bows");
+}
+
+static gboolean
+heard_cast_answer(Fx *f)
+{
+	LfServerCombatStats stats;
+
+	lf_server_world_get_combat_stats(lf_server_get_world(f->server), &stats);
+	return stats.player_casts > 0 || heard(f, "refused::no clear line") ||
+	       heard(f, "refused::out of range") || heard(f, "refused::not enough spell points") ||
+	       heard(f, "refused::no target for the spell there");
+}
+
+static void
+test_ranged(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEffectManager *manager;
+	LfEnemy *puppet;
+	guint64 foe;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	foe = lf_server_world_get_entity_id(lf_server_get_world(f->server), f->room, 7001);
+	run_for(f, 0.3);
+	puppet = lf_world_game_get_puppet(f->game, foe);
+	if (puppet == NULL) {
+		g_test_skip("the fixture's catalog lacks the mobile: no puppet");
+		return;
+	}
+
+	/* --- an arrow of the player's lands on the puppet: the realm shoots
+	 * (with the realm character's bow: it has none), the arrow is not
+	 * recovered locally --- */
+	event = lf_hook_event_new(LF_HOOK_ARROW_LANDED);
+	lf_hook_event_set_boolean(event, "hit", TRUE);
+	lf_hook_event_set_boolean(event, "recover", TRUE);
+	lf_hook_event_set_int(event, "target-load-id", (gint64)lf_entity_get_load_id(LF_ENTITY(puppet)));
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), event);
+	g_assert_false(lf_hook_event_get_boolean(event, "recover", TRUE));
+	g_assert_true(run_until(f, heard_shoot_answer));
+
+	/* --- a spell of the player's (the ready one, as a touch spell is
+	 * while it is released) reaches the puppet: the realm casts it --- */
+	manager = lf_entity_get_effects(LF_ENTITY(lf_session_get_player(f->session)));
+	spell = lf_world_spell_from_text("touch;fire;Damage-Health:1,0,1,0,0,1,3,3,0,0,1", &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, spell, TRUE, &error));
+	g_assert_no_error(error);
+	g_clear_object(&event);
+	event = lf_hook_event_new(LF_HOOK_SPELL_HIT);
+	lf_hook_event_set_int(event, "caster-load-id", (gint64)LF_ENTITY_PLAYER_LOAD_ID);
+	lf_hook_event_set_int(event, "target-load-id", (gint64)lf_entity_get_load_id(LF_ENTITY(puppet)));
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), event);
+	g_assert_true(run_until(f, heard_cast_answer));
+	/* the puppet took nothing locally */
+	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==, lf_entity_get_max_health(LF_ENTITY(puppet)));
+}
+
 gint
 main(
 	gint   argc,
@@ -975,5 +1049,6 @@ main(
 	g_test_add("/online/world-game/cloud", Fx, NULL, fx_setup, test_cloud, fx_teardown);
 	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
 	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
+	g_test_add("/online/world-game/ranged", Fx, NULL, fx_setup, test_ranged, fx_teardown);
 	return g_test_run();
 }
