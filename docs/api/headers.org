@@ -771,3 +771,15 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =living/lf-day-plan.h= | [[file:../living/day-plans.org][living/day-plans.org]] |
 | =living/lf-living.h= | [[file:../living/roads.org][living/roads.org]] |
+
+* =src/activities/=
+
+| Header | Documented in |
+|--------+---------------|
+| =activities/lf-activities.h= | [[file:../activities/00_index.org][activities/00_index.org]] |
+| =activities/lf-activity-games.h= | [[file:../activities/games.org][activities/games.org]] |
+| =activities/lf-arena-league.h= | [[file:../activities/arena.org][activities/arena.org]] |
+| =activities/lf-bounty-board.h= | [[file:../activities/bounties.org][activities/bounties.org]] |
+| =activities/lf-family-line.h= | [[file:../activities/family.org][activities/family.org]] |
+| =activities/lf-world-lore.h= | [[file:../activities/world.org][activities/world.org]] |
+| =ui/windows/activities/lf-ui-activities.h= | [[file:../activities/windows.org][activities/windows.org]] |

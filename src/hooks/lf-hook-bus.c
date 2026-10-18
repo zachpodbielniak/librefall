@@ -226,6 +226,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_GUILD_PROBATION:
 	case LF_HOOK_ITEM_FENCED:
 	case LF_HOOK_COMMUNITY_SERVICE:
+	/* M13 (U13.9): the activities' events */
+	case LF_HOOK_ACTIVITY_EVENT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

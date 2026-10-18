@@ -1,0 +1,44 @@
+# epitaphs.yaml - the words on gravestones (LfActivities, lf_epitaph_generate())
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U13.9 (m13-activities).  With activities.gravestones on, reading a
+# gravestone shows a name (from the user's NAMEGEN.DAT when it is there,
+# else from the name parts below), the years of the Third Era the dead
+# lived (died first-year .. last-year, aged min-age .. max-age) and one
+# template.  A template's words: {name} the full name, {first} the first
+# name, {age} the age, {trade} one of trades, {kin} one of kin.  Every
+# word here is librefall's own.
+provenance:
+  source: "librefall's own templates and name parts"
+  license: "AGPL-3.0-or-later"
+  notes: "names come from the user's NAMEGEN.DAT when present; the fallback parts are invented"
+data:
+  first-year: 300
+  last-year: 405
+  min-age: 6
+  max-age: 96
+  first-parts: [Al, Bren, Cor, Dar, El, Fen, Gar, Hal, Is, Jor, Kel, Lor, Mar, Nel, Or, Per, Ren, Sel, Tor, Ul, Var, Wen, Yr]
+  last-parts: [ric, wen, ith, an, ora, ius, eth, ald, ina, mund, ys, el, or, ette]
+  surname-parts: [Ash, Black, Bright, Cold, Deep, Elm, Fair, Grey, Hill, Iron, Long, Moor, Oak, Red, Stone, Thorn, White, Wolf]
+  surname-ends: [brook, field, ford, hall, holt, mere, ridge, stead, vale, wood, wick]
+  trades: [smith, weaver, sailor, miller, soldier, scribe, farmer, mason, healer, brewer, hunter, merchant, priest, tanner, minstrel]
+  kin: [wife, husband, mother, father, daughter, son, sister, brother, friend]
+  templates:
+    - "Here lies {name}, {trade}. The work is done."
+    - "{name}. Beloved {kin}. Gone ahead to light the way."
+    - "Rest now, {first}. The road was long."
+    - "{name}, aged {age}. Remembered by the whole street."
+    - "In memory of {name}, a fair {trade} and an honest {kin}."
+    - "{first} always said there would be time later."
+    - "Here sleeps {name}. Do not wake {first} for anything less than supper."
+    - "{name}. Taken too soon. Missed always."
+    - "{name}, {trade}, who never once turned a stranger away."
+    - "The sea gave {first} a living and took the rest. {name}."
+    - "{name}. Fought bravely. Lost anyway. Rest well."
+    - "Stranger, say a word for {name}. No one else is left to."
+    - "{name}, our {kin}. The house is too quiet now."
+    - "Here lies {name}, who owed money to half this town. Paid in full."
+    - "{first}, aged {age}. The gods keep what we cannot."
+    - "{name}. A good {trade}. A better {kin}."

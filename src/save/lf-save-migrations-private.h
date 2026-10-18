@@ -92,6 +92,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_LIVING         (1)   /* living/lf-living.c (U13.6) */
 #define LF_SAVE_VERSION_SURVIVAL       (1)   /* survival/lf-survival.c (U13.7) */
 #define LF_SAVE_VERSION_LAW            (1)   /* crime/lf-law.c (U13.8) */
+#define LF_SAVE_VERSION_ACTIVITIES     (1)   /* activities/lf-activities.c (U13.9) */
 
 /*
  * lf_save_migrations_builtin_version:

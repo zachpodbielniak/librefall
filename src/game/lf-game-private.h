@@ -485,6 +485,20 @@ lf_game_draw_world_look(
 	const gfloat *eye
 );
 
+/* M13 (U13.9): the items lying around, the activities' windows and key
+ * (lf-game-activities.c) */
+G_GNUC_INTERNAL void
+lf_game_draw_world_activities(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_activities(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_GNUC_INTERNAL void
 lf_game_input_look(
 	LfGame   *game,

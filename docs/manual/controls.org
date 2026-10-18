@@ -90,6 +90,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =survival-use= | keypad 5, =KP5= (eat or drink: at water drink and fill the waterskins, else the worse of hunger and thirst from the survival pack; with =survival.enabled=, M13) |
 | =camp= | keypad 6, =KP6= (make camp in the wilderness for eight hours with a bedroll or a tent; with =survival.enabled=, M13) |
 | =campfire= | keypad 7, =KP7= (light a campfire a pace ahead: firewood and a tinderbox; with =survival.enabled=, M13) |
+| =activities= | Enter (the activities of the place: the card table in a tavern, the arena in a city, the family tree; with the =activities.*= options; M13) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

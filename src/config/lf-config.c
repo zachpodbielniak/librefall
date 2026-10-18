@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -449,6 +449,20 @@ enum {
 	PROP_LAW_PROBATION_DAYS,
 	PROP_LAW_SERVICES_ANYWHERE,
 
+	/* activities: (M13 U13.9, things to do) */
+	PROP_ACTIVITIES_BOUNTY_BOARDS,
+	PROP_ACTIVITIES_SEARCHABLES,
+	PROP_ACTIVITIES_WORLD_ITEMS,
+	PROP_ACTIVITIES_AMBIENT_TEXT,
+	PROP_ACTIVITIES_AMBIENT_TEXT_SECONDS,
+	PROP_ACTIVITIES_GRAVESTONES,
+	PROP_ACTIVITIES_FAMILY_LINE,
+	PROP_ACTIVITIES_PERMADEATH,
+	PROP_ACTIVITIES_HEIR_GOLD_PERCENT,
+	PROP_ACTIVITIES_TAVERN_GAMES,
+	PROP_ACTIVITIES_ARENA,
+	PROP_ACTIVITIES_ANYWHERE,
+
 	N_PROPS
 };
 
@@ -602,7 +616,10 @@ static const DefaultBinding default_bindings[] = {
 	{ "campfire",                 { "KP7", NULL } },
 	/* M13 (U13.8): the law page (bounties, banishments, standing; with
 	 * law.enabled) */
-	{ "law",                      { "KP8", NULL } }
+	{ "law",                      { "KP8", NULL } },
+	/* M13 (U13.9): the activities window of the place (tavern games, the
+	 * bounty board, the arena, the family tree; with an activity on) */
+	{ "activities",               { "Enter", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -4342,6 +4359,111 @@ lf_config_class_init(LfConfigClass *klass)
 		"Buy pardons, do penance and fence goods from the law page anywhere, not only in "
 		"temples, palaces and fences (M13, with law.enabled)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-bounty-boards:
+	 *
+	 * Every other town bulletin board posts kill and fetch bounties (M13).
+	 */
+	properties[PROP_ACTIVITIES_BOUNTY_BOARDS] = g_param_spec_boolean("activities-bounty-boards", NULL,
+		"Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and "
+		"reputation (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-searchables:
+	 *
+	 * Furniture, containers and remains can be searched once a day (M13).
+	 */
+	properties[PROP_ACTIVITIES_SEARCHABLES] = g_param_spec_boolean("activities-searchables", NULL,
+		"Searchables: chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once "
+		"a day for small finds with a Luck roll (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-world-items:
+	 *
+	 * Small items lie in houses, shops and taverns (M13).
+	 */
+	properties[PROP_ACTIVITIES_WORLD_ITEMS] = g_param_spec_boolean("activities-world-items", NULL,
+		"World items: small items lie on the floors of houses, shops and taverns and can be picked up "
+		"(M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-ambient-text:
+	 *
+	 * Occasional flavour lines about the place, time and weather (M13).
+	 */
+	properties[PROP_ACTIVITIES_AMBIENT_TEXT] = g_param_spec_boolean("activities-ambient-text", NULL,
+		"Ambient text: now and then a line about the place, the time of day and the weather (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-ambient-text-seconds:
+	 *
+	 * Seconds of play between two checks for an ambient line.
+	 */
+	properties[PROP_ACTIVITIES_AMBIENT_TEXT_SECONDS] = g_param_spec_int("activities-ambient-text-seconds", NULL,
+		"Seconds of play between two checks for an ambient line (with activities.ambient-text)",
+		5, 3600, 90, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-gravestones:
+	 *
+	 * Gravestones are read for their epitaphs (M13).
+	 */
+	properties[PROP_ACTIVITIES_GRAVESTONES] = g_param_spec_boolean("activities-gravestones", NULL,
+		"Gravestone lore: the activate key reads a gravestone's epitaph (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-family-line:
+	 *
+	 * The family tree and heirs (M13, re-derived from Project Legacy).
+	 */
+	properties[PROP_ACTIVITIES_FAMILY_LINE] = g_param_spec_boolean("activities-family-line", NULL,
+		"The family line: the account's family tree; retiring hands the game to an heir with part of the "
+		"gold, the house and an heirloom (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-permadeath:
+	 *
+	 * With the family line, death hands the game to the heir.
+	 */
+	properties[PROP_ACTIVITIES_PERMADEATH] = g_param_spec_boolean("activities-permadeath", NULL,
+		"Permadeath (with activities.family-line): after a death the heir continues instead of a load",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-heir-gold-percent:
+	 *
+	 * The share of the gold an heir inherits.
+	 */
+	properties[PROP_ACTIVITIES_HEIR_GOLD_PERCENT] = g_param_spec_int("activities-heir-gold-percent", NULL,
+		"Percent of the gold an heir inherits (with activities.family-line)", 0, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-tavern-games:
+	 *
+	 * Cards and the mill board against tavern patrons (M13).
+	 */
+	properties[PROP_ACTIVITIES_TAVERN_GAMES] = g_param_spec_boolean("activities-tavern-games", NULL,
+		"Tavern games: Twenty-One and the mill board against patrons, for wagers (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-arena:
+	 *
+	 * The arena league of the big cities (M13).
+	 */
+	properties[PROP_ACTIVITIES_ARENA] = g_param_spec_boolean("activities-arena", NULL,
+		"The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-anywhere:
+	 *
+	 * Tavern games and arena bouts anywhere (scripts, tests, testing).
+	 */
+	properties[PROP_ACTIVITIES_ANYWHERE] = g_param_spec_boolean("activities-anywhere", NULL,
+		"Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and "
+		"testing)", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

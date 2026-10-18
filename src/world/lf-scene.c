@@ -109,7 +109,15 @@ struct _LfScene {
 	gfloat             static_max[3];
 	GArray            *props;             /* ModelProp (U9.3) */
 	GHashTable        *prop_batches;      /* LfMesh* -> LfModelBatch (owned) */
+	GArray            *placements;        /* Placement (U13.9) */
 };
+
+/* one static model as a builder placed it (M13, U13.9) */
+typedef struct {
+	guint32 model_id;
+	gfloat  centre[3];
+	gfloat  radius;
+} Placement;
 
 /* LfSceneSpawn holds no pointers: copies are plain memory copies */
 LfSceneSpawn *
@@ -203,6 +211,7 @@ lf_scene_finalize(GObject *object)
 	g_ptr_array_unref(self->objects);
 	g_array_unref(self->props);
 	g_hash_table_unref(self->prop_batches);
+	g_array_unref(self->placements);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
 }
@@ -221,6 +230,7 @@ static void
 lf_scene_init(LfScene *self)
 {
 	self->billboards = lrg_billboard_batch_new();
+	self->placements = g_array_new(FALSE, FALSE, sizeof(Placement));
 	self->flats = g_array_new(FALSE, FALSE, sizeof(Flat));
 	self->markers = g_array_new(FALSE, FALSE, sizeof(Marker));
 	self->spawns = g_array_new(FALSE, FALSE, sizeof(LfSceneSpawn));
@@ -1485,4 +1495,56 @@ lf_scene_get_flat_model(
 	g_return_val_if_fail(flat < self->flats->len, -1);
 
 	return g_array_index(self->flats, Flat, flat).prop;
+}
+
+/* --- M13 (U13.9): the placed static models --- */
+
+void
+lf_scene_add_placement(
+	LfScene      *self,
+	guint32       model_id,
+	const gfloat *centre,
+	gfloat        radius
+){
+	Placement p;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(centre != NULL);
+
+	p.model_id = model_id;
+	memcpy(p.centre, centre, sizeof(p.centre));
+	p.radius = radius;
+	g_array_append_val(self->placements, p);
+}
+
+guint
+lf_scene_get_placement_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+
+	return self->placements->len;
+}
+
+gboolean
+lf_scene_get_placement(
+	LfScene *self,
+	guint    index,
+	guint32 *model_id,
+	gfloat  *centre,
+	gfloat  *radius
+){
+	const Placement *p;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->placements->len)
+		return FALSE;
+	p = &g_array_index(self->placements, Placement, index);
+	if (model_id != NULL)
+		*model_id = p->model_id;
+	if (centre != NULL)
+		memcpy(centre, p->centre, sizeof(p->centre));
+	if (radius != NULL)
+		*radius = p->radius;
+	return TRUE;
 }

@@ -44,6 +44,7 @@
 - [[file:l10n/00_index.org][l10n/]]: localization (M9): the engine's string table, =ui.language=, Daggerfall Unity translation packs, fallback glyphs for the classic fonts
 - [[file:steeds/00_index.org][steeds/]]: owned horses and wagons: following, care, coats, wagon sizes and upkeep, the caravan, the merchant yards, the holdings window (M10)
 - [[file:living/00_index.org][living/]]: the living world (M13): townspeople's day plans and sleep, taverns busier in the evening, travellers and guarded caravans on the roads, bandits, raiding parties on towns
+- [[file:activities/00_index.org][activities/]]: things to do (M13): bounty boards, searchables, items lying in the world, ambient text, gravestone lore, the family line, tavern card and board games, the arena league
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port
 - [[file:entity/00_index.org][entity/]]: entities, the player, races, progression and rest, enemies, directional billboards, enemy AI, the entity manager, NPCs and townsfolk (M6)

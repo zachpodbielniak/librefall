@@ -1339,6 +1339,34 @@ The session's law (=LfLaw=).  Regions default to the player's; item ids are uids
 | =lines()= | string | the law page's lines, ="\n"= joined |
 | =open()= | boolean | the law page (windowed game; raises headless) |
 
+** lf.activities (=src/scripting/lf-script-api-activities.c=, M13 U13.9; [[file:../activities/00_index.org][activities/]])
+
+Things to do.  Everything needs a session (headless too); what the game refuses (an option off, no tavern, a stake the purse cannot cover, a searched object) returns =false=, =-1= or =nil= without a message, bad arguments raise.  Kinds, outcomes and sides are the enums' nicks.
+
+| Function | Returns |
+|----------+---------|
+| =enabled(name)= | an activity's option (=bounty-boards=, =searchables=, =world-items=, =ambient-text=, =gravestones=, =family-line=, =tavern-games=, =arena=; an unknown name raises) |
+| =day()= | today's classic day |
+| =postings()= | the notices of the town's boards: ="slot\|kind\|target\|count\|gold"= lines joined by ="\n"= (empty outside towns) |
+| =take(slot)= | =true= when taken |
+| =bounties()= | the bounties carried: ="index\|kind\|target\|count\|gold\|progress\|state"= lines |
+| =claim(index)=, =abandon(index)= | the gold paid (=-1= refused); =true= |
+| =search(kind, key)= | searches an object of a kind (=chest=, =remains=, ...) by its key: the gold found, 0 for nothing or an item, =-1= when searched today |
+| =search_here()= | searches what the player looks at: =true= when searched |
+| =searched(key)= | searched today? |
+| =epitaph(key)= | a gravestone's words, ="\n"= separated |
+| =ambient()= | an ambient line for the place now (with =activities.ambient-text=), =nil= without one |
+| =place_item(group, index, x, y, z)=, =items()=, =pick_up(id)= | the new world item's id (0 none); the items lying here as ="id\|name\|x\|y\|z"= lines; =true= when picked up |
+| =deal(wager)=, =hit()=, =stand()= | Twenty-One: =true= when done |
+| =hand([patron])=, =total([patron])=, =outcome()= | the hand's card names (="\n"=), its total, the last outcome (=none=, =win=, =natural=, =push=, =lose=) |
+| =board_start(wager)=, =board_move(from, to [, take])=, =board_forfeit()= | the mill board: =true= when done (=from= -1 places; the patron answers at once) |
+| =board_point(i)=, =board_turn()=, =board_winner()= | =none=, =player= or =patron= |
+| =arena_rank()=, =arena_opponent()= | the player's rank (ranks + 1 unranked); the next champion's name or =nil= |
+| =arena_challenge()=, =arena_forfeit()= | the champion's load id (a string, as =lf.entity= takes it; =nil= refused); =true= |
+| =family()= | the family tree, one member a line |
+| =retire()= | the heir's name, =nil= when refused (family line off) |
+| =open(kind)= | asks the game window for an activity window (=bounty-board=, =card-game=, =board-game=, =arena=, =family-line=; another kind raises) |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

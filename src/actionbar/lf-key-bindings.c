@@ -121,6 +121,7 @@ static const struct {
 	{ "camp", "Make camp", "interaction" },
 	{ "campfire", "Light a campfire", "interaction" },
 	{ "law", "Law and standing", "interface" },
+	{ "activities", "Activities of the place", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

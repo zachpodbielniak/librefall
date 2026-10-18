@@ -551,7 +551,13 @@ scene_assets(LfEntityManager *self)
 	if (self->world == NULL)
 		return NULL;
 	scene = lf_world_get_scene(self->world);
-	return scene != NULL ? lf_scene_get_assets(scene) : NULL;
+	if (scene != NULL)
+		return lf_scene_get_assets(scene);
+	/* outside the streamed overworld has no single scene: its assets
+	 * (an enemy spawned in the street needs its sprite too) */
+	if (lf_world_get_overworld(self->world) != NULL)
+		return lf_overworld_get_assets(lf_world_get_overworld(self->world));
+	return NULL;
 }
 
 /* sprite frame counts and sizes from the user's TEXTURE files, when there */

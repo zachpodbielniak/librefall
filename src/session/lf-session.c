@@ -1782,6 +1782,9 @@ create_m7(LfSession *self)
 	lf_survival_attach(self);
 	/* U13.8: law and standing (save section "law"; off by default) */
 	lf_law_attach(self);
+	/* M13 (U13.9): things to do (save section "activities"; the family
+	 * tree is the account's file) */
+	lf_activities_attach(self);
 }
 
 /*

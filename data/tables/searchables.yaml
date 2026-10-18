@@ -1,0 +1,83 @@
+# searchables.yaml - what can be searched and how a search rolls (LfActivities)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U13.9 (m13-activities).  With activities.searchables on, the activate
+# key on one of these models or flats searches it: once a day per object,
+# a Luck roll (chance + (Luck - 50) / luck-divisor, clamped to min-chance
+# .. max-chance), then gold (1 .. gold + 2 x level) or, item-chance
+# percent of the time, one of the kind's items ([group, group index] of
+# the user's FALL.EXE item templates; an index the install lacks falls
+# back to gold).  Models are [first, last] ARCH3D id ranges, flats
+# [archive, first record, last record].  See docs/activities/world.org.
+provenance:
+  source: "ARCH3D model ids of coffins, sarcophagi, shelves, gravestones, chests and crates as the Daggerfall Online bible (06-Systems/Searchables.md, MIT) lists them from the classic archives; flat records from Daggerfall Unity's RMB block editor flats catalogue (Game/Addons/RmbBlockEditor/Persisted/DefaultFlatsCatalog.json, MIT)"
+  license: "MIT, Copyright (c) 2009-2023 Daggerfall Workshop and the Daggerfall Online authors (ids); AGPL-3.0-or-later (chances, gold, items)"
+  notes: "ids and numbers only; nothing from the game's text"
+data:
+  luck-divisor: 2
+  min-chance: 5
+  max-chance: 95
+  item-chance: 40
+  kinds:
+    chest:
+      chance: 45
+      gold: 40
+      models: [[41811, 41812], [41816, 41817], [41826, 41826], [41829, 41829]]
+      flats: [[205, 21, 26]]
+      items: [[14, 0], [14, 1], [14, 2], [25, 0], [25, 1]]
+    crate:
+      chance: 35
+      gold: 15
+      models: [[41815, 41815], [41818, 41818], [41822, 41822], [41824, 41825], [41827, 41828], [41830, 41834]]
+      items: [[20, 0], [20, 1], [21, 0], [27, 0]]
+    coffin:
+      chance: 30
+      gold: 25
+      models: [[41315, 41318]]
+      items: [[17, 0], [10, 0], [25, 0]]
+    sarcophagus:
+      chance: 35
+      gold: 60
+      models: [[41319, 41327]]
+      items: [[10, 0], [10, 1], [14, 0], [25, 1]]
+    shelf:
+      chance: 30
+      gold: 10
+      models: [[41010, 41010], [41025, 41025], [41027, 41027], [41043, 41043], [41045, 41045], [41807, 41807], [41809, 41809]]
+      flats: [[209, 0, 10]]
+      items: [[7, 0], [15, 0], [16, 0], [22, 0]]
+    tombstone:
+      chance: 20
+      gold: 12
+      models: [[43011, 43082], [43101, 43104], [43117, 43136], [43142, 43145]]
+      flats: [[206, 19, 21]]
+      items: [[10, 0], [17, 0]]
+    sack:
+      chance: 30
+      gold: 6
+      flats: [[205, 17, 20]]
+      items: [[15, 0], [15, 1], [16, 0]]
+    basket:
+      chance: 30
+      gold: 5
+      flats: [[205, 8, 10]]
+      items: [[15, 0], [16, 1]]
+    pot:
+      chance: 25
+      gold: 8
+      flats: [[205, 41, 41], [211, 2, 2]]
+      items: [[20, 0], [22, 0]]
+    remains:
+      chance: 40
+      gold: 20
+      flats: [[206, 0, 6], [206, 8, 8], [206, 22, 24], [206, 29, 32]]
+      items: [[17, 0], [18, 0], [19, 0], [3, 0]]
+  # activities.world-items: the first time the player enters a house,
+  # shop or tavern, min .. max of these items ([group, group index]) lie
+  # on its treasure and spawn markers
+  scatter:
+    min: 1
+    max: 3
+    items: [[15, 0], [15, 1], [16, 0], [22, 0], [20, 0], [7, 0], [14, 0], [27, 0]]

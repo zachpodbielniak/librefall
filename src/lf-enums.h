@@ -299,6 +299,10 @@ G_BEGIN_DECLS
  *   U13.8)
  * @LF_HOOK_COMMUNITY_SERVICE: community service started, was done or
  *   failed (broadcast; M13 U13.8)
+ * @LF_HOOK_ACTIVITY_EVENT: something happened in one of the activities:
+ *   a bounty taken or paid, a search, an item picked up, an ambient line,
+ *   a gravestone read, an heir, a hand or game won or lost, an arena
+ *   bout (broadcast; M13 U13.9, docs/activities/00_index.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -531,6 +535,8 @@ typedef enum {
 	LF_HOOK_GUILD_PROBATION,
 	LF_HOOK_ITEM_FENCED,
 	LF_HOOK_COMMUNITY_SERVICE,
+	/* M13 (U13.9): things to do */
+	LF_HOOK_ACTIVITY_EVENT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -2018,6 +2024,12 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_LEDGER: the investments and the ledger (M13, U13.5)
  * @LF_UI_WINDOW_KIND_LAW: the law page: each region's laws, the bounties,
  *   standing, banishments and probations (M13, U13.8)
+ * @LF_UI_WINDOW_KIND_BOUNTY_BOARD: a town's bounty board (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_CARD_GAME: Twenty-One against a patron (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_BOARD_GAME: the mill board against a patron (M13,
+ *   U13.9)
+ * @LF_UI_WINDOW_KIND_ARENA: the arena league (M13, U13.9)
+ * @LF_UI_WINDOW_KIND_FAMILY_LINE: the family tree (M13, U13.9)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2072,10 +2084,14 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_PROPERTIES,
 	LF_UI_WINDOW_KIND_BUSINESS,
 	LF_UI_WINDOW_KIND_LEDGER,
-	LF_UI_WINDOW_KIND_LAW
+	LF_UI_WINDOW_KIND_LAW,
+	LF_UI_WINDOW_KIND_BOUNTY_BOARD,
+	LF_UI_WINDOW_KIND_CARD_GAME,
+	LF_UI_WINDOW_KIND_BOARD_GAME,
+	LF_UI_WINDOW_KIND_ARENA,
+	LF_UI_WINDOW_KIND_FAMILY_LINE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

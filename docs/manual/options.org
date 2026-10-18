@@ -571,6 +571,25 @@ A rare named boss in each region on a timer ([[file:../events/world-bosses.org][
 | =world-bosses.signature-chance= | =250= | 0 .. 1000 | Per mille of kills that drop its signature legendary (the first kill of each region's boss always does) (M13) |
 | =world-bosses.party-size= | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline) (M13) |
 
+** =activities=
+
+Things to do ([[file:../activities/00_index.org][activities/]]); every one off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =activities.bounty-boards= | =false= | boolean | Every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13) |
+| =activities.searchables= | =false= | boolean | Chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once a day for small finds with a Luck roll (M13) |
+| =activities.world-items= | =false= | boolean | Small items lie on the floors of houses, shops and taverns and can be picked up (M13) |
+| =activities.ambient-text= | =false= | boolean | Now and then a line about the place, the time of day and the weather (M13) |
+| =activities.ambient-text-seconds= | =90= | 5 .. 3600 | Seconds of play between two checks for an ambient line (M13) |
+| =activities.gravestones= | =false= | boolean | The activate key reads a gravestone's epitaph (M13) |
+| =activities.family-line= | =false= | boolean | The account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13) |
+| =activities.permadeath= | =false= | boolean | With the family line: after a death the heir continues instead of a load (M13) |
+| =activities.heir-gold-percent= | =50= | 0 .. 100 | Percent of the gold an heir inherits (M13) |
+| =activities.tavern-games= | =false= | boolean | Twenty-One and the mill board against tavern patrons, for wagers (M13) |
+| =activities.arena= | =false= | boolean | The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13) |
+| =activities.anywhere= | =false= | boolean | Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing) (M13) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).
