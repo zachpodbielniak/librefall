@@ -1,0 +1,9 @@
+#+title: Bots
+#+description: Bot brains (M17): the actor action layer, roles, difficulty, personality, behaviours, parties, companions and lf.bots
+#+authors: Zach Podbielniak
+#+categories: librefall bots index
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+- [[file:bots.org][bots.org]]: the bot brain (=LfBot=), the actor interface it drives (=LfActor=: =LfPlayerActor=, =LfBodyActor=), the party model (=LfBotParty=, =LfBotLocalParty=), the session's bots and companions (=LfBots=), the budget, saving, the =bot-chat= hook, =/companion= and =lf.bots=

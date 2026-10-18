@@ -219,6 +219,8 @@ G_BEGIN_DECLS
  *   U11.5)
  * @LF_HOOK_PARTY_KILL_CREDIT: a member of the player's online group near
  *   the player killed a foe (broadcast; M16 U16.3, docs/online/parties.org)
+ * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
+ *   consumes it speaks instead (consumable; M17 U17.2, docs/bots/bots.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -395,6 +397,8 @@ typedef enum {
 	LF_HOOK_ARROW_LANDED,
 	/* M16 (U16.3): parties and raid groups */
 	LF_HOOK_PARTY_KILL_CREDIT,
+	/* M17 (U17.2): bots */
+	LF_HOOK_BOT_CHAT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

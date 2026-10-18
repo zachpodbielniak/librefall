@@ -794,6 +794,25 @@ The session's =LfAgent=.  The goal calls start a goal and return =true= (or rais
 | =set_running(on)=, =set_timeout(seconds)= | =true= | run or walk; game seconds a goal may take (0: 180) |
 | =looted()=, =kills()= | integers | stacks taken, foes seen dying |
 
+** lf.bots (=src/scripting/lf-script-api-bots.c=, M17 U17.2; [[file:../bots/bots.org][bots/bots.org]])
+
+The session's =LfBots=: bot companions (=bots.companions=) and brains on the player or other actors (=bots.enabled=).  Ids are the bots' small integers; roles, difficulties, commands, loot rules, behaviours and chat reasons are the enums' nicks; a personality is a comma separated list of =aggressive=, =cautious=, =loot-greedy=, =chatty= ("" for none).  An unknown id raises =LF_ERROR_NOT_FOUND=, an unknown nick =LF_ERROR_INVALID_DATA=, a refused recruit =LF_ERROR_NOT_ALLOWED=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =spawn(role [, difficulty [, personality [, name]]])= | integer | a companion beside the player (=bots.companions=, at most =bots.max-companions=) |
+| =attach_player([role])= | integer | the brain on the player's own character (=bots.enabled=; once) |
+| =remove(id)=, =clear()= | boolean | dismiss one (farewell, the body leaves), all |
+| =list()=, =count()= | string ("1,2"), integer | the bots |
+| =role(id [, role])=, =difficulty(id [, difficulty])=, =personality(id [, flags])=, =loot_rule(id [, rule])= | nick / flags | read, or change then read |
+| =command(id, command)= | boolean | =follow=, =assist=, =hold=, =attack=, =rest=, =return=; id 0: every bot |
+| =behaviour(id)= | nick | =idle=, =follow=, =fight=, =heal=, =loot=, =rest=, =flee=, =return=, =dead= |
+| =target(id)=, =entity(id)= | load id or =nil= | the foe fought (or the member healed), the bot's body |
+| =name(id)= | string | |
+| =kills(id)=, =heals(id)=, =taunts(id)=, =looted(id)=, =lines(id)= | integers | what the bot did |
+| =say(id, reason)= | boolean | a line for a chat reason (forced: no pause), through the =bot-chat= hook |
+| =update_us()=, =thinks()= | integers | the last frame's cost and thinks |
+
 ** lf.mod (=src/scripting/lf-script-api-mod.c=, M8 U8.7; [[file:settings.org][settings.org]])
 
 A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling mod.  Scripts not loaded by the mod host have no settings store and raise =LF_ERROR_UNSUPPORTED=.

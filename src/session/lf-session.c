@@ -1751,6 +1751,9 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* M17 (U17.2): bot brains and companions (save section "bots";
+	 * bots.*: nothing runs while off) */
+	lf_bots_attach(self);
 }
 
 /*

@@ -520,6 +520,14 @@
 /* M11 (U11.5): combat feel */
 #include "feel/lf-combat-feel.h"
 
+/* M17 (U17.2): bot brains, actors, parties, the session's bots */
+#include "bots/lf-actor.h"
+#include "bots/lf-player-actor.h"
+#include "bots/lf-body-actor.h"
+#include "bots/lf-bot-party.h"
+#include "bots/lf-bot.h"
+#include "bots/lf-bots.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

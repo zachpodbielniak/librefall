@@ -1,0 +1,170 @@
+#+title: Bot brains
+#+description: LfBot, the actor action layer it drives (the player, companion bodies, server bodies), roles, difficulty, personality, behaviours, the party model, companions, the budget, saving and lf.bots (M17 U17.2)
+#+authors: Zach Podbielniak
+#+categories: librefall bots m17
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The roadmap's M17 says bots are players driven by the M8 player-scripting API, so the same code automates a single-player character, fills a battleground and load-tests a realm.  U17.2 builds that brain and the layer under it, offline, with no server:
+
+| Piece | Header | What it is |
+|-------+--------+------------|
+| =LfActor= | =bots/lf-actor.h= | the controller target: a GInterface every player-capable body implements (walk to a point, engage a foe, take from a pile, say a line) plus the actions every actor shares (taunt, heal spell, healing potion) |
+| =LfPlayerActor= | =bots/lf-player-actor.h= | the session's own player: walking through =LfAgent='s walker, fights with the player's melee, loot through the loot system |
+| =LfBodyActor= | =bots/lf-body-actor.h= | a companion body: an =LfEnemy= class body on a commanded =LfEnemyAi= |
+| =LfBotParty= | =bots/lf-bot-party.h= | the abstract party a brain reads: leader, members, focus |
+| =LfBotLocalParty= | =bots/lf-bot-party.h= | the offline party: the player leads, companions follow |
+| =LfBot= | =bots/lf-bot.h= | the brain: role, difficulty, personality, command, loot rule, behaviours |
+| =LfBots= | =bots/lf-bots.h= | the session's bots: companions, the player's brain, the per-frame budget, saving, =/companion= |
+
+Everything is off in a plain run: =bots.enabled= (brains for scripts and the player) and =bots.companions= (recruiting companions) both default to =false=, and =LfBots= does nothing while both are off ([[file:../manual/options.org][manual/options.org]], =bots=).
+
+* The actor layer
+
+An actor holds an intent until it changes; the brain sets it again on every think:
+
+- =lf_actor_move_to(point, tolerance, run)=: walk (or run) there; =NULL= stands.
+- =lf_actor_engage(target, aim_error)=: fight the target with the difficulty's aim error; =NULL= stops.  =lf_actor_closes_in()= says whether the actor walks up to the foe by itself (a companion body's AI pursues) or the brain walks it there with =move_to()= (the player).
+- =lf_actor_tick(delta)=: the actor's own motor, every frame (the player's swings).
+- =lf_actor_take(container, item)=: the item leaves the pile; offline it goes to the player (the local party's leader).
+- =lf_actor_say(line)=: "Name: line" on the message line unless the actor has its own channel.
+
+Built on the actor's =LfEntity=, for every actor alike:
+
+- =lf_actor_taunt(foe)=: the foe's AI turns on the actor's body at once (=lf_enemy_ai_set_target()=); a passive foe taunted turns hostile.
+- =lf_actor_cast_heal(target)=: a Heal-Health spell (magnitude 5 .. 10 plus 1 .. 3 per caster level), priced by the game's cost formula as a spell at range (=lf_magic_total_costs()=, the caster's Restoration), paid in the caster's spell points, reaching at most =LF_ACTOR_HEAL_RANGE= (12 m).  It is assigned to the target's effect manager as a caster-only bundle with saving throws and chance bypassed: a friend's spell is welcome (=lf_effect_get_magnitude()= would roll the target's saving throw for every other target, and a strong-willed player shrugs off a heal).  Refusals: =LF_ERROR_NOT_ALLOWED= (dead, too few spell points, out of reach), =LF_ERROR_UNSUPPORTED= (no magic registry).
+- =lf_actor_find_healing_potion()= / =lf_actor_drink_potion()=: a carried potion whose recipe's effect is Heal-Health, drunk through =lf_potion_drink()= (one bottle less).
+
+** The player actor
+
+=LfPlayerActor= walks with =LfAgent='s point goal (walk grid paths through doors inside, rays and the freest side outside, the stuck handling), issued again only when the destination moved more than 0.75 m so the agent keeps its path.  Engaged and within reach (=LF_MELEE_REACH= x 0.8) it stops walking, faces the foe's chest and swings with the player's melee (ready first), in the agent's swing order.  The aim error turns the look by =aim_error x sin(n x golden angle)= degrees on swing =n=: an even, deterministic spread without random draws.  Out of reach the brain walks it to the foe.
+
+** The body actor and the commanded AI
+
+=LfBodyActor= takes an =LfEnemy= (a class body: =128= .. =145=) and puts it on the player's side: team =PLAYER_ALLY=, not hostile, kept out of the space records (=lf_entity_set_saved()=, see "Saving"), and its AI commanded (=lf_enemy_ai_set_commanded()=, [[file:../entity/ai.org][entity/ai.org]]):
+
+- A commanded AI never picks a target by itself (=GetTargets= is skipped); the brain sets it with =lf_enemy_ai_set_target()= (only when it changes, so the AI keeps its path), and the AI's pursuit, melee timer, bows and enemy spells do the fighting.
+- =lf_enemy_ai_command_move(point, tolerance, run)= walks like a pursuit (straight when the way is clear, along the walk grid otherwise, with the obstacle checks and detours) and replaces the fight while it is set; =NULL= ends it.  A run is 1.35 times the pursuit's pace.
+- =lf_enemy_ai_set_aim_error(degrees)=: each melee hit the attack roll grants misses with the chance =degrees / 90= (one draw from the manager's random source, only for a commanded AI with an error, so classic rolls are untouched).
+- Blows from its own side (the player or another ally) do not turn a commanded ally hostile.
+
+A second change to the enemy AI makes companions worth having: a hostile enemy may now always take on the player's allies.  The comment of =may_target()= always said so ("without [infighting] no enemy unless allied with the player"), but the code only let foes fight allies with =enhancements.enemy-infighting=; now foes fight back against companions (and charmed enemies) in a plain run too, as in Daggerfall Unity.
+
+* The brain
+
+=LfBot= thinks at most every =LF_BOT_THINK_SECONDS= (0.1 s, and only when =LfBots= gives it a turn), in order of need:
+
+1. *Perceive*: the living hostile enemies within =LF_BOT_SENSE_RADIUS= (20 m, at most 6 m above or below) of the bot or of its leader, and passive ones whose AI fights a member.  A foe counts as noticed once it was perceived for the reaction time; one that leaves and comes back takes the reaction time again.
+2. *Flee*: below the flee threshold with a noticed foe within 10 m: a healing potion when it carries one (at most every 5 s), else run (towards the leader when the leader is farther from the foe, else 5 m straight away), until a margin of 0.15 above the threshold.  Non-chatty bots still shout when they start to flee.
+3. *Heal* (healers): the member (the bot itself included) lowest below the heal threshold, walked to within 90 % of the heal's reach, then the heal spell at most every 1.5 s plus the reaction time.  A healer without spell points drinks a potion for itself or fights on.
+4. *Fight*: the foes the command allows, then the role's best target, kept a second (=RETARGET=) unless it is no longer allowed; when re-picked among several, with the chance =1 - decision= one of the others at random.
+   - *tank*: the foe fighting another member nearest the leader (peel), else the foe nearest the leader; a foe whose AI does not fight the tank is taunted, at most every 3 s.
+   - *damage*: the party's focus, else the weakest foe (focus fire); a ranged body (a bow: =has_ranged_combat=) steps 5 m back from a foe closer than 3.5 m (kites).
+   - *healer*: the party's focus, else the nearest foe; it steps back from foes closer than 3 m.
+5. *Loot*: with no foe within 10 m (and not holding or returning), the nearest pile or body within =LF_BOT_LOOT_RADIUS= (10 m) and 15 m of the leader holding something the loot rule takes, walked to and emptied: =none=, =gold=, =valuables= (gold and items worth =LF_BOT_VALUABLE_VALUE= = 50 or more; the default), =all=.  Never a member's body.
+6. *Rest*: nothing near and below half health (cautious: 0.7), a healer below three tenths of its spell points, or the =rest= command: it stands; a companion body regains 4 % of its health and 5 % of its spell points a second (the player rests the game's way).
+7. *Return*: the =return= command makes a player actor leave for town through =lf_agent_exit(TRUE)=; a companion follows its leader there.
+8. *Follow*: its place beside the leader by the leader's facing (tank 2 m ahead; healer 3 m behind; damage 2 m behind and 1.5 m aside, several of a role spread out), walked to beyond 1.5 m, run to beyond 6 m; or the hold point (=hold=, =rest=).
+
+** Commands
+
+| Command | What may be fought |
+|---------+--------------------|
+| =follow= (default) | the party's focus, foes fighting a member, foes within the engage radius of the leader (12 m; aggressive 20, cautious 8) |
+| =assist= | the party's focus and foes fighting a member |
+| =hold= | foes within 10 m of the point where the command was given |
+| =attack= | every foe noticed |
+| =rest= | as =hold=, resting when nothing threatens |
+| =return= | nothing but foes fighting the bot |
+
+A foe that fights the bot itself is always fought back.
+
+** Difficulty
+
+=LfBotSkill= is the reaction time, the aim error and the decision quality; =lf_bot_set_difficulty()= sets a preset, =lf_bot_set_skill()= a custom one (clamped to 0 .. 5 s, 0 .. 90 degrees, 0 .. 1).  New bots get =bots.difficulty=.
+
+| Difficulty | Reaction | Aim error | Decision |
+|------------+----------+-----------+----------|
+| =easy= | 0.9 s | 25 degrees | 0.5 |
+| =normal= | 0.5 s | 12 degrees | 0.75 |
+| =hard= | 0.25 s | 5 degrees | 0.9 |
+| =expert= | 0.1 s | 1 degree | 1 |
+
+** Personality
+
+Flags (=LfBotPersonality=); =aggressive= and =cautious= together cancel out.
+
+| Personality | Effect |
+|-------------+--------|
+| =aggressive= | engages foes up to 20 m from the leader; flees below 0.12 of its health, heals others below 0.5 |
+| =cautious= | engages only within 8 m of the leader; flees below 0.4, heals below 0.75, rests below 0.7 |
+| =loot-greedy= | loots everything (unless its rule is =none=) from twice as far |
+| =chatty= | says a line on most things it does (engaging, taunting, kills, heals, being hurt, loot, resting) |
+
+Lines are librefall's own text, a few per reason (=LfBotChatReason=), picked with the bot's random source.  Unforced lines come at most every 6 s; greetings, farewells and acknowledged commands are forced.  =bots.chat= false silences companions' greetings and acknowledgements.
+
+* The party
+
+=LfBotParty= is what a brain knows of its party: =get_leader()=, =get_size()= / =get_member()= (the leader included) and =get_focus()= (the foe the party fights together; a dead focus reads as none).  =LfBotLocalParty= is the offline party: the player's actor leads, companions join in the order they were recruited.  =LfBots= sets its focus every frame: the macro target (=/target=) when it is a living foe, else the foe the player hit last (=damage-applied= with the player as attacker).  The online milestones adapt their parties (M16's party model) to the same interface; a bot whose party leader is itself (the player's own brain) has no one to follow and fights what comes near it.
+
+The interface is deliberately small and compatible with a delve companion (U12.5, not on master yet): such a companion is one more =LfBodyActor= in the party, and the brain that drives it can be an =LfBot= with the role the delve gives it.
+
+* The session's bots
+
+=LfBots= (=lf_bots_attach()=, object data of the session; the last subsystem =lf_session= attaches) runs from the session's pre-update hook at =LATE + 5=, before the agent's tick, so a player actor's walk starts the same frame:
+
+1. saved companions without a body get one beside the player (a load);
+2. a companion whose body stayed in the space the player left (the entity manager dropped it at =space-changed=) gets a new class body of the same mobile beside the player, with its last health and spell points; a fallen companion leaves the party ("Name has fallen.");
+3. the party's focus;
+4. every bot steps (=lf_bot_step()=: its clock, its actor's motor, its rest);
+5. at most =bots.thinks-per-frame= bots (8) think, round robin.
+
+The budget is a count, not a clock, so a seeded headless run plays the same on any machine; =lf_bots_get_last_update_us()= measures the frame's cost (20 bots stay well inside 2 ms on average in =tests/test-bots.c=).
+
+** Companions
+
+There is no friendly fire inside the party: a =damage= handler (very late, after every other transform) sets the amount to 0 when a member's blow (the player's swing at a foe a companion stands in front of, a companion's stray arrow) hits another member's body.
+
+
+=lf_bots_recruit(role, difficulty, personality, mobile, name)= (=bots.companions=, at most =bots.max-companions=) spawns a class body behind the player (at the player's feet when a wall is in the way): Knight (145) for a tank, Healer (132), Archer (141) for damage, or any class =128= .. =145=.  Its inventory and gold are emptied (a companion is no loot), it gets one of librefall's names (Aldric, Bryn, Corwen, ...) unless given one, and greets the party.  =lf_bots_remove()= dismisses it (a farewell; the body leaves the world).
+
+** The player's brain
+
+=lf_bots_attach_player(role)= (=bots.enabled=) puts a brain on the player's own character through =LfPlayerActor=, once: the same code that drives companions plays the character (it fights with the player's melee, loots into the player's inventory, follows nobody).  =lf_bots_add(actor, role)= attaches a brain to any actor; that is how a server attaches bots to its server-side bodies.
+
+** Determinism
+
+Every bot has its own =LfRandom= seeded from the session's seed and the bot's id (=seed x 1000003 + id x 7919=), and draws only when it re-picks a target among several or says a line, so bots never disturb the session's other random streams and two runs of one seed match (=/bots/determinism=).
+
+* Saving
+
+New section =bots= at version 1 (=LF_SAVE_VERSION_BOTS=, [[file:../save/conversion.org][save/conversion.org]]): =next-id= and =companions=, one dictionary each with =id=, =name=, =mobile=, =role=, =difficulty=, =personality= (flags), =command=, =loot=, =health=, =magicka= (=-1=: full).  A loaded section's companions get their bodies on the next frame; a record that does not parse is left behind with a message; a section that is no dictionary costs the companions, never the character.  A save without the section (any earlier version) has no companions.  The player's own brain is a script's and is not saved.
+
+The bodies never enter the entity manager's space records: =snapshot_active()= skips entities with =lf_entity_set_saved(FALSE)=, so the =entities= section's layout is unchanged and a companion is never restored twice.
+
+* Hooks
+
+| Hook | Reduction | When |
+|------+-----------+------|
+| =bot-chat= | consumable | a bot is about to say a line; fields =bot=, =name=, =reason=, =line=; a handler that consumes it speaks instead |
+
+* Script functions and the slash command
+
+=lf.bots.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =spawn=, =attach_player=, =remove=, =clear=, =list=, =count=, =role=, =difficulty=, =personality=, =loot_rule=, =command=, =behaviour=, =target=, =entity=, =name=, =kills=, =heals=, =taunts=, =looted=, =lines=, =say=, =update_us=, =thinks=.
+
+=/companion= (registered on the session's macro runner, owner =bots=): =list=, =recruit [role] [difficulty] [personality,...]=, =dismiss [name|all]=, and the commands =follow=, =assist=, =hold=, =attack=, =rest=, =return= for all companions or a named one ([[file:../manual/playing.org][manual/playing.org]], "Companions").  No input actions and no key bindings.
+
+* Tests
+
+- =tests/test-bots.c= (16 cases, the synthetic world outside): options and refusals; follow places (tank ahead, healer behind) and keeping up; hold; the tank's peel, taunt and pause, then the kill; the healer above and below the threshold, its cost, out of reach and out of spell points; damage focus fire, the party's focus and the focus from the player's hit; reaction time and aim error by difficulty and decision quality over 60 re-picks; personality radii, thresholds, chat and the consumed =bot-chat=; commands; loot rules, the leash and a walk to a pile; flight and the healing potion; determinism over two seeded runs; 20 bots inside the budget; the section's round trip, broken records, a real save and load, the space records and a new game; the player's own brain killing a rat; =/companion= and =lf.bots=.
+- =tests/play/m17-bots.lua=: in the real Privateer's Hold the player and two companions (a tank and a healer) fight through the first rooms ([[file:../testing/00_index.org][testing/]]).
+
+* Left
+
+- No line of sight in the perception (radius and height only); the commanded AI's own sight still decides whether it can hit.
+- The player actor has no ranged fighting (bows, spells) and does not rest through the rest system; companions do not cast offensive spells on command (their enemy spells cast as the AI decides) and heal only with the brain's heal spell.
+- Companions' gear is the class body's (emptied loot); they cannot be traded with or equipped.
+- Server bots (U17.3) and the server's actor implementation are not here; nothing needs the M16 transport.

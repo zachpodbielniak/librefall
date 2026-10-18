@@ -55,6 +55,7 @@ typedef struct {
 	guint64           load_id;
 	LfHookBus        *hooks;             /* owned, nullable */
 	gboolean          dead;
+	gboolean          unsaved;           /* M17: kept out of the space records */
 
 	/* M5: live magic and known spells (owned) */
 	LfEffectManager  *effects;
@@ -1684,4 +1685,24 @@ lf_entity_restore_state(
 	priv->dead = base.dead;
 	vitals_changed(self);
 	return TRUE;
+}
+
+/* --- M17 (U17.2): bodies the space records do not keep --- */
+
+void
+lf_entity_set_saved(
+	LfEntity *self,
+	gboolean  saved
+){
+	g_return_if_fail(LF_IS_ENTITY(self));
+
+	get_priv(self)->unsaved = !saved;
+}
+
+gboolean
+lf_entity_get_saved(LfEntity *self)
+{
+	g_return_val_if_fail(LF_IS_ENTITY(self), TRUE);
+
+	return !get_priv(self)->unsaved;
 }
