@@ -119,6 +119,10 @@ struct _LfNpcManager {
 	gdouble             population_timer;
 	guint64             next_mobile;
 
+	LfNpcDrawFunc       draw_func;    /* M14: the Morrowind bodies, nullable */
+	gpointer            draw_data;
+	GDestroyNotify      draw_destroy;
+
 	GHashTable         *dead;         /* guint64* load ids, killed persons */
 	GPtrArray          *kept;         /* Kept*, quest persons */
 
@@ -163,6 +167,7 @@ lf_npc_manager_dispose(GObject *object)
 	LfNpcManager *self;
 
 	self = LF_NPC_MANAGER(object);
+	lf_npc_manager_set_draw_func(self, NULL, NULL, NULL);
 	detach_world(self);
 	g_clear_weak_pointer(&self->session);
 	if (self->hooks != NULL) {
@@ -2218,6 +2223,8 @@ lf_npc_manager_draw(
 		    !lf_npc_get_flat(npc, &archive, NULL))
 			continue;
 		lf_npc_get_position(npc, feet);
+		if (self->draw_func != NULL && self->draw_func(npc, walker, eye, self->draw_data))
+			continue;
 
 		/* --- record and frame --- */
 		if (lf_mobile_npc_get_state(walker) == LF_MOBILE_NPC_STATE_IDLE) {
@@ -2258,6 +2265,22 @@ lf_npc_manager_draw(
 	camera.y = eye[1];
 	camera.z = eye[2];
 	lrg_billboard_batch_draw(self->batch, &camera);
+}
+
+void
+lf_npc_manager_set_draw_func(
+	LfNpcManager   *self,
+	LfNpcDrawFunc   func,
+	gpointer        user_data,
+	GDestroyNotify  destroy
+){
+	g_return_if_fail(LF_IS_NPC_MANAGER(self));
+
+	if (self->draw_destroy != NULL && self->draw_data != NULL)
+		self->draw_destroy(self->draw_data);
+	self->draw_func = func;
+	self->draw_data = user_data;
+	self->draw_destroy = destroy;
 }
 
 /* the batch keeps texture references; drop them with the GPU */

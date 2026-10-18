@@ -381,6 +381,41 @@ lf_npc_manager_restore_state(
 	GError       **error
 );
 
+/**
+ * LfNpcDrawFunc:
+ * @npc: a walking person about to be drawn
+ * @walker: its walker (yaw, walking or idle)
+ * @eye: (array fixed-size=3): the camera
+ * @user_data: the data given to lf_npc_manager_set_draw_func()
+ *
+ * Called inside the 3D pass for every living townsperson before its
+ * billboard is added.
+ *
+ * Returns: %TRUE when the function drew the person itself (no
+ *   billboard then)
+ */
+typedef gboolean (*LfNpcDrawFunc)(LfNpc        *npc,
+                                  LfMobileNpc  *walker,
+                                  const gfloat *eye,
+                                  gpointer      user_data);
+
+/**
+ * lf_npc_manager_set_draw_func:
+ * @self: an #LfNpcManager
+ * @func: (nullable) (scope notified): the function, %NULL for billboards only
+ * @user_data: (closure): data for @func
+ * @destroy: (nullable): frees @user_data when replaced
+ *
+ * M14 U14.4: lets the Morrowind layer draw townspeople as bodies.
+ */
+void
+lf_npc_manager_set_draw_func(
+	LfNpcManager   *self,
+	LfNpcDrawFunc   func,
+	gpointer        user_data,
+	GDestroyNotify  destroy
+);
+
 G_END_DECLS
 
 #endif /* LF_NPC_MANAGER_H */

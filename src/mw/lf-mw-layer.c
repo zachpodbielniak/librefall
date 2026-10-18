@@ -220,8 +220,11 @@ lf_mw_layer_create_actor(
 		return NULL;
 	beast = race == LF_RACE_KHAJIIT || race == LF_RACE_ARGONIAN;
 	if (first_person) {
+		/* the beast first-person KF holds only the hand-to-hand groups
+		 * (the game layers it over the common one): the beast skeleton
+		 * plays the common first-person KF, whose bones it shares */
 		skeleton = beast && self->skeleton_1st_beast != NULL ? self->skeleton_1st_beast : self->skeleton_1st;
-		animation = beast && self->animation_1st_beast != NULL ? self->animation_1st_beast : self->animation_1st;
+		animation = self->animation_1st;
 	} else if (beast && self->skeleton_beast != NULL) {
 		skeleton = self->skeleton_beast;
 		animation = self->animation_beast != NULL ? self->animation_beast : self->animation;

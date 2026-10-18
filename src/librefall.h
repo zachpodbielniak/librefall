@@ -487,6 +487,7 @@
 #include "mw/lf-mw-moves.h"
 #include "mw/lf-mw-actor.h"
 #include "mw/lf-mw-layer.h"
+#include "game/lf-game-mw.h"
 
 /* M9 (U9.5): the world-data replacement layer */
 #include "worlddata/lf-world-data.h"

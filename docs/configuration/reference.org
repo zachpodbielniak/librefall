@@ -225,3 +225,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =morrowind.bodies= | boolean | =false= |  | Third person: the player as a skinned Morrowind body of their race, wearing the Morrowind armour and clothing their gear maps to (needs your Morrowind install) |
+| =morrowind.first-person= | boolean | =false= |  | First person: Morrowind arms, hands and weapon models with Morrowind's swings instead of the weapon sprites (needs your Morrowind install) |
+| =morrowind.npc-bodies= | boolean | =false= |  | The people of towns and interiors as Morrowind bodies (of the player's race) instead of sprites (needs your Morrowind install) |
+| =morrowind.sheathing= | boolean | =true= |  | With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back (two-handed, bows) |
+| =morrowind.spell-effects= | boolean | =true= |  | With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the spell's element |

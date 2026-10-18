@@ -133,6 +133,9 @@ body_draw(
 	/* a squeezed spring arm puts the eye in the head: no body then */
 	if (!self->active || !lf_camera_rig_get_body_visible(rig))
 		return FALSE;
+	/* M14 (U14.4): the Morrowind body stands in for the sprite */
+	if (lf_game_mw_draws_body(self->game))
+		return FALSE;
 	session = lf_game_get_session(self->game);
 	assets = session != NULL ? lf_session_get_assets(session)
 	         : lf_scene_get_assets(lf_game_get_scene(self->game));

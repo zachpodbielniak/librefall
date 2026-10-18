@@ -480,6 +480,35 @@ lf_game_draw_ui_travel(
 	gint    height
 );
 
+/*
+ * M14 U14.4, the Morrowind layer (lf-game-mw.c): lf_game_update_mw()
+ * after the session steps (bodies, arms, motions), lf_game_draw_world_mw()
+ * in the 3D pass (the third-person body), lf_game_draw_ui_mw() in the UI
+ * pass in place of the weapon sprite and the parkour hands (TRUE when it
+ * drew the arms), lf_game_shutdown_mw() before the window closes.
+ */
+G_GNUC_INTERNAL void
+lf_game_update_mw(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_world_mw(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_draw_ui_mw(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_mw(LfGame *game);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */
