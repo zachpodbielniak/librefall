@@ -334,6 +334,20 @@ main(
 		g_printerr("librefall-server: %s\n", error->message);
 		return g_error_matches(error, LF_ERROR, LF_ERROR_CONFIG) ? EXIT_CONFIG : EXIT_START;
 	}
+	/* U17.1: with its own ARENA2 the server builds and runs the rooms */
+	if (lf_server_config_get_arena2(config)[0] != '\0') {
+		g_autoptr(LfServerSessionSource) source = NULL;
+
+		source = lf_server_session_source_new_for_arena2(lf_server_config_get_arena2(config), &error);
+		if (source == NULL) {
+			g_printerr("librefall-server: arena2: %s\n", error->message);
+			return EXIT_CONFIG;
+		}
+		lf_server_world_set_room_source(lf_server_get_world(server), LF_SERVER_ROOM_SOURCE(source));
+		lf_server_world_set_item_templates(lf_server_get_world(server),
+		                                   lf_session_get_item_templates(
+		                                       lf_server_session_source_get_session(source)));
+	}
 	if (!lf_server_start(server, &error)) {
 		g_printerr("librefall-server: %s\n", error->message);
 		return EXIT_START;

@@ -98,6 +98,14 @@ G_BEGIN_DECLS
 #define lf_world_flags_get_health_percent(flags) ((guint)(((flags) >> 8) & 0xffu))
 
 /**
+ * lf_world_flags_get_mobile:
+ * @flags: a replicated foe's flags
+ * Returns: the foe's Daggerfall mobile id (bits 16 .. 31 hold it plus
+ *   one), -1 when the server does not know it
+ */
+#define lf_world_flags_get_mobile(flags) ((gint)(((flags) >> 16) & 0xffffu) - 1)
+
+/**
  * LfWorldAction:
  * @LF_WORLD_ACTION_ATTACK: hit the foe @target (nick "attack")
  * @LF_WORLD_ACTION_USE: open or close the door @target (nick "use")

@@ -289,6 +289,37 @@ lf_server_session_source_new(LfSession *session)
 	return self;
 }
 
+LfServerSessionSource *
+lf_server_session_source_new_for_arena2(
+	const gchar  *arena2,
+	GError      **error
+){
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+
+	g_return_val_if_fail(arena2 != NULL, NULL);
+
+	if (!g_file_test(arena2, G_FILE_TEST_IS_DIR)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "arena2 %s is no directory", arena2);
+		return NULL;
+	}
+	/* the smallest world: the server reads spaces, it never draws them */
+	config = lf_config_new();
+	g_object_set(config, "world-view-distance", 1, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	session = lf_session_new(config, hooks, vfs, error);
+	if (session == NULL)
+		return NULL;
+	options = lf_new_game_options_new_from_config(config);
+	if (!lf_new_game_start(session, options, error))
+		return NULL;
+	return lf_server_session_source_new(session);
+}
+
 LfSession *
 lf_server_session_source_get_session(LfServerSessionSource *self)
 {

@@ -1160,15 +1160,18 @@ sim_free(gpointer data)
 	g_free(sim);
 }
 
+/* dead bit, emptiness, health percent (bits 8 .. 15), mobile id + 1 (16 .. 31) */
 static guint32
 foe_flags(Foe *foe)
 {
+	guint32 mobile;
 	guint percent;
 
+	mobile = foe->mobile >= 0 && foe->mobile < 0xffff ? ((guint32)foe->mobile + 1u) << 16 : 0u;
 	if (!foe->alive)
-		return LF_WORLD_FOE_DEAD | (foe->items->len == 0 && foe->gold == 0 ? 0x2u : 0u);
+		return LF_WORLD_FOE_DEAD | (foe->items->len == 0 && foe->gold == 0 ? 0x2u : 0u) | mobile;
 	percent = foe->max_health > 0 ? (foe->health * 100 + foe->max_health - 1) / foe->max_health : 0;
-	return (MIN(percent, 100u) << 8);
+	return (MIN(percent, 100u) << 8) | mobile;
 }
 
 static void

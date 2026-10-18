@@ -14,7 +14,7 @@ A connection is TLS over TCP (GIO's TLS through libregnum's =LrgNetServer= / =Lr
 
 * Opcodes
 
-Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  The group messages of U16.3 (7 .. 10 and 69 .. 73) are listed after U16.1's; their content checks live in =lf_party_validate_payload()= ([[file:parties.org][parties.org]]).  The client hands every server message it does not handle itself to =LfOnlineClient::message=.
+Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  The group messages of U16.3 (7 .. 10 and 69 .. 73) are listed after U16.1's, then the shared world's of U17.1 (11 .. 13 and 74 .. 81, checked by =lf_world_validate_payload()=, [[file:world.org][world.org]]); their content checks live in =lf_party_validate_payload()= ([[file:parties.org][parties.org]]).  The client hands every server message it does not handle itself to =LfOnlineClient::message=.
 
 | Opcode | Nick | Direction | Payload | Limit | Meaning |
 |--------+------+-----------+---------+-------+---------|
@@ -38,6 +38,17 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 71 | =loot-roll= | server | =(ussyuyu)=: roll id, item, looter's display name, tier, value, mode (0 roll, 1 assign), seconds | 512 B | an item waits for the player's roll or assignment |
 | 72 | =loot-award= | server | =(usssyuay)=: roll id (0: none), item, winner, winner's display name, =LfPartyRollChoice=, roll (0 .. 100), the item's state (the winner only, else empty) | 8.5 KiB | who got an item |
 | 73 | =credit= | server | =(ssis)=: account, display name, mobile id, the foe's name | 512 B | a member near the player killed a foe |
+| 11 | =world-action= | client | =(ytsu)=: =LfWorldAction= (=attack=, =use=, =open=, =take=, =rest=, =stop-rest=, =inspect=, =equip=, =unequip=, =mail-list=, =mail-take=, =character=), target entity or letter id, text (up to 64 bytes), number | 512 B | a request to the shared world (U17.1, [[file:world.org][world.org]]) |
+| 12 | =import= | client | =(ssuuuuaya(syuay))=: name, class, level, health, maximum health, gold, eight attributes, up to 64 items (name, tier, value, state) | 531 KiB | the offline character to import once |
+| 13 | =mail= | client | =(sssuat)=: recipient, subject (64), text (1024), gold, up to four realm item ids | 2 KiB | a letter |
+| 74 | =clock= | server | =(txd)=: world seconds, server Unix time (µs), time scale (0 .. 1000) | 64 B | the realm clock |
+| 75 | =world-event= | server | =(ytssi)=: =LfWorldEventKind=, entity id, name (64), text (1024), number | 4 KiB | something happened in the shared world (or a refusal) |
+| 76 | =contents= | server | =(tua(tsyu))=: container, gold, up to 64 items (realm id, name, tier, value) | 16 KiB | what a container or body holds |
+| 77 | =grant= | server | =(tsyuay(stxsay))=: realm item id (0: gold), name, tier, value, state (empty for gold), receipt | 8.5 KiB | the player received an item or gold |
+| 78 | =receipt= | server | =(stxsay)=: kind, serial, Unix time, body, HMAC-SHA256 (32 bytes) | 2 KiB | a signed receipt |
+| 79 | =character= | server | =(ssuuuuiuuba(tsyub))=: name, class, level, health, maximum, gold, renown, kills, deaths, imported, up to 256 items (id, name, tier, value, worn) | 64 KiB | the player's realm character |
+| 80 | =card= | server | =(sssuiuua(syu))=: display name, name, class, level, renown, kills, deaths, up to 16 worn items | 4 KiB | another player's inspect card |
+| 81 | =mailbox= | server | =(a(tsssuxa(tsyu)))=: up to 32 letters (id, sender, subject, text, gold, sent, up to four attachments) | 64 KiB | the delivered letters |
 
 An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
 

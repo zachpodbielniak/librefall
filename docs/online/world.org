@@ -1,0 +1,157 @@
+#+title: The shared world
+#+description: Server-run rooms (foes, doors, loot, dungeon memory, respawns), the realm clock and scheduled events, online rest and death, signed receipts, realm characters (cloud saves) and imports, renown, inspect cards and mail (M17, U17.1)
+#+authors: Zach Podbielniak
+#+categories: librefall online world m17
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+In M16 every player's game ran its own foes, doors and loot; the server only moved bodies.  M17's shared world (unit U17.1, [[file:../design/m17-contract.org][m17-contract.org]]) moves that world onto the server: =LfServerWorld= (=src/online/lf-server-world.h=, owned by =LfServer=, =lf_server_get_world()=) runs each busy room at the realm's fixed 50 ms tick, keeps one realm clock, holds every playing account's realm character (its cloud save), signs every important transaction, and carries renown, inspect cards and mail.  The client's view is =LfOnlineWorld= (=src/online/lf-online-world.h=, =lf_online_world_get_for_client()=); the game's side (=src/online/lf-world-game.c=, owned by the =online= feature) makes the session defer to it.
+
+#+begin_example
+ game                                     librefall-server
+ ----                                     ----------------
+ LfWorldGame (lf-world-game.c)             LfServerWorld (lf-server-world.c)
+   the clock -> the session's world time     the realm clock (LfWorldTime), schedules
+   puppets for the server's foes             rooms: plans from an LfServerRoomSource
+   blows / doors / rest -> requests            foes (AI, combat), doors, containers,
+   hits, deaths, grants -> the session          bodies, memory records, respawns
+ LfOnlineWorld (the view)                    realm characters (LrgMmoStore records)
+   WORLD_ACTION / IMPORT / MAIL  ------->    import, rest, death, renown, cards, mail
+   <--- CLOCK / WORLD_EVENT / CONTENTS /     receipts: HMAC-SHA256, key 0600
+        GRANT / RECEIPT / CHARACTER /
+        CARD / MAILBOX
+#+end_example
+
+Nothing a client says is trusted: every request is checked against the server's own state (the player's authoritative position and room, the character's gold and items) and a refusal (=refused= event, with the reason) changes nothing.  The client's own movement stays predicted as in M16.
+
+* Server-run rooms
+
+** Room plans
+
+When a room opens (=LfServer::room-opened=), the world asks its room source (=lf_server_world_set_room_source()=, the GInterface =LfServerRoomSource=) for the room's *plan*: what stands there when nobody has been there.  A plan is an =a{sv}= (=lf_server_room_source_build_plan()=):
+
+| Key | Type | What |
+|-----+------+------|
+| =foes= | =aa{sv}= | =id= u, =name= s, =mobile= i, =level= u, =health= u (1 .. 100000), =damage-min= u, =damage-max= u, =armor= u (the chance in percent a blow misses, at most 95), =speed= d (world units per second, default 3), =x= =y= =z= d, =gold= u, =items= =a(syuay)= (name, =LfItemTier=, value, item state) |
+| =doors= | =aa{sv}= | =id= u, =x= =y= =z= d, =open= b, =locked= b |
+| =containers= | =aa{sv}= | =id= u, =name= s, =x= =y= =z= d, =gold= u, =items= =a(syuay)= |
+| =spawn= | =(ddd)= | where the dead stand again |
+| =inn= | b | rest heals =inn-heal-factor= times faster |
+
+=lf_server_world_check_plan()= refuses a malformed plan whole: ids nonzero and unique across the three lists (the room publishes every object under its id), finite positions, health in range, the damage minimum at most the maximum, armor at most 95, at most 256 objects per list and 64 items per object, item names of 1 .. 64 bytes, item states within =LF_PARTY_ITEM_STATE_LIMIT=.  A refused plan is logged and the room runs nothing.  A room whose plan is empty is an M16 room: nothing is published, nothing is remembered.
+
+Two sources come with librefall:
+
+- =LfServerPlanSource= (=lf-server-room-source.h=): plans given as data (=lf_server_plan_source_set_plan()=); the default source of a server is one without plans, so a plain server runs nothing (as in M16).  Tests, mods and hand-made event rooms use it.
+- =LfServerSessionSource= (=lf-server-session-source.h=): a headless =LfSession= on the server's own ARENA2 install enters the room's space through =lf_world_restore_state()= (the transitions a saved game uses) and reads it back (=lf_server_session_source_plan_session()=): the living enemies with Daggerfall's numbers (name, mobile id, level, maximum health, the first attack's damage, armor value as a miss chance of =(10 - armor) * 5= percent up to 60, gold, items), the action doors (load id, open, locked) and the loot containers that are not bodies.  Object ids are the scene load ids, so a player's own build of the same space names the same objects.  Dungeons and building interiors are built; exteriors and custom interiors give an empty plan (the overworld's foes are each game's own encounters).  =librefall-server= uses it when its =arena2= key names an install.
+
+** Foes
+
+Each tick a living foe keeps its target while that player is in the room, alive and within twice =foe-aggro-radius=; otherwise it takes the nearest living player within =foe-aggro-radius=.  It walks to its target in a straight line at its speed (the server has no geometry: the clients draw it where the server says), stops at 1.8 units and strikes every =foe-attack-interval= when within 2: 70 % of its blows land for =damage-min= .. =damage-max=.  Without a target it walks home.  Its replicated flags (=lf_online_entity_state_new()=) carry its health in percent (bits 8 .. 15, =lf_world_flags_get_health_percent()=) and its mobile id plus one (bits 16 .. 31, =lf_world_flags_get_mobile()=); a slain foe is published as =loot= with =LF_WORLD_FOE_DEAD=.
+
+A player strikes with =world-action attack= on the foe's entity: refused when dead, when the foe is not a living foe of the player's room, beyond =melee-reach= of the player's authoritative position, or sooner than =attack-interval= after the last blow.  The foe's armor is the miss chance; a blow does =1 + d(3 + level) + (strength - 50) / 10= (at least 1) by the realm character's level and strength, rolled by the server's dice (=lf_server_world_set_seed()= for tests).  A foe struck while it fights nobody turns on the striker.
+
+When a foe falls every player who hurt it gets a kill (=kills=), the killing blow renown equal to the foe's level, the others half (at least 1); every player in the room hears =killed=; =LfServerWorld::foe-died= fires for the event systems.  Its body holds its gold and items (and the gold of any player it killed).
+
+** Doors and containers
+
+=world-action use= opens or shuts a door within =melee-reach= (a locked door is refused); the change is published to everybody near.  =open= on a container or a slain foe's body within reach answers =contents= (gold, items with their realm ids); =take= with an item id (0 for the gold) moves the item out of the container first, then into the realm character, with a =grant= and its signed receipt: a second taker of the same item, or of the gold, is refused, and everybody else looking into the container hears =taken= and gets the new contents.
+
+Loot rules (U16.3, [[file:parties.org][parties.org]]): an item taken from a slain foe's body by a member of a group with a rule other than free-for-all, with another member near, is handed out by the group (=lf_server_groups_share_loot()=); the winner's item goes into the winner's realm character through =LfServerGroups::item-awarded= and the award only announces it.  This closes M16's gap: in a server-run room the bodies are the server's, so a client's =loot= message there is refused ("the bodies here are the realm's").
+
+** Dungeon memory and respawns
+
+A room that has been empty for two seconds sleeps: its *memory* (the =room= record, =memory= v1, [[file:state.org][state.org]]) is written and its objects leave the replicator, so the room may close.  When it opens again within =room-memory-seconds=, the plan is built and the memory applied over it: slain foes stay slain with what is left on their bodies, wounded foes keep their wounds, doors stay as they were left, containers keep what was not taken.  After the memory lapsed the room is the plan again.  A slain foe with a respawn time (=foe-respawn-seconds=, 0: none) stands again at its plan's place, with its plan's loot, once the time passed while the room is awake, or when the room wakes after it.
+
+* The realm clock and events
+
+One =LfWorldTime= runs on the server at =world-time-scale= (a new realm starts at classic Daggerfall's start date); it is stored in the =world= record (=clock= v1).  Every player gets =clock= (world seconds, the server's time, the scale) when joining and every thirty seconds; =lf_online_world_get_world_seconds()= advances it locally, and the game sets the session's world time and scale from it, so every player sees the same sky, day and season.  =lf_server_world_set_world_seconds()= moves it for everybody.
+
+Event systems (M13's gates, world bosses, world quests) schedule on it: =lf_server_world_schedule(name, period, offset, announce)= fires =LfServerWorld::event-due= (name, occurrence) every time the clock passes =offset + N * period= game seconds (a period of at least a game minute; each occurrence once, in order; the first sight of the clock sets the baseline, so a restart does not fire the past), and with =announce= every player hears =scheduled=.  Schedules are not stored: their owner makes them at start.  =lf_server_world_add_renown()= and =lf_server_world_give_gold()= are the rewards they hand out.
+
+* Online rest and death
+
+The realm's time never skips.  Online, the game denies its own =rest-start= hook and sends =world-action rest=: refused while a foe fights the player; otherwise the player rests, regaining =rest-heal-rate= health per real second (times =inn-heal-factor= in a room whose plan marks it an inn), told every second (=healed=), until full health or moving more than a unit (=resting= 0).
+
+Death is the server's.  A player whose realm health reaches zero dies: a death (=deaths=), five renown less, =death-gold-percent= of the gold falls to the killer's body, the signed =death= receipt, =died=, =LfServerWorld::player-died=.  The dead can do nothing but look at their character, inspect and list mail; after =respawn-seconds= they stand again at the room's =spawn= with half their health (=respawned=, the body moved with =lf_server_teleport_player()=).  The game never lets a server foe kill its local player: the server's hits, death, respawn and healing set the local health (at least 1) instead.
+
+* Signed receipts
+
+Every important transaction gets a receipt =(stxsay)=: kind, serial, Unix time, body (=key=value= pairs separated by =;=, =lf_world_receipt_get_field()=) and the HMAC-SHA256 of the normal form of =(kind, serial, time, body)= with the server's 32-byte key.  =lf_server_world_verify()= recomputes it and compares in constant time: a changed body, serial, time, kind or MAC, a short MAC or anything that is no receipt is refused.  The serial is stored (=receipts= v1 of the =world= record), so serials never repeat.
+
+| Kind | When | Body |
+|------+------+------|
+| =import= | an offline character became the realm character | =account=, =name=, =level=, =gold=, =items= |
+| =take= | an item or gold from a container or body | =account=, =item=, =name=, =value= (or =gold=, =total=), =from= |
+| =award= | an item handed out by the group's rule | as =take= |
+| =death= | the player died | =account=, =room=, =foe=, =gold-lost=, =deaths= |
+| =mail-send= | a letter left | =account=, =to=, =mail=, =gold=, =items=, =subject= |
+| =mail-take= | a letter's gold or item was taken | as =take= |
+| =reward= | =lf_server_world_give_gold()= | =account=, =gold=, =total=, =from= |
+
+The key lives in =receipt-key= (default =receipt.key= next to the store; with PostgreSQL in the server's data directory; a =:memory:= store has a key for the run only).  A missing key is created from =/dev/urandom= with mode 0600 and never overwritten; a key others may read, or of the wrong size, stops the server (=LF_ERROR_CONFIG=).  Each realm character keeps its last 32 receipts (=history=); the client keeps the ones of its session (=lf_online_world_get_receipts()=).
+
+* Realm characters
+
+Every playing account has a realm character, its cloud save: the =character= record ([[file:state.org][state.org]]): =character= v2 (name, class, level, health, maximum health, gold, the eight attributes, renown, kills, deaths, imported, created, the worn item ids, the receipts) and =inventory= v1 (the items the realm holds for it, each with its realm id, name, tier, value and state).  It is loaded when the player joins (a new account gets a level-1 character of 25 health named after the display name), written at every important transaction, every minute and when the player leaves.  Guests' characters live in memory only.  A record the server cannot read is never replaced: the player plays it as a guest would, nothing written.  =character= v1 is the development layout of U17.1 (no renown, no worn items); its step gives the renown its kills and deaths would have earned (a point per kill, five less per death, at least 0) and wears nothing (=tests/fixtures/server/v3/character-v1-tamsin.gvariant=).
+
+The character message (=character=) tells the player its realm character; while the character is imported its health governs the local player's.
+
+** Importing an offline character
+
+=/realm import= sends the session's character once (=lf_online_world_build_import()=: name, class, level, health, maximum health, gold, the attributes, the first 64 items' states).  The server refuses it when the account is a guest, already imported, or the character is not one the game can make: level 1 .. 100, maximum health at most =50 + 30 * level=, health at most the maximum, gold at most a million, every attribute 1 .. 100, every item a well formed state whose own =value= is the value it claims (with the server's own data, =lf_server_world_set_item_templates()=, the item must parse with =lf_item_new_from_state()= and its name and value are the parsed item's).  Anything wrong refuses the whole import; nothing changes.  A good import becomes the realm character (=imported=, the =import= receipt).
+
+* Renown
+
+Renown is realm-wide and only the server changes it: kills (above), deaths (-5), =lf_server_world_add_renown()= for the event systems; it never falls below zero.  The player hears every change (=renown=), and others see it on the inspect card.
+
+* Inspect cards
+
+=world-action inspect= with a playing player's account or display name answers =card=: the display name, the realm character's name, class, level, renown, kills, deaths and worn gear (up to 16 items, =/equip ID= / =/unequip ID= mark realm items as worn; only items the realm character holds).
+
+* Mail
+
+=mail= (recipient, subject, text, gold, up to four realm item ids) goes to a playing player (account or display name) or to a stored realm character by account; guests have no mailbox.  Refused: an unknown recipient, oneself, more gold than the character has, an item it does not hold, wears or attaches twice, a full mailbox (32 letters).  The gold and items leave the sender at once (the =mail-send= receipt); if the mailbox cannot be written they stay.  The letter is delivered after =mail-delay= seconds: a playing recipient hears =mail=; =world-action mail-list= answers =mailbox= with the delivered letters; =mail-take= removes the letter first, then grants its gold and items with =mail-take= receipts, so a second take finds nothing.  Mailboxes are =mailbox= records ([[file:state.org][state.org]]).
+
+* The game's side
+
+=LfWorldGame= (=src/online/lf-world-game.c=) runs after the client's iteration each frame:
+
+- the realm clock sets the session's world time and time scale when it arrives;
+- in a server-run room (the client sees foes, doors or loot replicated there; never outside, where the room frame is the pixel's), the session defers: its own enemies leave the entity manager, its own containers leave once per room, a /puppet/ (an =LfEnemy= of the server foe's mobile id, not hostile, without items or gold) stands where each replicated foe is and leaves when the foe falls; the =damage= hook (late priority) cancels every blow between the player and a puppet and sends the player's to the server (=attack=); a door the player works (=door-opened=) is sent to the server (=use=) and the session's doors follow the replicated doors' state (matched by position);
+- the server's events become message lines and health changes; =grant= puts the item (=lf_party_game_receive_item()=, checked in full) or the gold into the player's inventory.
+
+Slash commands (owner =online-world=; they answer "you are not playing on a realm" offline):
+
+| Command | What |
+|---------+------|
+| =/realm= | ask for the realm character |
+| =/realm import= | import this character once |
+| =/realm rest= | rest online |
+| =/renown= | your renown |
+| =/inspect Name= | another player's card |
+| =/loot= | look into the nearest container or body the realm holds |
+| =/take ID= / =/take gold= | take from what you looked into |
+| =/equip ID=, =/unequip ID= | wear or take off a realm item |
+| =/mail= | list delivered letters |
+| =/mail send Name [gold=N] [item=ID]... text= | write a letter |
+| =/mail take ID= | take a letter's gold and items |
+
+* Messages
+
+The world opcodes follow U16.3's at the end of each direction's range ([[file:protocol.org][protocol.org]]); the integration renumbers them against M16's other units.  Their content checks are =lf_world_validate_payload()=.
+
+* What is left
+
+- Foes move in straight lines without the room's geometry and strike in melee only (no spells, ranged attacks or the second and third attacks of Daggerfall's mobiles); the server's blow is its own formula, not the session's full melee (weapon, skill and to-hit hooks).
+- Containers and bodies of a server-run room are reached with =/loot= and =/take=; the loot window does not open on them yet, and the client draws no pile for them.
+- Exteriors are not run by the session source; mods may plan exterior rooms (the client defers only inside).
+- Lockpicking and bashing server doors are not there: a locked door stays locked.
+- Rest is the server's in every room; the session's own rest window is denied online.
+
+* Tests
+
+=tests/test-online-world.c= (a TLS realm in the process, a temporary store and key, rooms planned by =LfServerPlanSource=, two or three clients): plan checks; the world messages' checks; a server-run foe that walks to the players, strikes them and falls to both (kill credit and renown for both, the body as loot, its gold taken); doors replicated to the other client, a locked door and something that is no door refused; loot contents, a pickup granted with a valid receipt, the same item and the gold exclusive, a far chest refused; a client's U16.3 loot refused in a server-run room; dungeon memory (a slain foe and an opened door survive the room's sleep), a respawn while awake, a lapsed memory giving the plan back; the realm clock on both clients, an administrator's change, a scheduled event fired and announced; online death (the receipt, the gold lost, no acts while dead, the respawn at the room's spawn with half the health) and rest healing over real time without moving the clock; receipts signed and verified, every forgery refused, the key 0600 and kept across a restart, a readable key refused; the v1 character fixture converted field by field, a future or broken section refused; a v1 record planted in a real store loaded converted at log-in; imports (refused when impossible, lying or from a guest; accepted once; kept across a reconnect); inspect cards with renown and worn gear; mail with gold and an item (refusals, delivery, taking once, to an offline character).

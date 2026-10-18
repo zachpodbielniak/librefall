@@ -69,13 +69,26 @@ On a realm you can group up with other players ([[file:../online/parties.org][on
 - *Portal Stone*: when your Portal Stone carries you somewhere, the group members near you are told and may follow within a minute with =/portal= (they arrive in the same map pixel).
 - If you disconnect you stay in your group (shown offline) and are back in it when you log in again, even after the realm restarted; a member away longer than the realm's limit (half an hour by default) leaves the group.
 
+* The shared world
+
+On a realm that runs its rooms ([[file:../online/world.org][online/world.org]]), the dungeons and buildings are shared: everybody fights the same foes, opens the same doors and finds the same chests, and the realm remembers a cleared dungeon for a while (an hour by default) before its foes return.
+
+- *Foes* are the realm's: you strike them as always, but the realm decides hits and damage; they strike you through the realm too.  When one falls everybody who fought it gets the kill and renown.
+- *Loot*: =/loot= looks into the nearest chest or body, =/take ID= (or =/take gold=) takes from it; what you take is gone for everybody.  In a group with a loot rule, the rule hands out the items of the bodies.
+- *Time* is the realm's: everybody sees the same hour and sky.  Resting does not skip time online: you heal over real time instead (=/realm rest=, or the rest key), faster in an inn; moving or a foe ends it.
+- *Death*: when you fall online you lose a little of your gold (a tenth by default, left on the body of whatever killed you) and stand again at the entrance a few seconds later with half your health.
+- *Your realm character* lives on the server: =/realm= shows it, =/realm import= brings this character (its level, health, gold, attributes and up to 64 items) into it once; the realm checks everything it brings.  Important things (items taken, letters, deaths, the import) come with receipts signed by the realm.
+- *Renown* (=/renown=) is realm-wide: kills raise it, deaths lower it, the realm's events reward it.
+- =/inspect Name= shows another player's level, renown and worn gear; =/equip ID= / =/unequip ID= choose what yours shows.
+- *Mail*: =/mail send Name [gold=N] [item=ID] text= sends a letter with gold and up to four items (they arrive after a minute); =/mail= lists your letters, =/mail take ID= takes what came with one.
+
 * What a realm shares in M16
 
-M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat and friends arrive with M16's next units (parties and raid groups are above); the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
+M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat and friends arrive with M16's next units (parties and raid groups are above); the shared foes, doors and loot came with M17 (above).  Your save stays on your computer: quests and the rest of your game are your own; the realm keeps its realm character beside it.
 
 * Hosting a realm
 
-=librefall-server= runs a realm; it needs no Daggerfall data in M16.  The short version:
+=librefall-server= runs a realm; it needs no Daggerfall data, but with its own ARENA2 (the =arena2= key) it runs the dungeons and buildings itself (M17).  The short version:
 
 #+begin_src sh
 librefall-server --generate-cert play.example.org

@@ -13,4 +13,5 @@ Online play arrived in M16 (unit U16.1, [[file:../design/m16-contract.org][m16-c
 - [[file:server-admin.org][server-admin.org]]: running a realm: =librefall-server= and its flags, every key of =server.yaml=, certificates, the store (SQLite or PostgreSQL), accounts and bans, logs, stopping
 - [[file:security.org][security.org]]: TLS and trust, passwords and tokens, guests, rate limits, what the server trusts from a client and what it never does
 - [[file:state.org][state.org]]: the server's persistent state: records, their layouts in every format, the conversion steps, backups, adding a step
+- [[file:world.org][world.org]]: the shared world (M17, U17.1): server-run rooms (plans, foes, doors, loot, dungeon memory, respawns), the realm clock and scheduled events, online rest and death, signed receipts, realm characters and imports, renown, inspect cards, mail
 - [[file:parties.org][parties.org]]: parties and raid groups (U16.3): invitations, leaders, raid subgroups, loot rules and rolls, ready checks, party frames, map pins, shared kill credit, persistence, the slash commands and =lf.party=

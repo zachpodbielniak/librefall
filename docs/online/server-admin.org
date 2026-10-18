@@ -68,6 +68,20 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =flood-strikes= | =50= | messages dropped by the rate limit before a flooding player is removed |
 | =group-offline-timeout= | =1800= | seconds a party or raid group keeps a member who went offline (0: until they leave; U16.3) |
 | =group-range= | =100= | how near, in the same room, group members share kill credit and loot (U16.3) |
+| =world-time-scale= | =12= | game seconds per real second of the realm clock (U17.1, [[file:world.org][world.org]]) |
+| =receipt-key= | (empty: =receipt.key= next to the store) | the file of the receipt signing key: 32 random bytes, created mode 0600 when missing; refused when others may read it (U17.1) |
+| =arena2= | (empty) | the server's own ARENA2 directory: a headless session builds the rooms' foes, doors and loot from it (U17.1); empty: rooms hold only what plans give them |
+| =room-memory-seconds= | =3600= | how long an empty room remembers its slain foes, doors and taken loot (0: forgets when empty; U17.1) |
+| =foe-respawn-seconds= | =900= | seconds before a slain foe stands again (0: not while the room remembers it; U17.1) |
+| =respawn-seconds= | =5= | seconds a dead player waits before standing again at the room's start (U17.1) |
+| =death-gold-percent= | =10= | percent of the realm character's gold a death costs (it falls to the killer's body; U17.1) |
+| =rest-heal-rate= | =1= | health a resting player regains per real second (U17.1) |
+| =inn-heal-factor= | =3= | how much faster rest heals in an inn (U17.1) |
+| =mail-delay= | =60= | seconds before a letter is delivered (U17.1) |
+| =melee-reach= | =3= | how far a player's blow, or hand, reaches a foe, door or container (U17.1) |
+| =attack-interval= | =0.4= | the shortest time between two blows of a player, seconds (U17.1) |
+| =foe-aggro-radius= | =12= | how near a player draws a foe of a server-run room (U17.1) |
+| =foe-attack-interval= | =1.5= | seconds between two blows of a foe (U17.1) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 

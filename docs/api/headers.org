@@ -722,3 +722,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-online-party.h= | [[file:../online/parties.org][online/parties.org]] |
 | =online/lf-server-groups.h= | [[file:../online/parties.org][online/parties.org]] |
 | =online/lf-party-frames.h= | [[file:../online/parties.org][online/parties.org]] |
+| =online/lf-server-room-source.h= | [[file:../online/world.org][online/world.org]] |
+| =online/lf-server-world.h= | [[file:../online/world.org][online/world.org]] |
+| =online/lf-server-session-source.h= | [[file:../online/world.org][online/world.org]] |
+| =online/lf-online-world.h= | [[file:../online/world.org][online/world.org]] |

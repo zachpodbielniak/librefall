@@ -47,6 +47,21 @@ LfServerSessionSource *
 lf_server_session_source_new(LfSession *session);
 
 /**
+ * lf_server_session_source_new_for_arena2:
+ * @arena2: an ARENA2 directory
+ * @error: return location for a #GError
+ * The source of a server's own install: a headless session on @arena2
+ * with the built-in configuration and a quick-start new game (no save
+ * is ever written).
+ * Returns: (transfer full) (nullable): the source, or %NULL with @error
+ */
+LfServerSessionSource *
+lf_server_session_source_new_for_arena2(
+	const gchar  *arena2,
+	GError      **error
+);
+
+/**
  * lf_server_session_source_get_session:
  * @self: an #LfServerSessionSource
  * Returns: (transfer none): its session

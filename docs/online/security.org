@@ -41,4 +41,8 @@ Nothing a client sends but its own input, and that only within bounds:
 - Replicated state is built by the server alone from its own data; the client cannot publish objects.
 - Every message is validated in full before it is acted on ([[file:protocol.org][protocol.org]], "Validation"); a malformed one closes the connection.
 
+* The shared world (U17.1)
+
+In a server-run room the server owns the foes, doors and loot ([[file:world.org][world.org]]): a blow is the server's dice from the realm character within =melee-reach= of the authoritative position and at most every =attack-interval=; a door or a container is reached from the authoritative position; an item leaves its container before it reaches anybody, so it is taken once; a client's own loot (U16.3's =loot=) is refused there.  Health, death, gold and items of a realm character change only on the server.  An imported character is checked in full and taken once per account.  Important transactions carry receipts signed with HMAC-SHA256 under a 32-byte key in a file of mode 0600 (refused when others may read it), compared in constant time.
+
 The server never logs passwords, tokens or a PostgreSQL connection string; refusals are logged with the peer's address and the reason.
