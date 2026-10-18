@@ -88,7 +88,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =transport= | T |
 | =pause= | Escape |
 
-Every letter, digit and function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys are left for later milestones (and keypad plus, =KPAdd=, too).  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
+Every letter, digit and function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  Keypad plus (=KPAdd=), the keypad digits, Enter and RightShift are still free.  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
 
 ** Action bars
 

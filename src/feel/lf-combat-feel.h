@@ -697,9 +697,12 @@ lf_combat_feel_use_item(
  * @error: return location for a #GError
  *
  * The quick-heal action (supply.quick-heal): the first healing potion
- * carried, else a bandage, under the cooldown.
+ * carried, else a bandage, under the cooldown.  The item is offered to
+ * %LF_HOOK_ITEM_USED first, as every use is: a mod that consumes it
+ * (Roleplay & Realism's bandage) uses it instead of the supply, and the
+ * cooldown still starts.
  *
- * Returns: "drink" or "bandage"; %NULL with %LF_ERROR_NOT_ALLOWED (off,
+ * Returns: "drink", "bandage" or "mod" (a mod used it); %NULL with %LF_ERROR_NOT_ALLOWED (off,
  *   cooling down, full health) or %LF_ERROR_NOT_FOUND (nothing to use)
  */
 const gchar *

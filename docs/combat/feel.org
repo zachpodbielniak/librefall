@@ -96,13 +96,13 @@ Every hit that reaches an enemy (=damage=, seen after every transform at priorit
 - A *bandage* is Daggerfall's bandage (useless items 2, index 2).  Used from the inventory, an action bar or the quick-heal key it restores =lf_combat_feel_bandage_heal()=: =supply.bandage-heal= percent of the maximum health plus a tenth of the Medical skill percent (at least 1), and trains Medical.  Not while at full health.
 - A *healing potion* (a potion whose recipe is =Heal-Health=) is drunk as always, under the same cooldown.
 - The *cooldown* (=supply.cooldown= seconds) starts after each and refuses the next ("You must wait 12 more seconds.").  Action bar slots of bandages and healing potions show it (the slot's cooldown and its greyed state, =lf_combat_feel_get_item_cooldown()=).
-- The *quick-heal* action (CapsLock) uses the first healing potion carried, else a bandage (=lf_combat_feel_quick_heal()=).
+- The *quick-heal* action (CapsLock) uses the first healing potion carried, else a bandage (=lf_combat_feel_quick_heal()=).  It offers the item to =item-used= first, as every use is (below): a mod that takes the use (Roleplay & Realism's bandage) uses it instead of the supply, and the cooldown still starts.
 
 ** Repair kits (=supply.repair-kits=)
 
 A *repair kit* is a flask of oil (useless items 2, index 3; =lf_combat_feel_create_supply()= names one "Repair kit").  Used from the inventory or an action bar it mends the most worn equipped piece (the lowest share of its maximum condition) by =lf_combat_feel_repair_amount()= (=supply.repair-amount= percent of its maximum, at least 1, never past it) and is used up (=lf_combat_feel_repair()=).  Nothing worn needs mending: refused, nothing used.
 
-The inventory window and the action bars ask the combat feel first (=lf_combat_feel_use_item()=; the action bars through =lf_player_actions_use_item()=): what it does not handle goes the classic way.
+One item path (M11 integration, U11.6): the inventory window, the action bars (=lf_player_actions_use_item()=) and the quick heal offer an item to the =item-used= hook first ([[file:../hooks/reference.org][hooks/reference.org]]); a mod that consumes it (the built-in [[file:../mods/roleplay-realism.org][Roleplay & Realism]]'s bandaging, U11.3) has used it and the supply does not heal on top.  Then the combat feel (=lf_combat_feel_use_item()=); what it does not handle goes the classic way.  So with both on, a bandage heals by Roleplay & Realism's Medical rule (from the inventory and the quick heal) and the supply's bandage applies only with the mod's bandaging off.
 
 * Saved state
 

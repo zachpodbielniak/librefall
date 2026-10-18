@@ -841,6 +841,74 @@ test_healing(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 }
 
+/* an item-used handler that takes the use (as Roleplay & Realism's
+ * bandage does) and counts it */
+static gboolean
+take_use(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	(*(gint *)user_data)++;
+	return TRUE;
+}
+
+/*
+ * test_one_item_path:
+ * M11 integration (U11.6): a bandage takes one path.  A mod's item-used
+ * handler that consumes the use wins over the healing supply in the
+ * player actions, the inventory window's order and the quick heal; the
+ * supply does not heal on top of it, and the quick heal still starts the
+ * shared cooldown.  Without the handler the supply heals as before.
+ */
+static void
+test_one_item_path(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfItem *bandages;
+	LfHookBus *hooks;
+	gint taken;
+	gint max_health;
+
+	(void)data;
+	taken = 0;
+	hooks = lf_session_get_hooks(f->session);
+	max_health = lf_entity_get_max_health(player(f));
+	bandages = carry(f, lf_combat_feel_create_supply(f->feel, LF_SUPPLY_KIND_BANDAGE, 3));
+	g_object_set(f->world.config, "supply-quick-heal", TRUE, "supply-cooldown", 20, NULL);
+	lf_hook_bus_connect_full(hooks, LF_HOOK_ITEM_USED, "test", take_use, &taken, NULL, 0);
+
+	/* the player actions: the mod's use, no supply heal, no cooldown */
+	lf_entity_set_health(player(f), 1);
+	g_assert_cmpstr(lf_player_actions_use_item(f->session, bandages, &error), ==, "mod");
+	g_assert_no_error(error);
+	g_assert_cmpint(taken, ==, 1);
+	g_assert_cmpint(lf_entity_get_health(player(f)), ==, 1);
+	g_assert_cmpfloat(lf_combat_feel_get_cooldown(f->feel, NULL), ==, 0.0);
+
+	/* the quick heal: the mod's use too, under the shared cooldown */
+	g_assert_cmpstr(lf_combat_feel_quick_heal(f->feel, &error), ==, "mod");
+	g_assert_no_error(error);
+	g_assert_cmpint(taken, ==, 2);
+	g_assert_cmpint(lf_entity_get_health(player(f)), ==, 1);
+	g_assert_cmpfloat(lf_combat_feel_get_cooldown(f->feel, NULL), ==, 20.0);
+	g_assert_null(lf_combat_feel_quick_heal(f->feel, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(taken, ==, 2);
+
+	/* without the mod the supply heals again */
+	lf_hook_bus_disconnect_owner(hooks, "test");
+	lf_combat_feel_reset(f->feel);
+	g_assert_cmpstr(lf_player_actions_use_item(f->session, bandages, &error), ==, "bandage");
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_entity_get_health(player(f)), >, 1);
+	g_assert_cmpint(lf_entity_get_health(player(f)), <=, max_health);
+	g_assert_cmpint(taken, ==, 2);
+}
+
 static void
 test_repair(
 	Fx            *f,
@@ -1266,6 +1334,7 @@ main(
 	ADD("/combat-feel/fletching", test_fletching);
 	ADD("/combat-feel/wallet", test_wallet);
 	ADD("/combat-feel/healing", test_healing);
+	ADD("/combat-feel/one-item-path", test_one_item_path);
 	ADD("/combat-feel/repair", test_repair);
 	ADD("/combat-feel/off-hand", test_off_hand);
 	ADD("/combat-feel/readied", test_readied);

@@ -1452,6 +1452,7 @@ lf_combat_feel_quick_heal(
 	LfCombatFeel  *self,
 	GError       **error
 ){
+	g_autoptr(LfItem) chosen = NULL;
 	LfItemCollection *items;
 	LfEntity *player;
 	LfItem *potion;
@@ -1491,7 +1492,17 @@ lf_combat_feel_quick_heal(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "You have nothing to heal with.");
 		return NULL;
 	}
-	return lf_combat_feel_use_item(self, potion != NULL ? potion : bandage, &handled, error);
+	/* M11 integration (U11.6): one item path.  A mod's use of the item
+	 * (item-used, consumed: Roleplay & Realism's bandage, U11.3) replaces
+	 * the supply's, as lf_player_actions_use_item() and the inventory
+	 * window ask it first; the quick heal still starts the shared cooldown */
+	chosen = (LfItem *)g_object_ref(potion != NULL ? potion : bandage);
+	if (lf_player_actions_emit_item_used(self->session, chosen)) {
+		start_cooldown(self);
+		lf_player_actions_notify_inventory(self->session, "use", chosen);
+		return "mod";
+	}
+	return lf_combat_feel_use_item(self, chosen, &handled, error);
 }
 
 LfItem *

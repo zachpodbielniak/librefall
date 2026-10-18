@@ -97,7 +97,7 @@ mods:
 | =roleplay-realism= | Roleplay & Realism (Hazelnut & Ralzar, MIT): bows by the length of the draw, weight that slows and tires, materials that matter less than skill, no climbing armed, bandages heal by Medical, beds to sleep in, new weapons and armour in loot (M11; [[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]) | each module (on), the new items' chance (12 %) |
 | =unleveled-loot= | Unleveled Loot (Ralzar, MIT): materials by Luck, the shop and the dungeon instead of your level (M11; [[file:../mods/unleveled-loot.org][mods/unleveled-loot.org]]) | unleveled gold, daedric and orcish drops (on), a material swap (none) |
 | =physical-combat= | armour soaks part of every blow instead of making you harder to hit (M11; [[file:../mods/physical-combat.org][mods/physical-combat.org]]) | the soak per point (0.5), the most (75 %), weapons against armour, strength in two hands (on) |
-| =dfo-balance= | Daggerfall Online's balance (Lattymoy, MIT): foes tougher in deadlier places, no kill from full health (M11; [[file:../mods/dfo-balance.org][mods/dfo-balance.org]]) | both rules (on) |
+| =dfo-balance= | Daggerfall Online's balance (Lattymoy, MIT): foes tougher in deadlier places and, with skills past 100, as tough as your mastery; no kill from full health (M11; [[file:../mods/dfo-balance.org][mods/dfo-balance.org]]) | the three rules (on) |
 | =meaner-monsters= | Meaner Monsters (Ralzar, MIT): many monsters harder, rats, bats and zombies weaker (M11; [[file:../entity/foes.org][entity/foes.org]]) | larger werewolf, wereboar and dragonling (on) |
 
 =librefall --list-mods= marks them =[built-in]= (=[built-in, off]= while off).  Your own copy of one in =~/.local/share/librefall/mods/= replaces it.

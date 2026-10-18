@@ -27,3 +27,8 @@ settings:
     default: true
     label: "No kill from full health"
     description: "A foe's blow that would kill you from full health leaves you at 1."
+  - name: mastery-threat
+    type: bool
+    default: true
+    label: "Mastery sets a floor"
+    description: "With skills past 100 (progression.softcap) foes stand at least as tough as your best skill's mastery, wherever you are."

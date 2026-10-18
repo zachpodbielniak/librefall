@@ -1663,6 +1663,159 @@ test_v2_player_skills(
 	g_assert_cmpint(lf_player_get_skill_gains(player), ==, 1);
 }
 
+/* (transfer full) @value with the layout version taken off every item
+ * state (an a{sv} with "template" and "group-index"), as v0.4 wrote them */
+static GVariant *
+unstamp_items(GVariant *value)
+{
+	GVariantBuilder builder;
+	GVariantIter iter;
+	GVariant *child;
+	gboolean item;
+
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		g_autoptr(GVariant) inner = NULL;
+		g_autoptr(GVariant) bare = NULL;
+
+		inner = g_variant_get_variant(value);
+		bare = unstamp_items(inner);
+		return g_variant_ref_sink(g_variant_new_variant(bare));
+	}
+	if (!g_variant_is_container(value))
+		return g_variant_ref(value);
+	item = FALSE;
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT)) {
+		g_autoptr(GVariant) template = NULL;
+		g_autoptr(GVariant) group_index = NULL;
+
+		template = g_variant_lookup_value(value, "template", NULL);
+		group_index = g_variant_lookup_value(value, "group-index", NULL);
+		item = template != NULL && group_index != NULL;
+	}
+	g_variant_builder_init(&builder, g_variant_get_type(value));
+	g_variant_iter_init(&iter, value);
+	while ((child = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = child;
+		g_autoptr(GVariant) bare = NULL;
+
+		if (item) {
+			const gchar *key;
+
+			g_variant_get_child(owned, 0, "&s", &key);
+			if (g_strcmp0(key, "version") == 0)
+				continue;
+		}
+		bare = unstamp_items(owned);
+		g_variant_builder_add_value(&builder, bare);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+/*
+ * test_steeds_cargo:
+ * M11 integration (U11.6): the steeds section (M10 U10.3) holds the
+ * cargo of the wagons not hitched, as item states, so it takes the item
+ * step 1 -> 2 too (steeds 2).  A save of v0.4 is made here from a current
+ * one: the header's steeds version back to 1 and the cargo's item states
+ * without their layout version, as v0.4 wrote them.  It loads through the
+ * step with the cargo whole; the next save writes the layout again.
+ */
+static void
+test_steeds_cargo(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSteed) first = NULL;
+	g_autoptr(LfSteed) second = NULL;
+	g_autoptr(LfItem) sword = NULL;
+	g_autofree gchar *path = NULL;
+	LfSteeds *steeds;
+	LfItemCollection *cargo;
+	LfItem *found;
+	guint64 uid;
+	guint wagon;
+
+	(void)data;
+	g_object_set(f->world.config, "steeds-enabled", TRUE, NULL);
+	start_game(f);
+	steeds = lf_steeds_get_for_session(f->session);
+	g_assert_nonnull(steeds);
+	first = lf_steed_new_wagon(LF_WAGON_SIZE_MEDIUM);
+	g_assert_cmpuint(lf_steeds_add(steeds, first, &error), >, 0);
+	g_assert_no_error(error);
+	second = lf_steed_new_wagon(LF_WAGON_SIZE_SMALL);
+	wagon = lf_steeds_add(steeds, second, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(wagon, >, 0);
+	cargo = lf_steeds_get_cargo(steeds, wagon);
+	g_assert_nonnull(cargo);
+	sword = lf_item_new(lf_session_get_item_templates(f->session), LF_ITEM_GROUP_WEAPONS, 3, NULL);
+	g_assert_nonnull(sword);
+	uid = lf_item_get_uid(sword);
+	lf_item_collection_add(cargo, sword);
+	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "caravan");
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 2);
+
+	/* back to v0.4's layout: steeds 1, the cargo's item states unversioned */
+	{
+		g_autoptr(GVariant) header = NULL;
+		g_autoptr(GVariant) versions = NULL;
+		g_autoptr(GVariant) changed = NULL;
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) section = NULL;
+		g_autoptr(GVariant) unstamped = NULL;
+		g_autoptr(GVariant) old_sections = NULL;
+		g_autofree gchar *printed = NULL;
+		GVariantBuilder builder;
+		GVariantIter iter;
+		const gchar *name;
+		guint32 version;
+
+		header = read_section(path, "header");
+		versions = g_variant_lookup_value(header, "section-versions", G_VARIANT_TYPE("a{su}"));
+		g_assert_nonnull(versions);
+		g_variant_builder_init(&builder, G_VARIANT_TYPE("a{su}"));
+		g_variant_iter_init(&iter, versions);
+		while (g_variant_iter_next(&iter, "{&su}", &name, &version))
+			g_variant_builder_add(&builder, "{su}", name,
+			                      g_strcmp0(name, LF_STEEDS_SAVE_SECTION) == 0 ? (guint32)1 : version);
+		changed = dict_with(header, "section-versions", g_variant_builder_end(&builder));
+		rewrite_file(path, LF_SAVE_FORMAT_VERSION, "header", changed);
+
+		sections = read_section(path, "sections");
+		section = g_variant_lookup_value(sections, LF_STEEDS_SAVE_SECTION, NULL);
+		g_assert_nonnull(section);
+		printed = g_variant_print(section, FALSE);
+		g_assert_nonnull(strstr(printed, "'version': <uint32 2>"));
+		unstamped = unstamp_items(section);
+		g_clear_pointer(&printed, g_free);
+		printed = g_variant_print(unstamped, FALSE);
+		g_assert_null(strstr(printed, "'version'"));
+		old_sections = dict_with(sections, LF_STEEDS_SAVE_SECTION, unstamped);
+		rewrite_file(path, LF_SAVE_FORMAT_VERSION, "sections", old_sections);
+	}
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 1);
+
+	/* the load runs the step: the cargo is whole, untiered */
+	g_assert_true(lf_save_game_load(f->save, "caravan", &error));
+	g_assert_no_error(error);
+	steeds = lf_steeds_get_for_session(f->session);
+	cargo = lf_steeds_get_cargo(steeds, wagon);
+	g_assert_nonnull(cargo);
+	found = lf_item_collection_find(cargo, uid);
+	g_assert_nonnull(found);
+	g_assert_cmpint(lf_item_get_group(found), ==, LF_ITEM_GROUP_WEAPONS);
+	g_assert_cmpint(lf_item_get_tier(found), ==, LF_ITEM_TIER_NONE);
+
+	/* and the next save writes steeds 2 with versioned item states */
+	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 2);
+}
+
 gint
 main(
 	gint    argc,
@@ -1687,6 +1840,7 @@ main(
 	ADD("/save-migration/describe", test_describe);
 	ADD("/save-migration/script-sections", test_script_sections);
 	ADD("/save-migration/v1/item-states", test_v1_item_states);
+	ADD("/save-migration/steeds-cargo", test_steeds_cargo);
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
 
 #undef ADD

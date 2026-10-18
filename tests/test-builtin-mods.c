@@ -947,6 +947,40 @@ test_dfo_balance(void)
 		g_assert_cmpfloat(dealt.seen, ==, floor(100.0 * (1.0 + 0.25 * veteran) + 0.5));
 		lf_hook_bus_disconnect_owner(f.world.hooks, "test");
 	}
+	/* --- M11 integration (U11.6): the Master Skills floor.  With the
+	 * softcap (U11.4) the player's best skill past 100 sets a floor under
+	 * the place's veteran: a skill at 200 is a whole veteran --- */
+	{
+		Spawned before = { 0, 0 };
+
+		lf_hook_bus_connect_full(f.world.hooks, LF_HOOK_ENTITY_SPAWNED, "test", spawned_health, &before, NULL, -5000);
+		/* softcap off: a skill cannot pass 100, the place decides */
+		lf_entity_set_skill(player, LF_SKILL_LONG_BLADE, 100);
+		mage = rules_spawn(&f, 128);
+		g_assert_cmpint(lf_entity_get_max_health(LF_ENTITY(mage)), ==,
+		                (gint)floor(before.max_health * (1.0 + veteran) + 0.5));
+		g_object_set(f.world.config, "progression-softcap", TRUE, NULL);
+		g_assert_true(lf_player_get_softcap(LF_PLAYER(player)));
+		/* at 150 half a veteran, more than the ruined castle's 2/14 */
+		lf_entity_set_skill(player, LF_SKILL_LONG_BLADE, 150);
+		mage = rules_spawn(&f, 128);
+		g_assert_cmpint(lf_entity_get_max_health(LF_ENTITY(mage)), ==,
+		                (gint)floor(before.max_health * 1.5 + 0.5));
+		/* at the hard cap a whole one; a rat still stays a rat */
+		lf_entity_set_skill(player, LF_SKILL_LONG_BLADE, 200);
+		mage = rules_spawn(&f, 128);
+		g_assert_cmpint(lf_entity_get_max_health(LF_ENTITY(mage)), ==, before.max_health * 2);
+		rat = rules_spawn(&f, 0);
+		g_assert_cmpint(lf_entity_get_max_health(LF_ENTITY(rat)), ==, before.max_health);
+		/* the setting off: the place alone again */
+		g_assert_true(lf_mod_settings_set_text(lf_mod_host_get_settings(f.host), "dfo-balance", "mastery-threat",
+		                                       "false", &error));
+		g_assert_no_error(error);
+		mage = rules_spawn(&f, 128);
+		g_assert_cmpint(lf_entity_get_max_health(LF_ENTITY(mage)), ==,
+		                (gint)floor(before.max_health * (1.0 + veteran) + 0.5));
+		lf_hook_bus_disconnect_owner(f.world.hooks, "test");
+	}
 	rules_teardown(&f);
 }
 

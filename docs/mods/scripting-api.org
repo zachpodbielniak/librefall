@@ -1051,7 +1051,7 @@ Combat feel: the respawn, arrows, hits and hands, the wallet, the healing supply
 | =readied()= | none | =true= while a ready spell's hands are held up | |
 | =wallet_capacity()= | none | the purse's gold, -1 without the wallet | |
 | =wallet_room()= | none | the gold the purse still takes, -1 without | |
-| =quick_heal()= | none | ="drink"= or ="bandage"=, =nil= when refused | =supply.quick-heal= |
+| =quick_heal()= | none | ="drink"=, ="bandage"= or ="mod"= (an =item-used= handler took the use), =nil= when refused | =supply.quick-heal= |
 | =cooldown()= | none | seconds before the next bandage or potion | |
 | =repair()= | none | condition a carried repair kit restored, 0 when refused | =supply.repair-kits= |
 | =give_supply(kind, count)= | ="bandage"= or ="repair-kit"=, a number | =true= when the stack reached the inventory | raises for another kind |

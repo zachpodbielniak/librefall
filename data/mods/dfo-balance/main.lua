@@ -44,9 +44,34 @@ function foe_share(id)
 	return clamp01((lf.rules.mobile_level(lf.entity.mobile_id(id)) - 4) / 8)
 end
 
+-- M11 integration (U11.6): the Master Skills floor beside the place's
+-- veteran (re-derived).  With progression.softcap (U11.4) a career
+-- skill climbs past 100; the player's best permanent skill past 100
+-- sets a floor under the place: a skill at 150 is half a veteran
+-- anywhere, at the hard cap (200) a whole one.  Below 100, or with the
+-- softcap off, the floor is 0 and the place alone decides.
+SKILLS = { "medical", "etiquette", "streetwise", "jumping", "orcish", "harpy", "giantish",
+	"dragonish", "nymph", "daedric", "spriggan", "centaurian", "impish", "lockpicking",
+	"mercantile", "pickpocket", "stealth", "swimming", "climbing", "backstabbing", "dodging",
+	"running", "destruction", "restoration", "illusion", "alteration", "thaumaturgy",
+	"mysticism", "short-blade", "long-blade", "hand-to-hand", "axe", "blunt-weapon", "archery",
+	"critical-strike" }
+
+function mastery_floor()
+	if not lf.mod.setting("mastery-threat") or not lf.progression.softcap() then return 0 end
+	local best = 0
+	for _, skill in ipairs(SKILLS) do
+		best = math.max(best, lf.progression.base_skill(skill))
+	end
+	return clamp01((best - 100) / 100)
+end
+
 function veteran(id)
-	if not lf.mod.setting("place-threat") then return 0 end
-	return clamp01((place_tier() - 4) / 14) * foe_share(id)
+	local place = 0
+	if lf.mod.setting("place-threat") then
+		place = clamp01((place_tier() - 4) / 14)
+	end
+	return math.max(place, mastery_floor()) * foe_share(id)
 end
 
 -- a fresh foe takes the place's health (saved with it; a restored one
