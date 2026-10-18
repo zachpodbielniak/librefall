@@ -243,9 +243,12 @@ stamp_items(GVariant *value)
 
 	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
 		g_autoptr(GVariant) inner = NULL;
+		g_autoptr(GVariant) stamped = NULL;
 
+		/* stamp_items() returns a full reference: the box takes its own */
 		inner = g_variant_get_variant(value);
-		return g_variant_ref_sink(g_variant_new_variant(stamp_items(inner)));
+		stamped = stamp_items(inner);
+		return g_variant_ref_sink(g_variant_new_variant(stamped));
 	}
 	if (!g_variant_is_container(value))
 		return g_variant_ref(value);
