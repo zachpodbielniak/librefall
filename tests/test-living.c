@@ -1397,7 +1397,9 @@ test_town_damage(
 		g_assert_false(lf_hook_bus_emit(f->world.hooks, third));
 	}
 	g_free(keys);
-	g_assert_cmpuint(lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n) == NULL ? 0u : n, ==, wrecked - 1);
+	keys = lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n);
+	g_assert_cmpuint(keys == NULL ? 0u : n, ==, wrecked - 1);
+	g_clear_pointer(&keys, g_free);
 
 	/* --- repairs need gold: none, then as much as there is --- */
 	if (wrecked - 1 > 0) {

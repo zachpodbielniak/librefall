@@ -240,7 +240,7 @@ test_table(void)
 		g_assert_nonnull(strstr(text, "[<int64 4>, <int64 12>]"));
 		bad = g_strdup(text);
 		memcpy(strstr(bad, "[<int64 4>, <int64 12>]"), "[<int64 9>, <int64 02>]", 23);
-		parsed = g_variant_ref_sink(g_variant_parse(NULL, bad, NULL, NULL, &error));
+		parsed = g_variant_parse(NULL, bad, NULL, NULL, &error);
 		g_assert_no_error(error);
 		g_assert_null(lf_ship_table_new_from_data(parsed, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -1691,8 +1691,12 @@ test_session_save(
 	g_assert_false(lf_sea_restore_state(t->sea, broken, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
-	g_assert_cmpuint(lf_sea_get_ships(t->sea)->len, ==, ships->len);
-	g_ptr_array_unref(lf_sea_get_ships(t->sea));
+	{
+		g_autoptr(GPtrArray) now = NULL;
+
+		now = lf_sea_get_ships(t->sea);
+		g_assert_cmpuint(now->len, ==, ships->len);
+	}
 
 	/* --- the voyage: saved at the helm, back at the helm --- */
 	{

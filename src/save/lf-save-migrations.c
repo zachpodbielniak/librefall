@@ -549,8 +549,14 @@ living_1_to_2(
 	}
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_TUPLE);
 	n = g_variant_n_children(state);
-	for (i = 0; i < n; i++)
-		g_variant_builder_add_value(&builder, g_variant_get_child_value(state, i));
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = NULL;
+
+		/* g_variant_get_child_value() is a full reference the builder
+		 * does not take over (it sinks floating ones only) */
+		child = g_variant_get_child_value(state, i);
+		g_variant_builder_add_value(&builder, child);
+	}
 	g_variant_builder_add_value(&builder, g_variant_new_array(G_VARIANT_TYPE("(saiut)"), NULL, 0));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
