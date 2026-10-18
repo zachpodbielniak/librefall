@@ -425,6 +425,20 @@ morrowind:
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
 
+survival:
+  # Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules)
+  enabled: false
+  # How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) [0.1 .. 10]
+  rate: 1
+  # Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue)
+  damage: true
+  # Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13)
+  auto-consume: true
+  # Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled)
+  rest-warning: false
+  # Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13)
+  hud: true
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -447,6 +461,8 @@ input:
   attack: ["MouseLeft"]
   auto-run: ["MouseMiddle"]
   automap: ["M"]
+  camp: ["RightShift"]
+  campfire: ["RightControl"]
   cast-spell: ["Backspace"]
   center-view: ["Home"]
   character-sheet: ["F7"]
@@ -492,6 +508,7 @@ input:
   spellmaker: ["F8"]
   strafe-left: ["A"]
   strafe-right: ["D"]
+  survival-use: ["RightAlt"]
   switch-hand: ["H"]
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]

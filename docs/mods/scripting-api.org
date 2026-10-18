@@ -821,6 +821,30 @@ The session's one map (=LfMapModel=); the functions above the line work headless
 | =held()=, =hold(flag)= | boolean | the held map |
 | =held_zoom(factor)= | number | the held map's zoom after =factor= |
 
+** lf.survival (=src/scripting/lf-script-api-survival.c=, M13 U13.7; [[file:../survival/survival.org][survival/survival.org]])
+
+The session's survival (=LfSurvival=).  Needs are =hunger=, =thirst=, =sleep=, =wetness=, =temperature=; provisions are the ids of =data/tables/survival.yaml= (=rations=, =water=, =waterskin=, =bedroll=, =tent=, =firewood=, =tinder=, ...); rest kinds =none=, =bed=, =camp=, =fire=, =rough=.  A refusal (survival off, nothing to eat, not in the wilderness, gold) raises with the player's message; an unknown need, provision or menu raises.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled([on])= | boolean | =survival.enabled=, switched when given |
+| =get(need)=, =set(need, value)= | number; the stage nick after | a need's value (the temperature: the last felt one); =set= tells the stage change like the game |
+| =stage(need)=, =level(need)= | string; integer | the stage nick (="hungry"=, ="chilly"=), its number (the temperature -3 .. 3) |
+| =status()= | string | ="hunger sated 12, thirst ..., temperature comfortable 4"= |
+| =temperature()=, =natural()=, =warmth()= | number | the felt and the natural temperature where the player stands, the warmth of what is worn |
+| =advance(minutes[, rest])= | string | runs the needs here for =minutes= (as =rest= sleeps), the status after |
+| =penalty(attribute)= | integer | what survival takes from an attribute now (="strength"=) |
+| =count(id)=, =add(id[, n])= | integer | the pack's count; =add= (negative takes) the new count |
+| =provisions()= | string | ="rations:3,hard-bread:0,..."= |
+| =starting_pack()= | boolean | the table's starting pack added |
+| =eat(id)=, =drink()=, =use()= | boolean | a portion from the pack; water here or a waterskin; the survival key |
+| =eat_bag_food(material)= | boolean | a professions bag food's worth (U13.1's meals); =false= for a material that is no food |
+| =water()= | boolean | at a water source (in water, by a well or fountain) |
+| =camp([hours])=, =rest_kind()= | boolean; string | make camp (8 hours by default); how the running rest sleeps |
+| =campfire()=, =add_fire(x, y, z[, hours])= | boolean; integer | light one a pace ahead; one at a point (its index) |
+| =fires()=, =fire(i)=, =heat(x, y, z)= | integer; ="x y z hours"= or =nil=; number | the burning campfires, one of them, the fires' warmth at a point |
+| =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)= | string; ="Name (price);..."= or =nil=; boolean | the tavern menu here or of a place, its rows, buying one ([[file:../survival/taverns.org][survival/taverns.org]]) |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

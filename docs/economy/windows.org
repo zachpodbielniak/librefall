@@ -49,7 +49,7 @@ Without the art (no classic skin, no INVE00I0.IMG) the same frames draw a plain 
 
 * Tavern (TavernWindow)
 
-=lf_ui_tavern_window_open(ui, npc)=: TVRN00I0.IMG (130x44, 50 down: Room, Talk, Food and drink, Exit).  Room asks the days (=TavernWindowPrompt=, "1" typed), then the price, then rents; food opens the menu (=TavernWindowMenu=) of the eleven dishes with their prices.
+=lf_ui_tavern_window_open(ui, npc)=: TVRN00I0.IMG (130x44, 50 down: Room, Talk, Food and drink, Exit).  Room asks the days (=TavernWindowPrompt=, "1" typed), then the price, then rents; food opens the menu (=TavernWindowMenu=) of the eleven dishes with their prices.  With =survival.enabled= (M13) the menu is the region's of =data/tables/tavern-menus.yaml= instead: dishes eaten at the table and provisions for the survival pack (=lf_survival_buy()=, [[file:../survival/taverns.org][survival/taverns.org]]).
 
 * Shop quality
 

@@ -1731,6 +1731,8 @@ create_m7(LfSession *self)
 	lf_bulletin_boards_attach(self);
 	lf_animal_sounds_attach(self);
 	lf_book_catalog_attach_naming(self);
+	/* U13.7: survival (survival.*, save section "survival") */
+	lf_survival_attach(self);
 }
 
 /*

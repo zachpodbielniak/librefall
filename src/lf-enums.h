@@ -186,6 +186,9 @@ G_BEGIN_DECLS
  *   U8.7, docs/mods/settings.org)
  * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
  *   back to the player (broadcast; U8.7, docs/mods/agent.org)
+ * @LF_HOOK_SURVIVAL_THRESHOLD: a survival need (hunger, thirst, sleep,
+ *   wetness, the felt temperature) entered another stage (broadcast; M13
+ *   U13.7, docs/survival/survival.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -339,6 +342,9 @@ typedef enum {
 	LF_HOOK_FORMULA_FALL_DAMAGE,
 	LF_HOOK_MOD_SETTING_CHANGED,
 	LF_HOOK_AUTOPLAY_CHANGED,
+
+	/* M13 (U13.7): survival */
+	LF_HOOK_SURVIVAL_THRESHOLD,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1640,6 +1646,8 @@ GType lf_camera_recoil_get_type(void) G_GNUC_CONST;
  * @LF_DAMAGE_SOURCE_SPELL: a spell effect (M5)
  * @LF_DAMAGE_SOURCE_POISON: poison or disease
  * @LF_DAMAGE_SOURCE_SCRIPT: a script or console command
+ * @LF_DAMAGE_SOURCE_EXPOSURE: hunger, thirst, cold or heat (survival;
+ *   M13 U13.7)
  *
  * Where damage comes from (field "source" of %LF_HOOK_DAMAGE).
  */
@@ -1651,7 +1659,8 @@ typedef enum {
 	LF_DAMAGE_SOURCE_ACTION,
 	LF_DAMAGE_SOURCE_SPELL,
 	LF_DAMAGE_SOURCE_POISON,
-	LF_DAMAGE_SOURCE_SCRIPT
+	LF_DAMAGE_SOURCE_SCRIPT,
+	LF_DAMAGE_SOURCE_EXPOSURE
 } LfDamageSource;
 
 GType lf_damage_source_get_type(void) G_GNUC_CONST;

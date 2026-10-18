@@ -1564,7 +1564,9 @@ lf_ui_windows_install(
 		LF_UI_GALLERY_WINDOW_NAME, LF_UI_FEATURES_WINDOW_NAME, LF_UI_TUTORIAL_POPUP_NAME,
 		LF_UI_CONSOLE_NAME,
 		/* M10 (U10.1) */
-		LF_UI_MAP_WINDOW_NAME, LF_UI_HELD_MAP_NAME
+		LF_UI_MAP_WINDOW_NAME, LF_UI_HELD_MAP_NAME,
+		/* M13 (U13.7) */
+		LF_UI_SURVIVAL_HUD_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1638,7 +1640,9 @@ lf_ui_windows_install(
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
 	    !lf_ui_explore_install(ui, session, &local) ||
 	    /* M10 (U10.1): the one map window and the held map */
-	    !lf_ui_map_window_install(ui, session, &local)) {
+	    !lf_ui_map_window_install(ui, session, &local) ||
+	    /* M13 (U13.7): the survival indicators */
+	    !lf_ui_survival_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 

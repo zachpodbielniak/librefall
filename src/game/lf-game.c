@@ -930,6 +930,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_m8(self->game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
 		lf_game_draw_world_look(self->game, eye);
+		/* M13 (U13.7): the campfires */
+		lf_game_draw_world_survival(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1564,6 +1566,8 @@ lf_game_window_pre_update_body(
 	lf_game_input_m8(game, ui_consumed);
 	/* M8 (U8.8): the map pin and sense pulse keys */
 	lf_game_input_look(game, ui_consumed);
+	/* M13 (U13.7): eat or drink, make camp, light a campfire */
+	lf_game_input_survival(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

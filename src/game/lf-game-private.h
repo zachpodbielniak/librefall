@@ -426,6 +426,24 @@ lf_game_input_look(
 	gboolean  ui_consumed
 );
 
+/*
+ * lf_game_draw_world_survival:
+ * Inside the world state's 3D pass: the campfires of the active space
+ * (U13.7).  (lf-game-survival.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_survival(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the survival-use, camp and campfire keys (U13.7; lf-game-survival.c) */
+G_GNUC_INTERNAL void
+lf_game_input_survival(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_GNUC_INTERNAL void
 lf_game_draw_ui_look(
 	LfGame *game,

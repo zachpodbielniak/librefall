@@ -24,6 +24,7 @@ M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player 
 | =target-frame= | Target | =HudTargetFrame= | the layout: top, 30 down |
 | =pickup-feed= | Pickups | =HudPickupFeed= | the layout: bottom right, 4 in, 34 up |
 | =mode-wheel= | Mode wheel | =HudModeWheel= | the layout: centre |
+| =survival= | Survival | =HudSurvival= | the layout: bottom left, 4 in, 60 up (M13; [[file:../survival/survival.org][survival/survival.org]]) |
 
 Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (placed by the layout).
 

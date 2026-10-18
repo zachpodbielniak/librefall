@@ -1,0 +1,38 @@
+#+title: Tavern menus
+#+description: The regional tavern menus of survival (data/tables/tavern-menus.yaml): dishes eaten at the table, provisions for the pack, the menu a tavern serves by region and climate, buying through the tavern window and lf.survival.buy
+#+authors: Zach Podbielniak
+#+categories: librefall survival m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =survival.enabled= the tavern window's "Food and drink" (the innkeeper, [[file:../economy/windows.org][economy/windows.org]]) lists the region's menu instead of Daggerfall's eleven dishes.  Every name and price is ours; the idea (taverns that serve by region, food that feeds) is re-derived from the documented behaviour of Climates & Calories.  Without survival the classic menu and =lf_economy_buy_food()= stay as they are.
+
+* The table
+
+=data/tables/tavern-menus.yaml= (embedded like every table, [[file:../rules/tables.org][rules/tables.org]]):
+
+| Node | Meaning |
+|------+---------|
+| =dishes= | =id: {name, kind, hunger, thirst, warmth}=: =kind= is =meal= or =drink=; =hunger= minutes of hunger the dish answers, =thirst= the thirst it answers, =warmth= degrees of warmth for the next three hours (a hot broth, mulled wine) |
+| =menus= | a list of ={id, name, regions, climates, items}=; =regions= are MAPNAMES region indices (0 .. 61), =climates= CLIMATE.PAK values (223 .. 232); =items= rows =[item, price]= naming a dish or a provision of [[file:survival.org][survival.yaml]]; one menu must be =default= |
+
+The table is checked whole before use (=lf_survival_new_from_tables()=): an unknown dish or provision, a negative price, a region out of range, a dish that answers nothing, a missing =default= refuse it with =LF_ERROR_INVALID_DATA= naming the record.
+
+* Which menu
+
+=lf_survival_get_menu_id(region, climate)=: the first menu listing the region, else the first listing the climate, else =default=.  The tavern window asks =lf_survival_get_local_menu_id()=: the player's map pixel's region and climate.
+
+| Menu | Regions (our grouping) | Character |
+|------+------------------------+-----------|
+| =high-rock-north= | the mountains and the north of High Rock and Wrothgar | broths, stews, dark ale, mulled wine; firewood, tinder |
+| =high-rock-heartland= | the bay's heartland and its isles | fish pie, fowl, pottage, ale, cider; waterskins |
+| =hammerfell-coast= | the Hammerfell bay and sea coasts | fish pie, spiced lamb, mint tea |
+| =hammerfell-sands= | the Alik'r and the southern deserts (and any desert climate) | lamb, date bread, mint tea, water at a price; tents |
+| =default= | everywhere else | stew, fowl, ale, rations, waterskins, bedrolls |
+
+* Buying
+
+=lf_survival_buy(menu, row, buyer)=: the price from the buyer's gold (the player's), then a dish is eaten at the table (=lf_survival_eat_food()=) and a provision goes into the pack (a waterskin comes full).  Refused (=LF_ERROR_NOT_ALLOWED=): not enough gold, a meal while hunger is under a quarter of its worth ("You are not hungry."), a cold drink without thirst, survival off; an unknown menu or row is =LF_ERROR_NOT_FOUND=.  Scripts: =lf.survival.menu([region, climate])=, =lf.survival.menu_rows(menu)=, =lf.survival.buy(menu, row)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).

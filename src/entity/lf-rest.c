@@ -321,6 +321,11 @@ lf_rest_start(
 	    !lf_crime_system_check_rest(lf_session_get_crime(session), session, mode, error))
 		return FALSE;
 
+	/* --- M13 (U13.7): with survival.rest-warning a poisoned or diseased
+	 * player is warned once; the next try within the hour rests --- */
+	if (!lf_survival_check_rest(session, mode, error))
+		return FALSE;
+
 	/* --- M6 integration: inside a town's building (DFU CanRest) the
 	 * player rests only in a rented room, in the house the player owns,
 	 * or in a guild hall whose members may rest (taverns excluded: their

@@ -53,3 +53,4 @@
 - [[file:media/00_index.org][media/]]: VID and FLC cinematics, the intro sequence, the in-game cinematics queue (M7)
 - [[file:testing/00_index.org][testing/]]: test layers (=make tests=, =test-arena2=, =test-play=, =test-window=, =test-certify=, the perf scenes), the certification scripts (M7) and the manual play-through checklist (M2 to M7)
 - [[file:features/00_index.org][features/]]: optional gameplay features
+- [[file:survival/00_index.org][survival/]]: survival (M13): hunger, thirst, sleep, wetness, the felt temperature, camping, campfires, the survival pack, regional tavern menus, the rest warning

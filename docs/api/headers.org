@@ -540,6 +540,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =explore/lf-way-out.h= | [[file:../explore/way-out.org][explore/way-out.org]] |
 | =explore/lf-dungeon-sense.h= | [[file:../explore/dungeon-sense.org][explore/dungeon-sense.org]] |
 | =ui/windows/explore/lf-ui-explore.h= | [[file:../explore/00_index.org][explore/00_index.org]] |
+| =survival/lf-survival.h= | [[file:../survival/survival.org][survival/survival.org]] |
+| =ui/windows/survival/lf-ui-survival.h= | [[file:../survival/survival.org][survival/survival.org]] |
 | =interact/lf-bulletin-board.h= | [[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]] |
 | =audio/lf-animal-sounds.h= | [[file:../audio/animals.org][audio/animals.org]] |
 
