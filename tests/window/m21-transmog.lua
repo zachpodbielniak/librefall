@@ -10,8 +10,9 @@
 -- in Privateer's Hold, god mode, the clock still, transmog.anywhere on
 -- (the Hold has no tailor).  One PNG per step:
 --   01-collections        the Weapons page, Collected: the katana, the
---                         longsword and the saber, the first one picked
---                         and previewed on the doll
+--                         longsword and the saber (and the starting
+--                         weapon), the first one picked and previewed on
+--                         the doll
 --   02-collections-all    the same page, All: the weapons not collected
 --                         yet as [ ] rows, the counters
 --   03-transmog           the transmog window: the worn katana and helm,
@@ -84,7 +85,8 @@ local steps = {
 		lf.log("collections", count, slot, lf.transmog.line("collections", "row", 0))
 		lf.test.assert(string.find(count, "Collected", 1, true), "the counter")
 		lf.test.assert(string.find(lf.transmog.line("collections", "row", 0), "[x]", 1, true), "a collected row")
-		lf.test.assert(lf.transmog.line("collections", "row", 3) == nil, "three weapons collected")
+		lf.test.assert(lf.transmog.line("collections", "row", 2) ~= nil, "the weapons given are listed")
+		lf.test.assert(lf.transmog.line("collections", "row", 9) == nil, "a short page")
 	end },
 
 	{ name = "02-collections-all", wait = 10, act = function()
@@ -137,6 +139,7 @@ local steps = {
 	end },
 
 	{ name = "06-hidden-helm", wait = 10, act = function()
+		lf.test.give_gold(20000)
 		lf.test.assert(lf.transmog.apply(helm_uid, "hidden.head"), "the helm is hidden")
 		lf.test.assert_eq(lf.transmog.look(helm_uid), "hidden.head", "the helm's look")
 		lf.ui.close("inventory")

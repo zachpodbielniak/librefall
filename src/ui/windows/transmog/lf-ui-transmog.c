@@ -33,7 +33,7 @@
 #define LOOK_ROWS_TOP         (32.0f)
 #define LOOK_ROW_H            (11.0f)
 #define DOLL_X                (205.0f)
-#define DOLL_Y                (8.0f)
+#define DOLL_Y                (3.0f)
 
 /* the click ids */
 enum {
@@ -568,7 +568,7 @@ collections_build(
 		child = text_at(w, panel, LF_UI_COLLECTIONS_WINDOW_NAME "Info", 8.0f, 182.0f, 190.0f, &local);
 		if (child != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.8f, 0.85f, 1.0f, 1.0f);
-		button_at(w, panel, LF_UI_COLLECTIONS_WINDOW_NAME "Close", LF_N("Close"), 260.0f, 188.0f, 52.0f, 10.0f,
+		button_at(w, panel, LF_UI_COLLECTIONS_WINDOW_NAME "Close", LF_N("Close"), 260.0f, 190.0f, 52.0f, 9.0f,
 		          collections_action, ID_CLOSE, &local);
 		child = lf_ui_win_make(w, "Frame", LF_UI_COLLECTIONS_WINDOW_NAME "PaperDoll", panel, &local);
 		if (child != NULL) {
