@@ -117,7 +117,7 @@ The rest of what a player does ([[file:agent.org][agent.org]] has the overview):
 | =face_entity(id)= | an entity's load id | =true= | looks at its chest |
 | =attack_at(id [, direction])= | load id, =LfSwingDirection= nick (default =down=) | boolean: a swing started | faces it, readies the weapon, swings |
 | =cast(spell [, target_id])= | a spell name or ="#N"= (zero-based spellbook index), an entity | =true= | =lf_player_actions_cast_spell()=, aimed at the target (spells leave along the look); refusals raise with the game's reason |
-| =use_item(what)= | uid (="123"=, ="#123"=) or name | =true= | =lf_player_actions_use_item()= |
+| =use_item(what)= | uid (="123"=, ="#123"=) or name | =true= | =lf_player_actions_use_item()= (M11: =item-used= first; a mod may take the use over) |
 | =equip(what)=, =unequip(what)= | uid or name | boolean | the equipment table; =inventory-changed= follows |
 | =loot([container_id])= | load id | stacks taken | without an id the nearest body or treasure pile within 2.5 m (never dropped items or shop and house containers); nothing there raises |
 | =talk(npc_id)= | an NPC's load id | =true= | faces them and opens the conversation (=lf_talk_manager_begin()=) |
@@ -977,6 +977,35 @@ Elite and champion foes.  Foes are named by load id (as =lf.entity=); an id that
 | =count([rank])= | none (elites and champions) or a rank | living special foes of the active space | |
 | =loot_cap()= | none | =foes.plain-loot-cap= as a tier nick (="none"=: no cap) | |
 | =make_name(rank, affixes, humanoid, seed)= | rank, powers, truthy for a person, a number | the naming rule's "Given the Epithet" (="" for =plain=) | =lf_foe_make_name()=; the same arguments, the same name |
+
+** lf.rules (=src/scripting/lf-script-api-rules.c=, M11 U11.3; [[file:builtin-mods.org][builtin-mods.org]])
+
+What the built-in rule mods ([[file:roleplay-realism.org][roleplay-realism]], [[file:unleveled-loot.org][unleveled-loot]], [[file:physical-combat.org][physical-combat]], [[file:dfo-balance.org][dfo-balance]]) ask the engine that no other area answers.  Every function but =range=, =seed= and the event ones needs the session (=LF_ERROR_UNSUPPORTED= without one, or without a player where it reads the player).  "what" is a custom template's id (="ring-shirt"=, [[file:../items/custom-items.org][items/custom-items.org]]) or a template index; "material" a weapon material index (0 Iron .. 9 Daedric) or the encoded armour material (0 leather, 256 chain, 512 + metal plate), a custom piece's own cover by default.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =range(min, max)= | integers | an integer in [min, max) | the session's seeded random (the module's own without a session); an empty range gives =min= (Unity's =Random.Range=) |
+| =seed(n)= | integer | =true= | reseeds the module's own random (sessionless runs) |
+| =place()= | none | =none=, =exterior=, =dungeon=, =interior= or =shop= (an interior whose building trades) | |
+| =dungeon_type()= | none | DFU =DungeonTypes= index of the dungeon the player is in, -1 elsewhere | |
+| =region()= | none | the region index, -1 away from locations | |
+| =shop_quality()= | none | the quality (1 .. 20) of the shop the player is in, -1 elsewhere | |
+| =carried()=, =max_carry()= | none | the weight the player carries (kg), =lf_formulas_max_encumbrance()= of the live Strength | |
+| =permanent(attribute)= | =LfAttribute= nick | the permanent value | unknown nicks raise |
+| =stat_mod(attribute, delta)= | nick, -100 .. 100 | =true= | a direct modifier until the next magic round (=lf_effect_manager_merge_direct_stat_mods()=, folded in at the effects' next update) |
+| =fatigue()=, =max_fatigue()= | none | raw fatigue units (64 a point) | |
+| =spend_fatigue(amount)= | integer | what was taken off | never below 0 |
+| =heal(amount)= | integer | the health given back | never past the maximum; 0 for the dead |
+| =consume(uid [, count])= | carried item, default 1 | =true=; =false= when the stack has fewer | the last one leaves the pack; an unknown uid raises =LF_ERROR_NOT_FOUND= |
+| =message(text)= | string | =true= | the mid-screen message (=lf_session_post_message()=) |
+| =items()= | none | the custom templates' ids, comma separated | |
+| =template(id)= | custom id | its index, -1 | |
+| =give(what [, material])= | | the new item's uid | into the player's pack; =inventory-changed= (=take=) |
+| =loot_add(what [, material [, condition]])= | condition 0 .. 1: a share of the maximum | the new item's uid | only inside a =loot-generated= handler: into its container (=LF_ERROR_NOT_ALLOWED= elsewhere) |
+| =loot_gold([gold])= | integer | the container's gold (after setting it) | only inside a =loot-generated= handler; setting replaces every gold stack with one |
+| =id([field])= | an object field (="attacker"=, ="target"=), none for the subject | the entity's load id as a decimal string, =nil= when it is no entity | inside a handler; dynamic load ids pass 2^53, so scripts take them as text |
+| =mobile_level(mobile_id)= | integer | a monster's base level, -1 | |
+| =scale_health(id, factor)= | an enemy of the active space, 0 < factor <= 100 | its new maximum health | the health keeps its share of the maximum |
 
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 

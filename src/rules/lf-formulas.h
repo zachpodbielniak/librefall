@@ -1008,8 +1008,10 @@ lf_formulas_calculate_attack_full(
  *   monster's natural attack
  * @swing: the player's gesture (%LF_SWING_DIRECTION_NONE for enemies)
  * @enemy_facing_away: the target faces away from the attacker (backstab)
- * @weapon_anim_time: seconds per weapon frame (Speed-dependent); DFU
- *   only hands it to formula overrides, the default rules ignore it
+ * @weapon_anim_time: seconds per weapon frame (Speed-dependent); for an
+ *   arrow the seconds the bow was drawn (M11 U11.3); DFU only hands it to
+ *   formula overrides, the default rules ignore it (the formula hooks
+ *   report it as "anim-time" in milliseconds)
  * @random: the random source
  * @out_result: (out caller-allocates): the outcome
  *

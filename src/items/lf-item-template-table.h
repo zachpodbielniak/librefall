@@ -167,6 +167,92 @@ lf_item_template_table_get_skill(
 	gint                 template_index
 );
 
+/* --- M11 (U11.3): custom item templates --- */
+
+/**
+ * lf_item_template_table_add_custom_items:
+ * @self: an #LfItemTemplateTable
+ * @tables: tables holding "custom-items" (data/tables/custom-items.yaml)
+ * @error: return location for a #GError
+ *
+ * Adds librefall's own item templates (M11 U11.3: the pieces Roleplay
+ * & Realism's rules hand out, under our own names) past the FALL.EXE
+ * ones, at the fixed indices of the table (513 ..; the indices between
+ * stay blank templates of no group).  Each one copies its base
+ * template (the group, group index, equip slot, hands, weapon type,
+ * skill and pictures) and sets its own name, weight, price, hit points
+ * and enchantment points, so it is equipped, drawn and fought with as
+ * its base but never rolled by the classic loot or shop code (the group
+ * layout keeps the base at its group index): only a mod hands one out
+ * (lf.rules.give / add_item).  They are always registered, so a saved
+ * piece loads whether the mod is on or not.  lf_item_template_table_new()
+ * calls this with its tables; a row whose base is missing (a synthetic
+ * template set) is skipped.  Calling it twice is a no-op.
+ *
+ * Returns: the number of custom templates now registered; -1 with
+ *   %LF_ERROR_INVALID_DATA when the table is malformed (nothing added)
+ */
+gint
+lf_item_template_table_add_custom_items(
+	LfItemTemplateTable  *self,
+	LfTables             *tables,
+	GError              **error
+);
+
+/**
+ * lf_item_template_table_is_custom:
+ * @self: an #LfItemTemplateTable
+ * @template_index: a template index
+ *
+ * Returns: %TRUE for a template added by
+ *   lf_item_template_table_add_custom_items()
+ */
+gboolean
+lf_item_template_table_is_custom(
+	LfItemTemplateTable *self,
+	gint                 template_index
+);
+
+/**
+ * lf_item_template_table_get_base:
+ * @self: an #LfItemTemplateTable
+ * @template_index: a template index
+ *
+ * Returns: the classic template a custom one copies, @template_index
+ *   itself for a classic one, -1 for an unknown index
+ */
+gint
+lf_item_template_table_get_base(
+	LfItemTemplateTable *self,
+	gint                 template_index
+);
+
+/**
+ * lf_item_template_table_find_custom:
+ * @self: an #LfItemTemplateTable
+ * @id: a custom template's id ("woodsmans-axe")
+ * @out_cover: (out) (optional) (transfer none): the armour it is made of
+ *   ("chain", "leather"; "" for weapons)
+ *
+ * Returns: the template index, -1 when @id is unknown
+ */
+gint
+lf_item_template_table_find_custom(
+	LfItemTemplateTable  *self,
+	const gchar          *id,
+	const gchar         **out_cover
+);
+
+/**
+ * lf_item_template_table_list_custom:
+ * @self: an #LfItemTemplateTable
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the ids of the
+ *   custom templates, in index order
+ */
+gchar **
+lf_item_template_table_list_custom(LfItemTemplateTable *self);
+
 G_END_DECLS
 
 #endif /* LF_ITEM_TEMPLATE_TABLE_H */

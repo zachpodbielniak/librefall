@@ -55,6 +55,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ENEMY_SOUND:
 	case LF_HOOK_QUEST_VIDEO:
 	case LF_HOOK_QUEST_HERALD:
+	/* M11 (U11.3): an item's use a mod takes over */
+	case LF_HOOK_ITEM_USED:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -81,6 +83,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_LOOT_TIER:
 	/* M11 (U11.2): a foe promoted to elite or champion */
 	case LF_HOOK_ENEMY_PROMOTED:
+	/* M11 (U11.3): the loot material and climbing formulas */
+	case LF_HOOK_FORMULA_LOOT_MATERIAL:
+	case LF_HOOK_FORMULA_CLIMB:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

@@ -246,6 +246,40 @@ lf_player_actions_notify_inventory(
 	lf_hook_bus_emit(lf_session_get_hooks(session), event);
 }
 
+/*
+ * lf_player_actions_emit_item_used:
+ * The consumable report of an item's use; nothing is emitted without a
+ * bus or a handler on it.
+ */
+gboolean
+lf_player_actions_emit_item_used(
+	LfSession *session,
+	LfItem    *item
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autofree gchar *name = NULL;
+	LfHookBus *hooks;
+	gint group_index;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	hooks = lf_session_get_hooks(session);
+	if (hooks == NULL || lf_hook_bus_get_handler_count(hooks, LF_HOOK_ITEM_USED) == 0)
+		return FALSE;
+	name = lf_item_get_name(item);
+	group_index = lf_item_get_group_index(item);
+	event = lf_hook_event_new(LF_HOOK_ITEM_USED);
+	lf_hook_event_set_subject(event, G_OBJECT(item));
+	lf_hook_event_set_int(event, "uid", (gint64)lf_item_get_uid(item));
+	lf_hook_event_set_int(event, "template", lf_item_get_template_index(item));
+	lf_hook_event_set_string(event, "group", lf_enum_to_nick(LF_TYPE_ITEM_GROUP, (gint)lf_item_get_group(item)));
+	lf_hook_event_set_int(event, "group-index", group_index);
+	lf_hook_event_set_string(event, "name", name);
+	lf_hook_event_set_int(event, "count", lf_item_get_stack_count(item));
+	return lf_hook_bus_emit(hooks, event);
+}
+
 const gchar *
 lf_player_actions_use_item(
 	LfSession  *session,
@@ -271,6 +305,12 @@ lf_player_actions_use_item(
 	keep = (LfItem *)g_object_ref(item);
 	effects = lf_entity_get_effects(player);
 	items = lf_entity_get_items(player);
+
+	/* --- M11 (U11.3): a mod's use (the bandage) --- */
+	if (lf_player_actions_emit_item_used(session, keep)) {
+		lf_player_actions_notify_inventory(session, "use", keep);
+		return "mod";
+	}
 
 	/* --- potions --- */
 	if (is_potion(keep) && effects != NULL) {

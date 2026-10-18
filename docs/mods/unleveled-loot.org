@@ -1,0 +1,32 @@
+#+title: Unleveled Loot (built-in mod)
+#+description: The built-in mod unleveled-loot: Unleveled Loot 1.1.2's material rolls by Luck, shop quality and dungeon on formula-loot-material, its daedric and orcish drops and unlevelled body gold on loot-generated (M11, U11.3)
+#+authors: Zach Podbielniak
+#+categories: librefall mods rules loot m11
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Daggerfall rolls the metal of every random weapon and armour piece (treasure piles, bodies, shop shelves, foes' kit) from the player's level, so the world's metal climbs with the character.  Unleveled Loot 1.1.2 (Ralzar, MIT) replaces both rolls with ones driven by Luck, the shop's quality and the dungeon's kind.  =data/mods/unleveled-loot= ports it onto =formula-loot-material= (the material roll's own hook, M11) and =loot-generated=; it is built in and off ([[file:builtin-mods.org][builtin-mods.org]]).  Every draw is the session's seeded random (=lf.rules.range=, Unity's =Random.Range= with the maximum exclusive).
+
+* The rolls
+
+- Weapons (=RandomMaterial=): =luck = Luck / 10=, =roll = Range(0, 92) + luck=.  In a shop (=lf.rules.shop_quality()=): =roll - 35 + level x 8= with the shop's quality in five levels; over 99 ebony, 97 adamantium, 94 mithril, 88 dwarven, 80 elven, 70 silver, under 10 iron, else steel; Orsinium's shelves (region 26) may carry orcish.  Elsewhere: in a dungeon =roll - 15 + quality= (the dungeon kind's quality: 21 a coven or the volcanic caves, 18 a desecrated temple or a dragon's den, 15 a vampire haunt or a barbarian stronghold, 12 a crypt or an orc stronghold, 10 a laboratory or a harpy nest, 5 a giant stronghold, the player's level up to 15 in a human stronghold, prison or ruined castle, 0 else), outside =roll - Range(10, 20)=; a luck roll (=luck x 2= percent) adds =luck x 4= or, in Orsinium or an orc stronghold on a second luck roll, gives orcish; over 90 dwarven or, on a =luck x 3= roll, the high tier (=Range(0, 201)=: daedric over 199, orcish 192, ebony 180, adamantium 100, else mithril); over 83 elven, 75 silver, 35 steel, else iron.
+- Armour (=RandomArmorMaterial=): the same first roll, then =Range(1, 91) + luck= plus the shop's quality x 6 or the dungeon's quality: over 80 plate of the weapon ladder's metal, over 50 chain, else leather.
+- The swap (=MaterialSwitch=): the mod's ten "whenever this material would drop" keys are one pair here, =switch-from= (=none= by default) and =switch-to=.
+- Without a player (a roll before the game, a test without a session) the classic roll stands, as the port of Daggerfall Online decided.
+
+* Bodies
+
+On a body's =loot-generated= (before what it carried joins): a Daedra lord (over 70), seducer (over 75, always a weapon), fire and frost daedra and daedroth (over 80) may leave a daedric weapon or piece of armour, an orc warlord (80), shaman (90), sergeant (95) or orc (98) an orcish one, on =Range(0, 101) + luck - 5=, worn to 30 .. 75 %; then the body's gold is divided by the player's level (at least 1) and multiplied by =Range(1, luck + 1)=.  Each part has its switch (=daedric-drops=, =orcish-drops=, =corpse-gold=).
+
+* Differences from the mod
+
+- The dungeon is the one the player stands in (=lf.rules.dungeon_type()=); the mod remembers the last dungeon entered until a building is left, and reads a Crypt before the first door of a loaded game.
+- The mod's =ModifyFoundLootItems= override is read by nothing in Daggerfall Unity and is not carried.
+- Gold is the loot table's (the body's own carried gold joins after =loot-generated=).
+
+* Tests
+
+=/builtin-mods/unleveled-loot=: 2000 seeded weapon rolls at level 1 and at level 30 classic (level 30 at least one material step better on average) and with the mod (the same within 0.15), 200 armour rolls in the three encodings, and the swap (500 rolls, no iron).

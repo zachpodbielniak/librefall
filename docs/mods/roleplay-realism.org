@@ -1,0 +1,35 @@
+#+title: Roleplay & Realism (built-in mod)
+#+description: The built-in mod roleplay-realism: the rule modules of Roleplay & Realism 1.8 and Roleplay & Realism: Items 1.3 ported onto the formula hooks, its settings, the new items, what is not ported (M11, U11.3)
+#+authors: Zach Podbielniak
+#+categories: librefall mods rules m11
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+Roleplay & Realism (Hazelnut) and its companion Roleplay & Realism: Items (Hazelnut & Ralzar) are the best known rule mods of Daggerfall Unity; both are MIT.  =data/mods/roleplay-realism= ports their rule modules as one small Lua mod on librefall's formula hooks ([[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) and the =lf.rules= script area ([[file:scripting-api.org][scripting-api.org]]).  It is built in and off ([[file:builtin-mods.org][builtin-mods.org]]); every module has its own switch, read when its formula runs, so a change on the Mods page applies at once.  The credits are in [[file:../licenses.org][licenses.org]].
+
+* The modules
+
+| Setting | Module (the mod's member) | Hook | What it does |
+|---------+---------------------------+------+--------------|
+| =archery= | =advancedArchery= (=AdjustWeaponHitChanceMod=, =AdjustWeaponAttackDamage=) | =formula-to-hit=, =formula-attack-damage= (the player's arrows: =bow=, =anim-time=) | the bow's draw in milliseconds: under 0.2 s -40 to hit, under 0.5 s -10, under 1 s nothing, under 2 s +10, past 5 s -10 (the mod's "past 8 s -20" arm stands behind that one and never runs; kept as written); the damage scales by draw / 0.8 s under 0.8 s, then is whole up to 5 s, then 85 %, 75 % (6 s), 50 % (8 s), 25 % (9 s and longer) |
+| =weapon-materials= | =weaponMaterials= (=CalculateWeaponToHit=) | =formula-to-hit= (=material-to-hit=) | a weapon's material adds three times its modifier to the chance to hit instead of ten times, "so skill remains the key factor" |
+| =encumbrance= | =encumbranceEffects= (=EncumbranceEffects_OnNewMagicRound=) | =magic-round=, =lf.rules.carried= / =max_carry= / =stat_mod= / =spend_fatigue= | every magic round (a game minute), past three quarters of =lf_formulas_max_encumbrance()= the excess (capped at 120 %) times 2 is the share of the permanent Speed taken off the live one until the next round (never below 2) and the fatigue spent (=min(fatigue - 100, over x 100)= raw units; the mod's arithmetic turns negative under 100 fatigue and then gives some back, which the port leaves out) |
+| =climbing= | =climbingRestriction= (=CalculateClimbingChance=) | =formula-climb= | a climbing check fails while a weapon is drawn and held (the right hand not empty), with the mid-screen line "You can't climb whilst holding your weapon." (at most every two seconds) |
+| =bandaging= | Items' =bandaging= (=UseBandage=) | =item-used= | using a bandage (=UselessItems2= template 249, the classic one) heals =min(Medical / 3, 40 % of the maximum health)= and takes one off the stack; at full health it says so and keeps the bandage; switched off, a bandage cannot be used, as classic |
+| =bed-sleeping= | =bedSleeping= (=BedActivation=) | =activate= (=model-id= 41000 .. 41002) | activating a bed opens the rest window (=lf.ui.open("rest")=, whose own checks apply); headless, or when the window cannot open, the activation goes on as classic |
+| =new-items=, =item-chance= | Items' =newWeapons= / =newArmor= | =loot-generated=, =lf.rules.loot_add= | a treasure pile or a class foe's body (never a monster's) holds one of the new pieces at =item-chance= percent (12 by default): the weapons in iron or steel, the armour in its own cover (chain or leather), worn to 30 .. 75 % |
+
+* The new items
+
+The nine pieces are librefall's own templates past FALL.EXE's ([[file:../items/custom-items.org][items/custom-items.org]]): the woodsman's axe and the hand flail (the mod's archer's axe and light flail: one-handed, 2 .. 10 and 3 .. 10), the ring shirt, ring leggings, left and right ring mantles and ring boots (its chain set), the padded jerkin and padded leggings (two of its light set).  Each copies a classic base template, so it is worn, drawn and fought with as its base (the base's pictures from the user's ARENA2; no art ships), with its own name, weight, price and hit points.  They are always registered, so a saved piece loads with the mod off; only the mod hands them out.
+
+* Not ported
+
+The mod's other modules need systems librefall does not have yet or change content rather than rules: =equipDamage= (combat wear; librefall's attacks wear no gear yet), =shipPorts=, =underworldExpulsion=, =enemyAppearance= (re-textured class foes), =purificationPotion=, =autoExtinguishLight=, =classicStrengthDamageBonus=, =loanAmountPerLevel=, =variantNpcs= / =variantResidents= (the mod's own art), =fightersTeachHandToHand=, enhanced riding, refined training, the Master Armorer quests and their world data; and from Items: the loot table rewrite, condition-based prices and store-quality condition, the realistic enemy kit, skill-based starting kit and spells, weapon balance, stackable bandages, alchemists' potions, the template patches to classic rows, and its light set's helmet, boots, gloves and vambraces.
+
+* Tests
+
+=/builtin-mods/roleplay-realism= in =tests/test-builtin-mods.c=: each module through its real formula in a session over the synthetic world (=lf_formulas_calculate_attack()= with an ebony longsword and a short bow, a magic round with twice the weight carried, =formula-climb= with a drawn sword, =lf_player_actions_use_item()= on a bandage, a pile's =loot-generated=), with the setting switched off where it matters.

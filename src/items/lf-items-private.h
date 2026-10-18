@@ -259,6 +259,21 @@ lf_item_new_with_gender(
 	GError              **error
 );
 
+/*
+ * lf_item_new_custom:
+ * M11 (U11.3): an item of a custom template (data/tables/custom-items.yaml),
+ * built as its base template would be with its own numbers;
+ * LF_ERROR_NOT_FOUND for a template that is not custom.
+ */
+LfItem *
+lf_item_new_custom(
+	LfItemTemplateTable  *templates,
+	gint                  template_index,
+	gint                  material,
+	gboolean              female,
+	GError              **error
+);
+
 /* the texture variant (dye/shape variants, DFU currentVariant) */
 gint
 lf_item_get_variant(LfItem *self);

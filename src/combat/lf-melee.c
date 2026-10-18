@@ -110,6 +110,7 @@ typedef struct {
 	gfloat   direction[3];
 	gfloat   age;
 	gfloat   tick;       /* the swing's seconds per frame */
+	gfloat   drawn;      /* M11 (U11.3): seconds the bow was drawn */
 	LfItem  *bow;        /* owned, nullable */
 } PlayerArrow;
 
@@ -1278,6 +1279,8 @@ resolve_hit(LfMelee *self)
 			memcpy(flight.position, eye, sizeof(flight.position));
 			memcpy(flight.direction, forward, sizeof(flight.direction));
 			flight.tick = self->tick;
+			/* the draw: the frames up to the drawn one, then the hold */
+			flight.drawn = self->tick * (gfloat)LF_MELEE_BOW_DRAWN_FRAME + self->drawn_time;
 			flight.bow = self->swing_weapon != NULL ? (LfItem *)g_object_ref(self->swing_weapon) : NULL;
 			g_array_append_val(self->arrows, flight);
 		}
@@ -1451,7 +1454,7 @@ arrow_hit(
 	memset(&result, 0, sizeof(result));
 	if (random != NULL)
 		lf_formulas_calculate_attack(LF_ENTITY(player), target, flight->bow, LF_SWING_DIRECTION_DOWN,
-		                             back, flight->tick, random, &result);
+		                             back, flight->drawn, random, &result);
 	applied = 0;
 	if (result.hit && result.damage > 0)
 		applied = lf_entity_damage(target, result.damage, LF_DAMAGE_SOURCE_MELEE, LF_ENTITY(player));

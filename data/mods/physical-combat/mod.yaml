@@ -1,0 +1,44 @@
+# physical-combat/mod.yaml - a built-in mod: armour that soaks blows
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  librefall's own rules
+# after the idea of Kirk.O's Physical Combat and Armor Overhaul for
+# Daggerfall Unity ("armour reduces the damage taken instead of the
+# chance of being hit"), re-derived: its code carries no licence, so
+# none of it is used.  See docs/mods/physical-combat.org.
+
+id: physical-combat
+name: "Physical combat"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Armour no longer makes you harder to hit: it soaks part of every blow, plate and mail against edges, blunt weapons through metal, a better metal against a worse one; two-handed weapons hit harder with Strength."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: soak
+    type: float
+    default: 0.5
+    min: 0.1
+    max: 1
+    label: "Soak per armour point"
+    description: "The share of a blow one point of the struck part's armour bonus takes away, in hundredths."
+  - name: max-soak
+    type: float
+    default: 0.75
+    min: 0
+    max: 0.9
+    label: "Most soaked"
+    description: "The largest share of a blow armour can take away."
+  - name: materials
+    type: bool
+    default: true
+    label: "Weapons against armour"
+    description: "Blunt weapons beat metal, edges and fists are turned by it, a better metal pierces a worse one."
+  - name: strength
+    type: bool
+    default: true
+    label: "Strength in two hands"
+    description: "A two-handed weapon adds its wielder's strength bonus twice."
