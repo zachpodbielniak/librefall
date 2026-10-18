@@ -257,6 +257,25 @@ refuse(
 	send_reply(self, account, request, action, status, g_variant_dict_end(&body));
 }
 
+/* a refusal after the item entered the ledger: it waits as a delivery,
+ * so the client must not put its own copy back into the pack */
+static void
+refuse_returned(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	LfMarketAction  action,
+	LfMarketStatus  status,
+	const gchar    *message
+){
+	GVariantDict body;
+
+	g_variant_dict_init(&body, NULL);
+	g_variant_dict_insert(&body, "message", "s", message);
+	g_variant_dict_insert(&body, "returned", "b", TRUE);
+	send_reply(self, account, request, action, status, g_variant_dict_end(&body));
+}
+
 gint64
 lf_server_market_get_purse(
 	LfServerMarket *self,
@@ -1707,8 +1726,8 @@ do_sell(
 		g_ptr_array_remove(house->listings, listing);
 		deliver(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
 		        "The auctioneer could not list it");
-		refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_FAILED,
-		       "The auctioneer could not list it; it waits in your deliveries");
+		refuse_returned(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_FAILED,
+		                "The auctioneer could not list it; it waits in your deliveries");
 		return;
 	}
 	/* 3. the lot: item and deposit escrowed in one transaction */
@@ -1723,10 +1742,10 @@ do_sell(
 		store_house(self, house);
 		deliver(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
 		        "The auctioneer could not list it");
-		refuse(self, account, request, LF_MARKET_ACTION_SELL,
-		       g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
-		       ? LF_MARKET_STATUS_INSUFFICIENT : LF_MARKET_STATUS_FAILED,
-		       "The lot was not opened; the item waits in your deliveries");
+		refuse_returned(self, account, request, LF_MARKET_ACTION_SELL,
+		                g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+		                ? LF_MARKET_STATUS_INSUFFICIENT : LF_MARKET_STATUS_FAILED,
+		                "The lot was not opened; the item waits in your deliveries");
 		return;
 	}
 	/* 4. open */

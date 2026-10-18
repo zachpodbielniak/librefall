@@ -1,0 +1,216 @@
+/*
+ * lf-online-goods.h - the player's goods between the game and the realm
+ * market: items and gold leaving the pack, deliveries arriving in it
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M18 unit U18.1.  #LfOnlineGoods binds an #LfOnlineMarket to a session's
+ * player: listing an item or offering it in a trade takes it out of the
+ * pack (and puts it back when the server refuses), putting gold into the
+ * purse takes it from the pack (refunded on a refusal), a withdrawal and
+ * a collected delivery put gold and items back.  Items received from
+ * another player get a fresh uid.  With auto-collect on (the online
+ * feature's default) traded and returned items come back into the pack
+ * as soon as the server reports them; auction wins and proceeds wait for
+ * the auctioneer.  See docs/online/market.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_ONLINE_GOODS_H
+#define LF_ONLINE_GOODS_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "online/lf-online-market.h"
+
+G_BEGIN_DECLS
+
+#define LF_TYPE_ONLINE_GOODS (lf_online_goods_get_type())
+G_DECLARE_FINAL_TYPE(LfOnlineGoods, lf_online_goods, LF, ONLINE_GOODS, GObject)
+
+/**
+ * lf_online_goods_new:
+ * @market: the client's market end (kept by reference)
+ * @session: the session whose player trades (kept by reference)
+ *
+ * Returns: (transfer full): the goods keeper
+ */
+LfOnlineGoods *
+lf_online_goods_new(
+	LfOnlineMarket *market,
+	LfSession      *session
+);
+
+/**
+ * lf_online_goods_get_market:
+ * @self: an #LfOnlineGoods
+ *
+ * Returns: (transfer none): the market end
+ */
+LfOnlineMarket *
+lf_online_goods_get_market(LfOnlineGoods *self);
+
+/**
+ * lf_online_goods_set_auto_collect:
+ * @self: an #LfOnlineGoods
+ * @auto_collect: collect traded and returned items at once
+ */
+void
+lf_online_goods_set_auto_collect(
+	LfOnlineGoods *self,
+	gboolean       auto_collect
+);
+
+/**
+ * lf_online_goods_get_auto_collect:
+ * @self: an #LfOnlineGoods
+ *
+ * Returns: whether traded and returned items are collected at once
+ */
+gboolean
+lf_online_goods_get_auto_collect(LfOnlineGoods *self);
+
+/**
+ * lf_online_goods_can_trade:
+ * @self: an #LfOnlineGoods
+ * @item: an item
+ * @error: return location for a #GError
+ *
+ * The client's own check before anything leaves the pack: the item is
+ * carried, not worn, not gold and not a quest item (the server checks
+ * again).
+ *
+ * Returns: %TRUE when @item may be listed or offered
+ */
+gboolean
+lf_online_goods_can_trade(
+	LfOnlineGoods  *self,
+	LfItem         *item,
+	GError        **error
+);
+
+/**
+ * lf_online_goods_sell:
+ * @self: an #LfOnlineGoods
+ * @item: an item in the player's pack
+ * @house: the house id
+ * @minimum: the lowest first bid
+ * @buyout: the buy-now price, 0 for none
+ * @duration: how long the lot runs
+ * @error: return location for a #GError
+ *
+ * Takes the item out of the pack and lists it; a refused listing puts
+ * it back.
+ *
+ * Returns: the request id, 0 with @error
+ */
+guint64
+lf_online_goods_sell(
+	LfOnlineGoods     *self,
+	LfItem            *item,
+	const gchar       *house,
+	gint64             minimum,
+	gint64             buyout,
+	LfMarketDuration   duration,
+	GError           **error
+);
+
+/**
+ * lf_online_goods_offer:
+ * @self: an #LfOnlineGoods
+ * @item: an item in the player's pack
+ * @error: return location for a #GError
+ *
+ * Takes the item out of the pack into the open trade's offer; a refused
+ * offer puts it back.
+ *
+ * Returns: %TRUE when sent
+ */
+gboolean
+lf_online_goods_offer(
+	LfOnlineGoods  *self,
+	LfItem         *item,
+	GError        **error
+);
+
+/**
+ * lf_online_goods_deposit:
+ * @self: an #LfOnlineGoods
+ * @coins: gold from the pack
+ * @error: return location for a #GError
+ *
+ * Puts gold into the purse (refunded to the pack on a refusal).
+ *
+ * Returns: the request id, 0 with @error
+ */
+guint64
+lf_online_goods_deposit(
+	LfOnlineGoods  *self,
+	gint64          coins,
+	GError        **error
+);
+
+/**
+ * lf_online_goods_withdraw:
+ * @self: an #LfOnlineGoods
+ * @coins: gold from the purse
+ *
+ * Returns: the request id, 0 when not online
+ */
+guint64
+lf_online_goods_withdraw(
+	LfOnlineGoods *self,
+	gint64         coins
+);
+
+/**
+ * lf_online_goods_collect:
+ * @self: an #LfOnlineGoods
+ * @entry: a mailbox entry
+ *
+ * Collects a delivery into the pack.
+ *
+ * Returns: the request id, 0 when not online
+ */
+guint64
+lf_online_goods_collect(
+	LfOnlineGoods *self,
+	guint64        entry
+);
+
+/**
+ * lf_online_goods_collect_all:
+ * @self: an #LfOnlineGoods
+ *
+ * Asks for the mailbox and collects every delivery in it.
+ *
+ * Returns: the request id of the mailbox request, 0 when not online
+ */
+guint64
+lf_online_goods_collect_all(LfOnlineGoods *self);
+
+/**
+ * lf_online_goods_get_pending_count:
+ * @self: an #LfOnlineGoods
+ *
+ * Returns: items and deposits the server has not answered for yet
+ */
+guint
+lf_online_goods_get_pending_count(LfOnlineGoods *self);
+
+/**
+ * LfOnlineGoods::item-received:
+ * @goods: the #LfOnlineGoods
+ * @item: the item put into the pack
+ *
+ * Emitted for every item a delivery (or a refusal) put into the pack.
+ */
+
+G_END_DECLS
+
+#endif /* LF_ONLINE_GOODS_H */
