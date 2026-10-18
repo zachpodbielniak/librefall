@@ -30,6 +30,7 @@ A landed catch is drawn from the catch table, gets a tier like a gathered yield 
 Water counts within =LF_FISHING_REACH= (6 m) of the player:
 
 - in a dungeon, a water plane of the player motor's =LfWater= (the RDB blocks' water levels) at most 6 m below the feet or around them: *dungeon* water;
+- outside at sea (M15, with =sea.enabled=), the sea's region at the player (=lf_sea_get_player_region()=, from a ship's helm or deck or swimming): =deep= or =abyss= water is the *deep* sea;
 - outside, the water terrain tiles (record 0) on rings around the player (=lf_overworld_get_tile_at()=, as the motor's swimming uses); then a ring 30 m out decides: seven or more water tiles of sixteen is the *coast*, fewer a *river* (lakes count as rivers);
 - inside buildings, none.
 
@@ -37,7 +38,7 @@ Water counts within =LF_FISHING_REACH= (6 m) of the player:
 
 * Catches
 
-=fishing.catches= in =data/tables/professions.yaml= lists each catch: its material, the waters it lives in, the climates (empty: any), the hours =[from, to)= (to below from wraps past midnight), the bait it wants (only then does it bite), the skill needed and its weight.  =lf_fishing_pick_catch()= draws by weight among the catches that fit the water, the climate of the map pixel, the hour of the world clock, the bait on the hook and the skill.  The shipped table has river trout, silver perch (mornings, woods and mountains), mudfish (warm wet climates), sea bream and reef snapper on the coast, blind cavefish in dungeons, the rare glowfin (deep nights, or a lure) and the occasional waterlogged boot.
+=fishing.catches= in =data/tables/professions.yaml= lists each catch: its material, the waters it lives in, the climates (empty: any), the hours =[from, to)= (to below from wraps past midnight), the bait it wants (only then does it bite), the skill needed and its weight.  =lf_fishing_pick_catch()= draws by weight among the catches that fit the water, the climate of the map pixel, the hour of the world clock, the bait on the hook and the skill.  The shipped table has river trout, silver perch (mornings, woods and mountains), mudfish (warm wet climates), sea bream and reef snapper on the coast, sea bream, grey cod (skill 15) and the abyssal lanternfish (nights, skill 50) on the deep sea, blind cavefish in dungeons, the rare glowfin (deep nights, or a lure) and the occasional waterlogged boot.
 
 Bait is chosen in the materials bag window (or =lf.professions.bait()=): each cast takes one unit while the bag holds it; it shortens the wait and brings the fish that want it.
 

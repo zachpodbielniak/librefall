@@ -62,6 +62,9 @@ GType lf_fishing_state_get_type(void) G_GNUC_CONST;
  * @LF_FISHING_WATER_RIVER: inland water outside (rivers and lakes)
  * @LF_FISHING_WATER_COAST: the sea's edge outside
  * @LF_FISHING_WATER_DUNGEON: a dungeon's flooded halls
+ * @LF_FISHING_WATER_DEEP: the open sea over deep water (M15, with
+ *   sea.enabled: the sea's deep or abyss region at the player, from a
+ *   ship's helm or deck, or swimming)
  *
  * The water a cast lands in.
  */
@@ -69,7 +72,8 @@ typedef enum {
 	LF_FISHING_WATER_NONE,
 	LF_FISHING_WATER_RIVER,
 	LF_FISHING_WATER_COAST,
-	LF_FISHING_WATER_DUNGEON
+	LF_FISHING_WATER_DUNGEON,
+	LF_FISHING_WATER_DEEP
 } LfFishingWater;
 
 GType lf_fishing_water_get_type(void) G_GNUC_CONST;

@@ -4820,8 +4820,8 @@ lf_config_class_init(LfConfigClass *klass)
 	 * The daily wind.
 	 */
 	properties[PROP_WEATHER_WIND] = g_param_spec_boolean("weather-wind", NULL,
-		"Each day has its wind (direction and strength): trees and plants sway with it and "
-		"clouds and fronts drift with it", FALSE, RW_FLAGS);
+		"Each day has its wind (direction and strength): trees and plants sway with it, "
+		"clouds and fronts drift with it and ships' sails take it (sea.enabled)", FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:weather-snow-cover:

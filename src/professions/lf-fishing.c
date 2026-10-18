@@ -40,7 +40,8 @@ G_DEFINE_ENUM_TYPE(LfFishingWater, lf_fishing_water,
 	G_DEFINE_ENUM_VALUE(LF_FISHING_WATER_NONE, "none"),
 	G_DEFINE_ENUM_VALUE(LF_FISHING_WATER_RIVER, "river"),
 	G_DEFINE_ENUM_VALUE(LF_FISHING_WATER_COAST, "coast"),
-	G_DEFINE_ENUM_VALUE(LF_FISHING_WATER_DUNGEON, "dungeon"))
+	G_DEFINE_ENUM_VALUE(LF_FISHING_WATER_DUNGEON, "dungeon"),
+	G_DEFINE_ENUM_VALUE(LF_FISHING_WATER_DEEP, "deep"))
 
 G_DEFINE_ENUM_TYPE(LfFishingRepeat, lf_fishing_repeat,
 	G_DEFINE_ENUM_VALUE(LF_FISHING_REPEAT_OFF, "off"),
@@ -415,6 +416,12 @@ lf_fishing_get_water(LfFishing *self)
 		return motor != NULL && dungeon_water(lf_player_motor_get_water(motor), feet)
 		       ? LF_FISHING_WATER_DUNGEON : LF_FISHING_WATER_NONE;
 	case LF_SPACE_EXTERIOR:
+		/* M15 (U15.4): out at sea over deep water, the deep-sea grounds
+		 * (the sea's region API; nothing with sea.enabled off) */
+		if (lf_sea_get_for_session(self->session) != NULL &&
+		    lf_sea_is_enabled(lf_sea_get_for_session(self->session)) &&
+		    lf_sea_get_player_region(lf_sea_get_for_session(self->session)) >= LF_SEA_REGION_DEEP)
+			return LF_FISHING_WATER_DEEP;
 		if (lf_world_get_overworld(world) == NULL)
 			return LF_FISHING_WATER_NONE;
 		near = 0;

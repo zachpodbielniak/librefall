@@ -155,6 +155,8 @@ data:
     mudfish:        {name: Mudfish, kind: fish, weight: 0.8, value: 2}
     sea-bream:      {name: Sea Bream, kind: fish, weight: 0.9, value: 6}
     reef-snapper:   {name: Reef Snapper, kind: fish, weight: 1.0, value: 9}
+    grey-cod:       {name: Grey Cod, kind: fish, weight: 2.2, value: 14}
+    lanternfish:    {name: Abyssal Lanternfish, kind: fish, weight: 0.4, value: 40}
     blind-cavefish: {name: Blind Cavefish, kind: fish, weight: 0.3, value: 8}
     glowfin:        {name: Glowfin, kind: fish, weight: 0.3, value: 25}
     old-boot:       {name: Waterlogged Boot, kind: junk, weight: 0.8, value: 0}
@@ -371,7 +373,9 @@ data:
       - {material: river-trout, waters: [river], hours: [0, 24], skill: 1, weight: 40}
       - {material: silver-perch, waters: [river], climates: [woodlands, mountains], hours: [5, 11], skill: 1, weight: 30}
       - {material: mudfish, waters: [river], climates: [swamp, jungle, subtropical], hours: [0, 24], skill: 1, weight: 40}
-      - {material: sea-bream, waters: [coast], hours: [0, 24], skill: 1, weight: 45}
+      - {material: sea-bream, waters: [coast, deep], hours: [0, 24], skill: 1, weight: 45}
+      - {material: grey-cod, waters: [deep], hours: [0, 24], skill: 15, weight: 40}
+      - {material: lanternfish, waters: [deep], hours: [20, 4], skill: 50, weight: 6}
       - {material: reef-snapper, waters: [coast], climates: [subtropical, jungle, desert], hours: [6, 20], skill: 30, weight: 25}
       - {material: blind-cavefish, waters: [dungeon], hours: [0, 24], skill: 1, weight: 50}
       - {material: glowfin, waters: [dungeon, coast], hours: [20, 4], skill: 40, weight: 6}

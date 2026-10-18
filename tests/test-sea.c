@@ -1515,6 +1515,9 @@ test_session_voyage(
 	g_assert_true(lf_sea_get_sea_level(t->sea, &sea_y));
 	g_assert_cmpfloat(feet[1], <, sea_y);
 	g_assert_cmpint(lf_sea_get_player_region(t->sea), >=, LF_SEA_REGION_DEEP);
+	/* U15.4: M13's fishing knows the deep sea from the region API */
+	if (lf_fishing_get_for_session(t->session) != NULL)
+		g_assert_cmpint(lf_fishing_get_water(lf_fishing_get_for_session(t->session)), ==, LF_FISHING_WATER_DEEP);
 	/* swimming beside her: activation takes her helm again */
 	g_assert_cmpint(activate(t), ==, LF_ACTIVATION_OUTCOME_CONSUMED);
 	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, id);
@@ -1623,6 +1626,29 @@ test_session_deep_water(
 		lf_sea_set_wind_override(t->sea, NULL);
 		lf_sea_get_wind(t->sea, &b);
 		g_assert_cmpfloat(b.towards, ==, a.towards);
+
+		/* U15.4: with weather.wind the sails take the atmosphere's daily wind */
+		if (lf_atmosphere_get_for_session(t->session) != NULL) {
+			LfWorldTime *clock;
+			gfloat wx;
+			gfloat wz;
+			gfloat speed;
+
+			clock = lf_session_get_world_time(t->session);
+			speed = lf_atmosphere_get_wind(lf_atmosphere_get_for_session(t->session),
+			                               (gint64)(lf_world_time_to_classic(clock) / 1440u), &wx, &wz, NULL);
+			g_object_set(t->world.config, "weather-wind", TRUE, NULL);
+			lf_sea_get_wind(t->sea, &b);
+			g_assert_cmpfloat_with_epsilon(b.speed, (gdouble)speed, 1e-6);
+			g_assert_cmpfloat_with_epsilon(sin(b.towards * G_PI / 180.0), (gdouble)wx / hypot(wx, wz), 1e-5);
+			g_assert_cmpfloat_with_epsilon(cos(b.towards * G_PI / 180.0), (gdouble)wz / hypot(wx, wz), 1e-5);
+			/* the override still wins */
+			lf_sea_set_wind_override(t->sea, &fixed);
+			lf_sea_get_wind(t->sea, &b);
+			g_assert_cmpfloat(b.towards, ==, 90.0);
+			lf_sea_set_wind_override(t->sea, NULL);
+			g_object_set(t->world.config, "weather-wind", FALSE, NULL);
+		}
 	}
 }
 

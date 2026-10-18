@@ -18,7 +18,7 @@ Daggerfall's terrain sampler (Daggerfall Unity's DefaultTerrainSampler, [[file:.
 
 * The sea regions: the deep-water API
 
-=LfSeaRegion= by depth (=lf_seabed_region_for_depth()=): =land= (no water), =shore= (under 1 m), =shallows= (under 6 m), =deep= (under 20 m), =abyss=.  =lf_seabed_get_region()= / =lf_seabed_is_deep_water()= at a point, =lf_sea_get_player_region()= at the player, =lf.sea.region()= / =lf.sea.deep()= in scripts.  M13's deep-sea fishing asks these: deep and abyss water is its fishing ground.
+=LfSeaRegion= by depth (=lf_seabed_region_for_depth()=): =land= (no water), =shore= (under 1 m), =shallows= (under 6 m), =deep= (under 20 m), =abyss=.  =lf_seabed_get_region()= / =lf_seabed_is_deep_water()= at a point, =lf_sea_get_player_region()= at the player, =lf.sea.region()= / =lf.sea.deep()= in scripts.  M13's fishing asks these (since U15.4): deep and abyss water at the player is its =deep= water, with its own catches ([[file:../professions/fishing.org][professions/fishing.org]]).
 
 * The coast
 

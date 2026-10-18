@@ -340,6 +340,26 @@ test_catch_tables(
 		                                                       LF_WEATHER_CLIMATE_SUBTROPICAL, 12, NULL, 30,
 		                                                       (gdouble)i / 200.0));
 	g_assert_true(g_hash_table_contains(seen, "reef-snapper"));
+	/* M15: the deep sea: bream and grey cod (skill 15); the lanternfish
+	 * at night once skilled; nothing of the rivers or the coast's reefs */
+	g_hash_table_remove_all(seen);
+	for (i = 0; i < 200; i++)
+		g_hash_table_add(seen, (gpointer)lf_fishing_pick_catch(f->fishing, LF_FISHING_WATER_DEEP,
+		                                                       LF_WEATHER_CLIMATE_SUBTROPICAL, 12, NULL, 1,
+		                                                       (gdouble)i / 200.0));
+	g_assert_true(g_hash_table_contains(seen, "sea-bream"));
+	g_assert_false(g_hash_table_contains(seen, "grey-cod"));
+	g_assert_cmpuint(g_hash_table_size(seen), ==, 1);
+	g_hash_table_remove_all(seen);
+	for (i = 0; i < 200; i++)
+		g_hash_table_add(seen, (gpointer)lf_fishing_pick_catch(f->fishing, LF_FISHING_WATER_DEEP,
+		                                                       LF_WEATHER_CLIMATE_SUBTROPICAL, 23, NULL, 60,
+		                                                       (gdouble)i / 200.0));
+	g_assert_true(g_hash_table_contains(seen, "sea-bream"));
+	g_assert_true(g_hash_table_contains(seen, "grey-cod"));
+	g_assert_true(g_hash_table_contains(seen, "lanternfish"));
+	g_assert_false(g_hash_table_contains(seen, "reef-snapper"));
+	g_assert_false(g_hash_table_contains(seen, "river-trout"));
 	/* the bait: a lure brings glowfin to a river by day */
 	g_hash_table_remove_all(seen);
 	for (i = 0; i < 200; i++)

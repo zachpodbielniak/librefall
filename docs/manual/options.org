@@ -795,7 +795,7 @@ The simulated weather of M14 (U14.2, [[file:../world/enhanced-sky.org][world/enh
 | =weather.distant-storms= | =false= | boolean | Storm clouds and their lightning on the horizon where a storm is near (with weather.fronts) |
 | =weather.thunder-delay= | =false= | boolean | Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound |
 | =weather.rain-curtains= | =false= | boolean | Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts) |
-| =weather.wind= | =false= | boolean | Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it |
+| =weather.wind= | =false= | boolean | Each day has its wind (direction and strength): trees and plants sway with it, clouds and fronts drift with it and ships' sails take it (sea.enabled) |
 | =weather.snow-cover= | =false= | boolean | Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
 | =weather.seasonal-flats= | =false= | boolean | Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter |
 

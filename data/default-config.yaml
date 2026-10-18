@@ -844,7 +844,7 @@ weather:
   thunder-delay: false
   # Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts)
   rain-curtains: false
-  # Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it
+  # Each day has its wind (direction and strength): trees and plants sway with it, clouds and fronts drift with it and ships' sails take it (sea.enabled)
   wind: false
   # Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground)
   snow-cover: false

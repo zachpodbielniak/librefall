@@ -441,6 +441,30 @@ lf_sea_get_wind(
 		return;
 	}
 	clock = self->session != NULL ? lf_session_get_world_time(self->session) : NULL;
+	/*
+	 * M15 integration (U15.4, U14.2 x U15.1): with weather.wind on and
+	 * the session's atmosphere attached, the sails take the day's wind
+	 * of lf_atmosphere_get_wind(), the one the flora sways in and the
+	 * wind bed follows (downwind along world +X east and +Z south, which
+	 * is the ships' yaw convention: 0 towards +Z, 90 towards +X).
+	 * Otherwise the sea's own seeded field below.
+	 */
+	if (clock != NULL && lf_sea_config_bool(self, "weather-wind") &&
+	    lf_atmosphere_get_for_session(self->session) != NULL) {
+		gfloat wx;
+		gfloat wz;
+		gfloat speed;
+
+		wx = 0.0f;
+		wz = 0.0f;
+		speed = lf_atmosphere_get_wind(lf_atmosphere_get_for_session(self->session),
+		                               (gint64)(lf_world_time_to_classic(clock) / 1440u), &wx, &wz, NULL);
+		if (isfinite(speed) && (wx != 0.0f || wz != 0.0f)) {
+			out->speed = MAX((gdouble)speed, 0.0);
+			out->towards = fmod(atan2((gdouble)wx, (gdouble)wz) * 180.0 / G_PI + 360.0, 360.0);
+			return;
+		}
+	}
 	day = clock != NULL ? (guint)lf_world_time_get_day_of_year(clock) : 1u;
 	hours = clock != NULL ? (gdouble)lf_world_time_get_hour(clock) +
 	                        (gdouble)lf_world_time_get_minute(clock) / 60.0 +
