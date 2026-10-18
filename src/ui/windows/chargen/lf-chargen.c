@@ -93,6 +93,46 @@ lf_chargen_init(LfChargen *self)
 	self->skills_need_roll = TRUE;
 }
 
+/* the session's configuration, NULL without a session */
+static LfConfig *
+config_of(LfChargen *self)
+{
+	g_autoptr(LfSession) session = NULL;
+
+	session = (LfSession *)g_weak_ref_get(&self->session);
+	return session != NULL ? lf_session_get_config(session) : NULL;
+}
+
+static gboolean
+option_on(
+	LfChargen   *self,
+	const gchar *name
+){
+	LfConfig *config;
+	gboolean value;
+
+	config = config_of(self);
+	value = FALSE;
+	if (config != NULL)
+		g_object_get(config, name, &value, NULL);
+	return value;
+}
+
+/* M11 (U11.4): a new document's path is progression.leveling's, no school */
+static void
+default_path(LfChargen *self)
+{
+	LfConfig *config;
+	LfLevelingMode mode;
+
+	config = config_of(self);
+	mode = LF_LEVELING_MODE_CLASSIC;
+	if (config != NULL)
+		g_object_get(config, "progression-leveling", &mode, NULL);
+	self->document->leveling = mode;
+	self->document->specialisation = LF_SPECIALISATION_NONE;
+}
+
 /* the session is held weakly: the front end owns both */
 LfChargen *
 lf_chargen_new(LfSession *session)
@@ -103,6 +143,7 @@ lf_chargen_new(LfSession *session)
 
 	self = (LfChargen *)g_object_new(LF_TYPE_CHARGEN, NULL);
 	g_weak_ref_set(&self->session, session);
+	default_path(self);
 	return self;
 }
 
@@ -1322,6 +1363,67 @@ lf_chargen_select_reflexes(
 	return TRUE;
 }
 
+gboolean
+lf_chargen_has_path_page(LfChargen *self)
+{
+	g_return_val_if_fail(LF_IS_CHARGEN(self), FALSE);
+
+	return option_on(self, "progression-leveling-choice") ||
+	       option_on(self, "progression-specialisations");
+}
+
+/*
+ * lf_chargen_set_path:
+ * M11 (U11.4): the path page.  The leveling mode is free only with
+ * progression.leveling-choice (else it must stay the default), a
+ * specialisation needs progression.specialisations.
+ */
+gboolean
+lf_chargen_set_path(
+	LfChargen         *self,
+	LfLevelingMode     leveling,
+	LfSpecialisation   specialisation,
+	GError           **error
+){
+	LfConfig *config;
+	LfLevelingMode fixed;
+
+	g_return_val_if_fail(LF_IS_CHARGEN(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (!require_step(self, "set_path", LF_CHARGEN_STEP_REFLEXES, LF_CHARGEN_STEP_SUMMARY, error))
+		return FALSE;
+	if (leveling != LF_LEVELING_MODE_CLASSIC && leveling != LF_LEVELING_MODE_REMASTERED) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "set_path: no leveling mode %d",
+		            (gint)leveling);
+		return FALSE;
+	}
+	if ((gint)specialisation < LF_SPECIALISATION_NONE ||
+	    specialisation > LF_SPECIALISATION_THAUMATURGY) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "set_path: no specialisation %d",
+		            (gint)specialisation);
+		return FALSE;
+	}
+	config = config_of(self);
+	fixed = LF_LEVELING_MODE_CLASSIC;
+	if (config != NULL)
+		g_object_get(config, "progression-leveling", &fixed, NULL);
+	if (leveling != fixed && !option_on(self, "progression-leveling-choice")) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "set_path: progression.leveling-choice is off (the mode is %s)",
+		            lf_enum_to_nick(LF_TYPE_LEVELING_MODE, (gint)fixed));
+		return FALSE;
+	}
+	if (specialisation != LF_SPECIALISATION_NONE && !option_on(self, "progression-specialisations")) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "set_path: progression.specialisations is off");
+		return FALSE;
+	}
+	self->document->leveling = leveling;
+	self->document->specialisation = specialisation;
+	return TRUE;
+}
+
 /* "You must distribute your bonus points" */
 static gboolean
 points_left(
@@ -1541,6 +1643,7 @@ lf_chargen_roll_random(
 	/* --- a fresh document --- */
 	lf_character_document_unref(self->document);
 	self->document = lf_character_document_new();
+	default_path(self);
 	g_clear_pointer(&self->rolled_for, lf_career_unref);
 	self->roll_saved = FALSE;
 

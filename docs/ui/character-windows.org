@@ -33,7 +33,8 @@ Windows that are open follow their models: the skills tracker =LfSkillTracker::c
 - =fraction=: their ratio, the bar; =maxed= when the skill checks raise it no further (100, or 95 while a primary skill is mastered, =lf_player_can_raise_skill()=);
 - =group=: =LfSkillGroup= (=primary=, =major=, =minor=, =miscellaneous=) from the career;
 - =levels=: it counts in the level-up skill sum now (every primary skill, the major skills but the lowest, the highest minor skill), marked =*= in the list;
-- =recent=: points among the recent gains, shown before the value ("+2 45").
+- =recent=: points among the recent gains, shown before the value ("+2 45");
+- M11 U11.4 ([[file:../entity/mastery.org][entity/mastery.org]]): =base= (the permanent value, shown past 100; =value= is the effective one), =past_cap= (the softcap lets it climb, marked =^=; past 100 =needed= is the ladder's cost and =fraction= includes the banked part), =title= (the milestone's, "Expert" .. "Legend").  A skill whose master perk works is marked =+=; the details name the milestone, the effective value, the ladder's multiplier and the perk.  In the remastered leveling every skill counts towards the level and =lf_level_progress_get()= counts the skill points gained, 10 a level.
 
 =lf_skill_progress_collect()= gives every skill, primary first, then major, minor and miscellaneous, each by name; the window puts a header before each group.  =lf_level_progress_get()= gives the level's progress (=LfLevelProgress=): level L is reached at a sum of start + 15 L - 28 (=lf_formulas_player_level()=), so the next level is 15 points of the sum further; the title shows how far ("Skills - level 3, 40% to 4").  The details show the selected skill (its group, whether it levels, the uses, when skill checks come), the level-up sum and the five newest gains.
 

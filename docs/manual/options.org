@@ -402,6 +402,19 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.meaner-monsters= | =false= | boolean | Meaner Monsters (Ralzar, MIT): many monsters spawn harder, rats, bats and zombies weaker (M11) |
 | =foes.meaner-sizes= | =true= | boolean | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
 
+** =progression=
+
+Skills past 100, master perks, the leveling choice, arcane specialisations and signature spells ([[file:../entity/mastery.org][entity/mastery.org]]); all off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =progression.softcap= | =false= | boolean | Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11) |
+| =progression.master-perks= | =false= | boolean | A skill at 100 grants its master perk (harder blows, surer hits and dodges, locks, prices, running, swimming, falls, cheaper spells of its school) (M11) |
+| =progression.leveling= | =classic= | =classic=, =remastered= | How new characters level; a character keeps the mode it was created with (M11) |
+| =progression.leveling-choice= | =false= | boolean | Character creation shows the path page, where the leveling mode is chosen (M11) |
+| =progression.specialisations= | =false= | boolean | Specialise in one school of magic (the path page, or later by script): cheaper, stronger spells and a perk tree (M11) |
+| =progression.signature-spells= | =false= | boolean | One spell becomes the character's signature and grows with use to level 5: cheaper, stronger, an extra effect from level 4 (M11) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

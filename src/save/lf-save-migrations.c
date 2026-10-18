@@ -21,6 +21,8 @@
 #include "librefall.h"
 #include "save/lf-save-migrations-private.h"
 
+#include <string.h>
+
 /* --- the built-in sections and their current versions --- */
 
 typedef struct {
@@ -70,6 +72,7 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_JOURNEY_SAVE_SECTION, LF_SAVE_VERSION_JOURNEY },
 	{ LF_STEEDS_SAVE_SECTION, LF_SAVE_VERSION_STEEDS },
 	{ LF_GEAR_SAVE_SECTION, LF_SAVE_VERSION_GEAR },
+	{ LF_MASTERY_SAVE_SECTION, LF_SAVE_VERSION_MASTERY },
 };
 
 guint
@@ -368,6 +371,57 @@ entities_2_to_3(
 }
 
 /*
+ * M11 (U11.4): player 2 -> 3.
+ *
+ * The player's entity state (the section's "entity" dictionary) gained
+ * the softcap's bank and the skill gains: "skill-progress" (ad, one
+ * fraction per skill), "skill-gains" (i) and "attribute-gains" (ai, one
+ * count per attribute); its "skills" may now hold values up to 200.  A
+ * character of an older save never climbed past 100 and counted no
+ * gains: the step adds zeros.  Everything else is copied as it is.
+ */
+static GVariant *
+player_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) entity = NULL;
+	GVariantDict dict;
+	GVariantDict inner;
+	gdouble progress[LF_SKILL_COUNT];
+	gint32 gains[LF_ATTRIBUTE_COUNT];
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	entity = g_variant_lookup_value(state, "entity", G_VARIANT_TYPE_VARDICT);
+	if (entity == NULL)
+		/* no player in the save: nothing to convert, the restore judges */
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+
+	memset(progress, 0, sizeof(progress));
+	memset(gains, 0, sizeof(gains));
+	g_variant_dict_init(&inner, entity);
+	if (!g_variant_dict_contains(&inner, "skill-progress"))
+		g_variant_dict_insert_value(&inner, "skill-progress",
+		                            g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, progress,
+		                                                      LF_SKILL_COUNT, sizeof(gdouble)));
+	if (!g_variant_dict_contains(&inner, "skill-gains"))
+		g_variant_dict_insert(&inner, "skill-gains", "i", 0);
+	if (!g_variant_dict_contains(&inner, "attribute-gains"))
+		g_variant_dict_insert_value(&inner, "attribute-gains",
+		                            g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, gains,
+		                                                      LF_ATTRIBUTE_COUNT, sizeof(gint32)));
+	g_variant_dict_insert_value(&dict, "entity", g_variant_dict_end(&inner));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
  * Adding a step: one row per section and version, e.g.
  *
  *   { "player", 2, "the stamina pool", player_2_to_3, "a{sv}" },
@@ -386,6 +440,8 @@ static const SectionStep section_steps[] = {
 	{ LF_STEEDS_SAVE_SECTION, 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
 	{ "entities", 2, "every foe gains its \"foe\" state, plain (elite and champion foes, M11)",
 	  entities_2_to_3, "a{sv}" },
+	{ "player", 2, "the player's skills past 100 and skill gains, zero (progression, M11)",
+	  player_2_to_3, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

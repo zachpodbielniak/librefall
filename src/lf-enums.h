@@ -206,6 +206,11 @@ G_BEGIN_DECLS
  * @LF_HOOK_ITEM_USED: the player uses an item, before any classic use;
  *   consuming it replaces the classic use (consumable; M11 U11.3: the
  *   bandage of Roleplay & Realism)
+ * @LF_HOOK_FORMULA_SPELL_COST: the spell points a spell costs its caster
+ *   (transform of "value"; M11 U11.4: specialisations, master perks and
+ *   signature spells lower it)
+ * @LF_HOOK_FORMULA_SPELL_MAGNITUDE: the magnitude a spell's effect rolled,
+ *   before the target's saving throw (transform; M11 U11.4)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -374,6 +379,9 @@ typedef enum {
 	LF_HOOK_FORMULA_LOOT_MATERIAL,
 	LF_HOOK_FORMULA_CLIMB,
 	LF_HOOK_ITEM_USED,
+	/* M11 (U11.4): progression */
+	LF_HOOK_FORMULA_SPELL_COST,
+	LF_HOOK_FORMULA_SPELL_MAGNITUDE,
 
 	LF_HOOK_LAST
 } LfHookPoint;

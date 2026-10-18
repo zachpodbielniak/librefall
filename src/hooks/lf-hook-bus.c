@@ -86,6 +86,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.3): the loot material and climbing formulas */
 	case LF_HOOK_FORMULA_LOOT_MATERIAL:
 	case LF_HOOK_FORMULA_CLIMB:
+	/* M11 (U11.4): a spell's cost and an effect's magnitude */
+	case LF_HOOK_FORMULA_SPELL_COST:
+	case LF_HOOK_FORMULA_SPELL_MAGNITUDE:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

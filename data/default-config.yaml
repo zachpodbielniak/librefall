@@ -449,6 +449,20 @@ foes:
   # With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11)
   meaner-sizes: true
 
+progression:
+  # Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100)
+  softcap: false
+  # A skill at 100 grants its master perk: harder blows with its weapons, surer hits, dodges, locks and prices, faster running and swimming, softer falls, cheaper spells of its school (M11)
+  master-perks: false
+  # How new characters level: classic (Daggerfall's level-up skill sum) or remastered (a level every 10 skill points, attribute bonuses from the skills used, 12 points to spend); the character keeps the mode it was created with (M11) [classic, remastered]
+  leveling: classic
+  # Character creation shows the path page, where the leveling mode is chosen (M11)
+  leveling-choice: false
+  # A character may specialise in one school of magic (on the path page or later): its spells cost less and work stronger, with a perk tree that grows with the school's skill (M11)
+  specialisations: false
+  # One spell of the spellbook may be the character's signature: it grows a level with use (to 5), costing less and working stronger, and carries an extra effect from level 4 (M11)
+  signature-spells: false
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

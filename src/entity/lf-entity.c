@@ -430,9 +430,22 @@ lf_entity_get_skill(
 	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
 	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0);
 
-	/* DFU GetLiveSkillValue: permanent plus the effects' modifier */
-	return get_priv(self)->skills[skill] +
+	/* DFU GetLiveSkillValue: permanent plus the effects' modifier; M11
+	 * (U11.4): a permanent value past 100 reads as the softcap's
+	 * effective value (a quarter point per point, plus milestones) */
+	return lf_skill_softcap_effective(get_priv(self)->skills[skill]) +
 	       lf_effect_manager_get_skill_mod(get_priv(self)->effects, skill);
+}
+
+gint
+lf_entity_get_base_skill(
+	LfEntity *self,
+	LfSkill   skill
+){
+	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
+	g_return_val_if_fail(skill >= 0 && skill < LF_SKILL_COUNT, 0);
+
+	return get_priv(self)->skills[skill];
 }
 
 void
@@ -444,7 +457,9 @@ lf_entity_set_skill(
 	g_return_if_fail(LF_IS_ENTITY(self));
 	g_return_if_fail(skill >= 0 && skill < LF_SKILL_COUNT);
 
-	get_priv(self)->skills[skill] = CLAMP(value, 0, 100);
+	/* M11 (U11.4): up to the softcap's hard cap; who may pass 100 is
+	 * the skill check's rule (lf_player_raise_skills()) */
+	get_priv(self)->skills[skill] = CLAMP(value, 0, LF_SKILL_HARD_CAP);
 }
 
 gint
@@ -1437,7 +1452,7 @@ parse_base(
 	if (!state_int(dict, "level", 1, 1000, &out->level, error) ||
 	    !state_ints(dict, "attributes", out->attributes, LF_ATTRIBUTE_COUNT, 1,
 	                LF_FORMULAS_MAX_STAT_VALUE, error) ||
-	    !state_ints(dict, "skills", out->skills, LF_SKILL_COUNT, 0, 100, error) ||
+	    !state_ints(dict, "skills", out->skills, LF_SKILL_COUNT, 0, LF_SKILL_HARD_CAP, error) ||
 	    !state_ints(dict, "armor", out->armor, LF_BODY_PART_COUNT, -1000, 1000, error) ||
 	    !state_int(dict, "max-health", 1, G_MAXINT, &out->max_health, error) ||
 	    !state_int(dict, "health", 0, out->max_health, &out->health, error) ||

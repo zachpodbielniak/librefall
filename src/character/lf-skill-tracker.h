@@ -59,6 +59,12 @@ G_BEGIN_DECLS
  * @levels: it counts in the level-up skill sum now (the primary skills,
  *   the major skills but the lowest, the highest minor skill)
  * @recent: points it gained among the recent gains
+ * @base: its permanent value (M11: up to 200 with the softcap; @value is
+ *   the live, effective one)
+ * @past_cap: it climbs past 100 now (M11: `progression.softcap` and a
+ *   career skill); past 100 @fraction includes the banked progress
+ * @title: (nullable): the softcap milestone's title it holds ("Expert"
+ *   .. "Legend", lf_skill_softcap_title()), static
  *
  * One row of the skills tracker.  A boxed type.
  */
@@ -73,6 +79,9 @@ typedef struct {
 	gboolean      maxed;
 	gboolean      levels;
 	gint          recent;
+	gint          base;
+	gboolean      past_cap;
+	const gchar  *title;
 } LfSkillProgress;
 
 GType
@@ -140,7 +149,8 @@ lf_skill_get_display_name(LfSkill skill);
  *
  * Daggerfall's level from the level-up skill sum: level
  * (sum - starting sum + 28) / 15, so every 15 points of the sum make a
- * level.
+ * level.  In the remastered leveling (M11) @sum is the skill points
+ * gained and every %LF_REMASTERED_POINTS_PER_LEVEL make a level.
  */
 typedef struct {
 	gint    level;

@@ -21,6 +21,7 @@
 
 #include "lf-types.h"
 #include "entity/lf-entity.h"
+#include "mastery/lf-mastery-rules.h"
 
 G_BEGIN_DECLS
 
@@ -156,6 +157,18 @@ lf_player_tally_skill(
  * cannot pass 95 while one is mastered); then the level follows the
  * level-up skill sum.
  *
+ * M11 (U11.4): the skills are the permanent values
+ * (lf_entity_get_base_skill()).  With lf_player_set_softcap() the 95 lock
+ * is lifted and a career skill at 100 or more keeps rising to
+ * %LF_SKILL_HARD_CAP: every check banks its scaled uses against the
+ * point's cost (the classic threshold times
+ * lf_skill_softcap_cost_multiplier()) and a point is gained whenever the
+ * bank reaches a whole point (lf_player_get_skill_progress()).  Every
+ * point gained counts towards lf_player_get_skill_gains() and its
+ * governing attribute's gains; in the remastered leveling
+ * (lf_player_set_leveling()) the level is
+ * lf_remastered_level_for_gains() instead of the level-up skill sum.
+ *
  * Returns: %TRUE when the player gained a level
  */
 gboolean
@@ -213,12 +226,113 @@ lf_player_get_scaled_skill_uses(
  * @skill: a skill
  *
  * Returns: %FALSE when the skill is at 100, or at 95 while a primary
- *   skill is mastered (the skill checks then raise it no further)
+ *   skill is mastered (the skill checks then raise it no further); with
+ *   the softcap a career skill rises to %LF_SKILL_HARD_CAP and the 95
+ *   lock is lifted
  */
 gboolean
 lf_player_can_raise_skill(
 	LfPlayer *self,
 	LfSkill   skill
+);
+
+/**
+ * lf_player_set_softcap:
+ * @self: an #LfPlayer
+ * @softcap: whether career skills climb past 100 (M11)
+ *
+ * Not saved with the player: #LfProgression applies
+ * `progression.softcap` to every player it follows.
+ */
+void
+lf_player_set_softcap(
+	LfPlayer *self,
+	gboolean  softcap
+);
+
+/**
+ * lf_player_get_softcap:
+ * @self: an #LfPlayer
+ *
+ * Returns: whether career skills climb past 100
+ */
+gboolean
+lf_player_get_softcap(LfPlayer *self);
+
+/**
+ * lf_player_set_leveling:
+ * @self: an #LfPlayer
+ * @mode: how the level follows the skills (M11)
+ *
+ * Not saved with the player: #LfMastery keeps the character's mode in
+ * its save section and #LfProgression applies it.
+ */
+void
+lf_player_set_leveling(
+	LfPlayer       *self,
+	LfLevelingMode  mode
+);
+
+/**
+ * lf_player_get_leveling:
+ * @self: an #LfPlayer
+ *
+ * Returns: the leveling mode
+ */
+LfLevelingMode
+lf_player_get_leveling(LfPlayer *self);
+
+/**
+ * lf_player_get_skill_progress:
+ * @self: an #LfPlayer
+ * @skill: a skill
+ *
+ * Returns: the fraction of the next point past 100 the skill checks
+ *   banked (0.0 .. < 1.0; 0 below 100)
+ */
+gdouble
+lf_player_get_skill_progress(
+	LfPlayer *self,
+	LfSkill   skill
+);
+
+/**
+ * lf_player_get_skill_gains:
+ * @self: an #LfPlayer
+ *
+ * Returns: skill points the skill checks raised since the character was
+ *   created (M11; saved; 0 for characters of older saves)
+ */
+gint
+lf_player_get_skill_gains(LfPlayer *self);
+
+/**
+ * lf_player_get_attribute_gains:
+ * @self: an #LfPlayer
+ * @attribute: an attribute
+ *
+ * Returns: skill points the skills @attribute governs gained since the
+ *   last lf_player_take_attribute_gains()
+ */
+gint
+lf_player_get_attribute_gains(
+	LfPlayer    *self,
+	LfAttribute  attribute
+);
+
+/**
+ * lf_player_take_attribute_gains:
+ * @self: an #LfPlayer
+ * @out_gains: (array fixed-size=8) (out caller-allocates): the gains per
+ *   #LfAttribute
+ *
+ * Reads the attributes' gains and starts them again from 0 (the
+ * remastered level up).
+ */
+void
+lf_player_take_attribute_gains(
+	LfPlayer *self,
+	gint     *out_gains
 );
 
 /**

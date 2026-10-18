@@ -164,6 +164,16 @@ With =foes.elites= and =foes.champions= some foes you meet are special ([[file:.
 - With =foes.plain-loot-cap= ordinary foes never drop above that tier: the best finds come from elites, champions, bosses and treasure.
 - *Meaner Monsters* (the built-in mod, or =foes.meaner-monsters=): many monsters are harder, rats, bats and zombies weaker, the werewolf, wereboar and dragonling larger.
 
+* Mastery: past 100, perks, leveling, specialisations (M11)
+
+These are options ([[file:options.org][options.org]], =progression=; [[file:../entity/mastery.org][entity/mastery.org]]):
+
+- *Past 100* (=progression.softcap=): your class's skills keep rising after 100, up to 200.  Each point past 100 takes four, then eight, then sixteen times the practice and counts a quarter of a point, with milestones at 125 (Expert), 150 (Master), 175 (Grandmaster) and 200 (Legend).  The skills tracker marks those skills with =^= and shows how much of the next point you have earned.
+- *Master perks* (=progression.master-perks=): a skill at 100 gives a perk, announced the first time: weapon skills strike harder, Critical Strike hits more often, Dodging makes you harder to hit, Lockpicking opens more locks, Mercantile gets better prices, Running and Swimming are faster, Jumping softens falls, each school of magic gets cheaper.  The tracker marks them with =+=.
+- *Leveling* (=progression.leveling=, chosen on the path page with =progression.leveling-choice=): *classic* is Daggerfall's; *remastered* gives a level every 10 skill points in any skill, adds a bonus to the attributes of the skills you used, then lets you spend 12 points, at most 5 on one attribute.
+- *Specialisation* (=progression.specialisations=, on the path page): one school's spells cost 10% less and work 10% stronger, and a perk tree (economy, potency, studious, archmage) opens as the school's skill grows.
+- *Signature spell* (=progression.signature-spells=, chosen by =lf.progression.set_signature()=): the spell grows a level every few casts up to 5, costing less and working stronger, and from level 4 it also drains (or restores) fatigue.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

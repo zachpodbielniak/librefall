@@ -209,6 +209,12 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =foes.plain-loot-cap= | enum | =none= | none, poor, common, uncommon, rare, epic, legendary, artifact | With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) |
 | =foes.meaner-monsters= | boolean | =false= |  | Meaner Monsters (Ralzar, MIT): many monsters spawn with harder levels, health, armour and blows, rats, bats and zombies weaker; the werewolf, wereboar and dragonling larger (M11) |
 | =foes.meaner-sizes= | boolean | =true= |  | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
+| =progression.softcap= | boolean | =false= |  | Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100) |
+| =progression.master-perks= | boolean | =false= |  | A skill at 100 grants its master perk: harder blows with its weapons, surer hits, dodges, locks and prices, faster running and swimming, softer falls, cheaper spells of its school (M11) |
+| =progression.leveling= | enum | =classic= | classic, remastered | How new characters level: classic (Daggerfall's level-up skill sum) or remastered (a level every 10 skill points, attribute bonuses from the skills used, 12 points to spend); the character keeps the mode it was created with (M11) |
+| =progression.leveling-choice= | boolean | =false= |  | Character creation shows the path page, where the leveling mode is chosen (M11) |
+| =progression.specialisations= | boolean | =false= |  | A character may specialise in one school of magic (on the path page or later): its spells cost less and work stronger, with a perk tree that grows with the school's skill (M11) |
+| =progression.signature-spells= | boolean | =false= |  | One spell of the spellbook may be the character's signature: it grows a level with use (to 5), costing less and working stronger, and carries an extra effect from level 4 (M11) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

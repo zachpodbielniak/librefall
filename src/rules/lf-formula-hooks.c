@@ -55,9 +55,11 @@ lf_formula_hooks_get_bus(void)
 gboolean
 lf_formula_hooks_is_formula(LfHookPoint point)
 {
-	/* M11 (U11.3) appended two formulas after the M8 range */
+	/* M11 appended formulas after the M8 range: U11.3 the loot material
+	 * and climbing, U11.4 a spell's cost and an effect's magnitude */
 	return (point >= LF_HOOK_FORMULA_TO_HIT && point <= LF_HOOK_FORMULA_FALL_DAMAGE) ||
-	       point == LF_HOOK_FORMULA_LOOT_MATERIAL || point == LF_HOOK_FORMULA_CLIMB;
+	       point == LF_HOOK_FORMULA_LOOT_MATERIAL || point == LF_HOOK_FORMULA_CLIMB ||
+	       point == LF_HOOK_FORMULA_SPELL_COST || point == LF_HOOK_FORMULA_SPELL_MAGNITUDE;
 }
 
 /*

@@ -464,6 +464,10 @@
 /* M11 (U11.2): elite and champion foes */
 #include "foes/lf-foe-rank.h"
 #include "foes/lf-foes.h"
+/* M11 (U11.4): skills past 100, master perks, leveling, specialisations,
+ * signature spells */
+#include "mastery/lf-mastery-rules.h"
+#include "mastery/lf-mastery.h"
 
 /* M9 (U9.1): Daggerfall Unity loose files, replacement packs, the Overhauls window */
 #include "audio/lf-ogg.h"

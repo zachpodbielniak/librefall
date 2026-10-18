@@ -370,6 +370,27 @@ The player's progression and resting on the session the API knows (=world-ready=
 | =resting()= | none | boolean | |
 | =cancel_rest()= | none | =true= | ends a running rest as =cancelled= |
 | =hours_rested()= | none | hours of the running (or last) rest | |
+| =leveling()= | none | the character's =LfLevelingMode= nick (=classic=, =remastered=) | M11 U11.4, [[file:../entity/mastery.org][entity/mastery.org]] |
+| =set_leveling(mode)= | =LfLevelingMode= nick | =true= | =lf_mastery_set_leveling()=; a bad nick raises |
+| =softcap()= | none | =true= while career skills climb past 100 (=progression.softcap=) | |
+| =base_skill(skill)= | =LfSkill= nick | the permanent value (0 .. 200) | =lf_entity_get_base_skill()=; =lf.player= reads the effective one |
+| =set_base_skill(skill, value)= | =LfSkill= nick, 0 .. 200 | the permanent value afterwards | =lf_entity_set_skill()= (trainers, tests); out of range raises |
+| =effective(value)= | a permanent value | what it counts as (200: 140) | =lf_skill_softcap_effective()= |
+| =skill_progress(skill)= | =LfSkill= nick | the banked part of the next point past 100 (0 .. 1) | |
+| =skill_gains()= | none | skill points the checks raised since creation | the remastered level |
+| =allowance(attribute)= | =LfAttribute= nick | pending points the attribute may still take (remastered: at most 5 a level) | |
+| =master(skill)= | =LfSkill= nick | =true= when its master perk works (=progression.master-perks=, the skill at 100) | |
+| =master_perk(skill)= | =LfSkill= nick | the perk's name, =nil= without one | |
+| =specialisation()= | none | the =LfSpecialisation= nick (=none= without =progression.specialisations=) | |
+| =specialise(school)= | =destruction= .. =thaumaturgy= | =true= | =lf_mastery_specialise()=; the option off or a school chosen already raise |
+| =perk_points()= | none | perk points the specialisation earned | |
+| =perk_rank(perk)= | =economy=, =potency=, =studious=, =archmage= | its rank | |
+| =buy_perk(perk)= | an =LfArcanePerk= nick | =true= | =lf_mastery_buy_perk()=; no point, the top rank or a closed perk raise |
+| =signature()= | none | the signature spell's name, =nil= for none | |
+| =set_signature(name)= | a spell of the spellbook, ="" to give it up | =true= | =lf_mastery_set_signature()=; the option off or an unknown spell raise |
+| =signature_level()= | none | 1 .. 5, 0 without one | |
+| =signature_casts()= | none | casts towards the next level | |
+| =describe()= | none | the character's path in a few lines | =lf_mastery_describe()= |
 
 ** lf.chargen (=src/scripting/lf-script-api-chargen.c=, M4)
 
@@ -401,6 +422,7 @@ Character creation without windows, under the same rules (=LfChargen=, see [[fil
 | =biography_skill(nick)= | =LfSkill= nick | the summed skill effects of the biography answers given so far | DFU =BiogFile.GetSkillEffects=: the bonus skill and summary windows show them on top of =skill()=; the new game adds them to the player (clamped to 0 .. 100), so the player's skill is =skill() + biography_skill()= |
 | =bonus_points()= | none | attribute points left | |
 | =reflexes(nick)= | =very-high= .. =very-low= | step | |
+| =path(leveling [, school])= | =classic= or =remastered=, an =LfSpecialisation= nick (default =none=) | step | M11 U11.4: =lf_chargen_set_path()= at the reflexes or the summary; refused (raises) when its =progression= option is off ([[file:../entity/mastery.org][entity/mastery.org]]) |
 | =next()=, =accept()=, =back()= | none | step | =accept()= emits =finished= |
 | =random()= | none | the name | =start.skip-chargen='s random character (begins a creation when none was begun) |
 | =start()= | none | =true= | =lf_new_game_start()= with the finished character (=character-created=); for the front end's creation =true= when accepting started the game, else raises with the front end's message |
