@@ -1394,8 +1394,10 @@ duel_open(
 
 	memset(d, 0, sizeof(*d));
 	lf_ts_world_setup(&d->world);
+	/* a fixed seed: an unseeded session seeds from the clock, and the
+	 * damage comparisons of a few dozen rolls then fail now and then */
 	g_object_set(d->world.config, "combat-techniques", TRUE, "controls-weapon-swing-mode",
-	             LF_WEAPON_SWING_MODE_CLICK, NULL);
+	             LF_WEAPON_SWING_MODE_CLICK, "debug-seed", 1212, NULL);
 	d->session = lf_ts_world_new_session(&d->world);
 	d->melee = lf_session_get_melee(d->session);
 	d->player = lf_session_get_player(d->session);
@@ -1679,7 +1681,15 @@ test_perf_forty(void)
 	tactics = measure_forty(TRUE);
 	g_test_message("40 foes: %.3f ms a tick classic, %.3f ms with tactics, telegraphs, poise and props",
 	               classic, tactics);
+	/* the M12 layer costs a small multiple of the classic AI in any build */
+	g_assert_cmpfloat(tactics, <, classic * 4.0 + 1.0);
+	/*
+	 * the absolute budget is a release build's: a debug or sanitizer
+	 * build (-O0, instrumented) measures its own overhead, not the AI's
+	 */
+#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__)
 	g_assert_cmpfloat(tactics, <, PERF_BUDGET_MS);
+#endif
 }
 
 int

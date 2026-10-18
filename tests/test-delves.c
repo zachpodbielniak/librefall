@@ -1244,7 +1244,8 @@ test_session_save(
 		for (i = 0; i < G_N_ELEMENTS(broken); i++) {
 			g_autoptr(GVariant) bad = NULL;
 
-			bad = g_variant_ref_sink(g_variant_parse(NULL, broken[i], NULL, NULL, &error));
+			/* g_variant_parse() returns a full (non-floating) reference */
+			bad = g_variant_parse(NULL, broken[i], NULL, NULL, &error);
 			g_assert_no_error(error);
 			g_assert_false(lf_delves_restore_state(f->delves, bad, &error));
 			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -1256,8 +1257,9 @@ test_session_save(
 	/* an unknown talent (a later release's) is refunded, not refused */
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "companion-xp", g_variant_new_int64(lf_delve_companion_xp_for_level(5)));
-	g_variant_builder_add(&builder, "{sv}", "talents", g_variant_parse(G_VARIANT_TYPE("a{si}"),
-	                      "{'wings': 2, 'bulwark': 9}", NULL, NULL, NULL));
+	/* g_variant_new_parsed() is floating: the builder takes it */
+	g_variant_builder_add(&builder, "{sv}", "talents",
+	                      g_variant_new_parsed("@a{si} {'wings': 2, 'bulwark': 9}"));
 	{
 		g_autoptr(GVariant) odd = NULL;
 

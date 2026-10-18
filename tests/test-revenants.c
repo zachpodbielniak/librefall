@@ -107,8 +107,10 @@ test_rules(void)
 			g_assert_null(strstr(one, "%s"));
 			if (g_strcmp0(one, two) != 0)
 				changed++;
-			if (strstr(one, "Ayla") != NULL)
+			if (strstr(one, "Ayla") != NULL) {
+				g_free(bane);
 				bane = g_strdup(one);
+			}
 		}
 		/* a new grade is mostly a new epithet; some name the player */
 		g_assert_cmpuint(changed, >, 50);
@@ -304,7 +306,8 @@ test_record_state(void)
 		g_assert_cmpint(lf_revenant_get_end(dead), ==, LF_REVENANT_END_SLAIN);
 	}
 	{
-		g_autoptr(LfRevenant) none = lf_revenant_new_from_state(g_variant_new_int32(3), &error);
+		g_autoptr(GVariant) three = g_variant_ref_sink(g_variant_new_int32(3));
+		g_autoptr(LfRevenant) none = lf_revenant_new_from_state(three, &error);
 
 		g_assert_null(none);
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -992,7 +995,11 @@ test_kill(
 	g_assert_true(lf_entity_is_dead(LF_ENTITY(enemy)));
 	g_assert_nonnull(trophy);
 	expected = lf_revenant_make_trophy_name(lf_revenant_get_given(revenant), lf_revenant_get_seed(revenant));
-	g_assert_cmpstr(lf_item_get_name(trophy), ==, expected);
+	{
+		g_autofree gchar *name = lf_item_get_name(trophy);
+
+		g_assert_cmpstr(name, ==, expected);
+	}
 	g_assert_cmpstr(lf_revenant_get_trophy(revenant), ==, expected);
 	g_assert_cmpint(lf_item_get_tier(trophy), ==, lf_revenant_trophy_tier(2));
 	corpse = lf_enemy_get_corpse(enemy);
@@ -1278,7 +1285,11 @@ test_state(
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 		g_clear_error(&error);
 	}
-	g_assert_false(lf_revenants_restore_state(f->revenants, g_variant_new_int32(1), &error));
+	{
+		g_autoptr(GVariant) one = g_variant_ref_sink(g_variant_new_int32(1));
+
+		g_assert_false(lf_revenants_restore_state(f->revenants, one, &error));
+	}
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_assert_cmpuint(lf_revenants_get_count(f->revenants, FALSE), ==, 3);
 }

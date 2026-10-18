@@ -2003,6 +2003,9 @@ build_state(
 	now = now_of(self);
 	g_variant_builder_init(&records, G_VARIANT_TYPE("av"));
 	for (i = 0; i < self->records->len; i++) {
+		/* lf_revenant_save_state() is transfer full (sunk): the builder
+		 * takes a reference of its own, this one is dropped */
+		g_autoptr(GVariant) record = NULL;
 		LfRevenant *revenant;
 
 		revenant = (LfRevenant *)g_ptr_array_index(self->records, i);
@@ -2015,10 +2018,11 @@ build_state(
 			copy->due = MAX(copy->due, now + LF_REVENANT_LOST_SECONDS);
 			copy->load_id = 0;
 			g_clear_pointer(&copy->space_key, g_free);
-			g_variant_builder_add(&records, "v", lf_revenant_save_state(copy));
+			record = lf_revenant_save_state(copy);
 		} else {
-			g_variant_builder_add(&records, "v", lf_revenant_save_state(revenant));
+			record = lf_revenant_save_state(revenant);
 		}
+		g_variant_builder_add(&records, "v", record);
 	}
 	g_variant_builder_init(&forgotten, G_VARIANT_TYPE("au"));
 	for (i = 0; i < self->forgotten->len; i++)
