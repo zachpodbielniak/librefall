@@ -50,6 +50,14 @@ G_BEGIN_DECLS
 #define LF_TOWN_WATCH_MAX_DEFENDERS (4)
 
 /**
+ * LF_TOWN_WATCH_RAID_STRENGTH:
+ * What one guard of the roster adds to a town's defenders when a
+ * raiding party of the living world arrives (%LF_HOOK_RAID_DEFEND, with
+ * ai.town-watch; the M13 integration).
+ */
+#define LF_TOWN_WATCH_RAID_STRENGTH (3)
+
+/**
  * LF_TOWN_WATCH_RESPAWN_MINUTES:
  *
  * Game minutes before a fallen guard's place in the roster is filled

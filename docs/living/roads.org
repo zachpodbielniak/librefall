@@ -58,7 +58,7 @@ Activating a caravan (the =activate= hook, early: the player's ray against the b
 2. Otherwise =raid-defend= (transform) is emitted with =town=, =attackers= (the band's strength) and =defenders= (the town's own: a city 40, a hamlet 20, a village 10, else 5, =lf_living_get_town_defence()=, plus what =lf_living_raid_add_defenders()= added); a handler may change =defenders=.
 3. Attackers against defenders, each times 0.5 .. 1.5: the town is *plundered* (=lf_living_is_town_plundered()= for =LF_LIVING_PLUNDER_DAYS=) or the raiders are *repelled*.  =raid-ended= (=id=, =town=, =outcome=, =attackers=, =defenders=) and a message follow; the band leaves the roads an hour later.
 
-*The defenders' seam*: the town watch (U12.4, not on this branch) adds its strength with =lf_living_raid_add_defenders()= while a raid is pending (it learns of raids from =raid-announced= or =LfLiving::raid-announced=), or connects to =raid-defend= and raises =defenders=; mods do the same (=lf.living.defend()=).
+*The defenders' seam*: the town watch (U12.4; joined at the M13 integration: with =ai.town-watch= it adds its roster on =raid-defend=, [[file:../crime/town-watch.org][crime/town-watch.org]]) can add its strength with =lf_living_raid_add_defenders()= while a raid is pending (it learns of raids from =raid-announced= or =LfLiving::raid-announced=), or connects to =raid-defend= and raises =defenders=; mods do the same (=lf.living.defend()=).
 
 * Hooks
 

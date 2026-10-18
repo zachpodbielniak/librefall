@@ -48,6 +48,13 @@ Each town (by map pixel) fields =LF_TOWN_WATCH_ROSTER= (6) guards.  A defender t
 
 The watch remembers the threats the player hurt (=damage-applied= with the player as the attacker).  When such a monster dies in town, whoever struck the last blow, =LfTownWatch::helped(region, delta)= fires and the people of the town's region (=lf_faction_table_get_region_faction()=) think better of the player: +=LF_TOWN_WATCH_REPUTATION= (1), without propagation, reason ="town-watch"=, at most =LF_TOWN_WATCH_REPUTATION_PER_DAY= (5) per game day and region (past the cap =delta= is 0).  A monster the player never touched earns nothing.  Killing monsters is never a crime: the crime system only charges blows at people and at the city watch's team.
 
+* Raids and Oblivion gates (M13)
+
+Joined at the M13 integration:
+
+- The living world's raids ([[file:../living/roads.org][living/roads.org]]): with =ai.town-watch= the watch connects to =raid-defend= (early priority) and adds its roster to the town's defenders, =LF_TOWN_WATCH_ROSTER= (6) guards of =LF_TOWN_WATCH_RAID_STRENGTH= (3) each, less the fallen whose places are not back yet when the raid strikes the town the player is in.
+- The Daedra of an Oblivion gate ([[file:../events/gates.org][events/gates.org]]) are ordinary hostile monsters: once they follow the player into the town the watch answers them like any monster.  The portal stands outside the town's south edge, so a fight at the portal itself stays the player's.
+
 * Saving
 
 Nothing of the watch's own is saved.  The defenders are enemies of the active space: their records carry an optional ="defender"= boolean (written only for a defender), so they defend again after a load; every other enemy's record is the layout it always was, and a record without the key (every earlier save) reads as no defender, so no conversion step is needed.  The roster, the incident and the day's reward count belong to a session.

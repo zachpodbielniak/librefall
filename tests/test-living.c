@@ -481,6 +481,7 @@ typedef struct {
 	gboolean       call_off;
 	gint           defenders;   /* -1: leave the hook's value */
 	gchar         *outcome;
+	gint           ended_defenders;
 } RoadFixture;
 
 static gboolean
@@ -542,6 +543,7 @@ on_ended(
 	f->ended++;
 	g_free(f->outcome);
 	f->outcome = g_strdup(lf_hook_event_get_string(event, "outcome"));
+	f->ended_defenders = (gint)lf_hook_event_get_int(event, "defenders", -1);
 	return FALSE;
 }
 
@@ -625,7 +627,11 @@ road_setup(
 	lf_ts_world_setup(&f->world);
 	lf_tm_add_m3_data(f->world.arena2);
 	f->saves = g_build_filename(f->world.root, "saves", NULL);
-	g_object_set(f->world.config, "saves-dir", f->saves, "start-in-dungeon", FALSE, "start-tutorial", FALSE, NULL);
+	/* a fixed seed: the living world's stream follows the session's seed,
+	 * and a clock seed made the spawning and Lua cases flaky (M13
+	 * integration) */
+	g_object_set(f->world.config, "saves-dir", f->saves, "start-in-dungeon", FALSE, "start-tutorial", FALSE,
+	             "debug-seed", 13, NULL);
 	f->session = lf_ts_world_new_session(&f->world);
 	options = lf_new_game_options_new_from_config(f->world.config);
 	g_assert_true(lf_new_game_start(f->session, options, &error));
@@ -1082,6 +1088,27 @@ test_raids(
 	g_assert_cmpstr(f->outcome, ==, "repelled");
 	g_assert_false(lf_living_is_town_plundered(f->living, "Alpha"));
 	g_assert_false(lf_living_raid_add_defenders(f->living, raid, 5));
+
+	/* --- the M13 integration's seam: with ai.town-watch the town watch
+	 * (U12.4) adds its roster to every raid's defenders --- */
+	{
+		gint without;
+
+		raid = lf_living_schedule_raid(f->living, "Gamma", &error);
+		g_assert_no_error(error);
+		for (hours = 0; hours < 60 && lf_living_group_get_raid_outcome(raid) == LF_RAID_OUTCOME_PENDING; hours++)
+			lf_living_advance(f->living, 3600.0);
+		g_assert_cmpint(lf_living_group_get_raid_outcome(raid), !=, LF_RAID_OUTCOME_PENDING);
+		without = f->ended_defenders;
+		g_assert_cmpint(without, >, 0);
+		g_object_set(f->world.config, "ai-town-watch", TRUE, NULL);
+		raid = lf_living_schedule_raid(f->living, "Gamma", &error);
+		g_assert_no_error(error);
+		for (hours = 0; hours < 60 && lf_living_group_get_raid_outcome(raid) == LF_RAID_OUTCOME_PENDING; hours++)
+			lf_living_advance(f->living, 3600.0);
+		g_assert_cmpint(f->ended_defenders, ==, without + LF_TOWN_WATCH_ROSTER * LF_TOWN_WATCH_RAID_STRENGTH);
+		g_object_set(f->world.config, "ai-town-watch", FALSE, NULL);
+	}
 
 	/* --- a hook leaves no defenders: the town is plundered --- */
 	f->defenders = 0;

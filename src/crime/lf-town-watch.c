@@ -395,6 +395,34 @@ on_post_update(
 	return FALSE;
 }
 
+/*
+ * The M13 integration's seam with U13.6: a raiding party of the living
+ * world reached a town.  With ai.town-watch the town's watch turns out
+ * for it: %LF_TOWN_WATCH_ROSTER guards, each worth
+ * %LF_TOWN_WATCH_RAID_STRENGTH of the raid's defenders (the town's
+ * fallen guards are only counted for the town the player is in).
+ */
+static gboolean
+on_raid_defend(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfTownWatch *self;
+	gint guards;
+
+	self = LF_TOWN_WATCH(user_data);
+	if (!config_enabled(self))
+		return FALSE;
+	guards = LF_TOWN_WATCH_ROSTER;
+	if (self->town != NO_TOWN && current_town(self) == self->town) {
+		expire_returns(self);
+		guards = MAX(0, guards - (gint)self->returns->len);
+	}
+	lf_hook_event_set_int(event, "defenders",
+	                      lf_hook_event_get_int(event, "defenders", 0) + guards * LF_TOWN_WATCH_RAID_STRENGTH);
+	return FALSE;
+}
+
 /* a new space: the incident ends (the defenders stay with their space) */
 static gboolean
 on_space_changed(
@@ -533,6 +561,10 @@ lf_town_watch_attach(LfSession *session)
 		lf_hook_bus_connect_full(self->hooks, LF_HOOK_SPACE_CHANGED, self->owner, on_space_changed,
 		                         self, NULL, 0);
 		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, self->owner, on_forget, self, NULL, 0);
+		/* M13 integration: the watch defends against the living world's
+		 * raids (U13.6's raid-defend seam) */
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_RAID_DEFEND, self->owner, on_raid_defend, self,
+		                         NULL, LF_HOOK_PRIORITY_EARLY);
 		lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, self->owner, on_forget, self,
 		                         NULL, 0);
 	}
