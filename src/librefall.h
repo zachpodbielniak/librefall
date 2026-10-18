@@ -547,6 +547,7 @@
 #include "online/lf-server-item-authority.h"
 #include "online/lf-server-delivery.h"
 #include "online/lf-server-market.h"
+#include "online/lf-online-goods.h"
 
 #undef LIBREFALL_INSIDE
 

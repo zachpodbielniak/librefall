@@ -24,6 +24,17 @@
  *   - accounts holding trade escrow are named in the realm's "market"
  *     section; at the start their escrow entries follow the ledger's
  *     owner (still theirs: returned; the partner's: delivered to them).
+ * Deliveries of an item are written before the record that closes what
+ * produced them, and are written once per item (deliver_item()), so a
+ * crash between the two at most repeats a step the start finishes.
+ *
+ * Goods crossing between a client's game and the ledger (sell, offer,
+ * deposit, withdraw, collect) carry the client's intent id; the ledger
+ * operation (or the minted item's id) is derived from the account and
+ * the intent, so a request is carried out at most once and RESOLVE can
+ * tell a client that lost its connection what happened.  Bids, buyouts
+ * and trades use operation ids from this process's nonce and a serial,
+ * never reused.
  */
 
 #include "librefall.h"
@@ -108,6 +119,8 @@ struct _LfServerMarket {
 	GHashTable            *trade_of;    /* account -> Trade* (borrowed) */
 	GHashTable            *buckets;     /* account -> Bucket* */
 	gint64                 last_sweep;
+	gchar                 *nonce;       /* this process's operation id prefix */
+	guint64                serial;      /* operations taken under the nonce */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerMarket, lf_server_market, G_TYPE_OBJECT)
@@ -189,6 +202,68 @@ operation_id(
 	va_end(args);
 	digest = g_compute_checksum_for_string(G_CHECKSUM_SHA1, text, -1);
 	return g_strdup_printf("%s-%s", prefix, digest);
+}
+
+/* an operation id that is never reused: the process nonce and a serial */
+static gchar *
+fresh_operation(
+	LfServerMarket *self,
+	const gchar    *prefix,
+	const gchar    *what
+){
+	self->serial++;
+	return operation_id(prefix, "%s/%" G_GUINT64_FORMAT "/%s", self->nonce, self->serial, what);
+}
+
+/* the intent of a goods-moving request: the client's (validated), else a
+ * fresh one (such a request cannot be resolved later); NULL when bad */
+static gchar *
+request_intent(const gchar *given)
+{
+	if (given == NULL || given[0] == '\0')
+		return g_uuid_string_random();
+	if (!lf_online_account_is_valid(given))
+		return NULL;
+	return g_strdup(given);
+}
+
+/* the operations and item ids derived from an account's intent */
+static gchar *
+deposit_operation(
+	const gchar *account,
+	const gchar *intent
+){
+	return operation_id("dep", "%s/%s", account, intent);
+}
+
+static gchar *
+withdraw_operation(
+	const gchar *account,
+	const gchar *intent
+){
+	return operation_id("wd", "%s/%s", account, intent);
+}
+
+static gchar *
+collect_operation(
+	const gchar *account,
+	const gchar *intent,
+	const gchar *item
+){
+	return operation_id("col", "%s/%s/%s", account, intent, item);
+}
+
+static gchar *
+intent_item_id(
+	const gchar *account,
+	const gchar *intent
+){
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *digest = NULL;
+
+	text = g_strdup_printf("%s/%s", account, intent);
+	digest = g_compute_checksum_for_string(G_CHECKSUM_SHA1, text, -1);
+	return g_strconcat("i", digest, NULL);
 }
 
 static gchar *
@@ -337,6 +412,74 @@ deliver(
 		          item != NULL ? lf_market_item_get_id(item) : "a notice", account,
 		          lf_enum_to_nick(LF_TYPE_MARKET_DELIVERY_KIND, (gint)kind), error->message);
 	return id;
+}
+
+static gchar *
+item_owner(
+	LfServerMarket *self,
+	const gchar    *id
+);
+
+/* the entry of @account's queue holding the market item @id, 0 for none */
+static guint64
+queued_entry(
+	LfServerMarket *self,
+	const gchar    *account,
+	const gchar    *id
+){
+	g_autoptr(GPtrArray) entries = NULL;
+	guint i;
+
+	entries = lf_server_delivery_queue_list(self->deliveries, account, NULL);
+	for (i = 0; entries != NULL && i < entries->len; i++) {
+		LfServerDelivery *entry;
+		LfMarketItem *item;
+
+		entry = (LfServerDelivery *)g_ptr_array_index(entries, i);
+		item = lf_server_delivery_get_item(entry);
+		if (item != NULL && g_strcmp0(lf_market_item_get_id(item), id) == 0)
+			return lf_server_delivery_get_id(entry);
+	}
+	return 0;
+}
+
+/*
+ * deliver_item:
+ * An item's delivery, written once: the ledger must name @account the
+ * item's owner (a collected item is burned, one that moved on is
+ * someone else's) and a queue entry holding the item already stands for
+ * it.  Steps that a crash may repeat (closing a lot, ending a trade)
+ * deliver through here, so repeating them never doubles an item.
+ * Returns: the entry's id, 0 when skipped or failed
+ */
+static guint64
+deliver_item(
+	LfServerMarket       *self,
+	const gchar          *account,
+	LfMarketDeliveryKind  kind,
+	LfMarketItem         *item,
+	gint64                coins,
+	const gchar          *from,
+	const gchar          *house,
+	const gchar          *note
+){
+	g_autofree gchar *owner = NULL;
+	const gchar *id;
+	guint64 entry;
+
+	id = lf_market_item_get_id(item);
+	if (id != NULL) {
+		owner = item_owner(self, id);
+		if (g_strcmp0(owner, account) != 0) {
+			g_message("online market: %s is not %s's (owner %s); no delivery", id, account,
+			          owner != NULL ? owner : "unknown");
+			return 0;
+		}
+		entry = queued_entry(self, account, id);
+		if (entry != 0)
+			return entry;
+	}
+	return deliver(self, account, kind, item, coins, from, house, note);
 }
 
 static guint
@@ -714,23 +857,28 @@ finish_sale(
 	gint64 cut;
 	gint64 proceeds;
 
-	listing = (Listing *)g_ptr_array_steal_index(house->listings, index);
+	g_autofree gchar *sold = NULL;
+
+	/* the winner's item first: a crash before the house is written
+	 * repeats this at the start, and deliver_item() writes it once (the
+	 * seller's notice carries no goods: the ledger paid the purse) */
+	listing = (Listing *)g_ptr_array_index(house->listings, index);
 	cut = lrg_mmo_market_lot_cut(price, listing->cut);
 	proceeds = price - cut + listing->deposit;
-	add_history(house, lf_market_item_get_kind(listing->item), price, now_seconds(self));
-	store_house(self, house);
-
-	text = g_strdup_printf("%s sold for %" G_GINT64_FORMAT " gold (%" G_GINT64_FORMAT
-	                       " after the house's cut, the deposit returned)",
-	                       lf_market_item_get_name(listing->item), price, proceeds);
-	deliver(self, listing->seller, LF_MARKET_DELIVERY_SOLD, NULL, proceeds, buyer, house->id, text);
-	notify(self, listing->seller, LF_MARKET_DELIVERY_SOLD, text);
-	g_clear_pointer(&text, g_free);
 	text = g_strdup_printf("You won %s for %" G_GINT64_FORMAT " gold",
 	                       lf_market_item_get_name(listing->item), price);
-	deliver(self, buyer, LF_MARKET_DELIVERY_WON, listing->item, price, listing->seller, house->id,
-	        text);
+	deliver_item(self, buyer, LF_MARKET_DELIVERY_WON, listing->item, price, listing->seller, house->id,
+	             text);
+	sold = g_strdup_printf("%s sold for %" G_GINT64_FORMAT " gold (%" G_GINT64_FORMAT
+	                       " after the house's cut, the deposit returned)",
+	                       lf_market_item_get_name(listing->item), price, proceeds);
+	deliver(self, listing->seller, LF_MARKET_DELIVERY_SOLD, NULL, proceeds, buyer, house->id, sold);
+
+	listing = (Listing *)g_ptr_array_steal_index(house->listings, index);
+	add_history(house, lf_market_item_get_kind(listing->item), price, now_seconds(self));
+	store_house(self, house);
 	notify(self, buyer, LF_MARKET_DELIVERY_WON, text);
+	notify(self, listing->seller, LF_MARKET_DELIVERY_SOLD, sold);
 	listing_free(listing);
 }
 
@@ -745,12 +893,14 @@ finish_return(
 	Listing *listing;
 	g_autofree gchar *text = NULL;
 
-	listing = (Listing *)g_ptr_array_steal_index(house->listings, index);
-	store_house(self, house);
+	/* the delivery before the house record, as in finish_sale() */
+	listing = (Listing *)g_ptr_array_index(house->listings, index);
 	text = g_strdup_printf("%s %s; it waits at the auctioneer", lf_market_item_get_name(listing->item),
 	                       why);
-	deliver(self, listing->seller, LF_MARKET_DELIVERY_RETURNED, listing->item, 0, NULL, house->id,
-	        text);
+	deliver_item(self, listing->seller, LF_MARKET_DELIVERY_RETURNED, listing->item, 0, NULL, house->id,
+	             text);
+	listing = (Listing *)g_ptr_array_steal_index(house->listings, index);
+	store_house(self, house);
 	notify(self, listing->seller, LF_MARKET_DELIVERY_RETURNED, text);
 	listing_free(listing);
 }
@@ -847,12 +997,19 @@ lf_server_market_sweep(LfServerMarket *self)
 /* ------------------------------------------------------------------ */
 /* Ledger items                                                       */
 
-/* gives a claimed item its id and mints it to @owner */
+/*
+ * mint:
+ * Gives a claimed item the id derived from its owner's intent and mints
+ * it to @owner.  The id exists once: a second request with the same
+ * intent is refused here and changes nothing, and RESOLVE learns from
+ * the item's existence that the request was carried out.
+ */
 static gboolean
 mint(
 	LfServerMarket  *self,
 	LfMarketItem    *item,
 	const gchar     *owner,
+	const gchar     *intent,
 	GError         **error
 ){
 	g_autofree gchar *id = NULL;
@@ -861,9 +1018,8 @@ mint(
 	g_autoptr(GVariant) normal = NULL;
 	g_autoptr(GBytes) metadata = NULL;
 
-	id = take_id(self, &self->next_item, "i", error);
-	if (id == NULL)
-		return FALSE;
+	(void)self;
+	id = intent_item_id(owner, intent);
 	lf_market_item_set_id(item, id);
 	definition = g_strdup_printf("item-%d-%d", lf_market_item_get_group(item),
 	                             lf_market_item_get_group_index(item));
@@ -1055,8 +1211,13 @@ commit_trade(
 			((Offered *)g_ptr_array_index(trade->items[1], i))->item));
 	g_ptr_array_add(ids_a, NULL);
 	g_ptr_array_add(ids_b, NULL);
-	operation = operation_id("trade", "%" G_GUINT64_FORMAT "/%s/%s", trade->id, trade->account[0],
-	                         trade->account[1]);
+	{
+		g_autofree gchar *what = NULL;
+
+		what = g_strdup_printf("%" G_GUINT64_FORMAT "/%s/%s", trade->id, trade->account[0],
+		                       trade->account[1]);
+		operation = fresh_operation(self, "trade", what);
+	}
 	if (!lrg_mmo_market_exchange(self->ledger, trade->account[0], (const gchar *const *)ids_a->pdata,
 	                             trade->coins[0], trade->account[1],
 	                             (const gchar *const *)ids_b->pdata, trade->coins[1], operation,
@@ -1081,16 +1242,19 @@ commit_trade(
 			g_autoptr(GError) local = NULL;
 			g_autofree gchar *text = NULL;
 
+			/* the receiver's entry first, then the giver's escrow entry
+			 * goes: a crash between them is finished by
+			 * reconcile_escrow(), and deliver_item() writes once */
 			offered = (Offered *)g_ptr_array_index(trade->items[side], i);
+			text = g_strdup_printf("%s from %s", lf_market_item_get_name(offered->item),
+			                       trade->name[side]);
+			deliver_item(self, trade->account[other], LF_MARKET_DELIVERY_TRADE, offered->item, 0,
+			             trade->account[side], "", text);
 			taken = lf_server_delivery_queue_take(self->deliveries, trade->account[side],
 			                                      offered->entry, &local);
 			if (taken == NULL)
 				g_warning("online market: trade %" G_GUINT64_FORMAT ": escrow entry: %s",
 				          trade->id, local->message);
-			text = g_strdup_printf("%s from %s", lf_market_item_get_name(offered->item),
-			                       trade->name[side]);
-			deliver(self, trade->account[other], LF_MARKET_DELIVERY_TRADE, offered->item, 0,
-			        trade->account[side], "", text);
 		}
 	}
 	g_message("online market: trade %" G_GUINT64_FORMAT " between %s and %s done", trade->id,
@@ -1164,15 +1328,20 @@ handle_trade(
 			send_trade_refusal(self, account, "Stand next to the player you want to trade with");
 			return;
 		}
-		created = g_new0(Trade, 1);
-		created->id = self->next_trade++;
 		{
 			g_autoptr(GError) error = NULL;
 
-			/* trade ids name ledger operations: never reused after a restart */
-			if (!save_counters(self, &error))
+			/* trade ids are durable: never reused after a restart */
+			self->next_trade++;
+			if (!save_counters(self, &error)) {
+				self->next_trade--;
 				g_warning("online market: cannot save the trade counter: %s", error->message);
+				send_trade_refusal(self, account, "The server failed; nothing changed");
+				return;
+			}
 		}
+		created = g_new0(Trade, 1);
+		created->id = self->next_trade - 1;
 		created->account[0] = g_strdup(account);
 		created->account[1] = g_strdup(target);
 		created->name[0] = g_strdup(player_name(self, account));
@@ -1226,10 +1395,17 @@ handle_trade(
 		g_autoptr(LfMarketItem) item = NULL;
 		g_autoptr(GError) error = NULL;
 		g_autofree gchar *text = NULL;
+		g_autofree gchar *intent = NULL;
 		guint total;
 		Offered *offered;
 		guint64 entry;
 
+		/* an offer's intent travels in the target field */
+		intent = request_intent(target);
+		if (intent == NULL) {
+			send_trade(self, trade, side, LF_TRADE_STATE_NONE, "That offer is malformed");
+			return;
+		}
 		if (trade->items[side]->len >= LF_TRADE_MAX_ITEMS) {
 			send_trade(self, trade, side, LF_TRADE_STATE_NONE, "No room for more items");
 			return;
@@ -1256,15 +1432,24 @@ handle_trade(
 				return;
 			}
 		}
-		if (!mint(self, item, account, &error)) {
-			g_warning("online market: cannot mint a traded item: %s", error->message);
-			send_trade(self, trade, side, LF_TRADE_STATE_NONE, "The server failed; nothing changed");
+		if (!mint(self, item, account, intent, &error)) {
+			g_message("online market: %s cannot offer an item: %s", account, error->message);
+			send_trade(self, trade, side, LF_TRADE_STATE_NONE, "That item cannot be offered now");
 			return;
 		}
 		entry = deliver(self, account, LF_MARKET_DELIVERY_ESCROW, item, 0, NULL, "",
 		                "held by a trade");
 		if (entry == 0) {
-			/* the item is minted to its owner: the start reconciles it */
+			g_autofree gchar *operation = NULL;
+			g_autoptr(GError) local = NULL;
+
+			/* no escrow entry: the item leaves the ledger again and the
+			 * refusal tells the client to keep its own copy */
+			operation = fresh_operation(self, "unmint", lf_market_item_get_id(item));
+			if (!lrg_mmo_market_burn_item(self->ledger, account, lf_market_item_get_id(item), operation,
+			                              &local))
+				g_warning("online market: cannot take back %s of %s: %s", lf_market_item_get_id(item),
+				          account, local->message);
 			send_trade(self, trade, side, LF_TRADE_STATE_NONE, "The server failed; nothing changed");
 			return;
 		}
@@ -1648,13 +1833,18 @@ do_sell(
 	guint cut;
 	Listing *listing;
 	gint index;
+	const gchar *given;
+	g_autofree gchar *intent = NULL;
 
+	if (!g_variant_lookup(args, "intent", "&s", &given))
+		given = NULL;
+	intent = request_intent(given);
 	state = g_variant_lookup_value(args, "item", G_VARIANT_TYPE_VARDICT);
 	if (!g_variant_lookup(args, "name", "&s", &name))
 		name = NULL;
 	if (!g_variant_lookup(args, "slot", "&s", &slot))
 		slot = NULL;
-	if (state == NULL || !g_variant_lookup(args, "minimum", "x", &minimum) ||
+	if (intent == NULL || state == NULL || !g_variant_lookup(args, "minimum", "x", &minimum) ||
 	    !g_variant_lookup(args, "buyout", "x", &buyout) ||
 	    !g_variant_lookup(args, "duration", "u", &duration) || duration > LF_MARKET_DURATION_LONG) {
 		refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_INVALID, "bad listing");
@@ -1699,10 +1889,11 @@ do_sell(
 	cut = house->region < 0 ? lf_server_config_get_market_realm_cut(self->config)
 	                        : lf_server_config_get_market_cut(self->config);
 
-	/* 1. the ids and the item, minted to the seller */
+	/* 1. the ids and the item, minted to the seller (a repeated intent
+	 * is refused by the mint: nothing changed, the client keeps it) */
 	lot = take_id(self, &self->next_lot, "l", &error);
-	if (lot == NULL || !mint(self, item, account, &error)) {
-		g_warning("online market: cannot list for %s: %s", account, error->message);
+	if (lot == NULL || !mint(self, item, account, intent, &error)) {
+		g_message("online market: cannot list for %s: %s", account, error->message);
 		refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_FAILED,
 		       "The auctioneer could not take it; nothing changed");
 		return;
@@ -1724,8 +1915,8 @@ do_sell(
 	g_ptr_array_add(house->listings, listing);
 	if (!write_house(self, house, &error)) {
 		g_ptr_array_remove(house->listings, listing);
-		deliver(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
-		        "The auctioneer could not list it");
+		deliver_item(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
+		             "The auctioneer could not list it");
 		refuse_returned(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_FAILED,
 		                "The auctioneer could not list it; it waits in your deliveries");
 		return;
@@ -1740,8 +1931,8 @@ do_sell(
 		if (index >= 0)
 			g_ptr_array_remove_index(house->listings, (guint)index);
 		store_house(self, house);
-		deliver(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
-		        "The auctioneer could not list it");
+		deliver_item(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
+		             "The auctioneer could not list it");
 		refuse_returned(self, account, request, LF_MARKET_ACTION_SELL,
 		                g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
 		                ? LF_MARKET_STATUS_INSUFFICIENT : LF_MARKET_STATUS_FAILED,
@@ -1870,9 +2061,15 @@ do_bid(
 	previous = g_strdup(listing->bidder);
 	previous_bid = listing->bid;
 	lot = g_strdup(listing->lot);
-	/* the request id makes a retried message the same intent */
-	operation = operation_id(action == LF_MARKET_ACTION_BID ? "bid" : "buy", "%s/%s/%" G_GUINT64_FORMAT,
-	                         account, lot, request);
+	/* a fresh operation: a bid moves no goods out of a game, so it is
+	 * never resolved, and a reused request id must not make a new bid a
+	 * "retry" the ledger skips */
+	{
+		g_autofree gchar *what = NULL;
+
+		what = g_strdup_printf("%s/%s/%" G_GUINT64_FORMAT, account, lot, request);
+		operation = fresh_operation(self, action == LF_MARKET_ACTION_BID ? "bid" : "buy", what);
+	}
 	ok = action == LF_MARKET_ACTION_BID
 	     ? lrg_mmo_market_lot_bid(self->ledger, account, lot, amount, operation, &error)
 	     : lrg_mmo_market_lot_buyout(self->ledger, account, lot, operation, &error);
@@ -2058,29 +2255,47 @@ do_coins(
 ){
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *operation = NULL;
+	g_autofree gchar *intent = NULL;
+	const gchar *given;
 	gint64 coins;
+	gboolean applied;
 	gboolean ok;
 
-	if (!g_variant_lookup(args, "coins", "x", &coins) || coins <= 0 || coins > LF_ONLINE_MAX_COINS) {
+	if (!g_variant_lookup(args, "intent", "&s", &given))
+		given = NULL;
+	intent = request_intent(given);
+	if (intent == NULL || !g_variant_lookup(args, "coins", "x", &coins) || coins <= 0 ||
+	    coins > LF_ONLINE_MAX_COINS) {
 		refuse(self, account, request, action, LF_MARKET_STATUS_INVALID, "bad amount");
 		return;
 	}
-	operation = operation_id(action == LF_MARKET_ACTION_DEPOSIT ? "dep" : "wd",
-	                         "%s/%" G_GUINT64_FORMAT, account, request);
+	operation = action == LF_MARKET_ACTION_DEPOSIT ? deposit_operation(account, intent)
+	                                               : withdraw_operation(account, intent);
+	/* a request carried out before (its answer was lost) is answered
+	 * again without claiming or releasing the gold a second time; the
+	 * ledger checks that the repeat names the same amount */
+	if (!lrg_mmo_market_has_operation(self->ledger, operation, &applied, &error)) {
+		refuse(self, account, request, action, LF_MARKET_STATUS_FAILED, error->message);
+		return;
+	}
 	if (action == LF_MARKET_ACTION_DEPOSIT) {
-		if (!lf_server_item_authority_claim_gold(self->authority, account, coins, &error)) {
+		if (!applied && !lf_server_item_authority_claim_gold(self->authority, account, coins, &error)) {
 			refuse(self, account, request, action, LF_MARKET_STATUS_PRICE, error->message);
 			return;
 		}
 		ok = lrg_mmo_market_grant(self->ledger, account, "coins", coins, operation, &error);
+		/* the purse did not take it: the claimed gold goes back */
+		if (!ok && !applied)
+			lf_server_item_authority_release_gold(self->authority, account, coins);
 	} else {
 		ok = lrg_mmo_market_revoke(self->ledger, account, "coins", coins, operation, &error);
-		if (ok)
+		if (ok && !applied)
 			lf_server_item_authority_release_gold(self->authority, account, coins);
 	}
 	if (!ok) {
 		refuse(self, account, request, action, ledger_status(error),
-		       action == LF_MARKET_ACTION_WITHDRAW ? "Your purse does not hold that much" : error->message);
+		       action == LF_MARKET_ACTION_WITHDRAW && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+		       ? "Your purse does not hold that much" : error->message);
 		return;
 	}
 	purse_reply(self, account, request, action, coins);
@@ -2126,10 +2341,15 @@ do_collect(
 	g_autoptr(GError) error = NULL;
 	LfServerDelivery *entry;
 	GVariantDict body;
+	g_autofree gchar *intent = NULL;
+	const gchar *given;
 	guint64 id;
 	guint i;
 
-	if (!g_variant_lookup(args, "entry", "t", &id)) {
+	if (!g_variant_lookup(args, "intent", "&s", &given))
+		given = NULL;
+	intent = request_intent(given);
+	if (intent == NULL || !g_variant_lookup(args, "entry", "t", &id)) {
 		refuse(self, account, request, LF_MARKET_ACTION_COLLECT, LF_MARKET_STATUS_INVALID, "no entry");
 		return;
 	}
@@ -2149,15 +2369,21 @@ do_collect(
 		       "A trade holds that item");
 		return;
 	}
-	/* the item leaves the ledger first (idempotent per entry), then the queue */
+	/* the item leaves the ledger first (once per intent), then the queue */
 	if (lf_server_delivery_get_item(entry) != NULL) {
 		g_autofree gchar *operation = NULL;
+		g_autofree gchar *owner = NULL;
+		const gchar *item_id;
 
-		operation = operation_id("col", "%s/%" G_GUINT64_FORMAT "/%s", account, id,
-		                         lf_market_item_get_id(lf_server_delivery_get_item(entry)));
-		if (!lrg_mmo_market_burn_item(self->ledger, account,
-		                              lf_market_item_get_id(lf_server_delivery_get_item(entry)),
-		                              operation, &error)) {
+		item_id = lf_market_item_get_id(lf_server_delivery_get_item(entry));
+		operation = collect_operation(account, intent, item_id);
+		owner = item_owner(self, item_id);
+		/* burned but still queued: an earlier collect burned it and could
+		 * not take the entry (it was refused, nothing reached the game) */
+		if (g_strcmp0(owner, LRG_MMO_MARKET_OWNER_BURNED) == 0) {
+			g_message("online market: %s collects %s, burned by an unfinished collect", account,
+			          item_id);
+		} else if (!lrg_mmo_market_burn_item(self->ledger, account, item_id, operation, &error)) {
 			g_warning("online market: %s cannot collect %" G_GUINT64_FORMAT ": %s", account, id,
 			          error->message);
 			refuse(self, account, request, LF_MARKET_ACTION_COLLECT, ledger_status(error),
@@ -2176,6 +2402,157 @@ do_collect(
 	g_variant_dict_insert_value(&body, "entry", lf_server_delivery_to_variant(taken, TRUE));
 	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
 	send_reply(self, account, request, LF_MARKET_ACTION_COLLECT, LF_MARKET_STATUS_OK,
+	           g_variant_dict_end(&body));
+}
+
+/* the most pending requests one RESOLVE names */
+#define RESOLVE_MAX_PENDING (64)
+
+/* an applied collect resolved: the item from the ledger's tombstone (its
+ * metadata is the item record), and its entry taken if a crash left it;
+ * returns a full reference, NULL when the item cannot be read */
+static GVariant *
+resolve_collect(
+	LfServerMarket *self,
+	const gchar    *account,
+	const gchar    *item_id
+){
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) metadata = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(LfMarketItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict entry;
+	const gchar *owner;
+	guint64 queued;
+
+	record = lrg_mmo_market_get_item(self->ledger, item_id, &error);
+	if (record == NULL)
+		return NULL;
+	g_variant_get(record, "(&s&s@ay)", &owner, NULL, &metadata);
+	if (g_strcmp0(owner, LRG_MMO_MARKET_OWNER_BURNED) != 0)
+		return NULL;
+	value = g_variant_ref_sink(g_variant_new_from_data(G_VARIANT_TYPE_VARDICT,
+		g_variant_get_data(metadata), g_variant_get_size(metadata), FALSE,
+		(GDestroyNotify)g_variant_unref, g_variant_ref(metadata)));
+	item = lf_market_item_new_from_variant(value, &error);
+	if (item == NULL) {
+		g_warning("online market: the record of %s does not read: %s", item_id, error->message);
+		return NULL;
+	}
+	/* a crash between the burn and the take left the entry: it goes now,
+	 * and the authority releases the item now; otherwise the collect
+	 * released it already and the answer only repeats what it handed
+	 * over (the server's own goods move once either way) */
+	queued = queued_entry(self, account, item_id);
+	if (queued != 0) {
+		g_autoptr(LfServerDelivery) taken = NULL;
+
+		taken = lf_server_delivery_queue_take(self->deliveries, account, queued, NULL);
+		if (taken != NULL)
+			lf_server_item_authority_release_item(self->authority, account, item);
+	}
+	g_variant_dict_init(&entry, NULL);
+	g_variant_dict_insert_value(&entry, "item", lf_market_item_to_variant(item));
+	g_variant_dict_insert(&entry, "name", "s", lf_market_item_get_name(item));
+	g_variant_dict_insert(&entry, "note", "s", "");
+	return g_variant_ref_sink(g_variant_dict_end(&entry));
+}
+
+/*
+ * do_resolve:
+ * A client back after a lost connection names the goods-moving requests
+ * it had no answer to.  One seat per account means the old connection is
+ * gone and every message it delivered was handled, so what was not
+ * carried out by now never will be.  Each request is looked up where its
+ * intent left a trace: a listed or offered item's market id, the
+ * deposit's or withdrawal's ledger operation, a collect's burn.
+ */
+static void
+do_resolve(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	GVariant       *args
+){
+	g_autoptr(GVariant) pending = NULL;
+	GVariantBuilder resolved;
+	GVariantDict body;
+	GVariantIter iter;
+	guint32 action;
+	const gchar *intent;
+	const gchar *item_id;
+
+	pending = g_variant_lookup_value(args, "pending", G_VARIANT_TYPE("a(uss)"));
+	if (pending == NULL || g_variant_n_children(pending) > RESOLVE_MAX_PENDING) {
+		refuse(self, account, request, LF_MARKET_ACTION_RESOLVE, LF_MARKET_STATUS_INVALID,
+		       "bad resolution");
+		return;
+	}
+	g_variant_builder_init(&resolved, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, pending);
+	while (g_variant_iter_next(&iter, "(u&s&s)", &action, &intent, &item_id)) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GVariant) collected = NULL;
+		g_autofree gchar *operation = NULL;
+		GVariantDict outcome;
+		gboolean applied;
+
+		applied = FALSE;
+		if (!lf_online_account_is_valid(intent))
+			continue;
+		switch ((LfMarketAction)action) {
+		case LF_MARKET_ACTION_SELL: {
+			g_autofree gchar *id = NULL;
+			g_autoptr(GVariant) record = NULL;
+
+			/* listed or offered: the item exists in the ledger */
+			id = intent_item_id(account, intent);
+			record = lrg_mmo_market_get_item(self->ledger, id, NULL);
+			applied = record != NULL;
+			break;
+		}
+		case LF_MARKET_ACTION_DEPOSIT:
+		case LF_MARKET_ACTION_WITHDRAW:
+			operation = action == LF_MARKET_ACTION_DEPOSIT ? deposit_operation(account, intent)
+			                                               : withdraw_operation(account, intent);
+			if (!lrg_mmo_market_has_operation(self->ledger, operation, &applied, &error)) {
+				refuse(self, account, request, LF_MARKET_ACTION_RESOLVE, LF_MARKET_STATUS_FAILED,
+				       error->message);
+				return;
+			}
+			break;
+		case LF_MARKET_ACTION_COLLECT:
+			if (item_id[0] == '\0') {
+				/* a coin notice: nothing reached or left the game */
+				break;
+			}
+			operation = collect_operation(account, intent, item_id);
+			if (!lrg_mmo_market_has_operation(self->ledger, operation, &applied, &error)) {
+				refuse(self, account, request, LF_MARKET_ACTION_RESOLVE, LF_MARKET_STATUS_FAILED,
+				       error->message);
+				return;
+			}
+			if (applied) {
+				collected = resolve_collect(self, account, item_id);
+				applied = collected != NULL;
+			}
+			break;
+		default:
+			continue;
+		}
+		g_variant_dict_init(&outcome, NULL);
+		g_variant_dict_insert(&outcome, "action", "u", action);
+		g_variant_dict_insert(&outcome, "intent", "s", intent);
+		g_variant_dict_insert(&outcome, "applied", "b", applied);
+		if (collected != NULL)
+			g_variant_dict_insert_value(&outcome, "entry", collected);
+		g_variant_builder_add_value(&resolved, g_variant_dict_end(&outcome));
+	}
+	g_variant_dict_init(&body, NULL);
+	g_variant_dict_insert_value(&body, "resolved", g_variant_builder_end(&resolved));
+	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
+	send_reply(self, account, request, LF_MARKET_ACTION_RESOLVE, LF_MARKET_STATUS_OK,
 	           g_variant_dict_end(&body));
 }
 
@@ -2308,6 +2685,9 @@ lf_server_market_handle(
 	case LF_MARKET_ACTION_COLLECT:
 		do_collect(self, account, request, args);
 		break;
+	case LF_MARKET_ACTION_RESOLVE:
+		do_resolve(self, account, request, args);
+		break;
 	case LF_MARKET_ACTION_NOTIFY:
 	default:
 		refuse(self, account, request, (LfMarketAction)action, LF_MARKET_STATUS_INVALID,
@@ -2392,14 +2772,10 @@ reconcile_houses(LfServerMarket *self)
 			listing = (Listing *)g_ptr_array_index(house->listings, i);
 			lot = lrg_mmo_market_lot_inspect(self->ledger, listing->lot, &error);
 			if (listing->pending && lot == NULL) {
-				g_autofree gchar *owner = NULL;
-
 				/* written, never opened: the item (if minted) goes back */
-				owner = item_owner(self, lf_market_item_get_id(listing->item));
 				g_message("online market: lot %s never opened; returning its item", listing->lot);
-				if (g_strcmp0(owner, listing->seller) == 0)
-					deliver(self, listing->seller, LF_MARKET_DELIVERY_RETURNED, listing->item, 0,
-					        NULL, house->id, "The auctioneer could not list it");
+				deliver_item(self, listing->seller, LF_MARKET_DELIVERY_RETURNED, listing->item, 0,
+				             NULL, house->id, "The auctioneer could not list it");
 				g_ptr_array_remove_index(house->listings, i);
 				changed = TRUE;
 				continue;
@@ -2453,11 +2829,12 @@ reconcile_escrow(LfServerMarket *self)
 			if (owner != NULL && g_strcmp0(owner, account) != 0 && lf_online_account_is_valid(owner)) {
 				g_autoptr(LfServerDelivery) taken = NULL;
 
-				/* the exchange committed before the process ended */
+				/* the exchange committed before the process ended: the
+				 * receiver's entry (once), then the escrow entry goes */
+				deliver_item(self, owner, LF_MARKET_DELIVERY_TRADE, lf_server_delivery_get_item(entry),
+				             0, account, "", "Received in a trade");
 				taken = lf_server_delivery_queue_take(self->deliveries, account,
 				                                      lf_server_delivery_get_id(entry), NULL);
-				deliver(self, owner, LF_MARKET_DELIVERY_TRADE, lf_server_delivery_get_item(entry), 0,
-				        account, "", "Received in a trade");
 			} else {
 				lf_server_delivery_set_kind(entry, LF_MARKET_DELIVERY_RETURNED);
 				lf_server_delivery_set_trade(entry, 0);
@@ -2510,6 +2887,7 @@ lf_server_market_finalize(GObject *object)
 	g_clear_pointer(&self->houses, g_hash_table_unref);
 	g_clear_pointer(&self->escrow, g_hash_table_unref);
 	g_clear_pointer(&self->buckets, g_hash_table_unref);
+	g_free(self->nonce);
 	G_OBJECT_CLASS(lf_server_market_parent_class)->finalize(object);
 }
 
@@ -2534,6 +2912,7 @@ lf_server_market_init(LfServerMarket *self)
 	self->trades = g_hash_table_new_full(g_int64_hash, g_int64_equal, NULL, trade_free);
 	self->trade_of = g_hash_table_new(g_str_hash, g_str_equal);
 	self->buckets = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->nonce = g_uuid_string_random();
 }
 
 LfServerMarket *

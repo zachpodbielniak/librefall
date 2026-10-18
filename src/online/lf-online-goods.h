@@ -13,7 +13,15 @@
  * another player get a fresh uid.  With auto-collect on (the online
  * feature's default) traded and returned items come back into the pack
  * as soon as the server reports them; auction wins and proceeds wait for
- * the auctioneer.  See docs/online/market.org.
+ * the auctioneer.
+ *
+ * Every such request is held with its own intent id until the server
+ * answers.  A lost connection puts nothing back (the server may have
+ * carried the request out); once online again the goods ask the server
+ * (%LF_MARKET_ACTION_RESOLVE) and put back exactly what it did not take,
+ * and hand over what it did, so nothing is lost or doubled.  Requests
+ * still unanswered when the goods are destroyed stay with the server.
+ * See docs/online/market.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -54,6 +62,15 @@ lf_online_goods_new(
  */
 LfOnlineMarket *
 lf_online_goods_get_market(LfOnlineGoods *self);
+
+/**
+ * lf_online_goods_get_session:
+ * @self: an #LfOnlineGoods
+ *
+ * Returns: (transfer none): the session whose player trades
+ */
+LfSession *
+lf_online_goods_get_session(LfOnlineGoods *self);
 
 /**
  * lf_online_goods_set_auto_collect:
@@ -158,7 +175,7 @@ lf_online_goods_deposit(
 /**
  * lf_online_goods_withdraw:
  * @self: an #LfOnlineGoods
- * @coins: gold from the purse
+ * @coins: gold from the purse, added to the pack when the server pays it
  *
  * Returns: the request id, 0 when not online
  */
@@ -198,10 +215,21 @@ lf_online_goods_collect_all(LfOnlineGoods *self);
  * lf_online_goods_get_pending_count:
  * @self: an #LfOnlineGoods
  *
- * Returns: items and deposits the server has not answered for yet
+ * Returns: goods-moving requests (listings, offers, deposits,
+ *   withdrawals, collects) the server has not answered yet
  */
 guint
 lf_online_goods_get_pending_count(LfOnlineGoods *self);
+
+/**
+ * lf_online_goods_get_unresolved_count:
+ * @self: an #LfOnlineGoods
+ *
+ * Returns: the pending requests whose answer a lost connection took; they
+ *   are resolved once online again
+ */
+guint
+lf_online_goods_get_unresolved_count(LfOnlineGoods *self);
 
 /**
  * LfOnlineGoods::item-received:

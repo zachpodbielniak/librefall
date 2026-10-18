@@ -5,15 +5,36 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M18 unit U18.1.  What leaves the pack is held here until the server
- * answers: listed items by request id, offered items by uid, deposits by
- * request id.  A refusal puts the goods back; a success forgets them
- * (they are in the market now, and come back only as deliveries).
+ * M18 unit U18.1.  Every request that moves goods between the pack and
+ * the market (a listing, a trade offer, a deposit, a withdrawal, a
+ * collected delivery) is a Pending record with its own intent id until
+ * the server answers it:
+ *   - an answer settles it: a refusal puts listed or offered items and
+ *     deposited gold back into the pack, a withdrawal or a collect adds
+ *     what the server handed over;
+ *   - a lost connection leaves it unresolved: nothing is put back (the
+ *     server may have carried the request out) until the client is
+ *     online again and RESOLVE says, per intent, whether it was; what
+ *     was not is put back, what was is handed over.
+ * So a request is applied to the pack exactly once whether or not its
+ * answer arrived.  Items received from another player get a fresh uid.
  */
 
 #include "librefall.h"
 
 #include <string.h>
+
+typedef struct {
+	LfMarketAction  action;      /* SELL (a listing or a trade offer), DEPOSIT, WITHDRAW, COLLECT */
+	gboolean        offer;       /* a trade offer: matched by the item's uid */
+	gchar          *intent;
+	guint64         request;     /* the market request, 0 for an offer */
+	LfItem         *item;        /* a listing's or an offer's item, out of the pack */
+	gint64          coins;       /* a deposit's or a withdrawal's gold */
+	gchar          *item_id;     /* a collect's market item id ("" for a notice) */
+	guint64         entry;       /* a collect's mailbox entry */
+	gboolean        unresolved;  /* the connection dropped before the answer */
+} Pending;
 
 struct _LfOnlineGoods {
 	GObject         parent_instance;
@@ -21,11 +42,11 @@ struct _LfOnlineGoods {
 	LfSession      *session;
 	gulong          reply_id;
 	gulong          trade_id;
+	gulong          state_id;
 	gboolean        auto_collect;
-	GHashTable     *sells;       /* request -> LfItem* */
-	GHashTable     *offers;      /* uid -> LfItem* (sent, not yet in the offer) */
-	GHashTable     *deposits;    /* request -> gint64* coins */
-	GHashTable     *mailboxes;   /* request -> GINT_TO_POINTER(collect everything) */
+	GPtrArray      *pending;     /* Pending* */
+	GHashTable     *mailboxes;   /* request -> GINT_TO_POINTER(1: traded and returned, 2: all) */
+	guint64         resolving;   /* the RESOLVE request in flight, 0 for none */
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineGoods, lf_online_goods, G_TYPE_OBJECT)
@@ -36,6 +57,77 @@ enum {
 };
 
 static guint signals[N_SIGNALS];
+
+static void
+pending_free(gpointer data)
+{
+	Pending *pending;
+
+	pending = (Pending *)data;
+	g_free(pending->intent);
+	g_clear_object(&pending->item);
+	g_free(pending->item_id);
+	g_free(pending);
+}
+
+static Pending *
+pending_add(
+	LfOnlineGoods  *self,
+	LfMarketAction  action,
+	gchar          *intent
+){
+	Pending *pending;
+
+	pending = g_new0(Pending, 1);
+	pending->action = action;
+	pending->intent = intent;
+	g_ptr_array_add(self->pending, pending);
+	return pending;
+}
+
+static Pending *
+find_request(
+	LfOnlineGoods *self,
+	guint64        request
+){
+	guint i;
+
+	if (request == 0)
+		return NULL;
+	for (i = 0; i < self->pending->len; i++) {
+		Pending *pending;
+
+		pending = (Pending *)g_ptr_array_index(self->pending, i);
+		if (pending->request == request && !pending->unresolved)
+			return pending;
+	}
+	return NULL;
+}
+
+static Pending *
+find_intent(
+	LfOnlineGoods *self,
+	const gchar   *intent
+){
+	guint i;
+
+	for (i = 0; i < self->pending->len; i++) {
+		Pending *pending;
+
+		pending = (Pending *)g_ptr_array_index(self->pending, i);
+		if (g_strcmp0(pending->intent, intent) == 0)
+			return pending;
+	}
+	return NULL;
+}
+
+static void
+pending_remove(
+	LfOnlineGoods *self,
+	Pending       *pending
+){
+	g_ptr_array_remove(self->pending, pending);
+}
 
 static LfEntity *
 player(LfOnlineGoods *self)
@@ -55,6 +147,21 @@ say(
 		lf_session_post_message(self->session, text);
 }
 
+static void
+add_gold(
+	LfOnlineGoods *self,
+	gint64         coins
+){
+	LfEntity *entity;
+	gint64 total;
+
+	entity = player(self);
+	if (entity == NULL || coins <= 0)
+		return;
+	total = (gint64)lf_entity_get_gold(entity) + coins;
+	lf_entity_set_gold(entity, (gint)MIN(total, (gint64)G_MAXINT));
+}
+
 /* back into the pack */
 static void
 restore(
@@ -64,7 +171,7 @@ restore(
 	LfEntity *entity;
 
 	entity = player(self);
-	if (entity == NULL)
+	if (entity == NULL || item == NULL)
 		return;
 	lf_item_collection_add(lf_entity_get_items(entity), item);
 	g_signal_emit(self, signals[SIGNAL_ITEM_RECEIVED], 0, item);
@@ -95,6 +202,25 @@ receive_state(
 	restore(self, item);
 }
 
+/* a collected entry ("item" a{sv} with its "state"): into the pack */
+static void
+receive_entry(
+	LfOnlineGoods *self,
+	GVariant      *entry
+){
+	g_autoptr(GVariant) item = NULL;
+	g_autoptr(GVariant) state = NULL;
+	const gchar *note;
+
+	item = g_variant_lookup_value(entry, "item", G_VARIANT_TYPE_VARDICT);
+	if (item != NULL)
+		state = g_variant_lookup_value(item, "state", G_VARIANT_TYPE_VARDICT);
+	if (state != NULL)
+		receive_state(self, state);
+	if (g_variant_lookup(entry, "note", "&s", &note))
+		say(self, note);
+}
+
 static guint64
 mailbox_request(
 	LfOnlineGoods *self,
@@ -106,6 +232,39 @@ mailbox_request(
 	if (request != 0)
 		g_hash_table_replace(self->mailboxes, g_memdup2(&request, sizeof(request)),
 		                     GINT_TO_POINTER(everything ? 2 : 1));
+	return request;
+}
+
+/* a collect of one mailbox entry, pending until answered */
+static guint64
+collect_entry(
+	LfOnlineGoods *self,
+	guint64        entry,
+	const gchar   *item_id
+){
+	Pending *pending;
+	gchar *intent;
+	guint64 request;
+	guint i;
+
+	/* one collect per entry at a time */
+	for (i = 0; i < self->pending->len; i++) {
+		Pending *other;
+
+		other = (Pending *)g_ptr_array_index(self->pending, i);
+		if (other->action == LF_MARKET_ACTION_COLLECT && other->entry == entry)
+			return other->request;
+	}
+	intent = lf_online_market_new_intent();
+	request = lf_online_market_collect(self->market, entry, intent);
+	if (request == 0) {
+		g_free(intent);
+		return 0;
+	}
+	pending = pending_add(self, LF_MARKET_ACTION_COLLECT, intent);
+	pending->request = request;
+	pending->item_id = g_strdup(item_id != NULL ? item_id : "");
+	pending->entry = entry;
 	return request;
 }
 
@@ -121,16 +280,158 @@ collect_entries(
 
 	g_variant_iter_init(&iter, entries);
 	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		const gchar *item_id;
 		guint64 id;
 		guint32 kind;
 
+		if (!g_variant_lookup(entry, "item-id", "&s", &item_id))
+			item_id = "";
 		if (g_variant_lookup(entry, "id", "t", &id) && g_variant_lookup(entry, "kind", "u", &kind) &&
 		    kind != LF_MARKET_DELIVERY_ESCROW &&
 		    (everything || kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED))
-			lf_online_market_collect(self->market, id);
+			collect_entry(self, id, item_id);
 		g_variant_unref(entry);
 	}
 }
+
+/* --- after a lost connection ------------------------------------------ */
+
+/* asks the server about every unresolved request */
+static void
+resolve(LfOnlineGoods *self)
+{
+	GVariantBuilder list;
+	guint count;
+	guint i;
+
+	if (self->resolving != 0)
+		return;
+	g_variant_builder_init(&list, G_VARIANT_TYPE("a(uss)"));
+	count = 0;
+	for (i = 0; i < self->pending->len; i++) {
+		Pending *pending;
+
+		pending = (Pending *)g_ptr_array_index(self->pending, i);
+		if (!pending->unresolved)
+			continue;
+		g_variant_builder_add(&list, "(uss)", (guint32)pending->action, pending->intent,
+		                      pending->item_id != NULL ? pending->item_id : "");
+		count++;
+	}
+	if (count == 0) {
+		g_variant_builder_clear(&list);
+		return;
+	}
+	self->resolving = lf_online_market_resolve(self->market, g_variant_builder_end(&list));
+}
+
+/* the server's word on one unresolved request */
+static void
+settle_resolved(
+	LfOnlineGoods *self,
+	Pending       *pending,
+	gboolean       applied,
+	GVariant      *entry
+){
+	switch (pending->action) {
+	case LF_MARKET_ACTION_SELL:
+		/* listed or offered: the market has it (an ended trade or a
+		 * closed lot sends it back as a delivery); else it never left */
+		if (!applied)
+			restore(self, pending->item);
+		break;
+	case LF_MARKET_ACTION_DEPOSIT:
+		if (!applied)
+			add_gold(self, pending->coins);
+		break;
+	case LF_MARKET_ACTION_WITHDRAW:
+		if (applied)
+			add_gold(self, pending->coins);
+		break;
+	case LF_MARKET_ACTION_COLLECT:
+		if (applied && entry != NULL)
+			receive_entry(self, entry);
+		break;
+	default:
+		break;
+	}
+	pending_remove(self, pending);
+}
+
+static void
+on_resolved(
+	LfOnlineGoods *self,
+	gint           status,
+	GVariant      *body
+){
+	g_autoptr(GVariant) resolved = NULL;
+	GVariantIter iter;
+	GVariant *outcome;
+	guint i;
+
+	if (status != LF_MARKET_STATUS_OK) {
+		/* asked again on the next connection, or the next tick online */
+		g_message("online goods: the server could not resolve the open requests");
+		return;
+	}
+	resolved = g_variant_lookup_value(body, "resolved", G_VARIANT_TYPE("aa{sv}"));
+	if (resolved != NULL) {
+		g_variant_iter_init(&iter, resolved);
+		while ((outcome = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) entry = NULL;
+			const gchar *intent;
+			gboolean applied;
+			Pending *pending;
+
+			entry = g_variant_lookup_value(outcome, "entry", G_VARIANT_TYPE_VARDICT);
+			if (g_variant_lookup(outcome, "intent", "&s", &intent) &&
+			    g_variant_lookup(outcome, "applied", "b", &applied)) {
+				pending = find_intent(self, intent);
+				if (pending != NULL && pending->unresolved)
+					settle_resolved(self, pending, applied, entry);
+			}
+			g_variant_unref(outcome);
+		}
+	}
+	/* a request the server did not name was not carried out */
+	i = 0;
+	while (i < self->pending->len) {
+		Pending *pending;
+
+		pending = (Pending *)g_ptr_array_index(self->pending, i);
+		if (pending->unresolved) {
+			settle_resolved(self, pending, FALSE, NULL);
+			continue;
+		}
+		i++;
+	}
+	if (self->auto_collect)
+		mailbox_request(self, FALSE);
+}
+
+static void
+on_state(
+	LfOnlineClient *client,
+	gint            state,
+	gpointer        user_data
+){
+	LfOnlineGoods *self;
+	guint i;
+
+	(void)client;
+	self = LF_ONLINE_GOODS(user_data);
+	if (state == LF_ONLINE_STATE_ONLINE) {
+		resolve(self);
+		return;
+	}
+	/* every answer still owed is lost with the connection */
+	for (i = 0; i < self->pending->len; i++)
+		((Pending *)g_ptr_array_index(self->pending, i))->unresolved = TRUE;
+	self->resolving = 0;
+	g_hash_table_remove_all(self->mailboxes);
+}
+
+/* --- answers ------------------------------------------------------------ */
 
 static void
 on_reply(
@@ -143,72 +444,61 @@ on_reply(
 ){
 	LfOnlineGoods *self;
 	const gchar *message;
+	Pending *pending;
 
 	(void)market;
 	self = LF_ONLINE_GOODS(user_data);
 	if (!g_variant_lookup(body, "message", "&s", &message))
 		message = NULL;
+	pending = find_request(self, request);
 
 	switch ((LfMarketAction)action) {
-	case LF_MARKET_ACTION_SELL: {
-		LfItem *item;
-
-		item = (LfItem *)g_hash_table_lookup(self->sells, &request);
-		if (item == NULL)
+	case LF_MARKET_ACTION_SELL:
+		if (pending == NULL)
 			break;
 		if (status != LF_MARKET_STATUS_OK) {
 			gboolean returned;
 
 			/* refused before the market took it: back into the pack */
 			if (!g_variant_lookup(body, "returned", "b", &returned) || !returned)
-				restore(self, item);
+				restore(self, pending->item);
 			say(self, message);
 		} else {
 			say(self, LF_TR("The auctioneer takes the item."));
 		}
-		g_hash_table_remove(self->sells, &request);
+		pending_remove(self, pending);
 		break;
-	}
-	case LF_MARKET_ACTION_DEPOSIT: {
-		gint64 *coins;
-
-		coins = (gint64 *)g_hash_table_lookup(self->deposits, &request);
-		if (coins == NULL)
+	case LF_MARKET_ACTION_DEPOSIT:
+		if (pending == NULL)
 			break;
-		if (status != LF_MARKET_STATUS_OK && player(self) != NULL) {
-			lf_entity_set_gold(player(self), lf_entity_get_gold(player(self)) + (gint)*coins);
+		if (status != LF_MARKET_STATUS_OK) {
+			add_gold(self, pending->coins);
 			say(self, message);
 		}
-		g_hash_table_remove(self->deposits, &request);
+		pending_remove(self, pending);
 		break;
-	}
-	case LF_MARKET_ACTION_WITHDRAW: {
-		gint64 withdrawn;
-
-		if (status == LF_MARKET_STATUS_OK && g_variant_lookup(body, "withdrawn", "x", &withdrawn) &&
-		    withdrawn > 0 && withdrawn <= G_MAXINT && player(self) != NULL)
-			lf_entity_set_gold(player(self), lf_entity_get_gold(player(self)) + (gint)withdrawn);
+	case LF_MARKET_ACTION_WITHDRAW:
+		if (pending == NULL)
+			break;
+		if (status == LF_MARKET_STATUS_OK)
+			add_gold(self, pending->coins);
 		else
 			say(self, message);
+		pending_remove(self, pending);
 		break;
-	}
 	case LF_MARKET_ACTION_COLLECT:
+		if (pending == NULL)
+			break;
 		if (status == LF_MARKET_STATUS_OK) {
 			g_autoptr(GVariant) entry = NULL;
-			g_autoptr(GVariant) item = NULL;
-			g_autoptr(GVariant) state = NULL;
-			const gchar *note;
 
 			entry = g_variant_lookup_value(body, "entry", G_VARIANT_TYPE_VARDICT);
 			if (entry != NULL)
-				item = g_variant_lookup_value(entry, "item", G_VARIANT_TYPE_VARDICT);
-			if (item != NULL)
-				state = g_variant_lookup_value(item, "state", G_VARIANT_TYPE_VARDICT);
-			if (state != NULL)
-				receive_state(self, state);
-			if (entry != NULL && g_variant_lookup(entry, "note", "&s", &note))
-				say(self, note);
+				receive_entry(self, entry);
+		} else {
+			say(self, message);
 		}
+		pending_remove(self, pending);
 		break;
 	case LF_MARKET_ACTION_MAILBOX: {
 		gpointer mode;
@@ -226,6 +516,12 @@ on_reply(
 		g_hash_table_remove(self->mailboxes, &request);
 		break;
 	}
+	case LF_MARKET_ACTION_RESOLVE:
+		if (request == 0 || request != self->resolving)
+			break;
+		self->resolving = 0;
+		on_resolved(self, status, body);
+		break;
 	case LF_MARKET_ACTION_NOTIFY: {
 		const gchar *text;
 		guint32 kind;
@@ -274,6 +570,13 @@ offered_uids(GVariant *trade)
 	return uids;
 }
 
+/*
+ * on_trade:
+ * The server answers an offer with the trade's new state before anything
+ * else, so an offer whose item shows is in escrow (settled), and one that
+ * is missing from a refusal (a state with a message) or from an ended
+ * trade was never taken: back into the pack.
+ */
 static void
 on_trade(
 	LfOnlineMarket *market,
@@ -282,12 +585,10 @@ on_trade(
 	LfOnlineGoods *self;
 	g_autoptr(GHashTable) present = NULL;
 	GVariant *trade;
-	GHashTableIter iter;
-	gpointer key;
-	gpointer value;
 	const gchar *message;
 	guint32 state;
 	gboolean ended;
+	guint i;
 
 	self = LF_ONLINE_GOODS(user_data);
 	trade = lf_online_market_get_trade(market);
@@ -298,15 +599,24 @@ on_trade(
 	ended = state == LF_TRADE_STATE_DONE || state == LF_TRADE_STATE_CANCELLED;
 	present = offered_uids(trade);
 
-	/* an offer shown is in escrow; one missing from a refusal or an
-	 * ended trade was never taken: back into the pack */
-	g_hash_table_iter_init(&iter, self->offers);
-	while (g_hash_table_iter_next(&iter, &key, &value)) {
-		if (g_hash_table_contains(present, key)) {
-			g_hash_table_iter_remove(&iter);
+	i = 0;
+	while (i < self->pending->len) {
+		Pending *pending;
+		guint64 uid;
+
+		pending = (Pending *)g_ptr_array_index(self->pending, i);
+		if (!pending->offer || pending->unresolved) {
+			i++;
+			continue;
+		}
+		uid = lf_item_get_uid(pending->item);
+		if (g_hash_table_contains(present, &uid)) {
+			pending_remove(self, pending);
 		} else if (ended || message[0] != '\0') {
-			restore(self, (LfItem *)value);
-			g_hash_table_iter_remove(&iter);
+			restore(self, pending->item);
+			pending_remove(self, pending);
+		} else {
+			i++;
 		}
 	}
 	say(self, message);
@@ -315,6 +625,8 @@ on_trade(
 		mailbox_request(self, FALSE);
 }
 
+/* --- the object ---------------------------------------------------------- */
+
 static void
 lf_online_goods_dispose(GObject *object)
 {
@@ -322,34 +634,26 @@ lf_online_goods_dispose(GObject *object)
 
 	self = LF_ONLINE_GOODS(object);
 	if (self->market != NULL) {
+		LfOnlineClient *client;
+
+		client = lf_online_market_get_client(self->market);
 		if (self->reply_id != 0)
 			g_signal_handler_disconnect(self->market, self->reply_id);
 		if (self->trade_id != 0)
 			g_signal_handler_disconnect(self->market, self->trade_id);
+		if (self->state_id != 0 && client != NULL)
+			g_signal_handler_disconnect(client, self->state_id);
 	}
 	self->reply_id = 0;
 	self->trade_id = 0;
-	/* goods still waiting for an answer go back into the pack */
-	if (self->session != NULL) {
-		GHashTableIter iter;
-		gpointer value;
-
-		g_hash_table_iter_init(&iter, self->sells);
-		while (g_hash_table_iter_next(&iter, NULL, &value))
-			restore(self, (LfItem *)value);
-		g_hash_table_iter_init(&iter, self->offers);
-		while (g_hash_table_iter_next(&iter, NULL, &value))
-			restore(self, (LfItem *)value);
-		g_hash_table_iter_init(&iter, self->deposits);
-		while (g_hash_table_iter_next(&iter, NULL, &value)) {
-			if (player(self) != NULL)
-				lf_entity_set_gold(player(self), lf_entity_get_gold(player(self)) +
-				                   (gint)*(gint64 *)value);
-		}
-	}
-	g_hash_table_remove_all(self->sells);
-	g_hash_table_remove_all(self->offers);
-	g_hash_table_remove_all(self->deposits);
+	self->state_id = 0;
+	/* nothing goes back unasked: the server may have carried a request
+	 * out, and a copy in the pack would double it */
+	if (self->pending != NULL && self->pending->len > 0)
+		g_warning("online goods: %u market requests end unanswered; what the server carried "
+		          "out waits there", self->pending->len);
+	if (self->pending != NULL)
+		g_ptr_array_set_size(self->pending, 0);
 	g_clear_object(&self->market);
 	g_clear_object(&self->session);
 	G_OBJECT_CLASS(lf_online_goods_parent_class)->dispose(object);
@@ -361,9 +665,7 @@ lf_online_goods_finalize(GObject *object)
 	LfOnlineGoods *self;
 
 	self = LF_ONLINE_GOODS(object);
-	g_hash_table_unref(self->sells);
-	g_hash_table_unref(self->offers);
-	g_hash_table_unref(self->deposits);
+	g_ptr_array_unref(self->pending);
 	g_hash_table_unref(self->mailboxes);
 	G_OBJECT_CLASS(lf_online_goods_parent_class)->finalize(object);
 }
@@ -386,9 +688,7 @@ static void
 lf_online_goods_init(LfOnlineGoods *self)
 {
 	self->auto_collect = TRUE;
-	self->sells = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
-	self->offers = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
-	self->deposits = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->pending = g_ptr_array_new_with_free_func(pending_free);
 	self->mailboxes = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 }
 
@@ -407,6 +707,8 @@ lf_online_goods_new(
 	self->session = (LfSession *)g_object_ref(session);
 	self->reply_id = g_signal_connect(market, "reply", G_CALLBACK(on_reply), self);
 	self->trade_id = g_signal_connect(market, "trade-changed", G_CALLBACK(on_trade), self);
+	self->state_id = g_signal_connect(lf_online_market_get_client(market), "state-changed",
+	                                  G_CALLBACK(on_state), self);
 	return self;
 }
 
@@ -415,6 +717,13 @@ lf_online_goods_get_market(LfOnlineGoods *self)
 {
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), NULL);
 	return self->market;
+}
+
+LfSession *
+lf_online_goods_get_session(LfOnlineGoods *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), NULL);
+	return self->session;
 }
 
 void
@@ -464,6 +773,17 @@ lf_online_goods_can_trade(
 	return TRUE;
 }
 
+static gboolean
+online(
+	LfOnlineGoods  *self,
+	GError        **error
+){
+	if (lf_online_client_get_state(lf_online_market_get_client(self->market)) == LF_ONLINE_STATE_ONLINE)
+		return TRUE;
+	g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
+	return FALSE;
+}
+
 guint64
 lf_online_goods_sell(
 	LfOnlineGoods     *self,
@@ -476,25 +796,31 @@ lf_online_goods_sell(
 ){
 	g_autoptr(GVariant) state = NULL;
 	g_autofree gchar *name = NULL;
+	Pending *pending;
+	gchar *intent;
 	guint64 request;
 
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
 	g_return_val_if_fail(LF_IS_ITEM(item), 0);
 	g_return_val_if_fail(house != NULL, 0);
 
-	if (!lf_online_goods_can_trade(self, item, error))
+	if (!online(self, error) || !lf_online_goods_can_trade(self, item, error))
 		return 0;
 	state = g_variant_ref_sink(lf_item_save_state(item));
 	name = lf_item_get_name(item);
+	intent = lf_online_market_new_intent();
 	request = lf_online_market_sell(self->market, house, state, name,
 	                                lf_enum_to_nick(LF_TYPE_EQUIP_SLOT, (gint)lf_item_get_equip_slot(item)),
-	                                minimum, buyout, duration);
+	                                minimum, buyout, duration, intent);
 	if (request == 0) {
+		g_free(intent);
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
 		return 0;
 	}
 	/* out of the pack until the auctioneer answers */
-	g_hash_table_replace(self->sells, g_memdup2(&request, sizeof(request)), g_object_ref(item));
+	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
+	pending->request = request;
+	pending->item = (LfItem *)g_object_ref(item);
 	lf_item_collection_remove(lf_entity_get_items(player(self)), item);
 	return request;
 }
@@ -506,24 +832,29 @@ lf_online_goods_offer(
 	GError        **error
 ){
 	g_autoptr(GVariant) state = NULL;
-	guint64 uid;
+	Pending *pending;
+	gchar *intent;
 
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), FALSE);
 	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
 
-	if (!lf_online_goods_can_trade(self, item, error))
+	if (!online(self, error) || !lf_online_goods_can_trade(self, item, error))
 		return FALSE;
 	if (lf_online_market_get_trade_state(self->market) != LF_TRADE_STATE_OPEN) {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("There is no open trade."));
 		return FALSE;
 	}
 	state = g_variant_ref_sink(lf_item_save_state(item));
-	if (!lf_online_market_trade(self->market, LF_TRADE_ACTION_OFFER_ITEM, NULL, 0, state)) {
+	intent = lf_online_market_new_intent();
+	/* an offer's intent travels in the target field */
+	if (!lf_online_market_trade(self->market, LF_TRADE_ACTION_OFFER_ITEM, intent, 0, state)) {
+		g_free(intent);
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
 		return FALSE;
 	}
-	uid = lf_item_get_uid(item);
-	g_hash_table_replace(self->offers, g_memdup2(&uid, sizeof(uid)), g_object_ref(item));
+	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
+	pending->offer = TRUE;
+	pending->item = (LfItem *)g_object_ref(item);
 	lf_item_collection_remove(lf_entity_get_items(player(self)), item);
 	return TRUE;
 }
@@ -535,24 +866,31 @@ lf_online_goods_deposit(
 	GError        **error
 ){
 	LfEntity *entity;
+	Pending *pending;
+	gchar *intent;
 	guint64 request;
 
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
 
+	if (!online(self, error))
+		return 0;
 	entity = player(self);
 	if (entity == NULL || coins <= 0 || coins > (gint64)lf_entity_get_gold(entity)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You do not carry that much gold."));
 		return 0;
 	}
-	request = lf_online_market_coins_request(self->market, LF_MARKET_ACTION_DEPOSIT, coins);
+	intent = lf_online_market_new_intent();
+	request = lf_online_market_coins_request(self->market, LF_MARKET_ACTION_DEPOSIT, coins, intent);
 	if (request == 0) {
+		g_free(intent);
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
 		return 0;
 	}
 	/* out of the pack now; refunded on a refusal */
 	lf_entity_set_gold(entity, lf_entity_get_gold(entity) - (gint)coins);
-	g_hash_table_replace(self->deposits, g_memdup2(&request, sizeof(request)),
-	                     g_memdup2(&coins, sizeof(coins)));
+	pending = pending_add(self, LF_MARKET_ACTION_DEPOSIT, intent);
+	pending->request = request;
+	pending->coins = coins;
 	return request;
 }
 
@@ -561,8 +899,24 @@ lf_online_goods_withdraw(
 	LfOnlineGoods *self,
 	gint64         coins
 ){
+	Pending *pending;
+	gchar *intent;
+	guint64 request;
+
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
-	return lf_online_market_coins_request(self->market, LF_MARKET_ACTION_WITHDRAW, coins);
+
+	if (coins <= 0 || coins > G_MAXINT)
+		return 0;
+	intent = lf_online_market_new_intent();
+	request = lf_online_market_coins_request(self->market, LF_MARKET_ACTION_WITHDRAW, coins, intent);
+	if (request == 0) {
+		g_free(intent);
+		return 0;
+	}
+	pending = pending_add(self, LF_MARKET_ACTION_WITHDRAW, intent);
+	pending->request = request;
+	pending->coins = coins;
+	return request;
 }
 
 guint64
@@ -570,8 +924,29 @@ lf_online_goods_collect(
 	LfOnlineGoods *self,
 	guint64        entry
 ){
+	GVariant *mailbox;
+	g_autofree gchar *item_id = NULL;
+
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
-	return lf_online_market_collect(self->market, entry);
+
+	/* the entry's market item, from the last mailbox the server sent */
+	mailbox = lf_online_market_get_mailbox(self->market);
+	if (mailbox != NULL) {
+		GVariantIter iter;
+		GVariant *record;
+
+		g_variant_iter_init(&iter, mailbox);
+		while ((record = g_variant_iter_next_value(&iter)) != NULL) {
+			guint64 id;
+			const gchar *found;
+
+			if (g_variant_lookup(record, "id", "t", &id) && id == entry &&
+			    g_variant_lookup(record, "item-id", "&s", &found) && item_id == NULL)
+				item_id = g_strdup(found);
+			g_variant_unref(record);
+		}
+	}
+	return collect_entry(self, entry, item_id);
 }
 
 guint64
@@ -585,6 +960,21 @@ guint
 lf_online_goods_get_pending_count(LfOnlineGoods *self)
 {
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
-	return g_hash_table_size(self->sells) + g_hash_table_size(self->offers) +
-	       g_hash_table_size(self->deposits);
+	return self->pending->len;
+}
+
+guint
+lf_online_goods_get_unresolved_count(LfOnlineGoods *self)
+{
+	guint count;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
+
+	count = 0;
+	for (i = 0; i < self->pending->len; i++) {
+		if (((Pending *)g_ptr_array_index(self->pending, i))->unresolved)
+			count++;
+	}
+	return count;
 }

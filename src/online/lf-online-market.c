@@ -48,7 +48,8 @@ G_DEFINE_ENUM_TYPE(LfMarketAction, lf_market_action,
 	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_WITHDRAW, "withdraw"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_COLLECT, "collect"),
-	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_NOTIFY, "notify"))
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_NOTIFY, "notify"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_RESOLVE, "resolve"))
 
 G_DEFINE_ENUM_TYPE(LfMarketStatus, lf_market_status,
 	G_DEFINE_ENUM_VALUE(LF_MARKET_STATUS_OK, "ok"),
@@ -170,6 +171,7 @@ struct _LfOnlineMarket {
 	GObject         parent_instance;
 	LfOnlineClient *client;
 	gulong          message_handler;
+	gulong          state_handler;
 	guint64         next_request;
 	GVariant       *trade;
 	gint64          purse;
@@ -231,6 +233,23 @@ on_message(
 	}
 }
 
+/* a lost connection ends the trade on the server: forget it here too */
+static void
+on_client_state(
+	LfOnlineClient *client,
+	gint            state,
+	gpointer        user_data
+){
+	LfOnlineMarket *self;
+
+	(void)client;
+	self = LF_ONLINE_MARKET(user_data);
+	if (state == LF_ONLINE_STATE_ONLINE || self->trade == NULL)
+		return;
+	g_clear_pointer(&self->trade, g_variant_unref);
+	g_signal_emit(self, signals[SIGNAL_TRADE_CHANGED], 0);
+}
+
 static void
 lf_online_market_dispose(GObject *object)
 {
@@ -239,7 +258,10 @@ lf_online_market_dispose(GObject *object)
 	self = LF_ONLINE_MARKET(object);
 	if (self->client != NULL && self->message_handler != 0)
 		g_signal_handler_disconnect(self->client, self->message_handler);
+	if (self->client != NULL && self->state_handler != 0)
+		g_signal_handler_disconnect(self->client, self->state_handler);
 	self->message_handler = 0;
+	self->state_handler = 0;
 	g_clear_object(&self->client);
 	G_OBJECT_CLASS(lf_online_market_parent_class)->dispose(object);
 }
@@ -290,6 +312,7 @@ lf_online_market_new(LfOnlineClient *client)
 	self = (LfOnlineMarket *)g_object_new(LF_TYPE_ONLINE_MARKET, NULL);
 	self->client = (LfOnlineClient *)g_object_ref(client);
 	self->message_handler = g_signal_connect(client, "message", G_CALLBACK(on_message), self);
+	self->state_handler = g_signal_connect(client, "state-changed", G_CALLBACK(on_client_state), self);
 	return self;
 }
 
@@ -313,7 +336,8 @@ lf_online_market_request(
 
 	owned = args != NULL ? g_variant_ref_sink(args)
 	                     : g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
-	if (action >= LF_MARKET_ACTION_NOTIFY || !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT) ||
+	if (action == LF_MARKET_ACTION_NOTIFY || action > LF_MARKET_ACTION_RESOLVE ||
+	    !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT) ||
 	    lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
 		return 0;
 	request = ++self->next_request;
@@ -364,7 +388,8 @@ lf_online_market_sell(
 	const gchar      *slot,
 	gint64            minimum,
 	gint64            buyout,
-	LfMarketDuration  duration
+	LfMarketDuration  duration,
+	const gchar      *intent
 ){
 	GVariantDict args;
 
@@ -372,6 +397,8 @@ lf_online_market_sell(
 	g_return_val_if_fail(house != NULL && item_state != NULL, 0);
 
 	g_variant_dict_init(&args, NULL);
+	if (intent != NULL)
+		g_variant_dict_insert(&args, "intent", "s", intent);
 	g_variant_dict_insert(&args, "house", "s", house);
 	g_variant_dict_insert_value(&args, "item", item_state);
 	g_variant_dict_insert(&args, "name", "s", name != NULL ? name : "");
@@ -424,7 +451,8 @@ guint64
 lf_online_market_coins_request(
 	LfOnlineMarket *self,
 	LfMarketAction  action,
-	gint64          coins
+	gint64          coins,
+	const gchar    *intent
 ){
 	GVariantDict args;
 
@@ -432,6 +460,8 @@ lf_online_market_coins_request(
 	g_return_val_if_fail(action == LF_MARKET_ACTION_DEPOSIT || action == LF_MARKET_ACTION_WITHDRAW, 0);
 
 	g_variant_dict_init(&args, NULL);
+	if (intent != NULL)
+		g_variant_dict_insert(&args, "intent", "s", intent);
 	g_variant_dict_insert(&args, "coins", "x", coins);
 	return lf_online_market_request(self, action, g_variant_dict_end(&args));
 }
@@ -439,7 +469,8 @@ lf_online_market_coins_request(
 guint64
 lf_online_market_collect(
 	LfOnlineMarket *self,
-	guint64         entry
+	guint64         entry,
+	const gchar    *intent
 ){
 	GVariantDict args;
 
@@ -447,7 +478,37 @@ lf_online_market_collect(
 
 	g_variant_dict_init(&args, NULL);
 	g_variant_dict_insert(&args, "entry", "t", entry);
+	if (intent != NULL)
+		g_variant_dict_insert(&args, "intent", "s", intent);
 	return lf_online_market_request(self, LF_MARKET_ACTION_COLLECT, g_variant_dict_end(&args));
+}
+
+guint64
+lf_online_market_resolve(
+	LfOnlineMarket *self,
+	GVariant       *pending
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(pending != NULL && g_variant_is_of_type(pending, G_VARIANT_TYPE("a(uss)")), 0);
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert_value(&args, "pending", pending);
+	return lf_online_market_request(self, LF_MARKET_ACTION_RESOLVE, g_variant_dict_end(&args));
+}
+
+gchar *
+lf_online_market_new_intent(void)
+{
+	GString *text;
+	guint i;
+
+	/* 128 random bits; g_random is seeded per process from /dev/urandom */
+	text = g_string_sized_new(32);
+	for (i = 0; i < 4; i++)
+		g_string_append_printf(text, "%08x", (guint)g_random_int());
+	return g_string_free(text, FALSE);
 }
 
 gboolean

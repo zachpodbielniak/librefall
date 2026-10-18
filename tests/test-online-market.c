@@ -24,7 +24,11 @@
  *   - abuse: listing limits, price bounds, self-bids, short purses, the
  *     request rate, quest items and gold stacks, malformed items;
  *   - start-up reconciliation of a listing written but never opened and
- *     of trade escrow left by a crash;
+ *     of trade escrow left by a crash; the steps a crash repeats (a sold
+ *     lot, a committed trade) never doubling a delivery;
+ *   - intents: a deposit, withdrawal or listing carried out once per
+ *     intent, request ids no operation ids; RESOLVE after answers lost
+ *     to a server restart; concurrent bids and buyouts on one lot;
  *   - the item rules against real templates; the wire's validation of
  *     the new opcodes; deposit and cut arithmetic.
  */
@@ -381,7 +385,7 @@ deposit(
 	gint64  coins
 ){
 	g_assert_cmpint(answer(player, lf_online_market_coins_request(player->market,
-	                       LF_MARKET_ACTION_DEPOSIT, coins), NULL), ==, LF_MARKET_STATUS_OK);
+	                       LF_MARKET_ACTION_DEPOSIT, coins, NULL), NULL), ==, LF_MARKET_STATUS_OK);
 }
 
 /* the mailbox entries */
@@ -482,7 +486,7 @@ sell(
 	LfMarketStatus status;
 
 	status = answer(player, lf_online_market_sell(player->market, house, state, name, slot, minimum,
-	                                              buyout, LF_MARKET_DURATION_SHORT), &body);
+	                                              buyout, LF_MARKET_DURATION_SHORT, NULL), &body);
 	if (lot != NULL) {
 		*lot = NULL;
 		if (status == LF_MARKET_STATUS_OK)
@@ -644,17 +648,17 @@ test_purse(void)
 	g_assert_cmpint(lf_online_market_get_purse(wren->market), ==, 1200);
 	/* more than one deposit may bring */
 	g_assert_cmpint(answer(wren, lf_online_market_coins_request(wren->market, LF_MARKET_ACTION_DEPOSIT,
-	                       6000), NULL), ==, LF_MARKET_STATUS_PRICE);
+	                       6000, NULL), NULL), ==, LF_MARKET_STATUS_PRICE);
 	/* withdrawals: never more than the purse holds */
 	g_assert_cmpint(answer(wren, lf_online_market_coins_request(wren->market, LF_MARKET_ACTION_WITHDRAW,
-	                       5000), NULL), ==, LF_MARKET_STATUS_INSUFFICIENT);
+	                       5000, NULL), NULL), ==, LF_MARKET_STATUS_INSUFFICIENT);
 	g_assert_cmpint(answer(wren, lf_online_market_coins_request(wren->market, LF_MARKET_ACTION_WITHDRAW,
-	                       200), &body), ==, LF_MARKET_STATUS_OK);
+	                       200, NULL), &body), ==, LF_MARKET_STATUS_OK);
 	g_assert_true(g_variant_lookup(body, "withdrawn", "x", &withdrawn));
 	g_assert_cmpint(withdrawn, ==, 200);
 	g_assert_cmpint(purse(wren), ==, 1000);
 	g_assert_cmpint(answer(wren, lf_online_market_coins_request(wren->market, LF_MARKET_ACTION_WITHDRAW,
-	                       0), NULL), ==, LF_MARKET_STATUS_INVALID);
+	                       0, NULL), NULL), ==, LF_MARKET_STATUS_INVALID);
 	/* guests have no purse */
 	guest = player_join(&realm, LF_ONLINE_MODE_GUEST, "", "Passing Guest", 12.0);
 	g_assert_cmpint(ask(guest, LF_MARKET_ACTION_PURSE, NULL, NULL), ==, LF_MARKET_STATUS_CLOSED);
@@ -717,7 +721,7 @@ test_trade_swap(void)
 	/* the offered items are held in escrow, not collectable */
 	entries = mailbox(wren);
 	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_ESCROW, &id, NULL));
-	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id), NULL), ==,
+	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id, NULL), NULL), ==,
 	                LF_MARKET_STATUS_DENIED);
 	g_clear_pointer(&entries, g_variant_unref);
 
@@ -742,7 +746,7 @@ test_trade_swap(void)
 	/* each collects what the other gave */
 	entries = mailbox(brisienna);
 	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_TRADE, &id, &name));
-	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, id), &body), ==,
+	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, id, NULL), &body), ==,
 	                LF_MARKET_STATUS_OK);
 	entry = g_variant_lookup_value(body, "entry", G_VARIANT_TYPE_VARDICT);
 	item = g_variant_lookup_value(entry, "item", G_VARIANT_TYPE_VARDICT);
@@ -750,7 +754,7 @@ test_trade_swap(void)
 	g_assert_true(g_variant_lookup(state, "uid", "t", &uid));
 	g_assert_cmpuint(uid, ==, 501);
 	/* collected once only */
-	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, id), NULL), ==,
+	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, id, NULL), NULL), ==,
 	                LF_MARKET_STATUS_NOT_FOUND);
 	g_clear_pointer(&entries, g_variant_unref);
 	entries = mailbox(wren);
@@ -808,7 +812,7 @@ test_trade_cancel(void)
 	entries = mailbox(wren);
 	g_assert_false(find_entry(entries, LF_MARKET_DELIVERY_ESCROW, &id, NULL));
 	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_RETURNED, &id, NULL));
-	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id), NULL), ==,
+	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id, NULL), NULL), ==,
 	                LF_MARKET_STATUS_OK);
 	g_clear_pointer(&entries, g_variant_unref);
 	entries = mailbox(brisienna);
@@ -881,7 +885,7 @@ test_trade_disconnect(void)
 	g_assert_true(run_until(&realm, noticed, &wait, 10.0));
 	entries = mailbox(wren);
 	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_RETURNED, &id, NULL));
-	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id), NULL), ==,
+	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id, NULL), NULL), ==,
 	                LF_MARKET_STATUS_OK);
 	realm_teardown(&realm);
 }
@@ -954,7 +958,7 @@ test_auction_flow(void)
 	entries = mailbox(wren);
 	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_SOLD, &id, NULL));
 	/* a notice is collected (cleared) like any delivery */
-	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id), NULL), ==,
+	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id, NULL), NULL), ==,
 	                LF_MARKET_STATUS_OK);
 
 	/* the price history of the kind */
@@ -1310,7 +1314,7 @@ test_abuse(void)
 	g_assert_cmpint(sell(brisienna, "realm", c, "C", "elbow", 5, 0, NULL), ==, LF_MARKET_STATUS_ITEM);
 	/* malformed requests */
 	g_assert_cmpint(ask(brisienna, LF_MARKET_ACTION_SELL, NULL, NULL), ==, LF_MARKET_STATUS_NOT_FOUND);
-	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, 12345), NULL), ==,
+	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, 12345, NULL), NULL), ==,
 	                LF_MARKET_STATUS_NOT_FOUND);
 	realm_teardown(&realm);
 }
@@ -1434,7 +1438,497 @@ test_reconcile(void)
 	g_assert_cmpuint(g_variant_n_children(entries), ==, 2);
 	g_assert_false(find_entry(entries, LF_MARKET_DELIVERY_ESCROW, &id, NULL));
 	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_RETURNED, &id, NULL));
-	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id), NULL), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id, NULL), NULL), ==, LF_MARKET_STATUS_OK);
+	realm_teardown(&realm);
+}
+
+/* ------------------------------------------------------------------ */
+/* Intents, lost answers and restarts                                 */
+
+/* a market request with a fixed request id (as a client after a restart
+ * of its own counter would send) */
+static void
+send_fixed(
+	Player         *player,
+	guint64         request,
+	LfMarketAction  action,
+	GVariant       *args
+){
+	g_assert_true(lf_online_client_send(player->client, LF_ONLINE_OPCODE_MARKET,
+	                                    g_variant_new("(tu@a{sv})", request, (guint32)action, args)));
+}
+
+static GVariant *
+coins_args(
+	gint64       coins,
+	const gchar *intent
+){
+	GVariantDict args;
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "coins", "x", coins);
+	if (intent != NULL)
+		g_variant_dict_insert(&args, "intent", "s", intent);
+	return g_variant_dict_end(&args);
+}
+
+static LfMarketStatus
+coins(
+	Player         *player,
+	LfMarketAction  action,
+	gint64          amount,
+	const gchar    *intent
+){
+	return answer(player, lf_online_market_coins_request(player->market, action, amount, intent), NULL);
+}
+
+typedef struct {
+	Realm       *realm;
+	const gchar *account;
+	gint64       coins;
+} PurseWait;
+
+static gboolean
+server_purse_is(gpointer data)
+{
+	PurseWait *wait;
+
+	wait = (PurseWait *)data;
+	return lf_server_market_get_purse(lf_server_get_market(wait->realm->server), wait->account) ==
+	       wait->coins;
+}
+
+static gboolean
+is_down(gpointer data)
+{
+	LfOnlineState state;
+
+	state = lf_online_client_get_state(LF_ONLINE_CLIENT(data));
+	return state != LF_ONLINE_STATE_ONLINE;
+}
+
+/* the server crashes (stops without a word) and starts again on the same
+ * store; @player notices and logs in again */
+static void
+restart_and_return(
+	Realm  *realm,
+	Player *player
+){
+	stop_server(realm);
+	g_assert_true(run_until(realm, is_down, player->client, 10.0));
+	start_server(realm);
+	g_assert_true(lf_online_client_connect(player->client, "localhost", lf_server_get_port(realm->server),
+	                                       LF_ONLINE_MODE_LOGIN, player->account, PASSWORD, NULL, NULL));
+	g_assert_true(run_until(realm, is_settled, player->client, 30.0));
+	g_assert_cmpint(lf_online_client_get_state(player->client), ==, LF_ONLINE_STATE_ONLINE);
+	g_assert_true(lf_online_client_enter(player->client, ROOM, 10.0, 0.0, 10.0, 0.0));
+}
+
+static void
+test_intents(void)
+{
+	Realm realm;
+	Player *wren;
+	g_autoptr(GVariant) sword = NULL;
+	g_autoptr(GVariant) other = NULL;
+	g_autoptr(GVariant) body = NULL;
+	PurseWait wait;
+	GVariantDict args;
+
+	if (!realm_setup(&realm, NULL))
+		return;
+	wren = player_new(&realm, "wren", "Wren", 10.0);
+
+	/* one intent, one deposit: the repeat is answered, never applied */
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 100, "dep-a"), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 100, "dep-a"), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(purse(wren), ==, 100);
+	/* the same intent naming another amount is refused */
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 50, "dep-a"), !=, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(purse(wren), ==, 100);
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_WITHDRAW, 30, "wd-a"), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_WITHDRAW, 30, "wd-a"), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(purse(wren), ==, 70);
+	/* a malformed intent */
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 10, "no/slashes"), ==, LF_MARKET_STATUS_INVALID);
+
+	/* a reused request id without an intent is a new deposit each time
+	 * (request ids are no operation ids) */
+	send_fixed(wren, 5, LF_MARKET_ACTION_DEPOSIT, coins_args(10, NULL));
+	send_fixed(wren, 5, LF_MARKET_ACTION_DEPOSIT, coins_args(10, NULL));
+	wait.realm = &realm;
+	wait.account = "wren";
+	wait.coins = 90;
+	g_assert_true(run_until(&realm, server_purse_is, &wait, 10.0));
+	send_fixed(wren, 6, LF_MARKET_ACTION_WITHDRAW, coins_args(5, NULL));
+	send_fixed(wren, 6, LF_MARKET_ACTION_WITHDRAW, coins_args(5, NULL));
+	wait.coins = 80;
+	g_assert_true(run_until(&realm, server_purse_is, &wait, 10.0));
+
+	/* one intent lists one item: a repeat (another item, the same intent)
+	 * is refused and changes nothing */
+	sword = item_state(901, LF_ITEM_GROUP_WEAPONS, 3, 90, NULL);
+	other = item_state(902, LF_ITEM_GROUP_WEAPONS, 4, 90, NULL);
+	g_assert_cmpint(answer(wren, lf_online_market_sell(wren->market, "region-3", sword, "Saber", "right-hand",
+	                       20, 0, LF_MARKET_DURATION_SHORT, "sell-a"), NULL), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(answer(wren, lf_online_market_sell(wren->market, "region-3", other, "Axe", "right-hand",
+	                       20, 0, LF_MARKET_DURATION_SHORT, "sell-a"), &body), ==, LF_MARKET_STATUS_FAILED);
+	g_assert_cmpuint(lf_server_market_get_listing_count(lf_server_get_market(realm.server), NULL), ==, 1);
+	g_assert_cmpint(purse(wren), ==, 79);
+	/* a malformed sell intent */
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "house", "s", "region-3");
+	g_variant_dict_insert_value(&args, "item", other);
+	g_variant_dict_insert(&args, "minimum", "x", (gint64)20);
+	g_variant_dict_insert(&args, "buyout", "x", (gint64)0);
+	g_variant_dict_insert(&args, "duration", "u", (guint32)0);
+	g_variant_dict_insert(&args, "intent", "s", "bad intent");
+	g_assert_cmpint(ask(wren, LF_MARKET_ACTION_SELL, g_variant_dict_end(&args), NULL), ==,
+	                LF_MARKET_STATUS_INVALID);
+	realm_teardown(&realm);
+}
+
+/* one (action, intent, item) of a RESOLVE */
+static void
+add_pending(
+	GVariantBuilder *builder,
+	LfMarketAction   action,
+	const gchar     *intent,
+	const gchar     *item
+){
+	g_variant_builder_add(builder, "(uss)", (guint32)action, intent, item);
+}
+
+/* the outcome of @intent in a RESOLVE body; its entry in @entry */
+static gboolean
+resolved_applied(
+	GVariant     *body,
+	const gchar  *intent,
+	GVariant    **entry
+){
+	g_autoptr(GVariant) list = NULL;
+	GVariantIter iter;
+	GVariant *outcome;
+	gboolean found;
+	gboolean applied;
+
+	list = g_variant_lookup_value(body, "resolved", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(list);
+	found = FALSE;
+	applied = FALSE;
+	g_variant_iter_init(&iter, list);
+	while ((outcome = g_variant_iter_next_value(&iter)) != NULL) {
+		const gchar *name;
+
+		g_assert_true(g_variant_lookup(outcome, "intent", "&s", &name));
+		if (g_strcmp0(name, intent) == 0) {
+			found = TRUE;
+			g_assert_true(g_variant_lookup(outcome, "applied", "b", &applied));
+			if (entry != NULL)
+				*entry = g_variant_lookup_value(outcome, "entry", G_VARIANT_TYPE_VARDICT);
+		}
+		g_variant_unref(outcome);
+	}
+	g_assert_true(found);
+	return applied;
+}
+
+static void
+test_resolve(void)
+{
+	Realm realm;
+	Player *wren;
+	g_autoptr(GVariant) sword = NULL;
+	g_autoptr(GVariant) body = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) entry = NULL;
+	g_autoptr(GVariant) item = NULL;
+	g_autofree gchar *lot = NULL;
+	GVariantBuilder pending;
+	GVariantIter iter;
+	GVariant *record;
+	gchar *item_id;
+	guint64 id;
+	guint64 uid;
+
+	if (!realm_setup(&realm, NULL))
+		return;
+	wren = player_new(&realm, "wren", "Wren", 10.0);
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 100, "dep-0"), ==, LF_MARKET_STATUS_OK);
+	/* an item waiting in the mailbox: listed, then withdrawn */
+	sword = item_state(911, LF_ITEM_GROUP_WEAPONS, 3, 90, NULL);
+	g_assert_cmpint(answer(wren, lf_online_market_sell(wren->market, "region-3", sword, "Saber", "right-hand",
+	                       20, 0, LF_MARKET_DURATION_SHORT, "sell-0"), &body), ==, LF_MARKET_STATUS_OK);
+	g_assert_true(g_variant_lookup(body, "lot", "s", &lot));
+	g_clear_pointer(&body, g_variant_unref);
+	g_assert_cmpint(answer(wren, lf_online_market_lot_request(wren->market, LF_MARKET_ACTION_CANCEL,
+	                       "region-3", lot), NULL), ==, LF_MARKET_STATUS_OK);
+	entries = mailbox(wren);
+	item_id = NULL;
+	id = 0;
+	g_variant_iter_init(&iter, entries);
+	while ((record = g_variant_iter_next_value(&iter)) != NULL) {
+		const gchar *found;
+
+		if (g_variant_lookup(record, "item-id", "&s", &found) && found[0] != '\0') {
+			item_id = g_strdup(found);
+			g_assert_true(g_variant_lookup(record, "id", "t", &id));
+		}
+		g_variant_unref(record);
+	}
+	g_assert_nonnull(item_id);
+
+	/* the server carries out a deposit, a withdrawal and a collect and
+	 * then restarts: what the client may not have heard (the goods'
+	 * side of a lost answer is test-online-goods) is still known */
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_DEPOSIT, 40, "dep-1"), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(coins(wren, LF_MARKET_ACTION_WITHDRAW, 25, "wd-1"), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(answer(wren, lf_online_market_collect(wren->market, id, "col-1"), NULL), ==,
+	                LF_MARKET_STATUS_OK);
+	restart_and_return(&realm, wren);
+
+	/* RESOLVE says what happened, per intent */
+	g_variant_builder_init(&pending, G_VARIANT_TYPE("a(uss)"));
+	add_pending(&pending, LF_MARKET_ACTION_DEPOSIT, "dep-1", "");
+	add_pending(&pending, LF_MARKET_ACTION_DEPOSIT, "dep-never", "");
+	add_pending(&pending, LF_MARKET_ACTION_WITHDRAW, "wd-1", "");
+	add_pending(&pending, LF_MARKET_ACTION_WITHDRAW, "wd-never", "");
+	add_pending(&pending, LF_MARKET_ACTION_SELL, "sell-0", "");
+	add_pending(&pending, LF_MARKET_ACTION_SELL, "sell-never", "");
+	add_pending(&pending, LF_MARKET_ACTION_COLLECT, "col-1", item_id);
+	add_pending(&pending, LF_MARKET_ACTION_COLLECT, "col-never", item_id);
+	add_pending(&pending, LF_MARKET_ACTION_COLLECT, "col-notice", "");
+	g_assert_cmpint(answer(wren, lf_online_market_resolve(wren->market, g_variant_builder_end(&pending)),
+	                       &body), ==, LF_MARKET_STATUS_OK);
+	g_assert_true(resolved_applied(body, "dep-1", NULL));
+	g_assert_false(resolved_applied(body, "dep-never", NULL));
+	g_assert_true(resolved_applied(body, "wd-1", NULL));
+	g_assert_false(resolved_applied(body, "wd-never", NULL));
+	g_assert_true(resolved_applied(body, "sell-0", NULL));
+	g_assert_false(resolved_applied(body, "sell-never", NULL));
+	g_assert_false(resolved_applied(body, "col-never", NULL));
+	g_assert_false(resolved_applied(body, "col-notice", NULL));
+	g_assert_true(resolved_applied(body, "col-1", &entry));
+	g_assert_nonnull(entry);
+	item = g_variant_lookup_value(entry, "item", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(item);
+	{
+		g_autoptr(GVariant) state = g_variant_lookup_value(item, "state", G_VARIANT_TYPE_VARDICT);
+
+		g_assert_nonnull(state);
+		g_assert_true(g_variant_lookup(state, "uid", "t", &uid));
+		g_assert_cmpuint(uid, ==, 911);
+	}
+	/* nothing moved by asking: the purse and the mailbox are as they were */
+	g_assert_cmpint(purse(wren), ==, 114);
+	g_clear_pointer(&entries, g_variant_unref);
+	entries = mailbox(wren);
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 0);
+	/* hostile input: too many, malformed */
+	g_variant_builder_init(&pending, G_VARIANT_TYPE("a(uss)"));
+	for (id = 0; id < 65; id++)
+		add_pending(&pending, LF_MARKET_ACTION_DEPOSIT, "x", "");
+	g_clear_pointer(&body, g_variant_unref);
+	g_assert_cmpint(answer(wren, lf_online_market_resolve(wren->market, g_variant_builder_end(&pending)),
+	                       &body), ==, LF_MARKET_STATUS_INVALID);
+	g_assert_cmpint(ask(wren, LF_MARKET_ACTION_RESOLVE, NULL, NULL), ==, LF_MARKET_STATUS_INVALID);
+	g_free(item_id);
+	realm_teardown(&realm);
+}
+
+/* bids from two players on one lot before either is answered: the server
+ * takes them in order, the ledger keeps every coin */
+static void
+test_concurrent_bids(void)
+{
+	Realm realm;
+	Player *wren;
+	Player *brisienna;
+	Player *lysandus;
+	g_autoptr(GVariant) sword = NULL;
+	g_autofree gchar *lot = NULL;
+	LfServerMarket *market;
+	guint64 first;
+	guint64 second;
+	LfMarketStatus a;
+	LfMarketStatus b;
+	gint64 total;
+
+	if (!realm_setup(&realm, NULL))
+		return;
+	wren = player_new(&realm, "wren", "Wren", 10.0);
+	brisienna = player_new(&realm, "brisienna", "Brisienna", 11.0);
+	lysandus = player_new(&realm, "lysandus", "Lysandus", 12.0);
+	market = lf_server_get_market(realm.server);
+	deposit(wren, 50);
+	deposit(brisienna, 500);
+	deposit(lysandus, 500);
+	sword = item_state(921, LF_ITEM_GROUP_WEAPONS, 3, 90, NULL);
+	g_assert_cmpint(sell(wren, "region-3", sword, "Saber", "right-hand", 100, 300, &lot), ==,
+	                LF_MARKET_STATUS_OK);
+	/* the same price at once: one leads, the other is refused */
+	first = lf_online_market_bid(brisienna->market, "region-3", lot, 150);
+	second = lf_online_market_bid(lysandus->market, "region-3", lot, 150);
+	a = answer(brisienna, first, NULL);
+	b = answer(lysandus, second, NULL);
+	g_assert_true((a == LF_MARKET_STATUS_OK) != (b == LF_MARKET_STATUS_OK));
+	/* both buy out at once: exactly one gets it */
+	first = lf_online_market_lot_request(brisienna->market, LF_MARKET_ACTION_BUYOUT, "region-3", lot);
+	second = lf_online_market_lot_request(lysandus->market, LF_MARKET_ACTION_BUYOUT, "region-3", lot);
+	a = answer(brisienna, first, NULL);
+	b = answer(lysandus, second, NULL);
+	g_assert_true((a == LF_MARKET_STATUS_OK) != (b == LF_MARKET_STATUS_OK));
+	g_assert_cmpuint(lf_server_market_get_listing_count(market, NULL), ==, 0);
+	/* every coin is somewhere: the purses and the house's cut */
+	total = purse(wren) + purse(brisienna) + purse(lysandus) +
+	        lf_server_market_get_house_balance(market, "region-3");
+	g_assert_cmpint(total, ==, 50 + 500 + 500);
+	g_assert_cmpint(purse(a == LF_MARKET_STATUS_OK ? brisienna : lysandus), ==, 200);
+	g_assert_cmpint(purse(a == LF_MARKET_STATUS_OK ? lysandus : brisienna), ==, 500);
+	realm_teardown(&realm);
+}
+
+/* the steps a crash may repeat at the start: a sold lot whose winner's
+ * delivery was written before the house record, and a committed trade
+ * whose receiver's delivery was written before the escrow entry went */
+static void
+test_crash_steps(void)
+{
+	static const gchar *const escrow_accounts[] = { "wren", NULL };
+	Realm realm;
+	Player *wren;
+	Player *brisienna;
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(LrgMmoMarket) ledger = NULL;
+	g_autoptr(LfMarketItem) sold_item = NULL;
+	g_autoptr(LfMarketItem) traded_item = NULL;
+	g_autoptr(LfServerMailbox) box = NULL;
+	g_autoptr(LfServerDelivery) won = NULL;
+	g_autoptr(LfServerDelivery) escrow = NULL;
+	g_autoptr(LfServerDelivery) received = NULL;
+	g_autoptr(GVariant) realm_section = NULL;
+	g_autoptr(GVariant) state_a = NULL;
+	g_autoptr(GVariant) state_b = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) history = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *const traded[] = { "i81", NULL };
+	GVariantBuilder listings;
+	GVariantDict listing;
+	GVariantDict section;
+	GVariantDict sections;
+	GVariantDict market;
+	GVariantDict args;
+	guint64 id;
+	guint32 count;
+
+	if (!realm_configure(&realm, NULL))
+		return;
+	store = lf_server_store_new(realm.store, &error);
+	g_assert_no_error(error);
+	realm_section = lf_server_store_load_realm(store, "Market Realm", &error);
+	g_assert_no_error(error);
+	ledger = lrg_mmo_market_new(LRG_MMO_STORE(lf_server_store_get_backend(store)));
+	lrg_mmo_market_set_clock(ledger, test_clock, &realm, NULL);
+	state_a = item_state(8001, LF_ITEM_GROUP_WEAPONS, 1, 10, NULL);
+	state_b = item_state(8002, LF_ITEM_GROUP_WEAPONS, 2, 10, NULL);
+	sold_item = lf_market_item_new(state_a, "Sold Blade", LF_ITEM_GROUP_WEAPONS, 1, LF_ITEM_TIER_NONE,
+	                               "right-hand", 10);
+	lf_market_item_set_id(sold_item, "i80");
+	traded_item = lf_market_item_new(state_b, "Traded Blade", LF_ITEM_GROUP_WEAPONS, 2, LF_ITEM_TIER_NONE,
+	                                 "right-hand", 10);
+	lf_market_item_set_id(traded_item, "i81");
+	{
+		g_autoptr(GBytes) metadata = g_bytes_new_static("x", 1);
+
+		g_assert_true(lrg_mmo_market_mint_item(ledger, "i80", "wren", "item-3-1", metadata, &error));
+		g_assert_true(lrg_mmo_market_mint_item(ledger, "i81", "wren", "item-3-2", metadata, &error));
+	}
+	/* the lot: wren lists, brisienna bids, time runs out, the ledger settles */
+	g_assert_true(lrg_mmo_market_grant(ledger, "wren", "coins", 10, "g-wren", &error));
+	g_assert_true(lrg_mmo_market_grant(ledger, "brisienna", "coins", 100, "g-bris", &error));
+	g_assert_true(lrg_mmo_market_lot_create(ledger, "wren", "l80", "i80", "house-region-5", 20, 0, 1, 50,
+	                                        3600, &error));
+	g_assert_true(lrg_mmo_market_lot_bid(ledger, "brisienna", "l80", 40, "b-bris", &error));
+	realm.now += 7200;
+	g_assert_true(lrg_mmo_market_lot_settle(ledger, "l80", &error));
+	/* the trade: the exchange committed */
+	g_assert_true(lrg_mmo_market_exchange(ledger, "wren", traded, 0, "brisienna", NULL, 0, "x-1", &error));
+	g_assert_no_error(error);
+
+	/* the house still lists the lot (written before the settle) */
+	g_variant_dict_init(&listing, NULL);
+	g_variant_dict_insert(&listing, "lot", "s", "l80");
+	g_variant_dict_insert(&listing, "seller", "s", "wren");
+	g_variant_dict_insert(&listing, "seller-name", "s", "Wren");
+	g_variant_dict_insert_value(&listing, "item", lf_market_item_to_variant(sold_item));
+	g_variant_dict_insert(&listing, "minimum", "x", (gint64)20);
+	g_variant_dict_insert(&listing, "buyout", "x", (gint64)0);
+	g_variant_dict_insert(&listing, "deposit", "x", (gint64)1);
+	g_variant_dict_insert(&listing, "cut", "u", (guint32)50);
+	g_variant_dict_insert(&listing, "created", "x", realm.now - 7200);
+	g_variant_dict_insert(&listing, "expiry", "x", realm.now - 3600);
+	g_variant_dict_insert(&listing, "bidder", "s", "brisienna");
+	g_variant_dict_insert(&listing, "bid", "x", (gint64)40);
+	g_variant_dict_insert(&listing, "pending", "b", FALSE);
+	g_variant_builder_init(&listings, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&listings, g_variant_dict_end(&listing));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_init(&section, NULL);
+	g_variant_dict_insert_value(&section, "entries", g_variant_builder_end(&listings));
+	g_variant_dict_insert_value(&sections, "listings", g_variant_dict_end(&section));
+	g_assert_true(lf_server_store_save_sections(store, LF_SERVER_RECORD_HOUSE, "region-5",
+	                                            g_variant_dict_end(&sections), &error));
+	/* written before the crash: the winner's delivery, the receiver's
+	 * delivery; still there: the giver's escrow entry and the index */
+	box = lf_server_mailbox_new(store);
+	won = lf_server_delivery_new(LF_MARKET_DELIVERY_WON, sold_item, 40, "wren", "region-5", "won");
+	g_assert_cmpuint(lf_server_delivery_queue_deliver(LF_SERVER_DELIVERY_QUEUE(box), "brisienna", won,
+	                                                  &error), !=, 0);
+	received = lf_server_delivery_new(LF_MARKET_DELIVERY_TRADE, traded_item, 0, "wren", "", "traded");
+	g_assert_cmpuint(lf_server_delivery_queue_deliver(LF_SERVER_DELIVERY_QUEUE(box), "brisienna", received,
+	                                                  &error), !=, 0);
+	escrow = lf_server_delivery_new(LF_MARKET_DELIVERY_ESCROW, traded_item, 0, NULL, "", "held");
+	lf_server_delivery_set_trade(escrow, 3);
+	g_assert_cmpuint(lf_server_delivery_queue_deliver(LF_SERVER_DELIVERY_QUEUE(box), "wren", escrow,
+	                                                  &error), !=, 0);
+	g_variant_dict_init(&market, NULL);
+	g_variant_dict_insert(&market, "next-lot", "t", (guint64)100);
+	g_variant_dict_insert(&market, "next-item", "t", (guint64)100);
+	g_variant_dict_insert(&market, "next-trade", "t", (guint64)100);
+	g_variant_dict_insert_value(&market, "escrow", g_variant_new_strv(escrow_accounts, -1));
+	g_assert_true(lf_server_store_save_realm_section(store, "market", g_variant_dict_end(&market), &error));
+	g_assert_no_error(error);
+	g_clear_object(&box);
+	g_clear_object(&ledger);
+	g_clear_object(&store);
+
+	/* the start finishes both, writing nothing twice */
+	start_server(&realm);
+	g_assert_cmpuint(lf_server_market_get_listing_count(lf_server_get_market(realm.server), NULL), ==, 0);
+	brisienna = player_new(&realm, "brisienna", "Brisienna", 11.0);
+	entries = mailbox(brisienna);
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 2);
+	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_WON, &id, NULL));
+	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, id, NULL), NULL), ==,
+	                LF_MARKET_STATUS_OK);
+	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_TRADE, &id, NULL));
+	g_assert_cmpint(answer(brisienna, lf_online_market_collect(brisienna->market, id, NULL), NULL), ==,
+	                LF_MARKET_STATUS_OK);
+	g_clear_pointer(&entries, g_variant_unref);
+	wren = player_new(&realm, "wren", "Wren", 10.0);
+	entries = mailbox(wren);
+	/* the seller's notice of the sale; no escrow, no second item */
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
+	g_assert_true(find_entry(entries, LF_MARKET_DELIVERY_SOLD, &id, NULL));
+	/* the sale entered the house's history */
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "house", "s", "region-5");
+	g_variant_dict_insert(&args, "kind", "s", lf_market_item_get_kind(sold_item));
+	g_assert_cmpint(ask(wren, LF_MARKET_ACTION_HISTORY, g_variant_dict_end(&args), &history), ==,
+	                LF_MARKET_STATUS_OK);
+	g_assert_true(g_variant_lookup(history, "count", "u", &count));
+	g_assert_cmpuint(count, ==, 1);
 	realm_teardown(&realm);
 }
 
@@ -1605,5 +2099,9 @@ main(
 	g_test_add_func("/online/market/abuse", test_abuse);
 	g_test_add_func("/online/market/rate-limit", test_rate_limit);
 	g_test_add_func("/online/market/reconcile", test_reconcile);
+	g_test_add_func("/online/market/intents", test_intents);
+	g_test_add_func("/online/market/resolve", test_resolve);
+	g_test_add_func("/online/market/concurrent-bids", test_concurrent_bids);
+	g_test_add_func("/online/market/crash-steps", test_crash_steps);
 	return g_test_run();
 }
