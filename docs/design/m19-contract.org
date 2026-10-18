@@ -1,0 +1,46 @@
+#+title: M19 contract: group content
+#+description: Units, ordering and shared rules of milestone 19 (v0.13.0): the group finder, PvP, world raids, big content, integration; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m19
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M19 is the third online milestone of the [[file:../roadmap.org][roadmap]] (the table row M19 =v0.13.0=): group content on the shared world of M16 and M17: a group finder for dungeons, delves and raids with role queues and bots as fill-ins, party travel and shared quests, instances, duels, the wild zone, PvP arenas and battlegrounds, Oblivion gates as world raids, world bosses in the style of Mists of Pandaria's, town raids, super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament and world quests shared by everyone in a region.  It ends at =v0.13.0= when every item is reachable, documented and tested.
+
+This copy of the contract was written by U19.3 (world raids) on its own branch; the other units and the integrator (U19.5) add their sections and reconcile copies.
+
+* How M19 runs
+
+As [[file:m17-contract.org][M17's "How M17 runs"]]: each unit works in its own worktree and branch from the final M17 branch, builds against its own libregnum worktree when it changes libregnum, appends to the shared lists, verifies fast, never bumps, tags or pushes.  Server state follows the save conversion contract of M17: a layout change raises its section's version and registers its step with a hand-written old-layout fixture under =tests/fixtures/server/=.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U19.1 | =m19-finder= | Group finder: role queues for dungeons, delves (up to five, M12) and raids, bots (M17) as fill-ins, party travel and shared quests, instances (a room per group) |
+| U19.2 | =m19-pvp= | PvP: duels, the wild zone, arenas (2v2, 3v3, 5v5, rated seasons on =LrgMmoSeason=), battlegrounds (capture the flag, resource control, an Iliac Bay siege map) with matchmaking on =LrgMmoMatchmaker= and bots filling queues |
+| U19.3 | =m19-raids= | World raids: Oblivion gates as world raids (M13 gates' party-size API), world bosses in the style of Mists of Pandaria's (a boss per region on a timer, everyone in range tags, a weekly loot lockout, a rare world-boss mount; M13 world bosses' tagging API), town raids |
+| U19.4 | =m19-content= | Big content: super dungeons, Elite Gates, the sea serpent (M15), sigil sets, the Firmament, world quests shared by everyone in a region (M13) |
+| U19.5 | master | Integration: merges U19.1 .. U19.4 in this order, the shared lists, the exit scripts, every target, the roadmap and dfo-gap status, =v0.13.0= |
+
+* Landed
+
+** U19.3 world raids
+
+Worktree =trees/m19-raids= on =feat/m19-raids= (from the final =feat/m17-server-bots=, =b94c906=, with =origin/feat/m13-gates= merged: M13's gates and world bosses; its shared-list conflicts kept both sides, and =lf-world.c= keeps both M10's custom interiors (=custom_key=) and M13's custom dungeons (=custom=)).  libregnum: branch =feat/m19-raids= (from =feat/m17-server-bots=): =LrgMmoLockout= and =LrgMmoTagBoard= with =tests/test-mmo-raid.c= and =docs/modules/mmo/raids.org=.  Everything is described in [[file:../online/raids.org][online/raids.org]].
+
+- Types (=src/online/=): =LfServerRaids= (final, owned by =LfServer=, =lf_server_get_raids()=; signals =started=, =phase=, =won=, =failed=, =mount=), =LfRaid= (boxed snapshot), enums =LfRaidKind= (=world-boss=, =gate=, =town=), =LfRaidState=, =LfRaidNotice=, =LfRaidSiteKind=; pure rules =lf_server_raids_scale()=, =_lockout_key()=, =_make_mount()=; private =lf-server-raids-private.h=.
+- LfServerWorld (private, =lf-server-world-private.h=): foe providers (foes a room opens with), =lf_server_world_add_foes()= / =_remove_foe()= / =_rescale_foe()= / =_heal_foe()= / =_find_foe()=, transient foes (plan key =transient=: never remembered, never respawning), the =foe-hurt= signal (room, id, account, damage, health), =_notify()= / =_broadcast()=, =_grant_reward()=, section providers for the world record, =_unix_now()=; public =lf_server_world_skip_wall_clock()=.
+- Protocol: no opcode.  =world-action= appended action =raid= (=list=, =status=, =lockouts=), =world-event= appended kinds =raid= and =mount= (the integrator renumbers nothing: enum values only).
+- Server keys (22, all neutral): =raids-enabled=, =raids-sites=, =raids-tag-range=, =raids-tag-seconds=, =raids-min-share=, =raids-boss-interval-hours=, =raids-gate-interval-hours=, =raids-gate-chance=, =raids-gate-lifetime-hours=, =raids-gate-wave-seconds=, =raids-gate-waves=, =raids-town-interval-hours=, =raids-town-chance=, =raids-town-limit-seconds=, =raids-town-waves=, =raids-wave-size=, =raids-health-base=, =raids-health-per-level=, =raids-reset-seconds=, =raids-lockout-day=, =raids-lockout-hour=, =raids-mount-chance=.
+- Game: =LfWorldGame= shows raid news as message lines, adds a boss's mount as a steed (or says steeds are off), stands puppets for a raid's foes in exterior rooms (the session's own world stays), and has =/raid [list|status|lockouts]=.  Options (offline): =world-bosses.weekly-lockout= (false) and =world-bosses.mount-chance= (50), scripts =lf.bosses.lockout_until()= and =lf.bosses.has_mount()=, =lf_world_bosses_get_lockout_until()= / =_has_mount()=.
+- Saves: =world-bosses= raised to 2 (=lockouts= =a(ssx)=, =mounts= =ai=), =LF_SAVE_VERSION_WORLD_BOSSES= 2, step 1 -> 2 (adds both empty; refuses a version 1 section that holds them), fixture =tests/fixtures/saves/v2/gorgon.yaml=, test =/save-migration/v2/world-bosses-lockouts=; =test-save-migration= step counts did not change (no older fixture holds the section).
+- Server state: the world record gains the section =raids= v1 (new, so no step; =LF_SERVER_STATE_FORMAT= stays 3; world's =clock= stays at v2 from U17.1); fixture =tests/fixtures/server/v3/world-v1-realm.gvariant= (a world record without it), tested in =test-server-raids=; =test-server-store= counts unchanged.  The weekly lockouts, mounts, timers and counters persist (=test-server-raids= /persist).
+- Tests: =tests/test-server-raids.c= 23 cases, =tests/test-online-world-game.c= +1 (/raids), =tests/test-world-bosses.c= +3, =tests/test-save-migration.c= +1, libregnum =tests/test-mmo-raid.c= 5.
+
+Seams for U19.1, U19.2, U19.4 and U19.5: see "Seams" in [[file:../online/raids.org][online/raids.org]]; the integrator merges the shared lists (=LfWorldAction=, =LfWorldEventKind=, server keys, =librefall.h=, =world_sections=) and gives the sites of a real realm (the server never picks them from an install).
+
+Left (honest): no Oblivion plane online (the gate is fought at the portal); no town watch; foes are the world's straight-line melee walkers; a player offline or dead at the kill is paid nothing; the puppet path of exterior raid foes is untested against a real mobile catalog (the fixture lacks the boss's mobile; the server path is tested); no map mark or compass pin for a raid; no play or window script; the full suites were not run (the integration does).

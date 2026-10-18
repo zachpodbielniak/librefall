@@ -74,6 +74,10 @@ Section =world-bosses= (version 1; =lf_world_bosses_save_state()=): =bosses=, on
 
 The section name has a dash: =LfConfig= maps the property =world-bosses-enabled= to =world-bosses.enabled= by matching dashed sections whole ([[file:../configuration/00_index.org][configuration/]]).
 
+* The weekly lockout and the mount (M19)
+
+With =world-bosses.weekly-lockout= a region's boss pays its signature legendary once per game week (an =LrgMmoLockout= on the world clock, resetting like =LrgResetSchedule='s default: Tuesday 00:00): a kill in the same week still drops the body's weapon and armour piece and nothing more ("<Name>'s hoard is out of your reach until the week turns").  =world-bosses.mount-chance= (per mille, 50) is the chance a paying kill drops the boss's rare *mount*, once per region: a horse named "<First>'s Charger" in one of the rarest coats, added to the stable when steeds are on (with steeds off the log says so and nothing is marked won).  Both are saved (section version 2: =lockouts= and =mounts=; the step 1 -> 2 adds them empty), shown to scripts (=lf.bosses.lockout_until()=, =lf.bosses.has_mount()=) and are the single-player form of the realm's raids ([[file:../online/raids.org][online/raids.org]]).
+
 * Tests
 
 =tests/test-world-bosses.c=: the naming rule, the kinds by level, the scaling and the phases; in a session the option off, the first timer, stirring (its name, kind and a wilderness site near a town), standing up (a champion, its name, health and blows), the solo tag, phases two and three (blows and adds), the kill (the hook's tag, the timer, the body's pieces and signature), the next boss; the party of four; standing up at the site from the street; the save round trip and the refusals; =lf.bosses= from Lua.

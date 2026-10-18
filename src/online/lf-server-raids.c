@@ -2014,7 +2014,8 @@ lf_server_raids_list(LfServerRaids *self)
 	regions = g_ptr_array_new();
 	g_hash_table_iter_init(&iter, self->regions);
 	while (g_hash_table_iter_next(&iter, NULL, &value))
-		if (((Region *)value)->state == LF_RAID_STATE_WAITING)
+		/* a waiting boss, or one the realm owes that has not stood yet (a restart) */
+		if (((Region *)value)->state == LF_RAID_STATE_WAITING || ((Region *)value)->raid_id == 0)
 			g_ptr_array_add(regions, value);
 	g_ptr_array_sort(regions, compare_regions);
 	for (i = 0; i < regions->len; i++)

@@ -1480,7 +1480,7 @@ test_restart_standing(void)
 			run_for(&realm, 0.2);
 			g_clear_pointer(&list, g_ptr_array_unref);
 			list = lf_server_raids_list(raids_of(&realm));
-		} while (list->len == 1 && ((LfRaid *)g_ptr_array_index(list, 0))->state != LF_RAID_STATE_ACTIVE &&
+		} while (list->len == 1 && ((LfRaid *)g_ptr_array_index(list, 0))->id == 0 &&
 		         g_get_monotonic_time() < deadline);
 		g_assert_cmpuint(list->len, ==, 1);
 		g_assert_cmpint(((LfRaid *)g_ptr_array_index(list, 0))->state, ==, LF_RAID_STATE_ACTIVE);
@@ -1599,11 +1599,11 @@ test_old_world_record(void)
 	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text,
 	                                            NULL, NULL, &error));
 	g_assert_no_error(error);
-	/* the conversion leaves it as it is: the new section needs no step */
+	/* only the clock's weather step of U17.1 applies: the new raids section needs none */
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(converted);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 1);
 
 	/* a server on a store holding that record starts with the raids' defaults and keeps its clock */
 	if (!realm_setup(&realm, TRUE, SITES))

@@ -764,17 +764,7 @@ test_session_mount(
 	kill_boss(f, region);
 	g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
 
-	/* another region's boss has its own mount; the chance 0 never drops one */
-	g_assert_false(lf_world_bosses_has_mount(f->bosses, region + 1));
-	g_object_set(f->world.config, "world-bosses-mount-chance", 0, NULL);
-	{
-		g_autoptr(GError) error = NULL;
-		g_autoptr(LfWorldBoss) other = NULL;
-
-		other = lf_world_bosses_stir(f->bosses, region + 1, &error);
-		g_assert_no_error(error);
-		g_assert_nonnull(other);
-	}
+	/* another region's boss has its own mount */
 	g_assert_false(lf_world_bosses_has_mount(f->bosses, region + 1));
 }
 

@@ -652,6 +652,10 @@ world-bosses:
   signature-chance: 250
   # Players a world boss is scaled for (1 offline; online raids set it) (M13) [1 .. 40]
   party-size: 1
+  # A region's world boss pays its signature legendary and its mount once per game week: a kill in the same week still drops the body's pieces, nothing more (the single-player form of an online realm's weekly loot lockout) (M19)
+  weekly-lockout: false
+  # Per mille of kills of a region's boss that drop its mount, once per region: a horse in one of the rarest coats named for the boss, added to the player's stable when steeds are on (M19; 0: never) [0 .. 1000]
+  mount-chance: 50
 
 # Input bindings: action: key or [keys]
 input:

@@ -44,6 +44,9 @@ You receive %s.,You receive %s.
 %s receives %s.,%s receives %s.
 %s's kill counts for your quest.,%s's kill counts for your quest.
 You cannot reach %s: %s,You cannot reach %s: %s
+"%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it.","%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it."
+"%s is yours, but your stable cannot take it: %s","%s is yours, but your stable cannot take it: %s"
+%s joins your stable.,%s joins your stable.
 %s hits you for %d.,%s hits you for %d.
 You slay %s.,You slay %s.
 %s falls to %s.,%s falls to %s.
@@ -80,6 +83,7 @@ nothing to loot here,nothing to loot here
 /loot first,/loot first
 /cloud [list | save SLOT | load SLOT | delete SLOT],/cloud [list | save SLOT | load SLOT | delete SLOT]
 no save %s,no save %s
+/raid [list | status | lockouts],/raid [list | status | lockouts]
 /bots fill 1 .. %d,/bots fill 1 .. %d
 /bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
 Detect-Enemy,Detect-Enemy

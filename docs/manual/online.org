@@ -109,3 +109,10 @@ librefall-server --realm "Iliac Bay" --tls-cert ~/.config/librefall-server/cert.
 #+end_src
 
 Everything else (every flag and key of =server.yaml=, the store, accounts, bans, backups) is in [[file:../online/server-admin.org][online/server-admin.org]], and how it is protected in [[file:../online/security.org][online/security.org]].
+
+** World raids
+
+A realm may run raids ([[file:../online/raids.org][online/raids.org]]; its host decides): a boss for each region on a timer, Oblivion gates that open at towns, raids on towns.  The news reaches you wherever you are as message lines; walk to the place and fight: everybody who strikes or stands near the boss counts, not only the first, and the boss grows with the people fighting it.  When it falls everyone who earned a share is paid gold, renown and sometimes an item, a boss's loot only once a week for each region (you are told when you are locked out and until when).  A boss may drop its rare mount, which joins your stable when steeds are on.
+
+- =/raid= (or =/raid list=) lists the raids and the bosses' timers, =/raid status= the one you are at, =/raid lockouts= your lockouts and when they end.
+- Offline, =world-bosses.weekly-lockout= and =world-bosses.mount-chance= ([[file:options.org][options.org]]) give a single-player boss the same weekly loot and rare mount.
