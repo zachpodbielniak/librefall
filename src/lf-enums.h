@@ -1884,6 +1884,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_BUSINESS: business management: staff, prices,
  *   stock, accounts (M13, U13.5)
  * @LF_UI_WINDOW_KIND_LEDGER: the investments and the ledger (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_REALTY: the realm's houses, businesses, shares and
+ *   the wagon warden (M18, U18.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1946,7 +1948,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_PROPERTY_MARKET,
 	LF_UI_WINDOW_KIND_PROPERTIES,
 	LF_UI_WINDOW_KIND_BUSINESS,
-	LF_UI_WINDOW_KIND_LEDGER
+	LF_UI_WINDOW_KIND_LEDGER,
+	LF_UI_WINDOW_KIND_REALTY
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

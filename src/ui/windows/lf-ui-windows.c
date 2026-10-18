@@ -840,6 +840,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_BUSINESS_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_LEDGER:
 		return LF_UI_LEDGER_WINDOW_NAME;
+	/* M18 (U18.3) */
+	case LF_UI_WINDOW_KIND_REALTY:
+		return LF_UI_REALTY_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1765,6 +1768,9 @@ lf_ui_windows_open(
 	/* M13 (U13.5): the estate windows are built on first open */
 	if (lf_ui_estate_is_kind(kind) && !lf_ui_estate_ensure(ui))
 		return FALSE;
+	/* M18 (U18.3): the realty window is built on first open, online only */
+	if (kind == LF_UI_WINDOW_KIND_REALTY && !lf_ui_realty_window_ensure(ui))
+		return FALSE;
 	/* the crafting stations: debug.spellmaker-anywhere, or a guild
 	 * hall's service (M6, U6.2) */
 	if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
@@ -1994,6 +2000,10 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.5): the estate windows (keypad 4) */
 	if (lf_ui_estate_handle_action(ui, action))
+		return TRUE;
+
+	/* M18 (U18.3): the realty window (unbound) */
+	if (lf_ui_realty_window_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

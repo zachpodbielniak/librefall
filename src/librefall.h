@@ -561,6 +561,7 @@
 /* M18 (U18.3): online real estate, businesses, investments, the warden */
 #include "online/lf-online-estate.h"
 #include "online/lf-server-estate.h"
+#include "ui/windows/online/lf-ui-realty-window.h"
 
 #undef LIBREFALL_INSIDE
 

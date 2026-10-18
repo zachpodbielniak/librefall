@@ -81,6 +81,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
 | =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
 | =online= | unbound (the online window, with =features: online=; M16; bind it under =input:= or in the key binding window) |
+| =realty= | unbound (the realty window: the realm's houses, businesses, shares and wagons, while online; M18; also the online window's Realty button) |
 | =estate= | keypad 4, =KP4= (your properties, businesses and investments; with =estate.enabled=, =business.enabled= or =invest.enabled=; M13) |
 | =automap= | M |
 | =travel-map= | V |

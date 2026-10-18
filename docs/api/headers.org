@@ -738,3 +738,4 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-online-estate.h= | [[file:../online/estate.org][online/estate.org]] |
 | =online/lf-server-estate.h= | [[file:../online/estate.org][online/estate.org]] |
 | =ui/windows/online/lf-ui-online-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =ui/windows/online/lf-ui-realty-window.h= | [[file:../manual/online.org][manual/online.org]] |

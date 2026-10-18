@@ -22,6 +22,7 @@ The realm server (=librefall-server=, [[file:architecture.org][architecture.org]
 | =LfServerEstateAuthority= | the same header | the interface that decides a building exists as a client describes it; =LfServerEstateRules= is M18's structural default |
 | =LfOnlineEstate= | =src/online/lf-online-estate.h= | the client's service: requests with intents, retries, the last answers, the purse |
 | =lf.realty= | =src/scripting/lf-script-api-realty.c= | the script functions ([[file:../mods/scripting-api.org][scripting-api.org]]) |
+| the realty window | =src/ui/windows/online/lf-ui-realty-window.h= | the player's window: six tabs of rows and buttons over the same requests ([[file:../manual/online.org][manual/online.org]]) |
 
 * The purse
 
@@ -125,6 +126,6 @@ A deed view: =deed=, =name=, =map-x=, =map-y=, =building-key=, =building-type=, 
 
 - The authority is structural: M18's server has no world data, so a cheating client could claim a palace described as a cottage (the facts are public and fixed by the first claim, so it shows).  M17's server-run rooms implement =LfServerEstateAuthority= against the real blocks.
 - The purse is filled by U18.1's market deposits at integration (this branch: =lf_server_estate_grant()=).
-- The M13 windows show the single player's holdings; the online holdings are reached through =lf.realty= and the answers' notices, not yet through the estate windows.
+- The M13 windows show the single player's holdings; the online holdings have their own window (the realty window).
 - The warden guards access, not the cargo (above).
 - Player shops selling actual items to other players are U18.1's market listings under the shop's name (integration seam); the online business sells to the realm's customers through M13's demand model.

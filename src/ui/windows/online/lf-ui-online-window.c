@@ -34,7 +34,8 @@ enum {
 	ACT_REGISTER,
 	ACT_GUEST,
 	ACT_DISCONNECT,
-	ACT_CLOSE
+	ACT_CLOSE,
+	ACT_REALTY    /* M18 (U18.3): the realty window */
 };
 
 typedef struct {
@@ -223,6 +224,9 @@ refresh(LfUiWindows *w)
 	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Register", !busy);
 	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Guest", !busy);
 	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Disconnect", busy);
+	/* M18 (U18.3): the realm's houses, businesses, shares and wagons */
+	lf_ui_win_set_shown(w, LF_UI_ONLINE_WINDOW_NAME "Realty", now == LF_ONLINE_STATE_ONLINE &&
+	                    lf_ui_realty_window_get_estate(w->ui) != NULL);
 }
 
 static void
@@ -492,6 +496,10 @@ ow_action(
 			lf_online_client_disconnect(client);
 		refresh(w);
 		break;
+	case ACT_REALTY:
+		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_ONLINE);
+		lf_ui_windows_open(w->ui, LF_UI_WINDOW_KIND_REALTY);
+		break;
 	case ACT_CLOSE:
 	default:
 		lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_ONLINE);
@@ -623,6 +631,8 @@ build(
 		       180.0f, 90.0f, ACT_DISCONNECT, &local);
 		button(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Close"), LF_TR("Close"), 242.0f, 180.0f,
 		       70.0f, ACT_CLOSE, &local);
+		button(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Realty"), LF_TR("Realty"), 104.0f, 180.0f,
+		       70.0f, ACT_REALTY, &local);
 	}
 	if (local != NULL || root == NULL) {
 		root = lf_ui_manager_get_frame(w->ui, LF_UI_ONLINE_WINDOW_NAME);

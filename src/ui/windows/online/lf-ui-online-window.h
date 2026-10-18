@@ -34,7 +34,8 @@ G_BEGIN_DECLS
  * "OnlineWindowAccountLabel" / "...AccountValue",
  * "OnlineWindowNameLabel" / "...NameValue", "OnlineWindowStatus0" and
  * "OnlineWindowStatus1", and the buttons "OnlineWindowLogin",
- * "OnlineWindowRegister", "OnlineWindowGuest", "OnlineWindowDisconnect"
+ * "OnlineWindowRegister", "OnlineWindowGuest", "OnlineWindowDisconnect",
+ * "OnlineWindowRealty" (M18: opens the realty window while online)
  * and "OnlineWindowClose".
  */
 #define LF_UI_ONLINE_WINDOW_NAME "OnlineWindow"

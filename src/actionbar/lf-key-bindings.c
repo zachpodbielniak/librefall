@@ -114,6 +114,8 @@ static const struct {
 	{ "online", "Online window", "interface" },
 	/* M13 (U13.5): keypad 4 (with estate.enabled, business.enabled or invest.enabled) */
 	{ "estate", "Estate: properties, businesses, investments", "interface" },
+	/* M18 (U18.3): unbound by default (online, the realm's holdings) */
+	{ "realty", "Realty: the realm's houses, businesses, shares, wagons", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
