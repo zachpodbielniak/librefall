@@ -1,0 +1,55 @@
+# ci.yaml - build and test librefall on every push and pull request
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The build, the hermetic GTest suite and the introspection data, on the
+# Fedora build container the other Forgejo projects use.  No game data
+# exists here: `make tests` is hermetic (synthetic data, isolated XDG
+# directories, LIBREFALL_NO_AUTODETECT), and the real-data targets
+# (test-arena2, test-play, test-certify, test-window) are not run.
+# docs/packaging/forgejo.org.
+
+name: Build and test
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+jobs:
+  build:
+    runs-on: linux-amd64
+    container:
+      image: git.podbielniak.com/zachpodbielniak/build-container:44
+      options: --privileged
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch submodules recursively over HTTPS
+        run: |
+          git config --global url."https://gitlab.com/".insteadOf "git@gitlab.com:"
+          git config --global url."https://git.podbielniak.com/".insteadOf "git@git-ssh.podbielniak.com:"
+          git submodule update --init --recursive
+
+      - name: Install dependencies (packaging/deps.yaml)
+        run: packaging/install-deps.sh --yes --distro fedora --dev
+
+      - name: ShellCheck the packaging scripts
+        run: |
+          dnf install -y ShellCheck
+          shellcheck packaging/*.sh packaging/appimage/*.sh packaging/appimage/AppRun
+
+      - name: Build
+        run: make -j"$(nproc)" all
+
+      - name: Hermetic tests
+        env:
+          LIBREFALL_NO_AUTODETECT: "1"
+        run: make tests
+
+      - name: Introspection data
+        run: make gir

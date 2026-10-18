@@ -100,6 +100,28 @@ lf_fs_expand_home(
 gchar *
 lf_fs_get_account_config_dir(void);
 
+/**
+ * LF_DATADIR_ENV:
+ *
+ * The environment variable that relocates the installed data directory
+ * (an AppImage's AppRun sets it to `$APPDIR/usr/share`).
+ */
+#define LF_DATADIR_ENV "LIBREFALL_DATADIR"
+
+/**
+ * lf_fs_get_install_data_dir:
+ *
+ * The installed data directory (`$(DATADIR)`, e.g. `/usr/share`) whose
+ * `librefall/` holds the bundled mods, the default configuration and the
+ * desktop files.  `$LIBREFALL_DATADIR`, when set to an absolute path,
+ * replaces the compiled-in one, so a relocated install (the AppImage)
+ * finds its own data (tooling lane).
+ *
+ * Returns: (transfer none): the directory
+ */
+const gchar *
+lf_fs_get_install_data_dir(void);
+
 G_END_DECLS
 
 #endif /* LF_FS_H */

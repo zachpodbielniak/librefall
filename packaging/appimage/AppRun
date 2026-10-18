@@ -1,0 +1,36 @@
+#!/bin/bash
+# AppRun - the AppImage's entry point
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Runs librefall from the mounted AppImage.  The binaries find their
+# bundled libraries through their RUNPATH ($ORIGIN/../lib), so nothing is
+# put in LD_LIBRARY_PATH (it would leak into the host's gcc when a crispy
+# C mod compiles).  The first argument may name a bundled tool instead:
+#
+#   librefall-x86_64.AppImage [librefall options]
+#   librefall-x86_64.AppImage lf-dump [lf-dump options]
+#   librefall-x86_64.AppImage librefall-server [server options]
+
+HERE="$(dirname -- "$(readlink -f -- "${0}")")"
+APPDIR="${APPDIR:-${HERE}}"
+export APPDIR
+
+# the bundled data (mods, default configuration), typelibs, GIO modules
+export LIBREFALL_DATADIR="${APPDIR}/usr/share"
+export GI_TYPELIB_PATH="${APPDIR}/usr/lib/girepository-1.0${GI_TYPELIB_PATH:+:${GI_TYPELIB_PATH}}"
+# the host's GIO modules are built for the host's GLib, not the bundled one
+export GIO_MODULE_DIR="${APPDIR}/usr/lib/gio/modules"
+export GIO_USE_VFS=local
+# crispy C mods and config.c: the bundled headers and a relocatable .pc
+export PKG_CONFIG_PATH="${APPDIR}/usr/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+
+case "${1:-}" in
+	lf-dump|librefall-server)
+		tool="${1}"
+		shift
+		exec "${APPDIR}/usr/bin/${tool}" "$@"
+		;;
+esac
+exec "${APPDIR}/usr/bin/librefall" "$@"

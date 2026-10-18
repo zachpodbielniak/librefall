@@ -25,6 +25,9 @@
  *                                          (lf.off(id) removes it)
  *   open_settings([mod]) -> bool           opens the settings window
  *                                          (windowed game)
+ *   saved_variables_dir() -> path          tooling lane: the calling mod's own
+ *                                          writable directory (created)
+ *   sandboxed() -> bool                    tooling lane: running with --sandbox
  *
  * mod defaults to the calling mod (its id, lf.mod_id()).
  */
@@ -346,6 +349,45 @@ MOD_HOST(host_mod_open_settings)
 	return TRUE;
 }
 
+/*
+ * tooling lane: the calling mod's own directory under the saved variables, the one
+ * place besides the saves a sandboxed game lets it write.  Only the
+ * caller's own: a mod cannot be handed another mod's directory.
+ */
+MOD_HOST(host_mod_saved_variables_dir)
+{
+	const gchar *owner;
+	g_autofree gchar *dir = NULL;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.mod.saved_variables_dir", n_args, 0, 0, error))
+		return FALSE;
+	owner = lf_script_api_get_owner(LF_SCRIPT_API(user_data));
+	if (owner == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "lf.mod.saved_variables_dir: the script belongs to no mod");
+		return FALSE;
+	}
+	dir = lf_sandbox_get_mod_saved_variables_dir(owner, error);
+	if (dir == NULL)
+		return FALSE;
+	lf_script_return_string(return_value, dir);
+	return TRUE;
+}
+
+/* tooling lane: whether the game runs with --sandbox */
+MOD_HOST(host_mod_sandboxed)
+{
+	(void)scripting;
+	(void)user_data;
+	(void)args;
+	if (!lf_script_check_arity("lf.mod.sandboxed", n_args, 0, 0, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_sandbox_is_active());
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_mod_functions[] = {
 	{ "lf_mod_setting", host_mod_setting },
 	{ "lf_mod_set_setting", host_mod_set_setting },
@@ -355,5 +397,7 @@ const LfHostFunction lf_script_api_mod_functions[] = {
 	{ "lf_mod_setting_default", host_mod_setting_default },
 	{ "lf_mod_on_setting", host_mod_on_setting },
 	{ "lf_mod_open_settings", host_mod_open_settings },
+	{ "lf_mod_saved_variables_dir", host_mod_saved_variables_dir },
+	{ "lf_mod_sandboxed", host_mod_sandboxed },
 	{ NULL, NULL }
 };

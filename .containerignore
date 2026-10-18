@@ -1,0 +1,15 @@
+# .containerignore - what a `podman build .` from the checkout leaves out
+# (make build-container builds from a sources-only copy instead, see
+# packaging/export-sources.sh; this keeps a direct build clean too)
+build/
+trees/
+**/build/
+*.o
+*.d
+*.a
+*.so
+*.so.*
+*.gir
+*.typelib
+.git
+compile_commands.json

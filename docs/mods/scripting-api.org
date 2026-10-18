@@ -829,6 +829,8 @@ A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling
 | =setting_default(name [, mod])= | the default | |
 | =on_setting(function [, priority])= | a handler id | =function(name)= on every change of the calling mod's settings (=mod-setting-changed=); =lf.off(id)= removes it |
 | =open_settings([mod])= | boolean | opens the settings window (windowed game) |
+| =saved_variables_dir()= | string | tooling lane: the calling mod's own writable directory, =~/.local/share/librefall/saved-variables/mods/<mod-id>= (created); the one place besides the saves a sandboxed game lets it write ([[file:../sandbox/sandbox.org][sandbox/sandbox.org]]); an error for a script of no mod |
+| =sandboxed()= | boolean | tooling lane: the game runs with =--sandbox= |
 
 ** lf.look (=src/scripting/lf-script-api-look.c=, M8 U8.8; [[file:../look/colour.org][look/colour.org]])
 

@@ -1,0 +1,112 @@
+#+title: --sandbox
+#+description: The game and the server confined with Landlock, seccomp and no_new_privs: the lock point, the read-only and writable places, the network, crispy C, the saved variables, bubblewrap, the server
+#+authors: Zach Podbielniak
+#+categories: librefall sandbox tooling
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+* Why
+
+librefall runs other people's code: mods in Lua, Python, PyGObject, Gjs and crispy C, UI addons, and online (M16 on) it parses what a server and other players send.  A bug in any of them, or a hostile mod, could otherwise do whatever the player's account can: start programs, read and change files anywhere in the home directory, plant a =config.c= that the next start compiles and runs.  =--sandbox= takes those powers away once the game has what it needs.
+
+* What it does
+
+=librefall --sandbox= (=sandbox.enabled=) applies libregnum's =LrgSandbox= ([[file:../../deps/libregnum/docs/modules/sandbox/index.org][libregnum docs/modules/sandbox]]) with librefall's policy (=lf_sandbox_new_game_policy()=, =src/sandbox/lf-sandbox.h=).  The mechanisms are the kernel's own, no daemon and no privileges:
+
+| Layer | Effect |
+|-------+--------|
+| =no_new_privs= | setuid programs and file capabilities grant nothing |
+| Landlock (filesystem) | only the paths below are reachable; everything else fails with =EACCES= |
+| Landlock (network, ABI 4+) | offline no TCP (ABI 10: UDP) bind or connect at all |
+| Landlock (scopes, ABI 6+) | no signals to processes outside the sandbox, no abstract UNIX sockets outside it |
+| seccomp (every thread) | no =execve= (no programs: =os.execute=, =io.popen=, =subprocess=, =g_spawn= all fail), no =ptrace=, no mounts or namespaces, no module or kexec loading, no =bpf=, no key rings, no =TIOCSTI=, no IP sockets offline |
+
+** When it locks
+
+The lock is applied in =main()= after the configuration (YAML, then =config.c=, compiled with gcc), the game data and the mods are loaded (crispy C mods are compiled and loaded by then, native mods opened), and before the window, the GPU, the sound and the game start.  Everything after it runs sandboxed: the game, every mod's handlers, the UI addons, =--script=.  An optional outer bubblewrap layer is entered before the mods load (below).
+
+** What stays readable
+
+- The system: =/usr=, =/etc=, =/opt=, =/lib*=, =/bin=, =/sbin=, =/sys=, =/proc=, =/nix/store=, =/gnu/store=, the font caches and the XDG data directories (fonts, icons).
+- The toolkit's files in the home directory: =~/.Xauthority= (or =$XAUTHORITY=), =~/.fonts=, =~/.icons=, =~/.drirc=, =~/.local/share/fonts= and =icons=, =~/.config/fontconfig=, =pulse=, =openxr=, =gtk-3.0=, =~/.cache/fontconfig=.
+- The game: the Daggerfall install (ARENA2 and the directory around it, where =FALL.EXE= and the classic =SAVE0= .. =SAVE5= live), =morrowind.path=, =dfmod.mods-dir=, =dfmod.dfu-path=, =replacements.dir=, =audio.soundfont=, =mods.search-paths=, the user's =~/.local/share/librefall=, =~/.config/librefall= and =~/.cache/librefall= (and the profile's), the installed data (=$(DATADIR)/librefall=, or the AppImage's), the program's own prefix, and for a build run from its source tree that tree and its libregnum.
+- Sockets: =$XDG_RUNTIME_DIR= (Wayland, PipeWire/PulseAudio, the session bus) and =/tmp/.X11-unix= may be connected to.
+- Devices: =/dev/dri=, =/dev/snd=, =/dev/input=, =/dev/kfd=, =/dev/nvidia*=, =/dev/hidraw*= (controllers, headsets) and =/dev/null=, =zero=, =full=, =random=, =urandom= (read, write and ioctl); never the rest of =/dev= (terminals, disks).
+
+The configuration directory is deliberately read-only: it holds =config.c=, which the next start compiles and runs unsandboxed, and =config.yaml=, which can name paths and mods.  A compromised session must not be able to change what the next one does.
+
+** What stays writable
+
+Only the two places the requirements name, plus what the user adds:
+
+| Place | Path | Who writes |
+|-------+------+------------|
+| the saves | =saves.dir=, =--saves-dir=, or the profile's =~/.local/share/librefall/saves= | the game: saves, quicksaves, autosaves |
+| the saved variables | =~/.local/share/librefall/saved-variables/= (the profile's =.../profiles/NAME/saved-variables/=) | script mods: =mods/<mod-id>/= through =lf.mod.saved_variables_dir()= |
+| the addon saved variables | =~/.config/librefall/addons/= (the profile's) | UI addons' account variables (M10, [[file:../ui/addons.org][ui/addons.org]]) |
+| =/dev/shm= | | POSIX shared memory of the sound server and drivers (a tmpfs, gone at reboot) |
+| =sandbox.write-paths= | each entry (=~= is the home, a relative path is below the working directory) | whatever the user wants writable, e.g. the screenshots directory or =~/.cache/mesa_shader_cache= |
+
+Writable means regular files and directories only: no symlinks, sockets, FIFOs or device nodes can be created there, so nothing planted in the saves can redirect a later unsandboxed run's writes.  The writable directories are created before the lock (a missing directory could not be created after it).
+
+** What does not work while sandboxed
+
+- Files outside the writable places are not written: changes to the options, key bindings, macros (=macros: the account macros could not be written=), mod settings (=mod-settings.yaml=) and the profile's records (achievements, tutorials, revenants) made in a sandboxed session are lost with a warning, and screenshots fail unless their directory is in =sandbox.write-paths=.  Change settings in a normal run.
+- No program can be started: the profiles page's "Use" (which restarts the game) prints how to start again with =--profile NAME= instead.
+- crispy C UI addons are compiled when the window opens, after the lock, so only those already in the compile cache (=~/.cache/librefall/addons=, from an earlier unsandboxed run) load; an uncached one fails to load with gcc's =execve= refused.  crispy C mods and =config.c= are compiled before the lock and work.
+- The GPU shader cache is not written unless added to =sandbox.write-paths= (Mesa then compiles shaders at every start).
+- On Wayland, GLFW's window decorations use libdecor's cairo plugin instead of its GTK plugin (whose icon loaders start helper programs), through =LIBDECOR_PLUGIN_DIR= pointing at a private directory in =$XDG_RUNTIME_DIR/librefall/=; without the cairo plugin the window has no decorations.  =GSETTINGS_BACKEND= is set to =memory=.  Both only when the user did not set them.
+
+** The network
+
+Offline (the only play this build has) the game gets no network: seccomp refuses every socket that is not =AF_UNIX= or =AF_NETLINK= and Landlock refuses TCP (and, ABI 10, UDP) binds and connects.  The online feature (M16) will ask for =LRG_SANDBOX_NETWORK_CLIENT= with its server's port (and port 53 for the server's name) when online play is on: =sandbox_network()= in =src/main.c= is that seam, and =lf_sandbox_new_game_policy()= already takes the mode and the port.
+
+* Saved variables
+
+Script mods had no place of their own to keep files (their settings live in =mod-settings.yaml=, a user file).  The sandbox work adds one per mod:
+
+#+begin_src lua
+local dir = lf.mod.saved_variables_dir()      -- ~/.local/share/librefall/saved-variables/mods/<mod-id>
+local f = io.open(dir .. "/state.txt", "w")
+if f then f:write("kept"); f:close() end
+if lf.mod.sandboxed() then lf.log("running under --sandbox") end
+#+end_src
+
+=lf.mod.saved_variables_dir()= returns (and creates, mode 0700) the calling mod's own directory; a script that belongs to no mod gets an error.  It is the one place a mod may write besides what the game saves for it, sandboxed or not.  =lf.mod.sandboxed()= tells whether the game runs with =--sandbox=.  C code uses =lf_sandbox_get_mod_saved_variables_dir()=; the root is =lf_sandbox_get_saved_variables_dir()= and the UI addons' account directory =lf_sandbox_get_addon_variables_dir()=.
+
+* bubblewrap as an outer layer
+
+=sandbox.bubblewrap= (=never=, =auto=, =always=) re-executes the game inside [[https://github.com/containers/bubblewrap][bubblewrap]] before the mods load: =lrg_sandbox_build_bwrap_argv()= turns the same policy into =bwrap --die-with-parent --new-session --unshare-all --cap-drop ALL --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp=, the device paths and the writable paths bound, readable paths under =/tmp= bound back, =--share-net= only when the game needs a network, and =LIBREFALL_SANDBOX_OUTER=bwrap= so the process inside does not wrap itself again.  Inside, the in-process sandbox is applied as usual: bubblewrap adds a private PID and IPC namespace (and an empty network namespace offline) and a read-only root, it does not replace Landlock and seccomp.  =auto= continues without it when =bwrap= is missing or cannot run; =always= refuses to start (exit 10).  bubblewrap is optional (=bubblewrap= on every distribution), the in-process sandbox needs nothing, which is why it is the one used inside the AppImage too.
+
+* The server
+
+=lf_sandbox_new_server_policy(port, state_dir, read_paths, require_landlock)= is the policy for =librefall-server --sandbox=: the system read-only, the given paths (the server's configuration, ARENA2, its server mods) read-only, the state directory (its store) read-write, =LRG_SANDBOX_NETWORK_SERVER= with only the listen port (no other port binds, no outgoing TCP connects, accepted connections work), no programs.  The server applies it once its listen socket is bound and its certificate, key and store are open.  =librefall-server= lands on master with M16; its =--sandbox= flag, the =sandbox.*= keys of =server.yaml= and the container image's =CMD= switch to it in the M16 integration (the server stage of the =Containerfile=, [[file:../packaging/containers.org][packaging/containers.org]]).  The policy itself is implemented and tested now (=tests/test-sandbox.c=, =/sandbox/apply/server=).
+
+* Kernels
+
+| Kernel | What --sandbox gets |
+|--------+---------------------|
+| Linux 6.12+ with =landlock= in the =lsm== list (Fedora, Arch, Ubuntu 24.04 HWE and newer) | everything above; Landlock ABI 6+ (this host: ABI 10, Linux 7.2) |
+| 6.7 .. 6.11 | no signal / abstract socket scoping (ABI 4, 5) |
+| 5.13 .. 6.6 | no Landlock network rules (seccomp still refuses IP sockets offline); before 6.2 no truncate rule |
+| no Landlock | refused (exit 10) unless =sandbox.require-landlock= is off, when only no_new_privs and seccomp apply and the files are not protected |
+
+Landlock restricts every thread at once on kernels with =LANDLOCK_RESTRICT_SELF_TSYNC=; older ones restrict the thread that locks and the threads it starts, and the log says when earlier threads were left out ("earlier threads unrestricted").  seccomp always covers every thread.
+
+* Options and flags
+
+| Key / flag | Default | Meaning |
+|------------+---------+---------|
+| =--sandbox=, =sandbox.enabled= | =false= | run sandboxed |
+| =sandbox.bubblewrap= | =never= | =never=, =auto=, =always=: the bubblewrap outer layer |
+| =sandbox.require-landlock= | =true= | refuse to start on a kernel without Landlock |
+| =sandbox.write-paths= | empty | extra writable directories |
+
+Exit status 10: the sandbox could not be applied (no Landlock with =sandbox.require-landlock=, an unsupported architecture, =sandbox.bubblewrap=always= without bwrap).  With =-v= the policy and what the kernel enforced are printed.
+
+* Tests
+
+- =tests/test-sandbox.c= (hermetic): the saved-variables directories and refused mod ids; the game policy (writable saves, saved variables, addon variables and =sandbox.write-paths=; read-only ARENA2, configuration, mods and =/usr=; the GPU and sound devices but not =/dev=; no network, no exec); the options and nicks; the bubblewrap command line; then in a forked child the sandbox applied for real with a Lua mod loaded before the lock: =execve= fails with =EPERM=, IP sockets with =EACCES=, ARENA2 and =config.c= are still read, writes to ARENA2, =config.c=, =config.yaml=, the mods directory and the profile's files fail with =EACCES=, a save, a mod's saved-variables directory created after the lock and an addon variables file are written; the Lua mod writes its saved variables but cannot open =config.c=, =os.execute= or =io.popen=; and the server policy (the listen port binds, another port does not, no exec, the state writable, the configuration not).  The applied cases skip only on a kernel without Landlock (ABI 4 for the server's ports).
+- libregnum's =tests/test-sandbox.c= covers the mechanisms (filesystem, seccomp alone, =allow-exec=, the server and client port rules, the thread that ran before the lock).
+- =tests/window/sandbox.lua= (=make test-window=): the quick start in a sandboxed window (GPU, sound and input under the sandbox) and a quicksave.

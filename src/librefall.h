@@ -697,6 +697,9 @@
 #include "online/lf-multibox-link.h"
 #include "online/lf-multibox.h"
 
+/* tooling lane: --sandbox */
+#include "sandbox/lf-sandbox.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

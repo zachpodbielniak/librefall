@@ -1,0 +1,60 @@
+#+title: Packaging and sandbox
+#+description: The tooling lane's packaging and sandbox work (micro releases): the package map and install-deps, the AppImage, the distroboxes, the container images, the Forgejo workflows, --sandbox on libregnum's LrgSandbox; and what landed
+#+authors: Zach Podbielniak
+#+categories: librefall design tooling
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T18:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+This is work of the roadmap's "Lane: tooling" ([[file:../roadmap.org][roadmap]]): it lands as micro releases at any time and is not a milestone (M20 is guild politics).  It is done when librefall can be built and run on machines that do not build it, from one package map, and when a sandboxed game cannot be turned against its player:
+
+1. =make appimage=: a self-contained AppImage of =librefall= (=lf-dump=, and =librefall-server= once it exists) from a release build in a podman container on an old-enough base, every non-host library bundled, the typelibs, the scripting backends that can travel (the others named), =data/= (never game data), an =AppRun=, our own desktop file and icon; appimagetool and the runtime pinned by version and checksum into a build cache; =make test-appimage= extracts it and runs =--version=, =--help= and a headless =--no-window= smoke.
+2. =make distrobox= as cmacs's =just distrobox=: Fedora (default), Arch and Ubuntu boxes built from a sources-only copy of the checkout, installed into the box, the binaries exported; Make only; ShellCheck-clean bash with =-h=/=--help= (examples) and =--license=.
+3. =make install-deps=: Fedora, Arch and Ubuntu detected and served from one package map (=packaging/deps.yaml=); never mutating an image-based host (it prints instead), =--print= / =--dry-run=; README.org and =docs/building.org= list the packages of all three, generated from the map so they cannot drift.
+4. =--sandbox= for the game (and the design and policy of =librefall-server --sandbox=): no programs, no writes but the save directory and the saved variables of the scripting runtime, no network offline, through in-process Landlock + seccomp + no_new_privs (so it works inside the AppImage) with bubblewrap as an optional outer layer; the generic part upstream in libregnum (=LrgSandbox=) with its own tests and docs; a forking GTest; the option, the flag and the manual.
+5. Forgejo: a build-and-test workflow on pushes and pull requests and a release workflow on =v*= tags only that attaches the AppImage and its checksum to the release; no "latest" build; submodules recursively.
+6. =make build-container= / =push-container=: =quay.io/zachpodbielniak/librefall:<version>= and =librefall-server:<version>= from one multi-stage =Containerfile= on =fedora:${FEDORA_VERSION}= (=config.mk=, default 44), the server as a non-root user exposing its port, no game data; =push-container= only with the user's own login; the release workflow pushes them for tags.
+
+* How it runs
+
+One branch, =feat/m20-packaging= (worktree =trees/m20-packaging=; the branch name is historical), with the libregnum branch =feat/m20-packaging= (=trees/m20-packaging-lrg=) for =LrgSandbox= and the portability fixes the Ubuntu 24.04 builds needed; several commits, one per feature.  It is built against libregnum master =a8dd24f= plus its own branch.  No version bump, tag or push here: whoever merges it bumps the micro (it changes the build), tags and pushes ([[file:../../AGENTS.md][AGENTS.md]], Versioning).
+
+Shared files touched, appended at the ends of their lists: =src/config/lf-config.c= (the =sandbox= section, four properties) + =make regen=, =src/main.c= (=--sandbox=, exit status 10, the lock point, the bubblewrap re-execution), =src/librefall.h= (=sandbox/lf-sandbox.h=), the =lf.mod= script functions, =docs/api/headers.org=, the docs indexes, =config.mk= (packaging variables), the =Makefile= (=include packaging/packaging.mk=, help).  No hook points, window kinds, input actions or saved sections change; no save conversion is needed.
+
+Nothing is installed on the host: the AppImage and images build in podman containers, the distroboxes are the test machines for Fedora, Ubuntu and Arch, and test boxes, containers and images are named =librefall-m20-*= and removed afterwards.
+
+* Units
+
+| Unit | Scope |
+|------+-------|
+| T.1 | The package map =packaging/deps.yaml= (Fedora, Arch, Ubuntu; required, recommended, optional and dev groups), =packaging/install-deps.sh= (=make install-deps=: detection, image-based hosts print, =--print=, =--dry-run=, =--org=, =--write-org=, =--groups=, =--minimal=, =--dev=), =make regen-deps= into README.org and =docs/building.org=, =tests/test-packaging.c= |
+| T.2 | =--sandbox=: libregnum's =LrgSandbox= (Landlock masked by the kernel's ABI, seccomp, no_new_privs, the bubblewrap command line; tests and =docs/modules/sandbox/=), librefall's policy (=src/sandbox/lf-sandbox.{h,c}=), the =sandbox.*= options, the flag, the lock point, the saved-variables directories and =lf.mod.saved_variables_dir()= / =lf.mod.sandboxed()=, the server policy, =tests/test-sandbox.c=, =tests/window/m20-sandbox.lua=, =docs/sandbox/= and the manual |
+| T.3 | The AppImage: =packaging/export-sources.sh=, =packaging/appimage/= (Containerfile, =build-appimage.sh=, =AppRun=, =excludelist=, =test-appimage.sh=), =data/desktop/= (desktop file, icon), =make appimage=, =make test-appimage=, the relocatable data directory (=LIBREFALL_DATADIR=) |
+| T.4 | =packaging/distrobox.sh= and =make distrobox= (Fedora, Ubuntu, Arch) |
+| T.5 | The =Containerfile= (build, game, server stages), =.containerignore=, =make build-container= / =push-container= |
+| T.6 | =.forgejo/workflows/ci.yaml= and =release.yaml= |
+| T.7 | Merge: whenever the user asks (it depends on nothing after v0.8.2): =make clean all=, =make tests=, =make gir=, a micro bump; wire =librefall-server --sandbox= and the server image's =CMD= when M16 is on master |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** T.1 .. T.6 packaging and sandbox (branch =feat/m20-packaging=, 2026-10-18)
+
+*libregnum* (=feat/m20-packaging=): =LrgSandbox= (=src/sandbox/lrg-sandbox.{h,c}=, log domain =Libregnum-Sandbox=, =docs/modules/sandbox/index.org=, =tests/test-sandbox.c=, 9 cases): =LrgSandboxAccess= flags (read, write, device, connect, execute), =LrgSandboxNetwork= (none, client, server, full), =LRG_SANDBOX_ERROR=, path and port rules, =allow-exec=, =require-landlock=, =lrg_sandbox_apply()= (no_new_privs; Landlock ruleset masked by the kernel's ABI, UAPI copied so old headers build it, TSYNC with a fallback; a hand-assembled seccomp filter with TSYNC on x86_64, aarch64 and riscv64), =lrg_sandbox_describe()=, =lrg_sandbox_build_bwrap_argv()=.  Portability fixes found by the Ubuntu 24.04 builds: the tree mesh's static assert on an integer (GCC 13), heap ALSA sequencer infos (=-Wstack-protector= where the stack protector is the default), both =XR_MNDX_egl_enable= header versions, Gjs typelib paths on GLib < 2.86 (=GI_TYPELIB_PATH=), =command -v= instead of =which=.
+
+*librefall*:
+- Sandbox: =src/sandbox/lf-sandbox.{h,c}= (=LfSandboxBubblewrap=, the game and server policies, the saved-variables directories, =lf_sandbox_apply()=, =lf_sandbox_is_active()=, the libdecor/GSettings preparation), options =sandbox.enabled=, =sandbox.bubblewrap=, =sandbox.require-landlock=, =sandbox.write-paths=, flag =--sandbox=, exit status 10, script functions =lf.mod.saved_variables_dir()= and =lf.mod.sandboxed()=, =tests/test-sandbox.c= (6 cases), =tests/window/sandbox.lua=, =docs/sandbox/=.  No hook points, actions, saved sections or save versions.
+- Packaging: =packaging/deps.yaml= (16 groups), =install-deps.sh=, =export-sources.sh=, =distrobox.sh=, =appimage/= (Containerfile, =build-appimage.sh=, =AppRun=, =excludelist=, =test-appimage.sh=), =packaging.mk= (=install-deps=, =regen-deps=, =appimage=, =test-appimage=, =distrobox=, =build-container=, =push-container=), the =Containerfile= and =.containerignore=, =data/desktop/= (desktop file, icon; installed by =make install=), =LIBREFALL_DATADIR= (=lf_fs_get_install_data_dir()=), =tests/test-packaging.c= (3 cases), =docs/packaging/=; =g_strv_builder_unref_to_strv()= (GLib 2.82) replaced so GLib 2.80 builds.
+- CI: =.forgejo/workflows/ci.yaml=, =release.yaml=.
+
+*Verified* on a Fedora 44 host (Linux 7.2, Landlock ABI 10, TSYNC): the new test binaries and the existing ones touched (=test-sandbox=, =test-packaging=, =test-m7-docs=, =test-config=, =test-mods=, =test-ui-addons=, =test-mod-settings=, =test-world-load=, =test-survival=, =test-world-quests=; libregnum's =test-sandbox=, =test-midi-output=, =test-midi-synth=, =test-vr=, =test-scripting-gjs=, =test-world-look=), =make gir=, =make test-window= for =tests/window/sandbox.lua= on the private headless mutter, headless sandboxed new games on real data (plain, with =sandbox.bubblewrap=always=, in the Fedora box, in the game image, in the AppImage); =make appimage= (21 MB) and =make test-appimage= with real data (13 checks), the AppImage run in the Ubuntu 24.04, Fedora 44 and Arch boxes; =make distrobox= for =fedora=, =ubuntu= (24.04) and =arch= (test boxes =librefall-m20-*=, exports run on the host); =make build-container= (the game image: =--version=, =--help=, =--list-mods=, a sandboxed headless game with the data mounted); the server stage built from =feat/m16-server= (with this Containerfile and libregnum 66501ac, plus =which= for that older libregnum): runs as =librefall= (uid 999), listens on 7710 with TLS, reachable from the host.
+
+*Left*:
+- =librefall-server --sandbox= is designed and its policy implemented and tested (=lf_sandbox_new_server_policy()=), but the server is not on master: the M16 integration adds the flag, the =sandbox.*= keys of =server.yaml=, and =--sandbox= to the server image's =CMD=.  Likewise the online client asks =sandbox_network()= in =src/main.c= for =LRG_SANDBOX_NETWORK_CLIENT= once online play exists.
+- Under =--sandbox= the config directory is read-only by design, so macros, options, key bindings, mod settings and the profile's records changed in a sandboxed session are not saved (a warning each); uncached crispy C UI addons cannot compile (they compile after the lock).
+- The AppImage drops Python, PyGObject and Gjs and has no GIO TLS module; crispy C needs the host's gcc and GLib headers.
+- The Forgejo workflows never ran on a runner (none reachable); =push-container= was never run (no credentials, by design).
+- The game image was built before the =tls= group was added to =deps.yaml= and was not rebuilt after; the Ubuntu box likewise.

@@ -46,6 +46,8 @@
 - [[file:living/00_index.org][living/]]: the living world (M13): townspeople's day plans and sleep, taverns busier in the evening, travellers and guarded caravans on the roads, bandits, raiding parties on towns
 - [[file:activities/00_index.org][activities/]]: things to do (M13): bounty boards, searchables, items lying in the world, ambient text, gravestone lore, the family line, tavern card and board games, the arena league
 - [[file:vr/00_index.org][vr/]]: playing in a VR headset (=--vr=): the OpenXR session, the tracking-to-world rig, stereo rendering, the motion controllers, the world-space UI panel, the comfort options (M14)
+- [[file:sandbox/00_index.org][sandbox/]]: =--sandbox= (tooling lane): Landlock, seccomp and no_new_privs for the game and the server, the saved variables, the bubblewrap layer
+- [[file:packaging/00_index.org][packaging/]]: the AppImage, the distroboxes, the container images, the per-distribution packages (=packaging/deps.yaml=) and the Forgejo workflows (tooling lane)
 - [[file:sea/00_index.org][sea/]]: real-time sailing from rowboat to carrack, the wind, the helm, deep water and the seabed, the coast, quays, berths, shipyards, crew halls and lighthouses (M15)
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port

@@ -1,0 +1,44 @@
+#+title: Distroboxes
+#+description: make distrobox: librefall built in a Fedora, Ubuntu or Arch distrobox from a sources-only copy, installed into the box's /usr, its commands exported to the host
+#+authors: Zach Podbielniak
+#+categories: librefall packaging tooling
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+* Usage
+
+#+begin_src sh
+make distrobox                                 # librefall-fedora-44 (FEDORA_VERSION)
+make distrobox DISTRO=ubuntu                   # librefall-ubuntu-24.04 (UBUNTU_VERSION)
+make distrobox DISTRO=arch DISTROBOX_ARGS="--jobs 4"
+packaging/distrobox.sh fedora-43 --dry-run     # what it would do
+packaging/distrobox.sh arch --name my-box --no-export
+distrobox enter librefall-arch -- librefall --version
+librefall --version                            # the exported wrapper in ~/bin/export
+#+end_src
+
+The same shape as cmacs's =just distrobox= (=admin/cmacs-distrobox.sh=), as a make target:
+
+| Target | Box | Image |
+|--------+-----+-------|
+| =fedora= (default), =fedora-NN= | =librefall-fedora-NN= | =registry.fedoraproject.org/fedora:NN= |
+| =ubuntu=, =ubuntu-NN.NN= | =librefall-ubuntu-NN.NN= | =docker.io/library/ubuntu:NN.NN= |
+| =arch= | =librefall-arch= | =docker.io/library/archlinux:latest= |
+
+* What it does
+
+On the host (=packaging/distrobox.sh=):
+
+1. creates the box, or reuses one of that name;
+2. copies the sources into =build/distrobox/<box>/= with =packaging/export-sources.sh= (tracked and untracked-not-ignored files of librefall and of =LIBREGNUM_DIR= with its submodules; content compared, so a rerun copies only what changed and the box's make stays incremental; files that stopped being sources are removed);
+3. runs itself inside the box with =--inside= under =env -i= and a plain system =PATH= (distrobox forwards the host's environment, and a host =PKG_CONFIG_PATH= or =PATH= into linuxbrew or nix would make the build find the host's libraries);
+4. exports =librefall=, =lf-dump= (and =librefall-server= when built) to =~/bin/export= (=--export-path DIR=, =--no-export=) with =distrobox-export --bin=.
+
+In the box: checks that the box is the distribution it should be; installs the packages with =packaging/install-deps.sh --yes= (Arch upgrades first: a bare =pacman -S= on stale databases is a partial upgrade), stamped with a hash of =deps.yaml= and the installer so reruns skip it (=--force-packages=); =make all PREFIX=/usr=; =make install= of librefall and libregnum into a fresh staging directory as the user; copies it over =/= and prunes the files the previous install had and this one does not (a manifest in =/usr/share/librefall/distrobox-manifest=); =ldconfig=.
+
+Every step can be rerun: an interrupted box resumes with the same command.  One build per box at a time (a lock file); different boxes build side by side.  =-h= / =--help= (with examples) and =--license=.
+
+* What was verified
+
+On 2026-10-18 (Fedora 44 host, rootless podman, distrobox) =packaging/distrobox.sh= built, installed and exported librefall in fresh =fedora:44=, =ubuntu:24.04= and =archlinux:latest= boxes (=--name librefall-m20-*= test boxes (the test boxes keep the branch's name), removed afterwards), and the exported =librefall --version= ran on the host.

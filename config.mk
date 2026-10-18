@@ -60,6 +60,22 @@ UBSAN ?= 0
 BUILD_GIR ?= 1
 
 # =============================================================================
+# Packaging (tooling lane: packaging/packaging.mk, docs/packaging/)
+# =============================================================================
+
+# The Fedora release the container images (Containerfile) and the default
+# distrobox are built on; one place to change it, passed as --build-arg.
+FEDORA_VERSION ?= 44
+# The Ubuntu release the AppImage is built on: its glibc is the oldest the
+# AppImage runs with (24.04: glibc 2.39).
+UBUNTU_VERSION ?= 24.04
+# Where `make build-container` tags and `make push-container` pushes.
+CONTAINER_REGISTRY ?= quay.io/zachpodbielniak
+# CPUs a container build may use (podman --cpus / --cpuset-cpus, make -j).
+PACKAGING_JOBS ?= 4
+PODMAN ?= podman
+
+# =============================================================================
 # Tools
 # =============================================================================
 

@@ -884,6 +884,17 @@ Several of your own clients on one machine (M16, [[file:online.org][online.org]]
 | =multibox.window-y= | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
 | =online.rule-timeout= | =250= | int (1 .. 10000) | Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands (M16 U16.5, [[file:../online/server-mods.org][online/server-mods.org]]) |
 
+** =sandbox=
+
+Running sandboxed (tooling lane, [[file:../sandbox/sandbox.org][sandbox/sandbox.org]]); off in a plain run.  Read at start-up: changes in a running game do nothing.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =sandbox.enabled= | =false= | boolean | Run sandboxed (=--sandbox=): once the mods are loaded the game can no longer start programs, escalate privileges or write anywhere but the save directory and the saved variables (Landlock + seccomp; online play keeps only its server's port) |
+| =sandbox.bubblewrap= | =never= | never, auto, always | Also run inside bubblewrap (own PID, IPC and, offline, network namespaces, a read-only root, a private =/tmp=): never, auto (when =bwrap= is installed) or always (refuse to start without it) |
+| =sandbox.require-landlock= | =true= | boolean | Refuse to start when the kernel has no Landlock (Linux 5.13+, =landlock= in =lsm==); off, such a kernel gets only no_new_privs and the seccomp filter and the files are not protected |
+| =sandbox.write-paths= | empty | list of directories | Extra directories the game may write besides the saves and the saved variables (e.g. the screenshots directory, =~/.cache/mesa_shader_cache=; a relative path is below the working directory); created when missing |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].
