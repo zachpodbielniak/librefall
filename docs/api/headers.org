@@ -766,6 +766,13 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =captain/lf-captain.h= | [[file:../sea/captain.org][sea/captain.org]] |
 | =ui/windows/captain/lf-ui-captain.h= | [[file:../sea/captain.org][sea/captain.org]] |
 
+* =src/transmog/= (M21, U21.2)
+
+| Header | Documented in |
+|--------+---------------|
+| =transmog/lf-transmog.h= | [[file:../items/transmog.org][items/transmog.org]] |
+| =ui/windows/transmog/lf-ui-transmog.h= | [[file:../items/transmog.org][items/transmog.org]] |
+
 * =src/estate/= (M13, U13.5)
 
 | Header | Documented in |

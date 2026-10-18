@@ -38,9 +38,9 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SESSION        (1)
 #define LF_SAVE_VERSION_TIME           (1)
 #define LF_SAVE_VERSION_WORLD          (2)   /* M13: an optional "custom-dungeon" (U13.4) */
-#define LF_SAVE_VERSION_PLAYER         (3)   /* M11: item states at layout 2; 3: skills past 100, gains (U11.4) */
-#define LF_SAVE_VERSION_ENTITIES       (3)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2) */
-#define LF_SAVE_VERSION_LOOT           (2)   /* M11: item states at layout 2 */
+#define LF_SAVE_VERSION_PLAYER         (4)   /* M11: item states at layout 2; 3: skills past 100, gains (U11.4); 4: item states at layout 3 (M21) */
+#define LF_SAVE_VERSION_ENTITIES       (4)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2); 4: item states at layout 3 (M21) */
+#define LF_SAVE_VERSION_LOOT           (3)   /* M11: item states at layout 2; 3: item states at layout 3 (M21) */
 #define LF_SAVE_VERSION_ACTIONS        (1)
 #define LF_SAVE_VERSION_HOOKS          (1)
 
@@ -55,7 +55,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_BUILDINGS      (1)
 #define LF_SAVE_VERSION_NPCS           (1)
 #define LF_SAVE_VERSION_TALK           (1)
-#define LF_SAVE_VERSION_ECONOMY        (2)   /* M11: item states at layout 2 */
+#define LF_SAVE_VERSION_ECONOMY        (3)   /* M11: item states at layout 2; 3: item states at layout 3 (M21) */
 #define LF_SAVE_VERSION_CRIME          (1)
 #define LF_SAVE_VERSION_CURSES         (1)
 #define LF_SAVE_VERSION_DAEDRA         (1)
@@ -66,7 +66,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_UI_ADDONS      (1)   /* ui/addons/lf-ui-addon-host.c */
 #define LF_SAVE_VERSION_ESCORT_FACES   (1)   /* quest/lf-escort-faces.c */
 #define LF_SAVE_VERSION_QUEST_WORLD    (1)   /* quest/lf-quest-session-world.c */
-#define LF_SAVE_VERSION_TRANSPORT      (2)   /* transport/lf-transport.c; M11: item states at layout 2 */
+#define LF_SAVE_VERSION_TRANSPORT      (3)   /* transport/lf-transport.c; M11: item states at layout 2; 3: item states at layout 3 (M21) */
 #define LF_SAVE_VERSION_GUIDANCE       (1)   /* quest/lf-quest-guidance.c (U8.2) */
 #define LF_SAVE_VERSION_ACTION_BARS    (1)   /* actionbar/lf-action-bars.c (U8.3) */
 #define LF_SAVE_VERSION_EQUIPMENT_SETS (1)   /* actionbar/lf-action-bars.c (U8.3) */
@@ -75,7 +75,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SKILL_GAINS    (1)   /* character/lf-skill-tracker.c (U8.5) */
 #define LF_SAVE_VERSION_MAP_PINS       (1)   /* explore/lf-map-pins.c (U8.8) */
 #define LF_SAVE_VERSION_JOURNEY        (1)   /* travel/lf-journey.c (U10.2) */
-#define LF_SAVE_VERSION_STEEDS         (2)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2 */
+#define LF_SAVE_VERSION_STEEDS         (3)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2; 3: item states at layout 3 (M21) */
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
@@ -83,6 +83,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_DELVES         (1)   /* delves/lf-delves.c (U12.5) */
 #define LF_SAVE_VERSION_PROFESSIONS    (1)   /* professions/lf-professions.c (U13.1) */
 #define LF_SAVE_VERSION_WORLD_QUESTS   (2)   /* worldquests/lf-world-quests.c (U13.2; 2: pending rare mounts, U13.11) */
+#define LF_SAVE_VERSION_TRANSMOG       (1)   /* transmog/lf-transmog.c (U21.2) */
 #define LF_SAVE_VERSION_HUNTS          (1)   /* hunts/lf-hunts.c (U13.3) */
 #define LF_SAVE_VERSION_GATES          (1)   /* events/lf-gates.c (U13.4) */
 #define LF_SAVE_VERSION_WORLD_BOSSES   (1)   /* events/lf-world-bosses.c (U13.4) */

@@ -1692,6 +1692,8 @@ lf_game_window_pre_update_body(
 	lf_game_input_sea(game, ui_consumed);
 	/* M15 (U15.3): the ship-cabin key (unbound by default) */
 	lf_game_input_captain(game, ui_consumed);
+	/* M21 (U21.2): the collections and transmog keys (unbound by default) */
+	lf_game_input_transmog(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

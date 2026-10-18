@@ -76,6 +76,29 @@ We have nothing to trade.,We have nothing to trade.
 A traveller bound for %s greets you.,A traveller bound for %s greets you.
 %s is asleep.,%s is asleep.
 Someone,Someone
+Hidden Helm,Hidden Helm
+Hidden Pauldrons,Hidden Pauldrons
+Hidden Cloak,Hidden Cloak
+Hidden Shirt,Hidden Shirt
+Appearance collected: %s.,Appearance collected: %s.
+Appearance collected,Appearance collected
+Appearance not collected,Appearance not collected
+Transmogrification is switched off.,Transmogrification is switched off.
+This cannot change its look.,This cannot change its look.
+It already shows its own look.,It already shows its own look.
+It already shows that look.,It already shows that look.
+That does not go in this slot.,That does not go in this slot.
+That look is not known.,That look is not known.
+You have not collected that look.,You have not collected that look.
+That look is for another slot.,That look is for another slot.
+"That look is of another kind (armour weight, weapon type or hands).","That look is of another kind (armour weight, weapon type or hands)."
+Only what you carry can change its look.,Only what you carry can change its look.
+The change costs %d gold.,The change costs %d gold.
+An outfit needs a name of up to 32 letters.,An outfit needs a name of up to 32 letters.
+There are too many outfits saved.,There are too many outfits saved.
+Nothing you wear can be saved in an outfit.,Nothing you wear can be saved in an outfit.
+"No outfit is called ""%s"".","No outfit is called ""%s""."
+The outfit costs %d gold.,The outfit costs %d gold.
 Detect-Enemy,Detect-Enemy
 Detect-Magic,Detect-Magic
 Detect-Treasure,Detect-Treasure
@@ -466,6 +489,7 @@ There is no game to save.,There is no game to save.
 Game saved.,Game saved.
 Select a saved game first.,Select a saved game first.
 There is no game to load into.,There is no game to load into.
+Change appearance,Change appearance
 Settings: %s (%u/%u),Settings: %s (%u/%u)
 Every setting is back to its default.,Every setting is back to its default.
 Previous,Previous
@@ -475,6 +499,43 @@ Notebook,Notebook
 Messages,Messages
 Current Quests,Current Quests
 Ag,Ag
+Helms and hats,Helms and hats
+Right pauldrons,Right pauldrons
+Left pauldrons,Left pauldrons
+Cuirasses,Cuirasses
+Shirts and robes,Shirts and robes
+Gauntlets,Gauntlets
+Greaves,Greaves
+Trousers and skirts,Trousers and skirts
+Boots and shoes,Boots and shoes
+Cloaks,Cloaks
+Second cloaks,Second cloaks
+Weapons,Weapons
+Shields and off-hands,Shields and off-hands
+Collected,Collected
+Missing,Missing
+Collected %u of %u,Collected %u of %u
+collected,collected
+not collected,not collected
+Unfavourite,Unfavourite
+Favourite,Favourite
+Appearance Collection,Appearance Collection
+Cost: %d gold,Cost: %d gold
+Free,Free
+No collected look fits this.,No collected look fits this.
+Gold: %d,Gold: %d
+(new outfit),(new outfit)
+The look is changed.,The look is changed.
+The item shows its own look again.,The item shows its own look again.
+The outfit is saved.,The outfit is saved.
+"Outfit worn: %u changed, %u skipped.","Outfit worn: %u changed, %u skipped."
+The outfit is deleted.,The outfit is deleted.
+Transmogrifier,Transmogrifier
+Apply,Apply
+Wear,Wear
+Looks it can take,Looks it can take
+Outfits,Outfits
+Only a tailor or an armourer can change how your things look.,Only a tailor or an armourer can change how your things look.
 World Quests: %s  (emissary %u/%u%s),World Quests: %s  (emissary %u/%u%s)
 ", paid",", paid"
 World Quests: %s,World Quests: %s

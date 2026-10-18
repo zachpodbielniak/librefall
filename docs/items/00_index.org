@@ -16,6 +16,7 @@ Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw(
 - [[file:containers.org][containers.org]]: =LfContainer=, kinds, load ids, state
 - [[file:books.org][books.org]] (M7, U7.3 and U7.4): =LfBookCatalog= and =lf_book_catalog_*()=: the books of ARENA2/BOOKS, the titles and prices random books take in shops and house containers, a book item's book
 - [[file:tiers.org][tiers.org]] (M11, U11.1): gear tiers in World of Warcraft's colours, item levels, affixes, legendaries, curses, sockets, gear sets, creature themes, drought protection, the loot codex, the item services (=lf-item-tier.h=, the gear part of =LfItem=, =LfGearTable=, =LfGear=, =lf-ui-gear.h=)
+- [[file:transmog.org][transmog.org]] (M21, U21.2): the appearance collection (every wearable item's look unlocked on possession, account-wide with a per-character fallback) and transmogrification at tailors and armourers (=lf-transmog.h=, =lf-ui-transmog.h=, the item's look)
 - [[file:custom-items.org][custom-items.org]] (M11, U11.3): librefall's own item templates past FALL.EXE's (=data/tables/custom-items.yaml=, =lf_item_template_table_add_custom_items()=)
 - [[file:magic.org][magic.org]] (M5, U5.5): enchantments in play (=lf-enchant.h=: payloads, held effects, strikes, magic rounds, rerolls, wear, the item maker), MAGIC.DEF magic items and artifacts (=lf-magic-items.h=), potions (=lf-potion.h=: recipes, drinking, brewing), magic loot, the inventory's use mode
 

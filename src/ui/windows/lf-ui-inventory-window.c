@@ -699,6 +699,43 @@ lf_ui_win_doll_build(
 	}
 }
 
+/* M21 (U21.2): the collections window's preview of a look in a slot */
+static LfEquipSlot doll_preview_slot = LF_EQUIP_SLOT_NONE;
+static LfItem *doll_preview_item = NULL;
+
+void
+lf_ui_win_doll_set_preview(
+	LfEquipSlot  slot,
+	LfItem      *look_item
+){
+	if (look_item == NULL || slot == LF_EQUIP_SLOT_NONE) {
+		doll_preview_slot = LF_EQUIP_SLOT_NONE;
+		doll_preview_item = NULL;
+		return;
+	}
+	doll_preview_slot = slot;
+	doll_preview_item = look_item;
+}
+
+/*
+ * doll_worn:
+ * M21: the item in @slot that the doll covers the body with: nothing
+ * when its slot is hidden by a transmog look.
+ */
+static LfItem *
+doll_worn(
+	LfConfig     *config,
+	LfEquipTable *equip,
+	LfEquipSlot   slot
+){
+	LfItem *item;
+
+	item = equip != NULL ? lf_equip_table_get_item(equip, slot) : NULL;
+	if (item == NULL || lf_transmog_is_hidden_item(config, item))
+		return NULL;
+	return item;
+}
+
 /*
  * lf_ui_win_doll_refresh:
  * PaperDoll.Refresh / PaperDollRenderer: the race's background, its
@@ -727,7 +764,9 @@ lf_ui_win_doll_refresh(
 	g_autofree gchar *head = NULL;
 	const gchar *background;
 	const gchar *curse_file;
+	g_autoptr(GHashTable) worn_slots = NULL;
 	LfEffectManager *effects;
+	LfConfig *config;
 	LfUiFrame *layer;
 	gint curse_rect[4];
 	gint curse_record;
@@ -816,11 +855,13 @@ lf_ui_win_doll_refresh(
 		face = curse_record;
 	}
 
+	/* M21: a hidden shirt shows the body under it */
+	config = session != NULL ? lf_session_get_config(session) : NULL;
 	upper_clothed = equip != NULL &&
-		(lf_equip_table_get_item(equip, LF_EQUIP_SLOT_CHEST_CLOTHES) != NULL ||
-		 lf_equip_table_get_item(equip, LF_EQUIP_SLOT_CHEST_ARMOR) != NULL);
+		(doll_worn(config, equip, LF_EQUIP_SLOT_CHEST_CLOTHES) != NULL ||
+		 doll_worn(config, equip, LF_EQUIP_SLOT_CHEST_ARMOR) != NULL);
 	lower_clothed = equip != NULL &&
-		lf_equip_table_get_item(equip, LF_EQUIP_SLOT_LEGS_CLOTHES) != NULL;
+		doll_worn(config, equip, LF_EQUIP_SLOT_LEGS_CLOTHES) != NULL;
 
 	/* --- body, clothed halves, head --- */
 	doll_show_img(w, doll_part(w, prefix, "Body"), nude, 0, -1, TRUE);
@@ -840,15 +881,30 @@ lf_ui_win_doll_refresh(
 		}
 	}
 
-	/* --- equipped items, lowest draw order first --- */
+	/* --- equipped items, lowest draw order first.  M21: each is drawn
+	 * as its transmog look (a hidden one not at all), and the collections
+	 * window's preview stands in for the slot it shows --- */
 	worn = g_ptr_array_new();
+	worn_slots = g_hash_table_new(g_direct_hash, g_direct_equal);
 	for (i = 0; equip != NULL && i < LF_EQUIP_SLOT_COUNT; i++) {
 		LfItem *item;
+		LfItem *drawn;
 
 		item = lf_equip_table_get_item(equip, (LfEquipSlot)i);
-		if (item != NULL && doll_draws(item, (LfEquipSlot)i) &&
-		    g_ptr_array_find(worn, item, NULL) == FALSE)
-			g_ptr_array_add(worn, item);
+		if (item == NULL || !doll_draws(item, (LfEquipSlot)i) || lf_transmog_is_hidden_item(config, item))
+			continue;
+		drawn = lf_transmog_visual_item(config, item);
+		if ((LfEquipSlot)i == doll_preview_slot && doll_preview_item != NULL)
+			drawn = doll_preview_item;
+		if (g_ptr_array_find(worn, drawn, NULL) == FALSE) {
+			g_ptr_array_add(worn, drawn);
+			g_hash_table_insert(worn_slots, drawn, GINT_TO_POINTER((gint)i + 1));
+		}
+	}
+	if (doll_preview_item != NULL && (equip == NULL || lf_equip_table_get_item(equip, doll_preview_slot) == NULL) &&
+	    g_ptr_array_find(worn, doll_preview_item, NULL) == FALSE) {
+		g_ptr_array_add(worn, doll_preview_item);
+		g_hash_table_insert(worn_slots, doll_preview_item, GINT_TO_POINTER((gint)doll_preview_slot + 1));
 	}
 	g_ptr_array_sort(worn, compare_draw_order);
 
@@ -878,7 +934,7 @@ lf_ui_win_doll_refresh(
 			rects[shown].height = (gfloat)height;
 		}
 		if (slots != NULL)
-			slots[shown] = lf_equip_table_get_slot(equip, item);
+			slots[shown] = (LfEquipSlot)(GPOINTER_TO_INT(g_hash_table_lookup(worn_slots, item)) - 1);
 		shown++;
 	}
 	for (i = shown; i < LF_UI_WIN_DOLL_LAYERS; i++) {

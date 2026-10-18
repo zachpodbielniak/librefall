@@ -468,6 +468,16 @@ lf_ui_win_doll_refresh(
 	LfEquipSlot   *slots
 );
 
+/* M21 (U21.2): the collections window's preview: until cleared, every
+ * doll shows @look_item (a stand-in from lf_transmog_new_look_item(), the
+ * window keeps it alive) in @slot instead of what is equipped there (or
+ * as well, when the slot is empty); %LF_EQUIP_SLOT_NONE or NULL clears it */
+G_GNUC_INTERNAL void
+lf_ui_win_doll_set_preview(
+	LfEquipSlot  slot,
+	LfItem      *look_item
+);
+
 /* the draw offset and size of the first record of a CIF (paper doll heads) */
 G_GNUC_INTERNAL gboolean
 lf_ui_win_cif_offset(

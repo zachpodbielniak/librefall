@@ -33,7 +33,9 @@ G_DECLARE_FINAL_TYPE(LfItemCollection, lf_item_collection, LF, ITEM_COLLECTION, 
  * An ordered set of items (newest last) that merges stackable items on
  * add.  Entities, containers and corpses each own one.
  * #LfItemCollection::changed fires after every modification; the owner
- * turns it into %LF_HOOK_INVENTORY_CHANGED.
+ * turns it into %LF_HOOK_INVENTORY_CHANGED.  #LfItemCollection::item-added
+ * names each item that came in (M21: the appearance collection watches
+ * the player's).
  */
 
 /**

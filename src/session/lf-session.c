@@ -1822,6 +1822,9 @@ create_m7(LfSession *self)
 	if (lf_captain_get_for_session(self) != NULL && lf_naval_get_for_session(self) != NULL)
 		lf_captain_add_objective_source(lf_captain_get_for_session(self),
 		                                LF_SEA_OBJECTIVE_SOURCE(lf_naval_get_for_session(self)));
+	/* M21 (U21.2): the appearance collection and transmogrification (save
+	 * section "transmog", the profile's appearances.yaml, transmog.*) */
+	lf_transmog_attach(self);
 }
 
 /*

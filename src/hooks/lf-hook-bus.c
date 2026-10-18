@@ -233,6 +233,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M15 (U15.2): a fight joined, a ship gone down */
 	case LF_HOOK_NAVAL_ENGAGED:
 	case LF_HOOK_SHIP_SUNK:
+	/* M21 (U21.2): appearances collected and applied */
+	case LF_HOOK_APPEARANCE_UNLOCKED:
+	case LF_HOOK_TRANSMOG_APPLIED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

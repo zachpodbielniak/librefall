@@ -74,6 +74,10 @@ struct _LfItem {
 	/* M11 (U11.1): tier, affixes, sockets, marks; NULL until the first
 	 * gear change (lf-item-gear.c) */
 	LfItemGear          *gear;
+
+	/* M21 (U21.2): the appearance id this item is drawn as (transmog),
+	 * NULL when it shows its own; stats never follow it */
+	gchar               *look;
 };
 
 G_DEFINE_FINAL_TYPE(LfItem, lf_item, G_TYPE_OBJECT)
@@ -139,6 +143,7 @@ lf_item_finalize(GObject *object)
 	g_array_unref(LF_ITEM(object)->custom);
 	g_free(LF_ITEM(object)->custom_name);
 	g_clear_pointer(&LF_ITEM(object)->gear, lf_item_gear_free);
+	g_free(LF_ITEM(object)->look);
 	G_OBJECT_CLASS(lf_item_parent_class)->finalize(object);
 }
 
@@ -1003,6 +1008,9 @@ lf_item_is_stackable_with(
 	/* M11: rolled gear never stacks */
 	if (self->gear != NULL || other->gear != NULL)
 		return FALSE;
+	/* M21: nor do two items drawn as different looks */
+	if (g_strcmp0(self->look, other->look) != 0)
+		return FALSE;
 	/* M7: quest items never stack (DFU IsStackable: IsQuestItem) */
 	if (self->quest_uid != 0 || other->quest_uid != 0)
 		return FALSE;
@@ -1180,6 +1188,9 @@ lf_item_save_state(LfItem *self)
 	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(LF_ITEM_STATE_VERSION));
 	if (self->gear != NULL)
 		g_variant_builder_add(&builder, "{sv}", "gear", lf_item_gear_save_state(self));
+	/* M21: the transmogrified look (absent: the item shows its own) */
+	if (self->look != NULL)
+		g_variant_builder_add(&builder, "{sv}", "look", g_variant_new_string(self->look));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -1340,6 +1351,16 @@ lf_item_new_from_state(
 	if (gear != NULL && !lf_item_gear_restore_state(self, gear, error)) {
 		g_object_unref(self);
 		return NULL;
+	}
+	/* M21: the look (layout 3); a text only, validated by the transmog
+	 * module when it draws, so a stale id just shows the item's own */
+	{
+		const gchar *look;
+
+		look = NULL;
+		if (g_variant_lookup(state, "look", "&s", &look) && look != NULL && look[0] != '\0' &&
+		    strlen(look) <= 128)
+			self->look = g_strdup(look);
 	}
 	return self;
 }
@@ -1617,4 +1638,29 @@ lf_item_set_max_condition_private(
 ){
 	self->max_condition = MAX(0, max_condition);
 	self->condition = MIN(self->condition, self->max_condition);
+}
+
+/* =========================================================================
+ * M21 (U21.2): the transmogrified look
+ * ========================================================================= */
+
+/* the look's appearance id, NULL when the item shows its own */
+const gchar *
+lf_item_get_look(LfItem *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM(self), NULL);
+
+	return self->look;
+}
+
+/* sets (or, with NULL, clears) the look; an empty text clears it too */
+void
+lf_item_set_look(
+	LfItem      *self,
+	const gchar *look
+){
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	g_free(self->look);
+	self->look = look != NULL && look[0] != '\0' ? g_strdup(look) : NULL;
 }

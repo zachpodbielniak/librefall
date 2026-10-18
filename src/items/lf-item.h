@@ -713,10 +713,42 @@ lf_item_set_time_health_leech(
  *
  * The layout version of lf_item_save_state() (its "version" key).  1 is
  * the layout of v0.1.0 .. v0.4 (no key); 2 adds the "gear" dictionary
- * (M11).  lf_item_new_from_state() reads both; save sections that hold
- * items convert version 1 states on load (docs/save/conversion.org).
+ * (M11); 3 adds the optional "look" text, the appearance id a transmogrified
+ * item is drawn as (M21).  lf_item_new_from_state() reads all three; save
+ * sections that hold items convert older states on load
+ * (docs/save/conversion.org).
  */
-#define LF_ITEM_STATE_VERSION (2)
+#define LF_ITEM_STATE_VERSION (3)
+
+/* --- M21 (U21.2): transmog --- */
+
+/**
+ * lf_item_get_look:
+ * @self: an #LfItem
+ *
+ * The appearance id the item is drawn as (docs/items/transmog.org): a
+ * collected look of the same slot, or one of the hidden looks.  Stats
+ * never follow it.
+ *
+ * Returns: (transfer none) (nullable): the id, %NULL when the item
+ *   shows its own appearance
+ */
+const gchar *
+lf_item_get_look(LfItem *self);
+
+/**
+ * lf_item_set_look:
+ * @self: an #LfItem
+ * @look: (nullable): an appearance id, %NULL or "" to show the item's own
+ *
+ * Stores the look only; the rules (collected, same slot, the cost) are
+ * lf_transmog_apply()'s.
+ */
+void
+lf_item_set_look(
+	LfItem      *self,
+	const gchar *look
+);
 
 /**
  * lf_item_get_tier:

@@ -1,0 +1,107 @@
+#+title: Appearance collection and transmog
+#+description: M21 U21.2: every wearable item's look is a collectible appearance, unlocked the moment the item enters the player's keeping; tailors and armourers draw an equipped item as any collected look of its slot and kind for gold; hidden looks, outfits, the windows, the saved forms
+#+authors: Zach Podbielniak
+#+categories: librefall items transmog m21
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Nothing here is ported: the shape is World of Warcraft's transmogrification and appearance collection, taken from how that game plays.  World of Warcraft is not open source and none of its code, text, art or data is used.
+
+Every piece of armour, shield, weapon and garment has an *appearance*: what it looks like, named by an id.  The session's =LfTransmog= (=src/transmog/lf-transmog.h=) collects an appearance the moment an item with it comes into the player's keeping, however it got there.  At a tailor's or an armourer's counter an equipped item can then be drawn as any collected appearance of its own slot and kind, for gold; the item's stats, condition, enchantments and value never change.  The paper doll, the first person weapon, the Morrowind bodies and (once M16 carries it) online peers draw the look.
+
+| Part | Where |
+|------+-------|
+| =LfTransmog=, =LfAppearance=, =LfAppearanceState=, =LfAppearanceFilter=, the ids, the rules, outfits, the saved forms | =src/transmog/lf-transmog.h=, =lf-transmog.c= |
+| the look of one item (=lf_item_get_look()=, saved in its state) | =src/items/lf-item.h= (the M21 block) |
+| the player's keeping tells what came in (=LfItemCollection::item-added=) | =src/items/lf-item-collection.h= |
+| the collections window and the transmog window | =src/ui/windows/transmog/lf-ui-transmog.h= |
+| the shopkeepers' "Change appearance" button | =src/ui/windows/merchant/lf-ui-merchant-window.c= |
+| the keys | =src/game/lf-game-transmog.c= (actions =collections= and =transmog=, unbound by default) |
+| the script API | =src/scripting/lf-script-api-transmog.c= (=lf.transmog.*=) |
+| the appearance collection upstream | libregnum's =LrgCollection=, kind =LRG_COLLECTIBLE_KIND_APPEARANCE= (=docs/modules/collection=) |
+
+* Appearance ids
+
+An item's appearance id is =gG.tT.mM.vV=: its item group G, template index T, material M (-1 for garments) and shape variant V.  =g2.t102.m513.v0= is a steel cuirass.  Two items with the same id look the same, so they are one appearance; a mod's templates get ids like any other.  Eligible are armour (pieces and shields), weapons and garments that are worn in a body slot: helm, both pauldrons, both cloaks, shirt or robe, cuirass, gauntlets, greaves, trousers, boots and the two hands.  Jewellery, marks, crystals, ammunition and the named artifacts have none (an artifact's image belongs to its MAGIC.DEF record and cannot be rebuilt from an id).
+
+A gear tier (M11) is a frame colour, not a look: a rare steel cuirass and a poor one are the same appearance.  What the collection keeps of the tier is the best one an item with that appearance was ever held at, which gives the per-tier counters.
+
+The *catalogue* is every appearance the item builders can make: each armour piece in leather, chain and the ten plate materials (shields in plate only), each weapon in its ten materials, each garment in every shape variant the builder's clamping reaches.  It is built by making the items and reading their ids, once per template table, so it can never disagree with the ids real items carry; =lf_transmog_get_total()= is its size.
+
+* Collecting
+
+*Any* way of coming into the player's keeping unlocks: looted from a pile or a body, bought, taken as a quest reward, crafted, picked up, delivered by a script.  The collection listens to =LfItemCollection::item-added= of the player's keeping (every add and transfer fires it; restoring a save does not) and to =item-bought=, =item-picked-up= and =inventory-changed= as a belt and braces.  So buying a cuirass and selling it back to the same shop without ever putting it on still leaves its look collected.  Loading a game collects what the inventory already holds, so a save from before M21 starts with its pieces' looks.  The unlock fires =appearance-unlocked= ([[file:../hooks/reference.org][hooks/reference.org]]), the =LfTransmog::unlocked= signal and a HUD line "Appearance collected: NAME."; the starting gear, a new game and a load are quiet.
+
+*Usability does not matter.*  Daggerfall's classes forbid some armour materials and weapon types for use (the proficiencies), but a look is cosmetic: an item the class cannot wear still unlocks its look, and a collected look can go on any item of the right slot and kind whatever the class.  (World of Warcraft ties unlocking to what the class can equip; Daggerfall has no armour-class wall, only forbidden materials, and the forbidden-material rule is about stats.)
+
+*Account-wide, with a per-character fallback.*  The collection is kept in two places:
+
+- the save section =transmog= (version 1) holds the character's collection with its favourites, the best tier of each appearance and the outfits, so a save is complete in itself;
+- the active profile's =appearances.yaml= (in the profile's data directory, like =achievements.yaml=) holds the union of everything any character of the profile collected, and is rewritten after each unlock.
+
+A new character starts with the profile's file (so every character of a profile shares the collection, as World of Warcraft's account does); loading a save folds the file into the save's collection.  Without a profile directory (=lf_transmog_set_account_file(NULL)=, a headless tool) the collection is the character's alone.  A broken account file is kept as =appearances.yaml.broken=, never overwritten.
+
+*Counters.*  =lf_transmog_get_count()= and =_get_total()= count everything; =_get_slot_count(slot, &total)= counts a slot; =_get_tier_count(tier)= counts the collected appearances whose best tier is that one.  The achievements (data/achievements.yaml, category =collections=) count =appearance-unlocked= events: the =collected= field is the running total.
+
+* Transmogrifying
+
+*The transmogrifier.*  The service belongs to the clothing stores (tailors), the armourers and the weapon smiths of the towns: a shopkeeper of one of those shops has a "Change appearance" button under the usual Talk / Sell / Repair buttons.  The Mages Guild was the other candidate (enchanting is magic) but changing a look is a trade, not a spell, and every town has the shops.  The =transmog= action opens the same window while the player stands inside such a shop (=lf_transmog_service_available()=); =transmog.anywhere= lifts the place check for the key and for =lf.transmog.open()= (the shopkeeper's button never needs it), and =transmog.enabled= off removes the service altogether.
+
+*What may wear what.*  A look can go on an item of the *same slot and kind*:
+
+| Kind | Rule |
+|------+------|
+| =armor-leather=, =armor-chain=, =armor-plate= | armour keeps to its weight: leather looks on leather items, chain on chain, plate (iron to daedric) on plate |
+| =shield= | shields to shields, in the left hand |
+| =clothing= | garments to garments of the same slot (a hat to a hat, a robe to a robe) |
+| =weapon-TYPE-1h=, =weapon-TYPE-2h= | a weapon to a weapon of the same weapon type held in the same number of hands: the long blades (longsword, katana, claymore, ...) among themselves, the daggers, the maces, the axes ... |
+
+The weapon rule is the first person view's: all long blades share one set of swings, so a katana may look like a claymore only because the swing is the same.  The first person weapon takes the look's *material* (its tint); the doll and the Morrowind model take the look's template and material; the animation and the stats are always the weapon's own.  A slot's two cloaks, pauldrons and hands keep their own slots.
+
+*Hidden looks* are always known and fit one slot group each: =hidden.head= (helm), =hidden.shoulders= (both pauldrons), =hidden.cloak= (both cloaks) and =hidden.shirt= (shirt and robe, which also shows the body under it).  The slot's item is simply not drawn.  They cost like any other change.
+
+*Cost.*  =transmog.cost-percent= (10) percent of the item's value (=lf_item_get_base_value()=: a rolled gear item's classic value, never its tier's multiple), at least 5 gold; 0 makes it free.  Putting the item's own look back is always free.  A change is paid from the player's gold at once and refused, changing nothing, when the gold falls short.
+
+*What stays.*  The look is the item's own (=lf_item_get_look()=, saved in the item's state as "look"): it survives a chest, a horse, a save and a sale (the new owner sees it).  Only items the player carries can be changed.  An item that stops fitting its look (a mod's template removed, an edited save) shows its own look.  Items with different looks never stack.
+
+*Outfits* are saved sets: =lf_transmog_save_outfit(name)= records what every worn item with an appearance shows now, slot by slot (up to 20 outfits, names of 32 bytes); =lf_transmog_apply_outfit(name)= gives each worn item the look the outfit holds for its slot, skipping slots whose item is missing or cannot take the look, for the sum of the costs, all or nothing as far as gold goes.
+
+* On screen
+
+*The collections window* (action =collections=, no default key; =lf.transmog.open_collections()=) pages through the slots (Helms and hats, Right pauldrons, ..., Weapons, Shields and off-hands), filters them to All, Collected or Missing, shows "Collected X of Y" and the slot's own count, lists ten appearances at a time as =[x] name= (a star for favourites, the best tier in brackets) and previews the picked one on the paper doll (the doll in the window is the usual one; the preview replaces what is worn in that slot and is dropped when the window closes).  Favourite and Unfavourite mark a collected appearance.
+
+*The transmog window* (action =transmog=, the shopkeeper's button, =lf.transmog.open()=) lists the equipped items that have an appearance (a star: already transmogrified), the collected looks the picked item can take (then the hidden look of its slot), the cost, Apply and Reset, the gold, and the outfits: < and > choose a saved outfit or "(new outfit)", Save keeps what is worn (a new outfit names itself "Outfit N"), Wear and Delete.
+
+*Tooltips.*  U21.3's item tooltips call =lf_transmog_get_item_state(transmog, item)= (=collected=, =not-collected=, =none= when the item has no appearance or the feature is off) or =lf_transmog_describe_item()= (the translated line "Appearance collected" / "Appearance not collected", NULL for none).  Script: =lf.transmog.item_state(uid)=, =lf.transmog.describe(uid)=.
+
+*Online peers (M16).*  The presence bodies are drawn from =lf_transmog_visual_item()= like the player's.  When M16's wire carries a peer's equipment it needs one more field per equipped slot, the item's =lf_item_get_look()= string (an appearance id, at most 128 bytes, empty for none); the receiving side keeps it on the stand-in item it draws, and the drawing code needs nothing else.
+
+* Options, hooks, script API
+
+| Name | Meaning |
+|------+---------|
+| =transmog.enabled= (true) | the collection, the service and every drawn look; off: nothing is collected, nothing is offered and items show their own looks (what was collected stays in the files) |
+| =transmog.cost-percent= (10, 0 .. 1000) | what a change costs, in percent of the item's value |
+| =transmog.anywhere= (false) | the transmog window opens anywhere (the key, the script) |
+
+Defaults: collection tracking and the service are *on* because they change no classic rule: nothing is taken, no number moves, and a game that never visits a tailor plays as before.  Hooks: =appearance-unlocked= and =transmog-applied=.  Script API: =lf.transmog.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Saved forms
+
+| Section | Version | Holds |
+|---------+---------+-------|
+| =transmog= | 1 | =a{sv}=: "version" (u, 1), "collection" (LrgCollection's =(a(usb)a(us))=: the ids, favourites), "tiers" (=a(su)=), "outfits" (=a(sa(ss))=: name, then slot nick and look id) |
+| =appearances.yaml= (profile) | 1 | =version: 1=, =appearances:= a list of =id= and =tier= |
+| item state "look" | item layout 3 | the optional appearance id string of a transmogrified item |
+
+Item states moved from layout 2 to 3 (=LF_ITEM_STATE_VERSION=): the six sections that hold items (player, entities, loot, economy, transport, steeds) each take one step, a version 2 item state stamped 3 with no look ([[file:../save/conversion.org][save/conversion.org]]).  A save of this release cannot be read by an older one (the item layout is newer); older saves convert on load and a save without the =transmog= section starts an empty collection (then collects what the inventory holds).
+
+* What is left
+
+- Artifacts keep their own look and have no collectible appearance.
+- Peers' looks need the M16 wire field named above; nothing draws a peer here.
+- Appearances of Morrowind gear are the Daggerfall item's ids: the Morrowind layer maps a template and material to meshes, so a transmogrified item shows the look's meshes; Morrowind items that are not Daggerfall templates do not exist here.
+- The collections window previews on the doll only; the first person weapon and the Morrowind body follow the look once it is applied.

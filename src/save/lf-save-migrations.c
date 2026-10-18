@@ -92,6 +92,7 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_SEA_SAVE_SECTION, LF_SAVE_VERSION_SEA },
 	{ LF_NAVAL_SAVE_SECTION, LF_SAVE_VERSION_NAVAL },
 	{ LF_CAPTAIN_SAVE_SECTION, LF_SAVE_VERSION_CAPTAIN },
+	{ LF_TRANSMOG_SAVE_SECTION, LF_SAVE_VERSION_TRANSMOG },
 };
 
 guint
@@ -303,6 +304,76 @@ items_1_to_2(
 }
 
 /*
+ * items_2_to_3:
+ * M21 (U21.2): item states 2 -> 3.
+ *
+ * Every LfItem state gained an optional "look" (the appearance id of a
+ * transmogrified item) and its layout version moved to 3.  A layout 2
+ * state never was transmogrified: the step finds every item state
+ * stamped 2 anywhere in a section and stamps it 3 without a "look",
+ * exactly what the old item was.  Everything else is copied as it is.
+ * The same six sections as items_1_to_2() take this step.
+ */
+static GVariant *
+restamp_items(GVariant *value)
+{
+	GVariantBuilder builder;
+	GVariantIter iter;
+	GVariant *child;
+	guint32 version;
+	gboolean item;
+
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		g_autoptr(GVariant) inner = NULL;
+		g_autoptr(GVariant) stamped = NULL;
+
+		inner = g_variant_get_variant(value);
+		stamped = restamp_items(inner);
+		return g_variant_ref_sink(g_variant_new_variant(stamped));
+	}
+	if (!g_variant_is_container(value))
+		return g_variant_ref(value);
+
+	/* an item state of layout 2 keeps everything but its version */
+	item = g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT) && is_item_state(value) &&
+	       g_variant_lookup(value, "version", "u", &version) && version == 2;
+	g_variant_builder_init(&builder, g_variant_get_type(value));
+	g_variant_iter_init(&iter, value);
+	while ((child = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = child;
+		g_autoptr(GVariant) stamped = NULL;
+
+		if (item && g_variant_is_of_type(owned, G_VARIANT_TYPE("{sv}"))) {
+			g_autoptr(GVariant) key = NULL;
+
+			key = g_variant_get_child_value(owned, 0);
+			if (g_strcmp0(g_variant_get_string(key, NULL), "version") == 0) {
+				g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(3));
+				continue;
+			}
+		}
+		stamped = restamp_items(owned);
+		g_variant_builder_add_value(&builder, stamped);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+static GVariant *
+items_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	return restamp_items(state);
+}
+
+/*
  * M11 (U11.2): entities 2 -> 3.
  *
  * Every enemy record (lf_entity_save_state() of an LfEnemy: an a{sv}
@@ -451,6 +522,7 @@ player_2_to_3(
  * and raise the section's LF_SAVE_VERSION_* in lf-save-migrations-private.h.
  */
 #define ITEMS_STEP "item states gain a layout version (2) for gear tiers (M11)"
+#define ITEMS_STEP_3 "item states move to layout 3: the optional transmog look (M21)"
 /*
  * M13 (U13.4): world 1 -> 2.
  *
@@ -574,6 +646,13 @@ static const SectionStep section_steps[] = {
 	  worldquests_1_to_2, "a{sv}" },
 	{ LF_LIVING_SAVE_SECTION, 1, "the damage of plundered towns (living world, M13 gaps)",
 	  living_1_to_2, "(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st)a(saiut))" },
+	/* M21 (U21.2): item states 2 -> 3 in the six sections that hold them */
+	{ "player", 3, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	{ "entities", 3, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	{ "loot", 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	{ "economy", 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	{ LF_TRANSPORT_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	{ LF_STEEDS_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

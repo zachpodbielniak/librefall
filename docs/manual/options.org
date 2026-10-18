@@ -851,6 +851,16 @@ Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/
 | =sea.ocean-holes= | =false= | boolean | Rare holes in the deep seabed: dive into one to come out in a drowned dungeon, flooded to its roof (M15) |
 | =sea.open-ocean= | =false= | boolean | Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (M15) |
 
+** =transmog=
+
+The appearance collection and transmogrification (M21; [[file:../items/transmog.org][items/transmog.org]]).  On by default: nothing is taken and no rule moves; a game that never visits a tailor plays as before.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =transmog.enabled= | =true= | boolean | Appearance collection and transmogrification: every wearable item's look is collected as it comes into your keeping (looted, bought, rewarded, crafted, picked up: selling it unworn leaves it collected), and tailors and armourers change what an item looks like for gold; stats never change.  false: no collection, no service, every item shows its own look (M21) |
+| =transmog.cost-percent= | =10= | 0 .. 1000 | What changing an item's look costs at a tailor or armourer, in percent of the item's value (at least 5 gold; 0 makes it free; putting the item's own look back is always free) (M21) |
+| =transmog.anywhere= | =false= | boolean | The transmog window opens anywhere (its key, =lf.transmog.open()=), not only at the tailors' and armourers' counters (M21) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

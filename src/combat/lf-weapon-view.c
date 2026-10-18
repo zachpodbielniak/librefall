@@ -436,7 +436,9 @@ lf_weapon_view_update(
 	self->frame = lf_melee_get_frame(melee);
 	self->left = lf_melee_is_left_hand(melee);
 	weapon = lf_melee_get_weapon(melee);
-	self->material = weapon != NULL ? lf_item_get_material(weapon) : -1;
+	/* M21 (U21.2): the tint follows the weapon's transmog look (the
+	 * animation, as the stats, stay the weapon's own) */
+	self->material = weapon != NULL ? lf_item_get_material(lf_transmog_visual_item(self->config, weapon)) : -1;
 
 	/* --- M5 (U5.3): hidden while the player's cast animation plays; the
 	 * session's caster announced itself to the melee on its first cast --- */
@@ -460,7 +462,7 @@ lf_weapon_view_update(
 		off = both ? lf_melee_get_off_hand(melee, &self->off_left) : NULL;
 		self->off_shown = off != NULL;
 		self->off_type = off != NULL ? lf_item_get_weapon_type(off) : LF_WEAPON_TYPE_NONE;
-		self->off_material = off != NULL ? lf_item_get_material(off) : -1;
+		self->off_material = off != NULL ? lf_item_get_material(lf_transmog_visual_item(self->config, off)) : -1;
 	}
 
 	/* --- M14 (U14.5): the readied weapon's enchantment glows --- */

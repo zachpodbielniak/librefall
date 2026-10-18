@@ -63,13 +63,15 @@ enum {
 	SV_TALK,
 	SV_SELL,
 	SV_REPAIR,
-	SV_EXIT
+	SV_EXIT,
+	SV_TRANSMOG     /* M21 (U21.2): armourers, weapon smiths and tailors */
 };
 
 typedef struct {
 	GWeakRef  npc;          /* the shopkeeper */
 	gint      key;          /* the shop */
 	gboolean  repair;       /* the repair variant (armorer, weapon smith) */
+	gboolean  transmog;     /* M21: this counter changes how things look */
 } MerchantState;
 
 static void
@@ -1626,6 +1628,22 @@ services_refresh(LfUiWindows *w)
 		if (exit_button != NULL)
 			lf_ui_win_place(exit_button, 44.0f, state->repair ? 33.0f : 24.0f, 43.0f, 15.0f);
 	}
+	/* M21 (U21.2): the appearance service, a button under the art */
+	{
+		LfUiFrame *button;
+
+		button = lf_ui_win_get(w, "MerchantServicesWindowTransmog", LF_TYPE_UI_BUTTON);
+		if (button != NULL) {
+			lf_ui_frame_clear_all_points(button);
+			lf_ui_frame_set_point(button, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f,
+			                      SERVICES_Y + (state->repair ? SERVICES_REPAIR_H : SERVICES_H) + 4.0f);
+			lf_ui_frame_set_size(button, SERVICES_W, 10.0f);
+			if (state->transmog)
+				lf_ui_frame_show(button);
+			else
+				lf_ui_frame_hide(button);
+		}
+	}
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowTalk", classic ? NULL : "Talk");
 	/* GNRC01I0's second row is blank: DFU writes "Sell" over it (its
 	 * serviceLabel); REPR01I0 has the word in its art */
@@ -1680,6 +1698,10 @@ services_action(
 		break;
 	case SV_REPAIR:
 		ok = lf_ui_trade_window_open(w->ui, LF_TRADE_MODE_REPAIR, state->key, &error);
+		break;
+	case SV_TRANSMOG:
+		/* the counter is the service: no place check */
+		lf_ui_transmog_open(w->ui, TRUE);
 		break;
 	case SV_EXIT:
 	default:
@@ -1761,6 +1783,18 @@ lf_ui_merchant_services_create(
 	                   services_action, SV_SELL, &local);
 	lf_ui_magic_button(w, art, "MerchantServicesWindowExit", 44.0f, 24.0f, 43.0f, 15.0f,
 	                   services_action, SV_EXIT, &local);
+	/* M21 (U21.2): "Change appearance", a plain button under the art, shown
+	 * at armourers, weapon smiths and tailors while transmog.enabled holds */
+	if (panel != NULL && local == NULL) {
+		LfUiFrame *button;
+
+		button = lf_ui_win_make(w, "Button", "MerchantServicesWindowTransmog", panel, &local);
+		if (button != NULL) {
+			lf_ui_button_set_text(LF_UI_BUTTON(button), LF_N("Change appearance"));
+			lf_ui_win_on_click(button, w, services_action, SV_TRANSMOG);
+			lf_ui_frame_hide(button);
+		}
+	}
 
 	if (local != NULL) {
 		root = lf_ui_manager_get_frame(ui, LF_UI_MERCHANT_SERVICES_NAME);
@@ -1811,6 +1845,12 @@ lf_ui_merchant_services_open(
 	state->repair = info != NULL &&
 	                lf_economy_table_contains(LF_ECONOMY_SHOPS_TABLE, "repair-types",
 	                                          (gint)info->building_type);
+	/* M21: tailors (clothing stores), armourers and weapon smiths change looks */
+	state->transmog = info != NULL && session != NULL && lf_transmog_get_for_session(session) != NULL &&
+	                  lf_transmog_is_enabled(lf_transmog_get_for_session(session)) &&
+	                  (info->building_type == LF_BUILDING_TYPE_CLOTHING_STORE ||
+	                   info->building_type == LF_BUILDING_TYPE_ARMORER ||
+	                   info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH);
 	if (!lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_MERCHANT_SERVICES)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "lf_ui_merchant_services_open: the window is not installed");
 		return FALSE;

@@ -1,0 +1,42 @@
+#+title: M21 contract: World of Warcraft style play
+#+description: Units, ordering and shared rules of milestone 21 (v0.15.0): controllers, transmog and the appearance collection, item tooltips with mod-extensible lines, the loot filter, photo mode, death, release and spirit healers
+#+authors: Zach Podbielniak
+#+categories: librefall design m21
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M21 brings play features of World of Warcraft that Daggerfall lacks, each behind an option and, where a classic rule would change, off by default: controller support, the appearance collection and transmogrification, WoW style item tooltips that mods extend, a loot filter, a photo mode, and WoW style death with a corpse run, release and spirit healers.  It ends at =v0.15.0= when every item of the roadmap's M21 list is reachable in the game, documented and covered by tests.
+
+This file is created by whichever unit lands first and extended by the others; the units edit only their own rows and sections so the integration can merge them.
+
+* How M21 runs
+
+As [[file:m15-contract.org][M15's "How M15 runs"]]: each unit works in its own worktree (=trees/m21-<unit>= on =feat/m21-<unit>=, from master), builds against a libregnum tree (the shared one read-only, or its own worktree when it needs a generic change), edits the shared lists (the hook points, the window kinds, the script API areas, the property sections, the save version tables, the docs indexes) by appending, and does not bump =config.mk=, tag or push.  New input actions start unbound.
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]).  U21.2 adds the section =transmog= at version 1 and moves the item states to layout 3 (=LF_ITEM_STATE_VERSION= 3): =player= 3 -> 4, =entities= 3 -> 4, =loot=, =economy=, =transport= and =steeds= 2 -> 3, each with =items_2_to_3()=.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U21.2 | =m21-transmog= | Transmog and the appearance collection: every wearable item's look is an appearance unlocked on possession (selling unworn still unlocks), account-wide in the profile with a per-character fallback, counters per slot and tier; transmog at tailors and armourers for gold with hidden looks and outfits, the paper doll, first person weapon and Morrowind bodies drawing the look, a collections window and a transmog window, a tooltip seam, achievements, =lf.transmog.*=; libregnum's =LrgCollection= kind =APPEARANCE= |
+
+* Landed
+
+** U21.2 transmog and the appearance collection
+
+The design, rules and saved forms are in [[file:../items/transmog.org][items/transmog.org]]; the manual page is "Appearances and transmog" in [[file:../manual/playing.org][manual/playing.org]].
+
+- *Types*: =LfTransmog= (the session's state: =lf_transmog_attach()=, the collection, the rules, outfits, the section, the account file), the boxed =LfAppearance=, =LfAppearanceState= and =LfAppearanceFilter= (=src/transmog/lf-transmog.h=); the windows =src/ui/windows/transmog/lf-ui-transmog.h=; =lf_item_get_look()= / =lf_item_set_look()= on =LfItem=; the =LfItemCollection::item-added= signal.  libregnum (branch =feat/m21-transmog= of =deps/libregnum=): =LRG_COLLECTIBLE_KIND_APPEARANCE= in =LrgCollection= (test =/collection/collection/appearance-kind=).
+- *Hooks*: =appearance-unlocked= and =transmog-applied= (appended after =ship-captured=).
+- *Options* (section =transmog=): =transmog.enabled= (true: collection tracking, the service and the drawn looks change no classic rule), =transmog.cost-percent= (10), =transmog.anywhere= (false).
+- *Window kinds*: =collections= and =transmog= (appended after =harbourmaster=).  *Actions*: =collections= and =transmog=, both unbound (listed in the key binding catalogue).  The shopkeepers of clothing stores, armourers and weapon smiths get a "Change appearance" button in their services popup.  *CLI flags*: none.
+- *Saved*: section =transmog= (version 1); the profile's =appearances.yaml= (version 1); item states layout 3 with the optional "look", the sections =player= (4), =entities= (4), =loot= (3), =economy= (3), =transport= (3) and =steeds= (3) with =items_2_to_3()=; fixture =tests/fixtures/saves/v2/transmog.yaml= and the =/save-migration/v2/m21-transmog= test.
+- *Script API*: =lf.transmog.*= (31 functions, [[file:../mods/scripting-api.org][mods/scripting-api.org]]).  *Achievements*: category =collections= (four, counting =appearance-unlocked= and =transmog-applied=).
+- *Seams*: U21.3 (item tooltips) calls =lf_transmog_get_item_state()= or =lf_transmog_describe_item()=, or =lf.transmog.item_state()= / =describe()=; M16's online peers need one wire field per equipped slot, the item's look string, and draw through =lf_transmog_visual_item()=.  The paper doll preview is a process-wide override (=lf_ui_win_doll_set_preview()=) the collections window clears when it closes.
+- *Left*: artifacts keep their own look and have no appearance; nothing draws online peers here; the collections window previews on the doll only (the first person weapon and the Morrowind body follow a look once it is applied).

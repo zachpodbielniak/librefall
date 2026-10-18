@@ -136,6 +136,9 @@ static const struct {
 	{ "naval-grapple", "Throw the grapples", "interaction" },
 	/* M15 (U15.3): unbound (go below to the cabin at the helm, or back up) */
 	{ "ship-cabin", "Go below to the cabin", "interaction" },
+	/* M21 (U21.2): unbound (the appearance collection, the transmogrifier) */
+	{ "collections", "Appearance collection", "interface" },
+	{ "transmog", "Transmogrifier", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

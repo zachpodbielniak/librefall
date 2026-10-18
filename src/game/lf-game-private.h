@@ -821,6 +821,13 @@ lf_game_input_captain(
 	gboolean  ui_consumed
 );
 
+/* the collections and transmog keys (U21.2; lf-game-transmog.c) */
+G_GNUC_INTERNAL void
+lf_game_input_transmog(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_GNUC_INTERNAL void
 lf_game_shutdown_captain(LfGame *game);
 

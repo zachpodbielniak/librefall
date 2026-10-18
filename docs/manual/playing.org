@@ -301,6 +301,16 @@ Each of these is off in a plain run; turn them on with =sea.enabled= in the opti
 - *Ocean holes* (=sea.ocean-holes=): rare holes in the deep seabed (charted, or found by swimming down): dive to one and you come out in a dungeon flooded to its roof.  Mind your breath.
 - *The Eltheric Ocean* (=sea.open-ocean=): sail on past the western edge of the map into open ocean with weather of its own; small islands with a castaways' camp or an old ruin hold a cache the first time you set foot on them.  The ocean is bounded; sail back over the edge to return.
 
+* Appearances and transmog (M21)
+
+With =transmog.enabled= (on by default) every armour, shield, weapon and garment you carry teaches the game its *appearance*, the way it looks ([[file:../items/transmog.org][items/transmog.org]]):
+
+- An appearance is *collected* the moment an item with it comes into your keeping, by any road: looted, bought, a quest reward, crafted, picked up.  Wearing it is not needed, so selling an item you never put on still leaves its look in your collection.  The class's forbidden materials do not matter: a look is only a look.
+- Bind =collections= (it has no default key) to open the *appearance collection*: page through the slots (helms, pauldrons, cuirasses, boots, cloaks, weapons ...), show All, Collected or Missing looks, and click one to see it on your paper doll.  The counts show how much of each slot you have.  Favourites keep a look at hand.
+- At a *tailor* (clothing store), an *armourer* or a *weapon smith* the shopkeeper's *Change appearance* button opens the *transmog window* (or bind =transmog= and use it inside such a shop).  Pick one of your worn items, pick a collected look of the same slot and kind (armour keeps to its weight: leather, chain or plate; a weapon to its weapon type and hands; clothing to clothing), and *Apply* it for gold (10 % of the item's value, at least 5; *Reset* shows its own look again for free).  *Hidden* looks make a helm, the pauldrons, a cloak or a shirt invisible.  *Outfits* save what you wear and put it back with *Wear*.
+- Only the look changes: the item's armour value, damage, enchantments, condition and price stay its own.  The paper doll, the weapon in your hand, the Morrowind body and the item tooltips (U21.3) show the look.
+- The collection is shared by every character of your profile (=appearances.yaml= in the profile's data directory) and is also kept in each save.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].
