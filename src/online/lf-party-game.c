@@ -438,6 +438,19 @@ lf_party_game_receive_item(
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no player to take the item");
 		return FALSE;
 	}
+	/*
+	 * the uid in the state is another game's (or the realm's copy of
+	 * this game's own item): a fresh one of this process, so it never
+	 * collides with an item the player already holds
+	 */
+	{
+		g_autoptr(LfItem) fresh = NULL;
+
+		fresh = lf_item_new(lf_item_get_templates(item), lf_item_get_group(item),
+		                    lf_item_get_group_index(item), NULL);
+		if (fresh != NULL)
+			lf_item_set_uid(item, lf_item_get_uid(fresh));
+	}
 	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), item);
 	return TRUE;
 }
