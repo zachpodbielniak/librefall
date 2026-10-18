@@ -11,7 +11,8 @@
  * without data.  A realm wired exactly as librefall-server wires its
  * `arena2` key (the session source of the server's own ARENA2 as the
  * room source, its item templates and its map) with content-enabled, a
- * guest client on 127.0.0.1 that:
+ * guest client on 127.0.0.1 that, standing in the street of the
+ * Reliquary's map pixel:
  *
  *   - starts the Drowned Reliquary over the wire (/content start super):
  *     the realm answers run-enter with the wing's room key
@@ -244,12 +245,32 @@ test_super_wing(void)
 	g_assert_true(lf_server_world_shape_guest(lf_server_get_world(realm.server), account, "Knight", 10, 5000, 100,
 	                                          attributes));
 
+	/* --- in the street before the Reliquary's location (a player plays in a room) --- */
+	{
+		const LfSuperDungeonDef *def;
+		g_autofree gchar *street = NULL;
+
+		def = lf_content_catalogue_find_super_dungeon(lf_server_content_get_catalogue(
+			lf_server_get_content(realm.server)), "drowned-reliquary");
+		g_assert_nonnull(def);
+		street = g_strdup_printf("exterior:%d,%d", def->map_x, def->map_y);
+		g_assert_true(lf_online_client_enter(realm.client, street, 0.0, 0.0, 0.0, 0.0));
+		run_for(&realm, 0.3);
+		g_assert_cmpstr(lf_server_get_player_room(realm.server, account), ==, street);
+	}
+
 	/* --- the run over the wire --- */
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(realm.client), LF_WORLD_ACTION_CONTENT, 0,
 	                                      "start super drowned-reliquary", 0));
 	waiting.realm = &realm;
 	waiting.name = "run-enter";
-	g_assert_true(run_until(&realm, heard_event, &waiting, 30.0));
+	if (!run_until(&realm, heard_event, &waiting, 30.0)) {
+		guint i;
+
+		for (i = 0; i < realm.heard->len; i++)
+			g_printerr("# heard: %s\n", (const gchar *)g_ptr_array_index(realm.heard, i));
+		g_assert_not_reached();
+	}
 	enter = last_event(&realm, "run-enter");
 	room = field(enter, "room");
 	tag = field(enter, "tag");

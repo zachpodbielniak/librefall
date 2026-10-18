@@ -11,7 +11,7 @@
 -- level-12 character (lf.test.set_level).  One PNG per step:
 --   01-super-wing      inside the Drowned Reliquary's first wing (real
 --                      blocks, the run's own layout)
---   02-keeper          the wing's keeper, a few metres away
+--   02-keeper          the wing's keeper, 4.5 m away
 --   03-serpent-risen   from a sloop's deck at Daggerfall's harbour: the
 --                      Tide Wyrm arched out of the water, green, its name
 --                      and health on the HUD, the herald's announcement
@@ -31,6 +31,7 @@ lf.config_set("sea.enabled", true)
 lf.config_set("ui.quest-herald", true)
 
 local keeper = nil
+local entered = false
 local harbour = nil
 local anchor_x, anchor_z, anchor_wx, anchor_wz = nil, nil, nil, nil
 
@@ -56,6 +57,7 @@ local atan2 = math.atan2 or math.atan
 
 -- from where the player stands, look at the serpent (a little above the water)
 local function look_at_serpent()
+	mark()
 	local p = split(lf.bigcontent.serpent_position(), ",")
 	local tx, tz = engine(p[1], p[2])
 	local x, y, z = lf.player.x(), lf.player.y() + 1.6, lf.player.z()
@@ -68,8 +70,18 @@ local steps = {
 	{ name = "01-super-wing", wait = 240, act = function()
 		lf.world.advance_to_hour(12)
 		lf.test.assert(lf.test.set_level(12) == 12, "level 12")
-		lf.test.assert(lf.bigcontent.enter_super("drowned-reliquary", 0), "the first wing")
+		-- the quick start stands in Privateer's Hold: a wing is entered from the street
+		lf.world.teleport_to("Daggerfall", "Daggerfall")
 	end, ready = function()
+		if not entered then
+			if lf.world.space() ~= "exterior" then
+				return false
+			end
+			local ok, err = pcall(lf.bigcontent.enter_super, "drowned-reliquary", 0)
+			lf.test.assert(ok and err, "the first wing: " .. tostring(err))
+			entered = true
+			return false
+		end
 		if lf.world.space() ~= "dungeon" then
 			return false
 		end
@@ -80,9 +92,28 @@ local steps = {
 		lf.test.assert(lf.entity.count() > 1, "the wing has foes")
 	end },
 
-	{ name = "02-keeper", wait = 120, act = function()
-		lf.player.approach(keeper, 5)
-		lf.player.face(keeper)
+	{ name = "02-keeper", wait = 30, act = function()
+		-- a spot 4.5 m from the keeper with a floor under it and nothing
+		-- between (lf.parkour.ray), facing the keeper
+		local kx, ky, kz = lf.entity.x(keeper), lf.entity.y(keeper), lf.entity.z(keeper)
+		local px, pz = nil, nil
+		for i = 0, 15 do
+			local a = math.rad(i * 22.5)
+			local dx, dz = math.sin(a), math.cos(a)
+			local wall = lf.parkour.ray(kx, ky + 1, kz, dx, 0, dz, 5)
+			local floor = lf.parkour.ray(kx + dx * 4.5, ky + 1, kz + dz * 4.5, 0, -1, 0, 3)
+			if wall < 0 and floor >= 0 then
+				px, pz = kx + dx * 4.5, kz + dz * 4.5
+				break
+			end
+		end
+		lf.test.assert(px ~= nil, "room beside the keeper")
+		lf.player.teleport(px, ky + 0.3, pz)
+		lf.player.look(math.deg(atan2(kx - px, kz - pz)), 0)
+	end, before_shot = function()
+		-- it may have stepped: face it again
+		local kx, kz = lf.entity.x(keeper), lf.entity.z(keeper)
+		lf.player.look(math.deg(atan2(kx - lf.player.x(), kz - lf.player.z())), 0)
 	end, check = function()
 		lf.test.assert(not lf.entity.is_dead(keeper), "the keeper stands")
 	end },
@@ -162,6 +193,10 @@ local function advance()
 	local step = steps[index]
 	if step == nil then
 		return
+	end
+	-- the level the script gives opens the character sheet (a level up): out of the view
+	if lf.ui.is_open("character-sheet") then
+		lf.ui.close("character-sheet")
 	end
 	frames = frames + 1
 	if phase == "act" then

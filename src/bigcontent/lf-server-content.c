@@ -29,6 +29,11 @@
 /* real seconds between two words of the serpent's state to its room (the clients draw it) */
 #define SERPENT_STATE_SECONDS (1.0)
 
+/* metres a second the realm's serpent swims after the nearest sailor out of its reach, and the share
+ * of its reach it closes to (the offline serpent's, lf-big-content-serpent.c) */
+#define SERPENT_SWIM_SPEED (9.0)
+#define SERPENT_CLOSE_TO (0.6)
+
 typedef struct {
 	gchar        *id;
 	gchar        *kind;       /* "super" or "elite" */
@@ -1147,7 +1152,7 @@ wing_cleared(
 			ledger_award_points(self, member, super->wing_points);
 		text = g_strdup_printf("run=%s;wing=%u;keeper=%s", run->id, cleared_wing, wing != NULL ? wing->keeper_name : "");
 		send_content(self, member, "run-wing-cleared", text, (gint)cleared_wing);
-		send_line(self, member, "%s falls: the %s is cleared.", wing != NULL ? wing->keeper_name : "The keeper",
+		send_line(self, member, "%s falls: %s is cleared.", wing != NULL ? wing->keeper_name : "The keeper",
 		          wing != NULL ? wing->name : "wing");
 	}
 	if (cleared_wing + 1 >= run->n_wings) {
@@ -1656,6 +1661,38 @@ tick_serpent(
 	if (sailors->len == 0)
 		return;
 	lf_serpent_fight_get_position(self->serpent, &sx, &sz);
+	/* it hunts: when nobody is in its reach it swims after the nearest sailor */
+	if (lf_serpent_fight_get_phase(self->serpent) != LF_SERPENT_PHASE_RISING && step > 0.0) {
+		gdouble nearest;
+		gdouble nx;
+		gdouble nz;
+
+		nearest = G_MAXDOUBLE;
+		nx = sx;
+		nz = sz;
+		for (i = 0; i < sailors->len; i++) {
+			gdouble position[3];
+			gdouble d;
+
+			if (!lf_server_get_player_position(self->server, (const gchar *)g_ptr_array_index(sailors, i), position))
+				continue;
+			d = hypot(position[0] - sx, position[2] - sz);
+			if (d < nearest) {
+				nearest = d;
+				nx = position[0];
+				nz = position[2];
+			}
+		}
+		if (nearest < G_MAXDOUBLE && nearest > SERPENT_CLOSE_TO * lf_serpent_fight_get_reach(self->serpent)) {
+			gdouble share;
+
+			share = MIN(SERPENT_SWIM_SPEED * step,
+			            nearest - SERPENT_CLOSE_TO * lf_serpent_fight_get_reach(self->serpent)) / nearest;
+			sx += (nx - sx) * share;
+			sz += (nz - sz) * share;
+			lf_serpent_fight_set_position(self->serpent, sx, sz);
+		}
+	}
 	/* every second its room hears where it is, how hurt and how angry: the
 	 * clients draw it from this (a sailor who came late too) */
 	self->serpent_state_wait -= step;

@@ -470,7 +470,7 @@ wing_cleared(
 	wing = (const LfSuperWing *)g_ptr_array_index(def->wings, (guint)wing_index);
 	self->run->cleared |= 1u << wing_index;
 	self->run->keeper_slain = TRUE;
-	line = g_strdup_printf(LF_TR("%s falls: the %s is cleared."), wing->keeper_name, wing->name);
+	line = g_strdup_printf(LF_TR("%s falls: %s is cleared."), wing->keeper_name, wing->name);
 	bc_announce(self, line);
 	bc_emit_event(self, "wing-cleared", def->id, wing_index);
 	lf_big_content_add_points(self, def->wing_points, wing->name);

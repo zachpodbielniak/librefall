@@ -7,7 +7,7 @@ The %s collapses; its sigil is lost.,The %s collapses; its sigil is lost.
 %s dives and is gone.,%s dives and is gone.
 The serpent strikes the %s: %d hull left.,The serpent strikes the %s: %d hull left.
 You enter %s: %s.,You enter %s: %s.
-%s falls: the %s is cleared.,%s falls: the %s is cleared.
+%s falls: %s is cleared.,%s falls: %s is cleared.
 "%s is cleared, but you have run it this week: no reward.","%s is cleared, but you have run it this week: no reward."
 You find a sigil: %s (%s).,You find a sigil: %s (%s).
 The Firmament grants %u point(s) (%s).,The Firmament grants %u point(s) (%s).

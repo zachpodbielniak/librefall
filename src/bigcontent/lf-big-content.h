@@ -202,8 +202,8 @@ lf_big_content_set_catalogue(
  *
  * Reads %LF_BIG_CONTENT_OVERLAY_FILE from every mod overlay of the
  * session's VFS (lf_vfs_find_override_all(), the lowest mod first) over
- * the built-in catalogue, when the files or their times changed since
- * the last read.  The content does this when it attaches, at each new
+ * the built-in catalogue, when the files or their contents changed
+ * since the last read.  The content does this when it attaches, at each new
  * game and before its save section loads.  A file that does not parse
  * leaves the built-in catalogue in play, warns and fails with the
  * file's error.

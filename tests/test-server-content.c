@@ -771,7 +771,7 @@ test_solo_run(void)
 	run = field(enter_text, "run");
 	room = field(enter_text, "room");
 	g_assert_cmpstr(run, ==, "run-1");
-	g_assert_cmpstr(room, ==, "dungeon:500,250:sd-1-1");
+	g_assert_cmpstr(room, ==, "dungeon:216,213:sd-1-1");
 	{
 		g_autofree gchar *kind = field(enter_text, "kind");
 		g_autofree gchar *def = field(enter_text, "def");
@@ -787,7 +787,7 @@ test_solo_run(void)
 		g_assert_cmpuint((guint32)g_ascii_strtoull(seed, NULL, 10), ==, lf_server_content_wing_seed(content, run, 0));
 		g_assert_cmpstr(level, ==, "8");
 		g_assert_cmpstr(size, ==, "1");
-		g_assert_cmpstr(x, ==, "500");
+		g_assert_cmpstr(x, ==, "216");
 	}
 	g_assert_cmpstr(lf_server_content_find_run(content, account), ==, run);
 	g_assert_true(lf_server_content_get_run_info(content, run, &info));
@@ -833,10 +833,10 @@ test_solo_run(void)
 		g_autofree gchar *wing_room = field(again, "room");
 
 		g_assert_cmpint(number, ==, 1);
-		g_assert_cmpstr(wing_room, ==, "dungeon:500,250:sd-1-2");
+		g_assert_cmpstr(wing_room, ==, "dungeon:216,213:sd-1-2");
 		later_room = g_steal_pointer(&wing_room);
 	}
-	g_assert_true(has_line(a, "falls: the"));
+	g_assert_true(has_line(a, " is cleared."));
 	g_assert_cmpuint(lf_content_ledger_get_points_earned(ledger), ==, 1);
 
 	/* --- the other wings fall by the realm's own foe-died --- */
@@ -962,7 +962,7 @@ test_group_run(void)
 	g_assert_cmpuint(info.size, ==, 3);
 	g_assert_cmpuint(info.n_wings, ==, 4);
 	room = g_strdup(info.room);
-	g_assert_cmpstr(room, ==, "dungeon:520,260:sd-1-1");
+	g_assert_cmpstr(room, ==, "dungeon:399,342:sd-1-1");
 
 	/* eleven foes of the base plan become nineteen with the group's 1.7 (and the keeper) */
 	g_assert_nonnull(lf_server_open_room(realm.server, room, &error));
@@ -1083,7 +1083,7 @@ test_elite_gates(void)
 		g_autofree gchar *tag = field(enter_text, "tag");
 
 		g_assert_cmpstr(kind, ==, "elite");
-		g_assert_cmpstr(room, ==, "dungeon:500,250:eg-1-1");
+		g_assert_cmpstr(room, ==, "dungeon:206,210:eg-1-1");
 		g_assert_cmpstr(tag, ==, "eg-1-1");
 	}
 	run = g_strdup(lf_server_content_find_run(content, account));

@@ -8,8 +8,8 @@
 --
 -- Run by `make test-play` against the user's data (tests/play/README.org).
 -- With bigcontent.enabled (and bigcontent.anywhere so the run starts
--- where the quick start stands), god mode and a level-12 character
--- (lf.test.set_level):
+-- from Daggerfall's street, not the Reliquary's own), god mode and a
+-- level-12 character (lf.test.set_level):
 --
 --   1. enters the Drowned Reliquary's first wing: a dungeon of real
 --      blocks with its keeper standing in it; the keeper falls (the
@@ -19,7 +19,8 @@
 --   2. lights the Firmament's first star with them (its effect counts);
 --   3. opens an Elite Gate by hand (gates.enabled) and checks its grade;
 --   4. buys a sloop at Daggerfall's harbour, sails her out into deep
---      water, anchors, raises the Tide Wyrm beside her and harpoons it
+--      water, anchors, raises the Tide Wyrm beside her (unless the
+--      serpents' own windows raised one on the way out) and harpoons it
 --      (the crew helps) until it is slain; the ship is never sunk and
 --      the serpent's clear is counted.
 --
@@ -45,6 +46,7 @@ local harbour = nil
 local heading = nil
 local start_x, start_z = nil, nil
 local next_harpoon = 0
+local serpent = nil
 
 local function enter(next_state)
 	lf.log(string.format("step %s -> %s at tick %d", state, next_state, lf.test.ticks()))
@@ -86,10 +88,17 @@ function tick(ev)
 		lf.test.assert(lf.test.set_level(12) == 12, "a level-12 character")
 		lf.test.assert(lf.bigcontent.enabled(), "the big content is on")
 		lf.test.assert(lf.bigcontent.documents() == 1, "the built-in catalogue (no mods)")
-		enter("wing")
+		-- the quick start stands in Privateer's Hold: out to the street first
+		lf.world.teleport_to("Daggerfall", "Daggerfall")
+		enter("street")
+	elseif state == "street" then
+		if lf.world.space() == "exterior" then
+			enter("wing")
+		end
 	elseif state == "wing" then
-		-- the wing: entered from where the player stands
-		lf.test.assert(lf.bigcontent.enter_super(SUPER, wing), "entered wing " .. wing)
+		-- the wing: from the street (bigcontent.anywhere), later from the wing before
+		local ok, entered = pcall(lf.bigcontent.enter_super, SUPER, wing)
+		lf.test.assert(ok and entered, "entered wing " .. wing .. ": " .. tostring(entered))
 		enter("inside")
 	elseif state == "inside" then
 		if lf.world.space() ~= "dungeon" then
@@ -136,8 +145,9 @@ function tick(ev)
 		-- the Firmament's first star
 		lf.test.assert(lf.bigcontent.unlock("blade-edge"), "the first star lit")
 		lf.test.assert(lf.bigcontent.effect("attack-damage") >= 2, "its effect counts")
-		-- a second run of a locked-out dungeon pays nothing: abandon at once
-		lf.test.assert(lf.bigcontent.super_run() == nil, "the run ended with the full clear")
+		lf.test.assert(lf.bigcontent.super_cleared() == WINGS, "every wing cleared")
+		lf.test.assert(string.find(tostring(lf.bigcontent.announcement()), "is cleared") ~= nil,
+		               "the herald's news of the last keeper")
 		enter("elite")
 	elseif state == "elite" then
 		lf.world.teleport_to("Daggerfall", "Daggerfall")
@@ -179,22 +189,30 @@ function tick(ev)
 		if ship().speed ~= 0 then
 			return
 		end
-		lf.test.assert(lf.bigcontent.summon_serpent("tide-wyrm"), "the Tide Wyrm rises")
-		lf.test.assert(lf.bigcontent.serpent() == "tide-wyrm", "its fight")
-		lf.log(string.format("the serpent: %d health, %s; the sloop's hull %d", lf.bigcontent.serpent_health(),
-		       lf.bigcontent.serpent_phase(), ship().hull))
+		-- the serpents' own windows may raise one while she sails out: fight that one
+		if lf.bigcontent.serpent() == nil then
+			lf.test.assert(lf.bigcontent.summon_serpent("tide-wyrm"), "the Tide Wyrm rises")
+		end
+		serpent = lf.bigcontent.serpent()
+		lf.test.assert(serpent ~= nil, "a serpent's fight")
+		lf.log(string.format("the serpent %s: %d health, %s; the sloop's hull %d", serpent,
+		       lf.bigcontent.serpent_health(), lf.bigcontent.serpent_phase(), ship().hull))
 		enter("serpent")
 	elseif state == "serpent" then
 		local s = ship()
 		lf.test.assert(s.hull >= 1, "the serpent never sinks the ship")
 		if lf.bigcontent.serpent() == nil or lf.bigcontent.serpent_phase() == "slain" then
 			lf.log(string.format("the serpent slain at tick %d; the sloop's hull %d", lf.test.ticks(), s.hull))
-			lf.test.assert(lf.bigcontent.clears("serpent:tide-wyrm") == 1, "the serpent's clear is counted")
+			lf.test.assert(lf.bigcontent.clears("serpent:" .. serpent) == 1, "the serpent's clear is counted")
 			lf.test.quit(0)
 			return
 		end
 		if lf.test.ticks() >= next_harpoon and lf.bigcontent.serpent_phase() ~= "rising" then
 			local ok, dealt = pcall(lf.bigcontent.harpoon)
+			if (lf.test.ticks() - since) % 600 < 15 then
+				lf.log(string.format("serpent: %d health, %s; harpoon %s %s", lf.bigcontent.serpent_health(),
+				       tostring(lf.bigcontent.serpent_phase()), tostring(ok), tostring(dealt)))
+			end
 			if ok and dealt > 0 then
 				next_harpoon = lf.test.ticks() + 75
 			else

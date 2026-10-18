@@ -122,8 +122,12 @@ test_serpent_fight(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 	g_clear_error(&error);
 
-	/* --- it rises beside the ship --- */
+	/* --- it rises beside the ship (sailed out with the content off: the
+	 * session's seed is random here, and the serpents' own windows could
+	 * raise one on the first tick in deep water) --- */
+	g_object_set(t->world.config, "bigcontent-enabled", FALSE, NULL);
 	id = sail_out(t, &ship);
+	bc_on(t);
 	g_assert_true(lf_big_content_summon_serpent(bc, "tide-wyrm", &error));
 	g_assert_no_error(error);
 	serpent = lf_big_content_get_serpent(bc);
@@ -244,8 +248,9 @@ test_serpent_expiry_and_scheduler(
 
 	(void)data;
 	bc = bcontent(t);
-	bc_on(t);
+	/* out to sea with the content off (the random seed's own windows), then on */
 	id = sail_out(t, &ship);
+	bc_on(t);
 
 	/* summoned, and it dives for good after its 45 minutes */
 	g_assert_true(lf_big_content_summon_serpent(bc, "tide-wyrm", &error));

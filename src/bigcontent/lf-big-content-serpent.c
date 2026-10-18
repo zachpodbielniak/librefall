@@ -25,6 +25,11 @@
 #define RISE_AHEAD (40.0)
 #define RISE_ABEAM (28.0)
 
+/* metres a second a serpent swims after a ship that left its reach (faster than any sail), and the
+ * share of its reach it closes to */
+#define SWIM_SPEED (9.0)
+#define CLOSE_TO (0.6)
+
 void
 bc_serpent_reset(LfBigContent *self)
 {
@@ -266,6 +271,22 @@ bc_serpent_update(
 			guint i;
 
 			distance = distance_to(self->serpent, ship);
+
+			/* it hunts: a ship that sailed out of its reach is followed
+			 * until it is in reach again (not while it breaks the surface) */
+			if (distance > CLOSE_TO * lf_serpent_fight_get_reach(self->serpent) &&
+			    lf_serpent_fight_get_phase(self->serpent) != LF_SERPENT_PHASE_RISING) {
+				gdouble sx;
+				gdouble sz;
+				gdouble step;
+
+				lf_serpent_fight_get_position(self->serpent, &sx, &sz);
+				step = MIN(SWIM_SPEED * delta, distance - CLOSE_TO * lf_serpent_fight_get_reach(self->serpent)) /
+				       distance;
+				lf_serpent_fight_set_position(self->serpent, sx + (ship->world_x - sx) * step,
+				                              sz + (ship->world_z - sz) * step);
+				distance = distance_to(self->serpent, ship);
+			}
 
 			/* the crew's harpoons: damage by the hand while the serpent is in reach */
 			if (ship->crew > 0 && distance <= lf_serpent_fight_get_reach(self->serpent)) {

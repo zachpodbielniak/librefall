@@ -95,7 +95,7 @@ super-dungeons:
   - id: drowned-reliquary
     name: The Drowned Reliquary
     text: A flooded vault of three halls where the dead keep their watch.
-    map: [ 500, 250 ]
+    map: [ 216, 213 ]
     min-level: 6
     group: [ 1, 5 ]
     lockout-days: 7
@@ -130,7 +130,7 @@ super-dungeons:
   - id: ashen-vault
     name: The Ashen Vault
     text: Four sealed halls of a burnt order, held by what the fire left behind.
-    map: [ 520, 260 ]
+    map: [ 399, 342 ]
     min-level: 12
     group: [ 2, 5 ]
     lockout-days: 7
@@ -173,7 +173,7 @@ super-dungeons:
   - id: hollow-of-seven-doors
     name: The Hollow of Seven Doors
     text: "A giants' warren under the hills: three halls, each behind a stouter door."
-    map: [ 480, 240 ]
+    map: [ 858, 232 ]
     min-level: 9
     group: [ 1, 5 ]
     lockout-days: 5
@@ -215,6 +215,7 @@ elite-gates:
     health: 2.2
     damage: 1.4
     warden-mobile: 31
+    map: [ 206, 210 ]
     group: [ 1, 5 ]
     interval-hours: 96
     chance: 450
@@ -230,6 +231,7 @@ elite-gates:
     health: 3.4
     damage: 1.9
     warden-mobile: 31
+    map: [ 862, 245 ]
     group: [ 3, 10 ]
     interval-hours: 168
     chance: 300

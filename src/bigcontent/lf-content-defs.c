@@ -742,9 +742,11 @@ parse_elite(
 		elite_free(def);
 		return NULL;
 	}
-	/* the pixel of the location its plane belongs to (the realm's gate) */
-	def->map_x = 500;
-	def->map_y = 250;
+	/* the pixel of the location its plane belongs to (the realm's gate):
+	 * a dungeon's pixel of the classic map, so the realm can plan its
+	 * plane from real blocks; without "map", the one by Daggerfall */
+	def->map_x = 206;
+	def->map_y = 210;
 	if (yaml_mapping_has_member(map, "map")) {
 		pixel = g_array_new(FALSE, FALSE, sizeof(gint));
 		if (!member_numbers(map, "map", 0, LF_WORLD_MAP_WIDTH - 1, pixel, where, error)) {
