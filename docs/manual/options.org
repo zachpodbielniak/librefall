@@ -680,6 +680,19 @@ The living world (M13, [[file:../living/00_index.org][living/]]): day plans in t
 | =living.bandit-chance= | =10= | number 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
 | =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
 
+** =survival=
+
+Survival (M13): hunger, thirst, sleep debt, wetness and a felt temperature from the climate, the season, the hour, the weather, your clothes and fires; camping, campfires, the survival pack and regional tavern menus.  Off by default: a plain run plays Daggerfall's rules ([[file:../survival/survival.org][survival/survival.org]]).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =survival.enabled= | =false= | boolean | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
+| =survival.rate= | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
+| =survival.damage= | =true= | boolean | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |
+| =survival.auto-consume= | =true= | boolean | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
+| =survival.rest-warning= | =false= | boolean | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
+| =survival.hud= | =true= | boolean | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

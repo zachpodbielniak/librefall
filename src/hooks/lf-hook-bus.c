@@ -214,6 +214,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_LIVING_GROUP_SPAWNED:
 	case LF_HOOK_RAID_ANNOUNCED:
 	case LF_HOOK_RAID_ENDED:
+	case LF_HOOK_SURVIVAL_THRESHOLD:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

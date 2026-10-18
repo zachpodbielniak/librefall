@@ -87,6 +87,9 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =world-quests= | keypad 2, =KP2= (the world quest board, with =worldquests.enabled=; M13) |
 | =hunt-board= | keypad 3, =KP3= (the hunt board in a tavern or guild hall, with =hunts.enabled=; M13) |
 | =estate= | keypad 4, =KP4= (your properties, businesses and investments; with =estate.enabled=, =business.enabled= or =invest.enabled=; M13) |
+| =survival-use= | keypad 5, =KP5= (eat or drink: at water drink and fill the waterskins, else the worse of hunger and thirst from the survival pack; with =survival.enabled=, M13) |
+| =camp= | keypad 6, =KP6= (make camp in the wilderness for eight hours with a bedroll or a tent; with =survival.enabled=, M13) |
+| =campfire= | keypad 7, =KP7= (light a campfire a pace ahead: firewood and a tinderbox; with =survival.enabled=, M13) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -429,6 +429,14 @@ enum {
 	PROP_LIVING_BANDIT_CHANCE,
 	PROP_LIVING_RAID_INTERVAL,
 
+	/* survival: (M13 U13.7) */
+	PROP_SURVIVAL_ENABLED,
+	PROP_SURVIVAL_RATE,
+	PROP_SURVIVAL_DAMAGE,
+	PROP_SURVIVAL_AUTO_CONSUME,
+	PROP_SURVIVAL_REST_WARNING,
+	PROP_SURVIVAL_HUD,
+
 	N_PROPS
 };
 
@@ -574,7 +582,12 @@ static const DefaultBinding default_bindings[] = {
 	{ "hunt-board",               { "KP3", NULL } },
 	/* M13 (U13.5): the estate windows (properties, businesses, investments;
 	 * with estate.enabled, business.enabled or invest.enabled) */
-	{ "estate",                   { "KP4", NULL } }
+	{ "estate",                   { "KP4", NULL } },
+	/* M13 (U13.7): eat or drink, make camp, light a campfire (with
+	 * survival.enabled) */
+	{ "survival-use",             { "KP5", NULL } },
+	{ "camp",                     { "KP6", NULL } },
+	{ "campfire",                 { "KP7", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -4154,6 +4167,63 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_LIVING_RAID_INTERVAL] = g_param_spec_int("living-raid-interval", NULL,
 		"Days between raids on the towns near you, on average", 1, 365, 14, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-enabled:
+	 *
+	 * Survival: hunger, thirst, sleep, wetness and the felt temperature
+	 * (M13; off: Daggerfall's rules).
+	 */
+	properties[PROP_SURVIVAL_ENABLED] = g_param_spec_boolean("survival-enabled", NULL,
+		"Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, "
+		"hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: "
+		"Daggerfall's rules)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-rate:
+	 *
+	 * How fast hunger, thirst and sleep debt grow.
+	 */
+	properties[PROP_SURVIVAL_RATE] = g_param_spec_double("survival-rate", NULL,
+		"How fast hunger, thirst and sleep debt grow (1: the table's rates; M13)",
+		0.1, 10.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-damage:
+	 *
+	 * Starving, dehydration, freezing and scorching heat hurt.
+	 */
+	properties[PROP_SURVIVAL_DAMAGE] = g_param_spec_boolean("survival-damage", NULL,
+		"Starving, dehydration, freezing and scorching heat cost health (M13; false: only "
+		"attribute penalties and fatigue)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-auto-consume:
+	 *
+	 * The pack answers hunger and thirst by itself; a rough rest takes a
+	 * sleeping draught.
+	 */
+	properties[PROP_SURVIVAL_AUTO_CONSUME] = g_param_spec_boolean("survival-auto-consume", NULL,
+		"Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a "
+		"sleeping draught before a rough rest (M13)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-rest-warning:
+	 *
+	 * A warning before resting poisoned or diseased.
+	 */
+	properties[PROP_SURVIVAL_REST_WARNING] = g_param_spec_boolean("survival-rest-warning", NULL,
+		"Warn before resting while poisoned or diseased; resting again within the hour rests "
+		"anyway (M13; works without survival.enabled)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:survival-hud:
+	 *
+	 * The survival indicators on the HUD.
+	 */
+	properties[PROP_SURVIVAL_HUD] = g_param_spec_boolean("survival-hud", NULL,
+		"Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD "
+		"while survival is on (M13)", TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

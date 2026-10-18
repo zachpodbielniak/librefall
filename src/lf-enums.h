@@ -278,6 +278,9 @@ G_BEGIN_DECLS
  *   strength (transform; U13.6, the town watch's seam)
  * @LF_HOOK_RAID_ENDED: a raid was repelled or plundered its town
  *   (broadcast; U13.6)
+ * @LF_HOOK_SURVIVAL_THRESHOLD: a survival need (hunger, thirst, sleep,
+ *   wetness, the felt temperature) entered another stage (broadcast; M13
+ *   U13.7, docs/survival/survival.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -496,6 +499,9 @@ typedef enum {
 	LF_HOOK_BUSINESS_DEMAND,
 	LF_HOOK_BUSINESS_EVENT,
 	LF_HOOK_INVESTMENT_EVENT,
+
+	/* M13 (U13.7): survival */
+	LF_HOOK_SURVIVAL_THRESHOLD,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1797,6 +1803,8 @@ GType lf_camera_recoil_get_type(void) G_GNUC_CONST;
  * @LF_DAMAGE_SOURCE_SPELL: a spell effect (M5)
  * @LF_DAMAGE_SOURCE_POISON: poison or disease
  * @LF_DAMAGE_SOURCE_SCRIPT: a script or console command
+ * @LF_DAMAGE_SOURCE_EXPOSURE: hunger, thirst, cold or heat (survival;
+ *   M13 U13.7)
  *
  * Where damage comes from (field "source" of %LF_HOOK_DAMAGE).
  */
@@ -1808,7 +1816,8 @@ typedef enum {
 	LF_DAMAGE_SOURCE_ACTION,
 	LF_DAMAGE_SOURCE_SPELL,
 	LF_DAMAGE_SOURCE_POISON,
-	LF_DAMAGE_SOURCE_SCRIPT
+	LF_DAMAGE_SOURCE_SCRIPT,
+	LF_DAMAGE_SOURCE_EXPOSURE
 } LfDamageSource;
 
 GType lf_damage_source_get_type(void) G_GNUC_CONST;

@@ -121,7 +121,8 @@ On a Daedra Prince's summoning day, a summoner (Mages Guild, temples, witches co
 
 * Resting and growing
 
-- *Rest* (R): for a number of hours, until healed, or loiter (=enhancements.loiter-limit-hours=).  Enemies nearby refuse rest; an approaching enemy interrupts it.  Resting in town streets is vagrancy.
+- *Rest* (R): for a number of hours, until healed, or loiter (=enhancements.loiter-limit-hours=).  Enemies nearby refuse rest; an approaching enemy interrupts it.  Resting in town streets is vagrancy.  With =survival.rest-warning= a poisoned or diseased character is warned first; resting again rests anyway.
+- *Survival* (=survival.enabled=, M13): you get hungry, thirsty, tired and wet, and you feel the cold and the heat of the climate, the season, the hour and the weather; clothes and fires warm you.  Small bars at the bottom left show each need (F, D, R, W, T).  Eat and drink with keypad 5 from your survival pack (rations, water in waterskins; at a river, a well or a fountain you drink your fill), buy meals and provisions at taverns (each region has its own menu), light a campfire with keypad 7 (firewood and a tinderbox) and make camp in the wilderness with keypad 6 (a bedroll or a tent): a bed, a camp or a fire rests you better than the bare ground.  Left unmet, needs cost attributes, fatigue and at the extremes health ([[file:../survival/survival.org][survival/survival.org]]).
 - *Skills* improve with use; enough skill increases raise the level, with bonus points for attributes on the character sheet.
 
 * Light, sound and music

@@ -593,6 +593,10 @@
 #include "living/lf-day-plan.h"
 #include "living/lf-living.h"
 
+/* M13 (U13.7): survival */
+#include "survival/lf-survival.h"
+#include "ui/windows/survival/lf-ui-survival.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

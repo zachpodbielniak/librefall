@@ -58,3 +58,4 @@
 - [[file:delves/00_index.org][delves/]]: delves (M12): short runs through a dungeon's few blocks with tiers, affixes, rewards, a companion, keys, a weekly bountiful delve and a journey
 - [[file:professions/00_index.org][professions/]]: professions (M13): gathering, gather nodes, crafting stations with timing acts, masterworks, the materials bag, fishing
 - [[file:events/00_index.org][events/]]: world events (M13): Oblivion gates and their planes, offline world bosses
+- [[file:survival/00_index.org][survival/]]: survival (M13): hunger, thirst, sleep, wetness, the felt temperature, camping, campfires, the survival pack, regional tavern menus, the rest warning

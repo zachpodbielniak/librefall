@@ -1605,7 +1605,9 @@ lf_ui_windows_install(
 		/* M11 (U11.1) */
 		LF_UI_LOOT_BANNER_NAME,
 		/* M13 (U13.3) */
-		LF_UI_HUNT_BOARD_WINDOW_NAME, LF_UI_HUNT_TRACKER_NAME
+		LF_UI_HUNT_BOARD_WINDOW_NAME, LF_UI_HUNT_TRACKER_NAME,
+		/* M13 (U13.7) */
+		LF_UI_SURVIVAL_HUD_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1693,7 +1695,9 @@ lf_ui_windows_install(
 	    /* M13 (U13.2): the world quest board (built on first open) */
 	    !lf_ui_world_quests_install(ui, session, &local) ||
 	    /* M13 (U13.3): the hunt board, the hunt tracker, the hunt's words */
-	    !lf_ui_hunts_install(ui, session, &local)) {
+	    !lf_ui_hunts_install(ui, session, &local) ||
+	    /* M13 (U13.7): the survival indicators */
+	    !lf_ui_survival_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 

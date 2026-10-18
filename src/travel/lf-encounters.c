@@ -585,6 +585,7 @@ lf_encounters_update(
 	guint32 first;
 	gboolean resting;
 	gboolean alert;
+	guint ward;
 	g_autoptr(GError) error = NULL;
 
 	g_return_val_if_fail(LF_IS_ENCOUNTERS(self), 0);
@@ -619,12 +620,17 @@ lf_encounters_update(
 	resting = rest != NULL && lf_rest_is_resting(rest);
 	alert = context.space == LF_SPACE_DUNGEON && resting &&
 	        lf_progression_enemy_near(session, LF_REST_ENEMY_RANGE);
+	ward = resting && lf_survival_get_for_session(session) != NULL
+	       ? lf_survival_get_rest_ward(lf_survival_get_for_session(session)) : 0;
 
 	for (minute = first; minute <= now; minute++) {
 		LfEncounterContext at;
 		guint32 time_of_day;
 
 		if (!lf_encounters_roll_spawn(&context, minute, resting, alert, random))
+			continue;
+		/* M13 (U13.7): a camp turns away its ward of the rolls */
+		if (resting && ward > 0 && lf_random_range_inclusive(random, 0, 99) < (gint)ward)
 			continue;
 		/* the table of the replayed minute's day or night */
 		at = context;

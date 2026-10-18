@@ -333,3 +333,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =living.near-distance= | integer | =1= | 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
 | =living.bandit-chance= | integer | =10= | 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
 | =living.raid-interval= | integer | =14= | 1 .. 365 | Days between raids on the towns near you, on average |
+| =survival.enabled= | boolean | =false= |  | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
+| =survival.rate= | number | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
+| =survival.damage= | boolean | =true= |  | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |
+| =survival.auto-consume= | boolean | =true= |  | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
+| =survival.rest-warning= | boolean | =false= |  | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
+| =survival.hud= | boolean | =true= |  | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |

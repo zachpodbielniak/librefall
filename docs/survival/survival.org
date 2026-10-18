@@ -1,0 +1,178 @@
+#+title: Survival
+#+description: LfSurvival: the felt temperature from climate, season, hour, weather, space, altitude, clothes, wetness and fires; hunger, thirst, sleep debt and wetness with stages, penalties and hurts; the survival pack, eating and drinking, water sources; campfires and braziers; camping and the rest kinds; the rest warning; the HUD indicators, keys, hook, save section and lf.survival
+#+authors: Zach Podbielniak
+#+categories: librefall survival m13
+#+created: 2026-10-17T21:00:00-04:00
+#+updated: 2026-10-17T21:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfSurvival= (=src/survival/lf-survival.h=) is the survival state of a session: four needs (hunger, thirst, sleep debt, wetness), a felt temperature, a pack of provisions and the campfires that burn.  It is re-derived from the documented behaviour of Ralzar's Climates & Calories for Daggerfall Unity (temperature effects from climates, seasons, weather and clothes; food, water and starvation; camping; regional tavern menus).  Nothing of the mod is used: no code, no text, no art; every number is in =data/tables/survival.yaml= and =data/tables/tavern-menus.yaml= ([[file:taverns.org][taverns.org]]) and every message is ours.
+
+Survival is off in a plain run: =survival.enabled= (=false=) is the switch, and with it off nothing moves, no penalty applies and the classic tavern menu stays.  The options are in [[file:../manual/options.org][manual/options.org]] (=survival.*=).
+
+| Part | Where |
+|------+-------|
+| the state, the rules, the session's view | =src/survival/lf-survival.{h,c}= |
+| the tables, parsed and checked | =src/survival/lf-survival-table.c=, =lf-survival-private.h= |
+| the HUD indicators (piece =survival=) | =src/ui/windows/survival/lf-ui-survival.{h,c}= |
+| the campfires drawn, the keys | =src/game/lf-game-survival.c= |
+| the tavern window's menu | =src/ui/windows/tavern/lf-ui-tavern-window.c= |
+| the rest warning, the camp's ward | =src/entity/lf-rest.c= (=lf_survival_check_rest()=), =src/travel/lf-encounters.c= (=lf_survival_get_rest_ward()=) |
+| =lf.survival.*= | =src/scripting/lf-script-api-survival.c= |
+
+* The clock
+
+A session's survival settles the game minutes the clock moved on every pre-update (=LF_HOOK_PRE_UPDATE=): awake, or asleep while =LfRest= runs (not while loitering), as the running rest's kind sleeps.  The rest's own hooks settle the awake minutes before it starts (=rest-start=) and the last slept hour (=rest-end=).  An awake jump of more than six hours is fast travel (or a prison term): it counts as nights at inns on the road (a bed's pay, hunger and thirst at the sleeper's share, the pack eaten from, no hurts: a journey never kills), at most two days.  A load sets the mark again (it charges nothing).
+
+Each minute (=lf_survival_advance()=, which tests and scripts call with their own =LfSurvivalEnv=):
+
+1. the felt temperature is computed for where the player is;
+2. hunger grows a minute a minute (half asleep), thirst by =thirst-per-hour= (6) an hour, more in heat (+30 % for every ten degrees past warm), half asleep; both at =survival.rate=;
+3. awake past =awake-free-hours= (8) the sleep debt grows by =sleep-debt-per-hour= (0.5); asleep the rest pays it back and the awake count restarts;
+4. water and weather wet; otherwise the wet dries;
+5. a hot meal's warmth fades after three hours;
+6. with =survival.auto-consume= the pack answers hunger at hungry and thirst at thirsty;
+7. past cold or hot (+-30) the exposure costs fatigue; at an extreme (starving, dehydrated, freezing, scorching) a hurt every =hurt-minutes= (30), with =survival.damage= (damage source =exposure=).
+
+* The felt temperature
+
+Degrees of a felt scale: 0 is comfortable; the bands are at +-10 (warm, chilly), +-30 (hot, cold) and +-50 (scorching, freezing).
+
+** The natural temperature
+
+=lf_survival_get_natural_temperature()=:
+
+- outside: =climate-base= of the pixel's climate (CLIMATE.PAK 223 .. 232; unknown values read as the woodlands) + =month= + =hour= x the climate's =hour-scale= (deserts swing hard) + =weather=; colder with altitude (one degree per =altitude-per-degree= metres above =altitude-start=);
+- under a roof: the street's reading x =interior-scale= + =interior-offset= (softened toward comfort);
+- underground: (the climate's base + the month) x =dungeon-scale= + =dungeon-offset= (a dungeon's own chill, the same at every hour and in every weather).
+
+| Climate | Base | A midsummer noon outside | A midwinter midnight outside |
+|---------+------+--------------------------+------------------------------|
+| desert (224) | 26 | scorching | chilly |
+| hot desert (225) | 34 | scorching | comfortable |
+| mountains (226) | -30 | chilly | freezing |
+| rainforest (227) | 18 | hot | comfortable |
+| woodlands (231) | -6 | warm | cold |
+
+** What the body adds
+
+=lf_survival_compute_temperature()=:
+
+- resistances take the world's reading toward comfort: frost resistance in the cold, fire resistance in heat (per cent, never the body's own warmth);
+- the clothes worn (=lf_survival_get_worn_warmth()=: the table's =warmth= per equipment slot: a cloak 8, a shirt or robe 5, trousers 3, shoes 3, a helm 3, gloves 2, armour 1 or 2 a piece) count half when the world is above =breathe-above= (10), and lose a point for every =wet-per-warmth= (15) of wetness;
+- a fire within reach adds =fire-warmth= (18);
+- a hot meal's warmth (a broth, mulled wine) for three hours;
+- the wetness itself chills: a degree per =wet-per-degree= (20).
+
+* The needs
+
+| Need | Value | Stages (from) | Penalties (live attributes) |
+|------+-------+---------------+------------------------------|
+| hunger | minutes since fed | peckish 240, hungry 720, starving 1440 | hungry -2 Strength, Endurance; starving -5 Strength, Endurance, -3 Willpower, Agility, Speed, hurts |
+| thirst | 0 .. 150 | thirsty 50, parched 80, dehydrated 100 | parched -2 Intelligence, -3 Agility, Speed; dehydrated -5 Intelligence, -6 Agility, Speed, -4 Endurance, hurts |
+| sleep | hours of debt | tired 4, drowsy 8, exhausted 12 | tired -1 Intelligence, Willpower; drowsy -4 of both, -2 Agility; exhausted -8 of both, -5 Agility, Speed |
+| wetness | 0 .. 300 | damp 5, wet 30, soaked 100, drenched 200 | soaked -1 Speed; drenched -3 Speed, -2 Agility (and the chill) |
+| temperature | degrees | chilly / warm 10, cold / hot 30, freezing / scorching 50 | cold -3 Agility, Speed; freezing -8 Agility, Speed, -4 Strength, hurts; hot -3 Endurance, -2 Willpower; scorching -8 Endurance, -5 Willpower, -4 Strength, hurts |
+
+The penalties are merged into the player's live attributes on every magic round (=lf_effect_manager_merge_direct_stat_mods()=, cleared at each round), so they never touch the permanent attributes and vanish the moment survival is off.  A hurt is 1 point for starving, 1 for dehydration and 2 for freezing or scorching heat, every 30 minutes at the extreme.
+
+A stage change emits =LfSurvival::threshold= and =survival-threshold= ([[file:../hooks/reference.org][hooks/reference.org]]) and posts a message when the need gets worse ("You are hungry.", "You are soaked through.", "It is chilly.", "You feel comfortable." on the way back from cold or hot).
+
+** Wetness
+
+| Source | Per minute |
+|--------+------------|
+| rain outside | 2 |
+| a storm | 3 |
+| snow | 0.5 |
+| wading | 1 |
+| swimming | at once to 150 (soaked), then wading's 1 |
+| under water | at once to 300 (drenched) |
+
+Under a roof or a tent no weather wets.  Dry minutes take 0.5, plus 1 under a roof, 3 by a fire, 1 when warm.
+
+* The pack
+
+The survival pack holds the provisions of =survival.yaml= (=provisions=) by count; it is saved with the survival state (not as items in the inventory; the pack's weight is =lf_survival_get_pack_weight()=).
+
+| Provision | Kind | Does |
+|-----------+------+------|
+| =rations= Travel Rations | food | 300 minutes of hunger |
+| =hard-bread= Hard Bread | food | 180 |
+| =dried-fruit= Dried Fruit | food | 90 and a little thirst |
+| =salt-meat= Salted Meat | food | 360, but makes thirsty |
+| =water= Water | water | a draught: 30 thirst; held only in waterskins |
+| =waterskin= Waterskin | skin | holds 8 draughts |
+| =bedroll= Bedroll | camp | a camp at 85 % of a bed, 25 % ward |
+| =tent= Canvas Tent | camp | a camp at a bed's pay, 50 % ward, keeps the rain off |
+| =firewood= Firewood Bundle | fuel | one campfire |
+| =tinder= Tinderbox | tinder | lights campfires (kept) |
+| =sleeping-draught= Sleeping Draught | rest | a rough or fireside rest pays as a bed (taken by itself) |
+
+A new character carries =starting-pack= when survival is on at the new game (three rations, a full waterskin, a bedroll, a bundle of firewood and a tinderbox); =lf.survival.starting_pack()= gives it later.
+
+** Eating and drinking
+
+- =lf_survival_eat(provision)=: one portion; food is refused while hunger is under half its worth ("You are not hungry."), water at no thirst.
+- =lf_survival_drink()=: at a water source the player drinks their fill and the waterskins fill; elsewhere a draught from them.
+- Water sources (=lf_survival_find_water()=): standing in water (wading or swimming: rivers, lakes, the sea, dungeon water) or within =water-radius= (3 m) of a fountain or well flat (=water-flats=).
+- =lf_survival_use()= (the =survival-use= key): at a source it drinks, otherwise it answers the worse of hunger and thirst from the pack.
+- The taverns' dishes: [[file:taverns.org][taverns.org]].
+- The professions' meals (U13.1's bag foods: wild berries, trout, grilled fish, hunter's stew): =bag-foods= of =survival.yaml= gives their worth; =lf_survival_eat_bag_food(material)= applies it.  Once the professions and survival are joined, =lf_professions_eat()= calls it (the bag stays the professions').
+
+* Fires
+
+A campfire burns in the space it was lit in for =fire-hours= (8); at most eight burn (lighting another lets the oldest go out).  The world's own fires count too: the braziers, fire bowls and campfire flats of the active space (=fire-flats=: TEXTURE.210 records 0, 1 and 20; wall torches and candles do not).  Within =fire-radius= (4 m) of either, =lf_survival_get_heat_at()= gives =fire-warmth=: the felt temperature rises, wetness dries three times faster and a rest there is a fireside rest.
+
+The =campfire= key (=lf_survival_place_campfire()=) takes a firewood bundle, needs a tinderbox, and lights a fire a pace ahead of the player, outside or in a dungeon (not in a building, not in water).  The game draws burning campfires as billboards of =campfire-flat= (TEXTURE.210 record 1, its frames flickering); they move with the floating origin and are saved.
+
+* Rest and camping
+
+Every rest (=LfRest=, not loitering) sleeps as one of =LfSurvivalRestKind=:
+
+| Kind | When | Sleep debt paid an hour |
+|------+------+-------------------------|
+| =bed= | under a roof (a rented room, a house, a guild hall: =LfRest= allows no other) | 1.5 |
+| =camp= | pitched by the =camp= key | the gear's share of a bed: bedroll 1.275, tent 1.5 |
+| =fire= | within reach of a fire | 1.0 |
+| =rough= | anywhere else | 0.6, never below 2 hours of debt |
+
+With =survival.auto-consume= a rough or fireside rest takes a sleeping draught from the pack: the rest then pays as a bed.
+
+The =camp= key (=lf_survival_camp(hours)=, eight hours from the key) pitches camp in the wilderness (outside, not in a town's area, not in water) with the best camp gear of the pack, then rests through =LfRest= (so enemies near, a vampire's thirst or a vetoing handler still refuse; the rest window shows the count).  A camp's gear stays in the pack.  While camping a tent keeps the rain and snow off, and the camp turns away its ward of the random encounter rolls (=lf_survival_get_rest_ward()=: the gear's, +25 beside a fire, at most 90; =LfEncounters= asks it while the player rests, [[file:../travel/encounters.org][travel/encounters.org]]).
+
+** The warning before resting poisoned or diseased
+
+With =survival.rest-warning= (=false= by default; it works with survival off too) =lf_rest_start()= asks =lf_survival_check_rest()= after its vagrancy rule: a player with a poison or a disease is warned once ("You are poisoned; rest will not cure it. Rest again to rest anyway."), and a second try within the game hour rests, the way the illegal-rest warning works ([[file:../entity/progression.org][entity/progression.org]]).
+
+* The HUD indicators
+
+=LfUiSurvival= (=src/ui/windows/survival/lf-ui-survival.h=): the frame =HudSurvival=, the HUD layout's piece =survival= (placed, bottom left above the vitals; moved, hidden or reset in the layout editor, [[file:../ui/hud-layout.org][ui/hud-layout.org]]).  Five small classic-style columns on a dark plate: a letter over a thin bar each, F (hunger), D (thirst), R (sleep), W (wetness), T (temperature).  A bar fills toward its need's last stage and takes the stage's colour (green, yellow, orange, red; the temperature blue toward cold, red toward heat).  Shown while =survival.enabled= and =survival.hud= are on; refreshed on every drawn frame.  =lf_ui_survival_get_hud()= gives the last refresh as text (=F2 D0 R1 W0 T-1=).
+
+* Keys
+
+| Action | Key | Does |
+|--------+-----+------|
+| =survival-use= | keypad 5 (=KP5=) | eat or drink (=lf_survival_use()=) |
+| =camp= | keypad 6 (=KP6=) | make camp for eight hours |
+| =campfire= | keypad 7 (=KP7=) | light a campfire |
+
+The keys do nothing while survival is off or a window is open.  Refusals show on the HUD.
+
+* The hook
+
+=survival-threshold= (broadcast): a need entered another stage.  Fields: =need= (=hunger=, =thirst=, =sleep=, =wetness=, =temperature=), =stage= and =previous= (the stage nicks: =sated=, =peckish=, =hungry=, =starving=; =quenched= .. =dehydrated=; =rested= .. =exhausted=; =dry= .. =drenched=; =freezing= .. =scorching=), =level= (the stage number; the temperature -3 .. 3), =value= (the need's value), =worse= (bool).
+
+* The save section
+
+=survival= at version 1 (=LF_SAVE_VERSION_SURVIVAL=, [[file:../save/conversion.org][save/conversion.org]]): an =a{sv}= of =hunger=, =thirst=, =sleep=, =wetness=, =felt=, =awake=, =meal-warmth=, =meal-minutes= (doubles), =pack= (=a{si}=: provision, count) and =fires= (=a(sdddt)=: the space key, the feet, the world second it burns out).  The state is checked whole before it applies; a broken section costs the survival state (fed, rested, an empty pack), never the character.  A save without the section (older than M13) loads fed, watered, rested and dry with an empty pack.
+
+* Scripts
+
+=lf.survival.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled([on])=, =get(need)=, =set(need, value)=, =stage(need)=, =level(need)=, =status()=, =temperature()=, =natural()=, =warmth()=, =advance(minutes[, rest])=, =penalty(attribute)=, =count(id)=, =add(id[, n])=, =provisions()=, =starting_pack()=, =eat(id)=, =eat_bag_food(material)=, =drink()=, =use()=, =water()=, =camp([hours])=, =rest_kind()=, =campfire()=, =add_fire(x, y, z[, hours])=, =fires()=, =fire(i)=, =heat(x, y, z)=, =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)=.
+
+* Tests
+
+=tests/test-survival.c=: the tables and 13 refused edits; the temperature by climate, season, hour, weather, space and altitude, clothes from equipped items, wetness's chill, resistances, fires; the rates of hunger, thirst (by climate and season) and sleep, awake and asleep by rest kind; wetness from rain, storms, swimming, under water and wading and its drying; the fire radius, burning down, the cap; eating and drinking, skins, the survival key, bag foods, hot meals, the starting pack; penalties, the signal, hurts, the cold's fatigue, auto-consume; the menus by region and climate and buying; the state round trip and refusals; the session (off by default, the clock, travel, the hook, the magic round's penalties, the rest warning, rough and fireside rests, the campfire, camping with its ward and shelter, the save section and a save without it, =lf.survival= from Lua) and a town (no camping, the region's menu, the starting pack).  =tests/window/m13-survival.lua=: the indicators and a campfire on screen.

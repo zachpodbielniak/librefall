@@ -90,6 +90,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_BUSINESSES     (1)   /* estate/lf-business.c (U13.5) */
 #define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */
 #define LF_SAVE_VERSION_LIVING         (1)   /* living/lf-living.c (U13.6) */
+#define LF_SAVE_VERSION_SURVIVAL       (1)   /* survival/lf-survival.c (U13.7) */
 
 /*
  * lf_save_migrations_builtin_version:
