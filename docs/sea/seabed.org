@@ -1,0 +1,43 @@
+#+title: Deep water and the coast
+#+description: LfSeabed: the seabed under Daggerfall's flat sea, the sea regions (the deep-water API), the coast of a map pixel and its shoreline, the lowered terrain and the sea's surface
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* The seabed
+
+Daggerfall's terrain sampler (Daggerfall Unity's DefaultTerrainSampler, [[file:../world/terrain.org][world/terrain.org]]) clamps every height up to the ocean elevation (3.4 x 8 units), so the sea is a flat water tile on flat ground and swimming outside only sinks the body into it.  The relief that clamp hides is WOODS.WLD's own: the bicubic small heights, the large relief and the noise go on below the sea level.  =LfSeabed= (=src/sea/lf-seabed.h=) takes it as the sea's floor:
+
+- =lf_terrain_generate_raw_heights()= is =lf_terrain_generate_heights()= before the clamp and the normalization (one code path: the clamped heights are unchanged).
+- The depth law (=lf_seabed_depth_from_raw()=): (ocean elevation - raw height) x =LF_SEABED_DEPTH_GAIN= (1.6) x the terrain scale, never under 0 and never more than 95 % of the sea level (34 m above the map's zero at the default scale 1.25), so the floor never leaves the map.
+- =lf_seabed_get_depth()= (world coordinates) and =lf_seabed_get_depth_at_pixel()= (a pixel's u east, v north) interpolate the 129 x 129 raw grid bilinearly; raw grids are cached per pixel (twelve, behind a lock, so terrain workers may share the seabed).  The same WOODS.WLD always gives the same depths.
+- =lf_seabed_get_ground_height()=: the seabed under the sea, the unflattened land elsewhere (absolute metres).
+- =lf_seabed_get_sea_level()=: the sea's surface, ocean elevation x terrain scale; engine Y is that less the streaming origin's height (=lf_sea_get_sea_level()=).
+
+* The sea regions: the deep-water API
+
+=LfSeaRegion= by depth (=lf_seabed_region_for_depth()=): =land= (no water), =shore= (under 1 m), =shallows= (under 6 m), =deep= (under 20 m), =abyss=.  =lf_seabed_get_region()= / =lf_seabed_is_deep_water()= at a point, =lf_sea_get_player_region()= at the player, =lf.sea.region()= / =lf.sea.deep()= in scripts.  M13's deep-sea fishing asks these: deep and abyss water is its fishing ground.
+
+* The coast
+
+- =lf_seabed_is_sea_pixel()=: MAPS's ocean climate (223) when the seabed has MAPS.BSA, else most of the pixel's heights under the sea level; past the map's edge is the sea.
+- =lf_seabed_classify_pixel()= (=LfCoastKind=): a pixel and its eight neighbours, sea or land: =inland=, =shore= (a land pixel beside the sea, or with its own heights dipping under the sea level: an inlet), =coastal-sea=, =open-sea=.  A coastal town's pixel is a shore.
+- =lf_seabed_find_shore()=: the shoreline inside a pixel: every land cell (on a grid of =step= cells) with water on a side, the yaw from it to the water, the steepest rise to a neighbour in metres per metre, and whether it is a *beach*: the ground stays within Daggerfall's beach band (under =LF_TERRAIN_BEACH_ELEVATION=, the band its terrain textures as dirt) for three cells (19 m) inland.  Banks and cliffs are not beaches.
+
+* The lowered terrain (=sea.deep-water=)
+
+With =sea.enabled= and =sea.deep-water= (on by default, inert while sailing is off) the sea gives the seabed to the overworld's terrain sampler (=lf_terrain_sampler_set_seabed()=, safe while worker threads sample): every height cell the ocean clamp raised, outside a location's flattened rectangle, goes down to its floor (=lf_seabed_lower_terrain()=), after the tiles are classified, so the tilemap's water stays where Daggerfall had it; tiles whose four corners lie deeper than 1.5 m show stone (ground record 3) instead of the water tile.  Terrain already loaded keeps its flat sea until it streams in again.  Turning the option off takes the seabed off the sampler.
+
+* The sea's surface
+
+With deep water the sea lays its surface into the player's water (=LfMovement='s =LfWater=, [[file:../physics/water.org][physics/water.org]]): one region at the sea level, 2400 m each way around the player (laid again when the player nears its edge or the floating origin moves), with the classic level =LF_SEA_SURFACE_LEVEL= that marks it as the sea.  The player then swims and dives as in a dungeon's water, down to the seabed; the underwater tint and the water renderer's translucent surface (the animated water tile) come with it.  Outside there is no other water, so the sea's region is the whole of it; inside it is gone with the space.
+
+M14's water shader (U14.x, not on master when U15.1 landed) draws the water through =LfWaterRenderer=; it tells the sea from a dungeon's water by =LF_SEA_SURFACE_LEVEL= and replaces the water tile there.  Nothing in U15.1 depends on it.
+
+* What is left
+
+- The seabed has no objects (rocks, weed, wrecks): U15.3's ocean holes and detailed ships add what lies on it.
+- Fish are M13's: the region API is the seam.
+- Towns' flattened ground is kept as Daggerfall flattens it: a town whose rectangle reaches into the sea keeps a flat shelf at the sea level there.

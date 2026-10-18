@@ -695,6 +695,11 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =gear/lf-gear-table.h= | [[file:../items/tiers.org][items/tiers.org]] |
 | =gear/lf-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
 | =ui/windows/gear/lf-ui-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
+| =sea/lf-ship.h= | [[file:../sea/ships.org][sea/ships.org]] |
+| =sea/lf-seabed.h= | [[file:../sea/seabed.org][sea/seabed.org]] |
+| =sea/lf-harbour.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
+| =sea/lf-sea.h= | [[file:../sea/ships.org][sea/ships.org]] |
+| =ui/windows/sea/lf-ui-sea.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
 
 * =src/l10n/=
 

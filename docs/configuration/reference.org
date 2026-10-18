@@ -225,3 +225,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =sea.enabled= | boolean | =false= |  | Sail your own ships in real time, from a rowboat to a carrack: buy them at the coastal towns' shipyards, hire hands at their crew halls, take the helm at the quay (the movement keys row and steer, Run with Forward / Back sets the sails, Jump drops the anchor) and dock at the berths; Daggerfall's ship travel stays as it is (M15) |
+| =sea.deep-water= | boolean | =true= |  | The sea is deep: its ground is lowered to a seabed (Daggerfall's hidden relief) and you swim and dive down to it (terrain loaded from then on; inert while sea.enabled is off) (M15) |
+| =sea.harbours= | boolean | =true= |  | A quay with berths, a shipyard, a crew hall and a lighthouse at every coastal town (inert while sea.enabled is off) (M15) |
+| =sea.lighthouses= | boolean | =true= |  | The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea (inert while sea.enabled is off) (M15) |

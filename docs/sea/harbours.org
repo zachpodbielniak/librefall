@@ -1,0 +1,55 @@
+#+title: Harbours
+#+description: LfHarbour and the harbour window: quays and berths at the coastal towns, the shipyards and crew halls and their trades, the lighthouses at night
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* The layout
+
+=lf_harbour_lay_out()= (=src/sea/lf-harbour.h=) lays out the harbour of the town at a map pixel, deterministically from the data:
+
+- The town is read through the world-data layer ([[file:../mods/world-data.org][mods/world-data.org]]): a location a mod replaces (=lf_world_data_lookup_location()=) is the one laid out, so moving or replacing a town moves its harbour.
+- Only towns (city, hamlet, village) on the coast get one: the pixel is a shore or coastal sea (=lf_seabed_classify_pixel()=), or Daggerfall marks the town a port (=lf_location_is_port_town()=).  Otherwise =LF_ERROR_NOT_ALLOWED=; no town at the pixel is =LF_ERROR_NOT_FOUND=.
+- *The quay*: from the town's middle (its blocks' rectangle, as the terrain sampler places it), 32 bearings are walked out in 3 m steps, first to the water (at most 900 m), then on to the table's berth depth (5.2 m) within its quay reach (160 m) of the shore; land met again starts the walk over (an inlet).  The bearing with the shortest quay (then the nearest shore) carries it: its foot a step back on the dry shore, its head past the deep point.
+- *The berths*: the table's count for the town's size (city 4, hamlet 3, village 2), in pairs either side of the head, outward from it; while a berth lies shallower than the berth depth less 0.5 m the head goes on out (up to 90 m more), else the harbour is refused.  Ships lie along the quay.
+- *The shipyard and the crew hall*: their posts 14 m either side of the quay's foot and 6 m back from the water, moved inland until dry.
+- *The lighthouse*: the first dry point beside water (water within 12 m seaward) 40 to 200 m along the shore either side of the quay's foot; failing that, beside the foot.
+
+=LfHarbour= keeps the town's name and indices, the quay's foot and head, its heading, the berths (position and the yaw a ship lies at), the posts, the lighthouse and the shallowest berth's depth.  =lf_harbour_get_place()= / =lf_harbour_find_place()= give and find the places (=LfHarbourPlace=: =quay=, =berth=, =shipyard=, =crew-hall=, =lighthouse=).  The sea lays out the harbours of the player's pixel and its neighbours when first asked and keeps them (=lf_sea_get_harbour()=, with =sea.harbours=); their id is ="map x,map y"=.
+
+* The posts
+
+Activating near a post (5 m) with =sea.enabled=:
+
+| Place | What it does |
+|-------+--------------|
+| The quay's foot | boards your ship berthed at this harbour (the first berth's), or says none lies here |
+| A berth (swimming) | boards the ship tied up there |
+| The shipyard | opens the harbour window on its trade (=LfSea::service-activated=) |
+| The crew hall | opens the harbour window on its trade |
+| The lighthouse | the keeper's word: the lamp burns (at night) or is lit at dusk |
+
+* The trades
+
+=lf_sea_get_offers()= / =lf_sea_take_offer()= (=LfSeaOffer=, =LfSeaOfferAction=), for the harbour the player is at (any of its places within 90 m) or one named:
+
+- *Shipyard*: buy each of the five types (a free berth needed; she is named after the type and the town and tied up at the first free berth); for each of your ships berthed here: mend her hull (price / hull / 4 gold a point), each upgrade's next level (a stouter hull's new planks come whole), sell her (half her price times her hull's condition; paid as coins while you can carry them, else as a letter of credit).
+- *Crew hall*: for each of your ships berthed here: hire one hand (25 gold), hire up to five (to her maximum), pay one off.  Her hands make her faster and handier ([[file:ships.org][ships.org]], "The laws").
+
+Refusals: not enough gold, every berth taken, no room for more hands, no hands to pay off (=LF_ERROR_NOT_ALLOWED=); a stale or unknown offer (=LF_ERROR_NOT_FOUND=).  Every trade posts its sentence to the HUD and raises =inventory-changed= (reason =sea=) when gold changed hands.
+
+* The harbour window
+
+=src/ui/windows/sea/lf-ui-sea.h= (window kind =harbour=, root ="HarbourWindow"=): a plain dark-blue panel of our own with the trade's title and the town's name, the player's gold, the offers (nine rows, scrolled; offers that cannot be taken now are dimmed), a note line, Take and Exit.  It opens when a post is activated, from =lf.sea.open(service)=, or =lf_ui_harbour_window_open()=; =lf_ui_harbour_window_take()= takes a row as a click and Take.  With =sea.enabled= off it does not open.
+
+* Lighthouses
+
+With =sea.lighthouses= (on by default, inert while sailing is off) every harbour has a lighthouse: a striped tower 16 m tall with a gallery and a lamp room.  From the city lights' hour to dawn (=lf_sea_lighthouses_lit()=) its lamp burns and a tall column of warm light (libregnum's =LrgBeacon=, 140 m high, fading with distance but never culled) stands over it, seen far out at sea; the lamp is not shaded by the night.  For navigation =lf_sea_get_nearest_lighthouse()= (=lf.sea.lighthouse()=) gives the bearing and distance of the nearest light of the harbours around a point.
+
+* What is left
+
+- The quay is drawn but has no collision: you board and land at its foot (or swim to a berth); walking out on the planks waits for walkable decks (U15.3's detailed ships and cabins).
+- The posts' huts are procedural placeholders, not enterable buildings; the shipyard and crew hall have no people (U15.2's living crews).
+- Hands are paid once when they sign on; wages, morale and names are U15.2's.

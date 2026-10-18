@@ -74,6 +74,8 @@ struct _LfTerrainSampler {
 	 * take a reference under the lock (lf_terrain_sampler_set_roads()) */
 	GMutex        roads_lock;
 	LfRoadNetwork *roads;
+	/* M15 (U15.1): the seabed lowered under the sea (under roads_lock) */
+	LfSeabed     *seabed;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -139,12 +141,15 @@ lf_terrain_cubic_interpolate(
  * 3 x 3 relief samples of pixels x - 1 .. x + 1 going north from y, so
  * the same span of it is the middle three pixels' relief.
  */
-gfloat *
-lf_terrain_generate_heights(
+/* the heights before the ocean clamp and the normalization (@clamp
+ * FALSE: M15's seabed reads them) or after (TRUE) */
+static gfloat *
+generate_heights(
 	LfWoodsFile *woods,
 	gint         map_pixel_x,
 	gint         map_pixel_y,
-	gsize       *n_heights
+	gsize       *n_heights,
+	gboolean     clamp
 ){
 	g_autofree guint8 *shm = NULL;
 	g_autofree guint8 *lhm = NULL;
@@ -154,8 +159,6 @@ lf_terrain_generate_heights(
 	guint ld;
 	gint x;
 	gint y;
-
-	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), NULL);
 
 	/* divisor giving a continuous 0..3 relief coordinate */
 	div = (gfloat)(HDIM - 1) / 3.0f;
@@ -227,6 +230,10 @@ lf_terrain_generate_heights(
 			high_freq = lf_terrain_get_noise(noise_x, noise_y, 0.9f, 0.5f, 0.5f, 1);
 			scaled += (low_freq * high_freq) * LF_TERRAIN_EXTRA_NOISE_SCALE;
 
+			if (!clamp) {
+				heights[y * HDIM + x] = scaled;
+				continue;
+			}
 			if (scaled < LF_TERRAIN_OCEAN_ELEVATION)
 				scaled = LF_TERRAIN_OCEAN_ELEVATION;
 			heights[y * HDIM + x] = CLAMP(scaled / LF_TERRAIN_MAX_HEIGHT, 0.0f, 1.0f);
@@ -236,6 +243,28 @@ lf_terrain_generate_heights(
 	if (n_heights != NULL)
 		*n_heights = N_HEIGHTS;
 	return heights;
+}
+
+gfloat *
+lf_terrain_generate_heights(
+	LfWoodsFile *woods,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gsize       *n_heights
+){
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), NULL);
+	return generate_heights(woods, map_pixel_x, map_pixel_y, n_heights, TRUE);
+}
+
+gfloat *
+lf_terrain_generate_raw_heights(
+	LfWoodsFile *woods,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gsize       *n_heights
+){
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), NULL);
+	return generate_heights(woods, map_pixel_x, map_pixel_y, n_heights, FALSE);
 }
 
 void
@@ -894,6 +923,7 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->maps);
 	g_clear_object(&self->blocks);
 	g_clear_object(&self->roads);
+	g_clear_object(&self->seabed);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
 }
@@ -927,6 +957,37 @@ lf_terrain_sampler_set_roads(
 	g_mutex_unlock(&self->roads_lock);
 	if (old != NULL)
 		g_object_unref(old);
+}
+
+void
+lf_terrain_sampler_set_seabed(
+	LfTerrainSampler *self,
+	LfSeabed         *seabed
+){
+	LfSeabed *old;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+	g_return_if_fail(seabed == NULL || LF_IS_SEABED(seabed));
+
+	g_mutex_lock(&self->roads_lock);
+	old = self->seabed;
+	self->seabed = seabed != NULL ? (LfSeabed *)g_object_ref(seabed) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (old != NULL)
+		g_object_unref(old);
+}
+
+LfSeabed *
+lf_terrain_sampler_get_seabed(LfTerrainSampler *self)
+{
+	LfSeabed *seabed;
+
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), NULL);
+
+	g_mutex_lock(&self->roads_lock);
+	seabed = self->seabed != NULL ? (LfSeabed *)g_object_ref(self->seabed) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	return seabed;
 }
 
 LfRoadNetwork *
@@ -1114,6 +1175,8 @@ lf_terrain_sampler_sample(
 	g_autoptr(GError) find_error = NULL;
 	g_autofree guint8 *tile_data = NULL;
 	g_autoptr(LfRoadNetwork) roads = NULL;
+	g_autoptr(LfSeabed) seabed = NULL;
+	g_autofree gfloat *raw = NULL;
 	gsize n_tile_data;
 	guint region;
 	guint location;
@@ -1152,6 +1215,10 @@ lf_terrain_sampler_sample(
 
 	/* DefaultTerrainSampler */
 	sample->heights = lf_terrain_generate_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
+	/* M15 (U15.1): with a seabed the sea's floor keeps its depth */
+	seabed = lf_terrain_sampler_get_seabed(self);
+	if (seabed != NULL)
+		raw = lf_terrain_generate_raw_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
 	sample->tilemap = g_new0(guint8, N_TILES);
 
 	/* location: average, ground tiles, flatten */
@@ -1180,6 +1247,18 @@ lf_terrain_sampler_sample(
 	for (i = 0; i < N_TILES; i++) {
 		if (sample->tilemap[i] == 0xff)
 			sample->tilemap[i] = 0;
+	}
+	/* M15 (U15.1): the clamped sea lowered to the seabed (the town's
+	 * flattened rectangle kept), after the tiles are classified */
+	if (seabed != NULL && raw != NULL) {
+		gfloat keep[4];
+
+		keep[0] = sample->rect.x_min;
+		keep[1] = sample->rect.x_max;
+		keep[2] = sample->rect.y_min;
+		keep[3] = sample->rect.y_max;
+		lf_seabed_lower_terrain(seabed, raw, sample->heights, sample->tilemap,
+		                        sample->has_rect ? keep : NULL);
 	}
 
 	return (LfTerrainSample *)g_steal_pointer(&sample);

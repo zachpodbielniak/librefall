@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "sea", NULL
 };
 
 enum {
@@ -292,6 +292,12 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+
+	/* sea: (M15, U15.1) */
+	PROP_SEA_ENABLED,
+	PROP_SEA_DEEP_WATER,
+	PROP_SEA_HARBOURS,
+	PROP_SEA_LIGHTHOUSES,
 
 	N_PROPS
 };
@@ -2977,6 +2983,48 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-enabled:
+	 *
+	 * Real-time sailing (M15, U15.1).
+	 */
+	properties[PROP_SEA_ENABLED] = g_param_spec_boolean("sea-enabled", NULL,
+		"Sail your own ships in real time, from a rowboat to a carrack: buy them at the coastal "
+		"towns' shipyards, hire hands at their crew halls, take the helm at the quay (the movement "
+		"keys row and steer, Run with Forward / Back sets the sails, Jump drops the anchor) and dock "
+		"at the berths; Daggerfall's ship travel stays as it is (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-deep-water:
+	 *
+	 * The sea has a floor.
+	 */
+	properties[PROP_SEA_DEEP_WATER] = g_param_spec_boolean("sea-deep-water", NULL,
+		"The sea is deep: its ground is lowered to a seabed (Daggerfall's hidden relief) and you "
+		"swim and dive down to it (terrain loaded from then on; inert while sea.enabled is off) (M15)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-harbours:
+	 *
+	 * Harbours at the coastal towns.
+	 */
+	properties[PROP_SEA_HARBOURS] = g_param_spec_boolean("sea-harbours", NULL,
+		"A quay with berths, a shipyard, a crew hall and a lighthouse at every coastal town "
+		"(inert while sea.enabled is off) (M15)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-lighthouses:
+	 *
+	 * The harbours' lighthouses burn at night.
+	 */
+	properties[PROP_SEA_LIGHTHOUSES] = g_param_spec_boolean("sea-lighthouses", NULL,
+		"The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea "
+		"(inert while sea.enabled is off) (M15)",
+		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

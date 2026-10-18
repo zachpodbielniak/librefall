@@ -154,6 +154,17 @@ With =loot.tiers= (or the built-in mod *Gear tiers*) the weapons, armour, jewell
 - *The loot codex* (Apostrophe): the tiers you have found, the legendaries found and still unknown, your materials and essence.
 - Different foes carry different things: undead, orcs, daedra and people each have their own drops and a signature legendary; beasts carry no gear.
 
+* Ships and the sea (M15)
+
+With =sea.enabled= you sail your own ships ([[file:../sea/00_index.org][sea/]]); Daggerfall's ship travel on the travel map is unchanged.
+
+- *Harbours*: every coastal town has a quay running out to deep water with berths at its head, a shipyard (green board) and a crew hall (blue board) at its foot, and a lighthouse on the shore nearby.  Activate their posts to trade.
+- *Ships*: a rowboat (rowed, one hand), a sloop (one sail, sweeps), a cog (a square sail, a deep hold), a caravel (quick, points high) and a carrack (three masts, the largest hold).  Buy one at the shipyard: she lies at a free berth.  The shipyard also mends her hull, fits a stouter hull, better sails or a bigger hold, and buys her back.  Hire hands at the crew hall: a ship short of her crew is slow and clumsy, a full crew a little quicker.
+- *At the helm*: activate the quay's post (or swim to your ship and activate her) to take her helm.  Forward / Back row (or set and take in sail on a ship without oars), Run with Forward / Back sets and takes in the sails, Strafe left / right put the helm over, Jump drops the anchor, Activate leaves the helm.  The wind changes through the day and with the weather: you cannot sail into it; square sails like it from behind, fore-and-aft sails can point higher.  A heavy hold sits her deeper and slower.  The top of the screen shows her speed, sail, the wind and her hull.
+- *Landing*: leave the helm near a free berth and she ties up there while you step onto the quay; near a shore she anchors and you wade ashore; at sea she anchors and you go over the side.  Run her aground and she stops; strike the ground fast and she loses hull; without hull she is a wreck.
+- *Deep water*: the sea has a floor (=sea.deep-water=): swim down (Crouch) to the seabed; shallows, deep water and the abyss lie further out.
+- *Lighthouses* burn from dusk to dawn: their beams show the harbours from far out.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

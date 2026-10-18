@@ -152,6 +152,11 @@ struct _LfSession {
 	guint32         seed;
 	gint            exit_code;
 	gboolean        quit;
+
+	/* M15 (U15.1): the helm takes the player's input */
+	LfSessionInputFilter input_filter;
+	gpointer             input_filter_data;
+	GDestroyNotify       input_filter_notify;
 };
 
 G_DEFINE_FINAL_TYPE(LfSession, lf_session, G_TYPE_OBJECT)
@@ -279,6 +284,7 @@ lf_session_dispose(GObject *object)
 	g_clear_object(&self->vfs);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
+	lf_session_set_input_filter(self, NULL, NULL, NULL);
 
 	G_OBJECT_CLASS(lf_session_parent_class)->dispose(object);
 }
@@ -1742,6 +1748,9 @@ create_m7(LfSession *self)
 	/* U11.1: gear tiers on generated loot (loot.tiers), the codex and the
 	 * services' materials (save section "gear"), the worn affixes' fold */
 	lf_gear_attach(self);
+	/* M15 (U15.1): owned ships at the helm, the harbours, deep water
+	 * (save section "sea", sea.*) */
+	lf_sea_attach(self);
 }
 
 /*
@@ -2007,7 +2016,10 @@ run_tick(
 	/* movement lane: levitation flies along the look */
 	input.pitch = self->pitch;
 	/* M4: a resting player does not move (the rest passes the hours) */
-	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest))) {
+	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest)) &&
+	    /* M15 (U15.1): at a ship's helm the keys steer the ship */
+	    !(self->input_filter != NULL &&
+	      self->input_filter(self, &input, delta, self->input_filter_data))) {
 		lf_player_motor_step(self->motor, &input, (gfloat)delta);
 		/* M7 acceptance: walk-on and walk-into triggers */
 		contact_triggers(self, &input, delta);
@@ -3104,4 +3116,25 @@ lf_session_suppress_enemy_spawns(LfSession *self)
 	g_return_if_fail(LF_IS_SESSION(self));
 
 	self->suppress_spawns = TRUE;
+}
+
+void
+lf_session_set_input_filter(
+	LfSession            *self,
+	LfSessionInputFilter  filter,
+	gpointer              user_data,
+	GDestroyNotify        notify
+){
+	GDestroyNotify old_notify;
+	gpointer old_data;
+
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	old_notify = self->input_filter_notify;
+	old_data = self->input_filter_data;
+	self->input_filter = filter;
+	self->input_filter_data = user_data;
+	self->input_filter_notify = notify;
+	if (old_notify != NULL)
+		old_notify(old_data);
 }

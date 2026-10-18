@@ -480,6 +480,33 @@ lf_game_draw_ui_travel(
 	gint    height
 );
 
+/*
+ * M15 (U15.1), lf-game-sea.c: the ships, harbours and lighthouses in the
+ * 3D pass (before the translucent water), the helm's HUD line, the
+ * sailing keys, the shutdown's GPU release.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_sea(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_ui_sea(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_sea(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_sea(LfGame *game);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

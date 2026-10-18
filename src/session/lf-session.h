@@ -1158,6 +1158,43 @@ lf_session_get_main_quest(LfSession *self);
 void
 lf_session_suppress_enemy_spawns(LfSession *self);
 
+/**
+ * LfSessionInputFilter:
+ * @session: the session
+ * @input: the tick's movement intent (the look's yaw and pitch set)
+ * @delta: the tick's seconds
+ * @user_data: the filter's data
+ *
+ * Sees the player's input before the motor (M15: a ship's helm).
+ *
+ * Returns: %TRUE when the filter took the input: the motor does not
+ *   step this tick
+ */
+typedef gboolean (*LfSessionInputFilter)(
+	LfSession          *session,
+	const LfMotorInput *input,
+	gdouble             delta,
+	gpointer            user_data
+);
+
+/**
+ * lf_session_set_input_filter:
+ * @self: an #LfSession
+ * @filter: (nullable) (scope notified): the filter, %NULL for none
+ * @user_data: (closure): data for @filter
+ * @notify: (nullable): frees @user_data when the filter is replaced
+ *
+ * M15 (U15.1): one filter sees the player's input every tick before the
+ * motor steps (the sea's helm); setting another replaces it.
+ */
+void
+lf_session_set_input_filter(
+	LfSession            *self,
+	LfSessionInputFilter  filter,
+	gpointer              user_data,
+	GDestroyNotify        notify
+);
+
 G_END_DECLS
 
 #endif /* LF_SESSION_H */

@@ -46,6 +46,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
 | =journey= | 1 | new in U10.2 (the real-time journey on the way, the Portal Stone's places and the dungeons discovered on approach; [[file:../travel/realtime.org][travel/realtime.org]]); a save without it starts with none |
 | =gear= | 1 | new in M11 U11.1 (the loot codex, the drought counter, salvaged materials, magicka essence; [[file:../items/tiers.org][items/tiers.org]]); a save without it starts with an empty codex |
+| =sea= | 1 | new in M15 U15.1 (the owned ships, their crews, cargo and upgrades, where each lies, and the voyage: the ship at the helm and her anchor; [[file:../sea/ships.org][sea/ships.org]]); a save without it owns no ships |
 
 * The conversion
 

@@ -1105,6 +1105,32 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 | =answer(text)= | =true= for a right answer (the action chain goes on); any answer closes the riddle |
 | =story_dungeon(map_id)=, =special_area(block)= | a main story dungeon (MAPS.BSA map id); a special area block (="S0000161.RDB"=) |
 
+** lf.sea (=src/scripting/lf-script-api-sea.c=, M15 U15.1; [[file:../sea/00_index.org][sea/]])
+
+Ships, the helm, the harbours, the wind and deep water.  The model functions need a session (headless too) and, to own or board a ship or trade, =sea.enabled=; =open=, =window_take= and =window_lines= need the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Types, states, places, services and regions are the enums' nicks; points are Daggerfall world coordinates (X east, Z north, 40 units a metre).  At the helm the player's own movement (=lf.player.move=) steers: forward rows (or sets sail without oars), with run it sets the sails, right puts the helm over.  Refusals raise their sentence.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =sea.enabled= |
+| =types()=, =type(type)= | ="rowboat,sloop,cog,caravel,carrack"=; ="name\tprice\thull\tcargo\tcrew-min\tcrew-max\toars\tsail\tturn\tdepth"= |
+| =list()=, =ship(id)= | owned ids oldest first (="1,2"=); ="type\tname\tstate\thull\tcrew\tcargo\tx\tz\theading\tspeed\tsail\tdraft\tharbour\tberth"= (an unknown id raises) |
+| =add(type [, name])=, =remove(id)= | the new id (owned, placed nowhere yet); =true= |
+| =place(id, x, z, heading)=, =berth(id, harbour, index)= | =true= (at anchor there; tied up there) |
+| =set_crew(id, hands)=, =set_cargo(id, kg)= | =true= (hands clamped to her maximum) |
+| =harbour()=, =harbour_at(map_x, map_y)= | the harbour the player is at, the pixel's harbour id (="100,200"=), or =nil= |
+| =harbour_info(id)= | ="name\tmap_x\tmap_y\tberths\tdepth\theading"= |
+| =place_of(id, place [, index])=, =go_to(id, place [, index])= | ="x,z,heading"=; =true= (the player there: on land, or in the water at a berth) |
+| =board([id])=, =leave()=, =helm()= | =true=; =true=; the ship at the helm, 0 for none |
+| =anchor([down])=, =sail([value])= | the anchor (set when given); the canvas set, 0 .. 1 (set when given) |
+| =wind()=, =set_wind(towards, speed)=, =clear_wind()= | ="towards,speed"=; =true= (a fixed wind for scripts); =true= |
+| =depth([x, z])=, =region([x, z])=, =deep([x, z])= | metres of water, the sea region, deep water (the player's when no point) |
+| =coast(map_x, map_y)=, =shore(map_x, map_y)= | the pixel's place on the coast; its shoreline points (every fourth cell) |
+| =sea_level()=, =world()= | engine Y of the surface (or =nil=); the player's ="x,z"= (or =nil= inside) |
+| =offers(service [, harbour])=, =take(service, index [, harbour])= | ="action\tprice\tavailable\tlabel"= lines joined by ="\n"=; =true= |
+| =lit()=, =lighthouse()= | the lighthouses burn; ="bearing,distance"= of the nearest light or =nil= |
+| =describe()= | the helm's HUD line, or =nil= |
+| =open(service)=, =window_take(index)=, =window_lines()= | the harbour window; a row taken as a click and Take; its lines, =nil= closed |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.
