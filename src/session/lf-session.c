@@ -1759,6 +1759,10 @@ create_m7(LfSession *self)
 	lf_revenants_attach(self);
 	/* U12.5: delves (save section "delves") */
 	lf_delves_attach(self);
+	/* U13.1: professions (save section "professions", the materials bag
+	 * that takes over the gear's materials) and fishing */
+	lf_professions_attach(self);
+	lf_fishing_attach(self);
 }
 
 /*

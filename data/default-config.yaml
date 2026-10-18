@@ -559,6 +559,28 @@ delves:
   # With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)
   affixes: true
 
+professions:
+  # Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13)
+  enabled: false
+  # Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on)
+  gather-nodes: true
+  # A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good)
+  timing-acts: true
+  # Craft anywhere, without the recipe's station
+  stations-anywhere: false
+  # How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) [0 .. 1]
+  bag-weight: 0
+  # Skin a slain beast when its body is opened (with skinning learned)
+  auto-skin: true
+
+fishing:
+  # Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13)
+  enabled: false
+  # How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) [off, hold, toggle]
+  repeat: toggle
+  # A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides)
+  timing-act: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -658,6 +680,7 @@ input:
   console: ["Grave"]
   crouch: ["C"]
   delve-board: ["KPAdd"]
+  fish: ["F"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]
@@ -672,6 +695,7 @@ input:
   loot-codex: ["Apostrophe"]
   macros: ["O"]
   map-pin: ["Slash"]
+  materials-bag: ["KP1"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
   mode-steal: ["F1"]
@@ -680,6 +704,7 @@ input:
   move-forward: ["W", "Up"]
   pause: ["Escape"]
   potion-maker: ["F10"]
+  professions: ["G"]
   quest-journal: ["L"]
   quest-log: ["J"]
   quick-heal: ["CapsLock"]

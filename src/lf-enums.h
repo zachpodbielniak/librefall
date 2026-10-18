@@ -231,6 +231,12 @@ G_BEGIN_DECLS
  *   M12 U12.5, docs/delves/delves.org)
  * @LF_HOOK_DELVE_COMPLETED: a delve run's keeper fell and its rewards
  *   were given (broadcast; M12 U12.5)
+ * @LF_HOOK_PROFESSION_GATHERED: a gather (a node, a corpse) yielded a
+ *   material; handlers may change its count and tier (transform; M13
+ *   U13.1, docs/professions/professions.org)
+ * @LF_HOOK_PROFESSION_CRAFTED: a craft finished (broadcast; M13 U13.1)
+ * @LF_HOOK_FISH_CAUGHT: a cast ended with a catch (broadcast; M13 U13.1,
+ *   docs/professions/fishing.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -415,6 +421,11 @@ typedef enum {
 	/* M12 (U12.5): delves */
 	LF_HOOK_DELVE_STARTED,
 	LF_HOOK_DELVE_COMPLETED,
+
+	/* M13 (U13.1): professions and fishing */
+	LF_HOOK_PROFESSION_GATHERED,
+	LF_HOOK_PROFESSION_CRAFTED,
+	LF_HOOK_FISH_CAUGHT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1882,6 +1893,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_DELVES: the delve window: the delves near, the tier,
  *   the week's affixes, the companion (M12, U12.5)
+ * @LF_UI_WINDOW_KIND_PROFESSIONS: the professions window (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_RECIPES: a profession's recipes and the crafting
+ *   timing act (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1940,7 +1955,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_DELVES
+	LF_UI_WINDOW_KIND_DELVES,
+	LF_UI_WINDOW_KIND_PROFESSIONS,
+	LF_UI_WINDOW_KIND_RECIPES,
+	LF_UI_WINDOW_KIND_MATERIALS_BAG
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

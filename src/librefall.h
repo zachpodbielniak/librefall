@@ -553,6 +553,14 @@
 /* M12 (U12.4): the town watch fighting monsters in town */
 #include "crime/lf-town-watch.h"
 
+/* M13 (U13.1): professions and fishing */
+#include "professions/lf-materials-bag.h"
+#include "professions/lf-timing-act.h"
+#include "professions/lf-professions-table.h"
+#include "professions/lf-professions.h"
+#include "professions/lf-fishing.h"
+#include "ui/windows/professions/lf-ui-professions.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

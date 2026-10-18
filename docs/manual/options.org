@@ -505,6 +505,29 @@ Delves (M12, [[file:../delves/delves.org][delves/delves.org]]): short runs throu
 | =delves.objective= | =60= | 10 .. 100 | With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) |
 | =delves.affixes= | =true= | boolean | With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12) |
 
+** =professions=
+
+Professions ([[file:../professions/professions.org][professions/professions.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =professions.enabled= | =false= | boolean | Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13) |
+| =professions.gather-nodes= | =true= | boolean | Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on) |
+| =professions.timing-acts= | =true= | boolean | A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good) |
+| =professions.stations-anywhere= | =false= | boolean | Craft anywhere, without the recipe's station |
+| =professions.bag-weight= | =0= | 0 .. 1 | How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) |
+| =professions.auto-skin= | =true= | boolean | Skin a slain beast when its body is opened (with skinning learned) |
+
+** =fishing=
+
+Fishing ([[file:../professions/fishing.org][professions/fishing.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =fishing.enabled= | =false= | boolean | Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13) |
+| =fishing.repeat= | =toggle= | =off=, =hold=, =toggle= | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
+| =fishing.timing-act= | =true= | boolean | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

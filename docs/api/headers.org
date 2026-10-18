@@ -713,8 +713,14 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =delves/lf-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
 | =ui/windows/delves/lf-ui-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
 
-* =src/l10n/=
+* =src/professions/=
 
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
+| =professions/lf-materials-bag.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-timing-act.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-professions-table.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-fishing.h= | [[file:../professions/fishing.org][professions/fishing.org]] |
+| =ui/windows/professions/lf-ui-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |

@@ -92,6 +92,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.5): a respawn's penalties, an arrow's recovery */
 	case LF_HOOK_PLAYER_RESPAWN:
 	case LF_HOOK_ARROW_LANDED:
+	case LF_HOOK_PROFESSION_GATHERED:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -186,6 +187,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M12 (U12.5): a delve run started, a delve run completed */
 	case LF_HOOK_DELVE_STARTED:
 	case LF_HOOK_DELVE_COMPLETED:
+	case LF_HOOK_PROFESSION_CRAFTED:
+	case LF_HOOK_FISH_CAUGHT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -365,6 +365,18 @@ enum {
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
 
+	/* professions: (M13 U13.1) */
+	PROP_PROFESSIONS_ENABLED,
+	PROP_PROFESSIONS_GATHER_NODES,
+	PROP_PROFESSIONS_TIMING_ACTS,
+	PROP_PROFESSIONS_STATIONS_ANYWHERE,
+	PROP_PROFESSIONS_BAG_WEIGHT,
+	PROP_PROFESSIONS_AUTO_SKIN,
+
+	/* fishing: (M13 U13.1) */
+	PROP_FISHING_ENABLED,
+	PROP_FISHING_REPEAT,
+	PROP_FISHING_TIMING_ACT,
 
 	N_PROPS
 };
@@ -496,7 +508,12 @@ static const DefaultBinding default_bindings[] = {
 	{ "quick-heal",               { "CapsLock", NULL } },
 	{ "fletch-arrows",            { "RightControl", NULL } },
 	/* M12 (U12.5): the delve window (with delves.enabled) */
-	{ "delve-board",              { "KPAdd", NULL } }
+	{ "delve-board",              { "KPAdd", NULL } },
+	/* M13 (U13.1): fishing (cast, reel, auto-repeat), the professions
+	 * window and the materials bag (with professions.enabled) */
+	{ "fish",                     { "F", NULL } },
+	{ "professions",              { "G", NULL } },
+	{ "materials-bag",            { "KP1", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -3624,6 +3641,86 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-enabled:
+	 *
+	 * Professions: gathering, crafting, the materials bag (M13 U13.1).
+	 */
+	properties[PROP_PROFESSIONS_ENABLED] = g_param_spec_boolean("professions-enabled", NULL,
+		"Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-gather-nodes:
+	 *
+	 * Place gather nodes in dungeons and outside (with professions on).
+	 */
+	properties[PROP_PROFESSIONS_GATHER_NODES] = g_param_spec_boolean("professions-gather-nodes", NULL,
+		"Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-timing-acts:
+	 *
+	 * Crafts at a station play a timing act (off: every craft is good).
+	 */
+	properties[PROP_PROFESSIONS_TIMING_ACTS] = g_param_spec_boolean("professions-timing-acts", NULL,
+		"A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-stations-anywhere:
+	 *
+	 * Craft without standing at the recipe's station.
+	 */
+	properties[PROP_PROFESSIONS_STATIONS_ANYWHERE] = g_param_spec_boolean("professions-stations-anywhere", NULL,
+		"Craft anywhere, without the recipe's station", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-bag-weight:
+	 *
+	 * How much of the materials bag's weight the player carries.
+	 */
+	properties[PROP_PROFESSIONS_BAG_WEIGHT] = g_param_spec_double("professions-bag-weight", NULL,
+		"How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full)",
+		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-auto-skin:
+	 *
+	 * Skin a beast's corpse when it is opened (with skinning learned).
+	 */
+	properties[PROP_PROFESSIONS_AUTO_SKIN] = g_param_spec_boolean("professions-auto-skin", NULL,
+		"Skin a slain beast when its body is opened (with skinning learned)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:fishing-enabled:
+	 *
+	 * Fishing with the fish key (M13 U13.1).
+	 */
+	properties[PROP_FISHING_ENABLED] = g_param_spec_boolean("fishing-enabled", NULL,
+		"Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:fishing-repeat:
+	 *
+	 * How the fish key repeats casts.
+	 */
+	properties[PROP_FISHING_REPEAT] = g_param_spec_enum("fishing-repeat", NULL,
+		"How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast "
+		"again until pressed again or cancelled)", LF_TYPE_FISHING_REPEAT, LF_FISHING_REPEAT_TOGGLE,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:fishing-timing-act:
+	 *
+	 * The bite is a timing act.
+	 */
+	properties[PROP_FISHING_TIMING_ACT] = g_param_spec_boolean("fishing-timing-act", NULL,
+		"A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the "
+		"skill alone decides)", TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
