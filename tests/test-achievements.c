@@ -80,8 +80,13 @@ test_builtin(void)
 	guint points;
 
 	categories = lf_achievements_get_categories(a);
-	g_assert_cmpuint(g_strv_length(categories), ==, 9);
+	g_assert_cmpuint(g_strv_length(categories), ==, 10);
 	g_assert_true(g_strv_contains((const gchar * const *)categories, "main-quest"));
+	/* M21 (U21.2): the appearance collection's own */
+	g_assert_true(g_strv_contains((const gchar * const *)categories, "collections"));
+	g_assert_cmpuint(lf_achievements_count(a, "collections", NULL, NULL, NULL), ==, 4);
+	g_assert_nonnull(lf_achievements_get(a, "wardrobe-vast"));
+	g_assert_nonnull(lf_achievements_get(a, "new-look"));
 	/* M12 (U12.5): the delves' own */
 	g_assert_true(g_strv_contains((const gchar * const *)categories, "delves"));
 	g_assert_cmpuint(lf_achievements_count(a, "delves", NULL, NULL, NULL), ==, 7);
@@ -158,7 +163,7 @@ test_malformed(void)
 			g_error("case %u: '%s' lacks '%s'", i, error->message, cases[i].words);
 		g_assert_cmpuint(lf_achievements_count(a, NULL, NULL, NULL, NULL), ==, before);
 		categories = lf_achievements_get_categories(a);
-		g_assert_cmpuint(g_strv_length(categories), ==, 9);
+		g_assert_cmpuint(g_strv_length(categories), ==, 10);
 	}
 	/* a good one adds its category and achievements */
 	{

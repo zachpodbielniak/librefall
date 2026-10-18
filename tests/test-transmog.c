@@ -609,6 +609,25 @@ test_counters(
 	rows = lf_transmog_list(t->transmog, LF_EQUIP_SLOT_CHEST_ARMOR, LF_APPEARANCE_FILTER_ALL);
 	g_assert_cmpuint(rows->len, ==, sum);
 
+	/* the collection's achievements follow the running total in the event */
+	{
+		g_autoptr(LfHookEvent) event = NULL;
+		LfAchievements *achievements;
+
+		achievements = lf_achievements_get_for_session(t->session);
+		g_assert_nonnull(achievements);
+		g_assert_false(lrg_achievement_is_unlocked(lf_achievements_get(achievements, "wardrobe-begun")));
+		event = lf_hook_event_new(LF_HOOK_APPEARANCE_UNLOCKED);
+		lf_hook_event_set_subject(event, G_OBJECT(cuirass));
+		lf_hook_event_set_string(event, "appearance", "g2.t102.m521.v0");
+		lf_hook_event_set_string(event, "slot", "chest-armor");
+		lf_hook_event_set_string(event, "kind", "armor-plate");
+		lf_hook_event_set_int(event, "collected", 25);
+		lf_hook_bus_emit(t->world.hooks, event);
+		g_assert_true(lrg_achievement_is_unlocked(lf_achievements_get(achievements, "wardrobe-begun")));
+		g_assert_false(lrg_achievement_is_unlocked(lf_achievements_get(achievements, "wardrobe-grown")));
+	}
+
 	/* favourites */
 	{
 		g_autofree gchar *id = NULL;
@@ -858,6 +877,17 @@ test_cost_and_apply(
 	g_assert_cmpuint(t->applied, ==, 1);
 	g_assert_cmpstr(t->last_look, ==, daedric_id);
 	g_assert_cmpint(t->last_cost, ==, cost);
+	/* the achievement that counts transmog-applied */
+	{
+		LfAchievements *achievements;
+		LrgAchievement *new_look;
+
+		achievements = lf_achievements_get_for_session(t->session);
+		g_assert_nonnull(achievements);
+		new_look = lf_achievements_get(achievements, "new-look");
+		g_assert_nonnull(new_look);
+		g_assert_true(lrg_achievement_is_unlocked(new_look));
+	}
 	/* its own appearance id is the steel one still */
 	{
 		g_autofree gchar *own_id = id_of(steel);
