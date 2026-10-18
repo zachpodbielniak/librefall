@@ -1128,6 +1128,266 @@ test_loot_window(
 	g_assert_true(run_until(f, item_in_pack));
 }
 
+/* ------------------------------------------------------------------ */
+/* M19: an Oblivion gate's plane on the realm                         */
+
+/* the plane the test waits for, the gate's raid */
+static const gchar *plane_wanted;
+static guint plane_raid;
+
+static gboolean
+heard_containing(
+	Fx          *f,
+	const gchar *needle
+){
+	guint i;
+
+	for (i = 0; i < f->events->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(f->events, i), needle) != NULL)
+			return TRUE;
+	return FALSE;
+}
+
+static gboolean
+heard_raid_site(Fx *f)
+{
+	return heard(f, "raid-site:Oblivion Gate of Testtown:gate|");
+}
+
+static gboolean
+heard_guarded(Fx *f)
+{
+	return heard_containing(f, "The warden guards the sigil stone.");
+}
+
+static gboolean
+heard_town(Fx *f)
+{
+	return heard(f, "town:");
+}
+
+static gboolean
+in_space(Fx *f)
+{
+	g_autofree gchar *key = NULL;
+
+	key = lf_world_get_space_key(lf_session_get_world(f->session));
+	return g_strcmp0(key, plane_wanted) == 0;
+}
+
+static gboolean
+outside_again(Fx *f)
+{
+	return lf_world_get_space(lf_session_get_world(f->session)) == LF_SPACE_EXTERIOR;
+}
+
+static gboolean
+warden_stands(Fx *f)
+{
+	return lf_server_raids_get_boss_entity(lf_server_get_raids(f->server), plane_raid) != 0;
+}
+
+static gboolean
+heard_sigil(Fx *f)
+{
+	guint i;
+
+	for (i = 0; i < f->events->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(f->events, i), "the sigil stone is unguarded") != NULL)
+			return TRUE;
+	return FALSE;
+}
+
+static gboolean
+heard_closed(Fx *f)
+{
+	guint i;
+
+	for (i = 0; i < f->events->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(f->events, i), "its sigil stone is taken!") != NULL)
+			return TRUE;
+	return FALSE;
+}
+
+/* strikes the warden until it falls (the raid's boss entity is gone) */
+static gboolean
+warden_down(Fx *f)
+{
+	static gint64 last;
+	guint64 warden;
+	gint64 now;
+
+	if (heard_sigil(f))
+		return TRUE;
+	warden = lf_server_raids_get_boss_entity(lf_server_get_raids(f->server), plane_raid);
+	now = g_get_monotonic_time();
+	if (warden != 0 && now - last > 70 * 1000) {
+		last = now;
+		lf_online_world_request(lf_online_world_get_for_client(f->client), LF_WORLD_ACTION_ATTACK, warden,
+		                        NULL, 0);
+	}
+	return FALSE;
+}
+
+/*
+ * The plane: a realm with its own game data (a headless session on the
+ * fixture's ARENA2 as its room source) grows a gate's plane from the
+ * fixture's dungeon blocks; the player steps in with /raid enter and the
+ * game builds the same plane and enters it; the realm runs the plane's
+ * room (its Daedra from the plane's markers, the warden at the sigil);
+ * the warden's fall leaves the sigil unguarded, taking it closes the
+ * gate, everybody is paid and the game is back in the street.  A town
+ * whose buildings a raid wrecked keeps their doors shut.
+ */
+static void
+test_plane(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRaid) raid = NULL;
+	g_autoptr(LfSession) headless = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfServerSessionSource) source = NULL;
+	g_autoptr(LfHookEvent) locked = NULL;
+	LfServerFoeView view;
+	LfServerRaids *raids;
+	LfOnlineWorld *world;
+	gfloat feet[3];
+	gfloat origin[3];
+	gint x;
+	gint y;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_assert_true(run_until(f, online));
+	world = lf_online_world_get_for_client(f->client);
+	g_assert_true(g_str_has_prefix(f->room, "exterior:"));
+	g_assert_true(lf_online_room_key_parse(f->room, NULL, &x, &y));
+	g_assert_true(lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(lf_session_get_world(f->session)),
+	                                                  x, y, origin));
+	lf_session_get_player_position(f->session, feet);
+
+	/* the realm's own game data: a headless game on the same ARENA2 */
+	headless = lf_ts_world_new_session(&f->world);
+	options = lf_new_game_options_new_from_config(f->world.config);
+	g_assert_true(lf_new_game_start(headless, options, &error));
+	g_assert_no_error(error);
+	source = lf_server_session_source_new(headless);
+	raids = lf_server_get_raids(f->server);
+	g_object_set(f->config, "raids-enabled", TRUE, "raids-health-base", 6u, "raids-health-per-level", 0u,
+	             "raids-plane-blocks", 3u, "raids-town-watch", 0u, "foe-attack-interval", 30.0,
+	             "raids-tag-seconds", 0.5, NULL);
+	/* the town site where the player stands (the realm's frame: the pixel's origin away) */
+	g_assert_true(lf_server_raids_add_site(raids, LF_RAID_SITE_TOWN, -1, "", "Testtown", f->room,
+	                                       (gdouble)(feet[0] - origin[0]), (gdouble)(feet[1] - origin[1]),
+	                                       (gdouble)(feet[2] - origin[2]), 1, &error));
+	g_assert_no_error(error);
+	lf_server_world_set_room_source(lf_server_get_world(f->server), LF_SERVER_ROOM_SOURCE(source));
+	lf_server_raids_set_world_source(raids, source);
+	/* the administrator's site stays the only one: nothing is made from the map */
+	g_assert_cmpuint(lf_server_raids_get_site_count(raids), ==, 1);
+	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0] - origin[0], feet[1] - origin[1],
+	                                     feet[2] - origin[2], 0.0));
+	run_for(f, 0.3);
+
+	/* the gate grows its plane: the warden is in it, the portal in the street */
+	raid = lf_server_raids_open_gate(raids, "Testtown", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(raid);
+	g_assert_true(g_str_has_prefix(raid->plane_room, "dungeon:"));
+	g_assert_nonnull(strstr(raid->plane_room, ":plane-"));
+	plane_wanted = raid->plane_room;
+	plane_raid = raid->id;
+	g_assert_true(run_until(f, heard_raid_site));
+	{
+		g_autoptr(LfRaid) seen = NULL;
+
+		seen = lf_online_world_find_raid(world, f->room);
+		g_assert_nonnull(seen);
+		g_assert_cmpint(seen->kind, ==, LF_RAID_KIND_GATE);
+		g_assert_cmpstr(seen->plane_room, ==, raid->plane_room);
+	}
+	{
+		gfloat mark[3];
+		gboolean sigil;
+
+		/* the compass and the window mark the portal: the site, where the player stands */
+		g_assert_true(lf_online_world_get_raid_mark(world, f->session, &sigil, mark));
+		g_assert_false(sigil);
+		g_assert_cmpfloat(fabsf(mark[0] - feet[0]), <, 0.01f);
+		g_assert_cmpfloat(fabsf(mark[2] - feet[2]), <, 0.01f);
+	}
+
+	/* the player steps in: the game builds the same plane and enters it */
+	g_assert_true(lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, "enter", 0));
+	g_assert_true(run_until(f, in_space));
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_DUNGEON);
+	g_assert_true(lf_online_room_key_parse(raid->plane_room, NULL, NULL, NULL));
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_online_client_enter(f->client, raid->plane_room, feet[0], feet[1], feet[2], 0.0));
+	/* the realm runs the plane: the warden stands at the sigil */
+	g_assert_true(run_until(f, warden_stands));
+	g_assert_true(lf_server_world_is_room_run(lf_server_get_world(f->server), raid->plane_room));
+	g_assert_true(lf_server_world_find_foe(lf_server_get_world(f->server), raid->plane_room,
+	                                       0x20000000u + raid->id * 64u, &view));
+	g_assert_nonnull(strstr(view.name, "Warden of the Sigil"));
+	{
+		gdouble sigil[3];
+		gfloat mark[3];
+		gboolean is_sigil;
+
+		g_assert_true(lf_online_world_get_sigil(world, raid->plane_room, sigil));
+		g_assert_true(lf_online_world_get_raid_mark(world, f->session, &is_sigil, mark));
+		g_assert_true(is_sigil);
+		/* the sigil is guarded: it cannot be taken yet */
+		lf_online_client_update_position(f->client, sigil[0], sigil[1] - 1.0, sigil[2], 0.0);
+		run_for(f, 0.3);
+		g_assert_true(lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, "sigil", 0));
+		g_assert_true(run_until(f, heard_guarded));
+	}
+
+	/* the warden falls: the stone is unguarded, taking it closes the gate */
+	lf_online_client_update_position(f->client, view.pos[0], view.pos[1], view.pos[2], 0.0);
+	run_for(f, 0.3);
+	g_assert_true(run_until(f, warden_down));
+	{
+		gdouble sigil[3];
+
+		g_assert_true(lf_online_world_get_sigil(world, raid->plane_room, sigil));
+		lf_online_client_update_position(f->client, sigil[0], sigil[1] - 1.0, sigil[2], 0.0);
+	}
+	run_for(f, 0.3);
+	g_assert_true(lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, "sigil", 0));
+	g_assert_true(run_until(f, heard_closed));
+	g_assert_true(heard(f, "raid:Oblivion Gate of Testtown:Oblivion Gate of Testtown paid you"));
+	g_assert_cmpuint(lf_server_raids_get_count(raids, LF_RAID_KIND_GATE, LF_RAID_STATE_WON), ==, 1);
+	/* the plane is gone: the game is back in the street and the source forgot it */
+	g_assert_true(run_until(f, outside_again));
+	g_assert_null(lf_online_world_find_raid(world, f->room));
+
+	/* back in the street's room (the online feature reports it; here the test does) */
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0] - origin[0], feet[1] - origin[1],
+	                                     feet[2] - origin[2], 0.0));
+	g_assert_true(run_until(f, in_room));
+
+	/* a wrecked building's doors stay shut while the realm says so */
+	lf_server_world_notify(lf_server_get_world(f->server), "brienne", LF_WORLD_EVENT_TOWN, 0, f->room,
+	                       "Testtown|65793|2", 1);
+	g_assert_true(run_until(f, heard_town));
+	g_assert_true(lf_online_world_is_wrecked(world, f->room, 65793));
+	g_assert_cmpuint(lf_online_world_get_wrecked_count(world, f->room), ==, 1);
+	locked = lf_hook_event_new(LF_HOOK_BUILDING_LOCKED);
+	lf_hook_event_set_int(locked, "building-key", 65793);
+	lf_hook_event_set_boolean(locked, "locked", FALSE);
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), locked);
+	g_assert_cmpint(lf_hook_event_get_decision(locked), ==, LF_HOOK_DECISION_DENY);
+	plane_wanted = NULL;
+}
 gint
 main(
 	gint   argc,
@@ -1147,6 +1407,7 @@ main(
 	g_test_add("/online/world-game/travel", Fx, "outside", fx_setup, test_travel, fx_teardown);
 	g_test_add("/online/world-game/cloud", Fx, NULL, fx_setup, test_cloud, fx_teardown);
 	g_test_add("/online/world-game/raids", Fx, "outside", fx_setup, test_raids, fx_teardown);
+	g_test_add("/online/world-game/plane", Fx, "outside", fx_setup, test_plane, fx_teardown);
 	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
 	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
 	return g_test_run();
