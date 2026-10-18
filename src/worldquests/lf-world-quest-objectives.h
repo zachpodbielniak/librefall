@@ -41,10 +41,28 @@ G_BEGIN_DECLS
 /**
  * LF_WORLD_QUEST_ESCORT_LENGTH:
  *
- * Metres an escort walks (its stretch of road; a straight path north
- * east of the anchor).
+ * Metres an escort walks when no road network is known at its anchor
+ * (a straight path north east of the anchor, the fallback of
+ * %LF_WORLD_QUEST_ESCORT_ROAD_LENGTH's road walk).
  */
 #define LF_WORLD_QUEST_ESCORT_LENGTH (90.0f)
+
+/**
+ * LF_WORLD_QUEST_ESCORT_ROAD_LENGTH:
+ *
+ * Metres an escort walks when its anchor lies on one of M10's roads or
+ * tracks: that much of the road's arm, from the pixel's centre towards
+ * the neighbouring pixel the arm leads to.
+ */
+#define LF_WORLD_QUEST_ESCORT_ROAD_LENGTH (600.0f)
+
+/**
+ * LF_WORLD_QUEST_ESCORT_ROAD_SPEED:
+ *
+ * Metres per second an escorted traveller walks along a road (a brisk
+ * pace; the player keeps within %LF_WORLD_QUEST_ESCORT_LEASH).
+ */
+#define LF_WORLD_QUEST_ESCORT_ROAD_SPEED (2.4f)
 
 /**
  * LF_WORLD_QUEST_ESCORT_SPEED:
@@ -119,6 +137,48 @@ G_DECLARE_FINAL_TYPE(LfWorldQuestEscort, lf_world_quest_escort, LF, WORLD_QUEST_
  */
 gdouble
 lf_world_quest_escort_get_fraction(LfWorldQuestEscort *self);
+
+/**
+ * lf_world_quest_escort_get_on_road:
+ * @self: an escort objective
+ *
+ * Returns: %TRUE when the escort follows one of M10's roads or tracks
+ *   (known once it has stood up in the world), %FALSE for the straight
+ *   fallback
+ */
+gboolean
+lf_world_quest_escort_get_on_road(LfWorldQuestEscort *self);
+
+/**
+ * lf_world_quest_escort_get_length:
+ * @self: an escort objective
+ *
+ * Returns: the stretch's length in metres (%LF_WORLD_QUEST_ESCORT_ROAD_LENGTH
+ *   on a road, %LF_WORLD_QUEST_ESCORT_LENGTH otherwise)
+ */
+gfloat
+lf_world_quest_escort_get_length(LfWorldQuestEscort *self);
+
+/**
+ * lf_world_quest_escort_heading:
+ * @arms: the compass bits (%LF_ROAD_DIR_N and the others) of the road
+ *   arms leaving a map pixel
+ * @pick: a number that chooses among several arms (the quest's uid)
+ * @east: (out): the arm's unit direction east
+ * @north: (out): the arm's unit direction north
+ *
+ * The direction an escort walks: the @pick-th set arm of the pixel
+ * (the arms in clockwise order from north), as a unit vector.
+ *
+ * Returns: %FALSE when @arms holds no arm
+ */
+gboolean
+lf_world_quest_escort_heading(
+	guint    arms,
+	guint64  pick,
+	gfloat  *east,
+	gfloat  *north
+);
 
 #define LF_TYPE_WORLD_QUEST_DELIVER (lf_world_quest_deliver_get_type())
 G_DECLARE_FINAL_TYPE(LfWorldQuestDeliver, lf_world_quest_deliver, LF, WORLD_QUEST_DELIVER, LfWorldQuestObjective)

@@ -39,6 +39,8 @@ Everything of a cycle is a hash of the game's seed, the region and the cycle:
 
 A standing boss is a champion foe (=lf_foes_promote()=: shielding and swift, from level 12 summoner, shielding and fire aura) whose name is its own, whose health is its rolled health times =world-bosses.health= (8) and the scaling, and whose blows do =world-bosses.damage= (1.5) times the scaling.  It is hostile and after the player.
 
+*The leash* (=world-bosses.leash= metres, 150; 0 turns it off): a standing boss dragged further than that from its site breaks off (=lf_world_bosses_leash_boss()=): it returns to the site's ground, is whole again, goes back to its first phase and blows, loses the adds it called and the tag, and drops its target; the herald says "<Name> breaks off and returns to its lair."  The player's death resets every standing boss the same way.  A boss in an unloaded space is not touched.
+
 *Phases* (=lf_world_bosses_phase_for()=): below two thirds of its health it enters its second phase, below one third its third.  Each new phase raises its blows (1.25, then 1.5 times) and calls =world-bosses.adds= (2) foes to its side (orcs below level 12, skeletal warriors after; their summoner is the boss).  The herald: "<Name> calls for aid!", "<Name> rages!".
 
 * Scaling, the party and the tag
@@ -71,6 +73,7 @@ Section =world-bosses= (version 1; =lf_world_bosses_save_state()=): =bosses=, on
 | =world-bosses.adds= | =2= | foes called in each later phase |
 | =world-bosses.signature-chance= | =250= | per mille of kills (after the first) that drop the signature |
 | =world-bosses.party-size= | =1= | players a boss is scaled for |
+| =world-bosses.leash= | =150= | metres a boss may be drawn from its site before it resets there (0: no leash) |
 
 The section name has a dash: =LfConfig= maps the property =world-bosses-enabled= to =world-bosses.enabled= by matching dashed sections whole ([[file:../configuration/00_index.org][configuration/]]).
 

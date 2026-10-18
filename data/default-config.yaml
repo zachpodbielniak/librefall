@@ -586,7 +586,7 @@ arrows:
   hit-recovery: 50
   # With arrows.recovery, the percent of arrows that miss and stick in the world to be picked up (M11) [0 .. 100]
   miss-recovery: 75
-  # The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11)
+  # The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11); with professions.enabled it cuts the wood into the materials bag instead, and the fletching profession makes the arrows
   fletching: false
 
 combat:
@@ -736,6 +736,8 @@ world-bosses:
   signature-chance: 250
   # Players a world boss is scaled for (1 offline; online raids set it) (M13) [1 .. 40]
   party-size: 1
+  # Metres a world boss may be drawn from its site before it breaks off and resets there with full health (0 turns the leash off; the player's death resets it too) (M13) [0 .. 5000]
+  leash: 150
 
 estate:
   # Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13)
@@ -766,6 +768,10 @@ living:
   bandit-chance: 10
   # Days between raids on the towns near you, on average [1 .. 365]
   raid-interval: 14
+  # A raid that plunders a town wrecks some of its buildings (their doors stay shut) and kills townspeople until the town mends or you pay for the repairs (living.raids only; M13)
+  raid-damage: true
+  # Game days a plundered town takes to repair one wrecked building (and refill one of the lost townspeople's places) [1 .. 60]
+  repair-days: 3
 
 survival:
   # Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules)
@@ -1029,6 +1035,7 @@ input:
   fish: ["F"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
+  furniture-move: ["KP9"]
   holdings: ["KPEnter"]
   hud-layout: ["End"]
   hunt-board: ["KP3"]

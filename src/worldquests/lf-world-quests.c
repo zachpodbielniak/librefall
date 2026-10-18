@@ -30,7 +30,7 @@
 #include <string.h>
 
 #define WORLD_QUESTS_DATA_KEY "lf-world-quests"
-#define STATE_VERSION         (1u)
+#define STATE_VERSION         (2u)
 #define BOARD_MAX             (8u)
 #define ROLL_ATTEMPTS         (8u)
 #define SPOT_ATTEMPTS         (16u)
@@ -86,7 +86,8 @@ struct _LfWorldQuests {
 	GArray      *pending;     /* guint64: quests whose objective was met */
 	guint64      day;         /* the emissary's game day */
 	GArray      *emissary;    /* Emissary */
-	GPtrArray   *mounts;      /* gchar * */
+	GPtrArray   *mounts;      /* gchar *: every rare mount earned */
+	GPtrArray   *mounts_pending; /* gchar *: earned, not yet in the player's stable */
 	GHashTable  *materials;   /* gchar * -> GINT_TO_POINTER(count): paid headless */
 	guint        completed;
 };
@@ -158,6 +159,7 @@ lf_world_quests_finalize(GObject *object)
 	g_array_unref(self->pending);
 	g_array_unref(self->emissary);
 	g_ptr_array_unref(self->mounts);
+	g_ptr_array_unref(self->mounts_pending);
 	g_hash_table_unref(self->materials);
 	G_OBJECT_CLASS(lf_world_quests_parent_class)->finalize(object);
 }
@@ -189,6 +191,7 @@ lf_world_quests_init(LfWorldQuests *self)
 	self->pending = g_array_new(FALSE, FALSE, sizeof(guint64));
 	self->emissary = g_array_new(FALSE, FALSE, sizeof(Emissary));
 	self->mounts = g_ptr_array_new_with_free_func(g_free);
+	self->mounts_pending = g_ptr_array_new_with_free_func(g_free);
 	self->materials = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
@@ -507,6 +510,61 @@ pixel_has_location(
 }
 
 /*
+ * snap_to_road:
+ * An escort stands on one of M10's roads: the nearest road or track pixel
+ * within 4 pixels that holds no location, at its centre (a road's arms
+ * leave its pixel's centre); the first pass keeps to the quest's @region,
+ * the second may cross its border.  Nothing changes without a road
+ * network (or when no such pixel lies near): the objective then walks
+ * its straight fallback.
+ */
+static void
+snap_to_road(
+	LfWorldQuests          *self,
+	LfWorldQuestSpot       *spot,
+	gint                    region,
+	const LfLocationSummary *locations,
+	guint                   n
+){
+	LfRoadNetwork *roads;
+	gint pass;
+	gint radius;
+	gint dx;
+	gint dy;
+
+	roads = self->session != NULL ? lf_wqo_escort_roads(self->session) : NULL;
+	if (roads == NULL)
+		return;
+	for (pass = 0; pass < 2; pass++) {
+		for (radius = 0; radius <= 4; radius++) {
+			for (dy = -radius; dy <= radius; dy++) {
+				for (dx = -radius; dx <= radius; dx++) {
+					gint world_x;
+					gint world_z;
+					gint x;
+					gint y;
+
+					if (MAX(ABS(dx), ABS(dy)) != radius)
+						continue;
+					x = spot->map_x + dx;
+					y = spot->map_y + dy;
+					if (lf_road_network_get_kind(roads, x, y) == LF_ROAD_KIND_NONE ||
+					    pixel_has_location(locations, n, x, y) ||
+					    (pass == 0 && lf_maps_file_get_region_for_map_pixel(self->maps, x, y) != region))
+						continue;
+					spot->map_x = x;
+					spot->map_y = y;
+					lf_map_coords_map_pixel_to_world_coord(x, y, &world_x, &world_z);
+					spot->world_x = (gdouble)world_x + PIXEL_UNITS * 0.5;
+					spot->world_z = (gdouble)world_z + PIXEL_UNITS * 0.5;
+					return;
+				}
+			}
+		}
+	}
+}
+
+/*
  * choose_spot:
  * Where a quest of @kind stands in @region: a delivery or a defence at
  * the south gate of one of its towns (25 m outside the town's blocks,
@@ -619,6 +677,8 @@ choose_spot(
 			spot->world_z = (gdouble)world_z + 3000.0 + (gdouble)lf_random_range_inclusive(random, 0, 1500);
 		}
 	}
+	if (kind == LF_WORLD_QUEST_KIND_ESCORT && !town)
+		snap_to_road(self, spot, region, locations, n);
 	spot->climate = lf_maps_file_get_climate_index(self->maps, spot->map_x, spot->map_y);
 	return TRUE;
 }
@@ -1024,6 +1084,8 @@ lf_world_quests_update(
 	g_return_val_if_fail(LF_IS_WORLD_QUESTS(self), 0);
 
 	run_pending(self);
+	if (self->mounts_pending->len > 0)
+		(void)lf_world_quests_grant_mounts(self);
 
 	/* --- a new day: the emissary's counts start again --- */
 	if (now / LF_WORLD_QUESTS_DAY != self->day) {
@@ -1169,6 +1231,10 @@ pay(
 			if (strcmp((const gchar *)g_ptr_array_index(self->mounts, i), reward->id) == 0)
 				return TRUE;
 		g_ptr_array_add(self->mounts, g_strdup(reward->id));
+		/* the steeds honour it now, or as soon as they can (steeds.enabled,
+		 * a free stall): the id waits in the pending list, which is saved */
+		g_ptr_array_add(self->mounts_pending, g_strdup(reward->id));
+		lf_world_quests_grant_mounts(self);
 		return TRUE;
 	}
 	case LF_WORLD_QUEST_REWARD_ACHIEVEMENT: {
@@ -1351,6 +1417,61 @@ lf_world_quests_get_mounts(LfWorldQuests *self)
 	for (i = 0; i < self->mounts->len; i++)
 		g_strv_builder_add(builder, (const gchar *)g_ptr_array_index(self->mounts, i));
 	return g_strv_builder_unref_to_strv(builder);
+}
+
+gchar **
+lf_world_quests_get_pending_mounts(LfWorldQuests *self)
+{
+	GStrvBuilder *builder;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WORLD_QUESTS(self), NULL);
+
+	builder = g_strv_builder_new();
+	for (i = 0; i < self->mounts_pending->len; i++)
+		g_strv_builder_add(builder, (const gchar *)g_ptr_array_index(self->mounts_pending, i));
+	return g_strv_builder_unref_to_strv(builder);
+}
+
+/*
+ * lf_world_quests_grant_mounts:
+ * Every earned mount still pending becomes a rare horse in the player's
+ * stable (lf_steed_new_rare(), owned through lf_steeds_add()).  A refusal
+ * (steeds off, every stall taken) leaves the id pending: the next update
+ * tries again, so no mount is ever lost.
+ */
+guint
+lf_world_quests_grant_mounts(LfWorldQuests *self)
+{
+	LfSteeds *steeds;
+	guint granted;
+
+	g_return_val_if_fail(LF_IS_WORLD_QUESTS(self), 0);
+
+	steeds = self->session != NULL ? lf_steeds_get_for_session(self->session) : NULL;
+	if (steeds == NULL || !lf_steeds_is_enabled(steeds))
+		return 0;
+	granted = 0;
+	while (self->mounts_pending->len > 0) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LfSteed) horse = NULL;
+		g_autofree gchar *line = NULL;
+		const gchar *id;
+
+		id = (const gchar *)g_ptr_array_index(self->mounts_pending, 0);
+		horse = lf_steed_new_rare(id);
+		if (horse == NULL || lf_steeds_add(steeds, horse, &error) == 0) {
+			g_message("world quests: the mount %s waits: %s", id, error != NULL ? error->message : "bad id");
+			break;
+		}
+		line = g_strdup_printf("%s is yours: a rare mount waits among your steeds.", horse->name);
+		lf_session_post_message(self->session, line);
+		g_ptr_array_remove_index(self->mounts_pending, 0);
+		granted++;
+	}
+	if (granted > 0)
+		source_changed(self);
+	return granted;
 }
 
 gchar **
@@ -1588,6 +1709,7 @@ lf_world_quests_save_state(LfWorldQuests *self)
 	GVariantBuilder boards;
 	GVariantBuilder emissary;
 	GVariantBuilder mounts;
+	GVariantBuilder mounts_pending;
 	GVariantBuilder materials;
 	GHashTableIter iter;
 	gpointer key;
@@ -1625,6 +1747,9 @@ lf_world_quests_save_state(LfWorldQuests *self)
 	g_variant_builder_init(&mounts, G_VARIANT_TYPE("as"));
 	for (i = 0; i < self->mounts->len; i++)
 		g_variant_builder_add(&mounts, "s", (const gchar *)g_ptr_array_index(self->mounts, i));
+	g_variant_builder_init(&mounts_pending, G_VARIANT_TYPE("as"));
+	for (i = 0; i < self->mounts_pending->len; i++)
+		g_variant_builder_add(&mounts_pending, "s", (const gchar *)g_ptr_array_index(self->mounts_pending, i));
 	g_variant_builder_init(&materials, G_VARIANT_TYPE("a{si}"));
 	g_hash_table_iter_init(&iter, self->materials);
 	while (g_hash_table_iter_next(&iter, &key, &value))
@@ -1638,6 +1763,7 @@ lf_world_quests_save_state(LfWorldQuests *self)
 	g_variant_dict_insert_value(&dict, "boards", g_variant_builder_end(&boards));
 	g_variant_dict_insert_value(&dict, "emissary", g_variant_builder_end(&emissary));
 	g_variant_dict_insert_value(&dict, "mounts", g_variant_builder_end(&mounts));
+	g_variant_dict_insert_value(&dict, "mounts-pending", g_variant_builder_end(&mounts_pending));
 	g_variant_dict_insert_value(&dict, "materials", g_variant_builder_end(&materials));
 	g_variant_dict_insert(&dict, "completed", "u", self->completed);
 	return g_variant_dict_end(&dict);
@@ -1726,6 +1852,7 @@ lf_world_quests_restore_state(
 	g_autoptr(GVariant) boards = NULL;
 	g_autoptr(GVariant) emissary = NULL;
 	g_autoptr(GVariant) mounts = NULL;
+	g_autoptr(GVariant) mounts_pending = NULL;
 	g_autoptr(GVariant) materials = NULL;
 	GVariantDict dict;
 	GVariantIter iter;
@@ -1752,9 +1879,11 @@ lf_world_quests_restore_state(
 	boards = g_variant_dict_lookup_value(&dict, "boards", G_VARIANT_TYPE("av"));
 	emissary = g_variant_dict_lookup_value(&dict, "emissary", G_VARIANT_TYPE("a(iub)"));
 	mounts = g_variant_dict_lookup_value(&dict, "mounts", G_VARIANT_TYPE("as"));
+	mounts_pending = g_variant_dict_lookup_value(&dict, "mounts-pending", G_VARIANT_TYPE("as"));
 	materials = g_variant_dict_lookup_value(&dict, "materials", G_VARIANT_TYPE("a{si}"));
 	g_variant_dict_clear(&dict);
-	if (!ok || boards == NULL || emissary == NULL || mounts == NULL || materials == NULL) {
+	if (!ok || boards == NULL || emissary == NULL || mounts == NULL || mounts_pending == NULL ||
+	    materials == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "world quests: the section is incomplete");
 		return FALSE;
 	}
@@ -1839,6 +1968,14 @@ lf_world_quests_restore_state(
 		while (g_variant_iter_next(&iter, "s", &mount))
 			g_ptr_array_add(self->mounts, mount);
 	}
+	g_ptr_array_set_size(self->mounts_pending, 0);
+	g_variant_iter_init(&iter, mounts_pending);
+	{
+		gchar *mount;
+
+		while (g_variant_iter_next(&iter, "s", &mount))
+			g_ptr_array_add(self->mounts_pending, mount);
+	}
 	g_hash_table_remove_all(self->materials);
 	g_variant_iter_init(&iter, materials);
 	{
@@ -1871,6 +2008,7 @@ lf_world_quests_reset(LfWorldQuests *self)
 	g_array_set_size(self->pending, 0);
 	g_array_set_size(self->emissary, 0);
 	g_ptr_array_set_size(self->mounts, 0);
+	g_ptr_array_set_size(self->mounts_pending, 0);
 	g_hash_table_remove_all(self->materials);
 	self->serial = 0;
 	self->day = 0;

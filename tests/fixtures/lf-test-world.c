@@ -251,8 +251,9 @@ lf_tl_make_spaces_world(const gchar *root)
 	g_autoptr(GBytes) door = NULL;
 	g_autoptr(GBytes) prop = NULL;
 	g_autoptr(GBytes) action_door = NULL;
-	guint32 ids[5];
-	GBytes *models[5];
+	g_autoptr(GBytes) wall = NULL;
+	guint32 ids[6];
+	GBytes *models[6];
 	gchar *arena2;
 
 	/* the overworld, then the interior models and flats */
@@ -271,12 +272,16 @@ lf_tl_make_spaces_world(const gchar *root)
 	ids[2] = 3000;
 	ids[3] = 9001;
 	ids[4] = 31000;
+	/* and 41811, the estate's chest: a solid wall a metre and a half wide and one high */
+	wall = lf_td_wall_model(210, 1, 8, 4, 60, 40);
+	ids[5] = 41811;
 	models[0] = plain;
 	models[1] = door;
 	models[2] = prop;
 	models[3] = action_door;
 	models[4] = plain;
-	arch3d = lf_tw_bsa_numbers(5, ids, models);
+	models[5] = wall;
+	arch3d = lf_tw_bsa_numbers(6, ids, models);
 	write_file(arena2, "ARCH3D.BSA", arch3d);
 
 	/* BLOCKS.BSA again, every RMB with building interiors */

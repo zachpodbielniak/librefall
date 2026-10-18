@@ -78,18 +78,17 @@ lf_td_texture_archive(
 	return g_byte_array_free_to_bytes(b);
 }
 
-/* quad_model: lf_td_quad_model() with the face at raw height @raw_y */
+/* model_from_points: a v2.7 ARCH3D model of one face through @pts (raw
+ * units, 256 to a Daggerfall unit) with the plane normal @normal */
 static GBytes *
-quad_model(
-	guint  archive,
-	guint  record,
-	guint  texture_w,
-	guint  texture_h,
-	gint32 raw_y
+model_from_points(
+	guint        archive,
+	guint        record,
+	guint        texture_w,
+	guint        texture_h,
+	const gint32 pts[4][3],
+	const gint32 *normal
 ){
-	static const gint32 pts[4][3] = {
-		{ 0, 0, 0 }, { 2560, 0, 0 }, { 2560, 0, 2560 }, { 0, 0, 2560 }
-	};
 	GByteArray *b;
 	guint i;
 
@@ -111,12 +110,12 @@ quad_model(
 
 	for (i = 0; i < 4; i++) {
 		lf_tw_i32(b, pts[i][0]);
-		lf_tw_i32(b, pts[i][1] + raw_y);
+		lf_tw_i32(b, pts[i][1]);
 		lf_tw_i32(b, pts[i][2]);
 	}
-	lf_tw_i32(b, 0);
-	lf_tw_i32(b, -256);
-	lf_tw_i32(b, 0);
+	lf_tw_i32(b, normal[0]);
+	lf_tw_i32(b, normal[1]);
+	lf_tw_i32(b, normal[2]);
 
 	lf_tw_u8(b, 4);
 	lf_tw_u8(b, 0);
@@ -137,6 +136,49 @@ quad_model(
 	lf_tw_i16(b, 0);
 
 	return g_byte_array_free_to_bytes(b);
+}
+
+/* quad_model: lf_td_quad_model() with the face at raw height @raw_y */
+static GBytes *
+quad_model(
+	guint  archive,
+	guint  record,
+	guint  texture_w,
+	guint  texture_h,
+	gint32 raw_y
+){
+	gint32 pts[4][3] = {
+		{ 0, 0, 0 }, { 2560, 0, 0 }, { 2560, 0, 2560 }, { 0, 0, 2560 }
+	};
+	static const gint32 normal[3] = { 0, -256, 0 };
+	guint i;
+
+	for (i = 0; i < 4; i++)
+		pts[i][1] += raw_y;
+	return model_from_points(archive, record, texture_w, texture_h, pts, normal);
+}
+
+GBytes *
+lf_td_wall_model(
+	guint archive,
+	guint record,
+	guint texture_w,
+	guint texture_h,
+	guint width_units,
+	guint height_units
+){
+	gint32 w;
+	gint32 h;
+	gint32 pts[4][3];
+	static const gint32 normal[3] = { 0, 0, 256 };
+	/* a vertical face in the XY plane, rising from the origin (Daggerfall Y points down) */
+	w = (gint32)width_units * 256;
+	h = (gint32)height_units * 256;
+	pts[0][0] = 0;  pts[0][1] = 0;  pts[0][2] = 0;
+	pts[1][0] = w;  pts[1][1] = 0;  pts[1][2] = 0;
+	pts[2][0] = w;  pts[2][1] = -h; pts[2][2] = 0;
+	pts[3][0] = 0;  pts[3][1] = -h; pts[3][2] = 0;
+	return model_from_points(archive, record, texture_w, texture_h, pts, normal);
 }
 
 GBytes *

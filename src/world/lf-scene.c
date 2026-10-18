@@ -1621,6 +1621,22 @@ lf_scene_set_model_visible(
 	self->content_serial++;
 }
 
+gboolean
+lf_scene_set_model_transform(
+	LfScene            *self,
+	guint               index,
+	const LfTransform  *engine
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+	g_return_val_if_fail(engine != NULL, FALSE);
+
+	if (index >= self->props->len)
+		return FALSE;
+	g_array_index(self->props, ModelProp, index).transform = *engine;
+	self->content_serial++;
+	return TRUE;
+}
+
 gint
 lf_scene_get_flat_model(
 	LfScene *self,

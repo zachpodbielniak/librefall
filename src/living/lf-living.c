@@ -33,6 +33,8 @@
 #include "save/lf-save-migrations-private.h"
 
 #include <math.h>
+#include "living/lf-town-damage-private.h"
+
 #include <string.h>
 
 #define LIVING_DATA_KEY     "lf-living"
@@ -56,7 +58,7 @@
 #define BODY_HEIGHT         (1.9f)
 #define HORSE_ARCHIVE       (201)
 #define HORSE_RECORD        (0)
-#define STATE_TYPE          "(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st))"
+#define STATE_TYPE          "(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st)a" LF_TOWN_DAMAGE_TYPE ")"
 #define GROUP_TYPE          "(uuussddiiiiuiiiba(nny))"
 #define GROUP_READ          "(uuu&s&sddiiiiuiiiba(nny))"
 
@@ -108,6 +110,11 @@ struct _LfLiving {
 	gboolean       towns_read;
 	GPtrArray     *groups;        /* LfLivingGroup* */
 	GHashTable    *plundered;     /* town name -> guint64* world second it ends */
+	LfTownDamageBook *damage;     /* the wrecked buildings and the lost people of plundered towns */
+	gulong         locked_id;
+	gulong         door_id;
+	gint           pay_key;       /* the wrecked building the player was offered repairs of */
+	gint64         pay_until;     /* monotonic microseconds the offer stands */
 	LfRandom      *random;
 	guint          next_id;
 	guint64        clock;         /* world seconds simulated up to */
@@ -165,6 +172,7 @@ lf_living_finalize(GObject *object)
 	g_ptr_array_unref(self->towns);
 	g_ptr_array_unref(self->groups);
 	g_hash_table_unref(self->plundered);
+	lf_town_damage_book_free(self->damage);
 	g_clear_object(&self->random);
 	G_OBJECT_CLASS(lf_living_parent_class)->finalize(object);
 }
@@ -197,6 +205,8 @@ lf_living_init(LfLiving *self)
 	self->towns = g_ptr_array_new_with_free_func(town_free);
 	self->groups = g_ptr_array_new_with_free_func(g_object_unref);
 	self->plundered = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->damage = lf_town_damage_book_new();
+	self->pay_key = -1;
 	self->random = lf_random_new(RANDOM_STREAM);
 	self->next_id = 1;
 }
@@ -718,6 +728,379 @@ end_fight(
 		post(self, text);
 }
 
+/* =========================================================================
+ * The damage of plundered towns
+ * ========================================================================= */
+
+/* whether a building type can be wrecked: shops, taverns and houses; the
+ * sanctuaries (temples, guild halls), the palace, the bank and the
+ * specials stand, and so does a house for sale (the market's) */
+static gboolean
+wreckable(LfBuildingType type)
+{
+	switch (type) {
+	case LF_BUILDING_TYPE_ALCHEMIST:
+	case LF_BUILDING_TYPE_ARMORER:
+	case LF_BUILDING_TYPE_BOOKSELLER:
+	case LF_BUILDING_TYPE_CLOTHING_STORE:
+	case LF_BUILDING_TYPE_FURNITURE_STORE:
+	case LF_BUILDING_TYPE_GEM_STORE:
+	case LF_BUILDING_TYPE_GENERAL_STORE:
+	case LF_BUILDING_TYPE_LIBRARY:
+	case LF_BUILDING_TYPE_PAWN_SHOP:
+	case LF_BUILDING_TYPE_WEAPON_SMITH:
+	case LF_BUILDING_TYPE_TAVERN:
+	case LF_BUILDING_TYPE_HOUSE1:
+	case LF_BUILDING_TYPE_HOUSE2:
+	case LF_BUILDING_TYPE_HOUSE3:
+	case LF_BUILDING_TYPE_HOUSE4:
+	case LF_BUILDING_TYPE_HOUSE5:
+	case LF_BUILDING_TYPE_HOUSE6:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/* the name of the town the player stands in (outside or in a building), NULL elsewhere */
+static const gchar *
+current_town_name(LfLiving *self)
+{
+	LfWorld *world;
+	LfLocation *location;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	location = world != NULL ? lf_world_get_location(world) : NULL;
+	return location != NULL ? lf_location_get_name(location) : NULL;
+}
+
+/* whether the player's estate holds the building (a home, a business, a rental): it is spared */
+static gboolean
+owned_by_player(
+	LfLiving *self,
+	Town     *town,
+	gint      key
+){
+	LfEstate *estate;
+	GPtrArray *properties;
+	guint i;
+
+	estate = self->session != NULL ? lf_estate_get_for_session(self->session) : NULL;
+	if (estate == NULL)
+		return FALSE;
+	/* the estate's own array, borrowed */
+	properties = lf_estate_get_properties(estate);
+	for (i = 0; i < properties->len; i++) {
+		LfProperty *p;
+
+		p = (LfProperty *)g_ptr_array_index(properties, i);
+		if (p->building_key == key && p->map_x == town->x && p->map_y == town->y)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * town_building_keys:
+ * The keys of the town's buildings a raid may wreck (LfBuildingDirectory's
+ * packed keys: block, record), in the directory's order.  The directory of
+ * the town the player stands in is used as it is; any other town's is
+ * read from the maps and BLOCKS.BSA into a directory of its own.  The
+ * player's own properties are left out.  NULL when the town's buildings
+ * cannot be read (no data, a hermetic session).
+ */
+static GArray *
+town_building_keys(
+	LfLiving *self,
+	Town     *town
+){
+	g_autoptr(LfBuildingDirectory) own = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(GError) error = NULL;
+	LfBuildingDirectory *directory;
+	LfWorld *world;
+	GArray *keys;
+	guint region;
+	guint index;
+	guint i;
+
+	if (self->session == NULL)
+		return NULL;
+	world = lf_session_get_world(self->session);
+	directory = lf_session_get_buildings(self->session);
+	if (directory != NULL && lf_building_directory_get_location(directory) != NULL &&
+	    g_ascii_strcasecmp(lf_location_get_name(lf_building_directory_get_location(directory)), town->name) == 0) {
+		/* the town the player is in */
+	} else {
+		directory = NULL;
+		if (world != NULL && lf_world_get_maps(world) != NULL && lf_world_get_blocks(world) != NULL &&
+		    lf_maps_file_find_location_at_map_pixel(lf_world_get_maps(world), town->x, town->y, &region, &index,
+		                                            NULL)) {
+			location = lf_maps_file_get_location(lf_world_get_maps(world), region, index, NULL);
+			if (location != NULL) {
+				own = lf_building_directory_new();
+				if (lf_building_directory_set_location(own, location, lf_world_get_blocks(world),
+				                                       lf_session_get_factions(self->session), &error))
+					directory = own;
+				else
+					g_debug("living: %s's buildings: %s", town->name, error->message);
+			}
+		}
+	}
+	if (directory == NULL)
+		return NULL;
+	keys = g_array_new(FALSE, FALSE, sizeof(gint));
+	for (i = 0; i < lf_building_directory_get_count(directory); i++) {
+		const LfBuildingInfo *info;
+
+		info = lf_building_directory_get_building(directory, i);
+		if (info != NULL && wreckable(info->building_type) && !owned_by_player(self, town, info->key))
+			g_array_append_val(keys, info->key);
+	}
+	return keys;
+}
+
+guint
+lf_living_damage_town(
+	LfLiving    *self,
+	const gchar *town_name,
+	guint        buildings,
+	guint        casualties
+){
+	g_autoptr(GArray) keys = NULL;
+	g_autoptr(GArray) chosen = NULL;
+	Town *town;
+	guint64 period;
+	guint added;
+	guint count;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LIVING(self), 0);
+	g_return_val_if_fail(town_name != NULL, 0);
+
+	town = find_town(self, town_name);
+	if (town == NULL)
+		return 0;
+	period = (guint64)MAX(config_int(self, "living-repair-days", 3), 1) * 86400u;
+	keys = town_building_keys(self, town);
+	/* the raiders spare a town its bigger half: at most 40 % of what stands, at least one */
+	count = keys != NULL ? MIN(buildings, MAX(1u, keys->len * 2u / 5u)) : 0u;
+	chosen = g_array_new(FALSE, FALSE, sizeof(gint));
+	for (i = 0; keys != NULL && i < count && keys->len > 0; i++) {
+		guint pick;
+
+		pick = (guint)lf_random_range(self->random, 0, (gint)keys->len);
+		g_array_append_val(chosen, g_array_index(keys, gint, pick));
+		g_array_remove_index(keys, pick);
+	}
+	added = lf_town_damage_book_add(self->damage, town->name, (const gint *)chosen->data, chosen->len, casualties,
+	                                self->clock + period);
+	return added;
+}
+
+/* a plundered town's losses scale with the raiders: a building for every two, a body for every raider */
+static void
+inflict_raid_damage(
+	LfLiving *self,
+	Town     *town,
+	gint      attackers
+){
+	g_autofree gchar *text = NULL;
+	guint wrecked;
+	guint lost;
+
+	if (town == NULL || attackers <= 0 || !config_bool(self, "living-raid-damage"))
+		return;
+	lost = (guint)CLAMP(attackers, 1, 20);
+	wrecked = lf_living_damage_town(self, town->name, (guint)(attackers + 1) / 2u, lost);
+	if (wrecked == 0)
+		return;
+	text = g_strdup_printf(LF_TR("%s lies wrecked: %u buildings burnt and %u dead."), town->name, wrecked, lost);
+	post(self, text);
+}
+
+gint *
+lf_living_get_wrecked_buildings(
+	LfLiving    *self,
+	const gchar *town,
+	guint       *n_keys
+){
+	g_autoptr(GArray) keys = NULL;
+	gint *out;
+
+	g_return_val_if_fail(LF_IS_LIVING(self), NULL);
+	g_return_val_if_fail(n_keys != NULL, NULL);
+
+	keys = lf_town_damage_book_get_wrecked(self->damage, town);
+	*n_keys = keys != NULL ? keys->len : 0u;
+	if (keys == NULL)
+		return NULL;
+	out = g_new(gint, keys->len);
+	memcpy(out, keys->data, sizeof(gint) * keys->len);
+	return out;
+}
+
+gboolean
+lf_living_is_building_wrecked(
+	LfLiving    *self,
+	const gchar *town,
+	gint         key
+){
+	g_return_val_if_fail(LF_IS_LIVING(self), FALSE);
+	return town != NULL && lf_town_damage_book_is_wrecked(self->damage, town, key);
+}
+
+guint
+lf_living_get_casualties(
+	LfLiving    *self,
+	const gchar *town
+){
+	g_return_val_if_fail(LF_IS_LIVING(self), 0);
+	return town != NULL ? lf_town_damage_book_get_casualties(self->damage, town) : 0u;
+}
+
+gint
+lf_living_get_repair_cost(
+	LfLiving    *self,
+	const gchar *town
+){
+	g_return_val_if_fail(LF_IS_LIVING(self), 0);
+	return town != NULL ? (gint)lf_town_damage_book_get_wrecked_count(self->damage, town) * LF_LIVING_REPAIR_COST : 0;
+}
+
+gboolean
+lf_living_repair_building(
+	LfLiving     *self,
+	const gchar  *town,
+	gint          key,
+	GError      **error
+){
+	LfPlayer *player;
+	LfEntity *entity;
+
+	g_return_val_if_fail(LF_IS_LIVING(self), FALSE);
+	g_return_val_if_fail(town != NULL, FALSE);
+
+	if (!lf_town_damage_book_is_wrecked(self->damage, town, key)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "That building stands whole.");
+		return FALSE;
+	}
+	player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
+	if (player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "There is no one to pay for it.");
+		return FALSE;
+	}
+	entity = LF_ENTITY(player);
+	if (lf_entity_get_gold(entity) < LF_LIVING_REPAIR_COST) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "The repairs cost %d gold.", LF_LIVING_REPAIR_COST);
+		return FALSE;
+	}
+	lf_entity_set_gold(entity, lf_entity_get_gold(entity) - LF_LIVING_REPAIR_COST);
+	(void)lf_town_damage_book_repair(self->damage, town, key);
+	return TRUE;
+}
+
+guint
+lf_living_repair_town(
+	LfLiving     *self,
+	const gchar  *town,
+	GError      **error
+){
+	g_autoptr(GArray) keys = NULL;
+	guint repaired;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LIVING(self), 0);
+	g_return_val_if_fail(town != NULL, 0);
+
+	keys = lf_town_damage_book_get_wrecked(self->damage, town);
+	if (keys == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "Nothing in %s is wrecked.", town);
+		return 0;
+	}
+	repaired = 0;
+	for (i = 0; i < keys->len; i++) {
+		g_autoptr(GError) local = NULL;
+
+		if (!lf_living_repair_building(self, town, g_array_index(keys, gint, i), &local)) {
+			if (repaired == 0)
+				g_propagate_error(error, g_steal_pointer(&local));
+			break;
+		}
+		repaired++;
+	}
+	return repaired;
+}
+
+/* LF_HOOK_BUILDING_LOCKED: a wrecked building's doors are shut (no side effect: the tooltip asks too) */
+static gboolean
+on_building_locked(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfLiving *self;
+	const gchar *town;
+
+	self = LF_LIVING(user_data);
+	if (lf_town_damage_book_get_town_count(self->damage) == 0)
+		return FALSE;
+	town = current_town_name(self);
+	if (town != NULL && lf_town_damage_book_is_wrecked(self->damage, town,
+	                                                   (gint)lf_hook_event_get_int(event, "building-key", -1))) {
+		lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
+	}
+	return FALSE;
+}
+
+/*
+ * on_door_activate:
+ * The player grabs a wrecked building's door: the first time the town's
+ * cost of the repairs is told, and a second grab within 10 seconds pays
+ * it (LF_LIVING_REPAIR_COST gold) and the workmen rebuild the building.
+ * Any other activation goes on as usual.
+ */
+static gboolean
+on_door_activate(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	LfLiving *self;
+	const gchar *town;
+	gint64 now;
+	gint key;
+
+	self = LF_LIVING(user_data);
+	if (lf_town_damage_book_get_town_count(self->damage) == 0 ||
+	    g_strcmp0(lf_hook_event_get_string(event, "object-kind"), "static-door") != 0 ||
+	    g_strcmp0(lf_hook_event_get_string(event, "mode"), "grab") != 0 ||
+	    !lf_hook_event_has_field(event, "block-x"))
+		return FALSE;
+	town = current_town_name(self);
+	key = lf_building_directory_make_key((guint)lf_hook_event_get_int(event, "block-x", 0),
+	                                     (guint)lf_hook_event_get_int(event, "block-y", 0),
+	                                     (guint)lf_hook_event_get_int(event, "record", 0));
+	if (town == NULL || !lf_town_damage_book_is_wrecked(self->damage, town, key))
+		return FALSE;
+	now = g_get_monotonic_time();
+	if (self->pay_key == key && now <= self->pay_until) {
+		self->pay_key = -1;
+		if (lf_living_repair_building(self, town, key, &error))
+			text = g_strdup_printf(LF_TR("You pay %d gold and the workmen set to rebuilding."),
+			                       LF_LIVING_REPAIR_COST);
+		else
+			text = g_strdup(error->message);
+	} else {
+		self->pay_key = key;
+		self->pay_until = now + 10 * G_USEC_PER_SEC;
+		text = g_strdup_printf(LF_TR("This building was wrecked by raiders. The repairs cost %d gold: "
+		                             "activate the door again to pay."), LF_LIVING_REPAIR_COST);
+	}
+	post(self, text);
+	return TRUE;
+}
+
 /* the raid decided at its town */
 static void
 resolve_raid(
@@ -753,6 +1136,7 @@ resolve_raid(
 		*until = self->clock + (guint64)LF_LIVING_PLUNDER_DAYS * 86400u;
 		g_hash_table_replace(self->plundered, g_strdup(group->destination), until);
 		text = g_strdup_printf(LF_TR("Raiders have plundered %s."), group->destination);
+		inflict_raid_damage(self, town, attackers);
 	} else {
 		text = g_strdup_printf(LF_TR("The raiders were driven off from %s."), group->destination);
 	}
@@ -1172,6 +1556,11 @@ lf_living_advance(
 			self->spawn_timer -= 3600.0;
 			maybe_spawn(self);
 		}
+
+		/* --- the towns mend: a wrecked building every living.repair-days --- */
+		if (lf_town_damage_book_get_town_count(self->damage) > 0)
+			(void)lf_town_damage_book_advance(self->damage, self->clock,
+			                                  (guint64)MAX(config_int(self, "living-repair-days", 3), 1) * 86400u);
 
 		/* --- the raids --- */
 		if (config_bool(self, "living-raids")) {
@@ -1787,10 +2176,21 @@ lf_living_street_allowance(
 ){
 	LfLiving *self;
 
+	guint allowance;
+	guint lost;
+
 	self = session != NULL ? lf_living_get_for_session(session) : NULL;
-	if (self == NULL || !lf_living_schedules_enabled(self))
+	if (self == NULL)
 		return day ? max_population : 0u;
-	return (guint)ceil((gdouble)max_population * lf_day_plan_street_share(lf_living_session_hour(session)));
+	allowance = lf_living_schedules_enabled(self)
+	            ? (guint)ceil((gdouble)max_population * lf_day_plan_street_share(lf_living_session_hour(session)))
+	            : (day ? max_population : 0u);
+	/* a plundered town's dead leave its streets emptier (a quarter stays at least) */
+	lost = current_town_name(self) != NULL ? lf_town_damage_book_get_casualties(self->damage, current_town_name(self))
+	                                       : 0u;
+	if (lost > 0 && allowance > 0)
+		allowance = MAX(allowance - MIN(allowance, lost), (allowance + 3u) / 4u);
+	return allowance;
 }
 
 /* =========================================================================
@@ -1839,8 +2239,9 @@ lf_living_save_state(LfLiving *self)
 		g_variant_builder_add(&plundered, "(st)", (const gchar *)key, *(guint64 *)value);
 	/* lf_random_get_state() is (transfer full); "@" takes its own reference */
 	random_state = lf_random_get_state(self->random);
-	return g_variant_new("(tt@(ttu)dua" GROUP_TYPE "a(st))", self->clock, self->next_raid, random_state,
-	                     self->spawn_timer, self->next_id, &groups, &plundered);
+	return g_variant_new("(tt@(ttu)dua" GROUP_TYPE "a(st)@a" LF_TOWN_DAMAGE_TYPE ")", self->clock, self->next_raid,
+	                     random_state, self->spawn_timer, self->next_id, &groups, &plundered,
+	                     lf_town_damage_book_save(self->damage));
 }
 
 gboolean
@@ -1852,6 +2253,8 @@ lf_living_restore_state(
 	g_autoptr(GPtrArray) groups = NULL;
 	g_autoptr(GHashTable) plundered = NULL;
 	g_autoptr(GVariant) rng = NULL;
+	g_autoptr(GVariant) damage_state = NULL;
+	g_autoptr(LfTownDamageBook) damage = NULL;
 	g_autoptr(GVariantIter) group_iter = NULL;
 	g_autoptr(GVariantIter) plunder_iter = NULL;
 	g_autoptr(LfRandom) random = NULL;
@@ -1871,8 +2274,8 @@ lf_living_restore_state(
 		            g_variant_get_type_string(state), STATE_TYPE);
 		return FALSE;
 	}
-	g_variant_get(state, "(tt@(ttu)dua" GROUP_TYPE "a(st))", &clock, &next_raid, &rng, &spawn_timer, &next_id,
-	              &group_iter, &plunder_iter);
+	g_variant_get(state, "(tt@(ttu)dua" GROUP_TYPE "a(st)@a" LF_TOWN_DAMAGE_TYPE ")", &clock, &next_raid, &rng,
+	              &spawn_timer, &next_id, &group_iter, &plunder_iter, &damage_state);
 	random = lf_random_new(RANDOM_STREAM);
 	if (!lf_random_set_state(random, rng, error))
 		return FALSE;
@@ -1969,6 +2372,10 @@ lf_living_restore_state(
 		g_hash_table_replace(plundered, g_strdup(name), copy);
 	}
 
+	damage = lf_town_damage_book_new();
+	if (!lf_town_damage_book_restore(damage, damage_state, error))
+		return FALSE;
+
 	/* --- everything parsed: replace --- */
 	for (i = self->groups->len; i > 0; i--)
 		(void)lf_living_remove_group(self, (LfLivingGroup *)g_ptr_array_index(self->groups, i - 1));
@@ -1981,6 +2388,8 @@ lf_living_restore_state(
 	}
 	g_hash_table_unref(self->plundered);
 	self->plundered = (GHashTable *)g_steal_pointer(&plundered);
+	lf_town_damage_book_free(self->damage);
+	self->damage = (LfTownDamageBook *)g_steal_pointer(&damage);
 	g_set_object(&self->random, random);
 	self->clock = clock;
 	self->clock_set = TRUE;
@@ -2000,6 +2409,8 @@ lf_living_clear(LfLiving *self)
 	for (i = self->groups->len; i > 0; i--)
 		(void)lf_living_remove_group(self, (LfLivingGroup *)g_ptr_array_index(self->groups, i - 1));
 	g_hash_table_remove_all(self->plundered);
+	lf_town_damage_book_clear(self->damage);
+	self->pay_key = -1;
 	self->next_raid = 0;
 	self->spawn_timer = 0.0;
 	self->clock_set = FALSE;
@@ -2013,7 +2424,8 @@ static gboolean
 any_feature(LfLiving *self)
 {
 	return config_bool(self, "living-travellers") || config_bool(self, "living-caravans") ||
-	       config_bool(self, "living-raids") || self->groups->len > 0;
+	       config_bool(self, "living-raids") || self->groups->len > 0 ||
+	       lf_town_damage_book_get_town_count(self->damage) > 0;
 }
 
 /* LF_HOOK_PRE_UPDATE: the clock's advance, then near and far */
@@ -2197,6 +2609,10 @@ lf_living_attach(LfSession *session)
 		                                           self, NULL, 0);
 		self->new_game_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, self->owner, on_new_game,
 		                                             self, NULL, 0);
+		self->locked_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_BUILDING_LOCKED, self->owner,
+		                                           on_building_locked, self, NULL, 0);
+		self->door_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTIVATE, self->owner, on_door_activate,
+		                                         self, NULL, LF_HOOK_PRIORITY_EARLY);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

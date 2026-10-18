@@ -74,7 +74,7 @@ At every week boundary (a classic day divisible by 7) =lf_estate_advance_to()= r
 3. the businesses' week ([[file:business.org][business.org]]); properties with a business pay their upkeep there;
 4. the investments' week, and at month boundaries (day divisible by 30) their month ([[file:investments.org][investments.org]]).
 
-The ledger books every gold piece at the boundary's minute.  =estate-event= carries =event=, =id= (the property), =amount=, =region= and =text= for =bought=, =sold=, =rented=, =rent-ended=, =home=, =let=, =tenant-late=, =tenant-paid=, =tenant-damage=, =tenant-left=, =evicted=, =upkeep-owed=, =repossessed=, =repaired= and =furnished= (=id= is the piece there).
+The ledger books every gold piece at the boundary's minute.  =estate-event= carries =event=, =id= (the property), =amount=, =region= and =text= for =bought=, =sold=, =rented=, =rent-ended=, =home=, =let=, =tenant-late=, =tenant-paid=, =tenant-damage=, =tenant-left=, =evicted=, =upkeep-owed=, =repossessed=, =repaired=, =furnished=, =furniture-picked-up= and =furniture-set-down= (=id= is the piece in the furniture events).
 
 * Furniture and storage
 
@@ -84,11 +84,13 @@ The catalog is the table's =furniture= list: =bed= (120 gold), =chest= (60, stor
 |------+--------------|
 | =lf_estate_place_furniture(property, kind, position, yaw)= | buys and places a piece at an engine position of the property's interior (at most =furniture-max=, 40, a property; not in a let property) |
 | =lf_estate_place_furniture_here(kind)= | the placement mode: 1.5 m before the player, turned to face them, in the property the player stands in (the properties window's Furnish button, =lf.estate.furnish()=) |
-| =lf_estate_move_furniture(id, position, yaw)= | moves it |
+| =lf_estate_move_furniture(id, position, yaw)= | moves it (the drawn model and its solid body move in place; a chest's container goes with it) |
+| =lf_estate_carry_furniture()= | the *move mode*: inside a property of the player's (not a let one) the first call picks up the piece the player aims at (nearest the view ray within =LF_ESTATE_CARRY_REACH=, 4.5 m), the second sets it down where it hangs (the =furniture-move= key, KP9; the window's Carry button; =lf.estate.carry()=) |
+| =lf_estate_get_held_furniture()= | the piece being carried, 0 for none (=lf.estate.held()=) |
 | =lf_estate_remove_furniture(id)= | takes it away for =furniture-refund= (50 %) of its price; a chest that holds items refuses |
-| =lf_estate_open_storage(id)= | opens a chest (=0=: the first of the property the player stands in) in the loot window as a house container |
+| =lf_estate_open_storage(id)= | opens a chest (=0=: the first of the property the player stands in) in the loot window as a house container; activating a chest, wardrobe or cupboard in the world does the same (=activate= is consumed when the hit is within the piece's reach) |
 
-Pieces of the property the player stands in are drawn when its interior is entered, and at once when placed or moved: the model stands on its lowest point (as the interior builder places props), turned about the vertical axis; it has no collision.  A model the user's data lacks is skipped with a debug message.
+Pieces of the property the player stands in are drawn when its interior is entered, and at once when placed or moved: the model stands on its lowest point (as the interior builder places props), turned about the vertical axis; it is *solid* (the model's own collision triangles, a scene object in the interior's collision world: the player and the foes walk around it, a ray hits it so activation finds it) except while it is carried.  A carried piece follows the player every tick, 0.8 m plus half its width ahead, turned to face them, and is set down solid where it hangs; walking out of the property with it leaves it where it was last put.  Moving a piece changes the model's transform in place (=lf_scene_set_model_transform()=), so nothing is added to the scene per move.  A model the user's data lacks is skipped with a debug message (and has no body).
 
 * The ledger
 

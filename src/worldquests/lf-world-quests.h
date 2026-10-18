@@ -442,10 +442,34 @@ lf_world_quests_get_completed_total(LfWorldQuests *self);
  * @self: the boards
  *
  * Returns: (transfer full) (array zero-terminated=1): the rare mounts
- *   earned (ids), for the steeds to honour
+ *   earned (ids), every one the player ever won
  */
 gchar **
 lf_world_quests_get_mounts(LfWorldQuests *self);
+
+/**
+ * lf_world_quests_get_pending_mounts:
+ * @self: the boards
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the earned mounts
+ *   (ids) the steeds have not taken yet (steeds off, no free stall)
+ */
+gchar **
+lf_world_quests_get_pending_mounts(LfWorldQuests *self);
+
+/**
+ * lf_world_quests_grant_mounts:
+ * @self: the boards
+ *
+ * Gives every pending mount to the player as a rare horse
+ * (lf_steed_new_rare()) through lf_steeds_add(), so it can be called
+ * and ridden like any steed.  A refusal keeps the rest pending; the
+ * board's update tries again, and so does a new game's load.
+ *
+ * Returns: the mounts given now
+ */
+guint
+lf_world_quests_grant_mounts(LfWorldQuests *self);
 
 /**
  * lf_world_quests_get_materials:
@@ -465,7 +489,7 @@ lf_world_quests_get_materials(LfWorldQuests *self);
  *
  * Returns: (transfer floating): the "worldquests" section (a{sv}:
  *   "version" u, "seed" t, "serial" t, "day" t, "boards" av, "emissary"
- *   a(iub), "mounts" as, "materials" a{si}, "completed" u)
+ *   a(iub), "mounts" as, "mounts-pending" as, "materials" a{si}, "completed" u)
  */
 GVariant *
 lf_world_quests_save_state(LfWorldQuests *self);

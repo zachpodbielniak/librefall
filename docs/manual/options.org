@@ -488,7 +488,7 @@ Recoverable arrows and fletching ([[file:../combat/feel.org][combat/feel.org]]);
 | =arrows.recovery= | =false= | boolean | Arrows are recovered by chance: from a foe's body by arrows.hit-recovery, stuck in the world by arrows.miss-recovery (classic: every hit lands in the body, every miss is lost) (M11) |
 | =arrows.hit-recovery= | =50= | 0 .. 100 | With arrows.recovery, the percent of arrows that hit a foe and stay whole in its body (M11) |
 | =arrows.miss-recovery= | =75= | 0 .. 100 | With arrows.recovery, the percent of arrows that miss and stick in the world to be picked up (M11) |
-| =arrows.fletching= | =false= | boolean | The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11) |
+| =arrows.fletching= | =false= | boolean | The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11); with =professions.enabled= it cuts the wood into the materials bag instead (rough timber, feathers) and the fletching profession makes the arrows |
 
 ** =combat=
 
@@ -629,6 +629,7 @@ A rare named boss in each region on a timer ([[file:../events/world-bosses.org][
 | =world-bosses.adds= | =2= | 0 .. 8 | Foes a world boss calls to its side when it enters its second and its third phase (M13) |
 | =world-bosses.signature-chance= | =250= | 0 .. 1000 | Per mille of kills that drop its signature legendary (the first kill of each region's boss always does) (M13) |
 | =world-bosses.party-size= | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline) (M13) |
+| =world-bosses.leash= | =150= | number 0 .. 5000 | Metres a world boss may be drawn from its site before it breaks off and resets there with full health; 0 turns the leash off, and the player's death resets it too (M13) |
 
 ** =estate=, =business=, =invest=
 
@@ -654,6 +655,8 @@ The living world (M13, [[file:../living/00_index.org][living/]]): day plans in t
 | =living.near-distance= | =1= | number 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
 | =living.bandit-chance= | =10= | number 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
 | =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
+| =living.raid-damage= | =true= | boolean | A raid that plunders a town wrecks some of its buildings (their doors stay shut) and kills townspeople until the town mends or you pay for the repairs (needs =living.raids=; M13) |
+| =living.repair-days= | =3= | number 1 .. 60 | Game days a plundered town takes to repair one wrecked building and fill one of the lost townspeople's places (M13) |
 
 ** =survival=
 

@@ -509,6 +509,56 @@ host_wq_mounts(
 	return TRUE;
 }
 
+/* lf.worldquests.pending_mounts() -> "a,b": earned mounts the steeds have not taken */
+static gboolean
+host_wq_pending_mounts(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_auto(GStrv) mounts = NULL;
+	g_autofree gchar *text = NULL;
+	LfWorldQuests *boards;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.worldquests.pending_mounts", n_args, 0, 0, error))
+		return FALSE;
+	boards = require_boards(user_data, "lf.worldquests.pending_mounts", error);
+	if (boards == NULL)
+		return FALSE;
+	mounts = lf_world_quests_get_pending_mounts(boards);
+	text = g_strjoinv(",", mounts);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
+/* lf.worldquests.grant_mounts() -> int: pending mounts given to the stable now */
+static gboolean
+host_wq_grant_mounts(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorldQuests *boards;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.worldquests.grant_mounts", n_args, 0, 0, error))
+		return FALSE;
+	boards = require_boards(user_data, "lf.worldquests.grant_mounts", error);
+	if (boards == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, (gint)lf_world_quests_grant_mounts(boards));
+	return TRUE;
+}
+
 /* =========================================================================
  * Templates
  * ========================================================================= */
@@ -690,6 +740,8 @@ const LfHostFunction lf_script_api_worldquests_functions[] = {
 	{ "lf_worldquests_emissary_paid", host_wq_emissary_paid },
 	{ "lf_worldquests_completed", host_wq_completed },
 	{ "lf_worldquests_mounts", host_wq_mounts },
+	{ "lf_worldquests_pending_mounts", host_wq_pending_mounts },
+	{ "lf_worldquests_grant_mounts", host_wq_grant_mounts },
 	{ "lf_worldquests_add_templates", host_wq_add_templates },
 	{ "lf_worldquests_remove_templates", host_wq_remove_templates },
 	{ "lf_worldquests_templates", host_wq_templates },

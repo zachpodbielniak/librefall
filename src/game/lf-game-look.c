@@ -595,6 +595,15 @@ lf_game_input_estate(
 ){
 	guint kind;
 
+	/* M13 gaps (U13.11): the move mode, in the world (no window open) */
+	if (game->session != NULL && !ui_consumed && !game->paused && lf_input_was_pressed(game->input, "furniture-move") &&
+	    (game->ui == NULL || !lf_ui_windows_any_open(game->ui)) && lf_estate_get_for_session(game->session) != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_estate_carry_furniture(lf_estate_get_for_session(game->session), &error))
+			lf_session_post_message(game->session, error->message);
+		return;
+	}
 	if (game->ui == NULL || game->session == NULL || ui_consumed || game->paused ||
 	    !lf_input_was_pressed(game->input, "estate"))
 		return;

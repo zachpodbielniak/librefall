@@ -1325,6 +1325,133 @@ test_session(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* the live bundles of the player named "Well fed: ..." (a meal's timed effects) */
+static guint
+meal_bundles(
+	LfEntity *player,
+	gchar   **name
+){
+	LfEffectManager *manager;
+	guint count;
+	guint i;
+
+	manager = lf_entity_get_effects(player);
+	count = 0;
+	for (i = 0; i < lf_effect_manager_get_bundle_count(manager); i++) {
+		LfLiveBundle *bundle;
+
+		bundle = lf_effect_manager_get_bundle(manager, i);
+		if (g_str_has_prefix(lf_live_bundle_get_name(bundle), "Well fed: ")) {
+			count++;
+			if (name != NULL) {
+				g_free(*name);
+				*name = g_strdup(lf_live_bundle_get_name(bundle));
+			}
+		}
+	}
+	return count;
+}
+
+/*
+ * test_meal_buffs (M13 gaps): a cooked meal gives timed effects, not
+ * only health: hunters-stew Fortify Strength and Endurance, grilled
+ * fish Endurance; a better meal more and longer; one meal's buffs at a
+ * time; they end on the game clock and are kept by the save.
+ */
+static void
+test_meal_buffs(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *name = NULL;
+	LfProfessions *p;
+	LfMaterialsBag *bag;
+	LfEntity *player;
+	LfSaveGame *save;
+	gint strength;
+	gint endurance;
+	gint scale;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	saves = g_build_filename(world.root, "saves", NULL);
+	g_object_set(world.config, "saves-dir", saves, "professions-enabled", TRUE, NULL);
+	session = lf_ts_world_new_session(&world);
+	{
+		g_autoptr(LfNewGameOptions) options = NULL;
+
+		options = lf_new_game_options_new_from_config(world.config);
+		g_assert_true(lf_new_game_start(session, options, &error));
+		g_assert_no_error(error);
+	}
+	p = lf_professions_get_for_session(session);
+	bag = lf_professions_get_bag(p);
+	player = LF_ENTITY(lf_session_get_player(session));
+	strength = lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH);
+	endurance = lf_entity_get_attribute(player, LF_ATTRIBUTE_ENDURANCE);
+	g_assert_cmpuint(meal_bundles(player, NULL), ==, 0);
+
+	/* --- a stew: two effects in one bundle named for the meal --- */
+	lf_materials_bag_add(bag, "hunters-stew", LF_ITEM_TIER_COMMON, 1);
+	g_assert_true(lf_professions_eat(p, "hunters-stew", player, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(meal_bundles(player, &name), ==, 1);
+	g_assert_cmpstr(name, ==, "Well fed: Hunter's Stew");
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH), ==, strength + 5);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_ENDURANCE), ==, endurance + 5);
+
+	/* --- another meal replaces it: never stacked --- */
+	lf_materials_bag_add(bag, "grilled-fish", LF_ITEM_TIER_COMMON, 1);
+	g_assert_true(lf_professions_eat(p, "grilled-fish", player, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(meal_bundles(player, &name), ==, 1);
+	g_assert_cmpstr(name, ==, "Well fed: Grilled Fish");
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH), ==, strength);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_ENDURANCE), ==, endurance + 3);
+
+	/* --- the same meal twice does not double it --- */
+	lf_materials_bag_add(bag, "grilled-fish", LF_ITEM_TIER_COMMON, 1);
+	g_assert_true(lf_professions_eat(p, "grilled-fish", player, &error));
+	g_assert_cmpuint(meal_bundles(player, NULL), ==, 1);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_ENDURANCE), ==, endurance + 3);
+
+	/* --- a better meal gives more (+25 % a tier above common) --- */
+	lf_materials_bag_add(bag, "hunters-stew", LF_ITEM_TIER_EPIC, 1);
+	g_assert_true(lf_professions_eat(p, "hunters-stew", player, &error));
+	scale = 100 + 25 * ((gint)LF_ITEM_TIER_EPIC - (gint)LF_ITEM_TIER_COMMON);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH), ==, strength + 5 * scale / 100);
+	g_assert_cmpuint(meal_bundles(player, NULL), ==, 1);
+
+	/* --- the save keeps the meal; the game clock ends it --- */
+	save = lf_session_get_save_game(session);
+	g_assert_true(lf_save_game_save(save, "meal", LF_SAVE_KIND_MANUAL, NULL, &error));
+	g_assert_no_error(error);
+	lf_world_time_raise_time(lf_session_get_world_time(session), 60.0 * 60.0);
+	lf_session_step(session, 1.0 / 60.0);
+	/* an hour later the epic stew (210 minutes) still holds */
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH), ==, strength + 5 * scale / 100);
+	g_assert_true(lf_save_game_load(save, "meal", &error));
+	g_assert_no_error(error);
+	player = LF_ENTITY(lf_session_get_player(session));
+	g_assert_cmpuint(meal_bundles(player, NULL), ==, 1);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH), ==, strength + 5 * scale / 100);
+	lf_world_time_raise_time(lf_session_get_world_time(session), 5.0 * 3600.0);
+	lf_session_step(session, 1.0 / 60.0);
+	g_assert_cmpuint(meal_bundles(player, NULL), ==, 0);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_STRENGTH), ==, strength);
+	g_assert_cmpint(lf_entity_get_attribute(player, LF_ATTRIBUTE_ENDURANCE), ==, endurance);
+
+	/* --- a meal without buffs gives none (wild berries) --- */
+	lf_materials_bag_add(bag, "wild-berries", LF_ITEM_TIER_COMMON, 1);
+	g_assert_true(lf_professions_eat(p, "wild-berries", player, &error));
+	g_assert_cmpuint(meal_bundles(player, NULL), ==, 0);
+
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
+}
+
 int
 main(
 	int    argc,
@@ -1346,5 +1473,6 @@ main(
 	g_test_add_func("/professions/state/round-trip", test_state_round_trip);
 	g_test_add_func("/professions/gear-salvage", test_gear_bag);
 	g_test_add_func("/professions/session", test_session);
+	g_test_add_func("/professions/meal-buffs", test_meal_buffs);
 	return g_test_run();
 }

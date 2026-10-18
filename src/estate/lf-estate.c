@@ -18,6 +18,7 @@
 #include "estate/lf-estate-private.h"
 #include "economy/lf-economy-private.h"
 #include "save/lf-save-migrations-private.h"
+#include "world/lf-scene-geometry-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -66,11 +67,22 @@ typedef struct {
 	guint  conditions;
 } Override;
 
-/* a piece drawn in the current scene */
+/* a piece drawn in the current scene: its model and, unless it is being
+ * carried, the scene object whose collision stops the player */
 typedef struct {
-	guint  furniture;
-	gint   model;
+	guint           furniture;
+	gint            model;
+	LfSceneObject  *object;
 } Drawn;
+
+static void
+drawn_clear(gpointer data)
+{
+	Drawn *d;
+
+	d = (Drawn *)data;
+	g_clear_object(&d->object);
+}
 
 struct _LfEstate {
 	GObject         parent_instance;
@@ -79,7 +91,7 @@ struct _LfEstate {
 	LfSession      *session;        /* weak */
 	LfHookBus      *hooks;          /* owned, nullable */
 	gchar          *owner;          /* this instance's hook owner */
-	guint           hook_ids[4];
+	guint           hook_ids[5];
 	gboolean        section_seen;   /* the "estate" section came with this load */
 
 	LfLedger       *ledger;         /* owned */
@@ -99,6 +111,7 @@ struct _LfEstate {
 
 	GArray         *drawn;          /* Drawn: pieces in the current scene */
 	gpointer        drawn_scene;    /* the scene they were added to (compared only) */
+	guint           held;           /* the piece being carried (move mode), 0 none */
 };
 
 enum {
@@ -277,6 +290,7 @@ lf_estate_init(LfEstate *self)
 	self->furniture = g_ptr_array_new_with_free_func((GDestroyNotify)lf_furniture_unref);
 	self->overrides = g_array_new(FALSE, FALSE, sizeof(Override));
 	self->drawn = g_array_new(FALSE, FALSE, sizeof(Drawn));
+	g_array_set_clear_func(self->drawn, drawn_clear);
 	self->next_property = 1;
 	self->next_furniture = 1;
 }
@@ -1560,6 +1574,11 @@ lf_estate_get_furniture_price(const gchar *kind)
 }
 
 static void draw_piece(LfEstate *self, LfFurniture *piece);
+static void reposition_piece(LfEstate *self, LfFurniture *piece);
+static void carry_spot(LfEstate *self, gdouble distance, gdouble *where, gdouble *yaw);
+static void detach_collision(LfEstate *self, Drawn *d);
+static gboolean piece_engine(LfEstate *self, const LfFurniture *piece, LfMesh **mesh_out, LfTransform *engine,
+                             gfloat *extent);
 
 /* a load id no other container uses: the estate's tag, the piece id */
 static guint64
@@ -1649,11 +1668,13 @@ lf_estate_place_furniture_here(
 	GError      **error
 ){
 	LfProperty *p;
-	gfloat feet[3];
-	gfloat eye[3];
-	gfloat dir[3];
+	LfFurniture probe;
+	LfTransform engine;
+	gfloat extent;
+	guint32 model;
+	gboolean storage;
+	gint price;
 	gdouble where[3];
-	gdouble length;
 	gdouble yaw;
 
 	g_return_val_if_fail(LF_IS_ESTATE(self), 0);
@@ -1663,20 +1684,17 @@ lf_estate_place_furniture_here(
 		refuse(error, "Furniture is placed inside a property of yours.");
 		return 0;
 	}
-	lf_session_get_player_position(self->session, feet);
-	lf_session_get_player_ray(self->session, eye, dir);
-	/* 1.5 m ahead on the floor, turned to face the player */
-	length = sqrt((gdouble)dir[0] * dir[0] + (gdouble)dir[2] * dir[2]);
-	if (length < 1e-4) {
-		dir[0] = 0.0f;
-		dir[2] = -1.0f;
-		length = 1.0;
+	/* ahead on the floor, turned to face the player, clear of the player's own
+	 * space: 0.8 m plus half the piece's width (1.5 m when its model is unknown) */
+	extent = 0.7f;
+	if (kind != NULL && catalog(kind, &price, &model, &storage)) {
+		memset(&probe, 0, sizeof(probe));
+		probe.model = model;
+		if (piece_engine(self, &probe, NULL, &engine, &extent))
+			extent = MIN(extent, 3.0f);
 	}
-	where[0] = feet[0] + 1.5 * dir[0] / length;
-	where[1] = feet[1];
-	where[2] = feet[2] + 1.5 * dir[2] / length;
-	yaw = atan2(-(gdouble)dir[0], -(gdouble)dir[2]) * 180.0 / G_PI + 180.0;
-	return lf_estate_place_furniture(self, p->id, kind, where, fmod(yaw, 360.0), error);
+	carry_spot(self, 0.8 + (gdouble)extent, where, &yaw);
+	return lf_estate_place_furniture(self, p->id, kind, where, yaw, error);
 }
 
 LfFurniture *
@@ -1715,11 +1733,176 @@ lf_estate_move_furniture(
 		return FALSE;
 	memcpy(f->position, position, sizeof(f->position));
 	f->yaw = yaw;
-	/* drawn again where it stands now */
-	forget_drawn(self, id);
-	draw_piece(self, f);
+	/* a chest's items stay with it: its container moves too */
+	if (f->storage != NULL) {
+		gfloat where[3];
+
+		where[0] = (gfloat)position[0];
+		where[1] = (gfloat)position[1];
+		where[2] = (gfloat)position[2];
+		lf_container_set_position(f->storage, where);
+	}
+	/* the drawn model and its solid body move in place */
+	reposition_piece(self, f);
 	lf_estate_changed(self);
 	return TRUE;
+}
+
+/* the carry spot: @distance metres ahead of the player on the floor, @yaw turned to face the player */
+static void
+carry_spot(
+	LfEstate *self,
+	gdouble   distance,
+	gdouble  *where,
+	gdouble  *yaw
+){
+	gfloat feet[3];
+	gfloat eye[3];
+	gfloat dir[3];
+	gdouble length;
+
+	lf_session_get_player_position(self->session, feet);
+	lf_session_get_player_ray(self->session, eye, dir);
+	length = sqrt((gdouble)dir[0] * dir[0] + (gdouble)dir[2] * dir[2]);
+	if (length < 1e-4) {
+		dir[0] = 0.0f;
+		dir[2] = -1.0f;
+		length = 1.0;
+	}
+	where[0] = feet[0] + distance * dir[0] / length;
+	where[1] = feet[1];
+	where[2] = feet[2] + distance * dir[2] / length;
+	*yaw = fmod(atan2(-(gdouble)dir[0], -(gdouble)dir[2]) * 180.0 / G_PI + 180.0, 360.0);
+}
+
+guint
+lf_estate_get_held_furniture(LfEstate *self)
+{
+	g_return_val_if_fail(LF_IS_ESTATE(self), 0);
+	return self->held;
+}
+
+/* the piece of the property here the player aims at: nearest to the view ray within reach; NULL for none */
+static LfFurniture *
+aimed_piece(
+	LfEstate   *self,
+	LfProperty *here
+){
+	LfFurniture *best;
+	gdouble best_distance;
+	gfloat eye[3];
+	gfloat dir[3];
+	guint i;
+
+	best = NULL;
+	best_distance = 1e9;
+	if (!lf_session_get_player_ray(self->session, eye, dir))
+		return NULL;
+	for (i = 0; i < self->furniture->len; i++) {
+		LfFurniture *f;
+		LfTransform engine;
+		gfloat extent;
+		gdouble v[3];
+		gdouble along;
+		gdouble miss;
+
+		f = (LfFurniture *)g_ptr_array_index(self->furniture, i);
+		if (f->property != here->id || !piece_engine(self, f, NULL, &engine, &extent))
+			continue;
+		/* the vector from the eye to the piece's middle (half a metre up) */
+		v[0] = f->position[0] - (gdouble)eye[0];
+		v[1] = f->position[1] + 0.5 - (gdouble)eye[1];
+		v[2] = f->position[2] - (gdouble)eye[2];
+		along = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
+		if (along < 0.0 || along > LF_ESTATE_CARRY_REACH)
+			continue;
+		miss = sqrt(MAX(0.0, v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along));
+		/* the ray may pass a little over a low piece: the reach is its half width and a generous margin */
+		if (miss <= MAX(1.2, (gdouble)extent + 0.8) && miss < best_distance) {
+			best = f;
+			best_distance = miss;
+		}
+	}
+	return best;
+}
+
+gboolean
+lf_estate_carry_furniture(
+	LfEstate  *self,
+	GError   **error
+){
+	LfFurniture *piece;
+	LfProperty *here;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ESTATE(self), FALSE);
+
+	/* --- set down what is carried: solid again where it stands --- */
+	if (self->held != 0) {
+		guint held;
+
+		held = self->held;
+		self->held = 0;
+		piece = lf_estate_get_furniture_piece(self, held);
+		if (piece != NULL)
+			reposition_piece(self, piece);
+		lf_estate_emit(self, LF_HOOK_ESTATE_EVENT, "furniture-set-down", held, 0, 0, piece != NULL ? piece->kind : "");
+		lf_estate_changed(self);
+		return TRUE;
+	}
+
+	/* --- pick up what the player aims at, inside a property of theirs --- */
+	here = property_here(self);
+	if (here == NULL || here->state == LF_PROPERTY_STATE_LET) {
+		refuse(error, "Furniture is moved inside a property of yours.");
+		return FALSE;
+	}
+	piece = aimed_piece(self, here);
+	if (piece == NULL) {
+		refuse(error, "There is nothing to pick up there.");
+		return FALSE;
+	}
+	self->held = piece->id;
+	/* a carried piece is not solid: the player walks with it */
+	for (i = 0; i < self->drawn->len; i++) {
+		Drawn *d;
+
+		d = &g_array_index(self->drawn, Drawn, i);
+		if (d->furniture == piece->id)
+			detach_collision(self, d);
+	}
+	lf_estate_emit(self, LF_HOOK_ESTATE_EVENT, "furniture-picked-up", piece->id, 0, here->region, piece->kind);
+	return TRUE;
+}
+
+/* a carried piece follows the player: ahead of them, facing them; set down where it hangs when they leave */
+static void
+carry_update(LfEstate *self)
+{
+	LfFurniture *piece;
+	LfProperty *here;
+	LfTransform engine;
+	gfloat extent;
+	gdouble where[3];
+	gdouble yaw;
+
+	if (self->held == 0 || self->session == NULL)
+		return;
+	piece = lf_estate_get_furniture_piece(self, self->held);
+	here = property_here(self);
+	if (piece == NULL || here == NULL || here->id != piece->property) {
+		/* the player left the property, or the piece is gone: it stays where it was last put */
+		self->held = 0;
+		if (piece != NULL)
+			lf_estate_changed(self);
+		return;
+	}
+	if (!piece_engine(self, piece, NULL, &engine, &extent))
+		extent = 0.5f;
+	carry_spot(self, 0.8 + (gdouble)extent, where, &yaw);
+	memcpy(piece->position, where, sizeof(piece->position));
+	piece->yaw = yaw;
+	reposition_piece(self, piece);
 }
 
 gboolean
@@ -1830,6 +2013,66 @@ current_scene(LfEstate *self)
 	return world != NULL ? lf_world_get_scene(world) : NULL;
 }
 
+/* the load id of a piece's collision object (the estate's tag, the piece id) */
+static guint64
+collision_load_id(guint id)
+{
+	return G_GUINT64_CONSTANT(0x4543000000000000) | (guint64)id;
+}
+
+/* takes a drawn piece's collision out of the active space's collision world */
+static void
+detach_collision(
+	LfEstate *self,
+	Drawn    *d
+){
+	LfWorld *world;
+
+	if (d->object == NULL)
+		return;
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	if (world != NULL && lf_world_get_collision(world) != NULL)
+		(void)lf_collision_world_remove_object(lf_world_get_collision(world), d->object);
+	g_clear_object(&d->object);
+}
+
+/*
+ * attach_collision:
+ * Gives a drawn piece its solid body: a scene object with the model's own
+ * collision triangles at the piece's placement, added to the collision
+ * world of the space the player is in, so the player and the foes cannot
+ * walk through it.  Not added to the scene: activation finds a piece by
+ * its position (on_activate), movement by the collision world.
+ */
+static void
+attach_collision(
+	LfEstate          *self,
+	LfScene           *scene,
+	Drawn             *d,
+	const LfFurniture *piece,
+	const LfTransform *engine
+){
+	g_autoptr(GError) error = NULL;
+	LfSceneObject *object;
+	LfWorld *world;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	if (world == NULL || lf_world_get_collision(world) == NULL || d->object != NULL)
+		return;
+	object = lf_scene_geometry_new_model_object(scene, LF_SCENE_OBJECT_KIND_CONTAINER, piece->model,
+	                                            collision_load_id(piece->id), engine, &error);
+	if (object == NULL) {
+		g_debug("estate: furniture %u has no collision: %s", piece->id, error != NULL ? error->message : "?");
+		return;
+	}
+	if (!lf_collision_world_add_object(lf_world_get_collision(world), object, &error)) {
+		g_debug("estate: furniture %u not solid: %s", piece->id, error != NULL ? error->message : "?");
+		g_object_unref(object);
+		return;
+	}
+	d->object = object;
+}
+
 static void
 forget_drawn(
 	LfEstate *self,
@@ -1845,12 +2088,60 @@ forget_drawn(
 		d = &g_array_index(self->drawn, Drawn, i);
 		if (d->furniture != furniture)
 			continue;
-		if (scene != NULL && (gpointer)scene == self->drawn_scene && d->model >= 0 &&
-		    (guint)d->model < lf_scene_get_model_count(scene))
-			lf_scene_set_model_visible(scene, (guint)d->model, FALSE);
+		if (scene != NULL && (gpointer)scene == self->drawn_scene) {
+			detach_collision(self, d);
+			if (d->model >= 0 && (guint)d->model < lf_scene_get_model_count(scene))
+				lf_scene_set_model_visible(scene, (guint)d->model, FALSE);
+		}
 		g_array_remove_index(self->drawn, i);
 		return;
 	}
+}
+
+/*
+ * piece_engine:
+ * The engine placement of a piece, as the interior builder places props:
+ * on its lowest point, in Unity space (Z mirrored), turned about Y.  Also
+ * the piece's mesh and half its horizontal extent in metres.  FALSE when
+ * the model does not load.
+ */
+static gboolean
+piece_engine(
+	LfEstate          *self,
+	const LfFurniture *piece,
+	LfMesh           **mesh_out,
+	LfTransform       *engine,
+	gfloat            *extent
+){
+	g_autoptr(GError) error = NULL;
+	LfTransform unity;
+	LfMesh *mesh;
+	gfloat pos[3];
+	gfloat rot[3];
+	gfloat min[3];
+	gfloat max[3];
+
+	if (self->session == NULL || lf_session_get_assets(self->session) == NULL)
+		return FALSE;
+	mesh = lf_assets_get_mesh(lf_session_get_assets(self->session), piece->model, &error);
+	if (mesh == NULL) {
+		g_debug("estate: furniture model %u: %s", piece->model, error != NULL ? error->message : "missing");
+		return FALSE;
+	}
+	lf_mesh_get_bounds(lf_mesh_get_original(mesh), min, max);
+	pos[0] = (gfloat)piece->position[0];
+	pos[1] = (gfloat)piece->position[1] + max[1] * LF_WORLD_SCALE;
+	pos[2] = -(gfloat)piece->position[2];
+	rot[0] = 0.0f;
+	rot[1] = (gfloat)piece->yaw;
+	rot[2] = 0.0f;
+	lf_transform_unity_trs(pos, rot, NULL, &unity);
+	lf_transform_from_unity(&unity, engine);
+	if (mesh_out != NULL)
+		*mesh_out = mesh;
+	if (extent != NULL)
+		*extent = 0.5f * MAX(max[0] - min[0], max[2] - min[2]) * LF_WORLD_SCALE;
+	return TRUE;
 }
 
 /* draws @piece when the player stands in its property */
@@ -1860,15 +2151,10 @@ draw_piece(
 	LfFurniture *piece
 ){
 	g_autoptr(GError) error = NULL;
-	LfTransform unity;
 	LfTransform engine;
 	LfProperty *here;
 	LfScene *scene;
 	LfMesh *mesh;
-	gfloat pos[3];
-	gfloat rot[3];
-	gfloat min[3];
-	gfloat max[3];
 	Drawn d;
 
 	here = property_here(self);
@@ -1879,29 +2165,63 @@ draw_piece(
 		g_array_set_size(self->drawn, 0);
 		self->drawn_scene = scene;
 	}
-	mesh = lf_assets_get_mesh(lf_session_get_assets(self->session), piece->model, &error);
-	if (mesh == NULL) {
-		g_debug("estate: furniture model %u: %s", piece->model, error != NULL ? error->message : "missing");
+	if (!piece_engine(self, piece, &mesh, &engine, NULL))
 		return;
-	}
-	/* as the interior builder places props: on its lowest point, in
-	 * Unity space (Z mirrored), turned about Y */
-	lf_mesh_get_bounds(lf_mesh_get_original(mesh), min, max);
-	pos[0] = (gfloat)piece->position[0];
-	pos[1] = (gfloat)piece->position[1] + max[1] * LF_WORLD_SCALE;
-	pos[2] = -(gfloat)piece->position[2];
-	rot[0] = 0.0f;
-	rot[1] = (gfloat)piece->yaw;
-	rot[2] = 0.0f;
-	lf_transform_unity_trs(pos, rot, NULL, &unity);
-	lf_transform_from_unity(&unity, &engine);
 	d.furniture = piece->id;
+	d.object = NULL;
 	d.model = lf_scene_add_model_mesh(scene, mesh, &engine, FALSE, &error);
 	if (d.model < 0) {
 		g_debug("estate: furniture %u not drawn: %s", piece->id, error != NULL ? error->message : "?");
 		return;
 	}
+	/* a carried piece is not solid until it is set down */
+	if (piece->id != self->held)
+		attach_collision(self, scene, &d, piece, &engine);
 	g_array_append_val(self->drawn, d);
+}
+
+/*
+ * reposition_piece:
+ * A piece that is already drawn moves where its record says: the model's
+ * transform changes in place (nothing is added to the scene) and its
+ * solid body follows; a piece not drawn yet is drawn.
+ */
+static void
+reposition_piece(
+	LfEstate    *self,
+	LfFurniture *piece
+){
+	LfTransform engine;
+	LfScene *scene;
+	LfMesh *mesh;
+	guint i;
+
+	scene = current_scene(self);
+	if (scene == NULL || (gpointer)scene != self->drawn_scene) {
+		draw_piece(self, piece);
+		return;
+	}
+	for (i = 0; i < self->drawn->len; i++) {
+		Drawn *d;
+		LfWorld *world;
+
+		d = &g_array_index(self->drawn, Drawn, i);
+		if (d->furniture != piece->id)
+			continue;
+		if (!piece_engine(self, piece, &mesh, &engine, NULL))
+			return;
+		lf_scene_set_model_transform(scene, (guint)d->model, &engine);
+		world = lf_session_get_world(self->session);
+		if (d->object != NULL && piece->id != self->held) {
+			lf_scene_object_set_transform(d->object, &engine);
+			if (world != NULL && lf_world_get_collision(world) != NULL)
+				lf_collision_world_update_object(lf_world_get_collision(world), d->object);
+		} else if (d->object == NULL && piece->id != self->held) {
+			attach_collision(self, scene, d, piece, &engine);
+		}
+		return;
+	}
+	draw_piece(self, piece);
 }
 
 guint
@@ -2461,6 +2781,7 @@ on_post_update(
 	self->section_seen = FALSE;
 	if (self->session != NULL && lf_session_get_world_time(self->session) != NULL)
 		lf_estate_advance_to(self, lf_economy_now(self->session));
+	carry_update(self);
 	return FALSE;
 }
 
@@ -2478,6 +2799,57 @@ on_load(
 		lf_estate_reset(self);
 	self->section_seen = FALSE;
 	return FALSE;
+}
+
+/*
+ * on_activate:
+ * Activating a chest, wardrobe or cupboard of the property the player
+ * stands in opens its items (the solid body lets the ray hit it): the
+ * piece nearest the hit point within its reach.  Other activations, and
+ * any while a piece is carried, go on as usual.
+ */
+static gboolean
+on_activate(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfEstate *self;
+	LfProperty *here;
+	LfFurniture *best;
+	gdouble best_distance;
+	gdouble x;
+	gdouble z;
+	gdouble y;
+	guint i;
+
+	self = LF_ESTATE(user_data);
+	if (self->held != 0 || !lf_hook_event_get_boolean(event, "hit", FALSE) ||
+	    g_strcmp0(lf_hook_event_get_string(event, "mode"), "grab") != 0)
+		return FALSE;
+	here = property_here(self);
+	if (here == NULL)
+		return FALSE;
+	x = lf_hook_event_get_double(event, "x", 0.0);
+	y = lf_hook_event_get_double(event, "y", 0.0);
+	z = lf_hook_event_get_double(event, "z", 0.0);
+	best = NULL;
+	best_distance = 1e9;
+	for (i = 0; i < self->furniture->len; i++) {
+		LfFurniture *f;
+		LfTransform engine;
+		gfloat extent;
+		gdouble d;
+
+		f = (LfFurniture *)g_ptr_array_index(self->furniture, i);
+		if (f->property != here->id || f->storage == NULL || !piece_engine(self, f, NULL, &engine, &extent))
+			continue;
+		d = sqrt((x - f->position[0]) * (x - f->position[0]) + (z - f->position[2]) * (z - f->position[2]));
+		if (d <= (gdouble)extent + 0.35 && y >= f->position[1] - 0.3 && y <= f->position[1] + 2.5 && d < best_distance) {
+			best = f;
+			best_distance = d;
+		}
+	}
+	return best != NULL && lf_estate_open_storage(self, best->id, NULL);
 }
 
 static gboolean
@@ -2516,6 +2888,9 @@ lf_estate_attach(LfSession *session)
 		                                             on_interior_enter, self, NULL, 0);
 		self->hook_ids[3] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, self->owner, on_load, self,
 		                                             NULL, 0);
+		/* before the activation's own handling (the hit may be a wall behind the piece) */
+		self->hook_ids[4] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTIVATE, self->owner, on_activate,
+		                                             self, NULL, 50);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL) {

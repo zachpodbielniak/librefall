@@ -74,6 +74,13 @@ G_BEGIN_DECLS
 #define LF_LIVING_FIGHT_SECONDS (1800.0)
 
 /**
+ * LF_LIVING_REPAIR_COST:
+ * Gold the repair of one wrecked building costs the player
+ * (lf_living_repair_building()).
+ */
+#define LF_LIVING_REPAIR_COST (150)
+
+/**
  * LF_LIVING_PLUNDER_DAYS:
  * Days a plundered town stays plundered.
  */
@@ -748,6 +755,133 @@ gboolean
 lf_living_is_town_plundered(
 	LfLiving    *self,
 	const gchar *town
+);
+
+/**
+ * lf_living_damage_town:
+ * @self: the living world
+ * @town: a town's name
+ * @buildings: how many buildings to wreck (at most 40 % of the ones that
+ *   stand, at least one when any can)
+ * @casualties: townspeople lost
+ *
+ * What a plundering raid does (living.raid-damage; scripts and mods may
+ * call it too): picks the buildings (shops, taverns and houses; never a
+ * temple, a guild hall, the palace, the bank, a special building or a
+ * property of the player's estate) with the world's seeded random
+ * source, records them and the dead, and starts the town's repairs: a
+ * building every living.repair-days game days.  A wrecked building's
+ * doors stay shut (%LF_HOOK_BUILDING_LOCKED denies), the streets of the
+ * town hold fewer people, and both are saved with the living world.
+ *
+ * Returns: the buildings newly wrecked (0 when the town is unknown, its
+ *   buildings cannot be read, or they were all wrecked already)
+ */
+guint
+lf_living_damage_town(
+	LfLiving    *self,
+	const gchar *town,
+	guint        buildings,
+	guint        casualties
+);
+
+/**
+ * lf_living_get_wrecked_buildings:
+ * @self: the living world
+ * @town: a town's name
+ * @n_keys: (out): the number of keys
+ *
+ * Returns: (transfer full) (array length=n_keys) (nullable): the
+ *   building keys (lf_building_directory_make_key()) wrecked in @town,
+ *   oldest first; %NULL for none
+ */
+gint *
+lf_living_get_wrecked_buildings(
+	LfLiving    *self,
+	const gchar *town,
+	guint       *n_keys
+);
+
+/**
+ * lf_living_is_building_wrecked:
+ * @self: the living world
+ * @town: a town's name
+ * @key: a building key
+ *
+ * Returns: %TRUE while the building lies wrecked
+ */
+gboolean
+lf_living_is_building_wrecked(
+	LfLiving    *self,
+	const gchar *town,
+	gint         key
+);
+
+/**
+ * lf_living_get_casualties:
+ * @self: the living world
+ * @town: a town's name
+ *
+ * Returns: the townspeople the town has lost and not yet replaced
+ */
+guint
+lf_living_get_casualties(
+	LfLiving    *self,
+	const gchar *town
+);
+
+/**
+ * lf_living_get_repair_cost:
+ * @self: the living world
+ * @town: a town's name
+ *
+ * Returns: the gold it costs to repair every wrecked building of @town
+ */
+gint
+lf_living_get_repair_cost(
+	LfLiving    *self,
+	const gchar *town
+);
+
+/**
+ * lf_living_repair_building:
+ * @self: the living world
+ * @town: a town's name
+ * @key: a wrecked building's key
+ * @error: return location for a #GError
+ *
+ * The player pays %LF_LIVING_REPAIR_COST gold and the building is whole
+ * again (one of the lost townspeople's places is filled).  In the game
+ * the player grabs the wrecked building's door twice.
+ *
+ * Returns: %TRUE when repaired; %LF_ERROR_NOT_FOUND for a building that
+ *   is not wrecked, %LF_ERROR_NOT_ALLOWED without the gold
+ */
+gboolean
+lf_living_repair_building(
+	LfLiving     *self,
+	const gchar  *town,
+	gint          key,
+	GError      **error
+);
+
+/**
+ * lf_living_repair_town:
+ * @self: the living world
+ * @town: a town's name
+ * @error: return location for a #GError
+ *
+ * Repairs the town's wrecked buildings, oldest first, for as long as the
+ * player's gold lasts.
+ *
+ * Returns: the buildings repaired; 0 with an error when nothing is
+ *   wrecked or the player cannot pay for the first
+ */
+guint
+lf_living_repair_town(
+	LfLiving     *self,
+	const gchar  *town,
+	GError      **error
 );
 
 /**

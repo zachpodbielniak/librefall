@@ -875,6 +875,7 @@ Real estate, businesses and investments.  Records come back as text, one per lin
 | =lf.estate.sale_price(id)=, =here()= | what selling pays; the property the player stands in (0: none) |
 | =lf.estate.index([region])=, =conditions([region])= | the market index this month (per mille); the conditions (="war,plague"=, ="": none); the player's region by default |
 | =lf.estate.set_conditions(region, names)= | =true=: this month's conditions of the region (nicks =war=, =plague=, =famine=, =witch-hunts=, =crime-wave=, =prosperity=, comma-separated; an unknown one raises) |
+| =lf.estate.move_furniture(id, x, y, z[, yaw])=, =carry()=, =held()= | =true= when the piece exists (it moves, drawn and solid, in place); the move mode: picks up the aimed piece, then sets it down (the id held after the call, 0 when set down; raises outside a property of yours or aiming at nothing); the piece being carried, 0 for none |
 | =lf.estate.furnish(kind)=, =furniture([property])=, =remove_furniture(id)=, =storage([id])= | a piece placed before the player (its id); ="id\tkind\tx,y,z\tyaw\titems"= lines; =true=; =true= when a chest opened |
 | =lf.estate.week()=, =drawn()= | the last week run (classic day / 7); the pieces drawn in the interior the player stands in |
 | =lf.business.open(property, kind [, name])=, =close(id)= | the business's id (kinds: =shop=, =tavern=, =smithy=, =caravan=, =alchemist=, =bank-branch=); =true= |
@@ -1223,6 +1224,8 @@ The world quest boards.  Quests are named by uid as a decimal string (uids do no
 | =emissary(region)=, =emissary_paid(region)= | integer, boolean | the emissary's count today, its bonus paid |
 | =completed()= | integer | world quests done since the new game |
 | =mounts()= | ="a,b"= | the rare mounts earned |
+| =pending_mounts()= | ="a,b"= | earned mounts the steeds have not taken yet (steeds off, no free stall) |
+| =grant_mounts()= | int | puts every pending mount in the stable as a rare horse; how many |
 | =add_templates(yaml)= | integer | adds a templates document under the calling mod (raises on a bad one or an id loaded already); removed when the mod unloads |
 | =remove_templates()= | integer | the calling mod's templates removed |
 | =templates()= | ="id,id"= | the loaded templates |
@@ -1304,6 +1307,7 @@ Offline world bosses.  Most functions take an optional region (the player's regi
 | =spawn([distance])= | metres in front of the player (8) | its load id | =lf_world_bosses_spawn_near_player()=; raises while it stands |
 | =find(id)= | load id | the region of the standing boss with that id, -1 | |
 | =tag(region, party)= | region, a party name | =true= when the party tagged it now | the first tag wins |
+| =leash([region])= | region | =true= when a standing boss broke off | =lf_world_bosses_leash_boss()=: back at its site, whole, first phase, adds and tag gone; the tick does it past =world-bosses.leash= metres and at the player's death |
 
 ** lf.survival (=src/scripting/lf-script-api-survival.c=, M13 U13.7; [[file:../survival/survival.org][survival/survival.org]])
 
@@ -1685,6 +1689,11 @@ Day plans, parties on the roads and raids.  Functions that act return =true= (or
 | =defend(id, strength)= | boolean | defenders added to a pending raid's town |
 | =outcome(id)= | ="pending"=, ="repelled"=, ="plundered"= or =nil= | |
 | =plundered(town)= | boolean | while the plunder lasts |
+| =damage(town, buildings, casualties)= | int | what a plundering raid does: wrecks up to =buildings= buildings (at most 40 % of those that can be wrecked) and loses =casualties= townspeople; the buildings wrecked |
+| =wrecked(town)= | ="key,key"= | the keys of the wrecked buildings ( =lf_building_directory_make_key()= ) |
+| =casualties(town)= | int | townspeople lost and not yet replaced |
+| =repair_cost(town)= | int | gold for every wrecked building (150 each) |
+| =repair(town)= | int | the player pays for the repairs, oldest first, as far as the gold goes; the buildings repaired (raises when nothing is wrecked or the gold is short) |
 | =next_raid()= | number | world second of the next scheduled raid, 0 before one is drawn |
 
 * Hook handlers

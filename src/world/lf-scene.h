@@ -758,6 +758,25 @@ lf_scene_set_model_visible(
 );
 
 /**
+ * lf_scene_set_model_transform:
+ * @self: an #LfScene
+ * @index: model index
+ * @engine: the model's new engine-space placement
+ *
+ * Moves a model placed with lf_scene_add_model_mesh() without adding it
+ * again (a carried piece of furniture follows the player this way).
+ * Collision appended when the model was added does not move with it.
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_scene_set_model_transform(
+	LfScene            *self,
+	guint               index,
+	const LfTransform  *engine
+);
+
+/**
  * lf_scene_get_flat_model:
  * @self: an #LfScene
  * @flat: flat index

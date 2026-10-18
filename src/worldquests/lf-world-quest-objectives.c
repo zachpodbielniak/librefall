@@ -733,19 +733,142 @@ struct _LfWorldQuestEscort {
 	gdouble  fraction;
 	gboolean ambushed;
 	guint64  ambush[LF_WQO_MAX_PIECES];
+
+	/* the stretch, resolved once in the world (not saved: the same
+	 * road and the same uid give the same stretch again) */
+	gboolean resolved;
+	gboolean on_road;
+	gfloat   dir_east;
+	gfloat   dir_north;
+	gfloat   length;
+	gfloat   speed;
 };
 
 G_DEFINE_FINAL_TYPE(LfWorldQuestEscort, lf_world_quest_escort, LF_TYPE_WORLD_QUEST_OBJECTIVE)
 
-/* the road: north east of the anchor, LF_WORLD_QUEST_ESCORT_LENGTH long */
-static void
-road_offset(
-	gdouble  fraction,
+/* the compass bits clockwise from north and their unit vectors (east, north) */
+static const struct {
+	guint  bit;
+	gfloat east;
+	gfloat north;
+} ARMS[] = {
+	{ LF_ROAD_DIR_N, 0.0f, 1.0f },
+	{ LF_ROAD_DIR_NE, 0.70710678f, 0.70710678f },
+	{ LF_ROAD_DIR_E, 1.0f, 0.0f },
+	{ LF_ROAD_DIR_SE, 0.70710678f, -0.70710678f },
+	{ LF_ROAD_DIR_S, 0.0f, -1.0f },
+	{ LF_ROAD_DIR_SW, -0.70710678f, -0.70710678f },
+	{ LF_ROAD_DIR_W, -1.0f, 0.0f },
+	{ LF_ROAD_DIR_NW, -0.70710678f, 0.70710678f }
+};
+
+gboolean
+lf_world_quest_escort_heading(
+	guint    arms,
+	guint64  pick,
 	gfloat  *east,
 	gfloat  *north
 ){
-	*east = (gfloat)(fraction * LF_WORLD_QUEST_ESCORT_LENGTH * 0.70710678);
-	*north = (gfloat)(fraction * LF_WORLD_QUEST_ESCORT_LENGTH * 0.70710678);
+	guint set;
+	guint want;
+	guint i;
+
+	g_return_val_if_fail(east != NULL && north != NULL, FALSE);
+
+	set = 0;
+	for (i = 0; i < G_N_ELEMENTS(ARMS); i++)
+		if (arms & ARMS[i].bit)
+			set++;
+	if (set == 0)
+		return FALSE;
+	want = (guint)(pick % set);
+	for (i = 0; i < G_N_ELEMENTS(ARMS); i++) {
+		if (!(arms & ARMS[i].bit))
+			continue;
+		if (want-- == 0) {
+			*east = ARMS[i].east;
+			*north = ARMS[i].north;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* the road network the world knows (living's, else the journey's, built when needed); NULL for none */
+LfRoadNetwork *
+lf_wqo_escort_roads(LfSession *session)
+{
+	g_autoptr(GError) error = NULL;
+	LfLiving *living;
+	LfJourney *journey;
+
+	living = session != NULL ? lf_living_get_for_session(session) : NULL;
+	if (living != NULL && lf_living_get_roads(living) != NULL)
+		return lf_living_get_roads(living);
+	journey = session != NULL ? lf_journey_get_for_session(session) : NULL;
+	if (journey == NULL)
+		return NULL;
+	if (lf_journey_get_roads(journey) != NULL)
+		return lf_journey_get_roads(journey);
+	return lf_journey_ensure_roads(journey, &error);
+}
+
+/*
+ * escort_resolve:
+ * The stretch of an escort: when the anchor's map pixel carries a road
+ * or a track (the board puts escorts on one), the walk follows one of
+ * that pixel's arms from the pixel's centre for
+ * LF_WORLD_QUEST_ESCORT_ROAD_LENGTH metres, at the road pace; without a
+ * road network, or on open ground, it is the straight stretch north
+ * east of the anchor.
+ */
+static void
+escort_resolve(
+	LfWorldQuestEscort    *self,
+	LfWorldQuestObjective *objective,
+	LfSession             *session
+){
+	LfRoadNetwork *roads;
+	gdouble world_x;
+	gdouble world_z;
+	gint map_x;
+	gint map_y;
+	guint arms;
+
+	if (self->resolved)
+		return;
+	self->resolved = TRUE;
+	self->on_road = FALSE;
+	self->dir_east = 0.70710678f;
+	self->dir_north = 0.70710678f;
+	self->length = LF_WORLD_QUEST_ESCORT_LENGTH;
+	self->speed = LF_WORLD_QUEST_ESCORT_SPEED;
+
+	roads = lf_wqo_escort_roads(session);
+	if (roads == NULL)
+		return;
+	lf_world_quest_objective_get_anchor(objective, &world_x, &world_z);
+	lf_map_coords_world_coord_to_map_pixel((gint)world_x, (gint)world_z, &map_x, &map_y);
+	arms = (guint)lf_road_network_get_mask(roads, map_x, map_y, LF_ROAD_KIND_ROAD) |
+	       (guint)lf_road_network_get_mask(roads, map_x, map_y, LF_ROAD_KIND_TRACK);
+	if (!lf_world_quest_escort_heading(arms, lf_world_quest_objective_get_uid(objective), &self->dir_east,
+	                                   &self->dir_north))
+		return;
+	self->on_road = TRUE;
+	self->length = LF_WORLD_QUEST_ESCORT_ROAD_LENGTH;
+	self->speed = LF_WORLD_QUEST_ESCORT_ROAD_SPEED;
+}
+
+/* where @fraction of the stretch is, east and north of the anchor */
+static void
+road_offset(
+	LfWorldQuestEscort *self,
+	gdouble             fraction,
+	gfloat             *east,
+	gfloat             *north
+){
+	*east = (gfloat)(fraction * self->length * self->dir_east);
+	*north = (gfloat)(fraction * self->length * self->dir_north);
 }
 
 static guint
@@ -764,7 +887,8 @@ escort_materialize(
 	gfloat north;
 
 	self = LF_WORLD_QUEST_ESCORT(objective);
-	road_offset(self->fraction, &east, &north);
+	escort_resolve(self, objective, session);
+	road_offset(self, self->fraction, &east, &north);
 	lf_wqo_place_person(objective, session, PERSON_SLOT, lf_world_quest_objective_get_target_name(objective), east,
 	                    north);
 }
@@ -805,8 +929,9 @@ escort_update(
 	if (lf_wqo_distance2(where, feet) > LF_WORLD_QUEST_ESCORT_LEASH * LF_WORLD_QUEST_ESCORT_LEASH)
 		return;
 
-	self->fraction = MIN(1.0, self->fraction + delta * LF_WORLD_QUEST_ESCORT_SPEED / LF_WORLD_QUEST_ESCORT_LENGTH);
-	road_offset(self->fraction, &east, &north);
+	escort_resolve(self, objective, session);
+	self->fraction = MIN(1.0, self->fraction + delta * self->speed / self->length);
+	road_offset(self, self->fraction, &east, &north);
 	if (lf_world_quest_objective_anchor_point(objective, session, east, north, where))
 		lf_npc_set_position(npc, where);
 
@@ -817,7 +942,7 @@ escort_update(
 			gfloat ahead_east;
 			gfloat ahead_north;
 
-			road_offset(MIN(1.0, self->fraction + 0.12), &ahead_east, &ahead_north);
+			road_offset(self, MIN(1.0, self->fraction + 0.12), &ahead_east, &ahead_north);
 			self->ambush[i] = lf_wqo_spawn_foe(objective, session, lf_wqo_foe_mobile(objective, i, 136),
 			                                   ahead_east + (gfloat)i * 2.0f, ahead_north - (gfloat)i * 2.0f,
 			                                   NULL, FALSE);
@@ -943,6 +1068,20 @@ lf_world_quest_escort_get_fraction(LfWorldQuestEscort *self)
 {
 	g_return_val_if_fail(LF_IS_WORLD_QUEST_ESCORT(self), 0.0);
 	return self->fraction;
+}
+
+gboolean
+lf_world_quest_escort_get_on_road(LfWorldQuestEscort *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD_QUEST_ESCORT(self), FALSE);
+	return self->resolved && self->on_road;
+}
+
+gfloat
+lf_world_quest_escort_get_length(LfWorldQuestEscort *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD_QUEST_ESCORT(self), 0.0f);
+	return self->resolved ? self->length : LF_WORLD_QUEST_ESCORT_LENGTH;
 }
 
 /* =========================================================================

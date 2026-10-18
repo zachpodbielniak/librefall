@@ -92,7 +92,7 @@ Brewing at the potion maker (=inventory-changed= reason =brew=) and enchanting a
 
 U11.1's salvage and reforging use it: =lf_professions_attach()= hands the bag to the session's =LfGear= (=lf_gear_set_materials_bag()=), whatever was salvaged moves in, salvage adds scrap at the salvaged piece's tier, reforging takes its scrap from the bag, and the gear section saves no materials of its own any more.
 
-Food (=food= in the table: wild berries, grilled fish, hunter's stew) is eaten from the bag (=lf_professions_eat()=, the bag window's Eat): it restores its health and fatigue, a quarter more for each tier above common, and with =survival.enabled= also answers hunger and thirst by =survival.yaml='s =bag-foods= row ([[file:../survival/survival.org][survival/survival.org]]).  Bait (=bait=: grubs, the feathered lure) is chosen for fishing.
+Food (=food= in the table: wild berries, grilled fish, hunter's stew) is eaten from the bag (=lf_professions_eat()=, the bag window's Eat): it restores its health and fatigue, a quarter more for each tier above common, and with =survival.enabled= also answers hunger and thirst by =survival.yaml='s =bag-foods= row ([[file:../survival/survival.org][survival/survival.org]]).  *Meals give timed buffs* (M13 gaps): a food's =buffs= list (=effect= a magic effect key such as =Fortify-Endurance=, =magnitude=, =rounds= in game minutes) goes on the player as one potion-like bundle named "Well fed: <meal>" (=LF_BUNDLE_TYPE_POTION=, assigned past the saving throws): grilled fish Fortify Endurance 3 for an hour, glowfin broth Intelligence 6 and Willpower 4 for 90 minutes, reef snapper supper Speed 5 and Agility 4 for 90 minutes, hunter's stew Strength 5 and Endurance 5 for two hours; a better tier raises both magnitude and length by a quarter a tier like the healing.  One meal's buffs at a time (eating again replaces the last bundle, never stacks), they run out on the game clock like any effect and the player's save keeps them.  Bait (=bait=: grubs, the feathered lure) is chosen for fishing.
 
 * Saved state
 
@@ -124,7 +124,7 @@ With =professions.enabled=:
 
 * Notes and limits
 
-- U11.5's simple fletching recipe (arrows from wood) belongs to a branch this unit does not carry; when it merges, its recipe should become the fletching profession's =iron-arrows= (or be dropped) so arrows have one source.
+- *Arrows have one source* (M13 gaps): with =professions.enabled= the M11 =fletch-arrows= action no longer makes arrows (=lf_combat_feel_fletch()=): the staff or torch becomes rough timber (3 or 1) in the materials bag, a feather three feathers, and the arrows come only from the fletching profession's recipes (=iron-arrows= and the planks and shafts before it) at a fletcher's bench; with the professions off the M11 recipe is the one source ([[file:../combat/feel.org][combat/feel.org]]).
 - Stations come from building types and placed stations; a world-data mod places its own with =lf.professions.add_station()= from its script (the world-data files have no station records).
 - libregnum's =LrgGatherNodeDef= respawn is real seconds up to a day; librefall's node respawn is world hours and lives in =LfProfessions=.
 - Specialisations are librefall's (libregnum's profession module has none).
