@@ -472,6 +472,8 @@ lf_casting_aim(
 		direction[1] = sinf(pitch);
 		direction[2] = cosf(yaw) * cosf(pitch);
 		normalize(direction);
+		/* M14 (U14.7): a VR controller aims the player's spells */
+		(void)lf_session_get_aim_ray(session, origin, direction);
 		return;
 	}
 

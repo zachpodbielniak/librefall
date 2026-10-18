@@ -35,6 +35,7 @@
 #define LF_EXIT_TIMEOUT     (6)  /* --script never called lf.test.quit() */
 #define LF_EXIT_LOAD        (7)  /* --load could not restore the slot */
 #define LF_EXIT_UPGRADE     (8)  /* --upgrade-saves could not convert a slot */
+#define LF_EXIT_VR          (9)  /* --vr: no OpenXR runtime, headset or VR build */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -79,6 +80,7 @@ static gchar     *opt_profile = NULL;
 static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
+static gboolean   opt_vr = FALSE;
 static gchar     *opt_quest_source = NULL;
 static gchar     *opt_dfu_path = NULL;
 static gchar    **opt_start_quest = NULL;
@@ -186,6 +188,8 @@ static GOptionEntry entries[] = {
 	  "(created when missing; default: the default profile)", "NAME" },
 	{ "set", 's', 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
+	{ "vr", 0, 0, G_OPTION_ARG_NONE, &opt_vr,
+	  "Play in a VR headset through OpenXR (video.vr); exit 9 without a runtime or headset", NULL },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
 	  "Print debug messages", NULL },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
@@ -235,12 +239,15 @@ static const gchar help_description[] =
 	"Exit status:\n"
 	"  0 ok, 1 usage, 2 data missing or unreadable, 3 configuration,\n"
 	"  4 game failed, 5 --script failed to load, 6 --script never quit,\n"
-	"  7 --load failed;\n"
+	"  7 --load failed, 8 --upgrade-saves failed, 9 --vr found no OpenXR\n"
+	"  runtime or headset;\n"
 	"  a --script's lf.test.quit(N) exits with N\n"
 	"\n"
 	"Examples:\n"
 	"  librefall\n"
 	"  librefall --new-game --quick-start\n"
+	"  librefall --vr --new-game -s vr.turn=smooth -s vr.seated=true\n"
+	"  librefall --vr --no-window --frames 0      (is the headset ready?)\n"
 	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka\n"
 	"  librefall -s start.skip-intro=true -s start.skip-chargen=true\n"
 	"  librefall --new-game --no-start-in-dungeon --camera third\n"
@@ -495,6 +502,9 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "magic-spells-path", opt_spells, NULL);
 	if (opt_unlimited_magicka)
 		g_object_set(config, "debug-unlimited-magicka", TRUE, NULL);
+	/* M14 (U14.7): the headset */
+	if (opt_vr)
+		g_object_set(config, "video-vr", TRUE, NULL);
 	/* lanes: the quest sources */
 	if (opt_quest_source != NULL)
 		g_object_set(config, "quests-source", opt_quest_source, NULL);
@@ -898,7 +908,8 @@ run_overworld(
 
 failed:
 	g_printerr("librefall: %s\n", error->message);
-	return LF_EXIT_NO_DATA;
+	/* M14 (U14.7): the headset session did not start */
+	return error->domain == LRG_VR_ERROR ? LF_EXIT_VR : LF_EXIT_NO_DATA;
 }
 
 /*
@@ -1227,7 +1238,8 @@ run_world(
 
 failed:
 	g_printerr("librefall: %s\n", error->message);
-	return LF_EXIT_NO_DATA;
+	/* M14 (U14.7): the headset session did not start */
+	return error->domain == LRG_VR_ERROR ? LF_EXIT_VR : LF_EXIT_NO_DATA;
 }
 
 /*
@@ -1724,7 +1736,8 @@ run_new_game(
 		}
 		if (!lf_game_run(game, &error)) {
 			g_printerr("librefall: %s\n", error->message);
-			exit_code = LF_EXIT_GAME;
+			/* M14 (U14.7): the headset session did not start */
+			exit_code = error->domain == LRG_VR_ERROR ? LF_EXIT_VR : LF_EXIT_GAME;
 		} else if (!lf_session_get_quit_requested(session, &exit_code)) {
 			exit_code = LF_EXIT_OK;
 		}
@@ -1967,6 +1980,26 @@ main(
 		text = lf_overhauls_describe(packs);
 		g_print("%s", text);
 		return LF_EXIT_OK;
+	}
+
+	/* M14 (U14.7): --vr (video.vr) needs an OpenXR runtime and a headset;
+	 * checked before any data or window, so it fails at once and clearly */
+	{
+		gboolean vr;
+
+		g_object_get(config, "video-vr", &vr, NULL);
+		if (vr) {
+			g_autofree gchar *runtime = NULL;
+			g_autofree gchar *system = NULL;
+			g_autoptr(GError) vr_error = NULL;
+
+			if (!lf_vr_probe(&runtime, &system, &vr_error)) {
+				g_printerr("librefall: --vr: %s\n", vr_error->message);
+				return LF_EXIT_VR;
+			}
+			g_message("VR: %s, headset %s", runtime != NULL ? runtime : "OpenXR",
+			          system != NULL ? system : "found");
+		}
 	}
 
 	/* --- 5. Daggerfall data --- */

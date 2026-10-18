@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -56,6 +56,7 @@ enum {
 	PROP_VIDEO_LUT_STRENGTH,
 	PROP_VIDEO_LUT_DIR,
 	PROP_VIDEO_COLOUR_LUT,
+	PROP_VIDEO_VR,
 
 	/* camera: */
 	PROP_CAMERA_MODE,
@@ -526,6 +527,20 @@ enum {
 	PROP_AUDIO_SOUND_BEDS,
 	PROP_AUDIO_SOUND_BED_VOLUME,
 	PROP_AUDIO_MIDI_OUT,
+
+	/* vr: (M14 U14.7, playing in a headset; inert unless video.vr) */
+	PROP_VR_TURN,
+	PROP_VR_SNAP_ANGLE,
+	PROP_VR_TURN_SPEED,
+	PROP_VR_VIGNETTE,
+	PROP_VR_VIGNETTE_STRENGTH,
+	PROP_VR_SEATED,
+	PROP_VR_HEIGHT,
+	PROP_VR_RESOLUTION_SCALE,
+	PROP_VR_UI_DISTANCE,
+	PROP_VR_UI_WIDTH,
+	PROP_VR_SWING_SPEED,
+	PROP_VR_MAIN_HAND,
 
 	N_PROPS
 };
@@ -1373,6 +1388,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"A .cube colour lookup table (3D or 1D) the 3D view is graded with after the "
 		"time-of-day tables (null: none) (M14)",
 		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-vr:
+	 *
+	 * M14 (U14.7): play in a VR headset (--vr).
+	 */
+	properties[PROP_VIDEO_VR] = g_param_spec_boolean("video-vr", NULL,
+		"Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, "
+		"the windows and HUD on a panel in front of you; without an OpenXR runtime and a "
+		"connected headset the game refuses to start (exit status 9); the vr.* options tune it",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:camera-mode:
@@ -5056,6 +5082,112 @@ lf_config_class_init(LfConfigClass *klass)
 		"sequencer port (\"128:0\", a client name such as \"FLUID Synth\") or \"auto\" "
 		"(null: the synthesizer)",
 		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-turn:
+	 *
+	 * M14 (U14.7): how the turn stick turns.
+	 */
+	properties[PROP_VR_TURN] = g_param_spec_enum("vr-turn", NULL,
+		"How the main hand's stick turns you: snap (by vr.snap-angle, once per push; the "
+		"comfortable one) or smooth (at vr.turn-speed)",
+		LRG_TYPE_VR_TURN_MODE, LRG_VR_TURN_MODE_SNAP, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-snap-angle:
+	 *
+	 * Degrees of one snap turn.
+	 */
+	properties[PROP_VR_SNAP_ANGLE] = g_param_spec_double("vr-snap-angle", NULL,
+		"Degrees one snap turn turns you", 15.0, 90.0, 45.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-turn-speed:
+	 *
+	 * Smooth turning at full stick, degrees per second.
+	 */
+	properties[PROP_VR_TURN_SPEED] = g_param_spec_double("vr-turn-speed", NULL,
+		"Smooth turning at full stick, degrees per second", 10.0, 360.0, 120.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-vignette:
+	 *
+	 * Darken the edges of the view while moving or turning.
+	 */
+	properties[PROP_VR_VIGNETTE] = g_param_spec_boolean("vr-vignette", NULL,
+		"Darken the edges of the view while you move or turn by stick (and blink on a snap "
+		"turn): eases motion sickness", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-vignette-strength:
+	 *
+	 * How far the vignette closes.
+	 */
+	properties[PROP_VR_VIGNETTE_STRENGTH] = g_param_spec_double("vr-vignette-strength", NULL,
+		"How far the comfort vignette closes at full speed (0 .. 1)", 0.0, 1.0, 0.6, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-seated:
+	 *
+	 * Seated play.
+	 */
+	properties[PROP_VR_SEATED] = g_param_spec_boolean("vr-seated", NULL,
+		"Seated play: your view stays at standing height whatever your head's height (a "
+		"real crouch does not crouch); standing, a real crouch lowers the view", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-height:
+	 *
+	 * Metres added to the calibrated eye height.
+	 */
+	properties[PROP_VR_HEIGHT] = g_param_spec_double("vr-height", NULL,
+		"Metres added to the eye height the headset is calibrated to (the main stick's click "
+		"recalibrates): negative for a shorter view", -1.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-resolution-scale:
+	 *
+	 * Eye image size relative to the runtime's recommendation.
+	 */
+	properties[PROP_VR_RESOLUTION_SCALE] = g_param_spec_double("vr-resolution-scale", NULL,
+		"Each eye's image size relative to the runtime's recommendation (sharper text above "
+		"1, faster below); read when the headset starts", 0.5, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-ui-distance:
+	 *
+	 * Metres from the eyes to the UI panel.
+	 */
+	properties[PROP_VR_UI_DISTANCE] = g_param_spec_double("vr-ui-distance", NULL,
+		"How far ahead (metres) the panel with the windows and the HUD stands", 0.5, 4.0, 1.4,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-ui-width:
+	 *
+	 * The UI panel's width in metres.
+	 */
+	properties[PROP_VR_UI_WIDTH] = g_param_spec_double("vr-ui-width", NULL,
+		"The panel's width in metres (its height follows the window's shape)", 0.4, 4.0, 1.6,
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-swing-speed:
+	 *
+	 * Hand speed that swings the weapon.
+	 */
+	properties[PROP_VR_SWING_SPEED] = g_param_spec_double("vr-swing-speed", NULL,
+		"How fast (metres per second) the main hand must move to swing the weapon; the "
+		"swing's direction picks the strike", 0.5, 10.0, 2.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-main-hand:
+	 *
+	 * The hand that aims, swings and activates.
+	 */
+	properties[PROP_VR_MAIN_HAND] = g_param_spec_enum("vr-main-hand", NULL,
+		"The hand that aims, swings, activates and turns (right or left); the other moves "
+		"and casts", LRG_TYPE_VR_HAND, LRG_VR_HAND_RIGHT, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

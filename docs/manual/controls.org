@@ -166,6 +166,27 @@ The mode stays until another mode key is pressed (or the mode wheel chooses one,
 - The mouse wheel (M8): Shift over an action bar (pointer free) turns its page; while the mode wheel is open it steps the wheel; while the quick-loot plaque shows it cycles the items; Ctrl and the wheel zoom the camera ([[file:../game/input.org][game/input.org]]).
 - Windows take the pointer as long as they are open.  In Wayland sessions the lock is a real one when librefall was built with the Wayland backend ([[file:installing.org][installing.org]]; otherwise see [[file:troubleshooting.org][troubleshooting.org]]).
 
+* VR controllers
+
+With =--vr= ([[file:../vr/00_index.org][vr/]]) the motion controllers play beside the keyboard, mouse and gamepad.  The main hand is =vr.main-hand= (right); the other is the off hand.  These are fixed (not in the key binding window); the comfort options are the =vr= section of [[file:options.org][options.org]].
+
+| Control | Does |
+|---------+------|
+| main hand: point | aims: activating, spells and arrows go where it points; at the panel, the pointer |
+| main hand: swing | strikes with the drawn weapon in the swing's direction (faster than =vr.swing-speed=) |
+| main trigger | draws and looses a bow; at the panel, clicks |
+| main A | activate where the hand points |
+| main B | jump |
+| main stick left / right | turn: snap or smooth (=vr.turn=) |
+| main stick click | recentre the view and recalibrate the height |
+| off stick | walk where you look; clicked: run |
+| off trigger | cast the ready spell (with none ready: ready the last one) |
+| off hand: push ahead | cast the ready spell |
+| off A (X) | draw or sheathe the weapon |
+| menu, off B (Y) | Escape: close the window, or the pause menu |
+
+The HUD and the windows are on a panel in front of you: a window stays where it opened, the HUD follows when you turn away.  Turning your head looks around; only the stick turns your body.
+
 * Rebinding
 
 ** In the game

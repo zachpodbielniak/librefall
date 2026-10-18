@@ -642,6 +642,12 @@
 #include "audio/lf-better-ambience.h"
 #include "audio/lf-sound-beds.h"
 
+/* M14 (U14.7): VR: the tracking-to-world rig, gestures, the UI panel, the headset layer */
+#include "vr/lf-vr-rig.h"
+#include "vr/lf-vr-gesture.h"
+#include "vr/lf-vr-panel.h"
+#include "vr/lf-vr.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

@@ -118,6 +118,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.grass-density= | =0.7= | 0.1 .. 1 | How thick the grass grows (M14) |
 | =video.grass-distance= | =45= | 10 .. 120 | How far from you grass grows, in metres (M14) |
 | =video.trees= | =classic= | classic, low-poly | Trees: classic (the nature billboards) or low-poly (librefall's own low-poly trees by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay billboards); for the land streamed after the change (M14) |
+| =video.vr= | =false= | boolean | Play in a VR headset through OpenXR (=--vr=): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the =vr= options below tune it (M14; [[file:../vr/00_index.org][vr/]]) |
 
 ** =camera=
 
@@ -791,6 +792,25 @@ The simulated weather of M14 (U14.2, [[file:../world/enhanced-sky.org][world/enh
 | =weather.wind= | =false= | boolean | Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it |
 | =weather.snow-cover= | =false= | boolean | Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
 | =weather.seasonal-flats= | =false= | boolean | Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter |
+
+** =vr=
+
+Playing in a headset (M14, [[file:../vr/00_index.org][vr/]]): inert unless =video.vr= is on (=--vr=).  Changes in a running game apply at once, except =vr.resolution-scale=.  The controller map is in [[file:controls.org][controls.org]].
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =vr.turn= | =snap= | snap, smooth | How the main hand's stick turns you: snap (by =vr.snap-angle=, once per push; the comfortable one) or smooth (at =vr.turn-speed=) |
+| =vr.snap-angle= | =45= | 15 .. 90 | Degrees one snap turn turns you |
+| =vr.turn-speed= | =120= | 10 .. 360 | Smooth turning at full stick, degrees per second |
+| =vr.vignette= | =true= | boolean | Darken the edges of the view while you move or turn by stick (and blink on a snap turn): eases motion sickness |
+| =vr.vignette-strength= | =0.6= | 0 .. 1 | How far the comfort vignette closes at full speed |
+| =vr.seated= | =false= | boolean | Seated play: your view stays at standing height whatever your head's height (a real crouch does not crouch); standing, a real crouch lowers the view |
+| =vr.height= | =0= | -1 .. 1 | Metres added to the eye height the headset is calibrated to (the main stick's click recalibrates): negative for a shorter view |
+| =vr.resolution-scale= | =1= | 0.5 .. 2 | Each eye's image size relative to the runtime's recommendation (sharper text above 1, faster below); read when the headset starts |
+| =vr.ui-distance= | =1.4= | 0.5 .. 4 | How far ahead (metres) the panel with the windows and the HUD stands |
+| =vr.ui-width= | =1.6= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
+| =vr.swing-speed= | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
+| =vr.main-hand= | =right= | right, left | The hand that aims, swings, activates and turns; the other moves and casts |
 
 ** =input=
 

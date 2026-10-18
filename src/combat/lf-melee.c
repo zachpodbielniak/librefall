@@ -1445,6 +1445,8 @@ resolve_hit(LfMelee *self)
 			memset(&flight, 0, sizeof(flight));
 			memcpy(flight.position, eye, sizeof(flight.position));
 			memcpy(flight.direction, forward, sizeof(flight.direction));
+			/* M14 (U14.7): a VR controller aims the arrow */
+			(void)lf_session_get_aim_ray(self->session, flight.position, flight.direction);
 			flight.tick = self->tick;
 			/* the draw: the frames up to the drawn one, then the hold */
 			flight.drawn = self->tick * (gfloat)LF_MELEE_BOW_DRAWN_FRAME + self->drawn_time;
