@@ -189,6 +189,22 @@ online_update(
 	if (self->goods == NULL || lf_online_goods_get_session(self->goods) != session) {
 		g_clear_object(&self->goods);
 		self->goods = lf_online_goods_new(self->market, session);
+		{
+			g_autofree gchar *saves = NULL;
+			g_autofree gchar *journals = NULL;
+			LfSaveGame *save_game;
+
+			/* the market journal lives with the saves (the profile's) */
+			save_game = lf_session_get_save_game(session);
+			if (save_game != NULL)
+				saves = g_strdup(lf_save_game_get_directory(save_game));
+			if (saves == NULL || saves[0] == '\0') {
+				g_free(saves);
+				saves = lf_save_game_default_directory();
+			}
+			journals = g_build_filename(saves, "online", NULL);
+			lf_online_goods_set_journal_dir(self->goods, journals);
+		}
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, self->goods);
 	}
 	if (ui != NULL && lf_ui_market_window_get_goods(ui) != self->goods)

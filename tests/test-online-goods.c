@@ -22,6 +22,10 @@
  *     dies before the client hears; a listing and a withdrawal never
  *     reach it; after the restart the goods resolve every request
  *     exactly once (nothing doubled, nothing lost);
+ *   - the journal: the game stops with a deposit carried out and a
+ *     listing never received; the next run resolves both exactly once
+ *     (and a withdrawal paid unheard); a journal of a newer layout is
+ *     never touched;
  *   - the trade window: an invitation opens it, Accept, Offer item and a
  *     pick from the pack, the partner's gold, Agree on both sides, the
  *     swap; a cancelled trade gives the item back;
@@ -725,6 +729,138 @@ test_goods_lost_answers(
 }
 
 /* ------------------------------------------------------------------ */
+/* The journal: the game stops with requests unanswered               */
+
+/* the game stops: its goods go (the journal stays) */
+static void
+game_stops(Gt *t)
+{
+	lf_ui_market_window_set_goods(t->ui, NULL);
+	g_clear_object(&t->goods);
+	g_clear_object(&t->market);
+}
+
+/* the next run: new goods on the same journal directory, logged in */
+static void
+game_starts(
+	Gt          *t,
+	const gchar *journals
+){
+	t->market = lf_online_market_new(t->client);
+	t->goods = lf_online_goods_new(t->market, t->session);
+	lf_online_goods_set_journal_dir(t->goods, journals);
+	lf_ui_market_window_set_goods(t->ui, t->goods);
+	connect_client(t, t->client, LF_ONLINE_MODE_LOGIN, "wren", 10.0);
+}
+
+static void
+test_journal(
+	Gt            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *journals = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *axe_name = NULL;
+	g_autofree gchar *kept = NULL;
+	PurseIs purse;
+	LfItem *axe;
+
+	(void)data;
+	if (!t->ready) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	journals = g_build_filename(t->dir, "journal", NULL);
+	lf_online_goods_set_journal_dir(t->goods, journals);
+	path = g_strdup(lf_online_goods_get_journal_path(t->goods));
+	g_assert_nonnull(path);
+	g_assert_true(g_str_has_suffix(path, "market-Goods_Realm-wren.journal"));
+	g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+
+	/* a deposit the server carries out unheard, a listing it never
+	 * receives; then the server dies and the game stops */
+	axe = give_weapon(t, 1);
+	axe_name = lf_item_get_name(axe);
+	g_signal_handlers_block_matched(t->market, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, t->goods);
+	g_assert_cmpuint(lf_online_goods_deposit(t->goods, 40, &error), !=, 0);
+	g_assert_true(g_file_test(path, G_FILE_TEST_EXISTS));
+	purse.account = "wren";
+	purse.coins = 40;
+	g_assert_true(run_until(t, server_purse_is, &purse));
+	g_assert_cmpuint(lf_online_goods_sell(t->goods, axe, "region-3", 20, 0, LF_MARKET_DURATION_SHORT, &error),
+	                 !=, 0);
+	g_assert_no_error(error);
+	stop_server(t);
+	g_assert_true(run_until(t, is_down, t->client));
+	g_signal_handlers_unblock_matched(t->market, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, t->goods);
+	game_stops(t);
+	g_assert_true(g_file_test(path, G_FILE_TEST_EXISTS));
+	g_assert_cmpint(lf_entity_get_gold(t->player), ==, 960);
+	g_assert_cmpuint(count_named(t, axe_name), ==, 0);
+
+	/* the next run: the deposit stays done, the listing comes back */
+	start_server(t);
+	game_starts(t, journals);
+	g_assert_true(run_until(t, nothing_pending, NULL));
+	g_assert_cmpint(lf_entity_get_gold(t->player), ==, 960);
+	g_assert_cmpint(server_purse(t, "wren"), ==, 40);
+	g_assert_cmpuint(count_named(t, axe_name), ==, 1);
+	g_assert_cmpuint(lf_server_market_get_listing_count(lf_server_get_market(t->server), NULL), ==, 0);
+	g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+
+	/* a withdrawal paid unheard: the next run hands the gold over once */
+	g_signal_handlers_block_matched(t->market, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, t->goods);
+	g_assert_cmpuint(lf_online_goods_withdraw(t->goods, 15), !=, 0);
+	purse.coins = 25;
+	g_assert_true(run_until(t, server_purse_is, &purse));
+	stop_server(t);
+	g_assert_true(run_until(t, is_down, t->client));
+	g_signal_handlers_unblock_matched(t->market, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, t->goods);
+	game_stops(t);
+	g_assert_cmpint(lf_entity_get_gold(t->player), ==, 960);
+	start_server(t);
+	game_starts(t, journals);
+	g_assert_true(run_until(t, nothing_pending, NULL));
+	g_assert_cmpint(lf_entity_get_gold(t->player), ==, 975);
+	g_assert_cmpint(server_purse(t, "wren"), ==, 25);
+	g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+
+	/* a journal of a newer layout is never touched */
+	kept = g_strdup("a journal of version 99");
+	{
+		g_autoptr(GVariant) future = NULL;
+		GVariantDict root;
+
+		g_variant_dict_init(&root, NULL);
+		g_variant_dict_insert(&root, "version", "u", (guint32)99);
+		g_variant_dict_insert(&root, "pending", "s", kept);
+		future = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&root)));
+		g_assert_true(g_file_set_contents(path, (const gchar *)g_variant_get_data(future),
+		                                  (gssize)g_variant_get_size(future), &error));
+		g_clear_pointer(&kept, g_free);
+		kept = g_memdup2(g_variant_get_data(future), g_variant_get_size(future));
+		lf_online_client_disconnect(t->client);
+		game_stops(t);
+		/* logged in first, then the journal opens: its warning alone */
+		game_starts(t, NULL);
+		g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, "*does not read as a version 1 journal*");
+		lf_online_goods_set_journal_dir(t->goods, journals);
+		g_test_assert_expected_messages();
+		g_assert_cmpuint(lf_online_goods_deposit(t->goods, 5, &error), !=, 0);
+		g_assert_true(run_until(t, nothing_pending, NULL));
+		{
+			g_autofree gchar *contents = NULL;
+			gsize length;
+
+			g_assert_true(g_file_get_contents(path, &contents, &length, &error));
+			g_assert_cmpuint(length, ==, g_variant_get_size(future));
+			g_assert_cmpmem(contents, length, kept, length);
+		}
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* The trade window                                                   */
 
 typedef struct {
@@ -1141,6 +1277,7 @@ main(
 
 	g_test_add("/online/goods/pack", Gt, NULL, gt_setup, test_goods_pack, gt_teardown);
 	g_test_add("/online/goods/lost-answers", Gt, NULL, gt_setup, test_goods_lost_answers, gt_teardown);
+	g_test_add("/online/goods/journal", Gt, NULL, gt_setup, test_journal, gt_teardown);
 	g_test_add("/online/goods/trade-window", Gt, NULL, gt_setup, test_trade_window, gt_teardown);
 	g_test_add("/online/goods/market-window", Gt, NULL, gt_setup, test_market_window, gt_teardown);
 	g_test_add("/online/goods/script", Gt, NULL, gt_setup, test_script, gt_teardown);

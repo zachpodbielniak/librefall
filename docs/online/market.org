@@ -74,6 +74,17 @@ So a request is carried out at most once: a second listing with the same intent 
 
 When the connection drops before an answer, the client cannot know whether the server carried the request out.  =LfOnlineGoods= then puts nothing back; once online again it sends =resolve= with its unanswered intents, and the server answers each from the trace the intent left (the table above).  One seat per account means the old connection is gone and every message it delivered was handled before the new log-in, so what was not carried out by then never will be.  The goods put back what was not taken (a listed or offered item, deposited gold), hand over what was given (a withdrawal's gold; a collect's item, rebuilt from the ledger's tombstone, its entry taken if a crash left it), and forget the rest.  A listing or offer that was carried out comes back, if at all, as a delivery (an ended trade's escrow, a returned lot).
 
+* The journal
+
+Every pending request is also written to the account's *market journal*, =<saves dir>/online/market-<realm>-<account>.journal= (the session's saves directory: the profile's, =saves.dir= or =$XDG_DATA_HOME/librefall/saves=; realm and account with every character outside letters, digits, =-= and =_= as =_=): before the request is sent and after every answer, atomically (a temporary file renamed over it) and durably (synced), and removed when nothing is pending.  When the game stops (it first waits up to two seconds for pending answers), crashes or loses power with requests unanswered, the next log-in of that account, in that run or a later one, loads them as unresolved and resolves them through =resolve= exactly like a lost connection: what the server took stays taken, what it never received comes back into the pack (an item rebuilt from its saved state, with a fresh uid), a withdrawal or collect it carried out is handed over.
+
+| Field | Type | Meaning |
+|-------+------+---------|
+| =version= | u | the layout, =LF_ONLINE_GOODS_JOURNAL_VERSION= (1) |
+| =pending= | aa{sv} | one per request: =action= u (=LfMarketAction=; =sell= also for a trade offer), =intent= s, =offer= b, =coins= x (a deposit's or withdrawal's gold), =item-id= s (a collect's market item), =entry= t (a collect's mailbox entry), =item= a{sv} (a listed or offered item's saved state) |
+
+The file is one GVariant =a{sv}= in normal form.  A journal of another version, or one that does not read, is never overwritten or deleted (a warning names it); its requests wait for a game that reads it.  A later layout raises the version and converts version 1 when it reads it.
+
 * Crashes
 
 The ledger and the server's records (houses, mailboxes, the realm's =market= section) are separate writes, so their order is chosen and the start finishes what a crash interrupted:
@@ -100,5 +111,5 @@ The ledger and the server's records (houses, mailboxes, the realm's =market= sec
 * Limits and what is left
 
 - Before U17.1 a modified game can list items it does not have: the market conserves what enters it, but the entry is the game's word.  The server's checks bound the damage (prices against item values, deposit limits, rate limits).
-- An answer lost with the connection is resolved on the next connection of the same goods (the same game run).  When the game stops, the =online= feature waits up to two seconds for the answers still pending; a request still unanswered after that is lost to the game if the server never received it (an item or gold out of the pack) and stays with the server if it did: the game keeps no journal of pending requests across runs.
+- The journal (below) restores against the live game: a market action the player never saved afterwards is still undone by loading an older save, as with any change of the pack (the realm's own characters, U17.1, end that).
 - No buy orders, no bulk listings, no fees per search; the history keeps prices, not buyers.
