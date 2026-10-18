@@ -98,6 +98,13 @@ struct _LfProfessions {
 	gboolean             last_masterwork;
 	gchar               *last_gather;
 	gboolean             restored;        /* the section loaded in this load */
+
+	/* M18 (U18.2): online professions */
+	gboolean                 stations_anywhere;
+	LfProfessionsGatherFunc  gather_func;
+	gpointer                 gather_data;
+	GDestroyNotify           gather_notify;
+	gboolean                 delegated;   /* the last gather went to the handler */
 };
 
 G_DEFINE_FINAL_TYPE(LfProfessions, lf_professions, G_TYPE_OBJECT)
@@ -155,6 +162,11 @@ lf_professions_dispose(GObject *object)
 	g_clear_object(&self->own_gear);
 	g_clear_object(&self->templates);
 	g_clear_object(&self->own_random);
+	if (self->gather_notify != NULL)
+		self->gather_notify(self->gather_data);
+	self->gather_func = NULL;
+	self->gather_data = NULL;
+	self->gather_notify = NULL;
 	G_OBJECT_CLASS(lf_professions_parent_class)->dispose(object);
 }
 
@@ -850,6 +862,13 @@ lf_professions_gather(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no gather node \"%s\"", node != NULL ? node : "");
 		return -1;
 	}
+	/* M18: online, the realm rolls the yield (the handler sends it) */
+	self->delegated = FALSE;
+	if (self->gather_func != NULL && self->gather_func(self, n->id, self->gather_data)) {
+		self->delegated = TRUE;
+		g_clear_pointer(&self->last_gather, g_free);
+		return 0;
+	}
 	if (!lrg_profession_state_can_gather(self->state, n->def, &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "it needs %s %d",
 		            lf_professions_table_get_name(self->table, n->profession), n->skill);
@@ -1205,7 +1224,7 @@ lf_professions_station_available(
 	s = lf_professions_table_find_station(self->table, station);
 	if (s == NULL)
 		return FALSE;
-	if (option_bool(self, "professions-stations-anywhere", FALSE))
+	if (self->stations_anywhere || option_bool(self, "professions-stations-anywhere", FALSE))
 		return TRUE;
 	building = building_here(self);
 	if (building >= 0 && building < 64 && (s->buildings & (G_GUINT64_CONSTANT(1) << building)) != 0)
@@ -1527,6 +1546,168 @@ lf_professions_get_last_masterwork(LfProfessions *self)
 {
 	g_return_val_if_fail(LF_IS_PROFESSIONS(self), FALSE);
 	return self->last_masterwork;
+}
+
+/* =========================================================================
+ * M18 (U18.2): crafts decided elsewhere than where the item is made
+ * ========================================================================= */
+
+void
+lf_professions_set_stations_anywhere(
+	LfProfessions *self,
+	gboolean       anywhere
+){
+	g_return_if_fail(LF_IS_PROFESSIONS(self));
+	self->stations_anywhere = anywhere;
+}
+
+void
+lf_professions_set_gather_handler(
+	LfProfessions            *self,
+	LfProfessionsGatherFunc   func,
+	gpointer                  user_data,
+	GDestroyNotify            notify
+){
+	g_return_if_fail(LF_IS_PROFESSIONS(self));
+
+	if (self->gather_notify != NULL)
+		self->gather_notify(self->gather_data);
+	self->gather_func = func;
+	self->gather_data = user_data;
+	self->gather_notify = notify;
+}
+
+gboolean
+lf_professions_get_last_delegated(LfProfessions *self)
+{
+	g_return_val_if_fail(LF_IS_PROFESSIONS(self), FALSE);
+	return self->delegated;
+}
+
+/*
+ * lf_professions_roll_craft:
+ * The same rolls as lf_professions_craft() in the same order (the
+ * masterwork, a specialist's double, the reagents' tiers), without the
+ * item: the realm server decides a craft and the player's game makes the
+ * item later from the recipe, tier, count and a seed.
+ */
+LfItemTier
+lf_professions_roll_craft(
+	LfProfessions  *self,
+	const gchar    *recipe,
+	LfTimingGrade   grade,
+	LfRandom       *random,
+	gint           *out_count,
+	gboolean       *out_masterwork,
+	GError        **error
+){
+	g_autofree gchar *text = NULL;
+	const LfPtRecipe *r;
+	const LfPtSpec *spec;
+	LfItemTier tier;
+	gboolean masterwork;
+	gboolean doubled;
+	gint tier_sum;
+	gint units;
+	gint count;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_PROFESSIONS(self), LF_ITEM_TIER_NONE);
+
+	if (out_count != NULL)
+		*out_count = 0;
+	if (out_masterwork != NULL)
+		*out_masterwork = FALSE;
+	if (!lf_professions_can_craft(self, recipe, error))
+		return LF_ITEM_TIER_NONE;
+	r = lf_professions_table_find_recipe(self->table, recipe);
+	random = random_of(self, random);
+	if (grade == LF_TIMING_GRADE_NONE)
+		grade = LF_TIMING_GRADE_GOOD;
+
+	/* --- the rolls, as lf_professions_craft() --- */
+	masterwork = lf_random_double(random) * 1000.0 <
+	             (gdouble)lf_professions_get_masterwork_chance(self, recipe, grade);
+	spec = lf_professions_table_find_spec(self->table, r->profession,
+	                                      lf_professions_get_specialisation(self, r->profession));
+	doubled = spec != NULL && spec->doubled > 0 && lf_random_double(random) * 1000.0 < (gdouble)spec->doubled;
+	count = r->count * (doubled ? 2 : 1);
+
+	/* --- the reagents, best tiers first; their mean is the tier --- */
+	tier_sum = 0;
+	units = 0;
+	for (i = 0; i < r->reagents->len; i++) {
+		const LfPtYield *y = (const LfPtYield *)g_ptr_array_index(r->reagents, i);
+		gint sum;
+
+		if (!lf_materials_bag_take(self->bag, y->material, y->lo, &sum))
+			g_assert_not_reached();   /* lf_professions_can_craft() checked */
+		tier_sum += sum;
+		units += y->lo;
+	}
+	tier = (LfItemTier)((tier_sum + units / 2) / MAX(units, 1));
+	if (grade == LF_TIMING_GRADE_MISS && tier > LF_ITEM_TIER_POOR)
+		tier--;
+	if (masterwork && tier < LF_ITEM_TIER_LEGENDARY)
+		tier++;
+	tier = CLAMP(tier, LF_ITEM_TIER_POOR, LF_ITEM_TIER_LEGENDARY);
+	if (r->product == LF_PT_PRODUCT_MATERIAL)
+		lf_materials_bag_add(self->bag, r->product_id, tier, count);
+	self->last_masterwork = masterwork;
+	skill_up(self, r->profession, lrg_recipe_def_get_band(r->def), random);
+
+	text = g_strdup_printf("%s%s (%s)%s", r->name, doubled ? " x2" : "", lf_item_tier_get_label(tier),
+	                       masterwork ? ", masterwork!" : "");
+	set_last_result(self, text);
+	changed(self);
+	if (out_count != NULL)
+		*out_count = count;
+	if (out_masterwork != NULL)
+		*out_masterwork = masterwork;
+	return tier;
+}
+
+LfItem *
+lf_professions_make_product(
+	LfProfessions  *self,
+	const gchar    *recipe,
+	LfItemTier      tier,
+	gint            count,
+	guint64         seed,
+	GError        **error
+){
+	g_autoptr(LfRandom) random = NULL;
+	const LfPtRecipe *r;
+	LfItem *made;
+	gint item_level;
+
+	g_return_val_if_fail(LF_IS_PROFESSIONS(self), NULL);
+
+	r = lf_professions_table_find_recipe(self->table, recipe);
+	if (r == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no recipe \"%s\"", recipe != NULL ? recipe : "");
+		return NULL;
+	}
+	if (r->product == LF_PT_PRODUCT_MATERIAL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s makes a material, not an item", r->name);
+		return NULL;
+	}
+	if (tier <= LF_ITEM_TIER_NONE || tier > LF_ITEM_TIER_LEGENDARY || count < 1 || count > 1000) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: a product of tier %d, count %d", r->name,
+		            (gint)tier, count);
+		return NULL;
+	}
+	made = make_product_item(self, r, count, error);
+	if (made == NULL)
+		return NULL;
+	/* the seed makes the affixes the same wherever the item is made */
+	random = lf_random_new(seed);
+	item_level = CLAMP(1 + r->skill / 5, 1, 100);
+	if (r->product != LF_PT_PRODUCT_ITEM || !lf_gear_apply_tier(gear_of(self), made, tier, item_level, random)) {
+		lf_item_set_tier(made, tier);
+		lf_item_set_item_level(made, item_level);
+	}
+	return made;
 }
 
 /* finishes the running craft with @grade (the player from the session) */
@@ -2165,6 +2346,8 @@ on_activate(
 	gathered = lf_professions_gather_node(self, (guint)index, NULL, &error);
 	if (gathered < 0) {
 		message(self, error->message);
+	} else if (self->delegated) {
+		message(self, "You gather for the realm.");
 	} else {
 		g_autofree gchar *text = NULL;
 
@@ -2197,7 +2380,9 @@ on_container_opened(
 		return;
 	g_object_set_data(G_OBJECT(container), SKINNED_KEY, GINT_TO_POINTER(1));
 	gathered = lf_professions_skin(self, lf_enemy_get_mobile_id(LF_ENEMY(entity)), NULL, &error);
-	if (gathered > 0) {
+	if (gathered == 0 && self->delegated) {
+		message(self, "You skin the body for the realm.");
+	} else if (gathered > 0) {
 		g_autofree gchar *text = g_strdup_printf("You skin the body: %d units.", gathered);
 
 		message(self, text);
