@@ -23,6 +23,12 @@
  *     format 3: document step 2 -> 3 adds "settings" v1 {}; "profile" v3
  *               names display-name s (was name) and adds role s,
  *               created x and last-seen x
+ *     format 4: document step 3 -> 4 adds "estate" v1 {inbox a(sx),
+ *               earned x}: the income paid while the player was away
+ *   realm record, format 4: document step 3 -> 4 adds "estate" v1
+ *               {week t, sweeps t, businesses as}
+ *   business record (M18), from format 4: "business" v1
+ *   warden record (M18), from format 4: "wagons" v1
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -37,16 +43,23 @@
 
 G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BUSINESS, "business"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WARDEN, "warden"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
 #define STATS_SECTION_VERSION    (1)
 #define PROFILE_SECTION_VERSION  (3)
 #define SETTINGS_SECTION_VERSION (1)
+#define ESTATE_SECTION_VERSION   (1)   /* M18: the realm's and an account's "estate" */
+#define BUSINESS_SECTION_VERSION (1)   /* M18: a business record's "business" */
+#define WAGONS_SECTION_VERSION   (1)   /* M18: the warden record's "wagons" */
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
+#define BUSINESS_KEY_PREFIX "librefall/business/"
+#define WARDEN_KEY "librefall/warden"
 
 struct _LfServerStore {
 	GObject      parent_instance;
@@ -55,6 +68,8 @@ struct _LfServerStore {
 	GHashTable  *revisions;    /* key -> guint64*: the revision last read or written */
 	GVariant    *stats;        /* the realm's stats section, after load_realm */
 	GHashTable  *settings;     /* account -> its "settings" section, kept across saves */
+	GVariant    *realm_estate; /* the realm's "estate" section (M18) */
+	GHashTable  *estates;      /* account -> its "estate" section (M18), kept across saves */
 	guint        conversions;
 };
 
@@ -99,6 +114,31 @@ step_failed(
 	return FALSE;
 }
 
+/* the realm's "estate" section of a realm that has none yet (M18) */
+static GVariant *
+default_realm_estate(void)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "week", "t", (guint64)0);
+	g_variant_dict_insert(&dict, "sweeps", "t", (guint64)0);
+	g_variant_dict_insert_value(&dict, "businesses", g_variant_new_strv(NULL, 0));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/* an account's "estate" section before anything was paid to it (M18) */
+static GVariant *
+default_account_estate(void)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "inbox", g_variant_new_array(G_VARIANT_TYPE("(sx)"), NULL, 0));
+	g_variant_dict_insert(&dict, "earned", "x", (gint64)0);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 /* ------------------------------------------------------------------ */
 /* Steps: realm record                                                */
 
@@ -131,6 +171,24 @@ realm_document_2_to_3(
 		g_variant_dict_insert(&stats, "logins", "t", (guint64)0);
 		g_variant_dict_insert(&stats, "peak-players", "u", (guint32)0);
 		lrg_save_document_set_section(document, "stats", g_variant_dict_end(&stats), 1);
+	}
+	return TRUE;
+}
+
+/* format 3 -> 4 (M18): the realm keeps its estate clock and businesses */
+static gboolean
+realm_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	g_autoptr(GVariant) estate = NULL;
+
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "estate")) {
+		estate = default_realm_estate();
+		lrg_save_document_set_section(document, "estate", estate, 1);
 	}
 	return TRUE;
 }
@@ -196,6 +254,24 @@ account_document_2_to_3(
 	if (!lrg_save_document_has_section(document, "settings"))
 		lrg_save_document_set_section(document, "settings",
 		                              g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0), 1);
+	return TRUE;
+}
+
+/* format 3 -> 4 (M18): the account's estate inbox */
+static gboolean
+account_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	g_autoptr(GVariant) estate = NULL;
+
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "estate")) {
+		estate = default_account_estate();
+		lrg_save_document_set_section(document, "estate", estate, 1);
+	}
 	return TRUE;
 }
 
@@ -288,15 +364,27 @@ build_migrator(LfServerRecordKind kind)
 
 	migrator = lrg_save_migrator_new();
 	lrg_save_migrator_set_current_format(migrator, LF_SERVER_STATE_FORMAT);
-	if (kind == LF_SERVER_RECORD_REALM) {
+	if (kind == LF_SERVER_RECORD_BUSINESS) {
+		/* M18: business records start at format 4 */
+		lrg_save_migrator_set_section_version(migrator, "business", BUSINESS_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_WARDEN) {
+		/* M18: the warden record starts at format 4 */
+		lrg_save_migrator_set_section_version(migrator, "wagons", WAGONS_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_REALM) {
 		lrg_save_migrator_set_section_version(migrator, "realm", REALM_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "stats", STATS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "estate", ESTATE_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "realm: format 2 changed account records only",
 		         realm_document_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 2,
 		         "realm: the stats section (logins, peak players)",
 		         realm_document_2_to_3, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 3,
+		         "realm: the estate section (the business week, the businesses)",
+		         realm_document_3_to_4, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "realm", 1,
 		         "realm: the message of the day",
 		         realm_section_1_to_2, NULL, NULL, &error) &&
@@ -306,12 +394,16 @@ build_migrator(LfServerRecordKind kind)
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "estate", ESTATE_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "account: the player section is the profile",
 		         account_document_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 2,
 		         "account: the settings section",
 		         account_document_2_to_3, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 3,
+		         "account: the estate inbox",
+		         account_document_3_to_4, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "profile", 1,
 		         "profile: space and one position",
 		         profile_section_1_to_2, NULL, NULL, &error) &&
@@ -329,23 +421,16 @@ build_migrator(LfServerRecordKind kind)
 static LrgSaveMigrator *
 get_migrator(LfServerRecordKind kind)
 {
-	static gsize realm_once = 0;
-	static gsize account_once = 0;
-	static LrgSaveMigrator *realm = NULL;
-	static LrgSaveMigrator *account = NULL;
+	static gsize once[LF_SERVER_RECORD_WARDEN + 1];
+	static LrgSaveMigrator *migrators[LF_SERVER_RECORD_WARDEN + 1];
+	guint index;
 
-	if (kind == LF_SERVER_RECORD_REALM) {
-		if (g_once_init_enter(&realm_once)) {
-			realm = build_migrator(LF_SERVER_RECORD_REALM);
-			g_once_init_leave(&realm_once, 1);
-		}
-		return realm;
+	index = MIN((guint)kind, (guint)LF_SERVER_RECORD_WARDEN);
+	if (g_once_init_enter(&once[index])) {
+		migrators[index] = build_migrator((LfServerRecordKind)index);
+		g_once_init_leave(&once[index], 1);
 	}
-	if (g_once_init_enter(&account_once)) {
-		account = build_migrator(LF_SERVER_RECORD_ACCOUNT);
-		g_once_init_leave(&account_once, 1);
-	}
-	return account;
+	return migrators[index];
 }
 
 GVariant *
@@ -415,6 +500,8 @@ lf_server_store_finalize(GObject *object)
 	g_clear_pointer(&self->revisions, g_hash_table_unref);
 	g_clear_pointer(&self->stats, g_variant_unref);
 	g_clear_pointer(&self->settings, g_hash_table_unref);
+	g_clear_pointer(&self->realm_estate, g_variant_unref);
+	g_clear_pointer(&self->estates, g_hash_table_unref);
 
 	G_OBJECT_CLASS(lf_server_store_parent_class)->finalize(object);
 }
@@ -431,6 +518,8 @@ lf_server_store_init(LfServerStore *self)
 	self->revisions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->settings = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                       (GDestroyNotify)g_variant_unref);
+	self->estates = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                      (GDestroyNotify)g_variant_unref);
 }
 
 LfServerStore *
@@ -647,6 +736,10 @@ lf_server_store_load_realm(
 	self->stats = lrg_save_document_get_section(document, "stats");
 	if (self->stats != NULL)
 		g_variant_ref(self->stats);
+	g_clear_pointer(&self->realm_estate, g_variant_unref);
+	self->realm_estate = lrg_save_document_get_section(document, "estate");
+	if (self->realm_estate != NULL)
+		g_variant_ref(self->realm_estate);
 	if (!lrg_save_document_has_section(document, "realm")) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: the realm record has no realm");
 		return NULL;
@@ -695,9 +788,13 @@ lf_server_store_save_realm(
 	if (stats_owned == NULL)
 		stats_owned = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
 
+	if (self->realm_estate == NULL)
+		self->realm_estate = default_realm_estate();
+
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
 	lrg_save_document_set_section(document, "realm", realm_owned, REALM_SECTION_VERSION);
 	lrg_save_document_set_section(document, "stats", stats_owned, STATS_SECTION_VERSION);
+	lrg_save_document_set_section(document, "estate", self->realm_estate, ESTATE_SECTION_VERSION);
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
 	if (!write_document(self, REALM_KEY, out, NULL, 0, error))
 		return FALSE;
@@ -728,6 +825,9 @@ lf_server_store_load_account(
 	if (lrg_save_document_has_section(document, "settings"))
 		g_hash_table_replace(self->settings, g_strdup(account),
 		                     g_variant_ref(lrg_save_document_get_section(document, "settings")));
+	if (lrg_save_document_has_section(document, "estate"))
+		g_hash_table_replace(self->estates, g_strdup(account),
+		                     g_variant_ref(lrg_save_document_get_section(document, "estate")));
 	if (!lrg_save_document_has_section(document, "profile")) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: no profile", key);
 		return NULL;
@@ -747,6 +847,7 @@ lf_server_store_save_account(
 	g_autoptr(GVariant) out = NULL;
 	g_autofree gchar *key = NULL;
 	GVariant *settings;
+	GVariant *estate;
 
 	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
 	g_return_val_if_fail(profile != NULL, FALSE);
@@ -766,6 +867,271 @@ lf_server_store_save_account(
 	                              settings != NULL ? settings :
 	                              g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0),
 	                              SETTINGS_SECTION_VERSION);
+	/* M18: the estate inbox rides along unchanged; a record that never had
+	 * one (a new account) starts empty */
+	estate = (GVariant *)g_hash_table_lookup(self->estates, account);
+	if (estate == NULL) {
+		estate = default_account_estate();
+		g_hash_table_replace(self->estates, g_strdup(account), estate);
+	}
+	lrg_save_document_set_section(document, "estate", estate, ESTATE_SECTION_VERSION);
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
 	return write_document(self, key, out, NULL, 0, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* M18 (U18.3): estate records and the extra sections                  */
+
+gpointer
+lf_server_store_get_backend(LfServerStore *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return self->store;
+}
+
+GVariant *
+lf_server_store_load_realm_section(
+	LfServerStore  *self,
+	const gchar    *name,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+
+	if (g_strcmp0(name, "estate") == 0 && self->realm_estate != NULL)
+		return g_variant_ref(self->realm_estate);
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "server store: the realm has no section %s", name);
+	return NULL;
+}
+
+gboolean
+lf_server_store_save_realm_section(
+	LfServerStore  *self,
+	const gchar    *name,
+	GVariant       *value,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autoptr(GError) local = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(name != NULL && value != NULL, FALSE);
+
+	owned = g_variant_ref_sink(value);
+	if (g_strcmp0(name, "estate") != 0 || !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: %s is not a realm section this server writes", name);
+		return FALSE;
+	}
+	/* the stored record, every section kept, this one replaced */
+	document = read_document(self, LF_SERVER_RECORD_REALM, REALM_KEY, &local);
+	if (document == NULL) {
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+	lrg_save_document_set_section(document, name, owned, ESTATE_SECTION_VERSION);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	if (!write_document(self, REALM_KEY, out, NULL, 0, error))
+		return FALSE;
+	g_clear_pointer(&self->realm_estate, g_variant_unref);
+	self->realm_estate = g_variant_ref(owned);
+	return TRUE;
+}
+
+GVariant *
+lf_server_store_load_account_section(
+	LfServerStore  *self,
+	const gchar    *account,
+	const gchar    *name,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autofree gchar *key = NULL;
+	GVariant *section;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+
+	if (!lf_online_account_is_valid(account) || g_strcmp0(name, "profile") == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad account or section");
+		return NULL;
+	}
+	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
+	document = read_document(self, LF_SERVER_RECORD_ACCOUNT, key, error);
+	if (document == NULL)
+		return NULL;
+	section = lrg_save_document_get_section(document, name);
+	if (section == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "server store %s: no section %s", key, name);
+		return NULL;
+	}
+	return g_variant_ref(section);
+}
+
+gboolean
+lf_server_store_save_account_section(
+	LfServerStore  *self,
+	const gchar    *account,
+	const gchar    *name,
+	GVariant       *value,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autofree gchar *key = NULL;
+	guint version;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(name != NULL && value != NULL, FALSE);
+
+	owned = g_variant_ref_sink(value);
+	if (!lf_online_account_is_valid(account) || !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad account or section");
+		return FALSE;
+	}
+	if (g_strcmp0(name, "estate") == 0)
+		version = ESTATE_SECTION_VERSION;
+	else if (g_strcmp0(name, "settings") == 0)
+		version = SETTINGS_SECTION_VERSION;
+	else {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: %s is not an account section this server writes", name);
+		return FALSE;
+	}
+	key = g_strconcat(ACCOUNT_KEY_PREFIX, account, NULL);
+	document = read_document(self, LF_SERVER_RECORD_ACCOUNT, key, error);
+	if (document == NULL)
+		return FALSE;
+	lrg_save_document_set_section(document, name, owned, version);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	if (!write_document(self, key, out, NULL, 0, error))
+		return FALSE;
+	/* the next profile save keeps what was written here */
+	g_hash_table_replace(g_strcmp0(name, "estate") == 0 ? self->estates : self->settings,
+	                     g_strdup(account), g_variant_ref(owned));
+	return TRUE;
+}
+
+/* reads a one-section record of @kind at @key */
+static GVariant *
+load_single(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *key,
+	const gchar         *section,
+	GError             **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	GVariant *value;
+
+	document = read_document(self, kind, key, error);
+	if (document == NULL)
+		return NULL;
+	value = lrg_save_document_get_section(document, section);
+	if (value == NULL || !g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: no %s section", key, section);
+		return NULL;
+	}
+	return g_variant_ref(value);
+}
+
+/* writes a one-section record; a record never read in this process is
+ * read for its revision first */
+static gboolean
+save_single(
+	LfServerStore  *self,
+	const gchar    *key,
+	const gchar    *section,
+	guint           version,
+	GVariant       *value,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) out = NULL;
+
+	owned = g_variant_ref_sink(value);
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: %s is a{sv}", key, section);
+		return FALSE;
+	}
+	if (!g_hash_table_contains(self->revisions, key)) {
+		g_autoptr(GBytes) existing = NULL;
+		g_autoptr(GError) missing = NULL;
+		guint64 revision;
+
+		revision = 0;
+		existing = lrg_mmo_store_read(self->store, key, &revision, &missing);
+		if (existing == NULL && !g_error_matches(missing, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, missing->message);
+			return FALSE;
+		}
+		cache_revision(self, key, revision);
+	}
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	lrg_save_document_set_section(document, section, owned, version);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return write_document(self, key, out, NULL, 0, error);
+}
+
+GVariant *
+lf_server_store_load_business(
+	LfServerStore  *self,
+	const gchar    *deed,
+	GError        **error
+){
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	if (!lf_online_account_is_valid(deed)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad deed id");
+		return NULL;
+	}
+	key = g_strconcat(BUSINESS_KEY_PREFIX, deed, NULL);
+	return load_single(self, LF_SERVER_RECORD_BUSINESS, key, "business", error);
+}
+
+gboolean
+lf_server_store_save_business(
+	LfServerStore  *self,
+	const gchar    *deed,
+	GVariant       *business,
+	GError        **error
+){
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(business != NULL, FALSE);
+
+	if (!lf_online_account_is_valid(deed)) {
+		g_variant_unref(g_variant_ref_sink(business));
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad deed id");
+		return FALSE;
+	}
+	key = g_strconcat(BUSINESS_KEY_PREFIX, deed, NULL);
+	return save_single(self, key, "business", BUSINESS_SECTION_VERSION, business, error);
+}
+
+GVariant *
+lf_server_store_load_wagons(
+	LfServerStore  *self,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return load_single(self, LF_SERVER_RECORD_WARDEN, WARDEN_KEY, "wagons", error);
+}
+
+gboolean
+lf_server_store_save_wagons(
+	LfServerStore  *self,
+	GVariant       *wagons,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(wagons != NULL, FALSE);
+	return save_single(self, WARDEN_KEY, "wagons", WAGONS_SECTION_VERSION, wagons, error);
 }

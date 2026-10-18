@@ -89,6 +89,9 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_PING: client: a latency probe, "(x)": client time in
  *   microseconds (nick "ping")
  * @LF_ONLINE_OPCODE_BYE: client: an orderly logout, "()" (nick "bye")
+ * @LF_ONLINE_OPCODE_ESTATE: client (M18 U18.3): an estate request,
+ *   "(tua{sv})": the request id (nonzero), the #LfOnlineEstateAction and
+ *   its arguments (docs/online/estate.org) (nick "estate")
  * @LF_ONLINE_OPCODE_WELCOME: server: the login succeeded,
  *   "(ussssssxbtu)": protocol, server version, realm name, message of the
  *   day, account, display name, session token, token expiry (Unix
@@ -105,6 +108,9 @@ G_BEGIN_DECLS
  *   client time echoed, server Unix time in microseconds (nick "pong")
  * @LF_ONLINE_OPCODE_NOTICE: server: a notice, "(us)": #LfOnlineNoticeKind,
  *   text (nick "notice")
+ * @LF_ONLINE_OPCODE_ESTATE_REPLY: server (M18 U18.3): the answer to an
+ *   estate request, "(tuua{sv})": its request id, the action, the
+ *   #LfOnlineEstateStatus and the result (nick "estate-reply")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -117,11 +123,13 @@ typedef enum {
 	LF_ONLINE_OPCODE_ACK = 4,
 	LF_ONLINE_OPCODE_PING = 5,
 	LF_ONLINE_OPCODE_BYE = 6,
+	LF_ONLINE_OPCODE_ESTATE = 7,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
 	LF_ONLINE_OPCODE_PONG = 67,
-	LF_ONLINE_OPCODE_NOTICE = 68
+	LF_ONLINE_OPCODE_NOTICE = 68,
+	LF_ONLINE_OPCODE_ESTATE_REPLY = 69
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

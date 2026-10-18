@@ -558,6 +558,9 @@
 #include "estate/lf-business.h"
 #include "estate/lf-investments.h"
 #include "ui/windows/estate/lf-ui-estate.h"
+/* M18 (U18.3): online real estate, businesses, investments, the warden */
+#include "online/lf-online-estate.h"
+#include "online/lf-server-estate.h"
 
 #undef LIBREFALL_INSIDE
 

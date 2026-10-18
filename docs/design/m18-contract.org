@@ -1,0 +1,45 @@
+#+title: M18 contract: economy and homes
+#+description: Units, ordering and shared rules of milestone 18 (v0.12.0): player trade and the auction houses, online professions and crafting orders, online real estate, player businesses, investments between players and the wagon warden, integration; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m18 online economy
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M18 is the row "M18 =v0.12.0=" of the online table of the [[file:../roadmap.org][roadmap]]: player trade, an auction house per region and a realm-wide one (=LrgMmoMarket=: listings, bids, buyouts, deposits, cuts, history, search and filters by tier and slot), online professions and crafting orders on M13's professions, online real estate (buy, sell, rent between players), player businesses and shops with staff, investments between players, the wagon warden (also [[file:dfo-gap.org][dfo-gap.org]]: "Wagon Warden").  It ends at =v0.12.0= when every item is reachable on a realm, documented and covered by hermetic local-realm tests, offline play is unchanged, and every target of the integration passes.
+
+* How M18 runs
+
+As [[file:m16-contract.org][M16's "How M16 runs"]]: one worktree per unit (=trees/m18-<unit>= on =feat/m18-<unit>=), a libregnum worktree on a branch of the same name for generic pieces (upstream first), the shared lists (opcodes, hook points, window kinds, options, the script module table, =librefall.h=, the server's record kinds and state format) touched only by appending, so U18.4 can merge them.  The server is the only authority over coins, items and deeds; every change of them is one store transaction with a durable operation id, so a disconnect, a crash or two players at once never duplicate or lose anything.
+
+* Server state
+
+As [[file:m16-contract.org][M16's "Save conversion, and server state"]] ([[file:../online/state.org][online/state.org]]): a unit that adds or changes stored server state raises =LF_SERVER_STATE_FORMAT= (or a section's version), registers its step, adds hand-written fixtures under =tests/fixtures/server/v<N>/= and converts them field by field in =tests/test-server-store.c=.  Units in parallel each raise the format from 3 to 4 on their branch; U18.4 merges them into consecutive formats (4, 5, ...) with every step kept and recomputes the step counts in =tests/test-server-store.c=.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U18.1 | =m18-market= | Player trade and the auction houses on =LrgMmoMarket=: a house per region and a realm-wide one, listings, bids, buyouts, deposits, cuts, history, search and filters by tier and slot; the realm purse (deposits and withdrawals of a character's gold) |
+| U18.2 | =m18-crafting= | Online professions and crafting orders on M13's professions |
+| U18.3 | =m18-estate= | Online real estate (buy, sell, rent between players), player businesses and shops with staff, investments between players, the wagon warden |
+| U18.4 | master | Integration: merges U18.1 .. U18.3 in this order, the shared lists, consecutive server state formats, the seams, every target, the roadmap and dfo-gap status, =v0.12.0= |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** U18.3 online estate (=feat/m18-estate=)
+
+- *Base*: =feat/m16-server= (the wire and the server) and =origin/feat/m13-estate= (U13.5) merged; the M13 merge follows master's choices: the estate windows' action is =estate= on keypad 4 (M10's steeds own =holdings=), and master's fix of =lf_stock_source_take()= is carried.
+- *libregnum* (=feat/m18-estate=): =LrgMmoHoldings= (=src/mmo/lrg-mmo-holdings.h=, =docs/modules/mmo/holdings.org=, =tests/test-mmo-holdings.c= 8 cases): deeds issued by a host for a price, escrowed sales with a fee, leases with deposits settled per period while both sides are offline (arrears, eviction, the end of the term), ventures with pro rata dividends and buy-backs, sorted indexes, a settable clock; one store transaction per operation on =LrgMmoMarket='s purses (the same "coins" balance keys), durable operation ids for everything a client retries.
+- *Types* (=src/online/=, in =librefall.h= and [[file:../api/headers.org][api/headers.org]]): =LfOnlineEstateAction= (24 actions), =LfOnlineEstateStatus= (9), =lf_online_estate_args_valid()=, =lf_online_estate_deed_id()=, =LfOnlineEstate= (the client's service: requests with intents, =retry=, the last 64 answers, the purse, signal =reply=); =LfServerEstate= (the server's estate: requests, the realm's prices on a detached M13 =LfEstate=, businesses, the warden, the sweep, the inboxes; =lf_server_estate_call()= for tests and server mods, =grant=, =set_clock=), the GInterface =LfServerEstateAuthority= with the structural default =LfServerEstateRules=, the =LfServerBuilding= record.  =LfServer= gained =lf_server_send_to()=, =lf_server_get_player_name()=, =lf_server_is_guest()= (the same as U18.1's, so the merge keeps one copy) and =lf_server_get_estate()=; =LfOnlineClient= the signal =message= (the same as U18.1's); =LfServerStore= =lf_server_store_get_backend()= (as U18.1's), realm and account sections, business and warden records.  M13: =lf_business_new()=, =lf_staff_member_new()=.
+- *Wire*: opcodes =estate= (7, client) and =estate-reply= (69, server) appended; protocol version unchanged (new opcodes only).  U18.1 took 7, 8 / 69, 70 on its branch: U18.4 renumbers one side.
+- *Server state*: format 4: realm =estate= v1 and account =estate= v1 (document steps 3 -> 4 of both), record kinds =business= and =warden= (from format 4; sections =business= v1, =wagons= v1).  Fixtures: =tests/fixtures/server/v3/realm.gvariant= (new: a format-3 realm with stats), =v4/account-wren=, =v4/business-b207-213-40=, =v4/warden=; =test-server-store= step counts: account v1 5, v2 3, v3 1; realm v1 5, v2 3, v3 1.  No game save section changed (no local save step).
+- *Server options* (=server.yaml=): =estate-enabled=, =estate-price-percent=, =estate-sale-cut=, =estate-arrears=, =estate-week-seconds=, =warden-tow-hours=, =warden-tow-fee=, =warden-reach= ([[file:../online/server-admin.org][server-admin.org]]).  No game options, hooks, actions, windows or CLI flags.
+- *Script functions*: =lf.realty.*= (28) in =src/scripting/lf-script-api-realty.c= (area appended to the module table and the nested list).
+- *Tests*: =test-online-estate= (7: claim and sale over the wire with a lost answer retried, a guest; two buyers of one deed; rent while everyone is offline, the log-in notice, arrears ending a lease; a business's weeks, staff, an investor's dividends, a crash repeated after a restart without paying twice, a sold building closing its business; the warden: reach, room objects, keys, towing and fees, a restart; malformed requests; =lf.realty= headless), =test-server-store= (11), =test-mmo-holdings= (libregnum, 8).
+- *Seams*: U18.1: the purse is =LrgMmoMarket='s "coins" balance on the same store (its deposits and withdrawals fill it; =lf_server_estate_grant()= stands in on this branch); player shops selling items are U18.1's listings under a shop's name (the online business here sells to the realm's customers through M13's demand model).  U18.2: crafted goods could stock a business (M13's =LfStockSource=) once orders deliver to the server.  M17 (realm characters, server-run rooms): implement =LfServerEstateAuthority= against the real blocks; the warden's cargo sharing; placing staff NPCs and furniture in shared interiors.
+- *Left* (honest): the authority is structural only (the server has no world data in M18, so the first claimant's description of a building is trusted within range checks and fixed for good); the online holdings have no window (M13's windows show the single player's; =lf.realty= and notices reach the online ones); the warden guards access, not the cargo (the cargo lives in the owner's save until M17); inbox notes are best effort (written after the coins moved: a crash may lose a note, never a coin); a business re-run after a crash may repeat its "week" notice.

@@ -59,6 +59,14 @@ While online, the top right of the screen shows the realm, your name, how many p
 
 M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat, friends and parties arrive with M16's next units; the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
 
+* Houses, shops and wagons on a realm (M18)
+
+On a realm the buildings of the world belong to the players.  You buy an unclaimed building from the realm at its market value, and then it is yours on that realm: sell it to another player (to anyone or to one named player; the realm keeps a small cut), let it for rent by the week with a deposit, or open a business in it, hire staff and set prices; its weeks run while you are away and their profit lands in your realm purse.  Other players can buy shares of your business and receive part of its profit.  Rent you collect and a business's weeks while you were offline are told to you in one line when you next log in.
+
+Wagons you leave in the world can be put in the wagon warden's care: everyone in the area sees it as yours, nobody but you (and the players you give a key) may open it, and one left too long is towed to the yard for a fee.
+
+Everything is decided by the realm, so nothing is lost if you disconnect in the middle of a sale: ask again and the realm tells you what happened, never charging twice.  In M18 these are reached through scripts and macros (=lf.realty=, [[file:../mods/scripting-api.org][scripting-api.org]]); the details are in [[file:../online/estate.org][online/estate.org]].  Guests can look at the market but not own anything.
+
 * Hosting a realm
 
 =librefall-server= runs a realm; it needs no Daggerfall data in M16.  The short version:

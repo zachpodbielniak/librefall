@@ -16,10 +16,24 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 
 | Key | Kind | Sections |
 |-----+------+----------|
-| =librefall/realm= | =realm= | =realm=, =stats= |
-| =librefall/account/<account>= | =account= | =profile=, =settings= |
+| =librefall/realm= | =realm= | =realm=, =stats=, =estate= (M18) |
+| =librefall/account/<account>= | =account= | =profile=, =settings=, =estate= (M18) |
+| =librefall/business/<deed>= | =business= (M18 U18.3) | =business= |
+| =librefall/warden= | =warden= (M18 U18.3) | =wagons= |
 
-** Format 3 (current)
+Beside these records the estate keeps its deeds, sales, leases and ventures in libregnum's =LrgMmoHoldings= records (=holdings/...=) and the purses in =LrgMmoMarket='s (=market/balance/...=) on the same store; those layouts are libregnum's and carry no librefall format ([[file:estate.org][estate.org]]).
+
+** Format 4 (current, M18 U18.3)
+
+Everything of format 3 below, plus:
+- =estate= v1 of the realm: =week= (t, the estate week of the last write), =sweeps= (t), =businesses= (as: the deeds with an open business).
+- =estate= v1 of an account: =inbox= (a(sx): what the account earned or paid while away, at most 64 lines, told and emptied at its next log-in), =earned= (x, the lifetime total).
+- =business= v1 (a business record): =owner=, =name=, =kind= (an =LfBusinessKind= nick) (s); =region=, =town-type=, =price-level=, =stock=, =stock-quality=, =restock-target=, =reputation=, =upkeep= (i); =rival-weeks=, =debt-weeks=, =weeks=, =payout= (u); =week= (t, the next estate week to run); =staff= (a(siii): name, =LfStaffRole=, skill, wage); =earned= (x); =open= (b); =last= ((uiiiiiiis): the last week's =LfBusinessWeek=).
+- =wagons= v1 (the warden record): =next= (t), =wagons= (aa{sv}: =owner=, =owner-name=, =kind=, =room= (s), =wagon= (u), =position= ((ddd)), =yaw= (d), =parked=, =fee= (x), =keys= (as), =towed= (b)).
+
+Business and warden records start at format 4: no older one exists, and a record of an older format of these kinds is refused (=incompatible=).
+
+** Format 3
 
 - =realm= v3: =name= (s), =created= (x, Unix s), =motd= (s), =next-entity= (t, the next replicated entity id, so ids are not reused across restarts), =protocol= (u, the protocol last served).
 - =stats= v1: =logins= (t), =peak-players= (u).
@@ -33,6 +47,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | 1 | =realm= v1: =name=, =created= | =player= v1: =name=, =zone=, =x=, =y=, =z= |
 | 2 | =realm= v2: adds =motd= | renamed =profile=; =profile= v2: =name=, =space=, =position= |
 | 3 | adds =stats=; =realm= v3 | adds =settings=; =profile= v3 |
+| 4 | adds =estate= v1 (M18) | adds =estate= v1 (M18) |
 
 Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
 
@@ -48,6 +63,8 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | account 2 -> 3 | document | adds =settings= v1 {} |
 | =profile= 1 -> 2 | section | =zone= becomes =space= (dropped when it is no longer a valid room key: never guessed), =x=, =y=, =z= one =position= |
 | =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
+| realm 3 -> 4 | document | adds =estate= v1: week 0, no sweeps, no businesses (M18 U18.3) |
+| account 3 -> 4 | document | adds =estate= v1: an empty inbox, nothing earned (M18 U18.3) |
 
 * Adding a step
 

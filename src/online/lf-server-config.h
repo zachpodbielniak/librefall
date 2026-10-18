@@ -336,6 +336,79 @@ lf_server_config_get_auth_rate(LfServerConfig *self);
 guint
 lf_server_config_get_flood_strikes(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_estate_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the estate (M18) answers requests
+ */
+gboolean
+lf_server_config_get_estate_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_price_percent:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm's price of an unclaimed building in percent of its
+ *   market value
+ */
+guint
+lf_server_config_get_estate_price_percent(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_sale_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm's fee on a sale between players, per mille
+ */
+guint
+lf_server_config_get_estate_sale_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_arrears:
+ * @self: an #LfServerConfig
+ *
+ * Returns: unpaid rent periods in a row that end a lease
+ */
+guint
+lf_server_config_get_estate_arrears(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_week_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: real seconds of one estate week
+ */
+guint
+lf_server_config_get_estate_week_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_warden_tow_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: hours before the warden tows a parked wagon
+ */
+guint
+lf_server_config_get_warden_tow_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_warden_tow_fee:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the coins a towed wagon costs to take back
+ */
+guint
+lf_server_config_get_warden_tow_fee(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_warden_reach:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how close a player must stand to a wagon
+ */
+gdouble
+lf_server_config_get_warden_reach(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

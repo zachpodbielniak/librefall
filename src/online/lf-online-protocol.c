@@ -24,11 +24,13 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ACK, "ack"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PING, "ping"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_BYE, "bye"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE, "estate"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_WELCOME, "welcome"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_REFUSE, "refuse"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_STATE, "state"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PONG, "pong"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_NOTICE, "notice"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_NOTICE, "notice"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE_REPLY, "estate-reply"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -107,11 +109,13 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_ACK,     "(t)",         16, TRUE },
 	{ LF_ONLINE_OPCODE_PING,    "(x)",         16, TRUE },
 	{ LF_ONLINE_OPCODE_BYE,     "()",          8, TRUE },
+	{ LF_ONLINE_OPCODE_ESTATE,  "(tua{sv})",   4096, TRUE },
 	{ LF_ONLINE_OPCODE_WELCOME, "(ussssssxbtu)", 8192, FALSE },
 	{ LF_ONLINE_OPCODE_REFUSE,  "(ussu)",      4096, FALSE },
 	{ LF_ONLINE_OPCODE_STATE,   "(tdddsm" STATE_PAGE_TYPE ")", 1000 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_PONG,    "(xx)",        32, FALSE },
-	{ LF_ONLINE_OPCODE_NOTICE,  "(us)",        4096, FALSE }
+	{ LF_ONLINE_OPCODE_NOTICE,  "(us)",        4096, FALSE },
+	{ LF_ONLINE_OPCODE_ESTATE_REPLY, "(tuua{sv})", 256 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -694,6 +698,29 @@ lf_online_validate(
 		g_variant_get(payload, "(u&s)", &kind, &text);
 		if (kind > LF_ONLINE_NOTICE_SHUTDOWN || !string_ok(text, LF_ONLINE_MAX_TEXT))
 			return invalid(error, "bad notice", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_ESTATE: {
+		guint64 id;
+		guint32 action;
+		g_autoptr(GVariant) args = NULL;
+
+		g_variant_get(payload, "(tu@a{sv})", &id, &action, &args);
+		if (id == 0 || action > LF_ONLINE_ESTATE_ACTION_LAST ||
+		    !lf_online_estate_args_valid(args, TRUE))
+			return invalid(error, "bad estate request", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_ESTATE_REPLY: {
+		guint64 id;
+		guint32 action;
+		guint32 status;
+		g_autoptr(GVariant) result = NULL;
+
+		g_variant_get(payload, "(tuu@a{sv})", &id, &action, &status, &result);
+		if (id == 0 || action > LF_ONLINE_ESTATE_ACTION_LAST ||
+		    status > LF_ONLINE_ESTATE_STATUS_LAST || !lf_online_estate_args_valid(result, FALSE))
+			return invalid(error, "bad estate reply", opcode);
 		return TRUE;
 	}
 	default:
