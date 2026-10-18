@@ -851,6 +851,21 @@ Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/
 | =sea.ocean-holes= | =false= | boolean | Rare holes in the deep seabed: dive into one to come out in a drowned dungeon, flooded to its roof (M15) |
 | =sea.open-ocean= | =false= | boolean | Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (M15) |
 
+** =photo=
+
+Photo mode (M21, the =photo-mode= action, unbound by default: [[file:photo-mode.org][photo-mode.org]]).  Every key only matters while photo mode is entered.
+
+| Key | Default | Values | What |
+|-----+---------+--------+------|
+| =photo.directory= | =null= | path | The directory photos are saved in as PNG files with the camera, lens, time and weather in their metadata (null: =librefall= under your pictures directory) (M21) |
+| =photo.freeze-world= | =true= | boolean | Entering photo mode stops the world while you frame the shot; off, or in an online session, the world keeps running behind the free camera (M21) |
+| =photo.hide-hud= | =true= | boolean | Photo mode starts with the game's HUD hidden (the panel's HUD row shows it) (M21) |
+| =photo.capture-scale= | =2= | 1 .. 4 | A photo is rendered at this many times the window's width and height (supersampled; limited to 8192 pixels on the longer side) (M21) |
+| =photo.max-distance= | =60.0= | 0 .. 100000 | The photo camera stays within this many metres of the player (0: no limit) (M21) |
+| =photo.collision= | =true= | boolean | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
+| =photo.grid= | =true= | boolean | Photo mode starts with the rule of thirds grid over the view; a grid is never in the photo (M21) |
+| =photo.timer= | =0.0= | 0 .. 60 | Seconds the shutter waits before the photo is taken (0: at once) (M21) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

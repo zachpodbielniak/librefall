@@ -46,6 +46,7 @@
 - [[file:living/00_index.org][living/]]: the living world (M13): townspeople's day plans and sleep, taverns busier in the evening, travellers and guarded caravans on the roads, bandits, raiding parties on towns
 - [[file:activities/00_index.org][activities/]]: things to do (M13): bounty boards, searchables, items lying in the world, ambient text, gravestone lore, the family line, tavern card and board games, the arena league
 - [[file:vr/00_index.org][vr/]]: playing in a VR headset (=--vr=): the OpenXR session, the tracking-to-world rig, stereo rendering, the motion controllers, the world-space UI panel, the comfort options (M14)
+- [[file:photo/00_index.org][photo/]]: photo mode: the free and orbit camera with limits and collision, depth of field, grading, frames and grids, supersampled PNG photos with metadata, and the pause-the-world contract (M21)
 - [[file:sea/00_index.org][sea/]]: real-time sailing from rowboat to carrack, the wind, the helm, deep water and the seabed, the coast, quays, berths, shipyards, crew halls and lighthouses (M15)
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue
 - [[file:rules/00_index.org][rules/]]: seeded random streams, provenance-tagged numeric tables, the =FormulaHelper= port

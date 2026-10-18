@@ -123,6 +123,8 @@ struct _LfWeather {
 
 	LfRandom          *random;           /* owned, nullable: the session's */
 
+	gboolean           held;             /* M21: photo mode keeps the weather as set */
+
 	/* M14 U14.2: where the slots come from instead of the daily roll */
 	LfWeatherSlotFunc  slot_func;
 	gpointer           slot_data;
@@ -619,6 +621,8 @@ lf_weather_update(
 	}
 
 	/* --- 2. outside only: the pixel's climate selects the weather --- */
+	if (self->held)
+		return;
 	world = lf_session_get_world(session);
 	if (world == NULL || lf_world_get_space(world) != LF_SPACE_EXTERIOR)
 		return;
@@ -1077,4 +1081,22 @@ lf_weather_restore_state(
 	self->pending = FALSE;
 	self->applied_slot = RESTORED_SLOT;
 	return TRUE;
+}
+
+void
+lf_weather_set_held(
+	LfWeather *self,
+	gboolean   held
+){
+	g_return_if_fail(LF_IS_WEATHER(self));
+
+	self->held = !!held;
+}
+
+gboolean
+lf_weather_get_held(LfWeather *self)
+{
+	g_return_val_if_fail(LF_IS_WEATHER(self), FALSE);
+
+	return self->held;
 }

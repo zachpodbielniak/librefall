@@ -28,6 +28,7 @@ librefall plays /The Elder Scrolls II: Daggerfall/ (1996) from the data of your 
 - [[file:overhauls.org][overhauls.org]]: texture, UI, sound and music packs you own, the Overhauls picker and =--list-packs= (M9)
 - [[file:translations.org][translations.org]]: playing in another language: the language option, Daggerfall Unity translation packs, fonts for accented and other characters, translating librefall's own text
 - [[file:beyond-classic.org][beyond-classic.org]]: the third-person camera and the other Daggerfall Online and Daggerfall Unity style features
+- [[file:photo-mode.org][photo-mode.org]]: photo mode: a free or orbiting camera, depth of field, grading, frames, and supersampled photos with metadata (M21)
 - [[file:main-quest.org][main-quest.org]]: how the main quest is run, the seven endings and what follows them, without the story's text
 - [[file:differences.org][differences.org]]: known differences from classic Daggerfall and Daggerfall Unity
 - [[file:lf-dump.org][lf-dump.org]]: inspecting and exporting the game data with =lf-dump=

@@ -111,7 +111,8 @@ current_grade(LfGame *game)
 		lf_gates_apply_look(lf_gates_get_for_session(game->session), look);
 	lut = current_lut(game);
 	g_object_get(game->config, "video-lut-strength", &strength, NULL);
-	if (lf_colour_grade_is_identity(look) && (lut == NULL || strength <= 0.0)) {
+	if (lf_colour_grade_is_identity(look) && (lut == NULL || strength <= 0.0) &&
+	    !lf_game_photo_wants_grade(game)) {
 		/* keep the effect (and its compiled shader) for a later change */
 		return NULL;
 	}
@@ -120,6 +121,8 @@ current_grade(LfGame *game)
 		game->colour_grade = lrg_color_grade_new();
 	lf_colour_grade_configure(look, game->colour_grade);
 	lrg_color_grade_set_lut(game->colour_grade, lut, (gfloat)strength);
+	/* M21 (U21.5): photo mode's adjustments on top, and its table instead */
+	lf_game_photo_adjust_grade(game, game->colour_grade);
 	return game->colour_grade;
 }
 
@@ -142,7 +145,8 @@ typedef enum {
 	PASS_HAZE,
 	PASS_GRADE,
 	PASS_PALETTE,
-	PASS_COLOUR_BLIND
+	PASS_COLOUR_BLIND,
+	PASS_FINISH   /* M21 (U21.5): the photo's vignette and grain */
 } PassKind;
 
 /* the effects and the intermediate targets; GPU data, freed with the window */
@@ -154,7 +158,7 @@ typedef struct {
 	LfViewFrame          frame;     /* of this frame's 3D pass */
 	gboolean             frame_valid;
 	gint                 window[2];
-	gchar                passes[48];
+	gchar                passes[64];
 } A11yView;
 
 static void
@@ -203,6 +207,9 @@ lf_game_look_view_frame(
 	g_object_get(game->config, "video-retro-mode", &mode, "video-render-scale", &scale,
 	             "video-aspect-correct", &aspect, NULL);
 	target = lf_a11y_get_view_frame(aspect, (LfRetroMode)mode, scale, width, height, out);
+	/* M21 (U21.5): photo mode's view is the whole window, in a target of its own */
+	if (lf_game_photo_view_frame(game, width, height, out))
+		target = TRUE;
 	/* a grade or a filter needs the view in a texture of the window's size */
 	if (!target && width > 0 && height > 0 &&
 	    (current_grade(game) != NULL || current_haze(game) != NULL ||
@@ -334,6 +341,11 @@ draw_pass(
 	case PASS_PALETTE:
 		lrg_palettize_draw_texture(view->palettize, texture, source, dest);
 		break;
+	case PASS_FINISH:
+		/* the grain moves with the clock (a photo keeps the frame it was taken on) */
+		(void)lrg_photo_look_draw_finish(lf_game_photo_finish(game), texture, source, dest,
+		                                 (guint)(g_get_monotonic_time() / 33000));
+		break;
 	case PASS_COLOUR_BLIND:
 	default:
 		lrg_colorblind_filter_draw_texture(view->colour_blind, texture, source, dest);
@@ -368,16 +380,23 @@ pass_target(
 	return view->pass[i];
 }
 
+/*
+ * lf_game_look_draw_view_into:
+ * lf_game_look_draw_view() whose last pass draws into @final_target (begun
+ * and ended here, after the intermediate passes: render texture modes do
+ * not nest), or the screen when it is NULL.  M21: the photo's texture.
+ */
 gboolean
-lf_game_look_draw_view(
+lf_game_look_draw_view_into(
 	LfGame             *game,
 	GrlTexture         *texture,
 	const GrlRectangle *source,
-	const GrlRectangle *dest
+	const GrlRectangle *dest,
+	GrlRenderTexture   *final_target
 ){
-	static const gchar * const names[4] = { "haze", "grade", "palettize", "colour-blind" };
+	static const gchar * const names[5] = { "haze", "grade", "palettize", "colour-blind", "finish" };
 	A11yView *view;
-	PassKind kinds[4];
+	PassKind kinds[5];
 	GrlTexture *from;
 	GrlRectangle src;
 	GrlRectangle full;
@@ -392,6 +411,9 @@ lf_game_look_draw_view(
 		kinds[n++] = PASS_HAZE;
 	if (current_grade(game) != NULL)
 		kinds[n++] = PASS_GRADE;
+	/* M21 (U21.5): the photo's vignette and grain, after the grade */
+	if (lf_game_photo_finish(game) != NULL)
+		kinds[n++] = PASS_FINISH;
 	if (current_palettize(game, view) != NULL)
 		kinds[n++] = PASS_PALETTE;
 	if (current_colour_blind(game, view) != NULL)
@@ -438,8 +460,22 @@ lf_game_look_draw_view(
 		src.height = -(gfloat)height;
 	}
 	/* the last pass (or, without a target, the one reached) to the screen */
+	if (final_target != NULL)
+		grl_render_texture_begin(final_target);
 	draw_pass(game, view, kinds[MIN(i, n - 1)], from, &src, dest);
+	if (final_target != NULL)
+		grl_render_texture_end(final_target);
 	return TRUE;
+}
+
+gboolean
+lf_game_look_draw_view(
+	LfGame             *game,
+	GrlTexture         *texture,
+	const GrlRectangle *source,
+	const GrlRectangle *dest
+){
+	return lf_game_look_draw_view_into(game, texture, source, dest, NULL);
 }
 
 void

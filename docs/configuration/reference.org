@@ -453,3 +453,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =sea.detailed-ships= | boolean | =false= |  | Ships as models (ours, or a mod's models/ship-NICK.glb) with walkable decks, stays, shrouds and ratlines, gun ports with their guns, a bowsprit, a crow's nest, pennants and lanterns lit from dusk to dawn, less of it farther off; Activate at the helm steps onto her deck (inert while sea.enabled is off) (M15) |
 | =sea.ocean-holes= | boolean | =false= |  | Rare holes in the deep seabed: dive into one to come out in a drowned dungeon, flooded to its roof (inert while sea.enabled is off) (M15) |
 | =sea.open-ocean= | boolean | =false= |  | Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (inert while sea.enabled is off) (M15) |
+| =photo.directory= | string | =null= |  | The directory photo mode saves its photos in, as PNG files with the camera, lens, time and weather in their metadata (null: librefall under your pictures directory) (M21) |
+| =photo.freeze-world= | boolean | =true= |  | Entering photo mode (the photo-mode action, unbound by default) stops the world while you frame the shot; off, or in an online session, the world keeps running behind the free camera (M21) |
+| =photo.hide-hud= | boolean | =true= |  | Photo mode starts with the game's HUD hidden (the panel's HUD row shows it again) (M21) |
+| =photo.capture-scale= | integer | =2= | 1 .. 4 | A photo is rendered at this many times the window's width and height (1 to 4; 2 and 4 are supersampled and smoother; limited to 8192 pixels on the longer side) (M21) |
+| =photo.max-distance= | number | =60= | 0 .. 100000 | The photo camera stays within this many metres of the player (0: no limit) (M21) |
+| =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
+| =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
+| =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |

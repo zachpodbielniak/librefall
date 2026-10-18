@@ -1,0 +1,36 @@
+#+title: Photo mode capture
+#+description: How a photo is rendered at a supersampled size, which post passes it goes through, where it is saved and what its metadata says
+#+authors: Zach Podbielniak
+#+categories: librefall photo m21
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 1.0.0
+
+* The view in photo mode
+
+While photo mode is entered the 3D pass always draws into a render texture of its own (=lf_game_photo_view_frame()=): the window's size, smooth sampled, in the whole window whatever =video.retro-mode=, =video.render-scale= or =video.aspect-correct= say (a photo is not a 4:3 view with bars).  The post passes then run on it in this order (=lf_game_look_draw_view()=, [[file:../look/00_index.org][look/]]):
+
+1. the depth of field (before the passes: the scene is drawn into an =LrgPhotoDepthTarget=, a render target whose depth buffer is a texture, and drawn through the blur shader into the pass's render texture; =lf_game_photo_begin_scene()= and =lf_game_photo_end_scene()=)
+2. the heat haze (M14)
+3. the colour grade: =video.*= / =colour.*= first, then the photo's exposure, white balance, lift (added), contrast, saturation, gamma (multiplied) and its colour look table, which replaces the time of day's table (=lf_game_photo_adjust_grade()=)
+4. the finish: vignette and film grain (=LrgPhotoLook=)
+5. the palette (=video.palettize=) and the colour-blind filter (=a11y.colour-blind=), last, so they correct what the player finally sees
+
+The frame and grid are drawn over the result as 2D (the preview); the frame is baked into the file later, the grid never.
+
+* A photo
+
+The shutter asks the mode for a capture (=lrg_photo_mode_shoot()=: at once, or after the self timer); the mode emits =capture-requested= and marks it pending.  The next frame:
+
+1. =lf_game_photo_view_frame()= sees the pending capture and sizes the 3D target to the capture size: the window's size times the capture scale (=photo.capture-scale=, the panel's Resolution row), lowered until the longer side fits 8192 pixels (=lrg_photo_mode_get_capture_size()=); a 1920 by 1080 window at x4 renders 7680 by 4320.
+2. The scene is drawn into it (through the depth target when the depth of field is on) and the post passes draw into a render texture of the same size (=lf_game_photo_capture_view()=) instead of the screen.
+3. The texture is read back (=grl_texture_to_image()=, flipped upright) and handed to =lf_photo_finish_capture()= which has libregnum bake the frame and write the PNG; the screen shows the photo it took, and the panel says where it went and flashes.
+4. A texture the card cannot make aborts the request with a message instead of crashing (=lf_photo_abort_capture()=).
+
+The anti-aliasing of a x2 or x4 photo is the supersampling itself: the GPU's own downsample is not used, the file holds the full size.  The cost is memory: the 3D target, the depth target (with the depth of field) and the photo texture are each four bytes a pixel at the capture size, about 130 MB each at x4 on 1080p; they are freed when photo mode ends.
+
+* Files
+
+Photos go under =photo.directory= (default =~/Pictures/librefall=, the desktop's pictures directory; made if missing) as =librefall-photo_<YYYYMMDD_HHMMSS>_<n>.png=.  A name is never reused within a run (and an existing file is skipped).  A failure to make the directory or write the file is shown in the panel and logged; the game goes on.
+
+PNG text chunks (readable with =exiftool= or =identify -verbose=, or =lrg_screenshot_read_png_metadata()=): =Software=, =Creation Time= (UTC), =Game=, =World.Date= (the in-game date and time), =World.Space= (exterior, interior, dungeon), =Photo.Size=, =Photo.CaptureScale=, =Camera.Position=, =Camera.YawPitchRoll=, =Camera.Fov=, =Camera.Mode=, =Look.Preset=, =Look.Exposure=, =Photo.FocusDistance= and =Photo.Aperture= (depth of field on), =World.TimeOfDay= and =World.Weather= (when overridden).  No Bethesda text is in them.

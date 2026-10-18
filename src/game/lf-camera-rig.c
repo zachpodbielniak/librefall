@@ -94,6 +94,9 @@ struct _LfCameraRig {
 	/* M8 (U8.4): the arm's wanted length, and the crossing into the eye */
 	LrgCameraZoom    *zoom;               /* owned */
 	gboolean          syncing;            /* a mode change the zoom made */
+
+	/* M21 (U21.5): photo mode shows the body whatever the arm allows */
+	gboolean            force_body;
 };
 
 G_DEFINE_FINAL_TYPE(LfCameraRig, lf_camera_rig, G_TYPE_OBJECT)
@@ -752,9 +755,27 @@ lf_camera_rig_get_body_visible(LfCameraRig *self)
 
 	if (self->mode != LF_CAMERA_MODE_THIRD_PERSON)
 		return FALSE;
-	if (self->collision == NULL)
+	if (self->force_body || self->collision == NULL)
 		return TRUE;
 	return !third_person_collapsed(self, head, dir, &arm);
+}
+
+void
+lf_camera_rig_set_force_body(
+	LfCameraRig *self,
+	gboolean     force
+){
+	g_return_if_fail(LF_IS_CAMERA_RIG(self));
+
+	self->force_body = !!force;
+}
+
+gboolean
+lf_camera_rig_get_force_body(LfCameraRig *self)
+{
+	g_return_val_if_fail(LF_IS_CAMERA_RIG(self), FALSE);
+
+	return self->force_body;
 }
 
 void

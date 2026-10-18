@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "photo", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -571,6 +571,15 @@ enum {
 	PROP_SEA_DETAILED_SHIPS,
 	PROP_SEA_OCEAN_HOLES,
 	PROP_SEA_OPEN_OCEAN,
+	/* photo: (M21, U21.5) */
+	PROP_PHOTO_DIRECTORY,
+	PROP_PHOTO_FREEZE_WORLD,
+	PROP_PHOTO_HIDE_HUD,
+	PROP_PHOTO_CAPTURE_SCALE,
+	PROP_PHOTO_MAX_DISTANCE,
+	PROP_PHOTO_COLLISION,
+	PROP_PHOTO_GRID,
+	PROP_PHOTO_TIMER,
 
 	N_PROPS
 };
@@ -5484,6 +5493,83 @@ lf_config_class_init(LfConfigClass *klass)
 		"own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back "
 		"over the edge to return (inert while sea.enabled is off) (M15)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-directory:
+	 *
+	 * Where photo mode saves its photos (M21, U21.5).
+	 */
+	properties[PROP_PHOTO_DIRECTORY] = g_param_spec_string("photo-directory", NULL,
+		"The directory photo mode saves its photos in, as PNG files with the camera, lens, time and "
+		"weather in their metadata (null: librefall under your pictures directory) (M21)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-freeze-world:
+	 *
+	 * Photo mode stops the world.
+	 */
+	properties[PROP_PHOTO_FREEZE_WORLD] = g_param_spec_boolean("photo-freeze-world", NULL,
+		"Entering photo mode (the photo-mode action, unbound by default) stops the world while you "
+		"frame the shot; off, or in an online session, the world keeps running behind the free "
+		"camera (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-hide-hud:
+	 *
+	 * Photo mode hides the HUD.
+	 */
+	properties[PROP_PHOTO_HIDE_HUD] = g_param_spec_boolean("photo-hide-hud", NULL,
+		"Photo mode starts with the game's HUD hidden (the panel's HUD row shows it again) (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-capture-scale:
+	 *
+	 * The resolution of a photo.
+	 */
+	properties[PROP_PHOTO_CAPTURE_SCALE] = g_param_spec_int("photo-capture-scale", NULL,
+		"A photo is rendered at this many times the window's width and height (1 to 4; 2 and 4 are "
+		"supersampled and smoother; limited to 8192 pixels on the longer side) (M21)",
+		1, 4, 2, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-max-distance:
+	 *
+	 * How far the photo camera may stray from the player.
+	 */
+	properties[PROP_PHOTO_MAX_DISTANCE] = g_param_spec_double("photo-max-distance", NULL,
+		"The photo camera stays within this many metres of the player (0: no limit) (M21)",
+		0.0, 100000.0, 60.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-collision:
+	 *
+	 * The photo camera collides with the world.
+	 */
+	properties[PROP_PHOTO_COLLISION] = g_param_spec_boolean("photo-collision", NULL,
+		"The photo camera is stopped by walls and the ground instead of passing through them (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-grid:
+	 *
+	 * The rule of thirds grid.
+	 */
+	properties[PROP_PHOTO_GRID] = g_param_spec_boolean("photo-grid", NULL,
+		"Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks "
+		"another; a grid is never in the photo) (M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-timer:
+	 *
+	 * The self timer.
+	 */
+	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
+		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
+		0.0, 60.0, 0.0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -669,6 +669,9 @@
 #include "captain/lf-captain.h"
 #include "ui/windows/captain/lf-ui-captain.h"
 
+/* M21 (U21.5): photo mode over libregnum's LrgPhotoMode */
+#include "photo/lf-photo.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

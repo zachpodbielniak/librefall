@@ -593,6 +593,8 @@ shutdown_m3(LfGame *game)
 	lf_game_shutdown_sea(game);
 	/* M15 (U15.3) */
 	lf_game_shutdown_captain(game);
+	/* M21 (U21.5): photo mode's targets and shaders */
+	lf_game_shutdown_photo(game);
 	if (game->sfx != NULL) {
 		lf_sfx_stop_all(game->sfx);
 		lf_sfx_attach_session(game->sfx, NULL);
@@ -856,15 +858,23 @@ update_session(
 
 	/* M14 (U14.7): the headset turns the camera before the input reads it */
 	lf_game_vr_frame(game, delta);
-	session_input(game);
-	game_actions(game);
-	lf_game_vr_actions(game);
+	if (lf_game_photo_active(game)) {
+		/* M21 (U21.5): the player stands still; the keys are the photo camera's */
+		lf_game_photo_session_input(game);
+	} else {
+		session_input(game);
+		game_actions(game);
+		lf_game_vr_actions(game);
+	}
 
 	/* a built-in window (inventory, pause, save/load, death) holds the
 	 * simulation, as classic Daggerfall pauses behind its windows */
 	game->paused = game->ui != NULL && lf_ui_windows_any_open(game->ui);
 	/* M7: a cinematic holds the simulation while it plays */
 	if (lf_game_present_m7(game, delta))
+		game->paused = TRUE;
+	/* M21 (U21.5): photo mode holds the world while it frames the shot */
+	if (lf_game_photo_frozen(game))
 		game->paused = TRUE;
 	if (!game->paused)
 		lf_session_step(game->session, delta);
@@ -1000,10 +1010,13 @@ lf_game_draw_world_scene(
 		lf_game_draw_world_captain(game, eye);
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
 		lf_game_draw_world_m7(game, eye);
-		/* M8 (U8.2): the quest waypoint's beacon of light */
-		lf_game_draw_world_m8(game, eye);
-		/* M8 (U8.8): the chosen map pin's beacon */
-		lf_game_draw_world_look(game, eye);
+		/* M8 (U8.2): the quest waypoint's beacon of light; (U8.8) the
+		 * chosen map pin's beacon.  M21 (U21.5): guidance is HUD, and photo
+		 * mode hides the HUD */
+		if (!lf_game_photo_hud_hidden(game)) {
+			lf_game_draw_world_m8(game, eye);
+			lf_game_draw_world_look(game, eye);
+		}
 		/* M13 (U13.9): items lying in the world */
 		lf_game_draw_world_activities(game, eye);
 		/* M10 (U10.3): the horses and wagons outside */
@@ -1204,6 +1217,17 @@ set_capture(
 	lrg_game_3d_template_set_mouse_look_enabled(LRG_GAME_3D_TEMPLATE(self), capture);
 }
 
+/* M21 (U21.5): photo mode gives the pointer to its panel and takes it back */
+void
+lf_game_set_capture(
+	LfGame   *game,
+	gboolean  capture
+){
+	if (game->window == NULL)
+		return;
+	set_capture(game->window, capture);
+}
+
 static void
 lf_game_window_post_startup(LrgGameTemplate *template)
 {
@@ -1369,6 +1393,11 @@ apply_controls(
 	gfloat yaw;
 	gfloat pitch;
 
+	/* M21 (U21.5): the keys, sticks and mouse fly the photo camera, not the player */
+	if (lf_game_photo_active(game)) {
+		lf_game_photo_controls(game, delta);
+		return;
+	}
 	if (game->ui != NULL && lf_ui_windows_any_open(game->ui)) {
 		memset(&game->frame_controls, 0, sizeof(game->frame_controls));
 		lf_controls_clear_mouse_look(&game->controls);
@@ -1581,6 +1610,11 @@ lf_game_window_pre_update_body(
 
 	lf_input_poll(game->input);
 
+	/* M21 (U21.5): photo mode takes the keys and the pointer while it is
+	 * entered; the action that enters it is read here too */
+	if (lf_game_input_photo(game, delta))
+		goto photo_frame;
+
 	/* Escape frees the pointer first; with the pointer free it opens the
 	 * pause menu (M3 windows) or, without the windows, quits.  A click
 	 * into the window locks the pointer again. */
@@ -1693,6 +1727,7 @@ lf_game_window_pre_update_body(
 	/* M15 (U15.3): the ship-cabin key (unbound by default) */
 	lf_game_input_captain(game, ui_consumed);
 
+photo_frame:
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
 	 * and the smoothed mouse look.  While a window is open the keys and
@@ -1717,6 +1752,9 @@ lf_game_window_pre_update_body(
 		(void)lf_game_travel_camera(game, eye, target);
 		lrg_camera3d_set_position_xyz(camera, eye[0], eye[1], eye[2]);
 		lrg_camera3d_set_target_xyz(camera, target[0], target[1], target[2]);
+		/* M21 (U21.5): the photo camera is the view while photo mode is entered */
+		if (lf_game_photo_active(game))
+			lf_game_photo_camera(game, camera);
 		lf_scene_update(game->scene, (gfloat)delta);
 		return;
 	}
@@ -1861,7 +1899,10 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 			GrlColor *clear;
 			g_autoptr(GrlColor) black = NULL;
 
-			grl_render_texture_begin(game->retro_target);
+			/* M21 (U21.5): with the photo's depth of field on the scene
+			 * draws into a target whose depth can be read instead */
+			if (!lf_game_photo_begin_scene(game, rw, rh))
+				grl_render_texture_begin(game->retro_target);
 			clear = lrg_game_template_get_background_color(template);
 			if (clear == NULL) {
 				black = grl_color_new(0, 0, 0, 255);
@@ -1901,7 +1942,8 @@ end_retro(
 	if (!game->retro_active)
 		return;
 	game->retro_active = FALSE;
-	grl_render_texture_end(game->retro_target);
+	/* M21 (U21.5): the depth of field's pass, or the plain end */
+	lf_game_photo_end_scene(game, game->retro_target);
 	texture = grl_render_texture_get_texture(game->retro_target);
 	src.x = 0.0f;
 	src.y = 0.0f;
@@ -1927,6 +1969,9 @@ end_retro(
 	white.g = 255;
 	white.b = 255;
 	white.a = 255;
+	/* M21 (U21.5): a requested photo is this frame's view, saved */
+	if (lf_game_photo_capture_view(game, texture, &src, &dst, width, height))
+		return;
 	/* U8.8: through the colour grade (plain when it is the identity) */
 	if (!lf_game_look_draw_view(game, texture, &src, &dst))
 		grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
@@ -2031,6 +2076,11 @@ emit_draw_hud(
 	lf_hook_event_set_int(hud, "width", width);
 	lf_hook_event_set_int(hud, "height", height);
 	lf_hook_event_set_boolean(hud, "front-end", front_end);
+	/* M21 (U21.5): photo mode still ticks the scripts (windowed checks
+	 * run from this hook) but a mod that draws should not while the HUD
+	 * is hidden */
+	lf_hook_event_set_boolean(hud, "photo", lf_game_photo_active(game));
+	lf_hook_event_set_boolean(hud, "hud-hidden", lf_game_photo_hud_hidden(game));
 	lf_hook_bus_emit(game->hooks, hud);
 }
 
@@ -2097,6 +2147,16 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		lf_weather_view_set_flash_scale(self->game->weather_view,
 		                                (gfloat)lf_a11y_get_flash_intensity(self->game->config));
 		lf_weather_view_draw(self->game->weather_view, width, height);
+	}
+
+	/* M21 (U21.5): photo mode draws its own overlays (frame, grid, panel)
+	 * instead of the HUD, the weapon and the hands */
+	if (lf_game_draw_ui_photo(self->game, width, height)) {
+		emit_draw_hud(self->game, width, height, FALSE);
+		lf_perf_end(LF_PERF_UI);
+		if (self->game->screenshot_path != NULL)
+			take_screenshot(self->game);
+		return;
 	}
 
 	/* M3: the first-person weapon under the HUD, standing above a docked

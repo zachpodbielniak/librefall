@@ -1,0 +1,58 @@
+#+title: M21 contract
+#+description: Units, ordering and shared rules of milestone 21 (v0.15.0): controllers, transmog, WoW style tooltips, the loot filter, photo mode, and WoW style death and spirit healers; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m21
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+M21 ("quality of play": the WoW and modern-game features players expect) ends at =v0.15.0=.  Six units run in parallel worktrees (=trees/m21-<unit>= on =feat/m21-<unit>=) and are merged by the integration; they share files only by appending at the ends of lists (config properties, hook points, the key binding catalogue, the script API module table, the docs indexes).  The units' own sections of this file are kept self-contained so the integrator can merge them.
+
+* Units
+
+| Unit | Branch | Scope | Landed |
+|------+--------+-------+--------|
+| U21.1 | =feat/m21-controllers= | controllers (gamepad layer) | see its section |
+| U21.2 | =feat/m21-transmog= | transmog and the appearance collection | see its section |
+| U21.3 | =feat/m21-tooltips= | WoW style item tooltips with mod-extensible lines | see its section |
+| U21.4 | =feat/m21-lootfilter= | the loot filter | see its section |
+| U21.5 | =feat/m21-photo= (libregnum: =feat/m21-photo=) | photo mode: free and orbit camera with limits, depth of field, grading, frames, supersampled PNG photos with metadata, the pause-the-world contract | [[#landed-u21-5][Landed: U21.5]] |
+| U21.6 | =feat/m21-death= | WoW style death, release and spirit healers | see its section |
+
+* Landed
+
+** Landed: U21.5 photo mode
+:PROPERTIES:
+:CUSTOM_ID: landed-u21-5
+:END:
+
+Docs: [[file:../photo/00_index.org][photo/]] (the module, the world contract, the panel, capture), [[file:../manual/photo-mode.org][manual/photo-mode.org]] for players, libregnum's =docs/modules/photomode/index.org= for the generic part.
+
+*** libregnum (branch =feat/m21-photo=)
+
+Audit of =src/photomode= first: the controller had roll that was stored but never applied, =new_from_camera= copied the position and not the direction, strafing right went left (the right vector was mirrored), there was no limit, no collision, no orbit; the photo mode had no host contract, no look, no depth of field, no frames or grids, no capture pipeline (it screenshot the window as drawn, with the UI), no metadata and no timer.  Now:
+
+- =LrgPhotoCameraController=: =LrgPhotoCameraMode= (free, orbit), =focus_on()=, =orbit()=, =zoom()=, roll applied to the up vector, a maximum distance from an anchor, an optional collision callback (=LrgPhotoCollisionFunc=, off by default), =new_from_camera()= keeps the direction, strafe fixed.
+- =LrgPhotoLook= (exposure, contrast, saturation, white balance, lift, gamma, LUT, vignette, grain, eight presets, CPU references and a CPU =apply_image()=), reusing M14's =LrgColorGrade= and =LrgColorLut=; =LrgPhotoDof= and =LrgPhotoDepthTarget= (thin-lens gather depth of field, reading a depth texture); frame and grid overlays (=lrg-photo-overlay.h=); =LrgScreenshot= PNG tEXt metadata with =lrg_screenshot_read_png_metadata()=; =LrgPhotoHost= (freeze, HUD, hour, weather, anchor, describe); =LrgPhotoMode= grew the host, the capture state machine (=shoot=, =request_capture=, =finish_capture=, =get_capture_size=), the self timer and the time and weather overrides with their return on exit.
+- Enums: =LrgPhotoCameraMode=, =LrgPhotoPreset=, =LrgPhotoFrame=, =LrgPhotoGrid=; =LrgPhotoModeError= gained NOT_ACTIVE, BUSY, INVALID_ARGUMENT.
+- Tests: =tests/test-photo-pipeline.c= (38 cases, no window); the existing =test-photomode= unchanged and passing.
+
+*** librefall
+
+- Types: =LfPhoto= (=src/photo/lf-photo.[ch]=: the host for a session, options, panel rows, the camera's collision query over the session's collision world), =LfPhotoRow=.  Window glue =src/game/lf-game-photo.c=; seams in the shared code: =lf_camera_rig_set_force_body()=, =lf_weather_set_held()=, =lf_game_set_photo_mode()= / =lf_game_get_photo_mode()=.
+- Options (section =photo=): =photo.directory=, =photo.freeze-world=, =photo.hide-hud=, =photo.capture-scale=, =photo.max-distance=, =photo.collision=, =photo.grid=, =photo.timer=.
+- Action: =photo-mode=, unbound by default (in the catalogue, [[file:../manual/controls.org][controls.org]]); inside photo mode the camera's keys are fixed and listed in the panel and the manual (the game's own actions are suspended).
+- Hook: =draw-hud= gained the boolean fields =photo= and =hud-hidden=.
+- Script API: the =lf.photo= module (20 functions, [[file:../mods/scripting-api.org][scripting-api.org]]).
+- Saved sections: none (photo mode keeps nothing in saves; the look is per run).
+- Tests: =tests/test-photo.c= (options, panel rows, the world contract on a session: freeze, the online seam, HUD, hour and weather overrides and their return, anchored camera, distance limit, collision with a wall in the session's collision world, the capture path and its failures, timer, LUT row); window check =tests/window/m21-photo.lua= (one sample photo under =photos/= with its metadata asserted).
+- Seams for other M21 units: U21.1 (controllers) maps the pad's buttons onto =lf_game_input_photo()= (shutter, leave) and =panel_input()= (select, step) in =lf-game-photo.c=, and a photo-mode button on the pad; the online layer (M16 servers) calls =lf_photo_set_can_freeze (photo, FALSE)=; U21.6 (death) is unaffected (photo mode cannot be entered with a window open, and dying opens the death screen; photo mode is left by the player, not by death).
+
+*** What is left (honest)
+
+- No pose or expression for the character (nothing in the game poses the player; documented).
+- The depth of field is a gather blur (a blurred foreground does not bleed over a sharp background) and needs depth textures; the panel offers it regardless and a failure logs and skips it.
+- The photo is the 3D view through the post passes; the 2D weather overlays (lightning flash, fog veil) are not in it.
+- The hour override suppresses the lights-on milestone, so building lights do not switch at the new hour until the clock crosses the next milestone.
+- The pad's buttons do not drive the panel (sticks and the UI pointer do): U21.1's seam.
+- PNG only; no JPEG or EXR.
