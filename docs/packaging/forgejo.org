@@ -1,0 +1,35 @@
+#+title: Forgejo workflows
+#+description: .forgejo/workflows: ci.yaml builds and tests every push and pull request, release.yaml builds the AppImage and the images for v* tags and attaches the AppImage to the release
+#+authors: Zach Podbielniak
+#+categories: librefall packaging m20
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 0.1.0
+
+Both run on the =linux-amd64= runners in =git.podbielniak.com/zachpodbielniak/build-container:44= (privileged, so podman works inside), like gst's and immutablue's, and fetch the submodules recursively over HTTPS (the SSH URLs of =.gitmodules= rewritten with =url.insteadOf=).
+
+* ci.yaml: every push and pull request
+
+1. checkout, submodules (=git submodule update --init --recursive=);
+2. =packaging/install-deps.sh --yes --distro fedora --dev= (the same package map as everything else);
+3. ShellCheck over =packaging/=;
+4. =make all=, =make tests= (hermetic: synthetic data, isolated XDG directories, =LIBREFALL_NO_AUTODETECT=1=), =make gir=.
+
+There is no game data on the runners, so the real-data targets (=test-arena2=, =test-play=, =test-certify=, =test-window=) are not run there: they stay the integration's job on a machine with the data.
+
+* release.yaml: tags v* only
+
+1. checkout, submodules, podman, rsync, jq;
+2. the tag must equal =v= + =config.mk='s version, or the release stops;
+3. =make appimage= (the pinned and checksummed appimagetool and runtime) and =make test-appimage=;
+4. the Forgejo release of the tag (created when missing, through the API with =FORGEJO_TOKEN=) gets =librefall-VERSION-x86_64.AppImage= and its =.sha256=;
+5. =podman login quay.io= (=QUAY_USER=, =QUAY_TOKEN=, three tries with backoff), =make build-container=, =make push-container=: =quay.io/zachpodbielniak/librefall[-server]:VERSION= and =:VERSION-fedora44=.
+
+There is no "latest" or nightly build: every published file and image is a tagged version.
+
+| Secret | Used for |
+|--------+----------|
+| =FORGEJO_TOKEN= | creating the release and uploading the assets |
+| =QUAY_USER=, =QUAY_TOKEN= | pushing the images |
+
+The workflows were written against gst's and immutablue's; they were checked as YAML and their commands run locally (=make appimage=, =make test-appimage=, =make build-container=, =make tests=), but not on a Forgejo runner (none is reachable from the development host).
