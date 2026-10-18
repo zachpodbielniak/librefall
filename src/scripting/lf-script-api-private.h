@@ -102,7 +102,8 @@ G_BEGIN_DECLS
 	X(online) \
 	X(professions) \
 	X(fish) \
-	X(market)
+	X(market) \
+	X(crafting)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -116,7 +117,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "online", "professions", "fish", "market", NULL }
+                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "online", "professions", "fish", "market", "crafting", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

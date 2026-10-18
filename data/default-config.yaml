@@ -614,6 +614,9 @@ online:
   ca-file: null
   # Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password)
   auto-connect: false
+  # While online, gathering a node or skinning a body goes to the realm: its server rolls the yield with your realm professions into your realm materials (off: the game's own professions)
+  professions: false
+
 professions:
   # Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13)
   enabled: false
@@ -664,10 +667,10 @@ input:
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
+  fish: ["F"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]
-  fish: ["F"]
   hud-layout: ["End"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]

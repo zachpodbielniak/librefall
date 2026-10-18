@@ -287,3 +287,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =fishing.enabled= | boolean | =false= |  | Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13) |
 | =fishing.repeat= | enum | =toggle= | off, hold, toggle | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
 | =fishing.timing-act= | boolean | =true= |  | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |
+| =online.professions= | boolean | =false= |  | While online, gathering a node or skinning a body goes to the realm: its server rolls the yield with your realm professions into your realm materials (off: the game's own professions) |

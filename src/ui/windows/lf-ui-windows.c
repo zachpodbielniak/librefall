@@ -843,6 +843,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_MARKET_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_PLAYER_TRADE:
 		return LF_UI_PLAYER_TRADE_WINDOW_NAME;
+	/* M18 (U18.2) */
+	case LF_UI_WINDOW_KIND_CRAFTING_ORDERS:
+		return LF_UI_CRAFTING_WINDOW_NAME;
 	default:
 		return NULL;
 	}

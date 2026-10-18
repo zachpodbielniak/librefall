@@ -567,6 +567,7 @@
 /* M18 (U18.2): online professions and crafting orders */
 #include "online/lf-online-crafting.h"
 #include "online/lf-server-crafting.h"
+#include "ui/windows/online/lf-ui-crafting-window.h"
 
 #undef LIBREFALL_INSIDE
 

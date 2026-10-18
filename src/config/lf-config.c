@@ -368,6 +368,8 @@ enum {
 	PROP_FISHING_ENABLED,
 	PROP_FISHING_REPEAT,
 	PROP_FISHING_TIMING_ACT,
+	/* M18 (U18.2) */
+	PROP_ONLINE_PROFESSIONS,
 
 	N_PROPS
 };
@@ -3636,6 +3638,16 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_FISHING_TIMING_ACT] = g_param_spec_boolean("fishing-timing-act", NULL,
 		"A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the "
 		"skill alone decides)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-professions:
+	 *
+	 * M18 (U18.2): while online, gathering goes to the realm.
+	 */
+	properties[PROP_ONLINE_PROFESSIONS] = g_param_spec_boolean("online-professions", NULL,
+		"While online, gathering a node or skinning a body goes to the realm: its server rolls the "
+		"yield with your realm professions into your realm materials (off: the game's own professions)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
