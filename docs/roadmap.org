@@ -202,7 +202,7 @@ Integration merged polish, parity, main quest, certification and docs in that or
 - the curses reach rest, travel, talk, crime, the population, the inventory, combat (silver, beast weapons), the paper doll, the HUD and classic imports;
 - the player's bow shoots arrows, hits knock back and play pain voices, arrows that hit land in the target's inventory, glowing enemies light their surroundings, the walk grid is baked at the transition, exterior water tiles feed the motor, the breath bar and wet steps;
 - loot books are real books named by their titles, WALLAA02 doors are not building doors, the modern skin caps an explicit scale;
-- tests: =tests/test-m7-integration.c=, the main quest walk (=tests/certify/lib/mainquest.lua=, =cert-mainquest.lua=), =cert-endings.lua= (all seven endings from one saved final choice), every =tests/play= and =tests/certify= script.
+- tests: =tests/test-m7-integration.c=, the main quest walk (=tests/certify/lib/mainquest.lua=, =cert-mainquest.lua=), =cert-endings-*.lua= (the seven endings from a saved final choice, one script each since 2026-10-18), every =tests/play= and =tests/certify= script.
 
 Acceptance fixes (after the M7 skeptic review):
 - the Daedra summoning window drops the quest messages' "<ce>" centring tags (=lf-ui-daedra-window.c=; they showed on screen);

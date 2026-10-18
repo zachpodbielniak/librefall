@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.4.0
 
 Run them with =make test-certify= (all; =make test-play= runs them after the play scripts) or =make test-certify CERTIFY_SCRIPTS=tests/certify/cert-opening.lua=.  Each script is a =--script= file as in [[file:../play/README.org][tests/play]]: it builds a list of steps with the library =lib/cert.lua= (=require("lib.cert")=) and hands it to =cert.run()=, which plays one step per =post-update= tick, asserts with =lf.test.assert()= and ends with =lf.test.quit(0)= (or 2 when the engine had blockers).  The harness, the library, the scripts, their results and the blockers they found: [[file:../../docs/testing/certification.org][docs/testing/certification.org]].
 
@@ -16,6 +16,8 @@ Run them with =make test-certify= (all; =make test-play= runs them after the pla
 | =cert-daedra.lua= | Hircine summoned by the Glenmoril Witches, X0C00Y00 accepted and played, the Hircine Ring carried |
 | =cert-mainquest.lua= | S0000001 .. S0000022 in story order (=lib/mainquest.lua=) |
 | =cert-save.lua= | the same walk, saved and loaded at every stage boundary |
-| =cert-endings.lua= | the final choice, then each of the seven endings from its save |
+| =cert-endings-blades.lua=, =-underking=, =-daggerfall=, =-sentinel=, =-wayrest=, =-orsinium=, =-king-of-worms= | the final choice, saved, then the script's ending from the save (=lib/endings.lua=); =cert-endings-underking.lua= plays the blades ending first (see its header) |
 
-=lib/= holds the libraries (=cert.lua=, =mainquest.lua=, =crux.lua=: the walk through the Mantellan Crux); =make test-certify= only runs the scripts at the top of this directory.
+=lib/= holds the libraries (=cert.lua=, =mainquest.lua=, =crux.lua=: the walk through the Mantellan Crux, =endings.lua=: the endings); =make test-certify= only runs the scripts at the top of this directory.
+
+The scripts run side by side (=TEST_JOBS=, default one per CPU), the long ones first (=cert-mainquest.lua=, =cert-save.lua=, the endings): the whole certification takes as long as its longest script.  The Crux's lever search (=crux.lever_search=) runs in =cert-mainquest.lua= only; it is deterministic, so the other crossings would replay it to the same result.  Measured on 2026-10-18 (=--seed 1=, default options, the 20-core host under other builds): =cert-mainquest.lua= 171 s alone, =cert-save.lua= 192 s, each ending about 70 s alone (the single =cert-endings.lua= of before took 19.5 minutes), every other script under 10 s; with =ai.navigation=navmesh= the main quest walk takes about 9 minutes (its lever search bakes a navigation mesh per replay).

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T17:00:00-04:00
-#+updated: 2026-10-17T18:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.4.0
 
 * What this is
 
@@ -18,13 +18,20 @@ LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 make test-window
 make test-window WINDOW_SHOTS=/tmp/shots       # where the PNGs go (default build/<type>/screenshots)
 make test-window WINDOW_TIMEOUT=60             # seconds before a hung run is killed (default 180)
 make test-window WINDOW_DISPLAY=headless       # force the display (auto, host, headless, xvfb)
+make test-window WINDOW_JOBS=1                 # one script at a time with live output
 #+end_src
 
-For one script =make test-window= runs, from inside =$(WINDOW_SHOTS)/<script>/= (emptied first):
+The scripts run side by side through =tests/run-parallel.sh=: =WINDOW_JOBS= at once (default half of =TEST_JOBS=, at most 4, the most measured), each in its own temporary XDG and saves directories and, on the private displays (=headless=, =xvfb=), its own compositor; they share the GPU.  On the host display (=WINDOW_DISPLAY=host=, or =auto= when it picks the host: =run-display.sh --pick=) they run one at a time, since windows of one session hide each other.  On 2026-10-18 the 33 scripts took 6.2 minutes one at a time and 100 s four at a time, the same scripts passing.
+
+For one script =make test-window= runs =tests/window/run-window.sh=, which empties =$(WINDOW_SHOTS)/<script>/=, picks the start flags and runs the game from inside that directory:
 
 #+begin_src sh
+tests/window/run-window.sh build/release/screenshots auto 180 "--new-game --quick-start" \
+	tests/window/m3-windows.lua -- build/release/librefall --no-yaml-config \
+	--no-c-config --no-mods --seed 1 --saves-dir "$(mktemp -d)"
+# which runs, inside build/release/screenshots/m3-windows/:
 tests/window/run-display.sh auto timeout 180 build/release/librefall --no-yaml-config \
-	--no-c-config --no-mods --seed 1 --new-game --quick-start --saves-dir "$(mktemp -d)" \
+	--no-c-config --no-mods --seed 1 --saves-dir DIR --new-game --quick-start \
 	--script tests/window/m3-windows.lua
 #+end_src
 
