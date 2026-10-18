@@ -983,7 +983,10 @@ test_session_boarding(
 
 	/* --- on her deck: her best hands stand against the player --- */
 	ticks(t, 2);
-	g_assert_cmpuint(lf_naval_get_fighters_left(t->naval), ==, LF_NAVAL_MAX_FIGHTERS);
+	/* (a hand the player's Etiquette or Streetwise talks down at once
+	 * has struck already: the session's random decides) */
+	g_assert_cmpuint(lf_naval_get_fighters_left(t->naval), >, 0);
+	g_assert_cmpuint(lf_naval_get_fighters_left(t->naval), <=, LF_NAVAL_MAX_FIGHTERS);
 	g_assert_cmpuint(lf_entity_manager_get_alive_count(lf_session_get_entities(t->session)), >=,
 	                 LF_NAVAL_MAX_FIGHTERS);
 	g_assert_cmpuint(lf_naval_get_prize(t->naval), ==, 0);
