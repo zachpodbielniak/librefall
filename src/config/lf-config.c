@@ -185,6 +185,15 @@ enum {
 	PROP_ENHANCEMENTS_BOW_LEFT_HAND_WITH_SWITCHING,
 	PROP_ENHANCEMENTS_SMALLER_DUNGEONS,
 	PROP_ENHANCEMENTS_ALTERNATE_RANDOM_ENEMY_SELECTION,
+	/* M10 (U10.4): parkour and climbing */
+	PROP_ENHANCEMENTS_PARKOUR,
+	PROP_ENHANCEMENTS_PARKOUR_MANTLE,
+	PROP_ENHANCEMENTS_PARKOUR_VAULT,
+	PROP_ENHANCEMENTS_PARKOUR_HANG,
+	PROP_ENHANCEMENTS_PARKOUR_FREE_CLIMB,
+	PROP_ENHANCEMENTS_PARKOUR_CLIMB_DOWN,
+	PROP_ENHANCEMENTS_PARKOUR_LEAPS,
+	PROP_ENHANCEMENTS_PARKOUR_HANDS,
 
 	/* magic: */
 	PROP_MAGIC_SPELLS_PATH,
@@ -2188,6 +2197,91 @@ lf_config_class_init(LfConfigClass *klass)
 		"player's level, instead of classic's per-dungeon table that gives every marker of a "
 		"slot the same enemy (Daggerfall Unity AlternateRandomEnemySelection)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour:
+	 *
+	 * Parkour and climbing (M10), off by default.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR] = g_param_spec_boolean(
+		"enhancements-parkour", NULL,
+		"Parkour and climbing: mantle, clamber and vault, hang and shimmy, free-climb sheer walls "
+		"on the grip, climb down off roofs and leap, all scaled by the Climbing and Jumping "
+		"skills (Daggerfall Online Parkour-Arc); the parts below need this on",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-mantle:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_MANTLE] = g_param_spec_boolean(
+		"enhancements-parkour-mantle", NULL,
+		"Parkour: Jump at a lip in reach climbs onto it, or over a top too thin to stand on",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-vault:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_VAULT] = g_param_spec_boolean(
+		"enhancements-parkour-vault", NULL,
+		"Parkour: Jump while moving forward at a low obstacle vaults over it",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-hang:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_HANG] = g_param_spec_boolean(
+		"enhancements-parkour-hang", NULL,
+		"Parkour: Jump held in the air catches a lip and hangs from it; strafe shimmies along it "
+		"and round corners, Forward climbs up, Crouch lets go",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-free-climb:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_FREE_CLIMB] = g_param_spec_boolean(
+		"enhancements-parkour-free-climb", NULL,
+		"Parkour: Forward held against a sheer wall free-climbs it on the grip (the grip and "
+		"Fatigue drain) in place of the classic climb",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-climb-down:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_CLIMB_DOWN] = g_param_spec_boolean(
+		"enhancements-parkour-climb-down", NULL,
+		"Parkour: crouched off an edge (backwards off a roof) lowers into a hang under it",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-leaps:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_LEAPS] = g_param_spec_boolean(
+		"enhancements-parkour-leaps", NULL,
+		"Parkour: Jump from a hang leaps up, sideways or back off the wall, and a running Jump at "
+		"an edge is a long leap, scaled by the Jumping skill",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-hands:
+	 *
+	 * Parkour.
+	 */
+	properties[PROP_ENHANCEMENTS_PARKOUR_HANDS] = g_param_spec_boolean(
+		"enhancements-parkour-hands", NULL,
+		"Parkour: first-person hands on the ledge while climbing, in place of the weapon",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:magic-spells-path:

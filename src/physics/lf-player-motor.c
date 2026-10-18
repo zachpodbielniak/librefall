@@ -82,7 +82,7 @@
 /* ClimbingMotor.RestoreSaveData: a restored climb holds still 1 s */
 #define RESTORE_FREEZE        (1.0f)
 /* version of lf_player_motor_save_state() */
-#define STATE_VERSION         (1)
+#define STATE_VERSION         (2)   /* 2: M10 the "parkour" entry */
 
 /*
  * M5 (U5.2b) magic movement, from Daggerfall Unity's LevitateMotor and
@@ -179,6 +179,32 @@ lf_player_motor_class_init(LfPlayerMotorClass *klass)
 	lf_player_motor_signals[LF_MOTOR_SIGNAL_MODE_CHANGED] =
 		g_signal_new("mode-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
 		             NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_MOTOR_MODE);
+
+	/**
+	 * LfPlayerMotor::parkour-changed:
+	 * @motor: the motor
+	 * @old_state: the #LfParkourState left
+	 * @new_state: the #LfParkourState entered
+	 *
+	 * M10 (U10.4): the parkour sub-state changed (a mantle started, a
+	 * hang was caught, a hold let go).
+	 */
+	lf_player_motor_signals[LF_MOTOR_SIGNAL_PARKOUR_CHANGED] =
+		g_signal_new("parkour-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+		             NULL, NULL, NULL, G_TYPE_NONE, 2, LF_TYPE_PARKOUR_STATE, LF_TYPE_PARKOUR_STATE);
+
+	/**
+	 * LfPlayerMotor::parkour-fatigue:
+	 * @motor: the motor
+	 * @amount: Fatigue points spent (a move costs a jump's, a hold a
+	 *   climbing minute's loss every second)
+	 *
+	 * M10 (U10.4): parkour spent Fatigue; #LfMovement takes it from the
+	 * player.
+	 */
+	lf_player_motor_signals[LF_MOTOR_SIGNAL_PARKOUR_FATIGUE] =
+		g_signal_new("parkour-fatigue", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+		             NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT);
 }
 
 static void
@@ -194,6 +220,12 @@ lf_player_motor_init(LfPlayerMotor *self)
 	self->rappel_stage = LF_RAPPEL_INACTIVE;
 	lf_motor_abilities_init(&self->abilities);
 	self->random = lf_random_new(0);
+	/* M10: parkour off, a full grip, Fatigue unknown */
+	self->parkour_flags = LF_PARKOUR_NONE;
+	self->parkour = LF_PARKOUR_STATE_NONE;
+	self->pk_grip = 1.0f;
+	self->fatigue = -1;
+	self->max_fatigue = 0;
 }
 
 LfPlayerMotor *
@@ -497,7 +529,11 @@ update_height(
 		time = HEIGHT_TIME_SLOW;
 	} else {
 		time = HEIGHT_TIME_FAST;
-		if (self->climbing || self->hanging) {
+		if (lf_motor_parkour_holds(self)) {
+			/* M10: a parkour move sets its own stance */
+			want_crouch = self->pk_moving && self->pk_crouch;
+			time = HEIGHT_TIME_FAST;
+		} else if (self->climbing || self->hanging) {
 			want_crouch = FALSE;
 			time = HEIGHT_TIME_MEDIUM;
 		} else if (self->swimming && !self->grounded) {
@@ -697,7 +733,7 @@ static LfMotorState
 derive_state(LfPlayerMotor *self)
 {
 	/* the wall, ceiling and water modes move without walking states */
-	if (self->climbing || self->hanging || self->swimming)
+	if (self->climbing || self->hanging || self->swimming || lf_motor_parkour_holds(self))
 		return self->moving ? LF_MOTOR_STATE_WALK : LF_MOTOR_STATE_IDLE;
 	if (self->rappel_stage != LF_RAPPEL_INACTIVE)
 		return LF_MOTOR_STATE_FALL;
@@ -880,11 +916,30 @@ lf_player_motor_step(
 	update_height(self, &in, delta);
 
 	/* 2. speed (not while on a wall: DFU keeps the last ground speed) */
-	if (!self->climbing && !self->hanging)
+	if (!self->climbing && !self->hanging && !lf_motor_parkour_holds(self))
 		update_speed(self, &in);
 
 	/* 3. ride whatever we stand on */
 	follow_platform(self);
+
+	/*
+	 * M10 (U10.4): parkour runs first; a move, a hang or a free climb
+	 * moved the body already.  A move that just ended stands the body on
+	 * its top (grounded) or lets it fall on.
+	 */
+	if (lf_motor_parkour_step(self, &in, delta)) {
+		if (lf_motor_parkour_holds(self)) {
+			self->grounded = FALSE;
+			self->grounded_time = 0.0f;
+			self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
+			lf_motor_set_mode(self, LF_MOTOR_MODE_PARKOUR);
+		} else {
+			lf_motor_set_mode(self, LF_MOTOR_MODE_GROUND);
+		}
+		self->moving = in.forward != 0.0f || in.right != 0.0f;
+		finish_step(self, start, delta);
+		return;
+	}
 
 	/*
 	 * movement lane: RappelMotor, ClimbingMotor and HangingMotor run
@@ -892,7 +947,9 @@ lf_player_motor_step(
 	 * wall or ceiling moved already.
 	 */
 	lf_motor_rappel_checks(self, &in, delta);
-	if (lf_motor_climbing_check(self, &in, delta) | lf_motor_hanging_checks(self, &in, delta)) {
+	/* M10: the free climb takes the classic climb's place */
+	if (((self->parkour_flags & LF_PARKOUR_FREE_CLIMB) == 0 && lf_motor_climbing_check(self, &in, delta)) |
+	    lf_motor_hanging_checks(self, &in, delta)) {
 		self->grounded = FALSE;
 		self->grounded_time = 0.0f;
 		self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
@@ -1068,6 +1125,7 @@ lf_player_motor_set_position(
 	self->platform_id = LF_SCENE_OBJECT_LOAD_ID_NONE;
 	self->freeze = 0.0f;
 	lf_motor_climb_reset(self);
+	lf_motor_parkour_reset(self);
 	self->step_have_last = FALSE;
 	self->step_distance = 0.0f;
 	self->depth = lf_motor_water_depth(self);
@@ -1129,6 +1187,22 @@ lf_player_motor_translate(
 	self->swoop_base[0] += offset[0];
 	self->swoop_base[1] += offset[1];
 	self->swoop_base[2] += offset[2];
+	/* M10: the parkour move and the holds */
+	{
+		guint k;
+
+		for (k = 0; k < 3; k++) {
+			self->pk_from[k] += offset[k];
+			self->pk_up[k] += offset[k];
+			self->pk_to[k] += offset[k];
+			self->pk_hold.face[k] += offset[k];
+			self->pk_next.face[k] += offset[k];
+			self->pk_hold.landing[k] += offset[k];
+			self->pk_next.landing[k] += offset[k];
+		}
+		self->pk_hold.lip_y += offset[1];
+		self->pk_next.lip_y += offset[1];
+	}
 }
 
 gfloat
@@ -1426,14 +1500,24 @@ GVariant *
 lf_player_motor_save_state(LfPlayerMotor *self)
 {
 	GVariantBuilder builder;
+	GVariant *parkour;
+	gfloat feet[3];
+	LfMotorMode mode;
 
 	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), NULL);
+
+	/* M10: a parkour move in flight is saved where it ends */
+	memcpy(feet, self->feet, sizeof(feet));
+	parkour = lf_motor_parkour_save(self, feet);
+	mode = self->mode;
+	if (mode == LF_MOTOR_MODE_PARKOUR && !lf_motor_parkour_holds(self))
+		mode = LF_MOTOR_MODE_GROUND;
 
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_int32(STATE_VERSION));
 	g_variant_builder_add(&builder, "{sv}", "mode",
-	                      g_variant_new_string(lf_enum_to_nick(LF_TYPE_MOTOR_MODE, (gint)self->mode)));
-	g_variant_builder_add(&builder, "{sv}", "feet", vec3(self->feet));
+	                      g_variant_new_string(lf_enum_to_nick(LF_TYPE_MOTOR_MODE, (gint)mode)));
+	g_variant_builder_add(&builder, "{sv}", "feet", vec3(feet));
 	g_variant_builder_add(&builder, "{sv}", "move", vec3(self->move));
 	g_variant_builder_add(&builder, "{sv}", "height", g_variant_new_double((gdouble)self->height));
 	g_variant_builder_add(&builder, "{sv}", "crouched", g_variant_new_boolean(self->crouched));
@@ -1450,6 +1534,7 @@ lf_player_motor_save_state(LfPlayerMotor *self)
 	                      g_variant_new_double((gdouble)self->climb_continue_timer));
 	g_variant_builder_add(&builder, "{sv}", "wall-direction", vec3(self->wall_dir));
 	g_variant_builder_add(&builder, "{sv}", "hanging", g_variant_new_boolean(self->hanging));
+	g_variant_builder_add(&builder, "{sv}", "parkour", parkour);
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -1548,6 +1633,7 @@ lf_player_motor_restore_state(
 	gboolean slipping;
 	gboolean hanging;
 	gfloat length;
+	g_autoptr(GVariant) parkour = NULL;
 
 	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
 	g_return_val_if_fail(state != NULL, FALSE);
@@ -1556,9 +1642,19 @@ lf_player_motor_restore_state(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: not a{sv}");
 		return FALSE;
 	}
-	if (!g_variant_lookup(state, "version", "i", &version) || version != STATE_VERSION) {
+	/* version 1 (before M10) has no parkour entry: nothing held */
+	if (!g_variant_lookup(state, "version", "i", &version) || version < 1 || version > STATE_VERSION) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: unknown version");
 		return FALSE;
+	}
+	if (version >= 2) {
+		parkour = g_variant_lookup_value(state, "parkour", G_VARIANT_TYPE_VARDICT);
+		if (parkour == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "motor state: no 'parkour'");
+			return FALSE;
+		}
+		if (!lf_motor_parkour_check(parkour, error))
+			return FALSE;
 	}
 	if (!g_variant_lookup(state, "mode", "&s", &mode_nick) ||
 	    !lf_enum_from_nick(LF_TYPE_MOTOR_MODE, mode_nick, &mode)) {
@@ -1594,6 +1690,7 @@ lf_player_motor_restore_state(
 
 	/* --- apply --- */
 	lf_motor_climb_reset(self);
+	lf_motor_parkour_reset(self);
 	memcpy(self->feet, feet, sizeof(self->feet));
 	memcpy(self->move, move, sizeof(self->move));
 	memset(self->velocity, 0, sizeof(self->velocity));
@@ -1626,6 +1723,19 @@ lf_player_motor_restore_state(
 		self->touch_above = self->hanging;
 		self->freeze = RESTORE_FREEZE;
 	}
+	/* M10: a hang or a free climb comes back held (and frozen a second) */
+	if (parkour != NULL)
+		lf_motor_parkour_apply(self, parkour);
+	if (lf_motor_parkour_holds(self)) {
+		mode = LF_MOTOR_MODE_PARKOUR;
+		self->grounded = FALSE;
+		self->falling = FALSE;
+		self->crouched = FALSE;
+		self->height = LF_PLAYER_MOTOR_STANDING_HEIGHT;
+		self->freeze = RESTORE_FREEZE;
+	} else if ((LfMotorMode)mode == LF_MOTOR_MODE_PARKOUR) {
+		mode = LF_MOTOR_MODE_GROUND;
+	}
 	if (!self->noclip)
 		lf_motor_set_mode(self, (LfMotorMode)mode == LF_MOTOR_MODE_NOCLIP ? LF_MOTOR_MODE_GROUND
 		                                                               : (LfMotorMode)mode);
@@ -1649,4 +1759,122 @@ lf_player_motor_get_contacts(
 		*ground = self->contact_ground;
 	if (wall != NULL)
 		*wall = self->contact_wall;
+}
+
+/* ------------------------------------------------------------------ */
+/* M10 (U10.4): parkour accessors (the moves are in lf-motor-parkour.c) */
+
+void
+lf_player_motor_set_parkour(
+	LfPlayerMotor  *self,
+	LfParkourFlags  flags
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	flags &= LF_PARKOUR_ALL;
+	if (flags == self->parkour_flags)
+		return;
+	self->parkour_flags = flags;
+	/* off: let go of whatever was held (the next step falls) */
+	if (flags == LF_PARKOUR_NONE && self->parkour != LF_PARKOUR_STATE_NONE) {
+		gboolean held;
+
+		held = lf_motor_parkour_holds(self);
+		lf_motor_parkour_reset(self);
+		if (held) {
+			self->falling = TRUE;
+			self->fall_start = self->feet[1];
+			self->grounded = FALSE;
+		}
+		if (self->mode == LF_MOTOR_MODE_PARKOUR)
+			lf_motor_set_mode(self, LF_MOTOR_MODE_GROUND);
+	}
+}
+
+LfParkourFlags
+lf_player_motor_get_parkour(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), LF_PARKOUR_NONE);
+
+	return self->parkour_flags;
+}
+
+LfParkourState
+lf_player_motor_get_parkour_state(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), LF_PARKOUR_STATE_NONE);
+
+	return self->parkour;
+}
+
+gfloat
+lf_player_motor_get_grip(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), 0.0f);
+
+	return CLAMP(self->pk_grip, 0.0f, 1.0f);
+}
+
+void
+lf_player_motor_set_grip(
+	LfPlayerMotor *self,
+	gfloat         grip
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	if (!isfinite(grip))
+		return;
+	self->pk_grip = CLAMP(grip, 0.0f, 1.0f);
+}
+
+void
+lf_player_motor_set_fatigue(
+	LfPlayerMotor *self,
+	gint           fatigue,
+	gint           max_fatigue
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	if (max_fatigue <= 0) {
+		self->fatigue = -1;
+		self->max_fatigue = 0;
+		return;
+	}
+	self->max_fatigue = max_fatigue;
+	self->fatigue = CLAMP(fatigue, 0, max_fatigue);
+}
+
+gint
+lf_player_motor_get_fatigue(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), -1);
+
+	return self->fatigue;
+}
+
+gboolean
+lf_player_motor_get_parkour_hold(
+	LfPlayerMotor *self,
+	LfLedge       *out
+){
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (self->parkour != LF_PARKOUR_STATE_HANG && self->parkour != LF_PARKOUR_STATE_CLIMB) {
+		memset(out, 0, sizeof(*out));
+		out->result = LF_LEDGE_RESULT_NO_WALL;
+		return FALSE;
+	}
+	*out = self->pk_moving ? self->pk_next : self->pk_hold;
+	return TRUE;
+}
+
+gfloat
+lf_player_motor_get_parkour_progress(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), -1.0f);
+
+	if (!self->pk_moving || self->pk_duration <= 0.0f)
+		return -1.0f;
+	return CLAMP(self->pk_time / self->pk_duration, 0.0f, 1.0f);
 }

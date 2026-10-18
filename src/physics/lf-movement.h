@@ -119,6 +119,19 @@ void
 lf_movement_detach(LfMovement *self);
 
 /**
+ * lf_movement_parkour_flags:
+ * @config: the configuration
+ *
+ * M10 (U10.4): the parkour sub-features `enhancements.parkour` and its
+ * `enhancements.parkour-*` parts turn on; lf_movement_sync() hands them
+ * to the player motor every tick.
+ *
+ * Returns: the flags, %LF_PARKOUR_NONE while `enhancements.parkour` is off
+ */
+LfParkourFlags
+lf_movement_parkour_flags(LfConfig *config);
+
+/**
  * lf_movement_sync:
  * @self: an #LfMovement
  *

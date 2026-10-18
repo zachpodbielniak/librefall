@@ -478,6 +478,7 @@
 
 /* M9 (U9.5): the world-data replacement layer */
 #include "worlddata/lf-world-data.h"
+
 /* M10 (U10.1): the map system */
 #include "map/lf-map-transform.h"
 #include "map/lf-map-floors.h"
@@ -499,6 +500,10 @@
 /* M10 (U10.3): steeds and wagons, the merchant yards, the holdings */
 #include "steeds/lf-steeds.h"
 #include "ui/windows/steeds/lf-ui-steeds.h"
+
+/* M10 (U10.4): parkour and climbing (lf-parkour.h also comes with lf-player-motor.h) */
+#include "physics/lf-parkour.h"
+#include "ui/lf-parkour-hands.h"
 
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"

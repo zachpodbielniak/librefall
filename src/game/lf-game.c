@@ -756,6 +756,8 @@ session_input(LfGame *game)
 		input.sneak = toggle ? game->sneaking : lf_input_is_down(game->input, "sneak");
 		input.crouch = lf_input_is_down(game->input, "crouch");
 		input.jump = lf_input_was_pressed(game->input, "jump");
+		/* M10: Jump held catches a lip in the air (parkour) */
+		input.jump_held = lf_input_is_down(game->input, "jump");
 	}
 	/*
 	 * The rig holds the look sync_rig() gave it plus this frame's mouse
@@ -1933,9 +1935,23 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	/* M3: the first-person weapon under the HUD, standing above a docked
 	 * large HUD (post-M7; the offset uses the last frame's UI layout) */
 	weapon_offset = self->game->ui != NULL ? lf_ui_hud_extras_get_weapon_offset(self->game->ui) : 0.0f;
-	if (self->game->weapon_view != NULL) {
-		lf_weapon_view_set_bottom_offset(self->game->weapon_view, weapon_offset);
-		lf_weapon_view_draw(self->game->weapon_view, width, height);
+	/* M10 (U10.4): while climbing the hands are on the ledge, not on the weapon */
+	{
+		LfParkourHandPose hands;
+		gboolean show_hands;
+
+		show_hands = self->game->session != NULL &&
+		             lf_camera_rig_get_mode(self->game->rig) == LF_CAMERA_MODE_FIRST_PERSON &&
+		             lf_session_get_player_motor(self->game->session) != NULL &&
+		             lf_parkour_hands_pose_for_motor(lf_session_get_player_motor(self->game->session),
+		                                             (gfloat)((gdouble)g_get_monotonic_time() / 1e6),
+		                                             &hands);
+		if (show_hands)
+			lf_parkour_hands_draw(&hands, width, height);
+		else if (self->game->weapon_view != NULL) {
+			lf_weapon_view_set_bottom_offset(self->game->weapon_view, weapon_offset);
+			lf_weapon_view_draw(self->game->weapon_view, width, height);
+		}
 	}
 	/* M5: the casting hand (U5.3) */
 	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {

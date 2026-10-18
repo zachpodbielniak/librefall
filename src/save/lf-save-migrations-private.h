@@ -60,7 +60,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_CURSES         (1)
 #define LF_SAVE_VERSION_DAEDRA         (1)
 #define LF_SAVE_VERSION_MAINQUEST      (1)
-#define LF_SAVE_VERSION_MOVEMENT       (1)   /* physics/lf-movement.c */
+#define LF_SAVE_VERSION_MOVEMENT       (2)   /* physics/lf-movement.c (2: M10 parkour) */
 #define LF_SAVE_VERSION_HISTORY        (1)   /* entity/lf-player-history.c */
 #define LF_SAVE_VERSION_CLASSIC_IMPORT (1)   /* save/classic/lf-classic-import.c */
 #define LF_SAVE_VERSION_UI_ADDONS      (1)   /* ui/addons/lf-ui-addon-host.c */

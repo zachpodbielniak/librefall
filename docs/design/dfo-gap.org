@@ -325,7 +325,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Profiles to run several characters | =--profile= | 8 (local): done (U8.6, [[file:../frontend/profiles.org][frontend/profiles.org]]), 16 (multiboxing) |
 | Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10 |
-| Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses; third-person animations | 10, 14 |
+| Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10, 14 |
 | Gear tiers in WoW's colours | loot | 11 |
 | Delves with tiers, like WoW's | dungeons, companion | 12 (solo), 19 (groups) |
 | World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |

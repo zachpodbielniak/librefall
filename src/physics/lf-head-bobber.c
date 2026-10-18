@@ -230,7 +230,7 @@ lf_head_bobber_update(
 
 	mode = lf_player_motor_get_mode(motor);
 	if (mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG || mode == LF_MOTOR_MODE_RAPPEL ||
-	    mode == LF_MOTOR_MODE_LEVITATE || mode == LF_MOTOR_MODE_NOCLIP)
+	    mode == LF_MOTOR_MODE_LEVITATE || mode == LF_MOTOR_MODE_NOCLIP || mode == LF_MOTOR_MODE_PARKOUR)
 		return;
 	swimming = lf_player_motor_get_water_depth(motor) >= LF_WATER_DEPTH_SWIMMING;
 	grounded = lf_player_motor_is_grounded(motor);

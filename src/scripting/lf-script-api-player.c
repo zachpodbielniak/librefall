@@ -677,7 +677,7 @@ static gboolean
 input_active(const LfMotorInput *input)
 {
 	return input->forward != 0.0f || input->right != 0.0f || input->up != 0.0f ||
-	       input->run || input->crouch || input->sneak;
+	       input->run || input->crouch || input->sneak || input->jump_held;
 }
 
 /*

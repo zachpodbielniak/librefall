@@ -31,6 +31,8 @@ The game reads named actions, never raw keys.  Every action can have several key
 
 Climbing has no key of its own: walk into a wall and keep pushing; a Climbing skill check decides whether you take hold (see [[file:playing.org][playing.org]]).
 
+Parkour (=enhancements.parkour=, off by default) has no keys of its own either: Jump is the grab.  Jump at a ledge climbs onto it (with forward held, a low obstacle is vaulted); Jump held in the air catches a ledge and hangs from it; while hanging, forward climbs up, strafe shimmies, back climbs down the wall, crouch lets go, and Jump leaps (with strafe sideways, with back off the wall); forward held against a wall free-climbs it; crouch while walking off an edge lowers you into a hang; a running Jump at an edge is a long leap.
+
 ** Acting
 
 | Action | Keys | Notes |

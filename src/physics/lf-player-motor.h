@@ -25,6 +25,7 @@
 #include "hooks/lf-hook-bus.h"
 #include "physics/lf-collision-world.h"
 #include "physics/lf-motor-types.h"
+#include "physics/lf-parkour.h"
 #include "physics/lf-water.h"
 
 G_BEGIN_DECLS
@@ -117,6 +118,8 @@ G_BEGIN_DECLS
  * @pitch: look pitch in degrees, positive up (the #LfCameraRig
  *   convention); levitation flies along the look as Daggerfall Unity's
  *   LevitateMotor does (movement lane; 0 keeps flight level)
+ * @jump_held: the jump key is held (M10 parkour: a lip coming into reach
+ *   in the air is caught while it is; @jump is only the press)
  *
  * Movement intent for one motor step, decoupled from devices like
  * #LfRigInput so scripts (`lf.player.move`) and tests drive it.
@@ -135,6 +138,7 @@ typedef struct {
 	gboolean crouch;
 	gboolean jump;
 	gfloat   pitch;
+	gboolean jump_held;
 } LfMotorInput;
 
 #define LF_TYPE_PLAYER_MOTOR (lf_player_motor_get_type())
@@ -614,6 +618,189 @@ lf_player_motor_get_contacts(
 	guint64       *ground,
 	guint64       *wall
 );
+
+/* ------------------------------------------------------------------ */
+/* M10 (U10.4): parkour and climbing                                   */
+
+/**
+ * lf_player_motor_set_parkour:
+ * @self: an #LfPlayerMotor
+ * @flags: the parkour sub-features to use, %LF_PARKOUR_NONE for none
+ *
+ * Parkour (docs/physics/parkour.org): Jump at a lip in reach mantles,
+ * clambers or (moving forward) vaults; Jump held in the air catches a
+ * lip and hangs from it (Forward climbs up, strafing shimmies along it
+ * and round corners, Crouch lets go); Forward held against a sheer wall
+ * free-climbs it on the grip; crouched off an edge lowers into a hang;
+ * Jump from a hold leaps (with Back off the wall) and a running Jump at
+ * an edge is a long leap scaled by Jumping.  The grip drains on the
+ * Climbing skill and Fatigue (#LfPlayerMotor::parkour-fatigue).  With
+ * %LF_PARKOUR_FREE_CLIMB the classic climb does not start.  Turning
+ * parkour off lets go of any hold.  Initially %LF_PARKOUR_NONE;
+ * #LfMovement sets it from `enhancements.parkour*`.
+ */
+void
+lf_player_motor_set_parkour(
+	LfPlayerMotor  *self,
+	LfParkourFlags  flags
+);
+
+/**
+ * lf_player_motor_get_parkour:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the parkour sub-features in use
+ */
+LfParkourFlags
+lf_player_motor_get_parkour(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_get_parkour_state:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the parkour sub-state (%LF_PARKOUR_STATE_NONE outside parkour)
+ */
+LfParkourState
+lf_player_motor_get_parkour_state(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_get_grip:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the grip left, 0..1 of a full hold (it comes back on the ground)
+ */
+gfloat
+lf_player_motor_get_grip(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_set_grip:
+ * @self: an #LfPlayerMotor
+ * @grip: the grip, clamped to 0..1 (tests and scripts)
+ */
+void
+lf_player_motor_set_grip(
+	LfPlayerMotor *self,
+	gfloat         grip
+);
+
+/**
+ * lf_player_motor_set_fatigue:
+ * @self: an #LfPlayerMotor
+ * @fatigue: the body's current Fatigue
+ * @max_fatigue: its most; 0 or less when unknown (the grip then counts
+ *   the body rested and never lets go for Fatigue)
+ *
+ * The Fatigue the grip reads (#LfMovement copies the player's every
+ * tick).  A hold lets go when it reaches 0.
+ */
+void
+lf_player_motor_set_fatigue(
+	LfPlayerMotor *self,
+	gint           fatigue,
+	gint           max_fatigue
+);
+
+/**
+ * lf_player_motor_get_fatigue:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: the Fatigue the motor counts with (after its own bills), -1
+ *   when unknown
+ */
+gint
+lf_player_motor_get_fatigue(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_get_parkour_hold:
+ * @self: an #LfPlayerMotor
+ * @out: (out caller-allocates): the lip held (a hang) or the face (a
+ *   free climb)
+ *
+ * Returns: %TRUE while hanging or climbing
+ */
+gboolean
+lf_player_motor_get_parkour_hold(
+	LfPlayerMotor *self,
+	LfLedge       *out
+);
+
+/**
+ * lf_player_motor_get_parkour_progress:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: how far the move in flight is, 0..1; -1 when no move runs
+ *   (the hands' poses follow it)
+ */
+gfloat
+lf_player_motor_get_parkour_progress(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_parkour_sense:
+ * @self: an #LfPlayerMotor
+ * @out: (out caller-allocates): what the ledge sensor sees along the
+ *   last step's heading, in the hands' reach
+ *
+ * Returns: %TRUE when a lip is in reach
+ */
+gboolean
+lf_player_motor_parkour_sense(
+	LfPlayerMotor *self,
+	LfLedge       *out
+);
+
+/**
+ * lf_player_motor_parkour_mantle_now:
+ * @self: an #LfPlayerMotor
+ *
+ * Starts the move a Jump would start now, without one: on the ground a
+ * mantle, vault or clamber onto or over the lip in reach (or a hang
+ * under a high one); in the air the catch; from a hang or a climb the
+ * climb up over the lip held.
+ *
+ * Returns: %TRUE when a move started
+ */
+gboolean
+lf_player_motor_parkour_mantle_now(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_parkour_release:
+ * @self: an #LfPlayerMotor
+ *
+ * Lets go of a hang or a free climb: the body falls from there.
+ *
+ * Returns: %TRUE when something was held
+ */
+gboolean
+lf_player_motor_parkour_release(LfPlayerMotor *self);
+
+/**
+ * lf_player_motor_parkour_leap:
+ * @self: an #LfPlayerMotor
+ * @way: where to leap
+ *
+ * A leap from a hang (up to a lip above, left or right to a hold along
+ * the wall, back off it) or from a free climb (back only), scaled by the
+ * Jumping skill.
+ *
+ * Returns: %TRUE when the leap started
+ */
+gboolean
+lf_player_motor_parkour_leap(
+	LfPlayerMotor *self,
+	LfParkourLeap  way
+);
+
+/**
+ * lf_player_motor_parkour_climb_down:
+ * @self: an #LfPlayerMotor
+ *
+ * Steps off the edge behind the body backwards and lowers it into a
+ * hang under the edge (needs %LF_PARKOUR_CLIMB_DOWN and %LF_PARKOUR_HANG).
+ *
+ * Returns: %TRUE when the lower started
+ */
+gboolean
+lf_player_motor_parkour_climb_down(LfPlayerMotor *self);
 
 G_END_DECLS
 

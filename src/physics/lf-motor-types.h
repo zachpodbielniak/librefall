@@ -37,6 +37,8 @@ G_BEGIN_DECLS
  *   (RappelMotor; `enhancements.advanced-climbing` only)
  * @LF_MOTOR_MODE_LEVITATE: levitating (the Levitate effect)
  * @LF_MOTOR_MODE_NOCLIP: `debug.noclip`
+ * @LF_MOTOR_MODE_PARKOUR: a parkour move, hang or free climb holds the
+ *   body (M10; lf_player_motor_get_parkour_state() says which)
  *
  * Which of Daggerfall Unity's motors moves the player.  Value nicks
  * ("ground", "swim", ...) are the names scripts and saves use.
@@ -48,7 +50,8 @@ typedef enum {
 	LF_MOTOR_MODE_HANG,
 	LF_MOTOR_MODE_RAPPEL,
 	LF_MOTOR_MODE_LEVITATE,
-	LF_MOTOR_MODE_NOCLIP
+	LF_MOTOR_MODE_NOCLIP,
+	LF_MOTOR_MODE_PARKOUR
 } LfMotorMode;
 
 GType lf_motor_mode_get_type(void) G_GNUC_CONST;
