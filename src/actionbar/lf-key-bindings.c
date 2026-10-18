@@ -110,6 +110,8 @@ static const struct {
 	{ "loot-codex", "Loot codex", "interface" },
 	{ "quick-heal", "Quick heal", "interaction" },
 	{ "fletch-arrows", "Fletch arrows", "interaction" },
+	/* M16 (U16.1): unbound by default (features: online) */
+	{ "online", "Online window", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

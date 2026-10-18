@@ -1204,6 +1204,19 @@ The functions are listed in the file's header comment and in [[file:../magic/cur
 | =answer(text)= | =true= for a right answer (the action chain goes on); any answer closes the riddle |
 | =story_dungeon(map_id)=, =special_area(block)= | a main story dungeon (MAPS.BSA map id); a special area block (="S0000161.RDB"=) |
 
+** lf.online (=src/scripting/lf-script-api-online.c=, M16 U16.1; [[file:../online/00_index.org][online/]])
+
+The online feature's state and window.  The client belongs to the =online= feature (=features: online: true=, windowed game only); without it =state()= is ="disabled"= and the rest return empty values or =false=.  Credentials never pass through scripts: connecting is the window's job (or =online.auto-connect=).
+
+| Function | Returns |
+|----------+---------|
+| =state()= | ="disabled"=, ="offline"=, ="connecting"=, ="authenticating"=, ="online"=, ="refused"= or ="failed"= |
+| =status()= | the line the window and the HUD show (the refusal's text when refused) |
+| =realm()= | the realm's name while online, else ="" |
+| =near()= | how many replicated players and objects are near the player |
+| =open_window()= | whether the online window opened |
+| =click(part)= | whether a shown button of the window was clicked (="Guest"=, ="Login"=, ="Register"=, ="Disconnect"=, ="Close"=, ="ServerValue"=, ...) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

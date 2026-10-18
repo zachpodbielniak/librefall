@@ -1,0 +1,341 @@
+/*
+ * lf-server-config.h - the configuration of librefall-server
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M16 unit U16.1.  Like #LfConfig, the GObject properties are the
+ * schema: property "realm-name" is the YAML key `realm-name:` of the
+ * server's own file (`--config server.yaml`) and `--set realm-name=...`
+ * on the command line.  Precedence: defaults < YAML < --set < the
+ * dedicated flags (--port, --store, ...).  Loading stages and validates
+ * everything before applying, so a bad file changes nothing.  Every key
+ * is documented in docs/online/server-admin.org (a test checks it).
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_SERVER_CONFIG_H
+#define LF_SERVER_CONFIG_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+
+G_BEGIN_DECLS
+
+#define LF_TYPE_SERVER_CONFIG (lf_server_config_get_type())
+G_DECLARE_FINAL_TYPE(LfServerConfig, lf_server_config, LF, SERVER_CONFIG, GObject)
+
+/**
+ * lf_server_config_new:
+ *
+ * Returns: (transfer full): a configuration with every default
+ */
+LfServerConfig *
+lf_server_config_new(void);
+
+/**
+ * lf_server_config_load_file:
+ * @self: an #LfServerConfig
+ * @path: a YAML file: one mapping of keys to scalars
+ * @error: return location for a #GError
+ *
+ * Unknown keys and bad values are %LF_ERROR_CONFIG naming the key; on
+ * any error nothing is applied.
+ *
+ * Returns: %TRUE when the file was applied
+ */
+gboolean
+lf_server_config_load_file(
+	LfServerConfig  *self,
+	const gchar     *path,
+	GError         **error
+);
+
+/**
+ * lf_server_config_load_data:
+ * @self: an #LfServerConfig
+ * @data: YAML text
+ * @length: its length, or -1 when NUL-terminated
+ * @error: return location for a #GError
+ *
+ * As lf_server_config_load_file() for text.
+ *
+ * Returns: %TRUE when the text was applied
+ */
+gboolean
+lf_server_config_load_data(
+	LfServerConfig  *self,
+	const gchar     *data,
+	gssize           length,
+	GError         **error
+);
+
+/**
+ * lf_server_config_set_from_string:
+ * @self: an #LfServerConfig
+ * @key: a key (a property name)
+ * @value: its value as YAML scalar text
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when the value was set
+ */
+gboolean
+lf_server_config_set_from_string(
+	LfServerConfig  *self,
+	const gchar     *key,
+	const gchar     *value,
+	GError         **error
+);
+
+/**
+ * lf_server_config_validate:
+ * @self: an #LfServerConfig
+ * @error: return location for a #GError
+ *
+ * The checks a server makes before it starts: a TLS certificate and key
+ * (both or neither), plaintext only with allow-plaintext on a loopback
+ * address, a store path, sane limits.
+ *
+ * Returns: %TRUE when the server may start with this configuration
+ */
+gboolean
+lf_server_config_validate(
+	LfServerConfig  *self,
+	GError         **error
+);
+
+/**
+ * lf_server_config_to_yaml:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer full): every key with its current value, with a
+ *   comment line per key (`librefall-server --print-config`)
+ */
+gchar *
+lf_server_config_to_yaml(LfServerConfig *self);
+
+/**
+ * lf_server_config_list_keys:
+ *
+ * Returns: (transfer full): the keys, in schema order
+ */
+GStrv
+lf_server_config_list_keys(void);
+
+/**
+ * lf_server_config_get_default_store:
+ *
+ * Returns: (transfer full): the store used when `store` is empty:
+ *   $XDG_DATA_HOME/librefall-server/realm.db
+ */
+gchar *
+lf_server_config_get_default_store(void);
+
+/* --- typed accessors (the properties of the same names) --- */
+
+/**
+ * lf_server_config_get_realm_name:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the realm's name
+ */
+const gchar *
+lf_server_config_get_realm_name(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_motd:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the message of the day (may be empty)
+ */
+const gchar *
+lf_server_config_get_motd(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bind:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the listen address, empty for every interface
+ */
+const gchar *
+lf_server_config_get_bind(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_port:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the TCP port, 0 for any free port
+ */
+guint
+lf_server_config_get_port(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_store:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the store: a SQLite path, ":memory:", or
+ *   "postgres:" and a libpq connection string; empty for the default
+ */
+const gchar *
+lf_server_config_get_store(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_tls_certificate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the PEM certificate path (may be empty)
+ */
+const gchar *
+lf_server_config_get_tls_certificate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_tls_key:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the PEM key path (may be empty)
+ */
+const gchar *
+lf_server_config_get_tls_key(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_allow_plaintext:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether a loopback server may run without TLS (development)
+ */
+gboolean
+lf_server_config_get_allow_plaintext(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_max_players:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most simultaneous players (and connections)
+ */
+guint
+lf_server_config_get_max_players(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_room_capacity:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most players in one room
+ */
+guint
+lf_server_config_get_room_capacity(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_max_rooms:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most rooms open at once
+ */
+guint
+lf_server_config_get_max_rooms(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_allow_guests:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether guests may play
+ */
+gboolean
+lf_server_config_get_allow_guests(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_allow_registration:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether clients may create accounts
+ */
+gboolean
+lf_server_config_get_allow_registration(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_guest_token_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how long a guest's token resumes the guest
+ */
+guint
+lf_server_config_get_guest_token_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_hello_timeout:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds a new connection has to send its hello
+ */
+guint
+lf_server_config_get_hello_timeout(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_idle_timeout:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds without a message before a player is logged out
+ */
+guint
+lf_server_config_get_idle_timeout(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_max_speed:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the fastest a player may move, in world units per second
+ */
+gdouble
+lf_server_config_get_max_speed(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_interest_radius:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how far a player sees replicated entities
+ */
+gdouble
+lf_server_config_get_interest_radius(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_page_budget:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the largest replication page in bytes
+ */
+guint
+lf_server_config_get_page_budget(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_auth_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: hellos one address may send at once
+ */
+guint
+lf_server_config_get_auth_burst(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_auth_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: hellos per second one address regains
+ */
+gdouble
+lf_server_config_get_auth_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_flood_strikes:
+ * @self: an #LfServerConfig
+ *
+ * Returns: dropped messages after which a flooding player is removed
+ */
+guint
+lf_server_config_get_flood_strikes(LfServerConfig *self);
+
+G_END_DECLS
+
+#endif /* LF_SERVER_CONFIG_H */
