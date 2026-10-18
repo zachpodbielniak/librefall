@@ -42,6 +42,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
 | =journey= | 1 | new in U10.2 (the real-time journey on the way, the Portal Stone's places and the dungeons discovered on approach; [[file:../travel/realtime.org][travel/realtime.org]]); a save without it starts with none |
+| =living= | 1 | new in U13.6 (the parties on the roads, the raids, the plundered towns; [[file:../living/roads.org][living/roads.org]]); a save without it starts with empty roads; NPC schedules are derived, never saved |
 
 * The conversion
 

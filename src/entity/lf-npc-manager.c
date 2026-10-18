@@ -37,6 +37,7 @@
 #include "librefall.h"
 #include "entity/lf-npc-private.h"
 #include "entity/lf-entity-private.h"
+#include "living/lf-living-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -698,6 +699,103 @@ building_open(
 	return open_hour <= hour && close_hour > hour;
 }
 
+/*
+ * place_patrons:
+ * M13 (U13.6), living.schedules: the hour's extra patrons of a tavern
+ * (lf_day_plan_tavern_patrons()), each looking like one of the
+ * building's own people and standing 1.2 .. 2.6 m from one of them on
+ * open floor: a ray down finds the floor level with theirs and a ray
+ * across finds no wall, counter or table between.  Their load ids are
+ * scoped like the building's people with positions past the records'.
+ */
+static void
+place_patrons(
+	LfNpcManager            *self,
+	LfWorld                 *world,
+	LfScene                 *scene,
+	const gchar             *scope,
+	guint                    record,
+	const LfRmbPeopleRecord *people,
+	guint                    n_people,
+	gint                     building_key
+){
+	LfCollisionWorld *collision;
+	guint wanted;
+	guint placed;
+	guint attempt;
+
+	if (people == NULL || n_people == 0 || scene == NULL)
+		return;
+	collision = lf_world_get_collision(world);
+	wanted = lf_day_plan_tavern_patrons(lf_living_session_hour(self->session), (guint32)building_key);
+	placed = 0;
+	for (attempt = 0; placed < wanted && attempt < wanted * 12u; attempt++) {
+		g_autoptr(LfNpc) npc = NULL;
+		g_autoptr(GError) error = NULL;
+		const LfRmbPeopleRecord *like;
+		LfCollisionHit hit;
+		gfloat base[3];
+		gfloat at[3];
+		gfloat from[3];
+		gfloat across[3];
+		gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+		gfloat angle;
+		gfloat radius;
+		gfloat length;
+		guint index;
+		guint64 load_id;
+		Body *body;
+
+		like = &people[(attempt * 7u + (guint)building_key) % n_people];
+		record_to_engine(like->x_pos, like->y_pos, like->z_pos, base);
+		angle = (gfloat)attempt * 2.3999632f;   /* the golden angle: spread about them */
+		radius = 1.2f + 1.4f * (gfloat)((attempt * 5u) % 7u) / 6.0f;
+		at[0] = base[0] + cosf(angle) * radius;
+		at[1] = base[1];
+		at[2] = base[2] + sinf(angle) * radius;
+
+		/* --- open floor, level with the person's, nothing in between --- */
+		if (collision != NULL) {
+			from[0] = at[0];
+			from[1] = base[1] + 1.0f;
+			from[2] = at[2];
+			if (!lf_collision_world_raycast(collision, from, down, 2.0f, &hit) ||
+			    fabsf(from[1] - hit.distance - base[1]) > 0.3f)
+				continue;
+			at[1] = from[1] - hit.distance;
+			from[0] = base[0];
+			from[1] = base[1] + 1.0f;
+			from[2] = base[2];
+			across[0] = at[0] - base[0];
+			across[1] = 0.0f;
+			across[2] = at[2] - base[2];
+			length = sqrtf(across[0] * across[0] + across[2] * across[2]);
+			if (lf_collision_world_raycast(collision, from, across, length + 0.4f, &hit))
+				continue;
+		}
+
+		load_id = lf_scene_object_make_load_id(scope, record, (guint32)(0x8000u + placed));
+		if (is_dead_id(self, load_id))
+			continue;
+		index = lf_scene_get_flat_count(scene);
+		if (!lf_scene_add_flat(scene, (guint)like->texture_archive, (guint)like->texture_record, at, &error)) {
+			g_debug("npcs: no patron billboard: %s", error->message);
+			return;
+		}
+		npc = make_static(self, load_id, like->faction_id, like->flags, like->texture_archive,
+		                  like->texture_record,
+		                  lf_npc_name_seed((gint)(0x8000u + placed), building_key, self->location_index),
+		                  building_key, lf_npc_gender_from_flags(like->flags));
+		lf_npc_set_position(npc, at);
+		lf_npc_set_service(npc, LF_NPC_SERVICE_TALK);
+		add_person(self, npc);
+		body = body_of(self, npc);
+		body->has_flat = index < lf_scene_get_flat_count(scene);
+		body->flat_index = index;
+		placed++;
+	}
+}
+
 /* DaggerfallInterior.AddPeople */
 static void
 place_interior(
@@ -722,6 +820,9 @@ place_interior(
 	gint ignored_type;
 	guint n_people;
 	guint i;
+	LfLiving *living;
+	GArray *beds;
+	guint next_bed;
 
 	location = lf_world_get_location(world);
 	if (location == NULL || !lf_world_get_interior(world, &key, &ignored_type))
@@ -755,12 +856,20 @@ place_interior(
 	                        lf_rmb_block_get_name(block) != NULL ? lf_rmb_block_get_name(block) : "RMB",
 	                        key.block_x, key.block_y);
 	people = lf_rmb_block_get_people(block, key.record, LF_RMB_BLOCK_PART_INTERIOR, &n_people);
+	/* M13 (U13.6): under living.schedules each person's day decides, and
+	 * the classic rule only says whether the doors are open now */
+	living = self->session != NULL ? lf_living_get_for_session(self->session) : NULL;
+	if (living != NULL && !lf_living_schedules_enabled(living))
+		living = NULL;
+	beds = living != NULL ? lf_living_collect_beds(block, key.record) : NULL;
+	next_bed = 0;
 	for (i = 0; i < n_people; i++) {
 		g_autoptr(LfNpc) npc = NULL;
 		gfloat base[3];
 		guint flat_index;
 		gboolean has_flat;
 		guint64 load_id;
+		LfLivingPresence presence;
 		Body *body;
 
 		record_to_engine(people[i].x_pos, people[i].y_pos, people[i].z_pos, base);
@@ -769,7 +878,7 @@ place_interior(
 		load_id = lf_scene_object_make_load_id(scope, key.record, (guint32)people[i].position);
 
 		/* a closed shop or house, or a killed person: the billboard goes */
-		if (hidden || is_dead_id(self, load_id)) {
+		if ((living == NULL && hidden) || is_dead_id(self, load_id)) {
 			if (has_flat)
 				lf_scene_set_flat_visible(scene, flat_index, FALSE);
 			continue;
@@ -781,11 +890,40 @@ place_interior(
 		                  building_key, lf_npc_gender_from_flags(people[i].flags));
 		lf_npc_set_position(npc, base);
 		assign_service(self, npc, building_type, building_faction);
+
+		/* --- the day plan: away, here, or abed (on a bed when there is one) --- */
+		presence = living != NULL ? lf_living_presence_of(living, npc, building_type, !hidden)
+		                          : LF_LIVING_PRESENCE_PRESENT;
+		if (presence == LF_LIVING_PRESENCE_AWAY) {
+			if (has_flat)
+				lf_scene_set_flat_visible(scene, flat_index, FALSE);
+			continue;
+		}
+		if (presence == LF_LIVING_PRESENCE_ASLEEP) {
+			if (beds != NULL && next_bed < beds->len) {
+				const gfloat *bed;
+
+				bed = (const gfloat *)(void *)(beds->data + (gsize)next_bed * g_array_get_element_size(beds));
+				base[0] = bed[0];
+				base[2] = bed[2];
+				next_bed++;
+				lf_npc_set_position(npc, base);
+			}
+			lf_npc_set_service(npc, LF_NPC_SERVICE_NONE);
+			if (has_flat)
+				lf_scene_set_flat_visible(scene, flat_index, FALSE);
+		}
 		add_person(self, npc);
 		body = body_of(self, npc);
 		body->has_flat = has_flat;
 		body->flat_index = flat_index;
 	}
+	if (beds != NULL)
+		g_array_unref(beds);
+
+	/* M13 (U13.6): a tavern fills in the evening */
+	if (living != NULL && building_type == LF_BUILDING_TYPE_TAVERN)
+		place_patrons(self, world, scene, scope, key.record, people, n_people, building_key);
 }
 
 /* RDBLayout.AddFlat: people archives in the dungeon's blocks */
@@ -1642,14 +1780,14 @@ population_pass(
 	const gfloat *player,
 	gfloat        yaw,
 	gboolean      in_range,
-	gboolean      day
+	guint         allowed
 ){
 	guint i;
 
 	/* --- SpawnAvailableMobile: one at a time, by day, near the town;
 	 * M7 (special lane request 7): nobody comes out while the player is
 	 * a beast (DFU LycanthropyEffect.SuppressPopulationSpawns) --- */
-	if (in_range && day && self->mobiles->len < self->max_population &&
+	if (in_range && self->mobiles->len < MIN(allowed, self->max_population) &&
 	    !(self->session != NULL && lf_session_get_player(self->session) != NULL &&
 	      lf_entity_get_effects(LF_ENTITY(lf_session_get_player(self->session))) != NULL &&
 	      lf_curses_suppresses_population(lf_entity_get_effects(
@@ -1668,7 +1806,8 @@ population_pass(
 		}
 	}
 
-	/* --- recycle the far, the stuck and everyone at night --- */
+	/* --- recycle the far, the stuck and those past the hour's allowance
+	 * (classic: everyone at night) --- */
 	for (i = self->mobiles->len; i > 0; i--) {
 		LfMobileNpc *walker;
 		LfNpc *npc;
@@ -1683,7 +1822,8 @@ population_pass(
 		dx = feet[0] - player[0];
 		dz = feet[2] - player[2];
 		if ((lf_mobile_npc_get_seek_count(walker) > LF_NPC_MOBILE_MAX_SEEKS ||
-		     dx * dx + dz * dz > LF_NPC_RECYCLE_DISTANCE * LF_NPC_RECYCLE_DISTANCE || !day) &&
+		     dx * dx + dz * dz > LF_NPC_RECYCLE_DISTANCE * LF_NPC_RECYCLE_DISTANCE ||
+		     self->mobiles->len > allowed) &&
 		    pop_allowed(feet, player, yaw) && g_ptr_array_find(self->npcs, npc, &index))
 			drop_person(self, index);
 	}
@@ -1774,7 +1914,9 @@ lf_npc_manager_update(
 	self->population_timer = 0.0;
 	in_range = in_town_range(self, player);
 	day = lf_world_time_is_day(lf_session_get_world_time(session));
-	population_pass(self, player, yaw, in_range, day);
+	/* M13 (U13.6): living.schedules sets the hour's share of walkers */
+	population_pass(self, player, yaw, in_range,
+	                lf_living_street_allowance(session, self->max_population, day));
 }
 
 void

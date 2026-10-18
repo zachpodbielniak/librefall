@@ -55,6 +55,7 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ENEMY_SOUND:
 	case LF_HOOK_QUEST_VIDEO:
 	case LF_HOOK_QUEST_HERALD:
+	case LF_HOOK_CARAVAN_ATTACKED:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -76,6 +77,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_FORMULA_LOCKPICK:
 	case LF_HOOK_FORMULA_MOVE_SPEED:
 	case LF_HOOK_FORMULA_FALL_DAMAGE:
+	case LF_HOOK_LIVING_ACTIVITY:
+	case LF_HOOK_RAID_DEFEND:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -162,6 +165,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_AUTOPLAY_CHANGED:
 	case LF_HOOK_TRAVEL_STARTED:
 	case LF_HOOK_TRAVEL_STOPPED:
+	case LF_HOOK_LIVING_GROUP_SPAWNED:
+	case LF_HOOK_RAID_ANNOUNCED:
+	case LF_HOOK_RAID_ENDED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

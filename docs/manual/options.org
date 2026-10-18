@@ -419,6 +419,21 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
 
+** =living=
+
+The living world (M13, [[file:../living/00_index.org][living/]]): day plans in towns and parties on the roads.  Everything is off by default.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =living.schedules= | =false= | boolean | Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty ([[file:../living/day-plans.org][living/day-plans.org]]) |
+| =living.travellers= | =false= | boolean | Travellers walk the roads between towns, seen near you and simulated far away ([[file:../living/roads.org][living/roads.org]]) |
+| =living.caravans= | =false= | boolean | Guarded merchant caravans travel the roads; trade with their people, defend them from bandits |
+| =living.raids= | =false= | boolean | Now and then a raiding party marches on a town near you along the roads, announced when it sets out |
+| =living.max-groups= | =12= | number 0 .. 64 | The most traveller parties and caravans on the roads at once (raids not counted) |
+| =living.near-distance= | =1= | number 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
+| =living.bandit-chance= | =10= | number 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
+| =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

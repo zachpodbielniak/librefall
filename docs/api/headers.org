@@ -421,6 +421,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =travel/lf-encounters.h= | [[file:../travel/encounters.org][travel/encounters.org]] |
 | =travel/lf-travel.h= | [[file:../travel/fast-travel.org][travel/fast-travel.org]] |
 | =travel/lf-travel-map.h= | [[file:../travel/travel-map.org][travel/travel-map.org]] |
+| =travel/lf-roads.h= | [[file:../travel/roads.org][travel/roads.org]] |
+| =travel/lf-journey.h= | [[file:../travel/realtime.org][travel/realtime.org]] |
+| =travel/lf-portal-stone.h= | [[file:../travel/portal-stone.org][travel/portal-stone.org]] |
+| =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
+| =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
+| =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
 | =travel/lf-travel-time.h= | [[file:../travel/fast-travel.org][travel/fast-travel.org]] |
 
 * =src/ui/=
@@ -687,9 +693,10 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
-| =travel/lf-roads.h= | [[file:../travel/roads.org][travel/roads.org]] |
-| =travel/lf-journey.h= | [[file:../travel/realtime.org][travel/realtime.org]] |
-| =travel/lf-portal-stone.h= | [[file:../travel/portal-stone.org][travel/portal-stone.org]] |
-| =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
-| =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
-| =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
+
+* =src/living/=
+
+| Header | Documented in |
+|--------+---------------|
+| =living/lf-day-plan.h= | [[file:../living/day-plans.org][living/day-plans.org]] |
+| =living/lf-living.h= | [[file:../living/roads.org][living/roads.org]] |

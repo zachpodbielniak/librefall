@@ -1,6 +1,21 @@
 Key,Value
+Caravan merchant bound for %s,Caravan merchant bound for %s
 The %s window is not available.,The %s window is not available.
 Options,Options
+Raiders out of %s are marching on %s; they will be there in about %d hours.,Raiders out of %s are marching on %s; they will be there in about %d hours.
+caravan,caravan
+travellers,travellers
+The %s bound for %s drove off the bandits.,The %s bound for %s drove off the bandits.
+Bandits overcame the %s bound for %s.,Bandits overcame the %s bound for %s.
+Raiders have plundered %s.,Raiders have plundered %s.
+The raiders were driven off from %s.,The raiders were driven off from %s.
+Bandits are attacking the caravan!,Bandits are attacking the caravan!
+Bandits are attacking the travellers!,Bandits are attacking the travellers!
+"Not now, we are under attack!","Not now, we are under attack!"
+We have nothing to trade.,We have nothing to trade.
+A traveller bound for %s greets you.,A traveller bound for %s greets you.
+%s is asleep.,%s is asleep.
+Someone,Someone
 Detect-Enemy,Detect-Enemy
 Detect-Magic,Detect-Magic
 Detect-Treasure,Detect-Treasure

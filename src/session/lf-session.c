@@ -1736,6 +1736,8 @@ create_m7(LfSession *self)
 	lf_portal_stone_attach(self);
 	lf_journey_attach(self);
 	lf_carriages_attach(self);
+	/* M13 (U13.6): the living world (save section "living") */
+	lf_living_attach(self);
 }
 
 /*

@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "living", NULL
 };
 
 enum {
@@ -268,6 +268,16 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+
+	/* living: (M13 U13.6, the living world) */
+	PROP_LIVING_SCHEDULES,
+	PROP_LIVING_TRAVELLERS,
+	PROP_LIVING_CARAVANS,
+	PROP_LIVING_RAIDS,
+	PROP_LIVING_MAX_GROUPS,
+	PROP_LIVING_NEAR_DISTANCE,
+	PROP_LIVING_BANDIT_CHANCE,
+	PROP_LIVING_RAID_INTERVAL,
 
 	N_PROPS
 };
@@ -2743,6 +2753,78 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-schedules:
+	 *
+	 * Townspeople follow day plans (M13 U13.6).
+	 */
+	properties[PROP_LIVING_SCHEDULES] = g_param_spec_boolean("living-schedules", NULL,
+		"Townspeople follow day plans: keepers work their shop's hours and go home, people "
+		"sleep in their houses at night, taverns fill in the evening, the streets empty (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-travellers:
+	 *
+	 * Travellers walk the roads between towns.
+	 */
+	properties[PROP_LIVING_TRAVELLERS] = g_param_spec_boolean("living-travellers", NULL,
+		"Travellers walk the roads between towns, seen near you and simulated far away (M13)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-caravans:
+	 *
+	 * Guarded merchant caravans travel the roads.
+	 */
+	properties[PROP_LIVING_CARAVANS] = g_param_spec_boolean("living-caravans", NULL,
+		"Guarded merchant caravans travel the roads; trade with their people, defend them "
+		"from bandits (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-raids:
+	 *
+	 * Raiding parties march on towns now and then.
+	 */
+	properties[PROP_LIVING_RAIDS] = g_param_spec_boolean("living-raids", NULL,
+		"Now and then a raiding party marches on a town near you along the roads, announced "
+		"when it sets out (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-max-groups:
+	 *
+	 * The most travellers and caravans on the roads at once.
+	 */
+	properties[PROP_LIVING_MAX_GROUPS] = g_param_spec_int("living-max-groups", NULL,
+		"The most traveller parties and caravans on the roads at once (raids not counted)",
+		0, 64, 12, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-near-distance:
+	 *
+	 * Map pixels within which parties stand in the world.
+	 */
+	properties[PROP_LIVING_NEAR_DISTANCE] = g_param_spec_int("living-near-distance", NULL,
+		"Parties within this many map pixels of you (each way) stand in the world; farther "
+		"ones are simulated", 0, 4, 1, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-bandit-chance:
+	 *
+	 * Percent chance a day of walking that bandits beset a party.
+	 */
+	properties[PROP_LIVING_BANDIT_CHANCE] = g_param_spec_int("living-bandit-chance", NULL,
+		"Percent chance, per day of walking off the roads, that bandits beset a party "
+		"(half on a road)", 0, 100, 10, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-raid-interval:
+	 *
+	 * Days between raids, on average.
+	 */
+	properties[PROP_LIVING_RAID_INTERVAL] = g_param_spec_int("living-raid-interval", NULL,
+		"Days between raids on the towns near you, on average", 1, 365, 14, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

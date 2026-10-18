@@ -172,6 +172,20 @@ GBytes *
 lf_tm6_people_rmb(void);
 
 /*
+ * lf_tm6_set_people_store:
+ * U13.6: the next lf_tm6_people_rmb() gives building 1 @building_type
+ * instead of the general store and, when @extra_model is not 0, a third
+ * interior model @extra_model at (800, 0, 500) (a bed: 41000).  Call
+ * before lf_tm6_add_people_data(); lf_tm6_set_people_store(9, 0)
+ * restores the default.
+ */
+void
+lf_tm6_set_people_store(
+	guint8  building_type,
+	guint32 extra_model
+);
+
+/*
  * lf_tm6_people_rdb:
  * lf_tb_rdb(1000, 0) plus a person: TEXTURE.182 record 1 of the lord
  * (206), female (flags 32), at (512, -32, 256) (object 3 of the root).

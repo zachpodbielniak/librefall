@@ -509,6 +509,10 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M13 (U13.6): the living world */
+#include "living/lf-day-plan.h"
+#include "living/lf-living.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

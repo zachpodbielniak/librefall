@@ -1,0 +1,97 @@
+#+title: Travellers, caravans and raids
+#+description: LfLiving and LfLivingGroup: parties walking the M10 roads between towns, simulated far away and standing in the world near the player; caravan trade, bandits, raids on towns and the defenders' seam; hooks, options, script functions and the living save section (M13 U13.6)
+#+authors: Zach Podbielniak
+#+categories: librefall living m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfLiving= (=src/living/lf-living.h=) is the session's living world, object data of the session like the journey (=lf_living_attach()=, =lf_living_get_for_session()=).  It keeps the parties on the roads (=LfLivingGroup=), steps them over game time, stands the near ones in the world, and saves them in the section =living=.
+
+The behaviour is re-derived from Daggerfall Online's living roads (=systems/livingWorld/trips.js=, =trouble.js=, =outlaws.js=, =scenes/livingWorld/livingRoads.js=, MIT License, Copyright (c) 2026 Lattymoy): parties walk by day in file and camp at night, caravans carry guards, trouble on the road is the party's strength against its foes' with a seeded end, near parties stand on the ground.  Differences: DFO's parties are a pure function of the clock (each resident's trip cycles), ours keep state and are saved; DFO's raids do not exist (ours are new); hostile bands near the player are the engine's own enemies.
+
+* Parties
+
+| Kind (nick) | People | Notes |
+|-------------+--------+-------|
+| =traveller= | 1 .. 3, at most one armed (a guard) | walks at =LF_LIVING_WALK_SPEED= (1.2 m/s) |
+| =caravan= | 2 .. 4 guards and 1 .. 2 merchants, a wagon horse | 0.85 of the pace; a purse of 200 .. 1200 gold, a quality 5 .. 15 |
+| =raiders= | 6 .. 12 | 1.2 of the pace, march day and night, bound for a town |
+| =bandits= | 3 .. 6 | hostile; scripts set them on the roads |
+
+The *strength* of a party (=lf_living_group_get_strength()=) is three per guard and one per other member; hostile bands count two per member.
+
+A party's *route* is the road network's route (=lf_road_network_find_route()=, [[file:../travel/roads.org][travel/roads.org]]) from its origin's map pixel to its destination's, a polyline through the pixels' centres, which is where the road painter draws the road.  Its place is the point =travelled= world units along it (=lf_living_group_get_world_position()=, =_get_map_pixel()=).
+
+The *towns* are every city, hamlet and village of MAPS.BSA (read on first use), or the ones given with =lf_living_add_town()= (tests, mods; the first call replaces the map's list).  The *network* is the journey's (=lf_journey_ensure_roads()=: generated from the player's own data and cached) unless =lf_living_set_roads()= gave one.
+
+* The simulation (far)
+
+=lf_living_advance(seconds)= steps the clock in slices of ten game minutes (the session's tick calls it with the world clock's advance, so resting, fast travel and real-time journeys all move the parties).  Per slice:
+
+- *travelling*: from 07 to 19 (=LF_LIVING_WALK_FROM_HOUR= .. =_TO_HOUR=) the party walks its pace; outside it camps (*camped*) where it stands, except raiders.  At the route's end it *arrives* and stays a day (=LF_LIVING_STAY_SECONDS=), then leaves the roads (=group-removed=).
+- *trouble*: a traveller party or caravan on its way is set upon by bandits with =living.bandit-chance= percent a day of walking off the roads, half that on a road (=lf_living_attack()=).
+- *fighting*: an abstract fight lasts =LF_LIVING_FIGHT_SECONDS= (half an hour); then the party's strength against the bandits' (6 .. 12), each times a roll of 0.5 .. 1.5: a win walks on, sometimes a guard short; a loss *routes* the party (its gold and guards gone, half its people), which leaves the roads an hour later.  The player hears of it within three map pixels.
+- *spawning*: an hour at a time, with =living.travellers= or =living.caravans= on and fewer than =living.max-groups= parties on the roads, a 25 % chance that a party sets out from a town within 12 map pixels of the player for a town 3 .. 20 pixels from it (a caravan or travellers, even odds with both options on).
+- *raids*: with =living.raids= on the next raid is drawn =living.raid-interval= days times 0.5 .. 1.5 ahead; when it comes a raid is scheduled on a town within 10 pixels of the player (=lf_living_schedule_raid()=).
+
+* Near and far
+
+=lf_living_update_near()= (every tick after the advance): a party within =living.near-distance= map pixels each way of the player, outside, that has not arrived or been routed, is *near*:
+
+- A traveller party or caravan gets *bodies* (=lf_living_group_get_body()=, engine coordinates on the loaded ground): by day in file behind the leader, =LF_LIVING_FILE_GAP= apart and a little to either side, all facing the way; at camp a ring about the leader facing in; in a fight a tighter ring.  Guards walk first (the city guard's billboards, TEXTURE.399), then the merchants or travellers (the townsfolk's billboards); a caravan's last body is its wagon horse (TEXTURE.201 record 0) ahead of the file.  The game draws them as it draws the townsfolk (=src/game/lf-game-living.c=: walking records by the viewing angle, the idle record at camp).  The bodies are placed again each tick from the party's place, so near and far are the same law: the party walks the same route in real time.
+- A hostile band (raiders, bandits) stands as *enemies* (=lf_entity_manager_spawn_enemy()=: barbarians, warriors, orcs and orc sergeants for raiders; rogues, thieves and archers for bandits).  They fight as any enemy does.  When all of them are dead the band is routed (raiders: the raid is *repelled*, =raid-ended= with no attackers).
+- Bandits that set upon a near party stand as enemies about it (=real_fight=): the fight is decided when they are all dead (the party walks on) and waits for that while the player is near.
+- When a party falls *far* again (the player walked away, went inside, travelled), its bodies go and its enemies are removed; the living among them are counted back (a band's members, a fight's bandits), the missing (out of the space) counted alive, and the fight goes on abstractly.
+
+* Caravan trade
+
+Activating a caravan (the =activate= hook, early: the player's ray against the bodies within =LF_LIVING_REACH=) readies the caravan's shop and emits =LfLiving::trade-requested=: its wagon (the horse) holds the goods, and the windowed game opens the trade window buying them, as a shop's shelves do; one of its people is the merchant, and the game opens the merchant's services (talk, sell).  A traveller answers with a greeting.  The shop (=lf_living_get_caravan_shop()=) is a general store of the caravan's quality in the session's economy, key =LF_LIVING_CARAVAN_KEY_BASE= + the party's id, trading by the general store's hours (06 .. 23).  The caravan's purse follows its trade (=item-sold= takes the price from it, =item-bought= adds it).  A routed or fighting caravan does not trade.
+
+* Raids
+
+=lf_living_schedule_raid(town)= sends raiders to the town (or a town near the player) from a town 4 .. 30 pixels away that has a road to it.  Setting out it is *announced*: =raid-announced= (fields =id=, =town=, =origin=, =raiders=, =hours= until it arrives), =LfLiving::raid-announced= and a message ("Raiders out of X are marching on Y; they will be there in about N hours.").  On arrival:
+
+1. Raiders near the player, standing as enemies, fight for real at the town's edge (the player defends it); if they are not cut down within half an hour the abstract end follows with the survivors.
+2. Otherwise =raid-defend= (transform) is emitted with =town=, =attackers= (the band's strength) and =defenders= (the town's own: a city 40, a hamlet 20, a village 10, else 5, =lf_living_get_town_defence()=, plus what =lf_living_raid_add_defenders()= added); a handler may change =defenders=.
+3. Attackers against defenders, each times 0.5 .. 1.5: the town is *plundered* (=lf_living_is_town_plundered()= for =LF_LIVING_PLUNDER_DAYS=) or the raiders are *repelled*.  =raid-ended= (=id=, =town=, =outcome=, =attackers=, =defenders=) and a message follow; the band leaves the roads an hour later.
+
+*The defenders' seam*: the town watch (U12.4, not on this branch) adds its strength with =lf_living_raid_add_defenders()= while a raid is pending (it learns of raids from =raid-announced= or =LfLiving::raid-announced=), or connects to =raid-defend= and raises =defenders=; mods do the same (=lf.living.defend()=).
+
+* Hooks
+
+| Point | Reduction | Fields |
+|-------+-----------+--------|
+| =living-activity= | transform | see [[file:day-plans.org][day-plans.org]] |
+| =living-group-spawned= | broadcast | =id=, =kind=, =origin=, =destination=, =members=, =guards=; subject the =LfLivingGroup= |
+| =caravan-attacked= | consumable | =id=, =kind=, =origin=, =destination=, =bandits= (their strength), =near=; consuming calls the attack off |
+| =raid-announced= | broadcast | =id=, =town=, =origin=, =raiders=, =hours= |
+| =raid-defend= | transform | =id=, =town=, =attackers=, =defenders= (read back) |
+| =raid-ended= | broadcast | =id=, =town=, =outcome= (=repelled=, =plundered=), =attackers=, =defenders= |
+
+The game also consumes =activate= on a near caravan's or traveller's body and =npc-clicked= on a sleeper ([[file:../hooks/reference.org][hooks/reference.org]]).
+
+* Options
+
+=living.schedules=, =living.travellers=, =living.caravans=, =living.raids= (all =false=), =living.max-groups= (12), =living.near-distance= (1), =living.bandit-chance= (10), =living.raid-interval= (14); see [[file:../manual/options.org][manual/options.org]].
+
+* The save section
+
+=living= version 1 (=LF_SAVE_VERSION_LIVING=), =(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st))=: the clock simulated up to, the next raid's world second, the random source's state, the spawn accumulator, the next id; every party (id, kind, state, origin, destination, travelled, timer, members, guards, gold, quality, seed, raid outcome, defenders, the bandits' strength in a fight, announced, and its route as =(x, y, ground)= points); the plundered towns and when their plunder ends.  Near-party bodies and enemies are not saved (they stand again on the next tick; a fight saved in the middle goes on abstractly).  A malformed section is refused whole (=LF_ERROR_INVALID_DATA=) and costs only the roads' parties; a save without it (older than M13) loads with empty roads.  NPC schedules are derived, never saved.
+
+* Script functions
+
+=lf.living.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): towns, parties, spawning, advancing, near and far, attacks, trade, raids and defenders.
+
+* Tests
+
+=tests/test-living.c= on a synthetic road graph (three cities on row 200 of the session fixture's map): =/living/roads/advance= (refusals, the route, an hour's walk to the metre and the pixel, arrival, the stay and leaving, camping from 19 to 07, the caravan's pace), =/living/roads/spawning= (off by default, on within =max-groups=), =/living/roads/near-far= (bodies and the horse, guards first, far after an hour, a hostile band as enemies routed when killed), =/living/roads/survivors= (a band walked away from keeps its living), =/living/roads/trade= (the shop, the purse, the activation consumed and the trade requested, the refusals), =/living/roads/bandits= (called off, abstract fights won and lost, the hostile refused, the day's chance), =/living/roads/raids= (unknown towns, the defenders' seam repels, the hook plunders, plunder ends, the schedule), =/living/roads/save= (refusals leave everything, the round trip field by field and byte-equal, new ids, the save game), =/living/lua=.  =tests/window/m13-living.lua= shows a caravan on a road.
+
+* Left
+
+- Parties walk the route's polyline through pixel centres; the painted road inside a pixel bends a little differently, so a party can walk a few metres beside the painted road.
+- Bodies stand on the ground but do not collide or path around obstacles (their law is the route), and they are not talked to beyond the caravan's trade and a traveller's greeting.
+- The caravan's purse does not limit what its merchant pays (the economy's shops have no purse).
+- Raids do not damage buildings or kill townspeople; a plundered town is a flag for mods and later units (the economy and the town watch).

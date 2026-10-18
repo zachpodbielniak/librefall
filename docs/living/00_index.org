@@ -1,0 +1,12 @@
+#+title: Living world
+#+description: The living world of M13 (U13.6): townspeople's day plans and sleep, travellers and caravans on the roads, bandits, raiding parties on towns
+#+authors: Zach Podbielniak
+#+categories: librefall living m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+M13, unit U13.6 ([[file:../design/m13-contract.org][design/m13-contract.org]]).  Everything is off by default (=living.*=), so a plain run stays the base game.
+
+- [[file:day-plans.org][day-plans.org]]: =lf-day-plan.h= (roles, activities, presence, the street share, tavern patrons, beds) and how the people of the town follow them under =living.schedules=: keepers at their shop's hours, sleepers on their beds, taverns busier in the evening, the =living-activity= hook
+- [[file:roads.org][roads.org]]: =LfLiving= and =LfLivingGroup=: travellers, guarded caravans, bandits and raiding parties walking the M10 roads, far (simulated over game time) and near (bodies and enemies on the streamed overworld), caravan trade, raids and the defenders' seam, the hooks, options, script functions and the =living= save section
