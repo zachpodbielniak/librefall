@@ -176,6 +176,7 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =naval-engaged=       | broadcast  | a hostile ship engaged the player at sea (=LfNaval=, [[file:../sea/naval.org][sea/naval.org]]) | =ship-id= (int, naval id), =faction=, =class=, =name=, =reason= (=intercept=, =fired=, =ambush=) | emitted (M15 U15.2) |
 | =ship-sunk=           | broadcast  | a ship went down: a naval one or one of the player's (=LfNaval=) | =ship-id= (int: a naval id, or the fleet id for the player's), =faction= (=player= for the player's), =class=, =name=, =owned= (bool), =by-player= (bool) | emitted (M15 U15.2) |
 | =ship-captured=       | transform  | a won ship is taken (=lf_naval_claim_prize()=) | =ship-id=, =faction=, =class=, =name=, =prize= (=ship=, =cargo=); =gold= (int) is read back: the cargo's gold paid (0 for a ship taken) | emitted (M15 U15.2) |
+| =item-tooltip=        | broadcast  | an item's tooltip was assembled (=LfItemTooltips=, [[file:../items/tooltips.org][items/tooltips.org]]): handlers add, replace or remove lines with =lf.tooltip.*= or =lf_item_tooltips_get_building()=, after every built-in section and before the =built= signal | =item= (int, the uid), =name=, =tier= (nick), =group= (nick), =source= (=other=, =inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link=), =comparison= (bool: the worn item's own tooltip beside the hovered one), =compared= (bool: the tooltip carries comparison deltas), =value= (int, one item's gold), =weight= (double, kg of the stack), =stack= (int), =equip-slot= (nick, =none=), =identified= (bool), =lines= (int, how many so far) | emitted (M21 U21.3) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
@@ -211,6 +212,10 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 - A broadside: =lf_naval_fire()= → the shots fly (pre-update) → a hit: the damage model → at no hull =ship-sunk= → a merchant or the navy hit by the player: infamy, and =naval-engaged= (reason =fired=) for the navy.
 - A boarding: the grapples → the crews' melee → the deck (=space-changed= into the custom interior) → the fighters fall → back outside → =LfNaval::prize-offered= → =ship-captured= (transform) → the prize into the fleet (the sea's =changed=) or the gold.
+
+* M21 ordering (U21.3)
+
+- A tooltip: the hovered item changes, the compare key changes or half a second passes → =LfItemTooltips= builds: every section that is not hidden in priority order (=equipped=, =name=, =tier=, ... =price=, =compare=) → =item-tooltip= (handlers by priority; the tooltip being built is =lf_item_tooltips_get_building()=) → =LfItemTooltips::built=.  A worn item shown beside the hovered one is built the same way with =comparison= true.
 
 * M11 ordering (U11.2)
 

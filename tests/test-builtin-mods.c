@@ -25,7 +25,7 @@
 static const gchar *const builtin_ids[] = {
 	"faster-walking", "sure-lockpicks", "more-gold", "no-fall-damage",
 	"bright-dungeons", "loose-encumbrance", "auto-loot", "gear-tiers", "meaner-monsters",
-	"roleplay-realism", "unleveled-loot", "physical-combat", "dfo-balance", NULL
+	"roleplay-realism", "unleveled-loot", "physical-combat", "dfo-balance", "tooltip-extras", NULL
 };
 
 static gboolean

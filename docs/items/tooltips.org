@@ -1,0 +1,79 @@
+#+title: Item tooltips
+#+description: World of Warcraft style item tooltips: the lines, the sections, the comparison with what is worn, the windows that show them (M21, U21.3)
+#+authors: Zach Podbielniak
+#+categories: librefall items ui m21
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =ui.item-tooltips= on, resting the pointer on an item shows a World of Warcraft style tooltip: a dark box with the item's name in its tier colour, left and right aligned pairs ("Two-Hand" ... "Sword"), green gains, red losses and unmet requirements, a gold coin for the value, and wrapped flavour text.  Holding the compare key puts what is worn beside it with green and red deltas.  The mods can add, move and remove lines the way World of Warcraft addons hook =GameTooltip= ([[file:../mods/tooltips.org][mods/tooltips.org]]).
+
+The option defaults to =false=: the roadmap and the options precedent keep classic behaviour unless a unit says otherwise, and the classic way of reading an item (the inventory's Info mode and its info box, [[file:equipment.org][equipment.org]]) is untouched either way.  With the option on, the click still opens the info box; the tooltip is an addition shown on hover.
+
+* Layers
+
+- libregnum, generic (=deps/libregnum/docs/modules/ui/tooltip.org=): =LrgTooltip= (the ordered lines: text, left/right pairs, icon lines, separators, spacers, colours, ids, wrap flag), =LrgTooltipLayout= (sizes, wraps, aligns and draws through callbacks), =lrg_tooltip_place()= and =lrg_tooltip_place_pair()= (screen clamping and the side-by-side comparison).
+- =src/tooltip/lf-tooltip-provider.h=: =LfTooltipContext= (the item, where it is hovered, the compared item, a shop's price) and the =LfTooltipProvider= GInterface a section implements.
+- =src/tooltip/lf-item-tooltips.h=: =LfItemTooltips=, the per-session service: the sections in priority order, hide and move, the hook, the signal, the compare modifier, =lf_item_tooltips_get_equipped_for()=.
+- =src/ui/windows/tooltip/lf-ui-item-tooltip.h=: the hover side: the "ItemTooltip" overlay frame (above everything, never taking the pointer), bindings from frames to items, placement, rebuilding.
+
+* The sections
+
+Every part of the tooltip is a provider, so a mod can hide it, move it or put lines before and after it.  Priorities run in steps of 50 and 100 and lower comes first; lines carry their section's id unless the section names them.
+
+| Id | Priority | Shows |
+|----+----------+-------|
+| =equipped= | 50 | "Currently Equipped" at the head of the worn item's own tooltip in a comparison |
+| =name= | 100 | the item's name in its M11 tier colour (white for a classic item) |
+| =tier= | 150 | a pair: the tier ("Epic", red "Cursed" for an identified curse) and "Item level N"; "Unidentified" below it for an unidentified piece |
+| =flags= | 200 | "Quest Item" (yellow, a quest item or one tied to a quest), "Unique" (artifacts and legendaries), "Locked", "Marked as junk" |
+| =slot= | 250 | a pair: where it is worn (Two-Hand, One-Hand, Off Hand, Head, Shoulder, Chest, Hands, Legs, Feet, Back, Neck, Wrist, Finger, Mark, Crystal) and what it is (Sword, Dagger, Mace, Flail, Warhammer, Axe, Staff, Bow, Shield, Armor, Clothing, Jewellery, ...) |
+| =stats= | 300 | "min - max Damage" for a weapon, "N Armor" for armour |
+| =material= | 350 | "Material: Steel" for weapons and armour |
+| =condition= | 400 | "Durability now / maximum", red at a quarter or less |
+| =magic= | 450 | the enchantments and spell effects (green; an unidentified item keeps them secret), a poison's coating (red) |
+| =affixes= | 500 | the tier's affixes: gains green, curses red; "Honed +N" |
+| =sockets= | 520 | each socket: the gem, or grey "Empty Socket" |
+| =set= | 540 | yellow "Set: name (n worn)" for a gear set piece |
+| =requirements= | 600 | red lines for what the player's class cannot use: a weapon of a forbidden proficiency group, or of a forbidden material (the class file's =ForbiddenProficiencies= and =ForbiddenMaterials=) |
+| =weight= | 800 | a pair: "Weight" and the stack's kilograms |
+| =stack= | 850 | a pair: "Stack" and the count, for stacks of more than one |
+| =price= | 900 | an icon line with a gold coin: "Value: N gold" (the stack's total), or "Buy Price" / "Sell Price" in a shop |
+| =compare= | 950 | with the compare key: "Compared with <worn item>" and one pair per difference |
+
+What is not shown, and why: the game has no item binding, so there is no "Binds when picked up"; armour, shield and material restrictions of a class (DFU's =ForbiddenArmors= and =ForbiddenShields=) are not shown, only the weapon ones, because no rule in the engine enforces the others; a level requirement does not exist either (the item level is the tier's power level, shown in the tier line).
+
+* Comparison
+
+The compare key is Shift, or any input that holds the =item-tooltip-compare= action (unbound by default; the controller layer of U21.1 binds a pad button to it, or reports through =lf_item_tooltips_set_compare_held(service, "pad", held)=).  Sources are named, and the comparison shows while any of them holds the key.
+
+While it is held, resting on an item that can be worn shows the main tooltip, then beside it one tooltip per worn item the hovered one would replace (=lf_item_tooltips_get_equipped_for()=: what is in its slot, the sibling slot of a pair such as the two rings, the off hand for a two-handed weapon; the item itself never).  The worn tooltips start with "Currently Equipped".  The main tooltip gains the =compare= section's deltas against the first worn item:
+
+- "Damage" (the mean of the damage range), "Armor" and "Durability" green when higher;
+- "Weight" green when lighter;
+- "Value" green when higher; a difference of zero is left out.
+
+Placement (=lrg_tooltip_place_pair()=): side by side, main first, tops level, right of the pointer when both fit, else left; too wide for the screen, the comparison goes under the main one.  A second worn item goes beside the first, or under it.
+
+* Where it shows
+
+| Window | What | Source (field "source") |
+|--------+------+-------------------------|
+| Inventory, the player's list | each item button | =inventory= |
+| Inventory and loot window, the remote list | each item button | =loot= |
+| Paper doll | the worn item under the pointer (the doll is one button; a resolver reads the pointer) | =paper-doll= |
+| Accessory slots | the worn amulet, ring, bracelet, ... | =paper-doll= |
+| Trade window | stock and goods, with the price the trade will use | =shop-buy= / =shop-sell= |
+| Action bars | an item on a bar | =action-bar= |
+
+Not present in this version: a bank window with items (the bank deals in gold and letters of credit only), an auction house and chat item links do not exist in the game yet.  =LF_TOOLTIP_SOURCE_BANK= and =LF_TOOLTIP_SOURCE_LINK= are reserved so a later window binds its items the same way: =lf_ui_item_tooltip_bind(frame, item, source, label, price)=.
+
+* Rebuilding
+
+The hook runs script handlers, so a tooltip is built when the hovered item, its source, the compare key or the shop price changes, and at most every half second while it stays (condition and prices change).  The overlay is a frame like any other, drawn through the skin with the skin's font: the classic bitmap font in the classic skin.
+
+* Tests
+
+=tests/test-item-tooltips.c=: the default sections and their order, a weapon's lines in the tier colour, armour with affixes (green gains, red curses), sockets, hones, marks, the red durability, an unidentified piece's secrecy, stacks, a shop's price with its separator, the comparison deltas both ways and for equal items, the compare modifier's sources, provider ordering (before, between, after, ties stable, first and last, moving and hiding a built-in section, a hidden id added later, removing by id and owner), failures (empty, duplicate and missing ids, no function, the freed data, reentrancy), the hook and the signal, a Lua mod adding, editing, inserting, recolouring and removing lines and hiding and moving sections, a Lua mod's bad input (every call fails cleanly with its message, nothing is added), and the windows: the option off, on, the compare key, a mod's section and a hidden one in the window's tooltip, pointing away, the accessory slot and installing twice.  The generic part is tested in libregnum's =tests/test-tooltip.c=.

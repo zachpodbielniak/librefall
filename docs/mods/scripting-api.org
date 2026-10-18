@@ -285,6 +285,7 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 | =is_open(window)= | window nick | boolean | |
 | =any_open()= | none | boolean | while any is open the game holds the simulation |
 | =click(frame)= | global frame name | =true= when a frame took the press | a left press and release at the centre of the shown frame through =lf_ui_manager_pointer_button()=, as the player's pointer: whatever lies on top there takes it (a message box over a button keeps the button from the click); any frame of the game's UI (title menu, creation windows, the death screen), not only the built-in windows; unknown, hidden or not yet laid out frames raise |
+| =hover(frame)= | global frame name | =true= | rests the pointer on the centre of a shown frame (M21: the item tooltips show while it rests on an item); unknown, hidden or not yet laid out frames raise |
 
 While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
 
@@ -1656,6 +1657,23 @@ Captain's Sea, the cabins, ocean holes and the Eltheric Ocean.  The model functi
 | =holes([x, z])=, =dive(id)=, =flooded()= | the ocean holes near ="id\tx\tz\tregion\tlocation\tdepth"=; =true= (down into the drowned dungeon); in one |
 | =ocean()=, =islands([x, z [, metres]])=, =visited()= | out on the Eltheric Ocean; ="id\tkind\tx\tz\tradius\theight\tname"= lines; the islands set foot on, joined by commas |
 | =open([harbour])=, =window_take(index)=, =window_lines()= | the harbourmaster's window; a line taken as a click and Take; its lines, =nil= closed |
+
+** lf.tooltip (=src/scripting/lf-script-api-tooltip.c=, M21 U21.3; [[file:tooltips.org][tooltips.org]], [[file:../items/tooltips.org][items/tooltips.org]])
+
+The lines and sections of the WoW style item tooltips.  The line functions edit the tooltip being built, so they work inside an =item-tooltip= handler (=LF_ERROR_UNSUPPORTED= elsewhere); the section functions also work from =world-ready= on.  Indexes are 1-based, a target is a line id (the first line with it) or an index, colours are ="#RRGGBB"=, ="#RRGGBBAA"= or a name (=white=, =grey=, =green=, =red=, =yellow=, =gold=, =blue=, =purple=, =orange=, the tier names).  Bad arguments raise and change nothing.
+
+| Function | Returns |
+|----------+---------|
+| =item()=, =source()=, =is_comparison()= | the item's uid; =inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link= or =other=; whether this is the worn item's tooltip |
+| =count()=, =find(id)= | the number of lines; the first line's index with the id, 0 for none |
+| =add_line(text [, color [, id]])=, =add_double_line(left, right [, left_color [, right_color [, id]]])=, =add_wrapped_line(text [, color [, id]])= | the new line's index |
+| =add_separator([id])=, =add_spacer([id])= | the new line's index |
+| =insert_before(target, text [, color [, id]])=, =insert_after(...)=, =insert_double_before(target, left, right [, lc [, rc [, id]]])=, =insert_double_after(...)= | the new line's index |
+| =line_left(i)=, =line_right(i)=, =line_id(i)= | the text or id, =nil= when empty or out of range |
+| =replace(target, text [, color [, right [, right_color]]])=, =set_color(target, color [, right_color])= | =true= |
+| =remove(target)= | how many lines went (an id removes every line with it) |
+| =sections()=, =hide_section(id)=, =show_section(id)=, =section_hidden(id)=, =set_section_priority(id, n)=, =reset_sections()= | the section ids in build order, comma separated; =true=; =true=; whether hidden; =true=; nothing |
+| =compare_held([held])= | whether any source (Shift, the =item-tooltip-compare= action, a pad layer) holds the comparison; with an argument it holds or lets go for scripts |
 
 ** Script files: lf_mod_host_load_script_file()
 

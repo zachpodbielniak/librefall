@@ -99,6 +99,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =naval-fire-starboard= | unbound (fire the starboard broadside; M15) |
 | =naval-grapple= | unbound (throw the grapples at a ship alongside; Activate at the helm does the same; M15) |
 | =ship-cabin= | unbound (at the helm of a cog, caravel or carrack with the anchor down, go below to her cabin; in the cabin, back up to the helm; with =sea.cabins=; M15) |
+| =item-tooltip-compare= | unbound (hold it, or Shift, while resting on an item with =ui.item-tooltips= on to show what is worn beside it; a pad button can be bound to it; M21) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

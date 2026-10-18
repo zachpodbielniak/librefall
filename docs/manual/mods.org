@@ -99,6 +99,7 @@ mods:
 | =physical-combat= | armour soaks part of every blow instead of making you harder to hit (M11; [[file:../mods/physical-combat.org][mods/physical-combat.org]]) | the soak per point (0.5), the most (75 %), weapons against armour, strength in two hands (on) |
 | =dfo-balance= | Daggerfall Online's balance (Lattymoy, MIT): foes tougher in deadlier places and, with skills past 100, as tough as your mastery; no kill from full health (M11; [[file:../mods/dfo-balance.org][mods/dfo-balance.org]]) | the three rules (on) |
 | =meaner-monsters= | Meaner Monsters (Ralzar, MIT): many monsters harder, rats, bats and zombies weaker (M11; [[file:../entity/foes.org][entity/foes.org]]) | larger werewolf, wereboar and dragonling (on) |
+| =tooltip-extras= | the price per kilogram under an item's price, an appearance placeholder line, the price above the name (M21; [[file:../mods/tooltips.org][mods/tooltips.org]]; needs =ui.item-tooltips=) | price per kilogram (on), appearance line (off), price first (off) |
 
 =librefall --list-mods= marks them =[built-in]= (=[built-in, off]= while off).  Your own copy of one in =~/.local/share/librefall/mods/= replaces it.
 

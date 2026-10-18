@@ -1,0 +1,117 @@
+#+title: Tooltip hooks
+#+description: Adding, moving and removing lines of the item tooltips from mods: the hook, lf.tooltip, providers, examples (M21, U21.3)
+#+authors: Zach Podbielniak
+#+categories: librefall mods ui m21
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The item tooltips ([[file:../items/tooltips.org][items/tooltips.org]]) are built from sections, then handed to the mods.  The model is World of Warcraft's =GameTooltip= hooks:
+
+| WoW | librefall |
+|-----+-----------|
+| =GameTooltip:HookScript("OnTooltipSetItem", fn)= | =lf.on("item-tooltip", "fn")= (the =item-tooltip= hook; =LfItemTooltips::built= for C) |
+| =GameTooltip:AddLine(text, r, g, b)= | =lf.tooltip.add_line(text, color, id)= |
+| =GameTooltip:AddDoubleLine(left, right, ...)= | =lf.tooltip.add_double_line(left, right, left_color, right_color, id)= |
+| (no equivalent) | insert before or after a section's line, replace, recolour, remove, hide and move whole sections |
+
+A handler runs after every built-in section, once per tooltip built; the tooltip is the one being built, so the =lf.tooltip.*= line functions work only inside the handler (called anywhere else they raise =LF_ERROR_UNSUPPORTED=).  The built-in sections themselves are providers: a mod can hide one, move one or work around one by line id.
+
+* The hook
+
+=item-tooltip= (broadcast).  Fields: =item= (the uid), =name=, =tier= (nick), =group= (nick), =source= (=inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link=, =other=), =comparison= (bool: this is the worn item shown beside the hovered one), =compared= (bool: the main tooltip carries comparison deltas), =value= (gold, one item), =weight= (kg of the stack), =stack=, =equip-slot= (nick, =none= when it cannot be worn), =identified=, =lines= (how many lines there are now).  Priorities order handlers as for any hook: a lower priority runs first.
+
+* Lines and ids
+
+Every line has an optional id.  A built-in section's lines carry its id (=name=, =tier=, =slot=, =stats=, =weight=, =price=, ... see the table in [[file:../items/tooltips.org][items/tooltips.org]]); a mod names its own.  An id is how a mod finds, anchors on, replaces or removes a line; several lines may share one.  Indexes are 1-based; a /target/ below is an id (a string: the first line with it) or an index.
+
+Colours: ="#RRGGBB"=, ="#RRGGBBAA"= or a name: =white=, =grey=, =green=, =red=, =yellow=, =gold=, =blue=, =purple=, =orange=, and the tier names =poor=, =common=, =uncommon=, =rare=, =epic=, =legendary=, =artifact=.  An omitted colour is white (or the line's own when editing).  A bad colour raises.
+
+* Script functions (=lf.tooltip=)
+
+See also [[file:scripting-api.org][scripting-api.org]].
+
+| Function | Does |
+|----------+------|
+| =item()=, =source()=, =is_comparison()= | the uid of the item described; where it is hovered; whether this is the worn item's own tooltip |
+| =count()= | the number of lines |
+| =add_line(text [, color [, id]])= | appends a line; returns its index |
+| =add_double_line(left, right [, left_color [, right_color [, id]]])= | appends a left/right pair |
+| =add_wrapped_line(text [, color [, id]])= | appends flavour text: it wraps at the tooltip's width and never widens it |
+| =add_separator([id])=, =add_spacer([id])= | a rule; a small gap |
+| =insert_before(target, text [, color [, id]])=, =insert_after(...)= | a text line next to a line |
+| =insert_double_before(target, left, right [, lc [, rc [, id]]])=, =insert_double_after(...)= | a pair next to a line |
+| =find(id)= | the index of the first line with the id, 0 for none |
+| =line_left(i)=, =line_right(i)=, =line_id(i)= | a line's texts and id, =nil= when empty or out of range |
+| =replace(target, text [, color [, right [, right_color]]])= | the line's text (and colours); a rule or spacer becomes text, a text line given a right side becomes a pair |
+| =set_color(target, color [, right_color])= | recolours a line |
+| =remove(target)= | removes a line by index, or every line with an id; returns how many (an unknown id removes none) |
+| =sections()= | the section ids in build order, comma separated |
+| =hide_section(id)=, =show_section(id)=, =section_hidden(id)= | leave a section out of every tooltip (the hide stays until shown, also for a section added later) |
+| =set_section_priority(id, n)= | moves a section for every later tooltip; lower first, ties keep the order sections were added |
+| =reset_sections()= | everything shown and in place again |
+| =compare_held([held])= | whether the comparison is held (Shift, the =item-tooltip-compare= action, a pad layer or a script); with an argument it holds it for scripts, the "script" source |
+
+The section functions work outside the handler too once a session exists (=world-ready= or later); hide and priority changes belong to the player's session, not to the mod, and survive until changed (a mod that moves a section puts it back when it is switched off: see the example's =apply_order=).  Bad input raises with a message and changes nothing: a wrong argument type, a colour that is none, an unknown target id, an index out of range.
+
+* Examples
+
+Under the price, the vendor price per kilogram:
+
+#+begin_example
+function on_tooltip(ev)
+	local weight = ev:get("weight")
+	if weight > 0 then
+		local text = string.format("%.1f gold per kg", ev:get("value") * ev:get("stack") / weight)
+		lf.tooltip.insert_after("price", text, "grey", "my-mod.per-kg")
+	end
+end
+lf.on("item-tooltip", "on_tooltip")
+#+end_example
+
+A pair and flavour text for one kind of item, nothing for the worn item beside it:
+
+#+begin_example
+function on_tooltip(ev)
+	if lf.tooltip.is_comparison() or ev:get("tier") ~= "legendary" then
+		return
+	end
+	lf.tooltip.add_separator("my-mod.rule")
+	lf.tooltip.add_double_line("Forged in", "the Third Era", "gold", "white", "my-mod.forged")
+	lf.tooltip.add_wrapped_line("Said to hum when a storm is near.", "#a335ee", "my-mod.flavour")
+end
+#+end_example
+
+Hiding a section, moving another, replacing a line of a third:
+
+#+begin_example
+function on_world_ready(ev)
+	lf.tooltip.hide_section("weight")
+	lf.tooltip.set_section_priority("price", 60)   -- above the name
+end
+
+function on_tooltip(ev)
+	lf.tooltip.replace("price", "Worth " .. ev:get("value") .. " gold")
+	lf.tooltip.remove("my-mod.old-line")
+end
+
+lf.on("world-ready", "on_world_ready")
+lf.on("item-tooltip", "on_tooltip")
+#+end_example
+
+A built-in example, =tooltip-extras= (=data/mods/tooltip-extras=, off until switched on in the Mods page), does the first of these plus an appearance placeholder ("Appearance not collected", the seam the appearance collection fills: it shows =lf.transmog.describe(uid)= (the appearance collection's own line) when that exists) and a "price first" setting.
+
+* From C
+
+C and native mods and the engine itself use the same objects ([[file:../items/tooltips.org][items/tooltips.org]]):
+
+- =lf_item_tooltips_get_for_session(session)= is the service.
+- =lf_item_tooltips_add_provider(service, provider, owner, &error)= adds an object that implements the =LfTooltipProvider= interface (=get_id=, =get_priority=, =add_lines=); =lf_item_tooltips_add_section(service, id, priority, owner, func, user_data, notify, &error)= adds one made of a function.  An empty or duplicate id is refused with =LF_ERROR_INVALID_DATA=.  Pass an owner and call =lf_item_tooltips_remove_owner(service, owner)= when the mod unloads (the host does not know the service).
+- The =built= signal and the =item-tooltip= hook run after the sections; =lf_item_tooltips_get_building(service)= is the =LrgTooltip= being built, and every =lrg_tooltip_*()= call edits it.
+- =lf_item_tooltips_set_hidden()=, =lf_item_tooltips_set_priority()=, =lf_item_tooltips_get_provider_ids()=.
+
+* Failure behaviour
+
+A script that raises inside the hook does not stop the tooltip: the hook bus reports the error and the lines made so far stay.  The tooltip service never builds a tooltip while one is being built (a section calling =lf_item_tooltips_build()= gets =LF_ERROR_FAILED=).

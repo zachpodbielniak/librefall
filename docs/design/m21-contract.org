@@ -1,0 +1,40 @@
+#+title: M21 contract: World of Warcraft style play
+#+description: Units, ordering and shared rules of milestone 21 (v0.15.0): controllers, transmog and the appearance collection, item tooltips with mod-extensible lines, the loot filter, photo mode, death, release and spirit healers
+#+authors: Zach Podbielniak
+#+categories: librefall design m21
+#+created: 2026-10-18T12:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M21 brings play features of World of Warcraft that Daggerfall lacks, each behind an option and, where a classic rule would change, off by default: controller support, the appearance collection and transmogrification, WoW style item tooltips that mods extend, a loot filter, a photo mode, and WoW style death with a corpse run, release and spirit healers.  It ends at =v0.15.0= when every item of the roadmap's M21 list is reachable in the game, documented and covered by tests.
+
+This file is created by whichever unit lands first and extended by the others; the units edit only their own rows and sections so the integration can merge them.
+
+* How M21 runs
+
+As [[file:m15-contract.org][M15's "How M15 runs"]]: each unit works in its own worktree (=trees/m21-<unit>= on =feat/m21-<unit>=, from master), builds against a libregnum tree (the shared one read-only, or its own worktree when it needs a generic change), edits the shared lists (the hook points, the window kinds, the script API areas, the property sections, the save version tables, the docs indexes) by appending, and does not bump =config.mk=, tag or push.  New input actions start unbound.
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]).  U21.3 saves nothing: the tooltips are built from the item's existing state, and the option is a configuration key.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U21.3 | =m21-tooltips= | WoW style item tooltips, extensible by mods: libregnum's =LrgTooltip= (lines, pairs, colours, icons, separators, wrapped flavour text), =LrgTooltipLayout= (sizing, wrapping, drawing through callbacks) and screen placement with a side-by-side comparison; the =LfTooltipProvider= GInterface and the =LfItemTooltips= service (built-in sections as providers, priority order, hide and move, the =item-tooltip= hook and the =built= signal); =lf.tooltip.*= for script mods; the hover tooltip in the inventory, paper doll, accessories, loot, trade window and action bars with a Shift (or =item-tooltip-compare=) comparison against what is worn; the =tooltip-extras= example mod |
+
+* Landed
+
+** U21.3 WoW style item tooltips
+
+The design is in [[file:../items/tooltips.org][items/tooltips.org]]; the mod side in [[file:../mods/tooltips.org][mods/tooltips.org]]; the manual: "Item tooltips" in [[file:../manual/playing.org][manual/playing.org]].
+
+- *Types*: libregnum (branch =feat/m21-tooltips= of =deps/libregnum=): =LrgTooltip=, =LrgTooltipLine=, =LrgTooltipLayout=, =LrgTooltipStyle=, =LrgTooltipRow=, =LrgTooltipDrawFuncs=, =lrg_tooltip_place()= and =lrg_tooltip_place_pair()= (=src/ui/lrg-tooltip.h=, =lrg-tooltip-layout.h=; docs =modules/ui/tooltip.org=; test =tests/test-tooltip.c=).  librefall: =LfTooltipContext=, the =LfTooltipProvider= interface and =LfTooltipSource= (=src/tooltip/lf-tooltip-provider.h=), =LfItemTooltips= (=lf-item-tooltips.h=; =lf_item_tooltips_attach()= is called with the session's other services), =LfUiItemTooltipFrame= (the "ItemTooltip" widget) and the binding calls =lf_ui_item_tooltip_bind()=, =_bind_resolver()= and =_unbind()= (=src/ui/windows/tooltip/lf-ui-item-tooltip.h=).
+- *Hook*: =item-tooltip= (broadcast, appended after =ship-captured=).
+- *Option*: =ui.item-tooltips= (false: classic).  *Action*: =item-tooltip-compare=, unbound (listed in the key binding catalogue); Shift also holds the comparison.  *Window kinds*, *CLI flags*, *saved sections*: none.
+- *Script API*: =lf.tooltip.*= (27 functions) and =lf.ui.hover()= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  *Built-in mod*: =tooltip-extras= (the price per kilogram, an appearance placeholder, price first).
+- *Seams*: U21.1 (controllers) holds the comparison with =lf_item_tooltips_set_compare_held(service, "pad", held)= from its pad layer, or binds a pad button to =item-tooltip-compare= (the game's input loop already reads that action); U21.2 (transmog) adds its own section with =lf_item_tooltips_add_section()= (priority 520 .. 540 sits beside the sockets and the set) calling =lf_transmog_describe_item()=, or a script mod does with =lf.transmog.describe()=, which =tooltip-extras= already asks; U21.4 (the loot filter) and the loot window bind their items through the same =lf_ui_item_tooltip_bind()=.
+- *Left*: the game has no auction house or chat item links, and its bank holds no items, so those sources (=bank=, =link=) are reserved and unbound; only weapon proficiency and material restrictions of a class are shown as requirements (no engine rule enforces the armour ones); the compare section's deltas look at the first worn item and the other worn item gets its own tooltip beside; mod hide and priority changes belong to the session, not to the mod that made them.
