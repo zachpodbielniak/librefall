@@ -828,6 +828,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M11 (U11.1) */
 	case LF_UI_WINDOW_KIND_LOOT_CODEX:
 		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M16 (U16.1) */
+	case LF_UI_WINDOW_KIND_ONLINE:
+		return LF_UI_ONLINE_WINDOW_NAME;
 	default:
 		return NULL;
 	}

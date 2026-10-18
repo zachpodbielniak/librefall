@@ -1,0 +1,72 @@
+#+title: Playing online
+#+description: Playing librefall on a realm server (M16): enabling online play, the online window, accounts, guests and passwords, the HUD indicator, what a realm shares in M16, hosting your own
+#+authors: Zach Podbielniak
+#+categories: librefall manual online m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+librefall plays alone by default and never connects anywhere.  Online play is the =online= feature: turn it on, choose a realm (a =librefall-server=), and log in with an account or as a guest.
+
+* Turning it on
+
+#+begin_src yaml
+features:
+  online: true
+online:
+  server: play.example.org          # HOST or HOST:PORT (port 7710 when absent)
+  account: wren                     # empty: play as a guest
+  display-name: Wren of Daggerfall  # empty: the account name, or a guest name
+  ca-file: ~/realm-cert.pem         # only for a realm with a self-signed certificate
+  auto-connect: false
+#+end_src
+
+Every key is in [[file:options.org][options.org]] (=online=).  The online window edits =server=, =account= and =display-name= and keeps them in your configuration; the password is never written anywhere.
+
+* The online window
+
+Bind the =online= action (it has no default key: every letter, digit and function key is taken), e.g. =input: { online: ["KPAdd"] }=, or set it in the key binding window ([[file:controls.org][controls.org]]).  The window shows:
+
+- *Server*, *Account*, *Name*: click a value to change it in the input box.  A server is =HOST= or =HOST:PORT= (an IPv6 address in brackets); accounts are 1 to 64 letters, digits, =_= or =-=; names are 3 to 32 letters, digits, spaces, apostrophes or hyphens, starting with a letter.
+- The status: not connected, connecting, logging in, "Online in REALM as NAME", or the server's refusal in full.
+- *Log in* asks the account's password in a masked box; *Register* creates the account first (passwords are 12 to 1024 characters; the realm may not allow registration); *Guest* plays without an account; *Disconnect* logs out (and ends the session); *Close*.
+
+With =online.auto-connect= the game connects when it starts: as a guest without =online.account=, else it opens the window for the password.
+
+** Refusals
+
+The server says why it refuses, and the window and the message line show it:
+
+| Refusal | What to do |
+|---------+------------|
+| =version= | the realm runs another librefall release: the text says which, and whether you or the realm's administrator should update (releases that differ only in the last number play together) |
+| =bad-credentials= | the account does not exist, the password is wrong, or the account is banned |
+| =account-exists= | registering a taken name: log in, or choose another |
+| =registration-closed=, =guests-closed= | the realm does not create accounts / take guests: ask its administrator |
+| =already-online= | the account is playing already (another window or computer) |
+| =full= | the realm is full: try later |
+| =rate-limited= | too many attempts or messages: wait a minute |
+| =timeout=, =token-expired= | log in again |
+| =kicked=, =shutdown= | an administrator removed you, or the server is stopping |
+
+A connection that fails before the server answers (no route, an untrusted certificate) shows "Connection failed" with the reason.  A certificate the game does not trust is never accepted: for a private realm with a self-signed certificate, ask its administrator for =cert.pem= and set =online.ca-file= to it.
+
+* The HUD indicator
+
+While online, the top right of the screen shows the realm, your name, how many players and objects are near you and the latency; while connecting or after a refusal it shows the state.  The realm's message of the day and its notices appear on the message line.
+
+* What a realm shares in M16
+
+M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat, friends and parties arrive with M16's next units; the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
+
+* Hosting a realm
+
+=librefall-server= runs a realm; it needs no Daggerfall data in M16.  The short version:
+
+#+begin_src sh
+librefall-server --generate-cert play.example.org
+librefall-server --realm "Iliac Bay" --tls-cert ~/.config/librefall-server/cert.pem \
+	--tls-key ~/.config/librefall-server/key.pem
+#+end_src
+
+Everything else (every flag and key of =server.yaml=, the store, accounts, bans, backups) is in [[file:../online/server-admin.org][online/server-admin.org]], and how it is protected in [[file:../online/security.org][online/security.org]].

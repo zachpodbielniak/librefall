@@ -1,0 +1,1 @@
+(uint32 3, {'profile': <{'display-name': <'Wren'>, 'space': <'dungeon:101,200'>, 'position': <(1.0, 2.0, 3.0)>, 'role': <'moderator'>, 'created': <int64 1750000000>, 'last-seen': <int64 1760000000>}>, 'settings': <@a{sv} {}>}, {'profile': uint32 3, 'settings': uint32 1})
