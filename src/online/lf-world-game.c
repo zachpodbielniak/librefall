@@ -1186,23 +1186,14 @@ raid_portal(
 	gfloat      *out_foot
 ){
 	g_autoptr(LfRaid) raid = NULL;
-	LfOverworld *overworld;
-	gfloat origin[3];
-	gfloat ground;
+	gboolean sigil;
 
+	/* the raid mark the compass shows: a gate's portal near the player, in engine space */
 	if (self->session == NULL || self->client == NULL ||
-	    !room_frame(self, self->session, origin))
+	    lf_world_get_space(lf_session_get_world(self->session)) != LF_SPACE_EXTERIOR ||
+	    !lf_online_world_get_raid_mark(self->world, self->session, &sigil, out_foot, &raid))
 		return FALSE;
-	raid = lf_online_world_find_raid(self->world, lf_online_client_get_room(self->client));
-	if (raid == NULL || raid->kind != LF_RAID_KIND_GATE || g_strcmp0(raid->room, lf_online_client_get_room(self->client)) != 0)
-		return FALSE;
-	out_foot[0] = (gfloat)raid->position[0] + origin[0];
-	out_foot[1] = (gfloat)raid->position[1] + origin[1];
-	out_foot[2] = (gfloat)raid->position[2] + origin[2];
-	overworld = lf_world_get_overworld(lf_session_get_world(self->session));
-	if (overworld != NULL && lf_overworld_get_ground_height(overworld, out_foot[0], out_foot[2], &ground))
-		out_foot[1] = ground;
-	return TRUE;
+	return !sigil && raid != NULL && raid->kind == LF_RAID_KIND_GATE;
 }
 
 /* asks the realm for a gate's plane or its sigil, at most once a second */

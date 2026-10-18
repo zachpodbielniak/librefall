@@ -892,11 +892,14 @@ lf_online_world_get_for_session(LfSession *session);
  *   stone (the player is in its plane), %FALSE for a raid's site
  * @out: (out caller-allocates) (array fixed-size=3): the mark in engine
  *   space (a site outside stands on the terrain)
+ * @out_raid: (out) (optional) (transfer full) (nullable): the raid marked
  *
  * M19 (U19.3): what the compass and the game window mark of the realm's
  * raids where the player is: the sigil stone of the gate's plane the
- * player is in, else the site of a raid standing in the player's room (a
- * boss's spot, a gate's portal, a raided town's square).
+ * player is in, else the site of a raid standing in the player's room,
+ * else, outside, the nearest raid standing in a map pixel loaded round
+ * the player (a boss's spot, a gate's portal south of its town, a raided
+ * town's site).
  *
  * Returns: %TRUE when there is one
  */
@@ -905,7 +908,8 @@ lf_online_world_get_raid_mark(
 	LfOnlineWorld *self,
 	LfSession     *session,
 	gboolean      *out_sigil,
-	gfloat        *out
+	gfloat        *out,
+	LfRaid       **out_raid
 );
 
 G_END_DECLS

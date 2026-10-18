@@ -340,8 +340,16 @@ test_raids_on_real_data(void)
 		lf_online_client_update_position(realm.client, sigil[0], sigil[1] - 1.0, sigil[2], 0.0);
 		run_for(&realm, 0.3);
 	}
-	g_assert_true(lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, "sigil", 0));
-	g_assert_true(run_until(&realm, heard, (gpointer)"its sigil stone is taken!", 10.0));
+	/* the take: asked again each second (the position the realm holds may lag a tick) */
+	for (i = 0; i < 10 && !heard(&realm, (gpointer)"its sigil stone is taken!"); i++) {
+		g_assert_true(lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, "sigil", 0));
+		run_for(&realm, 1.0);
+	}
+	if (!heard(&realm, (gpointer)"its sigil stone is taken!")) {
+		for (i = 0; i < realm.events->len; i++)
+			g_printerr("# heard %s\n", (const gchar *)g_ptr_array_index(realm.events, i));
+		g_assert_not_reached();
+	}
 	g_assert_cmpuint(lf_server_raids_get_count(raids, LF_RAID_KIND_GATE, LF_RAID_STATE_WON), ==, 1);
 
 	/* --- a town raid on Daggerfall nobody fights: lost, real buildings wrecked --- */

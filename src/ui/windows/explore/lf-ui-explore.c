@@ -261,7 +261,7 @@ lf_ui_explore_update(LfUiManager *ui)
 		gfloat feet[3];
 
 		online = free_view ? lf_online_world_get_for_session(session) : NULL;
-		shown = online != NULL && lf_online_world_get_raid_mark(online, session, NULL, where);
+		shown = online != NULL && lf_online_world_get_raid_mark(online, session, NULL, where, NULL);
 		lf_session_get_player_position(session, feet);
 		state->raid_shown = shown;
 		state->raid_lerp = place_mark(compass_mark(ui, "HudCompassRaidMark", 0.95f, 0.15f, 0.10f), session,

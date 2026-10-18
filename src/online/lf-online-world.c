@@ -1486,7 +1486,8 @@ lf_online_world_get_raid_mark(
 	LfOnlineWorld *self,
 	LfSession     *session,
 	gboolean      *out_sigil,
-	gfloat        *out
+	gfloat        *out,
+	LfRaid       **out_raid
 ){
 	g_autoptr(LfRaid) raid = NULL;
 	LfOnlineSpaceKind kind;
@@ -1506,6 +1507,8 @@ lf_online_world_get_raid_mark(
 	room = lf_online_client_get_room(self->client);
 	if (out_sigil != NULL)
 		*out_sigil = FALSE;
+	if (out_raid != NULL)
+		*out_raid = NULL;
 	/* in a gate's plane: its sigil stone */
 	if (lf_online_world_get_sigil(self, room, sigil)) {
 		out[0] = (gfloat)sigil[0];
@@ -1513,13 +1516,49 @@ lf_online_world_get_raid_mark(
 		out[2] = (gfloat)sigil[2];
 		if (out_sigil != NULL)
 			*out_sigil = TRUE;
+		if (out_raid != NULL)
+			*out_raid = lf_online_world_find_raid(self, room);
 		return TRUE;
 	}
-	/* outside: the site of a raid standing in this pixel, in engine space */
-	raid = lf_online_world_find_raid(self, room);
+	/*
+	 * Elsewhere: the site of a raid standing in this room, else (outside)
+	 * the nearest raid standing in a map pixel the overworld has loaded
+	 * round the player (a gate's portal stands just south of its town,
+	 * in the pixel south of it), in engine space on the terrain.
+	 */
 	world = lf_session_get_world(session);
-	if (raid == NULL || g_strcmp0(raid->room, room) != 0 || world == NULL ||
-	    !lf_online_room_key_parse(room, &kind, &x, &y))
+	if (world == NULL)
+		return FALSE;
+	raid = lf_online_world_find_raid(self, room);
+	if (raid != NULL && g_strcmp0(raid->room, room) != 0)
+		g_clear_pointer(&raid, lf_raid_unref);
+	if (raid == NULL && lf_world_get_overworld(world) != NULL && g_str_has_prefix(room != NULL ? room : "", "exterior:")) {
+		g_autoptr(GPtrArray) raids = NULL;
+		gfloat feet[3];
+		gfloat best;
+		guint i;
+
+		lf_session_get_player_position(session, feet);
+		best = G_MAXFLOAT;
+		raids = lf_online_world_list_raids(self);
+		for (i = 0; i < raids->len; i++) {
+			LfRaid *candidate;
+			gfloat d;
+
+			candidate = (LfRaid *)g_ptr_array_index(raids, i);
+			if (!lf_online_room_key_parse(candidate->room, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR ||
+			    !lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin))
+				continue;
+			d = hypotf((gfloat)candidate->position[0] + origin[0] - feet[0],
+			           (gfloat)candidate->position[2] + origin[2] - feet[2]);
+			if (d < best) {
+				best = d;
+				g_clear_pointer(&raid, lf_raid_unref);
+				raid = lf_raid_ref(candidate);
+			}
+		}
+	}
+	if (raid == NULL || !lf_online_room_key_parse(raid->room, &kind, &x, &y))
 		return FALSE;
 	memset(origin, 0, sizeof(origin));
 	if (kind == LF_ONLINE_SPACE_EXTERIOR &&
@@ -1535,5 +1574,7 @@ lf_online_world_get_raid_mark(
 		if (lf_overworld_get_ground_height(lf_world_get_overworld(world), out[0], out[2], &ground))
 			out[1] = ground;
 	}
+	if (out_raid != NULL)
+		*out_raid = lf_raid_ref(raid);
 	return TRUE;
 }

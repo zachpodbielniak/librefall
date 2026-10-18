@@ -1316,7 +1316,7 @@ test_plane(
 		gboolean sigil;
 
 		/* the compass and the window mark the portal: the site, where the player stands */
-		g_assert_true(lf_online_world_get_raid_mark(world, f->session, &sigil, mark));
+		g_assert_true(lf_online_world_get_raid_mark(world, f->session, &sigil, mark, NULL));
 		g_assert_false(sigil);
 		g_assert_cmpfloat(fabsf(mark[0] - feet[0]), <, 0.01f);
 		g_assert_cmpfloat(fabsf(mark[2] - feet[2]), <, 0.01f);
@@ -1341,7 +1341,7 @@ test_plane(
 		gboolean is_sigil;
 
 		g_assert_true(lf_online_world_get_sigil(world, raid->plane_room, sigil));
-		g_assert_true(lf_online_world_get_raid_mark(world, f->session, &is_sigil, mark));
+		g_assert_true(lf_online_world_get_raid_mark(world, f->session, &is_sigil, mark, NULL));
 		g_assert_true(is_sigil);
 		/* the sigil is guarded: it cannot be taken yet */
 		lf_online_client_update_position(f->client, sigil[0], sigil[1] - 1.0, sigil[2], 0.0);

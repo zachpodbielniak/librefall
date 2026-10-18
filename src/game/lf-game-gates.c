@@ -211,14 +211,12 @@ draw_online_raid(
 	gfloat where[3];
 
 	world = lf_online_world_get_for_session(game->session);
-	if (world == NULL || !lf_online_world_get_raid_mark(world, game->session, &sigil, where))
+	if (world == NULL || !lf_online_world_get_raid_mark(world, game->session, &sigil, where, &raid))
 		return;
 	if (sigil) {
 		draw_sigil(eye, where, time);
 		return;
 	}
-	raid = lf_online_world_find_raid(world,
-	                                 lf_online_client_get_room(lf_online_world_get_client(world)));
 	if (raid == NULL)
 		return;
 	if (raid->kind == LF_RAID_KIND_GATE)

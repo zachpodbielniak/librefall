@@ -72,6 +72,9 @@ typedef struct {
 	guint           level;
 	gint            map_x;      /* the room's map pixel, -1 for a room of no pixel */
 	gint            map_y;
+	gint            town_x;     /* the town's own pixel (its buildings), -1 none (an administrator
+	                             * may put a site in the pixel south of its town: the town is found north) */
+	gint            town_y;
 	gboolean        derived;    /* made from the world map (not the administrator's) */
 	gboolean        grounded;   /* its height was read from the realm's terrain */
 } Site;
@@ -1537,12 +1540,18 @@ town_buildings(
 	guint i;
 
 	keys = g_array_new(FALSE, FALSE, sizeof(gint));
-	if (self->source == NULL || site->map_x < 0)
+	if (self->source == NULL || site->town_x < 0)
 		return keys;
 	world = lf_session_get_world(lf_server_session_source_get_session(self->source));
 	maps = lf_world_get_maps(world);
-	if (maps == NULL ||
-	    !lf_maps_file_find_location_at_map_pixel(maps, site->map_x, site->map_y, &region, &index, NULL) ||
+	if (maps == NULL)
+		return keys;
+	/* a portal's site south of its town: the town is the pixel north of it */
+	if (!lf_maps_file_find_location_at_map_pixel(maps, site->town_x, site->town_y, &region, &index, NULL) &&
+	    site->town_y > 0 &&
+	    lf_maps_file_find_location_at_map_pixel(maps, site->town_x, site->town_y - 1, &region, &index, NULL))
+		site->town_y--;
+	if (!lf_maps_file_find_location_at_map_pixel(maps, site->town_x, site->town_y, &region, &index, NULL) ||
 	    (location = lf_maps_file_get_location(maps, region, index, &error)) == NULL)
 		return keys;
 	directory = lf_building_directory_new();
@@ -1560,7 +1569,11 @@ town_buildings(
 	return keys;
 }
 
-/* the town's damage for the players' games: "Town|key,key,...|dead" (kind town, number wrecked) */
+/*
+ * The town's damage for the players' games: "Town|key,key,...|dead"
+ * (kind town, number wrecked), named by the town's own room (its pixel,
+ * where its buildings stand), not the room of a portal south of it.
+ */
 static void
 announce_town(
 	LfServerRaids *self,
@@ -1568,9 +1581,12 @@ announce_town(
 	const gchar   *account
 ){
 	g_autoptr(GString) text = NULL;
+	g_autofree gchar *room = NULL;
 	Town *town;
 	guint i;
 
+	room = site->town_x >= 0 && g_str_has_prefix(site->room, "exterior:")
+	       ? g_strdup_printf("exterior:%d,%d", site->town_x, site->town_y) : g_strdup(site->room);
 	town = town_get(self, site->town, FALSE);
 	text = g_string_new(site->town);
 	g_string_append_c(text, '|');
@@ -1578,10 +1594,10 @@ announce_town(
 		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", g_array_index(town->wrecked, gint, i));
 	g_string_append_printf(text, "|%u", town != NULL ? town->casualties : 0u);
 	if (account != NULL)
-		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_TOWN, 0, site->room, text->str,
+		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_TOWN, 0, room, text->str,
 		                       town != NULL ? (gint)town->wrecked->len : 0);
 	else
-		lf_server_world_broadcast(self->world, LF_WORLD_EVENT_TOWN, 0, site->room, text->str,
+		lf_server_world_broadcast(self->world, LF_WORLD_EVENT_TOWN, 0, room, text->str,
 		                          town != NULL ? (gint)town->wrecked->len : 0);
 }
 
@@ -3145,13 +3161,17 @@ site_pixel(Site *site)
 		site->map_x = x;
 		site->map_y = y;
 	}
+	site->town_x = site->map_x;
+	site->town_y = site->map_y;
 }
 
 /*
- * A site made from the world map stands on the ground: the height of
- * the terrain at its place in its pixel, read once from the realm's own
- * session (it enters the pixel outside).  The administrator's sites keep
- * the height they were given.
+ * With the realm's game data a site outside stands on the ground: the
+ * height of the terrain at its place in its pixel, read once from the
+ * realm's own session (it enters the pixel outside), so a portal, a boss
+ * and the players who come to them agree.  A boss site made from the map
+ * also takes the spot a player arriving at the pixel stands on.  Without
+ * the data a site keeps the height it was given.
  */
 static void
 site_ground(
@@ -3166,7 +3186,7 @@ site_ground(
 	gfloat height;
 	GVariantDict state;
 
-	if (!site->derived || site->grounded || self->source == NULL || site->map_x < 0)
+	if (site->grounded || self->source == NULL || site->map_x < 0 || !g_str_has_prefix(site->room, "exterior:"))
 		return;
 	site->grounded = TRUE;
 	session = lf_server_session_source_get_session(self->source);
@@ -3183,7 +3203,7 @@ site_ground(
 	if (overworld == NULL ||
 	    !lf_overworld_get_pixel_scene_origin(overworld, site->map_x, site->map_y, origin))
 		return;
-	if (site->kind == LF_RAID_SITE_BOSS) {
+	if (site->kind == LF_RAID_SITE_BOSS && site->derived) {
 		gfloat feet[3];
 
 		/* a boss stands where a player arriving at the pixel would */
@@ -3273,15 +3293,30 @@ derive_sites(LfServerRaids *self)
 				g_autoptr(LfLocation) location = NULL;
 				g_autofree gchar *room = NULL;
 				gdouble x;
+				gdouble z;
 
 				if (summaries[i].location_type != LF_LOCATION_TYPE_TOWN_CITY || !name_ok(summaries[i].name))
 					continue;
 				location = lf_maps_file_get_location(maps, region, i, NULL);
 				x = location != NULL ? (gdouble)lf_location_get_width(location) * LF_RMB_SIDE * 0.5 : 0.0;
+				/*
+				 * The portal stands at the middle of the town's south edge, as an
+				 * offline gate's does, but LF_GATES_TOWN_DISTANCE inside it rather
+				 * than outside: a room is one map pixel (the town's, whose frame
+				 * runs from its origin at the south-west towards -Z), and the
+				 * players fighting there must be in the site's room.
+				 */
 				room = g_strdup_printf("exterior:%d,%d", summaries[i].map_pixel_x, summaries[i].map_pixel_y);
-				if (lf_server_raids_add_site(self, LF_RAID_SITE_TOWN, -1, "", summaries[i].name, room, x, 0.0,
-				                             LF_GATES_TOWN_DISTANCE, DERIVED_TOWN_LEVEL, NULL))
-					((Site *)g_ptr_array_index(self->sites, self->sites->len - 1))->derived = TRUE;
+				z = -(gdouble)LF_GATES_TOWN_DISTANCE;
+				if (lf_server_raids_add_site(self, LF_RAID_SITE_TOWN, -1, "", summaries[i].name, room, x, 0.0, z,
+				                             DERIVED_TOWN_LEVEL, NULL)) {
+					Site *added;
+
+					added = (Site *)g_ptr_array_index(self->sites, self->sites->len - 1);
+					added->derived = TRUE;
+					added->town_x = summaries[i].map_pixel_x;
+					added->town_y = summaries[i].map_pixel_y;
+				}
 			}
 		}
 	}
@@ -3432,8 +3467,10 @@ answer_enter(
 		Raid *raid;
 
 		raid = (Raid *)g_ptr_array_index(self->raids, i);
+		/* within reach on the ground (a site's height is the terrain's, a player's its own feet) */
 		if (raid->kind != LF_RAID_KIND_GATE || g_strcmp0(raid->site->room, room) != 0 ||
-		    distance(at, raid->site->pos) > PORTAL_REACH)
+		    hypot(at[0] - raid->site->pos[0], at[2] - raid->site->pos[2]) > PORTAL_REACH ||
+		    fabs(at[1] - raid->site->pos[1]) > LF_GATES_PORTAL_HEIGHT * 2.0)
 			continue;
 		if (raid->plane == NULL) {
 			notice_account(self, account, raid, LF_RAID_NOTICE_STATUS,
