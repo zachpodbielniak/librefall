@@ -6308,6 +6308,40 @@ lf_config_set_from_string(
 	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
 	g_return_val_if_fail(key != NULL, FALSE);
 
+	/* features.ID (or features.ID.enabled) switches a feature, as the
+	 * YAML's "features: ID: true" does */
+	if (g_str_has_prefix(key, "features.")) {
+		g_autofree gchar *id = NULL;
+		const gchar *rest;
+		const gchar *p;
+
+		rest = key + strlen("features.");
+		id = g_str_has_suffix(rest, ".enabled")
+		     ? g_strndup(rest, strlen(rest) - strlen(".enabled")) : g_strdup(rest);
+		for (p = id; *p != '\0'; p++) {
+			if (!g_ascii_isalnum(*p) && *p != '-' && *p != '_')
+				break;
+		}
+		if (id[0] == '\0' || *p != '\0') {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "unknown option '%s'", key);
+			return FALSE;
+		}
+		if (value != NULL && (g_ascii_strcasecmp(value, "true") == 0 ||
+		                      g_ascii_strcasecmp(value, "yes") == 0 ||
+		                      g_ascii_strcasecmp(value, "on") == 0 || strcmp(value, "1") == 0)) {
+			lf_config_set_feature_enabled(self, id, TRUE);
+			return TRUE;
+		}
+		if (value != NULL && (g_ascii_strcasecmp(value, "false") == 0 ||
+		                      g_ascii_strcasecmp(value, "no") == 0 ||
+		                      g_ascii_strcasecmp(value, "off") == 0 || strcmp(value, "0") == 0)) {
+			lf_config_set_feature_enabled(self, id, FALSE);
+			return TRUE;
+		}
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "%s: expected true or false", key);
+		return FALSE;
+	}
+
 	pspec = pspec_for_yaml_path(key);
 	if (pspec == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "unknown option '%s'", key);

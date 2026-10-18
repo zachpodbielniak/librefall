@@ -215,6 +215,21 @@ test_set_from_string(void)
 	g_assert_false(lf_config_set_from_string(config, "video.width", "1", &error));
 	g_clear_error(&error);
 	g_assert_null(lf_config_get_value_string(config, "nope.nope"));
+
+	/* features.ID switches a feature (M16: --set features.online=true) */
+	g_assert_false(lf_config_feature_is_enabled(config, "online", FALSE));
+	g_assert_true(lf_config_set_from_string(config, "features.online", "true", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_config_feature_is_enabled(config, "online", FALSE));
+	g_assert_true(lf_config_set_from_string(config, "features.online.enabled", "off", &error));
+	g_assert_false(lf_config_feature_is_enabled(config, "online", TRUE));
+	g_assert_false(lf_config_set_from_string(config, "features.online", "maybe", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+	g_clear_error(&error);
+	g_assert_false(lf_config_set_from_string(config, "features.", "true", &error));
+	g_clear_error(&error);
+	g_assert_false(lf_config_set_from_string(config, "features.a.b", "true", &error));
+	g_clear_error(&error);
 }
 
 /* notify fires only on real changes */

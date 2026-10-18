@@ -157,7 +157,8 @@ lf_config_load_yaml_data(
  * @error: return location for a #GError
  *
  * Sets one option from text, as used by `--set key=value`.  List
- * options take a comma-separated value.
+ * options take a comma-separated value.  `features.ID` (or
+ * `features.ID.enabled`) switches the feature ID with true or false.
  *
  * Returns: %TRUE on success
  */

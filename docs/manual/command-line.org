@@ -17,7 +17,7 @@
 | =--no-c-config= | skip =config.c= |
 | =--no-yaml-config= | skip =config.yaml=: built-in defaults only |
 | =--recompile= | compile =config.c= now, report, exit |
-| =-s=, =--set KEY=VALUE= | set any =config.yaml= key for this run (repeatable): =-s video.fov=75 -s world.time-scale=24=; lists as =a,b,c= |
+| =-s=, =--set KEY=VALUE= | set any =config.yaml= key for this run (repeatable): =-s video.fov=75 -s world.time-scale=24=; lists as =a,b,c=; =features.ID=true= or =false= switches a feature (=-s features.online=true=, M16) |
 | =--generate-yaml-config= | print the commented default =config.yaml= and exit |
 | =--generate-c-config= | print the =config.c= template and exit |
 | =--generate-config-reference= | print the option reference as org-mode and exit |
