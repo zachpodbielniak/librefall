@@ -263,6 +263,7 @@ test_animals(
 	gfloat feet[3];
 	gfloat at[3];
 	guint n_floats;
+	guint dog;
 	guint played;
 	guint r;
 	guint l;
@@ -289,6 +290,7 @@ test_animals(
 	at[0] = feet[0] + 4.0f;
 	at[1] = feet[1];
 	at[2] = feet[2];
+	dog = lf_scene_get_flat_count(scene);
 	g_assert_true(lf_scene_add_flat(scene, LF_ANIMAL_SOUNDS_ARCHIVE, 9, at, &error));
 	g_assert_true(lf_scene_add_flat(scene, LF_ANIMAL_SOUNDS_ARCHIVE, 2, at, &error));
 	at[0] = feet[0] + LF_ANIMAL_SOUNDS_MAX_DISTANCE + 5.0f;
@@ -297,6 +299,39 @@ test_animals(
 	near = lf_animal_sounds_collect(f->session, &n_floats);
 	g_assert_cmpuint(n_floats, ==, 4);
 	g_assert_cmpfloat_with_epsilon(near[3], 100.0f, EPS);
+
+	/* the scene's animals are found once and kept (U14.10): a moved flat,
+	 * a hidden-then-shown one and a flat added later all show up in the
+	 * next collect, and the same collect twice agrees */
+	{
+		g_autofree gfloat *again = NULL;
+		gfloat far_away[3];
+		gfloat back[3];
+
+		again = lf_animal_sounds_collect(f->session, &n_floats);
+		g_assert_cmpuint(n_floats, ==, 4);
+		g_assert_cmpfloat_with_epsilon(again[0], near[0], EPS);
+		g_assert_true(lf_scene_get_flat(scene, dog, NULL, NULL, back));
+		far_away[0] = back[0] + 3.0f * LF_ANIMAL_SOUNDS_MAX_DISTANCE;
+		far_away[1] = back[1];
+		far_away[2] = back[2];
+		lf_scene_set_flat_position(scene, dog, far_away);
+		g_assert_null(lf_animal_sounds_collect(f->session, &n_floats));
+		lf_scene_set_flat_position(scene, dog, back);
+		g_free(again);
+		again = lf_animal_sounds_collect(f->session, &n_floats);
+		g_assert_cmpuint(n_floats, ==, 4);
+		at[0] = feet[0] - 3.0f;
+		at[1] = feet[1];
+		at[2] = feet[2];
+		g_assert_true(lf_scene_add_flat(scene, LF_ANIMAL_SOUNDS_ARCHIVE, 3, at, &error));
+		g_free(again);
+		again = lf_animal_sounds_collect(f->session, &n_floats);
+		g_assert_cmpuint(n_floats, ==, 8);
+	}
+	g_free(near);
+	near = lf_animal_sounds_collect(f->session, &n_floats);
+	g_assert_cmpuint(n_floats, ==, 8);
 
 	/* a call about every twenty seconds: in ten minutes a fair few, all the dog's */
 	f->sounds = 0;

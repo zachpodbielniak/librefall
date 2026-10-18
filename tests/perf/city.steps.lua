@@ -1,6 +1,6 @@
--- city.steps.lua - one short perf scene: Daggerfall's street at noon, then the
--- same view from the gate (U14.10: a minute per run, so one option's cost can
--- be measured by interleaving runs with --set)
+-- city.steps.lua - one short perf scene: Daggerfall's street at noon, the gate
+-- view and the street at midnight (U14.10: a minute per run, so one option's
+-- cost can be measured by interleaving runs with --set)
 --
 -- Copyright (C) 2026 Zach Podbielniak
 -- SPDX-License-Identifier: AGPL-3.0-or-later
@@ -46,4 +46,6 @@ steps = {
 	{ name = "c1-settle", shot = false, wait = 300, act = street(40) },
 	{ name = "c2-city-noon", wait = HOLD, act = mark("city-noon") },
 	{ name = "c3-city-gate", wait = HOLD, act = function() lf.player.look(0, 3); mark("city-gate")() end },
+	{ name = "c4-settle", shot = false, wait = 60, act = function() lf.world.advance_to_hour(0); street(40)() end },
+	{ name = "c5-city-night", wait = HOLD, act = mark("city-night") },
 }

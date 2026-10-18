@@ -68,6 +68,8 @@ GPU times are elapsed time between timestamps: a stage the GPU waits on (=update
 | Scene    | Steps                                                                                                                         |
 |----------+-------------------------------------------------------------------------------------------------------------------------------|
 | =scenes= | Privateer's Hold at the start, Daggerfall at noon (street, then the gate view), Daggerfall at midnight, wilderness (map pixel 200,210) at noon and midnight |
+| =city= | U14.10, one minute: Daggerfall's street at noon, the gate view, the street at midnight (to measure one option's cost by interleaving runs with =--set=) |
+| =wild= | U14.10, one minute: the wilderness (map pixel 200,210) at noon and midnight |
 | =castle= | Castle Daggerfall (=lf.world.enter_dungeon("Daggerfall")=), two views                                                        |
 | =walk=   | the eye moves east 3 units a frame through the wilderness, crossing a map pixel about every 270 frames                        |
 | =foes=   | 40 foes (orcs, every fifth an archer, every seventh a rat) spawned on a ring of 3 .. 9 m around the player in Privateer's Hold, in god mode, the view held on them, then behind (M12 exit; the AI options come from =--set=) |
@@ -199,3 +201,37 @@ The Morrowind layer has its own stage since =v0.8.2= (=mw=: the player's body, t
 | third person, the Morrowind layer | 113 (90) | 109 (78) | median 0.16 / 0.12; at most 1.8 / 1.5 in Daggerfall's street at noon |
 
 The layer is well inside the budget here: the 13 .. 39 FPS U14.4 reported were its window scripts' figures on a display shared with parallel builds (load 20 .. 30), not the layer's own cost.  Its GPU skinning draws each body part on its own (26 .. 30 draws a body, sixteen bodies at most within 30 m), which is where a crowded square would cost first.
+
+* M14 gaps (U14.10): ultra within the budget
+
+The M14 integration left ultra below 60 FPS in its heaviest lines (71 fps median, 49 lowest at =v0.8.2=).  U14.10 profiled the pass and the CPU side and changed five things; the lines below are what each cost and what it gave.  *The host is shared*: other agents' builds and window runs run on the same 20 cores and the same integrated GPU (Intel Iris Xe, Alder Lake-P GT2, Mesa =iris=; its memory is the CPU's), so the same scene at the same preset gave 34 .. 77 fps within one hour (load average 5 .. 30).  Two things keep the figures honest: runs of two settings are interleaved (=tests/perf/run-perf.sh city= is a minute long for that), and a figure counts only from a window where the load average was under 6 at the start and the end (the =load= column).  Every number below is measured, release build, vsync off, uncapped, 1280 x 800, the private headless mutter, =PERF_HOLD= 300 (600 for =scenes=), the median of the interval lines whose longest frame was under 60 ms; =gpu render= is the sum of the GPU stage times without the UI and the update.
+
+** What the profile found
+
+- *The lit shader.*  Intel's shader dump (=INTEL_DEBUG=fs=) gave the lit fragment shader 1691 instructions in the preset's configuration: 768 for the base lighting, 456 for the overlay (snow and cloud shadows), 475 for the volumetric air.  The air's march ran a 25-iteration loop to take one shadow tap (the filter loops skipped taps with a =continue=): the loops are bounded by their radius now (=LRG_SHADOW_GLSL=).
+- *The second terrain pass.*  Snow and the clouds' shadows drew the terrain a second time (blended, 3 .. 6 ms in the city); the lit shader applies them in its own pass now, and so reaches the buildings, models and props ([[file:enhanced-sky.org][enhanced-sky.org]]).
+- *The exterior's air.*  A thin haze (0.0012 per metre by day) was marched 12 steps with the cascade lookups for every fragment: 4 ms of the city's frame.  While the sun is high the shader uses the closed form of a haze lit everywhere (0 steps, [[file:shadows.org][shadows.org]]); the dawn and dusk shafts keep the march.
+- *The animal calls scanned every flat.*  =LfAnimalSounds= walked all flats of every loaded scene sixteen times a second (117 000 flats at view distance 4): 5 ms of =update= in the wilderness at night (37 fps against 83 once fixed, same minute).  A scene's animals are found once per scene content now.
+- The wilderness lines were never GPU-bound: =update= 7.5 ms CPU against 2.2 for classic, which is the finding above.
+
+** Measurements
+
+Interleaved =city= and =wild= runs, quiet windows (load average 4.6 .. 5.5 at the start and end of the runs counted):
+
+| Scene line | ultra before U14.10 (same host, load 9 .. 12) | ultra now | classic (same window) |
+|------------+-----------------------------------------------+-----------+-----------------------|
+| city, street at noon | 50 fps; gpu render 15.5 ms, terrain 6.4 | 70 .. 80 fps (median 77); gpu render 9.5 ms, terrain 3.5 | 159 .. 177 fps; gpu render 4.4, terrain 1.8 |
+| city, the gate | not separately measured | 103 .. 111 | 156 .. 186 |
+| city at midnight | not separately measured | 60 .. 70 (shadows 2.5 .. 3.1 ms GPU: the torches' cubes, look 1.0 .. 1.5) | 128 .. 173 |
+| wilderness at noon | not separately measured | 96 .. 103 | 175 .. 204 |
+| wilderness at midnight | 37 .. 41 (update 7.5 ms CPU) | 91 .. 96 | 193 .. 205 |
+| start dungeon (volumetric air, 8 steps) | 97 | 134 .. 153 (a load of 6 .. 7) | 102 |
+
+The lowest line of all is the city at midnight at 60 fps; every other line is 70 or more.  Under load the same build gives less: the whole =scenes= script at a load average of 6 .. 7 (a busy host, not a quiet one) gave 53 fps median and 40 lowest, with every stage 1.4 times its quiet cost (the sky dome and the stars alone 1.3 ms against 2.2), so the 60 fps budget holds on this host while it is not busy and not while a milestone's builds are running next to it.  Classic does not move: 126 .. 190 fps in the quiet windows, 55 .. 64 in the loaded ones.
+
+** What is left
+
+- The midnight lines carry the most GPU work (the moon's cascades and four torch cubes re-rendered every =SHADOW_REFRESH_FRAMES= = 8 frames: 2.5 .. 3.1 ms against 0.8 by day); a smaller refresh cost is possible (stagger the cubes, or invalidate by scene content) and is not done.
+- The overlay's noise (456 instructions a lit fragment while clouds are on) could be baked into a texture the shader samples once; at the quiet figures it costs about 0.5 ms and is left.
+- Billboards (flats, actors) still neither cast nor receive shadows and take neither snow nor the clouds' shadows.
+
