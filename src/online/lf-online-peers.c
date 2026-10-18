@@ -283,6 +283,44 @@ plate_colour(guint32 flags)
 	return grl_color_new(240, 240, 235, 255);
 }
 
+/* how long a chat bubble stays over a speaker */
+#define BUBBLE_SECONDS (6)
+#define BUBBLE_CHARS (48)
+
+/* the newest say or yell of @entity within BUBBLE_SECONDS, or NULL */
+static gchar *
+bubble_text(
+	GPtrArray *lines,
+	guint64    entity,
+	gint64     now
+){
+	gint i;
+	guint looked;
+
+	looked = 0;
+	for (i = (gint)lines->len - 1; i >= 0 && looked < 64; i--, looked++) {
+		LfOnlineChatLine *line;
+		LfOnlineChatChannel channel;
+		const gchar *text;
+
+		line = (LfOnlineChatLine *)g_ptr_array_index(lines, (guint)i);
+		if (now - lf_online_chat_line_get_time(line) > BUBBLE_SECONDS)
+			break;
+		channel = lf_online_chat_line_get_channel(line);
+		if (lf_online_chat_line_get_entity(line) != entity || lf_online_chat_line_is_hidden(line) ||
+		    (channel != LF_ONLINE_CHAT_SAY && channel != LF_ONLINE_CHAT_YELL))
+			continue;
+		text = lf_online_chat_line_get_text(line);
+		if (g_utf8_strlen(text, -1) > BUBBLE_CHARS) {
+			g_autofree gchar *head = g_utf8_substring(text, 0, BUBBLE_CHARS - 3);
+
+			return g_strconcat(head, "...", NULL);
+		}
+		return g_strdup(text);
+	}
+	return NULL;
+}
+
 guint
 lf_online_peers_draw_plates(
 	LfOnlinePeers    *self,
@@ -295,19 +333,24 @@ lf_online_peers_draw_plates(
 	gfloat            max_distance
 ){
 	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	g_autoptr(GPtrArray) lines = NULL;
 	GHashTableIter iter;
 	gpointer value;
 	guint drawn;
+	gint64 now;
 
 	g_return_val_if_fail(self != NULL, 0);
 	g_return_val_if_fail(eye != NULL && target != NULL, 0);
 
 	drawn = 0;
+	lines = presence != NULL ? lf_online_presence_get_lines(presence) : NULL;
+	now = g_get_real_time() / G_USEC_PER_SEC;
 	g_hash_table_iter_init(&iter, self->peers);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
 		g_autoptr(GrlColor) colour = NULL;
 		g_autoptr(GrlColor) shade = NULL;
 		g_autofree gchar *text = NULL;
+		g_autofree gchar *bubble = NULL;
 		LrgWaypointIndicator at;
 		Peer *peer;
 		gfloat head[3];
@@ -341,6 +384,18 @@ lf_online_peers_draw_plates(
 		grl_draw_rectangle((gint)at.x - text_width / 2 - 3, (gint)at.y - size - 2, text_width + 6,
 		                   size + 4, shade);
 		grl_draw_text(text, (gint)at.x - text_width / 2, (gint)at.y - size, size, colour);
+		/* a chat bubble: the speaker's last line above the name */
+		bubble = lines != NULL ? bubble_text(lines, peer->entity, now) : NULL;
+		if (bubble != NULL) {
+			g_autoptr(GrlColor) paper = grl_color_new(245, 240, 225, 220);
+			g_autoptr(GrlColor) ink = grl_color_new(30, 25, 20, 255);
+			gint bubble_width;
+
+			bubble_width = grl_measure_text(bubble, 12);
+			grl_draw_rectangle((gint)at.x - bubble_width / 2 - 4, (gint)at.y - size - 22,
+			                   bubble_width + 8, 16, paper);
+			grl_draw_text(bubble, (gint)at.x - bubble_width / 2, (gint)at.y - size - 20, 12, ink);
+		}
 		drawn++;
 	}
 	return drawn;

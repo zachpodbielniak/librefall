@@ -11,7 +11,8 @@
  * body), walked by its interpolated position; the "peer-body-draw" hook
  * lets a mod draw it instead (the M14 Morrowind body).  Name plates are
  * drawn in the HUD pass from the same peers: the name, the guild tag
- * slot, the colour of the role and the party slot.
+ * slot, the colour of the role and the party slot, and a chat bubble
+ * with the speaker's last say or yell for six seconds.
  */
 
 #ifndef LF_ONLINE_PEERS_PRIVATE_H
