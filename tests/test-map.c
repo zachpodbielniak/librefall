@@ -1256,6 +1256,70 @@ test_ink_sheet(void)
 	g_object_unref(level.geometry);
 }
 
+/*
+ * M10 (U10.5): U10.2's roads on the world and region sheets.  Two
+ * cities 40 map pixels apart on flat land get one road; the model inks
+ * it between them, the sheet without a network has no road ink.
+ */
+static void
+test_ink_roads(void)
+{
+	static const LfRoadNode nodes[] = {
+		{ 280, 300, LF_LOCATION_TYPE_TOWN_CITY },
+		{ 320, 300, LF_LOCATION_TYPE_TOWN_CITY }
+	};
+	g_autoptr(LfMapModel) model = NULL;
+	g_autoptr(LfMapCanvas) canvas = NULL;
+	g_autoptr(LfRoadNetwork) roads = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree guint8 *heights = NULL;
+	gfloat feet[3] = { 5.0f, 0.0f, 5.0f };
+	LfMapTransform t;
+	guint8 brown[4];
+	guint8 p[4];
+	gdouble x;
+	gdouble y;
+	guint bare;
+	guint inked;
+
+	heights = g_new(guint8, 1000 * 500);
+	memset(heights, 20, 1000 * 500);
+	roads = lf_road_network_build(nodes, G_N_ELEMENTS(nodes), heights, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(roads);
+	g_assert_cmpuint(lf_road_network_get_kind(roads, 300, 300), ==, LF_ROAD_KIND_ROAD);
+
+	model = world_model();
+	lf_map_model_set_context(model, LF_MAP_CONTEXT_WILDERNESS);
+	lf_map_model_set_player(model, 100, 100, "exterior", feet, 0.0f);
+	lf_map_ink_get_color(LF_MAP_INK_ROAD, brown);
+	canvas = lf_map_canvas_new(400, 200);
+	lf_map_model_zoom(model, LF_MAP_TAB_REGION, 8.0);
+	lf_map_model_centre_on(model, LF_MAP_TAB_REGION, 300.5, 300.5);
+
+	g_assert_null(lf_map_model_get_roads(model));
+	lf_map_ink_paint_sheet(model, LF_MAP_TAB_REGION, canvas);
+	bare = lf_map_canvas_count_near(canvas, brown, 16);
+
+	lf_map_model_set_roads(model, roads);
+	g_assert_true(lf_map_model_get_roads(model) == roads);
+	lf_map_ink_paint_sheet(model, LF_MAP_TAB_REGION, canvas);
+	inked = lf_map_canvas_count_near(canvas, brown, 40);
+	g_assert_cmpuint(inked, >, bare + 40);
+	/* the road passes under the midpoint between the cities */
+	lf_map_model_get_transform(model, LF_MAP_TAB_REGION, 400.0, 200.0, &t);
+	lf_map_transform_apply(&t, 300.5, 300.5, &x, &y);
+	g_assert_true(lf_map_canvas_get_pixel(canvas, (gint)lround(x), (gint)lround(y), p));
+	g_assert_true(near_color(p, brown, 60));
+	/* the whole world draws it too, and edges off the sheet are skipped */
+	lf_map_ink_paint_sheet(model, LF_MAP_TAB_WORLD, canvas);
+	lf_map_model_get_transform(model, LF_MAP_TAB_WORLD, 400.0, 200.0, &t);
+	g_assert_cmpuint(lf_map_ink_paint_roads(canvas, &t, roads), >, 30);
+
+	lf_map_model_set_roads(model, NULL);
+	g_assert_null(lf_map_model_get_roads(model));
+}
+
 /* ======================================================================
  * the held map
  * ====================================================================== */
@@ -1397,6 +1461,7 @@ main(
 	g_test_add_func("/map/ink/floor-and-dungeon", test_ink_floor_and_dungeon);
 	g_test_add_func("/map/ink/town-and-markers", test_ink_town_and_markers);
 	g_test_add_func("/map/ink/sheet", test_ink_sheet);
+	g_test_add_func("/map/ink/roads", test_ink_roads);
 	g_test_add_func("/map/held", test_held_map);
 	g_test_add_func("/map/nicks", test_nicks);
 	return g_test_run();

@@ -499,12 +499,27 @@ lf_journey_get_speed(
 	LfJourneyMode  mode
 ){
 	LfPlayerMotor *motor;
+	LfTransport *transport;
 
 	g_return_val_if_fail(LF_IS_JOURNEY(self), 0.0);
 
 	motor = self->session != NULL ? lf_session_get_player_motor(self->session) : NULL;
+	transport = self->session != NULL ? lf_transport_get_for_session(self->session) : NULL;
 	switch (mode) {
 	case LF_JOURNEY_MODE_RIDE:
+		/* M10 (U10.5): the steed the player rides (or owns) sets the pace,
+		 * its care and the wagon's load included (U10.3's
+		 * lf_transport_get_ride_speed()); without one the classic horse */
+		if (transport != NULL) {
+			LfTransportMode ride;
+
+			ride = lf_transport_get_mode(transport);
+			if (ride != LF_TRANSPORT_MODE_HORSE && ride != LF_TRANSPORT_MODE_CART)
+				ride = lf_transport_has_horse(transport) ? LF_TRANSPORT_MODE_HORSE :
+				       lf_transport_has_cart(transport) ? LF_TRANSPORT_MODE_CART : LF_TRANSPORT_MODE_FOOT;
+			if (ride == LF_TRANSPORT_MODE_HORSE || ride == LF_TRANSPORT_MODE_CART)
+				return (gdouble)lf_transport_get_ride_speed(transport, ride);
+		}
 		return ((gdouble)(motor != NULL ? lf_player_motor_get_speed_attribute(motor)
 		                                : LF_PLAYER_MOTOR_DEFAULT_SPEED_ATTRIBUTE) +
 		        LF_JOURNEY_RIDE_BASE) / 39.5;
@@ -835,6 +850,7 @@ lf_journey_follow_road(
 	g_autoptr(GArray) kinds = NULL;
 	g_autoptr(LfRoadRoute) route = NULL;
 	LfRoadNetwork *roads;
+	LfTransport *transport;
 	LfRoadKind kind;
 	gfloat yaw;
 	gint px;
@@ -929,7 +945,12 @@ lf_journey_follow_road(
 	}
 	/* lf_journey_start() heads for the second point: from where the
 	 * player stands straight to the next pixel's centre, on the road */
-	return lf_journey_start(self, route, LF_JOURNEY_MODE_WALK, FALSE, NULL, error);
+	/* M10 (U10.5): on a horse or cart the autopilot rides */
+	transport = self->session != NULL ? lf_transport_get_for_session(self->session) : NULL;
+	return lf_journey_start(self, route,
+	                        transport != NULL && lf_transport_is_riding(transport) ? LF_JOURNEY_MODE_RIDE
+	                                                                               : LF_JOURNEY_MODE_WALK,
+	                        FALSE, NULL, error);
 }
 
 void

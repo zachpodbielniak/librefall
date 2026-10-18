@@ -20,6 +20,7 @@
 #include "map/lf-map-floors.h"
 #include "map/lf-map-model.h"
 #include "map/lf-map-transform.h"
+#include "travel/lf-roads.h"
 
 G_BEGIN_DECLS
 
@@ -40,6 +41,8 @@ G_BEGIN_DECLS
  * @LF_MAP_INK_ENTRANCE: the entrance
  * @LF_MAP_INK_PLACE: a discovered place
  * @LF_MAP_INK_SELECTION: the selected place's ring
+ * @LF_MAP_INK_ROAD: a road on the world and region sheets (M10 U10.5)
+ * @LF_MAP_INK_TRACK: a track, drawn dashed (M10 U10.5)
  *
  * The inks of the map sheets (lf_map_ink_get_color()).
  */
@@ -58,7 +61,9 @@ typedef enum {
 	LF_MAP_INK_NOTE,
 	LF_MAP_INK_ENTRANCE,
 	LF_MAP_INK_PLACE,
-	LF_MAP_INK_SELECTION
+	LF_MAP_INK_SELECTION,
+	LF_MAP_INK_ROAD,
+	LF_MAP_INK_TRACK
 } LfMapInk;
 
 GType lf_map_ink_get_type(void) G_GNUC_CONST;
@@ -297,6 +302,27 @@ lf_map_ink_get_camera(
 	gdouble         sheet_width,
 	gdouble         sheet_height,
 	LfMapInkCamera *out_camera
+);
+
+/**
+ * lf_map_ink_paint_roads:
+ * @canvas: the sheet
+ * @transform: world map pixels to sheet pixels
+ * @roads: the road and track network (M10 U10.2)
+ *
+ * The roads and tracks of @roads inked over the land: every edge between
+ * two map pixels in view is a pen stroke from centre to centre, roads
+ * solid and tracks dashed and thinner, both a little wider as the sheet
+ * zooms in.  The world and region tabs of lf_map_ink_paint_sheet() call
+ * it when their model has a network (lf_map_model_set_roads()).
+ *
+ * Returns: the edges drawn
+ */
+guint
+lf_map_ink_paint_roads(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	LfRoadNetwork        *roads
 );
 
 /**

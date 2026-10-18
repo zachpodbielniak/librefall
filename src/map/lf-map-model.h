@@ -18,6 +18,7 @@
 #include "lf-enums.h"
 #include "formats/lf-maps-file.h"
 #include "travel/lf-travel.h"
+#include "travel/lf-roads.h"
 #include "automap/lf-automap.h"
 #include "automap/lf-exterior-automap.h"
 #include "map/lf-map-transform.h"
@@ -746,6 +747,33 @@ lf_map_model_get_regions(
 	guint      *out_width,
 	guint      *out_height
 );
+
+/**
+ * lf_map_model_set_roads:
+ * @self: an #LfMapModel
+ * @roads: (nullable): the road and track network (M10 U10.2), %NULL for none
+ *
+ * The network the world and region tabs ink over the land
+ * (lf_map_ink_paint_roads()).  lf_map_model_refresh() takes the
+ * session's (lf_journey_get_roads()) when one has been built, so the
+ * roads show while =travel.roads= is on.  Emits #LfMapModel::changed
+ * when the network changes.
+ */
+void
+lf_map_model_set_roads(
+	LfMapModel    *self,
+	LfRoadNetwork *roads
+);
+
+/**
+ * lf_map_model_get_roads:
+ * @self: an #LfMapModel
+ *
+ * Returns: (transfer none) (nullable): the network the world and region
+ *   tabs draw
+ */
+LfRoadNetwork *
+lf_map_model_get_roads(LfMapModel *self);
 
 /**
  * lf_map_model_region_at:

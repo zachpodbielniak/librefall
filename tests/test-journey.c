@@ -421,6 +421,84 @@ test_autopilot(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 }
 
+/*
+ * --- M10 (U10.5): owned steeds on a journey ---
+ * The pace of a ride is the ridden steed's (U10.3's ride speed, care and
+ * scale included), the autopilot rides when the player does, and a
+ * following horse keeps its place behind the player at x100.
+ */
+static void
+test_steeds(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSteed) horse = NULL;
+	g_autoptr(LfSteed) second = NULL;
+	LfTransport *transport;
+	LfSteeds *steeds;
+	gdouble classic;
+	gfloat feet[3];
+	gfloat where[3];
+	gfloat dx;
+	gfloat dz;
+	guint follower;
+	guint ridden;
+
+	(void)data;
+	transport = lf_transport_get_for_session(f->session);
+	steeds = lf_steeds_get_for_session(f->session);
+	g_assert_nonnull(transport);
+	g_assert_nonnull(steeds);
+	/* nothing owned: the classic horse's pace */
+	classic = lf_journey_get_speed(f->journey, LF_JOURNEY_MODE_RIDE);
+	g_assert_cmpfloat(classic, >, 0.0);
+
+	g_object_set(f->world.config, "steeds-enabled", TRUE, NULL);
+	horse = lf_steed_new_horse("Bess", LF_HORSE_COAT_BAY);
+	ridden = lf_steeds_add(steeds, horse, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(ridden, !=, 0);
+	g_assert_true(lf_transport_has_horse(transport));
+	/* owned, not ridden: the journey still rides that horse */
+	g_assert_cmpfloat_with_epsilon(lf_journey_get_speed(f->journey, LF_JOURNEY_MODE_RIDE),
+	                               (gdouble)lf_transport_get_ride_speed(transport, LF_TRANSPORT_MODE_HORSE),
+	                               1e-4);
+	/* a tired horse is slower, and the journey knows it */
+	lf_transport_set_ride_scale(transport, LF_TRANSPORT_MODE_HORSE, 0.5f);
+	g_assert_cmpfloat(lf_journey_get_speed(f->journey, LF_JOURNEY_MODE_RIDE), <, classic * 0.8);
+	g_assert_cmpfloat_with_epsilon(lf_journey_get_speed(f->journey, LF_JOURNEY_MODE_RIDE),
+	                               (gdouble)lf_transport_get_ride_speed(transport, LF_TRANSPORT_MODE_HORSE),
+	                               1e-4);
+	lf_transport_set_ride_scale(transport, LF_TRANSPORT_MODE_HORSE, 1.0f);
+
+	/* mounted, the autopilot rides */
+	g_assert_true(lf_transport_set_mode(transport, LF_TRANSPORT_MODE_HORSE, &error));
+	g_assert_no_error(error);
+	lf_session_set_player_look(f->session, 90.0f, 0.0f);
+	g_assert_true(lf_journey_follow_road(f->journey, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_journey_get_mode(f->journey), ==, LF_JOURNEY_MODE_RIDE);
+	lf_journey_cancel(f->journey, LF_JOURNEY_STOP_CANCELLED);
+	g_assert_true(lf_transport_set_mode(transport, LF_TRANSPORT_MODE_FOOT, &error));
+	g_assert_no_error(error);
+
+	/* a second horse follows on foot; an accelerated walk keeps it close */
+	second = lf_steed_new_horse("Dusk", LF_HORSE_COAT_BLACK);
+	follower = lf_steeds_add(steeds, second, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_journey_travel_to(f->journey, 98, 200, LF_JOURNEY_MODE_WALK, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_journey_is_accelerated(f->journey));
+	(void)run_journey(f, 300);
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_steeds_get_position(steeds, follower, where));
+	dx = where[0] - feet[0];
+	dz = where[2] - feet[2];
+	g_assert_cmpfloat(sqrtf(dx * dx + dz * dz), <, 15.0f);
+	lf_journey_cancel(f->journey, LF_JOURNEY_STOP_CANCELLED);
+}
+
 /* --- the Portal Stone --- */
 
 static guint use_requests;
@@ -927,6 +1005,7 @@ main(
 	g_test_add("/journey/stops", Fixture, NULL, fixture_setup, test_stops, fixture_teardown);
 	g_test_add("/journey/night", Fixture, NULL, fixture_setup, test_night, fixture_teardown);
 	g_test_add("/journey/autopilot", Fixture, NULL, fixture_setup, test_autopilot, fixture_teardown);
+	g_test_add("/journey/steeds", Fixture, NULL, fixture_setup, test_steeds, fixture_teardown);
 	g_test_add("/journey/portal-stone", Fixture, NULL, fixture_setup, test_portal, fixture_teardown);
 	g_test_add("/journey/carriages", Fixture, NULL, fixture_setup, test_carriages, fixture_teardown);
 	g_test_add("/journey/view", Fixture, NULL, fixture_setup, test_view, fixture_teardown);

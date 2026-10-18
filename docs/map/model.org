@@ -41,6 +41,8 @@ The player's own ships are never shown.  A selection the filter hides is dropped
 
 =lf_map_model_load_regions()= reads POLITIC.PAK into a 1000 x 500 grid (a region per map pixel, 255 for water), which the world and region painters ink and the region tab's extent is measured on.  The region tab shows the chosen region (=lf_map_model_set_region()=; a click on the world's land picks it) or the player's.
 
+The roads (M10 U10.5): =lf_map_model_set_roads()= / =_get_roads()= hold U10.2's =LfRoadNetwork= for the world and region painters.  =lf_map_model_refresh()= takes the session's (=lf_journey_get_roads()=) once the session has built it (=travel.roads= on); the map never builds the network itself, which takes seconds.
+
 * Markers
 
 =LfMapMarker= (reference-counted boxed): a kind (=LfMapMarkerKind=, nicks =player=, =quest=, =pin=, =note=, =entrance=, =custom=), a label, an optional world map point (fractional map pixels) and an optional engine position in a space (the =lf_world_get_space_key()= key, ="exterior"= for the overworld).  A refresh rebuilds the list from the sources, the player's marker first:

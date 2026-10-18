@@ -47,7 +47,9 @@ G_DEFINE_ENUM_TYPE(LfMapInk, lf_map_ink,
 	G_DEFINE_ENUM_VALUE(LF_MAP_INK_NOTE, "note"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_INK_ENTRANCE, "entrance"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_INK_PLACE, "place"),
-	G_DEFINE_ENUM_VALUE(LF_MAP_INK_SELECTION, "selection"))
+	G_DEFINE_ENUM_VALUE(LF_MAP_INK_SELECTION, "selection"),
+	G_DEFINE_ENUM_VALUE(LF_MAP_INK_ROAD, "road"),
+	G_DEFINE_ENUM_VALUE(LF_MAP_INK_TRACK, "track"))
 
 static const guint8 inks[][4] = {
 	{ 228, 209, 164, 255 },  /* paper */
@@ -64,7 +66,9 @@ static const guint8 inks[][4] = {
 	{ 232, 132,  40, 255 },  /* note */
 	{  54, 150,  70, 255 },  /* entrance */
 	{  92,  40,  28, 255 },  /* place */
-	{ 180,  30,  30, 255 }   /* selection */
+	{ 180,  30,  30, 255 },  /* selection */
+	{ 120,  62,  30, 230 },  /* road: a reddish brown */
+	{ 120,  86,  52, 190 }   /* track */
 };
 
 void
@@ -889,6 +893,108 @@ paint_places(
 	}
 }
 
+/*
+ * The roads (M10 U10.5): the visible map rectangle comes from the
+ * inverse transform of the sheet's corners; each pixel there draws the
+ * edges leaving it to the east, south-east, south and south-west (the
+ * masks are symmetric, so the other four are its neighbours' strokes).
+ */
+guint
+lf_map_ink_paint_roads(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	LfRoadNetwork        *roads
+){
+	static const struct {
+		guint8 bit;
+		gint   dx;
+		gint   dy;
+	} dirs[] = {
+		{ LF_ROAD_DIR_E, 1, 0 }, { LF_ROAD_DIR_SE, 1, 1 },
+		{ LF_ROAD_DIR_S, 0, 1 }, { LF_ROAD_DIR_SW, -1, 1 }
+	};
+	LfMapTransform inverse;
+	gdouble corners[4][2];
+	gdouble min_x;
+	gdouble min_y;
+	gdouble max_x;
+	gdouble max_y;
+	gdouble scale;
+	gdouble sw;
+	gdouble sh;
+	guint drawn;
+	gint x0;
+	gint y0;
+	gint x1;
+	gint y1;
+	gint x;
+	gint y;
+	guint k;
+	guint d;
+
+	g_return_val_if_fail(LF_IS_MAP_CANVAS(canvas), 0);
+	g_return_val_if_fail(transform != NULL, 0);
+	g_return_val_if_fail(LF_IS_ROAD_NETWORK(roads), 0);
+
+	if (!lf_map_transform_invert(transform, &inverse))
+		return 0;
+	sw = (gdouble)lf_map_canvas_get_width(canvas);
+	sh = (gdouble)lf_map_canvas_get_height(canvas);
+	lf_map_transform_apply(&inverse, 0.0, 0.0, &corners[0][0], &corners[0][1]);
+	lf_map_transform_apply(&inverse, sw, 0.0, &corners[1][0], &corners[1][1]);
+	lf_map_transform_apply(&inverse, 0.0, sh, &corners[2][0], &corners[2][1]);
+	lf_map_transform_apply(&inverse, sw, sh, &corners[3][0], &corners[3][1]);
+	min_x = max_x = corners[0][0];
+	min_y = max_y = corners[0][1];
+	for (k = 1; k < 4; k++) {
+		min_x = MIN(min_x, corners[k][0]);
+		max_x = MAX(max_x, corners[k][0]);
+		min_y = MIN(min_y, corners[k][1]);
+		max_y = MAX(max_y, corners[k][1]);
+	}
+	/* one pixel of margin so strokes entering the view are drawn */
+	x0 = MAX(0, (gint)floor(min_x) - 1);
+	y0 = MAX(0, (gint)floor(min_y) - 1);
+	x1 = MIN(999, (gint)ceil(max_x) + 1);
+	y1 = MIN(499, (gint)ceil(max_y) + 1);
+	scale = lf_map_transform_get_scale(transform);
+	drawn = 0;
+
+	for (y = y0; y <= y1; y++) {
+		for (x = x0; x <= x1; x++) {
+			guint8 road;
+			guint8 track;
+			gdouble ax;
+			gdouble ay;
+
+			road = lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_ROAD);
+			track = lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_TRACK);
+			if (road == 0 && track == 0)
+				continue;
+			lf_map_transform_apply(transform, (gdouble)x + 0.5, (gdouble)y + 0.5, &ax, &ay);
+			for (d = 0; d < G_N_ELEMENTS(dirs); d++) {
+				gboolean is_road;
+				gdouble bx;
+				gdouble by;
+
+				is_road = (road & dirs[d].bit) != 0;
+				if (!is_road && (track & dirs[d].bit) == 0)
+					continue;
+				lf_map_transform_apply(transform, (gdouble)(x + dirs[d].dx) + 0.5,
+				                       (gdouble)(y + dirs[d].dy) + 0.5, &bx, &by);
+				if (is_road)
+					lf_map_canvas_draw_line(canvas, ax, ay, bx, by, CLAMP(scale * 0.45, 1.0, 3.0),
+					                        0.0, inks[LF_MAP_INK_ROAD]);
+				else
+					lf_map_canvas_draw_line(canvas, ax, ay, bx, by, CLAMP(scale * 0.3, 1.0, 2.0),
+					                        CLAMP(scale * 0.6, 2.0, 6.0), inks[LF_MAP_INK_TRACK]);
+				drawn++;
+			}
+		}
+	}
+	return drawn;
+}
+
 guint
 lf_map_ink_paint_sheet(
 	LfMapModel  *model,
@@ -927,6 +1033,9 @@ lf_map_ink_paint_sheet(
 		if (regions != NULL)
 			lf_map_ink_paint_world(canvas, &transform, regions, rw, rh, (gsize)rw * rh,
 			                       tab == LF_MAP_TAB_REGION ? lf_map_model_get_region(model) : -1);
+		/* M10 (U10.5): U10.2's roads and tracks, under the places */
+		if (lf_map_model_get_roads(model) != NULL)
+			lf_map_ink_paint_roads(canvas, &transform, lf_map_model_get_roads(model));
 		paint_places(model, tab, canvas, &transform);
 		break;
 	}

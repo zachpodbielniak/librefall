@@ -112,6 +112,7 @@ struct _LfMapModel {
 	gpointer            regions_source;
 	gint                region;        /* the chosen region, -1 the player's */
 	gint                selected;
+	LfRoadNetwork      *roads;         /* M10 U10.2's network, inked on the world tabs */
 
 	/* the player */
 	gboolean            has_player;
@@ -353,6 +354,7 @@ lf_map_model_dispose(GObject *object)
 
 	self = LF_MAP_MODEL(object);
 	g_clear_object(&self->town);
+	g_clear_object(&self->roads);
 	g_clear_object(&self->geometry);
 	g_clear_object(&self->automap);
 	g_clear_object(&self->plan);
@@ -876,6 +878,27 @@ lf_map_model_get_regions(
 	*out_width = self->regions != NULL ? self->regions_w : 0;
 	*out_height = self->regions != NULL ? self->regions_h : 0;
 	return self->regions;
+}
+
+/* the model keeps its own reference; the same network again is no change */
+void
+lf_map_model_set_roads(
+	LfMapModel    *self,
+	LfRoadNetwork *roads
+){
+	g_return_if_fail(LF_IS_MAP_MODEL(self));
+	g_return_if_fail(roads == NULL || LF_IS_ROAD_NETWORK(roads));
+
+	if (g_set_object(&self->roads, roads))
+		changed(self);
+}
+
+LfRoadNetwork *
+lf_map_model_get_roads(LfMapModel *self)
+{
+	g_return_val_if_fail(LF_IS_MAP_MODEL(self), NULL);
+
+	return self->roads;
 }
 
 gint
@@ -1992,6 +2015,16 @@ lf_map_model_refresh(
 	if (lf_world_get_maps(world) != NULL) {
 		lf_map_model_load_places(self, lf_world_get_maps(world), lf_travel_get_for_session(session));
 		lf_map_model_load_regions(self, lf_world_get_maps(world));
+	}
+
+	/* M10 (U10.5): the roads of U10.2, once the session has built them
+	 * (travel.roads); the map never builds them itself (seconds of work) */
+	{
+		LfJourney *journey;
+
+		journey = lf_journey_get_for_session(session);
+		if (journey != NULL && lf_journey_get_roads(journey) != NULL)
+			lf_map_model_set_roads(self, lf_journey_get_roads(journey));
 	}
 
 	/* the town and the dungeon */

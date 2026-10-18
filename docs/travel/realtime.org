@@ -19,7 +19,7 @@ The session attaches one =LfJourney= (object data, =lf_journey_get_for_session()
 - =lf_journey_follow_road()=: the road autopilot (Travel Options' follow key).  From the road or track on or beside the player's pixel, the way that best matches the player's heading (within 45 degrees) is walked to the next junction (more than two ways) or the road's end; the player motor drives itself (=LfMotorInput=, run), at normal speed, hopping when it makes no progress.
 - =lf_journey_start()=: any route (saved journeys, carriages, tests).
 
-Every start is refused indoors, dead, or with a hostile foe within =LF_TRAVEL_ENEMY_RANGE= (=LF_ERROR_NOT_ALLOWED=).  The modes (=LfJourneyMode=): =walk= at the motor's walking speed, =ride= at =(Speed + 375) / 39.5= metres a second (Daggerfall Unity's riding base), =carriage= at a Speed 50 horse's.
+Every start is refused indoors, dead, or with a hostile foe within =LF_TRAVEL_ENEMY_RANGE= (=LF_ERROR_NOT_ALLOWED=).  The modes (=LfJourneyMode=): =walk= at the motor's walking speed, =ride= at the ridden (or else owned) horse or cart's pace, =lf_transport_get_ride_speed()= with the steeds' care and wagon scales (M10 U10.5; [[file:../steeds/steeds.org][steeds/steeds.org]]), and without either at =(Speed + 375) / 39.5= metres a second (Daggerfall Unity's riding base); the road autopilot rides when the player is mounted; =carriage= at a Speed 50 horse's.
 
 =travel.realtime= sends the travel map's trips over land through a journey (riding when the player has a horse); a ship still sails at once.
 

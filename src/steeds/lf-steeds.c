@@ -1797,10 +1797,19 @@ follow_player(
 	guint wagons;
 	guint i;
 	gboolean horse_leads;
+	gboolean hurried;
+	LfJourney *journey;
 
 	if (!lf_steeds_player_outside(self, feet))
 		return;
 	overworld = lf_world_get_overworld(world_of(self));
+	/* M10 (U10.5): an accelerated real-time journey (U10.2) carries the
+	 * player faster than a steed can walk: the following steeds keep
+	 * their place behind the player every tick instead of trotting
+	 * after it and snapping from far behind */
+	journey = lf_journey_get_for_session(self->session);
+	hurried = journey != NULL && lf_journey_get_state(journey) == LF_JOURNEY_STATE_TRAVELLING &&
+	          lf_journey_is_accelerated(journey);
 	yaw = 0.0f;
 	lf_session_get_player_look(self->session, &yaw, NULL);
 	distance = (gfloat)config_double(self, "steeds-follow-distance", 3.5);
@@ -1842,8 +1851,21 @@ follow_player(
 			gap = distance + (gfloat)horses * FOLLOW_SPACING;
 			horses++;
 		}
-		lf_steed_follow_step(where, &heading, leader, yaw, gap, delta,
-		                     overworld != NULL ? world_ground : NULL, overworld);
+		if (hurried) {
+			gfloat rad;
+			gfloat height;
+
+			rad = yaw * (gfloat)(G_PI / 180.0);
+			where[0] = leader[0] - sinf(rad) * gap;
+			where[2] = leader[2] - cosf(rad) * gap;
+			where[1] = leader[1];
+			if (overworld != NULL && world_ground(where[0], where[2], &height, overworld))
+				where[1] = height;
+			heading = yaw;
+		} else {
+			lf_steed_follow_step(where, &heading, leader, yaw, gap, delta,
+			                     overworld != NULL ? world_ground : NULL, overworld);
+		}
 		steed->heading = heading;
 		lf_steeds_store(self, steed, where);
 	}

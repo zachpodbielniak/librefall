@@ -54,7 +54,7 @@ Daggerfall to Wayrest: 949 map pixels (round the Iliac Bay), 92% on roads.
 
 * For the map windows
 
-=lf_road_network_get_mask()=, =lf_road_network_get_kind()= and =lf_road_network_is_water()= answer per pixel; =lf_road_network_save_masks()= hands both masks as one 1,000,000-byte block (roads, then tracks).  The session's network is =lf_journey_get_roads()= (or =lf_journey_ensure_roads()= to build it on first use).
+=lf_road_network_get_mask()=, =lf_road_network_get_kind()= and =lf_road_network_is_water()= answer per pixel; =lf_road_network_save_masks()= hands both masks as one 1,000,000-byte block (roads, then tracks).  The session's network is =lf_journey_get_roads()= (or =lf_journey_ensure_roads()= to build it on first use).  The map window's world and region tabs draw it (M10 U10.5: =lf_map_model_refresh()= hands it to =lf_map_model_set_roads()=, =lf_map_ink_paint_roads()= inks it; [[file:../map/ink.org][map/ink.org]]).
 
 * lf-dump
 
