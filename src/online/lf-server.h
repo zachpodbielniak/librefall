@@ -31,6 +31,7 @@
 #include "online/lf-server-config.h"
 #include "online/lf-server-store.h"
 #include "online/lf-server-accounts.h"
+#include "online/lf-server-groups.h"
 
 G_BEGIN_DECLS
 
@@ -353,6 +354,63 @@ lf_server_get_dropped_messages(LfServer *self);
  */
 guint64
 lf_server_get_clamped_inputs(LfServer *self);
+
+/* --- U16.3: what the groups need of the server --- */
+
+/**
+ * lf_server_get_groups:
+ * @self: an #LfServer
+ *
+ * Returns: (transfer none): the server's parties and raid groups
+ */
+LfServerGroups *
+lf_server_get_groups(LfServer *self);
+
+/**
+ * lf_server_send:
+ * @self: an #LfServer
+ * @account: a playing account
+ * @opcode: a server opcode
+ * @payload: (transfer floating): its payload
+ *
+ * Sends one message to a playing account (validated like every message
+ * the server sends).
+ *
+ * Returns: %FALSE when @account is not playing or the message was refused
+ */
+gboolean
+lf_server_send(
+	LfServer       *self,
+	const gchar    *account,
+	LfOnlineOpcode  opcode,
+	GVariant       *payload
+);
+
+/**
+ * lf_server_find_player:
+ * @self: an #LfServer
+ * @name: an account, or a display name (case does not matter)
+ *
+ * Returns: (nullable): the account of the playing player @name names
+ */
+const gchar *
+lf_server_find_player(
+	LfServer    *self,
+	const gchar *name
+);
+
+/**
+ * lf_server_get_player_display_name:
+ * @self: an #LfServer
+ * @account: an account
+ *
+ * Returns: (nullable): the display name of a playing account
+ */
+const gchar *
+lf_server_get_player_display_name(
+	LfServer    *self,
+	const gchar *account
+);
 
 /**
  * LfServer::player-joined:

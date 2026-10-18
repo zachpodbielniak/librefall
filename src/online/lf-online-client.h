@@ -460,6 +460,17 @@ lf_online_client_send(
  * Emitted for every notice of the server (the message of the day too).
  */
 
+/**
+ * LfOnlineClient::message:
+ * @client: the #LfOnlineClient
+ * @opcode: the #LfOnlineOpcode (as an unsigned integer)
+ * @payload: the validated payload
+ *
+ * Emitted, while online, for every server message the client itself does
+ * not handle (the group messages of U16.3, %LF_ONLINE_OPCODE_PARTY_STATE
+ * .. %LF_ONLINE_OPCODE_CREDIT); #LfOnlineParty listens to it.
+ */
+
 G_END_DECLS
 
 #endif /* LF_ONLINE_CLIENT_H */

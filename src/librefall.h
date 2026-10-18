@@ -543,6 +543,11 @@
 #include "online/lf-online-client.h"
 #include "ui/windows/online/lf-ui-online-window.h"
 
+/* M16 (U16.3): parties and raid groups */
+#include "online/lf-online-party.h"
+#include "online/lf-server-groups.h"
+#include "online/lf-party-frames.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

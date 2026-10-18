@@ -45,12 +45,16 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_ACCOUNT: an account's record: section "profile"
  *   (display name, space, position, role, created, last seen) and
  *   "settings" (nick "account")
+ * @LF_SERVER_RECORD_GROUPS: the parties and raid groups (U16.3): section
+ *   "groups" (next group id, the groups with their members) (nick
+ *   "groups")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
 typedef enum {
 	LF_SERVER_RECORD_REALM,
-	LF_SERVER_RECORD_ACCOUNT
+	LF_SERVER_RECORD_ACCOUNT,
+	LF_SERVER_RECORD_GROUPS
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -181,6 +185,39 @@ lf_server_store_save_account(
  */
 guint
 lf_server_store_get_conversions(LfServerStore *self);
+
+/**
+ * lf_server_store_load_groups:
+ * @self: an #LfServerStore
+ * @error: return location for a #GError
+ *
+ * Reads (and if needed converts) the groups record (U16.3).
+ *
+ * Returns: (transfer full) (nullable): the "groups" section (a{sv}:
+ *   next-id t, groups aa{sv}: id t, kind s, leader s, rule s, master s,
+ *   threshold s, cursor u, members a(ssu) of account, display name and
+ *   subgroup), or %NULL with %LF_ERROR_NOT_FOUND when there is none yet
+ */
+GVariant *
+lf_server_store_load_groups(
+	LfServerStore  *self,
+	GError        **error
+);
+
+/**
+ * lf_server_store_save_groups:
+ * @self: an #LfServerStore
+ * @groups: (transfer floating): the "groups" section (a{sv})
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_groups(
+	LfServerStore  *self,
+	GVariant       *groups,
+	GError        **error
+);
 
 /**
  * lf_server_store_convert:

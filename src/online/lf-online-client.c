@@ -98,6 +98,7 @@ G_DEFINE_FINAL_TYPE(LfOnlineClient, lf_online_client, G_TYPE_OBJECT)
 enum {
 	SIGNAL_STATE_CHANGED,
 	SIGNAL_NOTICE,
+	SIGNAL_MESSAGE,
 	N_SIGNALS
 };
 
@@ -421,7 +422,12 @@ on_message(
 	case LF_ONLINE_OPCODE_ACK:
 	case LF_ONLINE_OPCODE_PING:
 	case LF_ONLINE_OPCODE_BYE:
+		break;
 	default:
+		/* the later units' messages (U16.3 groups): validated, then
+		 * handed to whoever listens, only while online */
+		if (self->state == LF_ONLINE_STATE_ONLINE)
+			g_signal_emit(self, signals[SIGNAL_MESSAGE], 0, opcode, payload);
 		break;
 	}
 }
@@ -1062,6 +1068,9 @@ lf_online_client_class_init(LfOnlineClientClass *klass)
 	/* LfOnlineClient::notice (gint LfOnlineNoticeKind, text) */
 	signals[SIGNAL_NOTICE] = g_signal_new("notice", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_STRING);
+	/* LfOnlineClient::message (guint opcode, GVariant payload): U16.3 */
+	signals[SIGNAL_MESSAGE] = g_signal_new("message", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_VARIANT);
 }
 
 static void

@@ -44,6 +44,8 @@ enum {
 	PROP_AUTH_BURST,
 	PROP_AUTH_RATE,
 	PROP_FLOOD_STRIKES,
+	PROP_GROUP_OFFLINE_TIMEOUT,
+	PROP_GROUP_RANGE,
 	N_PROPS
 };
 
@@ -313,6 +315,25 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Messages dropped by the rate limit before a flooding player is removed",
 		1, 100000, 50, RW_FLAGS);
 
+	/**
+	 * LfServerConfig:group-offline-timeout:
+	 *
+	 * Seconds a group keeps an offline member (U16.3); 0 keeps them
+	 * until they leave.
+	 */
+	properties[PROP_GROUP_OFFLINE_TIMEOUT] = g_param_spec_uint("group-offline-timeout", NULL,
+		"Seconds a party or raid group keeps a member who went offline (0: until they leave)",
+		0, 30 * 24 * 3600, 1800, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:group-range:
+	 *
+	 * How near a group member must be (in the same room) to share kill
+	 * credit and loot (U16.3).
+	 */
+	properties[PROP_GROUP_RANGE] = g_param_spec_double("group-range", NULL,
+		"How near, in the same room, a group member shares kill credit and loot (world units)",
+		1.0, 100000.0, 100.0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
@@ -723,3 +744,5 @@ UINT_GETTER(lf_server_config_get_page_budget, PROP_PAGE_BUDGET)
 UINT_GETTER(lf_server_config_get_auth_burst, PROP_AUTH_BURST)
 DOUBLE_GETTER(lf_server_config_get_auth_rate, PROP_AUTH_RATE)
 UINT_GETTER(lf_server_config_get_flood_strikes, PROP_FLOOD_STRIKES)
+UINT_GETTER(lf_server_config_get_group_offline_timeout, PROP_GROUP_OFFLINE_TIMEOUT)
+DOUBLE_GETTER(lf_server_config_get_group_range, PROP_GROUP_RANGE)

@@ -240,6 +240,18 @@ LfUiManager *
 lf_game_get_ui(LfGame *self);
 
 /**
+ * lf_game_is_pointer_captured:
+ * @self: (nullable): an #LfGame
+ *
+ * Whether the mouse is locked for looking (first person play); a free
+ * pointer may click on the HUD (M16 U16.3: the party frames).
+ *
+ * Returns: %TRUE while captured; %FALSE for %NULL
+ */
+gboolean
+lf_game_is_pointer_captured(LfGame *self);
+
+/**
  * lf_game_set_travel_view:
  * @self: an #LfGame
  * @open: %TRUE lifts the camera into the travel view

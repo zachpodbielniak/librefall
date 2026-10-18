@@ -27,6 +27,7 @@
 
 #include "librefall.h"
 #include "online/lf-feature-online-private.h"
+#include "online/lf-party-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -40,6 +41,7 @@ struct _LfFeatureOnline {
 	LfGame         *game;        /* borrowed: the game outlives its features */
 	LfHookBus      *hooks;       /* owned */
 	LfOnlineClient *client;      /* owned */
+	LfPartyGame    *party;       /* owned: U16.3 parties and raid groups */
 	guint           update_id;
 	guint           draw_id;
 	gulong          state_id;
@@ -184,6 +186,7 @@ online_update(
 			lf_ui_online_window_open(ui);
 	}
 	follow_player(self);
+	lf_party_game_update(self->party, session);
 	return FALSE;
 }
 
@@ -236,6 +239,9 @@ online_draw(
 			g_free(cut);
 		}
 	}
+
+	/* U16.3: the party frames */
+	lf_party_game_draw(self->party, event);
 
 	width = lf_hook_event_get_int(event, "width", 1280);
 	text_width = grl_measure_text(line, 16);
@@ -314,6 +320,7 @@ online_activate(
 	}
 	self->state_id = g_signal_connect(self->client, "state-changed", G_CALLBACK(on_state), self);
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
+	self->party = lf_party_game_new(game, self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -357,6 +364,7 @@ online_deactivate(
 	session = lf_game_get_session(game);
 	if (session != NULL)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
+	g_clear_pointer(&self->party, lf_party_game_free);
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
@@ -373,6 +381,7 @@ lf_feature_online_finalize(GObject *object)
 	LfFeatureOnline *self;
 
 	self = LF_FEATURE_ONLINE(object);
+	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

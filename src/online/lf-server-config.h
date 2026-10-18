@@ -336,6 +336,24 @@ lf_server_config_get_auth_rate(LfServerConfig *self);
 guint
 lf_server_config_get_flood_strikes(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_group_offline_timeout:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds a group keeps an offline member (0: until they leave)
+ */
+guint
+lf_server_config_get_group_offline_timeout(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_group_range:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how near group members share kill credit and loot
+ */
+gdouble
+lf_server_config_get_group_range(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */
