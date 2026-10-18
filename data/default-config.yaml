@@ -1019,6 +1019,22 @@ online:
   # Seconds a chat line stays on the HUD [1 .. 3600]
   chat-fade: 30
 
+multibox:
+  # Join a broadcast group of your own clients on this machine (features: online): the leader's presses of multibox.actions are replayed in the others; a private Unix socket, never the network
+  broadcast: false
+  # The broadcast group's name (letters, digits, '-' and '_'); clients of one group share one leader
+  group: "main"
+  # This client leads its broadcast group (sends its presses); the others replay them
+  leader: false
+  # Input actions the leader broadcasts and members replay, comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are)
+  actions: "action-bar-1-*,jump,ready-weapon,recast-spell"
+  # Metres /follow stays behind the member it follows [1 .. 20]
+  follow-distance: 3
+  # The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) [-1 .. 16384]
+  window-x: -1
+  # The game window's top edge on the desktop when it opens (-1: where the system puts it) [-1 .. 16384]
+  window-y: -1
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

@@ -162,7 +162,10 @@ test_program_errors(void)
 		{ "/say ok\n/cast [battle] Fireball", "line 2: unknown condition 'battle'" },
 		{ "/cast [mod:meta] Heal", "line 1: unknown modifier 'meta'" },
 		{ "/cast [combat:yes] Heal", "line 1: 'combat' takes no value" },
-		{ "/cast [@focus] Heal", "line 1: unknown unit 'focus'" },
+		{ "/cast [@] Heal", "line 1: bad unit ''" },
+		{ "/cast [@a/b] Heal", "line 1: bad unit 'a/b'" },
+		{ "/follow [group:guild] Bob", "line 1: unknown group 'guild'" },
+		{ "/follow [follow:yes] Bob", "line 1: 'follow' takes no value" },
 		{ "hello world", "line 1: expected a /command or a #directive" },
 		{ "/say a\n/ x", "line 2: a '/' without a command" }
 	};

@@ -24,6 +24,8 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 
 /* exit codes */
 #define LF_EXIT_OK          (0)
@@ -89,6 +91,8 @@ static gboolean   opt_list_classic_saves = FALSE;
 static gboolean   opt_verbose = FALSE;
 static gboolean   opt_version = FALSE;
 static gboolean   opt_license = FALSE;
+/* M16 (U16.4): start N clients of one's own side by side */
+static gint       opt_multibox = 0;
 
 static GOptionEntry entries[] = {
 	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
@@ -196,6 +200,10 @@ static GOptionEntry entries[] = {
 	  "Print version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
 	  "Print license information and exit", NULL },
+	{ "multibox", 0, 0, G_OPTION_ARG_INT, &opt_multibox,
+	  "Start N (2 .. 8) clients of your own side by side: profiles BASE-1 .. BASE-N (BASE: "
+	  "--profile, else box), one local broadcast group led by the first; the other options "
+	  "go to every client", "N" },
 	{ NULL }
 };
 
@@ -1777,6 +1785,79 @@ run_new_game(
 }
 
 /*
+ * run_multibox:
+ * M16 (U16.4): `--multibox N`.  The profiles BASE-1 .. BASE-N are made
+ * when missing, then N clients start with lf_multibox_plan_launch()'s
+ * command lines (the original options other than --multibox and
+ * --profile go to every client, after the launcher's own, so a later
+ * --set wins) and this process waits for all of them.  Returns the exit
+ * status: 0 when every client ended well.
+ */
+static gint
+run_multibox(
+	gchar **original,
+	gint    count
+){
+	g_autoptr(GPtrArray) extra = NULL;
+	g_autoptr(GPtrArray) plan = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GArray) pids = NULL;
+	const gchar *program;
+	gint status;
+	guint i;
+
+	/* --- the options every client gets --- */
+	extra = g_ptr_array_new();
+	for (i = 1; original[i] != NULL; i++) {
+		if (strcmp(original[i], "--multibox") == 0 || strcmp(original[i], "--profile") == 0) {
+			if (original[i + 1] != NULL)
+				i++;
+			continue;
+		}
+		if (g_str_has_prefix(original[i], "--multibox=") || g_str_has_prefix(original[i], "--profile="))
+			continue;
+		g_ptr_array_add(extra, original[i]);
+	}
+	g_ptr_array_add(extra, NULL);
+
+	program = g_file_test("/proc/self/exe", G_FILE_TEST_EXISTS) ? "/proc/self/exe" : original[0];
+	plan = lf_multibox_plan_launch((guint)MAX(count, 0), opt_profile, program, 960, 540,
+	                               (const gchar * const *)extra->pdata, &error);
+	if (plan == NULL) {
+		g_printerr("librefall: %s\n", error->message);
+		return LF_EXIT_USAGE;
+	}
+	if (!lf_multibox_prepare_profiles((guint)count, opt_profile, &error)) {
+		g_printerr("librefall: --multibox: %s\n", error->message);
+		return LF_EXIT_CONFIG;
+	}
+
+	/* --- start them, then wait for every one --- */
+	pids = g_array_new(FALSE, FALSE, sizeof(GPid));
+	for (i = 0; i < plan->len; i++) {
+		GPid pid;
+
+		if (!g_spawn_async(NULL, (gchar **)g_ptr_array_index(plan, i), NULL, G_SPAWN_DO_NOT_REAP_CHILD,
+		                   NULL, NULL, &pid, &error)) {
+			g_printerr("librefall: --multibox: client %u: %s\n", i + 1, error->message);
+			g_clear_error(&error);
+			continue;
+		}
+		g_array_append_val(pids, pid);
+	}
+	status = pids->len == plan->len ? LF_EXIT_OK : LF_EXIT_GAME;
+	for (i = 0; i < pids->len; i++) {
+		gint child;
+
+		if (waitpid(g_array_index(pids, GPid, i), &child, 0) < 0 ||
+		    !WIFEXITED(child) || WEXITSTATUS(child) != 0)
+			status = LF_EXIT_GAME;
+		g_spawn_close_pid(g_array_index(pids, GPid, i));
+	}
+	return status;
+}
+
+/*
  * restart_into_profile:
  * M8 (U8.6): the profiles page's "Use" asked for another profile.  The
  * process starts itself again with the original command line, any
@@ -1885,6 +1966,10 @@ main(
 
 	if (!check_building() || !check_overworld() || !check_new_game())
 		return LF_EXIT_USAGE;
+
+	/* --- M16 (U16.4): --multibox starts the clients and waits --- */
+	if (opt_multibox != 0)
+		return run_multibox(original_argv, opt_multibox);
 
 	/* --- M8 (U8.6): the profile picks every path read from here on --- */
 	if (opt_profile != NULL) {

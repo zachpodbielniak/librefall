@@ -49,8 +49,15 @@ A body is read line by line (=lf_macro_program_parse()=):
 | =exists=, =dead=, =harm=, =help= | the group's unit exists, is dead, is hostile, is friendly |
 | =indoors=, =outdoors=, =dungeon= | inside a building or a dungeon; outside; in a dungeon |
 | =swimming=, =stealth=, =mounted=, =casting= | in water; sneaking; on a horse or a cart; a cast is in progress |
+| =party= | in an online party or raid group (M16, [[file:../online/multiboxing.org][online/multiboxing.org]]) |
+| =group=, =group:party=, =group:raid= | in a group; in a party (not a raid); in a raid group |
+| =raid=, =leader= | in a raid group; leading the group |
+| =follow= (=following=) | =/follow= is walking after a member (=nofollow= in the followers' macros) |
+| =member= | the group's unit is a member of the player's group (the default unit: the party target; =@player=: the player is in a group) |
 
-The unit of a group is =@target= (the default for =exists=, =dead=, =harm=, =help=), =@player= / =@self= or =target=player=.  The target is the one =/target= chose (Daggerfall's spells aim where the player looks, so a unit only decides conditions).
+The unit of a group is =@target= (the default for =exists=, =dead=, =harm=, =help=, =member=), =@player= / =@self= or =target=player=.  The target is the one =/target= chose (Daggerfall's spells aim where the player looks, so a unit only decides conditions).
+
+M16 (U16.4) adds named units: =@Brienne= or =target=Brienne= names a member of the player's online group by display name or account (case does not matter), =@party2= the second member other than the player.  For a named unit =exists= is "the member is online", =dead= "its health is 0", =help= holds for every member and =harm= for none; a name that is not a member does not exist.  A group with a named unit and no conditions always holds, as in World of Warcraft.  When the alternative chosen has a named unit and no argument, the name is the argument: =/invite [@Carl,nomember]= invites Carl when he is not in the group yet, =/follow [@Aldric,nofollow]= follows Aldric.  A unit name is up to 32 characters without =[];,=@/\= or quotes; a bad one is a parse error.  When a member is the party target and no entity is targeted, the default unit is that member (=exists=, =dead=, =help= and =member= see it).
 
 ** Commands
 
@@ -62,7 +69,8 @@ The unit of a group is =@target= (the default for =exists=, =dead=, =harm=, =hel
 | =/stop= | stops every running macro and its scripts |
 | =/stopmacro= | ends this macro |
 | =/say Text= (=/s=, =/echo=) | shows a line on the message line |
-| =/target [Name]=, =/targetenemy=, =/cleartarget= | the nearest foe (of that name), the nearest hostile one, none |
+| =/target [Name]=, =/targetenemy=, =/cleartarget= | a member of the online group (the party target, M16) or else the nearest foe (of that name), the nearest hostile one, none (also the party target) |
+| =/follow [Name]=, =/stopfollow=, =/assist [Name]=, =/multibox= | online (M16): walk after a member, stop, target what a member targets, the local broadcast group ([[file:../online/multiboxing.org][online/multiboxing.org]]) |
 | =/wait Seconds= | pauses the macro (our extension; 0 .. 3600) |
 | =/macro Name= | runs another macro and waits for it (=LF_MACRO_RUNNER_MAX_DEPTH= deep) |
 | =/page next=, =previous=, =N= (=/changeactionbar=) | turns the first action bar's page |

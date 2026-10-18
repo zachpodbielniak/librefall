@@ -79,6 +79,19 @@ Someone,Someone
 /%s - online chat (docs/manual/chat.org),/%s - online chat (docs/manual/chat.org)
 "%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
 "%s: %s, %u near","%s: %s, %u near"
+Following %s.,Following %s.
+You lost the one you followed.,You lost the one you followed.
+The one you followed left your group.,The one you followed left your group.
+You stop following.,You stop following.
+Invited %u of your clients.,Invited %u of your clients.
+"Broadcast group %s: leader, %u clients, keys %s.","Broadcast group %s: leader, %u clients, keys %s."
+on,on
+off,off
+"Broadcast group %s: member, %s.","Broadcast group %s: member, %s."
+connected,connected
+waiting for the leader,waiting for the leader
+Key broadcast on.,Key broadcast on.
+Key broadcast off.,Key broadcast off.
 "[Admin] ","[Admin] "
 "[Mod] ","[Mod] "
 %s says: %s,%s says: %s

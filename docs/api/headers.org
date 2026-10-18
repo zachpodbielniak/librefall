@@ -852,3 +852,5 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-online-party.h= | [[file:../online/parties.org][online/parties.org]] |
 | =online/lf-server-groups.h= | [[file:../online/parties.org][online/parties.org]] |
 | =online/lf-party-frames.h= | [[file:../online/parties.org][online/parties.org]] |
+| =online/lf-multibox-link.h= | [[file:../online/multiboxing.org][online/multiboxing.org]] |
+| =online/lf-multibox.h= | [[file:../online/multiboxing.org][online/multiboxing.org]] |

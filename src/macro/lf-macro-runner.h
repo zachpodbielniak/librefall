@@ -305,7 +305,8 @@ lf_macro_runner_get_modifiers(LfMacroRunner *self);
  *
  * Combat (a living hostile foe within 25 m), the modifiers, indoors,
  * dungeon, swimming, sneaking, riding, casting, the player's death and
- * the target's.
+ * the target's; the group's fields from the provider of
+ * lf_macro_runner_set_units() (M16).
  */
 void
 lf_macro_runner_get_state(
@@ -332,6 +333,67 @@ lf_macro_runner_set_target(
 	LfMacroRunner *self,
 	LfEntity      *target
 );
+
+/**
+ * LfMacroStateFunc:
+ * @state: (inout): the conditions' view, filled by the runner so far
+ * @user_data: (closure): the data given with the function
+ *
+ * Adds what the runner cannot see itself to the conditions' view (M16:
+ * the player's group, following, a member as the target).
+ */
+typedef void (*LfMacroStateFunc)(LfMacroState *state,
+                                 gpointer      user_data);
+
+/**
+ * lf_macro_runner_set_units: (skip)
+ * @self: an #LfMacroRunner
+ * @state_func: (nullable): fills the group's fields of #LfMacroState
+ * @unit_func: (nullable): resolves named units ("@Brienne"); with
+ *   `select` it also makes the unit the target (`/target Brienne`)
+ * @user_data: data for both functions
+ * @destroy: (nullable): frees @user_data when replaced or when the
+ *   runner goes
+ *
+ * M16 (U16.4): the provider of the group's conditions (the online
+ * feature's #LfMultibox).  One at a time; %NULL functions remove it.
+ */
+void
+lf_macro_runner_set_units(
+	LfMacroRunner    *self,
+	LfMacroStateFunc  state_func,
+	LfMacroUnitFunc   unit_func,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+);
+
+/**
+ * lf_macro_runner_resolve_unit:
+ * @self: an #LfMacroRunner
+ * @unit: (nullable): a unit name ("Brienne", "party2")
+ * @select: also make it the target
+ * @out_state: (out caller-allocates) (optional): what it is
+ *
+ * Asks the provider of lf_macro_runner_set_units() about a named unit.
+ *
+ * Returns: %TRUE when the provider knows @unit
+ */
+gboolean
+lf_macro_runner_resolve_unit(
+	LfMacroRunner    *self,
+	const gchar      *unit,
+	gboolean          select,
+	LfMacroUnitState *out_state
+);
+
+/**
+ * LfMacroRunner::target-changed:
+ * @runner: the #LfMacroRunner
+ * @target: (nullable): the new macro target
+ *
+ * lf_macro_runner_set_target() was called (`/target`, `/cleartarget`,
+ * `/assist`, a script).  Emitted even when the target stays the same.
+ */
 
 /* --- slash commands --- */
 

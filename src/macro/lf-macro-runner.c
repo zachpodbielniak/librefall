@@ -92,9 +92,21 @@ struct _LfMacroRunner {
 	gulong              config_id;
 	GHashTable         *failed;     /* task id -> error message, until a run reads it */
 	gboolean            macros_loaded;  /* this load's save had "macros" */
+	/* M16 (U16.4): the group's conditions and named units */
+	LfMacroStateFunc    state_func;
+	LfMacroUnitFunc     unit_func;
+	gpointer            units_data;
+	GDestroyNotify      units_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfMacroRunner, lf_macro_runner, G_TYPE_OBJECT)
+
+enum {
+	SIGNAL_TARGET_CHANGED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
 
 typedef LineResult (*BuiltinFunc)(LfMacroRunner  *self,
                                   MacroRun       *run,
@@ -331,6 +343,60 @@ lf_macro_runner_set_target(
 	g_return_if_fail(LF_IS_MACRO_RUNNER(self));
 	g_return_if_fail(target == NULL || LF_IS_ENTITY(target));
 	g_weak_ref_set(&self->target, target);
+	g_signal_emit(self, signals[SIGNAL_TARGET_CHANGED], 0, target);
+}
+
+void
+lf_macro_runner_set_units(
+	LfMacroRunner    *self,
+	LfMacroStateFunc  state_func,
+	LfMacroUnitFunc   unit_func,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+){
+	g_return_if_fail(LF_IS_MACRO_RUNNER(self));
+
+	/* the previous provider's data goes first */
+	if (self->units_destroy != NULL && self->units_data != NULL)
+		self->units_destroy(self->units_data);
+	self->state_func = state_func;
+	self->unit_func = unit_func;
+	self->units_data = user_data;
+	self->units_destroy = destroy;
+}
+
+gboolean
+lf_macro_runner_resolve_unit(
+	LfMacroRunner    *self,
+	const gchar      *unit,
+	gboolean          select,
+	LfMacroUnitState *out_state
+){
+	LfMacroUnitState ignored;
+
+	g_return_val_if_fail(LF_IS_MACRO_RUNNER(self), FALSE);
+	if (out_state == NULL)
+		out_state = &ignored;
+	memset(out_state, 0, sizeof(*out_state));
+	if (unit == NULL || *unit == '\0' || self->unit_func == NULL)
+		return FALSE;
+	if (!self->unit_func(unit, select, out_state, self->units_data)) {
+		memset(out_state, 0, sizeof(*out_state));
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* the program's resolver: the provider's, without selecting */
+static gboolean
+resolve_for_program(
+	const gchar      *unit,
+	gboolean          select,
+	LfMacroUnitState *out_state,
+	gpointer          user_data
+){
+	(void)select;
+	return lf_macro_runner_resolve_unit(LF_MACRO_RUNNER(user_data), unit, FALSE, out_state);
 }
 
 static gboolean
@@ -353,8 +419,11 @@ lf_macro_runner_get_state(
 
 	memset(out_state, 0, sizeof(*out_state));
 	out_state->modifiers = self->modifiers;
-	if (self->session == NULL)
+	if (self->session == NULL) {
+		if (self->state_func != NULL)
+			self->state_func(out_state, self->units_data);
 		return;
+	}
 
 	/* --- the player's surroundings --- */
 	out_state->combat = lf_progression_enemy_near(self->session, LF_REST_ENEMY_RANGE);
@@ -384,6 +453,10 @@ lf_macro_runner_get_state(
 		out_state->target_dead = entity_dead(target);
 		out_state->target_hostile = LF_IS_ENEMY(target) && lf_enemy_is_hostile(LF_ENEMY(target));
 	}
+
+	/* --- M16: the group (and a member as the target) --- */
+	if (self->state_func != NULL)
+		self->state_func(out_state, self->units_data);
 }
 
 /* ------------------------------------------------------------------ */
@@ -597,6 +670,12 @@ cmd_target(
 	(void)error;
 	any = *argument == '\0' || g_ascii_strcasecmp(argument, "nearest") == 0 ||
 	      g_ascii_strcasecmp(argument, "enemy") == 0;
+	/* M16: a member of the player's group (the party target) before a foe */
+	if (!any) {
+		lf_macro_runner_set_target(self, NULL);
+		if (lf_macro_runner_resolve_unit(self, argument, TRUE, NULL))
+			return LINE_NEXT;
+	}
 	found = nearest_foe(self, any ? NULL : argument, any);
 	lf_macro_runner_set_target(self, found);
 	if (found == NULL)
@@ -781,7 +860,7 @@ static const struct {
 	{ "say", cmd_say, "/say Text - show a line on the message line" },
 	{ "s", cmd_say, "/s Text - /say" },
 	{ "echo", cmd_say, "/echo Text - /say" },
-	{ "target", cmd_target, "/target [name] - target the nearest foe (of that name)" },
+	{ "target", cmd_target, "/target [name] - target a group member, or the nearest foe (of that name)" },
 	{ "targetenemy", cmd_targetenemy, "/targetenemy - target the nearest hostile foe" },
 	{ "cleartarget", cmd_cleartarget, "/cleartarget - forget the target" },
 	{ "wait", cmd_wait, "/wait Seconds - pause the macro" },
@@ -901,6 +980,7 @@ run_line(
 ){
 	const gchar *command;
 	const gchar *argument;
+	const gchar *unit;
 	LfMacroState state;
 	Command *registered;
 	gint builtin;
@@ -925,9 +1005,14 @@ run_line(
 
 	/* --- the alternative the conditions choose --- */
 	lf_macro_runner_get_state(self, &state);
-	argument = lf_macro_program_select(program, line, &state);
+	argument = lf_macro_program_select_unit(program, line, &state, resolve_for_program, self, &unit);
 	if (argument == NULL)
 		return LINE_NEXT;
+	/* M16: "/invite [@Brienne,nomember]": a named unit is the argument of
+	 * a command given none */
+	if (*argument == '\0' && unit != NULL && strcmp(unit, "target") != 0 &&
+	    strcmp(unit, "player") != 0)
+		argument = unit;
 
 	/* an override (lf_macro_runner_override_command()) comes first */
 	registered = (Command *)g_hash_table_lookup(self->commands, command);
@@ -1649,6 +1734,7 @@ lf_macro_runner_dispose(GObject *object)
 	g_clear_object(&self->scheduler);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->config);
+	lf_macro_runner_set_units(self, NULL, NULL, NULL, NULL);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -1678,6 +1764,11 @@ lf_macro_runner_class_init(LfMacroRunnerClass *klass)
 	object_class = G_OBJECT_CLASS(klass);
 	object_class->dispose = lf_macro_runner_dispose;
 	object_class->finalize = lf_macro_runner_finalize;
+
+	/* LfMacroRunner::target-changed (documented in lf-macro-runner.h) */
+	signals[SIGNAL_TARGET_CHANGED] = g_signal_new("target-changed",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 1, LF_TYPE_ENTITY);
 }
 
 static void

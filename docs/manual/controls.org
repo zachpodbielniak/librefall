@@ -103,6 +103,9 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =chat= | unbound (type one chat line or command, with =features: online=; M16; [[file:chat.org][chat.org]]) |
 | =chat-window= | unbound (the chat window: the chat log by channel; M16) |
 | =roster= | unbound (who is online, friends and ignores; M16) |
+| =follow= | unbound (=/follow= the party target, with =features: online=; any other key of yours stops it; M16) |
+| =assist= | unbound (=/assist= the party target: target what that member targets; M16) |
+| =multibox-broadcast= | unbound (turns the leader client's key broadcast off and on, with =multibox.broadcast=; never broadcast itself; M16) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

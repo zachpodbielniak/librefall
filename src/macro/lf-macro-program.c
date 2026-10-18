@@ -39,6 +39,22 @@ lf_macro_state_free(LfMacroState *state)
 
 G_DEFINE_BOXED_TYPE(LfMacroState, lf_macro_state, lf_macro_state_copy, lf_macro_state_free)
 
+LfMacroUnitState *
+lf_macro_unit_state_copy(const LfMacroUnitState *state)
+{
+	g_return_val_if_fail(state != NULL, NULL);
+	return (LfMacroUnitState *)g_memdup2(state, sizeof(*state));
+}
+
+void
+lf_macro_unit_state_free(LfMacroUnitState *state)
+{
+	g_free(state);
+}
+
+G_DEFINE_BOXED_TYPE(LfMacroUnitState, lf_macro_unit_state, lf_macro_unit_state_copy,
+                    lf_macro_unit_state_free)
+
 /* --- the program --- */
 
 typedef enum {
@@ -54,8 +70,22 @@ typedef enum {
 	COND_SWIMMING,
 	COND_STEALTH,
 	COND_MOUNTED,
-	COND_CASTING
+	COND_CASTING,
+	/* M16 (U16.4): the online group */
+	COND_PARTY,
+	COND_GROUP,
+	COND_RAID,
+	COND_LEADER,
+	COND_FOLLOW,
+	COND_MEMBER
 } CondKind;
+
+/* group:... values, as bits of Cond.mods */
+#define GROUP_PARTY (1u << 0)
+#define GROUP_RAID  (1u << 1)
+
+/* the longest unit name ("@Brienne"): a display name */
+#define UNIT_NAME_MAX (32)
 
 static const struct {
 	const gchar *name;
@@ -65,13 +95,17 @@ static const struct {
 	{ "exists", COND_EXISTS }, { "dead", COND_DEAD }, { "harm", COND_HARM },
 	{ "help", COND_HELP }, { "indoors", COND_INDOORS }, { "outdoors", COND_OUTDOORS },
 	{ "dungeon", COND_DUNGEON }, { "swimming", COND_SWIMMING }, { "stealth", COND_STEALTH },
-	{ "mounted", COND_MOUNTED }, { "casting", COND_CASTING }
+	{ "mounted", COND_MOUNTED }, { "casting", COND_CASTING },
+	{ "party", COND_PARTY }, { "group", COND_GROUP }, { "raid", COND_RAID },
+	{ "leader", COND_LEADER }, { "following", COND_FOLLOW }, { "follow", COND_FOLLOW },
+	{ "member", COND_MEMBER }
 };
 
 typedef enum {
 	UNIT_DEFAULT,
 	UNIT_TARGET,
-	UNIT_PLAYER
+	UNIT_PLAYER,
+	UNIT_NAMED       /* M16: Group.unit_name, resolved by an LfMacroUnitFunc */
 } Unit;
 
 typedef struct {
@@ -83,6 +117,7 @@ typedef struct {
 
 typedef struct {
 	Unit    unit;
+	gchar  *unit_name;   /* UNIT_NAMED: as written */
 	GArray *conds;       /* Cond */
 } Group;
 
@@ -113,6 +148,7 @@ cond_clear(gpointer data)
 static void
 group_clear(gpointer data)
 {
+	g_free(((Group *)data)->unit_name);
 	g_array_unref(((Group *)data)->conds);
 }
 
@@ -188,29 +224,53 @@ parse_condition(
 	GError      **error
 ){
 	g_autofree gchar *word = NULL;
+	g_autofree gchar *written = NULL;
 	const gchar *name;
 	const gchar *colon;
 	Cond cond;
 	guint i;
 
-	word = g_ascii_strdown(token, -1);
-	g_strstrip(word);
+	written = g_strstrip(g_strdup(token));
+	word = g_ascii_strdown(written, -1);
 	if (*word == '\0')
 		return TRUE;
 
 	/* --- the unit of the group --- */
 	if (word[0] == '@' || g_str_has_prefix(word, "target=")) {
 		const gchar *unit;
+		const gchar *as_written;
+		const gchar *p;
 
 		unit = word[0] == '@' ? word + 1 : word + strlen("target=");
+		as_written = written + (unit - word);
+		while (g_ascii_isspace(*as_written)) {
+			as_written++;
+			unit++;
+		}
 		if (strcmp(unit, "target") == 0) {
 			group->unit = UNIT_TARGET;
 		} else if (strcmp(unit, "player") == 0 || strcmp(unit, "self") == 0) {
 			group->unit = UNIT_PLAYER;
 		} else {
-			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            "line %u: unknown unit '%s' (target, player)", number, unit);
-			return FALSE;
+			/* M16: a named unit (a member, "party2"): a display name's
+			 * characters, checked now so a typo shows in the macro window */
+			gboolean ok;
+
+			ok = *as_written != '\0' && strlen(as_written) <= UNIT_NAME_MAX &&
+			     g_utf8_validate(as_written, -1, NULL);
+			for (p = as_written; ok && *p != '\0'; p++) {
+				if ((guchar)*p < 0x20 || strchr("[];,=@/\\\"", *p) != NULL)
+					ok = FALSE;
+			}
+			if (!ok) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "line %u: bad unit '%s' (target, player, or a name of up to %d characters)",
+				            number, as_written, UNIT_NAME_MAX);
+				return FALSE;
+			}
+			group->unit = UNIT_NAMED;
+			g_free(group->unit_name);
+			group->unit_name = g_strdup(as_written);
 		}
 		return TRUE;
 	}
@@ -240,14 +300,25 @@ parse_condition(
 		g_auto(GStrv) values = NULL;
 		guint v;
 
-		if (cond.kind != COND_MOD) {
+		if (cond.kind != COND_MOD && cond.kind != COND_GROUP) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "line %u: '%s' takes no value", number, cond_names[i].name);
 			return FALSE;
 		}
 		values = g_strsplit(colon + 1, "/", -1);
 		for (v = 0; values[v] != NULL; v++) {
-			if (strcmp(values[v], "shift") == 0)
+			if (cond.kind == COND_GROUP) {
+				/* group:party, group:raid, group:party/raid */
+				if (strcmp(values[v], "party") == 0)
+					cond.mods |= GROUP_PARTY;
+				else if (strcmp(values[v], "raid") == 0)
+					cond.mods |= GROUP_RAID;
+				else {
+					g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+					            "line %u: unknown group '%s' (party, raid)", number, values[v]);
+					return FALSE;
+				}
+			} else if (strcmp(values[v], "shift") == 0)
 				cond.mods |= LF_MACRO_MOD_SHIFT;
 			else if (strcmp(values[v], "ctrl") == 0 || strcmp(values[v], "control") == 0)
 				cond.mods |= LF_MACRO_MOD_CTRL;
@@ -293,6 +364,7 @@ parse_alternative(
 		}
 		inside = g_strndup(p + 1, (gsize)(close - p - 1));
 		group.unit = UNIT_DEFAULT;
+		group.unit_name = NULL;
 		group.conds = g_array_new(FALSE, TRUE, sizeof(Cond));
 		g_array_set_clear_func(group.conds, cond_clear);
 		g_array_append_val(alt->groups, group);
@@ -545,11 +617,17 @@ lf_macro_program_get_alternative_count(
 
 /* --- evaluation --- */
 
+/*
+ * cond_holds:
+ * @named: what a named unit is (UNIT_NAMED only; all FALSE when the
+ *   resolver does not know it)
+ */
 static gboolean
 cond_holds(
-	const Cond         *cond,
-	Unit                unit,
-	const LfMacroState *state
+	const Cond             *cond,
+	Unit                    unit,
+	const LfMacroState     *state,
+	const LfMacroUnitState *named
 ){
 	gboolean target;
 	gboolean value;
@@ -560,10 +638,21 @@ cond_holds(
 	case COND_MOD:
 		value = cond->mods == 0 ? state->modifiers != 0 : (state->modifiers & cond->mods) != 0;
 		break;
-	case COND_EXISTS:   value = target ? state->target_exists : TRUE; break;
-	case COND_DEAD:     value = target ? state->target_exists && state->target_dead : state->player_dead; break;
-	case COND_HARM:     value = target ? state->target_exists && state->target_hostile : FALSE; break;
-	case COND_HELP:     value = target ? state->target_exists && !state->target_hostile : TRUE; break;
+	case COND_EXISTS:
+		value = unit == UNIT_NAMED ? named->exists : target ? state->target_exists : TRUE;
+		break;
+	case COND_DEAD:
+		value = unit == UNIT_NAMED ? named->exists && named->dead
+		        : target ? state->target_exists && state->target_dead : state->player_dead;
+		break;
+	case COND_HARM:
+		value = unit == UNIT_NAMED ? named->exists && named->hostile
+		        : target ? state->target_exists && state->target_hostile : FALSE;
+		break;
+	case COND_HELP:
+		value = unit == UNIT_NAMED ? named->exists && !named->hostile
+		        : target ? state->target_exists && !state->target_hostile : TRUE;
+		break;
 	case COND_INDOORS:  value = state->indoors; break;
 	case COND_OUTDOORS: value = !state->indoors; break;
 	case COND_DUNGEON:  value = state->dungeon; break;
@@ -571,32 +660,64 @@ cond_holds(
 	case COND_STEALTH:  value = state->stealth; break;
 	case COND_MOUNTED:  value = state->mounted; break;
 	case COND_CASTING:  value = state->casting; break;
+	case COND_PARTY:    value = state->in_group; break;
+	case COND_GROUP:
+		value = state->in_group &&
+		        (cond->mods == 0 || ((cond->mods & GROUP_RAID) != 0 && state->in_raid) ||
+		         ((cond->mods & GROUP_PARTY) != 0 && !state->in_raid));
+		break;
+	case COND_RAID:     value = state->in_group && state->in_raid; break;
+	case COND_LEADER:   value = state->in_group && state->group_leader; break;
+	case COND_FOLLOW:   value = state->following; break;
+	case COND_MEMBER:
+		value = unit == UNIT_NAMED ? named->member
+		        : target ? state->target_exists && state->target_member : state->in_group;
+		break;
 	default:            value = FALSE; break;
 	}
 	return cond->negated ? !value : value;
 }
 
-/* an alternative holds when it has no groups or one of them holds */
+/* an alternative holds when it has no groups or one of them holds;
+ * *out_unit is the unit of the group that held */
 static gboolean
 alt_holds(
-	const Alt          *alt,
-	const LfMacroState *state
+	const Alt           *alt,
+	const LfMacroState  *state,
+	LfMacroUnitFunc      func,
+	gpointer             user_data,
+	const gchar        **out_unit
 ){
 	guint g;
 
+	*out_unit = NULL;
 	if (alt->groups->len == 0)
 		return TRUE;
 	for (g = 0; g < alt->groups->len; g++) {
 		const Group *group;
+		LfMacroUnitState named;
 		guint c;
 
 		group = &g_array_index(alt->groups, Group, g);
+		/* a named unit is asked about once per group */
+		memset(&named, 0, sizeof(named));
+		if (group->unit == UNIT_NAMED && func != NULL &&
+		    !func(group->unit_name, FALSE, &named, user_data))
+			memset(&named, 0, sizeof(named));
 		for (c = 0; c < group->conds->len; c++) {
-			if (!cond_holds(&g_array_index(group->conds, Cond, c), group->unit, state))
+			if (!cond_holds(&g_array_index(group->conds, Cond, c), group->unit, state, &named))
 				break;
 		}
-		if (c == group->conds->len)
+		if (c == group->conds->len) {
+			switch (group->unit) {
+			case UNIT_TARGET: *out_unit = "target"; break;
+			case UNIT_PLAYER: *out_unit = "player"; break;
+			case UNIT_NAMED:  *out_unit = group->unit_name; break;
+			case UNIT_DEFAULT:
+			default:          *out_unit = NULL; break;
+			}
 			return TRUE;
+		}
 	}
 	return FALSE;
 }
@@ -607,9 +728,23 @@ lf_macro_program_select(
 	guint                 line,
 	const LfMacroState   *state
 ){
+	return lf_macro_program_select_unit(program, line, state, NULL, NULL, NULL);
+}
+
+const gchar *
+lf_macro_program_select_unit(
+	const LfMacroProgram  *program,
+	guint                  line,
+	const LfMacroState    *state,
+	LfMacroUnitFunc        func,
+	gpointer               user_data,
+	const gchar          **out_unit
+){
 	const Line *l;
 	guint a;
 
+	if (out_unit != NULL)
+		*out_unit = NULL;
 	g_return_val_if_fail(program != NULL, NULL);
 	g_return_val_if_fail(state != NULL, NULL);
 
@@ -618,10 +753,14 @@ lf_macro_program_select(
 		return NULL;
 	for (a = 0; a < l->alts->len; a++) {
 		const Alt *alt;
+		const gchar *unit;
 
 		alt = &g_array_index(l->alts, Alt, a);
-		if (alt_holds(alt, state))
+		if (alt_holds(alt, state, func, user_data, &unit)) {
+			if (out_unit != NULL)
+				*out_unit = unit;
 			return alt->argument;
+		}
 	}
 	return NULL;
 }
@@ -665,7 +804,9 @@ lf_macro_program_describe(const LfMacroProgram *program)
 
 				group = &g_array_index(alt->groups, Group, g);
 				g_string_append_c(out, '[');
-				if (group->unit != UNIT_DEFAULT)
+				if (group->unit == UNIT_NAMED)
+					g_string_append_printf(out, "@%s", group->unit_name);
+				else if (group->unit != UNIT_DEFAULT)
 					g_string_append(out, group->unit == UNIT_PLAYER ? "@player" : "@target");
 				for (c = 0; c < group->conds->len; c++) {
 					if (c > 0 || group->unit != UNIT_DEFAULT)

@@ -691,6 +691,10 @@
 #include "online/lf-server-groups.h"
 #include "online/lf-party-frames.h"
 
+/* M16 (U16.4): multiboxing */
+#include "online/lf-multibox-link.h"
+#include "online/lf-multibox.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

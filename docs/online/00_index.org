@@ -16,3 +16,4 @@ Online play arrived in M16 (unit U16.1, [[file:../design/m16-contract.org][m16-c
 - [[file:presence.org][presence.org]]: the other players (U16.2): peer bodies and name plates, the roster, chat channels and their routing, emotes, dice, friends and ignores, the limits, the hooks and the slots of later units
 - [[file:moderation.org][moderation.org]]: the staff (U16.2): roles, the staff commands in the game and on the console, mutes, kicks, bans, reports
 - [[file:parties.org][parties.org]]: parties and raid groups (U16.3): invitations, leaders, raid subgroups, loot rules and rolls, ready checks, party frames, map pins, shared kill credit, persistence, the slash commands and =lf.party=
+- [[file:multiboxing.org][multiboxing.org]]: multiboxing (U16.4): several of your own clients on one machine through profiles and =librefall --multibox N=, =/follow=, =/assist=, =/target=, the group's macro conditions, the local key broadcast and its security policy, =lf.multibox=

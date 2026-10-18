@@ -416,7 +416,8 @@ lf_ui_online_window_connect(
 	} else {
 		ok = lf_online_client_connect(client, host, port, mode,
 		                              mode == LF_ONLINE_MODE_GUEST ? "" : account,
-		                              secret != NULL ? secret : "", display, NULL);
+		                              secret != NULL ? secret : "", display,
+		                              lf_profile_get_name(lf_profile_get_active()));
 		if (!ok)
 			set_note(ui, LF_TR("A connection is open already."));
 	}

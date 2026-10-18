@@ -322,9 +322,9 @@ send_event(
 	guint             number
 ){
 	lf_server_send_to(self->server, to, LF_ONLINE_OPCODE_PARTY_EVENT,
-	               g_variant_new("(ysssu)", (guint8)kind, about != NULL ? about->account : "",
-	                             about != NULL ? about->display : "", text != NULL ? text : "",
-	                             (guint32)number));
+	                  g_variant_new("(ysssu)", (guint8)kind, about != NULL ? about->account : "",
+	                                about != NULL ? about->display : "", text != NULL ? text : "",
+	                                (guint32)number));
 }
 
 static void
@@ -1087,10 +1087,10 @@ award(
 	guint i;
 
 	if (!lf_server_send_to(self->server, winner->account, LF_ONLINE_OPCODE_LOOT_AWARD,
-	                    g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
-	                                  winner->display, (guint8)choice, (guint32)value,
-	                                  g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state,
-	                                                           TRUE))))
+	                       g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
+	                                     winner->display, (guint8)choice, (guint32)value,
+	                                     g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state,
+	                                                              TRUE))))
 		g_message("online server: %s won %s while offline: the item is lost", winner->account, item);
 	for (i = 0; audience != NULL && i < audience->len; i++) {
 		const gchar *to;
@@ -1099,10 +1099,10 @@ award(
 		if (g_strcmp0(to, winner->account) == 0)
 			continue;
 		lf_server_send_to(self->server, to, LF_ONLINE_OPCODE_LOOT_AWARD,
-		               g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
-		                             winner->display, (guint8)choice, (guint32)value,
-		                             g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, "", 0, TRUE,
-		                                                     NULL, NULL)));
+		                  g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
+		                                winner->display, (guint8)choice, (guint32)value,
+		                                g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, "", 0, TRUE,
+		                                                        NULL, NULL)));
 	}
 }
 
@@ -1340,8 +1340,8 @@ handle_loot(
 			roll->assign = TRUE;
 			roll->master = g_strdup(master->account);
 			lf_server_send_to(self->server, master->account, LF_ONLINE_OPCODE_LOOT_ROLL,
-			               g_variant_new("(ussyuyu)", (guint32)roll->id, name, sender->display,
-			                             tier, value, (guint8)1, (guint32)LF_PARTY_ROLL_SECONDS));
+			                  g_variant_new("(ussyuyu)", (guint32)roll->id, name, sender->display,
+			                                tier, value, (guint8)1, (guint32)LF_PARTY_ROLL_SECONDS));
 			break;
 		}
 		case LF_PARTY_LOOT_NEED_GREED: {
@@ -1355,10 +1355,10 @@ handle_loot(
 			roll = roll_new(self, group, sender, name, (LfItemTier)tier, value, state, eligible);
 			for (i = 0; i < eligible->len; i++)
 				lf_server_send_to(self->server, (const gchar *)g_ptr_array_index(eligible, i),
-				               LF_ONLINE_OPCODE_LOOT_ROLL,
-				               g_variant_new("(ussyuyu)", (guint32)roll->id, name, sender->display,
-				                             tier, value, (guint8)0,
-				                             (guint32)LF_PARTY_ROLL_SECONDS));
+				                  LF_ONLINE_OPCODE_LOOT_ROLL,
+				                  g_variant_new("(ussyuyu)", (guint32)roll->id, name, sender->display,
+				                                tier, value, (guint8)0,
+				                                (guint32)LF_PARTY_ROLL_SECONDS));
 			break;
 		}
 		case LF_PARTY_LOOT_FREE_FOR_ALL:
@@ -1425,7 +1425,7 @@ handle_kill(
 		if (g_strcmp0(to, sender->account) == 0)
 			continue;
 		lf_server_send_to(self->server, to, LF_ONLINE_OPCODE_CREDIT,
-		               g_variant_new("(ssis)", sender->account, sender->display, mobile, name));
+		                  g_variant_new("(ssis)", sender->account, sender->display, mobile, name));
 	}
 }
 

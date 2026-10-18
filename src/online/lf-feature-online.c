@@ -37,6 +37,7 @@
 #include "online/lf-feature-online-private.h"
 #include "online/lf-online-peers-private.h"
 #include "online/lf-party-game-private.h"
+#include "online/lf-multibox-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -51,6 +52,7 @@ struct _LfFeatureOnline {
 	LfHookBus      *hooks;       /* owned */
 	LfOnlineClient *client;      /* owned */
 	LfPartyGame    *party;       /* owned: U16.3 parties and raid groups */
+	LfMultiboxGame *multibox;    /* owned: U16.4 multiboxing */
 	guint           update_id;
 	guint           draw_id;
 	gulong          state_id;
@@ -450,6 +452,7 @@ online_update(
 	follow_player(self);
 	follow_peers(self, session, lf_hook_event_get_double(event, "delta", 0.0));
 	lf_party_game_update(self->party, session);
+	lf_multibox_game_update(self->multibox, session);
 	return FALSE;
 }
 
@@ -614,6 +617,7 @@ online_activate(
 	if (self->peers == NULL)
 		self->peers = lf_online_peers_new();
 	self->party = lf_party_game_new(game, self->client);
+	self->multibox = lf_multibox_game_new(game, self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -668,6 +672,7 @@ online_deactivate(
 	if (session != NULL)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
 	g_clear_pointer(&self->party, lf_party_game_free);
+	g_clear_pointer(&self->multibox, lf_multibox_game_free);
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
@@ -688,6 +693,7 @@ lf_feature_online_finalize(GObject *object)
 	unregister_commands(self);
 	g_clear_pointer(&self->peers, lf_online_peers_free);
 	g_clear_pointer(&self->party, lf_party_game_free);
+	g_clear_pointer(&self->multibox, lf_multibox_game_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

@@ -462,3 +462,10 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =online.name-plate-distance= | number | =60= | 1 .. 1000 | How far away the other players' name plates show, in world units |
 | =online.chat-lines= | integer | =6= | 0 .. 20 | Chat lines the HUD shows at the bottom left while online (0: none; the chat window keeps them all) |
 | =online.chat-fade= | number | =30= | 1 .. 3600 | Seconds a chat line stays on the HUD |
+| =multibox.broadcast= | boolean | =false= |  | Join a broadcast group of your own clients on this machine (features: online): the leader's presses of multibox.actions are replayed in the others; a private Unix socket, never the network |
+| =multibox.group= | string | ="main"= |  | The broadcast group's name (letters, digits, '-' and '_'); clients of one group share one leader |
+| =multibox.leader= | boolean | =false= |  | This client leads its broadcast group (sends its presses); the others replay them |
+| =multibox.actions= | string | ="action-bar-1-*,jump,ready-weapon,recast-spell"= |  | Input actions the leader broadcasts and members replay, comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are) |
+| =multibox.follow-distance= | number | =3= | 1 .. 20 | Metres /follow stays behind the member it follows |
+| =multibox.window-x= | integer | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
+| =multibox.window-y= | integer | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
