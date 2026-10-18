@@ -1290,6 +1290,46 @@ near_enough(
 	return dx * dx + dy * dy + dz * dz <= limit * limit;
 }
 
+/* the nearest player near enough to trade with @account, not trading
+ * and not a guest; NULL when there is none */
+static gchar *
+nearest_partner(
+	LfServerMarket *self,
+	const gchar    *account
+){
+	g_autoptr(GPtrArray) players = NULL;
+	gdouble here[3];
+	gdouble best;
+	gchar *found;
+	guint i;
+
+	if (!lf_server_get_player_position(self->server, account, here))
+		return NULL;
+	players = lf_server_list_players(self->server);
+	found = NULL;
+	best = G_MAXDOUBLE;
+	for (i = 0; i < players->len; i++) {
+		const gchar *other;
+		gdouble there[3];
+		gdouble distance;
+
+		other = (const gchar *)g_ptr_array_index(players, i);
+		if (g_strcmp0(other, account) == 0 || lf_server_is_guest(self->server, other) ||
+		    g_hash_table_contains(self->trade_of, other) || !near_enough(self, account, other) ||
+		    !lf_server_get_player_position(self->server, other, there))
+			continue;
+		distance = (here[0] - there[0]) * (here[0] - there[0]) + (here[1] - there[1]) * (here[1] - there[1]) +
+		           (here[2] - there[2]) * (here[2] - there[2]);
+		/* ties go to the account that sorts first: the same answer every time */
+		if (distance < best || (distance == best && g_strcmp0(other, found) < 0)) {
+			best = distance;
+			g_free(found);
+			found = g_strdup(other);
+		}
+	}
+	return found;
+}
+
 static void
 handle_trade(
 	LfServerMarket *self,
@@ -1309,11 +1349,21 @@ handle_trade(
 
 	switch ((LfTradeAction)action) {
 	case LF_TRADE_ACTION_INVITE: {
+		g_autofree gchar *nearest = NULL;
 		Trade *created;
 
 		if (trade != NULL) {
 			send_trade_refusal(self, account, "Finish your current trade first");
 			return;
+		}
+		/* no target: the nearest player near enough */
+		if (target[0] == '\0') {
+			nearest = nearest_partner(self, account);
+			if (nearest == NULL) {
+				send_trade_refusal(self, account, "Nobody stands near enough to trade");
+				return;
+			}
+			target = nearest;
 		}
 		if (g_strcmp0(target, account) == 0 || lf_server_get_player_name(self->server, target) == NULL ||
 		    lf_server_is_guest(self->server, target)) {

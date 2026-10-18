@@ -57,7 +57,8 @@ G_BEGIN_DECLS
 /**
  * LfTradeAction:
  * @LF_TRADE_ACTION_INVITE: ask the player named by the target account to
- *   trade (nick "invite")
+ *   trade; an empty target asks the nearest player near enough (nick
+ *   "invite")
  * @LF_TRADE_ACTION_ACCEPT: accept the invitation from the target account
  *   (nick "accept")
  * @LF_TRADE_ACTION_DECLINE: decline the invitation (nick "decline")

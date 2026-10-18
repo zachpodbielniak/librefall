@@ -831,6 +831,11 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M16 (U16.1) */
 	case LF_UI_WINDOW_KIND_ONLINE:
 		return LF_UI_ONLINE_WINDOW_NAME;
+	/* M18 (U18.1) */
+	case LF_UI_WINDOW_KIND_MARKET:
+		return LF_UI_MARKET_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PLAYER_TRADE:
+		return LF_UI_PLAYER_TRADE_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1162,7 +1167,12 @@ on_npc_activated(
 		opened = lf_ui_guild_window_open(ui, npc, &error);
 		break;
 	case LF_NPC_SERVICE_BANK:
-		opened = lf_ui_bank_window_open(ui, -1, &error);
+		/* M18 (U18.1): online, the banker of a region's capital is its
+		 * auctioneer (the auction house window has a Bank button) */
+		session = lf_ui_windows_get_session(w);
+		opened = lf_ui_market_window_open_auctioneer(ui, session);
+		if (!opened)
+			opened = lf_ui_bank_window_open(ui, -1, &error);
 		break;
 	case LF_NPC_SERVICE_TAVERN:
 		opened = lf_ui_tavern_window_open(ui, npc, &error);

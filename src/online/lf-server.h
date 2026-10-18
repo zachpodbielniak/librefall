@@ -391,6 +391,16 @@ lf_server_get_player_name(
 );
 
 /**
+ * lf_server_list_players:
+ * @self: an #LfServer
+ *
+ * Returns: (transfer full) (element-type utf8): the accounts of every
+ *   logged-in player (M18: the market finds the nearest trade partner)
+ */
+GPtrArray *
+lf_server_list_players(LfServer *self);
+
+/**
  * lf_server_is_guest:
  * @self: an #LfServer
  * @account: an account

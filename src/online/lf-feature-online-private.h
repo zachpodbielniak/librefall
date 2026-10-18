@@ -23,6 +23,10 @@ G_DECLARE_FINAL_TYPE(LfFeatureOnline, lf_feature_online, LF, FEATURE_ONLINE, LfF
  * (borrowed; the script module reads it) */
 #define LF_FEATURE_ONLINE_CLIENT_KEY "lf-online-client"
 
+/* M18: the session data key of the session's LfOnlineGoods (borrowed;
+ * the lf.market script module reads it) */
+#define LF_FEATURE_ONLINE_GOODS_KEY "lf-online-goods"
+
 G_END_DECLS
 
 #endif /* LF_FEATURE_ONLINE_PRIVATE_H */

@@ -1858,6 +1858,9 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
+ * @LF_UI_WINDOW_KIND_MARKET: the auction house window (M18, U18.1)
+ * @LF_UI_WINDOW_KIND_PLAYER_TRADE: the trade window between two players
+ *   (M18, U18.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1916,7 +1919,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_ONLINE
+	LF_UI_WINDOW_KIND_ONLINE,
+	LF_UI_WINDOW_KIND_MARKET,
+	LF_UI_WINDOW_KIND_PLAYER_TRADE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

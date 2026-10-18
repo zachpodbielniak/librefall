@@ -23,6 +23,13 @@
  *
  * Notices and refusals also go to the message line.  The peers' bodies
  * and name plates are U16.2; this unit replicates them.
+ *
+ * M18 (U18.1): the feature also owns the client's #LfOnlineMarket and,
+ * per session, the player's #LfOnlineGoods (a new game or a loaded save
+ * gets new goods), hands them to the auction house and trade windows
+ * (the banker of a region's capital is its auctioneer online) and
+ * invites the nearest player to trade on the "trade" action (unbound by
+ * default).
  */
 
 #include "librefall.h"
@@ -40,6 +47,8 @@ struct _LfFeatureOnline {
 	LfGame         *game;        /* borrowed: the game outlives its features */
 	LfHookBus      *hooks;       /* owned */
 	LfOnlineClient *client;      /* owned */
+	LfOnlineMarket *market;      /* owned: the client's market end */
+	LfOnlineGoods  *goods;       /* owned: the current session's goods */
 	guint           update_id;
 	guint           draw_id;
 	gulong          state_id;
@@ -173,6 +182,14 @@ online_update(
 		lf_ui_online_window_set_client(ui, self->client, lf_game_get_config(self->game));
 	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY) != self->client)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
+	/* M18: the player's goods follow the session (new game, loaded save) */
+	if (self->goods == NULL || lf_online_goods_get_session(self->goods) != session) {
+		g_clear_object(&self->goods);
+		self->goods = lf_online_goods_new(self->market, session);
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, self->goods);
+	}
+	if (ui != NULL && lf_ui_market_window_get_goods(ui) != self->goods)
+		lf_ui_market_window_set_goods(ui, self->goods);
 	auto_connect(self);
 
 	/* the online key opens the window, or closes it */
@@ -183,6 +200,10 @@ online_update(
 		else if (!lf_ui_windows_any_open(ui))
 			lf_ui_online_window_open(ui);
 	}
+	/* the trade key asks the nearest player near enough */
+	if (input != NULL && lf_input_was_pressed(input, "trade") &&
+	    lf_online_client_get_state(self->client) == LF_ONLINE_STATE_ONLINE)
+		lf_online_market_trade(self->market, LF_TRADE_ACTION_INVITE, NULL, 0, NULL);
 	follow_player(self);
 	return FALSE;
 }
@@ -314,6 +335,7 @@ online_activate(
 	}
 	self->state_id = g_signal_connect(self->client, "state-changed", G_CALLBACK(on_state), self);
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
+	self->market = lf_online_market_new(self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -352,16 +374,24 @@ online_deactivate(
 	}
 	g_clear_object(&self->hooks);
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
+		lf_ui_market_window_set_goods(ui, NULL);
+	}
 	session = lf_game_get_session(game);
-	if (session != NULL)
+	if (session != NULL) {
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
+		if (self->goods != NULL &&
+		    g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY) == self->goods)
+			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, NULL);
+	}
+	g_clear_object(&self->goods);
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
 		/* an orderly goodbye when the game stops */
 		lf_online_client_disconnect(self->client);
+		g_clear_object(&self->market);
 		g_clear_object(&self->client);
 	}
 	g_clear_pointer(&self->room, g_free);
@@ -373,6 +403,8 @@ lf_feature_online_finalize(GObject *object)
 	LfFeatureOnline *self;
 
 	self = LF_FEATURE_ONLINE(object);
+	g_clear_object(&self->goods);
+	g_clear_object(&self->market);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

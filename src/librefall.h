@@ -548,6 +548,7 @@
 #include "online/lf-server-delivery.h"
 #include "online/lf-server-market.h"
 #include "online/lf-online-goods.h"
+#include "ui/windows/online/lf-ui-market-window.h"
 
 #undef LIBREFALL_INSIDE
 

@@ -42,20 +42,20 @@ G_BEGIN_DECLS
  * filters "MarketWindowSearch", "...Tier", "...Slot", "...Sort",
  * "...Prev", "...Next", the line "MarketWindowStatus", the actions
  * "MarketWindowAction0" .. "MarketWindowAction2", "MarketWindowDeposit",
- * "MarketWindowWithdraw" and "MarketWindowClose".
+ * "MarketWindowWithdraw", "MarketWindowBank" (the bank window of the
+ * same region) and "MarketWindowClose".
  */
 #define LF_UI_MARKET_WINDOW_NAME "MarketWindow"
 
 /**
- * LF_UI_TRADE_WINDOW_NAME:
- * The trade window's root (%LF_UI_WINDOW_KIND_TRADE).  Its parts:
- * "TradeWindowTitle", "TradeWindowMine", "TradeWindowTheirs", the rows
- * "TradeWindowMine0" .. "TradeWindowMine5" and "TradeWindowTheirs0" ..
- * "TradeWindowTheirs5", "TradeWindowStatus", and the buttons
- * "TradeWindowOffer", "...Gold", "...Confirm", "...Cancel",
+ * LF_UI_PLAYER_TRADE_WINDOW_NAME:
+ * The trade window's root (%LF_UI_WINDOW_KIND_PLAYER_TRADE).  Its parts:
+ * "PlayerTradeWindowTitle", "...Mine", "...Theirs", the rows
+ * "...Mine0" .. "...Mine5" and "...Theirs0" .. "...Theirs5",
+ * "...Status", and the buttons "...Offer", "...Gold", "...Confirm", "...Cancel",
  * "...Accept", "...Decline" and "...Close".
  */
-#define LF_UI_TRADE_WINDOW_NAME "TradeWindow"
+#define LF_UI_PLAYER_TRADE_WINDOW_NAME "PlayerTradeWindow"
 
 /**
  * LF_UI_MARKET_WINDOW_ROWS:
@@ -105,6 +105,34 @@ lf_ui_market_window_open(
 );
 
 /**
+ * lf_ui_market_window_open_auctioneer:
+ * @ui: the UI manager
+ * @session: the session whose player talks to a banker
+ *
+ * The banker of a region's capital is its auctioneer while the player is
+ * online: opens the auction house window on that region's house when
+ * the player stands in the capital (lf_market_capital_index()).
+ *
+ * Returns: %TRUE when the window opened; %FALSE offline or elsewhere
+ *   (the bank window opens instead)
+ */
+gboolean
+lf_ui_market_window_open_auctioneer(
+	LfUiManager *ui,
+	LfSession   *session
+);
+
+/**
+ * lf_ui_market_window_get_status:
+ * @ui: the UI manager
+ *
+ * Returns: (transfer none) (nullable): the window's status line, %NULL
+ *   when the window is closed
+ */
+const gchar *
+lf_ui_market_window_get_status(LfUiManager *ui);
+
+/**
  * lf_ui_market_window_get_house:
  * @ui: the UI manager
  *
@@ -144,7 +172,7 @@ lf_ui_market_window_click(
 );
 
 /**
- * lf_ui_trade_window_open:
+ * lf_ui_player_trade_window_open:
  * @ui: the UI manager
  *
  * Opens the trade window on the current trade (the online feature opens
@@ -153,18 +181,18 @@ lf_ui_market_window_click(
  * Returns: %TRUE when open
  */
 gboolean
-lf_ui_trade_window_open(LfUiManager *ui);
+lf_ui_player_trade_window_open(LfUiManager *ui);
 
 /**
- * lf_ui_trade_window_click:
+ * lf_ui_player_trade_window_click:
  * @ui: the UI manager
- * @part: a part name without the "TradeWindow" prefix ("Confirm",
+ * @part: a part name without the "PlayerTradeWindow" prefix ("Confirm",
  *   "Mine0", ...)
  *
  * Returns: %TRUE when a button was clicked
  */
 gboolean
-lf_ui_trade_window_click(
+lf_ui_player_trade_window_click(
 	LfUiManager *ui,
 	const gchar *part
 );
