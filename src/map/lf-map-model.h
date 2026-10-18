@@ -813,6 +813,32 @@ lf_map_model_get_weather(
 );
 
 /**
+ * lf_map_model_set_sea_lanes:
+ * @self: an #LfMapModel
+ * @segments: (nullable) (element-type gdouble): four numbers a lane in
+ *   map pixel coordinates (x0, y0, x1, y1), %NULL for none
+ *
+ * The sea lanes (M15 U15.2) the world and region tabs ink.
+ * lf_map_model_refresh() takes the session's (lf_naval_get_lane_segments())
+ * while =sea.lanes= is on.  Emits #LfMapModel::changed when they change.
+ */
+void
+lf_map_model_set_sea_lanes(
+	LfMapModel *self,
+	GArray     *segments
+);
+
+/**
+ * lf_map_model_get_sea_lanes:
+ * @self: an #LfMapModel
+ *
+ * Returns: (transfer none) (nullable) (element-type gdouble): the lanes'
+ *   segments the sheets draw
+ */
+GArray *
+lf_map_model_get_sea_lanes(LfMapModel *self);
+
+/**
  * lf_map_model_region_at:
  * @self: an #LfMapModel
  * @map_x: map pixel X

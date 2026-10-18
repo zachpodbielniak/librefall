@@ -173,6 +173,9 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =item-fenced= | broadcast | a fence bought a stolen item (subject: the item) | =uid=, =name=, =price= | emitted (M13 U13.8) |
 | =community-service= | broadcast | community service started, was done or failed | =region=, =state= (=started=, =done=, =failed=), =hours= (double, left) | emitted (M13 U13.8) |
 | =activity-event=      | broadcast  | something happened in one of the activities (=LfActivities=, [[file:../activities/00_index.org][activities/]]) | =activity= (=LfActivity= nick: =bounty-boards=, =searchables=, =world-items=, =ambient-text=, =gravestones=, =family-line=, =tavern-games=, =arena=), =event= (string: =taken=, =kill=, =done=, =claimed=, =abandoned=, =found=, =nothing=, =picked-up=, =line=, =read=, =heir-after-retiring=, =heir-after-death=, =win=, =natural=, =push=, =lose=, =board-won=, =board-lost=, =board-drawn=, =board-forfeit=, =challenge=, =won=, =lost=), =amount= (int: gold moved, a line's index, kills made), =text= (string, the message shown, may be empty) | emitted (U13.9) |
+| =naval-engaged=       | broadcast  | a hostile ship engaged the player at sea (=LfNaval=, [[file:../sea/naval.org][sea/naval.org]]) | =ship-id= (int, naval id), =faction=, =class=, =name=, =reason= (=intercept=, =fired=, =ambush=) | emitted (M15 U15.2) |
+| =ship-sunk=           | broadcast  | a ship went down: a naval one or one of the player's (=LfNaval=) | =ship-id= (int: a naval id, or the fleet id for the player's), =faction= (=player= for the player's), =class=, =name=, =owned= (bool), =by-player= (bool) | emitted (M15 U15.2) |
+| =ship-captured=       | transform  | a won ship is taken (=lf_naval_claim_prize()=) | =ship-id=, =faction=, =class=, =name=, =prize= (=ship=, =cargo=); =gold= (int) is read back: the cargo's gold paid (0 for a ship taken) | emitted (M15 U15.2) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
@@ -203,6 +206,11 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 - A formula: the formula computes its classic result → its =formula-*= transform (only when a handler is connected; the session's bus, [[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) → the formula's own clamp → the caller applies it.  An attack: =formula-armor= and =formula-to-hit= inside the roll → =formula-attack-damage= → =damage= → =damage-applied=.  A landing: =formula-fall-damage= → =player-landed= (its =damage=) → =damage=.
 - "Play itself": =lf.player.play_itself()= → =autoplay-changed= (=started=); a pressed =input-action= (early priority) → =autoplay-changed= (=input=) → the task's grace step → the agent's =control-released= (scripts drop their latched input).
+
+* M15 ordering (U15.2)
+
+- A broadside: =lf_naval_fire()= → the shots fly (pre-update) → a hit: the damage model → at no hull =ship-sunk= → a merchant or the navy hit by the player: infamy, and =naval-engaged= (reason =fired=) for the navy.
+- A boarding: the grapples → the crews' melee → the deck (=space-changed= into the custom interior) → the fighters fall → back outside → =LfNaval::prize-offered= → =ship-captured= (transform) → the prize into the fleet (the sea's =changed=) or the gold.
 
 * M11 ordering (U11.2)
 

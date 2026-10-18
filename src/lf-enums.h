@@ -303,6 +303,12 @@ G_BEGIN_DECLS
  *   a bounty taken or paid, a search, an item picked up, an ambient line,
  *   a gravestone read, an heir, a hand or game won or lost, an arena
  *   bout (broadcast; M13 U13.9, docs/activities/00_index.org)
+ * @LF_HOOK_NAVAL_ENGAGED: a hostile ship engaged the player at sea
+ *   (broadcast; M15 U15.2, docs/sea/naval.org)
+ * @LF_HOOK_SHIP_SUNK: a ship went down: a naval one or the player's
+ *   (broadcast; M15 U15.2)
+ * @LF_HOOK_SHIP_CAPTURED: a won ship is taken as a prize or plundered;
+ *   handlers may change the cargo's gold (transform; M15 U15.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -537,6 +543,10 @@ typedef enum {
 	LF_HOOK_COMMUNITY_SERVICE,
 	/* M13 (U13.9): things to do */
 	LF_HOOK_ACTIVITY_EVENT,
+	/* M15 (U15.2): naval combat */
+	LF_HOOK_NAVAL_ENGAGED,
+	LF_HOOK_SHIP_SUNK,
+	LF_HOOK_SHIP_CAPTURED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

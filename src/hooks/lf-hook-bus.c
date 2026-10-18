@@ -99,6 +99,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_BUSINESS_DEMAND:
 	case LF_HOOK_LIVING_ACTIVITY:
 	case LF_HOOK_RAID_DEFEND:
+	/* M15 (U15.2): a prize's cargo */
+	case LF_HOOK_SHIP_CAPTURED:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -228,6 +230,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_COMMUNITY_SERVICE:
 	/* M13 (U13.9): the activities' events */
 	case LF_HOOK_ACTIVITY_EVENT:
+	/* M15 (U15.2): a fight joined, a ship gone down */
+	case LF_HOOK_NAVAL_ENGAGED:
+	case LF_HOOK_SHIP_SUNK:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -17,6 +17,7 @@
  */
 
 #include "sea/lf-sea-private.h"
+#include "sea/lf-naval-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -29,7 +30,9 @@
 #define TOWER_RADIUS (2.4f)
 
 typedef struct {
-	gfloat light;      /* the scene's light on our colours, 0.2 .. 1 */
+	gfloat   light;      /* the scene's light on our colours, 0.2 .. 1 */
+	gboolean tinted;     /* U15.2: another canvas than the fleet's */
+	guint8   canvas[3];
 } SeaView;
 
 static void
@@ -217,7 +220,8 @@ draw_rig(
 	guint m;
 
 	wood = shade(view, 92, 62, 36);
-	canvas = shade(view, 226, 216, 188);
+	canvas = view->tinted ? shade(view, view->canvas[0], view->canvas[1], view->canvas[2]) :
+	         shade(view, 226, 216, 188);
 	for (m = 0; m < type->masts; m++) {
 		gfloat z;
 		gfloat height;
@@ -594,6 +598,58 @@ lf_sea_draw(
 		draw_ship(self, view, ship, &wind, sea_y, time);
 	}
 	grl_rlgl_enable_backface_culling();
+}
+
+/* M15 (U15.2): a naval ship (no fleet's) in her faction's canvas */
+void
+lf_sea_draw_other_ship(
+	LfSea        *self,
+	const LfShip *ship,
+	const guint8 *canvas,
+	gdouble       time
+){
+	SeaView *view;
+	LfWind wind;
+	gfloat sea_y;
+
+	g_return_if_fail(LF_IS_SEA(self));
+	g_return_if_fail(ship != NULL);
+
+	if (!lf_sea_get_sea_level(self, &sea_y))
+		return;
+	view = view_of(self);
+	lf_sea_get_wind(self, &wind);
+	view->tinted = canvas != NULL;
+	if (canvas != NULL)
+		memcpy(view->canvas, canvas, 3);
+	grl_rlgl_disable_backface_culling();
+	draw_ship(self, view, ship, &wind, sea_y, time);
+	grl_rlgl_enable_backface_culling();
+	view->tinted = FALSE;
+}
+
+/* M15 (U15.2): a shot in flight, or the splash where one fell */
+void
+lf_sea_draw_shot(
+	LfSea        *self,
+	const gfloat *at,
+	gboolean      splash
+){
+	GrlColor iron;
+	GrlColor foam;
+	SeaView *view;
+
+	g_return_if_fail(LF_IS_SEA(self));
+	g_return_if_fail(at != NULL);
+
+	view = view_of(self);
+	if (splash) {
+		foam = shade(view, 236, 240, 244);
+		box(at[0], at[1] + 0.8f, at[2], 0.7f, 1.6f, 0.7f, &foam);
+		return;
+	}
+	iron = shade(view, 40, 36, 34);
+	box(at[0], at[1], at[2], 0.45f, 0.45f, 0.45f, &iron);
 }
 
 void

@@ -1608,6 +1608,25 @@ Ships, the helm, the harbours, the wind and deep water.  The model functions nee
 | =describe()= | the helm's HUD line, or =nil= |
 | =open(service)=, =window_take(index)=, =window_lines()= | the harbour window; a row taken as a click and Take; its lines, =nil= closed |
 
+** lf.naval (=src/scripting/lf-script-api-naval.c=, M15 U15.2; [[file:../sea/naval.org][sea/naval.org]])
+
+Naval combat, boarding, the crews, the sea lanes and the ambushes.  Needs a session (headless too); fighting needs =sea.enabled= and =sea.combat=.  Factions (=merchant=, =pirate=, =privateer=, =navy=), states, sides (=port=, =starboard=), shots (=bolt=, =chain=, =scatter=) and prizes (=ship=, =cargo=) are the enums' nicks; points are Daggerfall world coordinates; naval ids name the AI ships, fleet ids (=lf.sea.list()=) the player's.  Refusals raise their sentence.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =sea.enabled= and =sea.combat= |
+| =ships()=, =ship(id)= | naval ids (="1,2"=); ="faction\tstate\ttype\tname\thull\tcrew\tmorale\trigging\tx\tz\theading\tspeed\tsail\tcargo-value\tlane"= (an unknown id raises) |
+| =spawn(faction, type, x, z, heading)=, =remove(id)= | the new naval id; =true= when she was there |
+| =fire(side [, shot [, id]])=, =reload(side [, id])=, =shots()= | shots thrown (id 0 or none: the ship at the helm); seconds until ready; shots in flight |
+| =step(seconds)= | =true= after stepping the fights that long at 60 Hz (tests; the session steps them itself) |
+| =can_grapple(id)=, =grapple([id])= | she lies alongside; =true= (the boarding began, or a struck ship was taken) |
+| =boarding()=, =fighters()=, =prize()= | the ship boarded, foes left on her deck, a won ship waiting (0 for none) |
+| =claim(prize)=, =prizes()= | her fleet id (=ship=) or 0 (=cargo=); fleet ids taken as prizes (="3,4"=) |
+| =crew(fleet_id)=, =morale(fleet_id [, change])=, =pay()= | ="name\tmorale\twage\tdays\tunpaid"= lines; the mean morale (after the change); gold paid in a day's wages |
+| =lanes()=, =add_lane(from, fx, fy, to, tx, ty)=, =survey([map_x, map_y])= | ="id\tfrom\tto\tmetres\tmerchants"= lines; the lane's id; the lanes known after a survey |
+| =ambush()=, =crossing(fx, fy, tx, ty)=, =passage()= | ships placed; =true= (an ambushed crossing at sea); the passage ship's fleet id |
+| =infamous()=, =describe()= | the navy hunts the player; the HUD's combat line, or =nil= |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

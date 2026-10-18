@@ -557,6 +557,11 @@ enum {
 	PROP_SEA_DEEP_WATER,
 	PROP_SEA_HARBOURS,
 	PROP_SEA_LIGHTHOUSES,
+	PROP_SEA_COMBAT,
+	PROP_SEA_LIVING_CREWS,
+	PROP_SEA_LANES,
+	PROP_SEA_AMBUSHES,
+	PROP_SEA_AMBUSH_CHANCE,
 
 	N_PROPS
 };
@@ -5328,6 +5333,60 @@ lf_config_class_init(LfConfigClass *klass)
 		"The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea "
 		"(inert while sea.enabled is off) (M15)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-combat:
+	 *
+	 * Naval combat and boarding (M15, U15.2).
+	 */
+	properties[PROP_SEA_COMBAT] = g_param_spec_boolean("sea-combat", NULL,
+		"Naval combat: pirates, privateers and (once you attack a merchant or the navy) navy patrols "
+		"sail out to fight you; your ballistae fire broadsides to port and starboard (Crouch at the "
+		"helm fires the side you look at), Activate alongside throws the grapples and you fight her "
+		"crew on her deck for her hull or her hold (inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-living-crews:
+	 *
+	 * Wages and morale for the player's hands.
+	 */
+	properties[PROP_SEA_LIVING_CREWS] = g_param_spec_boolean("sea-living-crews", NULL,
+		"Your hands draw 2 gold a day each: paid, their morale holds; unpaid, it falls, and the "
+		"unhappiest desert in port.  Morale speeds the reload and wins boardings (inert while "
+		"sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-lanes:
+	 *
+	 * Merchants on sea lanes between the port towns.
+	 */
+	properties[PROP_SEA_LANES] = g_param_spec_boolean("sea-lanes", NULL,
+		"Trade routes between the port towns, drawn on the map, with merchant ships sailing them "
+		"(inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-ambushes:
+	 *
+	 * Ambushes on crossings.
+	 */
+	properties[PROP_SEA_AMBUSHES] = g_param_spec_boolean("sea-ambushes", NULL,
+		"Pirates may ambush a crossing: Daggerfall's ship travel stops at sea with you at the "
+		"passage ship's helm, and a sea lane sailed at the helm may be watched (needs sea.combat) "
+		"(M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-ambush-chance:
+	 *
+	 * The chance of an ambush on one crossing.
+	 */
+	properties[PROP_SEA_AMBUSH_CHANCE] = g_param_spec_double("sea-ambush-chance", NULL,
+		"The chance that pirates ambush one crossing (a ship passage, or twenty minutes on a sea "
+		"lane at the helm) with sea.ambushes (M15)",
+		0.0, 1.0, 0.15, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
