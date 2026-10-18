@@ -205,6 +205,15 @@ static const OptRow look_rows[] = {
 	{ "explore.sense-pulse", LF_N("Dungeon sense"), 0.0, 0 },
 	{ "explore.sense-cooldown", LF_N("Sense cooldown (s)"), 5.0, 0 },
 	{ "explore.lever-echo", LF_N("Lever echo"), 0.0, 0 },
+	/* M14 (U14.8): accessibility and the retro view (the page scrolls) */
+	{ "a11y.reduced-motion", LF_N("Reduced motion"), 0.0, 0 },
+	{ "a11y.flash-intensity", LF_N("Flash strength"), 0.1, OPT_PERCENT },
+	{ "a11y.colour-blind", LF_N("Colour-blind filter"), 0.0, 0 },
+	{ "a11y.colour-blind-mode", LF_N("Colour-blind mode"), 0.0, 0 },
+	{ "a11y.high-contrast", LF_N("High contrast"), 0.0, 0 },
+	{ "video.palettize", LF_N("256 colours"), 0.0, 0 },
+	{ "video.dither", LF_N("Dither"), 0.0, 0 },
+	{ "video.aspect-correct", LF_N("4:3 view"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 

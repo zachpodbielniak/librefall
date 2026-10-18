@@ -835,6 +835,8 @@ lf_ui_manager_draw(
 	lf_ui_manager_layout(self, screen_width, screen_height);
 	order = draw_order(self);
 
+	/* M14 (U14.8): high contrast and the colour-blind filter */
+	lf_ui_skin_apply_accessibility(skin, self->config, screen_width, screen_height);
 	lf_ui_skin_begin(skin, screen_width, screen_height);
 	for (i = 0; i < order->len; i++) {
 		LfUiFrame *frame;

@@ -391,20 +391,42 @@ lf_game_frontend_draw_loading(
  * map pin's beacon, the sense pulse's and the lever echo's marks, and
  * the map-pin and sense-pulse keys.
  *
- * lf_game_look_target_size: TRUE (and the window's size) when the 3D
- * pass must draw into a render texture because a grade is on (retro
- * mode has its own target, which the grade then draws too).
- * lf_game_look_draw_view: draws that target graded; FALSE when the
- * caller must draw it plainly (no grade, or no shader).
+ * lf_game_look_view_frame (M14, U14.8): the 3D pass's target and its
+ * place in the window: lf_a11y_get_view_frame() of video.retro-mode,
+ * video.render-scale and video.aspect-correct, or the window's size when
+ * only a grade or a filter needs a target; FALSE: straight to the
+ * window.  lf_game_look_get_view_rect / _get_camera_aspect read back
+ * the frame of this window size (the whole window when there is none).
+ * lf_game_look_draw_view: draws that target through the grade, the
+ * palette and the colour-blind filter, in that order; FALSE when the
+ * caller must draw it plainly (no pass is on).  lf_game_look_get_passes:
+ * the passes the last view drew ("grade,palettize,colour-blind").
+ * lf_game_look_shutdown frees the passes' GPU data.
  */
 G_GNUC_INTERNAL gboolean
-lf_game_look_target_size(
-	LfGame *game,
-	gint    width,
-	gint    height,
-	gint   *out_width,
-	gint   *out_height
+lf_game_look_view_frame(
+	LfGame      *game,
+	gint         width,
+	gint         height,
+	LfViewFrame *out
 );
+
+G_GNUC_INTERNAL gboolean
+lf_game_look_get_view_rect(
+	LfGame       *game,
+	gint          width,
+	gint          height,
+	GrlRectangle *out
+);
+
+G_GNUC_INTERNAL gfloat
+lf_game_look_get_camera_aspect(LfGame *game);
+
+G_GNUC_INTERNAL const gchar *
+lf_game_look_get_passes(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_look_shutdown(LfGame *game);
 
 G_GNUC_INTERNAL gboolean
 lf_game_look_draw_view(

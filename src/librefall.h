@@ -518,6 +518,9 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M14 (U14.8): accessibility and the retro view */
+#include "look/lf-accessibility.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

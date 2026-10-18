@@ -538,6 +538,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =character/lf-reputation.h= | [[file:../ui/character-windows.org][ui/character-windows.org]] |
 | =achievement/lf-achievements.h= | [[file:../achievements/achievements.org][achievements/achievements.org]] |
 | =look/lf-colour-grade.h= | [[file:../look/colour.org][look/colour.org]] |
+| =look/lf-accessibility.h= | [[file:../look/accessibility.org][look/accessibility.org]] |
 | =explore/lf-map-pins.h= | [[file:../explore/map-pins.org][explore/map-pins.org]] |
 | =explore/lf-way-out.h= | [[file:../explore/way-out.org][explore/way-out.org]] |
 | =explore/lf-dungeon-sense.h= | [[file:../explore/dungeon-sense.org][explore/dungeon-sense.org]] |

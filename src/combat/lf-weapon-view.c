@@ -435,6 +435,8 @@ lf_weapon_view_update(
 	}
 
 	g_object_get(self->config, "controls-head-bobbing", &bobbing, NULL);
+	/* M14 (U14.8): a11y.reduced-motion holds the weapon still */
+	bobbing = bobbing && lf_a11y_get_motion_scale(self->config, LF_MOTION_EFFECT_WEAPON_SWAY) > 0.0;
 	if (bobbing && moving && self->state == LF_WEAPON_STATE_IDLE) {
 		self->bob_phase = fmodf(self->bob_phase + delta * BOB_FREQUENCY * 2.0f * (gfloat)G_PI,
 		                        2.0f * (gfloat)G_PI);

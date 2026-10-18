@@ -38,6 +38,12 @@ video:
   dungeon-textures: classic
   # Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) [0.25 .. 1]
   render-scale: 1
+  # Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14)
+  palettize: false
+  # With video.palettize, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14)
+  dither: false
+  # Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14)
+  aspect-correct: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -474,6 +480,18 @@ morrowind:
   path: null
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
+
+a11y:
+  # Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength (M14)
+  reduced-motion: false
+  # The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); a11y.reduced-motion caps it at 0.25 (M14) [0 .. 1]
+  flash-intensity: 1
+  # A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours: off, protanopia, deuteranopia or tritanopia (M14) [off, protanopia, deuteranopia, tritanopia]
+  colour-blind: off
+  # What a11y.colour-blind does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees) (M14) [correct, simulate]
+  colour-blind-mode: correct
+  # High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer (M14)
+  high-contrast: false
 
 # Input bindings: action: key or [keys]
 input:

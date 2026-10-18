@@ -1,0 +1,52 @@
+#+title: M14 contract: look, sound and VR
+#+description: Units, ordering, shared rules and save conversion of milestone 14 (v0.8.0): lighting, sky and weather, world, the Morrowind layer, UI, audio, VR, accessibility
+#+authors: Zach Podbielniak
+#+categories: librefall design m14
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M14 ends at =v0.8.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 14: look, sound and VR") when every item of the roadmap's M14 list is reachable in the game, documented and covered by tests.  Most of the work is libregnum renderer, audio and VR work, upstream first ([[file:../../AGENTS.md][AGENTS.md]], "libregnum and Dependency Policy").
+
+* How M14 runs
+
+As M10 ([[file:m10-contract.org][m10-contract.org]], "How M10 runs"): the units run in parallel worktrees (=trees/m14-*=, one branch each, a libregnum worktree =trees/m14-*-lrg= on a branch of the same name when the unit changes libregnum); each unit edits the shared files it needs itself, appending at the ends of lists (=src/lf-enums.h= hook points, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the session's attach list, the script API module table, the =lf-dump= command table, the docs indexes); no unit bumps =config.mk=; U14.9 merges in the order below, moves the libregnum submodule pointer, bumps =VERSION_MINOR= to 8 (=0.8.0=), tags =v0.8.0= and pushes it with the tag.  A unit verifies with =make=, its own new tests, the existing tests it touches and =make gir= when it changed public headers, zero warnings; U14.9 runs every target.
+
+This file was written on the =feat/m14-audio= branch (U14.6) because no unit had committed the contract yet; U14.9 reconciles it with the other units' copies.
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): a unit that changes a saved layout raises that section's version and adds its conversion step with a test on a hand-written old-layout fixture; new sections start at version 1.
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U14.1 | Lighting: 3D shadow maps and spell shadows, the volumetric air pass, clustered lights, interior lighting rules, full colour grading on the M8 presets |
+| U14.2 | Sky and weather: the enhanced sky (sun and moon discs, stars), weather by preset skies, volumetric clouds and cloud shadows, weather fronts and a regional weather map, distant storms, lightning bolts and delayed thunder, rain curtains, the rest time-lapse, daily wind with flora sway, snow that builds and takes tracks, seasonal nature flats |
+| U14.3 | World: the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees (our own meshes) |
+| U14.4 | Morrowind layer (the M9 readers, opt-in): first-person arms, hands and weapons, a skinned third-person body, armour and clothing mapped from Daggerfall items, weapon sheathing, spell effects, third-person climbing animations |
+| U14.5 | UI: the Plus skin with every window modern and a live skin switch, weapon glow, blood decals, first-person shield and weapon widgets, handheld torches |
+| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience (reverb zones, dungeon fog, low-pass), looping sound beds and a wind bed, MIDI out |
+| U14.7 | VR on libregnum's =src/vr/= (OpenXR): =--vr= / =video.vr=, head tracking, motion-controller aiming, swinging and casting, a world-space UI, comfort options |
+| U14.8 | Accessibility: reduced motion, colour-blind and high-contrast palettes, retro extras (palettize, dither, aspect) |
+| U14.9 | Integration: merge U14.1 .. U14.8 (libregnum branches first), window shots, every target, the roadmap and dfo-gap status, =v0.8.0= |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** U14.8 accessibility
+
+Branch =feat/m14-access= (worktree =trees/m14-access=); libregnum branch =feat/m14-access= (worktree =trees/m14-access-lrg=, from libregnum master =66501ac=): the integration merges it into libregnum master and moves the submodule pointer before the librefall merge (librefall's branch needs its API).  Design page: [[file:../look/accessibility.org][look/accessibility.org]].
+
+- libregnum (upstream first; docs =docs/modules/postprocess/accessibility.org=, =palettize.org=, =graphics/index.org=): =LrgColorblindFilter= made real (it was a stub that drew nothing): Machado et al. 2009 simulation matrices in linear light, daltonization (=I + D (I - S)=), the strength mix, =get_matrix()=, =is_identity()=, =apply_rgb()= (the CPU reference), a GLSL 330 shader, =draw_texture()= and the post processor's =apply=; =LrgPalettize= (new final =LrgPostEffect=): a palette of 1 .. 256 colours (=set_palette()= from =GBytes=, =G_IO_ERROR_INVALID_DATA= otherwise, the old palette kept), the exact nearest colour (lowest index on ties), a 32^3 lookup table the shader samples, the 8 x 8 Bayer ordered dither (=dither=, =dither-strength=, =dither-scale=), =apply_rgb()=, =draw_texture()=; =LrgCamera3D:aspect= (=lrg_camera3d_set_aspect()=: a projection aspect override, 0 = the target's own).  Tests =tests/test-accessibility-filters.c= (13: the colour-blind identities, neutrals, the primaries' simulations worked by hand, half strength, correction separating confused pairs as the viewer sees them; nearest colour against a brute force, ties, every table cell, apply, the Bayer matrix, the dither's share of white, the error paths; the camera aspect).  =make gir= clean.
+- librefall types (public): =src/look/lf-accessibility.h= (=LfColourBlind=, =LfColourBlindMode=, =LfMotionEffect=, =LfViewFrame=, the =lf_a11y_*= functions: the global flash intensity =lf_a11y_get_flash_intensity()= / =lf_a11y_scale_flash()= every full-screen flash consults, the motion scales, the capped recoil, the high-contrast colours, the effects' setup, the view frame); =LfUiSkin= gains =lf_ui_skin_apply_accessibility()=, =_get_high_contrast()=, =_filter_color()=, =LF_UI_SKIN_OUTLINE= (high contrast and the colour-blind filter in the interface's dispatch: both skins); =LfWeatherView= gains =lf_weather_view_set_flash_scale()= (for U14.2: lightning is scaled through it every frame); =LfHeldMap= gains =lf_held_map_set_sway()=.
+- Wiring: the damage flash (=lf-ui-hud-pieces.c=) and lightning honour the flash intensity; the head bob (=lf-game-m7.c=), the weapon bob (=LfWeaponView=), the held map's sway and the hit recoil follow reduced motion; the crosshair grows and a large pointer is drawn under high contrast; =lf-game-look.c= runs the 3D view's passes grade -> palette -> colour-blind through intermediate targets and places the view by =lf_a11y_get_view_frame()= (4:3 with black bars, retro 320 x 200 stretched with 1.2-tall pixels and the camera told 4:3); =view_target_size()= in =lf-game.c= uses it (=retro_size()= and =lf_game_look_target_size()= are gone: U14.1, which grades the view, meets this on merge).
+- Options (classic by default, =make regen= run): new section =a11y= (appended to the section list): =a11y.reduced-motion= (=false=), =a11y.flash-intensity= (1), =a11y.colour-blind= (=off=), =a11y.colour-blind-mode= (=correct=), =a11y.high-contrast= (=false=); =video.palettize=, =video.dither=, =video.aspect-correct= (=false=; their properties appended at the end of the enum, so they print last in =video=).  All on the options window's Look page (appended rows; the page scrolls).
+- Script functions: =lf.a11y.flash()=, =motion(effect)=, =recoil()=, =view_frame(w, h)=, =passes()= (=src/scripting/lf-script-api-a11y.c=, =X(a11y)= appended to the module table and the nested areas).
+- No hooks, actions, CLI flags or saved sections.
+- Tests: =tests/test-accessibility.c= (9: option mapping and refusal, flash and motion, the still held map, the high-contrast colours, the skin's outlined text and filtered fills through a recording skin, the effects' setup, the view frames, the damage flash honouring the intensity on a started synthetic game, the crosshair); =tests/window/m14-access.lua= (14 shots: classic, high-contrast HUD and window, each colour-blind filter corrected and one simulated, palettized, dithered, retro dithered, the 4:3 retro and full views, reduced motion) and =m14-access-modern.lua= (the same in the modern skin), both run once and pass.  Existing =test-config=, =test-hud=, =test-look=, =test-ui=, =test-ui-hud-pieces=, =test-weather=, =test-m7-docs= pass.
+- Left: the colour-blind filter recolours the UI's text and fills but not its textures (the classic art, icons); the system cursor stays visible over the large pointer (the template does not expose the window to hide it); a palettized view uses =ART_PAL.COL= (the textures' palette), not the screen's =PAL.PAL=; the 1.2 pixel stretch is the 3D view's only (the classic UI canvas keeps square pixels); the high-contrast outline is about a pixel at common sizes and the classic skin's own drop shadow still shows under it; there is nothing to subtitle (no spoken lines in play), and key remapping is M8's; the colour-blind window shots are of a snowy town, so the differences between them are subtle.

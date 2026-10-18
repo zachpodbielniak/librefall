@@ -181,7 +181,8 @@ on_player_damaged(
 	game = LF_GAME(user_data);
 	if (amount <= 0)
 		return;
-	g_object_get(game->config, "controls-camera-recoil", &recoil, NULL);
+	/* M14 (U14.8): a11y.reduced-motion caps the shake at "low" */
+	recoil = (gint)lf_a11y_get_camera_recoil(game->config);
 	lf_camera_rig_add_recoil(game->rig, (LfCameraRecoil)recoil,
 	                         (gfloat)amount / (gfloat)MAX(lf_entity_get_max_health(player), 1));
 }
@@ -1182,6 +1183,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	/* GPU data goes while the window (and its context) still exists */
 	g_clear_object(&self->game->retro_target);
 	g_clear_object(&self->game->colour_grade);
+	lf_game_look_shutdown(self->game);
 	if (self->game->overworld != NULL)
 		lf_overworld_release_gpu(self->game->overworld);
 	if (self->game->session != NULL) {
@@ -1686,35 +1688,13 @@ take_screenshot(LfGame *game)
  * shown instead of the world).  Skipped without handlers.
  */
 /*
- * retro_size:
- * The 3D target's size for a @width x @height window
- * (lf_render_target_size()): video.retro-mode's 200 or 400 rows (M7
- * acceptance, DFU RetroRenderingMode, point sampled), else
- * video.render-scale's fraction (U8.6, smooth); FALSE when the view is
- * drawn straight to the window.
- */
-static gboolean
-retro_size(
-	LfGame   *game,
-	gint      width,
-	gint      height,
-	gint     *out_width,
-	gint     *out_height,
-	gboolean *out_point
-){
-	gint mode;
-	gdouble scale;
-
-	g_object_get(game->config, "video-retro-mode", &mode, "video-render-scale", &scale, NULL);
-	return lf_render_target_size((LfRetroMode)mode, scale, width, height, out_width, out_height,
-	                             out_point);
-}
-
-/*
  * view_target_size:
- * The 3D pass's render texture, if any: retro_size()'s (retro mode or the
- * render scale), else the window's own size while a colour grade is on
- * (U8.8; smooth, nothing is scaled).  FALSE: straight to the window.
+ * The 3D pass's render texture, if any: video.retro-mode's 200 or 400
+ * rows (M7 acceptance, DFU RetroRenderingMode, point sampled), else
+ * video.render-scale's fraction (U8.6, smooth), else the window's own
+ * size while a colour grade (U8.8) or an M14 filter is on; with
+ * video.aspect-correct a 4:3 view (M14, lf_game_look_view_frame()).
+ * FALSE: straight to the window.
  */
 static gboolean
 view_target_size(
@@ -1725,10 +1705,14 @@ view_target_size(
 	gint     *out_height,
 	gboolean *out_point
 ){
-	if (retro_size(game, width, height, out_width, out_height, out_point))
-		return TRUE;
-	*out_point = FALSE;
-	return lf_game_look_target_size(game, width, height, out_width, out_height);
+	LfViewFrame frame;
+
+	if (!lf_game_look_view_frame(game, width, height, &frame))
+		return FALSE;
+	*out_width = frame.target_width;
+	*out_height = frame.target_height;
+	*out_point = frame.point;
+	return TRUE;
 }
 
 /*
@@ -1780,6 +1764,10 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 	} else if (game->retro_target != NULL && !game->world_ready) {
 		g_clear_object(&game->retro_target);
 	}
+	/* M14 (U14.8): a stretched retro view (video.aspect-correct) keeps
+	 * the window's 4:3 shape in its projection */
+	lrg_camera3d_set_aspect(lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template)),
+	                        game->retro_active ? lf_game_look_get_camera_aspect(game) : 0.0f);
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_draw(template);
 }
 
@@ -1810,10 +1798,20 @@ end_retro(
 	src.y = 0.0f;
 	src.width = (gfloat)grl_render_texture_get_width(game->retro_target);
 	src.height = -(gfloat)grl_render_texture_get_height(game->retro_target);
-	dst.x = 0.0f;
-	dst.y = 0.0f;
-	dst.width = (gfloat)width;
-	dst.height = (gfloat)height;
+	/* M14 (U14.8): video.aspect-correct's 4:3 rectangle, black bars */
+	if (lf_game_look_get_view_rect(game, width, height, &dst) &&
+	    (dst.width < (gfloat)width || dst.height < (gfloat)height)) {
+		g_autoptr(GrlColor) bars = grl_color_new(0, 0, 0, 255);
+		gint right;
+		gint bottom;
+
+		right = (gint)(dst.x + dst.width);
+		bottom = (gint)(dst.y + dst.height);
+		grl_draw_rectangle(0, 0, width, (gint)dst.y, bars);
+		grl_draw_rectangle(0, bottom, width, height - bottom, bars);
+		grl_draw_rectangle(0, 0, (gint)dst.x, height, bars);
+		grl_draw_rectangle(right, 0, width - right, height, bars);
+	}
 	origin.x = 0.0f;
 	origin.y = 0.0f;
 	white.r = 255;
@@ -1853,6 +1851,60 @@ draw_pad_pointer(LfGame *game)
 	grl_draw_line(x, y, x, y + 12, &edge);
 	grl_draw_line(x, y, x + 6, y + 12, &edge);
 	grl_draw_line(x, y + 12, x + 6, y + 12, &edge);
+}
+
+/*
+ * M14 (U14.8): under a11y.high-contrast a large yellow arrow, outlined in
+ * black, at the free pointer (the pad's, else the mouse's; the system
+ * cursor's tip sits on its tip), scaled with the window's height.
+ */
+static void
+draw_access_pointer(
+	LfGame *game,
+	gint    height
+){
+	GrlVector2 a;
+	GrlVector2 b;
+	GrlVector2 c;
+	GrlColor fill;
+	GrlColor edge;
+	gfloat size;
+	gfloat x;
+	gfloat y;
+
+	if (game->captured || !lf_a11y_get_high_contrast(game->config))
+		return;
+	if (game->pad_pointer) {
+		x = game->pad_pointer_at[0];
+		y = game->pad_pointer_at[1];
+	} else {
+		x = (gfloat)grl_input_get_mouse_x();
+		y = (gfloat)grl_input_get_mouse_y();
+	}
+	size = MAX((gfloat)LF_A11Y_CURSOR_SIZE * (gfloat)height / 1080.0f, 28.0f);
+	edge.r = 0;
+	edge.g = 0;
+	edge.b = 0;
+	edge.a = 255;
+	fill.r = 255;
+	fill.g = 230;
+	fill.b = 40;
+	fill.a = 255;
+	/* the outline: the same arrow, a little larger, behind */
+	a.x = x - 2.0f;
+	a.y = y - 3.0f;
+	b.x = x - 2.0f;
+	b.y = y + size + 3.0f;
+	c.x = x + size * 0.72f + 3.0f;
+	c.y = y + size * 0.72f + 1.0f;
+	grl_draw_triangle(&a, &b, &c, &edge);
+	a.x = x;
+	a.y = y;
+	b.x = x;
+	b.y = y + size;
+	c.x = x + size * 0.72f;
+	c.y = y + size * 0.72f;
+	grl_draw_triangle(&a, &b, &c, &fill);
 }
 
 static void
@@ -1897,6 +1949,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 			lf_ui_manager_draw(self->game->ui, width, height);
 		}
 		emit_draw_hud(self->game, width, height, TRUE);
+		draw_access_pointer(self->game, height);
 		if (self->game->screenshot_path != NULL)
 			take_screenshot(self->game);
 		return;
@@ -1929,8 +1982,12 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 	/* M8 lane: the lightning flash and the fog veil (rain and snow are in
 	 * the 3D pass since the M7 contract) */
-	if (self->game->weather_view != NULL)
+	if (self->game->weather_view != NULL) {
+		/* M14 (U14.8): the global flash intensity */
+		lf_weather_view_set_flash_scale(self->game->weather_view,
+		                                (gfloat)lf_a11y_get_flash_intensity(self->game->config));
 		lf_weather_view_draw(self->game->weather_view, width, height);
+	}
 
 	/* M3: the first-person weapon under the HUD, standing above a docked
 	 * large HUD (post-M7; the offset uses the last frame's UI layout) */
@@ -1972,7 +2029,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	}
 
 	emit_draw_hud(self->game, width, height, FALSE);
-	draw_pad_pointer(self->game);
+	if (lf_a11y_get_high_contrast(self->game->config))
+		draw_access_pointer(self->game, height);
+	else
+		draw_pad_pointer(self->game);
 	lf_perf_end(LF_PERF_UI);
 
 	/* last: the capture holds everything this frame drew */

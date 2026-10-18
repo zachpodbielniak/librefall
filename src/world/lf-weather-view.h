@@ -177,6 +177,20 @@ lf_weather_view_is_flashing(LfWeatherView *self);
 GObject *
 lf_weather_view_get_manager(LfWeatherView *self);
 
+/**
+ * lf_weather_view_set_flash_scale:
+ * @self: an #LfWeatherView
+ * @scale: 0 .. 1 of the lightning's own flash strength
+ *
+ * Scales the lightning flash (M14: the global flash intensity,
+ * lf_a11y_get_flash_intensity(); the game sets it every frame).
+ */
+void
+lf_weather_view_set_flash_scale(
+	LfWeatherView *self,
+	gfloat         scale
+);
+
 G_END_DECLS
 
 #endif /* LF_WEATHER_VIEW_H */

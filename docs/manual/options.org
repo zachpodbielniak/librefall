@@ -37,7 +37,7 @@ Pause (Escape twice) or the title menu, *Options*.  Seven pages:
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
 | Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial, illegal rest warning, the wagon at dungeon exits, the large HUD docked, its undocked size and place, the weapon above it |
 | Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand, dungeon textures, smaller dungeons, varied random enemies, replacement packs * |
-| Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]) |
+| Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]); reduced motion, the flash strength, the colour-blind filter and its mode, high contrast, 256 colours, dither, the 4:3 view (M14; [[file:../look/accessibility.org][look/accessibility.org]]) |
 
 Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Controls, Keys).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
 
@@ -87,6 +87,9 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.texture-filter= | ="point-mipmapped"= | string | How world textures are sampled: point, point-mipmapped (Daggerfall Unity's Point filter with mipmaps), bilinear or trilinear; an unknown name keeps point-mipmapped |
 | =video.retro-mode= | =off= | off, 320x200, 640x400 | Draw the 3D view at a low resolution and scale it up with point sampling: off, 320x200 (200 pixels high, classic Daggerfall) or 640x400; the HUD and windows stay sharp (Daggerfall Unity RetroRenderingMode; M7) |
 | =video.render-scale= | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution and scale it up smoothly; the HUD and windows stay sharp; =video.retro-mode= wins when it is on (M8; [[file:../frontend/graphics.org][frontend/graphics.org]]) |
+| =video.palettize= | =false= | boolean | Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14; [[file:../look/accessibility.org][look/accessibility.org]]) |
+| =video.dither= | =false= | boolean | With =video.palettize=, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14) |
+| =video.aspect-correct= | =false= | boolean | Show the 3D view at 4:3 in the middle of the window; with =video.retro-mode= it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14) |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 
 ** =camera=
@@ -438,6 +441,18 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 |-----+---------+--------+---------|
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+
+** =a11y=
+
+Accessibility (M14; [[file:../look/accessibility.org][look/accessibility.org]]).  Everything is off by default: a plain run is the base game.  The options window's Look page lists them under the colour options (the page scrolls).  =a11y.flash-intensity= is the one dial every full-screen flash consults (the damage flash, lightning); =a11y.reduced-motion= caps it at a quarter and stills the camera.  The colour-blind filter recolours the 3D view (after the colour grade and the palette) and the UI's text and fill colours; the UI's art is drawn as it is.  High contrast works in both skins.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =a11y.reduced-motion= | =false= | boolean | Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength |
+| =a11y.flash-intensity= | =1= | 0 .. 1 | The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); =a11y.reduced-motion= caps it at 0.25 |
+| =a11y.colour-blind= | =off= | off, protanopia, deuteranopia, tritanopia | A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours |
+| =a11y.colour-blind-mode= | =correct= | correct, simulate | What =a11y.colour-blind= does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees, for checking art) |
+| =a11y.high-contrast= | =false= | boolean | High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer |
 
 ** =input=
 

@@ -623,6 +623,9 @@ update_flash(
 	root = part(ui, "HudDamageFlash", LF_TYPE_UI_FRAME);
 	alpha = hud != NULL && lf_hud_is_enabled(hud, "ui-damage-flash")
 	        ? lf_hit_numbers_get_flash(lf_hud_get_hit_numbers(hud)) : 0.0f;
+	/* M14 (U14.8): the global flash intensity (a11y.flash-intensity,
+	 * a11y.reduced-motion) */
+	alpha = lf_a11y_scale_flash(lf_ui_manager_get_config(ui), alpha);
 	state->flash = alpha;
 	if (root == NULL)
 		return;

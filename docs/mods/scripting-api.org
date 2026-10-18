@@ -920,6 +920,18 @@ Owned horses and wagons.  The model functions need a session (headless too) and,
 | =open_yard(yard)=, =yard_take(index)= | the yard window; a row taken as a click and Take |
 | =open_holdings([cargo])=, =holdings_lines()= | the holdings window (the Cargo tab when true); its rows joined by ="\n"=, =nil= closed |
 
+** lf.a11y (=src/scripting/lf-script-api-a11y.c=, M14 U14.8; [[file:../look/accessibility.org][look/accessibility.org]])
+
+What the accessibility and retro options give.  The options are =a11y.*=, =video.palettize=, =video.dither= and =video.aspect-correct= keys of =lf.config_get= / =lf.config_set=; these read the effective values (a session is needed, headless too; =passes()= needs the windowed game).
+
+| Function | Returns |
+|----------+---------|
+| =flash()= | the global flash intensity, 0 .. 1 (=a11y.flash-intensity=, capped by =a11y.reduced-motion=) |
+| =motion(effect)= | the share of =head-bob=, =camera-shake= or =weapon-sway= shown (an unknown name raises) |
+| =recoil()= | the camera recoil in effect, a nick of =controls.camera-recoil= |
+| =view_frame(w, h)= | ="target_w,target_h,x,y,w,h,aspect"=: the 3D view's target and place in a w x h window (aspect 0: the target's own) |
+| =passes()= | the post passes the last 3D view drew, in order (="grade,palettize,colour-blind"=, =""= for none) |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].
