@@ -281,6 +281,24 @@ G_BEGIN_DECLS
  * @LF_HOOK_SURVIVAL_THRESHOLD: a survival need (hunger, thirst, sleep,
  *   wetness, the felt temperature) entered another stage (broadcast; M13
  *   U13.7, docs/survival/survival.org)
+ * @LF_HOOK_LAW_CHALLENGED: a guard stops a known criminal (broadcast;
+ *   M13 U13.8, docs/crime/law.org)
+ * @LF_HOOK_LAW_ANSWERED: the player answered a guard's challenge
+ *   (broadcast; M13 U13.8)
+ * @LF_HOOK_BOUNTY_CHANGED: a region's bounty changed (broadcast; M13
+ *   U13.8)
+ * @LF_HOOK_BANISHMENT_CHANGED: a banishment started or ended (court,
+ *   term, pardon; broadcast; M13 U13.8)
+ * @LF_HOOK_PENANCE_DONE: a temple penance was done (broadcast; M13
+ *   U13.8)
+ * @LF_HOOK_GUILD_EXPELLING: a guild is about to expel the player; a
+ *   deny keeps the membership (decision; M13 U13.8: probation)
+ * @LF_HOOK_GUILD_PROBATION: a guild probation started, cleared or
+ *   ended in expulsion (broadcast; M13 U13.8)
+ * @LF_HOOK_ITEM_FENCED: a fence bought a stolen item (broadcast; M13
+ *   U13.8)
+ * @LF_HOOK_COMMUNITY_SERVICE: community service started, was done or
+ *   failed (broadcast; M13 U13.8)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -502,6 +520,17 @@ typedef enum {
 
 	/* M13 (U13.7): survival */
 	LF_HOOK_SURVIVAL_THRESHOLD,
+
+	/* M13 (U13.8): law and standing */
+	LF_HOOK_LAW_CHALLENGED,
+	LF_HOOK_LAW_ANSWERED,
+	LF_HOOK_BOUNTY_CHANGED,
+	LF_HOOK_BANISHMENT_CHANGED,
+	LF_HOOK_PENANCE_DONE,
+	LF_HOOK_GUILD_EXPELLING,
+	LF_HOOK_GUILD_PROBATION,
+	LF_HOOK_ITEM_FENCED,
+	LF_HOOK_COMMUNITY_SERVICE,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1987,6 +2016,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_BUSINESS: business management: staff, prices,
  *   stock, accounts (M13, U13.5)
  * @LF_UI_WINDOW_KIND_LEDGER: the investments and the ledger (M13, U13.5)
+ * @LF_UI_WINDOW_KIND_LAW: the law page: each region's laws, the bounties,
+ *   standing, banishments and probations (M13, U13.8)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2041,20 +2072,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FEATURES,
 	LF_UI_WINDOW_KIND_TUTORIAL,
 	LF_UI_WINDOW_KIND_OVERHAULS,
-	LF_UI_WINDOW_KIND_MAP,
-	LF_UI_WINDOW_KIND_STEED_YARD,
-	LF_UI_WINDOW_KIND_HOLDINGS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_DELVES,
-	LF_UI_WINDOW_KIND_PROFESSIONS,
-	LF_UI_WINDOW_KIND_RECIPES,
-	LF_UI_WINDOW_KIND_MATERIALS_BAG,
-	LF_UI_WINDOW_KIND_WORLD_QUESTS,
-	LF_UI_WINDOW_KIND_HUNT_BOARD,
-	LF_UI_WINDOW_KIND_PROPERTY_MARKET,
 	LF_UI_WINDOW_KIND_PROPERTIES,
 	LF_UI_WINDOW_KIND_BUSINESS,
-	LF_UI_WINDOW_KIND_LEDGER
+	LF_UI_WINDOW_KIND_LEDGER,
+	LF_UI_WINDOW_KIND_LAW
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

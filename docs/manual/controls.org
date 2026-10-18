@@ -94,6 +94,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |
 | =held-map= | unbound (the map held in the hands, M10) |
+| =law= | keypad 8, =KP8= (the law page: bounties, banishments, standing, the services of the place; M13, [[file:../crime/law.org][crime/law.org]]) |
 | =rest= | R |
 | =transport= | T |
 | =pause= | Escape |

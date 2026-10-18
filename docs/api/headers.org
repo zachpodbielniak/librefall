@@ -106,6 +106,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =crime/lf-crime-formulas.h= | [[file:../crime/00_index.org][crime/00_index.org]] |
 | =crime/lf-crime-system.h= | [[file:../crime/crime.org][crime/crime.org]] |
 | =crime/lf-town-watch.h= | [[file:../crime/town-watch.org][crime/town-watch.org]] |
+| =crime/lf-law.h= | [[file:../crime/law.org][crime/law.org]] |
 
 * =src/economy/=
 
@@ -513,6 +514,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =ui/windows/court/lf-ui-court-window.h= | [[file:../crime/court.org][crime/court.org]] |
+
+* =src/ui/windows/law/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/law/lf-ui-law-window.h= | [[file:../crime/law.org][crime/law.org]] |
 
 * =src/ui/windows/credits/=
 

@@ -1308,6 +1308,37 @@ The session's survival (=LfSurvival=).  Needs are =hunger=, =thirst=, =sleep=, =
 | =fires()=, =fire(i)=, =heat(x, y, z)= | integer; ="x y z hours"= or =nil=; number | the burning campfires, one of them, the fires' warmth at a point |
 | =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)= | string; ="Name (price);..."= or =nil=; boolean | the tavern menu here or of a place, its rows, buying one ([[file:../survival/taverns.org][survival/taverns.org]]) |
 
+** lf.law (=src/scripting/lf-script-api-law.c=, M13 U13.8; [[file:../crime/law.org][crime/law.org]])
+
+The session's law (=LfLaw=).  Regions default to the player's; item ids are uids of items the player carries.  What the law refuses (no gold, the wrong place, nothing to atone for) returns =false= and posts the reason as a message; bad arguments raise.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()= | boolean | =law.enabled= |
+| =bounty([region])=, =bounty_crime([region])= | integer; crime nick | the gold owed; the bounty's worst crime (=none=) |
+| =add_bounty(gold [, crime [, region]])= | integer | the new bounty (crime =criminal-conspiracy= by default); gold 0 or less raises |
+| =clear_bounty([region])= | =true= | |
+| =known([region])= | boolean | the watch knows the player |
+| =fine([region])= | integer | what a challenge would ask |
+| =challenge()= | boolean | a guard stops the player now |
+| =challenged()= | integer | the waiting challenge's region, -1 |
+| =answer(answer)= | boolean | =pay=, =surrender=, =resist=; another word raises |
+| =banished([region])= | number | days left, -1 for ever, 0 none |
+| =banish(days [, region])= | =true= | 0 days: for ever; negative raises |
+| =pardon([region])= | boolean | lifts a banishment (=false= when there is none) |
+| =pardon_price([region])=, =buy_pardon([region])= | integer; boolean | in a temple or palace |
+| =penance(kind [, region])=, =penance_price([region])= | boolean; integer | =gold= or =deed=, in a temple |
+| =serve([plea])= | =service= or a punishment nick | judges the pursued crime (=lf_court_sentence()=) and serves it, prison as community service when offered |
+| =service()= | ="region,hours,days"= or =nil= | the running community service |
+| =probation(faction)=, =probations()= | number; factions, comma separated | days left |
+| =breach(faction)= | boolean | a breach of the guild's rules |
+| =stolen(uid)=, =mark_stolen(uid)=, =stolen_count()= | boolean; boolean; integer | |
+| =fence_price(uid)=, =fence(uid)= | integer; integer | the gold paid, -1 when refused |
+| =confiscate()= | integer | the stacks the court takes |
+| =venue()= | =none=, =temple=, =palace=, =fence= | where the player stands |
+| =lines()= | string | the law page's lines, ="\n"= joined |
+| =open()= | boolean | the law page (windowed game; raises headless) |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

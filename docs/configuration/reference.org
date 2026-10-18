@@ -339,3 +339,13 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =survival.auto-consume= | boolean | =true= |  | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
 | =survival.rest-warning= | boolean | =false= |  | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
 | =survival.hud= | boolean | =true= |  | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |
+| =law.enabled= | boolean | =false= |  | Law and standing: bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13; false: Daggerfall's crime and court only) |
+| =law.challenge= | boolean | =true= |  | A guard who sees a player the region's watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay the fine, come quietly or resist, instead of the classic call of the watch (M13, with law.enabled) |
+| =law.banish-days= | integer | =30= | 0 .. 3650 | Days a court's banishment lasts before it lifts by itself; 0: for ever, as Daggerfall (M13, with law.enabled) |
+| =law.community-service= | boolean | =true= |  | A prison sentence may be served as community service instead: 8 hours of work per day of prison, within twice the days, while staying in the region (M13, with law.enabled) |
+| =law.stolen-goods= | boolean | =true= |  | Items stolen from houses and shops are marked stolen: merchants refuse them, fences buy them at a discount, a guilty verdict takes them (M13, with law.enabled) |
+| =law.report-chance= | integer | =25= | 0 .. 100 | Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, with law.stolen-goods) |
+| =law.fence-rate= | integer | =50= | 1 .. 100 | Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for stolen goods (M13, with law.stolen-goods) |
+| =law.guild-probation= | boolean | =true= |  | A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts the player on probation instead of expelling them; a second breach expels (M13, with law.enabled) |
+| =law.probation-days= | integer | =14= | 1 .. 365 | Days a guild probation lasts (M13, with law.guild-probation) |
+| =law.services-anywhere= | boolean | =false= |  | Buy pardons, do penance and fence goods from the law page anywhere, not only in temples, palaces and fences (M13, with law.enabled) |

@@ -597,6 +597,10 @@
 #include "survival/lf-survival.h"
 #include "ui/windows/survival/lf-ui-survival.h"
 
+/* M13 (U13.8): law and standing */
+#include "crime/lf-law.h"
+#include "ui/windows/law/lf-ui-law-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -437,6 +437,18 @@ enum {
 	PROP_SURVIVAL_REST_WARNING,
 	PROP_SURVIVAL_HUD,
 
+	/* law: (M13 U13.8) */
+	PROP_LAW_ENABLED,
+	PROP_LAW_CHALLENGE,
+	PROP_LAW_BANISH_DAYS,
+	PROP_LAW_COMMUNITY_SERVICE,
+	PROP_LAW_STOLEN_GOODS,
+	PROP_LAW_REPORT_CHANCE,
+	PROP_LAW_FENCE_RATE,
+	PROP_LAW_GUILD_PROBATION,
+	PROP_LAW_PROBATION_DAYS,
+	PROP_LAW_SERVICES_ANYWHERE,
+
 	N_PROPS
 };
 
@@ -587,7 +599,10 @@ static const DefaultBinding default_bindings[] = {
 	 * survival.enabled) */
 	{ "survival-use",             { "KP5", NULL } },
 	{ "camp",                     { "KP6", NULL } },
-	{ "campfire",                 { "KP7", NULL } }
+	{ "campfire",                 { "KP7", NULL } },
+	/* M13 (U13.8): the law page (bounties, banishments, standing; with
+	 * law.enabled) */
+	{ "law",                      { "KP8", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -4224,6 +4239,109 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_SURVIVAL_HUD] = g_param_spec_boolean("survival-hud", NULL,
 		"Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD "
 		"while survival is on (M13)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-enabled:
+	 *
+	 * Law and standing beyond the classic crime system.
+	 */
+	properties[PROP_LAW_ENABLED] = g_param_spec_boolean("law-enabled", NULL,
+		"Law and standing: bounties per region that sentences and fines pay, guards who "
+		"challenge a known criminal, timed banishment, pardons, temple penance, guild "
+		"probation, stolen goods and fences (M13; false: Daggerfall's crime and court only)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-challenge:
+	 *
+	 * Guards challenge known criminals on sight.
+	 */
+	properties[PROP_LAW_CHALLENGE] = g_param_spec_boolean("law-challenge", NULL,
+		"A guard who sees a player the region's watch knows (a bounty, a banishment, a legal "
+		"reputation below -10) stops them: pay the fine, come quietly or resist, instead of "
+		"the classic call of the watch (M13, with law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-banish-days:
+	 *
+	 * Days a court's banishment lasts.
+	 */
+	properties[PROP_LAW_BANISH_DAYS] = g_param_spec_int("law-banish-days", NULL,
+		"Days a court's banishment lasts before it lifts by itself; 0: for ever, as "
+		"Daggerfall (M13, with law.enabled)",
+		0, 3650, 30, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-community-service:
+	 *
+	 * The court offers community service instead of prison.
+	 */
+	properties[PROP_LAW_COMMUNITY_SERVICE] = g_param_spec_boolean("law-community-service", NULL,
+		"A prison sentence may be served as community service instead: 8 hours of work per "
+		"day of prison, within twice the days, while staying in the region (M13, with "
+		"law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-stolen-goods:
+	 *
+	 * Stolen items carry a mark.
+	 */
+	properties[PROP_LAW_STOLEN_GOODS] = g_param_spec_boolean("law-stolen-goods", NULL,
+		"Items stolen from houses and shops are marked stolen: merchants refuse them, fences "
+		"buy them at a discount, a guilty verdict takes them (M13, with law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-report-chance:
+	 *
+	 * The chance a merchant offered stolen goods calls the watch.
+	 */
+	properties[PROP_LAW_REPORT_CHANCE] = g_param_spec_int("law-report-chance", NULL,
+		"Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, "
+		"with law.stolen-goods)",
+		0, 100, 25, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-fence-rate:
+	 *
+	 * What fences pay.
+	 */
+	properties[PROP_LAW_FENCE_RATE] = g_param_spec_int("law-fence-rate", NULL,
+		"Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for "
+		"stolen goods (M13, with law.stolen-goods)",
+		1, 100, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-guild-probation:
+	 *
+	 * Guild breaches put the player on probation.
+	 */
+	properties[PROP_LAW_GUILD_PROBATION] = g_param_spec_boolean("law-guild-probation", NULL,
+		"A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts "
+		"the player on probation instead of expelling them; a second breach expels (M13, with "
+		"law.enabled)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-probation-days:
+	 *
+	 * Days a guild probation lasts.
+	 */
+	properties[PROP_LAW_PROBATION_DAYS] = g_param_spec_int("law-probation-days", NULL,
+		"Days a guild probation lasts (M13, with law.guild-probation)",
+		1, 365, 14, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-services-anywhere:
+	 *
+	 * Pardons, penance and fences anywhere.
+	 */
+	properties[PROP_LAW_SERVICES_ANYWHERE] = g_param_spec_boolean("law-services-anywhere", NULL,
+		"Buy pardons, do penance and fence goods from the law page anywhere, not only in "
+		"temples, palaces and fences (M13, with law.enabled)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

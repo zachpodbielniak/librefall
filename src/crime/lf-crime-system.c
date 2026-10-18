@@ -1008,6 +1008,19 @@ lf_crime_system_is_surrender_asked(LfCrimeSystem *self)
 	return self->surrender_asked;
 }
 
+/* law.enabled and law.challenge: the law's challenge replaces the roll */
+static gboolean
+law_challenges(LfCrimeSystem *self)
+{
+	gboolean enabled;
+	gboolean challenge;
+
+	if (self->config == NULL)
+		return FALSE;
+	g_object_get(self->config, "law-enabled", &enabled, "law-challenge", &challenge, NULL);
+	return enabled && challenge;
+}
+
 /*
  * minute_guards:
  * PlayerEntity.Update's per-minute loop: a reputation below -10 (5%)
@@ -1044,6 +1057,10 @@ minute_guards(
 	if (region < 0 || (self->legal[region] >= -10 && !self->banished[region]))
 		return;
 	if (self->arrested || !lf_crime_is_player_in_town(session, FALSE, FALSE))
+		return;
+	/* M13 (U13.8): with law.challenge the watch challenges the player
+	 * instead (lf-law.c rolls the same odds) */
+	if (law_challenges(self))
 		return;
 	random = lf_session_get_random(session);
 	if (random == NULL)
@@ -1568,6 +1585,54 @@ lf_crime_system_finish_sentence(
 	}
 	for (i = 0; i < guards->len; i++)
 		lf_entity_manager_remove(entities, LF_ENTITY(g_ptr_array_index(guards, i)));
+}
+
+/* M13 (U13.8): the law's private needs (lf-crime-private.h) */
+
+void
+lf_crime_system_charge(
+	LfCrimeSystem *self,
+	LfSession     *session,
+	LfCrime        crime,
+	gint           region
+){
+	LfWorld *world;
+	gint map_x;
+	gint map_y;
+
+	g_return_if_fail(LF_IS_CRIME_SYSTEM(self));
+
+	if (crime == LF_CRIME_NONE || lf_enum_to_nick(LF_TYPE_CRIME, (gint)crime) == NULL)
+		return;
+	clear_pursuit(self);
+	self->crime = crime;
+	self->region = valid_region(region);
+	if (session == NULL)
+		return;
+	lf_crime_system_attach(self, session);
+	world = lf_session_get_world(session);
+	if (world != NULL && lf_world_get_map_pixel(world, &map_x, &map_y)) {
+		self->pursuit_x = map_x;
+		self->pursuit_y = map_y;
+		self->has_pursuit_pixel = TRUE;
+	}
+	self->pursuit_in_town = lf_crime_is_player_in_town(session, TRUE, FALSE);
+}
+
+gboolean
+lf_crime_system_seen_by_person(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	return seen_by_person(session, -1);
+}
+
+LfEntity *
+lf_crime_system_guard_within(
+	LfSession *session,
+	gfloat     reach
+){
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+	return guard_within(session, reach);
 }
 
 /* the key of a building's failed lock picks */

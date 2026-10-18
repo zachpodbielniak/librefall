@@ -1780,6 +1780,8 @@ create_m7(LfSession *self)
 	lf_living_attach(self);
 	/* U13.7: survival (survival.*, save section "survival") */
 	lf_survival_attach(self);
+	/* U13.8: law and standing (save section "law"; off by default) */
+	lf_law_attach(self);
 }
 
 /*

@@ -759,6 +759,28 @@ survival:
   # Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13)
   hud: true
 
+law:
+  # Law and standing: bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13; false: Daggerfall's crime and court only)
+  enabled: false
+  # A guard who sees a player the region's watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay the fine, come quietly or resist, instead of the classic call of the watch (M13, with law.enabled)
+  challenge: true
+  # Days a court's banishment lasts before it lifts by itself; 0: for ever, as Daggerfall (M13, with law.enabled) [0 .. 3650]
+  banish-days: 30
+  # A prison sentence may be served as community service instead: 8 hours of work per day of prison, within twice the days, while staying in the region (M13, with law.enabled)
+  community-service: true
+  # Items stolen from houses and shops are marked stolen: merchants refuse them, fences buy them at a discount, a guilty verdict takes them (M13, with law.enabled)
+  stolen-goods: true
+  # Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, with law.stolen-goods) [0 .. 100]
+  report-chance: 25
+  # Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for stolen goods (M13, with law.stolen-goods) [1 .. 100]
+  fence-rate: 50
+  # A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts the player on probation instead of expelling them; a second breach expels (M13, with law.enabled)
+  guild-probation: true
+  # Days a guild probation lasts (M13, with law.guild-probation) [1 .. 365]
+  probation-days: 14
+  # Buy pardons, do penance and fence goods from the law page anywhere, not only in temples, palaces and fences (M13, with law.enabled)
+  services-anywhere: false
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -802,6 +824,7 @@ input:
   item-maker: ["Equal"]
   jump: ["Space"]
   keybindings: ["K"]
+  law: ["KPSubtract"]
   look-down: ["Delete"]
   look-up: ["Insert"]
   loot-codex: ["Apostrophe"]

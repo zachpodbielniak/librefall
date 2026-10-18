@@ -120,6 +120,7 @@ static const struct {
 	{ "survival-use", "Eat or drink", "interaction" },
 	{ "camp", "Make camp", "interaction" },
 	{ "campfire", "Light a campfire", "interaction" },
+	{ "law", "Law and standing", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

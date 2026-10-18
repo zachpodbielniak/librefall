@@ -854,6 +854,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_BUSINESS_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_LEDGER:
 		return LF_UI_LEDGER_WINDOW_NAME;
+	/* M13 (U13.8) */
+	case LF_UI_WINDOW_KIND_LAW:
+		return LF_UI_LAW_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1697,7 +1700,10 @@ lf_ui_windows_install(
 	    /* M13 (U13.3): the hunt board, the hunt tracker, the hunt's words */
 	    !lf_ui_hunts_install(ui, session, &local) ||
 	    /* M13 (U13.7): the survival indicators */
-	    !lf_ui_survival_install(ui, session, &local)) {
+	    !lf_ui_survival_install(ui, session, &local) ||
+	    /* M13 (U13.8): the guards' challenge box (the law page is built
+	     * on first open) */
+	    !lf_ui_law_window_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -2039,6 +2045,10 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.5): the estate windows (keypad 4) */
 	if (lf_ui_estate_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.8): the law page */
+	if (lf_ui_law_window_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {
