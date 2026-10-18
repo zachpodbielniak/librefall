@@ -2394,6 +2394,16 @@ lf_game_get_ui(LfGame *self)
 	return self->ui;
 }
 
+/* M16 (U16.3): the party frames take clicks only with the pointer free */
+gboolean
+lf_game_is_pointer_captured(LfGame *self)
+{
+	if (self == NULL)
+		return FALSE;
+	g_return_val_if_fail(LF_IS_GAME(self), FALSE);
+	return self->captured;
+}
+
 /*
  * lf_game_request_screenshot:
  * Only remembers the path: take_screenshot() runs at the end of the next

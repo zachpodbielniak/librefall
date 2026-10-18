@@ -178,6 +178,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_AUTOPLAY_CHANGED:
 	case LF_HOOK_TRAVEL_STARTED:
 	case LF_HOOK_TRAVEL_STOPPED:
+	/* M16 (U16.3): a group member's kill near the player */
+	case LF_HOOK_PARTY_KILL_CREDIT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;
