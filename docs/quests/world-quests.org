@@ -1,0 +1,175 @@
+#+title: World quests
+#+description: LfWorldQuests and the native objective engine: the regions' boards of timed objectives, deterministic rolling from templates, the seven objective kinds, rewards, the emissary, the quest log and the waypoint, the save section, options, hooks and scripts (M13, U13.2)
+#+authors: Zach Podbielniak
+#+categories: librefall quests worldquests m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+World quests are timed objectives on the map, in the style of World of Warcraft's world quests and Daggerfall Online's rolling objectives (our own design; no code or text of either).  Every region the player has been to keeps a *board* of =worldquests.board-size= quests (4).  Each quest stands at a spot of the region, asks one thing (kill a named elite, gather nodes, rescue a captive, escort a traveller, deliver a parcel, clear a camp, defend a town's gate), stays for a number of game hours and pays its rewards (gold, gear of an M11 tier, reputation, profession materials, a rare mount, an achievement).  When a quest's time runs out its slot rolls the next one, so the board stays full and varied.  Doing =worldquests.emissary-count= quests (3) in one region on one game day pays the emissary's bonus.
+
+World quests are *not* QBN quests: they run on a light native objective engine (=src/worldquests/=) of GObject types, spawn what they need through the entity, NPC and loot managers, and reach the M8 quest log, tracker, travel map and 3D waypoint through =LfQuestObjectiveSource= ([[file:guidance.org][guidance.org]], "Other objective sources").
+
+Off by default: =worldquests.enabled= is =false=, and a plain run is the base game.
+
+| File | What |
+|------+------|
+| =src/worldquests/lf-world-quest-template.h= | =LfWorldQuestKind=, =LfWorldQuestState=, =LfWorldQuestRewardKind=, =LfWorldQuestReward= (boxed), =LfWorldQuestTemplate= (reference-counted boxed), the YAML reader |
+| =src/worldquests/lf-world-quest-objective.h= | =LfWorldQuestObjective=: the abstract objective, the anchor, the progress, the dispatchers |
+| =src/worldquests/lf-world-quest-objectives.h= | the seven final kinds: =LfWorldQuestKill=, =LfWorldQuestGather=, =LfWorldQuestRescue=, =LfWorldQuestEscort=, =LfWorldQuestDeliver=, =LfWorldQuestClearCamp=, =LfWorldQuestDefend= |
+| =src/worldquests/lf-world-quest.h= | =LfWorldQuest=: one quest of a board (template, =LfWorldQuestSpot=, clock, state, objective, rewards) |
+| =src/worldquests/lf-world-quests.h= | =LfWorldQuests=: the boards, rolling, expiry, taking up, completion, rewards, the emissary, the save section; an =LfQuestObjectiveSource= |
+| =src/ui/windows/worldquests/lf-ui-world-quests.h= | the board window |
+| =src/scripting/lf-script-api-worldquests.c= | =lf.worldquests.*= |
+| =data/world-quests.yaml= | the built-in templates (embedded at build time) |
+
+* The boards
+
+=LfWorldQuests= is object data of the session (=lf_world_quests_attach()=, from =lf_session_new()=).  With =worldquests.enabled= on, each session update:
+
+1. gives the player's region (from the map pixel and POLITIC.PAK) its board when it has none (=lf_world_quests_roll_board()=);
+2. runs the clocks (=lf_world_quests_update()=): every quest whose expiry has come leaves its slot, and the slot rolls its next *generation*, which appears at the moment its predecessor expired (after a long rest several generations pass at once, and the result is the same as stepping through them);
+3. outside, takes up the offers within about 110 m of the player (=worldquests.auto-start=);
+4. places the objectives of the quests under way within =LF_WORLD_QUEST_MATERIALIZE_RANGE= (220 m) of the player, and updates the placed ones;
+5. completes the quests whose objective was met.
+
+A quest is *offered* on the board, *active* once taken up (from the board, by script, or by coming to its spot), *completed* when its objective was met (it stays on its slot, marked done, until its time is up), or *expired* when its time ran out.  Only active quests are in the quest log and place anything in the world.
+
+** Rolling
+
+A slot's quest is drawn deterministically: a =LfRandom= seeded from the boards' seed (the session's seed at the new game, then saved), the region, the slot, the slot's generation and the game day (=now / 86400=), mixed with splitmix64.  The same seed, region, slot, generation and day always roll the same quest; another seed or another day rolls another.  The draw:
+
+1. the templates that fit the region (=regions=) and the region's people's faction (=factions=, =lf_faction_table_get_region_faction()=), leaving out those on another slot of the board while others fit;
+2. one of them by =weight=;
+3. its spot (below); a template whose =climates= do not accept the spot's climate (CLIMATE.PAK) is dropped and the draw repeats (up to eight times);
+4. its time on the board: =hours= =[min, max]= game hours, uniform;
+5. its uid: =LF_QUEST_OBJECTIVE_SOURCE_UID_BASE= plus the boards' serial.
+
+** Spots
+
+- A *delivery* or a *defence* stands at the south gate of one of the region's towns (city, hamlet or village): the middle of the town's pixel in X, 25 m south of the town's blocks (which are centred in their pixel) in Z.  Its =%s= is the town's name when the template has no =target=.
+- Anything else stands in the wild: a map pixel within two of one of the region's locations, of the same region and without a location of its own, at a random point near its middle; when there is none (a small island), the outskirts corner of the location's own pixel.
+
+The anchor is kept in Daggerfall world coordinates (=LfWorldQuestSpot= =world_x=, =world_z=) and converted to the engine's floating origin each time (=lf_world_quest_objective_anchor_point()=), so streaming never moves a quest.
+
+* Objectives
+
+=LfWorldQuestObjective= is an abstract GObject; =lf_world_quest_objective_new_for_kind()= makes the final kind of a template.  Its class methods:
+
+| Method | When | What |
+|--------+------+------|
+| =begin= | the quest is taken up | a delivery hands its parcel to the player |
+| =materialize= | the player is outside within 220 m of the anchor and nothing is placed | places what is missing (idempotent: what the entity, NPC or loot manager already holds after a load is found by load id and kept) |
+| =dematerialize= | the quest ends while the player is there | takes away the foes and people it placed (a gather's nodes are emptied) |
+| =update= | every tick while placed | an escort's walk, a defence's waves |
+| =handle_event= | =entity-died=, =item-picked-up=, =npc-clicked= | progress; a consumed click is not passed on |
+| =get_target= | the waypoint asks | the live target (the elite, the nearest foe, the node, the person), else the anchor |
+| =describe= | the log, the board | the objective in words with its progress |
+| =save= / =restore= | the save section | the kind's own fields (staged) |
+
+The progress counts to a total (=lf_world_quest_objective_get_total()=); =LfWorldQuestObjective::progressed= reports changes, and the boards complete the quest on their next update once the total is reached (outside the hook that reported it).  People and nodes carry =LF_WORLD_QUEST_LOAD_ID(uid, slot)= ("WQ" in the top 16 bits; slot 0 the person, 1 .. the nodes); foes keep the entity manager's dynamic ids, saved with the objective.  After a change of space or a load (=space-changed=, =load=) every objective forgets what stood in the world and the next =materialize= places what is missing; progress is never lost.
+
+| Kind | Total | In the world | Done when |
+|------+-------+--------------+-----------|
+| =kill= | 1 | the template's first foe at the anchor, named =target=, made an elite through =LfFoes= (M11) when it has not rolled one | it dies |
+| =gather= | =count= | =count= piles of one item each (=item=, named =target=) on two rings 9 and 16 m round the anchor | each one taken counts |
+| =rescue= | 1 | the captive (=target=) at the anchor, =count= guards on a 6 m ring | the captive is clicked once the guards are down (a click before is answered and taken) |
+| =escort= | 1 | the traveller (=target=) at the start of a 90 m stretch north east of the anchor (a straight path until M10's roads are on master) | the traveller reaches the end: it walks 1.6 m/s while the player is within 15 m; halfway =count= foes ambush from ahead and it waits until they are down |
+| =deliver= | 1 | the recipient (=target=) at the town's gate; the parcel ("Parcel for =target=") is handed over when the quest is taken up | the recipient is clicked while the player carries the parcel (it is taken); without it the recipient asks for it |
+| =clear-camp= | =count= | =count= foes on a 7 m ring round the anchor | each one defeated counts |
+| =defend= | =count= (waves) | a wave 22 m south of the gate: two foes, one more per wave held (at most six) | each wave defeated counts; the next wave comes after =LF_WORLD_QUEST_DEFEND_PAUSE= (5 s) |
+
+Foes are the template's =foes= in turn (mobile ids; Daggerfall's monsters 0 .. 42, people 128 .. 146), else a kind's fallback (a werewolf, an orc, a rogue).
+
+* Rewards
+
+=lf_world_quests_complete()= pays every reward of the quest whose =chance= (per mille) holds, drawn from a stream seeded by the boards' seed and the quest's uid:
+
+| Kind | Paid |
+|------+------|
+| =gold= | =amount= gold pieces to the player |
+| =gear= | a weapon or armour piece of the templates' tables made a piece of =tier= at the player's level (=lf_gear_apply_tier()=, M11) in the player's inventory |
+| =reputation= | =amount= with the faction =id= (propagated as Daggerfall Unity's =ChangeReputation=), or with the region's people's faction; without one, the region's legal reputation |
+| =materials= | =amount= of the material =id= into the M11 materials bag (=lf_gear_add_material()=); U13.1's professions take the bag over.  Headless, the boards keep the count (=lf_world_quests_get_materials()=) |
+| =mount= | the rare mount =id= recorded once (=lf_world_quests_get_mounts()=, saved) for the M10 steeds to honour |
+| =achievement= | the achievement =id= unlocked |
+
+The emissary: each completion counts for its region on the current game day; when the count reaches =worldquests.emissary-count= the region's bonus is paid once that day: =worldquests.emissary-gold= gold (500) and a rare piece of gear.  A new day starts the counts again.  =worldquests.emissary-count= =0= turns the emissary off.
+
+The achievements of =data/achievements.yaml= count =world-quest-completed=: /Odd Jobs/ (one), /Board Regular/ (25), /The Emissary's Favour/ (=emissary= true), /Warden of the Roads/ (the =the-long-road= escort, also its template's achievement reward).
+
+* The quest log, the maps, the waypoint
+
+=LfWorldQuests= implements =LfQuestObjectiveSource= and adds itself to the session's =LfQuestGuidance=:
+
+- the quests under way are rows of the quest log under the zone *World Quests* (=LF_WORLD_QUESTS_ZONE=), with their deadline (the time left), a journal line (the objective, the region, the rewards) and one objective (=LfQuestObjective= with an exterior site at the spot's pixel and its progress);
+- taking a quest up tracks it (=quests.auto-track=); completing or losing it untracks it; it cannot be abandoned (its time runs out on its own);
+- the travel map marks every quest on offer or under way (=worldquests.show-offers=) besides the tracked ones;
+- the 3D waypoint follows a tracked world quest as any quest: the =travel= step towards the spot's pixel, then the =target= step on the live target (the elite, the nearest guard or foe, the next node, the person), else the anchor.
+
+* The board window
+
+=LF_UI_WINDOW_KIND_WORLD_QUESTS= (nick =world-quests=, the input action =world-quests=, no default key) shows the board of the player's region: the title with the region and the emissary's count, a row per quest (a mark: blank on offer, =*= under way, =+= done, =x= expired; the title, the kind, the time left), the selected quest's objective, town and rewards, and the buttons *Take* (takes the quest up, or makes a quest under way the waypoint's focus), *Map* (the travel map on its spot), *Up*, *Down* and *Close*.
+
+* Templates
+
+=data/world-quests.yaml= (our own text) holds the built-in templates; mods add theirs with =lf.worldquests.add_templates(text)= (owned by the mod and removed when it unloads; quests rolled from them stay until they expire).  A document is =version: 1= and a =templates:= list; every template is read and checked before any is added.
+
+| Key | Meaning |
+|-----+---------|
+| =id= | unique among the loaded templates |
+| =kind= | =kill=, =gather=, =rescue=, =escort=, =deliver=, =clear-camp=, =defend= |
+| =title= | the board's and the log's title |
+| =text= | the objective's sentence; the first =%s= is =target= (or the town) |
+| =target= | the elite's, captive's, traveller's or recipient's name, or the thing gathered |
+| =regions= | region indices it may roll in (none: any) |
+| =climates= | climate nicks of the spot (none: any): =ocean=, =desert=, =desert2=, =mountain=, =rainforest=, =swamp=, =subtropical=, =mountain-woods=, =woodlands=, =haunted-woodlands= |
+| =factions= | faction ids of the region's people (none: any) |
+| =weight= | relative odds among the templates that fit (10; 0 never rolls) |
+| =hours= | =[min, max]= game hours on the board (4 .. 8; 1 .. 336) |
+| =count= | nodes, camp foes, guards, ambushers, waves (1; 1 .. 16) |
+| =foes= | mobile ids |
+| =item= | =[group, index]= of the nodes or the parcel (=LfItemGroup=) |
+| =rewards= | a list of ={ kind, amount, tier, id, chance }= |
+
+Refusals (=LF_ERROR_INVALID_DATA=, naming the template): another version, an unknown kind, reward kind, climate or tier, a missing id or title, hours out of order, a count out of range, a reward without its id or amount, a chance outside 0 .. 1000, an id listed twice or loaded already.
+
+* Saved state
+
+The section =worldquests= (=LF_SAVE_VERSION_WORLD_QUESTS= 1, a new section; a save without it starts with no boards): =a{sv}= with =version= u, =seed= t, =serial= t, =day= t (the emissary's), =boards= =av= (each: =region= i, =slots= =a(uv)= of the generation and the quest or =false=), =emissary= =a(iub)= (region, count, paid), =mounts= =as=, =materials= =a{si}=, =completed= u.  A quest: =uid=, =template=, =state=, =started=, =expires=, =map= (ii), =anchor= (dd), =location=, =climate=, =faction=, =location-name= and =objective= (=a{sv}=: =progress= i and the kind's own: a kill's =foe= t; a gather's =collected= u; a rescue's and a camp's =downed= u and =foes= at; an escort's =fraction= d, =ambushed= b and =foes= at; a delivery's =parcel= t; a defence's =pause= d).
+
+Restoring is staged: a malformed board, quest or objective changes nothing (and the load skips the section with a message, never losing the character); a quest whose template is no longer loaded leaves its slot to roll again.
+
+* Options
+
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =worldquests.enabled= | =false= | world quest boards |
+| =worldquests.board-size= | 4 | quests per board (1 .. 8) |
+| =worldquests.auto-start= | =true= | coming within about 110 m of an offer takes it up |
+| =worldquests.show-offers= | =true= | the travel map marks every offer, not only the tracked quests |
+| =worldquests.emissary-count= | 3 | quests in one region on one day for the emissary's bonus (0: none) |
+| =worldquests.emissary-gold= | 500 | the bonus's gold, besides a rare piece of gear |
+
+The section is =worldquests= (one word: the first dash of an option's property name separates its section).
+
+* Hooks
+
+=world-quest-started=, =world-quest-completed= and =world-quest-expired= (broadcast; [[file:../hooks/reference.org][hooks/reference.org]]) carry =uid=, =template=, =kind=, =title=, =region=, =region-name=, =map-x=, =map-y= and the =quest= object; =world-quest-completed= adds =rewards= (the rewards paid, in words), =emissary= (the bonus was paid) and =completed= (the total).  =world-quest-expired= is emitted only for quests that were taken up.
+
+* Scripts
+
+=lf.worldquests.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled=, =regions=, =board=, =active=, =update=, =info=, =target=, =start=, =complete=, =emissary=, =emissary_paid=, =completed=, =mounts=, =add_templates=, =remove_templates=, =templates=, =open=, =window_line=, =window_click=.  Quests are named by their uid as a decimal string.
+
+* Tests
+
+=tests/test-world-quests.c= (21 cases): the built-in templates (every kind and reward type used), the reader and its refusals, a mod's templates; deterministic rolling (the same seed rolls the same boards, other seeds and days others), the board size and the off switch; expiry and replacement (one and several generations, a quest taken up expiring, a done quest kept to its expiry); the emissary and the rewards without a session; the save state round trip and its refusals; on a session each objective kind completing (kill, gather, rescue, escort with its ambush, deliver, clear a camp, defend), an active quest expiring, every reward kind and the emissary, the off switch, taking up at the spot; the quest log row, the map marks and the waypoint's =target= step on the elite; a save and load mid-objective; the board window; =lf.worldquests= from Lua.  =tests/window/m13-worldquests.lua= shoots the board, the quest log and the travel map.
+
+* What is left
+
+- Escorts walk a straight stretch: the M10 roads are not on master yet; when they are, the stretch follows a road segment.
+- Rescues happen at a wilderness camp; captives held in dungeons wait for the dungeon spawn lists.
+- The materials reward fills the M11 bag until U13.1's professions take it over; the mount reward is recorded for the M10 steeds.
+- Sharing world quests by everyone in a region is M19's.

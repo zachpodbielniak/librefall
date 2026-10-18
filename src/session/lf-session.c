@@ -25,6 +25,7 @@
 #include "save/lf-save-migrations-private.h"
 #include "combat/lf-casting-private.h"
 #include "items/lf-items-private.h"
+#include "professions/lf-professions-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -1726,6 +1727,9 @@ create_m7(LfSession *self)
 	 * pulse and the lever echo (nothing saved) */
 	lf_map_pins_attach(self);
 	lf_dungeon_sense_attach(self);
+	/* U12.4: the town watch fighting monsters in town (nothing saved
+	 * here; the defenders' flag rides the enemy records) */
+	lf_town_watch_attach(self);
 	/* U8.8, base-game leftovers: the towns' bulletin boards and the
 	 * animals' calls near the player */
 	lf_bulletin_boards_attach(self);
@@ -1751,6 +1755,40 @@ create_m7(LfSession *self)
 	/* U11.5: combat feel (respawn, arrows, hits, wallet, supplies; save
 	 * section "combat") */
 	lf_combat_feel_attach(self);
+	/* U12.3: revenants and feuds (save section "revenants" and the
+	 * ledger file of the profile) */
+	lf_revenants_attach(self);
+	/* U12.5: delves (save section "delves") */
+	lf_delves_attach(self);
+	/* U13.1: professions (save section "professions", the materials bag
+	 * that takes over the gear's materials) and fishing */
+	lf_professions_attach(self);
+	lf_fishing_attach(self);
+	/* U13.2: the world quest boards (save section "worldquests"), the
+	 * quest log's objective source; idle while worldquests.enabled is off */
+	lf_world_quests_attach(self);
+	/* U13.3: hunts (save section "hunts"; after the ledger: revenants
+	 * can be prey) */
+	lf_hunts_attach(self);
+	/* M13 (U13.4): Oblivion gates and world bosses (after the foes: they
+	 * promote their wardens and bosses through them) */
+	lf_gates_attach(self);
+	lf_world_bosses_attach(self);
+	/* U13.5: real estate, businesses and investments (save sections
+	 * "estate", "businesses", "investments") */
+	lf_estate_attach(self);
+	/* M13 integration: the professions' bag is the businesses' "crafted"
+	 * stock source */
+	lf_professions_stock_register(self);
+	/* M13 (U13.6): the living world (save section "living") */
+	lf_living_attach(self);
+	/* U13.7: survival (survival.*, save section "survival") */
+	lf_survival_attach(self);
+	/* U13.8: law and standing (save section "law"; off by default) */
+	lf_law_attach(self);
+	/* M13 (U13.9): things to do (save section "activities"; the family
+	 * tree is the account's file) */
+	lf_activities_attach(self);
 	/* M17 (U17.2): bot brains and companions (save section "bots";
 	 * bots.*: nothing runs while off) */
 	lf_bots_attach(self);

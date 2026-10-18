@@ -19,6 +19,11 @@
  *                exit, the door, the person, a corner of the walk grid's
  *                path), the marks for the maps, places asked about,
  *                "repair active quests" and the save section.
+ *
+ * M13 (U13.2): objective sources (#LfQuestObjectiveSource) add runs of
+ * their own under uids from LF_QUEST_OBJECTIVE_SOURCE_UID_BASE; every
+ * part above asks source_for() first and serves a source's runs from
+ * its log rows and targets.
  */
 
 #include "librefall.h"
@@ -733,6 +738,8 @@ struct _LfQuestGuidance {
 	                                 * GINT_TO_POINTER(journal steps seen + 1) */
 	gint              tier;         /* the character's, -1 none */
 	PathCache         path;
+	GPtrArray        *sources;      /* LfQuestObjectiveSource (owned refs) */
+	GArray           *source_ids;   /* gulong "changed" handlers, by index */
 };
 
 G_DEFINE_TYPE(LfQuestGuidance, lf_quest_guidance, G_TYPE_OBJECT)
@@ -781,6 +788,12 @@ disconnect_all(LfQuestGuidance *self)
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
 	}
+	/* the objective sources: their "changed" handlers, then the refs */
+	for (i = 0; i < self->sources->len; i++)
+		g_signal_handler_disconnect(g_ptr_array_index(self->sources, i),
+		                            g_array_index(self->source_ids, gulong, i));
+	g_array_set_size(self->source_ids, 0);
+	g_ptr_array_set_size(self->sources, 0);
 }
 
 static void
@@ -808,6 +821,8 @@ lf_quest_guidance_finalize(GObject *object)
 	g_array_unref(self->heralded);
 	g_hash_table_unref(self->reached);
 	g_hash_table_unref(self->in_log);
+	g_ptr_array_unref(self->sources);
+	g_array_unref(self->source_ids);
 	path_clear(&self->path);
 	G_OBJECT_CLASS(lf_quest_guidance_parent_class)->finalize(object);
 }
@@ -839,6 +854,35 @@ lf_quest_guidance_init(LfQuestGuidance *self)
 	self->reached = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->tier = -1;
+	self->sources = g_ptr_array_new_with_free_func(g_object_unref);
+	self->source_ids = g_array_new(FALSE, FALSE, sizeof(gulong));
+}
+
+/* the objective source that owns @uid (a run still going), or NULL */
+static LfQuestObjectiveSource *
+source_for(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	guint i;
+
+	if (uid < LF_QUEST_OBJECTIVE_SOURCE_UID_BASE)
+		return NULL;
+	for (i = 0; i < self->sources->len; i++) {
+		LfQuestObjectiveSource *source;
+
+		source = (LfQuestObjectiveSource *)g_ptr_array_index(self->sources, i);
+		if (lf_quest_objective_source_owns(source, uid))
+			return source;
+	}
+	return NULL;
+}
+
+/* a uid in the sources' range (owned or gone): never a machine run */
+static gboolean
+source_range(guint64 uid)
+{
+	return uid >= LF_QUEST_OBJECTIVE_SOURCE_UID_BASE;
 }
 
 /* --- small helpers --- */
@@ -945,6 +989,8 @@ run_active(
 	LfQuestGuidance *self,
 	guint64          uid
 ){
+	if (source_range(uid))
+		return source_for(self, uid) != NULL;
 	return self->machine != NULL &&
 	       lf_quest_machine_get_status(self->machine, uid) == LF_QUEST_STATUS_ACTIVE &&
 	       !lf_quest_machine_is_held(self->machine, uid);
@@ -1093,6 +1139,8 @@ in_log(
 
 	if (!run_active(self, uid))
 		return FALSE;
+	if (source_range(uid))
+		return TRUE;
 	log = lf_quest_machine_get_log(self->machine, uid);
 	if (log != NULL && log->len > 0)
 		return TRUE;
@@ -1517,6 +1565,19 @@ lf_quest_guidance_get_objectives(
 
 	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
 
+	/* a source's run: the objectives of its log row */
+	if (source_range(uid)) {
+		g_autoptr(LfQuestLogItem) row = NULL;
+		LfQuestObjectiveSource *source;
+
+		objectives = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
+		source = source_for(self, uid);
+		row = source != NULL ? lf_quest_objective_source_get_log_item(source, uid) : NULL;
+		for (i = 0; row != NULL && i < row->objectives->len; i++)
+			g_ptr_array_add(objectives,
+			                lf_quest_objective_copy((const LfQuestObjective *)g_ptr_array_index(row->objectives, i)));
+		return objectives;
+	}
 	if (self->machine == NULL)
 		return g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
 	objectives = collect(self->machine, uid, self->reached);
@@ -1601,6 +1662,22 @@ make_item(
 	LfQuestLogItem *item;
 	LfQuest *quest;
 
+	/* a source's run: its own row, tracked as the tracker says */
+	if (source_range(uid)) {
+		LfQuestObjectiveSource *source;
+
+		source = source_for(self, uid);
+		item = source != NULL ? lf_quest_objective_source_get_log_item(source, uid) : NULL;
+		if (item != NULL) {
+			id = uid_id(uid);
+			item->uid = uid;
+			item->tracked = lrg_quest_tracker_is_tracked(self->tracker, id);
+			item->abandoned = FALSE;
+			if (item->objectives == NULL)
+				item->objectives = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
+		}
+		return item;
+	}
 	quest = lf_quest_machine_get_quest(self->machine, uid);
 	item = g_new0(LfQuestLogItem, 1);
 	item->uid = uid;
@@ -1627,6 +1704,8 @@ lf_quest_guidance_get_log_item(
 ){
 	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
 
+	if (source_range(uid))
+		return source_for(self, uid) != NULL ? make_item(self, uid) : NULL;
 	if (self->machine == NULL)
 		return NULL;
 	if (abandoned_index(self, uid) < 0 && !in_log(self, uid))
@@ -1724,15 +1803,31 @@ lf_quest_guidance_list(
 	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
 
 	rows = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_log_item_free);
-	if (self->machine == NULL)
-		return rows;
 	if (search != NULL && search[0] != '\0') {
 		g_autofree gchar *folded = NULL;
 
 		folded = g_utf8_casefold(search, -1);
 		words = g_strsplit_set(g_strstrip(folded), " \t", -1);
 	}
-	uids = lf_quest_machine_get_quest_uids(self->machine, &n_uids);
+	/* the machine's runs, then every source's (never abandoned) */
+	if (self->machine != NULL) {
+		uids = lf_quest_machine_get_quest_uids(self->machine, &n_uids);
+	} else {
+		uids = g_new0(guint64, 1);
+		n_uids = 0;
+	}
+	for (i = 0; i < self->sources->len; i++) {
+		g_autofree guint64 *more = NULL;
+		guint n_more;
+
+		more = lf_quest_objective_source_list_uids(
+			(LfQuestObjectiveSource *)g_ptr_array_index(self->sources, i), &n_more);
+		if (n_more == 0)
+			continue;
+		uids = g_renew(guint64, uids, n_uids + n_more);
+		memcpy(uids + n_uids, more, sizeof(guint64) * n_more);
+		n_uids += n_more;
+	}
 	for (i = 0; i < n_uids; i++) {
 		LfQuestLogItem *item;
 		gboolean abandoned;
@@ -1758,6 +1853,8 @@ lf_quest_guidance_list(
 			break;
 		}
 		item = make_item(self, uids[i]);
+		if (item == NULL)
+			continue;
 		if (!item_matches(item, words)) {
 			lf_quest_log_item_free(item);
 			continue;
@@ -1869,6 +1966,15 @@ lf_quest_guidance_abandon(
 	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
+	/* a source's run ends on its own terms (a world quest's timer) */
+	if (source_range(uid)) {
+		if (source_for(self, uid) == NULL)
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no running quest %" G_GUINT64_FORMAT, uid);
+		else
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "quest %" G_GUINT64_FORMAT " is not a journal quest and cannot be abandoned", uid);
+		return FALSE;
+	}
 	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
 	if (quest == NULL || !run_active(self, uid)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no running quest %" G_GUINT64_FORMAT, uid);
@@ -2151,6 +2257,13 @@ target_point(
 	const LfQuestResource *r;
 	gfloat feet[3];
 
+	/* a source's run: the source knows where its target stands */
+	if (source_range(o->uid)) {
+		LfQuestObjectiveSource *source;
+
+		source = source_for(self, o->uid);
+		return source != NULL && lf_quest_objective_source_get_target(source, o->uid, o, out);
+	}
 	world = lf_session_get_quest_world(self->session);
 	quest = lf_quest_machine_get_quest(self->machine, o->uid);
 	if (o->resource == NULL && o->site.faction_id > 0)
@@ -2287,7 +2400,7 @@ path_corner(
 ){
 	g_autofree gchar *space = NULL;
 	LfWorld *world;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	gfloat feet[3];
 	guint i;
 
@@ -2312,20 +2425,20 @@ path_corner(
 		self->path.space = g_strdup(space);
 		memcpy(self->path.start, feet, sizeof(feet));
 		memcpy(self->path.goal, goal, sizeof(gfloat) * 3);
-		grid = lf_nav_grid_ensure_for_world(world, &error);
+		grid = lf_navigator_ensure_for_world(world, &error);
 		if (grid != NULL)
-			self->path.points = lf_nav_grid_find_path(grid, feet, goal, 0, door_links,
-			                                          &doors, NULL,
-			                                          &self->path.n_floats, NULL);
+			self->path.points = lf_navigator_find_path(grid, feet, goal, 0, door_links,
+			                                           &doors, NULL,
+			                                           &self->path.n_floats, NULL);
 		/* a goal off the grid (a door set in a wall): the path leads to
 		 * the floor beside it, the goal itself is the last corner */
 		if (grid != NULL && self->path.points == NULL) {
 			gfloat near[3];
 
-			if (lf_nav_grid_project_near(grid, goal, feet, PATH_NEAR_RADIUS, near))
-				self->path.points = lf_nav_grid_find_path(grid, feet, near, 0, door_links,
-				                                          &doors, NULL,
-				                                          &self->path.n_floats, NULL);
+			if (lf_navigator_project_near(grid, goal, feet, PATH_NEAR_RADIUS, near))
+				self->path.points = lf_navigator_find_path(grid, feet, near, 0, door_links,
+				                                           &doors, NULL,
+				                                           &self->path.n_floats, NULL);
 			if (self->path.points != NULL) {
 				self->path.points = g_renew(gfloat, self->path.points, self->path.n_floats + 3);
 				memcpy(&self->path.points[self->path.n_floats], goal, sizeof(gfloat) * 3);
@@ -2560,7 +2673,7 @@ lf_quest_guidance_get_waypoint(
 
 	if (uid == 0)
 		uid = lf_quest_guidance_get_focus(self);
-	if (uid == 0 || self->machine == NULL || !run_active(self, uid))
+	if (uid == 0 || (self->machine == NULL && !source_range(uid)) || !run_active(self, uid))
 		return NULL;
 	objectives = lf_quest_guidance_get_objectives(self, uid);
 	if (objectives->len == 0)
@@ -2600,8 +2713,24 @@ lf_quest_guidance_get_map_marks(LfQuestGuidance *self)
 	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
 
 	marks = g_ptr_array_new_with_free_func((GDestroyNotify)lf_quest_objective_free);
-	if (lf_quest_guidance_get_tier(self) == LF_QUEST_GUIDANCE_TIER_JOURNAL || self->machine == NULL)
+	if (lf_quest_guidance_get_tier(self) == LF_QUEST_GUIDANCE_TIER_JOURNAL)
 		return marks;
+	/* the sources' own marks (a board's offers), tracked or not */
+	for (i = 0; i < self->sources->len; i++) {
+		g_autoptr(GPtrArray) more = NULL;
+		guint j;
+
+		more = lf_quest_objective_source_get_map_marks(
+			(LfQuestObjectiveSource *)g_ptr_array_index(self->sources, i));
+		for (j = 0; j < more->len; j++) {
+			const LfQuestObjective *o;
+
+			o = (const LfQuestObjective *)g_ptr_array_index(more, j);
+			if (o->site.site_kind != LF_QUEST_SITE_NONE && o->site.map_x >= 0 &&
+			    !lf_quest_guidance_is_tracked(self, o->uid))
+				g_ptr_array_add(marks, lf_quest_objective_copy(o));
+		}
+	}
 	tracked = lf_quest_guidance_get_tracked(self, &n);
 	for (i = 0; i < n; i++) {
 		g_autoptr(GPtrArray) objectives = NULL;
@@ -2895,6 +3024,80 @@ lf_quest_guidance_repair(LfQuestGuidance *self)
 		repaired += lf_qsw_repair(lf_session_get_quest_world(self->session));
 	emit_changed(self);
 	return repaired;
+}
+
+/* --- objective sources (M13, U13.2) --- */
+
+static void
+on_source_changed(
+	LfQuestObjectiveSource *source,
+	gpointer                user_data
+){
+	(void)source;
+	emit_changed(LF_QUEST_GUIDANCE(user_data));
+}
+
+gboolean
+lf_quest_guidance_add_source(
+	LfQuestGuidance        *self,
+	LfQuestObjectiveSource *source
+){
+	gulong id;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	g_return_val_if_fail(LF_IS_QUEST_OBJECTIVE_SOURCE(source), FALSE);
+
+	if (g_ptr_array_find(self->sources, source, NULL))
+		return FALSE;
+	g_ptr_array_add(self->sources, g_object_ref(source));
+	id = g_signal_connect(source, "changed", G_CALLBACK(on_source_changed), self);
+	g_array_append_val(self->source_ids, id);
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_quest_guidance_remove_source(
+	LfQuestGuidance        *self,
+	LfQuestObjectiveSource *source
+){
+	g_autofree guint64 *tracked = NULL;
+	guint index;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), FALSE);
+	g_return_val_if_fail(LF_IS_QUEST_OBJECTIVE_SOURCE(source), FALSE);
+
+	if (!g_ptr_array_find(self->sources, source, &index))
+		return FALSE;
+	/* its tracked runs leave the tracker before it goes */
+	tracked = lf_quest_guidance_get_tracked(self, &n);
+	for (i = 0; i < n; i++) {
+		if (lf_quest_objective_source_owns(source, tracked[i]))
+			lf_quest_guidance_set_tracked(self, tracked[i], FALSE);
+	}
+	g_signal_handler_disconnect(source, g_array_index(self->source_ids, gulong, index));
+	g_array_remove_index(self->source_ids, index);
+	g_ptr_array_remove_index(self->sources, index);
+	emit_changed(self);
+	return TRUE;
+}
+
+guint
+lf_quest_guidance_get_source_count(LfQuestGuidance *self)
+{
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), 0);
+	return self->sources->len;
+}
+
+LfQuestObjectiveSource *
+lf_quest_guidance_find_source(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+	return source_for(self, uid);
 }
 
 void

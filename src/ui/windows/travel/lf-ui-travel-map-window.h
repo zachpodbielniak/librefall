@@ -307,6 +307,18 @@ gboolean
 lf_ui_travel_map_window_toggle_pin(LfUiManager *ui);
 
 /**
+ * lf_ui_travel_map_window_get_event_mark_count:
+ * @ui: the UI manager
+ *
+ * M13 (U13.4): the Oblivion gate and world boss marks shown on the open
+ * region (the gate's town in deep red, bosses' sites in orange).
+ *
+ * Returns: marks shown
+ */
+guint
+lf_ui_travel_map_window_get_event_mark_count(LfUiManager *ui);
+
+/**
  * lf_ui_travel_map_window_get_pin_mark_count:
  * @ui: the UI manager
  *

@@ -402,6 +402,7 @@
 
 /* U8.2 (quest log and guidance) */
 #include "quest/lf-quest-guidance.h"
+#include "quest/lf-quest-objective-source.h"
 #include "ui/windows/guidance/lf-ui-quest-log-window.h"
 #include "ui/windows/guidance/lf-ui-guidance.h"
 
@@ -453,6 +454,10 @@
 #include "look/lf-colour-grade.h"
 #include "explore/lf-map-pins.h"
 #include "explore/lf-way-out.h"
+
+/* M12: navigation (U12.1) */
+#include "entity/lf-navigator.h"
+#include "entity/lf-nav-mesh.h"
 #include "explore/lf-dungeon-sense.h"
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"
@@ -519,6 +524,19 @@
 
 /* M11 (U11.5): combat feel */
 #include "feel/lf-combat-feel.h"
+/* M12 (U12.2): tactics, poise, weapon techniques */
+#include "combat/lf-poise.h"
+#include "combat/lf-weapon-technique.h"
+#include "physics/lf-prop-cover.h"
+/* M12 (U12.3): revenants and feuds */
+#include "foes/lf-revenant.h"
+#include "foes/lf-revenants.h"
+#include "ui/windows/revenants/lf-ui-revenants.h"
+
+/* M12 (U12.5): delves */
+#include "delves/lf-delve-rules.h"
+#include "delves/lf-delves.h"
+#include "ui/windows/delves/lf-ui-delves.h"
 
 /* M17 (U17.2): bot brains, actors, parties, the session's bots */
 #include "bots/lf-actor.h"
@@ -541,6 +559,64 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M12 (U12.4): the town watch fighting monsters in town */
+#include "crime/lf-town-watch.h"
+
+/* M13 (U13.1): professions and fishing */
+#include "professions/lf-materials-bag.h"
+#include "professions/lf-timing-act.h"
+#include "professions/lf-professions-table.h"
+#include "professions/lf-professions.h"
+#include "professions/lf-fishing.h"
+#include "ui/windows/professions/lf-ui-professions.h"
+
+/* M13 (U13.2): world quests */
+#include "worldquests/lf-world-quest-template.h"
+#include "worldquests/lf-world-quest-objective.h"
+#include "worldquests/lf-world-quest-objectives.h"
+#include "worldquests/lf-world-quest.h"
+#include "worldquests/lf-world-quests.h"
+#include "ui/windows/worldquests/lf-ui-world-quests.h"
+
+/* M13 (U13.3): hunts */
+#include "hunts/lf-prey.h"
+#include "hunts/lf-hunts.h"
+#include "ui/windows/hunts/lf-ui-hunts.h"
+
+/* M13 (U13.4): custom dungeons, Oblivion gates and world bosses */
+#include "world/lf-custom-dungeon.h"
+#include "events/lf-gates.h"
+#include "events/lf-world-bosses.h"
+
+/* M13 (U13.5): real estate, businesses, investments, their windows */
+#include "estate/lf-estate-market.h"
+#include "estate/lf-ledger.h"
+#include "estate/lf-estate.h"
+#include "estate/lf-stock-source.h"
+#include "estate/lf-business.h"
+#include "estate/lf-investments.h"
+#include "ui/windows/estate/lf-ui-estate.h"
+
+/* M13 (U13.6): the living world */
+#include "living/lf-day-plan.h"
+#include "living/lf-living.h"
+
+/* M13 (U13.7): survival */
+#include "survival/lf-survival.h"
+#include "ui/windows/survival/lf-ui-survival.h"
+
+/* M13 (U13.8): law and standing */
+#include "crime/lf-law.h"
+#include "ui/windows/law/lf-ui-law-window.h"
+
+/* M13 (U13.9): things to do */
+#include "activities/lf-activity-games.h"
+#include "activities/lf-arena-league.h"
+#include "activities/lf-bounty-board.h"
+#include "activities/lf-family-line.h"
+#include "activities/lf-world-lore.h"
+#include "activities/lf-activities.h"
+#include "ui/windows/activities/lf-ui-activities.h"
 /* M16 (U16.1): online: the wire, the server, the client */
 #include "online/lf-online-protocol.h"
 #include "online/lf-online-tls.h"

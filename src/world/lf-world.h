@@ -29,6 +29,7 @@
 #include "world/lf-scene-object.h"
 #include "world/lf-world-time.h"
 #include "world/lf-overworld.h"
+#include "world/lf-custom-dungeon.h"
 #include "physics/lf-collision-world.h"
 
 G_BEGIN_DECLS
@@ -179,6 +180,45 @@ lf_world_enter_dungeon(
 	gboolean     prefer_enter_marker,
 	GError     **error
 );
+
+/**
+ * lf_world_enter_custom_dungeon:
+ * @self: an #LfWorld
+ * @location: the location the dungeon belongs to (its map pixel, its
+ *   climate and dungeon textures); it needs no dungeon of its own
+ * @dungeon: the layout and enemies (a reference is kept while inside)
+ * @error: return location for a #GError
+ *
+ * M13 (U13.4).  Builds @dungeon's blocks (lf_dungeon_builder_add_rdb()
+ * each), rewrites its enemy markers to lf_custom_dungeon_pick_enemy()
+ * and puts the player at the starting block's enter marker (else its
+ * start marker).  Entered from the exterior, the way back out is where
+ * the player stood: lf_world_exit_interior() returns there.  The space
+ * is %LF_SPACE_DUNGEON with the key "dungeon:<x>,<y>:<tag>";
+ * %LF_HOOK_DUNGEON_ENTER and %LF_HOOK_DUNGEON_EXIT carry "custom-tag".
+ * Saved with the world (world section version 2), so a load rebuilds it.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_FOUND or
+ *   %LF_ERROR_INVALID_DATA (lf_custom_dungeon_validate(), no marker)
+ *   leave the current space untouched
+ */
+gboolean
+lf_world_enter_custom_dungeon(
+	LfWorld          *self,
+	LfLocation       *location,
+	LfCustomDungeon  *dungeon,
+	GError          **error
+);
+
+/**
+ * lf_world_get_custom_dungeon:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the custom dungeon the player is
+ *   in, %NULL anywhere else
+ */
+LfCustomDungeon *
+lf_world_get_custom_dungeon(LfWorld *self);
 
 /**
  * lf_world_enter_building:
@@ -423,6 +463,16 @@ LfWorldTime *
 lf_world_get_clock(LfWorld *self);
 
 /**
+ * lf_world_get_config:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none): the configuration given to lf_world_new()
+ *   (the navigator chooses by `ai.navigation`, M12)
+ */
+LfConfig *
+lf_world_get_config(LfWorld *self);
+
+/**
  * lf_world_get_maps:
  * @self: an #LfWorld
  *
@@ -632,6 +682,54 @@ lf_world_enter_custom_interior(
  */
 const gchar *
 lf_world_get_custom_interior(LfWorld *self);
+
+/* --- M12 (U12.5): dungeon instances (delves) --- */
+
+/**
+ * lf_world_enter_dungeon_layout:
+ * @self: an #LfWorld
+ * @location: a location with a dungeon
+ * @blocks: (array length=n_blocks): the layout to build instead of the
+ *   location's own (block names must exist in BLOCKS.BSA; one block
+ *   should be the starting block)
+ * @n_blocks: blocks in @blocks
+ * @instance: the instance tag (letters, digits and '-'), e.g. "delve"
+ * @prefer_enter_marker: as lf_world_enter_dungeon()
+ * @error: return location for a #GError
+ *
+ * lf_world_enter_dungeon() with another layout of the same dungeon (its
+ * texture table, climate and exits stay the location's).  While the
+ * player is inside, lf_world_get_space_key() is
+ * "dungeon:<map x>,<map y>:<instance>", so the instance's enemies, loot,
+ * doors and automap are kept apart from the classic dungeon's; the
+ * dungeon-enter and dungeon-exit hooks carry "instance".  Leaving goes
+ * to the location's dungeon entrance as usual.  A save made inside
+ * stores the classic dungeon (the instance's owner rebuilds it).
+ *
+ * Returns: %TRUE on success; %LF_ERROR_INVALID_DATA for an empty layout
+ *   or a bad tag, %LF_ERROR_NOT_FOUND for a missing block or marker
+ */
+gboolean
+lf_world_enter_dungeon_layout(
+	LfWorld               *self,
+	LfLocation            *location,
+	const LfDungeonBlock  *blocks,
+	guint                  n_blocks,
+	const gchar           *instance,
+	gboolean               prefer_enter_marker,
+	GError               **error
+);
+
+/**
+ * lf_world_get_instance:
+ * @self: an #LfWorld
+ *
+ * Returns: (transfer none) (nullable): the instance tag of the dungeon
+ *   the player is in (lf_world_enter_dungeon_layout()), %NULL in a
+ *   classic dungeon or outside
+ */
+const gchar *
+lf_world_get_instance(LfWorld *self);
 
 G_END_DECLS
 

@@ -56,6 +56,8 @@ grade_new(void)
 
 	self = g_new0(LfColourGrade, 1);
 	self->ref_count = 1;
+	/* M13: neutral gain (lift is already 0) */
+	self->gain[0] = self->gain[1] = self->gain[2] = 1.0;
 	return self;
 }
 
@@ -138,7 +140,9 @@ lf_colour_grade_is_identity(const LfColourGrade *self)
 {
 	g_return_val_if_fail(self != NULL, TRUE);
 	return self->exposure == 0.0 && self->saturation == 1.0 && self->warmth == 0.0 &&
-	       self->gamma == 1.0 && self->contrast == 1.0;
+	       self->gamma == 1.0 && self->contrast == 1.0 &&
+	       self->lift[0] == 0.0 && self->lift[1] == 0.0 && self->lift[2] == 0.0 &&
+	       self->gain[0] == 1.0 && self->gain[1] == 1.0 && self->gain[2] == 1.0;
 }
 
 gboolean
@@ -165,8 +169,8 @@ lf_colour_grade_configure(
 	lrg_color_grade_set_temperature(effect, (gfloat)self->warmth);
 	lrg_color_grade_set_gamma(effect, gamma, gamma, gamma);
 	lrg_color_grade_set_tint(effect, 0.0f);
-	lrg_color_grade_set_lift(effect, 0.0f, 0.0f, 0.0f);
-	lrg_color_grade_set_gain(effect, 1.0f, 1.0f, 1.0f);
+	lrg_color_grade_set_lift(effect, (gfloat)self->lift[0], (gfloat)self->lift[1], (gfloat)self->lift[2]);
+	lrg_color_grade_set_gain(effect, (gfloat)self->gain[0], (gfloat)self->gain[1], (gfloat)self->gain[2]);
 	lrg_post_effect_set_intensity(LRG_POST_EFFECT(effect), 1.0f);
 }
 

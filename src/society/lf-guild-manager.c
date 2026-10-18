@@ -944,6 +944,31 @@ reveals_dungeon(
 }
 
 /*
+ * expulsion_allowed:
+ * M13 (U13.8): %LF_HOOK_GUILD_EXPELLING (decision; fields "faction",
+ * "guild", "rank", "reason") before an expulsion; a deny keeps the
+ * membership.
+ */
+static gboolean
+expulsion_allowed(
+	LfGuildManager *self,
+	LfGuild        *guild,
+	const gchar    *reason
+){
+	g_autoptr(LfHookEvent) event = NULL;
+
+	if (self->hooks == NULL)
+		return TRUE;
+	event = lf_hook_event_new(LF_HOOK_GUILD_EXPELLING);
+	lf_hook_event_set_int(event, "faction", lf_guild_get_faction_id(guild));
+	lf_hook_event_set_string(event, "guild",
+		lf_enum_to_nick(LF_TYPE_GUILD_KIND, (gint)lf_guild_get_kind(guild)));
+	lf_hook_event_set_int(event, "rank", lf_guild_get_rank(guild));
+	lf_hook_event_set_string(event, "reason", reason);
+	return lf_hook_bus_emit(self->hooks, event);
+}
+
+/*
  * check_rank:
  * Guild.UpdateRank for one membership: 28 days after the last change
  * the rank is recomputed; a higher rank is a promotion (the hook, the
@@ -995,6 +1020,10 @@ check_rank(
 			lf_hook_event_set_string(event, "title", title != NULL ? title : "");
 			lf_hook_bus_emit(self->hooks, event);
 		}
+	} else if (fresh < 0 && !expulsion_allowed(self, guild, "rank")) {
+		/* M13 (U13.8): a handler (the law's guild probation) keeps the
+		 * member at the lowest rank; the rank is checked again later */
+		lf_guild_set_membership(guild, 0, now);
 	} else if (fresh < 0) {
 		post_guild_text(self, session, guild,
 		                (guint)lf_society_table_int(NULL, "guilds", "texts/expulsion", 0), TRUE,

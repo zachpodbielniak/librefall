@@ -46,6 +46,7 @@ struct _LfEnemy {
 	gboolean           meaner;       /* Meaner Monsters' row applied */
 	guint64            summoner;     /* the champion that called it, 0 none */
 	gchar             *kind_name;    /* the catalog's name, before any special name */
+	gboolean           defender;     /* a town watch defender (U12.4) */
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemy, lf_enemy, LF_TYPE_ENTITY)
@@ -208,6 +209,11 @@ lf_enemy_save_state(
 	g_variant_dict_insert(dict, "mobile-id", "i", self->mobile_id);
 	g_variant_dict_insert(dict, "hostile", "b", self->hostile);
 	g_variant_dict_insert_value(dict, "foe", foe_state(self));
+	/* written only for a town watch defender (U12.4), so every other
+	 * enemy's record is the layout it always was; a record without the
+	 * key reads as no defender */
+	if (self->defender)
+		g_variant_dict_insert(dict, "defender", "b", TRUE);
 }
 
 /* reads them back; the mobile id must be the enemy's own */
@@ -235,6 +241,8 @@ lf_enemy_restore_state(
 		return FALSE;
 	}
 	self->hostile = hostile;
+	if (!g_variant_dict_lookup(dict, "defender", "b", &self->defender))
+		self->defender = FALSE;
 	return restore_foe(self, dict, error);
 }
 
@@ -305,6 +313,49 @@ lf_enemy_set_hostile(
 	g_return_if_fail(LF_IS_ENEMY(self));
 
 	self->hostile = hostile;
+}
+
+gboolean
+lf_enemy_is_defender(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return self->defender;
+}
+
+void
+lf_enemy_set_defender(
+	LfEnemy  *self,
+	gboolean  defender
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->defender = defender;
+}
+
+/*
+ * lf_enemy_is_watch_foe:
+ * Exactly one of the two is a defender; the other is a living hostile
+ * monster of no watch and no player-allied team.
+ */
+gboolean
+lf_enemy_is_watch_foe(
+	LfEnemy *self,
+	LfEnemy *other
+){
+	LfEnemy *monster;
+	LfMobileTeam team;
+
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+	g_return_val_if_fail(LF_IS_ENEMY(other), FALSE);
+
+	if (self->defender == other->defender)
+		return FALSE;
+	monster = self->defender ? other : self;
+	if (lf_entity_is_dead(LF_ENTITY(monster)) || !monster->hostile)
+		return FALSE;
+	team = lf_entity_get_team(LF_ENTITY(monster));
+	return team != LF_MOBILE_TEAM_CITY_WATCH && team != LF_MOBILE_TEAM_PLAYER_ALLY;
 }
 
 LfContainer *

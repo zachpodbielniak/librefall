@@ -384,7 +384,7 @@ Gear tiers ([[file:../items/tiers.org][items/tiers.org]]); off in a plain run (t
 
 ** =foes=
 
-Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../entity/foes.org][entity/foes.org]]); off in a plain run (the built-in mod =meaner-monsters= turns Meaner Monsters on).
+Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../entity/foes.org][entity/foes.org]]), revenants and feuds ([[file:../entity/revenants.org][entity/revenants.org]]); off in a plain run (the built-in mod =meaner-monsters= turns Meaner Monsters on).
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -401,6 +401,11 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.plain-loot-cap= | =none= | =none=, =poor= .. =legendary= | With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) |
 | =foes.meaner-monsters= | =false= | boolean | Meaner Monsters (Ralzar, MIT): many monsters spawn harder, rats, bats and zombies weaker (M11) |
 | =foes.meaner-sizes= | =true= | boolean | With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11) |
+| =foes.revenants= | =false= | boolean | Revenants: a foe that kills you, or escapes at low health, is remembered across deaths and reloads and returns later stronger, renamed and taunting; beaten, it yields: kill it for a trophy or spare it (M12; [[file:../entity/revenants.org][entity/revenants.org]]) |
+| =foes.revenant-return-chance= | =250= | 0 .. 1000 | Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) a due revenant joins; in its own lair it always stands (M12) |
+| =foes.revenant-flee-chance= | =50= | 0 .. 1000 | Per mille of foes that break and run when your blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
+| =foes.revenant-lairs= | =true= | boolean | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
+| =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most (M12) |
 
 ** =progression=
 
@@ -441,7 +446,7 @@ Recoverable arrows and fletching ([[file:../combat/feel.org][combat/feel.org]]);
 
 ** =combat=
 
-How fights look: the readied casting hands, both weapons drawn when dual wielding, the hit flash and impact sprays ([[file:../combat/feel.org][combat/feel.org]]); off in a plain run.
+How fights look and play: the readied casting hands, both weapons drawn when dual wielding, the hit flash and impact sprays ([[file:../combat/feel.org][combat/feel.org]], M11); telegraphed blows, poise and weapon techniques (M12, [[file:../combat/tactics.org][combat/tactics.org]], [[file:../combat/poise.org][combat/poise.org]], [[file:../combat/techniques.org][combat/techniques.org]]); off in a plain run.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -449,6 +454,9 @@ How fights look: the readied casting hands, both weapons drawn when dual wieldin
 | =combat.both-hands= | =false= | boolean | With controls.handedness dual-wield and a weapon in each hand, the off-hand weapon is drawn too (M11) |
 | =combat.hit-flash= | =false= | boolean | A struck foe flashes red for a moment (M11) |
 | =combat.impact-sprays= | =false= | boolean | A hit throws a spray of the foe's blood, bone dust or sparks (M11) |
+| =combat.telegraphs= | =false= | boolean | Enemies wind up every melee blow for 0.6 .. 0.9 s, glowing orange with a sound, rooted and locking their aim halfway: back out of reach or step aside to dodge (M12) |
+| =combat.poise= | =false= | boolean | Hits wear down poise (blunt weapons and axes most, arrows least); at zero an enemy, or you, staggers for a moment and takes a quarter more damage (M12) |
+| =combat.techniques= | =false= | boolean | Hold attack 0.6 s before the swing for a technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing) or a blunt weapon's stun bash (chop); each costs fatigue ([[file:controls.org][controls.org]]) (M12) |
 
 ** =wallet=
 
@@ -473,6 +481,182 @@ The healing supply and repair kits ([[file:../combat/feel.org][combat/feel.org]]
 | =supply.repair-kits= | =false= | boolean | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
 
+** =ai=
+
+How the enemies think (M12).  =navigation= picks the navigator every walker in dungeons and interiors asks for its way: the enemies following a target they lost sight of (with =enhancements.enemy-pathfinding=), the player playing itself (=lf.agent=), the quest guidance's next step and the way-out compass.  =grid= is the walk grid of floor samples librefall has used since M7; =navmesh= bakes the space into a navigation mesh for the enemies' capsule when it is entered: it keeps paths off walls and corners, climbs stairs and ramps the grid misses, drops off ledges up to 2.5 m (one way) and treats doors as ways the walker may open ([[file:../entity/navigation.org][entity/navigation.org]]).  The bake takes about as long as the grid's (a tenth to half a second for most dungeons).  A change applies to the next space entered.
+  =tactics= and =prop-cover= make them fight as a group and use cover ([[file:../combat/tactics.org][combat/tactics.org]]); =town-watch= has the town watch fight monsters in town ([[file:../crime/town-watch.org][crime/town-watch.org]]); off in a plain run.
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =ai.navigation= | =grid= | =grid=, =navmesh= | How enemies, the agent and the quest guidance find their way in dungeons and interiors: the walk grid or the navigation mesh (M12) |
+| =ai.tactics= | =false= | boolean | Enemies fight as a group: at most two strike at once while the rest wait their turn on a ring around you, they back off after a blow, flank, call their allies, and archers and casters shoot from cover (implies the enhanced combat AI's motor) (M12) |
+| =ai.prop-cover= | =false= | boolean | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile, yours too (M12) |
+| =ai.town-watch= | =false= | boolean | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes) |
+
+** =delves=
+
+Delves (M12, [[file:../delves/delves.org][delves/delves.org]]): short runs through a few blocks of a dungeon at tiers 1 .. 11, with the week's affixes, a companion, keys and a journey; off in a plain run.  With =delves.enabled= the delve-board key (RightShift) opens the delve window in towns and at dungeons.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =delves.enabled= | =false= | boolean | Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12) |
+| =delves.companion= | =true= | boolean | With delves.enabled, the delve companion follows and fights beside the player in delves (M12) |
+| =delves.layout= | =subset= | subset, generated | How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or generated (the dungeon's blocks laid out anew around its entrance) (M12) |
+| =delves.size= | =2= | 1 .. 4 | With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) |
+| =delves.objective= | =60= | 10 .. 100 | With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) |
+| =delves.affixes= | =true= | boolean | With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12) |
+
+** =professions=
+
+Professions ([[file:../professions/professions.org][professions/professions.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =professions.enabled= | =false= | boolean | Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13) |
+| =professions.gather-nodes= | =true= | boolean | Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on) |
+| =professions.timing-acts= | =true= | boolean | A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good) |
+| =professions.stations-anywhere= | =false= | boolean | Craft anywhere, without the recipe's station |
+| =professions.bag-weight= | =0= | 0 .. 1 | How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) |
+| =professions.auto-skin= | =true= | boolean | Skin a slain beast when its body is opened (with skinning learned) |
+
+** =fishing=
+
+Fishing ([[file:../professions/fishing.org][professions/fishing.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =fishing.enabled= | =false= | boolean | Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13) |
+| =fishing.repeat= | =toggle= | =off=, =hold=, =toggle= | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
+| =fishing.timing-act= | =true= | boolean | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |
+
+** =worldquests=
+
+World quests: every region keeps a board of timed objectives that roll in as old ones expire ([[file:playing.org][playing.org]], "World quests"; [[file:../quests/world-quests.org][quests/world-quests.org]]).  Off by default.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =worldquests.enabled= | =false= | boolean | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
+| =worldquests.board-size= | 4 | 1 .. 8 | World quests on a region's board at a time (M13) |
+| =worldquests.auto-start= | =true= | boolean | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
+| =worldquests.show-offers= | =true= | boolean | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
+| =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
+| =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
+
+** =hunts=
+
+Hunts: prey from the hunt boards of taverns and guild halls ([[file:../entity/hunts.org][entity/hunts.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =hunts.enabled= | =false= | boolean | Hunts: take a named prey from a hunt board at normal, hard or nightmare difficulty, follow its signs, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13) |
+| =hunts.torment= | =true= | boolean | On hard and nightmare hunts the prey harries you every few hours: minions, a curse on your steps or your aim, stolen gold (M13) |
+| =hunts.ambush= | =true= | boolean | A prey you track close may ambush you: it appears behind you and strikes first (M13) |
+| =hunts.map-marks= | =true= | boolean | The next sign, the found ones and the revealed lair as map pins, the next one chosen so its beacon and compass mark lead there (M13) |
+| =hunts.board-anywhere= | =false= | boolean | The hunt board key opens the board anywhere, not only in taverns and guild halls (M13) |
+
+** =gates=
+
+Oblivion gates near towns ([[file:../events/gates.org][events/gates.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =gates.enabled= | =false= | boolean | Now and then an Oblivion gate opens near a town of your region: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13) |
+| =gates.interval-hours= | =72= | 1 .. 8760 | Game hours of one gate window: each window may open one gate at a time drawn from the game's seed (M13) |
+| =gates.chance= | =600= | 0 .. 1000 | Per mille of gate windows that open a gate (M13) |
+| =gates.cooldown-hours= | =48= | 0 .. 8760 | Game hours after a gate closed or collapsed before another opens (M13) |
+| =gates.lifetime-hours= | =168= | 1 .. 8760 | Game hours an unclosed gate stays open before it collapses on its own (M13) |
+| =gates.raid-hours= | =12= | 0 .. 720 | Game hours between two Daedra raids of an open gate on its town (0: no raids) (M13) |
+| =gates.raid-size= | =3= | 1 .. 12 | Daedra that come out of an open gate in one raid (M13) |
+| =gates.plane-blocks= | =5= | 2 .. 24 | Dungeon blocks of an Oblivion plane, the sigil keep included (M13) |
+| =gates.plane-tint= | =true= | boolean | An Oblivion plane is drawn through a red, burning colour grade (M13) |
+| =gates.party-size= | =1= | 1 .. 40 | Players the Daedra of a plane and a raid are scaled for (1 offline) (M13) |
+
+** =world-bosses=
+
+A rare named boss in each region on a timer ([[file:../events/world-bosses.org][events/world-bosses.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =world-bosses.enabled= | =false= | boolean | Each region has a rare named boss at a wilderness site on a respawn timer: announced, marked on the map, with phases, adds and a signature drop (M13) |
+| =world-bosses.interval-hours= | =120= | 1 .. 8760 | Game hours after a world boss fell before its region's next boss stirs (M13) |
+| =world-bosses.health= | =8= | 1 .. 100 | A world boss's health is its rolled health times this, before the level and party scaling (M13) |
+| =world-bosses.damage= | =1.5= | 1 .. 10 | A world boss's blows do this many times their damage in its first phase (M13) |
+| =world-bosses.adds= | =2= | 0 .. 8 | Foes a world boss calls to its side when it enters its second and its third phase (M13) |
+| =world-bosses.signature-chance= | =250= | 0 .. 1000 | Per mille of kills that drop its signature legendary (the first kill of each region's boss always does) (M13) |
+| =world-bosses.party-size= | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline) (M13) |
+
+** =estate=, =business=, =invest=
+
+Real estate, businesses and investments (M13), each off by default so a plain run stays the base game ([[file:../economy/estate.org][economy/estate.org]], [[file:../economy/business.org][business.org]], [[file:../economy/investments.org][investments.org]]).  Turning one off closes its market and stops its weeks; what you own stays saved.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =estate.enabled= | =false= | boolean | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | =false= | boolean | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | =false= | boolean | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
+
+** =living=
+
+The living world (M13, [[file:../living/00_index.org][living/]]): day plans in towns and parties on the roads.  Everything is off by default.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =living.schedules= | =false= | boolean | Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty ([[file:../living/day-plans.org][living/day-plans.org]]) |
+| =living.travellers= | =false= | boolean | Travellers walk the roads between towns, seen near you and simulated far away ([[file:../living/roads.org][living/roads.org]]) |
+| =living.caravans= | =false= | boolean | Guarded merchant caravans travel the roads; trade with their people, defend them from bandits |
+| =living.raids= | =false= | boolean | Now and then a raiding party marches on a town near you along the roads, announced when it sets out |
+| =living.max-groups= | =12= | number 0 .. 64 | The most traveller parties and caravans on the roads at once (raids not counted) |
+| =living.near-distance= | =1= | number 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
+| =living.bandit-chance= | =10= | number 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
+| =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
+
+** =survival=
+
+Survival (M13): hunger, thirst, sleep debt, wetness and a felt temperature from the climate, the season, the hour, the weather, your clothes and fires; camping, campfires, the survival pack and regional tavern menus.  Off by default: a plain run plays Daggerfall's rules ([[file:../survival/survival.org][survival/survival.org]]).
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =survival.enabled= | =false= | boolean | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
+| =survival.rate= | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
+| =survival.damage= | =true= | boolean | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |
+| =survival.auto-consume= | =true= | boolean | Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13) |
+| =survival.rest-warning= | =false= | boolean | Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled) |
+| =survival.hud= | =true= | boolean | Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13) |
+
+** =law=
+
+Law and standing beyond Daggerfall's crime and court ([[file:../crime/law.org][crime/law.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =law.enabled= | =false= | boolean | Bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13) |
+| =law.challenge= | =true= | boolean | A guard who sees a player the watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay, come quietly or resist; replaces the classic call of the watch (M13) |
+| =law.banish-days= | =30= | 0 .. 3650 | Days a court's banishment lasts; 0: for ever, as Daggerfall (M13) |
+| =law.community-service= | =true= | boolean | The court offers 8 hours of community service per day of prison, within twice the days, while staying in the region (M13) |
+| =law.stolen-goods= | =true= | boolean | Stolen items are marked: merchants refuse them, fences buy them, a guilty verdict takes them (M13) |
+| =law.report-chance= | =25= | 0 .. 100 | Percent chance a merchant offered stolen goods reports a theft (M13) |
+| =law.fence-rate= | =50= | 1 .. 100 | Percent of a shop's price a fence pays for stolen goods (M13) |
+| =law.guild-probation= | =true= | boolean | A breach of a guild's rules is probation first, expulsion on a second breach (M13) |
+| =law.probation-days= | =14= | 1 .. 365 | Days a guild probation lasts (M13) |
+| =law.services-anywhere= | =false= | boolean | Buy pardons, do penance and fence goods from the law page anywhere (M13) |
+
+** =activities=
+
+Things to do ([[file:../activities/00_index.org][activities/]]); every one off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =activities.bounty-boards= | =false= | boolean | Every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13) |
+| =activities.searchables= | =false= | boolean | Chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once a day for small finds with a Luck roll (M13) |
+| =activities.world-items= | =false= | boolean | Small items lie on the floors of houses, shops and taverns and can be picked up (M13) |
+| =activities.ambient-text= | =false= | boolean | Now and then a line about the place, the time of day and the weather (M13) |
+| =activities.ambient-text-seconds= | =90= | 5 .. 3600 | Seconds of play between two checks for an ambient line (M13) |
+| =activities.gravestones= | =false= | boolean | The activate key reads a gravestone's epitaph (M13) |
+| =activities.family-line= | =false= | boolean | The account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13) |
+| =activities.permadeath= | =false= | boolean | With the family line: after a death the heir continues instead of a load (M13) |
+| =activities.heir-gold-percent= | =50= | 0 .. 100 | Percent of the gold an heir inherits (M13) |
+| =activities.tavern-games= | =false= | boolean | Twenty-One and the mill board against tavern patrons, for wagers (M13) |
+| =activities.arena= | =false= | boolean | The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13) |
+| =activities.anywhere= | =false= | boolean | Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing) (M13) |
 ** =bots=
 
 Bot brains and companions ([[file:../bots/bots.org][bots/bots.org]]); off in a plain run.  With =bots.companions= the =/companion= command (typed into a macro or the console's macro line) recruits and commands companions ([[file:playing.org][playing.org]], "Companions").

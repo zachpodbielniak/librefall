@@ -928,6 +928,8 @@ lf_world_state_draw(LrgGameState *state)
 		if (lf_session_get_npcs(self->game->session) != NULL)
 			lf_npc_manager_draw(lf_session_get_npcs(self->game->session),
 			                    lf_session_get_assets(self->game->session), eye);
+		/* M13 (U13.6): the parties on the roads near the player */
+		lf_game_draw_world_living(self->game, eye);
 		/* M5: missiles, trails, impacts (U5.3) */
 		if (lf_session_get_spell_cast(self->game->session) != NULL)
 			lf_spell_cast_draw(lf_session_get_spell_cast(self->game->session),
@@ -940,6 +942,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_m8(self->game, eye);
 		/* M8 (U8.8): the chosen map pin's beacon */
 		lf_game_draw_world_look(self->game, eye);
+		/* M13 (U13.9): items lying in the world */
+		lf_game_draw_world_activities(self->game, eye);
 		/* M10 (U10.3): the horses and wagons outside */
 		if (lf_steeds_get_for_session(self->game->session) != NULL)
 			lf_steeds_draw(lf_steeds_get_for_session(self->game->session),
@@ -948,6 +952,12 @@ lf_world_state_draw(LrgGameState *state)
 			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
 		/* M11 (U11.1): the loot beams; (U11.5) the impact sprays */
 		lf_game_draw_world_m11(self->game, eye);
+		/* M13 (U13.1): the gather nodes */
+		lf_game_draw_world_m13(self->game, eye);
+		/* M13 (U13.4): the Oblivion gate's portal, the sigil stone */
+		lf_game_draw_world_gates(self->game, eye);
+		/* M13 (U13.7): the campfires */
+		lf_game_draw_world_survival(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1554,6 +1564,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "reputation");
 		if (lf_input_was_pressed(game->input, "achievements"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "achievements");
+		/* M13 (U13.8): the law page */
+		if (lf_input_was_pressed(game->input, "law"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "law");
 		/* M8 (U8.6): the developer console (Grave, with debug.console) */
 		if (lf_input_was_pressed(game->input, "console"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "console");
@@ -1589,6 +1602,15 @@ lf_game_window_pre_update_body(
 	/* M8 (U8.8): the map pin and sense pulse keys */
 	lf_game_input_look(game, ui_consumed);
 	lf_game_input_m11(game, ui_consumed);
+	/* M12 (U12.5): the delve board key */
+	lf_game_input_m12(game, ui_consumed);
+	lf_game_input_m13(game, ui_consumed);
+	lf_game_input_world_quests(game, ui_consumed);
+	lf_game_input_estate(game, ui_consumed);
+	/* M13 (U13.7): eat or drink, make camp, light a campfire */
+	lf_game_input_survival(game, ui_consumed);
+	/* M13 (U13.9): the activities' windows, epitaphs and key */
+	lf_game_input_activities(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

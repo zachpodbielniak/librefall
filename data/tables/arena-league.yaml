@@ -1,0 +1,27 @@
+# arena-league.yaml - the offline arena league of the big cities (LfArenaLeague)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U13.9 (m13-activities).  With activities.arena on, the arena master of
+# any city keeps one ladder of `ranks` champions (rank 1 the best); the
+# player starts below the last.  A challenge fights the champion one rank
+# up: a win takes the rank and pays the rank's purse (base-purse +
+# purse-per-rank x (ranks - rank + 1)); a loss or a forfeit costs the
+# entry fee and nothing else.  A champion is a plain enemy (mobile id by
+# rank, weakest first) at the player's level + level-bonus x their
+# height on the ladder / ranks, its health scaled by health-per-level
+# percent a level over the enemy's own.  See docs/activities/arena.org.
+provenance:
+  source: "Daggerfall enemy ids (Daggerfall Unity MobileTypes, MIT); the idea of an offline arena ladder from the Daggerfall Online bible (11-Multiplayer/Arena.md, MIT), re-derived; every number is librefall's"
+  license: "MIT (ids); AGPL-3.0-or-later (numbers)"
+  notes: "champion names are invented at run time"
+data:
+  ranks: 10
+  entry-fee: 25
+  base-purse: 50
+  purse-per-rank: 60
+  level-bonus: 6
+  health-per-level: 8
+  mobiles: [7, 4, 12, 8, 15, 21, 16, 24, 22, 27]
+  titles: ["the Bold", "the Grim", "Ironhand", "the Swift", "Bonebreaker", "the Red", "of the Long Knife", "the Unbowed", "Stormborn", "the Undefeated"]

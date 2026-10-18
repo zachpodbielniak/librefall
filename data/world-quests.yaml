@@ -1,0 +1,245 @@
+# librefall's world quest templates (M13 unit U13.2).
+#
+# Our own titles and text; no game data.  Embedded into the library at
+# build time (rules.mk) and loaded by LfWorldQuests; mods add theirs with
+# lf.worldquests.add_templates(text).  The format is in
+# docs/quests/world-quests.org ("Templates"):
+#
+#   id        unique id
+#   kind      kill, gather, rescue, escort, deliver, clear-camp, defend
+#   title     the board's and the quest log's title
+#   text      the objective; %s is the target
+#   target    the elite's, captive's, traveller's or recipient's name, or
+#             the thing gathered
+#   regions   region indices it may roll in (none: any)
+#   climates  climate nicks of the spot (none: any): ocean, desert,
+#             desert2, mountain, rainforest, swamp, subtropical,
+#             mountain-woods, woodlands, haunted-woodlands
+#   factions  faction ids of the region's people (none: any)
+#   weight    relative odds among the templates that fit (10)
+#   hours     [min, max] game hours on the board (4 .. 8)
+#   count     nodes, camp foes, guards, waves (1)
+#   foes      mobile ids of its foes (monsters 0 .. 42, people 128 .. 146)
+#   item      [group, index] of the gathered nodes or the parcel
+#   rewards   kind (gold, gear, reputation, materials, mount,
+#             achievement), amount, tier (gear: poor .. legendary), id
+#             (a faction id for reputation, a material, a mount or an
+#             achievement), chance (per mille, 1000)
+version: 1
+
+templates:
+  # --- kill: a named elite at a spot ---
+  - id: grey-pelt
+    kind: kill
+    title: The Grey Pelt
+    text: Hunt down %s, the wolf-thing that stalks the herds
+    target: Old Greypelt
+    climates: [woodlands, mountain-woods, haunted-woodlands]
+    weight: 12
+    hours: [6, 12]
+    foes: [9]
+    rewards:
+      - { kind: gold, amount: 160 }
+      - { kind: gear, tier: uncommon }
+  - id: bandit-captain
+    kind: kill
+    title: A Price on Her Head
+    text: Bring down %s before she strikes the road again
+    target: Kessa Ninefingers
+    weight: 10
+    hours: [4, 8]
+    foes: [136]
+    rewards:
+      - { kind: gold, amount: 220 }
+      - { kind: reputation, amount: 3 }
+  - id: dune-stalker
+    kind: kill
+    title: Sting in the Sand
+    text: Kill %s, the scorpion that nests by the caravan track
+    target: the Brass Stinger
+    climates: [desert, desert2, subtropical]
+    weight: 12
+    hours: [6, 10]
+    foes: [20]
+    rewards:
+      - { kind: gold, amount: 180 }
+      - { kind: materials, id: chitin, amount: 4 }
+
+  # --- gather: collect nodes in an area ---
+  - id: wolfsbane-harvest
+    kind: gather
+    title: Wolfsbane for the Healers
+    text: Gather %s where it grows wild
+    target: wolfsbane
+    climates: [woodlands, mountain-woods, haunted-woodlands, rainforest]
+    weight: 10
+    hours: [4, 8]
+    count: 5
+    item: [15, 3]
+    rewards:
+      - { kind: gold, amount: 90 }
+      - { kind: materials, id: herbs, amount: 5 }
+  - id: salt-flats
+    kind: gather
+    title: Salt of the Wastes
+    text: Collect %s from the cracked flats
+    target: crystal salt
+    climates: [desert, desert2]
+    weight: 10
+    hours: [4, 8]
+    count: 6
+    item: [20, 0]
+    rewards:
+      - { kind: gold, amount: 110 }
+      - { kind: materials, id: salt, amount: 6 }
+  - id: bog-roots
+    kind: gather
+    title: Roots from the Mire
+    text: Pull up %s for the alchemists
+    target: bog roots
+    climates: [swamp, rainforest, subtropical]
+    weight: 10
+    hours: [5, 9]
+    count: 5
+    item: [16, 2]
+    rewards:
+      - { kind: gold, amount: 100 }
+      - { kind: materials, id: herbs, amount: 4 }
+
+  # --- rescue: an NPC held in a camp ---
+  - id: taken-shepherd
+    kind: rescue
+    title: The Taken Shepherd
+    text: Free %s from the raiders' camp
+    target: Aldric the shepherd
+    weight: 9
+    hours: [5, 10]
+    count: 3
+    foes: [136, 138, 143]
+    rewards:
+      - { kind: gold, amount: 150 }
+      - { kind: reputation, amount: 5 }
+  - id: orc-captive
+    kind: rescue
+    title: Out of the Orc Pens
+    text: Get %s out of the orc pens
+    target: Merchant Sabine
+    climates: [mountain, mountain-woods, woodlands]
+    weight: 8
+    hours: [6, 10]
+    count: 3
+    foes: [7, 7, 12]
+    rewards:
+      - { kind: gear, tier: rare }
+      - { kind: reputation, amount: 4 }
+
+  # --- escort: walk a person along a road ---
+  - id: pilgrim-road
+    kind: escort
+    title: The Pilgrim's Road
+    text: See %s safely along the road
+    target: Brother Odo
+    weight: 9
+    hours: [5, 9]
+    count: 2
+    foes: [7, 136]
+    rewards:
+      - { kind: gold, amount: 140 }
+      - { kind: reputation, amount: 4 }
+  - id: the-long-road
+    kind: escort
+    title: The Long Road
+    text: Guard %s and her mule as far as the waystone
+    target: Tamsin the trader
+    weight: 6
+    hours: [6, 12]
+    count: 3
+    foes: [138, 136, 141]
+    rewards:
+      - { kind: gold, amount: 200 }
+      - { kind: achievement, id: warden-of-the-roads }
+
+  # --- deliver: an item to a town NPC ---
+  - id: sealed-letter
+    kind: deliver
+    title: A Sealed Letter
+    text: Carry the letter to %s at the town gate
+    target: Courier Venn
+    weight: 10
+    hours: [6, 12]
+    item: [27, 8]
+    rewards:
+      - { kind: gold, amount: 80 }
+      - { kind: reputation, amount: 2 }
+  - id: medicine-run
+    kind: deliver
+    title: Medicine for the Gate
+    text: Bring the remedy to %s before the fever spreads
+    target: Sister Iolanthe
+    weight: 8
+    hours: [4, 8]
+    item: [27, 8]
+    rewards:
+      - { kind: gold, amount: 120 }
+      - { kind: reputation, amount: 3 }
+
+  # --- clear a camp: a spawned enemy camp in the wilderness ---
+  - id: goblin-hollow
+    kind: clear-camp
+    title: Clear the Hollow
+    text: Drive the orcs out of their camp
+    weight: 10
+    hours: [5, 10]
+    count: 4
+    foes: [7, 7, 12, 21]
+    rewards:
+      - { kind: gold, amount: 200 }
+      - { kind: gear, tier: uncommon }
+  - id: dead-camp
+    kind: clear-camp
+    title: The Restless Camp
+    text: Lay the dead of the old camp to rest
+    climates: [haunted-woodlands, swamp]
+    weight: 12
+    hours: [6, 10]
+    count: 4
+    foes: [15, 17, 17, 15]
+    rewards:
+      - { kind: gold, amount: 230 }
+      - { kind: gear, tier: rare, chance: 500 }
+  - id: nightmare-stable
+    kind: clear-camp
+    title: Horse Thieves' Den
+    text: Break the horse thieves' camp
+    weight: 4
+    hours: [8, 12]
+    count: 5
+    foes: [138, 136, 138, 141, 143]
+    rewards:
+      - { kind: gold, amount: 250 }
+      - { kind: mount, id: ash-courser, chance: 250 }
+
+  # --- defend a town: waves at a town gate ---
+  - id: hold-the-gate
+    kind: defend
+    title: Hold the Gate
+    text: Stand at the gate of %s until the raiders break
+    weight: 9
+    hours: [4, 8]
+    count: 3
+    foes: [7, 136, 12]
+    rewards:
+      - { kind: gold, amount: 260 }
+      - { kind: reputation, amount: 6 }
+  - id: night-of-bones
+    kind: defend
+    title: The Night of Bones
+    text: Keep the dead from the walls of %s
+    climates: [haunted-woodlands, swamp, woodlands]
+    weight: 7
+    hours: [4, 8]
+    count: 3
+    foes: [15, 17, 23]
+    rewards:
+      - { kind: gear, tier: rare }
+      - { kind: reputation, amount: 5 }

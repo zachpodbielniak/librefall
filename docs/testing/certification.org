@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing m7
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-17T14:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.5.0
 
 * Goal
 
@@ -18,7 +18,11 @@ A certification never sets a quest task by hand to pass: every task is satisfied
 make test-certify                                         # every tests/certify/*.lua
 make test-certify CERTIFY_SCRIPTS=tests/certify/cert-opening.lua
 make test-certify CERTIFY_FRAMES=4000000                  # a larger tick budget
+make test-certify TEST_JOBS=4                             # four scripts at once (default: one per CPU)
+make test-certify CERTIFY_OPTIONS="-s ai.navigation=navmesh -s combat.poise=true"   # a milestone's options on
 #+end_src
+
+The scripts run side by side through =tests/run-parallel.sh= (=TEST_JOBS= at once, default one per CPU), the long ones first: =cert-mainquest.lua=, =cert-save.lua= and the seven =cert-endings-*.lua=.  The run takes as long as its longest script.  Measured on 2026-10-18 (=--seed 1=, default options, a 20-core host shared with other builds): =cert-mainquest.lua= 171 s alone, =cert-save.lua= 192 s, each ending about 70 s, every other script under 10 s, so the whole certification takes about 3 .. 4 minutes with a core per script (9 1/2 minutes at =TEST_JOBS=4= under load).  Before, the seven endings were one script of 19.5 minutes (100 minutes with the M12 options on, see the M12 contract) that searched the Crux's levers in every crossing.  With =-s ai.navigation=navmesh= the main quest walk takes about 9 minutes, most of it the lever search baking a navigation mesh per replay.
 
 Each script runs as
 
@@ -32,7 +36,7 @@ and passes when it calls =lf.test.quit(0)=.  Exit statuses: 0 certified, 1 a fai
 
 * Isolation
 
-Like =test-play=: no user configuration or mods, a temporary =saves.dir= (=--saves-dir=, removed after the run), and the XDG data, config, cache and state directories in a temporary directory removed after the run (the =ISOLATE= / =UNISOLATE= recipe fragments of the Makefile).  The scripts never write anywhere else.  The fixed seed (=--seed 1=) makes the offers, the names and the rolls the same on every run of the same data.
+Like =test-play=: no user configuration or mods, a temporary =saves.dir= (=--saves-dir=, removed after the run), and the XDG data, config, cache and state directories in a temporary directory removed after the run (=tests/run-parallel.sh= gives every script its own).  The scripts never write anywhere else.  The fixed seed (=--seed 1=) makes the offers, the names and the rolls the same on every run of the same data.
 
 * The harness (=src/quest/lf-quest-certify.{h,c}=)
 
@@ -170,7 +174,7 @@ Entries: ={"level", n}=, ={"visit", faction}=, ={"click", faction}=, ={"started"
 | =cert-daedra.lua= (M7 acceptance) | a Daedra quest and its artifact: the Glenmoril Witches' summoning service (faction 419, which always calls Hircine) paid until the prince appears (=lf.special.summon()=, the =LfDaedraSummoning= call of the coven's window; =lf.test.give_gold()= is the purse for its 200000 gold), his offer accepted as the Daedra summoned window's Y (=lf.special.answer()=: X0C00Y00 starts with the coven as its giver), the quest played through the harness (Peristyr Wicksley met, the wereboar in The Tristyrick Academy killed, Peristyr met again), then the reward: X0C00Y00 succeeded and the Hircine Ring is carried | passes |
 | =cert-mainquest.lua= | the opening, then every chapter of =mq.WALK= to King Gothryd's ending | passes |
 | =cert-save.lua= | the same walk with a save and a load after the opening and after every chapter: quests, globals, journal, gold, inventory, place must survive | passes |
-| =cert-endings.lua= | the walk to S0000015, S0000008 played to the final choice (saved), then for each of the seven recipients: the save loaded, the Mantella given, the recipient's global, Nulfaga, S0000016, the Crux walked (=lib/crux.lua=), ANIM0003.VID then the ending's video, the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | passes: blades, underking, daggerfall, sentinel, wayrest, orsinium, king-of-worms |
+| =cert-endings-blades.lua=, =-underking=, =-daggerfall=, =-sentinel=, =-wayrest=, =-orsinium=, =-king-of-worms= (=lib/endings.lua=; one =cert-endings.lua= for all seven until 2026-10-18) | the walk to S0000015, S0000008 played to the final choice (saved), then for the script's recipient (=-underking= plays the blades ending first: Known limits): the save loaded, the Mantella given, the recipient's global, Nulfaga, S0000016, the Crux walked (=lib/crux.lua=), ANIM0003.VID then the ending's video, the ending's global, =lf.mainquest.ending()=, =completed()=, =completed:= in the recorder | passes: blades, underking, daggerfall, sentinel, wayrest, orsinium, king-of-worms |
 
 * The walk through the Mantellan Crux (M7 acceptance)
 
@@ -183,7 +187,7 @@ S0000016 sends the player into the Mantellan Crux and goes on when its last obje
 
 4. *The lever solver* (M8, U8.8; =crux.solver()=): before the first carry out of a region, the walk is saved and the levers' order is searched breadth first: every sequence of up to four pulls of the levers that arrangement leaves in reach on foot (the same lever twice in a row is skipped: it undoes itself), at most 40 pulls in all, is played from the save with the player's own walk and activation, the moved Crux baked again and the route planned; the order whose route carries least wins (an order with no carry ends the search), the save is loaded and the winner pulled for real.  When no order improves on standing still nothing is pulled, and the old pull of each lever in reach, the rides, the flights and the carry follow.  A walk that cannot be saved there is not searched.  An order has to cut the carrying by more than one unit to win, and a search that finds none ends the searching for the rest of the crossing.  The searching walks are counted apart (=crux.stats.explored=, =solves=, =solved=) and the summary line names them.
 
-Measured at the M8 integration (U8.9, =--seed 1=): the solver does not remove the carries.  Every crossing still ends with four carries (about 213 m); of eight searches per crossing (40 tried pulls each, most of them levers out of reach on foot) one pulled a lever whose order made a difference of less than a metre, the others found nothing, and each search cost two to ten minutes of replays, so a crossing took about 45 minutes and the seven endings several hours.  Hence the stop after a fruitless search: with it a crossing takes about six minutes (one search) and the whole =make test-certify= about 32 minutes.  The four carries start in closed volumes of air (below), which no lever order opens.
+Measured at the M8 integration (U8.9, =--seed 1=): the solver does not remove the carries.  Every crossing still ends with four carries (about 213 m); of eight searches per crossing (40 tried pulls each, most of them levers out of reach on foot) one pulled a lever whose order made a difference of less than a metre, the others found nothing, and each search cost two to ten minutes of replays, so a crossing took about 45 minutes and the seven endings several hours.  Hence the stop after a fruitless search: with it a crossing takes about six minutes (one search) and the whole =make test-certify= about 32 minutes.  Since 2026-10-18 only =cert-mainquest.lua= searches (=crux.lever_search=, =lib/crux.lua=): the search is deterministic, so the crossings of =cert-save.lua= and the endings would replay the same orders to the same result; they pull the levers in reach once each before a carry, as the walk does after a fruitless search.  With =ai.navigation=navmesh= the search does find an order (one lever, 2630 to 2537 of carrying, measured 2026-10-18), so those crossings differ from the main quest's there; each is still walked by the player to the last object.  The four carries start in closed volumes of air (below), which no lever order opens.
 
 Each run logs its map, its uses and every move ("crux: ..."), and a summary.  On the user's data (=--seed 1=) the walk takes about 520 m: about 275 m walked, three drops, three doors opened, two levers pulled, three teleporters (two walk-on pads, one activated), no flights, and four carries of about 245 m in all, the longest the last, into the chamber of the last object.
 
@@ -210,6 +214,8 @@ The first runs failed in four scripts on these engine gaps; each is fixed in the
 15. *Classic item subgroups past a group's templates* (S0000017's painting, 13/3) take the group's first template.
 
 * Known limits
+
+- The underking ending passes only after another ending in the same run (=cert-endings-underking.lua= plays the blades ending first, as the single =cert-endings.lua= did).  Straight from the final choice's save it fails (found when the endings were split, 2026-10-18): S0000008's timer S.20 fires about twelve hours in and places the Underking's agent at a temple at map pixel 884,255; fast travel there is refused (enemies nearby) and the harness carries the player with the trip's 93 877 minutes (65 days); after it the Crux ends with Daggerfall's ending, the Underking's video (=ANIM0015.VID=) played before the Crux's.  After the blades ending the recorder has seen S.20 already (=lf.test.quest_task_seen()= is not reset by a load), so the book does not wait for the timer and meets the agent at once.  Open: whether the 65-day trip (on foot) is the harness's choice of travel or the quest's deadline working as in classic, and whether the recorder should forget what a load undoes.
 
 - The Mantellan Crux is walked, but its walk still carries the player across the gaps its walk grid cannot join (about 245 m of a route of about 500 m, above); its riddles are certified by =tests/arena2/test-arena2-main-quest.c= (U7.1), answered through the input box in the game, and answered by the walk when one is asked on its route.
 - S0000013, S0000021, S0000009 send foes into town with "send": the walk waits in the streets.

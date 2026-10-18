@@ -1,0 +1,198 @@
+#+title: Delves
+#+description: LfDelves (M12, U12.5): the board, layouts and instances, tiers 1 .. 11, the week's affixes and bountiful delve, the keeper and rewards, keys, the journey, the companion, the window, hooks, options, scripts and saves
+#+authors: Zach Podbielniak
+#+categories: librefall delves m12
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A delve is a short run through a few blocks of one of Daggerfall's dungeons: the entrance block and one to four of the dungeon's interior blocks, closed by its border blocks.  The player picks a delve and a tier (1 .. 11) on the delve board, enters it with a companion, slays enough of its foes to draw out its keeper, and is rewarded when the keeper falls: gear of the tier, gold, keys, journey experience, companion experience.  The week decides the affixes of the higher tiers and which delve of each region is bountiful (a richer coffer, opened with a key).
+
+Everything is off in a plain run (=delves.enabled=, [[*Options][Options]]): a classic game never sees a delve.
+
+| Part | Where |
+|------+-------|
+| the rules: tiers, affixes, the week, layouts, gates, the journey, the companion's numbers | =src/delves/lf-delve-rules.h= / =.c= |
+| the session's delves: the board, a run, the companion, rewards, the save section | =src/delves/lf-delves.h= / =.c= (=LfDelves=, object data of the session, attached in =lf-session.c= after combat feel) |
+| the delve window | =src/ui/windows/delves/lf-ui-delves.h= / =.c= (=DelvesWindow=, =LF_UI_WINDOW_KIND_DELVES=) |
+| the delve-board key | =src/game/lf-game-m12.c= |
+| dungeon instances | =lf_world_enter_dungeon_layout()= (=src/world/lf-world.h=), =lf_dungeon_builder_build_layout()= |
+| forgetting an instance's records | =lf_entity_manager_forget_space()=, =lf_loot_system_forget_space()=, =lf_action_system_forget_space()=, =lf_automap_forget_space()= |
+| the darkness affix | =lf_lighting_set_dungeon_scale()= |
+| =lf.delves.*= | =src/scripting/lf-script-api-delves.c= |
+| achievements | the =delves= category of =data/achievements.yaml= |
+
+* The board
+
+The delve board is the =delve-board= action (keypad plus, =KPAdd=).  It works where a board stands: with =delves.enabled=, outside at a location (a town or a dungeon's site) or inside one of its buildings, never inside a dungeon (=lf_delves_board_available()=).  Elsewhere the key says "There is no delve board here."
+
+The board lists the delves of the player's region (=lf_delves_list_sites()=): every location of the region with a dungeon, the fourteen main story dungeons left out, nearest first (by map pixel), at most =LF_DELVES_BOARD_SIZE= (8), the week's bountiful one always among them.  =lf_delves_list_region_sites()= lists a whole region in location order.  Each site is an =LfDelveSite= (boxed: region, location, map id, map pixel, name, distance, bountiful).
+
+Entering from the board takes the player into the delve at once: a delve is an instance of the dungeon, not the dungeon itself, so no walk to its door is needed; leaving it (its exit door, or =lf_delves_leave()=) comes out at the dungeon's entrance outside, as any dungeon does.
+
+* Layouts
+
+=lf_delve_layout_build()= chooses a delve's blocks from the dungeon's classic layout (=delves.layout=, =delves.size= interior blocks, 2 by default):
+
+- *subset*: the starting block and, grown from it one grid neighbour at a time (a draw among the interior blocks next to those already chosen), more of the dungeon's own interior blocks where they lie.  The dungeon's own layout, cut short.
+- *generated*: the starting block where it lies and new cells grown from it (a random cell of the delve, a random side), each a block drawn from the dungeon's other interior blocks, never one twice while others are left (Daggerfall Online's medium dungeons' rule).  The dungeon's blocks, laid out anew.
+
+Either way every open side of an interior block is closed by a border block: the dungeon's own when one lies on that cell (subset), else one drawn from its border blocks; this is the shape of Daggerfall Unity's smaller dungeons (one interior block in four borders) grown to more interior blocks.  The draws come from one =LfRandom= seeded by =lf_delve_layout_seed()= of the dungeon's map id and the week, so a delve keeps its layout for a week and changes the next.  Block names are interned.
+
+=lf_delve_layout_is_connected()= checks a layout: exactly one starting block, no two blocks on one cell, every interior block with blocks on all four sides, and every block reached from the start over grid neighbours (borders end a walk).  Every layout the builder returns passes it (=/delves/layout/*=).  A dungeon without an interior or a border block has no delve (=LF_ERROR_INVALID_DATA=).
+
+* Instances
+
+=lf_world_enter_dungeon_layout(world, location, blocks, n, "delve", TRUE, error)= builds the layout instead of the location's own (its texture table, climate and exits stay the location's) and enters it at the entrance block's enter marker.  While the player is inside:
+
+- =lf_world_get_instance()= is ="delve"= and =lf_world_get_space_key()= is ="dungeon:<x>,<y>:delve"=, so the entity manager, the loot system, the action system and the automap keep the delve's foes, piles, doors and map apart from the classic dungeon's;
+- the =dungeon-enter= and =dungeon-exit= hooks carry =instance=.
+
+Each run starts afresh: before entering, and once the player has left, the run forgets the instance's records (=lf_*_forget_space()=), so the next run meets every foe again.
+
+A save made inside a delve stores the classic dungeon as the world's space (the world section is unchanged); the =delves= section stores the run, which starts again at the delve's entrance on the first update after the load (=lf_delves_update()=): a delve is an instance, its foes come back.
+
+* Tiers
+
+=lf_delve_tier_get()= (librefall's own numbers):
+
+| Tier | Foe level | Health | Damage | Elites | Champions | Item level | Rewards | Pieces | Gold | Journey | Companion | Affixes |
+|------+-----------+--------+--------+--------+-----------+------------+---------+--------+------+---------+-----------+---------|
+| 1 | -2 | 0.80 | 0.80 | 0 | 0 | 5 | uncommon | 1 | 50 | 100 | 80 | 0 |
+| 2 | -1 | 0.90 | 0.90 | 20 | 0 | 10 | uncommon | 1 | 100 | 125 | 100 | 0 |
+| 3 | 0 | 1.00 | 1.00 | 40 | 10 | 15 | uncommon | 1 | 150 | 150 | 120 | 0 |
+| 4 | +1 | 1.15 | 1.10 | 60 | 20 | 20 | rare | 1 | 200 | 175 | 140 | 1 |
+| 5 | +2 | 1.30 | 1.20 | 80 | 30 | 25 | rare | 2 | 250 | 200 | 160 | 1 |
+| 6 | +3 | 1.50 | 1.35 | 100 | 40 | 30 | rare | 2 | 300 | 225 | 180 | 1 |
+| 7 | +4 | 1.75 | 1.50 | 130 | 55 | 36 | rare | 2 | 350 | 250 | 200 | 1 |
+| 8 | +5 | 2.00 | 1.65 | 160 | 70 | 42 | epic | 2 | 400 | 275 | 220 | 2 |
+| 9 | +6 | 2.40 | 1.85 | 200 | 90 | 50 | epic | 3 | 450 | 300 | 240 | 2 |
+| 10 | +8 | 2.80 | 2.05 | 240 | 110 | 58 | epic | 3 | 500 | 325 | 260 | 2 |
+| 11 | +10 | 3.30 | 2.30 | 280 | 130 | 66 | epic | 3 | 550 | 350 | 280 | 2 |
+
+- *Foes* (=entity-spawned=, before =LfFoes= promotes): a fresh hostile foe of the run stands at the higher of its own level and the player's plus the tier's offset (=lf_delve_tier_foe_level()=, 1 .. 100), with its health times =lf_delve_foe_health_scale()= (the tier's, the party's, fortified) at full, and its damage times =lf_delve_foe_damage_scale()= (the tier's, frenzied) through the foe's damage scale that =LfFoes= applies on =damage=.  Then (after =LfFoes=) a plain foe is drawn as an elite or a champion with the tier's per mille chances (=lf_foe_roll_rank()=, no level floor) and promoted with =lf_foes_promote()= (=enemy-promoted= runs as usual); the promotion's own damage factor multiplies the tier's.  Summoned minions are scaled, never promoted.
+- *Open tiers* (=lf_delve_tier_is_open()=): tiers 1 .. 3 always; a higher tier once the tier below it was completed.
+- *Keys* (=lf_delve_tier_needs_key()=): entering tier 9 .. 11 costs a key.
+
+* Affixes and the week
+
+The delve week is the game's clock in weeks of seven days (=lf_delve_week_of_seconds()=, =lf_delves_get_week()=).  =lf_delve_week_affixes()= draws the week's two affixes, two different ones from a stream seeded by the week alone (the same for every game that week); =lf_delve_affixes_for_tier()= gives a tier its share: none below tier 4, the week's first from tier 4, both from tier 8.  With =delves.affixes= off there are none.
+
+| Affix | Nick | Does |
+|-------+------+------|
+| Champions | =champions= | twice the tier's champion chance, half again its elite chance |
+| Fire Aura | =fire-aura= | every champion (the keeper too) has the fire aura power; a tenth of the plain foes become champions with it |
+| Darkness | =darkness= | the delve's ambient light is halved (=lf_lighting_set_dungeon_scale()= 0.5 for the run) |
+| Fortified | =fortified= | foes have a quarter more health |
+| Frenzied | =frenzied= | foes deal a fifth more damage |
+| Swift | =swift= | foes have 20 more Speed (at most 100) |
+
+The week's bountiful delve of a region is =lf_delve_week_bountiful(week, region, n)= of the region's delves in location order: it moves every week, and regions rotate apart.
+
+* A run
+
+=lf_delves_start(delves, region, location, tier, party, error)= refuses (nothing changes) with delves off (=LF_ERROR_UNSUPPORTED=), with a run under way, a tier outside 1 .. 11 or not open, no key for a key tier, a party outside 1 .. 5 (=LF_ERROR_FAILED=), and for a location without a dungeon or a main story dungeon (=LF_ERROR_INVALID_DATA=, =LF_ERROR_NOT_FOUND=).  Otherwise:
+
+1. the run takes the tier's affixes and the week's bountiful flag, its stream is seeded from the layout seed and the tier (a delve at a tier in a week meets the same foes);
+2. the instance's old records go and the layout is entered (its foes are scaled as they spawn);
+3. the foes are counted and the objective set: =delves.objective= percent (60) of the foes the walk grid joins to the entrance (=lf_nav_grid_is_connected()=, door links included: Daggerfall's blocks hide many foes behind levers, secret walls and water; all of them when the grid reaches none), at least one when there are any and at most =LF_DELVES_MAX_OBJECTIVE= (20: a delve stays short in a dungeon's crowded blocks); the darkness affix dims the light; the companion comes;
+4. a key is taken for a key tier; "Delve: <name>, tier <n>. Slay <k> of its <m> foes to draw out its keeper."; =delve-started= and =LfDelves::started=.
+
+Every hostile foe of the run that falls counts (=lf_delves_get_run_kills()=; the companion earns =LF_DELVES_KILL_XP= for each while it is there).  When the kills reach the objective the *keeper* comes on the floor near where the last foe fell (projected onto the walk grid towards the player): of the kind of the strongest reachable foe that walks (else of the last foe's kind), a champion with two powers (fire aura too with that affix), twice a champion's health, named "<name>, Keeper of the Delve" ("The delve's keeper stirs.", =LfDelves::keeper=).  A delve without foes has its keeper waiting at the entrance.
+
+Leaving the instance (by any way) ends the run, completed or not.
+
+* Rewards
+
+When the keeper falls (=complete_run()=, once):
+
+- gear: the tier's pieces, each a random weapon or armour piece (=lf_item_builder_create_random_weapon()= / =_armor()= at the player's level) made a piece of the tier's reward tier at its item level by =lf_gear_apply_tier()= (gear tiers' names, affixes and colours, [[file:../items/tiers.org][items/tiers.org]]), into the player's pack;
+- the tier's gold;
+- the *bountiful coffer*: in the week's bountiful delve, with a key (taken), one more piece of the next tier up (to legendary) at five item levels more, and twice the gold; without a key the reward line says the coffer needs one;
+- a key from tier 4 (=LF_DELVE_KEY_EARN_TIER=), keys capped at 5 (=LF_DELVE_MAX_KEYS=);
+- the best tier and the tier's completions;
+- journey experience (the tier's, half again in a bountiful delve) and its rewards ([[*The journey][The journey]]);
+- companion experience (the tier's plus the kills'), alone only;
+- the reward line ("2 rare pieces, 400 gold, the bountiful coffer, a key, 412 journey"; =lf_delves_get_run_rewards()=) on the message line, =delve-completed= and =LfDelves::completed=.
+
+* Keys
+
+Keys (=lf_delves_get_keys()=, =lf_delves_add_keys()=, 0 .. 5) are earned by completing a delve of tier 4 or higher and by every second journey level; they open the bountiful coffer and the tiers 9 .. 11.
+
+* The journey
+
+Journey experience adds up over every completion; =lf_delve_journey_level()= is one level per 500, up to 20.  Every level reached gives (=lf_delve_journey_reward()=, =lf_delves_add_journey_xp()=, =LfDelves::journey-leveled=): 100 gold times the level; a key every second level; a cache piece every fifth (rare at 5, epic at 10 and 15, legendary at 20; item level five times the level).
+
+* The companion
+
+The companion ("Keldra Ashvane") follows the player into every solo run (=delves.companion=; a group run brings none).  It is a class enemy of the player's side (=LF_MOBILE_TEAM_PLAYER_ALLY=, never hostile: Daggerfall Unity's ally rules let it fight hostile foes only) whose figure is the role's: a Healer (132), a Knight (145, tank) or a Barbarian (143, damage).  Its numbers are =lf_delve_companion_stats()= of its role, level and talents, set on its figure: level, health, the factor on its blows (its damage scale), drawn with a green glow.
+
+- *Following*: with nothing to fight it walks to within 3.5 m of the player; farther than 16 m (=LF_DELVES_CATCH_UP_DISTANCE=), or out of its sight for 4 s, it catches up at the player's side; a fight that drew it that far away is left.
+- *Never dying*: the player's blows never hurt it; a blow that would kill it leaves it at one hit point, down for 10 s (=LF_DELVES_DOWNED_SECONDS=): it neither fights nor takes damage, then rises at half health.
+- *Healer*: every 8 s (less with Quick Hands) it mends the player and itself when below three quarters of their health, by 12% (and a little more a level, more with Mending) of the maximum; with Sheltering the player takes less damage while it is up.
+- *Tank*: half again the health, a fifth less damage taken; every 5 s it taunts the foes within 8 m that are after the player (they turn on it).
+- *Damage*: three tenths more damage.
+
+It levels with use: companion experience from completions and kills; level n needs 50 n (n - 1) + 100 (n - 1) in all, up to 40 (=lf_delve_companion_level()=).  Every level from 2 gives a talent point (=lf_delves_get_free_talent_points()=); =lf_delves_spend_talent()= raises a talent a rank (up to 3), =lf_delves_reset_talents()= gives them back.  Talents work only in their role:
+
+| Talent | Role | A rank |
+|--------+------+--------|
+| =mending= | healer | heals restore 4% more of the health |
+| =quick-hands= | healer | a second less between heals |
+| =sheltering= | healer | the player takes 5% less damage |
+| =stalwart= | tank | 15% more health |
+| =challenge= | tank | taunts come a second sooner and reach 2 m farther |
+| =bulwark= | tank | takes 10% less damage |
+| =keen-edge= | damage | blows deal 12% more damage |
+| =vigour= | damage | 8% more health |
+| =ruthless= | damage | blows deal 6% more damage and it takes 5% less |
+
+The role is the player's choice (the window's role button, =lf_delves_set_companion_role()=); a companion in the delve takes another figure at once.
+
+* The delve window
+
+=DelvesWindow= (=LF_UI_WINDOW_KIND_DELVES=, the =delve-board= action, =lf_ui_delves_open()=) shows, in fourteen lines (=lf_ui_delves_get_line()=): the week's affixes, keys and journey level; the board's delves (the selected marked with =>=, the bountiful one in gold, click to select, =lf_ui_delves_select()=); the tier (Tier - / Tier +, open tiers only, =lf_ui_delves_set_tier()=) with its foes' level offset, reward tier and key cost; the affixes at that tier; the companion's role (its button cycles healer, tank, damage) and level; free talent points; a status line for refusals.  Enter (=lf_ui_delves_enter()=) starts the run and closes the window.
+
+* Hooks
+
+| Hook | Reduction | When | Fields |
+|------+-----------+------+--------|
+| =delve-started= | broadcast | a run began (after the instance was entered, the companion came) | =tier=, =region=, =location=, =party=, =foes=, =reachable=, =objective=, =companion-level= (ints), =name=, =affixes= (nicks, comma separated), =role= (strings), =bountiful= (bool) |
+| =delve-completed= | broadcast | a run's keeper fell and its rewards were given | the same, plus =kills=, =keys=, =journey-level= (ints), =seconds= (double), =coffer= (bool), =rewards= (string) |
+
+The delves' own handlers (owner ="delves"=): =entity-spawned= at -1100 (the tier's scaling, before =LfFoes= at -1000) and -900 (the tier's promotions and the keeper), =entity-died=, =damage= at -50 (after =LfFoes=' scales), =post-update=, =space-changed=, =new-game=, =load=.
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =delves.enabled= | =false= | delves, the board and the window |
+| =delves.companion= | =true= | the companion in solo runs |
+| =delves.layout= | =subset= | =subset= or =generated= ([[*Layouts][Layouts]]) |
+| =delves.size= | =2= | interior blocks, 1 .. 4 |
+| =delves.objective= | =60= | percent of the foes to slay before the keeper comes, 10 .. 100 |
+| =delves.affixes= | =true= | the week's affixes from tier 4 |
+
+Action =delve-board= (keypad plus =KPAdd=, interface group).  No CLI flags.
+
+* Scripts
+
+=lf.delves.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the week, the board, a layout, =start= / =leave=, the run's state, progress, the companion and the window.
+
+* Saves
+
+Section =delves= at version 1 (=LF_SAVE_VERSION_DELVES=, =lf_delves_save_state()=): =best-tier=, =completions= (=ai=, one a tier), =keys=, =journey-xp=, =companion-role= (nick), =companion-xp=, =talents= (=a{si}=, ranked ones) and, during a run, =run= (=region=, =location=, =tier=, =party=, =affixes=, =bountiful=, =completed=).  =lf_delves_restore_state()= checks everything before it applies anything (=LF_ERROR_INVALID_DATA= for a wrong type, an out-of-range value, an unknown role or affix, a broken run); an unknown talent (a later release's) is refunded, points beyond the level's are given back.  A broken section costs the delve progress, never the character; a save without the section (before M12) has no delves done; a new game starts afresh.
+
+* Groups (M19)
+
+Delves are solo until M19's online groups, but a run already takes a party: =lf_delves_start()='s =party= (1 .. =LF_DELVE_MAX_PARTY=, 5) scales the foes' health by =lf_delve_party_health_scale()= (+0.6 a member) and brings no companion for more than one.  M19 adds the members' entities and shares the instance; the rest (tiers, affixes, the keeper, rewards per member) is unchanged.
+
+* Left for later
+
+- The board is a key and a window, not a placed board model in towns; delve entrances are the dungeons' own (no world-data entrance of their own).
+- The companion follows by walking straight at the player (and catching up beside it when lost); it does not path around corners itself unless it is fighting (the enemy AI's walk grid then).
+- Rewards go straight into the pack (no reward chest model).
+- Many Daggerfall delve layouts reach only a few of their foes from the entrance (the objective counts those); the board does not yet prefer delves that reach many.
+- Delve layouts of dungeons whose interior blocks do not join on the grid (some Daggerfall layouts) can be a single block in subset mode; generated mode always reaches the size asked when the dungeon has other interior blocks.

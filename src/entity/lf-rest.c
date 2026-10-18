@@ -230,6 +230,10 @@ may_rest_inside(LfSession *session)
 	if (bank != NULL && region >= 0 && lf_bank_owns_house(bank, region) &&
 	    lf_bank_get_house_key(bank, region) == key)
 		return TRUE;
+	/* M13 (U13.5): a property the player owns (not let) or rents */
+	if (lf_estate_get_for_session(session) != NULL &&
+	    lf_estate_player_may_use(lf_estate_get_for_session(session), key))
+		return TRUE;
 	info = lf_economy_lookup_building(economy, key);
 	guilds = lf_session_get_guilds(session);
 	if (info != NULL && guilds != NULL && info->building_type != LF_BUILDING_TYPE_TAVERN) {
@@ -319,6 +323,11 @@ lf_rest_start(
 	 * the first try only warns and the next one camps anyway --- */
 	if (lf_session_get_crime(session) != NULL &&
 	    !lf_crime_system_check_rest(lf_session_get_crime(session), session, mode, error))
+		return FALSE;
+
+	/* --- M13 (U13.7): with survival.rest-warning a poisoned or diseased
+	 * player is warned once; the next try within the hour rests --- */
+	if (!lf_survival_check_rest(session, mode, error))
 		return FALSE;
 
 	/* --- M6 integration: inside a town's building (DFU CanRest) the

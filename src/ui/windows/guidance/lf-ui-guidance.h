@@ -139,6 +139,21 @@ gchar *
 lf_ui_guidance_get_tracker_text(LfUiManager *ui);
 
 /**
+ * lf_ui_guidance_push_herald:
+ * @ui: the UI manager
+ * @text: an announcement
+ *
+ * Queues @text for the herald (with `ui.quest-herald`; the queue keeps
+ * the latest four).  M13 (U13.4): the Oblivion gates' and the world
+ * bosses' announcements come this way.
+ */
+void
+lf_ui_guidance_push_herald(
+	LfUiManager *ui,
+	const gchar *text
+);
+
+/**
  * lf_ui_guidance_get_herald_text:
  * @ui: the UI manager
  *

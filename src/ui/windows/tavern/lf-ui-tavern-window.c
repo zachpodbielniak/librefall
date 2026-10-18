@@ -15,7 +15,9 @@
  * results the shared message box widget, the menu the shared list
  * picker (lf-ui-magic-private.h).  Every rule is LfEconomy's
  * (lf_economy_rent_room(), lf_economy_buy_food()).  The dish names are
- * plain English words, not game text.  The view state is
+ * plain English words, not game text.  With survival on (M13, U13.7)
+ * the menu is the region's of data/tables/tavern-menus.yaml
+ * (lf_survival_buy()).  The view state is
  * w->tavern_state (TavernState).  See docs/economy/windows.org.
  */
 
@@ -62,6 +64,7 @@ typedef struct {
 	LfUiMagicPrompt  prompt;
 	LfUiMagicPopup   popup;
 	LfUiMagicPicker  picker;
+	gchar           *menu;       /* M13 (U13.7): the survival menu shown, NULL classic */
 } TavernState;
 
 static void
@@ -74,6 +77,7 @@ tavern_state_free(gpointer data)
 	lf_ui_magic_prompt_clear(&state->prompt);
 	lf_ui_magic_popup_clear(&state->popup);
 	lf_ui_magic_picker_clear(&state->picker);
+	g_free(state->menu);
 	g_free(state);
 }
 
@@ -190,13 +194,44 @@ rent(
 		lf_ui_magic_popup_message(&state->popup, "Your room is ready.", PENDING_NONE);
 }
 
-/* DoFoodAndDrink: the menu with the prices */
-static void
-open_menu(TavernState *state)
+/* the session's survival while it runs, else NULL */
+static LfSurvival *
+session_survival(LfUiWindows *w)
 {
+	g_autoptr(LfSession) session = NULL;
+	LfSurvival *survival;
+
+	session = lf_ui_windows_get_session(w);
+	survival = session != NULL ? lf_survival_get_for_session(session) : NULL;
+	return survival != NULL && lf_survival_is_enabled(survival) ? survival : NULL;
+}
+
+/*
+ * DoFoodAndDrink: the menu with the prices.  With survival on (M13,
+ * U13.7) the region's menu of data/tables/tavern-menus.yaml instead:
+ * dishes eaten at the table, provisions for the pack.
+ */
+static void
+open_menu(
+	LfUiWindows *w,
+	TavernState *state
+){
 	g_autoptr(GArray) prices = NULL;
+	LfSurvival *survival;
 	guint i;
 
+	g_clear_pointer(&state->menu, g_free);
+	survival = session_survival(w);
+	if (survival != NULL) {
+		g_auto(GStrv) rows = NULL;
+
+		state->menu = g_strdup(lf_survival_get_local_menu_id(survival));
+		rows = lf_survival_get_menu_rows(survival, state->menu);
+		lf_ui_magic_picker_open(&state->picker, 1, "Food and drink");
+		for (i = 0; rows != NULL && rows[i] != NULL; i++)
+			lf_ui_magic_list_add(&state->picker.list, rows[i], FALSE);
+		return;
+	}
 	prices = lf_economy_table_ints(LF_ECONOMY_SHOPS_TABLE, "tavern/food-prices");
 	lf_ui_magic_picker_open(&state->picker, 1, "Food and drink");
 	for (i = 0; i < G_N_ELEMENTS(dishes); i++) {
@@ -216,8 +251,15 @@ eat(
 	g_autoptr(LfSession) session = NULL;
 	g_autoptr(GError) error = NULL;
 	LfEconomy *economy;
+	LfSurvival *survival;
 
 	session = lf_ui_windows_get_session(w);
+	survival = session_survival(w);
+	if (state->menu != NULL && survival != NULL) {
+		if (!lf_survival_buy(survival, state->menu, dish, NULL, &error))
+			lf_ui_magic_popup_message(&state->popup, error->message, PENDING_NONE);
+		return;
+	}
 	economy = session_economy(session);
 	if (economy == NULL)
 		return;
@@ -272,7 +314,7 @@ tavern_action(
 			ask_days(w, state);
 			break;
 		case TV_FOOD:
-			open_menu(state);
+			open_menu(w, state);
 			break;
 		case TV_TALK:
 			{

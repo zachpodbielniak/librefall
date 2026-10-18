@@ -54,6 +54,11 @@ typedef struct {
 	GWeakRef   session;
 	GWeakRef   guidance;
 	gulong     herald_id;
+	/* M13 (U13.4): the gates' and the world bosses' announcements */
+	GWeakRef   gates;
+	gulong     gates_id;
+	GWeakRef   bosses;
+	gulong     bosses_id;
 	/* the view */
 	gboolean   view_valid;
 	gfloat     eye[3];
@@ -96,6 +101,19 @@ guidance_state_free(gpointer data)
 	if (guidance != NULL && state->herald_id != 0)
 		g_signal_handler_disconnect(guidance, state->herald_id);
 	g_weak_ref_clear(&state->guidance);
+	{
+		g_autoptr(GObject) gates = NULL;
+		g_autoptr(GObject) bosses = NULL;
+
+		gates = (GObject *)g_weak_ref_get(&state->gates);
+		if (gates != NULL && state->gates_id != 0)
+			g_signal_handler_disconnect(gates, state->gates_id);
+		bosses = (GObject *)g_weak_ref_get(&state->bosses);
+		if (bosses != NULL && state->bosses_id != 0)
+			g_signal_handler_disconnect(bosses, state->bosses_id);
+		g_weak_ref_clear(&state->gates);
+		g_weak_ref_clear(&state->bosses);
+	}
 	g_weak_ref_clear(&state->session);
 	g_ptr_array_unref(state->tracker_lines);
 	g_queue_free_full(state->heralds, g_free);
@@ -183,6 +201,38 @@ on_herald(
 	if (!config_piece(session, "ui-quest-herald"))
 		return;
 	/* a long backlog keeps only the latest few */
+	while (g_queue_get_length(state->heralds) >= 4)
+		g_free(g_queue_pop_head(state->heralds));
+	g_queue_push_tail(state->heralds, g_strdup(text));
+}
+
+/* M13 (U13.4): an Oblivion gate's or a world boss's announcement */
+static void
+on_event_announce(
+	GObject     *source,
+	const gchar *text,
+	gpointer     user_data
+){
+	(void)source;
+	lf_ui_guidance_push_herald(LF_UI_MANAGER(user_data), text);
+}
+
+void
+lf_ui_guidance_push_herald(
+	LfUiManager *ui,
+	const gchar *text
+){
+	g_autoptr(LfSession) session = NULL;
+	GuidanceState *state;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(ui));
+
+	state = guidance_state(ui);
+	if (state == NULL || text == NULL)
+		return;
+	session = (LfSession *)g_weak_ref_get(&state->session);
+	if (!config_piece(session, "ui-quest-herald"))
+		return;
 	while (g_queue_get_length(state->heralds) >= 4)
 		g_free(g_queue_pop_head(state->heralds));
 	g_queue_push_tail(state->heralds, g_strdup(text));
@@ -691,6 +741,18 @@ lf_ui_guidance_update(
 	if (delta < 0.0)
 		delta = 0.0;
 
+	/* M13 (U13.4): follow the gates and the world bosses once they exist */
+	if (session != NULL && state->gates_id == 0 && lf_gates_get_for_session(session) != NULL) {
+		g_weak_ref_set(&state->gates, lf_gates_get_for_session(session));
+		state->gates_id = g_signal_connect(lf_gates_get_for_session(session), "announce",
+		                                   G_CALLBACK(on_event_announce), ui);
+	}
+	if (session != NULL && state->bosses_id == 0 && lf_world_bosses_get_for_session(session) != NULL) {
+		g_weak_ref_set(&state->bosses, lf_world_bosses_get_for_session(session));
+		state->bosses_id = g_signal_connect(lf_world_bosses_get_for_session(session), "announce",
+		                                    G_CALLBACK(on_event_announce), ui);
+	}
+
 	/* the herald and the questions run with or without the guidance */
 	update_herald(ui, state, delta);
 	update_asks(ui, state, session, delta);
@@ -799,6 +861,8 @@ lf_ui_guidance_install(
 	state = g_new0(GuidanceState, 1);
 	g_weak_ref_init(&state->session, session);
 	g_weak_ref_init(&state->guidance, NULL);
+	g_weak_ref_init(&state->gates, NULL);
+	g_weak_ref_init(&state->bosses, NULL);
 	state->tracker_lines = g_ptr_array_new_with_free_func(g_free);
 	state->heralds = g_queue_new();
 	state->asks = g_array_new(FALSE, FALSE, sizeof(Ask));

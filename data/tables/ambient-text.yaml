@@ -1,0 +1,135 @@
+# ambient-text.yaml - flavour lines about the place you stand in (LfActivities)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# U13.9 (m13-activities).  With activities.ambient-text on, now and then
+# (every activities.ambient-text-seconds of play, chance percent of the
+# time, and on entering a place) one line that suits where and when the
+# player is shows on the message line.  A line's filters are optional:
+# places (wilderness, village, town, city, dungeon, graveyard, tavern,
+# interior), times (dawn, day, dusk, night), weathers (sunny, cloudy,
+# overcast, fog, rain, thunder, snow) and climates (desert, mountain,
+# rainforest, swamp, subtropical, woodland, haunted, ocean).  Lines with
+# more filters weigh more.  Re-derived from the idea of Ambient Text (a
+# Daggerfall Unity mod); every line here is librefall's own.
+provenance:
+  source: "librefall's own lines; the idea of short ambient lines by place and time from the Ambient Text mod for Daggerfall Unity, re-derived from its behaviour description"
+  license: "AGPL-3.0-or-later"
+  notes: "no line is taken from the mod or from the game"
+data:
+  chance: 35
+  lines:
+    # --- the wilderness ---
+    - { text: "The wind moves through the grass like a slow tide.", places: [wilderness], times: [day] }
+    - { text: "Somewhere far off a bird calls twice, then thinks better of it.", places: [wilderness], times: [day, dawn] }
+    - { text: "The road is the only straight thing for miles.", places: [wilderness] }
+    - { text: "Your boots have collected half the province by now.", places: [wilderness] }
+    - { text: "Insects drone in the heat, patient and endless.", places: [wilderness], times: [day], weathers: [sunny] }
+    - { text: "Mist pools in the hollows and does not want to leave.", places: [wilderness], times: [dawn] }
+    - { text: "The first light catches the dew and makes jewels of it.", places: [wilderness], times: [dawn], weathers: [sunny, cloudy] }
+    - { text: "The sky bruises purple and the shadows grow long.", places: [wilderness], times: [dusk] }
+    - { text: "Night creatures begin their quiet work in the undergrowth.", places: [wilderness], times: [night] }
+    - { text: "The stars are sharp tonight, and very far away.", places: [wilderness], times: [night], weathers: [sunny] }
+    - { text: "Something rustles just beyond the edge of sight.", places: [wilderness], times: [night] }
+    - { text: "The cold has teeth after dark.", places: [wilderness], times: [night], climates: [mountain] }
+    - { text: "Rain drums on your hood and finds its way down your collar.", places: [wilderness], weathers: [rain] }
+    - { text: "The ground drinks the rain and gives back the smell of earth.", places: [wilderness], weathers: [rain] }
+    - { text: "Thunder rolls over the hills like a cart full of stones.", places: [wilderness], weathers: [thunder] }
+    - { text: "Lightning shows the land for a heartbeat, then takes it back.", weathers: [thunder], times: [night, dusk] }
+    - { text: "The fog swallows the path a few paces ahead.", places: [wilderness], weathers: [fog] }
+    - { text: "In the fog every tree looks like someone standing still.", places: [wilderness], weathers: [fog] }
+    - { text: "Snow squeaks underfoot and muffles every other sound.", places: [wilderness], weathers: [snow] }
+    - { text: "Flakes settle on your sleeves and refuse to melt.", weathers: [snow] }
+    - { text: "Grey clouds sit low, undecided about the rain.", places: [wilderness], weathers: [overcast] }
+    - { text: "Cloud shadows race each other over the fields.", places: [wilderness], weathers: [cloudy] }
+    # --- climates ---
+    - { text: "The sand shifts with a sound like whispering.", places: [wilderness], climates: [desert] }
+    - { text: "Heat shimmers on the dunes until the horizon wobbles.", places: [wilderness], times: [day], climates: [desert] }
+    - { text: "The desert night is colder than you would have believed.", places: [wilderness], times: [night], climates: [desert] }
+    - { text: "A lizard watches you from a rock, then decides you are boring.", places: [wilderness], times: [day], climates: [desert, subtropical] }
+    - { text: "The air thins and every breath feels borrowed.", places: [wilderness], climates: [mountain] }
+    - { text: "Loose scree clatters somewhere above you.", places: [wilderness], climates: [mountain] }
+    - { text: "Peaks hold the last of the light long after the valleys go dark.", places: [wilderness], times: [dusk], climates: [mountain] }
+    - { text: "The canopy drips even when it is not raining.", places: [wilderness], climates: [rainforest] }
+    - { text: "The jungle hums with a thousand small lives.", places: [wilderness], climates: [rainforest] }
+    - { text: "Vines hang like ropes left by giants.", places: [wilderness], climates: [rainforest] }
+    - { text: "Each step in the bog is a negotiation.", places: [wilderness], climates: [swamp] }
+    - { text: "The marsh breathes out a smell of rot and green things.", places: [wilderness], climates: [swamp] }
+    - { text: "Frogs argue loudly in the reeds.", places: [wilderness], times: [dusk, night], climates: [swamp] }
+    - { text: "Will-o'-wisp lights drift over the black water, or it is only your eyes.", places: [wilderness], times: [night], climates: [swamp] }
+    - { text: "Warm air carries the scent of blossoms you cannot name.", places: [wilderness], climates: [subtropical] }
+    - { text: "Palm fronds rattle in the breeze.", places: [wilderness], climates: [subtropical] }
+    - { text: "Old oaks lean together as if sharing a secret.", places: [wilderness], climates: [woodland] }
+    - { text: "Leaves crunch underfoot; the woods have been here a long time.", places: [wilderness], climates: [woodland] }
+    - { text: "A deer freezes, stares, and is gone between the trees.", places: [wilderness], times: [dawn, dusk], climates: [woodland] }
+    - { text: "The trees here are twisted, as if they flinched from something.", places: [wilderness], climates: [haunted] }
+    - { text: "No birds sing in these woods.", places: [wilderness], climates: [haunted] }
+    - { text: "You have the feeling the dead trees are counting you.", places: [wilderness], times: [night], climates: [haunted] }
+    - { text: "Salt hangs on the wind.", climates: [ocean] }
+    # --- villages, towns, cities ---
+    - { text: "A dog barks at you on principle.", places: [village, town] }
+    - { text: "Chickens scatter from your path with loud complaints.", places: [village], times: [day, dawn] }
+    - { text: "Woodsmoke drifts from a chimney and smells of supper.", places: [village, town], times: [dusk] }
+    - { text: "A farmer squints at you, decides you are harmless, and goes back to work.", places: [village], times: [day] }
+    - { text: "The village is so quiet you can hear a pail being filled.", places: [village] }
+    - { text: "Shutters bang closed as the light goes.", places: [village, town], times: [dusk] }
+    - { text: "Somewhere a hammer rings on an anvil.", places: [town, city], times: [day] }
+    - { text: "Hawkers cry their wares over the noise of the street.", places: [town, city], times: [day] }
+    - { text: "A cart rattles past loaded with barrels.", places: [town, city], times: [day, dawn] }
+    - { text: "Children chase each other between the houses.", places: [village, town], times: [day], weathers: [sunny, cloudy] }
+    - { text: "The smell of fresh bread drifts from somewhere close.", places: [village, town, city], times: [dawn] }
+    - { text: "Lamps glow in the windows one by one.", places: [town, city], times: [dusk] }
+    - { text: "The streets are empty but for a cat on its rounds.", places: [town, city, village], times: [night] }
+    - { text: "Laughter spills from a tavern door and is shut in again.", places: [town, city], times: [night] }
+    - { text: "A watchman's lantern bobs at the end of the street.", places: [town, city], times: [night] }
+    - { text: "Rain runs in the gutters and the cobbles shine.", places: [town, city], weathers: [rain] }
+    - { text: "People hurry with their collars up against the rain.", places: [town, city, village], weathers: [rain], times: [day] }
+    - { text: "Snow softens the roofs and hushes the town.", places: [town, city, village], weathers: [snow] }
+    - { text: "The fog makes the houses float.", places: [town, city, village], weathers: [fog] }
+    - { text: "The city never quite falls silent.", places: [city] }
+    - { text: "Banners snap on the walls above the gate.", places: [city], times: [day] }
+    - { text: "A noble's carriage forces everyone else to the side of the street.", places: [city], times: [day] }
+    - { text: "Beggars and bankers share the same mud here.", places: [city] }
+    - { text: "Temple bells count out the hour.", places: [town, city], times: [day, dawn, dusk] }
+    - { text: "Gulls wheel and scream over the harbour.", places: [town, city], climates: [ocean] }
+    # --- graveyards ---
+    - { text: "The graves lean at odd angles, like tired mourners.", places: [graveyard] }
+    - { text: "Fresh flowers lie on one stone. Someone still remembers.", places: [graveyard], times: [day] }
+    - { text: "The names on the oldest stones have worn away entirely.", places: [graveyard] }
+    - { text: "The quiet here is a different kind of quiet.", places: [graveyard] }
+    - { text: "A crow watches you from a headstone.", places: [graveyard], times: [day, dusk] }
+    - { text: "Mist curls between the graves like something looking for its own.", places: [graveyard], weathers: [fog] }
+    - { text: "You are suddenly sure the ground was disturbed recently.", places: [graveyard], times: [night] }
+    - { text: "The wind carries what might be a sigh.", places: [graveyard], times: [night] }
+    # --- dungeons ---
+    - { text: "Water drips somewhere in the dark, steady as a heartbeat.", places: [dungeon] }
+    - { text: "The air is stale and tastes of old stone.", places: [dungeon] }
+    - { text: "Your torchlight does not reach the ceiling.", places: [dungeon] }
+    - { text: "Something skitters away from the light.", places: [dungeon] }
+    - { text: "A draught from nowhere makes the flame bow.", places: [dungeon] }
+    - { text: "The walls sweat with a cold damp.", places: [dungeon] }
+    - { text: "Far below, something heavy shifts and settles.", places: [dungeon] }
+    - { text: "Scratches on the wall count days no one wanted to count.", places: [dungeon] }
+    - { text: "The silence here has weight.", places: [dungeon] }
+    - { text: "An old smell of smoke lingers, though no fire has burned in years.", places: [dungeon] }
+    - { text: "Bones crunch beneath your feet. You decide not to look.", places: [dungeon] }
+    - { text: "You could swear the corridor was shorter a moment ago.", places: [dungeon] }
+    # --- taverns and other interiors ---
+    - { text: "The fire pops and someone feeds it another log.", places: [tavern] }
+    - { text: "A patron is telling the same story for the third time.", places: [tavern] }
+    - { text: "Dice rattle at a corner table, followed by groaning.", places: [tavern] }
+    - { text: "The floor is sticky with years of spilled ale.", places: [tavern] }
+    - { text: "Someone hums a tune that the whole room half knows.", places: [tavern], times: [dusk, night] }
+    - { text: "The keeper polishes a cup that will never be clean.", places: [tavern] }
+    - { text: "A card player eyes your purse with professional interest.", places: [tavern] }
+    - { text: "Rain hammers the shutters; the room grows friendlier for it.", places: [tavern], weathers: [rain, thunder] }
+    - { text: "The smell of stew and pipe smoke wraps around you.", places: [tavern, interior] }
+    - { text: "Floorboards creak somewhere overhead.", places: [interior, tavern] }
+    - { text: "Dust hangs in a bar of light from the window.", places: [interior], times: [day] }
+    - { text: "A clock that is not there seems to tick in the stillness.", places: [interior] }
+    # --- anywhere ---
+    - { text: "You stretch, and something in your back answers.", times: [dawn] }
+    - { text: "Your stomach reminds you that adventure does not feed itself." }
+    - { text: "For a moment you think you hear your name, but no one is there.", times: [night] }
+    - { text: "The moons climb slowly over the world.", times: [night], weathers: [sunny, cloudy] }

@@ -33,6 +33,7 @@
 
 #include "librefall.h"
 #include "items/lf-items-private.h"
+#include "entity/lf-entity-private.h"
 #include "combat/lf-casting-private.h"
 #include "combat/lf-combat-private.h"
 #include "physics/lf-physics-private.h"
@@ -98,6 +99,14 @@ struct _LfMelee {
 
 	/* --- M7: the player's arrows in flight (PlayerArrow) --- */
 	GArray        *arrows;
+
+	/* --- M12 (U12.2): weapon techniques, the player's poise --- */
+	gfloat             held_time;     /* seconds attack has been held while idle */
+	gboolean           released;      /* attack came up since the last tick */
+	gfloat             release_hold;  /* how long it was held before that release */
+	gboolean           charge_next;   /* the swing being started is charged */
+	LfWeaponTechnique  technique;     /* of the current swing */
+	gboolean           was_staggered;
 };
 
 /*
@@ -126,6 +135,7 @@ enum {
 	SIGNAL_SWING,
 	SIGNAL_HIT,
 	SIGNAL_MISS,
+	SIGNAL_TECHNIQUE,
 	N_SIGNALS
 };
 
@@ -185,6 +195,16 @@ lf_melee_class_init(LfMeleeClass *klass)
 	 */
 	signals[SIGNAL_MISS] = g_signal_new("miss", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_ENTITY);
+
+	/**
+	 * LfMelee::technique:
+	 * @melee: the melee state
+	 * @technique: the #LfWeaponTechnique of the swing that started
+	 *
+	 * M12 (`combat.techniques`): a charged swing became a technique.
+	 */
+	signals[SIGNAL_TECHNIQUE] = g_signal_new("technique", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_WEAPON_TECHNIQUE);
 }
 
 static void
@@ -944,6 +964,11 @@ lf_melee_set_attack_held(
 			self->pressed = TRUE;
 		}
 	}
+	if (!held && self->held) {
+		/* M12: a release ends a charge (click mode swings on it) */
+		self->released = TRUE;
+		self->release_hold = self->held_time;
+	}
 	if (!held) {
 		self->press_drew = FALSE;
 		g_array_set_size(self->gesture, 0);
@@ -1070,6 +1095,23 @@ find_arrow(LfPlayer *player)
 	return NULL;
 }
 
+/* a boolean option, FALSE when the configuration does not have it */
+static gboolean
+config_flag(
+	LfMelee     *self,
+	const gchar *name
+){
+	LfConfig *config;
+	gboolean value;
+
+	config = self->session != NULL ? lf_session_get_config(self->session) : NULL;
+	if (config == NULL || g_object_class_find_property(G_OBJECT_GET_CLASS(config), name) == NULL)
+		return FALSE;
+	value = FALSE;
+	g_object_get(config, name, &value, NULL);
+	return value;
+}
+
 static gboolean
 start_swing(
 	LfMelee          *self,
@@ -1085,10 +1127,39 @@ start_swing(
 	    lf_session_is_player_dead(self->session) ||
 	    !lf_player_is_weapon_ready(player) || self->state != LF_WEAPON_STATE_IDLE)
 		return FALSE;
-	if (direction == LF_SWING_DIRECTION_NONE)
-		direction = random_direction(self);
+	/* M12: a staggered player cannot swing */
+	if (lf_poise_entity_is_staggered(LF_ENTITY(player)))
+		return FALSE;
 
 	resolve_hand(self, TRUE, &weapon, &left);
+
+	/*
+	 * --- M12 (combat.techniques): a charged swing is a technique, paid
+	 * for in fatigue up front; a random direction (click and hold modes)
+	 * takes the weapon's own technique's
+	 */
+	self->technique = LF_WEAPON_TECHNIQUE_NONE;
+	if (self->charge_next && config_flag(self, "combat-techniques") &&
+	    weapon_type_of(self, weapon) != LF_WEAPON_TYPE_BOW) {
+		LfWeaponTechnique technique;
+		gint cost;
+
+		if (direction == LF_SWING_DIRECTION_NONE &&
+		    lf_weapon_technique_get_direction(weapon) != LF_SWING_DIRECTION_NONE)
+			direction = lf_weapon_technique_get_direction(weapon);
+		technique = lf_weapon_technique_choose(weapon, direction, TRUE);
+		cost = lf_weapon_technique_get_fatigue(technique);
+		if (technique != LF_WEAPON_TECHNIQUE_NONE &&
+		    lf_entity_get_fatigue(LF_ENTITY(player)) < cost + LF_MELEE_SWING_FATIGUE) {
+			lf_session_post_message(self->session, "You are too tired.");
+		} else if (technique != LF_WEAPON_TECHNIQUE_NONE) {
+			lf_entity_set_fatigue(LF_ENTITY(player), lf_entity_get_fatigue(LF_ENTITY(player)) - cost);
+			self->technique = technique;
+		}
+	}
+	self->charge_next = FALSE;
+	if (direction == LF_SWING_DIRECTION_NONE)
+		direction = random_direction(self);
 
 	/* a bow always plays its release (DFU without bow drawback); M7: it
 	 * needs an arrow (FPSWeapon: "You have no arrows.") */
@@ -1117,6 +1188,10 @@ start_swing(
 	self->damage_done = FALSE;
 
 	g_signal_emit(self, signals[SIGNAL_SWING], 0, direction);
+	if (self->technique != LF_WEAPON_TECHNIQUE_NONE) {
+		lf_session_post_message(self->session, lf_weapon_technique_get_name(self->technique));
+		g_signal_emit(self, signals[SIGNAL_TECHNIQUE], 0, self->technique);
+	}
 	return TRUE;
 }
 
@@ -1155,6 +1230,7 @@ end_swing(LfMelee *self)
 	self->step = 0;
 	self->accum = 0.0f;
 	self->drawn_time = 0.0f;
+	self->technique = LF_WEAPON_TECHNIQUE_NONE;
 	g_clear_object(&self->swing_weapon);
 }
 
@@ -1213,6 +1289,97 @@ hit_townsperson(
 		return FALSE;
 	strike_townsperson(self, npc, LF_COMBAT_CLIP_HIT1);
 	return TRUE;
+}
+
+/*
+ * sweep_others:
+ * M12 (combat.techniques): an axe's sweep also strikes every other foe
+ * within reach and LF_WEAPON_TECHNIQUE_SWEEP_ARC of the look, not behind
+ * a wall, each with its own attack roll at the sweep's damage.
+ */
+static void
+sweep_others(
+	LfMelee          *self,
+	LfPlayer         *player,
+	LfEntity         *main_target,
+	LfEntityManager  *entities,
+	LfCollisionWorld *collision,
+	LfRandom         *random,
+	const gfloat     *eye,
+	gfloat            yaw,
+	gboolean          poise
+){
+	g_autoptr(GPtrArray) victims = NULL;
+	gfloat feet[3];
+	guint i;
+
+	if (entities == NULL || random == NULL)
+		return;
+	lf_entity_get_position(LF_ENTITY(player), feet);
+	victims = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *other;
+		gfloat at[3];
+		gfloat centre[3];
+		gfloat direction[3];
+		gfloat distance;
+		gfloat delta;
+		guint k;
+
+		other = lf_entity_manager_get_entity(entities, i);
+		if (other == main_target || LF_IS_PLAYER(other) || lf_entity_is_dead(other) ||
+		    protected_target(other))
+			continue;
+		lf_entity_get_position(other, at);
+		if (lf_entity_distance_xz(feet, at) > LF_MELEE_REACH + LF_ENEMY_AI_RADIUS)
+			continue;
+		delta = lf_entity_angle_delta(yaw, lf_entity_yaw_towards(feet, at));
+		if (fabsf(delta) > LF_WEAPON_TECHNIQUE_SWEEP_ARC)
+			continue;
+		memcpy(centre, at, sizeof(centre));
+		centre[1] += 0.9f;
+		for (k = 0; k < 3; k++)
+			direction[k] = centre[k] - eye[k];
+		distance = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+		                 direction[2] * direction[2]);
+		if (distance > 1e-3f) {
+			for (k = 0; k < 3; k++)
+				direction[k] /= distance;
+			if (blocked(collision, eye, direction, distance))
+				continue;
+		}
+		g_ptr_array_add(victims, g_object_ref(other));
+	}
+	for (i = 0; i < victims->len; i++) {
+		LfEntity *other;
+		LfAttackResult result;
+		gint applied;
+
+		other = LF_ENTITY(g_ptr_array_index(victims, i));
+		memset(&result, 0, sizeof(result));
+		lf_formulas_calculate_attack(LF_ENTITY(player), other, self->swing_weapon, self->direction, FALSE,
+		                             self->tick, random, &result);
+		if (!result.hit || result.damage <= 0) {
+			g_signal_emit(self, signals[SIGNAL_MISS], 0, other);
+			continue;
+		}
+		result.damage = MAX(1, (gint)((gfloat)result.damage *
+		                              lf_weapon_technique_get_damage_scale(self->technique) *
+		                              (poise ? lf_poise_damage_scale(other) : 1.0f) + 0.5f));
+		applied = lf_entity_damage(other, result.damage,
+		                           self->swing_weapon != NULL ? LF_DAMAGE_SOURCE_MELEE
+		                                                      : LF_DAMAGE_SOURCE_HAND_TO_HAND,
+		                           LF_ENTITY(player));
+		if (poise && applied > 0 && !lf_entity_is_dead(other))
+			lf_poise_apply_blow(other, LF_ENTITY(player), self->swing_weapon, applied, FALSE,
+			                    lf_weapon_technique_get_poise_scale(self->technique));
+		if (LF_IS_ENEMY(other)) {
+			lf_enemy_set_hostile(LF_ENEMY(other), TRUE);
+			if (lf_enemy_get_ai(LF_ENEMY(other)) != NULL && !lf_entity_is_dead(other))
+				lf_enemy_ai_set_target(lf_enemy_get_ai(LF_ENEMY(other)), LF_ENTITY(player));
+		}
+		g_signal_emit(self, signals[SIGNAL_HIT], 0, other, applied);
+	}
 }
 
 static void
@@ -1293,6 +1460,19 @@ resolve_hit(LfMelee *self)
 
 		found = lf_melee_find_target(entities, collision, LF_ENTITY(player), eye, forward,
 		                             &distance, point);
+		/* M12 (combat.techniques): the lunge reaches further along the look */
+		if (found == NULL && self->technique == LF_WEAPON_TECHNIQUE_LUNGE) {
+			gfloat reach;
+			guint k;
+
+			reach = LF_MELEE_REACH + LF_MELEE_SPHERE_RADIUS +
+			        lf_weapon_technique_get_reach_bonus(self->technique);
+			found = lf_entity_manager_raycast(entities, eye, forward, reach, TRUE, &distance);
+			if (found != NULL && (found == LF_ENTITY(player) || blocked(collision, eye, forward, distance)))
+				found = NULL;
+			for (k = 0; found != NULL && k < 3; k++)
+				point[k] = eye[k] + forward[k] * distance;
+		}
 		if (found != NULL)
 			target = (LfEntity *)g_object_ref(found);
 	}
@@ -1330,6 +1510,16 @@ resolve_hit(LfMelee *self)
 	if (random != NULL)
 		lf_formulas_calculate_attack(LF_ENTITY(player), target, self->swing_weapon,
 		                             self->direction, back, self->tick, random, &result);
+
+	/* M12: a technique's damage, more on a staggered target */
+	if (result.hit && result.damage > 0) {
+		gfloat scale;
+
+		scale = lf_weapon_technique_get_damage_scale(self->technique);
+		if (config_flag(self, "combat-poise"))
+			scale *= lf_poise_damage_scale(target);
+		result.damage = MAX(1, (gint)((gfloat)result.damage * scale + 0.5f));
+	}
 
 	applied = 0;
 	if (result.hit && result.damage > 0)
@@ -1390,6 +1580,15 @@ resolve_hit(LfMelee *self)
 			                            applied >= lf_entity_get_max_health(target) / 4);
 	}
 
+	/* M12: poise (combat.poise) and the stun bash's stagger (always) */
+	if (applied > 0 && !lf_entity_is_dead(target)) {
+		if (config_flag(self, "combat-poise"))
+			lf_poise_apply_blow(target, LF_ENTITY(player), self->swing_weapon, applied, FALSE,
+			                    lf_weapon_technique_get_poise_scale(self->technique));
+		if (self->technique == LF_WEAPON_TECHNIQUE_STUN_BASH)
+			lf_poise_stagger(lf_poise_get_for(target), 0.0f);
+	}
+
 	/* the target turns on the player (HandleAttackFromSource) */
 	if (LF_IS_ENEMY(target)) {
 		LfEnemyAi *ai;
@@ -1404,6 +1603,11 @@ resolve_hit(LfMelee *self)
 		g_signal_emit(self, signals[SIGNAL_HIT], 0, target, applied);
 	else
 		g_signal_emit(self, signals[SIGNAL_MISS], 0, target);
+
+	/* M12: the sweep takes the others in its arc */
+	if (self->technique == LF_WEAPON_TECHNIQUE_SWEEP)
+		sweep_others(self, player, target, entities, collision, random, eye, yaw,
+		             config_flag(self, "combat-poise"));
 
 	/* skills: the weapon's (or hand-to-hand), critical strike, and
 	 * backstabbing for a strike at a turned back */
@@ -1479,6 +1683,9 @@ arrow_hit(
 	applied = 0;
 	if (result.hit && result.damage > 0)
 		applied = lf_entity_damage(target, result.damage, LF_DAMAGE_SOURCE_MELEE, LF_ENTITY(player));
+	/* M12 (combat.poise): an arrow's light weight on the poise */
+	if (applied > 0 && !lf_entity_is_dead(target) && config_flag(self, "combat-poise"))
+		lf_poise_apply_blow(target, LF_ENTITY(player), flight->bow, applied, TRUE, 1.0f);
 	lf_session_play_sound(self->session, LF_COMBAT_CLIP_ARROW_HIT, point, 1.0f);
 	if (applied > 0) {
 		const LfMobileEnemy *definition;
@@ -1566,6 +1773,17 @@ step_arrows(
 		if (collision != NULL &&
 		    lf_collision_world_raycast(collision, flight->position, flight->direction, length, &wall_hit))
 			wall = wall_hit.distance;
+		/* M12 (ai.prop-cover): a large prop stops the arrow too */
+		{
+			gfloat prop;
+
+			if (lf_prop_cover_blocks_missile(lf_session_get_config(self->session), collision, flight->position,
+			                         flight->direction, MIN(wall, length), &prop) && prop < wall) {
+				wall = prop;
+				for (k = 0; k < 3; k++)
+					wall_hit.position[k] = flight->position[k] + flight->direction[k] * prop;
+			}
+		}
 		nearest = MIN(wall, length);
 		victim = NULL;
 		for (k = 0; entities != NULL && k < lf_entity_manager_get_count(entities); k++) {
@@ -1680,6 +1898,7 @@ lf_melee_update(
 	LfPlayer *player;
 	gint mode;
 	guint guard;
+	gboolean techniques;
 
 	g_return_if_fail(LF_IS_MELEE(self));
 
@@ -1704,6 +1923,30 @@ lf_melee_update(
 		return;
 	}
 
+	/* --- M12: the player's poise; a stagger breaks the swing --- */
+	{
+		LfPoise *poise;
+		gboolean staggered;
+
+		poise = lf_poise_peek(LF_ENTITY(player));
+		if (poise != NULL)
+			lf_poise_update(poise, delta);
+		staggered = poise != NULL && lf_poise_is_staggered(poise);
+		if (staggered && !self->was_staggered) {
+			if (self->state != LF_WEAPON_STATE_IDLE && self->swing_type != LF_WEAPON_TYPE_BOW)
+				end_swing(self);
+			lf_session_post_message(self->session, "You stagger.");
+		}
+		self->was_staggered = staggered;
+	}
+
+	/* --- M12 (combat.techniques): how long attack is held, the charge --- */
+	techniques = config_flag(self, "combat-techniques");
+	if (self->held && self->state == LF_WEAPON_STATE_IDLE)
+		self->held_time += delta;
+	else if (!self->held)
+		self->held_time = 0.0f;
+
 	/* --- input to a new swing --- */
 	if (self->state == LF_WEAPON_STATE_IDLE && !self->press_drew && self->pressed &&
 	    lf_melee_get_weapon_type(self) == LF_WEAPON_TYPE_BOW && bow_drawback(self)) {
@@ -1714,8 +1957,16 @@ lf_melee_update(
 		g_object_get(lf_session_get_config(self->session), "controls-weapon-swing-mode", &mode, NULL);
 		switch ((LfWeaponSwingMode)mode) {
 		case LF_WEAPON_SWING_MODE_CLICK:
-			if (self->pressed)
+			/* M12: with techniques a click swings on its release, charged
+			 * when held long enough */
+			if (techniques) {
+				if (self->released) {
+					self->charge_next = self->release_hold >= LF_WEAPON_TECHNIQUE_CHARGE_SECONDS;
+					start_swing(self, LF_SWING_DIRECTION_NONE);
+				}
+			} else if (self->pressed) {
 				start_swing(self, LF_SWING_DIRECTION_NONE);
+			}
 			break;
 		case LF_WEAPON_SWING_MODE_HOLD:
 			if (self->pressed || self->held)
@@ -1727,13 +1978,21 @@ lf_melee_update(
 				LfSwingDirection direction;
 
 				direction = track_gesture(self);
-				if (direction != LF_SWING_DIRECTION_NONE)
+				if (direction != LF_SWING_DIRECTION_NONE) {
+					/* M12: held still long enough before the gesture */
+					self->charge_next = techniques &&
+					                    self->held_time >= LF_WEAPON_TECHNIQUE_CHARGE_SECONDS;
 					start_swing(self, direction);
+				}
 			}
 			break;
 		}
 	}
 	self->pressed = FALSE;
+	self->released = FALSE;
+	self->charge_next = FALSE;
+	if (self->state != LF_WEAPON_STATE_IDLE)
+		self->held_time = 0.0f;
 
 	/* --- animation and the hit --- */
 	if (self->state == LF_WEAPON_STATE_IDLE)
@@ -1912,4 +2171,33 @@ lf_melee_lower_bow(LfMelee *self)
 		return FALSE;
 	end_swing(self);
 	return TRUE;
+}
+
+/* --- M12 (U12.2) --- */
+
+LfWeaponTechnique
+lf_melee_get_technique(LfMelee *self)
+{
+	g_return_val_if_fail(LF_IS_MELEE(self), LF_WEAPON_TECHNIQUE_NONE);
+
+	return self->technique;
+}
+
+gfloat
+lf_melee_get_charge(LfMelee *self)
+{
+	g_return_val_if_fail(LF_IS_MELEE(self), 0.0f);
+
+	return self->held_time;
+}
+
+gboolean
+lf_melee_attack_technique(
+	LfMelee          *self,
+	LfSwingDirection  direction
+){
+	g_return_val_if_fail(LF_IS_MELEE(self), FALSE);
+
+	self->charge_next = TRUE;
+	return start_swing(self, direction);
 }

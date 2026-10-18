@@ -32,6 +32,11 @@
 # 11 scripts at random steps, the same runs headless lost none).  Use
 # host to watch a check in your own session.
 #
+# run-display.sh --pick prints the mode auto stands for here (headless,
+# host or xvfb) and exits: `make test-window` runs one script at a time
+# on the host display (windows on one session hide each other) and
+# WINDOW_JOBS at once on the private displays.
+#
 # The exit status is COMMAND's (the headless compositor's own status is
 # not used: the command writes its status to a file before mutter quits).
 # The headless compositor's log goes to ./mutter.log; the command's output
@@ -48,7 +53,9 @@ usage () {
 	echo 'run-display.sh - run one windowed check on a display that presents frames'
 	echo ''
 	echo 'run-display.sh MODE COMMAND [ARGS...]'
+	echo 'run-display.sh --pick'
 	echo '  MODE: auto, host, headless (private mutter), xvfb (xvfb-run)'
+	echo '  --pick: print the mode auto picks (headless, host or xvfb) and exit'
 	echo ''
 	echo 'Environment: WINDOW_SIZE (default 1280x800)'
 	echo ''
@@ -56,6 +63,7 @@ usage () {
 	echo '  tests/window/run-display.sh auto timeout 180 build/release/librefall --new-game'
 	echo '  tests/window/run-display.sh headless build/release/librefall --script s.lua'
 	echo '  WINDOW_SIZE=1920x1080 tests/window/run-display.sh xvfb build/release/librefall'
+	echo '  tests/window/run-display.sh --pick'
 	echo ''
 	echo 'Options: -h/--help this text, --license the license'
 }
@@ -185,6 +193,11 @@ main () {
 	if [[ $# -ge 1 && "${1}" == '--license' ]]
 	then
 		license
+		exit 0
+	fi
+	if [[ $# -ge 1 && "${1}" == '--pick' ]]
+	then
+		pick_mode 2> /dev/null
 		exit 0
 	fi
 	if [[ $# -ge 1 && "${1}" == '--child' ]]

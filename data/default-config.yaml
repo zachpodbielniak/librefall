@@ -448,6 +448,16 @@ foes:
   meaner-monsters: false
   # With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11)
   meaner-sizes: true
+  # Revenants: a foe that kills the player, or escapes at low health, is remembered by the character (across deaths and reloads) and returns later stronger, promoted, renamed and taunting, in other dungeons and wilderness encounters; beaten, it yields: kill it for a trophy or spare it (M12; false: Daggerfall's foes)
+  revenants: false
+  # Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) that a due revenant joins; in its own lair it always stands (M12) [0 .. 1000]
+  revenant-return-chance: 250
+  # Per mille of eligible foes that break and run when the player's blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) [0 .. 1000]
+  revenant-flee-chance: 50
+  # A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12)
+  revenant-lairs: true
+  # A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12)
+  revenant-bands: true
 
 progression:
   # Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100)
@@ -496,6 +506,12 @@ combat:
   hit-flash: false
   # A hit throws a spray of the foe's blood, bone dust or sparks (M11)
   impact-sprays: false
+  # Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12)
+  telegraphs: false
+  # Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12)
+  poise: false
+  # Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)
+  techniques: false
 
 wallet:
   # The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)
@@ -519,19 +535,207 @@ supply:
   # With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) [1 .. 100]
   repair-amount: 25
 
-bots:
-  # Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17)
+ai:
+  # How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) [grid, navmesh]
+  navigation: grid
+  # Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor)
+  tactics: false
+  # Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)
+  prop-cover: false
+  # The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes)
+  town-watch: false
+
+delves:
+  # Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12)
   enabled: false
-  # Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17)
-  companions: false
-  # With bots.companions, how many companions the party holds at once (M17) [1 .. 8]
-  max-companions: 3
-  # The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, decision quality) (M17) [easy, normal, hard, expert]
-  difficulty: normal
-  # At most this many bots decide in one frame; the others wait for the next (M17) [1 .. 256]
-  thinks-per-frame: 8
-  # Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17)
-  chat: true
+  # With delves.enabled, the delve companion follows and fights beside the player in delves (M12)
+  companion: true
+  # How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or generated (the dungeon's blocks laid out anew around its entrance) (M12) [subset, generated]
+  layout: subset
+  # With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) [1 .. 4]
+  size: 2
+  # With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) [10 .. 100]
+  objective: 60
+  # With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)
+  affixes: true
+
+professions:
+  # Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13)
+  enabled: false
+  # Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on)
+  gather-nodes: true
+  # A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good)
+  timing-acts: true
+  # Craft anywhere, without the recipe's station
+  stations-anywhere: false
+  # How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) [0 .. 1]
+  bag-weight: 0
+  # Skin a slain beast when its body is opened (with skinning learned)
+  auto-skin: true
+
+fishing:
+  # Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13)
+  enabled: false
+  # How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) [off, hold, toggle]
+  repeat: toggle
+  # A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides)
+  timing-act: true
+
+worldquests:
+  # World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only)
+  enabled: false
+  # World quests on a region's board at a time (M13) [1 .. 8]
+  board-size: 4
+  # A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13)
+  auto-start: true
+  # Mark every world quest on offer on the travel map, not only the tracked ones (M13)
+  show-offers: true
+  # World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) [0 .. 8]
+  emissary-count: 3
+  # Gold the emissary's bonus pays besides a rare piece of gear (M13) [0 .. 100000]
+  emissary-gold: 500
+
+hunts:
+  # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)
+  enabled: false
+  # On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13)
+  torment: true
+  # A prey tracked close may ambush the player: it appears behind them and strikes first (M13)
+  ambush: true
+  # Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13)
+  map-marks: true
+  # The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)
+  board-anywhere: false
+
+gates:
+  # Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world)
+  enabled: false
+  # Game hours of one gate window: each window may open one gate at a time drawn from the game's seed (M13) [1 .. 8760]
+  interval-hours: 72
+  # Per mille of gate windows that open a gate (M13) [0 .. 1000]
+  chance: 600
+  # Game hours after a gate closed or collapsed before another opens (M13) [0 .. 8760]
+  cooldown-hours: 48
+  # Game hours an unclosed gate stays open before it collapses on its own (M13) [1 .. 8760]
+  lifetime-hours: 168
+  # Game hours between two Daedra raids of an open gate on its town (0: no raids) (M13) [0 .. 720]
+  raid-hours: 12
+  # Daedra that come out of an open gate in one raid (M13) [1 .. 12]
+  raid-size: 3
+  # Dungeon blocks of an Oblivion plane, the sigil keep included (border blocks come on top) (M13) [2 .. 24]
+  plane-blocks: 5
+  # An Oblivion plane is drawn through a red, burning colour grade (M13)
+  plane-tint: true
+  # Players the Daedra of a plane and a raid are scaled for (1 offline; online raids set it) (M13) [1 .. 40]
+  party-size: 1
+
+world-bosses:
+  # Each region has a rare named boss at a wilderness site on a respawn timer: announced, marked on the map, with phases, adds and a signature drop (M13; false: Daggerfall's world)
+  enabled: false
+  # Game hours after a world boss fell before its region's next boss stirs (M13) [1 .. 8760]
+  interval-hours: 120
+  # A world boss's health is its rolled health times this, before the level and party scaling (M13) [1 .. 100]
+  health: 8
+  # A world boss's blows do this many times their damage in its first phase (M13) [1 .. 10]
+  damage: 1.5
+  # Foes a world boss calls to its side when it enters its second and its third phase (M13) [0 .. 8]
+  adds: 2
+  # Per mille of world boss kills that drop its signature legendary (the first kill of each boss always does) (M13) [0 .. 1000]
+  signature-chance: 250
+  # Players a world boss is scaled for (1 offline; online raids set it) (M13) [1 .. 40]
+  party-size: 1
+
+estate:
+  # Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13)
+  enabled: false
+
+business:
+  # Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building)
+  enabled: false
+
+invest:
+  # Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13)
+  enabled: false
+
+living:
+  # Townspeople follow day plans: keepers work their shop's hours and go home, people sleep in their houses at night, taverns fill in the evening, the streets empty (M13)
+  schedules: false
+  # Travellers walk the roads between towns, seen near you and simulated far away (M13)
+  travellers: false
+  # Guarded merchant caravans travel the roads; trade with their people, defend them from bandits (M13)
+  caravans: false
+  # Now and then a raiding party marches on a town near you along the roads, announced when it sets out (M13)
+  raids: false
+  # The most traveller parties and caravans on the roads at once (raids not counted) [0 .. 64]
+  max-groups: 12
+  # Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated [0 .. 4]
+  near-distance: 1
+  # Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) [0 .. 100]
+  bandit-chance: 10
+  # Days between raids on the towns near you, on average [1 .. 365]
+  raid-interval: 14
+
+survival:
+  # Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules)
+  enabled: false
+  # How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) [0.1 .. 10]
+  rate: 1
+  # Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue)
+  damage: true
+  # Eat from the survival pack when hungry, drink from the waterskins when thirsty and take a sleeping draught before a rough rest (M13)
+  auto-consume: true
+  # Warn before resting while poisoned or diseased; resting again within the hour rests anyway (M13; works without survival.enabled)
+  rest-warning: false
+  # Show the survival indicators (hunger, thirst, sleep, wetness, temperature) on the HUD while survival is on (M13)
+  hud: true
+
+law:
+  # Law and standing: bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13; false: Daggerfall's crime and court only)
+  enabled: false
+  # A guard who sees a player the region's watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay the fine, come quietly or resist, instead of the classic call of the watch (M13, with law.enabled)
+  challenge: true
+  # Days a court's banishment lasts before it lifts by itself; 0: for ever, as Daggerfall (M13, with law.enabled) [0 .. 3650]
+  banish-days: 30
+  # A prison sentence may be served as community service instead: 8 hours of work per day of prison, within twice the days, while staying in the region (M13, with law.enabled)
+  community-service: true
+  # Items stolen from houses and shops are marked stolen: merchants refuse them, fences buy them at a discount, a guilty verdict takes them (M13, with law.enabled)
+  stolen-goods: true
+  # Percent chance that a merchant offered stolen goods reports a witnessed theft (M13, with law.stolen-goods) [0 .. 100]
+  report-chance: 25
+  # Percent of a shop's price a fence (a Thieves Guild hall, a shady tavern) pays for stolen goods (M13, with law.stolen-goods) [1 .. 100]
+  fence-rate: 50
+  # A breach of a guild's rules (a crime it forbids, a rank fallen below its lowest) puts the player on probation instead of expelling them; a second breach expels (M13, with law.enabled)
+  guild-probation: true
+  # Days a guild probation lasts (M13, with law.guild-probation) [1 .. 365]
+  probation-days: 14
+  # Buy pardons, do penance and fence goods from the law page anywhere, not only in temples, palaces and fences (M13, with law.enabled)
+  services-anywhere: false
+
+activities:
+  # Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13)
+  bounty-boards: false
+  # Searchables: chests, crates, coffins, shelves, gravestones, sacks and remains can be searched once a day for small finds with a Luck roll (M13)
+  searchables: false
+  # World items: small items lie on the floors of houses, shops and taverns and can be picked up (M13)
+  world-items: false
+  # Ambient text: now and then a line about the place, the time of day and the weather (M13)
+  ambient-text: false
+  # Seconds of play between two checks for an ambient line (with activities.ambient-text) [5 .. 3600]
+  ambient-text-seconds: 90
+  # Gravestone lore: the activate key reads a gravestone's epitaph (M13)
+  gravestones: false
+  # The family line: the account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13)
+  family-line: false
+  # Permadeath (with activities.family-line): after a death the heir continues instead of a load
+  permadeath: false
+  # Percent of the gold an heir inherits (with activities.family-line) [0 .. 100]
+  heir-gold-percent: 50
+  # Tavern games: Twenty-One and the mill board against patrons, for wagers (M13)
+  tavern-games: false
+  # The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13)
+  arena: false
+  # Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing)
+  anywhere: false
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
@@ -603,18 +807,6 @@ morrowind:
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
 
-online:
-  # The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none
-  server: null
-  # The account the online window logs in with (null: play as a guest); the password is never stored
-  account: null
-  # The name other players see (null: the account, or a guest name)
-  display-name: null
-  # A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store
-  ca-file: null
-  # Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password)
-  auto-connect: false
-
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -634,29 +826,38 @@ input:
   action-bar-page-next: ["RightBracket"]
   action-bar-page-previous: ["LeftBracket"]
   activate: ["E"]
+  activities: ["Enter"]
   attack: ["MouseLeft"]
   auto-run: ["MouseMiddle"]
   automap: ["M"]
   call-steed: ["Pause"]
+  camp: ["KP6"]
+  campfire: ["KP7"]
   cast-spell: ["Backspace"]
   center-view: ["Home"]
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
+  delve-board: ["KPAdd"]
+  estate: ["KP4"]
+  fish: ["F"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]
   hud-layout: ["End"]
+  hunt-board: ["KP3"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]
   item-maker: ["Equal"]
   jump: ["Space"]
   keybindings: ["K"]
+  law: ["KP8"]
   look-down: ["Delete"]
   look-up: ["Insert"]
   loot-codex: ["Apostrophe"]
   macros: ["O"]
   map-pin: ["Slash"]
+  materials-bag: ["KP1"]
   mode-grab: ["F2"]
   mode-info: ["F3"]
   mode-steal: ["F1"]
@@ -665,6 +866,7 @@ input:
   move-forward: ["W", "Up"]
   pause: ["Escape"]
   potion-maker: ["F10"]
+  professions: ["G"]
   quest-journal: ["L"]
   quest-log: ["J"]
   quick-heal: ["CapsLock"]
@@ -688,6 +890,7 @@ input:
   spellmaker: ["F8"]
   strafe-left: ["A"]
   strafe-right: ["D"]
+  survival-use: ["KP5"]
   switch-hand: ["H"]
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]
@@ -701,6 +904,7 @@ input:
   ui-middle-click: ["PadX"]
   ui-right-click: ["PadY"]
   use-magic-item: ["U", "N"]
+  world-quests: ["KP2"]
 
 # Optional features: id: true|false or a mapping with enabled: and
 # feature-specific options.  See docs/features/.

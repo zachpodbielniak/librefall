@@ -28,6 +28,10 @@ categories:
     name: Combat
   - id: character
     name: Character
+  - id: delves
+    name: Delves
+  - id: world-events
+    name: World Events
 
 achievements:
   # --- quests ---
@@ -334,3 +338,112 @@ achievements:
     scope: account
     criteria:
       - { id: characters, description: Characters created, hook: character-created, count: 3 }
+  # --- delves (M12, U12.5; docs/delves/delves.org) ---
+  - id: first-delve
+    name: Into the Dark
+    description: Complete a delve.
+    category: delves
+    points: 5
+    criteria:
+      - { id: delves, description: Delves completed, hook: delve-completed, count: 1 }
+  - id: delve-veteran
+    name: Seasoned Delver
+    description: Complete twenty-five delves.
+    category: delves
+    points: 15
+    criteria:
+      - { id: delves, description: Delves completed, hook: delve-completed, count: 25 }
+  - id: delve-tier-8
+    name: Deeper Still
+    description: Complete a delve at tier 8 or higher.
+    category: delves
+    points: 15
+    criteria:
+      - { id: tier, description: Highest tier completed, hook: delve-completed, value: tier, count: 8 }
+  - id: delve-tier-11
+    name: Bottom of the World
+    description: Complete a delve at tier 11.
+    category: delves
+    points: 30
+    criteria:
+      - { id: tier, description: Highest tier completed, hook: delve-completed, value: tier, count: 11 }
+  - id: bountiful-coffer
+    name: Bountiful
+    description: Open a bountiful delve's coffer with a key.
+    category: delves
+    points: 10
+    criteria:
+      - { id: coffers, description: Coffers opened, hook: delve-completed, where: { coffer: "true" }, count: 1 }
+  - id: companion-10
+    name: Trusted Companion
+    description: Complete a delve with your companion at level 10.
+    category: delves
+    points: 10
+    criteria:
+      - { id: level, description: Companion level, hook: delve-completed, value: companion-level, count: 10 }
+  - id: journey-10
+    name: The Long Journey
+    description: Reach delve journey level 10.
+    category: delves
+    points: 20
+    criteria:
+      - { id: level, description: Journey level, hook: delve-completed, value: journey-level, count: 10 }
+  # --- world quests (M13 U13.2; in the quests category) ---
+  - id: first-world-quest
+    name: Odd Jobs
+    description: Finish a world quest.
+    category: quests
+    points: 5
+    criteria:
+      - { id: world-quests, description: World quests done, hook: world-quest-completed, count: 1 }
+  - id: board-regular
+    name: Board Regular
+    description: Finish twenty-five world quests.
+    category: quests
+    points: 15
+    criteria:
+      - { id: world-quests, description: World quests done, hook: world-quest-completed, count: 25 }
+  - id: emissary-favour
+    name: The Emissary's Favour
+    description: Earn an emissary's bonus by finishing several world quests in one region on one day.
+    category: quests
+    points: 10
+    criteria:
+      - { id: emissary, description: Emissary bonuses, hook: world-quest-completed, where: { emissary: "true" }, count: 1 }
+  - id: warden-of-the-roads
+    name: Warden of the Roads
+    description: See a trader safely along the long road.
+    category: quests
+    points: 10
+    criteria:
+      - { id: escort, description: The long road walked, hook: world-quest-completed, where: { template: the-long-road }, count: 1 }
+
+  # --- world events (M13 U13.4: Oblivion gates and world bosses) ---
+  - id: gate-closer
+    name: Sealer of the Rift
+    description: Close an Oblivion gate by taking its sigil stone.
+    category: world-events
+    points: 15
+    criteria:
+      - { id: gates, description: Gates closed, hook: gate-closed, where: { reason: sigil }, count: 1 }
+  - id: gate-warden
+    name: Bane of Oblivion
+    description: Close ten Oblivion gates.
+    category: world-events
+    points: 40
+    criteria:
+      - { id: gates, description: Gates closed, hook: gate-closed, where: { reason: sigil }, count: 10 }
+  - id: world-boss-slayer
+    name: Giant Killer
+    description: Defeat a world boss.
+    category: world-events
+    points: 15
+    criteria:
+      - { id: bosses, description: World bosses defeated, hook: world-boss-defeated, count: 1 }
+  - id: world-boss-regions
+    name: Terror of the Wilds
+    description: Defeat the world bosses of five regions.
+    category: world-events
+    points: 40
+    criteria:
+      - { id: regions, description: Regions freed, hook: world-boss-defeated, distinct: region, count: 5 }

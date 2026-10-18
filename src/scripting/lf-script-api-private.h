@@ -99,6 +99,22 @@ G_BEGIN_DECLS
 	X(foes) \
 	X(rules) \
 	X(combat) \
+	X(revenants) \
+	X(watch) \
+	X(delves) \
+	X(professions) \
+	X(fish) \
+	X(worldquests) \
+	X(hunts) \
+	X(gates) \
+	X(bosses) \
+	X(estate) \
+	X(business) \
+	X(invest) \
+	X(living) \
+	X(survival) \
+	X(law) \
+	X(activities) \
 	X(online) \
 	X(party) \
 	X(bots)
@@ -115,7 +131,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "online", "party", "bots", NULL }
+                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "online", "party", "bots", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

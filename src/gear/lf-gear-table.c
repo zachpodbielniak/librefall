@@ -1014,8 +1014,8 @@ lf_gear_table_get_default(void)
 	static gboolean tried = FALSE;
 
 	if (!tried) {
-		g_autoptr(GVariant) data = NULL;
 		g_autoptr(GError) error = NULL;
+		GVariant *data;   /* (transfer none): the shared tables keep it */
 
 		tried = TRUE;
 		data = lf_tables_get_data(lf_tables_get_default(), "gear");

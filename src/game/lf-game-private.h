@@ -234,10 +234,42 @@ lf_game_input_m11(
 	gboolean  ui_consumed
 );
 
+/* the delve-board key (U12.5; lf-game-m12.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m12(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 /* U11.5: TRUE when combat.readied-hands holds the hands up this frame
  * (a ready spell, first person, no window, no cast playing) */
 G_GNUC_INTERNAL gboolean
 lf_game_hands_readied_m11(LfGame *game);
+
+/*
+ * lf_game_draw_world_m13:
+ * Inside the world state's 3D pass, after M11's: the gather nodes of
+ * the space that are ready, as billboards (U13.1).  (lf-game-m13.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m13(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the fish, professions and materials-bag keys (U13.1; lf-game-m13.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m13(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/* the world quest board's key (U13.2; lf-game-worldquests.c) */
+G_GNUC_INTERNAL void
+lf_game_input_world_quests(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
 
 /*
  * lf_game_capture_keys_m8:
@@ -438,14 +470,65 @@ lf_game_look_draw_view(
 	const GrlRectangle *dest
 );
 
+/*
+ * lf_game_draw_world_gates:
+ * Inside the world state's 3D pass, after M11's: the open Oblivion
+ * gate's portal and column of light in the street, the sigil stone in
+ * its plane (M13 U13.4; lf-game-gates.c).
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_gates(
+	LfGame       *game,
+	const gfloat *eye
+);
+
 G_GNUC_INTERNAL void
 lf_game_draw_world_look(
 	LfGame       *game,
 	const gfloat *eye
 );
 
+/* M13 (U13.9): the items lying around, the activities' windows and key
+ * (lf-game-activities.c) */
+G_GNUC_INTERNAL void
+lf_game_draw_world_activities(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_activities(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_GNUC_INTERNAL void
 lf_game_input_look(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/* M13 (U13.5): the holdings key (lf-game-look.c) */
+G_GNUC_INTERNAL void
+lf_game_input_estate(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/*
+ * lf_game_draw_world_survival:
+ * Inside the world state's 3D pass: the campfires of the active space
+ * (U13.7).  (lf-game-survival.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_survival(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the survival-use, camp and campfire keys (U13.7; lf-game-survival.c) */
+G_GNUC_INTERNAL void
+lf_game_input_survival(
 	LfGame   *game,
 	gboolean  ui_consumed
 );
@@ -484,6 +567,16 @@ lf_game_draw_ui_travel(
 	LfGame *game,
 	gint    width,
 	gint    height
+);
+
+/*
+ * M13 (U13.6), lf-game-living.c: the bodies of the parties near the
+ * player (in the actors' pass) and the caravans' trade window.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_living(
+	LfGame       *game,
+	const gfloat *eye
 );
 
 G_END_DECLS

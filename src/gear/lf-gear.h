@@ -25,6 +25,7 @@
 #include "lf-enums.h"
 #include "items/lf-item-tier.h"
 #include "gear/lf-gear-table.h"
+#include "professions/lf-materials-bag.h"
 
 G_BEGIN_DECLS
 
@@ -409,6 +410,33 @@ lf_gear_add_material(
  */
 gchar **
 lf_gear_get_material_names(LfGear *self);
+
+/**
+ * lf_gear_set_materials_bag:
+ * @self: an #LfGear
+ * @bag: (nullable): the materials bag (M13)
+ *
+ * Hands the materials over to @bag (lf_professions_attach() does it):
+ * what was salvaged so far moves into it, salvage adds to it at the
+ * salvaged piece's tier, reforging takes from it, the material getters
+ * read it, and the gear section saves no materials of its own any more
+ * (old saves' materials load into the bag).
+ */
+void
+lf_gear_set_materials_bag(
+	LfGear         *self,
+	LfMaterialsBag *bag
+);
+
+/**
+ * lf_gear_get_materials_bag:
+ * @self: an #LfGear
+ *
+ * Returns: (transfer none) (nullable): the materials bag, %NULL before
+ *   one is handed over
+ */
+LfMaterialsBag *
+lf_gear_get_materials_bag(LfGear *self);
 
 /**
  * lf_gear_get_essence:

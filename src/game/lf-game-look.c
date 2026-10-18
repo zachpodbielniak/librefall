@@ -58,6 +58,9 @@ current_grade(LfGame *game)
 	g_autoptr(LfColourGrade) look = NULL;
 
 	look = lf_colour_grade_new_from_config(game->config);
+	/* M13 (U13.4): an Oblivion plane burns red */
+	if (game->session != NULL && lf_gates_get_for_session(game->session) != NULL)
+		lf_gates_apply_look(lf_gates_get_for_session(game->session), look);
 	if (lf_colour_grade_is_identity(look)) {
 		/* keep the effect (and its compiled shader) for a later change */
 		return NULL;
@@ -151,6 +154,25 @@ lf_game_input_look(
 		lf_ui_windows_handle_action(game->ui, "holdings");
 	if (lf_input_was_pressed(game->input, "call-steed"))
 		lf_ui_windows_handle_action(game->ui, "call-steed");
+}
+
+/* M13 (U13.5): the estate key also closes an open estate window */
+void
+lf_game_input_estate(
+	LfGame   *game,
+	gboolean  ui_consumed
+){
+	guint kind;
+
+	if (game->ui == NULL || game->session == NULL || ui_consumed || game->paused ||
+	    !lf_input_was_pressed(game->input, "estate"))
+		return;
+	for (kind = LF_UI_WINDOW_KIND_PROPERTY_MARKET; kind <= LF_UI_WINDOW_KIND_LEDGER; kind++)
+		if (lf_ui_windows_is_open(game->ui, (LfUiWindowKind)kind))
+			break;
+	if (lf_ui_windows_any_open(game->ui) && kind > LF_UI_WINDOW_KIND_LEDGER)
+		return;
+	lf_ui_windows_handle_action(game->ui, "estate");
 }
 
 /* the colour of a mark's kind */

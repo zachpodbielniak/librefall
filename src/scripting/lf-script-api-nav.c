@@ -1,20 +1,24 @@
 /*
- * lf-script-api-nav.c - lf.nav.*: the walk grid of dungeons and interiors
+ * lf-script-api-nav.c - lf.nav.*: the navigator of dungeons and interiors
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * One area module of the lf.* script API (enemy AI lane, written by the
  * M7 contract from docs/design/lane-requests/enemy-ai.org).  The grid is
- * the current space's #LfNavGrid (lf_nav_grid_ensure_for_world(): baked
- * on first use in a dungeon or interior; exteriors have none):
+ * the current space's #LfNavigator (lf_navigator_ensure_for_world(): the
+ * walk grid or, with ai.navigation navmesh, the navigation mesh (M12);
+ * baked on first use in a dungeon or interior; exteriors have none):
  *
  *   path(x, y, z, x2, y2, z2) -> string|nil
  *                             the waypoints from one feet position to
  *                             another as "x,y,z,x,y,z,..." (engine
  *                             space), nil when there is no grid or no
  *                             path (door links are not used)
- *   samples() -> int          walkable samples of the grid, 0 without one
+ *   samples() -> int          walkable samples of the grid (polygons of
+ *                             the mesh), 0 without one
+ *   kind() -> string|nil      "grid" or "navmesh": the navigator the
+ *                             space uses now, nil without one (M12)
  *   project(x, y, z) -> string|nil
  *                             "x,y,z" of the floor sample under a feet
  *                             position (within a metre sideways, 0.42
@@ -48,7 +52,7 @@
 #include <math.h>
 
 /* the current space's grid, NULL (no error) outside or after a failed bake */
-static LfNavGrid *
+static LfNavigator *
 current_grid(
 	gpointer      user_data,
 	const gchar  *name,
@@ -56,12 +60,12 @@ current_grid(
 ){
 	LfWorld *world;
 	g_autoptr(GError) bake_error = NULL;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 
 	world = lf_script_api_require_world(LF_SCRIPT_API(user_data), name, error);
 	if (world == NULL)
 		return NULL;
-	grid = lf_nav_grid_ensure_for_world(world, &bake_error);
+	grid = lf_navigator_ensure_for_world(world, &bake_error);
 	if (grid == NULL && bake_error != NULL)
 		g_debug("%s: %s", name, bake_error->message);
 	return grid;
@@ -91,7 +95,7 @@ host_nav_path(
 ){
 	g_autoptr(GError) path_error = NULL;
 	g_autofree gfloat *points = NULL;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	GString *out;
 	gfloat start[3];
 	gfloat goal[3];
@@ -121,7 +125,7 @@ host_nav_path(
 	doors = n_args == 8 && lf_script_value_is_truthy(&args[7]);
 	scene = doors ? lf_world_get_scene(lf_script_api_require_world(LF_SCRIPT_API(user_data),
 	                                                                "lf.nav.path", error)) : NULL;
-	points = lf_nav_grid_find_path(grid, start, goal, (guint)max_search,
+	points = lf_navigator_find_path(grid, start, goal, (guint)max_search,
 	                               scene != NULL ? door_links : NULL, scene, NULL, &n_floats,
 	                               &path_error);
 	if (points == NULL)
@@ -149,7 +153,7 @@ host_nav_samples(
 	gpointer       user_data,
 	GError       **error
 ){
-	LfNavGrid *grid;
+	LfNavigator *grid;
 
 	(void)scripting;
 	(void)args;
@@ -158,7 +162,32 @@ host_nav_samples(
 	if (lf_script_api_require_world(LF_SCRIPT_API(user_data), "lf.nav.samples", error) == NULL)
 		return FALSE;
 	grid = current_grid(user_data, "lf.nav.samples", error);
-	lf_script_return_int(return_value, grid != NULL ? (gint64)lf_nav_grid_get_sample_count(grid) : 0);
+	lf_script_return_int(return_value, grid != NULL ? (gint64)lf_navigator_get_node_count(grid) : 0);
+	return TRUE;
+}
+
+/* lf.nav.kind() -> "grid", "navmesh" or nil (M12) */
+static gboolean
+host_nav_kind(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfNavigator *grid;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.nav.kind", n_args, 0, 0, error))
+		return FALSE;
+	if (lf_script_api_require_world(LF_SCRIPT_API(user_data), "lf.nav.kind", error) == NULL)
+		return FALSE;
+	grid = current_grid(user_data, "lf.nav.kind", error);
+	if (grid != NULL)
+		lf_script_return_string(return_value,
+		                        lf_enum_to_nick(LF_TYPE_NAVIGATOR_KIND, (gint)lf_navigator_get_kind(grid)));
 	return TRUE;
 }
 
@@ -173,7 +202,7 @@ host_nav_project(
 	GError       **error
 ){
 	g_autofree gchar *text = NULL;
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	gfloat position[3];
 	gfloat out[3];
 
@@ -184,7 +213,7 @@ host_nav_project(
 	if (lf_script_api_require_world(LF_SCRIPT_API(user_data), "lf.nav.project", error) == NULL)
 		return FALSE;
 	grid = current_grid(user_data, "lf.nav.project", error);
-	if (grid == NULL || !lf_nav_grid_project(grid, position, out))
+	if (grid == NULL || !lf_navigator_project(grid, position, out))
 		return TRUE;
 	text = g_strdup_printf("%.3f,%.3f,%.3f", (gdouble)out[0], (gdouble)out[1], (gdouble)out[2]);
 	lf_script_return_string(return_value, text);
@@ -201,7 +230,7 @@ host_nav_region(
 	gpointer       user_data,
 	GError       **error
 ){
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	gfloat position[3];
 
 	(void)scripting;
@@ -212,7 +241,7 @@ host_nav_region(
 		return FALSE;
 	grid = current_grid(user_data, "lf.nav.region", error);
 	lf_script_return_int(return_value,
-	                     grid != NULL ? (gint64)lf_nav_grid_get_region(grid, position) : 0);
+	                     grid != NULL ? (gint64)lf_navigator_get_region(grid, position) : 0);
 	return TRUE;
 }
 
@@ -226,7 +255,7 @@ host_nav_rebake(
 	gpointer       user_data,
 	GError       **error
 ){
-	LfNavGrid *grid;
+	LfNavigator *grid;
 	LfWorld *world;
 
 	(void)scripting;
@@ -236,9 +265,9 @@ host_nav_rebake(
 	world = lf_script_api_require_world(LF_SCRIPT_API(user_data), "lf.nav.rebake", error);
 	if (world == NULL)
 		return FALSE;
-	lf_nav_grid_forget_for_world(world);
+	lf_navigator_forget_for_world(world);
 	grid = current_grid(user_data, "lf.nav.rebake", error);
-	lf_script_return_int(return_value, grid != NULL ? (gint64)lf_nav_grid_get_sample_count(grid) : 0);
+	lf_script_return_int(return_value, grid != NULL ? (gint64)lf_navigator_get_node_count(grid) : 0);
 	return TRUE;
 }
 
@@ -394,5 +423,6 @@ const LfHostFunction lf_script_api_nav_functions[] = {
 	{ "lf_nav_rebake", host_nav_rebake },
 	{ "lf_nav_fly_path", host_nav_fly_path },
 	{ "lf_nav_fly_reach", host_nav_fly_reach },
+	{ "lf_nav_kind", host_nav_kind },
 	{ NULL, NULL }
 };

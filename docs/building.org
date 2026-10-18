@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.5.0
 
 * Fedora packages
 
@@ -62,7 +62,24 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make show-config=  | prints the effective build configuration                                                |
 | =make help=         | the target list                                                                          |
 
-Test runs are parallel after the build: =tests/run-parallel.sh= runs at most =TEST_JOBS= (default 4) test binaries or scripts at once for =make tests=, =test-arena2=, =test-play= and =test-certify=, each in its own temporary XDG and saves directories, then prints the results in order with the last 40 lines of every failing log and the usual summary line.  =TEST_JOBS=1= runs everything serially with live output (useful when debugging one failure); =test-window= is always serial because its scripts share a display.  The unit suite takes about 33 s at 4 jobs against 60 s serially on the reference machine (24 cores).
+Test runs are parallel after the build: =tests/run-parallel.sh= runs at most =TEST_JOBS= (default: one per CPU, =nproc=) test binaries or scripts at once for =make tests=, =test-arena2=, =test-play= and =test-certify=, each in its own temporary XDG and saves directories, then prints the results in order, each with its seconds, the last 40 lines of every failing log and the summary line with the run's seconds.  =TEST_JOBS=1= runs everything serially with live output (useful when debugging one failure); pass a smaller =TEST_JOBS= when other builds share the machine.  =test-window= runs =WINDOW_JOBS= scripts at once (default half of =TEST_JOBS=, at most 4, the most measured): each runs in a private headless compositor of its own and they share the GPU; on the host display (=WINDOW_DISPLAY=host=, or =auto= without mutter) they run one at a time.
+
+** Verification time
+
+What a milestone integration runs after its merge, measured on 2026-10-18 on the 20-core host (=--seed 1=, default options, several other builds running, so the numbers are upper bounds); "CPU" is the sum over all items (measured), "wall" the time projected for =-j$(nproc)= and one core per item (CPU over 20 cores, never less than the longest item; =test-window= and the perf scenes measured):
+
+| Target | CPU | Wall | Longest item |
+|--------+-----+---------------------------------------------+--------------|
+| =make clean all= (with =gir=) | 26 min | about 2 min | |
+| =make tests= (build and run) | 6 min build, 2.3 min run | about 1 min | =test-m6-integration= 16 s |
+| =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests= (from scratch) | 6 min libregnum, 20 min build, 11 min run | about 3 min | =test-m6-integration= 40 s |
+| =make test-arena2= | 70 s | about 25 s | =test-arena2-worlddata= 21 s |
+| =make test-play-scripts= | 2.9 min | about 70 s | =m10-ride= 70 s |
+| =make test-certify= | 14 min | about 3 .. 4 min (9 with =ai.navigation=navmesh=) | =cert-save= 192 s, =cert-mainquest= 171 s |
+| =make test-window= | 6.2 min | 100 s at =WINDOW_JOBS=4= | =m7-polish= 40 s |
+| =tests/perf/run-perf.sh= scenes, castle, walk, foes | 3 min | 3 min (alone: they measure frame times) | =scenes= 91 s |
+
+Together about 15 .. 20 minutes, against 3 .. 4 hours at the M12 integration.  The certification used to be the long pole: one =cert-endings.lua= played the seven endings one after the other (19.5 minutes with default options, 100 minutes with the M12 options) and every crossing of the Mantellan Crux searched its levers' order again (65 s each, minutes with the navigation mesh); the endings are now seven scripts and only =cert-mainquest.lua= searches ([[file:testing/certification.org][testing/certification.org]]).  Builds take most of the rest: run them with =-j$(nproc)= (never =make -j clean all=: run =make clean= first).
 
 The real-data targets (=test-arena2=, =test-play=, =test-window=, =test-certify=) run with the XDG data, config, cache and state directories in a temporary directory and a temporary =--saves-dir=, so they never touch the user's saves, configuration or caches.  =tests/perf/run-perf.sh SCENE= (not a make target) measures the perf scenes with the frame timing log ([[file:world/performance.org][world/performance.org]]).
 
@@ -76,6 +93,9 @@ The real-data targets (=test-arena2=, =test-play=, =test-window=, =test-certify=
 | =BUILD_GIR=     | 1            | build introspection data                        |
 | =PREFIX=        | =/usr/local= | installation prefix                             |
 | =LIBREGNUM_DIR= | =deps/libregnum= | the libregnum tree to build against (a worktree of it, for engine work) |
+| =TEST_JOBS=     | =nproc=      | items the test targets run at once (=tests/run-parallel.sh=) |
+| =WINDOW_JOBS=   | =TEST_JOBS= / 2, at most 4 | window scripts at once on private displays (1 on the host display) |
+| =CERTIFY_OPTIONS= | empty      | options added to every certification run, e.g. a milestone's =-s ai.navigation=navmesh= |
 
 A sanitized build (=DEBUG=1= with =ASAN=1= or =UBSAN=1=) goes to =build/sanitize= and links libregnum's own =SANITIZE=1= build (=deps/libregnum/build/sanitize=).  Neither make rebuilds objects when only flags change, so sanitized and plain debug objects are kept apart.  The =deps= target also clears =MAKEOVERRIDES= so =ASAN=1= on our command line cannot reach libregnum's vendored sub-makes (crispy would otherwise write an instrumented archive into the =build/debug= that plain debug builds link).
 

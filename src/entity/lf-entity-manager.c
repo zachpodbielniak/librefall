@@ -551,7 +551,13 @@ scene_assets(LfEntityManager *self)
 	if (self->world == NULL)
 		return NULL;
 	scene = lf_world_get_scene(self->world);
-	return scene != NULL ? lf_scene_get_assets(scene) : NULL;
+	if (scene != NULL)
+		return lf_scene_get_assets(scene);
+	/* outside the streamed overworld has no single scene: its assets
+	 * (an enemy spawned in the street needs its sprite too) */
+	if (lf_world_get_overworld(self->world) != NULL)
+		return lf_overworld_get_assets(lf_world_get_overworld(self->world));
+	return NULL;
 }
 
 /* sprite frame counts and sizes from the user's TEXTURE files, when there */
@@ -1006,16 +1012,18 @@ on_space_changed(
 	self->space_key = lf_world_get_space_key(world);
 	g_hash_table_remove_all(self->hurt21);
 	populate(self);
-	/* M7 (enemy AI lane request 4): the walk grid of a dungeon or an
-	 * interior is baked during the transition, not at the first pursuit */
+	/* M7 (enemy AI lane request 4): the navigator of a dungeon or an
+	 * interior (the walk grid or, M12, the navigation mesh, as
+	 * ai.navigation says) is baked during the transition, not at the
+	 * first pursuit */
 	if ((space == LF_SPACE_DUNGEON || space == LF_SPACE_INTERIOR) && self->config != NULL) {
 		g_autoptr(GError) error = NULL;
 		gboolean pathfinding;
 
 		pathfinding = TRUE;
 		g_object_get(self->config, "enhancements-enemy-pathfinding", &pathfinding, NULL);
-		if (pathfinding && lf_nav_grid_ensure_for_world(world, &error) == NULL && error != NULL)
-			g_debug("entity manager: no walk grid: %s", error->message);
+		if (pathfinding && lf_navigator_ensure_for_world(world, &error) == NULL && error != NULL)
+			g_debug("entity manager: no navigator: %s", error->message);
 	}
 }
 
@@ -1477,4 +1485,18 @@ lf_entity_manager_release_gpu(LfEntityManager *self)
 		if (LF_IS_ENEMY(entity) && lf_enemy_get_billboard(LF_ENEMY(entity)) != NULL)
 			lf_mobile_billboard_release_gpu(lf_enemy_get_billboard(LF_ENEMY(entity)));
 	}
+}
+
+/* M12 (U12.5): a delve run's instance starts afresh */
+gboolean
+lf_entity_manager_forget_space(
+	LfEntityManager *self,
+	const gchar     *space_key
+){
+	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), FALSE);
+	g_return_val_if_fail(space_key != NULL, FALSE);
+
+	if (g_strcmp0(self->space_key, space_key) == 0)
+		return FALSE;
+	return g_hash_table_remove(self->spaces, space_key);
 }

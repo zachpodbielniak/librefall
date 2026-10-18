@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.8.0
+#+updated: 2026-10-18T09:00:00-04:00
+#+version: 0.9.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -202,7 +202,7 @@ Integration merged polish, parity, main quest, certification and docs in that or
 - the curses reach rest, travel, talk, crime, the population, the inventory, combat (silver, beast weapons), the paper doll, the HUD and classic imports;
 - the player's bow shoots arrows, hits knock back and play pain voices, arrows that hit land in the target's inventory, glowing enemies light their surroundings, the walk grid is baked at the transition, exterior water tiles feed the motor, the breath bar and wet steps;
 - loot books are real books named by their titles, WALLAA02 doors are not building doors, the modern skin caps an explicit scale;
-- tests: =tests/test-m7-integration.c=, the main quest walk (=tests/certify/lib/mainquest.lua=, =cert-mainquest.lua=), =cert-endings.lua= (all seven endings from one saved final choice), every =tests/play= and =tests/certify= script.
+- tests: =tests/test-m7-integration.c=, the main quest walk (=tests/certify/lib/mainquest.lua=, =cert-mainquest.lua=), =cert-endings-*.lua= (the seven endings from a saved final choice, one script each since 2026-10-18), every =tests/play= and =tests/certify= script.
 
 Acceptance fixes (after the M7 skeptic review):
 - the Daedra summoning window drops the quest messages' "<ce>" centring tags (=lf-ui-daedra-window.c=; they showed on screen);
@@ -334,6 +334,17 @@ Done (=v0.4.0=, fixes to =v0.4.2=).  Every item below is reachable, documented a
 
 ** Milestone 11: loot and foes (v0.5.0)
 
+Done (=v0.5.0=, fixes to =v0.5.1=).  Every item below is reachable, documented and tested, each behind its switch and off in a plain run (=loot.*=, =foes.*=, =progression.*=, =death.*=, =arrows.*=, =combat.*=, =wallet.*=, =supply.*=, the built-in mods =gear-tiers=, =meaner-monsters=, =roleplay-realism=, =unleveled-loot=, =physical-combat=, =dfo-balance=); the exit check passes: every item extension saves into =LfItem= with its layout version (=LF_ITEM_STATE_VERSION= 2 and its =gear= dictionary), and the v0.1.0 fixtures (=tests/fixtures/saves/v1/hoard.yaml=, =wren.yaml=) load through every step since (=/save-migration/v1/item-states=, =/save-migration/v1/five-step-jump=, =/save-migration/fixtures/every-version=; [[file:design/m11-contract.org][m11-contract.org]], "U11.6 integration").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U11.1 | Gear tiers, item levels, affixes, legendaries, sockets, sets, curses, the item services, the loot codex, beams and banner, the item layout version ([[file:items/tiers.org][items/tiers.org]]) | done |
+| U11.2 | Elite and champion foes, the plain-foe loot cap, the naming rule, Meaner Monsters ([[file:entity/foes.org][entity/foes.org]]) | done |
+| U11.3 | Rule mods as built-in mods: Roleplay & Realism and its items, Unleveled Loot, physical combat, DFO balance ([[file:mods/builtin-mods.org][mods/builtin-mods.org]]) | done |
+| U11.4 | Skills past 100, master perks, the leveling choice, specialisations, signature spells ([[file:entity/mastery.org][entity/mastery.org]]) | done |
+| U11.5 | Combat feel: respawn, arrows and fletching, readied and both hands, hit flash and sprays, the wallet, the healing supply, repair kits ([[file:combat/feel.org][combat/feel.org]]) | done |
+| U11.6 | Integration: the merges, consecutive save versions (and the steeds' cargo), the keys, the seams (one item path for bandages, the Master Skills floor), every target, =v0.5.0= | done |
+
 - Gear tiers in World of Warcraft's colours: poor (grey), common (white), uncommon (green), rare (blue), epic (purple), legendary (orange), and an artifact tier (gold) for Daggerfall's artifacts; the tier colours the item's name, its border in every list, its loot beam and banner; item level on every piece; tiers roll affixes (DFO's rarity ladder), legendaries carry powers and signature drops; clothing tiers, cursed finds lifted at temples, hone, scrying, a junk filter, item lock, salvage / reforge / disenchant, the loot codex, drought protection, creature-themed loot, gem sockets, equipment sets for the action bars.
 - Foes: elite and champion foes, the plain-foe loot cap, one naming rule for special foes, Meaner Monsters (MIT).
 - Rule mods on the M8 formula hooks, shipped as built-in mods: Roleplay & Realism and its items (MIT code; sprites user-supplied or redrawn), Unleveled Loot, the Physical Combat and Armour Overhaul (re-derived), DFO's balance rules.
@@ -342,6 +353,17 @@ Done (=v0.4.0=, fixes to =v0.4.2=).  Every item below is reachable, documented a
 - Every item extension saves into =LfItem= with a format version and loads saves from =v0.1.0=.
 
 ** Milestone 12: smarter foes and delves (v0.6.0)
+
+Done (=v0.6.0=).  Every item below is reachable, documented and tested, each behind its switch and off in a plain run (=ai.navigation= grid, =ai.tactics=, =ai.prop-cover=, =ai.town-watch=, =combat.telegraphs=, =combat.poise=, =combat.techniques=, =foes.revenants=, =delves.enabled=); the exit checks pass: =tests/certify= with the enhanced AI on, the 40-foe perf scene (=tests/perf/foes.steps.lua=), =tests/play/m12-delves.lua= clearing a tier 1 and a tier 8 delve with the companion ([[file:design/m12-contract.org][design/m12-contract.org]], "U12.6 integration").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U12.1 | =LrgNavPolyMesh= (libregnum), =LfNavigator= over the walk grid and the navigation mesh, =ai.navigation=, =lf-dump navmesh= ([[file:entity/navigation.org][entity/navigation.org]]) | done |
+| U12.2 | Tactics: tokens and the ring, allies, cover, props blocking sight and missiles, telegraphed blows, poise and stagger, weapon techniques ([[file:combat/tactics.org][combat/tactics.org]]) | done |
+| U12.3 | Revenants and feuds: return stronger, kill or spare, trophy, lair, band, the feud ledger ([[file:entity/revenants.org][entity/revenants.org]]) | done |
+| U12.4 | The town watch fighting monsters in town ([[file:crime/town-watch.org][crime/town-watch.org]]) | done |
+| U12.5 | Delves: tiers 1 .. 11, affixes, the bountiful delve, keys, the journey, the companion, achievements ([[file:delves/delves.org][delves/delves.org]]) | done |
+| U12.6 | Integration: the merges (libregnum first), one =ai= section, the =combat= section shared with M11, the seam of the tactics and the navigator, the delve board's key, the =m7-curses= flake, every target, =v0.6.0= | done |
 
 - A navmesh per level baked at the transition (libregnum, switchable against the DFU grid).
 - Tactics: back off and strike timing, foes aware of each other, cover, billboard props blocking sight and missiles; telegraphed blows with tells, poise and stagger, weapon techniques per weapon type.

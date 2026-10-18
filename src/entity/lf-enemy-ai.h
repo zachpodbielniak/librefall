@@ -131,6 +131,27 @@ G_BEGIN_DECLS
  */
 #define LF_ENEMY_AI_ACTIONS_KEY "lf-enemy-ai-actions"
 
+/**
+ * LF_ENEMY_AI_WINDUP_MIN:
+ *
+ * Shortest wind-up of a telegraphed blow in seconds (`combat.telegraphs`).
+ */
+#define LF_ENEMY_AI_WINDUP_MIN (0.6f)
+
+/**
+ * LF_ENEMY_AI_WINDUP_MAX:
+ *
+ * Longest wind-up of a telegraphed blow in seconds.
+ */
+#define LF_ENEMY_AI_WINDUP_MAX (0.9f)
+
+/**
+ * LF_ENEMY_AI_TELL_NOW:
+ *
+ * The last seconds of a wind-up, when its tell burns at full strength.
+ */
+#define LF_ENEMY_AI_TELL_NOW (0.2f)
+
 #define LF_TYPE_ENEMY_AI (lf_enemy_ai_get_type())
 
 G_DECLARE_FINAL_TYPE(LfEnemyAi, lf_enemy_ai, LF, ENEMY_AI, GObject)
@@ -505,6 +526,100 @@ lf_enemy_ai_is_bashing(LfEnemyAi *self);
 LfSkill
 lf_enemy_ai_get_language_skill(gint mobile_id);
 
+/* --- M12 (U12.2): tactics, telegraphs, poise --- */
+
+/**
+ * lf_enemy_ai_get_tactic:
+ * @self: an #LfEnemyAi
+ *
+ * What the tactics layer (`ai.tactics`) has the enemy do; staggered
+ * enemies report %LF_ENEMY_TACTIC_STAGGERED with or without it.
+ *
+ * Returns: an #LfEnemyTactic, %LF_ENEMY_TACTIC_NONE for the classic motor
+ */
+LfEnemyTactic
+lf_enemy_ai_get_tactic(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_has_strike_token:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE while the enemy holds one of its target's melee (or
+ *   ranged) strike tokens
+ */
+gboolean
+lf_enemy_ai_has_strike_token(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_is_winding_up:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE during a telegraphed wind-up (`combat.telegraphs`)
+ */
+gboolean
+lf_enemy_ai_is_winding_up(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_windup_remaining:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: seconds until the wound-up blow is swung, 0 when none
+ */
+gfloat
+lf_enemy_ai_get_windup_remaining(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_is_staggered:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE when the last update found the enemy staggered
+ *   (#LfPoise)
+ */
+gboolean
+lf_enemy_ai_is_staggered(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_cover:
+ * @self: an #LfEnemyAi
+ * @out_cover: (out caller-allocates) (array fixed-size=3) (optional):
+ *   where it hides between shots
+ * @out_peek: (out caller-allocates) (array fixed-size=3) (optional):
+ *   where it steps out to shoot
+ *
+ * Returns: %TRUE when the tactics layer found cover for this shooter
+ */
+gboolean
+lf_enemy_ai_get_cover(
+	LfEnemyAi *self,
+	gfloat    *out_cover,
+	gfloat    *out_peek
+);
+
+/**
+ * lf_enemy_ai_find_cover:
+ * @self: an #LfEnemyAi
+ * @manager: its entity manager (collision world, options)
+ * @threat_eye: (array fixed-size=3): the eye to hide from
+ * @out_cover: (out caller-allocates) (array fixed-size=3): the cover
+ * @out_peek: (out caller-allocates) (array fixed-size=3): its peek point
+ *
+ * The search the tactics layer runs for shooters and casters: points
+ * on rings of 1.5, 3 and 4.5 m around the enemy that it can walk to,
+ * where the collision world (pillars, door frames, walls) or, with
+ * `ai.prop-cover`, a large prop hides its eye from @threat_eye, and
+ * with a peek point a metre aside that sees @threat_eye; the nearest
+ * ring wins, points closer to the threat than the bow's band last.
+ *
+ * Returns: %TRUE when cover was found
+ */
+gboolean
+lf_enemy_ai_find_cover(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *threat_eye,
+	gfloat          *out_cover,
+	gfloat          *out_peek
+);
 /* --- M17 (U17.2): driven by a bot brain --- */
 
 /**

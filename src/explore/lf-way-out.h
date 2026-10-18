@@ -71,13 +71,13 @@ lf_way_out_free(LfWayOut *self);
 
 /**
  * lf_way_out_find:
- * @grid: the space's walk grid
+ * @grid: the space's navigator (the walk grid or the navigation mesh)
  * @feet: (array fixed-size=3): the player's feet
  * @exits: (array length=n_floats): the exits' standing points, three
  *   floats each
  * @n_floats: the number of floats
  * @object_func: (scope call) (closure user_data) (nullable): which scene
- *   objects (doors) a path may cross, as lf_nav_grid_find_path()
+ *   objects (doors) a path may cross, as lf_navigator_find_path()
  * @user_data: data for @object_func
  * @out: (out caller-allocates): the answer
  *
@@ -89,7 +89,7 @@ lf_way_out_free(LfWayOut *self);
  */
 gboolean
 lf_way_out_find(
-	LfNavGrid       *grid,
+	LfNavigator     *grid,
 	const gfloat    *feet,
 	const gfloat    *exits,
 	guint            n_floats,

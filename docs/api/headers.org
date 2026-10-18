@@ -97,7 +97,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =combat/lf-enemy-spells.h= | [[file:../combat/spells.org][combat/spells.org]] |
 | =combat/lf-melee.h= | [[file:../combat/melee.org][combat/melee.org]] |
 | =combat/lf-missile.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-poise.h= | [[file:../combat/poise.org][combat/poise.org]] |
 | =combat/lf-spell-cast.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-weapon-technique.h= | [[file:../combat/techniques.org][combat/techniques.org]] |
 | =combat/lf-weapon-view.h= | [[file:../combat/weapon-view.org][combat/weapon-view.org]] |
 
 * =src/config/=
@@ -114,6 +116,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =crime/lf-court.h= | [[file:../crime/court.org][crime/court.org]] |
 | =crime/lf-crime-formulas.h= | [[file:../crime/00_index.org][crime/00_index.org]] |
 | =crime/lf-crime-system.h= | [[file:../crime/crime.org][crime/crime.org]] |
+| =crime/lf-town-watch.h= | [[file:../crime/town-watch.org][crime/town-watch.org]] |
+| =crime/lf-law.h= | [[file:../crime/law.org][crime/law.org]] |
 
 * =src/economy/=
 
@@ -137,6 +141,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =entity/lf-mobile-billboard.h= | [[file:../entity/billboards.org][entity/billboards.org]] |
 | =entity/lf-mobile-npc.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
 | =entity/lf-nav-grid.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
+| =entity/lf-navigator.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
+| =entity/lf-nav-mesh.h= | [[file:../entity/navigation.org][entity/navigation.org]] |
 | =entity/lf-npc.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
 | =entity/lf-npc-manager.h= | [[file:../entity/npcs.org][entity/npcs.org]] |
 | =entity/lf-player.h= | [[file:../physics/movement.org][physics/movement.org]] |
@@ -336,6 +342,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =physics/lf-movement.h= | [[file:../physics/movement.org][physics/movement.org]] |
 | =physics/lf-parkour.h= | [[file:../physics/parkour.org][physics/parkour.org]] |
 | =physics/lf-player-motor.h= | [[file:../physics/movement.org][physics/movement.org]] |
+| =physics/lf-prop-cover.h= | [[file:../combat/tactics.org][combat/tactics.org]] |
 | =physics/lf-water.h= | [[file:../physics/water.org][physics/water.org]] |
 | =physics/lf-water-renderer.h= | [[file:../physics/water.org][physics/water.org]] |
 
@@ -433,6 +440,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =travel/lf-encounters.h= | [[file:../travel/encounters.org][travel/encounters.org]] |
 | =travel/lf-travel.h= | [[file:../travel/fast-travel.org][travel/fast-travel.org]] |
 | =travel/lf-travel-map.h= | [[file:../travel/travel-map.org][travel/travel-map.org]] |
+| =travel/lf-roads.h= | [[file:../travel/roads.org][travel/roads.org]] |
+| =travel/lf-journey.h= | [[file:../travel/realtime.org][travel/realtime.org]] |
+| =travel/lf-portal-stone.h= | [[file:../travel/portal-stone.org][travel/portal-stone.org]] |
+| =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
+| =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
+| =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
 | =travel/lf-travel-time.h= | [[file:../travel/fast-travel.org][travel/fast-travel.org]] |
 
 * =src/ui/=
@@ -513,6 +526,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =ui/windows/court/lf-ui-court-window.h= | [[file:../crime/court.org][crime/court.org]] |
 
+* =src/ui/windows/law/=
+
+| Header | Documented in |
+|--------+---------------|
+| =ui/windows/law/lf-ui-law-window.h= | [[file:../crime/law.org][crime/law.org]] |
+
 * =src/ui/windows/credits/=
 
 | Header | Documented in |
@@ -553,6 +572,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =explore/lf-way-out.h= | [[file:../explore/way-out.org][explore/way-out.org]] |
 | =explore/lf-dungeon-sense.h= | [[file:../explore/dungeon-sense.org][explore/dungeon-sense.org]] |
 | =ui/windows/explore/lf-ui-explore.h= | [[file:../explore/00_index.org][explore/00_index.org]] |
+| =survival/lf-survival.h= | [[file:../survival/survival.org][survival/survival.org]] |
+| =ui/windows/survival/lf-ui-survival.h= | [[file:../survival/survival.org][survival/survival.org]] |
 | =interact/lf-bulletin-board.h= | [[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]] |
 | =audio/lf-animal-sounds.h= | [[file:../audio/animals.org][audio/animals.org]] |
 
@@ -711,12 +732,68 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
+| =foes/lf-revenant.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
+| =foes/lf-revenants.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
+| =ui/windows/revenants/lf-ui-revenants.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
+| =delves/lf-delve-rules.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =delves/lf-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =ui/windows/delves/lf-ui-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =quest/lf-quest-objective-source.h= | [[file:../quests/guidance.org][quests/guidance.org]] |
+| =worldquests/lf-world-quest-template.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quest-objective.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quest-objectives.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quest.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quests.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =ui/windows/worldquests/lf-ui-world-quests.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
 
-* =src/l10n/=
+* =src/estate/= (M13, U13.5)
+
+| Header | Documented in |
+|--------+---------------|
+| =estate/lf-estate-market.h= | [[file:../economy/estate.org][economy/estate.org]] |
+| =estate/lf-ledger.h= | [[file:../economy/estate.org][economy/estate.org]] |
+| =estate/lf-estate.h= | [[file:../economy/estate.org][economy/estate.org]] |
+| =estate/lf-stock-source.h= | [[file:../economy/business.org][economy/business.org]] |
+| =estate/lf-business.h= | [[file:../economy/business.org][economy/business.org]] |
+| =estate/lf-investments.h= | [[file:../economy/investments.org][economy/investments.org]] |
+| =ui/windows/estate/lf-ui-estate.h= | [[file:../economy/windows.org][economy/windows.org]] |
+
+* =src/professions/=
 
 | Header | Documented in |
 |--------+---------------|
 | =l10n/lf-l10n.h= | [[file:../l10n/localization.org][l10n/localization.org]] |
+| =professions/lf-materials-bag.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-timing-act.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-professions-table.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =professions/lf-fishing.h= | [[file:../professions/fishing.org][professions/fishing.org]] |
+| =ui/windows/professions/lf-ui-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =hunts/lf-prey.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
+| =hunts/lf-hunts.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
+| =ui/windows/hunts/lf-ui-hunts.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
+| =world/lf-custom-dungeon.h= | [[file:../world/custom-dungeons.org][world/custom-dungeons.org]] |
+| =events/lf-gates.h= | [[file:../events/gates.org][events/gates.org]] |
+| =events/lf-world-bosses.h= | [[file:../events/world-bosses.org][events/world-bosses.org]] |
+
+* =src/living/= (M13, U13.6)
+
+| Header | Documented in |
+|--------+---------------|
+| =living/lf-day-plan.h= | [[file:../living/day-plans.org][living/day-plans.org]] |
+| =living/lf-living.h= | [[file:../living/roads.org][living/roads.org]] |
+
+* =src/activities/=
+
+| Header | Documented in |
+|--------+---------------|
+| =activities/lf-activities.h= | [[file:../activities/00_index.org][activities/00_index.org]] |
+| =activities/lf-activity-games.h= | [[file:../activities/games.org][activities/games.org]] |
+| =activities/lf-arena-league.h= | [[file:../activities/arena.org][activities/arena.org]] |
+| =activities/lf-bounty-board.h= | [[file:../activities/bounties.org][activities/bounties.org]] |
+| =activities/lf-family-line.h= | [[file:../activities/family.org][activities/family.org]] |
+| =activities/lf-world-lore.h= | [[file:../activities/world.org][activities/world.org]] |
+| =ui/windows/activities/lf-ui-activities.h= | [[file:../activities/windows.org][activities/windows.org]] |
 
 * =src/online/=
 

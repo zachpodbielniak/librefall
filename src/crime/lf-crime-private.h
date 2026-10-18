@@ -169,6 +169,33 @@ lf_court_plead(
 G_GNUC_INTERNAL gint
 lf_court_get_bribe(const LfSentence *charge);
 
+/* --- M13 (U13.8): what the law (lf-law.c) needs of the crime system --- */
+
+/*
+ * lf_crime_system_charge:
+ * A pursuit of @crime in @region without a new reputation loss (the
+ * bounty's crime, for a player who surrenders to a challenge): the
+ * pursuit's map pixel is the player's, no guards are called.
+ */
+G_GNUC_INTERNAL void
+lf_crime_system_charge(
+	LfCrimeSystem *self,
+	LfSession     *session,
+	LfCrime        crime,
+	gint           region
+);
+
+/* a living person (any building) sees the player */
+G_GNUC_INTERNAL gboolean
+lf_crime_system_seen_by_person(LfSession *session);
+
+/* the nearest living city watch guard within @reach metres, or NULL */
+G_GNUC_INTERNAL LfEntity *
+lf_crime_system_guard_within(
+	LfSession *session,
+	gfloat     reach
+);
+
 G_END_DECLS
 
 #endif /* LF_CRIME_PRIVATE_H */
