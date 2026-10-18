@@ -402,6 +402,7 @@
 
 /* U8.2 (quest log and guidance) */
 #include "quest/lf-quest-guidance.h"
+#include "quest/lf-quest-objective-source.h"
 #include "ui/windows/guidance/lf-ui-quest-log-window.h"
 #include "ui/windows/guidance/lf-ui-guidance.h"
 
@@ -560,6 +561,14 @@
 #include "professions/lf-professions.h"
 #include "professions/lf-fishing.h"
 #include "ui/windows/professions/lf-ui-professions.h"
+
+/* M13 (U13.2): world quests */
+#include "worldquests/lf-world-quest-template.h"
+#include "worldquests/lf-world-quest-objective.h"
+#include "worldquests/lf-world-quest-objectives.h"
+#include "worldquests/lf-world-quest.h"
+#include "worldquests/lf-world-quests.h"
+#include "ui/windows/worldquests/lf-ui-world-quests.h"
 
 #undef LIBREFALL_INSIDE
 

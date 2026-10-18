@@ -386,3 +386,32 @@ achievements:
     points: 20
     criteria:
       - { id: level, description: Journey level, hook: delve-completed, value: journey-level, count: 10 }
+  # --- world quests (M13 U13.2; in the quests category) ---
+  - id: first-world-quest
+    name: Odd Jobs
+    description: Finish a world quest.
+    category: quests
+    points: 5
+    criteria:
+      - { id: world-quests, description: World quests done, hook: world-quest-completed, count: 1 }
+  - id: board-regular
+    name: Board Regular
+    description: Finish twenty-five world quests.
+    category: quests
+    points: 15
+    criteria:
+      - { id: world-quests, description: World quests done, hook: world-quest-completed, count: 25 }
+  - id: emissary-favour
+    name: The Emissary's Favour
+    description: Earn an emissary's bonus by finishing several world quests in one region on one day.
+    category: quests
+    points: 10
+    criteria:
+      - { id: emissary, description: Emissary bonuses, hook: world-quest-completed, where: { emissary: "true" }, count: 1 }
+  - id: warden-of-the-roads
+    name: Warden of the Roads
+    description: See a trader safely along the long road.
+    category: quests
+    points: 10
+    criteria:
+      - { id: escort, description: The long road walked, hook: world-quest-completed, where: { template: the-long-road }, count: 1 }

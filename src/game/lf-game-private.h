@@ -264,6 +264,10 @@ lf_game_input_m13(
 	gboolean  ui_consumed
 );
 
+/* the world quest board's key (U13.2; lf-game-worldquests.c) */
+lf_game_input_world_quests(
+);
+
 /*
  * lf_game_capture_keys_m8:
  * U8.3: while the key binding window waits for a key, every raw key

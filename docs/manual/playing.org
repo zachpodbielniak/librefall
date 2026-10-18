@@ -212,9 +212,18 @@ With =professions.enabled= the professions window (G) lists fifteen professions;
 
 - *Gathering*: ore veins and cave moss grow in dungeons, herbs, fallen trunks, boulders and berry bushes outside by climate; activate one to gather it (it grows back in some hours).  Opening a slain beast's body skins it once you know skinning.
 - *Crafting*: in a smithy, an alchemist's, a gem store, a tavern and the other buildings with the recipe's station, choose a recipe and press Craft; strike while the marker is in the green zone (gold for perfect).  A masterwork comes out a tier better; what you make carries the tiers of M11.
-- *The materials bag* (CapsLock): everything gathered and the scrap salvage gives, kept apart from the inventory and weightless unless =professions.bag-weight= says otherwise; eat food and choose bait there.
+- *The materials bag* (keypad 1): everything gathered and the scrap salvage gives, kept apart from the inventory and weightless unless =professions.bag-weight= says otherwise; eat food and choose bait there.
 - *Ranks and specialisations*: train the next rank for gold when the skill nears the cap; at Expert choose a specialisation.
 - *Fishing* (=fishing.enabled=, [[file:../professions/fishing.org][professions/fishing.org]]): stand by a river, the coast or a flooded hall and press F; reel when the fish bites, or let your skill decide.  Pressed once, the key keeps casting until you press it again or walk away.
+
+* World quests (M13)
+
+With =worldquests.enabled= every region you travel through keeps a board of world quests ([[file:../quests/world-quests.org][quests/world-quests.org]]): timed objectives on the map that roll in as old ones expire.
+
+- *The board* (the =world-quests= action, keypad 2) lists the region's quests with their kind, time left and rewards.  *Take* takes one up; coming close to a quest's spot takes it up too (=worldquests.auto-start=).  *Map* shows its spot on the travel map, where every offer is marked (=worldquests.show-offers=).
+- *The kinds*: kill a named elite at a spot; gather nodes scattered in an area; rescue a captive (defeat the guards, then free them); escort a traveller along the road (stay close: they walk only while you are near, and wait out an ambush halfway); deliver a parcel to someone at a town's gate (you get the parcel when you take the quest); clear a camp of foes; hold a town's gate against waves.
+- *In the quest log* world quests have their own zone, *World Quests*, with their time left; they are tracked when taken up, and the waypoint and beacon lead to the spot and then to the target itself.  They cannot be abandoned: they simply run out.
+- *Rewards*: gold, a piece of gear of a tier, reputation with the region's people, materials, now and then a rare mount or an achievement.  Finish =worldquests.emissary-count= (3) in one region on one day for the emissary's bonus: =worldquests.emissary-gold= gold and a rare piece.
 
 * Saving
 

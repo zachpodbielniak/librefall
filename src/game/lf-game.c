@@ -1594,6 +1594,7 @@ lf_game_window_pre_update_body(
 	/* M12 (U12.5): the delve board key */
 	lf_game_input_m12(game, ui_consumed);
 	lf_game_input_m13(game, ui_consumed);
+	lf_game_input_world_quests(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

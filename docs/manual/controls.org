@@ -84,6 +84,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =professions= | G (the professions window, with =professions.enabled=; M13) |
 | =materials-bag= | keypad 1, =KP1= (the materials bag, with =professions.enabled=; M13) |
 | =fish= | F (cast near water, reel at a bite, toggle the repeat; strikes a craft's timing act in the recipes window; with =fishing.enabled=; M13) |
+| =world-quests= | keypad 2, =KP2= (the world quest board, with =worldquests.enabled=; M13) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

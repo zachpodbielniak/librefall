@@ -72,6 +72,9 @@ GEN_ACHIEVEMENTS_H := $(OUTDIR)/gen/lf-achievements-data.h
 # `make regen` from the LF_TR / LF_TRN / LF_N markers in src/) is
 # embedded the same way; only src/l10n/lf-l10n.c includes it.
 GEN_L10N_H := $(OUTDIR)/gen/lf-l10n-en.h
+# The world quest templates (data/world-quests.yaml, U13.2) are embedded
+# the same way; only src/worldquests/lf-world-quest-template.c includes it.
+GEN_WORLD_QUESTS_H := $(OUTDIR)/gen/lf-world-quests-data.h
 
 # =============================================================================
 # Top-level targets

@@ -712,6 +712,13 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =delves/lf-delve-rules.h= | [[file:../delves/delves.org][delves/delves.org]] |
 | =delves/lf-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
 | =ui/windows/delves/lf-ui-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =quest/lf-quest-objective-source.h= | [[file:../quests/guidance.org][quests/guidance.org]] |
+| =worldquests/lf-world-quest-template.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quest-objective.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quest-objectives.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quest.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =worldquests/lf-world-quests.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
+| =ui/windows/worldquests/lf-ui-world-quests.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
 
 * =src/professions/=
 

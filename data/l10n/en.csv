@@ -351,3 +351,12 @@ Notebook,Notebook
 Messages,Messages
 Current Quests,Current Quests
 Ag,Ag
+World Quests: %s  (emissary %u/%u%s),World Quests: %s  (emissary %u/%u%s)
+", paid",", paid"
+World Quests: %s,World Quests: %s
+World Quests: no region here,World Quests: no region here
+"At ","At "
+" (on offer)"," (on offer)"
+Rewards:,Rewards:
+No world quests here.,No world quests here.
+Take,Take

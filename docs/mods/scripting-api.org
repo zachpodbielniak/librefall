@@ -1157,6 +1157,29 @@ The session's fishing, for scripts and macro loops (=while not lf.cancelled() do
 | =catches()=, =last()= | catches landed this session; ="material tier grade"= of the last (=nil= before one) |
 | =status()=, =time_left()=, =act()= | the HUD's line; seconds until the state moves on; ="position,start,width,perfect"= of the bite's act (=nil= without) |
 
+** lf.worldquests (=src/scripting/lf-script-api-worldquests.c=, M13 U13.2; [[file:../quests/world-quests.org][quests/world-quests.org]])
+
+The world quest boards.  Quests are named by uid as a decimal string (uids do not fit script numbers); an unknown uid raises.  Regions are region indices.  Lists come comma separated.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()= | boolean | =worldquests.enabled= |
+| =regions()= | ="0,17"= | the regions with a board |
+| =board(region)= | ="uid,uid"= | the region's quests by slot, its board rolled now when it has none |
+| =active()= | ="uid,uid"= | the quests taken up and not done |
+| =update()= | integer | the quests replaced by running the clocks to now |
+| =info(uid, field)= | the field | =title=, =kind=, =state=, =template=, =region=, =region-name=, =location= (=nil= in the wild), =time-left= (game seconds), =progress=, =total=, =objective= (in words), =rewards= (in words), =map= (="x,y"=); another field raises |
+| =target(uid)= | ="x,y,z"= or =nil= | the objective's target in the active space (engine position) |
+| =start(uid)= | =true= | takes an offer up (raises when it is not on offer or the boards are off) |
+| =complete(uid)= | =true= | finishes a quest under way now, with its rewards |
+| =emissary(region)=, =emissary_paid(region)= | integer, boolean | the emissary's count today, its bonus paid |
+| =completed()= | integer | world quests done since the new game |
+| =mounts()= | ="a,b"= | the rare mounts earned |
+| =add_templates(yaml)= | integer | adds a templates document under the calling mod (raises on a bad one or an id loaded already); removed when the mod unloads |
+| =remove_templates()= | integer | the calling mod's templates removed |
+| =templates()= | ="id,id"= | the loaded templates |
+| =open()=, =window_line(row)=, =window_click(button)= | boolean, text, boolean | the board window (needs the game window): opens it, a row's text, clicks =Take=, =Map=, =Up=, =Down=, =Close= |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

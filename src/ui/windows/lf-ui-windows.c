@@ -838,6 +838,10 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_RECIPES_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_MATERIALS_BAG:
 		return LF_UI_MATERIALS_BAG_WINDOW_NAME;
+		return LF_UI_LOOT_CODEX_WINDOW_NAME;
+	/* M13 (U13.2) */
+	case LF_UI_WINDOW_KIND_WORLD_QUESTS:
+		return LF_UI_WORLD_QUESTS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1671,7 +1675,9 @@ lf_ui_windows_install(
 	    /* M12 (U12.3): the revenants' words and the kill-or-spare choice */
 	    !lf_ui_revenants_install(ui, session, &local) ||
 	    /* M13 (U13.1): the fishing HUD (the windows are built on first open) */
-	    !lf_ui_professions_install(ui, session, &local)) {
+	    !lf_ui_professions_install(ui, session, &local) ||
+	    /* M13 (U13.2): the world quest board (built on first open) */
+	    !lf_ui_world_quests_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1998,6 +2004,10 @@ lf_ui_windows_handle_action(
 	/* M13 (U13.1): professions (G), the materials bag (keypad 1), the
 	 * fish key striking a craft */
 	if (lf_ui_professions_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.2): the world quest board (keypad 2) */
+	if (lf_ui_world_quests_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

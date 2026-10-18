@@ -237,6 +237,12 @@ G_BEGIN_DECLS
  * @LF_HOOK_PROFESSION_CRAFTED: a craft finished (broadcast; M13 U13.1)
  * @LF_HOOK_FISH_CAUGHT: a cast ended with a catch (broadcast; M13 U13.1,
  *   docs/professions/fishing.org)
+ * @LF_HOOK_WORLD_QUEST_STARTED: a world quest of a region's board was
+ *   taken up (broadcast; M13 U13.2, docs/quests/world-quests.org)
+ * @LF_HOOK_WORLD_QUEST_COMPLETED: a world quest's objective was met and
+ *   its rewards handed out (broadcast; M13 U13.2)
+ * @LF_HOOK_WORLD_QUEST_EXPIRED: a world quest's time ran out before it
+ *   was done; the board rolls its replacement (broadcast; M13 U13.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -426,6 +432,11 @@ typedef enum {
 	LF_HOOK_PROFESSION_GATHERED,
 	LF_HOOK_PROFESSION_CRAFTED,
 	LF_HOOK_FISH_CAUGHT,
+
+	/* M13 (U13.2): world quests */
+	LF_HOOK_WORLD_QUEST_STARTED,
+	LF_HOOK_WORLD_QUEST_COMPLETED,
+	LF_HOOK_WORLD_QUEST_EXPIRED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1897,6 +1908,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_RECIPES: a profession's recipes and the crafting
  *   timing act (M13, U13.1)
  * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_WORLD_QUESTS: the world quest board of the
+ *   player's region (M13, U13.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1958,7 +1971,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_DELVES,
 	LF_UI_WINDOW_KIND_PROFESSIONS,
 	LF_UI_WINDOW_KIND_RECIPES,
-	LF_UI_WINDOW_KIND_MATERIALS_BAG
+	LF_UI_WINDOW_KIND_MATERIALS_BAG,
+	LF_UI_WINDOW_KIND_WORLD_QUESTS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

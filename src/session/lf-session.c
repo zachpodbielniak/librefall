@@ -1763,6 +1763,9 @@ create_m7(LfSession *self)
 	 * that takes over the gear's materials) and fishing */
 	lf_professions_attach(self);
 	lf_fishing_attach(self);
+	/* U13.2: the world quest boards (save section "worldquests"), the
+	 * quest log's objective source; idle while worldquests.enabled is off */
+	lf_world_quests_attach(self);
 }
 
 /*
