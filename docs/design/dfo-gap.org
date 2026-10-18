@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 11 (=v0.5.0=, loot and foes) delivered the rows marked =done (U11.n ...)=: gear tiers with affixes, legendaries, sockets, sets, the codex and the item services; elite and champion foes and Meaner Monsters; the rule mods as built-in mods (Roleplay & Realism, Unleveled Loot, physical combat, DFO balance); skills past 100, master perks, the leveling choice, specialisations and signature spells; the combat feel (respawn, arrows, readied and both hands, hit flash and sprays, the wallet, the healing supply and repair kits).  Partial: Roleplay & Realism's items (nine pieces) and the balance arc (BAL3, FULL-GUARD and the Master Skills floor).
 - Milestone 9 (=v0.3.0=, bring your own mods) delivered the rows marked =done (U9.n ...)=: Daggerfall Unity loose files, sound and music packs, UI packs and the Overhauls picker, the =.dfmod= reader, glTF models, world-data replacement, localization and translation packs; the Morrowind readers are in, drawing with them is M14.
 - Milestone 8 (=v0.2.0=, guided play) delivered the rows marked =done (U8.n ...)=: DFO's quest guide arc, the HUD pieces, the hotbar as World of Warcraft action bars, tutorials, screenshots, the features pane, presets, render scale, the exploration aids, the base-game leftovers, formula hooks, per-mod settings and script save sections ([[file:m8-contract.org][m8-contract.org]]).  The bullet below describes the state before it.
 - librefall has almost none of DFO's extensions: its feature layer holds =third-person-body= and =hud= only (=src/features/lf-feature-builtin.c=).  It is ahead of DFO on hermetic, certified play (=tests/certify/=), the gamepad, scripting in five languages and UI addons.
@@ -138,31 +139,31 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Rarity ladder with rolled affixes | =Loot-Rarity=, =loot/lootRarity.js= | missing | MIT | - | L | 11 |
-| Legendary powers, affix kinds, signature drops | =Loot-Arc= 3-8 | missing | MIT | - | L | 11 |
-| Clothing rarity, cursed finds, hone, scrying, junk filter | =Loot-II-Arc= | missing | MIT | - | M | 11 |
-| Item lock / favourite | =item/itemLock.js= | missing | MIT | - | S | 11 |
-| Salvage, reforge, disenchant | =reforge.js= | missing | MIT | - | M | 11 |
-| Loot codex, drought (pity), creature-themed loot | =loot/lootCodex.js= | missing | MIT | - | M | 11 |
-| Loot banner | =Loot-Banner= | missing | MIT | rarity | S | 11 |
-| Gem sockets | =Gem-Sockets= | missing | MIT | - | M | 11 |
-| Elite and champion foes, loot cap, foe titles | =eliteFoes.js=, =champions.js= | missing | MIT | - | M | 11 |
-| Unleveled loot | =Unleveled-Loot= | missing | MIT | - | S | 11 |
-| Meaner Monsters | =Meaner-Monsters= | missing | MIT | - | S | 11 |
-| Roleplay & Realism rules | =Roleplay-Realism= | missing | MIT (code) | formula hooks | L | 11 |
-| Roleplay & Realism items (~60 items, bandages, enemy kit) | =Roleplay-Realism-Items= | missing | MIT (code); sprites user art | art | L | 11 |
-| Physical Combat and Armour Overhaul | =Physical-Combat-Overhaul= | missing | re-derive | formula hooks | L | 11 |
-| Balance rules (threat by location, one striking rule) | =Balance-Arc= | missing | MIT | formula hooks | M | 11 |
-| Skill softcap, master skills past 100 | =skillSoftcap.js=, =masterSkills.js= | missing | MIT | - | M | 11 |
-| Oblivion Remastered style leveling (new-game choice) | =Oblivion-Remaster-Leveling= | missing | re-derive | - | M | 11 |
-| Arcane specialisations, signature spells | =Arcane-Specialisations= | missing | MIT | - | L | 11 |
-| Death penalty respawn option | =deathPenalty.js= | missing: death to the menu | MIT | - | S | 11 |
-| Arrow supply, stuck arrows, fletching | =Arrow-Supply= | missing | MIT | lrg (stuck arrows) | M | 11 |
-| Wallet item | =Wallet= | missing | MIT | - | S | 11 |
-| Healing supply, repair kits, economy tuning | =Economy-Arc= phase 0 | missing | MIT | - | S | 11 |
-| Readied spellcasting hands | =Readied-Spellcasting-Hands= | missing | MIT | - | S | 11 |
-| Two hands (both weapons drawn, mirrored fists) | =Two-Hands= | partial: DFU alternation | MIT | lrg (weapon view) | M | 11 |
-| Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | partial: spell trails | MIT | lrg (tint) | S | 11 |
+| Rarity ladder with rolled affixes | =Loot-Rarity=, =loot/lootRarity.js= | done (U11.1: =loot.tiers=, poor .. legendary and the artifact tier, item levels, affixes as data in =data/tables/gear.yaml=, rolled on piles and bodies; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | L | 11 |
+| Legendary powers, affix kinds, signature drops | =Loot-Arc= 3-8 | done (U11.1: seven affix kinds, legendary records with powers and signature drops by creature theme; no resistance affix; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | L | 11 |
+| Clothing rarity, cursed finds, hone, scrying, junk filter | =Loot-II-Arc= | done (U11.1: clothing tiers, =loot.curses= lifted at temples, hone, scry, the junk filter and the trade window's Junk button; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Item lock / favourite | =item/itemLock.js= | done (U11.1: the info box's Lock, refused by shops, drops and salvage; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | S | 11 |
+| Salvage, reforge, disenchant | =reforge.js= | done (U11.1: materials and magicka essence; materials feed only reforging until M13; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Loot codex, drought (pity), creature-themed loot | =loot/lootCodex.js= | done (U11.1: the loot codex window (Apostrophe), =loot.drought-protection=, =loot.creature-themes=; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Loot banner | =Loot-Banner= | done (U11.1: the pickup banner and loot beams, =loot.banners=, =loot.beams=; [[file:../items/tiers.org][items/tiers.org]]) | MIT | rarity | S | 11 |
+| Gem sockets | =Gem-Sockets= | done (U11.1: sockets on rolled gear, the info box's Gem; gear set bonuses too; [[file:../items/tiers.org][items/tiers.org]]) | MIT | - | M | 11 |
+| Elite and champion foes, loot cap, foe titles | =eliteFoes.js=, =champions.js= | done (U11.2: =foes.elites=, =foes.champions= with five powers, =foes.plain-loot-cap=, one naming rule, the target frame's badge; [[file:../entity/foes.org][entity/foes.org]]) | MIT | - | M | 11 |
+| Unleveled loot | =Unleveled-Loot= | done (U11.3: the built-in mod =unleveled-loot= on =formula-loot-material=; [[file:../mods/unleveled-loot.org][mods/unleveled-loot.org]]) | MIT | - | S | 11 |
+| Meaner Monsters | =Meaner-Monsters= | done (U11.2: =foes.meaner-monsters= and the built-in mod =meaner-monsters=; [[file:../entity/foes.org][entity/foes.org]]) | MIT | - | S | 11 |
+| Roleplay & Realism rules | =Roleplay-Realism= | done (U11.3: the built-in mod =roleplay-realism=: archery, weapon materials, encumbrance, no climbing armed, bandaging, bed sleeping; =equipDamage= waits for combat wear; [[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]) | MIT (code) | formula hooks | L | 11 |
+| Roleplay & Realism items (~60 items, bandages, enemy kit) | =Roleplay-Realism-Items= | partial (U11.3: nine custom pieces in loot drawn with their base's pictures, the bandage; no enemy kit, shops never stock them; [[file:../items/custom-items.org][items/custom-items.org]]) | MIT (code); sprites user art | art | L | 11 |
+| Physical Combat and Armour Overhaul | =Physical-Combat-Overhaul= | done (U11.3: re-derived as the built-in mod =physical-combat=; [[file:../mods/physical-combat.org][mods/physical-combat.org]]) | re-derive | formula hooks | L | 11 |
+| Balance rules (threat by location, one striking rule) | =Balance-Arc= | partial (U11.3: the built-in mod =dfo-balance=: BAL3 place threat, FULL-GUARD, and the Master Skills floor (U11.6); BAL1/2/4..9 not ported; [[file:../mods/dfo-balance.org][mods/dfo-balance.org]]) | MIT | formula hooks | M | 11 |
+| Skill softcap, master skills past 100 | =skillSoftcap.js=, =masterSkills.js= | done (U11.4: =progression.softcap= to 200, =progression.master-perks= for 19 skills; DFO's real-use law past 100 not ported; [[file:../entity/mastery.org][entity/mastery.org]]) | MIT | - | M | 11 |
+| Oblivion Remastered style leveling (new-game choice) | =Oblivion-Remaster-Leveling= | done (U11.4: =progression.leveling= remastered, chosen on the path page with =progression.leveling-choice=; [[file:../entity/mastery.org][entity/mastery.org]]) | re-derive | - | M | 11 |
+| Arcane specialisations, signature spells | =Arcane-Specialisations= | done (U11.4: =progression.specialisations= with a perk tree, =progression.signature-spells=; picked by script, no window yet; [[file:../entity/mastery.org][entity/mastery.org]]) | MIT | - | L | 11 |
+| Death penalty respawn option | =deathPenalty.js= | done (U11.5: =death.mode= respawn at the last temple, town or dungeon entrance with gold, durability and attribute penalties; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Arrow supply, stuck arrows, fletching | =Arrow-Supply= | done (U11.5: =arrows.recovery= (stuck arrows as loot piles), =arrows.fletching= on RightControl; [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (stuck arrows) | M | 11 |
+| Wallet item | =Wallet= | done (U11.5: =wallet.*=, the overflow to the bank or the ground, the weight of gold; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Healing supply, repair kits, economy tuning | =Economy-Arc= phase 0 | done (U11.5: =supply.quick-heal= on CapsLock with a shared cooldown, =supply.repair-kits=; one item path with Roleplay & Realism's bandage (U11.6); no economy tuning; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Readied spellcasting hands | =Readied-Spellcasting-Hands= | done (U11.5: =combat.readied-hands=; [[file:../combat/feel.org][combat/feel.org]]) | MIT | - | S | 11 |
+| Two hands (both weapons drawn, mirrored fists) | =Two-Hands= | done (U11.5: =combat.both-hands= draws the off-hand weapon; [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (weapon view) | M | 11 |
+| Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | done (U11.5: =combat.hit-flash=, =combat.impact-sprays= (blood, dust, sparks); [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (tint) | S | 11 |
 | Weapon glow | =Weapon-Glow= | missing | MIT | lrg (shader) | M | 14 |
 | Blood decals, bleeding | =Blood-Arc= | missing | MIT | lrg (decals) | M | 14 |
 | Weapon techniques (per-type active skills) | =Weapon-Techniques= | missing | MIT | lrg (FX) | L | 12 |
@@ -326,7 +327,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10: done (=v0.4.0=, [[file:m10-contract.org][m10-contract.org]]) |
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
-| Gear tiers in WoW's colours | loot | 11 |
+| Gear tiers in WoW's colours | loot | 11: done (=v0.5.0=, [[file:m11-contract.org][m11-contract.org]]) |
 | Delves with tiers, like WoW's | dungeons, companion | 12 (solo), 19 (groups) |
 | World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
 | Hunts like retail WoW's prey system | quest, AI | 13 |

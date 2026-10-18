@@ -334,6 +334,17 @@ Done (=v0.4.0=, fixes to =v0.4.2=).  Every item below is reachable, documented a
 
 ** Milestone 11: loot and foes (v0.5.0)
 
+Done (=v0.5.0=, fixes to =v0.5.1=).  Every item below is reachable, documented and tested, each behind its switch and off in a plain run (=loot.*=, =foes.*=, =progression.*=, =death.*=, =arrows.*=, =combat.*=, =wallet.*=, =supply.*=, the built-in mods =gear-tiers=, =meaner-monsters=, =roleplay-realism=, =unleveled-loot=, =physical-combat=, =dfo-balance=); the exit check passes: every item extension saves into =LfItem= with its layout version (=LF_ITEM_STATE_VERSION= 2 and its =gear= dictionary), and the v0.1.0 fixtures (=tests/fixtures/saves/v1/hoard.yaml=, =wren.yaml=) load through every step since (=/save-migration/v1/item-states=, =/save-migration/v1/five-step-jump=, =/save-migration/fixtures/every-version=; [[file:design/m11-contract.org][m11-contract.org]], "U11.6 integration").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U11.1 | Gear tiers, item levels, affixes, legendaries, sockets, sets, curses, the item services, the loot codex, beams and banner, the item layout version ([[file:items/tiers.org][items/tiers.org]]) | done |
+| U11.2 | Elite and champion foes, the plain-foe loot cap, the naming rule, Meaner Monsters ([[file:entity/foes.org][entity/foes.org]]) | done |
+| U11.3 | Rule mods as built-in mods: Roleplay & Realism and its items, Unleveled Loot, physical combat, DFO balance ([[file:mods/builtin-mods.org][mods/builtin-mods.org]]) | done |
+| U11.4 | Skills past 100, master perks, the leveling choice, specialisations, signature spells ([[file:entity/mastery.org][entity/mastery.org]]) | done |
+| U11.5 | Combat feel: respawn, arrows and fletching, readied and both hands, hit flash and sprays, the wallet, the healing supply, repair kits ([[file:combat/feel.org][combat/feel.org]]) | done |
+| U11.6 | Integration: the merges, consecutive save versions (and the steeds' cargo), the keys, the seams (one item path for bandages, the Master Skills floor), every target, =v0.5.0= | done |
+
 - Gear tiers in World of Warcraft's colours: poor (grey), common (white), uncommon (green), rare (blue), epic (purple), legendary (orange), and an artifact tier (gold) for Daggerfall's artifacts; the tier colours the item's name, its border in every list, its loot beam and banner; item level on every piece; tiers roll affixes (DFO's rarity ladder), legendaries carry powers and signature drops; clothing tiers, cursed finds lifted at temples, hone, scrying, a junk filter, item lock, salvage / reforge / disenchant, the loot codex, drought protection, creature-themed loot, gem sockets, equipment sets for the action bars.
 - Foes: elite and champion foes, the plain-foe loot cap, one naming rule for special foes, Meaner Monsters (MIT).
 - Rule mods on the M8 formula hooks, shipped as built-in mods: Roleplay & Realism and its items (MIT code; sprites user-supplied or redrawn), Unleveled Loot, the Physical Combat and Armour Overhaul (re-derived), DFO's balance rules.
