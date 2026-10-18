@@ -523,6 +523,15 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M16 (U16.1): online: the wire, the server, the client */
+#include "online/lf-online-protocol.h"
+#include "online/lf-online-tls.h"
+#include "online/lf-server-config.h"
+#include "online/lf-server-store.h"
+#include "online/lf-server-accounts.h"
+#include "online/lf-server.h"
+#include "online/lf-online-client.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

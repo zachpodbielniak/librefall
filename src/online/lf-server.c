@@ -1,0 +1,1559 @@
+/*
+ * lf-server.c - the librefall realm server
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M16 unit U16.1.  The flow of one connection:
+ *
+ *   connected  -> must send HELLO within hello-timeout; anything else
+ *                 is a protocol refusal
+ *   HELLO      -> version check (protocol and major.minor), the address's
+ *                 log-in token bucket, then the account worker; while it
+ *                 works the connection may send nothing
+ *   welcome    -> realm login (one seat per account, capacity), the
+ *                 profile from the store, an entity id
+ *   playing    -> every message passes the realm's sequence and token
+ *                 bucket check; ENTER moves the player into a room,
+ *                 INPUT moves the body (clamped to max-speed), ACK
+ *                 advances replication, PING keeps the seat
+ *   leaving    -> REFUSE (or BYE) and a short grace for the bytes to
+ *                 flush, then the connection is closed and the profile
+ *                 saved
+ *
+ * Nothing a client sends is trusted beyond its own input: positions are
+ * integrated on the server, rooms are checked against the room key
+ * grammar, and replicated state is built by the server alone.
+ */
+
+#include "librefall.h"
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+/* the realm's fixed tick is 50 ms (LrgMmoRealm) */
+#define TICK_HZ (20)
+
+/* how long a refused connection keeps its socket to flush the refusal */
+#define CLOSE_GRACE_US (250 * G_TIME_SPAN_MILLISECOND)
+
+/* a replication page not acknowledged within this is sent again */
+#define PAGE_RESEND_US (G_TIME_SPAN_SECOND)
+
+/* a state message goes out at least this often, even when nothing moved */
+#define STATE_KEEPALIVE_US (G_TIME_SPAN_SECOND)
+
+/* profiles and the realm are written this often while players play */
+#define AUTOSAVE_US (60 * G_TIME_SPAN_SECOND)
+
+/* replicator: entities and cell size relative to the interest radius */
+#define MAX_ENTITIES (65536)
+
+/* origins the log-in gate tracks */
+#define GATE_ORIGINS (4096)
+
+typedef struct _Peer Peer;
+
+struct _LfServerRoom {
+	GObject            parent_instance;
+	LfServer          *server;     /* borrowed: the server owns its rooms */
+	gchar             *key;
+	LfOnlineSpaceKind  kind;
+	guint              players;
+	GHashTable        *objects;    /* object id -> guint64* entity id */
+};
+
+G_DEFINE_FINAL_TYPE(LfServerRoom, lf_server_room, G_TYPE_OBJECT)
+
+struct _Peer {
+	guint32           peer_id;
+	gchar            *origin;
+	gint64            connected_us;
+	guint             generation;    /* matches the async login to this peer */
+	gboolean          authenticating;
+	LfServerIdentity *identity;
+	guint64           entity_id;
+	gchar            *room;
+	gdouble           pos[3];
+	gdouble           yaw;
+	guint64           last_input;
+	gint64            last_input_us;
+	guint64           sent_ack;
+	gint64            last_state_us;
+	guint64           out_sequence;
+	guint64           pre_auth_sequence;
+	guint             strikes;
+	guint64           pending_page;
+	gint64            pending_sent_us;
+	gint64            close_at_us;   /* nonzero: closing */
+	gint64            created;       /* the profile's created time */
+	gchar            *role;
+};
+
+struct _LfServer {
+	GObject           parent_instance;
+	LfServerConfig   *config;
+	LfServerStore    *store;
+	LfServerAccounts *accounts;
+	GTlsCertificate  *certificate;
+	LrgNetServer     *net;
+	LrgMmoRealm      *realm;
+	LrgMmoReplicator *replicator;
+	LrgMmoGate       *auth_gate;
+	GHashTable       *peers;       /* peer id -> Peer* */
+	GHashTable       *rooms;       /* key -> LfServerRoom* (owned) */
+	GHashTable       *zones;       /* room keys registered with the realm */
+	gchar            *realm_name;
+	gchar            *motd;
+	gint64            realm_created;
+	guint64           next_entity;
+	guint64           logins;
+	guint             peak_players;
+	guint             source_id;
+	gint64            last_iterate_us;
+	gint64            last_autosave_us;
+	guint             generation;
+	gboolean          running;
+	gboolean          iterating;
+	guint64           dropped;
+	guint64           clamped;
+};
+
+G_DEFINE_FINAL_TYPE(LfServer, lf_server, G_TYPE_OBJECT)
+
+enum {
+	SIGNAL_PLAYER_JOINED,
+	SIGNAL_PLAYER_LEFT,
+	SIGNAL_ROOM_OPENED,
+	SIGNAL_ROOM_CLOSED,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
+
+static void server_refuse(LfServer *self, Peer *peer, LfOnlineRefusal reason, const gchar *message);
+static void leave_room(LfServer *self, Peer *peer);
+
+/* ------------------------------------------------------------------ */
+/* Rooms                                                              */
+
+static void
+lf_server_room_finalize(GObject *object)
+{
+	LfServerRoom *self;
+
+	self = LF_SERVER_ROOM(object);
+	g_clear_pointer(&self->key, g_free);
+	g_clear_pointer(&self->objects, g_hash_table_unref);
+
+	G_OBJECT_CLASS(lf_server_room_parent_class)->finalize(object);
+}
+
+static void
+lf_server_room_class_init(LfServerRoomClass *klass)
+{
+	G_OBJECT_CLASS(klass)->finalize = lf_server_room_finalize;
+}
+
+static void
+lf_server_room_init(LfServerRoom *self)
+{
+	self->objects = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+}
+
+const gchar *
+lf_server_room_get_key(LfServerRoom *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), NULL);
+	return self->key;
+}
+
+LfOnlineSpaceKind
+lf_server_room_get_kind(LfServerRoom *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), LF_ONLINE_SPACE_EXTERIOR);
+	return self->kind;
+}
+
+guint
+lf_server_room_get_player_count(LfServerRoom *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), 0);
+	return self->players;
+}
+
+guint
+lf_server_room_get_object_count(LfServerRoom *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), 0);
+	return g_hash_table_size(self->objects);
+}
+
+guint64
+lf_server_room_publish(
+	LfServerRoom        *self,
+	guint32              object_id,
+	LfOnlineEntityKind   kind,
+	const gchar         *name,
+	gdouble              x,
+	gdouble              y,
+	gdouble              z,
+	gdouble              yaw,
+	guint32              flags,
+	GError             **error
+){
+	g_autoptr(GBytes) state = NULL;
+	g_autoptr(GError) local = NULL;
+	guint64 *entity;
+	guint64 id;
+	gboolean created;
+
+	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), 0);
+
+	if (self->server == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "room %s is closed", self->key);
+		return 0;
+	}
+	if (kind == LF_ONLINE_ENTITY_PLAYER || kind > LF_ONLINE_ENTITY_OBJECT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "room objects are foes, doors, loot or objects");
+		return 0;
+	}
+	if (name != NULL && (strlen(name) > 64 || !g_utf8_validate(name, -1, NULL))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "object names are up to 64 bytes");
+		return 0;
+	}
+
+	entity = (guint64 *)g_hash_table_lookup(self->objects, GUINT_TO_POINTER(object_id));
+	created = entity == NULL;
+	id = created ? self->server->next_entity : *entity;
+	state = lf_online_entity_state_new(kind, name, yaw, flags);
+	if (!lrg_mmo_replicator_upsert(self->server->replicator, id, self->key, x, y, z, state, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "room %s: %s", self->key,
+		            local->message);
+		return 0;
+	}
+	if (created) {
+		self->server->next_entity++;
+		g_hash_table_insert(self->objects, GUINT_TO_POINTER(object_id),
+		                    g_memdup2(&id, sizeof(id)));
+	}
+	return id;
+}
+
+gboolean
+lf_server_room_remove(
+	LfServerRoom *self,
+	guint32       object_id
+){
+	guint64 *entity;
+
+	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), FALSE);
+
+	entity = (guint64 *)g_hash_table_lookup(self->objects, GUINT_TO_POINTER(object_id));
+	if (entity == NULL)
+		return FALSE;
+	if (self->server != NULL)
+		lrg_mmo_replicator_remove(self->server->replicator, *entity);
+	g_hash_table_remove(self->objects, GUINT_TO_POINTER(object_id));
+	return TRUE;
+}
+
+/* removes every object of @room from the replicator and detaches it */
+static void
+room_close(
+	LfServer     *self,
+	LfServerRoom *room
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, room->objects);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		lrg_mmo_replicator_remove(self->replicator, *(guint64 *)value);
+	g_hash_table_remove_all(room->objects);
+	room->server = NULL;
+}
+
+static LfServerRoom *
+open_room(
+	LfServer     *self,
+	const gchar  *key,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	LfServerRoom *room;
+	LfOnlineSpaceKind kind;
+
+	room = (LfServerRoom *)g_hash_table_lookup(self->rooms, key);
+	if (room != NULL)
+		return room;
+	if (!lf_online_room_key_parse(key, &kind, NULL, NULL)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a room: %s", key);
+		return NULL;
+	}
+	if (g_hash_table_size(self->rooms) >= lf_server_config_get_max_rooms(self->config)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "the realm has too many open places; try again later");
+		return NULL;
+	}
+	/* the realm keeps each zone registered; rooms come and go over it */
+	if (!g_hash_table_contains(self->zones, key)) {
+		if (!lrg_mmo_realm_add_zone(self->realm, key,
+		                            lf_server_config_get_room_capacity(self->config), &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "room %s: %s", key, local->message);
+			return NULL;
+		}
+		g_hash_table_add(self->zones, g_strdup(key));
+	}
+
+	room = (LfServerRoom *)g_object_new(LF_TYPE_SERVER_ROOM, NULL);
+	room->server = self;
+	room->key = g_strdup(key);
+	room->kind = kind;
+	g_hash_table_insert(self->rooms, g_strdup(key), room);
+	g_signal_emit(self, signals[SIGNAL_ROOM_OPENED], 0, room);
+	return room;
+}
+
+/* closes rooms nobody is in and that publish nothing */
+static void
+sweep_rooms(LfServer *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	g_autoptr(GPtrArray) closed = NULL;
+	guint i;
+
+	closed = g_ptr_array_new_with_free_func(g_free);
+	g_hash_table_iter_init(&iter, self->rooms);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfServerRoom *room;
+
+		room = (LfServerRoom *)value;
+		if (room->players == 0 && g_hash_table_size(room->objects) == 0)
+			g_ptr_array_add(closed, g_strdup(room->key));
+	}
+	for (i = 0; i < closed->len; i++) {
+		const gchar *key;
+
+		key = (const gchar *)g_ptr_array_index(closed, i);
+		room_close(self, (LfServerRoom *)g_hash_table_lookup(self->rooms, key));
+		g_hash_table_remove(self->rooms, key);
+		g_signal_emit(self, signals[SIGNAL_ROOM_CLOSED], 0, key);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Peers                                                              */
+
+static void
+peer_free(gpointer data)
+{
+	Peer *peer;
+
+	peer = (Peer *)data;
+	g_clear_pointer(&peer->identity, lf_server_identity_unref);
+	g_free(peer->origin);
+	g_free(peer->room);
+	g_free(peer->role);
+	g_free(peer);
+}
+
+static Peer *
+find_account(
+	LfServer    *self,
+	const gchar *account
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0 &&
+		    g_strcmp0(lf_server_identity_get_account(peer->identity), account) == 0)
+			return peer;
+	}
+	return NULL;
+}
+
+/* encodes and queues one message; a full queue closes the connection */
+static gboolean
+send_message(
+	LfServer       *self,
+	Peer           *peer,
+	LfOnlineOpcode  opcode,
+	GVariant       *payload
+){
+	g_autoptr(GBytes) frame = NULL;
+	g_autoptr(LrgNetMessage) message = NULL;
+	g_autoptr(GError) error = NULL;
+
+	frame = lf_online_encode(opcode, ++peer->out_sequence, payload, &error);
+	if (frame == NULL) {
+		g_warning("online server: cannot encode %s: %s",
+		          lf_enum_to_nick(LF_TYPE_ONLINE_OPCODE, (gint)opcode), error->message);
+		return FALSE;
+	}
+	message = lrg_net_message_new(LRG_NET_MESSAGE_TYPE_DATA, 0, peer->peer_id, frame);
+	if (!lrg_net_server_send(self->net, peer->peer_id, message, &error)) {
+		/* a reader too slow for its own state: drop it, never buffer forever */
+		g_debug("online server: peer %u: %s", peer->peer_id, error->message);
+		if (peer->close_at_us == 0)
+			peer->close_at_us = g_get_monotonic_time();
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static void
+send_notice(
+	LfServer           *self,
+	Peer               *peer,
+	LfOnlineNoticeKind  kind,
+	const gchar        *text
+){
+	send_message(self, peer, LF_ONLINE_OPCODE_NOTICE, g_variant_new("(us)", (guint32)kind, text));
+}
+
+/* refuses and closes after a grace period for the bytes to leave */
+static void
+server_refuse(
+	LfServer        *self,
+	Peer            *peer,
+	LfOnlineRefusal  reason,
+	const gchar     *message
+){
+	if (peer->close_at_us != 0)
+		return;
+	g_message("online server: refusing peer %u (%s): %s: %s", peer->peer_id, peer->origin,
+	          lf_enum_to_nick(LF_TYPE_ONLINE_REFUSAL, (gint)reason), message);
+	send_message(self, peer, LF_ONLINE_OPCODE_REFUSE,
+	             g_variant_new("(ussu)", (guint32)reason, message, LF_VERSION_STRING,
+	                           (guint32)LF_ONLINE_PROTOCOL_VERSION));
+	peer->close_at_us = g_get_monotonic_time() + CLOSE_GRACE_US;
+}
+
+/* the profile of a player as stored */
+static GVariant *
+build_profile(Peer *peer)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "display-name", "s",
+	                      lf_server_identity_get_display_name(peer->identity));
+	g_variant_dict_insert(&dict, "space", "s", peer->room != NULL ? peer->room : "");
+	g_variant_dict_insert_value(&dict, "position",
+	                            g_variant_new("(ddd)", peer->pos[0], peer->pos[1], peer->pos[2]));
+	g_variant_dict_insert(&dict, "role", "s", peer->role != NULL ? peer->role : "player");
+	g_variant_dict_insert(&dict, "created", "x", peer->created);
+	g_variant_dict_insert(&dict, "last-seen", "x", g_get_real_time() / G_USEC_PER_SEC);
+	return g_variant_dict_end(&dict);
+}
+
+static void
+save_profile(
+	LfServer *self,
+	Peer     *peer
+){
+	g_autoptr(GError) error = NULL;
+
+	/* guests are not kept */
+	if (peer->identity == NULL || lf_server_identity_is_guest(peer->identity))
+		return;
+	if (!lf_server_store_save_account(self->store, lf_server_identity_get_account(peer->identity),
+	                                  build_profile(peer), &error))
+		g_warning("online server: %s", error->message);
+}
+
+static GVariant *
+build_realm(LfServer *self)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "name", "s", self->realm_name);
+	g_variant_dict_insert(&dict, "created", "x", self->realm_created);
+	g_variant_dict_insert(&dict, "motd", "s", self->motd);
+	g_variant_dict_insert(&dict, "next-entity", "t", self->next_entity);
+	g_variant_dict_insert(&dict, "protocol", "u", (guint32)LF_ONLINE_PROTOCOL_VERSION);
+	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+build_stats(LfServer *self)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "logins", "t", self->logins);
+	g_variant_dict_insert(&dict, "peak-players", "u", (guint32)self->peak_players);
+	return g_variant_dict_end(&dict);
+}
+
+static void
+save_realm(LfServer *self)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (!lf_server_store_save_realm(self->store, build_realm(self), build_stats(self), &error))
+		g_warning("online server: %s", error->message);
+}
+
+/* the player leaves its room: the realm zone and the replicated body */
+static void
+leave_room(
+	LfServer *self,
+	Peer     *peer
+){
+	LfServerRoom *room;
+
+	if (peer->room == NULL)
+		return;
+	room = (LfServerRoom *)g_hash_table_lookup(self->rooms, peer->room);
+	if (room != NULL && room->players > 0)
+		room->players--;
+	lrg_mmo_replicator_remove(self->replicator, peer->entity_id);
+}
+
+/* the connection is gone: log out and forget it */
+static void
+drop_peer(
+	LfServer *self,
+	guint32   peer_id
+){
+	Peer *peer;
+	g_autofree gchar *account = NULL;
+
+	/* out of the table first: the realm's session-ended must not find it */
+	peer = (Peer *)g_hash_table_lookup(self->peers, GUINT_TO_POINTER(peer_id));
+	if (peer == NULL)
+		return;
+	g_hash_table_steal(self->peers, GUINT_TO_POINTER(peer_id));
+	if (peer->identity != NULL) {
+		account = g_strdup(lf_server_identity_get_account(peer->identity));
+		save_profile(self, peer);
+		leave_room(self, peer);
+		lrg_mmo_replicator_forget(self->replicator, peer_id);
+		lrg_mmo_realm_logout(self->realm, peer_id);
+	}
+	peer_free(peer);
+	if (account != NULL)
+		g_signal_emit(self, signals[SIGNAL_PLAYER_LEFT], 0, account);
+}
+
+/* ------------------------------------------------------------------ */
+/* Login                                                              */
+
+typedef struct {
+	LfServer *server;     /* a strong reference while the worker works */
+	guint32   peer_id;
+	guint     generation;
+} LoginData;
+
+static void
+login_finished(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	LoginData *data;
+	LfServer *self;
+	g_autoptr(LfServerIdentity) identity = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GError) local = NULL;
+	g_autoptr(GVariant) profile = NULL;
+	g_autofree gchar *display = NULL;
+	Peer *peer;
+	guint count;
+
+	data = (LoginData *)user_data;
+	self = data->server;
+	identity = lf_server_accounts_authenticate_finish(LF_SERVER_ACCOUNTS(source), result, &error);
+
+	/* the connection may be gone, or another one may have its id */
+	peer = (Peer *)g_hash_table_lookup(self->peers, GUINT_TO_POINTER(data->peer_id));
+	if (peer == NULL || peer->generation != data->generation || peer->close_at_us != 0 ||
+	    !self->running)
+		goto out;
+	peer->authenticating = FALSE;
+
+	if (identity == NULL) {
+		LfOnlineRefusal reason;
+
+		reason = error->domain == LF_ONLINE_ERROR ? (LfOnlineRefusal)error->code
+		                                          : LF_ONLINE_REFUSAL_SERVER_ERROR;
+		server_refuse(self, peer, reason, error->message);
+		goto out;
+	}
+
+	/* one seat per account, and the realm's capacity */
+	if (!lrg_mmo_realm_login(self->realm, peer->peer_id, lf_server_identity_get_account(identity),
+	                         g_get_monotonic_time(), &local)) {
+		if (g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NO_SPACE))
+			server_refuse(self, peer, LF_ONLINE_REFUSAL_FULL, "the realm is full");
+		else
+			server_refuse(self, peer, LF_ONLINE_REFUSAL_ALREADY_ONLINE,
+			              "this account is playing already");
+		goto out;
+	}
+
+	/* the stored profile: name, role, where the player was */
+	peer->created = g_get_real_time() / G_USEC_PER_SEC;
+	if (!lf_server_identity_is_guest(identity)) {
+		profile = lf_server_store_load_account(self->store, lf_server_identity_get_account(identity),
+		                                       &local);
+		if (profile == NULL && !g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+			lrg_mmo_realm_logout(self->realm, peer->peer_id);
+			g_warning("online server: %s", local->message);
+			server_refuse(self, peer, LF_ONLINE_REFUSAL_SERVER_ERROR,
+			              "the player's record cannot be read");
+			goto out;
+		}
+	}
+	if (profile != NULL) {
+		const gchar *stored_name;
+		const gchar *role;
+		gint64 created;
+
+		if (g_variant_lookup(profile, "display-name", "&s", &stored_name) &&
+		    lf_online_display_name_is_valid(stored_name))
+			display = g_strdup(stored_name);
+		if (g_variant_lookup(profile, "role", "&s", &role))
+			peer->role = g_strdup(role);
+		if (g_variant_lookup(profile, "created", "x", &created) && created > 0)
+			peer->created = created;
+	}
+	if (display == NULL)
+		display = g_strdup(lf_server_identity_get_display_name(identity));
+	peer->identity = lf_server_identity_new(lf_server_identity_get_account(identity), display,
+	                                        lf_server_identity_get_token(identity),
+	                                        lf_server_identity_get_expires(identity),
+	                                        lf_server_identity_is_guest(identity));
+	peer->entity_id = self->next_entity++;
+
+	self->logins++;
+	count = lrg_mmo_realm_get_session_count(self->realm);
+	if (count > self->peak_players)
+		self->peak_players = count;
+
+	send_message(self, peer, LF_ONLINE_OPCODE_WELCOME,
+	             g_variant_new("(ussssssxbtu)", (guint32)LF_ONLINE_PROTOCOL_VERSION,
+	                           LF_VERSION_STRING, self->realm_name, self->motd,
+	                           lf_server_identity_get_account(peer->identity),
+	                           lf_server_identity_get_display_name(peer->identity),
+	                           lf_server_identity_get_token(peer->identity),
+	                           lf_server_identity_get_expires(peer->identity),
+	                           lf_server_identity_is_guest(peer->identity),
+	                           peer->entity_id, (guint32)TICK_HZ));
+	if (self->motd[0] != '\0')
+		send_notice(self, peer, LF_ONLINE_NOTICE_MOTD, self->motd);
+	g_message("online server: %s joined as %s",
+	          lf_server_identity_get_account(peer->identity),
+	          lf_server_identity_get_display_name(peer->identity));
+	g_signal_emit(self, signals[SIGNAL_PLAYER_JOINED], 0,
+	              lf_server_identity_get_account(peer->identity),
+	              lf_server_identity_get_display_name(peer->identity));
+
+out:
+	g_object_unref(data->server);
+	g_free(data);
+}
+
+static void
+handle_hello(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	g_autoptr(GError) local = NULL;
+	guint32 protocol;
+	const gchar *version;
+	guint8 mode;
+	const gchar *account;
+	const gchar *secret;
+	const gchar *display;
+	const gchar *profile;
+	LoginData *data;
+
+	g_variant_get(payload, "(u&sy&s&s&s&s)", &protocol, &version, &mode, &account, &secret,
+	              &display, &profile);
+	(void)profile;
+
+	/* the version notice: refused before any credential is looked at */
+	if (protocol != LF_ONLINE_PROTOCOL_VERSION ||
+	    !lf_online_versions_compatible(version, LF_VERSION_STRING)) {
+		g_autofree gchar *notice = NULL;
+
+		notice = lf_online_version_notice(version, protocol, LF_VERSION_STRING,
+		                                  LF_ONLINE_PROTOCOL_VERSION);
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_VERSION, notice);
+		return;
+	}
+
+	/* log-in attempts per address: password guessing is slow by design */
+	if (!lrg_mmo_gate_admit(self->auth_gate, peer->origin, g_get_monotonic_time(), &local)) {
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_RATE_LIMITED,
+		              "too many log-in attempts from this address: wait a minute");
+		return;
+	}
+
+	peer->authenticating = TRUE;
+	data = g_new0(LoginData, 1);
+	data->server = (LfServer *)g_object_ref(self);
+	data->peer_id = peer->peer_id;
+	data->generation = peer->generation;
+	lf_server_accounts_authenticate_async(self->accounts, (LfOnlineMode)mode, account, secret,
+	                                      display, NULL, login_finished, data);
+}
+
+/* ------------------------------------------------------------------ */
+/* Playing                                                            */
+
+static void
+publish_body(
+	LfServer *self,
+	Peer     *peer
+){
+	g_autoptr(GBytes) state = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (peer->room == NULL)
+		return;
+	state = lf_online_entity_state_new(LF_ONLINE_ENTITY_PLAYER,
+	                                   lf_server_identity_get_display_name(peer->identity),
+	                                   peer->yaw, 0);
+	if (!lrg_mmo_replicator_upsert(self->replicator, peer->entity_id, peer->room,
+	                               peer->pos[0], peer->pos[1], peer->pos[2], state, &error))
+		g_warning("online server: body of %s: %s",
+		          lf_server_identity_get_account(peer->identity), error->message);
+}
+
+static void
+handle_enter(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	g_autoptr(GError) error = NULL;
+	guint64 sequence;
+	const gchar *key;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+	gdouble yaw;
+	LfServerRoom *room;
+
+	g_variant_get(payload, "(t&sdddd)", &sequence, &key, &x, &y, &z, &yaw);
+	/* inputs and arrivals share one sequence: an old arrival is stale */
+	if (sequence <= peer->last_input)
+		return;
+	peer->last_input = sequence;
+
+	room = open_room(self, key, &error);
+	if (room == NULL) {
+		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, error->message);
+		return;
+	}
+	if (!lrg_mmo_realm_enter_zone(self->realm, peer->peer_id, key, &error)) {
+		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING,
+		            g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+		            ? "that place is full; you are alone there" : "you cannot enter that place");
+		/* stays in its old room, or roomless */
+		return;
+	}
+	if (g_strcmp0(peer->room, key) != 0) {
+		leave_room(self, peer);
+		g_free(peer->room);
+		peer->room = g_strdup(key);
+		room->players++;
+	}
+	/* a new space starts where the client arrived: its spawn is its input */
+	peer->pos[0] = x;
+	peer->pos[1] = y;
+	peer->pos[2] = z;
+	peer->yaw = yaw;
+	peer->last_input_us = g_get_monotonic_time();
+	publish_body(self, peer);
+	lrg_mmo_replicator_set_focus(self->replicator, peer->peer_id, peer->entity_id);
+}
+
+static void
+handle_input(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	guint64 sequence;
+	gdouble d[3];
+	gdouble yaw;
+	gdouble length;
+	gdouble allowed;
+	gdouble dt;
+	gint64 now;
+
+	g_variant_get(payload, "(tdddd)", &sequence, &d[0], &d[1], &d[2], &yaw);
+	if (peer->room == NULL || sequence <= peer->last_input)
+		return;
+
+	/* the body moves at most max-speed since the last input (plus slack
+	 * for jitter); faster input is shortened and the client corrected */
+	now = g_get_monotonic_time();
+	dt = (gdouble)(now - peer->last_input_us) / (gdouble)G_USEC_PER_SEC;
+	dt = CLAMP(dt, 0.05, 0.5);
+	allowed = lf_server_config_get_max_speed(self->config) * dt * 1.25 + 0.25;
+	length = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+	if (length > allowed) {
+		gdouble scale;
+
+		scale = allowed / length;
+		d[0] *= scale;
+		d[1] *= scale;
+		d[2] *= scale;
+		self->clamped++;
+	}
+	peer->pos[0] += d[0];
+	peer->pos[1] += d[1];
+	peer->pos[2] += d[2];
+	peer->yaw = fmod(yaw, 360.0);
+	peer->last_input = sequence;
+	peer->last_input_us = now;
+	publish_body(self, peer);
+}
+
+static void
+handle_ack(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	g_autoptr(GError) error = NULL;
+	guint64 sequence;
+
+	g_variant_get(payload, "(t)", &sequence);
+	if (peer->pending_page == 0 || sequence != peer->pending_page)
+		return;
+	if (lrg_mmo_replicator_acknowledge(self->replicator, peer->peer_id, sequence, &error))
+		peer->pending_page = 0;
+}
+
+static void
+on_message(
+	LrgNetServer  *net,
+	guint32        peer_id,
+	LrgNetMessage *message,
+	gpointer       user_data
+){
+	LfServer *self;
+	g_autoptr(GVariant) payload = NULL;
+	g_autoptr(GError) error = NULL;
+	GBytes *frame;
+	Peer *peer;
+	guint opcode;
+	guint64 sequence;
+
+	(void)net;
+	self = LF_SERVER(user_data);
+	peer = (Peer *)g_hash_table_lookup(self->peers, GUINT_TO_POINTER(peer_id));
+	if (peer == NULL || peer->close_at_us != 0)
+		return;
+	if (lrg_net_message_get_message_type(message) != LRG_NET_MESSAGE_TYPE_DATA)
+		return;
+	frame = lrg_net_message_get_payload(message);
+	if (frame == NULL) {
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, "empty message");
+		return;
+	}
+
+	payload = lf_online_decode(frame, TRUE, &opcode, &sequence, &error);
+	if (payload == NULL) {
+		/* never act on, or keep talking to, a malformed sender */
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, error->message);
+		return;
+	}
+
+	/* --- before the welcome: one hello, nothing else --- */
+	if (peer->identity == NULL) {
+		if (opcode != LF_ONLINE_OPCODE_HELLO || peer->authenticating ||
+		    sequence <= peer->pre_auth_sequence) {
+			server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL,
+			              "log in first, with one hello");
+			return;
+		}
+		peer->pre_auth_sequence = sequence;
+		handle_hello(self, peer, payload);
+		return;
+	}
+
+	/* --- playing: sequence, idle deadline and token bucket --- */
+	if (opcode == LF_ONLINE_OPCODE_HELLO) {
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, "already logged in");
+		return;
+	}
+	if (!lrg_mmo_realm_accept_command(self->realm, peer_id, sequence, g_get_monotonic_time(),
+	                                  &error)) {
+		self->dropped++;
+		peer->strikes++;
+		if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT) ||
+		    peer->strikes > lf_server_config_get_flood_strikes(self->config))
+			server_refuse(self, peer, LF_ONLINE_REFUSAL_RATE_LIMITED,
+			              "too many messages: slow down");
+		return;
+	}
+
+	switch ((LfOnlineOpcode)opcode) {
+	case LF_ONLINE_OPCODE_ENTER:
+		handle_enter(self, peer, payload);
+		break;
+	case LF_ONLINE_OPCODE_INPUT:
+		handle_input(self, peer, payload);
+		break;
+	case LF_ONLINE_OPCODE_ACK:
+		handle_ack(self, peer, payload);
+		break;
+	case LF_ONLINE_OPCODE_PING: {
+		gint64 client_time;
+
+		g_variant_get(payload, "(x)", &client_time);
+		send_message(self, peer, LF_ONLINE_OPCODE_PONG,
+		             g_variant_new("(xx)", client_time, g_get_real_time()));
+		break;
+	}
+	case LF_ONLINE_OPCODE_BYE:
+		/* an orderly logout ends the session token too */
+		lf_server_accounts_revoke(self->accounts, lf_server_identity_get_token(peer->identity));
+		peer->close_at_us = g_get_monotonic_time() + CLOSE_GRACE_US;
+		break;
+	case LF_ONLINE_OPCODE_HELLO:
+	case LF_ONLINE_OPCODE_WELCOME:
+	case LF_ONLINE_OPCODE_REFUSE:
+	case LF_ONLINE_OPCODE_STATE:
+	case LF_ONLINE_OPCODE_PONG:
+	case LF_ONLINE_OPCODE_NOTICE:
+	default:
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, "unexpected message");
+		break;
+	}
+}
+
+static void
+on_peer_connected(
+	LrgNetServer *net,
+	LrgNetPeer   *net_peer,
+	gpointer      user_data
+){
+	LfServer *self;
+	Peer *peer;
+
+	(void)net;
+	self = LF_SERVER(user_data);
+	peer = g_new0(Peer, 1);
+	peer->peer_id = lrg_net_peer_get_peer_id(net_peer);
+	peer->origin = g_strdup(lrg_net_peer_get_address(net_peer) != NULL
+	                        ? lrg_net_peer_get_address(net_peer) : "unknown");
+	peer->connected_us = g_get_monotonic_time();
+	peer->generation = ++self->generation;
+	g_hash_table_replace(self->peers, GUINT_TO_POINTER(peer->peer_id), peer);
+}
+
+static void
+on_peer_disconnected(
+	LrgNetServer *net,
+	guint32       peer_id,
+	const gchar  *reason,
+	gpointer      user_data
+){
+	(void)net;
+	(void)reason;
+	drop_peer(LF_SERVER(user_data), peer_id);
+}
+
+/* the realm logged an idle player out */
+static void
+on_session_ended(
+	LrgMmoRealm *realm,
+	guint        peer_id,
+	gpointer     user_data
+){
+	LfServer *self;
+	Peer *peer;
+
+	(void)realm;
+	self = LF_SERVER(user_data);
+	peer = (Peer *)g_hash_table_lookup(self->peers, GUINT_TO_POINTER(peer_id));
+	if (peer != NULL && peer->identity != NULL && peer->close_at_us == 0)
+		server_refuse(self, peer, LF_ONLINE_REFUSAL_TIMEOUT, "idle for too long");
+}
+
+/* ------------------------------------------------------------------ */
+/* The tick                                                           */
+
+static gboolean
+page_is_empty(GVariant *page)
+{
+	g_autoptr(GVariant) updates = NULL;
+	g_autoptr(GVariant) removed = NULL;
+
+	updates = g_variant_get_child_value(page, 1);
+	removed = g_variant_get_child_value(page, 2);
+	return g_variant_n_children(updates) == 0 && g_variant_n_children(removed) == 0;
+}
+
+static void
+send_state(
+	LfServer *self,
+	Peer     *peer,
+	gint64    now
+){
+	g_autoptr(GVariant) page = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean more;
+	gboolean send_page;
+
+	if (peer->room == NULL)
+		return;
+
+	/* a page: when the last one was acknowledged, or again after a while */
+	send_page = FALSE;
+	if (peer->pending_page == 0 || now - peer->pending_sent_us >= PAGE_RESEND_US) {
+		more = FALSE;
+		page = lrg_mmo_replicator_build_page(self->replicator, peer->peer_id, peer->room,
+		                                     peer->pos[0], peer->pos[1], peer->pos[2],
+		                                     lf_server_config_get_interest_radius(self->config),
+		                                     lf_server_config_get_page_budget(self->config),
+		                                     &more, &error);
+		if (page == NULL) {
+			g_debug("online server: page for %u: %s", peer->peer_id, error->message);
+		} else {
+			guint64 sequence;
+
+			g_variant_get_child(page, 0, "t", &sequence);
+			if (page_is_empty(page)) {
+				/* nothing for the client to apply: settle it here */
+				lrg_mmo_replicator_acknowledge(self->replicator, peer->peer_id, sequence, NULL);
+				g_clear_pointer(&page, g_variant_unref);
+			} else {
+				peer->pending_page = sequence;
+				peer->pending_sent_us = now;
+				send_page = TRUE;
+			}
+		}
+	}
+
+	if (!send_page && peer->sent_ack == peer->last_input &&
+	    now - peer->last_state_us < STATE_KEEPALIVE_US)
+		return;
+	send_message(self, peer, LF_ONLINE_OPCODE_STATE,
+	             g_variant_new("(tddds@m" "(ta(ttddday)at)" ")", peer->last_input,
+	                           peer->pos[0], peer->pos[1], peer->pos[2], peer->room,
+	                           g_variant_new_maybe(G_VARIANT_TYPE("(ta(ttddday)at)"),
+	                                               send_page ? page : NULL)));
+	peer->sent_ack = peer->last_input;
+	peer->last_state_us = now;
+}
+
+static void
+on_tick(
+	LrgMmoRealm *realm,
+	guint64      number,
+	gdouble      step,
+	gpointer     user_data
+){
+	LfServer *self;
+	GHashTableIter iter;
+	gpointer value;
+	gint64 now;
+
+	(void)realm;
+	(void)number;
+	(void)step;
+	self = LF_SERVER(user_data);
+	now = g_get_monotonic_time();
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0)
+			send_state(self, peer, now);
+	}
+}
+
+/* closes connections whose refusal had its grace, and slow hellos */
+static void
+reap_peers(
+	LfServer *self,
+	gint64    now
+){
+	GHashTableIter iter;
+	gpointer value;
+	g_autoptr(GArray) closing = NULL;
+	gint64 hello_us;
+	guint i;
+
+	hello_us = (gint64)lf_server_config_get_hello_timeout(self->config) * G_USEC_PER_SEC;
+	closing = g_array_new(FALSE, FALSE, sizeof(guint32));
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->close_at_us == 0 && peer->identity == NULL && !peer->authenticating &&
+		    now - peer->connected_us > hello_us)
+			server_refuse(self, peer, LF_ONLINE_REFUSAL_TIMEOUT, "no log-in in time");
+		if (peer->close_at_us != 0 && now >= peer->close_at_us)
+			g_array_append_val(closing, peer->peer_id);
+	}
+	for (i = 0; i < closing->len; i++) {
+		guint32 id;
+
+		id = g_array_index(closing, guint32, i);
+		/* emits peer-disconnected, which drops the peer */
+		lrg_net_server_disconnect_peer(self->net, id);
+		drop_peer(self, id);
+	}
+}
+
+static void
+autosave(LfServer *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		save_profile(self, (Peer *)value);
+	save_realm(self);
+}
+
+void
+lf_server_iterate(LfServer *self)
+{
+	gint64 now;
+	gdouble elapsed;
+
+	g_return_if_fail(LF_IS_SERVER(self));
+	if (!self->running || self->iterating)
+		return;
+	self->iterating = TRUE;
+	g_object_ref(self);
+
+	lrg_net_server_poll(self->net);
+
+	now = g_get_monotonic_time();
+	elapsed = (gdouble)(now - self->last_iterate_us) / (gdouble)G_USEC_PER_SEC;
+	self->last_iterate_us = now;
+	if (elapsed > 0.0)
+		lrg_mmo_realm_advance(self->realm, elapsed);
+	lrg_mmo_realm_expire(self->realm, now);
+	reap_peers(self, now);
+	sweep_rooms(self);
+	if (now - self->last_autosave_us >= AUTOSAVE_US) {
+		self->last_autosave_us = now;
+		autosave(self);
+	}
+	/* flush what the tick queued */
+	lrg_net_server_poll(self->net);
+
+	self->iterating = FALSE;
+	g_object_unref(self);
+}
+
+static gboolean
+poll_source(gpointer user_data)
+{
+	lf_server_iterate(LF_SERVER(user_data));
+	return G_SOURCE_CONTINUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Life cycle                                                         */
+
+static void
+lf_server_dispose(GObject *object)
+{
+	LfServer *self;
+
+	self = LF_SERVER(object);
+	lf_server_stop(self);
+	if (self->rooms != NULL) {
+		GHashTableIter iter;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, self->rooms);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			room_close(self, (LfServerRoom *)value);
+		g_hash_table_remove_all(self->rooms);
+	}
+	g_clear_object(&self->net);
+	g_clear_object(&self->accounts);
+	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
+}
+
+static void
+lf_server_finalize(GObject *object)
+{
+	LfServer *self;
+
+	self = LF_SERVER(object);
+	g_clear_pointer(&self->peers, g_hash_table_unref);
+	g_clear_pointer(&self->rooms, g_hash_table_unref);
+	g_clear_pointer(&self->zones, g_hash_table_unref);
+	g_clear_object(&self->replicator);
+	g_clear_object(&self->realm);
+	g_clear_object(&self->auth_gate);
+	g_clear_object(&self->certificate);
+	g_clear_object(&self->store);
+	g_clear_object(&self->config);
+	g_free(self->realm_name);
+	g_free(self->motd);
+
+	G_OBJECT_CLASS(lf_server_parent_class)->finalize(object);
+}
+
+static void
+lf_server_class_init(LfServerClass *klass)
+{
+	GObjectClass *object_class;
+
+	object_class = G_OBJECT_CLASS(klass);
+	object_class->dispose = lf_server_dispose;
+	object_class->finalize = lf_server_finalize;
+
+	/* LfServer::player-joined (account, display name): after the welcome */
+	signals[SIGNAL_PLAYER_JOINED] = g_signal_new("player-joined", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);
+	/* LfServer::player-left (account): after the profile was saved */
+	signals[SIGNAL_PLAYER_LEFT] = g_signal_new("player-left", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+	/* LfServer::room-opened (LfServerRoom) */
+	signals[SIGNAL_ROOM_OPENED] = g_signal_new("room-opened", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_SERVER_ROOM);
+	/* LfServer::room-closed (key) */
+	signals[SIGNAL_ROOM_CLOSED] = g_signal_new("room-closed", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+}
+
+static void
+lf_server_init(LfServer *self)
+{
+	self->peers = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, peer_free);
+	self->rooms = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->zones = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+}
+
+LfServer *
+lf_server_new(
+	LfServerConfig  *config,
+	GError         **error
+){
+	g_autoptr(LfServer) self = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) stats = NULL;
+	g_autofree gchar *location = NULL;
+	const gchar *cert;
+	const gchar *name;
+	const gchar *motd;
+	gdouble radius;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(config), NULL);
+
+	if (!lf_server_config_validate(config, error))
+		return NULL;
+
+	self = (LfServer *)g_object_new(LF_TYPE_SERVER, NULL);
+	self->config = (LfServerConfig *)g_object_ref(config);
+
+	/* --- TLS --- */
+	cert = lf_server_config_get_tls_certificate(config);
+	if (cert[0] != '\0') {
+		self->certificate = lf_online_tls_load_certificate(cert,
+		                                                   lf_server_config_get_tls_key(config),
+		                                                   error);
+		if (self->certificate == NULL)
+			return NULL;
+	}
+
+	/* --- the store: the realm record, converted when older --- */
+	location = g_strdup(lf_server_config_get_store(config));
+	if (location[0] == '\0') {
+		g_free(location);
+		location = lf_server_config_get_default_store();
+	}
+	self->store = lf_server_store_new(location, error);
+	if (self->store == NULL)
+		return NULL;
+	realm = lf_server_store_load_realm(self->store, lf_server_config_get_realm_name(config), error);
+	if (realm == NULL)
+		return NULL;
+	stats = lf_server_store_load_stats(self->store, NULL);
+	if (!g_variant_lookup(realm, "created", "x", &self->realm_created))
+		self->realm_created = 0;
+	if (!g_variant_lookup(realm, "next-entity", "t", &self->next_entity) || self->next_entity == 0)
+		self->next_entity = 1;
+	if (stats != NULL) {
+		guint32 peak;
+
+		if (!g_variant_lookup(stats, "logins", "t", &self->logins))
+			self->logins = 0;
+		if (g_variant_lookup(stats, "peak-players", "u", &peak))
+			self->peak_players = peak;
+	}
+	/* the configured name and message win; the store remembers them */
+	name = lf_server_config_get_realm_name(config);
+	motd = lf_server_config_get_motd(config);
+	self->realm_name = g_strdup(name);
+	self->motd = g_strdup(motd);
+
+	/* --- accounts: the worker opens its own connection to the store --- */
+	self->accounts = lf_server_accounts_new(config, location, error);
+	if (self->accounts == NULL)
+		return NULL;
+
+	/* --- realm, replication and the log-in gate --- */
+	self->realm = lrg_mmo_realm_new(lf_server_config_get_max_players(config),
+	                                (gint64)lf_server_config_get_idle_timeout(config) *
+	                                G_USEC_PER_SEC);
+	radius = lf_server_config_get_interest_radius(config);
+	self->replicator = lrg_mmo_replicator_new(MAX_ENTITIES, lf_server_config_get_max_players(config),
+	                                          radius / 2.0);
+	self->auth_gate = lrg_mmo_gate_new(GATE_ORIGINS, lf_server_config_get_auth_burst(config),
+	                                   lf_server_config_get_auth_rate(config));
+	g_signal_connect_object(self->realm, "tick", G_CALLBACK(on_tick), self, (GConnectFlags)0);
+	g_signal_connect_object(self->realm, "session-ended", G_CALLBACK(on_session_ended), self,
+	                        (GConnectFlags)0);
+
+	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
+	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
+	          (guint)self->logins);
+	return g_steal_pointer(&self);
+}
+
+gboolean
+lf_server_start(
+	LfServer  *self,
+	GError   **error
+){
+	g_autoptr(GError) local = NULL;
+	const gchar *bind;
+	guint max;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+
+	if (self->running)
+		return TRUE;
+	bind = lf_server_config_get_bind(self->config);
+	self->net = lrg_net_server_new(bind[0] != '\0' ? bind : NULL,
+	                               lf_server_config_get_port(self->config));
+	/* room for refusals beyond the seats: a full realm still says so */
+	max = lf_server_config_get_max_players(self->config);
+	lrg_net_server_set_max_peers(self->net, max + MIN(max, 64u));
+	if (self->certificate != NULL)
+		lrg_net_server_set_tls_certificate(self->net, self->certificate);
+	g_signal_connect_object(self->net, "peer-connected", G_CALLBACK(on_peer_connected), self,
+	                        (GConnectFlags)0);
+	g_signal_connect_object(self->net, "peer-disconnected", G_CALLBACK(on_peer_disconnected), self,
+	                        (GConnectFlags)0);
+	g_signal_connect_object(self->net, "message-received", G_CALLBACK(on_message), self,
+	                        (GConnectFlags)0);
+	if (!lrg_net_server_start(self->net, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot listen on %s:%u: %s",
+		            bind[0] != '\0' ? bind : "*", lf_server_config_get_port(self->config),
+		            local->message);
+		g_clear_object(&self->net);
+		return FALSE;
+	}
+	self->running = TRUE;
+	self->last_iterate_us = g_get_monotonic_time();
+	self->last_autosave_us = self->last_iterate_us;
+	self->source_id = g_timeout_add(5, poll_source, self);
+	g_message("online server: listening on port %u (%s)", lrg_net_server_get_port(self->net),
+	          self->certificate != NULL ? "TLS" : "plaintext, development only");
+	return TRUE;
+}
+
+void
+lf_server_stop(LfServer *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	g_autoptr(GArray) ids = NULL;
+	gint64 deadline;
+	guint i;
+
+	g_return_if_fail(LF_IS_SERVER(self));
+
+	if (!self->running)
+		return;
+
+	/* tell everyone, then give the bytes a moment to leave */
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		server_refuse(self, (Peer *)value, LF_ONLINE_REFUSAL_SHUTDOWN, "the server is stopping");
+	deadline = g_get_monotonic_time() + CLOSE_GRACE_US;
+	do {
+		lrg_net_server_poll(self->net);
+		g_main_context_iteration(NULL, FALSE);
+	} while (g_get_monotonic_time() < deadline && g_hash_table_size(self->peers) > 0);
+
+	ids = g_array_new(FALSE, FALSE, sizeof(guint32));
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		g_array_append_val(ids, ((Peer *)value)->peer_id);
+	for (i = 0; i < ids->len; i++)
+		drop_peer(self, g_array_index(ids, guint32, i));
+
+	save_realm(self);
+	if (self->source_id != 0) {
+		g_source_remove(self->source_id);
+		self->source_id = 0;
+	}
+	self->running = FALSE;
+	lrg_net_server_stop(self->net);
+	g_message("online server: stopped");
+}
+
+gboolean
+lf_server_is_running(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	return self->running;
+}
+
+guint
+lf_server_get_port(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return self->net != NULL ? lrg_net_server_get_port(self->net)
+	                         : lf_server_config_get_port(self->config);
+}
+
+LfServerConfig *
+lf_server_get_config(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->config;
+}
+
+LfServerStore *
+lf_server_get_store(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->store;
+}
+
+LfServerAccounts *
+lf_server_get_accounts(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->accounts;
+}
+
+const gchar *
+lf_server_get_realm_name(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->realm_name;
+}
+
+guint
+lf_server_get_player_count(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return lrg_mmo_realm_get_session_count(self->realm);
+}
+
+guint
+lf_server_get_room_count(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return g_hash_table_size(self->rooms);
+}
+
+LfServerRoom *
+lf_server_get_room(
+	LfServer    *self,
+	const gchar *key
+){
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+	return (LfServerRoom *)g_hash_table_lookup(self->rooms, key);
+}
+
+LfServerRoom *
+lf_server_open_room(
+	LfServer     *self,
+	const gchar  *key,
+	GError      **error
+){
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+	return open_room(self, key, error);
+}
+
+const gchar *
+lf_server_get_player_room(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	peer = find_account(self, account);
+	return peer != NULL ? peer->room : NULL;
+}
+
+gboolean
+lf_server_get_player_position(
+	LfServer    *self,
+	const gchar *account,
+	gdouble     *position
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	peer = find_account(self, account);
+	if (peer == NULL || peer->room == NULL)
+		return FALSE;
+	memcpy(position, peer->pos, sizeof(peer->pos));
+	return TRUE;
+}
+
+gboolean
+lf_server_kick(
+	LfServer    *self,
+	const gchar *account,
+	const gchar *reason
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+
+	peer = find_account(self, account);
+	if (peer == NULL)
+		return FALSE;
+	server_refuse(self, peer, LF_ONLINE_REFUSAL_KICKED,
+	              reason != NULL && reason[0] != '\0' ? reason : "removed by an administrator");
+	return TRUE;
+}
+
+guint64
+lf_server_get_dropped_messages(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return self->dropped;
+}
+
+guint64
+lf_server_get_clamped_inputs(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return self->clamped;
+}
