@@ -408,6 +408,23 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
 
+** =law=
+
+Law and standing beyond Daggerfall's crime and court ([[file:../crime/law.org][crime/law.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =law.enabled= | =false= | boolean | Bounties per region that sentences and fines pay, guards who challenge a known criminal, timed banishment, pardons, temple penance, guild probation, stolen goods and fences (M13) |
+| =law.challenge= | =true= | boolean | A guard who sees a player the watch knows (a bounty, a banishment, a legal reputation below -10) stops them: pay, come quietly or resist; replaces the classic call of the watch (M13) |
+| =law.banish-days= | =30= | 0 .. 3650 | Days a court's banishment lasts; 0: for ever, as Daggerfall (M13) |
+| =law.community-service= | =true= | boolean | The court offers 8 hours of community service per day of prison, within twice the days, while staying in the region (M13) |
+| =law.stolen-goods= | =true= | boolean | Stolen items are marked: merchants refuse them, fences buy them, a guilty verdict takes them (M13) |
+| =law.report-chance= | =25= | 0 .. 100 | Percent chance a merchant offered stolen goods reports a theft (M13) |
+| =law.fence-rate= | =50= | 1 .. 100 | Percent of a shop's price a fence pays for stolen goods (M13) |
+| =law.guild-probation= | =true= | boolean | A breach of a guild's rules is probation first, expulsion on a second breach (M13) |
+| =law.probation-days= | =14= | 1 .. 365 | Days a guild probation lasts (M13) |
+| =law.services-anywhere= | =false= | boolean | Buy pardons, do penance and fence goods from the law page anywhere (M13) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

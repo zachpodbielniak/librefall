@@ -117,7 +117,9 @@ static const struct {
 	{ "ui-click", "Pointer click", "gamepad" },
 	{ "ui-right-click", "Pointer right click", "gamepad" },
 	{ "ui-middle-click", "Pointer middle click", "gamepad" },
-	{ "ui-back", "Back", "gamepad" }
+	{ "ui-back", "Back", "gamepad" },
+	/* M13 (U13.8) */
+	{ "law", "Law and standing", "interface" }
 };
 
 struct _LfKeyBindings {

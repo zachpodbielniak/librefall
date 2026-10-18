@@ -1534,6 +1534,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "reputation");
 		if (lf_input_was_pressed(game->input, "achievements"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "achievements");
+		/* M13 (U13.8): the law page */
+		if (lf_input_was_pressed(game->input, "law"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "law");
 		/* M8 (U8.6): the developer console (Grave, with debug.console) */
 		if (lf_input_was_pressed(game->input, "console"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "console");

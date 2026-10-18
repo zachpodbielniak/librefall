@@ -501,6 +501,10 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M13 (U13.8): law and standing */
+#include "crime/lf-law.h"
+#include "ui/windows/law/lf-ui-law-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

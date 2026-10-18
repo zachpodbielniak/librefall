@@ -85,6 +85,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_BUILDING_LOCKED:
 	case LF_HOOK_QUEST_ABANDONED:
 	case LF_HOOK_ACTION_USED:
+	/* M13 (U13.8): a guild's expulsion may become probation */
+	case LF_HOOK_GUILD_EXPELLING:
 		return LF_HOOK_REDUCTION_DECISION;
 
 	case LF_HOOK_CONFIG_LOADED:
@@ -160,6 +162,15 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ACHIEVEMENT_UNLOCKED:
 	case LF_HOOK_MOD_SETTING_CHANGED:
 	case LF_HOOK_AUTOPLAY_CHANGED:
+	/* M13 (U13.8): law and standing */
+	case LF_HOOK_LAW_CHALLENGED:
+	case LF_HOOK_LAW_ANSWERED:
+	case LF_HOOK_BOUNTY_CHANGED:
+	case LF_HOOK_BANISHMENT_CHANGED:
+	case LF_HOOK_PENANCE_DONE:
+	case LF_HOOK_GUILD_PROBATION:
+	case LF_HOOK_ITEM_FENCED:
+	case LF_HOOK_COMMUNITY_SERVICE:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -1,0 +1,151 @@
+#+title: Law and standing
+#+description: LfLaw (M13, U13.8): bounties per region, guards who challenge a known criminal, sentences and fines that pay the debt, community service, timed banishment and pardons, temple penance, the law page, guild probation, stolen goods and fences
+#+authors: Zach Podbielniak
+#+categories: librefall crime m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfLaw= (=src/crime/lf-law.h=) is the law beyond Daggerfall's: the classic crime system ([[file:crime.org][crime.org]]) and court ([[file:court.org][court.org]]) keep working exactly as before, and the law follows them through their hooks.  Everything is off by default: =law.enabled= turns it on, and its parts have their own switches.
+
+| Part | What | Option |
+|------+------+--------|
+| bounties | each region keeps the gold its law wants for the crimes it saw | =law.enabled= |
+| challenged on sight | a guard who sees a known criminal stops them: pay, come quietly, resist | =law.challenge= |
+| sentences that pay the debt | any sentence or a fine on the spot clears the region's bounty | =law.enabled= |
+| community service | prison days served as hours of work in the region | =law.community-service= |
+| timed banishment | the court's banishment lifts after a term; entering a town of the region brings the watch | =law.banish-days= |
+| pardons | bought in temples and palaces, earned by quests for the region | =law.enabled= |
+| temple penance | gold or a deed mends the name and halves the bounty | =law.enabled= |
+| the law page | each region's laws, the bounties, standing, banishments, probations | =law.enabled= |
+| guild probation | a breach of a guild's rules is probation first, expulsion second | =law.guild-probation=, =law.probation-days= |
+| stolen goods and fences | stolen items are marked; merchants refuse or report them; fences buy them | =law.stolen-goods=, =law.report-chance=, =law.fence-rate= |
+
+The session attaches one law (=lf_law_attach()=, from =create_m7()=); it ticks on =post-update= and saves the section =law= (version 1).  =law.services-anywhere= offers the temple's, the palace's and the fence's services on the law page everywhere (scripts, tests, players who want it).
+
+Ported in part from Daggerfall Online (=daggerfall-js-source=, MIT License, Copyright (c) 2026 Lattymoy): =src/systems/standing.js= (the watch's stop, the two hours between stops, the day of grace, the fine on the spot, thirty days of banishment, the pardon and penance prices), =src/scenes/standingHost.js= (the three answers) and =src/systems/stolenGoods.js= (the stolen mark, merchants who will not shelve stolen goods, the court that takes them); see [[file:../licenses.org][licenses.org]].  Bounties as gold, community service, deeds, fences, guild probation and quest pardons are librefall's own.
+
+* Bounties
+
+A witnessed crime (=crime-committed= with =witnessed=; not a loan default) adds the court's penalty for it in gold to the region's bounty: =40 x lf_crime_get_penalty(crime, legal reputation after the crime)=, the same 40-gold units the court splits between fine and prison.  The worst crime by classic reputation loss names the bounty (=lf_law_get_bounty_crime()=).  Unseen crimes cost nothing.
+
+The region's watch *knows* the player (=lf_law_is_known()=) with a bounty, a banishment, or a legal reputation below -10 (=LF_LAW_KNOWN_BELOW=, Daggerfall Unity's line).
+
+Every change emits =bounty-changed= (=region=, =bounty= after, =delta=, =crime=, =reason=: =crime=, =fine=, =sentence=, =penance=, =pardon=, =service=, =script=).
+
+* Challenged on sight
+
+With =law.challenge=, while the player is outside in a town of a region whose watch knows them, without a pursuit or an arrest, at most once every two game hours per region (=LF_LAW_CHALLENGE_COOLDOWN=) and never within a day of answering the law (=LF_LAW_GRACE=):
+
+- a city watch guard within 20 metres stops the player;
+- or, per game minute, the classic call of the watch rolls (5% for a bounty or a bad name, 10% more when banished) and a person who sees the player calls a guard;
+- or the player enters a town of a region that banished them: at once (the cooldown does not apply).
+
+The challenge replaces the crime system's classic per-minute criminal conspiracy roll (=minute_guards()= returns when =law.enabled= and =law.challenge= are on).
+
+=lf_law_challenge()= emits =law-challenged= (=region=, =fine=, =bounty=, =banished=, =reason=: =seen=, =entered=, =script=) and =LfLaw::challenged=.  The windowed game shows a box: "Halt! The watch of /region/ knows your face." (or "You are banished from /region/."), and the answers:
+
+| Answer | What happens |
+|--------+--------------|
+| pay (only with the gold) | the fine is taken: the bounty, or the criminal conspiracy penalty for a known name without one, twice that when banished; the bounty is cleared, the legal reputation mended by up to 5 toward -10, a day of grace |
+| come quietly | the crime system is charged with the bounty's crime (criminal conspiracy without one, no new reputation loss) and the player arrested: the court judges it; its sentence clears the bounty |
+| resist | a witnessed criminal conspiracy: the watch comes as for any crime (the bounty grows) |
+
+A challenge left unanswered for a game hour counts as resisting.  =law-answered= (=answer=, =region=, =fine=) follows every answer.  Paying does not lift a banishment.
+
+* Sentences that pay the debt
+
+Every =sentenced= (any punishment, an acquittal too) clears the region's bounty and gives a day of grace.  A guilty verdict (fine, prison, banishment) also takes every stolen piece the player carries loose (=lf_law_confiscate()=).
+
+** Community service
+
+With =law.community-service=, a prison sentence may be served as community service (=lf_law_offers_service()=, =lf_law_serve_by_service()=): the court applies the rest of the sentence (the fine, the release; =lf_court_apply()= without the days, so the four hours of the release pass but not the prison days), and a timed task starts: 8 hours of work per prison day (=LF_LAW_SERVICE_HOURS_PER_DAY=), which count while the player stays in the region (time passing outside, resting, waiting), within twice the prison days.
+
+| Outcome | Effect |
+|---------+--------|
+| done | the legal reputation rises a point per prison day; "Your community service is done." |
+| failed (the deadline passed) | the bounty comes back: 40 gold per 1.5 prison days, at least 40, for the sentence's crime |
+
+=community-service= (=region=, =state=: =started=, =done=, =failed=, =hours= left).  One service at a time.  The court window asks "Serve the town" / "Prison" before the prison days count down.
+
+* Banishment and pardons
+
+A court's banishment (=sentenced= with =banishment=) lasts =law.banish-days= (30 by default; 0 keeps Daggerfall's banishment for ever).  A banishment without a term (a classic one, from before the law or its option) gets its term the first time the law looks.  When the term ends the banishment lifts ("Your banishment from /region/ is over.").  =lf_law_get_banishment_days()= is the days left, -1 for ever, 0 none.
+
+Entering a town of a banishing region brings the watch: a challenge with =law.challenge=, else a witnessed criminal conspiracy.
+
+A pardon (=lf_law_pardon()=) lifts the banishment, clears the bounty and gives a day of grace:
+
+- bought (=lf_law_buy_pardon()=) in a temple or a palace: =2500 x (pardons bought in the region + 1)= gold;
+- earned by a quest for the region's law: a legal reputation rise with reason =quest= while banished.
+
+=banishment-changed= (=region=, =banished=, =days=, =reason=: =court=, =expired=, =pardon=, =quest=, =script=).
+
+* Temple penance
+
+In a temple, for a region with a bounty or a legal reputation below 0 (=lf_law_do_penance()=):
+
+| Kind | Cost |
+|------+------|
+| =gold= | =200 x (penances done in the region + 1)= gold |
+| =deed= | eight hours of work at the temple pass on the clock; once a game day per region |
+
+Either gives back up to 5 points of legal reputation (=LF_LAW_PENANCE_POINTS=, never past 0) and halves the bounty.  =penance-done= (=region=, =kind=, =price=, =points=).
+
+* The law page
+
+The =law= action (KPSubtract) opens the law page (=LF_UI_WINDOW_KIND_LAW=, =src/ui/windows/law/lf-ui-law-window.h=): =lf_law_describe()='s lines, 16 a page.
+
+- every region the player has dealings with (a bounty, a banishment, a legal reputation other than 0, the service, the region they stand in): its name and standing ("Daggerfall (here): respected (12)"), its laws (what theft, pickpocketing, breaking and entering, assault, murder and vagrancy would cost there at the player's standing), the bounty and its crime, the banishment's days and the pardon's price, the penance's price;
+- the community service: hours and days left;
+- the guild probations: days left;
+- the stolen goods carried;
+- the services where the player stands.
+
+Its buttons are the place's services: Penance and Deed in temples, Pardon in temples and palaces (the region the player stands in when banished from it, else the first banishing region), Fence at a fence (every stolen piece carried loose); the status line says what happened or why not.
+
+* Guild probation
+
+With =law.guild-probation=, a breach of a guild's rules (=lf_law_breach_guild()=) costs 5 of the guild's reputation and puts the player on probation for =law.probation-days= (14); a breach while on probation expels them.  Breaches:
+
+- a witnessed crime the guild forbids (=lf_law_guild_forbids()=): the Fighters and Mages Guilds murder and treason; the temples also assault, theft, pickpocketing and breaking and entering; the knightly orders every crime but vagrancy, trespassing, a failed lock pick and a loan default; the Thieves Guild, the Dark Brotherhood and the covens none;
+- the guild manager's rank check falling below the lowest rank: the guild manager emits =guild-expelling= (decision; =faction=, =guild=, =rank=, =reason= =rank=) and the law denies the first one, keeping the member at rank 0 on probation.
+
+When a probation ends, the rank is checked again: still below the lowest rank, the player is expelled; else "Your probation with the guild is over."  =guild-probation= (=faction=, =guild=, =state=: =started=, =cleared=, =expelled=, =days=, =reason=).  Guilds that never expel (Thieves Guild, Dark Brotherhood) keep no probation.
+
+* Stolen goods and fences
+
+With =law.stolen-goods= the law marks stolen pieces by item uid (the item itself is unchanged, so the item layout and the sections holding items keep their versions):
+
+- everything shoplifted unseen (=lf_shop_steal()=);
+- everything taken from house furniture (not the player's own house) and from a closed shop's shelves (=item-picked-up= from those containers);
+- a stolen piece that merges into a stack of the player's marks the whole stack.
+
+Coin is never marked.  =lf_law_is_stolen()=, =lf_law_mark_stolen()=, =lf_law_clear_stolen()=.
+
+| Who | What |
+|-----+------|
+| merchants (=lf_shop_sell()=) | refuse a sale with a stolen piece ("The merchant will not touch stolen goods."); =law.report-chance= percent of the time they also report a witnessed theft |
+| fences (Thieves Guild halls, taverns of quality 7 or lower; =lf_law_venue_for_building()=) | buy stolen pieces carried loose for =law.fence-rate= percent (50) of what a shop of the venue's quality would pay; the pieces are gone for good and lose the mark; =item-fenced= (=uid=, =name=, =price=) per piece |
+| the court | takes every stolen piece carried loose on a guilty verdict |
+
+* Saved state
+
+Section =law=, version 1 (=LF_SAVE_VERSION_LAW=): =lf_law_save_state()= =a{sv}=: =version=, =bounties= =a(iii)=, =banished= =a(it)= (the terms; the banishment itself stays the crime section's), =regions= =a(ittii)= (last challenge, grace, penances, pardons), =deeds= =a(it)=, =service= =a(iidt)=, =probation= =a(it)=, =stolen= =a(ti)=.  Every list is optional; a state is checked whole before anything changes, and a broken section loads the empty law (the character loads).  A save without the section (older than U13.8) loads the empty law: the crime section's banishments and legal reputations are unchanged and the banishments get their terms on the first tick (fixture =tests/fixtures/saves/v2/wren-banished.yaml=).  No other section changed its layout.
+
+* Scripts
+
+=lf.law.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): bounties, the challenge and its answers, banishment and pardons, penance, =serve= (the court with community service), probation, stolen marks and fences, the venue, the page's lines and =open=.
+
+* Tests
+
+=tests/test-law.c=: =/law/off= (nothing recorded, services refused, a banishment for ever), =/law/bounty=, =/law/challenge= (pay with and without gold, grace, a guard who sees the player, the hour's timeout, surrender and the court, resist, the cooldown, the option off, a bad answer), =/law/service= (offered for prison only, the fine paid without the prison days, hours in the region, done and failed outside it), =/law/banishment= (the court's term, entering a banishing region's town with and without challenges, the term's end, a classic banishment's term, for ever), =/law/pardon=, =/law/penance=, =/law/probation= (the rules, a forbidden crime, a cleared probation, the rank check's expulsion as probation, the second breach, the end below the lowest rank, the option off), =/law/stolen= (the venues, house furniture, a dungeon pile, a merged stack, a merchant refusing and reporting, fence prices and refusals, the fence's sale, the court taking stolen goods, the option off), =/law/save= (the round trip, eleven broken states, an empty state, a save slot), =/law/save/migration= (the old-layout fixture), =/law/script= (=lf.law.*= from Lua), =/law/window= (the page's lines and services, the challenge box with and without gold, the court's community service box).  =tests/window/m13-law.lua= takes a shot of the law page.
+
+* Limits
+
+- Guards are only the city watch spawned for crimes (Daggerfall has no wandering guards); "a guard who sees the player" is a city watch entity within 20 metres, or the classic call of the watch by a person who sees them.
+- Probation does not stop promotions or services; its conditions are no second breach and a rank at its end.
+- A stolen piece that merges into an honest stack marks the stack (the collections' stacking rule is not the law's to change).
+- The fence buys at the venue's quality; there is no fence inventory to buy back from.

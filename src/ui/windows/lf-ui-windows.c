@@ -819,6 +819,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M10 (U10.1) */
 	case LF_UI_WINDOW_KIND_MAP:
 		return LF_UI_MAP_WINDOW_NAME;
+	/* M13 (U13.8) */
+	case LF_UI_WINDOW_KIND_LAW:
+		return LF_UI_LAW_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1638,7 +1641,10 @@ lf_ui_windows_install(
 	    /* M8 (U8.8): the way-out and pin compass marks, the pin's label */
 	    !lf_ui_explore_install(ui, session, &local) ||
 	    /* M10 (U10.1): the one map window and the held map */
-	    !lf_ui_map_window_install(ui, session, &local)) {
+	    !lf_ui_map_window_install(ui, session, &local) ||
+	    /* M13 (U13.8): the guards' challenge box (the law page is built
+	     * on first open) */
+	    !lf_ui_law_window_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1948,6 +1954,10 @@ lf_ui_windows_handle_action(
 	/* M10 (U10.1): the map key, the held map, and with ui.map-window
 	 * unified the automap (M) and travel map (V) keys */
 	if (lf_ui_map_window_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.8): the law page */
+	if (lf_ui_law_window_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {
