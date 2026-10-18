@@ -705,6 +705,13 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =sea/lf-harbour.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
 | =sea/lf-sea.h= | [[file:../sea/ships.org][sea/ships.org]] |
 | =ui/windows/sea/lf-ui-sea.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
+| =captain/lf-sea-objective.h= | [[file:../sea/captain.org][sea/captain.org]] |
+| =captain/lf-sea-trade.h= | [[file:../sea/captain.org][sea/captain.org]] |
+| =captain/lf-sea-contract.h= | [[file:../sea/captain.org][sea/captain.org]] |
+| =captain/lf-sea-chart.h= | [[file:../sea/captain.org][sea/captain.org]] |
+| =captain/lf-eltheric.h= | [[file:../sea/ocean.org][sea/ocean.org]] |
+| =captain/lf-captain.h= | [[file:../sea/captain.org][sea/captain.org]] |
+| =ui/windows/captain/lf-ui-captain.h= | [[file:../sea/captain.org][sea/captain.org]] |
 
 * =src/l10n/=
 

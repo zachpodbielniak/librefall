@@ -1858,6 +1858,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_HARBOUR: a harbour's shipyard or crew hall offers
  *   (M15, U15.1)
+ * @LF_UI_WINDOW_KIND_HARBOURMASTER: a harbourmaster's contracts, letters of
+ *   marque, charts and market (M15, U15.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1916,7 +1918,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_HARBOUR
+	LF_UI_WINDOW_KIND_HARBOUR,
+	LF_UI_WINDOW_KIND_HARBOURMASTER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

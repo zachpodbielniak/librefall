@@ -1,0 +1,137 @@
+/*
+ * lf-captain-private.h - LfCaptain's insides, shared by lf-captain.c,
+ * lf-captain-world.c and lf-captain-draw.c
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#ifndef LF_CAPTAIN_PRIVATE_H
+#define LF_CAPTAIN_PRIVATE_H
+
+#include "librefall.h"
+#include "sea/lf-sea-private.h"
+
+G_BEGIN_DECLS
+
+#define LF_CAPTAIN_UNITS (LF_SHIP_DF_UNITS_PER_METRE)
+/* the lockers' load ids: far above the scenes' (ship id added) */
+#define LF_CAPTAIN_LOCKER_LOAD_ID (G_GUINT64_CONSTANT(0xcab1000000000000))
+/* where a locker is: in its ship, not in the scene */
+static const gfloat nowhere[3] = { 0.0f, 0.0f, 0.0f };
+
+/* a location with a dungeon, for the ocean holes */
+typedef struct {
+	gint region;
+	gint index;
+	gint map_x;
+	gint map_y;
+} LfCaptainPlace;
+
+/* an island's collision chunk in the exterior's collision world */
+typedef struct {
+	guint  chunk;
+	gfloat origin[3];
+} LfCaptainIslandChunk;
+
+/* a source of sinkings listened to */
+typedef struct {
+	GWeakRef source;
+	gulong   sunk_id;
+	gulong   attacked_id;
+} LfCaptainSource;
+
+struct _LfCaptain {
+	GObject      parent_instance;
+
+	LfSession   *session;          /* weak */
+	gchar       *owner;            /* the hook owner */
+	LfConfig    *config;           /* owned */
+	gulong       config_id;
+	LfHookBus   *hooks;            /* owned */
+	LfSea       *sea;              /* owned */
+	gulong       sea_changed_id;
+
+	LfSeaMarket *market;           /* owned */
+	GPtrArray   *contracts;        /* LfSeaContract *: active first, then finished */
+	GHashTable  *letters;          /* region (int) set */
+	GHashTable  *charts;           /* area (int) set */
+	GHashTable  *found;            /* feature id -> LfSeaFeature * (dived wrecks, holes) */
+	GHashTable  *holds;            /* ship id -> guint[LF_SEA_GOOD_COUNT] */
+	GHashTable  *lockers;          /* ship id -> LfContainer * */
+	GHashTable  *visited;          /* island id set */
+	GHashTable  *chart_cache;      /* area -> GPtrArray of the area's features (not saved) */
+	GArray      *dungeons;         /* LfCaptainPlace, made on first need */
+	GArray      *towns;            /* LfCaptainPlace of the towns, made on first need */
+	gboolean     places_tried;
+	gboolean     restored;         /* a save section was read */
+	gdouble      last_delta;       /* the tick's seconds (the pre-update's) */
+
+	/* sailing cabins */
+	guint        cabin_ship;       /* the ship whose cabin the player is in */
+	gboolean     cabin_anchored;   /* her anchor was down when the player went below */
+
+	/* the drowned dungeon */
+	gchar       *flooded;          /* its space key, NULL elsewhere */
+	gboolean     flood_pending;    /* entered: flood once the scene is there */
+
+	/* the Eltheric Ocean */
+	gboolean     in_ocean;
+	gboolean     bound_said;
+	GHashTable  *island_chunks;    /* island id -> LfCaptainIslandChunk * */
+
+	/* the objective sources */
+	GPtrArray   *sources;          /* LfCaptainSource * */
+
+	/* the map's markers */
+	GWeakRef     map_model;
+
+	gpointer       view;           /* lf-captain-draw.c's side */
+	GDestroyNotify view_free;
+};
+
+/* lf-captain.c: the player's world point (the helm ship's when at a helm) */
+gboolean
+lf_captain_reference_point(
+	LfCaptain *self,
+	gdouble   *world_x,
+	gdouble   *world_z
+);
+
+/* lf-captain.c: a message on the HUD */
+void
+lf_captain_say(
+	LfCaptain   *self,
+	const gchar *text
+);
+
+/* lf-captain.c: emits ::changed */
+void
+lf_captain_emit_changed(LfCaptain *self);
+
+/* lf-captain.c: the dungeon and town lists, read once from MAPS */
+void
+lf_captain_load_places(LfCaptain *self);
+
+/* lf-captain-world.c: the cabins' interior builder on the world */
+void
+lf_captain_register_cabins(LfCaptain *self);
+
+/* lf-captain-world.c: the open water function on the sea */
+void
+lf_captain_register_open_water(LfCaptain *self);
+
+/* lf-captain-world.c: the space changed (cabins, drowned dungeon, islands) */
+void
+lf_captain_space_changed(LfCaptain *self);
+
+/* lf-captain-world.c: forgets the islands' collision chunks */
+void
+lf_captain_drop_islands(
+	LfCaptain *self,
+	gboolean   remove
+);
+
+G_END_DECLS
+
+#endif /* LF_CAPTAIN_PRIVATE_H */

@@ -566,6 +566,8 @@ shutdown_m3(LfGame *game)
 		lf_steeds_release_gpu(lf_steeds_get_for_session(game->session));
 	/* M15 (U15.1) */
 	lf_game_shutdown_sea(game);
+	/* M15 (U15.3) */
+	lf_game_shutdown_captain(game);
 	if (game->sfx != NULL) {
 		lf_sfx_stop_all(game->sfx);
 		lf_sfx_attach_session(game->sfx, NULL);
@@ -938,6 +940,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
 		/* M15 (U15.1): the ships and harbours, before the sea's surface */
 		lf_game_draw_world_sea(self->game, eye);
+		/* M15 (U15.3): the posts, the merchantman, the rigging, the islands */
+		lf_game_draw_world_captain(self->game, eye);
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
 		lf_game_draw_world_m7(self->game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light */
@@ -1595,6 +1599,8 @@ lf_game_window_pre_update_body(
 	lf_game_input_m11(game, ui_consumed);
 	/* M15 (U15.1): the sailing keys (unbound by default) */
 	lf_game_input_sea(game, ui_consumed);
+	/* M15 (U15.3): the ship-cabin key (unbound by default) */
+	lf_game_input_captain(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
@@ -1981,6 +1987,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	lf_game_draw_ui_travel(self->game, width, height);
 	/* M15 (U15.1): the helm's line */
 	lf_game_draw_ui_sea(self->game, width, height);
+	/* M15 (U15.3): the contract's line */
+	lf_game_draw_ui_captain(self->game, width, height);
 
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {

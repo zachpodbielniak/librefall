@@ -1230,6 +1230,30 @@ Ships, the helm, the harbours, the wind and deep water.  The model functions nee
 | =describe()= | the helm's HUD line, or =nil= |
 | =open(service)=, =window_take(index)=, =window_lines()= | the harbour window; a row taken as a click and Take; its lines, =nil= closed |
 
+** lf.captain (=src/scripting/lf-script-api-captain.c=, M15 U15.3; [[file:../sea/captain.org][sea/captain.org]], [[file:../sea/ocean.org][sea/ocean.org]])
+
+Captain's Sea, the cabins, ocean holes and the Eltheric Ocean.  The model functions need a session (headless too); =open=, =window_take= and =window_lines= the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Kinds, states, goods, verdicts and vessels are the enums' nicks; points are Daggerfall world coordinates; a harbour is its id (="100,200"=), the one the player is at when left out.  Refusals raise their sentence.
+
+| Function | Returns |
+|----------+---------|
+| =enabled([option])= | =sea.enabled= and =sea.captain=, or =sea.<option>= (="cabins"=, ="detailed-ships"=, ="ocean-holes"=, ="open-ocean"=) |
+| =post(harbour)=, =go_to_post(harbour)= | its harbourmaster's post ="x,z"=; =true= (the player beside it) |
+| =offers([harbour])=, =take(index [, harbour])= | ="action\tprice\tavailable\tlabel"= lines (=contract=, =letter=, =chart=, =buy=, =sell=); =true= |
+| =board(harbour)=, =accept(id)= | the board's ="id\tkind\treward\ttitle"= lines; =true= (a contract of its harbour's board) |
+| =contracts()=, =contract(id)=, =abandon(id)= | ="id\tkind\tstate\tprogress\ttarget\treward\ttitle"= lines; ="kind\tstate\tprogress\ttarget\tdeadline\treward\tdestination\tescort_x\tescort_z\tship"= (unknown raises); =true= |
+| =objective()= | the HUD's contract line, or =nil= |
+| =ship_attacked(vessel, region [, by_player])=, =ship_sunk(vessel, region [, by_player])= | the verdict with its reputation applied; =true= (a pirate sunk counts for the hunts) |
+| =judge(vessel, region)= | the verdict alone (=fair-game=, =licensed=, =piracy=) |
+| =letters()=, =letter_price(region)=, =grant_letter(region)=, =revoke_letter(region)= | the regions held (="0,1"=); the gold; =true=; whether one was held |
+| =chart_area(map_x, map_y)=, =charts()=, =reveal_chart(area)= | the area (-1 off the map); the areas known; =true= |
+| =features(area)=, =known()= | ="id\tkind\tx\tz\tdepth\tname"= lines: the area's, the known ones |
+| =price(good [, harbour])=, =buy(good, units [, harbour])=, =sell(good, units [, harbour])= | ="buy,sell"= a unit; =true=; =true= |
+| =hold(ship [, good])=, =trade_ship([harbour])= | the units of a good aboard, or the hold's kilograms; the ship traded with there, 0 for none |
+| =enter_cabin()=, =leave_cabin()=, =cabin()=, =locker(ship)= | =true=; =true=; the ship whose cabin the player is in, 0; the items in her locker |
+| =holes([x, z])=, =dive(id)=, =flooded()= | the ocean holes near ="id\tx\tz\tregion\tlocation\tdepth"=; =true= (down into the drowned dungeon); in one |
+| =ocean()=, =islands([x, z [, metres]])=, =visited()= | out on the Eltheric Ocean; ="id\tkind\tx\tz\tradius\theight\tname"= lines; the islands set foot on, joined by commas |
+| =open([harbour])=, =window_take(index)=, =window_lines()= | the harbourmaster's window; a line taken as a click and Take; its lines, =nil= closed |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

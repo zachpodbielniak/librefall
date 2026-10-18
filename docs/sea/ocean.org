@@ -1,0 +1,37 @@
+#+title: Ocean holes and the Eltheric Ocean
+#+description: M15 U15.3: the rare ocean holes in the deep seabed down to drowned dungeons, and the Eltheric Ocean past the map's edge with its weather and small islands
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15 ocean
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Two ways off the charted bay, both part of =LfCaptain= ([[file:captain.org][captain.org]]), both re-derived from the described behaviour of DFO's ocean holes and Eltheric Ocean mods (none of their code): =sea.ocean-holes= and =sea.open-ocean=, off by default and inert while =sea.enabled= is off ([[file:../manual/options.org][manual/options.org]]).  The world side is =src/captain/lf-captain-world.c=; the open ocean's laws are =src/captain/lf-eltheric.h=.
+
+* Ocean holes
+
+An ocean hole is a sea feature ([[file:captain.org][captain.org]], "Sea charts"): one pixel of deep water in a hundred and fifty, in 20 m of water or more (=LF_SEA_CHART_HOLE_DEPTH=), the same in every game.  Each leads to the map's nearest location with a dungeon (by map pixel; the location list is read once from MAPS, =lf_captain_get_holes_near()= resolves =region= and =location=).
+
+A diver near the seabed (within 4 m of it, 1.5 m or more under the surface, not at a helm) within =LF_CAPTAIN_DIVE_REACH= (14 m) of a hole goes down it (=lf_captain_dive_hole()=): the player enters the dungeon at its start (=lf_world_enter_dungeon()=) and the dungeon is flooded with Daggerfall's own dungeon water mechanism: one more region of the player's =LfWater= over the whole of the dungeon's bounds, its surface half a metre under the highest vault (=LF_CAPTAIN_FLOOD_LEVEL= marks it, as =LF_SEA_SURFACE_LEVEL= marks the sea's), so the swim motor, breath, the underwater tint and drowning all work as in any flooded block.  The water is laid again whenever the movement refreshes its regions, and after a load inside (the section keeps the dungeon's space key).  Leaving the dungeon ends it.  The hole is known from then on (on the map).
+
+* The Eltheric Ocean
+
+Daggerfall's world map ends in the sea to the west; the original never lets anyone sail past it.  With =sea.open-ocean= the band of =LF_ELTHERIC_REACH= (24) map pixels round every edge of the map is open ocean (=lf_eltheric_contains()=).
+
+- *The water*: the sea asks Captain's Sea first for any point off the map (=lf_sea_set_open_water_func()=, [[file:ships.org][ships.org]]): =LF_ELTHERIC_DEPTH= (160 m) away from the islands.  So ships float and sail past the edge by the sea's own laws, run aground on an island's shore, and leave the helm wading ashore there; with the option off the water off the map is no water at all, as before, and ships run aground at the edge.
+- *Crossing*: the message "You sail out past the last charted waters into the Eltheric Ocean." going out, "The coasts of the Iliac Bay rise out of the sea again." coming back (=lf_captain_in_open_ocean()=).  Sailing back over the edge is the map again.
+- *The bound*: a ship at the helm past the band is held at its edge, stopped ("Beyond lies only the endless ocean").
+- *Weather*: each weather cell of 16 map pixels has a weather a day (=lf_eltheric_get_weather()=: sunny, cloudy, overcast, fog, rain or thunder, stormier than the bay, never snow), set on the session's weather while the player is out there; the sea's wind follows the weather.
+
+** Islands
+
+The band is cut into cells of 2 map pixels; one cell in five wholly off the map holds an island (=lf_eltheric_get_island()=), the same every time: a name of our own ("Gull Holm"), a middle in the cell's middle three fifths, a radius of 45 .. 110 m and a height of 6 .. 14 m, and a castaways' camp (a tent, a fire pit lit at night, a driftwood rack) or a ruin (a ring of broken columns, a fallen lintel, an old chest).  Its ground is a low dome, height x (1 - (d / r)^2), on a shelf falling a third of a metre a metre to the ocean floor (=lf_sea_island_get_height_at()=).
+
+The islands within 900 m of the player get ground: a grid of 20 x 20 cells of static triangles over their dome and shelf, added to the exterior's collision world and moved with it (=lf_collision_world_add_static()=); they go when the player leaves, and on any change of space.  Setting foot on one (standing within its radius above the sea, not at a helm) finds its cache once: 40 .. 199 gold in a camp, 80 .. 319 in a ruin, and the chart of the nearest charted waters if the player lacks it.  The islands set foot on are saved (=lf_captain_get_visited_islands()=).  They are drawn within 2.5 km (=lf-captain-draw.c=).
+
+* Left
+
+- There is no terrain past the map: under the open water there is nothing to dive to, and only the islands have ground.
+- The drowned dungeon keeps its own enemies; nothing in it is turned into sea creatures.

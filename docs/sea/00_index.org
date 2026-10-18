@@ -1,5 +1,5 @@
 #+title: The sea
-#+description: Real-time sailing, deep water and the harbours of M15 (U15.1): ship types, the sailing laws, the helm, the seabed and the coast, quays, berths, shipyards, crew halls and lighthouses
+#+description: Real-time sailing, deep water and the harbours of M15 (U15.1): ship types, the sailing laws, the helm, the seabed and the coast, quays, berths, shipyards, crew halls and lighthouses; Captain's Sea, cabins, detailed ships, ocean holes and the Eltheric Ocean (U15.3)
 #+authors: Zach Podbielniak
 #+categories: librefall sea m15
 #+created: 2026-10-18T00:00:00-04:00
@@ -11,3 +11,5 @@ The sea arrived in M15 (unit U15.1, [[file:../design/m15-contract.org][m15-contr
 - [[file:ships.org][ships.org]]: the ship types (=data/tables/ships.yaml=, =LfShipTable=), owned ships (=LfShip=), the wind (=LfWind=), the sailing laws (points of sail, buoyancy, crews, cargo, the step, running aground), the helm and its keys, the save section =sea=, the presentation, scripts
 - [[file:seabed.org][seabed.org]]: deep water: the seabed (=LfSeabed=) under Daggerfall's flat sea, the sea regions (the deep-water API M13's fishing asks), the coast of a map pixel and its shoreline, the lowered terrain and the sea's surface in the player's water
 - [[file:harbours.org][harbours.org]]: the harbours (=LfHarbour=) at the coastal towns: quays, berths, the shipyard and the crew hall and their window, the lighthouses at night
+- [[file:captain.org][captain.org]]: Captain's Sea (U15.3, =LfCaptain=): the harbourmasters, contracts and the objective sources naval combat feeds, letters of marque, sea charts, trade goods in the hold, sailing cabins, detailed ships, the save section =captain=
+- [[file:ocean.org][ocean.org]]: the ocean holes down to drowned dungeons and the Eltheric Ocean past the map's edge, its weather and islands (U15.3)

@@ -576,6 +576,47 @@ lf_sea_get_depth(
 );
 
 /**
+ * LfSeaOpenWaterFunc:
+ * @world_x: Daggerfall world X
+ * @world_z: Daggerfall world Z
+ * @out_depth: (out): metres of water there; negative on dry land, its
+ *   height above the sea
+ * @user_data: the data given to lf_sea_set_open_water_func()
+ *
+ * Water the seabed does not know (U15.3: the Eltheric Ocean past the
+ * map's edge and its islands).
+ *
+ * Returns: %TRUE when the function decides the point, %FALSE to leave
+ *   it to the seabed
+ */
+typedef gboolean (*LfSeaOpenWaterFunc)(
+	gdouble   world_x,
+	gdouble   world_z,
+	gdouble  *out_depth,
+	gpointer  user_data
+);
+
+/**
+ * lf_sea_set_open_water_func:
+ * @self: the sea
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): the
+ *   function, %NULL for none
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data when replaced
+ *
+ * M15 (U15.3): the depth, the ground and the regions ask @func first
+ * (lf_sea_get_depth(), the ships' grounding, wading ashore), so water
+ * past the map's edge floats a ship and an island's beach is land.
+ */
+void
+lf_sea_set_open_water_func(
+	LfSea              *self,
+	LfSeaOpenWaterFunc  func,
+	gpointer            user_data,
+	GDestroyNotify      destroy
+);
+
+/**
  * lf_sea_get_player_region:
  * @self: the sea
  *

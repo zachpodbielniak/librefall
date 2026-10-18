@@ -541,6 +541,16 @@
 #include "sea/lf-sea.h"
 #include "ui/windows/sea/lf-ui-sea.h"
 
+/* M15 (U15.3): Captain's Sea, cabins, detailed ships, ocean holes, the
+ * Eltheric Ocean */
+#include "captain/lf-sea-objective.h"
+#include "captain/lf-sea-trade.h"
+#include "captain/lf-sea-contract.h"
+#include "captain/lf-sea-chart.h"
+#include "captain/lf-eltheric.h"
+#include "captain/lf-captain.h"
+#include "ui/windows/captain/lf-ui-captain.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

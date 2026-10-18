@@ -546,7 +546,7 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 
 ** =sea=
 
-Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/]]); off in a plain run, where Daggerfall's sea and its ship travel are as they were.  The other three switches are inert while =sea.enabled= is off.
+Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/]]); off in a plain run, where Daggerfall's sea and its ship travel are as they were.  The other switches are inert while =sea.enabled= is off.  The last five (M15 U15.3) are off by default: Captain's Sea and detailed ships ([[file:../sea/captain.org][sea/captain.org]]), ocean holes and the Eltheric Ocean ([[file:../sea/ocean.org][sea/ocean.org]]).
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -554,6 +554,11 @@ Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/
 | =sea.deep-water= | =true= | boolean | The sea is deep: its ground is lowered to a seabed (Daggerfall's hidden relief) and you swim and dive down to it (terrain loaded from then on) (M15) |
 | =sea.harbours= | =true= | boolean | A quay with berths, a shipyard, a crew hall and a lighthouse at every coastal town (M15) |
 | =sea.lighthouses= | =true= | boolean | The harbours' lighthouses, lit from dusk to dawn with a beam seen far out at sea (M15) |
+| =sea.captain= | =false= | boolean | Captain's Sea: a harbourmaster at every harbour posts contracts (carry a consignment by a deadline, escort a merchantman, hunt pirates, survey the coast), sells letters of marque (a kingdom's enemies become lawful prizes) and sea charts (reefs, wrecks, lanes and holes on the map), and keeps the harbour's market of trade goods carried in your ship's hold (M15) |
+| =sea.cabins= | =false= | boolean | The cog, the caravel and the carrack have a cabin: go below at the helm (the ship-cabin action) with the anchor down to rest, save and keep things in her locker (M15) |
+| =sea.detailed-ships= | =false= | boolean | Ships in more detail: stays, shrouds and ratlines, gun ports with their guns, a bowsprit, a crow's nest, pennants and lanterns lit from dusk to dawn, less of it farther off (M15) |
+| =sea.ocean-holes= | =false= | boolean | Rare holes in the deep seabed: dive into one to come out in a drowned dungeon, flooded to its roof (M15) |
+| =sea.open-ocean= | =false= | boolean | Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (M15) |
 
 ** =input=
 

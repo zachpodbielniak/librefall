@@ -1,0 +1,137 @@
+#+title: Captain's Sea, cabins and detailed ships
+#+description: M15 U15.3: the harbourmasters (contracts, letters of marque, sea charts, trade goods carried in the hold), the objective sources naval combat feeds, sailing cabins, detailed ships, the save section and the script API
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15 captain
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfCaptain= (=src/captain/lf-captain.h=) is the session's Captain's Sea, attached right after =LfSea= ([[file:ships.org][ships.org]]) and riding on its fleet and harbours ([[file:harbours.org][harbours.org]]).  It is re-derived from the described behaviour of the Captain's Sea, sailing cabins and detailed ships mods of Daggerfall Online: none of their code, numbers, meshes or words ([[file:../licenses.org][licenses.org]]).  Every part sits behind its own option, all off by default and inert while =sea.enabled= is off ([[file:../manual/options.org][manual/options.org]]):
+
+| Option | What it adds |
+|--------+--------------|
+| =sea.captain= | a harbourmaster's post at every harbour: contracts, letters of marque, sea charts, the harbour's market of trade goods |
+| =sea.cabins= | the cog, the caravel and the carrack have a cabin to rest, save and keep things in |
+| =sea.detailed-ships= | stays, shrouds, ratlines, gun ports and their guns, a bowsprit, a crow's nest, pennants and lanterns, by distance |
+| =sea.ocean-holes= | the drowned dungeons under the deep sea ([[file:ocean.org][ocean.org]]) |
+| =sea.open-ocean= | the Eltheric Ocean past the map's edge ([[file:ocean.org][ocean.org]]) |
+
+The pure parts are their own headers: =lf-sea-trade.h= (the goods and the markets), =lf-sea-contract.h= (contracts and the boards), =lf-sea-chart.h= (the charts' areas and features), =lf-eltheric.h= (the open ocean) and =lf-sea-objective.h= (the interface naval combat feeds).  The world side (cabins, holes, the open ocean) is =lf-captain-world.c=, the shapes =lf-captain-draw.c=, the window =src/ui/windows/captain/lf-ui-captain.h=.
+
+* The harbourmasters
+
+Every harbour has a harbourmaster's post: a hut with a yellow board at the quay's foot, nine metres out from it on the side away from the shipyard (=lf_captain_get_post()=).  Activating it within =LF_CAPTAIN_REACH= (5 m), not at a helm, emits =LfCaptain::board-activated=; the windowed game opens the harbourmaster's window (=LF_UI_WINDOW_KIND_HARBOURMASTER=, nick =harbourmaster=) on it.  Its lines are =lf_captain_get_offers()=, an =LfCaptainOffer= each (=action=: =contract=, =letter=, =chart=, =buy=, =sell=), in this order:
+
+1. the board's contracts not yet taken;
+2. the letter of marque of the harbour's kingdom, while not held;
+3. the charts of the harbour's area and of the four areas beside it that hold anything, while not known;
+4. the market: a unit of each good to buy into, and to sell from, the ship lying here.
+
+=lf_captain_take_offer()= takes a line (Take in the window): the contract is accepted, the letter and the chart are paid and granted, a unit is bought or sold.  Refusals are =LF_ERROR_NOT_ALLOWED= with the reason ("You do not have enough gold.", "No ship of yours lies at ...'s quay.") shown as the window's note.
+
+* Contracts
+
+A contract (=LfSeaContract=, a boxed value) has a kind, a state, a deadline (a game second), a reward and its objectives.  The kinds (=LfSeaContractKind=):
+
+| Kind | Asks | Met when | Paid at |
+|------+------+----------+---------|
+| =deliver= | carry 4 .. 16 units of a good to another harbour | the ship carrying the consignment is within 150 m of the destination's quay head | the destination |
+| =escort= | see a merchantman to another harbour | the merchantman reaches within 40 m of the destination's quay head | the destination |
+| =hunt= | sink 1 .. 3 pirates | that many pirates sunk by the player (=LfSeaObjectiveSource::ship-sunk=) | the harbour it was taken at |
+| =survey= | sound 2 .. 3 points off the coast (500 .. 1800 m out, in 3 m of water or more) | the player (or the helm's ship) came within 80 m of each | the harbour it was taken at |
+
+Paid "at" a place means: once met, the player (or the ship at the helm) within =LF_CAPTAIN_TURN_IN_REACH= (150 m) of its quay head.  The reward is paid in gold (a letter of credit for a heavy purse, as every payment), the contract becomes =done= and the origin's kingdom thinks a point better of the captain.  A contract whose deadline passes, whose consignment's ship is lost or that the player gives up (=lf_captain_abandon_contract()=) becomes =failed=; a consignment comes off the ship either way.  Both emit =LfCaptain::contract-finished=.  The last twelve finished contracts are kept for the log.
+
+** The board
+
+=lf_sea_contract_generate_board()= is a pure function of the seed, the harbour, the destinations and the period (=LF_SEA_CONTRACT_BOARD_DAYS=, three days): =LF_SEA_CONTRACT_BOARD_SIZE= (four) contracts, ids "HARBOUR:PERIOD:SLOT", drawn with an xorshift of our own so every machine and GLib draws the same.  Voyages need somewhere to go: the destinations are the coastal towns within 40 map pixels (=lf_captain_get_destinations()=); a lone harbour's board offers hunts and surveys only, and a survey with no water to sound becomes a hunt.  Deadlines count from the period's start:
+
+| Kind | Deadline | Reward |
+|------+----------+--------|
+| =deliver= | 2 days + the voyage at 4 m/s, ten-fold | 0.4 x units x the good's base price + a gold piece a 40 m + 50 |
+| =escort= | 3 days + the voyage at 3 m/s, ten-fold | a gold piece a 25 m + 150 |
+| =hunt= | 7 days | 350 a pirate |
+| =survey= | 4 days | 120 + 60 a point |
+
+=lf_captain_get_board()= leaves out the contracts the player has taken; =lf_captain_accept_contract()= takes a copy (refused with =sea.captain= off, taken already, run out; a delivery without a ship of the player's at the origin's quay, or without room in her, for the consignment).
+
+** The consignment and the merchantman
+
+A delivery's consignment goes into the trade ship at the origin (=lf_captain_get_trade_ship()=: one berthed there, else the one at the helm within 150 m of its quay head) and adds its weight to her cargo, so she sits deeper and sails slower ([[file:ships.org][ships.org]]); it is not trade goods and cannot be sold.  The escorted merchantman starts at the origin's quay head and sails straight for the destination at 3 m/s while the player's ship (or the player) keeps within =LF_CAPTAIN_ESCORT_REACH= (300 m) of her; left behind, she waits.  She is drawn as a cog of our own (=lf-captain-draw.c=).
+
+** Objective sources
+
+Naval combat (U15.2) decides when a ship is attacked or sinks; Captain's Sea only listens.  Anything that sinks ships implements the GInterface =LfSeaObjectiveSource= (=lf-sea-objective.h=): two signals, =ship-attacked= and =ship-sunk= (=LfSeaVessel= =pirate= / =merchant= / =navy=, the region whose flag she flies, the world point, whether the player did it), emitted with =lf_sea_objective_source_emit_ship_attacked()= / =_emit_ship_sunk()=, and an optional =get_name=.  =lf_captain_add_objective_source()= listens to one (weakly, until it is removed or finalized); scripts and tests call =lf_captain_notify_ship_attacked()= / =lf_captain_notify_ship_sunk()= directly.  A pirate sunk by the player counts for every active hunt; every attack and sinking by the player is judged by the letters of marque.
+
+* Letters of marque
+
+A letter of marque is a kingdom's licence to privateer: with it the ships of that kingdom's enemies are lawful prizes.  The kingdom of a region is its province faction (=lf_faction_table_get_region_faction()=); its enemies are FACTION.TXT's (=lf_faction_table_is_enemy()=, either way).  =lf_captain_judge_attack()= gives the verdict (=LfMarqueVerdict=):
+
+| Verdict | When |
+|---------+------|
+| =fair-game= | a pirate: anyone may attack her |
+| =licensed= | she flies the flag of an enemy of a kingdom whose letter the player holds (never her own kingdom's letter) |
+| =piracy= | anything else |
+
+The reputation of an attack by the player (=lf_captain_notify_ship_attacked()=; a sinking counts once more): licensed, each issuing kingdom +2 and her kingdom -3 (reason "marque"); piracy, the legal reputation of her region -5 and her kingdom -5 (reason "piracy"); fair game, nothing.  The harbourmaster sells the letter of the harbour's kingdom for 1500 gold, ten less a point of the player's standing with it (at least 750, =lf_captain_get_letter_price()=); a kingdom that thinks ill of the player (standing below 0) will not license.  =lf_captain_grant_letter()= / =_revoke_letter()= for scripts.
+
+* Sea charts
+
+The world map is cut into 32 x 16 areas of 32 x 32 map pixels; a chart covers one ("Sea chart D7": a column letter, A .. Z then AA .. AF, and a row from 1; =lf_sea_chart_area_get_name()=).  A sea's features are the world's, the same in every game: a hash of each sea pixel (our own, no seed) decides whether it holds a reef (one in thirty, in 0.5 .. 12 m of water), a wreck (one in forty, 4 m or more) or an ocean hole (one in a hundred and fifty, =LF_SEA_CHART_HOLE_DEPTH= 20 m or more; [[file:ocean.org][ocean.org]]), at a spot of its own inside the pixel (=lf_sea_chart_feature_at_pixel()=, =lf_sea_chart_scan_area()=; the dice are rolled before the seabed's heights are sampled, so a scan costs little).  =lf_captain_get_chart_features()= adds the lanes: each harbour of the area laid out so far to its nearest neighbour there.
+
+A chart is bought at the harbourmaster's (200 gold and 40 a mark, =lf_captain_get_chart_price()=), found in a wreck, or found in an island's cache ([[file:ocean.org][ocean.org]]).  =lf_captain_reveal_chart()= makes its features known: =lf_captain_get_known_features()=, and the one map (=LfMapModel=, [[file:../map/00_index.org][map/]]) marks each with a custom marker through the marker source "captain" (a lane at its middle).
+
+** Wrecks
+
+A diver near the seabed (within 4 m of it, 1.5 m or more under the surface, not at a helm) within =LF_CAPTAIN_DIVE_REACH= (14 m) of a wreck searches it once: 20 .. 99 gold and the chart of its area if the player lacks it.  Searched wrecks are saved.
+
+* Trade goods
+
+Eight goods (=LfSeaGood=, nicks =fish=, =grain=, =wine=, =timber=, =cloth=, =spices=, =iron=, =salt=), each with a unit's mass and base price of our own (spices are light and dear, iron heavy).  A harbour's market (=LfSeaMarket=, =lf-sea-trade.h=) prices a unit as
+
+- the base price x the harbour's stance (=produces= 0.7, =neutral= 1, =demands= 1.35: every harbour makes one good and wants another, the rest a quarter each way, from a hash of the seed and its id),
+- x the drift (a slow wave, period 23 .. 39 days, amplitude 0.18, its phase from the hash),
+- x the pressure (3% less a unit the player sold there, 3% more a unit bought; 0.6 .. 1.6), which the market forgets by a fifth each day.
+
+The player pays a tenth over the price and is paid a tenth under it; a trade of several units is priced unit by unit as the pressure moves (=lf_sea_market_quote()=).  All of it is a pure function of the seed, the harbour, the good, the day and the trades recorded, so prices drift the same every time and a voyage from a harbour that makes a good to one that wants it pays.
+
+Goods go into, and come out of, the trade ship's hold (=lf_captain_buy_goods()= / =_sell_goods()=): her cargo grows by their weight, refused beyond her capacity ([[file:ships.org][ships.org]]); =lf_captain_get_hold()= and =_get_hold_mass()= read it.  A ship sold or lost loses her goods with her.
+
+* Sailing cabins
+
+With =sea.cabins= the cog, the caravel and the carrack (=lf_captain_has_cabin()=) have a cabin.  At her helm, with her anchor down (or all but still, under 0.5 m/s), the =ship-cabin= action (unbound, [[file:../manual/controls.org][manual/controls.org]]) or =lf_captain_enter_cabin()= goes below: a custom interior of LfWorld's (=lf_world_enter_custom_interior()=, key "cabin:SHIP", prefix =LF_CAPTAIN_CABIN=) laid out from Daggerfall's own ship's hold, the block the caravan uses (=lf_steeds_build_caravan_block()=, read from the player's BLOCKS.BSA at run time).  The sea anchors her and leaves the helm as for any interior.  Inside:
+
+- *rest*: the cabin is the captain's own room; the =rest-start= hook gets an allow vote;
+- *save*: the world's save names the cabin and a load builds it again (the cabin's ship is in the section =captain=);
+- *the locker*: activating anything in the cabin but its door opens the ship's locker (=LfCaptain::locker-opened=; the windowed game shows the sea chest in the loot window).  It is an =LfContainer= of its own per ship (=lf_captain_get_locker()=), saved with the section; a ship sold or lost with things in her locker has them brought to the player, never lost.
+
+Its door (or =ship-cabin= again, =lf_captain_leave_cabin()=) leads back up: the player is put on her deck and takes her helm, her anchor down again.
+
+* Detailed ships
+
+With =sea.detailed-ships= the ships get details of our own over the sea's hulls, drawn by distance (=lf_captain_get_detail_level()=):
+
+| Level | Within | Details |
+|-------+--------+---------|
+| 3 | 120 m | shrouds (three a side a mast) with ratlines, the rail's stanchions, a wheel (a tiller on the small boats), the crow's nest of a caravel's or carrack's main mast |
+| 2 | 400 m | the forestays and backstays, a pennant at each masthead, the bowsprit of the cog and up, gun ports along both sides (2 a side on a cog, 4 on a caravel, 6 on a carrack) and the guns' muzzles in them (caravel and carrack) |
+| 1 | 1200 m | the lanterns: at the stern and the main masthead, lit from dusk to dawn (the city lights' hours) |
+| 0 | beyond | none |
+
+The shapes are immediate triangles, boxes, cylinders and lines like the sea's; no models are uploaded.
+
+* Saves
+
+The section =captain=, version 1 (=LF_SAVE_VERSION_CAPTAIN=, [[file:../save/conversion.org][save/conversion.org]]): =contracts= (=aa{sv}=, every field), =letters= (=ai=), =charts= (=ai=), =found= (=as=, the wrecks searched and holes dived, by id), =holds= (=a{ua{su}}=), =lockers= (=a{uv}=, the items' states), =market= (=a(ssdt)=, the pressure), =islands= (=as=, those set foot on), =cabin= and =cabin-anchored=, =flooded= (the drowned dungeon's space key).  Everything is checked before anything changes; a broken section is skipped with a message, costing the contracts and charts, never the character.  A save without the section starts with none.
+
+* Scripts
+
+=lf.captain.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): the options, the posts, offers and Take, the boards, contracts and their turn-ins, sinkings and verdicts, letters, charts and features, prices and trades, the cabins and lockers, holes and diving, the open ocean and its islands, the harbourmaster's window.
+
+* Left
+
+- The harbourmasters stand in their own huts: Daggerfall's people do not talk about contracts.
+- Hunts count what an objective source reports; until naval combat (U15.2) lands only scripts sink pirates.
+- The escorted merchantman sails a straight line and cannot be attacked; U15.2's sea lanes may later carry her.

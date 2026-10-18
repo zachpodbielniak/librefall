@@ -84,6 +84,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =ship-anchor= | unbound (drop or weigh the anchor at the helm; Jump does the same; M15) |
 | =ship-sail-raise= | unbound (a quarter more canvas at the helm; Run + Forward sets it gradually; M15) |
 | =ship-sail-lower= | unbound (a quarter less canvas at the helm; Run + Back takes it in; M15) |
+| =ship-cabin= | unbound (at the helm of a cog, caravel or carrack with the anchor down, go below to her cabin; in the cabin, back up to the helm; with =sea.cabins=; M15) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

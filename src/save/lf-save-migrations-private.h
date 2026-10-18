@@ -80,6 +80,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
 #define LF_SAVE_VERSION_SEA            (1)   /* sea/lf-sea.c (U15.1) */
+#define LF_SAVE_VERSION_CAPTAIN        (1)   /* captain/lf-captain.c (U15.3) */
 
 /*
  * lf_save_migrations_builtin_version:

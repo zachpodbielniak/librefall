@@ -1760,6 +1760,9 @@ create_m7(LfSession *self)
 	/* M15 (U15.1): owned ships at the helm, the harbours, deep water
 	 * (save section "sea", sea.*) */
 	lf_sea_attach(self);
+	/* M15 (U15.3): Captain's Sea, cabins, ocean holes, the Eltheric Ocean
+	 * (save section "captain", sea.captain and the other sea.* options) */
+	lf_captain_attach(self);
 }
 
 /*

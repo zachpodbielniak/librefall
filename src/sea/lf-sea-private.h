@@ -43,6 +43,11 @@ struct _LfSea {
 
 	gpointer       view;         /* lf-sea-draw.c's GPU side */
 	GDestroyNotify view_free;
+
+	/* M15 (U15.3): water past the seabed (the Eltheric Ocean) */
+	LfSeaOpenWaterFunc open_water;
+	gpointer           open_water_data;
+	GDestroyNotify     open_water_destroy;
 };
 
 /* lf-sea.c: a boolean option (FALSE without a config) */
