@@ -99,6 +99,11 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.lut-dir= | =null= | path | A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables |
 | =video.colour-lut= | =null= | path | A =.cube= colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
+| =video.sky-bodies= | =false= | boolean | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky (M14; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
+| =video.sky-procedural= | =false= | boolean | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) (M14) |
+| =video.sky-clouds= | =false= | boolean | Draw a drifting, layered cloud deck whose cover follows the weather (M14) |
+| =video.sky-cloud-shadows= | =false= | boolean | The clouds' shadows drift over the ground by day (with video.sky-clouds) (M14) |
+| =video.sky-time-lapse= | =false= | boolean | While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time (M14) |
 
 ** =camera=
 
@@ -739,6 +744,20 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 |-----+---------+--------+---------|
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+
+** =weather=
+
+The simulated weather of M14 (U14.2, [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]).  All off by default: the classic weather, rolled per climate every morning.  =distant-storms= and =rain-curtains= need =fronts=; =world.weather= off still keeps it sunny.  =snow-cover= and =seasonal-flats= apply to the land loaded after the change.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =weather.fronts= | =false= | boolean | Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them |
+| =weather.distant-storms= | =false= | boolean | Storm clouds and their lightning on the horizon where a storm is near (with weather.fronts) |
+| =weather.thunder-delay= | =false= | boolean | Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound |
+| =weather.rain-curtains= | =false= | boolean | Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts) |
+| =weather.wind= | =false= | boolean | Each day has its wind (direction and strength): trees and plants sway with it and clouds and fronts drift with it |
+| =weather.snow-cover= | =false= | boolean | Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
+| =weather.seasonal-flats= | =false= | boolean | Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter |
 
 ** =input=
 

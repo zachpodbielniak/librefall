@@ -22,5 +22,6 @@
 - [[file:buildings.org][buildings.org]]: LfBuildingDirectory, the buildings of a town: the MAPS merge, names from FALL.EXE, hours, doors, discovery, the town map's plates (M6, U6.2)
 - [[file:performance.org][performance.org]]: frame timing (LIBREFALL_PERF_LOG), the perf scenes (tests/perf), GPU billboards, map pixel culling, streaming and collision costs, measurements before and after (performance lane)
 - [[file:location-alerts.org][location-alerts.org]]: LfLocationAlerts, "You are entering ..." and the dungeons' flavour lines (M7 parity)
+- [[file:enhanced-sky.org][enhanced-sky.org]]: M14 U14.2: sun and moon discs with the calendar's phases, stars, the procedural sky by weather preset, clouds and cloud shadows, weather fronts and the weather map (LfAtmosphere), distant storms, bolts and delayed thunder, rain curtains, the rest time-lapse, wind in the flora, lying snow and tracks, seasonal flats (LfSkyView)
 - [[file:weather.org][weather.org]]: LfWeather, regional weather from the climate weathers, sky, fog, sunlight, music and ambience, the rain/snow/fog view (M8 lane travel)
 - [[file:custom-dungeons.org][custom-dungeons.org]]: LfCustomDungeon, dungeons laid out by the game from RDB blocks (a roster, overrides), entered, left and saved by LfWorld (M13 U13.4)

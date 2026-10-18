@@ -186,6 +186,18 @@ lf_rest_get_hours_requested(LfRest *self);
  * why.
  */
 
+/**
+ * lf_rest_get_hour_progress:
+ * @self: an #LfRest
+ *
+ * M14 U14.2: how far the rest is into its next game hour (the sky's
+ * time-lapse glides through it).
+ *
+ * Returns: 0 .. 1; 0 when not resting
+ */
+gdouble
+lf_rest_get_hour_progress(LfRest *self);
+
 G_END_DECLS
 
 #endif /* LF_REST_H */

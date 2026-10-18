@@ -609,10 +609,15 @@
 #include "activities/lf-world-lore.h"
 #include "activities/lf-activities.h"
 #include "ui/windows/activities/lf-ui-activities.h"
+
 /* M14 (U14.1): shadows, volumetric air, clustered lights, interior
  * lighting rules, colour lookup tables */
 #include "look/lf-render-quality.h"
 #include "look/lf-look-luts.h"
+
+/* M14 (U14.2): the enhanced sky and weather */
+#include "world/lf-atmosphere.h"
+#include "world/lf-sky-view.h"
 
 #undef LIBREFALL_INSIDE
 

@@ -594,6 +594,26 @@ lf_game_draw_shadows(
 	gint    height
 );
 
+/*
+ * M14 (U14.2), lf-game-sky.c: the enhanced sky and weather on screen.
+ * lf_game_present_sky() makes the game's #LfSkyView (kept as object
+ * data) on first use, gives it to the exterior overworld, syncs it and
+ * the weather view's thunder delay once a frame; the storm's and the
+ * horizon's thunder play through the session.  lf_game_shutdown_sky()
+ * drops the GPU parts while the window is alive.
+ */
+G_GNUC_INTERNAL void
+lf_game_present_sky(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_sky(LfGame *game);
+
+G_GNUC_INTERNAL LfSkyView *
+lf_game_get_sky_view(LfGame *game);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

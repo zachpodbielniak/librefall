@@ -1789,6 +1789,9 @@ create_m7(LfSession *self)
 	/* M13 (U13.9): things to do (save section "activities"; the family
 	 * tree is the account's file) */
 	lf_activities_attach(self);
+	/* M14 (U14.2): weather fronts, the daily wind, lying snow (save
+	 * section "atmosphere"; weather.*) */
+	lf_atmosphere_attach(self);
 }
 
 /*

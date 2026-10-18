@@ -113,6 +113,10 @@ struct _LfMapModel {
 	gint                region;        /* the chosen region, -1 the player's */
 	gint                selected;
 	LfRoadNetwork      *roads;         /* M10 U10.2's network, inked on the world tabs */
+	LfAtmosphere       *weather;       /* M14 U14.2's fronts, painted on the world tabs */
+	guint64             weather_steps; /* the field's step count painted */
+	LfWorldSeason       weather_season;
+	gint64              weather_day;
 
 	/* the player */
 	gboolean            has_player;
@@ -355,6 +359,7 @@ lf_map_model_dispose(GObject *object)
 	self = LF_MAP_MODEL(object);
 	g_clear_object(&self->town);
 	g_clear_object(&self->roads);
+	g_clear_object(&self->weather);
 	g_clear_object(&self->geometry);
 	g_clear_object(&self->automap);
 	g_clear_object(&self->plan);
@@ -891,6 +896,47 @@ lf_map_model_set_roads(
 
 	if (g_set_object(&self->roads, roads))
 		changed(self);
+}
+
+/* documented in lf-map-model.h */
+void
+lf_map_model_set_weather(
+	LfMapModel    *self,
+	LfAtmosphere  *atmosphere,
+	LfWorldSeason  season,
+	gint64         day
+){
+	gboolean differs;
+	guint64 steps;
+
+	g_return_if_fail(LF_IS_MAP_MODEL(self));
+	g_return_if_fail(atmosphere == NULL || LF_IS_ATMOSPHERE(atmosphere));
+
+	steps = atmosphere != NULL ?
+	        lrg_weather_field_get_step_count(lf_atmosphere_get_field(atmosphere)) : 0;
+	differs = g_set_object(&self->weather, atmosphere) || steps != self->weather_steps ||
+	          season != self->weather_season || day != self->weather_day;
+	self->weather_steps = steps;
+	self->weather_season = season;
+	self->weather_day = day;
+	if (differs)
+		changed(self);
+}
+
+/* documented in lf-map-model.h */
+LfAtmosphere *
+lf_map_model_get_weather(
+	LfMapModel    *self,
+	LfWorldSeason *out_season,
+	gint64        *out_day
+){
+	g_return_val_if_fail(LF_IS_MAP_MODEL(self), NULL);
+
+	if (out_season != NULL)
+		*out_season = self->weather_season;
+	if (out_day != NULL)
+		*out_day = self->weather_day;
+	return self->weather;
 }
 
 LfRoadNetwork *
@@ -2025,6 +2071,24 @@ lf_map_model_refresh(
 		journey = lf_journey_get_for_session(session);
 		if (journey != NULL && lf_journey_get_roads(journey) != NULL)
 			lf_map_model_set_roads(self, lf_journey_get_roads(journey));
+	}
+
+	/* M14 (U14.2): the weather fronts over the land, with weather.fronts */
+	{
+		LfAtmosphere *atmosphere;
+		LfWorldTime *clock;
+		gboolean fronts;
+
+		fronts = FALSE;
+		if (lf_session_get_config(session) != NULL)
+			g_object_get(lf_session_get_config(session), "weather-fronts", &fronts, NULL);
+		atmosphere = lf_atmosphere_get_for_session(session);
+		clock = lf_session_get_world_time(session);
+		if (fronts && atmosphere != NULL && clock != NULL)
+			lf_map_model_set_weather(self, atmosphere, lf_world_time_get_season(clock),
+			                         (gint64)(lf_world_time_to_classic(clock) / 1440u));
+		else
+			lf_map_model_set_weather(self, NULL, LF_WORLD_SEASON_SUMMER, 0);
 	}
 
 	/* the town and the dungeon */

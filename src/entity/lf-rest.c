@@ -464,6 +464,16 @@ lf_rest_cancel(LfRest *self)
 	finish(self, LF_REST_END_REASON_CANCELLED);
 }
 
+gdouble
+lf_rest_get_hour_progress(LfRest *self)
+{
+	g_return_val_if_fail(LF_IS_REST(self), 0.0);
+
+	if (!self->resting)
+		return 0.0;
+	return CLAMP(self->timer / LF_REST_HOUR_SECONDS, 0.0, 1.0);
+}
+
 gboolean
 lf_rest_is_resting(LfRest *self)
 {

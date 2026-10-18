@@ -282,6 +282,18 @@ play_effect(
 
 	switch (self->preset) {
 	case LF_AMBIENT_PRESET_STORM:
+		/* M14 U14.2: with weather.thunder-delay the storm's bolts bring
+		 * their own thunder; the random claps would double it */
+		if (self->config != NULL) {
+			gboolean delayed;
+
+			delayed = FALSE;
+			g_object_get(self->config, "weather-thunder-delay", &delayed, NULL);
+			if (delayed)
+				return;
+		}
+		play_flat(self, session, clip);
+		break;
 	case LF_AMBIENT_PRESET_RAIN:
 		play_flat(self, session, clip);
 		break;
