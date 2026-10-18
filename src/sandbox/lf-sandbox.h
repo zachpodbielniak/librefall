@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M20.  librefall's policy on top of libregnum's LrgSandbox (Landlock,
+ * Tooling lane.  librefall's policy on top of libregnum's LrgSandbox (Landlock,
  * seccomp, no_new_privs): which paths the game may read, the only two
  * places it may write (the save directory and the saved-variables
  * directories of the scripting runtime), no programs started, no network

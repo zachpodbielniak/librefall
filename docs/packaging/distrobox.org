@@ -1,7 +1,7 @@
 #+title: Distroboxes
 #+description: make distrobox: librefall built in a Fedora, Ubuntu or Arch distrobox from a sources-only copy, installed into the box's /usr, its commands exported to the host
 #+authors: Zach Podbielniak
-#+categories: librefall packaging m20
+#+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0
@@ -41,4 +41,4 @@ Every step can be rerun: an interrupted box resumes with the same command.  One 
 
 * What was verified
 
-On 2026-10-18 (Fedora 44 host, rootless podman, distrobox) =packaging/distrobox.sh= built, installed and exported librefall in fresh =fedora:44=, =ubuntu:24.04= and =archlinux:latest= boxes (=--name librefall-m20-*= test boxes, removed afterwards), and the exported =librefall --version= ran on the host.
+On 2026-10-18 (Fedora 44 host, rootless podman, distrobox) =packaging/distrobox.sh= built, installed and exported librefall in fresh =fedora:44=, =ubuntu:24.04= and =archlinux:latest= boxes (=--name librefall-m20-*= test boxes (the test boxes keep the branch's name), removed afterwards), and the exported =librefall --version= ran on the host.

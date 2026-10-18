@@ -1,5 +1,5 @@
 /*
- * test-packaging.c - M20: the package map and its generated tables
+ * test-packaging.c - tooling lane: the package map and its generated tables
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later

@@ -60,7 +60,7 @@ UBSAN ?= 0
 BUILD_GIR ?= 1
 
 # =============================================================================
-# Packaging (M20: packaging/packaging.mk, docs/packaging/)
+# Packaging (tooling lane: packaging/packaging.mk, docs/packaging/)
 # =============================================================================
 
 # The Fedora release the container images (Containerfile) and the default

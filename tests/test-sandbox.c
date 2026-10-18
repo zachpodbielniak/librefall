@@ -1,5 +1,5 @@
 /*
- * test-sandbox.c - M20: --sandbox, the game's and the server's policy
+ * test-sandbox.c - tooling lane: --sandbox, the game's and the server's policy
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later

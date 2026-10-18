@@ -38,6 +38,7 @@ build/release/librefall --new-game --quick-start --camera third   # straight int
 | raylib (via graylib), X11 and OpenGL | required | =mesa-libGL-devel mesa-libEGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel= | =mesa libglvnd libx11 libxrandr libxinerama libxcursor libxi= | =libgl-dev libegl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev= |
 | raylib Wayland backend (real mouse lock in Wayland sessions) | recommended | =wayland-devel wayland-protocols-devel libxkbcommon-devel= | =wayland wayland-protocols libxkbcommon= | =libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev= |
 | libregnum required extras | required | =openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel= | =openssl sqlite postgresql-libs zlib readline= | =libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libreadline-dev= |
+| GnuTLS (online play: librefall-server's TLS and --generate-cert, M16) | recommended | =gnutls-devel= | =gnutls= | =libgnutls28-dev= |
 | Sound (ALSA backend; PipeWire/PulseAudio at run time) | recommended | =alsa-lib-devel= | =alsa-lib= | =libasound2-dev= |
 | Run time: TLS for GIO, the General MIDI SoundFont for music | recommended | =glib-networking fluid-soundfont-gm= | =glib-networking soundfont-fluid= | =glib-networking fluid-soundfont-gm= |
 | Lua scripting backend (LuaJIT) | optional | =luajit-devel= | =luajit= | =libluajit-5.1-dev= |

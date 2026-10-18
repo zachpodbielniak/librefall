@@ -59,7 +59,7 @@ src/
   society/ talk/ economy/ crime/ ui/windows/<area>/  M6 (docs/design/m6-contract.org)
   magic/special/ magic/artifacts/ quest/special/ ui/windows/{daedra,credits}/   M7 (docs/design/m7-contract.org)
   mw/                    M9 U9.4: the opt-in Morrowind readers (install, BSA, ESM, NIF, KF, VFS)
-  sandbox/               M20: --sandbox, librefall's policy on libregnum's LrgSandbox
+  sandbox/               tooling lane: --sandbox, librefall's policy on libregnum's LrgSandbox
 tools/                   standalone CLIs linked against liblibrefall; tools/lf-dump-*.c are
                          lf-dump subcommands (table in tools/lf-dump.h), not separate tools
 tests/                   test-*.c, one GTest binary each (wildcards: no Makefile edit for new ones);
@@ -76,7 +76,7 @@ docs/                    org-mode documentation, one directory per subsystem; do
                          user manual, docs/api/headers.org maps every public header to its page,
                          docs/design/ holds the milestone contracts and the parity audit
 deps/libregnum           engine submodule (brings graylib, raylib, yaml-glib, crispy)
-packaging/               M20: deps.yaml (the one package map), install-deps.sh, export-sources.sh,
+packaging/               tooling lane: deps.yaml (the one package map), install-deps.sh, export-sources.sh,
                          distrobox.sh, appimage/, packaging.mk (make install-deps, appimage,
                          distrobox, build-container); Containerfile and .forgejo/ at the top
 trees/                   git worktrees for feature work (not committed)

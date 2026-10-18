@@ -1,11 +1,11 @@
 #+title: Sandbox
-#+description: --sandbox (M20): the game and the server confined with Landlock, seccomp and no_new_privs, the saved variables, the bubblewrap layer
+#+description: --sandbox (tooling lane): the game and the server confined with Landlock, seccomp and no_new_privs, the saved variables, the bubblewrap layer
 #+authors: Zach Podbielniak
-#+categories: librefall sandbox m20
+#+categories: librefall sandbox tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0
 
-The sandbox arrived in M20 ([[file:../design/m20-contract.org][m20-contract.org]]).  It is off unless =--sandbox= (=sandbox.enabled=) is given; a plain run is unchanged.
+The sandbox is part of the tooling lane's packaging and sandbox work ([[file:../design/packaging.org][design/packaging.org]]).  It is off unless =--sandbox= (=sandbox.enabled=) is given; a plain run is unchanged.
 
 - [[file:sandbox.org][sandbox.org]]: what =--sandbox= does and why: the lock point, what stays readable and writable, the network, crispy C code and programs, the saved variables, the bubblewrap layer, the server's policy, the tests and the limits

@@ -115,7 +115,7 @@ lf_fs_get_account_config_dir(void);
  * `librefall/` holds the bundled mods, the default configuration and the
  * desktop files.  `$LIBREFALL_DATADIR`, when set to an absolute path,
  * replaces the compiled-in one, so a relocated install (the AppImage)
- * finds its own data (M20).
+ * finds its own data (tooling lane).
  *
  * Returns: (transfer none): the directory
  */

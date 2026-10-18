@@ -1,5 +1,5 @@
 # packaging/packaging.mk - install-deps, the AppImage, the distroboxes and
-# the container images (M20)
+# the container images (tooling lane)
 #
 # Copyright (C) 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later

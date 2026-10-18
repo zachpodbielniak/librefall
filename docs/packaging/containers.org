@@ -1,7 +1,7 @@
 #+title: Container images
 #+description: make build-container / push-container: the librefall and librefall-server images from one multi-stage Containerfile on Fedora, tags, volumes, the server's user and port
 #+authors: Zach Podbielniak
-#+categories: librefall packaging m20
+#+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0
@@ -42,12 +42,12 @@ Neither image contains game data, headers or static libraries.
 
 #+begin_src sh
 # the game, headless, with your data and a saves volume
-podman run --rm -v ~/games/DAGGER:/data/dagger:ro,Z \
+podman run --rm --security-opt label=disable -v ~/games/DAGGER:/data/dagger:ro \
     -v librefall-saves:/home/player/.local/share/librefall \
     quay.io/zachpodbielniak/librefall:0.14.0 --no-window --new-game --quick-start --frames 600
 
 # windowed through the host's Wayland socket and GPU
-podman run --rm -it -v ~/games/DAGGER:/data/dagger:ro,Z \
+podman run --rm -it --security-opt label=disable -v ~/games/DAGGER:/data/dagger:ro \
     -e WAYLAND_DISPLAY -e XDG_RUNTIME_DIR=/run/user/1000 \
     -v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/run/user/1000/$WAYLAND_DISPLAY" \
     --device /dev/dri --userns keep-id \
@@ -55,11 +55,11 @@ podman run --rm -it -v ~/games/DAGGER:/data/dagger:ro,Z \
 
 # the server (M16 on)
 podman run -d --name realm -p 7710:7710 \
-    -v ~/games/DAGGER:/data/dagger:ro,Z -v realm-state:/var/lib/librefall-server \
+    --security-opt label=disable -v ~/games/DAGGER:/data/dagger:ro -v realm-state:/var/lib/librefall-server \
     quay.io/zachpodbielniak/librefall-server:0.14.0
 #+end_src
 
-The Daggerfall data is a read-only volume at =/data/dagger= (=LIBREFALL_ARENA2=/data/dagger/ARENA2= is set; mount the directory that holds =ARENA2=, so =FALL.EXE= beside it is found).  The game's saves, configuration and mods live in its home (=/home/player=, a volume for =.local/share/librefall=); the server's state in =/var/lib/librefall-server=.  =--sandbox= works in both (Landlock and seccomp need no privileges; podman's default seccomp profile allows the =landlock_*= and =seccomp= calls); the server's =CMD= gains =--sandbox= in the M16 integration, when =librefall-server= has the flag ([[file:../sandbox/sandbox.org][sandbox/sandbox.org]]).
+On SELinux hosts use =--security-opt label=disable= for the data rather than =:z= / =:Z=: those relabel the files of your Daggerfall install (=container_file_t=) on the host; =restorecon -RF DIR= puts the labels back.  The Daggerfall data is a read-only volume at =/data/dagger= (=LIBREFALL_ARENA2=/data/dagger/ARENA2= is set; mount the directory that holds =ARENA2=, so =FALL.EXE= beside it is found).  The game's saves, configuration and mods live in its home (=/home/player=, a volume for =.local/share/librefall=); the server's state in =/var/lib/librefall-server=.  =--sandbox= works in both (Landlock and seccomp need no privileges; podman's default seccomp profile allows the =landlock_*= and =seccomp= calls); the server's =CMD= gains =--sandbox= in the M16 integration, when =librefall-server= has the flag ([[file:../sandbox/sandbox.org][sandbox/sandbox.org]]).
 
 * The Forgejo release
 

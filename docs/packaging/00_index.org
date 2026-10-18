@@ -1,12 +1,12 @@
 #+title: Packaging
-#+description: M20: the per-distribution package map, the AppImage, the distroboxes, the container images and the Forgejo workflows
+#+description: tooling lane: the per-distribution package map, the AppImage, the distroboxes, the container images and the Forgejo workflows
 #+authors: Zach Podbielniak
-#+categories: librefall packaging m20
+#+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0
 
-How librefall is built for other machines (M20, [[file:../design/m20-contract.org][m20-contract.org]]).  Every build here happens in a container or a distrobox from a sources-only copy of the checkout (=packaging/export-sources.sh=), never in the checkout and never by installing packages on the host.
+How librefall is built for other machines (the roadmap's tooling lane, [[file:../design/packaging.org][design/packaging.org]]).  Every build here happens in a container or a distrobox from a sources-only copy of the checkout (=packaging/export-sources.sh=), never in the checkout and never by installing packages on the host.
 
 - [[file:packages.org][packages.org]]: =packaging/deps.yaml=, the one package map for Fedora, Arch and Ubuntu; =make install-deps=, =make regen-deps=
 - [[file:appimage.org][appimage.org]]: =make appimage= and =make test-appimage=: the self-contained AppImage, what it bundles and what it leaves to the host

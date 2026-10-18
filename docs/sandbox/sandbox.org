@@ -1,7 +1,7 @@
 #+title: --sandbox
 #+description: The game and the server confined with Landlock, seccomp and no_new_privs: the lock point, the read-only and writable places, the network, crispy C, the saved variables, bubblewrap, the server
 #+authors: Zach Podbielniak
-#+categories: librefall sandbox m20
+#+categories: librefall sandbox tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0
@@ -64,7 +64,7 @@ Offline (the only play this build has) the game gets no network: seccomp refuses
 
 * Saved variables
 
-Script mods had no place of their own to keep files (their settings live in =mod-settings.yaml=, a user file).  M20 adds one per mod:
+Script mods had no place of their own to keep files (their settings live in =mod-settings.yaml=, a user file).  The sandbox work adds one per mod:
 
 #+begin_src lua
 local dir = lf.mod.saved_variables_dir()      -- ~/.local/share/librefall/saved-variables/mods/<mod-id>
@@ -109,4 +109,4 @@ Exit status 10: the sandbox could not be applied (no Landlock with =sandbox.requ
 
 - =tests/test-sandbox.c= (hermetic): the saved-variables directories and refused mod ids; the game policy (writable saves, saved variables, addon variables and =sandbox.write-paths=; read-only ARENA2, configuration, mods and =/usr=; the GPU and sound devices but not =/dev=; no network, no exec); the options and nicks; the bubblewrap command line; then in a forked child the sandbox applied for real with a Lua mod loaded before the lock: =execve= fails with =EPERM=, IP sockets with =EACCES=, ARENA2 and =config.c= are still read, writes to ARENA2, =config.c=, =config.yaml=, the mods directory and the profile's files fail with =EACCES=, a save, a mod's saved-variables directory created after the lock and an addon variables file are written; the Lua mod writes its saved variables but cannot open =config.c=, =os.execute= or =io.popen=; and the server policy (the listen port binds, another port does not, no exec, the state writable, the configuration not).  The applied cases skip only on a kernel without Landlock (ABI 4 for the server's ports).
 - libregnum's =tests/test-sandbox.c= covers the mechanisms (filesystem, seccomp alone, =allow-exec=, the server and client port rules, the thread that ran before the lock).
-- =tests/window/m20-sandbox.lua= (=make test-window=): the quick start in a sandboxed window (GPU, sound and input under the sandbox) and a quicksave.
+- =tests/window/sandbox.lua= (=make test-window=): the quick start in a sandboxed window (GPU, sound and input under the sandbox) and a quicksave.

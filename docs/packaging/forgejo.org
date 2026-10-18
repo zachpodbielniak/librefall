@@ -1,7 +1,7 @@
 #+title: Forgejo workflows
 #+description: .forgejo/workflows: ci.yaml builds and tests every push and pull request, release.yaml builds the AppImage and the images for v* tags and attaches the AppImage to the release
 #+authors: Zach Podbielniak
-#+categories: librefall packaging m20
+#+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0

@@ -657,7 +657,7 @@
 #include "sea/lf-harbour.h"
 #include "sea/lf-sea.h"
 #include "ui/windows/sea/lf-ui-sea.h"
-/* M20: --sandbox */
+/* tooling lane: --sandbox */
 #include "sandbox/lf-sandbox.h"
 
 #undef LIBREFALL_INSIDE

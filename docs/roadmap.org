@@ -4,7 +4,7 @@
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-18T09:00:00-04:00
-#+version: 0.9.0
+#+version: 0.9.1
 
 * Milestone 1: asset layer and world viewer
 
@@ -449,6 +449,7 @@ The server runs librefall's own session: =librefall-server= is the headless, see
 ** Lane: tooling (micro releases at any time)
 
 - Packaging: a Flatpak manifest and an RPM spec (instead of DFO's Electron launcher and updater).
+- Packaging and sandbox (done on =feat/m20-packaging=, design: [[file:design/packaging.org][design/packaging.org]]): one package map (=packaging/deps.yaml=) for Fedora, Arch and Ubuntu with =make install-deps= and generated package tables ([[file:packaging/packages.org][packaging/packages.org]]); =make appimage= / =test-appimage= ([[file:packaging/appimage.org][packaging/appimage.org]]); =make distrobox= for Fedora, Ubuntu and Arch ([[file:packaging/distrobox.org][packaging/distrobox.org]]); =make build-container= / =push-container= for the game and server images ([[file:packaging/containers.org][packaging/containers.org]]); Forgejo build-and-test and tag-release workflows ([[file:packaging/forgejo.org][packaging/forgejo.org]]); =--sandbox= (Landlock, seccomp, no_new_privs on libregnum's =LrgSandbox=) for the game and the server's policy ([[file:sandbox/sandbox.org][sandbox/sandbox.org]]).
 - =lf-dump= round-trips blocks and locations to YAML, then a world editor on libregnum's =src/editor/= (DFO's POI editor).
 - A differential parity harness against Daggerfall Unity's readers over all of ARENA2, mutation testing, change-impact test selection, a test over =licenses.org='s vendored-work table.
 - An MCP server (mcp-glib) to inspect and drive a running game, and a cmacs live hook / config REPL.

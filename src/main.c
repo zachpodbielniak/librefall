@@ -11,7 +11,7 @@
  *   4. command line overrides
  *   5. Daggerfall data directory resolved (LIBREFALL_ARENA2 wins)
  *   6. mods discovered and loaded (overlays over ARENA2, script handlers);
- *      with --sandbox the process is sandboxed right after (M20)
+ *      with --sandbox the process is sandboxed right after (tooling lane)
  *   7. a new game (the default: LfSession + LfNewGame, windowed through
  *      LfGame or headless with --no-window), or the viewer when a viewer
  *      flag is given (--location, --dungeon, --building, --overworld,
@@ -513,7 +513,7 @@ apply_cli_overrides(LfConfig *config)
 	/* M14 (U14.7): the headset */
 	if (opt_vr)
 		g_object_set(config, "video-vr", TRUE, NULL);
-	/* M20: the sandbox */
+	/* tooling lane: the sandbox */
 	if (opt_sandbox)
 		g_object_set(config, "sandbox-enabled", TRUE, NULL);
 	/* lanes: the quest sources */
@@ -1789,7 +1789,7 @@ run_new_game(
 
 /*
  * sandbox_network:
- * M20: what network the sandboxed game keeps.  Offline play (the only
+ * tooling lane: what network the sandboxed game keeps.  Offline play (the only
  * play on this build) needs none; the online feature (M16) asks for
  * LRG_SANDBOX_NETWORK_CLIENT with its server's port when it is on.
  */
@@ -1805,7 +1805,7 @@ sandbox_network(
 
 /*
  * sandbox_reexec_bwrap:
- * M20: sandbox.bubblewrap re-executes the process inside bubblewrap
+ * tooling lane: sandbox.bubblewrap re-executes the process inside bubblewrap
  * (once: the process inside sees LIBREFALL_SANDBOX_OUTER).  Returns only
  * when it did not re-execute: "never", already inside, or "auto" without
  * a usable bwrap; FALSE when "always" cannot have it (reported).
@@ -1860,7 +1860,7 @@ sandbox_reexec_bwrap(
 
 /*
  * apply_sandbox:
- * M20: the lock.  Called once the mods are loaded (their crispy C code
+ * tooling lane: the lock.  Called once the mods are loaded (their crispy C code
  * is compiled and loaded by now) and before the window opens.
  */
 static gboolean
@@ -1918,7 +1918,7 @@ restart_into_profile(
 	g_ptr_array_add(args, (gpointer)"--profile");
 	g_ptr_array_add(args, (gpointer)profile);
 	g_ptr_array_add(args, NULL);
-	/* M20: a sandboxed process cannot start programs, itself included */
+	/* tooling lane: a sandboxed process cannot start programs, itself included */
 	if (lf_sandbox_is_active()) {
 		g_printerr("librefall: the sandbox cannot restart the game; start it again with "
 		           "--profile %s\n", profile);
@@ -2168,7 +2168,7 @@ main(
 		lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
 	lf_hook_bus_emit(hooks, mounted);
 
-	/* M20: an outer bubblewrap layer re-executes the game inside it now,
+	/* tooling lane: an outer bubblewrap layer re-executes the game inside it now,
 	 * before the mods are compiled and loaded */
 	{
 		gboolean sandbox;
@@ -2204,7 +2204,7 @@ main(
 		mods = load_mods(config, hooks, vfs);
 	}
 
-	/* M20: the sandbox locks in here: mods and config.c are compiled
+	/* tooling lane: the sandbox locks in here: mods and config.c are compiled
 	 * and loaded, the window and the sound are not open yet */
 	{
 		gboolean sandbox;

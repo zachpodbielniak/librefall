@@ -1,4 +1,4 @@
--- m20-sandbox.lua - the game window under --sandbox (M20)
+-- sandbox.lua - the game window under --sandbox (tooling lane)
 --
 -- Copyright (C) 2026 Zach Podbielniak
 -- SPDX-License-Identifier: AGPL-3.0-or-later

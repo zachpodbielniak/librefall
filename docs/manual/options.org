@@ -840,7 +840,7 @@ Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/
 
 ** =sandbox=
 
-Running sandboxed (M20, [[file:../sandbox/sandbox.org][sandbox/sandbox.org]]); off in a plain run.  Read at start-up: changes in a running game do nothing.
+Running sandboxed (tooling lane, [[file:../sandbox/sandbox.org][sandbox/sandbox.org]]); off in a plain run.  Read at start-up: changes in a running game do nothing.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|

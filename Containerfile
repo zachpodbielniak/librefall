@@ -18,7 +18,7 @@
 # Neither image contains game data: mount your Daggerfall data at run time
 # (docs/packaging/containers.org):
 #
-#   podman run --rm -it -v ~/games/DAGGER:/data/dagger:ro,Z \
+#   podman run --rm -it --security-opt label=disable -v ~/games/DAGGER:/data/dagger:ro \
 #       quay.io/zachpodbielniak/librefall:VERSION --no-window --new-game
 #
 # FEDORA_VERSION comes from config.mk (FEDORA_VERSION, --build-arg).
@@ -34,7 +34,7 @@ ARG FEDORA_VERSION=44
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
 
 ARG JOBS=4
-ARG BUILD_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,audio,runtime,scripting-lua,scripting-gi,dfmod,vr
+ARG BUILD_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,tls,audio,runtime,scripting-lua,scripting-gi,dfmod,vr
 
 COPY packaging/install-deps.sh packaging/deps.yaml /opt/librefall-packaging/
 RUN /opt/librefall-packaging/install-deps.sh --yes --distro fedora --groups "${BUILD_GROUPS}" \

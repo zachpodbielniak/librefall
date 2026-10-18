@@ -25,9 +25,9 @@
  *                                          (lf.off(id) removes it)
  *   open_settings([mod]) -> bool           opens the settings window
  *                                          (windowed game)
- *   saved_variables_dir() -> path          M20: the calling mod's own
+ *   saved_variables_dir() -> path          tooling lane: the calling mod's own
  *                                          writable directory (created)
- *   sandboxed() -> bool                    M20: running with --sandbox
+ *   sandboxed() -> bool                    tooling lane: running with --sandbox
  *
  * mod defaults to the calling mod (its id, lf.mod_id()).
  */
@@ -350,7 +350,7 @@ MOD_HOST(host_mod_open_settings)
 }
 
 /*
- * M20: the calling mod's own directory under the saved variables, the one
+ * tooling lane: the calling mod's own directory under the saved variables, the one
  * place besides the saves a sandboxed game lets it write.  Only the
  * caller's own: a mod cannot be handed another mod's directory.
  */
@@ -376,7 +376,7 @@ MOD_HOST(host_mod_saved_variables_dir)
 	return TRUE;
 }
 
-/* M20: whether the game runs with --sandbox */
+/* tooling lane: whether the game runs with --sandbox */
 MOD_HOST(host_mod_sandboxed)
 {
 	(void)scripting;

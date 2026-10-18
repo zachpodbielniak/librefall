@@ -1351,7 +1351,7 @@ lf_world_quests_get_mounts(LfWorldQuests *self)
 	for (i = 0; i < self->mounts->len; i++)
 		g_strv_builder_add(builder, (const gchar *)g_ptr_array_index(self->mounts, i));
 	/* g_strv_builder_end() + unref, not g_strv_builder_unref_to_strv()
-	 * (GLib 2.82): the AppImage builds against GLib 2.80 (M20) */
+	 * (GLib 2.82): the AppImage builds against GLib 2.80 (tooling lane) */
 	{
 		gchar **strv = g_strv_builder_end(builder);
 
@@ -1379,7 +1379,7 @@ lf_world_quests_get_materials(LfWorldQuests *self)
 		g_strv_builder_add(builder, pair);
 	}
 	/* g_strv_builder_end() + unref, not g_strv_builder_unref_to_strv()
-	 * (GLib 2.82): the AppImage builds against GLib 2.80 (M20) */
+	 * (GLib 2.82): the AppImage builds against GLib 2.80 (tooling lane) */
 	{
 		gchar **strv = g_strv_builder_end(builder);
 

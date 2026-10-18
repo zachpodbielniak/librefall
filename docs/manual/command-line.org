@@ -63,7 +63,7 @@
 
 | Option | Effect |
 |--------+--------|
-| =--sandbox= | run sandboxed (=sandbox.enabled=; M20, [[file:../sandbox/sandbox.org][sandbox/sandbox.org]]): once the configuration and the mods are loaded, no program can be started, nothing outside the save directory and the saved variables (and =sandbox.write-paths=) can be written, and offline there is no network.  =-s sandbox.bubblewrap=auto= adds bubblewrap around it.  Exit status 10 when it cannot be applied; with =-v= the policy is printed |
+| =--sandbox= | run sandboxed (=sandbox.enabled=; tooling lane, [[file:../sandbox/sandbox.org][sandbox/sandbox.org]]): once the configuration and the mods are loaded, no program can be started, nothing outside the save directory and the saved variables (and =sandbox.write-paths=) can be written, and offline there is no network.  =-s sandbox.bubblewrap=auto= adds bubblewrap around it.  Exit status 10 when it cannot be applied; with =-v= the policy is printed |
 
 * Viewers
 
@@ -133,7 +133,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 | 7 | =--load= failed |
 | 8 | =--upgrade-saves= could not convert a slot |
 | 9 | =--vr= (or =video.vr=): no OpenXR runtime, no connected headset, or a librefall built without the OpenXR loader; the message after =librefall: --vr:= says which (M14) |
-| 10 | =--sandbox= (or =sandbox.enabled=) could not be applied: no Landlock with =sandbox.require-landlock=, an unsupported architecture, or =sandbox.bubblewrap=always= without a working =bwrap= (M20) |
+| 10 | =--sandbox= (or =sandbox.enabled=) could not be applied: no Landlock with =sandbox.require-landlock=, an unsupported architecture, or =sandbox.bubblewrap=always= without a working =bwrap= (tooling lane) |
 | N | a script's =lf.test.quit(N)= |
 
 * Examples

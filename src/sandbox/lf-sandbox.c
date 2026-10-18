@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M20.  The mechanisms are libregnum's (LrgSandbox); this file decides
+ * Tooling lane.  The mechanisms are libregnum's (LrgSandbox); this file decides
  * what librefall may touch.  The rule of thumb: everything the game reads
  * is read-only, and the only places it writes are the save directory and
  * the saved variables of the scripting runtime (the per-mod directories

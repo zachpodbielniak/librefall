@@ -60,6 +60,12 @@ groups:
     fedora: "openssl-devel sqlite-devel libpq-devel zlib-ng-compat-devel readline-devel"
     arch: "openssl sqlite postgresql-libs zlib readline"
     ubuntu: "libssl-dev libsqlite3-dev libpq-dev zlib1g-dev libreadline-dev"
+  tls:
+    purpose: "GnuTLS (online play: librefall-server's TLS and --generate-cert, M16)"
+    kind: recommended
+    fedora: "gnutls-devel"
+    arch: "gnutls"
+    ubuntu: "libgnutls28-dev"
   audio:
     purpose: "Sound (ALSA backend; PipeWire/PulseAudio at run time)"
     kind: recommended

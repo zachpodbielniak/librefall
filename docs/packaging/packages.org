@@ -1,7 +1,7 @@
 #+title: The package map
 #+description: packaging/deps.yaml: the build and run-time packages on Fedora, Arch and Ubuntu, install-deps.sh, make install-deps and make regen-deps
 #+authors: Zach Podbielniak
-#+categories: librefall packaging m20
+#+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
 #+updated: 2026-10-18T16:00:00-04:00
 #+version: 0.1.0

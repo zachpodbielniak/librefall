@@ -13,7 +13,7 @@
 ARG UBUNTU_VERSION=24.04
 FROM docker.io/library/ubuntu:${UBUNTU_VERSION}
 
-ARG APPIMAGE_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,audio,runtime,scripting-lua,dfmod,vr
+ARG APPIMAGE_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,tls,audio,runtime,scripting-lua,dfmod,vr
 
 ENV DEBIAN_FRONTEND=noninteractive
 

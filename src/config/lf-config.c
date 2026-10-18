@@ -558,7 +558,7 @@ enum {
 	PROP_SEA_HARBOURS,
 	PROP_SEA_LIGHTHOUSES,
 
-	/* sandbox: (M20, docs/sandbox/sandbox.org) */
+	/* sandbox: (tooling lane, docs/sandbox/sandbox.org) */
 	PROP_SANDBOX_ENABLED,
 	PROP_SANDBOX_BUBBLEWRAP,
 	PROP_SANDBOX_REQUIRE_LANDLOCK,
@@ -5338,45 +5338,45 @@ lf_config_class_init(LfConfigClass *klass)
 	/**
 	 * LfConfig:sandbox-enabled:
 	 *
-	 * M20: run sandboxed (--sandbox).
+	 * tooling lane: run sandboxed (--sandbox).
 	 */
 	properties[PROP_SANDBOX_ENABLED] = g_param_spec_boolean("sandbox-enabled", NULL,
 		"Run sandboxed (--sandbox): once the mods are loaded the game can no longer start "
 		"programs, escalate privileges or write anywhere but the save directory and the "
-		"saved variables (Landlock + seccomp; online play keeps only its server's port) (M20)",
+		"saved variables (Landlock + seccomp; online play keeps only its server's port) (tooling lane)",
 		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:sandbox-bubblewrap:
 	 *
-	 * M20: bubblewrap as an outer sandbox layer.
+	 * tooling lane: bubblewrap as an outer sandbox layer.
 	 */
 	properties[PROP_SANDBOX_BUBBLEWRAP] = g_param_spec_enum("sandbox-bubblewrap", NULL,
 		"With sandbox.enabled: also run inside bubblewrap (own PID, IPC and, offline, network "
 		"namespaces, a read-only root, a private /tmp): never, auto (when bwrap is installed) "
-		"or always (refuse to start without it) (M20)",
+		"or always (refuse to start without it) (tooling lane)",
 		LF_TYPE_SANDBOX_BUBBLEWRAP, LF_SANDBOX_BUBBLEWRAP_NEVER, RW_FLAGS);
 
 	/**
 	 * LfConfig:sandbox-require-landlock:
 	 *
-	 * M20: refuse --sandbox on a kernel without Landlock.
+	 * tooling lane: refuse --sandbox on a kernel without Landlock.
 	 */
 	properties[PROP_SANDBOX_REQUIRE_LANDLOCK] = g_param_spec_boolean("sandbox-require-landlock", NULL,
 		"With sandbox.enabled: refuse to start when the kernel has no Landlock (Linux 5.13+, "
 		"landlock in lsm=); off, such a kernel gets only no_new_privs and the seccomp filter "
-		"and the files are not protected (M20)",
+		"and the files are not protected (tooling lane)",
 		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:sandbox-write-paths:
 	 *
-	 * M20: extra directories a sandboxed game may write.
+	 * tooling lane: extra directories a sandboxed game may write.
 	 */
 	properties[PROP_SANDBOX_WRITE_PATHS] = g_param_spec_boxed("sandbox-write-paths", NULL,
 		"With sandbox.enabled: extra directories the game may write besides the saves and the "
 		"saved variables (e.g. the screenshots directory, ~/.cache/mesa_shader_cache; a relative "
-		"path is below the working directory); created when missing (M20)",
+		"path is below the working directory); created when missing (tooling lane)",
 		G_TYPE_STRV, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
