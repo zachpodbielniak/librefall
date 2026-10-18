@@ -7,8 +7,8 @@
 --
 -- Run by `make test-window` (tests/window/README.org).  The quick start,
 -- god mode, the clock still.  One PNG per step:
---   01-roofs-bare       Daggerfall's street at noon, clear: the reference
---   02-roofs-snow       the same under lying snow: the roofs and the
+--   01b-roofs-bare      Daggerfall's roofs from above at noon in summer, clear
+--   02-roofs-snow       the same under snow lying in summer: the roofs and the
 --                       ledges white as the ground is
 --   03-cloud-shadows    13:00, cloudy: the clouds' shadows crossing the
 --                       houses as well as the ground
@@ -55,6 +55,26 @@ local function outside()
 	return lf.world.space() == "exterior"
 end
 
+-- outside with the town's doors streamed (the arrival has placed the player)
+local function streamed()
+	return outside() and lf.world.building_door(0) ~= nil
+end
+
+-- hover @height above where the player stands, held every frame until land()
+local pos = nil
+
+local function hover(height, yaw, pitch)
+	lf.config_set("debug.noclip", true)
+	pos = { x = lf.player.x(), y = lf.player.y() + height, z = lf.player.z(), yaw = yaw, pitch = pitch }
+	lf.player.teleport(pos.x, pos.y, pos.z)
+	lf.player.look(yaw, pitch)
+end
+
+local function land()
+	pos = nil
+	lf.config_set("debug.noclip", false)
+end
+
 -- the quick start's letters keep coming: close them while walking
 local function close_boxes()
 	local guard = 0
@@ -64,16 +84,27 @@ local function close_boxes()
 	end
 end
 
+local worked_out = false
+local decals_before = 0
+local survival_on = false
+local last_y = nil
+local still_frames = 0
+
 local steps = {
 	{ name = "01-roofs-bare", wait = 120, act = function()
-		lf.world.advance_to_hour(12)
+		-- on to summer (a day at a time: the clock only goes forward)
+		for _ = 1, 150 do
+			lf.world.advance_to_hour(11)
+			lf.world.advance_to_hour(12)
+		end
+		lf.weather.set("sunny")
 		lf.world.teleport_to("Daggerfall", "Daggerfall")
 	end, ready = function()
-		if not outside() then
-			return false
-		end
-		lf.player.look(45, 12)
-		return hold_sky(0.1, "sunny")
+		return streamed() and hold_sky(0.1, "sunny")
+	end },
+
+	{ name = "01b-roofs-bare", wait = 60, act = function()
+		hover(16, 300, -14)
 	end },
 
 	{ name = "02-roofs-snow", wait = 60, act = function()
@@ -88,45 +119,73 @@ local steps = {
 
 	{ name = "03-cloud-shadows", wait = 240, act = function()
 		lf.weather.set_snow_level(0.0)
+		lf.config_set("video.sky-cloud-shadows", true)
 		lf.world.advance_to_hour(13)
+		hover(16, 300, -14)
 	end, ready = function()
 		return hold_sky(0.45, "cloudy")
 	end },
 
+	{ name = "03b-no-cloud-shadows", wait = 30, act = function()
+		lf.config_set("video.sky-cloud-shadows", false)
+	end },
+
 	{ name = "04-decals", wait = 30, act = function()
+		land()
+		lf.config_set("video.sky-cloud-shadows", true)
 		lf.weather.set("sunny")
-		lf.player.look(90, -25)
+		lf.player.look(90, -30)
 		lf.fx.clear_decals()
 	end, ready = function()
 		if lf.world.space() ~= "exterior" then
 			return false
 		end
-		lf.combat.spray("blood", lf.player.x() + 1.0, lf.player.y() - 0.6, lf.player.z() + 1.0)
+		-- let the player fall back to the street first
+		local y = lf.player.y()
+		local still = last_y ~= nil and math.abs(y - last_y) < 0.001
+		last_y = y
+		if not still then
+			still_frames = 0
+			return false
+		end
+		still_frames = still_frames + 1
+		if still_frames < 30 then
+			return false
+		end
+		lf.combat.spray("blood", lf.player.x() + 2.6, lf.player.y() + 1.1, lf.player.z())
 		return true
 	end, check = function()
 		lf.test.assert(lf.fx.decals() > 0, "the spray left decals")
 	end },
 
 	{ name = "05-decals-dust", wait = 30, act = function()
-		lf.combat.spray("dust", lf.player.x() + 1.4, lf.player.y() - 0.6, lf.player.z() + 1.6)
+		decals_before = lf.fx.decals()
+		lf.combat.spray("dust", lf.player.x() + 3.0, lf.player.y() + 1.1, lf.player.z() + 0.9)
 	end, check = function()
-		lf.test.assert(lf.fx.decals() > 4, "the second spray added more")
+		lf.test.assert(lf.fx.decals() > decals_before, "the second spray added more")
 	end },
 
 	{ name = "06-felt-haze", wait = 300, act = function()
 		lf.fx.clear_decals()
 		lf.config_set("video.heat-haze", true)
-		lf.survival.enabled(true)
 		lf.world.advance_to_hour(14)
 		lf.world.teleport_to("Sentinel", "Sentinel")
 		lf.player.look(0, 0)
+		survival_on = true
 	end, ready = function()
 		if not outside() then
 			return false
 		end
+		-- the clock is still: have survival work the felt temperature out here
+		if not worked_out then
+			lf.survival.advance(1)
+			worked_out = true
+		end
 		return hold_sky(0.0, "sunny")
 	end, check = function()
-		lf.log("felt temperature", lf.survival.get("temperature"))
+		lf.test.assert(lf.survival.get("temperature") > 10, "warm or hotter in the desert at 14:00")
+		lf.log("felt temperature", lf.survival.get("temperature"), "hour", lf.world.hour())
+		lf.test.assert(lf.world.hour() >= 13 and lf.world.hour() < 16, "still the afternoon")
 	end }
 }
 
@@ -166,6 +225,17 @@ local function advance()
 	-- the quick start's letters keep coming: none over a shot
 	if phase ~= "shot" then
 		close_boxes()
+	end
+	-- survival on for the haze: its needs held so no collapse moves the clock
+	if survival_on then
+		lf.survival.enabled(true)
+		lf.survival.set("sleep", 0)
+		lf.survival.set("thirst", 0)
+		lf.survival.set("hunger", 0)
+	end
+	if pos ~= nil and phase == "wait" then
+		lf.player.teleport(pos.x, pos.y, pos.z)
+		lf.player.look(pos.yaw, pos.pitch)
 	end
 	frames = frames + 1
 	if phase == "act" then
