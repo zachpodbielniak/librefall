@@ -41,6 +41,8 @@ A Daggerfall dungeon block has no water geometry.  Its start marker (the editor 
 
 An =LfWater= (=src/physics/lf-water.{h,c}=) is a list of rectangles with surface heights: =add_region()=, =clear()=, =get_region_count()= / =get_region()=, =get_surface()= (the highest surface over an X/Z), =get_depth_at()= / =lf_water_classify_depth()= (the =LfWaterDepth= of a capsule: =LF_WATER_SUBMERGED_OFFSET= 0.95, =LF_WATER_SWIM_OFFSET= 0.30, =LF_WATER_SHALLOW_OFFSET= 0.57 against the capsule centre; =LF_WATER_SURFACE_OFFSET= 0.32 caps a rising swimmer), =get_fog_factor()= and =translate()=.
 
+Outside there is no classic water level; with =sea.deep-water= (M15) the sea lays one region at the sea level around the player into the movement's =LfWater=, marked with the classic level =LF_SEA_SURFACE_LEVEL=, so the player swims and dives in the sea as in a dungeon's water ([[file:../sea/seabed.org][sea/seabed.org]]).
+
 * Rendering
 
 =LfWaterRenderer= (=src/physics/lf-water-renderer.{h,c}=) draws one quad per region at its surface in an =LrgStaticBatch=, double-sided, translucent (DFU's =_transparency= 0.6), with depth writes off, after the opaque world.  DFU's =FXDungeonWaterBasic= shader blends Unity standard asset maps (a wave normal map and a fresnel ramp) with the horizon colour (.172, .463, .435); those textures are not Daggerfall data, so the quad wears the dungeon climate's own water tile instead (record 0 of the location's ground archive: 2 desert, 102 mountain, 302 temperate, 402 swamp), repeating every terrain tile (6.4 units), its frames cycling at 5 per second, tinted (110, 200, 190).  =lf_water_renderer_draw_session()= takes the motor's water (or the collision world's), the location's climate and the session clock.

@@ -533,6 +533,14 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M15 (U15.1): sailing, deep water, the harbours (lf-seabed.h also comes
+ * with lf-terrain-sampler.h) */
+#include "sea/lf-seabed.h"
+#include "sea/lf-ship.h"
+#include "sea/lf-harbour.h"
+#include "sea/lf-sea.h"
+#include "ui/windows/sea/lf-ui-sea.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

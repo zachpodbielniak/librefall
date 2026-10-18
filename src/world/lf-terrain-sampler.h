@@ -19,6 +19,7 @@
 #include "formats/lf-woods-file.h"
 #include "formats/lf-blocks-file.h"
 #include "travel/lf-roads.h"
+#include "sea/lf-seabed.h"
 
 G_BEGIN_DECLS
 
@@ -557,6 +558,33 @@ LfRoadNetwork *
 lf_terrain_sampler_get_roads(LfTerrainSampler *self);
 
 /**
+ * lf_terrain_sampler_set_seabed:
+ * @self: an #LfTerrainSampler
+ * @seabed: (nullable): the seabed to lower the sea to, %NULL for
+ *   Daggerfall's flat sea
+ *
+ * M15 (U15.1, sea.deep-water): samples taken from now on keep the sea's
+ * depth: every height cell the ocean clamp raised (outside a location's
+ * flattened rectangle) is lowered to lf_seabed_lower_terrain()'s floor,
+ * and the deep tiles show stone instead of the water tile.  Safe while
+ * worker threads sample.
+ */
+void
+lf_terrain_sampler_set_seabed(
+	LfTerrainSampler *self,
+	LfSeabed         *seabed
+);
+
+/**
+ * lf_terrain_sampler_get_seabed:
+ * @self: an #LfTerrainSampler
+ *
+ * Returns: (transfer full) (nullable): the seabed applied, or %NULL
+ */
+LfSeabed *
+lf_terrain_sampler_get_seabed(LfTerrainSampler *self);
+
+/**
  * lf_terrain_sampler_sample:
  * @self: an #LfTerrainSampler
  * @map_pixel_x: map pixel X, 0-999
@@ -667,6 +695,28 @@ lf_terrain_cubic_interpolate(
  */
 gfloat *
 lf_terrain_generate_heights(
+	LfWoodsFile *woods,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gsize       *n_heights
+);
+
+/**
+ * lf_terrain_generate_raw_heights:
+ * @woods: WOODS.WLD
+ * @map_pixel_x: map pixel X
+ * @map_pixel_y: map pixel Y
+ * @n_heights: (out): %LF_TERRAIN_HEIGHTMAP_DIM squared
+ *
+ * lf_terrain_generate_heights() before the ocean clamp and the
+ * normalization (M15: the seabed's floor is what the clamp hides).
+ *
+ * Returns: (transfer full) (array length=n_heights): heights in
+ *   unnormalized units (compare with %LF_TERRAIN_OCEAN_ELEVATION), rows
+ *   growing north; free with g_free()
+ */
+gfloat *
+lf_terrain_generate_raw_heights(
 	LfWoodsFile *woods,
 	gint         map_pixel_x,
 	gint         map_pixel_y,

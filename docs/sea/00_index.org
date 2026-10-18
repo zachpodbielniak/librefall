@@ -1,0 +1,13 @@
+#+title: The sea
+#+description: Real-time sailing, deep water and the harbours of M15 (U15.1): ship types, the sailing laws, the helm, the seabed and the coast, quays, berths, shipyards, crew halls and lighthouses
+#+authors: Zach Podbielniak
+#+categories: librefall sea m15
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+The sea arrived in M15 (unit U15.1, [[file:../design/m15-contract.org][m15-contract.org]]).  Sailing is re-derived from the described behaviour of Come Sail Away (RedRoryOTheGlen's Daggerfall Unity mod, whose licence is a permission, not an open licence): no code, number, mesh, picture or text of it is used ([[file:../licenses.org][licenses.org]]).  Everything is off unless =sea.enabled= is on; Daggerfall's own ship travel (the travel map's "ship" option, [[file:../travel/00_index.org][travel/]]) is untouched.
+
+- [[file:ships.org][ships.org]]: the ship types (=data/tables/ships.yaml=, =LfShipTable=), owned ships (=LfShip=), the wind (=LfWind=), the sailing laws (points of sail, buoyancy, crews, cargo, the step, running aground), the helm and its keys, the save section =sea=, the presentation, scripts
+- [[file:seabed.org][seabed.org]]: deep water: the seabed (=LfSeabed=) under Daggerfall's flat sea, the sea regions (the deep-water API M13's fishing asks), the coast of a map pixel and its shoreline, the lowered terrain and the sea's surface in the player's water
+- [[file:harbours.org][harbours.org]]: the harbours (=LfHarbour=) at the coastal towns: quays, berths, the shipyard and the crew hall and their window, the lighthouses at night

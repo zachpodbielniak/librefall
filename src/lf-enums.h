@@ -1856,6 +1856,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   U10.3)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_HARBOUR: a harbour's shipyard or crew hall offers
+ *   (M15, U15.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1913,7 +1915,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_MAP,
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX
+	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_HARBOUR
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
