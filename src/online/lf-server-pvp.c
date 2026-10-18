@@ -41,6 +41,7 @@
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-pvp-private.h"
 #include "online/lf-server-bots-private.h"
+#include "online/lf-pvp-map-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -144,6 +145,8 @@ map_find(const gchar *nick)
 /* ------------------------------------------------------------------ */
 /* State                                                              */
 
+static const PvpMap *map_for(LfServerPvp *self, const gchar *nick);
+
 typedef struct {
 	LfPvpObjectiveKind kind;
 	gint               team;      /* whose; a node's owner (-1: nobody) */
@@ -229,6 +232,7 @@ struct _LfServerPvp {
 	GHashTable       *players;     /* account -> Player* */
 	GHashTable       *deserters;   /* account -> gint64* (Unix s; stored) */
 	GHashTable       *blocks;      /* accounts refusing every duel (stored) */
+	GHashTable       *layouts;     /* map nick -> PvpMap* laid out on real floor */
 	GHashTable       *matches;     /* guint64* id -> Match* */
 	GPtrArray        *duels;       /* Duel* (challenges too) */
 	guint             season;
@@ -575,6 +579,51 @@ add_tally(
 		g_warning("online server: pvp tally of %s: %s", account, error->message);
 	if (honor > 0)
 		send_event(self, account, LF_PVP_EVENT_HONOR, NULL, why != NULL ? why : "", (gint)honor);
+}
+
+/*
+ * map_for:
+ * The map @nick laid out on its hall's real floor when the realm has
+ * world data (the room source is an LfServerSessionSource: the same
+ * BLOCKS.BSA the clients build the hall from), once per map; else, or
+ * when the hall has too little floor, the table's fixed offsets.
+ */
+static const PvpMap *
+map_for(
+	LfServerPvp *self,
+	const gchar *nick
+){
+	g_autoptr(GError) error = NULL;
+	LfServerRoomSource *source;
+	const PvpMap *fixed;
+	LfPvpMapLayout layout;
+	PvpMap *laid;
+	guint i;
+
+	laid = (PvpMap *)g_hash_table_lookup(self->layouts, nick);
+	if (laid != NULL)
+		return laid;
+	fixed = map_find(nick);
+	source = lf_server_world_get_room_source(world(self));
+	laid = g_new0(PvpMap, 1);
+	*laid = *fixed;
+	if (source != NULL && LF_IS_SERVER_SESSION_SOURCE(source) &&
+	    lf_pvp_map_layout(lf_server_session_source_get_session(LF_SERVER_SESSION_SOURCE(source)), nick, &layout,
+	                      NULL, &error)) {
+		memcpy(laid->spawn, layout.spawn, sizeof(laid->spawn));
+		laid->n_points = MIN(layout.n_points, (guint)G_N_ELEMENTS(laid->points));
+		for (i = 0; i < laid->n_points; i++) {
+			laid->points[i].kind = layout.points[i].kind;
+			laid->points[i].team = layout.points[i].team;
+			memcpy(laid->points[i].at, layout.points[i].at, sizeof(laid->points[i].at));
+		}
+		g_message("online server: pvp map %s laid out on its hall's floor (%u points)", nick, laid->n_points);
+	} else if (source != NULL && LF_IS_SERVER_SESSION_SOURCE(source)) {
+		g_warning("online server: pvp map %s keeps its fixed points: %s", nick,
+		          error != NULL ? error->message : "no layout");
+	}
+	g_hash_table_replace(self->layouts, g_strdup(nick), laid);
+	return laid;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1788,7 +1837,7 @@ match_form(
 	m = g_new0(Match, 1);
 	m->id = self->next_match++;
 	m->mode = mode;
-	m->map = map_find(lf_pvp_mode_get_map(mode));
+	m->map = map_for(self, lf_pvp_mode_get_map(mode));
 	m->room = lf_pvp_room_key(m->map->nick, m->id);
 	m->phase = LF_PVP_PHASE_FORMING;
 	m->phase_left = lf_server_config_get_pvp_enter_seconds(config(self));
@@ -3432,6 +3481,7 @@ lf_server_pvp_finalize(GObject *object)
 	g_hash_table_unref(self->players);
 	g_hash_table_unref(self->deserters);
 	g_hash_table_unref(self->blocks);
+	g_hash_table_unref(self->layouts);
 	g_hash_table_unref(self->matches);
 	g_ptr_array_unref(self->duels);
 	g_clear_pointer(&self->history, g_variant_unref);
@@ -3463,6 +3513,7 @@ lf_server_pvp_init(LfServerPvp *self)
 	self->players = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, player_free);
 	self->deserters = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->blocks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->layouts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->matches = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, match_free);
 	self->duels = g_ptr_array_new_with_free_func(duel_free);
 	self->history = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));

@@ -30,6 +30,7 @@
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-world.h"
 #include "online/lf-pvp-game-private.h"
+#include "online/lf-pvp-map-private.h"
 
 #define PASSWORD "correct horse battery staple"
 
@@ -243,12 +244,12 @@ test_map_block(
 	(void)data;
 	blocks = lf_world_get_blocks(lf_session_get_world(f->session));
 	g_assert_nonnull(blocks);
-	block = lf_pvp_game_build_map_block(blocks, "iliac-siege", &error);
+	block = lf_pvp_map_build_block(blocks, "iliac-siege", &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(block);
 	(void)lf_rmb_block_get_subrecords(block, &n);
 	g_assert_cmpuint(n, ==, 1);
-	g_assert_null(lf_pvp_game_build_map_block(blocks, "chess", &error));
+	g_assert_null(lf_pvp_map_build_block(blocks, "chess", &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 }
 

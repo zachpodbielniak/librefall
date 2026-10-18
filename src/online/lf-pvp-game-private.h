@@ -64,21 +64,6 @@ lf_pvp_game_register_commands(
 	LfOnlinePvp   *pvp
 );
 
-/*
- * lf_pvp_game_build_map_block:
- * The RMB block of a match map: one building, the interior with the
- * most models among the blocks named for the map (arena: the fighters'
- * halls FIGH*, capture the flag: castles CAST*, resource control:
- * temples TEMP*, the Iliac Bay siege: palaces PALA*), else of any block,
- * without its people.  Built from the player's own BLOCKS.BSA.
- */
-LfRmbBlock *
-lf_pvp_game_build_map_block(
-	LfBlocksFile  *blocks,
-	const gchar   *map,
-	GError       **error
-);
-
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfPvpGame, lf_pvp_game_free)
 
 G_END_DECLS

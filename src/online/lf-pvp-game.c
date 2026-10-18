@@ -27,7 +27,7 @@
 
 #include "librefall.h"
 #include "online/lf-pvp-game-private.h"
-#include "formats/lf-block-private.h"
+#include "online/lf-pvp-map-private.h"
 
 #include <string.h>
 
@@ -46,170 +46,6 @@ struct _LfPvpGame {
 	gboolean        builder;
 	gboolean        scoreboard;  /* a match ended: show its scoreboard */
 };
-
-/* the blocks each map is laid out from (name prefixes), best first */
-static const struct {
-	const gchar *map;
-	const gchar *prefix;
-} map_blocks[] = {
-	{ "arena", "FIGH" },
-	{ "capture-the-flag", "CAST" },
-	{ "resource-control", "TEMP" },
-	{ "iliac-siege", "PALA" }
-};
-
-/* ------------------------------------------------------------------ */
-/* The maps                                                           */
-
-/* the building of @block whose interior has the most models */
-static gint
-largest_interior(
-	LfRmbBlock *block,
-	guint      *out_models
-){
-	guint n_subs;
-	guint best_models;
-	gint best;
-	guint s;
-
-	(void)lf_rmb_block_get_subrecords(block, &n_subs);
-	best = -1;
-	best_models = 0;
-	for (s = 0; s < n_subs; s++) {
-		guint n_models;
-
-		(void)lf_rmb_block_get_models(block, s, LF_RMB_BLOCK_PART_INTERIOR, &n_models);
-		if (n_models <= best_models)
-			continue;
-		best_models = n_models;
-		best = (gint)s;
-	}
-	*out_models = best_models;
-	return best;
-}
-
-/* the largest interior of the blocks starting with @prefix (any, NULL) */
-static LfRmbBlock *
-find_hall(
-	LfBlocksFile *blocks,
-	const gchar  *prefix,
-	guint        *out_record
-){
-	g_autoptr(LfRmbBlock) best_block = NULL;
-	guint best_models;
-	guint count;
-	guint i;
-
-	best_models = 0;
-	count = lf_blocks_file_get_count(blocks);
-	for (i = 0; i < count; i++) {
-		g_autoptr(LfRmbBlock) block = NULL;
-		const gchar *name;
-		guint models;
-		gint record;
-
-		if (lf_blocks_file_get_block_type(blocks, i) != LF_BLOCK_TYPE_RMB)
-			continue;
-		name = lf_blocks_file_get_block_name(blocks, i);
-		if (prefix != NULL && (name == NULL || g_ascii_strncasecmp(name, prefix, strlen(prefix)) != 0))
-			continue;
-		block = lf_blocks_file_get_rmb(blocks, i, NULL);
-		if (block == NULL || (record = largest_interior(block, &models)) < 0 || models <= best_models)
-			continue;
-		best_models = models;
-		*out_record = (guint)record;
-		g_clear_pointer(&best_block, lf_rmb_block_unref);
-		best_block = g_steal_pointer(&block);
-	}
-	return g_steal_pointer(&best_block);
-}
-
-LfRmbBlock *
-lf_pvp_game_build_map_block(
-	LfBlocksFile  *blocks,
-	const gchar   *map,
-	GError       **error
-){
-	g_autoptr(LfRmbBlock) source = NULL;
-	g_autofree gchar *name = NULL;
-	const LfRmbSubRecord *subs;
-	const LfRmbBuildingData *data;
-	LfRmbSubRecord *sub;
-	LfRmbBlock *block;
-	RmbPart *part;
-	const gchar *prefix;
-	guint n_subs;
-	guint n_data;
-	guint record;
-	guint i;
-
-	g_return_val_if_fail(LF_IS_BLOCKS_FILE(blocks), NULL);
-	g_return_val_if_fail(map != NULL, NULL);
-
-	prefix = NULL;
-	for (i = 0; i < G_N_ELEMENTS(map_blocks); i++)
-		if (g_strcmp0(map_blocks[i].map, map) == 0)
-			prefix = map_blocks[i].prefix;
-	if (prefix == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no match map \"%s\"", map);
-		return NULL;
-	}
-	record = 0;
-	source = find_hall(blocks, prefix, &record);
-	/* an archive without such halls (a mod's world, the tests' data) */
-	if (source == NULL)
-		source = find_hall(blocks, NULL, &record);
-	if (source == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no building interior to lay %s out in", map);
-		return NULL;
-	}
-	subs = lf_rmb_block_get_subrecords(source, &n_subs);
-	data = lf_rmb_block_get_building_data(source, &n_data);
-
-	/* one building at the block's origin: the hall, without its people */
-	name = g_strdup_printf("LFPVP%.3s.RMB", map);
-	block = lf_rmb_block_new_empty(name);
-	lf_rmb_block_set_subrecord_count(block, 1);
-	sub = &g_array_index(block->subrecords, LfRmbSubRecord, 0);
-	sub->interior_header = subs[record].interior_header;
-	sub->interior_header.num_people_records = 0;
-	block->building_data[0].building_type = record < n_data ? data[record].building_type : LF_BUILDING_TYPE_HOUSE1;
-	part = lf_rmb_block_get_part(block, 0, LF_RMB_BLOCK_PART_INTERIOR);
-	lf_rmb_part_copy_into(part, lf_rmb_block_get_part(source, record, LF_RMB_BLOCK_PART_INTERIOR));
-	g_array_set_size(part->people, 0);
-	return block;
-}
-
-/* LfWorldCustomInteriorFunc for "pvp:MAP:ID" */
-static LfRmbBlock *
-build_map(
-	LfWorld      *world,
-	const gchar  *key,
-	guint        *out_record,
-	gchar       **out_name,
-	GError      **error,
-	gpointer      user_data
-){
-	g_autofree gchar *room = NULL;
-	g_autofree gchar *map = NULL;
-	LfBlocksFile *blocks;
-
-	(void)user_data;
-	room = g_strconcat("interior:custom:", key, NULL);
-	if (!lf_pvp_room_key_parse(room, &map, NULL)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "\"%s\" is no match map", key);
-		return NULL;
-	}
-	blocks = lf_world_get_blocks(world);
-	if (blocks == NULL) {
-		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no blocks archive for the match map");
-		return NULL;
-	}
-	*out_record = 0;
-	if (out_name != NULL)
-		*out_name = g_strdup(LF_TR("The Field of Honour"));
-	return lf_pvp_game_build_map_block(blocks, map, error);
-}
 
 /* ------------------------------------------------------------------ */
 /* Small things                                                       */
@@ -512,7 +348,7 @@ follow_map(
 	if (world == NULL)
 		return;
 	if (!self->builder) {
-		lf_world_set_custom_interior_func(world, LF_PVP_INTERIOR_PREFIX, build_map, NULL, NULL);
+		lf_pvp_map_register(world);
 		self->builder = TRUE;
 	}
 	room = lf_online_pvp_get_match_room(self->pvp);
