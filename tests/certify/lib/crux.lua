@@ -142,6 +142,21 @@ end
 -- --- 1. the map ---
 
 -- the objects of the space with an action: id -> {kind, mag, next, trigger, pos}
+-- the ids of @objects in a fixed order: pairs() over string keys follows
+-- LuaJIT's string hashes, which are seeded per process, so the uses and
+-- levers (and with them the route's ties) would come in a different
+-- order on every run
+local function sorted_ids(objects)
+	local ids = {}
+	for id, _ in pairs(objects) do
+		ids[#ids + 1] = id
+	end
+	table.sort(ids, function(a, b)
+		return tostring(a) < tostring(b)
+	end)
+	return ids
+end
+
 local function read_objects()
 	local objects = {}
 	for i = 0, lf.world.object_count() - 1 do
@@ -263,7 +278,8 @@ end
 -- "final"), id, arrival}
 local function find_uses(objects, global)
 	local uses = {}
-	for id, o in pairs(objects) do
+	for _, id in ipairs(sorted_ids(objects)) do
+		local o = objects[id]
 		local how = nil
 		local what, target
 		if o.kind == "show-text-with-input" and DIRECT_TRIGGERS[o.trigger] then
@@ -302,7 +318,8 @@ local MOVERS = {
 
 local function find_levers(objects)
 	local levers = {}
-	for id, o in pairs(objects) do
+	for _, id in ipairs(sorted_ids(objects)) do
+		local o = objects[id]
 		-- a lever is activated; a lift or a moving floor (walked onto)
 		-- carries whoever stands on it
 		local ride = not DIRECT_TRIGGERS[o.trigger] and WALK_TRIGGERS[o.trigger] and MOVERS[o.kind]
@@ -403,7 +420,9 @@ local function plan(map, start, goal_region, carry)
 	while true do
 		local best, best_cost = nil, nil
 		for node, c in pairs(cost) do
-			if not done[node] and (best_cost == nil or c < best_cost) then
+			-- equal costs: the smaller node (ties do not follow pairs())
+			if not done[node] and (best_cost == nil or c < best_cost or
+			   (c == best_cost and tostring(node) < tostring(best))) then
 				best, best_cost = node, c
 			end
 		end

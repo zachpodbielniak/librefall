@@ -75,7 +75,7 @@ What a milestone integration runs after its merge, measured on 2026-10-18 on the
 | =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests= (from scratch) | 6 min libregnum, 20 min build, 11 min run | about 3 min | =test-m6-integration= 40 s |
 | =make test-arena2= | 70 s | about 25 s | =test-arena2-worlddata= 21 s |
 | =make test-play-scripts= | 2.9 min | about 70 s | =m10-ride= 70 s |
-| =make test-certify= | 14 min | about 3 .. 4 min (9 with =ai.navigation=navmesh=) | =cert-save= 192 s, =cert-mainquest= 171 s |
+| =make test-certify= | 14 min | about 3 .. 4 min (about 6 with =ai.navigation=navmesh=) | =cert-save= 192 s, =cert-mainquest= 171 s |
 | =make test-window= | 6.2 min | 100 s at =WINDOW_JOBS=4= | =m7-polish= 40 s |
 | =tests/perf/run-perf.sh= scenes, castle, walk, foes | 3 min | 3 min (alone: they measure frame times) | =scenes= 91 s |
 

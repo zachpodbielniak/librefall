@@ -21,6 +21,7 @@
 
 #include "librefall.h"
 #include "entity/lf-nav-mesh.h"
+#include "entity/lf-nav-mesh-private.h"
 #include "physics/lf-physics-private.h"
 
 #include <math.h>
@@ -28,6 +29,7 @@
 
 #define ATTACH_KEY "lf-nav-mesh"
 #define FAILED_KEY "lf-nav-mesh-failed"
+#define CACHE_KEY "lf-nav-mesh-cache"
 
 /* the tag of every ladder link */
 #define LADDER_TAG (0x7fffffffu)
@@ -268,6 +270,19 @@ lf_nav_mesh_bake(
 	LfScene              *scene,
 	GError              **error
 ){
+	return lf_nav_mesh_bake_with_cache(self, geometry, collision, scene, NULL, error);
+}
+
+/* the bake; @cache (nullable) loads a bake of the same input instead */
+gboolean
+lf_nav_mesh_bake_with_cache(
+	LfNavMesh            *self,
+	LfCollisionGeometry  *geometry,
+	LfCollisionWorld     *collision,
+	LfScene              *scene,
+	LrgNavPolyMeshCache  *cache,
+	GError              **error
+){
 	g_autoptr(LrgNavPolyMesh) mesh = NULL;
 	g_autoptr(GArray) walk = NULL;
 	g_autoptr(GArray) solid = NULL;
@@ -374,7 +389,7 @@ lf_nav_mesh_bake(
 		lrg_nav_poly_mesh_add_link(mesh, foot, top, TRUE, 2.0f, LADDER_TAG);
 	}
 
-	if (!lrg_nav_poly_mesh_bake(mesh, &lrg_error)) {
+	if (!lrg_nav_poly_mesh_bake_cached(mesh, cache, &lrg_error)) {
 		gboolean nothing;
 
 		nothing = g_error_matches(lrg_error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
@@ -470,6 +485,9 @@ lf_nav_mesh_set_ladders_enabled(
  * The floor under the feet as the grid finds it: within half a metre,
  * then a metre; the floors within a step of the feet first, then the
  * bands below down to PROJECT_DROP (each nearest in 3D to its band).
+ * Each reach is one banded search (lrg_nav_poly_mesh_find_nearest_banded():
+ * the bands in this order, the first with a floor answering, as one
+ * search per band would).
  */
 static gboolean
 project_poly(
@@ -479,27 +497,30 @@ project_poly(
 	guint        *poly
 ){
 	static const gfloat reach[2] = { 0.5f, 1.0f };
+	gfloat band_y[LRG_NAV_POLY_MESH_MAX_BANDS];
+	gfloat band_half[LRG_NAV_POLY_MESH_MAX_BANDS];
+	gfloat band;
+	guint n_bands;
 	guint r;
 
+	/* the step around the feet, then a metre at a time downwards */
+	band_y[0] = position[1];
+	band_half[0] = LF_NAV_MESH_MAX_CLIMB + LF_NAV_MESH_CELL_HEIGHT;
+	n_bands = 1;
+	for (band = LF_NAV_MESH_MAX_CLIMB; band < PROJECT_DROP && n_bands < LRG_NAV_POLY_MESH_MAX_BANDS;
+	     band += 1.0f) {
+		gfloat top;
+
+		top = MIN(band + 1.0f, PROJECT_DROP);
+		band_y[n_bands] = position[1] - (band + top) * 0.5f;
+		band_half[n_bands] = (top - band) * 0.5f;
+		n_bands++;
+	}
+
 	for (r = 0; r < G_N_ELEMENTS(reach); r++) {
-		gfloat extents[3];
-		gfloat centre[3];
-		gfloat band;
-
-		extents[0] = extents[2] = reach[r];
-		extents[1] = LF_NAV_MESH_MAX_CLIMB + LF_NAV_MESH_CELL_HEIGHT;
-		if (lrg_nav_poly_mesh_find_nearest(self->mesh, position, extents, out, poly))
+		if (lrg_nav_poly_mesh_find_nearest_banded(self->mesh, position, reach[r], band_y, band_half,
+		                                          n_bands, out, poly, NULL))
 			return TRUE;
-		memcpy(centre, position, sizeof(centre));
-		for (band = LF_NAV_MESH_MAX_CLIMB; band < PROJECT_DROP; band += 1.0f) {
-			gfloat top;
-
-			top = MIN(band + 1.0f, PROJECT_DROP);
-			centre[1] = position[1] - (band + top) * 0.5f;
-			extents[1] = (top - band) * 0.5f;
-			if (lrg_nav_poly_mesh_find_nearest(self->mesh, centre, extents, out, poly))
-				return TRUE;
-		}
 	}
 	return FALSE;
 }
@@ -769,17 +790,36 @@ lf_nav_mesh_ensure_for_world(
 
 	geometry = lf_scene_get_collision_geometry(scene);
 	mesh = lf_nav_mesh_new();
-	if (geometry == NULL || !lf_nav_mesh_bake(mesh, geometry, collision, scene, error)) {
+	if (geometry == NULL ||
+	    !lf_nav_mesh_bake_with_cache(mesh, geometry, collision, scene,
+	                                 lf_nav_mesh_get_world_cache(world), error)) {
 		g_object_set_data(G_OBJECT(scene), FAILED_KEY, GINT_TO_POINTER(1));
 		return NULL;
 	}
 	g_debug("navigation mesh: baked %u polygons, %u portals, %u links (%u drops), %u doors, "
-	        "%u ladders in %.3f s",
+	        "%u ladders in %.3f s (bake cache: %u hits, %u misses)",
 	        lrg_nav_poly_mesh_get_polygon_count(mesh->mesh), lrg_nav_poly_mesh_get_portal_count(mesh->mesh),
 	        lrg_nav_poly_mesh_get_link_count(mesh->mesh), lrg_nav_poly_mesh_get_drop_link_count(mesh->mesh),
-	        mesh->doors->len, mesh->n_ladders, lrg_nav_poly_mesh_get_bake_seconds(mesh->mesh));
+	        mesh->doors->len, mesh->n_ladders, lrg_nav_poly_mesh_get_bake_seconds(mesh->mesh),
+	        lrg_nav_poly_mesh_cache_get_hits(lf_nav_mesh_get_world_cache(world)),
+	        lrg_nav_poly_mesh_cache_get_misses(lf_nav_mesh_get_world_cache(world)));
 	lf_nav_mesh_attach(mesh, collision, scene);
 	return mesh;
+}
+
+LrgNavPolyMeshCache *
+lf_nav_mesh_get_world_cache(LfWorld *world)
+{
+	LrgNavPolyMeshCache *cache;
+
+	g_return_val_if_fail(LF_IS_WORLD(world), NULL);
+
+	cache = (LrgNavPolyMeshCache *)g_object_get_data(G_OBJECT(world), CACHE_KEY);
+	if (cache == NULL) {
+		cache = lrg_nav_poly_mesh_cache_new(LF_NAV_MESH_CACHE_ENTRIES);
+		g_object_set_data_full(G_OBJECT(world), CACHE_KEY, cache, g_object_unref);
+	}
+	return cache;
 }
 
 void

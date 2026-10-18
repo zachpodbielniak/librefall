@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity navigation
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-17T18:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.3.0
 
 =src/entity/lf-nav-grid.{h,c}= (enemy AI lane).  Daggerfall Unity's enemies only steer: =ClearPathToPosition=, =ObstacleCheck=, =FallCheck= and =FindDetour= get them around a pillar but not through a dungeon.  librefall gives an enemy that cannot see its target a path along the floors to where the target was, and keeps DFU's steering for everything in sight.
 
@@ -50,6 +50,10 @@ Measured with real data (=make test-arena2= and =lf-dump navmesh ARENA2 --stats=
 | Mantellan Crux | 8 895 | 0.82 s | 192 295 | 0.26 / 2.6 s |
 
 Under the same load the mesh bakes as fast as the grid or faster, inside the 3 s budget of =tests/arena2/test-arena2-navmesh.c=, so it is not cached on disk; libregnum's =lrg_nav_poly_mesh_save()= / =lrg_nav_poly_mesh_load()= (a versioned binary form) are there should a larger level need a cache keyed by its blocks.
+
+Bakes are cached in memory per world (since 2026-10-18; =src/entity/lf-nav-mesh-private.h=): =lf_nav_mesh_ensure_for_world()= bakes through the world's =LrgNavPolyMeshCache= (=LF_NAV_MESH_CACHE_ENTRIES=, 8; =lrg_nav_poly_mesh_bake_cached()=, keyed by =lrg_nav_poly_mesh_get_input_digest()=: the static triangles, the action models where they stand, the door boxes, the ladder links and the bake properties).  A space whose action models stand as at an earlier bake (a save loaded back, a lever pulled back) loads that bake instead: the same mesh, a load instead of a bake.  The certification's lever search in the Mantellan Crux replays its orders from a save and bakes after every pull: on 2026-10-18 141 bakes of =cert-mainquest.lua= with =ai.navigation=navmesh= were 111 hits and 30 misses, and a hit's mesh was byte for byte the bake's (193 of 193 checked).  =lf_nav_mesh_bake()= itself never caches.
+
+The projection (=lf_navigator_project()=: the floor at the feet within a step, then in metre bands down to 3 m, within half a metre then a metre) asks libregnum once per reach with all four bands (=lrg_nav_poly_mesh_find_nearest_banded()=), which answers as the four searches did; the Crux walk's map samples the Crux this way about 25 000 times per map.
 
 In Privateer's Hold the mesh joins 17 of the 33 walking enemies to the player's start where the grid joins 6 (every one of the grid's among them): the start's part of the dungeon is reached up long stairways the grid's samples miss.  The test walks each of those paths with an enemy-sized capsule through the collision world (doors removed) and all arrive; every leg, sampled every 0.25 m, stays on the mesh within a step and meets no static wall at knee height.
 
