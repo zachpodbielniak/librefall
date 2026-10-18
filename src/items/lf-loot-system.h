@@ -67,8 +67,14 @@ G_DECLARE_FINAL_TYPE(LfLootSystem, lf_loot_system, LF, LOOT_SYSTEM, GObject)
  * stay empty.
  *
  * Signals: #LfLootSystem::container-added (#LfContainer),
- * #LfLootSystem::container-removed (#LfContainer).
+ * #LfLootSystem::container-removed (#LfContainer),
+ * #LfLootSystem::remote-take.
+ *
+ * Remote containers (lf_container_set_remote(), the realm's in M17) are
+ * neither saved nor remembered per space; lf_loot_system_take() of
+ * their items emits #LfLootSystem::remote-take and moves nothing.
  */
+
 
 /**
  * lf_loot_system_new:
@@ -201,6 +207,20 @@ lf_loot_system_pick(
 	const gfloat *direction,
 	gfloat        max_distance,
 	gfloat       *out_distance
+);
+
+/**
+ * lf_loot_system_remove:
+ * @self: an #LfLootSystem
+ * @container: a container of the active space
+ *
+ * Removes @container (#LfLootSystem::container-removed); an emptied
+ * treasure pile stays gone from its space, a remote one leaves no trace.
+ */
+void
+lf_loot_system_remove(
+	LfLootSystem *self,
+	LfContainer  *container
 );
 
 /**

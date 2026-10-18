@@ -327,6 +327,36 @@ lf_travel_execute(
 );
 
 /**
+ * lf_travel_execute_decided:
+ * @self: an #LfTravel
+ * @session: the session
+ * @plan: a trip from lf_travel_plan(); its start must still be the
+ *   player's pixel
+ * @decided: what another authority decided (the realm, M17): the
+ *   arrival pixel (@to_x, @to_y), the minutes, @gold_paid and whether
+ *   it was @interrupted
+ * @out_result: (out caller-allocates) (optional): what happened
+ * @error: return location for a #GError
+ *
+ * As lf_travel_execute() but nothing is rolled or priced here: the
+ * player pays @decided's gold (at most what they hold), arrives where
+ * @decided says, after its minutes, and an interrupted trip spawns its
+ * ambush as usual.  The travel-request hook is still asked.
+ *
+ * Returns: %TRUE on success; the errors of lf_travel_execute() but the
+ *   gold
+ */
+gboolean
+lf_travel_execute_decided(
+	LfTravel              *self,
+	LfSession             *session,
+	const LfTravelPlan    *plan,
+	const LfTravelResult  *decided,
+	LfTravelResult        *out_result,
+	GError               **error
+);
+
+/**
  * lf_travel_to_location:
  * @self: an #LfTravel
  * @session: the session

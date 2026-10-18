@@ -400,6 +400,18 @@ lf_entity_manager_draw(
 void
 lf_entity_manager_release_gpu(LfEntityManager *self);
 
+/**
+ * lf_entity_manager_set_item_templates:
+ * @self: an #LfEntityManager
+ * @templates: (nullable): the item templates remembered inventories are
+ *   restored with when a space is entered again (the session's)
+ */
+void
+lf_entity_manager_set_item_templates(
+	LfEntityManager     *self,
+	LfItemTemplateTable *templates
+);
+
 G_END_DECLS
 
 #endif /* LF_ENTITY_MANAGER_H */

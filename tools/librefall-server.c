@@ -347,6 +347,10 @@ main(
 		lf_server_world_set_item_templates(lf_server_get_world(server),
 		                                   lf_session_get_item_templates(
 		                                       lf_server_session_source_get_session(source)));
+		/* the map: the server plans, prices and decides online journeys */
+		lf_server_world_set_maps(lf_server_get_world(server),
+		                         lf_world_get_maps(lf_session_get_world(
+		                             lf_server_session_source_get_session(source))));
 	}
 	if (!lf_server_start(server, &error)) {
 		g_printerr("librefall-server: %s\n", error->message);

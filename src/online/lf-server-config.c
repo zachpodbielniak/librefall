@@ -63,6 +63,7 @@ enum {
 	PROP_TRAVEL_WAIT_PER_HOUR,
 	PROP_TRAVEL_WAIT_MAX,
 	PROP_CLOUD_SLOTS,
+	PROP_TRAVEL_ENCOUNTERS,
 	PROP_BOTS_ENABLED,
 	PROP_BOTS_MAX,
 	PROP_BOTS_PARTY_SIZE,
@@ -446,6 +447,12 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_CLOUD_SLOTS] = g_param_spec_uint("cloud-slots", NULL,
 		"Cloud save slots per account (0: no cloud saves) (U17.1)",
 		0, 64, 5, RW_FLAGS);
+
+	/* LfServerConfig:travel-encounters (U17.1) */
+	properties[PROP_TRAVEL_ENCOUNTERS] = g_param_spec_boolean("travel-encounters", NULL,
+		"Online fast journeys may be cut short by an ambush (librefall's travel encounters; classic: never) (U17.1)",
+		FALSE, RW_FLAGS);
+
 
 	/* LfServerConfig:bots-enabled (U17.3) */
 	properties[PROP_BOTS_ENABLED] = g_param_spec_boolean("bots-enabled", NULL,
@@ -975,6 +982,7 @@ DOUBLE_GETTER(lf_server_config_get_foe_attack_interval, PROP_FOE_ATTACK_INTERVAL
 DOUBLE_GETTER(lf_server_config_get_travel_wait_per_hour, PROP_TRAVEL_WAIT_PER_HOUR)
 DOUBLE_GETTER(lf_server_config_get_travel_wait_max, PROP_TRAVEL_WAIT_MAX)
 UINT_GETTER(lf_server_config_get_cloud_slots, PROP_CLOUD_SLOTS)
+BOOL_GETTER(lf_server_config_get_travel_encounters, PROP_TRAVEL_ENCOUNTERS)
 BOOL_GETTER(lf_server_config_get_bots_enabled, PROP_BOTS_ENABLED)
 UINT_GETTER(lf_server_config_get_bots_max, PROP_BOTS_MAX)
 UINT_GETTER(lf_server_config_get_bots_party_size, PROP_BOTS_PARTY_SIZE)
