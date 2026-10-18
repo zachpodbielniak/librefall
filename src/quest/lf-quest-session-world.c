@@ -4556,3 +4556,56 @@ lf_quest_session_world_iface_init(LfQuestWorldInterface *iface)
 	iface->player_effect = world_player_effect;
 	iface->expand_macro = world_expand_macro;
 }
+
+/* ------------------------------------------------------------------ */
+/* M16 (U16.3): shared kill credit                                     */
+/* ------------------------------------------------------------------ */
+
+gboolean
+lf_quest_session_world_share_kill(
+	LfQuestSessionWorld *self,
+	gint                 mobile_id
+){
+	GHashTableIter iter;
+	gpointer key;
+	LfEntityManager *entities;
+	LfEntity *nearest;
+	gfloat feet[3];
+	gfloat best;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), FALSE);
+
+	if (self->session == NULL || mobile_id < 0)
+		return FALSE;
+	entities = lf_session_get_entities(self->session);
+	if (entities == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+
+	/* the living quest enemy of that kind nearest to the player */
+	nearest = NULL;
+	best = G_MAXFLOAT;
+	g_hash_table_iter_init(&iter, self->spawned);
+	while (g_hash_table_iter_next(&iter, &key, NULL)) {
+		LfEntity *entity;
+		gfloat at[3];
+		gfloat d;
+
+		entity = lf_entity_manager_find(entities, (guint64)*(gint64 *)key);
+		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
+		    lf_enemy_get_mobile_id(LF_ENEMY(entity)) != mobile_id)
+			continue;
+		lf_entity_get_position(entity, at);
+		d = (at[0] - feet[0]) * (at[0] - feet[0]) + (at[1] - feet[1]) * (at[1] - feet[1]) +
+		    (at[2] - feet[2]) * (at[2] - feet[2]);
+		if (d < best) {
+			best = d;
+			nearest = entity;
+		}
+	}
+	if (nearest == NULL)
+		return FALSE;
+	/* no killer: the player's own kill reports (and loot rules) stay out of it */
+	lf_entity_die(nearest, NULL);
+	return TRUE;
+}

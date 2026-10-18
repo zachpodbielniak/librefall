@@ -1,0 +1,1 @@
+(uint32 3, {'groups': <{'next-id': <uint64 4>, 'groups': <[{'id': <uint64 3>, 'kind': <'raid'>, 'leader': <'wren'>, 'rule': <'master-looter'>, 'master': <'dorn'>, 'threshold': <'rare'>, 'cursor': <uint32 1>, 'members': <[('wren', 'Wren', uint32 0), ('dorn', 'Dorn Ashby', uint32 0), ('pell', 'Pell', uint32 1)]>}]>}>}, {'groups': uint32 1})

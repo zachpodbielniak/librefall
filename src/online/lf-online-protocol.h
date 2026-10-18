@@ -140,6 +140,38 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_SOCIAL_EVENT: server (U16.2): a social event,
  *   "(yss)": #LfOnlineSocialEvent, display name, text (nick
  *   "social-event")
+ * @LF_ONLINE_OPCODE_PARTY: client (U16.3): a group command, "(yssu)":
+ *   #LfPartyCommand, target (account or display name), text argument,
+ *   number argument (nick "party")
+ * @LF_ONLINE_OPCODE_VITALS: client (U16.3): the player's health, maximum,
+ *   magicka, maximum, fatigue, maximum and level, "(uuuuuuu)" (nick
+ *   "vitals")
+ * @LF_ONLINE_OPCODE_KILL: client (U16.3): the player killed a foe,
+ *   "(is)": Daggerfall's mobile id (-1 for none), name (nick "kill")
+ * @LF_ONLINE_OPCODE_LOOT: client (U16.3): a body's items for the group's
+ *   loot rule, "(sa(syuay))": source name; items (name, #LfItemTier,
+ *   value, lf_item_save_state() in normal form) (nick "loot")
+ * @LF_ONLINE_OPCODE_PARTY_STATE: server (U16.3): the player's group,
+ *   "(tyssyyua(ssybyuuuuuuusddd))": group id (0: none), #LfPartyKind,
+ *   leader account, master looter account, #LfPartyLootRule, roll
+ *   threshold #LfItemTier, ready check id (0: none); members (account,
+ *   display name, subgroup, online, #LfPartyReady, health, maximum,
+ *   magicka, maximum, fatigue, maximum, level, room key, x, y, z)
+ *   (nick "party-state")
+ * @LF_ONLINE_OPCODE_PARTY_EVENT: server (U16.3): something happened to
+ *   the group, "(ysssu)": #LfPartyEventKind, account, display name, text,
+ *   number (nick "party-event")
+ * @LF_ONLINE_OPCODE_LOOT_ROLL: server (U16.3): an item is rolled for or
+ *   waits for the master looter, "(ussyuyu)": roll id, item name,
+ *   looter's display name, #LfItemTier, value, mode (0 roll, 1 assign),
+ *   seconds to answer (nick "loot-roll")
+ * @LF_ONLINE_OPCODE_LOOT_AWARD: server (U16.3): who got an item,
+ *   "(usssyuay)": roll id (0: no roll), item name, winner account, winner
+ *   display name, #LfPartyRollChoice, roll (0 without), the item's state
+ *   (to the winner only; empty for the others) (nick "loot-award")
+ * @LF_ONLINE_OPCODE_CREDIT: server (U16.3): a group member near the
+ *   player killed a foe, "(ssis)": account, display name, mobile id, name
+ *   (nick "credit")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -159,6 +191,11 @@ typedef enum {
 	LF_ONLINE_OPCODE_ROLL = 10,
 	LF_ONLINE_OPCODE_SOCIAL = 11,
 	LF_ONLINE_OPCODE_MODERATE = 12,
+	/* U16.3 parties and raid groups */
+	LF_ONLINE_OPCODE_PARTY = 13,
+	LF_ONLINE_OPCODE_VITALS = 14,
+	LF_ONLINE_OPCODE_KILL = 15,
+	LF_ONLINE_OPCODE_LOOT = 16,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -171,7 +208,13 @@ typedef enum {
 	LF_ONLINE_OPCODE_ROSTER = 72,
 	LF_ONLINE_OPCODE_PRESENCE = 73,
 	LF_ONLINE_OPCODE_FRIENDS = 74,
-	LF_ONLINE_OPCODE_SOCIAL_EVENT = 75
+	LF_ONLINE_OPCODE_SOCIAL_EVENT = 75,
+	/* U16.3 parties and raid groups */
+	LF_ONLINE_OPCODE_PARTY_STATE = 76,
+	LF_ONLINE_OPCODE_PARTY_EVENT = 77,
+	LF_ONLINE_OPCODE_LOOT_ROLL = 78,
+	LF_ONLINE_OPCODE_LOOT_AWARD = 79,
+	LF_ONLINE_OPCODE_CREDIT = 80
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

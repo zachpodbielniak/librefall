@@ -158,6 +158,8 @@ GType lf_map_place_filter_get_type(void) G_GNUC_CONST;
  * @LF_MAP_MARKER_NOTE: an automap note
  * @LF_MAP_MARKER_ENTRANCE: the dungeon's entrance
  * @LF_MAP_MARKER_CUSTOM: a marker a mod or script added
+ * @LF_MAP_MARKER_PARTY: a member of the player's online party or raid
+ *   group (M16, U16.3)
  *
  * What a #LfMapMarker marks; picks its glyph.  Value nicks ("player",
  * "quest", ...) are the names scripts use.
@@ -168,7 +170,8 @@ typedef enum {
 	LF_MAP_MARKER_PIN,
 	LF_MAP_MARKER_NOTE,
 	LF_MAP_MARKER_ENTRANCE,
-	LF_MAP_MARKER_CUSTOM
+	LF_MAP_MARKER_CUSTOM,
+	LF_MAP_MARKER_PARTY
 } LfMapMarkerKind;
 
 GType lf_map_marker_kind_get_type(void) G_GNUC_CONST;

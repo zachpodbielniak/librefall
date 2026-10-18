@@ -31,6 +31,9 @@
  *   report record (U16.2, from format 4): "report" v1 {reporter s,
  *               reporter-display s, target s, target-display s, reason s,
  *               room s, context as, created x, status s, closed-by s}
+ *   groups record (U16.3, new in format 3)
+ *     format 3: "groups" v1 {next-id t, groups aa{sv}}
+ *     format 4: document step 3 -> 4, the groups section unchanged
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -46,7 +49,8 @@
 G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REPORT, "report"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REPORT, "report"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_GROUPS, "groups"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -58,10 +62,13 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define MODERATION_SECTION_VERSION (1)
 #define REPORTS_SECTION_VERSION    (1)
 #define REPORT_SECTION_VERSION     (1)
+/* U16.3 */
+#define GROUPS_SECTION_VERSION     (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
 #define REPORT_KEY_PREFIX "librefall/report/"
+#define GROUPS_KEY "librefall/groups"
 
 /* object data: the realm section last read or written, which a report's
  * bookkeeping writes back beside the reports section */
@@ -310,6 +317,20 @@ realm_document_3_to_4(
 	return TRUE;
 }
 
+/* groups format 3 -> 4: the groups section is unchanged (format 4 is
+ * U16.2's social sections of the account and realm records) */
+static gboolean
+groups_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)user_data;
+	if (!lrg_save_document_has_section(document, "groups"))
+		return step_failed(error, "groups format 3 without its groups section");
+	return TRUE;
+}
+
 /* account format 3 -> 4: friends, ignores and channels; the mute */
 static gboolean
 account_document_3_to_4(
@@ -441,6 +462,15 @@ build_migrator(LfServerRecordKind kind)
 		/* reports began with format 4: nothing older exists */
 		lrg_save_migrator_set_section_version(migrator, "report", REPORT_SECTION_VERSION);
 		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_GROUPS) {
+		/* new in format 3 (U16.3) at version 1; format 4 (U16.2's
+		 * social sections) did not change it: the step only moves a
+		 * format 3 record to format 4.  A later layout adds its section
+		 * step here */
+		lrg_save_migrator_set_section_version(migrator, "groups", GROUPS_SECTION_VERSION);
+		ok = lrg_save_migrator_add_document_step(migrator, 3,
+		         "groups: format 4 (no change to the groups section)",
+		         groups_document_3_to_4, NULL, NULL, &error);
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
@@ -478,6 +508,8 @@ get_migrator(LfServerRecordKind kind)
 	static LrgSaveMigrator *realm = NULL;
 	static LrgSaveMigrator *account = NULL;
 	static LrgSaveMigrator *report = NULL;
+	static gsize groups_once = 0;
+	static LrgSaveMigrator *groups = NULL;
 
 	if (kind == LF_SERVER_RECORD_REALM) {
 		if (g_once_init_enter(&realm_once)) {
@@ -492,6 +524,13 @@ get_migrator(LfServerRecordKind kind)
 			g_once_init_leave(&report_once, 1);
 		}
 		return report;
+	}
+	if (kind == LF_SERVER_RECORD_GROUPS) {
+		if (g_once_init_enter(&groups_once)) {
+			groups = build_migrator(LF_SERVER_RECORD_GROUPS);
+			g_once_init_leave(&groups_once, 1);
+		}
+		return groups;
 	}
 	if (g_once_init_enter(&account_once)) {
 		account = build_migrator(LF_SERVER_RECORD_ACCOUNT);
@@ -1323,4 +1362,49 @@ lf_server_store_list_open_reports(LfServerStore *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
 	return open_reports(self);
+}
+
+GVariant *
+lf_server_store_load_groups(
+	LfServerStore  *self,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	document = read_document(self, LF_SERVER_RECORD_GROUPS, GROUPS_KEY, error);
+	if (document == NULL)
+		return NULL;
+	if (!lrg_save_document_has_section(document, "groups") ||
+	    !g_variant_is_of_type(lrg_save_document_get_section(document, "groups"),
+	                          G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: no groups", GROUPS_KEY);
+		return NULL;
+	}
+	return g_variant_ref(lrg_save_document_get_section(document, "groups"));
+}
+
+gboolean
+lf_server_store_save_groups(
+	LfServerStore  *self,
+	GVariant       *groups,
+	GError        **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) out = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(groups != NULL, FALSE);
+
+	owned = g_variant_ref_sink(groups);
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: groups are a{sv}");
+		return FALSE;
+	}
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	lrg_save_document_set_section(document, "groups", owned, GROUPS_SECTION_VERSION);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return write_document(self, GROUPS_KEY, out, NULL, 0, error);
 }

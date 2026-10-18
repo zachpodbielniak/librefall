@@ -56,9 +56,23 @@ A connection that fails before the server answers (no route, an untrusted certif
 
 While online, the top right of the screen shows the realm, your name, how many players and objects are near you and the latency; while connecting or after a refusal it shows the state.  The realm's message of the day and its notices appear on the message line.
 
+* Parties and raid groups
+
+On a realm you can group up with other players ([[file:../online/parties.org][online/parties.org]] has the details).  Everything is a slash command: put it in a macro (the macro window, O; a macro on an action bar button is one click) or type it where the game takes chat and commands; there are no default keys.
+
+- =/invite Name= invites a player by name; the first invitation forms a party with you as its leader.  The invited player types =/accept= (or =/decline=) within a minute.
+- A party holds five.  The leader can =/kick Name=, =/promote Name=, and turn the party into a raid group of forty with =/raid= (eight subgroups of five; =/subgroup Name N= moves a member; =/raid party= turns it back when everyone fits).  Anybody can =/leave=.
+- *Party frames*: while in a group the left of the screen shows the other members' names, levels, health, magicka and fatigue and where they are; a raid shows compact frames per subgroup.  With the mouse pointer free (not looking around), clicking a frame targets that member; clicking it again clears the target.
+- *Map*: the other members appear as dots on the world and region maps, and at their place on the town and dungeon maps when they are where you are.
+- *Loot*: the leader picks the rule with =/lootrule=: =free-for-all= (the default: what you loot is yours), =round-robin= (each item of a body you killed goes to the next member near you), =master-looter Name= (that member hands items out with =/assign N Name=), or =need-greed [tier]= (good items, =uncommon= and better unless the leader names another tier, or worth 200 gold without gear tiers, are rolled for: =/lootroll need=, =greed= or =pass=; need beats greed, the highest roll wins).  Items you win go straight into your inventory.  Only bodies of foes you killed are shared, and only with members in the same place near you.
+- *Ready checks*: the leader types =/ready= (or =/readycheck=); everyone answers =/ready= or =/ready no= within thirty seconds; the result is on the message line and the frames.
+- *Kill credit*: when a group member near you kills a foe of the same kind as a quest foe your quest has already placed near you, that quest foe falls too, so "kill N" quests progress together.
+- *Portal Stone*: when your Portal Stone carries you somewhere, the group members near you are told and may follow within a minute with =/portal= (they arrive in the same map pixel).
+- If you disconnect you stay in your group (shown offline) and are back in it when you log in again, even after the realm restarted; a member away longer than the realm's limit (half an hour by default) leaves the group.
+
 * What a realm shares in M16
 
-M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies and names, chat, emotes, dice, friends and the staff's tools are in [[file:chat.org][chat.org]]; parties arrive with M16's next unit, the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
+M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies and names, chat, emotes, dice, friends and the staff's tools are in [[file:chat.org][chat.org]], parties and raid groups above; the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
 
 * Hosting a realm
 

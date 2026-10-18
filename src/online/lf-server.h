@@ -33,6 +33,7 @@
 #include "online/lf-server-accounts.h"
 #include "online/lf-online-social.h"
 #include "online/lf-server-social.h"
+#include "online/lf-server-groups.h"
 
 G_BEGIN_DECLS
 
@@ -355,6 +356,30 @@ lf_server_get_dropped_messages(LfServer *self);
  */
 guint64
 lf_server_get_clamped_inputs(LfServer *self);
+
+/* --- U16.3: what the groups need of the server --- */
+
+/**
+ * lf_server_get_groups:
+ * @self: an #LfServer
+ *
+ * Returns: (transfer none): the server's parties and raid groups
+ */
+LfServerGroups *
+lf_server_get_groups(LfServer *self);
+
+/**
+ * lf_server_find_player:
+ * @self: an #LfServer
+ * @name: an account, or a display name (case does not matter)
+ *
+ * Returns: (nullable): the account of the playing player @name names
+ */
+const gchar *
+lf_server_find_player(
+	LfServer    *self,
+	const gchar *name
+);
 
 /**
  * LfServer::player-joined:

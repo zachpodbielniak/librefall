@@ -236,6 +236,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M15 (U15.2): a fight joined, a ship gone down */
 	case LF_HOOK_NAVAL_ENGAGED:
 	case LF_HOOK_SHIP_SUNK:
+	/* M16 (U16.3): a group member's kill near the player */
+	case LF_HOOK_PARTY_KILL_CREDIT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

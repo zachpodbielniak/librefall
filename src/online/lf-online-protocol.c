@@ -41,7 +41,16 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ROSTER, "roster"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PRESENCE, "presence"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FRIENDS, "friends"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_SOCIAL_EVENT, "social-event"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_SOCIAL_EVENT, "social-event"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PARTY, "party"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_VITALS, "vitals"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_KILL, "kill"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOT, "loot"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PARTY_STATE, "party-state"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PARTY_EVENT, "party-event"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOT_ROLL, "loot-roll"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOT_AWARD, "loot-award"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CREDIT, "credit"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -139,7 +148,17 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_ROSTER,       "(a(ssstyy))", 256 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_PRESENCE,     "(y(ssstyy))", 1024, FALSE },
 	{ LF_ONLINE_OPCODE_FRIENDS,      "(a(sysb))",  64 * 1024, FALSE },
-	{ LF_ONLINE_OPCODE_SOCIAL_EVENT, "(yss)",      2048, FALSE }
+	{ LF_ONLINE_OPCODE_SOCIAL_EVENT, "(yss)",      2048, FALSE },
+	/* U16.3: parties and raid groups (lf-online-party.c validates them) */
+	{ LF_ONLINE_OPCODE_PARTY,       "(yssu)",      512, TRUE },
+	{ LF_ONLINE_OPCODE_VITALS,      "(uuuuuuu)",   64, TRUE },
+	{ LF_ONLINE_OPCODE_KILL,        "(is)",        256, TRUE },
+	{ LF_ONLINE_OPCODE_LOOT,        "(sa(syuay))", LF_PARTY_LOOT_LIMIT, TRUE },
+	{ LF_ONLINE_OPCODE_PARTY_STATE, "(tyssyyua(ssybyuuuuuuusddd))", 32 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_PARTY_EVENT, "(ysssu)",     4096, FALSE },
+	{ LF_ONLINE_OPCODE_LOOT_ROLL,   "(ussyuyu)",   512, FALSE },
+	{ LF_ONLINE_OPCODE_LOOT_AWARD,  "(usssyuay)",  LF_PARTY_ITEM_STATE_LIMIT + 512, FALSE },
+	{ LF_ONLINE_OPCODE_CREDIT,      "(ssis)",      512, FALSE }
 };
 
 static const OpcodeInfo *
@@ -958,6 +977,18 @@ lf_online_validate(
 	case LF_ONLINE_OPCODE_FRIENDS:
 	case LF_ONLINE_OPCODE_SOCIAL_EVENT:
 		return validate_presence(opcode, payload, error);
+	case LF_ONLINE_OPCODE_PARTY:
+	case LF_ONLINE_OPCODE_VITALS:
+	case LF_ONLINE_OPCODE_KILL:
+	case LF_ONLINE_OPCODE_LOOT:
+	case LF_ONLINE_OPCODE_PARTY_STATE:
+	case LF_ONLINE_OPCODE_PARTY_EVENT:
+	case LF_ONLINE_OPCODE_LOOT_ROLL:
+	case LF_ONLINE_OPCODE_LOOT_AWARD:
+	case LF_ONLINE_OPCODE_CREDIT:
+		if (!lf_party_validate_payload(opcode, payload))
+			return invalid(error, "bad group message", opcode);
+		return TRUE;
 	default:
 		return invalid(error, "unknown opcode", opcode);
 	}

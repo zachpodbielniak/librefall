@@ -281,6 +281,65 @@ test_report_record(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 }
 
+/* a groups record of format 3 (U16.3's layout, before U16.2's format 4):
+ * one document step to format 4, the groups section kept field by field */
+static void
+test_groups_v3(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) groups = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GVariant) entry = NULL;
+	g_autoptr(GVariant) members = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	const gchar *display;
+	guint64 next;
+	guint64 id;
+	guint32 cursor;
+	guint32 subgroup;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v3/groups.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_GROUPS, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	groups = section(converted, "groups", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(groups, "next-id", "t", &next));
+	g_assert_cmpuint(next, ==, 4);
+	list = g_variant_lookup_value(groups, "groups", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(list);
+	g_assert_cmpuint(g_variant_n_children(list), ==, 1);
+	entry = g_variant_get_child_value(list, 0);
+	g_assert_true(g_variant_lookup(entry, "id", "t", &id));
+	g_assert_cmpuint(id, ==, 3);
+	g_assert_true(g_variant_lookup(entry, "kind", "&s", &text));
+	g_assert_cmpstr(text, ==, "raid");
+	g_assert_true(g_variant_lookup(entry, "leader", "&s", &text));
+	g_assert_cmpstr(text, ==, "wren");
+	g_assert_true(g_variant_lookup(entry, "rule", "&s", &text));
+	g_assert_cmpstr(text, ==, "master-looter");
+	g_assert_true(g_variant_lookup(entry, "master", "&s", &text));
+	g_assert_cmpstr(text, ==, "dorn");
+	g_assert_true(g_variant_lookup(entry, "threshold", "&s", &text));
+	g_assert_cmpstr(text, ==, "rare");
+	g_assert_true(g_variant_lookup(entry, "cursor", "u", &cursor));
+	g_assert_cmpuint(cursor, ==, 1);
+	members = g_variant_lookup_value(entry, "members", G_VARIANT_TYPE("a(ssu)"));
+	g_assert_nonnull(members);
+	g_assert_cmpuint(g_variant_n_children(members), ==, 3);
+	g_variant_get_child(members, 1, "(&s&su)", &text, &display, &subgroup);
+	g_assert_cmpstr(text, ==, "dorn");
+	g_assert_cmpstr(display, ==, "Dorn Ashby");
+	g_assert_cmpuint(subgroup, ==, 0);
+	g_variant_get_child(members, 2, "(&s&su)", &text, &display, &subgroup);
+	g_assert_cmpstr(text, ==, "pell");
+	g_assert_cmpuint(subgroup, ==, 1);
+}
+
 static void
 test_realm(void)
 {
@@ -796,6 +855,7 @@ main(
 	g_test_add_func("/online/store/account-v3", test_account_v3);
 	g_test_add_func("/online/store/account-v4", test_account_v4);
 	g_test_add_func("/online/store/report-record", test_report_record);
+	g_test_add_func("/online/store/groups-v3", test_groups_v3);
 	g_test_add_func("/online/store/sections", test_store_sections);
 	g_test_add_func("/online/store/realm", test_realm);
 	g_test_add_func("/online/store/refused", test_refused);

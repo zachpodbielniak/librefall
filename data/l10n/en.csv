@@ -141,6 +141,39 @@ You left %s.,You left %s.
 %s flexes.,%s flexes.
 %s flexes at %s.,%s flexes at %s.
 %s does nothing.,%s does nothing.
+offline,offline
+travelling,travelling
+"dungeon %d,%d","dungeon %d,%d"
+"indoors %d,%d","indoors %d,%d"
+indoors,indoors
+"outside %d,%d","outside %d,%d"
+%s  (level %u),%s  (level %u)
+You follow the portal to %s.,You follow the portal to %s.
+%s invites you to a party: /accept or /decline,%s invites you to a party: /accept or /decline
+%s declines your invitation.,%s declines your invitation.
+The invitation with %s lapsed.,The invitation with %s lapsed.
+%s joins the party.,%s joins the party.
+%s leaves the party.,%s leaves the party.
+%s is removed from the party.,%s is removed from the party.
+%s leads the party now.,%s leads the party now.
+The party is disbanded.,The party is disbanded.
+The party is a raid group now.,The party is a raid group now.
+The raid group is a party again.,The raid group is a party again.
+%s moves to subgroup %u.,%s moves to subgroup %u.
+Loot rule: %s.,Loot rule: %s.
+%s asks: ready? /ready or /ready no,%s asks: ready? /ready or /ready no
+Ready check: %u ready; not ready: %s.,Ready check: %u ready; not ready: %s.
+Ready check: all %u ready.,Ready check: all %u ready.
+Party: %s.,Party: %s.
+%s is back.,%s is back.
+%s opens a portal to %s: /portal to follow,%s opens a portal to %s: /portal to follow
+%s looted %s: /assign %u Name,%s looted %s: /assign %u Name
+Roll for %s: /lootroll need|greed|pass %u,Roll for %s: /lootroll need|greed|pass %u
+You receive %s (%s %u).,You receive %s (%s %u).
+You receive %s.,You receive %s.
+%s receives %s (%s %u).,%s receives %s (%s %u).
+%s receives %s.,%s receives %s.
+%s's kill counts for your quest.,%s's kill counts for your quest.
 No player called %s is online.,No player called %s is online.
 Several players are called %s.,Several players are called %s.
 Guests cannot keep a friend list.,Guests cannot keep a friend list.
@@ -653,9 +686,7 @@ Register,Register
 Guest,Guest
 Disconnect,Disconnect
 Players,Players
-travelling,travelling
 "a dungeon at %d,%d","a dungeon at %d,%d"
-indoors,indoors
 "outside at %d,%d","outside at %d,%d"
 " (admin)"," (admin)"
 " (moderator)"," (moderator)"
@@ -664,7 +695,6 @@ asked,asked
 asks to be your friend,asks to be your friend
 ignored,ignored
 "online, %s","online, %s"
-offline,offline
 %u shown (filter: %s),%u shown (filter: %s)
 %u shown,%u shown
 [Players],[Players]

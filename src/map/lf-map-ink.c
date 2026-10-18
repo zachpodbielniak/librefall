@@ -791,6 +791,10 @@ lf_map_ink_paint_marker(
 		lf_map_canvas_draw_glyph(canvas, LF_MAP_GLYPH_SQUARE, x, y, size * 0.7, inks[LF_MAP_INK_ENTRANCE],
 		                         line);
 		break;
+	case LF_MAP_MARKER_PARTY:
+		/* M16 (U16.3): a group member, a dot in the player's colour */
+		lf_map_canvas_draw_glyph(canvas, LF_MAP_GLYPH_DOT, x, y, size * 0.7, inks[LF_MAP_INK_PLAYER], line);
+		break;
 	case LF_MAP_MARKER_CUSTOM:
 	default:
 		lf_map_canvas_draw_glyph(canvas, LF_MAP_GLYPH_RING, x, y, size, inks[LF_MAP_INK_SELECTION], NULL);

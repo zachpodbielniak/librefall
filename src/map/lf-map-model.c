@@ -74,7 +74,8 @@ G_DEFINE_ENUM_TYPE(LfMapMarkerKind, lf_map_marker_kind,
 	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_PIN, "pin"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_NOTE, "note"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_ENTRANCE, "entrance"),
-	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_CUSTOM, "custom"))
+	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_CUSTOM, "custom"),
+	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_PARTY, "party"))
 
 G_DEFINE_BOXED_TYPE(LfMapMarker, lf_map_marker, lf_map_marker_ref, lf_map_marker_unref)
 

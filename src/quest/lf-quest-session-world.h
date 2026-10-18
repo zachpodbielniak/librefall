@@ -157,6 +157,27 @@ lf_quest_session_world_find_foe(
 	guint               *foe
 );
 
+/**
+ * lf_quest_session_world_share_kill:
+ * @self: an #LfQuestSessionWorld
+ * @mobile_id: the mobile id of a foe a group member near the player
+ *   killed (M16, U16.3)
+ *
+ * Shared kill credit for "kill N" quest foes, where it is safe: when
+ * this world spawned a living enemy of that mobile id for a quest foe,
+ * the nearest such enemy to the player falls (lf_entity_die() without a
+ * killer, so the foe's kill count and the world stay in step, and its
+ * body is left as usual).  A quest foe not yet spawned here, or of
+ * another kind, takes no credit.
+ *
+ * Returns: %TRUE when a quest foe took the credit
+ */
+gboolean
+lf_quest_session_world_share_kill(
+	LfQuestSessionWorld *self,
+	gint                 mobile_id
+);
+
 /*
  * M6 (towns): quest persons, talk events and quest offers
  * (lf-quest-session-world-town.c).  Quest places are bound to the town's

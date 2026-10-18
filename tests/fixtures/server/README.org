@@ -1,4 +1,4 @@
 #+title: Server state fixtures
 #+description: Hand-written librefall-server records of every state format, read by tests/test-server-store.c
 
-Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v4/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2).
+Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v4/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2), =groups= the groups record (U16.3, new in format 3).

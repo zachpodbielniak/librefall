@@ -315,6 +315,8 @@ G_BEGIN_DECLS
  * @LF_HOOK_CHAT_RECEIVED: a chat line, emote or roll reached the chat
  *   log; a handler returning %TRUE hides it from the chat window and the
  *   HUD (consumable; M16 U16.2)
+ * @LF_HOOK_PARTY_KILL_CREDIT: a member of the player's online group near
+ *   the player killed a foe (broadcast; M16 U16.3, docs/online/parties.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -556,6 +558,8 @@ typedef enum {
 	/* M16 (U16.2): presence */
 	LF_HOOK_PEER_BODY_DRAW,
 	LF_HOOK_CHAT_RECEIVED,
+	/* M16 (U16.3): parties and raid groups */
+	LF_HOOK_PARTY_KILL_CREDIT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

@@ -82,6 +82,8 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =max-ignores= | =100= | players one account may ignore (U16.2) |
 | =max-channels= | =10= | chat channels one player may be in (realm and trade count) (U16.2) |
 | =flood-mute= | =300= | seconds a player is muted after ten chat lines dropped by the rate limit within a minute (0: never) (U16.2) |
+| =group-offline-timeout= | =1800= | seconds a party or raid group keeps a member who went offline (0: until they leave; U16.3) |
+| =group-range= | =100= | how near, in the same room, group members share kill credit and loot (U16.3) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 
