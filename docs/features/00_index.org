@@ -10,6 +10,7 @@ Each feature gets a page describing behaviour, options and hooks used.  The back
 
 - [[file:third-person-body.org][third-person-body]]: the player billboard in third person
 - [[file:hud.org][hud]]: development overlay
+- =online=: online play on a librefall realm (off by default; M16): [[file:../online/architecture.org][online/architecture.org]], the player's side in [[file:../manual/online.org][manual/online.org]]
 
 =librefall --list-features= prints every registered feature with its configured and default state.
 

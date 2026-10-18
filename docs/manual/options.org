@@ -544,6 +544,18 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
 
+** =online=
+
+Online play on a librefall realm (M16), used only with =features: online: true= ([[file:online.org][online.org]]).  The online window edits =server=, =account= and =display-name= and keeps them here; the password is never stored.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =online.server= | =null= | string | The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none |
+| =online.account= | =null= | string | The account the online window logs in with (null: play as a guest); the password is never stored |
+| =online.display-name= | =null= | string | The name other players see (null: the account, or a guest name) |
+| =online.ca-file= | =null= | string | A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store |
+| =online.auto-connect= | =false= | boolean | Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].
@@ -562,6 +574,7 @@ Optional gameplay features, by id: =true= / =false=, or a mapping with =enabled:
 |---------+---------+------|
 | =third-person-body= | on | draws the player as a billboard in third person (=archive=, =record=: the TEXTURE archive and record of the body) |
 | =hud= | on | the development overlay: location, camera mode, flat count and FPS |
+| =online= | off | online play: the online window, the HUD indicator, the room and position sent to the realm (M16; [[file:online.org][online.org]]) |
 
 #+begin_src yaml
 features:
