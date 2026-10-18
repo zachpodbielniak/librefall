@@ -113,6 +113,7 @@ struct _LfWorldGame {
 	gint64          asked_us;    /* the last plane or sigil asked for (monotonic) */
 	gchar          *plane;       /* the gate's plane room the player entered */
 	gint            told_key;    /* the wrecked building last told of */
+	gchar          *puppet_space; /* the session's space the puppets stand in */
 	GHashTable     *allies;      /* guint64* entity -> TRUE: puppets of the town watch */
 };
 
@@ -559,6 +560,28 @@ puppet_entity(
 	return 0;
 }
 
+/*
+ * Whether the puppets still stand in the session's space: a space change
+ * (a door, a gate's plane, a load) drops the old space's entities in the
+ * entity manager, so the puppets of that space are forgotten without
+ * being touched (the table keeps a reference, never a dangling pointer).
+ */
+static void
+puppets_check_space(LfWorldGame *self)
+{
+	g_autofree gchar *key = NULL;
+	LfWorld *world;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	key = world != NULL ? lf_world_get_space_key(world) : NULL;
+	if (g_strcmp0(key, self->puppet_space) == 0)
+		return;
+	g_hash_table_remove_all(self->puppets);
+	g_hash_table_remove_all(self->allies);
+	g_free(self->puppet_space);
+	self->puppet_space = g_steal_pointer(&key);
+}
+
 static void
 drop_puppets(LfWorldGame *self)
 {
@@ -566,6 +589,7 @@ drop_puppets(LfWorldGame *self)
 	gpointer value;
 	LfEntityManager *entities;
 
+	puppets_check_space(self);
 	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
 	g_hash_table_iter_init(&iter, self->puppets);
 	while (g_hash_table_iter_next(&iter, NULL, &value))
@@ -814,6 +838,7 @@ follow_foes(
 	entities = lf_session_get_entities(session);
 	if (entities == NULL)
 		return;
+	puppets_check_space(self);
 	/* the session's own enemies: the server runs this room's foes (an exterior keeps its own:
 	 * only the raids' foes are the server's there) */
 	gone = g_ptr_array_new();
@@ -866,10 +891,12 @@ follow_foes(
 			if (puppet == NULL)
 				continue;
 			lf_enemy_set_hostile(puppet, FALSE);
+			/* a puppet is never remembered with its space: it stands for the realm's foe only */
+			lf_entity_set_saved(LF_ENTITY(puppet), FALSE);
 			/* a puppet carries nothing: the loot is the server's */
 			lf_item_collection_clear(lf_entity_get_items(LF_ENTITY(puppet)));
 			lf_entity_set_gold(LF_ENTITY(puppet), 0);
-			g_hash_table_insert(self->puppets, g_memdup2(id, sizeof(*id)), puppet);
+			g_hash_table_insert(self->puppets, g_memdup2(id, sizeof(*id)), g_object_ref(puppet));
 		}
 		lf_entity_set_position(LF_ENTITY(puppet), feet);
 		g_hash_table_add(seen, id);
@@ -2058,7 +2085,7 @@ lf_world_game_new(LfOnlineClient *client)
 	self->client = client;
 	g_object_add_weak_pointer(G_OBJECT(client), (gpointer *)&self->client);
 	self->world = (LfOnlineWorld *)g_object_ref(lf_online_world_get_for_client(client));
-	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->echoes = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->proxies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->proxy_items = g_hash_table_new(g_direct_hash, g_direct_equal);
@@ -2096,5 +2123,6 @@ lf_world_game_free(LfWorldGame *self)
 	g_hash_table_unref(self->proxy_items);
 	g_hash_table_unref(self->allies);
 	g_free(self->plane);
+	g_free(self->puppet_space);
 	g_free(self);
 }
