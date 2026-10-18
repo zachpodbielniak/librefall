@@ -71,8 +71,12 @@ lf_stock_source_take(
 	taken = 0;
 	iface = LF_STOCK_SOURCE_GET_IFACE(self);
 	units = MIN(units, lf_stock_source_get_available(self, kind));
-	if (units > 0 && iface->take != NULL)
-		taken = CLAMP(iface->take(self, kind, units, &cost, &q), 0, units);
+	/* one call: CLAMP() evaluates its argument up to three times, and a
+	 * source's take hands goods over */
+	if (units > 0 && iface->take != NULL) {
+		taken = iface->take(self, kind, units, &cost, &q);
+		taken = CLAMP(taken, 0, units);
+	}
 	if (unit_cost != NULL)
 		*unit_cost = MAX(cost, 0);
 	if (quality != NULL)

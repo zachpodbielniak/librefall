@@ -1267,6 +1267,47 @@ test_stock_sources(
 
 	(void)data;
 	businesses = lf_estate_get_businesses(t->estate);
+
+	/* the M13 integration's seam: the session registers the professions'
+	 * bag as the "crafted" source; a smithy takes its metal, a tavern
+	 * its meals, a bank branch nothing; the goods are free, their
+	 * quality by tier */
+	{
+		LfProfessions *professions;
+		LfMaterialsBag *bag;
+		gint quality;
+		gint cost;
+		gint taken;
+
+		professions = lf_professions_get_for_session(t->session);
+		g_assert_nonnull(professions);
+		g_assert_nonnull(lf_businesses_get_stock_source(businesses, "crafted"));
+		bag = lf_professions_get_bag(professions);
+		lf_materials_bag_add(bag, "iron-ingot", LF_ITEM_TIER_RARE, 2);
+		lf_materials_bag_add(bag, "steel-ingot", LF_ITEM_TIER_COMMON, 1);
+		lf_materials_bag_add(bag, "grilled-fish", LF_ITEM_TIER_COMMON, 4);
+		g_assert_cmpint(lf_stock_source_get_available(lf_businesses_get_stock_source(businesses, "crafted"),
+		                                              LF_BUSINESS_KIND_SMITHY), ==, 3);
+		g_assert_cmpint(lf_stock_source_get_available(lf_businesses_get_stock_source(businesses, "crafted"),
+		                                              LF_BUSINESS_KIND_TAVERN), ==, 4);
+		g_assert_cmpint(lf_stock_source_get_available(lf_businesses_get_stock_source(businesses, "crafted"),
+		                                              LF_BUSINESS_KIND_BANK_BRANCH), ==, 0);
+		cost = -1;
+		quality = 0;
+		/* (outside the assertion: g_assert_cmpint() may evaluate twice) */
+		taken = lf_stock_source_take(lf_businesses_get_stock_source(businesses, "crafted"),
+		                             LF_BUSINESS_KIND_SMITHY, 2, &cost, &quality);
+		g_assert_cmpint(taken, ==, 2);
+		g_assert_cmpint(cost, ==, 0);
+		/* iron first (sorted ids), its rare units: 45 + 10 * rare */
+		g_assert_cmpint(quality, ==, 45 + 10 * (gint)LF_ITEM_TIER_RARE);
+		g_assert_cmpint(lf_materials_bag_get_total(bag, "iron-ingot"), ==, 0);
+		g_assert_cmpint(lf_materials_bag_get_total(bag, "steel-ingot"), ==, 1);
+		g_assert_cmpint(lf_materials_bag_get_total(bag, "grilled-fish"), ==, 4);
+		/* the test's own source takes the name below */
+		g_assert_true(lf_businesses_remove_stock_source(businesses, "crafted"));
+	}
+
 	crafted = (TestCrafted *)g_object_new(TEST_TYPE_CRAFTED, NULL);
 	g_assert_true(lf_businesses_add_stock_source(businesses, LF_STOCK_SOURCE(crafted)));
 	g_assert_false(lf_businesses_add_stock_source(businesses, LF_STOCK_SOURCE(crafted)));

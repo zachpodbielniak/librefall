@@ -120,7 +120,7 @@ A new character carries =starting-pack= when survival is on at the new game (thr
 - Water sources (=lf_survival_find_water()=): standing in water (wading or swimming: rivers, lakes, the sea, dungeon water) or within =water-radius= (3 m) of a fountain or well flat (=water-flats=).
 - =lf_survival_use()= (the =survival-use= key): at a source it drinks, otherwise it answers the worse of hunger and thirst from the pack.
 - The taverns' dishes: [[file:taverns.org][taverns.org]].
-- The professions' meals (U13.1's bag foods: wild berries, trout, grilled fish, hunter's stew): =bag-foods= of =survival.yaml= gives their worth; =lf_survival_eat_bag_food(material)= applies it.  Once the professions and survival are joined, =lf_professions_eat()= calls it (the bag stays the professions').
+- The professions' meals (U13.1's bag foods: wild berries, trout, grilled fish, hunter's stew): =bag-foods= of =survival.yaml= gives their worth; =lf_survival_eat_bag_food(material)= applies it.  =lf_professions_eat()= calls it after taking the unit from the bag (joined at the M13 integration; the bag stays the professions').
 
 * Fires
 

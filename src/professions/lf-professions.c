@@ -1711,6 +1711,11 @@ lf_professions_eat(
 	                                 lf_entity_get_health(player) + m->food_health * scale / 100));
 	lf_entity_set_fatigue(player, MIN(lf_entity_get_max_fatigue(player),
 	                                  lf_entity_get_fatigue(player) + m->food_fatigue * 64 * scale / 100));
+	/* M13 integration (U13.1 x U13.7): with survival on, a meal from the
+	 * bag also answers hunger and thirst by survival.yaml's bag-foods row
+	 * (a material without a row, or survival off, changes no need) */
+	if (self->session != NULL && lf_survival_get_for_session(self->session) != NULL)
+		(void)lf_survival_eat_bag_food(lf_survival_get_for_session(self->session), m->id);
 	changed(self);
 	return TRUE;
 }

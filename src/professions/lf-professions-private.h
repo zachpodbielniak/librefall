@@ -198,6 +198,25 @@ lf_professions_table_find_spec(
 	const gchar        *spec
 );
 
+/*
+ * The "crafted" stock source (lf-professions-stock.c; the M13
+ * integration's seam of U13.1 and U13.5): the bag's materials as the
+ * goods of the player's businesses, at no cost, their quality by tier.
+ */
+#define LF_PROFESSIONS_STOCK_NAME "crafted"
+#define LF_TYPE_PROFESSIONS_STOCK (lf_professions_stock_get_type())
+G_GNUC_INTERNAL
+G_DECLARE_FINAL_TYPE(LfProfessionsStock, lf_professions_stock, LF, PROFESSIONS_STOCK, GObject)
+
+/* a new "crafted" source over @professions' bag (a weak reference) */
+G_GNUC_INTERNAL LfStockSource *
+lf_professions_stock_new(LfProfessions *professions);
+
+/* adds the "crafted" source to the session's businesses once both the
+ * professions and the estate are attached (lf_session_new()) */
+G_GNUC_INTERNAL void
+lf_professions_stock_register(LfSession *session);
+
 G_END_DECLS
 
 #endif /* LF_PROFESSIONS_PRIVATE_H */

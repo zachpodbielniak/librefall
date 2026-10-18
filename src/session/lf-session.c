@@ -25,6 +25,7 @@
 #include "save/lf-save-migrations-private.h"
 #include "combat/lf-casting-private.h"
 #include "items/lf-items-private.h"
+#include "professions/lf-professions-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -1776,6 +1777,9 @@ create_m7(LfSession *self)
 	/* U13.5: real estate, businesses and investments (save sections
 	 * "estate", "businesses", "investments") */
 	lf_estate_attach(self);
+	/* M13 integration: the professions' bag is the businesses' "crafted"
+	 * stock source */
+	lf_professions_stock_register(self);
 	/* M13 (U13.6): the living world (save section "living") */
 	lf_living_attach(self);
 	/* U13.7: survival (survival.*, save section "survival") */

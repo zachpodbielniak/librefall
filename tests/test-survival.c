@@ -981,6 +981,22 @@ test_session(void)
 	lf_survival_reset(s);
 	lf_session_step(session, 1.0 / 60.0);
 
+	/* the integration's seam: a professions meal eaten from the bag also
+	 * answers hunger (grilled fish: 240 minutes, survival.yaml) */
+	{
+		LfProfessions *professions;
+
+		professions = lf_professions_get_for_session(session);
+		g_assert_nonnull(professions);
+		lf_survival_set_value(s, LF_SURVIVAL_NEED_HUNGER, 600.0);
+		lf_materials_bag_add(lf_professions_get_bag(professions), "grilled-fish", LF_ITEM_TIER_COMMON, 1);
+		g_assert_true(lf_professions_eat(professions, "grilled-fish", player, &error));
+		g_assert_no_error(error);
+		g_assert_cmpfloat(lf_survival_get_value(s, LF_SURVIVAL_NEED_HUNGER), <=, 600.0 - 240.0 + 0.001);
+		lf_survival_reset(s);
+		lf_session_step(session, 1.0 / 60.0);
+	}
+
 	/* the hook */
 	handler = lf_hook_bus_connect_full(lf_session_get_hooks(session), LF_HOOK_SURVIVAL_THRESHOLD, "test", on_hook,
 	                                   &seen, NULL, 0);

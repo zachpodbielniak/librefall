@@ -31,7 +31,7 @@ With =business.enabled= (off by default) the player starts a business in a prope
 
 A business sells units of stock (=stock-per-sale= a customer; a bank branch sells a service and has none).  Stock comes from stock sources:
 
-- =LfStockSource= is a GInterface: =get_name=, =get_available(kind)= and =take(kind, units, &unit_cost, &quality)=.  =lf_businesses_add_stock_source()= adds one (its name must be new); professions (U13.1) add their crafted goods this way (no cost, the craft's quality), and so can mods.
+- =LfStockSource= is a GInterface: =get_name=, =get_available(kind)= and =take(kind, units, &unit_cost, &quality)=.  =lf_businesses_add_stock_source()= adds one (its name must be new); the session adds the professions' materials bag (U13.1) as the source =crafted= (=src/professions/lf-professions-stock.c=, joined at the M13 integration): a shop takes cloth, leather, hides, gems, fibre, wood and stone, a tavern meals, fish and forage, a smithy metal, a caravan company ore, wood, stone, hides and fibre, an alchemist herbs and arcane materials, a bank branch nothing; the goods cost nothing and their quality is 45 + 10 per tier (a common unit 55, capped at 100).  Mods add their own sources the same way.
 - ="wholesale"= (=LfWholesaleStock=) is built in and cannot be removed: any amount at the kind's =unit-cost= × the region's market index, quality 50.
 
 =lf_businesses_restock(id, source, units)= takes goods (wholesale goods are paid before they are handed over, from the till, the purse and then the account) and books their cost; the stock's quality becomes the mean of old and new units.  =lf_businesses_set_restock_target(id, units)= tops the stock up from wholesale after every week (paid from the till and the account).

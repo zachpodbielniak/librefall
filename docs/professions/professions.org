@@ -8,7 +8,7 @@
 
 * Overview
 
-With =professions.enabled= on (off by default, so a plain run stays Daggerfall) the character can learn professions, gather materials in the world, keep them in a separate *materials bag* and craft at stations in towns.  Fishing is one of the gathering professions and has its own page ([[file:fishing.org][fishing.org]]).
+With =professions.enabled= on (off by default, so a plain run stays Daggerfall) the character can learn professions, gather materials in the world, keep them in a separate *materials bag* and craft at stations in towns.  Fishing is one of the gathering professions and has its own page ([[file:fishing.org][fishing.org]]).  With businesses on, the bag is also the =crafted= stock source of the player's businesses ([[file:../economy/business.org][economy/business.org]]).
 
 | Kind | Professions |
 |------+-------------|
@@ -92,7 +92,7 @@ Brewing at the potion maker (=inventory-changed= reason =brew=) and enchanting a
 
 U11.1's salvage and reforging use it: =lf_professions_attach()= hands the bag to the session's =LfGear= (=lf_gear_set_materials_bag()=), whatever was salvaged moves in, salvage adds scrap at the salvaged piece's tier, reforging takes its scrap from the bag, and the gear section saves no materials of its own any more.
 
-Food (=food= in the table: wild berries, grilled fish, hunter's stew) is eaten from the bag (=lf_professions_eat()=, the bag window's Eat): it restores its health and fatigue, a quarter more for each tier above common.  Bait (=bait=: grubs, the feathered lure) is chosen for fishing.
+Food (=food= in the table: wild berries, grilled fish, hunter's stew) is eaten from the bag (=lf_professions_eat()=, the bag window's Eat): it restores its health and fatigue, a quarter more for each tier above common, and with =survival.enabled= also answers hunger and thirst by =survival.yaml='s =bag-foods= row ([[file:../survival/survival.org][survival/survival.org]]).  Bait (=bait=: grubs, the feathered lure) is chosen for fishing.
 
 * Saved state
 
