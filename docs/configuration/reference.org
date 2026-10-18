@@ -322,3 +322,6 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =worldquests.show-offers= | boolean | =true= |  | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
 | =worldquests.emissary-count= | integer | =3= | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
 | =worldquests.emissary-gold= | integer | =500= | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
+| =estate.enabled= | boolean | =false= |  | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | boolean | =false= |  | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | boolean | =false= |  | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |

@@ -86,6 +86,9 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_HUNTS          (1)   /* hunts/lf-hunts.c (U13.3) */
 #define LF_SAVE_VERSION_GATES          (1)   /* events/lf-gates.c (U13.4) */
 #define LF_SAVE_VERSION_WORLD_BOSSES   (1)   /* events/lf-world-bosses.c (U13.4) */
+#define LF_SAVE_VERSION_ESTATE         (1)   /* estate/lf-estate.c (U13.5) */
+#define LF_SAVE_VERSION_BUSINESSES     (1)   /* estate/lf-business.c (U13.5) */
+#define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */
 
 /*
  * lf_save_migrations_builtin_version:

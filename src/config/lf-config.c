@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -414,6 +414,11 @@ enum {
 	PROP_WORLDQUESTS_EMISSARY_COUNT,
 	PROP_WORLDQUESTS_EMISSARY_GOLD,
 
+	/* estate:, business:, invest: (M13 U13.5) */
+	PROP_ESTATE_ENABLED,
+	PROP_BUSINESS_ENABLED,
+	PROP_INVEST_ENABLED,
+
 	N_PROPS
 };
 
@@ -556,7 +561,10 @@ static const DefaultBinding default_bindings[] = {
 	{ "loot-codex",               { "Apostrophe", NULL } },
 	/* M13 (U13.3): the hunt board (with hunts.enabled, in taverns and
 	 * guild halls) */
-	{ "hunt-board",               { "KP3", NULL } }
+	{ "hunt-board",               { "KP3", NULL } },
+	/* M13 (U13.5): the estate windows (properties, businesses, investments;
+	 * with estate.enabled, business.enabled or invest.enabled) */
+	{ "estate",                   { "KP4", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -4037,6 +4045,33 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_WORLDQUESTS_EMISSARY_GOLD] = g_param_spec_int("worldquests-emissary-gold", NULL,
 		"Gold the emissary's bonus pays besides a rare piece of gear (M13)", 0, 100000, 500, RW_FLAGS);
+
+	/**
+	 * LfConfig:estate-enabled:
+	 *
+	 * Real estate (M13): buy, sell, rent and let houses and buildings.
+	 */
+	properties[PROP_ESTATE_ENABLED] = g_param_spec_boolean("estate-enabled", NULL,
+		"Real estate: the property market of towns, owned and rented properties, tenants, upkeep and "
+		"furniture (M13)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:business-enabled:
+	 *
+	 * Businesses in the player's buildings (M13).
+	 */
+	properties[PROP_BUSINESS_ENABLED] = g_param_spec_boolean("business-enabled", NULL,
+		"Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs "
+		"estate.enabled to own a building)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:invest-enabled:
+	 *
+	 * Investments at the banks (M13).
+	 */
+	properties[PROP_INVEST_ENABLED] = g_param_spec_boolean("invest-enabled", NULL,
+		"Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds "
+		"and stakes in shops (M13)", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

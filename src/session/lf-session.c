@@ -1773,6 +1773,9 @@ create_m7(LfSession *self)
 	 * promote their wardens and bosses through them) */
 	lf_gates_attach(self);
 	lf_world_bosses_attach(self);
+	/* U13.5: real estate, businesses and investments (save sections
+	 * "estate", "businesses", "investments") */
+	lf_estate_attach(self);
 }
 
 /*

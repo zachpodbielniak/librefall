@@ -580,6 +580,15 @@
 #include "events/lf-gates.h"
 #include "events/lf-world-bosses.h"
 
+/* M13 (U13.5): real estate, businesses, investments, their windows */
+#include "estate/lf-estate-market.h"
+#include "estate/lf-ledger.h"
+#include "estate/lf-estate.h"
+#include "estate/lf-stock-source.h"
+#include "estate/lf-business.h"
+#include "estate/lf-investments.h"
+#include "ui/windows/estate/lf-ui-estate.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

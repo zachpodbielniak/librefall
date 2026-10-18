@@ -655,6 +655,16 @@ World quests: every region keeps a board of timed objectives that roll in as old
 | =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
 | =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
 
+** =estate=, =business=, =invest=
+
+Real estate, businesses and investments (M13), each off by default so a plain run stays the base game ([[file:../economy/estate.org][economy/estate.org]], [[file:../economy/business.org][business.org]], [[file:../economy/investments.org][investments.org]]).  Turning one off closes its market and stops its weeks; what you own stays saved.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =estate.enabled= | =false= | boolean | Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13) |
+| =business.enabled= | =false= | boolean | Businesses in your buildings: staff, prices, stock, accounts and a weekly result (M13; needs estate.enabled to own a building) |
+| =invest.enabled= | =false= | boolean | Investments at the banks: term deposits, caravan ventures, trade company shares, treasury bonds and stakes in shops (M13) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

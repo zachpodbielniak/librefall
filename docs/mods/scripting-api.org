@@ -841,6 +841,33 @@ Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions 
 | =sense_marks()=, =sense_left()=, =sense_cooldown()= | ="kind x y z;..."= nearest first; seconds shown; seconds to wait |
 | =echo(load_id)=, =echoes()=, =echo_text()= | an echo mark on an object (boolean); the marks shown; the echo's message or =nil= |
 
+** lf.estate, lf.business, lf.invest (=src/scripting/lf-script-api-estate.c=, M13 U13.5; [[file:../economy/estate.org][economy/estate.org]])
+
+Real estate, businesses and investments.  Records come back as text, one per line, fields separated by tabs; id lists comma-separated (="1,2"=).  Refusals (gold, the options off, unknown ids) raise.
+
+| Function | Returns |
+|----------+---------|
+| =lf.estate.listings()= | the town's listings: ="key\ttype\tquality\tname\tsale\|rent\tprice"= |
+| =lf.estate.buy(key)=, =lf.estate.rent(key)= | the new property's id |
+| =lf.estate.sell(id)=, =end_rent(id)=, =home(id)=, =let(id)=, =evict(id)=, =repair(id)=, =pay_owed(id)= | =true= |
+| =lf.estate.properties()=, =property(id)= | the ids; ="name\ttown\tstate\tcondition\tvalue\trent\ttenant\towed\tbusiness"= |
+| =lf.estate.sale_price(id)=, =here()= | what selling pays; the property the player stands in (0: none) |
+| =lf.estate.index([region])=, =conditions([region])= | the market index this month (per mille); the conditions (="war,plague"=, ="": none); the player's region by default |
+| =lf.estate.set_conditions(region, names)= | =true=: this month's conditions of the region (nicks =war=, =plague=, =famine=, =witch-hunts=, =crime-wave=, =prosperity=, comma-separated; an unknown one raises) |
+| =lf.estate.furnish(kind)=, =furniture([property])=, =remove_furniture(id)=, =storage([id])= | a piece placed before the player (its id); ="id\tkind\tx,y,z\tyaw\titems"= lines; =true=; =true= when a chest opened |
+| =lf.estate.week()=, =drawn()= | the last week run (classic day / 7); the pieces drawn in the interior the player stands in |
+| =lf.business.open(property, kind [, name])=, =close(id)= | the business's id (kinds: =shop=, =tavern=, =smithy=, =caravan=, =alchemist=, =bank-branch=); =true= |
+| =lf.business.list()=, =info(id)= | the ids; ="name\tkind\tprice level\tstock\ttill\treputation\tstaff\tweeks\tlast profit\tevents"= |
+| =lf.business.candidates(id)=, =staff(id)= | ="name\trole\tskill\twage"= lines; the same with the hire's id first |
+| =lf.business.hire(id, index)=, =fire(id, staff)= | the hire's id; =true= |
+| =lf.business.price(id, percent)=, =restock_target(id, units)= | =true= |
+| =lf.business.restock(id, units [, source])=, =collect(id)=, =sources()= | units stocked (=wholesale= by default); gold collected; the source names |
+| =lf.business.simulate(id)= | the coming week: ="customers,sales,revenue,profit,events"= |
+| =lf.invest.offers()=, =invest(index, amount)= | ="index\tkind\tname\trate\trisk\tminimum\tunit price"= lines; the investment's id |
+| =lf.invest.withdraw(id)=, =holdings()=, =holding(id)= | the gold paid out; the ids; ="kind\tname\tprincipal\tvalue\tearned\tmatures"= |
+| =lf.invest.share_price([region])= | the trade company's share price this week |
+| =lf.invest.ledger([account])=, =total(account)= | ="day\taccount\twhat\tamount"= lines, newest first, at most 50 (accounts =estate=, =business=, =invest=); an account's total |
+
 ** lf.models (=src/scripting/lf-script-api-models.c=, M9 U9.3; [[file:models.org][models.org]])
 
 Replacement and added glTF models.  Paths are file names as the script sees them (relative to the working directory).  Model files in a mod's =data/models/= need no script; these functions register files from elsewhere and place added models.

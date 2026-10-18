@@ -1,0 +1,111 @@
+#+title: Real estate
+#+description: LfEstate: the property market of towns, owned and rented properties, tenants, upkeep, repossession, furniture and storage chests, the ledger, the week clock and the save section "estate" (M13, U13.5)
+#+authors: Zach Podbielniak
+#+categories: librefall economy m13
+#+created: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T20:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall sells one house per region through its banks (=LfBank=, [[file:banks.org][banks.org]]), and that stays as it was.  Real estate (=estate.enabled=, off by default) is librefall's own market on top of it, re-derived from the roadmap's description: in every town some houses and buildings are for sale or for rent, their prices move with the region's market, the player buys low and sells high, lets properties to tenants for a weekly rent, pays the upkeep, furnishes the rooms and keeps chests of their own things.  Businesses ([[file:business.org][business.org]]) run in owned properties and investments ([[file:investments.org][investments.org]]) live at the banks; the estate is their hub and owns both, the ledger and the week clock.
+
+The code is =src/estate/=: =lf-estate-market.{h,c}= (the pure market model), =lf-ledger.{h,c}=, =lf-estate.{h,c}=; the numbers are in [[file:../../data/tables/estate.yaml][data/tables/estate.yaml]].  Everything is librefall's own (no game text: names come from our own lists).
+
+* The session's estate
+
+=lf_estate_attach()= (called by the session after the M8 subsystems) makes one =LfEstate= per session (=lf_estate_get_for_session()=) and
+
+- registers the save sections ="estate"=, ="estate-businesses"= and ="estate-investments"= (version 1 each; sections load in name order, so the businesses find their properties);
+- clears everything on =new-game=;
+- runs the weeks after each update (=post-update=: =lf_estate_advance_to()= with the clock);
+- draws the furniture of the property the player enters (=interior-enter=).
+
+Every holding carries an owner id (=LF_ESTATE_PLAYER=, ="player"=, offline), so the online real estate of M18 can share the records.  A detached estate (=lf_estate_new()=) has no session, bank or hooks; tools and tests use it.
+
+* Region conditions and the market
+
+| Function | What it gives |
+|----------+---------------|
+| =lf_estate_market_roll_conditions(seed, region, month)= | a region's conditions in a month: war, plague, famine, witch hunts, crime wave (Daggerfall's region flags and rumour kinds) and prosperity, each by its =condition-chance= (6, 4, 5, 4, 8, 10 %); a prosperous month has no plague or famine |
+| =lf_estate_market_get_drift(seed, region, month)= | the slow drift: the mean of the region's monthly draws (=-drift-noise= .. =+drift-noise=, 120 per mille) over the last =drift-months= (6) months, so it moves at most a sixth of two draws a month |
+| =lf_estate_market_get_condition_effect(conditions)= | the conditions' effect on prices (=condition-price=: war -140, plague -220, famine -90, witch hunts -40, crime wave -60, prosperity +140 per mille) |
+| =lf_estate_market_get_index(...)= | 1000 + drift + effect, clamped to 500 .. 1700: the region's market index |
+| =lf_estate_market_get_base_value(type, quality, town)= | =base-value= of the building type (houses 4500 .. 9000, shops 7000 .. 12000, taverns 14000, 0 for temples, guild halls, palaces, banks and libraries) × (1000 + 40 × (quality - 10)) ‰ × the town's size (city 1500, hamlet 1000, village 700, else 600 ‰) |
+| =lf_estate_market_get_renown_effect(reputation)= | the player's legal reputation in the region, clamped to ±100, halved: per mille off asking prices and onto sale prices |
+
+A month is 30 classic days, a week 7.  All dice are =lf_estate_market_hash()= (splitmix64 of the session seed xor the estate's stream constant and the keys), so the market of a game is the same in every run.  =lf_estate_set_conditions()= overrides a region's conditions for a month (quests, scripts, the console; =lf.estate.set_conditions()=); overrides are saved.
+
+=lf_estate_get_value()= is the base value × the index, through =estate-price= (transform; field =value=, with =building-type=, =quality=, =region=, =month=).  A property's own value (=lf_estate_get_property_value()=) also follows its condition: half the value at condition 0.
+
+| Price | Formula |
+|-------+---------|
+| asking price | value × (1000 - renown) ‰ |
+| sale price | value × (1000 - =sale-fee= (50) + renown) ‰, less what is owed |
+| weekly rent | value × =rent-rate= (6) ‰ |
+| weekly upkeep | value × =upkeep-rate= (1) ‰, at least =upkeep-min= (4); a rental's upkeep is its rent |
+| repair | value × =repair-rate= (1) ‰ per missing condition point |
+
+* Listings
+
+=lf_estate_get_listings()= reads the current town's buildings (the building directory, then those of =lf_economy_add_building()=) and lists, drawn per town per month: every house for sale; a residence for sale on a d100 below =listing-chance-sale= (18), else for rent below =listing-chance-rent= (12); a shop or tavern for sale below =listing-chance-shop= (8); at most =listings-max= (12), sales first.  The player's own properties are left out.  Residences without a name are called after a family of our own list ("The Fenwick house").
+
+* Properties
+
+| Call | What happens |
+|------+--------------|
+| =lf_estate_buy(key)= | a listed sale at the asking price: the purse pays, then the region's bank account; a new property, vacant, its building discovered on the town map |
+| =lf_estate_rent(key)= | a listed rental: the first week now, then weekly from the account |
+| =lf_estate_sell(id)= | the sale price into the region's account; its furniture goes with it.  Refused for rentals, while a business runs there and while a chest still holds items |
+| =lf_estate_end_rent(id)= | gives a rental up (the same refusals) |
+| =lf_estate_set_home(id)= | a vacant property becomes the player's home |
+| =lf_estate_let(id)= / =lf_estate_evict(id)= | a tenant moves in (drawn per property per week: a name of our own lists, a reliability of =tenant-reliability= 45 .. 95 % and a rent of =tenant-rent= 80 .. 115 % of the market rent) or leaves; the chests must be empty first |
+| =lf_estate_repair(id)= | back to condition 100 |
+| =lf_estate_pay_owed(id)= | pays what is owed from the purse and the account |
+
+States (=LfPropertyState=): =vacant=, =home=, =let=, =business=, =rented=.  Resting is legal in every property the player owns or rents except those let (=lf_estate_player_may_use()=, asked by the rest rules), and taking from their containers is no theft (the crime system asks it too).
+
+* The week
+
+At every week boundary (a classic day divisible by 7) =lf_estate_advance_to()= runs, in order, for at most a year of missed boundaries:
+
+1. every property's upkeep (or a rental's rent) from the region's account, with what was owed before.  When the account cannot pay, the amount is owed (=upkeep-owed=); after =repossess-weeks= (4) weeks the bank takes the property (=repossessed=; a rental ends) with its furniture and the chests' contents;
+2. tenants: a d100 below 100 - reliability (+ =tenant-hardship= 15 in famine or plague) is a late week (=tenant-late=; the rent is owed); otherwise the rent and the arrears are paid into the account (=tenant-paid=).  After =tenant-late-max= (3) late weeks in a row the agent evicts them (=evicted=).  A d100 below =tenant-damage-chance= (6) damages the property by 5 .. 20 condition (=tenant-damage=); below =tenant-leave-chance= (3) the tenant leaves (=tenant-left=);
+3. the businesses' week ([[file:business.org][business.org]]); properties with a business pay their upkeep there;
+4. the investments' week, and at month boundaries (day divisible by 30) their month ([[file:investments.org][investments.org]]).
+
+The ledger books every gold piece at the boundary's minute.  =estate-event= carries =event=, =id= (the property), =amount=, =region= and =text= for =bought=, =sold=, =rented=, =rent-ended=, =home=, =let=, =tenant-late=, =tenant-paid=, =tenant-damage=, =tenant-left=, =evicted=, =upkeep-owed=, =repossessed=, =repaired= and =furnished= (=id= is the piece there).
+
+* Furniture and storage
+
+The catalog is the table's =furniture= list: =bed= (120 gold), =chest= (60, storage), =table= (50), =chair= (20), =shelf= (70), =wardrobe= (90, storage), =cupboard= (80, storage), =bench= (30); each with the Daggerfall model id it is drawn with (41000 + the furniture index, read from the user's ARCH3D.BSA).
+
+| Call | What happens |
+|------+--------------|
+| =lf_estate_place_furniture(property, kind, position, yaw)= | buys and places a piece at an engine position of the property's interior (at most =furniture-max=, 40, a property; not in a let property) |
+| =lf_estate_place_furniture_here(kind)= | the placement mode: 1.5 m before the player, turned to face them, in the property the player stands in (the properties window's Furnish button, =lf.estate.furnish()=) |
+| =lf_estate_move_furniture(id, position, yaw)= | moves it |
+| =lf_estate_remove_furniture(id)= | takes it away for =furniture-refund= (50 %) of its price; a chest that holds items refuses |
+| =lf_estate_open_storage(id)= | opens a chest (=0=: the first of the property the player stands in) in the loot window as a house container |
+
+Pieces of the property the player stands in are drawn when its interior is entered, and at once when placed or moved: the model stands on its lowest point (as the interior builder places props), turned about the vertical axis; it has no collision.  A model the user's data lacks is skipped with a debug message.
+
+* The ledger
+
+=LfLedger= keeps every entry (=LfLedgerEntry=: id, classic minute, account =estate= / =business= / =invest=, the holding's id, what for, the signed amount), the oldest dropped past =ledger-max= (2000) while the per-account totals keep counting.  =lf_ledger_get_entries_for()= lists one holding's (a business's accounts), =lf_ledger_sum()= sums a range, =lf_ledger_get_total()= the account.  The ledger window ([[file:windows.org][windows.org]]) shows it.
+
+* Save section
+
+The section ="estate"= (=lf_estate_save_state()=, =a{sv}=, version 1):
+
+| Key | Type | Content |
+|-----+------+---------|
+| =version= | u | 1; a newer one is refused |
+| =next-property=, =next-furniture= | u | the next ids |
+| =started=, =day= | b, u | whether the clock was seen, the last classic day run |
+| =properties= | =a(usiiisiiiisiiuiisiiuiuu)= | id, owner, region, map x, map y, town, town type, building key, building type, quality, name, state, paid, acquired minute, condition, rent, tenant (="": none), reliability, arrears, late weeks, owed, owed weeks, business id |
+| =furniture= | =a(uusuddddbv)= | id, property, kind, model, position x, y, z, yaw, has storage, the storage's items (=lf_item_collection_save_state()=, a boolean without storage) |
+| =conditions= | =a(iuu)= | the overrides: region, month, condition flags |
+| =ledger= | a{sv} | =next-id= (u), =totals= (ax, one per account), =entries= (=a(uuiusi)=: id, minute, account, holding, what, amount) |
+
+Everything is read and checked into fresh records first; a broken section is skipped with a message and costs the holdings, never the character.  A save without the section (every save before M13) loads with no properties.  The bank's own house and its layout are unchanged, so no conversion step is needed.
