@@ -35,7 +35,7 @@
  *             on the realm; a fetched save becomes a new local slot,
  *             never overwriting one;
  *   commands  /realm, /renown, /inspect, /loot, /take, /mail, /equip,
- *             /unequip, /cloud, /raid;
+ *             /unequip, /cloud, /raids;
  *   raids     (M19) the news as lines; a boss's mount into the stable;
  *             puppets for a raid's foes outside (in the pixel's frame, on
  *             the ground; the town watch's guards as allies nobody
@@ -1952,7 +1952,7 @@ cmd_world(
 		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_MAIL_LIST, 0, NULL, 0);
 	}
-	if (g_strcmp0(command, "raid") == 0) {
+	if (g_strcmp0(command, "raids") == 0) {
 		const gchar *what;
 
 		/* M19: the realm's raids; the server answers with notices */
@@ -1961,7 +1961,7 @@ cmd_world(
 		    g_strcmp0(what, "lockouts") != 0 && g_strcmp0(what, "enter") != 0 &&
 		    g_strcmp0(what, "sigil") != 0 && g_strcmp0(what, "towns") != 0) {
 			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			                    LF_TR("/raid [list | status | lockouts | enter | sigil | towns]"));
+			                    LF_TR("/raids [list | status | lockouts | enter | sigil | towns]"));
 			return FALSE;
 		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, what, 0);
@@ -2015,8 +2015,9 @@ static const struct {
 	{ "mail", "/mail [send NAME [gold=N] [item=ID] TEXT | take ID]: your letters" },
 	{ "cloud", "/cloud [list | save SLOT | load SLOT | delete SLOT]: your saves on the realm" },
 	{ "bots", "/bots [fill [N] [ROLE ...] | dismiss | list]: bots for your party" },
-	{ "raid", "/raid [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
-	          "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
+	/* M19: "/raid" is the party's (U16.3: a party becomes a raid group); the world's raids are /raids */
+	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
+	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
 };
 
 void

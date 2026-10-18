@@ -28,7 +28,7 @@
  *   - /cloud save and /cloud load: a whole save goes up and comes back
  *     as a new local slot that loads, never over an existing one;
  *   - world raids (M19): in an exterior a raid's foes make the session
- *     defer with puppets, the news and /raid answers become lines, a blow
+ *     defer with puppets, the news and /raids answers become lines, a blow
  *     on the boss's puppet hurts the server's boss, the mount event adds
  *     a steed (or says steeds are off).
  */
@@ -673,7 +673,7 @@ raid_boss_hurt(Fx *f)
 /*
  * The game's side of a world raid: in an exterior the realm's raid foes
  * make the session defer (puppets, the session's own world stays), the
- * announcement and the answers of /raid become lines, a blow on the
+ * announcement and the answers of /raids become lines, a blow on the
  * boss's puppet reaches the server's boss, and the mount event adds a
  * steed when steeds are on and says so when they are off.
  */
@@ -737,17 +737,17 @@ test_raids(
 	}
 	g_assert_true(run_until(f, raid_boss_hurt));
 
-	/* /raid asks the realm; the answers are lines; a bad sub-command is refused */
+	/* /raids asks the realm; the answers are lines; a bad sub-command is refused (/raid is the party's) */
 	runner = lf_macro_runner_get_for_session(f->session);
 	g_assert_nonnull(runner);
-	g_assert_true(lf_macro_runner_has_command(runner, "raid"));
-	g_assert_true(lf_macro_runner_execute(runner, "/raid", &error));
+	g_assert_true(lf_macro_runner_has_command(runner, "raids"));
+	g_assert_true(lf_macro_runner_execute(runner, "/raids", &error));
 	g_assert_no_error(error);
 	g_assert_true(run_until(f, heard_raid_list));
-	g_assert_true(lf_macro_runner_execute(runner, "/raid status", &error));
-	g_assert_true(lf_macro_runner_execute(runner, "/raid lockouts", &error));
+	g_assert_true(lf_macro_runner_execute(runner, "/raids status", &error));
+	g_assert_true(lf_macro_runner_execute(runner, "/raids lockouts", &error));
 	g_assert_no_error(error);
-	g_assert_false(lf_macro_runner_execute(runner, "/raid frob", &error));
+	g_assert_false(lf_macro_runner_execute(runner, "/raids frob", &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
 

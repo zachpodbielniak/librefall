@@ -24,6 +24,7 @@ A custom dungeon is a dungeon that is not a location's own: a grid of existing R
 - *Overrides*: one marker's enemy by its load id, whatever the roster says (=lf_custom_dungeon_set_override()=).
 - =lf_custom_dungeon_validate()= wants blocks, one start and (with BLOCKS.BSA) dungeon blocks that exist.
 - =lf_custom_dungeon_to_variant()= / =lf_custom_dungeon_new_from_variant()=: =a{sv}= with ="tag"= (=s=), ="blocks"= (=a(iibs)=: x, z, starting, name), ="roster"= (=ai=), ="overrides"= (=a(ti)=); a malformed state (a missing field, a bad tag, a taken cell, no or two starts) is =LF_ERROR_INVALID_DATA=.
+- =lf_custom_dungeon_to_text()= / =lf_custom_dungeon_new_from_text()= (M19): the short form a realm sends its players (an online gate's plane, [[file:../online/raids.org][online/raids.org]]): =TAG|x,z,s,NAME;...|mobile,...|load=mobile,...= (=s= 1 for the starting block); a dozen blocks fit a world event's text.  A malformed text (any field, cells out of the signed-byte grid, a taken cell, no or two starts) is =LF_ERROR_INVALID_DATA=.
 
 * Entering
 

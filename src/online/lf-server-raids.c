@@ -2180,7 +2180,7 @@ on_foe_died(
 		/* in a plane the gate closes when its sigil is taken: the warden only guarded it */
 		raid->warden_down = TRUE;
 		text = g_strdup_printf("%s falls: the sigil stone is unguarded. Take it to close the gate "
-		                       "(/raid sigil).", foe->name);
+		                       "(/raids sigil).", foe->name);
 		notice_room(self, raid, LF_RAID_NOTICE_SIGIL, text);
 		return;
 	}
@@ -3303,7 +3303,7 @@ lf_server_raids_set_world_source(
 }
 
 /* ------------------------------------------------------------------ */
-/* /raid                                                              */
+/* /raids                                                             */
 
 static const gchar *
 state_text(LfRaid *raid)
@@ -3408,7 +3408,7 @@ answer_lockouts(
 }
 
 /*
- * /raid enter: a player at a gate's portal steps into its plane.  The
+ * /raids enter: a player at a gate's portal steps into its plane.  The
  * realm sends the plane (a world event of kind plane: the room's key and
  * the plane in lf_custom_dungeon_to_text()'s form); the game builds it
  * from its own BLOCKS.BSA and enters it, and its room key is the plane's.
@@ -3460,7 +3460,7 @@ answer_enter(
 }
 
 /*
- * /raid sigil: a player in a gate's plane, within reach of its sigil
+ * /raids sigil: a player in a gate's plane, within reach of its sigil
  * stone and its warden fallen, takes the stone: the gate closes and
  * everyone who earned it is paid.
  */
@@ -3497,7 +3497,7 @@ answer_sigil(
 	raid_finish(self, raid, TRUE);
 }
 
-/* /raid towns: the damage the realm's towns carry */
+/* /raids towns: the damage the realm's towns carry */
 static void
 answer_towns(
 	LfServerRaids *self,

@@ -118,6 +118,11 @@ You cannot reach %s: %s,You cannot reach %s: %s
 "%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it.","%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it."
 "%s is yours, but your stable cannot take it: %s","%s is yours, but your stable cannot take it: %s"
 %s joins your stable.,%s joins your stable.
+The gate's plane cannot be built here: %s,The gate's plane cannot be built here: %s
+The gate's plane belongs to another town.,The gate's plane belongs to another town.
+The gate's plane cannot be entered: %s,The gate's plane cannot be entered: %s
+You step through the gate into its Oblivion plane.,You step through the gate into its Oblivion plane.
+The plane fades: you stand in the street again.,The plane fades: you stand in the street again.
 %s hits you for %d.,%s hits you for %d.
 You slay %s.,You slay %s.
 %s falls to %s.,%s falls to %s.
@@ -141,6 +146,7 @@ Cloud save %s deleted.,Cloud save %s deleted.
 Cloud save %s stored on the realm.,Cloud save %s stored on the realm.
 You receive %u gold.,You receive %u gold.
 You are already waiting for a journey.,You are already waiting for a journey.
+This building was wrecked by raiders; the town is rebuilding it.,This building was wrecked by raiders; the town is rebuilding it.
 no free save name for %s,no free save name for %s
 Cloud save %s could not be written: %s,Cloud save %s could not be written: %s
 Cloud save %s is your save %s now: load it to play it.,Cloud save %s is your save %s now: load it to play it.
@@ -154,7 +160,7 @@ nothing to loot here,nothing to loot here
 /loot first,/loot first
 /cloud [list | save SLOT | load SLOT | delete SLOT],/cloud [list | save SLOT | load SLOT | delete SLOT]
 no save %s,no save %s
-/raid [list | status | lockouts],/raid [list | status | lockouts]
+/raids [list | status | lockouts | enter | sigil | towns],/raids [list | status | lockouts | enter | sigil | towns]
 /bots fill 1 .. %d,/bots fill 1 .. %d
 /bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
 Detect-Enemy,Detect-Enemy
