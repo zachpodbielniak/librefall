@@ -508,6 +508,13 @@ enum {
 	PROP_VIDEO_GRASS_DISTANCE,
 	PROP_VIDEO_TREES,
 
+	/* M14 (U14.5): UI and effects */
+	PROP_VIDEO_WEAPON_GLOW,
+	PROP_VIDEO_BLOOD_DECALS,
+	PROP_VIDEO_HANDHELD_TORCH,
+	PROP_UI_SHIELD_WIDGET,
+	PROP_UI_WEAPON_WIDGET,
+
 	N_PROPS
 };
 
@@ -1946,7 +1953,8 @@ lf_config_class_init(LfConfigClass *klass)
 	 * UI skin.
 	 */
 	properties[PROP_UI_SKIN] = g_param_spec_enum("ui-skin", NULL,
-		"UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme)",
+		"UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus "
+		"(modern with librefall's own panels); switches at once",
 		LF_TYPE_UI_SKIN_KIND, LF_UI_SKIN_KIND_CLASSIC, RW_FLAGS);
 
 	/**
@@ -4898,6 +4906,50 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_SPELL_EFFECTS] = g_param_spec_boolean("morrowind-spell-effects", NULL,
 		"With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the "
 		"spell's element", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-weapon-glow:
+	 *
+	 * M14 (U14.5): enchanted weapons glow in the first-person view.
+	 */
+	properties[PROP_VIDEO_WEAPON_GLOW] = g_param_spec_boolean("video-weapon-glow", NULL,
+		"Enchanted weapons glow in the first-person view, coloured by the school of "
+		"their enchantment", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-blood-decals:
+	 *
+	 * M14 (U14.5): blood sprays leave decals on walls and floors.
+	 */
+	properties[PROP_VIDEO_BLOOD_DECALS] = g_param_spec_boolean("video-blood-decals", NULL,
+		"Hits leave blood decals on the walls and floors the spray reaches; they fade "
+		"after a while", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-handheld-torch:
+	 *
+	 * M14 (U14.5): a carried light source is held in the off hand.
+	 */
+	properties[PROP_VIDEO_HANDHELD_TORCH] = g_param_spec_boolean("video-handheld-torch", NULL,
+		"A carried torch, lantern or candle is held in the free hand in first person, "
+		"and the player's light flickers with its flame", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-shield-widget:
+	 *
+	 * M14 (U14.5): the equipped shield is drawn in first person.
+	 */
+	properties[PROP_UI_SHIELD_WIDGET] = g_param_spec_boolean("ui-shield-widget", NULL,
+		"Draw the equipped shield in the off hand in first person", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-weapon-widget:
+	 *
+	 * M14 (U14.5): the weapon condition widget.
+	 */
+	properties[PROP_UI_WEAPON_WIDGET] = g_param_spec_boolean("ui-weapon-widget", NULL,
+		"Show the condition of the readied weapon (and shield) beside the first-person "
+		"view", FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

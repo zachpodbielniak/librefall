@@ -45,6 +45,9 @@
 /* how fast the bob settles when the player stops (per second) */
 #define BOB_SETTLE (6.0f)
 
+/* M14 (U14.5): the glow's halo, classic pixels around the weapon */
+#define GLOW_SPREAD (2.5f)
+
 struct _LfWeaponView {
 	GObject       parent_instance;
 
@@ -81,6 +84,10 @@ struct _LfWeaponView {
 	gboolean      off_left;
 	gint          off_material;
 	gboolean      readied;
+	/* M14 (U14.5): video.weapon-glow */
+	LfSkill       glow_school;   /* LF_SKILL_NONE: no glow */
+	gfloat        glow_rgb[3];
+	gdouble       glow_time;     /* seconds, the pulse */
 };
 
 G_DEFINE_FINAL_TYPE(LfWeaponView, lf_weapon_view, G_TYPE_OBJECT)
@@ -455,6 +462,19 @@ lf_weapon_view_update(
 		self->off_material = off != NULL ? lf_item_get_material(off) : -1;
 	}
 
+	/* --- M14 (U14.5): the readied weapon's enchantment glows --- */
+	{
+		gboolean glow;
+
+		glow = FALSE;
+		g_object_get(self->config, "video-weapon-glow", &glow, NULL);
+		self->glow_school = glow && weapon != NULL ?
+		                    lf_weapon_glow_get_school(weapon, NULL) : LF_SKILL_NONE;
+		if (!lf_weapon_glow_get_color(self->glow_school, self->glow_rgb))
+			self->glow_school = LF_SKILL_NONE;
+		self->glow_time += (gdouble)delta;
+	}
+
 	g_object_get(self->config, "controls-head-bobbing", &bobbing, NULL);
 	if (bobbing && moving && self->state == LF_WEAPON_STATE_IDLE) {
 		self->bob_phase = fmodf(self->bob_phase + delta * BOB_FREQUENCY * 2.0f * (gfloat)G_PI,
@@ -601,6 +621,7 @@ draw_frame(
 	gint           frame,
 	gboolean       left,
 	gint           material,
+	gboolean       glow,
 	gint           width,
 	gint           height
 ){
@@ -665,6 +686,37 @@ draw_frame(
 	white.b = 255;
 	white.a = 255;
 	grl_draw_texture_pro(texture, &src, &dst, &origin, 0.0f, &white);
+
+	/* M14 (U14.5): an enchanted weapon's glow: the frame added eight
+	 * times around itself and once over itself in the school's colour,
+	 * pulsing */
+	if (glow && self->glow_school != LF_SKILL_NONE) {
+		static const gfloat dirs[9][2] = {
+			{ 0.0f, 0.0f }, { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+			{ 0.7f, 0.7f }, { -0.7f, 0.7f }, { 0.7f, -0.7f }, { -0.7f, -0.7f }
+		};
+		GrlColor glow;
+		gfloat spread;
+		gfloat alpha;
+		guint i;
+
+		alpha = lf_weapon_glow_pulse(self->glow_time);
+		glow.r = (guint8)(self->glow_rgb[0] * 255.0f);
+		glow.g = (guint8)(self->glow_rgb[1] * 255.0f);
+		glow.b = (guint8)(self->glow_rgb[2] * 255.0f);
+		glow.a = (guint8)(alpha * 0.5f * 255.0f);
+		spread = GLOW_SPREAD * (gfloat)width / CLASSIC_WIDTH;
+		grl_draw_begin_blend_mode(GRL_BLEND_ADDITIVE);
+		for (i = 0; i < G_N_ELEMENTS(dirs); i++) {
+			GrlRectangle halo;
+
+			halo = dst;
+			halo.x += dirs[i][0] * spread;
+			halo.y += dirs[i][1] * spread;
+			grl_draw_texture_pro(texture, &src, &halo, &origin, 0.0f, &glow);
+		}
+		grl_draw_end_blend_mode();
+	}
 	return TRUE;
 }
 
@@ -682,8 +734,10 @@ lf_weapon_view_draw(
 	/* M11 (U11.5): the off hand idle first, under the swinging one */
 	if (self->off_shown)
 		draw_frame(self, self->off_type, LF_WEAPON_STATE_IDLE, 0, self->off_left,
-		           self->off_material, width, height);
-	draw_frame(self, self->type, self->state, self->frame, self->left, self->material, width, height);
+		           self->off_material, FALSE, width, height);
+	/* M14 (U14.5): the glow is the readied (main hand) weapon's */
+	draw_frame(self, self->type, self->state, self->frame, self->left, self->material, TRUE,
+	           width, height);
 }
 
 /* M11 (U11.5): the casting hands are readied (the game sets it per frame) */
@@ -703,6 +757,22 @@ lf_weapon_view_is_off_hand_shown(LfWeaponView *self)
 	g_return_val_if_fail(LF_IS_WEAPON_VIEW(self), FALSE);
 
 	return self->off_shown;
+}
+
+/* M14 (U14.5) */
+LfSkill
+lf_weapon_view_get_glow(
+	LfWeaponView *self,
+	gfloat       *rgb
+){
+	g_return_val_if_fail(LF_IS_WEAPON_VIEW(self), LF_SKILL_NONE);
+
+	if (rgb != NULL) {
+		rgb[0] = self->glow_school != LF_SKILL_NONE ? self->glow_rgb[0] : 0.0f;
+		rgb[1] = self->glow_school != LF_SKILL_NONE ? self->glow_rgb[1] : 0.0f;
+		rgb[2] = self->glow_school != LF_SKILL_NONE ? self->glow_rgb[2] : 0.0f;
+	}
+	return self->glow_school;
 }
 
 void

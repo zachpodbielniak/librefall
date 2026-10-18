@@ -1,10 +1,10 @@
 #+title: UI skins
-#+description: The LfUiSkin interface, the classic skin and the modern skin
+#+description: The LfUiSkin interface, the classic, modern and Plus skins, the live skin switch
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.3.0
 
 * LfUiSkin
 
@@ -12,7 +12,7 @@ Frames draw only through the active skin, so a skin switch changes every window 
 
 | Vfunc          | Does |
 |----------------+------|
-| =get_kind=     | =classic= or =modern= (=LfUiSkinKind=, the =ui.skin= option) |
+| =get_kind=     | =classic=, =modern= or =plus= (=LfUiSkinKind=, the =ui.skin= option) |
 | =load=         | fonts and art from an =LfAssets= |
 | =release_gpu=  | frees GPU resources; =load= may run again later |
 | =get_canvas=   | the virtual canvas for a screen size and the factor from virtual units to pixels (default: 320x200 at the largest whole factor) |
@@ -24,7 +24,7 @@ Frames draw only through the active skin, so a skin switch changes every window 
 
 *Text scale* (M8, U8.4): =lf_ui_skin_set_text_scale(skin, scale)= sets the size factor of the text drawn and measured until it is set back (kept on the skin object, 0.25 .. 4); both built-in skins scale glyphs, advances and line heights by it (the modern skin hands it to its classic part for art fonts), and =lf_ui_skin_measure_text()= reports scaled sizes.  =LfUiFontString= sets its own text scale (=lf_ui_font_string_set_text_scale()=) around each draw and measurement and back to 1 after, so a skin of a third party needs nothing more than reading =lf_ui_skin_get_text_scale()= in its =draw_text=.  The HUD's pieces use =ui.hud-text-scale= ([[file:hud-pieces.org][hud-pieces.org]]).
 
-=lf_ui_skin_new(kind)= creates the built-in skin of a kind: =LfUiSkinClassic= or =LfUiSkinModern=; a value outside =LfUiSkinKind= is =LF_ERROR_UNSUPPORTED=.  =lf_ui_manager_load_skin(ui, assets)= creates the =ui.skin= skin (falling back to classic, with a message, if it cannot be created), loads it and activates it; =ui.scale= is then applied to either skin and followed live.  The skin is picked when the window starts; switching =ui.skin= while running comes with the M10 options window.
+=lf_ui_skin_new(kind)= creates the built-in skin of a kind: =LfUiSkinClassic=, =LfUiSkinModern= or (M14) =LfUiSkinPlus=; a value outside =LfUiSkinKind= is =LF_ERROR_UNSUPPORTED=.  =lf_ui_manager_load_skin(ui, assets)= creates the =ui.skin= skin (falling back to classic, with a message, if it cannot be created), loads it and activates it; =ui.scale= is then applied to any of the three and followed live.  =lf_ui_skin_get_art_skin(skin)= returns the classic skin that decodes a skin's art (itself, or the one embedded in the modern and Plus skins), which windows use for image sizes.  Changing =ui.skin= while running switches the skin at once (M14, "The live skin switch" below).
 
 * The classic skin
 
@@ -106,4 +106,54 @@ The theme font needs a graphics context, so the skin only touches it after its f
 
 ** Not yet
 
-Nine-slice frame art, the theme's widget colours for buttons, and switching skins at runtime come with M10 (U10.4, U10.5).
+Theme colours for the classic windows' buttons; the Plus skin (below) brings frames and button glows instead.
+
+* The Plus skin
+
+=LfUiSkinPlus= (=src/ui/lf-ui-skin-plus.{h,c}=, M14 U14.5, =ui.skin: plus=) is the modern skin with librefall's own art on top.  It embeds an =LfUiSkinModern= for the canvas (native resolution, fractional scale; =lf_ui_skin_plus_set_scale()= forwards =ui.scale=), the text (the theme font at screen size, the same metrics and text scale) and the decoding of the player's Daggerfall art, and implements every vfunc of the interface itself:
+
+| Vfunc | The Plus skin |
+|-------+---------------|
+| =get_kind= | =LF_UI_SKIN_KIND_PLUS= |
+| =load= / =release_gpu= | the modern skin's (fonts and art; a failed load says "plus UI skin: ..."), plus its own three panel textures |
+| =get_canvas= / =begin= / =end= | the modern skin's; =begin= also resets the pass counts (=lf_ui_skin_plus_get_pass_counts()=) |
+| =draw_texture= | window art (=lf_ui_skin_plus_is_panel()=: at least 140 x 70 virtual units) gets a soft drop shadow 3 units down and right and a =frame= panel reaching 5 units around it, then the art itself; smaller art (icons, buttons, the paper doll) as the modern skin draws it |
+| =draw_fill= | a fill at least 40 x 16 units and half opaque (=lf_ui_skin_plus_is_plate()=) is a =plate= panel tinted by the fill's colour, so librefall's own windows keep their colours with a gradient body and a rim; bars, rules and selections stay flat |
+| =draw_text= / =measure_text= | the modern skin's, at this skin's text scale |
+
+Buttons: =LfUiButton= draws =lf_ui_skin_plus_draw_highlight()= (a =glow= panel two units outside the button, stronger while pressed) when the pointer rests on an enabled button that has no highlight art of its own, which is every invisible hot spot of a classic window.
+
+** The panels
+
+All three panels are generated at run time by =lf_ui_skin_plus_build_panel_image(panel)= (=LfUiPlusPanel=: =frame=, =plate=, =glow=): a 48 x 48 RGBA image of a rounded rectangle (radius 10 pixels, an anti-aliased edge) computed from signed distances, laid out for a 16-pixel nine-slice grid.  No Bethesda or Daggerfall Unity art is shipped or derived.
+
+| Panel | Look | Corner (virtual units) |
+|-------+------+------------------------|
+| =frame= | a dark slate body lighter at the top, a gilt rim (2.5 px, bright at the top, bronze at the bottom), a dark keyline, an inner highlight and a gilt stud in each corner slice | 7 |
+| =plate= | a light grey vertical gradient with a dark edge and a bright rim (drawn tinted by the fill's colour) | 3 |
+| =glow= | a warm rim fading inwards over 7 px, clear in the middle | 5 |
+
+=lf_ui_skin_plus_nine_slice(rect, corner, out)= computes the nine destination rectangles (corners keep their size, clamped to half the rectangle; edges stretch along one axis, the centre along both); =lf_ui_skin_plus_draw_panel()= draws a panel into a rectangle with a tint inside a pass (outside one it does nothing).
+
+** Why the art stays inside the frames
+
+Daggerfall's window art has its controls painted in: the labels of the inventory's tabs and the pause menu's buttons are pixels of the IMG, and the windows' buttons are invisible spots over them.  Replacing the art with blank panels would leave unlabelled buttons, so the Plus skin keeps the player's own art inside its frames (at native resolution, filtered smoothly) and restyles everything around and over it: the frames, the shadows, the glows on the buttons and the plates of librefall's own windows.  A replacement pack ([[file:../manual/overhauls.org][manual/overhauls.org]]) that redraws the window art therefore shows inside the Plus frames too.
+
+* The live skin switch
+
+=ui.skin= switches while the game runs (M14, U14.5): the options window's *Interface skin* row, =lf.config_set("ui.skin", "plus")=, the console's =set=, a mod.  Once =lf_ui_manager_load_skin()= has run, a change of the option calls =lf_ui_manager_switch_skin(ui, kind)=:
+
+1. the new skin is created and loaded from the same assets first; if that fails the current skin stays (=g_warning= with the reason; =lf_ui_manager_switch_skin()= returns the error), and switching to the kind already active does nothing;
+2. it replaces the active skin; the old one is released (the manager held its only reference) and its GPU resources with it;
+3. the layout runs again at the last screen size, so every frame takes its rectangle on the new canvas;
+4. =LfUiManager::skin-changed= is emitted: the built-in windows that are open rebuild their contents in place (the inventory and loot lists, the pause menu, the save list) and keep their tabs, scroll and stack order;
+5. the UI event =SKIN_CHANGED= fires with =skin= (the kind's nick), so addons and the lanes' windows can rebuild what they cache.
+
+No frame is created or destroyed by a switch; =lf_ui_manager_get_skin_switch_count()= counts the switches.
+
+* Tests
+
+- =tests/test-ui.c=: the frame model through a recording skin, the classic and modern skins headless.
+- =tests/test-ui-plus.c= (M14): the Plus skin implements every vfunc itself, its canvas, loading, metrics and text scale, its load error, the panel and plate thresholds, the nine-slice grid, the generated images pixel by pixel (and that they are the same every time); with a display, one pass into a render texture: a framed window, a red plate, a flat bar and a glow, read back.
+- =tests/test-ui-windows.c= =/ui-windows/skins= lays the windows out in all three skins; =/ui-windows/live-skin-switch= switches classic, modern, Plus, classic, Plus through =ui.skin= with the inventory and the pause menu open: the same frames, the windows still open, the old skins freed, the signal and the UI event once per switch, the active kind a no-op, an invalid kind refused, nothing to switch before a load.
+- =tests/window/m14-plus.lua=: every major window in the Plus skin and the live switch, photographed.

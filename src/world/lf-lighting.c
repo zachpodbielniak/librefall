@@ -133,6 +133,7 @@ struct _LfLighting {
 	gfloat       torch_color[3];
 	gfloat       torch_radius;
 	gfloat       torch_intensity;
+	gfloat       torch_flicker;   /* M14 (U14.5): the handheld flame, 1 = steady */
 	gboolean     enabled;
 
 	/* what the lights were copied from (identity only, never used) */
@@ -652,6 +653,7 @@ lf_lighting_init(LfLighting *self)
 	self->torch_on = FALSE;
 	self->torch_radius = 0.0f;
 	self->torch_intensity = 0.0f;
+	self->torch_flicker = 1.0f;
 	self->fade_progress = 1.0f;
 	self->space = LF_SPACE_NONE;
 	self->have_source = FALSE;
@@ -1500,7 +1502,7 @@ upload_torch(LfLighting *self)
 	lrg_light_set_set_point_light_color(self->light_set, self->torch_id, &color);
 	lrg_light_set_set_point_light_radius(self->light_set, self->torch_id, self->torch_radius);
 	lrg_light_set_set_point_light_intensity(self->light_set, self->torch_id,
-	                                        self->torch_intensity);
+	                                        self->torch_intensity * self->torch_flicker);
 	lrg_light_set_set_point_light_enabled(self->light_set, self->torch_id, TRUE);
 	lrg_light_set_set_point_light_shadow(self->light_set, self->torch_id,
 	                                     LF_SHADOW_PRIORITY_TORCH);
@@ -1980,4 +1982,27 @@ lf_lighting_get_dungeon_scale(LfLighting *self)
 	g_return_val_if_fail(LF_IS_LIGHTING(self), 1.0f);
 
 	return self->dungeon_scale;
+}
+
+/* --- M14 (U14.5): the handheld torch's flicker --- */
+
+void
+lf_lighting_set_torch_flicker(
+	LfLighting *self,
+	gfloat      factor
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	if (!isfinite(factor))
+		factor = 1.0f;
+	/* upload_torch() reads it every lf_lighting_begin_draw() */
+	self->torch_flicker = CLAMP(factor, 0.0f, 2.0f);
+}
+
+gfloat
+lf_lighting_get_torch_flicker(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 1.0f);
+
+	return self->torch_flicker;
 }

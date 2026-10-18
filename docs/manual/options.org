@@ -31,15 +31,15 @@ Pause (Escape twice) or the title menu, *Options*.  Seven pages:
 
 | Page | Options |
 |------+---------|
-| Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin *, large HUD, tooltips, retro mode, 16-item lists, graphics preset (low, medium, high, ultra: view distance, texture filter, render scale; M8), render scale, main menu (full or classic) |
+| Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin (classic, modern or plus; switches at once, M14), large HUD, tooltips, retro mode, 16-item lists, graphics preset (low, medium, high, ultra: view distance, texture filter, render scale; M8), render scale, main menu (full or classic) |
 | Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont * |
 | Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera *, gamepad, stick dead zone, mouse smoothing, bow drawback, stick look speed, stick pointer speed, stick full speed |
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
 | Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial, illegal rest warning, the wagon at dungeon exits, the large HUD docked, its undocked size and place, the weapon above it |
 | Enhance | dungeon and night darkness, the player's light, torches from items, the loiter limit, enemy infighting, enhanced combat AI, near-death warning, bow in the left hand, dungeon textures, smaller dungeons, varied random enemies, replacement packs * |
-| Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]) |
+| Look | the colour preset, brightness, gamma, contrast, colour strength, warmth, the dungeon and night light floors; the way-out compass, the dungeon sense and its cooldown, the lever echo (M8; [[file:../look/colour.org][look/colour.org]], [[file:../explore/00_index.org][explore/]]); weapon glow, blood decals, handheld torch, shield in view, weapon condition (M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
 
-Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Controls, Keys).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
+Click a row (or its arrows) to step its value; the arrows at the right edge scroll a page with more options than fit (Controls, Keys, Look).  Every change applies at once and is saved to =~/.config/librefall/config.yaml=; options marked * are read at start-up and take effect at the next start.  Only what you changed in the window is written: the other keys of your file and this run's command line overrides are left as they were.  A =config.yaml= that does not parse is never overwritten (the window says "Not saved").
 
 The *Overhauls* button at the bottom opens the replacement pack picker ([[file:overhauls.org][overhauls.org]]).
 
@@ -98,6 +98,9 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.lut-strength= | =1= | 0 .. 1 | How much of the lookup tables' colour the 3D view takes |
 | =video.lut-dir= | =null= | path | A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables |
 | =video.colour-lut= | =null= | path | A =.cube= colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables |
+| =video.weapon-glow= | =false= | boolean | Enchanted weapons glow in the first-person view in the colour of their enchantment's school: Destruction ember red, Restoration green, Illusion violet, Alteration blue, Thaumaturgy gold, Mysticism cyan (M14; [[file:../combat/weapon-view.org][combat/weapon-view.org]]) |
+| =video.blood-decals= | =false= | boolean | Hits leave blood on the walls behind the target and a pool on the floor under it; the splats fade after two minutes, and a new space starts clean (M14; [[file:../combat/blood-decals.org][combat/blood-decals.org]]) |
+| =video.handheld-torch= | =false= | boolean | A torch, lantern or candle you carry is held in your free hand in first person (not with a shield, a bow or a two-handed weapon), and your light flickers with its flame (M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =video.sky-bodies= | =false= | boolean | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky (M14; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
 | =video.sky-procedural= | =false= | boolean | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) (M14) |
@@ -229,11 +232,11 @@ Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[
 
 ** =ui=
 
-The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas; =modern= uses libregnum's theme.  =scale= 0 picks the largest whole factor that fits.  The addon keys switch the UI addon system ([[file:mods.org][mods.org]]); the rest are Daggerfall Unity's interface choices.
+The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas; =modern= uses libregnum's theme; =plus= (M14) is the modern skin with librefall's own panels: framed windows with shadows, plated panes and glowing buttons.  The skin switches at once, also from the options window ([[file:../ui/skins.org][ui/skins.org]]).  =scale= 0 picks the largest whole factor that fits.  The addon keys switch the UI addon system ([[file:mods.org][mods.org]]); the rest are Daggerfall Unity's interface choices.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
-| =ui.skin= | =classic= | classic, modern | UI skin: classic (Daggerfall's art, 320x200) or modern (libregnum theme) |
+| =ui.skin= | =classic= | classic, modern, plus | UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once |
 | =ui.scale= | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
 | =ui.crosshair= | =true= | boolean | Draw a crosshair in the middle of the view |
 | =ui.quest-clocks-as-countdown= | =false= | boolean | Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown) |
@@ -278,6 +281,8 @@ The interface.  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas;
 | =ui.fallback-font= | null | TTF/OTF file | The font for characters Daggerfall's fonts lack (accents, other scripts); null: the pack's =Fonts/FONT000n-SDF= face, else, while a pack is in use, an installed free font found through fontconfig (M9) |
 | =ui.map-window= | =classic= | classic, unified | =classic=: M opens the automap or town map and V the travel map, each its own window; =unified=: both open one map window with world, region, town and dungeon tabs, the tabs offered by where you stand (M10; [[file:../map/map-window.org][map/map-window.org]]) |
 | =ui.held-map= | =false= | boolean | The =map= key (and M with =ui.map-window= unified) raises a hand-drawn map held in the hands instead of opening a window; the =held-map= key raises it always (M10; [[file:../map/held-map.org][map/held-map.org]]) |
+| =ui.shield-widget= | =false= | boolean | Draw the shield you wear in your off hand in first person, coloured by its material; it comes up into a guard while you swing (re-derived from Daggerfall Online's shield widget; M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
+| =ui.weapon-widget= | =false= | boolean | Two small bars beside the view show the condition of your readied weapon and of your shield, green to red (re-derived from Daggerfall Online's weapon widget; M14) |
 | =ui.dungeon-map= | =classic= | classic, floor, inked | How the map window's dungeon tab draws first: the automap's 3D render, a 2D plan one storey at a time, or the 3D map inked by hand on parchment (M10; [[file:../map/floor-plan.org][map/floor-plan.org]]) |
 
 ** =enhancements=

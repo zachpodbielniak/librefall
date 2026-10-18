@@ -95,6 +95,7 @@
 #include "ui/lf-ui-skin.h"
 #include "ui/lf-ui-skin-classic.h"
 #include "ui/lf-ui-skin-modern.h"
+#include "ui/lf-ui-skin-plus.h"
 #include "ui/lf-ui-texture.h"
 #include "ui/lf-ui-font-string.h"
 #include "ui/lf-ui-button.h"
@@ -629,6 +630,11 @@
 
 /* M14 (U14.3): the world look (water, windows, haze, horizon, landforms, grass, trees) */
 #include "look/lf-world-look.h"
+
+/* M14 (U14.5): weapon glow, blood decals, the first-person widgets */
+#include "effects/lf-weapon-glow.h"
+#include "effects/lf-decals.h"
+#include "effects/lf-fp-widgets.h"
 
 #undef LIBREFALL_INSIDE
 

@@ -32,6 +32,9 @@ lf_ui_skin_new(
 		return LF_UI_SKIN(lf_ui_skin_classic_new());
 	case LF_UI_SKIN_KIND_MODERN:
 		return LF_UI_SKIN(lf_ui_skin_modern_new());
+	case LF_UI_SKIN_KIND_PLUS:
+		/* M14 (U14.5) */
+		return LF_UI_SKIN(lf_ui_skin_plus_new());
 	default:
 		break;
 	}
@@ -269,4 +272,23 @@ lf_ui_skin_draw_fill(
 	iface = LF_UI_SKIN_GET_IFACE(self);
 	if (iface->draw_fill != NULL)
 		iface->draw_fill(self, rect, color);
+}
+
+/*
+ * lf_ui_skin_get_art_skin:
+ * M14 (U14.5): the classic skin itself, the modern skin's embedded one,
+ * or the Plus skin's modern skin's.
+ */
+LfUiSkinClassic *
+lf_ui_skin_get_art_skin(LfUiSkin *self)
+{
+	g_return_val_if_fail(LF_IS_UI_SKIN(self), NULL);
+
+	if (LF_IS_UI_SKIN_CLASSIC(self))
+		return LF_UI_SKIN_CLASSIC(self);
+	if (LF_IS_UI_SKIN_MODERN(self))
+		return lf_ui_skin_modern_get_classic(LF_UI_SKIN_MODERN(self));
+	if (LF_IS_UI_SKIN_PLUS(self))
+		return lf_ui_skin_modern_get_classic(lf_ui_skin_plus_get_modern(LF_UI_SKIN_PLUS(self)));
+	return NULL;
 }

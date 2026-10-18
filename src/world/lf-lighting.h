@@ -307,6 +307,31 @@ lf_lighting_shadow_pass_is_current(
 void
 lf_lighting_end_shadow_pass(LfLighting *self);
 
+/**
+ * lf_lighting_set_torch_flicker:
+ * @self: an #LfLighting
+ * @factor: the torch's brightness factor (clamped to 0 .. 2; 1 steady)
+ *
+ * M14 (U14.5): the handheld torch (`video.handheld-torch`) makes the
+ * player's light flicker with its flame; the factor scales the torch's
+ * drawn intensity only (lf_lighting_get_torch() and the rules are
+ * unchanged).
+ */
+void
+lf_lighting_set_torch_flicker(
+	LfLighting *self,
+	gfloat      factor
+);
+
+/**
+ * lf_lighting_get_torch_flicker:
+ * @self: an #LfLighting
+ *
+ * Returns: the factor of lf_lighting_set_torch_flicker() (1 by default)
+ */
+gfloat
+lf_lighting_get_torch_flicker(LfLighting *self);
+
 G_END_DECLS
 
 #endif /* LF_LIGHTING_H */

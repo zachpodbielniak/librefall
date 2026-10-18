@@ -11,7 +11,9 @@ The combat layer (=src/combat/=) turns the player's attack input into swings, re
 | Page | Covers |
 |------+--------|
 | [[file:melee.org][melee.org]] | =LfMelee=: input modes, the swing state machine, hit resolution, blood, sounds, skills, handedness, script functions |
-| [[file:weapon-view.org][weapon-view.org]] | =LfWeaponView=: WEAPONxx.CIF records, classic 320x200 layout, mirroring, metals, bob |
+| [[file:weapon-view.org][weapon-view.org]] | =LfWeaponView=: WEAPONxx.CIF records, classic 320x200 layout, mirroring, metals, bob; M14: the enchantment glow |
+| [[file:first-person-widgets.org][first-person-widgets.org]] | =LfFpWidgets= (M14, U14.5): the shield in the off hand, the handheld torch and its flicker, the condition bars |
+| [[file:blood-decals.org][blood-decals.org]] | =LfDecals= (M14, U14.5): blood sprays, splats on walls and floors, ageing and the cap |
 | [[file:death.org][death.org]] | =lf_death_handle()=: corpses, the =player-died= hook, the death flow |
 | [[file:spells.org][spells.org]] | =LfSpellCast=, =LfMissile=, enemy spells (M5, U5.3): the cast animation, release by target type, missiles, areas, touch, spell lights, particle trails |
 | [[file:feel.org][feel.org]] | =LfCombatFeel= (M11, U11.5): the death-penalty respawn, recoverable arrows and fletching, readied hands, both hands drawn, the hit flash and impact sprays, the wallet, the healing supply and repair kits |
@@ -33,6 +35,7 @@ Camera recoil (=lf_camera_rig_add_recoil()=) is documented with the rig in [[fil
 | =src/combat/lf-missile.{h,c}= | =LfMissile= (M5) | yes |
 | =src/combat/lf-enemy-spells.{h,c}= | enemy spell lists, choice and casting (M5) | yes |
 | =src/feel/lf-combat-feel.{h,c}= | =LfCombatFeel= (object data of the session; M11 U11.5) | simulation yes, sprays' drawing no |
+| =src/effects/lf-weapon-glow.{h,c}=, =lf-decals.{h,c}=, =lf-fp-widgets.{h,c}= | the M14 effects (U14.5): the glow's schools and colours, =LfDecals=, =LfFpWidgets= (owned by =LfGame=, =src/game/lf-game-uifx.c=) | yes but drawing |
 | =src/combat/lf-casting.c=, =lf-casting-private.h= | casting helpers the tests use: CIF names, hand layout, missile archives, sounds, colours, entity sweeps, aim, areas (M5) | yes |
 | =src/combat/lf-poise.{h,c}= | =LfPoise= (M12) | yes |
 | =src/combat/lf-weapon-technique.{h,c}= | the technique table (M12) | yes |

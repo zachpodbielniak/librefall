@@ -459,6 +459,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/lf-ui-skin-classic.h= | [[file:../ui/skins.org][ui/skins.org]] |
 | =ui/lf-ui-skin.h= | [[file:../ui/skins.org][ui/skins.org]] |
 | =ui/lf-ui-skin-modern.h= | [[file:../ui/skins.org][ui/skins.org]] |
+| =ui/lf-ui-skin-plus.h= | [[file:../ui/skins.org][ui/skins.org]] |
 | =ui/lf-ui-texture.h= | [[file:../ui/frames.org][ui/frames.org]] |
 
 * =src/ui/addons/=
@@ -796,3 +797,11 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =activities/lf-family-line.h= | [[file:../activities/family.org][activities/family.org]] |
 | =activities/lf-world-lore.h= | [[file:../activities/world.org][activities/world.org]] |
 | =ui/windows/activities/lf-ui-activities.h= | [[file:../activities/windows.org][activities/windows.org]] |
+
+* =src/effects/=
+
+| Header | Documented in |
+|--------+---------------|
+| =effects/lf-weapon-glow.h= | [[file:../combat/weapon-view.org][combat/weapon-view.org]] |
+| =effects/lf-decals.h= | [[file:../combat/blood-decals.org][combat/blood-decals.org]] |
+| =effects/lf-fp-widgets.h= | [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]] |

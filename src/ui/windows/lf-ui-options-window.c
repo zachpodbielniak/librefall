@@ -103,7 +103,8 @@ static const OptRow video_rows[] = {
 	{ "video.intro", LF_N("Intro cinematics"), 0.0, 0 },
 	{ "ui.scale", LF_N("Interface scale"), 1.0, 0 },
 	{ "ui.crosshair", LF_N("Crosshair"), 0.0, 0 },
-	{ "ui.skin", LF_N("Interface skin"), 0.0, OPT_RESTART },
+	/* M14 (U14.5): the skin switches live */
+	{ "ui.skin", LF_N("Interface skin"), 0.0, 0 },
 	/* M7 parity (U7.3) */
 	{ "ui.large-hud", LF_N("Large HUD"), 0.0, 0 },
 	{ "ui.tooltips", LF_N("Tooltips"), 0.0, 0 },
@@ -205,6 +206,12 @@ static const OptRow look_rows[] = {
 	{ "explore.sense-pulse", LF_N("Dungeon sense"), 0.0, 0 },
 	{ "explore.sense-cooldown", LF_N("Sense cooldown (s)"), 5.0, 0 },
 	{ "explore.lever-echo", LF_N("Lever echo"), 0.0, 0 },
+	/* M14 (U14.5): the first-person effects and widgets */
+	{ "video.weapon-glow", LF_N("Weapon glow"), 0.0, 0 },
+	{ "video.blood-decals", LF_N("Blood decals"), 0.0, 0 },
+	{ "video.handheld-torch", LF_N("Handheld torch"), 0.0, 0 },
+	{ "ui.shield-widget", LF_N("Shield in view"), 0.0, 0 },
+	{ "ui.weapon-widget", LF_N("Weapon condition"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 
