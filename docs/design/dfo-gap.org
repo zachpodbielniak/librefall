@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design roadmap dfo
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 1.0.0
+#+updated: 2026-10-18T09:00:00-04:00
+#+version: 1.1.0
 
 * Overview
 
@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 12 (=v0.6.0=, smarter foes and delves) delivered the rows marked =done (U12.n ...)=: the navigation mesh and =LfNavigator=, the tactics layer with props as cover, telegraphed blows, poise and weapon techniques, revenants and feuds, the town watch against monsters, and solo delves with tiers, affixes, keys, the journey and the companion ([[file:m12-contract.org][m12-contract.org]]).
 - Milestone 11 (=v0.5.0=, loot and foes) delivered the rows marked =done (U11.n ...)=: gear tiers with affixes, legendaries, sockets, sets, the codex and the item services; elite and champion foes and Meaner Monsters; the rule mods as built-in mods (Roleplay & Realism, Unleveled Loot, physical combat, DFO balance); skills past 100, master perks, the leveling choice, specialisations and signature spells; the combat feel (respawn, arrows, readied and both hands, hit flash and sprays, the wallet, the healing supply and repair kits).  Partial: Roleplay & Realism's items (nine pieces) and the balance arc (BAL3, FULL-GUARD and the Master Skills floor).
 - Milestone 9 (=v0.3.0=, bring your own mods) delivered the rows marked =done (U9.n ...)=: Daggerfall Unity loose files, sound and music packs, UI packs and the Overhauls picker, the =.dfmod= reader, glTF models, world-data replacement, localization and translation packs; the Morrowind readers are in, drawing with them is M14.
 - Milestone 8 (=v0.2.0=, guided play) delivered the rows marked =done (U8.n ...)=: DFO's quest guide arc, the HUD pieces, the hotbar as World of Warcraft action bars, tutorials, screenshots, the features pane, presets, render scale, the exploration aids, the base-game leftovers, formula hooks, per-mod settings and script save sections ([[file:m8-contract.org][m8-contract.org]]).  The bullet below describes the state before it.
@@ -166,7 +167,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Hit flash, element impact sprays | =hitFlash.js=, =Enhanced-Combat-Visuals= | done (U11.5: =combat.hit-flash=, =combat.impact-sprays= (blood, dust, sparks); [[file:../combat/feel.org][combat/feel.org]]) | MIT | lrg (tint) | S | 11 |
 | Weapon glow | =Weapon-Glow= | missing | MIT | lrg (shader) | M | 14 |
 | Blood decals, bleeding | =Blood-Arc= | missing | MIT | lrg (decals) | M | 14 |
-| Weapon techniques (per-type active skills) | =Weapon-Techniques= | missing | MIT | lrg (FX) | L | 12 |
+| Weapon techniques (per-type active skills) | =Weapon-Techniques= | done (U12.2, [[file:../combat/techniques.org][combat/techniques.org]]) | MIT | lrg (FX) | L | 12 |
 | Dwarven Thunderlock (gun), Gilded rung | =Dwarven-Thunderlock=, =Gilded= | missing | MIT code; art is Mac's | art | L | not planned |
 | Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | missing | re-derive; sprites user art | art | M | 14 |
 | Handheld torches | =Handheld-Torches= | partial: torch light from items | re-derive | art | M | 14 |
@@ -179,11 +180,11 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Navmesh per level (switchable) | =Enhanced-AI-Arc=, =ai/nav/*= | partial: DFU grid ([[file:../entity/navigation.org][navigation.org]]) | MIT | lrg (navmesh) | L | 12 |
-| Tactics, cover, crowd spacing, props block sight | =Tactics-Arc= | missing | MIT | - | L | 12 |
-| Telegraphed blows, poise, stagger | TACT4, =Feud-Arc= | missing | MIT | lrg (tells) | L | 12 |
-| Revenants and feuds (foes return stronger) | =Revenants=, =Feud-Arc= | missing | MIT | - | L | 12 |
-| Town watch defends against monsters | =town/townWatch.js= | missing | MIT | - | S | 12 |
+| Navmesh per level (switchable) | =Enhanced-AI-Arc=, =ai/nav/*= | done (U12.1, [[file:../entity/navigation.org][navigation.org]]: =LrgNavPolyMesh=, =LfNavigator=, =ai.navigation=) | MIT | lrg (navmesh) | L | 12 |
+| Tactics, cover, crowd spacing, props block sight | =Tactics-Arc= | done (U12.2, [[file:../combat/tactics.org][combat/tactics.org]]; walks through the navigator, U12.6) | MIT | - | L | 12 |
+| Telegraphed blows, poise, stagger | TACT4, =Feud-Arc= | done (U12.2, [[file:../combat/tactics.org][combat/tactics.org]], [[file:../combat/poise.org][combat/poise.org]]) | MIT | lrg (tells) | L | 12 |
+| Revenants and feuds (foes return stronger) | =Revenants=, =Feud-Arc= | done (U12.3, [[file:../entity/revenants.org][entity/revenants.org]]; learned habits and the last stand are later) | MIT | - | L | 12 |
+| Town watch defends against monsters | =town/townWatch.js= | done (U12.4, [[file:../crime/town-watch.org][crime/town-watch.org]]) | MIT | - | S | 12 |
 
 ** Living world, survival, crafting and law
 
@@ -328,7 +329,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10: done (=v0.4.0=, [[file:m10-contract.org][m10-contract.org]]) |
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
 | Gear tiers in WoW's colours | loot | 11: done (=v0.5.0=, [[file:m11-contract.org][m11-contract.org]]) |
-| Delves with tiers, like WoW's | dungeons, companion | 12 (solo), 19 (groups) |
+| Delves with tiers, like WoW's | dungeons, companion | 12 (solo): done (=v0.6.0=, [[file:../delves/delves.org][delves/delves.org]]), 19 (groups) |
 | World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
 | Hunts like retail WoW's prey system | quest, AI | 13 |
 | Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13 |

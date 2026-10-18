@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.8.0
+#+updated: 2026-10-18T09:00:00-04:00
+#+version: 0.9.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -353,6 +353,17 @@ Done (=v0.5.0=, fixes to =v0.5.1=).  Every item below is reachable, documented a
 - Every item extension saves into =LfItem= with a format version and loads saves from =v0.1.0=.
 
 ** Milestone 12: smarter foes and delves (v0.6.0)
+
+Done (=v0.6.0=).  Every item below is reachable, documented and tested, each behind its switch and off in a plain run (=ai.navigation= grid, =ai.tactics=, =ai.prop-cover=, =ai.town-watch=, =combat.telegraphs=, =combat.poise=, =combat.techniques=, =foes.revenants=, =delves.enabled=); the exit checks pass: =tests/certify= with the enhanced AI on, the 40-foe perf scene (=tests/perf/foes.steps.lua=), =tests/play/m12-delves.lua= clearing a tier 1 and a tier 8 delve with the companion ([[file:design/m12-contract.org][design/m12-contract.org]], "U12.6 integration").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U12.1 | =LrgNavPolyMesh= (libregnum), =LfNavigator= over the walk grid and the navigation mesh, =ai.navigation=, =lf-dump navmesh= ([[file:entity/navigation.org][entity/navigation.org]]) | done |
+| U12.2 | Tactics: tokens and the ring, allies, cover, props blocking sight and missiles, telegraphed blows, poise and stagger, weapon techniques ([[file:combat/tactics.org][combat/tactics.org]]) | done |
+| U12.3 | Revenants and feuds: return stronger, kill or spare, trophy, lair, band, the feud ledger ([[file:entity/revenants.org][entity/revenants.org]]) | done |
+| U12.4 | The town watch fighting monsters in town ([[file:crime/town-watch.org][crime/town-watch.org]]) | done |
+| U12.5 | Delves: tiers 1 .. 11, affixes, the bountiful delve, keys, the journey, the companion, achievements ([[file:delves/delves.org][delves/delves.org]]) | done |
+| U12.6 | Integration: the merges (libregnum first), one =ai= section, the =combat= section shared with M11, the seam of the tactics and the navigator, the delve board's key, the =m7-curses= flake, every target, =v0.6.0= | done |
 
 - A navmesh per level baked at the transition (libregnum, switchable against the DFU grid).
 - Tactics: back off and strike timing, foes aware of each other, cover, billboard props blocking sight and missiles; telegraphed blows with tells, poise and stagger, weapon techniques per weapon type.
