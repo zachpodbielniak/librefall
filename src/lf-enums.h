@@ -190,6 +190,11 @@ G_BEGIN_DECLS
  *   set out (broadcast; U10.2, docs/travel/realtime.org)
  * @LF_HOOK_TRAVEL_STOPPED: a real-time journey or the road autopilot
  *   stopped, with the reason (broadcast; U10.2)
+ * @LF_HOOK_LOOT_GENERATED: a treasure pile or a foe's body was just
+ *   filled from the loot tables; handlers may change its items (transform;
+ *   M11 U11.1, docs/items/tiers.org: gear tiers roll here)
+ * @LF_HOOK_LOOT_TIER: a piece's tier and item level were rolled; handlers
+ *   may change them (transform; M11 U11.1)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -346,6 +351,10 @@ typedef enum {
 	/* M10 (U10.2) */
 	LF_HOOK_TRAVEL_STARTED,
 	LF_HOOK_TRAVEL_STOPPED,
+
+	/* M11 (U11.1): gear tiers */
+	LF_HOOK_LOOT_GENERATED,
+	LF_HOOK_LOOT_TIER,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1809,6 +1818,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   U10.3)
  * @LF_UI_WINDOW_KIND_HOLDINGS: the owned horses, wagons and cargo (M10,
  *   U10.3)
+ * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
+ *   found (M11, U11.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1865,7 +1876,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_OVERHAULS,
 	LF_UI_WINDOW_KIND_MAP,
 	LF_UI_WINDOW_KIND_STEED_YARD,
-	LF_UI_WINDOW_KIND_HOLDINGS
+	LF_UI_WINDOW_KIND_HOLDINGS,
+	LF_UI_WINDOW_KIND_LOOT_CODEX
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

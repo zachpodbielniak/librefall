@@ -45,6 +45,7 @@ inventory_view_clear(LfUiWinInventory *view)
 	g_clear_pointer(&view->local, g_ptr_array_unref);
 	g_clear_pointer(&view->remote, g_ptr_array_unref);
 	g_clear_pointer(&view->info, g_free);
+	g_clear_object(&view->info_item);
 }
 
 /* drops the signal and hook connections (the manager is going) */
@@ -824,6 +825,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_STEED_YARD_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_HOLDINGS:
 		return LF_UI_HOLDINGS_WINDOW_NAME;
+	/* M11 (U11.1) */
+	case LF_UI_WINDOW_KIND_LOOT_CODEX:
+		return LF_UI_LOOT_CODEX_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1571,7 +1575,9 @@ lf_ui_windows_install(
 		/* M10 (U10.1) */
 		LF_UI_MAP_WINDOW_NAME, LF_UI_HELD_MAP_NAME,
 		/* M10 (U10.3) */
-		LF_UI_STEED_YARD_WINDOW_NAME, LF_UI_HOLDINGS_WINDOW_NAME
+		LF_UI_STEED_YARD_WINDOW_NAME, LF_UI_HOLDINGS_WINDOW_NAME,
+		/* M11 (U11.1) */
+		LF_UI_LOOT_BANNER_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1649,7 +1655,9 @@ lf_ui_windows_install(
 	    /* M10 (U10.2): the Portal Stone's and the carriage driver's menus */
 	    !lf_ui_journey_install(ui, session, &local) ||
 	    /* M10 (U10.3): the merchant yard and the holdings windows */
-	    !lf_ui_steeds_install(ui, session, &local)) {
+	    !lf_ui_steeds_install(ui, session, &local) ||
+	    /* M11 (U11.1): the pickup banner (the codex is built on first open) */
+	    !lf_ui_gear_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -1965,6 +1973,10 @@ lf_ui_windows_handle_action(
 	if (lf_ui_steeds_handle_action(ui, action))
 		return TRUE;
 
+	/* M11 (U11.1): the loot codex */
+	if (lf_ui_gear_handle_action(ui, action))
+		return TRUE;
+
 	if (strcmp(action, "pause") == 0) {
 		LfUiWindowKind top;
 
@@ -1975,6 +1987,7 @@ lf_ui_windows_handle_action(
 		if ((top == LF_UI_WINDOW_KIND_INVENTORY || top == LF_UI_WINDOW_KIND_LOOT) &&
 		    w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info != NULL) {
 			g_clear_pointer(&w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info, g_free);
+			g_clear_object(&w->inv[top == LF_UI_WINDOW_KIND_LOOT ? 1 : 0].info_item);
 			lf_ui_inventory_window_refresh(w, top == LF_UI_WINDOW_KIND_LOOT);
 			return TRUE;
 		}

@@ -107,6 +107,7 @@ static const struct {
 	{ "travel-view", "Travel view", "interface" },
 	{ "holdings", "Holdings", "interface" },
 	{ "call-steed", "Call your steeds", "interaction" },
+	{ "loot-codex", "Loot codex", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

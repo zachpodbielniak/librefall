@@ -189,6 +189,13 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =steeds.follow-distance= | number | =3.5= | 1.5 .. 20 | Metres behind you a following horse keeps (the wagon a little more) (M10) |
 | =steeds.care= | boolean | =true= |  | Horses tire, hunger and bond with you on game time, and a tired, hungry or neglected horse is slower (false: they never change) (M10) |
 | =steeds.yards= | boolean | =true= |  | A stable and a wagon yard beside every town's tavern, placed through the world data (needs mods.world-data) (M10) |
+| =loot.tiers= | boolean | =false= |  | Gear tiers in World of Warcraft's colours on the loot of piles and bodies: item levels, affixes, legendaries, sockets, sets, the loot codex and the item services (M11; false: Daggerfall's loot) |
+| =loot.drought-protection= | boolean | =true= |  | After a run of poor and common drops the odds of better tiers rise until one drops (M11) |
+| =loot.unidentified= | boolean | =true= |  | Rare, epic and legendary pieces drop unidentified until scried (M11) |
+| =loot.curses= | boolean | =true= |  | Some uncommon, rare and epic finds are cursed until a temple lifts it (M11) |
+| =loot.creature-themes= | boolean | =true= |  | Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no gear) and their signature legendaries (M11) |
+| =loot.beams= | boolean | =true= |  | A beam of light in the best tier's colour over piles and bodies holding uncommon or better gear (M11) |
+| =loot.banners= | boolean | =true= |  | A banner in the tier's colour when a rare or better piece is picked up (M11) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

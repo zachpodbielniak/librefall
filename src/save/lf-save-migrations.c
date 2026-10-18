@@ -69,6 +69,7 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_MAP_PINS_SAVE_SECTION, LF_SAVE_VERSION_MAP_PINS },
 	{ LF_JOURNEY_SAVE_SECTION, LF_SAVE_VERSION_JOURNEY },
 	{ LF_STEEDS_SAVE_SECTION, LF_SAVE_VERSION_STEEDS },
+	{ LF_GEAR_SAVE_SECTION, LF_SAVE_VERSION_GEAR },
 };
 
 guint
@@ -198,12 +199,101 @@ movement_1_to_2(
 }
 
 /*
- * Every section step a release needs, oldest first.  A section that
- * changes its layout adds its step here and raises its
- * LF_SAVE_VERSION_* in lf-save-migrations-private.h.
+ * items_1_to_2:
+ * M11 (U11.1): item states 1 -> 2.
+ *
+ * Every LfItem state (lf_item_save_state()) gained a "version" (2) and an
+ * optional "gear" dictionary.  An item state of v0.1.0 .. v0.4 has no
+ * "version"; the step finds every such state anywhere in a section (an
+ * a{sv} holding "template", "group-index", "enchantments" and "magic")
+ * and stamps it version 2 without "gear": a piece that never rolled a
+ * tier, exactly what the old item was.  Everything else is copied as it
+ * is.  The sections that hold items (player, entities, loot, economy,
+ * transport, and steeds for the wagons' cargo) take this step from 1 to 2.
  */
+static gboolean
+has_key(
+	GVariant    *dict,
+	const gchar *key
+){
+	g_autoptr(GVariant) value = NULL;
+
+	value = g_variant_lookup_value(dict, key, NULL);
+	return value != NULL;
+}
+
+static gboolean
+is_item_state(GVariant *dict)
+{
+	return has_key(dict, "template") && has_key(dict, "group-index") &&
+	       has_key(dict, "enchantments") && has_key(dict, "magic");
+}
+
+/* (transfer full) @value with every unversioned item state stamped */
+static GVariant *
+stamp_items(GVariant *value)
+{
+	GVariantBuilder builder;
+	GVariantIter iter;
+	GVariant *child;
+
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
+		g_autoptr(GVariant) inner = NULL;
+
+		inner = g_variant_get_variant(value);
+		return g_variant_ref_sink(g_variant_new_variant(stamp_items(inner)));
+	}
+	if (!g_variant_is_container(value))
+		return g_variant_ref(value);
+
+	g_variant_builder_init(&builder, g_variant_get_type(value));
+	g_variant_iter_init(&iter, value);
+	while ((child = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = child;
+		g_autoptr(GVariant) stamped = NULL;
+
+		stamped = stamp_items(owned);
+		g_variant_builder_add_value(&builder, stamped);
+	}
+	/* an item state of layout 1: add its version */
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT) && is_item_state(value) &&
+	    !has_key(value, "version"))
+		g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(2));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+static GVariant *
+items_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	return stamp_items(state);
+}
+
+/*
+ * Adding a step: one row per section and version, e.g.
+ *
+ *   { "player", 2, "the stamina pool", player_2_to_3, "a{sv}" },
+ *
+ * and raise the section's LF_SAVE_VERSION_* in lf-save-migrations-private.h.
+ */
+#define ITEMS_STEP "item states gain a layout version (2) for gear tiers (M11)"
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
+	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "entities", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "loot", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ "economy", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	{ LF_TRANSPORT_SAVE_SECTION, 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
+	/* the wagons' cargo (M10 U10.3), stamped by the integration (U11.6) */
+	{ LF_STEEDS_SAVE_SECTION, 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

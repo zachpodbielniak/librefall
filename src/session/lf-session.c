@@ -1739,6 +1739,9 @@ create_m7(LfSession *self)
 	/* M10 (U10.3): owned horses and wagons (save section "steeds"),
 	 * the caravan's interior, the merchant yards (steeds.*) */
 	lf_steeds_attach(self);
+	/* U11.1: gear tiers on generated loot (loot.tiers), the codex and the
+	 * services' materials (save section "gear"), the worn affixes' fold */
+	lf_gear_attach(self);
 }
 
 /*

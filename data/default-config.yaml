@@ -405,6 +405,22 @@ steeds:
   # A stable and a wagon yard beside every town's tavern, placed through the world data (needs mods.world-data) (M10)
   yards: true
 
+loot:
+  # Gear tiers in World of Warcraft's colours on the loot of piles and bodies: item levels, affixes, legendaries, sockets, sets, the loot codex and the item services (M11; false: Daggerfall's loot)
+  tiers: false
+  # After a run of poor and common drops the odds of better tiers rise until one drops (M11)
+  drought-protection: true
+  # Rare, epic and legendary pieces drop unidentified until scried (M11)
+  unidentified: true
+  # Some uncommon, rare and epic finds are cursed until a temple lifts it (M11)
+  curses: true
+  # Foes drop from their kind's own table (undead, orcs, daedra, people; beasts carry no gear) and their signature legendaries (M11)
+  creature-themes: true
+  # A beam of light in the best tier's colour over piles and bodies holding uncommon or better gear (M11)
+  beams: true
+  # A banner in the tier's colour when a rare or better piece is picked up (M11)
+  banners: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -513,6 +529,7 @@ input:
   keybindings: ["K"]
   look-down: ["Delete"]
   look-up: ["Insert"]
+  loot-codex: ["Apostrophe"]
   macros: ["O"]
   map-pin: ["Slash"]
   mode-grab: ["F2"]

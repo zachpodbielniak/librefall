@@ -385,6 +385,65 @@ lf_loot_system_enter_space(
 const gchar *
 lf_loot_system_get_space_key(LfLootSystem *self);
 
+/* --- M11 (U11.1): the gear part of an LfItem (lf-item-gear.c) --- */
+
+/* one affix on an item */
+typedef struct {
+	LfAffixKind  kind;
+	gchar       *id;
+	gint         param;      /* LfAttribute / LfSkill, -1 none */
+	gint         value;
+	gchar       *source;     /* "roll", "curse", "gem:<id>", "legendary" */
+} LfItemAffixRecord;
+
+/* allocated on an item's first gear change; NULL means "never rolled" */
+typedef struct {
+	LfItemTier   tier;
+	gint         item_level;
+	GArray      *affixes;            /* LfItemAffixRecord */
+	GPtrArray   *sockets;            /* gchar *, "" for an empty socket */
+	gchar       *legendary;          /* nullable */
+	gchar       *set_id;             /* nullable */
+	gint         hone;
+	gboolean     locked;
+	gboolean     junk;
+	gboolean     cursed;
+	gboolean     has_base;           /* the values below were recorded */
+	gint         base_value;
+	gdouble      base_weight;
+	gint         base_max_condition;
+} LfItemGear;
+
+/* the item's gear part, or NULL (transfer none) */
+G_GNUC_INTERNAL LfItemGear *
+lf_item_gear_peek(LfItem *self);
+
+/* the item's gear part, made on first use (transfer none) */
+G_GNUC_INTERNAL LfItemGear *
+lf_item_gear_ensure(LfItem *self);
+
+G_GNUC_INTERNAL void
+lf_item_gear_free(LfItemGear *gear);
+
+/* the "gear" dictionary of an item state (floating), NULL when none */
+G_GNUC_INTERNAL GVariant *
+lf_item_gear_save_state(LfItem *self);
+
+/* reads the "gear" dictionary; everything is checked before it changes */
+G_GNUC_INTERNAL gboolean
+lf_item_gear_restore_state(
+	LfItem    *self,
+	GVariant  *gear,
+	GError   **error
+);
+
+/* sets the item's own value / max condition (lf-item.c) */
+G_GNUC_INTERNAL void
+lf_item_set_max_condition_private(
+	LfItem *self,
+	gint    max_condition
+);
+
 G_END_DECLS
 
 #endif /* LF_ITEMS_PRIVATE_H */

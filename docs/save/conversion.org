@@ -33,17 +33,19 @@ librefall has no users to stay compatible with, so save layouts may change freel
 
 | Section | Version | Changes |
 |---------+---------+---------|
-| every built-in section | 1 | none since v0.1.0, but =movement= |
+| every built-in section | 1 | none since v0.1.0, but those below |
 | =movement= | 2 | M10 (U10.4): the motor state gains =parkour= (the hang or free climb held, the grip; [[file:../physics/parkour.org][physics/parkour.org]]); step 1 -> 2 (=movement_1_to_2=) gives an older save =parkour= ={state: none, grip: 1}= and raises the section's and the motor's own =version= fields to 2 |
+| =player=, =entities=, =loot=, =economy=, =transport= | 2 | M11 U11.1: every item state gains its layout version (=LF_ITEM_STATE_VERSION= 2) and an optional =gear= dictionary (gear tiers; [[file:../items/tiers.org][items/tiers.org]]); the step 1 -> 2 stamps every item state of the section (an =a{sv}= with =template=, =group-index=, =enchantments= and =magic=) version 2 without =gear=: an untiered item, as it was.  Fixture =tests/fixtures/saves/v1/hoard.yaml= (items in the inventory, a dropped pile and the wagon) |
 | =guidance= | 1 | new in U8.2 (the quest log and guidance; [[file:../quests/guidance.org][quests/guidance.org]]); a save without it starts with nothing tracked |
 | =action-bars= | 1 | new in U8.3 (every bar's slots and page; [[file:../ui/action-bars.org][ui/action-bars.org]]); a save without it starts with empty bars |
 | =equipment-sets= | 1 | new in U8.3 (named equipment sets); a save without it starts with none |
 | =macros= | 1 | new in U8.3 (the character's macros; [[file:../ui/macros.org][ui/macros.org]]); a save without it starts with none (the account's macros live in =$XDG_CONFIG_HOME/librefall/macros.yaml=, outside saves) |
 | =achievements= | 1 | new in U8.5 (the character's achievements, =LRG_ACHIEVEMENT_STATE_TYPE=; [[file:../achievements/achievements.org][achievements/achievements.org]]); a save without it starts with none (the account's live in =$XDG_DATA_HOME/librefall/achievements.yaml=) |
 | =skill-gains= | 1 | new in U8.5 (the skills tracker's recent gains, =a(sit)=; [[file:../ui/character-windows.org][ui/character-windows.org]]); a save without it starts with none |
-| =steeds= | 1 | new in U10.3 (the owned horses and wagons, their care, places and loads, =aa{sv}= per steed with the next id and the active horse and wagon; [[file:../steeds/steeds.org][steeds/steeds.org]]); a save without it owns no steeds (a horse or cart item becomes one on the next inventory change).  The =world= section may carry =custom-interior= (a save made inside a caravan, [[file:../steeds/caravan.org][steeds/caravan.org]]); older saves lack it and load as before, and the =transport= section is unchanged |
+| =steeds= | 2 | new in U10.3 (the owned horses and wagons, their care, places and loads, =aa{sv}= per steed with the next id and the active horse and wagon; [[file:../steeds/steeds.org][steeds/steeds.org]]); a save without it owns no steeds (a horse or cart item becomes one on the next inventory change).  The =world= section may carry =custom-interior= (a save made inside a caravan, [[file:../steeds/caravan.org][steeds/caravan.org]]); older saves lack it and load as before, and the =transport= section is unchanged.  2 (M11 U11.6): the wagons' cargo holds item states, so the section takes the item step 1 -> 2 of the five sections above (=items_1_to_2=) |
 | =map-pins= | 1 | new in U8.8 (the character's map pins, =a(usiisbddd)= with the next id and the chosen pin; [[file:../explore/map-pins.org][explore/map-pins.org]]); a save without it starts with none |
 | =journey= | 1 | new in U10.2 (the real-time journey on the way, the Portal Stone's places and the dungeons discovered on approach; [[file:../travel/realtime.org][travel/realtime.org]]); a save without it starts with none |
+| =gear= | 1 | new in M11 U11.1 (the loot codex, the drought counter, salvaged materials, magicka essence; [[file:../items/tiers.org][items/tiers.org]]); a save without it starts with an empty codex |
 
 * The conversion
 
@@ -129,6 +131,7 @@ Upgrading the save slots in /home/me/.local/share/librefall/saves to format 2: 3
 - =register-refusals=, =builtin-table=: the C API's refusals and that every section a session registers is a built-in one at its declared version.
 - =upgrade/directory=, =upgrade/cli=: =lf_save_upgrade_directory()= over a converted, a current, a newer and a broken slot plus a stray backup (failures untouched, a second run converts nothing, the upgraded slot plays and its mod section still converts), and the exit statuses of =--upgrade-saves=.
 - =describe=: =lf_save_describe_file()=.
+- =v1/item-states= (M11): =tests/fixtures/saves/v1/hoard.yaml= (items in the inventory, a dropped pile and the wagon) loads through the item step of every section holding items: everything is there untiered with its old fields; a piece then takes a tier and a lock, the save writes the item layout 2 (=player= at version 2, the new =gear= section) and both come back.
 - =script-sections=: =lf.save.register_section= / =register_step= in Lua: a format 1 save's script section at version 1 reaches the script's load function at version 3; saving writes version 3; the refusals raise; unloading the script removes the section.
 
 libregnum's =tests/test-save-migrator.c= covers the migrator itself (four-step chains, gaps, atomicity, renames and splits, downgrades).

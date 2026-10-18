@@ -946,6 +946,8 @@ lf_world_state_draw(LrgGameState *state)
 			               lf_session_get_assets(self->game->session), eye,
 			               lf_session_get_fixed_dt(self->game->session) > 0.0 ?
 			               lf_session_get_fixed_dt(self->game->session) : 1.0 / 60.0);
+		/* M11 (U11.1): the loot beams */
+		lf_game_draw_world_m11(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1586,6 +1588,7 @@ lf_game_window_pre_update_body(
 	lf_game_input_m8(game, ui_consumed);
 	/* M8 (U8.8): the map pin and sense pulse keys */
 	lf_game_input_look(game, ui_consumed);
+	lf_game_input_m11(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
