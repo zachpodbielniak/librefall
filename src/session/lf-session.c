@@ -1817,6 +1817,11 @@ create_m7(LfSession *self)
 	/* M15 (U15.3): Captain's Sea, cabins, ocean holes, the Eltheric Ocean
 	 * (save section "captain", sea.captain and the other sea.* options) */
 	lf_captain_attach(self);
+	/* M15 (U15.4): Captain's Sea hears naval combat's attacks and
+	 * sinkings (hunts, letters of marque) */
+	if (lf_captain_get_for_session(self) != NULL && lf_naval_get_for_session(self) != NULL)
+		lf_captain_add_objective_source(lf_captain_get_for_session(self),
+		                                LF_SEA_OBJECTIVE_SOURCE(lf_naval_get_for_session(self)));
 }
 
 /*

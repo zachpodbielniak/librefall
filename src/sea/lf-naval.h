@@ -600,6 +600,7 @@ typedef struct {
 	gdouble         grapple_wait;
 	/*< private >*/
 	gint            ref_count;
+	gboolean        attacked;   /* the player's first blow was told (U15.4) */
 } LfNavalShip;
 
 GType

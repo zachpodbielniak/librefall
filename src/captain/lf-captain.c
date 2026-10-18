@@ -1254,6 +1254,10 @@ on_source_attacked(
 	gpointer              user_data
 ){
 	(void)source;
+	/* a source's fights matter only with Captain's Sea on (U15.4: with
+	 * sea.combat alone an attack is not judged) */
+	if (!lf_captain_is_enabled(LF_CAPTAIN(user_data), "sea-captain"))
+		return;
 	(void)lf_captain_notify_ship_attacked(LF_CAPTAIN(user_data), vessel, region, world_x, world_z, by_player);
 }
 
@@ -1268,6 +1272,8 @@ on_source_sunk(
 	gpointer              user_data
 ){
 	(void)source;
+	if (!lf_captain_is_enabled(LF_CAPTAIN(user_data), "sea-captain"))
+		return;
 	lf_captain_notify_ship_sunk(LF_CAPTAIN(user_data), vessel, region, world_x, world_z, by_player);
 }
 

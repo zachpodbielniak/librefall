@@ -1438,6 +1438,188 @@ test_session_save(
 	}
 }
 
+/* what naval combat told Captain's Sea (U15.4's seam) */
+typedef struct {
+	guint       attacked;
+	guint       sunk;
+	LfSeaVessel vessel;
+	gint        region;
+	gboolean    by_player;
+} Told;
+
+static void
+on_told_attacked(
+	LfSeaObjectiveSource *source,
+	LfSeaVessel           vessel,
+	gint                  region,
+	gdouble               world_x,
+	gdouble               world_z,
+	gboolean              by_player,
+	gpointer              user_data
+){
+	Told *told;
+
+	(void)source;
+	(void)world_x;
+	(void)world_z;
+	told = (Told *)user_data;
+	told->attacked++;
+	told->vessel = vessel;
+	told->region = region;
+	told->by_player = by_player;
+}
+
+static void
+on_told_sunk(
+	LfSeaObjectiveSource *source,
+	LfSeaVessel           vessel,
+	gint                  region,
+	gdouble               world_x,
+	gdouble               world_z,
+	gboolean              by_player,
+	gpointer              user_data
+){
+	Told *told;
+
+	(void)source;
+	(void)world_x;
+	(void)world_z;
+	told = (Told *)user_data;
+	told->sunk++;
+	told->vessel = vessel;
+	told->region = region;
+	told->by_player = by_player;
+}
+
+/* sinks the naval ship @id with starboard bolts (she lies struck) */
+static void
+sink_to_starboard(
+	Na    *t,
+	guint  id
+){
+	LfNavalShip *target;
+	guint volleys;
+
+	target = lf_naval_find_ship(t->naval, id);
+	target->state = LF_NAVAL_STATE_STRUCK;
+	target->ship->sail = 0.0;
+	target->ship->hull = 10.0;
+	for (volleys = 0; volleys < 8 && target->state != LF_NAVAL_STATE_SUNK; volleys++) {
+		while (lf_naval_get_reload(t->naval, 0, LF_NAVAL_SIDE_STARBOARD) > 0.0)
+			ticks(t, 30);
+		(void)lf_naval_fire(t->naval, 0, LF_NAVAL_SIDE_STARBOARD, LF_NAVAL_SHOT_BOLT, NULL);
+		until_shots_land(t);
+	}
+	g_assert_cmpint(target->state, ==, LF_NAVAL_STATE_SUNK);
+}
+
+/*
+ * U15.4: naval combat is Captain's Sea's objective source.  A pirate the
+ * player sinks counts for a hunt contract (with sea.captain on, not with
+ * it off); the first hit on a merchant is told once as an attack on a
+ * flagged merchantman of the nearest town's region.
+ */
+static void
+test_session_captain(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfSeaContract) hunt = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSeaContract *mine;
+	LfCaptain *captain;
+	LfWorldTime *clock;
+	LfShip *helm;
+	Told told;
+	guint64 start;
+	guint period;
+	gdouble x;
+	gdouble z;
+	guint id;
+
+	(void)data;
+	memset(&told, 0, sizeof(told));
+	captain = lf_captain_get_for_session(t->session);
+	g_assert_nonnull(captain);
+	g_assert_true(LF_IS_SEA_OBJECTIVE_SOURCE(t->naval));
+	g_assert_cmpstr(lf_sea_objective_source_get_name(LF_SEA_OBJECTIVE_SOURCE(t->naval)), ==, "naval combat");
+	g_signal_connect(t->naval, "ship-attacked", G_CALLBACK(on_told_attacked), &told);
+	g_signal_connect(t->naval, "ship-sunk", G_CALLBACK(on_told_sunk), &told);
+	g_object_set(lf_session_get_config(t->session), "sea-captain", TRUE, NULL);
+	g_assert_nonnull(lf_sea_get_harbour(t->sea, LF_TS_TOWN_X, LF_TS_TOWN_Y));
+
+	/* --- a hunt from the harbourmaster's board --- */
+	clock = lf_session_get_world_time(t->session);
+	start = lf_world_time_to_seconds(clock);
+	for (period = 0; period < 60 && hunt == NULL; period++) {
+		g_autoptr(GPtrArray) board = NULL;
+		guint i;
+
+		lf_world_time_from_seconds(clock, start + (guint64)period * 3u * 86400u);
+		board = lf_captain_get_board(captain, "100,200");
+		for (i = 0; i < board->len && hunt == NULL; i++) {
+			if (((LfSeaContract *)g_ptr_array_index(board, i))->kind == LF_SEA_CONTRACT_HUNT)
+				hunt = lf_sea_contract_ref((LfSeaContract *)g_ptr_array_index(board, i));
+		}
+	}
+	g_assert_nonnull(hunt);
+	g_assert_true(lf_captain_accept_contract(captain, hunt, &error));
+	g_assert_no_error(error);
+	mine = lf_captain_find_contract(captain, hunt->id);
+	g_assert_cmpuint(mine->progress, ==, 0);
+
+	/* --- a pirate sunk by the player's broadsides counts --- */
+	helm = at_helm(t, LF_SHIP_CLASS_CARAVEL, 12, 0.0);
+	off_ship(helm, 270.0, 100.0, &x, &z);
+	id = lf_naval_spawn_ship(t->naval, LF_NAVAL_FACTION_PIRATE, LF_SHIP_CLASS_COG, x, z, 0.0, &error);
+	g_assert_no_error(error);
+	ticks(t, 60);
+	sink_to_starboard(t, id);
+	g_assert_cmpuint(told.attacked, ==, 1);
+	g_assert_cmpuint(told.sunk, ==, 1);
+	g_assert_cmpint(told.vessel, ==, LF_SEA_VESSEL_PIRATE);
+	g_assert_cmpint(told.region, ==, -1);
+	g_assert_true(told.by_player);
+	mine = lf_captain_find_contract(captain, hunt->id);
+	g_assert_cmpuint(mine->progress, ==, 1);
+	ticks(t, 60 * 34);
+
+	/* --- with Captain's Sea off the sinking is told but not counted --- */
+	g_object_set(lf_session_get_config(t->session), "sea-captain", FALSE, NULL);
+	off_ship(helm, 270.0, 100.0, &x, &z);
+	id = lf_naval_spawn_ship(t->naval, LF_NAVAL_FACTION_PRIVATEER, LF_SHIP_CLASS_COG, x, z, 0.0, &error);
+	g_assert_no_error(error);
+	ticks(t, 60);
+	sink_to_starboard(t, id);
+	g_assert_cmpuint(told.sunk, ==, 2);
+	g_assert_cmpint(told.vessel, ==, LF_SEA_VESSEL_PIRATE);
+	g_assert_cmpuint(lf_captain_find_contract(captain, hunt->id)->progress, ==, 1);
+	ticks(t, 60 * 34);
+
+	/* --- a merchant fired on: one attack told, under her region's flag --- */
+	g_object_set(lf_session_get_config(t->session), "sea-captain", TRUE, NULL);
+	off_ship(helm, 270.0, 90.0, &x, &z);
+	id = lf_naval_spawn_ship(t->naval, LF_NAVAL_FACTION_MERCHANT, LF_SHIP_CLASS_CARRACK, x, z, 0.0, &error);
+	g_assert_no_error(error);
+	lf_naval_find_ship(t->naval, id)->state = LF_NAVAL_STATE_STRUCK;
+	told.attacked = 0;
+	for (period = 0; period < 6 && !lf_naval_is_infamous(t->naval); period++) {
+		while (lf_naval_get_reload(t->naval, 0, LF_NAVAL_SIDE_STARBOARD) > 0.0)
+			ticks(t, 30);
+		(void)lf_naval_fire(t->naval, 0, LF_NAVAL_SIDE_STARBOARD, LF_NAVAL_SHOT_BOLT, NULL);
+		until_shots_land(t);
+	}
+	while (lf_naval_get_reload(t->naval, 0, LF_NAVAL_SIDE_STARBOARD) > 0.0)
+		ticks(t, 30);
+	(void)lf_naval_fire(t->naval, 0, LF_NAVAL_SIDE_STARBOARD, LF_NAVAL_SHOT_BOLT, NULL);
+	until_shots_land(t);
+	g_assert_cmpuint(told.attacked, ==, 1);
+	g_assert_cmpint(told.vessel, ==, LF_SEA_VESSEL_MERCHANT);
+	g_assert_cmpint(told.region, >=, 0);
+	g_assert_true(told.by_player);
+	g_signal_handlers_disconnect_by_data(t->naval, &told);
+}
+
 static void
 test_session_off(
 	Na            *t,
@@ -1496,5 +1678,6 @@ main(
 	g_test_add("/naval/session/crossing", Na, NULL, na_setup, test_session_crossing, na_teardown);
 	g_test_add("/naval/session/save", Na, NULL, na_setup, test_session_save, na_teardown);
 	g_test_add("/naval/session/off", Na, NULL, na_setup_off, test_session_off, na_teardown);
+	g_test_add("/naval/session/captain", Na, NULL, na_setup, test_session_captain, na_teardown);
 	return g_test_run();
 }

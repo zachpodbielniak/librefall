@@ -757,6 +757,35 @@ lf_captain_draw(
 			lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
 			grl_rlgl_pop_matrix();
 		}
+		/* M15 (U15.4): naval combat's ships (merchants, pirates,
+		 * privateers, the navy) are models too: the sea hides every
+		 * hull once the models stand in, and still draws their rigging
+		 * in their faction's canvas and the wrecks' hulls */
+		if (self->session != NULL && lf_naval_get_for_session(self->session) != NULL) {
+			g_autoptr(GPtrArray) others = NULL;
+
+			others = lf_naval_get_ships(lf_naval_get_for_session(self->session));
+			for (i = 0; i < others->len; i++) {
+				LfModelBatch *batch;
+				LfShip *ship;
+				gfloat freeboard;
+
+				ship = ((LfNavalShip *)g_ptr_array_index(others, i))->ship;
+				if (ship->state == LF_SHIP_STATE_WRECKED ||
+				    hypot(ship->world_x - px, ship->world_z - pz) / UNITS > NEAR_DRAW)
+					continue;
+				batch = hull_batch(self, view, assets, ship->klass);
+				if (batch == NULL) {
+					drawn = FALSE;
+					continue;
+				}
+				if (!push_ship(self, ship, &wind, sea_y, time, &freeboard))
+					continue;
+				grl_rlgl_translatef(0.0f, freeboard, 0.0f);
+				lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+				grl_rlgl_pop_matrix();
+			}
+		}
 		if (lighting != NULL)
 			lf_lighting_end_draw(lighting);
 		grl_rlgl_disable_backface_culling();

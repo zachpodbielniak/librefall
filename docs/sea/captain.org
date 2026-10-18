@@ -65,6 +65,8 @@ A delivery's consignment goes into the trade ship at the origin (=lf_captain_get
 
 Naval combat (U15.2) decides when a ship is attacked or sinks; Captain's Sea only listens.  Anything that sinks ships implements the GInterface =LfSeaObjectiveSource= (=lf-sea-objective.h=): two signals, =ship-attacked= and =ship-sunk= (=LfSeaVessel= =pirate= / =merchant= / =navy=, the region whose flag she flies, the world point, whether the player did it), emitted with =lf_sea_objective_source_emit_ship_attacked()= / =_emit_ship_sunk()=, and an optional =get_name=.  =lf_captain_add_objective_source()= listens to one (weakly, until it is removed or finalized); scripts and tests call =lf_captain_notify_ship_attacked()= / =lf_captain_notify_ship_sunk()= directly.  A pirate sunk by the player counts for every active hunt; every attack and sinking by the player is judged by the letters of marque.
 
+Since the integration (U15.4) =LfNaval= is an objective source and the session adds it to the captain: the player's first hit on a naval ship (a broadside or the grapples) is her =ship-attacked=, once per ship; every naval ship that goes down is a =ship-sunk= (=by_player= when the player's shot sank her).  Pirates and privateers (both attack on sight) are =pirate= vessels with no flag, so sinking either counts for a hunt and is fair game; merchants and the navy fly the flag of the region of the town nearest them (within 24 map pixels).  The captain listens only while =sea.captain= is on: with naval combat alone nothing is judged.  With =sea.detailed-ships= naval combat's ships are drawn as their class's model too (the sea still draws their rigging in their faction's canvas and the wrecks).
+
 * Letters of marque
 
 A letter of marque is a kingdom's licence to privateer: with it the ships of that kingdom's enemies are lawful prizes.  The kingdom of a region is its province faction (=lf_faction_table_get_region_faction()=); its enemies are FACTION.TXT's (=lf_faction_table_is_enemy()=, either way).  =lf_captain_judge_attack()= gives the verdict (=LfMarqueVerdict=):
@@ -162,7 +164,7 @@ The section =captain=, version 1 (=LF_SAVE_VERSION_CAPTAIN=, [[file:../save/conv
 * Left
 
 - The harbourmasters stand in their own huts: Daggerfall's people do not talk about contracts.
-- Hunts count what an objective source reports; U15.2's naval combat is on its own branch, so until the integration (U15.4) connects its sinkings (=lf_captain_add_objective_source()=, or =lf_captain_notify_ship_sunk()= from =ship-sunk=) only scripts sink pirates.
+- Naval combat's ships are models when drawn but have no walkable decks (the deck fight is U15.2's hold); a privateer is judged as a pirate, not by her kingdom.
 - The decks stay level while the drawn ship bobs and heels a little; masts do not collide (their steps do); the quay has no collision, so one boards from a quay by Activate, not by walking on.
 - U15.2's deck fight is still laid out in the ship's hold (its own custom interior), not on these decks.
 - The escorted merchantman sails a straight line and cannot be attacked; U15.2's sea lanes may later carry her.

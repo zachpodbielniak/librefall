@@ -124,4 +124,4 @@ Section =naval=, version 1 (=LF_SAVE_VERSION_NAVAL=, [[file:../save/conversion.o
 - Ramming: ships pass through each other; only grapples join them.
 - The player's own hands do not stand on the boarded deck as entities (their part is the melee's numbers); the deck is the ship's hold, not a model of her deck (U15.3's detailed ships and walkable decks).
 - Merchants spawn and despawn around the player rather than sailing the whole bay unseen; a merchant sunk can be replaced by her lane's next one once out of sight.
-- Letters of marque, contracts and trade goods are U15.3's (Captain's Sea).
+- Letters of marque, contracts and trade goods are U15.3's (Captain's Sea); since U15.4 =LfNaval= is Captain's Sea's objective source (=LfSeaObjectiveSource=: the player's first hit on a ship and every sinking; [[file:captain.org][captain.org]], "Objective sources"), so its sinkings count for hunts and its attacks are judged by the letters of marque.

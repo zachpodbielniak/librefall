@@ -21,6 +21,7 @@
 #include "sea/lf-sea-private.h"
 #include "sea/lf-naval-private.h"
 #include "save/lf-save-migrations-private.h"
+#include "formats/lf-map-coords.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -757,7 +758,30 @@ lf_naval_ship_is_hostile(
 /* LfNaval                                                            */
 /* ================================================================== */
 
-G_DEFINE_FINAL_TYPE(LfNaval, lf_naval, G_TYPE_OBJECT)
+/*
+ * M15 (U15.4): LfNaval is an LfSeaObjectiveSource, so U15.3's Captain's
+ * Sea hears its fights (lf_captain_add_objective_source(), wired by the
+ * session): the first blow the player lands on a ship (a broadside's
+ * hit or the grapples) is "ship-attacked", every naval ship that goes
+ * down is "ship-sunk".  Pirates and privateers (both attack on sight)
+ * are the pirates of the contracts and the letters; merchants and the
+ * navy fly the flag of the region of the town nearest them.
+ */
+static const gchar *
+naval_objective_get_name(LfSeaObjectiveSource *source)
+{
+	(void)source;
+	return "naval combat";
+}
+
+static void
+naval_objective_iface_init(LfSeaObjectiveSourceInterface *iface)
+{
+	iface->get_name = naval_objective_get_name;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE(LfNaval, lf_naval, G_TYPE_OBJECT,
+	G_IMPLEMENT_INTERFACE(LF_TYPE_SEA_OBJECTIVE_SOURCE, naval_objective_iface_init))
 
 enum {
 	SIGNAL_CHANGED,
@@ -1491,6 +1515,82 @@ lf_naval_spawn_ship(
 	return spawn_ship(self, faction, klass, world_x, world_z, heading, "intercept", error);
 }
 
+/* the vessel Captain's Sea knows a naval faction as */
+static LfSeaVessel
+vessel_of(gint faction)
+{
+	switch (faction) {
+	case LF_NAVAL_FACTION_MERCHANT:
+		return LF_SEA_VESSEL_MERCHANT;
+	case LF_NAVAL_FACTION_NAVY:
+		return LF_SEA_VESSEL_NAVY;
+	case LF_NAVAL_FACTION_PIRATE:
+	case LF_NAVAL_FACTION_PRIVATEER:
+	default:
+		return LF_SEA_VESSEL_PIRATE;
+	}
+}
+
+static void read_towns(LfNaval *self, LfMapsFile *maps);
+
+/* the region whose flag a ship flies: the region of the town nearest
+ * her (within FLAG_REACH map pixels); -1 for pirates, off the map or
+ * without the maps */
+#define FLAG_REACH (24)
+
+static gint
+flag_region(
+	LfNaval      *self,
+	gint          faction,
+	const LfShip *ship
+){
+	LfWorld *world;
+	LfMapsFile *maps;
+	gint map_x;
+	gint map_y;
+	gint best;
+	gint region;
+	guint i;
+
+	if (vessel_of(faction) == LF_SEA_VESSEL_PIRATE || ship == NULL)
+		return -1;
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	if (maps == NULL)
+		return -1;
+	read_towns(self, maps);
+	map_x = (gint)floor(ship->world_x / (gdouble)LF_WORLD_MAP_TERRAIN_DIM);
+	map_y = LF_MAP_PIXEL_HEIGHT - 1 - (gint)floor(ship->world_z / (gdouble)LF_WORLD_MAP_TERRAIN_DIM);
+	best = G_MAXINT;
+	region = -1;
+	for (i = 0; i < self->towns->len; i++) {
+		const TownRef *town;
+		gint d;
+
+		town = &g_array_index(self->towns, TownRef, i);
+		d = MAX(ABS(town->map_x - map_x), ABS(town->map_y - map_y));
+		if (d > FLAG_REACH || d >= best)
+			continue;
+		best = d;
+		region = (gint)town->region;
+	}
+	return region;
+}
+
+/* the player's first blow on @ns this engagement: "ship-attacked" */
+static void
+objective_attacked(
+	LfNaval     *self,
+	LfNavalShip *ns
+){
+	if (ns->attacked)
+		return;
+	ns->attacked = TRUE;
+	lf_sea_objective_source_emit_ship_attacked(LF_SEA_OBJECTIVE_SOURCE(self), vessel_of((gint)ns->faction),
+	                                           flag_region(self, (gint)ns->faction, ns->ship),
+	                                           ns->ship->world_x, ns->ship->world_z, TRUE);
+}
+
 static void
 emit_sunk(
 	LfNaval     *self,
@@ -1505,6 +1605,11 @@ emit_sunk(
 
 	line = g_strdup_printf("The %s goes down!", ship->name);
 	say(self, line);
+	/* M15 (U15.4): Captain's Sea counts the naval ships sunk */
+	if (!owned)
+		lf_sea_objective_source_emit_ship_sunk(LF_SEA_OBJECTIVE_SOURCE(self), vessel_of(faction),
+		                                       flag_region(self, faction, ship), ship->world_x,
+		                                       ship->world_z, by_player);
 	if (self->hooks == NULL)
 		return;
 	event = lf_hook_event_new(LF_HOOK_SHIP_SUNK);
@@ -1806,6 +1911,9 @@ strike(
 		    !point_in_ship(table, ns->ship, p->x, p->z, p->height, p->shot))
 			continue;
 		crew = ns->ship->crew;
+		/* M15 (U15.4): the player's first hit on her is an attack */
+		if (p->from == 0)
+			objective_attacked(self, ns);
 		if (lf_naval_apply_hit(table, ns->ship, p->shot, next_unit(self), &ns->rigging, &crew)) {
 			ns->state = LF_NAVAL_STATE_SUNK;
 			ns->tack_time = 0.0;
@@ -2565,6 +2673,8 @@ lf_naval_grapple(
 	}
 	if (ns->faction == LF_NAVAL_FACTION_MERCHANT || ns->faction == LF_NAVAL_FACTION_NAVY)
 		self->infamous = TRUE;
+	/* M15 (U15.4): grappling her is an attack */
+	objective_attacked(self, ns);
 
 	/* --- the crews fight; the player crosses to her deck --- */
 	left = lf_naval_resolve_melee(helm->crew, lf_naval_get_morale(self, helm->id), ns->ship->crew, ns->morale,
