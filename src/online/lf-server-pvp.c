@@ -1076,9 +1076,9 @@ build_ratings(
 		nick = lf_enum_to_nick(LF_TYPE_PVP_MODE, (gint)mode);
 		if (bracket != NULL && bracket[0] != '\0' && g_strcmp0(bracket, nick) != 0)
 			continue;
-		g_variant_builder_add(&mine, "(suu)", nick,
-		                      (guint32)lf_server_pvp_get_rating(self, account, mode, &games, &error),
-		                      (guint32)games);
+		/* read first: the games are written by the call */
+		rating = (guint32)lf_server_pvp_get_rating(self, account, mode, &games, &error);
+		g_variant_builder_add(&mine, "(suu)", nick, rating, (guint32)games);
 		g_clear_error(&error);
 		id = season_id(self->season, mode);
 		ratings = lrg_mmo_season_ratings(self->seasons, id, NULL);
