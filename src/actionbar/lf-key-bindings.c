@@ -138,6 +138,10 @@ static const struct {
 	{ "ship-cabin", "Go below to the cabin", "interaction" },
 	/* M16 (U16.1): unbound by default (features: online) */
 	{ "online", "Online window", "interface" },
+	/* M16 (U16.2): unbound by default (features: online) */
+	{ "chat", "Type a chat line", "interface" },
+	{ "chat-window", "Chat window", "interface" },
+	{ "roster", "Players online", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

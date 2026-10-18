@@ -60,7 +60,7 @@ Room objects (=lf_server_room_publish()= / =lf_server_room_remove()=) are foes, 
 
 * What M16's other units and M17 add
 
-- U16.2 presence: the peers' bodies and name plates drawn from the replicated players, the roster, chat channels, emotes, dice, friends, moderation (on =LrgMmoSocial= and =lf_server_kick()= / =lf_server_accounts_set_banned()=).
+- U16.2 presence (landed): the peers' bodies and name plates drawn from the replicated players, the roster, chat channels, emotes, dice, friends and ignores, moderation and reports: =LfServerSocial= on the server (owned by =LfServer=, fed the presence opcodes, run every pass), =LfOnlinePresence= on the client, =LfOnlinePeers= in the feature ([[file:presence.org][presence.org]], [[file:moderation.org][moderation.org]]).  libregnum's =LrgMmoSocial= is not used: it has no way to list a player's friends or blocks and keeps them outside the versioned server state, so friends, ignores, channels, mutes and reports are sections and records of =LfServerStore= on =LrgSaveMigrator= instead.
 - U16.3 parties and raid groups on =LrgMmoGroup=; U16.4 multiboxing through M8 profiles (the hello already carries the profile name); U16.5 server-side mods (the mod host on the server).
 - Fast state over datagrams is not used yet: everything travels over the TLS stream, which is enough for the 20 Hz state of M16's rooms.  libregnum's =LrgMmoDatagram= (mutual DTLS) needs per-player client certificates; when room traffic needs it, the server will issue short-lived ones after the TLS log-in (see the contract).
 - M17: a server-side =LfSession= per busy room (foes, doors, loot, dungeon memory and respawn), shared clocks, realm characters on =LrgMmoStore=.

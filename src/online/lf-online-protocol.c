@@ -28,7 +28,20 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_REFUSE, "refuse"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_STATE, "state"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PONG, "pong"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_NOTICE, "notice"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_NOTICE, "notice"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_APPEARANCE, "appearance"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT, "chat"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_EMOTE, "emote"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ROLL, "roll"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_SOCIAL, "social"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MODERATE, "moderate"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT_LINE, "chat-line"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_EMOTE_SHOWN, "emote-shown"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ROLL_RESULT, "roll-result"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ROSTER, "roster"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PRESENCE, "presence"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FRIENDS, "friends"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_SOCIAL_EVENT, "social-event"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -111,7 +124,22 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_REFUSE,  "(ussu)",      4096, FALSE },
 	{ LF_ONLINE_OPCODE_STATE,   "(tdddsm" STATE_PAGE_TYPE ")", 1000 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_PONG,    "(xx)",        32, FALSE },
-	{ LF_ONLINE_OPCODE_NOTICE,  "(us)",        4096, FALSE }
+	{ LF_ONLINE_OPCODE_NOTICE,  "(us)",        4096, FALSE },
+	/* U16.2: presence.  A roster names at most max-players entries of
+	 * about 140 bytes; 256 KiB is several thousand players */
+	{ LF_ONLINE_OPCODE_APPEARANCE,   "(yyy)",      16, TRUE },
+	{ LF_ONLINE_OPCODE_CHAT,         "(yss)",      1024, TRUE },
+	{ LF_ONLINE_OPCODE_EMOTE,        "(ys)",       128, TRUE },
+	{ LF_ONLINE_OPCODE_ROLL,         "(uu)",       16, TRUE },
+	{ LF_ONLINE_OPCODE_SOCIAL,       "(yss)",      1024, TRUE },
+	{ LF_ONLINE_OPCODE_MODERATE,     "(ysus)",     1024, TRUE },
+	{ LF_ONLINE_OPCODE_CHAT_LINE,    "(ysssxt)",   2048, FALSE },
+	{ LF_ONLINE_OPCODE_EMOTE_SHOWN,  "(tsys)",     256, FALSE },
+	{ LF_ONLINE_OPCODE_ROLL_RESULT,  "(tsuuu)",    128, FALSE },
+	{ LF_ONLINE_OPCODE_ROSTER,       "(a(ssstyy))", 256 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_PRESENCE,     "(y(ssstyy))", 1024, FALSE },
+	{ LF_ONLINE_OPCODE_FRIENDS,      "(a(sysb))",  64 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_SOCIAL_EVENT, "(yss)",      2048, FALSE }
 };
 
 static const OpcodeInfo *
@@ -550,6 +578,226 @@ validate_page(
 	return TRUE;
 }
 
+/* a display name field: "" or a valid display name */
+static gboolean
+display_field_ok(const gchar *name)
+{
+	return name[0] == '\0' || lf_online_display_name_is_valid(name);
+}
+
+/* a target: "", a display name, a channel name, an account id or a
+ * report number; the server resolves it, here only its shape counts */
+static gboolean
+target_ok(const gchar *target)
+{
+	return lf_online_text_is_clean(target, LF_ONLINE_MAX_ACCOUNT);
+}
+
+/* one roster entry "(ssstyy)" */
+static gboolean
+roster_entry_ok(GVariant *entry)
+{
+	const gchar *display;
+	const gchar *room;
+	const gchar *tag;
+	guint64 entity;
+	guint8 role;
+	guint8 flags;
+
+	g_variant_get(entry, "(&s&s&styy)", &display, &room, &tag, &entity, &role, &flags);
+	(void)entity;
+	return lf_online_display_name_is_valid(display) &&
+	       (room[0] == '\0' || lf_online_room_key_parse(room, NULL, NULL, NULL)) &&
+	       lf_online_text_is_clean(tag, LF_ONLINE_MAX_GUILD_TAG) &&
+	       role <= LF_ONLINE_ROLE_ADMIN && (flags & ~0x07u) == 0;
+}
+
+/* the presence messages of U16.2 (opcodes 7 .. 12 and 69 .. 75) */
+static gboolean
+validate_presence(
+	guint      opcode,
+	GVariant  *payload,
+	GError   **error
+){
+	switch ((LfOnlineOpcode)opcode) {
+	case LF_ONLINE_OPCODE_APPEARANCE: {
+		guint8 race;
+		guint8 gender;
+		guint8 variant;
+
+		g_variant_get(payload, "(yyy)", &race, &gender, &variant);
+		if (race > LF_RACE_ARGONIAN || gender > LF_MOBILE_GENDER_MALE || variant > 3)
+			return invalid(error, "bad appearance", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_CHAT: {
+		guint8 channel;
+		const gchar *target;
+		const gchar *text;
+
+		g_variant_get(payload, "(y&s&s)", &channel, &target, &text);
+		/* the client never speaks for the system */
+		if (channel >= LF_ONLINE_CHAT_SYSTEM || !target_ok(target) || text[0] == '\0' ||
+		    !lf_online_text_is_clean(text, LF_ONLINE_MAX_CHAT))
+			return invalid(error, "bad chat line", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_EMOTE: {
+		guint8 emote;
+		const gchar *target;
+
+		g_variant_get(payload, "(y&s)", &emote, &target);
+		if (emote == LF_ONLINE_EMOTE_NONE || emote > LF_ONLINE_EMOTE_LAST ||
+		    !display_field_ok(target))
+			return invalid(error, "bad emote", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_ROLL: {
+		guint32 low;
+		guint32 high;
+
+		g_variant_get(payload, "(uu)", &low, &high);
+		if (low > high || high > 1000000)
+			return invalid(error, "bad roll", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_SOCIAL: {
+		guint8 action;
+		const gchar *target;
+		const gchar *text;
+
+		g_variant_get(payload, "(y&s&s)", &action, &target, &text);
+		if (action > LF_ONLINE_SOCIAL_ROSTER || !target_ok(target) ||
+		    !lf_online_text_is_clean(text, LF_ONLINE_MAX_REASON))
+			return invalid(error, "bad social request", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_MODERATE: {
+		guint8 action;
+		const gchar *target;
+		guint32 minutes;
+		const gchar *text;
+
+		g_variant_get(payload, "(y&su&s)", &action, &target, &minutes, &text);
+		/* a mute of ten years at most */
+		if (action > LF_ONLINE_MOD_CLOSE_REPORT || !target_ok(target) || minutes > 5256000 ||
+		    !lf_online_text_is_clean(text, LF_ONLINE_MAX_REASON))
+			return invalid(error, "bad staff command", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_CHAT_LINE: {
+		guint8 channel;
+		const gchar *sender;
+		const gchar *target;
+		const gchar *text;
+		gint64 time;
+		guint64 entity;
+
+		g_variant_get(payload, "(y&s&s&sxt)", &channel, &sender, &target, &text, &time, &entity);
+		(void)time;
+		(void)entity;
+		if (channel > LF_ONLINE_CHAT_SYSTEM || !display_field_ok(sender) || !target_ok(target) ||
+		    text[0] == '\0' || !lf_online_text_is_clean(text, LF_ONLINE_MAX_TEXT))
+			return invalid(error, "bad chat line", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_EMOTE_SHOWN: {
+		guint64 entity;
+		const gchar *actor;
+		guint8 emote;
+		const gchar *target;
+
+		g_variant_get(payload, "(t&sy&s)", &entity, &actor, &emote, &target);
+		(void)entity;
+		if (!lf_online_display_name_is_valid(actor) || emote == LF_ONLINE_EMOTE_NONE ||
+		    emote > LF_ONLINE_EMOTE_LAST || !display_field_ok(target))
+			return invalid(error, "bad emote", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_ROLL_RESULT: {
+		guint64 entity;
+		const gchar *actor;
+		guint32 low;
+		guint32 high;
+		guint32 result;
+
+		g_variant_get(payload, "(t&suuu)", &entity, &actor, &low, &high, &result);
+		(void)entity;
+		if (!lf_online_display_name_is_valid(actor) || low > high || result < low ||
+		    result > high)
+			return invalid(error, "bad roll", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_ROSTER: {
+		g_autoptr(GVariant) entries = NULL;
+		gsize i;
+		gsize n;
+
+		entries = g_variant_get_child_value(payload, 0);
+		n = g_variant_n_children(entries);
+		for (i = 0; i < n; i++) {
+			g_autoptr(GVariant) entry = g_variant_get_child_value(entries, i);
+
+			if (!roster_entry_ok(entry))
+				return invalid(error, "bad roster entry", opcode);
+		}
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_PRESENCE: {
+		g_autoptr(GVariant) entry = NULL;
+		guint8 kind;
+
+		g_variant_get_child(payload, 0, "y", &kind);
+		entry = g_variant_get_child_value(payload, 1);
+		if (kind > LF_ONLINE_PRESENCE_CHANGED || !roster_entry_ok(entry))
+			return invalid(error, "bad presence", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_FRIENDS: {
+		GVariantIter iter;
+		g_autoptr(GVariant) entries = NULL;
+		const gchar *display;
+		guint8 state;
+		const gchar *room;
+		gboolean online;
+
+		entries = g_variant_get_child_value(payload, 0);
+		g_variant_iter_init(&iter, entries);
+		while (g_variant_iter_next(&iter, "(&sy&sb)", &display, &state, &room, &online)) {
+			(void)online;
+			if (!lf_online_display_name_is_valid(display) || state > LF_ONLINE_FRIEND_IGNORED ||
+			    (room[0] != '\0' && !lf_online_room_key_parse(room, NULL, NULL, NULL)))
+				return invalid(error, "bad friend", opcode);
+		}
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_SOCIAL_EVENT: {
+		guint8 kind;
+		const gchar *display;
+		const gchar *text;
+
+		g_variant_get(payload, "(y&s&s)", &kind, &display, &text);
+		if (kind > LF_ONLINE_SOCIAL_EVENT_REFUSED || !display_field_ok(display) ||
+		    !lf_online_text_is_clean(text, LF_ONLINE_MAX_TEXT))
+			return invalid(error, "bad social event", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_HELLO:
+	case LF_ONLINE_OPCODE_INPUT:
+	case LF_ONLINE_OPCODE_ENTER:
+	case LF_ONLINE_OPCODE_ACK:
+	case LF_ONLINE_OPCODE_PING:
+	case LF_ONLINE_OPCODE_BYE:
+	case LF_ONLINE_OPCODE_WELCOME:
+	case LF_ONLINE_OPCODE_REFUSE:
+	case LF_ONLINE_OPCODE_STATE:
+	case LF_ONLINE_OPCODE_PONG:
+	case LF_ONLINE_OPCODE_NOTICE:
+	default:
+		return invalid(error, "unknown opcode", opcode);
+	}
+}
+
 gboolean
 lf_online_validate(
 	guint      opcode,
@@ -696,6 +944,20 @@ lf_online_validate(
 			return invalid(error, "bad notice", opcode);
 		return TRUE;
 	}
+	case LF_ONLINE_OPCODE_APPEARANCE:
+	case LF_ONLINE_OPCODE_CHAT:
+	case LF_ONLINE_OPCODE_EMOTE:
+	case LF_ONLINE_OPCODE_ROLL:
+	case LF_ONLINE_OPCODE_SOCIAL:
+	case LF_ONLINE_OPCODE_MODERATE:
+	case LF_ONLINE_OPCODE_CHAT_LINE:
+	case LF_ONLINE_OPCODE_EMOTE_SHOWN:
+	case LF_ONLINE_OPCODE_ROLL_RESULT:
+	case LF_ONLINE_OPCODE_ROSTER:
+	case LF_ONLINE_OPCODE_PRESENCE:
+	case LF_ONLINE_OPCODE_FRIENDS:
+	case LF_ONLINE_OPCODE_SOCIAL_EVENT:
+		return validate_presence(opcode, payload, error);
 	default:
 		return invalid(error, "unknown opcode", opcode);
 	}

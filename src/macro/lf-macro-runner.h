@@ -362,6 +362,36 @@ lf_macro_runner_register_command(
 );
 
 /**
+ * lf_macro_runner_override_command:
+ * @self: an #LfMacroRunner
+ * @name: a built-in command (e.g. "say")
+ * @help: (nullable): one line for `/help`
+ * @owner: (nullable): who overrides it (a feature or mod id)
+ * @func: (scope notified) (closure user_data) (destroy destroy): the command
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ * @error: return location for a #GError
+ *
+ * Takes a built-in command's place until unregistered (by name or
+ * owner), when the built-in comes back: the online feature sends /say
+ * and /s to the room's chat while it is active (M16 U16.2).
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_ALLOWED for a name that is
+ *   not a built-in or is overridden already
+ */
+gboolean
+lf_macro_runner_override_command(
+	LfMacroRunner       *self,
+	const gchar         *name,
+	const gchar         *help,
+	const gchar         *owner,
+	LfSlashCommandFunc   func,
+	gpointer             user_data,
+	GDestroyNotify       destroy,
+	GError             **error
+);
+
+/**
  * lf_macro_runner_unregister_command:
  * @self: an #LfMacroRunner
  * @name: a registered command

@@ -24,6 +24,8 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 - [[file:hud-pieces.org][hud-pieces.org]]: the modern HUD pieces (M8): world tooltips, the quick-loot plaque, the foe target frame, the pickup feed, hit numbers, the damage flash, the interaction mode wheel, the HUD text size, the modern HUD preset
 - [[file:hud-layout.org][hud-layout.org]]: the HUD layout (M8): moving, locking, hiding and resetting every HUD piece, the layout editor, the account's =hud-layout.yaml=
 - [[file:character-windows.org][character-windows.org]]: the character windows (M8): the skills tracker, the reputation window, the achievements window, the achievement toast
+- [[file:chat-window.org][chat-window.org]]: the chat window and the chat HUD (M16): the log by channel tabs, typing a line or a command
+- [[file:roster-window.org][roster-window.org]]: the roster window (M16): who is online, friends, requests and ignores, the name filter, acting on a player
 
 * Files
 

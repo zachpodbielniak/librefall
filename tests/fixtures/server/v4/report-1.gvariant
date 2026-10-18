@@ -1,0 +1,1 @@
+(uint32 4, {'report': <{'reporter': <'wren'>, 'reporter-display': <'Wren'>, 'target': <'pest'>, 'target-display': <'Pest'>, 'reason': <'spamming the trade channel'>, 'room': <'exterior:101,200'>, 'context': <['trade: buy my stuff', 'trade: buy my stuff']>, 'created': <int64 1760000000>, 'status': <'open'>, 'closed-by': <''>}>}, {'report': uint32 1})

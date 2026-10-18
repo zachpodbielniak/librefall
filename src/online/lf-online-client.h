@@ -27,6 +27,7 @@
 
 #include "lf-types.h"
 #include "online/lf-online-protocol.h"
+#include "online/lf-online-presence.h"
 
 G_BEGIN_DECLS
 
@@ -459,6 +460,19 @@ lf_online_client_send(
  *
  * Emitted for every notice of the server (the message of the day too).
  */
+
+/**
+ * lf_online_client_get_presence:
+ * @self: an #LfOnlineClient
+ *
+ * The chat log, the roster, friends and the chat commands of this
+ * connection (U16.2).  It lives as long as the client and is emptied
+ * when a new connection starts.
+ *
+ * Returns: (transfer none): the presence
+ */
+LfOnlinePresence *
+lf_online_client_get_presence(LfOnlineClient *self);
 
 G_END_DECLS
 

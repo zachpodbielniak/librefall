@@ -13,7 +13,8 @@
  * What is checked:
  *   - account and realm records of formats 1 and 2 convert to format 3
  *     field by field, the v1 -> v3 jump in one conversion through both
- *     document steps and both section steps;
+ *     document steps and both section steps; format 4 (U16.2) adds the
+ *     social, moderation and reports sections and report records;
  *   - a current record converts with no step;
  *   - a newer format is refused (incompatible), a damaged section fails
  *     its step (invalid data) and nothing is returned;
@@ -103,7 +104,33 @@ assert_profile_v3(
 	g_assert_null(g_variant_lookup_value(profile, "x", NULL));
 }
 
-/* v1 -> v3 in one conversion: two document steps, two section steps */
+/* the social and moderation sections a format 3 record gains (U16.2) */
+static void
+assert_social_defaults(GVariant *record)
+{
+	g_autoptr(GVariant) social = NULL;
+	g_autoptr(GVariant) moderation = NULL;
+	g_autoptr(GVariant) friends = NULL;
+	g_autofree const gchar **channels = NULL;
+	gint64 until;
+	guint version;
+
+	social = section(record, "social", &version);
+	g_assert_cmpuint(version, ==, 1);
+	friends = g_variant_lookup_value(social, "friends", G_VARIANT_TYPE("a{s(us)}"));
+	g_assert_nonnull(friends);
+	g_assert_cmpuint(g_variant_n_children(friends), ==, 0);
+	g_assert_true(g_variant_lookup(social, "channels", "^a&s", &channels));
+	g_assert_cmpuint(g_strv_length((gchar **)channels), ==, 2);
+	g_assert_cmpstr(channels[0], ==, "realm");
+	g_assert_cmpstr(channels[1], ==, "trade");
+	moderation = section(record, "moderation", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(moderation, "muted-until", "x", &until));
+	g_assert_cmpint(until, ==, 0);
+}
+
+/* v1 -> v4 in one conversion: three document steps, two section steps */
 static void
 test_account_v1(void)
 {
@@ -118,13 +145,14 @@ test_account_v1(void)
 	stored = load_fixture("v1/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	profile = section(converted, "profile", &version);
 	g_assert_cmpuint(version, ==, 3);
 	assert_profile_v3(profile, "Wren", "exterior:100,200", 1.5, 2.0, -3.25);
 	settings = section(converted, "settings", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_cmpuint(g_variant_n_children(settings), ==, 0);
+	assert_social_defaults(converted);
 	{
 		g_autoptr(LrgSaveDocument) document = lrg_save_document_new_from_variant(converted, NULL);
 
@@ -154,8 +182,8 @@ test_account_v2(void)
 	stored = load_fixture("v2/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	/* the document step 2 -> 3 and the profile step 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 2);
+	/* the document steps 2 -> 3 -> 4 and the profile step 2 -> 3 */
+	g_assert_cmpuint(steps, ==, 3);
 	profile = section(converted, "profile", NULL);
 	assert_profile_v3(profile, "Wren", "dungeon:101,200", 1.0, 2.0, 3.0);
 }
@@ -173,10 +201,84 @@ test_account_v3(void)
 	stored = load_fixture("v3/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	/* format 3 -> 4 (U16.2): the social and moderation sections */
+	g_assert_cmpuint(steps, ==, 1);
 	profile = section(converted, "profile", NULL);
 	g_assert_true(g_variant_lookup(profile, "role", "&s", &role));
 	g_assert_cmpstr(role, ==, "moderator");
+	assert_social_defaults(converted);
+}
+
+/* format 4 is current: friends, ignores, channels and the mute stay */
+static void
+test_account_v4(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) social = NULL;
+	g_autoptr(GVariant) moderation = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree const gchar **channels = NULL;
+	const gchar *text;
+	guint32 state;
+	gint64 until;
+	guint steps;
+
+	stored = load_fixture("v4/account-dorn.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	social = section(converted, "social", NULL);
+	{
+		g_autoptr(GVariant) friends = g_variant_lookup_value(social, "friends",
+		                                                     G_VARIANT_TYPE("a{s(us)}"));
+
+		g_assert_true(g_variant_lookup(friends, "wren", "(u&s)", &state, &text));
+		g_assert_cmpuint(state, ==, 2);
+		g_assert_cmpstr(text, ==, "Wren");
+		g_assert_true(g_variant_lookup(friends, "ash", "(u&s)", &state, &text));
+		g_assert_cmpuint(state, ==, 1);
+	}
+	g_assert_true(g_variant_lookup(social, "channels", "^a&s", &channels));
+	g_assert_cmpstr(channels[1], ==, "lfg");
+	moderation = section(converted, "moderation", NULL);
+	g_assert_true(g_variant_lookup(moderation, "muted-until", "x", &until));
+	g_assert_cmpint(until, ==, 1900000000);
+	g_assert_true(g_variant_lookup(moderation, "mute-reason", "&s", &text));
+	g_assert_cmpstr(text, ==, "shouting");
+}
+
+/* report records begin at format 4 */
+static void
+test_report_record(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) report = NULL;
+	g_autoptr(GVariant) older = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree const gchar **context = NULL;
+	const gchar *text;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v4/report-1.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REPORT, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	report = section(converted, "report", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(report, "target", "&s", &text));
+	g_assert_cmpstr(text, ==, "pest");
+	g_assert_true(g_variant_lookup(report, "context", "^a&s", &context));
+	g_assert_cmpuint(g_strv_length((gchar **)context), ==, 2);
+
+	/* no earlier format of a report exists: refused, never guessed */
+	older = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'report': <@a{sv} {}>}, {'report': uint32 1})", NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_REPORT, older, &steps, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 }
 
 static void
@@ -199,7 +301,7 @@ test_realm(void)
 	stored = load_fixture("v1/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "name", "&s", &text));
@@ -224,10 +326,179 @@ test_realm(void)
 	stored = load_fixture("v2/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
 	g_assert_cmpstr(text, ==, "Mind the rats");
+
+	/* format 3 -> 4 (U16.2): the reports section; the rest kept */
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&realm, g_variant_unref);
+	g_clear_pointer(&stats, g_variant_unref);
+	stored = load_fixture("v3/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	realm = section(converted, "realm", NULL);
+	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
+	g_assert_cmpuint(next, ==, 42);
+	stats = section(converted, "stats", NULL);
+	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
+	g_assert_cmpuint(logins, ==, 7);
+	{
+		g_autoptr(GVariant) reports = section(converted, "reports", &version);
+		g_autoptr(GVariant) open = NULL;
+
+		g_assert_cmpuint(version, ==, 1);
+		g_assert_true(g_variant_lookup(reports, "next", "t", &next));
+		g_assert_cmpuint(next, ==, 1);
+		open = g_variant_lookup_value(reports, "open", G_VARIANT_TYPE("at"));
+		g_assert_cmpuint(g_variant_n_children(open), ==, 0);
+	}
+}
+
+/* the account sections and the reports through a real store (U16.2) */
+static void
+test_store_sections(void)
+{
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) social = NULL;
+	g_autoptr(GVariant) report = NULL;
+	g_autoptr(GArray) open = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+	GVariantBuilder friends;
+	const gchar *text;
+	guint64 number;
+
+	dir = g_dir_make_tmp("lf-store-XXXXXX", &error);
+	g_assert_no_error(error);
+	path = g_build_filename(dir, "realm.db", NULL);
+	store = lf_server_store_new(path, &error);
+	g_assert_no_error(error);
+	realm = lf_server_store_load_realm(store, "Realm", &error);
+	g_assert_no_error(error);
+
+	/* no record yet: not found; a profile makes one with the defaults */
+	g_assert_false(lf_server_store_has_account(store, "dorn"));
+	g_assert_null(lf_server_store_load_account_section(store, "dorn", "social", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "display-name", "s", "Dorn");
+	g_assert_true(lf_server_store_save_account(store, "dorn", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_server_store_has_account(store, "dorn"));
+	social = lf_server_store_load_account_section(store, "dorn", "social", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(social);
+
+	/* a friend kept, then a profile save keeps it too */
+	g_variant_builder_init(&friends, G_VARIANT_TYPE("a{s(us)}"));
+	g_variant_builder_add(&friends, "{s(us)}", "wren", (guint32)2, "Wren");
+	g_variant_dict_init(&dict, social);
+	g_variant_dict_insert_value(&dict, "friends", g_variant_builder_end(&friends));
+	g_assert_true(lf_server_store_save_account_section(store, "dorn", "social",
+	                                                   g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "display-name", "s", "Dorn the Bold");
+	g_assert_true(lf_server_store_save_account(store, "dorn", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+
+	/* bad sections and accounts */
+	g_assert_null(lf_server_store_load_account_section(store, "dorn", "nope", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_server_store_save_account_section(store, "dorn", "profile",
+	                                                    g_variant_new_array(G_VARIANT_TYPE("{sv}"),
+	                                                                        NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_server_store_save_account_section(store, "ghost", "social",
+	                                                    g_variant_new_array(G_VARIANT_TYPE("{sv}"),
+	                                                                        NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* reports: numbered, listed open, closed */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "reporter", "s", "wren");
+	g_variant_dict_insert(&dict, "target", "s", "dorn");
+	g_variant_dict_insert(&dict, "reason", "s", "rude");
+	number = lf_server_store_add_report(store, g_variant_dict_end(&dict), &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(number, ==, 1);
+	open = lf_server_store_list_open_reports(store);
+	g_assert_cmpuint(open->len, ==, 1);
+	g_assert_cmpuint(g_array_index(open, guint64, 0), ==, 1);
+	g_clear_object(&store);
+	g_clear_pointer(&open, g_array_unref);
+	g_clear_pointer(&realm, g_variant_unref);
+	g_clear_pointer(&social, g_variant_unref);
+
+	/* a new store object: everything was written */
+	store = lf_server_store_new(path, &error);
+	g_assert_no_error(error);
+	realm = lf_server_store_load_realm(store, "Realm", &error);
+	g_assert_no_error(error);
+	social = lf_server_store_load_account_section(store, "dorn", "social", &error);
+	g_assert_no_error(error);
+	{
+		g_autoptr(GVariant) list = g_variant_lookup_value(social, "friends",
+		                                                  G_VARIANT_TYPE("a{s(us)}"));
+		guint32 state;
+
+		g_assert_true(g_variant_lookup(list, "wren", "(u&s)", &state, &text));
+		g_assert_cmpuint(state, ==, 2);
+	}
+	{
+		g_autoptr(GVariant) profile = lf_server_store_load_account(store, "dorn", &error);
+
+		g_assert_true(g_variant_lookup(profile, "display-name", "&s", &text));
+		g_assert_cmpstr(text, ==, "Dorn the Bold");
+	}
+	report = lf_server_store_load_report(store, 1, &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(report, "status", "&s", &text));
+	g_assert_cmpstr(text, ==, "open");
+	g_assert_true(lf_server_store_close_report(store, 1, "console", &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_server_store_close_report(store, 1, "console", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	open = lf_server_store_list_open_reports(store);
+	g_assert_cmpuint(open->len, ==, 0);
+	g_clear_pointer(&report, g_variant_unref);
+	report = lf_server_store_load_report(store, 1, &error);
+	g_assert_true(g_variant_lookup(report, "closed-by", "&s", &text));
+	g_assert_cmpstr(text, ==, "console");
+	g_assert_null(lf_server_store_load_report(store, 99, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	/* the numbering goes on after a restart */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "reporter", "s", "dorn");
+	number = lf_server_store_add_report(store, g_variant_dict_end(&dict), &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(number, ==, 2);
+	g_clear_object(&store);
+
+	{
+		g_autoptr(GDir) d = g_dir_open(dir, 0, NULL);
+		const gchar *name;
+
+		while (d != NULL && (name = g_dir_read_name(d)) != NULL) {
+			g_autofree gchar *file = g_build_filename(dir, name, NULL);
+
+			g_unlink(file);
+		}
+		g_rmdir(dir);
+	}
 }
 
 static void
@@ -337,7 +608,7 @@ test_store_converts(void)
 	g_assert_true(g_variant_equal(again, profile));
 	g_assert_cmpuint(lf_server_store_get_conversions(store), ==, 2);
 
-	/* the old bytes are kept, the record itself is format 3 */
+	/* the old bytes are kept, the record itself is the current format */
 	g_clear_object(&store);
 	raw = lrg_mmo_store_new(path, &error);
 	g_assert_no_error(error);
@@ -523,6 +794,9 @@ main(
 	g_test_add_func("/online/store/account-v1", test_account_v1);
 	g_test_add_func("/online/store/account-v2", test_account_v2);
 	g_test_add_func("/online/store/account-v3", test_account_v3);
+	g_test_add_func("/online/store/account-v4", test_account_v4);
+	g_test_add_func("/online/store/report-record", test_report_record);
+	g_test_add_func("/online/store/sections", test_store_sections);
 	g_test_add_func("/online/store/realm", test_realm);
 	g_test_add_func("/online/store/refused", test_refused);
 	g_test_add_func("/online/store/converts-on-read", test_store_converts);

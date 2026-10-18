@@ -1,0 +1,57 @@
+#+title: Chat and other players
+#+description: Talking and playing with others on a realm (M16): the other players and their names, chat channels and slash commands, emotes, dice, friends and ignores, reporting, and the staff's commands
+#+authors: Zach Podbielniak
+#+categories: librefall manual online chat m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+Everything here needs online play ([[file:online.org][online.org]]): =features: online: true= and a realm.
+
+* Other players
+
+The players in your space are drawn as townsfolk of their character's race and gender (from your own Daggerfall data), walking where they walk.  Their names float over their heads (=online.name-plates=, =online.name-plate-distance=): the staff are marked "[Mod]" or "[Admin]", a party's members get their party's colour.  Other players see your character the same way.
+
+* Talking
+
+Bind the =chat= action (type one line) and the =chat-window= action (the chat window) under =input:= or in the key binding window ([[file:controls.org][controls.org]]); the online window's *Chat* button opens the window too.  A line without a command goes to the current channel (say at first); a command alone switches it (=/y= then lines yell).
+
+| Command | Where it goes |
+|---------+---------------|
+| =/s TEXT=, =/say TEXT= | the players near you (about 40 units) |
+| =/y TEXT=, =/yell TEXT= | everyone in your space |
+| =/w NAME TEXT=, =/whisper=, =/tell= | one player anywhere on the realm |
+| =/r TEXT=, =/reply TEXT= | whoever whispered to you last |
+| =/p TEXT=, =/party TEXT= | your party (with groups, M16's next unit) |
+| =/g TEXT=, =/realm TEXT= | the realm channel |
+| =/trade TEXT= | the trade channel |
+| =/c CHANNEL TEXT= | a channel you joined |
+| =/join CHANNEL=, =/leave CHANNEL= | join or leave a channel (=realm=, =trade= or your own name; up to 10) |
+| =/who [PART]= | who is online (names containing PART) |
+
+Names with spaces work as typed (=/w old dorn hello=) when the player is online or on your friend list, or in quotes.  Lines are one line of at most 255 characters; sending many quickly is slowed down, and flooding mutes you for a few minutes.  The newest lines show at the bottom left of the screen (=online.chat-lines=, =online.chat-fade=); the chat window keeps the last 200 by tab ([[file:../ui/chat-window.org][ui/chat-window.org]]).
+
+The chat commands are slash commands of macros too ([[file:../ui/macros.org][ui/macros.org]]): =/y [combat] Help!= works in a macro, and =/say= posts to the message line as before when you are offline.
+
+* Emotes and dice
+
+=/wave=, =/bow=, =/dance=, =/cheer=, =/laugh=, =/point=, =/salute=, =/kneel=, =/sit=, =/cry=, =/shrug=, =/clap=, =/thank=, =/flex=, each optionally at a player in your space (=/wave Dorn=): the players near you read "Wren waves at Dorn.".  =/roll= rolls 1-100, =/roll 20= 1-20, =/roll 3-18= 3-18; the realm rolls, so everyone near reads the same result.
+
+* Friends and ignoring
+
+| Command | |
+|---------+-|
+| =/friend NAME= | ask a player online to be friends |
+| =/accept NAME= | accept a request |
+| =/unfriend NAME= | decline, withdraw, or end a friendship |
+| =/ignore NAME=, =/unignore NAME= | stop or start seeing a player's chat, emotes, rolls and requests |
+
+You are told when a friend comes online or leaves.  The roster window (the =roster= action, or the online window's *Players* button) lists who is online and where, and your friends, requests and ignored players, with buttons to whisper, befriend, ignore or report ([[file:../ui/roster-window.org][ui/roster-window.org]]).  Guests keep no friend list; their ignores last until they leave.
+
+* Reporting a player
+
+=/report NAME REASON= (or the roster window's *Report*) sends the staff your reason and what that player said last.  You are told the report's number.
+
+* The staff
+
+A realm's moderators and administrators use =/kick=, =/mute=, =/unmute=, =/announce=, =/reports=, =/closereport= and, administrators only, =/ban=, =/unban= and =/role=; the realm's console has the same commands.  A muted player can still whisper to the staff.  See [[file:../online/moderation.org][online/moderation.org]].

@@ -71,6 +71,7 @@ typedef struct {
 	LfSlashCommandFunc  func;
 	gpointer            user_data;
 	GDestroyNotify      destroy;
+	gboolean            overrides;  /* takes a built-in's place (M16 U16.2) */
 } Command;
 
 struct _LfMacroRunner {
@@ -928,10 +929,14 @@ run_line(
 	if (argument == NULL)
 		return LINE_NEXT;
 
+	/* an override (lf_macro_runner_override_command()) comes first */
+	registered = (Command *)g_hash_table_lookup(self->commands, command);
+	if (registered != NULL && registered->overrides)
+		return registered->func(self, command, argument, registered->user_data, error) ? LINE_NEXT
+		                                                                              : LINE_FAIL;
 	builtin = builtin_index(command);
 	if (builtin >= 0)
 		return builtins[builtin].func(self, run, task, argument, error);
-	registered = (Command *)g_hash_table_lookup(self->commands, command);
 	if (registered != NULL)
 		return registered->func(self, command, argument, registered->user_data, error) ? LINE_NEXT
 		                                                                              : LINE_FAIL;
@@ -1291,6 +1296,46 @@ lf_macro_runner_register_command(
 }
 
 gboolean
+lf_macro_runner_override_command(
+	LfMacroRunner       *self,
+	const gchar         *name,
+	const gchar         *help,
+	const gchar         *owner,
+	LfSlashCommandFunc   func,
+	gpointer             user_data,
+	GDestroyNotify       destroy,
+	GError             **error
+){
+	g_autofree gchar *lower = NULL;
+	Command *command;
+
+	g_return_val_if_fail(LF_IS_MACRO_RUNNER(self), FALSE);
+	g_return_val_if_fail(func != NULL, FALSE);
+
+	if (name != NULL && name[0] == '/')
+		name++;
+	lower = name != NULL ? g_ascii_strdown(name, -1) : NULL;
+	/* only a built-in may be overridden, and only once at a time */
+	if (lower == NULL || builtin_index(lower) < 0 || g_hash_table_contains(self->commands, lower)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "/%s is not a built-in command free to override", lower != NULL ? lower : "");
+		if (destroy != NULL && user_data != NULL)
+			destroy(user_data);
+		return FALSE;
+	}
+	command = g_new0(Command, 1);
+	command->name = g_strdup(lower);
+	command->help = g_strdup(help);
+	command->owner = g_strdup(owner);
+	command->func = func;
+	command->user_data = user_data;
+	command->destroy = destroy;
+	command->overrides = TRUE;
+	g_hash_table_insert(self->commands, g_strdup(lower), command);
+	return TRUE;
+}
+
+gboolean
 lf_macro_runner_unregister_command(
 	LfMacroRunner *self,
 	const gchar   *name
@@ -1349,6 +1394,7 @@ lf_macro_runner_list_commands(LfMacroRunner *self)
 	GPtrArray *names;
 	GHashTableIter iter;
 	gpointer key;
+	gpointer value;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_MACRO_RUNNER(self), NULL);
@@ -1359,8 +1405,11 @@ lf_macro_runner_list_commands(LfMacroRunner *self)
 	g_ptr_array_add(names, g_strdup("run"));
 	g_ptr_array_add(names, g_strdup("script"));
 	g_hash_table_iter_init(&iter, self->commands);
-	while (g_hash_table_iter_next(&iter, &key, NULL))
-		g_ptr_array_add(names, g_strdup((const gchar *)key));
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		/* an override's name is a built-in's, listed above */
+		if (!((Command *)value)->overrides)
+			g_ptr_array_add(names, g_strdup((const gchar *)key));
+	}
 	g_ptr_array_sort_values(names, (GCompareFunc)g_strcmp0);
 	g_ptr_array_add(names, NULL);
 	return (gchar **)g_ptr_array_free(names, FALSE);

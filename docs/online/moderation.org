@@ -1,0 +1,49 @@
+#+title: Moderation
+#+description: The staff of a realm (M16, U16.2): roles, the staff commands in the game and on the server console, mutes, kicks, bans, reports, the rights of each role
+#+authors: Zach Podbielniak
+#+categories: librefall online moderation m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Roles
+
+An account's role is the =role= of its profile ([[file:state.org][state.org]]): =player= (everyone at first), =moderator= or =admin= (=LfOnlineRole=).  Guests are always players.  A role is given by an admin in the game (=/role NAME ROLE=), on the server console (=role NAME ROLE=), or with the server stopped by =librefall-server --set-role ACCOUNT=ROLE= (the way to make the first admin: an account that never played gets a record with its id as the name).  The role shows on the roster, on the name plate ("[Mod]", "[Admin]") and in the body's flags.  An unknown stored role reads as a player, never as staff.
+
+| Command | Role | What it does |
+|---------+------+--------------|
+| =/kick NAME [REASON]= | moderator | removes a player (refusal =kicked= with the reason); counted in its record's =moderation= |
+| =/mute NAME MINUTES [REASON]= | moderator | the player may not speak (chat, emotes, rolls) but whisper to the staff; kept in its record, so a new log-in does not lift it; works on accounts offline |
+| =/unmute NAME= | moderator | lifts a mute (a mute also ends on its own) |
+| =/announce TEXT= | moderator | a notice to every player ("Announcement: ...") |
+| =/reports= | moderator | the open reports, one notice each |
+| =/closereport N= | moderator | closes a report |
+| =/ban NAME [REASON]= | admin | bans the account (every token dies: =lf_server_accounts_set_banned()=) and removes it; a guest is only removed |
+| =/unban ACCOUNT= | admin | lifts a ban (by account id) |
+| =/role NAME ROLE= | admin | =player=, =moderator= or =admin=; online the profile is written at once |
+
+NAME is a display name of a player online, or an account id (online, or for mute, unmute, ban and role one with a record).  Nobody acts on themselves, and staff act only on players of a lower rank (a moderator cannot mute a moderator or an admin; the console can).  Every command is checked on the server (=lf_server_social_moderate()=); a refusal answers as a warning notice ("Only the staff may do that.", "Only an administrator may do that.", "You cannot do that to staff of your rank or higher.").  Kicks, mutes, bans, unbans and roles are logged with who did them.
+
+* Reports
+
+=/report NAME REASON= (or the roster window's Report button) stores a report: who reported whom (accounts and display names), the reason, the room, the time, and the reported player's last six lines as the server saw them (any channel, so a report cannot be faked and nothing private of the reporter goes in).  It becomes a report record =librefall/report/N= (format 4, section =report= v1) and is listed open in the realm's =reports= section.  The reporter is thanked ("Report #N about NAME filed."), every moderator and admin online gets a warning notice, and =LfServerSocial::report-filed= fires.  The staff read them with =/reports= (or the console's =reports= and =report N=, which shows the context) and close them with =/closereport N=; a closed report keeps who closed it.  Reports take a social token like every request.
+
+* The server console
+
+=librefall-server= reads staff commands from standard input while it runs (=--no-console= turns that off; at the end of input, e.g. =/dev/null= under a service manager, it stops reading and goes on serving).  The console acts as an admin and may act on anyone:
+
+| Line | What it does |
+|------+--------------|
+| =who= | every player online: account, display name, guest, role, room, muted |
+| =kick NAME [REASON]=, =mute NAME MINUTES [REASON]=, =unmute NAME= | as in the game |
+| =ban NAME [REASON]=, =unban ACCOUNT=, =role NAME ROLE= | as in the game |
+| =announce TEXT= | a notice to everyone |
+| =reports=, =report N=, =close N= | the open reports, one report with its context, close one |
+| =help= | the list |
+| =stop= (or =quit=) | stops the server as SIGINT does |
+
+Names with spaces are quoted: =kick "Old Dorn" spamming=.  =lf_server_social_console()= is the same parser for tests and embedders.
+
+* Mutes in detail
+
+A mute has an end (Unix time), a reason and who set it ("flood" for the automatic mute of [[file:presence.org][presence.org]], "Limits").  The muted player gets a =social-event= =muted= ("You are muted until 14:05 UTC: shouting") at once and at every log-in until it ends, and =unmuted= when it ends or is lifted.  While muted: chat, emotes and rolls are refused ("You are muted for N more minutes.") except whispers to a moderator or an admin, so a player can still ask the staff.

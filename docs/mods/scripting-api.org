@@ -1669,6 +1669,14 @@ The online feature's state and window.  The client belongs to the =online= featu
 | =near()= | how many replicated players and objects are near the player |
 | =open_window()= | whether the online window opened |
 | =click(part)= | whether a shown button of the window was clicked (="Guest"=, ="Login"=, ="Register"=, ="Disconnect"=, ="Close"=, ="ServerValue"=, ...) |
+| =chat(line)= | sends a typed line or chat command (="hello"=, ="/w Dorn hi"=, ="/wave"=; [[file:../manual/chat.org][manual/chat.org]]) and whether it was sent; a refusal goes to the chat log (U16.2) |
+| =chat_log([n])= | the last =n= (20, at most 200) shown chat lines, newest last, one per line, as the chat window writes them (U16.2) |
+| =roster()= | the display names online, one per line (U16.2) |
+| =friends()= | the friend and ignore list, ="NAME STATE online/offline"= per line (=outgoing=, =incoming=, =friend=, =ignored=; U16.2) |
+| =open_chat()=, =open_roster()= | whether the chat window or the roster window opened (U16.2) |
+| =chat_click(part)=, =roster_click(part)= | whether a shown button of that window was clicked (="Type"=, ="TabWhisper"=, ="Row0"=, ="Friend"=, ...; U16.2) |
+
+The chat commands themselves are slash commands of the macro runner while the =online= feature is active (owner =online=), so =lf.macro.execute("/y Help!")= works too ([[file:../online/presence.org][online/presence.org]]).
 
 ** Script files: lf_mod_host_load_script_file()
 

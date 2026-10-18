@@ -89,6 +89,7 @@ struct _Peer {
 	gint64            close_at_us;   /* nonzero: closing */
 	gint64            created;       /* the profile's created time */
 	gchar            *role;
+	guint32           flags;         /* the body's flags (U16.2: look, pose, role) */
 };
 
 struct _LfServer {
@@ -96,6 +97,7 @@ struct _LfServer {
 	LfServerConfig   *config;
 	LfServerStore    *store;
 	LfServerAccounts *accounts;
+	LfServerSocial   *social;      /* U16.2: chat, roster, friends, moderation */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
 	LrgMmoRealm      *realm;
@@ -543,6 +545,9 @@ drop_peer(
 		lrg_mmo_realm_logout(self->realm, peer_id);
 	}
 	peer_free(peer);
+	/* U16.2: off the roster, friends told (the peer is gone already) */
+	if (account != NULL && self->social != NULL)
+		lf_server_social_player_left(self->social, account);
 	if (account != NULL)
 		g_signal_emit(self, signals[SIGNAL_PLAYER_LEFT], 0, account);
 }
@@ -636,6 +641,10 @@ login_finished(
 	                                        lf_server_identity_get_expires(identity),
 	                                        lf_server_identity_is_guest(identity));
 	peer->entity_id = self->next_entity++;
+	/* U16.2: a first log-in writes the record at once, so the friends,
+	 * channels and mute of the account have a place from the start */
+	if (profile == NULL && !lf_server_identity_is_guest(peer->identity))
+		save_profile(self, peer);
 
 	self->logins++;
 	count = lrg_mmo_realm_get_session_count(self->realm);
@@ -656,6 +665,8 @@ login_finished(
 	g_message("online server: %s joined as %s",
 	          lf_server_identity_get_account(peer->identity),
 	          lf_server_identity_get_display_name(peer->identity));
+	/* U16.2: the roster, friends, channels and mute of the newcomer */
+	lf_server_social_player_joined(self->social, lf_server_identity_get_account(peer->identity));
 	g_signal_emit(self, signals[SIGNAL_PLAYER_JOINED], 0,
 	              lf_server_identity_get_account(peer->identity),
 	              lf_server_identity_get_display_name(peer->identity));
@@ -727,7 +738,7 @@ publish_body(
 		return;
 	state = lf_online_entity_state_new(LF_ONLINE_ENTITY_PLAYER,
 	                                   lf_server_identity_get_display_name(peer->identity),
-	                                   peer->yaw, 0);
+	                                   peer->yaw, peer->flags);
 	if (!lrg_mmo_replicator_upsert(self->replicator, peer->entity_id, peer->room,
 	                               peer->pos[0], peer->pos[1], peer->pos[2], state, &error))
 		g_warning("online server: body of %s: %s",
@@ -908,6 +919,13 @@ on_message(
 	/* strikes fade with good behaviour: a burst now and then is no flood */
 	if (peer->strikes > 0)
 		peer->strikes--;
+
+	/* U16.2: chat, emotes, dice, friends, channels, reports, staff */
+	if (lf_server_social_handles(opcode)) {
+		lf_server_social_handle(self->social, lf_server_identity_get_account(peer->identity),
+		                        opcode, payload);
+		return;
+	}
 
 	switch ((LfOnlineOpcode)opcode) {
 	case LF_ONLINE_OPCODE_ENTER:
@@ -1155,6 +1173,7 @@ lf_server_iterate(LfServer *self)
 		lrg_mmo_realm_advance(self->realm, elapsed);
 	lrg_mmo_realm_expire(self->realm, now);
 	reap_peers(self, now);
+	lf_server_social_iterate(self->social, now);
 	sweep_rooms(self);
 	if (now - self->last_autosave_us >= AUTOSAVE_US) {
 		self->last_autosave_us = now;
@@ -1194,6 +1213,7 @@ lf_server_dispose(GObject *object)
 		g_hash_table_remove_all(self->rooms);
 	}
 	g_clear_object(&self->net);
+	g_clear_object(&self->social);
 	g_clear_object(&self->accounts);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
 }
@@ -1317,6 +1337,9 @@ lf_server_new(
 	self->accounts = lf_server_accounts_new(config, location, error);
 	if (self->accounts == NULL)
 		return NULL;
+
+	/* --- U16.2: presence --- */
+	self->social = lf_server_social_new(self);
 
 	/* --- realm, replication and the log-in gate --- */
 	self->realm = lrg_mmo_realm_new(lf_server_config_get_max_players(config),
@@ -1559,4 +1582,190 @@ lf_server_get_clamped_inputs(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), 0);
 	return self->clamped;
+}
+
+/* ------------------------------------------------------------------ */
+/* U16.2: presence                                                    */
+
+LfServerSocial *
+lf_server_get_social(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->social;
+}
+
+gboolean
+lf_server_send_to(
+	LfServer       *self,
+	const gchar    *account,
+	LfOnlineOpcode  opcode,
+	GVariant       *payload
+){
+	g_autoptr(GVariant) owned = NULL;
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(payload != NULL, FALSE);
+
+	owned = g_variant_ref_sink(payload);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	if (peer == NULL || lf_online_opcode_is_from_client((guint)opcode))
+		return FALSE;
+	return send_message(self, peer, opcode, g_variant_ref(owned));
+}
+
+gboolean
+lf_server_notify(
+	LfServer           *self,
+	const gchar        *account,
+	LfOnlineNoticeKind  kind,
+	const gchar        *text
+){
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(text != NULL, FALSE);
+	return lf_server_send_to(self, account, LF_ONLINE_OPCODE_NOTICE,
+	                         g_variant_new("(us)", (guint32)kind, text));
+}
+
+guint
+lf_server_announce(
+	LfServer           *self,
+	LfOnlineNoticeKind  kind,
+	const gchar        *text
+){
+	GHashTableIter iter;
+	gpointer value;
+	guint count;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	g_return_val_if_fail(text != NULL, 0);
+
+	count = 0;
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity == NULL || peer->close_at_us != 0)
+			continue;
+		if (send_message(self, peer, LF_ONLINE_OPCODE_NOTICE,
+		                 g_variant_new("(us)", (guint32)kind, text)))
+			count++;
+	}
+	return count;
+}
+
+gchar **
+lf_server_list_players(LfServer *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	GPtrArray *accounts;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	accounts = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0)
+			g_ptr_array_add(accounts, g_strdup(lf_server_identity_get_account(peer->identity)));
+	}
+	g_ptr_array_sort_values(accounts, (GCompareFunc)g_strcmp0);
+	g_ptr_array_add(accounts, NULL);
+	return (gchar **)g_ptr_array_free(accounts, FALSE);
+}
+
+const gchar *
+lf_server_get_player_display_name(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer != NULL ? lf_server_identity_get_display_name(peer->identity) : NULL;
+}
+
+guint64
+lf_server_get_player_entity(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer != NULL && peer->room != NULL ? peer->entity_id : 0;
+}
+
+gboolean
+lf_server_is_player_guest(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer != NULL && lf_server_identity_is_guest(peer->identity);
+}
+
+LfOnlineRole
+lf_server_get_player_role(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+	gint value;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), LF_ONLINE_ROLE_PLAYER);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	if (peer == NULL || peer->role == NULL || lf_server_identity_is_guest(peer->identity))
+		return LF_ONLINE_ROLE_PLAYER;
+	/* an unknown stored role is a player, never staff */
+	if (!lf_enum_from_nick(LF_TYPE_ONLINE_ROLE, peer->role, &value))
+		return LF_ONLINE_ROLE_PLAYER;
+	return (LfOnlineRole)value;
+}
+
+gboolean
+lf_server_set_player_role(
+	LfServer     *self,
+	const gchar  *account,
+	LfOnlineRole  role
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	if (peer == NULL || lf_server_identity_is_guest(peer->identity) ||
+	    (guint)role > LF_ONLINE_ROLE_ADMIN)
+		return FALSE;
+	g_free(peer->role);
+	peer->role = g_strdup(lf_enum_to_nick(LF_TYPE_ONLINE_ROLE, (gint)role));
+	save_profile(self, peer);
+	return TRUE;
+}
+
+gboolean
+lf_server_set_player_flags(
+	LfServer    *self,
+	const gchar *account,
+	guint32      flags
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	peer = account != NULL ? find_account(self, account) : NULL;
+	if (peer == NULL)
+		return FALSE;
+	if (peer->flags != flags) {
+		peer->flags = flags;
+		publish_body(self, peer);
+	}
+	return TRUE;
 }

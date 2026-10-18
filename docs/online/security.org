@@ -32,6 +32,14 @@
 | idle players | =idle-timeout= | =timeout= |
 | message size | per opcode ([[file:protocol.org][protocol.org]]); 1 MiB per message, 4 MiB queued per connection | =protocol=, or the connection is closed when its queue is full |
 
+* Presence (U16.2)
+
+- Every chat line, reason and target is checked for shape on both sides (=lf_online_text_is_clean()=: UTF-8, no control or format characters such as line breaks, bidirectional overrides or zero-width characters, at most 512 bytes); a client that sends one anyway is a protocol error and is disconnected.  The server then limits lines to =chat-max-length= characters.
+- Two token buckets per player (=LrgMmoGate=): chat (lines, emotes, rolls: =chat-burst=, =chat-rate=) and social requests (friends, ignores, channels, reports, the roster, staff commands: =social-burst=, =social-rate=); a chat flood mutes for =flood-mute= seconds.  These come on top of the realm's message bucket.
+- The server decides who hears what: rooms and distances from its own positions, ignores and mutes applied before sending, the dice rolled by its own random generator, roles read from the profile (never from the client), every staff command checked against the actor's role and the target's rank.
+- Account ids are not shown to other players (the roster, chat and friend lists use display names); a friend request to an ignoring or full player looks sent and goes nowhere; a whisper to an ignoring player is not reported back.
+- A report's context is what the server saw the reported player say, so it cannot be forged by the reporter.
+
 * What the server trusts
 
 Nothing a client sends but its own input, and that only within bounds:

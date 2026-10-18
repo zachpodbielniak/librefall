@@ -309,6 +309,12 @@ G_BEGIN_DECLS
  *   (broadcast; M15 U15.2)
  * @LF_HOOK_SHIP_CAPTURED: a won ship is taken as a prize or plundered;
  *   handlers may change the cargo's gold (transform; M15 U15.2)
+ * @LF_HOOK_PEER_BODY_DRAW: another player's body is about to be drawn
+ *   as a billboard; a handler returning %TRUE draws it itself (a
+ *   Morrowind body; consumable; M16 U16.2)
+ * @LF_HOOK_CHAT_RECEIVED: a chat line, emote or roll reached the chat
+ *   log; a handler returning %TRUE hides it from the chat window and the
+ *   HUD (consumable; M16 U16.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -547,6 +553,9 @@ typedef enum {
 	LF_HOOK_NAVAL_ENGAGED,
 	LF_HOOK_SHIP_SUNK,
 	LF_HOOK_SHIP_CAPTURED,
+	/* M16 (U16.2): presence */
+	LF_HOOK_PEER_BODY_DRAW,
+	LF_HOOK_CHAT_RECEIVED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -2049,6 +2058,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   marque, charts and market (M15, U15.3)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
+ * @LF_UI_WINDOW_KIND_CHAT: the chat window: the log by channel tabs, typing
+ *   (M16, U16.2)
+ * @LF_UI_WINDOW_KIND_ROSTER: the roster window: who is online, friends,
+ *   ignores (M16, U16.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2125,7 +2138,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FAMILY_LINE,
 	LF_UI_WINDOW_KIND_HARBOUR,
 	LF_UI_WINDOW_KIND_HARBOURMASTER,
-	LF_UI_WINDOW_KIND_ONLINE
+	LF_UI_WINDOW_KIND_ONLINE,
+	LF_UI_WINDOW_KIND_CHAT,
+	LF_UI_WINDOW_KIND_ROSTER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

@@ -10,16 +10,27 @@
 
 The save conversion contract of every milestone since M8 ([[file:../design/m8-contract.org][m8-contract.org]], "Save conversion") applies to the server's state: a record written by any earlier server must still load, converted step by step, and never lose data.  =LfServerStore= (=src/online/lf-server-store.h=) keeps every record as an =LrgSaveDocument= variant (=(ua{sv}a{su})=: the format version, the sections by name, their versions) in libregnum's =LrgMmoStore=, and converts with =LrgSaveMigrator=: document steps from the stored format to =LF_SERVER_STATE_FORMAT=, then each known section's steps; a missing or failing step stops the read with an error and changes nothing.  A converted record is written back at once, in the same transaction as a copy of its old bytes under =<key>.v<N>= (the first time only).
 
-=lf_server_store_convert()= converts a record without a store; =tests/test-server-store.c= runs it on the hand-written fixtures of every format in =tests/fixtures/server/v<N>/= and checks the result field by field, and runs a planted v1 record through a real store (conversion on read, the backup, no second conversion).
+=lf_server_store_convert()= converts a record without a store; =tests/test-server-store.c= runs it on the hand-written fixtures of every format in =tests/fixtures/server/v<N>/= and checks the result field by field, and runs a planted v1 record through a real store (conversion on read, the backup, no second conversion).  =lf_server_store_load_account_section()= and =_save_account_section()= read and replace one section of an account's record with the others kept (a profile save keeps the social and moderation sections); =lf_server_store_add_report()=, =_load_report()=, =_close_report()= and =_list_open_reports()= keep the reports (U16.2).
 
 * Records
 
 | Key | Kind | Sections |
 |-----+------+----------|
 | =librefall/realm= | =realm= | =realm=, =stats= |
-| =librefall/account/<account>= | =account= | =profile=, =settings= |
+| =librefall/account/<account>= | =account= | =profile=, =settings=, =social=, =moderation= |
+| =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 
-** Format 3 (current)
+** Format 4 (current; U16.2)
+
+Format 3's sections and versions, plus:
+
+- realm record: =reports= v1: =next= (t, the next report number), =open= (at, the open reports, oldest first).
+- account record: =social= v1: =friends= (a{s(us)}: the other account, its =LfOnlineFriendState= from this side (0 outgoing, 1 incoming, 2 friend) and its display name last seen), =ignored= (a{ss}: account, display name), =channels= (as: the chat channels joined; =realm= and =trade= at first).  =moderation= v1: =muted-until= (x, Unix s, 0 for none), =mute-reason= (s), =muted-by= (s: an account, =console= or =flood=), =kicks= (u).
+- report record =librefall/report/<N>=: =report= v1: =reporter= and =reporter-display=, =target= and =target-display= (s), =reason= (s), =room= (s, the reported player's room key or ""), =context= (as: the reported player's last lines, "channel: text"), =created= (x), =status= (s: =open=, =closed=), =closed-by= (s).  Reports began with format 4: an older report record cannot exist and is refused (=LF_ERROR_INCOMPATIBLE=).
+
+A first log-in of an account writes its record at once (U16.2), so its social and moderation sections have a place before it plays.  A friendship is written on both accounts' records; when the other account is offline its record is read, changed and written ([[file:presence.org][presence.org]]).
+
+** Format 3
 
 - =realm= v3: =name= (s), =created= (x, Unix s), =motd= (s), =next-entity= (t, the next replicated entity id, so ids are not reused across restarts), =protocol= (u, the protocol last served).
 - =stats= v1: =logins= (t), =peak-players= (u).
@@ -33,6 +44,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | 1 | =realm= v1: =name=, =created= | =player= v1: =name=, =zone=, =x=, =y=, =z= |
 | 2 | =realm= v2: adds =motd= | renamed =profile=; =profile= v2: =name=, =space=, =position= |
 | 3 | adds =stats=; =realm= v3 | adds =settings=; =profile= v3 |
+| 4 | adds =reports= v1 (U16.2) | adds =social= v1 and =moderation= v1 (U16.2) |
 
 Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
 
@@ -48,6 +60,8 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | account 2 -> 3 | document | adds =settings= v1 {} |
 | =profile= 1 -> 2 | section | =zone= becomes =space= (dropped when it is no longer a valid room key: never guessed), =x=, =y=, =z= one =position= |
 | =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
+| realm 3 -> 4 | document | adds =reports= v1 (next 1, none open) (U16.2) |
+| account 3 -> 4 | document | adds =social= v1 (no friends or ignores, the =realm= and =trade= channels) and =moderation= v1 (not muted, no kicks) (U16.2) |
 
 * Adding a step
 

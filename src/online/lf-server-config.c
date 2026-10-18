@@ -44,6 +44,17 @@ enum {
 	PROP_AUTH_BURST,
 	PROP_AUTH_RATE,
 	PROP_FLOOD_STRIKES,
+	/* U16.2: presence */
+	PROP_SAY_DISTANCE,
+	PROP_CHAT_MAX_LENGTH,
+	PROP_CHAT_BURST,
+	PROP_CHAT_RATE,
+	PROP_SOCIAL_BURST,
+	PROP_SOCIAL_RATE,
+	PROP_MAX_FRIENDS,
+	PROP_MAX_IGNORES,
+	PROP_MAX_CHANNELS,
+	PROP_FLOOD_MUTE,
 	N_PROPS
 };
 
@@ -312,6 +323,96 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_FLOOD_STRIKES] = g_param_spec_uint("flood-strikes", NULL,
 		"Messages dropped by the rate limit before a flooding player is removed",
 		1, 100000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:say-distance:
+	 *
+	 * How far /say and emotes carry in a room, in world units (U16.2).
+	 */
+	properties[PROP_SAY_DISTANCE] = g_param_spec_double("say-distance", NULL,
+		"How far /say and emotes carry in a room, in world units",
+		1.0, 100000.0, 40.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:chat-max-length:
+	 *
+	 * The longest chat line in characters (U16.2).
+	 */
+	properties[PROP_CHAT_MAX_LENGTH] = g_param_spec_uint("chat-max-length", NULL,
+		"The longest chat line in characters",
+		1, 500, 255, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:chat-burst:
+	 *
+	 * Chat lines, emotes and rolls one player may send at once (U16.2).
+	 */
+	properties[PROP_CHAT_BURST] = g_param_spec_uint("chat-burst", NULL,
+		"Chat lines, emotes and rolls one player may send at once",
+		1, 1000, 5, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:chat-rate:
+	 *
+	 * Chat lines per second a player regains (U16.2).
+	 */
+	properties[PROP_CHAT_RATE] = g_param_spec_double("chat-rate", NULL,
+		"Chat lines per second a player regains",
+		0.001, 1000.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:social-burst:
+	 *
+	 * Friend, ignore, channel, report and staff requests one player may make at once (U16.2).
+	 */
+	properties[PROP_SOCIAL_BURST] = g_param_spec_uint("social-burst", NULL,
+		"Friend, ignore, channel, report and staff requests one player may make at once",
+		1, 1000, 10, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:social-rate:
+	 *
+	 * Social requests per second a player regains (U16.2).
+	 */
+	properties[PROP_SOCIAL_RATE] = g_param_spec_double("social-rate", NULL,
+		"Social requests per second a player regains",
+		0.001, 1000.0, 0.5, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:max-friends:
+	 *
+	 * Friends and pending requests one account keeps (U16.2).
+	 */
+	properties[PROP_MAX_FRIENDS] = g_param_spec_uint("max-friends", NULL,
+		"Friends and pending requests one account keeps",
+		1, 1000, 100, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:max-ignores:
+	 *
+	 * Players one account may ignore (U16.2).
+	 */
+	properties[PROP_MAX_IGNORES] = g_param_spec_uint("max-ignores", NULL,
+		"Players one account may ignore",
+		1, 1000, 100, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:max-channels:
+	 *
+	 * Chat channels one player may be in (realm and trade count) (U16.2).
+	 */
+	properties[PROP_MAX_CHANNELS] = g_param_spec_uint("max-channels", NULL,
+		"Chat channels one player may be in (realm and trade count)",
+		2, 100, 10, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:flood-mute:
+	 *
+	 * Seconds a player is muted after ten chat lines dropped by the rate limit within a minute (0: never) (U16.2).
+	 */
+	properties[PROP_FLOOD_MUTE] = g_param_spec_uint("flood-mute", NULL,
+		"Seconds a player is muted after ten chat lines dropped by the rate limit within a minute (0: never)",
+		0, 86400, 300, RW_FLAGS);
 
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
@@ -723,3 +824,14 @@ UINT_GETTER(lf_server_config_get_page_budget, PROP_PAGE_BUDGET)
 UINT_GETTER(lf_server_config_get_auth_burst, PROP_AUTH_BURST)
 DOUBLE_GETTER(lf_server_config_get_auth_rate, PROP_AUTH_RATE)
 UINT_GETTER(lf_server_config_get_flood_strikes, PROP_FLOOD_STRIKES)
+/* U16.2 */
+DOUBLE_GETTER(lf_server_config_get_say_distance, PROP_SAY_DISTANCE)
+UINT_GETTER(lf_server_config_get_chat_max_length, PROP_CHAT_MAX_LENGTH)
+UINT_GETTER(lf_server_config_get_chat_burst, PROP_CHAT_BURST)
+DOUBLE_GETTER(lf_server_config_get_chat_rate, PROP_CHAT_RATE)
+UINT_GETTER(lf_server_config_get_social_burst, PROP_SOCIAL_BURST)
+DOUBLE_GETTER(lf_server_config_get_social_rate, PROP_SOCIAL_RATE)
+UINT_GETTER(lf_server_config_get_max_friends, PROP_MAX_FRIENDS)
+UINT_GETTER(lf_server_config_get_max_ignores, PROP_MAX_IGNORES)
+UINT_GETTER(lf_server_config_get_max_channels, PROP_MAX_CHANNELS)
+UINT_GETTER(lf_server_config_get_flood_mute, PROP_FLOOD_MUTE)

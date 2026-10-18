@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (3)
+#define LF_SERVER_STATE_FORMAT (4)
 
 /**
  * LfServerRecordKind:
@@ -43,14 +43,18 @@ G_BEGIN_DECLS
  *   created, motd, next entity id, protocol) and "stats" (logins, peak
  *   players) (nick "realm")
  * @LF_SERVER_RECORD_ACCOUNT: an account's record: section "profile"
- *   (display name, space, position, role, created, last seen) and
- *   "settings" (nick "account")
+ *   (display name, space, position, role, created, last seen),
+ *   "settings", and since format 4 (U16.2) "social" (friends, ignores,
+ *   channels) and "moderation" (mute) (nick "account")
+ * @LF_SERVER_RECORD_REPORT: a player's report to the staff (U16.2,
+ *   format 4): section "report" (nick "report")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
 typedef enum {
 	LF_SERVER_RECORD_REALM,
-	LF_SERVER_RECORD_ACCOUNT
+	LF_SERVER_RECORD_ACCOUNT,
+	LF_SERVER_RECORD_REPORT
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -171,6 +175,128 @@ lf_server_store_save_account(
 	GVariant       *profile,
 	GError        **error
 );
+
+/**
+ * lf_server_store_has_account:
+ * @self: an #LfServerStore
+ * @account: an account id
+ *
+ * Whether the account has a record (it played once).  Reads the store.
+ *
+ * Returns: %TRUE when the record exists and reads
+ */
+gboolean
+lf_server_store_has_account(
+	LfServerStore *self,
+	const gchar   *account
+);
+
+/**
+ * lf_server_store_load_account_section:
+ * @self: an #LfServerStore
+ * @account: an account id
+ * @section: "profile", "settings", "social" or "moderation"
+ * @error: return location for a #GError
+ *
+ * One section of an account's record, from the cache of the records
+ * this store read or wrote, else from the store (converted).
+ *
+ * Returns: (transfer full) (nullable): the section (a{sv}), or %NULL
+ *   with %LF_ERROR_NOT_FOUND when the account has no record and
+ *   %LF_ERROR_INVALID_DATA for an unknown section
+ */
+GVariant *
+lf_server_store_load_account_section(
+	LfServerStore  *self,
+	const gchar    *account,
+	const gchar    *section,
+	GError        **error
+);
+
+/**
+ * lf_server_store_save_account_section:
+ * @self: an #LfServerStore
+ * @account: an account id with a record
+ * @section: "settings", "social" or "moderation" ("profile" goes through
+ *   lf_server_store_save_account())
+ * @value: (transfer floating): the section, a{sv}
+ * @error: return location for a #GError
+ *
+ * Replaces one section and writes the record with the others kept.
+ *
+ * Returns: %TRUE when written; %LF_ERROR_NOT_FOUND without a record
+ */
+gboolean
+lf_server_store_save_account_section(
+	LfServerStore  *self,
+	const gchar    *account,
+	const gchar    *section,
+	GVariant       *value,
+	GError        **error
+);
+
+/**
+ * lf_server_store_add_report:
+ * @self: an #LfServerStore whose realm is loaded
+ * @report: (transfer floating): the report section, a{sv}: reporter,
+ *   reporter-display, target, target-display, reason, room, context
+ *   (as); created and status are filled in
+ * @error: return location for a #GError
+ *
+ * Stores a new report under the realm's next number and lists it as
+ * open in the realm's "reports" section.
+ *
+ * Returns: the report's number (1 or more), 0 on error
+ */
+guint64
+lf_server_store_add_report(
+	LfServerStore  *self,
+	GVariant       *report,
+	GError        **error
+);
+
+/**
+ * lf_server_store_load_report:
+ * @self: an #LfServerStore
+ * @number: a report number
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the report section, %NULL with
+ *   %LF_ERROR_NOT_FOUND for an unknown number
+ */
+GVariant *
+lf_server_store_load_report(
+	LfServerStore  *self,
+	guint64         number,
+	GError        **error
+);
+
+/**
+ * lf_server_store_close_report:
+ * @self: an #LfServerStore whose realm is loaded
+ * @number: an open report
+ * @closed_by: who closed it (an account id or "console")
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when closed; %LF_ERROR_NOT_FOUND when not open
+ */
+gboolean
+lf_server_store_close_report(
+	LfServerStore  *self,
+	guint64         number,
+	const gchar    *closed_by,
+	GError        **error
+);
+
+/**
+ * lf_server_store_list_open_reports:
+ * @self: an #LfServerStore whose realm is loaded
+ *
+ * Returns: (transfer full) (element-type guint64): the open reports'
+ *   numbers, oldest first
+ */
+GArray *
+lf_server_store_list_open_reports(LfServerStore *self);
 
 /**
  * lf_server_store_get_conversions:

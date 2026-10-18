@@ -30,6 +30,7 @@ Bind the =online= action (it has no default key: every letter, digit and functio
 - *Server*, *Account*, *Name*: click a value to change it in the input box.  A server is =HOST= or =HOST:PORT= (an IPv6 address in brackets); accounts are 1 to 64 letters, digits, =_= or =-=; names are 3 to 32 letters, digits, spaces, apostrophes or hyphens, starting with a letter.
 - The status: not connected, connecting, logging in, "Online in REALM as NAME", or the server's refusal in full.
 - *Log in* asks the account's password in a masked box; *Register* creates the account first (passwords are 12 to 1024 characters; the realm may not allow registration); *Guest* plays without an account; *Disconnect* logs out (and ends the session); *Close*.
+- While online, *Chat* opens the chat window and *Players* the roster window ([[file:chat.org][chat.org]]).
 
 With =online.auto-connect= the game connects when it starts: as a guest without =online.account=, else it opens the window for the password.
 
@@ -57,7 +58,7 @@ While online, the top right of the screen shows the realm, your name, how many p
 
 * What a realm shares in M16
 
-M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies, name plates, chat, friends and parties arrive with M16's next units; the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
+M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies and names, chat, emotes, dice, friends and the staff's tools are in [[file:chat.org][chat.org]]; parties arrive with M16's next unit, the shared foes, doors and loot with M17.  Your character stays on your computer: saves, quests and inventory are your own game's (realm characters are M17).
 
 * Hosting a realm
 

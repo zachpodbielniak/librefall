@@ -21,12 +21,21 @@
  *   - draws the online indicator in the HUD: the realm, the name, the
  *     players near, the latency, or the state and the last refusal.
  *
- * Notices and refusals also go to the message line.  The peers' bodies
- * and name plates are U16.2; this unit replicates them.
+ * Notices and refusals also go to the message line.
+ *
+ * U16.2 (presence) adds: the other players' bodies (lf-online-peers.c)
+ * in the 3D pass and their name plates in the HUD; the chat lines on
+ * the HUD (online.chat-lines, online.chat-fade); the "chat",
+ * "chat-window" and "roster" actions (unbound by default); the chat
+ * commands as slash commands of the session's macro runner (owner
+ * "online"; /say and /s overridden while the feature is active); the
+ * body's look sent to the server; the "chat-received" hook for every
+ * line that reaches the log.
  */
 
 #include "librefall.h"
 #include "online/lf-feature-online-private.h"
+#include "online/lf-online-peers-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -47,6 +56,12 @@ struct _LfFeatureOnline {
 	gchar          *room;        /* the room entered last */
 	gboolean        auto_tried;
 	gboolean        active;
+
+	/* U16.2: presence */
+	LfOnlinePeers  *peers;
+	guint           body_draw_id;
+	gulong          line_id;
+	LfMacroRunner  *runner;      /* weak: the runner the commands are on */
 };
 
 G_DEFINE_FINAL_TYPE(LfFeatureOnline, lf_feature_online, LF_TYPE_FEATURE)
@@ -148,6 +163,236 @@ auto_connect(LfFeatureOnline *self)
 		lf_ui_online_window_open(ui);
 }
 
+/* ------------------------------------------------------------------ */
+/* U16.2: slash commands                                              */
+
+#define ONLINE_COMMAND_OWNER "online"
+
+/* a chat command run from a macro or a typed line */
+static gboolean
+run_chat_command(
+	LfMacroRunner  *runner,
+	const gchar    *command,
+	const gchar    *argument,
+	gpointer        user_data,
+	GError        **error
+){
+	LfFeatureOnline *self;
+	LfOnlinePresence *presence;
+
+	self = (LfFeatureOnline *)user_data;
+	if (self->client == NULL)
+		return TRUE;
+	presence = lf_online_client_get_presence(self->client);
+	/* offline, /say keeps its classic meaning: a line on the message line */
+	if ((g_ascii_strcasecmp(command, "say") == 0 || g_ascii_strcasecmp(command, "s") == 0) &&
+	    lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE) {
+		LfSession *session;
+
+		session = lf_macro_runner_get_session(runner);
+		if (session != NULL && argument != NULL && argument[0] != '\0')
+			lf_session_post_message(session, argument);
+		return TRUE;
+	}
+	if (!lf_online_presence_run_command(presence, command, argument, error))
+		return FALSE;
+	return TRUE;
+}
+
+/* the chat commands on the session's macro runner, once per runner */
+static void
+register_commands(
+	LfFeatureOnline *self,
+	LfSession       *session
+){
+	g_auto(GStrv) names = NULL;
+	LfMacroRunner *runner;
+	guint i;
+
+	runner = lf_macro_runner_get_for_session(session);
+	if (runner == NULL || runner == self->runner)
+		return;
+	if (self->runner != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->runner), (gpointer *)&self->runner);
+	self->runner = runner;
+	g_object_add_weak_pointer(G_OBJECT(runner), (gpointer *)&self->runner);
+
+	names = lf_online_presence_list_commands();
+	for (i = 0; names[i] != NULL; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *help = NULL;
+		gboolean ok;
+
+		help = g_strdup_printf(LF_TR("/%s - online chat (docs/manual/chat.org)"), names[i]);
+		if (strcmp(names[i], "say") == 0 || strcmp(names[i], "s") == 0)
+			ok = lf_macro_runner_override_command(runner, names[i], help, ONLINE_COMMAND_OWNER,
+			                                      run_chat_command, self, NULL, &error);
+		else
+			ok = lf_macro_runner_register_command(runner, names[i], help, ONLINE_COMMAND_OWNER,
+			                                      run_chat_command, self, NULL, &error);
+		/* a mod's command of the same name keeps its place */
+		if (!ok)
+			g_debug("online: /%s: %s", names[i], error->message);
+	}
+}
+
+static void
+unregister_commands(LfFeatureOnline *self)
+{
+	if (self->runner == NULL)
+		return;
+	lf_macro_runner_unregister_owner(self->runner, ONLINE_COMMAND_OWNER);
+	g_object_remove_weak_pointer(G_OBJECT(self->runner), (gpointer *)&self->runner);
+	self->runner = NULL;
+}
+
+/* every line of the log is offered to "chat-received" (a mod may hide it) */
+static void
+on_chat_line(
+	LfOnlinePresence *presence,
+	LfOnlineChatLine *line,
+	gpointer          user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfFeatureOnline *self;
+
+	(void)presence;
+	self = (LfFeatureOnline *)user_data;
+	if (self->hooks == NULL ||
+	    lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_CHAT_RECEIVED) == 0)
+		return;
+	event = lf_hook_event_new(LF_HOOK_CHAT_RECEIVED);
+	lf_hook_event_set_string(event, "channel",
+	                         lf_enum_to_nick(LF_TYPE_ONLINE_CHAT_CHANNEL,
+	                                         (gint)lf_online_chat_line_get_channel(line)));
+	lf_hook_event_set_string(event, "sender", lf_online_chat_line_get_sender(line));
+	lf_hook_event_set_string(event, "target", lf_online_chat_line_get_target(line));
+	lf_hook_event_set_string(event, "text", lf_online_chat_line_get_text(line));
+	lf_hook_event_set_int(event, "entity", (gint64)lf_online_chat_line_get_entity(line));
+	lf_hook_event_set_boolean(event, "outgoing", lf_online_chat_line_is_outgoing(line));
+	if (lf_hook_bus_emit(self->hooks, event))
+		lf_online_chat_line_set_hidden(line, TRUE);
+}
+
+/* the other players of the room follow the replication */
+static void
+follow_peers(
+	LfFeatureOnline *self,
+	LfSession       *session,
+	gdouble          delta
+){
+	LfPlayer *player;
+	gfloat origin[3];
+
+	if (lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE || self->room == NULL ||
+	    !room_origin(session, self->room, origin)) {
+		lf_online_peers_clear(self->peers);
+		return;
+	}
+	lf_online_peers_update(self->peers, self->client, origin, delta);
+
+	/* this player's own look, for the others (sent when it changes) */
+	player = lf_session_get_player(session);
+	if (player != NULL)
+		lf_online_presence_set_appearance(lf_online_client_get_presence(self->client),
+		                                  lf_player_get_race(player),
+		                                  lf_entity_get_gender(LF_ENTITY(player)),
+		                                  (guint)(lf_player_get_face_index(player) % 4));
+}
+
+/* the 3D pass: the other players' bodies */
+static gboolean
+online_draw_bodies(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfFeatureOnline *self;
+	LfSession *session;
+	gfloat eye[3];
+
+	(void)event;
+	self = (LfFeatureOnline *)user_data;
+	if (!self->active || lf_online_peers_get_count(self->peers) == 0)
+		return FALSE;
+	session = lf_game_get_session(self->game);
+	if (session == NULL || lf_session_get_assets(session) == NULL)
+		return FALSE;
+	lf_camera_rig_get_eye(lf_game_get_rig(self->game), eye);
+	lf_online_peers_draw(self->peers, self->hooks, lf_session_get_assets(session), eye);
+	return FALSE;
+}
+
+/* the HUD's chat lines, bottom left, newest lowest */
+static void
+draw_chat_lines(
+	LfFeatureOnline *self,
+	gint             height
+){
+	g_autoptr(GPtrArray) lines = NULL;
+	g_autoptr(GPtrArray) shown = NULL;
+	LfConfig *config;
+	gdouble fade;
+	gint wanted;
+	gint64 now;
+	gint i;
+	guint j;
+
+	config = lf_game_get_config(self->game);
+	g_object_get(config, "online-chat-lines", &wanted, "online-chat-fade", &fade, NULL);
+	if (wanted <= 0)
+		return;
+	now = g_get_real_time() / G_USEC_PER_SEC;
+	lines = lf_online_presence_get_lines(lf_online_client_get_presence(self->client));
+	shown = g_ptr_array_new();
+	for (i = (gint)lines->len - 1; i >= 0 && shown->len < (guint)wanted; i--) {
+		LfOnlineChatLine *line;
+
+		line = (LfOnlineChatLine *)g_ptr_array_index(lines, (guint)i);
+		if (lf_online_chat_line_is_hidden(line))
+			continue;
+		if ((gdouble)(now - lf_online_chat_line_get_time(line)) > fade)
+			break;
+		g_ptr_array_add(shown, line);
+	}
+	for (j = 0; j < shown->len; j++) {
+		g_autoptr(GrlColor) colour = NULL;
+		g_autoptr(GrlColor) shade = NULL;
+		g_autofree gchar *text = NULL;
+		LfOnlineChatLine *line;
+		gint y;
+
+		line = (LfOnlineChatLine *)g_ptr_array_index(shown, j);
+		text = lf_online_chat_line_format(line);
+		y = height - 96 - (gint)j * 16;
+		switch (lf_online_chat_line_get_channel(line)) {
+		case LF_ONLINE_CHAT_WHISPER:
+			colour = grl_color_new(235, 150, 235, 255);
+			break;
+		case LF_ONLINE_CHAT_PARTY:
+			colour = grl_color_new(140, 190, 255, 255);
+			break;
+		case LF_ONLINE_CHAT_YELL:
+			colour = grl_color_new(255, 120, 100, 255);
+			break;
+		case LF_ONLINE_CHAT_REALM:
+		case LF_ONLINE_CHAT_TRADE:
+		case LF_ONLINE_CHAT_CUSTOM:
+			colour = grl_color_new(250, 200, 140, 255);
+			break;
+		case LF_ONLINE_CHAT_SYSTEM:
+			colour = grl_color_new(230, 220, 120, 255);
+			break;
+		case LF_ONLINE_CHAT_SAY:
+		default:
+			colour = grl_color_new(240, 240, 235, 255);
+			break;
+		}
+		shade = grl_color_new(0, 0, 0, 110);
+		grl_draw_rectangle(8, y - 2, grl_measure_text(text, 14) + 8, 17, shade);
+		grl_draw_text(text, 12, y, 14, colour);
+	}
+}
+
 static gboolean
 online_update(
 	LfHookEvent *event,
@@ -158,7 +403,6 @@ online_update(
 	LfUiManager *ui;
 	LfInput *input;
 
-	(void)event;
 	self = (LfFeatureOnline *)user_data;
 	if (!self->active)
 		return FALSE;
@@ -174,6 +418,7 @@ online_update(
 	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY) != self->client)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
 	auto_connect(self);
+	register_commands(self, session);
 
 	/* the online key opens the window, or closes it */
 	input = lf_game_get_input(self->game);
@@ -183,7 +428,25 @@ online_update(
 		else if (!lf_ui_windows_any_open(ui))
 			lf_ui_online_window_open(ui);
 	}
+	/* U16.2: typing, the chat window, the roster */
+	if (ui != NULL && input != NULL) {
+		if (lf_input_was_pressed(input, "chat") && !lf_ui_windows_any_open(ui))
+			lf_ui_chat_window_type(ui);
+		if (lf_input_was_pressed(input, "chat-window")) {
+			if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHAT))
+				lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_CHAT);
+			else if (!lf_ui_windows_any_open(ui))
+				lf_ui_chat_window_open(ui);
+		}
+		if (lf_input_was_pressed(input, "roster")) {
+			if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_ROSTER))
+				lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_ROSTER);
+			else if (!lf_ui_windows_any_open(ui))
+				lf_ui_roster_window_open(ui);
+		}
+	}
 	follow_player(self);
+	follow_peers(self, session, lf_hook_event_get_double(event, "delta", 0.0));
 	return FALSE;
 }
 
@@ -207,6 +470,32 @@ online_draw(
 	state = lf_online_client_get_state(self->client);
 	if (state == LF_ONLINE_STATE_OFFLINE)
 		return FALSE;
+
+	/* U16.2: name plates and chat lines, under no window */
+	if (state == LF_ONLINE_STATE_ONLINE &&
+	    (lf_game_get_ui(self->game) == NULL || !lf_ui_windows_any_open(lf_game_get_ui(self->game)))) {
+		LfConfig *config;
+		gboolean plates;
+		gdouble distance;
+		gdouble fov;
+
+		config = lf_game_get_config(self->game);
+		g_object_get(config, "online-name-plates", &plates, "online-name-plate-distance", &distance,
+		             "video-fov", &fov, NULL);
+		if (plates && lf_online_peers_get_count(self->peers) > 0) {
+			gfloat eye[3];
+			gfloat target[3];
+
+			lf_camera_rig_get_eye(lf_game_get_rig(self->game), eye);
+			lf_camera_rig_get_target(lf_game_get_rig(self->game), target);
+			lf_online_peers_draw_plates(self->peers, lf_online_client_get_presence(self->client),
+			                            eye, target, (gfloat)fov,
+			                            (gint)lf_hook_event_get_int(event, "width", 1280),
+			                            (gint)lf_hook_event_get_int(event, "height", 720),
+			                            (gfloat)distance);
+		}
+		draw_chat_lines(self, (gint)lf_hook_event_get_int(event, "height", 720));
+	}
 
 	if (state == LF_ONLINE_STATE_ONLINE) {
 		g_autoptr(GArray) near = NULL;
@@ -314,12 +603,18 @@ online_activate(
 	}
 	self->state_id = g_signal_connect(self->client, "state-changed", G_CALLBACK(on_state), self);
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
+	self->line_id = g_signal_connect(lf_online_client_get_presence(self->client), "chat-line",
+	                                 G_CALLBACK(on_chat_line), self);
+	if (self->peers == NULL)
+		self->peers = lf_online_peers_new();
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
 	                                      NULL, LF_HOOK_PRIORITY_DEFAULT);
 	self->draw_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DRAW_HUD, online_draw, self, NULL,
 	                                    LF_HOOK_PRIORITY_DEFAULT);
+	self->body_draw_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_DRAW, online_draw_bodies,
+	                                         self, NULL, LF_HOOK_PRIORITY_DEFAULT);
 
 	ui = lf_game_get_ui(game);
 	if (ui != NULL)
@@ -347,8 +642,16 @@ online_deactivate(
 			lf_hook_bus_disconnect(self->hooks, self->update_id);
 		if (self->draw_id != 0)
 			lf_hook_bus_disconnect(self->hooks, self->draw_id);
+		if (self->body_draw_id != 0)
+			lf_hook_bus_disconnect(self->hooks, self->body_draw_id);
 		self->update_id = 0;
 		self->draw_id = 0;
+		self->body_draw_id = 0;
+	}
+	unregister_commands(self);
+	if (self->peers != NULL) {
+		lf_online_peers_release_gpu(self->peers);
+		lf_online_peers_clear(self->peers);
 	}
 	g_clear_object(&self->hooks);
 	ui = lf_game_get_ui(game);
@@ -360,6 +663,7 @@ online_deactivate(
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
+		g_signal_handler_disconnect(lf_online_client_get_presence(self->client), self->line_id);
 		/* an orderly goodbye when the game stops */
 		lf_online_client_disconnect(self->client);
 		g_clear_object(&self->client);
@@ -373,6 +677,8 @@ lf_feature_online_finalize(GObject *object)
 	LfFeatureOnline *self;
 
 	self = LF_FEATURE_ONLINE(object);
+	unregister_commands(self);
+	g_clear_pointer(&self->peers, lf_online_peers_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

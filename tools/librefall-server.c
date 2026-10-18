@@ -41,6 +41,8 @@ static gint     opt_days = 365;
 static gchar   *opt_create_account = NULL;
 static gchar   *opt_ban = NULL;
 static gchar   *opt_unban = NULL;
+static gchar   *opt_set_role = NULL;
+static gboolean opt_no_console = FALSE;
 static gboolean opt_version = FALSE;
 static gboolean opt_license = FALSE;
 
@@ -76,6 +78,10 @@ static GOptionEntry entries[] = {
 	  "Ban an account (ends its sessions) and exit", "ACCOUNT" },
 	{ "unban", 0, 0, G_OPTION_ARG_STRING, &opt_unban,
 	  "Lift a ban and exit", "ACCOUNT" },
+	{ "set-role", 0, 0, G_OPTION_ARG_STRING, &opt_set_role,
+	  "Give an account a role (player, moderator, admin) and exit", "ACCOUNT=ROLE" },
+	{ "no-console", 0, 0, G_OPTION_ARG_NONE, &opt_no_console,
+	  "Do not read staff commands from standard input", NULL },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
 	  "Print the version and the protocol version and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
@@ -94,7 +100,12 @@ static const gchar description[] =
 	"  librefall-server --config /etc/librefall/server.yaml --set max-players=128\n"
 	"  librefall-server --store postgres:'host=db dbname=realm sslmode=verify-full'\n"
 	"  LIBREFALL_SERVER_PASSWORD='long secret phrase' librefall-server --create-account wren\n"
-	"  librefall-server --print-config > server.yaml\n";
+	"  librefall-server --print-config > server.yaml\n"
+	"  librefall-server --set-role wren=admin\n"
+	"\n"
+	"While it runs, the server reads staff commands from standard input (unless\n"
+	"--no-console): who, kick, mute, unmute, ban, unban, role, announce, reports,\n"
+	"report, close, help, stop.\n";
 
 static const gchar license_text[] =
 	"librefall-server - part of librefall\n"
@@ -270,6 +281,92 @@ administer(LfServerConfig *config)
 	return EXIT_OK;
 }
 
+/* --set-role ACCOUNT=ROLE: the profile's role, written to the store; an
+ * account that never played gets a record with its id as the name */
+static gint
+set_role(LfServerConfig *config)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) profile = NULL;
+	g_autofree gchar *location = NULL;
+	g_auto(GStrv) parts = NULL;
+	GVariantDict dict;
+	gint role;
+
+	parts = g_strsplit(opt_set_role, "=", 2);
+	if (g_strv_length(parts) != 2 || !lf_online_account_is_valid(parts[0]) ||
+	    !lf_enum_from_nick(LF_TYPE_ONLINE_ROLE, parts[1], &role)) {
+		g_printerr("librefall-server: --set-role takes ACCOUNT=player|moderator|admin\n");
+		return EXIT_USAGE;
+	}
+	location = g_strdup(lf_server_config_get_store(config));
+	if (location[0] == '\0') {
+		g_free(location);
+		location = lf_server_config_get_default_store();
+	}
+	store = lf_server_store_new(location, &error);
+	if (store == NULL) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_ADMIN;
+	}
+	profile = lf_server_store_load_account_section(store, parts[0], "profile", &error);
+	if (profile == NULL && !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_ADMIN;
+	}
+	g_variant_dict_init(&dict, profile);
+	if (profile == NULL)
+		g_variant_dict_insert(&dict, "display-name", "s", parts[0]);
+	g_variant_dict_insert(&dict, "role", "s", parts[1]);
+	g_clear_error(&error);
+	if (!lf_server_store_save_account(store, parts[0], g_variant_dict_end(&dict), &error)) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_ADMIN;
+	}
+	g_print("Account %s is now %s.\n", parts[0], parts[1]);
+	return EXIT_OK;
+}
+
+typedef struct {
+	LfServer  *server;
+	GMainLoop *loop;
+} Console;
+
+/* one line of standard input: a staff command, or "stop" */
+static gboolean
+on_console(
+	GIOChannel   *channel,
+	GIOCondition  condition,
+	gpointer      user_data
+){
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *reply = NULL;
+	g_autoptr(GError) error = NULL;
+	Console *console;
+	GIOStatus status;
+
+	console = (Console *)user_data;
+	if ((condition & (G_IO_IN | G_IO_PRI)) == 0)
+		return G_SOURCE_REMOVE;
+	status = g_io_channel_read_line(channel, &line, NULL, NULL, &error);
+	if (status == G_IO_STATUS_EOF || status == G_IO_STATUS_ERROR)
+		/* no more input (a daemon's /dev/null): the server goes on */
+		return G_SOURCE_REMOVE;
+	if (line == NULL)
+		return G_SOURCE_CONTINUE;
+	g_strstrip(line);
+	if (line[0] == '\0')
+		return G_SOURCE_CONTINUE;
+	if (g_strcmp0(line, "stop") == 0 || g_strcmp0(line, "quit") == 0) {
+		g_main_loop_quit(console->loop);
+		return G_SOURCE_REMOVE;
+	}
+	reply = lf_server_social_console(lf_server_get_social(console->server), line);
+	g_print("%s\n", reply);
+	return G_SOURCE_CONTINUE;
+}
+
 static gboolean
 on_signal(gpointer user_data)
 {
@@ -328,6 +425,8 @@ main(
 		return generate_cert(config);
 	if (opt_create_account != NULL || opt_ban != NULL || opt_unban != NULL)
 		return administer(config);
+	if (opt_set_role != NULL)
+		return set_role(config);
 
 	server = lf_server_new(config, &error);
 	if (server == NULL) {
@@ -344,6 +443,18 @@ main(
 	loop = g_main_loop_new(NULL, FALSE);
 	g_unix_signal_add(SIGINT, on_signal, loop);
 	g_unix_signal_add(SIGTERM, on_signal, loop);
+	if (!opt_no_console) {
+		Console *console;
+		GIOChannel *in;
+
+		console = g_new0(Console, 1);
+		console->server = server;
+		console->loop = loop;
+		in = g_io_channel_unix_new(0);
+		g_io_add_watch_full(in, G_PRIORITY_DEFAULT, G_IO_IN | G_IO_PRI | G_IO_HUP | G_IO_ERR,
+		                    on_console, console, g_free);
+		g_io_channel_unref(in);
+	}
 	g_main_loop_run(loop);
 	lf_server_stop(server);
 	return EXIT_OK;
