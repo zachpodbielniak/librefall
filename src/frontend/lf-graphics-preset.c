@@ -32,11 +32,12 @@ static const LfGraphicsPresetValues preset_values[] = {
 	{ 3, "bilinear", 1.0, LF_SHADOW_QUALITY_MEDIUM, TRUE, FALSE,
 	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE,
 	  TRUE, FALSE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
-	/* ultra: and the volumetric air, the clouds' shadows, grass, low-poly
-	 * trees and the heat haze */
+	/* ultra: and the volumetric air, the clouds' shadows and the heat
+	 * haze; grass and low-poly trees stay opt-in (they took ultra from
+	 * 71 to 40 fps in the perf scenes, docs/world/performance.org) */
 	{ 4, "trilinear", 1.0, LF_SHADOW_QUALITY_HIGH, TRUE, TRUE,
 	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE,
-	  TRUE, TRUE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, TRUE, LF_TREE_LOOK_LOW_POLY, TRUE }
+	  TRUE, TRUE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, TRUE }
 };
 
 gboolean

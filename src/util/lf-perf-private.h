@@ -46,6 +46,7 @@ typedef enum {
 	LF_PERF_UPLOAD,      /* GPU uploads of newly streamed map pixels */
 	LF_PERF_SHADOWS,     /* M14: the shadow passes (their draws count here too) */
 	LF_PERF_WORLD_LOOK,  /* M14 (U14.3): horizon ring, trees, grass, shaded water */
+	LF_PERF_MW,          /* M14 (U14.4): the Morrowind bodies, arms and their poses */
 	LF_PERF_N_STAGES
 } LfPerfStage;
 

@@ -50,6 +50,8 @@ Stages (CPU milliseconds per frame, and GPU milliseconds from =glQueryCounter= t
 | =ui=      | weather overlay, weapon, hands, UI frames, HUD                                           |
 | =upload=  | GPU uploads of newly streamed map pixels (terrain chunks, scenes)                        |
 | =look=    | M14 (U14.3) the world look's pass: horizon ring, low-poly trees, grass, shaded sea ([[file:../look/world-look.org][look/world-look.org]]) |
+| =shadows= | M14 (U14.1) the shadow passes before the 3D view ([[file:shadows.org][shadows.org]]) |
+| =mw=      | M14 (U14.4) the Morrowind layer: the player's body, the townspeople's bodies (their poses and draws, inside =actors=) and the first-person arms (inside =ui=) ([[file:../look/morrowind-layer.org][look/morrowind-layer.org]]) |
 
 Counters: flats submitted, billboard batch draws, pixel scenes drawn and culled, terrain chunks drawn.  A line:
 
@@ -172,3 +174,28 @@ The perf scenes and =make test-window= were captured before and after and compar
 | ultra  | 97 fps  | 42 fps  | 2.01 / 14.46 |
 
 With the classic options the =look= stage is 0 (CPU) and the frame rate is unchanged.  The cost grows with the view distance: almost all of it is the low-poly trees (every tall nature billboard of every streamed pixel becomes about a hundred triangles), then the sea's far patches and the horizon ring; grass and the window glass are near the camera only.  Since these runs the tree batches are drawn per chunk of 8192 vertices with frustum culling (most trees are behind or beside the camera); a second run on the same loaded machine gave ultra 56 fps with everything on (=look= 3.0 / 6.4 ms) but was too noisy at the lower presets to replace the table.  At high and ultra, =video.trees= low-poly is the option to leave off on a weak GPU.
+
+* M14 integration (U14.9): lighting, the world look and the Morrowind layer again
+
+Measured on 2026-10-18 after =v0.8.1= with =tests/perf/run-perf.sh= (=PERF_HOLD=600=, =LIBREFALL_PERF_INTERVAL=60=, vsync off, uncapped, =start.tutorial= off, 1280 x 800, the private headless mutter on the Radeon 890M), on the shared 20-core host at a load average of 5 .. 11 (other agents' builds: quieter than the units' runs, not idle).  The =scenes= script now closes the quick start's message boxes every frame, as the =foes= scene does: before, the opening letter held the simulation for the whole run (the townspeople stood still and every earlier =scenes= figure was of a paused world).  The figures are the median and the lowest of the interval lines without a screenshot or teleport spike (frame max under 60 ms), and the median GPU milliseconds of the stages named.
+
+| Configuration | =scenes= fps median (lowest) | =castle= fps median (lowest) | GPU ms (median) |
+|---------------+------------------------------+------------------------------+-----------------|
+| classic (every M14 option off) | 162 (135) | 151 (140) | terrain 2.0, models 0.9, look 0.02 |
+| the high preset (shadows medium, clusters, daylit interiors, the time-of-day grade, sky, water shader, real windows, distant land) | 85 (70) | 122 (94) | terrain 2.9, sky 1.7, shadows 0.6, look 0.2 |
+| ultra as the units left it (+ air, shadows high, cloud shadows, grass, low-poly trees, haze) | 40 (29) | 101 (85) | look 12.5, terrain 6.5, shadows 1.2 |
+| ultra without grass and low-poly trees (the ultra preset since =v0.8.2=) | 71 (49) | - | terrain 6.4, shadows 1.1, look 0.2 |
+| ultra without low-poly trees | 58 (35) | - | terrain 7.2, look 0.2 |
+| ultra at view distance 3 | 61 (38) | - | look 8.4, terrain 4.4 |
+
+- The low-poly trees and the grass are almost all of the world look's cost (=look= 12.5 ms GPU); the presets leave them off and the options window offers them.  High keeps 60 FPS in every line; ultra's lowest lines (the start dungeon's volumetric air and the far terrain under shadows high) fall below it on this GPU, as U14.1 found.
+- The lighting's =shadows= stage stays small with the pass cache (0.6 .. 1.2 ms GPU, 0.4 .. 1.0 ms CPU with the camera moving between steps).
+
+The Morrowind layer has its own stage since =v0.8.2= (=mw=: the player's body, the townspeople's bodies with their poses, the first-person arms).  =scenes= in third person with =morrowind.bodies=, =first-person= and =npc-bodies= on, against third person classic:
+
+| Configuration | =scenes= fps median (lowest) | =castle= fps median (lowest) | =mw= ms CPU / GPU |
+|---------------+------------------------------+------------------------------+-------------------|
+| third person, classic sprites | 113 (90) | - | - |
+| third person, the Morrowind layer | 113 (90) | 109 (78) | median 0.16 / 0.12; at most 1.8 / 1.5 in Daggerfall's street at noon |
+
+The layer is well inside the budget here: the 13 .. 39 FPS U14.4 reported were its window scripts' figures on a display shared with parallel builds (load 20 .. 30), not the layer's own cost.  Its GPU skinning draws each body part on its own (26 .. 30 draws a body, sixteen bodies at most within 30 m), which is where a crowded square would cost first.

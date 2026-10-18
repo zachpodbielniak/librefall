@@ -304,14 +304,14 @@ test_presets(void)
 	g_assert_cmpint(trees, ==, LF_TREE_LOOK_CLASSIC);
 	g_assert_false(haze);
 
-	/* ultra: grass, low-poly trees, the haze and the clouds' shadows; a
-	 * world option of its own is "custom" */
+	/* ultra: the haze and the clouds' shadows (grass and low-poly trees
+	 * stay opt-in); a world option of its own is "custom" */
 	g_assert_true(lf_graphics_preset_apply(config, LF_GRAPHICS_PRESET_ULTRA));
 	g_object_get(config, "video-sky-cloud-shadows", &cloud_shadows, "video-grass", &grass,
 	             "video-trees", &trees, "video-heat-haze", &haze, NULL);
 	g_assert_true(cloud_shadows);
-	g_assert_true(grass);
-	g_assert_cmpint(trees, ==, LF_TREE_LOOK_LOW_POLY);
+	g_assert_false(grass);
+	g_assert_cmpint(trees, ==, LF_TREE_LOOK_CLASSIC);
 	g_assert_true(haze);
 	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_ULTRA);
 	g_object_set(config, "video-sky-clouds", FALSE, NULL);

@@ -23,6 +23,7 @@
  */
 
 #include "lf-game-private.h"
+#include "util/lf-perf-private.h"
 #include <libregnum.h>
 #include <raylib.h>
 #include <rlgl.h>
@@ -616,7 +617,9 @@ lf_game_draw_world_mw(
 	lf_camera_rig_get_player_position(game->rig, feet);
 	lf_camera_rig_get_look(game->rig, &yaw, NULL);
 	placement(feet, yaw, 0.0f, race_scale(state, state->body), origin, &model);
+	lf_perf_begin(LF_PERF_MW);
 	lf_mw_actor_draw(state->body, &model);
+	lf_perf_end(LF_PERF_MW);
 }
 
 /* the first-person arms' pivot: the skeleton's camera node in its bind
@@ -695,6 +698,7 @@ lf_game_draw_ui_mw(
 	arms_pivot(state->arms, pivot);
 	placement(eye, yaw, pitch, 1.0f, pivot, &model);
 
+	lf_perf_begin(LF_PERF_MW);
 	BeginTextureMode(state->arms_target);
 	ClearBackground((Color){ 0, 0, 0, 0 });
 	BeginMode3D(camera);
@@ -705,6 +709,7 @@ lf_game_draw_ui_mw(
 	/* render targets are stored upside down */
 	source = (Rectangle){ 0.0f, 0.0f, (gfloat)width, -(gfloat)height };
 	DrawTextureRec(state->arms_target.texture, source, (Vector2){ 0.0f, 0.0f }, WHITE);
+	lf_perf_end(LF_PERF_MW);
 	return TRUE;
 }
 
@@ -785,6 +790,7 @@ draw_npc(
 		*key = id;
 		g_hash_table_insert(state->npc_bodies, key, body);
 	}
+	lf_perf_begin(LF_PERF_MW);
 	body->seen = now;
 	delta = (gdouble)(now - body->stepped) / 1e6;
 	body->stepped = now;
@@ -793,6 +799,7 @@ draw_npc(
 	lf_mw_actor_update_pose(body->actor);
 	placement(feet, lf_mobile_npc_get_yaw(walker), 0.0f, race_scale(state, body->actor), origin, &model);
 	lf_mw_actor_draw(body->actor, &model);
+	lf_perf_end(LF_PERF_MW);
 	return TRUE;
 }
 

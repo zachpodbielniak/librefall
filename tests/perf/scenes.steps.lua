@@ -9,6 +9,18 @@
 lf.config_set("debug.god-mode", true)
 lf.config_set("world.time-scale", 0)
 local HOLD = tonumber(os.getenv("PERF_HOLD") or "600")
+-- the quick start's message boxes (the tutorial question, the opening
+-- letter) hold the simulation, so the town's people stood still and the
+-- clock did not move under them: closed every drawn frame (M14
+-- integration; the foes scene does the same)
+function perf_dismiss(event)
+	local guard = 0
+	while lf.ui.is_open("message-box") and guard < 16 do
+		lf.ui.close("message-box")
+		guard = guard + 1
+	end
+end
+lf.on("draw-hud", "perf_dismiss")
 local function streamed() return lf.world.space() == "exterior" and lf.world.building_door(0) ~= nil end
 local function outside() return lf.world.space() == "exterior" end
 local function mark(n)

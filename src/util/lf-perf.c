@@ -98,7 +98,7 @@ static gchar *configured_log;
 
 static const gchar *const stage_names[LF_PERF_N_STAGES] = {
 	"update", "stream", "light", "sky", "terrain", "models", "flats", "actors", "ui", "upload",
-	"shadows", "look"
+	"shadows", "look", "mw"
 };
 
 static const gchar *const counter_names[LF_PERF_N_COUNTERS] = {
