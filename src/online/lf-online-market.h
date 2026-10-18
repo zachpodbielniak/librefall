@@ -57,7 +57,8 @@ G_BEGIN_DECLS
 /**
  * LfTradeAction:
  * @LF_TRADE_ACTION_INVITE: ask the player named by the target account to
- *   trade (nick "invite")
+ *   trade; an empty target asks the nearest player near enough (nick
+ *   "invite")
  * @LF_TRADE_ACTION_ACCEPT: accept the invitation from the target account
  *   (nick "accept")
  * @LF_TRADE_ACTION_DECLINE: decline the invitation (nick "decline")
@@ -144,10 +145,24 @@ GType lf_trade_state_get_type(void) G_GNUC_CONST;
  *   aa{sv} (nick "mailbox")
  * @LF_MARKET_ACTION_COLLECT: take a delivery: args "entry" t; body
  *   "entry" a{sv} with the item state to add to the pack (nick "collect")
- * @LF_MARKET_ACTION_NOTIFY: (server only) a pushed event: body "kind" u
+ * @LF_MARKET_ACTION_NOTIFY: a pushed event, from the server only: body "kind" u
  *   (#LfMarketDeliveryKind), "text" s, "coins" x (the purse) (nick "notify")
+ * @LF_MARKET_ACTION_RESOLVE: after a lost connection, which goods-moving
+ *   requests the server carried out: args "pending" a(uss) (the action,
+ *   the request's intent, the market item id of a collect, else ""; a
+ *   trade offer is resolved as %LF_MARKET_ACTION_SELL); body "resolved"
+ *   aa{sv}: "action" u, "intent" s, "applied" b, and for an applied
+ *   collect "entry" a{sv} with the item (nick "resolve")
  *
  * What a market request asks for; the reply echoes it.
+ *
+ * Every request that moves goods between the game and the market
+ * (sell, deposit, withdraw, collect, a trade's offer-item) carries an
+ * "intent" s: a client-chosen id of 1 .. 32 characters (letters, digits,
+ * "-", "_"), unique per request.  The server derives the ledger's
+ * durable operation (and a listed or offered item's market id) from the
+ * account and the intent, so a request is carried out at most once and
+ * %LF_MARKET_ACTION_RESOLVE can tell afterwards whether it was.
  */
 typedef enum {
 	LF_MARKET_ACTION_BROWSE,
@@ -162,7 +177,8 @@ typedef enum {
 	LF_MARKET_ACTION_WITHDRAW,
 	LF_MARKET_ACTION_MAILBOX,
 	LF_MARKET_ACTION_COLLECT,
-	LF_MARKET_ACTION_NOTIFY
+	LF_MARKET_ACTION_NOTIFY,
+	LF_MARKET_ACTION_RESOLVE
 } LfMarketAction;
 
 GType lf_market_action_get_type(void) G_GNUC_CONST;
@@ -409,6 +425,8 @@ lf_online_market_browse(
  * @minimum: the lowest first bid
  * @buyout: the buy-now price, 0 for none
  * @duration: how long the lot runs
+ * @intent: (nullable): the request's intent id (lf_online_market_new_intent());
+ *   %NULL lets the server choose one, and the request cannot be resolved
  *
  * Returns: the request id, or 0
  */
@@ -421,7 +439,8 @@ lf_online_market_sell(
 	const gchar      *slot,
 	gint64            minimum,
 	gint64            buyout,
-	LfMarketDuration  duration
+	LfMarketDuration  duration,
+	const gchar      *intent
 );
 
 /**
@@ -463,6 +482,7 @@ lf_online_market_lot_request(
  * @self: an #LfOnlineMarket
  * @action: %LF_MARKET_ACTION_DEPOSIT or %LF_MARKET_ACTION_WITHDRAW
  * @coins: how much gold
+ * @intent: (nullable): the request's intent id, as for lf_online_market_sell()
  *
  * Returns: the request id, or 0
  */
@@ -470,21 +490,52 @@ guint64
 lf_online_market_coins_request(
 	LfOnlineMarket *self,
 	LfMarketAction  action,
-	gint64          coins
+	gint64          coins,
+	const gchar    *intent
 );
 
 /**
  * lf_online_market_collect:
  * @self: an #LfOnlineMarket
  * @entry: a mailbox entry id
+ * @intent: (nullable): the request's intent id, as for lf_online_market_sell()
  *
  * Returns: the request id, or 0
  */
 guint64
 lf_online_market_collect(
 	LfOnlineMarket *self,
-	guint64         entry
+	guint64         entry,
+	const gchar    *intent
 );
+
+/**
+ * lf_online_market_resolve:
+ * @self: an #LfOnlineMarket
+ * @pending: (transfer none): the unanswered requests, a(uss): the action
+ *   (%LF_MARKET_ACTION_SELL also for a trade offer), the intent, the
+ *   market item id of a collect ("" otherwise)
+ *
+ * Asks the server which of them it carried out (%LF_MARKET_ACTION_RESOLVE).
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_resolve(
+	LfOnlineMarket *self,
+	GVariant       *pending
+);
+
+/**
+ * lf_online_market_new_intent:
+ *
+ * A fresh intent id for a goods-moving request: 32 random hexadecimal
+ * digits.
+ *
+ * Returns: (transfer full): the id
+ */
+gchar *
+lf_online_market_new_intent(void);
 
 /**
  * lf_online_market_trade:
@@ -493,6 +544,8 @@ lf_online_market_collect(
  * @target: (nullable): the partner's account (invite, accept, decline)
  * @number: the gold (set-gold) or the item index (remove-item)
  * @item_state: (transfer none) (nullable): the item (offer-item)
+ *
+ * For offer-item, @target carries the offer's intent id (nullable).
  *
  * Returns: %TRUE when sent
  */

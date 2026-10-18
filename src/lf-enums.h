@@ -1872,6 +1872,9 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_RECIPES: a profession's recipes and the crafting
  *   timing act (M13, U13.1)
  * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_MARKET: the auction house window (M18, U18.1)
+ * @LF_UI_WINDOW_KIND_PLAYER_TRADE: the trade window between two players
+ *   (M18, U18.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1933,7 +1936,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_ONLINE,
 	LF_UI_WINDOW_KIND_PROFESSIONS,
 	LF_UI_WINDOW_KIND_RECIPES,
-	LF_UI_WINDOW_KIND_MATERIALS_BAG
+	LF_UI_WINDOW_KIND_MATERIALS_BAG,
+	LF_UI_WINDOW_KIND_MARKET,
+	LF_UI_WINDOW_KIND_PLAYER_TRADE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

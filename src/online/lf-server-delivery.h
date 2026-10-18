@@ -106,7 +106,8 @@ lf_server_delivery_unref(LfServerDelivery *self);
  *
  * Returns: (transfer floating): a{sv}: "id" t, "kind" u, "item" a{sv}
  *   (lf_market_item_to_variant(), when there is an item), "name" s,
- *   "coins" x, "from" s, "house" s, "note" s, "created" x, "trade" t
+ *   "coins" x, "from" s, "house" s, "note" s, "created" x, "trade" t;
+ *   without the state, "item-id" s (the market item's id, "" for none)
  */
 GVariant *
 lf_server_delivery_to_variant(

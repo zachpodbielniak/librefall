@@ -115,6 +115,8 @@ static const struct {
 	{ "fish", "Fish (cast, reel, repeat)", "interaction" },
 	{ "professions", "Professions", "interface" },
 	{ "materials-bag", "Materials bag", "interface" },
+	/* M18 (U18.1): unbound by default (features: online) */
+	{ "trade", "Trade with the nearest player", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

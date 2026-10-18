@@ -142,6 +142,12 @@ lf_server_delivery_to_variant(
 	g_variant_dict_insert(&dict, "trade", "t", self->trade);
 	g_variant_dict_insert(&dict, "name", "s",
 	                      self->item != NULL ? lf_market_item_get_name(self->item) : "");
+	/* a listing names the market item (a collect's resolution needs it);
+	 * the stored form has it inside "item" */
+	if (!with_state)
+		g_variant_dict_insert(&dict, "item-id", "s",
+		                      self->item != NULL && lf_market_item_get_id(self->item) != NULL
+		                      ? lf_market_item_get_id(self->item) : "");
 	if (self->item != NULL && with_state)
 		g_variant_dict_insert_value(&dict, "item", lf_market_item_to_variant(self->item));
 	return g_variant_dict_end(&dict);

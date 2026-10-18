@@ -735,3 +735,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =professions/lf-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
 | =professions/lf-fishing.h= | [[file:../professions/fishing.org][professions/fishing.org]] |
 | =ui/windows/professions/lf-ui-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =online/lf-online-market.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-server-item-authority.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-server-delivery.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-server-market.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-online-goods.h= | [[file:../online/market.org][online/market.org]] |
+| =ui/windows/online/lf-ui-market-window.h= | [[file:../manual/online.org][manual/online.org]] |

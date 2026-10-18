@@ -187,6 +187,14 @@ lf_item_set_uid(
 	note_uid(uid);
 }
 
+void
+lf_item_renew_uid(LfItem *self)
+{
+	g_return_if_fail(LF_IS_ITEM(self));
+
+	self->uid = take_uid();
+}
+
 /* =========================================================================
  * Construction (DFU ItemBuilder)
  * ========================================================================= */

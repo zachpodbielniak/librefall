@@ -1624,6 +1624,27 @@ lf_server_get_player_name(
 	return peer != NULL ? lf_server_identity_get_display_name(peer->identity) : NULL;
 }
 
+GPtrArray *
+lf_server_list_players(LfServer *self)
+{
+	GHashTableIter iter;
+	GPtrArray *accounts;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	accounts = g_ptr_array_new_with_free_func(g_free);
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0)
+			g_ptr_array_add(accounts, g_strdup(lf_server_identity_get_account(peer->identity)));
+	}
+	return accounts;
+}
+
 gboolean
 lf_server_is_guest(
 	LfServer    *self,
