@@ -85,6 +85,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =materials-bag= | CapsLock (the materials bag, with =professions.enabled=; M13) |
 | =fish= | F (cast near water, reel at a bite, toggle the repeat; strikes a craft's timing act in the recipes window; with =fishing.enabled=; M13) |
 | =trade= | unbound (asks the nearest player near enough to trade, with =features: online=; M18; bind it under =input:= or in the key binding window) |
+| =crafting-orders= | unbound (opens the notice board of crafting orders, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |
