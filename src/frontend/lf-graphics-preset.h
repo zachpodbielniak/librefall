@@ -25,6 +25,7 @@
 #include "lf-types.h"
 #include "lf-enums.h"
 #include "config/lf-config.h"
+#include "look/lf-render-quality.h"
 
 G_BEGIN_DECLS
 
@@ -33,13 +34,23 @@ G_BEGIN_DECLS
  * @view_distance: `world.view-distance`
  * @texture_filter: `video.texture-filter`
  * @render_scale: `video.render-scale`
+ * @shadows: `video.shadows` (M14)
+ * @clustered_lights: `video.clustered-lights` (M14)
+ * @volumetric_air: `video.volumetric-air` (M14)
+ * @interior_lighting: `video.interior-lighting` (M14)
+ * @lut_time_of_day: `video.lut-time-of-day` (M14)
  *
  * What a preset sets (lf_graphics_preset_get_values()).
  */
 typedef struct {
-	gint         view_distance;
-	const gchar *texture_filter;
-	gdouble      render_scale;
+	gint               view_distance;
+	const gchar       *texture_filter;
+	gdouble            render_scale;
+	LfShadowQuality    shadows;
+	gboolean           clustered_lights;
+	gboolean           volumetric_air;
+	LfInteriorLighting interior_lighting;
+	gboolean           lut_time_of_day;
 } LfGraphicsPresetValues;
 
 /**
@@ -49,7 +60,9 @@ typedef struct {
  *
  * low: view distance 1, point sampling, render scale 0.5; medium (the
  * defaults): 2, point-mipmapped, 1; high: 3, bilinear, 1; ultra: 4,
- * trilinear, 1.
+ * trilinear, 1.  M14: low and medium keep the classic lighting; high
+ * adds medium shadows, clustered lights, daylit interiors and the
+ * time-of-day grade; ultra high shadows and the volumetric air too.
  *
  * Returns: %FALSE for %LF_GRAPHICS_PRESET_CUSTOM or an unknown value
  */

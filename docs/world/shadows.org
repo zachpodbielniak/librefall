@@ -1,0 +1,87 @@
+#+title: Shadows, volumetric air, clustered lights and interior rules
+#+description: M14 lighting on libregnum's renderer: video.shadows (cascaded sun and moon, the torch's, spells' and key lights' cubes), video.volumetric-air, video.clustered-lights, video.interior-lighting, the graphics presets, the shadow pass in the game window, the perf numbers
+#+authors: Zach Podbielniak
+#+categories: librefall world lighting m14
+#+created: 2026-10-17T23:00:00-04:00
+#+updated: 2026-10-17T23:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M14 unit U14.1 ([[file:../design/m14-contract.org][m14-contract.org]]).  Classic Daggerfall casts no shadows and lights every candle the same day and night; librefall keeps that look by default.  Four =video.*= options add what Daggerfall Unity's lighting settings and Daggerfall Online's look work offer, all on libregnum's renderer (upstream first):
+
+| Option | Default | What |
+|--------+---------+------|
+| =video.shadows= | =off= | 3D shadow maps: the sun or moon in cascades, the torch, spell lights and key lights in cubes |
+| =video.shadow-distance= | 80 | how far (metres) the sun's and moon's shadows reach |
+| =video.spell-shadows= | true | spell lights compete for shadow cubes (Daggerfall Unity's =EnableSpellShadows=) |
+| =video.volumetric-air= | false | the light scattered in the air: dust in dungeons, haze and shafts at dawn and dusk |
+| =video.volumetric-density= | 1 | the air's thickness, a multiple of librefall's own |
+| =video.clustered-lights= | false | the light grid stacked into 4 metre layers of up to 32 lights a cell |
+| =video.interior-lighting= | =classic= | =daylight=: windows light interiors by day, candles alone at night |
+
+The colour lookup tables (=video.lut-*=, =video.colour-lut=) are in [[file:../look/luts.org][look/luts.org]].  None of these is saved in a game; they are configuration options ([[file:../manual/options.org][manual/options.org]]).
+
+* Shadows (=video.shadows=)
+
+=LfLighting= owns a libregnum =LrgShadowRenderer= while shadows are on ([[file:../../deps/libregnum/docs/modules/lighting/shadow-renderer.org][libregnum: shadow-renderer.org]]).  =lf_shadow_settings_for_quality()= (=src/look/lf-render-quality.h=) maps the quality:
+
+| Quality | Sun cascades | Cascade side | Sun reach | Shadowed point lights | Cube face side | Filter |
+|---------+--------------+--------------+-----------+-----------------------+----------------+--------|
+| =off= | 0 | | | 0 | | |
+| =low= | 1 | 1024 | half the distance | 0 | | 3 x 3 |
+| =medium= | 2 | 2048 | the distance | 1 (the torch) | 256 | 3 x 3 |
+| =high= | 3 | 2048 | the distance | 2 | 512 | 3 x 3 |
+| =ultra= | 4 | 2048 | 1.5 x the distance | 4 | 512 | 5 x 5 |
+
+Point light shadows reach 40 metres from the eye.  Which lights get a cube is libregnum's pick by shadow priority, then distance: the player's torch first (=LF_SHADOW_PRIORITY_TORCH=), then spell lights (the Light spell, missiles, impacts, the casting hand; =LF_SHADOW_PRIORITY_SPELL=, while =video.spell-shadows= is on), then the space's own lights nearest the eye (candles, torches, braziers, lamp posts: the key lights, =LF_SHADOW_PRIORITY_KEY=).  The sun's cascades exist outside by day; at night the faint moon casts them.
+
+** The shadow pass
+
+The game window draws the passes first in its =pre_draw= (=src/game/lf-game-lighting.c=), before the 3D camera and any render texture (retro mode, the render scale, the grade) are bound:
+
+1. =lf_lighting_prepare_shadows()= hands this frame's lights to the light set (the same ids the draw uses) and plans the passes for the view the 3D pass is about to use (the rig's eye and target, or the travel view's lifted camera; the window's aspect; =video.fov=).
+2. Each pass not current (below) is bound with =lf_lighting_begin_shadow_pass()=; while it is, =lf_lighting_get_draw_shader()= is the caster shader and =lf_lighting_is_shadow_pass()= is true, so the usual draw paths draw only casters: outside =lf_overworld_draw()= draws the terrain and the pixel scenes (not the sky), inside =lf_scene_draw()= draws the scene's models, objects and props (not its billboards).
+3. Model batches cull their chunks against the pass's frustum (=draw_casters()= in =src/assets/lf-model-batch.c=): a torch's cube face sees the few chunks within its radius, not the whole dungeon.  The terrain and the pixel scenes are culled by the overworld as for the camera (=current_frustum()= reads the pass's matrices).
+4. =lf_lighting_begin_draw()= then binds the atlases and the shader darkens what the casters hide.
+
+The renderer's pass cache (=SHADOW_REFRESH_FRAMES=, 8): a pass whose light and camera have not moved since its tile was drawn is reused (=lf_lighting_shadow_pass_is_current()=); still key lights and a still player cost nothing, moving casters (doors) show within 8 frames.  New lights (another space, streamed pixels) invalidate every tile.
+
+** Limits
+
+- Billboards (trees, flats, foes, NPCs, loot) neither cast nor receive shadows: they face the eye, not the light.  Billboard shadows (Daggerfall Unity's =GeneralBillboardShadows=, =NatureBillboardShadows=, =MobileNPCShadows=) need sprites turned to the light in the pass; left for U14.3's low-poly trees.
+- The torch sits at the eye, so its shadows lie behind what the player sees: they show as darker corners beside pillars and doorways and on the far side of objects when the camera is in third person.  Spell lights and key lights throw the visible shadows.
+
+* Volumetric air (=video.volumetric-air=)
+
+=lf_air_settings_for()= gives the air of the space: dungeons a dusty air (0.03 per metre, Henyey-Greenstein g 0.35) the torch and the braziers glow in; interiors a lighter one; outside a thin haze by day that thickens and warms while the sun is low (up to 0.006 per metre, g 0.8), so shafts form behind buildings at dawn and dusk; none at night.  =video.volumetric-density= scales it (0 turns it off).  libregnum marches each fragment's view ray (=lrg_light_set_set_air()=) through the sun's cascades and the shadowed point lights' cubes: without =video.shadows= the air glows evenly (no shafts).  The sky is drawn by the overworld's own sky dome and gets no air.
+
+* Clustered lights (=video.clustered-lights=)
+
+The light grid (M4: every light lights its own surroundings) lists up to 16 lights per 2D cell, so a dungeon's stacked levels share their columns and some candles go dark where many overlap.  Clustered, the grid is 6 layers of 4 metres around the eye (the outer layers reaching on without end) with up to 32 lights a cluster over a 512 metre square (64 cells of 8 m: the full 1024 m grid times the layers would upload 16 MB a frame) (=lrg_light_set_set_grid_layers()=, =set_grid_slots()=); every fragment reads its own cluster.  Billboards read the same clusters.
+
+* Interior lighting rules (=video.interior-lighting=)
+
+=classic= keeps Daggerfall Unity's levels: a lit interior's day or night ambient, the candles always the same, the windows dark (=DaggerfallInterior=: =WindowStyle.Disabled=).  =daylight= applies =lf_interior_lighting_rules()= with the day's strength d = the daylight scale x the weather's sunlight:
+
+- the ambient moves from 0.8 x the classic level (darker corners, the candles carry the room at night) toward a daylit 0.42 grey by d;
+- the interior's own lights (Daggerfall's interior light flats: candles, chandeliers, braziers) burn at 1 - 0.55 d: daylight dominates them, at night they are full;
+- every window lets in a warm white light of 1.25 d reaching 7 metres, a metre inside the glass (toward the room's middle), at most 24 per interior.
+
+The windows are found when the interior is built: =lf_interior_builder_build()= records every face of the interior's models whose texture is a window (=lf_assets_is_exterior_window()=, Daggerfall Unity's =ClimateSwaps.IsExteriorWindow=) with its centre and normal as scene data (=lf_lighting_scene_add_window()=).
+
+* Graphics presets
+
+The presets ([[file:../frontend/graphics.org][frontend/graphics.org]]) keep the classic lighting at low and medium (medium is the defaults); high adds =video.shadows: medium=, clustered lights, daylit interiors and the time-of-day grade; ultra =video.shadows: high= and the volumetric air.
+
+* Script API
+
+=lf.lighting.shadow_passes()=, =shadow_ready()=, =shadow_cascades()=, =shadow_lights()=, =air()=, =cluster_slots()=, =window_lights()= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* Performance
+
+Measured with =tests/perf/run-perf.sh= (see [[file:performance.org][performance.org]], "M14 lighting").
+
+* Tests
+
+=tests/test-m14-lighting.c= (the options, the tables, the rules, the presets, the session's interior, the headless no-op); libregnum's =tests/test-shadow-renderer.c= and =tests/test-light-set.c= (=/light-set/shader-shadows= renders the sun's and a point light's shadows on the GPU); =tests/window/m14-lighting.lua= (the shots).

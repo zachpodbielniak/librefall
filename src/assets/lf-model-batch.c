@@ -19,8 +19,10 @@
 
 #include "librefall.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-frustum-private.h"
 
 #include <libregnum.h>
+#include <rlgl.h>
 #include <string.h>
 
 typedef struct {
@@ -484,6 +486,70 @@ lf_model_batch_upload(
 	return lrg_static_batch_upload(self->batch, error);
 }
 
+/* raylib's Matrix by element number (OpenGL column-major) */
+static void
+matrix_floats(
+	Matrix  m,
+	gfloat *out
+){
+	out[0] = m.m0;   out[1] = m.m1;   out[2] = m.m2;   out[3] = m.m3;
+	out[4] = m.m4;   out[5] = m.m5;   out[6] = m.m6;   out[7] = m.m7;
+	out[8] = m.m8;   out[9] = m.m9;   out[10] = m.m10; out[11] = m.m11;
+	out[12] = m.m12; out[13] = m.m13; out[14] = m.m14; out[15] = m.m15;
+}
+
+/*
+ * draw_casters:
+ * M14 (U14.1): in a shadow pass only the chunks inside the pass's
+ * frustum (a cube face reaches the light's radius, a cascade its box)
+ * are drawn: the frustum of rlgl's projection x view x the current
+ * transform (props and objects push one), against each chunk's
+ * batch-space bounds.  A cube face of a torch sees a few chunks of a
+ * whole dungeon.
+ */
+static void
+draw_casters(LfModelBatch *self)
+{
+	LrgStaticBatch *batch;
+	LfFrustum frustum;
+	gfloat view[16];
+	gfloat model[16];
+	gfloat proj[16];
+	gfloat view_model[16];
+	guint count;
+	guint i;
+	guint c;
+	guint r;
+	guint k;
+
+	batch = self->batch;
+	matrix_floats(rlGetMatrixModelview(), view);
+	matrix_floats(rlGetMatrixTransform(), model);
+	matrix_floats(rlGetMatrixProjection(), proj);
+	for (c = 0; c < 4; c++) {
+		for (r = 0; r < 4; r++) {
+			gfloat sum;
+
+			sum = 0.0f;
+			for (k = 0; k < 4; k++)
+				sum += view[k * 4 + r] * model[c * 4 + k];
+			view_model[c * 4 + r] = sum;
+		}
+	}
+	lf_frustum_init(&frustum, view_model, proj);
+	count = lrg_static_batch_get_chunk_count(batch);
+	for (i = 0; i < count; i++) {
+		gfloat min[3];
+		gfloat max[3];
+
+		if (!lrg_static_batch_get_chunk_bounds(batch, i, &min[0], &min[1], &min[2],
+		                                       &max[0], &max[1], &max[2]) ||
+		    !lf_frustum_test_box(&frustum, min, max))
+			continue;
+		lrg_static_batch_draw_chunk(batch, i);
+	}
+}
+
 void
 lf_model_batch_draw(
 	LfModelBatch *self,
@@ -498,7 +564,10 @@ lf_model_batch_draw(
 	shader = lf_lighting_get_draw_shader();
 	if (shader != NULL)
 		lrg_static_batch_set_shader(self->batch, shader);
-	lrg_static_batch_draw(self->batch, layer_mask);
+	if (lf_lighting_is_shadow_pass() && layer_mask == LRG_STATIC_BATCH_ALL_LAYERS)
+		draw_casters(self);
+	else
+		lrg_static_batch_draw(self->batch, layer_mask);
 	if (shader != NULL)
 		lrg_static_batch_set_shader(self->batch, NULL);
 }

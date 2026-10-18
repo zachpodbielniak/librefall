@@ -518,6 +518,11 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M14 (U14.1): shadows, volumetric air, clustered lights, interior
+ * lighting rules, colour lookup tables */
+#include "look/lf-render-quality.h"
+#include "look/lf-look-luts.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

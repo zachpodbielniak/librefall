@@ -18,12 +18,21 @@
  *   light_x(i), light_y(i), light_z(i), light_radius(i)
  *                             one of them (engine space), zero-based
  *   enabled(), set_enabled(b) the debug switch: false draws unlit
+ *   M14 (U14.1), as of the last frame drawn:
+ *   shadow_passes()           shadow passes planned (0: none)
+ *   shadow_ready()            every pass rendered (the atlases sampled)
+ *   shadow_cascades()         sun cascades planned
+ *   shadow_lights()           point lights with a shadow cube
+ *   air()                     the volumetric air is on
+ *   cluster_slots()           lights per light grid cell (16 classic)
+ *   window_lights()           daylight window lights of the interior
  *
  * Script values are scalars, so colours are read one channel per call.
  */
 
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
+#include "world/lf-lighting-private.h"
 
 /* the session's lighting (LF_ERROR_UNSUPPORTED without a session) */
 static LfLighting *
@@ -332,6 +341,98 @@ host_lighting_set_enabled(
 	return TRUE;
 }
 
+/* --- M14 (U14.1): shadows, air, clusters, windows --- */
+
+typedef enum {
+	QUERY_SHADOW_PASSES,
+	QUERY_SHADOW_READY,
+	QUERY_SHADOW_CASCADES,
+	QUERY_SHADOW_LIGHTS,
+	QUERY_AIR,
+	QUERY_CLUSTER_SLOTS,
+	QUERY_WINDOW_LIGHTS
+} Query;
+
+/* one of the M14 numbers (see the file comment); 0 / false before the
+ * lighting drew (no light set or renderer yet) */
+static gboolean
+m14_query(
+	gpointer      user_data,
+	const gchar  *name,
+	Query         query,
+	guint         n_args,
+	GValue       *return_value,
+	GError      **error
+){
+	LfLighting *lighting;
+	LrgShadowRenderer *shadows;
+	LrgLightSet *set;
+
+	if (!lf_script_check_arity(name, n_args, 0, 0, error))
+		return FALSE;
+	lighting = require_lighting(user_data, name, error);
+	if (lighting == NULL)
+		return FALSE;
+	shadows = lf_lighting_get_shadow_renderer(lighting);
+	set = lf_lighting_get_light_set(lighting);
+	switch (query) {
+	case QUERY_SHADOW_PASSES:
+		lf_script_return_int(return_value, shadows != NULL ?
+		                       (gint64)lrg_shadow_renderer_get_pass_count(shadows) : 0);
+		break;
+	case QUERY_SHADOW_READY:
+		lf_script_return_boolean(return_value, shadows != NULL &&
+		                         lrg_shadow_renderer_is_ready(shadows));
+		break;
+	case QUERY_SHADOW_CASCADES:
+		lf_script_return_int(return_value, shadows != NULL ?
+		                       (gint64)lrg_shadow_renderer_get_cascade_count(shadows) : 0);
+		break;
+	case QUERY_SHADOW_LIGHTS:
+		lf_script_return_int(return_value, shadows != NULL ?
+		                       (gint64)lrg_shadow_renderer_get_point_count(shadows) : 0);
+		break;
+	case QUERY_AIR:
+		lf_script_return_boolean(return_value, set != NULL &&
+		                         lrg_light_set_get_air(set, NULL, NULL, NULL));
+		break;
+	case QUERY_CLUSTER_SLOTS:
+		lf_script_return_int(return_value, set != NULL ?
+		                       (gint64)lrg_light_set_get_grid_slots(set) :
+		                       (gint64)LRG_LIGHT_SET_GRID_SLOTS);
+		break;
+	case QUERY_WINDOW_LIGHTS:
+	default:
+		lf_script_return_int(return_value,
+		                       (gint64)lf_lighting_get_window_light_count(lighting));
+		break;
+	}
+	return TRUE;
+}
+
+#define M14_HOST(fn, query) \
+	static gboolean \
+	fn( \
+		LrgScripting  *scripting, \
+		guint          n_args, \
+		const GValue  *args, \
+		GValue        *return_value, \
+		gpointer       user_data, \
+		GError       **error \
+	){ \
+		(void)scripting; \
+		(void)args; \
+		return m14_query(user_data, "lf.lighting." #fn, query, n_args, return_value, error); \
+	}
+
+M14_HOST(shadow_passes, QUERY_SHADOW_PASSES)
+M14_HOST(shadow_ready, QUERY_SHADOW_READY)
+M14_HOST(shadow_cascades, QUERY_SHADOW_CASCADES)
+M14_HOST(shadow_lights, QUERY_SHADOW_LIGHTS)
+M14_HOST(air, QUERY_AIR)
+M14_HOST(cluster_slots, QUERY_CLUSTER_SLOTS)
+M14_HOST(window_lights, QUERY_WINDOW_LIGHTS)
+
 const LfHostFunction lf_script_api_lighting_functions[] = {
 	{ "lf_lighting_ambient", host_lighting_ambient },
 	{ "lf_lighting_sun", host_lighting_sun },
@@ -344,5 +445,12 @@ const LfHostFunction lf_script_api_lighting_functions[] = {
 	{ "lf_lighting_light_radius", host_lighting_light_radius },
 	{ "lf_lighting_enabled", host_lighting_enabled },
 	{ "lf_lighting_set_enabled", host_lighting_set_enabled },
+	{ "lf_lighting_shadow_passes", shadow_passes },
+	{ "lf_lighting_shadow_ready", shadow_ready },
+	{ "lf_lighting_shadow_cascades", shadow_cascades },
+	{ "lf_lighting_shadow_lights", shadow_lights },
+	{ "lf_lighting_air", air },
+	{ "lf_lighting_cluster_slots", cluster_slots },
+	{ "lf_lighting_window_lights", window_lights },
 	{ NULL, NULL }
 };

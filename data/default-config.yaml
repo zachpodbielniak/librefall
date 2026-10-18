@@ -38,6 +38,28 @@ video:
   dungeon-textures: classic
   # Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) [0.25 .. 1]
   render-scale: 1
+  # 3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the torch), high (three cascades, two shadowed lights: the torch and a spell or a key light), ultra (four cascades, four shadowed lights, softer edges) (M14) [off, low, medium, high, ultra]
+  shadows: off
+  # How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, ultra: one and a half) (M14) [10 .. 1000]
+  shadow-distance: 80
+  # Spell lights (Light, missiles, impacts, the casting hand) cast shadows when video.shadows has shadowed lights (high and ultra; medium shadows the torch only) (M14)
+  spell-shadows: true
+  # Light in the air: dust that the torch and the braziers shine through in dungeons, sun shafts behind buildings at dawn and dusk; shafts need video.shadows (M14)
+  volumetric-air: false
+  # How thick the volumetric air is, as a multiple of librefall's own (0 .. 4) (M14) [0 .. 4]
+  volumetric-density: 1
+  # Sort the point lights into clusters of the light grid stacked 4 metres high with up to 32 lights each, so every candle and torch of stacked dungeon levels lights its own surroundings (classic: one layer of 16) (M14)
+  clustered-lights: false
+  # Building interiors: classic (the day or night ambient) or daylight (daylight through the windows by day with the candles dimmed, the candles alone at night) (M14) [classic, daylight]
+  interior-lighting: classic
+  # Grade the 3D view with colour lookup tables blended by the hour (dawn, day, dusk, night), the weather (rain, snow, fog) and the space (dungeons), on top of colour.* (M14)
+  lut-time-of-day: false
+  # How much of the lookup tables' colour the 3D view takes (0 .. 1) (M14) [0 .. 1]
+  lut-strength: 1
+  # A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables of video.lut-time-of-day (null: none) (M14)
+  lut-dir: null
+  # A .cube colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables (null: none) (M14)
+  colour-lut: null
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]

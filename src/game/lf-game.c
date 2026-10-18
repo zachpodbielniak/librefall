@@ -1750,6 +1750,9 @@ lf_game_window_pre_draw(LrgGameTemplate *template)
 	game = LF_GAME_WINDOW(template)->game;
 	game->retro_active = FALSE;
 	lrg_game_template_get_window_size(template, &width, &height);
+	/* M14 (U14.1): the shadow passes, before any 3D target is bound (the
+	 * 3D target keeps the window's aspect) */
+	lf_game_draw_shadows(game, width, height);
 	if (game->world_ready && !game->loading && !lf_game_front_end_active(game) &&
 	    view_target_size(game, width, height, &rw, &rh, &point)) {
 		if (game->retro_target != NULL && (grl_render_texture_get_width(game->retro_target) != rw ||
