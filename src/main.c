@@ -10,7 +10,8 @@
  *   3. C configuration (compiled with crispy, may connect hooks)
  *   4. command line overrides
  *   5. Daggerfall data directory resolved (LIBREFALL_ARENA2 wins)
- *   6. mods discovered and loaded (overlays over ARENA2, script handlers)
+ *   6. mods discovered and loaded (overlays over ARENA2, script handlers);
+ *      with --sandbox the process is sandboxed right after (M20)
  *   7. a new game (the default: LfSession + LfNewGame, windowed through
  *      LfGame or headless with --no-window), or the viewer when a viewer
  *      flag is given (--location, --dungeon, --building, --overworld,
@@ -36,6 +37,7 @@
 #define LF_EXIT_LOAD        (7)  /* --load could not restore the slot */
 #define LF_EXIT_UPGRADE     (8)  /* --upgrade-saves could not convert a slot */
 #define LF_EXIT_VR          (9)  /* --vr: no OpenXR runtime, headset or VR build */
+#define LF_EXIT_SANDBOX     (10) /* --sandbox could not be applied */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -81,6 +83,7 @@ static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
 static gboolean   opt_vr = FALSE;
+static gboolean   opt_sandbox = FALSE;
 static gchar     *opt_quest_source = NULL;
 static gchar     *opt_dfu_path = NULL;
 static gchar    **opt_start_quest = NULL;
@@ -190,6 +193,9 @@ static GOptionEntry entries[] = {
 	  "Override an option, e.g. -s video.fov=75 (repeatable)", "KEY=VALUE" },
 	{ "vr", 0, 0, G_OPTION_ARG_NONE, &opt_vr,
 	  "Play in a VR headset through OpenXR (video.vr); exit 9 without a runtime or headset", NULL },
+	{ "sandbox", 0, 0, G_OPTION_ARG_NONE, &opt_sandbox,
+	  "Run sandboxed (sandbox.enabled): no programs, no writes but the saves and saved variables, "
+	  "no network offline; exit 10 when the sandbox cannot be applied", NULL },
 	{ "verbose", 'v', 0, G_OPTION_ARG_NONE, &opt_verbose,
 	  "Print debug messages", NULL },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
@@ -240,7 +246,7 @@ static const gchar help_description[] =
 	"  0 ok, 1 usage, 2 data missing or unreadable, 3 configuration,\n"
 	"  4 game failed, 5 --script failed to load, 6 --script never quit,\n"
 	"  7 --load failed, 8 --upgrade-saves failed, 9 --vr found no OpenXR\n"
-	"  runtime or headset;\n"
+	"  runtime or headset, 10 --sandbox could not be applied;\n"
 	"  a --script's lf.test.quit(N) exits with N\n"
 	"\n"
 	"Examples:\n"
@@ -248,6 +254,8 @@ static const gchar help_description[] =
 	"  librefall --new-game --quick-start\n"
 	"  librefall --vr --new-game -s vr.turn=smooth -s vr.seated=true\n"
 	"  librefall --vr --no-window --frames 0      (is the headset ready?)\n"
+	"  librefall --sandbox --new-game\n"
+	"  librefall --sandbox -s sandbox.bubblewrap=auto -s sandbox.write-paths=~/Pictures\n"
 	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka\n"
 	"  librefall -s start.skip-intro=true -s start.skip-chargen=true\n"
 	"  librefall --new-game --no-start-in-dungeon --camera third\n"
@@ -505,6 +513,9 @@ apply_cli_overrides(LfConfig *config)
 	/* M14 (U14.7): the headset */
 	if (opt_vr)
 		g_object_set(config, "video-vr", TRUE, NULL);
+	/* M20: the sandbox */
+	if (opt_sandbox)
+		g_object_set(config, "sandbox-enabled", TRUE, NULL);
 	/* lanes: the quest sources */
 	if (opt_quest_source != NULL)
 		g_object_set(config, "quests-source", opt_quest_source, NULL);
@@ -1777,6 +1788,108 @@ run_new_game(
 }
 
 /*
+ * sandbox_network:
+ * M20: what network the sandboxed game keeps.  Offline play (the only
+ * play on this build) needs none; the online feature (M16) asks for
+ * LRG_SANDBOX_NETWORK_CLIENT with its server's port when it is on.
+ */
+static LrgSandboxNetwork
+sandbox_network(
+	LfConfig *config,
+	guint16  *port
+){
+	(void)config;
+	*port = 0;
+	return LRG_SANDBOX_NETWORK_NONE;
+}
+
+/*
+ * sandbox_reexec_bwrap:
+ * M20: sandbox.bubblewrap re-executes the process inside bubblewrap
+ * (once: the process inside sees LIBREFALL_SANDBOX_OUTER).  Returns only
+ * when it did not re-execute: "never", already inside, or "auto" without
+ * a usable bwrap; FALSE when "always" cannot have it (reported).
+ */
+static gboolean
+sandbox_reexec_bwrap(
+	LfConfig     *config,
+	const gchar  *arena2,
+	gchar       **original
+){
+	g_autoptr(LrgSandbox) policy = NULL;
+	g_autofree gchar *bwrap = NULL;
+	g_autofree gchar *exe = NULL;
+	g_auto(GStrv) command = NULL;
+	g_auto(GStrv) args = NULL;
+	LrgSandboxNetwork network;
+	gint mode;
+	guint16 port;
+
+	g_object_get(config, "sandbox-bubblewrap", &mode, NULL);
+	if (mode == LF_SANDBOX_BUBBLEWRAP_NEVER || g_getenv(LF_SANDBOX_OUTER_ENV) != NULL)
+		return TRUE;
+	bwrap = g_find_program_in_path("bwrap");
+	if (bwrap == NULL) {
+		if (mode == LF_SANDBOX_BUBBLEWRAP_ALWAYS) {
+			g_printerr("librefall: --sandbox: sandbox.bubblewrap=always but bwrap is not installed\n");
+			return FALSE;
+		}
+		g_message("sandbox: bwrap is not installed; the in-process sandbox only");
+		return TRUE;
+	}
+
+	/* the same program and arguments, inside bubblewrap */
+	exe = g_file_read_link("/proc/self/exe", NULL);
+	command = g_strdupv(original);
+	if (exe != NULL) {
+		g_free(command[0]);
+		command[0] = g_steal_pointer(&exe);
+	}
+	network = sandbox_network(config, &port);
+	policy = lf_sandbox_new_game_policy(config, arena2, network, port);
+	args = lf_sandbox_build_bwrap_argv(policy, bwrap, (const gchar * const *)command);
+	g_debug("sandbox: re-executing inside %s", bwrap);
+	execv(bwrap, args);
+	if (mode == LF_SANDBOX_BUBBLEWRAP_ALWAYS) {
+		g_printerr("librefall: --sandbox: cannot run %s: %s\n", bwrap, g_strerror(errno));
+		return FALSE;
+	}
+	g_message("sandbox: cannot run %s (%s); the in-process sandbox only", bwrap, g_strerror(errno));
+	return TRUE;
+}
+
+/*
+ * apply_sandbox:
+ * M20: the lock.  Called once the mods are loaded (their crispy C code
+ * is compiled and loaded by now) and before the window opens.
+ */
+static gboolean
+apply_sandbox(
+	LfConfig    *config,
+	const gchar *arena2
+){
+	g_autoptr(LrgSandbox) policy = NULL;
+	g_autoptr(GError) error = NULL;
+	LrgSandboxNetwork network;
+	guint16 port;
+
+	network = sandbox_network(config, &port);
+	policy = lf_sandbox_new_game_policy(config, arena2, network, port);
+	if (!lf_sandbox_apply(policy, &error)) {
+		g_printerr("librefall: %s\n", error->message);
+		return FALSE;
+	}
+	if (opt_verbose) {
+		g_autofree gchar *text = lrg_sandbox_describe(policy);
+
+		g_printerr("librefall: sandbox applied\n%s", text);
+	}
+	g_message("sandbox applied (Landlock ABI %d%s)", lrg_sandbox_get_applied_abi(policy),
+	          lrg_sandbox_get_threads_synced(policy) ? "" : ", earlier threads unrestricted");
+	return TRUE;
+}
+
+/*
  * restart_into_profile:
  * M8 (U8.6): the profiles page's "Use" asked for another profile.  The
  * process starts itself again with the original command line, any
@@ -1805,6 +1918,12 @@ restart_into_profile(
 	g_ptr_array_add(args, (gpointer)"--profile");
 	g_ptr_array_add(args, (gpointer)profile);
 	g_ptr_array_add(args, NULL);
+	/* M20: a sandboxed process cannot start programs, itself included */
+	if (lf_sandbox_is_active()) {
+		g_printerr("librefall: the sandbox cannot restart the game; start it again with "
+		           "--profile %s\n", profile);
+		return;
+	}
 	g_message("restarting with the profile %s", profile);
 	execv("/proc/self/exe", (gchar **)args->pdata);
 	execvp(original[0], (gchar **)args->pdata);
@@ -2049,6 +2168,16 @@ main(
 		lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)lf_install_get_source(install)));
 	lf_hook_bus_emit(hooks, mounted);
 
+	/* M20: an outer bubblewrap layer re-executes the game inside it now,
+	 * before the mods are compiled and loaded */
+	{
+		gboolean sandbox;
+
+		g_object_get(config, "sandbox-enabled", &sandbox, NULL);
+		if (sandbox && !sandbox_reexec_bwrap(config, lf_install_get_arena2_path(install), original_argv))
+			return LF_EXIT_SANDBOX;
+	}
+
 	/* --- 6. mods, layered over ARENA2 before anything is built --- */
 	vfs = lf_vfs_new(lf_install_get_arena2_path(install));
 
@@ -2073,6 +2202,16 @@ main(
 		/* M9 (U9.2): .dfmod bundles first, so librefall mods win over them */
 		dfmods = load_dfmods(config, vfs);
 		mods = load_mods(config, hooks, vfs);
+	}
+
+	/* M20: the sandbox locks in here: mods and config.c are compiled
+	 * and loaded, the window and the sound are not open yet */
+	{
+		gboolean sandbox;
+
+		g_object_get(config, "sandbox-enabled", &sandbox, NULL);
+		if (sandbox && !apply_sandbox(config, lf_install_get_arena2_path(install)))
+			return LF_EXIT_SANDBOX;
 	}
 
 	/* --- 7. world: the viewer, or a new game --- */

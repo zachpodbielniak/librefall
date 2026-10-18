@@ -59,6 +59,12 @@
 |--------+--------|
 | =--vr= | play in a VR headset through OpenXR (=video.vr=; M14, [[file:../vr/00_index.org][vr/]]): stereo, head tracking, the motion controllers ([[file:controls.org][controls.org]]), the windows and HUD on a panel in front of you, the comfort options of the =vr= section ([[file:options.org][options.org]]).  The runtime and the headset are checked before anything loads: without them librefall prints why and exits with status 9.  With =--no-window= it only checks (=--vr --no-window --frames 0=: exit 0 when the headset is ready).  The desktop window stays open as a mirror |
 
+* Sandbox
+
+| Option | Effect |
+|--------+--------|
+| =--sandbox= | run sandboxed (=sandbox.enabled=; M20, [[file:../sandbox/sandbox.org][sandbox/sandbox.org]]): once the configuration and the mods are loaded, no program can be started, nothing outside the save directory and the saved variables (and =sandbox.write-paths=) can be written, and offline there is no network.  =-s sandbox.bubblewrap=auto= adds bubblewrap around it.  Exit status 10 when it cannot be applied; with =-v= the policy is printed |
+
 * Viewers
 
 These start a viewer of a place instead of a game (no character, no quests):
@@ -109,6 +115,8 @@ These start a viewer of a place instead of a game (no character, no quests):
 | =LIBREFALL_NO_AUTODETECT=1= | never search for an install |
 | =LIBREFALL_PERF_LOG= | as =--perf-log= (a file, or =1= / =stderr=); with =LIBREFALL_PERF_INTERVAL=, =LIBREFALL_PERF_SPIKE_MS=, =LIBREFALL_PERF_GPU=0=, =LIBREFALL_PERF_UNCAPPED=1= ([[file:../world/performance.org][world/performance.org]]) |
 | =XDG_CONFIG_HOME=, =XDG_DATA_HOME=, =XDG_CACHE_HOME= | where the configuration, saves and mods, and caches go |
+| =LIBREFALL_DATADIR= | the installed data directory (=/usr/share= in a package); the AppImage's =AppRun= points it into the image ([[file:../packaging/appimage.org][packaging/appimage.org]]) |
+| =LIBREFALL_SANDBOX_OUTER= | set by the =sandbox.bubblewrap= layer inside bubblewrap so the game does not wrap itself again; not for users |
 | =XR_RUNTIME_JSON= | the OpenXR loader's runtime manifest for =--vr= (else the active runtime of =/etc/xdg/openxr/1/= or =~/.config/openxr/1/=) |
 
 * Exit status
@@ -125,6 +133,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 | 7 | =--load= failed |
 | 8 | =--upgrade-saves= could not convert a slot |
 | 9 | =--vr= (or =video.vr=): no OpenXR runtime, no connected headset, or a librefall built without the OpenXR loader; the message after =librefall: --vr:= says which (M14) |
+| 10 | =--sandbox= (or =sandbox.enabled=) could not be applied: no Landlock with =sandbox.require-landlock=, an unsupported architecture, or =sandbox.bubblewrap=always= without a working =bwrap= (M20) |
 | N | a script's =lf.test.quit(N)= |
 
 * Examples
@@ -133,6 +142,8 @@ These start a viewer of a place instead of a game (no character, no quests):
 librefall                                             # intro, title menu
 librefall --new-game --quick-start                    # straight into Privateer's Hold
 librefall --vr --new-game -s vr.turn=smooth          # in a VR headset, smooth turning
+librefall --sandbox --new-game                        # sandboxed: no programs, writes only to saves
+librefall --sandbox -s sandbox.bubblewrap=auto        # and inside bubblewrap when installed
 librefall --vr --no-window --frames 0                 # is the headset ready? (exit 0 or 9)
 librefall -s start.skip-intro=true -s start.skip-chargen=true
 librefall --new-game --no-start-in-dungeon --camera third

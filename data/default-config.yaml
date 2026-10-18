@@ -973,6 +973,16 @@ morrowind:
   # With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the spell's element
   spell-effects: true
 
+sandbox:
+  # Run sandboxed (--sandbox): once the mods are loaded the game can no longer start programs, escalate privileges or write anywhere but the save directory and the saved variables (Landlock + seccomp; online play keeps only its server's port) (M20)
+  enabled: false
+  # With sandbox.enabled: also run inside bubblewrap (own PID, IPC and, offline, network namespaces, a read-only root, a private /tmp): never, auto (when bwrap is installed) or always (refuse to start without it) (M20) [never, auto, always]
+  bubblewrap: never
+  # With sandbox.enabled: refuse to start when the kernel has no Landlock (Linux 5.13+, landlock in lsm=); off, such a kernel gets only no_new_privs and the seccomp filter and the files are not protected (M20)
+  require-landlock: true
+  # With sandbox.enabled: extra directories the game may write besides the saves and the saved variables (e.g. the screenshots directory, ~/.cache/mesa_shader_cache; a relative path is below the working directory); created when missing (M20)
+  write-paths: []
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

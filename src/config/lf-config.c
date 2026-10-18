@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", NULL
+	"replacements", "dfmod", "morrowind", "sandbox", NULL
 };
 
 enum {
@@ -557,6 +557,12 @@ enum {
 	PROP_SEA_DEEP_WATER,
 	PROP_SEA_HARBOURS,
 	PROP_SEA_LIGHTHOUSES,
+
+	/* sandbox: (M20, docs/sandbox/sandbox.org) */
+	PROP_SANDBOX_ENABLED,
+	PROP_SANDBOX_BUBBLEWRAP,
+	PROP_SANDBOX_REQUIRE_LANDLOCK,
+	PROP_SANDBOX_WRITE_PATHS,
 
 	N_PROPS
 };
@@ -5329,6 +5335,50 @@ lf_config_class_init(LfConfigClass *klass)
 		"(inert while sea.enabled is off) (M15)",
 		TRUE, RW_FLAGS);
 
+	/**
+	 * LfConfig:sandbox-enabled:
+	 *
+	 * M20: run sandboxed (--sandbox).
+	 */
+	properties[PROP_SANDBOX_ENABLED] = g_param_spec_boolean("sandbox-enabled", NULL,
+		"Run sandboxed (--sandbox): once the mods are loaded the game can no longer start "
+		"programs, escalate privileges or write anywhere but the save directory and the "
+		"saved variables (Landlock + seccomp; online play keeps only its server's port) (M20)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sandbox-bubblewrap:
+	 *
+	 * M20: bubblewrap as an outer sandbox layer.
+	 */
+	properties[PROP_SANDBOX_BUBBLEWRAP] = g_param_spec_enum("sandbox-bubblewrap", NULL,
+		"With sandbox.enabled: also run inside bubblewrap (own PID, IPC and, offline, network "
+		"namespaces, a read-only root, a private /tmp): never, auto (when bwrap is installed) "
+		"or always (refuse to start without it) (M20)",
+		LF_TYPE_SANDBOX_BUBBLEWRAP, LF_SANDBOX_BUBBLEWRAP_NEVER, RW_FLAGS);
+
+	/**
+	 * LfConfig:sandbox-require-landlock:
+	 *
+	 * M20: refuse --sandbox on a kernel without Landlock.
+	 */
+	properties[PROP_SANDBOX_REQUIRE_LANDLOCK] = g_param_spec_boolean("sandbox-require-landlock", NULL,
+		"With sandbox.enabled: refuse to start when the kernel has no Landlock (Linux 5.13+, "
+		"landlock in lsm=); off, such a kernel gets only no_new_privs and the seccomp filter "
+		"and the files are not protected (M20)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sandbox-write-paths:
+	 *
+	 * M20: extra directories a sandboxed game may write.
+	 */
+	properties[PROP_SANDBOX_WRITE_PATHS] = g_param_spec_boxed("sandbox-write-paths", NULL,
+		"With sandbox.enabled: extra directories the game may write besides the saves and the "
+		"saved variables (e.g. the screenshots directory, ~/.cache/mesa_shader_cache; a relative "
+		"path is below the working directory); created when missing (M20)",
+		G_TYPE_STRV, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
 	/* LfConfig::binding-changed (documented in lf-config.h) */
@@ -5475,7 +5525,7 @@ lf_config_find_yaml(const gchar *explicit_path)
 		return path;
 	g_free(path);
 
-	path = g_build_filename(LF_DATADIR, "librefall", "config.yaml", NULL);
+	path = g_build_filename(lf_fs_get_install_data_dir(), "librefall", "config.yaml", NULL);
 	if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
 		return path;
 	g_free(path);

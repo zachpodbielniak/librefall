@@ -1,0 +1,548 @@
+/*
+ * test-sandbox.c - M20: --sandbox, the game's and the server's policy
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The policy is checked without applying it (which paths are readable,
+ * which writable, the network, the bubblewrap command line); the sandbox
+ * itself is applied in forked child processes, since it cannot be undone: a Lua mod loaded before the lock writes its saved
+ * variables but can neither write the configuration nor start a program,
+ * the process cannot exec, write outside the saves and saved variables or
+ * open IP sockets, and still reads ARENA2.  The server's policy binds only
+ * its listen port.  Cases that need Landlock skip on a kernel without it.
+ */
+
+#include <librefall.h>
+#include <libregnum.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <glib/gstdio.h>
+
+/* --- helpers --- */
+
+static gchar *
+write_file(
+	const gchar *dir,
+	const gchar *name,
+	const gchar *contents
+){
+	gchar *path;
+
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	path = g_build_filename(dir, name, NULL);
+	g_assert_true(g_file_set_contents(path, contents, -1, NULL));
+	return path;
+}
+
+/* open() for writing: 0 or the errno */
+static gint
+try_create(const gchar *path)
+{
+	gint fd;
+
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return errno;
+	close(fd);
+	return 0;
+}
+
+/* execve() in a forked child: the errno it failed with, -1 if it ran */
+static gint
+try_exec(void)
+{
+	pid_t pid;
+	gint status = 0;
+
+	pid = fork();
+	if (pid == 0) {
+		char *args[] = { (char *)"/bin/true", NULL };
+		char *env[] = { NULL };
+
+		execve("/bin/true", args, env);
+		_exit(errno);
+	}
+	g_assert_cmpint(pid, >, 0);
+	g_assert_cmpint(waitpid(pid, &status, 0), ==, pid);
+	g_assert_true(WIFEXITED(status));
+	return WEXITSTATUS(status) == 0 ? -1 : WEXITSTATUS(status);
+}
+
+/*
+ * run_forked:
+ * Runs @body in a forked child and asserts it exited 0.  Applying the
+ * sandbox cannot be undone, so it only ever happens in the child; the
+ * test process stays free to clean up its temporary directories.
+ */
+static void
+run_forked(void (*body)(void))
+{
+	pid_t pid;
+	gint status = 0;
+
+	pid = fork();
+	g_assert_cmpint(pid, >=, 0);
+	if (pid == 0) {
+		body();
+		_exit(0);
+	}
+	g_assert_cmpint(waitpid(pid, &status, 0), ==, pid);
+	if (WIFSIGNALED(status))
+		g_error("the sandboxed child died of signal %d (an assertion failed: see above)",
+		        WTERMSIG(status));
+	g_assert_true(WIFEXITED(status));
+	g_assert_cmpint(WEXITSTATUS(status), ==, 0);
+}
+
+static gboolean
+lua_available(void)
+{
+	return lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(),
+	                                          LRG_SCRIPT_LANGUAGE_LUA);
+}
+
+/* --- saved variables --- */
+
+static void
+test_saved_variables_dirs(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *expected = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *addons = NULL;
+	gchar *bad;
+
+	root = lf_sandbox_get_saved_variables_dir();
+	expected = g_build_filename(g_get_user_data_dir(), "librefall", "saved-variables", NULL);
+	g_assert_cmpstr(root, ==, expected);
+
+	dir = lf_sandbox_get_mod_saved_variables_dir("my-mod_1.2", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_str_has_prefix(dir, root));
+	g_assert_true(g_str_has_suffix(dir, G_DIR_SEPARATOR_S "mods" G_DIR_SEPARATOR_S "my-mod_1.2"));
+	g_assert_true(g_file_test(dir, G_FILE_TEST_IS_DIR));
+
+	/* ids that are not one plain path component */
+	bad = lf_sandbox_get_mod_saved_variables_dir("../escape", &error);
+	g_assert_null(bad);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_null(lf_sandbox_get_mod_saved_variables_dir("a/b", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_null(lf_sandbox_get_mod_saved_variables_dir("..", &error));
+	g_clear_error(&error);
+	g_assert_null(lf_sandbox_get_mod_saved_variables_dir("", &error));
+	g_clear_error(&error);
+
+	addons = lf_sandbox_get_addon_variables_dir();
+	g_assert_true(g_str_has_suffix(addons, G_DIR_SEPARATOR_S "librefall" G_DIR_SEPARATOR_S "addons"));
+	g_assert_false(lf_sandbox_is_active());
+}
+
+/* --- the policy, not applied --- */
+
+static void
+test_game_policy(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LrgSandbox) sandbox = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *extra = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *config_dir = NULL;
+	g_autofree gchar *saved_variables = NULL;
+	g_autofree gchar *addons = NULL;
+	g_autofree gchar *mods = NULL;
+	const gchar *write_paths[2];
+	LrgSandboxAccess access;
+
+	saves = g_build_filename(g_get_user_data_dir(), "game-saves", NULL);
+	extra = g_build_filename(g_get_user_data_dir(), "shots", NULL);
+	arena2 = g_build_filename(g_get_user_data_dir(), "ARENA2", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(arena2, 0700), ==, 0);
+	write_paths[0] = extra;
+	write_paths[1] = NULL;
+
+	config = lf_config_new();
+	g_object_set(config, "saves-dir", saves, "sandbox-write-paths", write_paths, NULL);
+	sandbox = lf_sandbox_new_game_policy(config, arena2, LRG_SANDBOX_NETWORK_NONE, 0);
+
+	/* writable: the saves, the saved variables, the addon variables and
+	 * the extra paths, created on the way */
+	access = lrg_sandbox_get_path_access(sandbox, saves);
+	g_assert_true(access & LRG_SANDBOX_ACCESS_WRITE);
+	g_assert_true(g_file_test(saves, G_FILE_TEST_IS_DIR));
+	saved_variables = lf_sandbox_get_saved_variables_dir();
+	g_assert_true(lrg_sandbox_get_path_access(sandbox, saved_variables) & LRG_SANDBOX_ACCESS_WRITE);
+	addons = lf_sandbox_get_addon_variables_dir();
+	g_assert_true(lrg_sandbox_get_path_access(sandbox, addons) & LRG_SANDBOX_ACCESS_WRITE);
+	g_assert_true(lrg_sandbox_get_path_access(sandbox, extra) & LRG_SANDBOX_ACCESS_WRITE);
+	g_assert_true(g_file_test(extra, G_FILE_TEST_IS_DIR));
+
+	/* read-only: ARENA2, the configuration (config.c), the mods, /usr */
+	access = lrg_sandbox_get_path_access(sandbox, arena2);
+	g_assert_cmpuint(access, ==, LRG_SANDBOX_ACCESS_READ);
+	config_dir = g_build_filename(g_get_user_config_dir(), "librefall", NULL);
+	g_assert_cmpuint(lrg_sandbox_get_path_access(sandbox, config_dir), ==, LRG_SANDBOX_ACCESS_READ);
+	mods = g_build_filename(g_get_user_data_dir(), "librefall", NULL);
+	g_assert_cmpuint(lrg_sandbox_get_path_access(sandbox, mods), ==, LRG_SANDBOX_ACCESS_READ);
+	g_assert_cmpuint(lrg_sandbox_get_path_access(sandbox, "/usr"), ==, LRG_SANDBOX_ACCESS_READ);
+
+	/* devices: the GPU and sound, never all of /dev */
+	g_assert_true(lrg_sandbox_get_path_access(sandbox, "/dev/dri") & LRG_SANDBOX_ACCESS_DEVICE);
+	g_assert_true(lrg_sandbox_get_path_access(sandbox, "/dev/snd") & LRG_SANDBOX_ACCESS_DEVICE);
+	g_assert_cmpuint(lrg_sandbox_get_path_access(sandbox, "/dev"), ==, LRG_SANDBOX_ACCESS_NONE);
+
+	/* offline: no network, no programs, Landlock required by default */
+	g_assert_cmpint(lrg_sandbox_get_network(sandbox), ==, LRG_SANDBOX_NETWORK_NONE);
+	g_assert_false(lrg_sandbox_get_allow_exec(sandbox));
+	g_assert_true(lrg_sandbox_get_require_landlock(sandbox));
+}
+
+static void
+test_game_policy_options(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LrgSandbox) sandbox = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	gint mode;
+
+	/* the options from YAML keys and nicks */
+	config = lf_config_new();
+	g_assert_true(lf_config_set_from_string(config, "sandbox.enabled", "true", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_config_set_from_string(config, "sandbox.bubblewrap", "auto", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_config_set_from_string(config, "sandbox.require-landlock", "false", &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_config_set_from_string(config, "sandbox.bubblewrap", "sometimes", &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_object_get(config, "sandbox-bubblewrap", &mode, NULL);
+	g_assert_cmpint(mode, ==, LF_SANDBOX_BUBBLEWRAP_AUTO);
+
+	/* online play keeps its server's port and DNS */
+	sandbox = lf_sandbox_new_game_policy(config, NULL, LRG_SANDBOX_NETWORK_CLIENT, 7710);
+	g_assert_false(lrg_sandbox_get_require_landlock(sandbox));
+	g_assert_cmpint(lrg_sandbox_get_network(sandbox), ==, LRG_SANDBOX_NETWORK_CLIENT);
+	text = lrg_sandbox_describe(sandbox);
+	g_assert_nonnull(strstr(text, "network: client (ports 7710, 53)"));
+	g_assert_nonnull(strstr(text, "exec: denied"));
+}
+
+static void
+test_bwrap_argv(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LrgSandbox) sandbox = NULL;
+	g_auto(GStrv) argv = NULL;
+	g_autofree gchar *joined = NULL;
+	const gchar *command[] = { "/usr/bin/librefall", "--sandbox", "--", "x", NULL };
+
+	config = lf_config_new();
+	sandbox = lf_sandbox_new_game_policy(config, NULL, LRG_SANDBOX_NETWORK_NONE, 0);
+	argv = lf_sandbox_build_bwrap_argv(sandbox, "/usr/bin/bwrap", command);
+	joined = g_strjoinv(" ", argv);
+	g_assert_cmpstr(argv[0], ==, "/usr/bin/bwrap");
+	/* the marker once, right before the command */
+	g_assert_nonnull(strstr(joined, "--setenv " LF_SANDBOX_OUTER_ENV " bwrap -- /usr/bin/librefall --sandbox -- x"));
+	g_assert_null(strstr(strstr(joined, "--setenv") + 1, "--setenv"));
+	g_assert_nonnull(strstr(joined, "--unshare-all"));
+	g_assert_null(strstr(joined, "--share-net"));
+}
+
+/* --- applied (child processes) --- */
+
+static void
+game_child(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(LrgSandbox) sandbox = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *data_file = NULL;
+	g_autofree gchar *config_dir = NULL;
+	g_autofree gchar *config_c = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *slot = NULL;
+	g_autofree gchar *mods = NULL;
+	g_autofree gchar *mod_dir = NULL;
+	g_autofree gchar *contents = NULL;
+	g_autofree gchar *addon_file = NULL;
+	g_autofree gchar *addons = NULL;
+	gboolean with_lua;
+
+	/* --- before the lock: data, a config.c, a Lua mod --- */
+	arena2 = g_build_filename(g_get_user_data_dir(), "DAGGER", "ARENA2", NULL);
+	data_file = write_file(arena2, "TEXT.RSC", "not really\n");
+	config_dir = g_build_filename(g_get_user_config_dir(), "librefall", NULL);
+	config_c = write_file(config_dir, "config.c", "/* the user's */\n");
+	saves = g_build_filename(g_get_user_data_dir(), "librefall", "saves", NULL);
+	mods = g_build_filename(g_get_user_data_dir(), "librefall", "mods", NULL);
+
+	config = lf_config_new();
+	hooks = lf_hook_bus_new();
+	with_lua = lua_available();
+	if (with_lua) {
+		g_autofree gchar *dir = g_build_filename(mods, "keeper", NULL);
+		g_autofree gchar *manifest = NULL;
+		g_autofree gchar *script = NULL;
+
+		manifest = write_file(dir, "mod.yaml",
+			"id: keeper\nname: keeper\nversion: \"1\"\ntype: script\nentry_point: main.lua\n");
+		script = write_file(dir, "main.lua",
+			"function after_lock(config_c)\n"
+			"  sandboxed = lf.mod.sandboxed()\n"
+			"  dir = lf.mod.saved_variables_dir()\n"
+			"  local f = io.open(dir .. '/state.txt', 'w')\n"
+			"  wrote = f ~= nil\n"
+			"  if f then f:write('kept'); f:close() end\n"
+			"  local g = io.open(config_c, 'a')\n"
+			"  config_open = g ~= nil\n"
+			"  if g then g:close() end\n"
+			"  local ok, how, code = os.execute('touch ' .. dir .. '/escaped')\n"
+			"  shelled = (ok == true or ok == 0)\n"
+			"  local p = io.popen('id')\n"
+			"  popened = p ~= nil and p:read('*a') ~= ''\n"
+			"  return true\n"
+			"end\n");
+		host = lf_mod_host_new(config, hooks, NULL);
+		g_assert_cmpuint(lf_mod_host_discover(host, &error), >=, 1);
+		g_assert_no_error(error);
+		g_assert_true(lf_mod_host_load_all(host, &error));
+		g_assert_no_error(error);
+	}
+
+	/* --- the lock --- */
+	g_object_set(config, "saves-dir", saves, NULL);
+	sandbox = lf_sandbox_new_game_policy(config, arena2, LRG_SANDBOX_NETWORK_NONE, 0);
+	{
+		gboolean ok = lf_sandbox_apply(sandbox, &error);
+
+		g_assert_no_error(error);
+		g_assert_true(ok);
+	}
+	g_assert_true(lf_sandbox_is_active());
+
+	/* --- no programs, no IP sockets --- */
+	g_assert_cmpint(try_exec(), ==, EPERM);
+	g_assert_cmpint(socket(AF_INET, SOCK_STREAM, 0), ==, -1);
+	g_assert_cmpint(errno, ==, EACCES);
+
+	/* --- reads: ARENA2 and the configuration still work --- */
+	g_assert_true(g_file_get_contents(data_file, &contents, NULL, NULL));
+	g_assert_cmpstr(contents, ==, "not really\n");
+	g_clear_pointer(&contents, g_free);
+	g_assert_true(g_file_get_contents(config_c, &contents, NULL, NULL));
+
+	/* --- writes: ARENA2, config.c, the mods are read-only --- */
+	g_assert_cmpint(open(data_file, O_WRONLY | O_CLOEXEC), ==, -1);
+	g_assert_cmpint(errno, ==, EACCES);
+	g_assert_cmpint(open(config_c, O_WRONLY | O_APPEND | O_CLOEXEC), ==, -1);
+	g_assert_cmpint(errno, ==, EACCES);
+	{
+		g_autofree gchar *planted = g_build_filename(config_dir, "config.yaml", NULL);
+		g_autofree gchar *mod_file = g_build_filename(mods, "planted.lua", NULL);
+
+		g_assert_cmpint(try_create(planted), ==, EACCES);
+		g_assert_cmpint(try_create(mod_file), ==, EACCES);
+	}
+	{
+		/* beside the saves, in the data directory itself */
+		g_autofree gchar *beside = g_build_filename(g_get_user_data_dir(), "escape.sh", NULL);
+		g_autofree gchar *profile_file = g_build_filename(g_get_user_data_dir(), "librefall",
+		                                                  "achievements.yaml", NULL);
+
+		g_assert_cmpint(try_create(beside), ==, EACCES);
+		g_assert_cmpint(try_create(profile_file), ==, EACCES);
+	}
+
+	/* --- writes: the saves and the saved variables work --- */
+	slot = g_build_filename(saves, "slot.yaml", NULL);
+	g_assert_true(g_file_set_contents(slot, "level: 2\n", -1, &error));
+	g_assert_no_error(error);
+	mod_dir = lf_sandbox_get_mod_saved_variables_dir("late-mod", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(mod_dir);
+	addons = lf_sandbox_get_addon_variables_dir();
+	addon_file = g_build_filename(addons, "my-addon.yaml", NULL);
+	g_assert_true(g_file_set_contents(addon_file, "version: 1\n", -1, &error));
+	g_assert_no_error(error);
+
+	/* --- the mod's script: its own directory only, no shell --- */
+	if (with_lua) {
+		LrgScripting *scripting;
+		GValue arg = G_VALUE_INIT;
+		GValue value = G_VALUE_INIT;
+		g_autofree gchar *state = NULL;
+		g_autofree gchar *expected = NULL;
+
+		scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(host, "keeper"));
+		g_assert_nonnull(scripting);
+		g_value_init(&arg, G_TYPE_STRING);
+		g_value_set_string(&arg, config_c);
+		g_assert_true(lrg_scripting_call_function(scripting, "after_lock", NULL, 1, &arg, &error));
+		g_assert_no_error(error);
+		g_value_unset(&arg);
+
+		g_assert_true(lrg_scripting_get_global(scripting, "sandboxed", &value, &error));
+		g_assert_true(g_value_get_boolean(&value));
+		g_value_unset(&value);
+		g_assert_true(lrg_scripting_get_global(scripting, "wrote", &value, &error));
+		g_assert_true(g_value_get_boolean(&value));
+		g_value_unset(&value);
+		g_assert_true(lrg_scripting_get_global(scripting, "config_open", &value, &error));
+		g_assert_false(g_value_get_boolean(&value));
+		g_value_unset(&value);
+		g_assert_true(lrg_scripting_get_global(scripting, "shelled", &value, &error));
+		g_assert_false(g_value_get_boolean(&value));
+		g_value_unset(&value);
+		g_assert_true(lrg_scripting_get_global(scripting, "popened", &value, &error));
+		g_assert_false(g_value_get_boolean(&value));
+		g_value_unset(&value);
+
+		expected = g_build_filename(lf_sandbox_get_saved_variables_dir(), "mods", "keeper", "state.txt", NULL);
+		g_assert_true(g_file_get_contents(expected, &state, NULL, NULL));
+		g_assert_cmpstr(state, ==, "kept");
+		g_clear_pointer(&expected, g_free);
+		expected = g_build_filename(lf_sandbox_get_saved_variables_dir(), "mods", "keeper", "escaped", NULL);
+		g_assert_false(g_file_test(expected, G_FILE_TEST_EXISTS));
+	} else {
+		g_test_message("no Lua backend: the mod part was not run");
+	}
+}
+
+static void
+test_apply_game(void)
+{
+	if (lrg_sandbox_get_landlock_abi() == 0) {
+		g_test_skip("the kernel has no Landlock");
+		return;
+	}
+	run_forked(game_child);
+}
+
+/* a loopback TCP socket bound to @port: its fd, or -errno */
+static gint
+bind_loopback(guint16 port)
+{
+	struct sockaddr_in addr;
+	gint fd;
+
+	fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return -errno;
+	memset(&addr, 0, sizeof(addr));
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(port);
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+		gint saved = errno;
+
+		close(fd);
+		return -saved;
+	}
+	return fd;
+}
+
+static guint16
+free_port(void)
+{
+	struct sockaddr_in addr;
+	socklen_t len = sizeof(addr);
+	gint fd;
+
+	fd = bind_loopback(0);
+	g_assert_cmpint(fd, >=, 0);
+	g_assert_cmpint(getsockname(fd, (struct sockaddr *)&addr, &len), ==, 0);
+	close(fd);
+	return ntohs(addr.sin_port);
+}
+
+static void
+server_child(void)
+{
+	g_autoptr(LrgSandbox) sandbox = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *state = NULL;
+	g_autofree gchar *conf = NULL;
+	g_autofree gchar *conf_file = NULL;
+	g_autofree gchar *store = NULL;
+	const gchar *read_paths[2];
+	guint16 port;
+	guint16 other;
+	gint fd;
+
+	state = g_build_filename(g_get_user_data_dir(), "librefall-server", NULL);
+	conf = g_build_filename(g_get_user_config_dir(), "librefall-server", NULL);
+	conf_file = write_file(conf, "server.yaml", "port: 7710\n");
+	read_paths[0] = conf;
+	read_paths[1] = NULL;
+	port = free_port();
+	other = free_port();
+	if (other == port)
+		other = (guint16)(port + 1);
+
+	sandbox = lf_sandbox_new_server_policy(port, state, read_paths, TRUE);
+	{
+		gboolean ok = lf_sandbox_apply(sandbox, &error);
+
+		g_assert_no_error(error);
+		g_assert_true(ok);
+	}
+
+	/* the listen port binds; no other port, no connects, no programs */
+	fd = bind_loopback(port);
+	g_assert_cmpint(fd, >=, 0);
+	g_assert_cmpint(listen(fd, 4), ==, 0);
+	g_assert_cmpint(bind_loopback(other), ==, -EACCES);
+	close(fd);
+	g_assert_cmpint(try_exec(), ==, EPERM);
+
+	/* the state is writable, the configuration only readable */
+	store = g_build_filename(state, "realm.db", NULL);
+	g_assert_true(g_file_set_contents(store, "state", -1, &error));
+	g_assert_no_error(error);
+	g_assert_true(g_file_test(conf_file, G_FILE_TEST_IS_REGULAR));
+	g_assert_cmpint(open(conf_file, O_WRONLY | O_CLOEXEC), ==, -1);
+	g_assert_cmpint(errno, ==, EACCES);
+}
+
+static void
+test_apply_server(void)
+{
+	if (lrg_sandbox_get_landlock_abi() < 4) {
+		g_test_skip("Landlock TCP port rules need ABI 4 (Linux 6.7)");
+		return;
+	}
+	run_forked(server_child);
+}
+
+gint
+main(
+	gint    argc,
+	gchar **argv
+){
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
+
+	g_test_add_func("/sandbox/saved-variables", test_saved_variables_dirs);
+	g_test_add_func("/sandbox/game-policy", test_game_policy);
+	g_test_add_func("/sandbox/game-policy-options", test_game_policy_options);
+	g_test_add_func("/sandbox/bwrap-argv", test_bwrap_argv);
+	g_test_add_func("/sandbox/apply/game", test_apply_game);
+	g_test_add_func("/sandbox/apply/server", test_apply_server);
+	return g_test_run();
+}
