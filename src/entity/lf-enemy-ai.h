@@ -505,6 +505,93 @@ lf_enemy_ai_is_bashing(LfEnemyAi *self);
 LfSkill
 lf_enemy_ai_get_language_skill(gint mobile_id);
 
+/* --- M17 (U17.2): driven by a bot brain --- */
+
+/**
+ * lf_enemy_ai_set_commanded:
+ * @self: an #LfEnemyAi
+ * @commanded: %TRUE when a brain (#LfBodyActor) drives the enemy
+ *
+ * A commanded enemy keeps its senses, motor and attacks, but never
+ * picks a target by itself (the brain sets it with
+ * lf_enemy_ai_set_target()), walks to the point of
+ * lf_enemy_ai_command_move() instead of fighting while one is set, and,
+ * as a player ally, ignores blows from its own side.  See
+ * docs/bots/bots.org.
+ */
+void
+lf_enemy_ai_set_commanded(
+	LfEnemyAi *self,
+	gboolean   commanded
+);
+
+/**
+ * lf_enemy_ai_is_commanded:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: %TRUE when lf_enemy_ai_set_commanded() handed it to a brain
+ */
+gboolean
+lf_enemy_ai_is_commanded(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_command_move:
+ * @self: an #LfEnemyAi
+ * @point: (array fixed-size=3) (nullable): where to walk, %NULL (or a
+ *   non-finite point) to stop walking and fight again
+ * @tolerance: metres (flat) within which the point counts as reached
+ * @run: run instead of walking
+ *
+ * Only a commanded enemy walks: straight when the way is clear, along
+ * the walk grid otherwise, with the pursuit's obstacle checks and
+ * detours.
+ */
+void
+lf_enemy_ai_command_move(
+	LfEnemyAi    *self,
+	const gfloat *point,
+	gfloat        tolerance,
+	gboolean      run
+);
+
+/**
+ * lf_enemy_ai_get_command_point:
+ * @self: an #LfEnemyAi
+ * @out_point: (out caller-allocates) (array fixed-size=3) (optional):
+ *   the point
+ *
+ * Returns: %TRUE while a commanded walk is set
+ */
+gboolean
+lf_enemy_ai_get_command_point(
+	LfEnemyAi *self,
+	gfloat    *out_point
+);
+
+/**
+ * lf_enemy_ai_set_aim_error:
+ * @self: an #LfEnemyAi
+ * @degrees: 0 .. 90
+ *
+ * A commanded enemy's aim error (a bot's difficulty): each melee hit
+ * the attack roll grants misses with the chance @degrees / 90.  Without
+ * lf_enemy_ai_set_commanded() it has no effect.
+ */
+void
+lf_enemy_ai_set_aim_error(
+	LfEnemyAi *self,
+	gfloat     degrees
+);
+
+/**
+ * lf_enemy_ai_get_aim_error:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: the aim error in degrees
+ */
+gfloat
+lf_enemy_ai_get_aim_error(LfEnemyAi *self);
+
 G_END_DECLS
 
 #endif /* LF_ENEMY_AI_H */

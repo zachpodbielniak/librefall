@@ -57,6 +57,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_QUEST_HERALD:
 	/* M11 (U11.3): an item's use a mod takes over */
 	case LF_HOOK_ITEM_USED:
+	/* M17 (U17.2): a bot's line a mod says instead */
+	case LF_HOOK_BOT_CHAT:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "bots", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -298,6 +298,13 @@ enum {
 	PROP_SUPPLY_BANDAGE_HEAL,
 	PROP_SUPPLY_REPAIR_KITS,
 	PROP_SUPPLY_REPAIR_AMOUNT,
+	/* bots: (M17, U17.2) */
+	PROP_BOTS_ENABLED,
+	PROP_BOTS_COMPANIONS,
+	PROP_BOTS_MAX_COMPANIONS,
+	PROP_BOTS_DIFFICULTY,
+	PROP_BOTS_THINKS_PER_FRAME,
+	PROP_BOTS_CHAT,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -3144,6 +3151,64 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_SUPPLY_REPAIR_AMOUNT] = g_param_spec_int("supply-repair-amount", NULL,
 		"With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11)",
 		1, 100, 25, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-enabled:
+	 *
+	 * Bot brains for scripts and the player's own character.
+	 */
+	properties[PROP_BOTS_ENABLED] = g_param_spec_boolean("bots-enabled", NULL,
+		"Bot brains (roles, difficulty, personality) that scripts attach to the player's own "
+		"character or to other actors: lf.bots.attach_player, lf.bots.add (M17)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-companions:
+	 *
+	 * Bot companions in single player.
+	 */
+	properties[PROP_BOTS_COMPANIONS] = g_param_spec_boolean("bots-companions", NULL,
+		"Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside "
+		"the player: /companion recruit, lf.bots.spawn (M17)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-max-companions:
+	 *
+	 * How many companions at once.
+	 */
+	properties[PROP_BOTS_MAX_COMPANIONS] = g_param_spec_int("bots-max-companions", NULL,
+		"With bots.companions, how many companions the party holds at once (M17)",
+		1, 8, 3, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-difficulty:
+	 *
+	 * The difficulty new bots get.
+	 */
+	properties[PROP_BOTS_DIFFICULTY] = g_param_spec_enum("bots-difficulty", NULL,
+		"The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, "
+		"decision quality) (M17)",
+		LF_TYPE_BOT_DIFFICULTY, LF_BOT_DIFFICULTY_NORMAL, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-thinks-per-frame:
+	 *
+	 * The bots' budget per frame.
+	 */
+	properties[PROP_BOTS_THINKS_PER_FRAME] = g_param_spec_int("bots-thinks-per-frame", NULL,
+		"At most this many bots decide in one frame; the others wait for the next (M17)",
+		1, 256, 8, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-chat:
+	 *
+	 * Bots say their lines.
+	 */
+	properties[PROP_BOTS_CHAT] = g_param_spec_boolean("bots-chat", NULL,
+		"Bots greet, acknowledge commands and (chatty ones) remark on fights on the message "
+		"line (M17)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

@@ -48,6 +48,17 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =agent/lf-agent.h= | [[file:../mods/agent.org][mods/agent.org]] |
 
+* =src/bots/=
+
+| Header | Documented in |
+|--------+---------------|
+| =bots/lf-actor.h= | [[file:../bots/bots.org][bots/bots.org]] |
+| =bots/lf-player-actor.h= | [[file:../bots/bots.org][bots/bots.org]] |
+| =bots/lf-body-actor.h= | [[file:../bots/bots.org][bots/bots.org]] |
+| =bots/lf-bot-party.h= | [[file:../bots/bots.org][bots/bots.org]] |
+| =bots/lf-bot.h= | [[file:../bots/bots.org][bots/bots.org]] |
+| =bots/lf-bots.h= | [[file:../bots/bots.org][bots/bots.org]] |
+
 * =src/assets/=
 
 | Header | Documented in |

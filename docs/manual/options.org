@@ -473,6 +473,19 @@ The healing supply and repair kits ([[file:../combat/feel.org][combat/feel.org]]
 | =supply.repair-kits= | =false= | boolean | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
 
+** =bots=
+
+Bot brains and companions ([[file:../bots/bots.org][bots/bots.org]]); off in a plain run.  With =bots.companions= the =/companion= command (typed into a macro or the console's macro line) recruits and commands companions ([[file:playing.org][playing.org]], "Companions").
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =bots.enabled= | =false= | boolean | Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17) |
+| =bots.companions= | =false= | boolean | Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17) |
+| =bots.max-companions= | =3= | 1 .. 8 | With bots.companions, how many companions the party holds at once (M17) |
+| =bots.difficulty= | =normal= | =easy=, =normal=, =hard=, =expert= | The difficulty of new bots: reaction time, aim error, decision quality (M17) |
+| =bots.thinks-per-frame= | =8= | 1 .. 256 | At most this many bots decide in one frame; the others wait for the next (M17) |
+| =bots.chat= | =true= | boolean | Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17) |
+
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

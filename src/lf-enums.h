@@ -217,6 +217,8 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
+ *   consumes it speaks instead (consumable; M17 U17.2, docs/bots/bots.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +393,8 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M17 (U17.2): bots */
+	LF_HOOK_BOT_CHAT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
