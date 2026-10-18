@@ -227,7 +227,8 @@ struct _LfServerPvp {
 	LrgMmoMatchmaker *queue;
 	LrgMmoSeason     *seasons;
 	GHashTable       *players;     /* account -> Player* */
-	GHashTable       *deserters;   /* account -> gint64* (µs) */
+	GHashTable       *deserters;   /* account -> gint64* (Unix s; stored) */
+	GHashTable       *blocks;      /* accounts refusing every duel (stored) */
 	GHashTable       *matches;     /* guint64* id -> Match* */
 	GPtrArray        *duels;       /* Duel* (challenges too) */
 	guint             season;
@@ -644,6 +645,28 @@ lf_server_pvp_save(
 	g_variant_dict_insert(&section, "ends", "x", self->season_ends);
 	g_variant_dict_insert(&section, "next-match", "t", self->next_match);
 	g_variant_dict_insert_value(&section, "history", self->history);
+	/* v2: the deserters still waiting and the players refusing duels */
+	{
+		GVariantBuilder deserters;
+		GVariantBuilder blocks;
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+		gint64 now;
+
+		now = now_unix(self);
+		g_variant_builder_init(&deserters, G_VARIANT_TYPE("a(sx)"));
+		g_hash_table_iter_init(&iter, self->deserters);
+		while (g_hash_table_iter_next(&iter, &key, &value))
+			if (*(gint64 *)value > now)
+				g_variant_builder_add(&deserters, "(sx)", (const gchar *)key, *(gint64 *)value);
+		g_variant_builder_init(&blocks, G_VARIANT_TYPE("as"));
+		g_hash_table_iter_init(&iter, self->blocks);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			g_variant_builder_add(&blocks, "s", (const gchar *)key);
+		g_variant_dict_insert_value(&section, "deserters", g_variant_builder_end(&deserters));
+		g_variant_dict_insert_value(&section, "duel-blocks", g_variant_builder_end(&blocks));
+	}
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, SECTION, g_variant_dict_end(&section));
 	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_PVP, NULL,
@@ -689,6 +712,34 @@ load_record(
 		return FALSE;
 	}
 	self->season = number;
+	{
+		g_autoptr(GVariant) deserters = NULL;
+		g_autoptr(GVariant) blocks = NULL;
+		GVariantIter iter;
+		const gchar *account;
+		gint64 until;
+
+		deserters = g_variant_lookup_value(section, "deserters", G_VARIANT_TYPE("a(sx)"));
+		if (deserters != NULL) {
+			g_variant_iter_init(&iter, deserters);
+			while (g_variant_iter_next(&iter, "(&sx)", &account, &until)) {
+				gint64 *stored;
+
+				if (!lf_online_account_is_valid(account))
+					continue;
+				stored = g_new(gint64, 1);
+				*stored = until;
+				g_hash_table_replace(self->deserters, g_strdup(account), stored);
+			}
+		}
+		blocks = g_variant_lookup_value(section, "duel-blocks", G_VARIANT_TYPE_STRING_ARRAY);
+		if (blocks != NULL) {
+			g_variant_iter_init(&iter, blocks);
+			while (g_variant_iter_next(&iter, "&s", &account))
+				if (lf_online_account_is_valid(account))
+					g_hash_table_add(self->blocks, g_strdup(account));
+		}
+	}
 	history = g_variant_lookup_value(section, "history", G_VARIANT_TYPE("aa{sv}"));
 	if (history != NULL) {
 		g_clear_pointer(&self->history, g_variant_unref);
@@ -1242,7 +1293,7 @@ cmd_duel(
 		return;
 	}
 	op = player_get(self, other);
-	if (op->block_duels) {
+	if (op->block_duels || g_hash_table_contains(self->blocks, other)) {
 		refuse(self, account, "they refuse every duel");
 		return;
 	}
@@ -1474,12 +1525,12 @@ cmd_queue(
 			return;
 		}
 		until = (gint64 *)g_hash_table_lookup(self->deserters, member);
-		if (until != NULL && *until > now) {
+		if (until != NULL && *until > now_unix(self)) {
 			g_autofree gchar *line = NULL;
 
 			g_variant_builder_clear(&ticket);
 			line = g_strdup_printf("%s deserted a match and waits %d more seconds",
-			                       display(self, member), (gint)((*until - now) / G_USEC_PER_SEC));
+			                       display(self, member), (gint)(*until - now_unix(self)));
 			refuse(self, account, line);
 			return;
 		}
@@ -1837,8 +1888,9 @@ fighter_leave(
 
 			seconds = lf_server_config_get_pvp_deserter_seconds(config(self));
 			until = g_new(gint64, 1);
-			*until = now_us(self) + (gint64)seconds * G_USEC_PER_SEC;
+			*until = now_unix(self) + (gint64)seconds;
 			g_hash_table_replace(self->deserters, g_strdup(f->account), until);
+			self->dirty = TRUE;
 			send_event(self, f->account, LF_PVP_EVENT_DESERTER, m->map->name, why, (gint)seconds);
 		}
 		send_state(self, f->account);
@@ -2864,6 +2916,12 @@ lf_server_pvp_handle(
 	}
 	case LF_PVP_COMMAND_DUEL_BLOCK:
 		player_get(self, account)->block_duels = number != 0;
+		/* kept across restarts (the "pvp" record) */
+		if (number != 0)
+			g_hash_table_add(self->blocks, g_strdup(account));
+		else
+			g_hash_table_remove(self->blocks, account);
+		self->dirty = TRUE;
 		send_event(self, account, LF_PVP_EVENT_REFUSED, NULL,
 		           number != 0 ? "you refuse every duel now" : "you accept challenges again", 0);
 		break;
@@ -3319,6 +3377,7 @@ lf_server_pvp_finalize(GObject *object)
 	g_clear_object(&self->seasons);
 	g_hash_table_unref(self->players);
 	g_hash_table_unref(self->deserters);
+	g_hash_table_unref(self->blocks);
 	g_hash_table_unref(self->matches);
 	g_ptr_array_unref(self->duels);
 	g_clear_pointer(&self->history, g_variant_unref);
@@ -3349,6 +3408,7 @@ lf_server_pvp_init(LfServerPvp *self)
 {
 	self->players = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, player_free);
 	self->deserters = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->blocks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->matches = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, match_free);
 	self->duels = g_ptr_array_new_with_free_func(duel_free);
 	self->history = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));

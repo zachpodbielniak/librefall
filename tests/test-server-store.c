@@ -651,13 +651,37 @@ test_world_records(void)
 	g_clear_error(&error);
 	g_clear_pointer(&stored, g_variant_unref);
 
-	/* U19.2: the "pvp" record is new at version 1: nothing to convert */
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		"(uint32 3, {'season': <{'number': <uint32 2>}>}, {'season': uint32 1})", NULL, NULL, &error));
-	g_assert_no_error(error);
+	/* U19.2: the "pvp" record's season v1 -> v2 (the deserters and the
+	 * duel blocks), every v1 field kept */
+	stored = load_fixture("v3/pvp-v1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_PVP, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 1);
+	{
+		g_autoptr(GVariant) season = NULL;
+		g_autoptr(GVariant) history = NULL;
+		g_autoptr(GVariant) deserters = NULL;
+		g_autoptr(GVariant) blocks = NULL;
+		guint64 next;
+		gint64 ends;
+
+		season = section(converted, "season", &version);
+		g_assert_cmpuint(version, ==, 2);
+		g_assert_true(g_variant_lookup(season, "number", "u", &number));
+		g_assert_cmpuint(number, ==, 4);
+		g_assert_true(g_variant_lookup(season, "ends", "x", &ends));
+		g_assert_cmpint(ends, ==, 1782419200);
+		g_assert_true(g_variant_lookup(season, "next-match", "t", &next));
+		g_assert_cmpuint(next, ==, 77);
+		history = g_variant_lookup_value(season, "history", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(history), ==, 1);
+		deserters = g_variant_lookup_value(season, "deserters", G_VARIANT_TYPE("a(sx)"));
+		g_assert_nonnull(deserters);
+		g_assert_cmpuint(g_variant_n_children(deserters), ==, 0);
+		blocks = g_variant_lookup_value(season, "duel-blocks", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_nonnull(blocks);
+		g_assert_cmpuint(g_variant_n_children(blocks), ==, 0);
+	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 

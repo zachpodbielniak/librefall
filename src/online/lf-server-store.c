@@ -82,7 +82,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define CLOUD_SECTION_VERSION     (2)
 #define PART_SECTION_VERSION      (1)
 /* U19.2 */
-#define SEASON_SECTION_VERSION    (1)
+#define SEASON_SECTION_VERSION    (2)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -410,6 +410,28 @@ character_section_3_to_4(
 	return dict_set(current, "titles", g_variant_new_strv(NULL, 0));
 }
 
+/*
+ * season v1 -> v2 (U19.2): the deserters still waiting and the players
+ * refusing duels were runtime state in v1: nobody is either after the
+ * step (the waits of a v1 server's deserters were lost with it).
+ */
+static GVariant *
+season_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) with_deserters = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "season v1 is not a dictionary");
+		return NULL;
+	}
+	with_deserters = dict_set(state, "deserters", g_variant_new_array(G_VARIANT_TYPE("(sx)"), NULL, 0));
+	return dict_set(with_deserters, "duel-blocks", g_variant_new_strv(NULL, 0));
+}
+
 /* ------------------------------------------------------------------ */
 /* Steps: room and world records (U17.1)                              */
 
@@ -588,9 +610,10 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "part", PART_SECTION_VERSION);
 		ok = TRUE;
 	} else if (kind == LF_SERVER_RECORD_PVP) {
-		/* new at version 1 (U19.2): nothing to convert yet */
 		lrg_save_migrator_set_section_version(migrator, "season", SEASON_SECTION_VERSION);
-		ok = TRUE;
+		ok = lrg_save_migrator_add_section_step(migrator, "season", 1,
+		         "season: the deserters and the duel blocks",
+		         season_section_1_to_2, NULL, NULL, &error);
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);

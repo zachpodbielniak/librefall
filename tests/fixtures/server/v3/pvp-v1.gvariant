@@ -1,0 +1,1 @@
+(uint32 3, {'season': <{'number': <uint32 4>, 'started': <int64 1780000000>, 'ends': <int64 1782419200>, 'next-match': <uint64 77>, 'history': <@aa{sv} [{'number': <uint32 3>, 'started': <int64 1777580800>, 'ended': <int64 1780000000>, 'champions': <[('arena-2v2', 'tamsin', uint32 1712)]>}]>}>}, {'season': uint32 1})

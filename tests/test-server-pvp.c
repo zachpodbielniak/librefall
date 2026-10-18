@@ -1625,6 +1625,53 @@ test_seasons(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Kept across a restart                                              */
+
+static void
+test_kept(void)
+{
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	Realm realm;
+
+	realm_setup(&realm);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
+	b = player(&realm, LF_ONLINE_MODE_REGISTER, "bors", "Bors");
+	/* Ann refuses duels; Bors deserts a battleground */
+	ask(&realm, a, LF_PVP_COMMAND_DUEL_BLOCK, NULL, NULL, 1);
+	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "resource-control", 0);
+	ask(&realm, b, LF_PVP_COMMAND_QUEUE, NULL, "resource-control", 0);
+	advance(&realm, 1.2);
+	g_assert_nonnull(lf_server_pvp_get_match_room(pvp(&realm), "bors"));
+	ask(&realm, b, LF_PVP_COMMAND_LEAVE_MATCH, NULL, NULL, 0);
+	g_assert_true(wait_heard(&realm, heard_of(b)->pvp, "deserter:", 1));
+
+	/* the realm goes down and comes back */
+	realm_stop(&realm);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_LOGIN, "ann", NULL);
+	b = player(&realm, LF_ONLINE_MODE_LOGIN, "bors", NULL);
+	g_assert_true(put(&realm, a, ROOM, 0.0));
+	g_assert_true(put(&realm, b, ROOM, 1.0));
+	ask(&realm, b, LF_PVP_COMMAND_QUEUE, NULL, "capture-the-flag", 0);
+	g_assert_true(heard_text(heard_of(b)->pvp, "deserted a match"));
+	ask(&realm, b, LF_PVP_COMMAND_DUEL, "Ann", NULL, 0);
+	g_assert_true(heard_text(heard_of(b)->pvp, "refuse every duel"));
+	/* allowed again, also kept */
+	ask(&realm, a, LF_PVP_COMMAND_DUEL_BLOCK, NULL, NULL, 0);
+	realm_stop(&realm);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_LOGIN, "ann", NULL);
+	b = player(&realm, LF_ONLINE_MODE_LOGIN, "bors", NULL);
+	g_assert_true(put(&realm, a, ROOM, 0.0));
+	g_assert_true(put(&realm, b, ROOM, 1.0));
+	ask(&realm, b, LF_PVP_COMMAND_DUEL, "Ann", NULL, 0);
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-challenged:Bors", 1));
+	realm_teardown(&realm);
+}
+
+/* ------------------------------------------------------------------ */
 /* The character v3 fixture                                           */
 
 static void
@@ -1730,6 +1777,7 @@ main(
 	g_test_add_func("/online/pvp/bots", test_bots);
 	g_test_add_func("/online/pvp/seasons", test_seasons);
 	g_test_add_func("/online/pvp/character-v3", test_character_fixture);
+	g_test_add_func("/online/pvp/kept", test_kept);
 
 	return g_test_run();
 }

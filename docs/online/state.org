@@ -48,7 +48,7 @@ New record kinds at format 3 ([[file:world.org][world.org]]), read and written w
 
 *** Player against player (U19.2)
 
-- =season= v1 (record =librefall/pvp=, new at format 3, so no steps yet): =number= (u, the current arena season, from 1), =started= (x), =ends= (x, Unix s), =next-match= (t, the next match id, so match ids and their rating receipts never repeat across restarts), =history= (aa{sv}, the newest 32 ended seasons: =number= u, =started= x, =ended= x, =champions= a(ssu): bracket, account, rating).  A damaged record stops the server (never replaced).
+- =season= v2 (record =librefall/pvp=, new at format 3): =number= (u, the current arena season, from 1), =started= (x), =ends= (x, Unix s), =next-match= (t, the next match id, so match ids and their rating receipts never repeat across restarts), =history= (aa{sv}, the newest 32 ended seasons: =number= u, =started= x, =ended= x, =champions= a(ssu): bracket, account, rating), =deserters= (a(sx): account, Unix s until it may queue again; only the waits still running are written), =duel-blocks= (as: the accounts refusing every duel).  v1 lacks =deserters= and =duel-blocks=.  A damaged record stops the server (never replaced).
 - The arena ratings are libregnum's own records in the same store: =season/s<N>-<bracket>= (wins, losses, draws) and =season-rating/s<N>-<bracket>= (Elo ratings) of =LrgMmoSeason=, plus their match receipts (=service/operation/librefall-pvp-<id>=).  Their layouts are libregnum's (libregnum's =docs/modules/mmo/runtime.org=, "Rated seasons and team results"); a new season is a new record, so a rollover never rewrites an old one.
 
 * Earlier formats
@@ -75,6 +75,7 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
 | =character= 1 -> 2 | section | adds =renown= (kills - 5 * deaths, at least 0) and =equipped= [] (U17.1; fixture =v3/character-v1-tamsin.gvariant=) |
 | =character= 2 -> 3 | section | adds =skills=, each =LF_SERVER_CHARACTER_DEFAULT_SKILL= (10) (U17.1; fixture =v3/character-v2-ilse.gvariant=) |
+| =season= 1 -> 2 | section | adds =deserters= [] and =duel-blocks= [] (U19.2: v1 kept them at run time only; fixture =v3/pvp-v1.gvariant=) |
 | =character= 3 -> 4 | section | adds the PvP tally (all 0) and =titles= [] (U19.2; fixture =v3/character-v3-brannoc.gvariant=) |
 | =memory= 1 -> 2 | section | each door =(id, open)= becomes =(id, open, LF_SERVER_MEMORY_PLAN_LOCK)=: the plan's lock, what v1 kept (U17.1; fixture =v3/room-v1-crypt.gvariant=) |
 | =clock= 1 -> 2 | section | adds =weather-day= -1 and =weather= [] (the server rolls the day's weather at start) (U17.1; fixture =v3/world-v1.gvariant=) |

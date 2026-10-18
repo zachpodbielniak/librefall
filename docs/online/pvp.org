@@ -44,7 +44,7 @@ A blow at a player is the world's (=lf_server_world_strike_player()=): both aliv
 
 * Duels
 
-=duel= (target: an account or display name) challenges a living player in the same room within =pvp-duel-range=; refused for oneself, a player who has a duel or challenge already, a player in a match, the dead, a match room, a player who blocks challenges (=duel-block= 1), and for =LF_PVP_DUEL_ASK_SECONDS= after the same player declined.  The challenged player hears =duel-challenged= and answers =duel-accept= or =duel-decline=; no answer within =LF_PVP_DUEL_ASK_SECONDS= withdraws it.  Accepted, the duel counts down =LF_PVP_DUEL_COUNTDOWN_SECONDS=, then runs:
+=duel= (target: an account or display name) challenges a living player in the same room within =pvp-duel-range=; refused for oneself, a player who has a duel or challenge already, a player in a match, the dead, a match room, a player who blocks challenges (=duel-block= 1), and for =LF_PVP_DUEL_ASK_SECONDS= after the same player declined.  The challenged player hears =duel-challenged= and answers =duel-accept= or =duel-decline= (a player's =duel-block= is kept across restarts in the =pvp= record); no answer within =LF_PVP_DUEL_ASK_SECONDS= withdraws it.  Accepted, the duel counts down =LF_PVP_DUEL_COUNTDOWN_SECONDS=, then runs:
 
 - one player yields (=yielded=): the other wins;
 - =duel-forfeit=: the other wins (=forfeit=); before the answer it withdraws the challenge;
@@ -107,7 +107,7 @@ Fallen battleground players stand again at their base after =pvp-respawn-seconds
 
 ** Leavers, disconnects and deserters
 
-- A player who leaves the match's room while it runs (another arrival), or sends =leave-match=, leaves it as a *deserter*: no queue for =pvp-deserter-seconds= (=deserter= with the seconds; kept while the server runs, also across a reconnect).  The others hear =left=.
+- A player who leaves the match's room while it runs (another arrival), or sends =leave-match=, leaves it as a *deserter*: no queue for =pvp-deserter-seconds= (=deserter= with the seconds; on the realm's Unix time, kept across a reconnect and a restart in the =pvp= record).  The others hear =left=.
 - A player who disconnects keeps its place for =pvp-reconnect-seconds=: logging in again within it, the player hears =match-found= again, the game enters the map again and the server places it at its base.  Past it, it left as a deserter (=disconnected=).  While it is away it cannot be struck and counts for its side.
 - A side with nobody left during the countdown or the fight loses (=the other side left=); nobody left at all is a draw.  A side that never came loses (=the other side never came=); nobody came: the match ends without a result.
 - A leaver earns no honour but keeps its side's result: a rated arena records every player who started it, leavers too.
@@ -180,5 +180,4 @@ The script module ([[file:../mods/scripting-api.org][scripting-api.org]]): =queu
 - The maps have no geometry on the server: their points are offsets from the arrival, chosen for a hall; in a real interior a base or a well may stand in a wall or beyond the hall's edge.  The real-data check (the window or play script in a real match map) was not run.
 - PvP bots are damage and tank only (no healer: a match's bots have no server group, so the brains' party healing has nobody to heal) and do not dodge or kite; they see no gates, so the match strikes gates for them.
 - Rivals' puppets are drawn as a warrior whatever the player looks like (the peer bodies of M16's presence unit are not on this base).
-- Deserter timers and duel blocks are runtime state, not stored.
 - No ranged or spell damage between players: the server's blow is melee only, like its foes'.
