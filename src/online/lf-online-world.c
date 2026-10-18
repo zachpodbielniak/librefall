@@ -28,7 +28,9 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_UNEQUIP, "unequip"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_MAIL_LIST, "mail-list"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_MAIL_TAKE, "mail-take"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CHARACTER, "character"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CHARACTER, "character"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TRAVEL, "travel"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_STOP_TRAVEL, "stop-travel"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -46,7 +48,17 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SCHEDULED, "scheduled"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_REFUSED, "refused"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_IMPORTED, "imported"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SENT, "sent"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SENT, "sent"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TRAVELLING, "travelling"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_ARRIVED, "arrived"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_DEPARTED, "departed"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CLOUD, "cloud"))
+
+G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
+	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_PUT, "put"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_GET, "get"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_DELETE, "delete"))
 
 #define WORLD_KEY "lf-online-world"
 
@@ -132,9 +144,12 @@ lf_world_validate_payload(
 		guint32 number;
 
 		g_variant_get(payload, "(yt&su)", &action, &target, &text, &number);
-		(void)target;
-		(void)number;
-		return action <= LF_WORLD_ACTION_CHARACTER && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
+		if (action == LF_WORLD_ACTION_TRAVEL)
+			return (target >> 32) < (guint64)LF_WORLD_MAP_WIDTH &&
+			       (target & 0xffffffffu) < (guint64)LF_WORLD_MAP_HEIGHT &&
+			       number >= 1 && number <= LF_WORLD_TRAVEL_MAX_MINUTES &&
+			       text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
+		return action <= LF_WORLD_ACTION_STOP_TRAVEL && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
 		g_autoptr(GVariant) attributes = NULL;
@@ -186,7 +201,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_SENT && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_CLOUD && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -281,9 +296,139 @@ lf_world_validate_payload(
 		}
 		return ok;
 	}
+	case LF_ONLINE_OPCODE_CLOUD: {
+		g_autoptr(GVariant) data = NULL;
+		const gchar *slot;
+		guint8 op;
+
+		g_variant_get(payload, "(y&s@ay)", &op, &slot, &data);
+		if (op > LF_WORLD_CLOUD_DELETE || g_variant_get_size(data) > LF_WORLD_CLOUD_LIMIT)
+			return FALSE;
+		/* only a put carries a save; every op but list names a slot */
+		if ((op == LF_WORLD_CLOUD_PUT) != (g_variant_get_size(data) > 0))
+			return FALSE;
+		return op == LF_WORLD_CLOUD_LIST ? slot[0] == '\0'
+		                                 : lf_save_game_is_valid_slot_name(slot);
+	}
+	case LF_ONLINE_OPCODE_CLOUD_LIST: {
+		g_autoptr(GVariant) slots = NULL;
+		GVariantIter iter;
+		const gchar *slot;
+		const gchar *character;
+		gint64 saved;
+		guint32 format;
+		guint32 size;
+		gboolean ok;
+
+		g_variant_get(payload, "(@a(sxsuu))", &slots);
+		if (g_variant_n_children(slots) > LF_WORLD_CLOUD_SLOTS)
+			return FALSE;
+		ok = TRUE;
+		g_variant_iter_init(&iter, slots);
+		while (ok && g_variant_iter_next(&iter, "(&sx&suu)", &slot, &saved, &character, &format,
+		                                 &size)) {
+			(void)saved;
+			(void)format;
+			ok = lf_save_game_is_valid_slot_name(slot) && text_ok(character, 64) &&
+			     size <= LF_WORLD_CLOUD_LIMIT;
+		}
+		return ok;
+	}
+	case LF_ONLINE_OPCODE_CLOUD_SAVE: {
+		g_autoptr(GVariant) data = NULL;
+		const gchar *slot;
+		gint64 saved;
+
+		g_variant_get(payload, "(&sx@ay)", &slot, &saved, &data);
+		(void)saved;
+		return lf_save_game_is_valid_slot_name(slot) && g_variant_get_size(data) > 0 &&
+		       g_variant_get_size(data) <= LF_WORLD_CLOUD_LIMIT;
+	}
 	default:
 		return FALSE;
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Cloud saves travel and are stored as zlib                          */
+
+/* runs @converter over @data; NULL with LF_ERROR_INVALID_DATA past @limit */
+static GBytes *
+convert_bytes(
+	GConverter  *converter,
+	GBytes      *data,
+	gsize        limit,
+	GError     **error
+){
+	g_autoptr(GByteArray) out = NULL;
+	const guint8 *in;
+	gsize in_left;
+	guint8 buffer[16384];
+
+	out = g_byte_array_new();
+	in = (const guint8 *)g_bytes_get_data(data, &in_left);
+	for (;;) {
+		g_autoptr(GError) local = NULL;
+		GConverterResult result;
+		gsize read;
+		gsize written;
+
+		read = 0;
+		written = 0;
+		result = g_converter_convert(converter, in, in_left, buffer, sizeof(buffer),
+		                             G_CONVERTER_INPUT_AT_END, &read, &written, &local);
+		if (result == G_CONVERTER_ERROR) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "cloud save: %s",
+			            local->message);
+			return NULL;
+		}
+		in += read;
+		in_left -= read;
+		if (out->len + written > limit) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "cloud save: larger than %" G_GSIZE_FORMAT " bytes", limit);
+			return NULL;
+		}
+		g_byte_array_append(out, buffer, (guint)written);
+		if (result == G_CONVERTER_FINISHED)
+			break;
+		if (read == 0 && written == 0 && in_left == 0) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "cloud save: truncated");
+			return NULL;
+		}
+	}
+	return g_byte_array_free_to_bytes(g_steal_pointer(&out));
+}
+
+GBytes *
+lf_world_cloud_compress(
+	GBytes  *data,
+	GError **error
+){
+	g_autoptr(GZlibCompressor) compressor = NULL;
+
+	g_return_val_if_fail(data != NULL, NULL);
+
+	compressor = g_zlib_compressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 9);
+	return convert_bytes(G_CONVERTER(compressor), data, LF_WORLD_CLOUD_RAW_LIMIT, error);
+}
+
+GBytes *
+lf_world_cloud_decompress(
+	GBytes  *data,
+	gsize    limit,
+	GError **error
+){
+	g_autoptr(GZlibDecompressor) decompressor = NULL;
+
+	g_return_val_if_fail(data != NULL, NULL);
+
+	if (g_bytes_get_size(data) == 0) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "cloud save: empty");
+		return NULL;
+	}
+	decompressor = g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB);
+	return convert_bytes(G_CONVERTER(decompressor), data, limit, error);
 }
 
 gchar *
@@ -330,6 +475,8 @@ struct _LfOnlineWorld {
 	gint            renown;
 	gboolean        dead;
 	gboolean        resting;
+	gboolean        travelling;
+	GVariant       *cloud_list;
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineWorld, lf_online_world, G_TYPE_OBJECT)
@@ -339,6 +486,8 @@ enum {
 	SIGNAL_GRANTED,
 	SIGNAL_CLOCK,
 	SIGNAL_CHANGED,
+	SIGNAL_CLOUD_LIST,
+	SIGNAL_CLOUD_SAVE,
 	N_SIGNALS
 };
 
@@ -397,12 +546,19 @@ on_message(
 		case LF_WORLD_EVENT_DIED:
 			self->dead = TRUE;
 			self->resting = FALSE;
+			self->travelling = FALSE;
 			break;
 		case LF_WORLD_EVENT_RESPAWNED:
 			self->dead = FALSE;
 			break;
 		case LF_WORLD_EVENT_RESTING:
 			self->resting = number != 0;
+			break;
+		case LF_WORLD_EVENT_TRAVELLING:
+			self->travelling = number != 0;
+			break;
+		case LF_WORLD_EVENT_ARRIVED:
+			self->travelling = FALSE;
 			break;
 		case LF_WORLD_EVENT_RENOWN:
 			self->renown = number;
@@ -419,6 +575,8 @@ on_message(
 		case LF_WORLD_EVENT_REFUSED:
 		case LF_WORLD_EVENT_IMPORTED:
 		case LF_WORLD_EVENT_SENT:
+		case LF_WORLD_EVENT_DEPARTED:
+		case LF_WORLD_EVENT_CLOUD:
 		default:
 			break;
 		}
@@ -468,6 +626,28 @@ on_message(
 		replace(&self->mailbox, payload);
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
 		break;
+	case LF_ONLINE_OPCODE_CLOUD_LIST:
+		replace(&self->cloud_list, payload);
+		g_signal_emit(self, signals[SIGNAL_CLOUD_LIST], 0, payload);
+		break;
+	case LF_ONLINE_OPCODE_CLOUD_SAVE: {
+		g_autoptr(GVariant) data = NULL;
+		g_autoptr(GBytes) packed = NULL;
+		g_autoptr(GBytes) file = NULL;
+		g_autoptr(GError) error = NULL;
+		const gchar *slot;
+		gint64 saved;
+
+		g_variant_get(payload, "(&sx@ay)", &slot, &saved, &data);
+		packed = g_variant_get_data_as_bytes(data);
+		file = lf_world_cloud_decompress(packed, LF_WORLD_CLOUD_RAW_LIMIT, &error);
+		if (file == NULL) {
+			g_warning("online world: cloud save %s: %s", slot, error->message);
+			break;
+		}
+		g_signal_emit(self, signals[SIGNAL_CLOUD_SAVE], 0, slot, saved, file);
+		break;
+	}
 	default:
 		break;
 	}
@@ -489,6 +669,8 @@ on_state(
 	self->has_clock = FALSE;
 	self->dead = FALSE;
 	self->resting = FALSE;
+	self->travelling = FALSE;
+	g_clear_pointer(&self->cloud_list, g_variant_unref);
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
@@ -520,6 +702,7 @@ lf_online_world_finalize(GObject *object)
 	g_clear_pointer(&self->card, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
 	g_clear_pointer(&self->contents, g_variant_unref);
+	g_clear_pointer(&self->cloud_list, g_variant_unref);
 	g_clear_pointer(&self->receipts, g_ptr_array_unref);
 	G_OBJECT_CLASS(lf_online_world_parent_class)->finalize(object);
 }
@@ -543,6 +726,11 @@ lf_online_world_class_init(LfOnlineWorldClass *klass)
 		NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT64);
 	signals[SIGNAL_CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
 		0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
+	signals[SIGNAL_CLOUD_LIST] = g_signal_new("cloud-list", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_VARIANT);
+	signals[SIGNAL_CLOUD_SAVE] = g_signal_new("cloud-save", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_INT64,
+		G_TYPE_BYTES);
 }
 
 static void
@@ -802,4 +990,68 @@ lf_online_world_is_resting(LfOnlineWorld *self)
 {
 	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
 	return self->resting;
+}
+
+gboolean
+lf_online_world_is_travelling(LfOnlineWorld *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+	return self->travelling;
+}
+
+gboolean
+lf_online_world_cloud(
+	LfOnlineWorld   *self,
+	LfWorldCloudOp   op,
+	const gchar     *slot,
+	GBytes          *data,
+	GError         **error
+){
+	g_autoptr(GBytes) packed = NULL;
+	GVariant *bytes;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+
+	if (!online(self)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		                    LF_TR("you are not playing on a realm"));
+		return FALSE;
+	}
+	if (op != LF_WORLD_CLOUD_LIST && (slot == NULL || !lf_save_game_is_valid_slot_name(slot))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, LF_TR("not a save name: %s"),
+		            slot != NULL ? slot : "");
+		return FALSE;
+	}
+	if (op == LF_WORLD_CLOUD_PUT) {
+		if (data == NULL || g_bytes_get_size(data) == 0) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, LF_TR("an empty save"));
+			return FALSE;
+		}
+		packed = lf_world_cloud_compress(data, error);
+		if (packed == NULL)
+			return FALSE;
+		if (g_bytes_get_size(packed) > LF_WORLD_CLOUD_LIMIT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            LF_TR("the save is too large for the realm (%" G_GSIZE_FORMAT " bytes)"),
+			            g_bytes_get_size(packed));
+			return FALSE;
+		}
+		bytes = g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, packed, TRUE);
+	} else {
+		bytes = g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, NULL, 0, TRUE, NULL, NULL);
+	}
+	if (!lf_online_client_send(self->client, LF_ONLINE_OPCODE_CLOUD,
+	                           g_variant_new("(ys@ay)", (guint8)op,
+	                                         op == LF_WORLD_CLOUD_LIST ? "" : slot, bytes))) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_IO, LF_TR("the realm could not be reached"));
+		return FALSE;
+	}
+	return TRUE;
+}
+
+GVariant *
+lf_online_world_get_cloud_list(LfOnlineWorld *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+	return self->cloud_list != NULL ? g_variant_ref(self->cloud_list) : NULL;
 }

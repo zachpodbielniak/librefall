@@ -81,6 +81,8 @@ On a realm that runs its rooms ([[file:../online/world.org][online/world.org]]),
 - *Renown* (=/renown=) is realm-wide: kills raise it, deaths lower it, the realm's events reward it.
 - =/inspect Name= shows another player's level, renown and worn gear; =/equip ID= / =/unequip ID= choose what yours shows.
 - *Mail*: =/mail send Name [gold=N] [item=ID] text= sends a letter with gold and up to four items (they arrive after a minute); =/mail= lists your letters, =/mail take ID= takes what came with one.
+- *Journeys*: fast travel does not skip time online either.  When you pick a destination on the travel map the realm makes you wait a little in real time instead (half a second per hour of the trip by default, at most a minute); stand still, and when the wait is over you arrive as usual (paying the inns or ship yourself).  Moving away or a foe attacking you ends the wait (move to give up).  The others in the place hear that you set out.
+- *Cloud saves*: =/cloud save SLOT= stores one of your save slots on the realm (save the game first: the slot goes up as it is on disk), =/cloud= lists them, =/cloud load SLOT= brings one back as a new save slot (named after it, or =SLOT-cloud= when you already have one of that name: nothing of yours is overwritten), =/cloud delete SLOT= removes one.  The realm keeps five per account by default and converts old saves to the current version; guests have none.
 
 * What a realm shares in M16
 

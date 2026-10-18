@@ -128,6 +128,12 @@ G_BEGIN_DECLS
  *   @target and remove it (nick "mail-take")
  * @LF_WORLD_ACTION_CHARACTER: ask for the realm character (nick
  *   "character")
+ * @LF_WORLD_ACTION_TRAVEL: set out on a fast journey to the map pixel
+ *   @target (lf_world_travel_target()), @text the destination's name,
+ *   @number the journey's game minutes: the realm's time never skips,
+ *   the player waits in real time instead (nick "travel")
+ * @LF_WORLD_ACTION_STOP_TRAVEL: give up the journey being waited for
+ *   (nick "stop-travel")
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -142,7 +148,9 @@ typedef enum {
 	LF_WORLD_ACTION_UNEQUIP,
 	LF_WORLD_ACTION_MAIL_LIST,
 	LF_WORLD_ACTION_MAIL_TAKE,
-	LF_WORLD_ACTION_CHARACTER
+	LF_WORLD_ACTION_CHARACTER,
+	LF_WORLD_ACTION_TRAVEL,
+	LF_WORLD_ACTION_STOP_TRAVEL
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -181,6 +189,17 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   character (nick "imported")
  * @LF_WORLD_EVENT_SENT: the player's letter was accepted: name the
  *   recipient, number its delay in seconds (nick "sent")
+ * @LF_WORLD_EVENT_TRAVELLING: the player's journey wait started (number
+ *   the real seconds to wait, name the destination) or ended without
+ *   arriving (number 0, text why: "moved", "attacked", "cancelled",
+ *   "died") (nick "travelling")
+ * @LF_WORLD_EVENT_ARRIVED: the wait is over: the player may arrive;
+ *   entity the destination (lf_world_travel_target()), name its name,
+ *   number the journey's game minutes (nick "arrived")
+ * @LF_WORLD_EVENT_DEPARTED: another player in the room set out: name
+ *   their display name, text the destination (nick "departed")
+ * @LF_WORLD_EVENT_CLOUD: a cloud save changed: name the slot, text
+ *   "saved" or "deleted", number its stored size in bytes (nick "cloud")
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -199,11 +218,92 @@ typedef enum {
 	LF_WORLD_EVENT_SCHEDULED,
 	LF_WORLD_EVENT_REFUSED,
 	LF_WORLD_EVENT_IMPORTED,
-	LF_WORLD_EVENT_SENT
+	LF_WORLD_EVENT_SENT,
+	LF_WORLD_EVENT_TRAVELLING,
+	LF_WORLD_EVENT_ARRIVED,
+	LF_WORLD_EVENT_DEPARTED,
+	LF_WORLD_EVENT_CLOUD
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_WORLD_EVENT_KIND (lf_world_event_kind_get_type())
+
+/**
+ * LfWorldCloudOp:
+ * @LF_WORLD_CLOUD_LIST: list the account's cloud saves (nick "list")
+ * @LF_WORLD_CLOUD_PUT: store a save file under a slot name (nick "put")
+ * @LF_WORLD_CLOUD_GET: fetch the save of a slot, converted to this
+ *   server's save format (nick "get")
+ * @LF_WORLD_CLOUD_DELETE: remove a slot (nick "delete")
+ * What a cloud message asks of the server.
+ */
+typedef enum {
+	LF_WORLD_CLOUD_LIST,
+	LF_WORLD_CLOUD_PUT,
+	LF_WORLD_CLOUD_GET,
+	LF_WORLD_CLOUD_DELETE
+} LfWorldCloudOp;
+
+GType lf_world_cloud_op_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WORLD_CLOUD_OP (lf_world_cloud_op_get_type())
+
+/**
+ * LF_WORLD_CLOUD_LIMIT:
+ * The largest compressed save a cloud message carries, in bytes.
+ */
+#define LF_WORLD_CLOUD_LIMIT (900u * 1024u)
+
+/**
+ * LF_WORLD_CLOUD_RAW_LIMIT:
+ * The largest save file (uncompressed) a cloud save may hold, in bytes.
+ */
+#define LF_WORLD_CLOUD_RAW_LIMIT (32u * 1024u * 1024u)
+
+/**
+ * LF_WORLD_CLOUD_SLOTS:
+ * The most cloud slots one list message names.
+ */
+#define LF_WORLD_CLOUD_SLOTS (64)
+
+/**
+ * LF_WORLD_MAP_WIDTH:
+ * Daggerfall's map pixels across (travel targets are below it).
+ */
+#define LF_WORLD_MAP_WIDTH (1000)
+
+/**
+ * LF_WORLD_MAP_HEIGHT:
+ * Daggerfall's map pixels down.
+ */
+#define LF_WORLD_MAP_HEIGHT (500)
+
+/**
+ * LF_WORLD_TRAVEL_MAX_MINUTES:
+ * The longest journey a travel request may name (sixty game days).
+ */
+#define LF_WORLD_TRAVEL_MAX_MINUTES (60u * 24u * 60u)
+
+/**
+ * lf_world_travel_target:
+ * @x: a map pixel X
+ * @y: a map pixel Y
+ * Returns: the travel target of the map pixel (X in the high 32 bits)
+ */
+#define lf_world_travel_target(x, y) ((((guint64)(guint32)(x)) << 32) | (guint64)(guint32)(y))
+
+/**
+ * lf_world_travel_target_get_x:
+ * @target: a travel target
+ * Returns: its map pixel X
+ */
+#define lf_world_travel_target_get_x(target) ((gint)(guint32)((target) >> 32))
+
+/**
+ * lf_world_travel_target_get_y:
+ * @target: a travel target
+ * Returns: its map pixel Y
+ */
+#define lf_world_travel_target_get_y(target) ((gint)(guint32)((target) & 0xffffffffu))
 
 /**
  * lf_world_validate_payload:
@@ -428,6 +528,75 @@ gboolean
 lf_online_world_is_resting(LfOnlineWorld *self);
 
 /**
+ * lf_online_world_is_travelling:
+ * @self: an #LfOnlineWorld
+ * Returns: whether the player waits for a journey online
+ */
+gboolean
+lf_online_world_is_travelling(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_cloud:
+ * @self: an #LfOnlineWorld
+ * @op: what to ask
+ * @slot: (nullable): the slot name (put, get, delete)
+ * @data: (nullable): the save file's bytes for put (they are compressed
+ *   before they travel)
+ * @error: return location for a #GError
+ * Asks the realm about the account's cloud saves.  The answers are
+ * #LfOnlineWorld::cloud-list, #LfOnlineWorld::cloud-save and the
+ * "cloud" and "refused" events.
+ * Returns: %TRUE when sent; %FALSE with %LF_ERROR_NOT_ALLOWED when not
+ *   online, %LF_ERROR_INVALID_DATA for a bad slot or a save too large
+ */
+gboolean
+lf_online_world_cloud(
+	LfOnlineWorld   *self,
+	LfWorldCloudOp   op,
+	const gchar     *slot,
+	GBytes          *data,
+	GError         **error
+);
+
+/**
+ * lf_online_world_get_cloud_list:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer full) (nullable): the last cloud list
+ *   ("(a(sxsuu))": slot, saved (Unix s), character, save format, stored
+ *   bytes), %NULL before one arrived
+ */
+GVariant *
+lf_online_world_get_cloud_list(LfOnlineWorld *self);
+
+/**
+ * lf_world_cloud_compress:
+ * @data: bytes
+ * @error: return location for a #GError
+ * The zlib form a cloud save travels and is stored in.
+ * Returns: (transfer full) (nullable): the compressed bytes
+ */
+GBytes *
+lf_world_cloud_compress(
+	GBytes  *data,
+	GError **error
+);
+
+/**
+ * lf_world_cloud_decompress:
+ * @data: zlib bytes
+ * @limit: the most bytes the result may hold
+ * @error: return location for a #GError
+ * Returns: (transfer full) (nullable): the bytes, or %NULL with
+ *   %LF_ERROR_INVALID_DATA for damaged data or more than @limit bytes
+ */
+GBytes *
+lf_world_cloud_decompress(
+	GBytes  *data,
+	gsize    limit,
+	GError **error
+);
+
+/**
  * LfOnlineWorld::event:
  * @world: the #LfOnlineWorld
  * @kind: the #LfWorldEventKind (as an integer)
@@ -455,6 +624,22 @@ lf_online_world_is_resting(LfOnlineWorld *self);
  * @world: the #LfOnlineWorld
  * @seconds: the realm's world seconds
  * The realm clock arrived.
+ */
+
+/**
+ * LfOnlineWorld::cloud-list:
+ * @world: the #LfOnlineWorld
+ * @list: the list ("(a(sxsuu))")
+ * The realm listed the account's cloud saves.
+ */
+
+/**
+ * LfOnlineWorld::cloud-save:
+ * @world: the #LfOnlineWorld
+ * @slot: the slot
+ * @saved: when it was stored (Unix seconds)
+ * @data: the save file (decompressed)
+ * The realm sent a cloud save.
  */
 
 /**

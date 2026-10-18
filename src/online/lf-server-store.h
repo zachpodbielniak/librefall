@@ -48,7 +48,6 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_GROUPS: the parties and raid groups (U16.3): section
  *   "groups" (next group id, the groups with their members) (nick
  *   "groups")
- *
  * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
  *   account (U17.1): sections "character" (v2: name, class, level,
  *   vitals, gold, attributes, renown, kills, deaths, worn items, the
@@ -60,6 +59,10 @@ G_BEGIN_DECLS
  *   lapses) (nick "room")
  * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
  *   (v1) and "receipts" (v1) (nick "world")
+ * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section
+ *   "cloud" (v1: the slots, each a whole save file of the game, kept
+ *   compressed and converted by the game's own save steps when it is
+ *   fetched) (nick "cloud")
  * The kinds of stored record; each has its own chain of steps.
  */
 typedef enum {
@@ -69,7 +72,8 @@ typedef enum {
 	LF_SERVER_RECORD_CHARACTER,
 	LF_SERVER_RECORD_MAILBOX,
 	LF_SERVER_RECORD_ROOM,
-	LF_SERVER_RECORD_WORLD
+	LF_SERVER_RECORD_WORLD,
+	LF_SERVER_RECORD_CLOUD
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;

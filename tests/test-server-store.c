@@ -21,6 +21,8 @@
  *     back in the current format with the old bytes kept as
  *     "<key>.v<N>", and read again without converting;
  *   - a new realm record is created, the stats section kept across saves;
+ *   - U17.1's records: the character fixture's one section step, the
+ *     cloud fixture current, a newer cloud section refused;
  *   - the server configuration: YAML, --set, ranges, unknown keys,
  *     validation (TLS pairs, plaintext only on loopback), and every key
  *     is documented in docs/online/server-admin.org.
@@ -513,6 +515,68 @@ test_config(void)
 	}
 }
 
+/*
+ * U17.1's record kinds: the character fixture (format 3, "character" v1)
+ * takes its one section step; the cloud fixture is current (no step).
+ */
+static void
+test_world_records(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) character = NULL;
+	g_autoptr(GVariant) inventory = NULL;
+	g_autoptr(GVariant) equipped = NULL;
+	g_autoptr(GVariant) cloud = NULL;
+	g_autoptr(GVariant) slots = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	guint steps;
+	guint version;
+	guint32 number;
+	gint32 renown;
+
+	stored = load_fixture("v3/character-v1-tamsin.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 2);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Tamsin");
+	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
+	g_assert_cmpuint(number, ==, 23);
+	/* 23 kills, 2 deaths: 23 - 10 */
+	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
+	g_assert_cmpint(renown, ==, 13);
+	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
+	g_assert_nonnull(equipped);
+	g_assert_cmpuint(g_variant_n_children(equipped), ==, 0);
+	inventory = section(converted, "inventory", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	stored = load_fixture("v3/cloud-v1-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	cloud = section(converted, "cloud", &version);
+	g_assert_cmpuint(version, ==, 1);
+	slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(slots), ==, 1);
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* a cloud record of a newer server is refused */
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'cloud': <@a{sv} {}>}, {'cloud': uint32 2})", NULL, NULL, &error));
+	g_assert_no_error(error);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
+	g_assert_null(converted);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+}
+
 int
 main(
 	int   argc,
@@ -528,6 +592,7 @@ main(
 	g_test_add_func("/online/store/converts-on-read", test_store_converts);
 	g_test_add_func("/online/store/new-realm", test_store_new_realm);
 	g_test_add_func("/online/config", test_config);
+	g_test_add_func("/online/store/world-records", test_world_records);
 
 	return g_test_run();
 }

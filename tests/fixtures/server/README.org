@@ -4,3 +4,5 @@
 Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v3/= are the formats; =account-*= are account records, =realm= the realm record.
 
 =v3/character-v1-tamsin.gvariant= (U17.1) is a realm character record of format 3 whose =character= section is still at version 1 (the development layout without =renown= and =equipped=): =tests/test-online-world.c= converts it through the section step and checks every field.
+
+=v3/cloud-v1-wren.gvariant= (U17.1) is an account's cloud record of format 3 with its =cloud= section at version 1 and one slot, =before-the-hold=, stored as a format 1 save.  The slot's =data= is written empty here (it is the zlib form of a save file, which is not text); =tests/test-online-world.c= fills it with the compressed =tests/fixtures/saves/v1/wren.yaml= before planting the record in a real store, then fetches the slot and checks the save arrives converted to the current save format and is written back so.

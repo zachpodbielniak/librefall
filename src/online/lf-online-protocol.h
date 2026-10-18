@@ -137,6 +137,35 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_CREDIT: server (U16.3): a group member near the
  *   player killed a foe, "(ssis)": account, display name, mobile id, name
  *   (nick "credit")
+ * @LF_ONLINE_OPCODE_WORLD_ACTION: client (U17.1): a request to the shared
+ *   world, "(ytsu)" (lf-online-world.h) (nick "world-action")
+ * @LF_ONLINE_OPCODE_IMPORT: client (U17.1): the offline character to
+ *   import once (nick "import")
+ * @LF_ONLINE_OPCODE_MAIL: client (U17.1): a letter, "(sssuat)" (nick
+ *   "mail")
+ * @LF_ONLINE_OPCODE_CLOCK: server (U17.1): the realm clock, "(txd)"
+ *   (nick "clock")
+ * @LF_ONLINE_OPCODE_WORLD_EVENT: server (U17.1): something happened in
+ *   the shared world, "(ytssi)" (nick "world-event")
+ * @LF_ONLINE_OPCODE_CONTENTS: server (U17.1): a container's contents
+ *   (nick "contents")
+ * @LF_ONLINE_OPCODE_GRANT: server (U17.1): an item or gold with its
+ *   receipt (nick "grant")
+ * @LF_ONLINE_OPCODE_RECEIPT: server (U17.1): a signed receipt (nick
+ *   "receipt")
+ * @LF_ONLINE_OPCODE_CHARACTER: server (U17.1): the realm character
+ *   (nick "character")
+ * @LF_ONLINE_OPCODE_CARD: server (U17.1): an inspect card (nick "card")
+ * @LF_ONLINE_OPCODE_MAILBOX: server (U17.1): the delivered letters (nick
+ *   "mailbox")
+ * @LF_ONLINE_OPCODE_CLOUD: client (U17.1): a cloud save request,
+ *   "(ysay)": #LfWorldCloudOp, slot, the compressed save (put only)
+ *   (nick "cloud")
+ * @LF_ONLINE_OPCODE_CLOUD_LIST: server (U17.1): the account's cloud
+ *   saves, "(a(sxsuu))" (nick "cloud-list")
+ * @LF_ONLINE_OPCODE_CLOUD_SAVE: server (U17.1): one cloud save,
+ *   "(sxay)": slot, stored (Unix s), the compressed save converted to the
+ *   server's save format (nick "cloud-save")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -158,6 +187,7 @@ typedef enum {
 	LF_ONLINE_OPCODE_WORLD_ACTION = 11,
 	LF_ONLINE_OPCODE_IMPORT = 12,
 	LF_ONLINE_OPCODE_MAIL = 13,
+	LF_ONLINE_OPCODE_CLOUD = 14,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -177,7 +207,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_RECEIPT = 78,
 	LF_ONLINE_OPCODE_CHARACTER = 79,
 	LF_ONLINE_OPCODE_CARD = 80,
-	LF_ONLINE_OPCODE_MAILBOX = 81
+	LF_ONLINE_OPCODE_MAILBOX = 81,
+	LF_ONLINE_OPCODE_CLOUD_LIST = 82,
+	LF_ONLINE_OPCODE_CLOUD_SAVE = 83
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

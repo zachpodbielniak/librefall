@@ -31,7 +31,14 @@
  *   - inspect cards with renown and worn gear;
  *   - mail with gold and an item: delivered after the delay, taken once,
  *     an item the sender does not have refused;
- *   - plan checks refuse malformed plans.
+ *   - plan checks refuse malformed plans;
+ *   - online journeys: a real-time wait (the realm's time never skips),
+ *     the others in the room told, one at a time, ended by moving, by
+ *     giving up, refused with a foe near;
+ *   - cloud saves: stored converted with a signed receipt, fetched in
+ *     this build's format, the slot limit, junk refused without a
+ *     change, delete, guests refused; the hand-written cloud record
+ *     fixture with a format 1 save converted on fetch and written back.
  */
 
 #include <librefall.h>
@@ -1693,6 +1700,412 @@ test_client_loot_refused(void)
 	realm_teardown(&realm);
 }
 
+/* --- online waits: journeys --- */
+
+static gboolean
+not_travelling(gpointer data)
+{
+	return !lf_online_world_is_travelling(world_of(LF_ONLINE_CLIENT(data)));
+}
+
+static void
+test_travel(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	Heard *ha;
+	Heard *hb;
+	guint64 target;
+	guint64 before;
+	guint64 after;
+	g_autofree gchar *departed = NULL;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "aldric", "Aldric");
+	b = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "brienne", "Brienne");
+	ha = heard_of(a);
+	hb = heard_of(b);
+	enter(&realm, a, OTHER_ROOM, 0.0);
+	enter(&realm, b, OTHER_ROOM, 0.5);
+	target = lf_world_travel_target(103, 201);
+	g_assert_cmpint(lf_world_travel_target_get_x(target), ==, 103);
+	g_assert_cmpint(lf_world_travel_target_get_y(target), ==, 201);
+
+	/* two game hours at half a second each: one real second of waiting */
+	before = lf_server_world_get_world_seconds(server_world(&realm));
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
+	                                      120));
+	g_assert_true(wait_heard(&realm, ha->events, "travelling:Daggerfall::1", 1));
+	g_assert_true(lf_online_world_is_travelling(world_of(a)));
+	/* the others in the room hear it */
+	departed = g_strdup_printf("departed:Aldric:Daggerfall:0");
+	g_assert_true(wait_heard(&realm, hb->events, departed, 1));
+	/* one journey at a time */
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
+	                                      120));
+	g_assert_true(wait_heard(&realm, ha->events, "refused::you are already on your way", 1));
+	g_assert_true(wait_heard(&realm, ha->events, "arrived:Daggerfall::120", 1));
+	g_assert_false(lf_online_world_is_travelling(world_of(a)));
+	/* the realm's time went on at its pace: it never skipped the two hours */
+	after = lf_server_world_get_world_seconds(server_world(&realm));
+	g_assert_cmpuint(after - before, <, 600);
+
+	/* moving away ends the wait */
+	g_object_set(realm.config, "travel-wait-per-hour", 100.0, NULL);
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
+	                                      600));
+	/* ten game hours at a hundred seconds each, capped at a minute */
+	g_assert_true(wait_heard(&realm, ha->events, "travelling:Daggerfall::60", 1));
+	lf_online_client_update_position(a, 5.0, 0.0, 0.0, 0.0);
+	g_assert_true(wait_heard(&realm, ha->events, "travelling::moved:0", 1));
+	g_assert_true(run_until(&realm, not_travelling, a, 5.0));
+
+	/* or giving it up */
+	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
+	                                      600));
+	g_assert_true(wait_heard(&realm, hb->events, "travelling:Daggerfall::60", 1));
+	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_STOP_TRAVEL, 0, NULL, 0));
+	g_assert_true(wait_heard(&realm, hb->events, "travelling::cancelled:0", 1));
+	g_assert_cmpuint(count_prefix(hb->events, "arrived:"), ==, 0);
+
+	/* not with a foe at your throat: the rat of ROOM finds aldric */
+	enter(&realm, a, ROOM, 0.0);
+	g_assert_true(wait_heard(&realm, ha->events, "hit:Rat:", 1));
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_TRAVEL, target, "Daggerfall",
+	                                      120));
+	g_assert_true(wait_heard(&realm, ha->events, "refused::you cannot travel with enemies near", 1));
+	realm_teardown(&realm);
+}
+
+/* --- cloud saves --- */
+
+typedef struct {
+	gchar  *slot;
+	GBytes *file;
+} Fetched;
+
+static void
+on_cloud_save(
+	LfOnlineWorld *world,
+	const gchar   *slot,
+	gint64         saved,
+	GBytes        *file,
+	gpointer       user_data
+){
+	Fetched *fetched;
+
+	(void)world;
+	(void)saved;
+	fetched = (Fetched *)user_data;
+	g_free(fetched->slot);
+	g_clear_pointer(&fetched->file, g_bytes_unref);
+	fetched->slot = g_strdup(slot);
+	fetched->file = g_bytes_ref(file);
+}
+
+static gboolean
+fetched_one(gpointer data)
+{
+	return ((Fetched *)data)->file != NULL;
+}
+
+static GBytes *
+save_fixture(
+	const gchar *format,
+	const gchar *name
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	gchar *text;
+	gsize length;
+
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "saves", format, name, NULL);
+	g_assert_true(g_file_get_contents(path, &text, &length, &error));
+	g_assert_no_error(error);
+	return g_bytes_new_take(text, length);
+}
+
+/* the slot information of a fetched save file, read from a scratch dir */
+static LfSaveSlotInfo *
+fetched_info(
+	Realm       *realm,
+	const gchar *slot,
+	GBytes      *file
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) infos = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *name = NULL;
+	LfSaveSlotInfo *info;
+
+	dir = g_build_filename(realm->dir, "fetched", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	name = g_strconcat(slot, ".yaml", NULL);
+	path = g_build_filename(dir, name, NULL);
+	g_assert_true(g_file_set_contents(path, g_bytes_get_data(file, NULL),
+	                                  (gssize)g_bytes_get_size(file), &error));
+	infos = lf_save_game_list_directory(dir, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(infos->len, ==, 1);
+	info = lf_save_slot_info_copy((LfSaveSlotInfo *)g_ptr_array_index(infos, 0));
+	g_unlink(path);
+	g_rmdir(dir);
+	return info;
+}
+
+static void
+test_cloud(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *guest;
+	Heard *ha;
+	Fetched fetched;
+	g_autoptr(GBytes) wren = NULL;
+	g_autoptr(GBytes) sage = NULL;
+	g_autoptr(GBytes) brood = NULL;
+	g_autoptr(GBytes) junk = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GVariant) receipts = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSaveSlotInfo) info = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *field = NULL;
+	const gchar *slot;
+	const gchar *character;
+	gint64 saved;
+	guint32 format;
+	guint32 size;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	g_object_set(realm.config, "cloud-slots", 2u, NULL);
+	memset(&fetched, 0, sizeof(fetched));
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "aldric", "Aldric");
+	ha = heard_of(a);
+	g_signal_connect(world_of(a), "cloud-save", G_CALLBACK(on_cloud_save), &fetched);
+
+	/* a format 1 save goes up and is stored converted */
+	wren = save_fixture("v1", "wren.yaml");
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_PUT, "wren", wren, &error));
+	g_assert_no_error(error);
+	g_assert_true(wait_heard(&realm, ha->events, "cloud:wren:saved:", 1));
+	list = lf_online_world_get_cloud_list(world_of(a));
+	g_assert_nonnull(list);
+	g_assert_cmpuint(g_variant_n_children(g_variant_get_child_value(list, 0)), ==, 1);
+	{
+		g_autoptr(GVariant) slots = g_variant_get_child_value(list, 0);
+
+		g_variant_get_child(slots, 0, "(&sx&suu)", &slot, &saved, &character, &format, &size);
+		g_assert_cmpstr(slot, ==, "wren");
+		g_assert_cmpstr(character, ==, "Wren");
+		g_assert_cmpuint(format, ==, LF_SAVE_FORMAT_VERSION);
+		g_assert_cmpuint(size, >, 0);
+		g_assert_cmpint(saved, >, 0);
+	}
+	/* with a signed receipt naming the slot */
+	receipts = lf_online_world_get_receipts(world_of(a));
+	g_assert_cmpuint(g_variant_n_children(receipts), >=, 1);
+	receipt = g_variant_get_child_value(receipts, g_variant_n_children(receipts) - 1);
+	g_variant_get_child(receipt, 0, "s", &kind);
+	g_assert_cmpstr(kind, ==, "cloud-save");
+	field = lf_world_receipt_get_field(receipt, "slot");
+	g_assert_cmpstr(field, ==, "wren");
+	g_assert_true(lf_server_world_verify(server_world(&realm), receipt, &error));
+	g_assert_no_error(error);
+
+	/* and comes back in this build's format, the character intact */
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_GET, "wren", NULL, &error));
+	g_assert_true(run_until(&realm, fetched_one, &fetched, 10.0));
+	g_assert_cmpstr(fetched.slot, ==, "wren");
+	info = fetched_info(&realm, "wren", fetched.file);
+	g_assert_cmpuint(info->format_version, ==, LF_SAVE_FORMAT_VERSION);
+	g_assert_cmpstr(info->character_name, ==, "Wren");
+	g_assert_cmpstr(info->description, ==, "Before the Hold");
+
+	/* two slots here: a third is refused, the same slot is replaced */
+	sage = save_fixture("v2", "sage.yaml");
+	brood = save_fixture("v2", "brood.yaml");
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_PUT, "sage", sage, &error));
+	g_assert_true(wait_heard(&realm, ha->events, "cloud:sage:saved:", 1));
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_PUT, "brood", brood, &error));
+	g_assert_true(wait_heard(&realm, ha->events, "refused::your cloud slots are full", 1));
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_PUT, "sage", brood, &error));
+	g_assert_true(wait_heard(&realm, ha->events, "cloud:sage:saved:", 2));
+
+	/* something that is no save is refused, and nothing changes */
+	junk = g_bytes_new_static("not a save at all\n", 18);
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_PUT, "wren", junk, &error));
+	g_assert_true(wait_heard(&realm, ha->events, "refused::not a save the realm can read", 1));
+	g_clear_pointer(&fetched.file, g_bytes_unref);
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_GET, "wren", NULL, &error));
+	g_assert_true(run_until(&realm, fetched_one, &fetched, 10.0));
+	g_clear_pointer(&info, lf_save_slot_info_free);
+	info = fetched_info(&realm, "wren", fetched.file);
+	g_assert_cmpstr(info->character_name, ==, "Wren");
+
+	/* bad names never leave the client */
+	g_assert_false(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_GET, "../x", NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+
+	/* delete */
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_DELETE, "wren", NULL, &error));
+	g_assert_true(wait_heard(&realm, ha->events, "cloud:wren:deleted:0", 1));
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_GET, "wren", NULL, &error));
+	g_assert_true(wait_heard(&realm, ha->events, "refused::no such cloud save", 1));
+	g_clear_pointer(&list, g_variant_unref);
+	list = lf_online_world_get_cloud_list(world_of(a));
+	g_assert_cmpuint(g_variant_n_children(g_variant_get_child_value(list, 0)), ==, 1);
+
+	/* guests keep nothing on the realm */
+	guest = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Wanderer");
+	g_assert_true(lf_online_world_cloud(world_of(guest), LF_WORLD_CLOUD_PUT, "wren", wren, &error));
+	g_assert_true(wait_heard(&realm, heard_of(guest)->events,
+	                         "refused::guests have no cloud saves", 1));
+
+	g_free(fetched.slot);
+	g_clear_pointer(&fetched.file, g_bytes_unref);
+	realm_teardown(&realm);
+}
+
+/*
+ * The hand-written cloud record fixture (format 3, "cloud" v1) with a
+ * format 1 save inside, planted in a real store: fetching it converts the
+ * save with the game's steps and writes the converted save back.
+ */
+static void
+test_cloud_fixture(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	Fetched fetched;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) planted = NULL;
+	g_autoptr(GVariant) normal = NULL;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GBytes) wren = NULL;
+	g_autoptr(GBytes) packed = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LrgMmoStore) raw = NULL;
+	g_autoptr(LfSaveSlotInfo) info = NULL;
+	guint steps;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "wren", "Wren");
+	lf_online_client_disconnect(a);
+	run_for(&realm, 0.3);
+	lf_server_stop(realm.server);
+	g_clear_object(&realm.server);
+
+	/* the fixture as written; its one slot gets the v1 save's bytes */
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
+	                        "cloud-v1-wren.gvariant", NULL);
+	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                                            text, NULL, NULL, &error));
+	g_assert_no_error(error);
+	/* the record's own layout is current: no step */
+	record = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	wren = save_fixture("v1", "wren.yaml");
+	packed = lf_world_cloud_compress(wren, &error);
+	g_assert_no_error(error);
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) versions = NULL;
+		g_autoptr(GVariant) cloud = NULL;
+		g_autoptr(GVariant) slots = NULL;
+		g_autoptr(GVariant) slot = NULL;
+		GVariantDict d;
+		GVariantDict c;
+		GVariantDict s;
+		guint32 format;
+
+		g_variant_get(stored, "(u@a{sv}@a{su})", &format, &sections, &versions);
+		g_assert_cmpuint(format, ==, 3);
+		cloud = g_variant_lookup_value(sections, "cloud", G_VARIANT_TYPE_VARDICT);
+		slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(slots), ==, 1);
+		slot = g_variant_get_child_value(slots, 0);
+		g_variant_dict_init(&d, slot);
+		g_variant_dict_insert_value(&d, "data",
+		                            g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, packed, TRUE));
+		g_variant_dict_init(&c, NULL);
+		g_variant_dict_insert_value(&c, "slots", g_variant_new_array(NULL,
+		                                         (GVariant *[]){ g_variant_dict_end(&d) }, 1));
+		g_variant_dict_init(&s, sections);
+		g_variant_dict_insert_value(&s, "cloud", g_variant_dict_end(&c));
+		planted = g_variant_ref_sink(g_variant_new("(u@a{sv}@a{su})", format,
+		                                           g_variant_dict_end(&s), versions));
+	}
+	normal = g_variant_get_normal_form(planted);
+	raw = lrg_mmo_store_new(realm.store, &error);
+	g_assert_no_error(error);
+	{
+		GVariantBuilder changes;
+
+		g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
+		g_variant_builder_add(&changes, "(st@ay)", "librefall/cloud/wren", (guint64)0,
+		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,
+		                                                g_variant_get_data(normal),
+		                                                g_variant_get_size(normal), 1));
+		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		g_assert_no_error(error);
+	}
+	g_clear_object(&raw);
+	server_start(&realm);
+
+	memset(&fetched, 0, sizeof(fetched));
+	a = realm_join(&realm, LF_ONLINE_MODE_LOGIN, "wren", "Wren");
+	g_signal_connect(world_of(a), "cloud-save", G_CALLBACK(on_cloud_save), &fetched);
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_LIST, NULL, NULL, &error));
+	g_assert_true(lf_online_world_cloud(world_of(a), LF_WORLD_CLOUD_GET, "before-the-hold", NULL,
+	                                    &error));
+	g_assert_true(run_until(&realm, fetched_one, &fetched, 10.0));
+	info = fetched_info(&realm, "before-the-hold", fetched.file);
+	g_assert_cmpuint(info->format_version, ==, LF_SAVE_FORMAT_VERSION);
+	g_assert_cmpstr(info->character_name, ==, "Wren");
+	g_assert_cmpint(info->level, ==, 1);
+
+	/* written back converted: the stored slot now names the current format */
+	{
+		g_autoptr(GVariant) loaded = NULL;
+		g_autoptr(GVariant) cloud = NULL;
+		g_autoptr(GVariant) slots = NULL;
+		g_autoptr(GVariant) slot = NULL;
+		const gchar *name;
+		guint32 format;
+		gint64 saved;
+
+		loaded = lf_server_store_load_record(lf_server_get_store(realm.server),
+		                                     LF_SERVER_RECORD_CLOUD, "wren", &error);
+		g_assert_no_error(error);
+		cloud = g_variant_lookup_value(loaded, "cloud", G_VARIANT_TYPE_VARDICT);
+		slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(slots), ==, 1);
+		slot = g_variant_get_child_value(slots, 0);
+		g_assert_true(g_variant_lookup(slot, "slot", "&s", &name));
+		g_assert_cmpstr(name, ==, "before-the-hold");
+		g_assert_true(g_variant_lookup(slot, "format", "u", &format));
+		g_assert_cmpuint(format, ==, LF_SAVE_FORMAT_VERSION);
+		/* the time it was stored is kept */
+		g_assert_true(g_variant_lookup(slot, "saved", "x", &saved));
+		g_assert_cmpint(saved, ==, 1767225600);
+	}
+	g_free(fetched.slot);
+	g_clear_pointer(&fetched.file, g_bytes_unref);
+	realm_teardown(&realm);
+}
+
 gint
 main(
 	gint   argc,
@@ -1717,5 +2130,8 @@ main(
 	g_test_add_func("/online/world/import", test_import);
 	g_test_add_func("/online/world/inspect-renown", test_inspect_renown);
 	g_test_add_func("/online/world/mail", test_mail);
+	g_test_add_func("/online/world/travel", test_travel);
+	g_test_add_func("/online/world/cloud", test_cloud);
+	g_test_add_func("/online/world/cloud-fixture", test_cloud_fixture);
 	return g_test_run();
 }

@@ -12,14 +12,19 @@
  *
  *   - the session source reads a headless session's space as a plan the
  *     server accepts; exteriors are empty; bad keys refused;
- *   - the realm clock becomes the session's world time;
+ *   - the realm clock becomes the session's world time; the day's
+ *     climate weathers are the realm's roll (its name and the day);
  *   - in the server-run room the session defers: its own enemies leave,
  *     a puppet stands where the server's foe is, the player's blow on it
  *     is cancelled locally and lands on the server's foe;
  *   - a granted item (a real item state) joins the player's inventory;
  *   - online, the session's rest is denied and the server rests instead;
  *   - the session's character imported into the realm character;
- *   - the slash commands are registered and answer offline.
+ *   - the slash commands are registered and answer offline;
+ *   - online, a fast journey waits for the realm and then runs in the
+ *     session without moving the realm's clock; offline it is classic;
+ *   - /cloud save and /cloud load: a whole save goes up and comes back
+ *     as a new local slot that loads, never over an existing one.
  */
 
 #include <librefall.h>
@@ -164,8 +169,9 @@ fx_setup(
 	gfloat feet[3];
 	guint32 value;
 	gchar *text;
+	gboolean outside;
 
-	(void)data;
+	outside = g_strcmp0((const gchar *)data, "outside") == 0;
 	memset(f, 0, sizeof(*f));
 	f->dir = g_dir_make_tmp("lf-world-game-XXXXXX", &error);
 	g_assert_no_error(error);
@@ -183,6 +189,9 @@ fx_setup(
 	lf_tm_add_m3_data(f->world.arena2);
 	saves = g_build_filename(f->world.root, "saves", NULL);
 	g_object_set(f->world.config, "debug-seed", 7, "saves-dir", saves, NULL);
+	/* the journey test starts outside, where the travel map works */
+	if (outside)
+		g_object_set(f->world.config, "start-in-dungeon", FALSE, "start-tutorial", FALSE, NULL);
 	f->session = lf_ts_world_new_session(&f->world);
 	options = lf_new_game_options_new_from_config(f->world.config);
 	g_assert_true(lf_new_game_start(f->session, options, &error));
@@ -225,9 +234,15 @@ fx_setup(
 		g_variant_dict_insert_value(&plan, "containers", g_variant_builder_end(&containers));
 	}
 	f->plans = lf_server_plan_source_new();
-	g_assert_true(lf_server_plan_source_set_plan(f->plans, f->room, g_variant_dict_end(&plan),
-	                                             &error));
-	g_assert_no_error(error);
+	if (outside) {
+		/* the overworld is each game's own: no plan for it */
+		g_variant_unref(g_variant_ref_sink(g_variant_dict_end(&plan)));
+		lf_entity_set_gold(LF_ENTITY(lf_session_get_player(f->session)), 100);
+	} else {
+		g_assert_true(lf_server_plan_source_set_plan(f->plans, f->room, g_variant_dict_end(&plan),
+		                                             &error));
+		g_assert_no_error(error);
+	}
 
 	store = g_build_filename(f->dir, "realm.db", NULL);
 	f->config = lf_server_config_new();
@@ -587,6 +602,261 @@ test_offline_commands(
 	g_assert_false(lf_world_game_is_deferring(f->game));
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Online waits and cloud saves                                       */
+
+static gboolean
+not_travelling(Fx *f)
+{
+	return !lf_world_game_is_travelling(f->game);
+}
+
+static gboolean
+in_room(Fx *f)
+{
+	return g_strcmp0(lf_online_client_get_room(f->client), f->room) == 0;
+}
+
+/*
+ * Online, a fast journey waits for the realm: the session's own trip is
+ * denied, the server's wait passes in real time, then the journey runs
+ * in the session and the session's clock stays the realm's.
+ */
+static void
+test_travel(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfTravelPlan plan;
+	LfTravel *travel;
+	LfWorldTime *clock;
+	guint64 before;
+	guint64 after;
+	guint64 realm;
+	gfloat feet[3];
+	gint x;
+	gint y;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_assert_true(run_until(f, online));
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0], feet[1], feet[2], 0.0));
+	g_assert_true(run_until(f, in_room));
+	g_assert_true(g_str_has_prefix(f->room, "exterior:"));
+	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_DUNGEON_X);
+
+	/* the realm's clock is the session's */
+	clock = lf_session_get_world_time(f->session);
+	run_for(f, 0.2);
+	before = lf_world_time_to_seconds(clock);
+
+	/* the travel map's trip (104 game minutes): denied here, sent to the realm */
+	travel = lf_travel_get_for_session(f->session);
+	g_assert_true(lf_travel_plan(travel, f->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, NULL, &plan,
+	                             &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(plan.minutes, ==, 104);
+	g_assert_false(lf_travel_execute(travel, f->session, &plan, NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_true(lf_world_game_is_travelling(f->game));
+	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_DUNGEON_X);
+
+	/* about 0.9 s of waiting, then the journey runs here */
+	g_assert_true(run_until(f, not_travelling));
+	g_assert_true(heard(f, "travelling:"));
+	g_assert_true(heard(f, "arrived:"));
+	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+	/* the inn was paid by the player's own gold */
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(lf_session_get_player(f->session))), ==,
+	                100 - plan.total_cost);
+
+	/* the trip's hours did not pass: the session follows the realm's clock */
+	run_for(f, 0.1);
+	after = lf_world_time_to_seconds(clock);
+	realm = lf_online_world_get_world_seconds(lf_online_world_get_for_client(f->client));
+	g_assert_cmpuint(after, <, before + 104 * 60);
+	g_assert_cmpuint(after > realm ? after - realm : realm - after, <, 120);
+
+	/* offline the journey is the classic one again */
+	lf_online_client_disconnect(f->client);
+	run_for(f, 0.2);
+	g_assert_true(lf_travel_plan(travel, f->session, LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y, NULL, &plan,
+	                             &error));
+	g_assert_true(lf_travel_execute(travel, f->session, &plan, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_world_game_is_travelling(f->game));
+}
+
+static gboolean
+heard_cloud_saved(Fx *f)
+{
+	return heard(f, "cloud:hold:saved:");
+}
+
+static gboolean
+downloaded(Fx *f)
+{
+	return lf_world_game_get_last_download(f->game) != NULL;
+}
+
+/*
+ * /cloud save, /cloud load: a save slot goes up whole and comes back as
+ * a new local slot (never over the existing one) that loads.
+ */
+static void
+test_cloud(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *again = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *first = NULL;
+	LfMacroRunner *runner;
+	LfSaveGame *saves;
+	gsize length;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_assert_true(run_until(f, online));
+	fx_iterate(f);
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(runner);
+	g_assert_true(lf_macro_runner_has_command(runner, "cloud"));
+	saves = lf_session_get_save_game(f->session);
+	g_assert_true(lf_save_game_save(saves, "hold", LF_SAVE_KIND_MANUAL, "In the hold", &error));
+	g_assert_no_error(error);
+	path = g_build_filename(lf_save_game_get_directory(saves), "hold.yaml", NULL);
+	g_assert_true(g_file_get_contents(path, &original, &length, &error));
+
+	/* a slot that does not exist is an error here, nothing is sent */
+	g_assert_false(lf_macro_runner_execute(runner, "/cloud save nothing", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud save hold", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_cloud_saved));
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud", &error));
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud load hold", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, downloaded));
+	/* "hold" is here already: the download is a new slot */
+	first = g_strdup(lf_world_game_get_last_download(f->game));
+	g_assert_cmpstr(first, ==, "hold-cloud");
+	g_assert_true(g_file_get_contents(path, &again, NULL, &error));
+	g_assert_cmpstr(again, ==, original);
+	g_free(path);
+	path = g_build_filename(lf_save_game_get_directory(saves), "hold-cloud.yaml", NULL);
+	g_assert_true(g_file_get_contents(path, &copy, NULL, &error));
+	g_assert_no_error(error);
+
+	/* and it loads */
+	g_assert_true(lf_save_game_load(saves, "hold-cloud", &error));
+	g_assert_no_error(error);
+
+	/* a second fetch takes the next free name */
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud load hold", &error));
+	g_assert_true(run_until(f, downloaded));
+	{
+		gint64 deadline;
+
+		deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+		while (g_strcmp0(lf_world_game_get_last_download(f->game), "hold-cloud-2") != 0 &&
+		       g_get_monotonic_time() < deadline) {
+			fx_iterate(f);
+			g_usleep(1000);
+		}
+	}
+	g_assert_cmpstr(lf_world_game_get_last_download(f->game), ==, "hold-cloud-2");
+
+	/* the store helper: a bad name is refused, nothing written */
+	{
+		g_autoptr(GBytes) bytes = g_bytes_new_static("x", 1);
+		g_autofree gchar *slot = NULL;
+
+		slot = lf_world_game_store_download(lf_save_game_get_directory(saves), "../escape", bytes,
+		                                    &error);
+		g_assert_null(slot);
+		g_assert_error(error, LF_ERROR, LF_ERROR_IO);
+		g_clear_error(&error);
+	}
+	/* bad sub-commands */
+	g_assert_false(lf_macro_runner_execute(runner, "/cloud save", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+}
+
+
+/* the realm's weather: rolled from the realm's name and the day */
+static void
+test_weather(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfRandom) random = NULL;
+	LfWeatherType rolled[6];
+	LfWeather *weather;
+	LfWorldTime *clock;
+	const gchar *realm;
+	guint64 seed;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	weather = lf_session_get_weather(f->session);
+	g_assert_nonnull(weather);
+	for (i = 0; i < 6; i++)
+		lf_weather_set_climate_weather(weather, (LfWeatherClimate)i, LF_WEATHER_TYPE_SNOW);
+	g_assert_true(run_until(f, online));
+	run_for(f, 0.1);
+	for (i = 0; i < 6; i++)
+		rolled[i] = lf_weather_get_climate_weather(weather, (LfWeatherClimate)i);
+
+	/* the same roll as any other client of the realm makes */
+	clock = lf_session_get_world_time(f->session);
+	realm = lf_online_client_get_realm_name(f->client);
+	g_assert_nonnull(realm);
+	seed = G_GUINT64_CONSTANT(14695981039346656037);
+	for (; *realm != '\0'; realm++)
+		seed = (seed ^ (guint8)*realm) * G_GUINT64_CONSTANT(1099511628211);
+	seed ^= (lf_world_time_to_seconds(clock) / 86400) * G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
+	for (i = 0; i < 6; i++)
+		lf_weather_set_climate_weather(weather, (LfWeatherClimate)i, LF_WEATHER_TYPE_SNOW);
+	random = lf_random_new(seed);
+	lf_weather_roll_climate_weathers(weather, lf_world_time_get_season(clock), random);
+	for (i = 0; i < 6; i++)
+		g_assert_cmpint(lf_weather_get_climate_weather(weather, (LfWeatherClimate)i), ==, rolled[i]);
+	/* and not all snow any more: the roll replaced the six slots */
+	{
+		gboolean all_snow;
+
+		all_snow = TRUE;
+		for (i = 0; i < 6; i++)
+			all_snow = all_snow && rolled[i] == LF_WEATHER_TYPE_SNOW;
+		g_assert_false(all_snow);
+	}
+}
+
 gint
 main(
 	gint   argc,
@@ -603,5 +873,8 @@ main(
 	           fx_teardown);
 	g_test_add("/online/world-game/offline-commands", Fx, NULL, fx_setup, test_offline_commands,
 	           fx_teardown);
+	g_test_add("/online/world-game/travel", Fx, "outside", fx_setup, test_travel, fx_teardown);
+	g_test_add("/online/world-game/cloud", Fx, NULL, fx_setup, test_cloud, fx_teardown);
+	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
 	return g_test_run();
 }

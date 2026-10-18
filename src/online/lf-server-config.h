@@ -482,6 +482,33 @@ lf_server_config_get_foe_aggro_radius(LfServerConfig *self);
 gdouble
 lf_server_config_get_foe_attack_interval(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_travel_wait_per_hour:
+ * @self: an #LfServerConfig
+ *
+ * Returns: real seconds a fast journey waits per game hour
+ */
+gdouble
+lf_server_config_get_travel_wait_per_hour(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_travel_wait_max:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest real wait of a fast journey, seconds
+ */
+gdouble
+lf_server_config_get_travel_wait_max(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_cloud_slots:
+ * @self: an #LfServerConfig
+ *
+ * Returns: cloud save slots per account (0: none)
+ */
+guint
+lf_server_config_get_cloud_slots(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

@@ -48,7 +48,10 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_RECEIPT, "receipt"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHARACTER, "character"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CARD, "card"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MAILBOX, "mailbox"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MAILBOX, "mailbox"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD, "cloud"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_LIST, "cloud-list"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_SAVE, "cloud-save"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -153,7 +156,10 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_RECEIPT,     LF_WORLD_RECEIPT_TYPE, 2048, FALSE },
 	{ LF_ONLINE_OPCODE_CHARACTER,   "(ssuuuuiuuba(tsyub))", 64 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_CARD,        "(sssuiuua(syu))", 4096, FALSE },
-	{ LF_ONLINE_OPCODE_MAILBOX,     "(a(tsssuxa(tsyu)))", 64 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_MAILBOX,     "(a(tsssuxa(tsyu)))", 64 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_CLOUD,       "(ysay)",      LF_WORLD_CLOUD_LIMIT + 1024, TRUE },
+	{ LF_ONLINE_OPCODE_CLOUD_LIST,  "(a(sxsuu))",  32 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_CLOUD_SAVE,  "(sxay)",      LF_WORLD_CLOUD_LIMIT + 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -761,6 +767,9 @@ lf_online_validate(
 	case LF_ONLINE_OPCODE_CHARACTER:
 	case LF_ONLINE_OPCODE_CARD:
 	case LF_ONLINE_OPCODE_MAILBOX:
+	case LF_ONLINE_OPCODE_CLOUD:
+	case LF_ONLINE_OPCODE_CLOUD_LIST:
+	case LF_ONLINE_OPCODE_CLOUD_SAVE:
 		/* U17.1: the shared world's content checks */
 		if (!lf_world_validate_payload(opcode, payload))
 			return invalid(error, "bad world message", opcode);

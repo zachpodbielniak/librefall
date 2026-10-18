@@ -31,6 +31,10 @@
  *               kills and deaths) and equipped at
  *     "inventory" v1, "mailbox" v1, "memory" v1, "clock" v1,
  *     "receipts" v1
+ *   cloud record (U17.1, new in format 3)
+ *     "cloud" v1 {slots aa{sv}}: each slot a whole save file of the
+ *               game (zlib), converted by the game's save steps when
+ *               fetched
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -50,7 +54,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CHARACTER, "character"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ROOM, "room"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WORLD, "world"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WORLD, "world"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD, "cloud"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -65,6 +70,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define MEMORY_SECTION_VERSION    (1)
 #define CLOCK_SECTION_VERSION     (1)
 #define RECEIPTS_SECTION_VERSION  (1)
+#define CLOUD_SECTION_VERSION     (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -384,6 +390,11 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "clock", CLOCK_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "receipts", RECEIPTS_SECTION_VERSION);
 		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_CLOUD) {
+		/* new at version 1; the saves inside convert with the game's own
+		 * steps when they are fetched (lf-server-world.c) */
+		lrg_save_migrator_set_section_version(migrator, "cloud", CLOUD_SECTION_VERSION);
+		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
@@ -410,8 +421,8 @@ build_migrator(LfServerRecordKind kind)
 static LrgSaveMigrator *
 get_migrator(LfServerRecordKind kind)
 {
-	static gsize world_once[4] = { 0, 0, 0, 0 };
-	static LrgSaveMigrator *world[4] = { NULL, NULL, NULL, NULL };
+	static gsize world_once[5] = { 0, 0, 0, 0, 0 };
+	static LrgSaveMigrator *world[5] = { NULL, NULL, NULL, NULL, NULL };
 	static gsize realm_once = 0;
 	static gsize account_once = 0;
 	static gsize groups_once = 0;
@@ -426,7 +437,7 @@ get_migrator(LfServerRecordKind kind)
 		}
 		return realm;
 	}
-	if (kind >= LF_SERVER_RECORD_CHARACTER && kind <= LF_SERVER_RECORD_WORLD) {
+	if (kind >= LF_SERVER_RECORD_CHARACTER && kind <= LF_SERVER_RECORD_CLOUD) {
 		guint index;
 
 		/* U17.1's kinds */
@@ -944,6 +955,10 @@ static const SectionInfo world_sections[] = {
 	{ "receipts", RECEIPTS_SECTION_VERSION },
 	{ NULL, 0 }
 };
+static const SectionInfo cloud_sections[] = {
+	{ "cloud", CLOUD_SECTION_VERSION },
+	{ NULL, 0 }
+};
 
 /* the store key of a shared world record, or NULL with @error */
 static gchar *
@@ -969,6 +984,11 @@ world_record_key(
 	case LF_SERVER_RECORD_WORLD:
 		*sections = world_sections;
 		return g_strdup("librefall/world");
+	case LF_SERVER_RECORD_CLOUD:
+		if (name == NULL || !lf_online_account_is_valid(name))
+			break;
+		*sections = cloud_sections;
+		return g_strconcat("librefall/cloud/", name, NULL);
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_GROUPS:

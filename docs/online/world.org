@@ -1,5 +1,5 @@
 #+title: The shared world
-#+description: Server-run rooms (foes, doors, loot, dungeon memory, respawns), the realm clock and scheduled events, online rest and death, signed receipts, realm characters (cloud saves) and imports, renown, inspect cards and mail (M17, U17.1)
+#+description: Server-run rooms (foes, doors, loot, dungeon memory, respawns), the realm clock and scheduled events, online rest, journeys and death, signed receipts, realm characters, cloud saves and imports, renown, inspect cards and mail (M17, U17.1)
 #+authors: Zach Podbielniak
 #+categories: librefall online world m17
 #+created: 2026-10-18T12:00:00-04:00
@@ -68,7 +68,7 @@ A room that has been empty for two seconds sleeps: its *memory* (the =room= reco
 
 * The realm clock and events
 
-One =LfWorldTime= runs on the server at =world-time-scale= (a new realm starts at classic Daggerfall's start date); it is stored in the =world= record (=clock= v1).  Every player gets =clock= (world seconds, the server's time, the scale) when joining and every thirty seconds; =lf_online_world_get_world_seconds()= advances it locally, and the game sets the session's world time and scale from it, so every player sees the same sky, day and season.  =lf_server_world_set_world_seconds()= moves it for everybody.
+One =LfWorldTime= runs on the server at =world-time-scale= (a new realm starts at classic Daggerfall's start date); it is stored in the =world= record (=clock= v1).  Every player gets =clock= (world seconds, the server's time, the scale) when joining and every thirty seconds; =lf_online_world_get_world_seconds()= advances it locally, and the game sets the session's world time and scale from it, so every player sees the same sky, day and season.  =lf_server_world_set_world_seconds()= moves it for everybody.  The sky's weather is shared the same way without any server state: once per realm day (world seconds / 86400) the game rolls the six climate weathers of =LfWeather= from a stream seeded by the realm's name (FNV-1a) with the day mixed in (times =0x9e3779b97f4a7c15=), after the session's own daily roll, so every player of the realm sees the same weather in the same climate and the session's weather update applies it outside.
 
 Event systems (M13's gates, world bosses, world quests) schedule on it: =lf_server_world_schedule(name, period, offset, announce)= fires =LfServerWorld::event-due= (name, occurrence) every time the clock passes =offset + N * period= game seconds (a period of at least a game minute; each occurrence once, in order; the first sight of the clock sets the baseline, so a restart does not fire the past), and with =announce= every player hears =scheduled=.  Schedules are not stored: their owner makes them at start.  =lf_server_world_add_renown()= and =lf_server_world_give_gold()= are the rewards they hand out.
 
@@ -77,6 +77,10 @@ Event systems (M13's gates, world bosses, world quests) schedule on it: =lf_serv
 The realm's time never skips.  Online, the game denies its own =rest-start= hook and sends =world-action rest=: refused while a foe fights the player; otherwise the player rests, regaining =rest-heal-rate= health per real second (times =inn-heal-factor= in a room whose plan marks it an inn), told every second (=healed=), until full health or moving more than a unit (=resting= 0).
 
 Death is the server's.  A player whose realm health reaches zero dies: a death (=deaths=), five renown less, =death-gold-percent= of the gold falls to the killer's body, the signed =death= receipt, =died=, =LfServerWorld::player-died=.  The dead can do nothing but look at their character, inspect and list mail; after =respawn-seconds= they stand again at the room's =spawn= with half their health (=respawned=, the body moved with =lf_server_teleport_player()=).  The game never lets a server foe kill its local player: the server's hits, death, respawn and healing set the local health (at least 1) instead.
+
+** Online journeys
+
+A fast journey does not skip the realm's time either.  Online, the game denies its own =travel-request= hook for =fast= trips (the walking and riding journeys of M10 keep running in real time) and sends =world-action travel= with the destination's map pixel (=lf_world_travel_target()=), its name and the journey's game minutes.  The server refuses it while a foe fights the player, while another journey is waited for, or for a journey that is no journey (minutes 1 .. =LF_WORLD_TRAVEL_MAX_MINUTES=, a pixel on the map); otherwise a resting player stops resting and the player waits =travel-wait-per-hour= real seconds per game hour of the trip, at most =travel-wait-max= (=travelling= with the whole seconds); everybody else in the room hears =departed= (the traveller and the destination).  Moving more than a unit, a foe that turns on the player, death or =stop-travel= end the wait (=travelling= 0 with =moved=, =attacked=, =died= or =cancelled=).  When the wait is over the server says =arrived= (the target, the name, the minutes) and the game runs the journey itself: the same plan from the travel options the hook carried (speed, inns, ship), the player's own gold, arrival rules and encounters, after which the session's clock is set back to the realm's.  The realm clock never moved for the trip.
 
 * Signed receipts
 
@@ -91,6 +95,7 @@ Every important transaction gets a receipt =(stxsay)=: kind, serial, Unix time, 
 | =mail-send= | a letter left | =account=, =to=, =mail=, =gold=, =items=, =subject= |
 | =mail-take= | a letter's gold or item was taken | as =take= |
 | =reward= | =lf_server_world_give_gold()= | =account=, =gold=, =total=, =from= |
+| =cloud-save= | a save was stored in a cloud slot | =account=, =slot=, =bytes=, =sha256= (of the stored, converted save file) |
 
 The key lives in =receipt-key= (default =receipt.key= next to the store; with PostgreSQL in the server's data directory; a =:memory:= store has a key for the run only).  A missing key is created from =/dev/urandom= with mode 0600 and never overwritten; a key others may read, or of the wrong size, stops the server (=LF_ERROR_CONFIG=).  Each realm character keeps its last 32 receipts (=history=); the client keeps the ones of its session (=lf_online_world_get_receipts()=).
 
@@ -99,6 +104,12 @@ The key lives in =receipt-key= (default =receipt.key= next to the store; with Po
 Every playing account has a realm character, its cloud save: the =character= record ([[file:state.org][state.org]]): =character= v2 (name, class, level, health, maximum health, gold, the eight attributes, renown, kills, deaths, imported, created, the worn item ids, the receipts) and =inventory= v1 (the items the realm holds for it, each with its realm id, name, tier, value and state).  It is loaded when the player joins (a new account gets a level-1 character of 25 health named after the display name), written at every important transaction, every minute and when the player leaves.  Guests' characters live in memory only.  A record the server cannot read is never replaced: the player plays it as a guest would, nothing written.  =character= v1 is the development layout of U17.1 (no renown, no worn items); its step gives the renown its kills and deaths would have earned (a point per kill, five less per death, at least 0) and wears nothing (=tests/fixtures/server/v3/character-v1-tamsin.gvariant=).
 
 The character message (=character=) tells the player its realm character; while the character is imported its health governs the local player's.
+
+** Cloud saves
+
+Besides the realm character, an account may keep whole save files of the game on the realm: =cloud-slots= slots (5 by default; 0 turns cloud saves off; guests have none), in the account's =cloud= record ([[file:state.org][state.org]]).  The client sends a save slot's file as it is on disk, zlib-compressed (=lf_world_cloud_compress()=, at most =LF_WORLD_CLOUD_LIMIT= compressed and =LF_WORLD_CLOUD_RAW_LIMIT= plain) in a =cloud= message (=put=); the server decompresses it within the limit, converts a private copy with the game's own save steps (=lf_save_upgrade_directory()=, the same conversion as =librefall --upgrade-saves=: [[file:../save/conversion.org][save/conversion.org]]) and refuses anything that is no save it can read; then it stores the converted file with the character's name, its format and the time, issues a =cloud-save= receipt and answers =cloud= (=saved=) and =cloud-list=.  A new slot beyond the limit is refused; the same slot name replaces the stored save.  =get= converts the stored save again (a save an older server stored arrives in this server's format; the converted save is written back) and answers =cloud-save=; =delete= removes the slot; =list= answers =cloud-list=.  A cloud record the server cannot read is never replaced: every request is refused until an administrator looks at it.  Sections of mods inside a save keep their stored versions, as with =--upgrade-saves=; the game converts them when it loads the save with the mod installed.
+
+The game writes a fetched save as a new local slot: the slot's own name when it is free, else =<slot>-cloud=, =<slot>-cloud-2=, ... (=lf_world_game_store_download()=): a local save is never overwritten.  The player loads it like any other save.
 
 ** Importing an offline character
 
@@ -122,7 +133,9 @@ Renown is realm-wide and only the server changes it: kills (above), deaths (-5),
 
 - the realm clock sets the session's world time and time scale when it arrives;
 - in a server-run room (the client sees foes, doors or loot replicated there; never outside, where the room frame is the pixel's), the session defers: its own enemies leave the entity manager, its own containers leave once per room, a /puppet/ (an =LfEnemy= of the server foe's mobile id, not hostile, without items or gold) stands where each replicated foe is and leaves when the foe falls; the =damage= hook (late priority) cancels every blow between the player and a puppet and sends the player's to the server (=attack=); a door the player works (=door-opened=) is sent to the server (=use=) and the session's doors follow the replicated doors' state (matched by position);
-- the server's events become message lines and health changes; =grant= puts the item (=lf_party_game_receive_item()=, checked in full) or the gold into the player's inventory.
+- the server's events become message lines and health changes; =grant= puts the item (=lf_party_game_receive_item()=, checked in full, with a fresh item uid of this game) or the gold into the player's inventory;
+- online, the =travel-request= hook of a fast journey is denied and the journey waits for the realm (above, "Online journeys"); on =arrived= the journey runs and the realm's clock is set again;
+- a fetched cloud save becomes a new local save slot.
 
 Slash commands (owner =online-world=; they answer "you are not playing on a realm" offline):
 
@@ -139,6 +152,10 @@ Slash commands (owner =online-world=; they answer "you are not playing on a real
 | =/mail= | list delivered letters |
 | =/mail send Name [gold=N] [item=ID]... text= | write a letter |
 | =/mail take ID= | take a letter's gold and items |
+| =/cloud= | list your cloud saves |
+| =/cloud save SLOT= | store the save slot =SLOT= (as it is on disk) on the realm |
+| =/cloud load SLOT= | fetch a cloud save as a new local slot |
+| =/cloud delete SLOT= | delete a cloud save |
 
 * Messages
 
@@ -151,7 +168,13 @@ The world opcodes follow U16.3's at the end of each direction's range ([[file:pr
 - Exteriors are not run by the session source; mods may plan exterior rooms (the client defers only inside).
 - Lockpicking and bashing server doors are not there: a locked door stays locked.
 - Rest is the server's in every room; the session's own rest window is denied online.
+- Online journeys: the travel map's window shows the denial ("refused") as its note when the wait starts and stays open; the journey itself runs in the player's game after the wait (its gold, encounters and arrival are the game's, not checked by the server), and only the traveller travels: the others in the room are told, but group travel (a party going together) is M19's.
+- Cloud saves are whole files of up to 900 KiB compressed (one message; no chunking): a very large save is refused with a message.  There is no window for them yet, only =/cloud=.
 
 * Tests
 
-=tests/test-online-world.c= (a TLS realm in the process, a temporary store and key, rooms planned by =LfServerPlanSource=, two or three clients): plan checks; the world messages' checks; a server-run foe that walks to the players, strikes them and falls to both (kill credit and renown for both, the body as loot, its gold taken); doors replicated to the other client, a locked door and something that is no door refused; loot contents, a pickup granted with a valid receipt, the same item and the gold exclusive, a far chest refused; a client's U16.3 loot refused in a server-run room; dungeon memory (a slain foe and an opened door survive the room's sleep), a respawn while awake, a lapsed memory giving the plan back; the realm clock on both clients, an administrator's change, a scheduled event fired and announced; online death (the receipt, the gold lost, no acts while dead, the respawn at the room's spawn with half the health) and rest healing over real time without moving the clock; receipts signed and verified, every forgery refused, the key 0600 and kept across a restart, a readable key refused; the v1 character fixture converted field by field, a future or broken section refused; a v1 record planted in a real store loaded converted at log-in; imports (refused when impossible, lying or from a guest; accepted once; kept across a reconnect); inspect cards with renown and worn gear; mail with gold and an item (refusals, delivery, taking once, to an offline character).
+=tests/test-online-world.c= (a TLS realm in the process, a temporary store and key, rooms planned by =LfServerPlanSource=, two or three clients): plan checks; the world messages' checks; a server-run foe that walks to the players, strikes them and falls to both (kill credit and renown for both, the body as loot, its gold taken); doors replicated to the other client, a locked door and something that is no door refused; loot contents, a pickup granted with a valid receipt, the same item and the gold exclusive, a far chest refused; a client's U16.3 loot refused in a server-run room; dungeon memory (a slain foe and an opened door survive the room's sleep), a respawn while awake, a lapsed memory giving the plan back; the realm clock on both clients, an administrator's change, a scheduled event fired and announced; online death (the receipt, the gold lost, no acts while dead, the respawn at the room's spawn with half the health) and rest healing over real time without moving the clock; receipts signed and verified, every forgery refused, the key 0600 and kept across a restart, a readable key refused; the v1 character fixture converted field by field, a future or broken section refused; a v1 record planted in a real store loaded converted at log-in; imports (refused when impossible, lying or from a guest; accepted once; kept across a reconnect); inspect cards with renown and worn gear; mail with gold and an item (refusals, delivery, taking once, to an offline character); online journeys (the real-time wait with the realm clock not skipping, the others told, one at a time, ended by moving or giving up, refused with a foe near); cloud saves (a format 1 save stored converted with a verified receipt and fetched in the current format, the slot limit, a replaced slot, junk refused with nothing changed, delete, guests refused) and the hand-written cloud record fixture with a format 1 save inside, converted on fetch and written back.
+
+=tests/test-online-world-game.c= (the synthetic world of the session fixture and a realm in the process): the session source's plans; the deferring room (puppets, blows to the server); loot, online rest and the import through the slash commands; the commands offline; an online journey from the travel map's plan (denied locally, the wait, the journey run afterwards with the player's gold, the session's clock the realm's, the classic journey again offline); =/cloud save= and =/cloud load= (the download a new slot beside the existing one, which loads; the next free name the second time).
+
+=tests/test-server-store.c=: the character fixture's one section step, the cloud fixture with no step, a newer cloud section refused.

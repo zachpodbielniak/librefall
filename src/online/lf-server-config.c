@@ -60,6 +60,9 @@ enum {
 	PROP_ATTACK_INTERVAL,
 	PROP_FOE_AGGRO_RADIUS,
 	PROP_FOE_ATTACK_INTERVAL,
+	PROP_TRAVEL_WAIT_PER_HOUR,
+	PROP_TRAVEL_WAIT_MAX,
+	PROP_CLOUD_SLOTS,
 	N_PROPS
 };
 
@@ -418,6 +421,21 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_FOE_ATTACK_INTERVAL] = g_param_spec_double("foe-attack-interval", NULL,
 		"Seconds between two blows of a foe (U17.1)",
 		0.05, 60.0, 1.5, RW_FLAGS);
+
+	/* LfServerConfig:travel-wait-per-hour (U17.1) */
+	properties[PROP_TRAVEL_WAIT_PER_HOUR] = g_param_spec_double("travel-wait-per-hour", NULL,
+		"Real seconds a fast journey online waits per game hour it takes (the realm's time never skips) (U17.1)",
+		0.0, 3600.0, 0.5, RW_FLAGS);
+
+	/* LfServerConfig:travel-wait-max (U17.1) */
+	properties[PROP_TRAVEL_WAIT_MAX] = g_param_spec_double("travel-wait-max", NULL,
+		"The longest real wait of a fast journey online, seconds (U17.1)",
+		0.0, 3600.0, 60.0, RW_FLAGS);
+
+	/* LfServerConfig:cloud-slots (U17.1) */
+	properties[PROP_CLOUD_SLOTS] = g_param_spec_uint("cloud-slots", NULL,
+		"Cloud save slots per account (0: no cloud saves) (U17.1)",
+		0, 64, 5, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
@@ -844,3 +862,6 @@ DOUBLE_GETTER(lf_server_config_get_melee_reach, PROP_MELEE_REACH)
 DOUBLE_GETTER(lf_server_config_get_attack_interval, PROP_ATTACK_INTERVAL)
 DOUBLE_GETTER(lf_server_config_get_foe_aggro_radius, PROP_FOE_AGGRO_RADIUS)
 DOUBLE_GETTER(lf_server_config_get_foe_attack_interval, PROP_FOE_ATTACK_INTERVAL)
+DOUBLE_GETTER(lf_server_config_get_travel_wait_per_hour, PROP_TRAVEL_WAIT_PER_HOUR)
+DOUBLE_GETTER(lf_server_config_get_travel_wait_max, PROP_TRAVEL_WAIT_MAX)
+UINT_GETTER(lf_server_config_get_cloud_slots, PROP_CLOUD_SLOTS)

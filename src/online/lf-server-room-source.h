@@ -80,7 +80,9 @@ G_DECLARE_FINAL_TYPE(LfServerPlanSource, lf_server_plan_source, LF, SERVER_PLAN_
 
 /**
  * lf_server_plan_source_new:
+ *
  * A room source of plans given as data; rooms without one are empty.
+ *
  * Returns: (transfer full): the source
  */
 LfServerPlanSource *

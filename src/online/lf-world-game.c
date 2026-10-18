@@ -7,7 +7,10 @@
  * M17 unit U17.1.  What the player's game does with the server's world:
  *
  *   clock     the realm clock becomes the session's world time (and its
- *             time scale): every player sees the same sky;
+ *             time scale): every player sees the same sky; the day's
+ *             climate weathers are rolled from the realm (its name and
+ *             the day), so every player of the realm sees the same
+ *             weather in the same climate;
  *   defer     inside a server-run room (the server publishes foes, doors
  *             or loot there) the session's own foes and containers leave;
  *             a puppet (an LfEnemy of the server's mobile id, not
@@ -22,8 +25,17 @@
  *   items     granted items and gold join the inventory;
  *   rest      online, asking to rest never skips time: the rest-start
  *             hook is denied and the server heals over real time;
+ *   travel    online, a fast journey never skips the realm's time
+ *             either: the travel-request hook is denied, the server
+ *             makes the player wait in real time, and when it says
+ *             "arrived" the journey runs here (the same plan, the
+ *             player's own gold) and the session's clock is set back to
+ *             the realm's;
+ *   cloud     /cloud lists, stores, fetches and deletes whole save files
+ *             on the realm; a fetched save becomes a new local slot,
+ *             never overwriting one;
  *   commands  /realm, /renown, /inspect, /loot, /take, /mail, /equip,
- *             /unequip.
+ *             /unequip, /cloud.
  *
  * The player's own movement stays predicted by the client (M16).
  */
@@ -31,7 +43,9 @@
 #include "librefall.h"
 #include "online/lf-world-game-private.h"
 #include "online/lf-party-game-private.h"
+#include "save/lf-save-file-private.h"
 
+#include <errno.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,12 +65,22 @@ struct _LfWorldGame {
 	gulong          granted_id;
 	gulong          clock_id;
 	gulong          changed_id;
+	gulong          cloud_id;
+	gulong          travel_id;
 	GHashTable     *puppets;     /* guint64* entity -> LfEnemy* (the manager owns it) */
 	GHashTable     *echoes;      /* load ids of doors the server's state turned */
 	gchar          *cleared;     /* the room whose containers left */
 	gboolean        deferring;
 	gboolean        clock_dirty;
 	gboolean        commands;
+	/* the journey the realm makes the player wait for */
+	gboolean        travelling;
+	gboolean        granted;     /* running the journey the realm allowed */
+	gint            travel_x;
+	gint            travel_y;
+	LfTravelOptions travel_options;
+	gchar          *last_download;
+	gint64          weather_day;  /* the realm day whose weather was rolled */
 };
 
 static LfSession *
@@ -100,6 +124,38 @@ set_health(
 
 /* ------------------------------------------------------------------ */
 /* Server messages                                                    */
+
+/* the realm's wait is over: the journey runs here, the realm's clock stays */
+static void
+arrive(
+	LfWorldGame *self,
+	guint64      target,
+	const gchar *name
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *line = NULL;
+	LfTravelPlan plan;
+	LfTravel *travel;
+
+	if (!self->travelling || self->session == NULL ||
+	    lf_world_travel_target_get_x(target) != self->travel_x ||
+	    lf_world_travel_target_get_y(target) != self->travel_y)
+		return;
+	self->travelling = FALSE;
+	travel = lf_travel_get_for_session(self->session);
+	if (travel == NULL)
+		return;
+	self->granted = TRUE;
+	if (!lf_travel_plan(travel, self->session, self->travel_x, self->travel_y,
+	                    &self->travel_options, &plan, &error) ||
+	    !lf_travel_execute(travel, self->session, &plan, NULL, &error)) {
+		line = g_strdup_printf(LF_TR("You cannot reach %s: %s"), name, error->message);
+	}
+	self->granted = FALSE;
+	/* the journey moved the session's clock: the realm's time is the time */
+	self->clock_dirty = TRUE;
+	post(self, line);
+}
 
 static void
 on_event(
@@ -170,6 +226,26 @@ on_event(
 		break;
 	case LF_WORLD_EVENT_SENT:
 		line = g_strdup_printf(LF_TR("Your letter to %s is on its way."), name);
+		break;
+	case LF_WORLD_EVENT_TRAVELLING:
+		if (number > 0) {
+			line = g_strdup_printf(LF_TR("You set out for %s; the journey takes %d seconds "
+			                             "(the realm's time does not skip)."), name, number);
+		} else {
+			self->travelling = FALSE;
+			line = g_strdup_printf(LF_TR("Your journey is off (%s)."), text);
+		}
+		break;
+	case LF_WORLD_EVENT_ARRIVED:
+		arrive(self, entity, name);
+		break;
+	case LF_WORLD_EVENT_DEPARTED:
+		line = g_strdup_printf(LF_TR("%s sets out for %s."), name, text);
+		break;
+	case LF_WORLD_EVENT_CLOUD:
+		line = g_strcmp0(text, "deleted") == 0
+		       ? g_strdup_printf(LF_TR("Cloud save %s deleted."), name)
+		       : g_strdup_printf(LF_TR("Cloud save %s stored on the realm."), name);
 		break;
 	case LF_WORLD_EVENT_MISSED:
 	case LF_WORLD_EVENT_DOOR:
@@ -326,6 +402,77 @@ on_rest_start(
 		return FALSE;
 	lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
 	lf_online_world_request(self->world, LF_WORLD_ACTION_REST, 0, NULL, 0);
+	return FALSE;
+}
+
+/* a string field of @event (a copy), @fallback when absent */
+static gchar *
+field_dup(
+	LfHookEvent *event,
+	const gchar *key,
+	const gchar *fallback
+){
+	const gchar *value;
+
+	value = lf_hook_event_get_string(event, key);
+	return g_strdup(value != NULL ? value : fallback);
+}
+
+/* online, a fast journey waits for the realm instead of skipping time */
+static gboolean
+on_travel_request(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autofree gchar *mode = NULL;
+	g_autofree gchar *speed = NULL;
+	g_autofree gchar *sleep = NULL;
+	g_autofree gchar *transport = NULL;
+	g_autofree gchar *destination = NULL;
+	LfWorldGame *self;
+	gint64 minutes;
+	gint x;
+	gint y;
+
+	self = (LfWorldGame *)user_data;
+	if (self->granted || self->client == NULL ||
+	    lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
+		return FALSE;
+	mode = field_dup(event, "mode", "fast");
+	if (g_strcmp0(mode, "fast") != 0)
+		return FALSE;
+	lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
+	if (self->travelling) {
+		post(self, LF_TR("You are already waiting for a journey."));
+		return FALSE;
+	}
+	x = (gint)lf_hook_event_get_int(event, "map-x", -1);
+	y = (gint)lf_hook_event_get_int(event, "map-y", -1);
+	minutes = lf_hook_event_get_int(event, "minutes", 0);
+	if (x < 0 || y < 0 || x >= LF_WORLD_MAP_WIDTH || y >= LF_WORLD_MAP_HEIGHT || minutes <= 0)
+		return FALSE;
+	speed = field_dup(event, "speed", "cautious");
+	sleep = field_dup(event, "sleep", "inn");
+	transport = field_dup(event, "transport", "foot");
+	destination = field_dup(event, "destination", "");
+	lf_travel_options_init(&self->travel_options);
+	self->travel_options.speed_cautious = g_strcmp0(speed, "cautious") == 0;
+	self->travel_options.sleep_inn = g_strcmp0(sleep, "inn") == 0;
+	self->travel_options.travel_ship = g_strcmp0(transport, "ship") == 0;
+	self->travel_x = x;
+	self->travel_y = y;
+	if (destination[0] == '\0') {
+		g_free(destination);
+		destination = g_strdup_printf("%d,%d", x, y);
+	}
+	/* the realm's name limit; the name is only what the player is told */
+	if (strlen(destination) > LF_ONLINE_MAX_DISPLAY_NAME * 2)
+		destination[g_utf8_find_prev_char(destination, destination +
+		                                  LF_ONLINE_MAX_DISPLAY_NAME * 2) - destination] = '\0';
+	self->travelling = lf_online_world_request(self->world, LF_WORLD_ACTION_TRAVEL,
+	                                           lf_world_travel_target(x, y), destination,
+	                                           (guint)MIN(minutes,
+	                                                      (gint64)LF_WORLD_TRAVEL_MAX_MINUTES));
 	return FALSE;
 }
 
@@ -502,6 +649,42 @@ follow_foes(
 	}
 }
 
+/*
+ * The realm's weather: once per realm day the six climate weathers are
+ * rolled from a stream seeded by the realm's name and the day (the same
+ * on every client), after the session's own daily roll, so the next
+ * weather update outside applies the realm's.
+ */
+static void
+realm_weather(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	g_autoptr(LfRandom) random = NULL;
+	LfWeather *weather;
+	LfWorldTime *clock;
+	const gchar *realm;
+	guint64 seed;
+	gint64 day;
+
+	weather = lf_session_get_weather(session);
+	clock = lf_session_get_world_time(session);
+	if (weather == NULL || clock == NULL || !lf_online_world_has_clock(self->world))
+		return;
+	day = (gint64)(lf_world_time_to_seconds(clock) / 86400);
+	if (day == self->weather_day)
+		return;
+	self->weather_day = day;
+	realm = lf_online_client_get_realm_name(self->client);
+	/* FNV-1a over the realm's name, then the day mixed in */
+	seed = G_GUINT64_CONSTANT(14695981039346656037);
+	for (; realm != NULL && *realm != '\0'; realm++)
+		seed = (seed ^ (guint8)*realm) * G_GUINT64_CONSTANT(1099511628211);
+	seed ^= (guint64)day * G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
+	random = lf_random_new(seed);
+	lf_weather_roll_climate_weathers(weather, lf_world_time_get_season(clock), random);
+}
+
 /* whether the server runs the room the client is in */
 static gboolean
 room_is_run(LfWorldGame *self)
@@ -545,10 +728,13 @@ detach(LfWorldGame *self)
 		lf_hook_bus_disconnect(self->hooks, self->damage_id);
 		lf_hook_bus_disconnect(self->hooks, self->rest_id);
 		lf_hook_bus_disconnect(self->hooks, self->door_id);
+		lf_hook_bus_disconnect(self->hooks, self->travel_id);
 		g_clear_object(&self->hooks);
 	}
 	self->deferring = FALSE;
 	self->commands = FALSE;
+	self->travelling = FALSE;
+	self->weather_day = -1;
 	g_clear_pointer(&self->cleared, g_free);
 }
 
@@ -568,6 +754,8 @@ attach(
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 	self->door_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DOOR_OPENED, on_door, self, NULL,
 	                                    LF_HOOK_PRIORITY_DEFAULT);
+	self->travel_id = lf_hook_bus_connect(self->hooks, LF_HOOK_TRAVEL_REQUEST, on_travel_request,
+	                                      self, NULL, LF_HOOK_PRIORITY_DEFAULT);
 	self->clock_dirty = TRUE;
 }
 
@@ -594,6 +782,8 @@ lf_world_game_update(
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
+		self->travelling = FALSE;
+		self->weather_day = -1;
 		return;
 	}
 
@@ -607,6 +797,8 @@ lf_world_game_update(
 		lf_world_time_from_seconds(time, lf_online_world_get_world_seconds(self->world));
 		self->clock_dirty = FALSE;
 	}
+
+	realm_weather(self, session);
 
 	run = room_is_run(self);
 	if (!run) {
@@ -625,6 +817,92 @@ lf_world_game_update(
 	}
 	follow_foes(self, session);
 	follow_doors(self, session);
+}
+
+gboolean
+lf_world_game_is_travelling(LfWorldGame *self)
+{
+	g_return_val_if_fail(self != NULL, FALSE);
+	return self->travelling;
+}
+
+const gchar *
+lf_world_game_get_last_download(LfWorldGame *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->last_download;
+}
+
+gchar *
+lf_world_game_store_download(
+	const gchar  *directory,
+	const gchar  *slot,
+	GBytes       *file,
+	GError      **error
+){
+	g_autofree gchar *name = NULL;
+	guint n;
+
+	g_return_val_if_fail(directory != NULL && slot != NULL && file != NULL, NULL);
+
+	if (g_mkdir_with_parents(directory, 0700) != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s: %s", directory, g_strerror(errno));
+		return NULL;
+	}
+	/* never over a local save: the first free name */
+	for (n = 0; n < 1000; n++) {
+		g_autofree gchar *path = NULL;
+
+		g_free(name);
+		name = n == 0 ? g_strdup(slot)
+		       : n == 1 ? g_strconcat(slot, "-cloud", NULL)
+		       : g_strdup_printf("%s-cloud-%u", slot, n);
+		if (!lf_save_game_is_valid_slot_name(name))
+			break;
+		path = lf_save_file_slot_path(directory, name);
+		if (g_file_test(path, G_FILE_TEST_EXISTS))
+			continue;
+		if (!g_file_set_contents(path, (const gchar *)g_bytes_get_data(file, NULL),
+		                         (gssize)g_bytes_get_size(file), error))
+			return NULL;
+		return g_steal_pointer(&name);
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_IO, LF_TR("no free save name for %s"), slot);
+	return NULL;
+}
+
+/* a cloud save arrived: it becomes a new local slot */
+static void
+on_cloud_save(
+	LfOnlineWorld *world,
+	const gchar   *slot,
+	gint64         saved,
+	GBytes        *file,
+	gpointer       user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *written = NULL;
+	LfWorldGame *self;
+	LfSaveGame *saves;
+
+	(void)world;
+	(void)saved;
+	self = (LfWorldGame *)user_data;
+	saves = self->session != NULL ? lf_session_get_save_game(self->session) : NULL;
+	if (saves == NULL)
+		return;
+	written = lf_world_game_store_download(lf_save_game_get_directory(saves), slot, file, &error);
+	if (written == NULL) {
+		line = g_strdup_printf(LF_TR("Cloud save %s could not be written: %s"), slot,
+		                       error->message);
+	} else {
+		line = g_strdup_printf(LF_TR("Cloud save %s is your save %s now: load it to play it."),
+		                       slot, written);
+		g_free(self->last_download);
+		self->last_download = g_steal_pointer(&written);
+	}
+	post(self, line);
 }
 
 gboolean
@@ -860,6 +1138,47 @@ cmd_world(
 		                                      ? LF_WORLD_ACTION_EQUIP : LF_WORLD_ACTION_UNEQUIP,
 		                               0, NULL, (guint)id);
 	}
+	if (g_strcmp0(command, "cloud") == 0) {
+		LfSession *session;
+		LfSaveGame *saves;
+
+		if (words[0] == NULL || words[0][0] == '\0' || g_strcmp0(words[0], "list") == 0)
+			return lf_online_world_cloud(world, LF_WORLD_CLOUD_LIST, NULL, NULL, error);
+		if (words[1] == NULL || words[1][0] == '\0') {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			                    LF_TR("/cloud [list | save SLOT | load SLOT | delete SLOT]"));
+			return FALSE;
+		}
+		if (g_strcmp0(words[0], "load") == 0)
+			return lf_online_world_cloud(world, LF_WORLD_CLOUD_GET, words[1], NULL, error);
+		if (g_strcmp0(words[0], "delete") == 0)
+			return lf_online_world_cloud(world, LF_WORLD_CLOUD_DELETE, words[1], NULL, error);
+		if (g_strcmp0(words[0], "save") == 0) {
+			g_autoptr(GBytes) file = NULL;
+			g_autofree gchar *path = NULL;
+			g_autofree gchar *contents = NULL;
+			gsize length;
+
+			session = lf_macro_runner_get_session(runner);
+			saves = session != NULL ? lf_session_get_save_game(session) : NULL;
+			if (saves == NULL || !lf_save_game_is_valid_slot_name(words[1])) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, LF_TR("not a save name: %s"),
+				            words[1]);
+				return FALSE;
+			}
+			/* the slot as it is on disk: save first to send the game now */
+			path = lf_save_file_slot_path(lf_save_game_get_directory(saves), words[1]);
+			if (!g_file_get_contents(path, &contents, &length, NULL)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, LF_TR("no save %s"), words[1]);
+				return FALSE;
+			}
+			file = g_bytes_new_take(g_steal_pointer(&contents), length);
+			return lf_online_world_cloud(world, LF_WORLD_CLOUD_PUT, words[1], file, error);
+		}
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		                    LF_TR("/cloud [list | save SLOT | load SLOT | delete SLOT]"));
+		return FALSE;
+	}
 	if (g_strcmp0(command, "mail") == 0) {
 		if (g_strcmp0(words[0], "send") == 0)
 			return mail_send(world, words, error);
@@ -886,6 +1205,7 @@ static const struct {
 	{ "equip", "/equip ID: wear a realm item (inspect cards show it)" },
 	{ "unequip", "/unequip ID: take a realm item off" },
 	{ "mail", "/mail [send NAME [gold=N] [item=ID] TEXT | take ID]: your letters" },
+	{ "cloud", "/cloud [list | save SLOT | load SLOT | delete SLOT]: your saves on the realm" },
 };
 
 void
@@ -928,10 +1248,12 @@ lf_world_game_new(LfOnlineClient *client)
 	self->world = (LfOnlineWorld *)g_object_ref(lf_online_world_get_for_client(client));
 	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->echoes = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->weather_day = -1;
 	self->event_id = g_signal_connect(self->world, "event", G_CALLBACK(on_event), self);
 	self->granted_id = g_signal_connect(self->world, "granted", G_CALLBACK(on_granted), self);
 	self->clock_id = g_signal_connect(self->world, "clock", G_CALLBACK(on_clock), self);
 	self->changed_id = g_signal_connect(self->world, "changed", G_CALLBACK(on_changed), self);
+	self->cloud_id = g_signal_connect(self->world, "cloud-save", G_CALLBACK(on_cloud_save), self);
 	return self;
 }
 
@@ -945,6 +1267,8 @@ lf_world_game_free(LfWorldGame *self)
 	g_clear_signal_handler(&self->granted_id, self->world);
 	g_clear_signal_handler(&self->clock_id, self->world);
 	g_clear_signal_handler(&self->changed_id, self->world);
+	g_clear_signal_handler(&self->cloud_id, self->world);
+	g_free(self->last_download);
 	g_clear_object(&self->world);
 	if (self->client != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->client), (gpointer *)&self->client);

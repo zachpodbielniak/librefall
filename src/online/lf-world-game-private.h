@@ -52,6 +52,32 @@ lf_world_game_get_puppet(
 	guint64      entity
 );
 
+/* whether a fast journey waits for the realm (U17.1 online waits) */
+gboolean
+lf_world_game_is_travelling(LfWorldGame *self);
+
+/*
+ * the save slot the last cloud save fetched was written to (owned by
+ * @self), NULL before one
+ */
+const gchar *
+lf_world_game_get_last_download(LfWorldGame *self);
+
+/*
+ * lf_world_game_store_download:
+ * Writes a fetched cloud save into @directory under @slot, or under the
+ * first free "<slot>-cloud", "<slot>-cloud-2", ... when @slot exists: a
+ * local save is never overwritten.  Returns the slot written (owned by
+ * the caller) or NULL with LF_ERROR_IO.
+ */
+gchar *
+lf_world_game_store_download(
+	const gchar  *directory,
+	const gchar  *slot,
+	GBytes       *file,
+	GError      **error
+);
+
 /* registers the slash commands on @runner (also used by the tests) */
 void
 lf_world_game_register_commands(
