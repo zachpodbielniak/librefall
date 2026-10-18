@@ -53,6 +53,36 @@ lf_scene_get_draw_bounds(
 guint
 lf_scene_get_content_serial(LfScene *self);
 
+/*
+ * lf_model_batch_has_windows / lf_model_batch_draw_windows:
+ * M14 (U14.3): whether a model batch has window glass materials (their
+ * masks set at upload), and its window chunks drawn again with @shader
+ * (the world look's glass pass, docs/look/world-look.org).
+ */
+G_GNUC_INTERNAL gboolean
+lf_model_batch_has_windows(LfModelBatch *self);
+
+G_GNUC_INTERNAL void
+lf_model_batch_draw_windows(
+	LfModelBatch *self,
+	GrlShader    *shader
+);
+
+/*
+ * lf_scene_has_window_materials / lf_scene_draw_windows:
+ * M14 (U14.3): whether anything of the scene's models has window
+ * glass, and every model, object and prop's window chunks drawn with
+ * @shader under their transforms, as lf_scene_draw() places them.
+ */
+G_GNUC_INTERNAL gboolean
+lf_scene_has_window_materials(LfScene *self);
+
+G_GNUC_INTERNAL void
+lf_scene_draw_windows(
+	LfScene   *self,
+	GrlShader *shader
+);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_PRIVATE_H */

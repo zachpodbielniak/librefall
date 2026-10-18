@@ -285,6 +285,19 @@ enum {
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
 
+	/* video: (M14 U14.3, the world look) */
+	PROP_VIDEO_WATER,
+	PROP_VIDEO_WINDOWS,
+	PROP_VIDEO_HEAT_HAZE,
+	PROP_VIDEO_HORIZON_RING,
+	PROP_VIDEO_HORIZON_DISTANCE,
+	PROP_VIDEO_LANDFORMS,
+	PROP_VIDEO_LANDFORM_RELIEF,
+	PROP_VIDEO_GRASS,
+	PROP_VIDEO_GRASS_DENSITY,
+	PROP_VIDEO_GRASS_DISTANCE,
+	PROP_VIDEO_TREES,
+
 	N_PROPS
 };
 
@@ -2900,6 +2913,117 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/* --- M14 (U14.3): the world look (docs/look/world-look.org) --- */
+
+	/**
+	 * LfConfig:video-water:
+	 *
+	 * The look of water.
+	 */
+	properties[PROP_VIDEO_WATER] = g_param_spec_enum("video-water", NULL,
+		"The look of water outside and in dungeons: classic (the animated water tiles) or shader "
+		"(waves, reflections of the sky and the scene, refraction and shoreline foam) (M14)",
+		LF_TYPE_WATER_LOOK, LF_WATER_LOOK_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-windows:
+	 *
+	 * The look of building windows.
+	 */
+	properties[PROP_VIDEO_WINDOWS] = g_param_spec_enum("video-windows", NULL,
+		"Building windows: classic (an even glow at night) or real (glass: rooms glowing behind "
+		"the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14)",
+		LF_TYPE_WINDOW_LOOK, LF_WINDOW_LOOK_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-heat-haze:
+	 *
+	 * Heat shimmer over hot ground.
+	 */
+	properties[PROP_VIDEO_HEAT_HAZE] = g_param_spec_boolean("video-heat-haze", NULL,
+		"A heat shimmer about the horizon outside when the air is hot (deserts and the "
+		"subtropics on sunny afternoons, by climate, hour, season and weather) (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-horizon-ring:
+	 *
+	 * Distant terrain beyond the streamed world.
+	 */
+	properties[PROP_VIDEO_HORIZON_RING] = g_param_spec_boolean("video-horizon-ring", NULL,
+		"Draw the distant land beyond the streamed terrain (a low-detail ring from the world "
+		"map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-horizon-distance:
+	 *
+	 * How far the horizon ring reaches beyond the streamed terrain.
+	 */
+	properties[PROP_VIDEO_HORIZON_DISTANCE] = g_param_spec_int("video-horizon-distance", NULL,
+		"How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain "
+		"(M14)",
+		1, 64, 8, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-landforms:
+	 *
+	 * Terrain detail on top of the world map's heights.
+	 */
+	properties[PROP_VIDEO_LANDFORMS] = g_param_spec_boolean("video-landforms", NULL,
+		"Add rolling hills, ridges and gullies to the wilderness terrain (deterministic, the same "
+		"for everyone); towns, roads, water and the coast stay as they are, and what you walk on "
+		"is what you see; applies from the next game or load (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-landform-relief:
+	 *
+	 * The height of the landform detail.
+	 */
+	properties[PROP_VIDEO_LANDFORM_RELIEF] = g_param_spec_double("video-landform-relief", NULL,
+		"The largest rise or fall the landforms add to the terrain, in metres (M14)",
+		1.0, 40.0, 10.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-grass:
+	 *
+	 * Grass blades on grass ground.
+	 */
+	properties[PROP_VIDEO_GRASS] = g_param_spec_boolean("video-grass", NULL,
+		"Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind "
+		"and fading out with distance (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-grass-density:
+	 *
+	 * How thick the grass grows.
+	 */
+	properties[PROP_VIDEO_GRASS_DENSITY] = g_param_spec_double("video-grass-density", NULL,
+		"How thick the grass grows, 0.1 .. 1 (M14)",
+		0.1, 1.0, 0.7, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-grass-distance:
+	 *
+	 * How far the grass reaches.
+	 */
+	properties[PROP_VIDEO_GRASS_DISTANCE] = g_param_spec_double("video-grass-distance", NULL,
+		"How far from you grass grows, in metres (it thins out over the last third) (M14)",
+		10.0, 120.0, 45.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-trees:
+	 *
+	 * The look of trees.
+	 */
+	properties[PROP_VIDEO_TREES] = g_param_spec_enum("video-trees", NULL,
+		"Trees: classic (the nature billboards) or low-poly (librefall's own low-poly tree "
+		"models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay "
+		"billboards); applies to the land streamed after it changes (M14)",
+		LF_TYPE_TREE_LOOK, LF_TREE_LOOK_CLASSIC, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -162,7 +162,7 @@ lf_game_draw_world_m7(
 		return;
 	/* movement lane: the space's water surfaces (translucent, last) */
 	if (game->water != NULL)
-		lf_water_renderer_draw_session(game->water, game->session);
+		lf_water_renderer_draw_session_from(game->water, game->session, eye);
 	/* rain and snow around the eye (libregnum's weather renderers) */
 	if (game->weather_view != NULL)
 		lf_weather_view_draw_world(game->weather_view, eye);

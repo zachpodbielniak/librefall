@@ -547,6 +547,55 @@ lf_terrain_sampler_set_roads(
 );
 
 /**
+ * LF_TERRAIN_MAX_LANDFORM_RELIEF:
+ *
+ * The most landform relief (metres) lf_terrain_sampler_set_landform_relief()
+ * takes.
+ */
+#define LF_TERRAIN_MAX_LANDFORM_RELIEF (40.0)
+
+/**
+ * lf_terrain_sampler_set_landform_relief:
+ * @self: an #LfTerrainSampler
+ * @relief: the landform detail's amplitude in metres (0 = off, the
+ *   classic heights; at most %LF_TERRAIN_MAX_LANDFORM_RELIEF)
+ *
+ * M14 (U14.3, video.landforms): samples taken from now on add
+ * deterministic landform detail (libregnum's #LrgTerrainDetail, seed
+ * %LF_WORLD_LOOK_LANDFORM_SEED) to their heights.  The detail fades in
+ * above the ocean elevation, so water and beach tiles stay; the ground
+ * tiles and a location's average height come from the classic
+ * heights, and a location is flattened as before, so towns, roads'
+ * tiles and dungeon entrances are unchanged.  Only the wilderness
+ * relief changes, and the terrain mesh, the ground the player walks on
+ * and the nature placement all read the same detailed heights.  Safe
+ * while worker threads sample.
+ */
+void
+lf_terrain_sampler_set_landform_relief(
+	LfTerrainSampler *self,
+	gdouble           relief
+);
+
+/**
+ * lf_terrain_sampler_get_landform_relief:
+ * @self: an #LfTerrainSampler
+ *
+ * Returns: the landform relief in metres (0 = off)
+ */
+gdouble
+lf_terrain_sampler_get_landform_relief(LfTerrainSampler *self);
+
+/**
+ * lf_terrain_sampler_get_woods:
+ * @self: an #LfTerrainSampler
+ *
+ * Returns: (transfer none): the WOODS.WLD the sampler reads
+ */
+LfWoodsFile *
+lf_terrain_sampler_get_woods(LfTerrainSampler *self);
+
+/**
  * lf_terrain_sampler_get_roads:
  * @self: an #LfTerrainSampler
  *

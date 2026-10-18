@@ -218,3 +218,14 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =video.water= | enum | =classic= | classic, shader | The look of water outside and in dungeons: classic (the animated water tiles) or shader (waves, reflections of the sky and the scene, refraction and shoreline foam) (M14) |
+| =video.windows= | enum | =classic= | classic, real | Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) |
+| =video.heat-haze= | boolean | =false= |  | A heat shimmer about the horizon outside when the air is hot (deserts and the subtropics on sunny afternoons, by climate, hour, season and weather) (M14) |
+| =video.horizon-ring= | boolean | =false= |  | Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14) |
+| =video.horizon-distance= | integer | =8= | 1 .. 64 | How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) |
+| =video.landforms= | boolean | =false= |  | Add rolling hills, ridges and gullies to the wilderness terrain (deterministic, the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; applies from the next game or load (M14) |
+| =video.landform-relief= | number | =10= | 1 .. 40 | The largest rise or fall the landforms add to the terrain, in metres (M14) |
+| =video.grass= | boolean | =false= |  | Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind and fading out with distance (M14) |
+| =video.grass-density= | number | =0.69999999999999996= | 0.1 .. 1 | How thick the grass grows, 0.1 .. 1 (M14) |
+| =video.grass-distance= | number | =45= | 10 .. 120 | How far from you grass grows, in metres (it thins out over the last third) (M14) |
+| =video.trees= | enum | =classic= | classic, low-poly | Trees: classic (the nature billboards) or low-poly (librefall's own low-poly tree models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay billboards); applies to the land streamed after it changes (M14) |

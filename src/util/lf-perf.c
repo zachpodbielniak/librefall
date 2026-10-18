@@ -97,7 +97,8 @@ static Perf perf;
 static gchar *configured_log;
 
 static const gchar *const stage_names[LF_PERF_N_STAGES] = {
-	"update", "stream", "light", "sky", "terrain", "models", "flats", "actors", "ui", "upload"
+	"update", "stream", "light", "sky", "terrain", "models", "flats", "actors", "ui", "upload",
+	"look"
 };
 
 static const gchar *const counter_names[LF_PERF_N_COUNTERS] = {

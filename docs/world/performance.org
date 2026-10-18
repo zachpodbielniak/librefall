@@ -49,6 +49,7 @@ Stages (CPU milliseconds per frame, and GPU milliseconds from =glQueryCounter= t
 | =actors=  | enemies, loot, NPCs, missiles                                                             |
 | =ui=      | weather overlay, weapon, hands, UI frames, HUD                                           |
 | =upload=  | GPU uploads of newly streamed map pixels (terrain chunks, scenes)                        |
+| =look=    | M14 (U14.3) the world look's pass: horizon ring, low-poly trees, grass, shaded sea ([[file:../look/world-look.org][look/world-look.org]]) |
 
 Counters: flats submitted, billboard batch draws, pixel scenes drawn and culled, terrain chunks drawn.  A line:
 

@@ -222,15 +222,15 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Volumetric clouds and cloud shadows | =Volumetric-Clouds-Arc= | missing | MIT | lrg | L | 14 |
 | Weather fronts, regional weather map, distant storms, bolts, rain curtains | =Weather-Arc= | partial: DFU weather, local rain / snow / fog / flash | MIT | lrg | L | 14 |
 | Rest time-lapse of the sky | =Clock-Arc= | missing | MIT | - | S | 14 |
-| Water shader (waves, reflection, shoreline) | =Water-Arc= | partial: DFU water colour | MIT | lrg | L | 14 |
+| Water shader (waves, reflection, shoreline) | =Water-Arc= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; screen-space reflection, no planar) | MIT | lrg | L | 14 |
 | Windfall: daily wind, flora sway, wind audio | =Windfall= | partial: particles drift | re-derive | lrg (vertex sway) | M | 14 |
 | Snow that builds, melts and takes tracks | =Snowfall=, =EE9-Surface-Field-Design= | partial: snow particles | re-derive (Snowfall), MIT (EE9) | lrg | L | 14 |
 | Seasons of the Iliac Bay (seasonal nature flats) | =Seasons-Iliac-Bay= | partial: DFU winter archives | re-derive; user art (=.dfmod=) | M9 reader | M | 14 |
-| Real windows (interior-mapped rooms) | =Real-Windows= | missing | MIT | lrg | M | 14 |
-| Heat haze | =Heat-Haze= | missing | re-derive | lrg (post) | S | 14 |
-| Horizon ring and aerial haze | =render/farRing.js= | missing | MIT | lrg (terrain LOD) | L | 14 |
-| Landforms (raised ranges, river beds, cut roads) | =Landforms= | missing | MIT | lrg (terrain) | L | 14 |
-| Grass meadow, low-poly trees | =Enhanced-Environments-Arc=, =Low-Poly-Trees= | missing | MIT (grass code; tufts: confirm), re-derive trees | lrg (instancing), art | L | 14 |
+| Real windows (interior-mapped rooms) | =Real-Windows= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; interior mapping on a world grid of rooms) | MIT | lrg | M | 14 |
+| Heat haze | =Heat-Haze= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]) | re-derive | lrg (post) | S | 14 |
+| Horizon ring and aerial haze | =render/farRing.js= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]) | MIT | lrg (terrain LOD) | L | 14 |
+| Landforms (raised ranges, river beds, cut roads) | =Landforms= | partial (U14.3, [[file:../look/world-look.org][look/world-look.org]]: hills, ridges and gullies; no river beds or cut roads) | MIT | lrg (terrain) | L | 14 |
+| Grass meadow, low-poly trees | =Enhanced-Environments-Arc=, =Low-Poly-Trees= | done (U14.3, [[file:../look/world-look.org][look/world-look.org]]; our own meshes) | MIT (grass code; tufts: confirm), re-derive trees | lrg (instancing), art | L | 14 |
 | Improved interior lighting rules | =improvedInteriorLighting.js= | partial | re-derive | - | S | 14 |
 | Retro extras (palettize, dither, aspect) | =Retro-Mode= | partial: =video.retro-mode= | MIT (DFU) | lrg (LUT) | S | 14 |
 | Immersive footsteps (surface steps, armour sway) | =Immersive-Footsteps= | missing: DFU footsteps | MIT code; clips: confirm | art | M | 14 |

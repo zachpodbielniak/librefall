@@ -959,9 +959,14 @@ lf_lighting_update(
 		overworld = lf_world_get_overworld(world);
 		if (self->fog.sky_color)
 			lf_overworld_get_sky_horizon_color(overworld, self->fog.rgb);
-		/* the terrain ends at the draw distance: be fully fogged there */
-		reach = lf_overworld_get_draw_distance(overworld);
-		if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
+		/* the terrain ends at the draw distance: be fully fogged there;
+		 * M14 (U14.3): with video.horizon-ring the world reaches the
+		 * ring's edge and the clear-weather fog stretches to it (the
+		 * aerial haze) */
+		reach = lf_overworld_get_view_reach(overworld);
+		if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > lf_overworld_get_draw_distance(overworld))
+			self->fog.end = reach;
+		else if (self->fog.type == LRG_FOG_TYPE_LINEAR && reach > 0.0f)
 			self->fog.end = MIN(self->fog.end, reach);
 	}
 }

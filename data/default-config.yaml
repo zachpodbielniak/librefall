@@ -38,6 +38,28 @@ video:
   dungeon-textures: classic
   # Draw the 3D view at this fraction of the window's resolution (0.25 .. 1) and scale it up smoothly; the HUD and windows stay sharp; video.retro-mode wins when it is on (M8) [0.25 .. 1]
   render-scale: 1
+  # The look of water outside and in dungeons: classic (the animated water tiles) or shader (waves, reflections of the sky and the scene, refraction and shoreline foam) (M14) [classic, shader]
+  water: classic
+  # Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) [classic, real]
+  windows: classic
+  # A heat shimmer about the horizon outside when the air is hot (deserts and the subtropics on sunny afternoons, by climate, hour, season and weather) (M14)
+  heat-haze: false
+  # Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14)
+  horizon-ring: false
+  # How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) [1 .. 64]
+  horizon-distance: 8
+  # Add rolling hills, ridges and gullies to the wilderness terrain (deterministic, the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; applies from the next game or load (M14)
+  landforms: false
+  # The largest rise or fall the landforms add to the terrain, in metres (M14) [1 .. 40]
+  landform-relief: 10
+  # Grow grass on grassy ground near you, by climate (none on snow), swaying in the wind and fading out with distance (M14)
+  grass: false
+  # How thick the grass grows, 0.1 .. 1 (M14) [0.1 .. 1]
+  grass-density: 0.69999999999999996
+  # How far from you grass grows, in metres (it thins out over the last third) (M14) [10 .. 120]
+  grass-distance: 45
+  # Trees: classic (the nature billboards) or low-poly (librefall's own low-poly tree models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay billboards); applies to the land streamed after it changes (M14) [classic, low-poly]
+  trees: classic
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
