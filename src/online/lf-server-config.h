@@ -609,6 +609,43 @@ guint
 lf_server_config_get_bots_thinks_per_tick(LfServerConfig *self);
 
 /**
+ * lf_server_config_get_room_navigation:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether rooms whose plan carries geometry get a walk and
+ *   sight mesh (U17.5)
+ */
+gboolean
+lf_server_config_get_room_navigation(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_foe_ranged:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether ranged foes shoot and spellcasting foes cast (U17.5)
+ */
+gboolean
+lf_server_config_get_foe_ranged(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_shoot_range:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest shot of a player's bow, world units (U17.5)
+ */
+gdouble
+lf_server_config_get_shoot_range(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_spell_range:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest reach of a spell cast at range (U17.5)
+ */
+gdouble
+lf_server_config_get_spell_range(LfServerConfig *self);
+
+/**
  * lf_server_config_list_bots_rooms:
  * @self: an #LfServerConfig
  *

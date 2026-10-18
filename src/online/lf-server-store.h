@@ -55,8 +55,9 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
- *   section "memory" (v2: cleared foes, doors with their locks,
- *   containers, when it lapses) (nick "room")
+ *   section "memory" (v3: cleared foes, doors with their locks,
+ *   containers, the living foes' places and spell points (U17.5), when
+ *   it lapses) (nick "room")
  * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
  *   (v2, with the realm's weather) and "receipts" (v1) (nick "world")
  * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section

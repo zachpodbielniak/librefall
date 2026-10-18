@@ -96,6 +96,10 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =bots-loot= | =none= | what bots take from piles and bodies: =none=, =gold=, =valuables= or =all= (they always pass on a group's rolls; U17.3) |
 | =bots-fill-period= | =600= | game seconds between two checks that bring crews back to =bots-rooms= (the realm event =bots-fill=; U17.3) |
 | =bots-thinks-per-tick= | =64= | the most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3) |
+| =room-navigation= | =true= | bake the walk and sight mesh of rooms whose plan carries geometry (=arena2= rooms do): foes path round walls and through doors, shots and spells need a clear line ([[file:combat.org][combat.org]]; U17.5) |
+| =foe-ranged= | =true= | foes with Daggerfall's ranged combat shoot arrows and spellcasting foes cast their spells (U17.5) |
+| =shoot-range= | =51.2= | the longest shot of a player's bow, world units (U17.5) |
+| =spell-range= | =51.2= | the longest reach of a spell cast at range, world units (U17.5) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 

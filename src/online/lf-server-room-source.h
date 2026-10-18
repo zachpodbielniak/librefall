@@ -56,11 +56,20 @@ struct _LfServerRoomSourceInterface {
  *   "damage-min" u, "damage-max" u, "armor" u (0 .. 95: the chance in
  *   percent a blow misses), "speed" d, "x" "y" "z" d, "gold" u, "items"
  *   a(syuay) (name, #LfItemTier, value, item state);
- * - "doors" aa{sv}: "id" u, "x" "y" "z" d, "open" b, "locked" b;
+ * - "doors" aa{sv}: "id" u, "x" "y" "z" d, "open" b, "locked" b,
+ *   "lock" u, "box" (dddddd) (U17.5, optional: the doorway the closed
+ *   door fills, minimum then maximum corner; without it a box of 1.2 x
+ *   2.2 x 1.2 around the door's position);
  * - "containers" aa{sv}: "id" u, "name" s, "x" "y" "z" d, "gold" u,
  *   "items" a(syuay);
  * - "spawn" (ddd): where the dead stand again; "inn" b: rest heals
- *   faster here.
+ *   faster here;
+ * - "geometry" ay (U17.5, optional): the room's walls and floors,
+ *   little-endian float32, nine per triangle (doors left out: they are
+ *   their boxes); the server bakes a walk and sight mesh from it
+ *   (#LfServerWorld, server key room-navigation): foes path round walls
+ *   and through doors, shots and spells need a clear line.  A plan
+ *   without it walks straight and sees everything, as before.
  * A room without anything is an empty plan.  The server checks every
  * field (lf_server_world_check_plan()) and refuses a malformed plan.
  * Returns: (transfer full) (nullable): the plan, or %NULL with @error

@@ -40,6 +40,7 @@
 
 #include "librefall.h"
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-combat-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -62,8 +63,11 @@
 #define FOE_REACH (2.0)
 #define FOE_SPEED (3.0)
 
-/* the chance in percent a foe's blow lands */
+/* the chance in percent a foe's blow lands (foes of the plan's dice) */
 #define FOE_HIT_CHANCE (70)
+
+/* DFU's classic AI rate (EnemyMotor's classic update, 16 per second) */
+#define CLASSIC_INTERVAL (0.0625)
 
 /* a player who rests and moves further than this stops resting */
 #define REST_MOVE (1.0)
@@ -117,6 +121,22 @@ typedef struct {
 	GVariant  *plan_items;   /* a(syuay) */
 	GHashTable *damagers;    /* account -> GUINT damage */
 	guint32    published;    /* the flags last published */
+	/* U17.5: the classic body the formulas take (an LfEnemy of the
+	 * catalog; NULL: the plan's own dice), an archer's bow, what the
+	 * mobile does, the walk along a path and the classic tick */
+	LfEntity  *body;
+	LfItem    *bow;
+	gboolean   opens_doors;
+	gboolean   ranged;
+	gboolean   caster;
+	gfloat    *path;         /* waypoints, three floats each */
+	guint      path_n;
+	guint      path_i;
+	gdouble    path_goal[3];
+	gdouble    path_age;
+	gboolean   path_failed;
+	gdouble    classic;      /* seconds to its next classic AI tick */
+	gboolean   seen;         /* its target was in sight at the last look */
 } Foe;
 
 typedef struct {
@@ -145,6 +165,7 @@ typedef struct {
 	gdouble     spawn[3];
 	gboolean    inn;
 	gint64      empty_since; /* monotonic µs, 0 while somebody is here */
+	LrgNavLevel *level;      /* U17.5: walk and sight (NULL: walk straight, see all) */
 } Sim;
 
 typedef struct {
@@ -195,6 +216,12 @@ typedef struct {
 	guint64    last_target;
 	gint64     heal_ready_us;
 	gint64     taunt_ready_us;
+	/* U17.5: the classic body the formulas and spells take (built from
+	 * the character when stale), the bow's and the spells' pace */
+	LfEntity  *body;
+	gboolean   body_stale;
+	gint64     shot_ready_us;
+	gint64     cast_ready_us;
 } Character;
 
 typedef struct {
@@ -211,6 +238,20 @@ typedef struct {
 	gchar   *from;
 	gchar   *subject;
 } Pending;
+
+/* U17.5: an arrow or a spell in flight */
+typedef struct {
+	gchar                  *room;
+	gboolean                spell;
+	gchar                  *account;    /* the shooter or caster, NULL for a foe */
+	guint32                 foe;        /* the shooting or casting foe's id, 0 for a player */
+	guint64                 target;     /* the entity aimed at, 0 for a point (area at range) */
+	gdouble                 from[3];
+	gdouble                 aim[3];     /* where it was aimed (the target's chest then) */
+	gdouble                 left;       /* seconds until it arrives */
+	LfEffectBundleSettings *bundle;     /* a spell's */
+	gchar                  *name;       /* the spell's name for events */
+} Missile;
 
 struct _LfServerWorld {
 	GObject              parent_instance;
@@ -235,14 +276,30 @@ struct _LfServerWorld {
 	gint64               offset_us;   /* lf_server_world_advance() */
 	gint64               last_clock_us;
 	gint64               last_save_us;
+	/* U17.5: server combat */
+	LfEnemyCatalog      *enemies;     /* the foes' classic definitions */
+	LfMagic             *magic;       /* standard spells for spellcasting foes, the registry */
+	GHashTable          *levels;      /* room key -> LrgNavLevel* (kept across sleeps) */
+	GPtrArray           *missiles;    /* Missile* */
+	gdouble              magic_round; /* real seconds to the next magic round */
+	LfServerHarmFunc     harm_func;
+	gpointer             harm_data;
+	GDestroyNotify       harm_destroy;
+	LfServerCombatStats  stats;
 };
 
 G_DEFINE_FINAL_TYPE(LfServerWorld, lf_server_world, G_TYPE_OBJECT)
+
+G_DEFINE_ENUM_TYPE(LfServerHarm, lf_server_harm,
+	G_DEFINE_ENUM_VALUE(LF_SERVER_HARM_REFUSED, "refused"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_HARM_LETHAL, "lethal"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_HARM_YIELD, "yield"))
 
 enum {
 	SIGNAL_EVENT_DUE,
 	SIGNAL_FOE_DIED,
 	SIGNAL_PLAYER_DIED,
+	SIGNAL_PLAYER_HARMED,
 	N_SIGNALS
 };
 
@@ -250,6 +307,12 @@ static guint signals[N_SIGNALS];
 
 static void sim_sleep(LfServerWorld *self, Sim *sim);
 static void character_save(LfServerWorld *self, Character *c);
+static void travel_stop(LfServerWorld *self, Character *c, const gchar *why);
+static gboolean melee_foe_classic(LfServerWorld *self, Sim *sim, Character *c, gpointer foe);
+static void melee_player(LfServerWorld *self, Character *c, const gchar *victim, const gdouble *at);
+static void foe_make_body(LfServerWorld *self, Foe *foe);
+static LrgNavLevel *room_level(LfServerWorld *self, const gchar *key, GVariant *plan);
+static void sim_door_changed(Sim *sim, Door *door);
 
 /* ------------------------------------------------------------------ */
 /* Small things                                                       */
@@ -449,6 +512,7 @@ refuse(
 	const gchar   *account,
 	const gchar   *why
 ){
+	self->stats.refusals++;
 	send_event(self, account, LF_WORLD_EVENT_REFUSED, 0, NULL, why, 0);
 }
 
@@ -725,6 +789,7 @@ character_free(gpointer data)
 	g_ptr_array_unref(c->items);
 	g_array_unref(c->equipped);
 	g_ptr_array_unref(c->history);
+	g_clear_object(&c->body);
 	g_free(c);
 }
 
@@ -927,6 +992,8 @@ send_character(
 	GVariantBuilder items;
 	guint i;
 
+	/* U17.5: whatever changed, the classic body is made again when needed */
+	c->body_stale = TRUE;
 	g_variant_builder_init(&items, G_VARIANT_TYPE("a(tsyub)"));
 	for (i = 0; i < c->items->len && i < 256; i++) {
 		Item *item;
@@ -1149,8 +1216,21 @@ plan_list_ok(
 		if (kind == 1) {
 			guint32 lock;
 
+			g_autoptr(GVariant) box = NULL;
+
 			if (g_variant_lookup(owned, "lock", "u", &lock) && lock > PLAN_MAX_LOCK)
 				return plan_fail(error, "a door's lock level is above 255");
+			box = g_variant_lookup_value(owned, "box", NULL);
+			if (box != NULL) {
+				gdouble b[6];
+
+				if (!g_variant_is_of_type(box, G_VARIANT_TYPE("(dddddd)")))
+					return plan_fail(error, "a door's box is not (dddddd)");
+				g_variant_get(box, "(dddddd)", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]);
+				if (!isfinite(b[0]) || !isfinite(b[1]) || !isfinite(b[2]) || !isfinite(b[3]) ||
+				    !isfinite(b[4]) || !isfinite(b[5]) || b[0] > b[3] || b[1] > b[4] || b[2] > b[5])
+					return plan_fail(error, "a door's box is not a finite box");
+			}
 		}
 	}
 	return TRUE;
@@ -1179,7 +1259,8 @@ lf_server_world_check_plan(
 			return plan_fail(error, "spawn is not finite");
 	}
 	return plan_list_ok(plan, "foes", 0, ids, error) && plan_list_ok(plan, "doors", 1, ids, error) &&
-	       plan_list_ok(plan, "containers", 2, ids, error);
+	       plan_list_ok(plan, "containers", 2, ids, error) &&
+	       lf_server_combat_check_geometry(plan, error);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1196,6 +1277,9 @@ foe_free(gpointer data)
 	g_ptr_array_unref(foe->items);
 	g_clear_pointer(&foe->plan_items, g_variant_unref);
 	g_hash_table_unref(foe->damagers);
+	g_clear_object(&foe->body);
+	g_clear_object(&foe->bow);
+	g_free(foe->path);
 	g_free(foe);
 }
 
@@ -1220,6 +1304,7 @@ sim_free(gpointer data)
 	g_hash_table_unref(sim->foes);
 	g_hash_table_unref(sim->doors);
 	g_hash_table_unref(sim->containers);
+	g_clear_object(&sim->level);
 	g_free(sim);
 }
 
@@ -1319,6 +1404,17 @@ foe_reset(
 	g_ptr_array_unref(foe->items);
 	foe->items = items_from_plan(self, foe->plan_items);
 	foe->gold = foe->plan_gold;
+	/* U17.5: the body stands again whole, without the spells on it */
+	g_clear_pointer(&foe->path, g_free);
+	foe->path_n = 0;
+	foe->path_i = 0;
+	foe->seen = FALSE;
+	if (foe->body != NULL) {
+		lf_effect_manager_clear(lf_entity_get_effects(foe->body));
+		lf_entity_revive(foe->body, (gint)foe->max_health);
+		lf_entity_set_health(foe->body, (gint)foe->max_health);
+		lf_entity_set_magicka(foe->body, lf_entity_get_max_magicka(foe->body));
+	}
 }
 
 static Sim *
@@ -1372,6 +1468,8 @@ sim_from_plan(
 			foe->plan_items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
 			foe->items = g_ptr_array_new_with_free_func(item_free);
 			foe->damagers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+			/* U17.5: the classic body of its mobile (NULL: the plan's dice) */
+			foe_make_body(self, foe);
 			foe_reset(self, foe);
 			g_hash_table_replace(sim->foes, GUINT_TO_POINTER(foe->id), foe);
 		}
@@ -1417,6 +1515,8 @@ sim_from_plan(
 			g_hash_table_replace(sim->containers, GUINT_TO_POINTER(container->id), container);
 		}
 	}
+	/* U17.5: walls and floors: the walk and sight mesh */
+	sim->level = room_level(self, key, plan);
 	return sim;
 }
 
@@ -1434,6 +1534,7 @@ sim_memory(
 	Sim           *sim
 ){
 	GVariantBuilder foes;
+	GVariantBuilder places;
 	GVariantBuilder doors;
 	GVariantBuilder containers;
 	GVariantDict memory;
@@ -1451,6 +1552,18 @@ sim_memory(
 		g_variant_builder_add(&foes, "(ubuxu@a(tsyuay))", foe->id, foe->alive,
 		                      (guint32)foe->health, foe->respawn_at, (guint32)foe->gold,
 		                      items_to_variant(foe->items));
+	}
+	/* v3 (U17.5): where the living foes stood and their spell points */
+	g_variant_builder_init(&places, G_VARIANT_TYPE("a(uddddu)"));
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *foe;
+
+		foe = (Foe *)value;
+		if (foe->alive)
+			g_variant_builder_add(&places, "(uddddu)", foe->id, foe->pos[0], foe->pos[1], foe->pos[2],
+			                      foe->yaw, (guint32)(foe->body != NULL
+			                                          ? MAX(lf_entity_get_magicka(foe->body), 0) : 0));
 	}
 	g_variant_builder_init(&doors, G_VARIANT_TYPE("a(ubu)"));
 	g_hash_table_iter_init(&iter, sim->doors);
@@ -1472,6 +1585,7 @@ sim_memory(
 	g_variant_dict_insert(&memory, "expires", "x",
 	                      now + (gint64)lf_server_config_get_room_memory_seconds(config(self)));
 	g_variant_dict_insert_value(&memory, "foes", g_variant_builder_end(&foes));
+	g_variant_dict_insert_value(&memory, "places", g_variant_builder_end(&places));
 	g_variant_dict_insert_value(&memory, "doors", g_variant_builder_end(&doors));
 	g_variant_dict_insert_value(&memory, "containers", g_variant_builder_end(&containers));
 	return g_variant_dict_end(&memory);
@@ -1517,6 +1631,31 @@ sim_apply_memory(
 			}
 			/* a foe whose respawn time passed while nobody was here stands again (the plan) */
 			g_variant_unref(items);
+		}
+	}
+	/* v3 (U17.5): the living foes stand where they stood */
+	{
+		g_autoptr(GVariant) places = NULL;
+		guint32 id;
+		gdouble at[4];
+		guint32 magicka;
+
+		places = g_variant_lookup_value(memory, "places", G_VARIANT_TYPE("a(uddddu)"));
+		if (places != NULL) {
+			g_variant_iter_init(&iter, places);
+			while (g_variant_iter_next(&iter, "(uddddu)", &id, &at[0], &at[1], &at[2], &at[3],
+			                           &magicka)) {
+				Foe *foe;
+
+				foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id));
+				if (foe == NULL || !foe->alive || !isfinite(at[0]) || !isfinite(at[1]) ||
+				    !isfinite(at[2]) || !isfinite(at[3]))
+					continue;
+				memcpy(foe->pos, at, sizeof(foe->pos));
+				foe->yaw = at[3];
+				if (foe->body != NULL)
+					lf_entity_set_magicka(foe->body, (gint)MIN(magicka, (guint32)G_MAXINT32));
+			}
 		}
 	}
 	doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ubu)"));
@@ -1622,6 +1761,15 @@ sim_open(
 	} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
 		/* a damaged memory is forgotten, never half-applied */
 		g_warning("online server: the memory of %s: %s", key, error->message);
+	}
+	/* U17.5: the doors as the room remembers them */
+	if (sim->level != NULL) {
+		GHashTableIter iter;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, sim->doors);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			sim_door_changed(sim, (Door *)value);
 	}
 	g_hash_table_replace(self->sims, g_strdup(key), sim);
 	sim_publish_all(self, sim);
@@ -1770,6 +1918,7 @@ foe_died(
 
 	foe->alive = FALSE;
 	foe->health = 0;
+	self->stats.foe_kills++;
 	g_clear_pointer(&foe->target, g_free);
 	respawn = lf_server_config_get_foe_respawn_seconds(config(self));
 	foe->respawn_at = respawn > 0 ? now_unix(self) + respawn : 0;
@@ -1788,11 +1937,14 @@ foe_died(
 		gain = c == killer ? (gint)MAX(foe->level, 1u) : (gint)MAX(foe->level / 2, 1u);
 		change_renown(self, c, gain, foe->name);
 	}
+	/* U17.5: a spell still running on it may kill it with nobody's blow */
 	broadcast_room(self, sim->key, LF_WORLD_EVENT_KILLED, foe->entity,
-	               lf_server_get_player_display_name(self->server, killer->account), foe->name, 0,
-	               NULL);
+	               killer != NULL ? lf_server_get_player_display_name(self->server, killer->account)
+	                              : "",
+	               foe->name, 0, NULL);
 	publish_foe(self, sim, foe);
-	g_signal_emit(self, signals[SIGNAL_FOE_DIED], 0, sim->key, foe->id, killer->account);
+	g_signal_emit(self, signals[SIGNAL_FOE_DIED], 0, sim->key, foe->id,
+	              killer != NULL ? killer->account : "");
 }
 
 static void
@@ -1816,6 +1968,11 @@ act_attack(
 		return;
 	}
 	found = sim_find_entity(sim, target, &kind);
+	/* U17.5: a player's body: the harm guard decides */
+	if (found == NULL && lf_server_find_player_by_entity(self->server, target) != NULL) {
+		melee_player(self, c, lf_server_find_player_by_entity(self->server, target), at);
+		return;
+	}
 	if (found == NULL || kind != 0 || !((Foe *)found)->alive) {
 		refuse(self, c->account, "no foe to hit there");
 		return;
@@ -1839,6 +1996,9 @@ act_attack(
 	/* the foe turns on whoever hits it when it fights nobody */
 	if (foe->target == NULL)
 		foe->target = g_strdup(c->account);
+	/* U17.5: a foe of the catalog: the session's melee formulas */
+	if (melee_foe_classic(self, sim, c, foe))
+		return;
 	if ((gint)g_rand_int_range(self->rand, 0, 100) < (gint)foe->armor) {
 		send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, NULL, 0);
 		return;
@@ -1858,7 +2018,1613 @@ act_attack(
 		publish_foe(self, sim, foe);
 }
 
-/* one tick of a foe: pick a player, walk to them, strike */
+/* ------------------------------------------------------------------ */
+/* U17.5: room geometry, classic bodies, shots and spells             */
+
+/* the enemy definitions: the set catalog, else the built-in tables */
+static LfEnemyCatalog *
+enemies(LfServerWorld *self)
+{
+	if (self->enemies == NULL) {
+		g_autoptr(GError) error = NULL;
+
+		self->enemies = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+		if (self->enemies == NULL)
+			g_warning("online server: no enemy definitions: %s", error->message);
+	}
+	return self->enemies;
+}
+
+/* a point @height above the feet @feet as floats */
+static void
+point_above(
+	const gdouble *feet,
+	gdouble        height,
+	gfloat        *out
+){
+	out[0] = (gfloat)feet[0];
+	out[1] = (gfloat)(feet[1] + height);
+	out[2] = (gfloat)feet[2];
+}
+
+/* whether the eye at @from sees the chest at @to (no level: always) */
+static gboolean
+room_sees(
+	Sim           *sim,
+	const gdouble *from,
+	const gdouble *to
+){
+	gfloat a[3];
+	gfloat b[3];
+
+	if (sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
+		return TRUE;
+	point_above(from, LF_SERVER_COMBAT_EYE, a);
+	point_above(to, LF_SERVER_COMBAT_CHEST, b);
+	return lrg_nav_level_has_line_of_sight(sim->level, a, b, NULL);
+}
+
+/* a door's state changed: the walk and sight mesh follows */
+static void
+sim_door_changed(
+	Sim  *sim,
+	Door *door
+){
+	if (sim->level != NULL)
+		lrg_nav_level_set_door_state(sim->level, door->id,
+		                             lf_server_combat_door_state(door->open, door->lock));
+}
+
+static void
+on_level_baked(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *key = (gchar *)user_data;
+
+	if (!lrg_nav_level_bake_finish(LRG_NAV_LEVEL(source), result, &error))
+		g_warning("online server: the walk mesh of %s: %s", key, error->message);
+	else
+		g_debug("online server: the walk mesh of %s is baked (%.2f s)", key,
+		        lrg_nav_poly_mesh_get_bake_seconds(lrg_nav_level_get_nav_mesh(LRG_NAV_LEVEL(source))));
+}
+
+/*
+ * room_level:
+ * The walk and sight mesh of the room @key from its plan: kept across
+ * the room's sleeps (the geometry never changes; the doors take the
+ * room's states when it wakes).  A small level bakes at once, a large
+ * one on a worker while the room runs without it (foes walk straight
+ * and see everything until it is ready).
+ */
+static LrgNavLevel *
+room_level(
+	LfServerWorld *self,
+	const gchar   *key,
+	GVariant      *plan
+){
+	g_autoptr(GError) error = NULL;
+	LrgNavLevel *level;
+
+	if (!lf_server_config_get_room_navigation(config(self)))
+		return NULL;
+	level = (LrgNavLevel *)g_hash_table_lookup(self->levels, key);
+	if (level != NULL)
+		return (LrgNavLevel *)g_object_ref(level);
+	level = lf_server_combat_level_new(plan);
+	if (level == NULL)
+		return NULL;
+	g_hash_table_replace(self->levels, g_strdup(key), g_object_ref(level));
+	self->stats.levels++;
+	if (lrg_nav_level_get_triangle_count(level) < LF_SERVER_COMBAT_SYNC_BAKE_TRIANGLES) {
+		if (!lrg_nav_level_bake(level, &error))
+			g_warning("online server: the walk mesh of %s: %s", key, error->message);
+	} else {
+		lrg_nav_level_bake_async(level, NULL, on_level_baked, g_strdup(key));
+	}
+	return level;
+}
+
+/* --- the classic bodies --- */
+
+/*
+ * character_body:
+ * The realm character as the entity the formulas and spells take: its
+ * level, attributes, skills, health and spell points, and its worn
+ * items equipped (armour values) when the server reads items.  Rebuilt
+ * when the character changed (body_stale); health and spell points
+ * always follow the character.
+ */
+static LfEntity *
+character_body(
+	LfServerWorld *self,
+	Character     *c
+){
+	if (c->body == NULL) {
+		c->body = LF_ENTITY(lf_server_body_new(LF_SERVER_BODY_PLAYER,
+		                                       lf_server_get_player_entity_id(self->server,
+		                                                                      c->account),
+		                                       c->name != NULL ? c->name : c->account));
+		lf_server_body_set_account(LF_SERVER_BODY(c->body), c->account);
+		c->body_stale = TRUE;
+	}
+	if (c->body_stale) {
+		LfItemCollection *items;
+		LfEquipTable *equipment;
+		gint armor[LF_BODY_PART_COUNT];
+		guint i;
+
+		c->body_stale = FALSE;
+		lf_entity_set_level(c->body, (gint)c->level);
+		for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
+			lf_entity_set_permanent_attribute(c->body, (LfAttribute)i, (gint)c->attributes[i]);
+		for (i = 0; i < LF_WORLD_SKILLS; i++)
+			lf_entity_set_skill(c->body, (LfSkill)i, (gint)c->skills[i]);
+		lf_entity_set_max_health(c->body, (gint)MAX(c->max_health, 1u));
+		lf_entity_set_max_magicka(c->body, (gint)c->max_magicka);
+		/* the worn items, so the armour and the weapon are the real ones */
+		items = lf_entity_get_items(c->body);
+		equipment = lf_entity_get_equipment(c->body);
+		if (equipment != NULL)
+			lf_equip_table_clear(equipment);
+		if (items != NULL)
+			lf_item_collection_clear(items);
+		for (i = 0; self->templates != NULL && items != NULL && i < c->items->len; i++) {
+			g_autoptr(LfItem) item = NULL;
+			Item *stored;
+
+			stored = (Item *)g_ptr_array_index(c->items, i);
+			if (!character_wears(c, stored->id))
+				continue;
+			item = lf_server_combat_item_from_state(self->templates, stored->state);
+			if (item == NULL)
+				continue;
+			lf_item_collection_add(items, item);
+			if (equipment != NULL)
+				lf_equip_table_equip(equipment, item, NULL);
+		}
+		for (i = 0; i < LF_BODY_PART_COUNT; i++)
+			armor[i] = 100;
+		if (equipment != NULL)
+			lf_equip_table_get_armor_values(equipment, armor);
+		for (i = 0; i < LF_BODY_PART_COUNT; i++)
+			lf_entity_set_armor_value(c->body, (LfBodyPart)i, armor[i]);
+	}
+	if (lf_entity_is_dead(c->body) && !c->dead && c->health > 0)
+		lf_entity_revive(c->body, (gint)c->health);
+	lf_entity_set_health(c->body, (gint)c->health);
+	lf_entity_set_magicka(c->body, (gint)MIN(c->magicka, c->max_magicka));
+	return c->body;
+}
+
+/* the weapon the character holds (right hand), NULL for fists */
+static LfItem *
+character_weapon(Character *c)
+{
+	LfEquipTable *equipment;
+
+	equipment = c->body != NULL ? lf_entity_get_equipment(c->body) : NULL;
+	return equipment != NULL ? lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+}
+
+/* the foe's body for its definition, bow and spells (at sim creation) */
+static void
+foe_make_body(
+	LfServerWorld *self,
+	Foe           *foe
+){
+	const LfMobileEnemy *mobile;
+	LfEnemy *enemy;
+
+	enemy = lf_server_combat_new_foe_body(enemies(self), foe->mobile, foe->level, foe->max_health,
+	                                      self->random);
+	if (enemy == NULL)
+		return;
+	foe->body = LF_ENTITY(enemy);
+	lf_entity_set_name(foe->body, foe->name);
+	mobile = lf_enemy_get_definition(enemy);
+	foe->opens_doors = mobile->can_open_doors;
+	foe->ranged = mobile->has_ranged_combat;
+	if (foe->ranged)
+		foe->bow = lf_server_combat_new_bow(self->templates, self->random);
+	if (self->magic != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_enemy_spells_assign(enemy, self->magic, &error))
+			g_debug("online server: %s: no spells: %s", foe->name, error->message);
+	}
+	foe->caster = lf_spellbook_get_count(lf_entity_get_spellbook(foe->body)) > 0;
+}
+
+/* the body's health back into the foe, after formulas or spells */
+static void
+foe_sync_from_body(Foe *foe)
+{
+	if (foe->body == NULL)
+		return;
+	foe->health = (guint)CLAMP(lf_entity_get_health(foe->body), 0, (gint)foe->max_health);
+}
+
+/* the foe's health into its body, before formulas or spells */
+static void
+foe_sync_to_body(Foe *foe)
+{
+	if (foe->body == NULL)
+		return;
+	if (lf_entity_is_dead(foe->body) && foe->alive && foe->health > 0)
+		lf_entity_revive(foe->body, (gint)foe->health);
+	lf_entity_set_health(foe->body, (gint)foe->health);
+}
+
+/* --- harm between players --- */
+
+static LfServerHarm
+harm_allowed(
+	LfServerWorld *self,
+	Character     *attacker,
+	Character     *victim,
+	LfWorldAction  action
+){
+	if (self->harm_func == NULL || attacker == victim)
+		return LF_SERVER_HARM_REFUSED;
+	return self->harm_func(self, attacker->account, victim->account, action, self->harm_data);
+}
+
+/*
+ * player_fell:
+ * A player killed by another player (a lethal PvP harm; @killer) or by a
+ * spell still running on them (@killer NULL): death and its receipt as
+ * player_died() without the gold a foe takes.
+ */
+static void
+player_fell(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *victim,
+	Character     *killer,
+	const gchar   *cause
+){
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *what = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	const gchar *name;
+
+	victim->dead = TRUE;
+	victim->resting = FALSE;
+	victim->health = 0;
+	victim->deaths++;
+	victim->respawn_at_us = now_us(self) +
+	                        (gint64)lf_server_config_get_respawn_seconds(config(self)) * G_USEC_PER_SEC;
+	name = killer != NULL ? lf_server_get_player_display_name(self->server, killer->account) : cause;
+	what = clean_value(killer != NULL ? killer->account : cause);
+	body = g_strdup_printf("account=%s;room=%s;slayer=%s;gold-lost=0;deaths=%u", victim->account,
+	                       sim != NULL ? sim->key : "", what, victim->deaths);
+	receipt = issue_receipt(self, victim, "death", body);
+	send_event(self, victim->account, LF_WORLD_EVENT_DIED,
+	           killer != NULL ? lf_server_get_player_entity_id(self->server, killer->account) : 0,
+	           name, NULL, 0);
+	send_receipt(self, victim, receipt);
+	send_character(self, victim);
+	character_save(self, victim);
+	g_signal_emit(self, signals[SIGNAL_PLAYER_DIED], 0, victim->account,
+	              sim != NULL ? sim->key : "");
+}
+
+/*
+ * harm_player:
+ * @damage of a shot or spell on @victim as @harm allows: a yield keeps
+ * the last point; a lethal harm may kill.  Tells both and the guard.
+ */
+static void
+harm_player(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *attacker,
+	Character     *victim,
+	LfWorldAction  action,
+	LfServerHarm   harm,
+	guint          damage
+){
+	gboolean down;
+
+	down = FALSE;
+	if (damage >= victim->health) {
+		down = TRUE;
+		damage = harm == LF_SERVER_HARM_YIELD ? (victim->health > 0 ? victim->health - 1 : 0)
+		                                      : victim->health;
+	}
+	victim->health -= damage;
+	victim->dirty = TRUE;
+	victim->resting = FALSE;
+	travel_stop(self, victim, "attacked");
+	if (damage > 0)
+		send_event(self, victim->account, LF_WORLD_EVENT_HIT,
+		           lf_server_get_player_entity_id(self->server, attacker->account),
+		           lf_server_get_player_display_name(self->server, attacker->account),
+		           action == LF_WORLD_ACTION_CAST ? "spell"
+		           : (action == LF_WORLD_ACTION_SHOOT ? "arrow" : NULL), (gint)damage);
+	if (down && harm == LF_SERVER_HARM_LETHAL && victim->health == 0)
+		player_fell(self, sim, victim, attacker, NULL);
+	g_signal_emit(self, signals[SIGNAL_PLAYER_HARMED], 0, attacker->account, victim->account,
+	              (gint)action, damage, down);
+}
+
+/* --- missiles --- */
+
+static void
+missile_free(gpointer data)
+{
+	Missile *m;
+
+	m = (Missile *)data;
+	g_free(m->room);
+	g_free(m->account);
+	g_free(m->name);
+	g_clear_pointer(&m->bundle, lf_effect_bundle_settings_unref);
+	g_free(m);
+}
+
+/* a missile from @from to @aim, arriving after the flight at @speed */
+static Missile *
+missile_launch(
+	LfServerWorld *self,
+	Sim           *sim,
+	const gdouble *from,
+	const gdouble *aim,
+	gdouble        speed
+){
+	Missile *m;
+
+	m = g_new0(Missile, 1);
+	m->room = g_strdup(sim->key);
+	memcpy(m->from, from, sizeof(m->from));
+	memcpy(m->aim, aim, sizeof(m->aim));
+	m->left = lf_server_combat_distance(from, aim) / speed;
+	g_ptr_array_add(self->missiles, m);
+	return m;
+}
+
+/* where an entity of @sim stands now (a foe or a player of the room) */
+static gboolean
+target_position(
+	LfServerWorld  *self,
+	Sim            *sim,
+	guint64         entity,
+	Foe           **out_foe,
+	Character     **out_player,
+	gdouble        *out_pos
+){
+	const gchar *account;
+	gpointer found;
+	gint kind;
+
+	*out_foe = NULL;
+	*out_player = NULL;
+	found = sim_find_entity(sim, entity, &kind);
+	if (found != NULL && kind == 0) {
+		*out_foe = (Foe *)found;
+		memcpy(out_pos, (*out_foe)->pos, sizeof(gdouble) * 3);
+		return (*out_foe)->alive;
+	}
+	account = lf_server_find_player_by_entity(self->server, entity);
+	if (account == NULL || g_strcmp0(lf_server_get_player_room(self->server, account), sim->key) != 0)
+		return FALSE;
+	*out_player = character_get(self, account);
+	return *out_player != NULL && !(*out_player)->dead &&
+	       lf_server_get_player_position(self->server, account, out_pos);
+}
+
+/* a foe takes @damage from the character @c (kill credit, death) */
+static void
+foe_take_damage(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Character     *c,
+	guint          damage
+){
+	gpointer before;
+
+	damage = MIN(damage, foe->health);
+	foe->health -= damage;
+	foe_sync_to_body(foe);
+	if (c != NULL) {
+		before = g_hash_table_lookup(foe->damagers, c->account);
+		g_hash_table_replace(foe->damagers, g_strdup(c->account),
+		                     GUINT_TO_POINTER(GPOINTER_TO_UINT(before) + damage));
+		/* the foe turns on whoever hurts it when it fights nobody */
+		if (foe->target == NULL)
+			foe->target = g_strdup(c->account);
+	}
+	if (foe->health == 0)
+		foe_died(self, sim, foe, c);
+	else
+		publish_foe(self, sim, foe);
+}
+
+/* a player takes @damage from the foe @foe (death) */
+static void
+player_take_damage(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *victim,
+	Foe           *foe,
+	guint          damage,
+	const gchar   *how
+){
+	damage = MIN(damage, victim->health);
+	if (damage == 0)
+		return;
+	victim->health -= damage;
+	victim->dirty = TRUE;
+	victim->resting = FALSE;
+	send_event(self, victim->account, LF_WORLD_EVENT_HIT, foe->entity, foe->name, how, (gint)damage);
+	if (victim->health == 0)
+		player_died(self, sim, victim, foe);
+}
+
+/*
+ * deliver_spell:
+ * A spell reaches @target's body: DFU's AssignBundle (absorption,
+ * reflection, resistance, saving throws, the first magic round) in the
+ * body's effect manager.  Returns the health it took; @out_landed tells
+ * whether any effect landed.
+ */
+static gint
+deliver_spell(
+	LfEntity               *caster,
+	LfEffectBundleSettings *spell,
+	LfEntity               *target,
+	gboolean               *out_landed
+){
+	g_autoptr(LfEffectBundle) bundle = NULL;
+	LfLiveBundle *live;
+	gint before;
+
+	before = lf_entity_get_health(target);
+	bundle = lf_effect_bundle_new(spell, caster);
+	live = lf_effect_manager_receive_spell(lf_entity_get_effects(target), bundle);
+	if (out_landed != NULL)
+		*out_landed = live != NULL;
+	return MAX(before - lf_entity_get_health(target), 0);
+}
+
+/* a player's spell lands on a foe */
+static void
+spell_on_foe(
+	LfServerWorld          *self,
+	Sim                    *sim,
+	Character              *c,
+	LfEffectBundleSettings *spell,
+	const gchar            *name,
+	Foe                    *foe
+){
+	gboolean landed;
+	gint taken;
+
+	if (!foe->alive)
+		return;
+	if (foe->body == NULL) {
+		/* a foe of the plan's dice has no body to cast at: plain damage from
+		 * the first damaging effect is all it knows */
+		refuse(self, c->account, "the spell finds no hold on it");
+		return;
+	}
+	foe_sync_to_body(foe);
+	character_body(self, c);
+	taken = deliver_spell(c->body, spell, foe->body, &landed);
+	send_event(self, c->account, LF_WORLD_EVENT_SPELL, foe->entity, name,
+	           landed ? "landed" : "resisted", taken);
+	/* the caster may have paid for a reflection */
+	if (lf_entity_get_health(c->body) < (gint)c->health)
+		player_take_damage(self, sim, c, foe, (guint)((gint)c->health - lf_entity_get_health(c->body)),
+		                   "reflected");
+	if (foe->target == NULL)
+		foe->target = g_strdup(c->account);
+	/* the body measured the spell; the foe takes it with the kill credit */
+	if (taken > 0) {
+		foe_take_damage(self, sim, foe, c, (guint)taken);
+	} else {
+		foe_sync_from_body(foe);
+	}
+}
+
+/* a player's spell lands on another player (the harm guard allowed it) */
+static void
+spell_on_player(
+	LfServerWorld          *self,
+	Sim                    *sim,
+	Character              *c,
+	LfEffectBundleSettings *spell,
+	const gchar            *name,
+	Character              *victim,
+	LfServerHarm            harm
+){
+	gboolean landed;
+	gint taken;
+
+	character_body(self, c);
+	character_body(self, victim);
+	taken = deliver_spell(c->body, spell, victim->body, &landed);
+	send_event(self, c->account, LF_WORLD_EVENT_SPELL,
+	           lf_server_get_player_entity_id(self->server, victim->account), name,
+	           landed ? "landed" : "resisted", taken);
+	/* the victim's health is the server's: the body only measured it */
+	lf_entity_set_health(victim->body, (gint)victim->health);
+	if (taken > 0)
+		harm_player(self, sim, c, victim, LF_WORLD_ACTION_CAST, harm, (guint)taken);
+}
+
+/* an arrow of the character @c reaches its target */
+static void
+arrow_lands(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *c,
+	Missile       *m
+){
+	LfAttackResult result;
+	Character *victim;
+	Foe *foe;
+	gdouble at[3];
+	LfItem *bow;
+
+	if (c->dead || !target_position(self, sim, m->target, &foe, &victim, at) ||
+	    lf_server_combat_distance(at, m->aim) > LF_SERVER_COMBAT_HIT_RADIUS ||
+	    !room_sees(sim, m->from, at)) {
+		self->stats.missile_misses++;
+		send_event(self, c->account, LF_WORLD_EVENT_MISSED, m->target, NULL, "arrow", 0);
+		return;
+	}
+	self->stats.missile_hits++;
+	character_body(self, c);
+	bow = character_weapon(c);
+	if (foe != NULL) {
+		if (foe->body == NULL) {
+			/* the plan's dice: its armour is the miss chance */
+			if ((gint)g_rand_int_range(self->rand, 0, 100) < (gint)foe->armor) {
+				send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, "arrow", 0);
+				return;
+			}
+			result.hit = TRUE;
+			result.damage = (gint)player_damage(self, c);
+		} else {
+			foe_sync_to_body(foe);
+			lf_formulas_calculate_attack(c->body, foe->body, lf_server_combat_item_is_bow(bow) ? bow : NULL,
+			                             LF_SWING_DIRECTION_NONE, FALSE, 0.0f, self->random, &result);
+		}
+		if (!result.hit || result.damage <= 0) {
+			send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, "arrow", 0);
+			if (foe->target == NULL)
+				foe->target = g_strdup(c->account);
+			return;
+		}
+		send_event(self, c->account, LF_WORLD_EVENT_DAMAGED, foe->entity, foe->name,
+		           (guint)result.damage >= foe->health ? "dead" : "arrow", result.damage);
+		foe_take_damage(self, sim, foe, c, (guint)result.damage);
+		return;
+	}
+	{
+		LfServerHarm harm;
+
+		harm = harm_allowed(self, c, victim, LF_WORLD_ACTION_SHOOT);
+		if (harm == LF_SERVER_HARM_REFUSED) {
+			send_event(self, c->account, LF_WORLD_EVENT_MISSED, m->target, NULL, "arrow", 0);
+			return;
+		}
+		character_body(self, victim);
+		lf_formulas_calculate_attack(c->body, victim->body, lf_server_combat_item_is_bow(bow) ? bow : NULL,
+		                             LF_SWING_DIRECTION_NONE, FALSE, 0.0f, self->random, &result);
+		if (!result.hit || result.damage <= 0) {
+			send_event(self, c->account, LF_WORLD_EVENT_MISSED, m->target, victim->name, "arrow", 0);
+			return;
+		}
+		send_event(self, c->account, LF_WORLD_EVENT_DAMAGED, m->target,
+		           lf_server_get_player_display_name(self->server, victim->account), "arrow",
+		           result.damage);
+		harm_player(self, sim, c, victim, LF_WORLD_ACTION_SHOOT, harm, (guint)result.damage);
+	}
+}
+
+/* every target an area spell of the character @c takes at @centre */
+static void
+spell_area(
+	LfServerWorld          *self,
+	Sim                    *sim,
+	Character              *c,
+	LfEffectBundleSettings *spell,
+	const gchar            *name,
+	const gdouble          *centre
+){
+	g_autoptr(GPtrArray) foes = NULL;
+	g_autoptr(GPtrArray) players = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	guint i;
+
+	/* collected first: a death changes nothing in the tables, but stay safe */
+	foes = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *foe;
+
+		foe = (Foe *)value;
+		if (foe->alive && lf_server_combat_distance(foe->pos, centre) <= LF_SERVER_COMBAT_AREA_RADIUS)
+			g_ptr_array_add(foes, foe);
+	}
+	for (i = 0; i < foes->len; i++)
+		spell_on_foe(self, sim, c, spell, name, (Foe *)g_ptr_array_index(foes, i));
+	players = lf_server_list_room_players(self->server, sim->key);
+	for (i = 0; i < players->len; i++) {
+		Character *other;
+		LfServerHarm harm;
+		gdouble at[3];
+
+		other = character_get(self, (const gchar *)g_ptr_array_index(players, i));
+		if (other == NULL || other == c || other->dead ||
+		    !lf_server_get_player_position(self->server, other->account, at) ||
+		    lf_server_combat_distance(at, centre) > LF_SERVER_COMBAT_AREA_RADIUS)
+			continue;
+		harm = harm_allowed(self, c, other, LF_WORLD_ACTION_CAST);
+		if (harm != LF_SERVER_HARM_REFUSED)
+			spell_on_player(self, sim, c, spell, name, other, harm);
+	}
+}
+
+/* a player's spell missile arrives */
+static void
+spell_lands(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *c,
+	Missile       *m
+){
+	Character *victim;
+	Foe *foe;
+	gdouble at[3];
+
+	if (m->bundle->target == LF_EFFECT_TARGET_AREA_AT_RANGE) {
+		spell_area(self, sim, c, m->bundle, m->name, m->aim);
+		return;
+	}
+	if (!target_position(self, sim, m->target, &foe, &victim, at) ||
+	    lf_server_combat_distance(at, m->aim) > LF_SERVER_COMBAT_HIT_RADIUS ||
+	    !room_sees(sim, m->from, at)) {
+		self->stats.missile_misses++;
+		send_event(self, c->account, LF_WORLD_EVENT_SPELL, m->target, m->name, "missed", 0);
+		return;
+	}
+	self->stats.missile_hits++;
+	if (foe != NULL) {
+		spell_on_foe(self, sim, c, m->bundle, m->name, foe);
+		return;
+	}
+	{
+		LfServerHarm harm;
+
+		harm = harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST);
+		if (harm == LF_SERVER_HARM_REFUSED)
+			send_event(self, c->account, LF_WORLD_EVENT_SPELL, m->target, m->name, "missed", 0);
+		else
+			spell_on_player(self, sim, c, m->bundle, m->name, victim, harm);
+	}
+}
+
+/* a foe's arrow or spell reaches the player it was aimed at */
+static void
+foe_missile_lands(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Missile       *m
+){
+	Character *victim;
+	Foe *other;
+	gdouble at[3];
+
+	if (!foe->alive || !target_position(self, sim, m->target, &other, &victim, at) || victim == NULL)
+		return;
+	if (lf_server_combat_distance(at, m->aim) > LF_SERVER_COMBAT_HIT_RADIUS ||
+	    !room_sees(sim, m->from, at)) {
+		self->stats.missile_misses++;
+		send_event(self, victim->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name,
+		           m->spell ? "spell" : "arrow", 0);
+		return;
+	}
+	self->stats.missile_hits++;
+	character_body(self, victim);
+	foe_sync_to_body(foe);
+	if (m->spell) {
+		gboolean landed;
+		gint taken;
+
+		taken = deliver_spell(foe->body, m->bundle, victim->body, &landed);
+		send_event(self, victim->account, LF_WORLD_EVENT_SPELL, foe->entity, foe->name, m->name,
+		           taken);
+		/* a reflected spell may have hurt the caster */
+		foe_sync_from_body(foe);
+		if (foe->health == 0 && foe->alive)
+			foe_died(self, sim, foe, victim);
+		if (taken > 0)
+			player_take_damage(self, sim, victim, foe, (guint)taken, "spell");
+		return;
+	}
+	{
+		LfAttackResult result;
+
+		lf_formulas_calculate_attack(foe->body, victim->body, foe->bow, LF_SWING_DIRECTION_NONE, FALSE,
+		                             0.0f, self->random, &result);
+		if (!result.hit || result.damage <= 0) {
+			send_event(self, victim->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, "arrow", 0);
+			return;
+		}
+		player_take_damage(self, sim, victim, foe, (guint)result.damage, "arrow");
+	}
+}
+
+/* flies every missile; the ones that arrive land */
+static void
+missiles_tick(
+	LfServerWorld *self,
+	gdouble        step
+){
+	g_autoptr(GPtrArray) arrived = NULL;
+	guint i;
+
+	arrived = g_ptr_array_new_with_free_func(missile_free);
+	for (i = 0; i < self->missiles->len;) {
+		Missile *m;
+
+		m = (Missile *)g_ptr_array_index(self->missiles, i);
+		m->left -= step;
+		if (m->left <= 0.0) {
+			g_ptr_array_add(arrived, g_ptr_array_steal_index(self->missiles, i));
+			continue;
+		}
+		i++;
+	}
+	for (i = 0; i < arrived->len; i++) {
+		Missile *m;
+		Sim *sim;
+
+		m = (Missile *)g_ptr_array_index(arrived, i);
+		sim = (Sim *)g_hash_table_lookup(self->sims, m->room);
+		if (sim == NULL)
+			continue;
+		if (m->account != NULL) {
+			Character *c;
+
+			c = character_get(self, m->account);
+			if (c == NULL || !c->online)
+				continue;
+			if (m->spell)
+				spell_lands(self, sim, c, m);
+			else
+				arrow_lands(self, sim, c, m);
+		} else {
+			Foe *foe;
+
+			foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(m->foe));
+			if (foe != NULL)
+				foe_missile_lands(self, sim, foe, m);
+		}
+	}
+}
+
+/* --- the players' world actions --- */
+
+/* the worn bow of @c and the index of an arrow stack it carries */
+static gboolean
+find_bow_and_arrows(
+	LfServerWorld  *self,
+	Character      *c,
+	LfItem        **out_bow,
+	guint          *out_arrows,
+	guint          *out_count
+){
+	LfItem *weapon;
+	guint i;
+
+	character_body(self, c);
+	weapon = character_weapon(c);
+	*out_bow = lf_server_combat_item_is_bow(weapon) ? weapon : NULL;
+	*out_count = 0;
+	for (i = 0; i < c->items->len; i++) {
+		g_autoptr(LfItem) item = NULL;
+		Item *stored;
+
+		stored = (Item *)g_ptr_array_index(c->items, i);
+		item = lf_server_combat_item_from_state(self->templates, stored->state);
+		if (lf_server_combat_item_is_arrow(item) && lf_item_get_stack_count(item) > 0) {
+			*out_arrows = i;
+			*out_count = (guint)lf_item_get_stack_count(item);
+			return *out_bow != NULL;
+		}
+	}
+	return FALSE;
+}
+
+/* spends one arrow of the stack @index; returns the arrows left in it */
+static guint
+spend_arrow(
+	LfServerWorld *self,
+	Character     *c,
+	guint          index
+){
+	g_autoptr(LfItem) item = NULL;
+	Item *stored;
+	gint left;
+
+	stored = (Item *)g_ptr_array_index(c->items, index);
+	item = lf_server_combat_item_from_state(self->templates, stored->state);
+	left = item != NULL ? lf_item_get_stack_count(item) - 1 : 0;
+	if (left <= 0) {
+		character_unwear(c, stored->id);
+		g_ptr_array_remove_index(c->items, index);
+	} else {
+		lf_item_set_stack_count(item, left);
+		g_bytes_unref(stored->state);
+		stored->state = lf_server_combat_item_state(item);
+	}
+	c->dirty = TRUE;
+	return (guint)MAX(left, 0);
+}
+
+/*
+ * act_shoot:
+ * DFU's bow on the server: a worn bow and an arrow of the realm
+ * character's, a living target of the room (a player only where the harm
+ * guard allows), within shoot-range and in sight, at most once per the
+ * classic bow cooldown (by Speed).  One arrow is spent, the arrow flies
+ * at DFU's speed and lands (arrow_lands()) when the flight is over:
+ * whoever moved away from where it was aimed is missed.
+ */
+static void
+act_shoot(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	Character *victim;
+	Foe *foe;
+	Missile *m;
+	LfItem *bow;
+	gdouble at[3];
+	gdouble there[3];
+	gdouble from[3];
+	gdouble aim[3];
+	gint64 now;
+	guint arrows;
+	guint count;
+	guint left;
+	Sim *sim;
+
+	sim = player_sim(self, c->account, at);
+	if (sim == NULL) {
+		refuse(self, c->account, "nothing to shoot at here");
+		return;
+	}
+	if (!target_position(self, sim, target, &foe, &victim, there)) {
+		refuse(self, c->account, "no target to shoot there");
+		return;
+	}
+	if (victim != NULL && (victim == c || harm_allowed(self, c, victim, LF_WORLD_ACTION_SHOOT) ==
+	                                        LF_SERVER_HARM_REFUSED)) {
+		refuse(self, c->account, "you cannot shoot at another player here");
+		return;
+	}
+	if (self->templates == NULL) {
+		refuse(self, c->account, "the realm cannot read bows");
+		return;
+	}
+	if (!find_bow_and_arrows(self, c, &bow, &arrows, &count)) {
+		refuse(self, c->account, bow == NULL ? "you hold no bow" : "you have no arrows");
+		return;
+	}
+	if (lf_server_combat_distance(at, there) > lf_server_config_get_shoot_range(config(self))) {
+		refuse(self, c->account, "out of range");
+		return;
+	}
+	if (!room_sees(sim, at, there)) {
+		refuse(self, c->account, "no clear shot");
+		return;
+	}
+	now = now_us(self);
+	if (now < c->shot_ready_us) {
+		refuse(self, c->account, "too fast");
+		return;
+	}
+	c->shot_ready_us = now + (gint64)(lf_formulas_bow_cooldown_time((gint)c->attributes[LF_ATTRIBUTE_SPEED]) *
+	                                  G_USEC_PER_SEC);
+	c->resting = FALSE;
+	c->last_target = target;
+	left = spend_arrow(self, c, arrows);
+	from[0] = at[0];
+	from[1] = at[1];
+	from[2] = at[2];
+	aim[0] = there[0];
+	aim[1] = there[1];
+	aim[2] = there[2];
+	m = missile_launch(self, sim, from, aim, LF_SERVER_COMBAT_ARROW_SPEED);
+	m->account = g_strdup(c->account);
+	m->target = target;
+	self->stats.player_shots++;
+	send_event(self, c->account, LF_WORLD_EVENT_SHOT, target, NULL, "loosed", (gint)(count > 0 ? count - 1 : 0));
+	if (victim != NULL)
+		send_event(self, victim->account, LF_WORLD_EVENT_SHOT,
+		           lf_server_get_player_entity_id(self->server, c->account),
+		           lf_server_get_player_display_name(self->server, c->account), "incoming", 0);
+	(void)left;
+	send_character(self, c);
+}
+
+/* the name a spell goes by in events: its first effect's key */
+static gchar *
+spell_name(LfEffectBundleSettings *spell)
+{
+	const LfEffectEntry *entry;
+
+	entry = lf_effect_bundle_settings_get_effect_count(spell) > 0
+	        ? lf_effect_bundle_settings_get_effect(spell, 0) : NULL;
+	return g_strdup(entry != NULL ? entry->key : "spell");
+}
+
+/*
+ * act_cast:
+ * The session's magic on the server: the spell (lf_world_spell_from_text())
+ * priced with the classic cost from the realm character's skills
+ * (lf_magic_total_costs()), refused while silenced or without the spell
+ * points, then by its target: on the caster at once; by touch a living
+ * target within melee-reach and in sight; at range a target within
+ * spell-range and in sight (a missile at DFU's spell speed); an area
+ * around the caster every foe (and every player the harm guard lets it
+ * hurt) within 4 m; an area at range the same around where the missile
+ * lands.  Each target's effect manager runs DFU's AssignBundle
+ * (absorption, reflection, resistance, saving throws).
+ */
+static void
+act_cast(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target,
+	const gchar   *text
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *name = NULL;
+	LfEffectRegistry *registry;
+	LfEffectManager *manager;
+	Character *victim;
+	Foe *foe;
+	gdouble at[3];
+	gdouble there[3];
+	gint64 now;
+	gint cost;
+	Sim *sim;
+
+	memset(there, 0, sizeof(there));
+	spell = lf_world_spell_from_text(text, &error);
+	if (spell == NULL) {
+		refuse(self, c->account, "no such spell");
+		return;
+	}
+	sim = player_sim(self, c->account, at);
+	if (sim == NULL) {
+		refuse(self, c->account, "nothing to cast at here");
+		return;
+	}
+	character_body(self, c);
+	manager = lf_entity_get_effects(c->body);
+	if (lf_effect_manager_has_flag(manager, LF_ENTITY_EFFECT_FLAGS_SILENCED)) {
+		refuse(self, c->account, "you are silenced");
+		return;
+	}
+	registry = self->magic != NULL ? lf_magic_get_registry(self->magic)
+	                               : lf_effect_manager_get_registry(manager);
+	lf_magic_total_costs(registry, spell, c->body, NULL, &cost);
+	if (cost > (gint)c->magicka) {
+		refuse(self, c->account, "not enough spell points");
+		return;
+	}
+	now = now_us(self);
+	if (now < c->cast_ready_us) {
+		refuse(self, c->account, "too fast");
+		return;
+	}
+
+	/* --- the target --- */
+	foe = NULL;
+	victim = NULL;
+	if (spell->target == LF_EFFECT_TARGET_TOUCH || spell->target == LF_EFFECT_TARGET_SINGLE_AT_RANGE ||
+	    spell->target == LF_EFFECT_TARGET_AREA_AT_RANGE) {
+		gdouble reach;
+
+		if (!target_position(self, sim, target, &foe, &victim, there)) {
+			refuse(self, c->account, "no target for the spell there");
+			return;
+		}
+		if (victim != NULL && (victim == c || harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST) ==
+		                                        LF_SERVER_HARM_REFUSED)) {
+			refuse(self, c->account, "you cannot cast at another player here");
+			return;
+		}
+		reach = spell->target == LF_EFFECT_TARGET_TOUCH ? lf_server_config_get_melee_reach(config(self))
+		                                                : lf_server_config_get_spell_range(config(self));
+		if (lf_server_combat_distance(at, there) > reach) {
+			refuse(self, c->account, "out of range");
+			return;
+		}
+		if (!room_sees(sim, at, there)) {
+			refuse(self, c->account, "no clear line");
+			return;
+		}
+	}
+
+	/* --- paid: the classic cost in spell points --- */
+	self->stats.player_casts++;
+	c->magicka -= (guint)cost;
+	c->cast_ready_us = now + (gint64)(lf_server_config_get_attack_interval(config(self)) * G_USEC_PER_SEC);
+	c->resting = FALSE;
+	c->dirty = TRUE;
+	name = spell_name(spell);
+	lf_entity_set_magicka(c->body, (gint)c->magicka);
+
+	switch (spell->target) {
+	case LF_EFFECT_TARGET_CASTER: {
+		gboolean landed;
+		gint taken;
+
+		taken = deliver_spell(c->body, spell, c->body, &landed);
+		/* a spell on oneself may heal or hurt: the body measured it */
+		c->health = (guint)CLAMP(lf_entity_get_health(c->body), 0, (gint)c->max_health);
+		send_event(self, c->account, LF_WORLD_EVENT_SPELL, 0, name, landed ? "landed" : "resisted",
+		           taken);
+		send_character(self, c);
+		break;
+	}
+	case LF_EFFECT_TARGET_TOUCH:
+		c->last_target = target;
+		if (foe != NULL)
+			spell_on_foe(self, sim, c, spell, name, foe);
+		else
+			spell_on_player(self, sim, c, spell, name, victim,
+			                harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST));
+		break;
+	case LF_EFFECT_TARGET_AREA_AROUND_CASTER:
+		spell_area(self, sim, c, spell, name, at);
+		break;
+	case LF_EFFECT_TARGET_SINGLE_AT_RANGE:
+	case LF_EFFECT_TARGET_AREA_AT_RANGE:
+	default: {
+		Missile *m;
+
+		c->last_target = target;
+		m = missile_launch(self, sim, at, there, LF_SERVER_COMBAT_SPELL_SPEED);
+		m->spell = TRUE;
+		m->account = g_strdup(c->account);
+		m->target = target;
+		m->bundle = lf_effect_bundle_settings_ref(spell);
+		m->name = g_strdup(name);
+		break;
+	}
+	}
+}
+
+/* --- foes: walking, sight, bows and spells --- */
+
+static void
+foe_clear_path(Foe *foe)
+{
+	g_clear_pointer(&foe->path, g_free);
+	foe->path_n = 0;
+	foe->path_i = 0;
+}
+
+/* opens the closed doors of the room within reach of @foe that its
+ * current leg crosses (DFU: enemies that can open doors do on the way) */
+static void
+foe_open_doors(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe
+){
+	g_autofree guint32 *tags = NULL;
+	gfloat leg[6];
+	guint n;
+	guint i;
+
+	if (!foe->opens_doors || foe->path == NULL || foe->path_i >= foe->path_n)
+		return;
+	point_above(foe->pos, 0.0, leg);
+	memcpy(leg + 3, foe->path + foe->path_i * 3, sizeof(gfloat) * 3);
+	tags = lrg_nav_level_find_doors_on_path(sim->level, leg, 6, &n);
+	for (i = 0; i < n; i++) {
+		Door *door;
+
+		door = (Door *)g_hash_table_lookup(sim->doors, GUINT_TO_POINTER(tags[i]));
+		if (door == NULL || door->open || door->locked ||
+		    lf_server_combat_distance(foe->pos, door->pos) > LF_ENEMY_AI_OPEN_DOOR_DISTANCE + 1.0)
+			continue;
+		door->open = TRUE;
+		sim_door_changed(sim, door);
+		publish_door(self, sim, door);
+		self->stats.doors_opened++;
+	}
+}
+
+/* straight towards @goal by up to @move */
+static void
+walk_straight(
+	Foe           *foe,
+	const gdouble *goal,
+	gdouble        move
+){
+	gdouble d;
+	guint i;
+
+	d = distance(foe->pos, goal);
+	if (d < 1e-6)
+		return;
+	move = MIN(move, d);
+	for (i = 0; i < 3; i++)
+		foe->pos[i] += (goal[i] - foe->pos[i]) * move / d;
+}
+
+/*
+ * foe_walk:
+ * One step of a foe towards @goal, stopping @short_of it: straight when
+ * the room has no walk mesh yet or the straight walk stays on it through
+ * open doors; else along a path (asked again every
+ * LF_SERVER_COMBAT_REPATH seconds when the goal moved), opening the
+ * doors on its way when the foe can, round locked ones.  Returns whether
+ * it moved.
+ */
+static gboolean
+foe_walk(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	const gdouble *goal,
+	gdouble        short_of,
+	gdouble        step
+){
+	static const gfloat extents[3] = { 1.0f, 1.5f, 1.0f };
+	static const gfloat snap[3] = { 1.0f, 2.5f, 1.0f };
+	gdouble budget;
+	gdouble d;
+	gfloat from[3];
+	gfloat to[3];
+
+	d = distance(foe->pos, goal);
+	if (d <= short_of)
+		return FALSE;
+	budget = MIN(foe->speed * step, d - short_of);
+	foe->yaw = atan2(goal[0] - foe->pos[0], goal[2] - foe->pos[2]) * 180.0 / G_PI;
+	if (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) {
+		walk_straight(foe, goal, budget);
+		return TRUE;
+	}
+	point_above(foe->pos, 0.0, from);
+	point_above(goal, 0.0, to);
+	if (lrg_nav_level_can_walk(sim->level, from, to, extents, NULL)) {
+		foe_clear_path(foe);
+		walk_straight(foe, goal, budget);
+		return TRUE;
+	}
+
+	/* --- a path: asked again when old and the goal moved, or used up;
+	 * after a failed ask (no way there) it waits before asking again --- */
+	foe->path_age += step;
+	if (foe->path_failed && foe->path_age < LF_SERVER_COMBAT_REPATH * 2.0)
+		return FALSE;
+	if (foe->path == NULL || foe->path_i >= foe->path_n ||
+	    (foe->path_age >= LF_SERVER_COMBAT_REPATH && distance(goal, foe->path_goal) > 1.0)) {
+		g_autoptr(GError) error = NULL;
+		guint n;
+
+		foe_clear_path(foe);
+		foe->path_age = 0.0;
+		memcpy(foe->path_goal, goal, sizeof(foe->path_goal));
+		foe->path = lrg_nav_level_find_path(sim->level, from, to, snap,
+		                                    foe->opens_doors ? LRG_NAV_DOOR_STATE_CLOSED
+		                                                     : LRG_NAV_DOOR_STATE_OPEN,
+		                                    4096, &n, &error);
+		self->stats.paths++;
+		if (foe->path == NULL) {
+			self->stats.paths_failed++;
+			/* no way there (a locked door, another level): it waits */
+			foe->path_failed = TRUE;
+			return FALSE;
+		}
+		foe->path_failed = FALSE;
+		foe->path_n = n / 3;
+		foe->path_i = 1;   /* the first point is where it stands */
+	}
+
+	/* --- along the path --- */
+	while (budget > 1e-6 && foe->path_i < foe->path_n) {
+		gdouble waypoint[3];
+		gdouble leg;
+
+		foe_open_doors(self, sim, foe);
+		waypoint[0] = foe->path[foe->path_i * 3];
+		waypoint[1] = foe->path[foe->path_i * 3 + 1];
+		waypoint[2] = foe->path[foe->path_i * 3 + 2];
+		/* a closed door it cannot open still bars the way */
+		if (foe->opens_doors == FALSE) {
+			gfloat w[3];
+
+			point_above(foe->pos, 0.0, from);
+			point_above(waypoint, 0.0, w);
+			if (!lrg_nav_level_can_walk(sim->level, from, w, extents, NULL) &&
+			    distance(foe->pos, waypoint) > 0.5) {
+				foe_clear_path(foe);
+				return FALSE;
+			}
+		}
+		leg = distance(foe->pos, waypoint);
+		foe->yaw = atan2(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]) * 180.0 / G_PI;
+		if (leg <= budget) {
+			memcpy(foe->pos, waypoint, sizeof(foe->pos));
+			budget -= leg;
+			foe->path_i++;
+		} else {
+			walk_straight(foe, waypoint, budget);
+			budget = 0.0;
+		}
+	}
+	return TRUE;
+}
+
+/* the foe casts @spell at @victim (classic: no cost check, the magicka spent) */
+static void
+foe_cast(
+	LfServerWorld          *self,
+	Sim                    *sim,
+	Foe                    *foe,
+	Character              *victim,
+	LfEffectBundleSettings *spell,
+	const gdouble          *there
+){
+	LfEffectManager *manager;
+	g_autofree gchar *name = NULL;
+	gint cost;
+
+	manager = lf_entity_get_effects(foe->body);
+	if (lf_effect_manager_has_flag(manager, LF_ENTITY_EFFECT_FLAGS_SILENCED))
+		return;
+	lf_magic_total_costs(lf_effect_manager_get_registry(manager), spell, foe->body, NULL, &cost);
+	lf_entity_set_magicka(foe->body, MAX(lf_entity_get_magicka(foe->body) - cost, 0));
+	self->stats.foe_casts++;
+	name = g_strdup(spell->name != NULL && spell->name[0] != '\0' ? spell->name : "spell");
+	switch (spell->target) {
+	case LF_EFFECT_TARGET_CASTER:
+		(void)deliver_spell(foe->body, spell, foe->body, NULL);
+		foe_sync_from_body(foe);
+		break;
+	case LF_EFFECT_TARGET_TOUCH:
+	case LF_EFFECT_TARGET_AREA_AROUND_CASTER: {
+		gboolean landed;
+		gint taken;
+
+		character_body(self, victim);
+		taken = deliver_spell(foe->body, spell, victim->body, &landed);
+		send_event(self, victim->account, LF_WORLD_EVENT_SPELL, foe->entity, foe->name, name, taken);
+		foe_sync_from_body(foe);
+		if (taken > 0)
+			player_take_damage(self, sim, victim, foe, (guint)taken, "spell");
+		break;
+	}
+	case LF_EFFECT_TARGET_SINGLE_AT_RANGE:
+	case LF_EFFECT_TARGET_AREA_AT_RANGE:
+	default: {
+		Missile *m;
+		gdouble aim[3];
+
+		memcpy(aim, there, sizeof(aim));
+		m = missile_launch(self, sim, foe->pos, aim, LF_SERVER_COMBAT_SPELL_SPEED);
+		m->spell = TRUE;
+		m->foe = foe->id;
+		m->target = lf_server_get_player_entity_id(self->server, victim->account);
+		m->bundle = lf_effect_bundle_settings_ref(spell);
+		m->name = g_strdup(name);
+		break;
+	}
+	}
+}
+
+/*
+ * foe_ranged:
+ * DFU DoRangedAttack on the server's classic tick: between the ranged
+ * distances with the target in sight, an archer looses an arrow one time
+ * in 32 and a caster casts a ranged spell (lf_enemy_spells_choose()) one
+ * time in 40.  Returns TRUE when the foe took its turn at range.
+ */
+static gboolean
+foe_ranged(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Character     *victim,
+	const gdouble *there,
+	gdouble        d
+){
+	if (foe->body == NULL || !lf_server_config_get_foe_ranged(config(self)) ||
+	    (!foe->ranged && !foe->caster) || d <= LF_ENEMY_AI_MIN_RANGED_DISTANCE ||
+	    d >= LF_ENEMY_AI_MAX_RANGED_DISTANCE || !foe->seen)
+		return FALSE;
+	if (foe->ranged && foe->bow != NULL) {
+		if (lf_random_range(self->random, 0, 32) == 0) {
+			Missile *m;
+			gdouble aim[3];
+
+			memcpy(aim, there, sizeof(aim));
+			m = missile_launch(self, sim, foe->pos, aim, LF_SERVER_COMBAT_ARROW_SPEED);
+			m->foe = foe->id;
+			self->stats.foe_shots++;
+			m->target = lf_server_get_player_entity_id(self->server, victim->account);
+			send_event(self, victim->account, LF_WORLD_EVENT_SHOT, foe->entity, foe->name, "incoming", 0);
+		}
+		return TRUE;
+	}
+	if (foe->caster) {
+		LfEffectBundleSettings *spell;
+
+		character_body(self, victim);
+		spell = lf_enemy_spells_choose(LF_ENEMY(foe->body), victim->body, (gfloat)d, self->random);
+		if (spell == NULL)
+			return FALSE;
+		if (lf_random_range(self->random, 0, 40) == 0)
+			foe_cast(self, sim, foe, victim, spell, there);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* a foe's blow in reach: a touch spell when it has one, else the classic melee */
+static void
+foe_melee(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Character     *victim,
+	const gdouble *there,
+	gdouble        d
+){
+	LfAttackResult result;
+
+	if (foe->body == NULL) {
+		/* the plan's dice: a flat chance and the plan's damage range */
+		if ((gint)g_rand_int_range(self->rand, 0, 100) < FOE_HIT_CHANCE) {
+			guint damage;
+
+			damage = foe->damage_min +
+			         (guint)g_rand_int_range(self->rand, 0, (gint)(foe->damage_max - foe->damage_min) + 1);
+			player_take_damage(self, sim, victim, foe, MAX(damage, 1u), NULL);
+		}
+		return;
+	}
+	if (foe->caster && lf_server_config_get_foe_ranged(config(self))) {
+		LfEffectBundleSettings *spell;
+
+		character_body(self, victim);
+		spell = lf_enemy_spells_choose(LF_ENEMY(foe->body), victim->body, (gfloat)d, self->random);
+		if (spell != NULL && spell->target != LF_EFFECT_TARGET_SINGLE_AT_RANGE &&
+		    spell->target != LF_EFFECT_TARGET_AREA_AT_RANGE) {
+			foe_cast(self, sim, foe, victim, spell, there);
+			return;
+		}
+	}
+	character_body(self, victim);
+	foe_sync_to_body(foe);
+	{
+		LfMobileEnemy local;
+
+		/* the plan's damage range is the room's (the session source reads
+		 * the mobile's first attack into it; a hand-made room may differ):
+		 * DFU's rolls with the monster's first attack from the plan */
+		local = *lf_enemy_get_definition(LF_ENEMY(foe->body));
+		if (lf_entity_get_kind(foe->body) == LF_ENTITY_KIND_MONSTER) {
+			local.min_damage = (gint)foe->damage_min;
+			local.max_damage = (gint)foe->damage_max;
+		}
+		lf_formulas_calculate_attack_full(foe->body, &local, victim->body, NULL, -1, -1,
+		                                  LF_SWING_DIRECTION_NONE, FALSE, self->random, &result);
+	}
+	if (result.hit && result.damage > 0)
+		player_take_damage(self, sim, victim, foe, (guint)result.damage, NULL);
+}
+
+/* the magic round of every body with live bundles (DFU: one per game
+ * minute), and the bodies' per-tick update; health follows */
+static void
+magic_tick(
+	LfServerWorld *self,
+	gdouble        step
+){
+	GHashTableIter iter;
+	gpointer value;
+	gboolean round;
+	gdouble scale;
+
+	scale = lf_server_config_get_world_time_scale(config(self));
+	self->magic_round -= step;
+	round = self->magic_round <= 0.0;
+	if (round)
+		self->magic_round = scale > 0.0 ? 60.0 / scale : 60.0;
+
+	g_hash_table_iter_init(&iter, self->sims);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Sim *sim;
+		GHashTableIter foes;
+		gpointer f;
+
+		sim = (Sim *)value;
+		g_hash_table_iter_init(&foes, sim->foes);
+		while (g_hash_table_iter_next(&foes, NULL, &f)) {
+			Foe *foe;
+			LfEffectManager *manager;
+
+			foe = (Foe *)f;
+			if (foe->body == NULL || !foe->alive)
+				continue;
+			manager = lf_entity_get_effects(foe->body);
+			if (lf_effect_manager_get_bundle_count(manager) == 0)
+				continue;
+			foe_sync_to_body(foe);
+			if (round)
+				lf_effect_manager_magic_round(manager);
+			lf_effect_manager_update(manager, step);
+			foe_sync_from_body(foe);
+			if (foe->health == 0) {
+				const gchar *last;
+
+				/* the last one who hurt it gets the kill */
+				last = foe->target;
+				foe_died(self, sim, foe, character_get(self, last));
+			}
+		}
+	}
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Character *c;
+		LfEffectManager *manager;
+		guint before;
+
+		c = (Character *)value;
+		if (!c->online || c->dead || c->body == NULL)
+			continue;
+		manager = lf_entity_get_effects(c->body);
+		if (lf_effect_manager_get_bundle_count(manager) == 0)
+			continue;
+		before = c->health;
+		character_body(self, c);
+		if (round)
+			lf_effect_manager_magic_round(manager);
+		lf_effect_manager_update(manager, step);
+		c->health = (guint)CLAMP(lf_entity_get_health(c->body), 0, (gint)c->max_health);
+		if (c->health != before) {
+			c->dirty = TRUE;
+			if (c->health == 0) {
+				gdouble at[3];
+
+				/* a spell still running on the player killed them */
+				player_fell(self, player_sim(self, c->account, at), c, NULL, "a lingering spell");
+				continue;
+			}
+			send_character(self, c);
+		}
+	}
+}
+
+/*
+ * melee_foe_classic:
+ * A player's blow on a foe with a classic body: FormulaHelper's
+ * CalculateAttackDamage with the realm character's held weapon (fists
+ * without one), its skills and attributes against the foe's armour.
+ * FALSE for a foe of the plan's dice (the caller rolls those).
+ */
+static gboolean
+melee_foe_classic(
+	LfServerWorld *self,
+	Sim           *sim,
+	Character     *c,
+	gpointer       data
+){
+	LfAttackResult result;
+	Foe *foe;
+
+	foe = (Foe *)data;
+	if (foe->body == NULL)
+		return FALSE;
+	character_body(self, c);
+	foe_sync_to_body(foe);
+	lf_formulas_calculate_attack(c->body, foe->body, character_weapon(c), LF_SWING_DIRECTION_NONE,
+	                             FALSE, 0.0f, self->random, &result);
+	if (!result.hit || result.damage <= 0) {
+		send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name,
+		           result.ineffective ? "ineffective" : NULL, 0);
+		return TRUE;
+	}
+	send_event(self, c->account, LF_WORLD_EVENT_DAMAGED, foe->entity, foe->name,
+	           (guint)result.damage >= foe->health ? "dead" : NULL,
+	           (gint)MIN((guint)result.damage, foe->health));
+	foe_take_damage(self, sim, foe, c, (guint)result.damage);
+	return TRUE;
+}
+
+/*
+ * melee_player:
+ * A blow at another player's body: refused unless the harm guard allows
+ * it (the realm has no PvP of its own), else the classic melee within
+ * melee-reach and attack-interval.
+ */
+static void
+melee_player(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *account,
+	const gdouble *at
+){
+	LfAttackResult result;
+	LfServerHarm harm;
+	Character *victim;
+	gdouble there[3];
+	gint64 now;
+	Sim *sim;
+
+	victim = character_get(self, account);
+	sim = player_sim(self, c->account, there);
+	if (victim == NULL || victim == c || victim->dead || sim == NULL ||
+	    g_strcmp0(lf_server_get_player_room(self->server, account), sim->key) != 0 ||
+	    !lf_server_get_player_position(self->server, account, there)) {
+		refuse(self, c->account, "nobody to hit there");
+		return;
+	}
+	harm = harm_allowed(self, c, victim, LF_WORLD_ACTION_ATTACK);
+	if (harm == LF_SERVER_HARM_REFUSED) {
+		refuse(self, c->account, "you cannot attack another player here");
+		return;
+	}
+	if (distance(at, there) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far to hit");
+		return;
+	}
+	now = now_us(self);
+	if (c->last_blow_us != 0 &&
+	    now - c->last_blow_us < (gint64)(lf_server_config_get_attack_interval(config(self)) *
+	                                    G_USEC_PER_SEC)) {
+		refuse(self, c->account, "too fast");
+		return;
+	}
+	c->last_blow_us = now;
+	character_body(self, c);
+	character_body(self, victim);
+	lf_formulas_calculate_attack(c->body, victim->body, character_weapon(c), LF_SWING_DIRECTION_NONE,
+	                             FALSE, 0.0f, self->random, &result);
+	if (!result.hit || result.damage <= 0) {
+		send_event(self, c->account, LF_WORLD_EVENT_MISSED,
+		           lf_server_get_player_entity_id(self->server, account), victim->name, NULL, 0);
+		return;
+	}
+	send_event(self, c->account, LF_WORLD_EVENT_DAMAGED,
+	           lf_server_get_player_entity_id(self->server, account),
+	           lf_server_get_player_display_name(self->server, account), NULL, result.damage);
+	harm_player(self, sim, c, victim, LF_WORLD_ACTION_ATTACK, harm, (guint)result.damage);
+}
+
+/*
+ * foe_tick:
+ * One tick of a foe: keep its target while it is here, alive and not too
+ * far, else take the nearest player within foe-aggro-radius that it sees
+ * (U17.5: through the room's sight mesh); walk to it (round walls and
+ * through doors on the room's walk mesh); on the classic tick try its
+ * bow or a ranged spell between the ranged distances; in reach strike
+ * every foe-attack-interval (a touch spell when it has one, else the
+ * classic melee); with nobody, walk home.
+ */
 static void
 foe_tick(
 	LfServerWorld *self,
@@ -1872,6 +3638,7 @@ foe_tick(
 	gdouble d;
 	Character *victim;
 	gboolean moved;
+	gboolean classic;
 	guint i;
 
 	if (!foe->alive)
@@ -1892,7 +3659,7 @@ foe_tick(
 		else
 			g_clear_pointer(&foe->target, g_free);
 	}
-	/* else the nearest player in reach of its senses */
+	/* else the nearest player in reach of its senses it can see */
 	if (victim == NULL) {
 		gdouble best;
 
@@ -1905,7 +3672,7 @@ foe_tick(
 			if (c == NULL || c->dead || !lf_server_get_player_position(self->server, c->account, pos))
 				continue;
 			d = distance(foe->pos, pos);
-			if (d <= best) {
+			if (d <= best && room_sees(sim, foe->pos, pos)) {
 				best = d;
 				victim = c;
 				memcpy(target_at, pos, sizeof(target_at));
@@ -1918,45 +3685,30 @@ foe_tick(
 	moved = FALSE;
 	if (foe->cooldown > 0.0)
 		foe->cooldown -= step;
+	foe->classic -= step;
+	classic = foe->classic <= 0.0;
+	if (classic)
+		foe->classic = CLASSIC_INTERVAL;
 	if (victim == NULL) {
 		/* nobody: back home */
-		d = distance(foe->pos, foe->home);
-		if (d > 0.05) {
-			gdouble move;
-
-			move = MIN(foe->speed * step, d);
-			for (i = 0; i < 3; i++)
-				foe->pos[i] += (foe->home[i] - foe->pos[i]) * move / d;
-			moved = TRUE;
-		}
+		foe->seen = FALSE;
+		moved = foe_walk(self, sim, foe, foe->home, 0.05, step);
 	} else {
 		d = distance(foe->pos, target_at);
-		if (d > FOE_REACH * 0.9) {
-			gdouble move;
-
-			move = MIN(foe->speed * step, d - FOE_REACH * 0.9);
-			for (i = 0; i < 3; i++)
-				foe->pos[i] += (target_at[i] - foe->pos[i]) * move / d;
+		if (classic)
+			foe->seen = room_sees(sim, foe->pos, target_at);
+		/* at range an archer or a caster may take its turn instead of closing in */
+		if (classic && d > FOE_REACH && foe_ranged(self, sim, foe, victim, target_at, d)) {
 			foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
 			moved = TRUE;
+		} else if (d > FOE_REACH * 0.9) {
+			moved = foe_walk(self, sim, foe, target_at, FOE_REACH * 0.9, step);
 		}
-		if (distance(foe->pos, target_at) <= FOE_REACH && foe->cooldown <= 0.0) {
+		d = distance(foe->pos, target_at);
+		if (d <= FOE_REACH && foe->cooldown <= 0.0 && room_sees(sim, foe->pos, target_at)) {
 			foe->cooldown = lf_server_config_get_foe_attack_interval(config(self));
 			victim->resting = FALSE;
-			if ((gint)g_rand_int_range(self->rand, 0, 100) < FOE_HIT_CHANCE) {
-				guint damage;
-
-				damage = foe->damage_min +
-				         (guint)g_rand_int_range(self->rand, 0,
-				                                 (gint)(foe->damage_max - foe->damage_min) + 1);
-				damage = MIN(MAX(damage, 1u), victim->health);
-				victim->health -= damage;
-				victim->dirty = TRUE;
-				send_event(self, victim->account, LF_WORLD_EVENT_HIT, foe->entity, foe->name, NULL,
-				           (gint)damage);
-				if (victim->health == 0)
-					player_died(self, sim, victim, foe);
-			}
+			foe_melee(self, sim, foe, victim, target_at, d);
 		}
 	}
 	if (moved || foe->published != foe_flags(foe))
@@ -2028,6 +3780,7 @@ act_use(
 		return;
 	}
 	door->open = !door->open;
+	sim_door_changed(sim, door);
 	publish_door(self, sim, door);
 	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, NULL, door->open ? 1 : 0);
 }
@@ -2110,6 +3863,7 @@ act_pick(
 	door->lock = 0;
 	door->locked = FALSE;
 	door->open = TRUE;
+	sim_door_changed(sim, door);
 	publish_door(self, sim, door);
 	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "picked", 1);
 }
@@ -2134,6 +3888,7 @@ act_bash(
 		return;
 	if (door->open) {
 		door->open = FALSE;
+		sim_door_changed(sim, door);
 		publish_door(self, sim, door);
 		send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "bashed", 0);
 		return;
@@ -2146,6 +3901,7 @@ act_bash(
 	door->lock = 0;
 	door->locked = FALSE;
 	door->open = TRUE;
+	sim_door_changed(sim, door);
 	publish_door(self, sim, door);
 	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "bashed", 1);
 }
@@ -2605,6 +4361,9 @@ respawn_tick(
 	c->health = MAX(c->max_health / 2, 1u);
 	c->magicka = c->max_magicka / 2;
 	c->dirty = TRUE;
+	/* U17.5: the spells that ran on the dead end with death */
+	if (c->body != NULL)
+		lf_effect_manager_clear(lf_entity_get_effects(c->body));
 	room = lf_server_get_player_room(self->server, c->account);
 	sim = room != NULL ? (Sim *)g_hash_table_lookup(self->sims, room) : NULL;
 	if (sim != NULL)
@@ -4174,6 +5933,12 @@ lf_server_world_handle(
 			/* LfServerBots answers it first when the realm has bots */
 			refuse(self, account, "this realm has no bots");
 			break;
+		case LF_WORLD_ACTION_SHOOT:
+			act_shoot(self, c, target);
+			break;
+		case LF_WORLD_ACTION_CAST:
+			act_cast(self, c, target, text);
+			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
 			send_character(self, c);
@@ -4309,6 +6074,9 @@ lf_server_world_tick(
 
 	now = now_us(self);
 	clock_tick(self, step);
+	/* U17.5: arrows and spells in flight, the magic rounds */
+	missiles_tick(self, step);
+	magic_tick(self, step);
 
 	/* rooms: run the busy ones, put the long empty ones to sleep */
 	sleeping = g_ptr_array_new_with_free_func(g_free);
@@ -4496,6 +6264,12 @@ lf_server_world_finalize(GObject *object)
 	g_clear_object(&self->random);
 	g_clear_object(&self->maps);
 	g_clear_object(&self->weather);
+	g_clear_pointer(&self->missiles, g_ptr_array_unref);
+	g_clear_pointer(&self->levels, g_hash_table_unref);
+	g_clear_object(&self->enemies);
+	g_clear_object(&self->magic);
+	if (self->harm_destroy != NULL)
+		self->harm_destroy(self->harm_data);
 	memset(self->key, 0, sizeof(self->key));
 	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
 }
@@ -4515,6 +6289,10 @@ lf_server_world_class_init(LfServerWorldClass *klass)
 	/* LfServerWorld::player-died (account, room) */
 	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);
+	/* LfServerWorld::player-harmed (attacker, victim, action, damage, down) (U17.5) */
+	signals[SIGNAL_PLAYER_HARMED] = g_signal_new("player-harmed", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_STRING, G_TYPE_STRING,
+		G_TYPE_INT, G_TYPE_UINT, G_TYPE_BOOLEAN);
 }
 
 static void
@@ -4538,6 +6316,8 @@ lf_server_world_init(LfServerWorld *self)
 	self->clock = lf_world_time_new();
 	self->empty = LF_SERVER_ROOM_SOURCE(lf_server_plan_source_new());
 	self->next_item = 1;
+	self->levels = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->missiles = g_ptr_array_new_with_free_func(missile_free);
 }
 
 LfServerWorld *
@@ -5181,4 +6961,324 @@ lf_server_world_get_foe(
 	out->yaw = foe->yaw;
 	out->target = foe->target;
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.5: combat setup                                                */
+
+void
+lf_server_world_set_harm_func(
+	LfServerWorld    *self,
+	LfServerHarmFunc  func,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	if (self->harm_destroy != NULL)
+		self->harm_destroy(self->harm_data);
+	self->harm_func = func;
+	self->harm_data = user_data;
+	self->harm_destroy = destroy;
+}
+
+void
+lf_server_world_set_enemies(
+	LfServerWorld  *self,
+	LfEnemyCatalog *catalog
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(catalog == NULL || LF_IS_ENEMY_CATALOG(catalog));
+
+	g_set_object(&self->enemies, catalog);
+}
+
+LfEnemyCatalog *
+lf_server_world_get_enemies(LfServerWorld *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+	return enemies(self);
+}
+
+void
+lf_server_world_set_magic(
+	LfServerWorld *self,
+	LfMagic       *magic
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(magic == NULL || LF_IS_MAGIC(magic));
+
+	g_set_object(&self->magic, magic);
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.5: what bots need                                              */
+
+gfloat *
+lf_server_world_find_path(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to,
+	guint         *n_points,
+	gboolean      *out_has_level
+){
+	/* flying foes hang up to two metres over the floor: a path's ends
+	 * snap down that far */
+	static const gfloat extents[3] = { 1.0f, 2.5f, 1.0f };
+	g_autoptr(GError) error = NULL;
+	gfloat a[3];
+	gfloat b[3];
+	gfloat *path;
+	guint n;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+	g_return_val_if_fail(from != NULL && to != NULL && n_points != NULL, NULL);
+
+	*n_points = 0;
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (out_has_level != NULL)
+		*out_has_level = sim != NULL && sim->level != NULL && lrg_nav_level_is_baked(sim->level);
+	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
+		return NULL;
+	point_above(from, 0.0, a);
+	point_above(to, 0.0, b);
+	/* a bot opens closed doors and picks or bashes locked ones */
+	path = lrg_nav_level_find_path(sim->level, a, b, extents, LRG_NAV_DOOR_STATE_LOCKED, 4096, &n,
+	                               &error);
+	if (path != NULL)
+		*n_points = n / 3;
+	return path;
+}
+
+gboolean
+lf_server_world_can_walk(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+){
+	static const gfloat extents[3] = { 1.0f, 1.5f, 1.0f };
+	gfloat a[3];
+	gfloat b[3];
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
+		return TRUE;
+	point_above(from, 0.0, a);
+	point_above(to, 0.0, b);
+	return lrg_nav_level_can_walk(sim->level, a, b, extents, NULL);
+}
+
+gboolean
+lf_server_world_sees(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	return sim == NULL || room_sees(sim, from, to);
+}
+
+guint64
+lf_server_world_door_on_way(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to,
+	gboolean      *out_locked
+){
+	g_autofree guint32 *tags = NULL;
+	gfloat leg[6];
+	guint n;
+	guint i;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || sim->level == NULL)
+		return 0;
+	point_above(from, 0.0, leg);
+	point_above(to, 0.0, leg + 3);
+	tags = lrg_nav_level_find_doors_on_path(sim->level, leg, 6, &n);
+	for (i = 0; i < n; i++) {
+		Door *door;
+
+		door = (Door *)g_hash_table_lookup(sim->doors, GUINT_TO_POINTER(tags[i]));
+		/* the first closed door on the way; reported once within reach */
+		if (door != NULL && !door->open) {
+			if (distance(from, door->pos) > lf_server_config_get_melee_reach(config(self)) * 0.9)
+				return 0;
+			if (out_locked != NULL)
+				*out_locked = door->locked;
+			return door->entity;
+		}
+	}
+	return 0;
+}
+
+/* puts @item into @c's items (worn when @wear) */
+static void
+give_item(
+	LfServerWorld *self,
+	Character     *c,
+	LfItem        *item,
+	gboolean       wear
+){
+	g_autoptr(GBytes) state = NULL;
+	Item *stored;
+
+	state = lf_server_combat_item_state(item);
+	stored = item_new(self->next_item++, lf_item_get_name(item), (guint8)lf_item_get_tier(item),
+	                  (guint32)MAX(lf_item_get_value(item), 0), state);
+	g_ptr_array_add(c->items, stored);
+	if (wear)
+		g_array_append_val(c->equipped, stored->id);
+}
+
+gboolean
+lf_server_world_equip_guest(
+	LfServerWorld *self,
+	const gchar   *account,
+	gint           weapon_template,
+	guint          arrows,
+	const guint8  *skills
+){
+	g_autoptr(LfItem) weapon = NULL;
+	Character *c;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = account != NULL ? character_get(self, account) : NULL;
+	if (c == NULL || !c->guest)
+		return FALSE;
+	if (skills != NULL)
+		for (i = 0; i < LF_WORLD_SKILLS; i++)
+			c->skills[i] = MIN(skills[i], 100);
+	c->body_stale = TRUE;
+	if (weapon_template < 0)
+		return TRUE;
+	if (self->templates == NULL)
+		return FALSE;
+	/* DFU WeaponMaterialTypes.Iron (0) */
+	weapon = lf_item_builder_create_weapon(self->templates, weapon_template, 0, LF_MOBILE_GENDER_MALE,
+	                                       self->random, NULL);
+	if (weapon == NULL)
+		return FALSE;
+	give_item(self, c, weapon, TRUE);
+	if (lf_server_combat_item_is_bow(weapon)) {
+		g_autoptr(LfItem) quiver = NULL;
+
+		quiver = lf_server_combat_new_arrows(self->templates, MAX(arrows, 1u), self->random);
+		if (quiver != NULL)
+			give_item(self, c, quiver, FALSE);
+	}
+	return TRUE;
+}
+
+gint
+lf_server_world_spell_cost(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *spell
+){
+	g_autoptr(LfEffectBundleSettings) settings = NULL;
+	LfEffectRegistry *registry;
+	Character *c;
+	gint cost;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+
+	c = character_get(self, account);
+	settings = spell != NULL ? lf_world_spell_from_text(spell, NULL) : NULL;
+	if (c == NULL || settings == NULL)
+		return -1;
+	character_body(self, c);
+	registry = self->magic != NULL ? lf_magic_get_registry(self->magic)
+	                               : lf_effect_manager_get_registry(lf_entity_get_effects(c->body));
+	lf_magic_total_costs(registry, settings, c->body, NULL, &cost);
+	return cost;
+}
+
+guint
+lf_server_world_count_arrows(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	LfItem *bow;
+	Character *c;
+	guint index;
+	guint count;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	c = character_get(self, account);
+	if (c == NULL || self->templates == NULL ||
+	    !find_bow_and_arrows(self, c, &bow, &index, &count))
+		return 0;
+	return count;
+}
+
+void
+lf_server_world_get_combat_stats(
+	LfServerWorld       *self,
+	LfServerCombatStats *out
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(out != NULL);
+
+	*out = self->stats;
+}
+
+LrgNavLevel *
+lf_server_world_get_room_level(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	return sim != NULL ? sim->level : NULL;
+}
+
+gboolean
+lf_server_world_reachable(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+){
+	static const gfloat extents[3] = { 1.0f, 1.5f, 1.0f };
+	LrgNavPolyMesh *mesh;
+	guint a;
+	guint b;
+	gfloat p[3];
+	gfloat q[3];
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
+		return TRUE;
+	mesh = lrg_nav_level_get_nav_mesh(sim->level);
+	point_above(from, 0.0, p);
+	point_above(to, 0.0, q);
+	if (!lrg_nav_poly_mesh_find_nearest(mesh, p, extents, NULL, &a) ||
+	    !lrg_nav_poly_mesh_find_nearest(mesh, q, extents, NULL, &b))
+		return FALSE;
+	return lrg_nav_poly_mesh_get_polygon_region(mesh, a) == lrg_nav_poly_mesh_get_polygon_region(mesh, b);
 }

@@ -68,6 +68,8 @@ struct _LfWorldGame {
 	LfSession      *session;     /* weak */
 	LfHookBus      *hooks;
 	gulong          damage_id;
+	gulong          arrow_id;    /* U17.5: arrow-landed */
+	gulong          spell_id;    /* U17.5: spell-hit */
 	gulong          rest_id;
 	gulong          door_id;
 	gulong          event_id;
@@ -213,14 +215,32 @@ on_event(
 	LfEntity *player;
 
 	(void)world;
-	(void)entity;
 	self = (LfWorldGame *)user_data;
 	player = player_entity(self);
 	switch ((LfWorldEventKind)kind) {
 	case LF_WORLD_EVENT_HIT:
 		if (player != NULL)
 			set_health(self, lf_entity_get_health(player) - number);
-		line = g_strdup_printf(LF_TR("%s hits you for %d."), name, number);
+		/* U17.5: "arrow" and "spell" hits name what struck */
+		if (g_strcmp0(text, "arrow") == 0)
+			line = g_strdup_printf(LF_TR("%s's arrow hits you for %d."), name, number);
+		else if (g_strcmp0(text, "spell") == 0)
+			line = g_strdup_printf(LF_TR("%s's spell hurts you for %d."), name, number);
+		else
+			line = g_strdup_printf(LF_TR("%s hits you for %d."), name, number);
+		break;
+	case LF_WORLD_EVENT_SHOT:
+		/* U17.5: an arrow flew (yours: the arrows left; a foe's: look out) */
+		line = g_strcmp0(text, "incoming") == 0
+		       ? g_strdup_printf(LF_TR("%s looses an arrow at you."), name)
+		       : (number == 0 ? g_strdup(LF_TR("That was your last arrow.")) : NULL);
+		break;
+	case LF_WORLD_EVENT_SPELL:
+		/* U17.5: a spell reached its target (number: the health it took) */
+		if (entity != 0 && g_strcmp0(text, "resisted") == 0)
+			line = g_strdup(LF_TR("The spell is resisted."));
+		else if (g_strcmp0(text, "missed") == 0)
+			line = g_strdup(LF_TR("The spell misses."));
 		break;
 	case LF_WORLD_EVENT_DAMAGED:
 		line = g_strcmp0(text, "dead") == 0 ? g_strdup_printf(LF_TR("You slay %s."), name) : NULL;
@@ -411,13 +431,38 @@ drop_puppets(LfWorldGame *self)
 	g_hash_table_remove_all(self->puppets);
 }
 
-/* the player's blows on puppets go to the server; puppets hurt nobody */
+/* the distance from the player's feet to @entity's */
+static gdouble
+player_distance(
+	LfWorldGame *self,
+	LfEntity    *entity
+){
+	gfloat a[3];
+	gfloat b[3];
+
+	if (self->session == NULL || entity == NULL)
+		return G_MAXDOUBLE;
+	lf_session_get_player_position(self->session, a);
+	lf_entity_get_position(entity, b);
+	return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+	            (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+/*
+ * on_damage:
+ * The player's blows on puppets go to the server; puppets hurt nobody.
+ * Only a blow within reach is a melee "attack" (U17.5): an arrow's hit
+ * is the realm's "shoot" (on_arrow_landed()) and a spell's damage its
+ * "cast" (on_spell_hit()), so neither is sent again as a blow.
+ */
 static gboolean
 on_damage(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
 	LfWorldGame *self;
+	LfEnemy *puppet;
+	const gchar *source;
 	guint64 target;
 	guint64 attacker;
 	guint64 entity;
@@ -435,8 +480,61 @@ on_damage(
 	if (entity == 0)
 		return FALSE;
 	lf_hook_event_set_int(event, "amount", 0);
-	if (attacker == LF_ENTITY_PLAYER_LOAD_ID)
+	source = lf_hook_event_get_string(event, "source");
+	puppet = (LfEnemy *)g_hash_table_lookup(self->puppets, &entity);
+	if (attacker == LF_ENTITY_PLAYER_LOAD_ID &&
+	    (g_strcmp0(source, "melee") == 0 || g_strcmp0(source, "hand-to-hand") == 0) &&
+	    player_distance(self, LF_ENTITY(puppet)) <= LF_MELEE_REACH + 1.0)
 		lf_online_world_request(self->world, LF_WORLD_ACTION_ATTACK, entity, NULL, 0);
+	return FALSE;
+}
+
+/* U17.5: the player's arrow struck a puppet: the realm shoots for real
+ * (its bow, its arrows, its dice); the arrow is not recovered locally */
+static gboolean
+on_arrow_landed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	guint64 entity;
+
+	self = (LfWorldGame *)user_data;
+	if (!self->deferring || !lf_hook_event_get_boolean(event, "hit", FALSE))
+		return FALSE;
+	entity = puppet_entity(self, (guint64)lf_hook_event_get_int(event, "target-load-id", 0));
+	if (entity == 0)
+		return FALSE;
+	lf_hook_event_set_boolean(event, "recover", FALSE);
+	lf_online_world_request(self->world, LF_WORLD_ACTION_SHOOT, entity, NULL, 0);
+	return FALSE;
+}
+
+/* U17.5: the player's spell reached a puppet: the realm casts it for
+ * real (its cost in the realm's spell points, its resistances) */
+static gboolean
+on_spell_hit(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autofree gchar *text = NULL;
+	LfWorldGame *self;
+	LfEffectBundle *last;
+	LfEntity *player;
+	guint64 entity;
+
+	self = (LfWorldGame *)user_data;
+	if (!self->deferring || self->session == NULL ||
+	    lf_hook_event_get_int(event, "caster-load-id", 0) != (gint64)LF_ENTITY_PLAYER_LOAD_ID)
+		return FALSE;
+	entity = puppet_entity(self, (guint64)lf_hook_event_get_int(event, "target-load-id", 0));
+	player = LF_ENTITY(lf_session_get_player(self->session));
+	if (entity == 0 || player == NULL)
+		return FALSE;
+	last = lf_effect_manager_get_last_spell(lf_entity_get_effects(player));
+	text = last != NULL ? lf_world_spell_to_text(lf_effect_bundle_get_settings(last)) : NULL;
+	if (text != NULL)
+		lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, entity, text, 0);
 	return FALSE;
 }
 
@@ -1100,6 +1198,8 @@ detach(LfWorldGame *self)
 	}
 	if (self->hooks != NULL) {
 		lf_hook_bus_disconnect(self->hooks, self->damage_id);
+		lf_hook_bus_disconnect(self->hooks, self->arrow_id);
+		lf_hook_bus_disconnect(self->hooks, self->spell_id);
 		lf_hook_bus_disconnect(self->hooks, self->rest_id);
 		lf_hook_bus_disconnect(self->hooks, self->door_id);
 		lf_hook_bus_disconnect(self->hooks, self->travel_id);
@@ -1135,6 +1235,10 @@ attach(
 	/* late: after the rules changed the amount, before it is applied */
 	self->damage_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DAMAGE, on_damage, self, NULL,
 	                                      LF_HOOK_PRIORITY_LATE);
+	self->arrow_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ARROW_LANDED, on_arrow_landed, self,
+	                                     NULL, LF_HOOK_PRIORITY_LATE);
+	self->spell_id = lf_hook_bus_connect(self->hooks, LF_HOOK_SPELL_HIT, on_spell_hit, self, NULL,
+	                                     LF_HOOK_PRIORITY_DEFAULT);
 	self->rest_id = lf_hook_bus_connect(self->hooks, LF_HOOK_REST_START, on_rest_start, self, NULL,
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 	self->door_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DOOR_OPENED, on_door, self, NULL,

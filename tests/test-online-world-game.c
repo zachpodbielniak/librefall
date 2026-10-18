@@ -449,12 +449,16 @@ test_defer(
 			if (LF_IS_ENEMY(entity))
 				g_assert_true(LF_ENEMY(entity) == puppet);
 		}
-		/* the player's blow: nothing locally, the server's foe is hurt */
-		lf_entity_damage(LF_ENTITY(puppet), 5, LF_DAMAGE_SOURCE_MELEE,
-		                 LF_ENTITY(lf_session_get_player(f->session)));
-		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==,
-		                lf_entity_get_max_health(LF_ENTITY(puppet)));
-		g_assert_true(run_until(f, foe_hurt));
+		/* the player's blows: nothing locally, the server's foe is hurt (the
+		 * realm rolls DFU's to-hit, U17.5: a blow may miss, so a few) */
+		for (i = 0; i < 40 && !foe_hurt(f); i++) {
+			lf_entity_damage(LF_ENTITY(puppet), 5, LF_DAMAGE_SOURCE_MELEE,
+			                 LF_ENTITY(lf_session_get_player(f->session)));
+			g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==,
+			                lf_entity_get_max_health(LF_ENTITY(puppet)));
+			run_for(f, 0.5);
+		}
+		g_assert_true(foe_hurt(f));
 		/* the puppet's blow on the player does nothing */
 		{
 			gint before;

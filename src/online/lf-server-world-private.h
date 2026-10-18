@@ -176,6 +176,132 @@ lf_server_world_get_spawn(
 	gdouble       *out_position
 );
 
+/* --- U17.5: what bots need of the rooms' geometry and combat --- */
+
+/*
+ * lf_server_world_find_path:
+ * A path over the running room @key's walk mesh from @from to @to (feet,
+ * three doubles each), crossing closed and locked doors (a bot opens,
+ * picks or bashes them) but never magically held ones.  *@out_has_level tells whether the room has a
+ * baked walk mesh at all (without one: walk straight).  Returns the
+ * points (three floats each, *@n_points of them), NULL without a mesh
+ * or a way.
+ */
+gfloat *
+lf_server_world_find_path(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to,
+	guint         *n_points,
+	gboolean      *out_has_level
+);
+
+/* whether the straight walk from @from to @to stays on the room's walk
+ * mesh through open doors (TRUE without a mesh) */
+gboolean
+lf_server_world_can_walk(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+);
+
+/* whether an eye at @from sees the chest at @to in the room (TRUE
+ * without a mesh) */
+gboolean
+lf_server_world_sees(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+);
+
+/* the first closed door the segment @from .. @to passes through (its
+ * entity, and whether it is locked) when it is within melee-reach of
+ * @from; 0 for none (or while it is further) */
+guint64
+lf_server_world_door_on_way(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to,
+	gboolean      *out_locked
+);
+
+/*
+ * lf_server_world_equip_guest:
+ * Gives a guest's realm character (a bot's) its skills (35, NULL to keep
+ * them) and a worn iron weapon of @weapon_template (-1 for none; a bow
+ * comes with @arrows arrows) from the item templates.  FALSE for a
+ * stored character, or when a weapon was asked for and the realm reads
+ * no items.
+ */
+gboolean
+lf_server_world_equip_guest(
+	LfServerWorld *self,
+	const gchar   *account,
+	gint           weapon_template,
+	guint          arrows,
+	const guint8  *skills
+);
+
+/* the spell points the realm character's cast of @spell costs, -1 when
+ * it does not play or the spell does not parse */
+gint
+lf_server_world_spell_cost(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *spell
+);
+
+/* the arrows the playing realm character carries (0 without a worn bow) */
+guint
+lf_server_world_count_arrows(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* whether @to is in the walk mesh region of @from (both snapped to the
+ * floor; doors do not split regions); TRUE without a mesh */
+gboolean
+lf_server_world_reachable(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+);
+
+/* what the realm's combat did since it started (U17.5; tests and the
+ * real-data smoke) */
+typedef struct {
+	guint64 levels;          /* walk and sight meshes made */
+	guint64 paths;           /* paths foes asked for */
+	guint64 paths_failed;    /* ... that found no way */
+	guint64 doors_opened;    /* doors foes opened on their way */
+	guint64 player_shots;    /* arrows players (and bots) loosed */
+	guint64 player_casts;    /* spells players (and bots) cast */
+	guint64 foe_shots;       /* arrows foes loosed */
+	guint64 foe_casts;       /* spells foes cast */
+	guint64 missile_hits;    /* arrows and spells that struck */
+	guint64 missile_misses;  /* ... that missed (moved, out of sight) */
+	guint64 foe_kills;       /* foes slain */
+	guint64 refusals;        /* world actions refused */
+} LfServerCombatStats;
+
+void
+lf_server_world_get_combat_stats(
+	LfServerWorld       *self,
+	LfServerCombatStats *out
+);
+
+/* the walk and sight mesh of the running room @key (NULL: none yet) */
+LrgNavLevel *
+lf_server_world_get_room_level(
+	LfServerWorld *self,
+	const gchar   *key
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_WORLD_PRIVATE_H */

@@ -148,6 +148,17 @@ G_BEGIN_DECLS
  * @LF_WORLD_ACTION_BOTS: ask the realm for bots: @text "fill [ROLE ...]"
  *   with @number bots, "dismiss" or "list" (nick "bots"; U17.3, answered
  *   by #LfServerBots)
+ * @LF_WORLD_ACTION_SHOOT: loose an arrow from the worn bow at the foe
+ *   (or, where PvP allows it, the player) @target: the classic arrow
+ *   rules on the server, one arrow of the realm character's spent, the
+ *   flight and a clear line checked by the server (nick "shoot"; M17
+ *   U17.5)
+ * @LF_WORLD_ACTION_CAST: cast the spell @text (lf_world_spell_to_text())
+ *   at the foe or player @target (0: the caster itself, or everyone
+ *   around it for an area around the caster): the classic cost from the
+ *   realm character's skills, paid in its spell points, silence, range,
+ *   a clear line, resistances and the effects run on the server (nick
+ *   "cast"; U17.5)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -170,7 +181,10 @@ typedef enum {
 	/* U17.3: server bots */
 	LF_WORLD_ACTION_HEAL,
 	LF_WORLD_ACTION_TAUNT,
-	LF_WORLD_ACTION_BOTS
+	LF_WORLD_ACTION_BOTS,
+	/* U17.5: server combat */
+	LF_WORLD_ACTION_SHOOT,
+	LF_WORLD_ACTION_CAST
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -220,6 +234,16 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   their display name, text the destination (nick "departed")
  * @LF_WORLD_EVENT_CLOUD: a cloud save changed: name the slot, text
  *   "saved" or "deleted", number its stored size in bytes (nick "cloud")
+ * @LF_WORLD_EVENT_SHOT: an arrow flew: to the shooter (entity the
+ *   target, number the arrows left, text "loosed"), and to a player a
+ *   foe shot at (entity the foe, name its name, text "incoming"); the
+ *   hit or miss follows as "damaged" / "hit" / "missed" with text
+ *   "arrow" when it lands (nick "shot"; M17 U17.5)
+ * @LF_WORLD_EVENT_SPELL: a spell reached its target: to the caster
+ *   (entity the target, name the spell, number the health it took, text
+ *   "resisted", "absorbed", "reflected" or "landed") and to a player it
+ *   reached (entity the caster, name the caster's name, number the health
+ *   lost, text the spell's name) (nick "spell"; U17.5)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -242,7 +266,10 @@ typedef enum {
 	LF_WORLD_EVENT_TRAVELLING,
 	LF_WORLD_EVENT_ARRIVED,
 	LF_WORLD_EVENT_DEPARTED,
-	LF_WORLD_EVENT_CLOUD
+	LF_WORLD_EVENT_CLOUD,
+	/* U17.5: server combat */
+	LF_WORLD_EVENT_SHOT,
+	LF_WORLD_EVENT_SPELL
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
@@ -376,6 +403,53 @@ GType lf_world_cloud_op_get_type(void) G_GNUC_CONST;
  * Returns: its map pixel Y
  */
 #define lf_world_travel_target_get_y(target) ((gint)(guint32)((target) & 0xffffffffu))
+
+/**
+ * LF_WORLD_SPELL_MAX_TEXT:
+ * Longest spell text a cast carries (lf_world_spell_to_text()).
+ */
+#define LF_WORLD_SPELL_MAX_TEXT (420)
+
+/**
+ * LF_WORLD_SPELL_MAX_EFFECTS:
+ * Most effects of a spell a cast carries (Daggerfall's spellmaker
+ * allows three).
+ */
+#define LF_WORLD_SPELL_MAX_EFFECTS (3)
+
+/**
+ * lf_world_spell_to_text:
+ * @spell: a spell
+ *
+ * The compact text a world-action cast carries (M17 U17.5): the
+ * target and element nicks, then each effect's key and its eleven
+ * settings (duration base, plus, per level; chance base, plus, per
+ * level; magnitude base min, base max, plus min, plus max, per level):
+ * "target-at-range;fire;Damage-Health:1,0,1,0,0,1,5,10,1,2,1".  The
+ * name is not sent: the server names a spell by its effects.
+ *
+ * Returns: (transfer full) (nullable): the text, %NULL for a spell
+ *   without effects, with more than %LF_WORLD_SPELL_MAX_EFFECTS, or
+ *   longer than %LF_WORLD_SPELL_MAX_TEXT
+ */
+gchar *
+lf_world_spell_to_text(const LfEffectBundleSettings *spell);
+
+/**
+ * lf_world_spell_from_text:
+ * @text: a spell's text (lf_world_spell_to_text())
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): a spell bundle (no name), or
+ *   %NULL with %LF_ERROR_INVALID_DATA for anything that is not exactly
+ *   that grammar (unknown nicks, settings out of -1000 .. 1000, an
+ *   effect key that is not 1 .. 48 letters, digits, '-' or '_')
+ */
+LfEffectBundleSettings *
+lf_world_spell_from_text(
+	const gchar  *text,
+	GError      **error
+);
 
 /**
  * lf_world_validate_payload:

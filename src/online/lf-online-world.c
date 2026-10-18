@@ -36,7 +36,10 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_HEAL, "heal"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TAUNT, "taunt"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"),
+
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SHOOT, "shoot"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CAST, "cast"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -58,7 +61,10 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TRAVELLING, "travelling"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_ARRIVED, "arrived"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_DEPARTED, "departed"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CLOUD, "cloud"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CLOUD, "cloud"),
+
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SHOT, "shot"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SPELL, "spell"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -135,6 +141,163 @@ items_ok(
 	return ok;
 }
 
+/* ------------------------------------------------------------------ */
+/* Spells on the wire (U17.5)                                         */
+
+/* the nick of @value of the enum @type, NULL when it has none */
+static const gchar *
+enum_nick(
+	GType type,
+	gint  value
+){
+	GEnumClass *klass;
+	GEnumValue *found;
+	const gchar *nick;
+
+	klass = (GEnumClass *)g_type_class_ref(type);
+	found = g_enum_get_value(klass, value);
+	nick = found != NULL ? found->value_nick : NULL;
+	g_type_class_unref(klass);
+	return nick;
+}
+
+/* the value of the nick @nick of the enum @type; FALSE when unknown */
+static gboolean
+enum_value(
+	GType        type,
+	const gchar *nick,
+	gint        *out
+){
+	GEnumClass *klass;
+	GEnumValue *found;
+
+	klass = (GEnumClass *)g_type_class_ref(type);
+	found = g_enum_get_value_by_nick(klass, nick);
+	if (found != NULL)
+		*out = found->value;
+	g_type_class_unref(klass);
+	return found != NULL;
+}
+
+gchar *
+lf_world_spell_to_text(const LfEffectBundleSettings *spell)
+{
+	g_autoptr(GString) text = NULL;
+	const gchar *target;
+	const gchar *element;
+	guint count;
+	guint i;
+
+	g_return_val_if_fail(spell != NULL, NULL);
+
+	count = lf_effect_bundle_settings_get_effect_count(spell);
+	target = enum_nick(LF_TYPE_EFFECT_TARGET, (gint)spell->target);
+	element = enum_nick(LF_TYPE_EFFECT_ELEMENT, (gint)spell->element);
+	if (count == 0 || count > LF_WORLD_SPELL_MAX_EFFECTS || target == NULL || element == NULL)
+		return NULL;
+	text = g_string_new(NULL);
+	g_string_append_printf(text, "%s;%s", target, element);
+	for (i = 0; i < count; i++) {
+		const LfEffectEntry *entry;
+		const LfEffectSettings *e;
+
+		entry = lf_effect_bundle_settings_get_effect(spell, i);
+		e = &entry->settings;
+		g_string_append_printf(text, ";%s:%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", entry->key,
+		                       e->duration_base, e->duration_plus, e->duration_per_level,
+		                       e->chance_base, e->chance_plus, e->chance_per_level,
+		                       e->magnitude_base_min, e->magnitude_base_max,
+		                       e->magnitude_plus_min, e->magnitude_plus_max,
+		                       e->magnitude_per_level);
+	}
+	if (text->len > LF_WORLD_SPELL_MAX_TEXT)
+		return NULL;
+	return g_string_free(g_steal_pointer(&text), FALSE);
+}
+
+/* an effect key: 1 .. 48 of letters, digits, '-' and '_' */
+static gboolean
+spell_key_ok(const gchar *key)
+{
+	gsize n;
+
+	n = strlen(key);
+	if (n == 0 || n > 48)
+		return FALSE;
+	for (; *key != '\0'; key++)
+		if (!g_ascii_isalnum(*key) && *key != '-' && *key != '_')
+			return FALSE;
+	return TRUE;
+}
+
+LfEffectBundleSettings *
+lf_world_spell_from_text(
+	const gchar  *text,
+	GError      **error
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	g_auto(GStrv) parts = NULL;
+	gint target;
+	gint element;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(text != NULL, NULL);
+
+	parts = g_strsplit(text, ";", 0);
+	n = g_strv_length(parts);
+	if (strlen(text) > LF_WORLD_SPELL_MAX_TEXT || n < 3 || n > 2 + LF_WORLD_SPELL_MAX_EFFECTS ||
+	    !enum_value(LF_TYPE_EFFECT_TARGET, parts[0], &target) ||
+	    target == (gint)LF_EFFECT_TARGET_NONE ||
+	    !enum_value(LF_TYPE_EFFECT_ELEMENT, parts[1], &element)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a spell: %s", text);
+		return NULL;
+	}
+	spell = lf_effect_bundle_settings_new(LF_BUNDLE_TYPE_SPELL, (LfEffectTarget)target,
+	                                      (LfEffectElement)element);
+	for (i = 2; i < n; i++) {
+		g_auto(GStrv) numbers = NULL;
+		LfEffectSettings settings;
+		gint values[11];
+		gchar *colon;
+		guint k;
+
+		colon = strchr(parts[i], ':');
+		if (colon == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "an effect without settings");
+			return NULL;
+		}
+		*colon = '\0';
+		numbers = g_strsplit(colon + 1, ",", 0);
+		if (!spell_key_ok(parts[i]) || g_strv_length(numbers) != 11) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a malformed effect");
+			return NULL;
+		}
+		for (k = 0; k < 11; k++) {
+			gint64 v;
+
+			if (!g_ascii_string_to_signed(numbers[k], 10, -1000, 1000, &v, NULL)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "an effect setting is not -1000 .. 1000");
+				return NULL;
+			}
+			values[k] = (gint)v;
+		}
+		settings.duration_base = values[0];
+		settings.duration_plus = values[1];
+		settings.duration_per_level = values[2];
+		settings.chance_base = values[3];
+		settings.chance_plus = values[4];
+		settings.chance_per_level = values[5];
+		settings.magnitude_base_min = values[6];
+		settings.magnitude_base_max = values[7];
+		settings.magnitude_plus_min = values[8];
+		settings.magnitude_plus_max = values[9];
+		settings.magnitude_per_level = values[10];
+		lf_effect_bundle_settings_add_effect(spell, parts[i], &settings);
+	}
+	return g_steal_pointer(&spell);
+}
+
 gboolean
 lf_world_validate_payload(
 	guint     opcode,
@@ -159,6 +322,17 @@ lf_world_validate_payload(
 			       text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 		if (action == LF_WORLD_ACTION_BOTS)
 			return number <= 64 && text_ok(text, 128);
+		/* U17.5: a cast carries its spell; the server parses it again */
+		if (action == LF_WORLD_ACTION_CAST) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+			if (!text_ok(text, LF_WORLD_SPELL_MAX_TEXT))
+				return FALSE;
+			spell = lf_world_spell_from_text(text, NULL);
+			return spell != NULL;
+		}
+		if (action == LF_WORLD_ACTION_SHOOT)
+			return text[0] == '\0' && target != 0;
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
@@ -213,7 +387,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_CLOUD && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_SPELL && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -639,6 +813,8 @@ on_message(
 		case LF_WORLD_EVENT_SENT:
 		case LF_WORLD_EVENT_DEPARTED:
 		case LF_WORLD_EVENT_CLOUD:
+		case LF_WORLD_EVENT_SHOT:
+		case LF_WORLD_EVENT_SPELL:
 		default:
 			break;
 		}
