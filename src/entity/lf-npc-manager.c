@@ -38,6 +38,7 @@
 #include "entity/lf-npc-private.h"
 #include "entity/lf-entity-private.h"
 #include "living/lf-living-private.h"
+#include "quest/lf-quest-session-world-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -891,9 +892,22 @@ place_interior(
 		lf_npc_set_position(npc, base);
 		assign_service(self, npc, building_type, building_faction);
 
-		/* --- the day plan: away, here, or abed (on a bed when there is one) --- */
-		presence = living != NULL ? lf_living_presence_of(living, npc, building_type, !hidden)
-		                          : LF_LIVING_PRESENCE_PRESENT;
+		/* --- the day plan: away, here, or abed (on a bed when there is one).
+		 * Named individuals (a faction of their own) and the world NPCs a
+		 * running quest binds (its questor) keep Daggerfall's placement,
+		 * so quests always find them (the M13 integration: the temple's
+		 * certification met no questor under living.schedules) --- */
+		presence = LF_LIVING_PRESENCE_PRESENT;
+		if (living != NULL) {
+			const LfFactionData *individual;
+			LfQuestSessionWorld *quests;
+
+			individual = faction_data(self, people[i].faction_id);
+			quests = lf_session_get_quest_world(self->session);
+			if ((individual == NULL || individual->type != LF_FACTION_TYPE_INDIVIDUAL) &&
+			    (quests == NULL || !lf_qsw_is_questor(quests, load_id)))
+				presence = lf_living_presence_of(living, npc, building_type, !hidden);
+		}
 		if (presence == LF_LIVING_PRESENCE_AWAY) {
 			if (has_flat)
 				lf_scene_set_flat_visible(scene, flat_index, FALSE);

@@ -64,6 +64,8 @@ The people of the town (=LfNpcManager=, =place_interior=) then apply it, the ses
 - *Present*: as Daggerfall places them.  In an open shop everyone awake stays (an errand there is shopping there), so the classic customers of a shop are kept.
 - *Asleep*: the person is placed, their service becomes =none=, their billboard is hidden (lying down) and they are moved onto the interior's beds (ARCH3D models 41000 .. 41002, found in the building's RMB model records with =lf_living_collect_beds()=, one sleeper per bed in record order; the rest sleep where they stand).  Clicking a sleeper (grab or talk) answers "/name/ is asleep." and consumes =npc-clicked=; the steal mode goes on as usual (a sleeper can be robbed).
 
+Named individuals (a person whose faction is an individual's) and the world NPCs a running quest binds (its questor; =lf_qsw_is_questor()=) keep Daggerfall's placement and no day plan: a quest always finds the person it sends the player to (added at the M13 integration, when the temple's certification found no questor under =living.schedules=).
+
 With =living.schedules= off the classic rule alone applies and no hook is emitted.
 
 * Taverns

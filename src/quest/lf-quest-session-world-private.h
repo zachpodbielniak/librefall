@@ -154,6 +154,19 @@ struct _LfQuestSessionWorld {
 /* --- shared between the two source files --- */
 
 /* the person record of a run's Person resource, or NULL */
+/*
+ * lf_qsw_is_questor:
+ * TRUE when a world NPC (its load id) stands for a person of a running
+ * quest: the questor and the other world NPCs quests bind.  The living
+ * world's day plans leave them where Daggerfall puts them (the M13
+ * integration).
+ */
+G_GNUC_INTERNAL gboolean
+lf_qsw_is_questor(
+	LfQuestSessionWorld *self,
+	guint64              load_id
+);
+
 G_GNUC_INTERNAL LfQswPerson *
 lf_qsw_find_person(
 	LfQuestSessionWorld *self,
