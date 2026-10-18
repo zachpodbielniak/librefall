@@ -451,12 +451,37 @@ lf_sound_library_find_named_clip(
 );
 
 /**
+ * lf_sound_library_find_generated_clip:
+ * @self: an #LfSoundLibrary
+ * @name: a clip name of a pack family ("sfx_footstep_stone_002")
+ *
+ * M14 (U14.10): the same name, made by code instead of read from a file.
+ * The families the footsteps and the armour sway name
+ * (`sfx_footstep_dirt`, `_stone`, `_wood`, `_grass`, `_crunchy-grass`,
+ * `_mud`, `_crunchy-grass-wet`, `_water` and `sfx_footstep_armor_light`,
+ * each followed by `_` and a number) are synthesized by libregnum's
+ * lrg_foley_synthesize(), the number picking the take; the clip index
+ * then plays like any other, and lf_sound_library_get_wav() makes (and
+ * caches) the WAV on first use.  The caller looks for the pack's loose
+ * files first (lf_sound_library_find_named_clip()); this is the fallback
+ * so the families sound without anyone's recordings.
+ *
+ * Returns: the clip, or %LF_SOUND_CLIP_NONE for a name that is not a
+ *   synthesizable family
+ */
+gint
+lf_sound_library_find_generated_clip(
+	LfSoundLibrary *self,
+	const gchar    *name
+);
+
+/**
  * lf_sound_library_get_clip_file_name:
  * @self: an #LfSoundLibrary
  * @clip: a clip from lf_sound_library_find_named_clip()
  *
- * Returns: (nullable): the name the clip was found under, %NULL for a
- *   DAGGER.SND clip
+ * Returns: (nullable): the name the clip was found under (a generated
+ *   clip's starts with `~`), %NULL for a DAGGER.SND clip
  */
 const gchar *
 lf_sound_library_get_clip_file_name(

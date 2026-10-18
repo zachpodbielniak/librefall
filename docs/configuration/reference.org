@@ -410,6 +410,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =audio.footstep-volume= | number | =1= | 0 .. 2 | Volume factor of the immersive footsteps |
 | =audio.armor-sway= | boolean | =false= |  | Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' armour sway, with Daggerfall's equip sounds) |
 | =audio.armor-sway-volume= | number | =1= | 0 .. 2 | Volume factor of the armour sway |
+| =audio.generated-clips= | boolean | =true= |  | The immersive footsteps' and the armour sway's clip families that no pack installs are made by code (a thud, a crunch, a clink per surface) instead of falling back to Daggerfall's own clip pairs |
 | =audio.reverb= | enum | =off= | off, low, medium, high | Reverb of the space you are in (Better Ambience): off, low, medium or high; dungeons, caves, halls, rooms and under water each have their room |
 | =audio.low-pass= | boolean | =false= |  | Muffle every sound while your head is under water (a low-pass on the mix) |
 | =audio.dungeon-fog= | boolean | =false= |  | Give every dungeon its own coloured fog (Better Ambience's foggy dungeons; not in castles) |

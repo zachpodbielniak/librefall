@@ -521,6 +521,7 @@ enum {
 	PROP_AUDIO_FOOTSTEP_VOLUME,
 	PROP_AUDIO_ARMOR_SWAY,
 	PROP_AUDIO_ARMOR_SWAY_VOLUME,
+	PROP_AUDIO_GENERATED_CLIPS,
 	PROP_AUDIO_REVERB,
 	PROP_AUDIO_LOW_PASS,
 	PROP_AUDIO_DUNGEON_FOG,
@@ -5027,6 +5028,16 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_AUDIO_ARMOR_SWAY] = g_param_spec_boolean("audio-armor-sway", NULL,
 		"Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' "
 		"armour sway, with Daggerfall's equip sounds)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-generated-clips:
+	 *
+	 * Footstep and armour clip families no pack provides are synthesized.
+	 */
+	properties[PROP_AUDIO_GENERATED_CLIPS] = g_param_spec_boolean("audio-generated-clips", NULL,
+		"The immersive footsteps' and the armour sway's clip families that no pack installs "
+		"are made by code (a thud, a crunch, a clink per surface) instead of falling back to "
+		"Daggerfall's own clip pairs", TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:audio-armor-sway-volume:

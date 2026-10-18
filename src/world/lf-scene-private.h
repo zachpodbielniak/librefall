@@ -124,6 +124,36 @@ lf_model_batch_draw_windows(
 );
 
 /*
+ * lf_model_batch_draw_with:
+ * M14 (U14.10): every chunk of the uploaded batch once more with
+ * @shader (the overlay pass, see lf_scene_draw_overlay()).
+ */
+G_GNUC_INTERNAL void
+lf_model_batch_draw_with(
+	LfModelBatch *self,
+	GrlShader    *shader
+);
+
+/*
+ * lf_scene_draw_overlay:
+ * M14 (U14.10): the scene's models, objects and props drawn again with
+ * @shader (libregnum's ground overlay: lying snow and cloud shadows) under
+ * the transforms lf_scene_draw() places them with.  @base is the matrix
+ * the caller pushed on rlgl's stack (the overworld translates every
+ * pixel scene); before each draw @set_matrix gets the full product so the
+ * shader knows where the surface is (rlgl's stack is not in its model
+ * matrix).  Flats (billboards) are not drawn.
+ */
+G_GNUC_INTERNAL void
+lf_scene_draw_overlay(
+	LfScene           *self,
+	GrlShader         *shader,
+	const LfTransform *base,
+	void             (*set_matrix)(const gfloat *matrix, gpointer user_data),
+	gpointer           user_data
+);
+
+/*
  * lf_scene_has_window_materials / lf_scene_draw_windows:
  * M14 (U14.3): whether anything of the scene's models has window
  * glass, and every model, object and prop's window chunks drawn with

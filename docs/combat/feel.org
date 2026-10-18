@@ -80,7 +80,7 @@ With =controls.handedness= =dual-wield= and a swinging weapon in each hand (no b
 Every hit that reaches an enemy (=damage=, seen after every transform at priority 100000) with damage above 0:
 
 - flashes its billboard red for =LF_COMBAT_FEEL_FLASH_SECONDS= (0.18 s; =lf_mobile_billboard_flash()=, drawn unlit over any glow, fading on the billboard's update);
-- bursts a spray at its centre by its blood index (=lf_combat_feel_impact_for_blood()=): 0 red blood falling fast, 1 pale bone dust drifting, 2 bright sparks (additive).  The sprays are libregnum particle systems (=LrgParticleSystem=, a cone upwards with gravity; the post-update ages them), drawn with =LrgParticleBillboardRenderer= in the 3D pass; =LfCombatFeel::impact= reports each burst.
+- bursts a spray at its centre by its blood index (=lf_combat_feel_impact_for_blood()=): 0 red blood falling fast, 1 pale bone dust drifting, 2 bright sparks (additive).  The sprays are libregnum particle systems (=LrgParticleSystem=, a cone upwards with gravity; the post-update ages them), drawn with =LrgParticleBillboardRenderer= in the 3D pass; =LfCombatFeel::impact= reports each burst (U14.10: with its kind, its centre and the level direction away from the attacker, =lf_combat_feel_hit_from()= and =lf_combat_feel_spray_from()= give the direction; the blood decals of =video.blood-decals= follow it, see [[file:blood-decals.org][blood-decals.org]]).
 
 * The wallet (=wallet.enabled=)
 

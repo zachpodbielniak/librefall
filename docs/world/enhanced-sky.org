@@ -52,7 +52,7 @@ The 1400 stars are =lrg_celestial_generate_stars()= of a fixed seed (the same sk
 
 The =LrgCloudLayer= deck sits 1600 m up, 450 m thick, in three slices with 2200 m noise cells.  Its cover follows the weather (=lf_atmosphere_cover_for_weather()=: sunny 0.18, cloudy 0.55, overcast 0.88, rain, fog and snow 0.95, storms 1) or, with the fronts, the field's moisture over the player (=lf_atmosphere_get_cloud_cover()=) when that is cloudier, easing 0.12 a second and snapping after a clock jump of over ten minutes (waiting, travel).  It drifts with the day's wind (6 to 24 m/s aloft); colours come from the preset (sunlit tops, shaded undersides, dusk tints, dark at night).
 
-Cloud shadows are =LrgGroundOverlay='s second terrain pass: the same noise seen along the sun from each ground point, darkening it by up to 45 % by day.  =lf_sky_view_get_clouds()= exposes the layer so a shadow-mapping pass (U14.1) can project the shadows itself with =lrg_cloud_layer_sample_shadow()= or the baked light map of =lrg_cloud_layer_bake_shadow_image()=.
+Cloud shadows are =LrgGroundOverlay='s second terrain pass: the same noise seen along the sun from each ground point, darkening it by up to 45 % by day.  Since U14.10 the same overlay also covers the buildings, models and props of the pixel scenes (below, "Over buildings and models").  =lf_sky_view_get_clouds()= exposes the layer so a shadow-mapping pass (U14.1) can project the shadows itself with =lrg_cloud_layer_sample_shadow()= or the baked light map of =lrg_cloud_layer_bake_shadow_image()=.
 
 * Weather fronts and the weather map
 
@@ -91,6 +91,16 @@ With =weather.wind= the day's wind bends every nature flat: =lf_world_nature_add
 * Snow that builds and takes tracks
 
 With =weather.snow-cover= the atmosphere's =LrgSnowCover= follows the player outside: it builds while it snows (full in six hours) and melts by season (none in winter; spring 0.45, summer 1, autumn 0.25 of the twelve-hour melt), by night at 0.4 of that, at half in the mountains; snow-free climates keep none.  A new game in winter starts with 0.6 lying.  The overworld then loads snow-free ground tiles in winter (=lf_overworld_set_snow_ground()=) and the ground overlay whitens flat ground by the level (patchy while thin, lit by the day, a little of the ground's texture through), less where the player walked: every 0.7 m a footprint 0.2 m across, left and right of the path, which fresh snow fills and melting snow fades (=lrg_snow_cover_stamp()=, the newest 64 drawn).
+
+** Over buildings and models (U14.10)
+
+=LfOverworld= draws a third overlay pass after the pixel scenes (=draw_scene_overlay()= in =lf-overworld.c=): =lf_sky_view_begin_objects()= (libregnum's =lrg_ground_overlay_begin_objects()=, the clouds and the tracks placed by the terrain's floating origin) and, for every pixel scene the camera sees, =lf_scene_draw_overlay()= draws the scene's static models, its objects and its props once more with the overlay's shader, each under the matrix the lit pass drew it with (the scene's anchor translation, an object's or prop's own transform), handed to the shader as =matStack= because rlgl's matrix stack is not in a shader's model matrix.  So:
+
+- cloud shadows fall on every model surface along the sun, houses and walls included, not only on the ground;
+- snow lies on what faces up (normal y from 0.55 to 0.85: roofs, ledges, flat tops; none on walls), patchy while thin and lit by the day like the ground's;
+- texels of the models' textures with alpha under 0.35 get nothing (fences, grates);
+- flats (trees, people, animals as billboards) take neither: a sprite has no up.  Dungeons and interiors have no weather;
+- the pass runs only when snow lies or the cloud shadows are on and is skipped in a shadow pass.  =tests/window/m14-gaps.lua= shows the roofs bare, white and under the clouds.
 
 * Seasonal nature flats
 

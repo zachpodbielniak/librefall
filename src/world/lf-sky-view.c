@@ -989,6 +989,38 @@ lf_sky_view_begin_ground(
 	return lrg_ground_overlay_begin(self->overlay, terrain);
 }
 
+GrlShader *
+lf_sky_view_begin_objects(
+	LfSkyView  *self,
+	LrgTerrain *terrain
+){
+	gdouble origin[3];
+
+	g_return_val_if_fail(LF_IS_SKY_VIEW(self), NULL);
+	g_return_val_if_fail(LRG_IS_TERRAIN(terrain), NULL);
+
+	if (!self->shadows_on && !self->snow_on)
+		return NULL;
+	lrg_terrain_get_origin(terrain, &origin[0], &origin[1], &origin[2]);
+	return lrg_ground_overlay_begin_objects(self->overlay, origin);
+}
+
+void
+lf_sky_view_set_object_matrix(
+	LfSkyView    *self,
+	const gfloat *matrix
+){
+	g_return_if_fail(LF_IS_SKY_VIEW(self));
+	lrg_ground_overlay_set_model_matrix(self->overlay, matrix);
+}
+
+void
+lf_sky_view_end_objects(LfSkyView *self)
+{
+	g_return_if_fail(LF_IS_SKY_VIEW(self));
+	lrg_ground_overlay_end_objects(self->overlay);
+}
+
 void
 lf_sky_view_end_ground(
 	LfSkyView  *self,

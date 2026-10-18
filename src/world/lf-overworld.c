@@ -1809,6 +1809,69 @@ draw_terrain_chunks(
 	}
 }
 
+/* the overlay's matrix callback: the sky view hands it to the shader */
+static void
+overlay_set_matrix(
+	const gfloat *matrix,
+	gpointer      user_data
+){
+	lf_sky_view_set_object_matrix(LF_SKY_VIEW(user_data), matrix);
+}
+
+/*
+ * draw_scene_overlay:
+ * The scenes the camera sees once more with the sky view's overlay shader
+ * (snow on roofs, the clouds' shadows on everything), each under its own
+ * anchor translation like the lit pass.
+ */
+static void
+draw_scene_overlay(
+	LfOverworld    *self,
+	const LfFrustum *frustum
+){
+	GrlShader *shader;
+	GHashTableIter iter;
+	gpointer value;
+
+	shader = lf_sky_view_begin_objects(self->sky_view, self->terrain);
+	if (shader == NULL)
+		return;
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+		LfTransform base;
+		gfloat origin[3];
+
+		rec = (PixelRecord *)value;
+		if (rec->scene == NULL || !rec->uploaded)
+			continue;
+		lf_overworld_get_pixel_scene_origin(self, rec->x, rec->y, origin);
+		if (frustum != NULL) {
+			gfloat min[3];
+			gfloat max[3];
+			guint axis;
+
+			if (!lf_scene_get_draw_bounds(rec->scene, min, max))
+				continue;
+			for (axis = 0; axis < 3; axis++) {
+				min[axis] += origin[axis];
+				max[axis] += origin[axis];
+			}
+			if (!lf_frustum_test_box(frustum, min, max))
+				continue;
+		}
+		lf_transform_identity(&base);
+		base.m[12] = origin[0];
+		base.m[13] = origin[1];
+		base.m[14] = origin[2];
+		grl_rlgl_push_matrix();
+		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
+		lf_scene_draw_overlay(rec->scene, shader, &base, overlay_set_matrix, self->sky_view);
+		grl_rlgl_pop_matrix();
+	}
+	lf_sky_view_end_objects(self->sky_view);
+}
+
 void
 lf_overworld_draw(
 	LfOverworld  *self,
@@ -1919,6 +1982,11 @@ lf_overworld_draw(
 		lf_world_look_draw_scene_windows(self->look, rec->scene, local_eye);
 		grl_rlgl_pop_matrix();
 	}
+
+	/* 3b. M14 (U14.10): lying snow and cloud shadows on the buildings and
+	 * models too, a blended pass over the scenes just drawn */
+	if (self->sky_view != NULL && !lf_lighting_is_shadow_pass())
+		draw_scene_overlay(self, culling ? &frustum : NULL);
 
 	/* 4. M14 (U14.3): the world look's own pass (nothing when classic) */
 	lf_world_look_draw(self->look, self, camera_position);

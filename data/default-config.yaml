@@ -252,6 +252,8 @@ audio:
   armor-sway: false
   # Volume factor of the armour sway [0 .. 2]
   armor-sway-volume: 1
+  # The immersive footsteps' and the armour sway's clip families that no pack installs are made by code (a thud, a crunch, a clink per surface) instead of falling back to Daggerfall's own clip pairs
+  generated-clips: true
   # Reverb of the space you are in (Better Ambience): off, low, medium or high; dungeons, caves, halls, rooms and under water each have their room [off, low, medium, high]
   reverb: off
   # Muffle every sound while your head is under water (a low-pass on the mix)

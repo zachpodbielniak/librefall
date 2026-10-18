@@ -16,8 +16,27 @@
 | =audio.footstep-volume= | =1= | factor on every immersive step (the mod's FootstepVolumeMulti) |
 | =audio.armor-sway= | =false= | the armour sway, with classic or immersive footsteps |
 | =audio.armor-sway-volume= | =1= | factor on every sway sound (ArmorSwayVolumeMulti) |
+| =audio.generated-clips= | =true= | the families no pack installs are synthesized (below); =false= falls back to Daggerfall's pair |
 
-The mod's own clips are its author's and are not part of librefall.  Every footstep set names a pair of Daggerfall's own DAGGER.SND clips, which play by default, and a family of replacement clips a pack can install as loose files (=Sound/<family>_000.wav= .. ; named as Better Ambience 0.1.4 names its WAV clips, so that mod's =Sound/= folder installed as a replacement pack is picked up).  =lf_sound_library_find_named_clip()= resolves those names to clip indices from =LF_SOUND_CLIP_NAMED_BASE= on, which =LfSfx= plays like any other.
+The mod's own clips are its author's and are not part of librefall.  Every footstep set names a pair of Daggerfall's own DAGGER.SND clips (the fallback), and a family of replacement clips a pack can install as loose files (=Sound/<family>_000.wav= .. ; named as Better Ambience 0.1.4 names its WAV clips, so that mod's =Sound/= folder installed as a replacement pack is picked up).  =lf_sound_library_find_named_clip()= resolves those names to clip indices from =LF_SOUND_CLIP_NAMED_BASE= on, which =LfSfx= plays like any other.
+
+** Generated clips (U14.10)
+
+No recording of the mod (or of any other pack) ships with librefall, so the families would be silent and the sets would fall back to Daggerfall's clip pairs.  Since U14.10 a family that no pack installs is made by code: libregnum's =lrg_foley_synthesize()= ([[file:../../deps/libregnum/docs/modules/audio/foley.org][foley.org there]]) builds a thud, a crunch, a knock, a splash or a clink from noise, filters and damped sines, and =lf_sound_library_find_generated_clip()= hands the take (the number after the family's name picks its variant) out as a named clip whose WAV is made on first use and cached.  The order for every set is: the pack's loose =Sound/<family>_NNN.wav= files, then the generated family, then (with =audio.generated-clips= off) Daggerfall's pair.
+
+| Family | Made of | Sets |
+|--------+---------+------|
+| =sfx_footstep_dirt= | a soft thud falling in pitch and a muffled wash | path, leather boots, sand |
+| =sfx_footstep_stone= | a hard click, a body and a short ring | stone, tile, unarmoured, chain, plate |
+| =sfx_footstep_wood= | a hollow knock with two partials | wood |
+| =sfx_footstep_grass= | two brushes of band-limited noise | grass |
+| =sfx_footstep_crunchy-grass= | scattered high grains | gravel |
+| =sfx_footstep_mud= | a falling body, a dark wash, a squelch | mud |
+| =sfx_footstep_crunchy-grass-wet= | many very high quiet grains | snow |
+| =sfx_footstep_water= | a splash wash and rising bubbles | shallow and deep water |
+| =sfx_footstep_armor_light= | a tick and four inharmonic partials | chain and plate sway |
+
+The ambience layers never needed this: every layer of the sound beds has a DAGGER.SND clip of the player's own install (the wind, the rain, birds, crowds, drips, the moan), and Better Ambience's reverb and fog are effects, not clips; its rain loop (=AmbientRaining=) stays a loose-file replacement.  libregnum can synthesize a seamless rain loop (=LRG_FOLEY_RAIN_LOOP=) for games that have no recorded rain.
 
 * The surface law
 
@@ -45,7 +64,7 @@ A replacement family plays a random clip that is never the last one again (=Roll
 
 * Departures from the mod
 
-- Daggerfall's clips by default; the families are optional loose files.
+- A pack's loose files first, then generated clips (=audio.generated-clips=), then Daggerfall's pairs.
 - The set is decided at every step, not only when the tile changes, so the mod's "Ocean leaves the last set" quirk is gone (the ocean is a path).
 - The sway re-roll applies to the armour that swayed (the mod re-rolls leather's interval after every chain and plate sway).
 - Shoes are bare feet (the mod reads their material value, 0, as leather).

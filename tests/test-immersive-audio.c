@@ -499,7 +499,9 @@ test_footsteps_stride(void)
 	guint i;
 
 	fx_setup(&fx);
-	g_object_set(fx.world.config, "audio-footsteps", LF_FOOTSTEP_MODE_IMMERSIVE, NULL);
+	/* Daggerfall's own pairs: the generated families are test_footsteps_generated()'s */
+	g_object_set(fx.world.config, "audio-footsteps", LF_FOOTSTEP_MODE_IMMERSIVE,
+	             "audio-generated-clips", FALSE, NULL);
 	fx_events(&fx);
 	footsteps = lf_footsteps_get_for_session(fx.session);
 	g_assert_nonnull(footsteps);
@@ -617,6 +619,84 @@ test_footsteps_armour(void)
 	fx_teardown(&fx);
 }
 
+/* no pack installed: the families are made by code (U14.10) */
+static void
+test_footsteps_generated(void)
+{
+	Fx fx;
+	Steps steps;
+	LfFootsteps *footsteps;
+	g_autoptr(GBytes) wav = NULL;
+	g_autoptr(GBytes) again = NULL;
+	g_autoptr(GError) error = NULL;
+	gint clip;
+	gint first;
+	gint second;
+	gint stone;
+	guint i;
+
+	/* the library: only the known families, any take, the same clip twice */
+	fx_setup(&fx);
+	clip = lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_stone_002");
+	g_assert_cmpint(clip, >=, LF_SOUND_CLIP_NAMED_BASE);
+	g_assert_cmpint(lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_stone_002"), ==, clip);
+	g_assert_cmpint(lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_stone_003"), !=, clip);
+	g_assert_cmpint(lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_unknown_000"), ==,
+	                LF_SOUND_CLIP_NONE);
+	g_assert_cmpint(lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_stone"), ==,
+	                LF_SOUND_CLIP_NONE);
+	g_assert_cmpint(lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_stone_x1"), ==,
+	                LF_SOUND_CLIP_NONE);
+	g_assert_cmpint(lf_sound_library_find_generated_clip(fx.library, "sfx_footstep_stone_99999"), ==,
+	                LF_SOUND_CLIP_NONE);
+	g_assert_cmpstr(lf_sound_library_get_clip_file_name(fx.library, clip), ==, "~sfx_footstep_stone_002");
+	wav = lf_sound_library_get_wav(fx.library, clip, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(wav);
+	g_assert_cmpfloat(lf_sound_wav_get_duration(wav), >, 0.15);
+	again = lf_sound_library_get_wav(fx.library, clip, &error);
+	g_assert_true(g_bytes_equal(wav, again));
+	/* a loose file of the same name is a different clip: the pack's own */
+	pack_add(&fx, "Sound", "sfx_footstep_stone_002");
+	g_assert_cmpint(lf_sound_library_find_named_clip(fx.library, "sfx_footstep_stone_002"), !=, clip);
+	fx_teardown(&fx);
+
+	/* the footsteps: the stone set is a family of four takes, never a Daggerfall pair */
+	fx_setup(&fx);
+	g_object_set(fx.world.config, "audio-footsteps", LF_FOOTSTEP_MODE_IMMERSIVE, NULL);
+	fx_events(&fx);
+	footsteps = lf_footsteps_get_for_session(fx.session);
+	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_UNARMORED, &first, &second), ==, 4);
+	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_WOOD, NULL, NULL), ==, 4);
+	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_MUD, NULL, NULL), ==, 10);
+	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_SNOW, NULL, NULL), ==, 3);
+	memset(&steps, 0, sizeof(steps));
+	g_signal_connect(footsteps, "step", G_CALLBACK(on_step), &steps);
+	into_dungeon(&fx);
+	steps.count = 0;
+	walk(&fx, 600, FALSE);
+	g_assert_cmpuint(steps.count, >=, 14);
+	g_assert_false(steps.repeated);
+	g_assert_cmpint(steps.clip, >=, LF_SOUND_CLIP_NAMED_BASE);
+	/* every step the mixer was handed is a clip with sound */
+	for (i = 0; i < fx.heard->len; i++) {
+		g_autoptr(GBytes) heard = NULL;
+
+		stone = g_array_index(fx.heard, Heard, i).clip;
+		g_assert_cmpint(stone, >=, LF_SOUND_CLIP_NAMED_BASE);
+		heard = lf_sound_library_get_wav(fx.library, stone, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(heard);
+	}
+
+	/* the option off: Daggerfall's pair again, once the sets are loaded again */
+	g_object_set(fx.world.config, "audio-generated-clips", FALSE, NULL);
+	lf_footsteps_set_library(footsteps, NULL);
+	lf_footsteps_set_library(footsteps, fx.library);
+	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_UNARMORED, NULL, NULL), ==, 0);
+	fx_teardown(&fx);
+}
+
 /* a pack's clip family plays instead, never the same clip twice in a row */
 static void
 test_footsteps_pack(void)
@@ -652,7 +732,8 @@ test_footsteps_pack(void)
 	fx_events(&fx);
 	footsteps = lf_footsteps_get_for_session(fx.session);
 	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_UNARMORED, NULL, NULL), ==, 3);
-	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_WOOD, NULL, NULL), ==, 0);
+	/* the pack has no wood: that family is the generated one, the stone stays the pack's three */
+	g_assert_cmpuint(lf_footsteps_get_set_clips(footsteps, LF_FOOTSTEP_SET_WOOD, NULL, NULL), ==, 4);
 	memset(&steps, 0, sizeof(steps));
 	g_signal_connect(footsteps, "step", G_CALLBACK(on_step), &steps);
 	into_dungeon(&fx);
@@ -700,6 +781,7 @@ test_armor_sway(void)
 	LfFootsteps *footsteps;
 
 	fx_setup(&fx);
+	g_object_set(fx.world.config, "audio-generated-clips", FALSE, NULL);
 	fx_events(&fx);
 	footsteps = lf_footsteps_get_for_session(fx.session);
 	memset(&sways, 0, sizeof(sways));
@@ -1256,6 +1338,7 @@ main(
 	g_test_add_func("/immersive-audio/footsteps/stride", test_footsteps_stride);
 	g_test_add_func("/immersive-audio/footsteps/armour", test_footsteps_armour);
 	g_test_add_func("/immersive-audio/footsteps/pack", test_footsteps_pack);
+	g_test_add_func("/immersive-audio/footsteps/generated", test_footsteps_generated);
 	g_test_add_func("/immersive-audio/armor-sway", test_armor_sway);
 	g_test_add_func("/immersive-audio/better-ambience/reverb-zones", test_reverb_zones);
 	g_test_add_func("/immersive-audio/better-ambience/low-pass", test_low_pass);

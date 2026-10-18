@@ -229,6 +229,46 @@ lf_sky_view_begin_ground(
 );
 
 /**
+ * lf_sky_view_begin_objects: (skip)
+ * @self: an #LfSkyView
+ * @terrain: the overworld's terrain (its floating origin places the
+ *   clouds and the tracks)
+ *
+ * Starts the same overlay over the pixel scenes' models, objects and
+ * props (lrg_ground_overlay_begin_objects()): roofs take the snow, every
+ * surface the cloud shadows.  Draw the scenes with the returned shader
+ * (lf_scene_draw_overlay()), then lf_sky_view_end_objects().
+ *
+ * Returns: (transfer none) (nullable): the shader, %NULL when there is
+ *   nothing to overlay
+ */
+GrlShader *
+lf_sky_view_begin_objects(
+	LfSkyView  *self,
+	LrgTerrain *terrain
+);
+
+/**
+ * lf_sky_view_set_object_matrix: (skip)
+ * @self: an #LfSkyView
+ * @matrix: (array fixed-size=16): the matrix the next draw sits under
+ *
+ * See lrg_ground_overlay_set_model_matrix().
+ */
+void
+lf_sky_view_set_object_matrix(
+	LfSkyView    *self,
+	const gfloat *matrix
+);
+
+/**
+ * lf_sky_view_end_objects: (skip)
+ * @self: an #LfSkyView
+ */
+void
+lf_sky_view_end_objects(LfSkyView *self);
+
+/**
  * lf_sky_view_end_ground: (skip)
  * @self: an #LfSkyView
  * @terrain: the terrain

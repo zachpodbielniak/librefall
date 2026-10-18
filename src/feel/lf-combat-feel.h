@@ -477,6 +477,42 @@ lf_combat_feel_hit(
 );
 
 /**
+ * lf_combat_feel_hit_from:
+ * @self: an #LfCombatFeel
+ * @target: the entity struck
+ * @amount: the damage applied
+ * @attacker: (nullable): who struck, %NULL when nobody
+ *
+ * lf_combat_feel_hit() that also tells #LfCombatFeel::impact the level
+ * direction from @attacker to @target (the blood decals fly that way).
+ */
+void
+lf_combat_feel_hit_from(
+	LfCombatFeel *self,
+	LfEntity     *target,
+	gint          amount,
+	LfEntity     *attacker
+);
+
+/**
+ * lf_combat_feel_spray_from:
+ * @self: an #LfCombatFeel
+ * @kind: the spray
+ * @point: (array fixed-size=3): its centre
+ * @direction: (array fixed-size=3) (nullable): the level direction it
+ *   flies, handed to #LfCombatFeel::impact
+ *
+ * lf_combat_feel_spray() with a direction for the signal's listeners.
+ */
+void
+lf_combat_feel_spray_from(
+	LfCombatFeel *self,
+	LfImpactKind  kind,
+	const gfloat *point,
+	const gfloat *direction
+);
+
+/**
  * lf_combat_feel_spray:
  * @self: an #LfCombatFeel
  * @kind: the spray

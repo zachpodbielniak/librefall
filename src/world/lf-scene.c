@@ -1184,6 +1184,68 @@ lf_scene_draw(
 	lf_perf_end(LF_PERF_FLATS);
 }
 
+/* --- M14 (U14.10): the overlay pass (documented in lf-scene-private.h) --- */
+
+void
+lf_scene_draw_overlay(
+	LfScene           *self,
+	GrlShader         *shader,
+	const LfTransform *base,
+	void             (*set_matrix)(const gfloat *matrix, gpointer user_data),
+	gpointer           user_data
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(GRL_IS_SHADER(shader));
+	g_return_if_fail(base != NULL && set_matrix != NULL);
+
+	/* the static models sit directly under the caller's matrix */
+	set_matrix(base->m, user_data);
+	lf_model_batch_draw_with(self->models, shader);
+
+	/* objects and props as draw_objects() and draw_props() place them */
+	for (i = 0; i < self->objects->len; i++) {
+		LfSceneObject *object;
+		LfModelBatch *batch;
+		LfTransform transform;
+		LfTransform full;
+		guint32 model_id;
+
+		object = (LfSceneObject *)g_ptr_array_index(self->objects, i);
+		model_id = lf_scene_object_get_model_id(object);
+		batch = model_id != 0 ? (LfModelBatch *)g_hash_table_lookup(self->object_models,
+		                                                            GUINT_TO_POINTER(model_id)) : NULL;
+		if (batch == NULL)
+			continue;
+		lf_scene_object_get_transform(object, &transform);
+		lf_transform_multiply(base, &transform, &full);
+		set_matrix(full.m, user_data);
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(transform.m);
+		lf_model_batch_draw_with(batch, shader);
+		grl_rlgl_pop_matrix();
+	}
+	for (i = 0; i < self->props->len; i++) {
+		const ModelProp *prop;
+		LfModelBatch *batch;
+		LfTransform full;
+
+		prop = &g_array_index(self->props, ModelProp, i);
+		if (!prop->visible)
+			continue;
+		batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, prop->mesh);
+		if (batch == NULL)
+			continue;
+		lf_transform_multiply(base, &prop->transform, &full);
+		set_matrix(full.m, user_data);
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(prop->transform.m);
+		lf_model_batch_draw_with(batch, shader);
+		grl_rlgl_pop_matrix();
+	}
+}
+
 /* --- M14 (U14.3): the window glass pass (documented in lf-scene-private.h) --- */
 
 gboolean

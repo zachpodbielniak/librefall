@@ -301,6 +301,86 @@ lf_sound_library_find_named_clip(
 	return clip;
 }
 
+/* the synthesizable families: pack name -> foley kind */
+static const struct {
+	const gchar  *family;
+	LrgFoleyKind  kind;
+} generated_families[] = {
+	{ "sfx_footstep_dirt", LRG_FOLEY_FOOTSTEP_DIRT },
+	{ "sfx_footstep_stone", LRG_FOLEY_FOOTSTEP_STONE },
+	{ "sfx_footstep_wood", LRG_FOLEY_FOOTSTEP_WOOD },
+	{ "sfx_footstep_grass", LRG_FOLEY_FOOTSTEP_GRASS },
+	{ "sfx_footstep_crunchy-grass", LRG_FOLEY_FOOTSTEP_GRAVEL },
+	{ "sfx_footstep_mud", LRG_FOLEY_FOOTSTEP_MUD },
+	{ "sfx_footstep_crunchy-grass-wet", LRG_FOLEY_FOOTSTEP_SNOW },
+	{ "sfx_footstep_water", LRG_FOLEY_FOOTSTEP_WATER },
+	{ "sfx_footstep_armor_light", LRG_FOLEY_ARMOR_CLINK }
+};
+
+/*
+ * parse_generated:
+ * "<family>_<digits>" (with or without the leading ~) to its kind and
+ * take; FALSE for anything else.
+ */
+static gboolean
+parse_generated(
+	const gchar  *name,
+	LrgFoleyKind *out_kind,
+	guint        *out_variant
+){
+	const gchar *underscore;
+	g_autofree gchar *family = NULL;
+	gchar *end;
+	guint64 variant;
+	guint i;
+
+	if (name[0] == '~')
+		name++;
+	underscore = strrchr(name, '_');
+	if (underscore == NULL || underscore[1] == '\0')
+		return FALSE;
+	variant = g_ascii_strtoull(underscore + 1, &end, 10);
+	if (*end != '\0' || variant > 9999)
+		return FALSE;
+	family = g_strndup(name, (gsize)(underscore - name));
+	for (i = 0; i < G_N_ELEMENTS(generated_families); i++) {
+		if (g_str_equal(family, generated_families[i].family)) {
+			*out_kind = generated_families[i].kind;
+			*out_variant = (guint)variant;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+gint
+lf_sound_library_find_generated_clip(
+	LfSoundLibrary *self,
+	const gchar    *name
+){
+	g_autofree gchar *tilde = NULL;
+	LrgFoleyKind kind;
+	guint variant;
+	gpointer known;
+	gchar *key;
+	gint clip;
+
+	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), LF_SOUND_CLIP_NONE);
+	g_return_val_if_fail(name != NULL, LF_SOUND_CLIP_NONE);
+
+	if (!parse_generated(name, &kind, &variant))
+		return LF_SOUND_CLIP_NONE;
+	tilde = g_strconcat("~", name, NULL);
+	known = g_hash_table_lookup(self->named, tilde);
+	if (known != NULL)
+		return GPOINTER_TO_INT(known) - 1;
+	key = g_strdup(tilde);
+	clip = LF_SOUND_CLIP_NAMED_BASE + (gint)self->names->len;
+	g_ptr_array_add(self->names, key);
+	g_hash_table_insert(self->named, key, GINT_TO_POINTER(clip + 1));
+	return clip;
+}
+
 const gchar *
 lf_sound_library_get_clip_file_name(
 	LfSoundLibrary *self,
@@ -408,6 +488,23 @@ lf_sound_library_get_wav(
 		return g_bytes_ref(wav);
 
 	wav = load_override(self, clip);
+	if (wav == NULL && clip >= LF_SOUND_CLIP_NAMED_BASE) {
+		/* a generated clip (its name starts with ~): made by code */
+		const gchar *name;
+		LrgFoleyKind kind;
+		guint variant;
+
+		name = lf_sound_library_get_clip_file_name(self, clip);
+		if (name != NULL && name[0] == '~' && parse_generated(name, &kind, &variant)) {
+			g_autoptr(GError) made = NULL;
+
+			wav = lrg_foley_synthesize(kind, variant, 0, &made);
+			if (wav == NULL) {
+				g_propagate_error(error, g_steal_pointer(&made));
+				return NULL;
+			}
+		}
+	}
 	if (wav == NULL) {
 		if ((guint)clip >= lf_snd_file_get_count(self->snd)) {
 			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
