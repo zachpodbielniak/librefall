@@ -388,6 +388,7 @@ Done (=v0.7.0=, with the integration's follow-ups in =v0.7.1= and =v0.7.2=).  Ev
 | U13.8 | Law and standing: challenges, sentences, banishment, pardons, penance, probation, stolen goods ([[file:crime/law.org][crime/law.org]]) | done |
 | U13.9 | Things to do: bounty boards, searchables, world items, ambient text, gravestones, the family line, tavern games, the arena league ([[file:activities/00_index.org][activities/]]) | done |
 | U13.10 | Integration: the merges, the keys on the keypad digits, the seams (meals and hunger, the bag as business stock, the watch against raids), the sanitizer and certification fixes, every target, =v0.7.0= .. =v0.7.2= | done |
+| U13.11 | Gaps: world-quest mounts as steeds, the world bosses' leash, meals with buffs, raid damage and repair, solid and movable furniture (keypad 9), escorts on roads, one source of arrows, a play script per M13 system ([[file:design/m13-contract.org][design/m13-contract.org]], "U13.11 gaps") | done (released with =v0.9.0=) |
 
 - World quests: timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, each with a reward type (gold, gear of a tier, reputation, profession materials, rare mounts, achievements), drawn from templates per region, climate and faction so the board stays varied; emissary-style daily bonuses for doing several in one region; on the M8 quest log, map and 3D waypoint.
 - Hunts in the style of retail World of Warcraft's prey system: choose a prey (a named foe) at normal, hard or nightmare difficulty, track it across the region from signs and torment events, get ambushed by it, kill it for tiered rewards; DFO's revenants can become prey.
@@ -430,6 +431,15 @@ Mostly libregnum renderer, audio and VR work, upstream first (libregnum and Depe
 - Accessibility: reduced motion, colour-blind and high-contrast palettes (libregnum's filter), retro extras (palettize, dither, aspect).
 
 ** Milestone 15: the sea (v0.9.0)
+
+Done (=v0.9.0=, with the integration's follow-ups in =v0.9.1= and =v0.9.2=).  Every item below is reachable, documented and tested, each behind its =sea.*= switch and off in a plain run (=sea.enabled= false keeps Daggerfall's flat sea and its ship travel).  The exit checks pass: =tests/play/m15-sail.lua= sails a sloop from Daggerfall's harbour a kilometre along the coast on real data, =tests/window/m15-*.lua= photograph a ship at sea, the quay, the lighthouse at night, a broadside, a deck fight, the harbourmaster, a cabin, the open ocean and a walkable deck, every save section loads, every target passes and the certification with M15's options on ([[file:design/m15-contract.org][design/m15-contract.org]], "U15.4 integration").  Not done: ramming, walkable decks for the AI ships (their deck fight is the hold), a collidable quay.
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U15.1 | Sailing from rowboat to carrack, the wind and the helm, deep water and the seabed, the coast, quays, berths, shipyards, crew halls, lighthouses ([[file:sea/ships.org][sea/ships.org]], [[file:sea/seabed.org][sea/seabed.org]], [[file:sea/harbours.org][sea/harbours.org]]) | done |
+| U15.2 | Naval combat (ballistae, grapples, the deck fight, prizes), living crews, sea lanes, ambushes on crossings ([[file:sea/naval.org][sea/naval.org]]) | done |
+| U15.3 | Captain's Sea (contracts, letters of marque, charts, trade goods), sailing cabins, detailed ships with walkable decks, ocean holes, the Eltheric Ocean ([[file:sea/captain.org][sea/captain.org]], [[file:sea/ocean.org][sea/ocean.org]]) | done |
+| U15.4 | Integration: the merges, naval combat as Captain's Sea's objective source, the AI ships as models, deep-sea fishing on M13's fishing, the M13 gaps and the faster certification merged with it, every target, =v0.9.0= .. =v0.9.2= | done |
 
 - Real-time sailing from rowboat to carrack (re-derived from Come Sail Away), deep waters with a seabed, coastline and fish (deep-sea fishing on M13's fishing), quays and berths, shipyards, crew halls and lighthouses.
 - Naval combat and boarding, living crews and sea lanes, Captain's Sea (contracts, letters of marque, charts, trade goods), sailing cabins, ship ambushes on crossings, detailed ships, ocean holes to drowned dungeons, the Eltheric Ocean past the map edge.
