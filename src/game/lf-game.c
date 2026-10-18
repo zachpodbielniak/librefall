@@ -380,6 +380,20 @@ setup_m3(LfGame *game)
 			lf_sfx_attach_session(game->sfx, game->session);
 		}
 	}
+	/* M14 (U14.6): Better Ambience's effects on the device mix and the
+	 * sound beds' streams (both inert while their options are off) */
+	if (game->sfx != NULL && lf_sfx_has_device(game->sfx)) {
+		g_autoptr(GError) error = NULL;
+		LfBetterAmbience *ambience;
+		LfSoundBeds *beds;
+
+		ambience = lf_better_ambience_get_for_session(game->session);
+		if (ambience != NULL && !lf_better_ambience_attach_mix(ambience))
+			g_debug("game: no effects on the audio mix");
+		beds = lf_sound_beds_get_for_session(game->session);
+		if (beds != NULL && !lf_sound_beds_start(beds, &error))
+			report_optional("sound beds", error);
+	}
 
 	if (game->ui != NULL) {
 		g_autoptr(GError) error = NULL;
@@ -564,6 +578,11 @@ shutdown_m3(LfGame *game)
 		lf_loot_system_release_gpu(lf_session_get_loot(game->session));
 	if (lf_steeds_get_for_session(game->session) != NULL)
 		lf_steeds_release_gpu(lf_steeds_get_for_session(game->session));
+	/* M14 (U14.6): off the device before it closes */
+	if (lf_better_ambience_get_for_session(game->session) != NULL)
+		lf_better_ambience_detach_mix(lf_better_ambience_get_for_session(game->session));
+	if (lf_sound_beds_get_for_session(game->session) != NULL)
+		lf_sound_beds_stop(lf_sound_beds_get_for_session(game->session));
 	if (game->sfx != NULL) {
 		lf_sfx_stop_all(game->sfx);
 		lf_sfx_attach_session(game->sfx, NULL);

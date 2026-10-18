@@ -518,6 +518,12 @@
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 
+/* M14 (U14.6): immersive footsteps and armour sway, Better Ambience
+ * (reverb zones, underwater low-pass, dungeon fog), sound beds */
+#include "audio/lf-footsteps.h"
+#include "audio/lf-better-ambience.h"
+#include "audio/lf-sound-beds.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

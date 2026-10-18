@@ -1,0 +1,52 @@
+#+title: M14 contract: look, sound and VR
+#+description: Units, ordering, shared rules and save conversion of milestone 14 (v0.8.0): lighting, sky and weather, world, the Morrowind layer, UI, audio, VR, accessibility
+#+authors: Zach Podbielniak
+#+categories: librefall design m14
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M14 ends at =v0.8.0= ([[file:../roadmap.org][roadmap.org]], "Milestone 14: look, sound and VR") when every item of the roadmap's M14 list is reachable in the game, documented and covered by tests.  Most of the work is libregnum renderer, audio and VR work, upstream first ([[file:../../AGENTS.md][AGENTS.md]], "libregnum and Dependency Policy").
+
+* How M14 runs
+
+As M10 ([[file:m10-contract.org][m10-contract.org]], "How M10 runs"): the units run in parallel worktrees (=trees/m14-*=, one branch each, a libregnum worktree =trees/m14-*-lrg= on a branch of the same name when the unit changes libregnum); each unit edits the shared files it needs itself, appending at the ends of lists (=src/lf-enums.h= hook points, =docs/hooks/reference.org=, =src/config/lf-config.c= + =make regen=, =src/main.c=, =src/librefall.h=, the session's attach list, the script API module table, the =lf-dump= command table, the docs indexes); no unit bumps =config.mk=; U14.9 merges in the order below, moves the libregnum submodule pointer, bumps =VERSION_MINOR= to 8 (=0.8.0=), tags =v0.8.0= and pushes it with the tag.  A unit verifies with =make=, its own new tests, the existing tests it touches and =make gir= when it changed public headers, zero warnings; U14.9 runs every target.
+
+This file was written on the =feat/m14-audio= branch (U14.6) because no unit had committed the contract yet; U14.9 reconciles it with the other units' copies.
+
+* Save conversion
+
+As M8 ([[file:m8-contract.org][m8-contract.org]], "Save conversion"): a unit that changes a saved layout raises that section's version and adds its conversion step with a test on a hand-written old-layout fixture; new sections start at version 1.
+
+* Units, in order
+
+| Unit | Scope |
+|------+-------|
+| U14.1 | Lighting: 3D shadow maps and spell shadows, the volumetric air pass, clustered lights, interior lighting rules, full colour grading on the M8 presets |
+| U14.2 | Sky and weather: the enhanced sky (sun and moon discs, stars), weather by preset skies, volumetric clouds and cloud shadows, weather fronts and a regional weather map, distant storms, lightning bolts and delayed thunder, rain curtains, the rest time-lapse, daily wind with flora sway, snow that builds and takes tracks, seasonal nature flats |
+| U14.3 | World: the water shader, real windows, heat haze, the horizon ring with aerial haze, landforms, grass and low-poly trees (our own meshes) |
+| U14.4 | Morrowind layer (the M9 readers, opt-in): first-person arms, hands and weapons, a skinned third-person body, armour and clothing mapped from Daggerfall items, weapon sheathing, spell effects, third-person climbing animations |
+| U14.5 | UI: the Plus skin with every window modern and a live skin switch, weapon glow, blood decals, first-person shield and weapon widgets, handheld torches |
+| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience (reverb zones, dungeon fog, low-pass), looping sound beds and a wind bed, MIDI out |
+| U14.7 | VR on libregnum's =src/vr/= (OpenXR): =--vr= / =video.vr=, head tracking, motion-controller aiming, swinging and casting, a world-space UI, comfort options |
+| U14.8 | Accessibility: reduced motion, colour-blind and high-contrast palettes, retro extras (palettize, dither, aspect) |
+| U14.9 | Integration: merge U14.1 .. U14.8 (libregnum branches first), window shots, every target, the roadmap and dfo-gap status, =v0.8.0= |
+
+Each unit appends its section below when it lands.
+
+* Landed
+
+** U14.6 audio
+
+Branch =feat/m14-audio= (worktree =trees/m14-audio=); libregnum branch =feat/m14-audio= (worktree =trees/m14-audio-lrg=, from libregnum master =66501ac=, which the submodule points at): the integration merges it into libregnum master and moves the submodule pointer before the librefall merge, since librefall's branch needs its API (no compile-time fallback).  Design pages: [[file:../audio/footsteps.org][audio/footsteps.org]], [[file:../audio/better-ambience.org][audio/better-ambience.org]], [[file:../audio/sound-beds.org][audio/sound-beds.org]], [[file:../audio/midi-out.org][audio/midi-out.org]].
+
+- libregnum (=src/audio/=, upstream first; docs =docs/modules/audio/effects.org=, =sound-bed.org=, =midi-output.org=): =LrgAudioEffect= (abstract: =process=, =reset=, =enabled=), =LrgReverb= (comb / all-pass room reverb, presets =off=, =room=, =stone-room=, =cave=, =quarry=, =hall=, =underwater=, pre-delay, gliding wet and dry), =LrgLowPass= (RBJ biquad with a geometric cut-off glide, open above 20 kHz), =LrgAudioEffectChain= (ordered, thread-safe, =attach_mix()= on raylib's mixed-audio processor: raudio wrapped, not modified), =LrgSoundBed= (named layers, seamless loops or scattered shots, linear fades and crossfades, an effect chain on its mix, headless =render()=, a graylib stream), =LrgMidiOutput= (abstract, validated messages with a delay), =LrgMidiOutputBuffer= (recording), =LrgMidiOutputAlsa= (ALSA sequencer, real-time queue scheduling; optional at build time with pkg-config =alsa=, Fedora =alsa-lib-devel=, =ALSA=0= off), =LrgMidiSequencer= (Standard MIDI Files in real time with look-ahead, loop markers, CC 7 volume); =lrg_midi_synth_parse_song()= (private) shared with the synthesizer.  Probe: =LRG_AUDIO_HAS_EFFECTS=.  Tests =tests/test-audio-effects.c= (15: impulse responses of the reverb and the low-pass, frequency response, glide, chain equivalence, bed layering, loop seam, crossfade, scatter gaps, the bed's low-pass, errors) and =tests/test-midi-output.c= (7: message bytes and validation, flush, ALSA errors, sequencer timing, look-ahead, loops, volume, malformed files).
+- librefall types (public): =src/audio/lf-footsteps.h= (=LfFootsteps=, =LfFootstepMode=, =LfFootstepSet=, =LfArmorWeight=, =LfFloorType=, the surface law), =src/audio/lf-better-ambience.h= (=LfBetterAmbience=, =LfReverbLevel=, =LfReverbZone=, =LfDungeonFog=), =src/audio/lf-sound-beds.h= (=LfSoundBeds=, =LfSoundBedGroup=, =LfSoundBedLevels=); the three attach to the session (appended to its attach list).  =LfSoundLibrary= gains named loose clips (=lf_sound_library_find_named_clip()=, =_get_clip_file_name()=, =LF_SOUND_CLIP_NAMED_BASE=); =LfMusicPlayer= gains MIDI out (=lf_music_player_open_midi_output()=, =_set_midi_output()=, =_get_midi_output()=, =LF_MUSIC_PLAYER_MIDI_LOOKAHEAD=); =LfLighting= a fog override (=lf_lighting_set_fog_override()= / =_get_fog_override()=, private header, two hunks in =lf-lighting.c= that U14.1 will meet on merge); =LfSoundEvents= hands the stride and soft landings to immersive footsteps; =LfGame= puts Better Ambience's effects on the device mix and starts the beds' streams (=setup_m3()= / =shutdown_m3()=).
+- Tables (new, provenance-tagged): =data/tables/footsteps.yaml= (Immersive Footsteps' tile, floor and sway tables; librefall's clip pairs, volumes, timings, families), =data/tables/sound-beds.yaml= (the layers, the weather's wind and rain).
+- Options (section =audio=, appended, all classic by default): =audio.footsteps= (=classic=), =audio.footstep-volume= (1), =audio.armor-sway= (=false=), =audio.armor-sway-volume= (1), =audio.reverb= (=off=), =audio.low-pass= (=false=), =audio.dungeon-fog= (=false=), =audio.sound-beds= (=false=), =audio.sound-bed-volume= (0.6), =audio.midi-out= (=null=); =make regen= run.
+- No hooks, actions, CLI flags or script functions; nothing saved (no section added or changed).
+- For U14.2: =lf_sound_beds_set_wind_strength(lf_sound_beds_get_for_session(session), strength)= is the wind bed's input (0 .. 1; < 0 follows the weather's table wind until the daily wind is wired).
+- Tests: =tests/test-immersive-audio.c= (11: the surface law; the immersive stride, its volumes, running, soft landings, classic silence; boots and the armour's weight; a pack's clip family with the no-repeat roll and the library's named clips; the armour sway on, off and standing; the reverb zone and preset of the open air, the town, the tavern and the dungeon; the low-pass and the underwater zone with a synthetic water region and a buzz through the effects; the dungeon fog in the lighting; the beds' levels of every space and weather and the wind input; layers from loose files fading, muffled indoors; MIDI out into a recording output).  Existing =test-audio=, =test-music=, =test-lighting=, =test-config= pass; =test-m7-docs= passes; =make gir= clean in both repositories.
+- Left: no clips are shipped: Immersive Footsteps' MP3s are its author's (no stated clip licence) and Better Ambience's WAVs (MIT, 6.4 MB) were not vendored, so the pack families stay silent until a player installs those files (Better Ambience's =Sound/= folder works as a replacement pack; Immersive Footsteps' MP3s would need an MP3 decoder, which librefall has not); "behind walls" is the sound beds' muffled outdoor bed and the existing muffled enemy calls, not a per-voice occlusion filter (raudio's per-sound processors carry no user data); the device mix's sample rate is assumed to be 48 kHz (raylib does not report it); Better Ambience's camera shake, ambient trilight tint and rain particles, and Immersive Footsteps' swim strokes and landing clips, are not ported; MIDI out is ALSA only (no Windows or macOS backends) and was not played on real hardware here; no window or play script was added (nothing is drawn, and the clips are the user's).

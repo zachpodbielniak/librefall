@@ -22,6 +22,7 @@
 #define LF_MUSIC_PLAYER_H
 
 #include <glib-object.h>
+#include <libregnum.h>
 
 #include "lf-types.h"
 #include "config/lf-config.h"
@@ -249,6 +250,68 @@ lf_music_player_get_replacement(LfMusicPlayer *self);
  */
 const gchar *
 lf_music_player_get_song(LfMusicPlayer *self);
+
+/* ------------------------------------------------------------------ */
+/* M14 (U14.6): MIDI out                                                */
+
+/**
+ * LF_MUSIC_PLAYER_MIDI_LOOKAHEAD:
+ *
+ * Seconds of the song handed to a MIDI output ahead of time (the ALSA
+ * output schedules them on its own queue, so a slow frame never delays
+ * a note).
+ */
+#define LF_MUSIC_PLAYER_MIDI_LOOKAHEAD (0.1)
+
+/**
+ * lf_music_player_open_midi_output:
+ * @config: the configuration (`audio.midi-out`)
+ * @error: return location for a #GError
+ *
+ * The system MIDI port `audio.midi-out` names: unset or empty (the
+ * default) is the internal synthesizer, "auto" the first port that
+ * accepts output, otherwise an ALSA sequencer port ("128:0", a client
+ * name).  Built against a libregnum without ALSA (Fedora:
+ * alsa-lib-devel) a set option fails with %LF_ERROR_UNSUPPORTED.
+ *
+ * Returns: (transfer full) (nullable): the output; %NULL without @error
+ *   when the option is unset, %NULL with @error when the port cannot be
+ *   opened
+ */
+LrgMidiOutput *
+lf_music_player_open_midi_output(
+	LfConfig  *config,
+	GError   **error
+);
+
+/**
+ * lf_music_player_set_midi_output:
+ * @self: an #LfMusicPlayer
+ * @output: (nullable): where the MIDI songs go instead of the internal
+ *   synthesizer, %NULL for the synthesizer again
+ *
+ * The music then plays through an #LrgMidiSequencer into @output (no
+ * crossfades: a new song silences the old one; the volume scales each
+ * channel's CC 7).  A MIDI song playing moves over at once and starts
+ * again; .ogg replacements keep playing on the device.
+ * lf_music_player_new_full() sets the output of `audio.midi-out` when it
+ * opens the device.
+ */
+void
+lf_music_player_set_midi_output(
+	LfMusicPlayer *self,
+	LrgMidiOutput *output
+);
+
+/**
+ * lf_music_player_get_midi_output:
+ * @self: an #LfMusicPlayer
+ *
+ * Returns: (transfer none) (nullable): the MIDI output, %NULL while the
+ *   internal synthesizer plays
+ */
+LrgMidiOutput *
+lf_music_player_get_midi_output(LfMusicPlayer *self);
 
 G_END_DECLS
 

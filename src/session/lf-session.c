@@ -1739,6 +1739,12 @@ create_m7(LfSession *self)
 	/* M10 (U10.3): owned horses and wagons (save section "steeds"),
 	 * the caravan's interior, the merchant yards (steeds.*) */
 	lf_steeds_attach(self);
+	/* M14 (U14.6): immersive footsteps and armour sway, Better Ambience
+	 * (reverb zones, low-pass, dungeon fog), the sound beds (nothing
+	 * saved) */
+	lf_footsteps_attach(self);
+	lf_better_ambience_attach(self);
+	lf_sound_beds_attach(self);
 }
 
 /*

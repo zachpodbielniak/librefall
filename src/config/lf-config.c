@@ -285,6 +285,18 @@ enum {
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
 
+	/* audio: (M14 U14.6, immersive audio; classic by default) */
+	PROP_AUDIO_FOOTSTEPS,
+	PROP_AUDIO_FOOTSTEP_VOLUME,
+	PROP_AUDIO_ARMOR_SWAY,
+	PROP_AUDIO_ARMOR_SWAY_VOLUME,
+	PROP_AUDIO_REVERB,
+	PROP_AUDIO_LOW_PASS,
+	PROP_AUDIO_DUNGEON_FOG,
+	PROP_AUDIO_SOUND_BEDS,
+	PROP_AUDIO_SOUND_BED_VOLUME,
+	PROP_AUDIO_MIDI_OUT,
+
 	N_PROPS
 };
 
@@ -2900,6 +2912,100 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MORROWIND_AUTODETECT] = g_param_spec_boolean("morrowind-autodetect", NULL,
 		"Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when "
 		"morrowind.path is unset", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-footsteps:
+	 *
+	 * Classic footsteps, or immersive ones from the surface under the
+	 * feet (M14 U14.6).
+	 */
+	properties[PROP_AUDIO_FOOTSTEPS] = g_param_spec_enum("audio-footsteps", NULL,
+		"Footsteps: classic (one pair of clips per space, a step every 2.5 m) or immersive "
+		"(Immersive Footsteps: the ground, floor and boots choose the clips, the armour's "
+		"weight their volume)",
+		LF_TYPE_FOOTSTEP_MODE, LF_FOOTSTEP_MODE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-footstep-volume:
+	 *
+	 * Volume factor of the immersive footsteps.
+	 */
+	properties[PROP_AUDIO_FOOTSTEP_VOLUME] = g_param_spec_double("audio-footstep-volume", NULL,
+		"Volume factor of the immersive footsteps", 0.0, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-armor-sway:
+	 *
+	 * Worn armour clinks while moving.
+	 */
+	properties[PROP_AUDIO_ARMOR_SWAY] = g_param_spec_boolean("audio-armor-sway", NULL,
+		"Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' "
+		"armour sway, with Daggerfall's equip sounds)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-armor-sway-volume:
+	 *
+	 * Volume factor of the armour sway.
+	 */
+	properties[PROP_AUDIO_ARMOR_SWAY_VOLUME] = g_param_spec_double("audio-armor-sway-volume", NULL,
+		"Volume factor of the armour sway", 0.0, 2.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-reverb:
+	 *
+	 * Reverb zones (Better Ambience's dungeon reverb, extended).
+	 */
+	properties[PROP_AUDIO_REVERB] = g_param_spec_enum("audio-reverb", NULL,
+		"Reverb of the space you are in (Better Ambience): off, low, medium or high; "
+		"dungeons, caves, halls, rooms and under water each have their room",
+		LF_TYPE_REVERB_LEVEL, LF_REVERB_LEVEL_OFF, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-low-pass:
+	 *
+	 * Muffle everything with the head under water.
+	 */
+	properties[PROP_AUDIO_LOW_PASS] = g_param_spec_boolean("audio-low-pass", NULL,
+		"Muffle every sound while your head is under water (a low-pass on the mix)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-dungeon-fog:
+	 *
+	 * Better Ambience's random fog per dungeon.
+	 */
+	properties[PROP_AUDIO_DUNGEON_FOG] = g_param_spec_boolean("audio-dungeon-fog", NULL,
+		"Give every dungeon its own coloured fog (Better Ambience's foggy dungeons; not in "
+		"castles)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-sound-beds:
+	 *
+	 * Layered ambient loops per environment.
+	 */
+	properties[PROP_AUDIO_SOUND_BEDS] = g_param_spec_boolean("audio-sound-beds", NULL,
+		"Layered ambient loops: a wind bed and rain outside (muffled indoors), birds, "
+		"crickets, the crowd of a town, drips in dungeons", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-sound-bed-volume:
+	 *
+	 * Volume of the sound beds.
+	 */
+	properties[PROP_AUDIO_SOUND_BED_VOLUME] = g_param_spec_double("audio-sound-bed-volume", NULL,
+		"Volume of the sound beds (times the sound effect and master volumes)",
+		0.0, 1.0, 0.6, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-midi-out:
+	 *
+	 * A system MIDI port for the music instead of the synthesizer.
+	 */
+	properties[PROP_AUDIO_MIDI_OUT] = g_param_spec_string("audio-midi-out", NULL,
+		"Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA "
+		"sequencer port (\"128:0\", a client name such as \"FLUID Synth\") or \"auto\" "
+		"(null: the synthesizer)",
+		NULL, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

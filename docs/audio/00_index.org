@@ -1,9 +1,9 @@
 #+title: Audio
-#+description: Sound effects of milestone 3 (U3.8): DAGGER.SND clips, positional playback and the sounds the game requests from its hooks; music and ambient sounds of milestone 4 (U4.4, U4.5)
+#+description: Sound effects of milestone 3 (U3.8): DAGGER.SND clips, positional playback and the sounds the game requests from its hooks; music and ambient sounds of milestone 4 (U4.4, U4.5); immersive footsteps, Better Ambience, sound beds and MIDI out of milestone 14 (U14.6)
 #+authors: Zach Podbielniak
 #+categories: librefall audio
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
 #+version: 0.1.0
 
 The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half and a presentation half:
@@ -19,6 +19,10 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | engine (M4) | =LrgMidiSynth= (vendored TinySoundFont / TinyMidiLoader) | libregnum =feat/midi-synth= | =deps/libregnum/docs/modules/audio/midi-synth.org= |
 | simulation (M4) | =LfAmbience=: random ambient sounds by place, time and weather | a session | [[file:ambience.org][ambience.org]] |
 | simulation (M8) | =LfAnimalSounds=: the animal flats' calls near the player | a session | [[file:animals.org][animals.org]] |
+| simulation (M14) | =LfFootsteps=: immersive footsteps by surface, floor and boots, armour sway (Immersive Footsteps, MIT) | a session, =data/tables/footsteps.yaml= | [[file:footsteps.org][footsteps.org]] |
+| simulation + presentation (M14) | =LfBetterAmbience=: reverb zones, the underwater low-pass on the mix, the dungeon fog (Better Ambience, MIT) | a session; libregnum =LrgReverb=, =LrgLowPass= | [[file:better-ambience.org][better-ambience.org]] |
+| simulation + presentation (M14) | =LfSoundBeds=: layered ambient loops, the wind bed | a session, =data/tables/sound-beds.yaml=; libregnum =LrgSoundBed= | [[file:sound-beds.org][sound-beds.org]] |
+| presentation (M14) | MIDI out: =LfMusicPlayer= through libregnum's =LrgMidiSequencer= to an ALSA port | =audio.midi-out=, ALSA (optional) | [[file:midi-out.org][midi-out.org]] |
 
 * Flow
 
@@ -46,6 +50,10 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | =audio.sfx-volume= | multiplies every effect |
 | =audio.positional-sfx= | on: positional requests are attenuated and panned; off: every effect is flat |
 | =audio.music-volume=, =audio.music-enabled=, =audio.alternate-music=, =audio.soundfont= | the music (M4), see [[file:music.org][music.org]] |
+| =audio.footsteps=, =audio.footstep-volume=, =audio.armor-sway=, =audio.armor-sway-volume= | immersive footsteps and armour sway (M14), see [[file:footsteps.org][footsteps.org]] |
+| =audio.reverb=, =audio.low-pass=, =audio.dungeon-fog= | Better Ambience (M14), see [[file:better-ambience.org][better-ambience.org]] |
+| =audio.sound-beds=, =audio.sound-bed-volume= | the sound beds (M14), see [[file:sound-beds.org][sound-beds.org]] |
+| =audio.midi-out= | the music to a system MIDI port (M14), see [[file:midi-out.org][midi-out.org]] |
 
 * Tools and tests
 

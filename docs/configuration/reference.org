@@ -218,3 +218,13 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =audio.footsteps= | enum | =classic= | classic, immersive | Footsteps: classic (one pair of clips per space, a step every 2.5 m) or immersive (Immersive Footsteps: the ground, floor and boots choose the clips, the armour's weight their volume) |
+| =audio.footstep-volume= | number | =1= | 0 .. 2 | Volume factor of the immersive footsteps |
+| =audio.armor-sway= | boolean | =false= |  | Worn leather, chain and plate sway and clink while you move (Immersive Footsteps' armour sway, with Daggerfall's equip sounds) |
+| =audio.armor-sway-volume= | number | =1= | 0 .. 2 | Volume factor of the armour sway |
+| =audio.reverb= | enum | =off= | off, low, medium, high | Reverb of the space you are in (Better Ambience): off, low, medium or high; dungeons, caves, halls, rooms and under water each have their room |
+| =audio.low-pass= | boolean | =false= |  | Muffle every sound while your head is under water (a low-pass on the mix) |
+| =audio.dungeon-fog= | boolean | =false= |  | Give every dungeon its own coloured fog (Better Ambience's foggy dungeons; not in castles) |
+| =audio.sound-beds= | boolean | =false= |  | Layered ambient loops: a wind bed and rain outside (muffled indoors), birds, crickets, the crowd of a town, drips in dungeons |
+| =audio.sound-bed-volume= | number | =0.59999999999999998= | 0 .. 1 | Volume of the sound beds (times the sound effect and master volumes) |
+| =audio.midi-out= | string | =null= |  | Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA sequencer port ("128:0", a client name such as "FLUID Synth") or "auto" (null: the synthesizer) |

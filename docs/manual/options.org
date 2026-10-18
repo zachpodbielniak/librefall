@@ -188,7 +188,7 @@ The automap and the town map.  =dungeon-memory= is how many dungeons and interio
 
 ** =audio=
 
-Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[file:installing.org][installing.org]]); =soundfont: null= picks the first installed one of the usual Fedora paths.  =alternate-music= uses Daggerfall Unity's alternative song lists.
+Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[file:installing.org][installing.org]]); =soundfont: null= picks the first installed one of the usual Fedora paths.  =alternate-music= uses Daggerfall Unity's alternative song lists.  The immersive audio of M14 (footsteps, armour sway, reverb, low-pass, dungeon fog, sound beds, MIDI out) is off by default; [[file:beyond-classic.org][beyond-classic.org]] describes it.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -199,6 +199,16 @@ Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[
 | =audio.soundfont= | =null= | string | SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music) |
 | =audio.music-enabled= | =true= | boolean | Play MIDI.BSA music chosen by the song manager |
 | =audio.alternate-music= | =false= | boolean | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |
+| =audio.footsteps= | =classic= | =classic=, =immersive= | Footsteps: classic (one pair of clips per space, a step every 2.5 m) or immersive (the ground, floor and boots choose the clips, the armour's weight their volume) |
+| =audio.footstep-volume= | =1= | 0 .. 2 | Volume factor of the immersive footsteps |
+| =audio.armor-sway= | =false= | boolean | Worn leather, chain and plate sway and clink while you move |
+| =audio.armor-sway-volume= | =1= | 0 .. 2 | Volume factor of the armour sway |
+| =audio.reverb= | =off= | =off=, =low=, =medium=, =high= | Reverb of the space you are in: dungeons, caves, halls, rooms and under water each have their room |
+| =audio.low-pass= | =false= | boolean | Muffle every sound while your head is under water |
+| =audio.dungeon-fog= | =false= | boolean | Give every dungeon its own coloured fog (not in castles) |
+| =audio.sound-beds= | =false= | boolean | Layered ambient loops: a wind bed and rain outside (muffled indoors), birds, crickets, the crowd of a town, drips in dungeons |
+| =audio.sound-bed-volume= | =0.6= | 0 .. 1 | Volume of the sound beds (times the sound effect and master volumes) |
+| =audio.midi-out= | =null= | string | Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA sequencer port (=128:0=, a client name such as =FLUID Synth=) or =auto= (null: the synthesizer) |
 
 ** =ui=
 

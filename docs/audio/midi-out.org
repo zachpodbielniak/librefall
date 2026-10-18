@@ -1,0 +1,34 @@
+#+title: MIDI out
+#+description: audio.midi-out (M14 U14.6): the music's MIDI stream to a system MIDI port (ALSA sequencer) through libregnum's LrgMidiSequencer instead of the SoundFont synthesizer
+#+authors: Zach Podbielniak
+#+categories: librefall audio music m14
+#+created: 2026-10-17T22:00:00-04:00
+#+updated: 2026-10-17T22:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =audio.midi-out= set, =LfMusicPlayer= ([[file:music.org][music.org]]) sends Daggerfall's music to a system MIDI port instead of rendering it through a SoundFont: a hardware synthesizer behind a USB MIDI interface (a Roland Sound Canvas, an MT-32 with General MIDI) or a software one (FluidSynth, TiMidity++, Munt).  The songs are the same Standard MIDI Files (MIDI.BSA's HMI converted, or a pack's =.mid=); libregnum's =LrgMidiSequencer= plays them in real time into an =LrgMidiOutput=, here =LrgMidiOutputAlsa= (=docs/modules/audio/midi-output.org= in libregnum).
+
+| Value | Effect |
+|-------+--------|
+| =null= or empty (default) | the SoundFont synthesizer |
+| =auto= | the first ALSA sequencer port that accepts output (synthesizers before the kernel's Midi Through) |
+| =128:0=, =FLUID Synth=, =TiMidity:0= | that port: client:port numbers or a client name (as =aconnect -o= lists them) |
+
+* Behaviour
+
+- The port is opened when the game opens its audio device (=lf_music_player_new_full()= with the device); headless runs never touch the sequencer.  A port that cannot be opened is a warning and the synthesizer plays (it then needs its SoundFont as always); with MIDI out working no SoundFont is required.
+- The sequencer hands the output 0.1 s of the song ahead (=LF_MUSIC_PLAYER_MIDI_LOOKAHEAD=), scheduled on the ALSA client's own real-time queue, so a slow frame never delays a note.
+- No crossfades: a new song silences the old one first (Sustain off, All Notes Off, All Sound Off on every channel, and the scheduled events dropped).  Loops wrap at the songs' =loopStart= / =loopEnd= markers with the notes released.
+- The music volume (=audio.music-volume= x =audio.master-volume=) scales every channel's volume controller (CC 7) the song sends and resends them when it changes.
+- =.ogg= replacements still play on the audio device.
+- =lf_music_player_set_midi_output()= switches at run time (the MIDI song playing moves over and starts again); =lf_music_player_open_midi_output()= opens the configured port.
+
+* Building
+
+ALSA is optional in libregnum: it is built when pkg-config finds =alsa= (Fedora package =alsa-lib-devel=).  Without it =audio.midi-out= fails with a warning and the synthesizer plays.
+
+* Tests
+
+=tests/test-immersive-audio.c= (=/immersive-audio/midi-out=): the option unset gives no output; a song playing on the synthesizer moves to a recording =LrgMidiOutputBuffer=, plays its notes there for ten seconds of frames, a volume change resends CC 7 scaled (25 for a quarter of the default 100), a new song and a stop flush and silence the output, and setting no output plays the synthesizer again.  libregnum's =tests/test-midi-output.c= checks the sequencer's timing, look-ahead, loops and volume, and the ALSA output's errors.

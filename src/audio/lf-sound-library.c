@@ -22,6 +22,8 @@ struct _LfSoundLibrary {
 	LfVfs      *vfs;     /* owned: DAGGER.SND and the mod overlays */
 	LfSndFile  *snd;     /* owned */
 	GHashTable *cache;   /* GINT_TO_POINTER(clip) -> GBytes (WAV image) */
+	GHashTable *named;   /* name -> GINT_TO_POINTER(clip + 1), 0 + 1 = missing */
+	GPtrArray  *names;   /* clip - LF_SOUND_CLIP_NAMED_BASE -> name (owned by named) */
 };
 
 G_DEFINE_FINAL_TYPE(LfSoundLibrary, lf_sound_library, G_TYPE_OBJECT)
@@ -33,6 +35,8 @@ lf_sound_library_dispose(GObject *object)
 
 	self = LF_SOUND_LIBRARY(object);
 	g_clear_pointer(&self->cache, g_hash_table_unref);
+	g_clear_pointer(&self->names, g_ptr_array_unref);
+	g_clear_pointer(&self->named, g_hash_table_unref);
 	g_clear_object(&self->snd);
 	g_clear_object(&self->vfs);
 	G_OBJECT_CLASS(lf_sound_library_parent_class)->dispose(object);
@@ -49,6 +53,8 @@ lf_sound_library_init(LfSoundLibrary *self)
 {
 	self->cache = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                    (GDestroyNotify)g_bytes_unref);
+	self->named = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->names = g_ptr_array_new();
 }
 
 /* ---------------------------------------------------------------- */
@@ -216,14 +222,95 @@ lf_sound_library_get_clip_for_id(
 	return lf_snd_file_get_record_index(self->snd, id);
 }
 
-/* the replacement of a clip: Sound/<ClipName>.wav|.ogg, sound/<index>.wav */
+/* the loose file of a named clip: Sound/<name>.wav, then .ogg */
+static gchar *
+find_named_file(
+	LfSoundLibrary  *self,
+	const gchar     *name,
+	const gchar    **out_owner
+){
+	g_autofree gchar *wav = NULL;
+	g_autofree gchar *ogg = NULL;
+	const gchar *candidates[3];
+
+	wav = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.wav", name);
+	ogg = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.ogg", name);
+	candidates[0] = wav;
+	candidates[1] = ogg;
+	candidates[2] = NULL;
+	return lf_vfs_find_override_first(self->vfs, candidates, out_owner, NULL);
+}
+
+/*
+ * find_override:
+ * The replacement of a clip: Sound/<ClipName>.wav|.ogg,
+ * sound/<index>.wav; a named clip's own file.
+ */
 static gchar *
 find_override(
 	LfSoundLibrary  *self,
 	gint             clip,
 	const gchar    **out_owner
 ){
+	if (clip >= LF_SOUND_CLIP_NAMED_BASE) {
+		const gchar *name;
+
+		name = lf_sound_library_get_clip_file_name(self, clip);
+		if (out_owner != NULL)
+			*out_owner = NULL;
+		return name != NULL ? find_named_file(self, name, out_owner) : NULL;
+	}
 	return lf_dfu_find_sound(self->vfs, clip, out_owner);
+}
+
+/*
+ * lf_sound_library_find_named_clip:
+ * The registry keeps every name it was asked for: a found one maps to
+ * its clip index (+1, so 0 is free for "not asked"), a missing one to 1
+ * (clip 0 + 1 is never a named clip), until the cache is cleared.
+ */
+gint
+lf_sound_library_find_named_clip(
+	LfSoundLibrary *self,
+	const gchar    *name
+){
+	g_autofree gchar *path = NULL;
+	gpointer known;
+	gchar *key;
+	gint clip;
+
+	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), LF_SOUND_CLIP_NONE);
+	g_return_val_if_fail(name != NULL, LF_SOUND_CLIP_NONE);
+
+	if (name[0] == '\0' || strchr(name, '/') != NULL || strstr(name, "..") != NULL)
+		return LF_SOUND_CLIP_NONE;
+	known = g_hash_table_lookup(self->named, name);
+	if (known != NULL)
+		return GPOINTER_TO_INT(known) > 1 ? GPOINTER_TO_INT(known) - 1 : LF_SOUND_CLIP_NONE;
+
+	key = g_strdup(name);
+	path = find_named_file(self, name, NULL);
+	if (path == NULL) {
+		g_hash_table_insert(self->named, key, GINT_TO_POINTER(1));
+		return LF_SOUND_CLIP_NONE;
+	}
+	/* found names stay registered (their index never changes) */
+	clip = LF_SOUND_CLIP_NAMED_BASE + (gint)self->names->len;
+	g_ptr_array_add(self->names, key);
+	g_hash_table_insert(self->named, key, GINT_TO_POINTER(clip + 1));
+	return clip;
+}
+
+const gchar *
+lf_sound_library_get_clip_file_name(
+	LfSoundLibrary *self,
+	gint            clip
+){
+	g_return_val_if_fail(LF_IS_SOUND_LIBRARY(self), NULL);
+
+	if (clip < LF_SOUND_CLIP_NAMED_BASE || (guint)(clip - LF_SOUND_CLIP_NAMED_BASE) >= self->names->len)
+		return NULL;
+	return (const gchar *)g_ptr_array_index(self->names, clip - LF_SOUND_CLIP_NAMED_BASE);
 }
 
 gboolean
@@ -352,10 +439,25 @@ lf_sound_library_get_duration(
 	return lf_sound_wav_get_duration(wav);
 }
 
+/* a name remembered as missing */
+static gboolean
+is_missing_name(
+	gpointer key,
+	gpointer value,
+	gpointer user_data
+){
+	(void)key;
+	(void)user_data;
+	return GPOINTER_TO_INT(value) == 1;
+}
+
+/* the WAV images, and the names remembered as missing (found ones keep
+ * their clip index for good) */
 void
 lf_sound_library_clear_cache(LfSoundLibrary *self)
 {
 	g_return_if_fail(LF_IS_SOUND_LIBRARY(self));
 
 	g_hash_table_remove_all(self->cache);
+	g_hash_table_foreach_remove(self->named, is_missing_name, NULL);
 }
