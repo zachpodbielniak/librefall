@@ -1766,6 +1766,9 @@ create_m7(LfSession *self)
 	/* U13.2: the world quest boards (save section "worldquests"), the
 	 * quest log's objective source; idle while worldquests.enabled is off */
 	lf_world_quests_attach(self);
+	/* U13.3: hunts (save section "hunts"; after the ledger: revenants
+	 * can be prey) */
+	lf_hunts_attach(self);
 }
 
 /*

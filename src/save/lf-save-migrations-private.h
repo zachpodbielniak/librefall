@@ -83,6 +83,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_DELVES         (1)   /* delves/lf-delves.c (U12.5) */
 #define LF_SAVE_VERSION_PROFESSIONS    (1)   /* professions/lf-professions.c (U13.1) */
 #define LF_SAVE_VERSION_WORLD_QUESTS   (1)   /* worldquests/lf-world-quests.c (U13.2) */
+#define LF_SAVE_VERSION_HUNTS          (1)   /* hunts/lf-hunts.c (U13.3) */
 
 /*
  * lf_save_migrations_builtin_version:

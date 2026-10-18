@@ -570,6 +570,11 @@
 #include "worldquests/lf-world-quests.h"
 #include "ui/windows/worldquests/lf-ui-world-quests.h"
 
+/* M13 (U13.3): hunts */
+#include "hunts/lf-prey.h"
+#include "hunts/lf-hunts.h"
+#include "ui/windows/hunts/lf-ui-hunts.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

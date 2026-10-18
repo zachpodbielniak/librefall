@@ -115,6 +115,7 @@ static const struct {
 	{ "professions", "Professions", "interface" },
 	{ "materials-bag", "Materials bag", "interface" },
 	{ "world-quests", "World quest board", "interface" },
+	{ "hunt-board", "Hunt board", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

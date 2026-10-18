@@ -581,6 +581,18 @@ fishing:
   # A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides)
   timing-act: true
 
+hunts:
+  # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)
+  enabled: false
+  # On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13)
+  torment: true
+  # A prey tracked close may ambush the player: it appears behind them and strikes first (M13)
+  ambush: true
+  # Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13)
+  map-marks: true
+  # The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)
+  board-anywhere: false
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -699,6 +711,7 @@ input:
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]
   hud-layout: ["End"]
+  hunt-board: ["KPAdd"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]
   item-maker: ["Equal"]

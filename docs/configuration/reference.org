@@ -256,6 +256,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =delves.size= | integer | =2= | 1 .. 4 | With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) |
 | =delves.objective= | integer | =60= | 10 .. 100 | With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) |
 | =delves.affixes= | boolean | =true= |  | With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12) |
+| =hunts.enabled= | boolean | =false= |  | Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns) |
+| =hunts.torment= | boolean | =true= |  | On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13) |
+| =hunts.ambush= | boolean | =true= |  | A prey tracked close may ambush the player: it appears behind them and strikes first (M13) |
+| =hunts.map-marks= | boolean | =true= |  | Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13) |
+| =hunts.board-anywhere= | boolean | =false= |  | The hunt board key opens the board anywhere, not only in taverns and guild halls (M13) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

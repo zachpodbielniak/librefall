@@ -243,6 +243,10 @@ G_BEGIN_DECLS
  *   its rewards handed out (broadcast; M13 U13.2)
  * @LF_HOOK_WORLD_QUEST_EXPIRED: a world quest's time ran out before it
  *   was done; the board rolls its replacement (broadcast; M13 U13.2)
+ * @LF_HOOK_HUNT_STARTED: the player took a prey from a hunt board
+ *   (broadcast; M13 U13.3, docs/entity/hunts.org)
+ * @LF_HOOK_HUNT_ENDED: a hunt ended: the prey slain or spared, the hunt
+ *   abandoned or failed (broadcast; M13 U13.3)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -437,6 +441,10 @@ typedef enum {
 	LF_HOOK_WORLD_QUEST_STARTED,
 	LF_HOOK_WORLD_QUEST_COMPLETED,
 	LF_HOOK_WORLD_QUEST_EXPIRED,
+
+	/* M13 (U13.3): hunts */
+	LF_HOOK_HUNT_STARTED,
+	LF_HOOK_HUNT_ENDED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1910,6 +1918,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
  * @LF_UI_WINDOW_KIND_WORLD_QUESTS: the world quest board of the
  *   player's region (M13, U13.2)
+ * @LF_UI_WINDOW_KIND_HUNT_BOARD: the hunt board: prey to take, the hunt
+ *   under way, the hunt vendor (M13, U13.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1972,7 +1982,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_PROFESSIONS,
 	LF_UI_WINDOW_KIND_RECIPES,
 	LF_UI_WINDOW_KIND_MATERIALS_BAG,
-	LF_UI_WINDOW_KIND_WORLD_QUESTS
+	LF_UI_WINDOW_KIND_WORLD_QUESTS,
+	LF_UI_WINDOW_KIND_HUNT_BOARD
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

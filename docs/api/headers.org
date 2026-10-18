@@ -731,3 +731,6 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =professions/lf-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
 | =professions/lf-fishing.h= | [[file:../professions/fishing.org][professions/fishing.org]] |
 | =ui/windows/professions/lf-ui-professions.h= | [[file:../professions/professions.org][professions/professions.org]] |
+| =hunts/lf-prey.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
+| =hunts/lf-hunts.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
+| =ui/windows/hunts/lf-ui-hunts.h= | [[file:../entity/hunts.org][entity/hunts.org]] |

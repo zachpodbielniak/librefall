@@ -842,6 +842,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M13 (U13.2) */
 	case LF_UI_WINDOW_KIND_WORLD_QUESTS:
 		return LF_UI_WORLD_QUESTS_WINDOW_NAME;
+	/* M13 (U13.3) */
+	case LF_UI_WINDOW_KIND_HUNT_BOARD:
+		return LF_UI_HUNT_BOARD_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1591,7 +1594,9 @@ lf_ui_windows_install(
 		/* M10 (U10.3) */
 		LF_UI_STEED_YARD_WINDOW_NAME, LF_UI_HOLDINGS_WINDOW_NAME,
 		/* M11 (U11.1) */
-		LF_UI_LOOT_BANNER_NAME
+		LF_UI_LOOT_BANNER_NAME,
+		/* M13 (U13.3) */
+		LF_UI_HUNT_BOARD_WINDOW_NAME, LF_UI_HUNT_TRACKER_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1677,7 +1682,9 @@ lf_ui_windows_install(
 	    /* M13 (U13.1): the fishing HUD (the windows are built on first open) */
 	    !lf_ui_professions_install(ui, session, &local) ||
 	    /* M13 (U13.2): the world quest board (built on first open) */
-	    !lf_ui_world_quests_install(ui, session, &local)) {
+	    !lf_ui_world_quests_install(ui, session, &local) ||
+	    /* M13 (U13.3): the hunt board, the hunt tracker, the hunt's words */
+	    !lf_ui_hunts_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -2008,6 +2015,10 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.2): the world quest board (keypad 2) */
 	if (lf_ui_world_quests_handle_action(ui, action))
+		return TRUE;
+
+	/* M13 (U13.3): the hunt board (keypad 3) */
+	if (lf_ui_hunts_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

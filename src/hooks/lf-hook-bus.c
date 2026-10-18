@@ -193,6 +193,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_WORLD_QUEST_STARTED:
 	case LF_HOOK_WORLD_QUEST_COMPLETED:
 	case LF_HOOK_WORLD_QUEST_EXPIRED:
+	/* M13 (U13.3): hunts */
+	case LF_HOOK_HUNT_STARTED:
+	case LF_HOOK_HUNT_ENDED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

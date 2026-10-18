@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", NULL
 };
 
@@ -324,6 +324,13 @@ enum {
 	PROP_DELVES_OBJECTIVE,
 	PROP_DELVES_AFFIXES,
 
+	/* hunts: (M13 U13.3) */
+	PROP_HUNTS_ENABLED,
+	PROP_HUNTS_TORMENT,
+	PROP_HUNTS_AMBUSH,
+	PROP_HUNTS_MAP_MARKS,
+	PROP_HUNTS_BOARD_ANYWHERE,
+
 	/* saves: */
 	PROP_SAVES_DIR,
 	PROP_SAVES_AUTOSAVE,
@@ -524,7 +531,11 @@ static const DefaultBinding default_bindings[] = {
 	{ "materials-bag",            { "KP1", NULL } },
 	{ "loot-codex",               { "Apostrophe", NULL } },
 	/* M13 (U13.2): the world quest board (with worldquests.enabled) */
-	{ "world-quests",             { "KP2", NULL } }
+	{ "world-quests",             { "KP2", NULL } },
+	{ "loot-codex",               { "Apostrophe", NULL } },
+	/* M13 (U13.3): the hunt board (with hunts.enabled, in taverns and
+	 * guild halls) */
+	{ "hunt-board",               { "KP3", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */
@@ -3376,6 +3387,56 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_DELVES_AFFIXES] = g_param_spec_boolean("delves-affixes", NULL,
 		"With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-enabled:
+	 *
+	 * Hunts: prey from the hunt boards.
+	 */
+	properties[PROP_HUNTS_ENABLED] = g_param_spec_boolean("hunts-enabled", NULL,
+		"Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or "
+		"nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, "
+		"kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: "
+		"Daggerfall's taverns)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-torment:
+	 *
+	 * The prey harries its hunter.
+	 */
+	properties[PROP_HUNTS_TORMENT] = g_param_spec_boolean("hunts-torment", NULL,
+		"On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, "
+		"a curse slows the player's steps or spoils the aim, or it steals gold (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-ambush:
+	 *
+	 * The prey may strike first.
+	 */
+	properties[PROP_HUNTS_AMBUSH] = g_param_spec_boolean("hunts-ambush", NULL,
+		"A prey tracked close may ambush the player: it appears behind them and strikes first (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-map-marks:
+	 *
+	 * Signs and lairs on the map.
+	 */
+	properties[PROP_HUNTS_MAP_MARKS] = g_param_spec_boolean("hunts-map-marks", NULL,
+		"Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next "
+		"one chosen so its beacon and compass mark lead there (M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-board-anywhere:
+	 *
+	 * The hunt board opens anywhere.
+	 */
+	properties[PROP_HUNTS_BOARD_ANYWHERE] = g_param_spec_boolean("hunts-board-anywhere", NULL,
+		"The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)",
+		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
