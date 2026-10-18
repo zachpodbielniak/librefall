@@ -14,6 +14,7 @@
 
 #include "lf-game-private.h"
 #include "world/lf-sky-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -77,6 +78,18 @@ lf_game_present_sky(
 		lf_overworld_set_sky_view(overworld, view);
 	lf_sky_view_sync(view, game->session, overworld, delta);
 
+	/* U14.10: the lit shader lays the snow and the clouds' shadows over
+	 * terrain, buildings and props itself (nothing drawn twice); outside
+	 * only */
+	{
+		LfLighting *lighting;
+
+		lighting = lf_session_get_lighting(game->session);
+		if (lighting != NULL && lf_lighting_get_light_set(lighting) != NULL)
+			lrg_light_set_set_ground_overlay(lf_lighting_get_light_set(lighting),
+			                                 lf_sky_view_get_lit_overlay(view));
+	}
+
 	/* the storm overhead: bolts and thunder by distance */
 	if (game->weather_view != NULL) {
 		delayed = FALSE;
@@ -99,6 +112,11 @@ lf_game_shutdown_sky(LfGame *game)
 	view = (LfSkyView *)g_object_get_data(G_OBJECT(game), SKY_VIEW_KEY);
 	if (view == NULL)
 		return;
+	/* the lighting must not keep the overlay (and its shader) past the window */
+	if (game->session != NULL && lf_session_get_lighting(game->session) != NULL &&
+	    lf_lighting_get_light_set(lf_session_get_lighting(game->session)) != NULL)
+		lrg_light_set_set_ground_overlay(lf_lighting_get_light_set(lf_session_get_lighting(game->session)),
+		                                 NULL);
 	lf_sky_view_release_gpu(view);
 	world = game->session != NULL ? lf_session_get_world(game->session) : NULL;
 	if (world != NULL && lf_world_get_overworld(world) != NULL)

@@ -595,27 +595,6 @@ lf_model_batch_draw_windows(
 	lrg_static_batch_set_shader(self->batch, NULL);
 }
 
-/*
- * lf_model_batch_draw_with:
- * M14 (U14.10): every chunk once more with @shader and nothing else (the
- * overlay pass of snow and cloud shadows over buildings); the batch does
- * not keep the shader.
- */
-void
-lf_model_batch_draw_with(
-	LfModelBatch *self,
-	GrlShader    *shader
-){
-	g_return_if_fail(LF_IS_MODEL_BATCH(self));
-	g_return_if_fail(GRL_IS_SHADER(shader));
-
-	if (!lrg_static_batch_is_uploaded(self->batch))
-		return;
-	lrg_static_batch_set_shader(self->batch, shader);
-	lrg_static_batch_draw(self->batch, LRG_STATIC_BATCH_ALL_LAYERS);
-	lrg_static_batch_set_shader(self->batch, NULL);
-}
-
 void
 lf_model_batch_draw(
 	LfModelBatch *self,

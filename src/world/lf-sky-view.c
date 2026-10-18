@@ -697,6 +697,8 @@ lf_sky_view_sync(
 
 		lf_streaming_plan_get_absolute_origin(lf_overworld_get_streaming_plan(overworld), origin);
 		lrg_cloud_layer_set_world_origin(self->clouds, origin[0], origin[1], origin[2]);
+		/* the lit shader's overlay places the clouds and the tracks by it too */
+		lrg_ground_overlay_set_origin(self->overlay, origin[0], origin[1], origin[2]);
 	}
 	lrg_ground_overlay_set_sun_direction(self->overlay, self->towards_sun);
 	lrg_ground_overlay_set_cloud_layer(self->overlay, self->shadows_on ? self->clouds : NULL);
@@ -989,36 +991,14 @@ lf_sky_view_begin_ground(
 	return lrg_ground_overlay_begin(self->overlay, terrain);
 }
 
-GrlShader *
-lf_sky_view_begin_objects(
-	LfSkyView  *self,
-	LrgTerrain *terrain
-){
-	gdouble origin[3];
-
-	g_return_val_if_fail(LF_IS_SKY_VIEW(self), NULL);
-	g_return_val_if_fail(LRG_IS_TERRAIN(terrain), NULL);
-
-	if (!self->shadows_on && !self->snow_on)
-		return NULL;
-	lrg_terrain_get_origin(terrain, &origin[0], &origin[1], &origin[2]);
-	return lrg_ground_overlay_begin_objects(self->overlay, origin);
-}
-
-void
-lf_sky_view_set_object_matrix(
-	LfSkyView    *self,
-	const gfloat *matrix
-){
-	g_return_if_fail(LF_IS_SKY_VIEW(self));
-	lrg_ground_overlay_set_model_matrix(self->overlay, matrix);
-}
-
-void
-lf_sky_view_end_objects(LfSkyView *self)
+LrgGroundOverlay *
+lf_sky_view_get_lit_overlay(LfSkyView *self)
 {
-	g_return_if_fail(LF_IS_SKY_VIEW(self));
-	lrg_ground_overlay_end_objects(self->overlay);
+	g_return_val_if_fail(LF_IS_SKY_VIEW(self), NULL);
+
+	if (!self->outside || (!self->shadows_on && !self->snow_on))
+		return NULL;
+	return self->overlay;
 }
 
 void

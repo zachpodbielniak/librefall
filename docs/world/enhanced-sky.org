@@ -94,13 +94,15 @@ With =weather.snow-cover= the atmosphere's =LrgSnowCover= follows the player out
 
 ** Over buildings and models (U14.10)
 
-=LfOverworld= draws a third overlay pass after the pixel scenes (=draw_scene_overlay()= in =lf-overworld.c=): =lf_sky_view_begin_objects()= (libregnum's =lrg_ground_overlay_begin_objects()=, the clouds and the tracks placed by the terrain's floating origin) and, for every pixel scene the camera sees, =lf_scene_draw_overlay()= draws the scene's static models, its objects and its props once more with the overlay's shader, each under the matrix the lit pass drew it with (the scene's anchor translation, an object's or prop's own transform), handed to the shader as =matStack= because rlgl's matrix stack is not in a shader's model matrix.  So:
+The overlay is no longer a second draw of the terrain.  =lf_game_present_sky()= hands the sky view's overlay to the lighting's light set every frame (=lf_sky_view_get_lit_overlay()=: the overlay while the player is outside and snow or the clouds' shadows are on, nothing in an interior or a dungeon) and libregnum's lit shader (=lrg_light_set_set_ground_overlay()=, [[file:../../deps/libregnum/docs/modules/weather/index.org][weather module]]) lays the snow and the shadows over whatever it draws, in the same pass: the terrain, and every building, model and prop of the pixel scenes.  So:
 
-- cloud shadows fall on every model surface along the sun, houses and walls included, not only on the ground;
-- snow lies on what faces up (normal y from 0.55 to 0.85: roofs, ledges, flat tops; none on walls), patchy while thin and lit by the day like the ground's;
-- texels of the models' textures with alpha under 0.35 get nothing (fences, grates);
-- flats (trees, people, animals as billboards) take neither: a sprite has no up.  Dungeons and interiors have no weather;
-- the pass runs only when snow lies or the cloud shadows are on and is skipped in a shadow pass.  =tests/window/m14-gaps.lua= shows the roofs bare, white and under the clouds.
+- cloud shadows fall on every lit surface along the sun, houses and walls included;
+- snow lies on what faces up (normal y from 0.55 to 0.85: roofs, ledges, flat tops; none on walls), patchy while thin and lit by the day like the ground's, with the player's tracks in it;
+- the overlay places the clouds and the tracks by the streaming plan's absolute origin (=lrg_ground_overlay_set_origin()=, set by =lf_sky_view_sync()= beside the cloud layer's world origin);
+- flats (trees, people, animals as billboards) take neither: a sprite has no up and they are drawn by the billboard shader.  Dungeons and interiors have no weather;
+- no extra draw call and no second set of vertices: the cost is the overlay's few noise lookups per lit fragment, nothing when it has nothing to show.  Before U14.10 the terrain was drawn twice at ultra (a blended pass of the same chunks, 3 .. 6 ms GPU in the city lines); =lf_overworld_draw()= keeps that pass only for a draw without lighting (=LIBREFALL_NO_LIGHTING=) and never in a shadow pass.
+
+=tests/window/m14-gaps.lua= shows Daggerfall's roofs bare, under snow in summer and under the clouds (with and without cloud shadows).
 
 * Seasonal nature flats
 

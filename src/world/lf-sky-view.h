@@ -229,44 +229,20 @@ lf_sky_view_begin_ground(
 );
 
 /**
- * lf_sky_view_begin_objects: (skip)
+ * lf_sky_view_get_lit_overlay: (skip)
  * @self: an #LfSkyView
- * @terrain: the overworld's terrain (its floating origin places the
- *   clouds and the tracks)
  *
- * Starts the same overlay over the pixel scenes' models, objects and
- * props (lrg_ground_overlay_begin_objects()): roofs take the snow, every
- * surface the cloud shadows.  Draw the scenes with the returned shader
- * (lf_scene_draw_overlay()), then lf_sky_view_end_objects().
+ * U14.10: the ground overlay for the lighting's lit shader
+ * (lrg_light_set_set_ground_overlay()): lying snow on what faces up and
+ * the clouds' shadows on terrain, buildings, models and props in the
+ * pass that draws them, so there is no second draw.
  *
- * Returns: (transfer none) (nullable): the shader, %NULL when there is
- *   nothing to overlay
+ * Returns: (transfer none) (nullable): the overlay while the player is
+ *   outside and snow or cloud shadows are on, else %NULL (interiors and
+ *   dungeons have no weather)
  */
-GrlShader *
-lf_sky_view_begin_objects(
-	LfSkyView  *self,
-	LrgTerrain *terrain
-);
-
-/**
- * lf_sky_view_set_object_matrix: (skip)
- * @self: an #LfSkyView
- * @matrix: (array fixed-size=16): the matrix the next draw sits under
- *
- * See lrg_ground_overlay_set_model_matrix().
- */
-void
-lf_sky_view_set_object_matrix(
-	LfSkyView    *self,
-	const gfloat *matrix
-);
-
-/**
- * lf_sky_view_end_objects: (skip)
- * @self: an #LfSkyView
- */
-void
-lf_sky_view_end_objects(LfSkyView *self);
+LrgGroundOverlay *
+lf_sky_view_get_lit_overlay(LfSkyView *self);
 
 /**
  * lf_sky_view_end_ground: (skip)
