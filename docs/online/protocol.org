@@ -38,7 +38,7 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 71 | =loot-roll= | server | =(ussyuyu)=: roll id, item, looter's display name, tier, value, mode (0 roll, 1 assign), seconds | 512 B | an item waits for the player's roll or assignment |
 | 72 | =loot-award= | server | =(usssyuay)=: roll id (0: none), item, winner, winner's display name, =LfPartyRollChoice=, roll (0 .. 100), the item's state (the winner only, else empty) | 8.5 KiB | who got an item |
 | 73 | =credit= | server | =(ssis)=: account, display name, mobile id, the foe's name | 512 B | a member near the player killed a foe |
-| 11 | =world-action= | client | =(ytsu)=: =LfWorldAction= (=attack=, =use=, =open=, =take=, =rest=, =stop-rest=, =inspect=, =equip=, =unequip=, =mail-list=, =mail-take=, =character=, =travel=, =stop-travel=), target entity, letter id or travel target (map X in the high 32 bits, Y in the low; X below 1000, Y below 500), text (up to 64 bytes), number (=travel=: the journey's game minutes, 1 .. 86400) | 512 B | a request to the shared world (U17.1, [[file:world.org][world.org]]) |
+| 11 | =world-action= | client | =(ytsu)=: =LfWorldAction= (=attack=, =use=, =open=, =take=, =rest=, =stop-rest=, =inspect=, =equip=, =unequip=, =mail-list=, =mail-take=, =character=, =travel=, =stop-travel=; U17.3: =heal= with the patient's account as text, =taunt= on a foe, =bots= with text =fill [ROLE ...]= (number the count, up to 64 bytes of text), =dismiss= or =list=, [[file:bots.org][bots.org]]), target entity, letter id or travel target (map X in the high 32 bits, Y in the low; X below 1000, Y below 500), text (up to 64 bytes), number (=travel=: the journey's game minutes, 1 .. 86400) | 512 B | a request to the shared world (U17.1, [[file:world.org][world.org]]) |
 | 12 | =import= | client | =(ssuuuuaya(syuay))=: name, class, level, health, maximum health, gold, eight attributes, up to 64 items (name, tier, value, state) | 531 KiB | the offline character to import once |
 | 13 | =mail= | client | =(sssuat)=: recipient, subject (64), text (1024), gold, up to four realm item ids | 2 KiB | a letter |
 | 14 | =cloud= | client | =(ysay)=: =LfWorldCloudOp= (=list=, =put=, =get=, =delete=), slot (empty for =list=, else a valid save slot name), the zlib save file (=put= only, up to 900 KiB) | 901 KiB | a cloud save request |
@@ -81,3 +81,8 @@ The hello names the client's librefall version (=LF_VERSION_STRING=) and protoco
 | =interior:custom:NAME= | a custom interior (the large wagon), NAME 1 to 64 of letters, digits, =_ - . : /= |
 
 Numbers have no leading zeros, so every room has one spelling.  =lf_online_room_key_for_world()= gives the client's current room.
+
+* Bots on the wire (U17.3)
+
+A realm's bots ([[file:bots.org][bots.org]]) have no connection: they never send or receive a frame.  Clients see their bodies as player bodies (=LF_ONLINE_ENTITY_PLAYER=) whose state flags carry =LF_ONLINE_PLAYER_FLAG_BOT= (bit 0; a person's body has 0), their accounts start with =bot-= (no person may register one) and they appear in group states and events like any member.  The protocol version is unchanged: no payload changed, the world-action enumeration only grew (=heal=, =taunt=, =bots=).
+

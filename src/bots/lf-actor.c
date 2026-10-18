@@ -8,7 +8,10 @@
  * actor shares, built on its #LfEntity: the taunt (the foe's AI turns
  * on the body), the heal (a Heal-Health spell priced by the game's
  * cost formula and delivered through the target's effect manager) and
- * the healing potion (lf_potion_drink()).
+ * the healing potion (lf_potion_drink()).  U17.3 added the senses an
+ * actor outside a session supplies itself (its bodies, piles, foes'
+ * targets) and the actions it does its own way (taunt, heal, rest);
+ * each defaults to the session's, so the offline actors are unchanged.
  */
 
 #include "librefall.h"
@@ -39,6 +42,211 @@ static void
 lf_actor_default_init(LfActorInterface *iface)
 {
 	(void)iface;
+}
+
+/* =========================================================================
+ * LfBotPile
+ * ========================================================================= */
+
+typedef struct {
+	guint64   id;
+	gchar    *name;
+	gint      value;
+	gboolean  currency;
+	LfItem   *item;
+} PileItem;
+
+struct _LfBotPile {
+	gint         ref_count;
+	guint64      id;
+	gfloat       position[3];
+	LfEntity    *owner;
+	LfContainer *container;
+	GArray      *items;       /* PileItem */
+};
+
+G_DEFINE_BOXED_TYPE(LfBotPile, lf_bot_pile, lf_bot_pile_ref, lf_bot_pile_unref)
+
+static void
+pile_item_clear(gpointer data)
+{
+	PileItem *item;
+
+	item = (PileItem *)data;
+	g_free(item->name);
+	g_clear_object(&item->item);
+}
+
+LfBotPile *
+lf_bot_pile_new(
+	guint64       id,
+	const gfloat *position,
+	LfEntity     *owner
+){
+	LfBotPile *self;
+
+	g_return_val_if_fail(position != NULL, NULL);
+	g_return_val_if_fail(owner == NULL || LF_IS_ENTITY(owner), NULL);
+
+	self = g_new0(LfBotPile, 1);
+	self->ref_count = 1;
+	self->id = id;
+	memcpy(self->position, position, sizeof(self->position));
+	self->owner = owner != NULL ? (LfEntity *)g_object_ref(owner) : NULL;
+	self->items = g_array_new(FALSE, TRUE, sizeof(PileItem));
+	g_array_set_clear_func(self->items, pile_item_clear);
+	return self;
+}
+
+LfBotPile *
+lf_bot_pile_ref(LfBotPile *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	g_atomic_int_inc(&self->ref_count);
+	return self;
+}
+
+void
+lf_bot_pile_unref(LfBotPile *self)
+{
+	g_return_if_fail(self != NULL);
+
+	if (!g_atomic_int_dec_and_test(&self->ref_count))
+		return;
+	g_clear_object(&self->owner);
+	g_clear_object(&self->container);
+	g_array_unref(self->items);
+	g_free(self);
+}
+
+void
+lf_bot_pile_add_item(
+	LfBotPile   *self,
+	guint64      item_id,
+	const gchar *name,
+	gint         value,
+	gboolean     currency,
+	LfItem      *item
+){
+	PileItem entry;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(item == NULL || LF_IS_ITEM(item));
+
+	entry.id = item_id;
+	entry.name = g_strdup(name != NULL ? name : "");
+	entry.value = value;
+	entry.currency = currency;
+	entry.item = item != NULL ? (LfItem *)g_object_ref(item) : NULL;
+	g_array_append_val(self->items, entry);
+}
+
+guint64
+lf_bot_pile_get_id(LfBotPile *self)
+{
+	g_return_val_if_fail(self != NULL, 0);
+	return self->id;
+}
+
+void
+lf_bot_pile_get_position(
+	LfBotPile *self,
+	gfloat    *out_position
+){
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(out_position != NULL);
+
+	memcpy(out_position, self->position, sizeof(self->position));
+}
+
+LfEntity *
+lf_bot_pile_get_owner(LfBotPile *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->owner;
+}
+
+void
+lf_bot_pile_set_container(
+	LfBotPile   *self,
+	LfContainer *container
+){
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(container == NULL || LF_IS_CONTAINER(container));
+
+	g_set_object(&self->container, container);
+}
+
+LfContainer *
+lf_bot_pile_get_container(LfBotPile *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->container;
+}
+
+guint
+lf_bot_pile_get_count(LfBotPile *self)
+{
+	g_return_val_if_fail(self != NULL, 0);
+	return self->items->len;
+}
+
+guint64
+lf_bot_pile_get_item(
+	LfBotPile *self,
+	guint      index,
+	gint      *out_value,
+	gboolean  *out_currency
+){
+	PileItem *item;
+
+	g_return_val_if_fail(self != NULL, 0);
+
+	if (index >= self->items->len) {
+		if (out_value != NULL)
+			*out_value = 0;
+		if (out_currency != NULL)
+			*out_currency = FALSE;
+		return 0;
+	}
+	item = &g_array_index(self->items, PileItem, index);
+	if (out_value != NULL)
+		*out_value = item->value;
+	if (out_currency != NULL)
+		*out_currency = item->currency;
+	return item->id;
+}
+
+const gchar *
+lf_bot_pile_get_item_name(
+	LfBotPile *self,
+	guint      index
+){
+	g_return_val_if_fail(self != NULL, NULL);
+
+	if (index >= self->items->len)
+		return NULL;
+	return g_array_index(self->items, PileItem, index).name;
+}
+
+LfItem *
+lf_bot_pile_find_item(
+	LfBotPile *self,
+	guint64    item_id
+){
+	guint i;
+
+	g_return_val_if_fail(self != NULL, NULL);
+
+	for (i = 0; i < self->items->len; i++) {
+		PileItem *item;
+
+		item = &g_array_index(self->items, PileItem, i);
+		if (item->id == item_id)
+			return item->item;
+	}
+	return NULL;
 }
 
 /* --- dispatchers --- */
@@ -189,6 +397,160 @@ lf_actor_closes_in(LfActor *self)
 	return iface->closes_in != NULL && iface->closes_in(self);
 }
 
+/* --- U17.3: senses and actions with the session's defaults --- */
+
+GPtrArray *
+lf_actor_list_bodies(LfActor *self)
+{
+	LfActorInterface *iface;
+	LfEntityManager *manager;
+	LfSession *session;
+	GPtrArray *bodies;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ACTOR(self), NULL);
+
+	iface = LF_ACTOR_GET_IFACE(self);
+	if (iface->list_bodies != NULL)
+		return iface->list_bodies(self);
+	bodies = g_ptr_array_new();
+	session = lf_actor_get_session(self);
+	manager = session != NULL ? lf_session_get_entities(session) : NULL;
+	if (manager == NULL)
+		return bodies;
+	for (i = 0; i < lf_entity_manager_get_count(manager); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(manager, i);
+		if (entity != NULL)
+			g_ptr_array_add(bodies, entity);
+	}
+	return bodies;
+}
+
+gboolean
+lf_actor_is_hostile(
+	LfActor  *self,
+	LfEntity *body
+){
+	LfActorInterface *iface;
+
+	g_return_val_if_fail(LF_IS_ACTOR(self), FALSE);
+	g_return_val_if_fail(LF_IS_ENTITY(body), FALSE);
+
+	iface = LF_ACTOR_GET_IFACE(self);
+	if (iface->is_hostile != NULL)
+		return iface->is_hostile(self, body);
+	return LF_IS_ENEMY(body) && lf_enemy_is_hostile(LF_ENEMY(body));
+}
+
+LfEntity *
+lf_actor_get_foe_target(
+	LfActor  *self,
+	LfEntity *foe
+){
+	LfActorInterface *iface;
+	LfEnemyAi *ai;
+
+	g_return_val_if_fail(LF_IS_ACTOR(self), NULL);
+	g_return_val_if_fail(LF_IS_ENTITY(foe), NULL);
+
+	iface = LF_ACTOR_GET_IFACE(self);
+	if (iface->get_foe_target != NULL)
+		return iface->get_foe_target(self, foe);
+	ai = LF_IS_ENEMY(foe) ? lf_enemy_get_ai(LF_ENEMY(foe)) : NULL;
+	return ai != NULL ? lf_enemy_ai_get_target(ai) : NULL;
+}
+
+GPtrArray *
+lf_actor_list_piles(LfActor *self)
+{
+	LfActorInterface *iface;
+	LfLootSystem *loot;
+	LfSession *session;
+	GPtrArray *piles;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ACTOR(self), NULL);
+
+	iface = LF_ACTOR_GET_IFACE(self);
+	if (iface->list_piles != NULL)
+		return iface->list_piles(self);
+	piles = g_ptr_array_new_with_free_func((GDestroyNotify)lf_bot_pile_unref);
+	session = lf_actor_get_session(self);
+	loot = session != NULL ? lf_session_get_loot(session) : NULL;
+	if (loot == NULL)
+		return piles;
+	/* the session's containers, their items by uid */
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *container;
+		LfItemCollection *items;
+		LfBotPile *pile;
+		gfloat position[3];
+		guint j;
+
+		container = lf_loot_system_get_container(loot, i);
+		lf_container_get_position(container, position);
+		pile = lf_bot_pile_new(lf_container_get_load_id(container), position,
+		                       lf_container_get_entity(container));
+		lf_bot_pile_set_container(pile, container);
+		items = lf_container_get_items(container);
+		for (j = 0; j < lf_item_collection_get_count(items); j++) {
+			LfItem *item;
+
+			item = lf_item_collection_get_item(items, j);
+			lf_bot_pile_add_item(pile, lf_item_get_uid(item), lf_item_get_name(item),
+			                     lf_item_get_value(item),
+			                     lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY, item);
+		}
+		g_ptr_array_add(piles, pile);
+	}
+	return piles;
+}
+
+gboolean
+lf_actor_take_from_pile(
+	LfActor   *self,
+	LfBotPile *pile,
+	guint64    item_id
+){
+	LfActorInterface *iface;
+	LfItem *item;
+
+	g_return_val_if_fail(LF_IS_ACTOR(self), FALSE);
+	g_return_val_if_fail(pile != NULL, FALSE);
+
+	iface = LF_ACTOR_GET_IFACE(self);
+	if (iface->take_from_pile != NULL)
+		return iface->take_from_pile(self, pile, item_id);
+	item = lf_bot_pile_find_item(pile, item_id);
+	if (item == NULL || lf_bot_pile_get_container(pile) == NULL)
+		return FALSE;
+	return lf_actor_take(self, lf_bot_pile_get_container(pile), item);
+}
+
+void
+lf_actor_set_resting(
+	LfActor  *self,
+	gboolean  resting
+){
+	LfActorInterface *iface;
+
+	g_return_if_fail(LF_IS_ACTOR(self));
+
+	iface = LF_ACTOR_GET_IFACE(self);
+	if (iface->set_resting != NULL)
+		iface->set_resting(self, resting);
+}
+
+gboolean
+lf_actor_rests_itself(LfActor *self)
+{
+	g_return_val_if_fail(LF_IS_ACTOR(self), FALSE);
+
+	return LF_ACTOR_GET_IFACE(self)->set_resting != NULL;
+}
+
 /* --- shared actions --- */
 
 gboolean
@@ -245,6 +607,8 @@ lf_actor_taunt(
 	g_return_val_if_fail(LF_IS_ACTOR(self), FALSE);
 	g_return_val_if_fail(foe == NULL || LF_IS_ENTITY(foe), FALSE);
 
+	if (LF_ACTOR_GET_IFACE(self)->taunt != NULL)
+		return foe != NULL && LF_ACTOR_GET_IFACE(self)->taunt(self, foe);
 	body = lf_actor_get_entity(self);
 	if (body == NULL || foe == NULL || !LF_IS_ENEMY(foe) || lf_entity_is_dead(foe) || foe == body)
 		return FALSE;
@@ -298,6 +662,8 @@ lf_actor_get_heal_cost(LfActor *self)
 
 	g_return_val_if_fail(LF_IS_ACTOR(self), -1);
 
+	if (LF_ACTOR_GET_IFACE(self)->get_heal_cost != NULL)
+		return LF_ACTOR_GET_IFACE(self)->get_heal_cost(self);
 	registry = actor_registry(self);
 	if (registry == NULL)
 		return -1;
@@ -326,6 +692,8 @@ lf_actor_cast_heal(
 	g_return_val_if_fail(LF_IS_ENTITY(target), -1);
 	g_return_val_if_fail(error == NULL || *error == NULL, -1);
 
+	if (LF_ACTOR_GET_IFACE(self)->cast_heal != NULL)
+		return LF_ACTOR_GET_IFACE(self)->cast_heal(self, target, error);
 	caster = lf_actor_get_entity(self);
 	cost = lf_actor_get_heal_cost(self);
 	if (caster == NULL || cost < 0 || lf_entity_get_effects(target) == NULL) {

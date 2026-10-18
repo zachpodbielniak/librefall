@@ -710,6 +710,22 @@ lf_entity_revive(
 	gint      health
 );
 
+/**
+ * lf_entity_set_max_magicka:
+ * @self: an #LfEntity
+ * @max_magicka: maximum spell points (0 or more); current magicka is
+ *   clamped
+ *
+ * Sets the maximum outright, for an entity whose figures come from
+ * elsewhere (M17 U17.3: a server body mirrors a realm character's spell
+ * points).  A later change of intelligence or career derives it again.
+ */
+void
+lf_entity_set_max_magicka(
+	LfEntity *self,
+	gint      max_magicka
+);
+
 /* --- M17 (U17.2): bodies the space records do not keep --- */
 
 /**

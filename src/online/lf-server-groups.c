@@ -1781,27 +1781,47 @@ lf_server_groups_save(
 		Member *leader;
 		guint i;
 
+		Member *first;
+		guint people_count;
+
 		group = (Group *)value;
 		/* a group of one waiting for an answer is not worth keeping */
 		if (lrg_mmo_group_get_size(group->mmo) < 2)
 			continue;
 		members = group_members(self, group);
+		/* U17.3: bots are never stored (they leave with the server): the
+		 * group is kept with its players only, when two or more remain */
 		g_variant_builder_init(&people, G_VARIANT_TYPE("a(ssu)"));
+		first = NULL;
+		people_count = 0;
 		for (i = 0; i < members->len; i++) {
 			Member *member;
 
 			member = (Member *)g_ptr_array_index(members, i);
+			if (lf_server_account_is_bot(member->account))
+				continue;
+			if (first == NULL)
+				first = member;
+			people_count++;
 			g_variant_builder_add(&people, "(ssu)", member->account, member->display,
 			                      (guint32)lrg_mmo_group_get_subgroup(group->mmo, member->id));
 		}
+		if (people_count < 2) {
+			g_variant_builder_clear(&people);
+			continue;
+		}
 		leader = group_leader(self, group);
+		if (leader == NULL || lf_server_account_is_bot(leader->account))
+			leader = first;
 		g_variant_dict_init(&entry, NULL);
 		g_variant_dict_insert(&entry, "id", "t", group->id);
 		g_variant_dict_insert(&entry, "kind", "s", lf_enum_to_nick(LF_TYPE_PARTY_KIND, (gint)group->kind));
 		g_variant_dict_insert(&entry, "leader", "s", leader != NULL ? leader->account : "");
 		g_variant_dict_insert(&entry, "rule", "s",
 		                      lf_enum_to_nick(LF_TYPE_PARTY_LOOT_RULE, (gint)group->rule));
-		g_variant_dict_insert(&entry, "master", "s", group->master != NULL ? group->master : "");
+		g_variant_dict_insert(&entry, "master", "s",
+		                      group->master != NULL && !lf_server_account_is_bot(group->master)
+		                      ? group->master : "");
 		g_variant_dict_insert(&entry, "threshold", "s",
 		                      lf_enum_to_nick(LF_TYPE_ITEM_TIER, (gint)group->threshold));
 		g_variant_dict_insert(&entry, "cursor", "u", (guint32)group->cursor);
@@ -1914,6 +1934,9 @@ lf_server_groups_load(
 
 		entry = (GVariant *)g_ptr_array_index(entries, i);
 		g_variant_lookup(entry, "leader", "&s", &account);
+		/* U17.3: a bot never comes back from the store */
+		if (lf_server_account_is_bot(account))
+			continue;
 		leader = member_get(self, account);
 		if (leader->group != NULL)
 			continue;
@@ -1950,7 +1973,7 @@ lf_server_groups_load(
 		while (g_variant_iter_next(&people, "(&s&su)", &account, &display, &subgroup)) {
 			Member *member;
 
-			if (!lf_online_account_is_valid(account))
+			if (!lf_online_account_is_valid(account) || lf_server_account_is_bot(account))
 				continue;
 			member = member_get(self, account);
 			if (g_strcmp0(member->display, display) != 0 && display[0] != '\0') {

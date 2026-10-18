@@ -469,6 +469,141 @@ lf_server_is_player_guest(
 	const gchar *account
 );
 
+/* --- U17.3: bots, players without a connection --- */
+
+/**
+ * LF_SERVER_BOT_PREFIX:
+ * Every bot's account starts with it; no player account may (the
+ * account service refuses it like "guest-").
+ */
+#define LF_SERVER_BOT_PREFIX "bot-"
+
+/**
+ * lf_server_account_is_bot:
+ * @account: (nullable): an account
+ * Returns: whether @account is a bot's (%LF_SERVER_BOT_PREFIX)
+ */
+gboolean
+lf_server_account_is_bot(const gchar *account);
+
+/**
+ * lf_server_add_bot:
+ * @self: an #LfServer
+ * @account: the bot's account (%LF_SERVER_BOT_PREFIX, then letters,
+ *   digits, _ or -)
+ * @display_name: the name others see
+ * @key: the room it stands in
+ * @x: position X in the room's frame
+ * @y: Y
+ * @z: Z
+ * @yaw: heading in degrees
+ * @error: return location for a #GError
+ * Logs a bot in: a seat of the realm (a local session of
+ * #LrgMmoRealm, never expired as idle) without a connection, a
+ * replicated player body (flag %LF_ONLINE_PLAYER_FLAG_BOT) and a guest's
+ * realm character (#LfServer::player-joined), so nothing of it is
+ * stored.  Messages sent to it go to #LfServer::bot-message.
+ * Returns: %TRUE when the bot plays; %FALSE with %LF_ERROR_INVALID_DATA
+ *   (a bad name or place) or %LF_ERROR_NOT_ALLOWED (playing already, the
+ *   realm or the place full)
+ */
+gboolean
+lf_server_add_bot(
+	LfServer     *self,
+	const gchar  *account,
+	const gchar  *display_name,
+	const gchar  *key,
+	gdouble       x,
+	gdouble       y,
+	gdouble       z,
+	gdouble       yaw,
+	GError      **error
+);
+
+/**
+ * lf_server_remove_bot:
+ * @self: an #LfServer
+ * @account: a bot's account
+ * Logs the bot out (#LfServer::player-left).
+ * Returns: %TRUE when it played
+ */
+gboolean
+lf_server_remove_bot(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_place_bot:
+ * @self: an #LfServer
+ * @account: a bot's account
+ * @key: (nullable): the room, %NULL for the one it is in
+ * @x: the new authoritative position X
+ * @y: Y
+ * @z: Z
+ * @yaw: heading in degrees
+ * @error: return location for a #GError
+ * Moves a bot's body (the server moves its bots itself; nothing clamps
+ * them but their motor), into another room when @key differs.
+ * Returns: %TRUE when moved
+ */
+gboolean
+lf_server_place_bot(
+	LfServer     *self,
+	const gchar  *account,
+	const gchar  *key,
+	gdouble       x,
+	gdouble       y,
+	gdouble       z,
+	gdouble       yaw,
+	GError      **error
+);
+
+/**
+ * lf_server_is_player_bot:
+ * @self: an #LfServer
+ * @account: an account
+ * Returns: whether @account is a playing bot
+ */
+gboolean
+lf_server_is_player_bot(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_get_bot_count:
+ * @self: an #LfServer
+ * Returns: the bots playing (lf_server_get_player_count() counts the
+ *   players only)
+ */
+guint
+lf_server_get_bot_count(LfServer *self);
+
+/**
+ * lf_server_get_player_yaw:
+ * @self: an #LfServer
+ * @account: a playing account
+ * @out_yaw: (out): its heading in degrees
+ * Returns: %TRUE when @account plays in a room
+ */
+gboolean
+lf_server_get_player_yaw(
+	LfServer    *self,
+	const gchar *account,
+	gdouble     *out_yaw
+);
+
+/**
+ * LfServer::bot-message:
+ * @server: the #LfServer
+ * @account: the bot
+ * @opcode: the message's #LfOnlineOpcode
+ * @payload: its payload
+ * A message the server sent to a bot (U17.3): whoever runs the bot
+ * hears what a client would have received.
+ */
+
 /**
  * LfServer::player-joined:
  * @server: the #LfServer

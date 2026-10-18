@@ -29,6 +29,7 @@
 #include "librefall.h"
 #include "online/lf-server-groups-private.h"
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-bots-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -91,6 +92,7 @@ struct _Peer {
 	gint64            close_at_us;   /* nonzero: closing */
 	gint64            created;       /* the profile's created time */
 	gchar            *role;
+	gboolean          bot;           /* U17.3: a local session, no connection */
 };
 
 struct _LfServer {
@@ -100,6 +102,8 @@ struct _LfServer {
 	LfServerAccounts *accounts;
 	LfServerGroups   *groups;      /* U16.3 */
 	LfServerWorld    *world;       /* U17.1 */
+	LfServerBots     *bots;        /* U17.3 */
+	GHashTable       *by_account;  /* account -> Peer* (borrowed), U17.3 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
 	LrgMmoRealm      *realm;
@@ -131,6 +135,7 @@ enum {
 	SIGNAL_PLAYER_LEFT,
 	SIGNAL_ROOM_OPENED,
 	SIGNAL_ROOM_CLOSED,
+	SIGNAL_BOT_MESSAGE,
 	N_SIGNALS
 };
 
@@ -365,24 +370,44 @@ peer_free(gpointer data)
 	g_free(peer);
 }
 
+/* the playing peer of @account: an index (U17.3: a realm full of bots
+ * asks this for every foe and every player each tick) */
 static Peer *
 find_account(
 	LfServer    *self,
 	const gchar *account
 ){
-	GHashTableIter iter;
-	gpointer value;
+	Peer *peer;
 
-	g_hash_table_iter_init(&iter, self->peers);
-	while (g_hash_table_iter_next(&iter, NULL, &value)) {
-		Peer *peer;
+	if (account == NULL)
+		return NULL;
+	peer = (Peer *)g_hash_table_lookup(self->by_account, account);
+	return peer != NULL && peer->identity != NULL && peer->close_at_us == 0 ? peer : NULL;
+}
 
-		peer = (Peer *)value;
-		if (peer->identity != NULL && peer->close_at_us == 0 &&
-		    g_strcmp0(lf_server_identity_get_account(peer->identity), account) == 0)
-			return peer;
-	}
-	return NULL;
+/* @peer plays as its identity's account from now on */
+static void
+index_peer(
+	LfServer *self,
+	Peer     *peer
+){
+	g_hash_table_replace(self->by_account, g_strdup(lf_server_identity_get_account(peer->identity)),
+	                     peer);
+}
+
+/* @peer is going: out of the index (only its own entry) */
+static void
+unindex_peer(
+	LfServer *self,
+	Peer     *peer
+){
+	const gchar *account;
+
+	if (peer->identity == NULL)
+		return;
+	account = lf_server_identity_get_account(peer->identity);
+	if (g_hash_table_lookup(self->by_account, account) == peer)
+		g_hash_table_remove(self->by_account, account);
 }
 
 /* encodes and queues one message; a full queue closes the connection */
@@ -397,6 +422,16 @@ send_message(
 	g_autoptr(LrgNetMessage) message = NULL;
 	g_autoptr(GError) error = NULL;
 
+	/* U17.3: a bot has no connection: whoever runs it hears the message */
+	if (peer->bot) {
+		g_autoptr(GVariant) owned = NULL;
+
+		owned = g_variant_ref_sink(payload);
+		if (g_signal_has_handler_pending(self, signals[SIGNAL_BOT_MESSAGE], 0, FALSE))
+			g_signal_emit(self, signals[SIGNAL_BOT_MESSAGE], 0,
+			              lf_server_identity_get_account(peer->identity), (guint)opcode, owned);
+		return TRUE;
+	}
 	frame = lf_online_encode(opcode, ++peer->out_sequence, payload, &error);
 	if (frame == NULL) {
 		g_warning("online server: cannot encode %s: %s",
@@ -541,9 +576,11 @@ drop_peer(
 	g_hash_table_steal(self->peers, GUINT_TO_POINTER(peer_id));
 	if (peer->identity != NULL) {
 		account = g_strdup(lf_server_identity_get_account(peer->identity));
+		unindex_peer(self, peer);
 		save_profile(self, peer);
 		leave_room(self, peer);
-		lrg_mmo_replicator_forget(self->replicator, peer_id);
+		if (!peer->bot)
+			lrg_mmo_replicator_forget(self->replicator, peer_id);
 		lrg_mmo_realm_logout(self->realm, peer_id);
 	}
 	peer_free(peer);
@@ -553,6 +590,26 @@ drop_peer(
 
 /* ------------------------------------------------------------------ */
 /* Login                                                              */
+
+/* U17.3: a bot gives up its seat for a player: the realm's bots first
+ * (they leave their groups), else any bot a mod or test added */
+static gboolean
+yield_seat(LfServer *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	if (lf_server_bots_make_room(self->bots))
+		return TRUE;
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		if (((Peer *)value)->bot) {
+			drop_peer(self, ((Peer *)value)->peer_id);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
 
 typedef struct {
 	LfServer *server;     /* a strong reference while the worker works */
@@ -596,9 +653,15 @@ login_finished(
 		goto out;
 	}
 
-	/* one seat per account, and the realm's capacity */
+	/* one seat per account, and the realm's capacity; U17.3: a bot gives
+	 * its seat to a player when the realm is full */
 	if (!lrg_mmo_realm_login(self->realm, peer->peer_id, lf_server_identity_get_account(identity),
-	                         g_get_monotonic_time(), &local)) {
+	                         g_get_monotonic_time(), &local) &&
+	    (!g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NO_SPACE) ||
+	     !yield_seat(self) ||
+	     (g_clear_error(&local),
+	      !lrg_mmo_realm_login(self->realm, peer->peer_id, lf_server_identity_get_account(identity),
+	                           g_get_monotonic_time(), &local)))) {
 		if (g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NO_SPACE))
 			server_refuse(self, peer, LF_ONLINE_REFUSAL_FULL, "the realm is full");
 		else
@@ -640,9 +703,11 @@ login_finished(
 	                                        lf_server_identity_get_expires(identity),
 	                                        lf_server_identity_is_guest(identity));
 	peer->entity_id = self->next_entity++;
+	index_peer(self, peer);
 
 	self->logins++;
-	count = lrg_mmo_realm_get_session_count(self->realm);
+	/* the peak counts players, not the realm's bots */
+	count = lrg_mmo_realm_get_session_count(self->realm) - lrg_mmo_realm_get_local_count(self->realm);
 	if (count > self->peak_players)
 		self->peak_players = count;
 
@@ -731,7 +796,7 @@ publish_body(
 		return;
 	state = lf_online_entity_state_new(LF_ONLINE_ENTITY_PLAYER,
 	                                   lf_server_identity_get_display_name(peer->identity),
-	                                   peer->yaw, 0);
+	                                   peer->yaw, peer->bot ? LF_ONLINE_PLAYER_FLAG_BOT : 0);
 	if (!lrg_mmo_replicator_upsert(self->replicator, peer->entity_id, peer->room,
 	                               peer->pos[0], peer->pos[1], peer->pos[2], state, &error))
 		g_warning("online server: body of %s: %s",
@@ -943,6 +1008,10 @@ on_message(
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
 	default:
+		/* U17.3: a player's request for bots */
+		if (lf_server_bots_handle(self->bots, lf_server_identity_get_account(peer->identity),
+		                          opcode, payload))
+			break;
 		/* U17.1: the shared world (and the loot of its server-run rooms) */
 		if (lf_server_world_handle(self->world, lf_server_identity_get_account(peer->identity),
 		                           opcode, payload))
@@ -1093,11 +1162,13 @@ on_tick(
 		Peer *peer;
 
 		peer = (Peer *)value;
-		if (peer->identity != NULL && peer->close_at_us == 0)
+		if (peer->identity != NULL && peer->close_at_us == 0 && !peer->bot)
 			send_state(self, peer, now);
 	}
 	lf_server_groups_tick(self->groups);
 	lf_server_world_tick(self->world, step);
+	/* U17.3: the bots think on the room the world just ran */
+	lf_server_bots_tick(self->bots, step);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1208,6 +1279,7 @@ lf_server_dispose(GObject *object)
 	}
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
+	g_clear_object(&self->bots);
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
@@ -1219,6 +1291,7 @@ lf_server_finalize(GObject *object)
 	LfServer *self;
 
 	self = LF_SERVER(object);
+	g_clear_pointer(&self->by_account, g_hash_table_unref);
 	g_clear_pointer(&self->peers, g_hash_table_unref);
 	g_clear_pointer(&self->rooms, g_hash_table_unref);
 	g_clear_pointer(&self->zones, g_hash_table_unref);
@@ -1255,6 +1328,10 @@ lf_server_class_init(LfServerClass *klass)
 	/* LfServer::room-closed (key) */
 	signals[SIGNAL_ROOM_CLOSED] = g_signal_new("room-closed", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+	/* LfServer::bot-message (account, opcode, payload): U17.3 */
+	signals[SIGNAL_BOT_MESSAGE] = g_signal_new("bot-message", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT,
+		G_TYPE_VARIANT);
 }
 
 static void
@@ -1263,6 +1340,7 @@ lf_server_init(LfServer *self)
 	self->peers = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, peer_free);
 	self->rooms = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->zones = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->by_account = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
 LfServer *
@@ -1356,6 +1434,9 @@ lf_server_new(
 	g_signal_connect_object(self->realm, "session-ended", G_CALLBACK(on_session_ended), self,
 	                        (GConnectFlags)0);
 
+	/* --- U17.3: the realm's bots (after the realm: they take its seats) --- */
+	self->bots = lf_server_bots_new(self);
+
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
 	          (guint)self->logins);
@@ -1419,6 +1500,9 @@ lf_server_stop(LfServer *self)
 
 	if (!self->running)
 		return;
+
+	/* U17.3: the bots leave first: their groups are not stored with them */
+	lf_server_bots_clear(self->bots);
 
 	/* tell everyone, then give the bytes a moment to leave */
 	g_hash_table_iter_init(&iter, self->peers);
@@ -1499,7 +1583,8 @@ guint
 lf_server_get_player_count(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), 0);
-	return lrg_mmo_realm_get_session_count(self->realm);
+	/* players, not the realm's bots (lf_server_get_bot_count()) */
+	return lrg_mmo_realm_get_session_count(self->realm) - lrg_mmo_realm_get_local_count(self->realm);
 }
 
 guint
@@ -1738,4 +1823,208 @@ lf_server_is_player_guest(
 
 	peer = account != NULL ? find_account(self, account) : NULL;
 	return peer != NULL && lf_server_identity_is_guest(peer->identity);
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.3: bots, players without a connection                          */
+
+gboolean
+lf_server_account_is_bot(const gchar *account)
+{
+	return account != NULL && g_str_has_prefix(account, LF_SERVER_BOT_PREFIX);
+}
+
+LfServerBots *
+lf_server_get_bots(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->bots;
+}
+
+/* puts @peer into the room @key at a point (the realm zone, the body) */
+static gboolean
+place_peer(
+	LfServer     *self,
+	Peer         *peer,
+	const gchar  *key,
+	gdouble       x,
+	gdouble       y,
+	gdouble       z,
+	gdouble       yaw,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	LfServerRoom *room;
+
+	if (g_strcmp0(peer->room, key) != 0) {
+		room = open_room(self, key, error);
+		if (room == NULL)
+			return FALSE;
+		if (!lrg_mmo_realm_enter_zone(self->realm, peer->peer_id, key, &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s: %s", key,
+			            g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+			            ? "the place is full" : local->message);
+			return FALSE;
+		}
+		leave_room(self, peer);
+		g_free(peer->room);
+		peer->room = g_strdup(key);
+		room->players++;
+	}
+	peer->pos[0] = x;
+	peer->pos[1] = y;
+	peer->pos[2] = z;
+	peer->yaw = fmod(yaw, 360.0);
+	publish_body(self, peer);
+	return TRUE;
+}
+
+gboolean
+lf_server_add_bot(
+	LfServer     *self,
+	const gchar  *account,
+	const gchar  *display_name,
+	const gchar  *key,
+	gdouble       x,
+	gdouble       y,
+	gdouble       z,
+	gdouble       yaw,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	Peer *peer;
+	guint32 peer_id;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (!lf_server_account_is_bot(account) || !lf_online_account_is_valid(account) ||
+	    !lf_online_display_name_is_valid(display_name)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a bot's name: %s",
+		            account != NULL ? account : "(null)");
+		return FALSE;
+	}
+	if (key == NULL || !lf_online_room_key_parse(key, NULL, NULL, NULL) || !isfinite(x) ||
+	    !isfinite(y) || !isfinite(z) || !isfinite(yaw)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a place for a bot");
+		return FALSE;
+	}
+	if (find_account(self, account) != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s is playing already", account);
+		return FALSE;
+	}
+
+	/* a seat of the realm like a player's, without a connection */
+	peer_id = lrg_mmo_realm_login_local(self->realm, account, &local);
+	if (peer_id == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s",
+		            g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+		            ? "the realm is full" : local->message);
+		return FALSE;
+	}
+	peer = g_new0(Peer, 1);
+	peer->peer_id = peer_id;
+	peer->origin = g_strdup("bot");
+	peer->connected_us = g_get_monotonic_time();
+	peer->generation = ++self->generation;
+	peer->bot = TRUE;
+	peer->created = g_get_real_time() / G_USEC_PER_SEC;
+	peer->role = g_strdup("bot");
+	/* guest-like: nothing of a bot is stored */
+	peer->identity = lf_server_identity_new(account, display_name, "", 0, TRUE);
+	peer->entity_id = self->next_entity++;
+	g_hash_table_replace(self->peers, GUINT_TO_POINTER(peer_id), peer);
+	index_peer(self, peer);
+	g_signal_emit(self, signals[SIGNAL_PLAYER_JOINED], 0, account, display_name);
+	/* the realm character exists now: the bot enters its room */
+	if (!place_peer(self, peer, key, x, y, z, yaw, error)) {
+		lf_server_remove_bot(self, account);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_remove_bot(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+
+	peer = find_account(self, account);
+	if (peer == NULL || !peer->bot)
+		return FALSE;
+	drop_peer(self, peer->peer_id);
+	return TRUE;
+}
+
+gboolean
+lf_server_place_bot(
+	LfServer     *self,
+	const gchar  *account,
+	const gchar  *key,
+	gdouble       x,
+	gdouble       y,
+	gdouble       z,
+	gdouble       yaw,
+	GError      **error
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	peer = find_account(self, account);
+	if (peer == NULL || !peer->bot) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no bot %s", account != NULL ? account : "");
+		return FALSE;
+	}
+	if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
+	    (key != NULL && !lf_online_room_key_parse(key, NULL, NULL, NULL))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a place for a bot");
+		return FALSE;
+	}
+	return place_peer(self, peer, key != NULL ? key : peer->room, x, y, z, yaw, error);
+}
+
+gboolean
+lf_server_is_player_bot(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+
+	peer = find_account(self, account);
+	return peer != NULL && peer->bot;
+}
+
+guint
+lf_server_get_bot_count(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return lrg_mmo_realm_get_local_count(self->realm);
+}
+
+gboolean
+lf_server_get_player_yaw(
+	LfServer    *self,
+	const gchar *account,
+	gdouble     *out_yaw
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
+	g_return_val_if_fail(out_yaw != NULL, FALSE);
+
+	peer = find_account(self, account);
+	if (peer == NULL || peer->room == NULL) {
+		*out_yaw = 0.0;
+		return FALSE;
+	}
+	*out_yaw = peer->yaw;
+	return TRUE;
 }

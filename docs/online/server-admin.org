@@ -85,6 +85,16 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =travel-wait-per-hour= | =0.5= | real seconds a fast journey online waits per game hour it takes (the realm's time never skips; U17.1) |
 | =travel-wait-max= | =60= | the longest real wait of a fast journey online, seconds (U17.1) |
 | =cloud-slots= | =5= | cloud save slots per account (0: the realm keeps no cloud saves; U17.1) |
+| =bots-enabled= | =false= | whether the realm runs bots: fill-ins a party asks for (=/bots=) and the crews of =bots-rooms= (U17.3, [[file:bots.org][bots.org]]) |
+| =bots-max= | =32= | the most bots playing at once; each takes a seat of =max-players=, which a player logging in to a full realm gets back (U17.3) |
+| =bots-party-size= | =5= | a party filled with bots grows to at most this many members; a bot leaves when a player would not fit (2 .. 5; U17.3) |
+| =bots-rooms= | (empty) | room keys separated by semicolons (=dungeon:101,200; exterior:5,5=), where a crew of bots plays while too few players are there (U17.3) |
+| =bots-per-room= | =4= | bots and players a room of =bots-rooms= is kept at: its crew shrinks as players come (0 .. 5; U17.3) |
+| =bots-level= | =5= | the level of a crew's bots (fill-ins take the level of the player who asked; U17.3) |
+| =bots-difficulty= | =normal= | how well the bots play: =easy=, =normal=, =hard= or =expert= (reaction, aim, decisions; U17.3) |
+| =bots-loot= | =none= | what bots take from piles and bodies: =none=, =gold=, =valuables= or =all= (they always pass on a group's rolls; U17.3) |
+| =bots-fill-period= | =600= | game seconds between two checks that bring crews back to =bots-rooms= (the realm event =bots-fill=; U17.3) |
+| =bots-thinks-per-tick= | =64= | the most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 

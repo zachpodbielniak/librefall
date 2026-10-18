@@ -438,6 +438,23 @@ lf_bot_set_command(
 );
 
 /**
+ * lf_bot_set_hold_point:
+ * @self: an #LfBot
+ * @point: (array fixed-size=3) (nullable): where a holding bot stands,
+ *   %NULL for none
+ *
+ * Moves the place of %LF_BOT_COMMAND_HOLD (and %LF_BOT_COMMAND_REST),
+ * which lf_bot_set_command() puts where the bot stood: the bot walks
+ * there and fights the foes near it (U17.3: a server crew's leader
+ * hunts a room this way).
+ */
+void
+lf_bot_set_hold_point(
+	LfBot        *self,
+	const gfloat *point
+);
+
+/**
  * lf_bot_get_loot_rule:
  * @self: an #LfBot
  *

@@ -134,6 +134,14 @@ G_BEGIN_DECLS
  *   the player waits in real time instead (nick "travel")
  * @LF_WORLD_ACTION_STOP_TRAVEL: give up the journey being waited for
  *   (nick "stop-travel")
+ * @LF_WORLD_ACTION_HEAL: cast the realm's heal spell on the player @text
+ *   (an account; the caster's own for itself), paid in the caster's
+ *   spell points (nick "heal"; M17 U17.3)
+ * @LF_WORLD_ACTION_TAUNT: turn the foe @target on the player (a tank's
+ *   taunt) (nick "taunt"; U17.3)
+ * @LF_WORLD_ACTION_BOTS: ask the realm for bots: @text "fill [ROLE ...]"
+ *   with @number bots, "dismiss" or "list" (nick "bots"; U17.3, answered
+ *   by #LfServerBots)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -150,7 +158,11 @@ typedef enum {
 	LF_WORLD_ACTION_MAIL_TAKE,
 	LF_WORLD_ACTION_CHARACTER,
 	LF_WORLD_ACTION_TRAVEL,
-	LF_WORLD_ACTION_STOP_TRAVEL
+	LF_WORLD_ACTION_STOP_TRAVEL,
+	/* U17.3: server bots */
+	LF_WORLD_ACTION_HEAL,
+	LF_WORLD_ACTION_TAUNT,
+	LF_WORLD_ACTION_BOTS
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
