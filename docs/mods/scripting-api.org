@@ -1626,6 +1626,32 @@ Naval combat, boarding, the crews, the sea lanes and the ambushes.  Needs a sess
 | =lanes()=, =add_lane(from, fx, fy, to, tx, ty)=, =survey([map_x, map_y])= | ="id\tfrom\tto\tmetres\tmerchants"= lines; the lane's id; the lanes known after a survey |
 | =ambush()=, =crossing(fx, fy, tx, ty)=, =passage()= | ships placed; =true= (an ambushed crossing at sea); the passage ship's fleet id |
 | =infamous()=, =describe()= | the navy hunts the player; the HUD's combat line, or =nil= |
+** lf.captain (=src/scripting/lf-script-api-captain.c=, M15 U15.3; [[file:../sea/captain.org][sea/captain.org]], [[file:../sea/ocean.org][sea/ocean.org]])
+
+Captain's Sea, the cabins, ocean holes and the Eltheric Ocean.  The model functions need a session (headless too); =open=, =window_take= and =window_lines= the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Kinds, states, goods, verdicts and vessels are the enums' nicks; points are Daggerfall world coordinates; a harbour is its id (="100,200"=), the one the player is at when left out.  Refusals raise their sentence.
+
+| Function | Returns |
+|----------+---------|
+| =enabled([option])= | =sea.enabled= and =sea.captain=, or =sea.<option>= (="cabins"=, ="detailed-ships"=, ="ocean-holes"=, ="open-ocean"=) |
+| =post(harbour)=, =go_to_post(harbour)= | its harbourmaster's post ="x,z"=; =true= (the player beside it) |
+| =offers([harbour])=, =take(index [, harbour])= | ="action\tprice\tavailable\tlabel"= lines (=contract=, =letter=, =chart=, =buy=, =sell=); =true= |
+| =board(harbour)=, =accept(id)= | the board's ="id\tkind\treward\ttitle"= lines; =true= (a contract of its harbour's board) |
+| =contracts()=, =contract(id)=, =abandon(id)= | ="id\tkind\tstate\tprogress\ttarget\treward\ttitle"= lines; ="kind\tstate\tprogress\ttarget\tdeadline\treward\tdestination\tescort_x\tescort_z\tship"= (unknown raises); =true= |
+| =objective()= | the HUD's contract line, or =nil= |
+| =ship_attacked(vessel, region [, by_player])=, =ship_sunk(vessel, region [, by_player])= | the verdict with its reputation applied; =true= (a pirate sunk counts for the hunts) |
+| =judge(vessel, region)= | the verdict alone (=fair-game=, =licensed=, =piracy=) |
+| =letters()=, =letter_price(region)=, =grant_letter(region)=, =revoke_letter(region)= | the regions held (="0,1"=); the gold; =true=; whether one was held |
+| =chart_area(map_x, map_y)=, =charts()=, =reveal_chart(area)= | the area (-1 off the map); the areas known; =true= |
+| =features(area)=, =known()= | ="id\tkind\tx\tz\tdepth\tname"= lines: the area's, the known ones |
+| =price(good [, harbour])=, =buy(good, units [, harbour])=, =sell(good, units [, harbour])= | ="buy,sell"= a unit; =true=; =true= |
+| =hold(ship [, good])=, =trade_ship([harbour])= | the units of a good aboard, or the hold's kilograms; the ship traded with there, 0 for none |
+| =enter_cabin()=, =leave_cabin()=, =cabin()=, =locker(ship)= | =true=; =true=; the ship whose cabin the player is in, 0; the items in her locker |
+| =ship_model(class)= | the source of the class's model (="librefall:ship-sloop"= for the built-in, a mod's file's path); an unknown class raises |
+| =decks()=, =deck()= | the walkable decks in the world now; the ship whose deck the player stands on, 0 |
+| =step_on_deck()= | =true=: from the helm onto her deck; refusals raise |
+| =holes([x, z])=, =dive(id)=, =flooded()= | the ocean holes near ="id\tx\tz\tregion\tlocation\tdepth"=; =true= (down into the drowned dungeon); in one |
+| =ocean()=, =islands([x, z [, metres]])=, =visited()= | out on the Eltheric Ocean; ="id\tkind\tx\tz\tradius\theight\tname"= lines; the islands set foot on, joined by commas |
+| =open([harbour])=, =window_take(index)=, =window_lines()= | the harbourmaster's window; a line taken as a click and Take; its lines, =nil= closed |
 
 ** Script files: lf_mod_host_load_script_file()
 

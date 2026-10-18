@@ -287,6 +287,19 @@ With =sea.combat= ([[file:../sea/naval.org][sea/naval.org]]) the sea is not empt
 - *Crews* (=sea.living-crews=): every hand has a name and draws 2 gold a day; unpaid hands lose heart and desert in port.  Victories raise morale, losses and retreats lower it.
 - *Sea lanes* (=sea.lanes=): merchants sail between the port towns; the lanes are drawn on the map.
 - *Ambushes* (=sea.ambushes=): a ship passage on the travel map may be attacked near its port: you are put at the passage ship's helm with the pirates closing; beat them or outrun them and the passage goes on.  Sailing a lane at the helm may draw them too.
+* Captain's Sea (M15)
+
+Each of these is off in a plain run; turn them on with =sea.enabled= in the options ([[file:options.org][options.org]]: =sea.captain=, =sea.cabins=, =sea.detailed-ships=, =sea.ocean-holes=, =sea.open-ocean=; [[file:../sea/captain.org][sea/captain.org]], [[file:../sea/ocean.org][sea/ocean.org]]):
+
+- *The harbourmaster* (=sea.captain=): a hut with a yellow board at every quay's foot.  Activate its post for the harbourmaster's window: the contracts on the board, the kingdom's letter of marque, the charts of these waters and the market.
+- *Contracts*: carry a consignment to another harbour by its deadline (it goes into your ship at the quay and weighs her down), escort a merchantman (she sails while you keep within 300 m of her), sink pirates, or sound points off the coast.  Once done, sail back to where it is paid (the destination, or the harbour you took it at) for your reward.  The line under the helm's tells you what is left, where and how many days remain.  A missed deadline fails the contract.
+- *Letters of marque*: a kingdom's letter makes its enemies' ships lawful prizes and pleases it when you take them; any other attack but on a pirate is piracy, a crime in her kingdom's waters.
+- *Charts*: a chart marks the reefs, wrecks, sea lanes and ocean holes of its waters on the map.  Buy them, or dive down to a wreck: it holds a little gold and the chart of its waters.
+- *Trade goods*: buy goods into your ship's hold where they are cheap (a harbour that makes them) and sell them where they are dear (one that wants them); a big sale floods a market and the price falls, and markets recover over the days.
+- *Cabins* (=sea.cabins=): at the helm of a cog, caravel or carrack, drop the anchor and use the =ship-cabin= action (unbound: bind it in the key binding window) to go below.  Rest and save there; activate anything but the door to open her sea chest.  The door (or =ship-cabin= again) takes you back to the helm.
+- *Detailed ships* (=sea.detailed-ships=): ships drawn as models (hull planking with a painted wale, bulwarks, hatch, a quarterdeck with steps on the bigger ones; a mod can bring its own), with rigging, gun ports, pennants and lanterns that burn at night, and decks you walk on.  Activate at the helm away from a berth steps you onto her deck beside it: under way, with hands aboard, the mate holds her course and sails while you walk; leave her (over the side through the entry port amidships, or swim off) and the mate drops anchor.  Activate on her deck takes the helm again; on a cog, caravel or carrack at anchor, Activate at the door under the quarterdeck goes below to her cabin (with =sea.cabins=).
+- *Ocean holes* (=sea.ocean-holes=): rare holes in the deep seabed (charted, or found by swimming down): dive to one and you come out in a dungeon flooded to its roof.  Mind your breath.
+- *The Eltheric Ocean* (=sea.open-ocean=): sail on past the western edge of the map into open ocean with weather of its own; small islands with a castaways' camp or an old ruin hold a cache the first time you set foot on them.  The ocean is bounded; sail back over the edge to return.
 
 * Saving
 

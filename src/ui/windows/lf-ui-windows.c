@@ -864,6 +864,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M15 (U15.1) */
 	case LF_UI_WINDOW_KIND_HARBOUR:
 		return LF_UI_HARBOUR_WINDOW_NAME;
+	/* M15 (U15.3) */
+	case LF_UI_WINDOW_KIND_HARBOURMASTER:
+		return LF_UI_HARBOURMASTER_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1666,7 +1669,9 @@ lf_ui_windows_install(
 		/* M13 (U13.7) */
 		LF_UI_SURVIVAL_HUD_NAME,
 		/* M15 (U15.1) */
-		LF_UI_HARBOUR_WINDOW_NAME
+		LF_UI_HARBOUR_WINDOW_NAME,
+		/* M15 (U15.3) */
+		LF_UI_HARBOURMASTER_WINDOW_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1761,7 +1766,9 @@ lf_ui_windows_install(
 	     * on first open) */
 	    !lf_ui_law_window_install(ui, session, &local) ||
 	    /* M15 (U15.1): the harbour window (shipyards, crew halls) */
-	    !lf_ui_sea_install(ui, session, &local)) {
+	    !lf_ui_sea_install(ui, session, &local) ||
+	    /* M15 (U15.3): the harbourmaster's window, the cabin's locker */
+	    !lf_ui_captain_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 
@@ -2120,6 +2127,10 @@ lf_ui_windows_handle_action(
 
 	/* M15 (U15.1): the helm, the anchor, the sails (unbound by default) */
 	if (lf_ui_sea_handle_action(ui, action))
+		return TRUE;
+
+	/* M15 (U15.3): go below to the cabin, or back up (unbound by default) */
+	if (lf_ui_captain_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

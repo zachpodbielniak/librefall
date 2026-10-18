@@ -562,6 +562,12 @@ enum {
 	PROP_SEA_LANES,
 	PROP_SEA_AMBUSHES,
 	PROP_SEA_AMBUSH_CHANCE,
+	/* sea: (M15, U15.3) */
+	PROP_SEA_CAPTAIN,
+	PROP_SEA_CABINS,
+	PROP_SEA_DETAILED_SHIPS,
+	PROP_SEA_OCEAN_HOLES,
+	PROP_SEA_OPEN_OCEAN,
 
 	N_PROPS
 };
@@ -5387,6 +5393,63 @@ lf_config_class_init(LfConfigClass *klass)
 		"The chance that pirates ambush one crossing (a ship passage, or twenty minutes on a sea "
 		"lane at the helm) with sea.ambushes (M15)",
 		0.0, 1.0, 0.15, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-captain:
+	 *
+	 * Captain's Sea (M15, U15.3).
+	 */
+	properties[PROP_SEA_CAPTAIN] = g_param_spec_boolean("sea-captain", NULL,
+		"Captain's Sea: a harbourmaster at every harbour posts contracts (carry a consignment by a "
+		"deadline, escort a merchantman, hunt pirates, survey the coast), sells letters of marque "
+		"(a kingdom's enemies become lawful prizes) and sea charts (reefs, wrecks, lanes and holes on "
+		"the map), and keeps the harbour's market of trade goods carried in your ship's hold "
+		"(inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-cabins:
+	 *
+	 * Sailing cabins (M15, U15.3).
+	 */
+	properties[PROP_SEA_CABINS] = g_param_spec_boolean("sea-cabins", NULL,
+		"The cog, the caravel and the carrack have a cabin: go below at the helm (the ship-cabin "
+		"action) with the anchor down to rest, save and keep things in her locker "
+		"(inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-detailed-ships:
+	 *
+	 * Detailed ships (M15, U15.3).
+	 */
+	properties[PROP_SEA_DETAILED_SHIPS] = g_param_spec_boolean("sea-detailed-ships", NULL,
+		"Ships as models (ours, or a mod's models/ship-NICK.glb) with walkable decks, stays, shrouds "
+		"and ratlines, gun ports with their guns, a bowsprit, a crow's nest, pennants and lanterns lit "
+		"from dusk to dawn, less of it farther off; Activate at the helm steps onto her deck "
+		"(inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-ocean-holes:
+	 *
+	 * Ocean holes (M15, U15.3).
+	 */
+	properties[PROP_SEA_OCEAN_HOLES] = g_param_spec_boolean("sea-ocean-holes", NULL,
+		"Rare holes in the deep seabed: dive into one to come out in a drowned dungeon, flooded to "
+		"its roof (inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-open-ocean:
+	 *
+	 * The Eltheric Ocean past the map's edge (M15, U15.3).
+	 */
+	properties[PROP_SEA_OPEN_OCEAN] = g_param_spec_boolean("sea-open-ocean", NULL,
+		"Sail past the edge of the map into the Eltheric Ocean: open water with weather of its "
+		"own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back "
+		"over the edge to return (inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

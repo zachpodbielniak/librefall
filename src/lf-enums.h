@@ -2045,6 +2045,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_FAMILY_LINE: the family tree (M13, U13.9)
  * @LF_UI_WINDOW_KIND_HARBOUR: a harbour's shipyard or crew hall offers
  *   (M15, U15.1)
+ * @LF_UI_WINDOW_KIND_HARBOURMASTER: a harbourmaster's contracts, letters of
+ *   marque, charts and market (M15, U15.3)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2119,7 +2121,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_BOARD_GAME,
 	LF_UI_WINDOW_KIND_ARENA,
 	LF_UI_WINDOW_KIND_FAMILY_LINE,
-	LF_UI_WINDOW_KIND_HARBOUR
+	LF_UI_WINDOW_KIND_HARBOUR,
+	LF_UI_WINDOW_KIND_HARBOURMASTER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

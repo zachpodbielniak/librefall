@@ -106,6 +106,7 @@ lf_sea_dispose(GObject *object)
 	if (self->view != NULL && self->view_free != NULL)
 		self->view_free(self->view);
 	self->view = NULL;
+	lf_sea_set_open_water_func(self, NULL, NULL, NULL);
 	G_OBJECT_CLASS(lf_sea_parent_class)->dispose(object);
 }
 
@@ -337,6 +338,13 @@ lf_sea_ground_engine_y(
 	if (lf_overworld_get_ground_height(lf_world_get_overworld(world), at[0], at[2], &height))
 		return height;
 	lf_streaming_plan_get_absolute_origin(plan, origin);
+	/* U15.3: open water past the seabed: the ground under its depth */
+	if (self->open_water != NULL && lf_sea_get_seabed(self) != NULL) {
+		gdouble depth;
+
+		if (self->open_water(world_x, world_z, &depth, self->open_water_data))
+			return (gfloat)(lf_seabed_get_sea_level(lf_sea_get_seabed(self)) - depth - origin[1]);
+	}
 	if (lf_sea_get_seabed(self) == NULL)
 		return 0.0f;
 	return (gfloat)(lf_seabed_get_ground_height(lf_sea_get_seabed(self), world_x, world_z) - origin[1]);
@@ -349,9 +357,37 @@ lf_sea_get_depth(
 	gdouble  world_z
 ){
 	g_return_val_if_fail(LF_IS_SEA(self), 0.0);
+	if (self->open_water != NULL) {
+		gdouble depth;
+
+		/* U15.3: the open ocean decides first */
+		if (self->open_water(world_x, world_z, &depth, self->open_water_data))
+			return MAX(depth, 0.0);
+	}
 	if (lf_sea_get_seabed(self) == NULL)
 		return 0.0;
 	return lf_seabed_get_depth(lf_sea_get_seabed(self), world_x, world_z);
+}
+
+void
+lf_sea_set_open_water_func(
+	LfSea              *self,
+	LfSeaOpenWaterFunc  func,
+	gpointer            user_data,
+	GDestroyNotify      destroy
+){
+	GDestroyNotify old_destroy;
+	gpointer old_data;
+
+	g_return_if_fail(LF_IS_SEA(self));
+
+	old_destroy = self->open_water_destroy;
+	old_data = self->open_water_data;
+	self->open_water = func;
+	self->open_water_data = user_data;
+	self->open_water_destroy = destroy;
+	if (old_destroy != NULL)
+		old_destroy(old_data);
 }
 
 LfSeaRegion
@@ -363,16 +399,23 @@ lf_sea_get_player_region(LfSea *self)
 	g_return_val_if_fail(LF_IS_SEA(self), LF_SEA_REGION_LAND);
 	if (lf_sea_get_seabed(self) == NULL || !lf_sea_get_player_world(self, &x, &z))
 		return LF_SEA_REGION_LAND;
+	if (self->open_water != NULL) {
+		gdouble depth;
+
+		if (self->open_water(x, z, &depth, self->open_water_data))
+			return lf_seabed_region_for_depth(MAX(depth, 0.0));
+	}
 	return lf_seabed_get_region(lf_sea_get_seabed(self), x, z);
 }
 
+/* LfShipDepthFunc of the helm: the open water first, then the seabed */
 static gdouble
 seabed_depth(
 	gdouble  world_x,
 	gdouble  world_z,
 	gpointer user_data
 ){
-	return lf_seabed_get_depth(LF_SEABED(user_data), world_x, world_z);
+	return lf_sea_get_depth(LF_SEA(user_data), world_x, world_z);
 }
 
 /* ================================================================== */
@@ -1110,6 +1153,37 @@ lf_sea_leave_helm(
 	return TRUE;
 }
 
+void
+lf_sea_release_helm(LfSea *self)
+{
+	g_return_if_fail(LF_IS_SEA(self));
+
+	if (self->helm == 0)
+		return;
+	self->helm = 0;
+	self->aground = FALSE;
+	emit_changed(self);
+}
+
+gboolean
+lf_sea_helm_can_dock(LfSea *self)
+{
+	const LfShipType *type;
+	LfHarbour *harbour;
+	LfShip *ship;
+	guint berth;
+
+	g_return_val_if_fail(LF_IS_SEA(self), FALSE);
+
+	ship = lf_sea_find_ship(self, self->helm);
+	if (ship == NULL || ship->state == LF_SHIP_STATE_WRECKED)
+		return FALSE;
+	type = lf_ship_table_get_ship_type(self->table, ship->klass);
+	harbour = NULL;
+	berth = 0;
+	return free_berth_near(self, ship, LF_SEA_DOCK_REACH + type->length * 0.5, &harbour, &berth);
+}
+
 /*
  * helm_filter:
  * The session's input filter: at the helm the keys steer the ship.
@@ -1164,7 +1238,7 @@ helm_filter(
 	/* --- the step --- */
 	lf_sea_get_wind(self, &wind);
 	before = ship->heading;
-	flags = lf_ship_step(self->table, ship, &wind, &controls, delta, seabed_depth, lf_sea_get_seabed(self));
+	flags = lf_ship_step(self->table, ship, &wind, &controls, delta, seabed_depth, self);
 	if ((flags & LF_SHIP_STEP_AGROUND) != 0) {
 		if (!self->aground) {
 			line = g_strdup_printf((flags & LF_SHIP_STEP_DAMAGED) != 0 ?

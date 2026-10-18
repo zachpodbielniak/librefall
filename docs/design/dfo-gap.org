@@ -255,12 +255,12 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Shipyards, crew halls, lighthouses | =Shipyards= | done (U15.1, [[file:../sea/harbours.org][sea/harbours.org]]) | MIT | art, wdr | M | 15 |
 | Naval combat, boarding, pillage | =Naval-Combat= | missing | MIT | lrg, art | L | 15 |
 | Living crews, sea lanes, night watch | =naval/crewLife.js= | missing | MIT | - | L | 15 |
-| Captain's Sea (contracts, marque, charts, trade goods) | =Captains-Sea= | missing | MIT | - | L | 15 |
-| Sailing cabins | =sailingCabin.js= | missing | MIT | - | S | 15 |
+| Captain's Sea (contracts, marque, charts, trade goods) | =Captains-Sea= | done (U15.3, [[file:../sea/captain.org][sea/captain.org]]; hunts count U15.2's sinkings) | MIT | - | L | 15 |
+| Sailing cabins | =sailingCabin.js= | done (U15.3, [[file:../sea/captain.org][sea/captain.org]]) | MIT | - | S | 15 |
 | Ship ambushes on crossings | =Warm-Ashes-Ships= | missing | re-derive | wdr | S | 15 |
-| Detailed ships | =Detailed-Ships= | missing | with credit | wdr | S | 15 |
-| Ocean holes to drowned dungeons | =Ocean-Holes= | missing | re-derive | deep waters | M | 15 |
-| Eltheric Ocean past the map edge | =Eltheric-Ocean= | missing | MIT | lrg | L | 15 |
+| Detailed ships | =Detailed-Ships= | done (U15.3: models of our own through U9.3's model registry (a mod's =models/ship-NICK.glb= replaces them), walkable decks carried by the motor's moving platform, details by distance; [[file:../sea/captain.org][sea/captain.org]]) | with credit | wdr | S | 15 |
+| Ocean holes to drowned dungeons | =Ocean-Holes= | done (U15.3, [[file:../sea/ocean.org][sea/ocean.org]]) | re-derive | deep waters | M | 15 |
+| Eltheric Ocean past the map edge | =Eltheric-Ocean= | done (U15.3, [[file:../sea/ocean.org][sea/ocean.org]]; no terrain under the open water) | MIT | lrg | L | 15 |
 | Sea serpent world event | =Sea-Serpent= | missing | MIT | server, ships | L | 19 |
 
 ** Online

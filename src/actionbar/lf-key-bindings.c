@@ -133,6 +133,8 @@ static const struct {
 	{ "naval-fire-port", "Fire the port broadside", "interaction" },
 	{ "naval-fire-starboard", "Fire the starboard broadside", "interaction" },
 	{ "naval-grapple", "Throw the grapples", "interaction" },
+	/* M15 (U15.3): unbound (go below to the cabin at the helm, or back up) */
+	{ "ship-cabin", "Go below to the cabin", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

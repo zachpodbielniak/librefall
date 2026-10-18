@@ -796,6 +796,34 @@ lf_game_input_sea(
 G_GNUC_INTERNAL void
 lf_game_shutdown_sea(LfGame *game);
 
+/*
+ * M15 (U15.3), lf-game-captain.c: the harbourmasters' posts, the escorted
+ * merchantman, the detailed ships and the islands in the 3D pass (after
+ * the sea's shapes), the contract's HUD line, the ship-cabin key, the
+ * shutdown's GPU release.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_captain(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_ui_captain(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_captain(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_captain(LfGame *game);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */
