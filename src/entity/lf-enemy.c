@@ -21,6 +21,8 @@
 #include "librefall.h"
 #include "entity/lf-entity-private.h"
 
+#include <math.h>
+
 /* the city watch: levelled above the player (DFU MobileTypes.Knight_CityWatch) */
 #define LF_ENEMY_CITY_WATCH_ID (146)
 
@@ -36,6 +38,14 @@ struct _LfEnemy {
 	LfMobileBillboard *billboard;    /* owned */
 	LfContainer       *corpse;       /* owned, nullable */
 	gboolean           hostile;
+
+	/* M11 (U11.2): what it stands as (saved under "foe") */
+	LfFoeRank          rank;
+	guint              affixes;      /* champion powers, 1 << LfFoeAffix */
+	gdouble            damage_scale; /* its blows times this */
+	gboolean           meaner;       /* Meaner Monsters' row applied */
+	guint64            summoner;     /* the champion that called it, 0 none */
+	gchar             *kind_name;    /* the catalog's name, before any special name */
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemy, lf_enemy, LF_TYPE_ENTITY)
@@ -56,6 +66,7 @@ static void
 lf_enemy_finalize(GObject *object)
 {
 	g_clear_pointer(&LF_ENEMY(object)->definition, lf_mobile_enemy_free);
+	g_clear_pointer(&LF_ENEMY(object)->kind_name, g_free);
 	G_OBJECT_CLASS(lf_enemy_parent_class)->finalize(object);
 }
 
@@ -73,6 +84,118 @@ lf_enemy_die(
 		lf_mobile_billboard_set_corpse(self->billboard);
 }
 
+/*
+ * foe_state:
+ * M11 (U11.2): the "foe" dictionary of the record (entities section
+ * version 3): "rank" (LfFoeRank nick), "affixes" (as: power nicks),
+ * "damage-scale" (d), "meaner" (b), "summoner" (t, 0 none) and
+ * "kind-name" (s).  A plain foe of Daggerfall's carries rank "plain".
+ */
+static GVariant *
+foe_state(LfEnemy *self)
+{
+	GVariantBuilder affixes;
+	GVariantDict foe;
+	guint i;
+
+	g_variant_builder_init(&affixes, G_VARIANT_TYPE("as"));
+	for (i = 0; i < LF_FOE_AFFIX_COUNT; i++)
+		if ((self->affixes & (1u << i)) != 0)
+			g_variant_builder_add(&affixes, "s", lf_enum_to_nick(LF_TYPE_FOE_AFFIX, (gint)i));
+	g_variant_dict_init(&foe, NULL);
+	g_variant_dict_insert(&foe, "rank", "s", lf_enum_to_nick(LF_TYPE_FOE_RANK, (gint)self->rank));
+	g_variant_dict_insert_value(&foe, "affixes", g_variant_builder_end(&affixes));
+	g_variant_dict_insert(&foe, "damage-scale", "d", self->damage_scale);
+	g_variant_dict_insert(&foe, "meaner", "b", self->meaner);
+	g_variant_dict_insert(&foe, "summoner", "t", self->summoner);
+	g_variant_dict_insert(&foe, "kind-name", "s", self->kind_name != NULL ? self->kind_name : "");
+	return g_variant_dict_end(&foe);
+}
+
+/*
+ * restore_foe:
+ * Reads the "foe" dictionary back (absent: a plain foe, as every enemy
+ * of a save before M11 was).  Validated whole before anything changes;
+ * Meaner Monsters' row is applied to the definition again (its level,
+ * health and armour come back with the entity's own fields).
+ */
+static gboolean
+restore_foe(
+	LfEnemy       *self,
+	GVariantDict  *dict,
+	GError       **error
+){
+	g_autoptr(GVariant) foe = NULL;
+	g_autoptr(GVariant) list = NULL;
+	const gchar *nick;
+	const gchar *kind_name;
+	GVariantIter iter;
+	gint rank;
+	guint affixes;
+	gdouble scale;
+	gboolean meaner;
+	guint64 summoner;
+
+	foe = g_variant_dict_lookup_value(dict, "foe", G_VARIANT_TYPE_VARDICT);
+	if (foe == NULL) {
+		if (g_variant_dict_contains(dict, "foe")) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "enemy state: \"foe\" is not a dictionary");
+			return FALSE;
+		}
+		return TRUE;
+	}
+	if (!g_variant_lookup(foe, "rank", "&s", &nick) || !lf_enum_from_nick(LF_TYPE_FOE_RANK, nick, &rank)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "enemy state: \"foe\" has no valid rank");
+		return FALSE;
+	}
+	affixes = 0;
+	list = g_variant_lookup_value(foe, "affixes", G_VARIANT_TYPE("as"));
+	if (list != NULL) {
+		g_variant_iter_init(&iter, list);
+		while (g_variant_iter_next(&iter, "&s", &nick)) {
+			gint affix;
+
+			if (!lf_enum_from_nick(LF_TYPE_FOE_AFFIX, nick, &affix)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "enemy state: unknown champion power \"%s\"", nick);
+				return FALSE;
+			}
+			affixes |= 1u << (guint)affix;
+		}
+	}
+	if (!g_variant_lookup(foe, "damage-scale", "d", &scale))
+		scale = 1.0;
+	if (!isfinite(scale) || scale <= 0.0 || scale > 100.0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "enemy state: damage scale %g out of range", scale);
+		return FALSE;
+	}
+	if (!g_variant_lookup(foe, "meaner", "b", &meaner))
+		meaner = FALSE;
+	if (!g_variant_lookup(foe, "summoner", "t", &summoner))
+		summoner = 0;
+	if (!g_variant_lookup(foe, "kind-name", "&s", &kind_name))
+		kind_name = "";
+
+	/* --- apply --- */
+	self->rank = (LfFoeRank)rank;
+	self->affixes = rank == LF_FOE_RANK_CHAMPION ? affixes : 0;
+	self->damage_scale = scale;
+	self->summoner = summoner;
+	if (kind_name[0] != '\0') {
+		g_free(self->kind_name);
+		self->kind_name = g_strdup(kind_name);
+	}
+	if (meaner && !self->meaner && self->definition != NULL &&
+	    lf_foe_meaner_monsters_apply(self->definition)) {
+		self->meaner = TRUE;
+		if (self->billboard != NULL)
+			lf_mobile_billboard_set_scale(self->billboard,
+			                              lf_mobile_billboard_get_scale(self->billboard) *
+			                              lf_foe_meaner_monsters_get_scale(self->mobile_id));
+	}
+	return TRUE;
+}
+
 /* the enemy's own save fields */
 static void
 lf_enemy_save_state(
@@ -84,6 +207,7 @@ lf_enemy_save_state(
 	self = LF_ENEMY(entity);
 	g_variant_dict_insert(dict, "mobile-id", "i", self->mobile_id);
 	g_variant_dict_insert(dict, "hostile", "b", self->hostile);
+	g_variant_dict_insert_value(dict, "foe", foe_state(self));
 }
 
 /* reads them back; the mobile id must be the enemy's own */
@@ -111,7 +235,7 @@ lf_enemy_restore_state(
 		return FALSE;
 	}
 	self->hostile = hostile;
-	return TRUE;
+	return restore_foe(self, dict, error);
 }
 
 static void
@@ -129,6 +253,8 @@ lf_enemy_init(LfEnemy *self)
 {
 	self->mobile_id = -1;
 	self->hostile = TRUE;
+	self->rank = LF_FOE_RANK_PLAIN;
+	self->damage_scale = 1.0;
 }
 
 gint
@@ -301,6 +427,7 @@ lf_enemy_new(
 		name = fallback;
 	}
 	lf_entity_set_name(entity, name);
+	self->kind_name = g_strdup(name);
 
 	/* --- level, health, armor --- */
 	if (kind == LF_ENTITY_KIND_MONSTER) {
@@ -327,4 +454,129 @@ lf_enemy_new(
 	self->billboard = lf_mobile_billboard_new(definition, gender);
 	g_signal_connect(self, "damaged", G_CALLBACK(on_damaged), NULL);
 	return self;
+}
+
+/* =========================================================================
+ * M11 (U11.2): elite and champion foes, Meaner Monsters
+ * ========================================================================= */
+
+LfFoeRank
+lf_enemy_get_rank(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), LF_FOE_RANK_PLAIN);
+
+	return self->rank;
+}
+
+guint
+lf_enemy_get_affixes(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), 0);
+
+	return self->affixes;
+}
+
+gboolean
+lf_enemy_has_affix(
+	LfEnemy    *self,
+	LfFoeAffix  affix
+){
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return (guint)affix < LF_FOE_AFFIX_COUNT && (self->affixes & (1u << (guint)affix)) != 0;
+}
+
+gdouble
+lf_enemy_get_damage_scale(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), 1.0);
+
+	return self->damage_scale;
+}
+
+const gchar *
+lf_enemy_get_kind_name(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), NULL);
+
+	return self->kind_name != NULL ? self->kind_name : lf_entity_get_name(LF_ENTITY(self));
+}
+
+/* the rank's fields only: #LfFoes scales health, names and draws it */
+void
+lf_enemy_set_rank(
+	LfEnemy   *self,
+	LfFoeRank  rank,
+	guint      affixes,
+	gdouble    damage_scale
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->rank = rank;
+	self->affixes = rank == LF_FOE_RANK_CHAMPION ? (affixes & LF_FOE_AFFIX_MASK_ALL) : 0;
+	self->damage_scale = (isfinite(damage_scale) && damage_scale > 0.0) ? CLAMP(damage_scale, 0.01, 100.0)
+	                                                                    : 1.0;
+}
+
+gboolean
+lf_enemy_is_meaner(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return self->meaner;
+}
+
+/*
+ * lf_enemy_apply_meaner_monsters:
+ * The mod's row over the enemy's own definition, then what
+ * lf_enemy_new() derived from it again: a monster's level, a health roll
+ * in the new range, the armour; the sprite's scale.
+ */
+gboolean
+lf_enemy_apply_meaner_monsters(
+	LfEnemy  *self,
+	LfRandom *random
+){
+	LfEntity *entity;
+	gint health;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+	g_return_val_if_fail(LF_IS_RANDOM(random), FALSE);
+
+	if (self->meaner || self->definition == NULL ||
+	    self->mobile_id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID ||
+	    !lf_foe_meaner_monsters_apply(self->definition))
+		return FALSE;
+	self->meaner = TRUE;
+	entity = LF_ENTITY(self);
+	lf_entity_set_level(entity, MAX(self->definition->level, 1));
+	health = lf_random_range(random, self->definition->min_health, self->definition->max_health + 1);
+	lf_entity_set_max_health(entity, MAX(health, 1));
+	lf_entity_set_health(entity, MAX(health, 1));
+	for (i = 0; i < LF_BODY_PART_COUNT; i++)
+		lf_entity_set_armor_value(entity, (LfBodyPart)i, self->definition->armor_value * 5);
+	if (self->billboard != NULL)
+		lf_mobile_billboard_set_scale(self->billboard,
+		                              lf_mobile_billboard_get_scale(self->billboard) *
+		                              lf_foe_meaner_monsters_get_scale(self->mobile_id));
+	return TRUE;
+}
+
+guint64
+lf_enemy_get_summoner(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), 0);
+
+	return self->summoner;
+}
+
+void
+lf_enemy_set_summoner(
+	LfEnemy *self,
+	guint64  load_id
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->summoner = load_id;
 }

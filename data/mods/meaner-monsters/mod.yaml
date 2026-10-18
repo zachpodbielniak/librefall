@@ -1,0 +1,25 @@
+# meaner-monsters/mod.yaml - a built-in mod: Meaner Monsters on
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  It only sets the option
+# foes.meaner-monsters; the stat table is the engine's port of Meaner
+# Monsters 1.5.2 for Daggerfall Unity (Ralzar, "Hazelnut & Ralzar", MIT;
+# src/foes/lf-foe-rank.c, docs/licenses.org).  See
+# docs/mods/builtin-mods.org and docs/entity/foes.org.
+
+id: meaner-monsters
+name: "Meaner Monsters"
+version: "1.5.2"
+author: "Ralzar (port: Zach Podbielniak)"
+description: "Buffs many monsters (levels, health, armour, blows) and debuffs rats, bats and zombies; the werewolf, the wereboar and the dragonling stand larger. Monsters spawned after it is on."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: sizes
+    type: bool
+    default: true
+    label: "Larger beasts"
+    description: "The werewolf and the wereboar stand a fifth larger, the dragonling two and a half times."

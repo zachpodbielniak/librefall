@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall hooks
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-17T16:00:00-04:00
 #+version: 0.1.0
 
 Status column: /emitted/ means the engine emits it today; /planned/ points are defined so configs and mods can register now, and start firing when the phase that owns them lands.
@@ -122,8 +122,9 @@ Status column: /emitted/ means the engine emits it today; /planned/ points are d
 | =autoplay-changed=    | broadcast  | "play itself" started or gave the game back (=LfAgent=) | =active= (bool), =reason= (=started=, =input=, =stopped=, =finished=), =owner= (string), =task= (int) | emitted (U8.7; [[file:../mods/agent.org][mods/agent.org]]) |
 | =travel-started=      | broadcast  | a real-time journey, a carriage ride or the road autopilot set out (=LfJourney=) | =mode= (=LfJourneyMode= nick), =accelerated= (bool), =destination= (string, may be empty), =map-x=, =map-y= (ints, the goal pixel), =from-x=, =from-y= (ints), =pixels= (int, the route's length), =road-share= (double) | emitted (U10.2; [[file:../travel/realtime.org][travel/realtime.org]]) |
 | =travel-stopped=      | broadcast  | the journey stopped (=LfJourney=) | =reason= (=LfJourneyStop= nick: =arrived=, =cancelled=, =input=, =encounter=, =health=, =place=, =ambush=, =blocked=, =death=, =junction=), =mode=, =map-x=, =map-y= (ints, where it stopped), =travelled= (double, game seconds on the move), =rested= (double, game seconds at inns and camps), =place= (string, the place that stopped it, may be empty) | emitted (U10.2) |
-| =loot-generated=      | transform  | a treasure pile or a foe's body was just filled from the loot tables, before a body's carried kit joins it (=LfLootSystem=); subject: the =LfContainer=; handlers may change its items (gear tiers roll here at priority -1000) | =kind= (container kind nick), =load-id=, =level= (the player's), =dungeon-type= (piles; -1 else), =mobile-id=, =enemy-level= (bodies; -1 else) | emitted (M11 U11.1; [[file:../items/tiers.org][items/tiers.org]]) |
+| =loot-generated=      | transform  | a treasure pile or a foe's body was just filled from the loot tables, before a body's carried kit joins it (=LfLootSystem=); subject: the =LfContainer=; handlers may change its items (gear tiers roll here at priority -1000) | =kind= (container kind nick), =load-id=, =level= (the player's), =dungeon-type= (piles; -1 else), =mobile-id=, =enemy-level= (bodies; -1 else); M11 U11.2: =rank= (the foe's =LfFoeRank= nick, bodies; "" piles; an elite's or a champion's body rolls tiers as a boss's), =source= (written by gear tiers: the =LfGearSource= nick it rolled with) | emitted (M11 U11.1; [[file:../items/tiers.org][items/tiers.org]]) |
 | =loot-tier=           | transform  | a piece's gear tier and item level were rolled (=lf_gear_roll_item()=); subject: the =LfItem= | =tier= (nick, poor .. legendary; changeable), =item-level= (int, changeable), =source= (=LfGearSource= nick), =level=, =theme= (string, "" none), =drought= (int), =uid= | emitted (M11 U11.1) |
+| =enemy-promoted=      | transform  | a fresh spawn is about to become an elite or a champion (=lf_foes_promote()=, on =entity-spawned= with =foes.elites= / =foes.champions=, or a script's =lf.foes.promote=); subject: the =LfEnemy= | =rank= (=elite=, =champion=; set =plain= to cancel), =name= ("Given the Epithet"), =affixes= (comma separated power nicks) are read back; =load-id=, =mobile-id=, =level= (ints), =kind-name= | emitted (M11 U11.2; [[file:../entity/foes.org][entity/foes.org]]) |
 
 When a point starts firing, the phase that wires it updates its row here in the same change.
 
@@ -131,6 +132,12 @@ When a point starts firing, the phase that wires it updates its row here in the 
 
 - A formula: the formula computes its classic result → its =formula-*= transform (only when a handler is connected; the session's bus, [[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) → the formula's own clamp → the caller applies it.  An attack: =formula-armor= and =formula-to-hit= inside the roll → =formula-attack-damage= → =damage= → =damage-applied=.  A landing: =formula-fall-damage= → =player-landed= (its =damage=) → =damage=.
 - "Play itself": =lf.player.play_itself()= → =autoplay-changed= (=started=); a pressed =input-action= (early priority) → =autoplay-changed= (=input=) → the task's grace step → the agent's =control-released= (scripts drop their latched input).
+
+* M11 ordering (U11.2)
+
+- A spawn: =entity-spawned= (=LfFoes= first, priority -1000: Meaner Monsters, the roll) → =enemy-promoted= (transform) → the name, health, damage scale and glow → =LfFoes::promoted= → the other =entity-spawned= handlers see the special foe.
+- A body: =loot-generated= (=LfFoes= at -2000: a summon's body emptied, a special body's extra drop, a plain body's cap noted) → gear tiers (-1000; =loot-tier= per piece, the cap lowering a plain body's at 1000) → mods → =LfFoes= at 1000 (pieces above the cap leave a plain body).
+- A hit: =damage= (=LfFoes= at -100: the attacker's damage scale, a raised shield's quarter) → mods → =damage-applied=.
 
 * M8 ordering (U8.5)
 

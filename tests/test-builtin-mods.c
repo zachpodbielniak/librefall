@@ -20,7 +20,7 @@
 
 static const gchar *const builtin_ids[] = {
 	"faster-walking", "sure-lockpicks", "more-gold", "no-fall-damage",
-	"bright-dungeons", "loose-encumbrance", "auto-loot", "gear-tiers", NULL
+	"bright-dungeons", "loose-encumbrance", "auto-loot", "gear-tiers", "meaner-monsters", NULL
 };
 
 static gboolean
@@ -282,6 +282,44 @@ test_gear_tiers(void)
 	g_assert_false(curses);
 }
 
+/* M11 (U11.2): meaner-monsters turns foes.meaner-monsters on */
+static void
+test_meaner_monsters(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean meaner;
+	gboolean sizes;
+
+	if (!lua_available()) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	config = lf_config_new();
+	g_object_get(config, "foes-meaner-monsters", &meaner, NULL);
+	g_assert_false(meaner);
+	hooks = lf_hook_bus_new();
+	host = bundled_host(config, hooks);
+	lf_mod_host_discover(host, &error);
+	g_assert_true(lf_mod_host_load_all(host, &error));
+	g_assert_false(lf_mod_host_is_loaded(host, "meaner-monsters"));
+	g_object_get(config, "foes-meaner-monsters", &meaner, NULL);
+	g_assert_false(meaner);
+	g_assert_true(lf_mod_host_set_builtin_enabled(host, "meaner-monsters", TRUE, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_mod_host_is_loaded(host, "meaner-monsters"));
+	g_object_get(config, "foes-meaner-monsters", &meaner, "foes-meaner-sizes", &sizes, NULL);
+	g_assert_true(meaner);
+	g_assert_true(sizes);
+	g_assert_true(lf_mod_settings_set_text(lf_mod_host_get_settings(host), "meaner-monsters", "sizes", "false",
+	                                       &error));
+	g_assert_no_error(error);
+	g_object_get(config, "foes-meaner-sizes", &sizes, NULL);
+	g_assert_false(sizes);
+}
+
 gint
 main(
 	gint    argc,
@@ -294,5 +332,6 @@ main(
 	g_test_add_func("/builtin-mods/formula-mods", test_formula_mods);
 	g_test_add_func("/builtin-mods/bright-dungeons", test_bright_dungeons);
 	g_test_add_func("/builtin-mods/gear-tiers", test_gear_tiers);
+	g_test_add_func("/builtin-mods/meaner-monsters", test_meaner_monsters);
 	return g_test_run();
 }

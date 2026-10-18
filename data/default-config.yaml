@@ -421,6 +421,34 @@ loot:
   # A banner in the tier's colour when a rare or better piece is picked up (M11)
   banners: true
 
+foes:
+  # Now and then a freshly spawned foe is an elite: stronger, named "Name the Epithet", glowing, with better loot (M11; false: Daggerfall's foes)
+  elites: false
+  # Rarely a freshly spawned foe is a champion with powers (swift, shielding, fire aura, summoner, teleporter), named, glowing, with the best loot (M11)
+  champions: false
+  # Per mille of eligible foes that spawn as elites (M11) [0 .. 1000]
+  elite-chance: 50
+  # Per mille of eligible foes that spawn as champions, drawn before the elite chance (M11) [0 .. 1000]
+  champion-chance: 15
+  # Foes below this level are never elites or champions (M11) [1 .. 100]
+  min-level: 3
+  # An elite's health is its rolled health times this (M11) [1 .. 20]
+  elite-health: 3
+  # An elite's blows do this many times their damage (M11) [1 .. 10]
+  elite-damage: 1.5
+  # A champion's health is its rolled health times this (M11) [1 .. 20]
+  champion-health: 4
+  # A champion's blows do this many times their damage (M11) [1 .. 10]
+  champion-damage: 1.75
+  # Elites glow gold and champions in their first power's colour, drawn a little larger (M11)
+  glow: true
+  # With gear tiers, the best tier an ordinary foe's body holds (none: no cap); elites, champions and bosses are not capped (M11) [none, poor, common, uncommon, rare, epic, legendary, artifact]
+  plain-loot-cap: none
+  # Meaner Monsters (Ralzar, MIT): many monsters spawn with harder levels, health, armour and blows, rats, bats and zombies weaker; the werewolf, wereboar and dragonling larger (M11)
+  meaner-monsters: false
+  # With Meaner Monsters, the werewolf and the wereboar stand a fifth larger and the dragonling two and a half times (M11)
+  meaner-sizes: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

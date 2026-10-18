@@ -154,6 +154,16 @@ With =loot.tiers= (or the built-in mod *Gear tiers*) the weapons, armour, jewell
 - *The loot codex* (Apostrophe): the tiers you have found, the legendaries found and still unknown, your materials and essence.
 - Different foes carry different things: undead, orcs, daedra and people each have their own drops and a signature legendary; beasts carry no gear.
 
+* Elite and champion foes (M11)
+
+With =foes.elites= and =foes.champions= some foes you meet are special ([[file:../entity/foes.org][entity/foes.org]]):
+
+- *Elites* (one foe in twenty, from level 3): three times the health, half again the damage, a name of their own ("Grawl the Cruel"), a gold glow and a larger sprite; their bodies hold an extra piece of gear and more gold, and with gear tiers they drop as a boss does.
+- *Champions* (rarer): four times the health, stronger blows and one to three powers, shown by their glow and named on the target frame: *swift* (fast), *shielding* (a blue ward takes most of your hits for a few seconds; wait it out), *fire aura* (burns you when you stand close), *summoner* (calls minions; kill it first), *teleporter* (appears at your side when you keep away).  Two extra pieces of gear and more gold.
+- *The target frame* names the foe in its rank's colour and shows a badge with its kind and powers.
+- With =foes.plain-loot-cap= ordinary foes never drop above that tier: the best finds come from elites, champions, bosses and treasure.
+- *Meaner Monsters* (the built-in mod, or =foes.meaner-monsters=): many monsters are harder, rats, bats and zombies weaker, the werewolf, wereboar and dragonling larger.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

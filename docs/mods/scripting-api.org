@@ -959,6 +959,25 @@ In =lf.gear=:
 | =banner()=, =show_banner(uid)= | the pickup banner's text (=nil= hidden), shows it for an item |
 | =codex_open()=, =codex_line(row)= | opens the loot codex window (=loot.tiers=), a row's text of the open codex |
 
+** lf.foes (=src/scripting/lf-script-api-foes.c=, M11 U11.2; [[file:../entity/foes.org][entity/foes.org]])
+
+Elite and champion foes.  Foes are named by load id (as =lf.entity=); an id that is not an enemy of the active space raises.  Ranks are =LfFoeRank= nicks (=plain=, =elite=, =champion=), powers =LfFoeAffix= nicks (=swift=, =shielding=, =fire-aura=, =summoner=, =teleporter=), comma separated.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =rank(id)= | load id | the foe's rank nick | |
+| =affixes(id)= | load id | a champion's powers, comma separated (="" none) | |
+| =badge(id)= | load id | the target frame's badge line (="Elite Orc"=, ="Champion Orc: Swift, Fire aura"=), =nil= for a plain foe | =lf_foes_describe()= |
+| =kind_name(id)= | load id | the name of its kind (a special foe's own name is =lf.entity.name=) | |
+| =damage_scale(id)= | load id | the factor on the damage it deals | |
+| =meaner(id)= | load id | =true= when Meaner Monsters' row was applied to it | |
+| =promote(id, rank [, affixes])= | load id, =elite= or =champion=, optional powers (none: drawn for its level) | =true= when it became special | =lf_foes_promote()= (=enemy-promoted= runs); =false= for a dead or already special foe; raises for =plain= or an unknown power |
+| =shield_up(id)= | load id | =true= while a shielding champion's ward is up | |
+| =summons(id)= | load id | a champion's minions alive | |
+| =count([rank])= | none (elites and champions) or a rank | living special foes of the active space | |
+| =loot_cap()= | none | =foes.plain-loot-cap= as a tier nick (="none"=: no cap) | |
+| =make_name(rank, affixes, humanoid, seed)= | rank, powers, truthy for a person, a number | the naming rule's "Given the Epithet" (="" for =plain=) | =lf_foe_make_name()=; the same arguments, the same name |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

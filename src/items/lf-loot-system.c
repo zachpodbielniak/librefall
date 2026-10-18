@@ -321,7 +321,8 @@ player_level(LfLootSystem *self)
  * container (subject): gear tiers roll there, mods may change the items.
  * Fields: "kind" (the container kind's nick), "load-id", "level" (the
  * player's), "dungeon-type" (piles, -1 else), "mobile-id" and
- * "enemy-level" (bodies, -1 else).
+ * "enemy-level" (bodies, -1 else); M11 (U11.2): "rank" (the foe's
+ * LfFoeRank nick, bodies; "" for piles).
  */
 static void
 emit_generated(
@@ -344,6 +345,9 @@ emit_generated(
 	lf_hook_event_set_int(event, "mobile-id", enemy != NULL ? lf_enemy_get_mobile_id(enemy) : -1);
 	lf_hook_event_set_int(event, "enemy-level",
 	                      enemy != NULL ? lf_entity_get_level(LF_ENTITY(enemy)) : -1);
+	lf_hook_event_set_string(event, "rank",
+	                         enemy != NULL ? lf_enum_to_nick(LF_TYPE_FOE_RANK, (gint)lf_enemy_get_rank(enemy))
+	                                       : "");
 	lf_hook_bus_emit(self->hooks, event);
 }
 
