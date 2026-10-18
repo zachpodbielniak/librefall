@@ -67,7 +67,9 @@ Every water tile of Daggerfall's terrain lies at the ocean elevation (=LF_TERRAI
 
 =video.heat-haze=.  =lf_world_look_air_temperature()= is librefall's own model: a base by climate (hot deserts 36 C, deserts 33, subtropical 29, rainforest 27, swamps 24, woodlands 17, mountain woods 13, mountains 9, the sea 18), a day swing of +-7 peaking at 14:00, +4 in summer and -9 in winter, and the weather (cloudy -2, overcast and fog -4, rain -6, thunder -7, snow -12).  =lf_world_look_heat_haze_amount()= is 0 below 28 C, rising smoothly to 1 at 38 C, times the daylight (the sun's height; none at night).  Outside only.  So a sunny summer afternoon in the Alik'r is at full shimmer, Daggerfall in summer never is.
 
-The haze is =LrgHeatHaze= with strength 0.0045 of the screen times the amount, its band at the middle of the screen (the horizon when looking level).  When M13's felt temperature (U13.7) lands it can feed the same function.
+The haze is =LrgHeatHaze= with strength 0.0045 of the screen times the amount, its band at the middle of the screen (the horizon when looking level).
+
+Since U14.10, with =survival.enabled= on (M13's U13.7) the haze comes from the survival's /felt/ temperature instead of the air model: =lf_world_look_felt_haze_amount()= is 0 up to the "warm" stage (+10 degrees from comfortable, =LF_WORLD_LOOK_HAZE_FELT=), rising smoothly to 1 twenty degrees higher (the "hot" stage), times the daylight, outside only.  The felt temperature counts the clothes, the wetness, the fires and the resistances, so a cloaked traveller in the desert shimmers earlier than a bare one, and a soaked one hardly at all.  =lf_world_look_uses_felt_temperature()= and =_get_felt_temperature()= say which source the last prepare took; with survival off nothing changes (the air model above, and =lf_world_look_get_air_temperature()= still reports it).  =tests/test-world-look.c= =/world-look/haze/felt= and =/felt-session=.
 
 * Horizon ring and aerial haze
 

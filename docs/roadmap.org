@@ -406,7 +406,7 @@ Done (=v0.7.0=, with the integration's follow-ups in =v0.7.1= and =v0.7.2=).  Ev
 
 ** Milestone 14: look, sound and VR (v0.8.0)
 
-Done (=v0.8.0=, with the integration's follow-ups in =v0.8.1= and =v0.8.2=).  Every item below is reachable, documented and tested, each behind its option and classic in a plain run (=video.*=, =weather.*=, =morrowind.*=, =ui.skin= =plus= and =ui.*= widgets, =audio.*=, =video.vr= / =--vr=, =a11y.*=); the graphics presets turn the lighting, the sky and the world look on at high and ultra (grass and low-poly trees stay opt-in).  The exit checks pass: window shots of every new look, the audio tests, =--vr= failing with exit 9 without a runtime, the perf scenes at the high preset inside 60 FPS (ultra dips below in its heaviest lines), every target and the certification with M14's options on ([[file:design/m14-contract.org][design/m14-contract.org]], "U14.9 integration").  Not verified: the VR stereo GL path on a headset (no OpenXR runtime on the build hosts) and MIDI out on real hardware.
+Done (=v0.8.0=, with the integration's follow-ups in =v0.8.1= and =v0.8.2=).  Every item below is reachable, documented and tested, each behind its option and classic in a plain run (=video.*=, =weather.*=, =morrowind.*=, =ui.skin= =plus= and =ui.*= widgets, =audio.*=, =video.vr= / =--vr=, =a11y.*=); the graphics presets turn the lighting, the sky and the world look on at high and ultra (grass and low-poly trees stay opt-in).  The exit checks pass: window shots of every new look, the audio tests, =--vr= failing with exit 9 without a runtime, the perf scenes at the high preset inside 60 FPS (ultra dipped below in its heaviest lines; U14.10 brought it to 60 .. 153 fps in a quiet window), every target and the certification with M14's options on ([[file:design/m14-contract.org][design/m14-contract.org]], "U14.9 integration").  Not verified: the VR stereo GL path on a headset (no OpenXR runtime on the build hosts) and MIDI out on real hardware.
 
 | Unit | Scope | Status |
 |------+-------+--------|
@@ -415,10 +415,11 @@ Done (=v0.8.0=, with the integration's follow-ups in =v0.8.1= and =v0.8.2=).  Ev
 | U14.3 | The world look: water shader, real windows, heat haze, the horizon ring, landforms, grass, low-poly trees ([[file:look/world-look.org][look/world-look.org]]) | done |
 | U14.4 | The Morrowind layer on the player's own data: bodies, first-person arms, mapped gear, sheathing, spell effects, parkour poses ([[file:look/morrowind-layer.org][look/morrowind-layer.org]]) | done |
 | U14.5 | UI and effects: the Plus skin and its live switch, weapon glow, blood decals, first-person widgets, handheld torches ([[file:ui/skins.org][ui/skins.org]]) | done |
-| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience's effects, sound beds, MIDI out ([[file:audio/00_index.org][audio/]]) | done (no clips shipped) |
+| U14.6 | Audio: immersive footsteps and armour sway, Better Ambience's effects, sound beds, MIDI out ([[file:audio/00_index.org][audio/]]) | done (the clip families are generated, see U14.10) |
 | U14.7 | VR: =--vr= on libregnum's OpenXR service, tracking, controllers, the world-space panel, comfort ([[file:vr/00_index.org][vr/]]) | done (GL path not run on a headset) |
 | U14.8 | Accessibility: reduced motion, flash intensity, colour-blind and high-contrast palettes, palettize, dither, 4:3 ([[file:look/accessibility.org][look/accessibility.org]]) | done |
 | U14.9 | Integration: the merges, the seams (the view's pass chain, the glow on two-hand frames, the per-eye world pass, the wind bed on the daily wind, the horizon's flashes), the presets and the options window, the sanitizer and weather fixes, the perf scenes, every target, =v0.8.0= .. =v0.8.2= | done |
+| U14.10 | The gaps: blood decals from the impact sprays, the heat haze from the felt temperature, snow and cloud shadows on buildings, ultra inside the 60 FPS budget, generated footstep and armour clips ([[file:design/m14-contract.org][design/m14-contract.org]], "U14.10 gaps") | done |
 
 Mostly libregnum renderer, audio and VR work, upstream first (libregnum and Dependency Policy in =AGENTS.md=).
 - Lighting: 3D shadow maps and spell shadows (the parity audit's last =missing= rows), the volumetric air pass, clustered lights, interior lighting rules; full colour grading on the M8 presets.

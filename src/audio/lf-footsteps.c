@@ -396,10 +396,14 @@ clip_set_find_pack(
 	const gchar *base
 ){
 	g_autofree gchar *pack = NULL;
+	gboolean generated;
 	gint64 count;
 	gint64 i;
 
 	clip_set_clear(set);
+	/* the pack's own loose files win; failing those, clips made by code */
+	generated = TRUE;
+	g_object_get(self->config, "audio-generated-clips", &generated, NULL);
 	if (self->library == NULL)
 		return;
 	pack = lf_tables_lookup_string(self->tables, TABLE, base);
@@ -428,6 +432,21 @@ clip_set_find_pack(
 		clip = lf_sound_library_find_named_clip(self->library, name);
 		if (clip < 0)
 			continue;
+		if (set->pack == NULL)
+			set->pack = g_array_new(FALSE, FALSE, sizeof(gint));
+		g_array_append_val(set->pack, clip);
+	}
+	/* no loose file of the family at all: the whole family made by code
+	 * (never a mix, so a pack's own takes are not diluted) */
+	if (set->pack != NULL || !generated)
+		return;
+	for (i = 0; i < MIN(count, (gint64)100); i++) {
+		g_autofree gchar *name = g_strdup_printf("%s_%03d", pack, (gint)i);
+		gint clip;
+
+		clip = lf_sound_library_find_generated_clip(self->library, name);
+		if (clip < 0)
+			break;
 		if (set->pack == NULL)
 			set->pack = g_array_new(FALSE, FALSE, sizeof(gint));
 		g_array_append_val(set->pack, clip);

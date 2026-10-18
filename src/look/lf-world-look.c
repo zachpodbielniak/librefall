@@ -205,6 +205,8 @@ struct _LfWorldLook {
 	gboolean             winter;
 	gint                 world_climate;
 	gdouble              temperature;
+	gdouble              felt;
+	gboolean             uses_felt;
 	gdouble              haze;
 	LrgHeatHaze         *haze_effect;
 
@@ -391,6 +393,19 @@ lf_world_look_air_temperature(
 		break;
 	}
 	return t;
+}
+
+gdouble
+lf_world_look_felt_haze_amount(
+	gdouble felt,
+	gdouble daylight
+){
+	gdouble t;
+
+	if (!isfinite(felt) || !isfinite(daylight))
+		return 0.0;
+	t = CLAMP((felt - LF_WORLD_LOOK_HAZE_FELT) / 20.0, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t) * CLAMP(daylight, 0.0, 1.0);
 }
 
 gdouble
@@ -644,6 +659,8 @@ lf_world_look_prepare(
 
 	lf_world_look_settings_from_config(self->config, &self->settings);
 	self->haze = 0.0;
+	self->uses_felt = FALSE;
+	self->felt = 0.0;
 	lrg_heat_haze_set_strength(self->haze_effect, 0.0f);
 	if (session == NULL)
 		return;
@@ -685,8 +702,20 @@ lf_world_look_prepare(
 	/* heat haze: hot air in sunlight, outside only */
 	self->temperature = lf_world_look_air_temperature(self->world_climate, hour, minute, season, weather);
 	daylight = self->has_sun ? CLAMP(-self->sun_dir[1] / 0.5, 0.0, 1.0) : 0.0;
+	/* survival's felt temperature (M13) drives it when survival runs: the
+	 * clothes, the wetness and the fires count, so a cloaked wanderer in
+	 * the desert shimmers more than a bare one; otherwise the air model */
+	self->uses_felt = FALSE;
+	self->felt = 0.0;
+	if (lf_survival_get_for_session(session) != NULL &&
+	    lf_survival_is_enabled(lf_survival_get_for_session(session))) {
+		self->uses_felt = TRUE;
+		self->felt = lf_survival_get_value(lf_survival_get_for_session(session),
+		                                   LF_SURVIVAL_NEED_TEMPERATURE);
+	}
 	if (self->settings.heat_haze && self->exterior)
-		self->haze = lf_world_look_heat_haze_amount(self->temperature, daylight);
+		self->haze = self->uses_felt ? lf_world_look_felt_haze_amount(self->felt, daylight)
+		                             : lf_world_look_heat_haze_amount(self->temperature, daylight);
 	lrg_heat_haze_set_strength(self->haze_effect, (gfloat)(0.0045 * self->haze));
 	lrg_heat_haze_set_shape(self->haze_effect, 8.0f, 2.4f, 0.5f, 0.16f);
 	lrg_heat_haze_set_time(self->haze_effect, (gfloat)fmod(self->time, 3600.0));
@@ -697,6 +726,20 @@ lf_world_look_get_heat_haze(LfWorldLook *self)
 {
 	g_return_val_if_fail(LF_IS_WORLD_LOOK(self), 0.0);
 	return self->haze;
+}
+
+gboolean
+lf_world_look_uses_felt_temperature(LfWorldLook *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD_LOOK(self), FALSE);
+	return self->uses_felt;
+}
+
+gdouble
+lf_world_look_get_felt_temperature(LfWorldLook *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD_LOOK(self), 0.0);
+	return self->felt;
 }
 
 gdouble

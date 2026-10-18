@@ -62,6 +62,15 @@ G_BEGIN_DECLS
 #define LF_WORLD_LOOK_HAZE_TEMPERATURE (28.0)
 
 /**
+ * LF_WORLD_LOOK_HAZE_FELT:
+ *
+ * The felt temperature (survival, degrees from comfortable) where heat
+ * haze begins, the "warm" stage; it is full 20 degrees higher, at the
+ * "hot" stage.
+ */
+#define LF_WORLD_LOOK_HAZE_FELT (10.0)
+
+/**
  * LfWaterLook:
  * @LF_WATER_LOOK_CLASSIC: the classic animated water tiles (and M7's
  *   translucent dungeon planes)
@@ -196,6 +205,20 @@ lf_world_look_air_temperature(
 	gint           minute,
 	LfWorldSeason  season,
 	LfWeatherType  weather
+);
+
+/**
+ * lf_world_look_felt_haze_amount:
+ * @felt: the survival's felt temperature, degrees from comfortable
+ * @daylight: 0 (night) .. 1 (the sun high)
+ *
+ * Returns: the haze, 0 below %LF_WORLD_LOOK_HAZE_FELT, rising smoothly
+ *   to 1 twenty degrees higher, times the daylight
+ */
+gdouble
+lf_world_look_felt_haze_amount(
+	gdouble felt,
+	gdouble daylight
 );
 
 /**
@@ -342,10 +365,33 @@ lf_world_look_get_heat_haze(LfWorldLook *self);
  * lf_world_look_get_air_temperature:
  * @self: an #LfWorldLook
  *
- * Returns: the air temperature of the last prepare (degrees Celsius)
+ * Returns: the air model's temperature of the last prepare (degrees
+ *   Celsius; the model runs even when survival's felt temperature drives
+ *   the haze)
  */
 gdouble
 lf_world_look_get_air_temperature(LfWorldLook *self);
+
+/**
+ * lf_world_look_uses_felt_temperature:
+ * @self: an #LfWorldLook
+ *
+ * Returns: %TRUE when the last prepare took the haze from survival's
+ *   felt temperature (survival.enabled and a session with survival),
+ *   %FALSE when it used librefall's air model
+ */
+gboolean
+lf_world_look_uses_felt_temperature(LfWorldLook *self);
+
+/**
+ * lf_world_look_get_felt_temperature:
+ * @self: an #LfWorldLook
+ *
+ * Returns: the felt temperature the last prepare read (degrees from
+ *   comfortable), 0 when it did not use it
+ */
+gdouble
+lf_world_look_get_felt_temperature(LfWorldLook *self);
 
 /**
  * lf_world_look_get_heat_haze_effect: (skip)

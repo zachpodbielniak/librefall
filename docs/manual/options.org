@@ -32,7 +32,7 @@ Pause (Escape twice) or the title menu, *Options*.  Seven pages:
 | Page | Options |
 |------+---------|
 | Video | resolution *, fullscreen *, vsync *, frame cap *, field of view *, intro videos, UI scale, crosshair, skin (classic, modern or plus; switches at once, M14), large HUD, tooltips, retro mode, 16-item lists, graphics preset (low, medium, high, ultra: view distance, texture filter, render scale; M8), render scale, main menu (full or classic) |
-| Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont *; footsteps, armour sway, reverb, muffled sounds, the dungeon fog, the sound beds and their volume (M14; [[file:../audio/00_index.org][audio/]]) |
+| Audio | master, music and effects volume, music on/off, alternate music, positional sound, the SoundFont *; footsteps, armour sway, reverb, muffled sounds, the dungeon fog, the sound beds and their volume, the generated sounds (M14; [[file:../audio/00_index.org][audio/]]) |
 | Controls | mouse sensitivity, invert look, head bobbing, toggle sneak, weapon hand, swing mode, swing sensitivity, camera recoil, start camera *, gamepad, stick dead zone, mouse smoothing, bow drawback, stick look speed, stick pointer speed, stick full speed |
 | Keys | every action and its keys ([[file:controls.org][controls.org]]) |
 | Gameplay | start in the dungeon, skip the intro, skip character creation, quick character, start pixel, tutorial, illegal rest warning, the wagon at dungeon exits, the large HUD docked, its undocked size and place, the weapon above it |
@@ -99,7 +99,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.lut-dir= | =null= | path | A directory whose dawn.cube, day.cube, dusk.cube, night.cube, rain.cube, snow.cube, fog.cube and dungeon.cube replace the built-in tables |
 | =video.colour-lut= | =null= | path | A =.cube= colour lookup table (3D or 1D) the 3D view is graded with after the time-of-day tables |
 | =video.weapon-glow= | =false= | boolean | Enchanted weapons glow in the first-person view in the colour of their enchantment's school: Destruction ember red, Restoration green, Illusion violet, Alteration blue, Thaumaturgy gold, Mysticism cyan (M14; [[file:../combat/weapon-view.org][combat/weapon-view.org]]) |
-| =video.blood-decals= | =false= | boolean | Hits leave blood on the walls behind the target and a pool on the floor under it; the splats fade after two minutes, and a new space starts clean (M14; [[file:../combat/blood-decals.org][combat/blood-decals.org]]) |
+| =video.blood-decals= | =false= | boolean | Hits leave blood on the walls behind the target and a pool on the floor under it; the splats fade after two minutes, and a new space starts clean; with combat.impact-sprays on they follow each spray (red blood, pale bone dust, a dark scorch from sparks) (M14; [[file:../combat/blood-decals.org][combat/blood-decals.org]]) |
 | =video.handheld-torch= | =false= | boolean | A torch, lantern or candle you carry is held in your free hand in first person (not with a shield, a bow or a two-handed weapon), and your light flickers with its flame (M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
 | =video.palettize= | =false= | boolean | Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14; [[file:../look/accessibility.org][look/accessibility.org]]) |
 | =video.dither= | =false= | boolean | With =video.palettize=, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14) |
@@ -108,11 +108,11 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.sky-bodies= | =false= | boolean | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky (M14; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
 | =video.sky-procedural= | =false= | boolean | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) (M14) |
 | =video.sky-clouds= | =false= | boolean | Draw a drifting, layered cloud deck whose cover follows the weather (M14) |
-| =video.sky-cloud-shadows= | =false= | boolean | The clouds' shadows drift over the ground by day (with video.sky-clouds) (M14) |
+| =video.sky-cloud-shadows= | =false= | boolean | The clouds' shadows drift over the ground and the buildings by day (with video.sky-clouds) (M14) |
 | =video.sky-time-lapse= | =false= | boolean | While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time (M14) |
 | =video.water= | =classic= | classic, shader | The look of water outside and in dungeons: classic (the animated water tiles) or shader (waves, the sky and the scene reflected and refracted, shoreline foam) (M14; [[file:../look/world-look.org][look/world-look.org]]) |
 | =video.windows= | =classic= | classic, real | Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) |
-| =video.heat-haze= | =false= | boolean | A heat shimmer about the horizon outside when the air is hot: deserts and the subtropics on sunny afternoons, by climate, hour, season and weather (M14) |
+| =video.heat-haze= | =false= | boolean | A heat shimmer about the horizon outside when the air is hot: deserts and the subtropics on sunny afternoons, by climate, hour, season and weather, or from the felt temperature when survival is on (M14) |
 | =video.horizon-ring= | =false= | boolean | Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14) |
 | =video.horizon-distance= | =8= | 1 .. 64 | How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) |
 | =video.landforms= | =false= | boolean | Add rolling hills, ridges and gullies to the wilderness terrain (the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; from the next game or load (M14) |
@@ -237,6 +237,7 @@ Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[
 | =audio.footstep-volume= | =1= | 0 .. 2 | Volume factor of the immersive footsteps |
 | =audio.armor-sway= | =false= | boolean | Worn leather, chain and plate sway and clink while you move |
 | =audio.armor-sway-volume= | =1= | 0 .. 2 | Volume factor of the armour sway |
+| =audio.generated-clips= | =true= | boolean | The immersive footsteps' and the armour sway's clip families that no pack installs are made by code (a thud, a crunch, a clink per surface) instead of falling back to Daggerfall's own clip pairs |
 | =audio.reverb= | =off= | =off=, =low=, =medium=, =high= | Reverb of the space you are in: dungeons, caves, halls, rooms and under water each have their room |
 | =audio.low-pass= | =false= | boolean | Muffle every sound while your head is under water |
 | =audio.dungeon-fog= | =false= | boolean | Give every dungeon its own coloured fog (not in castles) |
@@ -796,7 +797,7 @@ The simulated weather of M14 (U14.2, [[file:../world/enhanced-sky.org][world/enh
 | =weather.thunder-delay= | =false= | boolean | Storms strike with visible bolts and each thunder follows its flash by the bolt's distance at the speed of sound |
 | =weather.rain-curtains= | =false= | boolean | Curtains of rain hang under the clouds where it rains in the distance (with weather.fronts) |
 | =weather.wind= | =false= | boolean | Each day has its wind (direction and strength): trees and plants sway with it, clouds and fronts drift with it and ships' sails take it (sea.enabled) |
-| =weather.snow-cover= | =false= | boolean | Snow settles on the ground while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
+| =weather.snow-cover= | =false= | boolean | Snow settles on the ground and on roofs while it snows and melts away in warm weather, and your footsteps leave tracks in it (instead of winter swapping in snowy ground) |
 | =weather.seasonal-flats= | =false= | boolean | Trees and plants change with the season: fresh in spring, full in summer, turning in autumn, bare or snowy in winter |
 
 ** =vr=

@@ -14,6 +14,7 @@
 
 #include <librefall.h>
 #include "fixtures/lf-test-world.h"
+#include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-data.h"
 
 #include <math.h>
@@ -441,6 +442,55 @@ test_temperature_and_haze(void)
 }
 
 static void
+test_felt_haze(void)
+{
+	/* survival's felt temperature: none below warm, full at hot, by day only */
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(0.0, 1.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(LF_WORLD_LOOK_HAZE_FELT, 1.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(LF_WORLD_LOOK_HAZE_FELT + 10.0, 1.0), ==, 0.5);
+	g_assert_cmpfloat_with_epsilon(lf_world_look_felt_haze_amount(30.0, 1.0), 1.0, 1e-9);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(50.0, 1.0), ==, 1.0);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(30.0, 0.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(-30.0, 1.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(NAN, 1.0), ==, 0.0);
+	g_assert_cmpfloat(lf_world_look_felt_haze_amount(30.0, NAN), ==, 0.0);
+}
+
+static void
+test_felt_haze_session(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfWorldLook) look = NULL;
+	LfSurvival *survival;
+
+	lf_ts_world_setup(&world);
+	session = lf_ts_world_new_session(&world);
+	look = lf_world_look_new(world.config);
+	survival = lf_survival_get_for_session(session);
+	g_assert_nonnull(survival);
+
+	/* survival off: the air model drives the haze */
+	lf_survival_set_enabled(survival, FALSE);
+	lf_world_look_prepare(look, session);
+	g_assert_false(lf_world_look_uses_felt_temperature(look));
+	g_assert_cmpfloat(lf_world_look_get_felt_temperature(look), ==, 0.0);
+
+	/* survival on: the felt temperature is read, whatever the air says */
+	lf_survival_set_enabled(survival, TRUE);
+	lf_survival_set_value(survival, LF_SURVIVAL_NEED_TEMPERATURE, 34.0);
+	lf_world_look_prepare(look, session);
+	g_assert_true(lf_world_look_uses_felt_temperature(look));
+	g_assert_cmpfloat_with_epsilon(lf_world_look_get_felt_temperature(look),
+	                               lf_survival_get_value(survival, LF_SURVIVAL_NEED_TEMPERATURE), 1e-9);
+
+	/* no session: nothing used */
+	lf_world_look_prepare(look, NULL);
+	g_assert_false(lf_world_look_uses_felt_temperature(look));
+	lf_ts_world_teardown(&world);
+}
+
+static void
 test_grass_and_shore(void)
 {
 	g_autofree guint8 *tiles = g_new0(guint8, (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
@@ -543,6 +593,8 @@ main(
 	g_test_add_func("/world-look/trees/replace-billboards", test_trees_replace_billboards);
 	g_test_add_func("/world-look/trees/rules", test_tree_rules);
 	g_test_add_func("/world-look/haze/temperature", test_temperature_and_haze);
+	g_test_add_func("/world-look/haze/felt", test_felt_haze);
+	g_test_add_func("/world-look/haze/felt-session", test_felt_haze_session);
 	g_test_add_func("/world-look/grass-and-shore", test_grass_and_shore);
 	g_test_add_func("/world-look/water/dungeon", test_shaded_dungeon_water);
 	g_test_add_func("/world-look/lifetime", test_look_lifetime);

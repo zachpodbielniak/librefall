@@ -1864,8 +1864,11 @@ lf_overworld_draw(
 	if (shader != NULL)
 		lrg_terrain_set_shader(self->terrain, NULL);
 	/* M14 U14.2: lying snow, its tracks and the cloud shadows, a second
-	 * blended pass over the same chunks */
-	if (self->sky_view != NULL && lf_sky_view_begin_ground(self->sky_view, self->terrain)) {
+	 * blended pass over the same chunks; only when no lighting draws them:
+	 * the lit shader applies the same overlay in its own pass (U14.10,
+	 * lf_sky_view_get_lit_overlay()), terrain and buildings alike */
+	if (shader == NULL && !lf_lighting_is_shadow_pass() && self->sky_view != NULL &&
+	    lf_sky_view_begin_ground(self->sky_view, self->terrain)) {
 		draw_terrain_chunks(self, culling ? &frustum : NULL);
 		lf_sky_view_end_ground(self->sky_view, self->terrain);
 	}

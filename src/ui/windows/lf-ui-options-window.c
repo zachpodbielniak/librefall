@@ -135,6 +135,8 @@ static const OptRow audio_rows[] = {
 	{ "audio.dungeon-fog", LF_N("Dungeon fog"), 0.0, 0 },
 	{ "audio.sound-beds", LF_N("Sound beds"), 0.0, 0 },
 	{ "audio.sound-bed-volume", LF_N("Sound bed volume"), 0.05, OPT_PERCENT },
+	/* M14 gaps (U14.10): LrgFoley's generated clip families */
+	{ "audio.generated-clips", LF_N("Generated sounds"), 0.0, 0 },
 	{ NULL, NULL, 0.0, 0 }
 };
 

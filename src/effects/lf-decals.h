@@ -85,6 +85,8 @@ G_BEGIN_DECLS
  * @age: seconds since it landed
  * @lifetime: seconds it lasts (%LF_DECALS_LIFETIME)
  * @seed: the splat's shape (its droplets)
+ * @kind: what the hit threw, an #LfImpactKind value (0 blood, 1 bone
+ *   dust, 2 scorch from sparks); picks the splat's colour
  *
  * One decal.  Plain value type.
  */
@@ -96,6 +98,7 @@ typedef struct {
 	gfloat   age;
 	gfloat   lifetime;
 	guint32  seed;
+	gint     kind;
 } LfDecal;
 
 #define LF_TYPE_DECALS (lf_decals_get_type())
@@ -106,9 +109,12 @@ G_DECLARE_FINAL_TYPE(LfDecals, lf_decals, LF, DECALS, GObject)
  * LfDecals:
  *
  * The blood decals of the active space.  lf_decals_attach() follows a
- * session: every %LF_HOOK_DAMAGE_APPLIED (late) sprays while
- * `video.blood-decals` is on (lf_decals_spray() from the target's chest,
- * away from the attacker), %LF_HOOK_SPACE_CHANGED clears the pool and
+ * session: with `video.blood-decals` on, every spray the combat feel
+ * throws (#LfCombatFeel::impact, `combat.impact-sprays`: blood, bone dust
+ * or sparks, from the target's chest away from the attacker) leaves its
+ * marks, and while that option is off every %LF_HOOK_DAMAGE_APPLIED
+ * (late) sprays blood by itself (lf_decals_spray() from the chest, away
+ * from the attacker); %LF_HOOK_SPACE_CHANGED clears the pool and
  * #LfWorld::origin-shifted moves it.  #LfGame ages them every frame and
  * draws them in the 3D pass (lf_decals_draw()).
  */
@@ -188,6 +194,54 @@ lf_decals_add(
 	const gfloat *normal,
 	gfloat        size,
 	guint32       seed
+);
+
+/**
+ * lf_decals_add_kind:
+ * @self: an #LfDecals
+ * @position: (array fixed-size=3): the point on the surface
+ * @normal: (array fixed-size=3): the surface normal
+ * @size: the radius, metres (clamped to 0.05 .. 2)
+ * @seed: the splat's shape
+ * @kind: an #LfImpactKind value: the colour (out of range counts as blood)
+ *
+ * lf_decals_add() for a given kind of spray.
+ *
+ * Returns: %FALSE (nothing added) for a non-finite position or a zero
+ *   or non-finite normal
+ */
+gboolean
+lf_decals_add_kind(
+	LfDecals     *self,
+	const gfloat *position,
+	const gfloat *normal,
+	gfloat        size,
+	guint32       seed,
+	gint          kind
+);
+
+/**
+ * lf_decals_spray_kind:
+ * @self: an #LfDecals
+ * @collision: the space's collision world
+ * @origin: (array fixed-size=3): where the spray leaves
+ * @direction: (array fixed-size=3) (nullable): where it flies
+ * @seed: the spray's randomness
+ * @kind: an #LfImpactKind value (the decals' colour)
+ *
+ * lf_decals_spray() of a given kind: what combat.impact-sprays threw
+ * (blood, bone dust, sparks) leaves its own mark.
+ *
+ * Returns: the decals added
+ */
+guint
+lf_decals_spray_kind(
+	LfDecals         *self,
+	LfCollisionWorld *collision,
+	const gfloat     *origin,
+	const gfloat     *direction,
+	guint32           seed,
+	gint              kind
 );
 
 /**

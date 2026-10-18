@@ -229,6 +229,22 @@ lf_sky_view_begin_ground(
 );
 
 /**
+ * lf_sky_view_get_lit_overlay: (skip)
+ * @self: an #LfSkyView
+ *
+ * U14.10: the ground overlay for the lighting's lit shader
+ * (lrg_light_set_set_ground_overlay()): lying snow on what faces up and
+ * the clouds' shadows on terrain, buildings, models and props in the
+ * pass that draws them, so there is no second draw.
+ *
+ * Returns: (transfer none) (nullable): the overlay while the player is
+ *   outside and snow or cloud shadows are on, else %NULL (interiors and
+ *   dungeons have no weather)
+ */
+LrgGroundOverlay *
+lf_sky_view_get_lit_overlay(LfSkyView *self);
+
+/**
  * lf_sky_view_end_ground: (skip)
  * @self: an #LfSkyView
  * @terrain: the terrain

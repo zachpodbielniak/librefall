@@ -170,11 +170,17 @@ lf_combat_feel_class_init(LfCombatFeelClass *klass)
 	 * LfCombatFeel::impact:
 	 * @self: the combat feel
 	 * @kind: the #LfImpactKind thrown
+	 * @point: (type gpointer) (nullable): the burst's centre, three floats
+	 *   (valid during the emission only)
+	 * @direction: (type gpointer) (nullable): the level direction away
+	 *   from the attacker, three floats, or %NULL when the spray has none
 	 *
-	 * A spray burst (lf_combat_feel_spray()).
+	 * A spray burst (lf_combat_feel_spray()).  The blood decals follow it
+	 * (lf_decals_attach()).
 	 */
 	signals[SIGNAL_IMPACT] = g_signal_new("impact", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
-	                                      NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_IMPACT_KIND);
+	                                      NULL, NULL, NULL, G_TYPE_NONE, 3, LF_TYPE_IMPACT_KIND,
+	                                      G_TYPE_POINTER, G_TYPE_POINTER);
 }
 
 static void
@@ -961,16 +967,26 @@ get_spray(
 }
 
 void
-lf_combat_feel_spray(
+lf_combat_feel_spray_from(
 	LfCombatFeel *self,
 	LfImpactKind  kind,
-	const gfloat *point
+	const gfloat *point,
+	const gfloat *direction
 ){
 	g_return_if_fail(LF_IS_COMBAT_FEEL(self));
 	g_return_if_fail(point != NULL);
 
 	lrg_particle_system_emit_at(get_spray(self, kind), point[0], point[1], point[2], SPRAY_COUNT);
-	g_signal_emit(self, signals[SIGNAL_IMPACT], 0, (gint)kind);
+	g_signal_emit(self, signals[SIGNAL_IMPACT], 0, (gint)kind, (gpointer)point, (gpointer)direction);
+}
+
+void
+lf_combat_feel_spray(
+	LfCombatFeel *self,
+	LfImpactKind  kind,
+	const gfloat *point
+){
+	lf_combat_feel_spray_from(self, kind, point, NULL);
 }
 
 guint
@@ -1009,8 +1025,20 @@ lf_combat_feel_hit(
 	LfEntity     *target,
 	gint          amount
 ){
+	lf_combat_feel_hit_from(self, target, amount, NULL);
+}
+
+void
+lf_combat_feel_hit_from(
+	LfCombatFeel *self,
+	LfEntity     *target,
+	gint          amount,
+	LfEntity     *attacker
+){
 	const LfMobileEnemy *definition;
 	gfloat centre[3];
+	gfloat away[3];
+	gboolean has_away;
 
 	g_return_if_fail(LF_IS_COMBAT_FEEL(self));
 	g_return_if_fail(LF_IS_ENTITY(target));
@@ -1023,9 +1051,20 @@ lf_combat_feel_hit(
 	if (option_bool(self, "combat-impact-sprays")) {
 		definition = lf_enemy_get_definition(LF_ENEMY(target));
 		lf_casting_entity_centre(target, centre);
-		lf_combat_feel_spray(self, lf_combat_feel_impact_for_blood(definition != NULL
-		                                                           ? definition->blood_index : 0),
-		                     centre);
+		/* level, away from the attacker: the decals throw the blood that way */
+		has_away = FALSE;
+		if (attacker != NULL && LF_IS_ENTITY(attacker) && attacker != target) {
+			gfloat feet[3];
+
+			lf_entity_get_position(attacker, feet);
+			away[0] = centre[0] - feet[0];
+			away[1] = 0.0f;
+			away[2] = centre[2] - feet[2];
+			has_away = fabsf(away[0]) + fabsf(away[2]) > 1e-4f;
+		}
+		lf_combat_feel_spray_from(self, lf_combat_feel_impact_for_blood(definition != NULL
+		                                                                ? definition->blood_index : 0),
+		                          centre, has_away ? away : NULL);
 	}
 }
 
@@ -1755,8 +1794,20 @@ on_damage(
 
 	subject = lf_hook_event_get_subject(event);
 	amount = (gint)lf_hook_event_get_int(event, "amount", 0);
-	if (subject != NULL && LF_IS_ENTITY(subject) && !lf_entity_is_dead(LF_ENTITY(subject)))
-		lf_combat_feel_hit(LF_COMBAT_FEEL(user_data), LF_ENTITY(subject), amount);
+	if (subject != NULL && LF_IS_ENTITY(subject) && !lf_entity_is_dead(LF_ENTITY(subject))) {
+		LfEntity *attacker;
+		gint64 load_id;
+		LfEntityManager *entities;
+
+		/* who struck: the hook's attacker-load-id (-1 when nobody) */
+		attacker = NULL;
+		load_id = lf_hook_event_get_int(event, "attacker-load-id", -1);
+		entities = LF_COMBAT_FEEL(user_data)->session != NULL
+		           ? lf_session_get_entities(LF_COMBAT_FEEL(user_data)->session) : NULL;
+		if (load_id >= 0 && entities != NULL)
+			attacker = lf_entity_manager_find(entities, (guint64)load_id);
+		lf_combat_feel_hit_from(LF_COMBAT_FEEL(user_data), LF_ENTITY(subject), amount, attacker);
+	}
 	return FALSE;
 }
 

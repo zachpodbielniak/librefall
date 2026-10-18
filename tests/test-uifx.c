@@ -541,6 +541,78 @@ test_decal_session(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* the combat feel's sprays leave their marks (U14.10) */
+static void
+test_decal_impact_sprays(void)
+{
+	static const gfloat floor_a[3] = { -50.0f, 0.0f, -50.0f };
+	static const gfloat floor_b[3] = { 50.0f, 0.0f, -50.0f };
+	static const gfloat floor_c[3] = { 50.0f, 0.0f, 50.0f };
+	static const gfloat floor_d[3] = { -50.0f, 0.0f, 50.0f };
+	static const gfloat chest[3] = { 3.0f, 1.1f, 4.0f };
+	static const gfloat away[3] = { 1.0f, 0.0f, 0.0f };
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfCollisionGeometry) geometry = NULL;
+	g_autoptr(GError) error = NULL;
+	LfCombatFeel *feel;
+	LfDecals *decals;
+	LfDecal decal;
+	guint after_blood;
+
+	lf_ts_world_setup(&world);
+	session = lf_ts_world_new_session(&world);
+	geometry = lf_collision_geometry_new();
+	lf_collision_geometry_append_triangle(geometry, floor_a, floor_b, floor_c, LF_COLLISION_TAG_STATIC);
+	lf_collision_geometry_append_triangle(geometry, floor_a, floor_c, floor_d, LF_COLLISION_TAG_STATIC);
+	g_assert_true(lf_collision_world_set_static(lf_world_get_collision(lf_session_get_world(session)),
+	                                            geometry, &error));
+	g_assert_no_error(error);
+	feel = lf_combat_feel_get_for_session(session);
+	g_assert_nonnull(feel);
+	decals = lf_decals_new(world.config);
+	lf_decals_attach(decals, session);
+
+	/* off: a spray leaves nothing */
+	lf_combat_feel_spray_from(feel, LF_IMPACT_KIND_BLOOD, chest, away);
+	g_assert_cmpuint(lf_decals_get_count(decals), ==, 0);
+
+	/* on: blood marks the floor under it, red, at the spray's place */
+	g_object_set(world.config, "video-blood-decals", TRUE, NULL);
+	lf_combat_feel_spray_from(feel, LF_IMPACT_KIND_BLOOD, chest, away);
+	g_assert_cmpuint(lf_decals_get_sprays(decals), ==, 1);
+	after_blood = lf_decals_get_count(decals);
+	g_assert_cmpuint(after_blood, >=, 1);
+	g_assert_true(lf_decals_get_decal(decals, after_blood - 1, &decal));
+	g_assert_cmpint(decal.kind, ==, LF_IMPACT_KIND_BLOOD);
+	g_assert_cmpfloat_with_epsilon(decal.position[0], 3.0f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(decal.position[2], 4.0f, 1e-3);
+
+	/* dust and sparks leave their own marks, a spray with no direction too */
+	lf_combat_feel_spray_from(feel, LF_IMPACT_KIND_DUST, chest, away);
+	g_assert_true(lf_decals_get_decal(decals, lf_decals_get_count(decals) - 1, &decal));
+	g_assert_cmpint(decal.kind, ==, LF_IMPACT_KIND_DUST);
+	lf_combat_feel_spray(feel, LF_IMPACT_KIND_SPARKS, chest);
+	g_assert_true(lf_decals_get_decal(decals, lf_decals_get_count(decals) - 1, &decal));
+	g_assert_cmpint(decal.kind, ==, LF_IMPACT_KIND_SPARKS);
+	g_assert_cmpuint(lf_decals_get_sprays(decals), ==, 3);
+
+	/* with the sprays option on, a hit without a living target is still the
+	 * decals' own (no doubling: the feel throws nothing for it) */
+	g_object_set(world.config, "combat-impact-sprays", TRUE, NULL);
+	lf_decals_clear(decals);
+	emit_hit(lf_session_get_hooks(session), 1.0, 2.0, 42);
+	g_assert_cmpuint(lf_decals_get_count(decals), >=, 1);
+
+	/* detached: sprays leave nothing again */
+	lf_decals_attach(decals, NULL);
+	lf_decals_clear(decals);
+	lf_combat_feel_spray_from(feel, LF_IMPACT_KIND_BLOOD, chest, away);
+	g_assert_cmpuint(lf_decals_get_count(decals), ==, 0);
+	g_object_unref(decals);
+	lf_ts_world_teardown(&world);
+}
+
 /* ------------------------------------------------------------------ */
 /* the first-person widgets                                             */
 
@@ -827,6 +899,7 @@ main(
 	g_test_add_func("/uifx/decals/placement", test_decal_placement);
 	g_test_add_func("/uifx/decals/aging-and-cap", test_decal_aging_and_cap);
 	g_test_add_func("/uifx/decals/session", test_decal_session);
+	g_test_add_func("/uifx/decals/impact-sprays", test_decal_impact_sprays);
 	g_test_add_func("/uifx/widgets/items", test_widget_items);
 	g_test_add_func("/uifx/widgets/state", test_widget_state);
 	g_test_add_func("/uifx/widgets/session", test_widget_session);

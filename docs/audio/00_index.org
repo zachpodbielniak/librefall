@@ -50,7 +50,7 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | =audio.sfx-volume= | multiplies every effect |
 | =audio.positional-sfx= | on: positional requests are attenuated and panned; off: every effect is flat |
 | =audio.music-volume=, =audio.music-enabled=, =audio.alternate-music=, =audio.soundfont= | the music (M4), see [[file:music.org][music.org]] |
-| =audio.footsteps=, =audio.footstep-volume=, =audio.armor-sway=, =audio.armor-sway-volume= | immersive footsteps and armour sway (M14), see [[file:footsteps.org][footsteps.org]] |
+| =audio.footsteps=, =audio.footstep-volume=, =audio.armor-sway=, =audio.armor-sway-volume=, =audio.generated-clips= | immersive footsteps and armour sway (M14), see [[file:footsteps.org][footsteps.org]] |
 | =audio.reverb=, =audio.low-pass=, =audio.dungeon-fog= | Better Ambience (M14), see [[file:better-ambience.org][better-ambience.org]] |
 | =audio.sound-beds=, =audio.sound-bed-volume= | the sound beds (M14), see [[file:sound-beds.org][sound-beds.org]] |
 | =audio.midi-out= | the music to a system MIDI port (M14), see [[file:midi-out.org][midi-out.org]] |

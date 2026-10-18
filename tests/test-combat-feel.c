@@ -1107,9 +1107,13 @@ static void
 on_impact(
 	LfCombatFeel *feel,
 	gint          kind,
+	gpointer      point,
+	gpointer      direction,
 	gpointer      user_data
 ){
 	(void)feel;
+	(void)point;
+	(void)direction;
 	*(gint *)user_data = kind;
 }
 

@@ -171,6 +171,14 @@ test_air_settings(void)
 	g_assert_cmpfloat(dawn.density, >, noon.density * 2.0f);
 	g_assert_cmpfloat(dawn.tint[2], <, noon.tint[2]);
 	g_assert_cmpfloat(dawn.anisotropy, >, 0.5f);
+	/* the high sun's thin haze is the closed form (no march); the low sun marches */
+	g_assert_cmpuint(noon.steps, ==, 0);
+	g_assert_cmpuint(dawn.steps, >=, 1);
+	g_assert_cmpuint(dawn.steps, <=, LRG_LIGHT_SET_AIR_MAX_STEPS);
+	g_assert_true(lf_air_settings_for(LF_SPACE_EXTERIOR, 0.4f, 1.0, &air));
+	g_assert_cmpuint(air.steps, ==, 0);
+	g_assert_true(lf_air_settings_for(LF_SPACE_EXTERIOR, 0.3f, 1.0, &air));
+	g_assert_cmpuint(air.steps, >=, 1);
 }
 
 static void

@@ -726,14 +726,17 @@ test_options_layout(
 	open_options_page(t, 4);
 	g_assert_cmpstr(row_value(t, row_with_label(t, "Start in dungeon")), ==, "On");
 	g_assert_cmpint(row_with_label(t, "Start cell X"), >=, 0);
-	/* the audio page's fourteen rows (M14 added the immersive audio's
-	 * seven) scroll by one: the last row at the bottom, nothing past it */
+	/* the audio page's fifteen rows (M14 added the immersive audio's
+	 * seven, its gaps the generated sounds) scroll down to the last row
+	 * at the bottom, nothing past it */
 	open_options_page(t, 1);
 	g_assert_true(visible(t, "OptionsWindowRow12"));
-	g_assert_cmpint(row_with_label(t, "Sound bed volume"), <, 0);
+	g_assert_cmpint(row_with_label(t, "Generated sounds"), <, 0);
 	g_assert_true(visible(t, "OptionsWindowScrollDown"));
 	click(t, "OptionsWindowScrollDown");
-	g_assert_cmpint(row_with_label(t, "Sound bed volume"), ==, 12);
+	g_assert_cmpint(row_with_label(t, "Sound bed volume"), ==, 11);
+	g_assert_cmpint(row_with_label(t, "Generated sounds"), ==, 12);
+	g_assert_cmpstr(row_value(t, 12), ==, "On");
 	g_assert_cmpint(row_with_label(t, "Master volume"), <, 0);
 	g_assert_false(visible(t, "OptionsWindowScrollDown"));
 	click(t, "OptionsWindowScrollUp");

@@ -697,6 +697,8 @@ lf_sky_view_sync(
 
 		lf_streaming_plan_get_absolute_origin(lf_overworld_get_streaming_plan(overworld), origin);
 		lrg_cloud_layer_set_world_origin(self->clouds, origin[0], origin[1], origin[2]);
+		/* the lit shader's overlay places the clouds and the tracks by it too */
+		lrg_ground_overlay_set_origin(self->overlay, origin[0], origin[1], origin[2]);
 	}
 	lrg_ground_overlay_set_sun_direction(self->overlay, self->towards_sun);
 	lrg_ground_overlay_set_cloud_layer(self->overlay, self->shadows_on ? self->clouds : NULL);
@@ -987,6 +989,16 @@ lf_sky_view_begin_ground(
 	if (!self->shadows_on && !self->snow_on)
 		return FALSE;
 	return lrg_ground_overlay_begin(self->overlay, terrain);
+}
+
+LrgGroundOverlay *
+lf_sky_view_get_lit_overlay(LfSkyView *self)
+{
+	g_return_val_if_fail(LF_IS_SKY_VIEW(self), NULL);
+
+	if (!self->outside || (!self->shadows_on && !self->snow_on))
+		return NULL;
+	return self->overlay;
 }
 
 void

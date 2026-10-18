@@ -52,7 +52,7 @@ The 1400 stars are =lrg_celestial_generate_stars()= of a fixed seed (the same sk
 
 The =LrgCloudLayer= deck sits 1600 m up, 450 m thick, in three slices with 2200 m noise cells.  Its cover follows the weather (=lf_atmosphere_cover_for_weather()=: sunny 0.18, cloudy 0.55, overcast 0.88, rain, fog and snow 0.95, storms 1) or, with the fronts, the field's moisture over the player (=lf_atmosphere_get_cloud_cover()=) when that is cloudier, easing 0.12 a second and snapping after a clock jump of over ten minutes (waiting, travel).  It drifts with the day's wind (6 to 24 m/s aloft); colours come from the preset (sunlit tops, shaded undersides, dusk tints, dark at night).
 
-Cloud shadows are =LrgGroundOverlay='s second terrain pass: the same noise seen along the sun from each ground point, darkening it by up to 45 % by day.  =lf_sky_view_get_clouds()= exposes the layer so a shadow-mapping pass (U14.1) can project the shadows itself with =lrg_cloud_layer_sample_shadow()= or the baked light map of =lrg_cloud_layer_bake_shadow_image()=.
+Cloud shadows are =LrgGroundOverlay='s second terrain pass: the same noise seen along the sun from each ground point, darkening it by up to 45 % by day.  Since U14.10 the same overlay also covers the buildings, models and props of the pixel scenes (below, "Over buildings and models").  =lf_sky_view_get_clouds()= exposes the layer so a shadow-mapping pass (U14.1) can project the shadows itself with =lrg_cloud_layer_sample_shadow()= or the baked light map of =lrg_cloud_layer_bake_shadow_image()=.
 
 * Weather fronts and the weather map
 
@@ -91,6 +91,18 @@ With =weather.wind= the day's wind bends every nature flat: =lf_world_nature_add
 * Snow that builds and takes tracks
 
 With =weather.snow-cover= the atmosphere's =LrgSnowCover= follows the player outside: it builds while it snows (full in six hours) and melts by season (none in winter; spring 0.45, summer 1, autumn 0.25 of the twelve-hour melt), by night at 0.4 of that, at half in the mountains; snow-free climates keep none.  A new game in winter starts with 0.6 lying.  The overworld then loads snow-free ground tiles in winter (=lf_overworld_set_snow_ground()=) and the ground overlay whitens flat ground by the level (patchy while thin, lit by the day, a little of the ground's texture through), less where the player walked: every 0.7 m a footprint 0.2 m across, left and right of the path, which fresh snow fills and melting snow fades (=lrg_snow_cover_stamp()=, the newest 64 drawn).
+
+** Over buildings and models (U14.10)
+
+The overlay is no longer a second draw of the terrain.  =lf_game_present_sky()= hands the sky view's overlay to the lighting's light set every frame (=lf_sky_view_get_lit_overlay()=: the overlay while the player is outside and snow or the clouds' shadows are on, nothing in an interior or a dungeon) and libregnum's lit shader (=lrg_light_set_set_ground_overlay()=, [[file:../../deps/libregnum/docs/modules/weather/index.org][weather module]]) lays the snow and the shadows over whatever it draws, in the same pass: the terrain, and every building, model and prop of the pixel scenes.  So:
+
+- cloud shadows fall on every lit surface along the sun, houses and walls included;
+- snow lies on what faces up (normal y from 0.55 to 0.85: roofs, ledges, flat tops; none on walls), patchy while thin and lit by the day like the ground's, with the player's tracks in it;
+- the overlay places the clouds and the tracks by the streaming plan's absolute origin (=lrg_ground_overlay_set_origin()=, set by =lf_sky_view_sync()= beside the cloud layer's world origin);
+- flats (trees, people, animals as billboards) take neither: a sprite has no up and they are drawn by the billboard shader.  Dungeons and interiors have no weather;
+- no extra draw call and no second set of vertices: the cost is the overlay's few noise lookups per lit fragment, nothing when it has nothing to show.  Before U14.10 the terrain was drawn twice at ultra (a blended pass of the same chunks, 3 .. 6 ms GPU in the city lines); =lf_overworld_draw()= keeps that pass only for a draw without lighting (=LIBREFALL_NO_LIGHTING=) and never in a shadow pass.
+
+=tests/window/m14-gaps.lua= shows Daggerfall's roofs bare, under snow in summer and under the clouds (with and without cloud shadows).
 
 * Seasonal nature flats
 

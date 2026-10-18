@@ -41,6 +41,8 @@ struct _LfDecals {
 	LfHookBus   *hooks;       /* owned while attached */
 	guint        damage_id;
 	guint        space_id;
+	GWeakRef     feel;        /* the combat feel whose sprays we follow */
+	gulong       impact_id;
 	GWeakRef     world;       /* whose origin-shifted we follow */
 	gulong       shift_id;
 };
@@ -137,6 +139,18 @@ lf_decals_add(
 	gfloat        size,
 	guint32       seed
 ){
+	return lf_decals_add_kind(self, position, normal, size, seed, 0);
+}
+
+gboolean
+lf_decals_add_kind(
+	LfDecals     *self,
+	const gfloat *position,
+	const gfloat *normal,
+	gfloat        size,
+	guint32       seed,
+	gint          kind
+){
 	LfDecal decal;
 	gfloat length;
 	guint32 state;
@@ -164,6 +178,7 @@ lf_decals_add(
 	decal.age = 0.0f;
 	decal.lifetime = LF_DECALS_LIFETIME;
 	decal.seed = seed;
+	decal.kind = kind >= 0 && kind <= 2 ? kind : 0;
 
 	/* at the cap the oldest goes */
 	while (self->decals->len >= self->cap)
@@ -186,6 +201,18 @@ lf_decals_spray(
 	const gfloat     *origin,
 	const gfloat     *direction,
 	guint32           seed
+){
+	return lf_decals_spray_kind(self, collision, origin, direction, seed, 0);
+}
+
+guint
+lf_decals_spray_kind(
+	LfDecals         *self,
+	LfCollisionWorld *collision,
+	const gfloat     *origin,
+	const gfloat     *direction,
+	guint32           seed,
+	gint              kind
 ){
 	gfloat rays[5][3];
 	gfloat forward[3];
@@ -240,7 +267,7 @@ lf_decals_spray(
 		/* a pool under the target is wide, a wall splash grows with flight */
 		size = i == n_rays - 1 ? 0.32f + 0.12f * next_unit(&state) :
 		       0.14f + 0.1f * hit.distance + 0.06f * next_unit(&state);
-		if (lf_decals_add(self, hit.position, hit.normal, size, next_random(&state)))
+		if (lf_decals_add_kind(self, hit.position, hit.normal, size, next_random(&state), kind))
 			added++;
 	}
 	return added;
@@ -345,6 +372,91 @@ lf_decals_get_sprays(LfDecals *self)
 /* following a session                                                  */
 
 /*
+ * feel_sprays:
+ * Whether the combat feel throws a spray for this hit (its option on and
+ * the target still alive), in which case the marks come from the spray.
+ */
+static gboolean
+feel_sprays(
+	LfDecals    *self,
+	LfHookEvent *event
+){
+	g_autoptr(LfCombatFeel) feel = NULL;
+	gboolean sprays;
+	GObject *subject;
+
+	feel = (LfCombatFeel *)g_weak_ref_get(&self->feel);
+	if (feel == NULL || self->impact_id == 0)
+		return FALSE;
+	sprays = FALSE;
+	g_object_get(self->config, "combat-impact-sprays", &sprays, NULL);
+	if (!sprays)
+		return FALSE;
+	subject = lf_hook_event_get_subject(event);
+	if (subject == NULL || !LF_IS_ENTITY(subject) || lf_entity_is_dead(LF_ENTITY(subject)))
+		return FALSE;
+	return LF_IS_ENEMY(subject);
+}
+
+/*
+ * on_impact:
+ * A spray the combat feel threw: with video.blood-decals on, its marks
+ * land on the walls and floor, of its kind, flying the way it flew.
+ */
+static void
+on_impact(
+	LfCombatFeel *feel,
+	gint          kind,
+	gpointer      point,
+	gpointer      direction,
+	gpointer      user_data
+){
+	LfDecals *self;
+	g_autoptr(LfSession) session = NULL;
+	LfWorld *world;
+	gfloat origin[3];
+	gfloat away[3];
+	gboolean enabled;
+	guint32 seed;
+	guint32 state;
+
+	(void)feel;
+	self = LF_DECALS(user_data);
+	enabled = FALSE;
+	g_object_get(self->config, "video-blood-decals", &enabled, NULL);
+	if (!enabled || point == NULL)
+		return;
+	session = (LfSession *)g_weak_ref_get(&self->session);
+	if (session == NULL)
+		return;
+	world = lf_session_get_world(session);
+	if (world == NULL || lf_world_get_collision(world) == NULL)
+		return;
+
+	origin[0] = ((const gfloat *)point)[0];
+	origin[1] = ((const gfloat *)point)[1];
+	origin[2] = ((const gfloat *)point)[2];
+	seed = (guint32)kind * 2654435761u ^ (self->sprays + 1u) * 2246822519u ^
+	       (guint32)(origin[0] * 64.0f) * 40503u ^ (guint32)(origin[2] * 64.0f) * 2654435769u;
+	if (direction != NULL) {
+		away[0] = ((const gfloat *)direction)[0];
+		away[1] = 0.0f;
+		away[2] = ((const gfloat *)direction)[2];
+	} else {
+		gfloat angle;
+
+		/* a scripted spray without a direction: any level way, from the seed */
+		state = seed;
+		angle = next_unit(&state) * 2.0f * (gfloat)G_PI;
+		away[0] = cosf(angle);
+		away[1] = 0.0f;
+		away[2] = sinf(angle);
+	}
+	lf_decals_spray_kind(self, lf_world_get_collision(world), origin, away, seed, kind);
+	self->sprays++;
+}
+
+/*
  * on_damage_applied:
  * A hit (late, after the HUD): with video.blood-decals on, spray from
  * the target's chest away from the attacker (any level direction from
@@ -377,6 +489,11 @@ on_damage_applied(
 	if (world == NULL || lf_world_get_collision(world) == NULL)
 		return FALSE;
 	if (!lf_hook_event_has_field(event, "x"))
+		return FALSE;
+	/* with combat.impact-sprays on, the combat feel's own spray (followed
+	 * through on_impact()) leaves the marks of a live target, so these
+	 * two never double; a killing blow throws no spray, so it stays ours */
+	if (feel_sprays(self, event))
 		return FALSE;
 
 	origin[0] = (gfloat)lf_hook_event_get_double(event, "x", 0.0);
@@ -450,6 +567,7 @@ detach(LfDecals *self)
 {
 	g_autoptr(LfWorld) world = NULL;
 	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfCombatFeel) feel = NULL;
 
 	/* the session's reference (lf_decals_get_for_session()); the caller
 	 * of lf_decals_attach() holds another, so dropping it here is safe */
@@ -467,6 +585,11 @@ detach(LfDecals *self)
 	}
 	self->damage_id = 0;
 	self->space_id = 0;
+	feel = (LfCombatFeel *)g_weak_ref_get(&self->feel);
+	if (feel != NULL && self->impact_id != 0 && g_signal_handler_is_connected(feel, self->impact_id))
+		g_signal_handler_disconnect(feel, self->impact_id);
+	self->impact_id = 0;
+	g_weak_ref_set(&self->feel, NULL);
 	g_clear_object(&self->hooks);
 	world = (LfWorld *)g_weak_ref_get(&self->world);
 	if (world != NULL && self->shift_id != 0 &&
@@ -501,6 +624,11 @@ lf_decals_attach(
 			on_damage_applied, self, NULL, LF_HOOK_PRIORITY_LATE);
 		self->space_id = lf_hook_bus_connect(self->hooks, LF_HOOK_SPACE_CHANGED,
 			on_space_changed, self, NULL, 0);
+	}
+	if (lf_combat_feel_get_for_session(session) != NULL) {
+		g_weak_ref_set(&self->feel, lf_combat_feel_get_for_session(session));
+		self->impact_id = g_signal_connect(lf_combat_feel_get_for_session(session), "impact",
+			G_CALLBACK(on_impact), self);
 	}
 	world = lf_session_get_world(session);
 	if (world != NULL) {
@@ -583,9 +711,24 @@ draw_splat(
 		tangent[i] /= length;
 	cross3(decal->normal, tangent, bitangent);
 
-	color.r = (guint8)(118.0f * shade);
-	color.g = (guint8)(8.0f * shade);
-	color.b = (guint8)(10.0f * shade);
+	/* blood, bone dust and scorch marks */
+	switch (decal->kind) {
+	case 1:
+		color.r = (guint8)(168.0f * shade);
+		color.g = (guint8)(160.0f * shade);
+		color.b = (guint8)(140.0f * shade);
+		break;
+	case 2:
+		color.r = (guint8)(30.0f * shade);
+		color.g = (guint8)(26.0f * shade);
+		color.b = (guint8)(24.0f * shade);
+		break;
+	default:
+		color.r = (guint8)(118.0f * shade);
+		color.g = (guint8)(8.0f * shade);
+		color.b = (guint8)(10.0f * shade);
+		break;
+	}
 	color.a = (guint8)(lf_decals_get_alpha(decal) * 0.88f * 255.0f);
 	if (color.a == 0)
 		return;
@@ -689,6 +832,7 @@ lf_decals_finalize(GObject *object)
 	g_array_unref(self->decals);
 	g_weak_ref_clear(&self->session);
 	g_weak_ref_clear(&self->world);
+	g_weak_ref_clear(&self->feel);
 
 	G_OBJECT_CLASS(lf_decals_parent_class)->finalize(object);
 }
@@ -708,6 +852,7 @@ lf_decals_init(LfDecals *self)
 	self->shade = 1.0f;
 	g_weak_ref_init(&self->session, NULL);
 	g_weak_ref_init(&self->world, NULL);
+	g_weak_ref_init(&self->feel, NULL);
 }
 
 LfDecals *
