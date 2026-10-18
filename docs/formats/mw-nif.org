@@ -67,7 +67,7 @@ Skinned shapes ignore their own transform: their vertices are in skin space and 
 
 Coordinates stay in Morrowind's space: Z up, =LF_MW_UNITS_PER_METRE= (64 units to the yard) units per metre.  =lf_mw_mesh_get_engine_transform()= converts to the engine's Y-up metres; =lf_mw_mesh_add_to_batch()= appends every submesh to an =LrgStaticBatch= (material =base + i=, the caller binds textures), and =lf_mw_mesh_write_obj()= exports a Wavefront OBJ and MTL for any modeller.  Matrices are 16 floats, column-major.
 
-This is the conversion M14 draws with (first-person arms, skinned third-person bodies); the GPU skinning itself is M14's.
+This is the conversion M14 draws with: the Morrowind layer turns each shape into a libregnum =LrgSkinnedMesh= posed on the GPU ([[file:../look/morrowind-layer.org][look/morrowind-layer.org]]).
 
 * lf-dump
 

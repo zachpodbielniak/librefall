@@ -410,6 +410,98 @@ lf_mw_animation_find_group(
 	return have_start && have_stop;
 }
 
+/*
+ * marker_search:
+ * Finds the first marker line of @group with @event in a key at or
+ * after @not_before; continuation lines (no colon) inherit the group of
+ * the key's previous line.
+ */
+static gboolean
+marker_search(
+	LfMwAnimation *self,
+	const gchar   *group,
+	const gchar   *event,
+	gfloat         not_before,
+	gfloat        *out_time
+){
+	g_autofree gchar *wanted_group = NULL;
+	g_autofree gchar *wanted_event = NULL;
+	guint i;
+
+	wanted_group = g_ascii_strdown(group, -1);
+	wanted_event = g_ascii_strdown(event, -1);
+	for (i = 0; i < self->text_keys->len; i++) {
+		const TextKey *key = &g_array_index(self->text_keys, TextKey, i);
+		g_auto(GStrv) lines = NULL;
+		g_autofree gchar *current = NULL;
+		guint l;
+
+		if (key->time < not_before)
+			continue;
+		lines = g_strsplit_set(key->text, "\r\n", -1);
+		for (l = 0; lines[l] != NULL; l++) {
+			g_autofree gchar *name = NULL;
+			g_autofree gchar *ev = NULL;
+
+			if (parse_marker(lines[l], &name, &ev)) {
+				g_free(current);
+				current = g_strdup(name);
+			} else {
+				if (current == NULL)
+					continue;
+				ev = g_ascii_strdown(lines[l], -1);
+				g_strstrip(ev);
+				name = g_strdup(current);
+			}
+			if (strcmp(name, wanted_group) == 0 && strcmp(ev, wanted_event) == 0) {
+				if (out_time != NULL)
+					*out_time = key->time;
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+gboolean
+lf_mw_animation_find_marker(
+	LfMwAnimation *self,
+	const gchar   *group,
+	const gchar   *event,
+	gfloat        *out_time
+){
+	g_return_val_if_fail(self != NULL, FALSE);
+	g_return_val_if_fail(group != NULL && event != NULL, FALSE);
+
+	return marker_search(self, group, event, -G_MAXFLOAT, out_time);
+}
+
+gboolean
+lf_mw_animation_find_marker_range(
+	LfMwAnimation *self,
+	const gchar   *group,
+	const gchar   *start_event,
+	const gchar   *stop_event,
+	gfloat        *out_start,
+	gfloat        *out_stop
+){
+	gfloat start;
+	gfloat stop;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+	g_return_val_if_fail(group != NULL && start_event != NULL && stop_event != NULL, FALSE);
+
+	if (!marker_search(self, group, start_event, -G_MAXFLOAT, &start))
+		return FALSE;
+	if (!marker_search(self, group, stop_event, start, &stop))
+		return FALSE;
+	if (out_start != NULL)
+		*out_start = start;
+	if (out_stop != NULL)
+		*out_stop = stop;
+	return TRUE;
+}
+
 guint
 lf_mw_animation_get_track_count(LfMwAnimation *self)
 {

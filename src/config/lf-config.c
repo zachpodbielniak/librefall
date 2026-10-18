@@ -404,6 +404,12 @@ enum {
 	/* morrowind: (M9 U9.4, opt-in Morrowind assets) */
 	PROP_MORROWIND_PATH,
 	PROP_MORROWIND_AUTODETECT,
+	/* M14 U14.4: the Morrowind layer */
+	PROP_MORROWIND_BODIES,
+	PROP_MORROWIND_FIRST_PERSON,
+	PROP_MORROWIND_NPC_BODIES,
+	PROP_MORROWIND_SHEATHING,
+	PROP_MORROWIND_SPELL_EFFECTS,
 
 	/* professions: (M13 U13.1) */
 	PROP_PROFESSIONS_ENABLED,
@@ -4839,6 +4845,59 @@ lf_config_class_init(LfConfigClass *klass)
 		"models by climate: conifers, broadleaf trees, palms, dead trees; bushes and rocks stay "
 		"billboards); applies to the land streamed after it changes (M14)",
 		LF_TYPE_TREE_LOOK, LF_TREE_LOOK_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-bodies:
+	 *
+	 * M14 U14.4: draw the player in third person as a skinned Morrowind
+	 * body of their race, dressed in the Morrowind pieces their armour
+	 * and clothing map to, animated from base_anim.  Needs the player's
+	 * Morrowind install; without one the game stays classic.
+	 */
+	properties[PROP_MORROWIND_BODIES] = g_param_spec_boolean("morrowind-bodies", NULL,
+		"Third person: the player as a skinned Morrowind body of their race, wearing the "
+		"Morrowind armour and clothing their gear maps to (needs your Morrowind install)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-first-person:
+	 *
+	 * M14 U14.4: Morrowind's first-person arms, hands and weapon models
+	 * (with its swing animations) instead of Daggerfall's weapon sprites.
+	 */
+	properties[PROP_MORROWIND_FIRST_PERSON] = g_param_spec_boolean("morrowind-first-person", NULL,
+		"First person: Morrowind arms, hands and weapon models with Morrowind's swings "
+		"instead of the weapon sprites (needs your Morrowind install)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-npc-bodies:
+	 *
+	 * M14 U14.4: the walking townspeople as Morrowind bodies of their
+	 * race (the player's when they have none) instead of their sprites.
+	 */
+	properties[PROP_MORROWIND_NPC_BODIES] = g_param_spec_boolean("morrowind-npc-bodies", NULL,
+		"The walking townspeople as Morrowind bodies of their race (the player's when they have "
+		"none) instead of sprites (needs your Morrowind install)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-sheathing:
+	 *
+	 * M14 U14.4: with Morrowind bodies, a weapon put away rides in its
+	 * sheath on the hip or the back.
+	 */
+	properties[PROP_MORROWIND_SHEATHING] = g_param_spec_boolean("morrowind-sheathing", NULL,
+		"With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back "
+		"(two-handed, bows)", TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:morrowind-spell-effects:
+	 *
+	 * M14 U14.4: with the Morrowind layer, casting shows Morrowind's
+	 * magic effect at the hands, by the spell's element.
+	 */
+	properties[PROP_MORROWIND_SPELL_EFFECTS] = g_param_spec_boolean("morrowind-spell-effects", NULL,
+		"With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the "
+		"spell's element", TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

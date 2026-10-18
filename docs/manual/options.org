@@ -755,6 +755,13 @@ Your own Morrowind install, for the opt-in Morrowind assets (bodies, arms, armou
 |-----+---------+--------+---------|
 | =morrowind.path= | =null= | string | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | =true= | boolean | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =morrowind.bodies= | =false= | boolean | Third person: the player as a skinned Morrowind body of their race, wearing the Morrowind armour and clothing their gear maps to (needs your Morrowind install) |
+| =morrowind.first-person= | =false= | boolean | First person: Morrowind arms, hands and weapon models with Morrowind's swings instead of the weapon sprites (needs your Morrowind install) |
+| =morrowind.npc-bodies= | =false= | boolean | The walking townspeople as Morrowind bodies of their race (the player's when they have none) instead of sprites (needs your Morrowind install) |
+| =morrowind.sheathing= | =true= | boolean | With Morrowind bodies: a weapon put away shows on the hip (one-handed) or the back (two-handed, bows) |
+| =morrowind.spell-effects= | =true= | boolean | With the Morrowind layer: casting shows Morrowind's magic effect at the hands, by the spell's element |
+
+The last five are the Morrowind layer (M14, [[file:../look/morrowind-layer.org][look/morrowind-layer.org]]): all off by default, so the game keeps its classic sprites.  With =bodies=, =first-person= or =npc-bodies= on and no Morrowind install found, a HUD message says so and the game stays classic.  Today the townspeople drawn as bodies are the walking ones within 30 m (16 at most); the people of interiors stay sprites.
 
 ** =weather=
 

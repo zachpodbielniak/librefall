@@ -1388,6 +1388,24 @@ Things to do.  Everything needs a session (headless too); what the game refuses 
 | =retire()= | the heir's name, =nil= when refused (family line off) |
 | =open(kind)= | asks the game window for an activity window (=bounty-board=, =card-game=, =board-game=, =arena=, =family-line=; another kind raises) |
 
+** lf.morrowind (=src/scripting/lf-script-api-morrowind.c=, M14 U14.4; [[file:../look/morrowind-layer.org][look/morrowind-layer.org]])
+
+What the Morrowind layer shows in the game window (headless runs raise =LF_ERROR_UNSUPPORTED=).  =arms= is truthy for the first-person arms, else the third-person body; while the layer is off or unavailable the functions return =false=, =0= or =nil=.
+
+| Function | Arguments | Returns |
+|----------+-----------+---------|
+| =active([arms])= | boolean | the body (or the arms) exists |
+| =error()= | none | why the layer stays classic (no install, no skeletons), =nil= when it runs or was never asked for |
+| =parts([arms])= | boolean | skinned meshes built |
+| =group([arms])= | boolean | the KF group playing (="walkforward1h"=, ="weapononehand"=) |
+| =motion([arms])= | boolean | the =LfMwMotion= nick (=idle=, =walk=, =attack=, =hang=, =hold-map=, ...) |
+| =stance([arms])= | boolean | the =LfMwStance= nick of the weapon (=one-hand=, =two-close=, =hand-to-hand=, ...) |
+| =drawn([arms])= | boolean | the weapon is in the hand (else sheathed) |
+| =slot(arms, slot)= | boolean, =LfMwPartSlot= nick (=cuirass=, =right-foot=, =head=, ...) | the BODY id dressing the slot, =nil= when bare |
+| =kind(arms, slot)= | the same | =skin=, =clothing= or =armor=, =nil= when bare |
+| =effect([arms])= | boolean | seconds the spell effect still shows |
+| =npc_bodies()= | none | townspeople drawn as bodies now |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

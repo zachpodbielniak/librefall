@@ -964,6 +964,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_game_draw_world_gates(self->game, eye);
 		/* M13 (U13.7): the campfires */
 		lf_game_draw_world_survival(self->game, eye);
+		/* M14 (U14.4): the player's Morrowind body in third person */
+		lf_game_draw_world_mw(self->game, eye);
 	}
 	lf_scene_draw(self->game->scene, eye);
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_POST_DRAW);
@@ -1212,6 +1214,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 			lf_overworld_release_gpu(overworld);
 		g_clear_object(&self->game->shown);
 		lf_game_shutdown_m7(self->game);
+		lf_game_shutdown_mw(self->game);
 		shutdown_lanes(self->game);
 		shutdown_m3(self->game);
 		shutdown_m4(self->game);
@@ -1635,6 +1638,8 @@ lf_game_window_pre_update_body(
 
 	if (game->session != NULL) {
 		update_session(game, delta);
+		/* M14 (U14.4): the Morrowind bodies follow the player */
+		lf_game_update_mw(game, delta);
 		camera = lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template));
 		lf_camera_rig_get_eye(game->rig, eye);
 		lf_camera_rig_get_target(game->rig, target);
@@ -1914,6 +1919,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
 	LfGameWindow *self;
 	gfloat weapon_offset;
+	gboolean mw_arms;
 	gint width;
 	gint height;
 
@@ -1971,8 +1977,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	/* M3: the first-person weapon under the HUD, standing above a docked
 	 * large HUD (post-M7; the offset uses the last frame's UI layout) */
 	weapon_offset = self->game->ui != NULL ? lf_ui_hud_extras_get_weapon_offset(self->game->ui) : 0.0f;
+	/* M14 (U14.4): the Morrowind arms hold the weapon, the ledge and the spell */
+	mw_arms = lf_game_draw_ui_mw(self->game, width, height);
 	/* M10 (U10.4): while climbing the hands are on the ledge, not on the weapon */
-	{
+	if (!mw_arms) {
 		LfParkourHandPose hands;
 		gboolean show_hands;
 
@@ -1992,7 +2000,7 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		}
 	}
 	/* M5: the casting hand (U5.3) */
-	if (self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
+	if (!mw_arms && self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
 		lf_spell_cast_set_hand_offset(lf_session_get_spell_cast(self->game->session), weapon_offset);
 		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
 		                        lf_session_get_assets(self->game->session), width, height);

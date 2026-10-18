@@ -319,6 +319,14 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mw/lf-mw-nif.h= | [[file:../formats/mw-nif.org][formats/mw-nif.org]] |
 | =mw/lf-mw-records.h= | [[file:../formats/mw-esm.org][formats/mw-esm.org]] |
 | =mw/lf-mw-vfs.h= | [[file:../formats/mw-bsa.org][formats/mw-bsa.org]] |
+| =mw/lf-mw-skeleton.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =mw/lf-mw-catalog.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =mw/lf-mw-body.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =mw/lf-mw-item-map.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =mw/lf-mw-moves.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =mw/lf-mw-actor.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =mw/lf-mw-layer.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
+| =game/lf-game-mw.h= | [[file:../look/morrowind-layer.org][look/morrowind-layer.org]] |
 
 * =src/physics/=
 

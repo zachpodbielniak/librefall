@@ -26,6 +26,9 @@ A path may be the install root or its =Data Files=.  =LfMwInstall= is valid when
 
 * Seeing what was found
 
+
+What uses it: the Morrowind layer of M14 (=morrowind.bodies=, =morrowind.first-person=, =morrowind.npc-bodies=; [[file:../look/morrowind-layer.org][look/morrowind-layer.org]]) opens the install once when one of its options is on; without an install it reports why and the game stays classic.
+
 =librefall --list-installs= prints the Morrowind candidates after the Daggerfall ones (lines starting with =morrowind=), or "No Morrowind installation found (optional)."  The =lf-dump mw-*= commands open files directly; =mw-nif --out= also finds textures in the located install ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
 
 * Tests
