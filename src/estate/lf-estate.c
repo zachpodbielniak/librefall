@@ -1904,6 +1904,13 @@ draw_piece(
 	g_array_append_val(self->drawn, d);
 }
 
+guint
+lf_estate_get_drawn_count(LfEstate *self)
+{
+	g_return_val_if_fail(LF_IS_ESTATE(self), 0);
+	return (gpointer)current_scene(self) == self->drawn_scene ? self->drawn->len : 0;
+}
+
 /* every piece of the property entered */
 static void
 draw_here(LfEstate *self)

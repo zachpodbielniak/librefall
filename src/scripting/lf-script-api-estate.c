@@ -27,6 +27,7 @@
  *   lf.estate.remove_furniture(id) -> bool
  *   lf.estate.storage([id]) -> bool        opens a chest
  *   lf.estate.week() -> int                the last week run
+ *   lf.estate.drawn() -> int               pieces drawn in this interior
  *
  *   lf.business.open(property, kind[, name]) -> int
  *   lf.business.close(id) -> bool
@@ -594,6 +595,27 @@ host_estate_storage(
 	return TRUE;
 }
 
+/* lf.estate.drawn() -> int */
+static gboolean
+host_estate_drawn(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEstate *estate;
+
+	(void)scripting;
+	(void)args;
+	estate = require_estate(user_data, "lf.estate.drawn", n_args, 0, 0, NULL, error);
+	if (estate == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, lf_estate_get_drawn_count(estate));
+	return TRUE;
+}
+
 /* lf.estate.week() -> int */
 static gboolean
 host_estate_week(
@@ -638,6 +660,7 @@ const LfHostFunction lf_script_api_estate_functions[] = {
 	{ "lf_estate_remove_furniture", host_estate_remove_furniture },
 	{ "lf_estate_storage", host_estate_storage },
 	{ "lf_estate_week", host_estate_week },
+	{ "lf_estate_drawn", host_estate_drawn },
 	{ NULL, NULL }
 };
 

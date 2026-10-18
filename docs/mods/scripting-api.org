@@ -761,7 +761,7 @@ Real estate, businesses and investments.  Records come back as text, one per lin
 | =lf.estate.index([region])=, =conditions([region])= | the market index this month (per mille); the conditions (="war,plague"=, ="": none); the player's region by default |
 | =lf.estate.set_conditions(region, names)= | =true=: this month's conditions of the region (nicks =war=, =plague=, =famine=, =witch-hunts=, =crime-wave=, =prosperity=, comma-separated; an unknown one raises) |
 | =lf.estate.furnish(kind)=, =furniture([property])=, =remove_furniture(id)=, =storage([id])= | a piece placed before the player (its id); ="id\tkind\tx,y,z\tyaw\titems"= lines; =true=; =true= when a chest opened |
-| =lf.estate.week()= | the last week run (classic day / 7) |
+| =lf.estate.week()=, =drawn()= | the last week run (classic day / 7); the pieces drawn in the interior the player stands in |
 | =lf.business.open(property, kind [, name])=, =close(id)= | the business's id (kinds: =shop=, =tavern=, =smithy=, =caravan=, =alchemist=, =bank-branch=); =true= |
 | =lf.business.list()=, =info(id)= | the ids; ="name\tkind\tprice level\tstock\ttill\treputation\tstaff\tweeks\tlast profit\tevents"= |
 | =lf.business.candidates(id)=, =staff(id)= | ="name\trole\tskill\twage"= lines; the same with the hire's id first |

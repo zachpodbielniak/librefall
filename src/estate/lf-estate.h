@@ -905,6 +905,15 @@ lf_estate_open_storage(
 	GError   **error
 );
 
+/**
+ * lf_estate_get_drawn_count:
+ * @self: an #LfEstate
+ *
+ * Returns: the pieces drawn in the interior the player stands in
+ */
+guint
+lf_estate_get_drawn_count(LfEstate *self);
+
 /* --- time --- */
 
 /**

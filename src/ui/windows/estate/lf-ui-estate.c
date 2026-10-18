@@ -21,6 +21,11 @@
 
 #define ESTATE_UI_KEY "lf-ui-estate"
 
+/* the characters a row label and the information line hold (the
+ * classic font is about 4.6 panel pixels a character) */
+#define ROW_CHARS  (50)
+#define LINE_CHARS (63)
+
 #define ROW_TOP   (28.0f)
 #define ROW_H     (13.0f)
 #define BUTTON_H  (10.0f)
@@ -277,7 +282,7 @@ properties_rows(LfEstate *estate)
 
 		p = (LfProperty *)g_ptr_array_index(properties, i);
 		if (p->state == LF_PROPERTY_STATE_LET)
-			label = g_strdup_printf("%s, %s: let to %s, %d/wk%s", p->name, p->town, p->tenant, p->rent,
+			label = g_strdup_printf("%s, %s: let, %d/wk%s", p->name, p->town, p->rent,
 			                        p->arrears > 0 ? " (late)" : "");
 		else
 			label = g_strdup_printf("%s, %s: %s, cond %d%s", p->name, p->town, state_word(p), p->condition,
@@ -559,10 +564,15 @@ texts_of(
 			guint n;
 
 			n = g_strv_length(furniture);
-			*info = g_strdup_printf("%s: worth %d, upkeep %d/wk, owed %d; place a %s (%d)", p->name,
-			                        lf_estate_get_property_value(estate, p), lf_estate_get_upkeep(estate, p), p->owed,
-			                        n > 0 ? furniture[(guint)view->choice % n] : "-",
-			                        n > 0 ? lf_estate_get_furniture_price(furniture[(guint)view->choice % n]) : 0);
+			if (p->state == LF_PROPERTY_STATE_LET)
+				*info = g_strdup_printf("Worth %d, upkeep %d/wk; %s pays %d/wk, owes %d",
+				                        lf_estate_get_property_value(estate, p), lf_estate_get_upkeep(estate, p),
+				                        p->tenant, p->rent, p->arrears);
+			else
+				*info = g_strdup_printf("Worth %d, upkeep %d/wk, owed %d; furnish: %s (%d)",
+				                        lf_estate_get_property_value(estate, p), lf_estate_get_upkeep(estate, p),
+				                        p->owed, n > 0 ? furniture[(guint)view->choice % n] : "-",
+				                        n > 0 ? lf_estate_get_furniture_price(furniture[(guint)view->choice % n]) : 0);
 		}
 		break;
 	}
@@ -606,6 +616,22 @@ texts_of(
  * Refresh
  * ========================================================================= */
 
+/* @text cut to @max characters with ".." (a new string) */
+static gchar *
+fit(
+	const gchar *text,
+	glong        max
+){
+	g_autofree gchar *head = NULL;
+
+	if (text == NULL)
+		return NULL;
+	if (g_utf8_strlen(text, -1) <= max)
+		return g_strdup(text);
+	head = g_utf8_substring(text, 0, max - 2);
+	return g_strconcat(head, "..", NULL);
+}
+
 static void
 refresh(
 	LfUiWindows *w,
@@ -644,8 +670,11 @@ refresh(
 		g_autofree gchar *name = g_strconcat(root, "Title", NULL);
 		g_autofree gchar *info_name = g_strconcat(root, "Info", NULL);
 
-		lf_ui_win_set_text(w, name, title);
-		lf_ui_win_set_text(w, info_name, info);
+		g_autofree gchar *title_fit = fit(title, LINE_CHARS);
+		g_autofree gchar *info_fit = fit(info, LINE_CHARS);
+
+		lf_ui_win_set_text(w, name, title_fit);
+		lf_ui_win_set_text(w, info_name, info_fit);
 	}
 
 	for (row = 0; row < LF_UI_ESTATE_ROWS; row++) {
@@ -662,7 +691,11 @@ refresh(
 		lf_ui_win_set_shown(w, b, r != NULL && r->b != NULL);
 		if (r == NULL)
 			continue;
-		lf_ui_win_set_text(w, label, r->label);
+		{
+			g_autofree gchar *shown = fit(r->label, r->a != NULL ? ROW_CHARS : LINE_CHARS);
+
+			lf_ui_win_set_text(w, label, shown);
+		}
 		if (r->a != NULL) {
 			LfUiFrame *button = lf_ui_win_get(w, a, LF_TYPE_UI_BUTTON);
 
@@ -692,9 +725,12 @@ refresh(
 		g_autofree gchar *previous = g_strconcat(root, "Previous", NULL);
 		g_autofree gchar *next = g_strconcat(root, "Next", NULL);
 
+		g_autofree gchar *status_fit = NULL;
+
 		if (view->status == NULL)
 			set_status(view, rows->len == 0 ? "Nothing to show." : "");
-		lf_ui_win_set_text(w, status, view->status);
+		status_fit = fit(view->status, LINE_CHARS);
+		lf_ui_win_set_text(w, status, status_fit);
 		lf_ui_win_set_shown(w, previous, view->page > 0);
 		lf_ui_win_set_shown(w, next, view->page + 1 < pages);
 	}

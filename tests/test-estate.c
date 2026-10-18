@@ -1686,7 +1686,7 @@ test_windows(
 	g_assert_cmpstr(lf_ui_estate_get_status(ui, LF_UI_WINDOW_KIND_PROPERTIES), ==, "A tenant moved in.");
 	g_clear_pointer(&row, g_free);
 	row = lf_ui_estate_get_row(ui, LF_UI_WINDOW_KIND_PROPERTIES, 0);
-	g_assert_nonnull(strstr(row, "let to"));
+	g_assert_nonnull(strstr(row, ": let, "));
 	click(ui, "PropertiesWindowTool1");
 	g_assert_cmpstr(lf_ui_estate_get_status(ui, LF_UI_WINDOW_KIND_PROPERTIES), ==, "The tenant left.");
 
