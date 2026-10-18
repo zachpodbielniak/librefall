@@ -4,7 +4,7 @@
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.7.0
+#+version: 0.8.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -315,6 +315,16 @@ Players use the art and data they already own from their own disk, so librefall 
 - Exit: =make test-arena2= loads a synthetic =.dfmod= and a world-data override and, when a Morrowind install is found, reads every NIF in =Morrowind.bsa=; a manual check with a user-supplied texture pack and translation pack.
 
 ** Milestone 10: maps, travel and movement (v0.4.0)
+
+Done (=v0.4.0=, fixes to =v0.4.2=).  Every item below is reachable, documented and tested, the M10 features behind their switches (=ui.map-window=, =ui.held-map=, =ui.dungeon-map=, =travel.*=, =steeds.*=, =enhancements.parkour=); the exit checks pass: =tests/play/m10-ride.lua= rides from Daggerfall to Wayrest on a real-time journey at x100 along the generated roads and arrives with the clock moved by exactly the journey's own seconds, and =tests/play/m10-parkour.lua= free-climbs Daggerfall's city wall, goes over the inner parapet and crosses three roofs.  Contract and what was verified: [[file:design/m10-contract.org][design/m10-contract.org]].
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U10.1 | The map window system: world, region, town and dungeon tabs, the held map, floor plans and the inked dungeon map ([[file:map/00_index.org][map/]]) | done |
+| U10.2 | Roads and real-time travel: the road network, journeys, the autopilot, the travel view, the Portal Stone, carriages ([[file:travel/realtime.org][travel/realtime.org]]) | done |
+| U10.3 | Steeds and wagons: following, care, coats, wagons and the caravan, merchant yards, the holdings window ([[file:steeds/00_index.org][steeds/]]) | done |
+| U10.4 | Parkour and climbing ([[file:physics/parkour.org][physics/parkour.org]]) | done |
+| U10.5 | Integration: the merges, the key reassignment, the seams (roads on the map, the steed's pace on journeys, following steeds on journeys), every target, =v0.4.0= | done |
 
 - DFO's map system: one map window with world, region, town and dungeon tabs, the hand-drawn held map (a zoomable map on a held sprite), the 2D floor automap and the inked 3D dungeon map, map waypoints and quest markers from M8 on every tab, discovered places filtered by type.
 - DFO's travel system: a road and path graph generated from our own data (Basic Roads' masks are unlicensed), drawn into the terrain; accelerated real-time travel (Travel Options, MIT) walking or riding at up to 100x, stopped by meaningful encounters, low health or nearby places, with inns and camps, threat slow-down, camp and pack encounters, dungeons discovered on approach; the follow-road autopilot on =LfFlightPath='s planner; the travel view, a lifted camera over the streamed world with click-to-route and far places (libregnum LOD past the streamed grid); the Portal Stone (solo; party follow in M16); gate carriages selling fares (re-derived from Immersive Travel on the M9 world-data layer).

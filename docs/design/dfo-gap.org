@@ -85,9 +85,9 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Potion maker ingredient checks (base game) | - | done (U8.8: units per stack) | MIT | - | S | 8 |
 | Animal flats' sounds near the player (base game) | =animalAmbience.js= | done (U8.8, [[file:../audio/animals.org][audio/animals.org]]) | MIT | - | S | 8 |
 | Enhanced (Plus) skin: every window modern, live switch | =ui/enhanced/*=, =uiSkin.js= | partial: modern skin, fewer windows, restart to switch | MIT | - | L | 14 |
-| Held map, one map with world / town / dungeon tabs | =Held-Map-Arc=, =Enhanced-Maps-Arc= | missing | MIT (held-map art: confirm) | art | L | 10 |
-| 3D automap inked on parchment | =Dungeon-Map-3D= | partial: DFU 3D automap | MIT | lrg | M | 10 |
-| 2D floor automap, map tabs | =automap/automapFloors.js= | missing | MIT | - | M | 10 |
+| Held map, one map with world / town / dungeon tabs | =Held-Map-Arc=, =Enhanced-Maps-Arc= | done (U10.1: the map window with world, region, town and dungeon tabs, =ui.map-window= unified; the held map =ui.held-map=, procedural thumbs, no arms until M14; [[file:../map/map-window.org][map/map-window.org]], [[file:../map/held-map.org][map/held-map.org]]) | MIT (held-map art: confirm) | art | L | 10 |
+| 3D automap inked on parchment | =Dungeon-Map-3D= | done (U10.1: =ui.dungeon-map= inked, an orthographic cutaway on parchment; [[file:../map/ink.org][map/ink.org]]) | MIT | lrg | M | 10 |
+| 2D floor automap, map tabs | =automap/automapFloors.js= | done (U10.1: the floor plan, one storey at a time, from the automap's reveal; [[file:../map/floor-plan.org][map/floor-plan.org]]) | MIT | - | M | 10 |
 | Touch controls | =ui/touch/*= | missing | MIT | - | M | not planned |
 
 ** Modding, assets and localization
@@ -115,22 +115,22 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| Road graph across the map, drawn into the terrain | =Roads= | missing | re-derive (path masks unlicensed: generate our own) | lrg (road tiles) | M | 10 |
-| Accelerated real-time travel (up to 100x, stops, inns, camps) | =Travel-Options=, =timeScale.js=, =travel/*= | missing: =travel-request= keeps an unused =walk= / =ride= slot | MIT | - | M | 10 |
-| Follow-road autopilot | =travel/travelAutopilot.js= | missing (=LfFlightPath= is a base) | MIT | roads | M | 10 |
-| Travel threat slow-down, meaningful road encounters | =travelThreat.js=, =roadEncounters.js= | missing | MIT | - | S | 10 |
-| Camp and pack encounters | =campEncounters.js= | missing: single spawns | MIT | - | S | 10 |
-| Dungeons discovered on approach | =travel/travelDungeons.js= | missing | MIT | - | S | 10 |
-| Portal Stone | =Portal-Stone= | missing | MIT | - (party follow: server) | S | 10 |
-| Travel view (lifted camera, click-to-route, far places) | =Travel-View= | missing | MIT | lrg (LOD past the grid) | L | 10 |
-| Gate carriages selling fares (Immersive Travel) | =Immersive-Travel= | missing | re-derive | wdr | M | 10 |
-| Horse and cart following in the world | =Horse-Cart-And-Cargo= | done (U10.3, =LfSteeds=: follow, park, call; horses from the player's art, wagons as placeholder boxes; [[file:../steeds/steeds.org][steeds/steeds.org]]) | re-derive | art | M | 10 |
+| Road graph across the map, drawn into the terrain | =Roads= | done (U10.2: =LfRoadNetwork= from MAPS.BSA and WOODS.WLD, cached, painted into the terrain with =travel.roads=; inked on the map window's world and region tabs (U10.5); no rivers; [[file:../travel/roads.org][travel/roads.org]]) | re-derive (path masks unlicensed: generate our own) | lrg (road tiles) | M | 10 |
+| Accelerated real-time travel (up to 100x, stops, inns, camps) | =Travel-Options=, =timeScale.js=, =travel/*= | done (U10.2: =travel.realtime=, x100 on roads and x60 off them, stops, inns and camps; the ride paces at the owned steed's speed (U10.5); [[file:../travel/realtime.org][travel/realtime.org]]) | MIT | - | M | 10 |
+| Follow-road autopilot | =travel/travelAutopilot.js= | done (U10.2: =follow-road= (RightAlt), riding when mounted (U10.5)) | MIT | roads | M | 10 |
+| Travel threat slow-down, meaningful road encounters | =travelThreat.js=, =roadEncounters.js= | done (U10.2: the threat rate and the encounter stops) | MIT | - | S | 10 |
+| Camp and pack encounters | =campEncounters.js= | done (U10.2: camp ambushes and packs) | MIT | - | S | 10 |
+| Dungeons discovered on approach | =travel/travelDungeons.js= | done (U10.2: =travel.discover-on-approach=) | MIT | - | S | 10 |
+| Portal Stone | =Portal-Stone= | done (U10.2: =travel.portal-stone=, five bound places; [[file:../travel/portal-stone.org][travel/portal-stone.org]]) | MIT | - (party follow: server) | S | 10 |
+| Travel view (lifted camera, click-to-route, far places) | =Travel-View= | partial (U10.2: =travel-view= (keypad minus), the lifted camera, click-to-ride, far places marked; no LOD impostors past the grid; [[file:../travel/travel-view.org][travel/travel-view.org]]) | MIT | lrg (LOD past the grid) | L | 10 |
+| Gate carriages selling fares (Immersive Travel) | =Immersive-Travel= | partial (U10.2: drivers at the walled cities' gates, fares, real-time or at once; the carriage is a horse billboard; [[file:../travel/carriages.org][travel/carriages.org]]) | re-derive | wdr | M | 10 |
+| Horse and cart following in the world | =Horse-Cart-And-Cargo= | done (U10.3, =LfSteeds=: follow, park, call; horses from the player's art, wagons as placeholder boxes; following steeds keep up on real-time journeys (U10.5); [[file:../steeds/steeds.org][steeds/steeds.org]]) | re-derive | art | M | 10 |
 | Horse care (stamina, hunger, bond) | =Horse-Care= | done (U10.3: care on game time, neglect slows the horse) | MIT | - | M | 10 |
 | Horse coats | =Horse-Coats= | done (U10.3: seven palette recolours) | MIT | - | S | 10 |
 | Three wagons, enterable caravan, rope harness | =Wagons= | partial (U10.3: three sizes, the caravan's inside from the ship's hold; no rope harness, placeholder models) | MIT (models: confirm) | art, lrg (ropes) | L | 10 |
 | Wagon upkeep | =Wagon-Upkeep= | done (U10.3: wear per km, mending at wagon yards) | MIT | - | S | 10 |
 | Merchant yards (stable, wagon yard per town) | =Merchant-Yards= | done (U10.3: beside every tavern through the world-data layer; [[file:../steeds/yards.org][steeds/yards.org]]) | MIT | art, wdr | M | 10 |
-| Holdings tab (mounts, carts, ships) | =Holdings=, =fleet.js= | missing | MIT | - | M | 10 |
+| Holdings tab (mounts, carts, ships) | =Holdings=, =fleet.js= | done (U10.3: the holdings window, Steeds and Cargo tabs (keypad Enter); ships are the transport's; [[file:../steeds/windows.org][steeds/windows.org]]) | MIT | - | M | 10 |
 | Wagon Warden | =Wagon-Warden= | missing | MIT | server | S | 18 |
 | Traveller marks, region hubs | =travellerMarks.js=, =regionHubs.js= | missing | MIT | server | S | 16 |
 
@@ -324,8 +324,8 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Brighter, more colourful, calmer looks | colour and brightness presets | 8: done (U8.8, [[file:../look/colour.org][look/colour.org]]) |
 | Profiles to run several characters | =--profile= | 8 (local): done (U8.6, [[file:../frontend/profiles.org][frontend/profiles.org]]), 16 (multiboxing) |
 | Morrowind assets | readers, then bodies, arms, weapons, gear | 9, 14 |
-| DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10 |
-| Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10, 14 |
+| DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10: done (=v0.4.0=, [[file:m10-contract.org][m10-contract.org]]) |
+| Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
 | Gear tiers in WoW's colours | loot | 11 |
 | Delves with tiers, like WoW's | dungeons, companion | 12 (solo), 19 (groups) |
 | World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
