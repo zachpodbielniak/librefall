@@ -25,6 +25,9 @@
  *   lf.estate.furnish(kind) -> int         a piece placed before the player
  *   lf.estate.furniture([property]) -> string  "id\tkind\tx,y,z\tyaw\titems"
  *   lf.estate.remove_furniture(id) -> bool
+ *   lf.estate.move_furniture(id, x, y, z[, yaw]) -> bool   puts a piece somewhere
+ *   lf.estate.carry() -> int               the move mode: picks up the aimed piece, then sets it down (the held id, 0 none)
+ *   lf.estate.held() -> int                the piece being carried, 0 none
  *   lf.estate.storage([id]) -> bool        opens a chest
  *   lf.estate.week() -> int                the last week run
  *   lf.estate.drawn() -> int               pieces drawn in this interior
@@ -531,6 +534,78 @@ host_estate_furnish(
 	return TRUE;
 }
 
+/* lf.estate.carry() -> int: the held piece after the call (0 when it was set down) */
+static gboolean
+host_estate_carry(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEstate *estate;
+
+	(void)scripting;
+	(void)args;
+	estate = require_estate(user_data, "lf.estate.carry", n_args, 0, 0, NULL, error);
+	if (estate == NULL || !lf_estate_carry_furniture(estate, error))
+		return FALSE;
+	lf_script_return_int(return_value, (gint)lf_estate_get_held_furniture(estate));
+	return TRUE;
+}
+
+/* lf.estate.held() -> int */
+static gboolean
+host_estate_held(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEstate *estate;
+
+	(void)scripting;
+	(void)args;
+	estate = require_estate(user_data, "lf.estate.held", n_args, 0, 0, NULL, error);
+	if (estate == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, (gint)lf_estate_get_held_furniture(estate));
+	return TRUE;
+}
+
+/* lf.estate.move_furniture(id, x, y, z[, yaw]) -> bool */
+static gboolean
+host_estate_move_furniture(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfEstate *estate;
+	gint id;
+	gdouble where[3];
+	gdouble yaw;
+	guint i;
+
+	(void)scripting;
+	estate = require_estate(user_data, "lf.estate.move_furniture", n_args, 4, 5, NULL, error);
+	if (estate == NULL || !int_arg("lf.estate.move_furniture", args, 0, &id, error))
+		return FALSE;
+	for (i = 0; i < 3; i++)
+		if (!lf_script_require_number("lf.estate.move_furniture", args, i + 1, &where[i], error))
+			return FALSE;
+	yaw = 0.0;
+	if (n_args > 4 && !lf_script_require_number("lf.estate.move_furniture", args, 4, &yaw, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_estate_move_furniture(estate, (guint)MAX(id, 0), where, yaw));
+	return TRUE;
+}
+
 /* lf.estate.furniture([property]) -> string */
 static gboolean
 host_estate_furniture(
@@ -658,6 +733,9 @@ const LfHostFunction lf_script_api_estate_functions[] = {
 	{ "lf_estate_furnish", host_estate_furnish },
 	{ "lf_estate_furniture", host_estate_furniture },
 	{ "lf_estate_remove_furniture", host_estate_remove_furniture },
+	{ "lf_estate_move_furniture", host_estate_move_furniture },
+	{ "lf_estate_carry", host_estate_carry },
+	{ "lf_estate_held", host_estate_held },
 	{ "lf_estate_storage", host_estate_storage },
 	{ "lf_estate_week", host_estate_week },
 	{ "lf_estate_drawn", host_estate_drawn },

@@ -54,6 +54,14 @@ G_BEGIN_DECLS
 #define LF_ESTATE_PLAYER "player"
 
 /**
+ * LF_ESTATE_CARRY_REACH:
+ *
+ * Metres within which lf_estate_carry_furniture() picks up the piece the
+ * player aims at.
+ */
+#define LF_ESTATE_CARRY_REACH (4.5)
+
+/**
  * LfPropertyState:
  * @LF_PROPERTY_STATE_VACANT: owned, empty
  * @LF_PROPERTY_STATE_HOME: owned, the player lives there
@@ -840,6 +848,39 @@ lf_estate_move_furniture(
 	const gdouble *position,
 	gdouble        yaw
 );
+
+/**
+ * lf_estate_carry_furniture:
+ * @self: an #LfEstate
+ * @error: return location for a #GError
+ *
+ * The move mode (the %furniture-move action, the properties window's
+ * Carry button, lf.estate.carry()).  Inside a property of the player's
+ * the first call picks up the piece the player aims at (the one nearest
+ * the view ray within %LF_ESTATE_CARRY_REACH): it stops being solid and
+ * follows the player, ahead of them and turned to face them, every
+ * tick.  The second call sets it down where it hangs, solid again, and
+ * the move is kept (the section "estate").  A carried piece the player
+ * walks out with stays where it was last put.
+ *
+ * Returns: %TRUE when a piece was picked up or set down;
+ *   %LF_ERROR_NOT_ALLOWED when the player is not inside an owned or
+ *   rented property or aims at nothing
+ */
+gboolean
+lf_estate_carry_furniture(
+	LfEstate  *self,
+	GError   **error
+);
+
+/**
+ * lf_estate_get_held_furniture:
+ * @self: an #LfEstate
+ *
+ * Returns: the id of the piece being carried, 0 for none
+ */
+guint
+lf_estate_get_held_furniture(LfEstate *self);
 
 /**
  * lf_estate_remove_furniture:

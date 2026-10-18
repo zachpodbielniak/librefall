@@ -49,6 +49,13 @@ typedef struct {
 	GPtrArray              *specs;      /* LfPtSpec* */
 } LfPtProfession;
 
+/* a meal's timed effect: a magic effect key, its magnitude and its rounds (game minutes) */
+typedef struct {
+	gchar *effect;
+	gint   magnitude;
+	gint   rounds;
+} LfPtBuff;
+
 typedef struct {
 	gchar    *id;
 	gchar    *name;
@@ -59,6 +66,7 @@ typedef struct {
 	gboolean  food;
 	gint      food_health;
 	gint      food_fatigue;
+	GPtrArray *food_buffs;   /* LfPtBuff: the timed effects a meal gives (NULL for none) */
 } LfPtMaterial;
 
 typedef struct {

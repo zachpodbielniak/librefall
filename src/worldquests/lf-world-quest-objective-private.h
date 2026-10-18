@@ -130,6 +130,10 @@ lf_wqo_nearest_alive(
 	gfloat        *out_position
 );
 
+/* the road network an escort follows (living's, else the journey's, built when needed); NULL for none */
+G_GNUC_INTERNAL LfRoadNetwork *
+lf_wqo_escort_roads(LfSession *session);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_QUEST_OBJECTIVE_PRIVATE_H */

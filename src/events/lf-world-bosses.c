@@ -241,6 +241,7 @@ enum {
 	HOOK_LOOT,
 	HOOK_SPAWNED,
 	HOOK_NEW_GAME,
+	HOOK_PLAYER_DIED,
 	N_HOOKS
 };
 
@@ -786,6 +787,122 @@ check_phase(
 	g_signal_emit(self, signals[SIGNAL_PHASE], 0, snapshot, phase);
 }
 
+/* --- the leash --- */
+
+/* the ground of a boss's site, where it stood up; FALSE while its pixel is not loaded */
+static gboolean
+site_feet(
+	LfWorldBosses     *self,
+	const LfWorldBoss *boss,
+	gfloat            *feet
+){
+	LfOverworld *overworld;
+	LfWorld *world;
+
+	world = world_of(self);
+	overworld = world != NULL ? lf_world_get_overworld(world) : NULL;
+	return overworld != NULL && lf_overworld_is_pixel_loaded(overworld, boss->site_x, boss->site_y) &&
+	       lf_overworld_get_map_pixel_start(overworld, boss->site_x, boss->site_y, feet);
+}
+
+gboolean
+lf_world_bosses_leash_boss(
+	LfWorldBosses *self,
+	gint           region
+){
+	g_autofree gchar *text = NULL;
+	LfEntityManager *entities;
+	LfWorldBoss *boss;
+	LfEnemy *enemy;
+	LfEntity *entity;
+	gdouble health;
+	gdouble damage;
+	gfloat feet[3];
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WORLD_BOSSES(self), FALSE);
+
+	boss = record_of(self, region);
+	if (boss == NULL || boss->state != LF_WORLD_BOSS_STATE_STANDING)
+		return FALSE;
+	enemy = boss_entity(self, boss);
+	if (enemy == NULL || lf_entity_is_dead(LF_ENTITY(enemy)) || !site_feet(self, boss, feet))
+		return FALSE;
+	entity = LF_ENTITY(enemy);
+
+	/* --- the adds it called leave with the fight --- */
+	entities = lf_session_get_entities(self->session);
+	for (i = lf_entity_manager_get_count(entities); i > 0; i--) {
+		LfEntity *other;
+
+		other = lf_entity_manager_get_entity(entities, i - 1);
+		if (other != NULL && other != entity && LF_IS_ENEMY(other) &&
+		    lf_enemy_get_summoner(LF_ENEMY(other)) == boss->load_id)
+			lf_entity_manager_remove(entities, other);
+	}
+
+	/* --- the boss itself: home, whole, first phase, forgetting the fight --- */
+	lf_entity_set_position(entity, feet);
+	lf_entity_set_health(entity, lf_entity_get_max_health(entity));
+	lf_world_bosses_scale(boss->level, (guint)option_int(self, "world-bosses-party-size", 1), &health, &damage);
+	lf_enemy_set_rank(enemy, lf_enemy_get_rank(enemy), lf_enemy_get_affixes(enemy),
+	                  option_double(self, "world-bosses-damage", 1.5) * damage);
+	if (lf_enemy_get_ai(enemy) != NULL)
+		lf_enemy_ai_set_target(lf_enemy_get_ai(enemy), NULL);
+	boss->phase = 1;
+	g_clear_pointer(&boss->tagged_by, g_free);
+	text = g_strdup_printf("%s breaks off and returns to its lair.", boss->name);
+	announce(self, text);
+	return TRUE;
+}
+
+/* a standing boss drawn too far from its site breaks off (world-bosses.leash) */
+static void
+check_leash(
+	LfWorldBosses *self,
+	LfWorldBoss   *boss,
+	LfEnemy       *enemy
+){
+	gfloat feet[3];
+	gfloat at[3];
+	gdouble leash;
+	gfloat dx;
+	gfloat dz;
+
+	leash = option_double(self, "world-bosses-leash", 150.0);
+	if (leash <= 0.0 || lf_entity_is_dead(LF_ENTITY(enemy)) || !site_feet(self, boss, feet))
+		return;
+	lf_entity_get_position(LF_ENTITY(enemy), at);
+	dx = at[0] - feet[0];
+	dz = at[2] - feet[2];
+	if ((gdouble)(dx * dx + dz * dz) > leash * leash)
+		(void)lf_world_bosses_leash_boss(self, boss->region);
+}
+
+/* the player's death resets every standing boss: the fight is over */
+static gboolean
+on_player_died(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfWorldBosses *self;
+	g_autoptr(GList) regions = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	GList *node;
+
+	(void)event;
+	self = LF_WORLD_BOSSES(user_data);
+	/* the table is not changed by a reset, but collect the regions first anyway */
+	g_hash_table_iter_init(&iter, self->bosses);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((LfWorldBoss *)value)->state == LF_WORLD_BOSS_STATE_STANDING)
+			regions = g_list_prepend(regions, GINT_TO_POINTER(((LfWorldBoss *)value)->region + 1));
+	for (node = regions; node != NULL; node = node->next)
+		(void)lf_world_bosses_leash_boss(self, GPOINTER_TO_INT(node->data) - 1);
+	return FALSE;
+}
+
 /* --- the update --- */
 
 void
@@ -814,8 +931,10 @@ lf_world_bosses_update(LfWorldBosses *self)
 		if (boss->state != LF_WORLD_BOSS_STATE_STANDING)
 			continue;
 		enemy = boss_entity(self, boss);
-		if (enemy != NULL)
+		if (enemy != NULL) {
 			check_phase(self, boss, enemy);
+			check_leash(self, boss, enemy);
+		}
 	}
 
 	if (!lf_world_bosses_is_enabled(self))
@@ -1267,6 +1386,8 @@ lf_world_bosses_attach(LfSession *session)
 			LF_WORLD_BOSSES_HOOK_OWNER, on_spawned, self, NULL, 100);
 		self->hook_ids[HOOK_NEW_GAME] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME,
 			LF_WORLD_BOSSES_HOOK_OWNER, on_new_game, self, NULL, 0);
+		self->hook_ids[HOOK_PLAYER_DIED] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_PLAYER_DIED,
+			LF_WORLD_BOSSES_HOOK_OWNER, on_player_died, self, NULL, 0);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

@@ -7,7 +7,8 @@
  * One area module of the lf.* script API, bound as the nested table
  * lf.bosses and the flat names lf_bosses_*: a region's world boss (the
  * player's region when the region is left out), its state, name, site,
- * phase and kills, making it stir or stand up, tagging it.  See
+ * phase and kills, making it stir or stand up, tagging it, resetting
+ * it at its leash.  See
  * docs/mods/scripting-api.org.
  */
 
@@ -282,6 +283,29 @@ host_bosses_tag(
 	return TRUE;
 }
 
+/* lf.bosses.leash([region]) -> true when a standing boss broke off and reset at its site */
+static gboolean
+host_bosses_leash(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorldBosses *bosses;
+	gint region;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.bosses.leash", n_args, 0, 1, error))
+		return FALSE;
+	bosses = require_bosses(user_data, "lf.bosses.leash", error);
+	if (bosses == NULL || !region_argument(bosses, "lf.bosses.leash", n_args, args, 0, &region, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_world_bosses_leash_boss(bosses, region));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_bosses_functions[] = {
 	{ "lf_bosses_enabled", host_bosses_enabled },
 	{ "lf_bosses_region", host_bosses_region },
@@ -301,5 +325,6 @@ const LfHostFunction lf_script_api_bosses_functions[] = {
 	{ "lf_bosses_spawn", host_bosses_spawn },
 	{ "lf_bosses_find", host_bosses_find },
 	{ "lf_bosses_tag", host_bosses_tag },
+	{ "lf_bosses_leash", host_bosses_leash },
 	{ NULL, NULL }
 };

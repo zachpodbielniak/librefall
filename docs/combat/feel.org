@@ -63,7 +63,7 @@ The draws are the session's seeded random source (=--seed= plays repeat).  =arro
 
 ** Fletching (=arrows.fletching=)
 
-The =fletch-arrows= action (and =lf.combat.fletch=) makes arrows of one piece of wood the player carries that is not worn, locked or a quest item: a staff makes =LF_COMBAT_FEEL_STAFF_ARROWS= (12), a torch =LF_COMBAT_FEEL_TORCH_ARROWS= (3); a carried ingredient whose name holds "feather" adds =LF_COMBAT_FEEL_FEATHER_BONUS= (3) and is used up.  The arrows join the player's stack ("You fletch 15 arrows.").  This is the simple materials recipe until M13's professions.
+The =fletch-arrows= action (and =lf.combat.fletch=) makes arrows of one piece of wood the player carries that is not worn, locked or a quest item: a staff makes =LF_COMBAT_FEEL_STAFF_ARROWS= (12), a torch =LF_COMBAT_FEEL_TORCH_ARROWS= (3); a carried ingredient whose name holds "feather" adds =LF_COMBAT_FEEL_FEATHER_BONUS= (3) and is used up.  The arrows join the player's stack ("You fletch 15 arrows.").  This is the simple materials recipe while the professions are off.  With =professions.enabled= arrows have one source, the fletching profession ([[file:../professions/professions.org][professions/professions.org]]): the action cuts the wood into the materials bag (a staff =LF_COMBAT_FEEL_STAFF_TIMBER= 3 rough timber, a torch =LF_COMBAT_FEEL_TORCH_TIMBER= 1, a feather =LF_COMBAT_FEEL_FEATHER_BONUS= feathers) and no arrow is made here; the fletcher's bench makes them.
 
 * Hands and hits
 

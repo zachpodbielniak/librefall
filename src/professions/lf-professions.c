@@ -1679,6 +1679,88 @@ lf_professions_get_bag_weight(LfProfessions *self)
 	return weight * factor;
 }
 
+/* the live bundles of a meal's timed effects carry this name prefix: one meal's buffs at a time */
+#define MEAL_BUNDLE_PREFIX "Well fed: "
+
+/*
+ * apply_meal_buffs:
+ * A meal's timed effects (data/tables/professions.yaml food.buffs) go on
+ * the player as one potion-like bundle named "Well fed: <meal>", each a
+ * magic effect of the table's key at the table's magnitude and rounds (a
+ * round is a game minute), both raised 25 % a tier above common like the
+ * healing.  Eating again replaces the last meal's bundle, so buffs never
+ * stack beyond one meal; the bundle lives in the player's effect manager,
+ * whose state the player's save keeps.  An effect key the registry does
+ * not know is skipped with a message (a mod's table, a typo).
+ */
+static void
+apply_meal_buffs(
+	LfProfessions      *self,
+	const LfPtMaterial *m,
+	LfEntity           *player,
+	gint                scale
+){
+	g_autoptr(LfEffectBundleSettings) settings = NULL;
+	g_autoptr(LfEffectBundle) bundle = NULL;
+	g_autofree gchar *title = NULL;
+	LfEffectManager *manager;
+	LfEffectRegistry *registry;
+	LfMagic *magic;
+	guint i;
+	guint added;
+
+	manager = lf_entity_get_effects(player);
+	magic = self->session != NULL ? lf_session_get_magic(self->session) : NULL;
+	if (m->food_buffs == NULL || manager == NULL || magic == NULL)
+		return;
+	registry = lf_magic_get_registry(magic);
+
+	/* --- the last meal's buffs end first --- */
+	for (i = lf_effect_manager_get_bundle_count(manager); i > 0; i--) {
+		LfLiveBundle *live;
+
+		live = lf_effect_manager_get_bundle(manager, i - 1);
+		if (live != NULL && lf_live_bundle_get_name(live) != NULL &&
+		    g_str_has_prefix(lf_live_bundle_get_name(live), MEAL_BUNDLE_PREFIX))
+			lf_effect_manager_remove_bundle(manager, live);
+	}
+
+	/* --- one bundle with every effect of the meal --- */
+	title = g_strconcat(MEAL_BUNDLE_PREFIX, m->name, NULL);
+	settings = lf_effect_bundle_settings_new(LF_BUNDLE_TYPE_POTION, LF_EFFECT_TARGET_CASTER,
+	                                         LF_EFFECT_ELEMENT_NONE);
+	lf_effect_bundle_settings_set_name(settings, title);
+	added = 0;
+	for (i = 0; i < m->food_buffs->len; i++) {
+		const LfPtBuff *b;
+		LfEffectSettings values;
+		gint magnitude;
+		gint rounds;
+
+		b = (const LfPtBuff *)g_ptr_array_index(m->food_buffs, i);
+		if (!lf_effect_registry_has_key(registry, b->effect)) {
+			g_message("professions: %s: the meal's effect \"%s\" is unknown", m->id, b->effect);
+			continue;
+		}
+		magnitude = MAX(1, b->magnitude * scale / 100);
+		rounds = MAX(1, b->rounds * scale / 100);
+		lf_effect_settings_init_default(&values);
+		lf_effect_settings_set_duration(&values, rounds, 0, 1);
+		lf_effect_settings_set_chance(&values, 100, 0, 1);
+		lf_effect_settings_set_magnitude(&values, magnitude, magnitude, 0, 0, 1);
+		lf_effect_bundle_settings_add_effect(settings, b->effect, &values);
+		added++;
+	}
+	if (added == 0)
+		return;
+	bundle = lf_effect_bundle_new(settings, player);
+	(void)lf_effect_manager_assign_bundle(manager, bundle,
+	                                      LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS | LF_ASSIGN_FLAGS_BYPASS_CHANCE);
+	/* the constant effects run now, so the attributes show the meal at once (the session's
+	 * tick does the same every frame) */
+	lf_effect_manager_update(manager, 0.0);
+}
+
 gboolean
 lf_professions_eat(
 	LfProfessions  *self,
@@ -1711,6 +1793,8 @@ lf_professions_eat(
 	                                 lf_entity_get_health(player) + m->food_health * scale / 100));
 	lf_entity_set_fatigue(player, MIN(lf_entity_get_max_fatigue(player),
 	                                  lf_entity_get_fatigue(player) + m->food_fatigue * 64 * scale / 100));
+	/* the meal's timed effects: real, saved, ending on the game clock */
+	apply_meal_buffs(self, m, player, scale);
 	/* M13 integration (U13.1 x U13.7): with survival on, a meal from the
 	 * bag also answers hunger and thirst by survival.yaml's bag-foods row
 	 * (a material without a row, or survival off, changes no need) */

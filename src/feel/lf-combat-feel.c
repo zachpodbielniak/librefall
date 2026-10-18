@@ -835,6 +835,33 @@ lf_combat_feel_fletch(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You have no wood to fletch arrows from.");
 		return 0;
 	}
+	/* --- with the professions on, arrows have one source: the fletching
+	 * profession.  The wood and the feather become the bag's rough timber
+	 * and feathers for the fletcher's bench (M13 gaps) --- */
+	{
+		LfProfessions *professions;
+
+		professions = self->session != NULL ? lf_professions_get_for_session(self->session) : NULL;
+		if (professions != NULL && lf_professions_is_enabled(professions)) {
+			g_autofree gchar *message = NULL;
+			gint timber;
+			gint feathers;
+
+			timber = lf_combat_feel_fletch_yield(wood) >= LF_COMBAT_FEEL_STAFF_ARROWS ? LF_COMBAT_FEEL_STAFF_TIMBER
+			                                                                          : LF_COMBAT_FEEL_TORCH_TIMBER;
+			feathers = feather != NULL ? LF_COMBAT_FEEL_FEATHER_BONUS : 0;
+			use_one(items, wood);
+			if (feather != NULL)
+				use_one(items, feather);
+			lf_materials_bag_add(lf_professions_get_bag(professions), "rough-timber", LF_ITEM_TIER_COMMON, timber);
+			if (feathers > 0)
+				lf_materials_bag_add(lf_professions_get_bag(professions), "feather", LF_ITEM_TIER_COMMON, feathers);
+			message = g_strdup_printf("You cut %d rough timber%s for the fletcher's bench; the arrows are made there.",
+			                          timber, feathers > 0 ? " and keep the feathers" : "");
+			post(self, message);
+			return timber + feathers;
+		}
+	}
 	made = lf_combat_feel_fletch_yield(wood) + (feather != NULL ? LF_COMBAT_FEEL_FEATHER_BONUS : 0);
 	arrows = make_arrows(self, made);
 	if (arrows == NULL) {

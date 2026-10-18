@@ -117,6 +117,7 @@ static const struct {
 	{ "world-quests", "World quest board", "interface" },
 	{ "hunt-board", "Hunt board", "interface" },
 	{ "estate", "Estate: properties, businesses, investments", "interface" },
+	{ "furniture-move", "Carry furniture (pick up the aimed piece, set it down)", "interaction" },
 	{ "survival-use", "Eat or drink", "interaction" },
 	{ "camp", "Make camp", "interaction" },
 	{ "campfire", "Light a campfire", "interaction" },

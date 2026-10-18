@@ -434,6 +434,27 @@ lf_world_bosses_find(
 );
 
 /**
+ * lf_world_bosses_leash_boss:
+ * @self: an #LfWorldBosses
+ * @region: a region index
+ *
+ * The leash: a standing boss in the active space breaks off its fight
+ * and resets at its site: back on the site's ground, full health, the
+ * first phase's blows, its adds gone, its tag forgotten and its target
+ * dropped; the herald says so.  The tick does it when the boss is drawn
+ * further than world-bosses.leash metres from the site and when the
+ * player dies; scripts and tests can call it directly.
+ *
+ * Returns: %TRUE when a boss was reset (one standing, with its entity
+ *   in the active space and its site's pixel loaded)
+ */
+gboolean
+lf_world_bosses_leash_boss(
+	LfWorldBosses *self,
+	gint           region
+);
+
+/**
  * lf_world_bosses_tag:
  * @self: an #LfWorldBosses
  * @region: a region index

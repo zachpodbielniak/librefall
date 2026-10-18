@@ -43,6 +43,23 @@ lf_td_quad_model(
 );
 
 /*
+ * lf_td_wall_model:
+ * A v2.7 ARCH3D model with one vertical face in the XY plane, @width_units
+ * wide and @height_units high (Daggerfall units, 40 to a metre), standing
+ * on the model's origin; textured with (archive, record).  The estate's
+ * furniture tests give a chest this body so that it collides.
+ */
+GBytes *
+lf_td_wall_model(
+	guint archive,
+	guint record,
+	guint texture_w,
+	guint texture_h,
+	guint width_units,
+	guint height_units
+);
+
+/*
  * lf_td_quad_model_at:
  * As lf_td_quad_model() with the face at Daggerfall height @y (Daggerfall
  * Y points down, so the model's lowest point is at -@y).

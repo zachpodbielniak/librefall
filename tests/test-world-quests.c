@@ -664,7 +664,7 @@ test_save_state(void)
 		g_clear_error(&error);
 		/* a newer layout */
 		g_variant_dict_init(&dict, state);
-		g_variant_dict_insert(&dict, "version", "u", 2);
+		g_variant_dict_insert(&dict, "version", "u", 3);
 		bad = g_variant_ref_sink(g_variant_dict_end(&dict));
 		g_assert_false(lf_world_quests_restore_state(back, bad, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -1066,7 +1066,7 @@ test_kill_and_guidance(
 		save = lf_session_get_save_game(f->session);
 		g_assert_true(lf_save_game_save(save, "wq", LF_SAVE_KIND_MANUAL, "World quest", &error));
 		g_assert_no_error(error);
-		g_assert_cmpuint(lf_save_game_get_section_version(save, LF_WORLD_QUESTS_SAVE_SECTION), ==, 1);
+		g_assert_cmpuint(lf_save_game_get_section_version(save, LF_WORLD_QUESTS_SAVE_SECTION), ==, 2);
 		lf_world_quests_reset(f->wq);
 		g_assert_null(lf_world_quests_find(f->wq, uid));
 		g_assert_true(lf_save_game_load(save, "wq", &error));
@@ -1213,6 +1213,118 @@ test_escort(
 	g_assert_true(ambushed);
 	g_assert_cmpfloat(lf_world_quest_escort_get_fraction(escort), ==, 1.0);
 	assert_completed(f, quest, gold);
+}
+
+/* a road along row 200 from x 100 to 112 (the living tests' network) */
+static LfRoadNetwork *
+row_roads(LfSession *session)
+{
+	static const LfRoadNode nodes[] = {
+		{ 100, 200, LF_LOCATION_TYPE_TOWN_CITY },
+		{ 106, 200, LF_LOCATION_TYPE_TOWN_CITY },
+		{ 112, 200, LF_LOCATION_TYPE_TOWN_CITY }
+	};
+	g_autofree guint8 *heights = NULL;
+	g_autofree guint8 *water = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWoodsFile *woods;
+	LfRoadNetwork *net;
+	gint x;
+	gint y;
+
+	woods = lf_world_get_woods(lf_session_get_world(session));
+	g_assert_nonnull(woods);
+	heights = g_new(guint8, LF_MAP_PIXEL_WIDTH * LF_MAP_PIXEL_HEIGHT);
+	water = g_new0(guint8, LF_MAP_PIXEL_WIDTH * LF_MAP_PIXEL_HEIGHT);
+	for (y = 0; y < LF_MAP_PIXEL_HEIGHT; y++)
+		for (x = 0; x < LF_MAP_PIXEL_WIDTH; x++)
+			heights[y * LF_MAP_PIXEL_WIDTH + x] = lf_woods_file_get_height_value(woods, x, y);
+	net = lf_road_network_build(nodes, G_N_ELEMENTS(nodes), heights, water, &error);
+	g_assert_no_error(error);
+	return net;
+}
+
+/*
+ * test_escort_road (M13 gaps): an escort follows M10's roads.  The board
+ * puts it on a road pixel's centre; the traveller walks one of that
+ * pixel's arms, 600 m at the road pace, in a straight line along the
+ * road (here row 200: its Z never changes) and not the old north east
+ * stretch; the ambush stands ahead on the road.
+ */
+static void
+test_escort_road(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfRoadNetwork) net = NULL;
+	LfWorldQuestEscort *escort;
+	const LfWorldQuestSpot *spot;
+	LfWorldQuest *quest;
+	LfLiving *living;
+	gboolean sampled;
+	guint64 uid;
+	guint step;
+	gint gold;
+
+	(void)data;
+	living = lf_living_get_for_session(f->session);
+	g_assert_nonnull(living);
+	net = row_roads(f->session);
+	lf_living_set_roads(living, net);
+
+	quest = only(f, KIND_YAML("t-road", "escort", "    count: 2\n    foes: [0]\n"), TRUE);
+	uid = lf_world_quest_get_uid(quest);
+	spot = lf_world_quest_get_spot(quest);
+	/* on the road, at a pixel's centre */
+	g_assert_cmpint(spot->map_y, ==, 200);
+	g_assert_cmpint(lf_road_network_get_kind(net, spot->map_x, spot->map_y), ==, LF_ROAD_KIND_ROAD);
+	{
+		gint cx;
+		gint cz;
+
+		lf_map_coords_map_pixel_to_world_coord(spot->map_x, spot->map_y, &cx, &cz);
+		g_assert_cmpfloat(spot->world_x, ==, (gdouble)cx + 16384.0);
+		g_assert_cmpfloat(spot->world_z, ==, (gdouble)cz + 16384.0);
+	}
+	go_to(f, quest, 2.0f);
+	escort = LF_WORLD_QUEST_ESCORT(lf_world_quest_get_objective(quest));
+	run(f, 2);
+	g_assert_true(lf_world_quest_escort_get_on_road(escort));
+	g_assert_cmpfloat(lf_world_quest_escort_get_length(escort), ==, LF_WORLD_QUEST_ESCORT_ROAD_LENGTH);
+
+	/* walking: beside the traveller, the traveller keeps to the road line (Z of the anchor) */
+	gold = lf_entity_get_gold(player(f));
+	sampled = FALSE;
+	for (step = 0; step < 400 && lf_world_quest_get_state(quest) == LF_WORLD_QUEST_STATE_ACTIVE; step++) {
+		LfNpc *npc;
+		gfloat where[3];
+
+		npc = lf_npc_manager_find(lf_session_get_npcs(f->session), LF_WORLD_QUEST_LOAD_ID(uid, 0));
+		if (npc != NULL) {
+			gfloat anchor[3];
+			gdouble fraction;
+
+			lf_npc_get_position(npc, where);
+			fraction = lf_world_quest_escort_get_fraction(escort);
+			if (!sampled && fraction > 0.3 && lf_world_quest_objective_anchor_point(LF_WORLD_QUEST_OBJECTIVE(escort),
+			                                                                       f->session, 0.0f, 0.0f, anchor)) {
+				/* along the road: the Z is the anchor's, the X has gone fraction x 600 m east or west */
+				g_assert_cmpfloat(fabsf(where[2] - anchor[2]), <, 1.0f);
+				g_assert_cmpfloat(fabs(fabsf(where[0] - anchor[0]) - fraction * LF_WORLD_QUEST_ESCORT_ROAD_LENGTH), <,
+				                  4.0);
+				sampled = TRUE;
+			}
+			where[0] += 1.5f;
+			lf_session_teleport_player(f->session, where);
+		}
+		if (alive_enemies(f) > 0)
+			kill_all(f);
+		run(f, 10);
+	}
+	g_assert_true(sampled);
+	g_assert_cmpfloat(lf_world_quest_escort_get_fraction(escort), ==, 1.0);
+	assert_completed(f, quest, gold);
+	lf_living_set_roads(living, NULL);
 }
 
 static void
@@ -1386,6 +1498,7 @@ test_session_rewards(
 	g_assert_cmpint(lf_gear_get_material(gear, "iron-ore"), ==, 3);
 	mounts = lf_world_quests_get_mounts(f->wq);
 	g_assert_cmpstr(mounts[0], ==, "ash-courser");
+
 	achievements = lf_achievements_get_for_session(f->session);
 	g_assert_nonnull(lf_achievements_get(achievements, "warden-of-the-roads"));
 	g_assert_true(lrg_achievement_is_unlocked(LRG_ACHIEVEMENT(lf_achievements_get(achievements,
@@ -1399,6 +1512,96 @@ test_session_rewards(
 	run(f, 1);
 	g_assert_true(lrg_achievement_is_unlocked(LRG_ACHIEVEMENT(lf_achievements_get(achievements, "first-world-quest"))));
 	g_assert_true(lrg_achievement_is_unlocked(LRG_ACHIEVEMENT(lf_achievements_get(achievements, "emissary-favour"))));
+
+	/* --- the mount is a real horse (M13 gaps): the steeds are off, it waits;
+	 * on, it joins the stable as a rare horse with the bond of an old friend --- */
+	{
+		g_auto(GStrv) pending = NULL;
+		g_autoptr(LfSteed) horse = NULL;
+		LfSteeds *steeds;
+		guint id;
+		guint k;
+
+		steeds = lf_steeds_get_for_session(f->session);
+		g_assert_nonnull(steeds);
+		pending = lf_world_quests_get_pending_mounts(f->wq);
+		g_assert_cmpuint(g_strv_length(pending), ==, 1);
+		g_assert_cmpstr(pending[0], ==, "ash-courser");
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 0);
+		g_assert_cmpuint(lf_world_quests_grant_mounts(f->wq), ==, 0);
+		g_object_set(f->world.config, "steeds-enabled", TRUE, NULL);
+		run(f, 2);
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
+		id = lf_steeds_get_active(steeds, LF_STEED_KIND_HORSE);
+		g_assert_cmpuint(id, !=, 0);
+		horse = lf_steeds_get(steeds, id);
+		g_assert_cmpstr(horse->name, ==, "Ash Courser");
+		g_assert_cmpint(horse->coat, ==, LF_HORSE_COAT_GREY);
+		g_assert_cmpfloat(horse->bond, ==, 100.0);
+		g_assert_cmpfloat(lf_steed_get_speed_factor(horse), >, 1.0);
+		g_clear_pointer(&pending, g_strfreev);
+		pending = lf_world_quests_get_pending_mounts(f->wq);
+		g_assert_cmpuint(g_strv_length(pending), ==, 0);
+		/* it is still in the record of mounts won, and not given twice */
+		g_assert_cmpuint(lf_world_quests_grant_mounts(f->wq), ==, 0);
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
+
+		/* --- a full stable keeps the next mount pending, until a stall is free --- */
+		for (k = 1; k < LF_STEEDS_MAX; k++) {
+			g_autoptr(LfSteed) filler = NULL;
+			g_autofree gchar *filler_name = NULL;
+
+			filler_name = g_strdup_printf("Mule %u", k);
+			filler = lf_steed_new_horse(filler_name, LF_HORSE_COAT_BAY);
+			g_assert_cmpuint(lf_steeds_add(steeds, filler, NULL), !=, 0);
+		}
+		f->hooks[0] = 0;
+		f->hooks[1] = 0;
+		quest = only(f,
+			"version: 1\n"
+			"templates:\n"
+			"  - { id: t-mount, kind: kill, title: Mount, regions: [0], rewards: [ { kind: mount, id: night-palfrey } ] }\n",
+			TRUE);
+		g_assert_true(lf_world_quests_complete(f->wq, lf_world_quest_get_uid(quest), &error));
+		g_assert_no_error(error);
+		g_clear_pointer(&pending, g_strfreev);
+		pending = lf_world_quests_get_pending_mounts(f->wq);
+		g_assert_cmpuint(g_strv_length(pending), ==, 1);
+		g_assert_cmpstr(pending[0], ==, "night-palfrey");
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, LF_STEEDS_MAX);
+		run(f, 2);
+		g_clear_pointer(&pending, g_strfreev);
+		pending = lf_world_quests_get_pending_mounts(f->wq);
+		g_assert_cmpuint(g_strv_length(pending), ==, 1);
+
+		/* the pending mount is saved: a stall frees up after a save and a load */
+		{
+			LfSaveGame *save;
+
+			save = lf_session_get_save_game(f->session);
+			g_assert_true(lf_save_game_save(save, "mount", LF_SAVE_KIND_MANUAL, "mount", &error));
+			g_assert_no_error(error);
+			lf_world_quests_reset(f->wq);
+			g_assert_true(lf_save_game_load(save, "mount", &error));
+			g_assert_no_error(error);
+			g_clear_pointer(&pending, g_strfreev);
+			pending = lf_world_quests_get_pending_mounts(f->wq);
+			g_assert_cmpuint(g_strv_length(pending), ==, 1);
+			g_assert_cmpstr(pending[0], ==, "night-palfrey");
+		}
+		{
+			g_autoptr(GPtrArray) stable = NULL;
+
+			stable = lf_steeds_list(steeds);
+			g_assert_true(lf_steeds_remove(steeds, ((LfSteed *)g_ptr_array_index(stable, stable->len - 1))->id,
+			                               NULL));
+		}
+		run(f, 2);
+		g_clear_pointer(&pending, g_strfreev);
+		pending = lf_world_quests_get_pending_mounts(f->wq);
+		g_assert_cmpuint(g_strv_length(pending), ==, 0);
+		g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, LF_STEEDS_MAX);
+	}
 }
 
 /* off: no board rolls, nothing is placed */
@@ -1570,6 +1773,7 @@ main(
 	ADD("/world-quests/session/gather", test_gather);
 	ADD("/world-quests/session/rescue", test_rescue);
 	ADD("/world-quests/session/escort", test_escort);
+	ADD("/world-quests/session/escort-road", test_escort_road);
 	ADD("/world-quests/session/deliver", test_deliver);
 	ADD("/world-quests/session/clear-camp", test_clear_camp);
 	ADD("/world-quests/session/defend", test_defend);

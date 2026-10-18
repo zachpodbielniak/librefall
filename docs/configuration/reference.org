@@ -229,7 +229,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =arrows.recovery= | boolean | =false= |  | Arrows are recovered by chance: from a foe's body by arrows.hit-recovery, stuck in the world by arrows.miss-recovery (classic: every hit lands in the body, every miss is lost) (M11) |
 | =arrows.hit-recovery= | integer | =50= | 0 .. 100 | With arrows.recovery, the percent of arrows that hit a foe and stay whole in its body (M11) |
 | =arrows.miss-recovery= | integer | =75= | 0 .. 100 | With arrows.recovery, the percent of arrows that miss and stick in the world to be picked up (M11) |
-| =arrows.fletching= | boolean | =false= |  | The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11) |
+| =arrows.fletching= | boolean | =false= |  | The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11); with professions.enabled it cuts the wood into the materials bag instead, and the fletching profession makes the arrows |
 | =combat.readied-hands= | boolean | =false= |  | The casting hands are held up while a spell is ready to cast, and the weapon lowered (M11) |
 | =combat.both-hands= | boolean | =false= |  | With controls.handedness dual-wield and a weapon in each hand, the off-hand weapon is drawn too (M11) |
 | =combat.hit-flash= | boolean | =false= |  | A struck foe flashes red for a moment (M11) |
@@ -278,6 +278,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =world-bosses.adds= | integer | =2= | 0 .. 8 | Foes a world boss calls to its side when it enters its second and its third phase (M13) |
 | =world-bosses.signature-chance= | integer | =250= | 0 .. 1000 | Per mille of world boss kills that drop its signature legendary (the first kill of each boss always does) (M13) |
 | =world-bosses.party-size= | integer | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline; online raids set it) (M13) |
+| =world-bosses.leash= | number | =150= | 0 .. 5000 | Metres a world boss may be drawn from its site before it breaks off and resets there with full health (0 turns the leash off; the player's death resets it too) (M13) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |
@@ -333,6 +334,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =living.near-distance= | integer | =1= | 0 .. 4 | Parties within this many map pixels of you (each way) stand in the world; farther ones are simulated |
 | =living.bandit-chance= | integer | =10= | 0 .. 100 | Percent chance, per day of walking off the roads, that bandits beset a party (half on a road) |
 | =living.raid-interval= | integer | =14= | 1 .. 365 | Days between raids on the towns near you, on average |
+| =living.raid-damage= | boolean | =true= |  | A raid that plunders a town wrecks some of its buildings (their doors stay shut) and kills townspeople until the town mends or you pay for the repairs (living.raids only; M13) |
+| =living.repair-days= | integer | =3= | 1 .. 60 | Game days a plundered town takes to repair one wrecked building (and refill one of the lost townspeople's places) |
 | =survival.enabled= | boolean | =false= |  | Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules) |
 | =survival.rate= | number | =1= | 0.1 .. 10 | How fast hunger, thirst and sleep debt grow (1: the table's rates; M13) |
 | =survival.damage= | boolean | =true= |  | Starving, dehydration, freezing and scorching heat cost health (M13; false: only attribute penalties and fatigue) |

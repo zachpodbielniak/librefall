@@ -487,6 +487,107 @@ test_session_site(
 	g_assert_nonnull(lf_entity_manager_find(lf_session_get_entities(f->session), boss->load_id));
 }
 
+/*
+ * the leash (M13 gaps): a boss dragged further than world-bosses.leash
+ * metres from its site breaks off and resets there: full health, its
+ * first phase, its adds gone, its tag forgotten; the player's death resets
+ * it too; a leash of 0 turns it off
+ */
+static void
+test_session_leash(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfWorldBoss) boss = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfHookEvent) died = NULL;
+	LfOverworld *overworld;
+	LfEntity *entity;
+	LfEnemy *enemy;
+	LfWorld *world;
+	gfloat home[3];
+	gfloat at[3];
+	gfloat far[3];
+	gint max_health;
+	guint64 load_id;
+	guint i;
+
+	(void)data;
+	g_object_set(f->world.config, "world-bosses-enabled", TRUE, "world-bosses-leash", 120.0, NULL);
+	boss = lf_world_bosses_stir(f->bosses, 0, &error);
+	g_assert_no_error(error);
+	world = lf_session_get_world(f->session);
+	g_assert_true(lf_world_teleport_map_pixel(world, boss->site_x, boss->site_y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	overworld = lf_world_get_overworld(world);
+	for (i = 0; i < 4; i++)
+		lf_world_bosses_update(f->bosses);
+	g_clear_pointer(&boss, lf_world_boss_unref);
+	boss = lf_world_bosses_get(f->bosses, 0);
+	g_assert_cmpint(boss->state, ==, LF_WORLD_BOSS_STATE_STANDING);
+	load_id = boss->load_id;
+	enemy = LF_ENEMY(lf_entity_manager_find(lf_session_get_entities(f->session), load_id));
+	entity = LF_ENTITY(enemy);
+	max_health = lf_entity_get_max_health(entity);
+	g_assert_true(lf_overworld_get_map_pixel_start(overworld, boss->site_x, boss->site_y, home));
+
+	/* --- a fight: tagged, hurt into its second phase, with adds --- */
+	lf_entity_damage(entity, max_health / 2, LF_DAMAGE_SOURCE_MELEE, player(f));
+	lf_world_bosses_update(f->bosses);
+	g_clear_pointer(&boss, lf_world_boss_unref);
+	boss = lf_world_bosses_get(f->bosses, 0);
+	g_assert_cmpuint(boss->phase, >=, 2);
+	g_assert_cmpstr(boss->tagged_by, ==, LF_WORLD_BOSSES_SOLO);
+	g_assert_cmpuint(count_adds(f, load_id), >, 0);
+
+	/* --- near its site the leash holds nothing --- */
+	lf_entity_get_position(entity, at);
+	at[0] = home[0] + 60.0f;
+	at[2] = home[2];
+	lf_entity_set_position(entity, at);
+	lf_world_bosses_update(f->bosses);
+	lf_entity_get_position(entity, at);
+	g_assert_cmpfloat(at[0], ==, home[0] + 60.0f);
+	g_assert_cmpint(lf_entity_get_health(entity), <, max_health);
+
+	/* --- dragged past 120 m: back at the site, whole, the fight forgotten --- */
+	far[0] = home[0] + 200.0f;
+	far[1] = home[1];
+	far[2] = home[2];
+	lf_entity_set_position(entity, far);
+	lf_world_bosses_update(f->bosses);
+	lf_entity_get_position(entity, at);
+	g_assert_cmpfloat(fabsf(at[0] - home[0]) + fabsf(at[2] - home[2]), <, 0.01f);
+	g_assert_cmpint(lf_entity_get_health(entity), ==, max_health);
+	g_assert_cmpfloat(lf_enemy_get_damage_scale(enemy), ==, 1.5);
+	g_assert_cmpuint(count_adds(f, load_id), ==, 0);
+	g_clear_pointer(&boss, lf_world_boss_unref);
+	boss = lf_world_bosses_get(f->bosses, 0);
+	g_assert_cmpint(boss->state, ==, LF_WORLD_BOSS_STATE_STANDING);
+	g_assert_cmpuint(boss->phase, ==, 1);
+	g_assert_null(boss->tagged_by);
+	g_assert_cmpuint(boss->load_id, ==, load_id);
+
+	/* --- a new fight, then the player's death resets it as well --- */
+	lf_entity_damage(entity, max_health / 3, LF_DAMAGE_SOURCE_MELEE, player(f));
+	g_assert_cmpint(lf_entity_get_health(entity), <, max_health);
+	lf_entity_set_position(entity, far);
+	died = lf_hook_event_new(LF_HOOK_PLAYER_DIED);
+	lf_hook_bus_emit(f->world.hooks, died);
+	lf_entity_get_position(entity, at);
+	g_assert_cmpfloat(fabsf(at[0] - home[0]) + fabsf(at[2] - home[2]), <, 0.01f);
+	g_assert_cmpint(lf_entity_get_health(entity), ==, max_health);
+
+	/* --- a leash of 0 lets it roam; the direct call still resets --- */
+	g_object_set(f->world.config, "world-bosses-leash", 0.0, NULL);
+	lf_entity_set_position(entity, far);
+	lf_world_bosses_update(f->bosses);
+	lf_entity_get_position(entity, at);
+	g_assert_cmpfloat(at[0], ==, far[0]);
+	g_assert_true(lf_world_bosses_leash_boss(f->bosses, 0));
+	g_assert_false(lf_world_bosses_leash_boss(f->bosses, 0 + 5));
+}
+
 static void
 test_session_save(
 	Fx            *f,
@@ -644,6 +745,7 @@ main(
 	ADD("/world-bosses/session/cycle", test_session_cycle);
 	ADD("/world-bosses/session/party", test_session_party);
 	ADD("/world-bosses/session/site", test_session_site);
+	ADD("/world-bosses/session/leash", test_session_leash);
 	ADD("/world-bosses/session/save", test_session_save);
 	ADD("/world-bosses/script", test_script);
 #undef ADD

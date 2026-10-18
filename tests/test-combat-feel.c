@@ -618,6 +618,35 @@ test_fletching(
 	g_assert_cmpint(count_arrows(f), ==, before + LF_COMBAT_FEEL_STAFF_ARROWS + LF_COMBAT_FEEL_FEATHER_BONUS +
 	                                     LF_COMBAT_FEEL_TORCH_ARROWS);
 
+	/* --- with the professions on, arrows have one source: the fletching
+	 * profession.  The wood is cut into the bag's rough timber and the
+	 * feather kept as feathers; no arrow is made here (M13 gaps) --- */
+	{
+		g_autoptr(LfItem) second_feather = NULL;
+		LfProfessions *professions;
+		LfMaterialsBag *bag;
+		gint arrows;
+
+		professions = lf_professions_get_for_session(f->session);
+		g_assert_nonnull(professions);
+		bag = lf_professions_get_bag(professions);
+		g_object_set(f->world.config, "professions-enabled", TRUE, NULL);
+		carry(f, make_weapon(f, TEMPLATE_STAFF));
+		second_feather = lf_item_new(templates(f), LF_ITEM_GROUP_CREATURE_INGREDIENTS2, 0, &error);
+		g_assert_no_error(error);
+		lf_item_set_custom_name(second_feather, "Eagle Feather");
+		carry(f, g_object_ref(second_feather));
+		arrows = count_arrows(f);
+		g_assert_cmpint(lf_combat_feel_fletch(f->feel, &error), ==,
+		                LF_COMBAT_FEEL_STAFF_TIMBER + LF_COMBAT_FEEL_FEATHER_BONUS);
+		g_assert_no_error(error);
+		g_assert_cmpint(count_arrows(f), ==, arrows);
+		g_assert_cmpint(lf_materials_bag_get_total(bag, "rough-timber"), ==, LF_COMBAT_FEEL_STAFF_TIMBER);
+		g_assert_cmpint(lf_materials_bag_get_total(bag, "feather"), ==, LF_COMBAT_FEEL_FEATHER_BONUS);
+		g_assert_false(lf_item_collection_contains(lf_entity_get_items(player(f)), second_feather));
+		g_object_set(f->world.config, "professions-enabled", FALSE, NULL);
+	}
+
 	/* --- no wood left (a worn staff does not count) --- */
 	{
 		LfItem *worn;

@@ -75,6 +75,7 @@ material_free(gpointer data)
 	g_free(m->id);
 	g_free(m->name);
 	g_free(m->kind);
+	g_clear_pointer(&m->food_buffs, g_ptr_array_unref);
 	g_free(m);
 }
 
@@ -593,6 +594,49 @@ parse_professions(
 	return TRUE;
 }
 
+static void
+buff_free(gpointer data)
+{
+	LfPtBuff *b = (LfPtBuff *)data;
+
+	g_free(b->effect);
+	g_free(b);
+}
+
+/* a meal's "buffs": a list of {effect, magnitude, rounds}; a mistake fails the table */
+static gboolean
+parse_buffs(
+	GVariant      *food,
+	LfPtMaterial  *m,
+	const gchar   *id,
+	GError       **error
+){
+	g_autoptr(GVariant) list = NULL;
+	gsize i;
+
+	list = lf_items_node_member(food, "buffs");
+	if (list == NULL)
+		return TRUE;
+	if (!g_variant_is_of_type(list, G_VARIANT_TYPE("av")) || lf_items_node_length(list) == 0)
+		return fail(error, id, "\"buffs\" must be a non-empty list");
+	m->food_buffs = g_ptr_array_new_with_free_func(buff_free);
+	for (i = 0; i < lf_items_node_length(list); i++) {
+		g_autoptr(GVariant) entry = NULL;
+		LfPtBuff *b;
+
+		entry = lf_items_node_element(list, i);
+		if (entry == NULL || !g_variant_is_of_type(entry, G_VARIANT_TYPE_VARDICT))
+			return fail(error, id, "buff %" G_GSIZE_FORMAT " is not a mapping", i);
+		b = g_new0(LfPtBuff, 1);
+		g_ptr_array_add(m->food_buffs, b);
+		if (!member_string(entry, "effect", TRUE, &b->effect, id, error) ||
+		    !member_int(entry, "magnitude", 1, 1, 100, &b->magnitude, id, error) ||
+		    !member_int(entry, "rounds", 30, 1, 2880, &b->rounds, id, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static gboolean
 parse_materials(
 	LfPtData  *d,
@@ -640,6 +684,8 @@ parse_materials(
 			    !member_int(food, "fatigue", 0, 0, 1000, &m->food_fatigue, id, error))
 				return error != NULL && *error != NULL ? FALSE : fail(error, id, "bad \"food\"");
 			m->food = TRUE;
+			if (!parse_buffs(food, m, id, error))
+				return FALSE;
 		}
 	}
 	return TRUE;

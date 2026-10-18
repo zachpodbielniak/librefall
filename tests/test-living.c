@@ -24,6 +24,7 @@
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-writer.h"
+#include "fixtures/lf-test-world.h"
 
 #define W  (LF_MAP_PIXEL_WIDTH)
 #define H  (LF_MAP_PIXEL_HEIGHT)
@@ -625,6 +626,8 @@ road_setup(
 	memset(f, 0, sizeof(*f));
 	f->defenders = -1;
 	lf_ts_world_setup(&f->world);
+	/* the town's blocks with their buildings (the damage picks among them) */
+	g_free(lf_tl_make_spaces_world(f->world.root));
 	lf_tm_add_m3_data(f->world.arena2);
 	f->saves = g_build_filename(f->world.root, "saves", NULL);
 	/* a fixed seed: the living world's stream follows the session's seed,
@@ -1189,15 +1192,18 @@ test_save(
 		GVariantBuilder groups;
 		GVariantBuilder route;
 		GVariantBuilder plunder;
+		GVariantBuilder damage;
 
+		g_variant_builder_init(&damage, G_VARIANT_TYPE("a(saiut)"));
 		g_variant_builder_init(&route, G_VARIANT_TYPE("a(nny)"));
 		g_variant_builder_add(&route, "(nny)", (gint16)100, (gint16)200, (guint8)0);
 		g_variant_builder_init(&groups, G_VARIANT_TYPE("a(uuussddiiiiuiiiba(nny))"));
 		g_variant_builder_add(&groups, "(uuussddiiiiuiiiba(nny))", 9u, 77u, 0u, "Alpha", "Beta", 0.0, 0.0, 2, 0, 0, 5,
 		                      1u, 0, 0, 0, FALSE, &route);
 		g_variant_builder_init(&plunder, G_VARIANT_TYPE("a(st)"));
-		bad = g_variant_ref_sink(g_variant_new("(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st))", (guint64)1, (guint64)0,
-		                                       (guint64)1, (guint64)2, 0u, 0.0, 10u, &groups, &plunder));
+		bad = g_variant_ref_sink(g_variant_new("(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st)a(saiut))", (guint64)1,
+		                                       (guint64)0, (guint64)1, (guint64)2, 0u, 0.0, 10u, &groups, &plunder,
+		                                       &damage));
 	}
 	g_assert_false(lf_living_restore_state(f->living, bad, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -1246,6 +1252,217 @@ test_save(
 		g_assert_no_error(save_error);
 		g_assert_cmpuint(lf_living_get_groups(f->living)->len, ==, 3);
 		g_assert_nonnull(lf_living_find_group(f->living, raid_id));
+	}
+}
+
+/*
+ * the damage of raids (M13 gaps): a plundering raid wrecks buildings of
+ * the town (their doors stay shut, and a second grab at the door pays
+ * for the repairs), kills townspeople (the streets hold fewer), and
+ * the town mends itself; all of it saved
+ */
+static void
+test_town_damage(
+	RoadFixture   *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) again = NULL;
+	LfLivingGroup *raid;
+	LfBuildingDirectory *directory;
+	LfWorldTime *clock;
+	LfEntity *player;
+	gint *keys;
+	guint n;
+	guint wrecked;
+	guint hours;
+	gint gold;
+
+	(void)data;
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	clock = lf_session_get_world_time(f->session);
+	directory = lf_session_get_buildings(f->session);
+	g_object_set(f->world.config, "living-repair-days", 2, NULL);
+	/* the living world knows the fixture's town by its real name, which is also the player's location */
+	lf_living_add_town(f->living, LF_TS_TOWN_NAME, LF_TS_TOWN_X, LF_TS_TOWN_Y, LF_LOCATION_TYPE_TOWN_CITY);
+
+	/* --- nothing wrecked: a plain town --- */
+	g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), ==, 0);
+	g_assert_null(lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n));
+	g_assert_cmpuint(n, ==, 0);
+	g_assert_cmpint(lf_living_get_repair_cost(f->living, LF_TS_TOWN_NAME), ==, 0);
+	g_assert_cmpuint(lf_living_damage_town(f->living, "Nowhere", 2, 2), ==, 0);
+
+	/* --- a raid that plunders (no defenders), with damage off, then on --- */
+	f->defenders = 0;
+	g_object_set(f->world.config, "living-raid-damage", FALSE, NULL);
+	raid = lf_living_schedule_raid(f->living, LF_TS_TOWN_NAME, &error);
+	g_assert_no_error(error);
+	for (hours = 0; hours < 60 && lf_living_group_get_raid_outcome(raid) == LF_RAID_OUTCOME_PENDING; hours++)
+		lf_living_advance(f->living, 3600.0);
+	g_assert_cmpint(lf_living_group_get_raid_outcome(raid), ==, LF_RAID_OUTCOME_PLUNDERED);
+	g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), ==, 0);
+	g_object_set(f->world.config, "living-raid-damage", TRUE, NULL);
+	raid = lf_living_schedule_raid(f->living, LF_TS_TOWN_NAME, &error);
+	g_assert_no_error(error);
+	for (hours = 0; hours < 60 && lf_living_group_get_raid_outcome(raid) == LF_RAID_OUTCOME_PENDING; hours++)
+		lf_living_advance(f->living, 3600.0);
+	g_assert_cmpint(lf_living_group_get_raid_outcome(raid), ==, LF_RAID_OUTCOME_PLUNDERED);
+	f->defenders = -1;
+	keys = lf_living_get_wrecked_buildings(f->living, "sentinel docks", &n);
+	g_assert_cmpuint(n, >=, 1);
+	wrecked = n;
+	g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), >, 0);
+	g_assert_cmpint(lf_living_get_repair_cost(f->living, LF_TS_TOWN_NAME), ==, (gint)wrecked * LF_LIVING_REPAIR_COST);
+	g_assert_true(lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, keys[0]));
+	g_assert_false(lf_living_is_building_wrecked(f->living, "Beta", keys[0]));
+	g_assert_false(lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, -77));
+	/* a building the player's estate holds would be spared: none here */
+
+	/* --- the doors of a wrecked building are shut, the others are as before --- */
+	g_assert_nonnull(directory);
+	{
+		const gint tavern = lf_building_directory_make_key(0, 0, 1);
+		guint tries;
+
+		/* the taverns are never locked by day: a wrecked one is (more raids until record 1 of block 0 fell) */
+		g_assert_false(lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, 65537) &&
+		               !lf_building_directory_is_door_locked(directory, f->world.hooks, 65537, clock));
+		for (tries = 0; tries < 30 && !lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, tavern); tries++)
+			(void)lf_living_damage_town(f->living, LF_TS_TOWN_NAME, 6, 0);
+		g_assert_true(lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, tavern));
+		g_assert_true(lf_building_directory_is_door_locked(directory, f->world.hooks, tavern, clock));
+		/* a tavern that still stands is open */
+		if (!lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, 65537))
+			g_assert_false(lf_building_directory_is_door_locked(directory, f->world.hooks, 65537, clock));
+		g_free(keys);
+		keys = lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n);
+		wrecked = n;
+		g_assert_true(keys[0] != -1);
+	}
+
+	/* --- the streets hold fewer: the casualties come off the allowance --- */
+	{
+		guint lost;
+		guint allowance;
+
+		lost = lf_living_get_casualties(f->living, LF_TS_TOWN_NAME);
+		allowance = lf_living_street_allowance(f->session, 40, TRUE);
+		g_assert_cmpuint(allowance, ==, MAX(40u - lost, 10u));
+	}
+
+	/* --- grabbing the wrecked door: the price, then (a second grab) the payment --- */
+	{
+		g_autoptr(LfHookEvent) first = NULL;
+		g_autoptr(LfHookEvent) second = NULL;
+		g_autoptr(LfHookEvent) third = NULL;
+		guint bx;
+		guint by;
+		guint record;
+
+		lf_building_directory_split_key(keys[0], &bx, &by, &record);
+		lf_entity_set_gold(player, 1000);
+		gold = lf_entity_get_gold(player);
+		first = lf_hook_event_new(LF_HOOK_ACTIVATE);
+		lf_hook_event_set_string(first, "mode", "grab");
+		lf_hook_event_set_boolean(first, "hit", TRUE);
+		lf_hook_event_set_string(first, "object-kind", "static-door");
+		lf_hook_event_set_int(first, "block-x", bx);
+		lf_hook_event_set_int(first, "block-y", by);
+		lf_hook_event_set_int(first, "record", record);
+		g_assert_true(lf_hook_bus_emit(f->world.hooks, first));
+		g_assert_cmpint(lf_entity_get_gold(player), ==, gold);
+		g_assert_true(lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, keys[0]));
+		second = lf_hook_event_new(LF_HOOK_ACTIVATE);
+		lf_hook_event_set_string(second, "mode", "grab");
+		lf_hook_event_set_boolean(second, "hit", TRUE);
+		lf_hook_event_set_string(second, "object-kind", "static-door");
+		lf_hook_event_set_int(second, "block-x", bx);
+		lf_hook_event_set_int(second, "block-y", by);
+		lf_hook_event_set_int(second, "record", record);
+		g_assert_true(lf_hook_bus_emit(f->world.hooks, second));
+		g_assert_cmpint(lf_entity_get_gold(player), ==, gold - LF_LIVING_REPAIR_COST);
+		g_assert_false(lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, keys[0]));
+		g_assert_false(lf_building_directory_is_door_locked(directory, f->world.hooks, keys[0], clock) &&
+		               lf_living_is_building_wrecked(f->living, LF_TS_TOWN_NAME, keys[0]));
+		/* a whole building's door is nobody's business */
+		third = lf_hook_event_new(LF_HOOK_ACTIVATE);
+		lf_hook_event_set_string(third, "mode", "grab");
+		lf_hook_event_set_boolean(third, "hit", TRUE);
+		lf_hook_event_set_string(third, "object-kind", "static-door");
+		lf_hook_event_set_int(third, "block-x", bx);
+		lf_hook_event_set_int(third, "block-y", by);
+		lf_hook_event_set_int(third, "record", record);
+		g_assert_false(lf_hook_bus_emit(f->world.hooks, third));
+	}
+	g_free(keys);
+	g_assert_cmpuint(lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n) == NULL ? 0u : n, ==, wrecked - 1);
+
+	/* --- repairs need gold: none, then as much as there is --- */
+	if (wrecked - 1 > 0) {
+		lf_entity_set_gold(player, LF_LIVING_REPAIR_COST - 1);
+		g_assert_cmpuint(lf_living_repair_town(f->living, LF_TS_TOWN_NAME, &error), ==, 0);
+		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+		g_clear_error(&error);
+	}
+
+	/* --- the save state keeps it --- */
+	state = g_variant_ref_sink(lf_living_save_state(f->living));
+	lf_living_clear(f->living);
+	g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), ==, 0);
+	g_assert_true(lf_living_restore_state(f->living, state, &error));
+	g_assert_no_error(error);
+	again = g_variant_ref_sink(lf_living_save_state(f->living));
+	g_assert_true(g_variant_equal(state, again));
+	g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), >, 0);
+
+	/* --- the town mends: a building (and a place for the dead) every 2 days --- */
+	{
+		guint before_wrecked;
+		guint before_lost;
+		guint after;
+
+		keys = lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &before_wrecked);
+		before_lost = lf_living_get_casualties(f->living, LF_TS_TOWN_NAME);
+		g_free(keys);
+		lf_living_advance(f->living, 2.0 * 86400.0 + 3600.0);
+		keys = lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &after);
+		g_free(keys);
+		g_assert_cmpuint(after, ==, before_wrecked > 0 ? before_wrecked - 1 : 0u);
+		g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), ==, before_lost > 0 ? before_lost - 1 : 0u);
+		/* long enough and the town is whole again */
+		lf_living_advance(f->living, 60.0 * 86400.0);
+		g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), ==, 0);
+		g_assert_null(lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n));
+		g_assert_cmpuint(lf_living_street_allowance(f->session, 40, TRUE), ==, 40);
+	}
+
+	/* --- paying for the whole town at once --- */
+	g_assert_cmpuint(lf_living_damage_town(f->living, LF_TS_TOWN_NAME, 3, 2), >=, 1);
+	keys = lf_living_get_wrecked_buildings(f->living, LF_TS_TOWN_NAME, &n);
+	g_free(keys);
+	lf_entity_set_gold(player, 5000);
+	g_assert_cmpuint(lf_living_repair_town(f->living, LF_TS_TOWN_NAME, &error), ==, n);
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_entity_get_gold(player), ==, 5000 - (gint)n * LF_LIVING_REPAIR_COST);
+	g_assert_cmpuint(lf_living_repair_town(f->living, LF_TS_TOWN_NAME, &error), ==, 0);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* --- through the save game --- */
+	{
+		LfSaveGame *save;
+
+		g_assert_cmpuint(lf_living_damage_town(f->living, LF_TS_TOWN_NAME, 2, 3), >=, 1);
+		save = lf_session_get_save_game(f->session);
+		g_assert_cmpuint(lf_save_game_get_section_version(save, LF_LIVING_SAVE_SECTION), ==, 2);
+		g_assert_true(lf_save_game_save(save, "damage", LF_SAVE_KIND_MANUAL, "damage", &error));
+		g_assert_no_error(error);
+		lf_living_clear(f->living);
+		g_assert_true(lf_save_game_load(save, "damage", &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_living_get_casualties(f->living, LF_TS_TOWN_NAME), ==, 3);
 	}
 }
 
@@ -1347,6 +1564,7 @@ main(
 	g_test_add("/living/roads/bandits", RoadFixture, NULL, road_setup, test_bandits, road_teardown);
 	g_test_add("/living/roads/raids", RoadFixture, NULL, road_setup, test_raids, road_teardown);
 	g_test_add("/living/roads/save", RoadFixture, NULL, road_setup, test_save, road_teardown);
+	g_test_add("/living/roads/damage", RoadFixture, NULL, road_setup, test_town_damage, road_teardown);
 	g_test_add("/living/lua", RoadFixture, NULL, road_setup, test_lua, road_teardown);
 	return g_test_run();
 }

@@ -141,3 +141,5 @@ data:
     river-trout:   {hunger: 90}
     grilled-fish:  {hunger: 240}
     hunters-stew:  {hunger: 480, thirst: 10}
+    glowfin-broth: {hunger: 300, thirst: 40}
+    snapper-supper: {hunger: 360, thirst: 10}

@@ -391,6 +391,21 @@ lf_steed_new_horse(
 );
 
 /**
+ * lf_steed_new_rare:
+ * @id: a rare mount's id (a reward of a world quest, "ash-courser")
+ *
+ * A new rare horse for @id: named from the id ("ash-courser" becomes
+ * "Ash Courser"), a coat the id fixes (the known ids have their own,
+ * any other id a stable pick from a hash of it), and a bond of 100 from
+ * the first day, which is the whole of its edge (the steed's speed
+ * factor grows with the bond).
+ *
+ * Returns: (transfer full): the horse
+ */
+LfSteed *
+lf_steed_new_rare(const gchar *id);
+
+/**
  * lf_steed_new_wagon:
  * @size: its size
  *

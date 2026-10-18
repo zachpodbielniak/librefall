@@ -1882,6 +1882,113 @@ test_v2_world_custom_dungeon(
 	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
 }
 
+/*
+ * test_v2_m13_gaps:
+ * M13 gaps (U13.11): worldquests 1 -> 2 and living 1 -> 2.
+ * tests/fixtures/saves/v2/gaps.yaml holds both sections at version 1: a
+ * board state that recorded the rare mount ash-courser (never given) and
+ * a living world with Beta plundered and no damage member.  Loading it
+ * runs both steps (and no others): the mount is pending, Beta is still
+ * plundered and nothing in it is wrecked; the next save writes both at
+ * version 2 (the pending mount and the damage list in them).  A living
+ * state with the wrong member count is refused by its step.
+ */
+static void
+test_v2_m13_gaps(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) quests_state = NULL;
+	g_autoptr(GVariant) living_state = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	g_auto(GStrv) mounts = NULL;
+	g_auto(GStrv) pending = NULL;
+	LfWorldQuests *quests;
+	LfLiving *living;
+	guint32 inner;
+	gchar *at;
+	guint n;
+
+	(void)data;
+	start_game(f);
+	quests = lf_world_quests_get_for_session(f->session);
+	living = lf_living_get_for_session(f->session);
+	g_assert_nonnull(quests);
+	g_assert_nonnull(living);
+	copy = install_fixture(f->dir, 2, "gaps", "gaps");
+	g_assert_true(lf_save_game_load(f->save, "gaps", &error));
+	g_assert_no_error(error);
+
+	/* --- worldquests: the mount was recorded, it is pending now --- */
+	mounts = lf_world_quests_get_mounts(quests);
+	g_assert_cmpuint(g_strv_length(mounts), ==, 1);
+	g_assert_cmpstr(mounts[0], ==, "ash-courser");
+	pending = lf_world_quests_get_pending_mounts(quests);
+	g_assert_cmpuint(g_strv_length(pending), ==, 1);
+	g_assert_cmpstr(pending[0], ==, "ash-courser");
+	g_assert_cmpuint(lf_world_quests_get_completed_total(quests), ==, 2);
+	g_assert_cmpuint(lf_world_quests_get_seed(quests), ==, 77);
+
+	/* --- living: Beta plundered, nothing wrecked, nobody lost --- */
+	g_assert_true(lf_living_is_town_plundered(living, "Beta"));
+	g_assert_null(lf_living_get_wrecked_buildings(living, "Beta", &n));
+	g_assert_cmpuint(n, ==, 0);
+	g_assert_cmpuint(lf_living_get_casualties(living, "Beta"), ==, 0);
+
+	/* --- the next save: both at version 2, the new members in them --- */
+	g_assert_true(lf_save_game_save(f->save, "gaps", LF_SAVE_KIND_MANUAL, "Gaps", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "gaps");
+	g_assert_cmpuint(file_section_version(path, LF_WORLD_QUESTS_SAVE_SECTION), ==, 2);
+	g_assert_cmpuint(file_section_version(path, LF_LIVING_SAVE_SECTION), ==, 2);
+	/* the subsystems' sections are the members of the file's "sections" dictionary */
+	{
+		g_autoptr(GVariant) sections = NULL;
+
+		sections = read_section(path, "sections");
+		quests_state = g_variant_lookup_value(sections, LF_WORLD_QUESTS_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+		living_state = g_variant_lookup_value(sections, LF_LIVING_SAVE_SECTION, NULL);
+		g_assert_nonnull(quests_state);
+		g_assert_nonnull(living_state);
+	}
+	g_assert_true(g_variant_lookup(quests_state, "version", "u", &inner));
+	g_assert_cmpuint(inner, ==, 2);
+	g_assert_true(g_variant_lookup(quests_state, "mounts-pending", "^as", NULL));
+	g_assert_cmpuint(g_variant_n_children(living_state), ==, 8);
+	{
+		g_autoptr(GVariant) damage = NULL;
+
+		damage = g_variant_get_child_value(living_state, 7);
+		g_assert_true(g_variant_is_of_type(damage, G_VARIANT_TYPE("a(saiut)")));
+		g_assert_cmpuint(g_variant_n_children(damage), ==, 0);
+	}
+
+	/* --- damage and a wrecked town survive a load of the new layout --- */
+	lf_living_clear(living);
+	g_assert_true(lf_save_game_load(f->save, "gaps", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_living_is_town_plundered(living, "Beta"));
+	g_assert_cmpuint(g_strv_length(mounts), ==, 1);
+
+	/* --- a v1 living state of the wrong shape is refused --- */
+	at = strstr(copy, "[('Beta', uint64 13000000000)])>");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s[('Beta', uint64 13000000000)], 0)>%s", (gint)(at - copy), copy,
+	                         at + strlen("[('Beta', uint64 13000000000)])>"));
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "gaps-broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "gaps-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
 gint
 main(
 	gint    argc,
@@ -1909,6 +2016,7 @@ main(
 	ADD("/save-migration/steeds-cargo", test_steeds_cargo);
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
 	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
+	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 
 #undef ADD
 	return g_test_run();

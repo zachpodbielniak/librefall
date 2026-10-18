@@ -351,6 +351,7 @@ enum {
 	PROP_WORLD_BOSSES_ADDS,
 	PROP_WORLD_BOSSES_SIGNATURE_CHANCE,
 	PROP_WORLD_BOSSES_PARTY_SIZE,
+	PROP_WORLD_BOSSES_LEASH,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -428,6 +429,8 @@ enum {
 	PROP_LIVING_NEAR_DISTANCE,
 	PROP_LIVING_BANDIT_CHANCE,
 	PROP_LIVING_RAID_INTERVAL,
+	PROP_LIVING_RAID_DAMAGE,
+	PROP_LIVING_REPAIR_DAYS,
 
 	/* survival: (M13 U13.7) */
 	PROP_SURVIVAL_ENABLED,
@@ -609,6 +612,8 @@ static const DefaultBinding default_bindings[] = {
 	/* M13 (U13.5): the estate windows (properties, businesses, investments;
 	 * with estate.enabled, business.enabled or invest.enabled) */
 	{ "estate",                   { "KP4", NULL } },
+	/* M13 gaps (U13.11): the furniture move mode inside an owned property */
+	{ "furniture-move",           { "KP9", NULL } },
 	/* M13 (U13.7): eat or drink, make camp, light a campfire (with
 	 * survival.enabled) */
 	{ "survival-use",             { "KP5", NULL } },
@@ -3240,7 +3245,7 @@ lf_config_class_init(LfConfigClass *klass)
 	 * Fletching.
 	 */
 	properties[PROP_ARROWS_FLETCHING] = g_param_spec_boolean("arrows-fletching", NULL,
-		"The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11)",
+		"The fletch-arrows action makes arrows of a staff or a torch carried, a feather adding a few (M11); with professions.enabled it cuts the wood into the materials bag instead, and the fletching profession makes the arrows",
 		FALSE, RW_FLAGS);
 
 	/**
@@ -3691,6 +3696,16 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_WORLD_BOSSES_PARTY_SIZE] = g_param_spec_int("world-bosses-party-size", NULL,
 		"Players a world boss is scaled for (1 offline; online raids set it) (M13)",
 		1, 40, 1, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-leash:
+	 *
+	 * How far a boss may be drawn from its site.
+	 */
+	properties[PROP_WORLD_BOSSES_LEASH] = g_param_spec_double("world-bosses-leash", NULL,
+		"Metres a world boss may be drawn from its site before it breaks off and resets there with full "
+		"health (0 turns the leash off; the player's death resets it too) (M13)",
+		0.0, 5000.0, 150.0, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:
@@ -4200,6 +4215,25 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_LIVING_RAID_INTERVAL] = g_param_spec_int("living-raid-interval", NULL,
 		"Days between raids on the towns near you, on average", 1, 365, 14, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-raid-damage:
+	 *
+	 * Plundered towns lose buildings and townspeople.
+	 */
+	properties[PROP_LIVING_RAID_DAMAGE] = g_param_spec_boolean("living-raid-damage", NULL,
+		"A raid that plunders a town wrecks some of its buildings (their doors stay shut) and kills "
+		"townspeople until the town mends or you pay for the repairs (living.raids only; M13)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-repair-days:
+	 *
+	 * Days a town takes to repair one wrecked building.
+	 */
+	properties[PROP_LIVING_REPAIR_DAYS] = g_param_spec_int("living-repair-days", NULL,
+		"Game days a plundered town takes to repair one wrecked building (and refill one of the "
+		"lost townspeople's places)", 1, 60, 3, RW_FLAGS);
 
 	/**
 	 * LfConfig:survival-enabled:

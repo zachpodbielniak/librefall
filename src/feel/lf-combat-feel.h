@@ -90,6 +90,20 @@ G_BEGIN_DECLS
 #define LF_COMBAT_FEEL_TORCH_ARROWS (3)
 
 /**
+ * LF_COMBAT_FEEL_STAFF_TIMBER:
+ * Rough timber one staff gives the materials bag when the professions
+ * are on (lf_combat_feel_fletch()).
+ */
+#define LF_COMBAT_FEEL_STAFF_TIMBER (3)
+
+/**
+ * LF_COMBAT_FEEL_TORCH_TIMBER:
+ * Rough timber one torch gives the materials bag when the professions
+ * are on.
+ */
+#define LF_COMBAT_FEEL_TORCH_TIMBER (1)
+
+/**
  * LF_COMBAT_FEEL_FEATHER_BONUS:
  * Extra arrows a feather adds to one piece of wood.
  */
@@ -436,9 +450,15 @@ lf_combat_feel_is_feather(LfItem *item);
  * Fletching (arrows.fletching): one piece of wood the player carries
  * (not worn, not a quest item; staffs before torches) becomes arrows, a
  * feather adding %LF_COMBAT_FEEL_FEATHER_BONUS (one feather used).  The
- * arrows join the player's stack.
+ * arrows join the player's stack.  With the professions on
+ * (professions.enabled) arrows have one source, the fletching
+ * profession: the wood becomes %LF_COMBAT_FEEL_STAFF_TIMBER (staff) or
+ * %LF_COMBAT_FEEL_TORCH_TIMBER (torch) rough timber and a feather
+ * %LF_COMBAT_FEEL_FEATHER_BONUS feathers in the materials bag, and the
+ * arrows are made at a fletcher's bench.
  *
- * Returns: the arrows made, 0 with %LF_ERROR_NOT_ALLOWED (option off, no
+ * Returns: the arrows made (the materials stored with the professions
+ *   on), 0 with %LF_ERROR_NOT_ALLOWED (option off, no
  *   wood, no templates)
  */
 gint

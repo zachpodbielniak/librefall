@@ -35,6 +35,11 @@
  *   lf.living.defend(id, strength) -> bool
  *   lf.living.outcome(id) -> string      "pending", "repelled", "plundered"
  *   lf.living.plundered(town) -> bool
+ *   lf.living.damage(town, buildings, casualties) -> int   what a raid does: buildings wrecked
+ *   lf.living.wrecked(town) -> string     the wrecked buildings' keys, comma separated
+ *   lf.living.casualties(town) -> int     townspeople lost and not yet replaced
+ *   lf.living.repair_cost(town) -> int    gold for every wrecked building
+ *   lf.living.repair(town) -> int         the player pays; buildings repaired
  *   lf.living.next_raid() -> number      world second of the next raid
  */
 
@@ -840,6 +845,134 @@ host_next_raid(
 	return TRUE;
 }
 
+/* lf.living.damage(town, buildings, casualties) -> buildings wrecked */
+static gboolean
+host_damage(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfLiving *living;
+	const gchar *town;
+	gint buildings;
+	gint casualties;
+
+	(void)scripting;
+	living = living_of(user_data, "lf.living.damage", n_args, 3, 3, error);
+	if (living == NULL || (town = lf_script_require_string("lf.living.damage", args, 0, error)) == NULL ||
+	    !int_arg("lf.living.damage", args, 1, &buildings, error) ||
+	    !int_arg("lf.living.damage", args, 2, &casualties, error))
+		return FALSE;
+	lf_script_return_int(return_value, (gint)lf_living_damage_town(living, town, (guint)MAX(buildings, 0),
+	                                                               (guint)MAX(casualties, 0)));
+	return TRUE;
+}
+
+/* lf.living.wrecked(town) -> "key,key" */
+static gboolean
+host_wrecked(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gint *keys = NULL;
+	g_autoptr(GString) text = NULL;
+	LfLiving *living;
+	const gchar *town;
+	guint n;
+	guint i;
+
+	(void)scripting;
+	living = living_of(user_data, "lf.living.wrecked", n_args, 1, 1, error);
+	if (living == NULL || (town = lf_script_require_string("lf.living.wrecked", args, 0, error)) == NULL)
+		return FALSE;
+	keys = lf_living_get_wrecked_buildings(living, town, &n);
+	text = g_string_new(NULL);
+	for (i = 0; i < n; i++)
+		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", keys[i]);
+	lf_script_return_string(return_value, text->str);
+	return TRUE;
+}
+
+/* lf.living.casualties(town) -> int; lf.living.repair_cost(town) -> int */
+static gboolean
+town_number(
+	const gchar   *name,
+	gboolean       cost,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfLiving *living;
+	const gchar *town;
+
+	living = living_of(user_data, name, n_args, 1, 1, error);
+	if (living == NULL || (town = lf_script_require_string(name, args, 0, error)) == NULL)
+		return FALSE;
+	lf_script_return_int(return_value, cost ? lf_living_get_repair_cost(living, town)
+	                                        : (gint)lf_living_get_casualties(living, town));
+	return TRUE;
+}
+
+static gboolean
+host_casualties(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return town_number("lf.living.casualties", FALSE, n_args, args, return_value, user_data, error);
+}
+
+static gboolean
+host_repair_cost(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	return town_number("lf.living.repair_cost", TRUE, n_args, args, return_value, user_data, error);
+}
+
+/* lf.living.repair(town) -> buildings repaired (raises when nothing is wrecked or the gold is short) */
+static gboolean
+host_repair(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfLiving *living;
+	const gchar *town;
+	guint repaired;
+
+	(void)scripting;
+	living = living_of(user_data, "lf.living.repair", n_args, 1, 1, error);
+	if (living == NULL || (town = lf_script_require_string("lf.living.repair", args, 0, error)) == NULL)
+		return FALSE;
+	repaired = lf_living_repair_town(living, town, error);
+	if (repaired == 0)
+		return FALSE;
+	lf_script_return_int(return_value, (gint)repaired);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_living_functions[] = {
 	{ "lf_living_enabled", host_enabled },
 	{ "lf_living_activity", host_activity },
@@ -865,6 +998,11 @@ const LfHostFunction lf_script_api_living_functions[] = {
 	{ "lf_living_defend", host_defend },
 	{ "lf_living_outcome", host_outcome },
 	{ "lf_living_plundered", host_plundered },
+	{ "lf_living_damage", host_damage },
+	{ "lf_living_wrecked", host_wrecked },
+	{ "lf_living_casualties", host_casualties },
+	{ "lf_living_repair_cost", host_repair_cost },
+	{ "lf_living_repair", host_repair },
 	{ "lf_living_next_raid", host_next_raid },
 	{ NULL, NULL }
 };

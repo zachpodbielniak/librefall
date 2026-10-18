@@ -157,6 +157,56 @@ lf_steed_new_horse(
 	return steed;
 }
 
+/* the coats the known rare mounts wear (any other id is hashed) */
+static const struct {
+	const gchar *id;
+	LfHorseCoat  coat;
+} rare_coats[] = {
+	{ "ash-courser", LF_HORSE_COAT_GREY },
+	{ "ember-stallion", LF_HORSE_COAT_CHESTNUT },
+	{ "night-palfrey", LF_HORSE_COAT_BLACK },
+	{ "frost-charger", LF_HORSE_COAT_WHITE },
+	{ "sun-mare", LF_HORSE_COAT_PALOMINO }
+};
+
+LfSteed *
+lf_steed_new_rare(const gchar *id)
+{
+	g_autoptr(GString) name = NULL;
+	LfSteed *steed;
+	LfHorseCoat coat;
+	gboolean word_start;
+	guint32 hash;
+	guint i;
+
+	g_return_val_if_fail(id != NULL && id[0] != '\0', NULL);
+
+	/* --- the coat: a known id's own, else a stable pick from a hash --- */
+	hash = 5381;
+	for (i = 0; id[i] != '\0'; i++)
+		hash = hash * 33u + (guint32)(guchar)id[i];
+	coat = (LfHorseCoat)(hash % LF_HORSE_COAT_COUNT);
+	for (i = 0; i < G_N_ELEMENTS(rare_coats); i++)
+		if (g_strcmp0(rare_coats[i].id, id) == 0)
+			coat = rare_coats[i].coat;
+
+	/* --- the name: the id's words, each capitalised --- */
+	name = g_string_new(NULL);
+	word_start = TRUE;
+	for (i = 0; id[i] != '\0'; i++) {
+		if (id[i] == '-' || id[i] == '_' || id[i] == ' ') {
+			g_string_append_c(name, ' ');
+			word_start = TRUE;
+			continue;
+		}
+		g_string_append_c(name, word_start ? g_ascii_toupper(id[i]) : id[i]);
+		word_start = FALSE;
+	}
+	steed = lf_steed_new_horse(name->str, coat);
+	steed->bond = 100.0;
+	return steed;
+}
+
 LfSteed *
 lf_steed_new_wagon(LfWagonSize size)
 {

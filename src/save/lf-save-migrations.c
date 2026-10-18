@@ -479,6 +479,78 @@ world_1_to_2(
 	return g_variant_ref(state);
 }
 
+/*
+ * M13 (U13.11): worldquests 1 -> 2.
+ *
+ * The boards' rare mounts used to be a recorded list the steeds never
+ * honoured; they are real horses now, and the section also keeps the
+ * mounts the steeds have not taken yet ("mounts-pending").  Every mount
+ * a version 1 save recorded was never given, so all of them become
+ * pending: the first update after the load puts each in the player's
+ * stable.  The inner "version" moves to 2 with them.
+ */
+static GVariant *
+worldquests_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) mounts = NULL;
+	GVariantDict dict;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	mounts = g_variant_lookup_value(state, "mounts", G_VARIANT_TYPE("as"));
+	if (mounts == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the world quests state has no \"mounts\" list");
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	if (!g_variant_dict_contains(&dict, "mounts-pending"))
+		g_variant_dict_insert_value(&dict, "mounts-pending", mounts);
+	g_variant_dict_insert(&dict, "version", "u", 2u);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * M13 (U13.11): living 1 -> 2.
+ *
+ * The living world's state (a tuple: the clock, the next raid, the random
+ * state, the spawn timer, the next id, the parties, the plundered towns)
+ * gained an eighth member: what the raids wrecked, "a(saiut)" per town
+ * (name, wrecked building keys, casualties, the next repair).  A version 1
+ * state never had a town damaged: the new member is the empty list.  The
+ * step checks the old shape so a broken section is refused with the step's
+ * name.
+ */
+static GVariant *
+living_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantBuilder builder;
+	gsize n;
+	gsize i;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_TUPLE) || g_variant_n_children(state) != 7) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not the 7-member living state (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_TUPLE);
+	n = g_variant_n_children(state);
+	for (i = 0; i < n; i++)
+		g_variant_builder_add_value(&builder, g_variant_get_child_value(state, i));
+	g_variant_builder_add_value(&builder, g_variant_new_array(G_VARIANT_TYPE("(saiut)"), NULL, 0));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -494,6 +566,10 @@ static const SectionStep section_steps[] = {
 	  player_2_to_3, "a{sv}" },
 	{ "world", 1, "the world may hold a custom dungeon; a v1 world never did (Oblivion planes, M13)",
 	  world_1_to_2, "a{sv}" },
+	{ LF_WORLD_QUESTS_SAVE_SECTION, 1, "rare mounts the steeds have not taken yet (world quests, M13 gaps)",
+	  worldquests_1_to_2, "a{sv}" },
+	{ LF_LIVING_SAVE_SECTION, 1, "the damage of plundered towns (living world, M13 gaps)",
+	  living_1_to_2, "(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st)a(saiut))" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

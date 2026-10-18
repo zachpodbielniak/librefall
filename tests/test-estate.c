@@ -19,6 +19,7 @@
  */
 
 #include <librefall.h>
+#include <math.h>
 
 #include <string.h>
 
@@ -899,6 +900,190 @@ test_furniture(
 	g_assert_true(lf_estate_evict(t->estate, id, NULL));
 	g_assert_true(lf_estate_sell(t->estate, id, &error));
 	g_assert_null(lf_estate_get_furniture_piece(t->estate, bed));
+}
+
+/* ------------------------------------------------------------------ */
+/* furniture is solid, moves and opens (M13 gaps)                      */
+/* ------------------------------------------------------------------ */
+
+/* whether a capsule walking from 1.5 m east of the piece's far corner toward its wall (yaw 0: the wall
+ * lies along X at the piece's Z) is stopped by it */
+static gboolean
+wall_blocks(
+	Es            *t,
+	const gdouble *at
+){
+	LfCollisionMove move;
+	gfloat feet[3];
+	gfloat motion[3];
+
+	feet[0] = (gfloat)at[0] + 0.75f;
+	feet[1] = (gfloat)at[1];
+	feet[2] = (gfloat)at[2] + 1.5f;
+	motion[0] = 0.0f;
+	motion[1] = 0.0f;
+	motion[2] = -1.5f;
+	g_assert_true(lf_collision_world_move_capsule(lf_world_get_collision(lf_session_get_world(t->session)), feet,
+	                                              0.4f, 1.7f, motion, 0.2f, 50.0f, &move));
+	/* open floor takes it the whole way; the wall stops it a capsule's radius short */
+	return move.hit_wall && move.position[2] > (gfloat)at[2] + 0.2f;
+}
+
+static void
+test_furniture_solid(
+	Es            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfLocation) town = NULL;
+	LfCollisionWorld *collision;
+	LfFurniture *chest;
+	LfWorld *world;
+	gdouble spot[3];
+	gdouble far[3];
+	gfloat feet[3];
+	gint key;
+	guint objects;
+	guint id;
+	guint box;
+	guint r;
+	guint l;
+
+	(void)data;
+	go_to_town(t);
+	world = lf_session_get_world(t->session);
+	/* a residence of the town's real blocks that is on the market in one of the coming months
+	 * (the market draws per building and month), bought or rented */
+	{
+		guint month;
+
+		key = -1;
+		id = 0;
+		for (month = 0; month < 240 && id == 0; month++) {
+			g_autoptr(GPtrArray) listings = NULL;
+			guint i;
+
+			listings = lf_estate_get_listings(t->estate);
+			for (i = 0; i < listings->len && id == 0; i++) {
+				LfPropertyListing *listing;
+
+				listing = (LfPropertyListing *)g_ptr_array_index(listings, i);
+				/* only the blocks' record 1 (the tavern) has interior models in the fixture */
+				if (lf_building_directory_lookup(lf_session_get_buildings(t->session), listing->building_key) == NULL ||
+				    (listing->building_key & 0xff) != 1)
+					continue;
+				fund(t, listing->price + 1000, 0);
+				key = listing->building_key;
+				id = listing->for_rent ? lf_estate_rent(t->estate, key, &error) : lf_estate_buy(t->estate, key, &error);
+				g_assert_no_error(error);
+			}
+			if (id == 0) {
+				/* a month on; the estate's weeks run before anything is bought */
+				lf_world_time_raise_time(lf_session_get_world_time(t->session), 30.0 * 86400.0);
+				lf_estate_advance_to(t->estate, lf_estate_now(t->estate));
+			}
+		}
+		g_assert_cmpint(key, >=, 0);
+		g_assert_cmpuint(id, !=, 0);
+	}
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), NULL, LF_TS_TOWN_NAME, &r, &l, &error));
+	town = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	{
+		guint bx;
+		guint by;
+		guint record;
+
+		lf_building_directory_split_key(key, &bx, &by, &record);
+		if (!lf_world_enter_building(world, town, bx, by, record, -1, &error))
+			g_error("entering building %d (%u,%u,%u): %s", key, bx, by, record, error != NULL ? error->message : "?");
+	}
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_economy_current_building_key(t->session), ==, key);
+	collision = lf_world_get_collision(world);
+	objects = lf_collision_world_get_object_count(collision);
+
+	/* --- a chest placed before the player is drawn and solid --- */
+	box = lf_estate_place_furniture_here(t->estate, "chest", &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_estate_get_drawn_count(t->estate), ==, 1);
+	g_assert_cmpuint(lf_collision_world_get_object_count(collision), ==, objects + 1);
+	chest = lf_estate_get_furniture_piece(t->estate, box);
+	g_assert_nonnull(chest);
+
+	/* --- moved (a script's call): the body goes with it, nothing is drawn twice --- */
+	lf_session_get_player_position(t->session, feet);
+	spot[0] = (gdouble)feet[0] + 4.0;
+	spot[1] = (gdouble)feet[1];
+	spot[2] = (gdouble)feet[2];
+	far[0] = spot[0] + 10.0;
+	far[1] = spot[1];
+	far[2] = spot[2];
+	g_assert_true(lf_estate_move_furniture(t->estate, box, spot, 0.0));
+	g_assert_cmpuint(lf_estate_get_drawn_count(t->estate), ==, 1);
+	g_assert_cmpuint(lf_collision_world_get_object_count(collision), ==, objects + 1);
+	g_assert_true(wall_blocks(t, spot));
+	g_assert_true(lf_estate_move_furniture(t->estate, box, far, 0.0));
+	g_assert_false(wall_blocks(t, spot));
+	g_assert_true(wall_blocks(t, far));
+	g_assert_cmpfloat(lf_estate_get_furniture_piece(t->estate, box)->position[0], ==, far[0]);
+
+	/* --- the move mode: aim, pick up, carry, set down --- */
+	g_assert_cmpuint(lf_estate_get_held_furniture(t->estate), ==, 0);
+	g_assert_true(lf_estate_move_furniture(t->estate, box, far, 0.0));
+	{
+		gdouble ahead[3];
+		gfloat eye[3];
+		gfloat dir[3];
+
+		/* the piece 2 m along the view ray, on the floor */
+		g_assert_true(lf_session_get_player_ray(t->session, eye, dir));
+		lf_session_get_player_position(t->session, feet);
+		ahead[0] = (gdouble)feet[0] + 2.0 * dir[0];
+		ahead[1] = (gdouble)feet[1];
+		ahead[2] = (gdouble)feet[2] + 2.0 * dir[2];
+		g_assert_true(lf_estate_move_furniture(t->estate, box, ahead, 0.0));
+	}
+	g_assert_true(lf_estate_carry_furniture(t->estate, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_estate_get_held_furniture(t->estate), ==, box);
+	/* carried: not solid, and the same single body when set down */
+	g_assert_cmpuint(lf_collision_world_get_object_count(collision), ==, objects);
+	/* the player walks on: the piece follows, still one model */
+	{
+		g_autoptr(LfHookEvent) tick = NULL;
+		gdouble before;
+
+		/* one tick settles it ahead of the player, a metre's walk moves it a metre */
+		tick = lf_hook_event_new(LF_HOOK_POST_UPDATE);
+		lf_hook_bus_emit(t->world.hooks, tick);
+		before = lf_estate_get_furniture_piece(t->estate, box)->position[0];
+		feet[0] += 1.0f;
+		lf_session_teleport_player(t->session, feet);
+		lf_hook_bus_emit(t->world.hooks, tick);
+		g_assert_cmpfloat(fabs(lf_estate_get_furniture_piece(t->estate, box)->position[0] - before - 1.0), <, 0.01);
+	}
+	g_assert_cmpuint(lf_estate_get_drawn_count(t->estate), ==, 1);
+	g_assert_true(lf_estate_carry_furniture(t->estate, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_estate_get_held_furniture(t->estate), ==, 0);
+	g_assert_cmpuint(lf_collision_world_get_object_count(collision), ==, objects + 1);
+	/* nothing aimed at: refused */
+	g_assert_true(lf_estate_move_furniture(t->estate, box, far, 0.0));
+	g_assert_false(lf_estate_carry_furniture(t->estate, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+
+	/* --- removed: the body goes --- */
+	g_assert_cmpuint(lf_estate_get_furniture_piece(t->estate, box)->id, ==, box);
+	g_assert_true(lf_estate_remove_furniture(t->estate, box, &error));
+	g_assert_cmpuint(lf_collision_world_get_object_count(collision), ==, objects);
+	g_assert_cmpuint(lf_estate_get_drawn_count(t->estate), ==, 0);
+	(void)id;
+	/* outside a property the move mode refuses */
+	g_assert_true(lf_world_exit_interior(world, &error));
+	g_assert_false(lf_estate_carry_furniture(t->estate, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1874,6 +2059,7 @@ main(
 	g_test_add("/estate/rent-upkeep", Es, NULL, es_setup, test_rent_upkeep, es_teardown);
 	g_test_add("/estate/tenants", Es, NULL, es_setup, test_tenants, es_teardown);
 	g_test_add("/estate/furniture", Es, NULL, es_setup, test_furniture, es_teardown);
+	g_test_add("/estate/furniture-solid", Es, NULL, es_setup, test_furniture_solid, es_teardown);
 	g_test_add("/estate/business", Es, NULL, es_setup, test_business, es_teardown);
 	g_test_add("/estate/business-demand", Es, NULL, es_setup, test_business_demand, es_teardown);
 	g_test_add("/estate/business-events", Es, NULL, es_setup, test_business_events, es_teardown);

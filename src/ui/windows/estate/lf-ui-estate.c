@@ -497,7 +497,7 @@ tools_of(
 		out[2] = "Repair";
 		out[3] = "Pay owed";
 		out[4] = "Furnish";
-		out[5] = "Storage";
+		out[5] = "Carry";
 		break;
 	case VIEW_BUSINESS:
 		out[0] = "List";
@@ -849,8 +849,13 @@ act_properties_tool(
 		break;
 	case 5:
 	default:
-		ok = lf_estate_open_storage(estate, 0, &error);
-		report(view, ok, error, "");
+		/* the move mode: picks up the piece the player aims at (set down
+		 * with the furniture-move key or this button again); chests
+		 * are opened by activating them in the world */
+		ok = lf_estate_carry_furniture(estate, &error);
+		report(view, ok, error, lf_estate_get_held_furniture(estate) != 0
+		       ? "Carrying it: walk, then press the furniture key or Carry again to set it down."
+		       : "Set down.");
 		break;
 	}
 }
