@@ -18,6 +18,7 @@
 #include "formats/lf-maps-file.h"
 #include "formats/lf-woods-file.h"
 #include "formats/lf-blocks-file.h"
+#include "travel/lf-roads.h"
 
 G_BEGIN_DECLS
 
@@ -528,6 +529,32 @@ lf_terrain_sampler_set_terrain_scale(
 	LfTerrainSampler *self,
 	gfloat            scale
 );
+
+/**
+ * lf_terrain_sampler_set_roads:
+ * @self: an #LfTerrainSampler
+ * @roads: (nullable): the road network to paint, %NULL for none
+ *
+ * M10 (U10.2): samples taken from now on paint @roads into their
+ * tilemap (lf_road_network_paint(), between the ground classification
+ * and the marching squares) and smooth the heights under road tiles
+ * (lf_road_network_smooth()).  Safe while worker threads sample.
+ */
+void
+lf_terrain_sampler_set_roads(
+	LfTerrainSampler *self,
+	LfRoadNetwork    *roads
+);
+
+/**
+ * lf_terrain_sampler_get_roads:
+ * @self: an #LfTerrainSampler
+ *
+ * Returns: (transfer full) (nullable): the road network painted, or
+ *   %NULL
+ */
+LfRoadNetwork *
+lf_terrain_sampler_get_roads(LfTerrainSampler *self);
 
 /**
  * lf_terrain_sampler_sample:

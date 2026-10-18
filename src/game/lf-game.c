@@ -888,6 +888,12 @@ lf_world_state_draw(LrgGameState *state)
 
 	self = LF_WORLD_STATE(state);
 	lf_camera_rig_get_eye(self->game->rig, eye);
+	/* M10 (U10.2): the travel view draws from its lifted camera */
+	{
+		gfloat target[3];
+
+		(void)lf_game_travel_camera(self->game, eye, target);
+	}
 
 	lf_hook_bus_emit_simple(self->game->hooks, LF_HOOK_PRE_DRAW);
 	if (self->game->overworld != NULL)
@@ -1441,7 +1447,9 @@ lf_game_window_pre_update_body(
 	gfloat eye[3];
 	gfloat target[3];
 	gboolean ui_consumed;
+	gboolean travel_click;
 
+	travel_click = FALSE;
 	self = LF_GAME_WINDOW(template);
 	game = self->game;
 	game->frame_delta = (gfloat)delta;
@@ -1543,6 +1551,10 @@ lf_game_window_pre_update_body(
 		if (game->captured && lf_ui_windows_any_open(game->ui))
 			set_capture(self, FALSE);
 	}
+	/* M10 (U10.2): the autopilot's and the travel view's keys; the
+	 * view lets the mouse go and takes its clicks */
+	if (lf_game_input_travel(game, ui_consumed, &travel_click) && game->captured)
+		set_capture(self, FALSE);
 	if (lf_input_was_pressed(game->input, "pause")) {
 		if (game->captured) {
 			set_capture(self, FALSE);
@@ -1550,7 +1562,7 @@ lf_game_window_pre_update_body(
 			lrg_game_template_quit(template);
 			return;
 		}
-	} else if (!game->captured && !ui_consumed &&
+	} else if (!game->captured && !ui_consumed && !travel_click &&
 	           !(game->ui != NULL && lf_ui_windows_any_open(game->ui)) &&
 	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
 		set_capture(self, TRUE);
@@ -1583,6 +1595,8 @@ lf_game_window_pre_update_body(
 		camera = lrg_game_3d_template_get_camera(LRG_GAME_3D_TEMPLATE(template));
 		lf_camera_rig_get_eye(game->rig, eye);
 		lf_camera_rig_get_target(game->rig, target);
+		/* M10 (U10.2): the travel view lifts the camera */
+		(void)lf_game_travel_camera(game, eye, target);
 		lrg_camera3d_set_position_xyz(camera, eye[0], eye[1], eye[2]);
 		lrg_camera3d_set_target_xyz(camera, target[0], target[1], target[2]);
 		lf_scene_update(game->scene, (gfloat)delta);
@@ -1924,6 +1938,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 
 	/* M8 (U8.8): what the sense pulse and the lever echo show, under the frames */
 	lf_game_draw_ui_look(self->game, width, height);
+	/* M10 (U10.2): the far places of the travel view, the journey's strip */
+	lf_game_draw_ui_travel(self->game, width, height);
 
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {

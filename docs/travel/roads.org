@@ -1,0 +1,65 @@
+#+title: Roads
+#+description: LfRoadNetwork: the road and track network generated from the map's own data, its routes, the terrain painter and the cache
+#+authors: Zach Podbielniak
+#+categories: librefall travel world m10
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M10 unit U10.2.  =src/travel/lf-roads.{h,c}= generates a network of roads and tracks over the 1000 x 500 world map from the player's own data: the location positions and types of MAPS.BSA (with its world-data overrides) and the small height map of WOODS.WLD.  No path data is shipped or read: Basic Roads' hand-drawn masks have no stated licence and are not used.  The network is drawn into the streamed terrain (=travel.roads=), routes real-time journeys ([[file:realtime.org][realtime.org]]) and is queryable by the map windows and scripts (=lf.roads.*=).
+
+* The network
+
+One compass byte per map pixel and kind (=LfRoadKind=: =road=, =track=): bit =N= 128 clockwise to =NW= 1 (=LF_ROAD_DIR_*=), each bit an edge leaving the pixel towards its neighbour; both ends of an edge carry the bit towards the other, so junctions are free.  The layout is the one Basic Roads uses, so any tool speaking it reads ours; the layout is not the data.
+
+** The graph
+
+Ported from Daggerfall Online's =roadNetwork.js= (MIT License, Copyright (c) 2026 Lattymoy), which calibrated its dials against a hand-drawn network:
+
+- *road nodes*: cities and hamlets.  Each joins its two nearest road nodes within 70 map pixels, and a minimum spanning tree over all of them is added, so no town is stranded on its land mass.
+- *track nodes*: villages, taverns, temples, wealthy homes, cults and covens.  Each links to its two nearest track nodes within 24 pixels (a web passing through the places it serves, ending on the first path closer to the far end, joining wide), then a spur from each one not yet on the web to the nearest path within 20 pixels.
+- dungeons, graveyards, farms and poor homes get nothing: a road to a labyrinth would tell the player where it is.  Every location that is not a road node is an obstacle a road walks around (only towns are waypoints).
+- pairs on different land masses (4-connected land components) are counted as =unrouted= without a search.
+
+** The routes
+
+A* over the map pixels, 8-connected, the state the pixel and the heading so every turn pays =0.4= times the square of its 45-degree steps (straight stretches, few corners).  A step costs its length times =1 + rise x 0.8= (=0.1= downhill), times =1 + (h - 40) x 0.08= above height 40; water (heights at or below =LF_ROADS_WATER_HEIGHT=, the terrain's beach line) is refused and no diagonal squeezes between two blocked pixels; a step onto an existing path costs half, so later routes merge into earlier ones, shortest edge first.  A road reaching an existing road within 3 pixels of its town ends there; a town is entered only wide of the roads it already has (135 degrees).  The search box around both ends grows from 12 to 40 to 120 pixels when it walls the route in, then the town rules relax.
+
+On the real map the build takes about 2.6 seconds and lays some 14,000 road and 23,000 track pixels (=lf-dump roads=).
+
+** Determinism and the cache
+
+The build is deterministic: ties are broken by node index everywhere, the heap is deterministic, nothing reads a clock or a random source.  =lf_road_network_load_cached()= keys the network by a SHA-256 of the generator version (=LF_ROADS_CACHE_VERSION=), the settlements and the height map, and keeps it in =$XDG_CACHE_HOME/librefall/roads-<key>.bin= (magic =LFRD=, version, key, the build's statistics, both masks).  Changed data or a mod's new locations give a new key; a broken or foreign file is built anew; a cache that cannot be written is only logged.
+
+* Routes for travel
+
+=lf_road_network_find_route()= plans a journey (=LfRoadRoute=, a boxed chain of neighbouring pixels each with the kind of the step onto it): a step along a road edge costs 1, along a track 1.25, onto any path pixel 2, across open ground 3 plus 2% per unit of height change, diagonals the square root of two times that.  Water is never crossed (the two ends may lie on it); the box grows from 24 to 96 pixels of margin, then the whole map, before =LF_ERROR_NOT_FOUND=.  =lf_road_route_get_road_share()= says how much of it runs on paths.  =lf_road_network_find_nearest()= finds the nearest road (or path) pixel.
+
+Daggerfall to Wayrest: 949 map pixels (round the Iliac Bay), 92% on roads.
+
+* Drawn into the terrain
+
+=lf_road_network_paint()= is Basic Roads' =BasicRoadsTexturing.PaintPath= for roads and tracks (MIT License, Copyright (C) 2020 Hazelnut), as Daggerfall Online's =roadPainter.js= ports it: the painter runs at the seam where Basic Roads paints, in =lf_terrain_sampler_sample()= after the ground is classified (=lf_terrain_tiles_generate_tile_data()=) and before the marching squares (=lf_terrain_tiles_assign()=), so a road tile lands on a known ground and the squares blend around it.
+
+- a road is two tiles of record 46 down the pixel's centre on each of its arms (rotated for east-west, the far row flipped), diagonals one tile with 47 / 55 flanks, a cap where an arm starts, the location rectangle's padding paved;
+- a track is worn dirt over grass and stone (11 / 26 cardinal, 51 / 52 diagonal, 12 / 27 flanks, 10 / 25 the inside corner); over dirt it writes nothing (a dirt track on dirt is invisible); over water a track writes the water placeholder;
+- a neighbour's diagonal brushes this pixel's corner tile;
+- a location's own tiles are never painted over.
+
+=lf_road_network_smooth()= then levels the ground under road tiles (=SmoothRoadsJob=: each corner of a road tile the mean of itself and its four neighbours, in scan order, outside the location rectangle).  A departure: Basic Roads compares the raw tile byte with 46, so rotated road tiles were not smoothed; ours masks the record (=LF_TERRAIN_TILE_RECORD_MASK=) and smooths every road tile.
+
+=LfTerrainSampler= holds the network (=lf_terrain_sampler_set_roads()=, under a lock, worker threads take a reference); =LfWorld= hands it to the overworld it creates (=lf_world_set_roads()=), and =LfJourney= gives the world the network when =travel.roads= is on (and takes it away when it is switched off).  Pixels already loaded keep their tiles until they stream again.
+
+* For the map windows
+
+=lf_road_network_get_mask()=, =lf_road_network_get_kind()= and =lf_road_network_is_water()= answer per pixel; =lf_road_network_save_masks()= hands both masks as one 1,000,000-byte block (roads, then tracks).  The session's network is =lf_journey_get_roads()= (or =lf_journey_ensure_roads()= to build it on first use).
+
+* lf-dump
+
+=lf-dump roads ARENA2= builds (or reads) the network and prints its statistics (over the height map smoothed around the locations as the session's start-up does, so it is the game's network and shares its cache); =--location "FROM>TO"= plans a route, =--out DIR= writes =roads.png= (roads brown, tracks tan, water blue).
+
+* Tests
+
+=tests/test-roads.c=: determinism (two builds, one byte for byte), connectivity on a synthetic map (towns joined, the island town unreached and counted, the village and the tavern on the web, the far village and the dungeon left alone, nothing on water or over the ridge but its gap, every bit reciprocal), routes and their cost (on the road, into open ground, across the sea refused, off the map refused), the nearest road, the painter's tiles on a straight pixel (and a location tile left alone), the smoother, and the cache (written, read back equal, a broken file rebuilt).

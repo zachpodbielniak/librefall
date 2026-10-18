@@ -186,6 +186,10 @@ G_BEGIN_DECLS
  *   U8.7, docs/mods/settings.org)
  * @LF_HOOK_AUTOPLAY_CHANGED: "play itself" started or handed control
  *   back to the player (broadcast; U8.7, docs/mods/agent.org)
+ * @LF_HOOK_TRAVEL_STARTED: a real-time journey or the road autopilot
+ *   set out (broadcast; U10.2, docs/travel/realtime.org)
+ * @LF_HOOK_TRAVEL_STOPPED: a real-time journey or the road autopilot
+ *   stopped, with the reason (broadcast; U10.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -339,6 +343,9 @@ typedef enum {
 	LF_HOOK_FORMULA_FALL_DAMAGE,
 	LF_HOOK_MOD_SETTING_CHANGED,
 	LF_HOOK_AUTOPLAY_CHANGED,
+	/* M10 (U10.2) */
+	LF_HOOK_TRAVEL_STARTED,
+	LF_HOOK_TRAVEL_STOPPED,
 
 	LF_HOOK_LAST
 } LfHookPoint;

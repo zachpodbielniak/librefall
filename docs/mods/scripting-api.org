@@ -457,6 +457,54 @@ The UI addon functions (frames, templates, scripts, bindings, saved variables, g
 
 Fast travel and random encounters of the session (registered by the M6 contract): =x()=, =y()= (the player's map pixel), =can_travel()=, =time(x, y [, cautious, inn, ship])=, =days(...)=, =cost(...)=, =go(x, y [, ...])= (true when ambushed), =go_to(name [, region])=, =discover(x, y)=, =discovered()=, =reveal(on)=, =ambushes(on)=, =owns_ship(on)=, =encounters(on)=, =spawn_encounter([table])= (load id), =encounter_count()=.  See [[file:../travel/fast-travel.org][travel/fast-travel.org]].
 
+M10 (U10.2; defined in =src/scripting/lf-script-api-roads.c=, listed in the travel table) adds real-time travel ([[file:../travel/realtime.org][travel/realtime.org]]).  The functions that set out return =true= or the refusal as a string; =mode= is =walk= (default), =ride= or =carriage=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =realtime(x, y [, mode])= | =true= or why not | an accelerated journey to the map pixel along the roads |
+| =realtime_to(name [, mode])= | =true= or why not | to a location (any case) |
+| =realtime_point(world_x, world_z [, mode])= | =true= or why not | to a spot (Daggerfall world units), as the travel view's click |
+| =autopilot()= | =true= or why not | follow the road the player stands on, the way the player faces |
+| =resume()= | =true= or why not | go on after a stop |
+| =cancel()= | nothing | |
+| =journey()= | =idle=, =travelling=, =stopped=, =arrived= | |
+| =stopped_by()= | the =LfJourneyStop= nick | =place=, =encounter=, =health=, =ambush=, =input=, =arrived=, ... |
+| =stop_place()= | name or =nil= | the place that stopped it |
+| =destination()= | name or =nil= | |
+| =mode()= | =walk=, =ride=, =carriage= | |
+| =rate()= | number | the time compression now (0 when not travelling) |
+| =on_road()= | boolean | |
+| =distance()=, =remaining()= | metres | carried so far, left along the route |
+| =travelled()=, =rested()= | game seconds | on the move, at inns and in camp |
+| =nights()= | ="inns,camps"= | |
+| =discover_nearby()= | integer | dungeons within =travel.discovery-radius= discovered now |
+| =approached()= | integer | dungeons discovered on approach so far |
+| =clock()= | number | the game clock, seconds since year 0 |
+| =speed([mode])= | metres a second | the traveller's pace at normal speed |
+| =view([open])= | boolean | opens or closes the travel view ([[file:../travel/travel-view.org][travel/travel-view.org]]); the windowed game only |
+| =portal_give()= | boolean | a Portal Stone in the pack ([[file:../travel/portal-stone.org][travel/portal-stone.org]]) |
+| =portal_bind()= | index or why not | binds the spot (0-based index) |
+| =portal_count()=, =portal_place(i)= | integer, name or =nil= | |
+| =portal_go(i)= | =true= or why not | |
+| =carriages()= | integer | gate blocks patched ([[file:../travel/carriages.org][travel/carriages.org]]) |
+| =fares()= | ="name:gold:days;..."= | the driver's fares from here, nearest first |
+| =ride(i [, realtime])= | =true= or why not | buys fare =i= (0-based) and rides |
+
+** lf.roads (=src/scripting/lf-script-api-roads.c=, M10 U10.2; [[file:../travel/roads.org][travel/roads.org]])
+
+The session's road network (built, or read from the cache, on first use).
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =ready()= | boolean | the network is built |
+| =build()= | boolean | builds it now |
+| =painted()= | boolean | the terrain paints it (=travel.roads=) |
+| =kind(x, y)= | =road=, =track=, =none= | |
+| =mask(x, y)= | integer | the compass bits of roads and tracks (N 128 .. NW 1) |
+| =nearest(x, y, radius)= | ="x,y"= or =nil= | the nearest road or track pixel |
+| =route(fx, fy, tx, ty)= | ="points,distance,cost,share"= or =nil= | a travel route |
+| =stats()= | ="roads,tracks,unrouted"= | pixels and unrouted edges |
+
 ** lf.weather (=src/scripting/lf-script-api-weather.c=, M8 travel lane)
 
 The session's weather: =current()=, =set(nick)=, =slot(climate)=, =set_slot(climate, nick)=, =climate()=, =raining()=, =storming()=, =snowing()=, =overcast()=, =sky_index()=, =fog_density()=, =sunlight()=.  See [[file:../world/weather.org][world/weather.org]].

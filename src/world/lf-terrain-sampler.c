@@ -70,6 +70,10 @@ struct _LfTerrainSampler {
 	LfMapsFile   *maps;
 	LfBlocksFile *blocks;
 	gfloat        terrain_scale;
+	/* M10 (U10.2): the road network painted into new samples; workers
+	 * take a reference under the lock (lf_terrain_sampler_set_roads()) */
+	GMutex        roads_lock;
+	LfRoadNetwork *roads;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -889,6 +893,8 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->woods);
 	g_clear_object(&self->maps);
 	g_clear_object(&self->blocks);
+	g_clear_object(&self->roads);
+	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
 }
 
@@ -902,6 +908,38 @@ static void
 lf_terrain_sampler_init(LfTerrainSampler *self)
 {
 	self->terrain_scale = LF_TERRAIN_DEFAULT_SCALE;
+	g_mutex_init(&self->roads_lock);
+}
+
+void
+lf_terrain_sampler_set_roads(
+	LfTerrainSampler *self,
+	LfRoadNetwork    *roads
+){
+	LfRoadNetwork *old;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+	g_return_if_fail(roads == NULL || LF_IS_ROAD_NETWORK(roads));
+
+	g_mutex_lock(&self->roads_lock);
+	old = self->roads;
+	self->roads = roads != NULL ? (LfRoadNetwork *)g_object_ref(roads) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (old != NULL)
+		g_object_unref(old);
+}
+
+LfRoadNetwork *
+lf_terrain_sampler_get_roads(LfTerrainSampler *self)
+{
+	LfRoadNetwork *roads;
+
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), NULL);
+
+	g_mutex_lock(&self->roads_lock);
+	roads = self->roads != NULL ? (LfRoadNetwork *)g_object_ref(self->roads) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	return roads;
 }
 
 LfTerrainSampler *
@@ -1075,6 +1113,7 @@ lf_terrain_sampler_sample(
 	g_autoptr(LfTerrainSample) sample = NULL;
 	g_autoptr(GError) find_error = NULL;
 	g_autofree guint8 *tile_data = NULL;
+	g_autoptr(LfRoadNetwork) roads = NULL;
 	gsize n_tile_data;
 	guint region;
 	guint location;
@@ -1126,6 +1165,17 @@ lf_terrain_sampler_sample(
 	/* DefaultTerrainTexturing, then the 0xff placeholders back to 0 */
 	tile_data = lf_terrain_tiles_generate_tile_data(sample->heights, N_HEIGHTS, map_pixel_x,
 	                                                map_pixel_y, &n_tile_data);
+	/* M10 (U10.2): roads and tracks at Basic Roads' seam, after the
+	 * ground is classified and before the marching squares blend it,
+	 * then the heights under the road are smoothed */
+	roads = lf_terrain_sampler_get_roads(self);
+	if (roads != NULL && tile_data != NULL &&
+	    lf_road_network_paint(roads, map_pixel_x, map_pixel_y, tile_data, sample->tilemap,
+	                          sample->location != NULL, sample->rect.x_min, sample->rect.x_max,
+	                          sample->rect.y_min, sample->rect.y_max) > 0)
+		lf_road_network_smooth(sample->heights, sample->tilemap, sample->location != NULL,
+		                       sample->rect.x_min, sample->rect.x_max, sample->rect.y_min,
+		                       sample->rect.y_max);
 	lf_terrain_tiles_assign(tile_data, n_tile_data, sample->tilemap, N_TILES, TRUE);
 	for (i = 0; i < N_TILES; i++) {
 		if (sample->tilemap[i] == 0xff)
