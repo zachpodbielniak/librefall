@@ -289,6 +289,10 @@ enum {
 	PROP_COMBAT_BOTH_HANDS,
 	PROP_COMBAT_HIT_FLASH,
 	PROP_COMBAT_IMPACT_SPRAYS,
+	/* combat: (M12, U12.2) */
+	PROP_COMBAT_TELEGRAPHS,
+	PROP_COMBAT_POISE,
+	PROP_COMBAT_TECHNIQUES,
 	PROP_WALLET_ENABLED,
 	PROP_WALLET_CAPACITY,
 	PROP_WALLET_GOLD_PER_KILOGRAM,
@@ -301,6 +305,9 @@ enum {
 
 	/* ai: (M12) */
 	PROP_AI_NAVIGATION,
+	/* ai: (M12, U12.2) */
+	PROP_AI_TACTICS,
+	PROP_AI_PROP_COVER,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -3068,6 +3075,33 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:combat-telegraphs:
+	 *
+	 * M12 (U12.2): enemies wind up their melee blows with a tell.
+	 */
+	properties[PROP_COMBAT_TELEGRAPHS] = g_param_spec_boolean("combat-telegraphs", NULL,
+		"Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-poise:
+	 *
+	 * M12 (U12.2): hits wear down poise; at zero the one hit staggers.
+	 */
+	properties[PROP_COMBAT_POISE] = g_param_spec_boolean("combat-poise", NULL,
+		"Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-techniques:
+	 *
+	 * M12 (U12.2): charged swings become weapon techniques.
+	 */
+	properties[PROP_COMBAT_TECHNIQUES] = g_param_spec_boolean("combat-techniques", NULL,
+		"Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:wallet-enabled:
 	 *
 	 * The wallet.
@@ -3159,6 +3193,25 @@ lf_config_class_init(LfConfigClass *klass)
 		"(the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, "
 		"drops and ladders); baked when a space is entered (M12)",
 		LF_TYPE_NAVIGATOR_KIND, LF_NAVIGATOR_KIND_GRID, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-tactics:
+	 *
+	 * M12 (U12.2): the tactics layer over the enhanced combat AI.
+	 */
+	properties[PROP_AI_TACTICS] = g_param_spec_boolean("ai-tactics", NULL,
+		"Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-prop-cover:
+	 *
+	 * M12 (U12.2): large billboard props block sight and missiles.
+	 */
+	properties[PROP_AI_PROP_COVER] = g_param_spec_boolean("ai-prop-cover", NULL,
+		"Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)",
+		FALSE, RW_FLAGS);
+
 
 	/**
 	 * LfConfig:saves-dir:

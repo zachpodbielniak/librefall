@@ -3735,6 +3735,59 @@ GType lf_navigator_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_NAVIGATOR_KIND (lf_navigator_kind_get_type())
 
 /**
+ * LfEnemyTactic:
+ * @LF_ENEMY_TACTIC_NONE: no tactic (`ai.tactics` off, no target in sight, or out of the engage range): the classic motor
+ * @LF_ENEMY_TACTIC_ENGAGE: holds a strike token: steps in and strikes
+ * @LF_ENEMY_TACTIC_RING: waits its turn on the ring just outside reach, circling on its own slot
+ * @LF_ENEMY_TACTIC_RECOVER: struck: backs out of reach for a beat and hands its token on
+ * @LF_ENEMY_TACTIC_BACK_OFF: hurt badly in a short time: backs off and circles before it comes back
+ * @LF_ENEMY_TACTIC_FLEE: a coward (an animal, a thief's or mage's kind) at low health runs
+ * @LF_ENEMY_TACTIC_COVER: a shooter or caster between shots behind cover (a pillar, a door frame, a large prop)
+ * @LF_ENEMY_TACTIC_PEEK: a shooter or caster stepping out of cover to shoot
+ * @LF_ENEMY_TACTIC_KITE: a shooter backing away from a target that closed in
+ * @LF_ENEMY_TACTIC_STAGGERED: staggered (`combat.poise`): does nothing for a moment
+ *
+ * What the M12 tactics layer has an enemy do (lf_enemy_ai_get_tactic()).
+ */
+typedef enum {
+	LF_ENEMY_TACTIC_NONE,
+	LF_ENEMY_TACTIC_ENGAGE,
+	LF_ENEMY_TACTIC_RING,
+	LF_ENEMY_TACTIC_RECOVER,
+	LF_ENEMY_TACTIC_BACK_OFF,
+	LF_ENEMY_TACTIC_FLEE,
+	LF_ENEMY_TACTIC_COVER,
+	LF_ENEMY_TACTIC_PEEK,
+	LF_ENEMY_TACTIC_KITE,
+	LF_ENEMY_TACTIC_STAGGERED
+} LfEnemyTactic;
+
+GType lf_enemy_tactic_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ENEMY_TACTIC (lf_enemy_tactic_get_type())
+
+/**
+ * LfWeaponTechnique:
+ * @LF_WEAPON_TECHNIQUE_NONE: a plain swing
+ * @LF_WEAPON_TECHNIQUE_POWER_ATTACK: a charged swing of any weapon: more damage and poise damage
+ * @LF_WEAPON_TECHNIQUE_LUNGE: a charged thrust of a blade: a longer reach
+ * @LF_WEAPON_TECHNIQUE_SWEEP: a charged side swing of an axe: strikes every foe in the arc
+ * @LF_WEAPON_TECHNIQUE_STUN_BASH: a charged chop of a blunt weapon: staggers what it hits
+ *
+ * The player's weapon techniques (`combat.techniques`, M12), chosen by
+ * lf_weapon_technique_choose() from the weapon and the swing direction.
+ */
+typedef enum {
+	LF_WEAPON_TECHNIQUE_NONE,
+	LF_WEAPON_TECHNIQUE_POWER_ATTACK,
+	LF_WEAPON_TECHNIQUE_LUNGE,
+	LF_WEAPON_TECHNIQUE_SWEEP,
+	LF_WEAPON_TECHNIQUE_STUN_BASH
+} LfWeaponTechnique;
+
+GType lf_weapon_technique_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WEAPON_TECHNIQUE (lf_weapon_technique_get_type())
+
+/**
  * lf_enum_from_nick:
  * @enum_type: a #GType derived from %G_TYPE_ENUM
  * @nick: a value nick, e.g. "third-person"

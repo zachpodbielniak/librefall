@@ -533,6 +533,15 @@ lf_casting_sweep(
 	if (collision != NULL &&
 	    lf_collision_world_raycast_solid(collision, origin, direction, max_distance + radius, &hit))
 		wall = MAX(hit.distance - radius, 0.0f);
+	/* M12 (ai.prop-cover): a large prop takes the missile too */
+	{
+		gfloat prop;
+
+		if (session != NULL &&
+		    lf_prop_cover_blocks_missile(lf_session_get_config(session), collision, origin, direction,
+		                         MIN(max_distance + radius, wall + radius), &prop))
+			wall = MIN(wall, MAX(prop - radius, 0.0f));
+	}
 	if (out_wall != NULL)
 		*out_wall = wall;
 

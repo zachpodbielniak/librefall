@@ -841,6 +841,10 @@ lf_collision_world_clear(LfCollisionWorld *self)
 	g_hash_table_remove_all(self->shapes);
 
 	lf_collision_world_set_terrain_func(self, NULL, NULL, NULL);
+
+	/* M12 (U12.2): the props' cover goes with the space */
+	if (lf_prop_cover_peek(self) != NULL)
+		lf_prop_cover_clear(lf_prop_cover_peek(self));
 }
 
 static void
@@ -878,6 +882,10 @@ lf_collision_world_translate(
 	g_hash_table_iter_init(&iter, self->chunks);
 	while (g_hash_table_iter_next(&iter, NULL, &value))
 		chunk_shift(self, (StaticChunk *)value, offset);
+
+	/* M12 (U12.2): the props' cover moves with the meshes */
+	if (lf_prop_cover_peek(self) != NULL)
+		lf_prop_cover_translate(lf_prop_cover_peek(self), offset);
 }
 
 /* --- ray casts --- */

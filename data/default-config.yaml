@@ -496,6 +496,12 @@ combat:
   hit-flash: false
   # A hit throws a spray of the foe's blood, bone dust or sparks (M11)
   impact-sprays: false
+  # Enemies wind up every melee blow with a glow and a sound before it lands, so it can be dodged by backing away or stepping aside (M12)
+  telegraphs: false
+  # Hits wear down poise, heavy weapons more; at zero an enemy (or the player) staggers briefly and takes more damage (M12)
+  poise: false
+  # Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)
+  techniques: false
 
 wallet:
   # The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)
@@ -522,6 +528,10 @@ supply:
 ai:
   # How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) [grid, navmesh]
   navigation: grid
+  # Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor)
+  tactics: false
+  # Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12)
+  prop-cover: false
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
