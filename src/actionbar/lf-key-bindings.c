@@ -124,6 +124,12 @@ static const struct {
 	{ "activities", "Activities of the place", "interface" },
 	/* M16 (U16.1): unbound by default (features: online) */
 	{ "online", "Online window", "interface" },
+	/* M15 (U15.1): unbound (at the helm the movement keys, Run and Jump
+	 * steer, set the sails and drop the anchor) */
+	{ "ship-helm", "Take or leave the helm", "movement" },
+	{ "ship-anchor", "Drop or weigh the anchor", "movement" },
+	{ "ship-sail-raise", "Set more sail", "movement" },
+	{ "ship-sail-lower", "Take in sail", "movement" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

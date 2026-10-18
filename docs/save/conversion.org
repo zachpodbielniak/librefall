@@ -65,6 +65,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =law= | 1 | new in U13.8 (bounties, banishment terms, challenge clocks, penance and pardon counts, deeds, the community service, guild probations, stolen marks by item uid; [[file:../crime/law.org][crime/law.org]]); a save without it starts with the empty law, its classic banishments getting their terms on the first tick (fixture =v2/wren-banished.yaml=); the item layout is unchanged |
 | =combat= | 1 | new in M11 U11.5 (the respawn point, the respawn penalty's clock, the healing supply's cooldown; [[file:../combat/feel.org][combat/feel.org]]); a save without it starts with the point of the space it loads into and no penalty |
 | =bots= | 1 | new in M17 U17.2 (the bot companions: name, class body, role, difficulty, personality, command, loot rule, health and spell points; [[file:../bots/bots.org][bots/bots.org]]); a save without it has no companions.  The companions' bodies are never in the =entities= section |
+| =sea= | 1 | new in M15 U15.1 (the owned ships, their crews, cargo and upgrades, where each lies, and the voyage: the ship at the helm and her anchor; [[file:../sea/ships.org][sea/ships.org]]); a save without it owns no ships |
 
 * The conversion
 

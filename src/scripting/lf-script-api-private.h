@@ -118,6 +118,7 @@ G_BEGIN_DECLS
 	X(online) \
 	X(party) \
 	X(bots)
+	X(sea)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -132,6 +133,7 @@ G_BEGIN_DECLS
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
                                      "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "online", "party", "bots", NULL }
+                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "sea", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

@@ -92,6 +92,10 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =campfire= | keypad 7, =KP7= (light a campfire a pace ahead: firewood and a tinderbox; with =survival.enabled=, M13) |
 | =activities= | Enter (the activities of the place: the card table in a tavern, the arena in a city, the family tree; with the =activities.*= options; M13) |
 | =online= | unbound (the online window, with =features: online=; M16; bind it under =input:= or in the key binding window) |
+| =ship-helm= | unbound (take the helm of your ship in reach, or leave it, with =sea.enabled=; Activate does the same; M15) |
+| =ship-anchor= | unbound (drop or weigh the anchor at the helm; Jump does the same; M15) |
+| =ship-sail-raise= | unbound (a quarter more canvas at the helm; Run + Forward sets it gradually; M15) |
+| =ship-sail-lower= | unbound (a quarter less canvas at the helm; Run + Back takes it in; M15) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |
@@ -102,6 +106,8 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =pause= | Escape |
 
 Every letter but F and G (kept for mods until M13), every digit and every function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  M12's one key, =delve-board=, is keypad plus (=KPAdd=): U12.5 chose RightShift, which is free as an action key but is also a Shift for Shift and the mouse wheel over an action bar, so a page turn with the right Shift would have opened the delve window.  M13 takes the last two letters and the spare keys the earlier milestones left: =fish= on F and =professions= on G, then keypad 1 .. 8 for =materials-bag=, =world-quests=, =hunt-board=, =estate=, =survival-use=, =camp=, =campfire= and =law=, and Enter for =activities= (its units chose CapsLock, KPAdd, KPSubtract, RightAlt, RightShift and RightControl, all taken; the estate's window action is =estate=, since M10's =holdings= is the steeds' window).  Keypad 0 and 9 and RightShift are still free.  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
+
+At a ship's helm (M15, =sea.enabled=) the movement keys steer her instead of you: Forward / Back pull and back the oars (on a ship without oars they set and take in sail), Run held with Forward / Back sets and takes in sail, Strafe (and Turn) left / right put the helm over, Jump drops or weighs the anchor and Activate leaves the helm.  The four sailing actions start unbound, since every spare key is taken; bind them in the key binding window (K) if you want them ([[file:../sea/ships.org][sea/ships.org]]).
 
 ** Action bars
 

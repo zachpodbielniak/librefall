@@ -1,0 +1,56 @@
+# ships.yaml - the ship types, their upgrades, the harbours' prices (LfShipTable)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# M15 U15.1 (docs/sea/ships.org).  librefall's own numbers and names.
+# The behaviour is re-derived from the description of Come Sail Away
+# (a Daggerfall Unity mod whose licence is a permission, not MIT): a boat
+# rowed or sailed, a wind the sails take, a cargo that slows it.  No code,
+# number, mesh or text of it is copied.
+#
+# Per type:
+#   rig          none (oars only), fore-aft (sloop, lateen) or square
+#   price        gold at a shipyard; repair costs price / hull / 4 per point
+#   hull         hull points when new (repairs restore them)
+#   cargo        kilograms the hold takes
+#   crew         [minimum, maximum] hands besides the player
+#   oars         metres a second rowed ahead (0: no oars)
+#   sail         metres a second at full sail on a beam reach in the
+#                ideal wind (wind.ideal), full crew
+#   turn         degrees a second with the helm hard over at steerage way
+#   accel        metres a second squared towards the target speed
+#   mass         kilograms, empty (the buoyancy's displacement)
+#   length, beam metres (the waterplane; the drawn hull)
+#   depth        metres from the keel to the deck: the draft may not pass it
+#   masts        masts drawn (0 .. 3)
+#   block        the hull's block coefficient (displacement / L B T)
+data:
+  types:
+    rowboat: {name: "Rowboat", rig: none, price: 300, hull: 40, cargo: 150, crew: [0, 1], oars: 2.2, sail: 0.0, turn: 48.0, accel: 0.9, mass: 220, length: 4.5, beam: 1.6, depth: 0.55, masts: 0, block: 0.45}
+    sloop: {name: "Sloop", rig: fore-aft, price: 4200, hull: 120, cargo: 2500, crew: [1, 4], oars: 1.1, sail: 6.2, turn: 24.0, accel: 0.5, mass: 18000, length: 12.0, beam: 4.0, depth: 1.7, masts: 1, block: 0.5}
+    cog: {name: "Cog", rig: square, price: 9500, hull: 260, cargo: 24000, crew: [4, 12], oars: 0.0, sail: 4.6, turn: 10.0, accel: 0.25, mass: 190000, length: 22.0, beam: 7.0, depth: 3.3, masts: 1, block: 0.58}
+    caravel: {name: "Caravel", rig: fore-aft, price: 16500, hull: 300, cargo: 16000, crew: [6, 20], oars: 0.0, sail: 7.6, turn: 15.0, accel: 0.35, mass: 120000, length: 24.0, beam: 7.0, depth: 2.7, masts: 2, block: 0.52}
+    carrack: {name: "Carrack", rig: square, price: 31000, hull: 520, cargo: 64000, crew: [12, 40], oars: 0.0, sail: 6.6, turn: 8.0, accel: 0.2, mass: 600000, length: 34.0, beam: 10.0, depth: 4.6, masts: 3, block: 0.55}
+  # the wind the sails are measured in (metres a second) and its cap
+  wind:
+    ideal: 8.0
+    max-factor: 1.25
+  # upgrades: per level, at most "levels"; price = type price x cost x level / 100
+  upgrades:
+    hull: {levels: 2, bonus: 20, cost: 15}
+    sails: {levels: 2, bonus: 8, cost: 18}
+    hold: {levels: 2, bonus: 25, cost: 12}
+  # the crew hall: gold to sign one hand on; the player's share when a
+  # ship is sold (per cent of its price, times its condition)
+  crew-fee: 25
+  resale: 50
+  # the harbours: berths deep enough for the largest type, the quay's
+  # longest reach out to them, berths per town size
+  berth-depth: 5.2
+  quay-reach: 160.0
+  berths: {city: 4, hamlet: 3, village: 2, other: 2}
+provenance:
+  source: "librefall (own tuning); sailing behaviour re-derived from the description of Come Sail Away (RedRoryOTheGlen, a Daggerfall Unity mod; permission-only licence: nothing of it is copied)"
+  license: "AGPL-3.0-or-later"
+  notes: "our own numbers and names; no Bethesda text"
