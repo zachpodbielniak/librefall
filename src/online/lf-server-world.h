@@ -43,6 +43,7 @@
 #include "lf-types.h"
 #include "online/lf-server-room-source.h"
 #include "items/lf-item-template-table.h"
+#include "formats/lf-maps-file.h"
 
 G_BEGIN_DECLS
 
@@ -95,6 +96,36 @@ void
 lf_server_world_set_item_templates(
 	LfServerWorld       *self,
 	LfItemTemplateTable *templates
+);
+
+/**
+ * lf_server_world_set_maps:
+ * @self: an #LfServerWorld
+ * @maps: (nullable): MAPS.BSA with CLIMATE.PAK of the server's own data
+ * With the map the server plans every online fast journey itself (the
+ * classic travel time and cost from the player's authoritative map
+ * pixel, the ambush roll when `travel-encounters` is on); without it a
+ * journey's minutes are the client's, checked against the shortest
+ * time the distance allows, and nothing is charged.
+ */
+void
+lf_server_world_set_maps(
+	LfServerWorld *self,
+	LfMapsFile    *maps
+);
+
+/**
+ * lf_server_world_get_weather:
+ * @self: an #LfServerWorld
+ * @slots: (out caller-allocates) (array fixed-size=6): the realm day's
+ *   six climate weathers (#LfWeatherType values)
+ * Returns: the realm day they belong to (world seconds / 86400), -1
+ *   before the first roll
+ */
+gint64
+lf_server_world_get_weather(
+	LfServerWorld *self,
+	guint8        *slots
 );
 
 /**

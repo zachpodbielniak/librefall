@@ -51,7 +51,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD, "cloud"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_LIST, "cloud-list"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_SAVE, "cloud-save"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_SAVE, "cloud-save"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_WEATHER, "weather"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_JOURNEY, "journey"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -147,19 +149,21 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_CREDIT,      "(ssis)",      512, FALSE },
 	/* U17.1 the shared world (lf-online-world.h) */
 	{ LF_ONLINE_OPCODE_WORLD_ACTION, "(ytsu)",     512, TRUE },
-	{ LF_ONLINE_OPCODE_IMPORT,      "(ssuuuuaya(syuay))", LF_WORLD_IMPORT_LIMIT, TRUE },
+	{ LF_ONLINE_OPCODE_IMPORT,      "(ssuuuuayaya(syuay))", LF_WORLD_IMPORT_LIMIT, TRUE },
 	{ LF_ONLINE_OPCODE_MAIL,        "(sssuat)",    2048, TRUE },
 	{ LF_ONLINE_OPCODE_CLOCK,       "(txd)",       64, FALSE },
 	{ LF_ONLINE_OPCODE_WORLD_EVENT, "(ytssi)",     4096, FALSE },
-	{ LF_ONLINE_OPCODE_CONTENTS,    "(tua(tsyu))", 16 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_CONTENTS,    "(tua(tsyuay))", LF_WORLD_IMPORT_LIMIT, FALSE },
 	{ LF_ONLINE_OPCODE_GRANT,       "(tsyuay" LF_WORLD_RECEIPT_TYPE ")", LF_PARTY_ITEM_STATE_LIMIT + 2048, FALSE },
 	{ LF_ONLINE_OPCODE_RECEIPT,     LF_WORLD_RECEIPT_TYPE, 2048, FALSE },
 	{ LF_ONLINE_OPCODE_CHARACTER,   "(ssuuuuiuuba(tsyub))", 64 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_CARD,        "(sssuiuua(syu))", 4096, FALSE },
 	{ LF_ONLINE_OPCODE_MAILBOX,     "(a(tsssuxa(tsyu)))", 64 * 1024, FALSE },
-	{ LF_ONLINE_OPCODE_CLOUD,       "(ysay)",      LF_WORLD_CLOUD_LIMIT + 1024, TRUE },
+	{ LF_ONLINE_OPCODE_CLOUD,       "(ysuuay)",    LF_WORLD_CLOUD_CHUNK + 1024, TRUE },
 	{ LF_ONLINE_OPCODE_CLOUD_LIST,  "(a(sxsuu))",  32 * 1024, FALSE },
-	{ LF_ONLINE_OPCODE_CLOUD_SAVE,  "(sxay)",      LF_WORLD_CLOUD_LIMIT + 1024, FALSE }
+	{ LF_ONLINE_OPCODE_CLOUD_SAVE,  "(sxuuay)",    LF_WORLD_CLOUD_CHUNK + 1024, FALSE },
+	{ LF_ONLINE_OPCODE_WEATHER,     "(xay)",       64, FALSE },
+	{ LF_ONLINE_OPCODE_JOURNEY,     "(ttsuub)",    512, FALSE }
 };
 
 static const OpcodeInfo *
@@ -770,6 +774,8 @@ lf_online_validate(
 	case LF_ONLINE_OPCODE_CLOUD:
 	case LF_ONLINE_OPCODE_CLOUD_LIST:
 	case LF_ONLINE_OPCODE_CLOUD_SAVE:
+	case LF_ONLINE_OPCODE_WEATHER:
+	case LF_ONLINE_OPCODE_JOURNEY:
 		/* U17.1: the shared world's content checks */
 		if (!lf_world_validate_payload(opcode, payload))
 			return invalid(error, "bad world message", opcode);

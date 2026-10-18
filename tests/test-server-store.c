@@ -21,8 +21,10 @@
  *     back in the current format with the old bytes kept as
  *     "<key>.v<N>", and read again without converting;
  *   - a new realm record is created, the stats section kept across saves;
- *   - U17.1's records: the character fixture's one section step, the
- *     cloud fixture current, a newer cloud section refused;
+ *   - U17.1's records: the character fixtures (v1: two steps, v2: one),
+ *     the room memory v1 and world clock v1 fixtures (one step each), the
+ *     cloud fixture's step (inline saves kept), a newer cloud section
+ *     refused;
  *   - the server configuration: YAML, --set, ranges, unknown keys,
  *     validation (TLS pairs, plaintext only on loopback), and every key
  *     is documented in docs/online/server-admin.org.
@@ -516,8 +518,8 @@ test_config(void)
 }
 
 /*
- * U17.1's record kinds: the character fixture (format 3, "character" v1)
- * takes its one section step; the cloud fixture is current (no step).
+ * U17.1's record kinds: every fixture of an older section layout takes
+ * its steps (field by field); the cloud fixture is current (no step).
  */
 static void
 test_world_records(void)
@@ -539,9 +541,10 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v1-tamsin.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	/* character 1 -> 2 -> 3 */
+	g_assert_cmpuint(steps, ==, 2);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 2);
+	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Tamsin");
 	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
@@ -556,21 +559,133 @@ test_world_records(void)
 	g_assert_cmpuint(version, ==, 1);
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&character, g_variant_unref);
+	g_clear_pointer(&equipped, g_variant_unref);
 
+	/* character v2 -> v3: the skills, everything else kept */
+	stored = load_fixture("v3/character-v2-ilse.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 3);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Ilse");
+	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
+	g_assert_cmpint(renown, ==, 41);
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 870);
+	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
+	g_assert_cmpuint(g_variant_n_children(equipped), ==, 1);
+	{
+		g_autoptr(GVariant) skills = NULL;
+		const guint8 *values;
+		gsize n;
+		gsize i;
+
+		skills = g_variant_lookup_value(character, "skills", G_VARIANT_TYPE_BYTESTRING);
+		g_assert_nonnull(skills);
+		values = (const guint8 *)g_variant_get_fixed_array(skills, &n, 1);
+		g_assert_cmpuint(n, ==, LF_WORLD_SKILLS);
+		for (i = 0; i < n; i++)
+			g_assert_cmpuint(values[i], ==, LF_SERVER_CHARACTER_DEFAULT_SKILL);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* memory v1 -> v2: each door keeps its state and takes the plan's lock */
+	stored = load_fixture("v3/room-v1-crypt.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	{
+		g_autoptr(GVariant) memory = NULL;
+		g_autoptr(GVariant) doors = NULL;
+		g_autoptr(GVariant) foes = NULL;
+		guint32 id;
+		gboolean open;
+		guint32 lock;
+
+		memory = section(converted, "memory", &version);
+		g_assert_cmpuint(version, ==, 2);
+		doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ubu)"));
+		g_assert_nonnull(doors);
+		g_assert_cmpuint(g_variant_n_children(doors), ==, 2);
+		g_variant_get_child(doors, 0, "(ubu)", &id, &open, &lock);
+		g_assert_cmpuint(id, ==, 20);
+		g_assert_true(open);
+		g_assert_cmpuint(lock, ==, LF_SERVER_MEMORY_PLAN_LOCK);
+		g_variant_get_child(doors, 1, "(ubu)", &id, &open, &lock);
+		g_assert_cmpuint(id, ==, 21);
+		g_assert_false(open);
+		g_assert_cmpuint(lock, ==, LF_SERVER_MEMORY_PLAN_LOCK);
+		foes = g_variant_lookup_value(memory, "foes", NULL);
+		g_assert_cmpuint(g_variant_n_children(foes), ==, 1);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* clock v1 -> v2: no weather on record yet */
+	stored = load_fixture("v3/world-v1.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	{
+		g_autoptr(GVariant) clock = NULL;
+		g_autoptr(GVariant) receipts = NULL;
+		g_autoptr(GVariant) weather = NULL;
+		guint64 seconds;
+		gint64 day;
+
+		clock = section(converted, "clock", &version);
+		g_assert_cmpuint(version, ==, 2);
+		g_assert_true(g_variant_lookup(clock, "seconds", "t", &seconds));
+		g_assert_cmpuint(seconds, ==, G_GUINT64_CONSTANT(12597431400));
+		g_assert_true(g_variant_lookup(clock, "weather-day", "x", &day));
+		g_assert_cmpint(day, ==, -1);
+		weather = g_variant_lookup_value(clock, "weather", G_VARIANT_TYPE_BYTESTRING);
+		g_assert_nonnull(weather);
+		g_assert_cmpuint(g_variant_get_size(weather), ==, 0);
+		receipts = section(converted, "receipts", &version);
+		g_assert_cmpuint(version, ==, 1);
+		g_assert_true(g_variant_lookup(receipts, "serial", "t", &seconds));
+		g_assert_cmpuint(seconds, ==, 77);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* cloud v1 -> v2: the inline save stays where it is, marked so */
 	stored = load_fixture("v3/cloud-v1-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 1);
 	cloud = section(converted, "cloud", &version);
-	g_assert_cmpuint(version, ==, 1);
+	g_assert_cmpuint(version, ==, 2);
 	slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(slots), ==, 1);
+	{
+		g_autoptr(GVariant) slot = NULL;
+		g_autoptr(GVariant) data = NULL;
+		guint64 generation;
+
+		slot = g_variant_get_child_value(slots, 0);
+		g_assert_true(g_variant_lookup(slot, "slot", "&s", &text));
+		g_assert_cmpstr(text, ==, "before-the-hold");
+		g_assert_true(g_variant_lookup(slot, "parts", "u", &number));
+		g_assert_cmpuint(number, ==, 0);
+		g_assert_true(g_variant_lookup(slot, "generation", "t", &generation));
+		g_assert_cmpuint(generation, ==, 0);
+		g_assert_true(g_variant_lookup(slot, "size", "u", &number));
+		g_assert_cmpuint(number, ==, 0);
+		data = g_variant_lookup_value(slot, "data", G_VARIANT_TYPE_BYTESTRING);
+		g_assert_nonnull(data);
+	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 
 	/* a cloud record of a newer server is refused */
 	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		"(uint32 3, {'cloud': <@a{sv} {}>}, {'cloud': uint32 2})", NULL, NULL, &error));
+		"(uint32 3, {'cloud': <@a{sv} {}>}, {'cloud': uint32 3})", NULL, NULL, &error));
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_null(converted);

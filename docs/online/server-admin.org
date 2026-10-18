@@ -84,6 +84,7 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =foe-attack-interval= | =1.5= | seconds between two blows of a foe (U17.1) |
 | =travel-wait-per-hour= | =0.5= | real seconds a fast journey online waits per game hour it takes (the realm's time never skips; U17.1) |
 | =travel-wait-max= | =60= | the longest real wait of a fast journey online, seconds (U17.1) |
+| =travel-encounters= | =false= | online fast journeys may be cut short by an ambush (librefall's travel encounters, with the server's map; classic never; U17.1) |
 | =cloud-slots= | =5= | cloud save slots per account (0: the realm keeps no cloud saves; U17.1) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.

@@ -509,6 +509,15 @@ lf_server_config_get_travel_wait_max(LfServerConfig *self);
 guint
 lf_server_config_get_cloud_slots(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_travel_encounters:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether online journeys may be cut short by an ambush
+ */
+gboolean
+lf_server_config_get_travel_encounters(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */
