@@ -4083,6 +4083,7 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_WORLDQUESTS_SHOW_OFFERS] = g_param_spec_boolean("worldquests-show-offers", NULL,
 		"Mark every world quest on offer on the travel map, not only the tracked ones (M13)", TRUE,
+		RW_FLAGS);
 
 	/**
 	 * LfConfig:worldquests-emissary-count:

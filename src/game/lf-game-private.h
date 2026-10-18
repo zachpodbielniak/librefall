@@ -265,7 +265,10 @@ lf_game_input_m13(
 );
 
 /* the world quest board's key (U13.2; lf-game-worldquests.c) */
+G_GNUC_INTERNAL void
 lf_game_input_world_quests(
+	LfGame   *game,
+	gboolean  ui_consumed
 );
 
 /*

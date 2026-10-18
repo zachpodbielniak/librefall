@@ -581,88 +581,6 @@ fishing:
   # A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides)
   timing-act: true
 
-hunts:
-  # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)
-  enabled: false
-  # On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13)
-  torment: true
-  # A prey tracked close may ambush the player: it appears behind them and strikes first (M13)
-  ambush: true
-  # Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13)
-  map-marks: true
-  # The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)
-  board-anywhere: false
-
-saves:
-  # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
-  dir: null
-  # Keep an automatic save slot ("autosave")
-  autosave: true
-  # Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave)
-  autosave-on-transition: true
-
-mods:
-  # Load mods at startup
-  enabled: true
-  # Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods)
-  search-paths: []
-  # Mod ids that are never loaded
-  disabled: []
-  # Built-in mods (shipped in data/mods) that are switched on; the others stay off
-  builtin-enabled: []
-  # Use world-data overrides (Daggerfall Unity WorldData JSON or YAML: blocks, locations, buildings) from mods and the loose WorldData directory
-  world-data: true
-  # Directory of loose world-data files, which win over every mod's (null: $XDG_DATA_HOME/librefall/WorldData)
-  world-data-path: null
-
-debug:
-  # Seed of the simulation's random source (0: seed from the clock) [0 .. 2147483647]
-  seed: 0
-  # Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) [0 .. 1]
-  fixed-dt: 0
-  # The player takes no damage
-  god-mode: false
-  # The player flies through walls and ignores gravity
-  noclip: false
-  # The player's spells cost no spell points and are never refused for lack of them
-  unlimited-magicka: false
-  # The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6)
-  spellmaker-anywhere: false
-  # The automap reveals every dungeon and interior whole on arrival
-  reveal-automap: false
-  # Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set)
-  perf-log: null
-  # The developer console drops down on the console key (Grave, ~) and runs code in a scripting runtime; always on in debug builds (M8)
-  console: false
-  # The runtime the developer console runs its lines in: lua, python, pygobject, js or c (the macro runtimes; one this build lacks is reported when a line runs) (M8)
-  console-runtime: "lua"
-
-replacements:
-  # Use the Daggerfall Unity loose-file packs (textures, UI art, sounds, music, fonts) of replacements.dir; off mounts none (mods still bring their own files)
-  enabled: true
-  # The directory of replacement packs, one subdirectory per pack in Daggerfall Unity's StreamingAssets layout (null: $XDG_DATA_HOME/librefall/replacements; a set directory must exist)
-  dir: null
-  # Pack ids in their order, the one that wins first (the Overhauls window writes it); packs not named follow by id
-  order: []
-  # Pack ids that are switched off (the Overhauls window writes it)
-  disabled: []
-
-dfmod:
-  # A directory of Daggerfall Unity .dfmod bundles whose textures, sounds and data are used as loose-file overrides (null: none besides dfmod.dfu-path)
-  mods-dir: null
-  # Your Daggerfall Unity install; the .dfmod bundles in its DaggerfallUnity_Data/StreamingAssets/Mods load (null: see dfmod.autodetect)
-  dfu-path: null
-  # Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset
-  autodetect: false
-  # .dfmod bundles (file names without .dfmod, any case) that are never loaded
-  disabled: []
-
-morrowind:
-  # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)
-  path: null
-  # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
-  autodetect: true
-
 worldquests:
   # World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only)
   enabled: false
@@ -676,6 +594,18 @@ worldquests:
   emissary-count: 3
   # Gold the emissary's bonus pays besides a rare piece of gear (M13) [0 .. 100000]
   emissary-gold: 500
+
+hunts:
+  # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)
+  enabled: false
+  # On hard and nightmare hunts the prey harries its hunter every few hours: its minions attack, a curse slows the player's steps or spoils the aim, or it steals gold (M13)
+  torment: true
+  # A prey tracked close may ambush the player: it appears behind them and strikes first (M13)
+  ambush: true
+  # Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13)
+  map-marks: true
+  # The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)
+  board-anywhere: false
 
 gates:
   # Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world)
@@ -807,6 +737,76 @@ activities:
   # Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing)
   anywhere: false
 
+saves:
+  # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
+  dir: null
+  # Keep an automatic save slot ("autosave")
+  autosave: true
+  # Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave)
+  autosave-on-transition: true
+
+mods:
+  # Load mods at startup
+  enabled: true
+  # Extra mod directories (searched after $XDG_DATA_HOME/librefall/mods)
+  search-paths: []
+  # Mod ids that are never loaded
+  disabled: []
+  # Built-in mods (shipped in data/mods) that are switched on; the others stay off
+  builtin-enabled: []
+  # Use world-data overrides (Daggerfall Unity WorldData JSON or YAML: blocks, locations, buildings) from mods and the loose WorldData directory
+  world-data: true
+  # Directory of loose world-data files, which win over every mod's (null: $XDG_DATA_HOME/librefall/WorldData)
+  world-data-path: null
+
+debug:
+  # Seed of the simulation's random source (0: seed from the clock) [0 .. 2147483647]
+  seed: 0
+  # Fixed simulation tick in seconds, for reproducible runs (0: follow the frame time) [0 .. 1]
+  fixed-dt: 0
+  # The player takes no damage
+  god-mode: false
+  # The player flies through walls and ignores gravity
+  noclip: false
+  # The player's spells cost no spell points and are never refused for lack of them
+  unlimited-magicka: false
+  # The spellmaker, potion maker and item maker open anywhere, not only through the Mages Guild's services (M6)
+  spellmaker-anywhere: false
+  # The automap reveals every dungeon and interior whole on arrival
+  reveal-automap: false
+  # Write the frame timing breakdown (docs/world/performance.org) to this file, or to standard error for "-" or "stderr" (null: off unless LIBREFALL_PERF_LOG is set)
+  perf-log: null
+  # The developer console drops down on the console key (Grave, ~) and runs code in a scripting runtime; always on in debug builds (M8)
+  console: false
+  # The runtime the developer console runs its lines in: lua, python, pygobject, js or c (the macro runtimes; one this build lacks is reported when a line runs) (M8)
+  console-runtime: "lua"
+
+replacements:
+  # Use the Daggerfall Unity loose-file packs (textures, UI art, sounds, music, fonts) of replacements.dir; off mounts none (mods still bring their own files)
+  enabled: true
+  # The directory of replacement packs, one subdirectory per pack in Daggerfall Unity's StreamingAssets layout (null: $XDG_DATA_HOME/librefall/replacements; a set directory must exist)
+  dir: null
+  # Pack ids in their order, the one that wins first (the Overhauls window writes it); packs not named follow by id
+  order: []
+  # Pack ids that are switched off (the Overhauls window writes it)
+  disabled: []
+
+dfmod:
+  # A directory of Daggerfall Unity .dfmod bundles whose textures, sounds and data are used as loose-file overrides (null: none besides dfmod.dfu-path)
+  mods-dir: null
+  # Your Daggerfall Unity install; the .dfmod bundles in its DaggerfallUnity_Data/StreamingAssets/Mods load (null: see dfmod.autodetect)
+  dfu-path: null
+  # Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset
+  autodetect: false
+  # .dfmod bundles (file names without .dfmod, any case) that are never loaded
+  disabled: []
+
+morrowind:
+  # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)
+  path: null
+  # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
+  autodetect: true
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]
@@ -831,27 +831,27 @@ input:
   auto-run: ["MouseMiddle"]
   automap: ["M"]
   call-steed: ["Pause"]
-  camp: ["RightShift"]
-  campfire: ["RightControl"]
+  camp: ["KP6"]
+  campfire: ["KP7"]
   cast-spell: ["Backspace"]
   center-view: ["Home"]
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
   delve-board: ["KPAdd"]
+  estate: ["KP4"]
   fish: ["F"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]
-  holdings: ["KPSubtract"]
   hud-layout: ["End"]
-  hunt-board: ["KPAdd"]
+  hunt-board: ["KP3"]
   interaction-wheel: ["Tab"]
   inventory: ["I"]
   item-maker: ["Equal"]
   jump: ["Space"]
   keybindings: ["K"]
-  law: ["KPSubtract"]
+  law: ["KP8"]
   look-down: ["Delete"]
   look-up: ["Insert"]
   loot-codex: ["Apostrophe"]
@@ -890,7 +890,7 @@ input:
   spellmaker: ["F8"]
   strafe-left: ["A"]
   strafe-right: ["D"]
-  survival-use: ["RightAlt"]
+  survival-use: ["KP5"]
   switch-hand: ["H"]
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]
@@ -904,7 +904,7 @@ input:
   ui-middle-click: ["PadX"]
   ui-right-click: ["PadY"]
   use-magic-item: ["U", "N"]
-  world-quests: []
+  world-quests: ["KP2"]
 
 # Optional features: id: true|false or a mapping with enabled: and
 # feature-specific options.  See docs/features/.
