@@ -502,7 +502,9 @@ lf_online_display_name_is_valid(const gchar *name);
  * @map_x: (out) (optional): the map pixel X (0 for a custom interior)
  * @map_y: (out) (optional): the map pixel Y (0 for a custom interior)
  *
- * Parses a room key: "exterior:X,Y", "dungeon:X,Y",
+ * Parses a room key: "exterior:X,Y", "dungeon:X,Y" (M19: or
+ * "dungeon:X,Y:TAG" for a custom dungeon of that pixel, a tag of 1 to
+ * 48 letters, digits, '-', '_' or '.'),
  * "interior:X,Y:BX,BY:R" or "interior:custom:NAME", with the map pixel
  * inside Daggerfall's 1000 x 500 map, block numbers and the record below
  * 1024, and a custom name of 1 to 64 letters, digits, '_', '-' or '.'.

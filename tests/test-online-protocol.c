@@ -260,7 +260,23 @@ test_room_keys(void)
 	g_assert_false(lf_online_room_key_parse("exterior:-1,0", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("exterior:01,2", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("exterior:1,2 ", NULL, NULL, NULL));
-	g_assert_false(lf_online_room_key_parse("dungeon:1,2:3", NULL, NULL, NULL));
+	/* M19 (U19.4): a custom dungeon of the pixel has a tag; a bad tag is no room */
+	g_assert_true(lf_online_room_key_parse("dungeon:1,2:3", &kind, &x, &y));
+	g_assert_cmpint(kind, ==, LF_ONLINE_SPACE_DUNGEON);
+	g_assert_cmpint(x, ==, 1);
+	g_assert_cmpint(y, ==, 2);
+	g_assert_true(lf_online_room_key_parse("dungeon:100,200:sd-3-1", NULL, NULL, NULL));
+	g_assert_true(lf_online_room_key_parse("dungeon:100,200:plane-1.a_b", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a b", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a:b", NULL, NULL, NULL));
+	g_assert_false(lf_online_room_key_parse("dungeon:1,2:a/b", NULL, NULL, NULL));
+	{
+		g_autofree gchar *long_tag = g_strnfill(49, 'a');
+		g_autofree gchar *key = g_strconcat("dungeon:1,2:", long_tag, NULL);
+
+		g_assert_false(lf_online_room_key_parse(key, NULL, NULL, NULL));
+	}
 	g_assert_false(lf_online_room_key_parse("interior:1,2:3,4", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:1,2:3,4:1024", NULL, NULL, NULL));
 	g_assert_false(lf_online_room_key_parse("interior:custom:", NULL, NULL, NULL));

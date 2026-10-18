@@ -103,6 +103,7 @@ struct _LfServer {
 	LfServerGroups   *groups;      /* U16.3 */
 	LfServerWorld    *world;       /* U17.1 */
 	LfServerBots     *bots;        /* U17.3 */
+	LfServerContent  *content;     /* M19 (U19.4) */
 	GHashTable       *by_account;  /* account -> Peer* (borrowed), U17.3 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
@@ -1008,6 +1009,10 @@ on_message(
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
 	default:
+		/* M19 (U19.4): the big content's action */
+		if (lf_server_content_handle(self->content, lf_server_identity_get_account(peer->identity),
+		                             opcode, payload))
+			break;
 		/* U17.3: a player's request for bots */
 		if (lf_server_bots_handle(self->bots, lf_server_identity_get_account(peer->identity),
 		                          opcode, payload))
@@ -1169,6 +1174,8 @@ on_tick(
 	lf_server_world_tick(self->world, step);
 	/* U17.3: the bots think on the room the world just ran */
 	lf_server_bots_tick(self->bots, step);
+	/* M19 (U19.4): the serpent's strikes, the runs' time */
+	lf_server_content_tick(self->content, step);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1279,6 +1286,7 @@ lf_server_dispose(GObject *object)
 	}
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
+	g_clear_object(&self->content);
 	g_clear_object(&self->bots);
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
@@ -1436,6 +1444,8 @@ lf_server_new(
 
 	/* --- U17.3: the realm's bots (after the realm: they take its seats) --- */
 	self->bots = lf_server_bots_new(self);
+	/* --- M19 (U19.4): the big content (after the world and the bots it follows) --- */
+	self->content = lf_server_content_new(self);
 
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
@@ -1501,6 +1511,8 @@ lf_server_stop(LfServer *self)
 	if (!self->running)
 		return;
 
+	/* M19 (U19.4): the runs end first */
+	lf_server_content_clear(self->content);
 	/* U17.3: the bots leave first: their groups are not stored with them */
 	lf_server_bots_clear(self->bots);
 
@@ -1812,6 +1824,28 @@ lf_server_list_room_players(
 	return out;
 }
 
+GPtrArray *
+lf_server_list_players(LfServer *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	GPtrArray *out;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	out = g_ptr_array_new_with_free_func(g_free);
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0 && peer->room != NULL)
+			g_ptr_array_add(out, g_strdup(lf_server_identity_get_account(peer->identity)));
+	}
+	g_ptr_array_sort_values(out, (GCompareFunc)g_strcmp0);
+	return out;
+}
+
 gboolean
 lf_server_is_player_guest(
 	LfServer    *self,
@@ -1832,6 +1866,13 @@ gboolean
 lf_server_account_is_bot(const gchar *account)
 {
 	return account != NULL && g_str_has_prefix(account, LF_SERVER_BOT_PREFIX);
+}
+
+LfServerContent *
+lf_server_get_content(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->content;
 }
 
 LfServerBots *

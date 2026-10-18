@@ -259,7 +259,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Detailed ships | =Detailed-Ships= | missing | with credit | wdr | S | 15 |
 | Ocean holes to drowned dungeons | =Ocean-Holes= | missing | re-derive | deep waters | M | 15 |
 | Eltheric Ocean past the map edge | =Eltheric-Ocean= | missing | MIT | lrg | L | 15 |
-| Sea serpent world event | =Sea-Serpent= | missing | MIT | server, ships | L | 19 |
+| Sea serpent world event | =Sea-Serpent= | done (U19.4: =LfSerpentFight= on M15's sea offline, the realm's serpent for the ships of a sea room; [[file:../bigcontent/sea-serpent.org][bigcontent/sea-serpent.org]]) | MIT | server, ships | L | 19 |
 
 ** Online
 
@@ -287,8 +287,8 @@ DFO: WebSocket JSON frames to a Cloudflare Worker relay; one Durable Object per 
 | Player housing anywhere, home votes, rent | HOME1, HOME-VOTE | missing | rooms, market | L | 18 |
 | Party travel, shared quests, instances | QUEST-PARTY, =Instances= | missing | rooms, parties | M | 19 |
 | Duels, wild PvP zone, arena ladder | DUEL1, =Wild-Zone=, =Arena= | missing | referee, =LrgMmoMatchmaker= / =Season= | L | 19 |
-| World bosses: Oblivion gates, town raids, super dungeons, Elite Gates | =World-Bosses=, =Elite-Gates= | missing | rooms, instances | L | 19 |
-| Sigil sets, Firmament star tree | =Sigil-Sets=, =Firmament= | missing | realm | L | 19 |
+| World bosses: Oblivion gates, town raids, super dungeons, Elite Gates | =World-Bosses=, =Elite-Gates= | partial: super dungeons and Elite Gates done (U19.4: wings as realm rooms with group scaling, Elite Gates over M13's gates offline and on the realm clock; [[file:../bigcontent/super-dungeons.org][bigcontent/super-dungeons.org]], [[file:../bigcontent/elite-gates.org][elite-gates.org]]); world raids, world bosses and town raids are U19.3 | rooms, instances | L | 19 |
+| Sigil sets, Firmament star tree | =Sigil-Sets=, =Firmament= | done (U19.4: four sigil sets with attuned bonuses and a tree of 18 stars in four constellations, a section of the save and of the realm character, their effects through the formula hooks; [[file:../bigcontent/sigils.org][bigcontent/sigils.org]], [[file:../bigcontent/firmament.org][firmament.org]]) | realm | L | 19 |
 | Player guilds, Chapters (NPC guilds held online) | =Guild-Overhaul=, =Chapters-Arc= | missing | social | L | 20 |
 | Seats, kingdoms, sieges, crowns | =Seats-Arc= | missing | guilds, referee | L | 20 |
 | Legacy and weddings online, tavern tables online | =Legacy-Arc=, =Tavern-Cards= | missing | realm | M | 20 |
@@ -330,7 +330,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
 | Gear tiers in WoW's colours | loot | 11: done (=v0.5.0=, [[file:m11-contract.org][m11-contract.org]]) |
 | Delves with tiers, like WoW's | dungeons, companion | 12 (solo): done (=v0.6.0=, [[file:../delves/delves.org][delves/delves.org]]), 19 (groups) |
-| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
+| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared: U19.4, [[file:../bigcontent/shared-quests.org][bigcontent/shared-quests.org]]) |
 | Hunts like retail WoW's prey system | quest, AI | 13 |
 | Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13 |
 | Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13 |

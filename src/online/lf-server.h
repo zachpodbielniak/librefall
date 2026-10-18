@@ -458,6 +458,15 @@ lf_server_list_room_players(
 );
 
 /**
+ * lf_server_list_players:
+ * @self: an #LfServer
+ * Returns: (transfer full) (element-type utf8): the accounts playing in
+ *   a room (bots included), sorted
+ */
+GPtrArray *
+lf_server_list_players(LfServer *self);
+
+/**
  * lf_server_is_player_guest:
  * @self: an #LfServer
  * @account: a playing account

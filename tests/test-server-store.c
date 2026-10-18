@@ -539,9 +539,10 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v1-tamsin.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	/* v1 -> v2 (renown, worn items) -> v3 (the big content's ledger) */
+	g_assert_cmpuint(steps, ==, 2);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 2);
+	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Tamsin");
 	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
@@ -554,6 +555,68 @@ test_world_records(void)
 	g_assert_cmpuint(g_variant_n_children(equipped), ==, 0);
 	inventory = section(converted, "inventory", &version);
 	g_assert_cmpuint(version, ==, 1);
+	/* the ledger the third version adds: empty, and one the ledger accepts */
+	{
+		g_autoptr(LfContentLedger) ledger = NULL;
+		g_autoptr(GVariant) content = NULL;
+
+		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(content);
+		ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
+		g_assert_true(lf_content_ledger_restore_state(ledger, content, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_content_ledger_get_points_earned(ledger), ==, 0);
+		g_assert_cmpuint(lf_content_ledger_list_sigils(ledger)->len, ==, 0);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* a character of the format 3 at version 2 (the big content's ledger is missing): one step,
+	 * every other field as it was */
+	stored = load_fixture("v3/character-v2-brann.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	g_clear_pointer(&character, g_variant_unref);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 3);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Brann");
+	g_assert_true(g_variant_lookup(character, "level", "u", &number));
+	g_assert_cmpuint(number, ==, 12);
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 4321);
+	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
+	g_assert_cmpint(renown, ==, 31);
+	g_clear_pointer(&equipped, g_variant_unref);
+	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
+	g_assert_nonnull(equipped);
+	g_assert_cmpuint(g_variant_n_children(equipped), ==, 1);
+	{
+		g_autoptr(GVariant) content = NULL;
+		g_autoptr(GVariant) items = NULL;
+
+		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(content);
+		g_assert_true(g_variant_is_of_type(content, G_VARIANT_TYPE_VARDICT));
+		g_clear_pointer(&inventory, g_variant_unref);
+		inventory = section(converted, "inventory", &version);
+		items = g_variant_lookup_value(inventory, "items", G_VARIANT_TYPE("a(tsyuay)"));
+		g_assert_cmpuint(g_variant_n_children(items), ==, 2);
+	}
+	/* a record of a newer server is refused */
+	{
+		g_autoptr(GVariant) newer = NULL;
+		g_autoptr(GVariant) refused = NULL;
+
+		newer = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+			"(uint32 3, {'character': <@a{sv} {}>}, {'character': uint32 4})", NULL, NULL, &error));
+		g_assert_no_error(error);
+		refused = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, newer, &steps, &error);
+		g_assert_null(refused);
+		g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+		g_clear_error(&error);
+	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 

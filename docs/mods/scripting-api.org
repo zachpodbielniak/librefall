@@ -813,6 +813,29 @@ The session's =LfBots=: bot companions (=bots.companions=) and brains on the pla
 | =say(id, reason)= | boolean | a line for a chat reason (forced: no pause), through the =bot-chat= hook |
 | =update_us()=, =thinks()= | integers | the last frame's cost and thinks |
 
+** lf.bigcontent (=src/scripting/lf-script-api-bigcontent.c=, M19 U19.4; [[file:../bigcontent/00_index.org][bigcontent/]])
+
+The session's =LfBigContent=: the character's sigils and Firmament stars, super dungeons, Elite Gates and the sea serpent.  Most functions raise with the reason when the option is off or the ledger refuses (a star without its points, a sigil not owned).  Effect kinds are the nicks =attack-damage=, =to-hit=, =armor=, =gold=, =price=, =move-speed=, =spell-cost=, =spell-magnitude=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()=, =party_size()= | boolean, integer | =bigcontent.enabled=, =bigcontent.party-size= |
+| =points()=, =points_earned()= | integers | free Firmament points, all earned |
+| =add_points(n [, reason])= | integer | earn points (ignored while off); the free points |
+| =nodes()=, =unlock(id)=, =refund(id)=, =respec()= | string / boolean | lit stars ("a,b"); light, take back one, take back all (the gold) |
+| =sigils()=, =sigil_count(id)= | string ("id:n,id:n"), integer | the sigils owned |
+| =give_sigil(set [, seed])= | string | roll a sigil of the set, the piece the character has fewest of |
+| =attune(id)=, =unattune(id)=, =attuned()=, =set_pieces(set)= | boolean / string / integer | the attuned sigils |
+| =effect(kind)= | integer | the ledger's total of the kind |
+| =lockout(key)=, =clears(key)= | integers | the game second a lockout ends at (0: none), clears counted ("super:ID", "elite:GRADE", "serpent:ID", "shared") |
+| =enter_super(id [, wing])=, =abandon_super()= | boolean | enter a wing (street, or the wing before); forget the run |
+| =super_run()=, =super_cleared()=, =keeper()= | id or =nil=, integer, load id or =nil= | the run, wings cleared, the current keeper's body |
+| =open_elite(grade)=, =elite_grade()=, =elite_next(grade)= | boolean, id or =nil=, integer | open an Elite Gate by hand; the open one's grade; the next window's game second |
+| =summon_serpent(id)=, =serpent()=, =serpent_health()=, =serpent_max_health()=, =serpent_phase()= | boolean, id or =nil=, integers, nick or =nil= | raise a serpent under the ship at the helm; the fight |
+| =harpoon()= | integer | the player's harpoon: the damage dealt |
+| =update([seconds])= | =true= | one tick (tests, scripts) |
+| =announcement()= | string or =nil= | the last announcement |
+
 ** lf.mod (=src/scripting/lf-script-api-mod.c=, M8 U8.7; [[file:settings.org][settings.org]])
 
 A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling mod.  Scripts not loaded by the mod host have no settings store and raise =LF_ERROR_UNSUPPORTED=.

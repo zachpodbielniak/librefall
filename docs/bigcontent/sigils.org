@@ -1,0 +1,46 @@
+#+title: Sigil sets
+#+description: Sigils, attuning, set bonuses, the effects and the formula hooks they reach, the ledger and its saved state (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent sigils m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A sigil is a small mark taken from the big content's keepers, gates and serpents.  They come in sets of two to eight pieces ([[file:catalogue.org][catalogue.org]]), one piece to a slot.  Owning a sigil does nothing; /attuning/ it does: at most =LF_SIGIL_SLOTS= (6) sigils are attuned at once, a sigil in a slot that another already holds takes its place, and a set's *bonuses* count its attuned pieces (two pieces give the first bonus, more pieces the later ones; every bonus a set's attuned pieces reach adds up).
+
+* Where they come from
+
+Rewards ([[file:scaling.org][scaling.org]]) name a set and a chance: =lf_content_ledger_roll_sigil()= rolls the piece the character owns fewest of (the seed picks among the ties), so a set fills before it repeats.  The Drowned Reliquary and the realm's Elite Gate runs, the Ashen Vault, the Hollow of Seven Doors (70 %), the Elite Gates and the sea serpents each name a set.
+
+* The ledger
+
+=LfContentLedger= (=src/bigcontent/lf-content-ledger.h=) is one character's standing in the big content: sigils owned (=a{su}=), the attuned ones (=as=, in order), the Firmament points earned and the stars lit ([[file:firmament.org][firmament.org]]), lockouts (=a{st}=, the time each ends at) and clears (=a{su}=, how often each was cleared).  It emits =changed=.  =lf_content_ledger_get_effect(kind)= totals the kind over the bonuses the attuned pieces reach and the lit stars.
+
+Its saved state is an =a{sv}= (=sigils=, =attuned=, =earned=, =nodes=, =lockouts=, =clears=); the offline game saves it inside the =bigcontent= section ([[file:overview.org][overview]]) and the realm inside the realm character's =content= key ([[file:server.org][server.org]], "Saved state").  =lf_content_ledger_restore_state()= stages and checks the whole state and refuses it with =LF_ERROR_INVALID_DATA= when it is not an =a{sv}=, a count is zero or above 1000, more sigils are attuned than slots, an attuned sigil is not owned or two share a slot, a star is lit without the stars it requires (or before them), more points are spent than were earned, or a key is empty or too long; nothing changes then.  Ids the catalogue does not know (a mod's, removed) are kept and count for nothing.
+
+* The effects
+
+Eight kinds; each reaches the game through a formula hook ([[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) of =LfBigContent=, connected only while its total is not zero (the bus's fast path stays fast otherwise) and only while =bigcontent.enabled= is on:
+
+| Kind | Hook | Effect |
+|------+------+--------|
+| =attack-damage= | =formula-attack-damage= | the player's rolled damage times (100 + amount) / 100 |
+| =to-hit= | =formula-to-hit= | amount points added to the player's chance |
+| =armor= | =formula-armor= | amount points off the armour value of a foe's chance, when the player is struck (lower is better armour) |
+| =gold= | =formula-gold= | gold in piles and on bodies times (100 + amount) / 100 |
+| =price= | =formula-price= | what the player sells for, more; what shops ask, less |
+| =move-speed= | =formula-move-speed= | the player's speed times (1 + amount / 100) |
+| =spell-cost= | =formula-spell-cost= | the player's spell costs times (100 - amount) / 100 (at most 90 off) |
+| =spell-magnitude= | =formula-spell-magnitude= | the player's effects' magnitude times (100 + amount) / 100 |
+
+On a realm the totals come from the realm's ledger ("ledger" event, [[file:server.org][server.org]]) and replace the local ones until the player is offline again (=lf_big_content_set_remote_effects()=).
+
+* Commands
+
+=/content sigils=, =/content attune ID=, =/content unattune ID= (offline and on the realm), =lf.bigcontent.sigils()=, =sigil_count()=, =give_sigil()=, =attune()=, =unattune()=, =attuned()=, =set_pieces()=, =effect()= for scripts.
+
+* Tests
+
+=tests/test-content-defs.c= (the ledger: owning, attuning, slots, the limit, the bonuses' totals, rolling, saving and every refusal) and =tests/test-big-content.c= (every effect through its hook, the hooks leaving the bus, the realm's totals replacing the ledger's).

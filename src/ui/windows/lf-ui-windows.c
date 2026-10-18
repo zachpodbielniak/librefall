@@ -1718,7 +1718,7 @@ lf_ui_windows_install(
 	    !lf_ui_survival_install(ui, session, &local) ||
 	    /* M13 (U13.8): the guards' challenge box (the law page is built
 	     * on first open) */
-	    !lf_ui_law_window_install(ui, session, &local)) {
+	    !lf_ui_law_window_install(ui, session, &local) ||
 	    /* M15 (U15.1): the harbour window (shipyards, crew halls) */
 	    !lf_ui_sea_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {

@@ -232,6 +232,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_ACTIVITY_EVENT:
 	/* M16 (U16.3): a group member's kill near the player */
 	case LF_HOOK_PARTY_KILL_CREDIT:
+	/* M19 (U19.4): the big content's events */
+	case LF_HOOK_BIG_CONTENT_EVENT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

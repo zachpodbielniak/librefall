@@ -1,0 +1,30 @@
+#+title: Elite Gates
+#+description: Elite Gates over M13's Oblivion gates, offline and on the realm (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent elite-gates m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+An Elite Gate is a harder Oblivion gate ([[file:../events/gates.org][events/gates.org]]): its plane's Daedra and its warden are stronger by the grade's multipliers, it needs a character who has already closed ordinary gates, it collapses sooner, and closing it by the sigil pays more and gives a sigil of the Ember Oath.  Two grades are built in: the Ember Gate (level 8, two ordinary gates closed first, health times 2.2, damage times 1.4, collapses after 36 game hours) and the Void Gate (level 16, five gates, 3.4 and 1.9, 48 hours, groups of three to ten online).
+
+* Offline
+
+=lf_big_content_open_elite_gate()= and the scheduler open an ordinary M13 gate (=lf_gates_open_near_player()=) and mark it as the grade's.  =LfGates= is not changed: everything is its public API and hooks.
+
+- *The scheduler* (=gates.enabled= and =bigcontent.elite-gates=): per grade, windows of =interval-hours= drawn from the game's seed with =lf_gates_schedule_window()= (the same draw, another seed), windows that passed ashore after a long rest lost beyond the last 64.  A window that has come opens the gate when the player's level reaches =min-level=, =lf_gates_get_closed_count()= reaches =closed-gates= and no gate is open; otherwise it is lost.  =lf_big_content_get_elite_next_opening()= foretells the next one.
+- *Scaling*: after the gates' own scaling of a plane's Daedra (the hook runs after it) their health and damage scale are multiplied by the grade's =health= and =damage=; the keep's warden, which the gates promote to a champion after its spawn, is scaled once afterwards.
+- *The lifetime*: the grade's =lifetime-hours= of game time; a gate that outlives it collapses (=LF_GATE_CLOSE_COLLAPSED=: no reward, announced).
+- *The reward*: closing it by the sigil (the =gate-closed= hook, reason =sigil=): gold (=gold-per-level= times the level), a gear piece, a sigil of the set, Firmament points, the clear counted.
+
+Hooks: =big-content-event= with kinds =elite-opened= and =elite-closed= (number 1 when closed by the sigil).  =lf.bigcontent.open_elite()=, =elite_grade()=, =elite_next()=; =/content elite GRADE=.
+
+* On a realm
+
+[[file:server.org][server.org]]: the realm schedules a window per grade on its clock (=content-elite:<grade>= events: every =interval-hours= game hours; the same draw seeded from the realm's name); an opened gate is announced to every player (=elite-open=) and stays open for its lifetime on the realm clock (=elite-closed= when it ends).  While it is open a group's leader runs it (=/content start elite GRADE=): the group's size within the grade's group sizes, every human at the grade's level; the run is one wing (the grade's blocks, the Oblivion roster of the group's level, the warden as the keeper with the grade's multipliers) in a room =dungeon:X,Y:eg-<run>-1=.  The reward is the grade's, to every human; an Elite Gate has no lockout.
+
+* Tests
+
+=tests/test-big-content.c= (the Daedra's health exactly 2.2 times an ordinary gate's, the warden once, the reward, the collapse, the scheduler waiting for two closed gates and opening on time) and =tests/test-server-content.c= (hand-opened and scheduled gates, the announcement, the run, the expiry).

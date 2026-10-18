@@ -1191,10 +1191,11 @@ test_character_fixture(void)
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	/* v1 -> v2 (renown, worn items), v2 -> v3 (the big content's ledger, M19) */
+	g_assert_cmpuint(steps, ==, 2);
 	document = lrg_save_document_new_from_variant(converted, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 2);
+	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 3);
 	g_assert_cmpuint(lrg_save_document_get_section_version(document, "inventory"), ==, 1);
 	character = lrg_save_document_get_section(document, "character");
 	g_assert_true(g_variant_lookup(character, "name", "&s", &name));

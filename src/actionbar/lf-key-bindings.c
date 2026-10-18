@@ -130,6 +130,8 @@ static const struct {
 	{ "ship-anchor", "Drop or weigh the anchor", "movement" },
 	{ "ship-sail-raise", "Set more sail", "movement" },
 	{ "ship-sail-lower", "Take in sail", "movement" },
+	/* M19 (U19.4): unbound by default (bigcontent.serpents) */
+	{ "harpoon", "Throw a harpoon at the sea serpent", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

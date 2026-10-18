@@ -285,6 +285,16 @@ With =sea.enabled= you sail your own ships ([[file:../sea/00_index.org][sea/]]);
 - *Deep water*: the sea has a floor (=sea.deep-water=): swim down (Crouch) to the seabed; shallows, deep water and the abyss lie further out.
 - *Lighthouses* burn from dusk to dawn: their beams show the harbours from far out.
 
+* Big content (M19)
+
+Off in a plain run.  With =bigcontent.enabled= ([[file:options.org][options.org]], =bigcontent=) the game has *sigils* and the *Firmament*, and three kinds of content that need a good character (or a group): *super dungeons*, *Elite Gates* and the *sea serpent* ([[file:../bigcontent/00_index.org][bigcontent/]]).  =/content= (typed into a macro or the console's macro line) lists and drives it all; while you play on a realm that runs the content, the realm answers it ([[file:../bigcontent/server.org][bigcontent/server.org]]).
+
+- *Super dungeons*: =/content dungeons= lists them, =/content enter ID= takes you into the first wing (near the dungeon's entrance, or from anywhere with =bigcontent.anywhere=), =/content enter ID 1= into the next once the first is cleared.  Each wing is a dungeon of its own with a named keeper at the far end; the keeper's fall opens the next wing, the last one's pays gold, a gear piece, a sigil and Firmament points, and locks the full reward for a week of game time.
+- *Elite Gates*: with =gates.enabled= too, harder Oblivion gates open now and then once you have closed enough ordinary ones; their Daedra are stronger and closing one gives a sigil of the Ember Oath.
+- *The sea serpent*: with =sea.enabled=, a serpent may rise while you sail in deep water.  It strikes your ship's hull (never sinking it); throw harpoons (the =harpoon= action, unbound by default, or =/content harpoon=) and let the crew help.
+- *Sigils*: =/content sigils= shows what you own; =/content attune ID= attunes up to six, and the bonuses of a set grow with the attuned pieces.
+- *The Firmament*: =/content firmament= lists the stars; a point every five levels and from the content above; =/content unlock ID= lights one, =/content refund ID= and =/content respec= take them back (the respec costs gold).
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

@@ -163,6 +163,7 @@ typedef struct {
 	GPtrArray *items;        /* Item* */
 	GArray    *equipped;     /* guint64 */
 	GPtrArray *history;      /* GVariant* receipts, newest last */
+	LfContentLedger *ledger; /* M19 (U19.4): sigils, the Firmament, lockouts */
 	/* runtime only */
 	gboolean   online;
 	gboolean   dead;
@@ -694,7 +695,21 @@ character_free(gpointer data)
 	g_ptr_array_unref(c->items);
 	g_array_unref(c->equipped);
 	g_ptr_array_unref(c->history);
+	if (c->ledger != NULL) {
+		g_signal_handlers_disconnect_by_data(c->ledger, c);
+		g_object_unref(c->ledger);
+	}
 	g_free(c);
+}
+
+/* a change of the ledger is a change of the character */
+static void
+on_ledger_changed(
+	LfContentLedger *ledger,
+	gpointer         user_data
+){
+	(void)ledger;
+	((Character *)user_data)->dirty = TRUE;
 }
 
 static Character *
@@ -716,6 +731,8 @@ character_new(const gchar *account)
 	c->class_name = g_strdup("");
 	c->max_magicka = c->attributes[1];
 	c->magicka = c->max_magicka;
+	c->ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
+	g_signal_connect(c->ledger, "changed", G_CALLBACK(on_ledger_changed), c);
 	return c;
 }
 
@@ -777,6 +794,7 @@ character_section(Character *c)
 	for (i = 0; i < c->history->len; i++)
 		g_variant_builder_add_value(&history, (GVariant *)g_ptr_array_index(c->history, i));
 	g_variant_dict_insert_value(&dict, "history", g_variant_builder_end(&history));
+	g_variant_dict_insert_value(&dict, "content", lf_content_ledger_save_state(c->ledger));
 	return g_variant_dict_end(&dict);
 }
 
@@ -791,6 +809,7 @@ character_load_section(
 	g_autoptr(GVariant) attributes = NULL;
 	g_autoptr(GVariant) equipped = NULL;
 	g_autoptr(GVariant) history = NULL;
+	g_autoptr(GVariant) content = NULL;
 	g_autoptr(GVariant) items = NULL;
 	const gchar *text;
 	guint32 u;
@@ -840,6 +859,15 @@ character_load_section(
 		g_variant_iter_init(&iter, history);
 		while ((receipt = g_variant_iter_next_value(&iter)) != NULL)
 			g_ptr_array_add(c->history, receipt);
+	}
+	/* M19: the ledger; one the ledger refuses costs the big content, never the character */
+	content = g_variant_lookup_value(section, "content", G_VARIANT_TYPE_VARDICT);
+	if (content != NULL) {
+		g_autoptr(GError) refused = NULL;
+
+		if (!lf_content_ledger_restore_state(c->ledger, content, &refused))
+			g_warning("online server: character %s: the big content's ledger is skipped: %s", c->account,
+			          refused->message);
 	}
 	if (inventory != NULL) {
 		items = g_variant_lookup_value(inventory, "items", G_VARIANT_TYPE("a(tsyuay)"));
@@ -3659,6 +3687,10 @@ lf_server_world_handle(
 			/* LfServerBots answers it first when the realm has bots */
 			refuse(self, account, "this realm has no bots");
 			break;
+		case LF_WORLD_ACTION_CONTENT:
+			/* LfServerContent answers it first when the realm runs the big content */
+			refuse(self, account, "this realm has no big content");
+			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
 			send_character(self, c);
@@ -4271,6 +4303,19 @@ lf_server_world_get_character(
 		                            : g_variant_new_array(G_VARIANT_TYPE("(tsyuay)"), NULL, 0));
 		return g_variant_ref_sink(g_variant_dict_end(&dict));
 	}
+}
+
+LfContentLedger *
+lf_server_world_get_ledger(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	c = character_get(self, account);
+	return c != NULL ? c->ledger : NULL;
 }
 
 gint

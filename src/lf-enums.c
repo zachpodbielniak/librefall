@@ -179,6 +179,7 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_ACTIVITY_EVENT, "activity-event"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_PARTY_KILL_CREDIT, "party-kill-credit"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_BOT_CHAT, "bot-chat"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_BIG_CONTENT_EVENT, "big-content-event"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

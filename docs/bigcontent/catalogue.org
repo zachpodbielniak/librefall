@@ -1,0 +1,44 @@
+#+title: The big content catalogue
+#+description: data/big-content.yaml: sigil sets, super dungeons, Elite Gates, sea serpents, the Firmament and the shared quests' rules; the reader's checks (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent catalogue m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=data/big-content.yaml= is built into the library (=rules.mk= makes =lf_big_content_catalogue= of it) and read by =lf_content_catalogue_parse()=.  It holds our own names and text only: mobile ids, region and map numbers are numbers, no Bethesda text or data.  A mod or a test may parse another document; the reader stages the whole document and returns nothing when any part is wrong, so a bad file adds nothing.  =lf_content_catalogue_get_builtin()= is the one the game and the realm run.
+
+* Sections
+
+=version: 1= first.  Every list entry has a unique =id= (1 .. 48 letters, digits, =-=, =_=).
+
+| Section | Fields |
+|---------+--------|
+| =sigil-sets= | =id=, =name=, =text=, =pieces= (2 .. 8: =id=, =name=, =slot=; one piece per slot, ids unique), =bonuses= (each =pieces= 2 .. the set's pieces, ascending, with =effects=: =kind=, =amount=) |
+| =super-dungeons= | =id=, =name=, =text=, =map= =[x, y]= (the pixel of the location the wings are entered from), =min-level=, =group= =[min, max]=, =lockout-days=, =wing-points=, =reward=, =wings= (1 .. 8: =name=, =blocks= 2 .. 12, =roster= mobile ids, =keeper=, =keeper-mobile=, =keeper-health= 1 .. 100 times, =keeper-damage= 0.5 .. 10 times, =foes-extra= 0 .. 8) |
+| =elite-gates= | =id=, =name=, =text=, =min-level=, =closed-gates=, =blocks=, =health= 1 .. 10 and =damage= 1 .. 5 (extra multipliers), =warden-mobile=, =group=, =interval-hours=, =chance= (per mille), =lifetime-hours=, =map=, =reward= |
+| =sea-serpents= | =id=, =name=, =text=, =health=, =strike-hull=, =strike-seconds=, =reach= (metres), =group= (the minimum), =interval-hours=, =chance=, =lifetime-minutes=, =reward= |
+| =firmament= | =constellations= (=id=, =name=, =text=, =nodes=: =id=, =name=, =cost= 1 .. 20, =requires= node ids, =effects=) |
+| =shared-quests= | =goal-factor=, =min-share=, =claim-cap=, =claim-seconds=, =gold-factor= (percent), =renown=, =points-every= |
+
+A =reward= has =gold-per-level=, =tier= (a gear tier nick, uncommon .. legendary), =sigil-set= (must exist), =sigil-chance= (per mille), =points= (Firmament points) and =renown= (online).
+
+Effect kinds: =attack-damage= (percent), =to-hit= (points), =armor= (points of armour), =gold= (percent), =price= (percent better), =move-speed= (percent), =spell-cost= (percent cheaper), =spell-magnitude= (percent); amounts -100 .. 1000, never 0.
+
+* What the reader refuses
+
+All =LF_ERROR_INVALID_DATA= naming the entry: a document that is no mapping or has another version, a missing, repeated or malformed id, a number out of its range or not a number, a map pixel off the 1000 x 500 map, a group whose minimum is above its maximum, a super dungeon without wings or past 8, a wing without a keeper, a keeper mobile or a roster, an unknown effect kind or a zero amount, a bonus that asks for fewer than two or more pieces than its set has or does not ask for more than the one before, two pieces in a slot, a reward naming a set that does not exist or a tier below uncommon, a star requiring an unknown star, itself or (through others) itself, a list that is no list.
+
+* The built-in content
+
+Three super dungeons: the Drowned Reliquary (three wings, level 6, groups of one to five, sigils of the Warden's Vigil), the Ashen Vault (four wings, level 12, groups of two to five, the Ember Oath) and the Hollow of Seven Doors (three wings, level 9, a lockout of five days, the Wayfarer's Lot at 70 %).  Two Elite Gate grades: the Ember Gate (level 8, two ordinary gates closed first, health 2.2 and damage 1.4 times the gates' own) and the Void Gate (level 16, five gates, 3.4 and 1.9, groups of three to ten).  Two serpents: the Tide Wyrm (2400 health, one ship) and the Abyssal Leviathan (9000, two ships).  Four sigil sets (the Warden's Vigil, the Ember Oath, the Tidecaller's Sign, the Wayfarer's Lot) and four constellations (the Blade, the Shield, the Lamp, the Road) of 18 stars.
+
+* API
+
+=LfContentCatalogue= is a reference counted boxed type; =lf_content_catalogue_get_super_dungeon_count()= / =_get_super_dungeon()= / =_find_super_dungeon()= and the same for Elite Gates (=_elite_gate=), serpents (=_serpent=), sigil sets (=_sigil_set=, =_find_sigil_piece()=), constellations and nodes, =lf_content_catalogue_get_shared_rules()=, =lf_content_effect_describe()= (one line of text for an effect).  The records are plain structs owned by the catalogue (=LfSuperDungeonDef=, =LfSuperWing=, =LfEliteGateDef=, =LfSerpentDef=, =LfSigilSet=, =LfSigilPiece=, =LfSigilBonus=, =LfFirmamentNode=, =LfFirmamentConstellation=, =LfContentReward=, =LfContentEffect=, =LfSharedQuestRules=) and skipped by GIR.
+
+* Tests
+
+=tests/test-content-defs.c=: the built-in catalogue's content, every refusal above, the effect descriptions.

@@ -737,6 +737,38 @@ activities:
   # Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing)
   anywhere: false
 
+bots:
+  # Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17)
+  enabled: false
+  # Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17)
+  companions: false
+  # With bots.companions, how many companions the party holds at once (M17) [1 .. 8]
+  max-companions: 3
+  # The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, decision quality) (M17) [easy, normal, hard, expert]
+  difficulty: normal
+  # At most this many bots decide in one frame; the others wait for the next (M17) [1 .. 256]
+  thinks-per-frame: 8
+  # Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17)
+  chat: true
+
+bigcontent:
+  # Sigil sets, the Firmament's stars, super dungeons, Elite Gates and the sea serpent: the character's sigils and stars change the formulas, the content runs as the realm runs it for a group of bigcontent.party-size (M19)
+  enabled: false
+  # With bigcontent.enabled, the super dungeons can be entered (/content enter): several wings grown from Daggerfall's dungeon blocks, a keeper at the end of each, a lockout on the full reward (M19)
+  super-dungeons: true
+  # With bigcontent.enabled and gates.enabled, harder Oblivion gates open now and then once enough ordinary gates are closed: stronger Daedra and warden, a sigil of the Ember Oath (M19)
+  elite-gates: true
+  # With bigcontent.enabled and sea.enabled, a sea serpent may rise while you sail in deep water: it strikes the ship's hull and is struck with harpoons (M19)
+  serpents: true
+  # The number of players the big content's foes, serpents and rewards scale for; one offline, the realm uses the group's size (M19) [1 .. 40]
+  party-size: 1
+  # Enter a super dungeon from anywhere in the overworld, not only near its entrance (for scripts and testing)
+  anywhere: false
+  # Every this many character levels earns a Firmament point (0: none from levels); the big content gives more (M19) [0 .. 100]
+  points-per-levels: 5
+  # Gold for each Firmament point spent to take every star back (/content respec); 0 is free (M19) [0 .. 100000]
+  respec-gold: 200
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -806,6 +838,18 @@ morrowind:
   path: null
   # Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset
   autodetect: true
+
+online:
+  # The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none
+  server: null
+  # The account the online window logs in with (null: play as a guest); the password is never stored
+  account: null
+  # The name other players see (null: the account, or a guest name)
+  display-name: null
+  # A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store
+  ca-file: null
+  # Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password)
+  auto-connect: false
 
 sea:
   # Sail your own ships in real time, from a rowboat to a carrack: buy them at the coastal towns' shipyards, hire hands at their crew halls, take the helm at the quay (the movement keys row and steer, Run with Forward / Back sets the sails, Jump drops the anchor) and dock at the berths; Daggerfall's ship travel stays as it is (M15)

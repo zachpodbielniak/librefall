@@ -940,6 +940,8 @@ lf_world_state_draw(LrgGameState *state)
 		lf_lighting_end_draw(lf_session_get_lighting(self->game->session));
 		/* M15 (U15.1): the ships and harbours, before the sea's surface */
 		lf_game_draw_world_sea(self->game, eye);
+		/* M19 (U19.4): the sea serpent */
+		lf_game_draw_world_bigcontent(self->game, eye);
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
 		lf_game_draw_world_m7(self->game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light */
@@ -1617,6 +1619,8 @@ lf_game_window_pre_update_body(
 	lf_game_input_activities(game, ui_consumed);
 	/* M15 (U15.1): the sailing keys (unbound by default) */
 	lf_game_input_sea(game, ui_consumed);
+	/* M19 (U19.4): the harpoon key (unbound by default) */
+	lf_game_input_bigcontent(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)
@@ -2003,6 +2007,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	lf_game_draw_ui_travel(self->game, width, height);
 	/* M15 (U15.1): the helm's line */
 	lf_game_draw_ui_sea(self->game, width, height);
+	/* M19 (U19.4): the serpent's health */
+	lf_game_draw_ui_bigcontent(self->game, width, height);
 
 	/* the frames (HUD, windows) first, the draw-hud hook on top */
 	if (self->game->ui != NULL) {

@@ -75,6 +75,9 @@ GEN_L10N_H := $(OUTDIR)/gen/lf-l10n-en.h
 # The world quest templates (data/world-quests.yaml, U13.2) are embedded
 # the same way; only src/worldquests/lf-world-quest-template.c includes it.
 GEN_WORLD_QUESTS_H := $(OUTDIR)/gen/lf-world-quests-data.h
+# The big content catalogue (data/big-content.yaml, U19.4) is embedded the
+# same way; only src/bigcontent/lf-content-defs.c includes it.
+GEN_BIG_CONTENT_H := $(OUTDIR)/gen/lf-big-content-data.h
 
 # =============================================================================
 # Top-level targets

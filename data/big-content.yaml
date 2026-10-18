@@ -1,0 +1,310 @@
+# librefall's big content catalogue (M19 unit U19.4).
+#
+# Our own names and text; no game data (mobile ids, map pixels and
+# region numbers are numbers).  Embedded into the library at build time
+# (rules.mk), read by lf_content_catalogue_parse() and used by the
+# offline session (LfBigContent) and the realm (LfServerContent).  The
+# format is in docs/bigcontent/catalogue.org:
+#
+#   sigil-sets      id, name, text, pieces (id, name, slot: one piece a
+#                   slot), bonuses (pieces: how many attuned pieces it
+#                   needs, effects: kind + amount)
+#   super-dungeons  id, name, text, map [x, y] (the pixel of the
+#                   location it is entered from), min-level, group [min,
+#                   max], lockout-days, wing-points, reward (gold-per-level,
+#                   tier, sigil-set, sigil-chance in per mille, points,
+#                   renown), wings (name, blocks, roster of mobile ids,
+#                   keeper, keeper-mobile, keeper-health and
+#                   keeper-damage multipliers, foes-extra)
+#   elite-gates     id, name, text, min-level, closed-gates, blocks,
+#                   health and damage multipliers, warden-mobile, group,
+#                   interval-hours, chance, lifetime-hours, reward
+#   sea-serpents    id, name, text, health, strike-hull, strike-seconds,
+#                   reach (metres), group [min, ..], interval-hours,
+#                   chance, lifetime-minutes, reward
+#   firmament       constellations (id, name, text, nodes: id, name, cost,
+#                   requires, effects)
+#   shared-quests   goal-factor, min-share, claim-cap, claim-seconds,
+#                   gold-factor, renown, points-every
+#
+# Effect kinds: attack-damage (%), to-hit (points), armor (points), gold
+# (%), price (% better), move-speed (%), spell-cost (% cheaper),
+# spell-magnitude (%).
+version: 1
+
+sigil-sets:
+  - id: wardens-vigil
+    name: The Warden's Vigil
+    text: Four sigils of the keepers who held the deep halls; they turn blows aside.
+    pieces:
+      - { id: vigil-crown,  name: Crown of the Vigil,   slot: crown }
+      - { id: vigil-mantle, name: Mantle of the Vigil,  slot: mantle }
+      - { id: vigil-band,   name: Band of the Vigil,    slot: band }
+      - { id: vigil-ward,   name: Ward of the Vigil,    slot: ward }
+    bonuses:
+      - pieces: 2
+        effects: [ { kind: armor, amount: 4 } ]
+      - pieces: 3
+        effects: [ { kind: armor, amount: 6 }, { kind: spell-cost, amount: 5 } ]
+      - pieces: 4
+        effects: [ { kind: armor, amount: 8 }, { kind: attack-damage, amount: 4 } ]
+
+  - id: ember-oath
+    name: The Ember Oath
+    text: Sigils scorched in the Oblivion planes; they sharpen every blow.
+    pieces:
+      - { id: ember-crown, name: Ember Crown,  slot: crown }
+      - { id: ember-brand, name: Ember Brand,  slot: brand }
+      - { id: ember-seal,  name: Ember Seal,   slot: seal }
+      - { id: ember-coal,  name: Ember Coal,   slot: coal }
+    bonuses:
+      - pieces: 2
+        effects: [ { kind: attack-damage, amount: 4 } ]
+      - pieces: 3
+        effects: [ { kind: to-hit, amount: 6 }, { kind: attack-damage, amount: 3 } ]
+      - pieces: 4
+        effects: [ { kind: attack-damage, amount: 7 }, { kind: move-speed, amount: 3 } ]
+
+  - id: tidecallers-sign
+    name: The Tidecaller's Sign
+    text: Sigils cut from the scales of the sea serpents; they ease the casting of spells.
+    pieces:
+      - { id: tide-scale,  name: Tidecaller's Scale,  slot: scale }
+      - { id: tide-pearl,  name: Tidecaller's Pearl,  slot: pearl }
+      - { id: tide-fang,   name: Tidecaller's Fang,   slot: fang }
+    bonuses:
+      - pieces: 2
+        effects: [ { kind: spell-cost, amount: 8 } ]
+      - pieces: 3
+        effects: [ { kind: spell-magnitude, amount: 8 }, { kind: move-speed, amount: 4 } ]
+
+  - id: wayfarers-lot
+    name: The Wayfarer's Lot
+    text: Sigils of the roads and the shared work of a region; they fill the purse.
+    pieces:
+      - { id: lot-coin,   name: Wayfarer's Coin,   slot: coin }
+      - { id: lot-knot,   name: Wayfarer's Knot,   slot: knot }
+      - { id: lot-lamp,   name: Wayfarer's Lamp,   slot: lamp }
+    bonuses:
+      - pieces: 2
+        effects: [ { kind: gold, amount: 8 } ]
+      - pieces: 3
+        effects: [ { kind: gold, amount: 6 }, { kind: price, amount: 5 } ]
+
+super-dungeons:
+  - id: drowned-reliquary
+    name: The Drowned Reliquary
+    text: A flooded vault of three halls where the dead keep their watch.
+    map: [ 500, 250 ]
+    min-level: 6
+    group: [ 1, 5 ]
+    lockout-days: 7
+    wing-points: 1
+    reward: { gold-per-level: 60, tier: rare, sigil-set: wardens-vigil, sigil-chance: 1000, points: 2, renown: 12 }
+    wings:
+      - name: The Drowned Nave
+        blocks: 4
+        roster: [ 15, 15, 17, 17, 18 ]
+        keeper: Brother Hollow, Warden of the Nave
+        keeper-mobile: 23
+        keeper-health: 8
+        keeper-damage: 1.4
+        foes-extra: 1
+      - name: The Weeping Cloister
+        blocks: 5
+        roster: [ 15, 17, 18, 18, 19 ]
+        keeper: Sister Gall, Keeper of the Cloister
+        keeper-mobile: 19
+        keeper-health: 10
+        keeper-damage: 1.6
+        foes-extra: 1
+      - name: The Reliquary Floor
+        blocks: 6
+        roster: [ 17, 18, 19, 23, 32 ]
+        keeper: The Last Reliquarian
+        keeper-mobile: 32
+        keeper-health: 16
+        keeper-damage: 2.0
+        foes-extra: 2
+
+  - id: ashen-vault
+    name: The Ashen Vault
+    text: Four sealed halls of a burnt order, held by what the fire left behind.
+    map: [ 520, 260 ]
+    min-level: 12
+    group: [ 2, 5 ]
+    lockout-days: 7
+    wing-points: 1
+    reward: { gold-per-level: 90, tier: epic, sigil-set: ember-oath, sigil-chance: 1000, points: 3, renown: 20 }
+    wings:
+      - name: The Cinder Gate
+        blocks: 4
+        roster: [ 1, 35, 22 ]
+        keeper: Gatewright Kess
+        keeper-mobile: 22
+        keeper-health: 9
+        keeper-damage: 1.5
+        foes-extra: 1
+      - name: The Smouldering Hall
+        blocks: 5
+        roster: [ 35, 37, 22, 26 ]
+        keeper: The Hollow Brazier
+        keeper-mobile: 36
+        keeper-health: 12
+        keeper-damage: 1.7
+        foes-extra: 1
+      - name: The Slag Stair
+        blocks: 5
+        roster: [ 26, 25, 27, 36 ]
+        keeper: Ashmother Dray
+        keeper-mobile: 27
+        keeper-health: 14
+        keeper-damage: 1.9
+        foes-extra: 2
+      - name: The Vault of Ash
+        blocks: 6
+        roster: [ 26, 27, 29, 36, 31 ]
+        keeper: Marshal Cinder, Last of the Order
+        keeper-mobile: 31
+        keeper-health: 20
+        keeper-damage: 2.4
+        foes-extra: 2
+
+  - id: hollow-of-seven-doors
+    name: The Hollow of Seven Doors
+    text: "A giants' warren under the hills: three halls, each behind a stouter door."
+    map: [ 480, 240 ]
+    min-level: 9
+    group: [ 1, 5 ]
+    lockout-days: 5
+    wing-points: 1
+    reward: { gold-per-level: 70, tier: rare, sigil-set: wayfarers-lot, sigil-chance: 700, points: 2, renown: 14 }
+    wings:
+      - name: The Gate Warrens
+        blocks: 4
+        roster: [ 7, 7, 12, 21, 6 ]
+        keeper: Gruk the Doorward
+        keeper-mobile: 12
+        keeper-health: 8
+        keeper-damage: 1.4
+        foes-extra: 1
+      - name: The Long Cellar
+        blocks: 5
+        roster: [ 12, 21, 16, 20 ]
+        keeper: Mother Brann
+        keeper-mobile: 16
+        keeper-health: 11
+        keeper-damage: 1.6
+        foes-extra: 1
+      - name: The Seventh Door
+        blocks: 5
+        roster: [ 16, 16, 24, 21, 20 ]
+        keeper: Ogran Seven-Doors
+        keeper-mobile: 24
+        keeper-health: 15
+        keeper-damage: 2.0
+        foes-extra: 2
+
+elite-gates:
+  - id: ember-gate
+    name: Ember Gate
+    text: "A gate that burns white: a harder plane, a stronger warden, a sigil of the Ember Oath."
+    min-level: 8
+    closed-gates: 2
+    blocks: 6
+    health: 2.2
+    damage: 1.4
+    warden-mobile: 31
+    group: [ 1, 5 ]
+    interval-hours: 96
+    chance: 450
+    lifetime-hours: 36
+    reward: { gold-per-level: 110, tier: epic, sigil-set: ember-oath, sigil-chance: 1000, points: 2, renown: 16 }
+
+  - id: void-gate
+    name: Void Gate
+    text: "A gate that drinks the light: the Daedra come in greater numbers and strike to kill."
+    min-level: 16
+    closed-gates: 5
+    blocks: 8
+    health: 3.4
+    damage: 1.9
+    warden-mobile: 31
+    group: [ 3, 10 ]
+    interval-hours: 168
+    chance: 300
+    lifetime-hours: 48
+    reward: { gold-per-level: 160, tier: legendary, sigil-set: ember-oath, sigil-chance: 1000, points: 4, renown: 30 }
+
+sea-serpents:
+  - id: tide-wyrm
+    name: The Tide Wyrm
+    text: A serpent of the shallow seas that rises under passing hulls.
+    health: 2400
+    strike-hull: 24
+    strike-seconds: 6
+    reach: 70
+    group: [ 1, 1 ]
+    interval-hours: 120
+    chance: 400
+    lifetime-minutes: 45
+    reward: { gold-per-level: 80, tier: rare, sigil-set: tidecallers-sign, sigil-chance: 800, points: 2, renown: 12 }
+
+  - id: abyssal-leviathan
+    name: The Abyssal Leviathan
+    text: A serpent of the deep water, long as a carrack, that wrecks what it cannot swallow.
+    health: 9000
+    strike-hull: 60
+    strike-seconds: 5
+    reach: 110
+    group: [ 2, 2 ]
+    interval-hours: 240
+    chance: 250
+    lifetime-minutes: 60
+    reward: { gold-per-level: 150, tier: epic, sigil-set: tidecallers-sign, sigil-chance: 1000, points: 4, renown: 28 }
+
+firmament:
+  constellations:
+    - id: the-blade
+      name: The Blade
+      text: "Stars of the fighter: harder blows and a truer eye."
+      nodes:
+        - { id: blade-edge,     name: The Edge,       cost: 1, effects: [ { kind: attack-damage, amount: 2 } ] }
+        - { id: blade-point,    name: The Point,      cost: 1, requires: [ blade-edge ], effects: [ { kind: to-hit, amount: 3 } ] }
+        - { id: blade-fuller,   name: The Fuller,     cost: 2, requires: [ blade-edge ], effects: [ { kind: attack-damage, amount: 3 } ] }
+        - { id: blade-guard,    name: The Guard,      cost: 2, requires: [ blade-point ], effects: [ { kind: armor, amount: 3 } ] }
+        - { id: blade-tang,     name: The Tang,       cost: 3, requires: [ blade-fuller, blade-point ], effects: [ { kind: attack-damage, amount: 5 }, { kind: to-hit, amount: 3 } ] }
+    - id: the-shield
+      name: The Shield
+      text: "Stars of the guardian: armour and a steady step."
+      nodes:
+        - { id: shield-boss,    name: The Boss,       cost: 1, effects: [ { kind: armor, amount: 2 } ] }
+        - { id: shield-rim,     name: The Rim,        cost: 1, requires: [ shield-boss ], effects: [ { kind: armor, amount: 3 } ] }
+        - { id: shield-strap,   name: The Strap,      cost: 2, requires: [ shield-boss ], effects: [ { kind: move-speed, amount: 2 } ] }
+        - { id: shield-face,    name: The Face,       cost: 3, requires: [ shield-rim, shield-strap ], effects: [ { kind: armor, amount: 6 } ] }
+    - id: the-lamp
+      name: The Lamp
+      text: "Stars of the caster: cheaper spells and stronger effects."
+      nodes:
+        - { id: lamp-wick,      name: The Wick,       cost: 1, effects: [ { kind: spell-cost, amount: 3 } ] }
+        - { id: lamp-oil,       name: The Oil,        cost: 1, requires: [ lamp-wick ], effects: [ { kind: spell-magnitude, amount: 3 } ] }
+        - { id: lamp-glass,     name: The Glass,      cost: 2, requires: [ lamp-wick ], effects: [ { kind: spell-cost, amount: 4 } ] }
+        - { id: lamp-flame,     name: The Flame,      cost: 3, requires: [ lamp-oil, lamp-glass ], effects: [ { kind: spell-magnitude, amount: 7 } ] }
+    - id: the-road
+      name: The Road
+      text: "Stars of the wayfarer: a fuller purse, better prices and a longer stride."
+      nodes:
+        - { id: road-milestone, name: The Milestone,  cost: 1, effects: [ { kind: move-speed, amount: 2 } ] }
+        - { id: road-ledger,    name: The Ledger,     cost: 1, requires: [ road-milestone ], effects: [ { kind: gold, amount: 4 } ] }
+        - { id: road-scales,    name: The Scales,     cost: 2, requires: [ road-ledger ], effects: [ { kind: price, amount: 4 } ] }
+        - { id: road-inn,       name: The Inn,        cost: 2, requires: [ road-milestone ], effects: [ { kind: move-speed, amount: 3 } ] }
+        - { id: road-hoard,     name: The Hoard,      cost: 3, requires: [ road-scales, road-inn ], effects: [ { kind: gold, amount: 8 } ] }
+
+shared-quests:
+  goal-factor: 3
+  min-share: 1
+  claim-cap: 4
+  claim-seconds: 1
+  gold-factor: 100
+  renown: 2
+  points-every: 5

@@ -326,7 +326,25 @@ lf_online_room_key_parse(
 	} else if (g_str_has_prefix(key, "dungeon:")) {
 		found = LF_ONLINE_SPACE_DUNGEON;
 		p = key + strlen("dungeon:");
-		if (!parse_pixel(&p, &x, &y) || *p != '\0')
+		if (!parse_pixel(&p, &x, &y))
+			return FALSE;
+		/* M19 (U19.4): a custom dungeon of that pixel has a tag ("dungeon:X,Y:sd-3-1": an Oblivion
+		 * plane, a delve's instance or a super dungeon's wing) */
+		if (*p == ':') {
+			gsize length;
+			gsize i;
+
+			p++;
+			length = strlen(p);
+			if (length == 0 || length > 48)
+				return FALSE;
+			for (i = 0; i < length; i++) {
+				if (!g_ascii_isalnum(p[i]) && p[i] != '-' && p[i] != '_' && p[i] != '.')
+					return FALSE;
+			}
+			p += length;
+		}
+		if (*p != '\0')
 			return FALSE;
 	} else if (g_str_has_prefix(key, "interior:custom:")) {
 		gsize len;

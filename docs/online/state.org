@@ -37,6 +37,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 
 New record kinds at format 3 ([[file:world.org][world.org]]), read and written with =lf_server_store_load_record()= / =lf_server_store_save_record()= (sections by name, each at its current version; a section the kind does not have is refused).
 
+- =character= v3 (M19 U19.4): v2 and =content= (a{sv}), the big content's ledger ([[file:../bigcontent/sigils.org][bigcontent/sigils.org]]: =sigils= a{su}, =attuned= as, =earned= u, =nodes= as, =lockouts= a{st} in realm clock seconds, =clears= a{su}).
 - =character= v2: =name= (s), =class= (s), =level= (u), =health= (u), =max-health= (u), =gold= (u), =attributes= (ay, eight), =renown= (i), =kills= (u), =deaths= (u), =imported= (b), =created= (x), =equipped= (at, worn realm item ids), =history= (a(stxsay), the last 32 receipts).  v1 (the development layout) lacks =renown= and =equipped=.
 - =inventory= v1: =items= (a(tsyuay): realm id, name, =LfItemTier=, value, item state).
 - =mailbox= v1: =next-id= (t), =mails= (aa{sv}: =id= t, =from= s (account), =from-name= s, =subject= s, =text= s, =gold= u, =sent= x, =deliver= x, =items= a(tsyuay)).
@@ -66,6 +67,7 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | account 2 -> 3 | document | adds =settings= v1 {} |
 | =profile= 1 -> 2 | section | =zone= becomes =space= (dropped when it is no longer a valid room key: never guessed), =x=, =y=, =z= one =position= |
 | =profile= 2 -> 3 | section | =name= becomes =display-name=; adds =role= =player=, =created= 0, =last-seen= 0 |
+| =character= 2 -> 3 | section | adds =content= (the empty big content ledger: M19 U19.4; fixture =v3/character-v2-brann.gvariant=, two steps from =v3/character-v1-tamsin.gvariant=) |
 | =character= 1 -> 2 | section | adds =renown= (kills - 5 * deaths, at least 0) and =equipped= [] (U17.1; fixture =v3/character-v1-tamsin.gvariant=) |
 
 * Adding a step

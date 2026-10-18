@@ -1,0 +1,74 @@
+#+title: The realm's big content
+#+description: LfServerContent: the world action and its events, runs, plans, the serpent, shared quests, the server keys, the saved state, the client's side and the tests (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent server m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=LfServerContent= (=src/bigcontent/lf-server-content.h=, owned by =LfServer=, =lf_server_get_content()=) runs the big content for the whole realm on U17.1's server-run rooms ([[file:../online/world.org][online/world.org]]), U16.3's groups ([[file:../online/parties.org][online/parties.org]]) and U17.3's bots ([[file:../online/bots.org][online/bots.org]]).  It is off until =content-enabled= and follows the world's signals: the realm clock's =event-due= (the gates' and serpents' windows), =foe-died= (a keeper's fall) and the server's =player-left=.
+
+* The world action and its events
+
+The client sends =LF_WORLD_ACTION_CONTENT= ("content") with a command in =text= (up to 160 bytes) and, for a claim, nothing else in =number=; the realm answers with =LF_WORLD_EVENT_CONTENT= events (up to 1024 bytes of text): =name= is the kind, =text= its fields (=key=value;...=, or a sentence for a line), =number= a value.  A realm without the content refuses the action ("this realm has no big content").
+
+| Command | What |
+|---------+------|
+| =list= | the super dungeons, Elite Gate grades (open or closed) and the serpent, as lines |
+| =status= | the run the player is in, the ledger's summary and totals |
+| =start super ID=, =start elite GRADE= | the leader of the group (or a player alone) starts a run |
+| =leave= / =abandon= | the leader ends the run |
+| =harpoon= | strike the serpent of the player's room |
+| =quests REGION= | the region's shared quests |
+| =claim ID N REGION= | contribute to a shared quest |
+| =ledger=, =sigils=, =firmament=, =attune ID=, =unattune ID=, =unlock ID=, =refund ID=, =respec= | the character's ledger ([[file:sigils.org][sigils.org]], [[file:firmament.org][firmament.org]]); the respec costs 2 renown a point |
+
+| Event | Fields |
+|-------+--------|
+| =line= | a sentence for the message line |
+| =run-enter= | =run=, =kind=, =def=, =wing=, =room=, =tag=, =seed=, =x=, =y=, =level=, =size=; number the wing |
+| =run-wing-cleared= | =run=, =wing=, =keeper= |
+| =run-complete= | =reward=, =gold=, =sigil=, =points=, =renown=; number the gold |
+| =run-ended= | text why (=completed=, =abandoned=, =timed out=, =everyone left=, =the realm stops=), number 1 when completed |
+| =elite-open=, =elite-closed= | =grade=, =name=, =min-level=, =until= (the realm clock second); =elite-open= is told to everyone |
+| =serpent-risen= | =serpent=, =name=, =room=, =x=, =z=, =health=, =max=, =expires=; to the sailors of the room |
+| =serpent-strike= | text the serpent's name, number the hull points |
+| =serpent-hit= | =health=, =max=; number the damage dealt |
+| =serpent-slain= | =gold=, =sigil=, =points=, =damage=, =share=; =serpent-over= (the room hears it fell), =serpent-gone= |
+| =quests= | =id=, =template=, =title=, =progress=, =goal=, =left=, =done=, =contributors=; number the region |
+| =claim=, =quest-completed= | =id=, =progress=, =goal=, =given=; =gold=, =points= |
+| =ledger= | the total of each effect kind (=attack-damage= .. =spell-magnitude=), =points=, =earned= |
+
+* Runs
+
+=lf_server_content_start_run()=: the leader of the player's group (a player alone is a group of one) must start it; every member must play; none may be in a run; the group within the dungeon's =group= sizes; every human at least =min-level=; an Elite Gate must be open; the realm holds at most 64 runs.  The run keeps its serial, a seed (from the realm's name and the serial), the group's size, its level (the humans' average), the =LfGroupScale= and the rooms of its wings (=dungeon:X,Y:sd-N-W= with the dungeon's =map=; Elite Gates =eg-N-1=).  Each human gets =run-enter= for the first wing and, as each keeper falls, for the next: the client builds the wing itself from the catalogue, the tag and the seed (=lf_super_wing_make()=, the same function the realm uses) and enters it, and its own client state names the room, which the realm already runs.
+
+The room source: the first run puts the content's own =LfServerRoomSource= in front of whatever the world had; its run rooms are planned by the content, the others by the inner source.  A wing's *plan* is the base plan (the session source's reading of the wing's custom dungeon, registered with =lf_server_session_source_add_custom_dungeon()=, when the realm has an ARENA2 install; rows of foes of the roster otherwise) with every foe's health and damage by the group's scale and the level, clones of the other foes for the group's number, the farthest foe turned into the keeper (the wing's name, kind, health and damage multipliers, armour +10), its gold on its body (a third of the full clear's gold on the last wing, an eighth otherwise) and, on the last wing, gear of the dungeon's tier (a piece more at five players, another at ten) rolled by the session source for the group's loot rules.  The keeper's foe id is kept per wing; the world's =foe-died= for it clears the wing: each human not under a lockout earns the wing's Firmament points and the next wing is announced, or on the last wing the full clear pays every human (not the bots): gold by the level and the group's loot scale (=lf_server_world_give_gold()=), renown, a sigil by chance, points, the lockout (in *realm clock* seconds, so a week is a game week) and the clear.
+
+A run ends on completion, =abandon= by the leader, the =content-run-seconds= (5400) of real time, or when no human is left (=player-left=); it lingers thirty seconds so late messages find it.  =LfServerContent::run-ended= (run, completed).
+
+* The serpent and the shared quests
+
+[[file:sea-serpent.org][sea-serpent.org]] and [[file:shared-quests.org][shared-quests.org]]: the realm schedules =content-elite:<grade>= and =content-serpent:<id>= on its clock when the content first ticks.
+
+* Server keys
+
+=content-enabled= (false), =content-super-dungeons= (true), =content-elite-gates= (true), =content-serpents= (true), =content-quests= (true), =content-sea-pixels= ("" : =X,Y= map pixels separated by semicolons; the serpents' exterior rooms), =content-run-seconds= (5400): [[file:../online/server-admin.org][online/server-admin.org]].  The configuration refuses a word of =content-sea-pixels= that is no map pixel.
+
+* Saved state
+
+Each realm character's =character= section is at version 3: it gains =content=, the ledger's state (=a{sv}=).  The step 2 -> 3 gives a v2 character the empty ledger; v1 characters convert through both steps; a ledger the character's record holds that the ledger refuses is skipped (logged) and costs the big content, never the character.  Runs, gates and the serpent are never stored (the realm clock's schedules restart them).  See [[file:../online/state.org][online/state.org]] and [[file:../save/conversion.org][save/conversion.org]].
+
+* The client
+
+=src/online/lf-content-game.c= and =lf-world-game.c=: lines are posted; =run-enter= enters the wing (=lf_big_content_enter_realm_wing()=); =serpent-strike= takes hull off the helm's ship; =ledger= sets the formula effects while the player is on the realm; the board of the player's region is polled every thirty seconds and kills and pick-ups that fit it are claimed (one claim a second and a half at most).  While the player plays on a realm every =/content= and the =harpoon= action are sent to it (=lf_big_content_set_remote()=).
+
+* Not done
+
+The realm's serpent is not drawn; claims carry no proof; the first run puts the content's room source in front of the world's, so a source set later replaces it until the next run; the realm's runs cannot be resumed after a restart; mods cannot add to the realm's catalogue (the built-in one runs).
+
+* Tests
+
+=tests/test-server-content.c= (the whole realm: off, the ledger, solo and group runs with a real fight, Elite Gates, the serpent, shared quests, leaving), =tests/test-server-store.c= (the character v2 fixture's step).

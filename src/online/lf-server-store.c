@@ -28,7 +28,9 @@
  *   character, mailbox, room and world records (U17.1, new in format 3)
  *     "character" v1: the development layout of U17.1 (no renown, no
  *               worn items); v2 adds renown i (earned back from the
- *               kills and deaths) and equipped at
+ *               kills and deaths) and equipped at; v3 (M19 U19.4) adds
+ *               content a{sv}, the big content's ledger (sigils,
+ *               Firmament, lockouts, clears; empty when converted)
  *     "inventory" v1, "mailbox" v1, "memory" v1, "clock" v1,
  *     "receipts" v1
  *   cloud record (U17.1, new in format 3)
@@ -64,7 +66,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define SETTINGS_SECTION_VERSION (1)
 #define GROUPS_SECTION_VERSION   (1)
 /* U17.1 */
-#define CHARACTER_SECTION_VERSION (2)
+#define CHARACTER_SECTION_VERSION (3)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
 #define MEMORY_SECTION_VERSION    (1)
@@ -342,6 +344,30 @@ character_section_1_to_2(
 	return dict_set(with_renown, "equipped", g_variant_new_array(G_VARIANT_TYPE_UINT64, NULL, 0));
 }
 
+/*
+ * character v2 -> v3 (M19 U19.4): the big content's standing.  A v2
+ * character has earned no sigils, no Firmament points and has no
+ * lockouts: its "content" is the empty ledger, whose layout is the
+ * ledger's own (lf_content_ledger_save_state()), so nothing else of the
+ * character changes.
+ */
+static GVariant *
+character_section_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(LfContentLedger) ledger = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v2 is not a dictionary");
+		return NULL;
+	}
+	ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
+	return dict_set(state, "content", lf_content_ledger_save_state(ledger));
+}
+
 /* ------------------------------------------------------------------ */
 /* Migrators                                                          */
 
@@ -379,7 +405,10 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
 		ok = lrg_save_migrator_add_section_step(migrator, "character", 1,
 		         "character: renown and the worn items",
-		         character_section_1_to_2, NULL, NULL, &error);
+		         character_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "character", 2,
+		         "character: the big content's ledger (M19)",
+		         character_section_2_to_3, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
 		ok = TRUE;

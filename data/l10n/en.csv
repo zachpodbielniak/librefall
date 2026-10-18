@@ -1,4 +1,35 @@
 Key,Value
+An %s tears open near %s.,An %s tears open near %s.
+The %s is closed: the sigil is yours.,The %s is closed: the sigil is yours.
+The %s collapses; its sigil is lost.,The %s collapses; its sigil is lost.
+%s rises from the deep water off your starboard bow!,%s rises from the deep water off your starboard bow!
+%s is slain!,%s is slain!
+%s dives and is gone.,%s dives and is gone.
+The serpent strikes the %s: %d hull left.,The serpent strikes the %s: %d hull left.
+You enter %s: %s.,You enter %s: %s.
+%s falls: the %s is cleared.,%s falls: the %s is cleared.
+"%s is cleared, but you have run it this week: no reward.","%s is cleared, but you have run it this week: no reward."
+You find a sigil: %s (%s).,You find a sigil: %s (%s).
+The Firmament grants %u point(s) (%s).,The Firmament grants %u point(s) (%s).
+A star of the Firmament lights: %s.,A star of the Firmament lights: %s.
+The stars go dark: %u point(s) are yours to spend again.,The stars go dark: %u point(s) are yours to spend again.
+Reward: %d gold%s%s.,Reward: %d gold%s%s.
+"Big content: %u kind(s) of sigil, %u attuned; the Firmament has %u free point(s) of %u.","Big content: %u kind(s) of sigil, %u attuned; the Firmament has %u free point(s) of %u."
+"Super dungeon under way: %s, %u wing(s) cleared.","Super dungeon under way: %s, %u wing(s) cleared."
+An Elite Gate stands open (%s).,An Elite Gate stands open (%s).
+%s is up: %u of %u health.,%s is up: %u of %u health.
+%s: %u of %u attuned.,%s: %u of %u attuned.
+The Firmament: %u free point(s).,The Firmament: %u free point(s).
+"%s [%s]: level %d, %u wing(s)%s.","%s [%s]: level %d, %u wing(s)%s."
+", locked out",", locked out"
+Big content is off (bigcontent.enabled).,Big content is off (bigcontent.enabled).
+Attuned %s.,Attuned %s.
+%s is no longer attuned.,%s is no longer attuned.
+%s is not attuned.,%s is not attuned.
+The star %s goes dark and its points are yours again.,The star %s goes dark and its points are yours again.
+The run is abandoned.,The run is abandoned.
+No run to abandon.,No run to abandon.
+/content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon],/content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon]
 Your companion reached level %d.,Your companion reached level %d.
 Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
 ", a key",", a key"
@@ -73,6 +104,16 @@ We have nothing to trade.,We have nothing to trade.
 A traveller bound for %s greets you.,A traveller bound for %s greets you.
 %s is asleep.,%s is asleep.
 Someone,Someone
+The realm sent you into a run this game cannot enter.,The realm sent you into a run this game cannot enter.
+You cannot follow the run: %s,You cannot follow the run: %s
+The run is over (%s).,The run is over (%s).
+An Elite Gate opens: the %s (level %d and above).,An Elite Gate opens: the %s (level %d and above).
+An Elite Gate has closed.,An Elite Gate has closed.
+%s rises from the water beside you!,%s rises from the water beside you!
+%s strikes your ship: %d hull lost.,%s strikes your ship: %d hull lost.
+%s strikes at you: %d.,%s strikes at you: %d.
+Your harpoon strikes the serpent for %d.,Your harpoon strikes the serpent for %d.
+%s is slain.,%s is slain.
 "%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
 "%s: %s, %u near","%s: %s, %u near"
 you are not playing on a realm,you are not playing on a realm
@@ -82,7 +123,6 @@ the save is too large for the realm (%u KiB),the save is too large for the realm
 the realm could not be reached,the realm could not be reached
 offline,offline
 travelling,travelling
-here,here
 "dungeon %d,%d","dungeon %d,%d"
 "indoors %d,%d","indoors %d,%d"
 indoors,indoors

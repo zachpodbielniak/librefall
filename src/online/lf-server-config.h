@@ -608,6 +608,79 @@ lf_server_config_get_bots_thinks_per_tick(LfServerConfig *self);
 GStrv
 lf_server_config_list_bots_rooms(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_content_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the realm runs the big content (M19 U19.4)
+ */
+gboolean
+lf_server_config_get_content_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_content_super_dungeons:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether groups may start super dungeon runs
+ */
+gboolean
+lf_server_config_get_content_super_dungeons(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_content_elite_gates:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether Elite Gates open on the realm clock
+ */
+gboolean
+lf_server_config_get_content_elite_gates(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_content_serpents:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether sea serpents rise on the realm clock
+ */
+gboolean
+lf_server_config_get_content_serpents(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_content_quests:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the regions have shared world quest boards
+ */
+gboolean
+lf_server_config_get_content_quests(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_content_sea_pixels:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the map pixels of open sea, "X,Y" separated
+ *   by semicolons (lf_server_config_list_content_sea_pixels())
+ */
+const gchar *
+lf_server_config_get_content_sea_pixels(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_content_run_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the real seconds a run may last
+ */
+guint
+lf_server_config_get_content_run_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_list_content_sea_pixels:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer full): the "X,Y" words of content-sea-pixels, trimmed
+ */
+GStrv
+lf_server_config_list_content_sea_pixels(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

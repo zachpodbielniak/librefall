@@ -307,6 +307,11 @@ G_BEGIN_DECLS
  *   the player killed a foe (broadcast; M16 U16.3, docs/online/parties.org)
  * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
  *   consumes it speaks instead (consumable; M17 U17.2, docs/bots/bots.org)
+ * @LF_HOOK_BIG_CONTENT_EVENT: something happened in the big content: a
+ *   sigil found, a Firmament point earned, a super dungeon wing
+ *   entered or cleared, a super dungeon completed, an Elite Gate opened
+ *   or closed, a sea serpent risen, slain or gone (broadcast: fields
+ *   "kind", "id", "number"; M19 U19.4, docs/bigcontent/00_index.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -545,6 +550,8 @@ typedef enum {
 	LF_HOOK_PARTY_KILL_CREDIT,
 	/* M17 (U17.2): bots */
 	LF_HOOK_BOT_CHAT,
+	/* M19 (U19.4): the big content */
+	LF_HOOK_BIG_CONTENT_EVENT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

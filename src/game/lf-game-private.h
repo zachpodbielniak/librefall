@@ -606,6 +606,29 @@ lf_game_input_sea(
 G_GNUC_INTERNAL void
 lf_game_shutdown_sea(LfGame *game);
 
+/*
+ * M19 (U19.4), lf-game-bigcontent.c: the offline sea serpent drawn over
+ * the water, its name and health on the HUD, the harpoon key.
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_bigcontent(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_ui_bigcontent(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_input_bigcontent(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

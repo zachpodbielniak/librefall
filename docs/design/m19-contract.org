@@ -1,0 +1,42 @@
+#+title: M19 contract: group content
+#+description: Units, ordering, shared rules and the state conversion contract of milestone 19 (v0.13.0): the group finder, PvP, world raids, big content (super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, shared world quests), integration; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M19 is the fourth online milestone of the [[file:../roadmap.org][roadmap]] ("Online", the table row M19 =v0.13.0=): group content.  It ends at =v0.13.0= when every item of that row is reachable, documented and covered by tests, server state and saves convert like before ([[file:m17-contract.org][M17's contract]]), and the exit checks pass.
+
+M19 builds on M16 (the wire, groups), M17 (server-run rooms, bots) and the content of M12 (delves), M13 (gates, world bosses, world quests) and M15 (the sea).  This copy of the contract was started by unit U19.4 (=feat/m19-content=); the integrator reconciles it with the other units' copies and keeps every Landed section.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U19.1 | =m19-finder= | Group finder: role queues for dungeons, delves (up to five, on M12's delves) and raids, bots (M17) as fill-ins, party travel and shared quests, instances (a room per group) |
+| U19.2 | =m19-pvp= | PvP: duels, the wild zone, arenas (2v2, 3v3, 5v5, rated seasons on =LrgMmoSeason=), battlegrounds (capture the flag, resource control, an Iliac Bay siege map) with matchmaking on =LrgMmoMatchmaker= and bots filling queues |
+| U19.3 | =m19-raids= | World raids: Oblivion gates as world raids (M13 gates' party-size API), world bosses in the style of Mists of Pandaria's (a boss per region on a timer, everyone in range tags, a weekly loot lockout, a rare world-boss mount; M13 world bosses' tagging API), town raids |
+| U19.4 | =m19-content= | Big content: super dungeons, Elite Gates, the sea serpent (M15 sea), sigil sets, the Firmament, world quests shared by everyone in a region (M13 world quests); server-run in the shared world with group scaling, offline where it makes sense |
+| U19.5 | master | Integration: merges U19.1 .. U19.4, resolves the shared lists, the exit scripts, every target, the roadmap and dfo-gap status, =v0.13.0= |
+
+Each unit appends its section below when it lands: the types it added, the hooks, options, actions and flags, the saved sections and their versions, the script functions, and what is left.
+
+* Landed
+
+
+** U19.4: big content (=feat/m19-content=)
+
+Landed: one =src/bigcontent/= module shared by the offline game and the shared-world server, with the docs in [[file:../bigcontent/00_index.org][docs/bigcontent]].
+
+- Types: =LfGroupScale= (health, damage, foes, loot and level per extra player), =LfContentCatalogue= (YAML, built-in =data/big-content.yaml=: 4 sigil sets, 3 super dungeons, 2 Elite Gate grades, 2 serpents, the Firmament of 4 constellations and 18 nodes, the shared-quest rules), =LfContentLedger= (sigils, six attunement slots, Firmament points and stars with unlock, refund and respec, effects, lockouts, clears), =LfSerpentFight= (pure state machine: rising, surfaced, thrashing, enraged, slain, gone; a ship is never sunk), =LfBigContent= (offline session object) and =LfServerContent= (server).
+- Sigil effects (eight kinds: attack damage, to-hit, armour, gold, price, move speed, spell cost, spell magnitude) connect to the formula hooks only while an effect is non-zero and =bigcontent.enabled= is on.
+- Elite Gates are a layer over M13 =LfGates= (own windows, spawn hook scaling at priority 100, reward on =gate-closed=); the sea serpent lives on M15's sea; shared quests use M13's =lf_world_quests_new= rolled from the realm name.
+- Hook: =LF_HOOK_BIG_CONTENT_EVENT= (="big-content-event"=).  Options: eight =bigcontent-*= properties (section =bigcontent=, classic default off).  Server config keys: content-enabled, -super-dungeons, -elite-gates, -serpents, -quests, -sea-pixels, -run-seconds.  Action: =harpoon= (unbound).  Slash command: =/content=.  Scripting: =lf.bigcontent.*= (35 functions).
+- Wire: world action =content= (text up to 160 bytes) and world event =content= (kind in =name=, =key=value;...= in =text=).  Room keys accept an optional =:TAG= (1..48 of alnum, =-=, =_=, =.=) so super-dungeon wings are =dungeon:X,Y:TAG= rooms.  Group scaling is applied by =LfServerContentSource= wrapping the world's room source.
+- Saved state: offline section =bigcontent= v1 (=LF_SAVE_VERSION_BIG_CONTENT=, new section, no conversion needed for older saves beyond absence); server =character= section v2 to v3 (adds the =content= ledger), registered step =character_section_2_to_3= with the hand-written fixture =tests/fixtures/server/v3/character-v2-brann.gvariant=; the v1 fixtures now take two steps.
+- Tests (all passing, zero warnings): test-content-defs 12, test-serpent-fight 9, test-big-content 12 (includes the gates suite), test-big-content-sea 3, test-server-content 8 (off, ledger commands, solo run with a real fight over the wire, group run, elite gates, serpent, shared quests, leaving); updated and passing: test-server-store, test-online-protocol, test-online-world, test-config, test-l10n, test-m7-docs, test-hook-bus, test-controls, test-action-bars, test-save-migration, test-online-world-game, test-server-bots, test-gates.
+- Seams for U19.5: the herald hookup in =lf-ui-guidance.c= for the =LfBigContent= "announce" signal; the order of the new world action and event enums against U19.1 and U19.3; the =take_id= 32-bit fold in =lf-server-session-source.c= shared with any other custom-dungeon source; the room-key tag extension; the ordering of room sources (the content source wraps the world's); the =character= section version (U19.1 to U19.3 must stack their conversion steps after v3).
+- Gaps, honestly: no play or window script was run; the realm serpent is not drawn on remote clients (offline serpent is); shared-quest claims carry no proof (rate limited and capped, trust model documented); mods cannot extend the realm catalogue; no herald wiring; not exercised against a real ARENA2 on the server; no libregnum code change (only a merge of master for =LrgNavPolyMesh=).

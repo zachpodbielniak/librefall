@@ -95,6 +95,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_ACTIVITIES     (1)   /* activities/lf-activities.c (U13.9) */
 #define LF_SAVE_VERSION_BOTS           (1)   /* bots/lf-bots.c (U17.2) */
 #define LF_SAVE_VERSION_SEA            (1)   /* sea/lf-sea.c (U15.1) */
+#define LF_SAVE_VERSION_BIG_CONTENT    (1)   /* bigcontent/lf-big-content.c (U19.4) */
 
 /*
  * lf_save_migrations_builtin_version:

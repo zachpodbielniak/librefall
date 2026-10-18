@@ -142,6 +142,10 @@ G_BEGIN_DECLS
  * @LF_WORLD_ACTION_BOTS: ask the realm for bots: @text "fill [ROLE ...]"
  *   with @number bots, "dismiss" or "list" (nick "bots"; U17.3, answered
  *   by #LfServerBots)
+ * @LF_WORLD_ACTION_CONTENT: a big content command in @text ("list",
+ *   "start super ID", "harpoon", "claim ID N REGION", "sigils", ...;
+ *   nick "content"; M19 U19.4, answered by #LfServerContent with
+ *   %LF_WORLD_EVENT_CONTENT events)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -162,7 +166,9 @@ typedef enum {
 	/* U17.3: server bots */
 	LF_WORLD_ACTION_HEAL,
 	LF_WORLD_ACTION_TAUNT,
-	LF_WORLD_ACTION_BOTS
+	LF_WORLD_ACTION_BOTS,
+	/* M19 (U19.4): the big content */
+	LF_WORLD_ACTION_CONTENT
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -212,6 +218,13 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   their display name, text the destination (nick "departed")
  * @LF_WORLD_EVENT_CLOUD: a cloud save changed: name the slot, text
  *   "saved" or "deleted", number its stored size in bytes (nick "cloud")
+ * @LF_WORLD_EVENT_CONTENT: the big content speaks (nick "content"; M19
+ *   U19.4): name the kind ("line", "run-enter", "run-wing-cleared",
+ *   "run-complete", "run-ended", "elite-open", "elite-closed",
+ *   "serpent-risen", "serpent-strike", "serpent-hit", "serpent-slain",
+ *   "serpent-gone", "quests", "claim", "quest-completed", "ledger"),
+ *   text its fields ("key=value;..." or a sentence for a "line"), number
+ *   a value of the kind (docs/bigcontent/server.org)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -234,7 +247,9 @@ typedef enum {
 	LF_WORLD_EVENT_TRAVELLING,
 	LF_WORLD_EVENT_ARRIVED,
 	LF_WORLD_EVENT_DEPARTED,
-	LF_WORLD_EVENT_CLOUD
+	LF_WORLD_EVENT_CLOUD,
+	/* M19 (U19.4): the big content */
+	LF_WORLD_EVENT_CONTENT
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;

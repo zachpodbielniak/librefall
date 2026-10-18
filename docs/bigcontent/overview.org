@@ -1,0 +1,56 @@
+#+title: The big content: overview
+#+description: What the big content is, how offline play and the realm share its definitions, the options and the files (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent overview m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M19's fourth unit adds the content that needs a group, in the roadmap's words: /super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, world quests shared by everyone in a region/.  Everything is data of our own ([[file:catalogue.org][catalogue.org]]) and runs twice with the same code:
+
+| Piece | Offline (=bigcontent.enabled=, =LfBigContent=) | On a realm (=content-enabled=, =LfServerContent=) |
+|-------+-----------------------------------------------+---------------------------------------------------|
+| sigils, the Firmament | the session's =LfContentLedger=, a save section | each realm character's ledger (a section of the character) |
+| super dungeons | wings entered with =/content enter=; keepers spawned here | a group's run: every wing a room of the realm, foes and keeper scaled for the group |
+| Elite Gates | M13's gates opened on a schedule of their own | gates opened on the realm clock, run by groups |
+| the sea serpent | rises while the player sails deep water; the ship's hull takes the strikes | rises in a sea room for the ships there; every sailor in reach tags it |
+| shared world quests | not offline: the player's own boards (M13) are the base game's | one board a region, kept on the realm clock, a community goal |
+
+With the options off nothing is connected and nothing is changed: a plain run is the base game.
+
+* The ledger
+
+#+begin_example
+ LfContentLedger  (sigils owned and attuned, Firmament points and stars, lockouts, clears)
+        |                                  |
+   offline: section "bigcontent"      realm: the "content" key of the "character" section (v3)
+        |                                  |
+   LfBigContent --- formula hooks ---> the game's formulas (damage, to-hit, armour, gold, prices,
+        ^            (only while an effect is on)    move speed, spell cost, spell magnitude)
+        |
+   on a realm the realm's totals ("ledger" event) replace the local ones (lf_big_content_set_remote_effects())
+#+end_example
+
+* Where things are
+
+| What | Where |
+|------+-------|
+| the catalogue's reader and lookups | =src/bigcontent/lf-content-defs.h= |
+| the ledger | =src/bigcontent/lf-content-ledger.h= |
+| group scaling | =src/bigcontent/lf-group-scale.h= |
+| the serpent's fight (a state machine, no ship, no network) | =src/bigcontent/lf-serpent-fight.h= |
+| a super dungeon wing's layout, shared by the offline game, the realm and its clients | =src/bigcontent/lf-super-wing.h= |
+| the offline game | =src/bigcontent/lf-big-content.h= (core, =-super.c=, =-elite.c=, =-serpent.c=) |
+| the realm | =src/bigcontent/lf-server-content.h= |
+| the client's side | =src/online/lf-content-game.c=, =src/online/lf-world-game.c=, =src/game/lf-game-bigcontent.c= |
+| scripts | =lf.bigcontent.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) |
+
+* Options
+
+All off or neutral by default; see [[file:../manual/options.org][the manual's options]] (section =bigcontent=): =bigcontent.enabled= (false), =bigcontent.super-dungeons=, =bigcontent.elite-gates=, =bigcontent.serpents= (true, inert while the master switch is off), =bigcontent.party-size= (1), =bigcontent.anywhere= (false), =bigcontent.points-per-levels= (5), =bigcontent.respec-gold= (200).  The realm's keys (=content-enabled= and friends) are in [[file:../online/server-admin.org][online/server-admin.org]].
+
+* Commands and keys
+
+=/content= (offline) and the realm's =/content= are one command: while the player plays on a realm every =/content= goes to it ([[file:server.org][server.org]]).  The action =harpoon= is unbound by default ([[file:../manual/controls.org][controls]]).  The hook =big-content-event= ([[file:../hooks/reference.org][hooks/reference.org]]) reports the content's moments to mods.

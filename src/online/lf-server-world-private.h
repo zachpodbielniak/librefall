@@ -176,6 +176,20 @@ lf_server_world_get_spawn(
 	gdouble       *out_position
 );
 
+/* --- M19 (U19.4): what the big content reads and sets --- */
+
+/*
+ * lf_server_world_get_ledger:
+ * The big content's ledger of a playing realm character (a guest's lives
+ * in memory), NULL when @account is not playing.  A change of it saves
+ * the character.
+ */
+LfContentLedger *
+lf_server_world_get_ledger(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_WORLD_PRIVATE_H */
