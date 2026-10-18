@@ -132,6 +132,23 @@ lf_ui_input_box_submit(LfUiManager *ui);
 gboolean
 lf_ui_input_box_cancel(LfUiManager *ui);
 
+/**
+ * lf_ui_input_box_set_secret:
+ * @ui: the UI manager
+ * @secret: %TRUE to show the typed text as asterisks
+ *
+ * M16: makes the open box a password box (the online window's log-in);
+ * its text is wiped from memory when the box closes.  Every
+ * lf_ui_input_box_open() starts plain.
+ *
+ * Returns: %FALSE when the box is not open
+ */
+gboolean
+lf_ui_input_box_set_secret(
+	LfUiManager *ui,
+	gboolean     secret
+);
+
 G_END_DECLS
 
 #endif /* LF_UI_INPUT_BOX_H */

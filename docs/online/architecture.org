@@ -1,0 +1,66 @@
+#+title: Online architecture
+#+description: How librefall's realm server and the game's online feature fit together (M16, U16.1): the libregnum MMO types used, rooms by space, the tick, replication, prediction and what later units add
+#+authors: Zach Podbielniak
+#+categories: librefall online architecture m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* The shape
+
+#+begin_example
+ game (features: online)                              librefall-server
+ ------------------------                             ----------------
+ LfFeatureOnline                                       LfServer
+   LfOnlineClient --- TLS (LrgNetClient) ----------->    LrgNetServer (TLS, GIO / glib-networking)
+     LrgMmoReplica     <- STATE pages ----------------    LrgMmoReplicator (one per realm)
+     LrgMmoPrediction  -- INPUT / ENTER / ACK / PING ->   LrgMmoRealm (seats, zones = rooms, 50 ms tick,
+   the online window                                                 idle deadline, token bucket)
+   the HUD indicator                                     LrgMmoGate (log-in attempts per address)
+                                                         LfServerAccounts (worker thread)
+                                                           LrgMmoAuth  (PBKDF2, tokens, bans)
+                                                         LfServerStore
+                                                           LrgMmoStore (SQLite / PostgreSQL)
+                                                           LrgSaveMigrator (versioned records)
+                                                         LfServerRoom (one per open space)
+#+end_example
+
+DFO lets the longest-present player's browser run a room because its client cannot step deterministically; librefall's rooms are run by the server.  In M16 the server is authoritative for the players' bodies (it integrates their movement input and clamps it), for who is where, and for every replicated room object; M17 ("Shared world") puts a headless, seeded, fixed-dt =LfSession= behind each busy room so foes, doors, loot and dungeon memory are simulated there too, publishing through the same room API (=lf_server_room_publish()=).
+
+* The server
+
+=LfServer= (=src/online/lf-server.h=) owns, all on its thread's main context:
+
+- =LrgNetServer= with the TLS certificate: accepts connections (at most =max-players= plus a margin for refusals), frames LRGM messages, gives each connection a transport peer id that is the only identity until the welcome.
+- =LrgMmoRealm=: one seat per account and per peer (=lrg_mmo_realm_login()=), the realm's capacity (=max-players=), the zones (one per room key, capacity =room-capacity=), the idle deadline (=idle-timeout=), the per-player command check (strictly increasing sequence, a token bucket of 100 with a refill of 50 per second) and the fixed 50 ms tick (=lrg_mmo_realm_advance()=, at most eight ticks of catch-up).
+- =LrgMmoReplicator=: every player body and room object with its zone, position and public state; per viewer it builds bandwidth-bounded pages (=page-budget=) of what changed within =interest-radius=, the viewer's own body first.
+- =LrgMmoGate=: =auth-burst= hellos per address at once, regained at =auth-rate= per second.
+- =LfServerAccounts= (=src/online/lf-server-accounts.h=): the account service on its own worker thread (password hashing is slow by design and =LrgMmoAuth= is thread-confined); answers come back to the server's main context.
+- =LfServerStore= (=src/online/lf-server-store.h=): the realm record and the account profiles, versioned ([[file:state.org][state.org]]).
+
+=lf_server_start()= attaches a 5 ms poll source; each pass (=lf_server_iterate()=) reads every connection, runs the due ticks (each tick sends every player a state message), expires idle seats and slow hellos, closes refused connections after a short grace so the refusal reaches them, closes empty rooms, and writes the profiles and the realm every minute.  =lf_server_stop()= tells everyone, saves and closes.
+
+** Rooms
+
+A room is a space: a map pixel of the overworld (=exterior:X,Y=), the dungeon of a pixel (=dungeon:X,Y=) or a building interior (=interior:X,Y:BX,BY:R=, =interior:custom:NAME=), the same keys the game's saves use for its spaces (=lf_world_get_space_key()=) with the pixel added outside ([[file:protocol.org][protocol.org]], "Room keys").  The client says which room it is in (=ENTER=); the server checks the key's grammar and bounds, opens the =LfServerRoom= (=max-rooms= at most), moves the seat into the realm zone of that key (a full zone refuses with a notice) and publishes the body there.  Outside, a room's frame is the pixel's scene origin, so two players in the same pixel agree on positions whatever their floating origins.  A room closes when nobody is in it and it publishes no objects; its realm zone stays registered (a few bytes) for the next visitor.
+
+Room objects (=lf_server_room_publish()= / =lf_server_room_remove()=) are foes, doors, loot or other objects with a name, a heading and kind-specific flags (a door's open bit); every player near one receives its changes at the next tick.
+
+* The client
+
+=LfOnlineClient= (=src/online/lf-online-client.h=) connects on a worker thread (the TCP connect and the TLS handshake block), then lives on the game's main context:
+
+- =lf_online_client_iterate()= reads the server and sends at most one input per tick and a ping every five seconds (the ping keeps the seat; the server logs out a silent player after =idle-timeout=).
+- Replication: every state message may carry a page; =LrgMmoReplica= validates and applies it atomically and the client acknowledges it; =lf_online_client_get_entity()= interpolates a body between the last two ticks.
+- Prediction: =lf_online_client_enter()= restarts =LrgMmoPrediction= at the arrival (which takes an input sequence number, so arrivals and inputs share one sequence); each input is the step from the predicted position to the player's real one; every state's authoritative position and acknowledged input reconcile the buffer (the unacknowledged inputs are replayed on it).  When the server clamped a move the prediction falls behind the player; =lf_online_client_get_correction()= says by how much.
+
+** The online feature
+
+=LfFeatureOnline= (=src/online/lf-feature-online.c=, id =online=, off by default) owns the client in the game window.  After each simulation step it drives the client, enters the room of the player's space when it changes, sends the position in the room's frame, and moves the player to the predicted position when the correction exceeds four times =LF_ONLINE_CORRECTION_DISTANCE=.  The =online= action (unbound by default) opens the online window ([[file:../manual/online.org][manual/online.org]]); =online.auto-connect= connects at the first frame.  The HUD indicator (top right) shows the realm, the name, the players near and the latency, or the state and the last refusal; notices and refusals also go to the message line.  Scripts read the state through =lf.online= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+* What M16's other units and M17 add
+
+- U16.2 presence: the peers' bodies and name plates drawn from the replicated players, the roster, chat channels, emotes, dice, friends, moderation (on =LrgMmoSocial= and =lf_server_kick()= / =lf_server_accounts_set_banned()=).
+- U16.3 parties and raid groups on =LrgMmoGroup=; U16.4 multiboxing through M8 profiles (the hello already carries the profile name); U16.5 server-side mods (the mod host on the server).
+- Fast state over datagrams is not used yet: everything travels over the TLS stream, which is enough for the 20 Hz state of M16's rooms.  libregnum's =LrgMmoDatagram= (mutual DTLS) needs per-player client certificates; when room traffic needs it, the server will issue short-lived ones after the TLS log-in (see the contract).
+- M17: a server-side =LfSession= per busy room (foes, doors, loot, dungeon memory and respawn), shared clocks, realm characters on =LrgMmoStore=.

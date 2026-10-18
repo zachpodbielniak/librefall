@@ -1,0 +1,350 @@
+/*
+ * librefall-server.c - the librefall realm server
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M16 unit U16.1.  A thin program around #LfServer: the options and the
+ * server's YAML configuration, certificate generation, account
+ * administration, and a main loop that stops cleanly on SIGINT / SIGTERM
+ * (every player told, every profile and the realm saved).  See
+ * docs/online/server-admin.org.
+ */
+
+#include <librefall.h>
+
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <glib-unix.h>
+#include <unistd.h>
+#include <glib/gstdio.h>
+
+/* exit statuses */
+#define EXIT_OK      (0)
+#define EXIT_USAGE   (2)
+#define EXIT_CONFIG  (3)
+#define EXIT_START   (4)
+#define EXIT_ADMIN   (5)
+
+static gchar   *opt_config = NULL;
+static gchar  **opt_set = NULL;
+static gint     opt_port = -1;
+static gchar   *opt_bind = NULL;
+static gchar   *opt_store = NULL;
+static gchar   *opt_realm = NULL;
+static gchar   *opt_cert = NULL;
+static gchar   *opt_key = NULL;
+static gboolean opt_print_config = FALSE;
+static gchar   *opt_generate_cert = NULL;
+static gint     opt_days = 365;
+static gchar   *opt_create_account = NULL;
+static gchar   *opt_ban = NULL;
+static gchar   *opt_unban = NULL;
+static gboolean opt_version = FALSE;
+static gboolean opt_license = FALSE;
+
+static GOptionEntry entries[] = {
+	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
+	  "The server's YAML configuration (default: $XDG_CONFIG_HOME/librefall-server/server.yaml when it exists)",
+	  "FILE" },
+	{ "set", 0, 0, G_OPTION_ARG_STRING_ARRAY, &opt_set,
+	  "Set one configuration key (repeatable), e.g. --set max-players=32", "KEY=VALUE" },
+	{ "port", 'p', 0, G_OPTION_ARG_INT, &opt_port,
+	  "The TCP port (0: any free port)", "PORT" },
+	{ "bind", 'b', 0, G_OPTION_ARG_STRING, &opt_bind,
+	  "The address to listen on", "ADDRESS" },
+	{ "store", 's', 0, G_OPTION_ARG_STRING, &opt_store,
+	  "The store: a SQLite file, or postgres:CONNINFO", "LOCATION" },
+	{ "realm", 'r', 0, G_OPTION_ARG_STRING, &opt_realm,
+	  "The realm's name", "NAME" },
+	{ "tls-cert", 0, 0, G_OPTION_ARG_FILENAME, &opt_cert,
+	  "The PEM certificate", "FILE" },
+	{ "tls-key", 0, 0, G_OPTION_ARG_FILENAME, &opt_key,
+	  "The PEM private key", "FILE" },
+	{ "print-config", 0, 0, G_OPTION_ARG_NONE, &opt_print_config,
+	  "Print the effective configuration as YAML and exit", NULL },
+	{ "generate-cert", 0, 0, G_OPTION_ARG_STRING, &opt_generate_cert,
+	  "Write a self-signed certificate for HOST to --tls-cert / --tls-key (default: next to the configuration) and exit",
+	  "HOST" },
+	{ "days", 0, 0, G_OPTION_ARG_INT, &opt_days,
+	  "Validity of --generate-cert, in days (default 365)", "DAYS" },
+	{ "create-account", 0, 0, G_OPTION_ARG_STRING, &opt_create_account,
+	  "Create an account (password from $LIBREFALL_SERVER_PASSWORD or one line on stdin) and exit",
+	  "ACCOUNT" },
+	{ "ban", 0, 0, G_OPTION_ARG_STRING, &opt_ban,
+	  "Ban an account (ends its sessions) and exit", "ACCOUNT" },
+	{ "unban", 0, 0, G_OPTION_ARG_STRING, &opt_unban,
+	  "Lift a ban and exit", "ACCOUNT" },
+	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
+	  "Print the version and the protocol version and exit", NULL },
+	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
+	  "Print license information and exit", NULL },
+	{ NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL }
+};
+
+static const gchar description[] =
+	"Runs a librefall realm: players connect with the game's online feature\n"
+	"(features: online: true) over TLS.  Exit status: 0 ok, 2 usage, 3 configuration,\n"
+	"4 the server could not start, 5 an administration command failed.\n"
+	"\n"
+	"Examples:\n"
+	"  librefall-server --generate-cert play.example.org\n"
+	"  librefall-server --realm \"Iliac Bay\" --port 7710\n"
+	"  librefall-server --config /etc/librefall/server.yaml --set max-players=128\n"
+	"  librefall-server --store postgres:'host=db dbname=realm sslmode=verify-full'\n"
+	"  LIBREFALL_SERVER_PASSWORD='long secret phrase' librefall-server --create-account wren\n"
+	"  librefall-server --print-config > server.yaml\n";
+
+static const gchar license_text[] =
+	"librefall-server - part of librefall\n"
+	"Copyright (C) 2026 Zach Podbielniak\n"
+	"License AGPLv3+: GNU AGPL version 3 or later <https://www.gnu.org/licenses/agpl.html>\n"
+	"This is free software: you are free to change and redistribute it.\n"
+	"There is NO WARRANTY, to the extent permitted by law.\n"
+	"A public server must offer its source to its users (AGPL section 13).\n";
+
+static gchar *
+config_dir(void)
+{
+	return g_build_filename(g_get_user_config_dir(), "librefall-server", NULL);
+}
+
+/* the configuration: defaults < YAML < --set < the dedicated flags */
+static LfServerConfig *
+build_config(GError **error)
+{
+	g_autoptr(LfServerConfig) config = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *fallback = NULL;
+	guint i;
+
+	config = lf_server_config_new();
+	dir = config_dir();
+	fallback = g_build_filename(dir, "server.yaml", NULL);
+	if (opt_config != NULL) {
+		if (!lf_server_config_load_file(config, opt_config, error))
+			return NULL;
+	} else if (g_file_test(fallback, G_FILE_TEST_IS_REGULAR)) {
+		if (!lf_server_config_load_file(config, fallback, error))
+			return NULL;
+	}
+
+	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
+		g_auto(GStrv) pair = NULL;
+
+		pair = g_strsplit(opt_set[i], "=", 2);
+		if (g_strv_length(pair) != 2) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "--set %s: expected KEY=VALUE",
+			            opt_set[i]);
+			return NULL;
+		}
+		if (!lf_server_config_set_from_string(config, g_strstrip(pair[0]), pair[1], error))
+			return NULL;
+	}
+
+	if (opt_port >= 0) {
+		if (opt_port > 65535) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "--port %d: not a port", opt_port);
+			return NULL;
+		}
+		g_object_set(config, "port", (guint)opt_port, NULL);
+	}
+	if (opt_bind != NULL)
+		g_object_set(config, "bind", opt_bind, NULL);
+	if (opt_store != NULL)
+		g_object_set(config, "store", opt_store, NULL);
+	if (opt_realm != NULL)
+		g_object_set(config, "realm-name", opt_realm, NULL);
+	if (opt_cert != NULL)
+		g_object_set(config, "tls-certificate", opt_cert, NULL);
+	if (opt_key != NULL)
+		g_object_set(config, "tls-key", opt_key, NULL);
+	return g_steal_pointer(&config);
+}
+
+static gint
+generate_cert(LfServerConfig *config)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *cert = NULL;
+	g_autofree gchar *key = NULL;
+
+	dir = config_dir();
+	cert = g_strdup(lf_server_config_get_tls_certificate(config));
+	key = g_strdup(lf_server_config_get_tls_key(config));
+	if (cert[0] == '\0') {
+		g_free(cert);
+		cert = g_build_filename(dir, "cert.pem", NULL);
+	}
+	if (key[0] == '\0') {
+		g_free(key);
+		key = g_build_filename(dir, "key.pem", NULL);
+	}
+	if (opt_days <= 0) {
+		g_printerr("librefall-server: --days must be positive\n");
+		return EXIT_USAGE;
+	}
+	g_mkdir_with_parents(dir, 0700);
+	if (!lf_online_tls_generate_self_signed(opt_generate_cert, (guint)opt_days, cert, key, &error)) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_ADMIN;
+	}
+	g_print("Certificate: %s\nKey:         %s\n"
+	        "Players trust it with online.ca-file: %s (or a copy of it).\n"
+	        "Use it with tls-certificate / tls-key in server.yaml, or --tls-cert / --tls-key.\n",
+	        cert, key, cert);
+	return EXIT_OK;
+}
+
+/* the password of --create-account, never from the command line */
+static gchar *
+read_password(void)
+{
+	const gchar *env;
+	gchar line[1100];
+	gsize len;
+
+	env = g_getenv("LIBREFALL_SERVER_PASSWORD");
+	if (env != NULL && env[0] != '\0')
+		return g_strdup(env);
+	if (isatty(0))
+		g_printerr("Password (12 or more characters): ");
+	if (fgets(line, sizeof(line), stdin) == NULL)
+		return NULL;
+	len = strlen(line);
+	while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+		line[--len] = '\0';
+	return g_strdup(line);
+}
+
+static gint
+administer(LfServerConfig *config)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerAccounts) accounts = NULL;
+	g_autofree gchar *store = NULL;
+	gboolean ok;
+
+	store = g_strdup(lf_server_config_get_store(config));
+	if (store[0] == '\0') {
+		g_free(store);
+		store = lf_server_config_get_default_store();
+	}
+	if (!g_str_has_prefix(store, "postgres:") && g_strcmp0(store, ":memory:") != 0) {
+		g_autofree gchar *dir = g_path_get_dirname(store);
+
+		g_mkdir_with_parents(dir, 0700);
+	}
+	accounts = lf_server_accounts_new(config, store, &error);
+	if (accounts == NULL) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_ADMIN;
+	}
+
+	if (opt_create_account != NULL) {
+		g_autofree gchar *password = NULL;
+
+		password = read_password();
+		if (password == NULL) {
+			g_printerr("librefall-server: no password given\n");
+			return EXIT_ADMIN;
+		}
+		ok = lf_server_accounts_create(accounts, opt_create_account, password, &error);
+		memset(password, 0, strlen(password));
+		if (ok)
+			g_print("Account %s created.\n", opt_create_account);
+	} else {
+		const gchar *account;
+
+		account = opt_ban != NULL ? opt_ban : opt_unban;
+		ok = lf_server_accounts_set_banned(accounts, account, opt_ban != NULL, &error);
+		if (ok)
+			g_print("Account %s %s.\n", account, opt_ban != NULL ? "banned" : "unbanned");
+	}
+	if (!ok) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_ADMIN;
+	}
+	return EXIT_OK;
+}
+
+static gboolean
+on_signal(gpointer user_data)
+{
+	GMainLoop *loop;
+
+	loop = (GMainLoop *)user_data;
+	g_message("librefall-server: stopping");
+	g_main_loop_quit(loop);
+	return G_SOURCE_REMOVE;
+}
+
+int
+main(
+	int   argc,
+	char *argv[]
+){
+	g_autoptr(GOptionContext) context = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerConfig) config = NULL;
+	g_autoptr(LfServer) server = NULL;
+	g_autoptr(GMainLoop) loop = NULL;
+
+	context = g_option_context_new("- run a librefall realm server");
+	g_option_context_add_main_entries(context, entries, NULL);
+	g_option_context_set_description(context, description);
+	if (!g_option_context_parse(context, &argc, &argv, &error)) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_USAGE;
+	}
+	if (opt_license) {
+		g_print("%s", license_text);
+		return EXIT_OK;
+	}
+	if (opt_version) {
+		g_print("librefall-server %s (protocol %u, server state format %u)\n", LF_VERSION_STRING,
+		        LF_ONLINE_PROTOCOL_VERSION, LF_SERVER_STATE_FORMAT);
+		return EXIT_OK;
+	}
+	if (argc > 1) {
+		g_printerr("librefall-server: unexpected argument %s (see --help)\n", argv[1]);
+		return EXIT_USAGE;
+	}
+
+	config = build_config(&error);
+	if (config == NULL) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_CONFIG;
+	}
+	if (opt_print_config) {
+		g_autofree gchar *yaml = lf_server_config_to_yaml(config);
+
+		g_print("%s", yaml);
+		return EXIT_OK;
+	}
+	if (opt_generate_cert != NULL)
+		return generate_cert(config);
+	if (opt_create_account != NULL || opt_ban != NULL || opt_unban != NULL)
+		return administer(config);
+
+	server = lf_server_new(config, &error);
+	if (server == NULL) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return g_error_matches(error, LF_ERROR, LF_ERROR_CONFIG) ? EXIT_CONFIG : EXIT_START;
+	}
+	if (!lf_server_start(server, &error)) {
+		g_printerr("librefall-server: %s\n", error->message);
+		return EXIT_START;
+	}
+	g_print("librefall-server %s: realm \"%s\" on port %u\n", LF_VERSION_STRING,
+	        lf_server_get_realm_name(server), lf_server_get_port(server));
+
+	loop = g_main_loop_new(NULL, FALSE);
+	g_unix_signal_add(SIGINT, on_signal, loop);
+	g_unix_signal_add(SIGTERM, on_signal, loop);
+	g_main_loop_run(loop);
+	lf_server_stop(server);
+	return EXIT_OK;
+}
