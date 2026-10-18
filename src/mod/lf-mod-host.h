@@ -409,6 +409,79 @@ lf_mod_host_set_builtin_enabled(
 	GError      **error
 );
 
+/* --- M16 (U16.5): the realm server's mod host --- */
+
+/**
+ * lf_mod_host_set_server_side:
+ * @self: an #LfModHost
+ * @allowed: (nullable) (array zero-terminated=1): the mod ids that may
+ *   load (the server's `mods-allow`); %NULL or empty for none
+ *
+ * Makes @self a realm server's host (`librefall-server`, docs/online/
+ * server-mods.org): the user's own mod directory is not searched, and
+ * discovery disables every mod @allowed does not name.  Call before
+ * lf_mod_host_discover().  A game's host (the default) disables the
+ * server mods instead (a `server:` mapping in mod.yaml): they never run
+ * in the game and are not built-in mods a player can switch on.
+ */
+void
+lf_mod_host_set_server_side(
+	LfModHost          *self,
+	const gchar *const *allowed
+);
+
+/**
+ * lf_mod_host_is_server_side:
+ * @self: an #LfModHost
+ *
+ * Returns: %TRUE for a realm server's host
+ */
+gboolean
+lf_mod_host_is_server_side(LfModHost *self);
+
+/**
+ * lf_mod_host_is_server_mod:
+ * @self: an #LfModHost
+ * @mod_id: a mod id
+ *
+ * Returns: %TRUE when @mod_id was discovered and its manifest has a
+ *   `server:` mapping
+ */
+gboolean
+lf_mod_host_is_server_mod(
+	LfModHost   *self,
+	const gchar *mod_id
+);
+
+/**
+ * lf_mod_host_get_mod_description:
+ * @self: an #LfModHost
+ * @mod_id: a mod id
+ *
+ * Returns: (transfer none) (nullable): the manifest's description
+ */
+const gchar *
+lf_mod_host_get_mod_description(
+	LfModHost   *self,
+	const gchar *mod_id
+);
+
+/**
+ * lf_mod_host_get_mod_extra:
+ * @self: an #LfModHost
+ * @mod_id: a mod id
+ *
+ * Every top-level key of the mod's manifest (libregnum's
+ * lrg_mod_manifest_get_extra(): mappings a{sv}, sequences av, scalars s).
+ *
+ * Returns: (transfer none) (nullable): the a{sv} fields
+ */
+GVariant *
+lf_mod_host_get_mod_extra(
+	LfModHost   *self,
+	const gchar *mod_id
+);
+
 G_END_DECLS
 
 #endif /* LF_MOD_HOST_H */

@@ -13,3 +13,4 @@ Online play arrived in M16 (unit U16.1, [[file:../design/m16-contract.org][m16-c
 - [[file:server-admin.org][server-admin.org]]: running a realm: =librefall-server= and its flags, every key of =server.yaml=, certificates, the store (SQLite or PostgreSQL), accounts and bans, logs, stopping
 - [[file:security.org][security.org]]: TLS and trust, passwords and tokens, guests, rate limits, what the server trusts from a client and what it never does
 - [[file:state.org][state.org]]: the server's persistent state: records, their layouts in every format, the conversion steps, backups, adding a step
+- [[file:server-mods.org][server-mods.org]]: server-side mods (U16.5): the mod host on the server, rules the realm decides, server hook points and the tick budget, player and console commands, the manifest the game checks, versioned mod state, privileges

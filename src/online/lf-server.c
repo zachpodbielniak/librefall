@@ -118,6 +118,11 @@ struct _LfServer {
 	gboolean          iterating;
 	guint64           dropped;
 	guint64           clamped;
+
+	/* M16 (U16.5): server-side mods */
+	LfServerMods     *mods;
+	GMainContext     *context;     /* where the poll source runs */
+	guint64           tick;        /* the realm's last fixed tick */
 };
 
 G_DEFINE_FINAL_TYPE(LfServer, lf_server, G_TYPE_OBJECT)
@@ -642,6 +647,10 @@ login_finished(
 	if (count > self->peak_players)
 		self->peak_players = count;
 
+	/* M16 (U16.5): the mod manifest first, so the client can refuse a
+	 * server whose client mods it lacks before it is online */
+	if (self->mods != NULL)
+		send_message(self, peer, LF_ONLINE_OPCODE_MODS, lf_server_mods_build_manifest(self->mods));
 	send_message(self, peer, LF_ONLINE_OPCODE_WELCOME,
 	             g_variant_new("(ussssssxbtu)", (guint32)LF_ONLINE_PROTOCOL_VERSION,
 	                           LF_VERSION_STRING, self->realm_name, self->motd,
@@ -842,6 +851,69 @@ handle_ack(
 		peer->pending_page = 0;
 }
 
+/* M16 (U16.5): a player's slash command for the server's mods */
+static void
+handle_command(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	g_autofree gchar *output = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *line;
+	const gchar *text;
+	guint64 id;
+	gboolean ok;
+
+	g_variant_get(payload, "(t&s)", &id, &line);
+	ok = self->mods != NULL &&
+	     lf_server_mods_run_command(self->mods, lf_server_identity_get_account(peer->identity),
+	                                line, &output, &error);
+	if (!ok && error == NULL)
+		g_set_error(&error, LF_ERROR, LF_ERROR_NOT_FOUND, "this server has no such command");
+	text = ok ? (output != NULL ? output : "") : error->message;
+	/* the answer is cut to the wire's limit, at a character */
+	if (strlen(text) > LF_ONLINE_MAX_TEXT || !g_utf8_validate(text, -1, NULL)) {
+		g_autofree gchar *valid = NULL;
+		gchar *end;
+
+		valid = g_utf8_make_valid(text, -1);
+		if (strlen(valid) > LF_ONLINE_MAX_TEXT) {
+			end = g_utf8_find_prev_char(valid, valid + LF_ONLINE_MAX_TEXT);
+			if (end != NULL)
+				*end = '\0';
+		}
+		send_message(self, peer, LF_ONLINE_OPCODE_COMMAND_RESULT,
+		             g_variant_new("(tbs)", id, ok, valid));
+		return;
+	}
+	send_message(self, peer, LF_ONLINE_OPCODE_COMMAND_RESULT, g_variant_new("(tbs)", id, ok, text));
+}
+
+/* M16 (U16.5): a server-authoritative rule (a formula hook of the mods) */
+static void
+handle_rule(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	g_autoptr(GVariant) fields = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *hook;
+	guint64 id;
+
+	g_variant_get(payload, "(t&s@a{sv})", &id, &hook, &fields);
+	if (self->mods == NULL ||
+	    !lf_server_mods_evaluate_rule(self->mods, hook, fields, &value, &error)) {
+		/* not decided here: the client keeps its own value */
+		send_message(self, peer, LF_ONLINE_OPCODE_RULE_RESULT,
+		             g_variant_new("(tbv)", id, FALSE, g_variant_new_int64(0)));
+		return;
+	}
+	send_message(self, peer, LF_ONLINE_OPCODE_RULE_RESULT, g_variant_new("(tbv)", id, TRUE, value));
+}
+
 static void
 on_message(
 	LrgNetServer  *net,
@@ -932,12 +1004,22 @@ on_message(
 		lf_server_accounts_revoke(self->accounts, lf_server_identity_get_token(peer->identity));
 		peer->close_at_us = g_get_monotonic_time() + CLOSE_GRACE_US;
 		break;
+	/* M16 (U16.5): server-side mods */
+	case LF_ONLINE_OPCODE_COMMAND:
+		handle_command(self, peer, payload);
+		break;
+	case LF_ONLINE_OPCODE_RULE:
+		handle_rule(self, peer, payload);
+		break;
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_WELCOME:
 	case LF_ONLINE_OPCODE_REFUSE:
 	case LF_ONLINE_OPCODE_STATE:
 	case LF_ONLINE_OPCODE_PONG:
 	case LF_ONLINE_OPCODE_NOTICE:
+	case LF_ONLINE_OPCODE_MODS:
+	case LF_ONLINE_OPCODE_RULE_RESULT:
+	case LF_ONLINE_OPCODE_COMMAND_RESULT:
 	default:
 		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, "unexpected message");
 		break;
@@ -1073,9 +1155,11 @@ on_tick(
 	gint64 now;
 
 	(void)realm;
-	(void)number;
-	(void)step;
 	self = LF_SERVER(user_data);
+	self->tick = number;
+	/* M16 (U16.5): the mods' ticks first, so what they publish goes out now */
+	if (self->mods != NULL)
+		lf_server_mods_tick(self->mods, number, step);
 	now = g_get_monotonic_time();
 	g_hash_table_iter_init(&iter, self->peers);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
@@ -1132,6 +1216,13 @@ autosave(LfServer *self)
 	while (g_hash_table_iter_next(&iter, NULL, &value))
 		save_profile(self, (Peer *)value);
 	save_realm(self);
+	/* M16 (U16.5): the mods' changed state */
+	if (self->mods != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_server_mods_save(self->mods, &error))
+			g_warning("online server: %s", error->message);
+	}
 }
 
 void
@@ -1193,8 +1284,11 @@ lf_server_dispose(GObject *object)
 			room_close(self, (LfServerRoom *)value);
 		g_hash_table_remove_all(self->rooms);
 	}
+	/* M16 (U16.5): the mods go while the store is still open */
+	g_clear_object(&self->mods);
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
+	g_clear_pointer(&self->context, g_main_context_unref);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
 }
 
@@ -1331,6 +1425,16 @@ lf_server_new(
 	g_signal_connect_object(self->realm, "session-ended", G_CALLBACK(on_session_ended), self,
 	                        (GConnectFlags)0);
 
+	/* --- M16 (U16.5): the server's mods (none without mods-dir) --- */
+	self->mods = lf_server_mods_new(self);
+	{
+		g_autoptr(GError) local = NULL;
+
+		/* a failing mod is logged and listed; it never stops the server */
+		if (!lf_server_mods_load(self->mods, &local))
+			g_message("online server: %s", local->message);
+	}
+
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
 	          (guint)self->logins);
@@ -1374,7 +1478,17 @@ lf_server_start(
 	self->running = TRUE;
 	self->last_iterate_us = g_get_monotonic_time();
 	self->last_autosave_us = self->last_iterate_us;
-	self->source_id = g_timeout_add(5, poll_source, self);
+	/* the thread-default context: a server may run on a thread of its own */
+	{
+		GSource *source;
+
+		g_clear_pointer(&self->context, g_main_context_unref);
+		self->context = g_main_context_ref_thread_default();
+		source = g_timeout_source_new(5);
+		g_source_set_callback(source, poll_source, self, NULL);
+		self->source_id = g_source_attach(source, self->context);
+		g_source_unref(source);
+	}
 	g_message("online server: listening on port %u (%s)", lrg_net_server_get_port(self->net),
 	          self->certificate != NULL ? "TLS" : "plaintext, development only");
 	return TRUE;
@@ -1401,7 +1515,7 @@ lf_server_stop(LfServer *self)
 	deadline = g_get_monotonic_time() + CLOSE_GRACE_US;
 	do {
 		lrg_net_server_poll(self->net);
-		g_main_context_iteration(NULL, FALSE);
+		g_main_context_iteration(self->context, FALSE);
 	} while (g_get_monotonic_time() < deadline && g_hash_table_size(self->peers) > 0);
 
 	ids = g_array_new(FALSE, FALSE, sizeof(guint32));
@@ -1412,8 +1526,18 @@ lf_server_stop(LfServer *self)
 		drop_peer(self, g_array_index(ids, guint32, i));
 
 	save_realm(self);
+	if (self->mods != NULL) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_server_mods_save(self->mods, &error))
+			g_warning("online server: %s", error->message);
+	}
 	if (self->source_id != 0) {
-		g_source_remove(self->source_id);
+		GSource *source;
+
+		source = g_main_context_find_source_by_id(self->context, self->source_id);
+		if (source != NULL)
+			g_source_destroy(source);
 		self->source_id = 0;
 	}
 	self->running = FALSE;
@@ -1559,4 +1683,102 @@ lf_server_get_clamped_inputs(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), 0);
 	return self->clamped;
+}
+
+/* ------------------------------------------------------------------ */
+/* M16 (U16.5): what server mods reach                                */
+
+static gint
+compare_names(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+LfServerMods *
+lf_server_get_mods(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->mods;
+}
+
+guint
+lf_server_notify(
+	LfServer           *self,
+	const gchar        *account,
+	LfOnlineNoticeKind  kind,
+	const gchar        *text
+){
+	g_autofree gchar *line = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	guint reached;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	g_return_val_if_fail(text != NULL, 0);
+
+	/* a notice is valid UTF-8 within the wire's limit */
+	line = g_utf8_make_valid(text, -1);
+	if (strlen(line) > LF_ONLINE_MAX_TEXT) {
+		gchar *end;
+
+		end = g_utf8_find_prev_char(line, line + LF_ONLINE_MAX_TEXT);
+		if (end != NULL)
+			*end = '\0';
+	}
+	if (kind > LF_ONLINE_NOTICE_SHUTDOWN)
+		kind = LF_ONLINE_NOTICE_INFO;
+	reached = 0;
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity == NULL || peer->close_at_us != 0)
+			continue;
+		if (account != NULL &&
+		    g_strcmp0(lf_server_identity_get_account(peer->identity), account) != 0)
+			continue;
+		send_notice(self, peer, kind, line);
+		reached++;
+	}
+	return reached;
+}
+
+gchar **
+lf_server_list_players(LfServer *self)
+{
+	g_autoptr(GPtrArray) names = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	GStrvBuilder *builder;
+	GStrv out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	names = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0)
+			g_ptr_array_add(names, (gpointer)lf_server_identity_get_account(peer->identity));
+	}
+	g_ptr_array_sort(names, compare_names);
+	builder = g_strv_builder_new();
+	for (i = 0; i < names->len; i++)
+		g_strv_builder_add(builder, (const gchar *)g_ptr_array_index(names, i));
+	out = g_strv_builder_end(builder);
+	g_strv_builder_unref(builder);
+	return out;
+}
+
+guint64
+lf_server_get_tick(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+	return self->tick;
 }

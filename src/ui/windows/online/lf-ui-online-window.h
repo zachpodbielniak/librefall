@@ -32,8 +32,9 @@ G_BEGIN_DECLS
  * The window's root (%LF_UI_WINDOW_KIND_ONLINE).  Its parts:
  * "OnlineWindowTitle", "OnlineWindowServerLabel" / "...ServerValue",
  * "OnlineWindowAccountLabel" / "...AccountValue",
- * "OnlineWindowNameLabel" / "...NameValue", "OnlineWindowStatus0" and
- * "OnlineWindowStatus1", and the buttons "OnlineWindowLogin",
+ * "OnlineWindowNameLabel" / "...NameValue", "OnlineWindowMods0" and
+ * "OnlineWindowMods1" (the realm's server mods, M16 U16.5),
+ * "OnlineWindowStatus0" and "OnlineWindowStatus1", and the buttons "OnlineWindowLogin",
  * "OnlineWindowRegister", "OnlineWindowGuest", "OnlineWindowDisconnect"
  * and "OnlineWindowClose".
  */
@@ -125,6 +126,19 @@ lf_ui_online_window_describe(
 	LfOnlineClient *client,
 	LfConfig       *config
 );
+
+/**
+ * lf_ui_online_window_describe_mods:
+ * @client: (nullable): a client
+ *
+ * The realm's server mods as the window shows them ("Server mods:
+ * example-server-lua 0.1.0 (needs example-lua)."), "" before a server
+ * sent its manifest (M16 U16.5).
+ *
+ * Returns: (transfer full): the text
+ */
+gchar *
+lf_ui_online_window_describe_mods(LfOnlineClient *client);
 
 G_END_DECLS
 

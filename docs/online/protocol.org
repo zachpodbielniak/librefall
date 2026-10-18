@@ -14,7 +14,7 @@ A connection is TLS over TCP (GIO's TLS through libregnum's =LrgNetServer= / =Lr
 
 * Opcodes
 
-Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).
+Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  U16.5's opcodes (7, 8, 69 .. 71) follow U16.1's; adding opcodes changes no existing payload, so the protocol version stays 1 inside the M16 release.
 
 | Opcode | Nick | Direction | Payload | Limit | Meaning |
 |--------+------+-----------+---------+-------+---------|
@@ -29,6 +29,11 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 66 | =state= | server | =(tdddsm(ta(ttddday)at))=: last input applied, authoritative position x, y, z, room key, maybe a replication page (sequence; updates: entity id, revision, x, y, z, state; removed ids) | 1000 KiB | one tick's state |
 | 67 | =pong= | server | =(xx)=: the client time echoed, server Unix time (µs) | 32 B | the answer to a ping |
 | 68 | =notice= | server | =(us)=: =LfOnlineNoticeKind= (=info=, =motd=, =warning=, =shutdown=), text | 4 KiB | a line for the player |
+| 7 | =command= | client | =(ts)=: request id, the slash command line without its slash (up to 512 bytes, its first word a command name) | 1 KiB | a player command for the server's mods (U16.5, [[file:server-mods.org][server-mods.org]]) |
+| 8 | =rule= | client | =(tsa{sv})=: request id, a rule's formula hook nick, the formula's scalar fields (at most 32: names of lower-case letters, digits and =-=; =x=, finite =d=, =b=, =s= up to 256 bytes) | 4 KiB | the value of a formula the realm decides (U16.5) |
+| 69 | =mods= | server | =(a(sssas)asa(ss))=: the mods (id, version, description up to 256 bytes, required client mods =ID= or =ID >= VERSION=), the rule hook nicks, the player commands (name, help) | 64 KiB | the server's mod manifest, sent just before =welcome= (U16.5) |
+| 70 | =rule-result= | server | =(tbv)=: request id, whether the server decided it, the value (=x=, finite =d= or =b=) | 256 B | the answer to =rule= (U16.5) |
+| 71 | =command-result= | server | =(tbs)=: request id, success, the answer | 4 KiB | the answer to =command= (U16.5) |
 
 An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
 
@@ -40,7 +45,7 @@ Inputs and arrivals share a second sequence, the *input sequence*: =enter= takes
 
 * Validation
 
-=lf_online_decode()= checks, before any field is read: the LRGM frame (version, flags, length, trailing bytes, compression bounds), a known opcode of the right direction, a nonzero sequence, the opcode's size limit, the exact GVariant type in normal form (one encoding per message), and the content (=lf_online_validate()=): strings in UTF-8 within their limits (account 64 bytes of ASCII letters, digits, =_= and =-=; secret 1024; display name 32; room key 128 and its grammar; free text 2048), finite numbers within 10^7 world units, nonzero sequences and entity ids, enum values in range.  The encoder runs the same checks, so neither side can send what the other refuses.  A message that fails is answered with =refuse= =protocol= and the connection is closed: the server never acts on, or keeps talking to, a malformed sender.
+=lf_online_decode()= checks, before any field is read: the LRGM frame (version, flags, length, trailing bytes, compression bounds), a known opcode of the right direction, a nonzero sequence, the opcode's size limit, the exact GVariant type in normal form (one encoding per message), and the content (=lf_online_validate()=): strings in UTF-8 within their limits (account 64 bytes of ASCII letters, digits, =_= and =-=; secret 1024; display name 32; room key 128 and its grammar; free text 2048), finite numbers within 10^7 world units, nonzero sequences and entity ids, enum values in range.  The encoder runs the same checks, so neither side can send what the other refuses.  A message that fails is answered with =refuse= =protocol= and the connection is closed: the server never acts on, or keeps talking to, a malformed sender.  The mod messages (U16.5) add: mod ids of 1 to 64 letters, digits, =_=, =-= or =.= (not starting with =.=), command names of 1 to 32 lower-case letters, digits, =-= or =_= starting with a letter, command lines without control characters, rule hooks that are formula hook points other than =formula-move-speed= (=lf_online_rule_is_valid()=), requirements =ID= or =ID >= VERSION= (digits and dots), at most 128 mods of 32 requirements and 256 commands.
 
 * The version notice
 

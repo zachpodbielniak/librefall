@@ -217,6 +217,19 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_SERVER_PLAYER_JOINED: a player logged in on the realm server
+ *   (broadcast, the server's bus; M16 U16.5, docs/online/server-mods.org)
+ * @LF_HOOK_SERVER_PLAYER_LEFT: a player left the realm server
+ *   (broadcast, the server's bus; M16 U16.5)
+ * @LF_HOOK_SERVER_ROOM_OPENED: a room opened on the realm server
+ *   (broadcast, the server's bus; M16 U16.5)
+ * @LF_HOOK_SERVER_ROOM_CLOSED: a room closed on the realm server
+ *   (broadcast, the server's bus; M16 U16.5)
+ * @LF_HOOK_SERVER_CHAT: a chat line reaches the realm server; handlers
+ *   may rewrite or block it (transform, the server's bus; M16 U16.5)
+ * @LF_HOOK_SERVER_COMMAND: a player's slash command or a console line
+ *   no server mod registered by name; a handler may take it
+ *   (consumable, the server's bus; M16 U16.5)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +404,13 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M16 (U16.5): the realm server's bus (server-side mods) */
+	LF_HOOK_SERVER_PLAYER_JOINED,
+	LF_HOOK_SERVER_PLAYER_LEFT,
+	LF_HOOK_SERVER_ROOM_OPENED,
+	LF_HOOK_SERVER_ROOM_CLOSED,
+	LF_HOOK_SERVER_CHAT,
+	LF_HOOK_SERVER_COMMAND,
 
 	LF_HOOK_LAST
 } LfHookPoint;

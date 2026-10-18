@@ -91,6 +91,17 @@ struct _LfOnlineClient {
 	gint64            last_input_us;
 	gint64            last_ping_us;
 	gint              latency_ms;
+
+	/* M16 (U16.5): the server's mods */
+	GVariant         *manifest;      /* the last mods message, or NULL */
+	GHashTable       *local_mods;    /* id -> version: the game's client mods; NULL: unchecked */
+	guint64           next_request;
+	guint64           rule_waiting;  /* the rule request being waited for */
+	GVariant         *rule_answer;   /* its "(bv)" answer */
+	LfHookBus        *rule_bus;      /* owned while rules are bound */
+	GArray           *rule_handlers; /* guint handler ids on rule_bus */
+	guint             rule_timeout_ms;
+	guint64           rule_timeouts;
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineClient, lf_online_client, G_TYPE_OBJECT)
@@ -98,6 +109,7 @@ G_DEFINE_FINAL_TYPE(LfOnlineClient, lf_online_client, G_TYPE_OBJECT)
 enum {
 	SIGNAL_STATE_CHANGED,
 	SIGNAL_NOTICE,
+	SIGNAL_COMMAND_RESULT,
 	N_SIGNALS
 };
 
@@ -156,6 +168,10 @@ close_connection(LfOnlineClient *self)
 	self->have_server_position = FALSE;
 	self->have_wanted = FALSE;
 	wipe(&self->secret);
+	/* M16 (U16.5): the server's rules end with the connection */
+	lf_online_client_unbind_rules(self);
+	self->rule_waiting = 0;
+	g_clear_pointer(&self->rule_answer, g_variant_unref);
 }
 
 static void
@@ -346,6 +362,78 @@ handle_state(
 		g_debug("online client: reconcile at %" G_GUINT64_FORMAT ": %s", ack, error->message);
 }
 
+/*
+ * missing_mods:
+ * The requirements of @manifest the game's client mods do not meet, as
+ * "id (VERSION or newer; you have OLD)" items, or NULL when all are met.
+ */
+static gchar *
+missing_mods(
+	GVariant   *manifest,
+	GHashTable *local
+){
+	g_autoptr(GVariant) mods = NULL;
+	g_autoptr(GString) out = NULL;
+	g_autoptr(GHashTable) seen = NULL;
+	gsize i;
+
+	out = g_string_new(NULL);
+	seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	mods = g_variant_get_child_value(manifest, 0);
+	for (i = 0; i < g_variant_n_children(mods); i++) {
+		g_autofree const gchar **required = NULL;
+		const gchar *server_mod;
+		gsize j;
+
+		g_variant_get_child(mods, i, "(&s&s&s^a&s)", &server_mod, NULL, NULL, &required);
+		for (j = 0; required != NULL && required[j] != NULL; j++) {
+			g_autofree gchar *id = NULL;
+			g_autofree gchar *min = NULL;
+			const gchar *have;
+
+			if (!lf_online_mod_requirement_parse(required[j], &id, &min) ||
+			    g_hash_table_contains(seen, id))
+				continue;
+			have = (const gchar *)g_hash_table_lookup(local, id);
+			if (have != NULL && (min == NULL || lf_online_mod_version_compare(have, min) >= 0))
+				continue;
+			g_hash_table_add(seen, g_strdup(id));
+			if (out->len > 0)
+				g_string_append(out, ", ");
+			if (have == NULL && min == NULL)
+				g_string_append(out, id);
+			else if (have == NULL)
+				g_string_append_printf(out, "%s %s or newer", id, min);
+			else
+				g_string_append_printf(out, "%s %s or newer (you have %s)", id, min, have);
+		}
+	}
+	return out->len > 0 ? g_strdup(out->str) : NULL;
+}
+
+/* M16 (U16.5): the server's mod manifest, before the welcome */
+static void
+handle_mods(
+	LfOnlineClient *self,
+	GVariant       *payload
+){
+	g_autofree gchar *missing = NULL;
+
+	g_clear_pointer(&self->manifest, g_variant_unref);
+	self->manifest = g_variant_ref(payload);
+	if (self->local_mods == NULL)
+		return;
+	missing = missing_mods(payload, self->local_mods);
+	if (missing != NULL) {
+		g_autofree gchar *text = NULL;
+
+		/* a clear refusal of our own: the server is left at once */
+		text = g_strdup_printf("this server needs client mods you do not have: %s", missing);
+		g_message("online client: %s", text);
+		fail(self, LF_ONLINE_STATE_REFUSED, LF_ONLINE_REFUSAL_CLIENT_MODS, text);
+	}
+}
+
 static void
 on_message(
 	LrgNetClient  *net,
@@ -415,12 +503,38 @@ on_message(
 		g_signal_emit(self, signals[SIGNAL_NOTICE], 0, (gint)kind, text);
 		break;
 	}
+	/* M16 (U16.5): server-side mods */
+	case LF_ONLINE_OPCODE_MODS:
+		if (self->state == LF_ONLINE_STATE_AUTHENTICATING || self->state == LF_ONLINE_STATE_ONLINE)
+			handle_mods(self, payload);
+		break;
+	case LF_ONLINE_OPCODE_RULE_RESULT: {
+		guint64 id;
+
+		g_variant_get_child(payload, 0, "t", &id);
+		if (id != 0 && id == self->rule_waiting) {
+			g_clear_pointer(&self->rule_answer, g_variant_unref);
+			self->rule_answer = g_variant_ref(payload);
+		}
+		break;
+	}
+	case LF_ONLINE_OPCODE_COMMAND_RESULT: {
+		guint64 id;
+		gboolean ok;
+		const gchar *text;
+
+		g_variant_get(payload, "(tb&s)", &id, &ok, &text);
+		g_signal_emit(self, signals[SIGNAL_COMMAND_RESULT], 0, id, ok, text);
+		break;
+	}
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_INPUT:
 	case LF_ONLINE_OPCODE_ENTER:
 	case LF_ONLINE_OPCODE_ACK:
 	case LF_ONLINE_OPCODE_PING:
 	case LF_ONLINE_OPCODE_BYE:
+	case LF_ONLINE_OPCODE_COMMAND:
+	case LF_ONLINE_OPCODE_RULE:
 	default:
 		break;
 	}
@@ -558,6 +672,7 @@ lf_online_client_connect(
 	g_free(self->profile);
 	self->profile = g_strdup(profile);
 	g_clear_pointer(&self->refusal_message, g_free);
+	g_clear_pointer(&self->manifest, g_variant_unref);
 	self->out_sequence = 0;
 	self->in_sequence = 0;
 	self->input_sequence = 0;
@@ -1043,6 +1158,9 @@ lf_online_client_finalize(GObject *object)
 	g_free(self->stream);
 	g_free(self->room);
 	g_clear_pointer(&self->known, g_hash_table_unref);
+	g_clear_pointer(&self->manifest, g_variant_unref);
+	g_clear_pointer(&self->local_mods, g_hash_table_unref);
+	g_clear_pointer(&self->rule_handlers, g_array_unref);
 
 	G_OBJECT_CLASS(lf_online_client_parent_class)->finalize(object);
 }
@@ -1062,6 +1180,10 @@ lf_online_client_class_init(LfOnlineClientClass *klass)
 	/* LfOnlineClient::notice (gint LfOnlineNoticeKind, text) */
 	signals[SIGNAL_NOTICE] = g_signal_new("notice", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_STRING);
+	/* LfOnlineClient::command-result (guint64 request id, gboolean ok, text) */
+	signals[SIGNAL_COMMAND_RESULT] = g_signal_new("command-result", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_UINT64, G_TYPE_BOOLEAN,
+		G_TYPE_STRING);
 }
 
 static void
@@ -1072,4 +1194,317 @@ lf_online_client_init(LfOnlineClient *self)
 	self->state = LF_ONLINE_STATE_OFFLINE;
 	self->latency_ms = -1;
 	self->known = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->rule_handlers = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->rule_timeout_ms = LF_ONLINE_RULE_TIMEOUT_MS;
+}
+
+/* ------------------------------------------------------------------ */
+/* M16 (U16.5): server-side mods                                      */
+
+void
+lf_online_client_set_local_mods(
+	LfOnlineClient     *self,
+	const gchar *const *ids,
+	const gchar *const *versions
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_ONLINE_CLIENT(self));
+
+	g_clear_pointer(&self->local_mods, g_hash_table_unref);
+	if (ids == NULL)
+		return;
+	self->local_mods = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	for (i = 0; ids[i] != NULL; i++)
+		g_hash_table_replace(self->local_mods, g_strdup(ids[i]),
+		                     g_strdup(versions != NULL && versions[i] != NULL ? versions[i] : "0"));
+}
+
+GVariant *
+lf_online_client_get_manifest(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), NULL);
+	return self->manifest;
+}
+
+/* the strings of child @index of the manifest ("as" or the names of "a(ss)") */
+static gchar **
+manifest_names(
+	LfOnlineClient *self,
+	gsize           index
+){
+	g_autoptr(GVariant) list = NULL;
+	GPtrArray *out;
+	gsize i;
+
+	out = g_ptr_array_new();
+	if (self->manifest != NULL) {
+		list = g_variant_get_child_value(self->manifest, index);
+		for (i = 0; i < g_variant_n_children(list); i++) {
+			g_autoptr(GVariant) item = NULL;
+			g_autoptr(GVariant) first = NULL;
+
+			item = g_variant_get_child_value(list, i);
+			if (g_variant_is_of_type(item, G_VARIANT_TYPE_STRING)) {
+				g_ptr_array_add(out, g_variant_dup_string(item, NULL));
+			} else {
+				first = g_variant_get_child_value(item, 0);
+				g_ptr_array_add(out, g_variant_dup_string(first, NULL));
+			}
+		}
+	}
+	g_ptr_array_add(out, NULL);
+	return (gchar **)g_ptr_array_free(out, FALSE);
+}
+
+gchar **
+lf_online_client_list_server_mods(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), NULL);
+	return manifest_names(self, 0);
+}
+
+gchar **
+lf_online_client_list_rules(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), NULL);
+	return manifest_names(self, 1);
+}
+
+gchar **
+lf_online_client_list_commands(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), NULL);
+	return manifest_names(self, 2);
+}
+
+guint64
+lf_online_client_send_command(
+	LfOnlineClient *self,
+	const gchar    *line
+){
+	guint64 id;
+
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), 0);
+	g_return_val_if_fail(line != NULL, 0);
+
+	if (self->state != LF_ONLINE_STATE_ONLINE)
+		return 0;
+	while (*line == '/')
+		line++;
+	id = ++self->next_request;
+	if (!lf_online_client_send(self, LF_ONLINE_OPCODE_COMMAND, g_variant_new("(ts)", id, line)))
+		return 0;
+	return id;
+}
+
+void
+lf_online_client_set_rule_timeout(
+	LfOnlineClient *self,
+	guint           timeout_ms
+){
+	g_return_if_fail(LF_IS_ONLINE_CLIENT(self));
+	self->rule_timeout_ms = CLAMP(timeout_ms, 1u, 10000u);
+}
+
+guint64
+lf_online_client_get_rule_timeouts(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), 0);
+	return self->rule_timeouts;
+}
+
+gboolean
+lf_online_client_evaluate_rule(
+	LfOnlineClient  *self,
+	const gchar     *hook,
+	GVariant        *fields,
+	GVariant       **value,
+	GError         **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) answer = NULL;
+	g_autoptr(GVariant) result = NULL;
+	gboolean decided;
+	gint64 deadline;
+	guint64 id;
+
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), FALSE);
+	g_return_val_if_fail(fields != NULL, FALSE);
+	g_return_val_if_fail(value != NULL, FALSE);
+
+	*value = NULL;
+	owned = g_variant_ref_sink(fields);
+	if (self->state != LF_ONLINE_STATE_ONLINE || self->net == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "not online");
+		return FALSE;
+	}
+	if (self->rule_waiting != 0) {
+		/* a rule inside a rule's wait (a handler re-entered): answer locally */
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "a rule is being asked already");
+		return FALSE;
+	}
+	id = ++self->next_request;
+	if (!lf_online_client_send(self, LF_ONLINE_OPCODE_RULE,
+	                           g_variant_new("(ts@a{sv})", id, hook, owned))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s: the request was not sent", hook);
+		return FALSE;
+	}
+
+	/*
+	 * The answer is waited for here, reading only this connection: the
+	 * formula needs its value now.  The wait is bounded by the rule
+	 * timeout; the classic value stands when it runs out.
+	 */
+	g_object_ref(self);
+	self->rule_waiting = id;
+	g_clear_pointer(&self->rule_answer, g_variant_unref);
+	deadline = g_get_monotonic_time() + (gint64)self->rule_timeout_ms * G_TIME_SPAN_MILLISECOND;
+	while (self->rule_answer == NULL && self->net != NULL &&
+	       self->state == LF_ONLINE_STATE_ONLINE && g_get_monotonic_time() < deadline) {
+		poll_net(self);
+		if (self->rule_answer == NULL)
+			g_usleep(200);
+	}
+	self->rule_waiting = 0;
+	answer = g_steal_pointer(&self->rule_answer);
+	g_object_unref(self);
+
+	if (answer == NULL) {
+		self->rule_timeouts++;
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s: no answer from the server in %u ms", hook,
+		            self->rule_timeout_ms);
+		return FALSE;
+	}
+	g_variant_get(answer, "(tbv)", NULL, &decided, &result);
+	if (!decided) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "the server does not decide %s", hook);
+		return FALSE;
+	}
+	*value = g_steal_pointer(&result);
+	return TRUE;
+}
+
+typedef struct {
+	GWeakRef  client;
+	gchar    *hook;
+} RuleBinding;
+
+static void
+rule_binding_free(gpointer data)
+{
+	RuleBinding *binding;
+
+	binding = (RuleBinding *)data;
+	g_weak_ref_clear(&binding->client);
+	g_free(binding->hook);
+	g_free(binding);
+}
+
+/*
+ * on_rule:
+ * A formula of the game asks the server for its value: the event's
+ * scalar fields travel (strings cut to their limit, objects left out)
+ * and "value" comes back.  Any failure leaves the local value.
+ */
+static gboolean
+on_rule(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(LfOnlineClient) client = NULL;
+	g_autoptr(GVariant) all = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder fields;
+	GVariantIter iter;
+	RuleBinding *binding;
+	const gchar *key;
+	GVariant *field;
+	guint count;
+
+	binding = (RuleBinding *)user_data;
+	client = (LfOnlineClient *)g_weak_ref_get(&binding->client);
+	if (client == NULL || client->state != LF_ONLINE_STATE_ONLINE)
+		return FALSE;
+
+	all = lf_hook_event_to_variant(event);
+	g_variant_builder_init(&fields, G_VARIANT_TYPE_VARDICT);
+	count = 0;
+	g_variant_iter_init(&iter, all);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &field)) {
+		gboolean keep;
+
+		keep = g_strcmp0(key, "hook") != 0 && count < 32 && strlen(key) <= 32;
+		if (keep && g_variant_is_of_type(field, G_VARIANT_TYPE_STRING) &&
+		    strlen(g_variant_get_string(field, NULL)) > 256)
+			keep = FALSE;
+		if (keep && g_variant_is_of_type(field, G_VARIANT_TYPE_DOUBLE) &&
+		    !isfinite(g_variant_get_double(field)))
+			keep = FALSE;
+		if (keep) {
+			g_variant_builder_add(&fields, "{sv}", key, field);
+			count++;
+		}
+		g_variant_unref(field);
+	}
+	if (!lf_online_client_evaluate_rule(client, binding->hook, g_variant_builder_end(&fields),
+	                                    &value, &error)) {
+		g_debug("online client: %s stays local: %s", binding->hook, error->message);
+		return FALSE;
+	}
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64))
+		lf_hook_event_set_int(event, "value", g_variant_get_int64(value));
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE))
+		lf_hook_event_set_double(event, "value", g_variant_get_double(value));
+	return FALSE;
+}
+
+guint
+lf_online_client_bind_rules(
+	LfOnlineClient *self,
+	LfHookBus      *bus
+){
+	g_auto(GStrv) rules = NULL;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), 0);
+	g_return_val_if_fail(LF_IS_HOOK_BUS(bus), 0);
+
+	lf_online_client_unbind_rules(self);
+	self->rule_bus = (LfHookBus *)g_object_ref(bus);
+	rules = lf_online_client_list_rules(self);
+	for (i = 0; rules[i] != NULL; i++) {
+		RuleBinding *binding;
+		gint point;
+		guint id;
+
+		if (!lf_online_rule_is_valid(rules[i]) ||
+		    !lf_enum_from_nick(LF_TYPE_HOOK_POINT, rules[i], &point))
+			continue;
+		binding = g_new0(RuleBinding, 1);
+		g_weak_ref_init(&binding->client, self);
+		binding->hook = g_strdup(rules[i]);
+		/* last: the server's word is final */
+		id = lf_hook_bus_connect_full(bus, (LfHookPoint)point, LF_ONLINE_RULES_OWNER, on_rule,
+		                              binding, rule_binding_free, G_MAXINT / 2);
+		g_array_append_val(self->rule_handlers, id);
+	}
+	return self->rule_handlers->len;
+}
+
+void
+lf_online_client_unbind_rules(LfOnlineClient *self)
+{
+	guint i;
+
+	g_return_if_fail(LF_IS_ONLINE_CLIENT(self));
+
+	if (self->rule_bus != NULL) {
+		for (i = 0; i < self->rule_handlers->len; i++)
+			lf_hook_bus_disconnect(self->rule_bus, g_array_index(self->rule_handlers, guint, i));
+	}
+	if (self->rule_handlers != NULL)
+		g_array_set_size(self->rule_handlers, 0);
+	g_clear_object(&self->rule_bus);
 }

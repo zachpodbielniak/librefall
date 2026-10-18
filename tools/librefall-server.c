@@ -94,7 +94,11 @@ static const gchar description[] =
 	"  librefall-server --config /etc/librefall/server.yaml --set max-players=128\n"
 	"  librefall-server --store postgres:'host=db dbname=realm sslmode=verify-full'\n"
 	"  LIBREFALL_SERVER_PASSWORD='long secret phrase' librefall-server --create-account wren\n"
-	"  librefall-server --print-config > server.yaml\n";
+	"  librefall-server --print-config > server.yaml\n"
+	"  librefall-server --set mods-dir=/srv/realm/mods --set mods-allow=example-server-lua\n"
+	"\n"
+	"While it runs, every line on standard input is a console command: help, mods,\n"
+	"and the commands of the server's mods (docs/online/server-mods.org).\n";
 
 static const gchar license_text[] =
 	"librefall-server - part of librefall\n"
@@ -281,6 +285,56 @@ on_signal(gpointer user_data)
 	return G_SOURCE_REMOVE;
 }
 
+/*
+ * The server console (M16 U16.5): every line on standard input is a
+ * console command (help, mods, and the server mods' own); the answer
+ * goes to standard output.  End of input stops reading, not the server.
+ */
+typedef struct {
+	LfServer *server;   /* borrowed: main() outlives the console */
+	guint     watch;
+} Console;
+
+static gboolean
+on_console_input(
+	GIOChannel   *channel,
+	GIOCondition  condition,
+	gpointer      user_data
+){
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *output = NULL;
+	g_autoptr(GError) error = NULL;
+	Console *console;
+	GIOStatus status;
+
+	console = (Console *)user_data;
+	if ((condition & G_IO_IN) == 0) {
+		console->watch = 0;
+		return G_SOURCE_REMOVE;
+	}
+	status = g_io_channel_read_line(channel, &line, NULL, NULL, &error);
+	if (status == G_IO_STATUS_EOF || status == G_IO_STATUS_ERROR) {
+		/* end of input stops the console, never the server */
+		if (error != NULL)
+			g_message("librefall-server: console: %s", error->message);
+		console->watch = 0;
+		return G_SOURCE_REMOVE;
+	}
+	if (line == NULL)
+		return G_SOURCE_CONTINUE;
+	g_strstrip(line);
+	if (line[0] != '\0') {
+		if (!g_utf8_validate(line, -1, NULL))
+			g_print("error: the console takes UTF-8 lines\n");
+		else if (lf_server_mods_run_command(lf_server_get_mods(console->server), NULL, line,
+		                                    &output, &error))
+			g_print("%s\n", output != NULL ? output : "ok");
+		else
+			g_print("error: %s\n", error->message);
+	}
+	return G_SOURCE_CONTINUE;
+}
+
 int
 main(
 	int   argc,
@@ -344,7 +398,21 @@ main(
 	loop = g_main_loop_new(NULL, FALSE);
 	g_unix_signal_add(SIGINT, on_signal, loop);
 	g_unix_signal_add(SIGTERM, on_signal, loop);
-	g_main_loop_run(loop);
-	lf_server_stop(server);
+	{
+		GIOChannel *channel;
+		Console console;
+
+		/* the console: console commands on standard input */
+		channel = g_io_channel_unix_new(STDIN_FILENO);
+		g_io_channel_set_encoding(channel, NULL, NULL);
+		console.server = server;
+		console.watch = g_io_add_watch(channel, (GIOCondition)(G_IO_IN | G_IO_HUP | G_IO_ERR),
+		                               on_console_input, &console);
+		g_main_loop_run(loop);
+		if (console.watch != 0)
+			g_source_remove(console.watch);
+		g_io_channel_unref(channel);
+		lf_server_stop(server);
+	}
 	return EXIT_OK;
 }

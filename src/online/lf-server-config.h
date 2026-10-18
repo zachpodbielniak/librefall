@@ -336,6 +336,42 @@ lf_server_config_get_auth_rate(LfServerConfig *self);
 guint
 lf_server_config_get_flood_strikes(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_mods_dir:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the directory of server mods ("" for none)
+ */
+const gchar *
+lf_server_config_get_mods_dir(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_mods_allow:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the allowed server mod ids, comma separated
+ */
+const gchar *
+lf_server_config_get_mods_allow(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_mod_tick_budget:
+ * @self: an #LfServerConfig
+ *
+ * Returns: microseconds of every tick one mod may spend
+ */
+guint
+lf_server_config_get_mod_tick_budget(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_mod_budget_strikes:
+ * @self: an #LfServerConfig
+ *
+ * Returns: ticks in a row over budget before a mod is suspended
+ */
+guint
+lf_server_config_get_mod_budget_strikes(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

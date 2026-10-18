@@ -1,0 +1,21 @@
+# example-server-lua/mod.yaml - an example server-side mod for librefall-server
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The `server:` mapping makes this a server mod: the game never loads it
+# (it is not a built-in mod either); librefall-server loads it from its
+# mods-dir when mods-allow names it.  See docs/online/server-mods.org.
+
+id: example-server-lua
+name: "Example: server mod (Lua)"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Doubles the gold of loot on the realm, filters a word from chat, greets players, rolls dice and counts visits."
+type: script
+entry_point: main.lua
+
+server:
+  # client mods a player must have to play here ("ID" or "ID >= VERSION");
+  # a game without them refuses the realm and lists them
+  required-client-mods: []

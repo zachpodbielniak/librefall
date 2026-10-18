@@ -346,6 +346,8 @@ enum {
 	PROP_ONLINE_DISPLAY_NAME,
 	PROP_ONLINE_CA_FILE,
 	PROP_ONLINE_AUTO_CONNECT,
+	/* M16 (U16.5): how long a server rule may take */
+	PROP_ONLINE_RULE_TIMEOUT,
 
 	N_PROPS
 };
@@ -3471,6 +3473,15 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_ONLINE_AUTO_CONNECT] = g_param_spec_boolean("online-auto-connect", NULL,
 		"Connect to online.server when a game starts (as a guest without online.account, "
 		"else the online window asks for the password)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-rule-timeout:
+	 *
+	 * M16 (U16.5): how long a formula the server decides may wait.
+	 */
+	properties[PROP_ONLINE_RULE_TIMEOUT] = g_param_spec_int("online-rule-timeout", NULL,
+		"Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the "
+		"server's value before the game's own value stands", 1, 10000, 250, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

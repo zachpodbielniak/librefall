@@ -540,6 +540,8 @@
 #include "online/lf-server-store.h"
 #include "online/lf-server-accounts.h"
 #include "online/lf-server.h"
+/* M16 (U16.5): server-side mods */
+#include "online/lf-server-mods.h"
 #include "online/lf-online-client.h"
 #include "ui/windows/online/lf-ui-online-window.h"
 

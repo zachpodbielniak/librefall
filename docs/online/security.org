@@ -42,3 +42,7 @@ Nothing a client sends but its own input, and that only within bounds:
 - Every message is validated in full before it is acted on ([[file:protocol.org][protocol.org]], "Validation"); a malformed one closes the connection.
 
 The server never logs passwords, tokens or a PostgreSQL connection string; refusals are logged with the peer's address and the reason.
+
+* Server mods
+
+Server mods (U16.5) run with the server's privileges: no sandbox, any runtime, the full =Librefall-1= typelib.  The defences are the administrator's choice of mods (=mods-allow= names each one; the server account's own player mods are never searched), the process's own confinement (an unprivileged user, a container), and the server keeping its own life: a failing or over-budget mod is suspended, never the server ([[file:server-mods.org][server-mods.org]], "Privileges" and "Errors").  Mods never see passwords or tokens.  The new messages are validated like every other one, and every request a player makes of the mods (=command=, =rule=) passes the realm's token bucket.

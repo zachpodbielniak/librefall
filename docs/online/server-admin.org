@@ -1,5 +1,5 @@
 #+title: Running a realm
-#+description: librefall-server for administrators (M16, U16.1): the command line, every key of server.yaml, certificates, the store, accounts and bans, logs and stopping
+#+description: librefall-server for administrators (M16, U16.1; the console and the mod keys U16.5): the command line, the console, every key of server.yaml, certificates, the store, accounts and bans, logs and stopping
 #+authors: Zach Podbielniak
 #+categories: librefall online server m16
 #+created: 2026-10-18T00:00:00-04:00
@@ -36,6 +36,10 @@ Players set =online.server: play.example.org= and, for a self-signed certificate
 
 Precedence: defaults < the YAML file < =--set= < the dedicated flags.  Exit statuses: 0 ok, 2 usage, 3 configuration, 4 the server could not start (the store, the certificate, the port), 5 an administration command failed.  SIGINT and SIGTERM stop the server cleanly: every player gets a =shutdown= refusal, the profiles and the realm are written.
 
+** The console
+
+While the server runs, every line on standard input is a console command, answered on standard output (M16 U16.5): =help= lists the commands, =mods= the server mods with their state (=loaded=, =suspended=, =failed=) and why, and the server mods add their own ([[file:server-mods.org][server-mods.org]]).  End of input (a service whose standard input is =/dev/null=) only stops the console.
+
 Administration commands open the store's account tables directly; run them while the server is stopped, or against the same store while it runs (SQLite's WAL and PostgreSQL both allow it; a ban takes effect on the next log-in or token use).
 
 * =server.yaml=
@@ -66,8 +70,12 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =auth-burst= | =5= | log-in attempts one address may make at once |
 | =auth-rate= | =0.2= | log-in attempts per second an address regains |
 | =flood-strikes= | =50= | messages dropped by the rate limit before a flooding player is removed |
+| =mods-dir= | (empty: no mods) | the directory of server-side mods, one sub-directory with a =mod.yaml= each ([[file:server-mods.org][server-mods.org]]) |
+| =mods-allow= | (empty: none) | the ids of the server mods that may load, comma separated; a mod not listed never runs |
+| =mod-tick-budget= | =2000= | microseconds of every 50 ms tick one mod's tick function may run |
+| =mod-budget-strikes= | =20= | ticks in a row a mod may run over its budget before it is suspended |
 
-The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
+The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.
 
 * The store
 

@@ -57,6 +57,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_QUEST_HERALD:
 	/* M11 (U11.3): an item's use a mod takes over */
 	case LF_HOOK_ITEM_USED:
+	/* M16 (U16.5): a server command no mod registered by name */
+	case LF_HOOK_SERVER_COMMAND:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -92,6 +94,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.5): a respawn's penalties, an arrow's recovery */
 	case LF_HOOK_PLAYER_RESPAWN:
 	case LF_HOOK_ARROW_LANDED:
+	/* M16 (U16.5): chat filters on the realm server */
+	case LF_HOOK_SERVER_CHAT:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -178,6 +182,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_AUTOPLAY_CHANGED:
 	case LF_HOOK_TRAVEL_STARTED:
 	case LF_HOOK_TRAVEL_STOPPED:
+	/* M16 (U16.5): the realm server's events */
+	case LF_HOOK_SERVER_PLAYER_JOINED:
+	case LF_HOOK_SERVER_PLAYER_LEFT:
+	case LF_HOOK_SERVER_ROOM_OPENED:
+	case LF_HOOK_SERVER_ROOM_CLOSED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;
