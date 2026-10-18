@@ -496,7 +496,7 @@ static const DefaultBinding default_bindings[] = {
 	{ "quick-heal",               { "CapsLock", NULL } },
 	{ "fletch-arrows",            { "RightControl", NULL } },
 	/* M12 (U12.5): the delve window (with delves.enabled) */
-	{ "delve-board",              { "RightShift", NULL } }
+	{ "delve-board",              { "KPAdd", NULL } }
 };
 
 /* per-feature YAML section: tri-state enabled flag plus raw options */

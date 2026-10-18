@@ -80,7 +80,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =loot-codex= | Apostrophe (the loot codex, with =loot.tiers=; M11) |
 | =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
 | =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
-| =delve-board= | RightShift (the delve window, in towns and at dungeons; with =delves.enabled=; M12) |
+| =delve-board= | keypad plus, =KPAdd= (the delve window, in towns and at dungeons; with =delves.enabled=; M12) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |
@@ -89,7 +89,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =transport= | T |
 | =pause= | Escape |
 
-Every letter, digit and function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  Keypad plus (=KPAdd=), the keypad digits, Enter and RightShift are still free.  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
+Every letter, digit and function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  M12's one key, =delve-board=, is keypad plus (=KPAdd=): U12.5 chose RightShift, which is free as an action key but is also a Shift for Shift and the mouse wheel over an action bar, so a page turn with the right Shift would have opened the delve window.  The keypad digits, Enter and RightShift are still free.  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
 
 ** Action bars
 

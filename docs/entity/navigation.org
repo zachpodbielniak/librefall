@@ -94,4 +94,6 @@ Samples missing an orthogonal link are wall samples; connected regions (object l
 
 * Following and repair (LfEnemyAi)
 
+The tactics layer's walks (=ai.tactics=: the ring, recovering, backing off, fleeing, cover) follow the same paths to their own points when the straight walk is blocked ([[file:../combat/tactics.org][combat/tactics.org]]); a path planned for another goal is dropped first.
+
 An enemy plans when it has no path, used it up, its goal moved more than 2 m (at most once a second) or it is stuck; arrives at a waypoint within 0.45 m; and gives up the path for DFU's search when it arrives or no path exists.  An enemy that makes no half metre of progress for 2 s on a leg cannot walk it (a sill between two samples, a gap narrower than its capsule): =lf_nav_grid_block()= removes the link of the sample under it that points towards the waypoint, for every enemy, and it plans again.  Flyers plan from the floor below them and fly a metre above the waypoints; swimmers never use the grid.  Queries share the manager's budget ([[file:ai.org][ai.org]]).

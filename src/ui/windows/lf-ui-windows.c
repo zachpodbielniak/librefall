@@ -1982,7 +1982,7 @@ lf_ui_windows_handle_action(
 	if (lf_ui_gear_handle_action(ui, action))
 		return TRUE;
 
-	/* M12 (U12.5): the delve window (RightShift) */
+	/* M12 (U12.5): the delve window (keypad plus) */
 	if (lf_ui_delves_handle_action(ui, action))
 		return TRUE;
 

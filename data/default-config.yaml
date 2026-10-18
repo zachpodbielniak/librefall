@@ -657,7 +657,7 @@ input:
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
-  delve-board: ["RightShift"]
+  delve-board: ["KPAdd"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]

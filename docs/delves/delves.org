@@ -26,7 +26,7 @@ Everything is off in a plain run (=delves.enabled=, [[*Options][Options]]): a cl
 
 * The board
 
-The delve board is the =delve-board= action (RightShift).  It works where a board stands: with =delves.enabled=, outside at a location (a town or a dungeon's site) or inside one of its buildings, never inside a dungeon (=lf_delves_board_available()=).  Elsewhere the key says "There is no delve board here."
+The delve board is the =delve-board= action (keypad plus, =KPAdd=).  It works where a board stands: with =delves.enabled=, outside at a location (a town or a dungeon's site) or inside one of its buildings, never inside a dungeon (=lf_delves_board_available()=).  Elsewhere the key says "There is no delve board here."
 
 The board lists the delves of the player's region (=lf_delves_list_sites()=): every location of the region with a dungeon, the fourteen main story dungeons left out, nearest first (by map pixel), at most =LF_DELVES_BOARD_SIZE= (8), the week's bountiful one always among them.  =lf_delves_list_region_sites()= lists a whole region in location order.  Each site is an =LfDelveSite= (boxed: region, location, map id, map pixel, name, distance, bountiful).
 
@@ -175,7 +175,7 @@ The delves' own handlers (owner ="delves"=): =entity-spawned= at -1100 (the tier
 | =delves.objective= | =60= | percent of the foes to slay before the keeper comes, 10 .. 100 |
 | =delves.affixes= | =true= | the week's affixes from tier 4 |
 
-Action =delve-board= (RightShift, interface group).  No CLI flags.
+Action =delve-board= (keypad plus =KPAdd=, interface group).  No CLI flags.
 
 * Scripts
 

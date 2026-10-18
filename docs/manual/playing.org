@@ -197,7 +197,7 @@ With =foes.revenants= your character remembers the foes that beat it ([[file:../
 
 * Delves (M12)
 
-With =delves.enabled= ([[file:options.org][options.org]]: =delves=; [[file:../delves/delves.org][delves/delves.org]]) the delve-board key (RightShift) opens the delve window wherever you stand at a town or a dungeon's site, outside or in one of its buildings.  It lists the delves of the region nearest first, the week's bountiful one in gold; pick one, choose a tier with Tier - and Tier + and your companion's role (healer, tank or damage), and press Enter.
+With =delves.enabled= ([[file:options.org][options.org]]: =delves=; [[file:../delves/delves.org][delves/delves.org]]) the delve-board key (keypad plus, =KPAdd=) opens the delve window wherever you stand at a town or a dungeon's site, outside or in one of its buildings.  It lists the delves of the region nearest first, the week's bountiful one in gold; pick one, choose a tier with Tier - and Tier + and your companion's role (healer, tank or damage), and press Enter.
 
 - A delve is a few blocks of the dungeon, laid out anew every week; you arrive at its entrance with your companion, Keldra, who follows you, fights at your side and levels with every delve.  She never dies: beaten down she rests ten seconds and rises.
 - Slay enough of the delve's foes (60% of them) and its keeper comes, a champion where the last foe fell.  Its fall completes the delve: gear of the tier's quality (uncommon at tier 1, rare from 4, epic from 8), gold, journey experience, companion experience, and from tier 4 a key.

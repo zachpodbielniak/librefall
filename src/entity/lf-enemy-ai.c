@@ -296,6 +296,7 @@ struct _LfEnemyAi {
 	/* --- M12 (U12.2): tactics, telegraphs, poise, prop cover --- */
 	LfEnemyTactics   tactics;
 	LfTacticsOrder   order;
+	gboolean         tactic_stalled;  /* the last straight tactic walk made no headway */
 	gboolean         opt_tactics;    /* ai.tactics, read each update */
 	gboolean         opt_telegraphs; /* combat.telegraphs */
 	gboolean         opt_poise;      /* combat.poise */
@@ -2673,6 +2674,15 @@ get_destination(
 		}
 		self->search_mult = 0;
 		self->following_path = FALSE;
+	} else if (self->order.tactic != LF_ENEMY_TACTIC_NONE && self->order.has_goal) {
+		/*
+		 * M12: a foe walking a tactic's goal (the ring, a recovery, a
+		 * flight, cover) has its way planned by tactic_move(); a pursuit
+		 * path to the target here would spend the path budget and be
+		 * thrown away every update
+		 */
+		memcpy(self->destination, self->predicted, sizeof(gfloat) * 3);
+		self->search_mult = 0;
 	} else if (follow_path(self, manager, self->predicted, waypoint)) {
 		memcpy(self->destination, waypoint, sizeof(gfloat) * 3);
 		self->search_mult = 0;
@@ -3893,10 +3903,38 @@ tactics_context(
 }
 
 /*
+ * tactic_steer:
+ * The flat unit direction from @feet towards @point in @out_direction;
+ * returns the flat distance.
+ */
+static gfloat
+tactic_steer(
+	const gfloat *feet,
+	const gfloat *point,
+	gfloat       *out_direction
+){
+	gfloat distance;
+
+	out_direction[0] = point[0] - feet[0];
+	out_direction[1] = 0.0f;
+	out_direction[2] = point[2] - feet[2];
+	distance = sqrtf(out_direction[0] * out_direction[0] + out_direction[2] * out_direction[2]);
+	if (distance > 1e-3f) {
+		out_direction[0] /= distance;
+		out_direction[2] /= distance;
+	}
+	return distance;
+}
+
+/*
  * tactic_move:
  * Walks towards an order's goal facing the target (or, walking away, the
- * way it goes: it turns first), at a share of its speed; an obstacle or
- * a drop ahead makes it pick another slot instead of detouring.
+ * way it goes: it turns first), at a share of its speed.  When the
+ * straight walk is blocked (an obstacle or a drop ahead) the way goes
+ * through the space's navigator (U12.1: the walk grid or the navigation
+ * mesh, as ai.navigation says; the M12 integration), one waypoint at a
+ * time, within the manager's path budget; only when there is no
+ * navigator or it has no way does it pick another slot instead.
  */
 static void
 tactic_move(
@@ -3909,39 +3947,66 @@ tactic_move(
 	gfloat feet[3];
 	gfloat direction[3];
 	gfloat motion[3];
+	gfloat steer[3];
+	gfloat waypoint[3];
 	gfloat distance;
 	gfloat moved;
 	gboolean airborne;
+	gboolean pathing;
 	guint i;
 
 	entity = LF_ENTITY(self->enemy);
 	lf_entity_get_position(entity, feet);
 	airborne = flies(self) || levitating(self) || swims(self);
-	direction[0] = self->order.goal[0] - feet[0];
-	direction[1] = 0.0f;
-	direction[2] = self->order.goal[2] - feet[2];
-	distance = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+	memcpy(steer, self->order.goal, sizeof(steer));
+	distance = tactic_steer(feet, steer, direction);
+	if (distance < 0.25f) {
+		if (self->order.face_target && self->has_last_known)
+			turn_towards(self, lf_entity_yaw_towards(feet, self->last_known));
+		return;
+	}
+
+	/*
+	 * --- the way: straight when nothing is in the way, else the
+	 * navigator's next waypoint (a pillar, a corner, a doorway between
+	 * the foe and its slot); a path of an earlier blocked walk is kept
+	 * while it leads on, so the foe does not swing back into the wall ---
+	 */
+	pathing = FALSE;
+	obstacle_check(self, manager, direction);
+	fall_check(self, manager, direction);
+	/* a path to somewhere else (the pursuit's towards the target, an
+	 * old slot's) is no way to this goal */
+	if (self->path->len > 0 && lf_entity_distance(self->path_goal, self->order.goal) > PATH_GOAL_MOVED)
+		clear_path(self);
+	if (self->obstacle || self->fall_detected || self->following_path || self->tactic_stalled) {
+		if (follow_path(self, manager, self->order.goal, waypoint)) {
+			memcpy(steer, waypoint, sizeof(steer));
+			distance = tactic_steer(feet, steer, direction);
+			pathing = TRUE;
+		}
+	}
 
 	/* --- facing --- */
 	if (self->order.face_target && self->has_last_known)
 		turn_towards(self, lf_entity_yaw_towards(feet, self->last_known));
 	else if (distance > 1e-3f)
-		turn_towards(self, lf_entity_yaw_towards(feet, self->order.goal));
-	if (distance < 0.25f)
-		return;
-	if (!self->order.face_target && !within_yaw(entity, self->order.goal, 45.0f))
+		turn_towards(self, lf_entity_yaw_towards(feet, steer));
+	if (!self->order.face_target && !within_yaw(entity, steer, 45.0f))
 		return;
 
-	/* --- something in the way: another slot next time --- */
-	direction[0] /= distance;
-	direction[2] /= distance;
-	obstacle_check(self, manager, direction);
-	fall_check(self, manager, direction);
-	if (self->obstacle || self->fall_detected) {
+	/*
+	 * --- no way: another slot next time.  A navigator's leg is trusted
+	 * (the capsule slides along what it grazes, and follow_path()'s
+	 * stuck clock blocks a leg the capsule cannot take) ---
+	 */
+	if (!pathing && (self->obstacle || self->fall_detected)) {
 		self->tactics.has_slot = FALSE;
 		self->tactics.slot_drift = -self->tactics.slot_drift;
 		return;
 	}
+	if (distance < 1e-3f)
+		return;
 	for (i = 0; i < 3; i++)
 		motion[i] = direction[i] * MIN(speed * self->order.speed_share * delta, distance);
 	if (swims(self))
@@ -3949,6 +4014,10 @@ tactic_move(
 	else
 		moved = move(self, manager, motion, airborne, delta);
 	self->moving = moved > 1e-4f;
+	/* a straight walk held up by what the obstacle rays miss (a low
+	 * wall, a prop's foot): the navigator plans the next update */
+	if (!pathing)
+		self->tactic_stalled = moved < 0.2f * MIN(speed * self->order.speed_share * delta, distance);
 }
 
 LfEnemyTactic

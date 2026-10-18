@@ -27,6 +27,7 @@
 #define ID_RAT    (0)
 #define ID_ORC    (7)
 #define ID_GIANT  (16)
+#define ID_GRIZZLY (4)
 #define ID_ARCHER (141)
 
 #define STEP (1.0f / 60.0f)
@@ -406,6 +407,80 @@ test_strike_timing(void)
 	g_assert_cmpfloat(farthest, >, LF_ENEMY_AI_MELEE_RANGE);
 	g_assert_true(back_in);
 	rig_clear(&r);
+}
+
+/* ------------------------------------------------------------------ */
+/* The way through the navigator (M12 integration)                      */
+
+/*
+ * A grizzly bear (an animal: a coward) brought under a fifth of its
+ * health flees straight away from the player, into a knee-high wall it
+ * cannot step over (it still sees the player over it).  The flight's
+ * goal lies past the wall, so the way goes through the space's navigator
+ * (U12.1) round the wall's end instead of stopping at it: the bear ends
+ * up behind the wall.  @mesh: the navigation mesh, else the walk grid.
+ */
+static void
+navigator_flee_round_wall(gboolean mesh)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfNavGrid) grid = NULL;
+	g_autoptr(LfNavMesh) navmesh = NULL;
+	Rig r;
+	LfEnemy *bear;
+	LfEnemyAi *ai;
+	gboolean fled;
+	gfloat feet[3];
+	guint i;
+
+	rig_init(&r);
+	g_object_set(r.config, "ai-tactics", TRUE, NULL);
+	room(r.geometry, -15.0f, -15.0f, 15.0f, 15.0f, 4.0f);
+	box(r.geometry, -3.0f, 0.0f, -4.0f, 3.0f, 0.8f, -3.5f);
+	rig_finish(&r);
+	if (mesh) {
+		navmesh = lf_nav_mesh_new();
+		g_assert_true(lf_nav_mesh_bake(navmesh, r.geometry, r.collision, NULL, &error));
+		g_assert_no_error(error);
+		lf_nav_mesh_attach(navmesh, r.collision, NULL);
+	} else {
+		grid = lf_nav_grid_new();
+		g_assert_true(lf_nav_grid_bake(grid, r.geometry, r.collision, NULL, &error));
+		g_assert_no_error(error);
+		lf_nav_grid_attach(grid, r.collision, NULL);
+	}
+	lf_player_set_god_mode(r.player, TRUE);
+	place(LF_ENTITY(r.player), 0.0f, 1.0f);
+	face(LF_ENTITY(r.player), 180.0f);
+	bear = spawn(&r, ID_GRIZZLY, 0.0f, -2.0f);
+	face(LF_ENTITY(bear), 0.0f);
+	ai = lf_enemy_get_ai(bear);
+	lf_enemy_ai_set_target(ai, LF_ENTITY(r.player));
+	lf_entity_set_health(LF_ENTITY(bear), MAX(lf_entity_get_max_health(LF_ENTITY(bear)) / 10, 1));
+
+	fled = FALSE;
+	for (i = 0; i < 8 * 60; i++) {
+		lf_entity_manager_update(r.manager, STEP);
+		fled = fled || lf_enemy_ai_get_tactic(ai) == LF_ENEMY_TACTIC_FLEE;
+	}
+	g_assert_true(fled);
+	lf_entity_get_position(LF_ENTITY(bear), feet);
+	g_assert_cmpfloat(feet[1], <, 0.5f);
+	/* behind the wall, not pressed against its near face */
+	g_assert_cmpfloat(feet[2], <, -4.5f);
+	rig_clear(&r);
+}
+
+static void
+test_navigator_grid(void)
+{
+	navigator_flee_round_wall(FALSE);
+}
+
+static void
+test_navigator_mesh(void)
+{
+	navigator_flee_round_wall(TRUE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1617,6 +1692,8 @@ main(
 	g_test_add_func("/tactics/options/default", test_options_default);
 	g_test_add_func("/tactics/strike-timing", test_strike_timing);
 	g_test_add_func("/tactics/tokens-and-ring", test_tokens_and_ring);
+	g_test_add_func("/tactics/navigator/flee-grid", test_navigator_grid);
+	g_test_add_func("/tactics/navigator/flee-mesh", test_navigator_mesh);
 	g_test_add_func("/tactics/allies/alert", test_allies_alert);
 	g_test_add_func("/tactics/cover/selection", test_cover_selection);
 	g_test_add_func("/tactics/cover/archer", test_archer_uses_cover);
