@@ -66,6 +66,8 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =auth-burst= | =5= | log-in attempts one address may make at once |
 | =auth-rate= | =0.2= | log-in attempts per second an address regains |
 | =flood-strikes= | =50= | messages dropped by the rate limit before a flooding player is removed |
+| =group-offline-timeout= | =1800= | seconds a party or raid group keeps a member who went offline (0: until they leave; U16.3) |
+| =group-range= | =100= | how near, in the same room, group members share kill credit and loot (U16.3) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
 

@@ -719,3 +719,6 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server.h= | [[file:../online/architecture.org][online/architecture.org]] |
 | =online/lf-online-client.h= | [[file:../online/architecture.org][online/architecture.org]] |
 | =ui/windows/online/lf-ui-online-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =online/lf-online-party.h= | [[file:../online/parties.org][online/parties.org]] |
+| =online/lf-server-groups.h= | [[file:../online/parties.org][online/parties.org]] |
+| =online/lf-party-frames.h= | [[file:../online/parties.org][online/parties.org]] |

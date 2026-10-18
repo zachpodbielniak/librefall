@@ -18,6 +18,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 |-----+------+----------|
 | =librefall/realm= | =realm= | =realm=, =stats= |
 | =librefall/account/<account>= | =account= | =profile=, =settings= |
+| =librefall/groups= | =groups= (U16.3) | =groups= |
 
 ** Format 3 (current)
 
@@ -25,6 +26,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 - =stats= v1: =logins= (t), =peak-players= (u).
 - =profile= v3: =display-name= (s), =space= (s, a room key or empty), =position= ((ddd), in that room's frame), =role= (s: =player=; U16.2 adds =moderator= and =admin=), =created= (x; 0 for profiles converted from before format 3), =last-seen= (x).
 - =settings= v1: an =a{sv}= for per-account settings (U16.2: chat and friend preferences); empty until then.
+- =groups= v1 (U16.3, a new record kind at format 3, so it has no earlier layouts and no steps yet): =next-id= (t, the next group id), =groups= (aa{sv}, the groups of two or more members): =id= (t), =kind= (s, =LfPartyKind= nick), =leader= (s, account), =rule= (s, =LfPartyLootRule= nick), =master= (s, the master looter's account or empty), =threshold= (s, =LfItemTier= nick), =cursor= (u, round robin's turn), =members= (a(ssu): account, display name, raid subgroup or 0).  Written a second after a change and at stop; read at start ([[file:parties.org][parties.org]]).  A damaged group fails the whole read and changes nothing.  A groups record of a format before 3 cannot exist: it is refused as incompatible.
 
 ** Earlier formats
 

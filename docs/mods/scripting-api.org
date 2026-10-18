@@ -1217,6 +1217,30 @@ The online feature's state and window.  The client belongs to the =online= featu
 | =open_window()= | whether the online window opened |
 | =click(part)= | whether a shown button of the window was clicked (="Guest"=, ="Login"=, ="Register"=, ="Disconnect"=, ="Close"=, ="ServerValue"=, ...) |
 
+** lf.party (=src/scripting/lf-script-api-party.c=, M16 U16.3; [[file:../online/parties.org][online/parties.org]])
+
+The player's online party or raid group, as the server last described it, and the group commands.  Without the =online= feature, or offline, reads return empty values (=""=, =0=, =false=, =nil=) and commands =false=; the server decides every command and answers with state and events (a refused command changes nothing).
+
+| Function | Returns |
+|----------+---------|
+| =in_group()= | whether the player is in a party or raid group |
+| =kind()= | ="party"=, ="raid"=, or ="" outside a group |
+| =leader()= | the leader's account, or ="" |
+| =is_leader()= | whether the player leads |
+| =members()= | the members' accounts, comma separated, in the group's order (the player included) |
+| =member(account, field)= | a member's ="name"=, ="room"=, ="zone"=, ="ready"= (=unknown=, =yes=, =no=), ="online"= (bool), ="health"=, ="max-health"=, ="magicka"=, ="max-magicka"=, ="fatigue"=, ="max-fatigue"=, ="level"=, ="subgroup"= (ints); =nil= for a non-member; an unknown field is an error |
+| =loot_rule()= | ="free-for-all"=, ="round-robin"=, ="master-looter"= or ="need-greed"= |
+| =ready_check()= | the running ready check's id, 0 for none |
+| =invites()= | the inviters of the open invitations, comma separated, the latest first |
+| =rolls()= | the open rolls and assignments, comma separated ids, oldest first |
+| =target()= | the member targeted on the party frames, or ="" |
+| =set_target([account])= | targets a member (no argument clears); =false= for a non-member |
+| =command(name, [target], [text], [number])= | sends a group command (=LfPartyCommand= nick: ="invite"= .. ="assign"=); an unknown name is an error |
+| =invite(name)= | sends an invitation to a playing player (account or display name) |
+| =answer(accept, [inviter])= | accepts (truthy) or declines the latest (or that inviter's) invitation |
+| =roll(choice, [id])= | rolls ="need"=, ="greed"= or ="pass"= for the oldest open roll (or roll =id=); =false= without one |
+| =frames()= | how many party frames the HUD shows (on a 1280x720 screen) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

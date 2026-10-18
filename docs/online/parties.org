@@ -1,0 +1,124 @@
+#+title: Parties and raid groups
+#+description: Online groups (M16, U16.3): the server's group authority on LrgMmoGroup, invitations, leaders, raid subgroups, loot rules and need / greed rolls, ready checks, party frames, map pins, shared kill credit, persistence across reconnects and restarts, the slash commands and lf.party
+#+authors: Zach Podbielniak
+#+categories: librefall online parties raid m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Players on a realm form *parties* of up to five (=LF_PARTY_MAX_MEMBERS=) and *raid groups* of up to forty (=LF_RAID_MAX_MEMBERS=) in eight subgroups of five (=LF_RAID_SUBGROUP_SIZE=).  The server decides everything: who is in, who leads, who gets which item, whose kill counts for whom.  Clients send commands and facts about their own player (vitals, kills, the bodies they loot); the server checks each command against the sender's authority and answers with the group's state and events.
+
+#+begin_example
+ game                                    librefall-server
+ ----                                    ----------------
+ LfPartyGame (lf-party-game.c)            LfServerGroups (lf-server-groups.c)
+   slash commands, frames, pins,            LrgMmoGroup per group (libregnum):
+   vitals, kills, loot, awards                leader, invitations, capacity,
+ LfOnlineParty (the group view)               subgroups
+   PARTY / VITALS / KILL / LOOT  -------->  commands, loot rules, rolls,
+   <--- PARTY_STATE / PARTY_EVENT /         ready checks, kill credit
+        LOOT_ROLL / LOOT_AWARD / CREDIT     the "groups" record (LfServerStore)
+#+end_example
+
+- =src/online/lf-online-party.h=: the shared rules (=lf_party_roll_winner()=, =lf_party_round_robin_next()=, =lf_party_item_is_rollable()=), the content checks of the group messages (=lf_party_validate_payload()=, used by =lf_online_validate()=), the enums (=LfPartyKind=, =LfPartyLootRule=, =LfPartyRollChoice=, =LfPartyReady=, =LfPartyCommand=, =LfPartyEventKind=), the boxed =LfPartyMember= and =LfOnlineParty=, the client's view of its group (=lf_online_party_get_for_client()=).
+- =src/online/lf-server-groups.h=: =LfServerGroups=, owned by =LfServer= (=lf_server_get_groups()=).
+- =src/online/lf-party-frames.h=: the party frames' layout, hit test, zone line and drawing, and a member's map pin (=lf_party_member_map_marker()=).
+- =src/online/lf-party-game-private.h=: the game's side, owned by the =online= feature.
+- libregnum's =LrgMmoGroup= (=docs/modules/mmo/index.org= in libregnum, "Groups") holds the membership; U16.3 added promotion, invitations with deadlines, resizing and subgroups to it.
+
+* Membership
+
+** Invitations
+
+=/invite Name= (=LF_PARTY_COMMAND_INVITE=) names a playing player by account or display name (case does not matter).  A player without a group forms a party and leads it; in a group only the leader invites.  The invitation holds a seat (=lrg_mmo_group_invite()=: members plus invitations never exceed the capacity) and lapses after =LF_PARTY_INVITE_SECONDS= (60): both sides hear =lapsed=.  The invitee hears =invited= and answers =/accept= or =/decline= (the latest invitation, or the inviter's name); a player holds at most eight invitations, and joining one group lets the others lapse.  Somebody in a group cannot be invited into another.  A group of one without open invitations is no group: it disbands.
+
+** Leaders
+
+The leader kicks (=/kick Name=), promotes (=/promote Name=), changes the kind, moves raid members, sets the loot rule and starts ready checks.  Anybody leaves (=/leave=).  When the leader leaves, the member the server numbered first leads (=LrgMmoGroup='s lowest id) and everybody hears =promoted=.
+
+** Raid groups
+
+=/raid= (=LF_PARTY_COMMAND_RAID=) turns a party into a raid group of forty seats in subgroups of five: members keep their place in subgroup 1 and newcomers fill the lowest subgroup with room.  =/subgroup Name N= moves a member (a full subgroup or a missing one is refused).  =/raid party= turns it back into a party when everybody, invitations included, fits in five.
+
+** Offline members and persistence
+
+A member who logs out stays in the group, offline (=offline= to the others; the frame greys out), for the server's =group-offline-timeout= (default 1800 seconds; 0 keeps them until they leave).  Logging in again restores the member (=online=) and sends the group's state.  The groups (two or more members) are written to the store's =groups= record ([[file:state.org][state.org]]) a second after any change and when the server stops; a restarted server reads them back with every member offline, so a raid group survives a restart and its members find it when they log in.
+
+* Loot
+
+The leader sets the rule with =/lootrule= (=LF_PARTY_COMMAND_LOOT_RULE=: number the =LfPartyLootRule=, target the master looter, text the threshold tier).  Free-for-all is the default and solo play's: nothing changes in the game.  Under any other rule a body the player killed gives its items (at most =LF_PARTY_LOOT_ITEMS=, 16) to the server instead of keeping them (=lf_online_party_offer_loot()=: the items leave the body only once the message is sent); the server hands each item out and sends =loot-award= to the members near the looter, with the item's state (=lf_item_save_state()= in normal form, at most =LF_PARTY_ITEM_STATE_LIMIT= bytes) to the winner only.  The winner's game rebuilds the item (=lf_item_new_from_state()=, which checks it) into the player's inventory.
+
+/Near/ is the server's: online members in the looter's room within =group-range= (default 100) of the looter's position.  With nobody else near, the looter keeps everything.
+
+| Rule | Nick | What happens to each item |
+|------+------+---------------------------|
+| free-for-all | =free-for-all= | the looter keeps it (the body stays as it is) |
+| round robin | =round-robin= | the next near member in the group's order, in turn (=lf_party_round_robin_next()=, the turn kept in the store) |
+| master looter | =master-looter= | waits for the master looter (=LOOT_ROLL= mode 1, =/assign N Name=); after =LF_PARTY_ROLL_SECONDS= the master looter keeps it.  An offline master looter: the looter keeps it |
+| need / greed | =need-greed= | items of the threshold tier and better (default =uncommon=), or worth =LF_PARTY_ROLL_VALUE= gold (200) without gear tiers, are rolled for by the near members (=/lootroll need=, =greed=, =pass=); the rest stay with the looter |
+
+A roll ends when every near member still playing answered, or after =LF_PARTY_ROLL_SECONDS= (30; silence and logging out pass).  Need beats greed; among the same choice the higher roll (1 .. 100) wins, the first of equal rolls in account order keeps it (=lf_party_roll_winner()=); everybody passing leaves the item with the looter.  The dice come from the server's =GRand= (seeded from the clock; =lf_server_groups_set_seed()= for tests), drawn in account order, so a seed replays every roll.
+
+What the loot rules cannot do in M16: bodies are each player's own (every client runs its own foes until M17's server-run rooms), so a rule shares only the bodies of the foes a member killed; an item won while its winner is offline is lost (the server never stores items); the server routes the item's state without reading it, and the winner's game rejects one that does not parse.
+
+* Ready checks
+
+The leader asks (=/readycheck=, or =/ready= without a running check; =LF_PARTY_COMMAND_READY_CHECK=) and is ready; everybody hears =ready-check= and answers =/ready= or =/ready no= (=LF_PARTY_COMMAND_READY=).  The frames show each answer; the check ends when every online member answered or after =LF_PARTY_READY_SECONDS= (30) with =ready-done=: the number ready and the names of the rest.
+
+* Party frames and map pins
+
+While in a group the HUD shows a frame per other member (=lf_party_frames_layout()=): in a party a column at the left edge from a quarter of the height (name and level, health, magicka and fatigue bars, the zone: =here=, =outside X,Y=, =dungeon X,Y=, =indoors X,Y=, =offline=), in a raid compact frames (name and health) in one column per subgroup.  The leader's name is gold, offline members grey, the ready check's answers a green or red mark.  With the pointer free (not looking with the mouse), a left click on a frame targets that member (=lf_party_frames_click()=, =lf_online_party_get_target()=), a second click clears it; scripts and later units read the target.
+
+The vitals come from each member's game (=VITALS=, at most four times a second when they change; the server checks every value against its maximum), the room and position from the server.  The map (=LfMapModel=, source =online-party=) pins each other online member (=LF_MAP_MARKER_PARTY=, a dot in the player's colour): on the world and region tabs at the centre of the member's map pixel, and on the town and dungeon tabs at the member's position when the member is in the player's room.
+
+* Shared kill credit
+
+When the player kills a foe (=entity-died= with the player as the killer) the game tells the server (=KILL=: the mobile id and the name).  The server sends =credit= to every other online member in the same room within =group-range=.  The receiving game:
+
+1. gives QBN "kill N" credit where it is safe (=lf_quest_session_world_share_kill()=): if the player's quest world spawned a living enemy of that mobile id for a quest foe, the one nearest the player falls (=lf_entity_die()= without a killer), so the foe's kill count and the world stay in step.  A quest foe not spawned in the player's world yet, or of another kind, takes no credit: crediting a count without a body would let a quest finish with its foe still standing, or before its place was ever visited.
+2. emits =party-kill-credit= ([[file:../hooks/reference.org][hooks/reference.org]]) for world quests and mods: the killer, the mobile id, the foe's name and whether a quest foe took the credit.
+
+* Messages
+
+The group opcodes follow U16.1's at the end of each direction's range ([[file:protocol.org][protocol.org]]): =party= (7), =vitals= (8), =kill= (9), =loot= (10) from the client, =party-state= (69), =party-event= (70), =loot-roll= (71), =loot-award= (72), =credit= (73) from the server.  Every one is checked in full before it is acted on (=lf_party_validate_payload()=): enums in range, accounts and room keys well formed, strings in UTF-8 within their limits, vitals within their maximum (=LF_PARTY_MAX_VITAL=), at most sixteen items of bounded size, finite coordinates.  A malformed one closes the connection as any malformed message does.  A well formed command the sender may not give (a member kicking, a roll that is not theirs, a rule that does not exist) is answered with a =refused= event naming why, and changes nothing.  The realm's token bucket rate-limits group messages like every other.
+
+* Slash commands
+
+The =online= feature registers them on the session's macro runner (owner =online-party=); they work in macros too.  They answer "you are not playing on a realm" while offline.
+
+| Command | What |
+|---------+------|
+| =/invite Name= | invite a player (forms a party) |
+| =/accept [Name]= | join the latest (or that inviter's) group |
+| =/decline [Name]= | refuse an invitation |
+| =/leave= | leave the group |
+| =/kick Name= | remove a member (leader) |
+| =/promote Name= | make a member the leader (leader) |
+| =/raid [party]= | turn the party into a raid group, or back (leader) |
+| =/subgroup Name N= | move a raid member to subgroup N (leader) |
+| =/lootrule Rule [Name or tier]= | =free-for-all=, =round-robin=, =master-looter [Name]=, =need-greed [tier]= (leader) |
+| =/ready [no]= | start a ready check (leader), or answer one |
+| =/readycheck= | start a ready check (leader) |
+| =/lootroll need/greed/pass [N]= | roll for the oldest open item, or item N |
+| =/assign N Name= | give item N as master looter |
+
+=/roll= is left to the dice of U16.2's presence; the loot roll is =/lootroll=.
+
+* Scripts
+
+=lf.party.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) reads the group view and sends commands: =in_group=, =kind=, =leader=, =is_leader=, =members=, =member(account, field)=, =loot_rule=, =ready_check=, =invites=, =rolls=, =target=, =set_target=, =command=, =invite=, =answer=, =roll=, =frames=.
+
+* Server configuration
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =group-offline-timeout= | =1800= | seconds a group keeps a member who went offline (0: until they leave) |
+| =group-range= | =100= | how near, in the same room, members share kill credit and loot |
+
+* Tests
+
+- =tests/test-online-parties.c=: the shared rules; on a TLS realm in the process with several clients: invitations (by name, accept, decline, lapse, a full party, who may invite), leaders (promotion, kicks, the leader leaving, disbanding), raid subgroups, every loot rule (round robin skipping a far member, master looter assigning and keeping, need / greed with need winning, all passing, below the threshold, by value without tiers, the deadline), the same seed giving the same winner, ready checks with answers and the deadline, party frames data, frame layout and click to target, map pins, kill credit only near, a reconnect, a server restart and the offline timeout, the groups record, malformed and unauthorised commands.
+- =tests/test-online-party-game.c=: the game's side on the session fixture: the slash commands, the map pin and the player's vitals, the =party-kill-credit= hook, a killed body's items handed out round robin and the won item in the inventory, a damaged item refused.
+- libregnum's =tests/test-mmo.c= (=/mmo/group/raid=): promotion, invitations, capacity, subgroups, a closed group.

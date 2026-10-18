@@ -14,7 +14,7 @@ A connection is TLS over TCP (GIO's TLS through libregnum's =LrgNetServer= / =Lr
 
 * Opcodes
 
-Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).
+Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  The group messages of U16.3 (7 .. 10 and 69 .. 73) are listed after U16.1's; their content checks live in =lf_party_validate_payload()= ([[file:parties.org][parties.org]]).  The client hands every server message it does not handle itself to =LfOnlineClient::message=.
 
 | Opcode | Nick | Direction | Payload | Limit | Meaning |
 |--------+------+-----------+---------+-------+---------|
@@ -29,6 +29,15 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 66 | =state= | server | =(tdddsm(ta(ttddday)at))=: last input applied, authoritative position x, y, z, room key, maybe a replication page (sequence; updates: entity id, revision, x, y, z, state; removed ids) | 1000 KiB | one tick's state |
 | 67 | =pong= | server | =(xx)=: the client time echoed, server Unix time (µs) | 32 B | the answer to a ping |
 | 68 | =notice= | server | =(us)=: =LfOnlineNoticeKind= (=info=, =motd=, =warning=, =shutdown=), text | 4 KiB | a line for the player |
+| 7 | =party= | client | =(yssu)=: =LfPartyCommand=, target (account or display name, up to 64 bytes), text (up to 64), number | 512 B | a group command (U16.3, [[file:parties.org][parties.org]]) |
+| 8 | =vitals= | client | =(uuuuuuu)=: health, maximum, magicka, maximum, fatigue, maximum (each at most its maximum, maxima at most 100000), level (1 .. 1000) | 64 B | the player's vitals for the party frames |
+| 9 | =kill= | client | =(is)=: mobile id (-1 .. 999999), the foe's name | 256 B | the player killed a foe (kill credit) |
+| 10 | =loot= | client | =(sa(syuay))=: source; 1 .. 16 items of name, =LfItemTier=, value, the item's state (1 .. 8192 bytes) | 131 KiB | a body's items for the group's loot rule |
+| 69 | =party-state= | server | =(tyssyyua(ssybyuuuuuuusddd))=: group id (0: none, then no members), =LfPartyKind=, leader, master looter, =LfPartyLootRule=, threshold =LfItemTier=, ready check id; members (account, display name, subgroup, online, =LfPartyReady=, health, maximum, magicka, maximum, fatigue, maximum, level, room key, x, y, z) | 32 KiB | the player's group |
+| 70 | =party-event= | server | =(ysssu)=: =LfPartyEventKind=, account, display name, text, number | 4 KiB | something happened to the group (or a refusal) |
+| 71 | =loot-roll= | server | =(ussyuyu)=: roll id, item, looter's display name, tier, value, mode (0 roll, 1 assign), seconds | 512 B | an item waits for the player's roll or assignment |
+| 72 | =loot-award= | server | =(usssyuay)=: roll id (0: none), item, winner, winner's display name, =LfPartyRollChoice=, roll (0 .. 100), the item's state (the winner only, else empty) | 8.5 KiB | who got an item |
+| 73 | =credit= | server | =(ssis)=: account, display name, mobile id, the foe's name | 512 B | a member near the player killed a foe |
 
 An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
 

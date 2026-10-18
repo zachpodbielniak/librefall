@@ -45,7 +45,7 @@ The roads (M10 U10.5): =lf_map_model_set_roads()= / =_get_roads()= hold U10.2's 
 
 * Markers
 
-=LfMapMarker= (reference-counted boxed): a kind (=LfMapMarkerKind=, nicks =player=, =quest=, =pin=, =note=, =entrance=, =custom=), a label, an optional world map point (fractional map pixels) and an optional engine position in a space (the =lf_world_get_space_key()= key, ="exterior"= for the overworld).  A refresh rebuilds the list from the sources, the player's marker first:
+=LfMapMarker= (reference-counted boxed): a kind (=LfMapMarkerKind=, nicks =player=, =quest=, =pin=, =note=, =entrance=, =custom=, =party= (M16 U16.3: an online group member, [[file:../online/parties.org][online/parties.org]])), a label, an optional world map point (fractional map pixels) and an optional engine position in a space (the =lf_world_get_space_key()= key, ="exterior"= for the overworld).  A refresh rebuilds the list from the sources, the player's marker first:
 
 - the player: the map pixel's middle and the feet, with the heading;
 - quest guidance (M8, U8.2; =lf_quest_guidance_get_map_marks()=, =_get_space_targets()=, =_get_building_marks()=): the sites of tracked objectives on the world, the targets in the player's space, the town's quest buildings at their name plates;
