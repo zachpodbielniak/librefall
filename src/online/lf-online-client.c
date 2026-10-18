@@ -418,6 +418,7 @@ on_message(
 	}
 	case LF_ONLINE_OPCODE_TRADE_STATE:
 	case LF_ONLINE_OPCODE_MARKET_REPLY:
+	case LF_ONLINE_OPCODE_CRAFT_REPLY:
 		/* M18: validated already; the services that speak them listen */
 		if (self->state == LF_ONLINE_STATE_ONLINE)
 			g_signal_emit(self, signals[SIGNAL_MESSAGE], 0, opcode, payload);
@@ -430,6 +431,7 @@ on_message(
 	case LF_ONLINE_OPCODE_BYE:
 	case LF_ONLINE_OPCODE_TRADE:
 	case LF_ONLINE_OPCODE_MARKET:
+	case LF_ONLINE_OPCODE_CRAFT:
 	default:
 		break;
 	}
