@@ -250,6 +250,12 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ai.tactics= | boolean | =false= |  | Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor) |
 | =ai.prop-cover= | boolean | =false= |  | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12) |
 | =ai.town-watch= | boolean | =false= |  | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes) |
+| =delves.enabled= | boolean | =false= |  | Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12) |
+| =delves.companion= | boolean | =true= |  | With delves.enabled, the delve companion follows and fights beside the player in delves (M12) |
+| =delves.layout= | enum | =subset= | subset, generated | How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or generated (the dungeon's blocks laid out anew around its entrance) (M12) |
+| =delves.size= | integer | =2= | 1 .. 4 | With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) |
+| =delves.objective= | integer | =60= | 10 .. 100 | With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) |
+| =delves.affixes= | boolean | =true= |  | With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

@@ -126,6 +126,9 @@ struct _LfLighting {
 	gfloat       fade_from[3];
 	gfloat       fade_progress;   /* 1: done */
 
+	/* M12 (U12.5): a delve's darkness affix (1: none) */
+	gfloat       dungeon_scale;
+
 	/* presentation */
 	LrgLightSet *light_set;
 	gboolean     gpu_dirty;       /* point lights changed since the upload */
@@ -481,6 +484,7 @@ lf_lighting_init(LfLighting *self)
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	self->cast_lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	self->cast_ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->dungeon_scale = 1.0f;
 	for (i = 0; i < 3; i++) {
 		self->ambient[i] = 1.0f;
 		self->target[i] = 1.0f;
@@ -748,7 +752,7 @@ dungeon_ambient(
 	/* U8.7: above 1 brightens (the bright-dungeons built-in mod) */
 	scale = CLAMP(config_double(self, "enhancements-dungeon-ambient-light-scale"), 0.0, 4.0);
 	for (k = 0; k < 3; k++)
-		out[k] = p->dungeon[k] * (gfloat)scale;
+		out[k] = p->dungeon[k] * (gfloat)scale * self->dungeon_scale;
 }
 
 void
@@ -1483,4 +1487,23 @@ lf_lighting_get_spell_light(
 	if (radius != NULL)
 		*radius = self->spell_on ? self->spell_radius : 0.0f;
 	return self->spell_on;
+}
+
+/* M12 (U12.5): the darkness affix */
+void
+lf_lighting_set_dungeon_scale(
+	LfLighting *self,
+	gfloat      scale
+){
+	g_return_if_fail(LF_IS_LIGHTING(self));
+
+	self->dungeon_scale = CLAMP(scale, 0.0f, 4.0f);
+}
+
+gfloat
+lf_lighting_get_dungeon_scale(LfLighting *self)
+{
+	g_return_val_if_fail(LF_IS_LIGHTING(self), 1.0f);
+
+	return self->dungeon_scale;
 }

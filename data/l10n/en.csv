@@ -1,4 +1,15 @@
 Key,Value
+Your companion reached level %d.,Your companion reached level %d.
+Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
+", a key",", a key"
+", a cache",", a cache"
+"Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper.","Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper."
+" (bountiful)"," (bountiful)"
+The delve's keeper stirs.,The delve's keeper stirs.
+Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
+Your companion is down.,Your companion is down.
+Your companion is back on its feet.,Your companion is back on its feet.
+The delve stirs anew.,The delve stirs anew.
 The %s window is not available.,The %s window is not available.
 Options,Options
 Detect-Enemy,Detect-Enemy
@@ -115,6 +126,19 @@ Rim,Rim
 Show,Show
 Bars: uses towards the next point,Bars: uses towards the next point
 Achievement earned,Achievement earned
+Week %u: %s   Keys %d   Journey %d,Week %u: %s   Keys %d   Journey %d
+no affixes,no affixes
+No delves in this region.,No delves in this region.
+"Tier %d: foes +%d levels, %s rewards%s","Tier %d: foes +%d levels, %s rewards%s"
+" (costs a key)"," (costs a key)"
+"Affixes: ","Affixes: "
+none,none
+"Companion: %s, level %d","Companion: %s, level %d"
+Talent points: %d free,Talent points: %d free
+Delves,Delves
+Tier -,Tier -
+Tier +,Tier +
+There is no delve board here.,There is no delve board here.
 " v"," v"
 Yes,Yes
 No,No

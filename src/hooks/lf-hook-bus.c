@@ -183,6 +183,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_REVENANT_RETURNED:
 	case LF_HOOK_REVENANT_ENDED:
 	case LF_HOOK_WATCH_CALLED:
+	/* M12 (U12.5): a delve run started, a delve run completed */
+	case LF_HOOK_DELVE_STARTED:
+	case LF_HOOK_DELVE_COMPLETED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

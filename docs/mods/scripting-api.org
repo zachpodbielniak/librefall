@@ -1094,6 +1094,29 @@ The town watch fighting monsters in town (=ai.town-watch=, off by default: =lf.c
 | =call([load_id])= | int | sends guards at once (no countdown) at the monster, or at the threat nearest to the player; an error when the watch is off, outside a town or without a threat; 0 when no guard is free |
 | =dismiss()= | =true= | the defenders walk away |
 
+** lf.delves (=src/scripting/lf-script-api-delves.c=, M12 U12.5; [[file:../delves/delves.org][delves/delves.org]])
+
+Delves: the week, the board, layouts, a run, progress, the companion and the delve window.  Sites cross as ="region,location,bountiful,name;..."= (bountiful 1 or 0), a layout as ="name x z start;..."=, affixes as comma separated nicks, load ids as decimal strings.  Refusals of =start=, =leave=, =spend_talent= and the region functions raise with the engine's message.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =enabled()=, =board_available()= | none | =delves.enabled=; whether the board stands here | |
+| =week()=, =week_affixes()=, =affixes(tier)= | a tier | the delve week; its two affixes; the affixes at a tier | =lf_delve_affixes_for_tier()= |
+| =sites()=, =region_sites(region)= | a region | the board (nearest first, the bountiful one among them); every delve of a region | |
+| =layout(region, location)= | two numbers | the delve layout this week | =lf_delves_build_layout()= |
+| =start(region, location, tier [, party])= | numbers | =true= | =lf_delves_start()= (=delve-started= runs) |
+| =leave()= | none | =true= | out to the dungeon's entrance; an unfinished run gives nothing |
+| =in_run()=, =tier()=, =run_affixes()=, =bountiful()=, =party()= | none | the run's state | =tier()= 0 without a run |
+| =foes()=, =reachable()=, =objective()=, =kills()=, =keeper()=, =complete()= | none | the foes counted at the start, those the walk grid joins to the entrance, the kills that bring the keeper, the kills, the keeper's load id (=nil= before), whether the keeper fell | |
+| =rewards()= | none | the last completion's reward line, =nil= before any | |
+| =best_tier()=, =set_best_tier(tier)=, =completions([tier])= | a tier | the highest tier completed; =true= (the tiers above it open: scripts, tests, mods granting progress); runs completed (at a tier, or all) | |
+| =keys()=, =add_keys(n)= | a number | keys held; keys held after adding (negative takes, 0 .. 5) | |
+| =journey_xp()=, =journey_level()=, =add_journey_xp(xp)= | a number | the journey; levels gained (their rewards given) | |
+| =role()=, =set_role(nick)= | ="healer"=, ="tank"=, ="damage"= | the companion's role; =true= | |
+| =companion()=, =companion_level()=, =companion_xp()=, =add_companion_xp(xp)=, =companion_downed()= | a number | the companion's load id (=nil= outside a delve), level, experience; levels gained; whether it is down | |
+| =talent(id)=, =talent_points()=, =spend_talent(id)=, =reset_talents()= | a talent id | its rank; free points; =true=; =true= | ids in [[file:../delves/delves.org][delves/delves.org]] |
+| =open_board()=, =board_line(row)=, =board_tier(tier)=, =board_enter()= | numbers | the delve window opened; a line of it (=nil= closed); the tier chosen; whether Enter started a run | windowed games only |
+
 ** M6 modules (=src/scripting/lf-script-api-{npc,talk,society,economy,crime}.c=)
 
 Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/m6-contract.org][design/m6-contract.org]]) and completed by the units (U6.2 .. U6.6).  Load ids and building keys are passed as returned (load ids as strings, keys as ints); nicks are the enums' value nicks.  The subsystem notes describe the rules behind each call: [[file:../entity/npcs.org][entity/npcs.org]], [[file:../talk/talk.org][talk/talk.org]], [[file:../society/factions.org][society/factions.org]], [[file:../society/guilds.org][society/guilds.org]], [[file:../economy/00_index.org][economy/]], [[file:../crime/crime.org][crime/crime.org]].

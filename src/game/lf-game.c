@@ -1589,6 +1589,8 @@ lf_game_window_pre_update_body(
 	/* M8 (U8.8): the map pin and sense pulse keys */
 	lf_game_input_look(game, ui_consumed);
 	lf_game_input_m11(game, ui_consumed);
+	/* M12 (U12.5): the delve board key */
+	lf_game_input_m12(game, ui_consumed);
 
 	/*
 	 * M7: this frame's controls (auto-run, slide, key look, the sticks)

@@ -195,6 +195,17 @@ With =foes.revenants= your character remembers the foes that beat it ([[file:../
 - A runaway you catch within a dozen metres is *cornered*: it turns and fights to the death.
 - Bring a revenant down and it *yields*, kneeling.  You choose: *Kill* it for its *trophy*, a weapon named for it in its grade's tier colour, found in its body; or *Spare* it: it may swear off the feud and tell you where another revenant lairs, or slink away and return as your *nemesis*.  Close the question and it waits; walk away too long and it slips off, stronger.  Beaten in its own lair, its feud ends either way.
 
+* Delves (M12)
+
+With =delves.enabled= ([[file:options.org][options.org]]: =delves=; [[file:../delves/delves.org][delves/delves.org]]) the delve-board key (RightShift) opens the delve window wherever you stand at a town or a dungeon's site, outside or in one of its buildings.  It lists the delves of the region nearest first, the week's bountiful one in gold; pick one, choose a tier with Tier - and Tier + and your companion's role (healer, tank or damage), and press Enter.
+
+- A delve is a few blocks of the dungeon, laid out anew every week; you arrive at its entrance with your companion, Keldra, who follows you, fights at your side and levels with every delve.  She never dies: beaten down she rests ten seconds and rises.
+- Slay enough of the delve's foes (60% of them) and its keeper comes, a champion where the last foe fell.  Its fall completes the delve: gear of the tier's quality (uncommon at tier 1, rare from 4, epic from 8), gold, journey experience, companion experience, and from tier 4 a key.
+- Tiers 1 to 3 are open from the start; each higher tier opens when you completed the one below; tiers 9 to 11 cost a key to enter.  Higher tiers bring stronger foes, more elites and champions, and from tier 4 the week's affixes (Champions, Fire Aura, Darkness, Fortified, Frenzied, Swift).
+- The week's bountiful delve has a coffer that a key opens: another piece of a better tier and twice the gold.
+- Your journey grows with every delve: each level gives gold, every second one a key, every fifth a cache piece.  Your companion's levels give talent points (=lf.delves.spend_talent()=).
+- Leaving the delve (its exit door) brings you out at the dungeon's entrance; a delve left unfinished gives nothing.  A game saved inside a delve starts the delve again at its entrance when loaded.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

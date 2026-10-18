@@ -1757,6 +1757,8 @@ create_m7(LfSession *self)
 	/* U12.3: revenants and feuds (save section "revenants" and the
 	 * ledger file of the profile) */
 	lf_revenants_attach(self);
+	/* U12.5: delves (save section "delves") */
+	lf_delves_attach(self);
 }
 
 /*

@@ -80,8 +80,11 @@ test_builtin(void)
 	guint points;
 
 	categories = lf_achievements_get_categories(a);
-	g_assert_cmpuint(g_strv_length(categories), ==, 7);
+	g_assert_cmpuint(g_strv_length(categories), ==, 8);
 	g_assert_true(g_strv_contains((const gchar * const *)categories, "main-quest"));
+	/* M12 (U12.5): the delves' own */
+	g_assert_true(g_strv_contains((const gchar * const *)categories, "delves"));
+	g_assert_cmpuint(lf_achievements_count(a, "delves", NULL, NULL, NULL), ==, 7);
 	g_assert_cmpstr(lf_achievements_get_category_name(a, "endings"), ==, "Endings");
 	g_assert_cmpuint(lf_achievements_count(a, NULL, NULL, NULL, &total), >=, 30);
 	g_assert_cmpuint(total, >, 0);
@@ -151,7 +154,7 @@ test_malformed(void)
 			g_error("case %u: '%s' lacks '%s'", i, error->message, cases[i].words);
 		g_assert_cmpuint(lf_achievements_count(a, NULL, NULL, NULL, NULL), ==, before);
 		categories = lf_achievements_get_categories(a);
-		g_assert_cmpuint(g_strv_length(categories), ==, 7);
+		g_assert_cmpuint(g_strv_length(categories), ==, 8);
 	}
 	/* a good one adds its category and achievements */
 	{

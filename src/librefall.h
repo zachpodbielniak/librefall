@@ -532,6 +532,11 @@
 #include "foes/lf-revenants.h"
 #include "ui/windows/revenants/lf-ui-revenants.h"
 
+/* M12 (U12.5): delves */
+#include "delves/lf-delve-rules.h"
+#include "delves/lf-delves.h"
+#include "ui/windows/delves/lf-ui-delves.h"
+
 /* mods (depend on the hooks, config, VFS and the libregnum scripting layer) */
 #include "scripting/lf-script-api.h"
 #include "mod/lf-mod-host.h"

@@ -146,6 +146,11 @@ struct _LfWorld {
 	GHashTable       *custom_funcs;
 	gchar            *custom_key;
 	gchar            *custom_pending;  /* handed to enter_inside() */
+
+	/* M12 (U12.5): a dungeon instance (a delve): its tag ends the space
+	 * key; next_instance is taken by the next enter_inside() */
+	gchar            *instance;
+	gchar            *next_instance;
 };
 
 typedef struct {
@@ -439,6 +444,9 @@ space_event(
 	if (self->space == LF_SPACE_DUNGEON) {
 		event = lf_hook_event_new(enter ? LF_HOOK_DUNGEON_ENTER : LF_HOOK_DUNGEON_EXIT);
 		set_location_fields(event, self->location);
+		/* M12 (U12.5): a delve's instance tag */
+		if (self->instance != NULL)
+			lf_hook_event_set_string(event, "instance", self->instance);
 		return event;
 	}
 	if (self->space != LF_SPACE_INTERIOR)
@@ -918,6 +926,7 @@ leave_inside(LfWorld *self)
 	g_clear_pointer(&self->custom_key, g_free);
 	memset(&self->interior_key, 0, sizeof(self->interior_key));
 	self->building_type = -1;
+	g_clear_pointer(&self->instance, g_free);
 }
 
 /*
@@ -1135,6 +1144,8 @@ enter_inside(
 	exit_event = space_event(self, FALSE);
 	leave_inside(self);
 
+	/* M12 (U12.5): the instance tag of lf_world_enter_dungeon_layout() */
+	self->instance = g_steal_pointer(&self->next_instance);
 	self->space = space;
 	/* M10 (U10.3): a custom interior's key, set before the enter hooks */
 	self->custom_key = g_steal_pointer(&self->custom_pending);
@@ -1201,6 +1212,8 @@ lf_world_finalize(GObject *object)
 	self = LF_WORLD(object);
 	g_hash_table_unref(self->chunks);
 	g_rand_free(self->rand);
+	g_free(self->instance);
+	g_free(self->next_instance);
 	if (self->layouts != NULL)
 		layout_policy_unref(self->layouts);
 
@@ -1360,12 +1373,20 @@ lf_world_get_space(LfWorld *self)
  * marker, facing north) and TransitionDungeonInterior (walking in: the
  * enter marker, facing away from the nearest exit door).
  */
-gboolean
-lf_world_enter_dungeon(
-	LfWorld     *self,
-	LfLocation  *location,
-	gboolean     prefer_enter_marker,
-	GError     **error
+/*
+ * enter_dungeon_with:
+ * lf_world_enter_dungeon() with an optional layout replacing the
+ * location's (M12 delves) and the instance tag the space key carries.
+ */
+static gboolean
+enter_dungeon_with(
+	LfWorld               *self,
+	LfLocation            *location,
+	const LfDungeonBlock  *layout,
+	guint                  n_layout,
+	const gchar           *instance,
+	gboolean               prefer_enter_marker,
+	GError               **error
 ){
 	g_autoptr(LfScene) scene = NULL;
 	LfBuildOptions options;
@@ -1389,8 +1410,13 @@ lf_world_enter_dungeon(
 	build_options(self, location, FALSE, &options);
 	dungeon_texture_table(self, location, table);
 	scene = lf_scene_new(self->assets, self->hooks);
-	if (!lf_dungeon_builder_build(scene, self->blocks, location, table, &options, error))
+	if (layout != NULL) {
+		if (!lf_dungeon_builder_build_layout(scene, self->blocks, location, layout, n_layout, table,
+		                                     &options, error))
+			return FALSE;
+	} else if (!lf_dungeon_builder_build(scene, self->blocks, location, table, &options, error)) {
 		return FALSE;
+	}
 
 	/* 2. the marker: enter when walking in, start otherwise, either
 	 * falling back to the other */
@@ -1415,8 +1441,62 @@ lf_world_enter_dungeon(
 		eye.yaw = yaw_of(eye.position[0] - door[0], eye.position[2] - door[2]);
 
 	/* 4. commit */
+	g_free(self->next_instance);
+	self->next_instance = g_strdup(instance);
 	enter_inside(self, LF_SPACE_DUNGEON, scene, location, NULL, -1, NULL, &eye);
 	return TRUE;
+}
+
+gboolean
+lf_world_enter_dungeon(
+	LfWorld     *self,
+	LfLocation  *location,
+	gboolean     prefer_enter_marker,
+	GError     **error
+){
+	return enter_dungeon_with(self, location, NULL, 0, NULL, prefer_enter_marker, error);
+}
+
+/* M12 (U12.5): a dungeon built from another layout, as an instance */
+gboolean
+lf_world_enter_dungeon_layout(
+	LfWorld               *self,
+	LfLocation            *location,
+	const LfDungeonBlock  *blocks,
+	guint                  n_blocks,
+	const gchar           *instance,
+	gboolean               prefer_enter_marker,
+	GError               **error
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WORLD(self), FALSE);
+	g_return_val_if_fail(location != NULL, FALSE);
+	g_return_val_if_fail(blocks != NULL || n_blocks == 0, FALSE);
+
+	if (n_blocks == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "an empty dungeon layout");
+		return FALSE;
+	}
+	if (instance == NULL || instance[0] == '\0') {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a dungeon layout needs an instance tag");
+		return FALSE;
+	}
+	for (i = 0; instance[i] != '\0'; i++)
+		if (!g_ascii_isalnum(instance[i]) && instance[i] != '-') {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "instance tag \"%s\": only letters, digits and '-'", instance);
+			return FALSE;
+		}
+	return enter_dungeon_with(self, location, blocks, n_blocks, instance, prefer_enter_marker, error);
+}
+
+const gchar *
+lf_world_get_instance(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+
+	return self->space == LF_SPACE_DUNGEON ? self->instance : NULL;
 }
 
 /*
@@ -1998,6 +2078,9 @@ lf_world_get_space_key(LfWorld *self)
 		return g_strdup("exterior");
 	case LF_SPACE_DUNGEON:
 		lf_world_get_map_pixel(self, &map_x, &map_y);
+		/* M12 (U12.5): an instance keeps records of its own */
+		if (self->instance != NULL)
+			return g_strdup_printf("dungeon:%d,%d:%s", map_x, map_y, self->instance);
 		return g_strdup_printf("dungeon:%d,%d", map_x, map_y);
 	case LF_SPACE_INTERIOR:
 		if (self->custom_key != NULL)

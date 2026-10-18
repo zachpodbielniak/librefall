@@ -1844,3 +1844,17 @@ lf_action_system_bind_effects(
 
 	g_set_weak_pointer(&actions->effects, manager);
 }
+
+/* M12 (U12.5): a delve run's instance starts afresh */
+gboolean
+lf_action_system_forget_space(
+	LfActionSystem *self,
+	const gchar    *space_key
+){
+	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), FALSE);
+	g_return_val_if_fail(space_key != NULL, FALSE);
+
+	if (g_strcmp0(self->space_key, space_key) == 0)
+		return FALSE;
+	return g_hash_table_remove(self->spaces, space_key);
+}

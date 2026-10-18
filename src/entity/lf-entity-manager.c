@@ -1479,3 +1479,17 @@ lf_entity_manager_release_gpu(LfEntityManager *self)
 			lf_mobile_billboard_release_gpu(lf_enemy_get_billboard(LF_ENEMY(entity)));
 	}
 }
+
+/* M12 (U12.5): a delve run's instance starts afresh */
+gboolean
+lf_entity_manager_forget_space(
+	LfEntityManager *self,
+	const gchar     *space_key
+){
+	g_return_val_if_fail(LF_IS_ENTITY_MANAGER(self), FALSE);
+	g_return_val_if_fail(space_key != NULL, FALSE);
+
+	if (g_strcmp0(self->space_key, space_key) == 0)
+		return FALSE;
+	return g_hash_table_remove(self->spaces, space_key);
+}

@@ -709,6 +709,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =foes/lf-revenant.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
 | =foes/lf-revenants.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
 | =ui/windows/revenants/lf-ui-revenants.h= | [[file:../entity/revenants.org][entity/revenants.org]] |
+| =delves/lf-delve-rules.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =delves/lf-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =ui/windows/delves/lf-ui-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
 
 * =src/l10n/=
 

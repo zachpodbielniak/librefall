@@ -110,6 +110,7 @@ static const struct {
 	{ "loot-codex", "Loot codex", "interface" },
 	{ "quick-heal", "Quick heal", "interaction" },
 	{ "fletch-arrows", "Fletch arrows", "interaction" },
+	{ "delve-board", "Delve board", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

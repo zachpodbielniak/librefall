@@ -545,6 +545,20 @@ ai:
   # The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes)
   town-watch: false
 
+delves:
+  # Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12)
+  enabled: false
+  # With delves.enabled, the delve companion follows and fights beside the player in delves (M12)
+  companion: true
+  # How a delve is laid out: subset (a connected few of the dungeon's own blocks where they lie) or generated (the dungeon's blocks laid out anew around its entrance) (M12) [subset, generated]
+  layout: subset
+  # With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) [1 .. 4]
+  size: 2
+  # With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) [10 .. 100]
+  objective: 60
+  # With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12)
+  affixes: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null
@@ -643,6 +657,7 @@ input:
   character-sheet: ["F7"]
   console: ["Grave"]
   crouch: ["C"]
+  delve-board: ["RightShift"]
   fletch-arrows: ["RightControl"]
   follow-road: ["RightAlt"]
   holdings: ["KPEnter"]

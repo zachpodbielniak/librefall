@@ -227,6 +227,10 @@ G_BEGIN_DECLS
  *   (broadcast; M12 U12.3)
  * @LF_HOOK_WATCH_CALLED: the town watch answered a monster in town
  *   (broadcast; U12.4, docs/crime/town-watch.org)
+ * @LF_HOOK_DELVE_STARTED: the player entered a delve run (broadcast;
+ *   M12 U12.5, docs/delves/delves.org)
+ * @LF_HOOK_DELVE_COMPLETED: a delve run's keeper fell and its rewards
+ *   were given (broadcast; M12 U12.5)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -405,7 +409,12 @@ typedef enum {
 	LF_HOOK_REVENANT_CREATED,
 	LF_HOOK_REVENANT_RETURNED,
 	LF_HOOK_REVENANT_ENDED,
+	/* M12 (U12.4): the town watch */
 	LF_HOOK_WATCH_CALLED,
+
+	/* M12 (U12.5): delves */
+	LF_HOOK_DELVE_STARTED,
+	LF_HOOK_DELVE_COMPLETED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1871,6 +1880,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   U10.3)
  * @LF_UI_WINDOW_KIND_LOOT_CODEX: the loot codex: tiers and legendaries
  *   found (M11, U11.1)
+ * @LF_UI_WINDOW_KIND_DELVES: the delve window: the delves near, the tier,
+ *   the week's affixes, the companion (M12, U12.5)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1928,7 +1939,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_MAP,
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
-	LF_UI_WINDOW_KIND_LOOT_CODEX
+	LF_UI_WINDOW_KIND_LOOT_CODEX,
+	LF_UI_WINDOW_KIND_DELVES
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

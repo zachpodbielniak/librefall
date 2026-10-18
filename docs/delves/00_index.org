@@ -1,0 +1,13 @@
+#+title: Delves
+#+description: Delves (M12, U12.5): short runs through a dungeon's few blocks with tiers, affixes, rewards, a companion, keys, a weekly bountiful delve and a journey
+#+authors: Zach Podbielniak
+#+categories: librefall delves m12
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+Delves are librefall's short dungeon runs in the style of World of Warcraft's delves (re-derived from their behaviour; no code, data or text of it), built on Daggerfall's own dungeons.  The milestone contract is [[file:../design/m12-contract.org][design/m12-contract.org]].
+
+| Page | Covers |
+|------+--------|
+| [[file:delves.org][delves.org]] | =LfDelves= and the rules (=lf-delve-rules.h=): the board, layouts and instances, tiers, affixes, the week, the keeper and rewards, keys, the journey, the companion and its talents, the delve window, hooks, options, the script functions, the save section, groups (M19) |
