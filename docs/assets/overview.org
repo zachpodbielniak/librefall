@@ -22,7 +22,7 @@ Format readers (=src/formats/=) never touch the engine; this layer is where Dagg
 Two namespaces keep replacement rules simple:
 
 - *ARENA2 names* (="ARCH3D.BSA"=, ="TEXTURE.210"=) resolve only in ARENA2.  Archives are never replaced wholesale.
-- *Override paths* (="Textures/210_3-0.png"=) resolve only in overlays: first the replacement packs (=lf_vfs_add_pack()=, indexed at mount), then the mods' overlays, each layer from the most recently added (=lf_vfs_find_override_first()= tries several names of one asset layer by layer).
+- *Override paths* (="Textures/210_3-0.png"=) resolve only in overlays: first the replacement packs (=lf_vfs_add_pack()=, indexed at mount), then the mods' overlays, each layer from the most recently added (=lf_vfs_find_override_first()= tries several names of one asset layer by layer).  Data that stacks instead of replacing (M19: a mod's =big-content.yaml= over the built-in catalogue, [[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]]) asks =lf_vfs_find_override_all()= for every mod overlay holding the file, the lowest first (packs are not searched).
 
 All path components match case-insensitively.  Overlays carry an owner tag (the mod id) so =lf_vfs_remove_overlays()= unmounts a mod in one call.
 

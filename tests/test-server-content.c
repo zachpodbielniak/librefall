@@ -45,6 +45,8 @@
 #include <glib/gstdio.h>
 
 #include "online/lf-server-world-private.h"
+#include "bigcontent/lf-big-content-private.h"
+#include "fixtures/lf-test-maps.h"
 
 #define SEA_ROOM "exterior:300,150"
 #define OTHER_ROOM "dungeon:5,5"
@@ -1257,6 +1259,23 @@ test_serpent(void)
 	lf_server_content_tick(content, 6.5);
 	run_for(&realm, 0.3);
 	g_assert_cmpuint(count_event(a, "serpent-strike") + count_event(b, "serpent-strike"), >=, 1);
+	/* its state for the clients to draw it: told to the sailors of its room, nobody else */
+	g_assert_cmpuint(count_event(a, "serpent-state"), >=, 1);
+	g_assert_cmpuint(count_event(b, "serpent-state"), >=, 1);
+	g_assert_cmpuint(count_event(c, "serpent-state"), ==, 0);
+	{
+		g_autofree gchar *state = last_event(a, "serpent-state", &number);
+		g_autofree gchar *room = field(state, "room");
+		g_autofree gchar *phase = field(state, "phase");
+		g_autofree gchar *health = field(state, "health");
+		g_autofree gchar *x = field(state, "x");
+
+		g_assert_cmpstr(room, ==, SEA_ROOM);
+		g_assert_cmpstr(phase, ==, "surfaced");
+		g_assert_cmpuint((guint)g_ascii_strtoull(health, NULL, 10), ==, lf_serpent_fight_get_health(serpent));
+		g_assert_cmpint(number, ==, (gint)lf_serpent_fight_get_health(serpent));
+		g_assert_nonnull(x);
+	}
 	{
 		g_autofree gchar *text = last_event(a, "serpent-strike", &number);
 
@@ -1514,6 +1533,267 @@ test_shared_quests(void)
 	realm_teardown(&realm);
 }
 
+/* a room of the maps fixture whose region (2: politic 130, read at the shifted pixel) the realm
+ * knows, with one weak foe; the pixel east of it is region 0 */
+#define KILL_ROOM "dungeon:99,200"
+#define KILL_REGION (2)
+#define FAR_ROOM "dungeon:100,200"
+#define OPEN_ROOM "exterior:99,200"
+
+static GVariant *
+weak_foe_plan(gint mobile)
+{
+	GVariantBuilder foes;
+	GVariantDict d;
+	GVariantDict plan;
+
+	g_variant_dict_init(&d, NULL);
+	g_variant_dict_insert(&d, "id", "u", 10u);
+	g_variant_dict_insert(&d, "name", "s", "Quarry");
+	g_variant_dict_insert(&d, "mobile", "i", mobile);
+	g_variant_dict_insert(&d, "level", "u", 1u);
+	g_variant_dict_insert(&d, "health", "u", 2u);
+	g_variant_dict_insert(&d, "damage-min", "u", 0u);
+	g_variant_dict_insert(&d, "damage-max", "u", 0u);
+	g_variant_dict_insert(&d, "armor", "u", 0u);
+	g_variant_dict_insert(&d, "speed", "d", 0.1);
+	g_variant_dict_insert(&d, "x", "d", 1.0);
+	g_variant_dict_insert(&d, "y", "d", 0.0);
+	g_variant_dict_insert(&d, "z", "d", 0.0);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&foes, g_variant_dict_end(&d));
+	g_variant_dict_init(&plan, NULL);
+	g_variant_dict_insert_value(&plan, "foes", g_variant_builder_end(&foes));
+	g_variant_dict_insert_value(&plan, "spawn", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
+	return g_variant_dict_end(&plan);
+}
+
+/* a kill quest on the board of @region, moving the realm clock on a few days at a time until one is rolled */
+static LfSharedQuestInfo *
+find_kill_quest(
+	Realm *realm,
+	gint   region
+){
+	guint tries;
+
+	for (tries = 0; tries < 60; tries++) {
+		g_autoptr(GPtrArray) board = NULL;
+		guint i;
+
+		board = lf_server_content_list_shared_quests(content_of(realm), region);
+		for (i = 0; i < board->len; i++) {
+			LfSharedQuestInfo *info;
+			const LfWorldQuestTemplate *template;
+
+			info = (LfSharedQuestInfo *)g_ptr_array_index(board, i);
+			template = bc_world_quest_template_find(info->template_id);
+			g_assert_nonnull(template);
+			if (template->kind == LF_WORLD_QUEST_KIND_KILL || template->kind == LF_WORLD_QUEST_KIND_CLEAR_CAMP ||
+			    template->kind == LF_WORLD_QUEST_KIND_DEFEND) {
+				LfSharedQuestInfo *copy;
+
+				copy = g_new0(LfSharedQuestInfo, 1);
+				copy->id = g_strdup(info->id);
+				copy->template_id = g_strdup(info->template_id);
+				copy->title = g_strdup(info->title);
+				copy->region = info->region;
+				copy->goal = info->goal;
+				copy->progress = info->progress;
+				copy->expires = info->expires;
+				return copy;
+			}
+		}
+		lf_server_world_set_world_seconds(world_of(realm),
+		                                  lf_server_world_get_world_seconds(world_of(realm)) + 3600 * 24 * 3);
+	}
+	return NULL;
+}
+
+static guint
+quest_progress(
+	Realm       *realm,
+	gint         region,
+	const gchar *id,
+	guint       *out_contributors
+){
+	g_autoptr(GPtrArray) board = NULL;
+	guint i;
+
+	board = lf_server_content_list_shared_quests(content_of(realm), region);
+	for (i = 0; i < board->len; i++) {
+		LfSharedQuestInfo *info;
+
+		info = (LfSharedQuestInfo *)g_ptr_array_index(board, i);
+		if (g_strcmp0(info->id, id) == 0) {
+			if (out_contributors != NULL)
+				*out_contributors = info->contributors;
+			return info->progress;
+		}
+	}
+	g_assert_not_reached();
+	return 0;
+}
+
+/*
+ * What the realm checks: a kill in a room it runs counts for the shared
+ * quests of the room's region with no claim, a kill claim from there is
+ * refused, a claim for a region the player is not in is refused, a bot's
+ * kill counts nothing.
+ */
+static void
+test_observed_kills(void)
+{
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) other_board = NULL;
+	LfSharedQuestInfo *quest;
+	const LfWorldQuestTemplate *template;
+	LfOnlineClient *a;
+	const gchar *account;
+	guint64 entity;
+	guint contributors;
+	guint guard;
+	gint mobile;
+	Realm realm;
+
+	realm_setup(&realm, TRUE);
+	maps = lf_tm_open_fixture();
+	lf_server_world_set_maps(world_of(&realm), maps);
+	g_assert_cmpint(lf_maps_file_get_region_for_map_pixel(maps, 99, 200), ==, KILL_REGION);
+	g_assert_cmpint(lf_maps_file_get_region_for_map_pixel(maps, 100, 200), ==, 0);
+	quest = find_kill_quest(&realm, KILL_REGION);
+	g_assert_nonnull(quest);
+	template = bc_world_quest_template_find(quest->template_id);
+	mobile = template->foes->len > 0 ? g_array_index(template->foes, gint, 0) : 0;
+	g_assert_true(lf_server_plan_source_set_plan(realm.plans, KILL_ROOM, weak_foe_plan(mobile), &error));
+	g_assert_no_error(error);
+
+	a = guest(&realm, "Hunter");
+	shape(&realm, a, 10);
+	account = lf_online_client_get_account(a);
+	enter(&realm, a, KILL_ROOM, 0.0, 0.0);
+	g_assert_true(lf_server_world_room_runs_foes(world_of(&realm), KILL_ROOM));
+	g_assert_cmpuint(quest_progress(&realm, KILL_REGION, quest->id, NULL), ==, 0);
+
+	/* the kill: no claim from the game, the realm counts it */
+	entity = lf_server_world_get_entity_id(world_of(&realm), KILL_ROOM, 10);
+	g_assert_cmpuint(entity, !=, 0);
+	forget(a);
+	for (guard = 0; guard < 500; guard++) {
+		RoomView view;
+
+		view_room(&realm, KILL_ROOM, 10, &view);
+		if (!view.keeper_alive)
+			break;
+		lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_ATTACK, entity, NULL, 0);
+		run_for(&realm, 0.06);
+	}
+	g_assert_cmpuint(guard, <, 500);
+	run_for(&realm, 0.3);
+	g_assert_cmpuint(quest_progress(&realm, KILL_REGION, quest->id, &contributors), ==, 1);
+	g_assert_cmpuint(contributors, ==, 1);
+	{
+		g_autofree gchar *text = last_event(a, "claim", NULL);
+		g_autofree gchar *observed = NULL;
+
+		g_assert_nonnull(text);
+		observed = field(text, "observed");
+		g_assert_cmpstr(observed, ==, "1");
+	}
+
+	/* a claim of a kill from a room the realm runs: refused, nothing counted */
+	g_assert_false(lf_server_content_claim(content_of(&realm), account, KILL_REGION, quest->id, 1, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "counts the kills"));
+	g_clear_error(&error);
+	g_assert_cmpuint(quest_progress(&realm, KILL_REGION, quest->id, NULL), ==, 1);
+
+	/* a claim for a region the player is not in: refused */
+	other_board = lf_server_content_list_shared_quests(content_of(&realm), 0);
+	g_assert_cmpuint(other_board->len, >=, 1);
+	g_assert_false(lf_server_content_claim(content_of(&realm), account, 0,
+	                                       ((LfSharedQuestInfo *)g_ptr_array_index(other_board, 0))->id, 1, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "not in region 0"));
+	g_clear_error(&error);
+
+	/* from the next pixel (region 0) the claim is for a region the player left */
+	enter(&realm, a, FAR_ROOM, 0.0, 0.0);
+	g_assert_false(lf_server_content_claim(content_of(&realm), account, KILL_REGION, quest->id, 1, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "not in region 2"));
+	g_clear_error(&error);
+	/* the same quest claimed outside, where the realm runs no foes (the overworld's own
+	 * encounters): trusted, within the rate and the cap */
+	enter(&realm, a, OPEN_ROOM, 0.0, 0.0);
+	g_assert_false(lf_server_world_room_runs_foes(world_of(&realm), OPEN_ROOM));
+	g_assert_true(lf_server_content_claim(content_of(&realm), account, KILL_REGION, quest->id, 2, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(quest_progress(&realm, KILL_REGION, quest->id, NULL), ==, 3);
+
+	/* a bot's kill and a kill in a room of no known region count nothing */
+	g_signal_emit_by_name(world_of(&realm), "foe-died", KILL_ROOM, 10u, "bot-ghost");
+	g_signal_emit_by_name(world_of(&realm), "foe-died", "interior:custom:nowhere", 10u, account);
+	g_assert_cmpuint(quest_progress(&realm, KILL_REGION, quest->id, NULL), ==, 3);
+
+	lf_shared_quest_info_free(quest);
+	realm_teardown(&realm);
+}
+
+/* the realm's own catalogue: content-catalogue's overlays, a broken one stops the server */
+static void
+test_realm_catalogue(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *overlay = NULL;
+	g_autofree gchar *broken = NULL;
+	g_autofree gchar *paths = NULL;
+	LfContentCatalogue *catalogue;
+	LfOnlineClient *a;
+	Realm realm;
+
+	realm_setup(&realm, FALSE);
+	overlay = g_build_filename(realm.dir, "realm-content.yaml", NULL);
+	broken = g_build_filename(realm.dir, "broken-content.yaml", NULL);
+	g_assert_true(g_file_set_contents(overlay,
+		"version: 1\n"
+		"super-dungeons:\n"
+		"  - id: realm-crypt\n"
+		"    name: The Realm Crypt\n"
+		"    map: [ 120, 210 ]\n"
+		"    reward: { sigil-set: ember-oath }\n"
+		"    wings:\n"
+		"      - { name: The Crypt, keeper: The Crypt Lord, keeper-mobile: 3, roster: [ 0, 3 ] }\n"
+		"shared-quests: { claim-cap: 7 }\n", -1, &error));
+	g_assert_true(g_file_set_contents(broken, "version: 1\nsea-serpents: [ { id: x } ]\n", -1, &error));
+
+	/* a broken file: the server is not made, the error names the file */
+	paths = g_strdup_printf("%s ; %s", overlay, broken);
+	g_object_set(realm.config, "content-catalogue", paths, NULL);
+	g_assert_null(lf_server_new(realm.config, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_assert_nonnull(strstr(error->message, "broken-content.yaml"));
+	g_clear_error(&error);
+
+	/* the good one: the realm runs it, and the characters' ledgers mean it */
+	g_object_set(realm.config, "content-catalogue", overlay, NULL);
+	realm_start(&realm);
+	catalogue = lf_server_content_get_catalogue(content_of(&realm));
+	g_assert_cmpuint(lf_content_catalogue_get_document_count(catalogue), ==, 2);
+	g_assert_nonnull(lf_content_catalogue_find_super_dungeon(catalogue, "realm-crypt"));
+	g_assert_cmpuint(lf_content_catalogue_get_shared_rules(catalogue)->claim_cap, ==, 7);
+	a = guest(&realm, "Adela");
+	g_assert_true(lf_content_ledger_get_catalogue(ledger_of(&realm, a)) == catalogue);
+	/* /content list names it */
+	forget(a);
+	say(&realm, a, "list");
+	g_assert_true(has_line(a, "The Realm Crypt"));
+	/* another catalogue handed over later (a server mod host's): the playing ledgers follow */
+	lf_server_content_set_catalogue(content_of(&realm), lf_content_catalogue_get_builtin());
+	g_assert_true(lf_content_ledger_get_catalogue(ledger_of(&realm, a)) == lf_content_catalogue_get_builtin());
+	realm_teardown(&realm);
+}
+
 /* ------------------------------------------------------------------ */
 /* Players who leave                                                  */
 
@@ -1577,6 +1857,8 @@ main(
 	g_test_add_func("/online/content/serpent", test_serpent);
 	g_test_add_func("/online/content/shared-quests", test_shared_quests);
 	g_test_add_func("/online/content/leaving", test_leaving);
+	g_test_add_func("/online/content/observed-kills", test_observed_kills);
+	g_test_add_func("/online/content/realm-catalogue", test_realm_catalogue);
 
 	return g_test_run();
 }

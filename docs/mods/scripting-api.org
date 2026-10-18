@@ -188,6 +188,7 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =quest_describe(uid)= (M7, U7.2) | quest uid | string or =nil= | a run's tasks, timers and bindings |
 | =cinematics()= (M7) | none | the first file of every finished cinematic, comma separated | =LfCinematics= history |
 | =set_skill(skill, value)= (M10) | =LfSkill= nick, 0 .. 100 | the player's permanent skill afterwards | a play script's trained character (=tests/play/m10-parkour.lua= climbs at Climbing and Jumping 100); a bad nick or value raises |
+| =set_level(level)= (M19) | 1 .. 100 | the player's level afterwards | a play script's character high enough for level-gated content (=tests/play/m19-content.lua=: the super dungeons); no level-up rewards are given; out of range raises |
 | =give_gold(amount)= (M7) | gold, 0 .. 1073741823 | the player's new gold | a certification's purse for priced services (=tests/certify/cert-daedra.lua= pays the Daedra summoning, 100000 gold and more); an explicit shortcut, never used by play scripts to skip a game rule |
 | =press_key(name [, frames])= (M7, U7.4) | a key name as =config.yaml= writes it (="V"=, ="F5"=, ="Escape"=, ="MouseLeft"=); polls to hold it, 1 .. 600, default 1 | =true= | windowed only (=src/scripting/lf-script-api-test-input.c=): =lf_input_inject_key()= holds the key in the game's =LfInput=, so the next frames see a real press: the bindings, =input-action=, the game's window routing; unknown names raise |
 | =keys_held()= (M7, U7.4) | none | injected keys still held | windowed only |
@@ -832,9 +833,12 @@ The session's =LfBigContent=: the character's sigils and Firmament stars, super 
 | =super_run()=, =super_cleared()=, =keeper()= | id or =nil=, integer, load id or =nil= | the run, wings cleared, the current keeper's body |
 | =open_elite(grade)=, =elite_grade()=, =elite_next(grade)= | boolean, id or =nil=, integer | open an Elite Gate by hand; the open one's grade; the next window's game second |
 | =summon_serpent(id)=, =serpent()=, =serpent_health()=, =serpent_max_health()=, =serpent_phase()= | boolean, id or =nil=, integers, nick or =nil= | raise a serpent under the ship at the helm; the fight |
+| =serpent_position()= | string or =nil= | the serpent's world position (Daggerfall units, "x,z", as =lf.sea.world()=) |
 | =harpoon()= | integer | the player's harpoon: the damage dealt |
 | =update([seconds])= | =true= | one tick (tests, scripts) |
 | =announcement()= | string or =nil= | the last announcement |
+| =documents()= | integer | the documents the catalogue was read from: 1, plus one for each mod's =big-content.yaml= overlay ([[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]]) |
+| =realm_serpent()= | string or =nil= | online: the name of the realm's sea serpent the game draws (the realm tells its room every second) |
 
 ** lf.mod (=src/scripting/lf-script-api-mod.c=, M8 U8.7; [[file:settings.org][settings.org]])
 

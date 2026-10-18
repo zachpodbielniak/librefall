@@ -569,6 +569,41 @@ host_test_set_skill(
 	return TRUE;
 }
 
+/* lf.test.set_level(level) -> the player's level afterwards (M19: content gated by level) */
+static gboolean
+host_test_set_level(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfPlayer *player;
+	gdouble value;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.test.set_level", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.test.set_level", args, 0, &value, error))
+		return FALSE;
+	if (!(value >= 1.0 && value <= 100.0)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "lf.test.set_level: level must be in 1 .. 100");
+		return FALSE;
+	}
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.test.set_level", error);
+	if (session == NULL)
+		return FALSE;
+	player = lf_session_get_player(session);
+	if (player == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "lf.test.set_level: no player");
+		return FALSE;
+	}
+	lf_entity_set_level(LF_ENTITY(player), (gint)value);
+	lf_script_return_int(return_value, lf_entity_get_level(LF_ENTITY(player)));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_camera_clearance", host_test_camera_clearance },
 	{ "lf_test_quit", host_test_quit },
@@ -602,5 +637,7 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	{ "lf_test_keys_held", lf_script_test_keys_held },
 	/* M10 (U10.4) */
 	{ "lf_test_set_skill", host_test_set_skill },
+	/* M19 (U19.4) */
+	{ "lf_test_set_level", host_test_set_level },
 	{ NULL, NULL }
 };

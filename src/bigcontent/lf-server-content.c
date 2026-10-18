@@ -9,6 +9,7 @@
 
 #include "librefall.h"
 #include "online/lf-server-world-private.h"
+#include "bigcontent/lf-big-content-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -24,6 +25,9 @@
 
 /* seconds between two harpoons of a player, and a serpent's linger once over */
 #define SERPENT_LINGER_SECONDS (20.0)
+
+/* real seconds between two words of the serpent's state to its room (the clients draw it) */
+#define SERPENT_STATE_SECONDS (1.0)
 
 typedef struct {
 	gchar        *id;
@@ -103,6 +107,7 @@ struct _LfServerContent {
 	LfSerpentFight      *serpent;
 	gchar               *serpent_room;
 	gdouble              serpent_linger;
+	gdouble              serpent_state_wait; /* until the next "serpent-state" */
 	GHashTable          *harpoon_ready;  /* account -> gint64 (monotonic µs) */
 
 	LfWorldQuests       *quests;
@@ -1153,6 +1158,9 @@ wing_cleared(
 	announce_wing(self, run, run->wing);
 }
 
+static void credit_observed_kill(LfServerContent *self, const gchar *room, guint32 object_id,
+                                 const gchar *killer);
+
 static void
 on_foe_died(
 	LfServerWorld *world,
@@ -1166,8 +1174,9 @@ on_foe_died(
 	guint wing;
 
 	(void)world;
-	(void)killer;
 	self = LF_SERVER_CONTENT(user_data);
+	/* the realm saw this kill: it counts for the shared quests of the room's region by itself */
+	credit_observed_kill(self, room, object_id, killer);
 	run = run_of_room(self, room, &wing);
 	if (run == NULL || run->done || wing != run->wing || wing >= run->keepers->len ||
 	    g_array_index(run->keepers, guint32, wing) != object_id || object_id == 0)
@@ -1491,8 +1500,10 @@ lf_server_content_raise_serpent(
 	g_free(self->serpent_room);
 	self->serpent_room = g_strdup(room);
 	self->serpent_linger = 0.0;
+	self->serpent_state_wait = SERPENT_STATE_SECONDS;
 	g_hash_table_remove_all(self->harpoon_ready);
-	text = g_strdup_printf("serpent=%s;name=%s;room=%s;x=%.1f;z=%.1f;health=%u;max=%u;expires=%" G_GUINT64_FORMAT,
+	text = g_strdup_printf("serpent=%s;name=%s;room=%s;x=%.1f;z=%.1f;health=%u;max=%u;phase=rising;"
+	                       "expires=%" G_GUINT64_FORMAT,
 	                       def->id, def->name, room, sum_x / (gdouble)humans + 35.0, sum_z / (gdouble)humans + 25.0,
 	                       lf_serpent_fight_get_health(self->serpent), lf_serpent_fight_get_max_health(self->serpent),
 	                       lf_serpent_fight_get_expires_at(self->serpent));
@@ -1645,6 +1656,23 @@ tick_serpent(
 	if (sailors->len == 0)
 		return;
 	lf_serpent_fight_get_position(self->serpent, &sx, &sz);
+	/* every second its room hears where it is, how hurt and how angry: the
+	 * clients draw it from this (a sailor who came late too) */
+	self->serpent_state_wait -= step;
+	if (self->serpent_state_wait <= 0.0) {
+		g_autofree gchar *state = NULL;
+
+		self->serpent_state_wait = SERPENT_STATE_SECONDS;
+		state = g_strdup_printf("serpent=%s;name=%s;room=%s;x=%.1f;z=%.1f;health=%u;max=%u;phase=%s",
+		                        lf_serpent_fight_get_id(self->serpent), lf_serpent_fight_get_name(self->serpent),
+		                        self->serpent_room, sx, sz, lf_serpent_fight_get_health(self->serpent),
+		                        lf_serpent_fight_get_max_health(self->serpent),
+		                        lf_enum_to_nick(LF_TYPE_SERPENT_PHASE,
+		                                        (gint)lf_serpent_fight_get_phase(self->serpent)));
+		for (i = 0; i < sailors->len; i++)
+			send_content(self, (const gchar *)g_ptr_array_index(sailors, i), "serpent-state", state,
+			             (gint)lf_serpent_fight_get_health(self->serpent));
+	}
 	targets = g_new0(LfSerpentTarget, sailors->len);
 	for (i = 0; i < sailors->len; i++) {
 		gdouble position[3];
@@ -1889,6 +1917,93 @@ complete_shared(
 	g_signal_emit(self, signals[SIGNAL_QUEST_COMPLETED], 0, quest->id);
 }
 
+/* the map's region of a room's pixel, -1 when the realm has no map or the room no pixel */
+static gint
+room_region(
+	LfServerContent *self,
+	const gchar     *room
+){
+	LfOnlineSpaceKind kind;
+	LfMapsFile *maps;
+	gint x;
+	gint y;
+
+	maps = lf_server_world_get_maps(self->world);
+	if (maps == NULL && self->source != NULL && self->source->inner != NULL &&
+	    LF_IS_SERVER_SESSION_SOURCE(self->source->inner))
+		maps = lf_server_session_source_get_maps(LF_SERVER_SESSION_SOURCE(self->source->inner));
+	if (maps == NULL || room == NULL || !lf_online_room_key_parse(room, &kind, &x, &y) ||
+	    g_str_has_prefix(room, "interior:custom:"))
+		return -1;
+	return lf_maps_file_get_region_for_map_pixel(maps, x, y);
+}
+
+/* @count more of @quest from @account, cut to what the quest and the
+ * player's own share can still take; the answer and the completion */
+static guint
+give_to_quest(
+	LfServerContent *self,
+	const gchar     *account,
+	SharedQuest     *quest,
+	guint            count,
+	gboolean         observed
+){
+	guint have;
+
+	have = GPOINTER_TO_UINT(g_hash_table_lookup(quest->given, account));
+	if (quest->completed || have >= quest->goal || quest->progress >= quest->goal)
+		return 0;
+	count = MIN(count, MIN(quest->goal - have, quest->goal - quest->progress));
+	g_hash_table_insert(quest->given, g_strdup(account), GUINT_TO_POINTER(have + count));
+	quest->progress += count;
+	{
+		g_autofree gchar *text = NULL;
+
+		text = g_strdup_printf("id=%s;progress=%u;goal=%u;given=%u;observed=%d", quest->id, quest->progress,
+		                       quest->goal, have + count, observed ? 1 : 0);
+		send_content(self, account, "claim", text, (gint)quest->progress);
+	}
+	if (quest->progress >= quest->goal)
+		complete_shared(self, quest);
+	return count;
+}
+
+/*
+ * A foe of a room the realm runs fell to @killer: every kill quest of the
+ * board of the room's region the foe fits counts one for the killer,
+ * with no claim from the game (the realm saw it).  Bots, guests of no
+ * playing character and rooms of no known region count nothing.
+ */
+static void
+credit_observed_kill(
+	LfServerContent *self,
+	const gchar     *room,
+	guint32          object_id,
+	const gchar     *killer
+){
+	g_autoptr(GPtrArray) board = NULL;
+	gint region;
+	gint mobile;
+	guint i;
+
+	if (killer == NULL || !lf_server_content_is_enabled(self) ||
+	    !lf_server_config_get_content_quests(config_of(self)) || is_bot(self, killer) || !playing(self, killer))
+		return;
+	region = room_region(self, room);
+	if (region < 0)
+		return;
+	mobile = lf_server_world_get_foe_mobile(self->world, room, object_id);
+	board = refresh_region(self, region);
+	for (i = 0; i < board->len; i++) {
+		SharedQuest *quest;
+
+		quest = (SharedQuest *)g_ptr_array_index(board, i);
+		if (clock_now(self) < quest->expires &&
+		    bc_world_quest_template_fits(bc_world_quest_template_find(quest->template_id), TRUE, mobile, -1, -1))
+			(void)give_to_quest(self, killer, quest, 1, TRUE);
+	}
+}
+
 gboolean
 lf_server_content_claim(
 	LfServerContent  *self,
@@ -1900,9 +2015,12 @@ lf_server_content_claim(
 ){
 	g_autoptr(GPtrArray) board = NULL;
 	const LfSharedQuestRules *rules;
+	const LfWorldQuestTemplate *template;
 	SharedQuest *quest;
+	const gchar *room;
 	gint64 now_us;
 	gint64 ready;
+	gint here;
 	guint have;
 	guint i;
 
@@ -1952,21 +2070,26 @@ lf_server_content_claim(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "you gave the whole goal of \"%s\" already", quest->title);
 		return FALSE;
 	}
+	/* what the realm can check, it checks: the player is in the region
+	 * claimed (when the realm has a map), and kills in a room whose foes
+	 * the realm runs were counted when they fell, never claimed */
+	room = lf_server_get_player_room(self->server, account);
+	here = room_region(self, room);
+	if (here >= 0 && here != region) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "you are not in region %d", region);
+		return FALSE;
+	}
+	template = bc_world_quest_template_find(quest->template_id);
+	if (template != NULL && template->kind != LF_WORLD_QUEST_KIND_GATHER &&
+	    lf_server_world_room_runs_foes(self->world, room)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "the realm counts the kills of this place itself; nothing to claim");
+		return FALSE;
+	}
 	/* a claim that would pass the goal is cut to what the quest and the player's own share can still take */
-	count = MIN(count, MIN(quest->goal - have, quest->goal - quest->progress));
-	g_hash_table_insert(quest->given, g_strdup(account), GUINT_TO_POINTER(have + count));
-	quest->progress += count;
 	g_hash_table_insert(self->claim_ready, g_strdup(account),
 	                    GSIZE_TO_POINTER((gsize)(now_us + (gint64)(rules->claim_seconds * G_USEC_PER_SEC))));
-	{
-		g_autofree gchar *text = NULL;
-
-		text = g_strdup_printf("id=%s;progress=%u;goal=%u;given=%u", quest->id, quest->progress, quest->goal,
-		                       have + count);
-		send_content(self, account, "claim", text, (gint)quest->progress);
-	}
-	if (quest->progress >= quest->goal)
-		complete_shared(self, quest);
+	(void)give_to_quest(self, account, quest, count, FALSE);
 	return TRUE;
 }
 
@@ -2468,6 +2591,56 @@ lf_server_content_init(LfServerContent *self)
 	self->shared = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, shared_free);
 	self->harpoon_ready = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->claim_ready = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+}
+
+LfContentCatalogue *
+lf_server_content_get_catalogue(LfServerContent *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_CONTENT(self), NULL);
+	return self->catalogue;
+}
+
+void
+lf_server_content_set_catalogue(
+	LfServerContent    *self,
+	LfContentCatalogue *catalogue
+){
+	g_return_if_fail(LF_IS_SERVER_CONTENT(self));
+	g_return_if_fail(catalogue != NULL);
+
+	lf_content_catalogue_ref(catalogue);
+	g_clear_pointer(&self->catalogue, lf_content_catalogue_unref);
+	self->catalogue = catalogue;
+	lf_server_world_set_content_catalogue(self->world, catalogue);
+	/* the clock's windows are made per entry: make them again */
+	if (self->scheduled) {
+		self->scheduled = FALSE;
+		schedule_events(self);
+	}
+}
+
+gboolean
+lf_server_content_load_catalogue(
+	LfServerContent  *self,
+	GError          **error
+){
+	g_auto(GStrv) paths = NULL;
+	LfContentCatalogue *catalogue;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONTENT(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	paths = lf_server_config_list_content_catalogue(config_of(self));
+	if (paths[0] == NULL)
+		return TRUE;
+	catalogue = lf_content_catalogue_parse_overlay_files(lf_content_catalogue_get_builtin(),
+	                                                     (const gchar * const *)paths, error);
+	if (catalogue == NULL)
+		return FALSE;
+	lf_server_content_set_catalogue(self, catalogue);
+	g_message("online server: the big content runs %u overlay(s) of content-catalogue", g_strv_length(paths));
+	lf_content_catalogue_unref(catalogue);
+	return TRUE;
 }
 
 LfServerContent *

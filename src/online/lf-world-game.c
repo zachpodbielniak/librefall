@@ -1254,6 +1254,10 @@ on_content_died(
 	GObject *subject;
 
 	self = (LfWorldGame *)user_data;
+	/* in a room whose foes the realm runs, the realm counted the kill when
+	 * it fell (and refuses a claim of it): only the game's own foes are claimed */
+	if (self->deferring)
+		return FALSE;
 	subject = (GObject *)lf_hook_event_get_subject(event);
 	if (subject != NULL && LF_IS_ENEMY(subject) && lf_enemy_is_hostile(LF_ENEMY(subject)))
 		claim_quests(self, TRUE, lf_enemy_get_mobile_id(LF_ENEMY(subject)), -1, -1);

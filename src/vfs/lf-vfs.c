@@ -431,3 +431,41 @@ lf_vfs_add_source(
 	o->owner = g_strdup(owner);
 	g_ptr_array_add(self->overlays, o);
 }
+
+/* M19 (U19.4): each overlay that has the file, bottom first */
+GPtrArray *
+lf_vfs_find_override_all(
+	LfVfs        *self,
+	const gchar  *relative,
+	GPtrArray   **out_owners
+){
+	const gchar *candidates[2];
+	GPtrArray *paths;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_VFS(self), NULL);
+	g_return_val_if_fail(relative != NULL, NULL);
+
+	paths = g_ptr_array_new_with_free_func(g_free);
+	if (out_owners != NULL)
+		*out_owners = g_ptr_array_new_with_free_func(g_free);
+	candidates[0] = relative;
+	candidates[1] = NULL;
+	for (i = 0; i < self->overlays->len; i++) {
+		g_autoptr(GPtrArray) one = NULL;
+		const gchar *owner;
+		gchar *path;
+
+		/* the layer search on a one-overlay layer: the same matching rules */
+		one = g_ptr_array_new();
+		g_ptr_array_add(one, g_ptr_array_index(self->overlays, i));
+		owner = NULL;
+		path = search_layer(one, candidates, &owner, NULL);
+		if (path == NULL)
+			continue;
+		g_ptr_array_add(paths, path);
+		if (out_owners != NULL)
+			g_ptr_array_add(*out_owners, g_strdup(owner != NULL ? owner : ""));
+	}
+	return paths;
+}

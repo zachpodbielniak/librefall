@@ -294,6 +294,9 @@ Off in a plain run.  With =bigcontent.enabled= ([[file:options.org][options.org]
 - *The sea serpent*: with =sea.enabled=, a serpent may rise while you sail in deep water.  It strikes your ship's hull (never sinking it); throw harpoons (the =harpoon= action, unbound by default, or =/content harpoon=) and let the crew help.
 - *Sigils*: =/content sigils= shows what you own; =/content attune ID= attunes up to six, and the bonuses of a set grow with the attuned pieces.
 - *The Firmament*: =/content firmament= lists the stars; a point every five levels and from the content above; =/content unlock ID= lights one, =/content refund ID= and =/content respec= take them back (the respec costs gold).
+- *News*: a gate tearing open, a serpent rising or slain and a finished run are announced by the herald at the top of the screen (=ui.quest-herald=), offline and from the realm.
+- *On a realm*: the realm's serpent is drawn where the realm says it is, for everyone sailing that stretch of sea; kills in places the realm runs count for the region's shared world quests by themselves.
+- *Mods* can add super dungeons, gate grades, serpents, sigil sets and stars with a =big-content.yaml= in their data folder ([[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]], "Mods: overlays").
 
 * Saving
 

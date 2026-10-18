@@ -102,6 +102,23 @@ lf_content_ledger_get_catalogue(LfContentLedger *self)
 	return self->catalogue;
 }
 
+/* the ids stay; only what they mean changes */
+void
+lf_content_ledger_set_catalogue(
+	LfContentLedger    *self,
+	LfContentCatalogue *catalogue
+){
+	g_return_if_fail(LF_IS_CONTENT_LEDGER(self));
+	g_return_if_fail(catalogue != NULL);
+
+	if (catalogue == self->catalogue)
+		return;
+	lf_content_catalogue_ref(catalogue);
+	lf_content_catalogue_unref(self->catalogue);
+	self->catalogue = catalogue;
+	changed(self);
+}
+
 void
 lf_content_ledger_reset(LfContentLedger *self)
 {

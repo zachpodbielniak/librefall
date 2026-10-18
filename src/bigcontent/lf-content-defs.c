@@ -6,8 +6,12 @@
  *
  * M19 unit U19.4.  The YAML reader of data/big-content.yaml: every
  * section is built into a staging catalogue and handed over only when
- * the whole document is valid, so a bad file adds nothing.  See
- * lf-content-defs.h and docs/bigcontent/catalogue.org.
+ * the whole document is valid, so a bad file adds nothing.  Mods
+ * overlay their own big-content.yaml on the built-in one
+ * (lf_content_catalogue_parse_overlay()): the documents are read in
+ * order into one staging catalogue, an entry of a later document
+ * replacing the earlier one of the same id.  See lf-content-defs.h and
+ * docs/bigcontent/catalogue.org.
  */
 
 #include "librefall.h"
@@ -38,6 +42,7 @@ struct _LfContentCatalogue {
 	GPtrArray           *constellations;   /* LfFirmamentConstellation */
 	GPtrArray           *nodes;            /* LfFirmamentNode */
 	LfSharedQuestRules   shared;
+	GPtrArray           *sources;          /* gchar *: the YAML documents, built-in first */
 };
 
 /* ------------------------------------------------------------------ */
@@ -177,6 +182,7 @@ catalogue_new(void)
 	self->sigil_sets = g_ptr_array_new_with_free_func(sigil_set_free);
 	self->constellations = g_ptr_array_new_with_free_func(constellation_free);
 	self->nodes = g_ptr_array_new_with_free_func(node_free);
+	self->sources = g_ptr_array_new_with_free_func(g_free);
 	/* the shared world quests' rules without a "shared-quests" section */
 	self->shared.goal_factor = 3;
 	self->shared.min_share = 1;
@@ -207,6 +213,7 @@ lf_content_catalogue_unref(LfContentCatalogue *self)
 	g_ptr_array_unref(self->sigil_sets);
 	g_ptr_array_unref(self->constellations);
 	g_ptr_array_unref(self->nodes);
+	g_ptr_array_unref(self->sources);
 	g_free(self);
 }
 
@@ -927,9 +934,15 @@ parse_firmament(
 	YamlNode *node;
 	YamlMapping *map;
 	YamlSequence *constellations;
+	g_autoptr(GHashTable) seen_constellations = NULL;
+	g_autoptr(GHashTable) seen_nodes = NULL;
 	guint i;
 	guint j;
 
+	/* ids of this document: twice in it is an error; an earlier document's
+	 * constellation (with its stars) or star is replaced */
+	seen_constellations = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	seen_nodes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	node = yaml_mapping_has_member(root, "firmament") ? yaml_mapping_get_member(root, "firmament") : NULL;
 	if (node == NULL || yaml_node_get_node_type(node) == YAML_NODE_NULL)
 		return TRUE;
@@ -957,11 +970,20 @@ parse_firmament(
 			return FALSE;
 		}
 		where = g_strdup_printf("constellation \"%s\"", id);
-		for (j = 0; j < staging->constellations->len; j++) {
-			if (g_strcmp0(((LfFirmamentConstellation *)g_ptr_array_index(staging->constellations, j))->id, id) == 0) {
-				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s is listed twice", where);
-				return FALSE;
-			}
+		if (g_hash_table_contains(seen_constellations, id)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s is listed twice", where);
+			return FALSE;
+		}
+		g_hash_table_add(seen_constellations, g_strdup(id));
+		/* an earlier document's constellation goes, its stars with it */
+		for (j = staging->constellations->len; j > 0; j--) {
+			if (g_strcmp0(((LfFirmamentConstellation *)g_ptr_array_index(staging->constellations, j - 1))->id,
+			              id) == 0)
+				g_ptr_array_remove_index(staging->constellations, j - 1);
+		}
+		for (j = staging->nodes->len; j > 0; j--) {
+			if (g_strcmp0(((LfFirmamentNode *)g_ptr_array_index(staging->nodes, j - 1))->constellation, id) == 0)
+				g_ptr_array_remove_index(staging->nodes, j - 1);
 		}
 		constellation = g_new0(LfFirmamentConstellation, 1);
 		g_ptr_array_add(staging->constellations, constellation);
@@ -994,11 +1016,15 @@ parse_firmament(
 				return FALSE;
 			}
 			star_where = g_strdup_printf("firmament node \"%s\"", star_id);
-			for (k = 0; k < staging->nodes->len; k++) {
-				if (g_strcmp0(((LfFirmamentNode *)g_ptr_array_index(staging->nodes, k))->id, star_id) == 0) {
-					g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s is listed twice", star_where);
-					return FALSE;
-				}
+			if (g_hash_table_contains(seen_nodes, star_id)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s is listed twice", star_where);
+				return FALSE;
+			}
+			g_hash_table_add(seen_nodes, g_strdup(star_id));
+			/* the same star of an earlier document under another constellation moves here */
+			for (k = staging->nodes->len; k > 0; k--) {
+				if (g_strcmp0(((LfFirmamentNode *)g_ptr_array_index(staging->nodes, k - 1))->id, star_id) == 0)
+					g_ptr_array_remove_index(staging->nodes, k - 1);
 			}
 			nd = g_new0(LfFirmamentNode, 1);
 			g_ptr_array_add(staging->nodes, nd);
@@ -1150,7 +1176,9 @@ check_reward_set(
 }
 
 /* a list of entries of one kind, each parsed with @parse and its id
- * checked against the earlier ones */
+ * checked against the earlier ones: twice in one document is an error,
+ * an id an earlier document (the built-in catalogue, a lower mod) listed
+ * is replaced where it stood */
 typedef gpointer (*EntryParser) (YamlMapping *map, guint index, GError **error);
 
 static gboolean
@@ -1161,6 +1189,7 @@ parse_list(
 	GPtrArray     *out,
 	GError       **error
 ){
+	g_autoptr(GHashTable) seen = NULL;
 	YamlSequence *list;
 	guint i;
 	guint j;
@@ -1180,18 +1209,150 @@ parse_list(
 		parsed = parse(entry, i, error);
 		if (parsed == NULL)
 			return FALSE;
-		/* every entry starts with its id (a char pointer) */
-		for (j = 0; j < out->len; j++) {
-			if (g_strcmp0(*(const gchar **)g_ptr_array_index(out, j), id) == 0) {
-				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: \"%s\" is listed twice", key, id);
-				/* the entry is not yet owned by the array */
-				g_ptr_array_add(out, parsed);
-				return FALSE;
-			}
+		if (seen == NULL)
+			seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		if (g_hash_table_contains(seen, id)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: \"%s\" is listed twice", key, id);
+			/* the entry is not yet owned by the array */
+			g_ptr_array_add(out, parsed);
+			return FALSE;
 		}
-		g_ptr_array_add(out, parsed);
+		g_hash_table_add(seen, g_strdup(id));
+		/* every entry starts with its id (a char pointer): an earlier document's is replaced in place */
+		for (j = 0; j < out->len; j++) {
+			if (g_strcmp0(*(const gchar **)g_ptr_array_index(out, j), id) == 0)
+				break;
+		}
+		if (j < out->len) {
+			g_ptr_array_remove_index(out, j);
+			g_ptr_array_insert(out, (gint)j, parsed);
+		} else {
+			g_ptr_array_add(out, parsed);
+		}
 	}
 	return TRUE;
+}
+
+/* one document read into @staging: its version, then every section; a
+ * later document's entries replace the earlier ones of the same id */
+static gboolean
+parse_document(
+	LfContentCatalogue  *staging,
+	const gchar         *text,
+	gssize               length,
+	GError             **error
+){
+	g_autoptr(YamlParser) parser = NULL;
+	g_autoptr(GError) local = NULL;
+	YamlNode *root_node;
+	YamlMapping *root;
+	gint version;
+
+	parser = yaml_parser_new();
+	if (!yaml_parser_load_from_data(parser, text, length, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content catalogue: %s", local->message);
+		return FALSE;
+	}
+	root_node = yaml_parser_get_root(parser);
+	if (root_node == NULL || yaml_node_get_node_type(root_node) != YAML_NODE_MAPPING) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content catalogue: expected a mapping");
+		return FALSE;
+	}
+	root = yaml_node_get_mapping(root_node);
+	if (!member_int(root, "version", 1, -1000, 1000, &version, "big content catalogue", error))
+		return FALSE;
+	if (version != 1) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content catalogue: version %d is not 1", version);
+		return FALSE;
+	}
+	return parse_list(root, "sigil-sets", parse_set, staging->sigil_sets, error) &&
+	       parse_list(root, "super-dungeons", parse_super, staging->super_dungeons, error) &&
+	       parse_list(root, "elite-gates", parse_elite, staging->elite_gates, error) &&
+	       parse_list(root, "sea-serpents", parse_serpent, staging->serpents, error) &&
+	       parse_firmament(root, staging, error) &&
+	       parse_shared(root, &staging->shared, error);
+}
+
+/* what holds only for the documents together: the reward sets exist and
+ * no two sets share a piece id */
+static gboolean
+check_catalogue(
+	LfContentCatalogue  *staging,
+	GError             **error
+){
+	g_autoptr(GHashTable) pieces = NULL;
+	guint i;
+	guint j;
+
+	for (i = 0; i < staging->super_dungeons->len; i++) {
+		const LfSuperDungeonDef *def;
+
+		def = (const LfSuperDungeonDef *)g_ptr_array_index(staging->super_dungeons, i);
+		if (!check_reward_set(staging, &def->reward, def->id, error))
+			return FALSE;
+	}
+	for (i = 0; i < staging->elite_gates->len; i++) {
+		const LfEliteGateDef *def;
+
+		def = (const LfEliteGateDef *)g_ptr_array_index(staging->elite_gates, i);
+		if (!check_reward_set(staging, &def->reward, def->id, error))
+			return FALSE;
+	}
+	for (i = 0; i < staging->serpents->len; i++) {
+		const LfSerpentDef *def;
+
+		def = (const LfSerpentDef *)g_ptr_array_index(staging->serpents, i);
+		if (!check_reward_set(staging, &def->reward, def->id, error))
+			return FALSE;
+	}
+	pieces = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < staging->sigil_sets->len; i++) {
+		const LfSigilSet *set;
+
+		set = (const LfSigilSet *)g_ptr_array_index(staging->sigil_sets, i);
+		for (j = 0; j < set->pieces->len; j++) {
+			const LfSigilPiece *piece;
+
+			piece = (const LfSigilPiece *)g_ptr_array_index(set->pieces, j);
+			if (g_hash_table_contains(pieces, piece->id)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "the sigil \"%s\" of the set \"%s\" is a piece of another set too", piece->id,
+				            set->id);
+				return FALSE;
+			}
+			g_hash_table_add(pieces, piece->id);
+		}
+	}
+	return TRUE;
+}
+
+/* the documents in order into one staging catalogue; NULL and @error when one fails */
+static LfContentCatalogue *
+parse_documents(
+	GPtrArray    *texts,
+	GError      **error
+){
+	g_autoptr(GError) failure = NULL;
+	LfContentCatalogue *staging;
+	guint i;
+
+	staging = catalogue_new();
+	for (i = 0; i < texts->len; i++) {
+		if (!parse_document(staging, (const gchar *)g_ptr_array_index(texts, i), -1, &failure)) {
+			if (i > 0)
+				g_prefix_error(&failure, "overlay %u: ", i);
+			goto fail;
+		}
+		g_ptr_array_add(staging->sources, g_strdup((const gchar *)g_ptr_array_index(texts, i)));
+	}
+	if (!check_catalogue(staging, &failure))
+		goto fail;
+	return staging;
+
+fail:
+	g_propagate_error(error, g_steal_pointer(&failure));
+	lf_content_catalogue_unref(staging);
+	return NULL;
 }
 
 LfContentCatalogue *
@@ -1200,74 +1361,82 @@ lf_content_catalogue_parse(
 	gssize        length,
 	GError      **error
 ){
-	g_autoptr(YamlParser) parser = NULL;
-	g_autoptr(GError) local = NULL;
-	g_autoptr(GError) failure = NULL;
-	LfContentCatalogue *staging;
-	YamlNode *root_node;
-	YamlMapping *root;
-	gint version;
-	guint i;
+	g_autoptr(GPtrArray) texts = NULL;
 
 	g_return_val_if_fail(text != NULL, NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	parser = yaml_parser_new();
-	if (!yaml_parser_load_from_data(parser, text, length, &local)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content catalogue: %s", local->message);
-		return NULL;
-	}
-	root_node = yaml_parser_get_root(parser);
-	if (root_node == NULL || yaml_node_get_node_type(root_node) != YAML_NODE_MAPPING) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content catalogue: expected a mapping");
-		return NULL;
-	}
-	root = yaml_node_get_mapping(root_node);
-	if (!member_int(root, "version", 1, -1000, 1000, &version, "big content catalogue", &failure)) {
-		g_propagate_error(error, g_steal_pointer(&failure));
-		return NULL;
-	}
-	if (version != 1) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content catalogue: version %d is not 1", version);
-		return NULL;
-	}
-
 	/* everything is read into the staging catalogue; any failure frees it */
-	staging = catalogue_new();
-	if (!parse_list(root, "sigil-sets", parse_set, staging->sigil_sets, &failure) ||
-	    !parse_list(root, "super-dungeons", parse_super, staging->super_dungeons, &failure) ||
-	    !parse_list(root, "elite-gates", parse_elite, staging->elite_gates, &failure) ||
-	    !parse_list(root, "sea-serpents", parse_serpent, staging->serpents, &failure) ||
-	    !parse_firmament(root, staging, &failure) ||
-	    !parse_shared(root, &staging->shared, &failure))
-		goto fail;
-	for (i = 0; i < staging->super_dungeons->len; i++) {
-		const LfSuperDungeonDef *def;
+	texts = g_ptr_array_new_with_free_func(g_free);
+	g_ptr_array_add(texts, length < 0 ? g_strdup(text) : g_strndup(text, (gsize)length));
+	return parse_documents(texts, error);
+}
 
-		def = (const LfSuperDungeonDef *)g_ptr_array_index(staging->super_dungeons, i);
-		if (!check_reward_set(staging, &def->reward, def->id, &failure))
-			goto fail;
+LfContentCatalogue *
+lf_content_catalogue_parse_overlay(
+	LfContentCatalogue  *base,
+	const gchar         *text,
+	gssize               length,
+	GError             **error
+){
+	g_autoptr(GPtrArray) texts = NULL;
+	guint i;
+
+	g_return_val_if_fail(base != NULL, NULL);
+	g_return_val_if_fail(text != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	/* the base's own documents again, then the overlay: nothing of the base is shared */
+	texts = g_ptr_array_new_with_free_func(g_free);
+	for (i = 0; i < base->sources->len; i++)
+		g_ptr_array_add(texts, g_strdup((const gchar *)g_ptr_array_index(base->sources, i)));
+	g_ptr_array_add(texts, length < 0 ? g_strdup(text) : g_strndup(text, (gsize)length));
+	return parse_documents(texts, error);
+}
+
+LfContentCatalogue *
+lf_content_catalogue_parse_overlay_files(
+	LfContentCatalogue   *base,
+	const gchar * const  *paths,
+	GError              **error
+){
+	LfContentCatalogue *current;
+	guint i;
+
+	g_return_val_if_fail(base != NULL, NULL);
+	g_return_val_if_fail(paths != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	current = lf_content_catalogue_ref(base);
+	for (i = 0; paths[i] != NULL; i++) {
+		g_autofree gchar *text = NULL;
+		g_autoptr(GError) local = NULL;
+		LfContentCatalogue *next;
+		gsize length;
+
+		if (!g_file_get_contents(paths[i], &text, &length, &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "big content overlay %s: %s", paths[i],
+			            local->message);
+			lf_content_catalogue_unref(current);
+			return NULL;
+		}
+		next = lf_content_catalogue_parse_overlay(current, text, (gssize)length, &local);
+		lf_content_catalogue_unref(current);
+		if (next == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "big content overlay %s: %s", paths[i],
+			            local->message);
+			return NULL;
+		}
+		current = next;
 	}
-	for (i = 0; i < staging->elite_gates->len; i++) {
-		const LfEliteGateDef *def;
+	return current;
+}
 
-		def = (const LfEliteGateDef *)g_ptr_array_index(staging->elite_gates, i);
-		if (!check_reward_set(staging, &def->reward, def->id, &failure))
-			goto fail;
-	}
-	for (i = 0; i < staging->serpents->len; i++) {
-		const LfSerpentDef *def;
-
-		def = (const LfSerpentDef *)g_ptr_array_index(staging->serpents, i);
-		if (!check_reward_set(staging, &def->reward, def->id, &failure))
-			goto fail;
-	}
-	return staging;
-
-fail:
-	g_propagate_error(error, g_steal_pointer(&failure));
-	lf_content_catalogue_unref(staging);
-	return NULL;
+guint
+lf_content_catalogue_get_document_count(LfContentCatalogue *self)
+{
+	g_return_val_if_fail(self != NULL, 0);
+	return self->sources->len;
 }
 
 const gchar *

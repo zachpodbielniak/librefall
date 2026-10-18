@@ -394,7 +394,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfContentCatalogue, lf_content_catalogue_unref)
  * an unknown effect kind or mobile id list, a node that requires an
  * unknown node or itself (or a cycle), a bonus that needs more pieces
  * than its set has, a sigil set a reward names that does not exist: all
- * are %LF_ERROR_INVALID_DATA naming the entry.
+ * are %LF_ERROR_INVALID_DATA naming the entry.  Two sigil sets may not
+ * share a piece id.
  *
  * Returns: (transfer full) (nullable): the catalogue, %NULL on error
  */
@@ -404,6 +405,67 @@ lf_content_catalogue_parse(
 	gssize        length,
 	GError      **error
 );
+
+/**
+ * lf_content_catalogue_parse_overlay:
+ * @base: the catalogue to build on (the built-in one, or one already
+ *   overlaid)
+ * @text: an overlay document, the same layout as data/big-content.yaml
+ *   ("version: 1"), usually a mod's big-content.yaml
+ * @length: its length, -1 for NUL-terminated
+ * @error: return location for a #GError
+ *
+ * A new catalogue: @base's documents read again, then @text over them.
+ * An entry of the overlay replaces the one of the same id where it
+ * stood (a super dungeon, an Elite Gate grade, a serpent, a sigil set
+ * with its pieces and bonuses, a constellation with all its stars, a
+ * single star); a new id is added after the others; the overlay's
+ * "shared-quests" keys replace the ones it names.  Nothing can be
+ * removed.  The result is validated as a whole like
+ * lf_content_catalogue_parse() (a star that requires one the overlay
+ * took away is an error); @base is never changed.
+ *
+ * Returns: (transfer full) (nullable): the overlaid catalogue, %NULL
+ *   with %LF_ERROR_INVALID_DATA (prefixed "overlay N: ") on error
+ */
+LfContentCatalogue *
+lf_content_catalogue_parse_overlay(
+	LfContentCatalogue  *base,
+	const gchar         *text,
+	gssize               length,
+	GError             **error
+);
+
+/**
+ * lf_content_catalogue_parse_overlay_files:
+ * @base: the catalogue to build on
+ * @paths: (array zero-terminated=1): overlay files, applied in order
+ *   (the lowest mod first)
+ * @error: return location for a #GError
+ *
+ * lf_content_catalogue_parse_overlay() for each file in turn.  A file
+ * that cannot be read is %LF_ERROR_NOT_FOUND, one that does not parse
+ * %LF_ERROR_INVALID_DATA; either names the file and nothing is
+ * returned.  An empty list returns @base referenced.
+ *
+ * Returns: (transfer full) (nullable): the overlaid catalogue
+ */
+LfContentCatalogue *
+lf_content_catalogue_parse_overlay_files(
+	LfContentCatalogue   *base,
+	const gchar * const  *paths,
+	GError              **error
+);
+
+/**
+ * lf_content_catalogue_get_document_count:
+ * @self: a catalogue
+ *
+ * Returns: the documents it was read from: 1 for the built-in one, one
+ *   more for each overlay
+ */
+guint
+lf_content_catalogue_get_document_count(LfContentCatalogue *self);
 
 /**
  * lf_content_catalogue_get_builtin:

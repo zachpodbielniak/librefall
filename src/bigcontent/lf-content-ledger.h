@@ -80,6 +80,22 @@ LfContentCatalogue *
 lf_content_ledger_get_catalogue(LfContentLedger *self);
 
 /**
+ * lf_content_ledger_set_catalogue:
+ * @self: a ledger
+ * @catalogue: the catalogue the ids refer to from now on (referenced)
+ *
+ * Swaps the catalogue (a mod's overlay came or went) and keeps every
+ * id: ids the new catalogue does not know stay on record without
+ * effect, as ids of a removed mod always do.  Emits
+ * #LfContentLedger::changed when the catalogue differs.
+ */
+void
+lf_content_ledger_set_catalogue(
+	LfContentLedger    *self,
+	LfContentCatalogue *catalogue
+);
+
+/**
  * lf_content_ledger_reset:
  * @self: a ledger
  *

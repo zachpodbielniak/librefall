@@ -64,6 +64,15 @@ G_BEGIN_DECLS
 #define LF_BIG_CONTENT_OWNER "bigcontent"
 
 /**
+ * LF_BIG_CONTENT_OVERLAY_FILE:
+ *
+ * The file a mod's data overlay holds to extend the catalogue: the
+ * layout of data/big-content.yaml, read over the built-in catalogue in
+ * the mod load order (lf_content_catalogue_parse_overlay()).
+ */
+#define LF_BIG_CONTENT_OVERLAY_FILE "big-content.yaml"
+
+/**
  * LF_SUPER_TAG_PREFIX:
  *
  * Custom dungeon tags of super dungeon wings start with this
@@ -165,10 +174,76 @@ lf_big_content_get_party_size(LfBigContent *self);
  * lf_big_content_get_catalogue:
  * @self: the big content
  *
- * Returns: (transfer none): the catalogue it runs (the built-in one)
+ * Returns: (transfer none): the catalogue it runs: the built-in one,
+ *   with the mods' overlays (lf_big_content_refresh_catalogue())
  */
 LfContentCatalogue *
 lf_big_content_get_catalogue(LfBigContent *self);
+
+/**
+ * lf_big_content_set_catalogue:
+ * @self: the big content
+ * @catalogue: the catalogue to run (referenced)
+ *
+ * Runs @catalogue from now on; the ledger keeps every id (one the
+ * catalogue does not know has no effect), and a run, gate or serpent of
+ * an entry that is gone simply finds nothing more to do.
+ */
+void
+lf_big_content_set_catalogue(
+	LfBigContent       *self,
+	LfContentCatalogue *catalogue
+);
+
+/**
+ * lf_big_content_refresh_catalogue:
+ * @self: the big content
+ * @error: return location for a #GError
+ *
+ * Reads %LF_BIG_CONTENT_OVERLAY_FILE from every mod overlay of the
+ * session's VFS (lf_vfs_find_override_all(), the lowest mod first) over
+ * the built-in catalogue, when the files or their times changed since
+ * the last read.  The content does this when it attaches, at each new
+ * game and before its save section loads.  A file that does not parse
+ * leaves the built-in catalogue in play, warns and fails with the
+ * file's error.
+ *
+ * Returns: %TRUE when the catalogue is the mods' (or there are none)
+ */
+gboolean
+lf_big_content_refresh_catalogue(
+	LfBigContent  *self,
+	GError       **error
+);
+
+/**
+ * lf_big_content_get_realm_serpent:
+ * @self: the big content
+ * @out_room: (out) (optional) (transfer full) (nullable): the exterior
+ *   room key it is in
+ * @out_name: (out) (optional) (transfer full) (nullable): its name
+ * @out_x: (out) (optional): its X in the room's frame
+ * @out_z: (out) (optional): its Z in the room's frame
+ * @out_health: (out) (optional): its health
+ * @out_max_health: (out) (optional): its maximum health
+ *
+ * Online: the sea serpent the realm runs where the player sails, as the
+ * realm last told it (it speaks of it every second; after five silent
+ * seconds it is gone from view).  The game draws it like the offline
+ * fight's.
+ *
+ * Returns: %TRUE when the realm has a serpent up near the player
+ */
+gboolean
+lf_big_content_get_realm_serpent(
+	LfBigContent  *self,
+	gchar        **out_room,
+	gchar        **out_name,
+	gdouble       *out_x,
+	gdouble       *out_z,
+	guint         *out_health,
+	guint         *out_max_health
+);
 
 /**
  * lf_big_content_get_ledger:

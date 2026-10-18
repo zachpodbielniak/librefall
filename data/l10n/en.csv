@@ -107,9 +107,11 @@ Someone,Someone
 The realm sent you into a run this game cannot enter.,The realm sent you into a run this game cannot enter.
 You cannot follow the run: %s,You cannot follow the run: %s
 The run is over (%s).,The run is over (%s).
+The run is complete: the last keeper has fallen.,The run is complete: the last keeper has fallen.
 An Elite Gate opens: the %s (level %d and above).,An Elite Gate opens: the %s (level %d and above).
 An Elite Gate has closed.,An Elite Gate has closed.
 %s rises from the water beside you!,%s rises from the water beside you!
+A serpent,A serpent
 %s strikes your ship: %d hull lost.,%s strikes your ship: %d hull lost.
 %s strikes at you: %d.,%s strikes at you: %d.
 Your harpoon strikes the serpent for %d.,Your harpoon strikes the serpent for %d.

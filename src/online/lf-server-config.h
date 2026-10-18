@@ -690,6 +690,26 @@ lf_server_config_get_content_run_seconds(LfServerConfig *self);
 GStrv
 lf_server_config_list_content_sea_pixels(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_content_catalogue:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the big content overlay files, separated by
+ *   semicolons (lf_server_config_list_content_catalogue())
+ */
+const gchar *
+lf_server_config_get_content_catalogue(LfServerConfig *self);
+
+/**
+ * lf_server_config_list_content_catalogue:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer full): the overlay files of content-catalogue,
+ *   trimmed, in the order they are read
+ */
+GStrv
+lf_server_config_list_content_catalogue(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

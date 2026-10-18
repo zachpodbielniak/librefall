@@ -12,8 +12,12 @@
  *                  custom dungeon is built here exactly as the realm
  *                  built it (lf_big_content_enter_realm_wing()) and
  *                  entered;
- *   serpent        its strikes take hull points off the ship at the
- *                  helm; the harpoon key sends the harpoon;
+ *   serpent        drawn where the realm says it is (it speaks of it
+ *                  every second: position, health, phase); its
+ *                  strikes take hull points off the ship at the helm;
+ *                  the harpoon key sends the harpoon;
+ *   herald         a gate opening, a serpent rising or slain, a run
+ *                  finished go to the herald (LfBigContent::announce);
  *   ledger         the realm ledger's totals become the formula
  *                  effects of the character while it plays there;
  *   shared quests  every half minute the game asks the realm for the
@@ -25,6 +29,7 @@
 
 #include "librefall.h"
 #include "online/lf-world-game-private.h"
+#include "bigcontent/lf-big-content-private.h"
 
 #include <string.h>
 
@@ -64,41 +69,15 @@ field_int(
 	return value != NULL ? g_ascii_strtoll(value, NULL, 10) : fallback;
 }
 
-/* the quest templates the realm's boards roll from (ours are the same data) */
-static GPtrArray *
-templates(void)
-{
-	static GPtrArray *parsed = NULL;
+static gdouble
+field_double(
+	GHashTable  *fields,
+	const gchar *key
+){
+	const gchar *value;
 
-	if (g_once_init_enter(&parsed)) {
-		g_autoptr(GError) error = NULL;
-		GPtrArray *list;
-
-		list = lf_world_quest_templates_parse(lf_world_quest_templates_builtin_text(), -1, NULL, &error);
-		if (list == NULL) {
-			g_warning("content: the world quest templates: %s", error->message);
-			list = g_ptr_array_new();
-		}
-		g_once_init_leave(&parsed, list);
-	}
-	return parsed;
-}
-
-static const LfWorldQuestTemplate *
-find_template(const gchar *id)
-{
-	GPtrArray *list;
-	guint i;
-
-	list = templates();
-	for (i = 0; i < list->len; i++) {
-		const LfWorldQuestTemplate *template;
-
-		template = (const LfWorldQuestTemplate *)g_ptr_array_index(list, i);
-		if (g_strcmp0(template->id, id) == 0)
-			return template;
-	}
-	return NULL;
+	value = (const gchar *)g_hash_table_lookup(fields, key);
+	return value != NULL ? g_ascii_strtod(value, NULL) : 0.0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -142,29 +121,71 @@ lf_content_game_event(
 		}
 	} else if (g_strcmp0(name, "run-ended") == 0) {
 		line = g_strdup_printf(LF_TR("The run is over (%s)."), text);
+	} else if (g_strcmp0(name, "run-complete") == 0) {
+		/* the herald: the last keeper fell */
+		if (content != NULL)
+			bc_announce(content, LF_TR("The run is complete: the last keeper has fallen."));
 	} else if (g_strcmp0(name, "elite-open") == 0) {
+		g_autofree gchar *news = NULL;
 		const gchar *grade;
 
 		grade = (const gchar *)g_hash_table_lookup(fields, "name");
-		line = g_strdup_printf(LF_TR("An Elite Gate opens: the %s (level %d and above)."), grade != NULL ? grade : "?",
+		news = g_strdup_printf(LF_TR("An Elite Gate opens: the %s (level %d and above)."), grade != NULL ? grade : "?",
 		                       number);
+		if (content != NULL)
+			bc_announce(content, news);
+		else
+			line = g_steal_pointer(&news);
 	} else if (g_strcmp0(name, "elite-closed") == 0) {
 		line = g_strdup(LF_TR("An Elite Gate has closed."));
-	} else if (g_strcmp0(name, "serpent-risen") == 0) {
+	} else if (g_strcmp0(name, "serpent-risen") == 0 || g_strcmp0(name, "serpent-state") == 0) {
 		const gchar *serpent;
+		gint phase;
 
+		/* where to draw it, how hurt: the realm's word, every second */
 		serpent = (const gchar *)g_hash_table_lookup(fields, "name");
-		line = g_strdup_printf(LF_TR("%s rises from the water beside you!"), serpent != NULL ? serpent : "A serpent");
+		if (!lf_enum_from_nick(LF_TYPE_SERPENT_PHASE, (const gchar *)g_hash_table_lookup(fields, "phase"), &phase))
+			phase = g_strcmp0(name, "serpent-risen") == 0 ? (gint)LF_SERPENT_PHASE_RISING
+			                                                : (gint)LF_SERPENT_PHASE_SURFACED;
+		if (content != NULL)
+			bc_realm_serpent_set(content, (const gchar *)g_hash_table_lookup(fields, "room"),
+			                     (const gchar *)g_hash_table_lookup(fields, "serpent"),
+			                     serpent != NULL ? serpent : "", field_double(fields, "x"), field_double(fields, "z"),
+			                     (guint)field_int(fields, "health", 1), (guint)field_int(fields, "max", 1),
+			                     (LfSerpentPhase)phase);
+		if (g_strcmp0(name, "serpent-risen") == 0) {
+			g_autofree gchar *news = NULL;
+
+			news = g_strdup_printf(LF_TR("%s rises from the water beside you!"),
+			                       serpent != NULL ? serpent : LF_TR("A serpent"));
+			if (content != NULL)
+				bc_announce(content, news);
+			else
+				line = g_steal_pointer(&news);
+		}
 	} else if (g_strcmp0(name, "serpent-strike") == 0) {
 		if (content != NULL && lf_big_content_apply_serpent_strike(content, (guint)MAX(number, 0)))
 			line = g_strdup_printf(LF_TR("%s strikes your ship: %d hull lost."), text, number);
 		else
 			line = g_strdup_printf(LF_TR("%s strikes at you: %d."), text, number);
 	} else if (g_strcmp0(name, "serpent-hit") == 0) {
+		if (content != NULL)
+			bc_realm_serpent_set_health(content, (guint)field_int(fields, "health", 0),
+			                            (guint)field_int(fields, "max", 1));
 		line = g_strdup_printf(LF_TR("Your harpoon strikes the serpent for %d."), number);
 	} else if (g_strcmp0(name, "serpent-over") == 0) {
-		line = g_strdup_printf(LF_TR("%s is slain."), text);
+		g_autofree gchar *news = NULL;
+
+		news = g_strdup_printf(LF_TR("%s is slain."), text);
+		if (content != NULL) {
+			bc_realm_serpent_clear(content);
+			bc_announce(content, news);
+		} else {
+			line = g_steal_pointer(&news);
+		}
 	} else if (g_strcmp0(name, "serpent-gone") == 0) {
+		if (content != NULL)
+			bc_realm_serpent_clear(content);
 		line = g_strdup_printf(LF_TR("%s dives and is gone."), text);
 	} else if (g_strcmp0(name, "quests") == 0) {
 		const gchar *id;
@@ -224,25 +245,9 @@ lf_content_game_matching_quests(
 		return out;
 	g_hash_table_iter_init(&iter, board);
 	while (g_hash_table_iter_next(&iter, &key, &value)) {
-		const LfWorldQuestTemplate *template;
-		gboolean fits;
-		guint i;
-
-		template = find_template((const gchar *)value);
-		if (template == NULL)
-			continue;
-		fits = FALSE;
-		if (kill && (template->kind == LF_WORLD_QUEST_KIND_KILL || template->kind == LF_WORLD_QUEST_KIND_CLEAR_CAMP ||
-		             template->kind == LF_WORLD_QUEST_KIND_DEFEND)) {
-			/* a quest with no listed foes takes any; else the kill's mobile must be one of them */
-			fits = template->foes->len == 0;
-			for (i = 0; i < template->foes->len; i++)
-				if (g_array_index(template->foes, gint, i) == mobile)
-					fits = TRUE;
-		} else if (!kill && template->kind == LF_WORLD_QUEST_KIND_GATHER && template->item_group >= 0) {
-			fits = template->item_group == group && template->item_index == index;
-		}
-		if (fits)
+		/* the same rule the realm counts its own observed kills with */
+		if (bc_world_quest_template_fits(bc_world_quest_template_find((const gchar *)value), kill, mobile, group,
+		                                 index))
 			g_ptr_array_add(out, g_strdup((const gchar *)key));
 	}
 	return out;

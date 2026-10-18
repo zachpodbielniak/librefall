@@ -168,6 +168,50 @@ LfServerContent *
 lf_server_content_new(LfServer *server);
 
 /**
+ * lf_server_content_get_catalogue:
+ * @self: the content
+ *
+ * Returns: (transfer none): the catalogue the realm runs
+ */
+LfContentCatalogue *
+lf_server_content_get_catalogue(LfServerContent *self);
+
+/**
+ * lf_server_content_set_catalogue:
+ * @self: the content
+ * @catalogue: the catalogue to run (referenced)
+ *
+ * Runs @catalogue from now on (a server mod host overlays the built-in
+ * one with lf_content_catalogue_parse_overlay() and hands it here); the
+ * realm characters' ledgers follow it.  Runs, gates and a serpent of an
+ * entry that is gone find nothing more to do.
+ */
+void
+lf_server_content_set_catalogue(
+	LfServerContent    *self,
+	LfContentCatalogue *catalogue
+);
+
+/**
+ * lf_server_content_load_catalogue:
+ * @self: the content
+ * @error: return location for a #GError
+ *
+ * Reads the overlay files of the `content-catalogue` key in order over
+ * the built-in catalogue and runs the result
+ * (lf_content_catalogue_parse_overlay_files()).  The server calls it
+ * when it is made; an unreadable or invalid file is an error and the
+ * catalogue stays as it was.
+ *
+ * Returns: %TRUE on success (also with no files)
+ */
+gboolean
+lf_server_content_load_catalogue(
+	LfServerContent  *self,
+	GError          **error
+);
+
+/**
  * lf_server_get_content:
  * @server: a server
  *

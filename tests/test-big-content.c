@@ -29,6 +29,9 @@
  */
 
 #include <librefall.h>
+#include <glib/gstdio.h>
+
+#include "online/lf-world-game-private.h"
 
 /* test-gates.c: its fixture, its helpers, its main renamed and declared */
 gint lf_test_gates_main(gint argc, gchar **argv);
@@ -1375,6 +1378,176 @@ test_bigcontent_script(
 	g_value_unset(&value);
 }
 
+/* ------------------------------------------------------------------ */
+/* Mods' overlays and the realm's news                                */
+
+static void
+test_mod_overlay(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *mod = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *lower = NULL;
+	g_autofree gchar *lower_file = NULL;
+	LfVfs *vfs;
+	LfBigContent *bc;
+
+	(void)data;
+	bc = content(f);
+	vfs = lf_session_get_vfs(f->session);
+	g_assert_nonnull(vfs);
+	/* no mod: the built-in catalogue */
+	g_assert_true(lf_big_content_refresh_catalogue(bc, &error));
+	g_assert_true(lf_big_content_get_catalogue(bc) == lf_content_catalogue_get_builtin());
+
+	/* two mods, each a big-content.yaml in its data overlay: both, the lower first */
+	lower = g_build_filename(f->world.root, "mod-lower", NULL);
+	mod = g_build_filename(f->world.root, "mod-upper", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(lower, 0700), ==, 0);
+	g_assert_cmpint(g_mkdir_with_parents(mod, 0700), ==, 0);
+	lower_file = g_build_filename(lower, LF_BIG_CONTENT_OVERLAY_FILE, NULL);
+	file = g_build_filename(mod, LF_BIG_CONTENT_OVERLAY_FILE, NULL);
+	g_assert_true(g_file_set_contents(lower_file,
+		"version: 1\n"
+		"sigil-sets:\n"
+		"  - id: moth-veil\n"
+		"    name: The Moth Veil\n"
+		"    pieces:\n"
+		"      - { id: moth-wing, name: Wing, slot: crown }\n"
+		"      - { id: moth-dust, name: Dust, slot: band }\n"
+		"    bonuses:\n"
+		"      - { pieces: 2, effects: [ { kind: gold, amount: 10 } ] }\n"
+		"shared-quests: { claim-cap: 6 }\n", -1, &error));
+	g_assert_true(g_file_set_contents(file,
+		"version: 1\n"
+		"super-dungeons:\n"
+		"  - id: moth-cellar\n"
+		"    name: The Moth Cellar\n"
+		"    map: [ 120, 210 ]\n"
+		"    reward: { sigil-set: moth-veil, sigil-chance: 1000 }\n"
+		"    wings:\n"
+		"      - { name: The Cellar, keeper: The Moth Queen, keeper-mobile: 3, roster: [ 0, 3 ] }\n"
+		"shared-quests: { claim-cap: 8 }\n", -1, &error));
+	lf_vfs_add_overlay(vfs, lower, "moth-lower");
+	lf_vfs_add_overlay(vfs, mod, "moth-upper");
+	g_assert_true(lf_big_content_refresh_catalogue(bc, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_content_catalogue_get_document_count(lf_big_content_get_catalogue(bc)), ==, 3);
+	g_assert_nonnull(lf_content_catalogue_find_super_dungeon(lf_big_content_get_catalogue(bc), "moth-cellar"));
+	g_assert_cmpuint(lf_content_catalogue_get_shared_rules(lf_big_content_get_catalogue(bc))->claim_cap, ==, 8);
+	/* the ledger follows: a sigil of the mod's set gives the mod's bonus */
+	g_assert_true(lf_content_ledger_get_catalogue(ledger(f)) == lf_big_content_get_catalogue(bc));
+	bc_enable(f, 10);
+	g_assert_true(lf_content_ledger_add_sigil(ledger(f), "moth-wing", 1, NULL));
+	g_assert_true(lf_content_ledger_add_sigil(ledger(f), "moth-dust", 1, NULL));
+	g_assert_true(lf_content_ledger_attune(ledger(f), "moth-wing", NULL));
+	g_assert_true(lf_content_ledger_attune(ledger(f), "moth-dust", NULL));
+	g_assert_cmpint(lf_content_ledger_get_effect(ledger(f), LF_CONTENT_EFFECT_GOLD), ==, 10);
+
+	/* the mod goes: its sigils stay on record without effect */
+	lf_vfs_remove_overlays(vfs, "moth-lower");
+	lf_vfs_remove_overlays(vfs, "moth-upper");
+	g_assert_true(lf_big_content_refresh_catalogue(bc, &error));
+	g_assert_true(lf_big_content_get_catalogue(bc) == lf_content_catalogue_get_builtin());
+	g_assert_cmpuint(lf_content_ledger_get_sigil_count(ledger(f), "moth-wing"), ==, 1);
+	g_assert_cmpint(lf_content_ledger_get_effect(ledger(f), LF_CONTENT_EFFECT_GOLD), ==, 0);
+
+	/* a new game reads the overlays again (the mod is back) */
+	lf_vfs_add_overlay(vfs, lower, "moth-lower");
+	options = lf_new_game_options_new_from_config(f->world.config);
+	g_assert_true(lf_new_game_start(f->session, options, &error));
+	g_assert_no_error(error);
+	bc = content(f);
+	g_assert_nonnull(lf_content_catalogue_find_sigil_set(lf_big_content_get_catalogue(bc), "moth-veil"));
+	g_assert_null(lf_content_catalogue_find_super_dungeon(lf_big_content_get_catalogue(bc), "moth-cellar"));
+
+	/* a broken file: a warning, the built-in catalogue plays, the error says which */
+	g_assert_true(g_file_set_contents(lower_file, "version: 1\nsea-serpents: [ { id: x } ]\n", -1, &error));
+	g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, "*big-content.yaml*");
+	g_assert_false(lf_big_content_refresh_catalogue(bc, &error));
+	g_test_assert_expected_messages();
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_assert_true(lf_big_content_get_catalogue(bc) == lf_content_catalogue_get_builtin());
+	lf_vfs_remove_overlays(vfs, "moth-lower");
+	g_unlink(file);
+	g_unlink(lower_file);
+	g_rmdir(mod);
+	g_rmdir(lower);
+}
+
+static void
+test_realm_news(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autofree gchar *room = NULL;
+	g_autofree gchar *name = NULL;
+	LfBigContent *bc;
+	Spy spy;
+	guint hook;
+	gulong announce;
+	gulong message;
+	gdouble x;
+	gdouble z;
+	guint health;
+	guint max;
+
+	(void)data;
+	bc = content(f);
+	spy_start(f, &spy, &hook, &announce, &message);
+	/* nothing from the realm: no serpent */
+	g_assert_false(lf_big_content_get_realm_serpent(bc, NULL, NULL, NULL, NULL, NULL, NULL));
+
+	/* it rises: placed, named, announced (online the herald hears it, the line is not doubled) */
+	lf_content_game_event(f->session, NULL, "serpent-risen",
+	                      "serpent=tide-wyrm;name=The Tide Wyrm;room=exterior:300,150;x=35.0;z=-12.5;health=2400;"
+	                      "max=2400;phase=rising;expires=99", 2400);
+	g_assert_true(lf_big_content_get_realm_serpent(bc, &room, &name, &x, &z, &health, &max));
+	g_assert_cmpstr(room, ==, "exterior:300,150");
+	g_assert_cmpstr(name, ==, "The Tide Wyrm");
+	g_assert_cmpfloat_with_epsilon(x, 35.0, 1e-9);
+	g_assert_cmpfloat_with_epsilon(z, -12.5, 1e-9);
+	g_assert_cmpuint(health, ==, 2400);
+	g_assert_cmpuint(max, ==, 2400);
+	g_assert_cmpuint(spy.announced, ==, 1);
+	g_assert_cmpstr(lf_big_content_get_last_announcement(bc), ==, "The Tide Wyrm rises from the water beside you!");
+	/* its state every second: it moved, it is hurt and enraged */
+	lf_content_game_event(f->session, NULL, "serpent-state",
+	                      "serpent=tide-wyrm;name=The Tide Wyrm;room=exterior:300,150;x=40.0;z=-10.0;health=700;"
+	                      "max=2400;phase=enraged", 700);
+	g_clear_pointer(&room, g_free);
+	g_clear_pointer(&name, g_free);
+	g_assert_true(lf_big_content_get_realm_serpent(bc, NULL, NULL, &x, NULL, &health, NULL));
+	g_assert_cmpfloat_with_epsilon(x, 40.0, 1e-9);
+	g_assert_cmpuint(health, ==, 700);
+	/* a harpoon's answer */
+	lf_content_game_event(f->session, NULL, "serpent-hit", "health=650;max=2400", 50);
+	g_assert_true(lf_big_content_get_realm_serpent(bc, NULL, NULL, NULL, NULL, &health, NULL));
+	g_assert_cmpuint(health, ==, 650);
+	/* slain: gone from view, the herald hears it */
+	lf_content_game_event(f->session, NULL, "serpent-over", "The Tide Wyrm", 1);
+	g_assert_false(lf_big_content_get_realm_serpent(bc, NULL, NULL, NULL, NULL, NULL, NULL));
+	g_assert_cmpuint(spy.announced, ==, 2);
+	/* a dive takes it away too */
+	lf_content_game_event(f->session, NULL, "serpent-state",
+	                      "serpent=tide-wyrm;name=The Tide Wyrm;room=exterior:300,150;x=1;z=1;health=9;max=9;"
+	                      "phase=surfaced", 9);
+	g_assert_true(lf_big_content_get_realm_serpent(bc, NULL, NULL, NULL, NULL, NULL, NULL));
+	lf_content_game_event(f->session, NULL, "serpent-gone", "The Tide Wyrm", 0);
+	g_assert_false(lf_big_content_get_realm_serpent(bc, NULL, NULL, NULL, NULL, NULL, NULL));
+
+	/* an Elite Gate and a finished run: the herald */
+	lf_content_game_event(f->session, NULL, "elite-open", "grade=ember-gate;name=Ember Gate", 8);
+	g_assert_cmpuint(spy.announced, ==, 3);
+	g_assert_nonnull(strstr(lf_big_content_get_last_announcement(bc), "Ember Gate"));
+	lf_content_game_event(f->session, NULL, "run-complete", "gold=10", 10);
+	g_assert_cmpuint(spy.announced, ==, 4);
+	spy_stop(f, &spy, hook, announce, message);
+}
+
 gint
 main(
 	gint    argc,
@@ -1395,6 +1568,8 @@ main(
 	ADD("/big-content/save-refusals", test_save_refusals);
 	ADD("/big-content/command", test_command);
 	ADD("/big-content/script", test_bigcontent_script);
+	ADD("/big-content/mod-overlay", test_mod_overlay);
+	ADD("/big-content/realm-news", test_realm_news);
 #undef ADD
 
 	return g_test_run();

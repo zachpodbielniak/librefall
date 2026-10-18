@@ -19,6 +19,9 @@
 
 #define BIG_CONTENT_KEY "lf-big-content"
 
+/* the realm speaks of its serpent every second; silent this long, it is gone from view */
+#define REALM_SERPENT_STALE_US (G_GINT64_CONSTANT(5) * G_USEC_PER_SEC)
+
 G_DEFINE_FINAL_TYPE(LfBigContent, lf_big_content, G_TYPE_OBJECT)
 
 enum {
@@ -353,6 +356,8 @@ lf_big_content_finalize(GObject *object)
 	bc_super_free_run(self->run);
 	bc_elite_free_open(self->elite);
 	g_free(self->last_announcement);
+	g_free(self->catalogue_signature);
+	bc_realm_serpent_clear(self);
 	G_OBJECT_CLASS(lf_big_content_parent_class)->finalize(object);
 }
 
@@ -411,6 +416,241 @@ lf_big_content_get_catalogue(LfBigContent *self)
 {
 	g_return_val_if_fail(LF_IS_BIG_CONTENT(self), NULL);
 	return self->catalogue;
+}
+
+/* the catalogue changes under a running piece only when a mod came or
+ * went: the pieces look their entries up by id and skip what is missing */
+void
+lf_big_content_set_catalogue(
+	LfBigContent       *self,
+	LfContentCatalogue *catalogue
+){
+	g_return_if_fail(LF_IS_BIG_CONTENT(self));
+	g_return_if_fail(catalogue != NULL);
+
+	if (catalogue == self->catalogue)
+		return;
+	lf_content_catalogue_ref(catalogue);
+	lf_content_catalogue_unref(self->catalogue);
+	self->catalogue = catalogue;
+	lf_content_ledger_set_catalogue(self->ledger, catalogue);
+	sync_effect_hooks(self);
+}
+
+gboolean
+lf_big_content_refresh_catalogue(
+	LfBigContent  *self,
+	GError       **error
+){
+	g_autoptr(GPtrArray) paths = NULL;
+	g_autoptr(GString) signature = NULL;
+	g_autoptr(GError) local = NULL;
+	LfContentCatalogue *catalogue;
+	LfVfs *vfs;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_BIG_CONTENT(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* every mod's big-content.yaml, the lowest first; the files and a
+	 * digest of each name what was read, so nothing is parsed twice */
+	vfs = self->session != NULL ? lf_session_get_vfs(self->session) : NULL;
+	paths = vfs != NULL ? lf_vfs_find_override_all(vfs, LF_BIG_CONTENT_OVERLAY_FILE, NULL)
+	                    : g_ptr_array_new_with_free_func(g_free);
+	signature = g_string_new(NULL);
+	for (i = 0; i < paths->len; i++) {
+		g_autofree gchar *text = NULL;
+		g_autofree gchar *digest = NULL;
+		const gchar *path;
+		gsize length;
+
+		path = (const gchar *)g_ptr_array_index(paths, i);
+		if (g_file_get_contents(path, &text, &length, NULL))
+			digest = g_compute_checksum_for_data(G_CHECKSUM_SHA256, (const guchar *)text, length);
+		g_string_append_printf(signature, "%s@%s;", path, digest != NULL ? digest : "unreadable");
+	}
+	if (self->catalogue_signature != NULL && g_strcmp0(self->catalogue_signature, signature->str) == 0)
+		return TRUE;
+	g_free(self->catalogue_signature);
+	self->catalogue_signature = g_strdup(signature->str);
+	g_ptr_array_add(paths, NULL);
+	catalogue = lf_content_catalogue_parse_overlay_files(lf_content_catalogue_get_builtin(),
+	                                                     (const gchar * const *)paths->pdata, &local);
+	if (catalogue == NULL) {
+		/* a bad mod file adds nothing: the built-in catalogue plays */
+		g_warning("big content: %s; the built-in catalogue is used", local->message);
+		lf_big_content_set_catalogue(self, lf_content_catalogue_get_builtin());
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+	lf_big_content_set_catalogue(self, catalogue);
+	lf_content_catalogue_unref(catalogue);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* The realm's serpent (online)                                       */
+
+void
+bc_realm_serpent_set(
+	LfBigContent   *self,
+	const gchar    *room,
+	const gchar    *id,
+	const gchar    *name,
+	gdouble         x,
+	gdouble         z,
+	guint           health,
+	guint           max_health,
+	LfSerpentPhase  phase
+){
+	BcRealmSerpent *serpent;
+
+	serpent = &self->realm_serpent;
+	if (g_strcmp0(serpent->room, room) != 0) {
+		g_free(serpent->room);
+		serpent->room = g_strdup(room);
+	}
+	if (g_strcmp0(serpent->id, id) != 0) {
+		g_free(serpent->id);
+		serpent->id = g_strdup(id);
+	}
+	if (g_strcmp0(serpent->name, name) != 0) {
+		g_free(serpent->name);
+		serpent->name = g_strdup(name);
+	}
+	serpent->up = TRUE;
+	serpent->x = x;
+	serpent->z = z;
+	serpent->max_health = MAX(max_health, 1u);
+	serpent->health = MIN(health, serpent->max_health);
+	serpent->phase = phase;
+	serpent->heard_us = g_get_monotonic_time();
+}
+
+void
+bc_realm_serpent_set_health(
+	LfBigContent *self,
+	guint         health,
+	guint         max_health
+){
+	if (!self->realm_serpent.up)
+		return;
+	self->realm_serpent.max_health = MAX(max_health, 1u);
+	self->realm_serpent.health = MIN(health, self->realm_serpent.max_health);
+	self->realm_serpent.heard_us = g_get_monotonic_time();
+}
+
+void
+bc_realm_serpent_clear(LfBigContent *self)
+{
+	g_clear_pointer(&self->realm_serpent.room, g_free);
+	g_clear_pointer(&self->realm_serpent.id, g_free);
+	g_clear_pointer(&self->realm_serpent.name, g_free);
+	memset(&self->realm_serpent, 0, sizeof(self->realm_serpent));
+}
+
+const BcRealmSerpent *
+bc_realm_serpent_get(LfBigContent *self)
+{
+	if (!self->realm_serpent.up || g_get_monotonic_time() - self->realm_serpent.heard_us > REALM_SERPENT_STALE_US)
+		return NULL;
+	return &self->realm_serpent;
+}
+
+gboolean
+lf_big_content_get_realm_serpent(
+	LfBigContent  *self,
+	gchar        **out_room,
+	gchar        **out_name,
+	gdouble       *out_x,
+	gdouble       *out_z,
+	guint         *out_health,
+	guint         *out_max_health
+){
+	const BcRealmSerpent *serpent;
+
+	g_return_val_if_fail(LF_IS_BIG_CONTENT(self), FALSE);
+
+	serpent = bc_realm_serpent_get(self);
+	if (out_room != NULL)
+		*out_room = serpent != NULL ? g_strdup(serpent->room) : NULL;
+	if (out_name != NULL)
+		*out_name = serpent != NULL ? g_strdup(serpent->name) : NULL;
+	if (out_x != NULL)
+		*out_x = serpent != NULL ? serpent->x : 0.0;
+	if (out_z != NULL)
+		*out_z = serpent != NULL ? serpent->z : 0.0;
+	if (out_health != NULL)
+		*out_health = serpent != NULL ? serpent->health : 0;
+	if (out_max_health != NULL)
+		*out_max_health = serpent != NULL ? serpent->max_health : 0;
+	return serpent != NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared world quests: what counts                                   */
+
+/* the world quest templates the realm's boards roll from (the built-in data on both sides) */
+static GPtrArray *
+world_quest_templates(void)
+{
+	static GPtrArray *parsed = NULL;
+
+	if (g_once_init_enter(&parsed)) {
+		g_autoptr(GError) error = NULL;
+		GPtrArray *list;
+
+		list = lf_world_quest_templates_parse(lf_world_quest_templates_builtin_text(), -1, NULL, &error);
+		if (list == NULL) {
+			g_warning("big content: the world quest templates: %s", error->message);
+			list = g_ptr_array_new();
+		}
+		g_once_init_leave(&parsed, list);
+	}
+	return parsed;
+}
+
+const LfWorldQuestTemplate *
+bc_world_quest_template_find(const gchar *id)
+{
+	GPtrArray *list;
+	guint i;
+
+	list = world_quest_templates();
+	for (i = 0; id != NULL && i < list->len; i++) {
+		const LfWorldQuestTemplate *template;
+
+		template = (const LfWorldQuestTemplate *)g_ptr_array_index(list, i);
+		if (g_strcmp0(template->id, id) == 0)
+			return template;
+	}
+	return NULL;
+}
+
+gboolean
+bc_world_quest_template_fits(
+	const LfWorldQuestTemplate *template,
+	gboolean                    kill,
+	gint                        mobile,
+	gint                        group,
+	gint                        index
+){
+	gboolean fits;
+	guint i;
+
+	if (template == NULL)
+		return FALSE;
+	if (kill && (template->kind == LF_WORLD_QUEST_KIND_KILL || template->kind == LF_WORLD_QUEST_KIND_CLEAR_CAMP ||
+	             template->kind == LF_WORLD_QUEST_KIND_DEFEND)) {
+		/* a quest with no listed foes takes any; else the kill's mobile must be one of them */
+		fits = template->foes->len == 0;
+		for (i = 0; i < template->foes->len; i++)
+			if (g_array_index(template->foes, gint, i) == mobile)
+				fits = TRUE;
+		return fits;
+	}
+	return !kill && template->kind == LF_WORLD_QUEST_KIND_GATHER && template->item_group >= 0 &&
+	       template->item_group == group && template->item_index == index;
 }
 
 LfContentLedger *
@@ -1073,6 +1313,8 @@ section_load(
 	(void)error;
 	self = LF_BIG_CONTENT(user_data);
 	section_loaded = TRUE;
+	/* the mods' catalogue before the run, gates and serpent name their entries */
+	(void)lf_big_content_refresh_catalogue(self, NULL);
 	/* a broken section costs the big content, never the character */
 	if (!lf_big_content_restore_state(self, state, &local)) {
 		g_message("big content: save section skipped: %s", local->message);
@@ -1087,6 +1329,7 @@ on_new_game(
 	gpointer     user_data
 ){
 	(void)event;
+	(void)lf_big_content_refresh_catalogue(LF_BIG_CONTENT(user_data), NULL);
 	lf_big_content_reset(LF_BIG_CONTENT(user_data));
 	return FALSE;
 }
@@ -1437,6 +1680,8 @@ lf_big_content_attach(LfSession *session)
 		                                      LF_BIG_CONTENT_OWNER, cmd_content, self, NULL, &error))
 			g_debug("big content: no /content: %s", error->message);
 	}
+	/* the mods loaded so far overlay the catalogue (again at each new game and load) */
+	(void)lf_big_content_refresh_catalogue(self, NULL);
 	sync_effect_hooks(self);
 	return self;
 }

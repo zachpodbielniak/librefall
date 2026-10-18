@@ -259,7 +259,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Detailed ships | =Detailed-Ships= | missing | with credit | wdr | S | 15 |
 | Ocean holes to drowned dungeons | =Ocean-Holes= | missing | re-derive | deep waters | M | 15 |
 | Eltheric Ocean past the map edge | =Eltheric-Ocean= | missing | MIT | lrg | L | 15 |
-| Sea serpent world event | =Sea-Serpent= | done (U19.4: =LfSerpentFight= on M15's sea offline, the realm's serpent for the ships of a sea room; [[file:../bigcontent/sea-serpent.org][bigcontent/sea-serpent.org]]) | MIT | server, ships | L | 19 |
+| Sea serpent world event | =Sea-Serpent= | done (U19.4: =LfSerpentFight= on M15's sea offline, the realm's serpent for the ships of a sea room, drawn on every client of that room; [[file:../bigcontent/sea-serpent.org][bigcontent/sea-serpent.org]]) | MIT | server, ships | L | 19 |
 
 ** Online
 

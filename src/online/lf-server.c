@@ -1446,6 +1446,9 @@ lf_server_new(
 	self->bots = lf_server_bots_new(self);
 	/* --- M19 (U19.4): the big content (after the world and the bots it follows) --- */
 	self->content = lf_server_content_new(self);
+	/* the realm's own catalogue overlays (content-catalogue): a broken file stops the server */
+	if (!lf_server_content_load_catalogue(self->content, error))
+		return NULL;
 
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,

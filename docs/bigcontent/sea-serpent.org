@@ -28,9 +28,11 @@ A strike hits the nearest target within =reach= metres (a second one when enrage
 
 [[file:server.org][server.org]]: the realm schedules a window per serpent on its clock; when one opens, the sea room of =content-sea-pixels= with the most ships (at least the serpent's minimum) gets it, scaled for the ships.  Every sailor in the room sends =/content harpoon= (the realm decides the damage by the character's level and ledger, a cooldown of 1.2 s, the reach by the authoritative positions); the serpent strikes the nearest sailor each time and tells the client ("serpent-strike" with the hull points: the client takes them off its ship as offline, never below one).  When it falls everyone who took at least 1 % of its health is paid (gold by their level and the loot scale of the taggers, a sigil by chance, points, renown); the dive after its lifetime on the realm clock pays nobody.
 
+The realm tells the sailors of the room where its serpent is every second (=serpent-state=: position in the room's frame, health, phase); each client draws it there exactly like the offline one (the room's pixel scene origin plus the position, at the sea level), with its name and health on the HUD, and takes it away when it is slain or dives or after five seconds without word ([[file:server.org][server.org]], "The client").  Its rising, its death and the realm's other news go to the herald.
+
 * Left
 
-The realm's serpent is not drawn on the client (messages and the strike's hull points only; the offline fight is drawn); a serpent rises beside the sailors' average position in the room's frame, not at a world coordinate the client could place.  No cannons (M15's naval combat is a separate branch): the harpoon and the crew are the weapons.
+A realm serpent rises beside the sailors' average position in the room's frame, so only the players of that exterior room see it.  No cannons (M15's naval combat is a separate branch): the harpoon and the crew are the weapons.
 
 * Tests
 

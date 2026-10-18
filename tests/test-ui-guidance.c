@@ -9,7 +9,8 @@
  * on a UI manager without a skin (the 320x200 canvas): the quest log's
  * rows, zone headers, selection and buttons (track, abandon and
  * reclaim, filter, sort, guide, repair, search typed through keys,
- * close), the HUD tracker's lines, the herald's queue and fade, the
+ * close), the HUD tracker's lines, the herald's queue and fade (M19:
+ * the big content's announcements too), the
  * beacon's label on and off the screen and the compass mark, the travel
  * map's quest marks and its place for a quest, the journal's entries
  * opening the map, the quest-log action, and a dismissed quest question
@@ -602,6 +603,20 @@ test_hud(
 	lf_ui_guidance_update(ui, 0.5);
 	g_assert_null(lf_ui_guidance_get_herald_text(ui));
 	g_assert_false(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "HudQuestHerald")));
+
+	/* M19 (U19.4): the big content's news reach the herald once it exists */
+	{
+		LfBigContent *content;
+
+		content = lf_big_content_attach(f->session);
+		g_assert_nonnull(content);
+		lf_ui_guidance_update(ui, 0.1);
+		g_signal_emit_by_name(content, "announce", "The Tide Wyrm rises from the water beside you!");
+		lf_ui_guidance_update(ui, 0.1);
+		g_assert_cmpstr(lf_ui_guidance_get_herald_text(ui), ==, "The Tide Wyrm rises from the water beside you!");
+		lf_ui_guidance_update(ui, LF_UI_GUIDANCE_HERALD_SECONDS + 0.5);
+		g_assert_null(lf_ui_guidance_get_herald_text(ui));
+	}
 }
 
 /* --- a dismissed question asked again --- */

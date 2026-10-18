@@ -81,6 +81,7 @@ enum {
 	PROP_CONTENT_QUESTS,
 	PROP_CONTENT_SEA_PIXELS,
 	PROP_CONTENT_RUN_SECONDS,
+	PROP_CONTENT_CATALOGUE,
 	N_PROPS
 };
 
@@ -549,6 +550,12 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Real seconds a super dungeon or Elite Gate run may last before it collapses (M19 U19.4)",
 		60, 86400, 5400, RW_FLAGS);
 
+	/* LfServerConfig:content-catalogue (M19 U19.4) */
+	properties[PROP_CONTENT_CATALOGUE] = g_param_spec_string("content-catalogue", NULL,
+		"Big content overlay files (the layout of data/big-content.yaml), separated by semicolons, read in order "
+		"over the built-in catalogue: the realm's own super dungeons, gates, serpents, sigils and stars (M19 U19.4)",
+		"", RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -926,6 +933,28 @@ lf_server_config_list_content_sea_pixels(LfServerConfig *self)
 }
 
 GStrv
+lf_server_config_list_content_catalogue(LfServerConfig *self)
+{
+	g_auto(GStrv) parts = NULL;
+	GStrvBuilder *builder;
+	GStrv out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), NULL);
+
+	builder = g_strv_builder_new();
+	parts = g_strsplit(lf_server_config_get_content_catalogue(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_strstrip(parts[i]);
+		if (parts[i][0] != '\0')
+			g_strv_builder_add(builder, parts[i]);
+	}
+	out = g_strv_builder_end(builder);
+	g_strv_builder_unref(builder);
+	return out;
+}
+
+GStrv
 lf_server_config_list_bots_rooms(LfServerConfig *self)
 {
 	g_auto(GStrv) parts = NULL;
@@ -1085,3 +1114,4 @@ BOOL_GETTER(lf_server_config_get_content_serpents, PROP_CONTENT_SERPENTS)
 BOOL_GETTER(lf_server_config_get_content_quests, PROP_CONTENT_QUESTS)
 STRING_GETTER(lf_server_config_get_content_sea_pixels, PROP_CONTENT_SEA_PIXELS)
 UINT_GETTER(lf_server_config_get_content_run_seconds, PROP_CONTENT_RUN_SECONDS)
+STRING_GETTER(lf_server_config_get_content_catalogue, PROP_CONTENT_CATALOGUE)

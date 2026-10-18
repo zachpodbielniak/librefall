@@ -55,6 +55,21 @@ typedef struct {
 	guint64   next_window;
 } BcWindow;
 
+/* the realm's sea serpent as the realm tells the game (online only):
+ * the realm runs the fight, the game only draws it */
+typedef struct {
+	gboolean        up;
+	gchar          *room;      /* the exterior room key it is in */
+	gchar          *id;
+	gchar          *name;
+	gdouble         x;         /* in the room's frame */
+	gdouble         z;
+	guint           health;
+	guint           max_health;
+	LfSerpentPhase  phase;
+	gint64          heard_us;  /* monotonic time the realm last spoke of it */
+} BcRealmSerpent;
+
 /* the open gate when it is an Elite Gate */
 typedef struct {
 	gchar    *grade;
@@ -108,6 +123,10 @@ struct _LfBigContent {
 	LfSerpentFight      *serpent;
 	gdouble              harpoon_wait;  /* real seconds until the next harpoon */
 	gdouble              crew_charge;   /* the crew's harpoon damage not yet dealt */
+	BcRealmSerpent       realm_serpent; /* online: the realm's, drawn only */
+
+	/* mods: the overlay files the catalogue was read from ("" none) */
+	gchar               *catalogue_signature;
 };
 
 /* --- the core: lf-big-content.c --- */
@@ -203,6 +222,56 @@ bc_window_peek(
 	guint32         seed,
 	guint           interval_hours,
 	gint            chance
+);
+
+/* --- the realm's serpent (online): lf-big-content.c --- */
+
+/* what the realm said of its serpent: risen, or its state every second */
+void
+bc_realm_serpent_set(
+	LfBigContent   *self,
+	const gchar    *room,
+	const gchar    *id,
+	const gchar    *name,
+	gdouble         x,
+	gdouble         z,
+	guint           health,
+	guint           max_health,
+	LfSerpentPhase  phase
+);
+
+/* the health a harpoon's answer told */
+void
+bc_realm_serpent_set_health(
+	LfBigContent *self,
+	guint         health,
+	guint         max_health
+);
+
+/* slain, gone, or the game left the realm */
+void
+bc_realm_serpent_clear(LfBigContent *self);
+
+/* the realm's serpent, NULL when none is up */
+const BcRealmSerpent *
+bc_realm_serpent_get(LfBigContent *self);
+
+/* --- shared world quests: what a kill or pick-up counts for --- */
+
+/* the world quest template of @id (the built-in templates the realm's
+ * boards roll from), NULL when unknown */
+const LfWorldQuestTemplate *
+bc_world_quest_template_find(const gchar *id);
+
+/* whether a kill of the mobile @mobile (@kill) or a pick-up of the item
+ * @group / @index (!@kill) counts for a quest of @template */
+gboolean
+bc_world_quest_template_fits(
+	const LfWorldQuestTemplate *template,
+	gboolean                    kill,
+	gint                        mobile,
+	gint                        group,
+	gint                        index
 );
 
 /* --- super dungeons: lf-big-content-super.c --- */

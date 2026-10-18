@@ -214,6 +214,28 @@ lf_vfs_find_override_first(
 	gint                *out_index
 );
 
+/**
+ * lf_vfs_find_override_all:
+ * @self: an #LfVfs
+ * @relative: a '/'-separated path
+ * @out_owners: (out) (optional) (transfer container) (element-type utf8):
+ *   the owner of each match, in the same order
+ *
+ * M19 (U19.4): every mod overlay that holds @relative, bottom (the
+ * first mod loaded) first, for data that stacks rather than replaces
+ * (each mod's table overlaid on the one below).  Replacement packs are
+ * not searched: they carry art, not tables.
+ *
+ * Returns: (transfer container) (element-type filename): the full
+ *   paths, empty when no mod has the file
+ */
+GPtrArray *
+lf_vfs_find_override_all(
+	LfVfs        *self,
+	const gchar  *relative,
+	GPtrArray   **out_owners
+);
+
 G_END_DECLS
 
 #endif /* LF_VFS_H */

@@ -23,9 +23,12 @@
  *   open_elite(grade), elite_grade() -> id | nil,
  *   elite_next(grade) -> game seconds
  *   summon_serpent(id), serpent() -> id | nil, serpent_health(),
- *   serpent_max_health() -> int, serpent_phase() -> nick, harpoon() -> int
+ *   serpent_max_health() -> int, serpent_phase() -> nick,
+ *   serpent_position() -> "x,z" world units | nil, harpoon() -> int
  *   update([seconds])         one tick (tests, scripts)
  *   announcement() -> string | nil
+ *   documents() -> int        the catalogue's documents (1 + mods' overlays)
+ *   realm_serpent() -> name | nil  online: the realm's serpent drawn here
  *
  * A refusal (the option off, a level too low, a star without its
  * points) is a script error with the reason.
@@ -573,6 +576,29 @@ BC_HOST(host_serpent_phase)
 	return TRUE;
 }
 
+BC_HOST(host_serpent_position)
+{
+	g_autofree gchar *text = NULL;
+	LfBigContent *content;
+	LfSerpentFight *serpent;
+	gdouble x;
+	gdouble z;
+
+	(void)scripting;
+	(void)args;
+	content = require_content(user_data, "lf.bigcontent.serpent_position", n_args, 0, 0, error);
+	if (content == NULL)
+		return FALSE;
+	serpent = lf_big_content_get_serpent(content);
+	if (serpent == NULL)
+		return TRUE;
+	/* Daggerfall world units, as lf.sea.world() and lf.sea.place_of() give them */
+	lf_serpent_fight_get_position(serpent, &x, &z);
+	text = g_strdup_printf("%.1f,%.1f", x, z);
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
 BC_HOST(host_harpoon)
 {
 	LfBigContent *content;
@@ -620,6 +646,35 @@ BC_HOST(host_announcement)
 	return TRUE;
 }
 
+BC_HOST(host_documents)
+{
+	LfBigContent *content;
+
+	(void)scripting;
+	(void)args;
+	content = require_content(user_data, "lf.bigcontent.documents", n_args, 0, 0, error);
+	if (content == NULL)
+		return FALSE;
+	lf_script_return_int(return_value,
+	                     (gint64)lf_content_catalogue_get_document_count(lf_big_content_get_catalogue(content)));
+	return TRUE;
+}
+
+BC_HOST(host_realm_serpent)
+{
+	g_autofree gchar *name = NULL;
+	LfBigContent *content;
+
+	(void)scripting;
+	(void)args;
+	content = require_content(user_data, "lf.bigcontent.realm_serpent", n_args, 0, 0, error);
+	if (content == NULL)
+		return FALSE;
+	(void)lf_big_content_get_realm_serpent(content, NULL, &name, NULL, NULL, NULL, NULL);
+	lf_script_return_string(return_value, name);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_bigcontent_functions[] = {
 	{ "lf_bigcontent_enabled", host_enabled },
 	{ "lf_bigcontent_party_size", host_party_size },
@@ -653,8 +708,11 @@ const LfHostFunction lf_script_api_bigcontent_functions[] = {
 	{ "lf_bigcontent_serpent_health", host_serpent_health },
 	{ "lf_bigcontent_serpent_max_health", host_serpent_max_health },
 	{ "lf_bigcontent_serpent_phase", host_serpent_phase },
+	{ "lf_bigcontent_serpent_position", host_serpent_position },
 	{ "lf_bigcontent_harpoon", host_harpoon },
 	{ "lf_bigcontent_update", host_update },
 	{ "lf_bigcontent_announcement", host_announcement },
+	{ "lf_bigcontent_documents", host_documents },
+	{ "lf_bigcontent_realm_serpent", host_realm_serpent },
 	{ NULL, NULL }
 };

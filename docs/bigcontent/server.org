@@ -63,11 +63,21 @@ Each realm character's =character= section is at version 4: it gains =content=, 
 
 * The client
 
-=src/online/lf-content-game.c= and =lf-world-game.c=: lines are posted; =run-enter= enters the wing (=lf_big_content_enter_realm_wing()=); =serpent-strike= takes hull off the helm's ship; =ledger= sets the formula effects while the player is on the realm; the board of the player's region is polled every thirty seconds and kills and pick-ups that fit it are claimed (one claim a second and a half at most).  While the player plays on a realm every =/content= and the =harpoon= action are sent to it (=lf_big_content_set_remote()=).
+=src/online/lf-content-game.c= and =lf-world-game.c=: lines are posted; =run-enter= enters the wing (=lf_big_content_enter_realm_wing()=); =serpent-risen= and =serpent-state= (the realm tells the sailors of the serpent's room every second: =serpent=, =name=, =room=, =x=, =z= in the room's frame, =health=, =max=, =phase=) place the realm's serpent, which the game draws like the offline fight's at the room's pixel scene origin plus that position (=lf_big_content_get_realm_serpent()=; five silent seconds and it is gone from view); =serpent-hit= updates its health, =serpent-over= and =serpent-gone= take it away; =serpent-strike= takes hull off the helm's ship; =ledger= sets the formula effects while the player is on the realm; the board of the player's region is polled every thirty seconds and kills (outside rooms whose foes the realm runs) and pick-ups that fit it are claimed (one claim a second and a half at most).  =elite-open=, =serpent-risen=, =serpent-over= and =run-complete= go to the herald (=LfBigContent::announce=).  While the player plays on a realm every =/content= and the =harpoon= action are sent to it (=lf_big_content_set_remote()=).
+
+* The realm's catalogue
+
+=content-catalogue= names overlay files (=;= between them) read in order over the built-in catalogue when the server is made (=lf_server_content_load_catalogue()=, =lf_content_catalogue_parse_overlay_files()=, [[file:catalogue.org][catalogue.org]]); a file that cannot be read or does not parse stops the server with its error.  =lf_server_content_set_catalogue()= runs any other catalogue (a server mod host's, U16.5's seam): the realm characters' ledgers switch with it (=lf_server_world_set_content_catalogue()=) and the clock's windows are made again for the new grades and serpents.
+
+* What the realm checks, what it trusts
+
+- Kills in a room the realm runs (its foes, its blows: U17.1) are *observed*: when a foe falls to a player, every kill quest of the board of the room's region it fits (the template's foe list, the same rule as the client's, =bc_world_quest_template_fits()=) counts one for the killer, answered with =claim= (=observed=1=), no claim needed.  A claim of a kill quest from a player standing in such a room is refused ("the realm counts the kills of this place itself"), and the client does not send one there.  Bots' kills count nothing.
+- A claim names a region: with a map (=lf_server_world_set_maps()=, the session source's), the realm refuses a claim for another region than the one of the player's room.
+- Trust-based, still: kills outside rooms the realm runs (the overworld's encounters and the exteriors are each game's own) and pick-ups (gather quests): the realm checks the board, the quest, the rate (=claim-seconds=), the size (=claim-cap=) and each player's share of the goal, never the kill or the item.  A realm without a map cannot place a player in a region: it trusts the region of a claim too and credits no observed kill.
 
 * Not done
 
-The realm's serpent is not drawn; claims carry no proof; the first run puts the content's room source in front of the world's, so a source set later replaces it until the next run; the realm's runs cannot be resumed after a restart; mods cannot add to the realm's catalogue (the built-in one runs).
+The first run puts the content's room source in front of the world's, so a source set later replaces it until the next run; the realm's runs cannot be resumed after a restart; the realm's serpent rises beside the sailors' average position in the room's frame, which every client of that room places alike (two clients of different rooms never see it); a server mod host (U16.5, not on this branch) still has to hand its overlays to =lf_server_content_set_catalogue()=.
 
 * Tests
 
