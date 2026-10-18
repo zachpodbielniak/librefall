@@ -1,0 +1,130 @@
+#+title: Professions
+#+description: M13 U13.1: professions on libregnum's profession module in single player: the table, ranks and specialisations, recipes, gathering and gather nodes, skinning, crafting stations, timing acts, masterworks and M11 tiers, the materials bag, the classic makers, the saved section, the windows and the script functions
+#+authors: Zach Podbielniak
+#+categories: librefall professions m13
+#+created: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-17T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+With =professions.enabled= on (off by default, so a plain run stays Daggerfall) the character can learn professions, gather materials in the world, keep them in a separate *materials bag* and craft at stations in towns.  Fishing is one of the gathering professions and has its own page ([[file:fishing.org][fishing.org]]).
+
+| Kind | Professions |
+|------+-------------|
+| Gathering | mining (ore veins in dungeons, boulders outside), skinning (the bodies of slain beasts), herbalism (by climate), logging (fallen trunks, dead trees), fishing, foraging (mushrooms, berries, grubs for bait) |
+| Crafting | blacksmithing (ingots, weapons), armoursmithing (plate), leatherworking (leather, leather armour), tailoring (linen, clothes), alchemy (potions; also the potion maker), enchanting (arcane dust; also the item maker), jewelcrafting (Daggerfall's gems for U11.1's sockets), fletching (planks, shafts, arrows, bows) |
+| Service | cooking (meals that heal and refresh, at any hearth) |
+
+The professions sit on libregnum's profession module (=src/profession/=): =LrgProfessionDef= (a profession and its ranks, =LrgProfessionTier=), =LrgRecipeDef=, =LrgGatherNodeDef=, =LrgSkillBand= (orange, yellow, green, grey: how likely a use raises the skill) and =LrgProfessionState= (the character's skills, caps and known recipes, with its own serialisation).  librefall adds what single player needs around them in =LfProfessions= (=src/professions/lf-professions.h=).
+
+* Single player
+
+World of Warcraft limits a character to two primary professions so that players trade with each other.  Alone, that limit only takes content away, so here:
+
+- every profession is *secondary* (=LRG_PROFESSION_KIND_SECONDARY=): any character may learn all fifteen;
+- ranks (Novice 25, Apprentice 50, Journeyman 75, Expert 100, Master 125 by default) are trained for gold once the skill is near the cap (libregnum's train margin) and the character level is reached; the professions window trains them, scripts may train them free;
+- a *specialisation* is chosen once per profession at the rank it names (Expert for the shipped ones): bladesmith or hammersmith, plate-wright, tanner, elixirist, gem-cutter.  A specialist learns its own recipes, gets a masterwork bonus (its own recipes fully, the rest of the craft by half) and, for some, a chance of a doubled product.
+
+* The table
+
+=data/tables/professions.yaml= (embedded like every table, provenance-tagged, our own names and numbers) holds everything; =LfProfessionsTable= (=src/professions/lf-professions-table.h=) parses and checks it whole: unknown materials, professions, stations, specialisations, item groups, climates, building types, waters, ranges out of order or numbers out of range fail it with =LF_ERROR_INVALID_DATA= naming the record, and nothing half-parsed is used.  The sections:
+
+| Section | What |
+|---------+------|
+| =ranks= | the default ranks: name, skill cap, character level, gold |
+| =professions= | name, category, description, optional own ranks, specialisations (name, rank index, masterwork bonus and doubling chance per mille) |
+| =materials= | name, kind, weight per unit (kg), value, =bait=, =food= (health, fatigue) |
+| =nodes= | profession, skill, respawn (world hours), flat (=[archive, record]= of =TEXTURE.nnn=), places (=dungeon=, =exterior=, =corpse=), climates (=LfWeatherClimate= nicks), mobiles (for corpses), yields (material, count range, chance per mille) |
+| =stations= | name and the building types (=LfBuildingType= nicks) whose interiors hold it |
+| =recipes= | profession, name, skill, station, time, source (=starter=, =trainer=, ...), trainer gold, specialisation, reagents, product |
+| =masterwork= | base odds, per skill point past the recipe's, the perfect strike's multiplier, the cap |
+| =gather= | the extra unit per skill point past the node's, the uncommon and rare odds |
+| =fishing= | see [[file:fishing.org][fishing.org]] |
+
+A recipe's product is a bag material (=material=, =count=), an item (=item: {group, index, material}= with Daggerfall Unity's weapon and armour numbering, =count= stacks arrows), a potion (=potion:= a name of =potion-recipes.yaml=: alchemy makes the potion maker's potions from herbs) or a gem (=gem:= a gem of =gear.yaml=: jewelcrafting cuts the gems U11.1's sockets take).
+
+* Gathering
+
+=lf_professions_gather()= gathers once from a kind of node.  It needs the node's profession at the node's skill.  Every yield rolls its chance and count; every point of skill past the node's adds the =gather.per-skill= per mille chance of one more unit; every stack rolls a tier (common, with the =gather= uncommon and rare odds growing by a twenty-fifth for every point past the node's).  Each yield goes through the transform hook =profession-gathered= (a mod may change its count and tier) into the bag, and the node's band may raise the skill.
+
+** Gather nodes in the world
+
+With =professions.gather-nodes= (on by default, inside =professions.enabled=) entering a space places nodes in it:
+
+- a dungeon: up to twelve of the table's dungeon nodes (ore veins, cave moss, mushrooms) on the floor under the foes' spawn points, chosen by a stream seeded with the space key and the game seed (the same dungeon always grows the same kinds);
+- outside: up to twelve of the exterior nodes for the map pixel's climate (herbs, fallen trunks, dead trees, boulders, berry bushes) on the ground 6 to 60 metres around the player, never on water, again when the map pixel changes;
+- interiors: none.
+
+The game window draws the ready nodes as billboards of their table flats.  Activating a node within reach (the activate key or =lf.player.activate()=) gathers it (the =activate= hook is consumed); it then grows back after its respawn time in *world* hours.  The timers are kept per node key (=<space key>#<n>=, outside =px<x>,<y>#<n>=) and saved.  Scripts and world data place more with =lf.professions.add_node()=.
+
+** Skinning
+
+With =professions.auto-skin= (on) opening the body of a slain beast skins it once, when skinning is learned and a =corpse= node lists the foe's mobile id (rats and bats, bears and tigers, spiders and scorpions); =lf_professions_skin()= does it by hand.
+
+* Crafting
+
+** Stations
+
+A recipe names a station (forge, anvil, tanning rack, loom, alchemy table, enchanting altar, jeweller's bench, fletcher's bench, hearth).  It is available inside a building whose type the station lists (smiths and armourers hold forge and anvil, alchemists and guild halls the alchemy table, gem stores the jeweller's bench, taverns and houses a hearth, ...), within reach of a station a script or world data placed (=lf.professions.add_station()=), or anywhere with =professions.stations-anywhere=.
+
+** The timing act
+
+=lf_professions_begin_craft()= checks the recipe (known, the station, the reagents in the bag) and starts a *timing act* (=LfTimingAct=, =src/professions/lf-timing-act.h=): a marker sweeps a bar back and forth, faster for a recipe hard for the skill; striking (the Strike button, the =fish= key while the recipes window shows the act, =lf.professions.strike()=) inside the green zone is *good*, inside its gold centre band *perfect*, outside it a *miss*; letting the act run out (the recipe's time plus three seconds) is a miss too.  With =professions.timing-acts= off every craft finishes at once as good.
+
+** Outcome, masterworks and tiers
+
+=lf_professions_craft()= takes the reagents from the bag, the best tiers first, and makes the product at the reagents' average tier:
+
+- a miss makes it one tier worse (never below poor) and never a masterwork;
+- a *masterwork* lifts it one tier (at most legendary).  The odds (=lf_professions_get_masterwork_chance()=) are =masterwork.base= plus =masterwork.per-skill= for every skill point past the recipe's, plus the specialisation's bonus, capped at =masterwork.cap=; a perfect strike multiplies them by =masterwork.perfect= per cent;
+- a specialist with a doubling chance may make twice the product.
+
+Bag products land in the bag at that tier.  Items go to the player's inventory: weapons, armour and clothes take the tier through U11.1's =lf_gear_apply_tier()= (affixes, sockets, sets, the tier's name, an item level of one fifth of the recipe's skill), potions and gems carry it as their colour.  A product that cannot be made (no item data, an unknown potion) fails before anything is taken.  The recipe's band may raise the skill; the hook =profession-crafted= and =LfProfessions::crafted= tell everyone.
+
+** The classic makers
+
+Brewing at the potion maker (=inventory-changed= reason =brew=) and enchanting at the item maker (reason =enchant=) count as alchemy and enchanting practice: a skill-up roll at a yellow difficulty for characters who know the profession.
+
+* The materials bag
+
+=LfMaterialsBag= (=src/professions/lf-materials-bag.h=) keeps materials apart from the inventory as counts per material and tier (no item objects; at most a million a stack).  It weighs nothing by default; =professions.bag-weight= (0 .. 1) counts that share of its weight (each material's =weight= in the table) against the encumbrance formula through =formula-encumbrance=.
+
+U11.1's salvage and reforging use it: =lf_professions_attach()= hands the bag to the session's =LfGear= (=lf_gear_set_materials_bag()=), whatever was salvaged moves in, salvage adds scrap at the salvaged piece's tier, reforging takes its scrap from the bag, and the gear section saves no materials of its own any more.
+
+Food (=food= in the table: wild berries, grilled fish, hunter's stew) is eaten from the bag (=lf_professions_eat()=, the bag window's Eat): it restores its health and fatigue, a quarter more for each tier above common.  Bait (=bait=: grubs, the feathered lure) is chosen for fishing.
+
+* Saved state
+
+The section =professions= (version 1, =LF_SAVE_VERSION_PROFESSIONS=) is an =a{sv}=:
+
+| Key | Type | What |
+|-----+------+------|
+| =state= | =(ua(suu)as)= | libregnum's =lrg_profession_state_to_variant()=: the professions, skills, caps and known recipes |
+| =specialisations= | =a{ss}= | profession -> specialisation |
+| =bag= | =a(ssi)= | the bag's stacks: material, tier nick, count |
+| =nodes= | =a{st}= | the running respawn timers: node key -> world seconds when it grows back |
+| =bait= | =s= | the chosen bait, =""= for none |
+
+A restore checks everything first (unknown professions or recipes through =lrg_profession_state_new_from_variant_full()=, specialisations of professions not held, bad bag stacks, a bait that is not bait); a broken section is skipped with a message and never costs the character.  A save older than M13 has no section: the professions start empty and the bag keeps the gear section's old materials.  A new game forgets everything.
+
+* On screen
+
+With =professions.enabled=:
+
+- the *professions window* (=professions=, G): every profession with its rank and skill; the selection's category, rank, next rank's gold, specialisation and description; Learn, Train, the specialisation buttons, Recipes and Bag;
+- the *recipes window*: the selected profession's recipes in their skill colours (orange, yellow, green, grey; unknown recipes dimmed with their gold), the selection's reagents held and needed, its station (and whether it is here) and the masterwork odds, the timing act's bar while a craft runs, Craft / Strike, Learn, Back;
+- the *materials bag window* (=materials-bag=, CapsLock): the stacks in their tier's colours, the bag's carried weight and the bait, Eat and Use as bait for the selection, paging.
+
+=src/ui/windows/professions/lf-ui-professions.h= builds them (and the fishing HUD); the window kinds are =professions=, =recipes= and =materials-bag=.  Scripts open them with =lf.professions.open()= and read their rows with =lf.professions.line()=.
+
+* Scripts
+
+=lf.professions.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]) reaches all of it: learning, ranks, specialisations, recipes, gathering, nodes, stations, crafting with or without the timing act, the bag, food and bait, the windows.
+
+* Notes and limits
+
+- U11.5's simple fletching recipe (arrows from wood) belongs to a branch this unit does not carry; when it merges, its recipe should become the fletching profession's =iron-arrows= (or be dropped) so arrows have one source.
+- Stations come from building types and placed stations; a world-data mod places its own with =lf.professions.add_station()= from its script (the world-data files have no station records).
+- libregnum's =LrgGatherNodeDef= respawn is real seconds up to a day; librefall's node respawn is world hours and lives in =LfProfessions=.
+- Specialisations are librefall's (libregnum's profession module has none).

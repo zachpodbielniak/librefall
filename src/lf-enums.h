@@ -217,6 +217,12 @@ G_BEGIN_DECLS
  * @LF_HOOK_ARROW_LANDED: one of the player's arrows hit a foe or the
  *   world; handlers may change whether it is recovered (transform; M11
  *   U11.5)
+ * @LF_HOOK_PROFESSION_GATHERED: a gather (a node, a corpse) yielded a
+ *   material; handlers may change its count and tier (transform; M13
+ *   U13.1, docs/professions/professions.org)
+ * @LF_HOOK_PROFESSION_CRAFTED: a craft finished (broadcast; M13 U13.1)
+ * @LF_HOOK_FISH_CAUGHT: a cast ended with a catch (broadcast; M13 U13.1,
+ *   docs/professions/fishing.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -391,6 +397,10 @@ typedef enum {
 	/* M11 (U11.5): combat feel */
 	LF_HOOK_PLAYER_RESPAWN,
 	LF_HOOK_ARROW_LANDED,
+	/* M13 (U13.1): professions and fishing */
+	LF_HOOK_PROFESSION_GATHERED,
+	LF_HOOK_PROFESSION_CRAFTED,
+	LF_HOOK_FISH_CAUGHT,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -1858,6 +1868,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   found (M11, U11.1)
  * @LF_UI_WINDOW_KIND_ONLINE: the online window: server, account, log in
  *   (M16, U16.1)
+ * @LF_UI_WINDOW_KIND_PROFESSIONS: the professions window (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_RECIPES: a profession's recipes and the crafting
+ *   timing act (M13, U13.1)
+ * @LF_UI_WINDOW_KIND_MATERIALS_BAG: the materials bag (M13, U13.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -1916,7 +1930,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_STEED_YARD,
 	LF_UI_WINDOW_KIND_HOLDINGS,
 	LF_UI_WINDOW_KIND_LOOT_CODEX,
-	LF_UI_WINDOW_KIND_ONLINE
+	LF_UI_WINDOW_KIND_ONLINE,
+	LF_UI_WINDOW_KIND_PROFESSIONS,
+	LF_UI_WINDOW_KIND_RECIPES,
+	LF_UI_WINDOW_KIND_MATERIALS_BAG
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

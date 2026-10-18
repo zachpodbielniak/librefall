@@ -485,6 +485,28 @@ How the enemies think (M12).  =navigation= picks the navigator every walker in d
 | =ai.navigation= | =grid= | =grid=, =navmesh= | How enemies, the agent and the quest guidance find their way in dungeons and interiors: the walk grid or the navigation mesh (M12) |
 | =ai.tactics= | =false= | boolean | Enemies fight as a group: at most two strike at once while the rest wait their turn on a ring around you, they back off after a blow, flank, call their allies, and archers and casters shoot from cover (implies the enhanced combat AI's motor) (M12) |
 | =ai.prop-cover= | =false= | boolean | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile, yours too (M12) |
+** =professions=
+
+Professions ([[file:../professions/professions.org][professions/professions.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =professions.enabled= | =false= | boolean | Professions: gathering, crafting at stations, recipes, ranks and the materials bag (M13) |
+| =professions.gather-nodes= | =true= | boolean | Place ore veins in dungeons and herbs, wood and stone outside by climate (with professions on) |
+| =professions.timing-acts= | =true= | boolean | A craft is a timing act: strike while the marker is in the zone (off: every craft counts as good) |
+| =professions.stations-anywhere= | =false= | boolean | Craft anywhere, without the recipe's station |
+| =professions.bag-weight= | =0= | 0 .. 1 | How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) |
+| =professions.auto-skin= | =true= | boolean | Skin a slain beast when its body is opened (with skinning learned) |
+
+** =fishing=
+
+Fishing ([[file:../professions/fishing.org][professions/fishing.org]]); off in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =fishing.enabled= | =false= | boolean | Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13) |
+| =fishing.repeat= | =toggle= | =off=, =hold=, =toggle= | How the fish key repeats: off (one cast a press), hold (cast again while held), toggle (cast again until pressed again or cancelled) |
+| =fishing.timing-act= | =true= | boolean | A bite shows a timing act: reel while the marker is in the zone for a sure catch (off: the skill alone decides) |
 
 ** =saves=
 

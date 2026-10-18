@@ -112,6 +112,9 @@ static const struct {
 	{ "fletch-arrows", "Fletch arrows", "interaction" },
 	/* M16 (U16.1): unbound by default (features: online) */
 	{ "online", "Online window", "interface" },
+	{ "fish", "Fish (cast, reel, repeat)", "interaction" },
+	{ "professions", "Professions", "interface" },
+	{ "materials-bag", "Materials bag", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

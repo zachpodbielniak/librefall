@@ -81,6 +81,9 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =quick-heal= | CapsLock (a healing potion, else a bandage, under the cooldown; with =supply.quick-heal=; M11) |
 | =fletch-arrows= | RightControl (arrows of a staff or a torch carried; with =arrows.fletching=; M11) |
 | =online= | unbound (the online window, with =features: online=; M16; bind it under =input:= or in the key binding window) |
+| =professions= | G (the professions window, with =professions.enabled=; M13) |
+| =materials-bag= | CapsLock (the materials bag, with =professions.enabled=; M13) |
+| =fish= | F (cast near water, reel at a bite, toggle the repeat; strikes a craft's timing act in the recipes window; with =fishing.enabled=; M13) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

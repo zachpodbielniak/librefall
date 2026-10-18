@@ -240,6 +240,24 @@ G_GNUC_INTERNAL gboolean
 lf_game_hands_readied_m11(LfGame *game);
 
 /*
+ * lf_game_draw_world_m13:
+ * Inside the world state's 3D pass, after M11's: the gather nodes of
+ * the space that are ready, as billboards (U13.1).  (lf-game-m13.c)
+ */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m13(
+	LfGame       *game,
+	const gfloat *eye
+);
+
+/* the fish, professions and materials-bag keys (U13.1; lf-game-m13.c) */
+G_GNUC_INTERNAL void
+lf_game_input_m13(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+/*
  * lf_game_capture_keys_m8:
  * U8.3: while the key binding window waits for a key, every raw key
  * press, gamepad button and side mouse button goes to it first; TRUE

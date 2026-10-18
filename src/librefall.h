@@ -550,6 +550,13 @@
 #include "online/lf-server.h"
 #include "online/lf-online-client.h"
 #include "ui/windows/online/lf-ui-online-window.h"
+/* M13 (U13.1): professions and fishing */
+#include "professions/lf-materials-bag.h"
+#include "professions/lf-timing-act.h"
+#include "professions/lf-professions-table.h"
+#include "professions/lf-professions.h"
+#include "professions/lf-fishing.h"
+#include "ui/windows/professions/lf-ui-professions.h"
 
 #undef LIBREFALL_INSIDE
 
