@@ -1769,6 +1769,7 @@ create_gameplay(LfSession *self)
 	self->random = lf_random_new((guint64)self->seed);
 	self->entities = lf_entity_manager_new(self->config, self->hooks, self->world,
 	                                       self->enemies, self->random);
+	lf_entity_manager_set_item_templates(self->entities, self->templates);
 	g_signal_connect_object(self->entities, "entity-added", G_CALLBACK(on_entity_added),
 	                        self, (GConnectFlags)0);
 	g_signal_connect_object(self->entities, "sound", G_CALLBACK(on_entity_sound),

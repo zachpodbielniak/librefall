@@ -1539,7 +1539,7 @@ test_party_travel(void)
 
 	/* --- the leader sets out: the member near comes along, the stranger does not --- */
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_TRAVEL, target,
-	                                      "Daggerfall", 120));
+	                                      "Daggerfall", lf_world_travel_number(120, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, b, "world", "travelling:Daggerfall:Aldous:"));
 	g_assert_true(lf_online_world_is_travelling(lf_online_world_get_for_client(b)));
 	g_assert_true(wait_heard(&realm, c, "world", "departed:Aldous:"));
@@ -1552,7 +1552,7 @@ test_party_travel(void)
 	forget(b);
 	g_object_set(realm.config, "travel-wait-per-hour", 100.0, NULL);
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_TRAVEL, target,
-	                                      "Daggerfall", 600));
+	                                      "Daggerfall", lf_world_travel_number(600, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, b, "world", "travelling:Daggerfall:Aldous:60"));
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_STOP_TRAVEL, 0, NULL,
 	                                      0));
@@ -1562,7 +1562,7 @@ test_party_travel(void)
 	forget(a);
 	forget(b);
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_TRAVEL, target,
-	                                      "Daggerfall", 600));
+	                                      "Daggerfall", lf_world_travel_number(600, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, b, "world", "travelling:Daggerfall:Aldous:60"));
 	lf_online_client_update_position(b, 9.0, 0.0, 0.0, 0.0);
 	g_assert_true(wait_heard(&realm, b, "world", "travelling::moved:0"));
@@ -1607,8 +1607,12 @@ test_party_travel(void)
 
 	/* --- on the leader's journey the bot arrives where the leader arrives --- */
 	g_object_set(realm.config, "travel-wait-per-hour", 0.5, NULL);
+	/* journeys set out from outside: the leader and its bot step out first */
+	enter(&realm, a, OUTSIDE, 0.0);
+	bots_advance(&realm, 8.0);
+	g_assert_cmpuint(bots_in(&realm, OUTSIDE), ==, 1);
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_TRAVEL, target,
-	                                      "Daggerfall", 120));
+	                                      "Daggerfall", lf_world_travel_number(120, LF_WORLD_TRAVEL_INN)));
 	g_assert_true(wait_heard(&realm, a, "world", "arrived:Daggerfall::120"));
 	bots_advance(&realm, 0.5);
 	enter(&realm, a, "exterior:103,201", 0.0);

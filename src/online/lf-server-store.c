@@ -29,12 +29,19 @@
  *     "character" v1: the development layout of U17.1 (no renown, no
  *               worn items); v2 adds renown i (earned back from the
  *               kills and deaths) and equipped at
- *     "inventory" v1, "mailbox" v1, "memory" v1, "clock" v1,
- *     "receipts" v1
- *   cloud record (U17.1, new in format 3)
+ *     "character" v3 adds skills ay (35, CHARACTER_DEFAULT_SKILL each
+ *               for a v2 character)
+ *     "inventory" v1, "mailbox" v1, "receipts" v1
+ *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
+ *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
+ *     "clock" v2: weather-day x and weather ay (the realm's climate
+ *               weathers; v1 had none: -1 and empty)
+ *   cloud records (U17.1, new in format 3)
  *     "cloud" v1 {slots aa{sv}}: each slot a whole save file of the
- *               game (zlib), converted by the game's save steps when
- *               fetched
+ *               game (zlib) inline; v2 keeps the save in "cloud-part"
+ *               records (parts u, generation t, size u; parts 0: still
+ *               inline as v1)
+ *     "part" v1 {data ay}: up to LF_SERVER_CLOUD_PART bytes of a save
  *   finder record (U19.1, new in format 3)
  *     "queue" v1 {tickets a(sxa(suu)), activities a(syiius)}: the
  *               queued (and proposed) tickets with their ages
@@ -63,6 +70,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ROOM, "room"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WORLD, "world"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD, "cloud"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD_PART, "cloud-part"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_FINDER, "finder"))
 
 /* current section versions */
@@ -72,13 +80,14 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define SETTINGS_SECTION_VERSION (1)
 #define GROUPS_SECTION_VERSION   (1)
 /* U17.1 */
-#define CHARACTER_SECTION_VERSION (2)
+#define CHARACTER_SECTION_VERSION (3)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
-#define MEMORY_SECTION_VERSION    (1)
-#define CLOCK_SECTION_VERSION     (1)
+#define MEMORY_SECTION_VERSION    (2)
+#define CLOCK_SECTION_VERSION     (2)
 #define RECEIPTS_SECTION_VERSION  (1)
-#define CLOUD_SECTION_VERSION     (1)
+#define CLOUD_SECTION_VERSION     (2)
+#define PART_SECTION_VERSION      (1)
 /* U19.1 */
 #define QUEUE_SECTION_VERSION       (1)
 #define INSTANCES_SECTION_VERSION   (1)
@@ -354,6 +363,139 @@ character_section_1_to_2(
 	return dict_set(with_renown, "equipped", g_variant_new_array(G_VARIANT_TYPE_UINT64, NULL, 0));
 }
 
+/*
+ * character v2 -> v3: the skills (lock picking on the server, M17).  A v2
+ * character's skills were never on record: each of the 35 becomes
+ * CHARACTER_DEFAULT_SKILL, what a new realm character has; an import
+ * (once per account) or later play raises them.
+ */
+static GVariant *
+character_section_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	guint8 skills[LF_WORLD_SKILLS];
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v2 is not a dictionary");
+		return NULL;
+	}
+	memset(skills, LF_SERVER_CHARACTER_DEFAULT_SKILL, sizeof(skills));
+	return dict_set(state, "skills", g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, skills,
+	                                                           LF_WORLD_SKILLS, 1));
+}
+
+/* ------------------------------------------------------------------ */
+/* Steps: room and world records (U17.1)                              */
+
+/*
+ * memory v1 -> v2: each remembered door gains its lock level.  v1 knew
+ * open or shut only (a locked door stayed locked): the lock becomes
+ * LF_SERVER_MEMORY_PLAN_LOCK, "the plan's", which is what v1 meant.
+ */
+static GVariant *
+memory_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) doors = NULL;
+	GVariantBuilder converted;
+	GVariantIter iter;
+	guint32 id;
+	gboolean open;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "memory v1 is not a dictionary");
+		return NULL;
+	}
+	doors = g_variant_lookup_value(state, "doors", NULL);
+	if (doors != NULL && !g_variant_is_of_type(doors, G_VARIANT_TYPE("a(ub)"))) {
+		step_failed(error, "memory v1 doors are not a(ub)");
+		return NULL;
+	}
+	g_variant_builder_init(&converted, G_VARIANT_TYPE("a(ubu)"));
+	if (doors != NULL) {
+		g_variant_iter_init(&iter, doors);
+		while (g_variant_iter_next(&iter, "(ub)", &id, &open))
+			g_variant_builder_add(&converted, "(ubu)", id, open,
+			                      (guint32)LF_SERVER_MEMORY_PLAN_LOCK);
+	}
+	return dict_set(state, "doors", g_variant_builder_end(&converted));
+}
+
+/*
+ * clock v1 -> v2: the realm's weather (M17).  v1 kept none: the day is
+ * -1 and the slots empty, so the server rolls the current day's weather
+ * when it starts.
+ */
+static GVariant *
+clock_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) with_day = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "clock v1 is not a dictionary");
+		return NULL;
+	}
+	with_day = dict_set(state, "weather-day", g_variant_new_int64(-1));
+	return dict_set(with_day, "weather", g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, NULL, 0, 1));
+}
+
+/*
+ * cloud v1 -> v2: a cloud save lives in part records (a store record
+ * holds a MiB at most).  A v1 slot held its save inline in "data": the
+ * step keeps it there and says so ("parts" 0, "generation" 0); the
+ * server reads either and writes parts the next time it writes the slot.
+ */
+static GVariant *
+cloud_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) slots = NULL;
+	GVariantBuilder converted;
+	GVariantIter iter;
+	GVariant *entry;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "cloud v1 is not a dictionary");
+		return NULL;
+	}
+	slots = g_variant_lookup_value(state, "slots", NULL);
+	if (slots != NULL && !g_variant_is_of_type(slots, G_VARIANT_TYPE("aa{sv}"))) {
+		step_failed(error, "cloud v1 slots are not aa{sv}");
+		return NULL;
+	}
+	g_variant_builder_init(&converted, G_VARIANT_TYPE("aa{sv}"));
+	if (slots != NULL) {
+		g_variant_iter_init(&iter, slots);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			g_autoptr(GVariant) data = NULL;
+			GVariantDict dict;
+
+			data = g_variant_lookup_value(owned, "data", G_VARIANT_TYPE_BYTESTRING);
+			g_variant_dict_init(&dict, owned);
+			g_variant_dict_insert(&dict, "parts", "u", 0u);
+			g_variant_dict_insert(&dict, "generation", "t", (guint64)0);
+			g_variant_dict_insert(&dict, "size", "u",
+			                      (guint32)(data != NULL ? g_variant_get_size(data) : 0));
+			g_variant_builder_add_value(&converted, g_variant_dict_end(&dict));
+		}
+	}
+	return dict_set(state, "slots", g_variant_builder_end(&converted));
+}
+
 /* ------------------------------------------------------------------ */
 /* Migrators                                                          */
 
@@ -391,21 +533,33 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
 		ok = lrg_save_migrator_add_section_step(migrator, "character", 1,
 		         "character: renown and the worn items",
-		         character_section_1_to_2, NULL, NULL, &error);
+		         character_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "character", 2,
+		         "character: the skills",
+		         character_section_2_to_3, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
 		ok = TRUE;
 	} else if (kind == LF_SERVER_RECORD_ROOM) {
 		lrg_save_migrator_set_section_version(migrator, "memory", MEMORY_SECTION_VERSION);
-		ok = TRUE;
+		ok = lrg_save_migrator_add_section_step(migrator, "memory", 1,
+		         "memory: the doors' lock levels",
+		         memory_section_1_to_2, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_WORLD) {
 		lrg_save_migrator_set_section_version(migrator, "clock", CLOCK_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "receipts", RECEIPTS_SECTION_VERSION);
-		ok = TRUE;
+		ok = lrg_save_migrator_add_section_step(migrator, "clock", 1,
+		         "clock: the realm's weather",
+		         clock_section_1_to_2, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_CLOUD) {
 		/* new at version 1; the saves inside convert with the game's own
 		 * steps when they are fetched (lf-server-world.c) */
 		lrg_save_migrator_set_section_version(migrator, "cloud", CLOUD_SECTION_VERSION);
+		ok = lrg_save_migrator_add_section_step(migrator, "cloud", 1,
+		         "cloud: saves in part records (v1's inline saves are kept)",
+		         cloud_section_1_to_2, NULL, NULL, &error);
+	} else if (kind == LF_SERVER_RECORD_CLOUD_PART) {
+		lrg_save_migrator_set_section_version(migrator, "part", PART_SECTION_VERSION);
 		ok = TRUE;
 	} else if (kind == LF_SERVER_RECORD_FINDER) {
 		/* U19.1: new at version 1; a later layout adds its steps here */
@@ -439,8 +593,8 @@ build_migrator(LfServerRecordKind kind)
 static LrgSaveMigrator *
 get_migrator(LfServerRecordKind kind)
 {
-	static gsize world_once[5] = { 0, 0, 0, 0, 0 };
-	static LrgSaveMigrator *world[5] = { NULL, NULL, NULL, NULL, NULL };
+	static gsize world_once[6] = { 0, 0, 0, 0, 0, 0 };
+	static LrgSaveMigrator *world[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
 	static gsize finder_once = 0;
 	static LrgSaveMigrator *finder = NULL;
 	static gsize realm_once = 0;
@@ -457,7 +611,7 @@ get_migrator(LfServerRecordKind kind)
 		}
 		return realm;
 	}
-	if (kind >= LF_SERVER_RECORD_CHARACTER && kind <= LF_SERVER_RECORD_CLOUD) {
+	if (kind >= LF_SERVER_RECORD_CHARACTER && kind <= LF_SERVER_RECORD_CLOUD_PART) {
 		guint index;
 
 		/* U17.1's kinds */
@@ -987,6 +1141,33 @@ static const SectionInfo cloud_sections[] = {
 	{ "cloud", CLOUD_SECTION_VERSION },
 	{ NULL, 0 }
 };
+static const SectionInfo part_sections[] = {
+	{ "part", PART_SECTION_VERSION },
+	{ NULL, 0 }
+};
+
+/* "ACCOUNT/SLOT/GENERATION/N": an account, a save slot, digits, N < 64 */
+static gboolean
+part_name_ok(const gchar *name)
+{
+	g_auto(GStrv) fields = NULL;
+	guint64 number;
+	guint i;
+
+	if (name == NULL)
+		return FALSE;
+	fields = g_strsplit(name, "/", -1);
+	if (g_strv_length(fields) != 4 || !lf_online_account_is_valid(fields[0]) ||
+	    !lf_save_game_is_valid_slot_name(fields[1]))
+		return FALSE;
+	for (i = 2; i < 4; i++)
+		if (fields[i][0] == '\0' || strspn(fields[i], "0123456789") != strlen(fields[i]) ||
+		    strlen(fields[i]) > 19)
+			return FALSE;
+	number = g_ascii_strtoull(fields[3], NULL, 10);
+	return number < 64;
+}
+
 static const SectionInfo finder_sections[] = {
 	{ "queue", QUEUE_SECTION_VERSION },
 	{ "instances", INSTANCES_SECTION_VERSION },
@@ -1023,6 +1204,11 @@ world_record_key(
 			break;
 		*sections = cloud_sections;
 		return g_strconcat("librefall/cloud/", name, NULL);
+	case LF_SERVER_RECORD_CLOUD_PART:
+		if (!part_name_ok(name))
+			break;
+		*sections = part_sections;
+		return g_strconcat("librefall/cloud-part/", name, NULL);
 	case LF_SERVER_RECORD_FINDER:
 		/* U19.1: one record for the realm's finder */
 		*sections = finder_sections;
@@ -1074,34 +1260,31 @@ lf_server_store_load_record(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
-gboolean
-lf_server_store_save_record(
-	LfServerStore       *self,
+/* the document of a U17.1 record from its sections, and its key */
+static GVariant *
+record_document(
 	LfServerRecordKind   kind,
 	const gchar         *name,
 	GVariant            *sections,
+	gchar              **out_key,
 	GError             **error
 ){
 	g_autoptr(LrgSaveDocument) document = NULL;
 	g_autoptr(GVariant) owned = NULL;
-	g_autoptr(GVariant) out = NULL;
 	g_autofree gchar *key = NULL;
 	const SectionInfo *known;
 	GVariantIter iter;
 	const gchar *section_name;
 	GVariant *value;
 
-	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
-	g_return_val_if_fail(sections != NULL, FALSE);
-
 	owned = g_variant_ref_sink(sections);
 	known = NULL;
 	key = world_record_key(kind, name, &known, error);
 	if (key == NULL)
-		return FALSE;
+		return NULL;
 	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: sections are an a{sv}");
-		return FALSE;
+		return NULL;
 	}
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
 	g_variant_iter_init(&iter, owned);
@@ -1122,9 +1305,110 @@ lf_server_store_save_record(
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "server store: %s records have no section %s",
 			            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind), section_name);
-			return FALSE;
+			return NULL;
 		}
 	}
-	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	*out_key = g_steal_pointer(&key);
+	return g_variant_ref_sink(lrg_save_document_to_variant(document));
+}
+
+gboolean
+lf_server_store_save_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GVariant            *sections,
+	GError             **error
+){
+	g_autoptr(GVariant) out = NULL;
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(sections != NULL, FALSE);
+
+	out = record_document(kind, name, sections, &key, error);
+	if (out == NULL)
+		return FALSE;
 	return write_document(self, key, out, NULL, 0, error);
+}
+
+/* the stored revision of @key: the cache, else the store (0: none) */
+static guint64
+current_revision(
+	LfServerStore *self,
+	const gchar   *key
+){
+	g_autoptr(GBytes) bytes = NULL;
+	guint64 revision;
+
+	if (g_hash_table_contains(self->revisions, key))
+		return cached_revision(self, key);
+	revision = 0;
+	bytes = lrg_mmo_store_read(self->store, key, &revision, NULL);
+	if (bytes == NULL)
+		revision = 0;
+	return revision;
+}
+
+gboolean
+lf_server_store_save_records(
+	LfServerStore             *self,
+	guint                      n,
+	const LfServerRecordKind  *kinds,
+	const gchar * const       *names,
+	GVariant * const          *sections,
+	GError                   **error
+){
+	g_autoptr(GPtrArray) keys = NULL;
+	g_autoptr(GPtrArray) revisions = NULL;
+	g_autoptr(GError) local = NULL;
+	GVariantBuilder changes;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(n == 0 || (kinds != NULL && names != NULL && sections != NULL), FALSE);
+
+	if (n == 0 || n > 256) {
+		/* the floating sections are still ours to drop */
+		for (i = 0; i < n; i++)
+			g_variant_unref(g_variant_ref_sink(sections[i]));
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: 1 .. 256 records");
+		return FALSE;
+	}
+	keys = g_ptr_array_new_with_free_func(g_free);
+	revisions = g_ptr_array_new_with_free_func(g_free);
+	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) out = NULL;
+		g_autoptr(GVariant) normal = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		gchar *key;
+		guint64 revision;
+		guint j;
+
+		key = NULL;
+		out = record_document(kinds[i], names[i], sections[i], &key, error);
+		if (out == NULL) {
+			for (j = i + 1; j < n; j++)
+				g_variant_unref(g_variant_ref_sink(sections[j]));
+			g_variant_builder_clear(&changes);
+			return FALSE;
+		}
+		normal = g_variant_get_normal_form(out);
+		bytes = g_variant_get_data_as_bytes(normal);
+		revision = current_revision(self, key);
+		g_variant_builder_add(&changes, "(st@ay)", key, revision,
+		                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, bytes, TRUE));
+		g_ptr_array_add(keys, key);
+		g_ptr_array_add(revisions, g_memdup2(&revision, sizeof(revision)));
+	}
+	if (!lrg_mmo_store_commit(self->store, g_variant_builder_end(&changes), &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s",
+		            (const gchar *)g_ptr_array_index(keys, 0), local->message);
+		return FALSE;
+	}
+	for (i = 0; i < n; i++)
+		cache_revision(self, (const gchar *)g_ptr_array_index(keys, i),
+		               *(guint64 *)g_ptr_array_index(revisions, i) + 1);
+	return TRUE;
 }

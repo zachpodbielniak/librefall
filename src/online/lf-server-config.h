@@ -510,6 +510,15 @@ guint
 lf_server_config_get_cloud_slots(LfServerConfig *self);
 
 /**
+ * lf_server_config_get_travel_encounters:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether online journeys may be cut short by an ambush
+ */
+gboolean
+lf_server_config_get_travel_encounters(LfServerConfig *self);
+
+/**
  * lf_server_config_get_bots_enabled:
  * @self: an #LfServerConfig
  *

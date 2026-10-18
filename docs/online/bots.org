@@ -85,6 +85,10 @@ Every room of =bots-rooms= (room keys separated by semicolons) is kept at =bots-
 - a full realm: when a person logs in and every seat is taken, a bot gives its seat (=lf_server_bots_make_room()=: a crew's newest first, then a fill-in) and the person is admitted;
 - the server's stop logs every bot out (=lf_server_bots_clear()=) before the groups and the world are saved.
 
+* Doors and other world actions
+
+=lf_server_actor_request()= asks the world for any action a client may (=lf_server_world_handle()=, all of a player's rules), and =lf_server_actor_open_door()= tries a locked door the way a player does: U17.1's classic pick (=pick=, a failed lock not tried again until the skill changes), else a bash (=bash=); a magically held lock never opens.  The brains themselves never meet a door (the server's rooms have no geometry, the bots walk straight), so these are seams for M19.  A fast journey (=travel=) is the client's to finish after the realm's wait: a bot follows its leader into the new room instead.
+
 * The realm's rules the bots brought
 
 The shared world gained what the brains' roles need, for every player:
@@ -119,7 +123,7 @@ The tick is 50 ms, so a realm of 200 bots spends about 2 % of it, and 1 000 bots
 
 * Tests
 
-=tests/test-server-bots.c= (6 cases, a plaintext realm on 127.0.0.1 with guest clients): identities (bad names and places refused, the flagged body a client sees, no registration of =bot-= accounts, a full realm's seat for a player, nothing stored), fill-ins (=/bots fill tank healer= as the client sends it; the tank taunts, the healer heals, the foe falls, no refusal, the mirror agrees; they follow the player; a full party makes room for an invited person; the follower waits when the leader goes to another map pixel and comes along through a door of the same pixel (U19.1); dismiss; a fill-in leaves with its player; only the leader asks), crews (a crew per room at the first tick, the leader's hunt of a far foe, shrinking as a person comes, back on the =bots-fill= event, seats given up crews first), answers (the bots answer a ready check), state (a group stored without its bots, no bot character, no bot back after a restart), load (above).  libregnum: =/mmo/realm/local=.
+=tests/test-server-bots.c= (7 cases, a plaintext realm on 127.0.0.1 with guest clients): identities (bad names and places refused, the flagged body a client sees, no registration of =bot-= accounts, a full realm's seat for a player, nothing stored), fill-ins (=/bots fill tank healer= as the client sends it; the tank taunts, the healer heals, the foe falls, no refusal, the mirror agrees; they follow the player; a full party makes room for an invited person; the follower goes along into another room; dismiss; a fill-in leaves with its player; only the leader asks), doors (a magic lock holds, a plain one is picked or bashed open), crews (a crew per room at the first tick, the leader's hunt of a far foe, shrinking as a person comes, back on the =bots-fill= event, seats given up crews first), answers (the bots answer a ready check), state (a group stored without its bots, no bot character, no bot back after a restart), load (above).  libregnum: =/mmo/realm/local=.
 
 * What is left
 
@@ -127,5 +131,5 @@ The tick is 50 ms, so a realm of 200 bots spends about 2 % of it, and 1 000 bots
 - (Done in U19.1: fill-ins no longer follow their leader into another room at once; party travel replaced it, [[file:finder.org][finder.org]].)
 - Bots never speak on a channel players read: =LfServerBots::chat= carries their lines for U16.2's chat.
 - The brains' looting works on the server's piles (=bots-loot=), but the default is =none= so bots never take what people could; in a group, a body's items go through the group's rule (the bots pass on rolls).
-- Run once with real data: =librefall-server --set arena2=.../ARENA2 --set bots-enabled=true --set "bots-rooms=dungeon:109,158"= brings a crew of five into Privateer's Hold and reports every minute ("5 bots in 1 rooms: ... 133 us per tick"), but the crew finds no foe: U17.1's =LfServerSessionSource= gives that dungeon an empty plan on this install (its headless session ignores every foe record: "an inventory needs item templates to restore"), so the real-data fight is untested until that is fixed.  No window or play script with bots on a realm (the realm needs two processes; the GTests drive the real server and clients).
+- Run once with real data (after merging U17.1's real-dungeon plans): =librefall-server --set arena2=.../ARENA2 --set bots-enabled=true --set "bots-rooms=dungeon:109,158" --set bots-level=8= brings a crew of five into Privateer's Hold, which hunts its real foes: 22 kills in the first minute, 34 after two, no death, 0 of 177 requests refused, 0.4 .. 0.65 ms of bot work per tick.  No window or play script with bots on a realm (the realm needs two processes; the GTests drive the real server and clients).
 - The client's =/bots= slash command is not covered by a test of its own (the GTests send the same world action the command sends).

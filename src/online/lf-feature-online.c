@@ -53,6 +53,7 @@ struct _LfFeatureOnline {
 	LfFinderGame   *finder;      /* owned: U19.1 the group finder */
 	guint           update_id;
 	guint           draw_id;
+	gboolean        iterated;    /* the update ran since the last draw */
 	gulong          state_id;
 	gulong          notice_id;
 	gchar          *room;        /* the room entered last */
@@ -194,6 +195,7 @@ online_update(
 	if (!self->active)
 		return FALSE;
 	lf_online_client_iterate(self->client);
+	self->iterated = TRUE;
 	session = lf_game_get_session(self->game);
 	if (session == NULL)
 		return FALSE;
@@ -259,7 +261,17 @@ online_draw(
 	gint text_width;
 
 	self = (LfFeatureOnline *)user_data;
-	if (!self->active || lf_hook_event_get_boolean(event, "front-end", FALSE))
+	if (!self->active)
+		return FALSE;
+	/*
+	 * a paused game (a window open, the online window connecting) runs no
+	 * update: the connection is kept alive from the draw instead, or the
+	 * realm drops an idle player and the connection never completes
+	 */
+	if (!self->iterated)
+		lf_online_client_iterate(self->client);
+	self->iterated = FALSE;
+	if (lf_hook_event_get_boolean(event, "front-end", FALSE))
 		return FALSE;
 	state = lf_online_client_get_state(self->client);
 	if (state == LF_ONLINE_STATE_OFFLINE)

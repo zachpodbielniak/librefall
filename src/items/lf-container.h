@@ -103,6 +103,30 @@ LfItemCollection *
 lf_container_get_items(LfContainer *self);
 
 /**
+ * lf_container_set_remote:
+ * @self: an #LfContainer
+ * @remote: whether another authority (the realm, M17) holds it
+ *
+ * A remote container is drawn and opened like any other, but it is
+ * never saved or remembered with its space, and taking from it is a
+ * request (#LfLootSystem::remote-take) instead of a move.
+ */
+void
+lf_container_set_remote(
+	LfContainer *self,
+	gboolean     remote
+);
+
+/**
+ * lf_container_get_remote:
+ * @self: an #LfContainer
+ *
+ * Returns: whether another authority holds it
+ */
+gboolean
+lf_container_get_remote(LfContainer *self);
+
+/**
  * lf_container_get_name:
  * @self: an #LfContainer
  *

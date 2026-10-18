@@ -745,6 +745,33 @@ lf_server_actor_is_driven(LfServerActor *self)
 	return self->driven;
 }
 
+gboolean
+lf_server_actor_request(
+	LfServerActor *self,
+	LfWorldAction  action,
+	guint64        target,
+	const gchar   *text,
+	guint32        number
+){
+	g_return_val_if_fail(LF_IS_SERVER_ACTOR(self), FALSE);
+	return request(self, action, target, text, number);
+}
+
+gboolean
+lf_server_actor_open_door(
+	LfServerActor *self,
+	guint64        door
+){
+	g_return_val_if_fail(LF_IS_SERVER_ACTOR(self), FALSE);
+
+	/* the pick first (a failed lock refuses until the skill changes), then force */
+	if (request(self, LF_WORLD_ACTION_PICK, door, NULL, 0))
+		return TRUE;
+	if (g_strcmp0(self->last_refusal, "you fail to pick the lock") == 0)
+		return FALSE;
+	return request(self, LF_WORLD_ACTION_BASH, door, NULL, 0);
+}
+
 guint
 lf_server_actor_get_swings(LfServerActor *self)
 {

@@ -93,6 +93,8 @@ Your letter to %s is on its way.,Your letter to %s is on its way.
 %s takes the party to %s; the journey takes %d seconds (stay near; moving leaves the party's journey).,%s takes the party to %s; the journey takes %d seconds (stay near; moving leaves the party's journey).
 You set out for %s; the journey takes %d seconds (the realm's time does not skip).,You set out for %s; the journey takes %d seconds (the realm's time does not skip).
 Your journey is off (%s).,Your journey is off (%s).
+Your journey to %s is cut short.,Your journey to %s is cut short.
+You reach %s.,You reach %s.
 %s sets out for %s.,%s sets out for %s.
 Cloud save %s deleted.,Cloud save %s deleted.
 Cloud save %s stored on the realm.,Cloud save %s stored on the realm.

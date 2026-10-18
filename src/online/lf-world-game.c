@@ -56,6 +56,15 @@
 /* a local door is the server's when it stands this near */
 #define DOOR_MATCH (0.75f)
 
+/* the load ids of the realm's containers in the loot system */
+#define PROXY_LOAD_ID_BASE (G_GUINT64_CONSTANT(0xFFFD000000000000))
+
+/* how near a realm container is looked into (below the server's reach) */
+#define PROXY_REACH (2.9)
+
+/* how far a bash reaches a door in front of the player */
+#define BASH_REACH (2.5)
+
 struct _LfWorldGame {
 	LfOnlineClient *client;      /* weak */
 	LfOnlineWorld  *world;       /* the client's */
@@ -70,6 +79,17 @@ struct _LfWorldGame {
 	gulong          changed_id;
 	gulong          cloud_id;
 	gulong          travel_id;
+	gulong          journey_id;
+	gulong          activate_id;
+	gulong          take_id;     /* on the loot system */
+	gulong          miss_id;     /* on the melee */
+	LfLootSystem   *loot;        /* weak: the session's */
+	LfMelee        *melee;       /* weak: the session's */
+	GHashTable     *proxies;     /* guint64* entity -> LfContainer* (ref): the realm's loot */
+	GHashTable     *proxy_items; /* GUINT64 item uid -> GUINT64 realm item id (0: gold) */
+	guint64         looked_into; /* the realm container last opened */
+	gint64          looked_at_us;
+	gboolean        weather_dirty;
 	GHashTable     *puppets;     /* guint64* entity -> LfEnemy* (the manager owns it) */
 	GHashTable     *echoes;      /* load ids of doors the server's state turned */
 	gchar          *cleared;     /* the room whose containers left */
@@ -83,7 +103,6 @@ struct _LfWorldGame {
 	gint            travel_y;
 	LfTravelOptions travel_options;
 	gchar          *last_download;
-	gint64          weather_day;  /* the realm day whose weather was rolled */
 };
 
 static LfSession *
@@ -100,6 +119,9 @@ post(
 	if (self->session != NULL && line != NULL)
 		lf_session_post_message_for(self->session, line, 4.0);
 }
+
+static void fill_proxy(LfWorldGame *self);
+static void drop_proxies(LfWorldGame *self);
 
 static LfEntity *
 player_entity(LfWorldGame *self)
@@ -128,32 +150,51 @@ set_health(
 /* ------------------------------------------------------------------ */
 /* Server messages                                                    */
 
-/* the realm's wait is over: the journey runs here, the realm's clock stays */
+/*
+ * The realm decided the journey (its plan, price and any ambush): the
+ * game makes exactly that journey, paying the realm's price, and its
+ * clock is set back to the realm's.
+ */
 static void
-arrive(
-	LfWorldGame *self,
-	guint64      target,
-	const gchar *name
+on_journey(
+	LfOnlineWorld *world,
+	guint64        planned,
+	guint64        arrival,
+	const gchar   *name,
+	guint          minutes,
+	guint          gold,
+	gboolean       interrupted,
+	gpointer       user_data
 ){
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *line = NULL;
+	LfWorldGame *self;
+	LfTravelResult decided;
 	LfTravelPlan plan;
 	LfTravel *travel;
 
+	(void)world;
+	self = (LfWorldGame *)user_data;
 	if (!self->travelling || self->session == NULL ||
-	    lf_world_travel_target_get_x(target) != self->travel_x ||
-	    lf_world_travel_target_get_y(target) != self->travel_y)
+	    lf_world_travel_target_get_x(planned) != self->travel_x ||
+	    lf_world_travel_target_get_y(planned) != self->travel_y)
 		return;
 	self->travelling = FALSE;
 	travel = lf_travel_get_for_session(self->session);
 	if (travel == NULL)
 		return;
+	memset(&decided, 0, sizeof(decided));
+	decided.to_x = lf_world_travel_target_get_x(arrival);
+	decided.to_y = lf_world_travel_target_get_y(arrival);
+	decided.minutes = (gint)minutes;
+	decided.gold_paid = (gint)gold;
+	decided.interrupted = interrupted;
+	decided.side = -1;
 	self->granted = TRUE;
 	if (!lf_travel_plan(travel, self->session, self->travel_x, self->travel_y,
 	                    &self->travel_options, &plan, &error) ||
-	    !lf_travel_execute(travel, self->session, &plan, NULL, &error)) {
+	    !lf_travel_execute_decided(travel, self->session, &plan, &decided, NULL, &error))
 		line = g_strdup_printf(LF_TR("You cannot reach %s: %s"), name, error->message);
-	}
 	self->granted = FALSE;
 	/* the journey moved the session's clock: the realm's time is the time */
 	self->clock_dirty = TRUE;
@@ -249,7 +290,9 @@ on_event(
 		}
 		break;
 	case LF_WORLD_EVENT_ARRIVED:
-		arrive(self, entity, name);
+		line = g_strcmp0(text, "interrupted") == 0
+		       ? g_strdup_printf(LF_TR("Your journey to %s is cut short."), name)
+		       : g_strdup_printf(LF_TR("You reach %s."), name);
 		break;
 	case LF_WORLD_EVENT_DEPARTED:
 		line = g_strdup_printf(LF_TR("%s sets out for %s."), name, text);
@@ -327,6 +370,14 @@ on_changed(
 	gboolean imported;
 	guint32 health;
 
+	if (opcode == LF_ONLINE_OPCODE_WEATHER) {
+		((LfWorldGame *)user_data)->weather_dirty = TRUE;
+		return;
+	}
+	if (opcode == LF_ONLINE_OPCODE_CONTENTS) {
+		fill_proxy((LfWorldGame *)user_data);
+		return;
+	}
 	if (opcode != LF_ONLINE_OPCODE_CHARACTER)
 		return;
 	character = lf_online_world_get_character(world);
@@ -481,10 +532,13 @@ on_travel_request(
 	if (strlen(destination) > LF_ONLINE_MAX_DISPLAY_NAME * 2)
 		destination[g_utf8_find_prev_char(destination, destination +
 		                                  LF_ONLINE_MAX_DISPLAY_NAME * 2) - destination] = '\0';
-	self->travelling = lf_online_world_request(self->world, LF_WORLD_ACTION_TRAVEL,
-	                                           lf_world_travel_target(x, y), destination,
-	                                           (guint)MIN(minutes,
-	                                                      (gint64)LF_WORLD_TRAVEL_MAX_MINUTES));
+	/* the realm plans and prices it again: these are only the choices */
+	self->travelling = lf_online_world_request(
+		self->world, LF_WORLD_ACTION_TRAVEL, lf_world_travel_target(x, y), destination,
+		lf_world_travel_number(MIN(minutes, (gint64)LF_WORLD_TRAVEL_MAX_MINUTES),
+		                       (self->travel_options.speed_cautious ? LF_WORLD_TRAVEL_CAUTIOUS : 0u) |
+		                       (self->travel_options.sleep_inn ? LF_WORLD_TRAVEL_INN : 0u) |
+		                       (self->travel_options.travel_ship ? LF_WORLD_TRAVEL_SHIP : 0u)));
 	return FALSE;
 }
 
@@ -661,40 +715,359 @@ follow_foes(
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* The realm's containers in the loot window                          */
+
 /*
- * The realm's weather: once per realm day the six climate weathers are
- * rolled from a stream seeded by the realm's name and the day (the same
- * on every client), after the session's own daily roll, so the next
- * weather update outside applies the realm's.
+ * Every container and body the realm publishes in the room (a replicated
+ * "loot" entity) gets a remote LfContainer in the session's loot system
+ * (lf_container_set_remote()): drawn as a pile, opened with the normal
+ * loot window, never saved.  Coming within reach asks the realm what it
+ * holds (open); the answer fills it with the real items (their states,
+ * fresh uids here).  Taking from it in the window is a request
+ * (LfLootSystem::remote-take -> take): the item leaves the pile at once
+ * and arrives through the realm's grant, or the pile is refilled when
+ * the realm refused.
+ */
+
+static void
+drop_proxy(
+	LfWorldGame *self,
+	LfContainer *container
+){
+	guint i;
+	LfItemCollection *items;
+
+	items = lf_container_get_items(container);
+	for (i = 0; i < lf_item_collection_get_count(items); i++)
+		g_hash_table_remove(self->proxy_items,
+		                    GSIZE_TO_POINTER((gsize)lf_item_get_uid(lf_item_collection_get_item(items, i))));
+	if (self->loot != NULL)
+		lf_loot_system_remove(self->loot, container);
+}
+
+static void
+drop_proxies(LfWorldGame *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->proxies);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		drop_proxy(self, LF_CONTAINER(value));
+	g_hash_table_remove_all(self->proxies);
+	g_hash_table_remove_all(self->proxy_items);
+	self->looked_into = 0;
+}
+
+/* the realm's last contents go into their pile */
+static void
+fill_proxy(LfWorldGame *self)
+{
+	g_autoptr(GVariant) contents = NULL;
+	g_autoptr(GVariant) items = NULL;
+	LfItemTemplateTable *templates;
+	LfItemCollection *collection;
+	LfContainer *container;
+	GVariantIter iter;
+	guint64 entity;
+	guint64 id;
+	guint32 gold;
+	guint32 value;
+	const gchar *name;
+	guint8 tier;
+	GVariant *state;
+	guint i;
+
+	contents = lf_online_world_get_contents(self->world, &entity);
+	container = contents != NULL ? (LfContainer *)g_hash_table_lookup(self->proxies, &entity) : NULL;
+	if (container == NULL || self->session == NULL)
+		return;
+	templates = lf_session_get_item_templates(self->session);
+	collection = lf_container_get_items(container);
+	for (i = 0; i < lf_item_collection_get_count(collection); i++)
+		g_hash_table_remove(self->proxy_items,
+		                    GSIZE_TO_POINTER((gsize)lf_item_get_uid(lf_item_collection_get_item(collection, i))));
+	lf_item_collection_clear(collection);
+	g_variant_get_child(contents, 1, "u", &gold);
+	if (gold > 0 && templates != NULL) {
+		g_autoptr(LfItem) coins = NULL;
+
+		coins = lf_item_new_gold(templates, (gint)gold);
+		if (coins != NULL) {
+			g_hash_table_insert(self->proxy_items, GSIZE_TO_POINTER((gsize)lf_item_get_uid(coins)),
+			                    GSIZE_TO_POINTER((gsize)0));
+			lf_item_collection_add(collection, coins);
+		}
+	}
+	items = g_variant_get_child_value(contents, 2);
+	g_variant_iter_init(&iter, items);
+	while (templates != NULL &&
+	       g_variant_iter_next(&iter, "(t&syu@ay)", &id, &name, &tier, &value, &state)) {
+		g_autoptr(GVariant) owned = state;
+		g_autoptr(GVariant) dict = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		g_autoptr(LfItem) item = NULL;
+		g_autoptr(LfItem) fresh = NULL;
+
+		/* the realm's bytes: checked in full like a received item */
+		bytes = g_variant_get_data_as_bytes(owned);
+		dict = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, bytes, FALSE));
+		if (!g_variant_is_normal_form(dict))
+			continue;
+		item = lf_item_new_from_state(templates, dict, NULL);
+		if (item == NULL)
+			continue;
+		fresh = lf_item_new(templates, lf_item_get_group(item), lf_item_get_group_index(item), NULL);
+		if (fresh != NULL)
+			lf_item_set_uid(item, lf_item_get_uid(fresh));
+		g_hash_table_insert(self->proxy_items, GSIZE_TO_POINTER((gsize)lf_item_get_uid(item)),
+		                    GSIZE_TO_POINTER((gsize)id));
+		lf_item_collection_add(collection, item);
+	}
+}
+
+/* the window takes from a pile of the realm: a request instead */
+static gboolean
+on_remote_take(
+	LfLootSystem *loot,
+	LfContainer  *container,
+	LfItem       *item,
+	gpointer      user_data
+){
+	LfWorldGame *self;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	gpointer realm_id;
+	guint64 entity;
+
+	(void)loot;
+	self = (LfWorldGame *)user_data;
+	entity = 0;
+	g_hash_table_iter_init(&iter, self->proxies);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		if (value == (gpointer)container)
+			entity = *(guint64 *)key;
+	if (entity == 0 || !g_hash_table_lookup_extended(self->proxy_items,
+	                                                  GSIZE_TO_POINTER((gsize)lf_item_get_uid(item)),
+	                                                  NULL, &realm_id))
+		return FALSE;
+	if (!lf_online_world_request(self->world, LF_WORLD_ACTION_TAKE, entity, NULL,
+	                             (guint)GPOINTER_TO_SIZE(realm_id)))
+		return FALSE;
+	/* it leaves the pile now; a refusal brings the realm's contents back */
+	g_hash_table_remove(self->proxy_items, GSIZE_TO_POINTER((gsize)lf_item_get_uid(item)));
+	lf_item_collection_remove(lf_container_get_items(container), item);
+	return TRUE;
+}
+
+/* a pile for every container and body the realm shows; open the nearest */
+static void
+follow_loot(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	g_autoptr(GArray) ids = NULL;
+	g_autoptr(GHashTable) seen = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	gfloat feet[3];
+	gdouble best;
+	guint64 nearest;
+	guint i;
+
+	if (self->loot == NULL)
+		return;
+	lf_session_get_player_position(session, feet);
+	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
+	ids = lf_online_client_list_entities(self->client);
+	best = PROXY_REACH * PROXY_REACH;
+	nearest = 0;
+	for (i = 0; i < ids->len; i++) {
+		LfOnlineEntityKind kind;
+		g_autofree gchar *name = NULL;
+		LfContainer *container;
+		gdouble pos[3];
+		gdouble d;
+		guint32 flags;
+		guint64 *id;
+		gfloat at[3];
+
+		id = &g_array_index(ids, guint64, i);
+		if (!lf_online_client_get_entity(self->client, *id, &kind, &name, pos, NULL, &flags) ||
+		    kind != LF_ONLINE_ENTITY_LOOT)
+			continue;
+		at[0] = (gfloat)pos[0];
+		at[1] = (gfloat)pos[1];
+		at[2] = (gfloat)pos[2];
+		container = (LfContainer *)g_hash_table_lookup(self->proxies, id);
+		if (container == NULL) {
+			/* a slain foe's body lies as a pile; a chest is a treasure pile */
+			container = lf_container_new((flags & LF_WORLD_FOE_DEAD) != 0
+			                             ? LF_CONTAINER_KIND_DROPPED_LOOT
+			                             : LF_CONTAINER_KIND_RANDOM_TREASURE,
+			                             PROXY_LOAD_ID_BASE | (*id & G_GUINT64_CONSTANT(0xFFFFFFFFFFFF)),
+			                             at);
+			lf_container_set_remote(container, TRUE);
+			if (name != NULL && name[0] != '\0')
+				lf_container_set_name(container, name);
+			g_hash_table_insert(self->proxies, g_memdup2(id, sizeof(*id)), container);
+			lf_loot_system_add(self->loot, container);
+		}
+		g_hash_table_add(seen, id);
+		d = (pos[0] - feet[0]) * (pos[0] - feet[0]) + (pos[1] - feet[1]) * (pos[1] - feet[1]) +
+		    (pos[2] - feet[2]) * (pos[2] - feet[2]);
+		if (d < best) {
+			best = d;
+			nearest = *id;
+		}
+	}
+	g_hash_table_iter_init(&iter, self->proxies);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		if (g_hash_table_contains(seen, key))
+			continue;
+		drop_proxy(self, LF_CONTAINER(value));
+		g_hash_table_iter_remove(&iter);
+	}
+	/* the nearest within reach: what it holds, once (again after a second) */
+	if (nearest != 0 && (nearest != self->looked_into ||
+	                     g_get_monotonic_time() - self->looked_at_us > 5 * G_USEC_PER_SEC)) {
+		if (lf_online_world_request(self->world, LF_WORLD_ACTION_OPEN, nearest, NULL, 0)) {
+			self->looked_into = nearest;
+			self->looked_at_us = g_get_monotonic_time();
+		}
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Locks and bashing                                                  */
+
+/*
+ * The player works a door of a realm room: the activation is the
+ * realm's (consumed here): steal mode picks the lock (pick), any other
+ * mode opens or shuts it (use).
+ */
+static gboolean
+on_activate(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	LfSceneObject *object;
+	g_autofree gchar *mode = NULL;
+	gfloat at[3];
+	guint64 door;
+
+	self = (LfWorldGame *)user_data;
+	if (!self->deferring)
+		return FALSE;
+	object = LF_IS_SCENE_OBJECT(lf_hook_event_get_subject(event))
+	         ? LF_SCENE_OBJECT(lf_hook_event_get_subject(event)) : NULL;
+	if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+		return FALSE;
+	lf_scene_object_get_position(object, at);
+	door = server_door_at(self, at);
+	if (door == 0)
+		return FALSE;
+	mode = field_dup(event, "mode", "grab");
+	lf_online_world_request(self->world, g_strcmp0(mode, "steal") == 0 ? LF_WORLD_ACTION_PICK
+	                                                                   : LF_WORLD_ACTION_USE,
+	                        door, NULL, 0);
+	return TRUE;
+}
+
+/* a swing that hit nothing may hit a realm door in front: a bash */
+static void
+on_melee_miss(
+	LfMelee  *melee,
+	LfEntity *target,
+	gpointer  user_data
+){
+	g_autoptr(GArray) ids = NULL;
+	LfWorldGame *self;
+	gfloat feet[3];
+	gfloat yaw;
+	gdouble forward[2];
+	gdouble best;
+	guint64 door;
+	guint i;
+
+	(void)melee;
+	self = (LfWorldGame *)user_data;
+	if (target != NULL || !self->deferring || self->session == NULL)
+		return;
+	lf_session_get_player_position(self->session, feet);
+	lf_session_get_player_look(self->session, &yaw, NULL);
+	/* LfCameraRig: 0 degrees looks along +Z */
+	forward[0] = sin((gdouble)yaw * G_PI / 180.0);
+	forward[1] = cos((gdouble)yaw * G_PI / 180.0);
+	ids = lf_online_client_list_entities(self->client);
+	best = BASH_REACH;
+	door = 0;
+	for (i = 0; i < ids->len; i++) {
+		LfOnlineEntityKind kind;
+		gdouble pos[3];
+		gdouble dx;
+		gdouble dz;
+		gdouble d;
+		guint64 id;
+
+		id = g_array_index(ids, guint64, i);
+		if (!lf_online_client_get_entity(self->client, id, &kind, NULL, pos, NULL, NULL) ||
+		    kind != LF_ONLINE_ENTITY_DOOR)
+			continue;
+		dx = pos[0] - feet[0];
+		dz = pos[2] - feet[2];
+		d = sqrt(dx * dx + dz * dz);
+		/* in front: within 60 degrees of the look */
+		if (d < best && (d < 0.3 || (dx * forward[0] + dz * forward[1]) / d > 0.5)) {
+			best = d;
+			door = id;
+		}
+	}
+	if (door != 0)
+		lf_online_world_request(self->world, LF_WORLD_ACTION_BASH, door, NULL, 0);
+}
+
+/*
+ * The realm's weather: the server rolls each realm day's six climate
+ * weathers and tells every player; they go into the session's weather
+ * as a restored state with the realm's day, so the session's own daily
+ * roll never runs for a day the realm told, and the next weather update
+ * outside applies the realm's slot.
  */
 static void
 realm_weather(
 	LfWorldGame *self,
 	LfSession   *session
 ){
-	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder slots;
+	GVariantDict dict;
+	guint8 values[LF_WORLD_WEATHER_SLOTS];
 	LfWeather *weather;
-	LfWorldTime *clock;
-	const gchar *realm;
-	guint64 seed;
 	gint64 day;
+	guint i;
 
+	if (!self->weather_dirty)
+		return;
 	weather = lf_session_get_weather(session);
-	clock = lf_session_get_world_time(session);
-	if (weather == NULL || clock == NULL || !lf_online_world_has_clock(self->world))
+	if (weather == NULL || !lf_online_world_get_weather(self->world, &day, values))
 		return;
-	day = (gint64)(lf_world_time_to_seconds(clock) / 86400);
-	if (day == self->weather_day)
-		return;
-	self->weather_day = day;
-	realm = lf_online_client_get_realm_name(self->client);
-	/* FNV-1a over the realm's name, then the day mixed in */
-	seed = G_GUINT64_CONSTANT(14695981039346656037);
-	for (; realm != NULL && *realm != '\0'; realm++)
-		seed = (seed ^ (guint8)*realm) * G_GUINT64_CONSTANT(1099511628211);
-	seed ^= (guint64)day * G_GUINT64_CONSTANT(0x9e3779b97f4a7c15);
-	random = lf_random_new(seed);
-	lf_weather_roll_climate_weathers(weather, lf_world_time_get_season(clock), random);
+	self->weather_dirty = FALSE;
+	state = lf_weather_save_state(weather);
+	g_variant_builder_init(&slots, G_VARIANT_TYPE("ai"));
+	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+		g_variant_builder_add(&slots, "i", (gint32)values[i]);
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert_value(&dict, "slots", g_variant_builder_end(&slots));
+	g_variant_dict_insert(&dict, "day", "x", day);
+	g_variant_dict_insert(&dict, "initialized", "b", TRUE);
+	if (!lf_weather_restore_state(weather, g_variant_dict_end(&dict), &error))
+		g_warning("online world: the realm's weather: %s", error->message);
 }
 
 /* whether the server runs the room the client is in */
@@ -730,6 +1103,7 @@ detach(LfWorldGame *self)
 		LfMacroRunner *runner;
 
 		drop_puppets(self);
+		drop_proxies(self);
 		runner = lf_macro_runner_get_for_session(self->session);
 		if (runner != NULL)
 			lf_macro_runner_unregister_owner(runner, LF_WORLD_SLASH_OWNER);
@@ -741,12 +1115,23 @@ detach(LfWorldGame *self)
 		lf_hook_bus_disconnect(self->hooks, self->rest_id);
 		lf_hook_bus_disconnect(self->hooks, self->door_id);
 		lf_hook_bus_disconnect(self->hooks, self->travel_id);
+		lf_hook_bus_disconnect(self->hooks, self->activate_id);
 		g_clear_object(&self->hooks);
+	}
+	if (self->loot != NULL) {
+		g_clear_signal_handler(&self->take_id, self->loot);
+		g_object_remove_weak_pointer(G_OBJECT(self->loot), (gpointer *)&self->loot);
+		self->loot = NULL;
+	}
+	if (self->melee != NULL) {
+		g_clear_signal_handler(&self->miss_id, self->melee);
+		g_object_remove_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
+		self->melee = NULL;
 	}
 	self->deferring = FALSE;
 	self->commands = FALSE;
 	self->travelling = FALSE;
-	self->weather_day = -1;
+	self->weather_dirty = TRUE;
 	g_clear_pointer(&self->cleared, g_free);
 }
 
@@ -768,6 +1153,19 @@ attach(
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 	self->travel_id = lf_hook_bus_connect(self->hooks, LF_HOOK_TRAVEL_REQUEST, on_travel_request,
 	                                      self, NULL, LF_HOOK_PRIORITY_DEFAULT);
+	/* early: the realm's doors are worked before anything local runs */
+	self->activate_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ACTIVATE, on_activate, self, NULL,
+	                                        LF_HOOK_PRIORITY_EARLY);
+	self->loot = lf_session_get_loot(session);
+	if (self->loot != NULL) {
+		g_object_add_weak_pointer(G_OBJECT(self->loot), (gpointer *)&self->loot);
+		self->take_id = g_signal_connect(self->loot, "remote-take", G_CALLBACK(on_remote_take), self);
+	}
+	self->melee = lf_session_get_melee(session);
+	if (self->melee != NULL) {
+		g_object_add_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
+		self->miss_id = g_signal_connect(self->melee, "miss", G_CALLBACK(on_melee_miss), self);
+	}
 	self->clock_dirty = TRUE;
 }
 
@@ -795,7 +1193,8 @@ lf_world_game_update(
 			drop_puppets(self);
 		self->deferring = FALSE;
 		self->travelling = FALSE;
-		self->weather_day = -1;
+		self->weather_dirty = TRUE;
+		drop_proxies(self);
 		return;
 	}
 
@@ -814,8 +1213,10 @@ lf_world_game_update(
 
 	run = room_is_run(self);
 	if (!run) {
-		if (self->deferring)
+		if (self->deferring) {
 			drop_puppets(self);
+			drop_proxies(self);
+		}
 		self->deferring = FALSE;
 		return;
 	}
@@ -829,6 +1230,7 @@ lf_world_game_update(
 	}
 	follow_foes(self, session);
 	follow_doors(self, session);
+	follow_loot(self, session);
 }
 
 gboolean
@@ -1292,12 +1694,15 @@ lf_world_game_new(LfOnlineClient *client)
 	self->world = (LfOnlineWorld *)g_object_ref(lf_online_world_get_for_client(client));
 	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->echoes = g_hash_table_new(g_direct_hash, g_direct_equal);
-	self->weather_day = -1;
+	self->proxies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
+	self->proxy_items = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->weather_dirty = TRUE;
 	self->event_id = g_signal_connect(self->world, "event", G_CALLBACK(on_event), self);
 	self->granted_id = g_signal_connect(self->world, "granted", G_CALLBACK(on_granted), self);
 	self->clock_id = g_signal_connect(self->world, "clock", G_CALLBACK(on_clock), self);
 	self->changed_id = g_signal_connect(self->world, "changed", G_CALLBACK(on_changed), self);
 	self->cloud_id = g_signal_connect(self->world, "cloud-save", G_CALLBACK(on_cloud_save), self);
+	self->journey_id = g_signal_connect(self->world, "journey", G_CALLBACK(on_journey), self);
 	return self;
 }
 
@@ -1312,11 +1717,14 @@ lf_world_game_free(LfWorldGame *self)
 	g_clear_signal_handler(&self->clock_id, self->world);
 	g_clear_signal_handler(&self->changed_id, self->world);
 	g_clear_signal_handler(&self->cloud_id, self->world);
+	g_clear_signal_handler(&self->journey_id, self->world);
 	g_free(self->last_download);
 	g_clear_object(&self->world);
 	if (self->client != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->client), (gpointer *)&self->client);
 	g_hash_table_unref(self->puppets);
 	g_hash_table_unref(self->echoes);
+	g_hash_table_unref(self->proxies);
+	g_hash_table_unref(self->proxy_items);
 	g_free(self);
 }
