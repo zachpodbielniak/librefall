@@ -74,6 +74,12 @@ G_BEGIN_DECLS
 #define LF_ONLINE_MAX_TEXT (2048)
 
 /**
+ * LF_ONLINE_MAX_COINS:
+ * The largest amount of gold any market or trade message names (M18).
+ */
+#define LF_ONLINE_MAX_COINS (G_GINT64_CONSTANT(1000000000000))
+
+/**
  * LfOnlineOpcode:
  * @LF_ONLINE_OPCODE_HELLO: client: the first message, "(usyssss)":
  *   protocol, librefall version, #LfOnlineMode, account, secret (password
@@ -89,6 +95,13 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_PING: client: a latency probe, "(x)": client time in
  *   microseconds (nick "ping")
  * @LF_ONLINE_OPCODE_BYE: client: an orderly logout, "()" (nick "bye")
+ * @LF_ONLINE_OPCODE_TRADE: client (M18): a trade action, "(usxa{sv})":
+ *   #LfTradeAction, the partner's account (or ""), a number (gold, an
+ *   item index), an item state (empty unless offering an item)
+ *   (nick "trade")
+ * @LF_ONLINE_OPCODE_MARKET: client (M18): a market request, "(tua{sv})":
+ *   the client's request id (nonzero), #LfMarketAction, its arguments
+ *   (nick "market")
  * @LF_ONLINE_OPCODE_WELCOME: server: the login succeeded,
  *   "(ussssssxbtu)": protocol, server version, realm name, message of the
  *   day, account, display name, session token, token expiry (Unix
@@ -105,6 +118,14 @@ G_BEGIN_DECLS
  *   client time echoed, server Unix time in microseconds (nick "pong")
  * @LF_ONLINE_OPCODE_NOTICE: server: a notice, "(us)": #LfOnlineNoticeKind,
  *   text (nick "notice")
+ * @LF_ONLINE_OPCODE_TRADE_STATE: server (M18): the player's trade,
+ *   "(tussxa(sa{sv})xa(sa{sv})bbs)": trade id, #LfTradeState, partner
+ *   account, partner name, the player's gold and items (market item id,
+ *   state), the partner's gold and items, the player's and the partner's
+ *   confirmation, a message (nick "trade-state")
+ * @LF_ONLINE_OPCODE_MARKET_REPLY: server (M18): "(tuua{sv})": the request
+ *   id (0 for a pushed notice), #LfMarketAction, #LfMarketStatus, the body
+ *   (nick "market-reply")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -117,11 +138,15 @@ typedef enum {
 	LF_ONLINE_OPCODE_ACK = 4,
 	LF_ONLINE_OPCODE_PING = 5,
 	LF_ONLINE_OPCODE_BYE = 6,
+	LF_ONLINE_OPCODE_TRADE = 7,
+	LF_ONLINE_OPCODE_MARKET = 8,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
 	LF_ONLINE_OPCODE_PONG = 67,
-	LF_ONLINE_OPCODE_NOTICE = 68
+	LF_ONLINE_OPCODE_NOTICE = 68,
+	LF_ONLINE_OPCODE_TRADE_STATE = 69,
+	LF_ONLINE_OPCODE_MARKET_REPLY = 70
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

@@ -23,6 +23,14 @@
  *     format 3: document step 2 -> 3 adds "settings" v1 {}; "profile" v3
  *               names display-name s (was name) and adds role s,
  *               created x and last-seen x
+ *     format 4: (document step 3 -> 4 changed realm records only)
+ *   realm record, format 4 (M18): document step 3 -> 4 adds "market" v1
+ *               {next-lot t, next-item t, next-trade t}
+ *   house record (M18, from format 4): "house" v1 {id s, region i},
+ *               "listings" v1 {entries aa{sv}}, "history" v1
+ *               {kinds a{sv}: kind -> a(xx) price and time}
+ *   mailbox record (M18, from format 4): "mailbox" v1 {next t,
+ *               entries aa{sv}}
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -37,16 +45,29 @@
 
 G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_HOUSE, "house"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
 #define STATS_SECTION_VERSION    (1)
 #define PROFILE_SECTION_VERSION  (3)
 #define SETTINGS_SECTION_VERSION (1)
+/* M18 (U18.1) */
+#define MARKET_SECTION_VERSION   (1)
+#define HOUSE_SECTION_VERSION    (1)
+#define LISTINGS_SECTION_VERSION (1)
+#define HISTORY_SECTION_VERSION  (1)
+#define MAILBOX_SECTION_VERSION  (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
+#define HOUSE_KEY_PREFIX "librefall/house/"
+#define MAILBOX_KEY_PREFIX "librefall/mailbox/"
+
+/* the first format a market record kind exists in */
+#define MARKET_RECORDS_FORMAT (4)
 
 struct _LfServerStore {
 	GObject      parent_instance;
@@ -55,6 +76,7 @@ struct _LfServerStore {
 	GHashTable  *revisions;    /* key -> guint64*: the revision last read or written */
 	GVariant    *stats;        /* the realm's stats section, after load_realm */
 	GHashTable  *settings;     /* account -> its "settings" section, kept across saves */
+	GHashTable  *realm_extra;  /* realm section name -> GVariant* (M18: "market") */
 	guint        conversions;
 };
 
@@ -132,6 +154,41 @@ realm_document_2_to_3(
 		g_variant_dict_insert(&stats, "peak-players", "u", (guint32)0);
 		lrg_save_document_set_section(document, "stats", g_variant_dict_end(&stats), 1);
 	}
+	return TRUE;
+}
+
+/* format 3 -> 4 (M18): the market's id counters */
+static gboolean
+realm_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	GVariantDict market;
+
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "market")) {
+		g_variant_dict_init(&market, NULL);
+		g_variant_dict_insert(&market, "next-lot", "t", (guint64)1);
+		g_variant_dict_insert(&market, "next-item", "t", (guint64)1);
+		g_variant_dict_insert(&market, "next-trade", "t", (guint64)1);
+		lrg_save_document_set_section(document, "market", g_variant_dict_end(&market),
+		                              MARKET_SECTION_VERSION);
+	}
+	return TRUE;
+}
+
+/* format 3 -> 4 changed realm records only */
+static gboolean
+account_document_3_to_4(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)document;
+	(void)user_data;
+	(void)error;
 	return TRUE;
 }
 
@@ -291,7 +348,11 @@ build_migrator(LfServerRecordKind kind)
 	if (kind == LF_SERVER_RECORD_REALM) {
 		lrg_save_migrator_set_section_version(migrator, "realm", REALM_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "stats", STATS_SECTION_VERSION);
-		ok = lrg_save_migrator_add_document_step(migrator, 1,
+		lrg_save_migrator_set_section_version(migrator, "market", MARKET_SECTION_VERSION);
+		ok = lrg_save_migrator_add_document_step(migrator, 3,
+		         "realm: the market's id counters",
+		         realm_document_3_to_4, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 1,
 		         "realm: format 2 changed account records only",
 		         realm_document_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 2,
@@ -303,10 +364,22 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_section_step(migrator, "realm", 2,
 		         "realm: the entity counter and the protocol served",
 		         realm_section_2_to_3, NULL, NULL, &error);
+	} else if (kind == LF_SERVER_RECORD_HOUSE) {
+		/* market records begin at format 4: no steps yet */
+		lrg_save_migrator_set_section_version(migrator, "house", HOUSE_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "listings", LISTINGS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "history", HISTORY_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
+		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
+		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
-		ok = lrg_save_migrator_add_document_step(migrator, 1,
+		ok = lrg_save_migrator_add_document_step(migrator, 3,
+		         "account: format 4 changed realm records only",
+		         account_document_3_to_4, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 1,
 		         "account: the player section is the profile",
 		         account_document_1_to_2, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 2,
@@ -329,23 +402,16 @@ build_migrator(LfServerRecordKind kind)
 static LrgSaveMigrator *
 get_migrator(LfServerRecordKind kind)
 {
-	static gsize realm_once = 0;
-	static gsize account_once = 0;
-	static LrgSaveMigrator *realm = NULL;
-	static LrgSaveMigrator *account = NULL;
+	static gsize once[LF_SERVER_RECORD_MAILBOX + 1] = { 0, 0, 0, 0 };
+	static LrgSaveMigrator *migrators[LF_SERVER_RECORD_MAILBOX + 1] = { NULL, NULL, NULL, NULL };
 
-	if (kind == LF_SERVER_RECORD_REALM) {
-		if (g_once_init_enter(&realm_once)) {
-			realm = build_migrator(LF_SERVER_RECORD_REALM);
-			g_once_init_leave(&realm_once, 1);
-		}
-		return realm;
+	if ((guint)kind > LF_SERVER_RECORD_MAILBOX)
+		kind = LF_SERVER_RECORD_ACCOUNT;
+	if (g_once_init_enter(&once[kind])) {
+		migrators[kind] = build_migrator(kind);
+		g_once_init_leave(&once[kind], 1);
 	}
-	if (g_once_init_enter(&account_once)) {
-		account = build_migrator(LF_SERVER_RECORD_ACCOUNT);
-		g_once_init_leave(&account_once, 1);
-	}
-	return account;
+	return migrators[kind];
 }
 
 GVariant *
@@ -374,6 +440,14 @@ lf_server_store_convert(
 	if (document == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server %s record: %s",
 		            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind), local->message);
+		return NULL;
+	}
+	if ((kind == LF_SERVER_RECORD_HOUSE || kind == LF_SERVER_RECORD_MAILBOX) &&
+	    lrg_save_document_get_format_version(document) < MARKET_RECORDS_FORMAT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
+		            "server %s record: format %u is older than the market",
+		            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind),
+		            lrg_save_document_get_format_version(document));
 		return NULL;
 	}
 	if (!lrg_save_migrator_migrate_document(get_migrator(kind), document, &applied, &local)) {
@@ -415,6 +489,7 @@ lf_server_store_finalize(GObject *object)
 	g_clear_pointer(&self->revisions, g_hash_table_unref);
 	g_clear_pointer(&self->stats, g_variant_unref);
 	g_clear_pointer(&self->settings, g_hash_table_unref);
+	g_clear_pointer(&self->realm_extra, g_hash_table_unref);
 
 	G_OBJECT_CLASS(lf_server_store_parent_class)->finalize(object);
 }
@@ -431,6 +506,21 @@ lf_server_store_init(LfServerStore *self)
 	self->revisions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->settings = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                       (GDestroyNotify)g_variant_unref);
+	self->realm_extra = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                          (GDestroyNotify)g_variant_unref);
+}
+
+/* the market's counters of a new realm (and of realm step 3 -> 4) */
+static GVariant *
+new_market_section(void)
+{
+	GVariantDict market;
+
+	g_variant_dict_init(&market, NULL);
+	g_variant_dict_insert(&market, "next-lot", "t", (guint64)1);
+	g_variant_dict_insert(&market, "next-item", "t", (guint64)1);
+	g_variant_dict_insert(&market, "next-trade", "t", (guint64)1);
+	return g_variant_ref_sink(g_variant_dict_end(&market));
 }
 
 LfServerStore *
@@ -639,6 +729,7 @@ lf_server_store_load_realm(
 		g_variant_dict_insert(&stats, "logins", "t", (guint64)0);
 		g_variant_dict_insert(&stats, "peak-players", "u", (guint32)0);
 		stats_state = g_variant_ref_sink(g_variant_dict_end(&stats));
+		g_hash_table_replace(self->realm_extra, g_strdup("market"), new_market_section());
 		if (!lf_server_store_save_realm(self, realm_state, stats_state, error))
 			return NULL;
 		return g_variant_ref(realm_state);
@@ -647,6 +738,20 @@ lf_server_store_load_realm(
 	self->stats = lrg_save_document_get_section(document, "stats");
 	if (self->stats != NULL)
 		g_variant_ref(self->stats);
+	{
+		g_auto(GStrv) names = NULL;
+		guint i;
+
+		/* every other section rides along with each realm write */
+		g_hash_table_remove_all(self->realm_extra);
+		names = lrg_save_document_get_section_names(document);
+		for (i = 0; names != NULL && names[i] != NULL; i++) {
+			if (g_strcmp0(names[i], "realm") == 0 || g_strcmp0(names[i], "stats") == 0)
+				continue;
+			g_hash_table_replace(self->realm_extra, g_strdup(names[i]),
+			                     g_variant_ref(lrg_save_document_get_section(document, names[i])));
+		}
+	}
 	if (!lrg_save_document_has_section(document, "realm")) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: the realm record has no realm");
 		return NULL;
@@ -698,6 +803,18 @@ lf_server_store_save_realm(
 	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
 	lrg_save_document_set_section(document, "realm", realm_owned, REALM_SECTION_VERSION);
 	lrg_save_document_set_section(document, "stats", stats_owned, STATS_SECTION_VERSION);
+	{
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, self->realm_extra);
+		while (g_hash_table_iter_next(&iter, &key, &value))
+			lrg_save_document_set_section(document, (const gchar *)key, (GVariant *)value,
+			                              lrg_save_migrator_get_section_version(
+			                                  get_migrator(LF_SERVER_RECORD_REALM),
+			                                  (const gchar *)key));
+	}
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
 	if (!write_document(self, REALM_KEY, out, NULL, 0, error))
 		return FALSE;
@@ -766,6 +883,195 @@ lf_server_store_save_account(
 	                              settings != NULL ? settings :
 	                              g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0),
 	                              SETTINGS_SECTION_VERSION);
+	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
+	return write_document(self, key, out, NULL, 0, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* M18 (U18.1): market records and the realm's extra sections         */
+
+gpointer
+lf_server_store_get_backend(LfServerStore *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return self->store;
+}
+
+GVariant *
+lf_server_store_load_realm_section(
+	LfServerStore  *self,
+	const gchar    *name,
+	GError        **error
+){
+	GVariant *value;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+
+	value = (GVariant *)g_hash_table_lookup(self->realm_extra, name);
+	if (value == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "server store: no realm section %s", name);
+		return NULL;
+	}
+	return g_variant_ref(value);
+}
+
+gboolean
+lf_server_store_save_realm_section(
+	LfServerStore  *self,
+	const gchar    *name,
+	GVariant       *value,
+	GError        **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) previous = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) local = NULL;
+	guint64 revision;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(name != NULL && value != NULL, FALSE);
+
+	owned = g_variant_ref_sink(value);
+	if (g_strcmp0(name, "realm") == 0 || g_strcmp0(name, "stats") == 0 ||
+	    lrg_save_migrator_get_section_version(get_migrator(LF_SERVER_RECORD_REALM), name) == 0 ||
+	    !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: %s is not a realm section a service may write", name);
+		return FALSE;
+	}
+	/* the realm section itself is re-read: the record holds all of them */
+	bytes = lrg_mmo_store_read(self->store, REALM_KEY, &revision, &local);
+	if (bytes == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "server store: the realm is not created");
+		return FALSE;
+	}
+	{
+		g_autoptr(GVariant) stored = NULL;
+		g_autoptr(LrgSaveDocument) document = NULL;
+
+		stored = g_variant_ref_sink(g_variant_new_from_bytes(
+			G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), bytes, FALSE));
+		document = lrg_save_document_new_from_variant(stored, error);
+		if (document == NULL || !lrg_save_document_has_section(document, "realm")) {
+			if (error != NULL && *error == NULL)
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: no realm section");
+			return FALSE;
+		}
+		realm = g_variant_ref(lrg_save_document_get_section(document, "realm"));
+	}
+	previous = g_hash_table_lookup(self->realm_extra, name) != NULL
+	           ? g_variant_ref((GVariant *)g_hash_table_lookup(self->realm_extra, name)) : NULL;
+	g_hash_table_replace(self->realm_extra, g_strdup(name), g_variant_ref(owned));
+	if (!lf_server_store_save_realm(self, realm, NULL, error)) {
+		/* a failed write leaves the cache as it was */
+		if (previous != NULL)
+			g_hash_table_replace(self->realm_extra, g_strdup(name), g_variant_ref(previous));
+		else
+			g_hash_table_remove(self->realm_extra, name);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* the key of a market record; NULL for a bad kind or name */
+static gchar *
+market_key(
+	LfServerRecordKind  kind,
+	const gchar        *name
+){
+	if (!lf_online_account_is_valid(name))
+		return NULL;
+	if (kind == LF_SERVER_RECORD_HOUSE)
+		return g_strconcat(HOUSE_KEY_PREFIX, name, NULL);
+	if (kind == LF_SERVER_RECORD_MAILBOX)
+		return g_strconcat(MAILBOX_KEY_PREFIX, name, NULL);
+	return NULL;
+}
+
+GVariant *
+lf_server_store_load_sections(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autofree gchar *key = NULL;
+	g_auto(GStrv) names = NULL;
+	GVariantBuilder builder;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	key = market_key(kind, name);
+	if (key == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad market record name");
+		return NULL;
+	}
+	document = read_document(self, kind, key, error);
+	if (document == NULL)
+		return NULL;
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	names = lrg_save_document_get_section_names(document);
+	for (i = 0; names != NULL && names[i] != NULL; i++)
+		g_variant_builder_add(&builder, "{sv}", names[i], lrg_save_document_get_section(document, names[i]));
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+gboolean
+lf_server_store_save_sections(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GVariant            *sections,
+	GError             **error
+){
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) out = NULL;
+	g_autofree gchar *key = NULL;
+	GVariantIter iter;
+	const gchar *section_name;
+	GVariant *value;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(sections != NULL, FALSE);
+
+	owned = g_variant_ref_sink(sections);
+	key = market_key(kind, name);
+	if (key == NULL || !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad market record");
+		return FALSE;
+	}
+	document = lrg_save_document_new(LF_SERVER_STATE_FORMAT);
+	g_variant_iter_init(&iter, owned);
+	while (g_variant_iter_next(&iter, "{&sv}", &section_name, &value)) {
+		guint version;
+
+		/* only known sections, at their current version: never an unversioned key */
+		version = lrg_save_migrator_get_section_version(get_migrator(kind), section_name);
+		if (version == 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "server store: %s records have no section %s",
+			            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind), section_name);
+			g_variant_unref(value);
+			return FALSE;
+		}
+		lrg_save_document_set_section(document, section_name, value, version);
+		g_variant_unref(value);
+	}
+	if (cached_revision(self, key) == 0) {
+		guint64 revision;
+		g_autoptr(GBytes) existing = NULL;
+		g_autoptr(GError) missing = NULL;
+
+		/* a record written before but not read by this store: its revision */
+		existing = lrg_mmo_store_read(self->store, key, &revision, &missing);
+		if (existing != NULL)
+			cache_revision(self, key, revision);
+	}
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
 	return write_document(self, key, out, NULL, 0, error);
 }

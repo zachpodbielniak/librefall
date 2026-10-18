@@ -11,7 +11,8 @@
  * tree); stores are SQLite files in a temporary directory.
  *
  * What is checked:
- *   - account and realm records of formats 1 and 2 convert to format 3
+ *   - account and realm records of formats 1, 2 and 3 convert to format 4
+ *     (M18: the realm's market section; market records begin at 4)
  *     field by field, the v1 -> v3 jump in one conversion through both
  *     document steps and both section steps;
  *   - a current record converts with no step;
@@ -118,7 +119,7 @@ test_account_v1(void)
 	stored = load_fixture("v1/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	profile = section(converted, "profile", &version);
 	g_assert_cmpuint(version, ==, 3);
 	assert_profile_v3(profile, "Wren", "exterior:100,200", 1.5, 2.0, -3.25);
@@ -155,7 +156,7 @@ test_account_v2(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* the document step 2 -> 3 and the profile step 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	profile = section(converted, "profile", NULL);
 	assert_profile_v3(profile, "Wren", "dungeon:101,200", 1.0, 2.0, 3.0);
 }
@@ -173,7 +174,7 @@ test_account_v3(void)
 	stored = load_fixture("v3/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 1);
 	profile = section(converted, "profile", NULL);
 	g_assert_true(g_variant_lookup(profile, "role", "&s", &role));
 	g_assert_cmpstr(role, ==, "moderator");
@@ -199,7 +200,7 @@ test_realm(void)
 	stored = load_fixture("v1/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "name", "&s", &text));
@@ -224,10 +225,199 @@ test_realm(void)
 	stored = load_fixture("v2/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
 	g_assert_cmpstr(text, ==, "Mind the rats");
+}
+
+/* M18: format 3 -> 4 gives the realm its market counters */
+static void
+test_realm_v3(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) stats = NULL;
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	guint64 next;
+	guint64 logins;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v3/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	realm = section(converted, "realm", &version);
+	g_assert_cmpuint(version, ==, 3);
+	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
+	g_assert_cmpstr(text, ==, "Mind the market");
+	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
+	g_assert_cmpuint(next, ==, 4242);
+	stats = section(converted, "stats", NULL);
+	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
+	g_assert_cmpuint(logins, ==, 77);
+	market = section(converted, "market", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-lot", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-item", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-trade", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+}
+
+/* M18: house and mailbox records are current at format 4, refused before */
+static void
+test_market_records(void)
+{
+	g_autoptr(GVariant) house = NULL;
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) listings = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) first = NULL;
+	g_autoptr(GVariant) old = NULL;
+	g_autoptr(LfMarketItem) item = NULL;
+	g_autoptr(LfServerDelivery) delivery = NULL;
+	g_autoptr(GVariant) item_record = NULL;
+	g_autoptr(GError) error = NULL;
+	guint steps;
+
+	house = load_fixture("v4/house-realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, house, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	listings = section(converted, "listings", NULL);
+	entries = g_variant_lookup_value(listings, "entries", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
+	first = g_variant_get_child_value(entries, 0);
+	item_record = g_variant_lookup_value(first, "item", G_VARIANT_TYPE_VARDICT);
+	item = lf_market_item_new_from_variant(item_record, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_market_item_get_id(item), ==, "i3");
+	g_assert_cmpstr(lf_market_item_get_name(item), ==, "Steel Longsword");
+	g_assert_cmpint(lf_market_item_get_tier(item), ==, LF_ITEM_TIER_RARE);
+	g_assert_cmpstr(lf_market_item_get_slot(item), ==, "right-hand");
+	g_assert_cmpstr(lf_market_item_get_kind(item), ==, "3:5");
+	g_assert_true(lf_server_item_rules_check_state(lf_market_item_get_state(item), &error));
+	g_assert_no_error(error);
+
+	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&entries, g_variant_unref);
+	g_clear_pointer(&first, g_variant_unref);
+	mailbox = load_fixture("v4/mailbox-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_MAILBOX, mailbox, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	{
+		g_autoptr(GVariant) box = section(converted, "mailbox", NULL);
+
+		entries = g_variant_lookup_value(box, "entries", G_VARIANT_TYPE("aa{sv}"));
+	}
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 2);
+	first = g_variant_get_child_value(entries, 1);
+	delivery = lf_server_delivery_new_from_variant(first, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_server_delivery_get_id(delivery), ==, 2);
+	g_assert_cmpint(lf_server_delivery_get_kind(delivery), ==, LF_MARKET_DELIVERY_RETURNED);
+	g_assert_cmpstr(lf_market_item_get_name(lf_server_delivery_get_item(delivery)), ==, "Iron Dagger");
+
+	/* a market record older than the market is refused, never guessed at */
+	old = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'house': <@a{sv} {}>}, {'house': uint32 1})", NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&converted, g_variant_unref);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, old, NULL, &error);
+	g_assert_null(converted);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+	g_clear_error(&error);
+}
+
+/* M18: market records and the realm's market section through a store */
+static void
+test_market_store(void)
+{
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) house = NULL;
+	g_autoptr(GVariant) result = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+	GVariantDict outer;
+	guint64 next;
+	gint32 region;
+
+	store = lf_server_store_new(":memory:", &error);
+	g_assert_no_error(error);
+	/* a new realm has its market section at once */
+	realm = lf_server_store_load_realm(store, "Market Realm", &error);
+	g_assert_no_error(error);
+	market = lf_server_store_load_realm_section(store, "market", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(market, "next-lot", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+	g_clear_pointer(&market, g_variant_unref);
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "next-lot", "t", (guint64)40);
+	g_variant_dict_insert(&dict, "next-item", "t", (guint64)41);
+	g_variant_dict_insert(&dict, "next-trade", "t", (guint64)42);
+	g_assert_true(lf_server_store_save_realm_section(store, "market", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	/* the realm's own saves keep the market section */
+	g_assert_true(lf_server_store_save_realm(store, realm, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&realm, g_variant_unref);
+	realm = lf_server_store_load_realm(store, "Other", &error);
+	g_assert_no_error(error);
+	market = lf_server_store_load_realm_section(store, "market", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(market, "next-trade", "t", &next));
+	g_assert_cmpuint(next, ==, 42);
+	/* services may not write the realm's own sections or unknown ones */
+	g_assert_false(lf_server_store_save_realm_section(store, "realm",
+		g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_server_store_save_realm_section(store, "loot",
+		g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+
+	/* a house record: no record yet, written, read back */
+	result = lf_server_store_load_sections(store, LF_SERVER_RECORD_HOUSE, "region-3", &error);
+	g_assert_null(result);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_variant_dict_init(&outer, NULL);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "id", "s", "region-3");
+	g_variant_dict_insert(&dict, "region", "i", (gint32)3);
+	g_variant_dict_insert_value(&outer, "house", g_variant_dict_end(&dict));
+	g_assert_true(lf_server_store_save_sections(store, LF_SERVER_RECORD_HOUSE, "region-3",
+	                                            g_variant_dict_end(&outer), &error));
+	g_assert_no_error(error);
+	sections = lf_server_store_load_sections(store, LF_SERVER_RECORD_HOUSE, "region-3", &error);
+	g_assert_no_error(error);
+	house = g_variant_lookup_value(sections, "house", G_VARIANT_TYPE_VARDICT);
+	g_assert_true(g_variant_lookup(house, "region", "i", &region));
+	g_assert_cmpint(region, ==, 3);
+	/* an unknown section is never written unversioned */
+	g_variant_dict_init(&outer, NULL);
+	g_variant_dict_insert(&outer, "secret", "s", "x");
+	g_assert_false(lf_server_store_save_sections(store, LF_SERVER_RECORD_HOUSE, "region-3",
+	                                             g_variant_dict_end(&outer), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_null(lf_server_store_load_sections(store, LF_SERVER_RECORD_MAILBOX, "../x", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
 }
 
 static void
@@ -241,7 +431,7 @@ test_refused(void)
 
 	/* a record from a newer server */
 	newer = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		"(uint32 4, {'profile': <@a{sv} {}>}, {'profile': uint32 4})", NULL, NULL, &error));
+		"(uint32 5, {'profile': <@a{sv} {}>}, {'profile': uint32 4})", NULL, NULL, &error));
 	g_assert_no_error(error);
 	result = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, newer, NULL, &error);
 	g_assert_null(result);
@@ -337,7 +527,7 @@ test_store_converts(void)
 	g_assert_true(g_variant_equal(again, profile));
 	g_assert_cmpuint(lf_server_store_get_conversions(store), ==, 2);
 
-	/* the old bytes are kept, the record itself is format 3 */
+	/* the old bytes are kept, the record itself is the current format */
 	g_clear_object(&store);
 	raw = lrg_mmo_store_new(path, &error);
 	g_assert_no_error(error);
@@ -524,6 +714,9 @@ main(
 	g_test_add_func("/online/store/account-v2", test_account_v2);
 	g_test_add_func("/online/store/account-v3", test_account_v3);
 	g_test_add_func("/online/store/realm", test_realm);
+	g_test_add_func("/online/store/realm-v3", test_realm_v3);
+	g_test_add_func("/online/store/market-records", test_market_records);
+	g_test_add_func("/online/store/market-store", test_market_store);
 	g_test_add_func("/online/store/refused", test_refused);
 	g_test_add_func("/online/store/converts-on-read", test_store_converts);
 	g_test_add_func("/online/store/new-realm", test_store_new_realm);

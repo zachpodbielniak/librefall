@@ -98,6 +98,7 @@ G_DEFINE_FINAL_TYPE(LfOnlineClient, lf_online_client, G_TYPE_OBJECT)
 enum {
 	SIGNAL_STATE_CHANGED,
 	SIGNAL_NOTICE,
+	SIGNAL_MESSAGE,
 	N_SIGNALS
 };
 
@@ -415,12 +416,20 @@ on_message(
 		g_signal_emit(self, signals[SIGNAL_NOTICE], 0, (gint)kind, text);
 		break;
 	}
+	case LF_ONLINE_OPCODE_TRADE_STATE:
+	case LF_ONLINE_OPCODE_MARKET_REPLY:
+		/* M18: validated already; the services that speak them listen */
+		if (self->state == LF_ONLINE_STATE_ONLINE)
+			g_signal_emit(self, signals[SIGNAL_MESSAGE], 0, opcode, payload);
+		break;
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_INPUT:
 	case LF_ONLINE_OPCODE_ENTER:
 	case LF_ONLINE_OPCODE_ACK:
 	case LF_ONLINE_OPCODE_PING:
 	case LF_ONLINE_OPCODE_BYE:
+	case LF_ONLINE_OPCODE_TRADE:
+	case LF_ONLINE_OPCODE_MARKET:
 	default:
 		break;
 	}
@@ -1062,6 +1071,9 @@ lf_online_client_class_init(LfOnlineClientClass *klass)
 	/* LfOnlineClient::notice (gint LfOnlineNoticeKind, text) */
 	signals[SIGNAL_NOTICE] = g_signal_new("notice", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_STRING);
+	/* LfOnlineClient::message (guint opcode, GVariant payload): M18 */
+	signals[SIGNAL_MESSAGE] = g_signal_new("message", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_VARIANT);
 }
 
 static void

@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (3)
+#define LF_SERVER_STATE_FORMAT (4)
 
 /**
  * LfServerRecordKind:
@@ -45,12 +45,19 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_ACCOUNT: an account's record: section "profile"
  *   (display name, space, position, role, created, last seen) and
  *   "settings" (nick "account")
+ * @LF_SERVER_RECORD_HOUSE: an auction house (M18): sections "house",
+ *   "listings" and "history"; records start at format 4 (nick "house")
+ * @LF_SERVER_RECORD_MAILBOX: an account's market deliveries and trade
+ *   escrow (M18): section "mailbox"; records start at format 4
+ *   (nick "mailbox")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
 typedef enum {
 	LF_SERVER_RECORD_REALM,
-	LF_SERVER_RECORD_ACCOUNT
+	LF_SERVER_RECORD_ACCOUNT,
+	LF_SERVER_RECORD_HOUSE,
+	LF_SERVER_RECORD_MAILBOX
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -203,6 +210,97 @@ lf_server_store_convert(
 	LfServerRecordKind   kind,
 	GVariant            *stored,
 	guint               *steps,
+	GError             **error
+);
+
+/* --- M18 (U18.1): market records and the realm's extra sections --- */
+
+/**
+ * lf_server_store_get_backend:
+ * @self: an #LfServerStore
+ *
+ * The transactional store underneath, shared with the services that keep
+ * their own records in it (the market's balances, unique items and lots
+ * on libregnum's LrgMmoMarket).
+ *
+ * Returns: (transfer none): the LrgMmoStore
+ */
+gpointer
+lf_server_store_get_backend(LfServerStore *self);
+
+/**
+ * lf_server_store_load_realm_section:
+ * @self: an #LfServerStore
+ * @name: a realm section other than "realm" and "stats" (M18: "market")
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the section (a{sv}) after
+ *   lf_server_store_load_realm(), or %NULL with %LF_ERROR_NOT_FOUND
+ */
+GVariant *
+lf_server_store_load_realm_section(
+	LfServerStore  *self,
+	const gchar    *name,
+	GError        **error
+);
+
+/**
+ * lf_server_store_save_realm_section:
+ * @self: an #LfServerStore
+ * @name: a realm section other than "realm" and "stats"
+ * @value: (transfer floating): its new state (a{sv})
+ * @error: return location for a #GError
+ *
+ * Writes the realm record with the section replaced (every other section
+ * kept).
+ *
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_realm_section(
+	LfServerStore  *self,
+	const gchar    *name,
+	GVariant       *value,
+	GError        **error
+);
+
+/**
+ * lf_server_store_load_sections:
+ * @self: an #LfServerStore
+ * @kind: %LF_SERVER_RECORD_HOUSE or %LF_SERVER_RECORD_MAILBOX
+ * @name: the house id or the account
+ * @error: return location for a #GError
+ *
+ * Reads (and if needed converts) a market record.
+ *
+ * Returns: (transfer full) (nullable): its sections by name (a{sv}), or
+ *   %NULL with %LF_ERROR_NOT_FOUND when there is no record yet
+ */
+GVariant *
+lf_server_store_load_sections(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+);
+
+/**
+ * lf_server_store_save_sections:
+ * @self: an #LfServerStore
+ * @kind: %LF_SERVER_RECORD_HOUSE or %LF_SERVER_RECORD_MAILBOX
+ * @name: the house id or the account
+ * @sections: (transfer floating): every section by name (a{sv}), each
+ *   written at its current version
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_sections(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GVariant            *sections,
 	GError             **error
 );
 
