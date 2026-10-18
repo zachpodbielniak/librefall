@@ -212,15 +212,15 @@ GType lf_online_refusal_get_type(void) G_GNUC_CONST;
  * #LfOnlineRefusal values, so a refusal travels from the server's
  * account service through the wire to the client's #GError unchanged.
  */
-#define LF_ONLINE_ERROR (lf_online_error_quark())
+#define LF_ONLINE_ERROR (lf_online_refusal_quark())
 
 /**
- * lf_online_error_quark:
+ * lf_online_refusal_quark:
  *
  * Returns: the #LF_ONLINE_ERROR domain
  */
 GQuark
-lf_online_error_quark(void);
+lf_online_refusal_quark(void);
 
 /**
  * LfOnlineNoticeKind:
@@ -436,6 +436,24 @@ lf_online_room_key_parse(
  */
 gchar *
 lf_online_room_key_for_world(LfWorld *world);
+
+/**
+ * lf_online_parse_address:
+ * @text: "HOST", "HOST:PORT", "[IPV6]" or "[IPV6]:PORT"
+ * @host: (out) (transfer full): the host
+ * @port: (out): the port (%LF_ONLINE_DEFAULT_PORT when absent)
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when @text names a host (letters, digits, '.', '-',
+ *   ':' inside brackets) and a port of 1 to 65535
+ */
+gboolean
+lf_online_parse_address(
+	const gchar  *text,
+	gchar       **host,
+	guint        *port,
+	GError      **error
+);
 
 /**
  * lf_online_versions_compatible:

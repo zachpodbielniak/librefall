@@ -1166,8 +1166,12 @@ lf_ui_magic_prompt_clear(LfUiMagicPrompt *prompt)
 {
 	g_clear_pointer(&prompt->prefix, g_free);
 	g_clear_pointer(&prompt->label, g_free);
-	if (prompt->typed != NULL)
+	if (prompt->typed != NULL) {
+		/* a password typed into a secret prompt does not linger */
+		if (prompt->secret && prompt->typed->len > 0)
+			memset(prompt->typed->str, 0, prompt->typed->len);
 		g_string_free(prompt->typed, TRUE);
+	}
 	prompt->typed = NULL;
 }
 
@@ -1394,7 +1398,14 @@ lf_ui_magic_prompt_show(
 		return;
 	label_name = g_strdup_printf("%sPromptLabel", prompt->prefix);
 	text_name = g_strdup_printf("%sPromptText", prompt->prefix);
-	typed = g_strdup_printf("%s_", prompt->typed->str);
+	if (prompt->secret) {
+		g_autofree gchar *stars = NULL;
+
+		stars = g_strnfill((gsize)g_utf8_strlen(prompt->typed->str, -1), '*');
+		typed = g_strdup_printf("%s_", stars);
+	} else {
+		typed = g_strdup_printf("%s_", prompt->typed->str);
+	}
 	lf_ui_win_set_text(w, label_name, prompt->label);
 	lf_ui_win_set_text(w, text_name, typed);
 }

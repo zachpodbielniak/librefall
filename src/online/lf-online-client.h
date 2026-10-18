@@ -443,6 +443,23 @@ lf_online_client_send(
 	GVariant       *payload
 );
 
+/**
+ * LfOnlineClient::state-changed:
+ * @client: the #LfOnlineClient
+ * @state: the new #LfOnlineState (as an integer)
+ *
+ * Emitted on every change of lf_online_client_get_state().
+ */
+
+/**
+ * LfOnlineClient::notice:
+ * @client: the #LfOnlineClient
+ * @kind: the #LfOnlineNoticeKind (as an integer)
+ * @text: the notice
+ *
+ * Emitted for every notice of the server (the message of the day too).
+ */
+
 G_END_DECLS
 
 #endif /* LF_ONLINE_CLIENT_H */

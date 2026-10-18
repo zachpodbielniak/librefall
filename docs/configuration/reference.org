@@ -225,3 +225,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =dfmod.disabled= | list of strings | =[]= |  | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =morrowind.path= | string | =null= |  | Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on) |
 | =morrowind.autodetect= | boolean | =true= |  | Search Steam, GOG/Heroic, Wine and standard directories for Morrowind when morrowind.path is unset |
+| =online.server= | string | =null= |  | The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none |
+| =online.account= | string | =null= |  | The account the online window logs in with (null: play as a guest); the password is never stored |
+| =online.display-name= | string | =null= |  | The name other players see (null: the account, or a guest name) |
+| =online.ca-file= | string | =null= |  | A PEM file of certificates to trust for the realm (a self-signed server's certificate); null: the system's trust store |
+| =online.auto-connect= | boolean | =false= |  | Connect to online.server when a game starts (as a guest without online.account, else the online window asks for the password) |

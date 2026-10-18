@@ -108,6 +108,8 @@ static const struct {
 	{ "holdings", "Holdings", "interface" },
 	{ "call-steed", "Call your steeds", "interaction" },
 	{ "loot-codex", "Loot codex", "interface" },
+	/* M16 (U16.1): unbound by default (features: online) */
+	{ "online", "Online window", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

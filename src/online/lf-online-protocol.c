@@ -72,7 +72,7 @@ G_DEFINE_ENUM_TYPE(LfOnlineSpaceKind, lf_online_space_kind,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_SPACE_DUNGEON, "dungeon"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_SPACE_INTERIOR, "interior"))
 
-G_DEFINE_QUARK(lf-online-error-quark, lf_online_error)
+G_DEFINE_QUARK(lf-online-refusal-quark, lf_online_refusal)
 
 /* the replication page of a state message, as libregnum builds it */
 #define STATE_PAGE_TYPE "(ta(ttddday)at)"
@@ -339,6 +339,65 @@ lf_online_room_key_for_world(LfWorld *world)
 	default:
 		return NULL;
 	}
+}
+
+gboolean
+lf_online_parse_address(
+	const gchar  *text,
+	gchar       **host,
+	guint        *port,
+	GError      **error
+){
+	g_autofree gchar *name = NULL;
+	const gchar *rest;
+	guint64 number;
+	gsize i;
+
+	g_return_val_if_fail(host != NULL && port != NULL, FALSE);
+
+	if (text == NULL || text[0] == '\0' || strlen(text) > 260)
+		goto bad;
+	if (text[0] == '[') {
+		const gchar *end;
+
+		end = strchr(text, ']');
+		if (end == NULL || end == text + 1)
+			goto bad;
+		name = g_strndup(text + 1, (gsize)(end - text - 1));
+		for (i = 0; name[i] != '\0'; i++) {
+			if (!g_ascii_isxdigit(name[i]) && name[i] != ':' && name[i] != '.')
+				goto bad;
+		}
+		rest = end + 1;
+	} else {
+		const gchar *colon;
+
+		colon = strchr(text, ':');
+		name = colon != NULL ? g_strndup(text, (gsize)(colon - text)) : g_strdup(text);
+		for (i = 0; name[i] != '\0'; i++) {
+			if (!g_ascii_isalnum(name[i]) && name[i] != '.' && name[i] != '-')
+				goto bad;
+		}
+		if (name[0] == '\0' || name[0] == '-' || name[0] == '.')
+			goto bad;
+		rest = colon != NULL ? colon : text + strlen(text);
+	}
+
+	number = LF_ONLINE_DEFAULT_PORT;
+	if (rest[0] == ':') {
+		if (!g_ascii_string_to_unsigned(rest + 1, 10, 1, 65535, &number, NULL))
+			goto bad;
+	} else if (rest[0] != '\0') {
+		goto bad;
+	}
+	*host = g_steal_pointer(&name);
+	*port = (guint)number;
+	return TRUE;
+
+bad:
+	g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+	            "'%s' is not a server address (HOST or HOST:PORT)", text != NULL ? text : "");
+	return FALSE;
 }
 
 /* ------------------------------------------------------------------ */

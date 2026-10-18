@@ -531,6 +531,7 @@
 #include "online/lf-server-accounts.h"
 #include "online/lf-server.h"
 #include "online/lf-online-client.h"
+#include "ui/windows/online/lf-ui-online-window.h"
 
 #undef LIBREFALL_INSIDE
 

@@ -354,6 +354,40 @@ lf_server_get_dropped_messages(LfServer *self);
 guint64
 lf_server_get_clamped_inputs(LfServer *self);
 
+/**
+ * LfServer::player-joined:
+ * @server: the #LfServer
+ * @account: the verified account
+ * @display_name: the name others see
+ *
+ * Emitted after a player's welcome was sent.
+ */
+
+/**
+ * LfServer::player-left:
+ * @server: the #LfServer
+ * @account: the account
+ *
+ * Emitted after a player's connection closed and its profile was saved.
+ */
+
+/**
+ * LfServer::room-opened:
+ * @server: the #LfServer
+ * @room: the new #LfServerRoom
+ *
+ * Emitted when a room opens (someone entered its space, or
+ * lf_server_open_room()).
+ */
+
+/**
+ * LfServer::room-closed:
+ * @server: the #LfServer
+ * @key: the room key
+ *
+ * Emitted when an empty room without objects closed.
+ */
+
 G_END_DECLS
 
 #endif /* LF_SERVER_H */
