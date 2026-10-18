@@ -73,6 +73,35 @@ enum {
 	PROP_BOTS_LOOT,
 	PROP_BOTS_FILL_PERIOD,
 	PROP_BOTS_THINKS_PER_TICK,
+	PROP_PVP_ENABLED,
+	PROP_PVP_WILD_ZONES,
+	PROP_PVP_PROTECT_SECONDS,
+	PROP_PVP_KILL_HONOR,
+	PROP_PVP_HONOR_REPEAT_SECONDS,
+	PROP_PVP_DUEL_RANGE,
+	PROP_PVP_DUEL_SECONDS,
+	PROP_PVP_QUEUE_SECONDS,
+	PROP_PVP_RATING_SPREAD,
+	PROP_PVP_BOT_FILL_SECONDS,
+	PROP_PVP_BATTLEGROUND_SIZE,
+	PROP_PVP_ENTER_SECONDS,
+	PROP_PVP_COUNTDOWN_SECONDS,
+	PROP_PVP_END_SECONDS,
+	PROP_PVP_ARENA_SECONDS,
+	PROP_PVP_BATTLEGROUND_SECONDS,
+	PROP_PVP_RESPAWN_SECONDS,
+	PROP_PVP_RECONNECT_SECONDS,
+	PROP_PVP_DESERTER_SECONDS,
+	PROP_PVP_FLAG_CAPTURES,
+	PROP_PVP_RESOURCE_TARGET,
+	PROP_PVP_SIEGE_HOLD_SECONDS,
+	PROP_PVP_GATE_HEALTH,
+	PROP_PVP_SEASON_DAYS,
+	PROP_PVP_BASE_RATING,
+	PROP_PVP_RATING_K,
+	PROP_PVP_WIN_HONOR,
+	PROP_PVP_LOSS_HONOR,
+	PROP_PVP_SEASON_HONOR,
 	N_PROPS
 };
 
@@ -497,6 +526,151 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"The most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3)",
 		1, 100000, 64, RW_FLAGS);
 
+	/* LfServerConfig:pvp-enabled (U19.2) */
+	properties[PROP_PVP_ENABLED] = g_param_spec_boolean("pvp-enabled", NULL,
+		"Whether the realm has fights between players: duels, the wild zone, the arenas and battlegrounds and their queues (U19.2)",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:pvp-wild-zones (U19.2) */
+	properties[PROP_PVP_WILD_ZONES] = g_param_spec_string("pvp-wild-zones", NULL,
+		"Room keys of the wild zone, separated by semicolons; a key ending in * names every room starting with it (U19.2)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:pvp-protect-seconds (U19.2) */
+	properties[PROP_PVP_PROTECT_SECONDS] = g_param_spec_uint("pvp-protect-seconds", NULL,
+		"Seconds a player entering the wild zone, or standing up in it, cannot be struck (striking ends it) (U19.2)",
+		0, 3600, 10, RW_FLAGS);
+
+	/* LfServerConfig:pvp-kill-honor (U19.2) */
+	properties[PROP_PVP_KILL_HONOR] = g_param_spec_uint("pvp-kill-honor", NULL,
+		"Honour for a kill in the wild zone or a battleground (U19.2)",
+		0, 10000, 5, RW_FLAGS);
+
+	/* LfServerConfig:pvp-honor-repeat-seconds (U19.2) */
+	properties[PROP_PVP_HONOR_REPEAT_SECONDS] = g_param_spec_uint("pvp-honor-repeat-seconds", NULL,
+		"Seconds before the same victim gives a killer honour again in the wild zone (U19.2)",
+		0, 604800, 300, RW_FLAGS);
+
+	/* LfServerConfig:pvp-duel-range (U19.2) */
+	properties[PROP_PVP_DUEL_RANGE] = g_param_spec_double("pvp-duel-range", NULL,
+		"How near two players stand to begin a duel; twice that from the duel's middle is fleeing (U19.2)",
+		1.0, 1000.0, 15.0, RW_FLAGS);
+
+	/* LfServerConfig:pvp-duel-seconds (U19.2) */
+	properties[PROP_PVP_DUEL_SECONDS] = g_param_spec_uint("pvp-duel-seconds", NULL,
+		"The longest duel: a draw after that, seconds (U19.2)",
+		10, 3600, 180, RW_FLAGS);
+
+	/* LfServerConfig:pvp-queue-seconds (U19.2) */
+	properties[PROP_PVP_QUEUE_SECONDS] = g_param_spec_uint("pvp-queue-seconds", NULL,
+		"How long a queue ticket waits before it lapses, seconds (U19.2)",
+		10, 86400, 900, RW_FLAGS);
+
+	/* LfServerConfig:pvp-rating-spread (U19.2) */
+	properties[PROP_PVP_RATING_SPREAD] = g_param_spec_uint("pvp-rating-spread", NULL,
+		"The widest rating difference in a match at first; it widens by 5 every second the queue waits (U19.2)",
+		0, 100000, 300, RW_FLAGS);
+
+	/* LfServerConfig:pvp-bot-fill-seconds (U19.2) */
+	properties[PROP_PVP_BOT_FILL_SECONDS] = g_param_spec_uint("pvp-bot-fill-seconds", NULL,
+		"Seconds a queue waits before bots fill it (0: never; needs bots-enabled) (U19.2)",
+		0, 86400, 30, RW_FLAGS);
+
+	/* LfServerConfig:pvp-battleground-size (U19.2) */
+	properties[PROP_PVP_BATTLEGROUND_SIZE] = g_param_spec_uint("pvp-battleground-size", NULL,
+		"Players on each side of a battleground (U19.2)",
+		1, 15, 5, RW_FLAGS);
+
+	/* LfServerConfig:pvp-enter-seconds (U19.2) */
+	properties[PROP_PVP_ENTER_SECONDS] = g_param_spec_uint("pvp-enter-seconds", NULL,
+		"Seconds a match's players have to reach its map; who does not come deserted (U19.2)",
+		5, 600, 60, RW_FLAGS);
+
+	/* LfServerConfig:pvp-countdown-seconds (U19.2) */
+	properties[PROP_PVP_COUNTDOWN_SECONDS] = g_param_spec_uint("pvp-countdown-seconds", NULL,
+		"The countdown before a match's fight, seconds (U19.2)",
+		0, 120, 10, RW_FLAGS);
+
+	/* LfServerConfig:pvp-end-seconds (U19.2) */
+	properties[PROP_PVP_END_SECONDS] = g_param_spec_uint("pvp-end-seconds", NULL,
+		"Seconds the scoreboard stays before a match's players leave its map (U19.2)",
+		0, 600, 15, RW_FLAGS);
+
+	/* LfServerConfig:pvp-arena-seconds (U19.2) */
+	properties[PROP_PVP_ARENA_SECONDS] = g_param_spec_uint("pvp-arena-seconds", NULL,
+		"The longest arena fight: a draw after that, seconds (U19.2)",
+		30, 7200, 300, RW_FLAGS);
+
+	/* LfServerConfig:pvp-battleground-seconds (U19.2) */
+	properties[PROP_PVP_BATTLEGROUND_SECONDS] = g_param_spec_uint("pvp-battleground-seconds", NULL,
+		"The longest battleground: the score decides after that (the siege: the defenders win), seconds (U19.2)",
+		60, 14400, 900, RW_FLAGS);
+
+	/* LfServerConfig:pvp-respawn-seconds (U19.2) */
+	properties[PROP_PVP_RESPAWN_SECONDS] = g_param_spec_uint("pvp-respawn-seconds", NULL,
+		"Seconds before a fallen battleground player stands again at its base (U19.2)",
+		0, 600, 8, RW_FLAGS);
+
+	/* LfServerConfig:pvp-reconnect-seconds (U19.2) */
+	properties[PROP_PVP_RECONNECT_SECONDS] = g_param_spec_uint("pvp-reconnect-seconds", NULL,
+		"Seconds a disconnected player keeps its place in a match (U19.2)",
+		0, 3600, 30, RW_FLAGS);
+
+	/* LfServerConfig:pvp-deserter-seconds (U19.2) */
+	properties[PROP_PVP_DESERTER_SECONDS] = g_param_spec_uint("pvp-deserter-seconds", NULL,
+		"Seconds a deserter (left a running match, or never came) cannot queue (U19.2)",
+		0, 86400, 600, RW_FLAGS);
+
+	/* LfServerConfig:pvp-flag-captures (U19.2) */
+	properties[PROP_PVP_FLAG_CAPTURES] = g_param_spec_uint("pvp-flag-captures", NULL,
+		"Flag captures that win capture the flag (U19.2)",
+		1, 100, 3, RW_FLAGS);
+
+	/* LfServerConfig:pvp-resource-target (U19.2) */
+	properties[PROP_PVP_RESOURCE_TARGET] = g_param_spec_uint("pvp-resource-target", NULL,
+		"Points that win resource control (each held node gives one a second) (U19.2)",
+		1, 100000, 300, RW_FLAGS);
+
+	/* LfServerConfig:pvp-siege-hold-seconds (U19.2) */
+	properties[PROP_PVP_SIEGE_HOLD_SECONDS] = g_param_spec_uint("pvp-siege-hold-seconds", NULL,
+		"Seconds the attackers hold the keep's banner alone to win the siege (U19.2)",
+		1, 600, 10, RW_FLAGS);
+
+	/* LfServerConfig:pvp-gate-health (U19.2) */
+	properties[PROP_PVP_GATE_HEALTH] = g_param_spec_uint("pvp-gate-health", NULL,
+		"The health of each siege gate (U19.2)",
+		1, 100000, 200, RW_FLAGS);
+
+	/* LfServerConfig:pvp-season-days (U19.2) */
+	properties[PROP_PVP_SEASON_DAYS] = g_param_spec_uint("pvp-season-days", NULL,
+		"Days an arena season lasts (0: one season that never ends) (U19.2)",
+		0, 3650, 28, RW_FLAGS);
+
+	/* LfServerConfig:pvp-base-rating (U19.2) */
+	properties[PROP_PVP_BASE_RATING] = g_param_spec_uint("pvp-base-rating", NULL,
+		"The rating every arena player starts a season with (U19.2)",
+		1, 100000, 1500, RW_FLAGS);
+
+	/* LfServerConfig:pvp-rating-k (U19.2) */
+	properties[PROP_PVP_RATING_K] = g_param_spec_uint("pvp-rating-k", NULL,
+		"The most one arena match moves a rating (the Elo K factor) (U19.2)",
+		1, 1000, 32, RW_FLAGS);
+
+	/* LfServerConfig:pvp-win-honor (U19.2) */
+	properties[PROP_PVP_WIN_HONOR] = g_param_spec_uint("pvp-win-honor", NULL,
+		"Honour for winning a match (U19.2)",
+		0, 100000, 30, RW_FLAGS);
+
+	/* LfServerConfig:pvp-loss-honor (U19.2) */
+	properties[PROP_PVP_LOSS_HONOR] = g_param_spec_uint("pvp-loss-honor", NULL,
+		"Honour for losing a match (a draw gives the mean) (U19.2)",
+		0, 100000, 10, RW_FLAGS);
+
+	/* LfServerConfig:pvp-season-honor (U19.2) */
+	properties[PROP_PVP_SEASON_HONOR] = g_param_spec_uint("pvp-season-honor", NULL,
+		"Honour for every player who played a rated match when a season ends (U19.2)",
+		0, 100000, 100, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -830,6 +1004,29 @@ lf_server_config_validate(
 			}
 		}
 	}
+	/* U19.2: the wild zone's keys (a trailing * names a prefix) */
+	{
+		g_auto(GStrv) zones = NULL;
+		guint i;
+
+		zones = g_strsplit(lf_server_config_get_pvp_wild_zones(self), ";", -1);
+		for (i = 0; zones[i] != NULL; i++) {
+			gchar *zone;
+			gsize len;
+
+			zone = g_strstrip(zones[i]);
+			len = strlen(zone);
+			if (len == 0 || (zone[len - 1] == '*' && len > 1 && strchr(zone, ':') != NULL &&
+			                 strchr(zone, '*') == zone + len - 1))
+				continue;
+			if (!lf_online_room_key_parse(zone, NULL, NULL, NULL) ||
+			    g_str_has_prefix(zone, LF_PVP_ROOM_PREFIX)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+				            "pvp-wild-zones: \"%s\" is not a room key (or KIND:PREFIX*)", zone);
+				return FALSE;
+			}
+		}
+	}
 	return TRUE;
 }
 
@@ -985,3 +1182,32 @@ STRING_GETTER(lf_server_config_get_bots_difficulty, PROP_BOTS_DIFFICULTY)
 STRING_GETTER(lf_server_config_get_bots_loot, PROP_BOTS_LOOT)
 UINT_GETTER(lf_server_config_get_bots_fill_period, PROP_BOTS_FILL_PERIOD)
 UINT_GETTER(lf_server_config_get_bots_thinks_per_tick, PROP_BOTS_THINKS_PER_TICK)
+BOOL_GETTER(lf_server_config_get_pvp_enabled, PROP_PVP_ENABLED)
+STRING_GETTER(lf_server_config_get_pvp_wild_zones, PROP_PVP_WILD_ZONES)
+UINT_GETTER(lf_server_config_get_pvp_protect_seconds, PROP_PVP_PROTECT_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_kill_honor, PROP_PVP_KILL_HONOR)
+UINT_GETTER(lf_server_config_get_pvp_honor_repeat_seconds, PROP_PVP_HONOR_REPEAT_SECONDS)
+DOUBLE_GETTER(lf_server_config_get_pvp_duel_range, PROP_PVP_DUEL_RANGE)
+UINT_GETTER(lf_server_config_get_pvp_duel_seconds, PROP_PVP_DUEL_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_queue_seconds, PROP_PVP_QUEUE_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_rating_spread, PROP_PVP_RATING_SPREAD)
+UINT_GETTER(lf_server_config_get_pvp_bot_fill_seconds, PROP_PVP_BOT_FILL_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_battleground_size, PROP_PVP_BATTLEGROUND_SIZE)
+UINT_GETTER(lf_server_config_get_pvp_enter_seconds, PROP_PVP_ENTER_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_countdown_seconds, PROP_PVP_COUNTDOWN_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_end_seconds, PROP_PVP_END_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_arena_seconds, PROP_PVP_ARENA_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_battleground_seconds, PROP_PVP_BATTLEGROUND_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_respawn_seconds, PROP_PVP_RESPAWN_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_reconnect_seconds, PROP_PVP_RECONNECT_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_deserter_seconds, PROP_PVP_DESERTER_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_flag_captures, PROP_PVP_FLAG_CAPTURES)
+UINT_GETTER(lf_server_config_get_pvp_resource_target, PROP_PVP_RESOURCE_TARGET)
+UINT_GETTER(lf_server_config_get_pvp_siege_hold_seconds, PROP_PVP_SIEGE_HOLD_SECONDS)
+UINT_GETTER(lf_server_config_get_pvp_gate_health, PROP_PVP_GATE_HEALTH)
+UINT_GETTER(lf_server_config_get_pvp_season_days, PROP_PVP_SEASON_DAYS)
+UINT_GETTER(lf_server_config_get_pvp_base_rating, PROP_PVP_BASE_RATING)
+UINT_GETTER(lf_server_config_get_pvp_rating_k, PROP_PVP_RATING_K)
+UINT_GETTER(lf_server_config_get_pvp_win_honor, PROP_PVP_WIN_HONOR)
+UINT_GETTER(lf_server_config_get_pvp_loss_honor, PROP_PVP_LOSS_HONOR)
+UINT_GETTER(lf_server_config_get_pvp_season_honor, PROP_PVP_SEASON_HONOR)

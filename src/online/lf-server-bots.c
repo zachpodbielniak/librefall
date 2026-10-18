@@ -31,6 +31,7 @@
 #include "librefall.h"
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-bots-private.h"
+#include "online/lf-server-pvp-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -253,12 +254,15 @@ player_body(
 ){
 	LfServerBody *body;
 	const gchar *name;
+	guint64 entity;
 
 	body = (LfServerBody *)g_hash_table_lookup(self->bodies, account);
 	if (body != NULL)
 		return body;
 	name = lf_server_get_player_display_name(self->server, account);
-	body = lf_server_body_new(LF_SERVER_BODY_PLAYER, PLAYER_BODY_BASE + self->next_body++,
+	/* U19.2: a body under its replicated id, so a blow at it names the player */
+	entity = lf_server_get_player_entity_id(self->server, account);
+	body = lf_server_body_new(LF_SERVER_BODY_PLAYER, entity != 0 ? entity : PLAYER_BODY_BASE + self->next_body++,
 	                          name != NULL ? name : account);
 	lf_server_body_set_account(body, account);
 	g_hash_table_replace(self->bodies, g_strdup(account), body);
@@ -790,6 +794,31 @@ lf_server_bots_remove(
 		return FALSE;
 	remove_bot(self, bot, "removed");
 	return TRUE;
+}
+
+/* U19.2: a bot of its own (a match's): no player, no crew, no group */
+gchar *
+lf_server_bots_spawn(
+	LfServerBots   *self,
+	LfBotRole       role,
+	const gchar    *room,
+	const gdouble  *at,
+	guint           level,
+	GError        **error
+){
+	Bot *bot;
+
+	g_return_val_if_fail(LF_IS_SERVER_BOTS(self), NULL);
+	g_return_val_if_fail(room != NULL && at != NULL, NULL);
+
+	if (!enabled(self)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "this realm has no bots");
+		return NULL;
+	}
+	bot = spawn_bot(self, role, NULL, NULL, room, at, level, error);
+	if (bot == NULL)
+		return NULL;
+	return g_strdup(bot->account);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1653,6 +1682,8 @@ lf_server_bots_advance(
 		lf_server_world_advance(lf_server_get_world(self->server), (gdouble)tick / (gdouble)G_USEC_PER_SEC);
 		lf_server_groups_tick(lf_server_get_groups(self->server));
 		lf_server_bots_tick(self, (gdouble)tick / (gdouble)G_USEC_PER_SEC);
+		/* U19.2: duels, queues and matches */
+		lf_server_pvp_tick(lf_server_get_pvp(self->server), (gdouble)tick / (gdouble)G_USEC_PER_SEC);
 		left -= tick;
 	}
 }

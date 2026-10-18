@@ -49,9 +49,10 @@ G_BEGIN_DECLS
  *   "groups" (next group id, the groups with their members) (nick
  *   "groups")
  * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
- *   account (U17.1): sections "character" (v2: name, class, level,
+ *   account (U17.1): sections "character" (v3: name, class, level,
  *   vitals, gold, attributes, renown, kills, deaths, worn items, the
- *   receipts) and "inventory" (v1: the items) (nick "character")
+ *   receipts; U19.2's PvP tally and titles) and "inventory" (v1: the
+ *   items) (nick "character")
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
@@ -63,6 +64,10 @@ G_BEGIN_DECLS
  *   "cloud" (v1: the slots, each a whole save file of the game, kept
  *   compressed and converted by the game's own save steps when it is
  *   fetched) (nick "cloud")
+ * @LF_SERVER_RECORD_PVP: player against player (U19.2): section
+ *   "season" (v1: the season's number, start and end, the match
+ *   counter, the ended seasons) (nick "pvp"); the arenas' ratings are
+ *   #LrgMmoSeason's own records in the same store
  * The kinds of stored record; each has its own chain of steps.
  */
 typedef enum {
@@ -73,7 +78,8 @@ typedef enum {
 	LF_SERVER_RECORD_MAILBOX,
 	LF_SERVER_RECORD_ROOM,
 	LF_SERVER_RECORD_WORLD,
-	LF_SERVER_RECORD_CLOUD
+	LF_SERVER_RECORD_CLOUD,
+	LF_SERVER_RECORD_PVP
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -299,6 +305,18 @@ lf_server_store_convert(
 	guint               *steps,
 	GError             **error
 );
+
+/**
+ * lf_server_store_get_mmo_store: (skip)
+ * @self: an #LfServerStore
+ *
+ * The libregnum store underneath, for libregnum's services that keep
+ * their own records beside the server's (U19.2: #LrgMmoSeason).
+ *
+ * Returns: (transfer none): the #LrgMmoStore
+ */
+gpointer
+lf_server_store_get_mmo_store(LfServerStore *self);
 
 G_END_DECLS
 

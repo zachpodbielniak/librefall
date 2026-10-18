@@ -539,9 +539,12 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v1-tamsin.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	/* 1 -> 2 (U17.1) and 2 -> 3 (U19.2) */
+	g_assert_cmpuint(steps, ==, 2);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 2);
+	g_assert_cmpuint(version, ==, 3);
+	g_assert_true(g_variant_lookup(character, "honor", "u", &number));
+	g_assert_cmpuint(number, ==, 0);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Tamsin");
 	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
@@ -554,6 +557,68 @@ test_world_records(void)
 	g_assert_cmpuint(g_variant_n_children(equipped), ==, 0);
 	inventory = section(converted, "inventory", &version);
 	g_assert_cmpuint(version, ==, 1);
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&character, g_variant_unref);
+	g_clear_pointer(&inventory, g_variant_unref);
+	g_clear_pointer(&equipped, g_variant_unref);
+
+	/* U19.2: a v2 character takes the one PvP step, every v2 field kept */
+	stored = load_fixture("v3/character-v2-brannoc.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 3);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Brannoc");
+	g_assert_true(g_variant_lookup(character, "level", "u", &number));
+	g_assert_cmpuint(number, ==, 12);
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 4321);
+	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
+	g_assert_cmpint(renown, ==, 57);
+	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
+	g_assert_cmpuint(number, ==, 64);
+	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
+	g_assert_nonnull(equipped);
+	g_assert_cmpuint(g_variant_n_children(equipped), ==, 1);
+	{
+		static const gchar *const zeroes[] = { "honor", "pvp-kills", "pvp-deaths", "duels-won", "duels-lost",
+		                                        "matches-won", "matches-lost", "matches-drawn", NULL };
+		g_autoptr(GVariant) titles = NULL;
+		guint i;
+
+		for (i = 0; zeroes[i] != NULL; i++) {
+			g_assert_true(g_variant_lookup(character, zeroes[i], "u", &number));
+			g_assert_cmpuint(number, ==, 0);
+		}
+		titles = g_variant_lookup_value(character, "titles", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_nonnull(titles);
+		g_assert_cmpuint(g_variant_n_children(titles), ==, 0);
+	}
+	inventory = section(converted, "inventory", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* a v2 character that is no dictionary is refused, nothing converted */
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'character': <'broken'>}, {'character': uint32 2})", NULL, NULL, &error));
+	g_assert_no_error(error);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_null(converted);
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_clear_pointer(&stored, g_variant_unref);
+
+	/* U19.2: the "pvp" record is new at version 1: nothing to convert */
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'season': <{'number': <uint32 2>}>}, {'season': uint32 1})", NULL, NULL, &error));
+	g_assert_no_error(error);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_PVP, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 

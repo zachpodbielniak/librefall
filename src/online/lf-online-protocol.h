@@ -166,6 +166,16 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_CLOUD_SAVE: server (U17.1): one cloud save,
  *   "(sxay)": slot, stored (Unix s), the compressed save converted to the
  *   server's save format (nick "cloud-save")
+ * @LF_ONLINE_OPCODE_PVP: client (U19.2): a PvP request, "(yssu)":
+ *   #LfPvpCommand, target, text, number (nick "pvp")
+ * @LF_ONLINE_OPCODE_PVP_STATE: server (U19.2): the player's duel, queue
+ *   and match, %LF_PVP_STATE_TYPE (nick "pvp-state")
+ * @LF_ONLINE_OPCODE_PVP_EVENT: server (U19.2): something happened in PvP,
+ *   "(yssi)": #LfPvpEventKind, name, text, number (nick "pvp-event")
+ * @LF_ONLINE_OPCODE_PVP_SCOREBOARD: server (U19.2): a match's scoreboard,
+ *   %LF_PVP_SCOREBOARD_TYPE (nick "pvp-scoreboard")
+ * @LF_ONLINE_OPCODE_PVP_RATINGS: server (U19.2): the season's ratings and
+ *   the player's tally, %LF_PVP_RATINGS_TYPE (nick "pvp-ratings")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -188,6 +198,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_IMPORT = 12,
 	LF_ONLINE_OPCODE_MAIL = 13,
 	LF_ONLINE_OPCODE_CLOUD = 14,
+	/* U19.2 player against player (the integration renumbers appended values) */
+	LF_ONLINE_OPCODE_PVP = 15,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -209,7 +221,12 @@ typedef enum {
 	LF_ONLINE_OPCODE_CARD = 80,
 	LF_ONLINE_OPCODE_MAILBOX = 81,
 	LF_ONLINE_OPCODE_CLOUD_LIST = 82,
-	LF_ONLINE_OPCODE_CLOUD_SAVE = 83
+	LF_ONLINE_OPCODE_CLOUD_SAVE = 83,
+	/* U19.2 player against player */
+	LF_ONLINE_OPCODE_PVP_STATE = 84,
+	LF_ONLINE_OPCODE_PVP_EVENT = 85,
+	LF_ONLINE_OPCODE_PVP_SCOREBOARD = 86,
+	LF_ONLINE_OPCODE_PVP_RATINGS = 87
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

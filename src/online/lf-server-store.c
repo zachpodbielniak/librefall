@@ -55,7 +55,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ROOM, "room"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WORLD, "world"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD, "cloud"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CLOUD, "cloud"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_PVP, "pvp"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -64,13 +65,15 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define SETTINGS_SECTION_VERSION (1)
 #define GROUPS_SECTION_VERSION   (1)
 /* U17.1 */
-#define CHARACTER_SECTION_VERSION (2)
+#define CHARACTER_SECTION_VERSION (3)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
 #define MEMORY_SECTION_VERSION    (1)
 #define CLOCK_SECTION_VERSION     (1)
 #define RECEIPTS_SECTION_VERSION  (1)
 #define CLOUD_SECTION_VERSION     (1)
+/* U19.2 */
+#define SEASON_SECTION_VERSION    (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -342,6 +345,41 @@ character_section_1_to_2(
 	return dict_set(with_renown, "equipped", g_variant_new_array(G_VARIANT_TYPE_UINT64, NULL, 0));
 }
 
+/*
+ * character v2 -> v3 (U19.2): the PvP tally and titles.  A v2 character
+ * never fought another player on record: everything starts at zero.
+ */
+static GVariant *
+character_section_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) a = NULL;
+	g_autoptr(GVariant) b = NULL;
+	g_autoptr(GVariant) c = NULL;
+	g_autoptr(GVariant) d = NULL;
+	g_autoptr(GVariant) e = NULL;
+	g_autoptr(GVariant) f = NULL;
+	g_autoptr(GVariant) g = NULL;
+	g_autoptr(GVariant) h = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v2 is not a dictionary");
+		return NULL;
+	}
+	a = dict_set(state, "honor", g_variant_new_uint32(0));
+	b = dict_set(a, "pvp-kills", g_variant_new_uint32(0));
+	c = dict_set(b, "pvp-deaths", g_variant_new_uint32(0));
+	d = dict_set(c, "duels-won", g_variant_new_uint32(0));
+	e = dict_set(d, "duels-lost", g_variant_new_uint32(0));
+	f = dict_set(e, "matches-won", g_variant_new_uint32(0));
+	g = dict_set(f, "matches-lost", g_variant_new_uint32(0));
+	h = dict_set(g, "matches-drawn", g_variant_new_uint32(0));
+	return dict_set(h, "titles", g_variant_new_strv(NULL, 0));
+}
+
 /* ------------------------------------------------------------------ */
 /* Migrators                                                          */
 
@@ -379,7 +417,10 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
 		ok = lrg_save_migrator_add_section_step(migrator, "character", 1,
 		         "character: renown and the worn items",
-		         character_section_1_to_2, NULL, NULL, &error);
+		         character_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "character", 2,
+		         "character: the PvP tally and titles",
+		         character_section_2_to_3, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
 		ok = TRUE;
@@ -394,6 +435,10 @@ build_migrator(LfServerRecordKind kind)
 		/* new at version 1; the saves inside convert with the game's own
 		 * steps when they are fetched (lf-server-world.c) */
 		lrg_save_migrator_set_section_version(migrator, "cloud", CLOUD_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_PVP) {
+		/* new at version 1 (U19.2): nothing to convert yet */
+		lrg_save_migrator_set_section_version(migrator, "season", SEASON_SECTION_VERSION);
 		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
@@ -426,6 +471,8 @@ get_migrator(LfServerRecordKind kind)
 	static gsize realm_once = 0;
 	static gsize account_once = 0;
 	static gsize groups_once = 0;
+	static gsize pvp_once = 0;
+	static LrgSaveMigrator *pvp = NULL;
 	static LrgSaveMigrator *realm = NULL;
 	static LrgSaveMigrator *account = NULL;
 	static LrgSaveMigrator *groups = NULL;
@@ -447,6 +494,13 @@ get_migrator(LfServerRecordKind kind)
 			g_once_init_leave(&world_once[index], 1);
 		}
 		return world[index];
+	}
+	if (kind == LF_SERVER_RECORD_PVP) {
+		if (g_once_init_enter(&pvp_once)) {
+			pvp = build_migrator(LF_SERVER_RECORD_PVP);
+			g_once_init_leave(&pvp_once, 1);
+		}
+		return pvp;
 	}
 	if (kind == LF_SERVER_RECORD_GROUPS) {
 		if (g_once_init_enter(&groups_once)) {
@@ -589,6 +643,13 @@ lf_server_store_get_location(LfServerStore *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
 	return self->location;
+}
+
+gpointer
+lf_server_store_get_mmo_store(LfServerStore *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return self->store;
 }
 
 guint
@@ -959,6 +1020,10 @@ static const SectionInfo cloud_sections[] = {
 	{ "cloud", CLOUD_SECTION_VERSION },
 	{ NULL, 0 }
 };
+static const SectionInfo pvp_sections[] = {
+	{ "season", SEASON_SECTION_VERSION },
+	{ NULL, 0 }
+};
 
 /* the store key of a shared world record, or NULL with @error */
 static gchar *
@@ -989,6 +1054,9 @@ world_record_key(
 			break;
 		*sections = cloud_sections;
 		return g_strconcat("librefall/cloud/", name, NULL);
+	case LF_SERVER_RECORD_PVP:
+		*sections = pvp_sections;
+		return g_strdup("librefall/pvp");
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_GROUPS:

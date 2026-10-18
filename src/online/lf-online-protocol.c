@@ -51,7 +51,12 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD, "cloud"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_LIST, "cloud-list"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_SAVE, "cloud-save"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_SAVE, "cloud-save"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP, "pvp"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_STATE, "pvp-state"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_EVENT, "pvp-event"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_SCOREBOARD, "pvp-scoreboard"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_RATINGS, "pvp-ratings"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -159,7 +164,13 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_MAILBOX,     "(a(tsssuxa(tsyu)))", 64 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_CLOUD,       "(ysay)",      LF_WORLD_CLOUD_LIMIT + 1024, TRUE },
 	{ LF_ONLINE_OPCODE_CLOUD_LIST,  "(a(sxsuu))",  32 * 1024, FALSE },
-	{ LF_ONLINE_OPCODE_CLOUD_SAVE,  "(sxay)",      LF_WORLD_CLOUD_LIMIT + 1024, FALSE }
+	{ LF_ONLINE_OPCODE_CLOUD_SAVE,  "(sxay)",      LF_WORLD_CLOUD_LIMIT + 1024, FALSE },
+	/* U19.2 player against player (lf-online-pvp.h) */
+	{ LF_ONLINE_OPCODE_PVP,            "(yssu)",               512, TRUE },
+	{ LF_ONLINE_OPCODE_PVP_STATE,      LF_PVP_STATE_TYPE,      4096, FALSE },
+	{ LF_ONLINE_OPCODE_PVP_EVENT,      "(yssi)",               2048, FALSE },
+	{ LF_ONLINE_OPCODE_PVP_SCOREBOARD, LF_PVP_SCOREBOARD_TYPE, 16 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_PVP_RATINGS,    LF_PVP_RATINGS_TYPE,    32 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -773,6 +784,15 @@ lf_online_validate(
 		/* U17.1: the shared world's content checks */
 		if (!lf_world_validate_payload(opcode, payload))
 			return invalid(error, "bad world message", opcode);
+		return TRUE;
+	case LF_ONLINE_OPCODE_PVP:
+	case LF_ONLINE_OPCODE_PVP_STATE:
+	case LF_ONLINE_OPCODE_PVP_EVENT:
+	case LF_ONLINE_OPCODE_PVP_SCOREBOARD:
+	case LF_ONLINE_OPCODE_PVP_RATINGS:
+		/* U19.2: player against player */
+		if (!lf_pvp_validate_payload(opcode, payload))
+			return invalid(error, "bad pvp message", opcode);
 		return TRUE;
 	default:
 		return invalid(error, "unknown opcode", opcode);

@@ -176,6 +176,128 @@ lf_server_world_get_spawn(
 	gdouble       *out_position
 );
 
+/* --- U19.2: what PvP needs of the world --- */
+
+/* the world's Unix time (moved on by lf_server_world_advance()) */
+gint64
+lf_server_world_now_unix(LfServerWorld *self);
+
+/* a realm character's PvP record (character v3) */
+typedef struct {
+	guint honor;
+	guint kills;
+	guint deaths;
+	guint duels_won;
+	guint duels_lost;
+	guint matches_won;
+	guint matches_lost;
+	guint matches_drawn;
+} LfServerPvpTally;
+
+/*
+ * lf_server_world_get_pvp_tally:
+ * A playing character's tally and titles (@out_titles: transfer full,
+ * NULL-terminated, optional); FALSE when @account is not playing.
+ */
+gboolean
+lf_server_world_get_pvp_tally(
+	LfServerWorld     *self,
+	const gchar       *account,
+	LfServerPvpTally  *out,
+	gchar           ***out_titles
+);
+
+/*
+ * lf_server_world_add_pvp_tally:
+ * Adds @delta (and @title, when the character lacks it) to the realm
+ * character of @account: in memory while it plays, else to its stored
+ * record (a season's rewards reach players who are away).  Guests and
+ * bots keep nothing.  FALSE with @error when a stored record cannot be
+ * read or written (it is never replaced).
+ */
+gboolean
+lf_server_world_add_pvp_tally(
+	LfServerWorld           *self,
+	const gchar             *account,
+	const LfServerPvpTally  *delta,
+	const gchar             *title,
+	GError                 **error
+);
+
+typedef enum {
+	LF_SERVER_STRIKE_REFUSED,   /* the world told the attacker why */
+	LF_SERVER_STRIKE_MISSED,
+	LF_SERVER_STRIKE_HIT,
+	LF_SERVER_STRIKE_DOWN       /* the victim fell (lethal) or yielded */
+} LfServerStrike;
+
+/*
+ * lf_server_world_strike_player:
+ * One blow of @account at the player @victim with the world's rules
+ * (both alive and playing in the same room, melee-reach,
+ * attack-interval, the server's dice; a tenth of the blows miss).  With
+ * @lethal the victim may fall to 0 (the caller then calls
+ * lf_server_world_pvp_died()); without, the victim keeps 1 point and
+ * the blow that would have felled it is DOWN (a duel's yield).
+ */
+LfServerStrike
+lf_server_world_strike_player(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *victim,
+	gboolean       lethal,
+	guint         *out_damage
+);
+
+/*
+ * lf_server_world_strike_object:
+ * One blow of @account at a match object of its room at @position (a
+ * siege gate): reach, interval and the dice as for a player; the caller
+ * takes the damage off the object.
+ */
+LfServerStrike
+lf_server_world_strike_object(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gdouble *position,
+	const gchar   *name,
+	guint64        entity,
+	guint         *out_damage
+);
+
+/*
+ * lf_server_world_pvp_died:
+ * @victim fell to @killer (an account): dead, no gold or renown lost,
+ * the "died" event, LfServerWorld::player-died; it stands again after
+ * @respawn_seconds (where lf_server_pvp_get_respawn() says, else as
+ * after any death), or never by itself with a negative value (an
+ * arena's fallen wait for lf_server_world_revive()).
+ */
+void
+lf_server_world_pvp_died(
+	LfServerWorld *self,
+	const gchar   *victim,
+	const gchar   *killer,
+	gdouble        respawn_seconds
+);
+
+/* stands @account again (alive, full health and spell points when
+ * @full, else half); FALSE when not playing */
+gboolean
+lf_server_world_revive(
+	LfServerWorld *self,
+	const gchar   *account,
+	gboolean       full
+);
+
+/* a "refused" world event to @account (the answer bots count) */
+void
+lf_server_world_refuse(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *why
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_WORLD_PRIVATE_H */

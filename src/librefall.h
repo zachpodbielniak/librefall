@@ -566,6 +566,10 @@
 #include "online/lf-server-actor.h"
 #include "online/lf-server-bot-party.h"
 #include "online/lf-server-bots.h"
+/* M19 (U19.2): player against player */
+#include "online/lf-online-pvp.h"
+#include "online/lf-server-pvp.h"
+#include "ui/windows/online/lf-ui-pvp-window.h"
 
 #undef LIBREFALL_INSIDE
 

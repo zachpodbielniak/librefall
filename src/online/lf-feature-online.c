@@ -29,6 +29,7 @@
 #include "online/lf-feature-online-private.h"
 #include "online/lf-party-game-private.h"
 #include "online/lf-world-game-private.h"
+#include "online/lf-pvp-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -44,6 +45,7 @@ struct _LfFeatureOnline {
 	LfOnlineClient *client;      /* owned */
 	LfPartyGame    *party;       /* owned: U16.3 parties and raid groups */
 	LfWorldGame    *world;       /* owned: U17.1 the shared world */
+	LfPvpGame      *pvp;         /* owned: U19.2 player against player */
 	guint           update_id;
 	guint           draw_id;
 	gulong          state_id;
@@ -173,8 +175,10 @@ online_update(
 
 	/* the UI and the session may come after the activation (front end) */
 	ui = lf_game_get_ui(self->game);
-	if (ui != NULL && lf_ui_online_window_get_client(ui) != self->client)
+	if (ui != NULL && lf_ui_online_window_get_client(ui) != self->client) {
 		lf_ui_online_window_set_client(ui, self->client, lf_game_get_config(self->game));
+		lf_ui_pvp_window_set_client(ui, self->client);
+	}
 	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY) != self->client)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
 	auto_connect(self);
@@ -187,9 +191,17 @@ online_update(
 		else if (!lf_ui_windows_any_open(ui))
 			lf_ui_online_window_open(ui);
 	}
+	/* U19.2: the pvp key opens the PvP window, or closes it */
+	if (ui != NULL && input != NULL && lf_input_was_pressed(input, "pvp")) {
+		if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_PVP_QUEUE))
+			lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_PVP_QUEUE);
+		else if (!lf_ui_windows_any_open(ui))
+			lf_ui_pvp_window_open(ui, LF_UI_WINDOW_KIND_PVP_QUEUE);
+	}
 	follow_player(self);
 	lf_party_game_update(self->party, session);
 	lf_world_game_update(self->world, session);
+	lf_pvp_game_update(self->pvp, session, ui);
 	return FALSE;
 }
 
@@ -325,6 +337,7 @@ online_activate(
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
 	self->party = lf_party_game_new(game, self->client);
 	self->world = lf_world_game_new(self->client);
+	self->pvp = lf_pvp_game_new(self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -333,8 +346,10 @@ online_activate(
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, self->client, config);
+		lf_ui_pvp_window_set_client(ui, self->client);
+	}
 	session = lf_game_get_session(game);
 	if (session != NULL)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
@@ -363,13 +378,16 @@ online_deactivate(
 	}
 	g_clear_object(&self->hooks);
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
+		lf_ui_pvp_window_set_client(ui, NULL);
+	}
 	session = lf_game_get_session(game);
 	if (session != NULL)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->world, lf_world_game_free);
+	g_clear_pointer(&self->pvp, lf_pvp_game_free);
 	if (self->client != NULL) {
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
@@ -388,6 +406,7 @@ lf_feature_online_finalize(GObject *object)
 	self = LF_FEATURE_ONLINE(object);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->world, lf_world_game_free);
+	g_clear_pointer(&self->pvp, lf_pvp_game_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

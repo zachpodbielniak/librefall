@@ -595,8 +595,10 @@ follow_foes(
 		LfEntity *entity;
 
 		entity = lf_entity_manager_get_entity(entities, i);
+		/* U19.2: a rival player's puppet is PvP's, not the session's */
 		if (entity != NULL && LF_IS_ENEMY(entity) &&
-		    puppet_entity(self, lf_entity_get_load_id(entity)) == 0)
+		    puppet_entity(self, lf_entity_get_load_id(entity)) == 0 &&
+		    g_object_get_data(G_OBJECT(entity), "lf-pvp-rival") == NULL)
 			g_ptr_array_add(gone, entity);
 	}
 	for (i = 0; i < gone->len; i++)

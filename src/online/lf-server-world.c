@@ -40,6 +40,7 @@
 
 #include "librefall.h"
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-pvp-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -188,6 +189,12 @@ typedef struct {
 	guint64    last_target;
 	gint64     heal_ready_us;
 	gint64     taunt_ready_us;
+	/* U19.2: the PvP tally (character v3) and, at runtime, a death that
+	 * PvP stands up again (never by itself: an arena's fallen) */
+	LfServerPvpTally pvp;
+	GPtrArray *titles;       /* gchar* */
+	gboolean   pvp_dead;
+	gboolean   respawn_never;
 } Character;
 
 typedef struct {
@@ -694,6 +701,7 @@ character_free(gpointer data)
 	g_ptr_array_unref(c->items);
 	g_array_unref(c->equipped);
 	g_ptr_array_unref(c->history);
+	g_ptr_array_unref(c->titles);
 	g_free(c);
 }
 
@@ -708,6 +716,7 @@ character_new(const gchar *account)
 	c->items = g_ptr_array_new_with_free_func(item_free);
 	c->equipped = g_array_new(FALSE, FALSE, sizeof(guint64));
 	c->history = g_ptr_array_new_with_free_func((GDestroyNotify)g_variant_unref);
+	c->titles = g_ptr_array_new_with_free_func(g_free);
 	c->level = 1;
 	c->health = NEW_HEALTH;
 	c->max_health = NEW_HEALTH;
@@ -747,7 +756,7 @@ character_unwear(
 	}
 }
 
-/* the "character" section as stored (v2) */
+/* the "character" section as stored (v3) */
 static GVariant *
 character_section(Character *c)
 {
@@ -777,6 +786,18 @@ character_section(Character *c)
 	for (i = 0; i < c->history->len; i++)
 		g_variant_builder_add_value(&history, (GVariant *)g_ptr_array_index(c->history, i));
 	g_variant_dict_insert_value(&dict, "history", g_variant_builder_end(&history));
+	/* U19.2: v3 */
+	g_variant_dict_insert(&dict, "honor", "u", (guint32)c->pvp.honor);
+	g_variant_dict_insert(&dict, "pvp-kills", "u", (guint32)c->pvp.kills);
+	g_variant_dict_insert(&dict, "pvp-deaths", "u", (guint32)c->pvp.deaths);
+	g_variant_dict_insert(&dict, "duels-won", "u", (guint32)c->pvp.duels_won);
+	g_variant_dict_insert(&dict, "duels-lost", "u", (guint32)c->pvp.duels_lost);
+	g_variant_dict_insert(&dict, "matches-won", "u", (guint32)c->pvp.matches_won);
+	g_variant_dict_insert(&dict, "matches-lost", "u", (guint32)c->pvp.matches_lost);
+	g_variant_dict_insert(&dict, "matches-drawn", "u", (guint32)c->pvp.matches_drawn);
+	g_variant_dict_insert_value(&dict, "titles",
+	                            g_variant_new_strv((const gchar * const *)c->titles->pdata,
+	                                               (gssize)c->titles->len));
 	return g_variant_dict_end(&dict);
 }
 
@@ -846,6 +867,28 @@ character_load_section(
 		if (items != NULL) {
 			g_ptr_array_unref(c->items);
 			c->items = items_from_variant(self, items);
+		}
+	}
+	/* U19.2: v3's PvP tally and titles */
+	(void)g_variant_lookup(section, "honor", "u", &c->pvp.honor);
+	(void)g_variant_lookup(section, "pvp-kills", "u", &c->pvp.kills);
+	(void)g_variant_lookup(section, "pvp-deaths", "u", &c->pvp.deaths);
+	(void)g_variant_lookup(section, "duels-won", "u", &c->pvp.duels_won);
+	(void)g_variant_lookup(section, "duels-lost", "u", &c->pvp.duels_lost);
+	(void)g_variant_lookup(section, "matches-won", "u", &c->pvp.matches_won);
+	(void)g_variant_lookup(section, "matches-lost", "u", &c->pvp.matches_lost);
+	(void)g_variant_lookup(section, "matches-drawn", "u", &c->pvp.matches_drawn);
+	{
+		g_autoptr(GVariant) titles = NULL;
+		GVariantIter iter;
+		const gchar *title;
+
+		titles = g_variant_lookup_value(section, "titles", G_VARIANT_TYPE_STRING_ARRAY);
+		if (titles != NULL) {
+			g_ptr_array_set_size(c->titles, 0);
+			g_variant_iter_init(&iter, titles);
+			while (g_variant_iter_next(&iter, "&s", &title) && c->titles->len < LF_PVP_MAX_TITLES)
+				g_ptr_array_add(c->titles, g_strdup(title));
 		}
 	}
 	if (c->health == 0)
@@ -1751,6 +1794,9 @@ act_attack(
 	guint damage;
 	gpointer before;
 
+	/* U19.2: a player's body, or a match's object, is PvP's to judge */
+	if (lf_server_pvp_attack(lf_server_get_pvp(self->server), c->account, target))
+		return;
 	sim = player_sim(self, c->account, at);
 	if (sim == NULL) {
 		refuse(self, c->account, "nothing to fight here");
@@ -2235,6 +2281,11 @@ act_heal(
 		refuse(self, c->account, "nobody to heal");
 		return;
 	}
+	/* U19.2: never an enemy of a duel or a match */
+	if (!lf_server_pvp_may_help(lf_server_get_pvp(self->server), c->account, patient->account)) {
+		refuse(self, c->account, "you cannot help an enemy");
+		return;
+	}
 	if (g_strcmp0(lf_server_get_player_room(self->server, c->account),
 	              lf_server_get_player_room(self->server, patient->account)) != 0 ||
 	    !lf_server_get_player_position(self->server, c->account, at) ||
@@ -2260,6 +2311,7 @@ act_heal(
 	amount = MIN(amount, patient->max_health - MIN(patient->health, patient->max_health));
 	patient->health += amount;
 	patient->dirty = TRUE;
+	lf_server_pvp_note_heal(lf_server_get_pvp(self->server), c->account, amount);
 	send_event(self, patient->account, LF_WORLD_EVENT_HEALED, 0,
 	           lf_server_get_player_display_name(self->server, c->account), NULL,
 	           (gint)patient->health);
@@ -2314,6 +2366,10 @@ in_combat(
 ){
 	GHashTableIter iter;
 	gpointer value;
+
+	/* U19.2: a duel or a match is a fight too */
+	if (lf_server_pvp_in_fight(lf_server_get_pvp(self->server), c->account))
+		return TRUE;
 
 	g_hash_table_iter_init(&iter, self->sims);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
@@ -2419,13 +2475,27 @@ respawn_tick(
 ){
 	const gchar *room;
 	Sim *sim;
+	gdouble there[3];
+	gboolean full;
 
-	if (!c->dead || now_us(self) < c->respawn_at_us)
+	if (!c->dead || c->respawn_never || now_us(self) < c->respawn_at_us)
 		return;
 	c->dead = FALSE;
+	c->pvp_dead = FALSE;
 	c->health = MAX(c->max_health / 2, 1u);
 	c->magicka = c->max_magicka / 2;
 	c->dirty = TRUE;
+	/* U19.2: a match's fallen stand at their base, whole */
+	if (lf_server_pvp_get_respawn(lf_server_get_pvp(self->server), c->account, there, &full)) {
+		if (full) {
+			c->health = c->max_health;
+			c->magicka = c->max_magicka;
+		}
+		lf_server_teleport_player(self->server, c->account, there[0], there[1], there[2]);
+		send_event(self, c->account, LF_WORLD_EVENT_RESPAWNED, 0, NULL, NULL, (gint)c->health);
+		send_character(self, c);
+		return;
+	}
 	room = lf_server_get_player_room(self->server, c->account);
 	sim = room != NULL ? (Sim *)g_hash_table_lookup(self->sims, room) : NULL;
 	if (sim != NULL)
@@ -4580,5 +4650,336 @@ lf_server_world_get_foe(
 	memcpy(out->pos, foe->pos, sizeof(out->pos));
 	out->yaw = foe->yaw;
 	out->target = foe->target;
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* U19.2: what PvP needs of the world                                 */
+
+gint64
+lf_server_world_now_unix(LfServerWorld *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+	return now_unix(self);
+}
+
+void
+lf_server_world_refuse(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *why
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	refuse(self, account, why);
+}
+
+gboolean
+lf_server_world_get_pvp_tally(
+	LfServerWorld     *self,
+	const gchar       *account,
+	LfServerPvpTally  *out,
+	gchar           ***out_titles
+){
+	Character *c;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	if (out_titles != NULL)
+		*out_titles = NULL;
+	c = character_get(self, account);
+	if (c == NULL || !c->online)
+		return FALSE;
+	*out = c->pvp;
+	if (out_titles != NULL) {
+		gchar **titles;
+
+		titles = g_new0(gchar *, c->titles->len + 1);
+		for (i = 0; i < c->titles->len; i++)
+			titles[i] = g_strdup((const gchar *)g_ptr_array_index(c->titles, i));
+		*out_titles = titles;
+	}
+	return TRUE;
+}
+
+/* adds without wrapping around */
+static guint
+add_saturated(
+	guint a,
+	guint b
+){
+	return a > G_MAXUINT32 - b ? G_MAXUINT32 : a + b;
+}
+
+static void
+tally_add(
+	Character              *c,
+	const LfServerPvpTally *delta,
+	const gchar            *title
+){
+	guint i;
+
+	c->pvp.honor = add_saturated(c->pvp.honor, delta->honor);
+	c->pvp.kills = add_saturated(c->pvp.kills, delta->kills);
+	c->pvp.deaths = add_saturated(c->pvp.deaths, delta->deaths);
+	c->pvp.duels_won = add_saturated(c->pvp.duels_won, delta->duels_won);
+	c->pvp.duels_lost = add_saturated(c->pvp.duels_lost, delta->duels_lost);
+	c->pvp.matches_won = add_saturated(c->pvp.matches_won, delta->matches_won);
+	c->pvp.matches_lost = add_saturated(c->pvp.matches_lost, delta->matches_lost);
+	c->pvp.matches_drawn = add_saturated(c->pvp.matches_drawn, delta->matches_drawn);
+	if (title == NULL || title[0] == '\0' || c->titles->len >= LF_PVP_MAX_TITLES)
+		return;
+	for (i = 0; i < c->titles->len; i++)
+		if (g_strcmp0((const gchar *)g_ptr_array_index(c->titles, i), title) == 0)
+			return;
+	g_ptr_array_add(c->titles, g_strdup(title));
+}
+
+gboolean
+lf_server_world_add_pvp_tally(
+	LfServerWorld           *self,
+	const gchar             *account,
+	const LfServerPvpTally  *delta,
+	const gchar             *title,
+	GError                 **error
+){
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) section = NULL;
+	g_autoptr(GVariant) inventory = NULL;
+	g_autoptr(GError) local = NULL;
+	GVariantDict sections;
+	GVariantDict items;
+	Character *c;
+	gboolean ok;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL && delta != NULL, FALSE);
+
+	if (lf_server_account_is_bot(account))
+		return TRUE;
+	c = character_get(self, account);
+	if (c != NULL) {
+		if (c->guest)
+			return TRUE;
+		tally_add(c, delta, title);
+		c->dirty = TRUE;
+		character_save(self, c);
+		return TRUE;
+	}
+
+	/* away: the stored character, converted when old, written back */
+	if (!lf_online_account_is_valid(account) || g_str_has_prefix(account, "guest-"))
+		return TRUE;
+	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
+	                                     account, &local);
+	if (record == NULL) {
+		if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND))
+			return TRUE;
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+	section = g_variant_lookup_value(record, "character", G_VARIANT_TYPE_VARDICT);
+	inventory = g_variant_lookup_value(record, "inventory", G_VARIANT_TYPE_VARDICT);
+	if (section == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "character %s has no character section",
+		            account);
+		return FALSE;
+	}
+	c = character_new(account);
+	character_load_section(self, c, section, inventory);
+	tally_add(c, delta, title);
+	g_variant_dict_init(&items, NULL);
+	g_variant_dict_insert_value(&items, "items", items_to_variant(c->items));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "character", character_section(c));
+	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&items));
+	ok = lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
+	                                 account, g_variant_dict_end(&sections), error);
+	character_free(c);
+	return ok;
+}
+
+/* the attacker's reach, interval and the dice; FALSE (refused) or TRUE */
+static gboolean
+strike_check(
+	LfServerWorld *self,
+	Character     *c,
+	const gdouble *there
+){
+	gdouble at[3];
+	gint64 now;
+
+	if (c->dead) {
+		refuse(self, c->account, "you are dead");
+		return FALSE;
+	}
+	if (!lf_server_get_player_position(self->server, c->account, at) ||
+	    distance(at, there) > lf_server_config_get_melee_reach(config(self))) {
+		refuse(self, c->account, "too far to hit");
+		return FALSE;
+	}
+	now = now_us(self);
+	if (c->last_blow_us != 0 &&
+	    now - c->last_blow_us < (gint64)(lf_server_config_get_attack_interval(config(self)) *
+	                                    G_USEC_PER_SEC)) {
+		refuse(self, c->account, "too fast");
+		return FALSE;
+	}
+	c->last_blow_us = now;
+	c->resting = FALSE;
+	return TRUE;
+}
+
+LfServerStrike
+lf_server_world_strike_player(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *victim,
+	gboolean       lethal,
+	guint         *out_damage
+){
+	Character *c;
+	Character *v;
+	gdouble there[3];
+	guint64 attacker_entity;
+	guint64 victim_entity;
+	guint damage;
+	gboolean down;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), LF_SERVER_STRIKE_REFUSED);
+
+	if (out_damage != NULL)
+		*out_damage = 0;
+	c = character_get(self, account);
+	v = character_get(self, victim);
+	if (c == NULL)
+		return LF_SERVER_STRIKE_REFUSED;
+	if (v == NULL || !v->online || v->dead ||
+	    g_strcmp0(lf_server_get_player_room(self->server, account),
+	              lf_server_get_player_room(self->server, victim)) != 0 ||
+	    !lf_server_get_player_position(self->server, victim, there)) {
+		refuse(self, account, "nobody to hit there");
+		return LF_SERVER_STRIKE_REFUSED;
+	}
+	if (!strike_check(self, c, there))
+		return LF_SERVER_STRIKE_REFUSED;
+	attacker_entity = lf_server_get_player_entity_id(self->server, account);
+	victim_entity = lf_server_get_player_entity_id(self->server, victim);
+	c->last_target = victim_entity;
+
+	/* the struck stop resting and journeying */
+	if (v->resting) {
+		v->resting = FALSE;
+		send_event(self, v->account, LF_WORLD_EVENT_RESTING, 0, NULL, "attacked", 0);
+	}
+	travel_stop(self, v, "attacked");
+
+	/* a tenth of the blows between players miss */
+	if (g_rand_int_range(self->rand, 0, 10) == 0) {
+		send_event(self, account, LF_WORLD_EVENT_MISSED, victim_entity, v->name, NULL, 0);
+		return LF_SERVER_STRIKE_MISSED;
+	}
+	damage = player_damage(self, c);
+	down = FALSE;
+	if (damage >= v->health) {
+		down = TRUE;
+		/* a duel's blow leaves one point: the loser yields */
+		damage = lethal ? v->health : (v->health > 0 ? v->health - 1 : 0);
+	}
+	v->health -= damage;
+	v->dirty = TRUE;
+	if (out_damage != NULL)
+		*out_damage = damage;
+	send_event(self, v->account, LF_WORLD_EVENT_HIT, attacker_entity,
+	           lf_server_get_player_display_name(self->server, account), NULL, (gint)damage);
+	send_event(self, account, LF_WORLD_EVENT_DAMAGED, victim_entity,
+	           lf_server_get_player_display_name(self->server, victim),
+	           down ? (lethal ? "dead" : "yielded") : NULL, (gint)damage);
+	return down ? LF_SERVER_STRIKE_DOWN : LF_SERVER_STRIKE_HIT;
+}
+
+LfServerStrike
+lf_server_world_strike_object(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gdouble *position,
+	const gchar   *name,
+	guint64        entity,
+	guint         *out_damage
+){
+	Character *c;
+	guint damage;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), LF_SERVER_STRIKE_REFUSED);
+	g_return_val_if_fail(position != NULL, LF_SERVER_STRIKE_REFUSED);
+
+	if (out_damage != NULL)
+		*out_damage = 0;
+	c = character_get(self, account);
+	if (c == NULL || !strike_check(self, c, position))
+		return LF_SERVER_STRIKE_REFUSED;
+	damage = player_damage(self, c);
+	if (out_damage != NULL)
+		*out_damage = damage;
+	send_event(self, account, LF_WORLD_EVENT_DAMAGED, entity, name, NULL, (gint)damage);
+	return LF_SERVER_STRIKE_HIT;
+}
+
+void
+lf_server_world_pvp_died(
+	LfServerWorld *self,
+	const gchar   *victim,
+	const gchar   *killer,
+	gdouble        respawn_seconds
+){
+	Character *c;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	c = character_get(self, victim);
+	if (c == NULL || c->dead)
+		return;
+	c->dead = TRUE;
+	c->pvp_dead = TRUE;
+	c->resting = FALSE;
+	c->health = 0;
+	c->dirty = TRUE;
+	travel_stop(self, c, "died");
+	/* no gold and no renown is lost to another player */
+	c->respawn_never = respawn_seconds < 0.0;
+	c->respawn_at_us = now_us(self) + (gint64)(MAX(respawn_seconds, 0.0) * G_USEC_PER_SEC);
+	send_event(self, c->account, LF_WORLD_EVENT_DIED, lf_server_get_player_entity_id(self->server, killer),
+	           lf_server_get_player_display_name(self->server, killer), NULL, 0);
+	send_character(self, c);
+	g_signal_emit(self, signals[SIGNAL_PLAYER_DIED], 0, c->account,
+	              lf_server_get_player_room(self->server, c->account));
+}
+
+gboolean
+lf_server_world_revive(
+	LfServerWorld *self,
+	const gchar   *account,
+	gboolean       full
+){
+	Character *c;
+	gboolean was_dead;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = character_get(self, account);
+	if (c == NULL || !c->online)
+		return FALSE;
+	was_dead = c->dead;
+	c->dead = FALSE;
+	c->pvp_dead = FALSE;
+	c->respawn_never = FALSE;
+	c->health = full ? c->max_health : MAX(c->health, MAX(c->max_health / 2, 1u));
+	if (full)
+		c->magicka = c->max_magicka;
+	c->dirty = TRUE;
+	send_event(self, c->account, was_dead ? LF_WORLD_EVENT_RESPAWNED : LF_WORLD_EVENT_HEALED, 0, NULL, NULL,
+	           (gint)c->health);
+	send_character(self, c);
 	return TRUE;
 }

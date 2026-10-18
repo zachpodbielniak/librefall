@@ -480,8 +480,19 @@ actor_is_hostile(
 	LfActor  *actor,
 	LfEntity *body
 ){
-	(void)actor;
-	return LF_IS_SERVER_BODY(body) && LF_SERVER_BODY(body)->kind == LF_SERVER_BODY_FOE;
+	LfServerActor *self;
+	LfServerBody *other;
+
+	self = LF_SERVER_ACTOR(actor);
+	if (!LF_IS_SERVER_BODY(body))
+		return FALSE;
+	other = LF_SERVER_BODY(body);
+	if (other->kind == LF_SERVER_BODY_FOE)
+		return TRUE;
+	/* U19.2: a player is hostile when PvP says so (a duel, the other side
+	 * of a match, the wild zone) */
+	return self->server != NULL && other->account != NULL &&
+	       lf_server_pvp_are_enemies(lf_server_get_pvp(self->server), self->account, other->account);
 }
 
 static LfEntity *

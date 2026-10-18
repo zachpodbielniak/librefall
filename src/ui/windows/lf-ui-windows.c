@@ -831,6 +831,13 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M16 (U16.1) */
 	case LF_UI_WINDOW_KIND_ONLINE:
 		return LF_UI_ONLINE_WINDOW_NAME;
+	/* M19 (U19.2) */
+	case LF_UI_WINDOW_KIND_PVP_QUEUE:
+		return LF_UI_PVP_QUEUE_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PVP_SCOREBOARD:
+		return LF_UI_PVP_SCOREBOARD_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PVP_RATINGS:
+		return LF_UI_PVP_RATINGS_WINDOW_NAME;
 	default:
 		return NULL;
 	}

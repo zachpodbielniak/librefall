@@ -200,6 +200,33 @@ lf_server_bots_fill_party(
 );
 
 /**
+ * lf_server_bots_spawn:
+ * @self: an #LfServerBots
+ * @role: the bot's #LfBotRole
+ * @room: the room it stands in
+ * @at: (array fixed-size=3): where, in the room's frame
+ * @level: its level (1 .. 100)
+ * @error: return location for a #GError
+ *
+ * A bot of its own, for a caller that steers it (U19.2: a match's bots,
+ * placed and commanded by #LfServerPvp): no player, no crew and no
+ * group, so the balance leaves it alone; lf_server_bots_remove() ends
+ * it.
+ *
+ * Returns: (transfer full) (nullable): its account, %NULL with
+ *   %LF_ERROR_NOT_ALLOWED (bots off, bots-max reached, the room full)
+ */
+gchar *
+lf_server_bots_spawn(
+	LfServerBots   *self,
+	LfBotRole       role,
+	const gchar    *room,
+	const gdouble  *at,
+	guint           level,
+	GError        **error
+);
+
+/**
  * lf_server_bots_dismiss:
  * @self: an #LfServerBots
  * @account: a player
