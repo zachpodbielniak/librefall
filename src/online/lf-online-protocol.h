@@ -126,6 +126,12 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_MARKET_REPLY: server (M18): "(tuua{sv})": the request
  *   id (0 for a pushed notice), #LfMarketAction, #LfMarketStatus, the body
  *   (nick "market-reply")
+ * @LF_ONLINE_OPCODE_CRAFT: client (M18, U18.2): a craft request,
+ *   "(tua{sv})": the client's request id (nonzero), #LfCraftAction, its
+ *   arguments (nick "craft")
+ * @LF_ONLINE_OPCODE_CRAFT_REPLY: server (M18, U18.2): "(tuua{sv})": the
+ *   request id (0 for a pushed notice), #LfCraftAction, #LfMarketStatus,
+ *   the body (nick "craft-reply")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -140,13 +146,15 @@ typedef enum {
 	LF_ONLINE_OPCODE_BYE = 6,
 	LF_ONLINE_OPCODE_TRADE = 7,
 	LF_ONLINE_OPCODE_MARKET = 8,
+	LF_ONLINE_OPCODE_CRAFT = 9,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
 	LF_ONLINE_OPCODE_PONG = 67,
 	LF_ONLINE_OPCODE_NOTICE = 68,
 	LF_ONLINE_OPCODE_TRADE_STATE = 69,
-	LF_ONLINE_OPCODE_MARKET_REPLY = 70
+	LF_ONLINE_OPCODE_MARKET_REPLY = 70,
+	LF_ONLINE_OPCODE_CRAFT_REPLY = 71
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

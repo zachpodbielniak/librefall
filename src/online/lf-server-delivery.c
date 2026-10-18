@@ -78,7 +78,7 @@ lf_server_delivery_new_from_variant(
 
 	if (record == NULL || !g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT) ||
 	    !g_variant_lookup(record, "id", "t", &id) ||
-	    !g_variant_lookup(record, "kind", "u", &kind) || kind > LF_MARKET_DELIVERY_ESCROW ||
+	    !g_variant_lookup(record, "kind", "u", &kind) || kind > LF_MARKET_DELIVERY_CRAFTED ||
 	    !g_variant_lookup(record, "coins", "x", &coins) ||
 	    !g_variant_lookup(record, "from", "&s", &from) ||
 	    !g_variant_lookup(record, "house", "&s", &house) ||

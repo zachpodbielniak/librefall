@@ -234,6 +234,10 @@ G_DECLARE_INTERFACE(LfServerItemAuthority, lf_server_item_authority, LF, SERVER_
  * @release_item: give an item leaving the market to the player's
  *   character (it is also sent to the client)
  * @release_gold: give gold leaving the purse to the player's character
+ * @claim_materials: take materials from the player's character into the
+ *   realm materials (M18, U18.2); %NULL accepts every known material
+ * @release_materials: give realm materials to the player's character
+ *   (M18, U18.2); %NULL: the client adds them
  *
  * The server's authority over items and gold: the only way goods enter
  * or leave the market.
@@ -257,6 +261,17 @@ struct _LfServerItemAuthorityInterface {
 	void          (*release_gold) (LfServerItemAuthority  *self,
 	                               const gchar            *account,
 	                               gint64                  coins);
+	gboolean      (*claim_materials)   (LfServerItemAuthority  *self,
+	                                    const gchar            *account,
+	                                    const gchar            *material,
+	                                    LfItemTier              tier,
+	                                    gint64                  count,
+	                                    GError                **error);
+	void          (*release_materials) (LfServerItemAuthority  *self,
+	                                    const gchar            *account,
+	                                    const gchar            *material,
+	                                    LfItemTier              tier,
+	                                    gint64                  count);
 };
 
 /**
@@ -322,6 +337,48 @@ lf_server_item_authority_release_gold(
 	LfServerItemAuthority *self,
 	const gchar           *account,
 	gint64                 coins
+);
+
+/**
+ * lf_server_item_authority_claim_materials:
+ * @self: an #LfServerItemAuthority
+ * @account: the verified account
+ * @material: a material id (checked against the professions table by the
+ *   caller)
+ * @tier: its tier
+ * @count: positive units
+ * @error: return location for a #GError
+ *
+ * M18 (U18.2): whether materials may enter the realm materials.  An
+ * authority without the vfunc accepts them.
+ *
+ * Returns: %TRUE when accepted
+ */
+gboolean
+lf_server_item_authority_claim_materials(
+	LfServerItemAuthority  *self,
+	const gchar            *account,
+	const gchar            *material,
+	LfItemTier              tier,
+	gint64                  count,
+	GError                **error
+);
+
+/**
+ * lf_server_item_authority_release_materials:
+ * @self: an #LfServerItemAuthority
+ * @account: the receiving account
+ * @material: a material id
+ * @tier: its tier
+ * @count: units leaving the realm materials
+ */
+void
+lf_server_item_authority_release_materials(
+	LfServerItemAuthority *self,
+	const gchar           *account,
+	const gchar           *material,
+	LfItemTier             tier,
+	gint64                 count
 );
 
 /* ------------------------------------------------------------------ */

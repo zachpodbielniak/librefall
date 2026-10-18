@@ -195,6 +195,41 @@ restore(
 	g_signal_emit(self, signals[SIGNAL_ITEM_RECEIVED], 0, item);
 }
 
+/* a product ticket made into its item, into the pack */
+static void
+receive_ticket(
+	LfOnlineGoods *self,
+	GVariant      *state
+){
+	g_autoptr(LfProfessions) own = NULL;
+	g_autoptr(LfItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+	LfProfessions *professions;
+	const gchar *recipe;
+	LfItemTier tier;
+	guint64 seed;
+	gint count;
+
+	if (!lf_craft_ticket_parse(state, &recipe, &tier, &count, &seed))
+		return;
+	professions = lf_professions_get_for_session(self->session);
+	if (professions == NULL) {
+		own = lf_professions_new(NULL);
+		if (own != NULL)
+			lf_professions_set_item_templates(own, lf_session_get_item_templates(self->session));
+		professions = own;
+	}
+	item = professions != NULL ? lf_professions_make_product(professions, recipe, tier, count, seed, &error)
+	                           : NULL;
+	if (item == NULL) {
+		/* collected: the server keeps no copy, so say it loudly */
+		g_warning("online goods: a crafted %s cannot be made in this game: %s", recipe,
+		          error != NULL ? error->message : "no professions");
+		return;
+	}
+	restore(self, item);
+}
+
 /* an item state from the market into the pack, with a fresh uid */
 static void
 receive_state(
@@ -208,6 +243,12 @@ receive_state(
 	templates = lf_session_get_item_templates(self->session);
 	if (templates == NULL) {
 		g_warning("online goods: no item templates to restore a delivery");
+		return;
+	}
+	/* M18 (U18.2): a product ticket: the realm decided the craft, the
+	 * game makes the item from its recipe, tier, count and seed */
+	if (lf_craft_ticket_parse(state, NULL, NULL, NULL, NULL)) {
+		receive_ticket(self, state);
 		return;
 	}
 	item = lf_item_new_from_state(templates, state, &error);
@@ -308,7 +349,8 @@ collect_entries(
 			item_id = "";
 		if (g_variant_lookup(entry, "id", "t", &id) && g_variant_lookup(entry, "kind", "u", &kind) &&
 		    kind != LF_MARKET_DELIVERY_ESCROW &&
-		    (everything || kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED))
+		    (everything || kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED ||
+		     kind == LF_MARKET_DELIVERY_CRAFTED))
 			collect_entry(self, id, item_id);
 		g_variant_unref(entry);
 	}
@@ -1190,6 +1232,15 @@ lf_online_goods_collect_all(LfOnlineGoods *self)
 {
 	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
 	return mailbox_request(self, TRUE);
+}
+
+guint64
+lf_online_goods_check_mailbox(LfOnlineGoods *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
+	if (!self->auto_collect)
+		return 0;
+	return mailbox_request(self, FALSE);
 }
 
 guint

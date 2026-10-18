@@ -119,6 +119,7 @@ struct _LfServer {
 	guint64           dropped;
 	guint64           clamped;
 	LfServerMarket   *market;      /* M18: trade and the auction houses */
+	LfServerCrafting *crafting;    /* M18 (U18.2): professions and crafting orders */
 };
 
 G_DEFINE_FINAL_TYPE(LfServer, lf_server, G_TYPE_OBJECT)
@@ -940,6 +941,11 @@ on_message(
 			lf_server_market_handle(self->market, lf_server_identity_get_account(peer->identity),
 			                        opcode, payload);
 		break;
+	case LF_ONLINE_OPCODE_CRAFT:
+		/* M18 (U18.2): professions and crafting orders */
+		if (self->crafting != NULL)
+			lf_server_crafting_handle(self->crafting, lf_server_identity_get_account(peer->identity), payload);
+		break;
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_WELCOME:
 	case LF_ONLINE_OPCODE_REFUSE:
@@ -948,6 +954,7 @@ on_message(
 	case LF_ONLINE_OPCODE_NOTICE:
 	case LF_ONLINE_OPCODE_TRADE_STATE:
 	case LF_ONLINE_OPCODE_MARKET_REPLY:
+	case LF_ONLINE_OPCODE_CRAFT_REPLY:
 	default:
 		server_refuse(self, peer, LF_ONLINE_REFUSAL_PROTOCOL, "unexpected message");
 		break;
@@ -1168,6 +1175,8 @@ lf_server_iterate(LfServer *self)
 	sweep_rooms(self);
 	if (self->market != NULL)
 		lf_server_market_sweep(self->market);
+	if (self->crafting != NULL)
+		lf_server_crafting_sweep(self->crafting);
 	if (now - self->last_autosave_us >= AUTOSAVE_US) {
 		self->last_autosave_us = now;
 		autosave(self);
@@ -1207,6 +1216,7 @@ lf_server_dispose(GObject *object)
 	}
 	g_clear_object(&self->net);
 	g_clear_object(&self->accounts);
+	g_clear_object(&self->crafting);
 	g_clear_object(&self->market);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
 }
@@ -1343,6 +1353,10 @@ lf_server_new(
 	/* --- M18: trade and the auction houses, on the same store --- */
 	self->market = lf_server_market_new(self, self->store, config, NULL, NULL, error);
 	if (self->market == NULL)
+		return NULL;
+	/* --- M18 (U18.2): professions and crafting orders, on the market's ledger --- */
+	self->crafting = lf_server_crafting_new(self, self->store, config, self->market, error);
+	if (self->crafting == NULL)
 		return NULL;
 
 	g_signal_connect_object(self->realm, "tick", G_CALLBACK(on_tick), self, (GConnectFlags)0);
@@ -1587,6 +1601,13 @@ lf_server_get_market(LfServer *server)
 {
 	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
 	return server->market;
+}
+
+LfServerCrafting *
+lf_server_get_crafting(LfServer *server)
+{
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+	return server->crafting;
 }
 
 gboolean

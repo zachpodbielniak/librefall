@@ -32,7 +32,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TRADE, "trade"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MARKET, "market"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TRADE_STATE, "trade-state"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MARKET_REPLY, "market-reply"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MARKET_REPLY, "market-reply"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT, "craft"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT_REPLY, "craft-reply"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -129,7 +131,10 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_MARKET,  "(tua{sv})",   MARKET_ITEM_LIMIT, TRUE },
 	{ LF_ONLINE_OPCODE_TRADE_STATE, "(tussx" TRADE_ITEMS_TYPE "x" TRADE_ITEMS_TYPE "bbs)",
 	  2 * LF_TRADE_MAX_ITEMS * MARKET_ITEM_LIMIT + 4096, FALSE },
-	{ LF_ONLINE_OPCODE_MARKET_REPLY, "(tuua{sv})", 512 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_MARKET_REPLY, "(tuua{sv})", 512 * 1024, FALSE },
+	/* M18 (U18.2): professions and crafting orders */
+	{ LF_ONLINE_OPCODE_CRAFT,   "(tua{sv})",   MARKET_ITEM_LIMIT, TRUE },
+	{ LF_ONLINE_OPCODE_CRAFT_REPLY, "(tuua{sv})", 512 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -879,6 +884,36 @@ lf_online_validate(
 		g_variant_unref(body);
 		if (!ok)
 			return invalid(error, "bad market reply", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_CRAFT: {
+		guint64 request;
+		guint32 action;
+		GVariant *args;
+		gboolean ok;
+
+		g_variant_get(payload, "(tu@a{sv})", &request, &action, &args);
+		/* NOTIFY is the server's; RESOLVE comes after it */
+		ok = request != 0 && action != LF_CRAFT_ACTION_NOTIFY && action <= LF_CRAFT_ACTION_RESOLVE &&
+		     dict_ok(args, 6);
+		g_variant_unref(args);
+		if (!ok)
+			return invalid(error, "bad craft request", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_CRAFT_REPLY: {
+		guint64 request;
+		guint32 action;
+		guint32 status;
+		GVariant *body;
+		gboolean ok;
+
+		g_variant_get(payload, "(tuu@a{sv})", &request, &action, &status, &body);
+		(void)request;
+		ok = action <= LF_CRAFT_ACTION_RESOLVE && status <= LF_MARKET_STATUS_FAILED && dict_ok(body, 8);
+		g_variant_unref(body);
+		if (!ok)
+			return invalid(error, "bad craft reply", opcode);
 		return TRUE;
 	}
 	case LF_ONLINE_OPCODE_NOTICE: {

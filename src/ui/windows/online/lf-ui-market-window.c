@@ -395,6 +395,8 @@ entry_text(GVariant *entry)
 		return g_strdup_printf(LF_TR("Returned: %s"), name);
 	case LF_MARKET_DELIVERY_ESCROW:
 		return g_strdup_printf(LF_TR("In a trade: %s"), name);
+	case LF_MARKET_DELIVERY_CRAFTED:
+		return g_strdup_printf(LF_TR("Crafted: %s"), name);
 	case LF_MARKET_DELIVERY_SOLD:
 	case LF_MARKET_DELIVERY_OUTBID:
 	default:

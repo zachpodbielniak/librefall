@@ -58,6 +58,18 @@ enum {
 	PROP_MARKET_RATE,
 	PROP_MARKET_BURST,
 	PROP_TRADE_DISTANCE,
+	/* M18 (U18.2): professions and crafting orders */
+	PROP_CRAFTING,
+	PROP_CRAFTING_CUT,
+	PROP_CRAFTING_CLAIM_SECONDS,
+	PROP_CRAFTING_MAX_ORDERS,
+	PROP_CRAFTING_BOARD_SIZE,
+	PROP_CRAFTING_MAX_FEE,
+	PROP_CRAFTING_MAX_MATERIALS,
+	PROP_CRAFTING_GATHER_COOLDOWN,
+	PROP_CRAFTING_WRIT_REWARD,
+	PROP_CRAFTING_RATE,
+	PROP_CRAFTING_BURST,
 	N_PROPS
 };
 
@@ -445,6 +457,107 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_TRADE_DISTANCE] = g_param_spec_double("trade-distance", NULL,
 		"How close two players stand to trade, in metres, in the same room",
 		0.5, 1000.0, 5.0, RW_FLAGS);
+
+	/* --- M18 (U18.2): professions and crafting orders --- */
+
+	/**
+	 * LfServerConfig:crafting:
+	 *
+	 * Run online professions, the notice board and crafting orders.
+	 */
+	properties[PROP_CRAFTING] = g_param_spec_boolean("crafting", NULL,
+		"Run online professions, the notice board and crafting orders",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-cut:
+	 *
+	 * The guild's cut of a crafting order's fee, per mille.
+	 */
+	properties[PROP_CRAFTING_CUT] = g_param_spec_uint("crafting-cut", NULL,
+		"The guild's cut of a crafting order's fee, per mille",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-claim-seconds:
+	 *
+	 * How long a crafter holds a claimed order before others may take it, in seconds.
+	 */
+	properties[PROP_CRAFTING_CLAIM_SECONDS] = g_param_spec_uint("crafting-claim-seconds", NULL,
+		"How long a crafter holds a claimed order before others may take it, in seconds",
+		60, 604800, 3600, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-max-orders:
+	 *
+	 * Open crafting orders one account may post.
+	 */
+	properties[PROP_CRAFTING_MAX_ORDERS] = g_param_spec_uint("crafting-max-orders", NULL,
+		"Open crafting orders one account may post",
+		1, 1000, 10, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-board-size:
+	 *
+	 * Open crafting orders the notice board holds.
+	 */
+	properties[PROP_CRAFTING_BOARD_SIZE] = g_param_spec_uint("crafting-board-size", NULL,
+		"Open crafting orders the notice board holds",
+		1, 100000, 500, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-max-fee:
+	 *
+	 * The highest fee of a crafting order, in gold.
+	 */
+	properties[PROP_CRAFTING_MAX_FEE] = g_param_spec_uint("crafting-max-fee", NULL,
+		"The highest fee of a crafting order, in gold",
+		1, G_MAXUINT32, 1000000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-max-materials:
+	 *
+	 * The most units one material deposit may bring into the realm materials.
+	 */
+	properties[PROP_CRAFTING_MAX_MATERIALS] = g_param_spec_uint("crafting-max-materials", NULL,
+		"The most units one material deposit may bring into the realm materials",
+		1, 1000000, 1000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-gather-cooldown:
+	 *
+	 * Seconds between two gathers of one node kind by one account.
+	 */
+	properties[PROP_CRAFTING_GATHER_COOLDOWN] = g_param_spec_uint("crafting-gather-cooldown", NULL,
+		"Seconds between two gathers of one node kind by one account",
+		0, 86400, 5, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-writ-reward:
+	 *
+	 * The base reward of a writ in gold (more for harder recipes).
+	 */
+	properties[PROP_CRAFTING_WRIT_REWARD] = g_param_spec_uint("crafting-writ-reward", NULL,
+		"The base reward of a writ in gold (more for harder recipes)",
+		0, 1000000, 25, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-rate:
+	 *
+	 * Crafting requests per second one player regains.
+	 */
+	properties[PROP_CRAFTING_RATE] = g_param_spec_double("crafting-rate", NULL,
+		"Crafting requests per second one player regains",
+		0.01, 1000.0, 4.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-burst:
+	 *
+	 * Crafting requests one player may make at once.
+	 */
+	properties[PROP_CRAFTING_BURST] = g_param_spec_uint("crafting-burst", NULL,
+		"Crafting requests one player may make at once",
+		1, 10000, 20, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
@@ -869,3 +982,15 @@ UINT_GETTER(lf_server_config_get_market_max_deposit_gold, PROP_MARKET_MAX_DEPOSI
 DOUBLE_GETTER(lf_server_config_get_market_rate, PROP_MARKET_RATE)
 UINT_GETTER(lf_server_config_get_market_burst, PROP_MARKET_BURST)
 DOUBLE_GETTER(lf_server_config_get_trade_distance, PROP_TRADE_DISTANCE)
+/* M18 (U18.2) */
+BOOL_GETTER(lf_server_config_get_crafting, PROP_CRAFTING)
+UINT_GETTER(lf_server_config_get_crafting_cut, PROP_CRAFTING_CUT)
+UINT_GETTER(lf_server_config_get_crafting_claim_seconds, PROP_CRAFTING_CLAIM_SECONDS)
+UINT_GETTER(lf_server_config_get_crafting_max_orders, PROP_CRAFTING_MAX_ORDERS)
+UINT_GETTER(lf_server_config_get_crafting_board_size, PROP_CRAFTING_BOARD_SIZE)
+UINT_GETTER(lf_server_config_get_crafting_max_fee, PROP_CRAFTING_MAX_FEE)
+UINT_GETTER(lf_server_config_get_crafting_max_materials, PROP_CRAFTING_MAX_MATERIALS)
+UINT_GETTER(lf_server_config_get_crafting_gather_cooldown, PROP_CRAFTING_GATHER_COOLDOWN)
+UINT_GETTER(lf_server_config_get_crafting_writ_reward, PROP_CRAFTING_WRIT_REWARD)
+DOUBLE_GETTER(lf_server_config_get_crafting_rate, PROP_CRAFTING_RATE)
+UINT_GETTER(lf_server_config_get_crafting_burst, PROP_CRAFTING_BURST)

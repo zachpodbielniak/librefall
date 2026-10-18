@@ -31,6 +31,12 @@
  *               {kinds a{sv}: kind -> a(xx) price and time}
  *   mailbox record (M18, from format 4): "mailbox" v1 {next t,
  *               entries aa{sv}}
+ *   format 5 (M18, U18.2): document step 4 -> 5 adds the realm's
+ *               "crafting" v1 {pending as}; account, house and mailbox
+ *               records are unchanged (no-op steps)
+ *   crafter record (from format 5): "professions" v1 {state a{sv},
+ *               journal aa{sv}, gathered a{sx}}
+ *   board record (from format 5): "orders" v1 {entries aa{sv}}
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -47,7 +53,9 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_HOUSE, "house"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MAILBOX, "mailbox"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CRAFTER, "crafter"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BOARD, "board"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -60,14 +68,23 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define LISTINGS_SECTION_VERSION (1)
 #define HISTORY_SECTION_VERSION  (1)
 #define MAILBOX_SECTION_VERSION  (1)
+/* M18 (U18.2) */
+#define CRAFTING_SECTION_VERSION    (1)
+#define PROFESSIONS_SECTION_VERSION (1)
+#define ORDERS_SECTION_VERSION      (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
 #define HOUSE_KEY_PREFIX "librefall/house/"
 #define MAILBOX_KEY_PREFIX "librefall/mailbox/"
+#define CRAFTER_KEY_PREFIX "librefall/crafter/"
+#define BOARD_KEY_PREFIX "librefall/board/"
 
 /* the first format a market record kind exists in */
 #define MARKET_RECORDS_FORMAT (4)
+
+/* the first format the crafting record kinds exist in (M18, U18.2) */
+#define CRAFTING_RECORDS_FORMAT (5)
 
 struct _LfServerStore {
 	GObject      parent_instance;
@@ -176,6 +193,39 @@ realm_document_3_to_4(
 		lrg_save_document_set_section(document, "market", g_variant_dict_end(&market),
 		                              MARKET_SECTION_VERSION);
 	}
+	return TRUE;
+}
+
+/* format 4 -> 5 (M18, U18.2): the accounts with crafts to finish */
+static gboolean
+realm_document_4_to_5(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	GVariantDict crafting;
+
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "crafting")) {
+		g_variant_dict_init(&crafting, NULL);
+		g_variant_dict_insert_value(&crafting, "pending", g_variant_new_strv(NULL, 0));
+		lrg_save_document_set_section(document, "crafting", g_variant_dict_end(&crafting),
+		                              CRAFTING_SECTION_VERSION);
+	}
+	return TRUE;
+}
+
+/* format 4 -> 5 changed realm records only (accounts, houses, mailboxes) */
+static gboolean
+other_document_4_to_5(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)document;
+	(void)user_data;
+	(void)error;
 	return TRUE;
 }
 
@@ -349,7 +399,11 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "realm", REALM_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "stats", STATS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "market", MARKET_SECTION_VERSION);
-		ok = lrg_save_migrator_add_document_step(migrator, 3,
+		lrg_save_migrator_set_section_version(migrator, "crafting", CRAFTING_SECTION_VERSION);
+		ok = lrg_save_migrator_add_document_step(migrator, 4,
+		         "realm: the crafting section (accounts with crafts to finish)",
+		         realm_document_4_to_5, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 3,
 		         "realm: the market's id counters",
 		         realm_document_3_to_4, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 1,
@@ -369,14 +423,28 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "house", HOUSE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "listings", LISTINGS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "history", HISTORY_SECTION_VERSION);
-		ok = TRUE;
+		ok = lrg_save_migrator_add_document_step(migrator, 4,
+		         "house: format 5 changed realm records only",
+		         other_document_4_to_5, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
+		ok = lrg_save_migrator_add_document_step(migrator, 4,
+		         "mailbox: format 5 changed realm records only",
+		         other_document_4_to_5, NULL, NULL, &error);
+	} else if (kind == LF_SERVER_RECORD_CRAFTER) {
+		/* crafting records begin at format 5: no steps yet */
+		lrg_save_migrator_set_section_version(migrator, "professions", PROFESSIONS_SECTION_VERSION);
+		ok = TRUE;
+	} else if (kind == LF_SERVER_RECORD_BOARD) {
+		lrg_save_migrator_set_section_version(migrator, "orders", ORDERS_SECTION_VERSION);
 		ok = TRUE;
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
-		ok = lrg_save_migrator_add_document_step(migrator, 3,
+		ok = lrg_save_migrator_add_document_step(migrator, 4,
+		         "account: format 5 changed realm records only",
+		         other_document_4_to_5, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 3,
 		         "account: format 4 changed realm records only",
 		         account_document_3_to_4, NULL, NULL, &error) &&
 		     lrg_save_migrator_add_document_step(migrator, 1,
@@ -402,10 +470,10 @@ build_migrator(LfServerRecordKind kind)
 static LrgSaveMigrator *
 get_migrator(LfServerRecordKind kind)
 {
-	static gsize once[LF_SERVER_RECORD_MAILBOX + 1] = { 0, 0, 0, 0 };
-	static LrgSaveMigrator *migrators[LF_SERVER_RECORD_MAILBOX + 1] = { NULL, NULL, NULL, NULL };
+	static gsize once[LF_SERVER_RECORD_BOARD + 1] = { 0, 0, 0, 0, 0, 0 };
+	static LrgSaveMigrator *migrators[LF_SERVER_RECORD_BOARD + 1] = { NULL, NULL, NULL, NULL, NULL, NULL };
 
-	if ((guint)kind > LF_SERVER_RECORD_MAILBOX)
+	if ((guint)kind > LF_SERVER_RECORD_BOARD)
 		kind = LF_SERVER_RECORD_ACCOUNT;
 	if (g_once_init_enter(&once[kind])) {
 		migrators[kind] = build_migrator(kind);
@@ -446,6 +514,14 @@ lf_server_store_convert(
 	    lrg_save_document_get_format_version(document) < MARKET_RECORDS_FORMAT) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
 		            "server %s record: format %u is older than the market",
+		            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind),
+		            lrg_save_document_get_format_version(document));
+		return NULL;
+	}
+	if ((kind == LF_SERVER_RECORD_CRAFTER || kind == LF_SERVER_RECORD_BOARD) &&
+	    lrg_save_document_get_format_version(document) < CRAFTING_RECORDS_FORMAT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE,
+		            "server %s record: format %u is older than online crafting",
 		            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind),
 		            lrg_save_document_get_format_version(document));
 		return NULL;
@@ -730,6 +806,15 @@ lf_server_store_load_realm(
 		g_variant_dict_insert(&stats, "peak-players", "u", (guint32)0);
 		stats_state = g_variant_ref_sink(g_variant_dict_end(&stats));
 		g_hash_table_replace(self->realm_extra, g_strdup("market"), new_market_section());
+		{
+			GVariantDict crafting;
+
+			/* M18 (U18.2): no account has crafts to finish yet */
+			g_variant_dict_init(&crafting, NULL);
+			g_variant_dict_insert_value(&crafting, "pending", g_variant_new_strv(NULL, 0));
+			g_hash_table_replace(self->realm_extra, g_strdup("crafting"),
+			                     g_variant_ref_sink(g_variant_dict_end(&crafting)));
+		}
 		if (!lf_server_store_save_realm(self, realm_state, stats_state, error))
 			return NULL;
 		return g_variant_ref(realm_state);
@@ -987,6 +1072,10 @@ market_key(
 		return g_strconcat(HOUSE_KEY_PREFIX, name, NULL);
 	if (kind == LF_SERVER_RECORD_MAILBOX)
 		return g_strconcat(MAILBOX_KEY_PREFIX, name, NULL);
+	if (kind == LF_SERVER_RECORD_CRAFTER)
+		return g_strconcat(CRAFTER_KEY_PREFIX, name, NULL);
+	if (kind == LF_SERVER_RECORD_BOARD)
+		return g_strconcat(BOARD_KEY_PREFIX, name, NULL);
 	return NULL;
 }
 

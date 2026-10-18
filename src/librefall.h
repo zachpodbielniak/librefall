@@ -564,6 +564,9 @@
 #include "online/lf-server-market.h"
 #include "online/lf-online-goods.h"
 #include "ui/windows/online/lf-ui-market-window.h"
+/* M18 (U18.2): online professions and crafting orders */
+#include "online/lf-online-crafting.h"
+#include "online/lf-server-crafting.h"
 
 #undef LIBREFALL_INSIDE
 

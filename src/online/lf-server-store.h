@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (4)
+#define LF_SERVER_STATE_FORMAT (5)
 
 /**
  * LfServerRecordKind:
@@ -50,6 +50,10 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_MAILBOX: an account's market deliveries and trade
  *   escrow (M18): section "mailbox"; records start at format 4
  *   (nick "mailbox")
+ * @LF_SERVER_RECORD_CRAFTER: an account's realm professions (M18, U18.2):
+ *   section "professions"; records start at format 5 (nick "crafter")
+ * @LF_SERVER_RECORD_BOARD: the notice board's crafting orders (M18,
+ *   U18.2): section "orders"; records start at format 5 (nick "board")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
@@ -57,7 +61,9 @@ typedef enum {
 	LF_SERVER_RECORD_REALM,
 	LF_SERVER_RECORD_ACCOUNT,
 	LF_SERVER_RECORD_HOUSE,
-	LF_SERVER_RECORD_MAILBOX
+	LF_SERVER_RECORD_MAILBOX,
+	LF_SERVER_RECORD_CRAFTER,
+	LF_SERVER_RECORD_BOARD
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -267,7 +273,8 @@ lf_server_store_save_realm_section(
 /**
  * lf_server_store_load_sections:
  * @self: an #LfServerStore
- * @kind: %LF_SERVER_RECORD_HOUSE or %LF_SERVER_RECORD_MAILBOX
+ * @kind: %LF_SERVER_RECORD_HOUSE, %LF_SERVER_RECORD_MAILBOX,
+ *   %LF_SERVER_RECORD_CRAFTER or %LF_SERVER_RECORD_BOARD
  * @name: the house id or the account
  * @error: return location for a #GError
  *
@@ -287,7 +294,8 @@ lf_server_store_load_sections(
 /**
  * lf_server_store_save_sections:
  * @self: an #LfServerStore
- * @kind: %LF_SERVER_RECORD_HOUSE or %LF_SERVER_RECORD_MAILBOX
+ * @kind: %LF_SERVER_RECORD_HOUSE, %LF_SERVER_RECORD_MAILBOX,
+ *   %LF_SERVER_RECORD_CRAFTER or %LF_SERVER_RECORD_BOARD
  * @name: the house id or the account
  * @sections: (transfer floating): every section by name (a{sv}), each
  *   written at its current version
