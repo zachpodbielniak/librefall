@@ -1,0 +1,28 @@
+/*
+ * lf-feature-online-private.h - the "online" feature
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M16 unit U16.1.  Not installed and not introspected; registered by
+ * lf_feature_registry_ensure_builtin().  Off by default: offline play
+ * never creates a client.
+ */
+
+#ifndef LF_FEATURE_ONLINE_PRIVATE_H
+#define LF_FEATURE_ONLINE_PRIVATE_H
+
+#include "librefall.h"
+
+G_BEGIN_DECLS
+
+#define LF_TYPE_FEATURE_ONLINE (lf_feature_online_get_type())
+G_DECLARE_FINAL_TYPE(LfFeatureOnline, lf_feature_online, LF, FEATURE_ONLINE, LfFeature)
+
+/* the session data key under which the active feature leaves its client
+ * (borrowed; the script module reads it) */
+#define LF_FEATURE_ONLINE_CLIENT_KEY "lf-online-client"
+
+G_END_DECLS
+
+#endif /* LF_FEATURE_ONLINE_PRIVATE_H */

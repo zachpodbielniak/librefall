@@ -1,0 +1,16 @@
+#+title: Online
+#+description: librefall's online play (M16 and later): the wire protocol, the realm server, accounts and security, the server's versioned state, and the client feature
+#+authors: Zach Podbielniak
+#+categories: librefall online m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+Online play arrived in M16 (unit U16.1, [[file:../design/m16-contract.org][m16-contract.org]]): a realm server, =librefall-server=, that runs the rooms authoritatively on libregnum's =LrgMmo*= stack, and the game's =online= feature that connects to it.  Offline play never touches any of it: the feature is off by default and creates nothing until it is enabled.
+
+- [[file:architecture.org][architecture.org]]: the pieces (=LfServer=, =LfServerRoom=, =LfServerAccounts=, =LfServerStore=, =LfOnlineClient=, the =online= feature), what each libregnum type does, rooms by space, the tick, replication and prediction, what M16's later units and M17 add
+- [[file:protocol.org][protocol.org]]: the wire: framing, every opcode and its payload, limits, sequences, validation, the version notice, room keys
+- [[file:server-admin.org][server-admin.org]]: running a realm: =librefall-server= and its flags, every key of =server.yaml=, certificates, the store (SQLite or PostgreSQL), accounts and bans, logs, stopping
+- [[file:security.org][security.org]]: TLS and trust, passwords and tokens, guests, rate limits, what the server trusts from a client and what it never does
+- [[file:state.org][state.org]]: the server's persistent state: records, their layouts in every format, the conversion steps, backups, adding a step
+- [[file:parties.org][parties.org]]: parties and raid groups (U16.3): invitations, leaders, raid subgroups, loot rules and rolls, ready checks, party frames, map pins, shared kill credit, persistence, the slash commands and =lf.party=

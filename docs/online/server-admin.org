@@ -1,0 +1,86 @@
+#+title: Running a realm
+#+description: librefall-server for administrators (M16, U16.1): the command line, every key of server.yaml, certificates, the store, accounts and bans, logs and stopping
+#+authors: Zach Podbielniak
+#+categories: librefall online server m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Quick start
+
+#+begin_src sh
+librefall-server --generate-cert play.example.org   # ~/.config/librefall-server/{cert,key}.pem
+librefall-server --realm "Iliac Bay" \
+	--tls-cert ~/.config/librefall-server/cert.pem --tls-key ~/.config/librefall-server/key.pem
+#+end_src
+
+Players set =online.server: play.example.org= and, for a self-signed certificate, =online.ca-file= to a copy of =cert.pem=, enable =features: online: true= and open the online window ([[file:../manual/online.org][manual/online.org]]).  The server needs no Daggerfall data in M16.  A source build leaves it at =build/release/librefall-server=.
+
+* Command line
+
+| Flag | Meaning |
+|------+---------|
+| =-c=, =--config FILE= | the YAML configuration (default =$XDG_CONFIG_HOME/librefall-server/server.yaml= when it exists) |
+| =--set KEY=VALUE= | one key, repeatable (after the file) |
+| =-p=, =--port PORT= | =port= |
+| =-b=, =--bind ADDRESS= | =bind= |
+| =-s=, =--store LOCATION= | =store= |
+| =-r=, =--realm NAME= | =realm-name= |
+| =--tls-cert FILE=, =--tls-key FILE= | =tls-certificate=, =tls-key= |
+| =--print-config= | print the effective configuration as YAML (a starting =server.yaml=) and exit |
+| =--generate-cert HOST= | write a self-signed certificate and key for HOST to =--tls-cert= / =--tls-key= (default next to the configuration) and exit; =--days N= sets the validity (365) |
+| =--create-account ACCOUNT= | create an account, the password from =$LIBREFALL_SERVER_PASSWORD= or one line on standard input (never the command line), and exit; works with =allow-registration= off |
+| =--ban ACCOUNT=, =--unban ACCOUNT= | ban (every session token dies) or lift a ban, and exit |
+| =-V=, =--version= | the version, the protocol version and the state format |
+| =--license=, =-h=, =--help= | the licence (AGPL-3.0-or-later: a public server offers its source to its players), usage with examples |
+
+Precedence: defaults < the YAML file < =--set= < the dedicated flags.  Exit statuses: 0 ok, 2 usage, 3 configuration, 4 the server could not start (the store, the certificate, the port), 5 an administration command failed.  SIGINT and SIGTERM stop the server cleanly: every player gets a =shutdown= refusal, the profiles and the realm are written.
+
+Administration commands open the store's account tables directly; run them while the server is stopped, or against the same store while it runs (SQLite's WAL and PostgreSQL both allow it; a ban takes effect on the next log-in or token use).
+
+* =server.yaml=
+
+One mapping of keys to values; an unknown key or a bad value is an error and nothing is applied (a misspelt security option must not be ignored).  =librefall-server --print-config= writes every key with its description.
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =realm-name= | =librefall= | the realm's name, shown in the online window and the HUD |
+| =motd= | (empty) | the message of the day, shown to every player who logs in |
+| =bind= | (empty: every interface) | the address to listen on |
+| =port= | =7710= | the TCP port (0: any free port, printed at start) |
+| =store= | =$XDG_DATA_HOME/librefall-server/realm.db= | a SQLite file (its directory is created), =:memory:=, or =postgres:= and a libpq connection string |
+| =tls-certificate= | (empty) | the PEM certificate (chain) |
+| =tls-key= | (empty) | its PEM private key; both or neither |
+| =allow-plaintext= | =false= | development only: no TLS, allowed only when =bind= is a loopback address |
+| =max-players= | =64= | players (and connections) at once |
+| =room-capacity= | =64= | players in one room; at most =max-players= |
+| =max-rooms= | =4096= | rooms open at once |
+| =allow-guests= | =true= | players may join as guests |
+| =allow-registration= | =true= | clients may create accounts (off: =--create-account= only) |
+| =guest-token-seconds= | =3600= | how long a guest's token resumes the guest after its last use |
+| =hello-timeout= | =10= | seconds a new connection has to log in |
+| =idle-timeout= | =120= | seconds without a message before a player is logged out (the game pings every five) |
+| =max-speed= | =60= | the fastest a player moves, world units per second; faster input is shortened and the player corrected |
+| =interest-radius= | =200= | how far a player sees other players and room objects |
+| =page-budget= | =16384= | the largest replication page per player and tick, in bytes |
+| =auth-burst= | =5= | log-in attempts one address may make at once |
+| =auth-rate= | =0.2= | log-in attempts per second an address regains |
+| =flood-strikes= | =50= | messages dropped by the rate limit before a flooding player is removed |
+| =group-offline-timeout= | =1800= | seconds a party or raid group keeps a member who went offline (0: until they leave; U16.3) |
+| =group-range= | =100= | how near, in the same room, group members share kill credit and loot (U16.3) |
+
+The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.
+
+* The store
+
+The server keeps the realm record (name, creation time, message of the day, the entity counter, statistics) and one profile per account (display name, last space and position, role, creation and last-seen times) in libregnum's =LrgMmoStore=, in the same database as the account credentials.  SQLite runs in WAL mode with full synchronous commits; back it up with =sqlite3 realm.db .backup copy.db= (or stop the server and copy the files).  For PostgreSQL use =store: "postgres:host=db dbname=realm user=realm sslmode=verify-full"= and back up with =pg_dump=; the connection string is never logged.  Guests are not stored.
+
+Records written by an older server are converted when they are read and written back in the current format; the old bytes stay beside them under =<key>.v<N>= ([[file:state.org][state.org]]).  The log says "converted ... from format N".
+
+* Logs
+
+The server logs to standard error with GLib's message levels (=G_MESSAGES_DEBUG=all= for the details): the realm and store at start, the port, every join (account and display name), every refusal (address, reason, text; never a secret), conversions, stop.
+
+* Packages
+
+Running a server needs =glib-networking= (the TLS backend) and the libraries libregnum links (=openssl=, =sqlite=, =libpq=); building it needs the packages of [[file:../building.org][building.org]], with =gnutls-devel= for =--generate-cert=.

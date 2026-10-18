@@ -1,0 +1,69 @@
+#+title: Online protocol
+#+description: The wire between the online feature and librefall-server (M16, U16.1): framing, opcodes and payloads, limits, sequences, validation, the version notice and room keys
+#+authors: Zach Podbielniak
+#+categories: librefall online protocol m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* Framing
+
+A connection is TLS over TCP (GIO's TLS through libregnum's =LrgNetServer= / =LrgNetClient=; port 7710 by default).  libregnum frames the stream into messages of at most 1 MiB (=LrgNetMessage=, type =DATA=).  Each message's payload is one LRGM frame (=lrg_mmo_protocol_encode()=): a fixed big-endian header with the protocol framing version, flags, the *opcode* (=LfOnlineOpcode=) and a nonzero *sequence*, then the payload, compressed with zlib only for =STATE= (state never carries a secret; a decompression bomb is refused by the decoder).  The payload is a GVariant in normal form whose type the opcode fixes.
+
+=LF_ONLINE_PROTOCOL_VERSION= (=1=) is the version of this layout; it is raised whenever a payload changes.
+
+* Opcodes
+
+Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server to the client; values are append-only (later units add theirs at the end of each range).  The group messages of U16.3 (7 .. 10 and 69 .. 73) are listed after U16.1's; their content checks live in =lf_party_validate_payload()= ([[file:parties.org][parties.org]]).  The client hands every server message it does not handle itself to =LfOnlineClient::message=.
+
+| Opcode | Nick | Direction | Payload | Limit | Meaning |
+|--------+------+-----------+---------+-------+---------|
+| 1 | =hello= | client | =(usyssss)=: protocol, librefall version, mode (=LfOnlineMode=: =login=, =register=, =guest=, =resume=), account, secret (password or token), wanted display name, profile | 4 KiB | the first message and the only one before the welcome |
+| 2 | =input= | client | =(tdddd)=: input sequence, displacement x, y, z, yaw | 64 B | one movement step, at most one per tick |
+| 3 | =enter= | client | =(tsdddd)=: input sequence, room key, position x, y, z, yaw | 512 B | the player arrived in a space (its spawn is its input) |
+| 4 | =ack= | client | =(t)=: page sequence | 16 B | a replication page was applied |
+| 5 | =ping= | client | =(x)=: client time (µs) | 16 B | latency probe and keep-alive |
+| 6 | =bye= | client | =()= | 8 B | orderly logout; ends the session token |
+| 64 | =welcome= | server | =(ussssssxbtu)=: protocol, server version, realm, message of the day, account, display name, session token, token expiry (Unix s), guest, the player's entity id, ticks per second | 8 KiB | the log-in succeeded |
+| 65 | =refuse= | server | =(ussu)=: =LfOnlineRefusal=, message, server version, protocol | 4 KiB | refused; the server closes the connection after it |
+| 66 | =state= | server | =(tdddsm(ta(ttddday)at))=: last input applied, authoritative position x, y, z, room key, maybe a replication page (sequence; updates: entity id, revision, x, y, z, state; removed ids) | 1000 KiB | one tick's state |
+| 67 | =pong= | server | =(xx)=: the client time echoed, server Unix time (µs) | 32 B | the answer to a ping |
+| 68 | =notice= | server | =(us)=: =LfOnlineNoticeKind= (=info=, =motd=, =warning=, =shutdown=), text | 4 KiB | a line for the player |
+| 7 | =party= | client | =(yssu)=: =LfPartyCommand=, target (account or display name, up to 64 bytes), text (up to 64), number | 512 B | a group command (U16.3, [[file:parties.org][parties.org]]) |
+| 8 | =vitals= | client | =(uuuuuuu)=: health, maximum, magicka, maximum, fatigue, maximum (each at most its maximum, maxima at most 100000), level (1 .. 1000) | 64 B | the player's vitals for the party frames |
+| 9 | =kill= | client | =(is)=: mobile id (-1 .. 999999), the foe's name | 256 B | the player killed a foe (kill credit) |
+| 10 | =loot= | client | =(sa(syuay))=: source; 1 .. 16 items of name, =LfItemTier=, value, the item's state (1 .. 8192 bytes) | 131 KiB | a body's items for the group's loot rule |
+| 69 | =party-state= | server | =(tyssyyua(ssybyuuuuuuusddd))=: group id (0: none, then no members), =LfPartyKind=, leader, master looter, =LfPartyLootRule=, threshold =LfItemTier=, ready check id; members (account, display name, subgroup, online, =LfPartyReady=, health, maximum, magicka, maximum, fatigue, maximum, level, room key, x, y, z) | 32 KiB | the player's group |
+| 70 | =party-event= | server | =(ysssu)=: =LfPartyEventKind=, account, display name, text, number | 4 KiB | something happened to the group (or a refusal) |
+| 71 | =loot-roll= | server | =(ussyuyu)=: roll id, item, looter's display name, tier, value, mode (0 roll, 1 assign), seconds | 512 B | an item waits for the player's roll or assignment |
+| 72 | =loot-award= | server | =(usssyuay)=: roll id (0: none), item, winner, winner's display name, =LfPartyRollChoice=, roll (0 .. 100), the item's state (the winner only, else empty) | 8.5 KiB | who got an item |
+| 73 | =credit= | server | =(ssis)=: account, display name, mobile id, the foe's name | 512 B | a member near the player killed a foe |
+
+An entity's public state (the =ay= of an update) is the GVariant =(ysdu)=: =LfOnlineEntityKind= (=player=, =foe=, =door=, =loot=, =object=), name (up to 64 bytes), yaw in degrees, kind-specific flags (=lf_online_entity_state_new()=).  It never holds private account data.
+
+* Sequences
+
+Each side numbers its messages from 1, strictly increasing.  Before the welcome the server takes exactly one =hello=; afterwards every message must pass =lrg_mmo_realm_accept_command()= (a strictly increasing sequence, the token bucket, the idle deadline).  The client refuses a server message that repeats or goes back in sequence and leaves the server.
+
+Inputs and arrivals share a second sequence, the *input sequence*: =enter= takes the next one, so after an arrival the server acknowledges it in =state= and the client's prediction restarts cleanly in the new room.  The server ignores an input or arrival whose input sequence is not newer than the last it applied.
+
+* Validation
+
+=lf_online_decode()= checks, before any field is read: the LRGM frame (version, flags, length, trailing bytes, compression bounds), a known opcode of the right direction, a nonzero sequence, the opcode's size limit, the exact GVariant type in normal form (one encoding per message), and the content (=lf_online_validate()=): strings in UTF-8 within their limits (account 64 bytes of ASCII letters, digits, =_= and =-=; secret 1024; display name 32; room key 128 and its grammar; free text 2048), finite numbers within 10^7 world units, nonzero sequences and entity ids, enum values in range.  The encoder runs the same checks, so neither side can send what the other refuses.  A message that fails is answered with =refuse= =protocol= and the connection is closed: the server never acts on, or keeps talking to, a malformed sender.
+
+* The version notice
+
+The hello names the client's librefall version (=LF_VERSION_STRING=) and protocol version.  The server accepts it when the protocol versions are equal and both librefall versions share the major and minor number (=lf_online_versions_compatible()=: a minor release changes rules, saves or the mod API; micro releases play together).  Otherwise it refuses with =version= and the text of =lf_online_version_notice()=, which names both versions and who has to update ("update librefall to play on this server", or "this server is older than the game: ask its administrator to update it").  The check happens before any credential is looked at.
+
+* Room keys
+
+=lf_online_room_key_parse()= accepts exactly:
+
+| Key | Space |
+|-----+-------|
+| =exterior:X,Y= | the map pixel X (0 .. 999), Y (0 .. 499) of the overworld |
+| =dungeon:X,Y= | the dungeon of that pixel |
+| =interior:X,Y:BX,BY:R= | the building of block BX, BY (0 .. 1023), record R (0 .. 1023) at the pixel |
+| =interior:custom:NAME= | a custom interior (the large wagon), NAME 1 to 64 of letters, digits, =_ - . : /= |
+
+Numbers have no leading zeros, so every room has one spelling.  =lf_online_room_key_for_world()= gives the client's current room.

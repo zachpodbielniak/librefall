@@ -451,6 +451,7 @@ typedef struct {
 	gchar    *label;
 	GString  *typed;
 	guint     max_chars;
+	gboolean  secret;     /* M16: shown as asterisks, wiped when cleared */
 } LfUiMagicPrompt;
 
 G_GNUC_INTERNAL void
