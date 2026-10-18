@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 13 (=v0.7.0=, living world) delivered the rows marked =done (U13.n ...)= and =partial (U13.n ...)=: professions and fishing with the materials bag, world quests, hunts, Oblivion gates and world bosses (solo), real estate, businesses and investments, the living world's day plans, travellers, caravans and raids, survival, law and standing, and the things to do (bounty boards, searchables, world items, ambient text, gravestones, the family line, tavern games, the arena league) ([[file:m13-contract.org][m13-contract.org]]).
 - Milestone 12 (=v0.6.0=, smarter foes and delves) delivered the rows marked =done (U12.n ...)=: the navigation mesh and =LfNavigator=, the tactics layer with props as cover, telegraphed blows, poise and weapon techniques, revenants and feuds, the town watch against monsters, and solo delves with tiers, affixes, keys, the journey and the companion ([[file:m12-contract.org][m12-contract.org]]).
 - Milestone 11 (=v0.5.0=, loot and foes) delivered the rows marked =done (U11.n ...)=: gear tiers with affixes, legendaries, sockets, sets, the codex and the item services; elite and champion foes and Meaner Monsters; the rule mods as built-in mods (Roleplay & Realism, Unleveled Loot, physical combat, DFO balance); skills past 100, master perks, the leveling choice, specialisations and signature spells; the combat feel (respawn, arrows, readied and both hands, hit flash and sprays, the wallet, the healing supply and repair kits).  Partial: Roleplay & Realism's items (nine pieces) and the balance arc (BAL3, FULL-GUARD and the Master Skills floor).
 - Milestone 9 (=v0.3.0=, bring your own mods) delivered the rows marked =done (U9.n ...)=: Daggerfall Unity loose files, sound and music packs, UI packs and the Overhauls picker, the =.dfmod= reader, glTF models, world-data replacement, localization and translation packs; the Morrowind readers are in, drawing with them is M14.
@@ -171,9 +172,9 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Dwarven Thunderlock (gun), Gilded rung | =Dwarven-Thunderlock=, =Gilded= | missing | MIT code; art is Mac's | art | L | not planned |
 | Weapon and shield widgets, diverse weapons | =Weapon-Widget=, =Shield-Widget=, =Diverse-Weapons= | missing | re-derive; sprites user art | art | M | 14 |
 | Handheld torches | =Handheld-Torches= | partial: torch light from items | re-derive | art | M | 14 |
-| Physical items (dropped items lie in the world) | =Physical-Items= | missing | re-derive | - | M | 13 |
+| Physical items (dropped items lie in the world) | =Physical-Items= | done (U13.9: =activities.world-items=, items lying in houses, shops and taverns, picked up and kept per space; [[file:../activities/world.org][activities/world.org]]) | re-derive | - | M | 13 |
 | Class skins, Eye of the Beholder sprites | =Eye-Of-The-Beholder= | partial: 8-direction body | re-derive; user art | art | M | 9 |
-| Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | missing | re-derive | - | L | 13 |
+| Legacy: bloodline, heirs, marriage, heirlooms | =Legacy-Arc= | partial (U13.9: =activities.family-line=, the family tree, heirs, the heirloom and the deed, =activities.permadeath=; no marriage; [[file:../activities/family.org][activities/family.org]]) | re-derive | - | L | 13 |
 | Morrowind assets: arms, weapons, skinned bodies, gear, sheathing | =Morrowind-Assets=, =Weapon-Sheathing=, =04-Characters/*= | partial: the readers (U9.4: BSA, ESM, NIF, KF, DDS; [[file:../installation/morrowind.org][installation/morrowind.org]]); drawing is M14 | own readers on the player's data | lrg (skinning) | L | 9 (readers), 14 (drawing) |
 
 ** Enemy AI
@@ -190,28 +191,28 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 
 | Feature | DFO | librefall | Licence | Needs | Size | M |
 |---------+-----+-----------+---------+-------+------+---|
-| NPC day plans, sleep, inter-town travellers, caravans | =Living-World=, =Living-World-II= | missing: DFU walkers | MIT | roads | L | 13 |
-| Raiding parties on towns | =Raiding-Parties= | missing | re-derive | - (online form: server) | M | 13 |
-| Survival needs: hunger, thirst, sleep, wet, temperature | =Climates-Calories= | missing | re-derive; icons user art | art | L | 13 |
-| Camping, campfires, braziers as fires | =survival/camp.js=, =Rest-Arc= | missing | re-derive (C&C), MIT (DFO's camp) | art | M | 13 |
-| Rest rework: consumables, warning while poisoned or diseased | =Rest-Arc= | missing | MIT | - | S | 13 |
-| Regional tavern menus | =survival/tavernMenu.js= | partial: base menu | re-derive | - | S | 13 |
-| Foraging (tools, wilderness gathering, quests) | =Foraging= | missing | re-derive | art | M | 13 |
-| Gathering acts (mine, log, herb, hunt, fish), redesigned offline | =Professions-Arc= | missing: =lrg= =src/profession/= unused | MIT | art | L | 13 |
-| Profession ranks, crafting stations, masterworks | =Professions-Arc= | missing | MIT | art | L | 13 |
-| Cooking with buffs | =cookItems.js= | missing | MIT; C&C dishes re-derive | art | M | 13 |
-| Alchemy over the potion maker | =alchemyItems.js= | partial: base potion maker | MIT | - | S | 13 |
-| Materials bag | =Materials-Bag= | missing | MIT | - | S | 13 |
-| Bounty boards (daily hunts on a ladder) | =Bounty-Boards= | missing | MIT | - | M | 13 |
-| Standing: challenged on sight, sentences pay, timed banishment, penance, visible law, probation | =Standing-Arc= REP1-6 | partial: base crime, court, expulsion | MIT | - | M | 13 |
-| Stolen goods and fences | STOLEN-GOODS | missing | MIT | - | S | 13 |
-| Searchables (corpses, graves, remains) | =Searchables= | missing | MIT | - | S | 13 |
-| Home decoration and rooms | DECOR1, =decor/= | partial: houses as storage | MIT | - | L | 13 |
-| Ambient text lines | =Ambient-Text= | missing | re-derive | - | S | 13 |
-| Gravestone lore, DFO's own books | =gravestoneLore.js=, =portBooks.js= | missing | MIT (text: write our own) | - | S | 13 |
-| Tavern cards vs patrons (Hold'em, Iliac Hand) | =Tavern-Cards= | missing | MIT | art (=lrg= =deckbuilder/=) | L | 13 |
-| King's Gambit board game | =Kings-Gambit= | missing | re-derive | art | M | 13 |
-| Offline arena league | =Arena= | missing | MIT logic; colosseum re-derive | art | L | 13 |
+| NPC day plans, sleep, inter-town travellers, caravans | =Living-World=, =Living-World-II= | done (U13.6: =living.schedules=, =living.travellers=, =living.caravans= on the M10 roads; [[file:../living/00_index.org][living/]]) | MIT | roads | L | 13 |
+| Raiding parties on towns | =Raiding-Parties= | done (U13.6: =living.raids=; the town watch adds its roster at the M13 integration; [[file:../living/roads.org][living/roads.org]]) | re-derive | - (online form: server) | M | 13 |
+| Survival needs: hunger, thirst, sleep, wet, temperature | =Climates-Calories= | done (U13.7: =survival.enabled=, our own numbers; [[file:../survival/survival.org][survival/survival.org]]) | re-derive; icons user art | art | L | 13 |
+| Camping, campfires, braziers as fires | =survival/camp.js=, =Rest-Arc= | done (U13.7: camping, campfires, braziers and fire bowls as fires; [[file:../survival/survival.org][survival/survival.org]]) | re-derive (C&C), MIT (DFO's camp) | art | M | 13 |
+| Rest rework: consumables, warning while poisoned or diseased | =Rest-Arc= | done (U13.7: sleeping draughts, =survival.rest-warning=; [[file:../survival/survival.org][survival/survival.org]]) | MIT | - | S | 13 |
+| Regional tavern menus | =survival/tavernMenu.js= | done (U13.7: five menus by region and climate; [[file:../survival/taverns.org][survival/taverns.org]]) | re-derive | - | S | 13 |
+| Foraging (tools, wilderness gathering, quests) | =Foraging= | partial (U13.1: forage nodes and berries by climate; no tools or foraging quests; [[file:../professions/professions.org][professions/professions.org]]) | re-derive | art | M | 13 |
+| Gathering acts (mine, log, herb, hunt, fish), redesigned offline | =Professions-Arc= | done (U13.1: =professions.enabled=, gather nodes, skinning, fishing; [[file:../professions/professions.org][professions/professions.org]]) | MIT | art | L | 13 |
+| Profession ranks, crafting stations, masterworks | =Professions-Arc= | done (U13.1: ranks, specialisations, stations, timing acts, masterworks; [[file:../professions/professions.org][professions/professions.org]]) | MIT | art | L | 13 |
+| Cooking with buffs | =cookItems.js= | partial (U13.1: meals heal and refresh, and answer hunger with survival on (the M13 integration); no buffs; [[file:../professions/professions.org][professions/professions.org]]) | MIT; C&C dishes re-derive | art | M | 13 |
+| Alchemy over the potion maker | =alchemyItems.js= | done (U13.1: alchemy brews the potion maker's potions from herbs; [[file:../professions/professions.org][professions/professions.org]]) | MIT | - | S | 13 |
+| Materials bag | =Materials-Bag= | done (U13.1: =LfMaterialsBag=, it takes over U11.1's materials; [[file:../professions/professions.org][professions/professions.org]]) | MIT | - | S | 13 |
+| Bounty boards (daily hunts on a ladder) | =Bounty-Boards= | done (U13.9: =activities.bounty-boards=; [[file:../activities/bounties.org][activities/bounties.org]]) | MIT | - | M | 13 |
+| Standing: challenged on sight, sentences pay, timed banishment, penance, visible law, probation | =Standing-Arc= REP1-6 | done (U13.8: =law.enabled=; [[file:../crime/law.org][crime/law.org]]) | MIT | - | M | 13 |
+| Stolen goods and fences | STOLEN-GOODS | done (U13.8: =law.stolen-goods=; [[file:../crime/law.org][crime/law.org]]) | MIT | - | S | 13 |
+| Searchables (corpses, graves, remains) | =Searchables= | done (U13.9: =activities.searchables=; [[file:../activities/world.org][activities/world.org]]) | MIT | - | S | 13 |
+| Home decoration and rooms | DECOR1, =decor/= | partial (U13.5: furniture placed and stored through the properties window and scripts; no move mode in the world; [[file:../economy/estate.org][economy/estate.org]]) | MIT | - | L | 13 |
+| Ambient text lines | =Ambient-Text= | done (U13.9: =activities.ambient-text=, our own lines; [[file:../activities/world.org][activities/world.org]]) | re-derive | - | S | 13 |
+| Gravestone lore, DFO's own books | =gravestoneLore.js=, =portBooks.js= | partial (U13.9: =activities.gravestones=, our own epitaphs; DFO's books not ported; [[file:../activities/world.org][activities/world.org]]) | MIT (text: write our own) | - | S | 13 |
+| Tavern cards vs patrons (Hold'em, Iliac Hand) | =Tavern-Cards= | partial (U13.9: Twenty-One against patrons (our own game, not Hold'em or Iliac Hand); [[file:../activities/games.org][activities/games.org]]) | MIT | art (=lrg= =deckbuilder/=) | L | 13 |
+| King's Gambit board game | =Kings-Gambit= | partial (U13.9: a mill board game against patrons, not King's Gambit; [[file:../activities/games.org][activities/games.org]]) | re-derive | art | M | 13 |
+| Offline arena league | =Arena= | done (U13.9: =activities.arena=; [[file:../activities/arena.org][activities/arena.org]]) | MIT logic; colosseum re-derive | art | L | 13 |
 
 ** Rendering, audio and accessibility
 
@@ -330,15 +331,15 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
 | Gear tiers in WoW's colours | loot | 11: done (=v0.5.0=, [[file:m11-contract.org][m11-contract.org]]) |
 | Delves with tiers, like WoW's | dungeons, companion | 12 (solo): done (=v0.6.0=, [[file:../delves/delves.org][delves/delves.org]]), 19 (groups) |
-| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline), 19 (shared) |
-| Hunts like retail WoW's prey system | quest, AI | 13 |
-| Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13 |
-| Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13 |
-| Real estate: buy, sell for profit, rent | economy | 13 (offline), 18 (between players) |
-| Businesses of several types | economy | 13 (offline), 18 (player shops) |
-| Investments for gold | bank | 13, 18 |
-| Oblivion gates and a world raid event | world events | 13 (solo), 19 (raid) |
-| World bosses like Mists of Pandaria's | world events | 13 (solo), 19 |
+| World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline): done (=v0.7.0=, [[file:../quests/world-quests.org][quests/world-quests.org]]), 19 (shared) |
+| Hunts like retail WoW's prey system | quest, AI | 13: done (=v0.7.0=, [[file:../entity/hunts.org][entity/hunts.org]]) |
+| Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13: done (=v0.7.0=, [[file:../professions/professions.org][professions/professions.org]]) |
+| Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13: done (=v0.7.0=, [[file:../professions/fishing.org][professions/fishing.org]]) |
+| Real estate: buy, sell for profit, rent | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/estate.org][economy/estate.org]]), 18 (between players) |
+| Businesses of several types | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/business.org][economy/business.org]]), 18 (player shops) |
+| Investments for gold | bank | 13: done (=v0.7.0=, [[file:../economy/investments.org][economy/investments.org]]), 18 |
+| Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid) |
+| World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 |
 | VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14 |
 | Grouping and parties online | social | 16 |
 | Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16 |

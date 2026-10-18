@@ -374,6 +374,21 @@ Done (=v0.6.0=).  Every item below is reachable, documented and tested, each beh
 
 ** Milestone 13: living world (v0.7.0)
 
+Done (=v0.7.0=, with the integration's follow-ups in =v0.7.1= and =v0.7.2=).  Every item below is reachable, documented and tested, each behind its switch and off in a plain run (=professions.*=, =fishing.*=, =worldquests.*=, =hunts.*=, =gates.*=, =world-bosses.*=, =estate.enabled=, =business.enabled=, =invest.enabled=, =living.*=, =survival.*=, =law.*=, =activities.*=); the exit checks pass: every new save section loads from version 1 and older saves convert, the units' play and window scripts, every target, and the certification with M13's options on ([[file:design/m13-contract.org][design/m13-contract.org]], "U13.10 integration").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U13.1 | Professions and fishing: gathering, nodes, skinning, crafting stations with timing acts, ranks, specialisations, masterworks, the materials bag, the fish key, =lf.fish= ([[file:professions/00_index.org][professions/]]) | done |
+| U13.2 | World quests: boards per region, seven objective kinds, rewards, the emissary, the quest log, map and waypoint ([[file:quests/world-quests.org][quests/world-quests.org]]) | done |
+| U13.3 | Hunts: prey at three difficulties, signs, torment, ambush, rewards, the vendor, revenants as prey ([[file:entity/hunts.org][entity/hunts.org]]) | done |
+| U13.4 | Oblivion gates and their planes, offline world bosses ([[file:events/00_index.org][events/]]) | done |
+| U13.5 | Real estate, businesses, investments, the ledger ([[file:economy/estate.org][economy/estate.org]]) | done |
+| U13.6 | The living world: day plans and sleep, travellers, caravans, raids ([[file:living/00_index.org][living/]]) | done |
+| U13.7 | Survival: needs, felt temperature, camping, fires, tavern menus, rest consumables ([[file:survival/00_index.org][survival/]]) | done |
+| U13.8 | Law and standing: challenges, sentences, banishment, pardons, penance, probation, stolen goods ([[file:crime/law.org][crime/law.org]]) | done |
+| U13.9 | Things to do: bounty boards, searchables, world items, ambient text, gravestones, the family line, tavern games, the arena league ([[file:activities/00_index.org][activities/]]) | done |
+| U13.10 | Integration: the merges, the keys on the keypad digits, the seams (meals and hunger, the bag as business stock, the watch against raids), the sanitizer and certification fixes, every target, =v0.7.0= .. =v0.7.2= | done |
+
 - World quests: timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, each with a reward type (gold, gear of a tier, reputation, profession materials, rare mounts, achievements), drawn from templates per region, climate and faction so the board stays varied; emissary-style daily bonuses for doing several in one region; on the M8 quest log, map and 3D waypoint.
 - Hunts in the style of retail World of Warcraft's prey system: choose a prey (a named foe) at normal, hard or nightmare difficulty, track it across the region from signs and torment events, get ambushed by it, kill it for tiered rewards; DFO's revenants can become prey.
 - Oblivion gates as a world event: gates open on a timer near towns (announced in the HUD and on the map), lead to Oblivion planes with a sigil keep, scale to the player offline and to a raid online (M19).
