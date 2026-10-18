@@ -1720,6 +1720,39 @@ Multiboxing: =/follow=, =/assist=, =/target= and the local key broadcast, as the
 | =broadcasting([on])= | whether a leader's presses go out (after setting it with =on=) |
 | =invite()= | invites every client of the broadcast group that reported a realm name and is not in the group; the invitations sent |
 
+** lf.server (=src/scripting/lf-script-api-server.c=, M16 U16.5; [[file:../online/server-mods.org][online/server-mods.org]])
+
+What a server-side mod reaches inside =librefall-server=: the server is found through the hook bus the mod's API connects to (the server's own).  In the game every function but =is_server()= raises =LF_ERROR_UNSUPPORTED=.  Script functions are passed by name, as with =lf.on()=.
+
+| Function | Arguments | Returns | Notes |
+|----------+-----------+---------+-------|
+| =is_server()= | none | boolean | true inside =librefall-server= |
+| =command(name, fn [, help])= | a command name (lower-case letters, digits, =-=, =_=), a function name, one line of help | =true= | a player slash command: =fn(account, argument)= returns the answer; listed in the manifest, so the game offers =/name= while online; raises for a bad or taken name |
+| =console(name, fn [, help])= | as =command= | =true= | a server console command (standard input of =librefall-server=): =fn("", argument)=; =help= and =mods= are built in |
+| =tick(fn)= | a function name | =true= | =fn()= every server tick (20 a second) under the mod's =mod-tick-budget=; a Lua tick is cut short and continues next tick (a strike), =mod-budget-strikes= strikes in a row or an error suspend the mod |
+| =ticks()= | none | number | the server's tick number |
+| =realm()= | none | string | the realm's name |
+| =players()= | none | ="a,b,c"= | the logged-in accounts, sorted |
+| =player_room(account)= | an account | string | the room key the player is in, ="" when none |
+| =notify(account, text)= | an account, a line | number | a notice to that player; how many it reached (0 or 1) |
+| =broadcast(text)= | a line | number | a notice to every player |
+| =kick(account [, reason])= | an account, a message | boolean | =lf_server_kick()= |
+| =publish(room, id, kind, name, x, y, z, yaw, flags)= | a room key, an id (1 .. 2^32 - 1), =foe=, =door=, =loot= or =object=, a name, a position in the room's frame, a heading, flags | number | the entity id: a replicated room object (=lf_server_room_publish()=), the room opened for it |
+| =remove(room, id)= | a room key, an id | boolean | whether the object existed |
+| =state_version(n)= | a whole number from 1 | =true= | the layout version of the mod's state; before the first read |
+| =state_step(from, fn)= | a version, a function name | =true= | =fn(text)= converts the state from =from= to =from + 1= (the server-side =lf.save.register_step=) |
+| =state_get()= | none | string or nil | the stored state, converted by the steps on the first read; raises when the stored version is newer than the mod's or a step is missing |
+| =state_set(text)= | UTF-8 text up to 16 MiB | =true= | written at the next save (every minute, a suspension, the stop); raises when the stored state is newer |
+
+The server's hook points (=server-player-joined=, =server-player-left=, =server-room-opened=, =server-room-closed=, =server-chat=, =server-command=) and the formula hooks (the realm's rules) are connected with =lf.on()= as usual ([[file:../hooks/reference.org][hooks/reference.org]]).
+
+#+begin_src lua
+function double_gold(ev) ev:set("value", ev:get("value") * 2) end
+lf.on("formula-gold", "double_gold")                    -- decided for every player online
+function roll(account, argument) return account .. " rolls " .. math.random(6) end
+lf.server.command("roll", "roll", "roll a die")
+#+end_src
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

@@ -19,6 +19,7 @@ online:
   display-name: Wren of Daggerfall  # empty: the account name, or a guest name
   ca-file: ~/realm-cert.pem         # only for a realm with a self-signed certificate
   auto-connect: false
+  rule-timeout: 250                 # ms a formula the realm decides may wait for it
 #+end_src
 
 Every key is in [[file:options.org][options.org]] (=online=).  The online window edits =server=, =account= and =display-name= and keeps them in your configuration; the password is never written anywhere.
@@ -49,8 +50,17 @@ The server says why it refuses, and the window and the message line show it:
 | =rate-limited= | too many attempts or messages: wait a minute |
 | =timeout=, =token-expired= | log in again |
 | =kicked=, =shutdown= | an administrator removed you, or the server is stopping |
+| =client-mods= | the realm's mods need client mods you do not have, or a newer version of one: the message lists each (install them in your mods directory and enable them), and the game refuses the realm itself before it is online |
 
 A connection that fails before the server answers (no route, an untrusted certificate) shows "Connection failed" with the reason.  A certificate the game does not trust is never accepted: for a private realm with a self-signed certificate, ask its administrator for =cert.pem= and set =online.ca-file= to it.
+
+* Server mods
+
+A realm may run server-side mods ([[file:../online/server-mods.org][online/server-mods.org]]); the online window lists them under the account fields once the server answered ("Server mods: example-server-lua 0.1.0, ...", with the client mods each one needs).  What they change for you:
+
+- *Rules*: a formula the realm decides (the gold of loot, a shop's prices, ...) is asked of the server each time the game computes it, after your own mods; without an answer within =online.rule-timeout= milliseconds your game's own value stands.  Offline, nothing changes.
+- *Commands*: the realm's slash commands (=/roll= on the example realm) work like the game's own while you are online; the answer shows on the message line.  A command of the game's or of your mods with the same name wins.
+- *Required client mods*: when the realm needs client mods you lack, the window shows the =client-mods= refusal with the list.
 
 * The HUD indicator
 

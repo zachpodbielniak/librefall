@@ -2241,6 +2241,30 @@ console_report(
 	return g_string_free(text, FALSE);
 }
 
+/* the console's own commands, in lf_server_social_console()'s order */
+static const gchar * const console_commands[] = {
+	"help", "who", "report", "kick", "mute", "unmute", "ban", "unban", "role", "announce",
+	"reports", "close", NULL
+};
+
+gboolean
+lf_server_social_console_handles(const gchar *line)
+{
+	g_autofree gchar *command = NULL;
+	const gchar *p;
+	guint i;
+
+	p = line != NULL ? line : "";
+	command = next_word(&p);
+	if (command == NULL)
+		return FALSE;
+	for (i = 0; console_commands[i] != NULL; i++) {
+		if (g_ascii_strcasecmp(command, console_commands[i]) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 gchar *
 lf_server_social_console(
 	LfServerSocial *self,

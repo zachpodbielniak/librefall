@@ -28,6 +28,7 @@
 #include "lf-types.h"
 #include "online/lf-online-protocol.h"
 #include "online/lf-online-presence.h"
+#include "hooks/lf-hook-bus.h"
 
 G_BEGIN_DECLS
 
@@ -483,6 +484,176 @@ lf_online_client_get_presence(LfOnlineClient *self);
  * Emitted, while online, for every server message the client itself does
  * not handle (the group messages of U16.3, %LF_ONLINE_OPCODE_PARTY_STATE
  * .. %LF_ONLINE_OPCODE_CREDIT); #LfOnlineParty listens to it.
+ */
+
+/* --- M16 (U16.5): server-side mods --- */
+
+/**
+ * LF_ONLINE_RULE_TIMEOUT_MS:
+ * How long a formula waits for the server's value by default before
+ * the game's own value stands (the option online.rule-timeout).
+ */
+#define LF_ONLINE_RULE_TIMEOUT_MS (250)
+
+/**
+ * LF_ONLINE_RULES_OWNER:
+ * The owner tag of the formula handlers lf_online_client_bind_rules()
+ * connects.
+ */
+#define LF_ONLINE_RULES_OWNER "online-rules"
+
+/**
+ * lf_online_client_set_local_mods:
+ * @self: an #LfOnlineClient
+ * @ids: (nullable) (array zero-terminated=1): the game's loaded client
+ *   mods, %NULL to skip the check
+ * @versions: (nullable) (array zero-terminated=1): their versions, in
+ *   the same order
+ *
+ * The client mods the server's manifest is checked against: when the
+ * server requires one that is missing or older, the client refuses the
+ * server itself (%LF_ONLINE_STATE_REFUSED, %LF_ONLINE_REFUSAL_CLIENT_MODS,
+ * the message lists them) before it is online.
+ */
+void
+lf_online_client_set_local_mods(
+	LfOnlineClient     *self,
+	const gchar *const *ids,
+	const gchar *const *versions
+);
+
+/**
+ * lf_online_client_get_manifest:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: (transfer none) (nullable): the server's last mods message
+ *   ("(a(sssas)asa(ss))"), kept after a refusal until the next connect
+ */
+GVariant *
+lf_online_client_get_manifest(LfOnlineClient *self);
+
+/**
+ * lf_online_client_list_server_mods:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: (transfer full): the ids of the server's mods
+ */
+gchar **
+lf_online_client_list_server_mods(LfOnlineClient *self);
+
+/**
+ * lf_online_client_list_rules:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: (transfer full): the formula hook nicks the server decides
+ */
+gchar **
+lf_online_client_list_rules(LfOnlineClient *self);
+
+/**
+ * lf_online_client_list_commands:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: (transfer full): the server's player commands
+ */
+gchar **
+lf_online_client_list_commands(LfOnlineClient *self);
+
+/**
+ * lf_online_client_send_command:
+ * @self: an #LfOnlineClient
+ * @line: the command line, with or without its slash ("roll 2d6")
+ *
+ * Sends a slash command to the server's mods; the answer arrives as
+ * #LfOnlineClient::command-result with the returned id.
+ *
+ * Returns: the request id, 0 when not online
+ */
+guint64
+lf_online_client_send_command(
+	LfOnlineClient *self,
+	const gchar    *line
+);
+
+/**
+ * lf_online_client_set_rule_timeout:
+ * @self: an #LfOnlineClient
+ * @timeout_ms: how long a rule waits for the server (1 .. 10000 ms)
+ */
+void
+lf_online_client_set_rule_timeout(
+	LfOnlineClient *self,
+	guint           timeout_ms
+);
+
+/**
+ * lf_online_client_get_rule_timeouts:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: rules whose answer did not come in time
+ */
+guint64
+lf_online_client_get_rule_timeouts(LfOnlineClient *self);
+
+/**
+ * lf_online_client_evaluate_rule:
+ * @self: an #LfOnlineClient
+ * @hook: a rule's formula hook nick
+ * @fields: (transfer floating): the formula's scalar fields (a{sv}),
+ *   "value" among them
+ * @value: (out) (transfer full): the server's value
+ * @error: return location for a #GError
+ *
+ * Asks the server for a rule's value and waits for it, reading only
+ * this connection, at most the rule timeout.
+ *
+ * Returns: %FALSE when not online, the server does not decide @hook
+ *   (%LF_ERROR_NOT_FOUND) or no answer came in time (%LF_ERROR_IO)
+ */
+gboolean
+lf_online_client_evaluate_rule(
+	LfOnlineClient  *self,
+	const gchar     *hook,
+	GVariant        *fields,
+	GVariant       **value,
+	GError         **error
+);
+
+/**
+ * lf_online_client_bind_rules:
+ * @self: an #LfOnlineClient
+ * @bus: the game's hook bus (where the formulas report)
+ *
+ * Connects a last handler (owner %LF_ONLINE_RULES_OWNER) to every rule
+ * of the server's manifest: each report of that formula asks the server
+ * (lf_online_client_evaluate_rule()) and takes its value.  The online
+ * feature binds when it is online; the handlers go with the connection.
+ *
+ * Returns: the rules bound
+ */
+guint
+lf_online_client_bind_rules(
+	LfOnlineClient *self,
+	LfHookBus      *bus
+);
+
+/**
+ * lf_online_client_unbind_rules:
+ * @self: an #LfOnlineClient
+ *
+ * Disconnects the rule handlers.
+ */
+void
+lf_online_client_unbind_rules(LfOnlineClient *self);
+
+/**
+ * LfOnlineClient::command-result:
+ * @client: the #LfOnlineClient
+ * @request: the id lf_online_client_send_command() returned
+ * @ok: whether the command succeeded
+ * @text: its answer or error
+ *
+ * Emitted when the server answered a slash command.
  */
 
 G_END_DECLS

@@ -46,6 +46,10 @@ struct _LfModHost {
 
 	/* M9 (U9.5): the load order of the mods' world data */
 	guint           world_data_order;
+
+	/* M16 (U16.5): a realm server's host (no user mods, an allow list) */
+	gboolean        server_side;
+	GStrv           allowed;       /* server side: the ids that may load */
 };
 
 G_DEFINE_FINAL_TYPE(LfModHost, lf_mod_host, G_TYPE_OBJECT)
@@ -349,6 +353,7 @@ lf_mod_host_finalize(GObject *object)
 	g_ptr_array_unref(self->script_owners);
 	g_ptr_array_unref(self->bundled_paths);
 	g_hash_table_unref(self->builtin);
+	g_strfreev(self->allowed);
 
 	G_OBJECT_CLASS(lf_mod_host_parent_class)->finalize(object);
 }
@@ -477,6 +482,56 @@ register_settings(LfModHost *self)
 	}
 }
 
+/* M16 (U16.5): a manifest with a `server:` mapping is a server mod */
+static gboolean
+manifest_is_server(LrgMod *mod)
+{
+	LrgModManifest *manifest;
+	GVariant *extra;
+	g_autoptr(GVariant) server = NULL;
+
+	manifest = lrg_mod_get_manifest(mod);
+	extra = manifest != NULL ? lrg_mod_manifest_get_extra(manifest) : NULL;
+	if (extra == NULL)
+		return FALSE;
+	server = g_variant_lookup_value(extra, "server", NULL);
+	return server != NULL;
+}
+
+/*
+ * apply_sides:
+ * M16 (U16.5).  A game never runs server mods: they are disabled and
+ * are not built-in mods a player could switch on.  A server's host runs
+ * only the mods its allow list names (any mod, server or not).
+ */
+static void
+apply_sides(LfModHost *self)
+{
+	g_autoptr(GPtrArray) order = NULL;
+	guint i;
+
+	order = lrg_mod_manager_get_load_order(self->manager);
+	for (i = 0; i < order->len; i++) {
+		const gchar *mod_id;
+		LrgMod *mod;
+
+		mod_id = (const gchar *)g_ptr_array_index(order, i);
+		mod = lrg_mod_manager_get_mod(self->manager, mod_id);
+		if (mod == NULL)
+			continue;
+		if (self->server_side) {
+			if (self->allowed == NULL ||
+			    !g_strv_contains((const gchar * const *)self->allowed, mod_id))
+				lrg_mod_manager_disable_mod(self->manager, mod_id);
+			else
+				lrg_mod_manager_enable_mod(self->manager, mod_id);
+		} else if (manifest_is_server(mod)) {
+			g_hash_table_remove(self->builtin, mod_id);
+			lrg_mod_manager_disable_mod(self->manager, mod_id);
+		}
+	}
+}
+
 /* --- public API --- */
 
 LfModHost *
@@ -539,7 +594,9 @@ lf_mod_host_get_search_paths(LfModHost *self)
 
 	/* user mods first: on duplicate ids the first discovered mod wins */
 	paths = g_ptr_array_new();
-	g_ptr_array_add(paths, g_build_filename(g_get_user_data_dir(), "librefall", "mods", NULL));
+	/* M16 (U16.5): a server never loads the player mods of its account */
+	if (!self->server_side)
+		g_ptr_array_add(paths, g_build_filename(g_get_user_data_dir(), "librefall", "mods", NULL));
 
 	g_object_get(self->config, "mods-search-paths", &configured, NULL);
 	for (i = 0; configured != NULL && configured[i] != NULL; i++) {
@@ -588,6 +645,7 @@ lf_mod_host_discover(
 	/* U8.7: built-in mods are off unless mods.builtin-enabled names them;
 	 * every manifest's settings schema is checked now */
 	classify_builtin(self);
+	apply_sides(self);
 	register_settings(self);
 	return count;
 }
@@ -1117,4 +1175,70 @@ lf_mod_host_set_builtin_enabled(
 		return FALSE;
 	}
 	return TRUE;
+}
+
+/* =========================================================================
+ * M16 (U16.5): the realm server's mod host
+ * ========================================================================= */
+
+void
+lf_mod_host_set_server_side(
+	LfModHost          *self,
+	const gchar *const *allowed
+){
+	g_return_if_fail(LF_IS_MOD_HOST(self));
+
+	self->server_side = TRUE;
+	g_strfreev(self->allowed);
+	self->allowed = g_strdupv((gchar **)allowed);
+}
+
+gboolean
+lf_mod_host_is_server_side(LfModHost *self)
+{
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), FALSE);
+	return self->server_side;
+}
+
+gboolean
+lf_mod_host_is_server_mod(
+	LfModHost   *self,
+	const gchar *mod_id
+){
+	LrgMod *mod;
+
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), FALSE);
+
+	mod = mod_id != NULL ? lrg_mod_manager_get_mod(self->manager, mod_id) : NULL;
+	return mod != NULL && manifest_is_server(mod);
+}
+
+const gchar *
+lf_mod_host_get_mod_description(
+	LfModHost   *self,
+	const gchar *mod_id
+){
+	LrgMod *mod;
+	LrgModManifest *manifest;
+
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
+
+	mod = mod_id != NULL ? lrg_mod_manager_get_mod(self->manager, mod_id) : NULL;
+	manifest = mod != NULL ? lrg_mod_get_manifest(mod) : NULL;
+	return manifest != NULL ? lrg_mod_manifest_get_description(manifest) : NULL;
+}
+
+GVariant *
+lf_mod_host_get_mod_extra(
+	LfModHost   *self,
+	const gchar *mod_id
+){
+	LrgMod *mod;
+	LrgModManifest *manifest;
+
+	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
+
+	mod = mod_id != NULL ? lrg_mod_manager_get_mod(self->manager, mod_id) : NULL;
+	manifest = mod != NULL ? lrg_mod_get_manifest(mod) : NULL;
+	return manifest != NULL ? lrg_mod_manifest_get_extra(manifest) : NULL;
 }

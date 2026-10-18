@@ -51,6 +51,9 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_GROUPS: the parties and raid groups (U16.3): section
  *   "groups" (next group id, the groups with their members) (nick
  *   "groups")
+ * @LF_SERVER_RECORD_MOD: a server mod's state: section "state" (the mod's
+ *   own text, at the version the mod declares) and "meta" (the mod's
+ *   version, when it was saved) (nick "mod"; M16 U16.5)
  *
  * The kinds of stored record; each has its own chain of steps.
  */
@@ -58,7 +61,8 @@ typedef enum {
 	LF_SERVER_RECORD_REALM,
 	LF_SERVER_RECORD_ACCOUNT,
 	LF_SERVER_RECORD_REPORT,
-	LF_SERVER_RECORD_GROUPS
+	LF_SERVER_RECORD_GROUPS,
+	LF_SERVER_RECORD_MOD
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -367,6 +371,70 @@ lf_server_store_convert(
 	GVariant            *stored,
 	guint               *steps,
 	GError             **error
+);
+
+/* --- M16 (U16.5): server mods' state --- */
+
+/**
+ * lf_server_store_read_mod:
+ * @self: an #LfServerStore
+ * @mod_id: a valid mod id (lf_online_mod_id_is_valid())
+ * @error: return location for a #GError
+ *
+ * Reads a server mod's record ("librefall/mod/<id>") as stored, without
+ * converting it: the mod's section versions are the mod's own, so its
+ * steps run in #LfServerMods (docs/online/state.org, "Mod records").
+ *
+ * Returns: (transfer full) (nullable): the stored LrgSaveDocument
+ *   variant ("(ua{sv}a{su})"), or %NULL with %LF_ERROR_NOT_FOUND when
+ *   the mod has no record, %LF_ERROR_INVALID_DATA when it is damaged
+ */
+GVariant *
+lf_server_store_read_mod(
+	LfServerStore  *self,
+	const gchar    *mod_id,
+	GError        **error
+);
+
+/**
+ * lf_server_store_write_mod:
+ * @self: an #LfServerStore
+ * @mod_id: a valid mod id
+ * @document: (transfer floating): the record, an LrgSaveDocument variant
+ * @backup: (transfer floating) (nullable): the record's previous bytes,
+ *   kept under "<key>.state-v<N>" the first time (a conversion)
+ * @backup_version: N, the state version of @backup
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_write_mod(
+	LfServerStore  *self,
+	const gchar    *mod_id,
+	GVariant       *document,
+	GVariant       *backup,
+	guint           backup_version,
+	GError        **error
+);
+
+/**
+ * lf_server_store_read_key:
+ * @self: an #LfServerStore
+ * @key: a store key
+ * @error: return location for a #GError
+ *
+ * Reads any record's raw bytes (administration and the tests, e.g. a
+ * conversion's backup).
+ *
+ * Returns: (transfer full) (nullable): the bytes, %NULL with
+ *   %LF_ERROR_NOT_FOUND when the key is missing
+ */
+GBytes *
+lf_server_store_read_key(
+	LfServerStore  *self,
+	const gchar    *key,
+	GError        **error
 );
 
 G_END_DECLS

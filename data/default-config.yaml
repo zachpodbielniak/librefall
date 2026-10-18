@@ -1018,6 +1018,8 @@ online:
   chat-lines: 6
   # Seconds a chat line stays on the HUD [1 .. 3600]
   chat-fade: 30
+  # Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands [1 .. 10000]
+  rule-timeout: 250
 
 multibox:
   # Join a broadcast group of your own clients on this machine (features: online): the leader's presses of multibox.actions are replayed in the others; a private Unix socket, never the network

@@ -52,7 +52,12 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOT_AWARD, "loot-award"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CREDIT, "credit"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TARGET, "target"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MEMBER_TARGET, "member-target"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MEMBER_TARGET, "member-target"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_COMMAND, "command"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_RULE, "rule"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MODS, "mods"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_RULE_RESULT, "rule-result"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_COMMAND_RESULT, "command-result"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -76,7 +81,8 @@ G_DEFINE_ENUM_TYPE(LfOnlineRefusal, lf_online_refusal,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_REFUSAL_SERVER_ERROR, "server-error"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_REFUSAL_KICKED, "kicked"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_REFUSAL_SHUTDOWN, "shutdown"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_REFUSAL_INVALID_NAME, "invalid-name"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_REFUSAL_INVALID_NAME, "invalid-name"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_REFUSAL_CLIENT_MODS, "client-mods"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineNoticeKind, lf_online_notice_kind,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_NOTICE_INFO, "info"),
@@ -163,7 +169,13 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_CREDIT,      "(ssis)",      512, FALSE },
 	/* U16.4: multiboxing (lf-multibox.c validates them) */
 	{ LF_ONLINE_OPCODE_TARGET,        "(yssddd)",   256, TRUE },
-	{ LF_ONLINE_OPCODE_MEMBER_TARGET, "(ssyssddd)", 512, FALSE }
+	{ LF_ONLINE_OPCODE_MEMBER_TARGET, "(ssyssddd)", 512, FALSE },
+	/* M16 (U16.5): server-side mods */
+	{ LF_ONLINE_OPCODE_COMMAND, "(ts)",        1024, TRUE },
+	{ LF_ONLINE_OPCODE_RULE,    "(tsa{sv})",   4096, TRUE },
+	{ LF_ONLINE_OPCODE_MODS,    "(a(sssas)asa(ss))", 64 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_RULE_RESULT, "(tbv)",   256, FALSE },
+	{ LF_ONLINE_OPCODE_COMMAND_RESULT, "(tbs)", 4096, FALSE }
 };
 
 static const OpcodeInfo *
@@ -822,6 +834,191 @@ validate_presence(
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* M16 (U16.5): the server-side mod messages                          */
+
+/* how many entries the mod messages may carry */
+#define RULE_FIELDS_LIMIT   (32)
+#define RULE_KEY_LIMIT      (32)
+#define RULE_STRING_LIMIT   (256)
+#define MANIFEST_MODS_LIMIT (128)
+#define MANIFEST_REQ_LIMIT  (32)
+#define MANIFEST_CMD_LIMIT  (256)
+#define DESCRIPTION_LIMIT   (256)
+
+/* a hook field name: lower-case letters, digits and '-' */
+static gboolean
+field_key_ok(const gchar *key)
+{
+	gsize i;
+
+	if (key[0] == '\0' || strlen(key) > RULE_KEY_LIMIT)
+		return FALSE;
+	for (i = 0; key[i] != '\0'; i++) {
+		if (!g_ascii_islower(key[i]) && !g_ascii_isdigit(key[i]) && key[i] != '-')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* a rule's scalar: an integer, a finite double, a boolean or a short string */
+static gboolean
+rule_value_ok(
+	GVariant *value,
+	gboolean  strings
+){
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64) ||
+	    g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN))
+		return TRUE;
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE))
+		return isfinite(g_variant_get_double(value));
+	if (strings && g_variant_is_of_type(value, G_VARIANT_TYPE_STRING))
+		return string_ok(g_variant_get_string(value, NULL), RULE_STRING_LIMIT);
+	return FALSE;
+}
+
+/* a command line: printable UTF-8 whose first word is a command name */
+static gboolean
+command_line_ok(const gchar *line)
+{
+	g_autofree gchar *name = NULL;
+	const gchar *p;
+	const gchar *space;
+
+	if (line[0] == '\0' || !string_ok(line, LF_ONLINE_MAX_COMMAND))
+		return FALSE;
+	for (p = line; *p != '\0'; p = g_utf8_next_char(p)) {
+		if (g_unichar_iscntrl(g_utf8_get_char(p)))
+			return FALSE;
+	}
+	space = strchr(line, ' ');
+	name = space != NULL ? g_strndup(line, (gsize)(space - line)) : g_strdup(line);
+	return lf_online_command_name_is_valid(name);
+}
+
+static gboolean
+validate_mods_message(
+	guint      opcode,
+	GVariant  *payload,
+	GError   **error
+){
+	switch ((LfOnlineOpcode)opcode) {
+	case LF_ONLINE_OPCODE_COMMAND: {
+		guint64 id;
+		const gchar *line;
+
+		g_variant_get(payload, "(t&s)", &id, &line);
+		if (id == 0 || !command_line_ok(line))
+			return invalid(error, "bad command", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_RULE: {
+		g_autoptr(GVariant) fields = NULL;
+		GVariantIter iter;
+		const gchar *hook;
+		const gchar *key;
+		GVariant *value;
+		guint64 id;
+
+		g_variant_get(payload, "(t&s@a{sv})", &id, &hook, &fields);
+		if (id == 0 || !lf_online_rule_is_valid(hook) ||
+		    g_variant_n_children(fields) > RULE_FIELDS_LIMIT)
+			return invalid(error, "bad rule", opcode);
+		g_variant_iter_init(&iter, fields);
+		while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+			gboolean ok;
+
+			ok = field_key_ok(key) && rule_value_ok(value, TRUE);
+			g_variant_unref(value);
+			if (!ok)
+				return invalid(error, "bad rule field", opcode);
+		}
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_MODS: {
+		g_autoptr(GVariant) mods = NULL;
+		g_autoptr(GVariant) rules = NULL;
+		g_autoptr(GVariant) commands = NULL;
+		gsize i;
+		gsize j;
+
+		g_variant_get(payload, "(@a(sssas)@as@a(ss))", &mods, &rules, &commands);
+		if (g_variant_n_children(mods) > MANIFEST_MODS_LIMIT ||
+		    g_variant_n_children(rules) > LF_HOOK_LAST ||
+		    g_variant_n_children(commands) > MANIFEST_CMD_LIMIT)
+			return invalid(error, "manifest too long", opcode);
+		for (i = 0; i < g_variant_n_children(mods); i++) {
+			g_autofree const gchar **required = NULL;
+			const gchar *id;
+			const gchar *version;
+			const gchar *description;
+			gsize n;
+
+			g_variant_get_child(mods, i, "(&s&s&s^a&s)", &id, &version, &description, &required);
+			n = required != NULL ? g_strv_length((gchar **)required) : 0;
+			if (!lf_online_mod_id_is_valid(id) || !string_ok(version, 32) ||
+			    !string_ok(description, DESCRIPTION_LIMIT) || n > MANIFEST_REQ_LIMIT)
+				return invalid(error, "bad mod in the manifest", opcode);
+			for (j = 0; j < n; j++) {
+				if (!lf_online_mod_requirement_parse(required[j], NULL, NULL))
+					return invalid(error, "bad required client mod", opcode);
+			}
+		}
+		for (i = 0; i < g_variant_n_children(rules); i++) {
+			const gchar *hook;
+
+			g_variant_get_child(rules, i, "&s", &hook);
+			if (!lf_online_rule_is_valid(hook))
+				return invalid(error, "bad rule in the manifest", opcode);
+		}
+		for (i = 0; i < g_variant_n_children(commands); i++) {
+			const gchar *name;
+			const gchar *help;
+
+			g_variant_get_child(commands, i, "(&s&s)", &name, &help);
+			if (!lf_online_command_name_is_valid(name) || !string_ok(help, DESCRIPTION_LIMIT))
+				return invalid(error, "bad command in the manifest", opcode);
+		}
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_RULE_RESULT: {
+		g_autoptr(GVariant) value = NULL;
+		guint64 id;
+		gboolean decided;
+
+		g_variant_get(payload, "(tbv)", &id, &decided, &value);
+		(void)decided;
+		if (id == 0 || !rule_value_ok(value, FALSE))
+			return invalid(error, "bad rule result", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_COMMAND_RESULT: {
+		guint64 id;
+		gboolean ok;
+		const gchar *text;
+
+		g_variant_get(payload, "(tb&s)", &id, &ok, &text);
+		(void)ok;
+		if (id == 0 || !string_ok(text, LF_ONLINE_MAX_TEXT))
+			return invalid(error, "bad command result", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_HELLO:
+	case LF_ONLINE_OPCODE_INPUT:
+	case LF_ONLINE_OPCODE_ENTER:
+	case LF_ONLINE_OPCODE_ACK:
+	case LF_ONLINE_OPCODE_PING:
+	case LF_ONLINE_OPCODE_BYE:
+	case LF_ONLINE_OPCODE_WELCOME:
+	case LF_ONLINE_OPCODE_REFUSE:
+	case LF_ONLINE_OPCODE_STATE:
+	case LF_ONLINE_OPCODE_PONG:
+	case LF_ONLINE_OPCODE_NOTICE:
+	default:
+		return invalid(error, "unknown opcode", opcode);
+	}
+}
+
 gboolean
 lf_online_validate(
 	guint      opcode,
@@ -934,7 +1131,7 @@ lf_online_validate(
 
 		g_variant_get(payload, "(u&s&su)", &reason, &message, &version, &protocol);
 		(void)protocol;
-		if (reason > LF_ONLINE_REFUSAL_INVALID_NAME || !string_ok(message, LF_ONLINE_MAX_TEXT) ||
+		if (reason > LF_ONLINE_REFUSAL_CLIENT_MODS || !string_ok(message, LF_ONLINE_MAX_TEXT) ||
 		    !string_ok(version, 32))
 			return invalid(error, "bad refusal", opcode);
 		return TRUE;
@@ -999,6 +1196,12 @@ lf_online_validate(
 		if (!lf_multibox_validate_payload(opcode, payload))
 			return invalid(error, "bad target message", opcode);
 		return TRUE;
+	case LF_ONLINE_OPCODE_COMMAND:
+	case LF_ONLINE_OPCODE_RULE:
+	case LF_ONLINE_OPCODE_MODS:
+	case LF_ONLINE_OPCODE_RULE_RESULT:
+	case LF_ONLINE_OPCODE_COMMAND_RESULT:
+		return validate_mods_message(opcode, payload, error);
 	default:
 		return invalid(error, "unknown opcode", opcode);
 	}
@@ -1158,4 +1361,118 @@ lf_online_entity_state_parse(
 	if (flags != NULL)
 		*flags = f;
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* M16 (U16.5): mod ids, commands, versions, requirements, rules      */
+
+gboolean
+lf_online_mod_id_is_valid(const gchar *id)
+{
+	gsize i;
+
+	if (id == NULL || id[0] == '\0' || id[0] == '.' || strlen(id) > LF_ONLINE_MAX_MOD_ID)
+		return FALSE;
+	for (i = 0; id[i] != '\0'; i++) {
+		if (!g_ascii_isalnum(id[i]) && id[i] != '_' && id[i] != '-' && id[i] != '.')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_online_command_name_is_valid(const gchar *name)
+{
+	gsize i;
+
+	if (name == NULL || !g_ascii_islower(name[0]) || strlen(name) > 32)
+		return FALSE;
+	for (i = 0; name[i] != '\0'; i++) {
+		if (!g_ascii_islower(name[i]) && !g_ascii_isdigit(name[i]) && name[i] != '-' &&
+		    name[i] != '_')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+gint
+lf_online_mod_version_compare(
+	const gchar *a,
+	const gchar *b
+){
+	g_auto(GStrv) pa = NULL;
+	g_auto(GStrv) pb = NULL;
+	guint na;
+	guint nb;
+	guint i;
+
+	pa = g_strsplit(a != NULL ? a : "", ".", 0);
+	pb = g_strsplit(b != NULL ? b : "", ".", 0);
+	na = g_strv_length(pa);
+	nb = g_strv_length(pb);
+	for (i = 0; i < MAX(na, nb); i++) {
+		guint64 va;
+		guint64 vb;
+
+		va = 0;
+		vb = 0;
+		if (i < na && !g_ascii_string_to_unsigned(pa[i], 10, 0, G_MAXUINT32, &va, NULL))
+			va = 0;
+		if (i < nb && !g_ascii_string_to_unsigned(pb[i], 10, 0, G_MAXUINT32, &vb, NULL))
+			vb = 0;
+		if (va != vb)
+			return va < vb ? -1 : 1;
+	}
+	return 0;
+}
+
+gboolean
+lf_online_mod_requirement_parse(
+	const gchar  *text,
+	gchar       **id,
+	gchar       **min_version
+){
+	g_auto(GStrv) parts = NULL;
+	g_autofree gchar *copy = NULL;
+	gsize i;
+
+	if (id != NULL)
+		*id = NULL;
+	if (min_version != NULL)
+		*min_version = NULL;
+	if (text == NULL || strlen(text) > 128)
+		return FALSE;
+	copy = g_strstrip(g_strdup(text));
+	parts = g_strsplit(copy, ">=", 2);
+	g_strstrip(parts[0]);
+	if (!lf_online_mod_id_is_valid(parts[0]))
+		return FALSE;
+	if (parts[1] != NULL) {
+		g_strstrip(parts[1]);
+		/* a version: digits and dots, starting with a digit */
+		if (!g_ascii_isdigit(parts[1][0]) || strlen(parts[1]) > 32)
+			return FALSE;
+		for (i = 0; parts[1][i] != '\0'; i++) {
+			if (!g_ascii_isdigit(parts[1][i]) && parts[1][i] != '.')
+				return FALSE;
+		}
+	}
+	if (id != NULL)
+		*id = g_strdup(parts[0]);
+	if (min_version != NULL && parts[1] != NULL)
+		*min_version = g_strdup(parts[1]);
+	return TRUE;
+}
+
+gboolean
+lf_online_rule_is_valid(const gchar *hook)
+{
+	gint point;
+
+	if (hook == NULL || !g_str_has_prefix(hook, "formula-") ||
+	    g_strcmp0(hook, "formula-move-speed") == 0)
+		return FALSE;
+	if (!lf_enum_from_nick(LF_TYPE_HOOK_POINT, hook, &point))
+		return FALSE;
+	return point >= 0 && point < LF_HOOK_LAST && lf_formula_hooks_is_formula((LfHookPoint)point);
 }

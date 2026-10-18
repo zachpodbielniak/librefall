@@ -592,6 +592,8 @@ enum {
 	PROP_MULTIBOX_FOLLOW_DISTANCE,
 	PROP_MULTIBOX_WINDOW_X,
 	PROP_MULTIBOX_WINDOW_Y,
+	/* M16 (U16.5): how long a server rule may take */
+	PROP_ONLINE_RULE_TIMEOUT,
 
 	N_PROPS
 };
@@ -5648,6 +5650,15 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MULTIBOX_WINDOW_Y] = g_param_spec_int("multibox-window-y", NULL,
 		"The game window's top edge on the desktop when it opens (-1: where the system "
 		"puts it)", -1, 16384, -1, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-rule-timeout:
+	 *
+	 * M16 (U16.5): how long a formula the server decides may wait.
+	 */
+	properties[PROP_ONLINE_RULE_TIMEOUT] = g_param_spec_int("online-rule-timeout", NULL,
+		"Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the "
+		"server's value before the game's own value stands", 1, 10000, 250, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -842,6 +842,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server-store.h= | [[file:../online/state.org][online/state.org]] |
 | =online/lf-server-accounts.h= | [[file:../online/security.org][online/security.org]] |
 | =online/lf-server.h= | [[file:../online/architecture.org][online/architecture.org]] |
+| =online/lf-server-mods.h= | [[file:../online/server-mods.org][online/server-mods.org]] |
 | =online/lf-online-client.h= | [[file:../online/architecture.org][online/architecture.org]] |
 | =ui/windows/online/lf-ui-online-window.h= | [[file:../manual/online.org][manual/online.org]] |
 | =online/lf-online-social.h= | [[file:../online/presence.org][online/presence.org]] |

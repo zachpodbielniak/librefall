@@ -670,8 +670,13 @@ Refused: %s,Refused: %s
 Connection failed: %s,Connection failed: %s
 Not connected.,Not connected.
 Not connected: choose a server.,Not connected: choose a server.
+The realm runs no server mods.,The realm runs no server mods.
+Server mods:,Server mods:
+" (needs %s)"," (needs %s)"
 Status0,Status0
 Status1,Status1
+Mods0,Mods0
+Mods1,Mods1
 (none),(none)
 (guest),(guest)
 (automatic),(automatic)

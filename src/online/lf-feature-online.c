@@ -57,6 +57,7 @@ struct _LfFeatureOnline {
 	guint           draw_id;
 	gulong          state_id;
 	gulong          notice_id;
+	gulong          command_id;  /* M16 (U16.5): server command answers */
 	gchar          *room;        /* the room entered last */
 	gboolean        auto_tried;
 	gboolean        active;
@@ -543,6 +544,131 @@ online_draw(
 	return FALSE;
 }
 
+/* --- M16 (U16.5): the server's mods --- */
+
+#define SERVER_COMMAND_OWNER "online-server"
+
+/* the game's loaded client mods, for the server's required ones */
+static void
+offer_local_mods(LfFeatureOnline *self)
+{
+	g_auto(GStrv) ids = NULL;
+	g_autoptr(GPtrArray) loaded = NULL;
+	g_autoptr(GPtrArray) versions = NULL;
+	LfModHost *host;
+	guint i;
+
+	host = lf_game_get_mod_host(self->game);
+	loaded = g_ptr_array_new();
+	versions = g_ptr_array_new();
+	if (host != NULL) {
+		ids = lf_mod_host_list_mods(host);
+		for (i = 0; ids[i] != NULL; i++) {
+			const gchar *version;
+
+			if (!lf_mod_host_is_loaded(host, ids[i]))
+				continue;
+			version = NULL;
+			lf_mod_host_get_mod_info(host, ids[i], &version, NULL, NULL, NULL);
+			g_ptr_array_add(loaded, ids[i]);
+			g_ptr_array_add(versions, (gpointer)(version != NULL ? version : "0"));
+		}
+	}
+	g_ptr_array_add(loaded, NULL);
+	g_ptr_array_add(versions, NULL);
+	lf_online_client_set_local_mods(self->client, (const gchar * const *)loaded->pdata,
+	                                (const gchar * const *)versions->pdata);
+}
+
+/* a slash command of the server's: the line goes to the server */
+static gboolean
+run_server_command(
+	LfMacroRunner  *runner,
+	const gchar    *command,
+	const gchar    *argument,
+	gpointer        user_data,
+	GError        **error
+){
+	g_autofree gchar *line = NULL;
+	LfFeatureOnline *self;
+
+	(void)runner;
+	self = (LfFeatureOnline *)user_data;
+	line = argument != NULL && argument[0] != '\0' ? g_strdup_printf("%s %s", command, argument)
+	                                               : g_strdup(command);
+	if (self->client == NULL || lf_online_client_send_command(self->client, line) == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "/%s: not online", command);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* online: the server's rules on the game's bus and its commands in /slash */
+static void
+bind_server_mods(
+	LfFeatureOnline *self,
+	LfSession       *session
+){
+	g_auto(GStrv) commands = NULL;
+	LfMacroRunner *runner;
+	gint timeout;
+	guint bound;
+	guint i;
+
+	g_object_get(lf_game_get_config(self->game), "online-rule-timeout", &timeout, NULL);
+	lf_online_client_set_rule_timeout(self->client, (guint)MAX(timeout, 1));
+	bound = lf_online_client_bind_rules(self->client, lf_game_get_hooks(self->game));
+	if (bound > 0)
+		g_message("online: the realm decides %u formula(s)", bound);
+
+	runner = session != NULL ? lf_macro_runner_get_for_session(session) : NULL;
+	if (runner == NULL)
+		return;
+	lf_macro_runner_unregister_owner(runner, SERVER_COMMAND_OWNER);
+	commands = lf_online_client_list_commands(self->client);
+	for (i = 0; commands[i] != NULL; i++) {
+		g_autoptr(GError) error = NULL;
+
+		/* the game's own commands win over a server's */
+		if (!lf_macro_runner_register_command(runner, commands[i], NULL, SERVER_COMMAND_OWNER,
+		                                      run_server_command, self, NULL, &error))
+			g_message("online: the realm's /%s is not available: %s", commands[i], error->message);
+	}
+}
+
+static void
+unbind_server_mods(
+	LfFeatureOnline *self,
+	LfSession       *session
+){
+	LfMacroRunner *runner;
+
+	if (self->client != NULL)
+		lf_online_client_unbind_rules(self->client);
+	runner = session != NULL ? lf_macro_runner_get_for_session(session) : NULL;
+	if (runner != NULL)
+		lf_macro_runner_unregister_owner(runner, SERVER_COMMAND_OWNER);
+}
+
+static void
+on_command_result(
+	LfOnlineClient *client,
+	guint64         request,
+	gboolean        ok,
+	const gchar    *text,
+	gpointer        user_data
+){
+	LfFeatureOnline *self;
+	LfSession *session;
+
+	(void)client;
+	(void)request;
+	self = (LfFeatureOnline *)user_data;
+	session = lf_game_get_session(self->game);
+	if (session != NULL && text != NULL && text[0] != '\0')
+		lf_session_post_message_for(session, text, ok ? 6.0 : 8.0);
+}
+
 static void
 on_state(
 	LfOnlineClient *client,
@@ -556,6 +682,13 @@ on_state(
 	session = lf_game_get_session(self->game);
 	if (state != LF_ONLINE_STATE_ONLINE)
 		g_clear_pointer(&self->room, g_free);
+	/* M16 (U16.5): the realm's mods: checked, bound, released */
+	if (state == LF_ONLINE_STATE_CONNECTING)
+		offer_local_mods(self);
+	if (state == LF_ONLINE_STATE_ONLINE)
+		bind_server_mods(self, session);
+	else
+		unbind_server_mods(self, session);
 	if (session == NULL)
 		return;
 	if (state == LF_ONLINE_STATE_ONLINE) {
@@ -618,6 +751,8 @@ online_activate(
 		self->peers = lf_online_peers_new();
 	self->party = lf_party_game_new(game, self->client);
 	self->multibox = lf_multibox_game_new(game, self->client);
+	self->command_id = g_signal_connect(self->client, "command-result",
+	                                    G_CALLBACK(on_command_result), self);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -674,9 +809,11 @@ online_deactivate(
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->multibox, lf_multibox_game_free);
 	if (self->client != NULL) {
+		unbind_server_mods(self, session);
 		g_signal_handler_disconnect(self->client, self->state_id);
 		g_signal_handler_disconnect(self->client, self->notice_id);
 		g_signal_handler_disconnect(lf_online_client_get_presence(self->client), self->line_id);
+		g_signal_handler_disconnect(self->client, self->command_id);
 		/* an orderly goodbye when the game stops */
 		lf_online_client_disconnect(self->client);
 		g_clear_object(&self->client);

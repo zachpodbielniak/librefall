@@ -57,6 +57,11 @@ enum {
 	PROP_FLOOD_MUTE,
 	PROP_GROUP_OFFLINE_TIMEOUT,
 	PROP_GROUP_RANGE,
+	/* M16 (U16.5): server-side mods */
+	PROP_MODS_DIR,
+	PROP_MODS_ALLOW,
+	PROP_MOD_TICK_BUDGET,
+	PROP_MOD_BUDGET_STRIKES,
 	N_PROPS
 };
 
@@ -435,6 +440,43 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_GROUP_RANGE] = g_param_spec_double("group-range", NULL,
 		"How near, in the same room, a group member shares kill credit and loot (world units)",
 		1.0, 100000.0, 100.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:mods-dir:
+	 *
+	 * Where the server's mods live (M16 U16.5).
+	 */
+	properties[PROP_MODS_DIR] = g_param_spec_string("mods-dir", NULL,
+		"The directory of server-side mods, one sub-directory each (empty: no mods)",
+		"", RW_FLAGS);
+
+	/**
+	 * LfServerConfig:mods-allow:
+	 *
+	 * The server mods that may load (M16 U16.5).
+	 */
+	properties[PROP_MODS_ALLOW] = g_param_spec_string("mods-allow", NULL,
+		"The ids of the server mods that may load, comma separated; a mod not listed never "
+		"runs (server mods run with the server's privileges)",
+		"", RW_FLAGS);
+
+	/**
+	 * LfServerConfig:mod-tick-budget:
+	 *
+	 * Microseconds of every tick one mod may spend (M16 U16.5).
+	 */
+	properties[PROP_MOD_TICK_BUDGET] = g_param_spec_uint("mod-tick-budget", NULL,
+		"Microseconds of every 50 ms tick one mod's tick function may run",
+		100, 1000000, 2000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:mod-budget-strikes:
+	 *
+	 * Ticks in a row over budget before a mod is suspended (M16 U16.5).
+	 */
+	properties[PROP_MOD_BUDGET_STRIKES] = g_param_spec_uint("mod-budget-strikes", NULL,
+		"Ticks in a row a mod may run over its budget before it is suspended",
+		1, 100000, 20, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
@@ -858,3 +900,7 @@ UINT_GETTER(lf_server_config_get_max_channels, PROP_MAX_CHANNELS)
 UINT_GETTER(lf_server_config_get_flood_mute, PROP_FLOOD_MUTE)
 UINT_GETTER(lf_server_config_get_group_offline_timeout, PROP_GROUP_OFFLINE_TIMEOUT)
 DOUBLE_GETTER(lf_server_config_get_group_range, PROP_GROUP_RANGE)
+STRING_GETTER(lf_server_config_get_mods_dir, PROP_MODS_DIR)
+STRING_GETTER(lf_server_config_get_mods_allow, PROP_MODS_ALLOW)
+UINT_GETTER(lf_server_config_get_mod_tick_budget, PROP_MOD_TICK_BUDGET)
+UINT_GETTER(lf_server_config_get_mod_budget_strikes, PROP_MOD_BUDGET_STRIKES)

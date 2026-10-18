@@ -1,0 +1,138 @@
+#+title: Server-side mods
+#+description: Mods that run inside librefall-server (M16, U16.5): the mod host on the server, rules decided by the realm, server hook points and the tick budget, player and console commands, the mod manifest the game checks, versioned mod state, the privileges and the limits
+#+authors: Zach Podbielniak
+#+categories: librefall online mods server m16
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+* What a server mod is
+
+A server mod is an ordinary librefall mod ([[file:../mods/00_index.org][mods/]]: a directory with a =mod.yaml= and an entry point in any =LrgScripting= runtime: Lua, Python, PyGObject, Gjs, crispy C or native) that =librefall-server= loads.  Its manifest has a =server:= mapping:
+
+#+begin_src yaml
+id: chat-guard
+name: "Chat guard"
+version: "0.2.0"
+description: "Keeps the realm's chat civil."
+type: script
+entry_point: main.lua
+
+server:
+  # client mods a player must have ("ID" or "ID >= VERSION")
+  required-client-mods:
+    - "realm-banners >= 1.2"
+#+end_src
+
+The =server:= mapping is what keeps the mod out of the game: a game's mod host disables every mod that has one, and such a mod is never a built-in mod a player could switch on ([[file:../mods/builtin-mods.org][mods/builtin-mods.org]]).  A mod without it can still run on a server (a rule mod meant for both), but only the server's allow list decides what the server runs.
+
+=data/mods/example-server-lua= is the example: a rule (double gold), a greeting with a counted visit, a chat filter, =/roll=, a console command, a tick and versioned state ([[file:../../data/mods/example-server-lua/README.org][its README]]).
+
+* Running them
+
+| =server.yaml= key | Default | Meaning |
+|-------------------+---------+---------|
+| =mods-dir= | (empty: no mods) | the directory of server mods, one sub-directory each |
+| =mods-allow= | (empty: none) | the ids that may load, comma separated |
+| =mod-tick-budget= | =2000= | microseconds of every 50 ms tick one mod's tick may run |
+| =mod-budget-strikes= | =20= | ticks in a row over budget before the mod is suspended |
+
+#+begin_src sh
+librefall-server --set mods-dir=/srv/realm/mods --set mods-allow=chat-guard,example-server-lua
+#+end_src
+
+=LfServerMods= (=src/online/lf-server-mods.h=) is created by =lf_server_new()=: an =LfModHost= (=src/mod/=) over a private =LfConfig= whose =mods.search-paths= is =[mods-dir]=, on a hook bus of the server's own, switched to the server side with =lf_mod_host_set_server_side()=: the server account's own =$XDG_DATA_HOME/librefall/mods= is never searched, and every discovered mod =mods-allow= does not name is disabled.  The allowed mods load in dependency order; a mod that fails to load is logged and listed as =failed=, and the server starts anyway.
+
+* Privileges
+
+*Server mods run with the server's privileges.*  There is no sandbox: a Lua, Python or Gjs mod can open files, a crispy C or native mod is machine code in the server's process, and every mod can read and change what the server does through the =Librefall-1= typelib (PyGObject, Gjs).  So:
+
+- run only mods you have read, from authors you trust, and name each in =mods-allow= (nothing loads by wildcard);
+- run =librefall-server= as its own unprivileged user with access to nothing but its configuration, certificate, store and =mods-dir= (a systemd unit with =DynamicUser=, =ProtectHome= and =ReadWritePaths= limited to the store, or a rootless podman container);
+- a mod sees every message a player sends that reaches it (chat lines, slash commands, rule fields), never a password or a token: those stay in the account service.
+
+What the server does protect is its own life: a mod's error never takes the server down (below), and a mod's tick cannot take the server's tick.
+
+* Rules: formulas the realm decides
+
+A server mod's handler of a formula hook point (=formula-gold=, =formula-price=, =formula-to-hit=, ... [[file:../rules/formula-hooks.org][rules/formula-hooks.org]]) makes that formula the realm's: the server lists it in its manifest, and the online feature of every player connects a last handler (owner =online-rules=, priority =G_MAXINT / 2=) to that hook point on the game's bus.  Each time the game computes the formula (after its own mods' handlers) the handler sends the event's scalar fields (=rule=), the server runs its own handlers on an event of the same fields (=lf_server_mods_evaluate_rule()=) and answers with the value (=rule-result=), which the formula then uses.  The game waits for the answer reading only its own connection, at most =online.rule-timeout= milliseconds (250); without an answer in time, or for a formula the server does not decide, the game's own value stands (=lf_online_client_get_rule_timeouts()= counts the misses).
+
+- Rules are every =formula-*= point except =formula-move-speed=: it runs every motor step, and the server already bounds movement itself (=max-speed=).
+- Only scalar fields travel (integers, doubles, booleans, strings up to 256 bytes; at most 32); object fields (=attacker=, =target=) stay in the game.
+- A rule costs a round trip per formula: fine for loot, prices and skill gains; an attack's three formulas add three round trips to a swing.  M17's server-run rooms compute foes and loot on the server, where the same handlers run without the wire.
+
+* Events
+
+The server's hook points, on the server's bus, connected with =lf.on()= as any hook ([[file:../hooks/reference.org][hooks/reference.org]]):
+
+| Hook | Reduction | When | Fields |
+|------+-----------+------+--------|
+| =server-player-joined= | broadcast | after a player's welcome | =account=, =display-name= |
+| =server-player-left= | broadcast | after a player's connection closed and the profile was saved | =account= |
+| =server-room-opened= | broadcast | a room opened (someone entered its space, or a mod published into it) | =room= (the key), =kind= (=exterior=, =dungeon=, =interior=) |
+| =server-room-closed= | broadcast | an empty room without objects closed | =room= |
+| =server-chat= | transform | a chat line reaches the server (=lf_server_mods_filter_chat()=: the presence unit's chat path calls it for every line) | =account=, =channel=, =text= (read back: the line sent on), =blocked= (bool, read back: true drops it), =reason= (read back: told to the speaker) |
+| =server-command= | consumable | a slash command or console line no mod registered by name | =account= (="" on the console), =command=, =argument=, =console= (bool); =output= is read back from the handler that took it |
+
+A filter may rewrite or block a line; a rewritten line that is not valid UTF-8 or longer than the wire's 2048 bytes is ignored (the original goes on).
+
+** The tick
+
+=lf.server.tick(fn)= runs =fn()= once per server tick (20 a second) as a task of the mod's own =LrgScriptScheduler= whose frame budget is =mod-tick-budget=.  A Lua tick is cut short when its budget is spent (the scheduler's count hook) and continues where it stopped at the next tick: that tick is a *strike*; =mod-budget-strikes= strikes in a row suspend the mod.  A tick of another runtime cannot be cut short inside a call: one that runs past the scheduler's watchdog (ten budgets, at least 10 ms) fails and the mod is suspended after it returns; such a call still holds the server's tick while it runs, so a non-Lua mod's tick should do little.  LuaJIT's compiler is switched off for a context with a tick, so its loops stay preemptible.  =lf.server.ticks()= gives the tick number.
+
+The tick is not a hook point on purpose: every tick of a mod runs under its own budget, which a shared hook emission could not attribute.
+
+** Errors
+
+| What fails | What happens |
+|------------+--------------|
+| the entry point (a syntax error, an error at load) | the mod is =failed=; what it registered is removed; the server starts |
+| a bad =server: required-client-mods:= entry | the mod is =failed= (unloaded) |
+| a tick (an error) | the mod is suspended at once |
+| a tick over budget | a strike; =mod-budget-strikes= in a row suspend it |
+| a command | its error is the player's answer; =LF_SERVER_MODS_COMMAND_FAILURES= (5) failures in a row suspend the mod |
+| a hook handler | logged by the script API; disconnected after repeated failures (16 in a row, =LF_SCRIPT_HANDLER_MAX_FAILURES= in =lf-script-api.c=) |
+
+Suspending (=lf_server_mods_suspend()=) saves the mod's state, drops its tick, removes its commands and unloads it (its hook handlers and script context go with it), logs the reason and emits =LfServerMods::mod-suspended=.  A suspension asked while the mod's own code runs waits until that code returned.  The console's =mods= lists every mod with its state and reason.
+
+* Commands
+
+=lf.server.command(name, fn, help)= adds a player slash command, =lf.server.console(name, fn, help)= a server console command; =fn(account, argument)= returns the answer (="" for the console's account).  Names are 1 to 32 lower-case letters, digits, =-= or =_= starting with a letter; a name is taken once per table.
+
+- Players: the manifest lists the player commands; when the game is online its online feature registers each as a slash command (owner =online-server=, the macro runner's =lf.slash= commands, [[file:../mods/scripting-api.org][mods/scripting-api.org]]) unless the game has one of that name, and =/roll 20= sends =command= =(id, "roll 20")=; the answer comes back as =command-result= and shows on the message line.  A line no mod registered goes to =server-command= handlers, else "unknown command".
+- The console: =librefall-server= reads standard input; every line is a console command, answered on standard output.  =help= and =mods= are built in.  End of input stops the console, not the server.
+
+* The manifest the game shows
+
+Before the welcome the server sends =mods= ([[file:protocol.org][protocol.org]]): the loaded mods (id, version, description, required client mods), the rules, the player commands.  The game keeps it (=lf_online_client_get_manifest()=), the online window shows it under the account fields ("Server mods: chat-guard 0.2.0 (needs realm-banners >= 1.2), ..."), and the feature checks the requirements against the game's loaded mods (=lf_online_client_set_local_mods()=, from the run's =LfModHost=): when one is missing or older, the game refuses the server itself (=client-mods=, [[file:../manual/online.org][manual/online.org]]) with every missing mod and version in the message ("this server needs client mods you do not have: realm-banners 1.2 or newer (you have 1.0)") and never goes online.  A mod's content (world data, quests, items) reaches players this way: as a client mod the realm requires.
+
+* State
+
+A server mod keeps text in the server store, versioned like a game save's mod section ([[file:../save/conversion.org][save/conversion.org]]):
+
+#+begin_src lua
+lf.server.state_version(2)                      -- this mod's layout
+function v1_to_v2(text) return "visits=" .. text end
+lf.server.state_step(1, "v1_to_v2")             -- mirrors lf.save.register_step
+local visits = tonumber(string.match(lf.server.state_get() or "", "visits=(%d+)")) or 0
+lf.server.state_set("visits=" .. visits)        -- written at the next save
+#+end_src
+
+- The record is =librefall/mod/<id>= ([[file:state.org][state.org]], "Mod records"): a document of =LF_SERVER_STATE_FORMAT= with a =state= section ={text}= at the mod's version and =meta= v1 (the mod's version, when it was saved).
+- The first =state_get()= (or =state_set()=) reads it and converts it with an =LrgSaveMigrator= of the mod's steps: a converted record is written back at once, the old one kept under =librefall/mod/<id>.state-v<N>= the first time.
+- A stored version newer than the mod's, a missing step or a failing one: =state_get()= raises =LF_ERROR_INCOMPATIBLE=, =state_set()= refuses, and the record is never written by this mod: no data is lost to an older mod.
+- =state_set()= keeps the text; it is written every minute (with the profiles), when the mod is suspended and when the server stops.  Text up to 16 MiB of UTF-8.
+
+* The lf.server functions
+
+=src/scripting/lf-script-api-server.c=; in the game every function but =is_server()= raises =LF_ERROR_UNSUPPORTED=.  The table is in [[file:../mods/scripting-api.org][mods/scripting-api.org]] (lf.server).  Room objects published by a mod (=lf.server.publish(room, id, kind, name, x, y, z, yaw, flags)=) are replicated to every player near them like M17's foes, doors and loot (=lf_server_room_publish()=); a room with objects stays open.
+
+* Tests
+
+=tests/test-server-mods.c=: the manifest (the allow list, the window's text, a refusal for a missing and for an older client mod, a client that does not check), the game's host never running server mods (the example included), the example mod on a realm, a rule (a Lua =formula-gold= seen by the game's formula through =lf_formula_hooks_*()=, on a realm running on its own thread; a formula the realm does not decide stays local), a chat filter, player commands over the wire (a fallback through =server-command=, an unknown one, a console command refused to a player, failures suspending the mod), console commands, budgets (a busy Lua tick suspended after its strikes, a failing tick, a broken entry point; the healthy mod and the server go on), state across restarts (kept, converted by the mod's step with the old record kept, a planted hand-written v1 record =tests/fixtures/server/v3/mod-counter.gvariant=, a newer record refused and untouched), and the validation of the new messages.
+
+* Left
+
+- Chat itself is the presence unit's (U16.2): =lf_server_mods_filter_chat()= is the call its chat path makes; until the units are joined the filter is reached through the API only.
+- Content is declared, not shipped: the server lists the client mods a player needs; it does not send files.
+- A hook handler's time is not budgeted (only the tick is); a handler that loops forever holds the server.  Lua handlers could get the tick's count hook in a later unit.

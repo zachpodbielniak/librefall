@@ -2,3 +2,5 @@
 #+description: Hand-written librefall-server records of every state format, read by tests/test-server-store.c
 
 Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v4/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2), =groups= the groups record (U16.3, new in format 3).
+
+=v3/mod-counter.gvariant= (M16 U16.5) is a server mod's record: a =state= section of version 1 (the mod's own layout, ={text}=) and =meta= v1; =tests/test-server-mods.c= plants it and converts it with the mod's own step ([[file:../../../docs/online/state.org][docs/online/state.org]], "Mod records").

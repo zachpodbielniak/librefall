@@ -469,3 +469,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =multibox.follow-distance= | number | =3= | 1 .. 20 | Metres /follow stays behind the member it follows |
 | =multibox.window-x= | integer | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
 | =multibox.window-y= | integer | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
+| =online.rule-timeout= | integer | =250= | 1 .. 10000 | Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands |

@@ -144,6 +144,40 @@ lf_ui_online_window_describe(
 	}
 }
 
+/* M16 (U16.5): the server's mod manifest in one line */
+gchar *
+lf_ui_online_window_describe_mods(LfOnlineClient *client)
+{
+	g_autoptr(GVariant) mods = NULL;
+	GVariant *manifest;
+	GString *out;
+	gsize i;
+
+	manifest = client != NULL ? lf_online_client_get_manifest(client) : NULL;
+	if (manifest == NULL)
+		return g_strdup("");
+	mods = g_variant_get_child_value(manifest, 0);
+	if (g_variant_n_children(mods) == 0)
+		return g_strdup(LF_TR("The realm runs no server mods."));
+	out = g_string_new(LF_TR("Server mods:"));
+	for (i = 0; i < g_variant_n_children(mods); i++) {
+		g_autofree const gchar **required = NULL;
+		const gchar *id;
+		const gchar *version;
+
+		g_variant_get_child(mods, i, "(&s&s&s^a&s)", &id, &version, NULL, &required);
+		g_string_append_printf(out, "%s %s %s", i > 0 ? "," : "", id, version);
+		if (required != NULL && required[0] != NULL) {
+			g_autofree gchar *list = NULL;
+
+			list = g_strjoinv(", ", (gchar **)required);
+			g_string_append_printf(out, LF_TR(" (needs %s)"), list);
+		}
+	}
+	g_string_append_c(out, '.');
+	return g_string_free(out, FALSE);
+}
+
 /* --- refresh --- */
 
 /* splits @text over the two status lines at a space */
@@ -177,6 +211,43 @@ show_status(
 	}
 	lf_ui_win_set_text(w, LF_UI_ONLINE_WINDOW_NAME LF_N("Status0"), first);
 	lf_ui_win_set_text(w, LF_UI_ONLINE_WINDOW_NAME LF_N("Status1"), second);
+}
+
+/* M16 (U16.5): the mod manifest over its two lines, cut at a space */
+static void
+show_mods(
+	LfUiWindows *w,
+	const gchar *text
+){
+	g_autofree gchar *first = NULL;
+	g_autofree gchar *rest = NULL;
+	const gchar *cut;
+	const gchar *space;
+
+	if (g_utf8_strlen(text, -1) <= STATUS_CHARS) {
+		lf_ui_win_set_text(w, LF_UI_ONLINE_WINDOW_NAME LF_N("Mods0"), text);
+		lf_ui_win_set_text(w, LF_UI_ONLINE_WINDOW_NAME LF_N("Mods1"), "");
+		return;
+	}
+	cut = g_utf8_offset_to_pointer(text, STATUS_CHARS);
+	space = cut;
+	while (space > text && *space != ' ')
+		space--;
+	if (space == text)
+		space = cut;
+	first = g_strndup(text, (gsize)(space - text));
+	rest = g_strdup(*space == ' ' ? space + 1 : space);
+	/* the second line ends in an ellipsis when it is too long too */
+	if (g_utf8_strlen(rest, -1) > STATUS_CHARS) {
+		gchar *shorter;
+
+		shorter = g_utf8_substring(rest, 0, STATUS_CHARS - 3);
+		g_free(rest);
+		rest = g_strconcat(shorter, "...", NULL);
+		g_free(shorter);
+	}
+	lf_ui_win_set_text(w, LF_UI_ONLINE_WINDOW_NAME LF_N("Mods0"), first);
+	lf_ui_win_set_text(w, LF_UI_ONLINE_WINDOW_NAME LF_N("Mods1"), rest);
 }
 
 static void
@@ -218,6 +289,12 @@ refresh(LfUiWindows *w)
 
 	status = state->note != NULL ? g_strdup(state->note) : lf_ui_online_window_describe(client, config);
 	show_status(w, status);
+	{
+		g_autofree gchar *mods = NULL;
+
+		mods = lf_ui_online_window_describe_mods(client);
+		show_mods(w, mods);
+	}
 
 	now = client != NULL ? lf_online_client_get_state(client) : LF_ONLINE_STATE_OFFLINE;
 	busy = now == LF_ONLINE_STATE_CONNECTING || now == LF_ONLINE_STATE_AUTHENTICATING ||
@@ -618,6 +695,16 @@ build(
 		      ROW_TOP + 2.0f * ROW_H + 1.0f, 70.0f, &local);
 		button(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("NameValue"), "", 80.0f,
 		       ROW_TOP + 2.0f * ROW_H, 232.0f, ACT_NAME, &local);
+
+		/* M16 (U16.5): the realm's server mods */
+		child = label(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Mods0"), NULL, 8.0f, 80.0f,
+		              304.0f, &local);
+		if (child != NULL)
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.62f, 0.74f, 0.86f, 1.0f);
+		child = label(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Mods1"), NULL, 8.0f, 92.0f,
+		              304.0f, &local);
+		if (child != NULL)
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.62f, 0.74f, 0.86f, 1.0f);
 
 		child = label(w, panel, LF_UI_ONLINE_WINDOW_NAME LF_N("Status0"), NULL, 8.0f, 110.0f,
 		              304.0f, &local);

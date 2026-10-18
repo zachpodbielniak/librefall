@@ -1,0 +1,15 @@
+#+title: Example: a server-side mod (Lua)
+#+description: data/mods/example-server-lua: a rule, events, a chat filter, commands, a tick and versioned state on librefall-server
+#+authors: Zach Podbielniak
+#+categories: librefall mods online example
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+A server mod: the =server:= mapping in =mod.yaml= keeps it out of the game (it is not a built-in mod); =librefall-server= runs it.
+
+#+begin_src sh
+librefall-server --set mods-dir=$PWD/data/mods --set mods-allow=example-server-lua
+#+end_src
+
+It doubles the gold of loot for every player online (=formula-gold=, decided by the realm), greets players and counts their visits in the server store (state version 2 with a step from version 1), replaces a word in chat and blocks shouting (=server-chat=), offers =/roll [sides]= to players and =visits= on the server console, and rings a bell every 20 seconds from its tick.  See [[file:../../../docs/online/server-mods.org][docs/online/server-mods.org]].

@@ -74,6 +74,18 @@ G_BEGIN_DECLS
 #define LF_ONLINE_MAX_TEXT (2048)
 
 /**
+ * LF_ONLINE_MAX_COMMAND:
+ * The longest slash command line a client sends, in bytes (M16 U16.5).
+ */
+#define LF_ONLINE_MAX_COMMAND (512)
+
+/**
+ * LF_ONLINE_MAX_MOD_ID:
+ * The longest mod id in a server's mod manifest, in bytes (M16 U16.5).
+ */
+#define LF_ONLINE_MAX_MOD_ID (64)
+
+/**
  * LfOnlineOpcode:
  * @LF_ONLINE_OPCODE_HELLO: client: the first message, "(usyssss)":
  *   protocol, librefall version, #LfOnlineMode, account, secret (password
@@ -180,6 +192,22 @@ G_BEGIN_DECLS
  *   player's group targets, "(ssyssddd)": the member's account, the room
  *   the server has it in, then the fields of %LF_ONLINE_OPCODE_TARGET
  *   (nick "member-target")
+ * @LF_ONLINE_OPCODE_COMMAND: client: a slash command for the server's
+ *   mods, "(ts)": request id, the line without its slash (nick
+ *   "command"; M16 U16.5)
+ * @LF_ONLINE_OPCODE_RULE: client: evaluate a server-authoritative rule,
+ *   "(tsa{sv})": request id, a formula hook nick, the formula's scalar
+ *   fields (nick "rule"; M16 U16.5)
+ * @LF_ONLINE_OPCODE_MODS: server: the server's mod manifest, sent before
+ *   the welcome, "(a(sssas)asa(ss))": the mods (id, version,
+ *   description, required client mods "ID" or "ID >= VERSION"), the
+ *   rule hook nicks the server decides, the player commands (name,
+ *   help) (nick "mods"; M16 U16.5)
+ * @LF_ONLINE_OPCODE_RULE_RESULT: server: a rule's value, "(tbv)": request
+ *   id, whether the server decided it, the value (x, d or b) (nick
+ *   "rule-result"; M16 U16.5)
+ * @LF_ONLINE_OPCODE_COMMAND_RESULT: server: a command's answer, "(tbs)":
+ *   request id, success, the output (nick "command-result"; M16 U16.5)
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -206,6 +234,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_LOOT = 16,
 	/* U16.4 multiboxing */
 	LF_ONLINE_OPCODE_TARGET = 17,
+	/* M16 (U16.5): server-side mods */
+	LF_ONLINE_OPCODE_COMMAND = 18,
+	LF_ONLINE_OPCODE_RULE = 19,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -226,7 +257,11 @@ typedef enum {
 	LF_ONLINE_OPCODE_LOOT_AWARD = 79,
 	LF_ONLINE_OPCODE_CREDIT = 80,
 	/* U16.4 multiboxing */
-	LF_ONLINE_OPCODE_MEMBER_TARGET = 81
+	LF_ONLINE_OPCODE_MEMBER_TARGET = 81,
+	/* M16 (U16.5): server-side mods */
+	LF_ONLINE_OPCODE_MODS = 82,
+	LF_ONLINE_OPCODE_RULE_RESULT = 83,
+	LF_ONLINE_OPCODE_COMMAND_RESULT = 84
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;
@@ -285,6 +320,10 @@ GType lf_online_mode_get_type(void) G_GNUC_CONST;
  * @LF_ONLINE_REFUSAL_SHUTDOWN: the server is stopping (nick "shutdown")
  * @LF_ONLINE_REFUSAL_INVALID_NAME: the account id or display name is not
  *   allowed (nick "invalid-name")
+ * @LF_ONLINE_REFUSAL_CLIENT_MODS: the server requires client mods this
+ *   game does not have (or has in an older version); the client refuses
+ *   itself after the server's mod manifest (nick "client-mods"; M16
+ *   U16.5)
  *
  * Why the server refuses a request and closes the connection.
  */
@@ -304,7 +343,8 @@ typedef enum {
 	LF_ONLINE_REFUSAL_SERVER_ERROR,
 	LF_ONLINE_REFUSAL_KICKED,
 	LF_ONLINE_REFUSAL_SHUTDOWN,
-	LF_ONLINE_REFUSAL_INVALID_NAME
+	LF_ONLINE_REFUSAL_INVALID_NAME,
+	LF_ONLINE_REFUSAL_CLIENT_MODS
 } LfOnlineRefusal;
 
 GType lf_online_refusal_get_type(void) G_GNUC_CONST;
@@ -635,6 +675,76 @@ lf_online_entity_state_parse(
 	gdouble             *yaw,
 	guint32             *flags
 );
+
+/* ------------------------------------------------------------------ */
+/* M16 (U16.5): server-side mods                                      */
+
+/**
+ * lf_online_mod_id_is_valid:
+ * @id: (nullable): a mod id
+ *
+ * Returns: %TRUE for 1 to %LF_ONLINE_MAX_MOD_ID ASCII letters, digits,
+ *   '_', '-' or '.', not starting with '.'
+ */
+gboolean
+lf_online_mod_id_is_valid(const gchar *id);
+
+/**
+ * lf_online_command_name_is_valid:
+ * @name: (nullable): a command name, without the slash
+ *
+ * Returns: %TRUE for 1 to 32 lower-case ASCII letters, digits, '-' or
+ *   '_', starting with a letter (the rule of the game's slash commands)
+ */
+gboolean
+lf_online_command_name_is_valid(const gchar *name);
+
+/**
+ * lf_online_mod_version_compare:
+ * @a: a dotted version ("1.2.0"; missing parts count as 0)
+ * @b: another version
+ *
+ * Compares numerically part by part; a part that is not a number
+ * compares as 0.
+ *
+ * Returns: less than, equal to or greater than 0 as @a is older, equal
+ *   or newer than @b
+ */
+gint
+lf_online_mod_version_compare(
+	const gchar *a,
+	const gchar *b
+);
+
+/**
+ * lf_online_mod_requirement_parse:
+ * @text: (nullable): "ID" or "ID >= VERSION"
+ * @id: (out) (optional) (transfer full): the mod id
+ * @min_version: (out) (optional) (transfer full) (nullable): the oldest
+ *   version accepted, %NULL for any
+ *
+ * The form of a server mod's required client mods (mod.yaml
+ * `server: required-client-mods:` and the mods message).
+ *
+ * Returns: %TRUE when @text is a valid requirement
+ */
+gboolean
+lf_online_mod_requirement_parse(
+	const gchar  *text,
+	gchar       **id,
+	gchar       **min_version
+);
+
+/**
+ * lf_online_rule_is_valid:
+ * @hook: (nullable): a hook point nick
+ *
+ * Returns: %TRUE for a formula hook point a server may decide: every
+ *   `formula-*` point except `formula-move-speed` (it runs every motor
+ *   step; the server clamps movement itself)
+ */
+gboolean
+lf_online_rule_is_valid(const gchar *hook);
 
 G_END_DECLS
 

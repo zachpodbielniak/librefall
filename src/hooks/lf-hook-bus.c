@@ -61,6 +61,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M11 (U11.3): an item's use a mod takes over */
 	case LF_HOOK_ITEM_USED:
 	case LF_HOOK_CARAVAN_ATTACKED:
+	/* M16 (U16.5): a server command no mod registered by name */
+	case LF_HOOK_SERVER_COMMAND:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:
@@ -104,6 +106,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_RAID_DEFEND:
 	/* M15 (U15.2): a prize's cargo */
 	case LF_HOOK_SHIP_CAPTURED:
+	/* M16 (U16.5): chat filters on the realm server */
+	case LF_HOOK_SERVER_CHAT:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -238,6 +242,11 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SHIP_SUNK:
 	/* M16 (U16.3): a group member's kill near the player */
 	case LF_HOOK_PARTY_KILL_CREDIT:
+	/* M16 (U16.5): the realm server's events */
+	case LF_HOOK_SERVER_PLAYER_JOINED:
+	case LF_HOOK_SERVER_PLAYER_LEFT:
+	case LF_HOOK_SERVER_ROOM_OPENED:
+	case LF_HOOK_SERVER_ROOM_CLOSED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

@@ -450,13 +450,16 @@ lf_server_send_to(
 /**
  * lf_server_notify:
  * @self: an #LfServer
- * @account: a logged-in account
+ * @account: (nullable): a logged-in account, %NULL for every player
  * @kind: the notice's kind
- * @text: the line
+ * @text: the line (made valid UTF-8 and cut to the wire's limit)
  *
- * Returns: %TRUE when queued
+ * Sends a notice to one player or to all (presence, server mods, the
+ * console).
+ *
+ * Returns: how many players it reached (0: @account is not online)
  */
-gboolean
+guint
 lf_server_notify(
 	LfServer           *self,
 	const gchar        *account,

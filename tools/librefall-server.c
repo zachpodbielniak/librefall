@@ -102,10 +102,12 @@ static const gchar description[] =
 	"  LIBREFALL_SERVER_PASSWORD='long secret phrase' librefall-server --create-account wren\n"
 	"  librefall-server --print-config > server.yaml\n"
 	"  librefall-server --set-role wren=admin\n"
+	"  librefall-server --set mods-dir=/srv/realm/mods --set mods-allow=example-server-lua\n"
 	"\n"
-	"While it runs, the server reads staff commands from standard input (unless\n"
-	"--no-console): who, kick, mute, unmute, ban, unban, role, announce, reports,\n"
-	"report, close, help, stop.\n";
+	"While it runs, every line on standard input is a console command (unless\n"
+	"--no-console): the staff's who, kick, mute, unmute, ban, unban, role, announce,\n"
+	"reports, report, close; mods and the commands of the server's mods\n"
+	"(docs/online/server-mods.org); help; stop.\n";
 
 static const gchar license_text[] =
 	"librefall-server - part of librefall\n"
@@ -328,12 +330,54 @@ set_role(LfServerConfig *config)
 	return EXIT_OK;
 }
 
+/*
+ * The server console: every line on standard input is a console command.
+ * The staff's commands (who, kick, mute, ...; U16.2) go to the realm's
+ * presence, everything else to the server mods (mods and the mods' own
+ * console commands; U16.5); help lists both, stop ends the server.  End
+ * of input (a daemon's /dev/null) stops reading, never the server.
+ */
 typedef struct {
-	LfServer  *server;
+	LfServer  *server;   /* borrowed: main() outlives the console */
 	GMainLoop *loop;
 } Console;
 
-/* one line of standard input: a staff command, or "stop" */
+/* one console line; the answer goes to standard output */
+static void
+console_line(
+	Console     *console,
+	const gchar *line
+){
+	g_autofree gchar *reply = NULL;
+	g_autofree gchar *output = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerSocial *social;
+	LfServerMods *mods;
+
+	social = lf_server_get_social(console->server);
+	mods = lf_server_get_mods(console->server);
+	if (g_ascii_strcasecmp(line, "help") == 0) {
+		reply = lf_server_social_console(social, "help");
+		g_print("%s\n", reply);
+		if (mods != NULL && lf_server_mods_run_command(mods, NULL, "help", &output, NULL))
+			g_print("%s\n", output != NULL ? output : "");
+		return;
+	}
+	if (lf_server_social_console_handles(line)) {
+		reply = lf_server_social_console(social, line);
+		g_print("%s\n", reply);
+		return;
+	}
+	if (mods == NULL) {
+		g_print("error: unknown command (help lists them)\n");
+		return;
+	}
+	if (lf_server_mods_run_command(mods, NULL, line, &output, &error))
+		g_print("%s\n", output != NULL ? output : "ok");
+	else
+		g_print("error: %s\n", error->message);
+}
+
 static gboolean
 on_console(
 	GIOChannel   *channel,
@@ -341,7 +385,6 @@ on_console(
 	gpointer      user_data
 ){
 	g_autofree gchar *line = NULL;
-	g_autofree gchar *reply = NULL;
 	g_autoptr(GError) error = NULL;
 	Console *console;
 	GIOStatus status;
@@ -350,20 +393,26 @@ on_console(
 	if ((condition & (G_IO_IN | G_IO_PRI)) == 0)
 		return G_SOURCE_REMOVE;
 	status = g_io_channel_read_line(channel, &line, NULL, NULL, &error);
-	if (status == G_IO_STATUS_EOF || status == G_IO_STATUS_ERROR)
+	if (status == G_IO_STATUS_EOF || status == G_IO_STATUS_ERROR) {
 		/* no more input (a daemon's /dev/null): the server goes on */
+		if (error != NULL)
+			g_message("librefall-server: console: %s", error->message);
 		return G_SOURCE_REMOVE;
+	}
 	if (line == NULL)
 		return G_SOURCE_CONTINUE;
 	g_strstrip(line);
 	if (line[0] == '\0')
 		return G_SOURCE_CONTINUE;
+	if (!g_utf8_validate(line, -1, NULL)) {
+		g_print("error: the console takes UTF-8 lines\n");
+		return G_SOURCE_CONTINUE;
+	}
 	if (g_strcmp0(line, "stop") == 0 || g_strcmp0(line, "quit") == 0) {
 		g_main_loop_quit(console->loop);
 		return G_SOURCE_REMOVE;
 	}
-	reply = lf_server_social_console(lf_server_get_social(console->server), line);
-	g_print("%s\n", reply);
+	console_line(console, line);
 	return G_SOURCE_CONTINUE;
 }
 
@@ -451,6 +500,8 @@ main(
 		console->server = server;
 		console->loop = loop;
 		in = g_io_channel_unix_new(0);
+		/* raw bytes: a line that is not UTF-8 is refused, never converted */
+		g_io_channel_set_encoding(in, NULL, NULL);
 		g_io_add_watch_full(in, G_PRIORITY_DEFAULT, G_IO_IN | G_IO_PRI | G_IO_HUP | G_IO_ERR,
 		                    on_console, console, g_free);
 		g_io_channel_unref(in);

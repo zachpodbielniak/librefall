@@ -20,6 +20,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/account/<account>= | =account= | =profile=, =settings=, =social=, =moderation= |
 | =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 | =librefall/groups= | =groups= (U16.3) | =groups= |
+| =librefall/mod/<id>= | =mod= (U16.5) | =state= (the mod's version), =meta= |
 
 ** Format 4 (current; U16.2)
 
@@ -65,6 +66,15 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | realm 3 -> 4 | document | adds =reports= v1 (next 1, none open) (U16.2) |
 | account 3 -> 4 | document | adds =social= v1 (no friends or ignores, the =realm= and =trade= channels) and =moderation= v1 (not muted, no kicks) (U16.2) |
 | groups 3 -> 4 | document | nothing: the =groups= section is unchanged; a format 3 groups record (U16.3 was written before U16.2's format 4) moves to format 4 (the M16 integration; fixture =v3/groups.gvariant=) |
+
+* Mod records
+
+Server mods (U16.5, [[file:server-mods.org][server-mods.org]]) keep one record each, =librefall/mod/<id>=, a document of format 3 (the first format with mod records; earlier formats never had one):
+
+- =state= v/N/ (the version the mod declares with =lf.server.state_version()=, 1 by default): =text= (s), the mod's own text.
+- =meta= v1: =mod-version= (s, the mod's version that wrote it), =saved= (x, Unix s).
+
+Their steps are the mod's: =lf.server.state_step(from, fn)= registers a section step of =state= from /from/ to /from/ + 1, and =LfServerMods= converts the record with an =LrgSaveMigrator= of exactly those steps on the mod's first read (=lf_server_store_read_mod()= gives the stored record unconverted; =lf_server_store_convert()= refuses the =mod= kind).  A converted record is written back at once with the old one under =librefall/mod/<id>.state-v<N>= (the first time).  A stored =state= newer than the mod, a gap or a failing step leave the record untouched and the mod cannot write it.  The fixture =tests/fixtures/server/v3/mod-counter.gvariant= is a hand-written =state= v1 record converted by a test mod's step in =tests/test-server-mods.c=.
 
 * Adding a step
 

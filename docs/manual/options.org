@@ -882,6 +882,7 @@ Several of your own clients on one machine (M16, [[file:online.org][online.org]]
 | =multibox.follow-distance= | =3.0= | 1.0 .. 20.0 | Metres /follow stays behind the member it follows |
 | =multibox.window-x= | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
 | =multibox.window-y= | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
+| =online.rule-timeout= | =250= | int (1 .. 10000) | Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands (M16 U16.5, [[file:../online/server-mods.org][online/server-mods.org]]) |
 
 ** =input=
 

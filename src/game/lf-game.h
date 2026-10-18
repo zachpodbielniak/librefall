@@ -363,6 +363,18 @@ lf_game_set_mod_host(
 );
 
 /**
+ * lf_game_get_mod_host:
+ * @self: an #LfGame
+ *
+ * M16 (U16.5): the online feature checks a realm's required client mods
+ * against it.
+ *
+ * Returns: (transfer none) (nullable): the run's mod host
+ */
+LfModHost *
+lf_game_get_mod_host(LfGame *self);
+
+/**
  * lf_game_get_addon_host:
  * @self: an #LfGame
  *

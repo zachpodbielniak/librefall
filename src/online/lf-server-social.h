@@ -199,6 +199,20 @@ lf_server_social_moderate(
 );
 
 /**
+ * lf_server_social_console_handles:
+ * @line: one console line
+ *
+ * Whether @line's first word is one of the staff's console commands
+ * lf_server_social_console() runs (`who`, `kick`, `mute`, `unmute`,
+ * `ban`, `unban`, `role`, `announce`, `reports`, `report`, `close`,
+ * `help`); librefall-server hands every other line to the server mods.
+ *
+ * Returns: %TRUE for a staff command
+ */
+gboolean
+lf_server_social_console_handles(const gchar *line);
+
+/**
  * lf_server_social_console:
  * @self: an #LfServerSocial
  * @line: one console line ("kick Wren spamming", "help")

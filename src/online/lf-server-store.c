@@ -50,7 +50,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REALM, "realm"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_ACCOUNT, "account"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_REPORT, "report"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_GROUPS, "groups"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_GROUPS, "groups"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_MOD, "mod"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -69,6 +70,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
 #define REPORT_KEY_PREFIX "librefall/report/"
 #define GROUPS_KEY "librefall/groups"
+#define MOD_KEY_PREFIX "librefall/mod/"
 
 /* object data: the realm section last read or written, which a report's
  * bookkeeping writes back beside the reports section */
@@ -555,6 +557,12 @@ lf_server_store_convert(
 
 	if (steps != NULL)
 		*steps = 0;
+	/* M16 (U16.5): a mod's sections are versioned by the mod itself */
+	if (kind == LF_SERVER_RECORD_MOD) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "server mod records convert with the mod's own steps (LfServerMods)");
+		return NULL;
+	}
 	if (!g_variant_is_of_type(stored, G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE))) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "server %s record: not a state document",
@@ -1407,4 +1415,132 @@ lf_server_store_save_groups(
 	lrg_save_document_set_section(document, "groups", owned, GROUPS_SECTION_VERSION);
 	out = g_variant_ref_sink(lrg_save_document_to_variant(document));
 	return write_document(self, GROUPS_KEY, out, NULL, 0, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* M16 (U16.5): server mods' records                                  */
+
+GVariant *
+lf_server_store_read_mod(
+	LfServerStore  *self,
+	const gchar    *mod_id,
+	GError        **error
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GError) local = NULL;
+	g_autofree gchar *key = NULL;
+	guint64 revision;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+
+	if (!lf_online_mod_id_is_valid(mod_id)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: bad mod id");
+		return NULL;
+	}
+	key = g_strconcat(MOD_KEY_PREFIX, mod_id, NULL);
+	revision = 0;
+	bytes = lrg_mmo_store_read(self->store, key, &revision, &local);
+	if (bytes == NULL) {
+		if (g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "server store: no record %s", key);
+			return NULL;
+		}
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, local->message);
+		return NULL;
+	}
+	cache_revision(self, key, revision);
+	stored = g_variant_ref_sink(g_variant_new_from_bytes(
+		G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), bytes, FALSE));
+	if (!g_variant_is_normal_form(stored)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store %s: damaged record", key);
+		return NULL;
+	}
+	return g_steal_pointer(&stored);
+}
+
+gboolean
+lf_server_store_write_mod(
+	LfServerStore  *self,
+	const gchar    *mod_id,
+	GVariant       *document,
+	GVariant       *backup,
+	guint           backup_version,
+	GError        **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GVariant) backup_owned = NULL;
+	g_autoptr(GVariant) backup_normal = NULL;
+	g_autoptr(GBytes) backup_bytes = NULL;
+	g_autoptr(GBytes) existing = NULL;
+	g_autoptr(GError) missing = NULL;
+	g_autoptr(GVariant) normal = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) local = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *backup_key = NULL;
+	GVariantBuilder changes;
+	guint64 revision;
+	guint64 backup_revision;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(document != NULL, FALSE);
+
+	owned = g_variant_ref_sink(document);
+	backup_owned = backup != NULL ? g_variant_ref_sink(backup) : NULL;
+	if (!lf_online_mod_id_is_valid(mod_id) ||
+	    !g_variant_is_of_type(owned, G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "server store: bad mod id or mod record");
+		return FALSE;
+	}
+	key = g_strconcat(MOD_KEY_PREFIX, mod_id, NULL);
+	normal = g_variant_get_normal_form(owned);
+	bytes = g_variant_get_data_as_bytes(normal);
+	revision = cached_revision(self, key);
+
+	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
+	g_variant_builder_add(&changes, "(st@ay)", key, revision,
+	                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, bytes, TRUE));
+	/* a conversion keeps the old record beside it, the first time only */
+	if (backup_owned != NULL) {
+		backup_key = g_strdup_printf("%s.state-v%u", key, backup_version);
+		existing = lrg_mmo_store_read(self->store, backup_key, &backup_revision, &missing);
+		if (existing == NULL) {
+			backup_normal = g_variant_get_normal_form(backup_owned);
+			backup_bytes = g_variant_get_data_as_bytes(backup_normal);
+			g_variant_builder_add(&changes, "(st@ay)", backup_key, (guint64)0,
+			                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING,
+			                                               backup_bytes, TRUE));
+		}
+	}
+	if (!lrg_mmo_store_commit(self->store, g_variant_builder_end(&changes), &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, local->message);
+		return FALSE;
+	}
+	cache_revision(self, key, revision + 1);
+	return TRUE;
+}
+
+GBytes *
+lf_server_store_read_key(
+	LfServerStore  *self,
+	const gchar    *key,
+	GError        **error
+){
+	g_autoptr(GError) local = NULL;
+	GBytes *bytes;
+	guint64 revision;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+
+	bytes = lrg_mmo_store_read(self->store, key, &revision, &local);
+	if (bytes == NULL) {
+		if (g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NOT_FOUND))
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "server store: no record %s", key);
+		else
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, local->message);
+	}
+	return bytes;
 }

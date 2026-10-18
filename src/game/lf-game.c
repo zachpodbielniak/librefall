@@ -2757,6 +2757,13 @@ lf_game_set_mod_host(
 	lf_ui_frontend_windows_set_mod_settings_func(self->ui, mods != NULL ? open_mod_settings : NULL, NULL, NULL);
 }
 
+LfModHost *
+lf_game_get_mod_host(LfGame *self)
+{
+	g_return_val_if_fail(LF_IS_GAME(self), NULL);
+	return self->mods;
+}
+
 LfUiAddonHost *
 lf_game_get_addon_host(LfGame *self)
 {
