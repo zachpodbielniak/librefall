@@ -15,6 +15,7 @@
 #include "librefall.h"
 #include "scripting/lf-script-api-private.h"
 #include "online/lf-feature-online-private.h"
+#include "online/lf-pvp-map-private.h"
 
 #define HOST(fn) \
 	static gboolean fn(LrgScripting *scripting, guint n_args, const GValue *args, \
@@ -387,7 +388,94 @@ HOST(host_pvp_honor)
 	return TRUE;
 }
 
+/* the session of the script, NULL */
+static LfSession *
+session_of(gpointer user_data)
+{
+	return LF_SCRIPT_API(user_data)->session;
+}
+
+/* a map's nick checked against the maps there are */
+static gboolean
+map_ok(
+	const gchar  *function,
+	const gchar  *map,
+	GError      **error
+){
+	if (g_strcmp0(map, "arena") == 0 || g_strcmp0(map, "capture-the-flag") == 0 ||
+	    g_strcmp0(map, "resource-control") == 0 || g_strcmp0(map, "iliac-siege") == 0)
+		return TRUE;
+	g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+	            "%s: arena, capture-the-flag, resource-control or iliac-siege", function);
+	return FALSE;
+}
+
+/* lf.pvp.preview(map) -> entered: the match map's hall, offline (a look) */
+HOST(host_pvp_preview)
+{
+	g_autoptr(GError) local = NULL;
+	g_autofree gchar *key = NULL;
+	LfSession *session;
+	LfWorld *world;
+	const gchar *map;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.pvp.preview", n_args, 1, 1, error))
+		return FALSE;
+	map = lf_script_require_string("lf.pvp.preview", args, 0, error);
+	if (map == NULL || !map_ok("lf.pvp.preview", map, error))
+		return FALSE;
+	session = session_of(user_data);
+	world = session != NULL ? lf_session_get_world(session) : NULL;
+	if (world == NULL) {
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+	lf_pvp_map_register(world);
+	key = g_strdup_printf(LF_PVP_INTERIOR_PREFIX ":%s:1", map);
+	if (!lf_world_enter_custom_interior(world, key, &local))
+		g_message("lf.pvp.preview: %s", local->message);
+	lf_script_return_boolean(return_value, local == NULL);
+	return TRUE;
+}
+
+/* lf.pvp.layout(map) -> "kind:team:x:y:z;...": the map's points on its
+ * hall's walkable floor, engine positions of the hall ("" without one) */
+HOST(host_pvp_layout)
+{
+	g_autoptr(GError) local = NULL;
+	LfPvpMapLayout layout;
+	LfSession *session;
+	GString *out;
+	gdouble arrival[3];
+	const gchar *map;
+	guint i;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.pvp.layout", n_args, 1, 1, error))
+		return FALSE;
+	map = lf_script_require_string("lf.pvp.layout", args, 0, error);
+	if (map == NULL || !map_ok("lf.pvp.layout", map, error))
+		return FALSE;
+	session = session_of(user_data);
+	out = g_string_new(NULL);
+	if (session != NULL && lf_pvp_map_layout(session, map, &layout, arrival, &local)) {
+		for (i = 0; i < layout.n_points; i++)
+			g_string_append_printf(out, "%s%s:%d:%.2f:%.2f:%.2f", i > 0 ? ";" : "",
+			                       lf_enum_to_nick(LF_TYPE_PVP_OBJECTIVE_KIND, (gint)layout.points[i].kind),
+			                       layout.points[i].team, arrival[0] + layout.points[i].at[0],
+			                       arrival[1] + layout.points[i].at[1], arrival[2] + layout.points[i].at[2]);
+	} else if (local != NULL) {
+		g_message("lf.pvp.layout: %s", local->message);
+	}
+	lf_script_return_string(return_value, out->str);
+	g_string_free(out, TRUE);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_pvp_functions[] = {
+	{ "lf_pvp_preview", host_pvp_preview },
+	{ "lf_pvp_layout", host_pvp_layout },
 	{ "lf_pvp_queue", host_pvp_queue },
 	{ "lf_pvp_leave_queue", host_pvp_leave_queue },
 	{ "lf_pvp_desert", host_pvp_desert },

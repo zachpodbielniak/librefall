@@ -1662,6 +1662,8 @@ The player's duels, queues, matches and ratings as the server last told them, an
 | =wild()= | whether the player stands in the wild zone |
 | =rating(bracket)= | the bracket's rating the last ratings message told, 0 |
 | =honor()= | the honour the last ratings message told, 0 |
+| =preview(map)= | enters a match map's hall (="arena"=, ="capture-the-flag"=, ="resource-control"=, ="iliac-siege"=) in the player's own game, a look at it (the window scripts); =false= when it cannot be built; another name is an error |
+| =layout(map)= | the map's points laid out on its hall's walkable floor (=lf_pvp_map_layout()=: the hall entered and left), as ="kind:side:x:y:z;..."= in the hall's engine positions, or ="" |
 
 ** Script files: lf_mod_host_load_script_file()
 
