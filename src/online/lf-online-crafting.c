@@ -992,9 +992,26 @@ lf_online_crafting_gather_handler(
 ){
 	LfOnlineCrafting *self;
 
-	(void)professions;
+	g_autofree gchar *intent = NULL;
+	GVariantDict args;
+	gfloat at[3];
+
 	self = LF_ONLINE_CRAFTING(user_data);
 	if (lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
 		return FALSE;
-	return lf_online_crafting_simple(self, LF_CRAFT_ACTION_GATHER, "node", node, 0) != 0;
+	intent = lf_online_crafting_new_intent();
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "node", "s", node);
+	g_variant_dict_insert(&args, "intent", "s", intent);
+	/* a placed node: where it stands from the player's feet, so the realm
+	 * can find the spot in its own frame (docs/online/crafting.org) */
+	if (lf_professions_get_gathering_position(professions, at) && self->session != NULL &&
+	    lf_session_get_player(self->session) != NULL) {
+		gfloat feet[3];
+
+		lf_session_get_player_position(self->session, feet);
+		g_variant_dict_insert(&args, "offset", "(ddd)", (gdouble)(at[0] - feet[0]),
+		                      (gdouble)(at[1] - feet[1]), (gdouble)(at[2] - feet[2]));
+	}
+	return lf_online_crafting_request(self, LF_CRAFT_ACTION_GATHER, g_variant_dict_end(&args)) != 0;
 }

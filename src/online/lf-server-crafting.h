@@ -94,6 +94,26 @@ lf_server_crafting_handle(
 );
 
 /**
+ * lf_server_crafting_set_world:
+ * @self: an #LfServerCrafting
+ * @world: (nullable): what the realm knows of its rooms' gather spots
+ *   and stations, %NULL for nothing (gathers bounded by the cool-down,
+ *   stations not required)
+ *
+ * From now on a gather of a placed node is checked against the player's
+ * room (the spot, its reach from the authoritative position, the place
+ * the node grows in, the server's own respawn timer) and a craft, an
+ * order's fulfilment or a writ that needs a station against the room's
+ * building (docs/online/crafting.org, "Where").  Rooms are described
+ * once and remembered.
+ */
+void
+lf_server_crafting_set_world(
+	LfServerCrafting      *self,
+	LfServerCraftingWorld *world
+);
+
+/**
  * lf_server_crafting_sweep:
  * @self: an #LfServerCrafting
  *

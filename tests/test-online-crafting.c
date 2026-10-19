@@ -32,6 +32,10 @@
  *     not yet run, ledger already run, refused meanwhile), a board entry
  *     never created dropped, an order fulfilled in the ledger but still
  *     on the board delivered once across restarts;
+ *   - where (the integration): a crafting world's gather spots in reach
+ *     of the authoritative position, the node kind's places, the spot's
+ *     own regrowth on the realm clock, stations only in the buildings
+ *     that hold them, unknown rooms unchecked, malformed rooms refused;
  *   - RESOLVE; the wire's validation of the craft opcodes; conservation.
  */
 
@@ -1566,6 +1570,118 @@ test_wire_and_helpers(void)
 	g_assert_false(lf_craft_ticket_parse(g_variant_new_parsed("{'product': <'x'>}"), NULL, NULL, NULL, NULL));
 }
 
+/* ------------------------------------------------------------------ */
+/* Where: gather spots and stations (the integration's seam)          */
+
+/* a gather of iron-vein with @intent and the node at @offset from the feet */
+static LfMarketStatus
+gather_at(
+	Player      *player,
+	const gchar *intent,
+	gdouble      dx,
+	gdouble      dy,
+	gdouble      dz
+){
+	GVariantDict args;
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "node", "s", "iron-vein");
+	g_variant_dict_insert(&args, "intent", "s", intent);
+	g_variant_dict_insert(&args, "offset", "(ddd)", dx, dy, dz);
+	return craft_args(player, LF_CRAFT_ACTION_GATHER, g_variant_dict_end(&args), NULL);
+}
+
+static void
+test_where(void)
+{
+	g_autoptr(LfServerCraftingPlaces) places = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder spots;
+	GVariantDict room;
+	Realm realm;
+	Player *wren;
+
+	if (!realm_setup(&realm, NULL))
+		return;
+	places = lf_server_crafting_places_new();
+	/* a dungeon with two gather spots, a smithy, the open country */
+	g_variant_builder_init(&spots, G_VARIANT_TYPE("a(ddd)"));
+	g_variant_builder_add(&spots, "(ddd)", 3.0, 0.0, 10.0);
+	g_variant_builder_add(&spots, "(ddd)", 40.0, 0.0, 40.0);
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "dungeon");
+	g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+	g_variant_dict_insert_value(&room, "spots", g_variant_builder_end(&spots));
+	g_assert_true(lf_server_crafting_places_set_room(places, "dungeon:5,5", g_variant_dict_end(&room), &error));
+	g_assert_no_error(error);
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "interior");
+	g_variant_dict_insert(&room, "building", "i", (gint32)LF_BUILDING_TYPE_WEAPON_SMITH);
+	g_assert_true(lf_server_crafting_places_set_room(places, "interior:5,5:1,1:0", g_variant_dict_end(&room),
+	                                                 &error));
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "exterior");
+	g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+	g_assert_true(lf_server_crafting_places_set_room(places, ROOM, g_variant_dict_end(&room), &error));
+	/* malformed descriptions are refused */
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "sky");
+	g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+	g_assert_false(lf_server_crafting_places_set_room(places, "dungeon:6,6", g_variant_dict_end(&room), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_server_crafting_places_set_room(places, "nowhere", NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	lf_server_crafting_set_world(crafting_of(&realm), LF_SERVER_CRAFTING_WORLD(places));
+
+	wren = blacksmith(&realm, "wren");
+	learn(wren, "mining");
+	/* outside: veins grow in dungeons only; no forge in the open */
+	g_assert_cmpint(gather_at(wren, "w-out", 3.0, 0.0, 0.0), ==, LF_MARKET_STATUS_DENIED);
+	grant(&realm, "wren", "iron-ore", 2);
+	grant(&realm, "wren", "coal", 1);
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_CRAFT, "recipe", "smelt-iron", NULL), ==, LF_MARKET_STATUS_DENIED);
+	g_assert_cmpint(held(&realm, "wren", "iron-ore", LF_ITEM_TIER_COMMON), ==, 2);
+
+	/* in the dungeon: the spot by the feet, once until it grows back */
+	g_assert_true(lf_online_client_enter(wren->client, "dungeon:5,5", 0.0, 0.0, 10.0, 0.0));
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_GATHER, "node", "iron-vein", NULL), ==, LF_MARKET_STATUS_DENIED);
+	g_assert_cmpint(gather_at(wren, "w-far", 30.0, 0.0, 0.0), ==, LF_MARKET_STATUS_DENIED);
+	g_assert_cmpint(gather_at(wren, "w-none", -3.0, 0.0, 0.0), ==, LF_MARKET_STATUS_DENIED);
+	g_assert_cmpint(gather_at(wren, "w-one", 3.0, 0.0, 0.0), ==, LF_MARKET_STATUS_OK);
+	g_assert_cmpint(gather_at(wren, "w-two", 3.2, 0.0, 0.3), ==, LF_MARKET_STATUS_RATE_LIMITED);
+	/* the repeat of a carried-out intent is still answered as before */
+	g_assert_cmpint(gather_at(wren, "w-one", 3.0, 0.0, 0.0), ==, LF_MARKET_STATUS_OK);
+	/* 24 game hours on a realm clock of 12: two real hours */
+	realm.now += 7199;
+	g_assert_cmpint(gather_at(wren, "w-three", 3.0, 0.0, 0.0), ==, LF_MARKET_STATUS_RATE_LIMITED);
+	realm.now += 2;
+	g_assert_cmpint(gather_at(wren, "w-four", 3.0, 0.0, 0.0), ==, LF_MARKET_STATUS_OK);
+	/* a spot elsewhere in the dungeon is out of reach from here */
+	g_assert_true(lf_online_client_enter(wren->client, "dungeon:5,5", 39.0, 0.0, 40.0, 0.0));
+	g_assert_cmpint(gather_at(wren, "w-five", 1.0, 0.0, 0.0), ==, LF_MARKET_STATUS_OK);
+
+	/* in the smithy the forge is at hand */
+	g_assert_true(lf_online_client_enter(wren->client, "interior:5,5:1,1:0", 0.0, 0.0, 0.0, 0.0));
+	{
+		gint64 ingots;
+		guint t;
+
+		g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_CRAFT, "recipe", "smelt-iron", NULL), ==,
+		                LF_MARKET_STATUS_OK);
+		ingots = 0;
+		for (t = LF_ITEM_TIER_POOR; t <= LF_ITEM_TIER_LEGENDARY; t++)
+			ingots += held(&realm, "wren", "iron-ingot", (LfItemTier)t);
+		g_assert_cmpint(ingots, >=, 1);
+	}
+	/* an unknown room checks nothing, as without a world */
+	g_assert_true(lf_online_client_enter(wren->client, "dungeon:7,7", 0.0, 0.0, 0.0, 0.0));
+	realm.now += 6;
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_GATHER, "node", "iron-vein", NULL), ==, LF_MARKET_STATUS_OK);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int    argc,
@@ -1577,6 +1693,7 @@ main(
 	g_test_add_func("/online/crafting/professions", test_professions);
 	g_test_add_func("/online/crafting/closed", test_closed);
 	g_test_add_func("/online/crafting/gather", test_gather);
+	g_test_add_func("/online/crafting/where", test_where);
 	g_test_add_func("/online/crafting/craft", test_craft);
 	g_test_add_func("/online/crafting/materials", test_materials);
 	g_test_add_func("/online/crafting/orders", test_orders);

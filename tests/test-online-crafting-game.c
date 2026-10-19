@@ -673,6 +673,23 @@ partner_ingot(
 		                                 LF_ITEM_TIER_POOR) >= 1;
 }
 
+/* the Board shows an order of Wren's (posted from the window) */
+static gboolean
+wren_posted(
+	Gt       *t,
+	gpointer  data
+){
+	g_autofree gchar *lower = NULL;
+	const gchar *text;
+
+	(void)data;
+	text = lf_ui_crafting_window_get_row(t->ui, 0);
+	if (text == NULL)
+		return FALSE;
+	lower = g_ascii_strdown(text, -1);
+	return strstr(text, "Smelt Iron") != NULL && strstr(lower, "for wren") != NULL;
+}
+
 static void
 test_window(
 	Gt            *t,
@@ -719,6 +736,58 @@ test_window(
 	/* Crafter: the known recipes */
 	g_assert_true(lf_ui_crafting_window_click(t->ui, "Crafter"));
 	g_assert_true(run_until(t, row_shown, NULL));
+	/* Board: Post order picks the recipe from the list, then the fee */
+	grant(t, "wren", "iron-ore", 2);
+	g_assert_true(lf_ui_crafting_window_click(t->ui, "Board"));
+	g_assert_true(lf_ui_crafting_window_click(t->ui, "Action1"));       /* Post order: the picker */
+	g_assert_true(row_shown(t, NULL));
+	g_assert_false(lf_ui_crafting_window_click(t->ui, "Action0"));      /* nothing picked */
+	{
+		guint row;
+		gboolean found;
+		guint pages;
+
+		found = FALSE;
+		for (pages = 0; !found && pages < 64; pages++) {
+			for (row = 0; row < LF_UI_CRAFTING_WINDOW_ROWS && !found; row++) {
+				const gchar *text = lf_ui_crafting_window_get_row(t->ui, row);
+
+				if (text != NULL && strstr(text, "Smelt Iron") != NULL) {
+					g_autofree gchar *part = g_strdup_printf("Row%u", row);
+
+					g_assert_true(lf_ui_crafting_window_click(t->ui, part));
+					found = TRUE;
+				}
+			}
+			if (!found)
+				g_assert_true(lf_ui_crafting_window_click(t->ui, "Next"));
+		}
+		g_assert_true(found);
+	}
+	g_assert_true(lf_ui_crafting_window_click(t->ui, "Action0"));       /* Order it */
+	{
+		LfUiFrame *field;
+
+		/* the fee: no gold, the order is the crafter's goodwill */
+		field = lf_ui_manager_get_frame(t->ui, "InputBoxPromptField");
+		g_assert_nonnull(field);
+		while (lf_ui_input_box_get_text(t->ui)[0] != '\0') {
+			g_autoptr(LfHookEvent) ev = lf_hook_event_new(LF_HOOK_UI_EVENT);
+
+			lf_hook_event_set_string(ev, "key", "Backspace");
+			lf_ui_frame_run_script(field, LF_UI_SCRIPT_ON_KEY_DOWN, ev);
+		}
+		{
+			g_autoptr(LfHookEvent) ev = lf_hook_event_new(LF_HOOK_UI_EVENT);
+
+			lf_hook_event_set_string(ev, "key", "0");
+			lf_ui_frame_run_script(field, LF_UI_SCRIPT_ON_KEY_DOWN, ev);
+		}
+		g_assert_cmpstr(lf_ui_input_box_get_text(t->ui), ==, "0");
+		g_assert_true(lf_ui_input_box_submit(t->ui));
+	}
+	g_assert_true(run_until(t, wren_posted, NULL));
+	g_assert_cmpint(realm_has(t, "wren", "iron-ore"), ==, 0);
 	g_assert_true(lf_ui_crafting_window_click(t->ui, "Close"));
 	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_CRAFTING_ORDERS));
 }
@@ -835,6 +904,30 @@ test_gather_handler(
 	g_assert_true(lf_professions_learn(t->professions, "mining", NULL));
 	lf_professions_set_gather_handler(t->professions, lf_online_crafting_gather_handler,
 	                                  g_object_ref(t->crafting), g_object_unref);
+	/* the realm knows the room (here as a dungeon with one spot): the
+	 * handler's offset from the game's feet must land on it from the
+	 * server's own position of the player, (0, 0, 10) */
+	{
+		g_autoptr(LfServerCraftingPlaces) places = lf_server_crafting_places_new();
+		GVariantBuilder spots;
+		GVariantDict room;
+		gfloat feet[3];
+
+		/* a node a pace from the game's feet; its spot a pace from the server's */
+		lf_session_get_player_position(t->session, feet);
+		where[0] = feet[0] + 1.0f;
+		where[1] = feet[1];
+		where[2] = feet[2];
+		g_variant_builder_init(&spots, G_VARIANT_TYPE("a(ddd)"));
+		g_variant_builder_add(&spots, "(ddd)", 1.0, 0.0, 10.0);
+		g_variant_dict_init(&room, NULL);
+		g_variant_dict_insert(&room, "place", "s", "dungeon");
+		g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+		g_variant_dict_insert_value(&room, "spots", g_variant_builder_end(&spots));
+		g_assert_true(lf_server_crafting_places_set_room(places, ROOM, g_variant_dict_end(&room), &error));
+		g_assert_no_error(error);
+		lf_server_crafting_set_world(lf_server_get_crafting(t->server), LF_SERVER_CRAFTING_WORLD(places));
+	}
 	node = lf_professions_add_node(t->professions, "iron-vein", where);
 	g_assert_cmpint(node, >=, 0);
 	/* online: the realm rolls it, nothing lands in the game's bag */
@@ -846,6 +939,7 @@ test_gather_handler(
 	g_assert_true(lf_professions_get_node(t->professions, (guint)node, NULL, NULL, &ready, NULL));
 	g_assert_false(ready);
 	g_assert_true(run_until(t, realm_has_ore, NULL));
+	lf_server_crafting_set_world(lf_server_get_crafting(t->server), NULL);
 	/* offline: gathered at home */
 	lf_online_client_disconnect(t->client);
 	g_assert_true(run_until(t, is_down, t->client));

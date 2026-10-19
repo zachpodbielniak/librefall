@@ -697,6 +697,7 @@
 #include "ui/windows/online/lf-ui-market-window.h"
 /* M18 (U18.2): online professions and crafting orders */
 #include "online/lf-online-crafting.h"
+#include "online/lf-server-crafting-world.h"
 #include "online/lf-server-crafting.h"
 #include "ui/windows/online/lf-ui-crafting-window.h"
 /* M18 (U18.3): online real estate, businesses, investments, the warden */
