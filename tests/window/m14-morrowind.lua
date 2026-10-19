@@ -147,7 +147,11 @@ local steps = {
 			return false
 		end
 		lf.npc.face(nearest)
-		return true
+		-- the layer builds the townspeople's bodies over several frames
+		-- (models load in the background): under the load of other
+		-- windows that takes longer than the shot's wait, so the step
+		-- waits for the first body here, bounded by LOAD_LIMIT
+		return lf.morrowind.npc_bodies() > 0
 	  end,
 	  check = function()
 		lf.log("townsfolk", lf.npc.mobile_count(), "as bodies", lf.morrowind.npc_bodies())

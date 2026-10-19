@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 18 (=v0.12.0=, economy and homes) delivered the online rows marked =done (=v0.12.0= ...)= and =partial (=v0.12.0= ...)=: player trade and the auction houses, online professions with crafting orders and the notice board, online real estate, businesses and shares between players, the wagon warden ([[file:m18-contract.org][m18-contract.org]]).
 - Milestone 17 (=v0.11.0=, shared world and bots) delivered the online rows marked =done (=v0.11.0= ...)= and =partial (=v0.11.0= ...)=: server-run rooms (foes, doors, loot, dungeon memory, respawns) with room geometry and classic combat at range, the realm clock and weather, online waits and journeys, online death and signed receipts, cloud saves, realm characters, renown, inspect cards and mail; bot brains with offline companions and server bots that fill parties and rooms ([[file:m17-contract.org][m17-contract.org]]).
 - Milestone 15 (=v0.9.0=, the sea) delivered the rows marked =done (U15.n ...)=: real-time sailing from rowboat to carrack, deep water with a seabed and its deep-sea fish, quays, berths, shipyards, crew halls and lighthouses; naval combat with boarding and prizes, living crews, sea lanes and ambushes on crossings; Captain's Sea (contracts, letters of marque, charts, trade goods) fed by the naval fights, sailing cabins, detailed ships with walkable decks, ocean holes to drowned dungeons and the Eltheric Ocean ([[file:m15-contract.org][m15-contract.org]]).  The M13 gaps unit (U13.11, released with it) closed M13's partial rows: meals with buffs, furniture moved in the world, world-quest mounts as steeds, the world bosses' leash, raid damage, escorts on roads.
 - Milestone 14 (=v0.8.0=, look, sound and VR) delivered the rows marked =done (U14.n ...)= and =partial (U14.n ...)=: 3D shadows, the volumetric air, clustered lights and interior lighting rules, colour lookup tables; the enhanced sky, preset skies, clouds, fronts and the weather map, distant storms, bolts and delayed thunder, rain curtains, the time-lapse, the daily wind with flora sway, lying snow with tracks, seasonal tints; the water shader, real windows, heat haze, the horizon ring, landforms, grass and low-poly trees; the Morrowind layer on the player's own data; the Plus skin, weapon glow, blood decals, first-person widgets, handheld torches; immersive footsteps, Better Ambience's effects, sound beds, MIDI out; =--vr=; reduced motion, colour-blind and high-contrast palettes and the retro extras ([[file:m14-contract.org][m14-contract.org]]).
@@ -137,7 +138,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Wagon upkeep | =Wagon-Upkeep= | done (U10.3: wear per km, mending at wagon yards) | MIT | - | S | 10 |
 | Merchant yards (stable, wagon yard per town) | =Merchant-Yards= | done (U10.3: beside every tavern through the world-data layer; [[file:../steeds/yards.org][steeds/yards.org]]) | MIT | art, wdr | M | 10 |
 | Holdings tab (mounts, carts, ships) | =Holdings=, =fleet.js= | done (U10.3: the holdings window, Steeds and Cargo tabs (keypad Enter); ships are the transport's; [[file:../steeds/windows.org][steeds/windows.org]]) | MIT | - | M | 10 |
-| Wagon Warden | =Wagon-Warden= | missing | MIT | server | S | 18 |
+| Wagon Warden | =Wagon-Warden= | done (=v0.12.0=, U18.3 and its integration: parked wagons guarded by the realm with keys, towing and fees, the cargo held by the realm and taken once; [[file:../online/estate.org][online/estate.org]]) | MIT | server | S | 18 |
 | Traveller marks, region hubs | =travellerMarks.js=, =regionHubs.js= | missing | MIT | server | S | 16 |
 
 ** Loot, items and character
@@ -285,10 +286,10 @@ DFO: WebSocket JSON frames to a Cloudflare Worker relay; one Durable Object per 
 | Cloud saves (backup) | ACC2 | done (=v0.11.0=, U17.1: whole save files per account in parts, converted by the save steps, fetched as a new slot) | auth, blob store | S | 17 |
 | Realm characters (server truth under a lease) | =Realm-Arc= | done (=v0.11.0=, U17.1: realm characters on =LrgMmoStore= with a one-time checked import; the offline save stays the player's own, no lease) | =LrgMmoStore= | L | 17 |
 | Renown, profile and inspect card, titles, mail | RENOWN1, INSPECT1, MAIL1 | partial (=v0.11.0=, U17.1: realm-wide renown, inspect cards, mail with gold and items; no titles) | realm | S | 17 |
-| Player trade window | TRADE1 | missing | =LrgMmoMarket= escrow | M | 18 |
-| Market, auctions, Marks currency | =marketLaw.js= | missing | market | M | 18 |
-| Online professions, writs, notice board | =Professions-Arc= | missing (offline first in M13) | market | L | 18 |
-| Player housing anywhere, home votes, rent | HOME1, HOME-VOTE | missing | rooms, market | L | 18 |
+| Player trade window | TRADE1 | done (=v0.12.0=, U18.1: direct trades as one ledger exchange with escrow, the trade window; [[file:../online/market.org][online/market.org]]) | =LrgMmoMarket= escrow | M | 18 |
+| Market, auctions, Marks currency | =marketLaw.js= | done (=v0.12.0=, U18.1: an auction house per region and a realm-wide one, lots, bids, buyouts, deposits, cuts, history, search and filters, the realm purse in gold; no Marks currency) | market | M | 18 |
+| Online professions, writs, notice board | =Professions-Arc= | done (=v0.12.0=, U18.2 and its integration: realm professions and materials, server-rolled gathers checked against the server's gather spots and stations, crafting orders and writs on the notice board with a recipe picker, the once-only import of the game's crafts; [[file:../online/crafting.org][online/crafting.org]]) | market | L | 18 |
+| Player housing anywhere, home votes, rent | HOME1, HOME-VOTE | partial (=v0.12.0=, U18.3: the realm's buildings claimed, bought, sold and let between players, checked against the server's towns; businesses with staff, shares; no home votes, no furniture in shared interiors) | rooms, market | L | 18 |
 | Party travel, shared quests, instances | QUEST-PARTY, =Instances= | missing | rooms, parties | M | 19 |
 | Duels, wild PvP zone, arena ladder | DUEL1, =Wild-Zone=, =Arena= | missing | referee, =LrgMmoMatchmaker= / =Season= | L | 19 |
 | World bosses: Oblivion gates, town raids, super dungeons, Elite Gates | =World-Bosses=, =Elite-Gates= | missing | rooms, instances | L | 19 |
@@ -338,9 +339,9 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Hunts like retail WoW's prey system | quest, AI | 13: done (=v0.7.0=, [[file:../entity/hunts.org][entity/hunts.org]]) |
 | Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13: done (=v0.7.0=, [[file:../professions/professions.org][professions/professions.org]]) |
 | Fishing on one key that auto-repeats, scriptable | professions, =lf.fish= | 13: done (=v0.7.0=, [[file:../professions/fishing.org][professions/fishing.org]]) |
-| Real estate: buy, sell for profit, rent | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/estate.org][economy/estate.org]]), 18 (between players) |
-| Businesses of several types | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/business.org][economy/business.org]]), 18 (player shops) |
-| Investments for gold | bank | 13: done (=v0.7.0=, [[file:../economy/investments.org][economy/investments.org]]), 18 |
+| Real estate: buy, sell for profit, rent | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/estate.org][economy/estate.org]]), 18 (between players): done (=v0.12.0=, [[file:../online/estate.org][online/estate.org]]) |
+| Businesses of several types | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/business.org][economy/business.org]]), 18 (player businesses with staff on the realm): done (=v0.12.0=) |
+| Investments for gold | bank | 13: done (=v0.7.0=, [[file:../economy/investments.org][economy/investments.org]]), 18 (shares between players): done (=v0.12.0=) |
 | Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid) |
 | World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 |
 | VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14: done (=v0.8.0=, [[file:../vr/00_index.org][vr/]]; the stereo GL path not yet run on a headset: no OpenXR runtime on the build hosts) |
@@ -348,5 +349,5 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16: done (=v0.10.0=, [[file:../online/multiboxing.org][online/multiboxing.org]]) |
 | Server-side mods | server mod host | 16: done (=v0.10.0=, [[file:../online/server-mods.org][online/server-mods.org]]) |
 | Bots filling in for human players | server, player-scripting API | 17 (bots): done (=v0.11.0=, U17.2 brains and offline companions, [[file:../bots/bots.org][bots/bots.org]]; U17.3 server bots that fill parties, crews and empty realms and leave when people come, [[file:../online/bots.org][online/bots.org]]; U17.5 bots at range), 19 (queues) |
-| Auction house | =LrgMmoMarket= | 18 |
+| Auction house | =LrgMmoMarket= | 18: done (=v0.12.0=, [[file:../online/market.org][online/market.org]]) |
 | PvP arenas and battlegrounds | =LrgMmoMatchmaker=, =LrgMmoSeason= | 19 |
