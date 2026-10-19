@@ -15,6 +15,7 @@
 #include "librefall.h"
 #include "control/lf-control-private.h"
 #include "scripting/lf-script-api-private.h"
+#include "game/lf-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -307,7 +308,7 @@ lf_control_find_entity(
 		if (entity == NULL || lf_entity_is_dead(entity) ||
 		    lf_entity_get_load_id(entity) == LF_ENTITY_PLAYER_LOAD_ID)
 			continue;
-		if (hostile_only && !(LF_IS_ENEMY(entity) && lf_enemy_is_hostile(LF_ENEMY(entity))))
+		if (hostile_only && !lf_control_is_foe(session, entity))
 			continue;
 		if (g_ascii_strcasecmp(what, "nearest") != 0) {
 			g_autofree gchar *name = g_ascii_strdown(lf_entity_get_name(entity) != NULL ?
@@ -330,6 +331,55 @@ lf_control_find_entity(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no %s%s here", hostile_only ? "foe " : "entity ",
 		            g_ascii_strcasecmp(what, "nearest") == 0 ? "" : what);
 	return best;
+}
+
+gboolean
+lf_control_is_foe(
+	LfSession *session,
+	LfEntity  *entity
+){
+	g_autoptr(LfTargetUnit) unit = NULL;
+	LfTargeting *targeting;
+
+	if (entity == NULL || lf_entity_is_dead(entity) || !LF_IS_ENEMY(entity))
+		return FALSE;
+	if (lf_enemy_is_hostile(LF_ENEMY(entity)))
+		return TRUE;
+	/* online, a realm foe is a puppet the session does not fight by
+	 * itself; the targeting knows it as the realm's hostile unit */
+	targeting = lf_targeting_get_for_session(session);
+	unit = targeting != NULL ? lf_targeting_find_unit(targeting, LF_TARGET_KIND_ENTITY,
+	                                                  lf_entity_get_load_id(entity)) : NULL;
+	return unit != NULL && !unit->dead &&
+	       (unit->reaction == LF_TARGET_REACTION_HOSTILE ||
+	        (unit->realm_id != 0 && unit->reaction != LF_TARGET_REACTION_FRIENDLY));
+}
+
+JsonObject *
+lf_control_run_slash(
+	LfControl    *self,
+	const gchar  *line,
+	GError      **error
+){
+	g_autoptr(JsonNode) lines = NULL;
+	JsonObject *object;
+	guint64 before;
+
+	if (self->session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "no game is running");
+		return NULL;
+	}
+	before = self->message_seq;
+	if (!lf_macro_runner_execute(lf_macro_runner_attach(self->session), line, error))
+		return NULL;
+	/* the lines the command wrote at once; answers from the realm come
+	 * later as events (messages, chat) */
+	lines = lf_control_messages_json(self, before, LF_CONTROL_MESSAGE_LOG);
+	object = json_object_new();
+	json_object_set_string_member(object, "command", line);
+	json_object_set_array_member(object, "messages",
+	                             json_array_ref(json_object_get_array_member(json_node_get_object(lines), "messages")));
+	return object;
 }
 
 /* ------------------------------------------------------------------ */
@@ -488,6 +538,14 @@ pending_free(gpointer data)
 			g_signal_handler_disconnect(pending->call, pending->cancelled);
 		g_object_unref(pending->call);
 	}
+	if (pending->source != NULL) {
+		if (pending->handler != 0)
+			g_signal_handler_disconnect(pending->source, pending->handler);
+		g_object_remove_weak_pointer(pending->source, (gpointer *)&pending->source);
+	}
+	if (pending->data_free != NULL && pending->data != NULL)
+		pending->data_free(pending->data);
+	g_clear_pointer(&pending->reply, json_node_unref);
 	g_free(pending->path);
 	g_free(pending);
 }
@@ -642,8 +700,9 @@ drive_pending(
 	LfSession *session = self->session;
 	LfAgent *agent;
 
-	/* --- the player died: everything the player was doing ends --- */
-	if (lf_session_is_player_dead(session)) {
+	/* --- the player died: everything the player was doing ends (an
+	 * online answer still comes: the realm's release, a reply) --- */
+	if (pending->kind != LF_CONTROL_PENDING_CHECK && lf_session_is_player_dead(session)) {
 		pending_stop(self, pending);
 		lrg_command_call_return_new_error(pending->call, LRG_COMMAND_ERROR_REFUSED, "%s: the player died",
 		                                  lrg_command_call_get_name(pending->call));
@@ -749,6 +808,9 @@ drive_pending(
 	case LF_CONTROL_PENDING_SCREENSHOT:
 		/* completed from the drawn frame (poll_frame) */
 		return FALSE;
+
+	case LF_CONTROL_PENDING_CHECK:
+		return pending->check != NULL ? pending->check(self, pending) : TRUE;
 
 	default:
 		return TRUE;
@@ -973,6 +1035,14 @@ disconnect_session(LfControl *self)
 	if (g_object_get_data(G_OBJECT(self->session), SESSION_KEY) == self)
 		g_object_set_data(G_OBJECT(self->session), SESSION_KEY, NULL);
 	g_clear_object(&self->actor);
+	if (self->headless_game != NULL) {
+		lf_game_stop_headless(self->headless_game);
+		if (self->game == self->headless_game) {
+			g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
+			self->game = NULL;
+		}
+		g_clear_object(&self->headless_game);
+	}
 	g_clear_object(&self->session);
 }
 
@@ -1167,6 +1237,13 @@ lf_control_set_session(
 		lf_mod_host_set_session(self->mods, session);
 	/* the targeting lists the units `nearby` reports */
 	lf_targeting_attach(session);
+	/* --headless: a game without a window, so the features run (the
+	 * online feature: realm, parties, market, finder) as in a window */
+	if (self->headless) {
+		self->headless_game = lf_game_new_for_session(self->config, self->hooks, session, "librefall");
+		lf_game_start_headless(self->headless_game);
+		lf_control_set_game(self, self->headless_game);
+	}
 	lf_autoplay_set_mod_host(lf_autoplay_ensure_for_session(session), self->mods);
 }
 
@@ -1398,12 +1475,7 @@ lf_control_run_headless(
 		lf_control_poll(self);
 		/* what finished in worker threads (the realm connection's GTask)
 		 * completes on the main context: dispatch what is ready */
-		{
-			guint dispatched = 0;
-
-			while (dispatched < 64 && g_main_context_iteration(NULL, FALSE))
-				dispatched++;
-		}
+		lf_game_dispatch_main_context();
 		lf_session_step(self->session, dt);
 
 		/* --- real time: wait for the frame's end --- */

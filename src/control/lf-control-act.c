@@ -1705,8 +1705,7 @@ cmd_answer(
 
 	(void)command;
 	if (lf_control_get_game(self) == NULL) {
-		lrg_command_call_return_new_error(call, LRG_COMMAND_ERROR_UNSUPPORTED,
-		                                  "answer: message boxes need a window (none headless)");
+		lrg_command_call_return_new_error(call, LRG_COMMAND_ERROR_UNSUPPORTED, "answer: no game");
 		return;
 	}
 	ui = lf_game_get_ui(lf_control_get_game(self));
@@ -2007,7 +2006,8 @@ lf_control_register_act(LfControl *self)
 	command = add(self, "get", "Read an option", cmd_set, "get camera.mode", LRG_COMMAND_FLAG_READ_ONLY);
 	param(command, "key", LRG_COMMAND_PARAM_STRING, TRUE, "a dotted option");
 
-	command = add(self, "answer", "Answer the message box showing (windowed): a button index, -1 dismisses",
+	command = add(self, "answer", "Answer the message box showing (a quest's question, a confirmation; headless too): a button index, "
+	              "-1 dismisses",
 	              cmd_answer, "answer 0", LRG_COMMAND_FLAG_NONE);
 	p = param(command, "button", LRG_COMMAND_PARAM_INT, TRUE, "the button");
 	lrg_command_param_set_range(p, -1.0, 32.0);

@@ -31,10 +31,19 @@ typedef enum {
 	LF_CONTROL_PENDING_MOVE,        /* a latched movement for some seconds */
 	LF_CONTROL_PENDING_WAIT,        /* game seconds passing */
 	LF_CONTROL_PENDING_REST,        /* LfRest until it ends */
-	LF_CONTROL_PENDING_SCREENSHOT   /* the window's next frame captured */
+	LF_CONTROL_PENDING_SCREENSHOT,  /* the window's next frame captured */
+	LF_CONTROL_PENDING_CHECK        /* a check function decides (online answers) */
 } LfControlPendingKind;
 
-typedef struct {
+typedef struct _LfControlPending LfControlPending;
+
+/*
+ * a LF_CONTROL_PENDING_CHECK entry's test, every tick: completes the
+ * call and returns TRUE when it is over
+ */
+typedef gboolean (*LfControlCheck)(LfControl *self, LfControlPending *pending);
+
+struct _LfControlPending {
 	LfControlPendingKind  kind;
 	LrgCommandCall       *call;       /* owned */
 	gulong                cancelled;  /* the call's cancelled handler */
@@ -47,7 +56,14 @@ typedef struct {
 	guint64               target;     /* an entity's load id */
 	gchar                *path;       /* the screenshot's file */
 	gboolean              finished;   /* completed: dropped on the next tick */
-} LfControlPending;
+	LfControlCheck        check;      /* LF_CONTROL_PENDING_CHECK */
+	gpointer              data;       /* owned by @data_free */
+	GDestroyNotify        data_free;
+	guint64               request;    /* an online request id */
+	JsonNode             *reply;      /* owned: what an online answer said */
+	gulong                handler;    /* a signal handler on @source */
+	GObject              *source;     /* weak: the object of @handler */
+};
 
 /* a logged message line */
 typedef struct {
@@ -66,6 +82,7 @@ struct _LfControl {
 	gchar              *instance;
 	LfSession          *session;    /* owned, nullable */
 	LfGame             *game;       /* weak */
+	LfGame             *headless_game; /* owned: the windowless game of --headless */
 	LfModHost          *mods;       /* owned, nullable */
 	gboolean            headless;
 
@@ -141,6 +158,13 @@ G_GNUC_INTERNAL JsonObject *lf_control_item_json(LfItem *item, LfEquipTable *equ
 
 /* the tab target, the focus and auto-attack as JSON */
 G_GNUC_INTERNAL JsonObject *lf_control_target_json(LfSession *session);
+
+/* whether @entity is a foe: a hostile enemy, or a realm foe's puppet */
+G_GNUC_INTERNAL gboolean lf_control_is_foe(LfSession *session, LfEntity *entity);
+
+/* runs one slash command line as a player types it; the message lines
+ * it wrote come back in the result ({"messages": [...]}); NULL with @error */
+G_GNUC_INTERNAL JsonObject *lf_control_run_slash(LfControl *self, const gchar *line, GError **error);
 
 /* a JSON object node holding @object (taken) */
 G_GNUC_INTERNAL JsonNode *lf_control_object_node(JsonObject *object);

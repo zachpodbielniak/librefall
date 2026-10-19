@@ -1041,6 +1041,24 @@ lf_game_draw_world_targeting(
 	const gfloat *eye
 );
 
+/*
+ * M22 (U22.1): a game without a window (`--headless`): the features are
+ * activated as the window's start-up does (the online feature and its
+ * parties, realm, market and finder run on the session's ticks); nothing
+ * is drawn.  lf_game_stop_headless() deactivates them again.
+ */
+G_GNUC_INTERNAL void
+lf_game_start_headless(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_stop_headless(LfGame *game);
+
+/* M22: dispatches what is ready on the default main context (worker
+ * threads' results, such as a realm connection), at most a bounded
+ * number of sources; the window's frame and the headless loop call it */
+G_GNUC_INTERNAL void
+lf_game_dispatch_main_context(void);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

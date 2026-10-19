@@ -327,6 +327,14 @@ lf_sandbox_new_game_policy(
 	allow_write_dir(sandbox, saved_variables);
 	addon_variables = lf_sandbox_get_addon_variables_dir();
 	allow_write_dir(sandbox, addon_variables);
+	/* M22: the control sockets' directory (librefallctl, agents): bubblewrap
+	 * binds it writable so the socket made inside is the host's, and the
+	 * socket file can be removed when the game ends */
+	{
+		g_autofree gchar *control = lrg_control_runtime_dir(LF_CONTROL_APP);
+
+		allow_write_dir(sandbox, control);
+	}
 	for (i = 0; write_paths != NULL && write_paths[i] != NULL; i++) {
 		g_autofree gchar *expanded = NULL;
 		g_autofree gchar *absolute = NULL;

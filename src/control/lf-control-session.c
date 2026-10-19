@@ -111,7 +111,7 @@ cmd_screenshot(
 
 	(void)command;
 	game = lf_control_get_game(self);
-	if (game == NULL) {
+	if (game == NULL || lf_control_is_headless(self)) {
 		lrg_command_call_return_new_error(call, LRG_COMMAND_ERROR_UNSUPPORTED,
 		                                  "screenshot: nothing is drawn in a headless game");
 		return;

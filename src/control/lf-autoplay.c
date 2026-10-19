@@ -77,8 +77,15 @@ typedef enum {
 	TOWN_TO_SHOP,
 	TOWN_ENTERING,
 	TOWN_TRADING,
+	TOWN_WAITING,
 	TOWN_DONE
 } TownStep;
+
+/* quests the quest behaviour takes from questors in one run */
+#define QUEST_MAX_TAKEN (3)
+
+/* shops the town behaviour tries for a smith in one visit */
+#define TOWN_MAX_SHOPS (4)
 
 struct _LfAutoplay {
 	GObject          parent_instance;
@@ -122,6 +129,21 @@ struct _LfAutoplay {
 	GRand           *rand;
 	TownStep         town;
 	guint64          shop_door;
+	GHashTable      *visited;         /* door load ids of shops entered this run */
+	GPtrArray       *repairing;       /* LfItem left for repair (owned refs) */
+	LfShop          *repair_shop;     /* borrowed: the economy's */
+	guint            repaired;
+	guint64          talked_to;       /* the last quest person clicked */
+	gdouble          talked_at;
+	guint            quests_taken;
+	/* online: a realm foe (a puppet the agent does not fight) engaged by
+	 * the player actor; its body is the realm's, looted with /loot, /take */
+	LfPlayerActor   *actor;
+	guint64          engaged;
+	gdouble          engaged_until;
+	gboolean         realm_loot_due;
+	gdouble          realm_loot_sent;
+	guint64          realm_looted;
 	gboolean         stopping;
 };
 
@@ -207,8 +229,7 @@ hostile_near(
 		gfloat position[3];
 		gfloat distance;
 
-		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
-		    !lf_enemy_is_hostile(LF_ENEMY(entity)))
+		if (entity == NULL || !lf_control_is_foe(self->session, entity))
 			continue;
 		lf_entity_get_position(entity, position);
 		/* not far above or below: a foe on another floor is not here */
@@ -313,6 +334,19 @@ start_fight(
 	LfAutoplay *self,
 	gfloat      radius
 ){
+	LfEntity *foe = hostile_near(self, NULL, radius);
+
+	/* a realm foe online: the player actor walks up and swings (each blow
+	 * goes to the realm, which judges it) */
+	if (foe != NULL && !lf_enemy_is_hostile(LF_ENEMY(foe))) {
+		if (self->actor == NULL)
+			self->actor = lf_player_actor_new(self->session);
+		self->engaged = lf_entity_get_load_id(foe);
+		self->engaged_until = lf_session_get_time(self->session) + 120.0;
+		lf_actor_engage(LF_ACTOR(self->actor), foe, 0.0f);
+		set_activity(self, "fighting");
+		return TRUE;
+	}
 	if (!lf_agent_fight(agent_of(self), radius, NULL))
 		return FALSE;
 	gave_goal(self);
@@ -371,6 +405,87 @@ rest_if_hurt(LfAutoplay *self)
 /* ------------------------------------------------------------------ */
 /* the behaviours                                                        */
 
+/* one tick of a realm foe's fight; TRUE while it goes on */
+static gboolean
+drive_engaged(
+	LfAutoplay *self,
+	gdouble     now
+){
+	LfEntityManager *entities = lf_session_get_entities(self->session);
+	LfEntity *foe = entities != NULL ? lf_entity_manager_find(entities, self->engaged) : NULL;
+	LfActor *actor = LF_ACTOR(self->actor);
+
+	if (foe == NULL || lf_entity_is_dead(foe) || now >= self->engaged_until) {
+		/* the realm's foe left the session: dead (its body is the realm's) */
+		if (foe == NULL || lf_entity_is_dead(foe)) {
+			self->kills++;
+			self->realm_loot_due = TRUE;
+		}
+		lf_actor_engage(actor, NULL, 0.0f);
+		lf_actor_move_to(actor, NULL, 1.0f, FALSE);
+		self->engaged = 0;
+		return FALSE;
+	}
+	if (!lf_actor_closes_in(actor)) {
+		gfloat position[3];
+
+		lf_entity_get_position(foe, position);
+		lf_actor_move_to(actor, position, 1.2f, TRUE);
+	}
+	lf_actor_tick(actor, lf_session_get_fixed_dt(self->session) > 0.0 ? lf_session_get_fixed_dt(self->session)
+	                                                                   : 1.0 / 60.0);
+	return TRUE;
+}
+
+/* online: after a realm kill, /loot the body and /take what it holds */
+static gboolean
+realm_loot(LfAutoplay *self)
+{
+	LfOnlineWorld *world = lf_online_world_get_for_session(self->session);
+	LfMacroRunner *runner = lf_macro_runner_attach(self->session);
+	g_autoptr(GVariant) contents = NULL;
+	gdouble now = lf_session_get_time(self->session);
+	guint64 container = 0;
+
+	if (!self->realm_loot_due || world == NULL)
+		return FALSE;
+	contents = lf_online_world_get_contents(world, &container);
+	if (contents != NULL && container != 0 && container != self->realm_looted) {
+		g_autoptr(GVariantIter) items = NULL;
+		guint64 box;
+		guint32 gold;
+		guint64 id;
+		GVariant *rest;
+
+		g_variant_get(contents, "(tua(tsyuay))", &box, &gold, &items);
+		while (g_variant_iter_next(items, "(t@s@y@u@ay)", &id, &rest, NULL, NULL, NULL)) {
+			g_autofree gchar *line = g_strdup_printf("/take %" G_GUINT64_FORMAT, id);
+
+			g_variant_unref(rest);
+			if (lf_macro_runner_execute(runner, line, NULL))
+				self->looted++;
+		}
+		if (gold > 0)
+			lf_macro_runner_execute(runner, "/take gold", NULL);
+		self->realm_looted = container;
+		self->realm_loot_due = FALSE;
+		set_activity(self, "looting");
+		return TRUE;
+	}
+	/* ask once, give it five seconds */
+	if (self->realm_loot_sent == 0.0) {
+		self->realm_loot_sent = now;
+		lf_macro_runner_execute(runner, "/loot", NULL);
+		set_activity(self, "looting");
+		return TRUE;
+	}
+	if (now - self->realm_loot_sent < 5.0)
+		return TRUE;
+	self->realm_loot_sent = 0.0;
+	self->realm_loot_due = FALSE;
+	return FALSE;
+}
+
 static void
 think_combat(
 	LfAutoplay *self,
@@ -384,6 +499,8 @@ think_combat(
 	if (rest_if_hurt(self))
 		return;
 	if (hostile_near(self, NULL, self->radius) != NULL && start_fight(self, self->radius))
+		return;
+	if (realm_loot(self))
 		return;
 	if (loot_near(self, MIN(self->radius, 30.0f)) && start_loot(self, MIN(self->radius, 30.0f)))
 		return;
@@ -444,6 +561,126 @@ think_follow(LfAutoplay *self)
 		set_activity(self, "by the leader");
 }
 
+/* the nearest person within @radius of @point (the player's feet for NULL) */
+static LfNpc *
+person_near(
+	LfAutoplay   *self,
+	const gfloat *point,
+	gfloat        radius
+){
+	LfNpcManager *npcs = lf_session_get_npcs(self->session);
+	LfNpc *best = NULL;
+	gfloat centre[3];
+	gfloat best_distance = radius;
+	guint i;
+
+	if (npcs == NULL)
+		return NULL;
+	if (point != NULL)
+		memcpy(centre, point, sizeof(centre));
+	else
+		lf_session_get_player_position(self->session, centre);
+	for (i = 0; i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc = lf_npc_manager_get_npc(npcs, i);
+		gfloat position[3];
+		gfloat distance;
+
+		if (npc == NULL)
+			continue;
+		lf_npc_get_position(npc, position);
+		distance = flat_distance(position, centre);
+		if (distance <= best_distance) {
+			best_distance = distance;
+			best = npc;
+		}
+	}
+	return best;
+}
+
+/* clicks (talks to) the quest's person when the player stands by it */
+static gboolean
+talk_to_quest_person(
+	LfAutoplay      *self,
+	LfQuestWaypoint *waypoint
+){
+	gfloat feet[3];
+	gfloat *at = waypoint->has_target ? waypoint->target : waypoint->position;
+	gdouble now = lf_session_get_time(self->session);
+	LfNpc *npc;
+
+	if (!waypoint->has_target && !waypoint->has_position)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	if (flat_distance(feet, at) > 2.5f)
+		return FALSE;
+	npc = person_near(self, at, 2.0f);
+	if (npc == NULL)
+		return FALSE;
+	/* once per person every half minute: the quest moves on, or not */
+	if (lf_npc_get_load_id(npc) == self->talked_to && now - self->talked_at < 30.0)
+		return FALSE;
+	self->talked_to = lf_npc_get_load_id(npc);
+	self->talked_at = now;
+	set_activity(self, "talking");
+	lf_npc_manager_click(lf_session_get_npcs(self->session), self->session, npc, LF_ACTIVATION_MODE_TALK, NULL);
+	return TRUE;
+}
+
+/* walks to the nearest questor with work and takes it; TRUE while doing so */
+static gboolean
+take_work(LfAutoplay *self)
+{
+	LfQuestSessionWorld *world = lf_session_get_quest_world(self->session);
+	LfNpcManager *npcs = lf_session_get_npcs(self->session);
+	LfNpc *best = NULL;
+	gchar *best_offer = NULL;
+	gfloat feet[3];
+	gfloat best_distance = 60.0f;
+	guint i;
+
+	if (world == NULL || npcs == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	for (i = 0; i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc = lf_npc_manager_get_npc(npcs, i);
+		g_autofree gchar *offer = NULL;
+		gfloat position[3];
+		gfloat distance;
+
+		if (npc == NULL)
+			continue;
+		lf_npc_get_position(npc, position);
+		distance = flat_distance(position, feet);
+		if (distance > best_distance)
+			continue;
+		offer = lf_quest_session_world_get_offer(world, npc, NULL);
+		if (offer == NULL)
+			continue;
+		best_distance = distance;
+		best = npc;
+		g_free(best_offer);
+		best_offer = g_steal_pointer(&offer);
+	}
+	if (best == NULL)
+		return FALSE;
+	if (best_distance > 2.0f) {
+		gfloat position[3];
+
+		g_free(best_offer);
+		lf_npc_get_position(best, position);
+		return start_goto(self, position, 1.6f, "walking to a questor");
+	}
+	if (lf_quest_session_world_accept_offer(world, best_offer, best, NULL) != 0) {
+		self->quests_taken++;
+		set_activity(self, "taking a quest");
+	} else {
+		/* refused: do not ask this one again in this run */
+		self->quests_taken = QUEST_MAX_TAKEN;
+	}
+	g_free(best_offer);
+	return TRUE;
+}
+
 static void
 think_quest(LfAutoplay *self)
 {
@@ -484,9 +721,17 @@ think_quest(LfAutoplay *self)
 	guidance = lf_quest_guidance_get_for_session(self->session);
 	waypoint = guidance != NULL ? lf_quest_guidance_get_waypoint(guidance, 0) : NULL;
 	if (waypoint == NULL) {
+		/* no quest to follow: take work from a questor nearby, once */
+		if (self->quests_taken < QUEST_MAX_TAKEN && take_work(self))
+			return;
 		lf_autoplay_stop(self, "done: no quest waypoint to follow");
 		return;
 	}
+	/* at a person of the quest (a target, or the site's): talk to them,
+	 * which is how a quest hears of the player (turn in, the next step) */
+	if ((waypoint->step == LF_QUEST_WAYPOINT_STEP_TARGET || waypoint->step == LF_QUEST_WAYPOINT_STEP_HERE) &&
+	    talk_to_quest_person(self, waypoint))
+		return;
 	if (waypoint->step == LF_QUEST_WAYPOINT_STEP_HERE) {
 		lf_autoplay_stop(self, "done: at the objective");
 		return;
@@ -521,8 +766,35 @@ is_junk(
 	return lf_item_is_weapon(item) || lf_item_is_shield(item) || lf_item_get_armor_value(item) > 0;
 }
 
-/* sells the junk and leaves worn pieces for repair at @shop */
-static void
+/* the worn pieces below three quarters of their condition */
+static GPtrArray *
+worn_needing_repair(LfAutoplay *self)
+{
+	LfPlayer *player = lf_session_get_player(self->session);
+	LfItemCollection *items = player != NULL ? lf_entity_get_items(LF_ENTITY(player)) : NULL;
+	LfEquipTable *equipment = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	GPtrArray *worn = g_ptr_array_new();
+	guint i;
+
+	for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		gint max = lf_item_get_max_condition(item);
+
+		if (equipment == NULL || lf_equip_table_get_slot(equipment, item) == LF_EQUIP_SLOT_NONE || max <= 0)
+			continue;
+		if ((gdouble)lf_item_get_condition(item) < (gdouble)max * REPAIR_BELOW)
+			g_ptr_array_add(worn, item);
+	}
+	return worn;
+}
+
+/*
+ * sells the junk at @shop, then leaves the worn pieces it can afford
+ * for repair (taken off first: the shop refuses worn items); returns
+ * how many still need a smith (this shop does not repair, or gold ran
+ * out)
+ */
+static guint
 trade(
 	LfAutoplay *self,
 	LfShop     *shop
@@ -531,10 +803,12 @@ trade(
 	LfItemCollection *items;
 	LfEquipTable *equipment;
 	g_autoptr(GPtrArray) junk = NULL;
+	g_autoptr(GPtrArray) worn = NULL;
+	guint unrepaired = 0;
 	guint i;
 
 	if (player == NULL)
-		return;
+		return 0;
 	items = lf_entity_get_items(LF_ENTITY(player));
 	equipment = lf_entity_get_equipment(LF_ENTITY(player));
 	lf_shop_collect_repairs(shop, self->session);
@@ -553,16 +827,75 @@ trade(
 		if (lf_shop_sell(shop, self->session, basket, NULL))
 			self->sold++;
 	}
-	/* worn pieces below three quarters of their condition */
-	for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
-		LfItem *item = lf_item_collection_get_item(items, i);
-		gint max = lf_item_get_max_condition(item);
 
-		if (equipment == NULL || lf_equip_table_get_slot(equipment, item) == LF_EQUIP_SLOT_NONE || max <= 0)
+	/* --- repairs: what the purse allows, the piece taken off first --- */
+	worn = worn_needing_repair(self);
+	for (i = 0; i < worn->len; i++) {
+		LfItem *item = g_ptr_array_index(worn, i);
+		gint cost = lf_trade_get_repair_cost(self->session, item, lf_shop_get_quality(shop), 0);
+
+		if (cost <= 0)
 			continue;
-		if ((gdouble)lf_item_get_condition(item) < (gdouble)max * REPAIR_BELOW)
-			lf_shop_repair(shop, self->session, item, NULL);
+		if (cost > lf_entity_get_gold(LF_ENTITY(player))) {
+			unrepaired++;
+			continue;
+		}
+		lf_equip_table_unequip(equipment, item);
+		if (lf_shop_repair(shop, self->session, item, NULL)) {
+			g_ptr_array_add(self->repairing, g_object_ref(item));
+			self->repaired++;
+		} else {
+			/* this shop does not repair it: wear it again, find a smith */
+			g_autoptr(GPtrArray) off = NULL;
+
+			lf_equip_table_equip(equipment, item, &off);
+			unrepaired++;
+		}
 	}
+	if (self->repairing->len > 0)
+		self->repair_shop = shop;
+	return unrepaired;
+}
+
+/* the repairs left at the shop are back: collected and worn again */
+static gboolean
+collect_repairs(LfAutoplay *self)
+{
+	LfPlayer *player = lf_session_get_player(self->session);
+	LfEquipTable *equipment = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	guint i;
+
+	if (self->repair_shop == NULL || self->repairing->len == 0)
+		return TRUE;
+	lf_shop_collect_repairs(self->repair_shop, self->session);
+	for (i = 0; i < self->repairing->len; i++)
+		if (lf_shop_get_repair_due(self->repair_shop, g_ptr_array_index(self->repairing, i)) != 0)
+			return FALSE;
+	for (i = 0; equipment != NULL && i < self->repairing->len; i++) {
+		g_autoptr(GPtrArray) off = NULL;
+
+		lf_equip_table_equip(equipment, g_ptr_array_index(self->repairing, i), &off);
+	}
+	g_ptr_array_set_size(self->repairing, 0);
+	self->repair_shop = NULL;
+	return TRUE;
+}
+
+/* the game minutes until the last repair is done (0: none waits) */
+static guint32
+repair_wait_minutes(LfAutoplay *self)
+{
+	LfWorldTime *clock = lf_session_get_world_time(self->session);
+	guint32 now = clock != NULL ? lf_world_time_to_classic(clock) : 0;
+	guint32 latest = 0;
+	guint i;
+
+	for (i = 0; self->repair_shop != NULL && i < self->repairing->len; i++) {
+		guint32 due = lf_shop_get_repair_due(self->repair_shop, g_ptr_array_index(self->repairing, i));
+
+		latest = MAX(latest, due);
+	}
+	return latest > now ? latest - now : 0;
 }
 
 /* the nearest door into a trading building; FALSE when none is loaded */
@@ -595,6 +928,13 @@ nearest_shop_door(
 		    lf_economy_get_shop(economy, lf_building_directory_make_key(key->block_x, key->block_y,
 		                                                                 key->record)) == NULL)
 			continue;
+		/* a shop visited this run (for the smith: the next one) */
+		{
+			guint64 load_id = lf_scene_object_get_load_id(ref->object);
+
+			if (g_hash_table_contains(self->visited, &load_id))
+				continue;
+		}
 		lf_script_object_center(ref, position);
 		distance = flat_distance(position, feet);
 		if (distance < best) {
@@ -622,9 +962,33 @@ think_town(LfAutoplay *self)
 	case TOWN_START:
 	case TOWN_ENTERING:
 		if (shop != NULL) {
+			guint unrepaired;
+			guint32 minutes;
+
 			self->town = TOWN_TRADING;
 			set_activity(self, "selling");
-			trade(self, shop);
+			unrepaired = trade(self, shop);
+			minutes = repair_wait_minutes(self);
+			if (self->repairing->len > 0 && minutes > 0) {
+				/* the smith needs time: wait for it in the shop (loiter) */
+				LfRest *rest = lf_session_get_rest(self->session);
+
+				if (rest != NULL && lf_rest_start(rest, self->session, LF_REST_MODE_LOITER,
+				                                  (gint)MAX(1, (minutes + 59) / 60), NULL)) {
+					self->town = TOWN_WAITING;
+					set_activity(self, "waiting for repairs");
+					return;
+				}
+			}
+			collect_repairs(self);
+			if (unrepaired > 0 && g_hash_table_size(self->visited) < TOWN_MAX_SHOPS) {
+				/* this one did not repair everything: the next shop (a smith) */
+				self->town = TOWN_LEAVING;
+				if (lf_agent_exit(agent_of(self), FALSE, NULL))
+					gave_goal(self);
+				set_activity(self, "looking for a smith");
+				return;
+			}
 			self->town = TOWN_DONE;
 			/* back out of the shop */
 			if (lf_agent_exit(agent_of(self), FALSE, NULL))
@@ -679,9 +1043,22 @@ think_town(LfAutoplay *self)
 				memset(&result, 0, sizeof(result));
 				lf_activation_activate_object(lf_session_get_activation(self->session), ref.object, &result, NULL);
 			}
+			g_hash_table_add(self->visited, g_memdup2(&id, sizeof(id)));
 			self->town = TOWN_ENTERING;
 			set_activity(self, "entering a shop");
 		}
+		return;
+	}
+	case TOWN_WAITING: {
+		LfRest *rest = lf_session_get_rest(self->session);
+
+		if (rest != NULL && lf_rest_is_resting(rest))
+			return;
+		collect_repairs(self);
+		self->town = TOWN_DONE;
+		if (lf_agent_exit(agent_of(self), FALSE, NULL))
+			gave_goal(self);
+		set_activity(self, "leaving the shop");
 		return;
 	}
 	case TOWN_TRADING:
@@ -771,6 +1148,8 @@ on_tick(
 		return FALSE;
 	}
 	if (handle_death(self, now))
+		return FALSE;
+	if (self->engaged != 0 && drive_engaged(self, now))
 		return FALSE;
 	if (now < self->next_think)
 		return FALSE;
@@ -876,6 +1255,7 @@ lf_autoplay_dispose(GObject *object)
 	}
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->mods);
+	g_clear_object(&self->actor);
 
 	G_OBJECT_CLASS(lf_autoplay_parent_class)->dispose(object);
 }
@@ -890,6 +1270,8 @@ lf_autoplay_finalize(GObject *object)
 	g_free(self->reason);
 	g_free(self->leader);
 	g_rand_free(self->rand);
+	g_hash_table_unref(self->visited);
+	g_ptr_array_unref(self->repairing);
 
 	G_OBJECT_CLASS(lf_autoplay_parent_class)->finalize(object);
 }
@@ -917,6 +1299,8 @@ lf_autoplay_init(LfAutoplay *self)
 {
 	self->activity = "idle";
 	self->rand = g_rand_new_with_seed(1);
+	self->visited = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->repairing = g_ptr_array_new_with_free_func(g_object_unref);
 }
 
 LfAutoplay *
@@ -1099,6 +1483,11 @@ lf_autoplay_start(
 	self->resting = FALSE;
 	self->goal = LF_AGENT_GOAL_NONE;
 	self->town = TOWN_START;
+	g_hash_table_remove_all(self->visited);
+	self->repaired = 0;
+	self->talked_to = 0;
+	self->talked_at = 0.0;
+	self->quests_taken = 0;
 	lf_session_get_player_position(self->session, self->home);
 	if (kind != BEHAVIOUR_SCRIPT)
 		lf_agent_begin_autoplay(agent, LF_AUTOPLAY_OWNER, 0);
@@ -1134,6 +1523,12 @@ lf_autoplay_stop(
 	    lf_rest_is_resting(lf_session_get_rest(self->session)))
 		lf_rest_cancel(lf_session_get_rest(self->session));
 	self->resting = FALSE;
+	if (self->engaged != 0 && self->actor != NULL) {
+		lf_actor_engage(LF_ACTOR(self->actor), NULL, 0.0f);
+		lf_actor_move_to(LF_ACTOR(self->actor), NULL, 1.0f, FALSE);
+	}
+	self->engaged = 0;
+	self->realm_loot_due = FALSE;
 	if (self->script_owner != NULL && self->mods != NULL)
 		lf_mod_host_unload_mod(self->mods, self->script_owner);
 	g_clear_pointer(&self->script_owner, g_free);
@@ -1244,6 +1639,7 @@ lf_autoplay_describe(LfAutoplay *self)
 	g_variant_builder_add(&builder, "{sv}", "looted", g_variant_new_uint32(self->looted));
 	g_variant_builder_add(&builder, "{sv}", "sold", g_variant_new_uint32(self->sold));
 	g_variant_builder_add(&builder, "{sv}", "deaths", g_variant_new_uint32(self->deaths));
+	g_variant_builder_add(&builder, "{sv}", "repaired", g_variant_new_uint32(self->repaired));
 	g_variant_builder_add(&builder, "{sv}", "runtime", g_variant_new_double(lf_autoplay_get_runtime(self)));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }

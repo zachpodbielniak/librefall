@@ -240,7 +240,11 @@ test_registry(void)
 		"run-script", "set", "get", "answer", "respawn", "pause", "resume", "time-scale", "screenshot", "quit",
 		"info", "window.info", "window.focus", "window.raise", "window.geometry", "window.title",
 		"autoplay.start", "autoplay.stop", "autoplay.status", "autoplay.list", "online.connect",
-		"online.disconnect", "online.status", "online.say", "online.players", NULL
+		"online.disconnect", "online.status", "online.say", "online.players", "slash", "party.status",
+		"party.invite", "party.accept", "party.leave", "party.loot-rule", "party.roll", "party.assist",
+		"realm.status", "realm.import", "realm.loot", "realm.take", "realm.spirit", "mail.list", "mail.send",
+		"mail.take", "finder.status", "finder.queue", "finder.accept", "market.status", "market.sell",
+		"market.browse", "market.bid", "market.trade", "market.confirm", "release", "resurrect", NULL
 	};
 	g_autoptr(GError) error = NULL;
 	g_autoptr(JsonNode) info = NULL;
@@ -562,7 +566,8 @@ test_game_commands(
 	/* --- no window here --- */
 	g_assert_cmpint(run_fail(f, "screenshot /tmp/x.png"), ==, LRG_COMMAND_ERROR_UNSUPPORTED);
 	g_assert_cmpint(run_fail(f, "window.focus"), ==, LRG_COMMAND_ERROR_UNSUPPORTED);
-	g_assert_cmpint(run_fail(f, "answer 0"), ==, LRG_COMMAND_ERROR_UNSUPPORTED);
+	/* headless the game's windows still exist (no box is showing) */
+	g_assert_cmpint(run_fail(f, "answer 0"), ==, LRG_COMMAND_ERROR_NOT_FOUND);
 	result = run_ok(f, "window.info");
 	g_assert_false(json_object_get_boolean_member(json_node_get_object(result), "window"));
 	g_clear_pointer(&result, json_node_unref);

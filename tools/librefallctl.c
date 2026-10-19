@@ -85,6 +85,9 @@ static const gchar license_text[] =
 	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
 
 static const gchar help_description[] =
+	"Options may come before or after the command; \"--\" ends them (the\n"
+	"words after it are the command's).  A negative number is a word.\n"
+	"\n"
 	"Commands are the game's (librefallctl help lists them; help COMMAND\n"
 	"tells one), plus:\n"
 	"  list                 the running instances\n"
@@ -424,7 +427,8 @@ command_line(
 	gint    argc,
 	gchar **argv
 ){
-	static const gchar *const groups[] = { "autoplay", "window", "online", NULL };
+	static const gchar *const groups[] = { "autoplay", "window", "online", "party", "realm", "mail", "finder",
+	                                       "market", NULL };
 	GString *line;
 	gint first;
 	gint i;
@@ -647,6 +651,65 @@ run_on(
 	}
 }
 
+/* options that take a value (as a separate word) */
+static gboolean
+takes_value(const gchar *word)
+{
+	static const gchar *const valued[] = { "-i", "--instance", "--socket", "-t", "--token", "-T", "--timeout",
+	                                       "--completion", NULL };
+
+	return g_strv_contains(valued, word);
+}
+
+/* "-x" or "--long" (a negative number is a word) */
+static gboolean
+is_option(const gchar *word)
+{
+	if (word[0] != '-' || word[1] == '\0' || strcmp(word, "--names") == 0)
+		return FALSE;
+	if (g_ascii_isdigit(word[1]) || (word[1] == '.' && g_ascii_isdigit(word[2])))
+		return FALSE;
+	return TRUE;
+}
+
+/*
+ * splits the command line into the options (argv[0] first, for
+ * GOption) and the command's words (argv[0] first, as argv was):
+ * options anywhere until "--", then everything is a word
+ */
+static void
+split_arguments(
+	gint        argc,
+	gchar     **argv,
+	GPtrArray **out_options,
+	GPtrArray **out_words
+){
+	GPtrArray *options = g_ptr_array_new();
+	GPtrArray *words = g_ptr_array_new();
+	gboolean ended = FALSE;
+	gint i;
+
+	g_ptr_array_add(options, argv[0]);
+	g_ptr_array_add(words, argv[0]);
+	for (i = 1; i < argc; i++) {
+		if (!ended && strcmp(argv[i], "--") == 0) {
+			ended = TRUE;
+			continue;
+		}
+		if (!ended && is_option(argv[i])) {
+			g_ptr_array_add(options, argv[i]);
+			if (takes_value(argv[i]) && i + 1 < argc)
+				g_ptr_array_add(options, argv[++i]);
+			continue;
+		}
+		g_ptr_array_add(words, argv[i]);
+	}
+	g_ptr_array_add(options, NULL);
+	g_ptr_array_add(words, NULL);
+	*out_options = options;
+	*out_words = words;
+}
+
 gint
 main(
 	gint    argc,
@@ -656,6 +719,8 @@ main(
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *path = NULL;
 	g_autofree gchar *only = NULL;
+	g_autoptr(GPtrArray) options = NULL;
+	g_autoptr(GPtrArray) words = NULL;
 	const gchar *instance;
 
 	context = g_option_context_new("COMMAND [ARGUMENTS...] - drive a running librefall game");
@@ -664,12 +729,27 @@ main(
 		"a game started with --headless, or a windowed one with control.enabled.");
 	g_option_context_set_description(context, help_description);
 	g_option_context_add_main_entries(context, entries, NULL);
-	/* the command's own words may start with '-' (turn -90) */
-	g_option_context_set_strict_posix(context, TRUE);
-	if (!g_option_context_parse(context, &argc, &argv, &error)) {
-		g_printerr("librefallctl: %s\n", error->message);
-		return EXIT_USAGE;
+	/*
+	 * options may come before or after the command; "--" ends them (the
+	 * words after it are the command's), and a negative number is a
+	 * word, not an option (turn -90)
+	 */
+	split_arguments(argc, argv, &options, &words);
+	{
+		gint n = (gint)options->len - 1;
+		gchar **vector = (gchar **)options->pdata;
+
+		if (!g_option_context_parse(context, &n, &vector, &error)) {
+			g_printerr("librefallctl: %s\n", error->message);
+			return EXIT_USAGE;
+		}
+		if (n > 1) {
+			g_printerr("librefallctl: unexpected '%s'\n", vector[1]);
+			return EXIT_USAGE;
+		}
 	}
+	argc = (gint)words->len - 1;
+	argv = (gchar **)words->pdata;
 	if (opt_version) {
 		g_print("librefallctl %s\n", lf_get_version());
 		return EXIT_OK;

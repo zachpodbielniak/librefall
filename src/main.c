@@ -1858,6 +1858,9 @@ run_new_game(
 		ready = lf_hook_event_new(LF_HOOK_WORLD_READY);
 		lf_hook_event_set_string(ready, "title", title);
 		lf_hook_event_set_object(ready, "session", G_OBJECT(session));
+		/* M22: --headless has a game without a window (its features run) */
+		if (opt_headless && game_control != NULL && lf_control_get_game(game_control) != NULL)
+			lf_hook_event_set_object(ready, "game", G_OBJECT(lf_control_get_game(game_control)));
 		lf_hook_bus_emit(hooks, ready);
 
 		/* a script that failed or quit from its top level skips the loop;
