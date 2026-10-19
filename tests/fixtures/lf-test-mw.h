@@ -158,11 +158,20 @@ GBytes *lf_test_mw_nif_effect(void);
  * (4), Chop Hit (4.5), "WeaponOneHand: Chop Small Follow Stop" with the
  * continuation line "Slash Start" (5), Slash Hit (5.5), Slash Small
  * Follow Stop (6) (no thrust), SpellCast Target Start (7), Target
- * Release (7.5), Target Stop (8), Jump (8 .. 9); tracks "Bip01"
+ * Release (7.5), Target Stop (8), Jump (8 .. 9), and (gaps G8)
+ * WeaponOneHand Equip Start (10) and Equip Stop (10.5), BowAndArrow
+ * Shoot Start (11), Shoot Attach (11.25), Shoot Release (11.75), Shoot
+ * Follow Stop (12), Shield Block Start (13) and Block Stop (14); tracks "Bip01"
  * (constant translation 5 0 0) and "Bip01 R UpperArm" (rotation
  * identity at 0, 90 degrees about X at 4.5, identity at 9)
  */
 GBytes *lf_test_mw_kf_biped(void);
+
+/*
+ * gaps G8: a bow: the root "Bone01" holds the node "ArrowBone" at (0, 5,
+ * 0) and the rigid triangle "W_Test_Bow" (texture "tx_test_part.tga")
+ */
+GBytes *lf_test_mw_nif_bow(void);
 
 /*
  * a master for the body tests: RACE "Breton" (playable) and "Khajiit"

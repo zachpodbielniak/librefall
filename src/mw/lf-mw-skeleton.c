@@ -343,6 +343,9 @@ lf_mw_skeleton_reset(LfMwSkeleton *self)
 	}
 }
 
+static guint apply_tracks(LfMwSkeleton *self, LfMwAnimation *animation, gfloat time, gfloat weight,
+                          gboolean lock_root, gint branch);
+
 guint
 lf_mw_skeleton_apply_animation(
 	LfMwSkeleton  *self,
@@ -351,12 +354,66 @@ lf_mw_skeleton_apply_animation(
 	gfloat         weight,
 	gboolean       lock_root
 ){
-	guint tracks;
-	guint driven;
-	guint i;
+	g_return_val_if_fail(LF_IS_MW_SKELETON(self), 0);
+	g_return_val_if_fail(animation != NULL, 0);
+
+	return apply_tracks(self, animation, time, weight, lock_root, -1);
+}
+
+/* gaps G8: whether @index is @branch or below it */
+static gboolean
+in_branch(
+	LfMwSkeleton *self,
+	gint          index,
+	gint          branch
+){
+	guint guard;
+
+	for (guard = 0; index >= 0 && guard < self->nodes->len + 1; guard++) {
+		if (index == branch)
+			return TRUE;
+		index = g_array_index(self->nodes, Node, index).parent;
+	}
+	return FALSE;
+}
+
+guint
+lf_mw_skeleton_apply_animation_branch(
+	LfMwSkeleton  *self,
+	LfMwAnimation *animation,
+	gfloat         time,
+	gfloat         weight,
+	const gchar   *branch
+){
+	gint root;
 
 	g_return_val_if_fail(LF_IS_MW_SKELETON(self), 0);
 	g_return_val_if_fail(animation != NULL, 0);
+	g_return_val_if_fail(branch != NULL, 0);
+
+	root = lf_mw_skeleton_find_node(self, branch);
+	if (root < 0)
+		return 0;
+	return apply_tracks(self, animation, time, weight, FALSE, root);
+}
+
+/*
+ * apply_tracks:
+ * Samples every track of @animation that names a node of the skeleton
+ * (with @branch >= 0, only nodes at or below it) into the local pose.
+ */
+static guint
+apply_tracks(
+	LfMwSkeleton  *self,
+	LfMwAnimation *animation,
+	gfloat         time,
+	gfloat         weight,
+	gboolean       lock_root,
+	gint           branch
+){
+	guint tracks;
+	guint driven;
+	guint i;
 
 	weight = CLAMP(weight, 0.0f, 1.0f);
 	if (weight <= 0.0f)
@@ -372,7 +429,7 @@ lf_mw_skeleton_apply_animation(
 		LfMwChannels channels;
 
 		index = lf_mw_skeleton_find_node(self, lf_mw_animation_get_track_name(animation, i));
-		if (index < 0)
+		if (index < 0 || (branch >= 0 && !in_branch(self, index, branch)))
 			continue;
 		node = &g_array_index(self->nodes, Node, index);
 		/* untouched channels keep the current pose */

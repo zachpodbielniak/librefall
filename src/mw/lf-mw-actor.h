@@ -425,6 +425,101 @@ lf_mw_actor_draw(
 void
 lf_mw_actor_release_gpu(LfMwActor *self);
 
+/* --- gaps G8: arrows, the quiver and the shield --- */
+
+/**
+ * lf_mw_actor_set_ammo:
+ * @self: an #LfMwActor
+ * @model: (nullable): the ammunition's mesh (a Morrowind arrow, as the
+ *   item map gives it), %NULL for none
+ * @error: return location for a #GError
+ *
+ * The arrows a bow stance shows: fanned in our own quiver on the right
+ * hip (Morrowind ships no quiver model) and nocked on the bow between
+ * the shot's "shoot attach" and "shoot release" (on the bow's own
+ * "ArrowBone", which the bow's controllers move).
+ *
+ * Returns: %FALSE when the mesh cannot be built
+ */
+gboolean
+lf_mw_actor_set_ammo(
+	LfMwActor    *self,
+	const gchar  *model,
+	GError      **error
+);
+
+/**
+ * lf_mw_actor_set_ammo_count:
+ * @self: an #LfMwActor
+ * @count: the arrows carried (the quiver shows at most six; none: no
+ *   nocked arrow)
+ */
+void
+lf_mw_actor_set_ammo_count(
+	LfMwActor *self,
+	guint      count
+);
+
+/**
+ * lf_mw_actor_get_quiver_count:
+ * @self: an #LfMwActor
+ *
+ * Returns: the arrows drawn in the quiver (0 without a bow, ammunition
+ *   or a third-person body)
+ */
+guint
+lf_mw_actor_get_quiver_count(LfMwActor *self);
+
+/**
+ * lf_mw_actor_get_quiver_matrix:
+ * @self: an #LfMwActor
+ * @out_matrix: (out caller-allocates) (array fixed-size=16): the
+ *   quiver's placement, root space (its bottom at the origin, its mouth
+ *   up +Z)
+ *
+ * Returns: %TRUE while the quiver shows
+ */
+gboolean
+lf_mw_actor_get_quiver_matrix(
+	LfMwActor *self,
+	gfloat    *out_matrix
+);
+
+/**
+ * lf_mw_actor_get_arrow_matrix:
+ * @self: an #LfMwActor
+ * @out_matrix: (out caller-allocates) (array fixed-size=16): the nocked
+ *   arrow's placement, root space
+ *
+ * Returns: %TRUE while an arrow is on the bow
+ */
+gboolean
+lf_mw_actor_get_arrow_matrix(
+	LfMwActor *self,
+	gfloat    *out_matrix
+);
+
+/**
+ * lf_mw_actor_block:
+ * @self: an #LfMwActor
+ *
+ * Raises the shield once: the KF's "Shield: Block Start" .. "Block Stop"
+ * over the left arm, on top of whatever the body plays.
+ *
+ * Returns: %FALSE without a shield or the group
+ */
+gboolean
+lf_mw_actor_block(LfMwActor *self);
+
+/**
+ * lf_mw_actor_is_blocking:
+ * @self: an #LfMwActor
+ *
+ * Returns: %TRUE while the shield is raised
+ */
+gboolean
+lf_mw_actor_is_blocking(LfMwActor *self);
+
 G_END_DECLS
 
 #endif /* LF_MW_ACTOR_H */

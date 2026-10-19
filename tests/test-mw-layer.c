@@ -44,8 +44,8 @@ bodies_catalog(void)
 static LfMwVfs *
 bodies_vfs(gboolean with_skeleton)
 {
-	const gchar *names[12];
-	GBytes *files[12];
+	const gchar *names[16];
+	GBytes *files[16];
 	g_autoptr(GBytes) archive = NULL;
 	g_autoptr(LfMwBsa) bsa = NULL;
 	g_autoptr(GError) error = NULL;
@@ -68,6 +68,10 @@ bodies_vfs(gboolean with_skeleton)
 	files[n++] = lf_test_mw_nif_rigid("W_Test_Sword");
 	names[n] = "meshes\\e\\magic_cast_dst.nif";
 	files[n++] = lf_test_mw_nif_effect();
+	names[n] = "meshes\\w\\test_bow.nif";
+	files[n++] = lf_test_mw_nif_bow();
+	names[n] = "meshes\\w\\test_arrow.nif";
+	files[n++] = lf_test_mw_nif_rigid("W_Test_Arrow");
 	names[n] = "meshes\\xbase_anim.kf";
 	files[n++] = lf_test_mw_kf_biped();
 	names[n] = "meshes\\xbase_anim.1st.kf";
@@ -376,7 +380,11 @@ test_item_map_builtin(void)
 	/* mithril falls back to silver, then steel */
 	g_assert_cmpstr(lf_mw_item_map_get_weapon(map, 120, 5), ==, "silver longsword");
 	g_assert_cmpstr(lf_mw_item_map_get_weapon(map, 121, 5), ==, "steel katana");
-	g_assert_null(lf_mw_item_map_get_weapon(map, 131, 0));
+	/* gaps G8: arrows for the quiver; mithril's fall back to silver */
+	g_assert_cmpstr(lf_mw_item_map_get_weapon(map, 131, 0), ==, "iron arrow");
+	g_assert_cmpstr(lf_mw_item_map_get_weapon(map, 131, 5), ==, "silver arrow");
+	g_assert_cmpstr(lf_mw_item_map_get_weapon_kind(map, 131), ==, "arrow");
+	g_assert_null(lf_mw_item_map_get_weapon(map, 132, 0));
 	g_assert_null(lf_mw_item_map_get_weapon(map, 4242, 0));
 
 	robe = lf_mw_item_map_get_clothing(map, 163);
@@ -1105,6 +1113,103 @@ test_markers(void)
 	g_assert_false(lf_mw_animation_find_marker_range(kf, "weapononehand", "slash start", "chop hit", NULL, NULL));
 }
 
+/* gaps G8: a layer over one branch, the quiver, the nocked arrow, the
+ * shield's block */
+static void
+test_actor_gear(void)
+{
+	g_autoptr(LfMwVfs) vfs = bodies_vfs(TRUE);
+	g_autoptr(LfMwActor) actor = make_actor(vfs, FALSE, NULL);
+	g_autoptr(LfMwActor) arms = make_actor(vfs, TRUE, NULL);
+	g_autoptr(LfMwAnimation) kf = biped_kf();
+	g_autoptr(LfMwMesh) biped = biped_mesh();
+	g_autoptr(LfMwSkeleton) skeleton = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat weapon[16];
+	gfloat arrow[16];
+	gfloat quiver[16];
+	gint root;
+	guint k;
+
+	/* one branch only: the arm's track, not the root's */
+	skeleton = lf_mw_skeleton_new(biped);
+	root = lf_mw_skeleton_find_node(skeleton, "Bip01");
+	g_assert_cmpint(root, >=, 0);
+	g_assert_cmpuint(lf_mw_skeleton_apply_animation_branch(skeleton, kf, 4.5f, 1.0f, "Bip01 R UpperArm"), ==, 1);
+	g_assert_cmpuint(lf_mw_skeleton_apply_animation_branch(skeleton, kf, 4.5f, 1.0f, "Bip01 Pelvis"), ==, 1);
+	g_assert_cmpuint(lf_mw_skeleton_apply_animation_branch(skeleton, kf, 4.5f, 1.0f, "Bip01 L UpperArm"), ==, 0);
+	g_assert_cmpuint(lf_mw_skeleton_apply_animation_branch(skeleton, kf, 4.5f, 1.0f, "No Such Bone"), ==, 0);
+	lf_mw_skeleton_update(skeleton);
+	g_assert_cmpfloat_with_epsilon(lf_mw_skeleton_get_world(skeleton, (guint)root)[12],
+	                               lf_mw_skeleton_get_bind_world(skeleton, (guint)root)[12], EPS);
+	g_assert_cmpuint(lf_mw_skeleton_apply_animation_branch(skeleton, kf, 4.5f, 1.0f, "Bip01"), ==, 2);
+
+	lf_mw_actor_set_animation(actor, kf);
+	/* no shield: no block */
+	g_assert_false(lf_mw_actor_block(actor));
+	g_assert_false(lf_mw_actor_is_blocking(actor));
+
+	/* a bow and its arrows: the quiver shows at most six */
+	g_assert_true(lf_mw_actor_set_weapon(actor, "w\\test_bow.nif", LF_MW_STANCE_BOW, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(actor), ==, 0);
+	g_assert_false(lf_mw_actor_get_quiver_matrix(actor, quiver));
+	g_assert_true(lf_mw_actor_set_ammo(actor, "w\\test_arrow.nif", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(actor), ==, 0);
+	lf_mw_actor_set_ammo_count(actor, 9);
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(actor), ==, 6);
+	lf_mw_actor_set_ammo_count(actor, 2);
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(actor), ==, 2);
+	lf_mw_actor_update_pose(actor);
+	g_assert_true(lf_mw_actor_get_quiver_matrix(actor, quiver));
+	/* on the right, below the belt */
+	g_assert_cmpfloat(quiver[12], >, 5.0f);
+	g_assert_true(lf_mw_actor_set_ammo(actor, "w\\test_arrow.nif", NULL));
+	/* a missing model shows nothing and is not retried */
+	g_assert_false(lf_mw_actor_set_ammo(actor, "w\\missing_arrow.nif", &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(actor), ==, 0);
+	g_assert_true(lf_mw_actor_set_ammo(actor, "w\\missing_arrow.nif", NULL));
+	g_assert_true(lf_mw_actor_set_ammo(actor, "w\\test_arrow.nif", NULL));
+
+	/* the shot: the arrow is on the bow's arrow bone from attach to release */
+	lf_mw_actor_set_weapon_drawn(actor, TRUE);
+	g_assert_true(lf_mw_actor_attack(actor, LF_SWING_DIRECTION_LEFT));
+	g_assert_cmpstr(lf_mw_actor_get_group(actor), ==, "bowandarrow");
+	lf_mw_actor_update_pose(actor);
+	g_assert_false(lf_mw_actor_get_arrow_matrix(actor, arrow));
+	lf_mw_actor_advance(actor, 0.4f);
+	lf_mw_actor_update_pose(actor);
+	g_assert_true(lf_mw_actor_get_weapon_matrix(actor, weapon));
+	g_assert_true(lf_mw_actor_get_arrow_matrix(actor, arrow));
+	for (k = 0; k < 3; k++)
+		g_assert_cmpfloat_with_epsilon(arrow[12 + k], weapon[12 + k] + 5.0f * weapon[4 + k], 1e-3);
+	lf_mw_actor_set_ammo_count(actor, 0);
+	g_assert_false(lf_mw_actor_get_arrow_matrix(actor, arrow));
+	lf_mw_actor_set_ammo_count(actor, 3);
+	lf_mw_actor_advance(actor, 0.5f);
+	lf_mw_actor_update_pose(actor);
+	g_assert_false(lf_mw_actor_get_arrow_matrix(actor, arrow));
+
+	/* no bow, no quiver; the arms never carry one */
+	g_assert_true(lf_mw_actor_set_weapon(actor, NULL, LF_MW_STANCE_HAND_TO_HAND, NULL));
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(actor), ==, 0);
+	g_assert_true(lf_mw_actor_set_weapon(arms, "w\\test_bow.nif", LF_MW_STANCE_BOW, NULL));
+	g_assert_true(lf_mw_actor_set_ammo(arms, "w\\test_arrow.nif", NULL));
+	lf_mw_actor_set_ammo_count(arms, 4);
+	g_assert_cmpuint(lf_mw_actor_get_quiver_count(arms), ==, 0);
+	g_assert_false(lf_mw_actor_get_quiver_matrix(arms, quiver));
+
+	/* a sword drawn over the walk: the upper body takes the held pose
+	 * (the fixture has no "Bip01 Spine1", so the pose is the walk's) */
+	g_assert_true(lf_mw_actor_set_weapon(actor, "w\\test_sword.nif", LF_MW_STANCE_ONE_HAND, NULL));
+	g_assert_true(lf_mw_actor_play(actor, LF_MW_MOTION_WALK));
+	lf_mw_actor_update_pose(actor);
+	g_assert_cmpstr(lf_mw_actor_get_group(actor), ==, "walkforward1h");
+}
+
 gint
 main(
 	gint    argc,
@@ -1134,6 +1239,7 @@ main(
 	g_test_add_func("/mw-layer/actor/parts", test_actor_parts);
 	g_test_add_func("/mw-layer/actor/animation", test_actor_animation);
 	g_test_add_func("/mw-layer/actor/armour-failures", test_actor_armour_and_failures);
+	g_test_add_func("/mw-layer/actor/gear", test_actor_gear);
 	g_test_add_func("/mw-layer/layer", test_layer);
 	g_test_add_func("/mw-layer/layer/no-install", test_layer_without_install);
 	g_test_add_func("/mw-layer/layer/fake-install", test_layer_fake_install);

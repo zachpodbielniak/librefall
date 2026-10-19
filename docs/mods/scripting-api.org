@@ -1462,6 +1462,10 @@ What the Morrowind layer shows in the game window (headless runs raise =LF_ERROR
 | =kind(arms, slot)= | the same | =skin=, =clothing= or =armor=, =nil= when bare |
 | =effect([arms])= | boolean | seconds the spell effect still shows |
 | =npc_bodies()= | none | townspeople drawn as bodies now |
+| =quiver([arms])= | boolean | arrows shown in the quiver on the hip (gaps G8; 0 without a bow and arrows) |
+| =nocked([arms])= | boolean | an arrow is on the bow now (gaps G8: between the shot's attach and release) |
+| =blocking([arms])= | boolean | the shield is raised now (gaps G8: a hit on a player with a shield and a drawn weapon) |
+| =played([arms])= | boolean | seconds the playing group has run since its range's start (gaps G8; a shot from =shoot start=) |
 
 ** lf.fx (=src/scripting/lf-script-api-fx.c=, M14 U14.5; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]], [[file:../combat/blood-decals.org][combat/blood-decals.org]])
 

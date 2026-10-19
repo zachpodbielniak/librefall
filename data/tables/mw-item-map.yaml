@@ -201,6 +201,7 @@ data:
     - { template: 128, kind: war-axe }
     - { template: 129, kind: short-bow }
     - { template: 130, kind: long-bow }
+    - { template: 131, kind: arrow }
 
   weapon-materials:
     - material: 0
@@ -221,6 +222,7 @@ data:
         war-axe: iron war axe
         short-bow: short bow
         long-bow: long bow
+        arrow: iron arrow
     - material: 1
       fallback: -1
       ids:
@@ -242,6 +244,7 @@ data:
         war-axe: steel war axe
         short-bow: short bow
         long-bow: steel longbow
+        arrow: steel arrow
     - material: 2
       fallback: 1
       ids:
@@ -251,6 +254,7 @@ data:
         longsword: silver longsword
         claymore: silver claymore
         war-axe: silver war axe
+        arrow: silver arrow
     - material: 3
       fallback: 1
       ids:
@@ -259,6 +263,7 @@ data:
         longsword: glass longsword
         claymore: glass claymore
         war-axe: glass war axe
+        arrow: glass arrow
     - material: 4
       fallback: 1
       ids:
@@ -287,6 +292,7 @@ data:
         staff: ebony staff
         mace: ebony mace
         war-axe: ebony war axe
+        arrow: ebony arrow
     - material: 8
       fallback: 1
       ids:
@@ -310,6 +316,7 @@ data:
         battle-axe: daedric battle axe
         war-axe: daedric war axe
         long-bow: daedric long bow
+        arrow: daedric arrow
 
   clothing:
     # men's clothing

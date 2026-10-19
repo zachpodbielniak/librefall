@@ -1456,6 +1456,26 @@ lf_test_mw_nif_rigid(const gchar *name)
 }
 
 GBytes *
+lf_test_mw_nif_bow(void)
+{
+	static const gfloat vertices[9] = { 0, -10, 0,  0, 10, 0,  -1, 0, 0 };
+	static const gfloat arrow_at[3] = { 0, 5, 0 };
+	static const gint32 root_children[2] = { 1, 2 };
+	static const gint32 props[1] = { 4 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+
+	nif = lf_test_mw_nif_new();
+	node(nif, "NiNode", "Bone01", 0, NULL, NULL, 0, NULL, 2, root_children);   /* 0 */
+	node(nif, "NiNode", "ArrowBone", 0, arrow_at, NULL, 0, NULL, 0, NULL);     /* 1 */
+	shape(nif, "NiTriShape", "W_Test_Bow", 0, 1, props, 3, -1);                /* 2 */
+	triangle_data(nif, vertices);                                              /* 3 */
+	texturing(nif, 5);                                                         /* 4 */
+	source_texture(nif, "tx_test_part.tga");                                   /* 5 */
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+GBytes *
 lf_test_mw_nif_effect(void)
 {
 	static const gint32 props[1] = { 1 };
@@ -1488,7 +1508,16 @@ lf_test_mw_kf_biped(void)
 		{ 7.0f, "SpellCast: Target Start" },
 		{ 7.5f, "SpellCast: Target Release" },
 		{ 8.0f, "SpellCast: Target Stop\r\nJump: Start" },
-		{ 9.0f, "Jump: Stop" }
+		{ 9.0f, "Jump: Stop" },
+		/* gaps G8: the held weapon, a bow's shot, the shield's block */
+		{ 10.0f, "WeaponOneHand: Equip Start" },
+		{ 10.5f, "WeaponOneHand: Equip Stop" },
+		{ 11.0f, "BowAndArrow: Shoot Start" },
+		{ 11.25f, "BowAndArrow: Shoot Attach" },
+		{ 11.75f, "BowAndArrow: Shoot Release" },
+		{ 12.0f, "BowAndArrow: Shoot Follow Stop" },
+		{ 13.0f, "Shield: Block Start" },
+		{ 14.0f, "Shield: Block Stop" }
 	};
 	static const gint32 roots[1] = { 0 };
 	LfTestMwNif *nif;

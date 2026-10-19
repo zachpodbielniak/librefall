@@ -125,6 +125,30 @@ lf_mw_skeleton_apply_animation(
 );
 
 /**
+ * lf_mw_skeleton_apply_animation_branch:
+ * @self: an #LfMwSkeleton
+ * @animation: a KF animation
+ * @time: seconds on the animation's timeline
+ * @weight: as for lf_mw_skeleton_apply_animation()
+ * @branch: the node whose subtree (itself included) is driven, such as
+ *   "Bip01 Spine1" (the upper body) or "Bip01 L Clavicle" (the left arm)
+ *
+ * Samples the tracks of the nodes at or below @branch only, over
+ * whatever pose the other nodes hold: one group layered over another
+ * (gaps G8: a weapon held while walking, a shield raised).
+ *
+ * Returns: the number of nodes driven (0 when @branch is not a node)
+ */
+guint
+lf_mw_skeleton_apply_animation_branch(
+	LfMwSkeleton  *self,
+	LfMwAnimation *animation,
+	gfloat         time,
+	gfloat         weight,
+	const gchar   *branch
+);
+
+/**
  * lf_mw_skeleton_rotate_node:
  * @self: an #LfMwSkeleton
  * @node: a node

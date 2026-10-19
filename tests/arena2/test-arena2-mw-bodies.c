@@ -12,7 +12,8 @@
  * stands about a man's height.  Also maps every Daggerfall armour,
  * weapon and clothing template the table names to records the
  * player's masters hold.  Gaps G8: every spell effect mesh's particle
- * systems are found and run, and give live particles.
+ * systems are found and run, and give live particles; a long bow shows
+ * its quiver and nocks an iron arrow; a struck guard raises his shield.
  */
 
 #include <librefall.h>
@@ -143,6 +144,66 @@ test_armed_and_armoured(void)
 	g_assert_true(lf_mw_actor_cast(arms, lf_mw_effect_get_mesh(LF_SKILL_DESTRUCTION,
 	                                                          LF_EFFECT_ELEMENT_FIRE,
 	                                                          LF_MW_EFFECT_CAST)));
+
+	/* gaps G8: a long bow, iron arrows in the quiver and on the string */
+	{
+		static const gchar *const shield_kit[] = { "iron_shield", NULL };
+		g_autoptr(LfMwActor) archer = NULL;
+		g_autoptr(LfMwActor) guard = NULL;
+		const gchar *bow;
+		const gchar *arrow;
+		gfloat matrix[16];
+		gboolean nocked;
+		guint step;
+
+		bow = lf_mw_layer_get_weapon_model(mw, 130, 0);
+		arrow = lf_mw_layer_get_weapon_model(mw, 131, 0);
+		g_assert_nonnull(bow);
+		g_assert_nonnull(arrow);
+		archer = lf_mw_layer_create_actor(mw, LF_RACE_WOOD_ELF, TRUE, FALSE, 0, 0, NULL, &error);
+		g_assert_no_error(error);
+		g_assert_true(lf_mw_actor_set_weapon(archer, bow, LF_MW_STANCE_BOW, &error));
+		g_assert_true(lf_mw_actor_set_ammo(archer, arrow, &error));
+		g_assert_no_error(error);
+		lf_mw_actor_set_ammo_count(archer, 20);
+		lf_mw_actor_set_weapon_drawn(archer, TRUE);
+		animate(archer, LF_MW_MOTION_WALK);
+		g_assert_cmpuint(lf_mw_actor_get_quiver_count(archer), ==, 6);
+		g_assert_true(lf_mw_actor_get_quiver_matrix(archer, matrix));
+		g_assert_true(lf_mw_actor_attack(archer, LF_SWING_DIRECTION_UP));
+		nocked = FALSE;
+		for (step = 0; step < 30; step++) {
+			lf_mw_actor_advance(archer, 1.0f / 30.0f);
+			lf_mw_actor_update_pose(archer);
+			if (lf_mw_actor_get_arrow_matrix(archer, matrix)) {
+				gfloat weapon[16];
+				gfloat d;
+
+				/* on the bow, not somewhere else */
+				g_assert_true(lf_mw_actor_get_weapon_matrix(archer, weapon));
+				d = sqrtf((matrix[12] - weapon[12]) * (matrix[12] - weapon[12]) +
+				          (matrix[13] - weapon[13]) * (matrix[13] - weapon[13]) +
+				          (matrix[14] - weapon[14]) * (matrix[14] - weapon[14]));
+				g_test_message("nocked arrow %.1f units from the grip", (gdouble)d);
+				g_assert_cmpfloat(d, <, 80.0f);
+				nocked = TRUE;
+			}
+		}
+		g_assert_true(nocked);
+
+		/* a struck guard raises his shield */
+		guard = lf_mw_layer_create_actor(mw, LF_RACE_NORD, FALSE, FALSE, 0, 0, shield_kit, &error);
+		g_assert_no_error(error);
+		g_assert_true(lf_mw_actor_set_weapon(guard, sword, LF_MW_STANCE_ONE_HAND, &error));
+		lf_mw_actor_set_weapon_drawn(guard, TRUE);
+		animate(guard, LF_MW_MOTION_IDLE);
+		g_assert_true(lf_mw_actor_block(guard));
+		lf_mw_actor_advance(guard, 0.3f);
+		lf_mw_actor_update_pose(guard);
+		g_assert_true(lf_mw_actor_is_blocking(guard));
+		animate(guard, LF_MW_MOTION_WALK);
+		g_assert_false(lf_mw_actor_is_blocking(guard));
+	}
 }
 
 /* gaps G8: the spell effects' particle systems run and fly */

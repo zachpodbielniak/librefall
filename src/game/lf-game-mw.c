@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include "ui/windows/map/lf-ui-map-window.h"
+#include "items/lf-items-private.h"
 
 #define MW_STATE_KEY        "lf-game-mw"
 #define MW_MAX_NPC_BODIES   (16u)
@@ -62,6 +63,8 @@ typedef struct {
 	LfEffectManager *effects;       /* weak */
 	gulong           cast_handler;
 	LfNpcManager    *npcs;          /* weak */
+	LfEntity        *player;        /* weak: gaps G8, its hits raise the shield */
+	gulong           damaged_handler;
 
 	GHashTable      *npc_bodies;    /* guint64 load id -> NpcBody */
 
@@ -93,6 +96,13 @@ disconnect_sources(MwState *state)
 	state->effects = NULL;
 	state->swing_handler = 0;
 	state->cast_handler = 0;
+	if (state->player != NULL) {
+		if (state->damaged_handler != 0)
+			g_signal_handler_disconnect(state->player, state->damaged_handler);
+		g_object_remove_weak_pointer(G_OBJECT(state->player), (gpointer *)&state->player);
+	}
+	state->player = NULL;
+	state->damaged_handler = 0;
 	if (state->npcs != NULL) {
 		lf_npc_manager_set_draw_func(state->npcs, NULL, NULL, NULL);
 		g_object_remove_weak_pointer(G_OBJECT(state->npcs), (gpointer *)&state->npcs);
@@ -192,6 +202,8 @@ typedef struct {
 	GStrv        worn;
 	const gchar *weapon_model;
 	LfMwStance   stance;
+	const gchar *ammo_model;   /* gaps G8: a bow's arrows */
+	guint        ammo_count;
 } Look;
 
 static void
@@ -255,6 +267,26 @@ player_look(
 		                                                 lf_item_get_material(look));
 		out->stance = lf_mw_stance_for_weapon(lf_item_get_weapon_type(weapon),
 		                                      lf_mw_item_map_get_weapon_kind(map, template_index));
+	}
+
+	/* gaps G8: a bow shows the first ordinary arrows carried (the ones
+	 * the bow shoots), in the quiver and on the string */
+	if (out->stance == LF_MW_STANCE_BOW) {
+		LfItemCollection *items = lf_entity_get_items(LF_ENTITY(player));
+		guint i;
+
+		for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+			LfItem *item = lf_item_collection_get_item(items, i);
+
+			if (lf_item_get_group(item) != LF_ITEM_GROUP_WEAPONS ||
+			    lf_item_get_template_index(item) != LF_ITEM_TEMPLATE_ARROW ||
+			    lf_item_get_quest_uid(item) != 0)
+				continue;
+			out->ammo_model = lf_mw_layer_get_weapon_model(state->layer, LF_ITEM_TEMPLATE_ARROW,
+			                                               lf_item_get_material(item));
+			out->ammo_count = (guint)MAX(lf_item_get_stack_count(item), 0);
+			break;
+		}
 	}
 	return TRUE;
 }
@@ -357,6 +389,28 @@ on_spell_released(
 		lf_mw_actor_cast(state->arms, mesh);
 }
 
+/* gaps G8: a blow (or a script's damage) on a player with a shield and
+ * a drawn weapon raises the shield over the walk */
+static void
+on_player_damaged(
+	LfEntity       *entity,
+	gint            amount,
+	LfDamageSource  source,
+	LfEntity       *attacker,
+	gpointer        user_data
+){
+	MwState *state = (MwState *)user_data;
+
+	(void)entity;
+	(void)amount;
+	(void)attacker;
+	if (state->body == NULL || !lf_mw_actor_get_weapon_drawn(state->body))
+		return;
+	if (source == LF_DAMAGE_SOURCE_MELEE || source == LF_DAMAGE_SOURCE_HAND_TO_HAND ||
+	    source == LF_DAMAGE_SOURCE_RANGED || source == LF_DAMAGE_SOURCE_SCRIPT)
+		lf_mw_actor_block(state->body);
+}
+
 static gboolean draw_npc(LfNpc *npc, LfMobileNpc *walker, const gfloat *eye, gpointer user_data);
 
 /* follows the session's melee, the player's magic and the NPC manager */
@@ -374,7 +428,8 @@ connect_sources(
 	player = lf_session_get_player(game->session);
 	effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
 	npcs = option(game, "morrowind-npc-bodies") ? lf_session_get_npcs(game->session) : NULL;
-	if (melee == state->melee && effects == state->effects && npcs == state->npcs)
+	if (melee == state->melee && effects == state->effects && npcs == state->npcs &&
+	    (LfEntity *)player == state->player)
 		return;
 	disconnect_sources(state);
 	if (npcs == NULL)
@@ -389,6 +444,11 @@ connect_sources(
 		g_object_add_weak_pointer(G_OBJECT(effects), (gpointer *)&state->effects);
 		state->cast_handler = g_signal_connect(effects, "spell-released",
 		                                       G_CALLBACK(on_spell_released), state);
+	}
+	if (player != NULL) {
+		state->player = LF_ENTITY(player);
+		g_object_add_weak_pointer(G_OBJECT(player), (gpointer *)&state->player);
+		state->damaged_handler = g_signal_connect(player, "damaged", G_CALLBACK(on_player_damaged), state);
 	}
 	if (npcs != NULL) {
 		state->npcs = npcs;
@@ -507,8 +567,12 @@ lf_game_update_mw(
 	drawn = lf_session_get_melee(game->session) != NULL && lf_melee_is_ready(lf_session_get_melee(game->session));
 
 	if (option(game, "morrowind-bodies")) {
-		if (refresh_actor(state, &state->body, &state->body_key, &look, FALSE) != NULL)
+		if (refresh_actor(state, &state->body, &state->body_key, &look, FALSE) != NULL) {
+			/* gaps G8: the arrows carried */
+			lf_mw_actor_set_ammo(state->body, look.ammo_model, NULL);
+			lf_mw_actor_set_ammo_count(state->body, look.ammo_count);
 			step_actor(state->body, motion, phase, drawn, option(game, "morrowind-sheathing"), delta);
+		}
 	} else
 		g_clear_object(&state->body);
 	if (option(game, "morrowind-first-person")) {
