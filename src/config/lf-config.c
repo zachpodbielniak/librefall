@@ -662,6 +662,7 @@ enum {
 	PROP_VIDEO_SHARPEN,
 	PROP_AUDIO_OCCLUSION,
 	PROP_VIDEO_SKY_CLOUD_VOLUME,
+	PROP_VIDEO_RIVER_BEDS,
 
 	N_PROPS
 };
@@ -6297,6 +6298,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"Beer's-law absorption, sun shading) instead of stacked slices; needs video.sky-clouds "
 		"(gaps G8)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-river-beds:
+	 *
+	 * River beds cut into the landforms.
+	 */
+	properties[PROP_VIDEO_RIVER_BEDS] = g_param_spec_double("video-river-beds", NULL,
+		"Depth in metres of the river beds cut into the land along meandering lines (0: none); "
+		"applies to land streamed after the change; roads on hillsides are cut into benches "
+		"whenever video.landforms is on (gaps G8)",
+		0.0, 40.0, 0.0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

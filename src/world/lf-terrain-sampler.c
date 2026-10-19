@@ -18,6 +18,7 @@
  */
 
 #include "librefall.h"
+#include "world/lf-terrain-rivers-private.h"
 
 #include <float.h>
 #include <math.h>
@@ -78,6 +79,7 @@ struct _LfTerrainSampler {
 	 * same lock; NULL with video.landforms off) */
 	LrgTerrainDetail *landforms;
 	gdouble           landform_relief;
+	gdouble           river_depth;      /* gaps G8: river beds, metres (0 off) */
 	/* M15 (U15.1): the seabed lowered under the sea (under roads_lock) */
 	LfSeabed     *seabed;
 };
@@ -1029,11 +1031,91 @@ lf_terrain_sampler_set_landform_relief(
 		lrg_terrain_detail_set_ridge(detail, 0.55f);
 		lrg_terrain_detail_set_warp(detail, 0.35f);
 	}
+	if (detail != NULL || self->river_depth > 0.0) {
+		/* gaps G8: the river beds ride on the same generator */
+		if (detail == NULL) {
+			detail = lrg_terrain_detail_new(LF_WORLD_LOOK_LANDFORM_SEED);
+			lrg_terrain_detail_set_amplitude(detail, 0.0f);
+		}
+		lrg_terrain_detail_set_rivers(detail, (gfloat)self->river_depth, 0.035f, 1500.0);
+	}
 	g_mutex_lock(&self->roads_lock);
 	g_clear_object(&self->landforms);
 	self->landforms = detail;
 	self->landform_relief = relief;
 	g_mutex_unlock(&self->roads_lock);
+}
+
+void
+lf_terrain_sampler_set_river_depth(
+	LfTerrainSampler *self,
+	gdouble           depth
+){
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+
+	self->river_depth = isfinite(depth) ? CLAMP(depth, 0.0, 40.0) : 0.0;
+	/* rebuild the generator with the new depth */
+	lf_terrain_sampler_set_landform_relief(self, self->landform_relief);
+}
+
+guint
+lf_terrain_cut_roads(
+	gfloat       *heights,
+	const guint8 *tilemap,
+	gboolean      has_rect,
+	gfloat        rect_x_min,
+	gfloat        rect_x_max,
+	gfloat        rect_y_min,
+	gfloat        rect_y_max
+){
+	g_autofree guint8 *road = NULL;
+	g_autofree gfloat *result = NULL;
+	guint changed;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(heights != NULL && tilemap != NULL, 0);
+
+	/* the samples that are a corner of a road tile */
+	road = g_new0(guint8, N_HEIGHTS);
+	for (y = 0; y < TDIM; y++) {
+		for (x = 0; x < TDIM; x++) {
+			gint i;
+
+			if ((tilemap[y * TDIM + x] & LF_TERRAIN_TILE_RECORD_MASK) != 46)
+				continue;
+			i = y * HDIM + x;
+			road[i] = road[i + 1] = road[i + HDIM] = road[i + HDIM + 1] = 1;
+		}
+	}
+	result = g_memdup2(heights, N_HEIGHTS * sizeof(gfloat));
+	changed = 0;
+	for (y = 1; y < HDIM - 1; y++) {
+		for (x = 1; x < HDIM - 1; x++) {
+			gint i;
+			gfloat sum;
+			guint n;
+
+			i = y * HDIM + x;
+			if (road[i])
+				continue;
+			if (has_rect && (gfloat)x >= rect_x_min && (gfloat)x < rect_x_max &&
+			    (gfloat)y >= rect_y_min && (gfloat)y < rect_y_max)
+				continue;
+			sum = 0.0f;
+			n = 0;
+			if (road[i - 1]) { sum += heights[i - 1]; n++; }
+			if (road[i + 1]) { sum += heights[i + 1]; n++; }
+			if (road[i - HDIM]) { sum += heights[i - HDIM]; n++; }
+			if (road[i + HDIM]) { sum += heights[i + HDIM]; n++; }
+			if (n == 0)
+				continue;
+			result[i] = 0.5f * heights[i] + 0.5f * sum / (gfloat)n;
+			changed++;
+		}
+	}
+	memcpy(heights, result, N_HEIGHTS * sizeof(gfloat));
+	return changed;
 }
 
 gdouble
@@ -1275,6 +1357,7 @@ lf_terrain_sampler_sample(
 	g_autofree guint8 *tile_data = NULL;
 	g_autoptr(LfRoadNetwork) roads = NULL;
 	g_autoptr(LrgTerrainDetail) landforms = NULL;
+	guint painted;
 	g_autofree gfloat *classic = NULL;
 	g_autoptr(LfSeabed) seabed = NULL;
 	g_autofree gfloat *raw = NULL;
@@ -1364,13 +1447,20 @@ lf_terrain_sampler_sample(
 	 * ground is classified and before the marching squares blend it,
 	 * then the heights under the road are smoothed */
 	roads = lf_terrain_sampler_get_roads(self);
-	if (roads != NULL && tile_data != NULL &&
-	    lf_road_network_paint(roads, map_pixel_x, map_pixel_y, tile_data, sample->tilemap,
-	                          sample->location != NULL, sample->rect.x_min, sample->rect.x_max,
-	                          sample->rect.y_min, sample->rect.y_max) > 0)
+	painted = 0;
+	if (roads != NULL && tile_data != NULL)
+		painted = lf_road_network_paint(roads, map_pixel_x, map_pixel_y, tile_data, sample->tilemap,
+		                                sample->location != NULL, sample->rect.x_min,
+		                                sample->rect.x_max, sample->rect.y_min, sample->rect.y_max);
+	if (painted > 0)
 		lf_road_network_smooth(sample->heights, sample->tilemap, sample->location != NULL,
 		                       sample->rect.x_min, sample->rect.x_max, sample->rect.y_min,
 		                       sample->rect.y_max);
+	/* gaps G8: with landforms on, a road on a hillside sits on a cut bench */
+	if (painted > 0 && landforms != NULL)
+		(void)lf_terrain_cut_roads(sample->heights, sample->tilemap, sample->location != NULL,
+		                           sample->rect.x_min, sample->rect.x_max, sample->rect.y_min,
+		                           sample->rect.y_max);
 	lf_terrain_tiles_assign(tile_data, n_tile_data, sample->tilemap, N_TILES, TRUE);
 	for (i = 0; i < N_TILES; i++) {
 		if (sample->tilemap[i] == 0xff)
