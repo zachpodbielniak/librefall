@@ -694,6 +694,63 @@ test_path_round_wall(void)
 	realm_teardown(&realm);
 }
 
+/* the gaps unit: a 20 x 10 room cut by a pit from x = 8 to 12 (no floor) */
+static GArray *
+pit_room(void)
+{
+	GArray *tris;
+
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 8, 10);
+	floor_rect(tris, 12, 0, 20, 10);
+	return tris;
+}
+
+/* the gaps unit: an imp flies over the pit at the player it sees; a rat
+ * finds no way and stays on its side */
+static void
+test_flying(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	gdouble pos[3];
+	gboolean over;
+	gboolean reached;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, FALSE, FALSE);
+	tris = pit_room();
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Imp", MOBILE_IMP, 15.0, 2.0, 200, 1);
+	add_foe(&foes, 11, "Rat", MOBILE_RAT, 15.0, 8.0, 200, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	realm_start(&realm);
+
+	join(&realm, "bot-aldo", ROOM, 5.0, 2.0);
+	g_assert_true(lrg_nav_level_is_baked(lf_server_world_get_room_level(world_of(&realm), ROOM)));
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_TAUNT, entity(&realm, ROOM, 10), NULL);
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_TAUNT, entity(&realm, ROOM, 11), NULL);
+	over = FALSE;
+	reached = FALSE;
+	for (i = 0; i < 300 && !reached; i++) {
+		advance(&realm, 0.05);
+		foe_state(&realm, ROOM, 10, NULL, pos);
+		if (pos[0] > 8.5 && pos[0] < 11.5)
+			over = TRUE;
+		reached = flat(pos, 5.0, 2.0) <= 2.0;
+	}
+	g_assert_true(over);
+	g_assert_true(reached);
+	/* the rat never left its floor */
+	g_assert_true(foe_state(&realm, ROOM, 11, NULL, pos));
+	g_assert_cmpfloat(pos[0], >=, 11.5);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.flights, >, 0);
+	realm_teardown(&realm);
+}
+
 static void
 test_doors(void)
 {
@@ -1309,6 +1366,387 @@ test_bots_at_range(void)
 	realm_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit (M15 .. M17)                                         */
+
+#define HEAL_AREA "area-around-caster;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"
+#define FIRE_AREA "area-around-caster;fire;Damage-Health:1,0,1,0,0,1,6,6,0,0,1"
+#define FIRE_BURST "area-at-range;fire;Damage-Health:1,0,1,0,0,1,6,6,0,0,1"
+
+/* a friend's heal is welcome: no saving throw on its magnitude, and an
+ * area heal reaches the group's members without the harm guard */
+static void
+test_friendly_spells(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	static const guint8 strong[8] = { 50, 40, 100, 50, 50, 40, 50, 100 };
+	guint64 brin;
+	guint first;
+	guint before;
+	guint gained;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, TRUE, FALSE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 20, 10);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 11, "Rat", MOBILE_RAT, 18.0, 9.0, 400, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-aggro-radius", 0.0, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 5.0, 5.0);
+	join(&realm, "bot-brin", ROOM, 6.5, 5.0);
+	join(&realm, "bot-cara", ROOM, 5.0, 6.5);
+	brin = lf_server_get_player_entity_id(realm.server, "bot-brin");
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-aldo", "Spellsword", 20, 100,
+	                                          60000, NULL));
+	/* a strong will and all the luck: the classic saving throw would cut
+	 * almost every heal's magnitude */
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-brin", "Knight", 5, 200, 20,
+	                                          strong));
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-cara", "Knight", 5, 200, 20,
+	                                          strong));
+	/* wounded in a duel (blows: a strong will shrugs off the bolts) */
+	realm.harm = LF_SERVER_HARM_YIELD;
+	lf_server_world_set_harm_func(world_of(&realm), harm_guard, &realm, NULL);
+	for (i = 0; i < 2000 && (vitals(&realm, "bot-brin").health > 60 ||
+	                         vitals(&realm, "bot-cara").health > 60); i++) {
+		if (vitals(&realm, "bot-brin").health > 60)
+			act(&realm, "bot-aldo", LF_WORLD_ACTION_ATTACK, brin, NULL);
+		advance(&realm, 0.06);
+		if (vitals(&realm, "bot-cara").health > 60)
+			act(&realm, "bot-aldo", LF_WORLD_ACTION_ATTACK,
+			    lf_server_get_player_entity_id(realm.server, "bot-cara"), NULL);
+		advance(&realm, 0.06);
+	}
+	lf_server_world_set_harm_func(world_of(&realm), NULL, NULL, NULL);
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, <=, 60);
+	g_assert_cmpuint(vitals(&realm, "bot-cara").health, <=, 60);
+	party_command(&realm, "bot-aldo", LF_PARTY_COMMAND_INVITE, "bot-brin");
+	party_command(&realm, "bot-brin", LF_PARTY_COMMAND_ACCEPT, "bot-aldo");
+	advance(&realm, 0.5);
+
+	/* --- every touch heal at the friend lands whole: the same gain each
+	 * time, never cut by a made saving throw --- */
+	first = 0;
+	for (i = 0; i < 6; i++) {
+		before = vitals(&realm, "bot-brin").health;
+		forget(&realm, "bot-aldo");
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, brin, HEAL_TOUCH);
+		g_assert_cmpuint(heard(&realm, "bot-aldo", "refused:"), ==, 0);
+		g_assert_cmpuint(heard(&realm, "bot-aldo", "spell:Heal-Health:landed:"), ==, 1);
+		gained = vitals(&realm, "bot-brin").health - before;
+		g_assert_cmpuint(gained, >, 0);
+		if (first == 0)
+			first = gained;
+		g_assert_cmpuint(gained, ==, first);
+		advance(&realm, 0.5);
+	}
+
+	/* --- an area heal around the caster: the member within 4 m heals,
+	 * the stranger beside her is left alone (no harm guard asked, none
+	 * set: nothing refused, nothing harmed) --- */
+	before = vitals(&realm, "bot-brin").health;
+	gained = vitals(&realm, "bot-cara").health;
+	realm.harmed = 0;
+	forget(&realm, "bot-aldo");
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, 0, HEAL_AREA);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "refused:"), ==, 0);
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, ==, before + first);
+	g_assert_cmpuint(vitals(&realm, "bot-cara").health, ==, gained);
+	g_assert_cmpuint(realm.harmed, ==, 0);
+
+	/* --- a fire area around the caster still spares the friend without
+	 * a guard (hostile spells ask it) --- */
+	before = vitals(&realm, "bot-brin").health;
+	advance(&realm, 0.5);
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, 0, FIRE_AREA);
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, ==, before);
+	realm_teardown(&realm);
+}
+
+/* a foe's area spell reaches every player round it (and round where its
+ * burst lands), not only its target */
+static void
+test_foe_area(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	static const guint8 weak[8] = { 50, 40, 5, 50, 50, 40, 50, 5 };
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, TRUE, TRUE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, -10, -10, 40, 20);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 12, "Imp", MOBILE_IMP, 5.0, 5.0, 400, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-aggro-radius", 0.0, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 6.0, 5.0);
+	join(&realm, "bot-brin", ROOM, 5.0, 7.0);
+	join(&realm, "bot-cara", ROOM, 20.0, 5.0);
+	for (i = 0; i < 3; i++)
+		g_assert_true(lf_server_world_shape_guest(world_of(&realm),
+		                                          i == 0 ? "bot-aldo" : (i == 1 ? "bot-brin" : "bot-cara"),
+		                                          "Knight", 5, 100, 20, weak));
+	if (!lf_server_world_foe_cast(world_of(&realm), ROOM, 12, "bot-aldo", FIRE_AREA)) {
+		g_test_skip("the imp has no classic body in this build's catalog");
+		realm_teardown(&realm);
+		return;
+	}
+	/* around the imp: its target and the one beside it, not the far one */
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "spell:Imp:"), ==, 1);
+	g_assert_cmpuint(heard(&realm, "bot-brin", "spell:Imp:"), ==, 1);
+	g_assert_cmpuint(heard(&realm, "bot-cara", "spell:Imp:"), ==, 0);
+
+	/* --- a burst at range: lands where it was aimed (by the far one) and
+	 * takes whoever stands round there --- */
+	place(&realm, "bot-brin", 21.0, 6.0);
+	forget(&realm, "bot-brin");
+	forget(&realm, "bot-cara");
+	forget(&realm, "bot-aldo");
+	g_assert_true(lf_server_world_foe_cast(world_of(&realm), ROOM, 12, "bot-cara", FIRE_BURST));
+	advance(&realm, 1.5);
+	g_assert_cmpuint(heard(&realm, "bot-cara", "spell:Imp:"), ==, 1);
+	g_assert_cmpuint(heard(&realm, "bot-brin", "spell:Imp:"), ==, 1);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "spell:Imp:"), ==, 0);
+	realm_teardown(&realm);
+}
+
+/* the realm's blows, casts and picks raise the realm character's skills */
+static void
+test_skills(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	guint64 rat;
+	guint uses;
+	gint hand;
+	gint destruction;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, TRUE, FALSE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 20, 10);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 6.0, 5.0, 60000, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-aggro-radius", 0.0, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 5.0, 5.0);
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-aldo", "Spellsword", 1, 100,
+	                                          60000, NULL));
+	rat = entity(&realm, ROOM, 10);
+	g_assert_cmpint(lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_HAND_TO_HAND, &uses),
+	                ==, LF_SERVER_CHARACTER_DEFAULT_SKILL);
+	g_assert_cmpuint(uses, ==, 0);
+
+	/* --- bare-handed blows: hand-to-hand and critical strike --- */
+	for (i = 0; i < 40; i++) {
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_ATTACK, rat, NULL);
+		advance(&realm, 0.06);
+	}
+	hand = lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_HAND_TO_HAND, NULL);
+	g_assert_cmpint(hand, >, LF_SERVER_CHARACTER_DEFAULT_SKILL);
+	g_assert_cmpint(lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_CRITICAL_STRIKE,
+	                                          NULL), >, LF_SERVER_CHARACTER_DEFAULT_SKILL);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "skill:hand-to-hand:"), >=, 1);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "skill:hand-to-hand:raised:11"), ==, 1);
+
+	/* --- casts: the school of the spell's effect --- */
+	destruction = lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_DESTRUCTION, NULL);
+	for (i = 0; i < 30; i++) {
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, rat, TOUCH);
+		advance(&realm, 0.1);
+	}
+	g_assert_cmpint(lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_DESTRUCTION, NULL),
+	                >, destruction);
+	/* a school it never used stays where it was */
+	g_assert_cmpint(lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_ALTERATION, &uses),
+	                ==, LF_SERVER_CHARACTER_DEFAULT_SKILL);
+	g_assert_cmpuint(uses, ==, 0);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.skills_raised, >=, 3);
+	realm_teardown(&realm);
+}
+
+static gboolean
+on_damage_cancel(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)user_data;
+	if (g_strcmp0(lf_hook_event_get_string(event, "target-kind"), "monster") == 0 &&
+	    lf_hook_event_get_boolean(event, "server", FALSE))
+		lf_hook_event_set_int(event, "amount", 0);
+	return FALSE;
+}
+
+static gboolean
+on_skill_gain(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)user_data;
+	lf_hook_event_set_int(event, "value", lf_hook_event_get_int(event, "value", 0) * 1000);
+	return FALSE;
+}
+
+/* the damage hook and the formula hooks run on the server's bus */
+static void
+test_server_hooks(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	LfHookBus *bus;
+	guint health;
+	guint64 rat;
+	guint id;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, TRUE, FALSE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 20, 10);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 6.0, 5.0, 400, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-aggro-radius", 0.0, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 5.0, 5.0);
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-aldo", "Spellsword", 20, 100,
+	                                          60000, NULL));
+	rat = entity(&realm, ROOM, 10);
+	bus = lf_server_mods_get_hooks(lf_server_get_mods(realm.server));
+	g_assert_nonnull(bus);
+
+	/* --- a damage handler on the server's bus cancels every hit on a foe:
+	 * blows and spells alike take nothing --- */
+	id = lf_hook_bus_connect(bus, LF_HOOK_DAMAGE, on_damage_cancel, NULL, NULL,
+	                         LF_HOOK_PRIORITY_DEFAULT);
+	for (i = 0; i < 20; i++) {
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_ATTACK, rat, NULL);
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, rat, TOUCH);
+		advance(&realm, 0.1);
+	}
+	foe_state(&realm, ROOM, 10, &health, NULL);
+	g_assert_cmpuint(health, ==, 400);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "damaged:Rat:"), ==, 0);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.damage_hooked, >, 0);
+	lf_hook_bus_disconnect(bus, id);
+	/* the client session's own bus (none here) is back once the realm acted */
+	g_assert_true(lf_formula_hooks_get_bus() != bus);
+
+	/* --- the skill-gain formula on the server's bus: a thousand uses a
+	 * blow, a point at once --- */
+	id = lf_hook_bus_connect(bus, LF_HOOK_FORMULA_SKILL_GAIN, on_skill_gain, NULL, NULL,
+	                         LF_HOOK_PRIORITY_DEFAULT);
+	i = (guint)lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_HAND_TO_HAND, NULL);
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_ATTACK, rat, NULL);
+	g_assert_cmpint(lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_HAND_TO_HAND, NULL),
+	                ==, (gint)i + 1);
+	lf_hook_bus_disconnect(bus, id);
+	/* and without the handler the blows hurt again */
+	for (i = 0; i < 40 && health == 400; i++) {
+		advance(&realm, 0.1);
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_ATTACK, rat, NULL);
+		foe_state(&realm, ROOM, 10, &health, NULL);
+	}
+	g_assert_cmpuint(health, <, 400);
+	realm_teardown(&realm);
+}
+
+/* the enhanced combat moves on the server (foe-tactics) */
+static void
+run_tactics(
+	gboolean             tactics,
+	guint                level,
+	LfServerCombatStats *out
+){
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, FALSE, FALSE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, -30, -30, 30, 30);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 10.0, 0.0, 60000, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-tactics", tactics, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 0.0, 0.0);
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-aldo", "Knight", level, 60000,
+	                                          20, NULL));
+	for (i = 0; i < 300; i++)
+		advance(&realm, 0.1);
+	lf_server_world_get_combat_stats(world_of(&realm), out);
+	realm_teardown(&realm);
+}
+
+static void
+test_tactics(void)
+{
+	LfServerCombatStats stats;
+
+	/* --- off: the classic chase --- */
+	run_tactics(FALSE, 20, &stats);
+	g_assert_cmpuint(stats.retreats, ==, 0);
+	g_assert_cmpuint(stats.strafes, ==, 0);
+	/* --- a rat facing a far stronger player mostly keeps away --- */
+	run_tactics(TRUE, 20, &stats);
+	g_assert_cmpuint(stats.retreats, >, 0);
+	/* --- facing a weaker one it closes in, sidestepping now and then --- */
+	run_tactics(TRUE, 1, &stats);
+	g_assert_cmpuint(stats.strafes, >, 0);
+}
+
+/* the game's arrow already landed: the realm lands it at once */
+static void
+test_landed_shot(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	g_autoptr(GVariant) payload = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	guint64 rat;
+	Realm realm;
+
+	realm_setup(&realm, TRUE, FALSE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 60, 10);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 40.0, 5.0, 400, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-aggro-radius", 0.0, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 5.0, 5.0);
+	g_assert_true(lf_server_world_equip_guest(world_of(&realm), "bot-aldo", LONG_BOW, 3, NULL));
+	rat = entity(&realm, ROOM, 10);
+	/* 35 m at 35 m/s is a second's flight; landed, it strikes at the next tick */
+	payload = g_variant_ref_sink(g_variant_new("(ytsu)", (guint8)LF_WORLD_ACTION_SHOOT, rat, "",
+	                                           LF_WORLD_ACTION_LANDED));
+	g_assert_true(lf_server_world_handle(world_of(&realm), "bot-aldo", LF_ONLINE_OPCODE_WORLD_ACTION,
+	                                     payload));
+	advance(&realm, 0.05);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "damaged:Rat:arrow:") +
+	                 heard(&realm, "bot-aldo", "missed:Rat:arrow:"), ==, 1);
+	g_assert_cmpint(lf_server_world_get_skill(world_of(&realm), "bot-aldo", LF_SKILL_ARCHERY, NULL),
+	                >=, 1);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.landed_shots, ==, 1);
+	realm_teardown(&realm);
+}
+
 gint
 main(
 	gint    argc,
@@ -1317,6 +1755,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/server-combat/path-round-wall", test_path_round_wall);
 	g_test_add_func("/server-combat/doors", test_doors);
+	g_test_add_func("/server-combat/flying", test_flying);
 	g_test_add_func("/server-combat/shots", test_shots);
 	g_test_add_func("/server-combat/ranged-foes", test_ranged_foes);
 	g_test_add_func("/server-combat/spells", test_spells);
@@ -1325,5 +1764,11 @@ main(
 	g_test_add_func("/server-combat/party-spells", test_party_spells);
 	g_test_add_func("/server-combat/memory", test_memory);
 	g_test_add_func("/server-combat/bots-at-range", test_bots_at_range);
+	g_test_add_func("/server-combat/friendly-spells", test_friendly_spells);
+	g_test_add_func("/server-combat/foe-area", test_foe_area);
+	g_test_add_func("/server-combat/skills", test_skills);
+	g_test_add_func("/server-combat/server-hooks", test_server_hooks);
+	g_test_add_func("/server-combat/tactics", test_tactics);
+	g_test_add_func("/server-combat/landed-shot", test_landed_shot);
 	return g_test_run();
 }

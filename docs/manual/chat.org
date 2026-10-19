@@ -26,6 +26,7 @@ Bind the =chat= action (type one line) and the =chat-window= action (the chat wi
 | =/g TEXT=, =/realm TEXT= | the realm channel |
 | =/trade TEXT= | the trade channel |
 | =/c CHANNEL TEXT= | a channel you joined |
+| =/region TEXT= | everyone in your region of the Iliac Bay (the realm must know the map; shown on the realm tab) |
 | =/join CHANNEL=, =/leave CHANNEL= | join or leave a channel (=realm=, =trade= or your own name; up to 10) |
 | =/who [PART]= | who is online (names containing PART) |
 

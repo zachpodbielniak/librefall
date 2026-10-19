@@ -53,6 +53,10 @@
  *               the big content's ledger (sigils, Firmament, lockouts,
  *               clears; the empty ledger for a v5 character)
  *     "inventory" v1, "mailbox" v1, "receipts" v1
+ *     "progress" v1 (the gaps unit, a new section of the character
+ *               record): skill-uses aq (35, the uses tallied towards
+ *               each skill's next point on the server); a record
+ *               without it has tallied nothing
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
  *     "memory" v3 (U17.5) adds places a(uddddu): where each living foe
@@ -77,7 +81,9 @@
  *               changes no section
  *   house record (M18 U18.1, from format 5): "house" v1 {id s,
  *               region i}, "listings" v1 {entries aa{sv}}, "history" v1
- *               {kinds a{sv}: kind -> a(xx) price and time}
+ *               {kinds a{sv}: kind -> a(xx) price and time}; v2 (the
+ *               gaps unit) a(xxs): price, time and the buyer's name
+ *               ("" for a sale the step 1 -> 2 converted)
  *   deliveries record (M18 U18.1, from format 5; U18.1 called it
  *               "mailbox", which M17's mail already was): "mailbox" v1
  *               {next t, entries aa{sv}}, the market's deliveries and
@@ -98,7 +104,9 @@
  *               integration) gives each wagon its cargo aa{sv}, the last
  *               takes from it ("taken" aa{sv}) and "next-cargo" t, and
  *               the section "returned" a{sv} (an account's last cargo
- *               handed back); v1 wagons held nothing
+ *               handed back); v1 wagons held nothing; v3 (the
+ *               gaps unit) lets a cargo entry be coins ("gold" x
+ *               instead of "item"); a v2 list held items only
  *   format 8 (M19 U19.1, the group finder): every kind a step that
  *               changes nothing
  *   finder record (U19.1, from format 8)
@@ -172,7 +180,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define MARKET_SECTION_VERSION     (1)
 #define HOUSE_SECTION_VERSION      (1)
 #define LISTINGS_SECTION_VERSION   (1)
-#define HISTORY_SECTION_VERSION    (1)
+#define HISTORY_SECTION_VERSION    (2)
 #define DELIVERIES_SECTION_VERSION (1)
 /* M18 (U18.2) */
 #define CRAFTING_SECTION_VERSION    (1)
@@ -181,7 +189,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* M18 (U18.3): the realm's and an account's "estate", a business, the warden */
 #define ESTATE_SECTION_VERSION      (1)
 #define BUSINESS_SECTION_VERSION    (1)
-#define WAGONS_SECTION_VERSION      (2)
+#define WAGONS_SECTION_VERSION      (3)   /* 3: the gaps unit */
 /* M19 (U19.1): the group finder */
 #define QUEUE_SECTION_VERSION       (1)
 #define INSTANCES_SECTION_VERSION   (1)
@@ -193,6 +201,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 
 /* how many record kinds there are (the migrators' table) */
 #define RECORD_KINDS ((guint)LF_SERVER_RECORD_PVP + 1)
+/* the gaps unit (M15 .. M17): a new section of the character record */
+#define PROGRESS_SECTION_VERSION  (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -1073,6 +1083,87 @@ wagons_section_1_to_2(
 	return dict_set(with_wagons, "returned", g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
 }
 
+/*
+ * wagons v2 -> v3 (the gaps unit): a wagon's cargo may hold coins, an
+ * entry with "gold" (x) instead of "item" (the owner's gold loaded into
+ * it; M18 left the gold in a wagon the player's).  Every v2 entry is an
+ * item, so the lists are kept as they are; the step checks the shape so
+ * a broken section is refused with its name.
+ */
+static GVariant *
+wagons_section_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) wagons = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "wagons v2 is not a dictionary");
+		return NULL;
+	}
+	wagons = g_variant_lookup_value(state, "wagons", NULL);
+	if (wagons != NULL && !g_variant_is_of_type(wagons, G_VARIANT_TYPE("aa{sv}"))) {
+		step_failed(error, "wagons v2: the wagons are not aa{sv}");
+		return NULL;
+	}
+	return g_variant_ref(state);
+}
+
+/*
+ * history v1 -> v2 (the gaps unit): a house's price history keeps who
+ * bought each sale (M18 kept prices, not buyers).  Every v1 sale (xx)
+ * becomes (xxs) with an empty buyer: who bought it was never written.
+ */
+static GVariant *
+history_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) kinds = NULL;
+	GVariantBuilder converted;
+	GVariantIter iter;
+	const gchar *kind;
+	GVariant *list;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "history v1 is not a dictionary");
+		return NULL;
+	}
+	kinds = g_variant_lookup_value(state, "kinds", NULL);
+	if (kinds == NULL)
+		return g_variant_ref(state);
+	if (!g_variant_is_of_type(kinds, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "history v1: its kinds are not a{sv}");
+		return NULL;
+	}
+	g_variant_builder_init(&converted, G_VARIANT_TYPE_VARDICT);
+	g_variant_iter_init(&iter, kinds);
+	while (g_variant_iter_next(&iter, "{&sv}", &kind, &list)) {
+		GVariantBuilder sales;
+		GVariantIter sale_iter;
+		gint64 price;
+		gint64 time;
+
+		if (!g_variant_is_of_type(list, G_VARIANT_TYPE("a(xx)"))) {
+			g_variant_unref(list);
+			g_variant_builder_clear(&converted);
+			step_failed(error, "history v1: a kind's sales are not a(xx)");
+			return NULL;
+		}
+		g_variant_builder_init(&sales, G_VARIANT_TYPE("a(xxs)"));
+		g_variant_iter_init(&sale_iter, list);
+		while (g_variant_iter_next(&sale_iter, "(xx)", &price, &time))
+			g_variant_builder_add(&sales, "(xxs)", price, time, "");
+		g_variant_builder_add(&converted, "{sv}", kind, g_variant_builder_end(&sales));
+		g_variant_unref(list);
+	}
+	return dict_set(state, "kinds", g_variant_builder_end(&converted));
+}
+
 /* a format step of a record kind it did not change */
 static gboolean
 unchanged_document_step(
@@ -1234,6 +1325,7 @@ build_migrator(LfServerRecordKind kind)
 	} else if (kind == LF_SERVER_RECORD_CHARACTER) {
 		lrg_save_migrator_set_section_version(migrator, "character", CHARACTER_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "progress", PROGRESS_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "character: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"character", NULL, &error) &&
@@ -1309,7 +1401,10 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "house", HOUSE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "listings", LISTINGS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "history", HISTORY_SECTION_VERSION);
-		ok = add_unchanged_steps(migrator, "house", kind_first_format(kind), 0, &error);
+		ok = add_unchanged_steps(migrator, "house", kind_first_format(kind), 0, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "history", 1,
+		         "history: the buyer of each sale (the gaps unit)",
+		         history_section_1_to_2, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_DELIVERIES) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", DELIVERIES_SECTION_VERSION);
 		ok = add_unchanged_steps(migrator, "deliveries", kind_first_format(kind), 0, &error);
@@ -1329,7 +1424,10 @@ build_migrator(LfServerRecordKind kind)
 		ok = add_unchanged_steps(migrator, "warden", kind_first_format(kind), 0, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "wagons", 1,
 		         "wagons: the cargo the realm holds (the M18 integration)",
-		         wagons_section_1_to_2, NULL, NULL, &error);
+		         wagons_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "wagons", 2,
+		         "wagons: coins in the cargo (the gaps unit)",
+		         wagons_section_2_to_3, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_FINDER) {
 		/* M19 (U19.1): begins at format 8 */
 		lrg_save_migrator_set_section_version(migrator, "queue", QUEUE_SECTION_VERSION);
@@ -2462,6 +2560,7 @@ typedef struct {
 static const SectionInfo character_sections[] = {
 	{ "character", CHARACTER_SECTION_VERSION },
 	{ "inventory", INVENTORY_SECTION_VERSION },
+	{ "progress", PROGRESS_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo mailbox_sections[] = {

@@ -1753,32 +1753,6 @@ The player's online party or raid group, as the server last described it, and th
 | =answer(accept, [inviter])= | accepts (truthy) or declines the latest (or that inviter's) invitation |
 | =roll(choice, [id])= | rolls ="need"=, ="greed"= or ="pass"= for the oldest open roll (or roll =id=); =false= without one |
 | =frames()= | how many party frames the HUD shows (on a 1280x720 screen) |
-** lf.sea (=src/scripting/lf-script-api-sea.c=, M15 U15.1; [[file:../sea/00_index.org][sea/]])
-
-Ships, the helm, the harbours, the wind and deep water.  The model functions need a session (headless too) and, to own or board a ship or trade, =sea.enabled=; =open=, =window_take= and =window_lines= need the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Types, states, places, services and regions are the enums' nicks; points are Daggerfall world coordinates (X east, Z north, 40 units a metre).  At the helm the player's own movement (=lf.player.move=) steers: forward rows (or sets sail without oars), with run it sets the sails, right puts the helm over.  Refusals raise their sentence.
-
-| Function | Returns |
-|----------+---------|
-| =enabled()= | =sea.enabled= |
-| =types()=, =type(type)= | ="rowboat,sloop,cog,caravel,carrack"=; ="name\tprice\thull\tcargo\tcrew-min\tcrew-max\toars\tsail\tturn\tdepth"= |
-| =list()=, =ship(id)= | owned ids oldest first (="1,2"=); ="type\tname\tstate\thull\tcrew\tcargo\tx\tz\theading\tspeed\tsail\tdraft\tharbour\tberth"= (an unknown id raises) |
-| =add(type [, name])=, =remove(id)= | the new id (owned, placed nowhere yet); =true= |
-| =place(id, x, z, heading)=, =berth(id, harbour, index)= | =true= (at anchor there; tied up there) |
-| =set_crew(id, hands)=, =set_cargo(id, kg)= | =true= (hands clamped to her maximum) |
-| =harbour()=, =harbour_at(map_x, map_y)= | the harbour the player is at, the pixel's harbour id (="100,200"=), or =nil= |
-| =harbour_info(id)= | ="name\tmap_x\tmap_y\tberths\tdepth\theading"= |
-| =place_of(id, place [, index])=, =go_to(id, place [, index])= | ="x,z,heading"=; =true= (the player there: on land, or in the water at a berth) |
-| =board([id])=, =leave()=, =helm()= | =true=; =true=; the ship at the helm, 0 for none |
-| =anchor([down])=, =sail([value])= | the anchor (set when given); the canvas set, 0 .. 1 (set when given) |
-| =wind()=, =set_wind(towards, speed)=, =clear_wind()= | ="towards,speed"=; =true= (a fixed wind for scripts); =true= |
-| =depth([x, z])=, =region([x, z])=, =deep([x, z])= | metres of water, the sea region, deep water (the player's when no point) |
-| =coast(map_x, map_y)=, =shore(map_x, map_y)= | the pixel's place on the coast; its shoreline points (every fourth cell) |
-| =sea_level()=, =world()= | engine Y of the surface (or =nil=); the player's ="x,z"= (or =nil= inside) |
-| =offers(service [, harbour])=, =take(service, index [, harbour])= | ="action\tprice\tavailable\tlabel"= lines joined by ="\n"=; =true= |
-| =lit()=, =lighthouse()= | the lighthouses burn; ="bearing,distance"= of the nearest light or =nil= |
-| =describe()= | the helm's HUD line, or =nil= |
-| =open(service)=, =window_take(index)=, =window_lines()= | the harbour window; a row taken as a click and Take; its lines, =nil= closed |
-
 ** lf.multibox (=src/scripting/lf-script-api-multibox.c=, M16 U16.4; [[file:../online/multiboxing.org][online/multiboxing.org]])
 
 Multiboxing: =/follow=, =/assist=, =/target= and the local key broadcast, as the slash commands do them.  Without the =online= feature (no =LfMultibox= on the session) reads return empty values and actions =false=; a refused action returns =false= and logs why at debug level.
@@ -1820,6 +1794,8 @@ What a server-side mod reaches inside =librefall-server=: the server is found th
 | =state_step(from, fn)= | a version, a function name | =true= | =fn(text)= converts the state from =from= to =from + 1= (the server-side =lf.save.register_step=) |
 | =state_get()= | none | string or nil | the stored state, converted by the steps on the first read; raises when the stored version is newer than the mod's or a step is missing |
 | =state_set(text)= | UTF-8 text up to 16 MiB | =true= | written at the next save (every minute, a suspension, the stop); raises when the stored state is newer |
+| =place_station(room, station, x, y, z)= | a room key, a station of the professions table, where it stands in the room's frame | =true= | the gaps unit: a crafting station on the realm (=lf_server_crafting_place_station()=); raises for an unknown station or a bad room |
+| =clear_stations(room)= | a room key | how many were placed there | takes the room's placed stations away |
 
 The server's hook points (=server-player-joined=, =server-player-left=, =server-room-opened=, =server-room-closed=, =server-chat=, =server-command=) and the formula hooks (the realm's rules) are connected with =lf.on()= as usual ([[file:../hooks/reference.org][hooks/reference.org]]).
 
@@ -1890,6 +1866,9 @@ Online real estate, businesses, investments between players and the wagon warden
 | =open_venture(deed, unit_price, units)=, =invest(venture, units)=, =dividend(venture, amount)=, =close_venture(venture[, buyback])= | a request id |
 | =park_wagon(wagon, kind)= | a request id: the wagon where the server knows the player stands |
 | =wagon_key(wagon, account[, grant])=, =open_wagon(owner, wagon)=, =unpark_wagon(wagon)=, =retrieve_wagon(wagon)= | a request id |
+| =load_wagon(wagon)= | how many loads went (the gaps unit): every item of the player's M10 wagon (its gold pieces as coins) into the warden's keeping, each journaled and taken out of the wagon's cargo when the realm holds it (=lf_online_estate_load_wagon()=) |
+| =take_cargo(owner, wagon, cargo)= | a request id (the gaps unit): one cargo entry out (an item into the pack, coins into the gold), journaled (=lf_online_estate_take_cargo()=) |
+| =pending_carries()= | the journaled loads and takes not answered yet |
 
 ** lf.finder (=src/scripting/lf-script-api-finder.c=, M19 U19.1; [[file:../online/finder.org][online/finder.org]])
 

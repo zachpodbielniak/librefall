@@ -2064,6 +2064,74 @@ test_v2_world_bosses_lockouts(
 	g_test_message("refused: %s", error->message);
 }
 
+/*
+ * test_v2_sea_gaps:
+ * The gaps unit (M15 .. M17): naval 1 -> 2.  tests/fixtures/saves/v2/
+ * sea-gaps.yaml holds a version 1 naval section: infamous, a passage
+ * interrupted on the cog of fleet id 3 bound for (110, 205).  Loading it
+ * runs the step (the voyage's minutes left 0, no lost lane merchants)
+ * and keeps the rest; the next save writes version 2 with both keys.  A
+ * naval section that is no dictionary is refused by the step.
+ */
+static void
+test_v2_sea_gaps(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) naval_state = NULL;
+	g_autoptr(GVariant) lost = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	g_autofree gchar *target = NULL;
+	LfNaval *naval;
+	gint32 minutes;
+	gint map_x;
+	gint map_y;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	naval = lf_naval_get_for_session(f->session);
+	g_assert_nonnull(naval);
+	copy = install_fixture(f->dir, 2, "sea-gaps", "sea-gaps");
+	g_assert_true(lf_save_game_load(f->save, "sea-gaps", &error));
+	g_assert_no_error(error);
+
+	/* --- the version 1 state is kept --- */
+	g_assert_true(lf_naval_is_infamous(naval));
+	g_assert_cmpuint(lf_naval_get_passage(naval, &map_x, &map_y), ==, 3);
+	g_assert_cmpint(map_x, ==, 110);
+	g_assert_cmpint(map_y, ==, 205);
+
+	/* --- the next save: version 2 with the new keys --- */
+	g_assert_true(lf_save_game_save(f->save, "sea-gaps", LF_SAVE_KIND_MANUAL, "Sea gaps", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "sea-gaps");
+	g_assert_cmpuint(file_section_version(path, LF_NAVAL_SAVE_SECTION), ==, 2);
+	sections = read_section(path, "sections");
+	naval_state = g_variant_lookup_value(sections, LF_NAVAL_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(naval_state);
+	g_assert_true(g_variant_lookup(naval_state, "passage-minutes", "i", &minutes));
+	g_assert_cmpint(minutes, ==, 0);
+	lost = g_variant_lookup_value(naval_state, "lost", G_VARIANT_TYPE("as"));
+	g_assert_nonnull(lost);
+	g_assert_cmpuint(g_variant_n_children(lost), ==, 0);
+
+	/* --- a naval section that is no dictionary is refused --- */
+	at = strstr(copy, "'naval': <{");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'naval': <'adrift'>, 'unused': <{%s", (gint)(at - copy), copy,
+	                         at + strlen("'naval': <{"));
+	target = slot_file(f->dir, "sea-gaps-broken");
+	g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	g_assert_false(lf_save_game_load(f->save, "sea-gaps-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
 gint
 main(
 	gint    argc,
@@ -2093,6 +2161,7 @@ main(
 	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);
+	ADD("/save-migration/v2/sea-gaps", test_v2_sea_gaps);
 
 #undef ADD
 	return g_test_run();

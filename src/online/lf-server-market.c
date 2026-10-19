@@ -52,9 +52,28 @@
 #define HISTORY_KINDS (512)
 
 typedef struct {
-	gint64 price;
-	gint64 time;
+	gint64  price;
+	gint64  time;
+	gchar  *buyer;          /* the gaps unit: the buyer's name, "" before */
 } Sale;
+
+/* frees a sale's buyer (the clear function of a history list) */
+static void
+sale_clear(gpointer data)
+{
+	g_free(((Sale *)data)->buyer);
+}
+
+/* an empty history list of a kind */
+static GArray *
+sales_new(void)
+{
+	GArray *sales;
+
+	sales = g_array_new(FALSE, FALSE, sizeof(Sale));
+	g_array_set_clear_func(sales, sale_clear);
+	return sales;
+}
 
 typedef struct {
 	gchar        *lot;
@@ -643,12 +662,12 @@ write_house(
 		guint j;
 
 		sales = (GArray *)value;
-		g_variant_builder_init(&list, G_VARIANT_TYPE("a(xx)"));
+		g_variant_builder_init(&list, G_VARIANT_TYPE("a(xxs)"));
 		for (j = 0; j < sales->len; j++) {
 			Sale *sale;
 
 			sale = &g_array_index(sales, Sale, j);
-			g_variant_builder_add(&list, "(xx)", sale->price, sale->time);
+			g_variant_builder_add(&list, "(xxs)", sale->price, sale->time, sale->buyer);
 		}
 		g_variant_builder_add(&kinds, "{sv}", (const gchar *)key, g_variant_builder_end(&list));
 	}
@@ -749,14 +768,14 @@ load_house(
 		if (kinds != NULL) {
 			g_variant_iter_init(&iter, kinds);
 			while (g_variant_iter_next(&iter, "{&sv}", &kind, &list)) {
-				if (g_variant_is_of_type(list, G_VARIANT_TYPE("a(xx)"))) {
+				if (g_variant_is_of_type(list, G_VARIANT_TYPE("a(xxs)"))) {
 					GArray *sales;
 					GVariantIter sale_iter;
 					Sale sale;
 
-					sales = g_array_new(FALSE, FALSE, sizeof(Sale));
+					sales = sales_new();
 					g_variant_iter_init(&sale_iter, list);
-					while (g_variant_iter_next(&sale_iter, "(xx)", &sale.price, &sale.time))
+					while (g_variant_iter_next(&sale_iter, "(xxs)", &sale.price, &sale.time, &sale.buyer))
 						g_array_append_val(sales, sale);
 					g_hash_table_replace(house->history, g_strdup(kind), sales);
 				}
@@ -794,10 +813,11 @@ find_listing(
 
 static void
 add_history(
-	House   *house,
+	House       *house,
 	const gchar *kind,
-	gint64   price,
-	gint64   time
+	gint64       price,
+	gint64       time,
+	const gchar *buyer
 ){
 	GArray *sales;
 	Sale sale;
@@ -806,11 +826,12 @@ add_history(
 	if (sales == NULL) {
 		if (g_hash_table_size(house->history) >= HISTORY_KINDS)
 			return;
-		sales = g_array_new(FALSE, FALSE, sizeof(Sale));
+		sales = sales_new();
 		g_hash_table_replace(house->history, g_strdup(kind), sales);
 	}
 	sale.price = price;
 	sale.time = time;
+	sale.buyer = g_strdup(buyer != NULL ? buyer : "");
 	g_array_append_val(sales, sale);
 	if (sales->len > HISTORY_PER_KIND)
 		g_array_remove_range(sales, 0, sales->len - HISTORY_PER_KIND);
@@ -875,7 +896,7 @@ finish_sale(
 	deliver(self, listing->seller, LF_MARKET_DELIVERY_SOLD, NULL, proceeds, buyer, house->id, sold);
 
 	listing = (Listing *)g_ptr_array_steal_index(house->listings, index);
-	add_history(house, lf_market_item_get_kind(listing->item), price, now_seconds(self));
+	add_history(house, lf_market_item_get_kind(listing->item), price, now_seconds(self), player_name(self, buyer));
 	store_house(self, house);
 	notify(self, buyer, LF_MARKET_DELIVERY_WON, text);
 	notify(self, listing->seller, LF_MARKET_DELIVERY_SOLD, sold);
@@ -2238,6 +2259,7 @@ do_history(
 	GVariant       *args
 ){
 	GVariantBuilder sales;
+	GVariantBuilder buyers;
 	GVariantDict body;
 	const gchar *kind;
 	GArray *list;
@@ -2252,6 +2274,7 @@ do_history(
 	}
 	list = (GArray *)g_hash_table_lookup(house->history, kind);
 	g_variant_builder_init(&sales, G_VARIANT_TYPE("a(xx)"));
+	g_variant_builder_init(&buyers, G_VARIANT_TYPE_STRING_ARRAY);
 	low = 0;
 	high = 0;
 	sum = 0;
@@ -2260,6 +2283,7 @@ do_history(
 
 		sale = &g_array_index(list, Sale, i);
 		g_variant_builder_add(&sales, "(xx)", sale->price, sale->time);
+		g_variant_builder_add(&buyers, "s", sale->buyer);
 		if (i == 0 || sale->price < low)
 			low = sale->price;
 		if (sale->price > high)
@@ -2270,6 +2294,8 @@ do_history(
 	g_variant_dict_init(&body, NULL);
 	g_variant_dict_insert(&body, "kind", "s", kind);
 	g_variant_dict_insert_value(&body, "sales", g_variant_builder_end(&sales));
+	/* the gaps unit: who bought each sale ("" for a sale before buyers were kept) */
+	g_variant_dict_insert_value(&body, "buyers", g_variant_builder_end(&buyers));
 	g_variant_dict_insert(&body, "count", "u", (guint32)(list != NULL ? list->len : 0));
 	g_variant_dict_insert(&body, "average", "x", list != NULL && list->len > 0 ? sum / (gint64)list->len : 0);
 	g_variant_dict_insert(&body, "low", "x", low);

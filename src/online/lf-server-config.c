@@ -205,6 +205,7 @@ enum {
 	PROP_CONTENT_SEA_PIXELS,
 	PROP_CONTENT_RUN_SECONDS,
 	PROP_CONTENT_CATALOGUE,
+	PROP_FOE_TACTICS,
 	N_PROPS
 };
 
@@ -1462,6 +1463,11 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"over the built-in catalogue: the realm's own super dungeons, gates, serpents, sigils and stars (M19 U19.4)",
 		"", RW_FLAGS);
 
+	/* LfServerConfig:foe-tactics (the gaps unit) */
+	properties[PROP_FOE_TACTICS] = g_param_spec_boolean("foe-tactics", NULL,
+		"Foes fight with Daggerfall Unity's enhanced combat moves on the server: they size a player up and fall back for a while, and sidestep around their target",
+		FALSE, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -2305,3 +2311,4 @@ BOOL_GETTER(lf_server_config_get_content_quests, PROP_CONTENT_QUESTS)
 STRING_GETTER(lf_server_config_get_content_sea_pixels, PROP_CONTENT_SEA_PIXELS)
 UINT_GETTER(lf_server_config_get_content_run_seconds, PROP_CONTENT_RUN_SECONDS)
 STRING_GETTER(lf_server_config_get_content_catalogue, PROP_CONTENT_CATALOGUE)
+BOOL_GETTER(lf_server_config_get_foe_tactics, PROP_FOE_TACTICS)

@@ -37,6 +37,8 @@
 #include <string.h>
 
 #include "fixtures/lf-test-realm.h"
+#include "fixtures/lf-test-maps.h"
+#include "online/lf-server-bots-private.h"
 #include "online/lf-online-peers-private.h"
 
 #define ROOM "exterior:100,200"
@@ -1173,6 +1175,93 @@ test_mute_persists(void)
 	lf_tr_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit: the region channel and the bots' lines              */
+
+static void
+test_region(void)
+{
+	g_autoptr(LfMapsFile) maps = NULL;
+	LfTrRealm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *below;
+	LfOnlineClient *neighbour;
+	LfOnlineClient *nowhere;
+
+	if (!lf_tr_setup(&realm, talkative))
+		return;
+	a = lf_tr_guest(&realm, "Wren");
+	below = lf_tr_guest(&realm, "Old Dorn");
+	neighbour = lf_tr_guest(&realm, "Ash");
+	nowhere = lf_tr_guest(&realm, "Bram");
+	/* (100, 200) is region 2, (101, 200) region 0 on the synthetic map */
+	lf_tr_enter(&realm, a, ROOM, 0.0, 0.0, 0.0);
+	lf_tr_enter(&realm, below, "dungeon:100,200", 0.0, 0.0, 900.0);
+	lf_tr_enter(&realm, neighbour, OTHER_ROOM, 0.0, 0.0, 0.0);
+	lf_tr_enter(&realm, nowhere, "interior:custom:attic", 0.0, 0.0, 0.0);
+
+	/* --- a realm without a map knows no regions --- */
+	g_assert_true(execute(a, "/region anyone?"));
+	g_assert_true(lf_tr_wait_line(&realm, a, "The realm does not know which region you are in.", 1));
+
+	/* --- with the map: the region's rooms hear it, other regions not --- */
+	maps = lf_tm_open_fixture();
+	lf_server_world_set_maps(lf_server_get_world(realm.server), maps);
+	g_assert_true(execute(a, "/region wolves on the road"));
+	g_assert_true(lf_tr_wait_line(&realm, below, "[Region] Wren: wolves on the road", 1));
+	g_assert_true(lf_tr_wait_line(&realm, a, "[Region] Wren: wolves on the road", 1));
+	lf_tr_run_for(&realm, 0.3);
+	g_assert_cmpuint(lf_tr_count_lines(neighbour, "wolves"), ==, 0);
+	g_assert_cmpuint(lf_tr_count_lines(nowhere, "wolves"), ==, 0);
+	/* a custom interior has no pixel: refused */
+	g_assert_true(execute(nowhere, "/region hello"));
+	g_assert_true(lf_tr_wait_line(&realm, nowhere, "The realm does not know which region", 1));
+	/* the channel can be the default one */
+	lf_online_presence_set_channel(lf_online_client_get_presence(neighbour), LF_ONLINE_CHAT_REGION, NULL);
+	g_assert_cmpint(lf_online_presence_get_channel(lf_online_client_get_presence(neighbour), NULL), ==,
+	                LF_ONLINE_CHAT_REGION);
+	g_assert_true(lf_online_chat_channel_is_sendable(LF_ONLINE_CHAT_REGION));
+	g_assert_false(lf_online_chat_channel_is_sendable(LF_ONLINE_CHAT_SYSTEM));
+	g_assert_false(lf_online_chat_channel_is_sendable(LF_ONLINE_CHAT_REGION + 1));
+	lf_tr_teardown(&realm);
+}
+
+static void
+test_bot_lines(void)
+{
+	g_autoptr(GError) error = NULL;
+	LfTrRealm realm;
+	LfOnlineClient *near;
+	LfOnlineClient *far;
+	guint routed;
+
+	if (!lf_tr_setup(&realm, talkative))
+		return;
+	near = lf_tr_guest(&realm, "Wren");
+	far = lf_tr_guest(&realm, "Ash");
+	lf_tr_enter(&realm, near, ROOM, 5.0, 0.0, 0.0);
+	lf_tr_enter(&realm, far, ROOM, 0.0, 0.0, 300.0);
+	g_assert_true(lf_server_add_bot(realm.server, "bot-xan", "Xan", ROOM, 0.0, 0.0, 0.0, 0.0, &error));
+	g_assert_no_error(error);
+	lf_tr_run_for(&realm, 0.2);
+
+	/* --- a bot's line is said in its room, within say-distance --- */
+	lf_server_bots_say(lf_server_get_bots(realm.server), "bot-xan", "Xan", "Stay close.");
+	g_assert_true(lf_tr_wait_line(&realm, near, "Xan says: Stay close.", 1));
+	lf_tr_run_for(&realm, 0.3);
+	g_assert_cmpuint(lf_tr_count_lines(far, "Stay close"), ==, 0);
+	/* --- the server's own call says how many heard it --- */
+	routed = lf_server_social_speak(lf_server_get_social(realm.server), "bot-xan", "Xan",
+	                                LF_ONLINE_CHAT_SAY, "Hello again.");
+	g_assert_cmpuint(routed, ==, 1);
+	g_assert_true(lf_tr_wait_line(&realm, near, "Xan says: Hello again.", 1));
+	/* --- party lines need a party --- */
+	g_assert_cmpuint(lf_server_social_speak(lf_server_get_social(realm.server), "bot-xan", "Xan",
+	                                        LF_ONLINE_CHAT_PARTY, "Anyone?"), ==, 0);
+	lf_tr_teardown(&realm);
+}
+
+
 int
 main(
 	int   argc,
@@ -1196,6 +1285,8 @@ main(
 	g_test_add_func("/online/presence/friends", test_friends);
 	g_test_add_func("/online/presence/moderation", test_moderation);
 	g_test_add_func("/online/presence/mute-persists", test_mute_persists);
+	g_test_add_func("/online/presence/region", test_region);
+	g_test_add_func("/online/presence/bot-lines", test_bot_lines);
 
 	return g_test_run();
 }

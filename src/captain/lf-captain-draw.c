@@ -237,9 +237,8 @@ mast_of(
 	gfloat           *z,
 	gfloat           *height
 ){
-	*z = m == 0 ? 0.02f * (gfloat)type->length : m == 1 ? 0.28f * (gfloat)type->length :
-	     -0.3f * (gfloat)type->length;
-	*height = (gfloat)type->length * (m == 0 ? 0.8f : 0.6f) * (type->length > 15.0 ? 0.9f : 1.0f);
+	*z = (gfloat)lf_ship_type_get_mast_z(type, m);
+	*height = (gfloat)lf_ship_type_get_mast_height(type, m);
 }
 
 /* a lantern: lit glass by night, dark by day */
@@ -707,6 +706,7 @@ lf_captain_draw(
 
 		contract = (LfSeaContract *)g_ptr_array_index(self->contracts, i);
 		if (contract->state != LF_SEA_CONTRACT_ACTIVE || contract->kind != LF_SEA_CONTRACT_ESCORT ||
+		    lf_captain_escort_at_sea(self, contract) ||
 		    hypot(contract->escort_x - px, contract->escort_z - pz) / UNITS > NEAR_DRAW)
 			continue;
 		merchant = lf_ship_new(lf_sea_get_table(self->sea), LF_SHIP_CLASS_COG, "Merchantman");

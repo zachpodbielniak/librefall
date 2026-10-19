@@ -3821,64 +3821,6 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
-	 * LfConfig:bots-enabled:
-	 *
-	 * Bot brains for scripts and the player's own character.
-	 */
-	properties[PROP_BOTS_ENABLED] = g_param_spec_boolean("bots-enabled", NULL,
-		"Bot brains (roles, difficulty, personality) that scripts attach to the player's own "
-		"character or to other actors: lf.bots.attach_player, lf.bots.add (M17)",
-		FALSE, RW_FLAGS);
-
-	/**
-	 * LfConfig:bots-companions:
-	 *
-	 * Bot companions in single player.
-	 */
-	properties[PROP_BOTS_COMPANIONS] = g_param_spec_boolean("bots-companions", NULL,
-		"Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside "
-		"the player: /companion recruit, lf.bots.spawn (M17)",
-		FALSE, RW_FLAGS);
-
-	/**
-	 * LfConfig:bots-max-companions:
-	 *
-	 * How many companions at once.
-	 */
-	properties[PROP_BOTS_MAX_COMPANIONS] = g_param_spec_int("bots-max-companions", NULL,
-		"With bots.companions, how many companions the party holds at once (M17)",
-		1, 8, 3, RW_FLAGS);
-
-	/**
-	 * LfConfig:bots-difficulty:
-	 *
-	 * The difficulty new bots get.
-	 */
-	properties[PROP_BOTS_DIFFICULTY] = g_param_spec_enum("bots-difficulty", NULL,
-		"The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, "
-		"decision quality) (M17)",
-		LF_TYPE_BOT_DIFFICULTY, LF_BOT_DIFFICULTY_NORMAL, RW_FLAGS);
-
-	/**
-	 * LfConfig:bots-thinks-per-frame:
-	 *
-	 * The bots' budget per frame.
-	 */
-	properties[PROP_BOTS_THINKS_PER_FRAME] = g_param_spec_int("bots-thinks-per-frame", NULL,
-		"At most this many bots decide in one frame; the others wait for the next (M17)",
-		1, 256, 8, RW_FLAGS);
-
-	/**
-	 * LfConfig:bots-chat:
-	 *
-	 * Bots say their lines.
-	 */
-	properties[PROP_BOTS_CHAT] = g_param_spec_boolean("bots-chat", NULL,
-		"Bots greet, acknowledge commands and (chatty ones) remark on fights on the message "
-		"line (M17)",
-		TRUE, RW_FLAGS);
-
-	/**
 	 * LfConfig:gates-enabled:
 	 *
 	 * Oblivion gates open near towns.
@@ -5877,9 +5819,10 @@ lf_config_class_init(LfConfigClass *klass)
 	 * M16: what the broadcast sends.
 	 */
 	properties[PROP_MULTIBOX_ACTIONS] = g_param_spec_string("multibox-actions", NULL,
-		"Input actions the leader broadcasts and members replay, comma separated, '*' "
-		"patterns allowed (the console, saving, pause and UI clicks never are)",
-		"action-bar-1-*,jump,ready-weapon,recast-spell", RW_FLAGS);
+		"Input actions the leader broadcasts and members replay, held as long as the leader holds them, "
+		"comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are)",
+		"action-bar-1-*,jump,ready-weapon,recast-spell,move-forward,move-backward,strafe-left,strafe-right,"
+		"turn-left,turn-right,run", RW_FLAGS);
 
 	/**
 	 * LfConfig:multibox-follow-distance:

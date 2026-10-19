@@ -60,6 +60,8 @@
 /* items one wagon holds in the warden's care, takes remembered per
  * wagon (a retried take is answered again) */
 #define WAGON_CARGO  (64)
+/* the gaps unit: the most coins one gold entry of a wagon holds */
+#define WAGON_GOLD      (G_GINT64_CONSTANT(1000000000))
 #define WAGON_TAKEN  (16)
 
 /* rent periods of an offer, in estate weeks */
@@ -217,7 +219,8 @@ typedef struct {
 	guint64       id;
 	gchar        *intent;
 	gchar        *taker;
-	LfMarketItem *item;
+	LfMarketItem *item;         /* NULL for coins (the gaps unit) */
+	gint64        gold;         /* the coins of a gold entry */
 } Cargo;
 
 struct _LfServerEstate {
@@ -279,7 +282,22 @@ cargo_new(
 	c->id = id;
 	c->intent = g_strdup(intent != NULL ? intent : "");
 	c->taker = g_strdup(taker != NULL ? taker : "");
-	c->item = lf_market_item_ref(item);
+	c->item = item != NULL ? lf_market_item_ref(item) : NULL;
+	return c;
+}
+
+/* the gaps unit: coins in a wagon, held as their own cargo entry */
+static Cargo *
+cargo_new_gold(
+	guint64      id,
+	const gchar *intent,
+	const gchar *taker,
+	gint64       gold
+){
+	Cargo *c;
+
+	c = cargo_new(id, intent, taker, NULL);
+	c->gold = gold;
 	return c;
 }
 
@@ -1793,7 +1811,11 @@ cargo_list(
 		c = (Cargo *)g_ptr_array_index(list, i);
 		g_variant_dict_init(&entry, NULL);
 		g_variant_dict_insert(&entry, "id", "t", c->id);
-		g_variant_dict_insert_value(&entry, "item", lf_market_item_to_variant(c->item));
+		/* the gaps unit (wagons v3): coins are an entry of their own */
+		if (c->item != NULL)
+			g_variant_dict_insert_value(&entry, "item", lf_market_item_to_variant(c->item));
+		else
+			g_variant_dict_insert(&entry, "gold", "x", c->gold);
 		if (stored) {
 			g_variant_dict_insert(&entry, "intent", "s", c->intent);
 			g_variant_dict_insert(&entry, "taker", "s", c->taker);
@@ -1822,16 +1844,22 @@ cargo_from_variant(GVariant *list)
 		const gchar *intent;
 		const gchar *taker;
 		guint64 id;
+		gint64 gold;
 
 		record = g_variant_lookup_value(owned, "item", G_VARIANT_TYPE_VARDICT);
 		item = record != NULL ? lf_market_item_new_from_variant(record, NULL) : NULL;
-		if (item == NULL || !g_variant_lookup(owned, "id", "t", &id) || out->len >= WAGON_CARGO)
+		/* the gaps unit (wagons v3): an entry of coins */
+		if (!g_variant_lookup(owned, "gold", "x", &gold))
+			gold = 0;
+		if ((item == NULL && (gold <= 0 || gold > WAGON_GOLD)) || !g_variant_lookup(owned, "id", "t", &id) ||
+		    out->len >= WAGON_CARGO)
 			continue;
 		if (!g_variant_lookup(owned, "intent", "&s", &intent))
 			intent = "";
 		if (!g_variant_lookup(owned, "taker", "&s", &taker))
 			taker = "";
-		g_ptr_array_add(out, cargo_new(id, intent, taker, item));
+		g_ptr_array_add(out, item != NULL ? cargo_new(id, intent, taker, item)
+		                                  : cargo_new_gold(id, intent, taker, gold));
 	}
 	return out;
 }
@@ -2097,12 +2125,17 @@ do_load_wagon(
 	const gchar *name;
 	const gchar *slot;
 	guint32 wagon;
+	gint64 gold;
 	Wagon *w;
 	Cargo *c;
 	guint i;
 
 	state = g_variant_lookup_value(args, "item", G_VARIANT_TYPE_VARDICT);
-	if (state == NULL || !g_variant_lookup(args, "wagon", "u", &wagon) ||
+	/* the gaps unit: coins instead of an item ("gold") */
+	if (!g_variant_lookup(args, "gold", "x", &gold))
+		gold = 0;
+	if ((state == NULL) == (gold == 0) || gold < 0 || gold > WAGON_GOLD ||
+	    !g_variant_lookup(args, "wagon", "u", &wagon) ||
 	    !g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
 		return LF_ONLINE_ESTATE_STATUS_INVALID;
 	if (!g_variant_lookup(args, "name", "&s", &name))
@@ -2132,6 +2165,24 @@ do_load_wagon(
 	authority = item_authority(self);
 	if (authority == NULL)
 		return LF_ONLINE_ESTATE_STATUS_UNAVAILABLE;
+	if (gold > 0) {
+		/* the gaps unit: coins go from the owner's character (its realm
+		 * character with the authority) into the wagon */
+		if (!lf_server_item_authority_claim_gold(authority, account, gold, &error)) {
+			g_variant_dict_insert(result, "message", "s", error->message);
+			return LF_ONLINE_ESTATE_STATUS_NO_FUNDS;
+		}
+		c = cargo_new_gold(w->next_cargo++, intent, NULL, gold);
+		g_ptr_array_add(w->cargo, c);
+		if (!save_wagons(self)) {
+			g_ptr_array_remove(w->cargo, c);
+			lf_server_item_authority_release_gold(authority, account, gold);
+			return LF_ONLINE_ESTATE_STATUS_FAILED;
+		}
+		g_variant_dict_insert(result, "cargo", "t", c->id);
+		g_variant_dict_insert_value(result, "wagon", wagon_view(w));
+		return LF_ONLINE_ESTATE_STATUS_OK;
+	}
 	item = lf_server_item_authority_claim_item(authority, account, state, name, slot, &error);
 	if (item == NULL) {
 		g_variant_dict_insert(result, "message", "s", error->message);
@@ -2189,7 +2240,10 @@ do_take_cargo(
 	for (i = 0; i < w->taken->len; i++) {
 		c = (Cargo *)g_ptr_array_index(w->taken, i);
 		if (g_strcmp0(c->intent, intent) == 0 && g_strcmp0(c->taker, account) == 0) {
-			g_variant_dict_insert_value(result, "item", lf_market_item_to_variant(c->item));
+			if (c->item != NULL)
+				g_variant_dict_insert_value(result, "item", lf_market_item_to_variant(c->item));
+			else
+				g_variant_dict_insert(result, "gold", "x", c->gold);
 			g_variant_dict_insert(result, "cargo", "t", c->id);
 			return LF_ONLINE_ESTATE_STATUS_OK;
 		}
@@ -2228,8 +2282,14 @@ do_take_cargo(
 		g_ptr_array_add(w->cargo, c);
 		return LF_ONLINE_ESTATE_STATUS_FAILED;
 	}
-	lf_server_item_authority_release_item(authority, account, c->item);
-	g_variant_dict_insert_value(result, "item", lf_market_item_to_variant(c->item));
+	if (c->item != NULL) {
+		lf_server_item_authority_release_item(authority, account, c->item);
+		g_variant_dict_insert_value(result, "item", lf_market_item_to_variant(c->item));
+	} else {
+		/* the gaps unit: coins to the taker's character */
+		lf_server_item_authority_release_gold(authority, account, c->gold);
+		g_variant_dict_insert(result, "gold", "x", c->gold);
+	}
 	g_variant_dict_insert(result, "cargo", "t", c->id);
 	return LF_ONLINE_ESTATE_STATUS_OK;
 }
@@ -2273,9 +2333,15 @@ release_cargo(
 	guint i;
 
 	authority = item_authority(self);
-	for (i = 0; authority != NULL && cargo != NULL && i < cargo->len; i++)
-		lf_server_item_authority_release_item(authority, owner,
-		                                      ((Cargo *)g_ptr_array_index(cargo, i))->item);
+	for (i = 0; authority != NULL && cargo != NULL && i < cargo->len; i++) {
+		Cargo *c;
+
+		c = (Cargo *)g_ptr_array_index(cargo, i);
+		if (c->item != NULL)
+			lf_server_item_authority_release_item(authority, owner, c->item);
+		else
+			lf_server_item_authority_release_gold(authority, owner, c->gold);
+	}
 }
 
 /* a retried unpark or fetch: the cargo handed back with that intent */

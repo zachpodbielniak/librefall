@@ -251,6 +251,75 @@ lf_naval_apply_hit(
 );
 
 /**
+ * LF_NAVAL_RAM_SPEED:
+ * The closing speed in m/s from which a bow driven into another hull is
+ * a ram (below it the hulls only bump and part).
+ */
+#define LF_NAVAL_RAM_SPEED (1.5)
+
+/**
+ * LF_NAVAL_RAM_DAMAGE:
+ * Hull points per (m/s)² of closing speed a ram takes from the rammed
+ * ship between equal masses (lf_naval_collide()).
+ */
+#define LF_NAVAL_RAM_DAMAGE (3.0)
+
+/**
+ * LfNavalContact:
+ * @touching: the two hulls touched (and were parted)
+ * @rammer: 0 when the first ship's bow struck the second, 1 the other
+ *   way round, -1 for a bump without a ram
+ * @closing: the speed in m/s the rammer's bow drove in (0 for a bump)
+ * @loss: the hull points each ship lost (first, second)
+ * @sank: whether each ship sank
+ *
+ * What lf_naval_collide() found.
+ */
+typedef struct {
+	gboolean touching;
+	gint     rammer;
+	gdouble  closing;
+	gdouble  loss[2];
+	gboolean sank[2];
+} LfNavalContact;
+
+/**
+ * lf_naval_collide:
+ * @table: the ships table
+ * @a: one ship
+ * @b: another ship
+ * @out: (out caller-allocates): what happened
+ *
+ * The gaps unit (U15.2 left the ships passing through each other):
+ * whether @a and @b touch, with their hulls as the oriented rectangles
+ * of their types (length by beam round their positions and headings):
+ * a bow, a stern or a middle inside the other hull.  Touching hulls are
+ * parted along the line between them.  A bow driven into the other hull
+ * at LF_NAVAL_RAM_SPEED or more is a ram: the rammed ship loses
+ * LF_NAVAL_RAM_DAMAGE x closing² x twice the rammer's share of their
+ * masses (a stouter hull less, as a bolt), the rammer a quarter of that
+ * (her stem takes it); the rammer loses most of her way, the rammed some.
+ * At no hull a ship is a wreck.  Wrecked ships never touch.
+ *
+ * Returns: @out's touching
+ */
+gboolean
+lf_naval_collide(
+	LfShipTable    *table,
+	LfShip         *a,
+	LfShip         *b,
+	LfNavalContact *out
+);
+
+/**
+ * LF_NAVAL_ESCORT_PREFIX:
+ * The lane tag of a merchant under the player's escort (the captain's
+ * escort contracts, the gaps unit): "escort:" and the contract's id.
+ * Pirates and privateers go for her when she is nearer than the player.
+ */
+#define LF_NAVAL_ESCORT_PREFIX "escort:"
+
+/**
  * lf_naval_resolve_melee:
  * @own_crew: the player's hands
  * @own_morale: their morale
@@ -414,6 +483,28 @@ lf_sea_lane_get_merchant(
 	gdouble         *out_x,
 	gdouble         *out_z,
 	gdouble         *out_heading
+);
+
+/**
+ * lf_sea_lane_get_voyage:
+ * @self: a lane
+ * @seed: the game's seed
+ * @index: which merchant
+ * @clock: the lane clock, seconds
+ *
+ * The gaps unit: which of her voyages (there and back) the merchant
+ * lf_sea_lane_get_merchant() places is on: the count of whole periods
+ * since the lane clock began, with her hashed start.  A merchant sunk
+ * or taken stays gone until her next voyage.
+ *
+ * Returns: the voyage's number
+ */
+guint64
+lf_sea_lane_get_voyage(
+	const LfSeaLane *self,
+	guint32          seed,
+	guint            index,
+	gdouble          clock
 );
 
 /**
@@ -774,6 +865,43 @@ lf_naval_spawn_ship(
 );
 
 /**
+ * lf_naval_set_course:
+ * @self: an #LfNaval
+ * @id: a naval ship's id
+ * @world_x: where she is to sail, world X
+ * @world_z: world Z
+ * @hold: drop her anchor and wait instead
+ *
+ * The gaps unit: a sailing ship (not engaging, fleeing or struck) steers
+ * for the point instead of her lane, tacking as the wind wants, or waits
+ * at anchor with @hold.  The captain's escorted merchantman sails this
+ * way.  Courses are not saved: their owner sets them every step.
+ *
+ * Returns: %FALSE for no such ship or a point that is not finite
+ */
+gboolean
+lf_naval_set_course(
+	LfNaval  *self,
+	guint     id,
+	gdouble   world_x,
+	gdouble   world_z,
+	gboolean  hold
+);
+
+/**
+ * lf_naval_clear_course:
+ * @self: an #LfNaval
+ * @id: a naval ship's id
+ *
+ * Forgets her course (lf_naval_set_course()).
+ */
+void
+lf_naval_clear_course(
+	LfNaval *self,
+	guint    id
+);
+
+/**
  * lf_naval_remove_ship:
  * @self: an #LfNaval
  * @id: a naval id
@@ -1103,6 +1231,38 @@ lf_naval_ambush(
 );
 
 /**
+ * lf_naval_interrupt_crossing_at:
+ * @self: an #LfNaval
+ * @at_x: where the voyage was cut, map pixel X
+ * @at_y: its map pixel Y
+ * @to_x: the crossing's end, map pixel X
+ * @to_y: its map pixel Y
+ * @minutes_left: the voyage's minutes not yet passed
+ * @error: return location for a #GError
+ *
+ * The gaps unit: a ship passage the ambush cut on its way (the session
+ * rolls it when the passage is asked for and cuts the journey there,
+ * through the travel-request hook's "interrupt-minutes"): the player is
+ * put at the helm of a passage cog at the first deep water from where it
+ * was cut towards its end, and lf_naval_ambush() closes in; once the sea
+ * is quiet the rest of the voyage's minutes pass and the passage goes on
+ * to port.
+ *
+ * Returns: %TRUE when the passage stopped there; %FALSE with an error
+ *   (no sea along the rest of it, sailing off)
+ */
+gboolean
+lf_naval_interrupt_crossing_at(
+	LfNaval  *self,
+	gint      at_x,
+	gint      at_y,
+	gint      to_x,
+	gint      to_y,
+	gint      minutes_left,
+	GError  **error
+);
+
+/**
  * lf_naval_get_passage:
  * @self: an #LfNaval
  * @out_map_x: (out) (optional): where the interrupted crossing was going
@@ -1131,10 +1291,11 @@ lf_naval_get_passage(
  * @to_y: its map pixel Y
  * @error: return location for a #GError
  *
- * What a crossing ambushed does (the session calls it after a ship
- * passage with sea.ambushes when lf_naval_roll_ambush() says so): the
- * player is put at the helm of a passage cog at the first deep water
- * along the way, and lf_naval_ambush() closes in.
+ * What a crossing ambushed near its end does: the player is put at the
+ * helm of a passage cog at the first deep water walking back from the
+ * end, and lf_naval_ambush() closes in.  Since the gaps unit the session
+ * cuts an ambushed passage on its way instead
+ * (lf_naval_interrupt_crossing_at()).
  *
  * Returns: %TRUE when the crossing was stopped; %FALSE with an error
  *   (no sea along it, sailing off)

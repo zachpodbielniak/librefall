@@ -59,7 +59,7 @@ A server mod's handler of a formula hook point (=formula-gold=, =formula-price=,
 
 - Rules are every =formula-*= point except =formula-move-speed=: it runs every motor step, and the server already bounds movement itself (=max-speed=).
 - Only scalar fields travel (integers, doubles, booleans, strings up to 256 bytes; at most 32); object fields (=attacker=, =target=) stay in the game.
-- A rule costs a round trip per formula: fine for loot, prices and skill gains; an attack's three formulas add three round trips to a swing.  M17's server-run rooms compute foes and loot on the server, where the same handlers run without the wire.
+- A rule costs a round trip per formula: fine for loot, prices and skill gains; an attack's three formulas add three round trips to a swing.  M17's server-run rooms compute foes and loot on the server, where the same handlers run without the wire: since the gaps unit the server's bus is the formulas' bus while the realm acts, so these handlers decide the realm's own blows, shots, spells and skill gains, and a =damage= handler on the server's bus (fields "server", "target-account", "attacker-account" besides the game's) may change or cancel every amount the realm applies ([[file:combat.org][combat.org]] "The server's hooks").
 
 * Events
 

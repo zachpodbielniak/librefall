@@ -1786,9 +1786,22 @@ lf_server_bots_say(
 	const gchar  *name,
 	const gchar  *line
 ){
+	LfServerSocial *social;
+	LfServerGroups *groups;
+
 	g_return_if_fail(LF_IS_SERVER_BOTS(self));
 
 	g_signal_emit(self, signals[SIGNAL_CHAT], 0, account, name, line);
+	/* the gaps unit: the line reaches the players as chat too, to the
+	 * bot's party when it has one, else said in its room */
+	social = lf_server_get_social(self->server);
+	groups = lf_server_get_groups(self->server);
+	if (social == NULL || line == NULL)
+		return;
+	if (groups != NULL && lf_server_groups_get_group_id(groups, account) != 0 &&
+	    lf_server_social_speak(social, account, name, LF_ONLINE_CHAT_PARTY, line) > 0)
+		return;
+	(void)lf_server_social_speak(social, account, name, LF_ONLINE_CHAT_SAY, line);
 }
 
 void

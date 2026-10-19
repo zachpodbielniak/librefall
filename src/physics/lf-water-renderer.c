@@ -316,10 +316,17 @@ lf_water_renderer_build_shaded(
 	for (i = 0; i < n; i++) {
 		RegionEdge edge;
 		gfloat y;
+		gint level;
 		guint cx;
 		guint cz;
 
-		lf_water_get_region(water, i, edge.bounds, &y, NULL);
+		lf_water_get_region(water, i, edge.bounds, &y, &level);
+		/* the gaps unit: the sea's surface (M15's deep water lays it round
+		 * the player at LF_SEA_SURFACE_LEVEL) is the world look's open sea
+		 * with the shader (its waves and shore foam, at the same level),
+		 * not a pool with foam at its square's edges */
+		if (level == LF_SEA_SURFACE_LEVEL)
+			continue;
 		/* a vertex about every LF_WATER_RENDERER_SHADED_SPACING, within
 		 * the patch limit */
 		cx = (guint)CLAMP(ceilf(fabsf(edge.bounds[2] - edge.bounds[0]) / LF_WATER_RENDERER_SHADED_SPACING),

@@ -1,0 +1,431 @@
+#+title: Gaps backlog M8 .. M18
+#+description: One backlog of every open item the M8 .. M17 contracts (and M18's leftovers) left: fixed by the gaps unit (M15 .. M17, M18 leftovers), resolved by a later milestone, unverifiable without hardware, or still open with a reason; with the seams of the in-flight M18/M19/M21 branches
+#+authors: Zach Podbielniak
+#+categories: librefall design gaps
+#+created: 2026-10-18T23:00:00-04:00
+#+updated: 2026-10-19T00:46:08-04:00
+#+version: 0.2.0
+
+Source of truth: =trees/gaps-m15-m17= at master =a01bb0fc= (=v0.11.1=), its =docs/design/m8-contract.org= .. =m17-contract.org=, =packaging.org= and =dfo-gap.org=; checked against =src/= where a later contract did not say.  In-flight branches read only through =git show= / =git diff a01bb0fc..<branch>=; M18 from master =f77575af= (U18.1 .. U18.3 merged, no U18.4 integration section yet).  "(unverified)" marks a classification the docs do not settle and a grep could not either.
+
+This page is the one backlog of what the milestone contracts M8 .. M17 left open, with the M18 leftovers the coordinator added to the gaps unit after M18's integration (master =e85127df=, =v0.12.1=, merged into the branch).  Each item is in exactly one group: (a) fixed by the gaps unit for M15 .. M17 and M18 (branch =feat/gaps-m15-m17=), (b) resolved by a later milestone's integration or a later branch (named), (c) unverifiable without hardware, (d) still open, with the reason.  The contracts' "Landed" and integration sections stay the record of what each unit did; this page only sorts what they left.
+
+* (a) Fixed by the gaps unit (M15 .. M17, M18 leftovers)
+
+** M17 ([[file:m17-contract.org][m17-contract.org]], [[file:../online/combat.org][online/combat.org]])
+
+- A heal (any spell that is not hostile) on a party member got the classic saving throw: a friend's spell now lands without reflection, resistance or saving throws (=deliver_spell()= with =friendly=); test =/server-combat/friendly-spells=.
+- Area spells around the caster asked the PvP guard for group members: members take a friend's spell without the guard (=cast_allowed()= in =spell_area()=); same test.
+- A foe's area spell around itself reached only its target: it takes every player within 4 m of the foe, and a foe's burst at range everyone where it lands (=foe_spell_area()=); test =/server-combat/foe-area=.
+- No enhanced combat AI server-side: =foe-tactics= (server key, off by default) gives the realm's foes DFU's enhanced =EvaluateMoveInForAttack= retreats and =StrafeDecision= sidesteps (=foe_tactics()=); test =/server-combat/tactics=.
+- The session's formula and =damage= hooks did not run on the server: the server's bus is the formulas' bus while the realm acts, and every amount the realm applies passes =damage= there (=server_formulas_begin()=, =server_damage_full()=); test =/server-combat/server-hooks=.
+- Server shots and casts (and blows and picks) raised no skill: the realm tallies uses and raises skills (=character_tally()=, the new character section =progress= v1, the world event =skill=); tests =/server-combat/skills=, =/online/store/character-progress=.
+- The client's arrow and spell flew locally, then again on the realm: the game sends =LF_WORLD_ACTION_LANDED= and the realm lands it at its next tick; test =/server-combat/landed-shot=.
+- Bot chat lines reached only a signal: =lf_server_social_speak()= puts them on the party channel or says them in the room; test =/online/presence/bot-lines=.
+- The game-side routing of a spell at the party target (=on_spell_cast()=) had no automated test: =/online/world-game/party-cast=.
+
+- Flying foes walked the walk mesh: a flying or spectral mobile flies straight at what it sees (over pits, off ledges) and walks the mesh only out of sight (=foe_walk()=, =LfServerCombatStats.flights=); test =/server-combat/flying=.
+
+** M16 ([[file:m16-contract.org][m16-contract.org]], [[file:../online/presence.org][online/presence.org]])
+
+- No region chat channel: =/region= (=LF_ONLINE_CHAT_REGION=) reaches every room of the sender's region on the server's map (=lf_server_world_get_room_region()=); test =/online/presence/region=.
+- The multibox broadcast sent presses only: the leader's held actions are held on the members as long as the leader holds them (=hold= / =let= on the link, a keepalive every 0.5 s and an expiry of 1.5 s, =lf_input_set_held()=), and the default =multibox.actions= carry movement ([[file:../online/multiboxing.org][online/multiboxing.org]]); test =/multibox/held-keys=.
+
+** M15 ([[file:m15-contract.org][m15-contract.org]], [[file:../sea/naval.org][sea/naval.org]], [[file:../sea/captain.org][sea/captain.org]], [[file:../sea/ocean.org][sea/ocean.org]])
+
+- The sea's surface was drawn flat, not through M14's water shader: the world look's water shader draws the open sea (=lf_water_renderer_build_shaded()= leaves the sea region to the sea's own surface); test =test-world-look=.
+- No wind gusts: the day's wind gusts and veers (=lf_wind_get_gust()=, applied in =lf_sea_get_wind()=); test =test-sea= "deep-water".
+- No ramming: ships that touch collide, and a ship closing faster than 1.5 m/s rams (hull damage on both by the speed, the rammer the lesser; =lf_naval_collide()=, =LF_NAVAL_RAM_SPEED=); tests =/naval/ram-law=, =/naval/session/ram=.
+- Decks stayed level while the ship bobbed: the deck transform carries the hull's bob and heel, and the player rides it (=lf-captain-deck.c=); test =/captain/session/deck-swell=.
+- Masts and quays had no collision: the built-in deck model's masts are boxes, and a harbour's quay is a static object walked on (=lf_sea_get_quay()=); tests =/captain/session/masts=, =test-sea= "quay".
+- Lane merchants existed only around the player: a merchant sunk or taken is remembered for its voyage (=lost= in the naval save, at most 256) and does not come back when the player returns; test =/naval/session/lost-merchant=.
+- Daggerfall's passage ambush came after the trip: the ambush is rolled when the journey is asked (=interrupt-minutes= on =travel-request=) and the crossing is cut where it falls, the rest of the passage paid on arrival; tests =/naval/session/passage-cut=, =/travel/session/cut=.
+- The escort flew a straight line and could not be attacked: the escorted merchantman is a real merchant cog of the sea on a set course (=lf_naval_set_course()=), sunk like any other (the contract fails), removed on arrival; test =/captain/session/escort-at-sea=.
+- No terrain under the open ocean: a floor of static ground at the Eltheric depth lies under the player past the map (=lf_captain_get_ocean_floor()=); test =/captain/session/open-ocean=.
+- Naval save section 1 -> 2 (=passage-minutes=, =lost=) with its step and fixture =tests/fixtures/saves/v2/sea-gaps.yaml=.
+
+** M18 leftovers ([[file:m18-contract.org][m18-contract.org]])
+
+- A crash between the crafts import's two writes left the materials out: the crafter record and the realm character are one store transaction (=lf_server_world_import_crafts_with()=); test =/online/character-authority/crafts-import-atomic=.
+- Gold in a wagon stayed the player's: loaded gold is the warden's (wagons v3 with its step and fixture =v7/warden-v2.gvariant=); test =/online/estate/cargo-gold=.
+- No client journal for wagon loads: =LfOnlineEstate= journals each load and take (=estate-REALM-ACCOUNT.journal=), applies its effect once and resends it at the next log-in; test =/online/estate/cargo-journal=.
+- No =lf.realty= functions for loading or taking cargo: =lf.realty.load_wagon()=, =take_cargo()=, =pending_carries()=.
+- The estate authority's move to another town had no automated test: =/online/world-game/estate-authority-moves= on the synthetic world.
+- Script-placed crafting stations were not checked: a room's description may carry =stations= and a server mod places them (=lf.server.place_station()=); the realm counts a station within reach; test =/online/crafting/placed-stations=.
+- The market's history kept prices, not buyers: =history= v2 keeps the buyer of each sale (step 1 -> 2), the reply's =buyers= and the market window's last buyer; tests =/online/store/market-records=, =test-online-market=.
+
+* (b) Resolved by a later milestone
+
+** M8 ([[file:m8-contract.org][m8-contract.org]])
+
+- U8.1: server state of the online milestones to use =LrgSaveDocument= / =LrgSaveMigrator= once =LrgMmoStore= lands — resolved by M16 U16.1 / U16.6 (=LF_SERVER_STATE_FORMAT= document steps in =src/online/lf-server-store.c=, =v0.10.0=)
+- U8.2: following the waypoint from Brisienna's letter to Castle Daggerfall without the map — resolved by U8.9's exit script =tests/play/m8-waypoint.lua= (=v0.2.1=; stops inside the castle, see (d))
+- U8.2: sharing a quest waits for the online milestones — resolved (planned) by =feat/m19-finder= (shared quests in =test-online-finder=) and =feat/m19-content= (region-shared world quests); not on master
+- U8.3: profiles of the account's macros wait for U8.6 — resolved by U8.6 (=lf_profile_build_config_path()= for =LF_USER_MACRO_FILE_NAME= in =src/macro/lf-macro-runner.c=, =v0.2.0=)
+- U8.4: the HUD layout is the account's until profiles give each profile its own file — resolved by U8.6 (=src/hud/lf-hud.c= uses the active profile's config path, =v0.2.0=)
+- U8.5: the achievements file is one per user until profiles — resolved by U8.6 (=lf_profile_build_data_path()= in =src/achievement/lf-achievements.c=, =v0.2.0=)
+- U8.6: the mods page's Settings opens nothing until U8.7 installs its function — resolved by U8.9 (=lf_game_set_mod_host()= installs it, =v0.2.0=)
+- U8.6: graphics presets cover view distance, filter and render scale only (no shadow or effect quality options) — resolved by M14 U14.9 (presets gained shadows, sky, clouds, water shader, windows, distant land, haze; =v0.8.0=, ultra trimmed in =v0.8.2=)
+- U8.7: =goto_waypoint='s exit / enter / target steps not exercised against real data — resolved by U8.9's =m8-waypoint.lua= (=v0.2.1=)
+- U8.8: the Crux solver not run on real data — resolved by U8.9 (=make test-certify= ran it, =v0.2.2=; it removes no carry, see (d))
+- U8.8: the colour grade's target and the render scale's must be merged at the integration — resolved by U8.9 (=view_target_size()= in =lf-game.c=, =v0.2.0=)
+
+** M9 ([[file:m9-contract.org][m9-contract.org]])
+
+- U9.1 / U9.2: pack-layer order between loose files, mods and bundles; bundles answering VFS overrides — resolved by U9.7 seam (1) (=v0.3.0=)
+- U9.2: DXT decode duplicated — resolved by U9.7 seam (2) (=lf_dxt_decode()= on =lrg_dds_image_decode()=)
+- U9.5: =.dfmod= world-data assets reach the registry once U9.2 hands them over — resolved by U9.7 seam (3) (=lf_dfmod_library_mount()=)
+- U9.3 / U9.5: world-data model ids served by mods' glTF — resolved by U9.7 seam (4)
+- U9.4: GPU skinning and drawing Morrowind bodies in the game are M14's — resolved by M14 U14.4 (the Morrowind layer, =v0.8.0=)
+- U9.4: the game does not create an =LfMwVfs= at startup — resolved by M14 U14.4 (=lf_mw_vfs_new_for_install()= in =src/mw/lf-mw-layer.c=)
+
+** M10 ([[file:m10-contract.org][m10-contract.org]])
+
+- U10.1: no roads on the region/world sheets — resolved by U10.5 seam (1) (=lf_map_ink_paint_roads()=, =v0.4.0= / =v0.4.2=)
+- U10.2: the road network not wired into =src/map/= — resolved by U10.5 seam (1)
+- U10.1: the held map's arms are M14's Morrowind layer — resolved by M14 U14.4 (=src/game/lf-game-mw.c= picks the motion from the held map, =v0.8.0=)
+- U10.4: the hands are procedural placeholders until the Morrowind arms; third-person climbing animations — resolved by M14 U14.4 (=LF_MW_MOTION_CLIMB= from the parkour state in =src/mw/lf-mw-moves.c=); with =morrowind.bodies= off the placeholders remain
+- U10.1: party waypoints wait for the online milestones — resolved by M16 U16.3 (=LF_MAP_MARKER_PARTY= from =src/online/lf-party-frames.c=, =v0.10.0=); guild waypoints stay open (see (d))
+- U10.4: =movement= raised to 2 with a parallel unit raising it too — resolved by U10.5 ordering (=v0.4.0=)
+
+** M11 ([[file:m11-contract.org][m11-contract.org]])
+
+- U11.1: salvaged materials only feed reforging until M13's materials bag — resolved by M13 U13.1 / U13.10 seam (5) (=lf_gear_add_material()= routes into the bag, =v0.7.0=)
+- U11.3: R&R's bandage and the supply's both heal (one item path) — resolved by U11.6 seam (1) (=v0.5.0=)
+- U11.3: DFO balance's Master Skills floor waits for U11.4 — resolved by U11.6 seam (2) (=mastery-threat=)
+- U11.5: fletching is a fixed staff/torch/feather recipe until M13's professions — resolved by M13 U13.11 (one source of arrows, =v0.9.0=)
+- U11.5: bandages and repair kits may be replaced by U11.3's items — resolved by U11.6 seam (1)
+- U11.5: dying respawns at the last town or temple, never "where you fell" — resolved (planned, opt-in) by =feat/m21-death= (=death.mode= =spirit=: the ghost runs back to the corpse); not on master
+- U11.5: the sprays use soft dots, not blood marks — partly resolved by M14 U14.10 (blood decals follow the impact sprays, of their kind, =v0.10.0=)
+
+** M12 ([[file:m12-contract.org][m12-contract.org]])
+
+- U12.1: the 40-foe perf scene with the mesh is U12.6's to measure — resolved by U12.6 (=tests/perf/foes.steps.lua=, 59.2 .. 60 FPS, =v0.6.0=)
+- U12.2: the tactics do not use =LfNavigator= — resolved by U12.6 seam (1) (=tactic_move()= follows the navigator)
+- U12.2: =tests/certify= with tactics on is the integrator's run — resolved by U12.6 (certify with the enhanced AI on passed)
+- U12.3: U11.5's death-penalty respawn not merged on the branch — resolved by U12.6 merge (=v0.6.0=)
+- U12.5: the tactics' =combat= section and U11.5's to be reconciled — resolved by U12.6 (one =combat= section)
+- U12.5: groups (M19) are only the party size's scaling — resolved (planned) by =feat/m19-finder= (finder delves of up to five with the group's size and server-scaled foes); not on master
+- U12.6: the certification's crux solver is slow on the mesh — partly resolved by =feat/test-speed-2= merged in M15 U15.4 (=LrgNavPolyMeshCache=, the bake cache; main quest with the navmesh 724 .. 825 s)
+
+** M13 ([[file:m13-contract.org][m13-contract.org]])
+
+- U13.1: U11.5's simple fletching and the profession both make arrows — resolved by U13.11 (=v0.9.0=)
+- U13.1: cooking has no hunger to feed yet — resolved by U13.10 seam (1) (=lf_survival_eat_bag_food()=, =v0.7.0=)
+- U13.1 / U13.10: meals give no buffs — resolved by U13.11 (timed "Well fed" bundles)
+- U13.2: escorts walk a straight 90 m stretch (M10 roads not on master) — resolved by U13.11 (escorts walk one arm of an M10 road; straight stretch only as fallback)
+- U13.2: the =world-quests= action has no default key — resolved by U13.10 (KP2)
+- U13.2: the materials reward feeds the M11 bag until U13.1 lands — resolved by U13.10 seam (5)
+- U13.2: the mount reward is an id the steeds do not honour — resolved by U13.11 (=lf_steed_new_rare()=, pending mounts saved)
+- U13.4: no town watch fights the raiders — resolved by U13.10 seams (3)/(4) (watch adds its roster to =raid-defend=; gate Daedra are ordinary monsters to the watch)
+- U13.4: world bosses have no leash — resolved by U13.11 (=world-bosses.leash=)
+- U13.4: the M19 raid form only has its API — resolved (planned) by =feat/m19-raids= (gates as world raids in their planes, world bosses with tags, weekly lockouts, mounts, town raids) and =feat/m19-finder= (raid queue); not on master
+- U13.5: placed furniture has no collision, no move mode, no activation in the world — resolved by U13.11 (solid furniture, =furniture-move= KP9, chests open their storage)
+- U13.5: U13.1's stock sources registered at integration — resolved by U13.10 seam (2) (=lf-professions-stock.c=)
+- U13.5: M11 links as plain text — resolved by U13.10 (contract merged)
+- U13.6: raids do not damage buildings or kill townspeople — resolved by U13.11 (=living.raid-damage=, repairs)
+- U13.9: no play script — resolved by U13.11 (nine =tests/play/m13-*.lua=)
+- U13.10: no M13 play scripts beyond fishing — resolved by U13.11
+
+** M14 ([[file:m14-contract.org][m14-contract.org]])
+
+- U14.1: the options window has no page for the new options — resolved by U14.9 seam (4) (Look and Audio pages, =v0.8.0=)
+- U14.1: the volumetric air is fragment-bound, ultra below 60 FPS — resolved by U14.10 (closed-form air at 0 steps while the sun is high, bounded filter loops; =v0.10.0=)
+- U14.2: cloud shadows reach terrain only — resolved by U14.10 (=LrgGroundOverlay= in the lit shader: buildings, models, props; billboards excepted)
+- U14.2: the snow overlay lies on terrain only — resolved by U14.10 (same overlay; billboards excepted)
+- U14.3 / U14.9: the heat haze uses its own temperature model — resolved by U14.10 (=lf_world_look_felt_haze_amount()= with =survival.enabled=)
+- U14.4: the Morrowind layer not measured by the perf scenes — resolved by U14.9 (the =mw= perf stage, =v0.8.2=)
+- U14.5 / U14.9: decals spray from =damage-applied=, not U11.5's impact sprays — resolved by U14.10 (=lf_combat_feel_spray_from()=, never both)
+- U14.5: every target bleeds red — resolved by U14.10 (bone dust for skeletons, scorch for sparks)
+- U14.6: no footstep or ambience clips shipped — resolved by U14.10 (=LrgFoley= generated clips, =audio.generated-clips=; ambience beds already use DAGGER.SND)
+
+** M15 ([[file:m15-contract.org][m15-contract.org]])
+
+- U15.1: decks are not walkable — resolved for the player's ships by U15.3 (detailed ships with walkable decks, =v0.9.0=); AI decks are the gaps unit's
+- U15.1: ships are procedural placeholders (U15.3's detailed ships) — resolved for hulls by U15.3 / U15.4 seam (2) (class models drawn for naval ships too); huts and lighthouses stay (see (d))
+- U15.1: fish are M13's (the region API is the seam) — resolved by U15.4 (=v0.9.2=, =LfFishingWater= =deep=)
+- U15.1: hands are paid once, no wages or morale — resolved by U15.2 (living crews: wages and morale in =src/sea/lf-naval.c=)
+- U15.1: the wind is our own seeded field until U14.2's daily wind — resolved by U15.4 (=v0.9.2=, =lf_sea_get_wind()= takes =lf_atmosphere_get_wind()=); gusts are the gaps unit's
+- U15.1: =lf_gear_table_get_default()= frees the transfer-none tables data — already fixed on master by =a0ef04ab= (=v0.5.1=, M11) before M15 merged
+- U15.2: letters of marque, contracts and trade goods are U15.3's — resolved by U15.3
+- U15.3: naval combat not connected to the captain (hunts, letters of marque) — resolved by U15.4 seam (1) (=LfNaval= implements =LfSeaObjectiveSource=)
+- U15.3: AI ships draw procedural hulls, not the models — resolved by U15.4 seam (2)
+
+** M16 ([[file:m16-contract.org][m16-contract.org]], [[file:packaging.org][packaging.org]])
+
+- U16.1: nothing drives foes, doors and loot from a server-side =LfSession= — resolved by M17 U17.1 (server-run rooms on =LfServerSessionSource=, =v0.11.0=; exteriors excepted, the gaps unit's)
+- U16.1: the peers' bodies and name plates are U16.2 — resolved by U16.2 / U16.6
+- U16.1: no window script — resolved by U16.6 (=tests/window/m16-online.lua=)
+- U16.2: the party resolver is U16.3's to install — resolved by U16.6 seam (1)
+- U16.3: U16.2's party chat channel and plate colour slots — resolved by U16.6 seam (1)
+- U16.3: loot rules share only bodies of foes a member killed in their own game — resolved inside server-run rooms by M17 U17.1 (realm containers and bodies under U16.3's loot rules, signed =take= receipts)
+- U16.3: the server trusts the looter's item states until M17 makes loot server-side — resolved inside server-run rooms by M17 U17.1; trade and market claims get a proper authority only with the M18 seam (=LfServerItemAuthority= on realm characters, U18.4 not done)
+- U16.3 / U16.4 / U16.6: the party target is a member account, not an =LfEntity=; =/cast= at a member aims where the player looks — resolved by M17 U17.4 seam (2) (=on_spell_cast()= sends =cast= at the member's body, =v0.11.0=)
+- U16.4: =/follow= and =/assist= limited by each client running its own foes "until M17" — partly: M17 runs foes on the server, but =/assist= still matches by name and position (=nearest_named()= in =src/online/lf-multibox.c=), see (d)
+- U16.5: chat must call =lf_server_mods_filter_chat()=; slash commands fall through to =lf_server_mods_run_command()= — resolved by U16.6 seam (2) (=v0.10.0=)
+- Packaging: =librefall-server --sandbox= and the online client's network under =--sandbox= — resolved by the M16 integration (=v0.10.0=)
+- Packaging: the game image built before the =tls= group — rebuilt by U16.6 (=make build-container=, both images, =v0.10.0=)
+
+** M17 ([[file:m17-contract.org][m17-contract.org]])
+
+- U17.1: foes walk straight lines with no room geometry and fight in melee only — resolved by U17.5 (=LrgNavLevel= paths, sight, doors; classic bows and spells for foes; =v0.11.0=); the mobiles' extra attacks (unverified)
+- U17.1: only the traveller travels (group travel is M19's) — resolved (planned) by =feat/m19-finder= (=party_travel()=: the leader's near members ride along); not on master
+- U17.2: server bots and the server's =LfActor= are U17.3 — resolved by U17.3
+- U17.3: bots walk straight and fight in melee (no geometry, ranged, offensive spells) — resolved by U17.5 (bots trained and armed by role, walking paths, opening doors, bows and the healer's bolt); potions on the server (unverified)
+- U17.3: a fill-in follows its leader into another room instantly — resolved (planned) by =feat/m19-finder= (fill-ins follow through doors and on the leader's journey); not on master
+- U17.3: no play script — resolved by U17.4 (=tests/play/m17-bots.lua= in =make test-play=; still no window script)
+- U17.x: no titles on the realm — partly resolved by M19 U19.2 (=feat/m19-pvp=, merged on master after this branch's base): PvP titles in character v4's =titles=; Daggerfall's guild and renown titles stay open (see (d))
+- M16 U16.3: shared quest progress is QBN kill credit only — partly resolved by M19 U19.1 (=feat/m19-finder=: shared quests in a group) and U19.4 (=feat/m19-content=: region-shared world quests with server-observed kills in realm-run rooms), both merged on master after this branch's base; pick-ups and other objectives stay trust-based (U19.4's own Left)
+
+* (c) Unverifiable without hardware
+
+- M14 U14.7 / U14.9 / U14.10: VR's stereo GL path (swapchain, both eyes, panel quad, ray, vignette) never run on a headset — no OpenXR runtime on the host (=librefall --vr= exits 9, the simulated headset passes)
+- M14 U14.6 / U14.10: MIDI out never played on real hardware — needs an ALSA MIDI out device
+- M8 U8.4 / U8.9: the mode wheel has no gamepad stick — needs a real pad to verify even once wired; =feat/m21-controllers= binds View to open it but adds no stick selection (unverified), and that whole branch is verified against mock input and fake sysfs only
+- Packaging: the Forgejo workflows (=.forgejo/workflows/ci.yaml=, =release.yaml=) never ran — no runner reachable
+- Packaging: =push-container= never run — needs registry credentials (by design; not hardware, but outside the host)
+- M16 U16.4: window placement is ignored by most Wayland compositors — depends on the compositor; untestable headless
+
+* (d) Still open
+
+** M8 ([[file:m8-contract.org][m8-contract.org]])
+
+- U8.1 / U8.9: =--upgrade-saves= cannot convert mod sections — mods need a session to register their steps; would need a headless session per slot
+- U8.2 / U8.9: outside, the waypoint points straight at a door or location; exterior plan costs about a second of CPU per 200 m — exteriors have no walk grid or navmesh; needs an exterior planner on the roads/terrain
+- U8.2 / U8.9 / U10.5: the =travel= step points across the map, not along roads — no code in =lf-quest-guidance.c= reads the road network; needs =lf_journey_get_route()= in the travel step
+- U8.2 / U8.9: objectives read from conditions (alternatives all listed; first sited one followed) — a design limit of reading QBN conditions
+- U8.2: questions asked again only when dismissed in this session — the save keeps the pending prompt, not its text
+- U8.2: the classic font has no arrow glyphs — art limit
+- U8.9: Castle Daggerfall's royal hall behind lock-255 doors; exit walk stops 34 m from the Queen — story-gated by design
+- U8.9: court objectives show from the start of a game — =S0000999= waits for the royals from the start
+- U8.3 / U8.9: only Lua =/run= code is preempted by the macro budget; Python, PyGObject, Gjs, crispy C run to completion; Lua functions defined outside a task run JITed — needs per-backend preemption
+- U8.3 / U8.7 / U8.9: "any key" stops macros only through bound input actions — raw unbound keys not watched
+- U8.3: =/target= only decides conditions; drags only from the spellbook and the inventory list; potions no cooldown, equip no delay — Daggerfall rules / scope
+- U8.4: holding Ctrl to zoom also holds sneak's key — documented workaround (=alt=)
+- U8.4 / U8.9: world tooltips name action objects "Mechanism", unnamed people "Townsperson" — no per-model names in the data
+- U8.4: hit numbers show damage dealt only (no misses, heals) — scope
+- U8.4 / U8.9: the HUD layout editor boxes only pieces laid out once; at a large text size quick-loot and tooltip overlap (=m8-hud-modern= 10) — layout work
+- U8.4: the quick-loot plaque takes from bodies, piles and drops only — by design (crime rules)
+- U8.5 / U8.9: no "map discovery" achievement criterion — no hook reports discovery
+- U8.5: recent gains count skill checks only; windows and the toast are not HUD layout pieces (not in =lf-hud-layout.c='s list); achievement icons stored, not drawn; the reputation bar's origin — small UI scope
+- U8.6 / U8.9: a profile switch is a restart; installed mods and caches shared by profiles; mods not loaded live — design
+- U8.6 / U8.9: Python, PyGObject, Gjs and C console lines run at once; Lua locals do not carry; the drop-down shows ten lines — scope
+- U8.6 / U8.9: tutorials have no highlight of the window part they describe — libregnum's highlight steps unused
+- U8.6: loading screenshots random per screen; thumbnails of the frame after the save — minor
+- U8.6 / U8.9: render scale smooths with bilinear only (no sharpening) — needs a sharpening pass
+- U8.7 / U8.9: the mod settings window does not edit text settings — needs text entry in the window
+- U8.7 / U8.9: the formula bus is process-wide (last session wins) — as DFU's =FormulaHelper=; matters for multibox in one process
+- U8.7: =bright-dungeons= off keeps the light options until the next start; non-Lua backends poll =busy()=; the synthetic GTest dungeon has no floor — minor
+- U8.7 / U8.9: exterior agent walking avoids obstacles by its own grid/rays only (no roads); never fast-travels by itself — same exterior-planner gap as above
+- U8.8 / U8.9: the Crux solver runs but removes no carry (four carries per crossing remain) — search depth vs 23 levers; needs a better solver or accepting the carries
+- U8.8 / U8.9: pins chosen by scripts only; location pins cannot be renamed in the UI — needs a pin list window
+- U8.8 / U8.9: the way out runs only in dungeons — interiors have one door (by design)
+- U8.8 / U8.9: the sense pulse calls every RDB action object a mechanism — no per-model lever detection
+- U8.8 / U8.9: bookshelves show one book at a time, not DFU's title picker — UI scope
+- U8.8 / U8.9: the grade covers the 3D view only — by design (HUD ungraded)
+- U8.2: =m8-guidance.lua= lets the harness carry the player the last stretch (Daggerfall's ghosts block the travel map) — test-only limit
+
+** M9 ([[file:m9-contract.org][m9-contract.org]])
+
+- U9.1 / U9.7: Overhauls picker changes apply at the next start — no live reload
+- U9.1: the music player needs a SoundFont even when every song is =.ogg= — startup dependency
+- U9.1 / U9.7: normal, height and metallic maps found but not drawn — only enum names in =lf-dfu-loose.c=; needs material slots in the lit shader
+- U9.1 / U9.7: not read: texture arrays, dyed paperdoll items, terrain atlases, sky replacements, =Img/*.xml= sidecars, DFU UI window factory/button sidecars, =.ttf= fonts — each a reader of its own
+- U9.1: =lf.ui.open("overhauls")= does not build the picker; no =lf.*= functions for packs — scripting scope
+- U9.2 / U9.7: Vorbis, ADPCM and console AudioClips not rebuilt; MPEG clips (=.mp3=) not played — FMOD's header table missing; no MP3 decoder (also blocks Immersive Footsteps' clips)
+- U9.2 / U9.7: crunch textures, meshes, prefabs, materials, cross-file references, type-treeless bundles not read; C# never runs — format/licence scope
+- U9.2 / U9.7: no real =.dfmod= was ever tested; the reader is verified against the synthetic writer only — needs a user-supplied pack (data, not hardware)
+- U9.3 / U9.7: skinned or animated glTF and morph targets draw in their bind pose; =COLOR_0=, PBR maps, =KHR_texture_transform= read not drawn; Draco/meshopt fall back — no glTF skinning in =src/= (M14 skinned only Morrowind NIFs)
+- U9.3 / U9.7: collision of models added after a scene's collision world is built (=lf.models.place=, spawned flats) — U13.11 added solid estate furniture via a scene object, but general placement still adds none (unverified beyond grep)
+- U9.4: =NiPixelData= not decoded; TGA only with graylib's TGA; particle systems (shown as a texture card in M14), morph targets and UV/visibility/material controllers not converted; the Morrowind VFS lists archive entries, not loose files — reader scope
+- U9.5 / U9.7: world-data variants parsed but never active; an override added while a location is built applies at its next build; the RDB grid shape is not serialised — design
+- U9.6 / U9.7: classic-parity windows and data-driven text not marked for translation — still 0 =LF_TR= in the inventory, loot, automap and character sheet windows (merchant window is marked)
+- U9.6 / U9.7: option labels with the restart star and enum nicks stay English; DFU's other =Internal_*= collections loaded but unused; theme font ASCII only; no RTL or complex shaping; quests keep their text after a language switch; =TEXT_xx.RSC= and TextMeshPro fonts not read — l10n scope
+- U9.7: translation packs inside bundles or mods are not searched — =LfL10n= is process-wide and loads before mods mount
+
+** M10 ([[file:m10-contract.org][m10-contract.org]])
+
+- U10.1 / U10.5: region and world tabs have no relief hatching or lettered region names; names only for the selection — art/ink work
+- U10.1 / U10.5: the classic travel map's extras (ports filter, identify flashing) not mirrored — Travel hands over to the classic window
+- U10.1: the quick start leaves Privateer's Hold's dungeons undiscovered (empty dungeons filter far out) — data
+- U10.1: guild waypoints — wait for M20 (player guilds)
+- U10.2 / U10.5: the carriage is a horse billboard; wagons are placeholder boxes (=src/steeds/lf-steeds-draw.c=); no rope harness; one inside for every caravan — needs our own models (art) and libregnum ropes
+- U10.2 / U10.5: the travel view marks far places instead of LOD impostors — libregnum LOD past the grid
+- U10.2 / U10.5: an accelerated journey carries the player along the route through walls — not through the capsule
+- U10.2 / U10.5: Basic Roads' rivers and streams not generated (and M14 landforms add no river beds) — terrain work
+- U10.2: road painter's tiles never compared with Basic Roads' art on screen — visual check
+- U10.3 / U10.5: following steeds walk straight with no collision or path finding; horses do not fight or get hurt — could use M12's navigator
+- U10.4 / U10.5: parkour simplifications (no crack scans, no shimmy along eaves, no wall run, no climbing gate, no camera feel or sounds, free climb from the ground only) — [[file:../physics/parkour.org][physics/parkour.org]]
+- U10.4: the running roof-to-roof leap is covered only by unit tests on real data — Daggerfall's roofs stand far apart
+- U10.5: keypad and Pause defaults need a rebind on keyboards without them — every letter/digit/F-key is taken
+
+** M11 ([[file:m11-contract.org][m11-contract.org]])
+
+- U11.1: shops' stock and quest rewards never roll; cursed pieces can be taken off; curses visible at once; services' place checks are the windows' only; info box services act on inventory/loot windows only; equipment sets show no set bonus line — by design / UI scope
+- U11.1: no resistance affix kind — the effect manager has no direct resistance modifier
+- U11.2 / U11.6: champions' power clocks not saved (a reload restarts their cycles) — still "not saved" in =src/foes/lf-foes.c=
+- U11.2: the teleporter's blink has no ground probe; fire aura/shield have no particles or sounds; summons have no shared aggro; Meaner Monsters' rows apply at spawn; its corpse sprites not carried — scope
+- U11.2: special foes only promoted from fresh spawns, never per dungeon (no Elite Dungeons) — =feat/m19-content='s Elite Gates are gates, not dungeons
+- U11.3 / U11.6: no combat wear per blow, so R&R's =equipDamage= is not ported — a rule change of its own
+- U11.3: most of R&R and R&R Items not ported (ship ports, expulsion, enemy appearance, purification potion, light douse, loan size, NPC variants, riding, refined training, Master Armorer quests, loot-table rewrite, condition prices, kits, spells, weapon balance, stackable bandages, alchemists' potions); custom pieces draw their base's pictures, shops never stock them; the bandage tallies no Medical use; the bed opens rest only in a windowed game; Unleveled Loot reads the current dungeon; negative-fatigue quirk; bow draw time approximated — porting scope (dfo-gap rows 159, 161 partial)
+- U11.3 / U11.6: DFO's balance ports BAL3, FULL-GUARD and the Master Skills floor only; BAL1/2/4..9 not ported — dfo-gap row 161
+- U11.4 / U11.6: the signature spell, specialising later and the perk tree have no window (script only) — no perk or signature UI in =src/ui= (the skills tracker only describes the master perk)
+- U11.4 / U11.6: DFO's real-use law past 100 and its tougher dungeons not ported — skills past 100 learn from any use
+- U11.4: master perks for 19 skills only; bonus points applied at once; leveling mode changeable by script any time; softcap titles only in the tracker — scope
+- U11.5 / U11.6: the respawn point of a town is its map pixel's origin — the floating origin keeps exterior feet from being saved
+- U11.5 / U11.6: stuck arrows draw as treasure icons and float where they struck; arrows in a living foe not drawn — no stuck-arrow art
+- U11.5: readied hands are the first cast frame held; also drawn in third person — art/scope
+- U11.5: the wallet does not cap bank withdrawals itself; reward gold past capacity leaves via bank or ground — rule simplification
+- U11.5: no HUD indicator of the respawn penalty or the supply's cooldown outside the action bars — UI scope
+- U11.6: the loot beam is thin; no M11 play script (=tests/play= has none; window scripts =m11-*= exist) — coverage
+- U11.6: =m7-curses= stays a wall-clock flake under load — partly mitigated in U12.6 (god mode); test timing
+
+** M12 ([[file:m12-contract.org][m12-contract.org]])
+
+- U12.1 / U12.6: ladder links baked but off — =lf_nav_mesh_set_ladders_enabled()= is never called; walkers have no ladder climb
+- U12.1 / U12.6: =ai.navigation= applies to the next space entered — design
+- U12.1: a door's closed-pose box may not gate a far-off doorway — none seen; theoretical
+- U12.2 / U12.6: spells do not wear poise; enemies have no weapon techniques of their own; the tell is a sprite tint — scope
+- U12.2: walking townspeople's flats keep their first prop-index position — size threshold keeps most out
+- U12.3 / U12.6: revenants have no learned habits, weakness, last stand or signature blow; a spared ally does not join as a companion; the band does not scatter when the leader falls — DFO's later feud arc; companion could use M17's =LfActor=
+- U12.3: a revenant's flight runs straight unless a tactic's walk takes the navigator — partial after U12.6
+- U12.3: the automatic lair claim tested only on synthetic summaries — needs a claimable dungeon in the test world
+- U12.3: nothing replicated online — no online revenants
+- U12.4 / U12.6: the watch has no HUD message or sound, defends streets only, does not tell quest foes apart — scope
+- U12.4: online only the local player's monsters bring defenders — =feat/m19-raids= adds a server town watch for raids only (seam)
+- U12.5 / U12.6: the delve board is a key and a window (no board model in towns, no world-data entrances) — needs placement
+- U12.5 / U12.6: the delve companion walks straight at the player — not on the walk grid / navigator, nor on M17's =LfActor= (no actor use in =src/delves/=)
+- U12.5: rewards go straight into the pack (no chest); the objective counts walk-grid-reachable foes only; the keeper is a promoted foe, no hand-made bosses; =set_best_tier()= lets scripts skip tiers; a save inside a delve restarts the run — design / scope
+- U12.6: the HUD's message lines run over the target frame when several stack — layout
+- U12.6: no window scripts for tactics, the watch or delves — only =m12-revenants.lua= exists (play scripts =m12-tactics=, =m12-delves= do)
+
+** M13 ([[file:m13-contract.org][m13-contract.org]])
+
+- U13.1 / U13.10: exterior gather nodes placed per map pixel, not streamed with terrain — =lf-professions.c= still keys nodes by pixel
+- U13.1: stations found by building type or scripts (no world-data station records); enchanting's masterwork does not raise an enchanted item's tier — scope
+- U13.2: rescues at a wilderness camp, not in dungeons; the herald does not announce world quests (only gates' and bosses' in =lf-ui-guidance.c=) — scope
+- U13.3 / U13.10 / U13.11: hunts happen in the wilderness only; a nightmare death is undone by a reload; the board is a key (no popup or object); rumours at the board only; torment minions wait; vendor armour random slot — "not gaps of the roadmap's text" (U13.11)
+- U13.4 / U13.10 / U13.11: the plane uses the town's climate textures, red from the grade only — art
+- U13.4: the compass shows no gate or boss mark offline — =feat/m19-raids= adds =HudCompassRaidMark= for online raids only
+- U13.5 / U13.10 / U13.11: NPC staff do not stand in their business — M18 U18.3 lists placing staff NPCs in shared interiors as an M17 seam, not done
+- U13.5: the furniture catalog's model ids beyond the bed and chest not checked against the data — data check
+- U13.6 / U13.10: caravans and parties walk pixel centres off the painted bends; bodies do not collide or path; only the caravan trades; its purse does not cap; sleepers lie hidden; tavern patrons stand; no watch roles placed in towns — scope
+- U13.7 / U13.10: provisions are a pack, not inventory items; no survival window — no custom item templates
+- U13.7: animal bodies give no meat; interior fireplaces that are models do not count; the menus' region groups approximate — scope
+- U13.8 / U13.10: guards exist only when the watch is called — Daggerfall has no wandering guards (by design)
+- U13.8: probation blocks nothing; stolen pieces taint a merged stack; fences have no stock; pardons bought in palaces without dialogue; no voiced challenge — scope
+- U13.9 / U13.10: tavern games and the arena bout not saved mid-game; epitaphs use the Breton name bank; activity rewards are gold and reputation only (no M11 tiered gear: =lf-bounty-board.c= pays gold) — scope
+- U13.9: kill bounties count the beast anywhere; boards/searchables/gravestones reached on real data only; permadeath never deletes the ancestor's saves; exterior world items keyed by pixel but placed in absolute space — scope
+- U13.11: the rare mount's edge is the bond only (no rarity field) — a steeds layout and balance decision
+- U13.11: a wrecked building keeps its model whole — no burnt model in the data
+- U13.11: furniture's solid body is only as good as the ARCH3D model (low chest can be stepped on); furniture does not collide when a move ends on the player's space — model / design
+- U13.11: the long targets were not run by the unit — run later by U15.4 (certify with the M13 gap options, ASAN found the =living= step leak)
+
+** M14 ([[file:m14-contract.org][m14-contract.org]])
+
+- U14.1 / U14.9 / U14.10: billboards (trees, flats, actors) neither cast nor receive shadows, snow or cloud shadows — "left, on purpose"
+- U14.10: the midnight shadow passes (moon cascades, torch cubes every 8 frames) are ultra's heaviest part — could be staggered
+- U14.1: the torch sits at the eye (shadows mostly hidden in first person); no window shot of a daylit interior — scope/test data
+- U14.1: libregnum's Makefile does not track header dependencies — still no =-MMD= in =deps/libregnum=
+- U14.2 / U14.9: clouds are layered slices, not a raymarched volume — dfo-gap row 228 partial
+- U14.2 / U14.9: seasonal flats are tints (and the classic winter archive) — no seasonal art may be shipped; packs only
+- U14.2: =weather.snow-cover= / =seasonal-flats= apply to pixels loaded after the change; distant thunder not positional; overhead bolts fixed 150 .. 450 m — scope
+- U14.3 / U14.9: water reflects screen space only (no actors, steeds, missiles; no planar mirror); harbour water inside flattened locations keeps classic tiles — renderer scope
+- U14.3: window rooms are a world-aligned grid; the horizon ring is coarse (no relief, roads, locations); grass only on full grass tiles; =video.trees= / =landforms= apply to land streamed later — scope
+- U14.3 / U14.9: landforms add no river beds or cut roads — dfo-gap row 238 partial
+- U14.4 / U14.9: no arrows, quivers or shield animation; no face morphing; beast races' hand-to-hand groups not layered; most Morrowind effects are texture cards; interiors' static people stay sprites; the 1h sword points forward while walking — scope/art
+- U14.5 / U14.9: the Plus skin restyles around the classic art — the player's art carries the labels
+- U14.5: decals are unlit triangles darkened by ambient, not projected through the light set; hover glow follows the real pointer only; shield and lights are vector shapes; carried lights are "held" — scope
+- U14.6 / U14.9: Immersive Footsteps' MP3s would need an MP3 decoder; Better Ambience's camera shake, trilight tint, rain particles and Immersive Footsteps' swim/landing clips not ported; the rain loop stays a loose-file replacement — dfo-gap rows 242/243 partial
+- U14.6: "behind walls" is the muffled outdoor bed, not per-voice occlusion — raudio processors carry no user data
+- U14.6: the device mix's sample rate assumed 48 kHz — raylib does not report it
+- U14.6 / U14.9: MIDI out is ALSA only — no other backends (hardware run is under (c))
+- U14.7 / U14.9: no teleport locomotion; the VR controller map is fixed (not rebindable; =feat/m21-controllers= is about gamepads, not VR); room-scale walking moves the view, not the body; weapon/spell sprites not drawn in the eyes; text entry needs the keyboard; third person forced to first — VR scope
+- U14.8 / U14.9: the colour-blind filter recolours UI text and fills, not textures; the system cursor stays visible over the large pointer; palettized view uses =ART_PAL.COL=; the 1.2 stretch is the 3D view's only; high-contrast outline thin; nothing to subtitle — accessibility scope
+
+** M15 ([[file:m15-contract.org][m15-contract.org]])
+
+Only the items not on the gaps unit's list.
+
+- U15.1 / U15.4: huts and lighthouses (and the ships' rigging) are our own procedural shapes — no art
+- U15.1: the seabed is bare (no rocks or wrecks) — scope (=lf-seabed.c= has neither)
+- U15.1: terrain loaded before =sea.deep-water= turns on keeps its flat sea until it streams in again; a town whose flattened rectangle reaches into the sea keeps that shelf — streaming / data
+- U15.2 / U15.4: the player's own hands are numbers in the melee, not entities on the boarded deck — needs crew entities (related to the gaps unit's AI walkable decks)
+- U15.3: the harbourmasters stand in their own huts — Daggerfall's people do not talk about contracts (by design)
+- U15.3: drowned dungeons keep their own enemies — scope
+- U15.3: the test world's overworld sea stays the flat clamped terrain away from the town's shelf — test-world limit
+
+** M16 ([[file:m16-contract.org][m16-contract.org]], [[file:packaging.org][packaging.org]])
+
+Only the items not on the gaps unit's list.
+
+- U16.1: arrivals are taken as the client's spawn and movement is checked only against =max-speed= — M17 runs foes server-side but player movement is still client-reported (unverified)
+- U16.2: no sprite poses for emotes — no such records in Daggerfall; =peer-body-draw= hook for mods
+- U16.2: friend requests and whispers reach only players online; display names not unique; offline private messages of =LrgMmoSocial= unused (M17 mail exists separately) — design
+- U16.2: the guild tag is an empty slot — waits for M20
+- U16.2: banning blocks the server's main context for the store write — fast, no hashing; acceptable
+- U16.2: the online feature's slash registration and HUD drawing (plates, bubbles, chat lines) have no window script — needs a realm in the window run
+- U16.3: an item won by a player who went offline before the award is lost — the server routes item states and stores none; M18's =LfServerDeliveryQueue= / mailbox is the natural seam (not wired to group loot; unverified)
+- U16.3: party frames drawn and hit-tested but no window script — needs two clients and a realm
+- U16.4: a member replays into its own input while one of its windows is open — design
+- U16.4: =/assist= of a foe matches by name and position — still =nearest_named()= in =lf-multibox.c=; could use M17's server foe ids
+- U16.4: the =SO_PEERCRED= check of another user cannot be exercised hermetically — needs a second local user
+- U16.4: no window script — needs several windows and a realm
+- U16.5: a rule costs a round trip, blocking the frame up to =online.rule-timeout=; only scalar fields travel — "until M17's server-run rooms"; M17 did not move rule evaluation (unverified)
+- U16.5: hook handlers not time-budgeted; non-Lua ticks cannot be cut inside a call; content declared, not shipped — design
+- Packaging: under =--sandbox= the config directory is read-only (macros, options, bindings, mod settings, profile records not saved; uncached crispy addons cannot compile) — by design
+- Packaging: the AppImage drops Python, PyGObject and Gjs and has no GIO TLS module; crispy C needs the host's gcc and headers — packaging scope
+- Packaging: the Ubuntu box not rebuilt after the =tls= group — (unverified) whether the M16 run's distrobox rebuilt it
+
+** M17 ([[file:m17-contract.org][m17-contract.org]])
+
+Only the items not on the gaps unit's list.
+
+- U17.1: server picks and bashes commit no crime; no keys; the bash is an empty swing within 2.5 units — no law on the server (the gaps unit made the formula and =damage= hooks run on the server's bus and the realm's actions raise skills)
+- U17.1: realm journeys price without the player's horse, cart, owned ship or guild discounts — the realm cannot see them
+- U17.1: the realm weather can differ for a moment at a day's turn — client clock vs the =weather= message
+- U17.1: a realm container is opened at 2.9 units; a pile window opened before contents arrive shows empty — latency
+- U17.2: companions looted nothing in the play run (GTest covers it); no line of sight in the brain's perception; the player actor fights in melee only and does not rest; companions' gear fixed, heal only with the brain's spell — scope
+- U17.2: the U12.5 delve companion does not plug into =LfActor= / =LfBotParty= — no actor use in =src/delves/=
+- U17.3: the =/bots= slash parsing has no test of its own; no window script — coverage
+- U17.5: real-data numbers vary between runs (smoke asserts floors) — test design
+- U17.5 / U17.4: no window or play script for server combat — server-side, covered headless
+
+** The gaps unit's list: still open
+
+Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not close, each with what it would take.
+
+- M15: AI ships' walkable decks — a boarding is still LfNaval's numbers melee: AI ships are naval records without an =LfSceneObject= deck platform or crew entities, and the player's own hands are numbers too (U15.2 / U15.4 above).  It needs crew entities spawned on a deck object for both ships during a boarding.
+- M16: datagram transport (DTLS over UDP with TLS fallback) — not built, by decision: libregnum's =LrgMmoDatagram= is mutual DTLS and needs a client certificate per player, which the server would have to issue after the TLS log-in (short-lived, bound to the account), and the 20 Hz room state fits the TLS stream ([[file:../online/architecture.org][online/architecture.org]]).  It needs that issuing step, a session token tying the channel to the stream, and the fallback when UDP is blocked.
+- M16: rooms are one map pixel each — interest across a pixel border needs both pixels' positions in one frame, and an exterior room's frame is the pixel's scene origin anchored where the player entered (the client's overworld decides it); the server has no overworld to convert a neighbour's position.  It needs a fixed per-pixel anchor on the wire, after server-run exteriors.
+- M17: exteriors are not server-run — the server's session source builds dungeon and interior plans; an exterior needs the server to read ARENA2's blocks and terrain heights for a pixel and a fixed frame for it (see the rooms item above).  The exterior gather spots and skinning of M18 wait on it (below).
+- M17: foes and bots do not climb ladders or swim on the server — the walk mesh (=LrgNavLevel=) bakes floors only; ladders need off-mesh links and water a swim volume in libregnum's nav level, and room plans carry no ladder or water tags.
+- M17: Daggerfall's guild and renown titles on realm characters — the realm character has no guild memberships or ranks; only M19's PvP titles exist.
+- M18: buy orders and bulk listings on the market — not built: a buy order is a standing bid with escrowed coins that sales of the kind must fill (a new =LrgMmoMarket= lot shape and a matching pass at every listing), and bulk listings a stack split per sale; both need new market actions and window rows.
+- M18: exterior gather spots are checked only as place plus reach, and skinning not at all — the realm cannot see exterior nodes or a beast's body outside realm-run rooms (server-run exteriors above).
+- M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets.
+- M18: no window script against a live realm — =tests/window/run-window.sh= starts only the game and =lf.online= has no log-in function; it needs the runner to start an isolated =librefall-server= for a script that asks for one and a scripted log-in.
+
+* In-flight branches (M18/M19/M21) seams
+
+** M18 (master =f77575af=: U18.1 .. U18.3 merged; U18.4 integration not written)
+
+- U18.1 =feat/m18-market=: seam for U18.4 — U17.1 realm characters implement =LfServerItemAuthority= (=lf_server_market_set_authority()=), which would close the M16 "server trusts the client's item states" outside rooms too; =LfServerDeliveryQueue= mailbox is the seam for M16's lost group-loot awards.  Left: no authority before that wiring; no window script; no buy orders or bulk listings (buyers in the history: the gaps unit).
+- U18.2 =feat/m18-crafting=: =claim_materials= / =release_materials= on realm characters (U17.1 seam); crafted goods to U18.3 shops.  Left: server cannot see nodes or stations, takes the timing grade on the client's word; offline skills never uploaded; potions need the receiving game's magic; no window script; orders posted by typing the recipe id (no picker); no material buy orders; =test-action-bars= =key-bindings= failed on the branch (pre-existing).
+- U18.3 =feat/m18-estate=: seams (a) =LfServerEstateAuthority= on U17.1's =LfServerSessionSource= world data, (b) the warden's wagons on realm characters, (c) renumbering; mentions placing staff NPCs and furniture in shared interiors (would touch M13's "NPC staff not in their business").  Left: authority structural only; the warden guards access not cargo; inbox notes best effort; a re-run business may repeat a week's notice.
+
+** M19 (branches, all based on pre-M17-integration masters; =m19-contract.org= exists only on them)
+
+- =feat/m19-finder= (U19.1): resolves M17 "group travel is M19's" and U17.3 "fill-in follows instantly" (=party_travel()=), M12 U12.5 "groups only scaling" (finder delves up to five, server-scaled foes), M8 "sharing a quest" (shared quests); also =lf_server_world_save_rooms()= (running rooms' memory written at stop).  Left: delve weekly affixes not on server foes, keeper/rewards per game; no weekly lockouts; a guest away loses gold; instance memory records never deleted; member roles fixed at queue time; no exterior instances (room key grammar); no window/play script.
+- =feat/m19-pvp= (U19.2): uses U17.5's harm guard and =player-harmed=; seam to U16.2 peer bodies (rival puppets look like warriors until then).  Left: melee only between players (no ranged/offensive spell action on the realm); sides of more than five bots ungrouped; gates struck for bots; fixed map offsets without world data; duplicate =lf_server_get_player_entity_id()= to drop at integration.
+- =feat/m19-raids= (U19.3): resolves M13 "raid form API only" (gates as world raids in M13's planes, world bosses, weekly lockouts, rare mounts, town raids with lasting damage reusing U13.11's =wreckable()=); partly M12 U12.4 online watch (server town watch for raids) and M13 U13.4 compass mark (=HudCompassRaidMark=, online only); pays the dead and the away by realm mail.  Left: straight-line foes in the plane (no pathing), the plane's Daedra unscaled/untinted online, a memory record per plane, a guest that left unpaid, town damage table duplicated until =feat/m13-gaps= is seen (it is on master now), =03-sigil= shot black, no ASAN/certify.
+- =feat/m19-content= (U19.4): sigil sets, Firmament, super dungeons, Elite Gates (over M13 gates; not M11's Elite Dungeons), the sea serpent on M15's sea, region-shared world quests with server-observed kills in realm-run rooms (touches the gaps unit's "shared quest progress kill credit only").  Left: realm serpent only for players of one exterior room; kills outside realm rooms and pick-ups trust-based; runs not resumed after a restart; wing foes walk straight in melee; window script teleports to the keeper; no ASAN/full runs.
+
+** M21 (branches; =m21-contract.org= exists only on them)
+
+- =feat/m21-controllers= (U21.1): pad families, glyphs, presets, "Use controller", pad window navigation, action bars on a pad, vibration, Steam Deck layout; View opens the mode wheel (M8's "no gamepad stick" not clearly closed: no stick selection found, unverified).  Left: nothing verified on a real pad (hardware, see (c)).
+- =feat/m21-death= (U21.6): =death.mode= =spirit= gives "rise where you fell" (M11 U11.5) as an opt-in; uses =lf_delves_reenter()=.  Left: healer and stones are billboards; outdoor ghost has no path finding; online instances need the server side ("Online seam" in =combat/death.org=).
+- =feat/m21-lootfilter= (U21.4): no earlier item resolved.  Left: no profession-material kind; filter not in shops/houses/drops; editor edits one threshold per rule; M17 shared containers filtered only if they use =LfLootSystem=.
+- =feat/m21-photo= (U21.5): seam =lf_photo_set_can_freeze()= for online.  Left: no character pose; gather-blur DoF needs depth textures; 2D weather overlays not in the photo; the hour override suppresses lights-on; pad buttons do not drive the panel; PNG only.
+- =feat/m21-tooltips= (U21.3): item tooltips (not M8's world tooltips' "Mechanism").  Left: no auction-house or chat-link sources (M18's market window could be one); only weapon and material class restrictions shown; compare uses the first worn item; mod hide/priority belong to the session.
+- =feat/m21-transmog= (U21.2): seam for M16 online peers (one wire field per slot).  Left: artifacts keep their look; online peers drawn without looks; collections window previews on the doll only.

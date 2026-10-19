@@ -676,18 +676,25 @@ transport_nick(const LfTravelOptions *options)
 	return "foot";
 }
 
-/* TRAVEL_REQUEST: FALSE when a handler denied */
+/*
+ * TRAVEL_REQUEST: FALSE when a handler denied.  The gaps unit: a handler
+ * may also cut the journey short at a minute of it ("interrupt-minutes",
+ * 0 .. the trip's minutes; -1 or absent: no), as the sea's ambushes on a
+ * ship's passage do; @out_interrupt receives it.
+ */
 static gboolean
 ask_hook(
 	LfSession          *session,
 	const LfTravelPlan *plan,
 	const gchar        *destination,
-	const gchar        *region
+	const gchar        *region,
+	gint               *out_interrupt
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 	LfHookBus *hooks;
 	LfWorldTime *clock;
 
+	*out_interrupt = -1;
 	hooks = lf_session_get_hooks(session);
 	if (hooks == NULL)
 		return TRUE;
@@ -709,7 +716,12 @@ ask_hook(
 	                         plan->options.speed_cautious ? "cautious" : "reckless");
 	lf_hook_event_set_string(event, "sleep", plan->options.sleep_inn ? "inn" : "camp");
 	lf_hook_event_set_string(event, "transport", transport_nick(&plan->options));
-	return lf_hook_bus_emit(hooks, event);
+	lf_hook_event_set_int(event, "interrupt-minutes", -1);
+	if (!lf_hook_bus_emit(hooks, event))
+		return FALSE;
+	*out_interrupt = (gint)CLAMP(lf_hook_event_get_int(event, "interrupt-minutes", -1), -1,
+	                             (gint64)G_MAXINT);
+	return TRUE;
 }
 
 /*
@@ -797,6 +809,7 @@ execute(
 	gint from_x;
 	gint from_y;
 	gint minutes;
+	gint cut;
 
 	g_return_val_if_fail(LF_IS_TRAVEL(self), FALSE);
 	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
@@ -820,7 +833,7 @@ execute(
 	describe_pixel(maps, plan->to_x, plan->to_y, &destination, &region);
 
 	/* --- 2. the hook --- */
-	if (!ask_hook(session, plan, destination, region)) {
+	if (!ask_hook(session, plan, destination, region, &cut)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "travel: a handler refused the trip");
 		return FALSE;
 	}
@@ -843,6 +856,11 @@ execute(
 		result.to_y = decided->to_y;
 		result.minutes = decided->minutes;
 		result.interrupted = decided->interrupted;
+	} else if (cut >= 0 && cut < plan->minutes) {
+		/* the gaps unit: a handler cut the journey there (a sea ambush on
+		 * the passage); it meets what interrupted it itself */
+		result.interrupted = TRUE;
+		result.minutes = lf_travel_plan_get_point(plan, maps, cut, &result.to_x, &result.to_y);
 	} else if (self->encounters && random != NULL &&
 	           lf_encounters_roll_travel_interruption(plan, maps, random, &minutes)) {
 		result.interrupted = TRUE;
@@ -875,7 +893,9 @@ execute(
 		lf_player_raise_skills(player, random);
 	lf_travel_set_choices(self, &plan->options);
 
-	if (result.interrupted) {
+	if (result.interrupted && decided == NULL && cut >= 0 && cut < plan->minutes) {
+		/* the handler's interruption: no land encounter */
+	} else if (result.interrupted) {
 		g_autoptr(GError) spawn_error = NULL;
 
 		lf_session_post_message(session, "Your journey has been interrupted.");

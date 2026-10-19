@@ -72,7 +72,8 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_RAID_SITE, "raid-site"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_PLANE, "plane"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TOWN, "town"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CONTENT, "content"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CONTENT, "content"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SKILL, "skill"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -400,7 +401,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_CONTENT && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_SKILL && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -958,6 +959,7 @@ on_message(
 		case LF_WORLD_EVENT_SHOT:
 		case LF_WORLD_EVENT_SPELL:
 		case LF_WORLD_EVENT_CONTENT:
+		case LF_WORLD_EVENT_SKILL:
 		default:
 			break;
 		}

@@ -13,7 +13,9 @@
 #include "librefall.h"
 #include "online/lf-feature-online-private.h"
 
+#include <errno.h>
 #include <string.h>
+#include <glib/gstdio.h>
 
 G_DEFINE_ENUM_TYPE(LfOnlineEstateAction, lf_online_estate_action,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_SUMMARY, "summary"),
@@ -162,6 +164,13 @@ struct _LfOnlineEstate {
 	GQueue         *requests;    /* Request*, newest last, at most REPLIES_KEPT */
 	GVariant       *summary;
 	gint64          purse;
+	/* the gaps unit: journaled wagon loads and takes */
+	GPtrArray      *carries;     /* Carry* */
+	gchar          *journal_dir;
+	gchar          *journal;
+	gboolean        journal_held;
+	LfSession      *session;     /* weak: the game the carries apply to */
+	gulong          state_handler;
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlineEstate, lf_online_estate, G_TYPE_OBJECT)
@@ -361,6 +370,470 @@ lf_online_estate_get_client(LfOnlineEstate *self)
 	return self->client;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit: wagon loads and takes, journaled                    */
+
+/*
+ * A load of one item (or of coins) into a parked wagon, or a take out of
+ * one, is journaled before it is sent: the account's journal file holds
+ * the request (its arguments with the intent) and, for a load, the M10
+ * wagon and the item's uid it came from.  Its answer applies it to the
+ * game once (a loaded item leaves the wagon's cargo, a taken item or the
+ * coins join the player) and only then is the entry dropped; a game that
+ * stops before the answer finds the entry at the next log-in and sends
+ * it again with the same intent, which the warden answers with what it
+ * did the first time.  A failed or unavailable answer keeps the entry for
+ * the next try; any other refusal drops it (nothing happened).
+ */
+typedef struct {
+	LfOnlineEstateAction  action;
+	GVariant             *args;     /* with the intent */
+	guint                 steed;    /* a load's M10 wagon */
+	guint64               uid;      /* a load's item in it */
+	guint64               request;  /* in flight, 0 none */
+} Carry;
+
+static void
+carry_free(gpointer data)
+{
+	Carry *carry;
+
+	carry = (Carry *)data;
+	g_clear_pointer(&carry->args, g_variant_unref);
+	g_free(carry);
+}
+
+static const gchar *
+carry_intent(Carry *carry)
+{
+	const gchar *intent;
+
+	return g_variant_lookup(carry->args, "intent", "&s", &intent) ? intent : "";
+}
+
+/* a file name part: letters, digits, '-' and '_' */
+static gchar *
+journal_part(const gchar *text)
+{
+	gchar *part;
+	gchar *p;
+
+	part = g_strdup(text != NULL && text[0] != '\0' ? text : "_");
+	for (p = part; *p != '\0'; p++) {
+		if (!g_ascii_isalnum(*p) && *p != '-' && *p != '_')
+			*p = '_';
+	}
+	return part;
+}
+
+/* rewrites the account's journal, atomically and durably; empty removes it */
+static void
+journal_write(LfOnlineEstate *self)
+{
+	g_autoptr(GVariant) root_value = NULL;
+	g_autoptr(GVariant) document = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder entries;
+	GVariantDict root;
+	guint i;
+
+	if (self->journal == NULL || self->journal_held)
+		return;
+	if (self->carries->len == 0) {
+		if (g_unlink(self->journal) != 0 && errno != ENOENT)
+			g_warning("online estate: cannot remove %s: %s", self->journal, g_strerror(errno));
+		return;
+	}
+	g_variant_builder_init(&entries, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; i < self->carries->len; i++) {
+		Carry *carry;
+		GVariantDict dict;
+
+		carry = (Carry *)g_ptr_array_index(self->carries, i);
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert(&dict, "action", "u", (guint32)carry->action);
+		g_variant_dict_insert_value(&dict, "args", carry->args);
+		g_variant_dict_insert(&dict, "steed", "u", (guint32)carry->steed);
+		g_variant_dict_insert(&dict, "uid", "t", carry->uid);
+		g_variant_builder_add_value(&entries, g_variant_dict_end(&dict));
+	}
+	g_variant_dict_init(&root, NULL);
+	g_variant_dict_insert(&root, "version", "u", (guint32)LF_ONLINE_ESTATE_JOURNAL_VERSION);
+	g_variant_dict_insert_value(&root, "carries", g_variant_builder_end(&entries));
+	root_value = g_variant_ref_sink(g_variant_dict_end(&root));
+	document = g_variant_get_normal_form(root_value);
+	if (!g_file_set_contents_full(self->journal, (const gchar *)g_variant_get_data(document),
+	                              (gssize)g_variant_get_size(document),
+	                              (GFileSetContentsFlags)(G_FILE_SET_CONTENTS_CONSISTENT |
+	                                                      G_FILE_SET_CONTENTS_DURABLE),
+	                              0600, &error))
+		g_warning("online estate: cannot write the journal %s: %s", self->journal, error->message);
+}
+
+static Carry *
+find_carry_intent(
+	LfOnlineEstate *self,
+	const gchar    *intent
+){
+	guint i;
+
+	for (i = 0; i < self->carries->len; i++) {
+		Carry *carry;
+
+		carry = (Carry *)g_ptr_array_index(self->carries, i);
+		if (g_strcmp0(carry_intent(carry), intent) == 0)
+			return carry;
+	}
+	return NULL;
+}
+
+/* the account logged in: its journal and what a stopped run left in it */
+static void
+journal_open(LfOnlineEstate *self)
+{
+	g_autofree gchar *realm = NULL;
+	g_autofree gchar *account = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *contents = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GVariant) document = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantIter iter;
+	GVariant *entry;
+	guint32 version;
+	gsize length;
+
+	g_clear_pointer(&self->journal, g_free);
+	self->journal_held = FALSE;
+	if (self->journal_dir == NULL || self->client == NULL ||
+	    lf_online_client_get_account(self->client) == NULL || lf_online_client_is_guest(self->client))
+		return;
+	if (g_mkdir_with_parents(self->journal_dir, 0700) != 0) {
+		g_warning("online estate: cannot create %s: %s", self->journal_dir, g_strerror(errno));
+		return;
+	}
+	realm = journal_part(lf_online_client_get_realm_name(self->client));
+	account = journal_part(lf_online_client_get_account(self->client));
+	name = g_strdup_printf("estate-%s-%s.journal", realm, account);
+	self->journal = g_build_filename(self->journal_dir, name, NULL);
+	if (!g_file_get_contents(self->journal, &contents, &length, &error)) {
+		if (!g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+			g_warning("online estate: cannot read %s: %s", self->journal, error->message);
+			self->journal_held = TRUE;
+		}
+		return;
+	}
+	bytes = g_bytes_new_take(g_steal_pointer(&contents), length);
+	document = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, bytes, FALSE));
+	entries = g_variant_is_normal_form(document)
+	          ? g_variant_lookup_value(document, "carries", G_VARIANT_TYPE("aa{sv}")) : NULL;
+	if (entries == NULL || !g_variant_lookup(document, "version", "u", &version) ||
+	    version != LF_ONLINE_ESTATE_JOURNAL_VERSION) {
+		/* never lose what it may hold */
+		g_warning("online estate: %s does not read as a version %u journal; it is left alone",
+		          self->journal, (guint)LF_ONLINE_ESTATE_JOURNAL_VERSION);
+		self->journal_held = TRUE;
+		return;
+	}
+	g_variant_iter_init(&iter, entries);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		g_autoptr(GVariant) args = NULL;
+		const gchar *intent;
+		guint32 action;
+		guint32 steed;
+		guint64 uid;
+		Carry *carry;
+
+		args = g_variant_lookup_value(owned, "args", G_VARIANT_TYPE_VARDICT);
+		if (args == NULL || !g_variant_lookup(owned, "action", "u", &action) ||
+		    (action != LF_ONLINE_ESTATE_ACTION_LOAD_WAGON && action != LF_ONLINE_ESTATE_ACTION_TAKE_CARGO) ||
+		    !g_variant_lookup(args, "intent", "&s", &intent) || intent[0] == '\0' ||
+		    !lf_online_estate_args_valid(args, TRUE) || find_carry_intent(self, intent) != NULL)
+			continue;
+		if (!g_variant_lookup(owned, "steed", "u", &steed))
+			steed = 0;
+		if (!g_variant_lookup(owned, "uid", "t", &uid))
+			uid = 0;
+		carry = g_new0(Carry, 1);
+		carry->action = (LfOnlineEstateAction)action;
+		carry->args = g_variant_ref(args);
+		carry->steed = steed;
+		carry->uid = uid;
+		g_ptr_array_add(self->carries, carry);
+	}
+}
+
+/* sends every journaled carry that has no request in flight, once the
+ * player stands in a room (the warden checks the reach) */
+static void
+carries_send(LfOnlineEstate *self)
+{
+	guint i;
+
+	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE ||
+	    lf_online_client_get_room(self->client) == NULL)
+		return;
+	for (i = 0; i < self->carries->len; i++) {
+		Carry *carry;
+
+		carry = (Carry *)g_ptr_array_index(self->carries, i);
+		if (carry->request == 0)
+			carry->request = lf_online_estate_request(self, carry->action, g_variant_ref(carry->args));
+	}
+}
+
+/* a new carry: journaled, then sent; returns the request id (0: kept for
+ * the next log-in, or refused as malformed) */
+static guint64
+carry_start(
+	LfOnlineEstate       *self,
+	LfOnlineEstateAction  action,
+	GVariant             *args,
+	guint                 steed,
+	guint64               uid
+){
+	g_autofree gchar *intent = NULL;
+	g_autoptr(GVariant) owned = NULL;
+	GVariantDict dict;
+	Carry *carry;
+
+	owned = g_variant_ref_sink(args);
+	intent = g_strdup_printf("%08x-%" G_GUINT64_FORMAT, self->nonce, ++self->next_intent);
+	g_variant_dict_init(&dict, owned);
+	g_variant_dict_insert(&dict, "intent", "s", intent);
+	carry = g_new0(Carry, 1);
+	carry->action = action;
+	carry->args = g_variant_ref_sink(g_variant_dict_end(&dict));
+	carry->steed = steed;
+	carry->uid = uid;
+	if (!lf_online_estate_args_valid(carry->args, TRUE)) {
+		carry_free(carry);
+		return 0;
+	}
+	g_ptr_array_add(self->carries, carry);
+	/* written before it goes: a stop after sending finds it */
+	journal_write(self);
+	if (self->client != NULL && lf_online_client_get_room(self->client) != NULL)
+		carry->request = lf_online_estate_request(self, action, g_variant_ref(carry->args));
+	return carry->request;
+}
+
+/* the gold pieces of @item, 0 for anything else */
+static gint64
+gold_of(LfItem *item)
+{
+	return lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY ? (gint64)MAX(lf_item_get_stack_count(item), 0) : 0;
+}
+
+/* the answer to a carry: applied to the game once, then dropped */
+static void
+carry_answered(
+	LfOnlineEstate       *self,
+	Carry                *carry,
+	LfOnlineEstateStatus  status,
+	GVariant             *result
+){
+	LfSession *session;
+	LfEntity *player;
+	gint64 gold;
+
+	carry->request = 0;
+	if (status == LF_ONLINE_ESTATE_STATUS_FAILED || status == LF_ONLINE_ESTATE_STATUS_UNAVAILABLE)
+		return;   /* kept: the next log-in tries again */
+	session = self->session;
+	player = session != NULL ? LF_ENTITY(lf_session_get_player(session)) : NULL;
+	if (status == LF_ONLINE_ESTATE_STATUS_OK && session != NULL) {
+		if (carry->action == LF_ONLINE_ESTATE_ACTION_LOAD_WAGON) {
+			LfSteeds *steeds;
+			LfItemCollection *held;
+			LfItem *item;
+
+			/* the realm holds it now: out of the M10 wagon's cargo */
+			steeds = lf_steeds_get_for_session(session);
+			held = steeds != NULL ? lf_steeds_get_cargo(steeds, carry->steed) : NULL;
+			item = held != NULL && carry->uid != 0 ? lf_item_collection_find(held, carry->uid) : NULL;
+			if (item != NULL)
+				lf_item_collection_remove(held, item);
+		} else if (player != NULL) {
+			g_autoptr(GVariant) record = NULL;
+
+			/* the taker's: the item into the pack, or the coins */
+			record = g_variant_lookup_value(result, "item", G_VARIANT_TYPE_VARDICT);
+			if (record != NULL)
+				(void)lf_online_estate_receive_item(session, record, lf_entity_get_items(player));
+			else if (g_variant_lookup(result, "gold", "x", &gold) && gold > 0)
+				lf_entity_set_gold(player, (gint)MIN((gint64)lf_entity_get_gold(player) + gold,
+				                                     (gint64)G_MAXINT));
+		}
+	}
+	g_ptr_array_remove(self->carries, carry);
+	journal_write(self);
+}
+
+static void
+on_client_state(
+	LfOnlineClient *client,
+	gint            state,
+	gpointer        user_data
+){
+	LfOnlineEstate *self;
+	guint i;
+
+	(void)client;
+	self = LF_ONLINE_ESTATE(user_data);
+	if (state == LF_ONLINE_STATE_ONLINE) {
+		journal_open(self);
+		carries_send(self);
+		return;
+	}
+	for (i = 0; i < self->carries->len; i++)
+		((Carry *)g_ptr_array_index(self->carries, i))->request = 0;
+}
+
+void
+lf_online_estate_set_journal_dir(
+	LfOnlineEstate *self,
+	const gchar    *dir
+){
+	g_return_if_fail(LF_IS_ONLINE_ESTATE(self));
+
+	g_free(self->journal_dir);
+	self->journal_dir = g_strdup(dir);
+	if (self->client != NULL && lf_online_client_get_state(self->client) == LF_ONLINE_STATE_ONLINE) {
+		journal_open(self);
+		carries_send(self);
+	}
+}
+
+const gchar *
+lf_online_estate_get_journal_path(LfOnlineEstate *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_ESTATE(self), NULL);
+	return self->journal;
+}
+
+void
+lf_online_estate_set_session(
+	LfOnlineEstate *self,
+	LfSession      *session
+){
+	g_return_if_fail(LF_IS_ONLINE_ESTATE(self));
+	g_return_if_fail(session == NULL || LF_IS_SESSION(session));
+
+	g_set_weak_pointer(&self->session, session);
+}
+
+guint
+lf_online_estate_load_wagon(
+	LfOnlineEstate *self,
+	guint           steed
+){
+	LfItemCollection *cargo;
+	LfSteeds *steeds;
+	guint sent;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ONLINE_ESTATE(self), 0);
+
+	steeds = self->session != NULL ? lf_steeds_get_for_session(self->session) : NULL;
+	cargo = steeds != NULL ? lf_steeds_get_cargo(steeds, steed) : NULL;
+	sent = 0;
+	for (i = 0; cargo != NULL && i < lf_item_collection_get_count(cargo) && sent < 64; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *slot = NULL;
+		GVariantDict dict;
+		LfItem *item;
+		gint64 gold;
+		guint before;
+
+		item = lf_item_collection_get_item(cargo, i);
+		/* one load per item (and per intent), never twice in flight */
+		if (lf_online_estate_is_loading(self, steed, lf_item_get_uid(item)))
+			continue;
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert(&dict, "wagon", "u", (guint32)steed);
+		gold = gold_of(item);
+		if (gold > 0) {
+			/* the gaps unit: the coins go into the warden's keeping too */
+			g_variant_dict_insert(&dict, "gold", "x", gold);
+		} else {
+			g_autoptr(GVariant) state = lf_item_save_state(item);
+
+			name = lf_item_get_name(item);
+			slot = lf_market_slot_class(lf_enum_to_nick(LF_TYPE_EQUIP_SLOT,
+			                                            (gint)lf_item_get_equip_slot(item)));
+			g_variant_dict_insert_value(&dict, "item", state);
+			if (name != NULL && strlen(name) <= 64 && g_utf8_validate(name, -1, NULL))
+				g_variant_dict_insert(&dict, "name", "s", name);
+			g_variant_dict_insert(&dict, "slot", "s", slot);
+		}
+		before = self->carries->len;
+		(void)carry_start(self, LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, g_variant_dict_end(&dict), steed,
+		                  lf_item_get_uid(item));
+		/* sent, or kept for the next log-in */
+		if (self->carries->len > before)
+			sent++;
+	}
+	return sent;
+}
+
+gboolean
+lf_online_estate_is_loading(
+	LfOnlineEstate *self,
+	guint           steed,
+	guint64         uid
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ONLINE_ESTATE(self), FALSE);
+
+	for (i = 0; i < self->carries->len; i++) {
+		Carry *carry;
+
+		carry = (Carry *)g_ptr_array_index(self->carries, i);
+		if (carry->action == LF_ONLINE_ESTATE_ACTION_LOAD_WAGON && carry->steed == steed && carry->uid == uid)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+guint64
+lf_online_estate_take_cargo(
+	LfOnlineEstate *self,
+	const gchar    *owner,
+	guint           wagon,
+	guint64         cargo
+){
+	GVariantDict dict;
+
+	g_return_val_if_fail(LF_IS_ONLINE_ESTATE(self), 0);
+	g_return_val_if_fail(owner != NULL, 0);
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", owner);
+	g_variant_dict_insert(&dict, "wagon", "u", (guint32)wagon);
+	g_variant_dict_insert(&dict, "cargo", "t", cargo);
+	return carry_start(self, LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, g_variant_dict_end(&dict), 0, 0);
+}
+
+void
+lf_online_estate_poll(LfOnlineEstate *self)
+{
+	g_return_if_fail(LF_IS_ONLINE_ESTATE(self));
+	if (self->carries->len > 0)
+		carries_send(self);
+}
+
+guint
+lf_online_estate_get_pending_carries(LfOnlineEstate *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_ESTATE(self), 0);
+	return self->carries->len;
+}
+
 /* LfOnlineClient::message: the estate's replies */
 static void
 on_message(
@@ -379,6 +852,9 @@ on_message(
 
 	(void)client;
 	self = LF_ONLINE_ESTATE(user_data);
+	/* the gaps unit: journaled carries go once the player is somewhere */
+	if (self->carries->len > 0)
+		carries_send(self);
 	if (opcode != LF_ONLINE_OPCODE_ESTATE_REPLY)
 		return;
 	/* validated on decode: types, ranges and keys */
@@ -389,6 +865,20 @@ on_message(
 		request->status = (LfOnlineEstateStatus)status;
 		g_clear_pointer(&request->result, g_variant_unref);
 		request->result = g_variant_ref(result);
+	}
+	/* the gaps unit: a journaled load or take is applied once */
+	{
+		guint i;
+
+		for (i = 0; i < self->carries->len; i++) {
+			Carry *carry;
+
+			carry = (Carry *)g_ptr_array_index(self->carries, i);
+			if (carry->request == id) {
+				carry_answered(self, carry, (LfOnlineEstateStatus)status, result);
+				break;
+			}
+		}
 	}
 	if (g_variant_lookup(result, "purse", "x", &purse) && purse >= 0)
 		self->purse = purse;
@@ -408,6 +898,10 @@ lf_online_estate_dispose(GObject *object)
 	if (self->client != NULL && self->handler != 0)
 		g_signal_handler_disconnect(self->client, self->handler);
 	self->handler = 0;
+	if (self->client != NULL && self->state_handler != 0)
+		g_signal_handler_disconnect(self->client, self->state_handler);
+	self->state_handler = 0;
+	g_clear_weak_pointer(&self->session);
 	g_clear_object(&self->client);
 	G_OBJECT_CLASS(lf_online_estate_parent_class)->dispose(object);
 }
@@ -420,6 +914,9 @@ lf_online_estate_finalize(GObject *object)
 	self = LF_ONLINE_ESTATE(object);
 	g_queue_free_full(self->requests, request_free);
 	g_clear_pointer(&self->summary, g_variant_unref);
+	g_clear_pointer(&self->carries, g_ptr_array_unref);
+	g_free(self->journal_dir);
+	g_free(self->journal);
 	G_OBJECT_CLASS(lf_online_estate_parent_class)->finalize(object);
 }
 
@@ -444,6 +941,7 @@ lf_online_estate_init(LfOnlineEstate *self)
 	self->requests = g_queue_new();
 	self->nonce = g_random_int();
 	self->purse = -1;
+	self->carries = g_ptr_array_new_with_free_func(carry_free);
 }
 
 LfOnlineEstate *
@@ -456,6 +954,7 @@ lf_online_estate_new(LfOnlineClient *client)
 	self = (LfOnlineEstate *)g_object_new(LF_TYPE_ONLINE_ESTATE, NULL);
 	self->client = (LfOnlineClient *)g_object_ref(client);
 	self->handler = g_signal_connect(client, "message", G_CALLBACK(on_message), self);
+	self->state_handler = g_signal_connect(client, "state-changed", G_CALLBACK(on_client_state), self);
 	return self;
 }
 

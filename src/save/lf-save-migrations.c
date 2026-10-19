@@ -93,7 +93,6 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_NAVAL_SAVE_SECTION, LF_SAVE_VERSION_NAVAL },
 	{ LF_CAPTAIN_SAVE_SECTION, LF_SAVE_VERSION_CAPTAIN },
 	{ LF_BOTS_SAVE_SECTION, LF_SAVE_VERSION_BOTS },
-	{ LF_SEA_SAVE_SECTION, LF_SAVE_VERSION_SEA },
 	{ LF_BIG_CONTENT_SAVE_SECTION, LF_SAVE_VERSION_BIG_CONTENT },
 };
 
@@ -609,6 +608,38 @@ world_bosses_1_to_2(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
+/*
+ * The gaps unit (M15 .. M17): naval 1 -> 2.
+ *
+ * Daggerfall's ship passage is ambushed on its way now (the voyage cut
+ * where the ambush falls), so an interrupted passage keeps the voyage's
+ * minutes still to pass ("passage-minutes"), and lane merchants sunk or
+ * taken stay gone for their voyage ("lost", "LANE:K:VOYAGE" keys).  A
+ * version 1 passage was ambushed after the whole voyage had passed:
+ * nothing is left to pass (0); no merchant was remembered (empty).
+ */
+static GVariant *
+naval_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantDict dict;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	if (!g_variant_dict_contains(&dict, "passage-minutes"))
+		g_variant_dict_insert(&dict, "passage-minutes", "i", 0);
+	if (!g_variant_dict_contains(&dict, "lost"))
+		g_variant_dict_insert_value(&dict, "lost", g_variant_new_strv(NULL, 0));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -630,6 +661,9 @@ static const SectionStep section_steps[] = {
 	  living_1_to_2, "(tt(ttu)dua(uuussddiiiiuiiiba(nny))a(st)a(saiut))" },
 	{ LF_WORLD_BOSSES_SAVE_SECTION, 1, "world bosses gain the weekly lockouts and the mounts won, empty (M19)",
 	  world_bosses_1_to_2, "a{sv}" },
+	/* the gaps unit (M15 .. M17) */
+	{ LF_NAVAL_SAVE_SECTION, 1, "the passage's minutes left and the lanes' lost merchants (naval, M15 gaps)",
+	  naval_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

@@ -643,7 +643,28 @@ test_market_records(void)
 	house = load_fixture("v5/house-realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, house, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5);
+	/* the format steps, and the gaps unit's history 1 -> 2 */
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5 + 1);
+	{
+		g_autoptr(GVariant) history = NULL;
+		g_autoptr(GVariant) kinds = NULL;
+		g_autoptr(GVariant) sales = NULL;
+		const gchar *buyer;
+		gint64 price;
+		gint64 time;
+		guint version;
+
+		history = section(converted, "history", &version);
+		g_assert_cmpuint(version, ==, 2);
+		kinds = g_variant_lookup_value(history, "kinds", G_VARIANT_TYPE_VARDICT);
+		sales = g_variant_lookup_value(kinds, "3:5", G_VARIANT_TYPE("a(xxs)"));
+		g_assert_nonnull(sales);
+		g_assert_cmpuint(g_variant_n_children(sales), ==, 2);
+		g_variant_get_child(sales, 1, "(xx&s)", &price, &time, &buyer);
+		g_assert_cmpint(price, ==, 410);
+		g_assert_cmpint(time, ==, 1759995000);
+		g_assert_cmpstr(buyer, ==, "");
+	}
 	listings = section(converted, "listings", NULL);
 	entries = g_variant_lookup_value(listings, "entries", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
@@ -906,9 +927,10 @@ test_estate_records(void)
 	stored = load_fixture("v7/warden.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 1);
+	/* the format steps after 7, then wagons 1 -> 2 -> 3 (the gaps unit) */
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 2);
 	wagons = section(converted, "wagons", &version);
-	g_assert_cmpuint(version, ==, 2);
+	g_assert_cmpuint(version, ==, 3);
 	list = g_variant_lookup_value(wagons, "wagons", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(list), ==, 2);
 	{
@@ -934,6 +956,28 @@ test_estate_records(void)
 		returned = g_variant_lookup_value(wagons, "returned", G_VARIANT_TYPE_VARDICT);
 		g_assert_nonnull(returned);
 		g_assert_cmpuint(g_variant_n_children(returned), ==, 0);
+	}
+	/* the gaps unit: "wagons" v2 (the M18 integration's) takes the step
+	 * 2 -> 3 alone (coins may be cargo now; its items are kept) */
+	{
+		g_autoptr(GVariant) v2 = NULL;
+		g_autoptr(GVariant) moved = NULL;
+		g_autoptr(GVariant) moved_wagons = NULL;
+		g_autoptr(GVariant) moved_list = NULL;
+		g_autoptr(GVariant) first = NULL;
+		guint64 next;
+
+		v2 = load_fixture("v7/warden-v2.gvariant");
+		moved = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, v2, &steps, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 1);
+		moved_wagons = section(moved, "wagons", &version);
+		g_assert_cmpuint(version, ==, 3);
+		moved_list = g_variant_lookup_value(moved_wagons, "wagons", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(moved_list), ==, 1);
+		first = g_variant_get_child_value(moved_list, 0);
+		g_assert_true(g_variant_lookup(first, "next-cargo", "t", &next));
+		g_assert_cmpuint(next, ==, 5);
 	}
 	/* a broken v1 section fails its step, nothing comes back */
 	{
@@ -2050,6 +2094,69 @@ test_world_records(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 }
 
+/*
+ * The gaps unit: the character record's new "progress" section (v1, the
+ * skill uses the realm tallies).  A record written without it (every
+ * character before the gaps unit) loads as before and has none; one
+ * written with it keeps it.
+ */
+static void
+test_character_progress(void)
+{
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) loaded = NULL;
+	g_autoptr(GVariant) progress = NULL;
+	g_autoptr(GVariant) uses = NULL;
+	g_autoptr(GVariant) character = NULL;
+	g_autoptr(GError) error = NULL;
+	guint16 tally[LF_WORLD_SKILLS];
+	GVariantDict sections;
+	GVariantDict dict;
+	const gchar *text;
+	guint i;
+
+	store = lf_server_store_new(":memory:", &error);
+	g_assert_no_error(error);
+
+	/* --- an old record: the character section only --- */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "name", "s", "Odric");
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "character", g_variant_dict_end(&dict));
+	g_assert_true(lf_server_store_save_record(store, LF_SERVER_RECORD_CHARACTER, "odric",
+	                                          g_variant_dict_end(&sections), &error));
+	g_assert_no_error(error);
+	loaded = lf_server_store_load_record(store, LF_SERVER_RECORD_CHARACTER, "odric", &error);
+	g_assert_no_error(error);
+	character = g_variant_lookup_value(loaded, "character", G_VARIANT_TYPE_VARDICT);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Odric");
+	progress = g_variant_lookup_value(loaded, "progress", G_VARIANT_TYPE_VARDICT);
+	g_assert_null(progress);
+	g_clear_pointer(&loaded, g_variant_unref);
+
+	/* --- with the progress: kept --- */
+	for (i = 0; i < LF_WORLD_SKILLS; i++)
+		tally[i] = (guint16)(i * 3);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "skill-uses",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_UINT16, tally, LF_WORLD_SKILLS,
+	                                                      sizeof(guint16)));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "progress", g_variant_dict_end(&dict));
+	g_assert_true(lf_server_store_save_record(store, LF_SERVER_RECORD_CHARACTER, "odric",
+	                                          g_variant_dict_end(&sections), &error));
+	g_assert_no_error(error);
+	loaded = lf_server_store_load_record(store, LF_SERVER_RECORD_CHARACTER, "odric", &error);
+	g_assert_no_error(error);
+	progress = g_variant_lookup_value(loaded, "progress", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(progress);
+	uses = g_variant_lookup_value(progress, "skill-uses", G_VARIANT_TYPE("aq"));
+	g_assert_nonnull(uses);
+	g_assert_cmpuint(g_variant_n_children(uses), ==, LF_WORLD_SKILLS);
+	g_assert_cmpuint(((const guint16 *)g_variant_get_data(uses))[7], ==, 21);
+}
+
 int
 main(
 	int   argc,
@@ -2079,6 +2186,7 @@ main(
 	g_test_add_func("/online/store/new-realm", test_store_new_realm);
 	g_test_add_func("/online/config", test_config);
 	g_test_add_func("/online/store/world-records", test_world_records);
+	g_test_add_func("/online/store/character-progress", test_character_progress);
 
 	return g_test_run();
 }

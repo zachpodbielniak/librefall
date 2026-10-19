@@ -32,6 +32,7 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-m6.h"
 #include "fixtures/lf-test-maps.h"
+#include "captain/lf-captain-private.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-world.h"
 #include "fixtures/lf-test-writer.h"
@@ -1888,7 +1889,9 @@ test_session_decks(
 	g_assert_cmpint(ship->state, ==, LF_SHIP_STATE_SAILING);
 	g_assert_cmpuint(lf_captain_get_deck_ship(t->captain), ==, sloop);
 	player_on_deck(t, sloop, local);
-	g_assert_cmpfloat(fabsf(local[1]), <, 0.15f);
+	/* the gaps unit: the deck rides the swell and heels under way; the
+	 * walker it carries follows it within a step */
+	g_assert_cmpfloat(fabsf(local[1]), <, 0.25f);
 	g_assert_cmpfloat(fabsf(local[2]), <, (gfloat)type->length * 0.5f);
 	g_assert_cmpfloat(fabsf(local[0]), <, (gfloat)type->beam * 0.5f);
 
@@ -2260,6 +2263,23 @@ test_session_open_ocean(
 	/* the ocean's weather */
 	g_assert_cmpint(lf_weather_get_weather(lf_session_get_weather(t->session)), ==,
 	                lf_eltheric_get_weather(mine->world_x, mine->world_z, lf_captain_get_day(t->captain)));
+	/* the gaps unit: a floor under the open water, at its depth */
+	{
+		LfCollisionHit hit;
+		gfloat origin[3];
+		gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+		gdouble far_x;
+
+		g_assert_true(lf_captain_get_ocean_floor(t->captain, NULL));
+		far_x = mine->world_x + 60.0 * UNITS;
+		lf_streaming_plan_world_to_engine(plan, far_x, mine->world_z, origin);
+		origin[1] = sea_y - 20.0f;
+		g_assert_true(lf_collision_world_raycast(lf_world_get_collision(lf_session_get_world(t->session)),
+		                                         origin, down, 400.0f, &hit));
+		g_assert_cmpfloat(fabsf(hit.position[1] - (sea_y - (gfloat)lf_eltheric_get_depth(far_x, mine->world_z))), <,
+		                  1.0f);
+		g_assert_cmpfloat(hit.position[1], <, sea_y - 20.0f);   /* the shelf falls away to the deep */
+	}
 
 	/* --- sailing west onto the island: she runs aground on its shore --- */
 	{
@@ -2322,6 +2342,7 @@ test_session_open_ocean(
 	put_at(t, 0.5 * 32768.0, island->world_z, 1.0f);
 	ticks(t, 2);
 	g_assert_false(lf_captain_in_open_ocean(t->captain));
+	g_assert_false(lf_captain_get_ocean_floor(t->captain, NULL));
 }
 
 static void
@@ -2541,6 +2562,203 @@ test_session_window_and_lua(
 	}
 }
 
+/* the gaps unit: the escorted merchantman as a ship of the sea */
+static LfNavalShip *
+escort_naval(
+	Ca          *t,
+	const gchar *contract
+){
+	g_autofree gchar *tag = NULL;
+	g_autoptr(GPtrArray) ships = NULL;
+	guint i;
+
+	tag = g_strconcat(LF_NAVAL_ESCORT_PREFIX, contract, NULL);
+	ships = lf_naval_get_ships(lf_naval_get_for_session(t->session));
+	for (i = 0; i < ships->len; i++)
+		if (g_strcmp0(((LfNavalShip *)g_ptr_array_index(ships, i))->lane, tag) == 0)
+			return (LfNavalShip *)g_ptr_array_index(ships, i);
+	return NULL;
+}
+
+static void
+test_session_escort_at_sea(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfSeaContract) escort = NULL;
+	g_autoptr(GError) error = NULL;
+	LfNavalShip *merchant;
+	LfNavalShip *pirate;
+	LfSeaContract *mine;
+	LfWind wind;
+	gdouble x;
+	gdouble z;
+	gdouble start;
+	gdouble held;
+	guint id;
+
+	(void)data;
+	g_object_set(lf_session_get_config(t->session), "sea-combat", TRUE, NULL);
+	wind.towards = 90.0;
+	wind.speed = 8.0;
+	lf_sea_set_wind_override(t->sea, &wind);
+	deep_water_off_harbour(t, &x, &z);
+	escort = voyage_contract(t, LF_SEA_CONTRACT_ESCORT, "escort-sea", 600.0);
+	escort->escort_x = x;
+	escort->escort_z = z;
+	escort->destination_x = x + 600.0 * UNITS;
+	escort->destination_z = z;
+	g_assert_true(lf_captain_accept_contract(t->captain, escort, &error));
+	g_assert_no_error(error);
+	mine = lf_captain_find_contract(t->captain, "escort-sea");
+
+	/* --- the player near: she is put to sea as a merchant and sails --- */
+	put_at(t, x - 30.0 * UNITS, z, 1.0f);
+	ticks(t, 10);
+	merchant = escort_naval(t, "escort-sea");
+	g_assert_nonnull(merchant);
+	g_assert_cmpint(merchant->faction, ==, LF_NAVAL_FACTION_MERCHANT);
+	g_assert_true(lf_captain_escort_at_sea(t->captain, mine));
+	start = mine->escort_x;
+	ticks(t, 60 * 20);
+	g_assert_cmpfloat(mine->escort_x, >, start + 20.0 * UNITS);
+	/* the contract keeps her place (a step behind at most) */
+	g_assert_cmpfloat(fabs(mine->escort_x - merchant->ship->world_x), <, 1.0 * UNITS);
+
+	/* --- left behind, she waits at anchor --- */
+	put_at(t, mine->escort_x - 600.0 * UNITS, z, 1.0f);
+	ticks(t, 60 * 3);
+	held = mine->escort_x;
+	ticks(t, 60 * 10);
+	g_assert_cmpfloat(fabs(mine->escort_x - held), <, 2.0 * UNITS);
+
+	/* --- a pirate goes for her, not for the player far off --- */
+	id = lf_naval_spawn_ship(lf_naval_get_for_session(t->session), LF_NAVAL_FACTION_PIRATE, LF_SHIP_CLASS_SLOOP,
+	                         mine->escort_x + 400.0 * UNITS, mine->escort_z, 270.0, &error);
+	g_assert_no_error(error);
+	pirate = lf_naval_find_ship(lf_naval_get_for_session(t->session), id);
+	start = hypot(pirate->ship->world_x - merchant->ship->world_x, pirate->ship->world_z - merchant->ship->world_z);
+	ticks(t, 60 * 20);
+	g_assert_cmpint(pirate->state, ==, LF_NAVAL_STATE_ENGAGING);
+	g_assert_cmpfloat(hypot(pirate->ship->world_x - merchant->ship->world_x,
+	                        pirate->ship->world_z - merchant->ship->world_z), <, start);
+
+	/* --- she goes down: the contract fails, she leaves the sea --- */
+	merchant->state = LF_NAVAL_STATE_SUNK;
+	ticks(t, 2);
+	g_assert_cmpint(lf_captain_find_contract(t->captain, "escort-sea")->state, ==, LF_SEA_CONTRACT_FAILED);
+	g_assert_null(escort_naval(t, "escort-sea"));
+}
+
+/* the gaps unit: the deck rides the swell and leans as she is drawn */
+static void
+test_session_deck_swell(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfTransform first;
+	LfTransform later;
+	LfShip *ship;
+	LfWind wind;
+	gdouble x;
+	gdouble z;
+	gdouble heel;
+	gdouble bob;
+	gfloat sea_y;
+	guint sloop;
+	guint i;
+	gboolean moved;
+
+	(void)data;
+	wind.towards = 90.0;
+	wind.speed = 14.0;
+	lf_sea_set_wind_override(t->sea, &wind);
+	deep_water_off_harbour(t, &x, &z);
+	sloop = own_berthed(t, LF_SHIP_CLASS_SLOOP, 0);
+	g_assert_true(lf_sea_place_ship(t->sea, sloop, x, z, 0.0, &error));
+	g_assert_no_error(error);
+	ship = lf_sea_find_ship(t->sea, sloop);
+	ship->state = LF_SHIP_STATE_SAILING;
+	ship->sail = 1.0;
+	heel = lf_ship_get_heel(lf_sea_get_table(t->sea), ship, &wind);
+	g_assert_cmpfloat(fabs(heel), >, 0.5);
+
+	/* --- the deck's frame leans with her heel: its up axis tilts --- */
+	g_assert_true(lf_captain_get_deck_transform(t->captain, sloop, &first));
+	g_assert_cmpfloat(first.m[5], <, 0.9999f);
+	g_assert_cmpfloat_with_epsilon(first.m[5], (gfloat)cos(heel * G_PI / 180.0), 1e-4);
+	/* --- and rises and falls with the swell (her bob at the session's time) --- */
+	g_assert_true(lf_sea_get_sea_level(t->sea, &sea_y));
+	bob = lf_ship_get_bob(lf_sea_get_table(t->sea), ship, &wind, lf_session_get_time(t->session));
+	g_assert_cmpfloat(fabs(first.m[13] - (sea_y + lf_ship_get_freeboard(lf_sea_get_table(t->sea), ship) + bob)), <,
+	                  1e-3);
+	moved = FALSE;
+	for (i = 0; i < 20 && !moved; i++) {
+		ticks(t, 15);
+		ship->state = LF_SHIP_STATE_SAILING;
+		ship->speed = 0.0;
+		g_assert_true(lf_captain_get_deck_transform(t->captain, sloop, &later));
+		moved = fabs(later.m[13] - first.m[13]) > 0.01;
+	}
+	g_assert_true(moved);
+	/* --- at her berth she lies still and level --- */
+	ship->state = LF_SHIP_STATE_BERTHED;
+	g_assert_true(lf_captain_get_deck_transform(t->captain, sloop, &later));
+	g_assert_cmpfloat_with_epsilon(later.m[5], 1.0f, 1e-6);
+}
+
+/* the gaps unit: a mast is a post on the deck, not air */
+static void
+test_session_masts(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfSceneObject) object = NULL;
+	const LfShipType *type;
+	LfCollisionGeometry *geometry;
+	LfCollisionMove move;
+	LfTransform identity;
+	gfloat feet[3];
+	gfloat z;
+
+	(void)data;
+	type = lf_ship_table_get_ship_type(lf_sea_get_table(t->sea), LF_SHIP_CLASS_CARAVEL);
+	geometry = lf_captain_get_deck_geometry(t->captain, LF_SHIP_CLASS_CARAVEL);
+	g_assert_nonnull(geometry);
+	lf_transform_identity(&identity);
+	object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, 78, &identity);
+	lf_scene_object_set_collision(object, geometry);
+	world = lf_collision_world_new();
+	g_assert_true(lf_collision_world_add_object(world, object, &error));
+	g_assert_no_error(error);
+	/* --- along her keel into the main mast: stopped short of it, above
+	 * the step's height (the post reaches the mast's height) --- */
+	z = (gfloat)lf_ship_type_get_mast_z(type, 0);
+	feet[0] = 0.0f;
+	feet[1] = 0.02f;
+	feet[2] = z + 3.0f;
+	walk(world, feet, 0.0f, -6.0f, &move);
+	g_assert_true(move.hit_wall);
+	g_assert_cmpfloat(move.position[2], >, z);
+	/* the posts reach the masts' height (the model alone is a deck and
+	 * its bulwarks, a few metres at most) */
+	{
+		gfloat lo[3];
+		gfloat hi[3];
+
+		lf_collision_geometry_get_bounds(geometry, lo, hi);
+		g_assert_cmpfloat(hi[1], >=, (gfloat)lf_ship_type_get_mast_height(type, 0) - 0.01f);
+	}
+	/* --- beside the mast the way is clear --- */
+	feet[0] = (gfloat)type->beam * 0.3f;
+	feet[2] = z + 3.0f;
+	walk(world, feet, 0.0f, -6.0f, &move);
+	g_assert_cmpfloat(move.position[2], <, z);
+}
+
 int
 main(
 	int    argc,
@@ -2558,6 +2776,9 @@ main(
 	           ca_teardown);
 	g_test_add("/captain/session/deliver-and-escort", Ca, NULL, ca_setup, test_session_deliver_and_escort,
 	           ca_teardown);
+	g_test_add("/captain/session/escort-at-sea", Ca, NULL, ca_setup, test_session_escort_at_sea, ca_teardown);
+	g_test_add("/captain/session/deck-swell", Ca, NULL, ca_setup, test_session_deck_swell, ca_teardown);
+	g_test_add("/captain/session/masts", Ca, NULL, ca_setup, test_session_masts, ca_teardown);
 	g_test_add("/captain/session/marque", Ca, NULL, ca_setup, test_session_marque, ca_teardown);
 	g_test_add("/captain/session/charts", Ca, NULL, ca_setup, test_session_charts, ca_teardown);
 	g_test_add("/captain/session/trade", Ca, NULL, ca_setup, test_session_trade, ca_teardown);

@@ -104,11 +104,13 @@ struct _LfServerCrafting {
 	/* the integration's seam: where gathers and crafts happen */
 	LfServerCraftingWorld *world;  /* owned, nullable */
 	GHashTable         *rooms;      /* room key -> GVariant description (NULL: unknown) */
+	GHashTable         *placed;     /* the gaps unit: room key -> GArray of PlacedStation */
 	GHashTable         *spots;      /* "room#spot" -> gint64*: when it has grown back (Unix s) */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerCrafting, lf_server_crafting, G_TYPE_OBJECT)
 
+static GVariant *crafter_sections(Crafter *crafter);
 static void do_import(LfServerCrafting *self, const gchar *account, guint64 request, Crafter *crafter,
                       GVariant *args);
 
@@ -545,6 +547,14 @@ crafter_save(
 	Crafter           *crafter,
 	GError           **error
 ){
+	return lf_server_store_save_record(self->store, LF_SERVER_RECORD_CRAFTER, account,
+	                                   crafter_sections(crafter), error);
+}
+
+/* the crafter record's sections as stored (floating) */
+static GVariant *
+crafter_sections(Crafter *crafter)
+{
 	GVariantBuilder journal;
 	GVariantBuilder gathered;
 	GVariantDict section;
@@ -567,8 +577,7 @@ crafter_save(
 	g_variant_dict_insert_value(&section, "gathered", g_variant_builder_end(&gathered));
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "professions", g_variant_dict_end(&section));
-	return lf_server_store_save_record(self->store, LF_SERVER_RECORD_CRAFTER, account,
-	                                     g_variant_dict_end(&sections), error);
+	return g_variant_dict_end(&sections);
 }
 
 LfProfessions *
@@ -1585,11 +1594,135 @@ gather_where(
 	return TRUE;
 }
 
+typedef struct {
+	gchar  *station;
+	gdouble pos[3];
+} PlacedStation;
+
+static void
+placed_station_clear(gpointer data)
+{
+	g_free(((PlacedStation *)data)->station);
+}
+
+/* whether a station @id stands within the player's reach in @key: the
+ * room's described stations and those placed on the realm */
+static gboolean
+station_near(
+	LfServerCrafting *self,
+	const gchar      *account,
+	const gchar      *key,
+	GVariant         *room,
+	const gchar      *id
+){
+	g_autoptr(GVariant) described = NULL;
+	GArray *placed;
+	gdouble feet[3];
+	gdouble reach;
+	guint i;
+
+	if (!lf_server_get_player_position(self->server, account, feet))
+		return FALSE;
+	reach = LF_PROFESSIONS_REACH + LF_SERVER_CRAFTING_SPOT_SLACK;
+	described = room != NULL ? g_variant_lookup_value(room, "stations", G_VARIANT_TYPE("a(sddd)")) : NULL;
+	if (described != NULL) {
+		GVariantIter iter;
+		const gchar *station;
+		gdouble x;
+		gdouble y;
+		gdouble z;
+
+		g_variant_iter_init(&iter, described);
+		while (g_variant_iter_next(&iter, "(&sddd)", &station, &x, &y, &z))
+			if (g_strcmp0(station, id) == 0 &&
+			    (x - feet[0]) * (x - feet[0]) + (y - feet[1]) * (y - feet[1]) + (z - feet[2]) * (z - feet[2]) <=
+			    reach * reach)
+				return TRUE;
+	}
+	placed = key != NULL ? (GArray *)g_hash_table_lookup(self->placed, key) : NULL;
+	for (i = 0; placed != NULL && i < placed->len; i++) {
+		const PlacedStation *p;
+		gdouble dx;
+		gdouble dy;
+		gdouble dz;
+
+		p = &g_array_index(placed, PlacedStation, i);
+		dx = p->pos[0] - feet[0];
+		dy = p->pos[1] - feet[1];
+		dz = p->pos[2] - feet[2];
+		if (g_strcmp0(p->station, id) == 0 && dx * dx + dy * dy + dz * dz <= reach * reach)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+gboolean
+lf_server_crafting_place_station(
+	LfServerCrafting  *self,
+	const gchar       *room,
+	const gchar       *station,
+	const gdouble     *position,
+	GError           **error
+){
+	PlacedStation placed;
+	GArray *list;
+
+	g_return_val_if_fail(LF_IS_SERVER_CRAFTING(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	if (room == NULL || !lf_online_room_key_parse(room, NULL, NULL, NULL)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not a room: %s", room != NULL ? room : "");
+		return FALSE;
+	}
+	if (station == NULL || lf_professions_table_find_station(self->table, station) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no such station: %s", station != NULL ? station : "");
+		return FALSE;
+	}
+	if (!isfinite(position[0]) || !isfinite(position[1]) || !isfinite(position[2])) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a station stands somewhere");
+		return FALSE;
+	}
+	list = (GArray *)g_hash_table_lookup(self->placed, room);
+	if (list == NULL) {
+		list = g_array_new(FALSE, TRUE, sizeof(PlacedStation));
+		g_array_set_clear_func(list, placed_station_clear);
+		g_hash_table_replace(self->placed, g_strdup(room), list);
+	}
+	if (list->len >= LF_SERVER_CRAFTING_MAX_STATIONS) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the room holds %d stations already",
+		            LF_SERVER_CRAFTING_MAX_STATIONS);
+		return FALSE;
+	}
+	placed.station = g_strdup(station);
+	memcpy(placed.pos, position, sizeof(placed.pos));
+	g_array_append_val(list, placed);
+	return TRUE;
+}
+
+guint
+lf_server_crafting_clear_stations(
+	LfServerCrafting *self,
+	const gchar      *room
+){
+	GArray *list;
+	guint n;
+
+	g_return_val_if_fail(LF_IS_SERVER_CRAFTING(self), 0);
+
+	list = room != NULL ? (GArray *)g_hash_table_lookup(self->placed, room) : NULL;
+	n = list != NULL ? list->len : 0;
+	if (room != NULL)
+		g_hash_table_remove(self->placed, room);
+	return n;
+}
+
 /*
  * station_refusal:
  * Whether @account may use @recipe's station here: in a room the world
- * describes only a building that holds the station counts (the realm
- * knows no placed stations); elsewhere, as without a world, it is not
+ * describes a building that holds the station counts, and since the gaps
+ * unit a station standing within reach (the world's "stations", or one a
+ * server mod placed, lf_server_crafting_place_station()); elsewhere, as
+ * without a world, it is not
  * required.  Returns a newly allocated refusal, NULL when allowed.
  */
 static gchar *
@@ -1615,6 +1748,10 @@ station_refusal(
 		return NULL;
 	g_variant_lookup(room, "building", "i", &building);
 	if (building >= 0 && building < 64 && (station->buildings & (G_GUINT64_CONSTANT(1) << building)) != 0)
+		return NULL;
+	/* the gaps unit: a station standing in the room within reach (one
+	 * the world describes, or one a server mod placed) */
+	if (station_near(self, account, key, room, r->station))
 		return NULL;
 	return g_strdup_printf("You need a %s for that", station->name);
 }
@@ -2865,9 +3002,9 @@ import_check(
  * The game's professions and materials bag, once per account: refused
  * for a second import, once the realm professions were begun, and as a
  * whole on any lie (the restore's own checks and import_check()).  The
- * crafter record is written first, then the realm character takes the
- * materials and the mark (a crash between leaves the professions without
- * the mark: an import again brings the same state, never more).
+ * crafter record and the realm character (its materials and the mark)
+ * are written in one store transaction (the gaps unit,
+ * lf_server_world_import_crafts_with()): exactly once, all or none.
  */
 static void
 do_import(
@@ -2880,6 +3017,7 @@ do_import(
 	g_autoptr(GVariant) state = NULL;
 	g_autoptr(GVariant) materials = NULL;
 	g_autoptr(GVariant) clean = NULL;
+	g_autoptr(GVariant) old = NULL;
 	g_autoptr(LfProfessions) scratch = NULL;
 	g_autoptr(GError) error = NULL;
 	g_auto(GStrv) known = NULL;
@@ -2913,17 +3051,27 @@ do_import(
 	/* the realm materials of the crafter stay the ledger's */
 	lf_materials_bag_clear(lf_professions_get_bag(scratch));
 	clean = g_variant_ref_sink(lf_professions_save_state(scratch));
-	if (!lf_professions_restore_state(crafter->professions, clean, &error) ||
-	    !crafter_save(self, account, crafter, &error)) {
+	/* the gaps unit: the crafter's professions and the realm character's
+	 * materials and mark go in one transaction (exactly once: a crash
+	 * leaves both or neither); the professions take effect after it */
+	old = g_variant_ref_sink(lf_professions_save_state(crafter->professions));
+	if (!lf_professions_restore_state(crafter->professions, clean, &error)) {
 		g_warning("online crafting: import of %s: %s", account, error->message);
 		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT, LF_MARKET_STATUS_FAILED,
 		       "The realm could not keep your professions");
 		return;
 	}
-	if (!lf_server_world_import_crafts(world, account, materials, &error)) {
+	if (!lf_server_world_import_crafts_with(world, account, materials, LF_SERVER_RECORD_CRAFTER, account,
+	                                        crafter_sections(crafter), &error)) {
+		g_autoptr(GError) back = NULL;
+
+		/* nothing was written: the professions as they were */
+		if (!lf_professions_restore_state(crafter->professions, old, &back))
+			g_warning("online crafting: import of %s: %s", account, back->message);
 		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT,
 		       g_error_matches(error, LF_ERROR, LF_ERROR_INVALID_DATA) ? LF_MARKET_STATUS_INVALID
-		                                                               : LF_MARKET_STATUS_DENIED,
+		       : (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_ALLOWED) ? LF_MARKET_STATUS_DENIED
+		                                                                 : LF_MARKET_STATUS_FAILED),
 		       error->message);
 		return;
 	}
@@ -3174,6 +3322,7 @@ lf_server_crafting_finalize(GObject *object)
 	g_hash_table_unref(self->buckets);
 	g_hash_table_unref(self->rooms);
 	g_hash_table_unref(self->spots);
+	g_hash_table_unref(self->placed);
 	g_free(self->nonce);
 	G_OBJECT_CLASS(lf_server_crafting_parent_class)->finalize(object);
 }
@@ -3198,6 +3347,7 @@ lf_server_crafting_init(LfServerCrafting *self)
 	self->nonce = g_uuid_string_random();
 	self->last_sweep = -1;
 	self->rooms = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, description_free);
+	self->placed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_array_unref);
 	self->spots = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 }
 

@@ -1694,6 +1694,76 @@ test_where(void)
 	realm_teardown(&realm);
 }
 
+/* the gaps unit: stations standing in a room (described, or placed by a
+ * server mod) count within reach, as a building's do */
+static void
+test_placed_stations(void)
+{
+	g_autoptr(LfServerCraftingPlaces) places = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder stations;
+	GVariantDict room;
+	const gdouble near[3] = { 1.0, 0.0, 10.0 };
+	const gdouble far[3] = { 50.0, 0.0, 10.0 };
+	Realm realm;
+	Player *wren;
+
+	if (!realm_setup(&realm, NULL))
+		return;
+	places = lf_server_crafting_places_new();
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "exterior");
+	g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+	g_assert_true(lf_server_crafting_places_set_room(places, ROOM, g_variant_dict_end(&room), &error));
+	g_assert_no_error(error);
+	/* a dungeon with a forge standing in it (described) */
+	g_variant_builder_init(&stations, G_VARIANT_TYPE("a(sddd)"));
+	g_variant_builder_add(&stations, "(sddd)", "forge", 2.0, 0.0, 10.0);
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "dungeon");
+	g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+	g_variant_dict_insert_value(&room, "stations", g_variant_builder_end(&stations));
+	g_assert_true(lf_server_crafting_places_set_room(places, "dungeon:5,5", g_variant_dict_end(&room), &error));
+	g_assert_no_error(error);
+	/* a malformed stations list is refused */
+	g_variant_dict_init(&room, NULL);
+	g_variant_dict_insert(&room, "place", "s", "dungeon");
+	g_variant_dict_insert(&room, "building", "i", (gint32)-1);
+	g_variant_dict_insert_value(&room, "stations", g_variant_new_parsed("[('', 1.0, 0.0, 0.0)]"));
+	g_assert_false(lf_server_crafting_places_set_room(places, "dungeon:6,6", g_variant_dict_end(&room), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	lf_server_crafting_set_world(crafting_of(&realm), LF_SERVER_CRAFTING_WORLD(places));
+
+	wren = blacksmith(&realm, "wren");
+	grant(&realm, "wren", "iron-ore", 8);
+	grant(&realm, "wren", "coal", 4);
+
+	/* --- in the open: no forge --- */
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_CRAFT, "recipe", "smelt-iron", NULL), ==, LF_MARKET_STATUS_DENIED);
+	/* --- a mod places one beside the player: at hand --- */
+	g_assert_true(lf_server_crafting_place_station(crafting_of(&realm), ROOM, "forge", near, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_CRAFT, "recipe", "smelt-iron", NULL), ==, LF_MARKET_STATUS_OK);
+	/* --- taken away: none again; one far off does not count --- */
+	g_assert_cmpuint(lf_server_crafting_clear_stations(crafting_of(&realm), ROOM), ==, 1);
+	g_assert_true(lf_server_crafting_place_station(crafting_of(&realm), ROOM, "forge", far, &error));
+	realm.now += 10;
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_CRAFT, "recipe", "smelt-iron", NULL), ==, LF_MARKET_STATUS_DENIED);
+	/* --- refusals: an unknown station, a bad room --- */
+	g_assert_false(lf_server_crafting_place_station(crafting_of(&realm), ROOM, "teleporter", near, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_assert_false(lf_server_crafting_place_station(crafting_of(&realm), "nowhere", "forge", near, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	/* --- the described forge in the dungeon --- */
+	g_assert_true(lf_online_client_enter(wren->client, "dungeon:5,5", 0.0, 0.0, 10.0, 0.0));
+	realm.now += 10;
+	g_assert_cmpint(craft_ask(wren, LF_CRAFT_ACTION_CRAFT, "recipe", "smelt-iron", NULL), ==, LF_MARKET_STATUS_OK);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int    argc,
@@ -1706,6 +1776,7 @@ main(
 	g_test_add_func("/online/crafting/closed", test_closed);
 	g_test_add_func("/online/crafting/gather", test_gather);
 	g_test_add_func("/online/crafting/where", test_where);
+	g_test_add_func("/online/crafting/placed-stations", test_placed_stations);
 	g_test_add_func("/online/crafting/craft", test_craft);
 	g_test_add_func("/online/crafting/materials", test_materials);
 	g_test_add_func("/online/crafting/orders", test_orders);

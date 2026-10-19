@@ -61,6 +61,11 @@ struct _LfSea {
 
 	/* M15 (U15.3): the detailed ships draw the hulls (their models) */
 	gboolean           hide_hulls;
+	/* the gaps unit: the quays near the player in the exterior's
+	 * collision (LfHarbour * borrowed from harbours -> LfSceneObject *) */
+	GHashTable        *quays;
+	LfCollisionWorld  *quay_world;     /* owned ref while quays stand in it */
+	guint64            next_quay;
 };
 
 /* lf-sea.c: a boolean option (FALSE without a config) */

@@ -313,6 +313,13 @@ typedef struct {
 	guint64 missile_misses;  /* ... that missed (moved, out of sight) */
 	guint64 foe_kills;       /* foes slain */
 	guint64 refusals;        /* world actions refused */
+	/* the gaps unit (M15 .. M17) */
+	guint64 skills_raised;   /* skill points realm characters gained */
+	guint64 damage_hooked;   /* amounts a damage handler changed */
+	guint64 strafes;         /* sidesteps of foes with the enhanced tactics */
+	guint64 retreats;        /* foes that fell back hurt */
+	guint64 landed_shots;    /* shots and casts the game's own flight had landed */
+	guint64 flights;         /* steps flying foes flew straight off the walk mesh */
 } LfServerCombatStats;
 
 void
@@ -439,6 +446,21 @@ lf_server_world_import_crafts(
 	const gchar    *account,
 	GVariant       *materials,
 	GError        **error
+);
+
+/* the gaps unit: lf_server_world_import_crafts() with another record
+ * (@with_kind, @with_name, @with_sections: transfer floating, nullable)
+ * written in the same store transaction as the character: exactly once,
+ * all or none; nothing changes in memory when the write fails */
+gboolean
+lf_server_world_import_crafts_with(
+	LfServerWorld       *self,
+	const gchar         *account,
+	GVariant            *materials,
+	LfServerRecordKind   with_kind,
+	const gchar         *with_name,
+	GVariant            *with_sections,
+	GError             **error
 );
 
 /* whether the account's playing realm character imported its crafts */
@@ -779,6 +801,38 @@ lf_server_world_get_foe_mobile(
 	LfServerWorld *self,
 	const gchar   *key,
 	guint32        id
+);
+
+/* the gaps unit: the region of the Iliac Bay a room lies in (the region
+ * of its map pixel on the server's map, lf_server_world_set_maps()); -1
+ * without a map, for a custom interior, the sea or an unknown key */
+gint
+lf_server_world_get_room_region(
+	LfServerWorld *self,
+	const gchar   *room
+);
+
+/* the gaps unit (tests): a skill of the realm character of @account and
+ * the uses tallied towards its next point; -1 when it does not play */
+gint
+lf_server_world_get_skill(
+	LfServerWorld *self,
+	const gchar   *account,
+	LfSkill        skill,
+	guint         *out_uses
+);
+
+/* the gaps unit (tests): the foe @foe_id of the running room @key casts
+ * @spell (lf_world_spell_from_text()) at the player @account as its own
+ * turn would (its classic body, a missile for spells at range); FALSE
+ * when there is no such foe with a body, player or spell */
+gboolean
+lf_server_world_foe_cast(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        foe_id,
+	const gchar   *account,
+	const gchar   *spell
 );
 
 G_END_DECLS

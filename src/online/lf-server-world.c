@@ -64,6 +64,9 @@
 #define FOE_REACH (2.0)
 #define FOE_SPEED (3.0)
 
+/* the gaps unit: the height of a flying foe's middle, the line it flies */
+#define FOE_FLY_MIDDLE (1.0)
+
 /* the chance in percent a foe's blow lands (foes of the plan's dice) */
 #define FOE_HIT_CHANCE (70)
 
@@ -143,6 +146,17 @@ typedef struct {
 	                          * other foes, is never attacked by players */
 	guint32    target_foe;   /* M19: the foe it fights (an ally's quarry, or the ally a
 	                          * hostile foe turned on), 0: none */
+	/* the gaps unit: DFU's enhanced combat moves (foe-tactics) */
+	gboolean   move_in;      /* closes in to strike (else keeps away) */
+	gdouble    move_in_timer;/* seconds until it sizes its target up again */
+	gdouble    retreat_mult; /* how far it keeps away, in reaches */
+	gboolean   do_strafe;
+	gboolean   strafe_left;
+	gdouble    strafe_timer; /* seconds of this strafe decision left */
+	gboolean   retreating;
+	/* the gaps unit: a flying (or spectral) mobile flies straight at
+	 * what it sees instead of walking the walk mesh */
+	gboolean   flies;
 } Foe;
 
 typedef struct {
@@ -186,6 +200,9 @@ typedef struct {
 	guint      gold;
 	guint8     attributes[LF_WORLD_ATTRIBUTES];
 	guint8     skills[LF_WORLD_SKILLS];
+	/* the gaps unit: the uses tallied towards each skill's next point
+	 * (the "progress" section) */
+	guint16    skill_uses[LF_WORLD_SKILLS];
 	gint       renown;
 	guint      kills;
 	guint      deaths;
@@ -344,8 +361,15 @@ enum {
 
 static guint signals[N_SIGNALS];
 
+/* the gaps unit: DFU's TallySkill clamp */
+#define CHARACTER_MAX_SKILL_USES (20000)
+
 static void sim_sleep(LfServerWorld *self, Sim *sim);
 static void sim_apply_providers(LfServerWorld *self, Sim *sim);
+static void character_tally_blow(LfServerWorld *self, Character *c);
+static void character_tally(LfServerWorld *self, Character *c, LfSkill skill, gint amount);
+static gboolean world_handle(LfServerWorld *self, const gchar *account, guint opcode,
+                             GVariant *payload);
 static void character_save(LfServerWorld *self, Character *c);
 static void travel_stop(LfServerWorld *self, Character *c, const gchar *why);
 static gboolean melee_foe_classic(LfServerWorld *self, Sim *sim, Character *c, gpointer foe);
@@ -811,6 +835,117 @@ load_key(
 }
 
 /* ------------------------------------------------------------------ */
+/* The gaps unit: the server's own formula and damage hooks            */
+
+/* the server's bus: the server mods' (NULL on a realm without mods) */
+static LfHookBus *
+server_bus(LfServerWorld *self)
+{
+	LfServerMods *mods;
+
+	mods = self->server != NULL ? lf_server_get_mods(self->server) : NULL;
+	return mods != NULL ? lf_server_mods_get_hooks(mods) : NULL;
+}
+
+/*
+ * server_formulas_begin:
+ * M17 left the session's formula hooks not running on the server: the
+ * formulas report to one process-wide bus (lf_formula_hooks_install()),
+ * which on a realm is the room source's headless session's, or nobody's.
+ * While the realm acts (a world action, the tick) the server's bus is
+ * installed instead, so a server mod's formula handlers (formula-to-hit,
+ * formula-attack-damage, formula-skill-gain, formula-spell-magnitude ...)
+ * decide the realm's rolls; server_formulas_end() puts the previous bus
+ * back.  Everything runs on the server's main context, as the formulas
+ * expect.  Returns the bus to restore.
+ */
+static LfHookBus *
+server_formulas_begin(LfServerWorld *self)
+{
+	LfHookBus *previous;
+	LfHookBus *bus;
+
+	previous = lf_formula_hooks_get_bus();
+	bus = server_bus(self);
+	if (bus != NULL)
+		lf_formula_hooks_install(bus);
+	return previous;
+}
+
+static void
+server_formulas_end(
+	LfServerWorld *self,
+	LfHookBus     *previous
+){
+	if (server_bus(self) != NULL)
+		lf_formula_hooks_install(previous);
+}
+
+/*
+ * server_damage_full:
+ * M17 left the session's damage hook not running on the server: every
+ * amount the realm is about to take from a foe or a player passes the
+ * damage hook (transform) on the server's bus first.  The fields are the
+ * game's ("amount", "source", "target-load-id" and "attacker-load-id" as
+ * the replicated entity ids, "target-kind") and the realm's
+ * ("target-account" / "attacker-account" for players, "server" TRUE); a
+ * handler may change "amount" (0 cancels the hit).  Returns the amount.
+ */
+static gint
+server_damage_full(
+	LfServerWorld  *self,
+	gint            amount,
+	LfDamageSource  source,
+	guint64         target,
+	const gchar    *target_kind,
+	const gchar    *target_account,
+	guint64         attacker,
+	const gchar    *attacker_account
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfHookBus *bus;
+	gint64 hooked;
+
+	bus = server_bus(self);
+	if (bus == NULL || amount <= 0 || lf_hook_bus_get_handler_count(bus, LF_HOOK_DAMAGE) == 0)
+		return MAX(amount, 0);
+	event = lf_hook_event_new(LF_HOOK_DAMAGE);
+	lf_hook_event_set_int(event, "amount", (gint64)amount);
+	lf_hook_event_set_string(event, "source", lf_enum_to_nick(LF_TYPE_DAMAGE_SOURCE, (gint)source));
+	lf_hook_event_set_int(event, "target-load-id", (gint64)target);
+	lf_hook_event_set_string(event, "target-kind", target_kind);
+	if (target_account != NULL)
+		lf_hook_event_set_string(event, "target-account", target_account);
+	if (attacker != 0)
+		lf_hook_event_set_int(event, "attacker-load-id", (gint64)attacker);
+	if (attacker_account != NULL)
+		lf_hook_event_set_string(event, "attacker-account", attacker_account);
+	lf_hook_event_set_boolean(event, "server", TRUE);
+	lf_hook_bus_emit(bus, event);
+	hooked = CLAMP(lf_hook_event_get_int(event, "amount", (gint64)amount), 0, (gint64)G_MAXINT);
+	if ((gint)hooked != amount)
+		self->stats.damage_hooked++;
+	return (gint)hooked;
+}
+
+/* server_damage_full() for a player's hit (@victim NULL: a foe's body) */
+static gint
+server_damage(
+	LfServerWorld  *self,
+	gint            amount,
+	LfDamageSource  source,
+	guint64         target,
+	const gchar    *target_kind,
+	Character      *attacker,
+	Character      *victim
+){
+	return server_damage_full(self, amount, source, target, target_kind,
+	                          victim != NULL ? victim->account : NULL,
+	                          lf_server_get_player_entity_id(self->server, attacker->account),
+	                          attacker->account);
+}
+
+/* ------------------------------------------------------------------ */
 /* Realm characters                                                   */
 
 static void
@@ -1098,27 +1233,67 @@ character_load_section(
 		c->health = MAX(c->max_health / 2, 1u);
 }
 
+/* the gaps unit: the "progress" section as stored (v1) */
+static GVariant *
+character_progress(Character *c)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "skill-uses",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_UINT16, c->skill_uses,
+	                                                      LF_WORLD_SKILLS, sizeof(guint16)));
+	return g_variant_dict_end(&dict);
+}
+
+/* reads the "progress" section of a stored character record; a record
+ * without it (written before the gaps unit) has tallied nothing */
+static void
+character_load_progress(
+	Character *c,
+	GVariant  *record
+){
+	g_autoptr(GVariant) progress = NULL;
+	g_autoptr(GVariant) uses = NULL;
+
+	progress = g_variant_lookup_value(record, "progress", G_VARIANT_TYPE_VARDICT);
+	if (progress == NULL)
+		return;
+	uses = g_variant_lookup_value(progress, "skill-uses", G_VARIANT_TYPE("aq"));
+	if (uses != NULL && g_variant_n_children(uses) == LF_WORLD_SKILLS)
+		memcpy(c->skill_uses, g_variant_get_data(uses), sizeof(c->skill_uses));
+}
+
+/* the character record's sections as stored (floating) */
+static GVariant *
+character_sections(Character *c)
+{
+	GVariantDict sections;
+	GVariantDict inventory;
+
+	g_variant_dict_init(&inventory, NULL);
+	g_variant_dict_insert_value(&inventory, "items", items_to_variant(c->items));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "character", character_section(c));
+	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
+	g_variant_dict_insert_value(&sections, "progress", character_progress(c));
+	return g_variant_dict_end(&sections);
+}
+
 static void
 character_save(
 	LfServerWorld *self,
 	Character     *c
 ){
 	g_autoptr(GError) error = NULL;
-	GVariantDict sections;
-	GVariantDict inventory;
 
 	/* guests are not kept */
 	if (c->guest) {
 		c->dirty = FALSE;
 		return;
 	}
-	g_variant_dict_init(&inventory, NULL);
-	g_variant_dict_insert_value(&inventory, "items", items_to_variant(c->items));
-	g_variant_dict_init(&sections, NULL);
-	g_variant_dict_insert_value(&sections, "character", character_section(c));
-	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
 	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
-	                                 c->account, g_variant_dict_end(&sections), &error))
+	                                 c->account, character_sections(c), &error))
 		g_warning("online server: character %s: %s", c->account, error->message);
 	else
 		c->dirty = FALSE;
@@ -1553,6 +1728,13 @@ foe_reset(
 	foe->path_n = 0;
 	foe->path_i = 0;
 	foe->seen = FALSE;
+	/* the gaps unit: it closes in until it first sizes its target up */
+	foe->move_in = TRUE;
+	foe->move_in_timer = 0.0;
+	foe->retreat_mult = 2.25;
+	foe->do_strafe = FALSE;
+	foe->strafe_timer = 0.0;
+	foe->retreating = FALSE;
 	if (foe->body != NULL) {
 		lf_effect_manager_clear(lf_entity_get_effects(foe->body));
 		lf_entity_revive(foe->body, (gint)foe->max_health);
@@ -2365,7 +2547,13 @@ act_attack(
 		return;
 	}
 	/* one roll (MIN() would evaluate its arguments twice) */
-	damage = player_damage(self, c);
+	character_tally_blow(self, c);
+	damage = (guint)server_damage(self, (gint)player_damage(self, c), LF_DAMAGE_SOURCE_MELEE,
+	                              foe->entity, "monster", c, NULL);
+	if (damage == 0) {
+		send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, NULL, 0);
+		return;
+	}
 	damage = MIN(damage, foe->health);
 	foe->health -= damage;
 	before = g_hash_table_lookup(foe->damagers, c->account);
@@ -2658,6 +2846,90 @@ character_weapon(Character *c)
 	return equipment != NULL ? lf_equip_table_get_item(equipment, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
 }
 
+/* the skill of the weapon the character holds: hand-to-hand bare-handed */
+static LfSkill
+character_weapon_skill(Character *c)
+{
+	LfItemTemplateTable *templates;
+	LfItem *weapon;
+
+	weapon = character_weapon(c);
+	if (weapon == NULL)
+		return LF_SKILL_HAND_TO_HAND;
+	templates = lf_item_get_templates(weapon);
+	if (templates == NULL)
+		return LF_SKILL_NONE;
+	return lf_item_template_table_get_skill(templates, lf_item_get_template_index(weapon));
+}
+
+/*
+ * character_tally:
+ * The gaps unit (M17 left the server's blows, shots, casts and picks
+ * raising no skill): Daggerfall Unity's TallySkill and RaiseSkills for a
+ * realm character.  The uses pass the formula-skill-gain hook (the
+ * server's bus while the realm acts: server_formulas_begin()), are
+ * counted towards the skill's next point (the "progress" section) and,
+ * once they reach lf_formulas_skill_uses_for_advancement() at the skill's
+ * value and the character's level (average reflexes and a career
+ * multiplier of 1: the realm knows the class only by name), the skill
+ * gains a point (up to 100), the tally restarts and the player is told
+ * ("skill": name the skill's nick, number the new value).  The level is
+ * not raised on the server (it still comes from the import).
+ */
+static void
+character_tally(
+	LfServerWorld *self,
+	Character     *c,
+	LfSkill        skill,
+	gint           amount
+){
+	LfHookEvent *event;
+	gint uses;
+	gint needed;
+	gint value;
+
+	if ((gint)skill < 0 || (gint)skill >= LF_WORLD_SKILLS || amount <= 0)
+		return;
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_SKILL_GAIN);
+	if (event != NULL) {
+		lf_hook_event_set_string(event, "skill", lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill));
+		lf_hook_event_set_int(event, "uses", (gint64)c->skill_uses[skill]);
+		lf_hook_event_set_string(event, "account", c->account);
+		amount = lf_formula_hooks_finish_int(event, amount);
+		if (amount <= 0)
+			return;
+	}
+	uses = CLAMP((gint)c->skill_uses[skill] + amount, 0, CHARACTER_MAX_SKILL_USES);
+	value = (gint)c->skills[skill];
+	needed = lf_formulas_skill_uses_for_advancement(value, lf_formulas_skill_advancement_multiplier(skill),
+	                                                1.0, (gint)c->level);
+	if (value < 100 && needed > 0 && uses >= needed) {
+		c->skills[skill] = (guint8)(value + 1);
+		uses = 0;
+		c->body_stale = TRUE;
+		self->stats.skills_raised++;
+		if (c->online)
+			send_event(self, c->account, LF_WORLD_EVENT_SKILL, 0,
+			           lf_enum_to_nick(LF_TYPE_SKILL, (gint)skill), "raised", value + 1);
+	}
+	c->skill_uses[skill] = (guint16)uses;
+	c->dirty = TRUE;
+}
+
+/* the blow's skills: the weapon's (or hand-to-hand) and critical strike */
+static void
+character_tally_blow(
+	LfServerWorld *self,
+	Character     *c
+){
+	LfSkill skill;
+
+	skill = character_weapon_skill(c);
+	if (skill != LF_SKILL_NONE)
+		character_tally(self, c, skill, 1);
+	character_tally(self, c, LF_SKILL_CRITICAL_STRIKE, 1);
+}
+
 /* the foe's body for its definition, bow and spells (at sim creation) */
 static void
 foe_make_body(
@@ -2676,6 +2948,8 @@ foe_make_body(
 	mobile = lf_enemy_get_definition(enemy);
 	foe->opens_doors = mobile->can_open_doors;
 	foe->ranged = mobile->has_ranged_combat;
+	foe->flies = mobile->behaviour == LF_MOBILE_BEHAVIOUR_FLYING ||
+	             mobile->behaviour == LF_MOBILE_BEHAVIOUR_SPECTRAL;
 	if (foe->ranged)
 		foe->bow = lf_server_combat_new_bow(self->templates, self->random);
 	if (self->magic != NULL) {
@@ -2775,6 +3049,24 @@ spell_is_hostile(
 }
 
 /*
+ * spell_is_friendly:
+ * A spell of @c's that is not hostile (spell_is_hostile()) at a member
+ * of @c's group: a friend's spell.  The gaps unit: such a spell lands as
+ * a welcome one (deliver_spell() with @friendly: no saving throw,
+ * reflection or resistance), and an area spell takes members this way
+ * instead of asking the harm guard.
+ */
+static gboolean
+spell_is_friendly(
+	LfServerWorld          *self,
+	Character              *c,
+	Character              *victim,
+	LfEffectBundleSettings *spell
+){
+	return victim != c && same_group(self, c, victim) && !spell_is_hostile(self, c, spell);
+}
+
+/*
  * cast_allowed:
  * A single-target spell of @c at another player (M17 integration: the
  * party target is a real body now).  A member of the caster's group
@@ -2791,7 +3083,7 @@ cast_allowed(
 ){
 	if (victim == c)
 		return LF_SERVER_HARM_REFUSED;
-	if (same_group(self, c, victim) && !spell_is_hostile(self, c, spell))
+	if (spell_is_friendly(self, c, victim, spell))
 		return LF_SERVER_HARM_YIELD;
 	return harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST);
 }
@@ -2992,6 +3284,13 @@ player_take_damage(
 	guint          damage,
 	const gchar   *how
 ){
+	/* the gaps unit: the damage hook on the server's bus first */
+	damage = (guint)server_damage_full(self, (gint)MIN(damage, (guint)G_MAXINT),
+	                                   g_strcmp0(how, "arrow") == 0 ? LF_DAMAGE_SOURCE_RANGED
+	                                   : (how != NULL ? LF_DAMAGE_SOURCE_SPELL
+	                                                  : LF_DAMAGE_SOURCE_MELEE),
+	                                   lf_server_get_player_entity_id(self->server, victim->account),
+	                                   "player", victim->account, foe->entity, NULL);
 	damage = MIN(damage, victim->health);
 	if (damage == 0)
 		return;
@@ -3007,7 +3306,9 @@ player_take_damage(
  * deliver_spell:
  * A spell reaches @target's body: DFU's AssignBundle (absorption,
  * reflection, resistance, saving throws, the first magic round) in the
- * body's effect manager.  Returns the health it took; @out_landed tells
+ * body's effect manager.  With @friendly (a friend's spell,
+ * spell_is_friendly()) none of the saving throws, reflection or
+ * resistance apply.  Returns the health it took; @out_landed tells
  * whether any effect landed.
  */
 static gint
@@ -3015,13 +3316,32 @@ deliver_spell(
 	LfEntity               *caster,
 	LfEffectBundleSettings *spell,
 	LfEntity               *target,
+	gboolean                friendly,
 	gboolean               *out_landed
 ){
+	g_autoptr(LfEffectBundleSettings) welcome = NULL;
 	g_autoptr(LfEffectBundle) bundle = NULL;
 	LfLiveBundle *live;
 	gint before;
 
 	before = lf_entity_get_health(target);
+	if (friendly) {
+		/* the gaps unit: a friend's spell is welcome.  As the bots' heal
+		 * (lf_actor_cast_heal()): delivered as the target's own
+		 * caster-only bundle, which keeps the magnitude's saving throw
+		 * (lf_effect_get_magnitude() rolls one for every other target)
+		 * off it, and assigned without reflection, resistance or the
+		 * saving throw against the whole effect; the on-cast chance
+		 * stays the spell's */
+		welcome = lf_effect_bundle_settings_copy(spell);
+		welcome->target = LF_EFFECT_TARGET_CASTER;
+		bundle = lf_effect_bundle_new(welcome, caster);
+		live = lf_effect_manager_assign_bundle(lf_entity_get_effects(target), bundle,
+		                                       LF_ASSIGN_FLAGS_BYPASS_SAVING_THROWS);
+		if (out_landed != NULL)
+			*out_landed = live != NULL;
+		return MAX(before - lf_entity_get_health(target), 0);
+	}
 	bundle = lf_effect_bundle_new(spell, caster);
 	live = lf_effect_manager_receive_spell(lf_entity_get_effects(target), bundle);
 	if (out_landed != NULL)
@@ -3041,6 +3361,7 @@ spell_on_foe(
 ){
 	gboolean landed;
 	gint taken;
+	gint raw;
 
 	if (!foe->alive)
 		return;
@@ -3052,7 +3373,8 @@ spell_on_foe(
 	}
 	foe_sync_to_body(foe);
 	character_body(self, c);
-	taken = deliver_spell(c->body, spell, foe->body, &landed);
+	raw = deliver_spell(c->body, spell, foe->body, FALSE, &landed);
+	taken = server_damage(self, raw, LF_DAMAGE_SOURCE_SPELL, foe->entity, "monster", c, NULL);
 	send_event(self, c->account, LF_WORLD_EVENT_SPELL, foe->entity, name,
 	           landed ? "landed" : "resisted", taken);
 	/* the caster may have paid for a reflection */
@@ -3064,6 +3386,9 @@ spell_on_foe(
 	/* the body measured the spell; the foe takes it with the kill credit */
 	if (taken > 0) {
 		foe_take_damage(self, sim, foe, c, (guint)taken);
+	} else if (raw > 0) {
+		/* a damage handler cancelled the hit: the body's loss is undone */
+		foe_sync_to_body(foe);
 	} else {
 		foe_sync_from_body(foe);
 	}
@@ -3085,7 +3410,11 @@ spell_on_player(
 
 	character_body(self, c);
 	character_body(self, victim);
-	taken = deliver_spell(c->body, spell, victim->body, &landed);
+	taken = deliver_spell(c->body, spell, victim->body,
+	                      spell_is_friendly(self, c, victim, spell), &landed);
+	taken = server_damage(self, taken, LF_DAMAGE_SOURCE_SPELL,
+	                      lf_server_get_player_entity_id(self->server, victim->account), "player", c,
+	                      victim);
 	send_event(self, c->account, LF_WORLD_EVENT_SPELL,
 	           lf_server_get_player_entity_id(self->server, victim->account), name,
 	           landed ? "landed" : "resisted", taken);
@@ -3143,6 +3472,9 @@ arrow_lands(
 			lf_formulas_calculate_attack(c->body, foe->body, lf_server_combat_item_is_bow(bow) ? bow : NULL,
 			                             LF_SWING_DIRECTION_NONE, FALSE, 0.0f, self->random, &result);
 		}
+		if (result.hit && result.damage > 0)
+			result.damage = server_damage(self, result.damage, LF_DAMAGE_SOURCE_RANGED, foe->entity,
+			                              "monster", c, NULL);
 		if (!result.hit || result.damage <= 0) {
 			send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name, "arrow", 0);
 			if (foe->target == NULL)
@@ -3165,6 +3497,9 @@ arrow_lands(
 		character_body(self, victim);
 		lf_formulas_calculate_attack(c->body, victim->body, lf_server_combat_item_is_bow(bow) ? bow : NULL,
 		                             LF_SWING_DIRECTION_NONE, FALSE, 0.0f, self->random, &result);
+		if (result.hit && result.damage > 0)
+			result.damage = server_damage(self, result.damage, LF_DAMAGE_SOURCE_RANGED, m->target,
+			                              "player", c, victim);
 		if (!result.hit || result.damage <= 0) {
 			send_event(self, c->account, LF_WORLD_EVENT_MISSED, m->target, victim->name, "arrow", 0);
 			return;
@@ -3215,7 +3550,10 @@ spell_area(
 		    !lf_server_get_player_position(self->server, other->account, at) ||
 		    lf_server_combat_distance(at, centre) > LF_SERVER_COMBAT_AREA_RADIUS)
 			continue;
-		harm = harm_allowed(self, c, other, LF_WORLD_ACTION_CAST);
+		/* the gaps unit: a member of the caster's group takes a spell
+		 * that is not hostile as a friend's (cast_allowed()), never
+		 * through the harm guard; anything else asks the guard */
+		harm = cast_allowed(self, c, other, spell);
 		if (harm != LF_SERVER_HARM_REFUSED)
 			spell_on_player(self, sim, c, spell, name, other, harm);
 	}
@@ -3260,6 +3598,55 @@ spell_lands(
 	}
 }
 
+/*
+ * foe_spell_area:
+ * The gaps unit (U17.5 left a foe's area spell reaching only its
+ * target): a foe's area spell takes every living player of the room
+ * within LF_SERVER_COMBAT_AREA_RADIUS of @centre whom the centre sees
+ * (around the foe itself, or where its missile burst), each through
+ * their own saving throws.  Other foes are spared (the realm's foes do
+ * not fight each other).
+ */
+static void
+foe_spell_area(
+	LfServerWorld          *self,
+	Sim                    *sim,
+	Foe                    *foe,
+	LfEffectBundleSettings *spell,
+	const gchar            *name,
+	const gdouble          *centre
+){
+	g_autoptr(GPtrArray) players = NULL;
+	gdouble from[3];
+	guint i;
+
+	memcpy(from, centre, sizeof(from));
+	players = lf_server_list_room_players(self->server, sim->key);
+	for (i = 0; i < players->len && foe->alive; i++) {
+		Character *victim;
+		gboolean landed;
+		gdouble at[3];
+		gint taken;
+
+		victim = character_get(self, (const gchar *)g_ptr_array_index(players, i));
+		if (victim == NULL || victim->dead ||
+		    !lf_server_get_player_position(self->server, victim->account, at) ||
+		    lf_server_combat_distance(at, from) > LF_SERVER_COMBAT_AREA_RADIUS ||
+		    !room_sees(sim, from, at))
+			continue;
+		character_body(self, victim);
+		foe_sync_to_body(foe);
+		taken = deliver_spell(foe->body, spell, victim->body, FALSE, &landed);
+		send_event(self, victim->account, LF_WORLD_EVENT_SPELL, foe->entity, foe->name, name, taken);
+		/* a reflected spell may have hurt the caster */
+		foe_sync_from_body(foe);
+		if (foe->health == 0 && foe->alive)
+			foe_died(self, sim, foe, victim, NULL);
+		if (taken > 0)
+			player_take_damage(self, sim, victim, foe, (guint)taken, "spell");
+	}
+}
+
 /* a foe's arrow or spell reaches the player it was aimed at */
 static void
 foe_missile_lands(
@@ -3272,7 +3659,16 @@ foe_missile_lands(
 	Foe *other;
 	gdouble at[3];
 
-	if (!foe->alive || !target_position(self, sim, m->target, &other, &victim, at) || victim == NULL)
+	if (!foe->alive)
+		return;
+	if (m->spell && m->bundle != NULL && m->bundle->target == LF_EFFECT_TARGET_AREA_AT_RANGE) {
+		/* the gaps unit: the burst takes everyone around where it landed,
+		 * whether or not its target stayed there */
+		self->stats.missile_hits++;
+		foe_spell_area(self, sim, foe, m->bundle, m->name, m->aim);
+		return;
+	}
+	if (!target_position(self, sim, m->target, &other, &victim, at) || victim == NULL)
 		return;
 	if (lf_server_combat_distance(at, m->aim) > LF_SERVER_COMBAT_HIT_RADIUS ||
 	    !room_sees(sim, m->from, at)) {
@@ -3288,7 +3684,7 @@ foe_missile_lands(
 		gboolean landed;
 		gint taken;
 
-		taken = deliver_spell(foe->body, m->bundle, victim->body, &landed);
+		taken = deliver_spell(foe->body, m->bundle, victim->body, FALSE, &landed);
 		send_event(self, victim->account, LF_WORLD_EVENT_SPELL, foe->entity, foe->name, m->name,
 		           taken);
 		/* a reflected spell may have hurt the caster */
@@ -3459,7 +3855,8 @@ static void
 act_shoot(
 	LfServerWorld *self,
 	Character     *c,
-	guint64        target
+	guint64        target,
+	gboolean       landed
 ){
 	Character *victim;
 	Foe *foe;
@@ -3515,6 +3912,7 @@ act_shoot(
 	c->resting = FALSE;
 	c->last_target = target;
 	left = spend_arrow(self, c, arrows);
+	character_tally(self, c, LF_SKILL_ARCHERY, 1);
 	from[0] = at[0];
 	from[1] = at[1];
 	from[2] = at[2];
@@ -3524,6 +3922,14 @@ act_shoot(
 	m = missile_launch(self, sim, from, aim, LF_SERVER_COMBAT_ARROW_SPEED);
 	m->account = g_strdup(c->account);
 	m->target = target;
+	/* the gaps unit: the game's own arrow already flew to the target and
+	 * struck (LF_WORLD_ACTION_LANDED): the realm does not fly it a second
+	 * time, it lands at the next tick (still checked against where the
+	 * target stands, the range and the sight) */
+	if (landed) {
+		m->left = 0.0;
+		self->stats.landed_shots++;
+	}
 	self->stats.player_shots++;
 	send_event(self, c->account, LF_WORLD_EVENT_SHOT, target, NULL, "loosed", (gint)(count > 0 ? count - 1 : 0));
 	if (victim != NULL)
@@ -3563,7 +3969,8 @@ act_cast(
 	LfServerWorld *self,
 	Character     *c,
 	guint64        target,
-	const gchar   *text
+	const gchar   *text,
+	gboolean       landed
 ){
 	g_autoptr(LfEffectBundleSettings) spell = NULL;
 	g_autoptr(GError) error = NULL;
@@ -3643,13 +4050,33 @@ act_cast(
 	c->dirty = TRUE;
 	name = spell_name(spell);
 	lf_entity_set_magicka(c->body, (gint)c->magicka);
+	/* the gaps unit: each school the spell's effects belong to, once */
+	{
+		gboolean tallied[LF_WORLD_SKILLS];
+		guint i;
+
+		memset(tallied, 0, sizeof(tallied));
+		for (i = 0; spell->effects != NULL && i < spell->effects->len; i++) {
+			LfEffectEntry *entry;
+			LfEffect *effect;
+			gint school;
+
+			entry = (LfEffectEntry *)g_ptr_array_index(spell->effects, i);
+			effect = registry != NULL ? lf_effect_registry_get_template(registry, entry->key) : NULL;
+			school = effect != NULL ? (gint)lf_effect_get_properties(effect)->magic_skill : -1;
+			if (school >= 0 && school < LF_WORLD_SKILLS && !tallied[school]) {
+				tallied[school] = TRUE;
+				character_tally(self, c, (LfSkill)school, 1);
+			}
+		}
+	}
 
 	switch (spell->target) {
 	case LF_EFFECT_TARGET_CASTER: {
 		gboolean landed;
 		gint taken;
 
-		taken = deliver_spell(c->body, spell, c->body, &landed);
+		taken = deliver_spell(c->body, spell, c->body, FALSE, &landed);
 		/* a spell on oneself may heal or hurt: the body measured it */
 		c->health = (guint)CLAMP(lf_entity_get_health(c->body), 0, (gint)c->max_health);
 		send_event(self, c->account, LF_WORLD_EVENT_SPELL, 0, name, landed ? "landed" : "resisted",
@@ -3674,6 +4101,11 @@ act_cast(
 
 		c->last_target = target;
 		m = missile_launch(self, sim, at, there, LF_SERVER_COMBAT_SPELL_SPEED);
+		/* the gaps unit: the game's own missile already reached it */
+		if (landed) {
+			m->left = 0.0;
+			self->stats.landed_shots++;
+		}
 		m->spell = TRUE;
 		m->account = g_strdup(c->account);
 		m->target = target;
@@ -3750,8 +4182,10 @@ walk_straight(
  * the room has no walk mesh yet or the straight walk stays on it through
  * open doors; else along a path (asked again every
  * LF_SERVER_COMBAT_REPATH seconds when the goal moved), opening the
- * doors on its way when the foe can, round locked ones.  Returns whether
- * it moved.
+ * doors on its way when the foe can, round locked ones.  A flying foe
+ * (the gaps unit) flies straight, over pits and off ledges, while the
+ * line between its middle and the goal's is clear; out of that line it
+ * walks the mesh like the others.  Returns whether it moved.
  */
 static gboolean
 foe_walk(
@@ -3784,6 +4218,19 @@ foe_walk(
 		foe_clear_path(foe);
 		walk_straight(foe, goal, budget);
 		return TRUE;
+	}
+	if (foe->flies) {
+		gfloat a[3];
+		gfloat b[3];
+
+		point_above(foe->pos, FOE_FLY_MIDDLE, a);
+		point_above(goal, FOE_FLY_MIDDLE, b);
+		if (lrg_nav_level_has_line_of_sight(sim->level, a, b, NULL)) {
+			foe_clear_path(foe);
+			walk_straight(foe, goal, budget);
+			self->stats.flights++;
+			return TRUE;
+		}
 	}
 
 	/* --- a path: asked again when old and the goal moved, or used up;
@@ -3873,16 +4320,19 @@ foe_cast(
 	name = g_strdup(spell->name != NULL && spell->name[0] != '\0' ? spell->name : "spell");
 	switch (spell->target) {
 	case LF_EFFECT_TARGET_CASTER:
-		(void)deliver_spell(foe->body, spell, foe->body, NULL);
+		(void)deliver_spell(foe->body, spell, foe->body, FALSE, NULL);
 		foe_sync_from_body(foe);
 		break;
-	case LF_EFFECT_TARGET_TOUCH:
-	case LF_EFFECT_TARGET_AREA_AROUND_CASTER: {
+	case LF_EFFECT_TARGET_AREA_AROUND_CASTER:
+		/* the gaps unit: every player around the foe, not only its target */
+		foe_spell_area(self, sim, foe, spell, name, foe->pos);
+		break;
+	case LF_EFFECT_TARGET_TOUCH: {
 		gboolean landed;
 		gint taken;
 
 		character_body(self, victim);
-		taken = deliver_spell(foe->body, spell, victim->body, &landed);
+		taken = deliver_spell(foe->body, spell, victim->body, FALSE, &landed);
 		send_event(self, victim->account, LF_WORLD_EVENT_SPELL, foe->entity, foe->name, name, taken);
 		foe_sync_from_body(foe);
 		if (taken > 0)
@@ -4115,6 +4565,11 @@ melee_foe_classic(
 	foe_sync_to_body(foe);
 	lf_formulas_calculate_attack(c->body, foe->body, character_weapon(c), LF_SWING_DIRECTION_NONE,
 	                             FALSE, 0.0f, self->random, &result);
+	character_tally_blow(self, c);
+	if (result.hit && result.damage > 0)
+		result.damage = server_damage(self, result.damage, character_weapon(c) != NULL
+		                              ? LF_DAMAGE_SOURCE_MELEE : LF_DAMAGE_SOURCE_HAND_TO_HAND,
+		                              foe->entity, "monster", c, NULL);
 	if (!result.hit || result.damage <= 0) {
 		send_event(self, c->account, LF_WORLD_EVENT_MISSED, foe->entity, foe->name,
 		           result.ineffective ? "ineffective" : NULL, 0);
@@ -4176,6 +4631,12 @@ melee_player(
 	character_body(self, victim);
 	lf_formulas_calculate_attack(c->body, victim->body, character_weapon(c), LF_SWING_DIRECTION_NONE,
 	                             FALSE, 0.0f, self->random, &result);
+	character_tally_blow(self, c);
+	if (result.hit && result.damage > 0)
+		result.damage = server_damage(self, result.damage, character_weapon(c) != NULL
+		                              ? LF_DAMAGE_SOURCE_MELEE : LF_DAMAGE_SOURCE_HAND_TO_HAND,
+		                              lf_server_get_player_entity_id(self->server, account), "player",
+		                              c, victim);
 	if (!result.hit || result.damage <= 0) {
 		send_event(self, c->account, LF_WORLD_EVENT_MISSED,
 		           lf_server_get_player_entity_id(self->server, account), victim->name, NULL, 0);
@@ -4185,6 +4646,110 @@ melee_player(
 	           lf_server_get_player_entity_id(self->server, account),
 	           lf_server_get_player_display_name(self->server, account), NULL, result.damage);
 	harm_player(self, sim, c, victim, LF_WORLD_ACTION_ATTACK, harm, (guint)result.damage);
+}
+
+/*
+ * foe_tactics:
+ * The gaps unit (U17.5 left the server's foes without M12's enhanced
+ * combat AI): with foe-tactics on, Daggerfall Unity's enhanced EnemyMotor
+ * moves on the server, as the game's LfEnemyAi makes them offline
+ * (enhancements.enhanced-combat-ai).  EvaluateMoveInForAttack: every one
+ * to three seconds the foe sizes its target up (a d10 shifted by half
+ * the level difference, -4 .. 4); at 4 or less it keeps away for a while
+ * at 2.25 reaches and more, walking back from its target.
+ * StrafeDecision: every one to two seconds, one time in four, it
+ * sidesteps round its target for that long (left or right), keeping its
+ * distance; it still strikes when in reach.  Returns TRUE when a move was
+ * made (and @out_moved tells whether it walked).
+ */
+static gboolean
+foe_tactics(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	Character     *victim,
+	const gdouble *target_at,
+	gdouble        d,
+	gdouble        step,
+	gboolean      *out_moved
+){
+	gdouble away[3];
+	gdouble goal[3];
+	gdouble flat;
+
+	*out_moved = FALSE;
+	if (!lf_server_config_get_foe_tactics(config(self)) || !foe->seen)
+		return FALSE;
+
+	/* --- sizing the target up (EvaluateMoveInForAttack) --- */
+	foe->move_in_timer -= step;
+	if (foe->move_in_timer <= 0.0) {
+		gint level_mod;
+		gint roll;
+
+		foe->move_in_timer = (gdouble)lf_random_range(self->random, 1, 3);
+		level_mod = CLAMP(((gint)foe->level - (gint)victim->level) / 2, -4, 4);
+		roll = lf_random_range(self->random, level_mod, 10 + level_mod);
+		foe->move_in = roll > 4;
+		if (!foe->move_in) {
+			foe->retreat_mult = 2.25 + 2.25 * 0.25 * (gdouble)(2 - roll);
+			foe->strafe_left = lf_random_range(self->random, 0, 2) == 0;
+		}
+	}
+	/* --- the strafe decision (StrafeDecision) --- */
+	foe->strafe_timer -= step;
+	if (foe->strafe_timer <= 0.0) {
+		foe->do_strafe = lf_random_range(self->random, 0, 4) == 0;
+		foe->strafe_timer = 1.0 + lf_random_float_range(self->random, 0.0f, 1.0f);
+		if (foe->do_strafe)
+			foe->strafe_left = lf_random_range(self->random, 0, 2) == 0;
+	}
+
+	away[0] = foe->pos[0] - target_at[0];
+	away[1] = 0.0;
+	away[2] = foe->pos[2] - target_at[2];
+	flat = sqrt(away[0] * away[0] + away[2] * away[2]);
+	if (flat < 1e-3) {
+		away[0] = sin(foe->yaw * G_PI / 180.0);
+		away[2] = cos(foe->yaw * G_PI / 180.0);
+		flat = 1.0;
+	}
+	away[0] /= flat;
+	away[2] /= flat;
+
+	/* --- keeping away --- */
+	if (!foe->move_in && d < FOE_REACH * foe->retreat_mult) {
+		if (!foe->retreating)
+			self->stats.retreats++;
+		foe->retreating = TRUE;
+		goal[0] = target_at[0] + away[0] * FOE_REACH * foe->retreat_mult;
+		goal[1] = foe->pos[1];
+		goal[2] = target_at[2] + away[2] * FOE_REACH * foe->retreat_mult;
+		*out_moved = foe_walk(self, sim, foe, goal, 0.1, step);
+		foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
+		return TRUE;
+	}
+	foe->retreating = FALSE;
+
+	/* --- sidestepping round the target, keeping the distance --- */
+	if (foe->do_strafe && d >= FOE_REACH * 0.8) {
+		gdouble angle;
+		gdouble keep;
+
+		angle = atan2(away[0], away[2]) + (foe->strafe_left ? 0.6 : -0.6);
+		keep = MAX(flat, FOE_REACH * 0.9);
+		goal[0] = target_at[0] + sin(angle) * keep;
+		goal[1] = foe->pos[1];
+		goal[2] = target_at[2] + cos(angle) * keep;
+		*out_moved = foe_walk(self, sim, foe, goal, 0.05, step);
+		if (*out_moved)
+			self->stats.strafes++;
+		else
+			foe->do_strafe = FALSE;  /* a wall: give it up */
+		foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
+		return *out_moved;
+	}
+	return FALSE;
 }
 
 /*
@@ -4211,6 +4776,7 @@ foe_tick(
 	Character *victim;
 	Foe *quarry;
 	gboolean moved;
+	gboolean walked;
 	gboolean classic;
 	guint i;
 
@@ -4316,6 +4882,10 @@ foe_tick(
 		if (classic && d > FOE_REACH && foe_ranged(self, sim, foe, victim, target_at, d)) {
 			foe->yaw = atan2(target_at[0] - foe->pos[0], target_at[2] - foe->pos[2]) * 180.0 / G_PI;
 			moved = TRUE;
+		} else if (foe_tactics(self, sim, foe, victim, target_at, d, step, &walked)) {
+			/* the gaps unit: kept away or sidestepped (foe-tactics) */
+			moved = TRUE;
+			(void)walked;
 		} else if (d > FOE_REACH * 0.9) {
 			moved = foe_walk(self, sim, foe, target_at, FOE_REACH * 0.9, step);
 		}
@@ -4491,6 +5061,8 @@ act_pick(
 		return;
 	}
 	chance = lf_crime_interior_lockpick_chance((gint)c->level, (gint)door->lock, (gint)skill);
+	/* the gaps unit: every attempt counts towards Lockpicking */
+	character_tally(self, c, LF_SKILL_LOCKPICKING, 1);
 	if (!lf_random_success_roll(self->random, chance)) {
 		g_hash_table_replace(c->failed_picks, g_steal_pointer(&key), GUINT_TO_POINTER(skill));
 		refuse(self, c->account, "you fail to pick the lock");
@@ -6707,10 +7279,28 @@ lf_server_world_handle(
 	guint          opcode,
 	GVariant      *payload
 ){
-	Character *c;
+	LfHookBus *previous;
+	gboolean handled;
 
 	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
 	g_return_val_if_fail(account != NULL && payload != NULL, FALSE);
+
+	/* the gaps unit: the realm's rolls report to the server's bus */
+	previous = server_formulas_begin(self);
+	handled = world_handle(self, account, opcode, payload);
+	server_formulas_end(self, previous);
+	return handled;
+}
+
+/* lf_server_world_handle() under the server's formula bus */
+static gboolean
+world_handle(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          opcode,
+	GVariant      *payload
+){
+	Character *c;
 
 	/* U16.3's loot names items the client holds: in a server-run room the
 	 * bodies are the server's, so there is nothing of the client's to share */
@@ -6808,10 +7398,10 @@ lf_server_world_handle(
 			refuse(self, account, "this realm has no bots");
 			break;
 		case LF_WORLD_ACTION_SHOOT:
-			act_shoot(self, c, target);
+			act_shoot(self, c, target, (number & LF_WORLD_ACTION_LANDED) != 0);
 			break;
 		case LF_WORLD_ACTION_CAST:
-			act_cast(self, c, target, text);
+			act_cast(self, c, target, text, (number & LF_WORLD_ACTION_LANDED) != 0);
 			break;
 		case LF_WORLD_ACTION_RAID:
 			/* LfServerRaids answers it first when the realm runs raids */
@@ -6957,11 +7547,14 @@ lf_server_world_tick(
 	GHashTableIter iter;
 	gpointer value;
 	g_autoptr(GPtrArray) sleeping = NULL;
+	LfHookBus *previous;
 	gint64 now;
 	guint i;
 
 	g_return_if_fail(LF_IS_SERVER_WORLD(self));
 
+	/* the gaps unit: the realm's rolls report to the server's bus */
+	previous = server_formulas_begin(self);
 	now = now_us(self);
 	clock_tick(self, step);
 	/* U17.5: arrows and spells in flight, the magic rounds */
@@ -7015,6 +7608,7 @@ lf_server_world_tick(
 		if (!lf_server_world_save(self, &error))
 			g_warning("online server: %s", error->message);
 	}
+	server_formulas_end(self, previous);
 }
 
 gboolean
@@ -7101,6 +7695,7 @@ on_player_joined(
 			inventory = g_variant_lookup_value(record, "inventory", G_VARIANT_TYPE_VARDICT);
 			if (section != NULL)
 				character_load_section(self, c, section, inventory);
+			character_load_progress(c, record);
 		} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
 			/* never replace a character the server cannot read */
 			g_warning("online server: character %s: %s", account, error->message);
@@ -7679,6 +8274,23 @@ lf_server_world_set_maps(
 ){
 	g_return_if_fail(LF_IS_SERVER_WORLD(self));
 	g_set_object(&self->maps, maps);
+}
+
+gint
+lf_server_world_get_room_region(
+	LfServerWorld *self,
+	const gchar   *room
+){
+	LfOnlineSpaceKind kind;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+
+	if (self->maps == NULL || !lf_online_room_key_parse(room, &kind, &x, &y) ||
+	    g_str_has_prefix(room, "interior:custom:"))
+		return -1;
+	return lf_maps_file_get_region_for_map_pixel(self->maps, x, y);
 }
 
 gint64
@@ -8573,6 +9185,34 @@ lf_server_world_import_crafts(
 	GVariant       *materials,
 	GError        **error
 ){
+	return lf_server_world_import_crafts_with(self, account, materials, LF_SERVER_RECORD_CHARACTER, NULL, NULL,
+	                                          error);
+}
+
+/*
+ * lf_server_world_import_crafts_with:
+ * The gaps unit (M18 left a crash between the crafter record's write and
+ * the character's leaving the materials out): the realm character's new
+ * state (the materials, the mark) and @with_sections of the record
+ * @with_kind / @with_name (the crafter's professions) are written in one
+ * store transaction (lf_server_store_save_records(): all or none), and
+ * only then take effect in memory, so an import happens exactly once:
+ * a crash before the commit leaves neither, after it both.  The
+ * character's state is built on a copy of its materials, given back when
+ * the transaction fails.
+ */
+gboolean
+lf_server_world_import_crafts_with(
+	LfServerWorld       *self,
+	const gchar         *account,
+	GVariant            *materials,
+	LfServerRecordKind   with_kind,
+	const gchar         *with_name,
+	GVariant            *with_sections,
+	GError             **error
+){
+	g_autoptr(GVariant) owned_with = NULL;
+	g_autoptr(GHashTable) before = NULL;
 	g_autofree gchar *body = NULL;
 	g_autoptr(GVariant) receipt = NULL;
 	GVariantIter iter;
@@ -8583,6 +9223,9 @@ lf_server_world_import_crafts(
 
 	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
 
+	g_return_val_if_fail(with_sections == NULL || with_name != NULL, FALSE);
+
+	owned_with = with_sections != NULL ? g_variant_ref_sink(with_sections) : NULL;
 	c = character_get(self, account);
 	if (c == NULL || !c->online || c->guest) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "guests have no realm character");
@@ -8607,14 +9250,54 @@ lf_server_world_import_crafts(
 			}
 			total += count;
 		}
+	}
+	/* --- the new state, on a copy kept to give back --- */
+	{
+		GHashTableIter it;
+		gpointer key;
+		gpointer value;
+
+		before = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+		g_hash_table_iter_init(&it, c->materials);
+		while (g_hash_table_iter_next(&it, &key, &value))
+			g_hash_table_replace(before, g_strdup((const gchar *)key), g_memdup2(value, sizeof(gint64)));
+	}
+	if (materials != NULL) {
 		g_variant_iter_init(&iter, materials);
 		while (g_variant_iter_next(&iter, "{&sx}", &resource, &count))
 			g_hash_table_replace(c->materials, g_strdup(resource), g_memdup2(&count, sizeof(count)));
 	}
 	c->crafts_imported = TRUE;
+	/* --- one transaction: the character and the companion record --- */
+	{
+		LfServerRecordKind kinds[2];
+		const gchar *names[2];
+		GVariant *sections[2];
+		guint n;
+
+		kinds[0] = LF_SERVER_RECORD_CHARACTER;
+		names[0] = c->account;
+		sections[0] = character_sections(c);
+		n = 1;
+		if (owned_with != NULL) {
+			kinds[1] = with_kind;
+			names[1] = with_name;
+			/* the store sinks and drops each (a full reference: ours stays) */
+			sections[1] = owned_with;
+			n = 2;
+		}
+		if (!lf_server_store_save_records(lf_server_get_store(self->server), n, kinds, names, sections,
+		                                  error)) {
+			/* nothing was written: the character as it was */
+			g_hash_table_unref(c->materials);
+			c->materials = g_steal_pointer(&before);
+			c->crafts_imported = FALSE;
+			return FALSE;
+		}
+	}
+	c->dirty = FALSE;
 	body = g_strdup_printf("account=%s;materials=%" G_GINT64_FORMAT, c->account, total);
 	receipt = issue_receipt(self, c, "crafts-import", body);
-	character_save(self, c);
 	send_receipt(self, c, receipt);
 	return TRUE;
 }
@@ -9421,5 +10104,54 @@ lf_server_world_mail_reward(
 	pending->from = g_strdup(from_name);
 	pending->subject = g_strdup(subject);
 	g_ptr_array_add(self->pending, pending);
+	return TRUE;
+}
+
+gint
+lf_server_world_get_skill(
+	LfServerWorld *self,
+	const gchar   *account,
+	LfSkill        skill,
+	guint         *out_uses
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+
+	c = character_get(self, account);
+	if (c == NULL || (gint)skill < 0 || (gint)skill >= LF_WORLD_SKILLS)
+		return -1;
+	if (out_uses != NULL)
+		*out_uses = c->skill_uses[skill];
+	return (gint)c->skills[skill];
+}
+
+gboolean
+lf_server_world_foe_cast(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        foe_id,
+	const gchar   *account,
+	const gchar   *spell
+){
+	g_autoptr(LfEffectBundleSettings) settings = NULL;
+	Character *victim;
+	LfHookBus *previous;
+	gdouble at[3];
+	Sim *sim;
+	Foe *foe;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	foe = sim != NULL ? (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(foe_id)) : NULL;
+	victim = character_get(self, account);
+	settings = spell != NULL ? lf_world_spell_from_text(spell, NULL) : NULL;
+	if (foe == NULL || foe->body == NULL || !foe->alive || victim == NULL || settings == NULL ||
+	    !lf_server_get_player_position(self->server, account, at))
+		return FALSE;
+	previous = server_formulas_begin(self);
+	foe_cast(self, sim, foe, victim, settings, at);
+	server_formulas_end(self, previous);
 	return TRUE;
 }

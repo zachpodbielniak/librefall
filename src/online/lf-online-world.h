@@ -293,6 +293,11 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   "serpent-gone", "quests", "claim", "quest-completed", "ledger"),
  *   text its fields ("key=value;..." or a sentence for a "line"), number
  *   a value of the kind (docs/bigcontent/server.org)
+ * @LF_WORLD_EVENT_SKILL: a skill of the realm character gained a point
+ *   from the uses the realm tallied (its blows, shots, casts and picks):
+ *   name the skill's #LfSkill nick, text "raised", number its new value
+ *   (nick "skill";
+ *   the gaps unit, appended after U17.5's; M19's units append too)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -326,7 +331,9 @@ typedef enum {
 	LF_WORLD_EVENT_PLANE,
 	LF_WORLD_EVENT_TOWN,
 	/* M19 (U19.4): the big content */
-	LF_WORLD_EVENT_CONTENT
+	LF_WORLD_EVENT_CONTENT,
+	/* the gaps unit (M15 .. M17) */
+	LF_WORLD_EVENT_SKILL
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
@@ -375,6 +382,16 @@ GType lf_world_cloud_op_get_type(void) G_GNUC_CONST;
  * The largest save file (uncompressed) a cloud save may hold, in bytes.
  */
 #define LF_WORLD_CLOUD_RAW_LIMIT (128u * 1024u * 1024u)
+
+/**
+ * LF_WORLD_ACTION_LANDED:
+ * The number of a %LF_WORLD_ACTION_SHOOT or %LF_WORLD_ACTION_CAST world
+ * action whose arrow or spell the game already flew to its target and
+ * saw strike (the gaps unit): the realm does not fly it a second time
+ * but lands it at its next tick, still checked against where the target
+ * stands, the range and the sight.  Hits land when they look.
+ */
+#define LF_WORLD_ACTION_LANDED (1u)
 
 /**
  * LF_WORLD_SKILLS:

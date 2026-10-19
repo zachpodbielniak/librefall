@@ -1639,9 +1639,30 @@ test_session_deep_water(
 			                               (gint64)(lf_world_time_to_classic(clock) / 1440u), &wx, &wz, NULL);
 			g_object_set(t->world.config, "weather-wind", TRUE, NULL);
 			lf_sea_get_wind(t->sea, &b);
-			g_assert_cmpfloat_with_epsilon(b.speed, (gdouble)speed, 1e-6);
-			g_assert_cmpfloat_with_epsilon(sin(b.towards * G_PI / 180.0), (gdouble)wx / hypot(wx, wz), 1e-5);
-			g_assert_cmpfloat_with_epsilon(cos(b.towards * G_PI / 180.0), (gdouble)wz / hypot(wx, wz), 1e-5);
+			/* the gaps unit: the day's wind gusts over minutes and swings a
+			 * little with them (lf_wind_get_gust()) */
+			{
+				gdouble gust;
+				gdouble veer;
+				gdouble hours;
+				gdouble rad;
+				LfWind later;
+
+				hours = (gdouble)lf_world_time_get_hour(clock) + (gdouble)lf_world_time_get_minute(clock) / 60.0 +
+				        (gdouble)lf_world_time_get_second(clock) / 3600.0;
+				gust = lf_wind_get_gust((guint)lf_world_time_get_day_of_year(clock), hours, &veer);
+				g_assert_cmpfloat(gust, >=, 0.8);
+				g_assert_cmpfloat(gust, <=, 1.2);
+				g_assert_cmpfloat(fabs(veer), <=, 9.0);
+				g_assert_cmpfloat_with_epsilon(b.speed, (gdouble)speed * gust, 1e-6);
+				rad = atan2((gdouble)wx, (gdouble)wz) + veer * G_PI / 180.0;
+				g_assert_cmpfloat_with_epsilon(sin(b.towards * G_PI / 180.0), sin(rad), 1e-5);
+				g_assert_cmpfloat_with_epsilon(cos(b.towards * G_PI / 180.0), cos(rad), 1e-5);
+				/* minutes later, the same day: another gust */
+				lf_world_time_raise_time(clock, 7.0 * 60.0);
+				lf_sea_get_wind(t->sea, &later);
+				g_assert_cmpfloat(fabs(later.speed - b.speed), >, 1e-6);
+			}
 			/* the override still wins */
 			lf_sea_set_wind_override(t->sea, &fixed);
 			lf_sea_get_wind(t->sea, &b);
@@ -1935,6 +1956,65 @@ test_session_window_and_lua(
 	}
 }
 
+/* the gaps unit: the quay is walked on (it stands in the collision) */
+static void
+test_session_quay(
+	Se            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfCollisionWorld) alone = NULL;
+	g_autoptr(LfSceneObject) copy = NULL;
+	g_autoptr(GError) error = NULL;
+	LfStreamingPlan *plan;
+	LfCollisionHit hit;
+	LfSceneObject *quay;
+	LfHarbour *harbour;
+	LfTransform transform;
+	gfloat origin[3];
+	gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat sea_y;
+	gdouble x;
+	gdouble z;
+
+	(void)data;
+	stand_at(t, LF_HARBOUR_PLACE_QUAY, 0);
+	ticks(t, 2);
+	harbour = lf_sea_find_harbour(t->sea, "100,200");
+	g_assert_nonnull(harbour);
+	/* --- the quay stands in the exterior's collision --- */
+	quay = lf_sea_get_quay(t->sea, harbour);
+	g_assert_nonnull(quay);
+	g_assert_cmpuint(lf_scene_object_get_load_id(quay), >=, LF_SEA_QUAY_LOAD_ID);
+	/* --- its planks, out along it and at its head, at the drawn height
+	 * (alone in a world: the synthetic town's shelf buries its foot) --- */
+	g_assert_true(lf_sea_get_sea_level(t->sea, &sea_y));
+	lf_scene_object_get_transform(quay, &transform);
+	copy = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, 5, &transform);
+	lf_scene_object_set_collision(copy, lf_scene_object_get_collision(quay));
+	alone = lf_collision_world_new();
+	g_assert_true(lf_collision_world_add_object(alone, copy, &error));
+	g_assert_no_error(error);
+	plan = lf_overworld_get_streaming_plan(lf_world_get_overworld(lf_session_get_world(t->session)));
+	x = harbour->quay[0] + (harbour->quay[2] - harbour->quay[0]) * 0.5;
+	z = harbour->quay[1] + (harbour->quay[3] - harbour->quay[1]) * 0.5;
+	lf_streaming_plan_world_to_engine(plan, x, z, origin);
+	origin[1] = sea_y + 200.0f;
+	g_assert_true(lf_collision_world_raycast(alone, origin, down, 400.0f, &hit));
+	g_assert_cmpfloat(hit.position[1], >=, sea_y + 1.4f);
+	g_assert_cmpfloat(fabsf(hit.normal[1] - 1.0f), <, 1e-3f);
+	/* the head (the last metres: the berths lie along it) */
+	x = harbour->quay[0] + (harbour->quay[2] - harbour->quay[0]) * 0.85;
+	z = harbour->quay[1] + (harbour->quay[3] - harbour->quay[1]) * 0.85;
+	lf_streaming_plan_world_to_engine(plan, x, z, origin);
+	origin[0] += 4.0f;   /* off the 4 m planks, on the 12 m head */
+	origin[1] = sea_y + 200.0f;
+	g_assert_true(lf_collision_world_raycast(alone, origin, down, 400.0f, &hit));
+	/* --- harbours off: the quays leave the collision --- */
+	g_object_set(lf_session_get_config(t->session), "sea-harbours", FALSE, NULL);
+	ticks(t, 2);
+	g_assert_null(lf_sea_get_quay(t->sea, harbour));
+}
+
 int
 main(
 	int    argc,
@@ -1958,6 +2038,7 @@ main(
 	g_test_add("/sea/session/deep-water", Se, NULL, se_setup, test_session_deep_water, se_teardown);
 	g_test_add("/sea/session/save", Se, NULL, se_setup, test_session_save, se_teardown);
 	g_test_add("/sea/session/off", Se, NULL, se_setup_off, test_session_off, se_teardown);
+	g_test_add("/sea/session/quay", Se, NULL, se_setup, test_session_quay, se_teardown);
 	g_test_add("/sea/session/window-and-lua", Se, NULL, se_setup, test_session_window_and_lua, se_teardown);
 	return g_test_run();
 }

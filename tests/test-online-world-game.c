@@ -1478,6 +1478,212 @@ test_plane(
 	g_assert_cmpint(lf_hook_event_get_decision(locked), ==, LF_HOOK_DECISION_DENY);
 	plane_wanted = NULL;
 }
+/* the gaps unit: the party target cast (on_spell_cast()) */
+static gboolean
+mira_seen(Fx *f)
+{
+	LfOnlineParty *party;
+	g_autoptr(GArray) ids = NULL;
+	guint i;
+
+	party = lf_online_party_get_for_client(f->client);
+	if (party == NULL || lf_online_party_get_member(party, "bot-mira") == NULL)
+		return FALSE;
+	ids = lf_online_client_list_entities(f->client);
+	for (i = 0; ids != NULL && i < ids->len; i++) {
+		g_autofree gchar *name = NULL;
+		LfOnlineEntityKind kind;
+
+		if (lf_online_client_get_entity(f->client, g_array_index(ids, guint64, i), &kind, &name, NULL,
+		                                NULL, NULL) &&
+		    kind == LF_ONLINE_ENTITY_PLAYER && g_strcmp0(name, "Mira") == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+heard_heal_answer(Fx *f)
+{
+	return heard(f, "spell:Heal-Health:") || heard(f, "refused::");
+}
+
+static LfHookDecision
+cast_spell(
+	Fx          *f,
+	const gchar *text
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEffectManager *manager;
+
+	manager = lf_entity_get_effects(LF_ENTITY(lf_session_get_player(f->session)));
+	spell = lf_world_spell_from_text(text, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, spell, TRUE, &error));
+	g_assert_no_error(error);
+	event = lf_hook_event_new(LF_HOOK_SPELL_CAST);
+	lf_hook_event_set_int(event, "caster-load-id", (gint64)LF_ENTITY_PLAYER_LOAD_ID);
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), event);
+	return lf_hook_event_get_decision(event);
+}
+
+static void
+test_party_cast(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) invite = NULL;
+	g_autoptr(GVariant) accept = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerCombatStats stats;
+	LfOnlineParty *party;
+	gfloat feet[3];
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	lf_session_get_player_position(f->session, feet);
+	/* a member in the same room: a bot of the realm, invited and accepting */
+	g_assert_true(lf_server_add_bot(f->server, "bot-mira", "Mira", f->room, feet[0] + 1.5, feet[1],
+	                                feet[2], 0.0, &error));
+	g_assert_no_error(error);
+	invite = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PARTY_COMMAND_INVITE, "bot-mira",
+	                                          "", 0u));
+	accept = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PARTY_COMMAND_ACCEPT, "brienne",
+	                                          "", 0u));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(f->server), "brienne",
+	                                      LF_ONLINE_OPCODE_PARTY, invite));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(f->server), "bot-mira",
+	                                      LF_ONLINE_OPCODE_PARTY, accept));
+	g_assert_true(run_until(f, mira_seen));
+	party = lf_online_party_get_for_client(f->client);
+
+	/* --- without a party target the cast is the game's own --- */
+	g_assert_true(lf_online_party_set_target(party, NULL));
+	g_assert_cmpint(cast_spell(f, "touch;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"), !=,
+	                LF_HOOK_DECISION_DENY);
+
+	/* --- a touch heal with the member targeted: the local cast is called
+	 * off and the realm casts it at the member's body (a friend's spell) --- */
+	g_assert_true(lf_online_party_set_target(party, "bot-mira"));
+	g_assert_cmpint(cast_spell(f, "touch;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"), ==,
+	                LF_HOOK_DECISION_DENY);
+	g_assert_true(run_until(f, heard_heal_answer));
+	g_assert_true(heard(f, "spell:Heal-Health:landed:"));
+	lf_server_world_get_combat_stats(lf_server_get_world(f->server), &stats);
+	g_assert_cmpuint(stats.player_casts, ==, 1);
+
+	/* --- a spell on oneself stays local even with a target --- */
+	g_assert_cmpint(cast_spell(f, "caster;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"), !=,
+	                LF_HOOK_DECISION_DENY);
+	run_for(f, 0.2);
+	lf_server_world_get_combat_stats(lf_server_get_world(f->server), &stats);
+	g_assert_cmpuint(stats.player_casts, ==, 1);
+}
+
+/*
+ * The gaps unit (M18 left the estate authority's move to another town
+ * covered by real data only): the session source, standing in the
+ * dungeon, verifies a claim on a building of the town elsewhere: it moves
+ * its session to the town's pixel, finds the building by its key and
+ * overwrites the client's facts with the world's; a key the town lacks
+ * and a pixel without a town are not found.
+ */
+static void
+test_estate_authority_moves(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfServerSessionSource) source = NULL;
+	g_autoptr(GPtrArray) buildings = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfBuildingInfo *wanted;
+	LfServerBuilding building;
+	LfWorld *world;
+	gint x;
+	gint y;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	world = lf_session_get_world(f->session);
+	/* --- the town's buildings, read once from there --- */
+	g_assert_true(lf_world_teleport_map_pixel(world, LF_TS_TOWN_X, LF_TS_TOWN_Y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	buildings = lf_online_estate_town_buildings(f->session);
+	wanted = NULL;
+	for (i = 0; buildings != NULL && i < buildings->len && wanted == NULL; i++) {
+		const LfBuildingInfo *info = (const LfBuildingInfo *)g_ptr_array_index(buildings, i);
+
+		if (info != NULL)
+			wanted = info;
+	}
+	if (wanted == NULL) {
+		g_test_skip("the synthetic town has no buildings");
+		return;
+	}
+	/* --- back to an empty pixel: the authority must move to verify --- */
+	g_assert_true(lf_world_teleport_map_pixel(world, LF_TS_EMPTY_X, LF_TS_EMPTY_Y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	source = lf_server_session_source_new(f->session);
+	memset(&building, 0, sizeof(building));
+	building.map_x = LF_TS_TOWN_X;
+	building.map_y = LF_TS_TOWN_Y;
+	building.building_key = wanted->key;
+	/* the client's lies: another type, a palace's quality, a made-up name */
+	building.building_type = (gint)wanted->building_type == 0 ? 1 : 0;
+	building.quality = 99;
+	building.region = 7;
+	building.name = g_strdup("Not Really");
+	(void)lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren", &building,
+	                                                 &error);
+	/* whatever the rules say of its type, the world's facts were taken */
+	g_clear_error(&error);
+	lf_world_get_map_pixel(world, &x, &y);
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+	g_assert_cmpint(building.building_type, ==, (gint)wanted->building_type);
+	g_assert_cmpint(building.quality, ==, wanted->quality);
+	g_assert_cmpint(building.region, ==, (gint)lf_location_get_region_index(lf_world_get_location(world)));
+	if (wanted->name != NULL && wanted->name[0] != '\0')
+		g_assert_cmpstr(building.name, ==, wanted->name);
+	g_free(building.name);
+
+	/* --- a key the town lacks: not found --- */
+	memset(&building, 0, sizeof(building));
+	building.map_x = LF_TS_TOWN_X;
+	building.map_y = LF_TS_TOWN_Y;
+	building.building_key = 999999;
+	g_assert_false(lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren",
+	                                                          &building, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_free(building.name);
+	/* --- a pixel without a town, and one off the map --- */
+	memset(&building, 0, sizeof(building));
+	building.map_x = LF_TS_EMPTY_X;
+	building.map_y = LF_TS_EMPTY_Y;
+	building.building_key = wanted->key;
+	g_assert_false(lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren",
+	                                                          &building, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	building.map_x = 5000;
+	g_assert_false(lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren",
+	                                                          &building, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_free(building.name);
+}
+
 gint
 main(
 	gint   argc,
@@ -1501,5 +1707,8 @@ main(
 	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
 	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
 	g_test_add("/online/world-game/ranged", Fx, NULL, fx_setup, test_ranged, fx_teardown);
+	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
+	g_test_add("/online/world-game/estate-authority-moves", Fx, NULL, fx_setup, test_estate_authority_moves,
+	           fx_teardown);
 	return g_test_run();
 }

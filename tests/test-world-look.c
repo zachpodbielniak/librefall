@@ -547,6 +547,13 @@ test_shaded_dungeon_water(void)
 	/* calm: a third of the default waves */
 	g_assert_cmpfloat(lrg_water_surface_get_max_height(surface), <, 0.1f);
 
+	/* the gaps unit: the sea's surface region is the world look's open sea,
+	 * not a pool of the renderer's */
+	lf_water_add_region(water, -400.0f, -400.0f, 400.0f, 400.0f, 0.0f, LF_SEA_SURFACE_LEVEL);
+	g_assert_true(lf_water_renderer_build_shaded(renderer, water, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lrg_water_surface_get_patch_count(surface), ==, 2);
+
 	/* rebuilt from nothing: no patches */
 	g_assert_true(lf_water_renderer_build_shaded(renderer, NULL, &error));
 	g_assert_cmpuint(lrg_water_surface_get_patch_count(surface), ==, 0);

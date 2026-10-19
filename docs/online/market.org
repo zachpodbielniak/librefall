@@ -52,7 +52,7 @@ A house per region (=region-0= .. =region-61=) and the realm-wide house (=realm=
 - *Expiry*: =lf_server_market_sweep()= (every server pass, at most once a market second) settles lots whose time ran out: sold to the highest bidder, or returned.
 - *Cut*: =market-cut= per mille for the regional houses, =market-realm-cut= for the realm house.
 - *Search* (=browse=): words in the name, an =LfItemTier= nick, a slot class (=lf_market_slot_class()=: the equip slot without its digit, so =ring0= and =ring1= are =ring=), an item group, a price range; sorted by price, buyout, time left, name or tier, either way; pages of up to 50, ties broken by the lot number so pages are stable.
-- *History*: per house and item kind (=GROUP:INDEX=) the last 32 sale prices (at most 512 kinds a house), with the average, low and high.
+- *History*: per house and item kind (=GROUP:INDEX=) the last 32 sales (at most 512 kinds a house): price, time and buyer, with the average, low and high.  The reply's =buyers= (as, the gaps unit) runs beside =sales= (a(xx), unchanged for older clients): the buyer's display name per sale, empty for a sale from before buyers were kept.  The market window's Price line ends with the last buyer.
 - *Mine*: the player's lots and the lots they lead on, in every house.
 
 * Mailboxes
@@ -112,4 +112,4 @@ The ledger and the server's records (houses, mailboxes, the realm's =market= sec
 
 - An account that never imported its character (and a guest, who cannot trade) still trades from its game's pack: a modified game can list items it does not have; the market conserves what enters it, and the server's checks bound the damage (prices against item values, deposit limits, rate limits).  An imported realm character and the game's pack diverge as the player plays offline rooms: the market only accepts what the realm character holds.
 - The journal (below) restores against the live game: a market action the player never saved afterwards is still undone by loading an older save, as with any change of the pack (the realm's own characters, U17.1, end that).
-- No buy orders, no bulk listings, no fees per search; the history keeps prices, not buyers.
+- No buy orders, no bulk listings, no fees per search ([[file:../design/gaps.org][gaps.org]] (d)).

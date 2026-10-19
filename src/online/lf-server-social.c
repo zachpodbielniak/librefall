@@ -23,6 +23,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-server-world-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -1205,6 +1206,29 @@ recipients(
 				g_ptr_array_add(list, other);
 		}
 		return list;
+	case LF_ONLINE_CHAT_REGION: {
+		LfServerWorld *world;
+		gint region;
+
+		/* the gaps unit: everyone whose room lies in the sender's region */
+		world = lf_server_get_world(self->server);
+		region = world != NULL ? lf_server_world_get_room_region(world, room_of(self, sender)) : -1;
+		if (region < 0) {
+			*why = g_strdup(LF_TR("The realm does not know which region you are in."));
+			g_ptr_array_unref(list);
+			return NULL;
+		}
+		g_hash_table_iter_init(&iter, self->players);
+		while (g_hash_table_iter_next(&iter, NULL, &value)) {
+			Player *other;
+
+			other = (Player *)value;
+			if (other == sender ||
+			    lf_server_world_get_room_region(world, room_of(self, other)) == region)
+				g_ptr_array_add(list, other);
+		}
+		return list;
+	}
 	case LF_ONLINE_CHAT_WHISPER:
 	case LF_ONLINE_CHAT_SYSTEM:
 	default:
@@ -1329,6 +1353,91 @@ handle_chat(
 			sent++;
 	}
 	g_signal_emit(self, signals[SIGNAL_CHAT_ROUTED], 0, (gint)channel, sender->account, text, sent);
+}
+
+guint
+lf_server_social_speak(
+	LfServerSocial      *self,
+	const gchar         *account,
+	const gchar         *display,
+	LfOnlineChatChannel  channel,
+	const gchar         *text
+){
+	g_autofree gchar *filtered = NULL;
+	g_auto(GStrv) party = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	const gchar *room;
+	LfServerMods *mods;
+	gdouble limit;
+	gdouble at[3];
+	guint64 entity;
+	gint64 now;
+	guint slot;
+	guint sent;
+
+	g_return_val_if_fail(LF_IS_SERVER_SOCIAL(self), 0);
+	g_return_val_if_fail(account != NULL && display != NULL && text != NULL, 0);
+	g_return_val_if_fail(channel == LF_ONLINE_CHAT_SAY || channel == LF_ONLINE_CHAT_PARTY, 0);
+
+	if (!lf_online_text_is_clean(text, LF_ONLINE_MAX_CHAT) || text[0] == '\0')
+		return 0;
+	mods = lf_server_get_mods(self->server);
+	if (mods != NULL) {
+		filtered = lf_server_mods_filter_chat(mods, account,
+		                                      lf_enum_to_nick(LF_TYPE_ONLINE_CHAT_CHANNEL,
+		                                                      (gint)channel), text, NULL);
+		if (filtered == NULL || filtered[0] == '\0' ||
+		    !lf_online_text_is_clean(filtered, LF_ONLINE_MAX_TEXT))
+			return 0;
+		text = filtered;
+	}
+	if (channel == LF_ONLINE_CHAT_PARTY) {
+		party = self->party_func != NULL ? self->party_func(self, account, &slot, self->party_data)
+		                                 : NULL;
+		if (party == NULL)
+			return 0;
+	}
+	room = lf_server_get_player_room(self->server, account);
+	if (channel == LF_ONLINE_CHAT_SAY &&
+	    (room == NULL || !lf_server_get_player_position(self->server, account, at)))
+		return 0;
+	limit = lf_server_config_get_say_distance(config_of(self));
+	entity = lf_server_get_player_entity(self->server, account);
+	now = now_seconds();
+	sent = 0;
+	g_hash_table_iter_init(&iter, self->players);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Player *other;
+		gboolean hears;
+
+		other = (Player *)value;
+		if (g_hash_table_contains(other->ignored, account))
+			continue;
+		if (channel == LF_ONLINE_CHAT_PARTY) {
+			hears = g_strv_contains((const gchar * const *)party, other->account);
+		} else {
+			gdouble there[3];
+			gdouble dx;
+			gdouble dy;
+			gdouble dz;
+
+			hears = g_strcmp0(room_of(self, other), room) == 0 &&
+			        lf_server_get_player_position(self->server, other->account, there);
+			if (hears) {
+				dx = there[0] - at[0];
+				dy = there[1] - at[1];
+				dz = there[2] - at[2];
+				hears = sqrt(dx * dx + dy * dy + dz * dz) <= limit;
+			}
+		}
+		if (hears && lf_server_send_to(self->server, other->account, LF_ONLINE_OPCODE_CHAT_LINE,
+		                               g_variant_new("(ysssxt)", (guint8)channel, display, "", text,
+		                                             now, entity)))
+			sent++;
+	}
+	g_signal_emit(self, signals[SIGNAL_CHAT_ROUTED], 0, (gint)channel, account, text, sent);
+	return sent;
 }
 
 /* who sees @sender's emote or roll: the room within say-distance */

@@ -21,7 +21,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 | =librefall/groups= | =groups= (U16.3) | =groups= |
 | =librefall/mod/<id>= | =mod= (U16.5) | =state= (the mod's version), =meta= |
-| =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory= |
+| =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory=, =progress= (the gaps unit) |
 | =librefall/mail/<account>= | =mailbox= (U17.1) | =mailbox= |
 | =librefall/room/<room key>= | =room= (U17.1) | =memory= |
 | =librefall/world= | =world= (U17.1) | =clock=, =receipts=, =raids= (M19) |
@@ -32,9 +32,9 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/crafter/<account>= | =crafter= (M18 U18.2; from format 6) | =professions= |
 | =librefall/board/realm= | =board= (M18 U18.2; from format 6) | =orders= |
 | =librefall/business/<deed>= | =business= (M18 U18.3; from format 7) | =business= |
-| =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= (v2 since the M18 integration) |
 | =librefall/finder= | =finder= (U19.1) | =queue=, =instances=, =completions= |
 | =librefall/pvp= | =pvp= (U19.2) | =season= |
+| =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= (v2 since the M18 integration, v3 since the gaps unit) |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
@@ -47,6 +47,7 @@ Format 7 (M18 U18.3) adds the realm's and every account's =estate= section and t
 - =business= v1 (a business record): =owner=, =name=, =kind= (an =LfBusinessKind= nick) (s); =region=, =town-type=, =price-level=, =stock=, =stock-quality=, =restock-target=, =reputation=, =upkeep= (i); =rival-weeks=, =debt-weeks=, =weeks=, =payout= (u); =week= (t, the next estate week to run); =staff= (a(siii): name, =LfStaffRole=, skill, wage); =earned= (x); =open= (b); =last= ((uiiiiiiis): the last week's =LfBusinessWeek=).
 - =wagons= v1 (the warden record): =next= (t), =wagons= (aa{sv}: =owner=, =owner-name=, =kind=, =room= (s), =wagon= (u), =position= ((ddd)), =yaw= (d), =parked=, =fee= (x), =keys= (as), =towed= (b)).
 - =wagons= v2 (the M18 integration: the cargo the realm holds): every wagon of v1 plus =cargo= (aa{sv}: =id= t, =intent= s, the loader's intent, =item= a{sv}, the item authority's market item record), =taken= (aa{sv}: the last 16 items taken, with =taker= s and the taker's =intent=, so a retried take is answered again) and =next-cargo= (t); the section gains =returned= (a{sv}: account to its last cargo handed back, ={intent s, wagon u, cargo aa{sv}}=, so a retried unpark or fetch is answered again).  Step 1 -> 2 gives every wagon an empty cargo (v1's cargo stayed in the owner's game) and an empty =returned=; fixture =v7/warden.gvariant= (=estate-records=).
+- =wagons= v3 (the gaps unit): a cargo or taken entry may be coins: =gold= (x, 1 .. 10⁹) instead of =item=.  Step 2 -> 3 keeps a v2 section as it is (its entries are all items) and checks its shape; fixture =v7/warden-v2.gvariant=.
 
 Beside these records the estate keeps its deeds, sales, leases and ventures in libregnum's =LrgMmoHoldings= records (=holdings/...=) and the purses in =LrgMmoMarket='s (=market/balance/...=) on the same store; those layouts are libregnum's and carry no librefall format ([[file:estate.org][estate.org]]).
 
@@ -70,7 +71,7 @@ Format 5 (M18 U18.1) adds the realm's =market= section and two record kinds (=ho
 - =market= v1 (realm): =next-lot= (t, the next lot number, durable before a lot uses it), =next-item= (t, the counter of market item ids of the unit's development layout; kept, no longer advanced: item ids derive from the request's intent), =next-trade= (t, the next trade id), =escrow= (as, optional: the accounts holding trade escrow, followed at the start).
 - =house= v1: =id= (s: =realm= or =region-N=), =region= (i, -1 for the realm house).
 - =listings= v1: =entries= (aa{sv}, one per open lot: =lot= s, =seller= s, =seller-name= s, =item= a{sv} (the market item record: =id=, =state=, =name=, =group=, =group-index=, =tier=, =slot=, =value=, =kind=), =minimum= x, =buyout= x, =deposit= x, =cut= u, =created= x, =expiry= x, =bidder= s, =bid= x, =pending= b).
-- =history= v1: =kinds= (a{sv}: an item kind =GROUP:INDEX= to a(xx), sale price and Unix time, oldest first, at most 32).
+- =history= v2: =kinds= (a{sv}: an item kind =GROUP:INDEX= to a(xxs), sale price, Unix time and the buyer's display name, oldest first, at most 32).  v1 (M18 U18.1) kept a(xx) without the buyer; the gaps unit's section step 1 -> 2 gives every v1 sale an empty buyer (who bought it was never written).
 - =mailbox= v1: =next= (t, the next entry id), =entries= (aa{sv}: =id= t, =kind= u (=LfMarketDeliveryKind=), =coins= x, =from= s, =house= s, =note= s, =created= x, =trade= t, =name= s, and =item= a{sv} when the entry holds an item).
 
 
@@ -99,6 +100,7 @@ New record kinds of format 3 on U17.1's branch, written at format 4 since the M1
 - =character= v4: =name= (s), =class= (s), =level= (u), =health= (u), =max-health= (u), =gold= (u), =attributes= (ay, eight), =skills= (ay, the 35 =LfSkill= values), =renown= (i), =kills= (u), =deaths= (u), =imported= (b), =created= (x), =equipped= (at, worn realm item ids), =history= (a(stxsay), the last 32 receipts).  =materials= (a{sx}: the realm character's materials by crafting resource, =m-MATERIAL-TIER=, M18 integration) and =crafts-imported= (b: whether the game's professions and bag were imported, [[file:crafting.org][crafting.org]]).  v1 (the development layout) lacks =renown= and =equipped=; v2 lacks =skills=; v3 lacks =materials= and =crafts-imported=.
 - =character= v5 (U19.2, v4 on its branch): v4 and the PvP tally =honor=, =pvp-kills=, =pvp-deaths=, =duels-won=, =duels-lost=, =matches-won=, =matches-lost=, =matches-drawn= (u each) and =titles= (as, at most 32).
 - =character= v6 (M19 U19.4, v4 on its branch): v5 and =content= (a{sv}), the big content's ledger ([[file:../bigcontent/sigils.org][bigcontent/sigils.org]]: =sigils= a{su}, =attuned= as, =earned= u, =nodes= as, =lockouts= a{st} in realm clock seconds, =clears= a{su}).
+- =progress= v1 (the gaps unit, a new section of the character record, no step): =skill-uses= (aq, 35: the uses the realm tallied towards each skill's next point, [[file:combat.org][combat.org]] "Skills").  A record without it (every character written before) has tallied nothing; nothing else of the record changed, so no format or section version moved and no fixture is needed beyond =test-server-store='s =character-progress= (an old record without the section, a new one with it).
 - =inventory= v1: =items= (a(tsyuay): realm id, name, =LfItemTier=, value, item state).
 - =mailbox= v1: =next-id= (t), =mails= (aa{sv}: =id= t, =from= s (account), =from-name= s, =subject= s, =text= s, =gold= u, =sent= x, =deliver= x, =items= a(tsyuay)).
 - =memory= v3: =key= (s), =saved= (x), =expires= (x), =foes= (a(ubuxua(tsyuay)): id, alive, health, respawn time, gold, body items), =places= (a(uddddu): id, x, y, z, yaw and spell points of each living foe; U17.5: foes path and chase, so the room wakes with them where they stood), =doors= (a(ubu): id, open, lock level; =LF_SERVER_MEMORY_PLAN_LOCK= (0xffffffff) for "the plan's"), =containers= (a(uua(tsyuay)): id, gold, items).  v1's doors were =a(ub)=; v2 had no =places=.
@@ -170,6 +172,7 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | realm 6 -> 7 | document | adds =estate= v1: week 0, no sweeps, no businesses (M18 U18.3; fixture =v6/realm.gvariant=) |
 | account 6 -> 7 | document | adds =estate= v1: an empty inbox, nothing earned (M18 U18.3; fixture =v6/account-wren.gvariant=) |
 | every other kind 6 -> 7 | document | nothing: format 7 changed realm and account records only |
+| =wagons= 2 -> 3 | section | nothing to change (v2 entries are items; v3 lets an entry be coins); the shape checked (the gaps unit; fixture =v7/warden-v2.gvariant=) |
 | =wagons= 1 -> 2 | section | every wagon gains an empty =cargo= and =taken= and =next-cargo= 1, the section an empty =returned= (the M18 integration; fixture =v7/warden.gvariant=) |
 
 * Mod records

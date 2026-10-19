@@ -91,7 +91,7 @@ With =multibox.broadcast: true= the online feature opens an =LfMultiboxLink= in 
 
 ** What is broadcast
 
-The leader's =LfMultibox= sends every press of an action of =multibox.actions= (comma separated, =*= patterns; default =action-bar-1-*,jump,ready-weapon,recast-spell=) that the player made on the leader's keyboard or mouse (=LF_HOOK_INPUT_ACTION=; presses made by macros or action bars through =lf_input_trigger()= are not hooks and are not sent).  A member replays an action it receives with =lf_input_trigger()= only when its own =multibox.actions= lists it too and its input knows the action, so a leader cannot make a member press what that member's player did not choose.  Each client runs its own bindings: a broadcast =action-bar-1-3= presses the member's own slot 3, typically a macro of its own (=/assist Aldric= then =/cast Fireball=).
+The leader's =LfMultibox= sends every press of an action of =multibox.actions= (comma separated, =*= patterns; default =action-bar-1-*,jump,ready-weapon,recast-spell,move-forward,move-backward,strafe-left,strafe-right,turn-left,turn-right,run=) that the player made on the leader's keyboard or mouse (=LF_HOOK_INPUT_ACTION=; presses made by macros or action bars through =lf_input_trigger()= are not hooks and are not sent).  Since the gaps unit a key is broadcast for as long as it is held (M16 sent presses only, so members could not walk with the leader): the leader sends =hold NAME= when it goes down and =let NAME= when it comes up (=lf_multibox_link_broadcast_hold()=), repeating =hold= every 0.5 s while it stays down; a member holds the action in its own input (=lf_input_set_held()=: it reads as if its key were down, bound or not, and its edges fire the input hook like a key's) until the leader lets go, it hears nothing about it for 1.5 s, the broadcast goes off or the link drops.  A member holds an action it receives only when its own =multibox.actions= lists it too and its input knows the action, so a leader cannot make a member press what that member's player did not choose; the member's own =/follow= is not stopped by the leader's keys.  Each client runs its own bindings: a broadcast =action-bar-1-3= presses the member's own slot 3, typically a macro of its own (=/assist Aldric= then =/cast Fireball=).
 
 These actions are never broadcast whatever the lists say, because they act on the client rather than the character: =console=, =quicksave=, =quickload=, =pause=, =screenshot=, =keybindings=, =macros=, =online=, =multibox-broadcast=, and every =ui-*= action.  Held movement is not broadcast (only presses are); followers use =/follow=.
 
@@ -133,7 +133,7 @@ This is a feature for one person's own clients.  It does not and cannot drive an
 | =multibox.broadcast= | =false= | join a broadcast group (needs =features: online=) |
 | =multibox.group= | ="main"= | the group's name (=lf_multibox_group_is_valid()=) |
 | =multibox.leader= | =false= | this client leads (listens, sends) |
-| =multibox.actions= | ="action-bar-1-*,jump,ready-weapon,recast-spell"= | what is broadcast and replayed |
+| =multibox.actions= | ="action-bar-1-*,jump,ready-weapon,recast-spell,move-forward,move-backward,strafe-left,strafe-right,turn-left,turn-right,run"= | what is broadcast and replayed, held as long as the leader holds it |
 | =multibox.follow-distance= | =3.0= | metres =/follow= stays behind |
 | =multibox.window-x=, =multibox.window-y= | =-1= | where the window opens (=--multibox= sets them) |
 

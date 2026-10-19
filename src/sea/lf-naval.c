@@ -61,6 +61,8 @@
 #define WAGE            (2)
 /* the morale of a fresh hand */
 #define FRESH_MORALE    (60.0)
+/* the gaps unit: the most lost lane merchants remembered */
+#define LOST_MAX        (256)
 
 G_DEFINE_ENUM_TYPE(LfNavalFaction, lf_naval_faction,
 	G_DEFINE_ENUM_VALUE(LF_NAVAL_FACTION_MERCHANT, "merchant"),
@@ -94,6 +96,19 @@ G_DEFINE_ENUM_TYPE(LfNavalPrize, lf_naval_prize,
 /* ================================================================== */
 
 /* murmur3's finalizer: a well-mixed 32-bit hash */
+static gboolean interrupt_crossing(LfNaval *self, gint from_x, gint from_y, gint to_x, gint to_y,
+                                   gboolean near_port, gint minutes_left, GError **error);
+static gint day_number(LfNaval *self);
+static LfShip *escort_target(LfNaval *self, LfNavalShip *ns, LfShip *helm);
+
+/* the gaps unit: a course the captain set (lf_naval_set_course()) */
+typedef struct {
+	gdouble  x;
+	gdouble  z;
+	gboolean hold;
+} Course;
+
+
 static guint32
 mix32(guint32 h)
 {
@@ -326,6 +341,193 @@ lf_naval_apply_hit(
 	return FALSE;
 }
 
+/* the gaps unit: is the world point (@x, @z) within @ship's hull, as seen
+ * from above (her type's length by beam round her position and heading)? */
+static gboolean
+point_in_hull(
+	const LfShipType *type,
+	const LfShip     *ship,
+	gdouble           x,
+	gdouble           z
+){
+	gdouble east;
+	gdouble north;
+	gdouble rad;
+	gdouble along;
+	gdouble across;
+
+	east = (x - ship->world_x) / UNITS;
+	north = (z - ship->world_z) / UNITS;
+	rad = ship->heading * G_PI / 180.0;
+	along = east * sin(rad) - north * cos(rad);
+	across = -east * cos(rad) - north * sin(rad);
+	return fabs(along) <= type->length * 0.5 && fabs(across) <= type->beam * 0.5;
+}
+
+/* a point of @ship @along metres from her middle, forward positive */
+static void
+hull_point(
+	const LfShip *ship,
+	gdouble       along,
+	gdouble      *x,
+	gdouble      *z
+){
+	gdouble rad;
+
+	rad = ship->heading * G_PI / 180.0;
+	*x = ship->world_x + sin(rad) * along * UNITS;
+	*z = ship->world_z - cos(rad) * along * UNITS;
+}
+
+/* which of @a's points (bow 0, middle 1, stern 2) lies in @b's hull, -1 */
+static gint
+point_inside(
+	const LfShipType *ta,
+	const LfShip     *a,
+	const LfShipType *tb,
+	const LfShip     *b
+){
+	static const gdouble along[3] = { 0.5, 0.0, -0.5 };
+	gint i;
+
+	for (i = 0; i < 3; i++) {
+		gdouble x;
+		gdouble z;
+
+		hull_point(a, along[i] * ta->length, &x, &z);
+		if (point_in_hull(tb, b, x, z))
+			return i;
+	}
+	return -1;
+}
+
+/* the hull a ram takes from @ship (a stouter hull less, as a bolt) */
+static gboolean
+ram_loss(
+	LfShipTable *table,
+	LfShip      *ship,
+	gdouble      loss,
+	gdouble     *out_loss
+){
+	loss /= 1.0 + 0.2 * (gdouble)ship->upgrades[LF_SHIP_UPGRADE_HULL];
+	loss = MIN(loss, ship->hull);
+	*out_loss = loss;
+	ship->hull = MAX(ship->hull - loss, 0.0);
+	(void)table;
+	if (ship->hull <= 0.0) {
+		ship->state = LF_SHIP_STATE_WRECKED;
+		ship->speed = 0.0;
+		ship->sail = 0.0;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+gboolean
+lf_naval_collide(
+	LfShipTable    *table,
+	LfShip         *a,
+	LfShip         *b,
+	LfNavalContact *out
+){
+	const LfShipType *ta;
+	const LfShipType *tb;
+	LfShip *ships[2];
+	gint in_b;
+	gint in_a;
+	gdouble dx;
+	gdouble dz;
+	gdouble d;
+	guint step;
+
+	g_return_val_if_fail(LF_IS_SHIP_TABLE(table), FALSE);
+	g_return_val_if_fail(a != NULL && b != NULL && out != NULL, FALSE);
+
+	memset(out, 0, sizeof(*out));
+	out->rammer = -1;
+	if (a == b || a->state == LF_SHIP_STATE_WRECKED || b->state == LF_SHIP_STATE_WRECKED)
+		return FALSE;
+	ta = lf_ship_table_get_ship_type(table, a->klass);
+	tb = lf_ship_table_get_ship_type(table, b->klass);
+	if (ta == NULL || tb == NULL)
+		return FALSE;
+	/* far apart: nothing to test */
+	if (metres_between(a->world_x, a->world_z, b->world_x, b->world_z) >
+	    (ta->length + tb->length) * 0.5 + 1.0)
+		return FALSE;
+	in_b = point_inside(ta, a, tb, b);
+	in_a = point_inside(tb, b, ta, a);
+	if (in_b < 0 && in_a < 0)
+		return FALSE;
+	out->touching = TRUE;
+	ships[0] = a;
+	ships[1] = b;
+
+	/* --- a ram: a bow inside the other hull, driven in fast enough --- */
+	{
+		gint r;
+
+		for (r = 0; r < 2 && out->rammer < 0; r++) {
+			LfShip *rammer;
+			LfShip *rammed;
+			gdouble ra;
+			gdouble rb;
+			gdouble closing;
+
+			if ((r == 0 ? in_b : in_a) != 0)
+				continue;
+			rammer = ships[r];
+			rammed = ships[1 - r];
+			ra = rammer->heading * G_PI / 180.0;
+			rb = rammed->heading * G_PI / 180.0;
+			/* the bow's speed into her, along the rammer's heading */
+			closing = rammer->speed - rammed->speed * (sin(ra) * sin(rb) + cos(ra) * cos(rb));
+			if (closing >= LF_NAVAL_RAM_SPEED) {
+				const LfShipType *tr;
+				const LfShipType *td;
+				gdouble share;
+				gdouble loss;
+
+				tr = r == 0 ? ta : tb;
+				td = r == 0 ? tb : ta;
+				share = tr->mass / MAX(tr->mass + td->mass, 1e-6);
+				loss = LF_NAVAL_RAM_DAMAGE * closing * closing * 2.0 * share;
+				out->rammer = r;
+				out->closing = closing;
+				out->sank[1 - r] = ram_loss(table, rammed, loss, &out->loss[1 - r]);
+				out->sank[r] = ram_loss(table, rammer, loss * 0.25, &out->loss[r]);
+				rammer->speed *= 0.2;
+				rammed->speed *= 0.6;
+			}
+		}
+	}
+
+	/* --- parted along the line between them (a metre at a time) --- */
+	dx = (b->world_x - a->world_x) / UNITS;
+	dz = (b->world_z - a->world_z) / UNITS;
+	d = sqrt(dx * dx + dz * dz);
+	if (d < 1e-3) {
+		dx = 1.0;
+		dz = 0.0;
+		d = 1.0;
+	}
+	dx /= d;
+	dz /= d;
+	for (step = 0; step < 64 && (point_inside(ta, a, tb, b) >= 0 || point_inside(tb, b, ta, a) >= 0);
+	     step++) {
+		a->world_x -= dx * 0.5 * UNITS;
+		a->world_z -= dz * 0.5 * UNITS;
+		b->world_x += dx * 0.5 * UNITS;
+		b->world_z += dz * 0.5 * UNITS;
+	}
+	if (out->rammer < 0) {
+		/* a bump: both lose some way */
+		a->speed *= 0.7;
+		b->speed *= 0.7;
+	}
+	return TRUE;
+}
+
 guint
 lf_naval_resolve_melee(
 	guint    own_crew,
@@ -506,6 +708,29 @@ lf_sea_lane_get_merchant(
 		*out_heading = back ? bearing_to(self->to_x, self->to_z, self->from_x, self->from_z) :
 		               bearing_to(self->from_x, self->from_z, self->to_x, self->to_z);
 	return TRUE;
+}
+
+guint64
+lf_sea_lane_get_voyage(
+	const LfSeaLane *self,
+	guint32          seed,
+	guint            index,
+	gdouble          clock
+){
+	gdouble length;
+	gdouble period;
+	gdouble phase;
+	gdouble v;
+
+	g_return_val_if_fail(self != NULL, 0);
+
+	length = MAX(lf_sea_lane_get_length(self), 1.0);
+	period = 2.0 * length / LANE_SPEED;
+	phase = unit_of(mix32(hash_string(seed ^ 0x7a3ce1u, self->id) + index * 0x632be5abu));
+	if (!isfinite(clock))
+		clock = 0.0;
+	v = floor(clock / period + phase);
+	return v > 0.0 ? (guint64)v : 0u;
 }
 
 gdouble
@@ -873,6 +1098,8 @@ lf_naval_finalize(GObject *object)
 	g_clear_pointer(&self->surveyed, g_hash_table_unref);
 	g_clear_pointer(&self->ports, g_hash_table_unref);
 	g_clear_pointer(&self->towns, g_array_unref);
+	g_clear_pointer(&self->lost, g_hash_table_unref);
+	g_clear_pointer(&self->courses, g_hash_table_unref);
 	g_free(self->owner);
 	G_OBJECT_CLASS(lf_naval_parent_class)->finalize(object);
 }
@@ -924,6 +1151,9 @@ lf_naval_init(LfNaval *self)
 	g_array_set_clear_func(self->towns, town_ref_clear);
 	self->rng = 0x2545f491u;
 	self->last_day = -1;
+	self->crossing_cut = -1;
+	self->lost = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->courses = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 }
 
 /* ================================================================== */
@@ -2074,7 +2304,9 @@ step_ai(
 	gdouble want_sail;
 	gdouble turn;
 	gboolean hostile;
+	gboolean at_escort;
 	gboolean row;
+	Course *course;
 	guint s;
 
 	table = table_of(self);
@@ -2090,7 +2322,20 @@ step_ai(
 		return;
 	lf_sea_get_wind(self->sea, &wind);
 	target = lf_naval_helm_ship(self);
-	hostile = target != NULL && lf_naval_is_enabled(self) && lf_naval_ship_is_hostile(ns, self->infamous);
+	hostile = lf_naval_is_enabled(self) && lf_naval_ship_is_hostile(ns, self->infamous);
+	/* the gaps unit: pirates and privateers go for an escorted merchant
+	 * nearer than the player's ship (the escort is the player's charge) */
+	at_escort = FALSE;
+	if (hostile && (ns->faction == LF_NAVAL_FACTION_PIRATE || ns->faction == LF_NAVAL_FACTION_PRIVATEER)) {
+		LfShip *escorted;
+
+		escorted = escort_target(self, ns, target);
+		if (escorted != NULL) {
+			target = escorted;
+			at_escort = TRUE;
+		}
+	}
+	hostile = hostile && target != NULL;
 	distance = target != NULL ? metres_between(ns->ship->world_x, ns->ship->world_z, target->world_x,
 	                                           target->world_z) : G_MAXDOUBLE;
 	bearing = target != NULL ? bearing_to(ns->ship->world_x, ns->ship->world_z, target->world_x, target->world_z) :
@@ -2156,7 +2401,16 @@ step_ai(
 		want_sail = 0.0;
 		break;
 	case LF_NAVAL_STATE_SAILING:
-		if (ns->lane != NULL) {
+		/* the gaps unit: a course set by the captain (an escort) first */
+		course = (Course *)g_hash_table_lookup(self->courses, GUINT_TO_POINTER(ns->id));
+		if (course != NULL) {
+			if (course->hold) {
+				controls.anchored = TRUE;
+				want_sail = 0.0;
+			} else {
+				goal = bearing_to(ns->ship->world_x, ns->ship->world_z, course->x, course->z);
+			}
+		} else if (ns->lane != NULL) {
 			guint i;
 
 			for (i = 0; i < self->lanes->len; i++) {
@@ -2230,7 +2484,7 @@ step_ai(
 		if (side >= 0 && ns->reload[side] <= 0.0 && lf_naval_get_guns(ns->ship->klass) > 0)
 			(void)lf_naval_fire(self, ns->id, (LfNavalSide)side, shot, NULL);
 		if ((ns->faction == LF_NAVAL_FACTION_PIRATE || ns->faction == LF_NAVAL_FACTION_PRIVATEER) &&
-		    self->boarding == 0 && self->prize == 0 && ns->grapple_wait <= 0.0 &&
+		    !at_escort && self->boarding == 0 && self->prize == 0 && ns->grapple_wait <= 0.0 &&
 		    (gdouble)ns->ship->crew > (gdouble)target->crew * 1.3 &&
 		    lf_naval_can_grapple(self, ns->id)) {
 			g_autofree gchar *line = NULL;
@@ -2240,6 +2494,167 @@ step_ai(
 			(void)lf_naval_grapple(self, ns->id, NULL);
 		}
 	}
+}
+
+/*
+ * step_collisions:
+ * The gaps unit: hulls no longer pass through each other.  Every naval
+ * ship against the player's ships under way or at anchor and against the
+ * other naval ships (lf_naval_collide()): touching hulls part, a bow
+ * driven in is a ram.  The player's ram on a naval ship is an attack (the
+ * captain's objectives, the merchant's or the navy's grudge) and may sink
+ * her (by the player); a naval ship's ram on the player's ship may sink
+ * hers.  Naval ships ramming each other only hurt each other.
+ */
+static void
+step_collisions(LfNaval *self)
+{
+	g_autoptr(GPtrArray) fleet = NULL;
+	LfShipTable *table;
+	guint i;
+	guint j;
+
+	table = table_of(self);
+	fleet = self->sea != NULL ? lf_sea_get_ships(self->sea) : NULL;
+	for (i = 0; i < self->ships->len; i++) {
+		LfNavalShip *ns;
+
+		ns = (LfNavalShip *)g_ptr_array_index(self->ships, i);
+		if (ns->state == LF_NAVAL_STATE_SUNK)
+			continue;
+		/* --- the player's ships --- */
+		for (j = 0; fleet != NULL && j < fleet->len; j++) {
+			LfNavalContact contact;
+			LfShip *own;
+
+			own = (LfShip *)g_ptr_array_index(fleet, j);
+			if (own->state != LF_SHIP_STATE_SAILING && own->state != LF_SHIP_STATE_ANCHORED)
+				continue;
+			if (!lf_naval_collide(table, own, ns->ship, &contact) || contact.rammer < 0)
+				continue;
+			if (contact.rammer == 0) {
+				g_autofree gchar *line = NULL;
+
+				line = g_strdup_printf("You ram the %s!", ns->ship->name);
+				say(self, line);
+				objective_attacked(self, ns);
+				ns->morale = MAX(ns->morale - 3.0, 0.0);
+				provoked(self, ns);
+			} else {
+				g_autofree gchar *line = NULL;
+
+				line = g_strdup_printf("The %s rams you!", ns->ship->name);
+				say(self, line);
+				if (crews_enabled(self))
+					lf_naval_change_morale(self, own->id, -3.0);
+			}
+			if (contact.sank[1]) {
+				ns->state = LF_NAVAL_STATE_SUNK;
+				ns->tack_time = 0.0;
+				emit_sunk(self, ns->id, ns->ship, (gint)ns->faction, FALSE, contact.rammer == 0);
+				if (self->prize == ns->id)
+					self->prize = 0;
+			}
+			if (contact.sank[0]) {
+				emit_sunk(self, own->id, own, -1, TRUE, FALSE);
+				if (lf_sea_get_helm_ship(self->sea) == own->id)
+					(void)lf_sea_leave_helm(self->sea, NULL);
+			}
+			emit_changed(self);
+		}
+		/* --- the other naval ships --- */
+		for (j = i + 1; j < self->ships->len; j++) {
+			LfNavalShip *other;
+			LfNavalContact contact;
+			guint k;
+
+			other = (LfNavalShip *)g_ptr_array_index(self->ships, j);
+			if (other->state == LF_NAVAL_STATE_SUNK ||
+			    !lf_naval_collide(table, ns->ship, other->ship, &contact))
+				continue;
+			for (k = 0; k < 2; k++) {
+				LfNavalShip *hit;
+
+				hit = k == 0 ? ns : other;
+				if (!contact.sank[k])
+					continue;
+				hit->state = LF_NAVAL_STATE_SUNK;
+				hit->tack_time = 0.0;
+				emit_sunk(self, hit->id, hit->ship, (gint)hit->faction, FALSE, FALSE);
+			}
+			if (contact.sank[0] || contact.sank[1])
+				emit_changed(self);
+			if (ns->state == LF_NAVAL_STATE_SUNK)
+				break;
+		}
+	}
+}
+
+/* ================================================================== */
+/* Courses (the gaps unit)                                            */
+/* ================================================================== */
+
+gboolean
+lf_naval_set_course(
+	LfNaval  *self,
+	guint     id,
+	gdouble   world_x,
+	gdouble   world_z,
+	gboolean  hold
+){
+	Course *course;
+
+	g_return_val_if_fail(LF_IS_NAVAL(self), FALSE);
+
+	if (lf_naval_find_ship(self, id) == NULL || !isfinite(world_x) || !isfinite(world_z))
+		return FALSE;
+	course = g_new0(Course, 1);
+	course->x = world_x;
+	course->z = world_z;
+	course->hold = hold;
+	g_hash_table_replace(self->courses, GUINT_TO_POINTER(id), course);
+	return TRUE;
+}
+
+void
+lf_naval_clear_course(
+	LfNaval *self,
+	guint    id
+){
+	g_return_if_fail(LF_IS_NAVAL(self));
+
+	g_hash_table_remove(self->courses, GUINT_TO_POINTER(id));
+}
+
+/* an escorted merchant (her lane tag) nearer to @ns than @helm, or NULL */
+static LfShip *
+escort_target(
+	LfNaval     *self,
+	LfNavalShip *ns,
+	LfShip      *helm
+){
+	LfShip *best;
+	gdouble best_d;
+	guint i;
+
+	best = NULL;
+	best_d = helm != NULL ? metres_between(ns->ship->world_x, ns->ship->world_z, helm->world_x, helm->world_z)
+	                      : G_MAXDOUBLE;
+	for (i = 0; i < self->ships->len; i++) {
+		LfNavalShip *other;
+		gdouble d;
+
+		other = (LfNavalShip *)g_ptr_array_index(self->ships, i);
+		if (other == ns || other->state == LF_NAVAL_STATE_SUNK || other->lane == NULL ||
+		    !g_str_has_prefix(other->lane, LF_NAVAL_ESCORT_PREFIX))
+			continue;
+		d = metres_between(ns->ship->world_x, ns->ship->world_z, other->ship->world_x, other->ship->world_z);
+		if (d < best_d) {
+			best_d = d;
+			best = other->ship;
+		}
+	}
+	return best;
 }
 
 /* ================================================================== */
@@ -2455,6 +2870,24 @@ lane_clock(LfNaval *self)
 	return (gdouble)lf_world_time_to_seconds(clock) / MAX(scale, 1.0);
 }
 
+/* the gaps unit: whether the lane's merchant @merchant was sunk or taken
+ * on her current voyage */
+static gboolean
+lane_merchant_lost(
+	LfNaval         *self,
+	const LfSeaLane *lane,
+	guint            merchant,
+	gdouble          clock
+){
+	g_autofree gchar *key = NULL;
+
+	if (g_hash_table_size(self->lost) == 0)
+		return FALSE;
+	key = g_strdup_printf("%s:%u:%" G_GUINT64_FORMAT, lane->id, merchant,
+	                      lf_sea_lane_get_voyage(lane, seed_of(self), merchant, clock));
+	return g_hash_table_contains(self->lost, key);
+}
+
 static gboolean
 lane_ship_present(
 	LfNaval     *self,
@@ -2471,6 +2904,53 @@ lane_ship_present(
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* sorts strings for a stable save */
+static gint
+compare_strings(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+/* the gaps unit: a lane merchant's lost-key for her current voyage */
+static gchar *
+lost_key(
+	LfNaval     *self,
+	const gchar *lane_id,
+	guint        merchant
+){
+	guint i;
+
+	for (i = 0; i < self->lanes->len; i++) {
+		LfSeaLane *lane;
+
+		lane = (LfSeaLane *)g_ptr_array_index(self->lanes, i);
+		if (g_strcmp0(lane->id, lane_id) == 0)
+			return g_strdup_printf("%s:%u:%" G_GUINT64_FORMAT, lane_id, merchant,
+			                       lf_sea_lane_get_voyage(lane, seed_of(self), merchant, lane_clock(self)));
+	}
+	return NULL;
+}
+
+/* a lane merchant sunk or taken stays gone for the rest of her voyage */
+static void
+remember_lost(
+	LfNaval     *self,
+	LfNavalShip *ns
+){
+	gchar *key;
+
+	if (ns->lane == NULL || g_str_has_prefix(ns->lane, LF_NAVAL_ESCORT_PREFIX))
+		return;
+	key = lost_key(self, ns->lane, ns->merchant);
+	if (key == NULL)
+		return;
+	if (g_hash_table_size(self->lost) >= LOST_MAX)
+		g_hash_table_remove_all(self->lost);
+	g_hash_table_add(self->lost, key);
 }
 
 /* the lanes' merchants near the player come and go */
@@ -2505,6 +2985,7 @@ step_traffic(
 			guint id;
 
 			if (lane_ship_present(self, lane->id, k) ||
+			    lane_merchant_lost(self, lane, k, clock) ||
 			    !lf_sea_lane_get_merchant(lane, seed_of(self), k, clock, &x, &z, &heading) ||
 			    metres_between(x, z, px, pz) > LANE_SPAWN)
 				continue;
@@ -2530,6 +3011,10 @@ step_traffic(
 		d = metres_between(ns->ship->world_x, ns->ship->world_z, px, pz);
 		if ((ns->state == LF_NAVAL_STATE_SUNK && ns->tack_time > SINK_SECONDS) ||
 		    (ns->lane != NULL && ns->state == LF_NAVAL_STATE_SAILING && d > LANE_DESPAWN) || d > DESPAWN_RANGE) {
+			/* the gaps unit: a sunk lane merchant stays gone for her voyage */
+			if (ns->state == LF_NAVAL_STATE_SUNK)
+				remember_lost(self, ns);
+			g_hash_table_remove(self->courses, GUINT_TO_POINTER(ns->id));
 			g_ptr_array_remove_index(self->ships, i - 1);
 			emit_changed(self);
 		}
@@ -2963,6 +3448,9 @@ lf_naval_claim_prize(
 	say(self, line);
 	self->prize = 0;
 	if (prize == LF_NAVAL_PRIZE_SHIP) {
+		/* the gaps unit: a lane merchant taken does not sail her lane again
+		 * this voyage */
+		remember_lost(self, ns);
 		(void)lf_naval_remove_ship(self, ns->id);
 	} else {
 		/* plundered, she limps away */
@@ -3163,6 +3651,44 @@ lf_naval_interrupt_crossing(
 	gint      to_y,
 	GError  **error
 ){
+	g_return_val_if_fail(LF_IS_NAVAL(self), FALSE);
+	return interrupt_crossing(self, from_x, from_y, to_x, to_y, TRUE, 0, error);
+}
+
+gboolean
+lf_naval_interrupt_crossing_at(
+	LfNaval  *self,
+	gint      at_x,
+	gint      at_y,
+	gint      to_x,
+	gint      to_y,
+	gint      minutes_left,
+	GError  **error
+){
+	g_return_val_if_fail(LF_IS_NAVAL(self), FALSE);
+	return interrupt_crossing(self, at_x, at_y, to_x, to_y, FALSE, MAX(minutes_left, 0), error);
+}
+
+/*
+ * interrupt_crossing:
+ * Puts the player at the helm of a passage cog in deep water on the line
+ * from (@from_x, @from_y) to (@to_x, @to_y): the first deep water walking
+ * back from the end with @near_port (U15.2's crossing ambushed after the
+ * trip), else walking on from the start (the gaps unit: the ambush
+ * where the journey was cut), and the attackers close in.  The voyage's
+ * @minutes_left pass when the passage goes on to port.
+ */
+static gboolean
+interrupt_crossing(
+	LfNaval  *self,
+	gint      from_x,
+	gint      from_y,
+	gint      to_x,
+	gint      to_y,
+	gboolean  near_port,
+	gint      minutes_left,
+	GError  **error
+){
 	g_autoptr(LfShip) cog = NULL;
 	LfArrivalPoint arrival;
 	LfSeabed *seabed;
@@ -3177,8 +3703,6 @@ lf_naval_interrupt_crossing(
 	gint at_y;
 	gboolean found;
 	guint id;
-
-	g_return_val_if_fail(LF_IS_NAVAL(self), FALSE);
 
 	if (!lf_naval_is_enabled(self)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Naval combat is off (sea.combat in the options).");
@@ -3202,7 +3726,9 @@ lf_naval_interrupt_crossing(
 	for (i = 0; i <= steps && !found; i++) {
 		gdouble t;
 
-		t = steps > 0 ? 1.0 - (gdouble)i / (gdouble)steps : 0.0;
+		t = steps > 0 ? (gdouble)i / (gdouble)steps : 0.0;
+		if (near_port)
+			t = 1.0 - t;
 		at_x = from_x + (gint)floor((gdouble)(to_x - from_x) * t + 0.5);
 		at_y = from_y + (gint)floor((gdouble)(to_y - from_y) * t + 0.5);
 		if (!lf_seabed_is_sea_pixel(seabed, at_x, at_y))
@@ -3249,6 +3775,7 @@ lf_naval_interrupt_crossing(
 	self->passage = id;
 	self->passage_to[0] = to_x;
 	self->passage_to[1] = to_y;
+	self->passage_minutes = minutes_left;
 	self->passage_quiet = 0.0;
 	say(self, "Sails on the horizon!  Your passage is attacked.");
 	(void)lf_naval_ambush(self, NULL);
@@ -3304,6 +3831,15 @@ step_passage(
 	}
 	if (lf_world_get_arrival(world, &arrival))
 		lf_session_teleport_player(self->session, arrival.position);
+	/* the gaps unit: the rest of the voyage passes on the way */
+	if (self->passage_minutes > 0) {
+		LfWorldTime *clock;
+
+		clock = lf_session_get_world_time(self->session);
+		if (clock != NULL)
+			lf_world_time_raise_time(clock, (gdouble)self->passage_minutes * 60.0);
+		self->passage_minutes = 0;
+	}
 	say(self, "The passage goes on; you come safe to port.");
 	emit_changed(self);
 }
@@ -3439,6 +3975,9 @@ lf_naval_step(
 	/* --- the ships and their shots --- */
 	for (i = 0; i < self->ships->len; i++)
 		step_ai(self, (LfNavalShip *)g_ptr_array_index(self->ships, i), delta);
+	/* the gaps unit: hulls touch, bows ram (with naval combat on) */
+	if (lf_naval_is_enabled(self))
+		step_collisions(self);
 	step_shots(self, delta);
 	if (lf_naval_is_enabled(self))
 		step_passage(self, delta);
@@ -3464,6 +4003,41 @@ lf_naval_step(
 			}
 		}
 	}
+}
+
+/* the crossing's key: the same crossing on the same day rolls the same */
+static guint32
+crossing_key(LfNaval *self)
+{
+	return mix32((guint32)self->crossing[0] * 73856093u ^ (guint32)self->crossing[1] * 19349663u ^
+	             (guint32)self->crossing[2] * 83492791u ^ (guint32)self->crossing[3] * 2654435761u) ^
+	       (guint32)MAX(day_number(self), 0);
+}
+
+/* a cut voyage with no water to fight on goes on to port: the rest of
+ * its minutes pass and the player arrives (the gaps unit) */
+static void
+finish_voyage(
+	LfNaval *self,
+	gint     to_x,
+	gint     to_y,
+	gint     minutes_left
+){
+	g_autoptr(GError) error = NULL;
+	LfArrivalPoint arrival;
+	LfWorldTime *clock;
+	LfWorld *world;
+
+	clock = lf_session_get_world_time(self->session);
+	if (clock != NULL && minutes_left > 0)
+		lf_world_time_raise_time(clock, (gdouble)minutes_left * 60.0);
+	world = lf_session_get_world(self->session);
+	if (world == NULL || !lf_world_teleport_map_pixel(world, to_x, to_y, LF_ARRIVAL_ORIGIN, &error)) {
+		g_message("naval: the passage cannot go on: %s", error != NULL ? error->message : "no world");
+		return;
+	}
+	if (lf_world_get_arrival(world, &arrival))
+		lf_session_teleport_player(self->session, arrival.position);
 }
 
 /* ================================================================== */
@@ -3567,7 +4141,11 @@ lf_naval_reset(LfNaval *self)
 	self->prize = 0;
 	self->reboard = 0;
 	self->passage = 0;
+	self->passage_minutes = 0;
 	self->crossing_ship = FALSE;
+	self->crossing_cut = -1;
+	g_hash_table_remove_all(self->lost);
+	g_hash_table_remove_all(self->courses);
 	self->last_day = -1;
 	emit_changed(self);
 }
@@ -3612,6 +4190,21 @@ on_travel_request(
 	self->crossing[1] = (gint)lf_hook_event_get_int(event, "from-y", -1);
 	self->crossing[2] = (gint)lf_hook_event_get_int(event, "map-x", -1);
 	self->crossing[3] = (gint)lf_hook_event_get_int(event, "map-y", -1);
+	self->crossing_minutes = (gint)lf_hook_event_get_int(event, "minutes", 0);
+	self->crossing_cut = -1;
+	/* the gaps unit: the ambush is rolled before the voyage and cuts it
+	 * on the way (U15.2 rolled it after the whole crossing had passed) */
+	if (self->crossing_ship && lf_naval_is_enabled(self) && lf_naval_config_bool(self, "sea-ambushes") &&
+	    self->crossing_minutes > 1 && lf_naval_roll_ambush(seed_of(self), crossing_key(self),
+	                                                       config_double(self, "sea-ambush-chance", 0.15))) {
+		gdouble t;
+
+		/* somewhere in the middle of the voyage, the same for the same crossing */
+		t = 0.35 + 0.3 * unit_of(mix32(crossing_key(self) ^ 0x51ed27u));
+		self->crossing_cut = CLAMP((gint)floor((gdouble)self->crossing_minutes * t), 1,
+		                           self->crossing_minutes - 1);
+		lf_hook_event_set_int(event, "interrupt-minutes", self->crossing_cut);
+	}
 	return FALSE;
 }
 
@@ -3624,25 +4217,29 @@ on_travelled(
 	const LfTravelResult *result;
 	g_autoptr(GError) error = NULL;
 	LfNaval *self;
-	guint32 key;
+	gint cut;
 
 	(void)travel;
 	self = LF_NAVAL(user_data);
 	result = (const LfTravelResult *)result_ptr;
-	if (!self->crossing_ship || result == NULL || result->interrupted || !lf_naval_is_enabled(self) ||
-	    !lf_naval_config_bool(self, "sea-ambushes")) {
+	cut = self->crossing_cut;
+	self->crossing_cut = -1;
+	if (!self->crossing_ship || result == NULL || cut < 0 || !result->interrupted ||
+	    !lf_naval_is_enabled(self)) {
 		self->crossing_ship = FALSE;
 		return;
 	}
 	self->crossing_ship = FALSE;
-	key = mix32((guint32)self->crossing[0] * 73856093u ^ (guint32)self->crossing[1] * 19349663u ^
-	            (guint32)self->crossing[2] * 83492791u ^ (guint32)self->crossing[3] * 2654435761u) ^
-	      (guint32)MAX(day_number(self), 0);
-	if (!lf_naval_roll_ambush(seed_of(self), key, config_double(self, "sea-ambush-chance", 0.15)))
-		return;
-	if (!lf_naval_interrupt_crossing(self, self->crossing[0], self->crossing[1], self->crossing[2],
-	                                 self->crossing[3], &error))
+	/* the voyage stopped where the ambush fell: the cog there, the rest
+	 * of the voyage's minutes still to pass */
+	if (!lf_naval_interrupt_crossing_at(self, result->to_x, result->to_y, self->crossing[2],
+	                                    self->crossing[3], self->crossing_minutes - result->minutes,
+	                                    &error)) {
 		g_debug("naval: no ambush on the crossing: %s", error->message);
+		/* no water to fight on after all: the voyage goes on to port */
+		finish_voyage(self, self->crossing[2], self->crossing[3],
+		              self->crossing_minutes - result->minutes);
+	}
 }
 
 /* ================================================================== */
@@ -3741,6 +4338,22 @@ lf_naval_save_state(LfNaval *self)
 	g_variant_dict_insert(&dict, "passage", "u", self->passage);
 	g_variant_dict_insert(&dict, "passage-to", "(ii)", self->passage_to[0], self->passage_to[1]);
 	g_variant_dict_insert(&dict, "last-day", "i", self->last_day);
+	/* version 2 (the gaps unit): the voyage's minutes left, the lanes'
+	 * lost merchants (their voyages) */
+	g_variant_dict_insert(&dict, "passage-minutes", "i", self->passage_minutes);
+	{
+		g_autofree gpointer *keys = NULL;
+		GVariantBuilder lost;
+		guint n;
+		guint k;
+
+		keys = g_hash_table_get_keys_as_array(self->lost, &n);
+		qsort(keys, n, sizeof(gpointer), compare_strings);
+		g_variant_builder_init(&lost, G_VARIANT_TYPE("as"));
+		for (k = 0; k < n; k++)
+			g_variant_builder_add(&lost, "s", (const gchar *)keys[k]);
+		g_variant_dict_insert_value(&dict, "lost", g_variant_builder_end(&lost));
+	}
 	return g_variant_dict_end(&dict);
 }
 
@@ -3955,6 +4568,25 @@ lf_naval_restore_state(
 		self->passage = 0;
 	if (!g_variant_lookup(state, "last-day", "i", &self->last_day))
 		self->last_day = -1;
+	/* version 2 (the gaps unit; the 1 -> 2 step adds both) */
+	if (!g_variant_lookup(state, "passage-minutes", "i", &self->passage_minutes) || self->passage == 0)
+		self->passage_minutes = 0;
+	self->passage_minutes = MAX(self->passage_minutes, 0);
+	g_hash_table_remove_all(self->lost);
+	g_hash_table_remove_all(self->courses);
+	{
+		g_autoptr(GVariant) lost = NULL;
+		GVariantIter it;
+		const gchar *key;
+
+		lost = g_variant_lookup_value(state, "lost", G_VARIANT_TYPE("as"));
+		if (lost != NULL) {
+			g_variant_iter_init(&it, lost);
+			while (g_variant_iter_next(&it, "&s", &key))
+				if (g_hash_table_size(self->lost) < LOST_MAX)
+					g_hash_table_add(self->lost, g_strdup(key));
+		}
+	}
 	/* a save on her deck goes back to the deck; outside, back at the helm */
 	self->reboard = self->boarding != 0 ? self->boarding_fleet : 0;
 	self->crouch_held = TRUE;

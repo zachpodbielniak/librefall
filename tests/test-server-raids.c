@@ -932,7 +932,9 @@ test_tagging(void)
 	g_assert_no_error(error);
 	wait_standing(&realm, raid->id);
 
-	/* only b's presence is long enough (1 s of range) while a fights */
+	/* only b's presence is long enough (1 s of range) while a fights (a
+	 * master's blows may fell it in less: b stands there a moment first) */
+	run_for(&realm, 1.2);
 	fighters = fighters_of(a, NULL, NULL);
 	g_assert_true(fight_boss(&realm, raid->id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "paid you", 1));
@@ -2772,6 +2774,8 @@ main(
 	int    argc,
 	char **argv
 ){
+	/* the isolated directories hold no GSettings schemas: no proxy lookups */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/server-raids/pure", test_pure);

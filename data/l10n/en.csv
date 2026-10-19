@@ -184,6 +184,7 @@ To %s: %s,To %s: %s
 [Party] %s: %s,[Party] %s: %s
 [Realm] %s: %s,[Realm] %s: %s
 [Trade] %s: %s,[Trade] %s: %s
+[Region] %s: %s,[Region] %s: %s
 The server cannot be reached.,The server cannot be reached.
 "Say something (one line, at most 512 bytes).","Say something (one line, at most 512 bytes)."
 Whisper to whom?,Whisper to whom?
@@ -342,6 +343,7 @@ You are muted for %d more minutes.,You are muted for %d more minutes.
 You are not anywhere yet.,You are not anywhere yet.
 You are not in a party.,You are not in a party.
 Join the %s channel first (/join %s).,Join the %s channel first (/join %s).
+The realm does not know which region you are in.,The realm does not know which region you are in.
 You whisper to yourself.,You whisper to yourself.
 That line is too long.,That line is too long.
 The realm did not take that line.,The realm did not take that line.
@@ -393,6 +395,7 @@ The plane fades: you stand in the street again.,The plane fades: you stand in th
 That was your last arrow.,That was your last arrow.
 The spell is resisted.,The spell is resisted.
 The spell misses.,The spell misses.
+Your realm skill %s rises to %d.,Your realm skill %s rises to %d.
 You slay %s.,You slay %s.
 %s has slain you; you lose %d gold. You will stand again shortly.,%s has slain you; you lose %d gold. You will stand again shortly.
 %s has slain you. You will stand again shortly.,%s has slain you. You will stand again shortly.
@@ -881,6 +884,7 @@ Realm,Realm
 Trade,Trade
 Chans,Chans
 Yell,Yell
+Region,Region
 Say,Say
 Lines go to: %s,Lines go to: %s
 Unknown command.,Unknown command.
@@ -941,7 +945,6 @@ Crafted: %s,Crafted: %s
 The realm's auction house,The realm's auction house
 Auction house of %s,Auction house of %s
 Purse %s g   Pack %d g,Purse %s g   Pack %d g
-Region,Region
 Find: %s,Find: %s
 all,all
 Tier: %s,Tier: %s
@@ -956,6 +959,7 @@ Runs %s,Runs %s
 Withdraw lot,Withdraw lot
 Collect,Collect
 Collect all,Collect all
+"%u sold here: %s g on average, %s .. %s g; last to %s","%u sold here: %s g on average, %s .. %s g; last to %s"
 "%u sold here: %s g on average, %s .. %s g","%u sold here: %s g on average, %s .. %s g"
 None sold here yet.,None sold here yet.
 That is no amount of gold.,That is no amount of gold.

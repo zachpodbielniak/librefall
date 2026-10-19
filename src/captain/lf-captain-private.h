@@ -87,10 +87,15 @@ struct _LfCaptain {
 	gboolean     in_ocean;
 	gboolean     bound_said;
 	GHashTable  *island_chunks;    /* island id -> LfCaptainIslandChunk * */
+	/* the gaps unit: the ocean floor under the player out there */
+	guint        floor_chunk;      /* its static chunk, 0 none */
+	gfloat       floor_origin[3];
+	gdouble      floor_world[2];   /* its middle, world X and Z */
 
 	/* detailed ships: the models and the walkable decks */
 	LfMesh              *ship_models[LF_CAPTAIN_SHIP_CLASSES];     /* owned, resolved once */
 	LfCollisionGeometry *deck_geometry[LF_CAPTAIN_SHIP_CLASSES];   /* owned, from the models */
+	gboolean             builtin_model[LF_CAPTAIN_SHIP_CLASSES];   /* the gaps unit: ours, not a mod's */
 	GHashTable          *decks;        /* ship id -> LfCaptainDeck * */
 	LfCollisionWorld    *deck_world;   /* owned: the collision world the decks are in */
 	guint                deck_ship;    /* the deck the player stands on (not at her helm) */
@@ -162,6 +167,14 @@ lf_captain_deck_free(gpointer data);
 /* lf-captain-deck.c: forgets the resolved models (a new game, a load) */
 void
 lf_captain_forget_ship_models(LfCaptain *self);
+
+/* the gaps unit: whether the escorted merchantman of @contract sails as
+ * a naval ship (drawn by the sea, not by the captain) */
+gboolean
+lf_captain_escort_at_sea(
+	LfCaptain     *self,
+	LfSeaContract *contract
+);
 
 G_END_DECLS
 

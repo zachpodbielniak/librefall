@@ -440,6 +440,58 @@ lf_wind_sample(
 );
 
 /**
+ * lf_ship_type_get_mast_z:
+ * @type: a ship type
+ * @mast: which mast (0 the main mast, 1 the foremast, 2 the mizzen)
+ *
+ * The gaps unit: where a mast stands along her keel, metres from her
+ * middle (+ towards the bow): the main mast amidships, a foremast ahead,
+ * a mizzen abaft.  The sea draws the masts there and the walkable decks
+ * collide with them there.
+ *
+ * Returns: metres along the keel
+ */
+gdouble
+lf_ship_type_get_mast_z(
+	const LfShipType *type,
+	guint             mast
+);
+
+/**
+ * lf_ship_type_get_mast_height:
+ * @type: a ship type
+ * @mast: which mast
+ *
+ * Returns: the mast's height above her deck, metres
+ */
+gdouble
+lf_ship_type_get_mast_height(
+	const LfShipType *type,
+	guint             mast
+);
+
+/**
+ * lf_wind_get_gust:
+ * @day: the day of the year (0 ..)
+ * @hours: hours into the day (fractional)
+ * @out_veer: (out) (optional): degrees the gust swings the wind (-9 .. 9)
+ *
+ * The gusts over minutes: a factor on the wind's strength from two
+ * incommensurate swings (0.8 .. 1.2), the same lf_wind_sample()'s field
+ * blows with; the gaps unit gives them to the day's wind of the weather
+ * (U14.2's, steady through the day before) and lets them swing its
+ * direction a little.
+ *
+ * Returns: the factor on the wind's strength
+ */
+gdouble
+lf_wind_get_gust(
+	guint    day,
+	gdouble  hours,
+	gdouble *out_veer
+);
+
+/**
  * lf_wind_angle_off:
  * @wind: a wind
  * @heading: a yaw in degrees

@@ -802,7 +802,7 @@ validate_presence(
 
 		g_variant_get(payload, "(y&s&s)", &channel, &target, &text);
 		/* the client never speaks for the system */
-		if (channel >= LF_ONLINE_CHAT_SYSTEM || !target_ok(target) || text[0] == '\0' ||
+		if (!lf_online_chat_channel_is_sendable(channel) || !target_ok(target) || text[0] == '\0' ||
 		    !lf_online_text_is_clean(text, LF_ONLINE_MAX_CHAT))
 			return invalid(error, "bad chat line", opcode);
 		return TRUE;
@@ -861,7 +861,7 @@ validate_presence(
 		g_variant_get(payload, "(y&s&s&sxt)", &channel, &sender, &target, &text, &time, &entity);
 		(void)time;
 		(void)entity;
-		if (channel > LF_ONLINE_CHAT_SYSTEM || !display_field_ok(sender) || !target_ok(target) ||
+		if (channel > LF_ONLINE_CHAT_REGION || !display_field_ok(sender) || !target_ok(target) ||
 		    text[0] == '\0' || !lf_online_text_is_clean(text, LF_ONLINE_MAX_TEXT))
 			return invalid(error, "bad chat line", opcode);
 		return TRUE;

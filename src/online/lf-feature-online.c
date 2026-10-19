@@ -417,6 +417,7 @@ draw_chat_lines(
 		case LF_ONLINE_CHAT_REALM:
 		case LF_ONLINE_CHAT_TRADE:
 		case LF_ONLINE_CHAT_CUSTOM:
+		case LF_ONLINE_CHAT_REGION:
 			colour = grl_color_new(250, 200, 140, 255);
 			break;
 		case LF_ONLINE_CHAT_SYSTEM:
@@ -495,6 +496,9 @@ online_update(
 		return FALSE;
 	lf_online_client_iterate(self->client);
 	self->iterated = TRUE;
+	/* the gaps unit: journaled wagon loads and takes, once in a room */
+	if (self->estate != NULL)
+		lf_online_estate_poll(self->estate);
 	session = lf_game_get_session(self->game);
 	if (session == NULL)
 		return FALSE;
@@ -533,6 +537,11 @@ online_update(
 			self->crafting = lf_online_crafting_new(self->client, session);
 			lf_online_crafting_set_goods(self->crafting, self->goods);
 			lf_online_crafting_set_journal_dir(self->crafting, journals);
+			/* the gaps unit: the wagon loads and takes are journaled too */
+			if (self->estate != NULL) {
+				lf_online_estate_set_journal_dir(self->estate, journals);
+				lf_online_estate_set_session(self->estate, session);
+			}
 			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CRAFTING_KEY, self->crafting);
 		}
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, self->goods);

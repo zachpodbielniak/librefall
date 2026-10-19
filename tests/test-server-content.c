@@ -1847,6 +1847,8 @@ main(
 	int   argc,
 	char *argv[]
 ){
+	/* the isolated directories hold no GSettings schemas: no proxy lookups */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/online/content/off", test_off);

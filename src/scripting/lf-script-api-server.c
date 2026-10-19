@@ -475,6 +475,75 @@ host_kick(
 }
 
 /* lf.server.publish(room, id, kind, name, x, y, z, yaw, flags) -> entity id */
+/* the gaps unit: lf.server.place_station(room, station, x, y, z) -> true
+ * (a crafting station standing in the room on the realm) */
+static gboolean
+host_place_station(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfServerMods *mods;
+	LfServerCrafting *crafting;
+	const gchar *room;
+	const gchar *station;
+	gdouble at[3];
+	guint i;
+
+	(void)scripting;
+	mods = require_mods(user_data, "lf.server.place_station", n_args, 5, 5, error);
+	if (mods == NULL)
+		return FALSE;
+	room = lf_script_require_string("lf.server.place_station", args, 0, error);
+	station = room != NULL ? lf_script_require_string("lf.server.place_station", args, 1, error) : NULL;
+	if (station == NULL)
+		return FALSE;
+	for (i = 0; i < 3; i++) {
+		if (!lf_script_require_number("lf.server.place_station", args, 2 + i, &at[i], error))
+			return FALSE;
+	}
+	crafting = lf_server_get_crafting(lf_server_mods_get_server(mods));
+	if (crafting == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "lf.server.place_station: the realm has no crafting");
+		return FALSE;
+	}
+	if (!lf_server_crafting_place_station(crafting, room, station, at, error))
+		return FALSE;
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+/* the gaps unit: lf.server.clear_stations(room) -> how many were there */
+static gboolean
+host_clear_stations(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfServerMods *mods;
+	LfServerCrafting *crafting;
+	const gchar *room;
+
+	(void)scripting;
+	mods = require_mods(user_data, "lf.server.clear_stations", n_args, 1, 1, error);
+	if (mods == NULL)
+		return FALSE;
+	room = lf_script_require_string("lf.server.clear_stations", args, 0, error);
+	if (room == NULL)
+		return FALSE;
+	crafting = lf_server_get_crafting(lf_server_mods_get_server(mods));
+	g_value_init(return_value, G_TYPE_INT64);
+	g_value_set_int64(return_value, crafting != NULL ? (gint64)lf_server_crafting_clear_stations(crafting, room) : 0);
+	return TRUE;
+}
+
 static gboolean
 host_publish(
 	LrgScripting  *scripting,
@@ -700,5 +769,7 @@ const LfHostFunction lf_script_api_server_functions[] = {
 	{ "lf_server_state_step", host_state_step },
 	{ "lf_server_state_get", host_state_get },
 	{ "lf_server_state_set", host_state_set },
+	{ "lf_server_place_station", host_place_station },
+	{ "lf_server_clear_stations", host_clear_stations },
 	{ NULL, NULL }
 };
