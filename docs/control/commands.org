@@ -24,7 +24,7 @@ librefallctl activate 12345
 
 ** =answer=
 
-Answer the message box showing (windowed): a button index, -1 dismisses
+Answer the message box showing (a quest's question, a confirmation; headless too): a button index, -1 dismisses
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
@@ -309,6 +309,14 @@ Take the work a person offers (or a named quest)
 librefallctl quest-accept 'Guildmaster'
 #+end_src
 
+** =release=
+
+Release the spirit after a death (death.mode spirit; on a realm the realm chooses the stone or healer)
+
+#+begin_src sh
+librefallctl release
+#+end_src
+
 ** =repair=
 
 Leave a carried item for repair at the shop the player is in
@@ -340,6 +348,18 @@ Rest (completes when the rest ends)  Completes when it ends (async).
 
 #+begin_src sh
 librefallctl rest 8 until-healed
+#+end_src
+
+** =resurrect=
+
+Resurrect the ghost at its corpse, or at the healer (with the sickness)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =healer= | boolean | no |  | at the healer instead of the corpse |
+
+#+begin_src sh
+librefallctl resurrect healer=true
 #+end_src
 
 ** =run-script=
@@ -655,6 +675,351 @@ Read or set the simulation speed (1: real time; 0.05 .. 64)
 librefallctl time-scale 4
 #+end_src
 
+* finder
+
+** =finder.accept=
+
+Accept the group found (/finder accept)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder accept
+#+end_src
+
+** =finder.decline=
+
+Decline the group found (/finder decline)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder decline
+#+end_src
+
+** =finder.enter=
+
+Enter the instance (/finder enter)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder enter
+#+end_src
+
+** =finder.leave=
+
+Leave the queue (/finder leave)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder leave
+#+end_src
+
+** =finder.queue=
+
+Queue for an activity (/finder queue KIND [x,y|here] [TIER] [ROLE ...])
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder queue delve here 2 damage
+#+end_src
+
+** =finder.quit=
+
+Leave the instance (/finder quit)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder quit
+#+end_src
+
+** =finder.roles=
+
+Your roles (/finder roles ROLE ...)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder roles tank damage
+#+end_src
+
+** =finder.share=
+
+Share a quest with the group (/finder share QUEST)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder share 3
+#+end_src
+
+** =finder.status=
+
+The group finder: status, activity, proposal, instance, members
+Read only.
+
+#+begin_src sh
+librefallctl finder status
+#+end_src
+
+** =finder.take=
+
+Take a shared quest (/finder take QUEST)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl finder take 3
+#+end_src
+
+* mail
+
+** =mail.list=
+
+Your letters (/mail); completes with the mailbox  Completes when it ends (async).
+Read only.
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl mail list
+#+end_src
+
+** =mail.send=
+
+Send a letter, with gold or a realm item (/mail send)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =to= | string | yes |  | the player |
+| =gold= | int | no |  | gold to send |
+| =item= | int | no |  | a realm item's id |
+| =text= | string | yes |  | the letter |
+
+#+begin_src sh
+librefallctl mail send brienne gold=50 'for the potions'
+#+end_src
+
+** =mail.take=
+
+Take a letter's gold and items (/mail take ID)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =id= | int | yes |  | the letter |
+
+#+begin_src sh
+librefallctl mail take 7
+#+end_src
+
+* market
+
+** =market.bid=
+
+Bid on a lot  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =lot= | string | yes |  | the lot id (browse lists them) |
+| =amount= | int | yes |  | the total bid |
+| =house= | string | no |  | the house |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl market bid LOT 120
+#+end_src
+
+** =market.browse=
+
+Search an auction house; completes with the listings  Completes when it ends (async).
+Read only.
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =text= | string | no |  | words the name contains |
+| =sort= | string | no |  | price, buyout, time-left, name, tier |
+| =page= | int | no |  | the page (0) |
+| =house= | string | no |  | the house |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl market browse text=dagger
+#+end_src
+
+** =market.buyout=
+
+Buy a lot now  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =lot= | string | yes |  | the lot id |
+| =house= | string | no |  | the house |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl market buyout LOT
+#+end_src
+
+** =market.cancel=
+
+End the trade
+
+#+begin_src sh
+librefallctl market cancel
+#+end_src
+
+** =market.collect=
+
+Collect everything the mailbox holds for you (sales, won lots)
+
+#+begin_src sh
+librefallctl market collect
+#+end_src
+
+** =market.confirm=
+
+Accept both offers of the trade
+
+#+begin_src sh
+librefallctl market confirm
+#+end_src
+
+** =market.deposit=
+
+Put gold into the market purse  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =coins= | int | yes |  | gold |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl market deposit 100
+#+end_src
+
+** =market.gold=
+
+Offer gold in the trade
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =coins= | int | yes |  | gold |
+
+#+begin_src sh
+librefallctl market gold 50
+#+end_src
+
+** =market.offer=
+
+Put a carried item into the trade
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =item= | string | yes |  | uid or name |
+
+#+begin_src sh
+librefallctl market offer 'Ruby'
+#+end_src
+
+** =market.sell=
+
+List a carried item at an auction house  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =item= | string | yes |  | uid or name |
+| =minimum= | int | no |  | the lowest first bid (1) |
+| =buyout= | int | no |  | the buy-now price (0: none) |
+| =duration= | string | no |  | short, medium, long |
+| =house= | string | no |  | the house (the realm's by default) |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl market sell 'Ebony Dagger' minimum=500 buyout=900
+#+end_src
+
+** =market.status=
+
+The purse at the market, the trade's state, pending requests, the realm's house
+Read only.
+
+#+begin_src sh
+librefallctl market status
+#+end_src
+
+** =market.trade=
+
+Invite a player to trade
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | yes |  | the player's account |
+
+#+begin_src sh
+librefallctl market trade brienne
+#+end_src
+
+** =market.trade-accept=
+
+Accept a trade invitation
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | yes |  | who invited |
+
+#+begin_src sh
+librefallctl market trade-accept aldric
+#+end_src
+
+** =market.trade-decline=
+
+Decline a trade invitation
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | yes |  | who invited |
+
+#+begin_src sh
+librefallctl market trade-decline aldric
+#+end_src
+
+** =market.withdraw=
+
+Take gold from the market purse  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =coins= | int | yes |  | gold |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl market withdraw 100
+#+end_src
+
 * observe
 
 ** =equipment=
@@ -763,7 +1128,7 @@ librefallctl spells
 Everything at a glance: character, vitals, position, place, time, weather, the nearest units, the target, autoplay, pause and speed
 Read only.
 
-The first call an agent makes.  `nearby` lists the closest units (radius, limit); `message_cursor` is the `since` for `messages`.
+The first call an agent makes.  `nearby` lists the closest units (radius, limit); `message_cursor` is the `since` for `messages`; `windows` says whether a window or message box holds the game (answer -1 closes a box).
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
@@ -796,24 +1161,25 @@ librefallctl vitals
 
 ** =online.connect=
 
-Log in to a realm (headless): an account and password, a token, or as a guest
+Log in to a realm (the online window's log-in): an account (password from LIBREFALL_ONLINE_PASSWORD), registering one, or a guest; completes once online  Completes when it ends (async).
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
-| =server= | string | no |  | HOST or HOST:PORT (online.server) |
-| =account= | string | no |  | the account (online.account); none: a guest |
-| =password= | string | no |  | its password (else LIBREFALL_ONLINE_PASSWORD) |
-| =token= | string | no |  | a session token instead of the password |
+| =server= | string | no |  | HOST or HOST:PORT (sets online.server) |
+| =account= | string | no |  | the account (sets online.account) |
+| =name= | string | no |  | the display name wanted (online.display-name) |
+| =password= | string | no |  | the password (else LIBREFALL_ONLINE_PASSWORD) |
 | =guest= | boolean | no |  | play as a guest |
-| =plaintext= | boolean | no |  | no TLS (a local test realm started with --plaintext) |
+| =register= | boolean | no |  | create the account first |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
 
 #+begin_src sh
-librefallctl online connect server=realm.example:7710 guest=true
+librefallctl online connect server=realm.example account=agent1
 #+end_src
 
 ** =online.disconnect=
 
-Leave the realm (headless)
+Leave the realm
 
 #+begin_src sh
 librefallctl online disconnect
@@ -821,7 +1187,7 @@ librefallctl online disconnect
 
 ** =online.players=
 
-The realm's entities near the player: other players, realm foes, bots
+The realm's entities near the player: players, realm foes, bots
 Read only.
 
 #+begin_src sh
@@ -830,24 +1196,316 @@ librefallctl online players
 
 ** =online.say=
 
-A chat line to a channel (say by default: party, guild, realm, ...)
+A chat line: say by default, or a channel's command (party, guild, raid, yell, w NAME ...)
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
 | =text= | string | yes |  | the line |
-| =channel= | string | no |  | a chat command: say, party, guild, realm, yell ... |
+| =channel= | string | no |  | the chat command (say, party, guild, w NAME) |
 
 #+begin_src sh
-librefallctl online say 'hello there'
+librefallctl online say channel=party 'pulling now'
 #+end_src
 
 ** =online.status=
 
-The realm connection: state, realm, name, room, latency, refusal
+The realm connection: state, realm, name, account, room, latency, refusal
 Read only.
 
 #+begin_src sh
 librefallctl online status
+#+end_src
+
+** =slash=
+
+Run any slash command as a player types it (/follow, /who, /emote, /invite ...); returns the message lines it wrote
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =line= | string | yes |  | the command line, with or without the slash |
+
+#+begin_src sh
+librefallctl slash '/who'
+#+end_src
+
+* party
+
+** =party.accept=
+
+Join the party you were invited to (/accept); completes once in the group  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | no |  | the command's word |
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl party accept
+#+end_src
+
+** =party.assist=
+
+Target what a member (or the target) targets (/assist)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | no |  | a member's name (default: the target) |
+
+#+begin_src sh
+librefallctl party assist brienne
+#+end_src
+
+** =party.decline=
+
+Refuse an invitation (/decline)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | no |  | the command's word |
+
+#+begin_src sh
+librefallctl party decline
+#+end_src
+
+** =party.invite=
+
+Invite a player to the party (/invite)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | yes |  | the command's word |
+
+#+begin_src sh
+librefallctl party invite brienne
+#+end_src
+
+** =party.kick=
+
+Remove a member (/kick, the leader)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | yes |  | the command's word |
+
+#+begin_src sh
+librefallctl party kick brienne
+#+end_src
+
+** =party.leave=
+
+Leave the party or raid group (/leave)
+
+#+begin_src sh
+librefallctl party leave
+#+end_src
+
+** =party.loot-rule=
+
+The group's loot rule (/lootrule: free-for-all, round-robin, master, group, need-before-greed)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =rule= | string | yes |  | the command's word |
+
+#+begin_src sh
+librefallctl party loot-rule group
+#+end_src
+
+** =party.promote=
+
+Make a member the leader (/promote)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | yes |  | the command's word |
+
+#+begin_src sh
+librefallctl party promote brienne
+#+end_src
+
+** =party.raid=
+
+Turn the party into a raid group, or back (/raid)
+
+#+begin_src sh
+librefallctl party raid
+#+end_src
+
+** =party.ready=
+
+Start a ready check (the leader) or answer one (/ready)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =choice= | string | no |  | the command's word |
+
+#+begin_src sh
+librefallctl party ready
+#+end_src
+
+** =party.roll=
+
+Roll for an item (/lootroll need|greed|pass [N])
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =choice= | string | yes |  | the command's word |
+| =number= | int | no |  | the roll's number |
+
+#+begin_src sh
+librefallctl party roll need
+#+end_src
+
+** =party.status=
+
+The party or raid group: kind, leader, loot rule, members (level, health, room), invitations
+Read only.
+
+#+begin_src sh
+librefallctl party status
+#+end_src
+
+* realm
+
+** =realm.bots=
+
+Bots for your party (/bots fill [N] [ROLE ...] | dismiss | list)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl realm bots fill 2 tank healer
+#+end_src
+
+** =realm.cloud=
+
+Saves on the realm (/cloud list | save SLOT | load SLOT | delete SLOT)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl realm cloud list
+#+end_src
+
+** =realm.equip=
+
+Wear a realm item (/equip ID)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =what= | string | yes |  | an id, gold or a name |
+
+#+begin_src sh
+librefallctl realm equip 42
+#+end_src
+
+** =realm.import=
+
+Import this character into the realm once (/realm import): the realm character takes its skills and gear
+
+#+begin_src sh
+librefallctl realm import
+#+end_src
+
+** =realm.inspect=
+
+Another player's level, renown and gear (/inspect NAME)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =what= | string | yes |  | an id, gold or a name |
+
+#+begin_src sh
+librefallctl realm inspect brienne
+#+end_src
+
+** =realm.loot=
+
+Look into the nearest container or body the realm holds (/loot); completes with its items (id, name, value) and gold  Completes when it ends (async).
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =timeout= | number | no |  | seconds to wait for the realm (30) |
+
+#+begin_src sh
+librefallctl realm loot
+#+end_src
+
+** =realm.raids=
+
+The realm's world raids (/raids list | status | lockouts | enter | sigil | towns)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl realm raids status
+#+end_src
+
+** =realm.renown=
+
+Your realm-wide renown (/renown)
+
+#+begin_src sh
+librefallctl realm renown
+#+end_src
+
+** =realm.rest=
+
+Rest on the realm (/realm rest; the realm heals over real time)
+
+#+begin_src sh
+librefallctl realm rest
+#+end_src
+
+** =realm.spirit=
+
+The realm's death: raise (offer a resurrection), rejoin (back into the instance of the corpse), state (/spirit)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =args= | string | no |  | the command's words |
+
+#+begin_src sh
+librefallctl realm spirit state
+#+end_src
+
+** =realm.status=
+
+Your realm character: the character and card, renown, dead, resting, travelling
+Read only.
+
+#+begin_src sh
+librefallctl realm status
+#+end_src
+
+** =realm.take=
+
+Take an item (by id) or the gold of the container looked into (/take)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =what= | string | yes |  | an id, gold or a name |
+
+#+begin_src sh
+librefallctl realm take gold
+#+end_src
+
+** =realm.unequip=
+
+Take a realm item off (/unequip ID)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =what= | string | yes |  | an id, gold or a name |
+
+#+begin_src sh
+librefallctl realm unequip 42
 #+end_src
 
 * window

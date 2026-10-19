@@ -285,6 +285,23 @@ main () {
 		export WINDOW_SIZE
 	fi
 
+	# M22: environment variables for the game ("-- window-env: NAME=VALUE ...");
+	# @EMPTYDIR@ stands for a fresh empty directory (LIBDECOR_PLUGIN_DIR=@EMPTYDIR@:
+	# no toolkit plugin iterates the GLib main context for the game)
+	if grep -q '^-- window-env:' "${script}"
+	then
+		local env_words
+		local word
+		local empty_dir
+
+		empty_dir="$(mktemp -d)"
+		read -r -a env_words <<< "$(sed -n 's/^-- window-env:[[:space:]]*//p' "${script}" | head -n 1)"
+		for word in "${env_words[@]}"
+		do
+			export "${word//@EMPTYDIR@/${empty_dir}}"
+		done
+	fi
+
 	# a live realm when the script asks for one
 	if grep -q '^-- window-realm:' "${script}"
 	then

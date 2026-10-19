@@ -49,7 +49,20 @@ The socket speaks plain text lines and JSON-RPC 2.0 ([[file:../control/protocol.
 
 * Online
 
-A headless game logs in to a realm with =librefallctl online connect server=HOST account=NAME= (the password from =LIBREFALL_ONLINE_PASSWORD=) or =guest=true=: the character appears in the realm, moves, is seen and chats (=online say=).  The rest of online play (realm characters, groups, the market) needs a window for now.
+A headless game plays online exactly as a window does (the same online feature runs without drawing): start it with =-s features.online=true -s online.server=HOST=, log in with =librefallctl online connect account=NAME= (the password from =LIBREFALL_ONLINE_PASSWORD=) or =guest=true=, and then:
+
+#+begin_src sh
+librefallctl party invite brienne          # brienne: librefallctl party accept
+librefallctl online say channel=party 'pulling now'
+librefallctl realm import                  # your realm character, once
+librefallctl attack nearest                # the realm judges every blow
+librefallctl realm loot && librefallctl realm take gold
+librefallctl mail list; librefallctl finder queue delve here 2 damage
+librefallctl market browse text=dagger
+librefallctl autoplay start follow leader=aldric
+#+end_src
+
+This is how AI agents play their own characters alongside you: each agent runs its own headless game with its own account and profile.
 
 * Options
 

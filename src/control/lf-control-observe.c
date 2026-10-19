@@ -338,6 +338,20 @@ cmd_status(
 	                              nearby_json(session, radius, "all", (guint)lrg_command_call_get_int(call, "limit", 8)));
 	json_object_set_object_member(object, "target", lf_control_target_json(session));
 	json_object_set_object_member(object, "autoplay", autoplay_json(session));
+	/* a window or message box holds the simulation (as for a player): say so */
+	if (lf_control_get_game(self) != NULL && lf_game_get_ui(lf_control_get_game(self)) != NULL) {
+		LfUiManager *ui = lf_game_get_ui(lf_control_get_game(self));
+		JsonObject *windows = json_object_new();
+
+		json_object_set_boolean_member(windows, "open", lf_ui_windows_any_open(ui));
+		json_object_set_int_member(windows, "message_boxes", lf_ui_message_box_get_count(ui));
+		if (lf_ui_message_box_get_count(ui) > 0 && lf_ui_message_box_get_lines(ui) != NULL) {
+			g_autofree gchar *text = g_strjoinv("\n", (gchar **)lf_ui_message_box_get_lines(ui));
+
+			json_object_set_string_member(windows, "message", text);
+		}
+		json_object_set_object_member(object, "windows", windows);
+	}
 	json_object_set_boolean_member(object, "paused", lf_session_get_paused(session));
 	json_object_set_double_member(object, "time_scale", lf_session_get_time_scale(session));
 	json_object_set_boolean_member(object, "headless", lf_control_is_headless(self));
@@ -724,7 +738,8 @@ lf_control_register_observe(LfControl *self)
 	command = add(self, "status", "Everything at a glance: character, vitals, position, place, time, weather, "
 	              "the nearest units, the target, autoplay, pause and speed", cmd_status, "status");
 	lrg_command_set_description(command, "The first call an agent makes.  `nearby` lists the closest units "
-	                            "(radius, limit); `message_cursor` is the `since` for `messages`.");
+	                            "(radius, limit); `message_cursor` is the `since` for `messages`; `windows` "
+	                            "says whether a window or message box holds the game (answer -1 closes a box).");
 	param = lrg_command_add_param_full(command, "radius", LRG_COMMAND_PARAM_NUMBER, LRG_COMMAND_PARAM_FLAG_NONE,
 	                                   "metres around the player for the nearby units");
 	lrg_command_param_set_range(param, 1.0, 500.0);

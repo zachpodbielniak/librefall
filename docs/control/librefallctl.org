@@ -21,7 +21,7 @@ librefallctl call METHOD [JSON]
 
 * Options
 
-Options come before the command (the command's own words may start with =-=: =turn -90=).
+Options may come before or after the command; =--= ends them (every word after it is the command's).  A negative number is a word, not an option (=turn -90=).
 
 | Option | Effect |
 |--------+--------|
@@ -43,7 +43,7 @@ Options come before the command (the command's own words may start with =-=: =tu
 - =subscribe [TOPIC...]=: print events until interrupted: messages as their text, other events as =[topic] field: value ...= (=-j=: the event objects).
 - =run FILE=: run a script (=.lua=, =.py=, =.js=, =.c=) in the game (=run-script= with the absolute path).
 - =call METHOD [JSON]=: a JSON-RPC call with a parameters object: =librefallctl call walk-to '{"x":12,"y":0,"z":4.5}'=.
-- Anything else is sent as a text command.  Two words of a group join with a dot: =autoplay start grind= is =autoplay.start grind=, =window focus= is =window.focus=, =online status= is =online.status=.
+- Anything else is sent as a text command.  Two words of a group join with a dot: =autoplay start grind= is =autoplay.start grind=, =window focus= is =window.focus=; the groups are =autoplay=, =window=, =online=, =party=, =realm=, =mail=, =finder=, =market= (=party= alone is still the =party= command).
 
 * Output
 
@@ -79,6 +79,13 @@ librefallctl save agent-1 'Before the dungeon' && librefallctl quit
 librefallctl -a pause                      # every box of a multibox setup
 librefallctl -i box-3 focus                # the window commands a layout manager uses
 librefallctl call rpc.discover
+librefallctl status --json                 # options after the command
+librefallctl -i agent-1 online connect     # (password from LIBREFALL_ONLINE_PASSWORD)
+librefallctl -i agent-1 party invite agent-2
+librefallctl -i agent-2 party accept
+librefallctl -i agent-1 realm import && librefallctl -i agent-1 attack nearest
+librefallctl -i agent-1 realm loot && librefallctl -i agent-1 realm take gold
+librefallctl -i agent-2 autoplay start follow leader=agent-1
 #+end_src
 
 * Tests

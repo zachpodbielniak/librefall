@@ -30,7 +30,7 @@ Callers: =librefallctl= ([[file:librefallctl.org][librefallctl.org]]) and any pr
 
 * Headless play
 
-=librefall --headless= is the whole game without a window: =--no-window='s session (every rule, the world, the AI, quests, loot, saves) with no =LfGame=, no GL context and no sound device, the quick-start character unless =--load SLOT= (with =--profile NAME= for its own saves and configuration).  Nothing in the session's logic depends on rendering: the scene geometry, the collision meshes and the walk grid are built from the data on the CPU (the M7 headless session and the realm server already ran this way); only the drawing (=LfGame=), the HUD and the windows are missing.  Commands that need a window say so (=screenshot=, =answer=, =window.focus= answer "unsupported").
+=librefall --headless= is the whole game without a window: =--no-window='s session (every rule, the world, the AI, quests, loot, saves) with no =LfGame=, no GL context and no sound device, the quick-start character unless =--load SLOT= (with =--profile NAME= for its own saves and configuration).  Nothing in the session's logic depends on rendering: the scene geometry, the collision meshes and the walk grid are built from the data on the CPU (the M7 headless session and the realm server already ran this way); only the drawing (=LfGame=), the HUD and the windows are missing.  Commands that need a window say so (=screenshot=, =window.focus= answer "unsupported"); the game's windows and message boxes exist without drawing, so =answer= works and =status= reports a box that holds the game (=windows=).
 
 =lf_control_run_headless()= is the loop:
 
@@ -44,7 +44,7 @@ The pause and the time scale are the session's, so they work the same in a windo
 
 * Commands
 
-Every command is an =LrgCommand= in =lf_control_get_registry()=, grouped =observe=, =act=, =control=, =window=, =autoplay=, =online=.  The full list with parameters is [[file:commands.org][commands.org]] (generated from the registry by =make regen=, so it is always the build's).  Rules every command follows:
+Every command is an =LrgCommand= in =lf_control_get_registry()=, grouped =observe=, =act=, =control=, =window=, =autoplay=, =online=, =party=, =realm=, =mail=, =finder=, =market=.  The full list with parameters is [[file:commands.org][commands.org]] (generated from the registry by =make regen=, so it is always the build's).  Rules every command follows:
 
 - *Ids*: units are the entity manager's load ids (=nearby=, =status=), the same ids =attack=, =face=, =approach= and =target= take; containers the loot system's; scene objects (doors, levers) their load ids; persons the NPC manager's.  JSON integers are signed: a load id above 2^63 shows as a negative number and is accepted back as one.  Words work too: =nearest=, =target=, a name (the nearest living one whose name contains it).
 - *Nothing teleports*: walking is =LfAgent='s walker (walk grid paths through doors inside, its own A* outside, getting unstuck), fighting is the player's own melee through =LfPlayerActor= (approach, face, swing), looting the loot system's =take all=, talking =LfTalkManager=, buying and selling =LfShop=, travelling =LfTravel=, resting =LfRest=, saving =LfSaveGame=.  The same paths =lf.player= and =lf.agent= take ([[file:../mods/agent.org][mods/agent.org]]).
@@ -64,7 +64,7 @@ Every command is an =LrgCommand= in =lf_control_get_registry()=, grouped =observ
 | =level-up= | =level-up=, =skill-raised= |
 | =quest= | =quest-started=, =quest-ended=, =quest-task-set=, =quest-message= |
 | =location= | =space-changed=, =location-enter=, =location-exit= |
-| =chat= | =chat-received= (windowed online), the headless online client's lines |
+| =chat= | =chat-received=: every chat line that reaches the log online (headless too) |
 | =autoplay= | =LfAutoplay= started, changed what it does, stopped |
 | =control= | paused, resumed, time scale, quitting |
 
@@ -83,7 +83,7 @@ When the socket opens: =--headless= always, unless =--no-control=; a windowed ga
 
 * The sandbox
 
-=--sandbox= locks the game in after the mods load (Landlock forbids creating socket files afterwards), so =main()= opens the control socket *before* the sandbox applies; connections are accepted later on the open socket, which Landlock does not restrict.  The runtime directory stays readable and connectable (=allow_sockets()=), but not writable: a sandboxed game cannot remove its socket file when it ends, so the file stays (=librefallctl list= skips sockets nobody answers on, and the next game of that instance replaces it).  With the bubblewrap layer (=sandbox.bubblewrap=), the game runs in a new mount namespace where the runtime directory is mounted read-only: the socket cannot be created there, so a sandboxed =--headless= game with bubblewrap exits 11 (run it without =sandbox.bubblewrap= or with =--no-control=); the in-process sandbox alone works.
+=--sandbox= locks the game in after the mods load (Landlock forbids creating socket files afterwards), so =main()= opens the control socket *before* the sandbox applies; connections are accepted later on the open socket, which Landlock does not restrict.  The sockets' directory (=$XDG_RUNTIME_DIR/librefall=) is one of the sandbox's writable paths (=lf_sandbox_new_game_policy()=), so the game removes its socket when it ends, and the bubblewrap layer (=sandbox.bubblewrap=) binds it writable into its mount namespace: the socket made inside is the host's.  Peers are checked with =SO_PEERCRED= read directly (=GCredentials= fails when the peer's pid has no number in bubblewrap's pid namespace).
 
 * Windowed games
 
@@ -91,7 +91,25 @@ With =control.enabled= the same commands drive a windowed game: =lf_control_set_
 
 * Online
 
-The online feature lives in the window's =LfGame=, so a headless game has its own client (=lf-control-online.c=): =online.connect= (=server=, =account= and =password= / =LIBREFALL_ONLINE_PASSWORD=, =token=, =guest=), then every tick it reads the realm, reports the room and the position in the room's frame (as the feature does) and follows the server's corrections; chat lines become =chat= events; =online.say=, =online.status=, =online.players=, =online.disconnect=.  This is presence: the character is in the realm, moves, is seen and chats.  The realm's own systems that the windowed feature runs (realm characters, parties, the market, the group finder, server-side combat) need the window's game and are not driven headless yet.  In a windowed game the =online.*= commands read the feature's client.
+A =--headless= game builds an =LfGame= without a window (=lf_game_new_for_session()=, then =lf_game_start_headless()=, which activates the features as the window's start-up does) and hands it to the world-ready event, so the online feature itself runs: its client, the realm world (realm characters, realm-run rooms with server combat and loot, mail, cloud saves, raids, the realm's death), parties and raid groups, chat channels, the group finder, the market and trade.  Nothing draws; the feature's per-tick work is on the session's hooks.  =-s features.online=true= (and =online.server=) switch it on as in a window.
+
+The online command groups use the feature's own paths ([[file:../online/00_index.org][online/]]):
+
+| Group | Commands | Path |
+|-------+----------+------|
+| =online= | =connect= (=server=, =account=, =password= / =LIBREFALL_ONLINE_PASSWORD=, =guest=, =register=; answers once online), =disconnect=, =status=, =say= (any chat command: =say=, =party=, =guild=, =w NAME=), =players= | the online window's log-in (=lf_ui_online_window_connect()=), the presence's chat commands |
+| =party= | =status=, =invite=, =accept= (answers once in the group), =decline=, =leave=, =kick=, =promote=, =raid=, =loot-rule=, =roll=, =ready=, =assist= | the party's slash commands and =lf_online_party_answer_invite()=, the targeting's assist |
+| =realm= | =status=, =import=, =rest=, =loot= (answers with the body's items and gold), =take=, =equip=, =unequip=, =inspect=, =renown=, =spirit=, =bots=, =raids=, =cloud= | the realm world's slash commands; =realm.loot= waits for the realm's contents message |
+| =mail= | =list= (answers with the mailbox), =send=, =take= | =/mail= |
+| =finder= | =status=, =queue=, =leave=, =accept=, =decline=, =roles=, =enter=, =quit=, =share=, =take= | =/finder= |
+| =market= | =status=, =deposit=, =withdraw=, =collect=, =sell=, =browse=, =bid=, =buyout= (answer with the market's reply), =trade=, =trade-accept=, =trade-decline=, =offer=, =gold=, =confirm=, =cancel= | =LfOnlineGoods= and =LfOnlineMarket=, as the auction house and trade windows |
+| | =slash LINE=, =release=, =resurrect= | any slash command as typed; =LfSpirit= (offline and on a realm with =death-spirit=) |
+
+Realm foes are puppets the session does not fight by itself (=lf_enemy_is_hostile()= is false); =lf_control_is_foe()= also counts the targeting's hostile realm units, so =attack nearest=, =nearby hostile= and autoplay fight them, every blow going to the realm.  The realm decides deaths and respawns (M17); its bodies are realm containers, looted with =realm.loot= and =realm.take= (autoplay does it after each kill).
+
+* The main context
+
+The realm connection's TLS handshake runs in a worker thread and completes on the default GLib main context.  Nothing in the game iterated that context: under GNOME, libdecor's GTK plugin happened to (it iterates the default context while it dispatches), so log-ins finished there; on compositors with server-side decorations (gowl and other wlroots ones), under X11, with the cairo plugin (=--sandbox=) and headless they hung at "connecting".  The window's frame (=update_session()=) and the headless loop now dispatch the ready sources (=lf_game_dispatch_main_context()=, at most 64 per frame).  =tests/window/m22-realm-login.lua= logs in with the libdecor plugins taken away (=-- window-env: LIBDECOR_PLUGIN_DIR=@EMPTYDIR@=); it fails on the earlier builds and passes now.
 
 * Seams
 
@@ -103,4 +121,7 @@ The online feature lives in the window's =LfGame=, so a headless game has its ow
 - =tests/test-control.c=: the registry (every command documented, the reference, refusals without a game, instance names), then the synthetic world driven by commands: observe, walk-to arriving and a walk replaced and stopped, move, look, turn, wait, jump, attack a rat to death by id with combat events, loot, options, pause and time scale, the window commands without a window and with a handler, save and load, Lua, quit; the socket with a client thread (JSON-RPC status, a walk answered on arrival, events); =lf_control_run_headless()= (real time, time scale, pause, quit).
 - =tests/test-autoplay.c=: [[file:autoplay.org][autoplay.org]].
 - =tests/test-librefallctl.c=: the built =librefall --headless= on the synthetic world driven by the built =librefallctl= ([[file:librefallctl.org][librefallctl.org]]), and =--no-control=.
+- =tests/arena2/test-arena2-online-agents.c= (=make test-arena2=, real data): a local =librefall-server= with its own copy of the world and two accounts, two =--headless= games with the online feature, driven over their sockets: both log in, aldric invites brienne and she accepts (both see the group), a party chat line reaches brienne's =chat= events, aldric imports its realm character, attacks the nearest realm foe on its floor until the realm says it died, and loots the realm's body.
+- =tests/window/run-control.sh= (by hand, under =run-display.sh=): a windowed game with =control.enabled= driven by =librefallctl=: status, the quick start's message boxes answered, =window info=, =title=, =geometry=, =focus=, a walk, autoplay, a save, quit, with screenshots of each step.
+- =tests/window/m22-realm-login.lua= (=make test-window=): the realm log-in without a toolkit iterating the main context.
 - =tests/arena2/test-arena2-headless-control.c= (=make test-arena2=, real data): =librefall --headless --new-game= on ARENA2 driven over its socket by an =LrgControlClient=: status in Privateer's Hold, the nearest foe walked to and attacked until it dies (at time-scale 8), the bodies around looted, a save, a quit with status 0 and the save on disk.
