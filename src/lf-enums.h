@@ -341,6 +341,10 @@ G_BEGIN_DECLS
  *   entered or cleared, a super dungeon completed, an Elite Gate opened
  *   or closed, a sea serpent risen, slain or gone (broadcast: fields
  *   "kind", "id", "number"; M19 U19.4, docs/bigcontent/00_index.org)
+ * @LF_HOOK_APPEARANCE_UNLOCKED: an appearance entered the player's collection
+ *   (broadcast; M21 U21.2, docs/items/transmog.org)
+ * @LF_HOOK_TRANSMOG_APPLIED: an item's look was changed, reset or hidden at
+ *   a transmogrifier (broadcast; M21 U21.2)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -597,6 +601,9 @@ typedef enum {
 	LF_HOOK_FINDER_ENTER,
 	/* M19 (U19.4): the big content */
 	LF_HOOK_BIG_CONTENT_EVENT,
+	/* M21 (U21.2): appearance collection and transmog */
+	LF_HOOK_APPEARANCE_UNLOCKED,
+	LF_HOOK_TRANSMOG_APPLIED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -2117,6 +2124,10 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_PVP_SCOREBOARD: a match's scoreboard (U19.2)
  * @LF_UI_WINDOW_KIND_PVP_RATINGS: the season's ratings and the player's
  *   PvP tally (U19.2)
+ * @LF_UI_WINDOW_KIND_COLLECTIONS: the appearance collection, by slot, with
+ *   a paper doll preview (M21, U21.2)
+ * @LF_UI_WINDOW_KIND_TRANSMOG: the transmogrifier's window: change an
+ *   equipped item's look, outfits (M21, U21.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2203,7 +2214,10 @@ typedef enum {
 	LF_UI_WINDOW_KIND_FINDER,
 	LF_UI_WINDOW_KIND_PVP_QUEUE,
 	LF_UI_WINDOW_KIND_PVP_SCOREBOARD,
-	LF_UI_WINDOW_KIND_PVP_RATINGS
+	LF_UI_WINDOW_KIND_PVP_RATINGS,
+	/* M21 (U21.2) */
+	LF_UI_WINDOW_KIND_COLLECTIONS,
+	LF_UI_WINDOW_KIND_TRANSMOG
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

@@ -1829,6 +1829,9 @@ create_m7(LfSession *self)
 	 * the sea serpent (save section "bigcontent"; bigcontent.*: nothing
 	 * runs while off); after the gates and the sea it follows */
 	lf_big_content_attach(self);
+	/* M21 (U21.2): the appearance collection and transmogrification (save
+	 * section "transmog", the profile's appearances.yaml, transmog.*) */
+	lf_transmog_attach(self);
 }
 
 /*

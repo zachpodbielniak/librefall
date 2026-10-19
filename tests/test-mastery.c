@@ -1087,7 +1087,8 @@ test_save_state(
 	g_assert_true(lf_save_game_save(save, "path", LF_SAVE_KIND_MANUAL, "Path", &error));
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_save_game_get_section_version(save, LF_MASTERY_SAVE_SECTION), ==, 1);
-	g_assert_cmpuint(lf_save_game_get_section_version(save, "player"), ==, 3);
+	/* 3 since the skills past 100 (U11.4), 4 since the item layout 3 (M21) */
+	g_assert_cmpuint(lf_save_game_get_section_version(save, "player"), ==, 4);
 	{
 		gdouble banked;
 

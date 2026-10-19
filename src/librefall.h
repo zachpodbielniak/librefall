@@ -761,6 +761,10 @@
 #include "controller/lf-controller.h"
 #include "ui/lf-ui-nav.h"
 
+/* M21 (U21.2): the appearance collection and transmogrification */
+#include "transmog/lf-transmog.h"
+#include "ui/windows/transmog/lf-ui-transmog.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

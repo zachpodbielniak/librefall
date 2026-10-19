@@ -211,6 +211,7 @@ player_look(
 	LfItem *worn[LF_EQUIP_SLOT_COUNT];
 	LfItem *weapon;
 	LfMwItemMap *map;
+	LfConfig *config;
 	guint n;
 	guint slot;
 
@@ -218,6 +219,7 @@ player_look(
 	player = game->session != NULL ? lf_session_get_player(game->session) : NULL;
 	if (player == NULL)
 		return FALSE;
+	config = lf_session_get_config(game->session);
 	out->race = lf_player_get_race(player);
 	out->female = lf_entity_get_gender(LF_ENTITY(player)) == LF_MOBILE_GENDER_FEMALE;
 	out->face = (guint)MAX(0, lf_player_get_face_index(player));
@@ -232,10 +234,13 @@ player_look(
 
 		if (item == NULL)
 			continue;
+		/* M21 (U21.2): the body wears the transmog looks, a hidden slot nothing */
+		if (lf_transmog_is_hidden_item(config, item))
+			continue;
 		if (slot == LF_EQUIP_SLOT_RIGHT_HAND && lf_item_is_weapon(item))
 			weapon = item;
 		else
-			worn[n++] = item;
+			worn[n++] = lf_transmog_visual_item(config, item);
 	}
 	out->worn = lf_mw_item_map_get_worn(map, worn, n);
 
@@ -243,9 +248,11 @@ player_look(
 	out->stance = LF_MW_STANCE_HAND_TO_HAND;
 	if (weapon != NULL) {
 		gint template_index = lf_item_get_template_index(weapon);
+		LfItem *look = lf_transmog_visual_item(config, weapon);
 
-		out->weapon_model = lf_mw_layer_get_weapon_model(state->layer, template_index,
-		                                                 lf_item_get_material(weapon));
+		/* the model is the look's, the stance (the animation) the weapon's */
+		out->weapon_model = lf_mw_layer_get_weapon_model(state->layer, lf_item_get_template_index(look),
+		                                                 lf_item_get_material(look));
 		out->stance = lf_mw_stance_for_weapon(lf_item_get_weapon_type(weapon),
 		                                      lf_mw_item_map_get_weapon_kind(map, template_index));
 	}

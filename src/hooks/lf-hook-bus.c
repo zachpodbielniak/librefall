@@ -253,6 +253,9 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SERVER_ROOM_CLOSED:
 	/* M19 (U19.4): the big content's events */
 	case LF_HOOK_BIG_CONTENT_EVENT:
+	/* M21 (U21.2): appearances collected and applied */
+	case LF_HOOK_APPEARANCE_UNLOCKED:
+	case LF_HOOK_TRANSMOG_APPLIED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

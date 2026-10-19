@@ -23,6 +23,7 @@ G_DEFINE_FINAL_TYPE(LfItemCollection, lf_item_collection, G_TYPE_OBJECT)
 
 enum {
 	SIGNAL_CHANGED,
+	SIGNAL_ITEM_ADDED,
 	N_SIGNALS
 };
 
@@ -48,6 +49,21 @@ lf_item_collection_class_init(LfItemCollectionClass *klass)
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+
+	/**
+	 * LfItemCollection::item-added:
+	 * @collection: the collection
+	 * @item: the item that came in (when it merged into a stack, the
+	 *   object that was offered, which the stack absorbed)
+	 *
+	 * An item came into the collection through lf_item_collection_add(),
+	 * lf_item_collection_transfer() or lf_item_collection_transfer_all():
+	 * looted, bought, rewarded, crafted or picked up alike.  Restoring a
+	 * saved collection does not fire it (the owner scans instead).  Fires
+	 * before #LfItemCollection::changed.
+	 */
+	signals[SIGNAL_ITEM_ADDED] = g_signal_new("item-added", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LF_TYPE_ITEM);
 }
 
 static void
@@ -166,11 +182,15 @@ lf_item_collection_add(
 	LfItem           *item
 ){
 	LfItem *stack;
+	gboolean had;
 
 	g_return_val_if_fail(LF_IS_ITEM_COLLECTION(self), NULL);
 	g_return_val_if_fail(LF_IS_ITEM(item), NULL);
 
+	had = lf_item_collection_contains(self, item);
 	stack = add_quietly(self, item);
+	if (stack != NULL && !had)
+		g_signal_emit(self, signals[SIGNAL_ITEM_ADDED], 0, item);
 	if (stack != NULL)
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
 	return stack;
@@ -216,6 +236,7 @@ lf_item_collection_transfer(
 		g_ptr_array_add(self->items, g_object_ref(held));
 		return FALSE;
 	}
+	g_signal_emit(destination, signals[SIGNAL_ITEM_ADDED], 0, held);
 	g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
 	g_signal_emit(destination, signals[SIGNAL_CHANGED], 0);
 	return TRUE;
@@ -251,6 +272,7 @@ lf_item_collection_transfer_all(
 			g_ptr_array_add(self->items, g_object_ref(item));
 			continue;
 		}
+		g_signal_emit(destination, signals[SIGNAL_ITEM_ADDED], 0, item);
 		moved++;
 	}
 	if (moved > 0) {

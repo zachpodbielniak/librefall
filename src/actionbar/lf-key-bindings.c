@@ -158,6 +158,9 @@ static const struct {
 	{ "pvp", "PvP window", "interface" },
 	/* M19 (U19.4): unbound by default (bigcontent.serpents) */
 	{ "harpoon", "Throw a harpoon at the sea serpent", "interaction" },
+	/* M21 (U21.2): unbound (the appearance collection, the transmogrifier) */
+	{ "collections", "Appearance collection", "interface" },
+	{ "transmog", "Transmogrifier", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", NULL
 };
 
@@ -635,6 +635,11 @@ enum {
 	PROP_CONTROLLER_PROMPTS,
 	PROP_CONTROLLER_STEAM_DECK_LAYOUT,
 	PROP_CONTROLLER_KEYBOARD_HINT,
+
+	/* transmog: (M21, U21.2) */
+	PROP_TRANSMOG_ENABLED,
+	PROP_TRANSMOG_COST_PERCENT,
+	PROP_TRANSMOG_ANYWHERE,
 
 	N_PROPS
 };
@@ -6048,6 +6053,39 @@ lf_config_class_init(LfConfigClass *klass)
 		"Controller or Steam Frame, show a hint to open Steam's on-screen keyboard (Steam button "
 		"and X) (M21)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:transmog-enabled:
+	 *
+	 * The appearance collection and transmogrification (M21, U21.2).
+	 */
+	properties[PROP_TRANSMOG_ENABLED] = g_param_spec_boolean("transmog-enabled", NULL,
+		"Appearance collection and transmogrification: every wearable item's look is collected as it "
+		"comes into the player's keeping (looted, bought, rewarded, crafted, picked up: selling it "
+		"unworn leaves it collected), and tailors and armourers change what an item looks like for "
+		"gold; stats never change.  false: no collection, no service, every item shows its own look "
+		"(M21)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:transmog-cost-percent:
+	 *
+	 * What the service costs, a percentage of the item's classic value.
+	 */
+	properties[PROP_TRANSMOG_COST_PERCENT] = g_param_spec_int("transmog-cost-percent", NULL,
+		"What changing an item's look costs at a tailor or armourer, in percent of that item's value "
+		"(at least 5 gold; 0 makes it free; putting the item's own look back is always free) (M21)",
+		0, 1000, 10, RW_FLAGS);
+
+	/**
+	 * LfConfig:transmog-anywhere:
+	 *
+	 * The transmog window opens anywhere.
+	 */
+	properties[PROP_TRANSMOG_ANYWHERE] = g_param_spec_boolean("transmog-anywhere", NULL,
+		"The transmog window opens anywhere (its key, lf.transmog.open()), not only at the tailors' "
+		"and armourers' counters (M21)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

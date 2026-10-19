@@ -1915,6 +1915,28 @@ The player's duels, queues, matches and ratings as the server last told them, an
 | =preview(map)= | enters a match map's hall (="arena"=, ="capture-the-flag"=, ="resource-control"=, ="iliac-siege"=) in the player's own game, a look at it (the window scripts); =false= when it cannot be built; another name is an error |
 | =layout(map)= | the map's points laid out on its hall's walkable floor (=lf_pvp_map_layout()=: the hall entered and left), as ="kind:side:x:y:z;..."= in the hall's engine positions, or ="" |
 
+** lf.transmog (=src/scripting/lf-script-api-transmog.c=, M21 U21.2; [[file:../items/transmog.org][items/transmog.org]])
+
+The appearance collection and transmogrification.  Everything but the window functions needs a session (headless too); =open=, =open_collections=, =collections_set=, =collections_select=, =select_item=, =select_look= and =line= need the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Items are named by uid (a decimal string or an integer) among the player's keeping, appearances by their id (="gG.tT.mM.vV"=, or =hidden.head=, =hidden.shoulders=, =hidden.cloak=, =hidden.shirt=); slots are =LfEquipSlot= nicks (="head"=, ="chest-armor"=, ="right-hand"=, ...), tiers =LfItemTier= nicks, filters ="all"=, ="collected"=, ="uncollected"=.  Lists are one string, an entry to a line.  A refused change raises its sentence (=LF_ERROR_NOT_ALLOWED=).
+
+| Function | Returns |
+|----------+---------|
+| =enabled()=, =available()= | =transmog.enabled=; whether a look can be changed here (inside a tailor's, an armourer's or a weapon smith's, or =transmog.anywhere=) |
+| =appearance(uid)=, =look(uid)= | the id of the item's own look, =nil= for none; the look it is drawn as, =nil= when its own |
+| =collected(id)=, =note(uid)= | whether the appearance is collected (hidden looks always are); collects the item's appearance, =true= when it was new |
+| =item_state(uid)=, =describe(uid)= | ="collected"=, ="not-collected"= or ="none"= (the tooltip seam); the translated tooltip line, =nil= for none |
+| =count()=, =total()= | the appearances collected; the ones that exist |
+| =slot_count(slot)=, =slot_total(slot)=, =tier_count(tier)= | collected in the slot; the slot's size; collected ones whose best gear tier is =tier= |
+| =list(slot [, filter])=, =name(id)= | the slot's appearance ids; what an appearance is called, =nil= when unknown |
+| =favorite(id [, on])= | marks a collected appearance (=true= when it is collected) |
+| =candidates(uid)=, =cost(uid [, id])=, =can_apply(uid [, id])= | the looks the item could take; the gold a change costs (0 without =id=: its own look); whether it may |
+| =apply(uid [, id])= | =true=; changes the item's look for the cost, without =id= puts its own back (free) |
+| =outfits()=, =outfit_save(name)=, =outfit_wear(name)=, =outfit_remove(name)= | the names; =true=; how many items took a look; whether it existed |
+| =open([anywhere])=, =open_collections()= | opens the transmog window (=true= to skip the place check) and the collections window; whether open |
+| =collections_set(slot [, filter])=, =collections_select(row)= | switches the open collections window; picks a row (previews it on the doll) |
+| =select_item(row)=, =select_look(row)= | picks a row of the transmog window's lists |
+| =line(window, part [, row])= | a text of the open window (="collections"=: parts =row=, =count=, =slot=, =message=; ="transmog"=: =item=, =look=, =cost=, =message=), =nil= closed |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

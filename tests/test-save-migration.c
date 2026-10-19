@@ -53,7 +53,7 @@ typedef struct {
 } Fixture;
 
 /* the player section's version since M11 (U11.1: item states at layout 2; U11.4: skills past 100) */
-#define LF_SAVE_VERSION_PLAYER_M11 (3)
+#define LF_SAVE_VERSION_PLAYER_M11 (4)
 
 /* --- fixture --- */
 
@@ -1135,8 +1135,8 @@ test_upgrade_directory(
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
 	/* the format step, movement 1 -> 2 (M10), M11's five item steps,
 	 * the foe step (U11.2), the player's skills step (U11.4), the world
-	 * step (U13.4) */
-	g_assert_cmpuint(result->steps, ==, 10);
+	 * step (U13.4), M21's five item steps (layout 3) */
+	g_assert_cmpuint(result->steps, ==, 15);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1252,8 +1252,14 @@ test_describe(
 	g_assert_nonnull(strstr(text, "mod: kept"));
 	/* the format step, movement 1 -> 2 (M10 parkour), M11's item step of
 	 * the five item sections, the entities' foe step (U11.2), the
-	 * player's skills step (U11.4) and the world's custom dungeon (U13.4) */
-	g_assert_nonnull(strstr(text, "conversion:  10 steps"));
+	 * player's skills step (U11.4), the world's custom dungeon (U13.4) and
+	 * M21's item layout 3 in the five item sections */
+	g_assert_nonnull(strstr(text, "conversion:  15 steps"));
+	g_assert_nonnull(strstr(text, "section \"player\" 3 -> 4"));
+	g_assert_nonnull(strstr(text, "section \"entities\" 3 -> 4"));
+	g_assert_nonnull(strstr(text, "section \"loot\" 2 -> 3"));
+	g_assert_nonnull(strstr(text, "section \"economy\" 2 -> 3"));
+	g_assert_nonnull(strstr(text, "section \"transport\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "section \"player\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "section \"world\" 1 -> 2"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 2 -> 3"));
@@ -1487,7 +1493,7 @@ test_v1_item_states(
 		loot_state = read_section(path, "loot");
 		player_text = g_variant_print(player_state, FALSE);
 		loot_text = g_variant_print(loot_state, FALSE);
-		g_assert_nonnull(strstr(player_text, "'version': <uint32 2>"));
+		g_assert_nonnull(strstr(player_text, "'version': <uint32 3>"));
 		g_assert_null(strstr(player_text, "'gear'"));
 		g_assert_nonnull(strstr(loot_text, "'tier': <'rare'>"));
 	}
@@ -1569,7 +1575,7 @@ test_v2_foe_states(
 	name = g_strdup(lf_entity_get_name(alive));
 	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Elite", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 3);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 4);
 	path = slot_file(f->dir, "brood");
 	{
 		g_autoptr(GVariant) state = NULL;
@@ -1645,7 +1651,7 @@ test_v2_player_skills(
 
 	g_assert_true(lf_save_game_save(f->save, "sage", LF_SAVE_KIND_MANUAL, "Past 100", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "player"), ==, 3);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
 	path = slot_file(f->dir, "sage");
 	{
 		g_autoptr(GVariant) state = NULL;
@@ -1663,6 +1669,90 @@ test_v2_player_skills(
 	g_assert_cmpint(lf_entity_get_base_skill(LF_ENTITY(player), LF_SKILL_MEDICAL), ==, 101);
 	g_assert_cmpint(lf_entity_get_skill(LF_ENTITY(player), LF_SKILL_MEDICAL), ==, 100);
 	g_assert_cmpint(lf_player_get_skill_gains(player), ==, 1);
+}
+
+/*
+ * test_v2_item_layout_3:
+ * M21 (U21.2): tests/fixtures/saves/v2/transmog.yaml (player 2, entities
+ * 2, loot, economy and transport 1, the pack's item states at layout 2)
+ * loads through the item step to layout 3 of every section that holds
+ * items: the pack comes back whole with no look, the next save writes
+ * the item states at layout 3 and the sections at their M21 versions
+ * (player 4, entities 4, loot 3, economy 3, transport 3) with the new
+ * "transmog" section at 1, and a look given to a pack item survives a
+ * save and a load.
+ */
+static void
+test_v2_item_layout_3(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *look = NULL;
+	LfItemCollection *pack;
+	LfItem *item;
+	guint64 uid;
+	guint count;
+	guint i;
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "transmog", "transmog");
+	g_assert_true(lf_save_game_load(f->save, "transmog", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	/* the pack of layout 2 states is whole, nothing transmogrified */
+	pack = lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)));
+	count = lf_item_collection_get_count(pack);
+	g_assert_cmpuint(count, >, 0);
+	for (i = 0; i < count; i++)
+		g_assert_null(lf_item_get_look(lf_item_collection_get_item(pack, i)));
+
+	/* the next save: layout 3 states, the M21 versions, the new section */
+	item = lf_item_collection_get_item(pack, 0);
+	uid = lf_item_get_uid(item);
+	look = lf_transmog_get_appearance_id(item);
+	g_assert_true(lf_save_game_save(f->save, "transmog", LF_SAVE_KIND_MANUAL, "At the Tailor", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "transmog");
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "player");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'version': <uint32 3>"));
+		g_assert_null(strstr(text, "'look'"));
+	}
+	g_assert_cmpuint(file_section_version(path, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
+	g_assert_cmpuint(file_section_version(path, "entities"), ==, 4);
+	g_assert_cmpuint(file_section_version(path, "loot"), ==, 3);
+	g_assert_cmpuint(file_section_version(path, "economy"), ==, 3);
+	g_assert_cmpuint(file_section_version(path, "transport"), ==, 3);
+	g_assert_cmpuint(file_section_version(path, LF_TRANSMOG_SAVE_SECTION), ==, 1);
+
+	/* a look survives */
+	lf_item_set_look(item, "g2.t102.m513.v0");
+	g_assert_true(lf_save_game_save(f->save, "transmog", LF_SAVE_KIND_MANUAL, "Looked", &error));
+	g_assert_no_error(error);
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "player");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'look': <'g2.t102.m513.v0'>"));
+	}
+	g_assert_true(lf_save_game_load(f->save, "transmog", &error));
+	g_assert_no_error(error);
+	pack = lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)));
+	item = lf_item_collection_find(pack, uid);
+	g_assert_nonnull(item);
+	g_assert_cmpstr(lf_item_get_look(item), ==, "g2.t102.m513.v0");
+	g_assert_cmpuint(lf_item_collection_get_count(pack), ==, count);
 }
 
 /* (transfer full) @value with the layout version taken off every item
@@ -1759,7 +1849,7 @@ test_steeds_cargo(
 	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
 	g_assert_no_error(error);
 	path = slot_file(f->dir, "caravan");
-	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 2);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 3);
 
 	/* back to v0.4's layout: steeds 1, the cargo's item states unversioned */
 	{
@@ -1791,7 +1881,7 @@ test_steeds_cargo(
 		section = g_variant_lookup_value(sections, LF_STEEDS_SAVE_SECTION, NULL);
 		g_assert_nonnull(section);
 		printed = g_variant_print(section, FALSE);
-		g_assert_nonnull(strstr(printed, "'version': <uint32 2>"));
+		g_assert_nonnull(strstr(printed, "'version': <uint32 3>"));
 		unstamped = unstamp_items(section);
 		g_clear_pointer(&printed, g_free);
 		printed = g_variant_print(unstamped, FALSE);
@@ -1812,10 +1902,10 @@ test_steeds_cargo(
 	g_assert_cmpint(lf_item_get_group(found), ==, LF_ITEM_GROUP_WEAPONS);
 	g_assert_cmpint(lf_item_get_tier(found), ==, LF_ITEM_TIER_NONE);
 
-	/* and the next save writes steeds 2 with versioned item states */
+	/* and the next save writes steeds 3 with layout 3 item states */
 	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 2);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 3);
 }
 
 /*
@@ -2144,6 +2234,7 @@ main(
 
 	ADD("/save-migration/fixtures/every-version", test_every_fixture);
 	ADD("/save-migration/v2/player-skills", test_v2_player_skills);
+	ADD("/save-migration/v2/item-layout-3", test_v2_item_layout_3);
 	ADD("/save-migration/v1/five-step-jump", test_v1_jump);
 	ADD("/save-migration/v2/partial-chain", test_v2_partial);
 	ADD("/save-migration/carried-sections", test_carried_sections);

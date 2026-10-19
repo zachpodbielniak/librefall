@@ -24,7 +24,7 @@
  * lying in the world, the arena ladder, the account's family tree, the
  * game tables), handles the activate key on boards, searchables,
  * gravestones and world items, counts kills, pays rewards, keeps the
- * save section %LF_ACTIVITIES_SAVE_SECTION (version 1) and announces
+ * save section %LF_ACTIVITIES_SAVE_SECTION (version 2: M21 item states) and announces
  * what happens on %LF_HOOK_ACTIVITY_EVENT.  The windows are
  * lf-ui-activities.h; the script functions lf.activities.*.  See
  * docs/activities/00_index.org.

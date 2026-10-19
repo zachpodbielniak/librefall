@@ -1053,7 +1053,8 @@ test_save_round_trip(
 	save = lf_session_get_save_game(f->session);
 	g_assert_true(lf_save_game_save(save, "foes", LF_SAVE_KIND_MANUAL, "Champion", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(save, "entities"), ==, 3);
+	/* 3 since the foe records (U11.2), 4 since the item layout 3 (M21) */
+	g_assert_cmpuint(lf_save_game_get_section_version(save, "entities"), ==, 4);
 
 	/* elites certain now: the restored champion stays what it was */
 	g_object_set(f->world.config, "foes-elites", TRUE, "foes-elite-chance", 1000, NULL);

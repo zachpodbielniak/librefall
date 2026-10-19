@@ -944,6 +944,16 @@ The gamepad and the one-click setup (M21, U21.1; [[file:controls.org][controls.o
 | =controller.steam-deck-layout= | =true= | boolean | On a Steam Deck (=SteamDeck=1= or the Deck's DMI name) start at the Deck's own 1280x800 with a larger HUD text (=ui.hud-text-scale= 1.25) when =video.width=, =video.height= and =ui.hud-text-scale= are still at their defaults; set any of them to keep it (M21) |
 | =controller.keyboard-hint= | =true= | boolean | While a text field has the focus and the pad was used last on a Steam Deck, Steam Controller or Steam Frame, show a hint to open Steam's on-screen keyboard (Steam button and X) (M21) |
 
+** =transmog=
+
+The appearance collection and transmogrification (M21; [[file:../items/transmog.org][items/transmog.org]]).  On by default: nothing is taken and no rule moves; a game that never visits a tailor plays as before.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =transmog.enabled= | =true= | boolean | Appearance collection and transmogrification: every wearable item's look is collected as it comes into your keeping (looted, bought, rewarded, crafted, picked up: selling it unworn leaves it collected), and tailors and armourers change what an item looks like for gold; stats never change.  false: no collection, no service, every item shows its own look (M21) |
+| =transmog.cost-percent= | =10= | 0 .. 1000 | What changing an item's look costs at a tailor or armourer, in percent of the item's value (at least 5 gold; 0 makes it free; putting the item's own look back is always free) (M21) |
+| =transmog.anywhere= | =false= | boolean | The transmog window opens anywhere (its key, =lf.transmog.open()=), not only at the tailors' and armourers' counters (M21) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

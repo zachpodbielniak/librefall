@@ -981,6 +981,14 @@ controller:
   # While a text field has the focus and the pad was used last on a Steam Deck, Steam Controller or Steam Frame, show a hint to open Steam's on-screen keyboard (Steam button and X) (M21)
   keyboard-hint: true
 
+transmog:
+  # Appearance collection and transmogrification: every wearable item's look is collected as it comes into the player's keeping (looted, bought, rewarded, crafted, picked up: selling it unworn leaves it collected), and tailors and armourers change what an item looks like for gold; stats never change.  false: no collection, no service, every item shows its own look (M21)
+  enabled: true
+  # What changing an item's look costs at a tailor or armourer, in percent of that item's value (at least 5 gold; 0 makes it free; putting the item's own look back is always free) (M21) [0 .. 1000]
+  cost-percent: 10
+  # The transmog window opens anywhere (its key, lf.transmog.open()), not only at the tailors' and armourers' counters (M21)
+  anywhere: false
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

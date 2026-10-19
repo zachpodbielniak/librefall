@@ -32,6 +32,8 @@ categories:
     name: Delves
   - id: world-events
     name: World Events
+  - id: collections
+    name: Collections
 
 achievements:
   # --- quests ---
@@ -447,3 +449,33 @@ achievements:
     points: 40
     criteria:
       - { id: regions, description: Regions freed, hook: world-boss-defeated, distinct: region, count: 5 }
+
+  # --- collections (M21 U21.2: the appearance collection and transmog) ---
+  - id: wardrobe-begun
+    name: A Fine Wardrobe
+    description: Collect 25 appearances.
+    category: collections
+    points: 5
+    criteria:
+      - { id: appearances, description: Appearances collected, hook: appearance-unlocked, value: collected, count: 25 }
+  - id: wardrobe-grown
+    name: Closet Full of Armour
+    description: Collect 100 appearances.
+    category: collections
+    points: 10
+    criteria:
+      - { id: appearances, description: Appearances collected, hook: appearance-unlocked, value: collected, count: 100 }
+  - id: wardrobe-vast
+    name: The Whole Armoury
+    description: Collect 300 appearances.
+    category: collections
+    points: 25
+    criteria:
+      - { id: appearances, description: Appearances collected, hook: appearance-unlocked, value: collected, count: 300 }
+  - id: new-look
+    name: A New Look
+    description: Change how an item looks at a tailor or an armourer.
+    category: collections
+    points: 5
+    criteria:
+      - { id: changes, description: Looks changed, hook: transmog-applied, count: 1 }
