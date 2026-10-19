@@ -520,3 +520,15 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
+| =foes.elite-dungeons= | boolean | =false= |  | Elite Dungeons: a share of the dungeons are marked, and in a marked dungeon half of the eligible foes spawn as elites and a fifth as champions whatever foes.elites and foes.champions say (G9) |
+| =foes.elite-dungeon-chance= | integer | =100= | 0 .. 1000 | Per mille of the dungeons Elite Dungeons marks (a stable draw per dungeon and game) (G9) |
+| =loot.curses-bind= | boolean | =false= |  | Curses bind: a cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or swapped out until a temple lifts the curse (G9) |
+| =combat.wear= | boolean | =false= |  | Combat wear per blow (Roleplay and Realism equipDamage): a landed blow wears the striker's weapon (a condition point per twelve damage dealt) and the armour piece it struck (a point per six); a piece at zero breaks (G9) |
+| =economy.loan-per-level= | integer | =50000= | 1000 .. 1000000 | Roleplay and Realism: the bank lends this much gold per character level (50000 is the classic rule) (G9) |
+| =economy.condition-prices= | boolean | =false= |  | Roleplay and Realism: Items: a worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9) |
+| =economy.alchemist-potions= | boolean | =false= |  | Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9) |
+| =supply.stackable-bandages= | boolean | =false= |  | Roleplay and Realism: Items: bandages stack in the pack like arrows (G9) |
+| =progression.real-use= | boolean | =false= |  | Real use past 100 (Daggerfall Online's law, re-derived): a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9) |
+| =foes.tough-dungeons= | boolean | =false= |  | Tougher dungeons past 100 (Daggerfall Online, re-derived): foes spawned in a dungeon have more health and hit harder in step with the best skill the character has past 100, up to double health and a half more damage at 200 (G9) |
+| =loot.beam-width= | number | =1= | 0.5 .. 5 | How wide the loot beams of tiered pieces are: 1 the thin classic beam, up to 5 times as wide (and a little taller) (G9) |
+| =combat.enemy-techniques= | boolean | =false= |  | Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9) |

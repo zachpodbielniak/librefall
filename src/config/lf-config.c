@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", NULL
+	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", NULL
 };
 
 enum {
@@ -657,6 +657,18 @@ enum {
 	PROP_PHOTO_COLLISION,
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
+	PROP_FOES_ELITE_DUNGEONS,
+	PROP_FOES_ELITE_DUNGEON_CHANCE,
+	PROP_LOOT_CURSES_BIND,
+	PROP_COMBAT_WEAR,
+	PROP_ECONOMY_LOAN_PER_LEVEL,
+	PROP_ECONOMY_CONDITION_PRICES,
+	PROP_ECONOMY_ALCHEMIST_POTIONS,
+	PROP_SUPPLY_STACKABLE_BANDAGES,
+	PROP_PROGRESSION_REAL_USE,
+	PROP_FOES_TOUGH_DUNGEONS,
+	PROP_LOOT_BEAM_WIDTH,
+	PROP_COMBAT_ENEMY_TECHNIQUES,
 
 	N_PROPS
 };
@@ -6249,6 +6261,114 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
 		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
 		0.0, 60.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-dungeons:
+	 *
+	 * Elite Dungeons: a share of the dungeons are marked, and in a marked dungeon half of the eligible foes spawn as elites and a fifth as champions whatever foes.elites and foes.champions say (G9)
+	 */
+	properties[PROP_FOES_ELITE_DUNGEONS] = g_param_spec_boolean("foes-elite-dungeons", NULL,
+		"Elite Dungeons: a share of the dungeons are marked, and in a marked dungeon half of the eligible foes spawn as elites and a fifth as champions whatever foes.elites and foes.champions say (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-dungeon-chance:
+	 *
+	 * Per mille of the dungeons Elite Dungeons marks (a stable draw per dungeon and game) (G9)
+	 */
+	properties[PROP_FOES_ELITE_DUNGEON_CHANCE] = g_param_spec_int("foes-elite-dungeon-chance", NULL,
+		"Per mille of the dungeons Elite Dungeons marks (a stable draw per dungeon and game) (G9)",
+		0, 1000, 100, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-curses-bind:
+	 *
+	 * Curses bind: a cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or swapped out until a temple lifts the curse (G9)
+	 */
+	properties[PROP_LOOT_CURSES_BIND] = g_param_spec_boolean("loot-curses-bind", NULL,
+		"Curses bind: a cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or swapped out until a temple lifts the curse (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-wear:
+	 *
+	 * Combat wear per blow (Roleplay and Realism equipDamage): a landed blow wears the striker's weapon (a condition point per twelve damage dealt) and the armour piece it struck (a point per six); a piece at zero breaks (G9)
+	 */
+	properties[PROP_COMBAT_WEAR] = g_param_spec_boolean("combat-wear", NULL,
+		"Combat wear per blow (Roleplay and Realism equipDamage): a landed blow wears the striker's weapon (a condition point per twelve damage dealt) and the armour piece it struck (a point per six); a piece at zero breaks (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:economy-loan-per-level:
+	 *
+	 * Roleplay and Realism: the bank lends this much gold per character level (50000 is the classic rule) (G9)
+	 */
+	properties[PROP_ECONOMY_LOAN_PER_LEVEL] = g_param_spec_int("economy-loan-per-level", NULL,
+		"Roleplay and Realism: the bank lends this much gold per character level (50000 is the classic rule) (G9)",
+		1000, 1000000, 50000, RW_FLAGS);
+
+	/**
+	 * LfConfig:economy-condition-prices:
+	 *
+	 * Roleplay and Realism: Items: a worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9)
+	 */
+	properties[PROP_ECONOMY_CONDITION_PRICES] = g_param_spec_boolean("economy-condition-prices", NULL,
+		"Roleplay and Realism: Items: a worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:economy-alchemist-potions:
+	 *
+	 * Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9)
+	 */
+	properties[PROP_ECONOMY_ALCHEMIST_POTIONS] = g_param_spec_boolean("economy-alchemist-potions", NULL,
+		"Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-stackable-bandages:
+	 *
+	 * Roleplay and Realism: Items: bandages stack in the pack like arrows (G9)
+	 */
+	properties[PROP_SUPPLY_STACKABLE_BANDAGES] = g_param_spec_boolean("supply-stackable-bandages", NULL,
+		"Roleplay and Realism: Items: bandages stack in the pack like arrows (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-real-use:
+	 *
+	 * Real use past 100 (Daggerfall Online's law, re-derived): a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9)
+	 */
+	properties[PROP_PROGRESSION_REAL_USE] = g_param_spec_boolean("progression-real-use", NULL,
+		"Real use past 100 (Daggerfall Online's law, re-derived): a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-tough-dungeons:
+	 *
+	 * Tougher dungeons past 100 (Daggerfall Online, re-derived): foes spawned in a dungeon have more health and hit harder in step with the best skill the character has past 100, up to double health and a half more damage at 200 (G9)
+	 */
+	properties[PROP_FOES_TOUGH_DUNGEONS] = g_param_spec_boolean("foes-tough-dungeons", NULL,
+		"Tougher dungeons past 100 (Daggerfall Online, re-derived): foes spawned in a dungeon have more health and hit harder in step with the best skill the character has past 100, up to double health and a half more damage at 200 (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-beam-width:
+	 *
+	 * How wide the loot beams of tiered pieces are: 1 the thin classic beam, up to 5 times as wide (and a little taller) (G9)
+	 */
+	properties[PROP_LOOT_BEAM_WIDTH] = g_param_spec_double("loot-beam-width", NULL,
+		"How wide the loot beams of tiered pieces are: 1 the thin classic beam, up to 5 times as wide (and a little taller) (G9)",
+		0.5, 5.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-enemy-techniques:
+	 *
+	 * Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9)
+	 */
+	properties[PROP_COMBAT_ENEMY_TECHNIQUES] = g_param_spec_boolean("combat-enemy-techniques", NULL,
+		"Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

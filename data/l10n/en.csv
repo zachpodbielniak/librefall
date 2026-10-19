@@ -707,6 +707,8 @@ HUD layout,HUD layout
 Loot,Loot
 %s take  %s all%s,%s take  %s all%s
 Foe,Foe
+Weakened %d:%02d (-%d),Weakened %d:%02d (-%d)
+Supplies in %ds,Supplies in %ds
 Top,Top
 Bottom,Bottom
 Left,Left
@@ -921,6 +923,17 @@ There is no game to save.,There is no game to save.
 Game saved.,Game saved.
 Select a saved game first.,Select a saved game first.
 There is no game to load into.,There is no game to load into.
+Leveling: %s,Leveling: %s
+Specialisation: none (choose a school below),Specialisation: none (choose a school below)
+Specialisation: %s   Points: %d free of %d,Specialisation: %s   Points: %d free of %d
+"  (needs %d spent)","  (needs %d spent)"
+Signature spell: none,Signature spell: none
+"Signature spell: %s, level %d (%d casts)","Signature spell: %s, level %d (%d casts)"
+Master perks earned: %u,Master perks earned: %u
+Perks,Perks
+Next signature,Next signature
+Your spellbook is empty.,Your spellbook is empty.
+No spell can be a signature.,No spell can be a signature.
 Change appearance,Change appearance
 Settings: %s (%u/%u),Settings: %s (%u/%u)
 Every setting is back to its default.,Every setting is back to its default.

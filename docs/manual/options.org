@@ -432,6 +432,8 @@ Gear tiers ([[file:../items/tiers.org][items/tiers.org]]); off in a plain run (t
 | =loot.filter-enabled= | =false= | boolean | The loot filter acts on corpses and treasure piles: rules by rarity, value, weight, kind, material and more take, highlight, hide or leave items; quest items and gold are never hidden (M21; [[file:loot-filter.org][loot-filter.org]]) |
 | =loot.filter-profile= | =classic= | text | The filter's profile: a file in =loot-filters/= beside =config.yaml=, else a preset (=classic=, =hoarder=, =valuables=, =rare-and-better=) (M21) |
 | =loot.filter-auto-take= | =true= | boolean | With the filter on, items a rule says to take are taken as the container opens; =false=: only "take all" takes them (M21) |
+| =loot.curses-bind= | =false= | boolean | A cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or pushed out by another piece until a temple lifts the curse (G9) |
+| =loot.beam-width= | =1= | 0.5 .. 5 | How wide the loot beams are: 1 the thin classic beam, up to five times as wide and a little taller (G9) |
 
 ** =foes=
 
@@ -457,6 +459,9 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.revenant-flee-chance= | =50= | 0 .. 1000 | Per mille of foes that break and run when your blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
 | =foes.revenant-lairs= | =true= | boolean | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
 | =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most (M12) |
+| =foes.elite-dungeons= | =false= | boolean | Elite Dungeons: a share of the dungeons are marked (a stable draw per dungeon and game); in a marked dungeon half the eligible foes spawn as elites and a fifth as champions, whatever =foes.elites= and =foes.champions= say (G9) |
+| =foes.elite-dungeon-chance= | =100= | 0 .. 1000 | Per mille of the dungeons Elite Dungeons marks (G9) |
+| =foes.tough-dungeons= | =false= | boolean | Tougher dungeons past 100: foes spawned in a dungeon have more health and hit harder as the best skill of the character climbs from 100 to 200, up to double health and a half more damage (G9) |
 
 ** =progression=
 
@@ -470,6 +475,7 @@ Skills past 100, master perks, the leveling choice, arcane specialisations and s
 | =progression.leveling-choice= | =false= | boolean | Character creation shows the path page, where the leveling mode is chosen (M11) |
 | =progression.specialisations= | =false= | boolean | Specialise in one school of magic (the path page, or later by script): cheaper, stronger spells and a perk tree (M11) |
 | =progression.signature-spells= | =false= | boolean | One spell becomes the character's signature and grows with use to level 5: cheaper, stronger, an extra effect from level 4 (M11) |
+| =progression.real-use= | =false= | boolean | Real use past 100: a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9) |
 
 ** =death=
 
@@ -510,6 +516,8 @@ How fights look and play: the readied casting hands, both weapons drawn when dua
 | =combat.telegraphs= | =false= | boolean | Enemies wind up every melee blow for 0.6 .. 0.9 s, glowing orange with a sound, rooted and locking their aim halfway: back out of reach or step aside to dodge (M12) |
 | =combat.poise= | =false= | boolean | Hits wear down poise (blunt weapons and axes most, arrows least); at zero an enemy, or you, staggers for a moment and takes a quarter more damage (M12) |
 | =combat.techniques= | =false= | boolean | Hold attack 0.6 s before the swing for a technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing) or a blunt weapon's stun bash (chop); each costs fatigue ([[file:controls.org][controls.org]]) (M12) |
+| =combat.wear= | =false= | boolean | Combat wear per blow (Roleplay and Realism's equipDamage): a landed blow wears the striker's weapon and the armour piece it struck; a piece at zero breaks (G9) |
+| =combat.enemy-techniques= | =false= | boolean | With =combat.telegraphs=, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon, with a longer tell and the technique's weight (G9) |
 
 ** =wallet=
 
@@ -533,6 +541,7 @@ The healing supply and repair kits ([[file:../combat/feel.org][combat/feel.org]]
 | =supply.bandage-heal= | =15= | 1 .. 100 | With supply.quick-heal, the percent of the maximum health a bandage restores, plus a tenth of the Medical skill (M11) |
 | =supply.repair-kits= | =false= | boolean | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
+| =supply.stackable-bandages= | =false= | boolean | Bandages stack in the pack like arrows (Roleplay and Realism: Items) (G9) |
 
 ** =ai=
 
@@ -931,6 +940,16 @@ Running sandboxed (tooling lane, [[file:../sandbox/sandbox.org][sandbox/sandbox.
 | =sandbox.bubblewrap= | =never= | never, auto, always | Also run inside bubblewrap (own PID, IPC and, offline, network namespaces, a read-only root, a private =/tmp=): never, auto (when =bwrap= is installed) or always (refuse to start without it) |
 | =sandbox.require-landlock= | =true= | boolean | Refuse to start when the kernel has no Landlock (Linux 5.13+, =landlock= in =lsm==); off, such a kernel gets only no_new_privs and the seccomp filter and the files are not protected |
 | =sandbox.write-paths= | empty | list of directories | Extra directories the game may write besides the saves and the saved variables (e.g. the screenshots directory, =~/.cache/mesa_shader_cache=; a relative path is below the working directory); created when missing |
+
+** =economy=
+
+Roleplay and Realism's economy rules as options of their own (G9; [[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]); each off or classic in a plain run.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =economy.loan-per-level= | =50000= | 1000 .. 1000000 | The gold a bank lends per character level; 50000 is the classic rule (G9) |
+| =economy.condition-prices= | =false= | boolean | A worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9) |
+| =economy.alchemist-potions= | =false= | boolean | Alchemists also keep ready-made potions on the shelf, more in a finer shop (G9) |
 
 ** =controller=
 

@@ -522,6 +522,10 @@ loot:
   filter-profile: "classic"
   # With loot.filter-enabled, items a rule says to take are taken as the container opens (false: only by take all) (M21)
   filter-auto-take: true
+  # Curses bind: a cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or swapped out until a temple lifts the curse (G9)
+  curses-bind: false
+  # How wide the loot beams of tiered pieces are: 1 the thin classic beam, up to 5 times as wide (and a little taller) (G9) [0.5 .. 5]
+  beam-width: 1
 
 foes:
   # Now and then a freshly spawned foe is an elite: stronger, named "Name the Epithet", glowing, with better loot (M11; false: Daggerfall's foes)
@@ -560,6 +564,12 @@ foes:
   revenant-lairs: true
   # A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12)
   revenant-bands: true
+  # Elite Dungeons: a share of the dungeons are marked, and in a marked dungeon half of the eligible foes spawn as elites and a fifth as champions whatever foes.elites and foes.champions say (G9)
+  elite-dungeons: false
+  # Per mille of the dungeons Elite Dungeons marks (a stable draw per dungeon and game) (G9) [0 .. 1000]
+  elite-dungeon-chance: 100
+  # Tougher dungeons past 100 (Daggerfall Online, re-derived): foes spawned in a dungeon have more health and hit harder in step with the best skill the character has past 100, up to double health and a half more damage at 200 (G9)
+  tough-dungeons: false
 
 progression:
   # Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100)
@@ -574,6 +584,8 @@ progression:
   specialisations: false
   # One spell of the spellbook may be the character's signature: it grows a level with use (to 5), costing less and working stronger, and carries an extra effect from level 4 (M11)
   signature-spells: false
+  # Real use past 100 (Daggerfall Online's law, re-derived): a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9)
+  real-use: false
 
 death:
   # classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11); spirit: WoW style, release your spirit, run back as a ghost from the closest spirit healer (resurrection stone in dungeons) and resurrect at your corpse or at the healer with a sickness (M21) [classic, respawn, spirit]
@@ -618,6 +630,10 @@ combat:
   poise: false
   # Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)
   techniques: false
+  # Combat wear per blow (Roleplay and Realism equipDamage): a landed blow wears the striker's weapon (a condition point per twelve damage dealt) and the armour piece it struck (a point per six); a piece at zero breaks (G9)
+  wear: false
+  # Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9)
+  enemy-techniques: false
 
 wallet:
   # The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)
@@ -640,6 +656,8 @@ supply:
   repair-kits: false
   # With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) [1 .. 100]
   repair-amount: 25
+  # Roleplay and Realism: Items: bandages stack in the pack like arrows (G9)
+  stackable-bandages: false
 
 ai:
   # How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) [grid, navmesh]
@@ -1148,6 +1166,14 @@ sandbox:
   require-landlock: true
   # With sandbox.enabled: extra directories the game may write besides the saves and the saved variables (e.g. the screenshots directory, ~/.cache/mesa_shader_cache; a relative path is below the working directory); created when missing (tooling lane)
   write-paths: []
+
+economy:
+  # Roleplay and Realism: the bank lends this much gold per character level (50000 is the classic rule) (G9) [1000 .. 1000000]
+  loan-per-level: 50000
+  # Roleplay and Realism: Items: a worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9)
+  condition-prices: false
+  # Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9)
+  alchemist-potions: false
 
 # Input bindings: action: key or [keys]
 input:
