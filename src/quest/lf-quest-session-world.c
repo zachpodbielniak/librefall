@@ -3472,6 +3472,19 @@ world_player_effect(
 				return;
 			}
 			break;
+		/* G7: Daggerfall Unity's WorldUpdate chooses a world-data variant
+		 * (lf_world_data_apply_world_update()); seen at the next build */
+		case LF_QUEST_EFFECT_WORLD_UPDATE:
+			if (text != NULL && lf_session_get_vfs(self->session) != NULL) {
+				g_autoptr(GError) error = NULL;
+
+				if (lf_world_data_apply_world_update(
+				        lf_world_data_get_for_vfs(lf_session_get_vfs(self->session)), text, &error))
+					return;
+				g_warning("quest: %s", error->message);
+				return;
+			}
+			break;
 		case LF_QUEST_EFFECT_ENEMIES_CLEAR: {
 			LfEntityManager *entities;
 			guint i;

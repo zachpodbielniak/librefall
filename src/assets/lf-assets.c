@@ -41,6 +41,9 @@ struct _LfAssets {
 	gint          sampling;       /* LrgTextureSampling of opaque textures */
 	LfModelRegistry *models;      /* replacement and added models (U9.3) */
 	GHashTable   *image_textures; /* material key -> GrlTexture* (U9.3) */
+	GPtrArray    *retired;        /* G7: textures replaced by a reload at another size,
+	                               * kept alive for what still draws them */
+	guint         generation;     /* G7: lf_assets_reload_textures() runs */
 };
 
 /* the texture filter names (LrgTextureSampling nicks) */
@@ -55,6 +58,8 @@ static const struct {
 };
 
 G_DEFINE_FINAL_TYPE(LfAssets, lf_assets, G_TYPE_OBJECT)
+
+static void texture_sampling(LfAssets *self, GrlTexture *texture, gboolean cutout);
 
 static void
 lf_assets_dispose(GObject *object)
@@ -74,6 +79,8 @@ lf_assets_dispose(GObject *object)
 		g_hash_table_remove_all(self->textures);
 	if (self->image_textures != NULL)
 		g_hash_table_remove_all(self->image_textures);
+	if (self->retired != NULL)
+		g_ptr_array_set_size(self->retired, 0);
 	g_clear_object(&self->models);
 
 	G_OBJECT_CLASS(lf_assets_parent_class)->dispose(object);
@@ -91,6 +98,7 @@ lf_assets_finalize(GObject *object)
 	g_hash_table_unref(self->billboard_scales);
 	g_hash_table_unref(self->broken);
 	g_hash_table_unref(self->image_textures);
+	g_ptr_array_unref(self->retired);
 
 	G_OBJECT_CLASS(lf_assets_parent_class)->finalize(object);
 }
@@ -121,6 +129,7 @@ lf_assets_init(LfAssets *self)
 	self->image_textures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                             g_object_unref);
 	self->models = lf_model_registry_new(self);
+	self->retired = g_ptr_array_new_with_free_func(g_object_unref);
 }
 
 LfAssets *
@@ -556,10 +565,7 @@ lf_assets_get_texture(
 	 * surfaces get the configured sampling (mipmapped point by default,
 	 * which stops distant ground and walls from shimmering), cut-out
 	 * billboards plain point (mipmaps would erode their edges) */
-	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
-	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
-	if (!cutout)
-		lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
+	texture_sampling(self, texture, cutout);
 
 	stored_key = g_new(guint64, 1);
 	*stored_key = key;
@@ -814,6 +820,116 @@ lf_assets_clear_gpu(LfAssets *self)
 	g_return_if_fail(LF_IS_ASSETS(self));
 	g_hash_table_remove_all(self->textures);
 	g_hash_table_remove_all(self->image_textures);
+	g_ptr_array_set_size(self->retired, 0);
+}
+
+/* the sampling an uploaded texture of the store gets (lf_assets_get_texture()) */
+static void
+texture_sampling(
+	LfAssets   *self,
+	GrlTexture *texture,
+	gboolean    cutout
+){
+	grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+	if (!cutout)
+		lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
+}
+
+guint
+lf_assets_reload_textures(LfAssets *self)
+{
+	g_autoptr(GPtrArray) keys = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	guint replaced;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
+
+	/* a file reported broken may be fixed or gone with the new packs */
+	g_hash_table_remove_all(self->broken);
+	self->generation++;
+
+	/* the keys first: a resized texture is put back under its key */
+	keys = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->textures);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(keys, key);
+
+	replaced = 0;
+	for (i = 0; i < keys->len; i++) {
+		g_autoptr(GrlImage) image = NULL;
+		g_autoptr(GError) error = NULL;
+		GrlTexture *texture;
+		guint64 k;
+		guint archive;
+		guint record;
+		guint frame;
+		gboolean cutout;
+		gint width;
+		gint height;
+
+		/* --- decode the key's art again, as the layers now stand --- */
+		k = *(guint64 *)g_ptr_array_index(keys, i);
+		archive = (guint)(k >> 40);
+		record = (guint)((k >> 24) & 0xFFFF);
+		frame = (guint)((k >> 1) & 0x7FFFFF);
+		cutout = (k & 1) != 0;
+		texture = (GrlTexture *)g_hash_table_lookup(self->textures, &k);
+		if (texture == NULL)
+			continue;
+		image = lf_assets_load_texture_image(self, archive, record, frame, cutout, &error);
+		if (image == NULL) {
+			g_warning("assets: reloading TEXTURE.%03u %u-%u: %s", archive, record, frame,
+			          error->message);
+			continue;
+		}
+		if (grl_image_get_format(image) != GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+			grl_image_set_format(image, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+
+		/* --- the same size: new pixels in the same GPU texture --- */
+		width = grl_texture_get_width(texture);
+		height = grl_texture_get_height(texture);
+		if (grl_image_get_width(image) == width && grl_image_get_height(image) == height) {
+			grl_texture_update(texture, image);
+			if (grl_texture_get_mipmaps(texture) > 1)
+				grl_texture_gen_mipmaps(texture);
+			replaced++;
+			continue;
+		}
+
+		/* --- another size: what drew the old texture gets the new art at
+		 * the old size, later uploads a texture of the new size --- */
+		{
+			g_autoptr(GrlImage) scaled = grl_image_copy(image);
+			GrlTexture *fresh;
+			guint64 *stored_key;
+
+			grl_image_resize(scaled, width, height);
+			grl_texture_update(texture, scaled);
+			if (grl_texture_get_mipmaps(texture) > 1)
+				grl_texture_gen_mipmaps(texture);
+			replaced++;
+			fresh = grl_texture_new_from_image(image);
+			if (fresh == NULL)
+				continue;
+			texture_sampling(self, fresh, cutout);
+			g_ptr_array_add(self->retired, g_object_ref(texture));
+			stored_key = g_new(guint64, 1);
+			*stored_key = k;
+			g_hash_table_replace(self->textures, stored_key, fresh);
+		}
+	}
+	g_debug("assets: %u textures reloaded (generation %u)", replaced, self->generation);
+	return replaced;
+}
+
+guint
+lf_assets_get_generation(LfAssets *self)
+{
+	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
+	return self->generation;
 }
 
 /* --- U9.3: replacement and added models (docs/mods/models.org) --- */

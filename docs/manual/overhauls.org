@@ -49,7 +49,7 @@ Options (pause, *Options*, or the title menu), then the *Overhauls* button at th
 
 - *On* / *Off* switches a pack.
 - *^* and *v* move it.  The pack at the top wins when two packs replace the same file.
-- Changes are saved to =~/.config/librefall/config.yaml= at once (=replacements.order= and =replacements.disabled=) and the packs are remounted at once: places you enter and windows you open after that use the new files, the rest follows at the next start.
+- Changes are saved to =~/.config/librefall/config.yaml= at once (=replacements.order= and =replacements.disabled=) and the packs are remounted at once: the textures already on screen (walls, ground, billboards, the windows' art, the weapon in your hands) change to the new art straight away; replaced models, sounds and music follow when they are next loaded, and everything is as saved at the next start.
 
 The *Enhance* page has *Replacement packs*, which turns all of them off or on (=replacements.enabled=, from the next start).
 

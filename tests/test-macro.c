@@ -798,6 +798,105 @@ test_runner_save(
 	}
 }
 
+/* G7: functions defined outside a task are preempted too: in the macro
+ * runtime (its JIT off from the start) and in a mod's state (lf.spawn turns
+ * the JIT off), and code run at once can ask lf.macro.should_yield() */
+static void
+test_runner_outside_task(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *script = NULL;
+	g_autofree gchar *owner = NULL;
+	LrgScriptScheduler *scheduler;
+	LrgScripting *mod;
+	GValue value = G_VALUE_INIT;
+	gint64 last;
+	guint i;
+
+	(void)data;
+	g_object_set(f->world.config, "macros-instruction-budget", 50000, "macros-frame-budget-ms", 50.0, NULL);
+	scheduler = LRG_SCRIPT_SCHEDULER(lf_macro_runner_get_scheduler(f->runner));
+	g_assert_false(lf_macro_runner_should_yield(f->runner));
+
+	/* --- the macro runtime: a function one /run defined, a loop another runs --- */
+	make_macro(f, "Define", "/run function spin_outside() while true do spin_out = spin_out + 1 end end");
+	g_assert_cmpuint(lf_macro_runner_run(f->runner, "Define", &error), >, 0);
+	frames(f, 3);
+	g_assert_cmpuint(lf_macro_runner_get_running_count(f->runner), ==, 0);
+	make_macro(f, "Spin", "/run spin_out = 0\nspin_outside()");
+	g_assert_cmpuint(lf_macro_runner_run(f->runner, "Spin", &error), >, 0);
+	g_assert_no_error(error);
+	frames(f, 2);
+	last = -1;
+	for (i = 0; i < 10; i++) {
+		gint64 now;
+
+		frames(f, 1);
+		g_assert_cmpuint(lrg_script_scheduler_get_last_frame_instructions(scheduler), <=, 50000);
+		now = lua_int(f, "spin_out");
+		g_assert_cmpint(now, >, last);
+		last = now;
+	}
+	lf_macro_runner_stop(f->runner, NULL);
+	frames(f, 3);
+	g_assert_cmpuint(lf_macro_runner_get_running_count(f->runner), ==, 0);
+
+	/* --- a mod's state (the JIT on): a top-level function a task calls --- */
+	dir = g_build_filename(f->world.root, "scripts", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	script = g_build_filename(dir, "heavy.lua", NULL);
+	g_assert_true(g_file_set_contents(script,
+		"jit_was_on = jit ~= nil and jit.status() or false\n"
+		"function heavy()\n"
+		"  local x = 0\n"
+		"  for i = 1, 400000000 do x = x + i end\n"
+		"  heavy_done = true\n"
+		"end\n"
+		"lf.spawn(function() heavy() end, 'heavy')\n"
+		"jit_now_on = jit ~= nil and jit.status() or false\n", -1, NULL));
+	host = lf_mod_host_new(f->world.config, lf_session_get_hooks(f->session), NULL);
+	lf_mod_host_set_session(host, f->session);
+	owner = lf_mod_host_load_script_file(host, script, &error);
+	g_assert_no_error(error);
+	mod = LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner));
+	g_assert_true(lrg_scripting_get_global(mod, "jit_now_on", &value, NULL));
+	g_assert_false(G_VALUE_HOLDS_BOOLEAN(&value) && g_value_get_boolean(&value));
+	g_value_unset(&value);
+	/* every frame the loop gives the frame back within the budget */
+	for (i = 0; i < 6; i++) {
+		frames(f, 1);
+		g_assert_cmpuint(lrg_script_scheduler_get_last_frame_instructions(scheduler), <=, 50000);
+	}
+	g_assert_false(lrg_scripting_get_global(mod, "heavy_done", &value, NULL) &&
+	               G_VALUE_HOLDS_BOOLEAN(&value) && g_value_get_boolean(&value));
+	if (G_IS_VALUE(&value))
+		g_value_unset(&value);
+	g_assert_true(lf_mod_host_unload_mod(host, owner));
+	frames(f, 2);
+
+	/* --- code run at once asks when to give the frame back (JavaScript) --- */
+	if (!lf_macro_runner_runtime_is_available(f->runner, "js")) {
+		g_test_message("this build has no Gjs backend: lf.macro.should_yield() in JavaScript not run");
+		return;
+	}
+	make_macro(f, "JsYield", "#runtime js\n/run let n = 0; while (!lf.macro.should_yield()) n++; "
+	                         "lf.config_set('ui.quest-herald', n > 0);");
+	g_object_set(f->world.config, "ui-quest-herald", FALSE, NULL);
+	g_assert_cmpuint(lf_macro_runner_run(f->runner, "JsYield", &error), >, 0);
+	frames(f, 3);
+	{
+		gboolean herald;
+
+		g_object_get(f->world.config, "ui-quest-herald", &herald, NULL);
+		g_assert_true(herald);
+	}
+	g_assert_false(lf_macro_runner_should_yield(f->runner));
+}
+
 int
 main(
 	int    argc,
@@ -816,6 +915,7 @@ main(
 	g_test_add("/macro/runner/slash", Fx, NULL, fx_setup, test_runner_slash, fx_teardown);
 	g_test_add("/macro/runner/runtimes", Fx, NULL, fx_setup, test_runner_runtimes, fx_teardown);
 	g_test_add("/macro/runner/save", Fx, NULL, fx_setup, test_runner_save, fx_teardown);
+	g_test_add("/macro/runner/outside-task", Fx, NULL, fx_setup, test_runner_outside_task, fx_teardown);
 
 	return g_test_run();
 }

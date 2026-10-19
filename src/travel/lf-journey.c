@@ -426,8 +426,23 @@ lf_journey_discover_nearby(LfJourney *self)
 	g_return_val_if_fail(LF_IS_JOURNEY(self), 0);
 
 	travel = self->session != NULL ? lf_session_get_travel(self->session) : NULL;
-	if (travel == NULL || !player_world(self, &wx, &wz))
+	if (travel == NULL)
 		return 0;
+	/* G7: inside a dungeon or a building (no overworld: the quick start in
+	 * Privateer's Hold) the player stands at the location itself, so the
+	 * dungeons near it are found from where it lies on the map */
+	if (!player_world(self, &wx, &wz)) {
+		Place *inside;
+
+		if (lf_session_get_world(self->session) == NULL ||
+		    !lf_world_get_map_pixel(lf_session_get_world(self->session), &px, &py))
+			return 0;
+		inside = place_at(self, px, py);
+		if (inside == NULL)
+			return 0;
+		wx = inside->world_x;
+		wz = inside->world_z;
+	}
 	radius = config_double(self, "travel-discovery-radius") * UNITS_PER_METRE;
 	reach = (gint)ceil(radius / (gdouble)LF_WORLD_MAP_TERRAIN_DIM) + 1;
 	world_pixel(wx, wz, &px, &py);

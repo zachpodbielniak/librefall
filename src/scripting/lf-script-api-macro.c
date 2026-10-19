@@ -525,6 +525,20 @@ HOST(host_runtimes)
 	return TRUE;
 }
 
+/* lf.macro.should_yield() -> bool: G7, the cooperative interrupt point of code run at once */
+HOST(host_should_yield)
+{
+	LfMacroRunner *runner;
+
+	(void)scripting;
+	(void)args;
+	runner = require_runner(user_data, "lf.macro.should_yield", n_args, 0, 0, error);
+	if (runner == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_macro_runner_should_yield(runner));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_macro_functions[] = {
 	{ "lf_macro_create", host_create },
 	{ "lf_macro_update", host_update },
@@ -546,5 +560,6 @@ const LfHostFunction lf_script_api_macro_functions[] = {
 	{ "lf_macro_stats", host_stats },
 	{ "lf_macro_reset_stats", host_reset_stats },
 	{ "lf_macro_runtimes", host_runtimes },
+	{ "lf_macro_should_yield", host_should_yield },
 	{ NULL, NULL }
 };

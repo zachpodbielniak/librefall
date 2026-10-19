@@ -14,11 +14,11 @@ The =screenshot= action (F11; in the game and on the menus) writes the next draw
 
 * Loading screens
 
-With =ui.loading-screenshots= (on) the loading screen (a new game, a load, a change of space) draws one of the profile's screenshots (=lf_screenshots_pick()=), covering the window with its shape kept and dimmed, behind the loading line.  Without screenshots it is the plain line, as before.
+With =ui.loading-screenshots= (on) the loading screen (a new game, a load, a change of space) draws a picture chosen for that screen (G7, =lf_screenshots_pick_for()=): loading a save shows where that save was made, its own thumbnail (=LfSaveGame::loaded= names the slot); a new game, or a save without a thumbnail, shows the newest of the profile's screenshots.  It covers the window with its shape kept and dimmed, behind the loading line.  (=lf_screenshots_pick()= still picks one at random for scripts.)  Without screenshots it is the plain line, as before.
 
 * Save thumbnails
 
-Every save of the windowed game (=LfSaveGame::saved=: the save window, the quicksave, the autosave) asks for a thumbnail: on the next drawn frame, after the 3D view and before the HUD and the windows, the frame is read back and =lf_save_thumbnail_write()= writes its middle at 16:10, scaled to 160 x 100 (=LF_SAVE_THUMBNAIL_WIDTH=, =_HEIGHT=), as =<slot>.png= beside the slot (=lf_save_thumbnail_path()=), through a temporary file renamed over the old one.  =lf_save_game_delete_slot()= removes it with the slot.  Headless runs write none.  The load window shows the selected slot's thumbnail (=SaveLoadWindowThumbnail= in the details, [[file:../ui/windows.org][ui/windows.org]]).
+Every save of the windowed game (=LfSaveGame::saved=: the save window, the quicksave, the autosave) asks for a thumbnail: on the next drawn world frame that has settled (G7: not the loading screen, and after a change of space, which an autosave on a transition comes with, three world frames later, once the new place has streamed in), after the 3D view and before the HUD and the windows, the frame is read back and =lf_save_thumbnail_write()= writes its middle at 16:10, scaled to 160 x 100 (=LF_SAVE_THUMBNAIL_WIDTH=, =_HEIGHT=), as =<slot>.png= beside the slot (=lf_save_thumbnail_path()=), through a temporary file renamed over the old one.  =lf_save_game_delete_slot()= removes it with the slot.  Headless runs write none.  The load window shows the selected slot's thumbnail (=SaveLoadWindowThumbnail= in the details, [[file:../ui/windows.org][ui/windows.org]]).
 
 * The file: texture source
 

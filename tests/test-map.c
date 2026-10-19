@@ -175,14 +175,14 @@ build_regions(void)
 }
 
 static const LfMapPlace test_places[] = {
-	{ (gchar *)"Wayrest Test",   0, 0, 200, 300, LF_LOCATION_TYPE_TOWN_CITY, TRUE },
-	{ (gchar *)"Hidden Hamlet",  0, 1, 210, 300, LF_LOCATION_TYPE_TOWN_HAMLET, FALSE },
-	{ (gchar *)"Old Crypt",      0, 2, 260, 320, LF_LOCATION_TYPE_DUNGEON_RUIN, TRUE },
-	{ (gchar *)"The Tankard",    1, 0, 700, 300, LF_LOCATION_TYPE_TAVERN, TRUE },
-	{ (gchar *)"Shrine of Ink",  1, 1, 720, 340, LF_LOCATION_TYPE_RELIGION_TEMPLE, TRUE },
-	{ (gchar *)"Bone Field",     1, 2, 740, 360, LF_LOCATION_TYPE_GRAVEYARD, TRUE },
-	{ (gchar *)"Witches' Ring",  1, 3, 760, 380, LF_LOCATION_TYPE_COVEN, TRUE },
-	{ (gchar *)"Lone Farm",      1, 4, 780, 400, LF_LOCATION_TYPE_HOME_FARMS, TRUE }
+	{ (gchar *)"Wayrest Test",   0, 0, 200, 300, LF_LOCATION_TYPE_TOWN_CITY, TRUE, TRUE },
+	{ (gchar *)"Hidden Hamlet",  0, 1, 210, 300, LF_LOCATION_TYPE_TOWN_HAMLET, FALSE, FALSE },
+	{ (gchar *)"Old Crypt",      0, 2, 260, 320, LF_LOCATION_TYPE_DUNGEON_RUIN, TRUE, FALSE },
+	{ (gchar *)"The Tankard",    1, 0, 700, 300, LF_LOCATION_TYPE_TAVERN, TRUE, FALSE },
+	{ (gchar *)"Shrine of Ink",  1, 1, 720, 340, LF_LOCATION_TYPE_RELIGION_TEMPLE, TRUE, FALSE },
+	{ (gchar *)"Bone Field",     1, 2, 740, 360, LF_LOCATION_TYPE_GRAVEYARD, TRUE, FALSE },
+	{ (gchar *)"Witches' Ring",  1, 3, 760, 380, LF_LOCATION_TYPE_COVEN, TRUE, FALSE },
+	{ (gchar *)"Lone Farm",      1, 4, 780, 400, LF_LOCATION_TYPE_HOME_FARMS, TRUE, FALSE }
 };
 
 static LfMapModel *
@@ -324,6 +324,19 @@ test_filters(void)
 
 	g_assert_cmpint(lf_map_model_find_place(model, "the tankard"), ==, 3);
 	g_assert_cmpint(lf_map_model_find_place(model, "Nowhere"), ==, -1);
+
+	/* G7 (U10.1): the ports narrowing: only the port town, on any kinds shown */
+	lf_map_model_set_filter(model, LF_MAP_PLACE_ALL);
+	g_assert_cmpint(lf_map_model_toggle_filter(model, LF_MAP_PLACE_PORTS), ==,
+	                LF_MAP_PLACE_ALL | LF_MAP_PLACE_PORTS);
+	g_assert_cmpuint(lf_map_model_count_shown(model, LF_MAP_TAB_WORLD), ==, 1);
+	g_assert_true(lf_map_model_place_shown(model, 0, -1));
+	g_assert_false(lf_map_model_place_shown(model, 3, -1));
+	/* towns hidden: the port hides with them */
+	lf_map_model_toggle_filter(model, LF_MAP_PLACE_TOWNS);
+	g_assert_cmpuint(lf_map_model_count_shown(model, LF_MAP_TAB_WORLD), ==, 0);
+	lf_map_model_set_filter(model, LF_MAP_PLACE_ALL);
+	g_assert_cmpuint(lf_map_model_count_shown(model, LF_MAP_TAB_WORLD), ==, 7);
 }
 
 static void

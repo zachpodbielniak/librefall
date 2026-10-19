@@ -41,6 +41,11 @@
 /* a click finds a place within this many sheet pixels */
 #define PICK_RADIUS    (8.0)
 
+/* G7 (U10.1): the identify crosshair's flashes, as the classic travel map
+ * (Daggerfall Unity's identifyFlashInterval and identifyFlashCount) */
+#define IDENTIFY_INTERVAL (0.5)
+#define IDENTIFY_FLASHES  (4)
+
 enum {
 	BUTTON_WORLD,
 	BUTTON_REGION,
@@ -58,6 +63,7 @@ enum {
 	BUTTON_FILTER_DUNGEONS,
 	BUTTON_FILTER_GRAVEYARDS,
 	BUTTON_FILTER_COVENS,
+	BUTTON_FILTER_PORTS,
 	BUTTON_SHEET,
 	N_BUTTONS
 };
@@ -86,7 +92,8 @@ static const ButtonDef buttons[BUTTON_SHEET] = {
 	{ "Homes",      "Homes",      122.0f, 178.0f, 34.0f },
 	{ "Dungeons",   "Dungeons",   158.0f, 178.0f, 42.0f },
 	{ "Graveyards", "Graves",     202.0f, 178.0f, 34.0f },
-	{ "Covens",     "Covens",     238.0f, 178.0f, 36.0f }
+	{ "Covens",     "Covens",     238.0f, 178.0f, 36.0f },
+	{ "Ports",      "Ports",      30.0f,  2.0f,   34.0f }
 };
 
 static const LfMapPlaceFilter filter_of[] = {
@@ -105,6 +112,14 @@ typedef struct {
 	gdouble      held_clock;
 	gulong       changed_id;  /* the model's "changed" handler */
 	gboolean     refreshing;
+
+	/* G7 (U10.1): the identify crosshair: flashing, its pixel, the phase */
+	gboolean     identifying;
+	gboolean     identify_on;
+	gint         identify_x;
+	gint         identify_y;
+	gdouble      identify_timer;
+	guint        identify_flashes;
 } MapState;
 
 static void
@@ -282,6 +297,74 @@ style_label(LfDungeonMapStyle style)
 	}
 }
 
+/* pushes the crosshair's phase to the view */
+static void
+show_identify(MapState *state)
+{
+	if (state->view != NULL)
+		lf_ui_map_view_set_identify(LF_UI_MAP_VIEW(state->view), state->identifying && state->identify_on,
+		                            state->identify_x, state->identify_y);
+}
+
+/* AnimateIdentify: the crosshair flashes on a map pixel */
+static void
+start_identify(
+	MapState *state,
+	gint      map_x,
+	gint      map_y
+){
+	state->identifying = TRUE;
+	state->identify_on = TRUE;
+	state->identify_x = map_x;
+	state->identify_y = map_y;
+	state->identify_timer = 0.0;
+	state->identify_flashes = 0;
+	show_identify(state);
+}
+
+static void
+stop_identify(MapState *state)
+{
+	state->identifying = FALSE;
+	state->identify_on = FALSE;
+	show_identify(state);
+}
+
+/* the player's map pixel from the model's player marker; FALSE without one */
+static gboolean
+player_pixel(
+	MapState *state,
+	gint     *map_x,
+	gint     *map_y
+){
+	const LfMapMarker *player;
+	GPtrArray *markers;
+
+	markers = lf_map_model_get_markers(state->model);
+	player = markers != NULL && markers->len > 0 ? (const LfMapMarker *)g_ptr_array_index(markers, 0) : NULL;
+	if (player == NULL || player->kind != LF_MAP_MARKER_PLAYER || !player->has_map_point)
+		return FALSE;
+	*map_x = (gint)floor(player->map_x);
+	*map_y = (gint)floor(player->map_y);
+	return TRUE;
+}
+
+/* the selected place's pixel flashes (a click, a find) */
+static void
+identify_selected(MapState *state)
+{
+	const LfMapPlace *places;
+	gint selected;
+	guint n;
+
+	selected = lf_map_model_get_selected(state->model);
+	places = lf_map_model_get_places(state->model, &n);
+	if (selected >= 0 && places != NULL && (guint)selected < n)
+		start_identify(state, places[selected].map_x, places[selected].map_y);
+	else
+		stop_identify(state);
+}
+
 static void
 refresh(MapState *state)
 {
@@ -324,6 +407,20 @@ refresh(MapState *state)
 			const gfloat *c;
 
 			c = (filter & filter_of[i]) != 0 ? shown_ink : grey;
+			lf_ui_font_string_set_color(lf_ui_button_get_font_string(LF_UI_BUTTON(frame)), c[0], c[1], c[2],
+			                            c[3]);
+		}
+	}
+	/* G7: the ports narrowing, lit while on */
+	show_button(state, BUTTON_FILTER_PORTS, places_tab);
+	{
+		LfUiFrame *frame;
+
+		frame = button_frame(state, BUTTON_FILTER_PORTS);
+		if (frame != NULL && lf_ui_button_get_font_string(LF_UI_BUTTON(frame)) != NULL) {
+			const gfloat *c;
+
+			c = (filter & LF_MAP_PLACE_PORTS) != 0 ? shown_ink : grey;
 			lf_ui_font_string_set_color(lf_ui_button_get_font_string(LF_UI_BUTTON(frame)), c[0], c[1], c[2],
 			                            c[3]);
 		}
@@ -473,6 +570,13 @@ press(
 			lf_map_model_toggle_filter(state->model, filter_of[id - BUTTON_FILTER_TOWNS]);
 			break;
 		}
+		/* G7 (U10.1): the classic travel map's ports filter: port towns only */
+		if (id == BUTTON_FILTER_PORTS) {
+			if (tab != LF_MAP_TAB_WORLD && tab != LF_MAP_TAB_REGION)
+				return FALSE;
+			lf_map_model_toggle_filter(state->model, LF_MAP_PLACE_PORTS);
+			break;
+		}
 		return FALSE;
 	}
 	refresh(state);
@@ -542,6 +646,7 @@ lf_ui_map_window_click_sheet(
 		place = lf_map_model_place_at(state->model, tab, &transform, sx, sy, PICK_RADIUS);
 		if (place >= 0) {
 			lf_map_model_set_selected(state->model, place);
+			identify_selected(state);
 			refresh(state);
 			return TRUE;
 		}
@@ -559,6 +664,7 @@ lf_ui_map_window_click_sheet(
 		}
 		if (lf_map_model_get_selected(state->model) >= 0) {
 			lf_map_model_set_selected(state->model, -1);
+			stop_identify(state);
 			refresh(state);
 			return TRUE;
 		}
@@ -841,6 +947,56 @@ on_held_update(
 	}
 }
 
+/* OnUpdate of the window: the identify crosshair flashes (G7, U10.1) */
+static void
+on_window_update(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	MapState *state;
+	gdouble delta;
+
+	(void)slot;
+	(void)user_data;
+	state = get_state(lf_ui_frame_get_manager(frame));
+	if (state == NULL || !state->identifying)
+		return;
+	delta = args != NULL ? lf_hook_event_get_double(args, "elapsed",
+	                                                lf_hook_event_get_double(args, "delta", 0.0))
+	                     : 0.0;
+	state->identify_timer += MAX(delta, 0.0);
+	while (state->identifying && state->identify_timer >= IDENTIFY_INTERVAL) {
+		state->identify_timer -= IDENTIFY_INTERVAL;
+		state->identify_on = !state->identify_on;
+		/* a flash is an on and an off: four, then it stays off */
+		if (!state->identify_on && ++state->identify_flashes >= IDENTIFY_FLASHES)
+			state->identifying = FALSE;
+	}
+	show_identify(state);
+}
+
+gboolean
+lf_ui_map_window_get_identify(
+	LfUiManager *ui,
+	gint        *out_x,
+	gint        *out_y
+){
+	MapState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = get_state(ui);
+	if (state == NULL)
+		return FALSE;
+	if (out_x != NULL)
+		*out_x = state->identify_x;
+	if (out_y != NULL)
+		*out_y = state->identify_y;
+	return state->identifying && state->identify_on;
+}
+
 /* --- building --- */
 
 static void
@@ -985,6 +1141,7 @@ lf_ui_map_window_install(
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, NULL, NULL);
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_SHOW, on_show_hide, NULL, NULL);
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_HIDE, on_show_hide, NULL, NULL);
+	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_UPDATE, on_window_update, NULL, NULL);
 	refresh(state);
 	return TRUE;
 }
@@ -1013,6 +1170,16 @@ lf_ui_map_window_open(
 		reset_classic_camera(state);
 	if (lf_held_map_get_held(state->held))
 		lf_held_map_set_held(state->held, FALSE);
+	/* G7 (U10.1): opened on a place sheet, the crosshair flashes on the player */
+	{
+		gint px;
+		gint py;
+
+		if ((shown == LF_MAP_TAB_WORLD || shown == LF_MAP_TAB_REGION) && player_pixel(state, &px, &py))
+			start_identify(state, px, py);
+		else
+			stop_identify(state);
+	}
 	refresh(state);
 	if (lf_ui_map_window_is_open(ui))
 		return TRUE;

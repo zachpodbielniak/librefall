@@ -198,6 +198,26 @@ LfMapCanvas *
 lf_ui_map_window_get_canvas(LfUiManager *ui);
 
 /**
+ * lf_ui_map_window_get_identify:
+ * @ui: the UI manager
+ * @out_x: (out) (optional): the map pixel the crosshair crosses
+ * @out_y: (out) (optional): its Y
+ *
+ * G7 (U10.1): the classic travel map's identify flashing, mirrored: the
+ * crosshair flashes four times (half a second each) on the player's
+ * pixel when the window opens on the world or region sheet, and on a
+ * place selected by a click.
+ *
+ * Returns: whether the crosshair is drawn now
+ */
+gboolean
+lf_ui_map_window_get_identify(
+	LfUiManager *ui,
+	gint        *out_x,
+	gint        *out_y
+);
+
+/**
  * lf_ui_map_window_get_status:
  * @ui: the UI manager
  *

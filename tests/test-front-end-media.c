@@ -117,6 +117,7 @@ test_screenshots(void)
 	none = lf_screenshots_list(dir);
 	g_assert_cmpuint(none->len, ==, 0);
 	g_assert_null(lf_screenshots_pick(dir, NULL));
+	g_assert_null(lf_screenshots_pick_for(dir, NULL));
 
 	when = g_date_time_new_local(2026, 3, 4, 5, 6, 7.0);
 	first = lf_screenshots_new_path(dir, when);
@@ -142,6 +143,20 @@ test_screenshots(void)
 	rng = g_rand_new_with_seed(7);
 	picked = lf_screenshots_pick(dir, rng);
 	g_assert_true(g_strcmp0(picked, first) == 0 || g_strcmp0(picked, second) == 0);
+
+	/* G7: a loading screen's own picture: the loaded save's thumbnail, else the newest */
+	{
+		g_autofree gchar *thumb = g_build_filename(dir, "saves-hero.png", NULL);
+		g_autofree gchar *newest = lf_screenshots_pick_for(dir, NULL);
+		g_autofree gchar *missing = lf_screenshots_pick_for(dir, thumb);
+		g_autofree gchar *own = NULL;
+
+		g_assert_cmpstr(newest, ==, first);
+		g_assert_cmpstr(missing, ==, first);
+		g_assert_true(g_file_set_contents(thumb, "png", -1, NULL));
+		own = lf_screenshots_pick_for(dir, thumb);
+		g_assert_cmpstr(own, ==, thumb);
+	}
 }
 
 /* a thumbnail is the middle of the frame at 16:10, 160 x 100 */

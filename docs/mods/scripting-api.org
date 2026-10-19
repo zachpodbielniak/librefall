@@ -635,7 +635,7 @@ In Lua (libregnum's coroutine library, installed into =lf= after the prelude):
 | =running()= | the running task's id, =nil= outside one |
 | =time()=, =frame()= | the scheduler's clock (seconds) and frame |
 
-A Lua task is suspended where it is when the frame's budget runs out (a count hook; the task's own functions run without the JIT), and continues there next frame: =while true do end= costs one budget a frame.  Code inside a C function (a =table.sort= comparator) or inside a coroutine of the script's own cannot be suspended there and fails the task past =macros.watchdog-ms=.
+A Lua task is suspended where it is when the frame's budget runs out (a count hook; G7: a state that starts a task runs without the JIT from then on, so the functions it calls from outside it are interpreted too), and continues there next frame: =while true do end= costs one budget a frame.  Code inside a C function (a =table.sort= comparator) or inside a coroutine of the script's own cannot be suspended there and fails the task past =macros.watchdog-ms=.
 
 Every other backend (Python, PyGObject, Gjs, crispy C, native modules) gets the flat functions: =lf.spawn(function_name[, name])= starts a step task that calls =function_name(id, cancelled)= every frame, its result the next wait (a number of seconds, =0= or =true= for the next frame, =false= or nothing to finish); =lf.cancel=, =lf.cancelled=, =lf.running= (0 outside a task), =lf.time=, =lf.frame= as above; =lf.wait=, =lf.wait_frames= and =lf.wait_until= raise (only Lua suspends; there is no flat =lf.yield=, a keyword of Python and JavaScript).  A step that runs past the watchdog fails its task afterwards.
 
@@ -657,6 +657,7 @@ The session's =LfMacroRunner= and its macros.
 | =stop([id])= | =/stop= for every macro or one; the tasks cancelled |
 | =running([id])= | macro runs and scripts not done, or whether =id= runs |
 | =parse(body)= | the body's canonical form, one line per command (raises for a body that does not parse) |
+| =should_yield()= | G7: =true= once code running to its end at once (a Gjs or crispy C =/run=) has spent the frame's budget: the cooperative interrupt point (=lf_macro_runner_should_yield()=); =false= otherwise |
 | =test(body, line, state)= | the argument line (from 1) chooses for a state written as ="combat,mod:shift,target,harm,indoors,dungeon,swimming,stealth,mounted,casting,dead,player-dead"=, =nil= when none applies |
 | =set_modifiers(text)= | the modifiers conditions see (="shift,ctrl,alt"=, =""=); the game sets them every frame |
 | =target()= | the macro target's name, =""= |
@@ -970,7 +971,7 @@ World-data overrides from scripts, registered under the calling mod and ranked w
 | =list(kind)= | keys, comma separated | the keys with an active override, sorted |
 | =count(kind)= | integer | |
 | =owner(kind, key)= | mod id or =nil= | whose override wins |
-| =select_variant(file, variant)=, =variant(file)= | =true=, the variant | G7: makes the files registered with the variant suffix (=location-17-1231_master.json=) the data the place serves ("" for the plain data); the choice is saved with the game (section =world-variants=) |
+| =select_variant(file, variant)=, =variant(file)= | =true=, the variant | G7: makes the files registered with the variant suffix (=location-17-1231_master.json=) the data the place serves ("" for the plain data); the choice is saved with the game (section =world-variants=); a block or building file followed by =@R-L= chooses for that location only; a quest's =WorldUpdate= line chooses the same way |
 | =dump_block(name [, format])= | text | the block as the running game serves it (overrides applied), as a block file; needs a world |
 | =dump_location(region, index [, format])= | text | a location as a =location-R-I= file; needs a world |
 | =dump_building(block, record [, format])= | text | one building as a =NAME.RMB-I-buildingN= file; needs a world |
@@ -988,7 +989,7 @@ The replacement packs the Overhauls picker shows; windowed game only (=LF_ERROR_
 | =enabled(id)= | boolean | |
 | =set_enabled(id, on)= | boolean | true when the state changed |
 | =move(id, delta)= | boolean | -1 up, 1 down; true when it moved |
-| =apply()= | integer | saves the choice and remounts the pack layer now; the packs mounted |
+| =apply()= | integer | saves the choice and remounts the pack layer now, then reloads the textures on screen (=lf_assets_reload_textures()=); the packs mounted |
 
 ** lf.l10n (=src/scripting/lf-script-api-l10n.c=, M9 U9.6; [[file:../l10n/localization.org][l10n/localization.org]])
 

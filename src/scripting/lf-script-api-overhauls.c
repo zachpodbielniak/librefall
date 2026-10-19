@@ -210,7 +210,15 @@ host_overhauls_apply(
 	}
 	if (!lf_overhauls_save(store, NULL, error))
 		return FALSE;
-	lf_script_return_int(return_value, (gint64)lf_overhauls_apply(store, vfs));
+	{
+		guint mounted;
+
+		mounted = lf_overhauls_apply(store, vfs);
+		/* G7: the art already on screen takes the new pixels at once */
+		if (lf_session_get_assets(session) != NULL)
+			lf_assets_reload_textures(lf_session_get_assets(session));
+		lf_script_return_int(return_value, (gint64)mounted);
+	}
 	return TRUE;
 }
 

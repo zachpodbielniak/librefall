@@ -678,6 +678,19 @@ lf_location_builder_build(
 			block = lf_blocks_file_get_rmb(blocks, index, error);
 			if (block == NULL)
 				return FALSE;
+			/* G7: a quest's world update may have chosen a variant of this
+			 * block (or of its buildings) for this location alone */
+			if (lf_blocks_file_get_world_data(blocks) != NULL) {
+				LfRmbBlock *local;
+
+				local = lf_world_data_resolve_rmb_at(lf_blocks_file_get_world_data(blocks), name,
+				                                     block, lf_location_get_region_index(location),
+				                                     lf_location_get_location_index(location));
+				if (local != NULL) {
+					lf_rmb_block_unref(block);
+					block = local;
+				}
+			}
 
 			/* the same block appears in many locations: the location
 			 * scopes the load ids so streamed neighbours never share one */

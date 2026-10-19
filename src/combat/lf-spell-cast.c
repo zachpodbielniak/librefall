@@ -81,6 +81,7 @@ struct _LfSpellCast {
 	GHashTable         *files;       /* CIF name -> LfCifRciFile */
 	GHashTable         *textures;    /* "NAME/record" -> GrlTexture */
 	GHashTable         *failed;      /* names and keys reported once */
+	guint               generation;  /* G7: the asset store's when the caches filled */
 	LrgBillboardBatch  *batch;       /* nullable */
 	LrgParticleSystem  *trails[N_ELEMENTS];
 	GrlCamera3D        *camera;      /* nullable */
@@ -937,6 +938,12 @@ get_hand_texture(
 	LfPalette *palette;
 
 	key = g_strdup_printf("%s/%u", name, record);
+	/* G7: the replacement packs changed (lf_assets_reload_textures()): decoded again */
+	if (self->generation != lf_assets_get_generation(assets)) {
+		self->generation = lf_assets_get_generation(assets);
+		g_hash_table_remove_all(self->textures);
+		g_hash_table_remove_all(self->failed);
+	}
 	texture = (GrlTexture *)g_hash_table_lookup(self->textures, key);
 	if (texture != NULL || g_hash_table_contains(self->failed, key))
 		return texture;

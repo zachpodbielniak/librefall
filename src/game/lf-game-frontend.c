@@ -7,9 +7,12 @@
  * M8 unit U8.6.  What the window adds to the GPU-free front-end models:
  * the screenshot action (the frame as a PNG in the profile's
  * screenshots directory, through LfGame's pending capture), the save
- * thumbnails (the world without the HUD, captured on the frame after a
- * save, lf_save_thumbnail_write()), the loading screen's screenshot and
- * the mod host the mods page lists.  The state is object data of the
+ * thumbnails (the world without the HUD, lf_save_thumbnail_write(): G7,
+ * the first settled world frame at or after the save, never the loading
+ * screen or a frame of a place still streaming in after a transition),
+ * the loading screen's picture (G7: the loaded save's own thumbnail,
+ * else the newest screenshot, lf_screenshots_pick_for()) and the mod
+ * host the mods page lists.  The state is object data of the
  * game.  See docs/frontend/screenshots.org.
  */
 
@@ -24,7 +27,12 @@ typedef struct {
 	gchar      *thumb_dir;      /* its save directory */
 	GrlTexture *loading;        /* the loading screen's picture, nullable */
 	gboolean    loading_tried;  /* picked for this loading screen */
+	gchar      *loaded_thumb;   /* G7: the thumbnail of the save loaded last */
+	guint       settle;         /* G7: world frames still to draw before a thumbnail */
 } FrontendState;
+
+/* G7: world frames a thumbnail waits after a change of space (the new place streams in) */
+#define THUMB_SETTLE_FRAMES (3)
 
 static void
 frontend_state_free(gpointer data)
@@ -34,6 +42,7 @@ frontend_state_free(gpointer data)
 	state = (FrontendState *)data;
 	g_free(state->thumb_slot);
 	g_free(state->thumb_dir);
+	g_free(state->loaded_thumb);
 	g_clear_object(&state->loading);
 	g_free(state);
 }
@@ -65,7 +74,44 @@ on_saved(
 	g_free(state->thumb_dir);
 	state->thumb_slot = g_strdup(slot);
 	state->thumb_dir = g_strdup(lf_save_game_get_directory(save));
-	g_debug("save thumbnail: %s waits for the next frame", slot);
+	g_debug("save thumbnail: %s waits for the next settled frame", slot);
+}
+
+/* LfSaveGame::loaded: the loading screen shows that save's own thumbnail */
+static void
+on_loaded(
+	LfSaveGame  *save,
+	const gchar *slot,
+	gpointer     user_data
+){
+	FrontendState *state;
+
+	state = frontend_state(LF_GAME(user_data));
+	g_free(state->loaded_thumb);
+	state->loaded_thumb = slot != NULL && lf_save_game_get_directory(save) != NULL
+	                      ? lf_save_thumbnail_path(lf_save_game_get_directory(save), slot) : NULL;
+	/* a picture already picked for this screen is picked again */
+	if (state->loading_tried) {
+		g_clear_object(&state->loading);
+		state->loading_tried = FALSE;
+	}
+}
+
+/* the world changed space: a thumbnail waits for the new place to stream in */
+static void
+on_space_changed(
+	LfWorld  *world,
+	LfSpace   old_space,
+	LfSpace   new_space,
+	gpointer  user_data
+){
+	FrontendState *state;
+
+	(void)world;
+	(void)old_space;
+	(void)new_space;
+	state = frontend_state(LF_GAME(user_data));
+	state->settle = THUMB_SETTLE_FRAMES;
 }
 
 void
@@ -79,8 +125,13 @@ lf_game_frontend_setup(LfGame *game)
 	if (game->ui != NULL && game->mods != NULL)
 		lf_ui_frontend_windows_set_mod_host(game->ui, G_OBJECT(game->mods));
 	save = game->session != NULL ? lf_session_get_save_game(game->session) : NULL;
-	if (save != NULL)
+	if (save != NULL) {
 		g_signal_connect_object(save, "saved", G_CALLBACK(on_saved), game, (GConnectFlags)0);
+		g_signal_connect_object(save, "loaded", G_CALLBACK(on_loaded), game, (GConnectFlags)0);
+	}
+	if (game->session != NULL && lf_session_get_world(game->session) != NULL)
+		g_signal_connect_object(lf_session_get_world(game->session), "space-changed",
+		                        G_CALLBACK(on_space_changed), game, (GConnectFlags)0);
 }
 
 void
@@ -136,6 +187,11 @@ lf_game_frontend_before_ui(
 		g_clear_object(&state->loading);
 		state->loading_tried = FALSE;
 	}
+	/* G7: a place still streaming in after a change of space is not the save's frame */
+	if (state->settle > 0) {
+		state->settle--;
+		return;
+	}
 	if (state->thumb_slot == NULL)
 		return;
 
@@ -175,7 +231,7 @@ lf_game_frontend_draw_loading(
 		g_object_get(game->config, "ui-loading-screenshots", &wanted, NULL);
 		if (wanted) {
 			g_autofree gchar *dir = lf_screenshots_get_dir();
-			g_autofree gchar *path = lf_screenshots_pick(dir, NULL);
+			g_autofree gchar *path = lf_screenshots_pick_for(dir, state->loaded_thumb);
 			g_autoptr(GrlImage) image = path != NULL ? grl_image_new_from_file(path) : NULL;
 
 			if (image != NULL && grl_image_is_valid(image))

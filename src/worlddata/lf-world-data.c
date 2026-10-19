@@ -25,8 +25,12 @@
  *     machines);
  *   - new block names get no index of their own here: LfBlocksFile hands
  *     them indices past BLOCKS.BSA's count as they are first asked for;
- *   - variant files (quest WorldUpdate) are parsed and kept but no
- *     variant is ever active yet.
+ *   - a variant (quest WorldUpdate, lf_world_data_apply_world_update())
+ *     chosen for one location ("block ... at L in region R", "building
+ *     ... at L in region R") is seen by the location builder
+ *     (lf_world_data_resolve_rmb_at()); the other readers of a block by
+ *     name (automap, NPCs, economy) see the block's plain or
+ *     every-location variant.
  */
 
 #include "librefall.h"
@@ -737,10 +741,11 @@ insert(
 
 /* the active winner of @key (lock held), optionally of one block type */
 static Entry *
-winner(
+winner_at(
 	LfWorldData *self,
 	const gchar *key,
-	LfBlockType  block_type
+	LfBlockType  block_type,
+	const gchar *at
 ){
 	const gchar *want;
 	GPtrArray *list;
@@ -752,9 +757,17 @@ winner(
 	if (list == NULL)
 		return NULL;
 
-	/* G7: a chosen variant (lf_world_data_select_variant()) is looked for first; the
+	/* G7: a chosen variant (lf_world_data_select_variant()) is looked for first, the
+	 * one chosen for this location (@at, "R:L") before the one for every location; the
 	 * plain entries are the fallback, so a choice nothing registered changes nothing */
-	want = (const gchar *)g_hash_table_lookup(self->selected, key);
+	want = NULL;
+	if (at != NULL) {
+		g_autofree gchar *local = g_strconcat(key, "@", at, NULL);
+
+		want = (const gchar *)g_hash_table_lookup(self->selected, local);
+	}
+	if (want == NULL)
+		want = (const gchar *)g_hash_table_lookup(self->selected, key);
 	best = NULL;
 	for (pass = want != NULL ? 0 : 1; pass < 2 && best == NULL; pass++) {
 		for (i = 0; i < list->len; i++) {
@@ -771,6 +784,16 @@ winner(
 		}
 	}
 	return best;
+}
+
+/* the winner for every location */
+static Entry *
+winner(
+	LfWorldData *self,
+	const gchar *key,
+	LfBlockType  block_type
+){
+	return winner_at(self, key, block_type, NULL);
 }
 
 void
@@ -1177,9 +1200,67 @@ key_for_file(const FileName *fn)
 		return location_key(fn->region, fn->index);
 	case LF_WORLD_DATA_KIND_BUILDING:
 		return building_key(fn->block_name, fn->record);
+	case LF_WORLD_DATA_KIND_NEW_LOCATION:
+		return new_location_key(fn->region, fn->new_name);
 	default:
 		return NULL;
 	}
+}
+
+/*
+ * selection_key:
+ * The key a choice is kept under for @file_name: the place's map key,
+ * with "@R:L" for a choice made for one location ("NAME.RMB.json@R-L",
+ * blocks and buildings only).  NULL when the name names no place.
+ */
+static gchar *
+selection_key(
+	const gchar  *file_name,
+	gchar       **out_base
+){
+	g_autofree gchar *base = NULL;
+	g_autofree gchar *key = NULL;
+	const gchar *at;
+	FileName fn;
+	guint region;
+	guint location;
+
+	base = g_path_get_basename(file_name);
+	region = 0;
+	location = 0;
+	at = strchr(base, '@');
+	if (at != NULL) {
+		const gchar *p;
+
+		p = at + 1;
+		if (!read_uint(&p, &region) || *p != '-')
+			return NULL;
+		p++;
+		if (!read_uint(&p, &location) || *p != '\0')
+			return NULL;
+		base[at - base] = '\0';
+	}
+	if (!parse_file_name(base, &fn))
+		return NULL;
+	key = key_for_file(&fn);
+	if (key != NULL && at != NULL) {
+		gchar *local;
+
+		if (fn.kind != LF_WORLD_DATA_KIND_BLOCK && fn.kind != LF_WORLD_DATA_KIND_BUILDING) {
+			file_name_clear(&fn);
+			return NULL;
+		}
+		local = g_strdup_printf("%s@%u:%u", key, region, location);
+		g_free(key);
+		key = local;
+	}
+	file_name_clear(&fn);
+	if (key != NULL && out_base != NULL) {
+		g_autofree gchar *whole = g_path_get_basename(file_name);
+
+		*out_base = g_steal_pointer(&whole);
+	}
+	return (gchar *)g_steal_pointer(&key);
 }
 
 gboolean
@@ -1192,16 +1273,11 @@ lf_world_data_select_variant(
 	g_autofree gchar *key = NULL;
 	const gchar *old;
 	gboolean changed;
-	FileName fn;
 
 	g_return_val_if_fail(LF_IS_WORLD_DATA(self), FALSE);
 	g_return_val_if_fail(file_name != NULL, FALSE);
 
-	base = g_path_get_basename(file_name);
-	if (!parse_file_name(base, &fn))
-		return FALSE;
-	key = key_for_file(&fn);
-	file_name_clear(&fn);
+	key = selection_key(file_name, &base);
 	if (key == NULL)
 		return FALSE;
 
@@ -1228,20 +1304,14 @@ lf_world_data_get_variant(
 	LfWorldData *self,
 	const gchar *file_name
 ){
-	g_autofree gchar *base = NULL;
 	g_autofree gchar *key = NULL;
 	const gchar *chosen;
 	gchar *out;
-	FileName fn;
 
 	g_return_val_if_fail(LF_IS_WORLD_DATA(self), NULL);
 	g_return_val_if_fail(file_name != NULL, NULL);
 
-	base = g_path_get_basename(file_name);
-	if (!parse_file_name(base, &fn))
-		return NULL;
-	key = key_for_file(&fn);
-	file_name_clear(&fn);
+	key = selection_key(file_name, NULL);
 	if (key == NULL)
 		return NULL;
 	g_mutex_lock(&self->lock);
@@ -1249,6 +1319,134 @@ lf_world_data_get_variant(
 	out = g_strdup(chosen != NULL ? chosen : "");
 	g_mutex_unlock(&self->lock);
 	return out;
+}
+
+/* --- G7: Daggerfall Unity's quest WorldUpdate lines --- */
+
+/* the forms of QuestMachine/Actions/WorldUpdate.cs, in its own words */
+static const gchar world_update_pattern[] =
+	"^\\s*worldupdate\\s+(?:"
+	"(?<location>location)\\s+at\\s+(?<l1>\\d+)\\s+in\\s+region\\s+(?<r1>\\d+)|"
+	"(?<locationnew>locationnew)\\s+named\\s+(?<name>.+?)\\s+in\\s+region\\s+(?<r2>\\d+)|"
+	"(?<block>block)\\s+(?<b3>\\S+)\\s+at\\s+(?<l3>\\d+)\\s+in\\s+region\\s+(?<r3>\\d+)|"
+	"(?<blockall>blockAll)\\s+(?<b4>\\S+)|"
+	"(?<building>building)\\s+(?<b5>\\S+)\\s+(?<n5>\\d+)\\s+at\\s+(?<l5>\\d+)\\s+in\\s+region\\s+(?<r5>\\d+)|"
+	"(?<buildingall>buildingAll)\\s+(?<b6>\\S+)\\s+(?<n6>\\d+)"
+	")\\s+variant\\s+(?<variant>[a-zA-Z0-9_.-]+)\\s*$";
+
+/* a named group's number, 0 when it did not match */
+static guint
+group_uint(
+	GMatchInfo  *m,
+	const gchar *name
+){
+	g_autofree gchar *text = g_match_info_fetch_named(m, name);
+
+	return text != NULL && text[0] != '\0' ? (guint)g_ascii_strtoull(text, NULL, 10) : 0;
+}
+
+/* whether a named group took part in the match */
+static gboolean
+group_set(
+	GMatchInfo  *m,
+	const gchar *name
+){
+	g_autofree gchar *text = g_match_info_fetch_named(m, name);
+
+	return text != NULL && text[0] != '\0';
+}
+
+/* a block name as world-data files spell it: upper case, ".RMB" added when missing */
+static gchar *
+block_file_stem(const gchar *name)
+{
+	g_autofree gchar *upper = g_ascii_strup(name, -1);
+
+	if (strchr(upper, '.') == NULL)
+		return g_strconcat(upper, ".RMB", NULL);
+	return (gchar *)g_steal_pointer(&upper);
+}
+
+gchar *
+lf_world_data_world_update_file(
+	const gchar  *line,
+	gchar       **out_variant,
+	GError      **error
+){
+	g_autoptr(GRegex) regex = NULL;
+	g_autoptr(GMatchInfo) m = NULL;
+	g_autofree gchar *variant = NULL;
+	g_autofree gchar *file = NULL;
+
+	g_return_val_if_fail(line != NULL, NULL);
+
+	regex = g_regex_new(world_update_pattern, G_REGEX_CASELESS, 0, NULL);
+	g_assert(regex != NULL);
+	if (!g_regex_match(regex, line, 0, &m)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "not a world update line: %s", line);
+		return NULL;
+	}
+	variant = g_match_info_fetch_named(m, "variant");
+
+	/* --- the place the line names, as the file a mod would register it in --- */
+	if (group_set(m, "location")) {
+		file = lf_world_data_location_file_name(group_uint(m, "r1"), group_uint(m, "l1"),
+		                                        LF_WORLD_DATA_FORMAT_JSON);
+	} else if (group_set(m, "locationnew")) {
+		g_autofree gchar *name = g_match_info_fetch_named(m, "name");
+
+		file = lf_world_data_new_location_file_name(name, group_uint(m, "r2"),
+		                                            LF_WORLD_DATA_FORMAT_JSON);
+	} else if (group_set(m, "block")) {
+		g_autofree gchar *b = g_match_info_fetch_named(m, "b3");
+		g_autofree gchar *stem = block_file_stem(b);
+
+		file = g_strdup_printf("%s.json@%u-%u", stem, group_uint(m, "r3"), group_uint(m, "l3"));
+	} else if (group_set(m, "blockall")) {
+		g_autofree gchar *b = g_match_info_fetch_named(m, "b4");
+		g_autofree gchar *stem = block_file_stem(b);
+
+		file = g_strdup_printf("%s.json", stem);
+	} else if (group_set(m, "building")) {
+		g_autofree gchar *b = g_match_info_fetch_named(m, "b5");
+		g_autofree gchar *stem = block_file_stem(b);
+
+		file = g_strdup_printf("%s-0-building%u.json@%u-%u", stem, group_uint(m, "n5"),
+		                       group_uint(m, "r5"), group_uint(m, "l5"));
+	} else {
+		g_autofree gchar *b = g_match_info_fetch_named(m, "b6");
+		g_autofree gchar *stem = block_file_stem(b);
+
+		file = g_strdup_printf("%s-0-building%u.json", stem, group_uint(m, "n6"));
+	}
+	if (out_variant != NULL)
+		*out_variant = g_steal_pointer(&variant);
+	return (gchar *)g_steal_pointer(&file);
+}
+
+gboolean
+lf_world_data_apply_world_update(
+	LfWorldData  *self,
+	const gchar  *line,
+	GError      **error
+){
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *variant = NULL;
+
+	g_return_val_if_fail(LF_IS_WORLD_DATA(self), FALSE);
+	g_return_val_if_fail(line != NULL, FALSE);
+
+	file = lf_world_data_world_update_file(line, &variant, error);
+	if (file == NULL)
+		return FALSE;
+	if (!lf_world_data_select_variant(self, file, variant)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "world update names no place: %s", line);
+		return FALSE;
+	}
+	g_debug("world data: %s chose variant \"%s\" for %s", line, variant, file);
+	return TRUE;
 }
 
 gchar **
@@ -1585,6 +1783,82 @@ lf_world_data_resolve_rmb(
 	if (out != NULL)
 		return out;
 	return (LfRmbBlock *)g_steal_pointer(&base);
+}
+
+LfRmbBlock *
+lf_world_data_resolve_rmb_at(
+	LfWorldData *self,
+	const gchar *name,
+	LfRmbBlock  *block,
+	guint        region,
+	guint        location
+){
+	g_autofree gchar *suffix = NULL;
+	g_autofree gchar *key = NULL;
+	g_autoptr(LfRmbBlock) base = NULL;
+	LfRmbBlock *out;
+	GHashTableIter iter;
+	gpointer selected;
+	gboolean any;
+	gboolean is_override;
+	Entry *e;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WORLD_DATA(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+	g_return_val_if_fail(block != NULL, NULL);
+
+	/* --- nothing chosen for this location: the caller keeps its block --- */
+	suffix = g_strdup_printf("@%u:%u", region, location);
+	any = FALSE;
+	g_mutex_lock(&self->lock);
+	g_hash_table_iter_init(&iter, self->selected);
+	while (!any && g_hash_table_iter_next(&iter, &selected, NULL))
+		any = g_str_has_suffix((const gchar *)selected, suffix);
+	if (!any) {
+		g_mutex_unlock(&self->lock);
+		return NULL;
+	}
+
+	/* --- the block chosen for this location, else the caller's --- */
+	key = block_key(name);
+	base = NULL;
+	{
+		g_autofree gchar *local = g_strconcat(key, suffix, NULL);
+
+		if (g_hash_table_contains(self->selected, local)) {
+			e = winner_at(self, key, LF_BLOCK_TYPE_RMB, suffix + 1);
+			if (e != NULL && e->variant[0] != '\0')
+				base = lf_rmb_block_ref((LfRmbBlock *)e->value);
+		}
+	}
+	is_override = base != NULL;
+	if (base == NULL)
+		base = lf_rmb_block_ref(block);
+
+	/* --- the buildings chosen for this location on a private copy --- */
+	out = NULL;
+	n = base->subrecords->len;
+	for (i = 0; i < n; i++) {
+		g_autofree gchar *bkey = building_key(name, i);
+		g_autofree gchar *local = g_strconcat(bkey, suffix, NULL);
+
+		if (!g_hash_table_contains(self->selected, local))
+			continue;
+		e = winner_at(self, bkey, LF_BLOCK_TYPE_UNKNOWN, suffix + 1);
+		if (e == NULL || e->variant[0] == '\0')
+			continue;
+		if (out == NULL)
+			out = lf_rmb_block_copy(base, name);
+		lf_world_data_building_apply((LfWorldDataBuilding *)e->value, out, i, is_override);
+	}
+	g_mutex_unlock(&self->lock);
+	if (out != NULL)
+		return out;
+	if (is_override)
+		return (LfRmbBlock *)g_steal_pointer(&base);
+	return NULL;
 }
 
 /* ================================================================== */

@@ -76,6 +76,25 @@ static LfHookEvent *current_event = NULL;
 	"    end\n" \
 	"  end\n" \
 	"end\n"
+
+/*
+ * LF_SCRIPT_TASK_JIT_LUA:
+ * G7.  lf.spawn turns the state's JIT off (jit.off() and a flush of the
+ * compiled traces) the first time it starts a task, so the functions the
+ * task calls that were defined outside it are interpreted too and the
+ * scheduler's count hook reaches every loop.  The macro runtime's state
+ * runs without the JIT from its creation.
+ */
+#define LF_SCRIPT_TASK_JIT_LUA \
+	"do\n" \
+	"  local spawn = lf.spawn\n" \
+	"  if spawn ~= nil then\n" \
+	"    lf.spawn = function(...)\n" \
+	"      if jit ~= nil and jit.status() then jit.off() jit.flush() end\n" \
+	"      return spawn(...)\n" \
+	"    end\n" \
+	"  end\n" \
+	"end\n"
 #endif
 
 /* =========================================================================
@@ -1666,6 +1685,13 @@ lf_script_api_install(
 		g_weak_ref_init(ref, self);
 		if (!lrg_script_task_lua_install_library(LRG_SCRIPTING_LUA(context), "lf", self->owner,
 		                                         resolve_scheduler, ref, free_weak_ref, error))
+			return FALSE;
+		/* G7: a task's own functions are interpreted (libregnum turns the JIT off for
+		 * the body and the functions inside it), but a function defined outside it
+		 * (a mod's top level) would run as a compiled trace, and traces skip the
+		 * budget's count hook: a state that starts a task runs without the JIT from
+		 * then on, so every loop a task reaches is preemptible */
+		if (!lrg_scripting_load_string(context, "<librefall-task-jit>", LF_SCRIPT_TASK_JIT_LUA, error))
 			return FALSE;
 		/* U8.7: lf.agent's goals wait inside tasks; lf.player.play_itself(fn) */
 		if (!lrg_scripting_load_string(context, "<librefall-agent>", LF_SCRIPT_AGENT_LUA, error))

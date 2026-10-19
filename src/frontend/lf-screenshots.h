@@ -95,6 +95,24 @@ lf_screenshots_pick(
 );
 
 /**
+ * lf_screenshots_pick_for:
+ * @dir: a screenshots directory
+ * @save_thumbnail: (nullable): the thumbnail of the save being loaded
+ *   (lf_save_thumbnail_path()), %NULL for a new game
+ *
+ * G7 (U8.6): the loading screen's picture, chosen for that screen rather
+ * than at random: loading a save shows where that save was made (its
+ * thumbnail, when the file exists); otherwise the newest screenshot.
+ *
+ * Returns: (transfer full) (nullable): a path, %NULL when there is none
+ */
+gchar *
+lf_screenshots_pick_for(
+	const gchar *dir,
+	const gchar *save_thumbnail
+);
+
+/**
  * lf_save_thumbnail_path:
  * @save_dir: a save directory
  * @slot: a slot name

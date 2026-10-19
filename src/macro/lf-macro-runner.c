@@ -99,6 +99,10 @@ struct _LfMacroRunner {
 	gpointer            units_data;
 	GDestroyNotify      units_destroy;
 	guint               python_serial;  /* G7: ids of the Python harness runs */
+	/* G7: the code running to its end at once (Gjs, crispy C): its frame budget's
+	 * end, 0 while none runs (lf_macro_runner_should_yield()) */
+	gint64              foreign_deadline;
+	guint               foreign_depth;
 };
 
 G_DEFINE_FINAL_TYPE(LfMacroRunner, lf_macro_runner, G_TYPE_OBJECT)
@@ -974,7 +978,14 @@ start_script(
 		gboolean ok;
 
 		started = g_get_monotonic_time();
+		/* G7: the cooperative interrupt point: lf_macro_runner_should_yield() (the C API,
+		 * lf.macro.should_yield() in JavaScript) turns TRUE once the frame's budget is
+		 * spent, so a loop can end or hand its rest to an lf.spawn step task */
+		if (self->foreign_depth++ == 0)
+			self->foreign_deadline = started + MAX(lrg_script_scheduler_get_frame_budget_us(self->scheduler), 1);
 		ok = lrg_scripting_load_string(context, chunk, code, error);
+		if (--self->foreign_depth == 0)
+			self->foreign_deadline = 0;
 		took = g_get_monotonic_time() - started;
 		if (took > lrg_script_scheduler_get_watchdog_us(self->scheduler))
 			g_message("macro %s: its %s code held the frame %" G_GINT64_FORMAT " us", name, runtime, took);
@@ -1881,4 +1892,15 @@ lf_macro_runner_get_book(LfMacroRunner *self)
 {
 	g_return_val_if_fail(LF_IS_MACRO_RUNNER(self), NULL);
 	return self->book;
+}
+
+gboolean
+lf_macro_runner_should_yield(LfMacroRunner *self)
+{
+	g_return_val_if_fail(LF_IS_MACRO_RUNNER(self), FALSE);
+
+	/* no code running at once: nothing to give back */
+	if (self->foreign_depth == 0 || self->foreign_deadline == 0)
+		return FALSE;
+	return g_get_monotonic_time() >= self->foreign_deadline;
 }
