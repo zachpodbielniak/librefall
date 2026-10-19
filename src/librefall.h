@@ -613,6 +613,7 @@
 /* M13 (U13.7): survival */
 #include "survival/lf-survival.h"
 #include "ui/windows/survival/lf-ui-survival.h"
+#include "ui/windows/survival/lf-ui-survival-window.h"
 
 /* M13 (U13.8): law and standing */
 #include "crime/lf-law.h"

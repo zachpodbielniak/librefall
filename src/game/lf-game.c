@@ -1738,6 +1738,9 @@ lf_game_window_pre_update_body(
 		/* M13 (U13.8): the law page */
 		if (lf_input_was_pressed(game->input, "law"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "law");
+		/* gaps (G10, U13.7): the survival page */
+		if (lf_input_was_pressed(game->input, "survival-pack"))
+			ui_consumed |= lf_ui_windows_handle_action(game->ui, "survival-pack");
 		/* M8 (U8.6): the developer console (Grave, with debug.console) */
 		if (lf_input_was_pressed(game->input, "console"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "console");

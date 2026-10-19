@@ -37,6 +37,9 @@
 --   08-aspect-ui       the inventory the same way
 --   09-photo-jpeg      photo.format jpeg: a .jpg photo with its entries
 --   10-photo-webp      photo.format webp: a .webp photo with its entries
+--   11-survival-page   survival on with the starting pack, hungry: the
+--                      survival page after Use ate the chosen rations
+--                      (the needs, the temperature, the pack, the status)
 -- Windows hold the simulation, so the script advances from draw-hud,
 -- once the quick start's message boxes are closed.
 
@@ -272,6 +275,22 @@ local steps = {
 		lf.test.assert(string.find(lf.photo.metadata(path), "Game\tlibrefall", 1, true) ~= nil, "its text entries")
 		lf.test.assert(lf.photo.exit(), "photo mode left")
 		lf.config_set("photo.format", "png")
+	end },
+
+	{ name = "11-survival-page", wait = 20, act = function()
+		lf.config_set("survival.enabled", true)
+		lf.survival.starting_pack()
+		lf.survival.set("hunger", 400)
+		lf.test.assert(lf.survival.window(), "the survival page")
+		lf.test.assert(lf.survival.window_click("Use"), "Use")
+	end, check = function()
+		local lines = lf.survival.window_lines()
+		lf.log("survival page", lines, lf.survival.window_status())
+		lf.test.assert(string.find(lines, "The pack, ", 1, true) ~= nil, "the pack's heading")
+		lf.test.assert(string.find(lines, "> Travel Rations x", 1, true) ~= nil, "the rations chosen")
+		lf.test.assert(lf.survival.window_status() == "You eat the Travel Rations.", "eaten")
+		lf.test.assert(lf.survival.window_click("Close"), "closed")
+		lf.config_set("survival.enabled", false)
 	end },
 }
 

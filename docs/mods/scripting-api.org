@@ -1385,6 +1385,7 @@ The session's survival (=LfSurvival=).  Needs are =hunger=, =thirst=, =sleep=, =
 | =campfire()=, =add_fire(x, y, z[, hours])= | boolean; integer | light one a pace ahead; one at a point (its index) |
 | =fires()=, =fire(i)=, =heat(x, y, z)= | integer; ="x y z hours"= or =nil=; number | the burning campfires, one of them, the fires' warmth at a point |
 | =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)= | string; ="Name (price);..."= or =nil=; boolean | the tavern menu here or of a place, its rows, buying one ([[file:../survival/taverns.org][survival/taverns.org]]) |
+| =window()=, =window_lines()=, =window_click(part)=, =window_status()= | boolean; string or =nil=; boolean; string or =nil= | gaps (G10): the survival page (windowed game only): opens it, its 16 rows ="\n"= joined, clicks a button (="Item"=, ="Use"=, ="Drink"=, ="Fire"=, ="Camp"=, ="Close"=), its status line |
 
 ** lf.law (=src/scripting/lf-script-api-law.c=, M13 U13.8; [[file:../crime/law.org][crime/law.org]])
 

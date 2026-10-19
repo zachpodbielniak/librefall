@@ -939,6 +939,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M21 (U21.4) */
 	case LF_UI_WINDOW_KIND_LOOT_FILTER:
 		return LF_UI_LOOT_FILTER_WINDOW_NAME;
+	/* gaps (G10, U13.7) */
+	case LF_UI_WINDOW_KIND_SURVIVAL:
+		return LF_UI_SURVIVAL_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -2211,6 +2214,10 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.8): the law page */
 	if (lf_ui_law_window_handle_action(ui, action))
+		return TRUE;
+
+	/* gaps (G10, U13.7): the survival page (unbound by default) */
+	if (lf_ui_survival_window_handle_action(ui, action))
 		return TRUE;
 
 	/* M13 (U13.9): the activities of the place (Enter) */

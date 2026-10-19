@@ -684,6 +684,105 @@ HOST_FUNCTION(host_buy)
 	return TRUE;
 }
 
+/* gaps (G10): the windowed game's UI, or NULL with @error set */
+static LfUiManager *
+require_ui(
+	gpointer      user_data,
+	const gchar  *name,
+	GError      **error
+){
+	LfGame *game;
+	LfUiManager *ui;
+
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), name, error);
+	if (game == NULL)
+		return NULL;
+	ui = lf_game_get_ui(game);
+	if (ui == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s: this game has no windows", name);
+	return ui;
+}
+
+/* lf.survival.window() -> whether the survival page opened (gaps, G10) */
+HOST_FUNCTION(host_window)
+{
+	LfUiManager *ui;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.survival.window", n_args, 0, 0, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.survival.window", error);
+	if (ui == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_ui_survival_window_open(ui));
+	return TRUE;
+}
+
+/* lf.survival.window_lines() -> the open page's rows, "\n" joined (nil when closed) */
+HOST_FUNCTION(host_window_lines)
+{
+	g_autoptr(GString) text = NULL;
+	LfUiManager *ui;
+	guint row;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.survival.window_lines", n_args, 0, 0, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.survival.window_lines", error);
+	if (ui == NULL)
+		return FALSE;
+	if (!lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SURVIVAL))
+		return TRUE;
+	text = g_string_new(NULL);
+	for (row = 0; row < LF_UI_SURVIVAL_WINDOW_ROWS; row++) {
+		g_autofree gchar *line = lf_ui_survival_window_get_line(ui, row);
+
+		g_string_append_printf(text, "%s%s", row > 0 ? "\n" : "", line != NULL ? line : "");
+	}
+	lf_script_return_string(return_value, text->str);
+	return TRUE;
+}
+
+/* lf.survival.window_click(part) -> whether the page's button ("Use", "Item", ...) was clicked */
+HOST_FUNCTION(host_window_click)
+{
+	LfUiManager *ui;
+	const gchar *part;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.survival.window_click", n_args, 1, 1, error))
+		return FALSE;
+	part = lf_script_require_string("lf.survival.window_click", args, 0, error);
+	if (part == NULL)
+		return FALSE;
+	ui = require_ui(user_data, "lf.survival.window_click", error);
+	if (ui == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_ui_survival_window_click(ui, part));
+	return TRUE;
+}
+
+/* lf.survival.window_status() -> the page's status line (nil when closed or empty) */
+HOST_FUNCTION(host_window_status)
+{
+	LfUiManager *ui;
+	const gchar *status;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.survival.window_status", n_args, 0, 0, error))
+		return FALSE;
+	ui = require_ui(user_data, "lf.survival.window_status", error);
+	if (ui == NULL)
+		return FALSE;
+	status = lf_ui_survival_window_get_status(ui);
+	if (status != NULL)
+		lf_script_return_string(return_value, status);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_survival_functions[] = {
 	{ "lf_survival_enabled", host_enabled },
 	{ "lf_survival_get", host_get },
@@ -715,5 +814,9 @@ const LfHostFunction lf_script_api_survival_functions[] = {
 	{ "lf_survival_menu", host_menu },
 	{ "lf_survival_menu_rows", host_menu_rows },
 	{ "lf_survival_buy", host_buy },
+	{ "lf_survival_window", host_window },
+	{ "lf_survival_window_lines", host_window_lines },
+	{ "lf_survival_window_click", host_window_click },
+	{ "lf_survival_window_status", host_window_status },
 	{ NULL, NULL }
 };

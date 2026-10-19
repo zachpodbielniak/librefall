@@ -97,6 +97,8 @@ Under a roof or a tent no weather wets.  Dry minutes take 0.5, plus 1 under a ro
 
 The survival pack holds the provisions of =survival.yaml= (=provisions=) by count; it is saved with the survival state (not as items in the inventory; the pack's weight is =lf_survival_get_pack_weight()=).
 
+Why the provisions are not inventory items (gaps, G10): an item needs a template, and Daggerfall's 288 templates have no rations, waterskins, tents or firewood.  New ones would be custom templates past 512 (as =data/tables/custom-items.yaml= adds armour), each with a base template's pictures standing in for food it does not look like, and every place that reads the pack (eating and drinking, the survival key, auto-consume, the camp gear and sleeping draught, the campfire, the starting pack, the taverns' sales, the save section and its fixtures) would read the player's items instead, with the stacking, the weight and the merchants' prices of items.  That is a new item family and a save layout change of its own, not a gap fix; the pack stays survival's counts and is shown and used on the survival page instead (below).
+
 | Provision | Kind | Does |
 |-----------+------+------|
 | =rations= Travel Rations | food | 300 minutes of hunger |
@@ -147,6 +149,21 @@ The =camp= key (=lf_survival_camp(hours)=, eight hours from the key) pitches cam
 
 With =survival.rest-warning= (=false= by default; it works with survival off too) =lf_rest_start()= asks =lf_survival_check_rest()= after its vagrancy rule: a player with a poison or a disease is warned once ("You are poisoned; rest will not cure it. Rest again to rest anyway."), and a second try within the game hour rests, the way the illegal-rest warning works ([[file:../entity/progression.org][entity/progression.org]]).
 
+* The survival page
+
+Gaps (G10, U13.7 / U13.10).  =lf-ui-survival-window.h= (=LF_UI_SURVIVAL_WINDOW_NAME= =SurvivalWindow=, =LF_UI_WINDOW_KIND_SURVIVAL=): the =survival-pack= action (unbound by default: bind it in the key binding window, K) toggles a 320x200 page laid out like the law page.  Its 16 lines are the five needs (stage and value), the temperature (the world's reading, what the clothes and the fires add), the pack's heading with its weight and the provisions held, one chosen (marked =>=; nine rows, scrolled to keep the chosen one shown).
+
+| Button | Does |
+|--------+------|
+| Item | chooses the next provision held |
+| Use | the chosen provision as its kind: food and water are eaten or drunk (=lf_survival_eat()=), a waterskin drinks (=lf_survival_drink()=), firewood or the tinderbox lights a campfire, a bedroll or tent makes camp for eight hours (the rest window takes over), a sleeping draught says it is taken when you sleep |
+| Drink | =lf_survival_drink()= |
+| Fire | =lf_survival_place_campfire()= |
+| Camp | =lf_survival_camp()= for eight hours, then the rest window |
+| Close | closes the page |
+
+What a button did, or why it was refused, is the status line.  The page does not open while survival is off.  Scripts: =lf.survival.window()=, =window_lines()=, =window_click(part)=, =window_status()=; C: =lf_ui_survival_window_open()=, =_click()=, =_get_line()=, =_get_chosen()=, =_get_status()=.
+
 * The HUD indicators
 
 =LfUiSurvival= (=src/ui/windows/survival/lf-ui-survival.h=): the frame =HudSurvival=, the HUD layout's piece =survival= (placed, bottom left above the vitals; moved, hidden or reset in the layout editor, [[file:../ui/hud-layout.org][ui/hud-layout.org]]).  Five small classic-style columns on a dark plate: a letter over a thin bar each, F (hunger), D (thirst), R (sleep), W (wetness), T (temperature).  A bar fills toward its need's last stage and takes the stage's colour (green, yellow, orange, red; the temperature blue toward cold, red toward heat).  Shown while =survival.enabled= and =survival.hud= are on; refreshed on every drawn frame.  =lf_ui_survival_get_hud()= gives the last refresh as text (=F2 D0 R1 W0 T-1=).
@@ -158,6 +175,7 @@ With =survival.rest-warning= (=false= by default; it works with survival off too
 | =survival-use= | keypad 5 (=KP5=) | eat or drink (=lf_survival_use()=) |
 | =camp= | keypad 6 (=KP6=) | make camp for eight hours |
 | =campfire= | keypad 7 (=KP7=) | light a campfire |
+| =survival-pack= | unbound | the survival page (gaps, G10; keypad 0 stays the mods') |
 
 The keys do nothing while survival is off or a window is open.  Refusals show on the HUD.
 
@@ -171,8 +189,8 @@ The keys do nothing while survival is off or a window is open.  Refusals show on
 
 * Scripts
 
-=lf.survival.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled([on])=, =get(need)=, =set(need, value)=, =stage(need)=, =level(need)=, =status()=, =temperature()=, =natural()=, =warmth()=, =advance(minutes[, rest])=, =penalty(attribute)=, =count(id)=, =add(id[, n])=, =provisions()=, =starting_pack()=, =eat(id)=, =eat_bag_food(material)=, =drink()=, =use()=, =water()=, =camp([hours])=, =rest_kind()=, =campfire()=, =add_fire(x, y, z[, hours])=, =fires()=, =fire(i)=, =heat(x, y, z)=, =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)=.
+=lf.survival.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled([on])=, =get(need)=, =set(need, value)=, =stage(need)=, =level(need)=, =status()=, =temperature()=, =natural()=, =warmth()=, =advance(minutes[, rest])=, =penalty(attribute)=, =count(id)=, =add(id[, n])=, =provisions()=, =starting_pack()=, =eat(id)=, =eat_bag_food(material)=, =drink()=, =use()=, =water()=, =camp([hours])=, =rest_kind()=, =campfire()=, =add_fire(x, y, z[, hours])=, =fires()=, =fire(i)=, =heat(x, y, z)=, =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)=; the page (gaps, G10): =window()=, =window_lines()=, =window_click(part)=, =window_status()=.
 
 * Tests
 
-=tests/test-survival.c=: the tables and 13 refused edits; the temperature by climate, season, hour, weather, space and altitude, clothes from equipped items, wetness's chill, resistances, fires; the rates of hunger, thirst (by climate and season) and sleep, awake and asleep by rest kind; wetness from rain, storms, swimming, under water and wading and its drying; the fire radius, burning down, the cap; eating and drinking, skins, the survival key, bag foods, hot meals, the starting pack; penalties, the signal, hurts, the cold's fatigue, auto-consume; the menus by region and climate and buying; the state round trip and refusals; the session (off by default, the clock, travel, the hook, the magic round's penalties, the rest warning, rough and fireside rests, the campfire, camping with its ward and shelter, the save section and a save without it, =lf.survival= from Lua) and a town (no camping, the region's menu, the starting pack).  =tests/window/m13-survival.lua=: the indicators and a campfire on screen.
+=tests/test-survival.c=: the tables and 13 refused edits; the temperature by climate, season, hour, weather, space and altitude, clothes from equipped items, wetness's chill, resistances, fires; the rates of hunger, thirst (by climate and season) and sleep, awake and asleep by rest kind; wetness from rain, storms, swimming, under water and wading and its drying; the fire radius, burning down, the cap; eating and drinking, skins, the survival key, bag foods, hot meals, the starting pack; penalties, the signal, hurts, the cold's fatigue, auto-consume; the menus by region and climate and buying; the state round trip and refusals; the session (off by default, the clock, travel, the hook, the magic round's penalties, the rest warning, rough and fireside rests, the campfire, camping with its ward and shelter, the save section and a save without it, =lf.survival= from Lua) and a town (no camping, the region's menu, the starting pack); the survival page (gaps, G10: the needs and the pack shown, Use eats the chosen rations and says why a second is refused, Item, Camp refused in town, the key toggles, no page with survival off).  =tests/window/m13-survival.lua=: the indicators and a campfire on screen.

@@ -1298,6 +1298,91 @@ test_session_town(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* gaps (G10, U13.7): the survival page shows the needs and the pack and uses a provision */
+static void
+test_window(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *first = NULL;
+	g_autofree gchar *heading = NULL;
+	g_autofree gchar *chosen_line = NULL;
+	LfSurvival *s;
+	gint rations;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	g_object_set(world.config, "start-cell-x", LF_TS_TOWN_X, "start-cell-y", LF_TS_TOWN_Y, "start-in-dungeon", FALSE,
+	             "start-tutorial", FALSE, "survival-enabled", TRUE, NULL);
+	session = lf_ts_world_new_session(&world);
+	{
+		g_autoptr(LfNewGameOptions) options = NULL;
+
+		options = lf_new_game_options_new_from_config(world.config);
+		g_assert_true(lf_new_game_start(session, options, &error));
+		g_assert_no_error(error);
+	}
+	s = lf_survival_get_for_session(session);
+	ui = lf_ui_manager_new(world.config, world.hooks);
+	g_assert_true(lf_ui_windows_install(ui, session, &error));
+	g_assert_no_error(error);
+
+	/* the survival-pack action opens it: the needs, the temperature, the pack */
+	lf_survival_set_value(s, LF_SURVIVAL_NEED_HUNGER, 400.0);
+	g_assert_true(lf_ui_windows_handle_action(ui, "survival-pack"));
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SURVIVAL));
+	first = lf_ui_survival_window_get_line(ui, 0);
+	g_assert_nonnull(first);
+	g_assert_true(g_str_has_prefix(first, "Hunger: "));
+	g_assert_nonnull(strstr(first, "(400)"));
+	heading = lf_ui_survival_window_get_line(ui, 6);
+	g_assert_nonnull(heading);
+	g_assert_true(g_str_has_prefix(heading, "The pack, "));
+	/* the starting pack's first provision is chosen: the rations */
+	g_assert_cmpstr(lf_ui_survival_window_get_chosen(ui), ==, "rations");
+	chosen_line = lf_ui_survival_window_get_line(ui, 7);
+	g_assert_nonnull(chosen_line);
+	g_assert_true(g_str_has_prefix(chosen_line, "> Travel Rations x3"));
+
+	/* Use eats the chosen food */
+	rations = lf_survival_get_count(s, "rations");
+	g_assert_true(lf_ui_survival_window_click(ui, "Use"));
+	g_assert_cmpint(lf_survival_get_count(s, "rations"), ==, rations - 1);
+	g_assert_cmpstr(lf_ui_survival_window_get_status(ui), ==, "You eat the Travel Rations.");
+	g_assert_cmpfloat(lf_survival_get_value(s, LF_SURVIVAL_NEED_HUNGER), <, 400.0);
+	/* Use again: not hungry enough, the reason said */
+	g_assert_true(lf_ui_survival_window_click(ui, "Use"));
+	g_assert_cmpstr(lf_ui_survival_window_get_status(ui), ==, "You are not hungry.");
+
+	/* Item chooses the next provision held */
+	g_assert_true(lf_ui_survival_window_click(ui, "Item"));
+	g_assert_cmpstr(lf_ui_survival_window_get_chosen(ui), !=, "rations");
+	g_assert_nonnull(lf_ui_survival_window_get_chosen(ui));
+
+	/* in town no camp: the page says why and stays open */
+	g_assert_true(lf_ui_survival_window_click(ui, "Camp"));
+	g_assert_cmpstr(lf_ui_survival_window_get_status(ui), ==, "You can only make camp in the wilderness.");
+	g_assert_true(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SURVIVAL));
+
+	/* Close, and the action toggles */
+	g_assert_true(lf_ui_survival_window_click(ui, "Close"));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SURVIVAL));
+	g_assert_null(lf_ui_survival_window_get_line(ui, 0));
+	g_assert_true(lf_ui_windows_handle_action(ui, "survival-pack"));
+	g_assert_true(lf_ui_windows_handle_action(ui, "survival-pack"));
+	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_SURVIVAL));
+
+	/* survival off: no page */
+	g_object_set(world.config, "survival-enabled", FALSE, NULL);
+	g_assert_false(lf_ui_survival_window_open(ui));
+
+	g_clear_object(&ui);
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
+}
+
 int
 main(
 	int    argc,
@@ -1316,6 +1401,7 @@ main(
 	g_test_add_func("/survival/state", test_state);
 	g_test_add_func("/survival/session", test_session);
 	g_test_add_func("/survival/session-town", test_session_town);
+	g_test_add_func("/survival/window", test_window);
 
 	return g_test_run();
 }
