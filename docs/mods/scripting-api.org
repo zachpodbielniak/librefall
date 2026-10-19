@@ -908,6 +908,7 @@ Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions 
 | =pin_label()=, =pin_mark()= | the HUD's label (=nil= hidden), the compass mark 0 .. 1 (-1 hidden) |
 | =travel_pin()=, =travel_pin_marks()= | pins or unpins the travel map's selected location; the pin marks it shows |
 | =way_out()=, =way_out_mark()= | ="distance,bearing,walkable,x,y,z"= (an empty string outside dungeons); the compass mark 0 .. 1 (-1 hidden) |
+| =raid_mark()= | the red compass mark 0 .. 1 (-1 hidden): the realm's raid online; offline the open gate's portal, the sigil stone in its plane or the nearest standing world boss |
 | =pulse()= | ="ok"= or the refusal's text |
 | =sense_marks()=, =sense_left()=, =sense_cooldown()= | ="kind x y z;..."= nearest first; seconds shown; seconds to wait |
 | =echo(load_id)=, =echoes()=, =echo_text()= | an echo mark on an object (boolean); the marks shown; the echo's message or =nil= |

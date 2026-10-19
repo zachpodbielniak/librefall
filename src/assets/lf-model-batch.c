@@ -33,6 +33,7 @@ typedef struct {
 	gchar    *material;  /* its key */
 	gboolean  cutout;
 	gboolean  window;    /* M14 (U14.3): window glass with its mask set */
+	gboolean  burnt;     /* gaps (G10): a tinted (burnt) building's copy: its glass does not glow */
 } MaterialKey;
 
 struct _LfModelBatch {
@@ -229,13 +230,17 @@ static guint
 material_for(
 	LfModelBatch *self,
 	guint         archive,
-	guint         record
+	guint         record,
+	gboolean      burnt
 ){
 	guint key;
 	gpointer stored;
 	MaterialKey mk;
 
-	key = (archive << 8) | (record & 0xff);
+	/* gaps (G10): a burnt building's textures are materials of their own
+	 * (the top bit), so its window glass is not drawn again by the glowing
+	 * glass pass, which knows nothing of the tint */
+	key = (archive << 8) | (record & 0xff) | (burnt ? 0x80000000u : 0u);
 	stored = g_hash_table_lookup(self->materials, GUINT_TO_POINTER(key));
 	if (stored != NULL)
 		return GPOINTER_TO_UINT(stored) - 1;
@@ -243,6 +248,7 @@ material_for(
 	memset(&mk, 0, sizeof(mk));
 	mk.archive = archive;
 	mk.record = record;
+	mk.burnt = burnt;
 	g_array_append_val(self->keys, mk);
 	g_hash_table_insert(self->materials, GUINT_TO_POINTER(key),
 	                    GUINT_TO_POINTER(self->keys->len));
@@ -332,7 +338,7 @@ lf_model_batch_add_mesh(
 			material = image_material_for(self, material_key, image, cutout);
 		} else {
 			lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
-			material = material_for(self, drawn_archive(self, archive, record), record);
+			material = material_for(self, drawn_archive(self, archive, record), record, self->tinted);
 		}
 		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
 		indices = lf_mesh_triangulate_submesh(mesh, s, &n_indices);
@@ -491,7 +497,7 @@ lf_model_batch_upload(
 
 		/* window glass glows (MaterialReader window emission); the
 		 * lighting sets the colour by day, night and space */
-		if (lf_assets_is_exterior_window(mk->archive, mk->record)) {
+		if (!mk->burnt && lf_assets_is_exterior_window(mk->archive, mk->record)) {
 			GrlTexture *emission;
 			g_autoptr(GError) emission_error = NULL;
 

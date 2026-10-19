@@ -30,6 +30,8 @@
  *   way_out() -> string                  "distance,bearing,walkable,x,y,z",
  *                                        "" outside dungeons
  *   way_out_mark() -> number             the compass mark, 0 .. 1, or -1
+ *   raid_mark() -> number                the red raid/gate/boss compass
+ *                                        mark, 0 .. 1, or -1 (gaps G10)
  *   pulse() -> string                    "ok", or why not
  *   sense_marks() -> string              "kind x y z;..." nearest first
  *   sense_left() -> number               seconds the marks still show
@@ -561,6 +563,29 @@ host_way_out_mark(
 	return TRUE;
 }
 
+/* lf.explore.raid_mark() -> number (gaps G10: the gate's, the sigil's or a world boss's mark offline) */
+static gboolean
+host_raid_mark(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+	gfloat lerp;
+
+	(void)scripting;
+	(void)args;
+	ui = require_ui(user_data, "lf.explore.raid_mark", n_args, error);
+	if (ui == NULL)
+		return FALSE;
+	lf_ui_explore_update(ui);
+	lf_script_return_double(return_value, lf_ui_explore_get_raid_mark(ui, &lerp) ? lerp : -1.0);
+	return TRUE;
+}
+
 /* lf.explore.pulse() -> string */
 static gboolean
 host_pulse(
@@ -759,5 +784,6 @@ const LfHostFunction lf_script_api_explore_functions[] = {
 	{ "lf_explore_echo", host_echo },
 	{ "lf_explore_echoes", host_echoes },
 	{ "lf_explore_echo_text", host_echo_text },
+	{ "lf_explore_raid_mark", host_raid_mark },
 	{ NULL, NULL }
 };

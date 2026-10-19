@@ -1988,7 +1988,7 @@ test_steeds_cargo(
 /*
  * test_v2_activities_games:
  * Gaps (G10): activities 2 -> 3.  tests/fixtures/saves/v2/
- * activities-gaps.yaml holds a version 2 section (the arena ladder at rank
+ * activities-games.yaml holds a version 2 section (the arena ladder at rank
  * 2, nothing else): it loads through the step with nothing in play, and
  * the next save writes version 3 with the empty games dictionary.  A hand
  * of cards in play is then saved and loaded again whole.
@@ -2011,8 +2011,8 @@ test_v2_activities_games(
 	start_game(f);
 	act = lf_activities_get_for_session(f->session);
 	g_assert_nonnull(act);
-	install_fixture(f->dir, 2, "activities-gaps", "activities-gaps");
-	g_assert_true(lf_save_game_load(f->save, "activities-gaps", &error));
+	install_fixture(f->dir, 2, "activities-games", "activities-games");
+	g_assert_true(lf_save_game_load(f->save, "activities-games", &error));
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_arena_league_get_player_rank(lf_activities_get_arena(act)), ==, 2);
 	cards = lf_activities_get_card_game(act);
@@ -2020,9 +2020,9 @@ test_v2_activities_games(
 	g_assert_cmpint(lf_activities_get_board_wager(act), ==, 0);
 	g_assert_cmpuint(lf_activities_get_arena_fight(act), ==, 0);
 
-	g_assert_true(lf_save_game_save(f->save, "activities-gaps", LF_SAVE_KIND_MANUAL, "Games", &error));
+	g_assert_true(lf_save_game_save(f->save, "activities-games", LF_SAVE_KIND_MANUAL, "Games", &error));
 	g_assert_no_error(error);
-	path = slot_file(f->dir, "activities-gaps");
+	path = slot_file(f->dir, "activities-games");
 	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 3);
 	sections = read_section(path, "sections");
 	state = g_variant_lookup_value(sections, LF_ACTIVITIES_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
@@ -2034,7 +2034,7 @@ test_v2_activities_games(
 
 /*
  * test_v2_steeds_rarity:
- * Gaps (G10): steeds 3 -> 4.  tests/fixtures/saves/v2/steeds-gaps.yaml
+ * Gaps (G10): steeds 3 -> 4.  tests/fixtures/saves/v2/steeds-rarity.yaml
  * holds a version 3 steeds section (a horse bonded to 100 and a wagon,
  * neither with a rarity).  Loading it runs the step (and no other): both
  * steeds are common; the next save writes steeds 4 with a "rarity" in each
@@ -2065,8 +2065,8 @@ test_v2_steeds_rarity(
 	start_game(f);
 	steeds = lf_steeds_get_for_session(f->session);
 	g_assert_nonnull(steeds);
-	copy = install_fixture(f->dir, 2, "steeds-gaps", "steeds-gaps");
-	g_assert_true(lf_save_game_load(f->save, "steeds-gaps", &error));
+	copy = install_fixture(f->dir, 2, "steeds-rarity", "steeds-rarity");
+	g_assert_true(lf_save_game_load(f->save, "steeds-rarity", &error));
 	g_assert_no_error(error);
 
 	/* --- both steeds are there, common --- */
@@ -2079,9 +2079,9 @@ test_v2_steeds_rarity(
 	g_assert_cmpint(horse->rarity, ==, LF_STEED_RARITY_COMMON);
 
 	/* --- the next save: version 4, a rarity in each steed --- */
-	g_assert_true(lf_save_game_save(f->save, "steeds-gaps", LF_SAVE_KIND_MANUAL, "Steeds", &error));
+	g_assert_true(lf_save_game_save(f->save, "steeds-rarity", LF_SAVE_KIND_MANUAL, "Steeds", &error));
 	g_assert_no_error(error);
-	path = slot_file(f->dir, "steeds-gaps");
+	path = slot_file(f->dir, "steeds-rarity");
 	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
 	sections = read_section(path, "sections");
 	state = g_variant_lookup_value(sections, LF_STEEDS_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
@@ -2103,9 +2103,9 @@ test_v2_steeds_rarity(
 	rare_id = lf_steeds_add(steeds, rare, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(rare_id, >, 0);
-	g_assert_true(lf_save_game_save(f->save, "steeds-gaps", LF_SAVE_KIND_MANUAL, "Steeds", &error));
+	g_assert_true(lf_save_game_save(f->save, "steeds-rarity", LF_SAVE_KIND_MANUAL, "Steeds", &error));
 	g_assert_no_error(error);
-	g_assert_true(lf_save_game_load(f->save, "steeds-gaps", &error));
+	g_assert_true(lf_save_game_load(f->save, "steeds-rarity", &error));
 	g_assert_no_error(error);
 	{
 		g_autoptr(LfSteed) again = lf_steeds_get(steeds, rare_id);

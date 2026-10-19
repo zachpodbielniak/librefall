@@ -599,6 +599,41 @@ text_width(
 }
 
 /*
+ * lf_ui_win_ellipsize:
+ * Gaps (G10): a one-line label that must not run into the buttons beside
+ * it.  Characters come off the end (whole UTF-8 characters) until the
+ * text with "..." fits; text that fits is returned as it is.
+ */
+gchar *
+lf_ui_win_ellipsize(
+	LfUiWindows *w,
+	const gchar *text,
+	gfloat       width
+){
+	GString *cut;
+	glong length;
+
+	if (text == NULL)
+		return NULL;
+	if (text_width(w, text) <= width)
+		return g_strdup(text);
+	length = g_utf8_strlen(text, -1);
+	cut = g_string_new(NULL);
+	while (length > 0) {
+		const gchar *end;
+
+		length--;
+		end = g_utf8_offset_to_pointer(text, length);
+		g_string_truncate(cut, 0);
+		g_string_append_len(cut, text, (gssize)(end - text));
+		g_string_append(cut, "...");
+		if (text_width(w, cut->str) <= width)
+			break;
+	}
+	return g_string_free(cut, FALSE);
+}
+
+/*
  * lf_ui_win_wrap:
  * Greedy word wrap: words join a line while it fits; a single word
  * longer than the width gets a line of its own.  Existing line breaks

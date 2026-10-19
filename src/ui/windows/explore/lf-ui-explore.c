@@ -249,8 +249,10 @@ offline_raid_mark(
 	gboolean found;
 	guint i;
 
+	/* an open gate is marked whoever opened it (the scheduler under
+	 * gates.enabled, a quest or a script) */
 	gates = lf_gates_get_for_session(session);
-	if (gates != NULL && lf_gates_is_enabled(gates)) {
+	if (gates != NULL) {
 		if (lf_gates_is_in_plane(gates))
 			return lf_gates_get_sigil_position(gates, where);
 		if (lf_gates_get_position(gates, where))

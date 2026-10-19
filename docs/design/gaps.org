@@ -463,7 +463,7 @@ M10
 - U10.2 an accelerated journey carries the traveller through walls: closed behind =travel.journey-collide=.
 - U10.4 parkour: the climbing gate (=enhancements.parkour-climb-gate=), the free climb from the air (=enhancements.parkour-air-climb=), camera feel and sounds (=enhancements.parkour-feel=, =enhancements.parkour-sounds=) closed.
 
-*Seams for the integrator*: new HUD-visible things from this unit register through the existing HUD paths and place nothing by hand: the compass marks reuse =HudCompassRaidMark=, the hit-number miss/heal numbers are the existing floating numbers, the VR keyboard and hands are VR-only textures (no HUD pieces).  New config sections: none; new options are in each page's table.  Save changes: steeds 3 -> 4, activities 2 -> 3 (fixtures =steeds-gaps.yaml=, =activities-gaps.yaml=).  Enum/header additions are append-only (=LfVrAction=, =LfHuntArmorSlot=, =LfBodyPose=, =LF_PHOTO_ROW_POSE= inserted before the frame row, =LF_LOOT_KIND_MATERIAL= appended).
+*Seams for the integrator*: new HUD-visible things from this unit register through the existing HUD paths and place nothing by hand: the compass marks reuse =HudCompassRaidMark=, the hit-number miss/heal numbers are the existing floating numbers, the VR keyboard and hands are VR-only textures (no HUD pieces).  New config sections: none; new options are in each page's table.  Save changes: steeds 3 -> 4, activities 2 -> 3 (fixtures =steeds-rarity.yaml=, =activities-games.yaml=).  Enum/header additions are append-only (=LfVrAction=, =LfHuntArmorSlot=, =LfBodyPose=, =LF_PHOTO_ROW_POSE= inserted before the frame row, =LF_LOOT_KIND_MATERIAL= appended).
 
 * Merged branches' seams (M18/M19/M21)
 

@@ -40,7 +40,7 @@ U8.2 adds =HudCompassQuestMark= under =HudCompass=: a 5x5 gold fill on the box's
 
 ** Raid, gate and boss mark (M19, gaps)
 
-=HudCompassRaidMark= (red, 5x5 on the compass box's top edge): online it is the realm's raid where the player is (M19 U19.3).  Offline (gaps) it marks the same three things from the game's own state: in an Oblivion gate's plane the sigil stone (=lf_gates_get_sigil_position()=); in the street of a town whose gate is open the portal (=lf_gates_get_position()=); else the nearest world boss that stands in the loaded world (=lf_world_bosses_list()= and its entity's position).  Windows hide it like the other marks.
+=HudCompassRaidMark= (red, 5x5 on the compass box's top edge): online it is the realm's raid where the player is (M19 U19.3).  Offline (gaps) it marks the same three things from the game's own state: in an Oblivion gate's plane the sigil stone (=lf_gates_get_sigil_position()=); in the street of a town whose gate is open the portal (=lf_gates_get_position()=); else the nearest world boss that stands in the loaded world (=lf_world_bosses_list()= and its entity's position).  An open gate is marked whoever opened it (the scheduler under =gates.enabled=, a quest or a script).  Windows hide it like the other marks; =lf.explore.raid_mark()= reads where it stands (0 .. 1, -1 hidden; =tests/window/gaps-living.lua=).
 
 * Vitals
 

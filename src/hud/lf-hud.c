@@ -284,7 +284,19 @@ note_health(LfHud *self)
 		wanted = FALSE;
 		g_object_get(lf_session_get_config(self->session), "ui-hit-number-heals", &wanted, NULL);
 		if (wanted) {
-			lf_session_get_player_position(self->session, feet);
+			gfloat eye[3];
+			gfloat dir[3];
+
+			/* a step and a half before the eyes, a little under them: at the
+			 * player's own feet the number would stand inside the first-person
+			 * camera and never show */
+			if (lf_session_get_player_ray(self->session, eye, dir)) {
+				feet[0] = eye[0] + dir[0] * 1.5f;
+				feet[1] = eye[1] - 0.35f - LF_HIT_NUMBERS_HEAD_HEIGHT;
+				feet[2] = eye[2] + dir[2] * 1.5f;
+			} else {
+				lf_session_get_player_position(self->session, feet);
+			}
 			lf_hit_numbers_add_heal(self->numbers, health - self->last_health, feet);
 		}
 	}

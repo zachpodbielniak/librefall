@@ -285,8 +285,10 @@ refresh(LfUiWindows *w)
 		line = row_text(rule, index);
 		{
 			g_autofree gchar *label = g_strconcat(base, "Label", NULL);
+			/* gaps (G10): a rule with several conditions is cut short of the On button (166 units) */
+			g_autofree gchar *fitted = lf_ui_win_ellipsize(w, line, 164.0f);
 
-			lf_ui_win_set_text(w, label, line);
+			lf_ui_win_set_text(w, label, fitted);
 		}
 		g_clear_pointer(&line, g_free);
 		button = lf_ui_win_getf(w, LF_TYPE_UI_BUTTON, "%sToggle", base);
