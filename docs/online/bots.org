@@ -1,0 +1,135 @@
+#+title: Server bots
+#+description: The realm's bots (M17, U17.3): U17.2's brains on the server's player entities, bot identities without a connection, the mirror of a server-run room, fill-ins for parties, crews for dungeons and empty places, leaving when players come, the load test of a realm
+#+authors: Zach Podbielniak
+#+categories: librefall online bots m17
+#+created: 2026-10-18T18:00:00-04:00
+#+updated: 2026-10-18T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The bot brains of U17.2 ([[file:../bots/bots.org][bots/bots.org]]) drive companions in a single-player session.  U17.3 ([[file:../design/m17-contract.org][m17-contract.org]]) puts the same brains on the realm server: =LfServerBots= (=src/online/lf-server-bots.h=, owned by =LfServer=, =lf_server_get_bots()=) plays bots that are players of the realm in every way a client can see: a seat, a replicated body, a realm character, a member of a group.  They fill parties a player asks for, keep dungeons and empty places of the realm busy, and give their place to people.
+
+The server runs its rooms without a session ([[file:world.org][world.org]]): foes, players and loot are the shared world's own records.  A brain perceives =LfEntity= bodies and acts through =LfActor=, so the server mirrors each room a bot is in and implements the actor on the mirrored bodies:
+
+#+begin_example
+ LfServer (on_tick, 50 ms)
+   lf_server_groups_tick()
+   lf_server_world_tick()            the rooms run: foes, rest, respawns
+   lf_server_bots_tick()
+     mirror   room with bots -> LfServerBody per foe / player (from the world's records)
+     parties  server group   -> LfServerBotParty (members' LfServerActors, the focus)
+     brains   lf_bot_step() for every bot (the actor's motor: walking, blows)
+              lf_bot_think() for at most bots-thinks-per-tick bots (round robin)
+     balance  fill-ins follow / leave, crews shrink, a crew leader hunts
+
+ LfBot --LfActor--> LfServerActor --> lf_server_world_handle(bot, world-action ...)
+                                  --> lf_server_place_bot(bot, ...)
+#+end_example
+
+Nothing of a bot is stored: its seat, its body and its realm character are a guest's, its group membership is left out of the groups record, and the server's stop logs every bot out before it saves.
+
+* Identities without a connection
+
+A bot is a player the server runs itself:
+
+- *a seat*: a /local session/ of libregnum's =LrgMmoRealm= (=lrg_mmo_realm_login_local()=, libregnum branch =feat/m17-server-bots=, libregnum's =docs/modules/mmo/index.org=): the realm picks its peer id from =LRG_MMO_REALM_LOCAL_PEER_BASE= on (transports use ids below it), it takes a seat and the room's occupancy like any player and is never expired as idle;
+- *an account* =bot-N= (=LF_SERVER_BOT_PREFIX=, =lf_server_account_is_bot()=): the account service refuses to register, create or log in any account of that prefix, so no person can take a bot's name;
+- *a body*: the server publishes it like a player's (=LF_ONLINE_ENTITY_PLAYER=) with the flag =LF_ONLINE_PLAYER_FLAG_BOT=, so clients may mark the name;
+- *a realm character*: the server's "player-joined" makes it a guest's (never stored); =LfServerBots= shapes it by role and level (=lf_server_world_shape_guest()=: class, level, health, spell points, attributes);
+- *messages*: what the server sends a bot goes to =LfServer::bot-message= instead of a socket; the bots count the world's refusals there and answer the groups' loot rolls ("pass": a bot never takes a player's loot) and ready checks ("ready"), one tick later so the groups are never re-entered.
+
+=lf_server_add_bot()=, =lf_server_remove_bot()=, =lf_server_place_bot()=, =lf_server_is_player_bot()=, =lf_server_get_bot_count()= are the server's side (=lf_server_get_player_count()= counts people only; the realm's peak and log-in counters never count bots).  The server's account index (=find_account()=, a hash table since U17.3) keeps every lookup of a crowded realm cheap.
+
+* The mirror and the actor
+
+=LfServerBody= (=src/online/lf-server-actor.h=) is an =LfEntity= standing for one body of a server-run room: a foe (by its replicated entity id: health, level, position, heading, the account it fights) or a player (by account: position, heading, health, spell points, level, life).  The mirror is refreshed from the world at the start of every bots' tick; a bot's own requests update it at once (its moves, the foe it struck, the foe it taunted, the patient it healed, the pile it took from), and =foe-died= / =player-died= mark the fallen at once.  =lf_server_bots_check_mirror()= compares every mirrored body with the server's own records (the tests run it every simulated second).
+
+=LfServerActor= implements =LfActor= on such a body.  A /driven/ actor is a bot; a player's actor (not driven) only lets the brains see a person as their leader or a member:
+
+| Brain's intent | What the server does |
+|----------------+----------------------|
+| =move_to= | the motor walks (3 units/s) or runs (5) straight to the point (the server has no room geometry; its foes walk straight too) and moves the authoritative body |
+| =engage= | in =melee-reach=, one blow per =attack-interval= on the world's clock (never refused as "too fast"); the difficulty's aim error wastes a share of them (=aim / 90=, never sent); the rest are world-action =attack= |
+| =take_from_pile= | world-action =take= (item 0: the gold) |
+| =taunt= | world-action =taunt= within =foe-aggro-radius= (out of it the tank closes in first) |
+| =cast_heal= | world-action =heal= (=LF_SERVER_WORLD_HEAL_COST= spell points, within =LF_SERVER_WORLD_HEAL_RANGE=) |
+| =set_resting= | world-action =rest= / =stop-rest= (not while a foe fights the bot: the realm would refuse it) |
+| =say= | =LfServerBots::chat= (the realm's chat channel is U16.2's) |
+
+Every request goes through =lf_server_world_handle()=, the entry a client's message takes, so a bot obeys exactly the rules a player does.  The actor's senses (=list_bodies=, =is_hostile=, =get_foe_target=, =list_piles=) are the interface methods U17.3 added to =LfActor= ([[file:../bots/bots.org][bots/bots.org]], "The actor layer"); a server body has no session (=get_session= is =NULL=).
+
+* Parties
+
+=LfServerBotParty= (=src/online/lf-server-bot-party.h=) implements =LfBotParty= over a server group (U16.3, [[file:parties.org][parties.org]]): its members' actors (bots and people alike), its leader, and its focus: the foe the leader struck last (the realm character's last target), while it lives.  The bots rebuild every party twice a second from the groups.  Bots join and leave groups with the groups' own messages (the leader's invite, the bot's accept, the bot's leave), so every rule of U16.3 holds for them.
+
+* Fill-ins
+
+A player asks for bots with the slash command =/bots= ([[file:../manual/online.org][manual/online.org]]), which sends the world action =bots= (=LF_WORLD_ACTION_BOTS=: text =fill [ROLE ...]=, =dismiss= or =list=, number the count; =lf_server_bots_fill_party()= / =lf_server_bots_dismiss()= on the server):
+
+- only a player alone or the leader of a party (not a raid) may ask; the bots take the player's level and stand beside the player;
+- the roles asked for come first (=tank=, =healer=, =damage=), then what the party lacks: a tank, a healer, then damage;
+- never more than =bots-party-size= members or =bots-max= bots;
+- each joins the player's group and follows its leader (the brain's =follow= command with the group as its party); when the leader goes to another room the bot follows at once (party travel proper is M19's);
+- a fill-in leaves when its player and its leader are gone, when it no longer is in a group, and when people make the group larger than =bots-party-size=; when the leader invites a person into a full party, a bot leaves first so the invitation fits;
+- the answer comes as a notice ("Bots joined: ...", "Bots dismissed: N", "Your bots: ...").
+
+* Crews: dungeons and empty places
+
+Every room of =bots-rooms= (room keys separated by semicolons) is kept at =bots-per-room= bots and people: a crew of bots at =bots-level= (a tank, a healer, then damage) stands at the room's start (the plan's spawn), forms a group under its first bot and plays the room.  The crew's leader /hunts/: it holds (=LF_BOT_COMMAND_HOLD=) at a point that moves to the room's nearest living foe each second (=lf_bot_set_hold_point()=), and the others follow and fight beside it.  As people enter the room the crew shrinks (its newest bots leave first); once they are gone the crew is brought back by the check that runs on the realm clock: the realm event =bots-fill= (=LF_SERVER_BOTS_FILL_EVENT=, every =bots-fill-period= game seconds, =lf_server_world_schedule()=) and once at the first tick (=lf_server_bots_fill_rooms()=).
+
+* Leaving when people come
+
+- a crew shrinks as people enter its room (above);
+- a full party sheds a bot for the person its leader invites, and any party with more members than =bots-party-size= sheds bots;
+- a full realm: when a person logs in and every seat is taken, a bot gives its seat (=lf_server_bots_make_room()=: a crew's newest first, then a fill-in) and the person is admitted;
+- the server's stop logs every bot out (=lf_server_bots_clear()=) before the groups and the world are saved.
+
+* Doors and other world actions
+
+=lf_server_actor_request()= asks the world for any action a client may (=lf_server_world_handle()=, all of a player's rules), and =lf_server_actor_open_door()= tries a locked door the way a player does: U17.1's classic pick (=pick=, a failed lock not tried again until the skill changes), else a bash (=bash=); a magically held lock never opens.  The brains themselves never meet a door (the server's rooms have no geometry, the bots walk straight), so these are seams for M19.  A fast journey (=travel=) is the client's to finish after the realm's wait: a bot follows its leader into the new room instead.
+
+* The realm's rules the bots brought
+
+The shared world gained what the brains' roles need, for every player:
+
+- *spell points*: a realm character has its intelligence's worth of spell points (a bot: by its role), full at join and on respawn (half), regained by resting at =rest-heal-rate=; never stored;
+- *the heal spell* (world action =heal=): the caster pays =LF_SERVER_WORLD_HEAL_COST= (10) spell points, the patient (an account in the same room, within =LF_SERVER_WORLD_HEAL_RANGE=, 12 units) regains 5 .. 10 plus 1 .. 3 per caster level, at most once per =LF_SERVER_WORLD_HEAL_SECONDS=;
+- *the taunt* (world action =taunt=): a living foe within =foe-aggro-radius= turns on the player, at most once per =LF_SERVER_WORLD_TAUNT_SECONDS= (3);
+- *the last target*: the foe a player struck last is the party's focus for its bots.
+
+* Server keys
+
+=bots-enabled= (=false=), =bots-max= (32), =bots-party-size= (5), =bots-rooms= (empty), =bots-per-room= (4), =bots-level= (5), =bots-difficulty= (=normal=), =bots-loot= (=none=), =bots-fill-period= (600), =bots-thinks-per-tick= (64): [[file:server-admin.org][server-admin.org]].  =lf_server_config_validate()= refuses an unknown difficulty or loot rule and a word of =bots-rooms= that is no room key.
+
+* State
+
+No layout of the server's state changed: =LF_SERVER_STATE_FORMAT= stays 3 and no section version moved, so there is no conversion step and no new fixture.  What changed is what is written: a group is stored with its people only (a group left with fewer than two people is not stored, a bot leader or master looter gives way to the first person), a stored group never brings a bot back (=lf_server_groups_load()= skips =bot-= members), and a bot's realm character, being a guest's, is never written ([[file:state.org][state.org]]).
+
+* The load test of a realm
+
+=tests/test-server-bots.c= "/server-bots/load" runs N bots (=LF_BOT_LOAD_COUNT=, default 100) in N / 5 dungeon rooms of ten foes each (respawning after 20 s, so the bots fight all along) for a simulated minute (=LF_BOT_LOAD_SECONDS=, default 60) of 50 ms ticks, without the network (=lf_server_bots_advance()=: the world, the groups, the bots).  It times the realm's whole tick, checks the mirror against the server every simulated second, asserts no world request was refused and that, after =lf_server_bots_clear()= and the server's end, no seat, group, mirror or body is left (=lf_server_body_get_live_count()=).
+
+Numbers on the build host (24 cores, other builds running, release build, unbudgeted thinking: =bots-thinks-per-tick= 1000, every bot thinks every 0.1 s):
+
+| Bots | Rooms / foes | Realm tick, average | Realm tick, worst | Bots' share, average | Thinks | Requests | Refusals | Kills |
+|------+--------------+---------------------+-------------------+----------------------+--------+----------+----------+-------|
+| 100 | 20 / 200 | 0.5 .. 0.7 ms | 15 .. 22 ms | 0.4 .. 0.6 ms | 60 100 | 4 177 | 0 | 601 |
+| 200 | 40 / 400 | 1.0 .. 1.3 ms | 15 .. 19 ms | 0.8 .. 1.1 ms | 120 200 | 8 566 | 0 | 1 205 |
+| 500 | 100 / 1 000 | 4.1 ms | 16 ms | 3.1 ms | 300 500 | 21 758 | 0 | 3 297 |
+| 1 000 | 200 / 2 000 | 9.7 ms | 29 ms | 6.8 ms | 601 000 | 52 514 | 0 | 7 998 |
+
+The tick is 50 ms, so a realm of 200 bots spends about 2 % of it, and 1 000 bots fit with room to spare; the cost grows linearly with the bots.  The worst ticks are single spikes (the first fill logs every crew in at once: 20 .. 170 ms for 100 .. 1 000 bots, once).  The test asserts an average below 25 ms.  With the default budget of 64 thinks per tick a realm of 1 000 bots thinks each bot about every 0.8 s instead of every 0.1 s.
+
+* Tests
+
+=tests/test-server-bots.c= (7 cases, a plaintext realm on 127.0.0.1 with guest clients): identities (bad names and places refused, the flagged body a client sees, no registration of =bot-= accounts, a full realm's seat for a player, nothing stored), fill-ins (=/bots fill tank healer= as the client sends it; the tank taunts, the healer heals, the foe falls, no refusal, the mirror agrees; they follow the player; a full party makes room for an invited person; the follower goes along into another room; dismiss; a fill-in leaves with its player; only the leader asks), doors (a magic lock holds, a plain one is picked or bashed open), crews (a crew per room at the first tick, the leader's hunt of a far foe, shrinking as a person comes, back on the =bots-fill= event, seats given up crews first), answers (the bots answer a ready check), state (a group stored without its bots, no bot character, no bot back after a restart), load (above).  libregnum: =/mmo/realm/local=.
+
+* What is left
+
+- Bots walk straight lines (the server has no room geometry, U17.1's foes neither) and fight in melee only; no bows, no spells but the heal, no potions on the server.
+- A fill-in follows its leader into another room at once (instant, at the leader's spot): real party travel and shared quests are M19's group finder.
+- Bots never speak on a channel players read: =LfServerBots::chat= carries their lines for U16.2's chat.
+- The brains' looting works on the server's piles (=bots-loot=), but the default is =none= so bots never take what people could; in a group, a body's items go through the group's rule (the bots pass on rolls).
+- Run once with real data (after merging U17.1's real-dungeon plans): =librefall-server --set arena2=.../ARENA2 --set bots-enabled=true --set "bots-rooms=dungeon:109,158" --set bots-level=8= brings a crew of five into Privateer's Hold, which hunts its real foes: 22 kills in the first minute, 34 after two, no death, 0 of 177 requests refused, 0.4 .. 0.65 ms of bot work per tick.  No window or play script with bots on a realm (the realm needs two processes; the GTests drive the real server and clients).
+- The client's =/bots= slash command is not covered by a test of its own (the GTests send the same world action the command sends).

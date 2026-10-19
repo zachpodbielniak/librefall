@@ -59,6 +59,32 @@ G_BEGIN_DECLS
  */
 #define LF_SERVER_WORLD_MAILBOX (32)
 
+/**
+ * LF_SERVER_WORLD_HEAL_COST:
+ * Spell points the realm's heal spell costs (%LF_WORLD_ACTION_HEAL;
+ * U17.3).  A realm character has its intelligence's worth of spell
+ * points, full at join and on rest; they are never stored.
+ */
+#define LF_SERVER_WORLD_HEAL_COST (10)
+
+/**
+ * LF_SERVER_WORLD_HEAL_RANGE:
+ * World units within which the heal spell reaches the other player.
+ */
+#define LF_SERVER_WORLD_HEAL_RANGE (12.0)
+
+/**
+ * LF_SERVER_WORLD_HEAL_SECONDS:
+ * Seconds between two heal spells of one player.
+ */
+#define LF_SERVER_WORLD_HEAL_SECONDS (1.0)
+
+/**
+ * LF_SERVER_WORLD_TAUNT_SECONDS:
+ * Seconds between two taunts of one player (%LF_WORLD_ACTION_TAUNT).
+ */
+#define LF_SERVER_WORLD_TAUNT_SECONDS (3.0)
+
 #define LF_TYPE_SERVER_WORLD (lf_server_world_get_type())
 G_DECLARE_FINAL_TYPE(LfServerWorld, lf_server_world, LF, SERVER_WORLD, GObject)
 

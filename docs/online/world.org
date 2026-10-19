@@ -89,6 +89,10 @@ A fast journey does not skip the realm's time either, and the realm decides it. 
 
 The game then makes exactly that journey (=lf_travel_execute_decided()=): the arrival pixel, the minutes, the realm's price taken from the player's gold, the ambush spawned when it was cut short; afterwards the session's clock is set back to the realm's.  The realm clock never moved for the trip.
 
+** Spell points, the heal spell and the taunt (U17.3)
+
+What the server's bots ([[file:bots.org][bots.org]]) need of the realm, for every player: a realm character has its intelligence's worth of spell points (never stored: full at join, half on respawning, regained at =rest-heal-rate= while resting, and resting lasts until health and spell points are full).  =world-action heal= with a playing account (the caster's own when empty) costs =LF_SERVER_WORLD_HEAL_COST= (10) spell points and restores 5 .. 10 plus 1 .. 3 per caster level to a living player in the same room within =LF_SERVER_WORLD_HEAL_RANGE= (12 units), at most once per =LF_SERVER_WORLD_HEAL_SECONDS= (1); the patient hears =healed= (the caster's name, the health now).  =world-action taunt= on a living foe within =foe-aggro-radius= turns it on the player, at most once per =LF_SERVER_WORLD_TAUNT_SECONDS= (3).  Refusals as for every action (=nobody to heal=, =out of reach=, =too fast=, =not enough spell points=, =no foe to taunt there=, =too far to taunt=).  The foe a player struck last is kept (a bot party's focus).  =world-action bots= is answered by the realm's bots, or refused ("this realm has no bots").
+
 * Signed receipts
 
 Every important transaction gets a receipt =(stxsay)=: kind, serial, Unix time, body (=key=value= pairs separated by =;=, =lf_world_receipt_get_field()=) and the HMAC-SHA256 of the normal form of =(kind, serial, time, body)= with the server's 32-byte key.  =lf_server_world_verify()= recomputes it and compares in constant time: a changed body, serial, time, kind or MAC, a short MAC or anything that is no receipt is refused.  The serial is stored (=receipts= v1 of the =world= record), so serials never repeat.

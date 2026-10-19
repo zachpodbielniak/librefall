@@ -602,6 +602,24 @@ lf_entity_set_magicka(
 	vitals_changed(self);
 }
 
+/* U17.3: the maximum given outright (a mirrored body) */
+void
+lf_entity_set_max_magicka(
+	LfEntity *self,
+	gint      max_magicka
+){
+	LfEntityPrivate *priv;
+
+	g_return_if_fail(LF_IS_ENTITY(self));
+
+	priv = get_priv(self);
+	if (priv->max_magicka == MAX(max_magicka, 0))
+		return;
+	priv->max_magicka = MAX(max_magicka, 0);
+	priv->magicka = MIN(priv->magicka, priv->max_magicka);
+	vitals_changed(self);
+}
+
 void
 lf_entity_get_vital_fractions(
 	LfEntity *self,

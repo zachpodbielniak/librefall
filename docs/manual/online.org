@@ -106,6 +106,15 @@ On a realm that runs its rooms ([[file:../online/world.org][online/world.org]]),
 - *Journeys*: fast travel does not skip time online either.  When you pick a destination on the travel map the realm makes you wait a little in real time instead (half a second per hour of the trip by default, at most a minute); stand still, and when the wait is over the realm decides the journey: its price (inns, passage) is taken from your realm character's gold and yours, and on a realm that allows it an ambush may cut it short.  You set out only from outside, and the realm does not count your horse, cart, ship or guild discounts.  Moving away or a foe attacking you ends the wait (move to give up).  The others in the place hear that you set out.
 - *Cloud saves*: =/cloud save SLOT= stores one of your save slots on the realm (save the game first: the slot goes up as it is on disk), =/cloud= lists them, =/cloud load SLOT= brings one back as a new save slot (named after it, or =SLOT-cloud= when you already have one of that name: nothing of yours is overwritten), =/cloud delete SLOT= removes one.  The realm keeps five per account by default and converts old saves to the current version; guests have none.
 
+* Bots
+
+A realm may run bots (its host decides: [[file:../online/bots.org][online/bots.org]]).  They look like players (their names may carry a mark), fight beside you or in the dungeons, and always give way to people.
+
+- =/bots fill= asks for a bot for your party; =/bots fill 2 tank healer= for two of those roles (=tank=, =healer=, =damage=; without roles you get what the party lacks: a tank, a healer, then damage).  You must be alone or your party's leader.  They take your level, join your party, follow you into every place and fight with you: the tank draws the foes to itself, the healer heals whoever is hurt, all strike the foe you strike.
+- =/bots= (or =/bots list=) lists your bots; =/bots dismiss= sends them away.  They also leave when you log out, when a person joins and the party would be too large (when you invite somebody into a full party a bot leaves first), and when the realm is full and a person wants to log in.
+- They never roll for loot (they pass) and answer ready checks at once.
+- Some places of a realm have a crew of bots of their own while too few people are there; as people come the crew leaves.
+
 * What a realm shares in M16
 
 M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies and names, chat, emotes, dice, friends and the staff's tools are in [[file:chat.org][chat.org]], parties and raid groups above; the shared foes, doors and loot came with M17 (above).  Your save stays on your computer: quests and the rest of your game are your own; the realm keeps its realm character beside it.

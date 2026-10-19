@@ -713,6 +713,11 @@
 #include "online/lf-server-session-source.h"
 #include "online/lf-online-world.h"
 
+/* M17 (U17.3): server bots */
+#include "online/lf-server-actor.h"
+#include "online/lf-server-bot-party.h"
+#include "online/lf-server-bots.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

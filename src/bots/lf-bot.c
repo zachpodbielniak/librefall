@@ -362,14 +362,13 @@ is_friend(
 	       (self->party != NULL && lf_bot_party_has_entity(self->party, entity));
 }
 
-/* whom @foe's AI fights, NULL when it fights nobody */
+/* whom @foe fights (its AI's target), NULL when it fights nobody */
 static LfEntity *
-foe_target(LfEntity *foe)
-{
-	LfEnemyAi *ai;
-
-	ai = LF_IS_ENEMY(foe) ? lf_enemy_get_ai(LF_ENEMY(foe)) : NULL;
-	return ai != NULL ? lf_enemy_ai_get_target(ai) : NULL;
+foe_target(
+	LfBot    *self,
+	LfEntity *foe
+){
+	return lf_actor_get_foe_target(self->actor, foe);
 }
 
 /* a body that fights at range (bows) */
@@ -439,6 +438,9 @@ set_behaviour(
 		return;
 	previous = self->behaviour;
 	self->behaviour = behaviour;
+	/* an actor that rests by itself is told (U17.3: the realm's rest) */
+	if (behaviour == LF_BOT_BEHAVIOUR_REST || previous == LF_BOT_BEHAVIOUR_REST)
+		lf_actor_set_resting(self->actor, behaviour == LF_BOT_BEHAVIOUR_REST);
 	if (behaviour == LF_BOT_BEHAVIOUR_REST)
 		lf_bot_chat(self, LF_BOT_CHAT_REASON_REST, FALSE);
 	g_signal_emit(self, signals[SIGNAL_BEHAVIOUR_CHANGED], 0, (gint)behaviour, (gint)previous);
@@ -484,13 +486,16 @@ is_foe(
 ){
 	LfEntity *target;
 
-	if (!LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
-	    lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY || is_friend(self, entity))
+	if (lf_entity_is_dead(entity) || lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY ||
+	    is_friend(self, entity))
 		return FALSE;
-	if (lf_enemy_is_hostile(LF_ENEMY(entity)))
+	if (lf_actor_is_hostile(self->actor, entity))
 		return TRUE;
+	/* in a session only enemies are foes (never the player or a townsperson) */
+	if (lf_actor_get_session(self->actor) != NULL && !LF_IS_ENEMY(entity))
+		return FALSE;
 	/* a passive one that fights the party is a foe too */
-	target = foe_target(entity);
+	target = foe_target(self, entity);
 	return target != NULL && is_friend(self, target);
 }
 
@@ -508,29 +513,28 @@ perceive(
 	const gfloat *leader_feet
 ){
 	g_autoptr(GHashTable) still = NULL;
+	g_autoptr(GPtrArray) bodies = NULL;
 	GPtrArray *noticed;
 	GHashTableIter iter;
 	gpointer key;
-	LfEntityManager *manager;
-	LfSession *session;
 	guint i;
 
 	noticed = g_ptr_array_new();
-	session = lf_actor_get_session(self->actor);
-	manager = session != NULL ? lf_session_get_entities(session) : NULL;
-	if (manager == NULL) {
+	/* the session's entities, or what a server body senses in its room */
+	bodies = lf_actor_list_bodies(self->actor);
+	if (bodies == NULL || bodies->len == 0) {
 		g_hash_table_remove_all(self->seen);
 		return noticed;
 	}
 	still = g_hash_table_new(g_int64_hash, g_int64_equal);
-	for (i = 0; i < lf_entity_manager_get_count(manager); i++) {
+	for (i = 0; i < bodies->len; i++) {
 		LfEntity *entity;
 		gfloat position[3];
 		gboolean near;
 		gint64 load_id;
 		gdouble *first;
 
-		entity = lf_entity_manager_get_entity(manager, i);
+		entity = (LfEntity *)g_ptr_array_index(bodies, i);
 		if (entity == NULL || !is_foe(self, entity))
 			continue;
 		lf_entity_get_position(entity, position);
@@ -622,7 +626,7 @@ allowed_foes(
 		gboolean ok;
 
 		foe = (LfEntity *)g_ptr_array_index(noticed, i);
-		fights = foe_target(foe);
+		fights = foe_target(self, foe);
 		/* a foe that fights the bot is always fought back */
 		if (fights != NULL && fights == my_body(self)) {
 			g_ptr_array_add(allowed, foe);
@@ -682,7 +686,7 @@ best_target(
 			gfloat distance;
 
 			foe = (LfEntity *)g_ptr_array_index(foes, i);
-			fights = foe_target(foe);
+			fights = foe_target(self, foe);
 			if (fights == NULL || fights == my_body(self) || !is_friend(self, fights))
 				continue;
 			distance = entity_flat_distance(foe, guard);
@@ -787,16 +791,16 @@ wounded_member(LfBot *self)
 static gboolean
 loot_wanted(
 	LfBotLootRule  rule,
-	LfItem        *item
+	gint           value,
+	gboolean       currency
 ){
 	switch (rule) {
 	case LF_BOT_LOOT_RULE_ALL:
 		return TRUE;
 	case LF_BOT_LOOT_RULE_VALUABLES:
-		return lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY ||
-		       lf_item_get_value(item) >= LF_BOT_VALUABLE_VALUE;
+		return currency || value >= LF_BOT_VALUABLE_VALUE;
 	case LF_BOT_LOOT_RULE_GOLD:
-		return lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY;
+		return currency;
 	case LF_BOT_LOOT_RULE_NONE:
 	default:
 		return FALSE;
@@ -811,87 +815,91 @@ effective_loot_rule(LfBot *self)
 	return self->loot_rule;
 }
 
-/* the nearest pile or body with something the rule takes */
-static LfContainer *
+/* the nearest pile or body with something the rule takes (a new reference) */
+static LfBotPile *
 pile_to_loot(
 	LfBot        *self,
 	const gfloat *feet,
 	const gfloat *leader_feet
 ){
-	LfLootSystem *loot;
-	LfSession *session;
-	LfContainer *best;
+	g_autoptr(GPtrArray) piles = NULL;
+	LfBotPile *best;
 	LfBotLootRule rule;
 	gfloat radius;
 	gfloat best_distance;
 	guint i;
 
 	rule = effective_loot_rule(self);
-	session = lf_actor_get_session(self->actor);
-	loot = session != NULL ? lf_session_get_loot(session) : NULL;
-	if (rule == LF_BOT_LOOT_RULE_NONE || loot == NULL)
+	if (rule == LF_BOT_LOOT_RULE_NONE)
+		return NULL;
+	/* the session's containers, or the room's on the server (U17.3) */
+	piles = lf_actor_list_piles(self->actor);
+	if (piles == NULL)
 		return NULL;
 	radius = (self->personality & LF_BOT_PERSONALITY_LOOT_GREEDY) != 0 ? LF_BOT_LOOT_RADIUS * 2.0f :
 	         LF_BOT_LOOT_RADIUS;
 	best = NULL;
 	best_distance = radius;
-	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
-		LfContainer *container;
-		LfItemCollection *items;
+	for (i = 0; i < piles->len; i++) {
+		LfBotPile *pile;
 		LfEntity *owner;
 		gfloat position[3];
 		gfloat distance;
 		gboolean wanted;
 		guint j;
 
-		container = lf_loot_system_get_container(loot, i);
-		owner = lf_container_get_entity(container);
+		pile = (LfBotPile *)g_ptr_array_index(piles, i);
+		owner = lf_bot_pile_get_owner(pile);
 		/* never a member's body (a fallen companion, the player) */
 		if (owner != NULL && is_friend(self, owner))
 			continue;
-		lf_container_get_position(container, position);
+		lf_bot_pile_get_position(pile, position);
 		distance = flat_distance(position, feet);
 		if (distance > best_distance || fabsf(position[1] - feet[1]) > 3.0f)
 			continue;
 		if (leader_feet != NULL && flat_distance(position, leader_feet) > LOOT_LEASH)
 			continue;
-		items = lf_container_get_items(container);
 		wanted = FALSE;
-		for (j = 0; j < lf_item_collection_get_count(items) && !wanted; j++)
-			wanted = loot_wanted(rule, lf_item_collection_get_item(items, j));
+		for (j = 0; j < lf_bot_pile_get_count(pile) && !wanted; j++) {
+			gint value;
+			gboolean currency;
+
+			lf_bot_pile_get_item(pile, j, &value, &currency);
+			wanted = loot_wanted(rule, value, currency);
+		}
 		if (!wanted)
 			continue;
-		best = container;
+		best = pile;
 		best_distance = distance;
 	}
-	return best;
+	return best != NULL ? lf_bot_pile_ref(best) : NULL;
 }
 
-/* takes what the rule wants from @container; the stacks taken */
+/* takes what the rule wants from @pile; the stacks taken */
 static guint
 take_from(
-	LfBot       *self,
-	LfContainer *container
+	LfBot     *self,
+	LfBotPile *pile
 ){
-	g_autoptr(GPtrArray) wanted = NULL;
-	LfItemCollection *items;
+	g_autoptr(GArray) wanted = NULL;
 	LfBotLootRule rule;
 	guint taken;
 	guint i;
 
 	rule = effective_loot_rule(self);
-	items = lf_container_get_items(container);
-	wanted = g_ptr_array_new_with_free_func(g_object_unref);
-	for (i = 0; i < lf_item_collection_get_count(items); i++) {
-		LfItem *item;
+	wanted = g_array_new(FALSE, FALSE, sizeof(guint64));
+	for (i = 0; i < lf_bot_pile_get_count(pile); i++) {
+		guint64 id;
+		gint value;
+		gboolean currency;
 
-		item = lf_item_collection_get_item(items, i);
-		if (loot_wanted(rule, item))
-			g_ptr_array_add(wanted, g_object_ref(item));
+		id = lf_bot_pile_get_item(pile, i, &value, &currency);
+		if (loot_wanted(rule, value, currency))
+			g_array_append_val(wanted, id);
 	}
 	taken = 0;
 	for (i = 0; i < wanted->len; i++) {
-		if (lf_actor_take(self->actor, container, (LfItem *)g_ptr_array_index(wanted, i)))
+		if (lf_actor_take_from_pile(self->actor, pile, g_array_index(wanted, guint64, i)))
 			taken++;
 	}
 	return taken;
@@ -1085,7 +1093,7 @@ think_fight(
 	lf_actor_engage(self->actor, target, self->skill.aim_error);
 
 	/* --- the tank holds the foe's attention --- */
-	if (self->role == LF_BOT_ROLE_TANK && foe_target(target) != my_body(self) &&
+	if (self->role == LF_BOT_ROLE_TANK && foe_target(self, target) != my_body(self) &&
 	    self->clock >= self->taunt_ready) {
 		self->taunt_ready = self->clock + TAUNT_SECONDS;
 		if (lf_actor_taunt(self->actor, target)) {
@@ -1118,8 +1126,8 @@ think_calm(
 	const gfloat *feet,
 	const gfloat *leader_feet
 ){
+	g_autoptr(LfBotPile) pile = NULL;
 	LfActor *leader;
-	LfContainer *pile;
 	LfEntity *body;
 	gfloat threat_distance;
 	gfloat slot[3];
@@ -1138,7 +1146,7 @@ think_calm(
 		if (pile != NULL) {
 			gfloat position[3];
 
-			lf_container_get_position(pile, position);
+			lf_bot_pile_get_position(pile, position);
 			set_behaviour(self, LF_BOT_BEHAVIOUR_LOOT);
 			if (flat_distance(position, feet) > LOOT_REACH) {
 				walk(self, position, LOOT_REACH * 0.7f, FALSE);
@@ -1290,7 +1298,7 @@ lf_bot_step(
 	/* --- a resting companion body recovers (the player rests the game's way) --- */
 	body = my_body(self);
 	if (self->behaviour == LF_BOT_BEHAVIOUR_REST && body != NULL && !LF_IS_PLAYER(body) &&
-	    !lf_entity_is_dead(body)) {
+	    !lf_entity_is_dead(body) && !lf_actor_rests_itself(self->actor)) {
 		gint whole;
 
 		self->rest_health += (gdouble)lf_entity_get_max_health(body) * REST_HEALTH_RATE * delta;
@@ -1593,6 +1601,18 @@ lf_bot_set_command(
 	self->retarget_at = 0.0;
 	if (command == LF_BOT_COMMAND_HOLD || command == LF_BOT_COMMAND_REST)
 		self->has_hold = lf_actor_get_position(self->actor, self->hold_point);
+}
+
+void
+lf_bot_set_hold_point(
+	LfBot        *self,
+	const gfloat *point
+){
+	g_return_if_fail(LF_IS_BOT(self));
+
+	self->has_hold = point != NULL;
+	if (point != NULL)
+		memcpy(self->hold_point, point, sizeof(self->hold_point));
 }
 
 LfBotLootRule

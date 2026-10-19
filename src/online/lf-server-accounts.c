@@ -457,9 +457,10 @@ do_authenticate(
 			return NULL;
 		}
 		if (!lf_online_account_is_valid(job->account) ||
-		    g_str_has_prefix(job->account, GUEST_PREFIX)) {
+		    g_str_has_prefix(job->account, GUEST_PREFIX) ||
+		    lf_server_account_is_bot(job->account)) {
 			refuse(error, LF_ONLINE_REFUSAL_INVALID_NAME,
-			       "account names are 1 to 64 letters, digits, _ or - and not guest-...");
+			       "account names are 1 to 64 letters, digits, _ or - and not guest-... or bot-...");
 			return NULL;
 		}
 		if (!lrg_mmo_auth_register(self->auth, job->account, job->secret, &local)) {
@@ -472,7 +473,7 @@ do_authenticate(
 	case LF_ONLINE_MODE_LOGIN:
 	default:
 		if (!lf_online_account_is_valid(job->account) ||
-		    g_str_has_prefix(job->account, GUEST_PREFIX)) {
+		    g_str_has_prefix(job->account, GUEST_PREFIX) || lf_server_account_is_bot(job->account)) {
 			refuse(error, LF_ONLINE_REFUSAL_INVALID_NAME, "not a valid account name");
 			return NULL;
 		}
@@ -513,7 +514,8 @@ run_job(
 			break;
 		case JOB_CREATE:
 			if (!lf_online_account_is_valid(job->account) ||
-			    g_str_has_prefix(job->account, GUEST_PREFIX)) {
+			    g_str_has_prefix(job->account, GUEST_PREFIX) ||
+			    lf_server_account_is_bot(job->account)) {
 				refuse(&error, LF_ONLINE_REFUSAL_INVALID_NAME, "not a valid account name");
 				break;
 			}

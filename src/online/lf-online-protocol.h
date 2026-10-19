@@ -445,6 +445,15 @@ GType lf_online_notice_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_ONLINE_NOTICE_KIND (lf_online_notice_kind_get_type())
 
 /**
+ * LF_ONLINE_PLAYER_FLAG_BOT:
+ * The flag of a player body (%LF_ONLINE_ENTITY_PLAYER) that is one of the
+ * realm's bots (M17 U17.3): a client may mark its name.  Bit 27, above
+ * the look, pose, party slot, role and guest bits of
+ * lf_online_player_flags_pack() (U16.2).
+ */
+#define LF_ONLINE_PLAYER_FLAG_BOT (1u << 27)
+
+/**
  * LfOnlineEntityKind:
  * @LF_ONLINE_ENTITY_PLAYER: a player's body (nick "player")
  * @LF_ONLINE_ENTITY_FOE: a foe (nick "foe")

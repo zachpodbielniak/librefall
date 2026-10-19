@@ -39,6 +39,177 @@ G_BEGIN_DECLS
  */
 #define LF_ACTOR_HEAL_RANGE (12.0f)
 
+/**
+ * LfBotPile:
+ *
+ * What a brain sees of a pile or a body it may loot (U17.3): an id, a
+ * position, the body's owner (a slain foe; %NULL for a pile), and its
+ * items (an id, a name, a gold value, whether it is gold).  In a
+ * session it wraps an #LfContainer and its #LfItem<!-- -->s; on the
+ * server it describes a container of a server-run room.  Reference
+ * counted.
+ */
+typedef struct _LfBotPile LfBotPile;
+
+#define LF_TYPE_BOT_PILE (lf_bot_pile_get_type())
+
+GType lf_bot_pile_get_type(void) G_GNUC_CONST;
+
+/**
+ * lf_bot_pile_new:
+ * @id: the pile's id (a load id, a replicated entity id)
+ * @position: (array fixed-size=3): where it lies
+ * @owner: (nullable): the body it is (a slain foe), referenced
+ *
+ * Returns: (transfer full): an empty pile
+ */
+LfBotPile *
+lf_bot_pile_new(
+	guint64       id,
+	const gfloat *position,
+	LfEntity     *owner
+);
+
+/**
+ * lf_bot_pile_ref:
+ * @self: an #LfBotPile
+ *
+ * Returns: (transfer full): @self
+ */
+LfBotPile *
+lf_bot_pile_ref(LfBotPile *self);
+
+/**
+ * lf_bot_pile_unref:
+ * @self: (transfer full): an #LfBotPile
+ */
+void
+lf_bot_pile_unref(LfBotPile *self);
+
+/**
+ * lf_bot_pile_add_item:
+ * @self: an #LfBotPile
+ * @item_id: the item's id within the pile (an item uid; 0 for the gold
+ *   of a server container)
+ * @name: the item's name
+ * @value: its gold value (gold: the amount)
+ * @currency: whether it is gold
+ * @item: (nullable): the session's item
+ */
+void
+lf_bot_pile_add_item(
+	LfBotPile   *self,
+	guint64      item_id,
+	const gchar *name,
+	gint         value,
+	gboolean     currency,
+	LfItem      *item
+);
+
+/**
+ * lf_bot_pile_get_id:
+ * @self: an #LfBotPile
+ *
+ * Returns: the pile's id
+ */
+guint64
+lf_bot_pile_get_id(LfBotPile *self);
+
+/**
+ * lf_bot_pile_get_position:
+ * @self: an #LfBotPile
+ * @out_position: (out caller-allocates) (array fixed-size=3): where it lies
+ */
+void
+lf_bot_pile_get_position(
+	LfBotPile *self,
+	gfloat    *out_position
+);
+
+/**
+ * lf_bot_pile_get_owner:
+ * @self: an #LfBotPile
+ *
+ * Returns: (transfer none) (nullable): the body it is
+ */
+LfEntity *
+lf_bot_pile_get_owner(LfBotPile *self);
+
+/**
+ * lf_bot_pile_set_container:
+ * @self: an #LfBotPile
+ * @container: (nullable): the session's container (referenced)
+ */
+void
+lf_bot_pile_set_container(
+	LfBotPile   *self,
+	LfContainer *container
+);
+
+/**
+ * lf_bot_pile_get_container:
+ * @self: an #LfBotPile
+ *
+ * Returns: (transfer none) (nullable): the session's container
+ */
+LfContainer *
+lf_bot_pile_get_container(LfBotPile *self);
+
+/**
+ * lf_bot_pile_get_count:
+ * @self: an #LfBotPile
+ *
+ * Returns: the items
+ */
+guint
+lf_bot_pile_get_count(LfBotPile *self);
+
+/**
+ * lf_bot_pile_get_item:
+ * @self: an #LfBotPile
+ * @index: 0 .. count - 1
+ * @out_value: (out) (optional): its gold value
+ * @out_currency: (out) (optional): whether it is gold
+ *
+ * Returns: the item's id (0 when @index is out of range and no item
+ *   has id 0)
+ */
+guint64
+lf_bot_pile_get_item(
+	LfBotPile *self,
+	guint      index,
+	gint      *out_value,
+	gboolean  *out_currency
+);
+
+/**
+ * lf_bot_pile_get_item_name:
+ * @self: an #LfBotPile
+ * @index: 0 .. count - 1
+ *
+ * Returns: (transfer none) (nullable): its name
+ */
+const gchar *
+lf_bot_pile_get_item_name(
+	LfBotPile *self,
+	guint      index
+);
+
+/**
+ * lf_bot_pile_find_item:
+ * @self: an #LfBotPile
+ * @item_id: an item id
+ *
+ * Returns: (transfer none) (nullable): the session's item of that id
+ */
+LfItem *
+lf_bot_pile_find_item(
+	LfBotPile *self,
+	guint64    item_id
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfBotPile, lf_bot_pile_unref)
+
 #define LF_TYPE_ACTOR (lf_actor_get_type())
 
 G_DECLARE_INTERFACE(LfActor, lf_actor, LF, ACTOR, GObject)
@@ -61,6 +232,21 @@ G_DECLARE_INTERFACE(LfActor, lf_actor, LF, ACTOR, GObject)
  * @closes_in: %TRUE when engage() walks up to the foe by itself (a
  *   companion body's AI pursues); %FALSE (or %NULL) when the brain
  *   walks the actor there with move_to() (the player)
+ * @list_bodies: the bodies the actor could sense (transfer container);
+ *   %NULL: the session's entities (U17.3: a server body senses its room)
+ * @is_hostile: whether a body fights the actor's side by itself; %NULL:
+ *   a hostile #LfEnemy
+ * @get_foe_target: whom a foe fights; %NULL: its #LfEnemyAi target
+ * @list_piles: the piles and bodies around (#LfBotPile, transfer
+ *   container); %NULL: the session's loot system
+ * @take_from_pile: takes one item (by its id) of a pile; %NULL: take()
+ *   with the pile's container and item
+ * @taunt: the tank's taunt; %NULL: the body's (lf_actor_taunt())
+ * @get_heal_cost: the heal spell's spell points; %NULL: the game's cost
+ * @cast_heal: the heal spell; %NULL: the body's (lf_actor_cast_heal())
+ * @set_resting: the bot starts (%TRUE) or stops resting; an actor that
+ *   implements it recovers by itself (a server body rests the realm's
+ *   way); %NULL: the brain restores a companion body
  *
  * The action layer a bot brain uses.  Implementations keep the intent
  * (the point, the foe) until it changes; the brain sets it again every
@@ -88,6 +274,25 @@ struct _LfActorInterface {
 	void         (*say)         (LfActor      *self,
 	                             const gchar  *line);
 	gboolean     (*closes_in)   (LfActor      *self);
+
+	/* U17.3: how a body outside a session senses and acts */
+	GPtrArray   *(*list_bodies)    (LfActor     *self);
+	gboolean     (*is_hostile)     (LfActor     *self,
+	                                LfEntity    *body);
+	LfEntity    *(*get_foe_target) (LfActor     *self,
+	                                LfEntity    *foe);
+	GPtrArray   *(*list_piles)     (LfActor     *self);
+	gboolean     (*take_from_pile) (LfActor     *self,
+	                                LfBotPile   *pile,
+	                                guint64      item_id);
+	gboolean     (*taunt)          (LfActor     *self,
+	                                LfEntity    *foe);
+	gint         (*get_heal_cost)  (LfActor     *self);
+	gint         (*cast_heal)      (LfActor     *self,
+	                                LfEntity    *target,
+	                                GError     **error);
+	void         (*set_resting)    (LfActor     *self,
+	                                gboolean     resting);
 
 	/*< private >*/
 	gpointer padding[8];
@@ -208,6 +413,91 @@ lf_actor_say(
  */
 gboolean
 lf_actor_closes_in(LfActor *self);
+
+/**
+ * lf_actor_list_bodies:
+ * @self: an #LfActor
+ *
+ * The bodies the actor could sense, friends and foes alike (the brain
+ * filters them by range and side).
+ *
+ * Returns: (transfer container) (element-type LfEntity): the bodies
+ */
+GPtrArray *
+lf_actor_list_bodies(LfActor *self);
+
+/**
+ * lf_actor_is_hostile:
+ * @self: an #LfActor
+ * @body: a body it senses
+ *
+ * Returns: %TRUE when @body fights the actor's side by itself (a
+ *   hostile enemy; on the server, a foe of the room)
+ */
+gboolean
+lf_actor_is_hostile(
+	LfActor  *self,
+	LfEntity *body
+);
+
+/**
+ * lf_actor_get_foe_target:
+ * @self: an #LfActor
+ * @foe: a body it senses
+ *
+ * Returns: (transfer none) (nullable): whom @foe fights
+ */
+LfEntity *
+lf_actor_get_foe_target(
+	LfActor  *self,
+	LfEntity *foe
+);
+
+/**
+ * lf_actor_list_piles:
+ * @self: an #LfActor
+ *
+ * Returns: (transfer container) (element-type LfBotPile): the piles and
+ *   bodies around (each referenced by the array)
+ */
+GPtrArray *
+lf_actor_list_piles(LfActor *self);
+
+/**
+ * lf_actor_take_from_pile:
+ * @self: an #LfActor
+ * @pile: a pile of lf_actor_list_piles()
+ * @item_id: one of its item ids
+ *
+ * Returns: %TRUE when the item left the pile
+ */
+gboolean
+lf_actor_take_from_pile(
+	LfActor   *self,
+	LfBotPile *pile,
+	guint64    item_id
+);
+
+/**
+ * lf_actor_set_resting:
+ * @self: an #LfActor
+ * @resting: whether the bot rests now
+ */
+void
+lf_actor_set_resting(
+	LfActor  *self,
+	gboolean  resting
+);
+
+/**
+ * lf_actor_rests_itself:
+ * @self: an #LfActor
+ *
+ * Returns: %TRUE when the actor recovers by itself while resting (it
+ *   implements set_resting), so the brain leaves its health alone
+ */
+gboolean
+lf_actor_rests_itself(LfActor *self);
 
 /* --- shared actions, built on the body --- */
 

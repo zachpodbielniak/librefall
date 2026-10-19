@@ -345,7 +345,8 @@ lf_online_channel_name_normalize(const gchar *name);
  * The flags of a player's replicated body (lf_online_entity_state_new()):
  * bits 0 .. 3 the race, 4 .. 5 the gender, 6 .. 7 the outfit, 8 .. 15
  * the emote, 16 .. 23 the party slot, 24 .. 25 the role, 26 a guest;
- * 27 .. 31 are reserved (zero).  Values out of range are clamped.
+ * 27 is %LF_ONLINE_PLAYER_FLAG_BOT (the server sets it on its bots, M17);
+ * 28 .. 31 are reserved (zero).  Values out of range are clamped.
  *
  * Returns: the flags
  */

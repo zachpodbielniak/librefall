@@ -643,6 +643,105 @@ lf_server_config_get_cloud_slots(LfServerConfig *self);
 gboolean
 lf_server_config_get_travel_encounters(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_bots_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the realm runs bots (U17.3)
+ */
+gboolean
+lf_server_config_get_bots_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_max:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most bots playing at once
+ */
+guint
+lf_server_config_get_bots_max(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_party_size:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the members a party filled with bots grows to
+ */
+guint
+lf_server_config_get_bots_party_size(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_rooms:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the rooms of the bot crews, separated by semicolons (lf_server_config_list_bots_rooms())
+ */
+const gchar *
+lf_server_config_get_bots_rooms(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_per_room:
+ * @self: an #LfServerConfig
+ *
+ * Returns: bots and players a crew room is kept at
+ */
+guint
+lf_server_config_get_bots_per_room(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_level:
+ * @self: an #LfServerConfig
+ *
+ * Returns: a room crew's level
+ */
+guint
+lf_server_config_get_bots_level(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_difficulty:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the bots' #LfBotDifficulty nick
+ */
+const gchar *
+lf_server_config_get_bots_difficulty(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_loot:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the bots' #LfBotLootRule nick
+ */
+const gchar *
+lf_server_config_get_bots_loot(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_fill_period:
+ * @self: an #LfServerConfig
+ *
+ * Returns: game seconds between two crew checks
+ */
+guint
+lf_server_config_get_bots_fill_period(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_bots_thinks_per_tick:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most bot decisions per realm tick
+ */
+guint
+lf_server_config_get_bots_thinks_per_tick(LfServerConfig *self);
+
+/**
+ * lf_server_config_list_bots_rooms:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer full): the room keys of bots-rooms, trimmed
+ */
+GStrv
+lf_server_config_list_bots_rooms(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

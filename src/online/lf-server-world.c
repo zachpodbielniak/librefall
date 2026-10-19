@@ -187,6 +187,14 @@ typedef struct {
 	gchar     *travel_name;
 	guint64    open_container;
 	gboolean   dirty;
+	/* U17.3: runtime spell points (never stored: full at join), the foe
+	 * last struck (the party's focus), the heal and taunt cooldowns */
+	guint      magicka;
+	guint      max_magicka;
+	gdouble    magicka_regen;
+	guint64    last_target;
+	gint64     heal_ready_us;
+	gint64     taunt_ready_us;
 } Character;
 
 typedef struct {
@@ -739,6 +747,8 @@ character_new(const gchar *account)
 	memset(c->skills, LF_SERVER_CHARACTER_DEFAULT_SKILL, sizeof(c->skills));
 	c->failed_picks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	c->class_name = g_strdup("");
+	c->max_magicka = c->attributes[1];
+	c->magicka = c->max_magicka;
 	return c;
 }
 
@@ -1824,6 +1834,7 @@ act_attack(
 	}
 	c->last_blow_us = now;
 	c->resting = FALSE;
+	c->last_target = foe->entity;
 
 	/* the foe turns on whoever hits it when it fights nobody */
 	if (foe->target == NULL)
@@ -2375,6 +2386,104 @@ on_item_awarded(
 }
 
 /* ------------------------------------------------------------------ */
+/* U17.3: the heal spell and the taunt                                */
+
+/*
+ * act_heal:
+ * The realm's heal spell (what a healer bot casts; any player may):
+ * LF_SERVER_WORLD_HEAL_COST spell points, the target alive in the same
+ * room within LF_SERVER_WORLD_HEAL_RANGE, at most once per
+ * LF_SERVER_WORLD_HEAL_SECONDS; it restores 5 .. 10 plus 1 .. 3 per
+ * caster level (the offline heal's magnitude).
+ */
+static void
+act_heal(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *target
+){
+	Character *patient;
+	gdouble at[3];
+	gdouble there[3];
+	gint64 now;
+	guint amount;
+	guint i;
+
+	patient = (target == NULL || target[0] == '\0') ? c : character_get(self, target);
+	if (patient == NULL || !patient->online || patient->dead) {
+		refuse(self, c->account, "nobody to heal");
+		return;
+	}
+	if (g_strcmp0(lf_server_get_player_room(self->server, c->account),
+	              lf_server_get_player_room(self->server, patient->account)) != 0 ||
+	    !lf_server_get_player_position(self->server, c->account, at) ||
+	    !lf_server_get_player_position(self->server, patient->account, there) ||
+	    distance(at, there) > LF_SERVER_WORLD_HEAL_RANGE) {
+		refuse(self, c->account, "out of reach");
+		return;
+	}
+	now = now_us(self);
+	if (now < c->heal_ready_us) {
+		refuse(self, c->account, "too fast");
+		return;
+	}
+	if (c->magicka < LF_SERVER_WORLD_HEAL_COST) {
+		refuse(self, c->account, "not enough spell points");
+		return;
+	}
+	c->magicka -= LF_SERVER_WORLD_HEAL_COST;
+	c->heal_ready_us = now + (gint64)(LF_SERVER_WORLD_HEAL_SECONDS * G_USEC_PER_SEC);
+	amount = 5 + (guint)g_rand_int_range(self->rand, 0, 6);
+	for (i = 0; i < c->level; i++)
+		amount += 1 + (guint)g_rand_int_range(self->rand, 0, 3);
+	amount = MIN(amount, patient->max_health - MIN(patient->health, patient->max_health));
+	patient->health += amount;
+	patient->dirty = TRUE;
+	send_event(self, patient->account, LF_WORLD_EVENT_HEALED, 0,
+	           lf_server_get_player_display_name(self->server, c->account), NULL,
+	           (gint)patient->health);
+}
+
+/*
+ * act_taunt:
+ * The tank's taunt: a living foe of the room within foe-aggro-radius
+ * turns on the player, once per LF_SERVER_WORLD_TAUNT_SECONDS.
+ */
+static void
+act_taunt(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	gdouble at[3];
+	gpointer found;
+	gint kind;
+	gint64 now;
+	Sim *sim;
+	Foe *foe;
+
+	sim = player_sim(self, c->account, at);
+	found = sim != NULL ? sim_find_entity(sim, target, &kind) : NULL;
+	if (found == NULL || kind != 0 || !((Foe *)found)->alive) {
+		refuse(self, c->account, "no foe to taunt there");
+		return;
+	}
+	foe = (Foe *)found;
+	if (distance(at, foe->pos) > lf_server_config_get_foe_aggro_radius(config(self))) {
+		refuse(self, c->account, "too far to taunt");
+		return;
+	}
+	now = now_us(self);
+	if (now < c->taunt_ready_us) {
+		refuse(self, c->account, "too fast");
+		return;
+	}
+	c->taunt_ready_us = now + (gint64)(LF_SERVER_WORLD_TAUNT_SECONDS * G_USEC_PER_SEC);
+	g_free(foe->target);
+	foe->target = g_strdup(c->account);
+}
+
+/* ------------------------------------------------------------------ */
 /* Rest                                                               */
 
 static gboolean
@@ -2461,7 +2570,17 @@ rest_tick(
 		c->heal -= 1.0;
 		c->dirty = TRUE;
 	}
-	if (c->health >= c->max_health) {
+	if (c->health >= c->max_health)
+		c->heal = 0.0;
+	/* U17.3: spell points come back at the same rate */
+	c->magicka_regen += rate * step;
+	while (c->magicka_regen >= 1.0 && c->magicka < c->max_magicka) {
+		c->magicka++;
+		c->magicka_regen -= 1.0;
+	}
+	if (c->magicka >= c->max_magicka)
+		c->magicka_regen = 0.0;
+	if (c->health >= c->max_health && c->magicka >= c->max_magicka) {
 		c->resting = FALSE;
 		send_event(self, c->account, LF_WORLD_EVENT_HEALED, 0, NULL, NULL, (gint)c->health);
 		send_event(self, c->account, LF_WORLD_EVENT_RESTING, 0, NULL, "rested", 0);
@@ -2484,6 +2603,7 @@ respawn_tick(
 		return;
 	c->dead = FALSE;
 	c->health = MAX(c->max_health / 2, 1u);
+	c->magicka = c->max_magicka / 2;
 	c->dirty = TRUE;
 	room = lf_server_get_player_room(self->server, c->account);
 	sim = room != NULL ? (Sim *)g_hash_table_lookup(self->sims, room) : NULL;
@@ -4044,6 +4164,16 @@ lf_server_world_handle(
 		case LF_WORLD_ACTION_BASH:
 			act_bash(self, c, target);
 			break;
+		case LF_WORLD_ACTION_HEAL:
+			act_heal(self, c, text);
+			break;
+		case LF_WORLD_ACTION_TAUNT:
+			act_taunt(self, c, target);
+			break;
+		case LF_WORLD_ACTION_BOTS:
+			/* LfServerBots answers it first when the realm has bots */
+			refuse(self, account, "this realm has no bots");
+			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
 			send_character(self, c);
@@ -4307,6 +4437,9 @@ on_player_joined(
 		}
 	}
 	c->online = TRUE;
+	/* spell points are not stored: intelligence's worth, full at join */
+	c->max_magicka = c->attributes[1];
+	c->magicka = c->max_magicka;
 	g_hash_table_replace(self->characters, g_strdup(account), c);
 	send_clock(self, account);
 	send_weather(self, account);
@@ -4792,4 +4925,260 @@ lf_server_world_get_weather(
 	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
 		slots[i] = (guint8)lf_weather_get_climate_weather(self->weather, (LfWeatherClimate)i);
 	return self->weather_day;
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.3: what the server's bots read                                 */
+
+gboolean
+lf_server_world_foreach_foe(
+	LfServerWorld   *self,
+	const gchar     *key,
+	LfServerFoeFunc  func,
+	gpointer         user_data
+){
+	GHashTableIter iter;
+	gpointer value;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(func != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return FALSE;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LfServerFoeView view;
+		Foe *foe;
+
+		foe = (Foe *)value;
+		view.id = foe->id;
+		view.entity = foe->entity;
+		view.name = foe->name;
+		view.alive = foe->alive;
+		view.health = foe->health;
+		view.max_health = foe->max_health;
+		view.level = foe->level;
+		memcpy(view.pos, foe->pos, sizeof(view.pos));
+		view.yaw = foe->yaw;
+		view.target = foe->target;
+		func(&view, user_data);
+	}
+	return TRUE;
+}
+
+/* one pile's view: its items for the time of the call */
+static void
+pile_view_emit(
+	guint64           entity,
+	guint32           body,
+	const gchar      *name,
+	const gdouble    *pos,
+	guint             gold,
+	GPtrArray        *items,
+	LfServerPileFunc  func,
+	gpointer          user_data
+){
+	g_autoptr(GArray) views = NULL;
+	LfServerPileView view;
+	guint i;
+
+	views = g_array_sized_new(FALSE, FALSE, sizeof(LfServerItemView), items->len);
+	for (i = 0; i < items->len; i++) {
+		LfServerItemView item;
+
+		item.id = ((Item *)g_ptr_array_index(items, i))->id;
+		item.name = ((Item *)g_ptr_array_index(items, i))->name;
+		item.value = ((Item *)g_ptr_array_index(items, i))->value;
+		g_array_append_val(views, item);
+	}
+	view.entity = entity;
+	view.body = body;
+	view.name = name;
+	memcpy(view.pos, pos, sizeof(view.pos));
+	view.gold = gold;
+	view.n_items = views->len;
+	view.items = (const LfServerItemView *)(gpointer)views->data;
+	func(&view, user_data);
+}
+
+gboolean
+lf_server_world_foreach_pile(
+	LfServerWorld    *self,
+	const gchar      *key,
+	LfServerPileFunc  func,
+	gpointer          user_data
+){
+	GHashTableIter iter;
+	gpointer value;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(func != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return FALSE;
+	/* the bodies of slain foes are piles too (with the foe's entity) */
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *foe;
+
+		foe = (Foe *)value;
+		if (!foe->alive && (foe->gold > 0 || foe->items->len > 0))
+			pile_view_emit(foe->entity, foe->id, foe->name, foe->pos, foe->gold, foe->items, func,
+			               user_data);
+	}
+	g_hash_table_iter_init(&iter, sim->containers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Container *container;
+
+		container = (Container *)value;
+		if (container->gold > 0 || container->items->len > 0)
+			pile_view_emit(container->entity, 0, container->name, container->pos, container->gold,
+			               container->items, func, user_data);
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_world_get_vitals(
+	LfServerWorld  *self,
+	const gchar    *account,
+	LfServerVitals *out
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	c = account != NULL ? character_get(self, account) : NULL;
+	if (c == NULL || !c->online) {
+		memset(out, 0, sizeof(*out));
+		return FALSE;
+	}
+	out->level = c->level;
+	out->health = c->health;
+	out->max_health = c->max_health;
+	out->magicka = c->magicka;
+	out->max_magicka = c->max_magicka;
+	out->dead = c->dead;
+	out->resting = c->resting;
+	out->last_target = c->last_target;
+	out->gold = c->gold;
+	out->kills = c->kills;
+	out->deaths = c->deaths;
+	out->items = c->items->len;
+	return TRUE;
+}
+
+gboolean
+lf_server_world_shape_guest(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *class_name,
+	guint          level,
+	guint          max_health,
+	guint          max_magicka,
+	const guint8  *attributes
+){
+	Character *c;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = account != NULL ? character_get(self, account) : NULL;
+	/* only a guest's character: a stored one is the player's own */
+	if (c == NULL || !c->guest || level == 0 || max_health == 0)
+		return FALSE;
+	g_free(c->class_name);
+	c->class_name = g_strdup(class_name != NULL ? class_name : "");
+	c->level = MIN(level, (guint)IMPORT_MAX_LEVEL);
+	c->max_health = max_health;
+	c->health = max_health;
+	c->max_magicka = max_magicka;
+	c->magicka = max_magicka;
+	if (attributes != NULL)
+		for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
+			c->attributes[i] = CLAMP(attributes[i], 1, 100);
+	c->dirty = FALSE;
+	return TRUE;
+}
+
+gint64
+lf_server_world_now_us(LfServerWorld *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+	return now_us(self);
+}
+
+const gchar *
+lf_server_world_get_foe_target(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint64        entity
+){
+	gpointer found;
+	gint kind;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	found = sim != NULL ? sim_find_entity(sim, entity, &kind) : NULL;
+	if (found == NULL || kind != 0 || !((Foe *)found)->alive)
+		return NULL;
+	return ((Foe *)found)->target;
+}
+
+gboolean
+lf_server_world_get_spawn(
+	LfServerWorld *self,
+	const gchar   *key,
+	gdouble       *out_position
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out_position != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return FALSE;
+	memcpy(out_position, sim->spawn, sizeof(sim->spawn));
+	return TRUE;
+}
+
+gboolean
+lf_server_world_get_foe(
+	LfServerWorld   *self,
+	const gchar     *key,
+	guint64          entity,
+	LfServerFoeView *out
+){
+	gpointer found;
+	gint kind;
+	Sim *sim;
+	Foe *foe;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	found = sim != NULL ? sim_find_entity(sim, entity, &kind) : NULL;
+	if (found == NULL || kind != 0)
+		return FALSE;
+	foe = (Foe *)found;
+	out->id = foe->id;
+	out->entity = foe->entity;
+	out->name = foe->name;
+	out->alive = foe->alive;
+	out->health = foe->health;
+	out->max_health = foe->max_health;
+	out->level = foe->level;
+	memcpy(out->pos, foe->pos, sizeof(out->pos));
+	out->yaw = foe->yaw;
+	out->target = foe->target;
+	return TRUE;
 }

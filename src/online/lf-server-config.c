@@ -80,6 +80,16 @@ enum {
 	PROP_TRAVEL_WAIT_MAX,
 	PROP_CLOUD_SLOTS,
 	PROP_TRAVEL_ENCOUNTERS,
+	PROP_BOTS_ENABLED,
+	PROP_BOTS_MAX,
+	PROP_BOTS_PARTY_SIZE,
+	PROP_BOTS_ROOMS,
+	PROP_BOTS_PER_ROOM,
+	PROP_BOTS_LEVEL,
+	PROP_BOTS_DIFFICULTY,
+	PROP_BOTS_LOOT,
+	PROP_BOTS_FILL_PERIOD,
+	PROP_BOTS_THINKS_PER_TICK,
 	N_PROPS
 };
 
@@ -585,6 +595,57 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Online fast journeys may be cut short by an ambush (librefall's travel encounters; classic: never) (U17.1)",
 		FALSE, RW_FLAGS);
 
+
+	/* LfServerConfig:bots-enabled (U17.3) */
+	properties[PROP_BOTS_ENABLED] = g_param_spec_boolean("bots-enabled", NULL,
+		"Whether the realm runs bots: fill-ins a party asks for and the crews of bots-rooms (U17.3)",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:bots-max (U17.3) */
+	properties[PROP_BOTS_MAX] = g_param_spec_uint("bots-max", NULL,
+		"The most bots playing at once; each takes a seat, which a player gets back when the realm is full (U17.3)",
+		0, 4096, 32, RW_FLAGS);
+
+	/* LfServerConfig:bots-party-size (U17.3) */
+	properties[PROP_BOTS_PARTY_SIZE] = g_param_spec_uint("bots-party-size", NULL,
+		"A party filled with bots grows to at most this many members; a bot leaves when a player would not fit (U17.3)",
+		2, LF_PARTY_MAX_MEMBERS, LF_PARTY_MAX_MEMBERS, RW_FLAGS);
+
+	/* LfServerConfig:bots-rooms (U17.3) */
+	properties[PROP_BOTS_ROOMS] = g_param_spec_string("bots-rooms", NULL,
+		"Room keys, separated by semicolons, where a crew of bots plays while too few players are there (U17.3)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:bots-per-room (U17.3) */
+	properties[PROP_BOTS_PER_ROOM] = g_param_spec_uint("bots-per-room", NULL,
+		"Bots and players a room of bots-rooms is kept at: bots leave as players come (U17.3)",
+		0, LF_PARTY_MAX_MEMBERS, 4, RW_FLAGS);
+
+	/* LfServerConfig:bots-level (U17.3) */
+	properties[PROP_BOTS_LEVEL] = g_param_spec_uint("bots-level", NULL,
+		"The level of a room crew's bots (a party's fill-ins take the level of the player who asked) (U17.3)",
+		1, 100, 5, RW_FLAGS);
+
+	/* LfServerConfig:bots-difficulty (U17.3) */
+	properties[PROP_BOTS_DIFFICULTY] = g_param_spec_string("bots-difficulty", NULL,
+		"How well the bots play: easy, normal, hard or expert (U17.3)",
+		"normal", RW_FLAGS);
+
+	/* LfServerConfig:bots-loot (U17.3) */
+	properties[PROP_BOTS_LOOT] = g_param_spec_string("bots-loot", NULL,
+		"What bots take from piles and bodies: none, gold, valuables or all (U17.3)",
+		"none", RW_FLAGS);
+
+	/* LfServerConfig:bots-fill-period (U17.3) */
+	properties[PROP_BOTS_FILL_PERIOD] = g_param_spec_uint("bots-fill-period", NULL,
+		"Game seconds between two checks that bring crews back to bots-rooms (U17.3)",
+		60, 7 * 24 * 3600, 600, RW_FLAGS);
+
+	/* LfServerConfig:bots-thinks-per-tick (U17.3) */
+	properties[PROP_BOTS_THINKS_PER_TICK] = g_param_spec_uint("bots-thinks-per-tick", NULL,
+		"The most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3)",
+		1, 100000, 64, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -890,7 +951,57 @@ lf_server_config_validate(
 		            lf_server_config_get_max_players(self));
 		return FALSE;
 	}
+	/* U17.3: the bots' words and rooms */
+	{
+		g_auto(GStrv) rooms = NULL;
+		gint value;
+		guint i;
+
+		if (!lf_enum_from_nick(LF_TYPE_BOT_DIFFICULTY, lf_server_config_get_bots_difficulty(self),
+		                       &value)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "bots-difficulty must be easy, normal, hard or expert, not \"%s\"",
+			            lf_server_config_get_bots_difficulty(self));
+			return FALSE;
+		}
+		if (!lf_enum_from_nick(LF_TYPE_BOT_LOOT_RULE, lf_server_config_get_bots_loot(self), &value)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "bots-loot must be none, gold, valuables or all, not \"%s\"",
+			            lf_server_config_get_bots_loot(self));
+			return FALSE;
+		}
+		rooms = lf_server_config_list_bots_rooms(self);
+		for (i = 0; rooms[i] != NULL; i++) {
+			if (!lf_online_room_key_parse(rooms[i], NULL, NULL, NULL)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "bots-rooms: \"%s\" is not a room key",
+				            rooms[i]);
+				return FALSE;
+			}
+		}
+	}
 	return TRUE;
+}
+
+GStrv
+lf_server_config_list_bots_rooms(LfServerConfig *self)
+{
+	g_auto(GStrv) parts = NULL;
+	GStrvBuilder *builder;
+	GStrv out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), NULL);
+
+	builder = g_strv_builder_new();
+	parts = g_strsplit(lf_server_config_get_bots_rooms(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_strstrip(parts[i]);
+		if (parts[i][0] != '\0')
+			g_strv_builder_add(builder, parts[i]);
+	}
+	out = g_strv_builder_end(builder);
+	g_strv_builder_unref(builder);
+	return out;
 }
 
 GStrv
@@ -1029,3 +1140,13 @@ DOUBLE_GETTER(lf_server_config_get_travel_wait_per_hour, PROP_TRAVEL_WAIT_PER_HO
 DOUBLE_GETTER(lf_server_config_get_travel_wait_max, PROP_TRAVEL_WAIT_MAX)
 UINT_GETTER(lf_server_config_get_cloud_slots, PROP_CLOUD_SLOTS)
 BOOL_GETTER(lf_server_config_get_travel_encounters, PROP_TRAVEL_ENCOUNTERS)
+BOOL_GETTER(lf_server_config_get_bots_enabled, PROP_BOTS_ENABLED)
+UINT_GETTER(lf_server_config_get_bots_max, PROP_BOTS_MAX)
+UINT_GETTER(lf_server_config_get_bots_party_size, PROP_BOTS_PARTY_SIZE)
+STRING_GETTER(lf_server_config_get_bots_rooms, PROP_BOTS_ROOMS)
+UINT_GETTER(lf_server_config_get_bots_per_room, PROP_BOTS_PER_ROOM)
+UINT_GETTER(lf_server_config_get_bots_level, PROP_BOTS_LEVEL)
+STRING_GETTER(lf_server_config_get_bots_difficulty, PROP_BOTS_DIFFICULTY)
+STRING_GETTER(lf_server_config_get_bots_loot, PROP_BOTS_LOOT)
+UINT_GETTER(lf_server_config_get_bots_fill_period, PROP_BOTS_FILL_PERIOD)
+UINT_GETTER(lf_server_config_get_bots_thinks_per_tick, PROP_BOTS_THINKS_PER_TICK)

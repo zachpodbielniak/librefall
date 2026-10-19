@@ -1591,6 +1591,37 @@ cmd_world(
 		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_MAIL_LIST, 0, NULL, 0);
 	}
+	if (g_strcmp0(command, "bots") == 0) {
+		g_autoptr(GString) roles = NULL;
+		guint64 count;
+		guint i;
+
+		/* U17.3: the realm's bots; the server answers with a notice */
+		if (words[0] == NULL || words[0][0] == '\0' || g_strcmp0(words[0], "list") == 0)
+			return lf_online_world_request(world, LF_WORLD_ACTION_BOTS, 0, "list", 0);
+		if (g_strcmp0(words[0], "dismiss") == 0)
+			return lf_online_world_request(world, LF_WORLD_ACTION_BOTS, 0, "dismiss", 0);
+		if (g_strcmp0(words[0], "fill") == 0) {
+			count = 1;
+			i = 1;
+			if (words[1] != NULL && g_ascii_isdigit(words[1][0])) {
+				if (!g_ascii_string_to_unsigned(words[1], 10, 1, LF_PARTY_MAX_MEMBERS, &count, NULL)) {
+					g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, LF_TR("/bots fill 1 .. %d"),
+					            LF_PARTY_MAX_MEMBERS);
+					return FALSE;
+				}
+				i = 2;
+			}
+			roles = g_string_new("fill");
+			for (; words[i] != NULL; i++)
+				if (words[i][0] != '\0')
+					g_string_append_printf(roles, " %s", words[i]);
+			return lf_online_world_request(world, LF_WORLD_ACTION_BOTS, 0, roles->str, (guint)count);
+		}
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		                    LF_TR("/bots [fill [N] [tank|healer|damage ...] | dismiss | list]"));
+		return FALSE;
+	}
 	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "/%s", command);
 	return FALSE;
 }
@@ -1608,6 +1639,7 @@ static const struct {
 	{ "unequip", "/unequip ID: take a realm item off" },
 	{ "mail", "/mail [send NAME [gold=N] [item=ID] TEXT | take ID]: your letters" },
 	{ "cloud", "/cloud [list | save SLOT | load SLOT | delete SLOT]: your saves on the realm" },
+	{ "bots", "/bots [fill [N] [ROLE ...] | dismiss | list]: bots for your party" },
 };
 
 void

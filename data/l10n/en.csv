@@ -156,6 +156,14 @@ You left %s.,You left %s.
 %s does nothing.,%s does nothing.
 offline,offline
 travelling,travelling
+you are not playing on a realm,you are not playing on a realm
+not a save name: %s,not a save name: %s
+an empty save,an empty save
+the save is too large for the realm (%u KiB),the save is too large for the realm (%u KiB)
+the realm could not be reached,the realm could not be reached
+offline,offline
+travelling,travelling
+here,here
 "dungeon %d,%d","dungeon %d,%d"
 "indoors %d,%d","indoors %d,%d"
 indoors,indoors
@@ -179,6 +187,7 @@ Ready check: %u ready; not ready: %s.,Ready check: %u ready; not ready: %s.
 Ready check: all %u ready.,Ready check: all %u ready.
 Party: %s.,Party: %s.
 %s is back.,%s is back.
+%s went offline.,%s went offline.
 %s opens a portal to %s: /portal to follow,%s opens a portal to %s: /portal to follow
 %s looted %s: /assign %u Name,%s looted %s: /assign %u Name
 Roll for %s: /lootroll need|greed|pass %u,Roll for %s: /lootroll need|greed|pass %u
@@ -252,6 +261,45 @@ Banned.,Banned.
 "Roles are player, moderator and admin.","Roles are player, moderator and admin."
 Guests have no role.,Guests have no role.
 %s is now %s.,%s is now %s.
+You cannot reach %s: %s,You cannot reach %s: %s
+%s hits you for %d.,%s hits you for %d.
+You slay %s.,You slay %s.
+%s falls to %s.,%s falls to %s.
+%s has slain you; you lose %d gold. You will stand again shortly.,%s has slain you; you lose %d gold. You will stand again shortly.
+%s has slain you. You will stand again shortly.,%s has slain you. You will stand again shortly.
+You stand again.,You stand again.
+You rest. The realm's time goes on.,You rest. The realm's time goes on.
+You stop resting.,You stop resting.
+%s takes %s.,%s takes %s.
+Your renown is now %d.,Your renown is now %d.
+A letter from %s: %s,A letter from %s: %s
+The realm stirs: %s.,The realm stirs: %s.
+%s is now your realm character (%d items).,%s is now your realm character (%d items).
+Your letter to %s is on its way.,Your letter to %s is on its way.
+You set out for %s; the journey takes %d seconds (the realm's time does not skip).,You set out for %s; the journey takes %d seconds (the realm's time does not skip).
+Your journey is off (%s).,Your journey is off (%s).
+Your journey to %s is cut short.,Your journey to %s is cut short.
+You reach %s.,You reach %s.
+%s sets out for %s.,%s sets out for %s.
+Cloud save %s deleted.,Cloud save %s deleted.
+Cloud save %s stored on the realm.,Cloud save %s stored on the realm.
+You receive %u gold.,You receive %u gold.
+You are already waiting for a journey.,You are already waiting for a journey.
+no free save name for %s,no free save name for %s
+Cloud save %s could not be written: %s,Cloud save %s could not be written: %s
+Cloud save %s is your save %s now: load it to play it.,Cloud save %s is your save %s now: load it to play it.
+not an id: %s,not an id: %s
+/mail send NAME [gold=N] [item=ID] TEXT,/mail send NAME [gold=N] [item=ID] TEXT
+a letter carries at most four items,a letter carries at most four items
+A letter,A letter
+Your renown: %d.,Your renown: %d.
+/inspect NAME,/inspect NAME
+nothing to loot here,nothing to loot here
+/loot first,/loot first
+/cloud [list | save SLOT | load SLOT | delete SLOT],/cloud [list | save SLOT | load SLOT | delete SLOT]
+no save %s,no save %s
+/bots fill 1 .. %d,/bots fill 1 .. %d
+/bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
 Detect-Enemy,Detect-Enemy
 Detect-Magic,Detect-Magic
 Detect-Treasure,Detect-Treasure

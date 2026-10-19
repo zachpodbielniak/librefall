@@ -38,6 +38,19 @@ Built on the actor's =LfEntity=, for every actor alike:
 - =lf_actor_cast_heal(target)=: a Heal-Health spell (magnitude 5 .. 10 plus 1 .. 3 per caster level), priced by the game's cost formula as a spell at range (=lf_magic_total_costs()=, the caster's Restoration), paid in the caster's spell points, reaching at most =LF_ACTOR_HEAL_RANGE= (12 m).  It is assigned to the target's effect manager as a caster-only bundle with saving throws and chance bypassed: a friend's spell is welcome (=lf_effect_get_magnitude()= would roll the target's saving throw for every other target, and a strong-willed player shrugs off a heal).  Refusals: =LF_ERROR_NOT_ALLOWED= (dead, too few spell points, out of reach), =LF_ERROR_UNSUPPORTED= (no magic registry).
 - =lf_actor_find_healing_potion()= / =lf_actor_drink_potion()=: a carried potion whose recipe's effect is Heal-Health, drunk through =lf_potion_drink()= (one bottle less).
 
+** Senses and actions of an actor outside a session (U17.3)
+
+The realm server runs its rooms without a session, so U17.3 ([[file:../online/bots.org][online/bots.org]]) made what a brain senses and a few of its actions interface methods of =LfActor=, each defaulting to the session's way, so the player actor and the body actor are unchanged:
+
+- =lf_actor_list_bodies()= (=list_bodies=): the bodies the actor could sense, friends and foes; default: the session's entity manager.  The brain's perception (radius, height, reaction time) runs over it.
+- =lf_actor_is_hostile()= (=is_hostile=): a body that fights the actor's side by itself; default: a hostile =LfEnemy=.  In a session only enemies are ever foes; a passive body that fights the party is a foe as before.
+- =lf_actor_get_foe_target()= (=get_foe_target=): whom a foe fights; default: its =LfEnemyAi= target (the tank's peel, the "foe fights the bot" rule).
+- =lf_actor_list_piles()= (=list_piles=) and =lf_actor_take_from_pile()= (=take_from_pile=): the piles and bodies around as =LfBotPile= values (an id, a position, the owner body, items with an id, a name, a gold value and whether it is gold); default: the session's loot system, its containers and items (by uid), taken with =lf_actor_take()=.  The loot rules (=gold=, =valuables=, =all=) read the pile's values.
+- =taunt=, =get_heal_cost=, =cast_heal=: =lf_actor_taunt()=, =lf_actor_get_heal_cost()= and =lf_actor_cast_heal()= call them when an actor implements them (the server's taunt and heal are world actions).
+- =set_resting= (=lf_actor_set_resting()=, =lf_actor_rests_itself()=): the brain tells the actor when it starts or stops resting; an actor that implements it recovers by itself (the realm's rest), so the brain leaves its health alone.
+
+=lf_bot_set_hold_point()= moves the place of =hold= (and =rest=) the bot keeps: it walks there and fights the foes near it (a server crew's leader hunts its room so).
+
 ** The player actor
 
 =LfPlayerActor= walks with =LfAgent='s point goal (walk grid paths through doors inside, rays and the freest side outside, the stuck handling), issued again only when the destination moved more than 0.75 m so the agent keeps its path.  Engaged and within reach (=LF_MELEE_REACH= x 0.8) it stops walking, faces the foe's chest and swings with the player's melee (ready first), in the agent's swing order.  The aim error turns the look by =aim_error x sin(n x golden angle)= degrees on swing =n=: an even, deterministic spread without random draws.  Out of reach the brain walks it to the foe.
@@ -167,4 +180,4 @@ The bodies never enter the entity manager's space records: =snapshot_active()= s
 - No line of sight in the perception (radius and height only); the commanded AI's own sight still decides whether it can hit.
 - The player actor has no ranged fighting (bows, spells) and does not rest through the rest system; companions do not cast offensive spells on command (their enemy spells cast as the AI decides) and heal only with the brain's heal spell.
 - Companions' gear is the class body's (emptied loot); they cannot be traded with or equipped.
-- Server bots (U17.3) and the server's actor implementation are not here; nothing needs the M16 transport.
+- Server bots are U17.3's ([[file:../online/bots.org][online/bots.org]]): =LfServerActor= implements the actor on the server's bodies; nothing here needs the M16 transport.

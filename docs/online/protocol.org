@@ -105,3 +105,8 @@ The hello names the client's librefall version (=LF_VERSION_STRING=) and protoco
 | =interior:custom:NAME= | a custom interior (the large wagon), NAME 1 to 64 of letters, digits, =_ - . : /= |
 
 Numbers have no leading zeros, so every room has one spelling.  =lf_online_room_key_for_world()= gives the client's current room.
+
+* Bots on the wire (U17.3)
+
+A realm's bots ([[file:bots.org][bots.org]]) have no connection: they never send or receive a frame.  Clients see their bodies as player bodies (=LF_ONLINE_ENTITY_PLAYER=) whose state flags carry =LF_ONLINE_PLAYER_FLAG_BOT= (bit 27, above U16.2's look, pose, party slot, role and guest bits of =lf_online_player_flags_pack()=; a person's body has it clear), their accounts start with =bot-= (no person may register one) and they appear in group states and events like any member.  The protocol version is unchanged: no payload changed, the world-action enumeration only grew (=heal=, =taunt=, =bots=).
+

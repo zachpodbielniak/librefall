@@ -1,0 +1,88 @@
+/*
+ * lf-server-bots-private.h - how the server makes and runs its bots
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M17 unit U17.3.  Not installed, not scanned.
+ */
+
+#ifndef LF_SERVER_BOTS_PRIVATE_H
+#define LF_SERVER_BOTS_PRIVATE_H
+
+#include "librefall.h"
+
+G_BEGIN_DECLS
+
+/*
+ * lf_server_bots_new:
+ * The bots of @server (borrowed: the server owns them).  They follow
+ * the server's "player-left" and "bot-message" signals and the world's
+ * "event-due", "foe-died" and "player-died".
+ */
+LfServerBots *
+lf_server_bots_new(LfServer *server);
+
+/* one realm tick: mirror the rooms with bots, the parties, the brains */
+void
+lf_server_bots_tick(
+	LfServerBots *self,
+	gdouble       step
+);
+
+/* a player's message about bots (world action "bots"), or a group
+ * invitation that a full party with bots makes room for; FALSE: not
+ * the bots' business (the world and the groups take it) */
+gboolean
+lf_server_bots_handle(
+	LfServerBots *self,
+	const gchar  *account,
+	guint         opcode,
+	GVariant     *payload
+);
+
+/* what the actors of a room sense (transfer container) */
+GPtrArray *
+lf_server_bots_list_bodies(
+	LfServerBots *self,
+	const gchar  *room
+);
+
+/* the room's piles (LfBotPile*, the array holds references) */
+GPtrArray *
+lf_server_bots_list_piles(
+	LfServerBots *self,
+	const gchar  *room
+);
+
+/* the mirror learns what a bot's own request changed: a foe (its
+ * health, life, target), the room's piles (read again when asked) */
+void
+lf_server_bots_refresh_foe(
+	LfServerBots *self,
+	const gchar  *room,
+	guint64       entity
+);
+
+void
+lf_server_bots_forget_piles(
+	LfServerBots *self,
+	const gchar  *room
+);
+
+/* a bot said a line */
+void
+lf_server_bots_say(
+	LfServerBots *self,
+	const gchar  *account,
+	const gchar  *name,
+	const gchar  *line
+);
+
+/* an actor asked the world for something (the stats) */
+void
+lf_server_bots_count_request(LfServerBots *self);
+
+G_END_DECLS
+
+#endif /* LF_SERVER_BOTS_PRIVATE_H */

@@ -204,7 +204,8 @@ lf_online_player_flags_unpack(
 		*role = value <= LF_ONLINE_ROLE_ADMIN ? (LfOnlineRole)value : LF_ONLINE_ROLE_PLAYER;
 	if (guest != NULL)
 		*guest = (flags & (1u << 26)) != 0;
-	return (flags & 0xf8000000u) == 0;
+	/* bit 27 is LF_ONLINE_PLAYER_FLAG_BOT (M17 U17.3) */
+	return (flags & 0xf0000000u) == 0;
 }
 
 /* the emotes' words: alone, and at someone (our own phrasing) */

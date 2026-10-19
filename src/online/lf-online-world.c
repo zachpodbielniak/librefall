@@ -32,7 +32,11 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TRAVEL, "travel"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_STOP_TRAVEL, "stop-travel"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_PICK, "pick"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BASH, "bash"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BASH, "bash"),
+
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_HEAL, "heal"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TAUNT, "taunt"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -153,7 +157,9 @@ lf_world_validate_payload(
 			       (number & 0xffu) <= (LF_WORLD_TRAVEL_CAUTIOUS | LF_WORLD_TRAVEL_INN |
 			                            LF_WORLD_TRAVEL_SHIP) &&
 			       text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
-		return action <= LF_WORLD_ACTION_BASH && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
+		if (action == LF_WORLD_ACTION_BOTS)
+			return number <= 64 && text_ok(text, 128);
+		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
 		g_autoptr(GVariant) attributes = NULL;
@@ -1153,7 +1159,7 @@ lf_online_world_cloud(
 		size = g_bytes_get_size(packed);
 		if (size > LF_WORLD_CLOUD_LIMIT) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            LF_TR("the save is too large for the realm (%" G_GSIZE_FORMAT " bytes)"), size);
+			            LF_TR("the save is too large for the realm (%u KiB)"), (guint)(size / 1024));
 			return FALSE;
 		}
 		/* in chunks of LF_WORLD_CLOUD_CHUNK, in order on the one stream */
