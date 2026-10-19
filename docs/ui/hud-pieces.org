@@ -98,7 +98,7 @@ M13 (U13.3): with =hunts.enabled= and a hunt under way, =HudHuntTracker= (=...Ba
 
 * The modern HUD preset
 
-=ui.modern-hud= shows every piece of M8 whatever their own options say: =ui.quest-tracker=, =ui.quest-beacon=, =ui.quest-herald=, =ui.action-bars=, =ui.world-tooltips=, =ui.quick-loot=, =ui.target-frame=, =ui.pickup-feed=, =ui.hit-numbers=, =ui.damage-flash=, =ui.mode-wheel= (=lf_config_get_hud_piece()=, =lf_config_get_modern_hud_pieces()=).  Switching it off goes back to the pieces' own options.
+=ui.modern-hud= shows every piece of M8 whatever their own options say: =ui.quest-tracker=, =ui.quest-beacon=, =ui.quest-herald=, =ui.action-bars=, =ui.world-tooltips=, =ui.quick-loot=, =ui.target-frame=, =ui.pickup-feed=, =ui.hit-numbers=, =ui.damage-flash=, =ui.mode-wheel= (=lf_config_get_hud_piece()=, =lf_config_get_modern_hud_pieces()=).  Switching it off goes back to the pieces' own options.  =--modern-ui= (or the options window's Modern UI row) turns it on with the plus skin and the rest of the modern UI (=lf_config_apply_modern_ui()=, [[file:hud-layout.org][hud-layout.org]]).
 
 * Frames
 

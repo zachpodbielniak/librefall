@@ -757,11 +757,11 @@ rects_overlap(
 	       a[1] < b[1] + b[3] - 0.01f && b[1] < a[1] + a[3] - 0.01f;
 }
 
-/* regions in the order they claim space: the frames of the player and
- * the target, the compass column, the bottom rows, then the crosshair's
+/* regions in the order they claim space: the player's frame, the compass
+ * column, the target beside the player, the bottom rows, then the crosshair's
  * neighbours and last the banner, which stacks under whatever is there */
 static const LfHudRegion region_order[] = {
-	LF_HUD_REGION_UNIT, LF_HUD_REGION_TARGET, LF_HUD_REGION_RIGHT, LF_HUD_REGION_BOTTOM,
+	LF_HUD_REGION_UNIT, LF_HUD_REGION_RIGHT, LF_HUD_REGION_TARGET, LF_HUD_REGION_BOTTOM,
 	LF_HUD_REGION_BOTTOM_LEFT, LF_HUD_REGION_BOTTOM_RIGHT, LF_HUD_REGION_LEFT,
 	LF_HUD_REGION_CROSSHAIR, LF_HUD_REGION_CROSSHAIR_RIGHT, LF_HUD_REGION_BANNER
 };

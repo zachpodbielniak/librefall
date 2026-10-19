@@ -77,7 +77,7 @@ Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label,
 The pass:
 
 1. The player's placements (moved in the editor or by =lf.hud.layout_set=), anchored pieces and the pieces their modules keep in place (the crosshair, a docked large HUD) go first, where they are.
-2. The regions in the order unit, target, right, bottom, bottom-left, bottom-right, left, crosshair, crosshair-right, banner: each region's shown pieces in their order from the region's start, %LF_HUD_LAYOUT_GAP (2) apart; a piece that would cover one already laid out slides further along its region past it.
+2. The regions in the order unit, right, target, bottom, bottom-left, bottom-right, left, crosshair, crosshair-right, banner: each region's shown pieces in their order from the region's start, %LF_HUD_LAYOUT_GAP (2) apart; a piece that would cover one already laid out slides further along its region past it.
 3. A piece that leaves its band or the canvas less %LF_HUD_LAYOUT_MARGIN (2) makes room: of it, the pieces stacked before it in its region and the pieces it slid past, the one of lowest priority shrinks to its least height (the quest tracker, the chat and the party frames can: fewer lines) or, already at it, is dropped for this frame; then the pass starts again.  A piece too large for its band alone gives way itself.
 
 So no two laid-out pieces cover each other and all lie inside the canvas, at every window size and HUD text size; when space is short the long lists and the debug line go first, the vitals, the crosshair, the target and the action bars last.  A dropped piece is faded out (its alpha 0, its module keeps updating it) and comes back when there is room.
@@ -88,7 +88,7 @@ The layout's pass runs when the UI manager has laid every frame out (=LfUiManage
 
 Pieces drawn in pixels (the realm status, the chat lines, the party frames, the journey strip, the helm, naval and contract lines, the boss bar, the condition bars, the debug line) claim their place every frame they draw: =lf_ui_hud_pieces_claim()= (canvas units) or =lf_ui_hud_pieces_claim_pixels()= hands the size to the next pass and answers with the last pass's place, or =FALSE= when there is none (not drawn); =lf_ui_hud_pieces_draw_line()= does both for a line of text.  Their sizes are designed in canvas units times =ui.hud-text-scale= (=lf_ui_hud_pieces_get_text_pixels()=), so they follow the window's size and the HUD text size as the frames do.  A piece not claimed for four passes (a frame or two) takes no room.
 
-=lf_ui_hud_pieces_get_piece_rect()= keeps every piece's place for the editor; =lf_ui_hud_pieces_is_laid_out()= says whether the last pass placed it.
+=LF_HUD_LAYOUT_TRACE= set in the environment prints every piece that gives way and why (debugging).  =lf_ui_hud_pieces_get_piece_rect()= keeps every piece's place for the editor; =lf_ui_hud_pieces_is_laid_out()= says whether the last pass placed it.
 
 * The layout editor
 
@@ -127,3 +127,10 @@ Only pieces with a state are written.  The file keeps placements, locks and hidd
 * Tests
 
 =tests/test-hud-overlap.c= (=/hud-overlap/regions=: every piece at its usual size, both arrangements, 1280x720, 1280x800, 1920x1080, 2560x1440 and 3840x2160, HUD text 1, 1.25, 1.5 and 2, with and without the large HUD: no intersections, all on the canvas, the vitals, compass, crosshair, target, tooltip, breath and action bars always laid out, the messages and the tracker too at text 1 and 1.25; =/hud-overlap/arrangements=: the modern and classic corners; =/hud-overlap/room=: shrinking, dropping, the player's placements, a module's piece flowing by one line, refused input; =/hud-overlap/frames=: the real frames and claims of a synthetic game at the five window sizes and four text sizes and in the classic skin, their drawn rectangles not intersecting), =tests/window/modern-ui.lua= and =modern-ui-720p.lua=, =-deck.lua=, =-1440p.lua=, =-4k.lua=, =-classic.lua= (screenshots of the Hold, the tooltip and plaque, combat with a target at four text sizes, the editor and the town, asserting no overlap through =lf.hud.laid_out()= and =lf.hud.rect()=).  =tests/test-hud.c= (=/hud/layout=: pieces, learnt defaults, placements written at once, another layout reading the file, resets, refused files), =tests/test-ui-hud-pieces.c= (=/ui-hud-pieces/layout-moves=: a placed piece, the compass moved without drift and back, hidden, the action bars as one; =/ui-hud-pieces/editor=: boxes, select, lock, drag, hide, reset, text size, Done), libregnum's =tests/test-hud.c=.
+
+* Seams for other units
+
+- Focus frame and target's target (the tab-targeting unit): =focus-frame= (=HudFocusFrame=) and =target-of-target= (=HudTargetOfTarget=) are registered and reserved in the target region; a frame tree of that name is laid out with no further line.
+- Achievement toast (G7): =achievement-toast= (=HudAchievementToast=) is registered in the banner; G7's own =lf_hud_layout_add_piece()= of the same id fails harmlessly, a =lf_hud_layout_set_flow()= line can change its order or priority.
+- HUD message lines over the target frame (G9, U12.6): messages and the target are both laid out by the regions now (the classic banner stacks them, the modern target has its own region).
+- Layout editor items (G10, U8.4): the editor shows the regions' arrangement as a preview of every known piece.

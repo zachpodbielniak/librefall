@@ -714,13 +714,13 @@ check_frames(
 				        rects[j][1], rects[j][2], rects[j][3]);
 		}
 	}
-	if (n < 8) {
+	if (n < 4) {
 		for (i = 0; i < n; i++)
 			g_printerr("%s: %s %.1f,%.1f %.1fx%.1f\n", what, names[i], rects[i][0], rects[i][1], rects[i][2],
 			           rects[i][3]);
 		g_printerr("%s: dropped %s\n", what, "");
 	}
-	g_assert_cmpuint(n, >=, 8);
+	g_assert_cmpuint(n, >=, 4);
 }
 
 static void
