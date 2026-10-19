@@ -270,14 +270,14 @@ DFO: WebSocket JSON frames to a Cloudflare Worker relay; one Durable Object per 
 
 | Feature | DFO | librefall | Depends on | Size | M |
 |---------+-----+-----------+------------+------+---|
-| Transport, session, heartbeat, reconnect, version check | =net/online.js=, MP0 | missing | =lrg= service / datagram | M | 16 |
-| Accounts, guests, identity tokens, terms | =server-account/=, ACC1 | missing | =LrgMmoAuth= | M | 16 |
-| Rooms by cell / dungeon / interior, hub shards, budgets | =Scale-Arc= | missing | =LrgMmoRealm=, replicator | L | 16 |
-| Peer bodies, name plates, chat bubbles | =net/peer/*= | missing | replica, prediction | M | 16 |
-| Roster, display names, name filter, one seat per account | =Chat-Roster-And-Names= | missing | auth | S | 16 |
-| Chat channels, emotes, dice | =chat.js=, =Community-Arc= | missing | =LrgMmoSocial= (needs world / region channels) | M | 16 |
-| Friends, parties, party HUD and pins | =Social-Party-Arc= | missing | social, =LrgMmoGroup= | M | 16 |
-| Moderation, staff tools, server notices | =moderation.js=, =Server-Update-Notice= | missing | auth | S | 16 |
+| Transport, session, heartbeat, reconnect, version check | =net/online.js=, MP0 | done (=v0.10.0=, U16.1: TLS on =LrgNetServer=, ping / pong, idle and hello deadlines, resume tokens, the version notice; state over the TLS stream, no DTLS yet; [[file:../online/protocol.org][online/protocol.org]]) | =lrg= service / datagram | M | 16 |
+| Accounts, guests, identity tokens, terms | =server-account/=, ACC1 | done (=v0.10.0=, U16.1: =LrgMmoAuth= accounts, guests, session tokens with expiry, rotation, revocation, bans; no terms page; [[file:../online/security.org][online/security.org]]) | =LrgMmoAuth= | M | 16 |
+| Rooms by cell / dungeon / interior, hub shards, budgets | =Scale-Arc= | partial (=v0.10.0=, U16.1: a room per map pixel, dungeon or interior on =LrgMmoRealm= with the replicator and rate limits; no hub shards, no interest across a pixel border) | =LrgMmoRealm=, replicator | L | 16 |
+| Peer bodies, name plates, chat bubbles | =net/peer/*= | done (=v0.10.0=, U16.2, [[file:../online/presence.org][online/presence.org]]; bodies are billboards, no sprite poses for emotes) | replica, prediction | M | 16 |
+| Roster, display names, name filter, one seat per account | =Chat-Roster-And-Names= | done (=v0.10.0=, U16.1 / U16.2) | auth | S | 16 |
+| Chat channels, emotes, dice | =chat.js=, =Community-Arc= | done (=v0.10.0=, U16.2: say, yell, whisper, party, realm, trade, custom channels; no region channel yet; every line through the server mods' filter) | =LrgMmoSocial= (needs world / region channels) | M | 16 |
+| Friends, parties, party HUD and pins | =Social-Party-Arc= | done (=v0.10.0=, U16.2 friends, U16.3 parties and raid groups with loot rules, ready checks, frames and pins, [[file:../online/parties.org][online/parties.org]]; shared quest progress on kill credit only) | social, =LrgMmoGroup= | M | 16 |
+| Moderation, staff tools, server notices | =moderation.js=, =Server-Update-Notice= | done (=v0.10.0=, U16.2, [[file:../online/moderation.org][online/moderation.org]]) | auth | S | 16 |
 | Server-run rooms: shared foes, doors, loot, dungeon memory and respawn | =Online-Arc= WORLD1-8 | missing; headless fixed-dt session is the base | store checkpoints | L | 17 |
 | Shared sky and event clocks, online waits | =Online-Time-Arc=, =Online-Waits= | missing | rooms | M | 17 |
 | Online death and integrity receipts | =Integrity-Arc= | missing | rooms, signing | M | 17 |
@@ -343,9 +343,9 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid) |
 | World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 |
 | VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14: done (=v0.8.0=, [[file:../vr/00_index.org][vr/]]; the stereo GL path not yet run on a headset: no OpenXR runtime on the build hosts) |
-| Grouping and parties online | social | 16 |
-| Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16 |
-| Server-side mods | server mod host | 16 |
+| Grouping and parties online | social | 16: done (=v0.10.0=, [[file:../online/parties.org][online/parties.org]]) |
+| Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16: done (=v0.10.0=, [[file:../online/multiboxing.org][online/multiboxing.org]]) |
+| Server-side mods | server mod host | 16: done (=v0.10.0=, [[file:../online/server-mods.org][online/server-mods.org]]) |
 | Bots filling in for human players | server, player-scripting API | 17 (bots), 19 (queues) |
 | Auction house | =LrgMmoMarket= | 18 |
 | PvP arenas and battlegrounds | =LrgMmoMatchmaker=, =LrgMmoSeason= | 19 |
