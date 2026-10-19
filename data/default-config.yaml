@@ -1094,6 +1094,8 @@ dfmod:
   autodetect: false
   # .dfmod bundles (file names without .dfmod, any case) that are never loaded
   disabled: []
+  # A directory of Vorbis setup headers (setup_XXXXXXXX.bin, named by their CRC-32) that Vorbis AudioClips in .dfmod bundles are rebuilt with; FMOD keeps only the header's CRC (null: <your data directory>/librefall/vorbis-setups) (gaps G8)
+  vorbis-setups: null
 
 morrowind:
   # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)

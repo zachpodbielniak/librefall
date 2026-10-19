@@ -664,6 +664,7 @@ enum {
 	PROP_VIDEO_SKY_CLOUD_VOLUME,
 	PROP_VIDEO_RIVER_BEDS,
 	PROP_TRAVEL_STREAMS,
+	PROP_DFMOD_VORBIS_SETUPS,
 
 	N_PROPS
 };
@@ -6321,6 +6322,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"painted into the terrain as water in a shallow bed (Basic Roads' streams; applies from "
 		"the next game or load) (gaps G8)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:dfmod-vorbis-setups:
+	 *
+	 * Where the Vorbis setup headers of .dfmod AudioClips are (gaps G8).
+	 */
+	properties[PROP_DFMOD_VORBIS_SETUPS] = g_param_spec_string("dfmod-vorbis-setups", NULL,
+		"A directory of Vorbis setup headers (setup_XXXXXXXX.bin, named by their CRC-32) that "
+		"Vorbis AudioClips in .dfmod bundles are rebuilt with; FMOD keeps only the header's CRC "
+		"(null: <your data directory>/librefall/vorbis-setups) (gaps G8)",
+		NULL, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

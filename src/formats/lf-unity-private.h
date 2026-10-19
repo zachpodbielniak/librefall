@@ -359,11 +359,13 @@ lf_fsb5_codec_name(guint32 mode);
  * PCM32 / PCM float become a PCM WAV file (@out_extension "wav"), MPEG
  * the raw MP3 frames ("mp3"); GC ADPCM, IMA ADPCM and the PlayStation VAG
  * and HEVAG become 16-bit PCM WAV (gaps G8; any channel count up to 8,
- * the bank's rate).  Vorbis needs the setup header FMOD strips (only a
- * CRC of it is stored, the table of stock headers is FMOD's) and fails
- * with LF_ERROR_UNSUPPORTED, as do XMA, CELT, ATRAC9 and xWMA, which need
- * their platform decoders.  Malformed banks fail with
- * LF_ERROR_INVALID_DATA.  @out_codec receives the bank's codec.
+ * the bank's rate).  Vorbis becomes a 16-bit PCM WAV when the setup
+ * header FMOD strips (only its CRC-32 is stored, in the VORBISDATA chunk)
+ * is found in the setup directory (lf_fsb5_set_vorbis_setup_dir()), else
+ * fails with LF_ERROR_NOT_FOUND naming the file it wanted; XMA, CELT,
+ * ATRAC9 and xWMA fail with LF_ERROR_UNSUPPORTED (they need their
+ * platform decoders).  Malformed banks fail with LF_ERROR_INVALID_DATA.
+ * @out_codec receives the bank's codec.
  */
 GBytes *
 lf_fsb5_extract(
@@ -371,6 +373,63 @@ lf_fsb5_extract(
 	gsize          length,
 	const gchar  **out_extension,
 	guint32       *out_codec,
+	GError       **error
+);
+
+/*
+ * lf_fsb5_set_vorbis_setup_dir:
+ * gaps G8: the directory of Vorbis setup headers (setup_XXXXXXXX.bin,
+ * eight lowercase hex digits of the header's CRC-32) lf_fsb5_extract()
+ * looks in; NULL restores the default, <user data dir>/librefall/vorbis-setups.
+ * Process wide (the bundle readers have no context).
+ */
+void
+lf_fsb5_set_vorbis_setup_dir(const gchar *dir);
+
+/* the directory in force (transfer none) */
+const gchar *
+lf_fsb5_get_vorbis_setup_dir(void);
+
+/*
+ * lf_fsb5_vorbis_setup_path:
+ * The setup header file the first sample of an FSB5 Vorbis bank names
+ * (lf_fsb5_get_vorbis_setup_dir()/setup_XXXXXXXX.bin), read from the
+ * bank's header and its first sample's chunks (@length may stop after the
+ * sample headers); NULL when the bank is not Vorbis, is cut before its
+ * VORBISDATA chunk or has none.  Free with g_free().
+ */
+gchar *
+lf_fsb5_vorbis_setup_path(
+	const guint8 *data,
+	gsize         length
+);
+
+/* CRC-32 (IEEE 802.3, reflected, the zlib one) of @data */
+guint32
+lf_crc32(
+	const guint8 *data,
+	gsize         length
+);
+
+/*
+ * lf_fsb5_vorbis_to_ogg:
+ * gaps G8: an Ogg Vorbis stream rebuilt from an FSB5 Vorbis sample: the
+ * identification header (@channels, @rate, the 256 / 2048 sample blocks
+ * FMOD's encoder uses), an empty comment header, @setup (the setup header
+ * packet; a leading 0x05 is added when it starts at "vorbis") and the
+ * sample's audio packets (@packets: little-endian u16 sizes, each followed
+ * by its packet, until a size of 0 or the end), one packet a page, the
+ * last page's granule position @frames.  LF_ERROR_INVALID_DATA for a
+ * setup that is not one or a packet that runs past the end.
+ */
+GBytes *
+lf_fsb5_vorbis_to_ogg(
+	const guint8  *packets,
+	gsize          length,
+	guint          channels,
+	guint          rate,
+	guint64        frames,
+	GBytes        *setup,
 	GError       **error
 );
 

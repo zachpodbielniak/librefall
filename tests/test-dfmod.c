@@ -383,10 +383,11 @@ test_extract(void)
 	g_assert_cmpuint(n, ==, 44 + 128);
 	g_free(data);
 
-	/* the Vorbis clip cannot be rebuilt */
+	/* the Vorbis clip cannot be rebuilt: the fixture's bank has no
+	 * VORBISDATA chunk naming a setup header (gaps G8) */
 	ogg = g_build_filename(dir, "MUSIC.ogg", NULL);
 	g_assert_false(lf_dfmod_extract(mod, asset(mod, "MUSIC"), ogg, &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_assert_false(g_file_test(ogg, G_FILE_TEST_EXISTS));
 }
 
@@ -495,7 +496,7 @@ test_fsb5(void)
 	bank = lf_test_fsb5(LF_FSB5_VORBIS, 2, 8, frames, sizeof(frames));
 	p = (const guint8 *)g_bytes_get_data(bank, &n);
 	g_assert_null(lf_fsb5_extract(p, n, NULL, &codec, &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);   /* no VORBISDATA chunk (G8) */
 	g_assert_cmpuint(codec, ==, LF_FSB5_VORBIS);
 	g_clear_error(&error);
 	g_bytes_unref(bank);

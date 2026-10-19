@@ -11,6 +11,7 @@
  */
 
 #include "librefall.h"
+#include "formats/lf-unity-private.h"
 
 #include <string.h>
 
@@ -225,6 +226,7 @@ lf_dfmod_library_configure(
 ){
 	g_autofree gchar *mods_dir = NULL;
 	g_autofree gchar *dfu_path = NULL;
+	g_autofree gchar *vorbis_setups = NULL;
 	g_auto(GStrv) disabled = NULL;
 	gboolean autodetect;
 	gboolean ok;
@@ -238,7 +240,10 @@ lf_dfmod_library_configure(
 	             "dfmod-autodetect", &autodetect,
 	             "dfmod-disabled", &disabled,
 	             "mods-world-data", &self->world_data,
+	             "dfmod-vorbis-setups", &vorbis_setups,
 	             NULL);
+	/* gaps G8: the Vorbis AudioClips' setup headers (NULL: the default) */
+	lf_fsb5_set_vorbis_setup_dir(vorbis_setups);
 	lf_dfmod_library_set_disabled(self, (const gchar * const *)disabled);
 
 	ok = TRUE;

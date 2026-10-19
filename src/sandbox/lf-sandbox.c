@@ -210,7 +210,7 @@ allow_game_data(
 	guint i;
 	static const gchar * const path_keys[] = {
 		"morrowind-path", "dfmod-mods-dir", "dfmod-dfu-path", "replacements-dir",
-		"audio-soundfont", NULL
+		"audio-soundfont", "dfmod-vorbis-setups", NULL
 	};
 
 	/* ARENA2 and the install around it: FALL.EXE (item templates) and

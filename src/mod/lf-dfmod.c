@@ -499,9 +499,32 @@ classify_audio(
 		g_autofree gchar *file = g_strconcat(safe, ".mp3", NULL);
 
 		a->vfs_path = g_strconcat("Sound/", file, NULL);
+	} else if (codec >= LF_FSB5_GCADPCM && codec <= LF_FSB5_HEVAG) {
+		/* gaps G8: the ADPCM codecs are decoded to PCM WAV */
+		g_autofree gchar *file = g_strconcat(safe, ".wav", NULL);
+
+		a->vfs_path = g_strconcat("Sound/", file, NULL);
 	} else if (codec == LF_FSB5_VORBIS) {
-		a->reason = g_strdup("Vorbis AudioClips cannot be rebuilt (FMOD strips the Vorbis "
-		                     "setup header); import the clip as PCM or ship it as a loose file");
+		g_autoptr(GBytes) headers = NULL;
+		g_autofree gchar *setup = NULL;
+
+		/* gaps G8: rebuilt when the setup header FMOD names is at hand */
+		headers = lf_unity_bundle_read_node_range(self->bundle, (guint)node, (guint64)offset,
+		                                          (guint64)MIN(size, 0x1000), NULL);
+		if (headers != NULL)
+			setup = lf_fsb5_vorbis_setup_path((const guint8 *)g_bytes_get_data(headers, NULL),
+			                                  g_bytes_get_size(headers));
+		if (setup != NULL && g_file_test(setup, G_FILE_TEST_IS_REGULAR)) {
+			g_autofree gchar *file = g_strconcat(safe, ".wav", NULL);
+
+			a->vfs_path = g_strconcat("Sound/", file, NULL);
+		} else {
+			a->reason = g_strdup_printf("Vorbis AudioClips are rebuilt with the Vorbis setup header "
+			                            "FMOD strips (it keeps the header's CRC); %s is not there "
+			                            "(dfmod.vorbis-setups); import the clip as PCM or ship it "
+			                            "as a loose file",
+			                            setup != NULL ? setup : "the clip's VORBISDATA chunk");
+		}
 	} else {
 		a->reason = g_strdup_printf("AudioClip codec %s is not extracted", lf_fsb5_codec_name(codec));
 	}

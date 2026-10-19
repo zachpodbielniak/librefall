@@ -597,6 +597,270 @@ decode_vag(
 	return g_byte_array_free_to_bytes(out);
 }
 
+/* ------------------------------------------------------------------ */
+/* Vorbis (gaps G8)                                                     */
+/*                                                                      */
+/* FMOD keeps a Vorbis sample's audio packets but drops its three       */
+/* headers; in place of the setup header (the codebooks, floors,        */
+/* residues, mappings and modes) the VORBISDATA chunk (type 11) holds   */
+/* its CRC-32.  The setup headers are libvorbis encoder output (the     */
+/* same for every stream of one channel count, rate and quality); they  */
+/* are not shipped (the known table was extracted from FMOD), so a      */
+/* player or packager puts them in the setup directory and the stream   */
+/* is rebuilt as Ogg and decoded by raylib's stb_vorbis.                */
+
+static gchar *vorbis_setup_dir = NULL;
+
+void
+lf_fsb5_set_vorbis_setup_dir(const gchar *dir)
+{
+	g_free(vorbis_setup_dir);
+	vorbis_setup_dir = dir != NULL && dir[0] != '\0' ? g_strdup(dir) : NULL;
+}
+
+const gchar *
+lf_fsb5_get_vorbis_setup_dir(void)
+{
+	static gchar *fallback = NULL;
+
+	if (vorbis_setup_dir != NULL)
+		return vorbis_setup_dir;
+	if (fallback == NULL)
+		fallback = g_build_filename(g_get_user_data_dir(), "librefall", "vorbis-setups", NULL);
+	return fallback;
+}
+
+guint32
+lf_crc32(
+	const guint8 *data,
+	gsize         length
+){
+	guint32 crc;
+	gsize i;
+
+	crc = 0xffffffffu;
+	for (i = 0; i < length; i++) {
+		guint k;
+
+		crc ^= data[i];
+		for (k = 0; k < 8; k++)
+			crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+	}
+	return crc ^ 0xffffffffu;
+}
+
+gchar *
+lf_fsb5_vorbis_setup_path(
+	const guint8 *data,
+	gsize         length
+){
+	LfUnityReader r;
+	guint32 version;
+	guint32 header_size;
+	guint32 codec;
+	guint64 field;
+	gboolean more;
+
+	g_return_val_if_fail(data != NULL || length == 0, NULL);
+
+	if (length < 0x1c || memcmp(data, "FSB5", 4) != 0)
+		return NULL;
+	lf_unity_reader_init(&r, data, length, FALSE);
+	(void)lf_unity_reader_skip(&r, 4);
+	version = lf_unity_reader_u32(&r);
+	(void)lf_unity_reader_u32(&r);           /* samples */
+	header_size = lf_unity_reader_u32(&r);
+	(void)lf_unity_reader_u32(&r);           /* names */
+	(void)lf_unity_reader_u32(&r);           /* data */
+	codec = lf_unity_reader_u32(&r);
+	if (r.failed || version > 1 || codec != LF_FSB5_VORBIS || header_size < 8)
+		return NULL;
+	(void)lf_unity_reader_seek(&r, version == 1 ? 0x3c : 0x40);
+	field = lf_unity_reader_u64(&r);
+	more = (field & 1) != 0;
+	while (more && !r.failed) {
+		guint32 chunk;
+		guint32 size;
+		gsize at;
+
+		chunk = lf_unity_reader_u32(&r);
+		more = (chunk & 1) != 0;
+		size = (chunk >> 1) & 0xffffff;
+		at = r.pos;
+		if (((chunk >> 25) & 0x7f) == 11 && size >= 4) {
+			guint32 crc = lf_unity_reader_u32(&r);
+			g_autofree gchar *name = NULL;
+
+			if (r.failed)
+				return NULL;
+			name = g_strdup_printf("setup_%08x.bin", crc);
+			return g_build_filename(lf_fsb5_get_vorbis_setup_dir(), name, NULL);
+		}
+		(void)lf_unity_reader_seek(&r, at);
+		(void)lf_unity_reader_skip(&r, size);
+	}
+	return NULL;
+}
+
+/* the Ogg page checksum: CRC-32 polynomial 0x04c11db7, unreflected, 0 in */
+static guint32
+ogg_crc(
+	const guint8 *data,
+	gsize         length
+){
+	guint32 crc;
+	gsize i;
+
+	crc = 0;
+	for (i = 0; i < length; i++) {
+		guint k;
+
+		crc ^= (guint32)data[i] << 24;
+		for (k = 0; k < 8; k++)
+			crc = (crc & 0x80000000u) ? (crc << 1) ^ 0x04c11db7u : crc << 1;
+	}
+	return crc;
+}
+
+/* appends one Ogg page holding exactly one packet */
+static void
+ogg_page(
+	GByteArray   *out,
+	const guint8 *packet,
+	gsize         size,
+	guint8        flags,
+	guint64       granule,
+	guint32       sequence
+){
+	guint8 header[27];
+	guint8 lacing[255];
+	gsize at;
+	guint segments;
+	guint32 crc;
+	guint k;
+
+	/* lacing: 255s and the remainder (0 after an exact multiple) */
+	segments = (guint)(size / 255) + 1;
+	for (k = 0; k + 1 < segments; k++)
+		lacing[k] = 255;
+	lacing[segments - 1] = (guint8)(size % 255);
+	memcpy(header, "OggS", 4);
+	header[4] = 0;
+	header[5] = flags;
+	for (k = 0; k < 8; k++)
+		header[6 + k] = (guint8)(granule >> (8 * k));
+	header[14] = 0x47; header[15] = 0x46; header[16] = 0x53; header[17] = 0x42;  /* serial "GFSB" */
+	for (k = 0; k < 4; k++)
+		header[18 + k] = (guint8)(sequence >> (8 * k));
+	memset(header + 22, 0, 4);
+	header[26] = (guint8)segments;
+	at = out->len;
+	g_byte_array_append(out, header, 27);
+	g_byte_array_append(out, lacing, segments);
+	g_byte_array_append(out, packet, (guint)size);
+	crc = ogg_crc(out->data + at, out->len - at);
+	for (k = 0; k < 4; k++)
+		out->data[at + 22 + k] = (guint8)(crc >> (8 * k));
+}
+
+GBytes *
+lf_fsb5_vorbis_to_ogg(
+	const guint8  *packets,
+	gsize          length,
+	guint          channels,
+	guint          rate,
+	guint64        frames,
+	GBytes        *setup,
+	GError       **error
+){
+	static const gchar vendor[] = "librefall FSB5 rebuild";
+	g_autoptr(GByteArray) out = NULL;
+	g_autoptr(GByteArray) setup_packet = NULL;
+	guint8 id[30];
+	guint8 comment[7 + 4 + sizeof(vendor) - 1 + 4 + 1];
+	const guint8 *s;
+	gsize s_len;
+	gsize at;
+	guint32 sequence;
+	guint64 granule;
+	guint k;
+
+	g_return_val_if_fail(packets != NULL || length == 0, NULL);
+	g_return_val_if_fail(setup != NULL, NULL);
+
+	s = (const guint8 *)g_bytes_get_data(setup, &s_len);
+	setup_packet = g_byte_array_new();
+	if (s_len >= 6 && memcmp(s, "vorbis", 6) == 0) {
+		guint8 type = 5;
+
+		g_byte_array_append(setup_packet, &type, 1);
+	}
+	g_byte_array_append(setup_packet, s, (guint)s_len);
+	if (setup_packet->len < 7 + 4 || setup_packet->data[0] != 5 ||
+	    memcmp(setup_packet->data + 1, "vorbis", 6) != 0 || channels == 0 || channels > 255 ||
+	    rate == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "Vorbis setup header of %" G_GSIZE_FORMAT " bytes is not one (%u channels, %u Hz)",
+		            s_len, channels, rate);
+		return NULL;
+	}
+
+	/* the identification header (Vorbis I, 4.2.2) */
+	id[0] = 1;
+	memcpy(id + 1, "vorbis", 6);
+	memset(id + 7, 0, 4);                       /* version 0 */
+	id[11] = (guint8)channels;
+	for (k = 0; k < 4; k++)
+		id[12 + k] = (guint8)(rate >> (8 * k));
+	memset(id + 16, 0, 12);                     /* bitrates unset */
+	id[28] = (11 << 4) | 8;                     /* blocks of 2^8 and 2^11 */
+	id[29] = 1;                                 /* framing */
+	/* the comment header: a vendor, no comments */
+	comment[0] = 3;
+	memcpy(comment + 1, "vorbis", 6);
+	for (k = 0; k < 4; k++)
+		comment[7 + k] = (guint8)((sizeof(vendor) - 1) >> (8 * k));
+	memcpy(comment + 11, vendor, sizeof(vendor) - 1);
+	memset(comment + 11 + sizeof(vendor) - 1, 0, 4);
+	comment[sizeof(comment) - 1] = 1;
+
+	out = g_byte_array_new();
+	sequence = 0;
+	ogg_page(out, id, sizeof(id), 0x02, 0, sequence++);
+	ogg_page(out, comment, sizeof(comment), 0, 0, sequence++);
+	ogg_page(out, setup_packet->data, setup_packet->len, 0, 0, sequence++);
+
+	/* the audio packets, one a page; the granule positions are an
+	 * estimate (a long block's half each) except the last page's, which is
+	 * the sample's frame count, so the decoder trims the end exactly */
+	at = 0;
+	granule = 0;
+	while (at + 2 <= length) {
+		gsize size;
+		gboolean last;
+
+		size = (gsize)packets[at] | ((gsize)packets[at + 1] << 8);
+		if (size == 0)
+			break;
+		if (at + 2 + size > length) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "FSB5 Vorbis packet of %" G_GSIZE_FORMAT " bytes at %" G_GSIZE_FORMAT
+			            " runs past the sample's %" G_GSIZE_FORMAT, size, at, length);
+			return NULL;
+		}
+		last = at + 2 + size + 2 > length ||
+		       (packets[at + 2 + size] | (packets[at + 2 + size + 1] << 8)) == 0;
+		granule = last ? frames : MIN(granule + 1024, frames);
+		ogg_page(out, packets + at + 2, size, last ? 0x04 : 0, granule, sequence++);
+		at += 2 + size;
+	}
+	if (sequence == 3) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "FSB5 Vorbis sample has no packets");
+		return NULL;
+	}
+	return g_byte_array_free_to_bytes((GByteArray *)g_steal_pointer(&out));
+}
+
 GBytes *
 lf_fsb5_extract(
 	const guint8  *data,
@@ -626,8 +890,13 @@ lf_fsb5_extract(
 	guint64 end;
 	gboolean more;
 	const guint8 *dsp_coefs;
+	guint32 vorbis_crc;
+	gboolean has_vorbis;
+	guint64 frames;
 
 	dsp_coefs = NULL;
+	vorbis_crc = 0;
+	has_vorbis = FALSE;
 	if (out_extension != NULL)
 		*out_extension = NULL;
 	if (out_codec != NULL)
@@ -669,6 +938,7 @@ lf_fsb5_extract(
 	rate = rate_index < G_N_ELEMENTS(rates) ? rates[rate_index] : 44100;
 	channels = channel_codes[(field >> 5) & 3];
 	offset = ((field >> 7) & 0x7ffffff) * 32;
+	frames = field >> 34;
 	while (more && !r.failed) {
 		guint32 chunk;
 		guint32 size;
@@ -686,6 +956,10 @@ lf_fsb5_extract(
 			rate = lf_unity_reader_u32(&r);
 		else if (type == 6 && size >= 32 && at + size <= length)
 			dsp_coefs = data + at;     /* GC ADPCM: 16 big-endian s16 per channel */
+		else if (type == 11 && size >= 4) {
+			vorbis_crc = lf_unity_reader_u32(&r);   /* VORBISDATA: the setup's CRC-32 */
+			has_vorbis = !r.failed;
+		}
 		(void)lf_unity_reader_seek(&r, at);
 		(void)lf_unity_reader_skip(&r, size);
 	}
@@ -762,12 +1036,62 @@ lf_fsb5_extract(
 		return make_wav((const guint8 *)g_bytes_get_data(pcm, NULL), g_bytes_get_size(pcm),
 		                channels, rate, 16, FALSE);
 	}
-	case LF_FSB5_VORBIS:
-		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
-		            "Vorbis AudioClip: FMOD strips the Vorbis setup header (only its CRC "
-		            "is stored), so the stream cannot be rebuilt; set the clip to PCM in "
-		            "Unity or ship the .ogg / .wav as a loose file");
-		return NULL;
+	case LF_FSB5_VORBIS: {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *path = NULL;
+		g_autoptr(GBytes) setup = NULL;
+		g_autoptr(GBytes) ogg = NULL;
+		gchar *contents;
+		gsize size;
+		GBytes *wav;
+
+		if (!has_vorbis) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "Vorbis AudioClip without its VORBISDATA chunk");
+			return NULL;
+		}
+		/* the setup header FMOD named by its CRC-32 */
+		name = g_strdup_printf("setup_%08x.bin", vorbis_crc);
+		path = g_build_filename(lf_fsb5_get_vorbis_setup_dir(), name, NULL);
+		if (!g_file_get_contents(path, &contents, &size, NULL)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+			            "Vorbis AudioClip: FMOD strips the Vorbis setup header and keeps its "
+			            "CRC-32; %s (a libvorbis setup header) is not there, so the clip "
+			            "cannot be rebuilt (docs/formats/dfmod.org, \"FSB5 Vorbis\")", path);
+			return NULL;
+		}
+		setup = g_bytes_new_take(contents, size);
+		{
+			const guint8 *b = (const guint8 *)g_bytes_get_data(setup, NULL);
+			g_autoptr(GByteArray) typed = g_byte_array_new();
+			guint8 five = 5;
+			guint32 crc;
+
+			/* the CRC of the packet as stored, or of it with its type
+			 * byte when the file starts at "vorbis" */
+			crc = lf_crc32(b, size);
+			if (crc != vorbis_crc && size > 0 && b[0] == 'v') {
+				g_byte_array_append(typed, &five, 1);
+				g_byte_array_append(typed, b, (guint)size);
+				crc = lf_crc32(typed->data, typed->len);
+			}
+			if (crc != vorbis_crc) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "%s has CRC-32 %08x, not %08x", path, crc, vorbis_crc);
+				return NULL;
+			}
+		}
+		ogg = lf_fsb5_vorbis_to_ogg(data + data_start + offset, (gsize)(end - offset), channels,
+		                            rate, frames, setup, error);
+		if (ogg == NULL)
+			return NULL;
+		wav = lf_ogg_vorbis_to_wav(ogg, error);
+		if (wav == NULL)
+			return NULL;
+		if (out_extension != NULL)
+			*out_extension = "wav";
+		return wav;
+	}
 	default:
 		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
 		            "AudioClip codec %s (%u) is not extracted", lf_fsb5_codec_name(codec), codec);
