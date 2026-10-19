@@ -4,7 +4,7 @@
 #+categories: librefall design m21
 #+created: 2026-10-18T00:00:00-04:00
 #+updated: 2026-10-19T06:00:00-04:00
-#+version: 0.2.0
+#+version: 0.3.0
 
 * Goal
 
@@ -172,10 +172,10 @@ The design is in [[file:../combat/death.org][combat/death.org]] ("WoW style deat
   - The mod host removes a mod's item tooltip sections when it unloads (=/item-tooltips/mods/unload-removes-sections=).
   - Collections achievements: =test-achievements= counts the category on master's list as merged (no change needed).
 - Small fixes: photo mode's view no longer shows the debug line ("librefall | third-person | FPS"; the =draw-hud= hook's =photo= / =hud-hidden= fields); photo mode keeps its look, lens and frame in the profile's =photo.yaml= (=lf_photo_get_choices_file()=, =/photo/panel/choices-kept=); "the hour override suppresses lights-on" was checked and is no limit (the lights follow the clock every frame; nothing waits on the milestone); the transmog window's refusals, its "Free" and the tailor message are translated; the loot window and the editor got a window script (=tests/window/m21-lootfilter.lua=) whose review fixed the editor's preset row and help line (they ran off the panel); the tooltip's coin is a disc; the photo panel's movement hint fits.
-- Upstream: yaml-glib (gitlab.com/copyleft-games, =1fca2ba=, =afacd68= on its master =04c8dff=): a quoted "null", "~" or "" is the string it spells (only a plain scalar is null), and its GIR is warning-free; libregnum moved to it (=6670228=: yaml-glib's three-file Makefile builds =build/<debug|release>/libyaml-glib-1.0.a=, so libregnum's =config.mk=, =Makefile=, =examples/Makefile= and =docs/cross-compile.org= follow).  libregnum also gained the 2026 Steam Controller's ids (=8e4a559=, 0x1302 .. 0x1305: Linux =hid-ids.h=, SDL =controller_list.h=) and a weak photo host (=f10b644=).  The Steam Frame stays matched by name: no Linux, SDL or udev gamepad id exists for it upstream (its only id there is its Wi-Fi adapter's).
+- Upstream: yaml-glib (gitlab.com/copyleft-games, =1fca2ba=, =afacd68= on its master =04c8dff=, pushed): a quoted "null", "~" or "" is the string it spells (only a plain scalar is null), and its GIR is warning-free; libregnum moved to it (=6670228=: yaml-glib's three-file Makefile builds =build/<debug|release>/libyaml-glib-1.0.a=, so libregnum's =config.mk=, =Makefile=, =examples/Makefile= and =docs/cross-compile.org= follow).  libregnum also gained the 2026 Steam Controller's ids (=8e4a559=, 0x1302 .. 0x1305: Linux =hid-ids.h=, SDL =controller_list.h=) and a weak photo host (=f10b644=).  The Steam Frame stays matched by name: no Linux, SDL or udev gamepad id exists for it upstream (its only id there is its Wi-Fi adapter's).
 - From M19: =m19-pvp.lua='s siege base stood beside a tall table: the match maps' points now need nothing overhead within a metre (a ray cast down: Daggerfall's furniture has no faces underneath) and a metre and a half of room at chest height (=f3904515=).
 - Fixes found by the targets: the ASAN build (124 / 76 at first) found the M21 units' leaks: the transmog state's collection (the cause of most of the 76: every save leaked it), the spirit's places and stones, the loot filter window's page text, photo mode's reference cycle with its libregnum mode (the mode now holds its host weakly), and test-side leaks.  A first ASAN run with =-j= over =deps tests= raced the libregnum link; =deps= then =tests= is the order.
-- Release: pending — the version M21 releases as is the user's call (the roadmap's M20, guild politics, is =v0.14.0= and not built); every commit above is local, nothing tagged or pushed (libregnum's and yaml-glib's masters included).
+- Release: =v0.14.0= (=499751cd=; the user's choice: M21 takes =v0.14.0=, and M20, guild politics, is not scheduled and takes the next free minor when built), after a last =make clean all=, =make tests= (200 / 0) and =make gir=; yaml-glib's master (=afacd68=) and libregnum's (=f10b644=) pushed first.  The long targets above ran on the same tree before the bump.
 - Targets (zero warnings everywhere; the host alone, -j16 builds, =TEST_JOBS= 12 .. 16, =WINDOW_JOBS= 4):
 
 | Target | Result | Wall time |

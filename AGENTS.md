@@ -127,7 +127,7 @@ bumps once (minor if any unit is a major feature, else micro).
   release.
 - **Milestones set the minor.** A milestone's completion bumps the minor to the version the
   roadmap gives it (`docs/roadmap.org`: M8 `v0.2.0`, M9 `v0.3.0`, M10 `v0.4.0` ... M19
-  `v0.13.0`), micro back to 0. Units merged before the milestone completes are micros of the
+  `v0.13.0`, M21 `v0.14.0`; M20 is unscheduled), micro back to 0. Units merged before the milestone completes are micros of the
   previous minor. Tag the milestone right after `make clean all`, `make tests` and `make gir`
   pass with zero warnings; the long opt-in suites (the ASAN build, `test-arena2`, `test-play`,
   `test-certify`, `test-window`) run afterwards, and every fix they need lands as its own micro

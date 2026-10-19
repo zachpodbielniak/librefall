@@ -250,7 +250,9 @@ Milestones 1 .. 7 give =v0.1.0=, the whole base game.  The milestones below take
 | M13 | =v0.7.0= | Living world: world quests, hunts, professions and fishing, real estate, businesses, investments, Oblivion gates, survival, law | M10 (roads), M12 (delves' scaling) |
 | M14 | =v0.8.0= | Look, sound and VR: shadows, sky, weather, water, Morrowind bodies and gear, audio, colour grading, =--vr= | libregnum renderer, audio and VR work |
 | M15 | =v0.9.0= | The sea: sailing, deep water, naval content | M14 (water) |
-| M16 .. M20 | =v0.10.0= .. =v0.14.0= | Online: profiles and multiboxing, parties, shared world, bots, auction house, battlegrounds and arenas, raids and world bosses, server mods, guild politics | M7's headless session, M8's player scripting |
+| M16 .. M19 | =v0.10.0= .. =v0.13.0= | Online: profiles and multiboxing, parties, shared world, bots, auction house, battlegrounds and arenas, raids and world bosses, server mods | M7's headless session, M8's player scripting |
+| M20 | not scheduled (the next free minor version when built) | Online guild politics: player guilds, Chapters, seats, kingdoms, sieges and crowns, online legacy and weddings, tavern tables online | M19 |
+| M21 | =v0.14.0= | World of Warcraft style play: controllers with a one-click setup, transmog and the appearance collection, the loot filter, WoW style item tooltips that mods extend, photo mode, WoW style death with spirit healers | - |
 
 Nothing here bumps the major version; =v1.0.0= is the user's call.
 
@@ -445,7 +447,7 @@ Done (=v0.9.0=, with the integration's follow-ups in =v0.9.1= and =v0.9.2=).  Ev
 - Real-time sailing from rowboat to carrack (re-derived from Come Sail Away), deep waters with a seabed, coastline and fish (deep-sea fishing on M13's fishing), quays and berths, shipyards, crew halls and lighthouses.
 - Naval combat and boarding, living crews and sea lanes, Captain's Sea (contracts, letters of marque, charts, trade goods), sailing cabins, ship ambushes on crossings, detailed ships, ocean holes to drowned dungeons, the Eltheric Ocean past the map edge.
 
-** Milestones 16 .. 20: online (v0.10.0 .. v0.14.0)
+** Milestones 16 .. 20: online (v0.10.0 .. v0.13.0; M20 not scheduled)
 
 The server runs librefall's own session: =librefall-server= is the headless, seeded, fixed-dt =LfSession= on libregnum's =LrgMmo*= stack, so rooms are server-authoritative (DFO lets the longest-present player's browser run a room because its client cannot step deterministically).  The client is an =LfFeature=; offline play never needs it.  Bots are players driven by the M8 player-scripting API on the server, so the same code automates a single-player character, fills a battleground and load-tests a realm.
 
@@ -455,7 +457,7 @@ The server runs librefall's own session: =librefall-server= is the headless, see
 | M17 =v0.11.0= | Shared world and bots: server-run rooms (foes, doors, loot, dungeon memory and respawn), shared sky and event clocks, online waits, online death and signed receipts, cloud saves, realm characters on =LrgMmoStore=, renown, inspect cards, mail; server bots on the player-scripting API with roles (tank, healer, damage), difficulty and personality, that fill parties, dungeons and empty realms and leave when humans come |
 | M18 =v0.12.0= | Economy and homes: player trade, an auction house per region and a realm-wide one (=LrgMmoMarket=: listings, bids, buyouts, deposits, cuts, history, search and filters by tier and slot), online professions and crafting orders on M13's professions, online real estate (buy, sell, rent between players), player businesses and shops with staff, investments between players, the wagon warden |
 | M19 =v0.13.0= | Group content: a group finder for dungeons, delves (up to five) and raids with role queues and bots as fill-ins, party travel and shared quests, instances, duels, the wild zone, PvP arenas (2v2, 3v3, 5v5, rated seasons on =LrgMmoSeason=), battlegrounds (capture the flag, resource control, an Iliac Bay siege map) with matchmaking on =LrgMmoMatchmaker= and bots filling queues, Oblivion gates as world raids, world bosses in the style of Mists of Pandaria's (a boss per region on a timer, everyone in range tags, a weekly loot lockout, a rare world-boss mount), town raids, super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, world quests shared by everyone in a region |
-| M20 =v0.14.0= | Guild politics: player guilds (ranks, bank, perks, achievements), Chapters (the NPC guilds held online), seats, kingdoms, sieges and crowns, online legacy and weddings, tavern tables online |
+| M20 (not scheduled; takes the next free minor version when built) | Guild politics: player guilds (ranks, bank, perks, achievements), Chapters (the NPC guilds held online), seats, kingdoms, sieges and crowns, online legacy and weddings, tavern tables online |
 
 ** Milestone 16: online: wire, presence and groups (v0.10.0)
 
@@ -504,6 +506,20 @@ Done (=v0.13.0=, with the integration's follow-ups in =v0.13.1= and =v0.13.2=). 
 | U19.3 | World raids: Oblivion gates in their planes, world bosses with tags, weekly lockouts and rare mounts, town raids with lasting damage ([[file:online/raids.org][online/raids.org]]) | done |
 | U19.4 | Big content: super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, region-shared world quests ([[file:bigcontent/00_index.org][bigcontent/]]) | done |
 | U19.5 | Integration: the merges with opcodes, world actions and events numbered after M18's and the formats 8 .. 9, PvP through the harm guard with arrows and spells, the finder's delve affixes and keeper, planes as realm rooms with pathing, raids on M13's town damage book, the big content's runs resumed after a restart and its catalogue from server mods, the serpent seen from neighbouring rooms, instance and plane memories forgotten, the gaps unit's merge, every target, =v0.13.0= .. =v0.13.2= | done |
+
+** Milestone 21: World of Warcraft style play (v0.14.0)
+
+Done (=v0.14.0=).  The user's request: game pad and controller friendly play with a one-click setup (Xbox, PlayStation, Switch Pro, Steam Controller, Steam Deck and Steam Frame detection), transmog with a WoW style collection (vendoring an item without equipping it still unlocks its appearance), a loot filter (rarity colour, value and more), WoW style item tooltips that mods extend like WoW addons, photo mode (on libregnum's =LrgPhotoMode=), and WoW style death (non-hardcore: release, the closest spirit healer, the run back as a ghost; in dungeons and delves the closest resurrection stone by walking path).  Every item is reachable in the game behind its option (classic defaults where a rule changes), documented ([[file:game/controller.org][game/controller.org]], [[file:items/transmog.org][items/transmog.org]], [[file:items/loot-filter.org][items/loot-filter.org]], [[file:items/tooltips.org][items/tooltips.org]], [[file:photo/00_index.org][photo/]], [[file:combat/death.org][combat/death.org]]) and covered by hermetic tests, =test-arena2-spirit= and window scripts.  Saves convert (item layout 3: =player= 4, =entities= 4, =loot=, =economy=, =transport=, =steeds= 3, =activities= 2; new =transmog= and =spirit= 1).  The exit checks pass: every target and the certification with M19's online options plus =death.mode spirit=, the item tooltips, a loot filter preset, transmog anywhere and the controller options ([[file:design/m21-contract.org][design/m21-contract.org]], "U21.7 integration").  Not done: online WoW death (the realm's death stays M17's), chat item links, peers drawn with their equipment, nothing verified on a real pad, the Steam Frame matched by name only ([[file:design/gaps.org][design/gaps.org]], (d) "M21").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U21.1 | Controllers: families and glyphs, presets and the one-click "Use controller" setup, the pad's window navigation, stick options, vibration, the Steam Deck layout ([[file:game/controller.org][game/controller.org]]) | done |
+| U21.2 | Transmog and the appearance collection: looks unlocked on possession, tailors and armourers, hidden looks, outfits, the collections window ([[file:items/transmog.org][items/transmog.org]]) | done |
+| U21.3 | WoW style item tooltips: sections, comparison, the =item-tooltip= hook and =lf.tooltip= for mods ([[file:items/tooltips.org][items/tooltips.org]]) | done |
+| U21.4 | The loot filter: ordered rules, presets, profiles, the editor ([[file:items/loot-filter.org][items/loot-filter.org]]) | done |
+| U21.5 | Photo mode: free and orbit camera, depth of field, grading, frames, supersampled photos ([[file:photo/00_index.org][photo/]]) | done |
+| U21.6 | WoW style death: release, the ghost, spirit healers and resurrection stones by walking path ([[file:combat/death.org][combat/death.org]]) | done |
+| U21.7 | Integration: the merges, item layout 3 on master's save versions, the tooltips' appearance line, the filter's new-appearance condition and realm containers, the pad on tooltips and photo mode, photo mode online, the worn looks on the wire, the market's and trade's tooltips, yaml-glib's quoted-null fix upstream | done |
 
 ** Lane: tooling (micro releases at any time)
 
