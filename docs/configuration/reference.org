@@ -572,3 +572,5 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =multibox.key-groups= | string | ="movement=move-*,strafe-*,turn-*,jump,run;bars=action-bar-*;combat=ready-weapon,recast-spell"= |  | Named groups of broadcast actions that /box broadcast on or off GROUP switches one at a time: NAME=pattern,pattern;NAME=... ('*' patterns allowed) |
 | =multibox.labels= | boolean | =true= |  | A box client of a --multibox launch shows its box number and character name in a corner of its window (the main box's highlighted) |
 | =multibox.restore-slots= | boolean | =true= |  | A --multibox launch seats its boxes as /box save last left them (which character in which slot, the layout, the labels) |
+| =multibox.compositor-spawn= | boolean | =true= |  | Under gowl a --multibox launch has the compositor start each box (gowl's spawn), so its window opens floating in its slot with no tiled first frame; off, or where the compositor cannot, the launcher starts them itself |
+| =multibox.control= | boolean | =true= |  | A --multibox launch opens each box's control socket (control.enabled, control.instance = its profile), so librefallctl -i box-3 reaches box 3 |

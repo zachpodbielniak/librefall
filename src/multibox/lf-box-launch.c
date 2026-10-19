@@ -11,6 +11,8 @@
 
 #include <signal.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 
 #include <glib-unix.h>
@@ -191,7 +193,27 @@ typedef struct {
 typedef struct {
 	Launch *launch;
 	guint   box;
+	gint    pidfd;    /* a client the compositor started: -1 for our own */
+	guint   source;   /* its watch */
 } Child;
+
+/* a client ended; @ok: as far as we can tell (the compositor's children
+ * do not tell us their status) */
+static void
+child_ended(
+	Child    *child,
+	gboolean  ok
+){
+	Launch *launch;
+
+	launch = child->launch;
+	if (!ok)
+		launch->status = 1;
+	launch->pids[child->box - 1] = 0;
+	lf_box_controller_set_box_pid(launch->controller, child->box, 0);
+	if (--launch->running == 0)
+		g_main_loop_quit(launch->loop);
+}
 
 static void
 on_child_exit(
@@ -199,18 +221,86 @@ on_child_exit(
 	gint     wait_status,
 	gpointer user_data
 ){
+	g_spawn_close_pid(pid);
+	child_ended((Child *)user_data, WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0);
+}
+
+/* a client the compositor started: its pidfd became readable */
+static gboolean
+on_pidfd(
+	gint         fd,
+	GIOCondition condition,
+	gpointer     user_data
+){
 	Child *child;
-	Launch *launch;
+
+	(void)condition;
+	child = (Child *)user_data;
+	close(fd);
+	child->pidfd = -1;
+	child->source = 0;
+	child_ended(child, TRUE);
+	return G_SOURCE_REMOVE;
+}
+
+/* without pidfds: a client the compositor started is polled */
+static gboolean
+on_poll_child(gpointer user_data)
+{
+	Child *child;
 
 	child = (Child *)user_data;
-	launch = child->launch;
-	if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0)
-		launch->status = 1;
-	g_spawn_close_pid(pid);
-	launch->pids[child->box - 1] = 0;
-	lf_box_controller_set_box_pid(launch->controller, child->box, 0);
-	if (--launch->running == 0)
-		g_main_loop_quit(launch->loop);
+	if (kill(child->launch->pids[child->box - 1], 0) == 0)
+		return G_SOURCE_CONTINUE;
+	child->source = 0;
+	child_ended(child, TRUE);
+	return G_SOURCE_REMOVE;
+}
+
+/* watches a process that is not ours (the compositor's child) */
+static void
+watch_foreign(
+	Child *child,
+	GPid   pid
+){
+	gint fd;
+
+	fd = -1;
+#ifdef SYS_pidfd_open
+	fd = (gint)syscall(SYS_pidfd_open, (pid_t)pid, 0);
+#endif
+	child->pidfd = fd;
+	if (fd >= 0)
+		child->source = g_unix_fd_add(fd, G_IO_IN, on_pidfd, child);
+	else
+		child->source = g_timeout_add_seconds(1, on_poll_child, child);
+}
+
+/* M22 follow-up: each box's control socket, its instance its profile
+ * (inserted after `--profile NAME`, so a later -s still wins) */
+static gchar **
+with_control(
+	gchar       **argv,
+	const gchar  *base,
+	guint         box
+){
+	g_autofree gchar *profile = NULL;
+	GPtrArray *out;
+	guint i;
+
+	profile = lf_multibox_profile_name(base, box);
+	out = g_ptr_array_new();
+	for (i = 0; argv[i] != NULL; i++) {
+		g_ptr_array_add(out, g_strdup(argv[i]));
+		if (i == 2) {
+			g_ptr_array_add(out, g_strdup("--set"));
+			g_ptr_array_add(out, g_strdup("control.enabled=true"));
+			g_ptr_array_add(out, g_strdup("--set"));
+			g_ptr_array_add(out, g_strdup_printf("control.instance=%s", profile));
+		}
+	}
+	g_ptr_array_add(out, NULL);
+	return (gchar **)g_ptr_array_free(out, FALSE);
 }
 
 /* SIGINT / SIGTERM: the clients end (and save as they do), the loop
@@ -246,6 +336,7 @@ lf_box_launch(
 	g_autofree Child *children = NULL;
 	g_autoptr(GError) local = NULL;
 	Launch launch;
+	gboolean compositor_spawn;
 	guint sigint;
 	guint sigterm;
 	guint i;
@@ -292,21 +383,45 @@ lf_box_launch(
 	launch.controller = controller;
 	launch.pids = pids;
 	launch.count = count;
+	compositor_spawn = config_boolean(config, "multibox-compositor-spawn");
 	for (i = 0; i < plan->len; i++) {
+		gchar **argv;
 		GPid pid;
 
-		if (!g_spawn_async(NULL, (gchar **)g_ptr_array_index(plan, i), NULL, G_SPAWN_DO_NOT_REAP_CHILD,
-		                   NULL, NULL, &pid, &local)) {
-			g_printerr("librefall: --multibox: client %u: %s\n", i + 1, local->message);
+		/* each box's control socket (multibox.control) */
+		if (config_boolean(config, "multibox-control")) {
+			gchar **with;
+
+			with = with_control((gchar **)g_ptr_array_index(plan, i), base, i + 1);
+			g_strfreev((gchar **)g_ptr_array_index(plan, i));
+			g_ptr_array_index(plan, i) = with;
+		}
+		argv = (gchar **)g_ptr_array_index(plan, i);
+		children[i].launch = &launch;
+		children[i].box = i + 1;
+		children[i].pidfd = -1;
+
+		/* the compositor starts it floating in its slot (no tiled first
+		 * frame); else, or when that fails, the launcher does */
+		if (compositor_spawn &&
+		    lf_box_placer_spawn(lf_box_controller_get_placer(controller), (const gchar * const *)argv,
+		                        lf_box_controller_get_slot(controller, i + 1), &pid, &local)) {
+			watch_foreign(&children[i], pid);
+		} else {
+			if (local != NULL && !g_error_matches(local, LF_ERROR, LF_ERROR_UNSUPPORTED))
+				g_printerr("librefall: --multibox: client %u through the compositor: %s; starting it here\n",
+				           i + 1, local->message);
 			g_clear_error(&local);
-			launch.status = 1;
-			continue;
+			if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, &local)) {
+				g_printerr("librefall: --multibox: client %u: %s\n", i + 1, local->message);
+				g_clear_error(&local);
+				launch.status = 1;
+				continue;
+			}
+			g_child_watch_add(pid, on_child_exit, &children[i]);
 		}
 		pids[i] = pid;
 		lf_box_controller_set_box_pid(controller, i + 1, pid);
-		children[i].launch = &launch;
-		children[i].box = i + 1;
-		g_child_watch_add(pid, on_child_exit, &children[i]);
 		launch.running++;
 	}
 	if (launch.running == 0) {

@@ -533,6 +533,57 @@ test_gowl_events(
 	g_assert_cmpuint(lf_box_controller_get_focused(f->controller), ==, 7);
 }
 
+/* the compositor starts a box floating in its slot (no tiled frame) */
+static void
+test_spawn(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) calls = NULL;
+	g_autoptr(GPtrArray) outputs = NULL;
+	g_autoptr(LfBoxPlacer) none = NULL;
+	const gchar *argv[] = { "/usr/bin/librefall", "--profile", "box-3", NULL };
+	const LfBoxSlot *slot;
+	JsonObject *params;
+	JsonObject *env;
+	GPid pid;
+
+	(void)data;
+	g_assert_true(lf_box_controller_lineup(f->controller, &error));
+	slot = lf_box_controller_get_slot(f->controller, 3);
+	g_setenv("WAYLAND_DISPLAY", "wayland-elsewhere", TRUE);
+	g_setenv("LF_SPAWN_MARK", "kept", TRUE);
+	g_assert_true(lf_box_placer_spawn(f->placer, argv, slot, &pid, &error));
+	g_assert_no_error(error);
+	g_unsetenv("WAYLAND_DISPLAY");
+	g_assert_cmpint(pid, ==, 4242);
+	calls = lf_test_gowl_calls(f->gowl, "spawn");
+	g_assert_cmpuint(calls->len, ==, 1);
+	params = (JsonObject *)g_ptr_array_index(calls, 0);
+	g_assert_true(json_object_get_boolean_member(params, "floating"));
+	g_assert_cmpstr(json_object_get_string_member(params, "relative_to"), ==, "layout");
+	g_assert_cmpstr(json_object_get_string_member(params, "monitor"), ==, "DP-1");
+	g_assert_cmpint(json_object_get_int_member(params, "x"), ==, slot->frame.x);
+	g_assert_cmpint(json_object_get_int_member(params, "y"), ==, slot->frame.y);
+	g_assert_cmpint(json_object_get_int_member(params, "width"), ==, slot->frame.width);
+	g_assert_cmpint(json_object_get_int_member(params, "height"), ==, slot->frame.height);
+	g_assert_cmpstr(json_array_get_string_element(json_object_get_array_member(params, "argv"), 2), ==, "box-3");
+	g_assert_true(json_object_has_member(params, "cwd"));
+	/* the caller's environment, never another compositor's display */
+	env = json_object_get_object_member(params, "env");
+	g_assert_cmpstr(json_object_get_string_member(env, "LF_SPAWN_MARK"), ==, "kept");
+	g_assert_false(json_object_has_member(env, "WAYLAND_DISPLAY"));
+	g_assert_false(json_object_has_member(env, "XDG_RUNTIME_DIR"));
+	g_unsetenv("LF_SPAWN_MARK");
+
+	/* no compositor protocol: the launcher starts it itself */
+	outputs = lf_box_parse_screen(NULL, NULL);
+	none = LF_BOX_PLACER(lf_box_placer_none_new(outputs));
+	g_assert_false(lf_box_placer_spawn(none, argv, slot, &pid, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+}
+
 /* ------------------------------------------------------------------ */
 /* The box channel                                                    */
 
@@ -1207,6 +1258,7 @@ main(
 	g_test_add_func("/box-controller/gowl-client", test_gowl_client);
 	g_test_add("/box-controller/lineup-and-swap", Fx, NULL, fx_setup, test_lineup_and_swap, fx_teardown);
 	g_test_add("/box-controller/gowl-events", Fx, NULL, fx_setup, test_gowl_events, fx_teardown);
+	g_test_add("/box-controller/spawn", Fx, NULL, fx_setup, test_spawn, fx_teardown);
 	g_test_add_func("/box-controller/channel", test_channel);
 	g_test_add_func("/box-controller/seating", test_seating);
 	g_test_add_func("/box-controller/commands", test_commands);

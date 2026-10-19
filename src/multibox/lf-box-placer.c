@@ -141,6 +141,30 @@ lf_box_placer_get_positions_windows(LfBoxPlacer *self)
 	return LF_BOX_PLACER_GET_IFACE(self)->get_positions_windows(self);
 }
 
+gboolean
+lf_box_placer_spawn(
+	LfBoxPlacer          *self,
+	const gchar * const  *argv,
+	const LfBoxSlot      *slot,
+	GPid                 *pid,
+	GError              **error
+){
+	LfBoxPlacerInterface *iface;
+
+	g_return_val_if_fail(LF_IS_BOX_PLACER(self), FALSE);
+	g_return_val_if_fail(argv != NULL && argv[0] != NULL, FALSE);
+	g_return_val_if_fail(slot != NULL, FALSE);
+	g_return_val_if_fail(pid != NULL, FALSE);
+
+	iface = LF_BOX_PLACER_GET_IFACE(self);
+	if (iface->spawn == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "%s cannot start programs",
+		            lf_box_placer_get_name(self));
+		return FALSE;
+	}
+	return iface->spawn(self, argv, slot, pid, error);
+}
+
 void
 lf_box_placer_emit_changed(LfBoxPlacer *self)
 {
@@ -697,6 +721,69 @@ gowl_focus(
 	return result != NULL;
 }
 
+/* gowl's spawn: floating at the slot from the first frame, on the
+ * slot's output and (with multibox.tag) on its tag; the caller's
+ * environment and directory, since gowl starts it with its own, except
+ * the display variables and the runtime directory: the window opens on
+ * the compositor that starts it, never on another one */
+static gboolean
+gowl_spawn(
+	LfBoxPlacer          *placer,
+	const gchar * const  *argv,
+	const LfBoxSlot      *slot,
+	GPid                 *pid,
+	GError              **error
+){
+	LfBoxPlacerGowl *self;
+	g_autoptr(JsonObject) params = NULL;
+	g_autoptr(JsonNode) result = NULL;
+	g_auto(GStrv) environ_copy = NULL;
+	g_autofree gchar *cwd = NULL;
+	JsonArray *list;
+	JsonObject *env;
+	guint i;
+
+	self = LF_BOX_PLACER_GOWL(placer);
+	params = json_object_new();
+	list = json_array_new();
+	for (i = 0; argv[i] != NULL; i++)
+		json_array_add_string_element(list, argv[i]);
+	json_object_set_array_member(params, "argv", list);
+	cwd = g_get_current_dir();
+	json_object_set_string_member(params, "cwd", cwd);
+	env = json_object_new();
+	environ_copy = g_get_environ();
+	for (i = 0; environ_copy[i] != NULL; i++) {
+		g_auto(GStrv) pair = g_strsplit(environ_copy[i], "=", 2);
+
+		if (pair[0] == NULL || pair[1] == NULL || !g_utf8_validate(pair[1], -1, NULL) ||
+		    g_strcmp0(pair[0], "WAYLAND_DISPLAY") == 0 || g_strcmp0(pair[0], "WAYLAND_SOCKET") == 0 ||
+		    g_strcmp0(pair[0], "DISPLAY") == 0 || g_strcmp0(pair[0], "XDG_RUNTIME_DIR") == 0)
+			continue;
+		json_object_set_string_member(env, pair[0], pair[1]);
+	}
+	json_object_set_object_member(params, "env", env);
+	if (slot->output != NULL)
+		json_object_set_string_member(params, "monitor", slot->output);
+	if (self->tag > 0)
+		json_object_set_int_member(params, "tag", self->tag);
+	json_object_set_boolean_member(params, "floating", TRUE);
+	json_object_set_int_member(params, "x", slot->frame.x);
+	json_object_set_int_member(params, "y", slot->frame.y);
+	json_object_set_int_member(params, "width", slot->frame.width);
+	json_object_set_int_member(params, "height", slot->frame.height);
+	json_object_set_string_member(params, "relative_to", "layout");
+	result = lf_gowl_client_call(self->client, "spawn", params, error);
+	if (result == NULL)
+		return FALSE;
+	if (!JSON_NODE_HOLDS_OBJECT(result) || int_member(json_node_get_object(result), "pid") <= 0) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "gowl spawn: no pid");
+		return FALSE;
+	}
+	*pid = (GPid)int_member(json_node_get_object(result), "pid");
+	return TRUE;
+}
+
 static gboolean
 gowl_positions_windows(LfBoxPlacer *placer)
 {
@@ -712,6 +799,7 @@ lf_box_placer_gowl_iface_init(LfBoxPlacerInterface *iface)
 	iface->place = gowl_place;
 	iface->focus = gowl_focus;
 	iface->get_positions_windows = gowl_positions_windows;
+	iface->spawn = gowl_spawn;
 }
 
 /* ------------------------------------------------------------------ */

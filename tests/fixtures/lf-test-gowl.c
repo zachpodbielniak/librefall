@@ -309,6 +309,16 @@ dispatch(
 		}
 		result = json_node_new(JSON_NODE_ARRAY);
 		json_node_take_array(result, list);
+	} else if (g_strcmp0(method, "spawn") == 0) {
+		JsonObject *object;
+
+		/* nothing is started: a pid to match by */
+		if (params == NULL || !json_object_has_member(params, "argv"))
+			return error_result(-32602, "spawn needs 'argv' or 'command'", error_out);
+		object = json_object_new();
+		json_object_set_int_member(object, "pid", 4242);
+		result = json_node_new(JSON_NODE_OBJECT);
+		json_node_take_object(result, object);
 	} else if (g_strcmp0(method, "window.set_tags") == 0 || g_strcmp0(method, "window.focus") == 0) {
 		Window *window;
 

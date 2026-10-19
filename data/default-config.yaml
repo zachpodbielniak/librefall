@@ -1222,6 +1222,10 @@ multibox:
   labels: true
   # A --multibox launch seats its boxes as /box save last left them (which character in which slot, the layout, the labels)
   restore-slots: true
+  # Under gowl a --multibox launch has the compositor start each box (gowl's spawn), so its window opens floating in its slot with no tiled first frame; off, or where the compositor cannot, the launcher starts them itself
+  compositor-spawn: true
+  # A --multibox launch opens each box's control socket (control.enabled, control.instance = its profile), so librefallctl -i box-3 reaches box 3
+  control: true
 
 sandbox:
   # Run sandboxed (--sandbox): once the mods are loaded the game can no longer start programs, escalate privileges or write anywhere but the save directory and the saved variables (Landlock + seccomp; online play keeps only its server's port) (tooling lane)

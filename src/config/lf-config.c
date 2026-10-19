@@ -715,6 +715,8 @@ enum {
 	PROP_MULTIBOX_KEY_GROUPS,
 	PROP_MULTIBOX_LABELS,
 	PROP_MULTIBOX_RESTORE_SLOTS,
+	PROP_MULTIBOX_COMPOSITOR_SPAWN,
+	PROP_MULTIBOX_CONTROL,
 
 	N_PROPS
 };
@@ -6811,6 +6813,27 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MULTIBOX_RESTORE_SLOTS] = g_param_spec_boolean("multibox-restore-slots", NULL,
 		"A --multibox launch seats its boxes as /box save last left them (which character in which "
 		"slot, the layout, the labels)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-compositor-spawn:
+	 *
+	 * M22 (U22.3): the compositor starts the boxes.
+	 */
+	properties[PROP_MULTIBOX_COMPOSITOR_SPAWN] = g_param_spec_boolean("multibox-compositor-spawn", NULL,
+		"Under gowl a --multibox launch has the compositor start each box (gowl's spawn), so its window "
+		"opens floating in its slot with no tiled first frame; off, or where the compositor cannot, the "
+		"launcher starts them itself",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-control:
+	 *
+	 * M22 (U22.3): each box's control socket.
+	 */
+	properties[PROP_MULTIBOX_CONTROL] = g_param_spec_boolean("multibox-control", NULL,
+		"A --multibox launch opens each box's control socket (control.enabled, control.instance = its "
+		"profile), so librefallctl -i box-3 reaches box 3",
 		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

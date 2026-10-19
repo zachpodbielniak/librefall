@@ -126,6 +126,8 @@ G_DECLARE_INTERFACE(LfBoxPlacer, lf_box_placer, LF, BOX_PLACER, GObject)
  * @focus: gives one box window the keyboard focus
  * @get_positions_windows: whether the compositor places the windows
  *   (FALSE: the clients size themselves)
+ * @spawn: starts a box's client through the compositor so its window
+ *   opens floating at its slot (%NULL: the backend cannot)
  *
  * The placement backends.
  */
@@ -143,6 +145,11 @@ struct _LfBoxPlacerInterface {
 	                                       GPid          pid,
 	                                       GError      **error);
 	gboolean     (*get_positions_windows) (LfBoxPlacer  *self);
+	gboolean     (*spawn)                 (LfBoxPlacer          *self,
+	                                       const gchar * const  *argv,
+	                                       const LfBoxSlot      *slot,
+	                                       GPid                 *pid,
+	                                       GError              **error);
 };
 
 /**
@@ -211,6 +218,33 @@ lf_box_placer_focus(
  */
 gboolean
 lf_box_placer_get_positions_windows(LfBoxPlacer *self);
+
+/**
+ * lf_box_placer_spawn:
+ * @self: an #LfBoxPlacer
+ * @argv: (array zero-terminated=1): the client's command line
+ * @slot: where its window goes
+ * @pid: (out): the process started
+ * @error: return location for a #GError
+ *
+ * M22 (U22.3 follow-up): starts a box's client through the compositor
+ * (gowl's `spawn`: the compositor matches the first window to the pid
+ * it started and opens it floating at the slot, on the slot's output,
+ * so there is no tiled first frame).  The process is not the caller's
+ * child; it runs with the caller's environment and working directory.
+ *
+ * Returns: %TRUE when started; %FALSE with %LF_ERROR_UNSUPPORTED when
+ *   the backend cannot (the caller starts it itself), or the
+ *   compositor's error
+ */
+gboolean
+lf_box_placer_spawn(
+	LfBoxPlacer          *self,
+	const gchar * const  *argv,
+	const LfBoxSlot      *slot,
+	GPid                 *pid,
+	GError              **error
+);
 
 /**
  * LfBoxPlacer::changed:

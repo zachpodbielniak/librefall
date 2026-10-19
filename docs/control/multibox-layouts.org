@@ -97,6 +97,10 @@ Wayland gives a client no say over where its window goes (the M16 launcher's =mu
 | =sway= | =auto= when =$SWAYSOCK= is set and =swaymsg= is on the path | =swaymsg -t get_outputs -r= for the outputs; one command =[pid=N] floating enable, move absolute position X Y, resize set W H; ...= (=[title="^librefall-box-N "]= without a pid); =[pid=N] focus=; no events (=/box lineup= after a change) |
 | =none= | otherwise (GNOME/Mutter, KDE, X11) | the outputs are =multibox.screen= (=WIDTHxHEIGHT=, several joined by commas for monitors side by side; 1920x1080 when empty); nothing is placed by the compositor: each client sizes its own window to its slot and moves it (X11 honours that; Wayland compositors take the size only), and raises itself for the focus (GNOME may only mark it urgent) |
 
+** Starting the boxes through gowl
+
+With =multibox.compositor-spawn= (on) and the gowl placer, the launcher has gowl start every client (=lf_box_placer_spawn()=, gowl's =spawn= method with =floating=, the slot's =x=, =y=, =width=, =height= (=relative_to: layout=), its output and =multibox.tag=): gowl matches the first window to the pid it started and opens it floating in its slot, so no box is drawn tiled for a frame.  The client gets the launcher's environment and working directory, except =WAYLAND_DISPLAY=, =WAYLAND_SOCKET=, =DISPLAY= and =XDG_RUNTIME_DIR=: the window always opens on the compositor that starts it.  Its output goes to gowl's log.  It is not the launcher's child: the launcher watches it with a pidfd (=pidfd_open=; polling once a second without one) and cannot know its exit status, so it counts as having ended well.  If =spawn= fails, or with sway, none, or =multibox.compositor-spawn: false=, the launcher starts the client itself as before; under gowl its window then opens tiled and floats into its slot within about 150 ms.
+
 ** Finding the box windows
 
 A box window is found by the process the launcher started (a native Wayland window's pid is the client's) and by its title, which the client sets to =librefall-box-N - Name= (=LF_BOX_TITLE_PREFIX=, =lf_box_title_box()=; an XWayland window's pid may be the X server's).  The Wayland app id cannot carry the box number: raylib's GLFW resets its window hints when it opens a window, and librefall does not modify raylib.  Other windows are never touched; a dialog of a box (a window with a =parent=) is not its game window.
@@ -172,7 +176,8 @@ They reach the controller from:
 - the game: =/box ...= in the chat line or a macro (every client registers it; a client that is not a box sends it to a running launch of =multibox.group=), and the key bindings below;
 - the shell: =librefall --box-command "main 4"= (group =box=, or =--profile BASE=); the answer is printed, exit 4 when refused;
 - programs: =lf_box_send_command(group, NULL, line, &reply, &error)= or one JSON line on the socket;
-- the control layer (U22.1, [[file:commands.org][commands.org]]): the =multibox= group of commands, =box LINE= and =box.main=, =box.swap=, =box.focus=, =box.next=, =box.previous=, =box.lineup=, =box.layout=, =box.layouts=, =box.broadcast=, =box.round-robin=, =box.label=, =box.save=, =box.restore=, =box.status= (its result is the status as JSON), from =librefallctl=, the MCP bridge (U22.2) and =lf.control.run()=.  They reach the launch of the game's =multibox.group= from any client of it, windowed or headless (=src/control/lf-control-boxes.c=).  A windowed client has a control socket with =control.enabled=; =librefall --multibox 10 -s control.enabled=true= passes that to every box, whose instance is its profile: =librefallctl -i box-3 box.main 3=, =librefallctl -a status=.
+- each box's own control socket: =multibox.control= (on) gives every box =control.enabled= and =control.instance= = its profile, so =librefallctl -i box-3 status= reaches box 3 and =librefallctl -a pause= all of them (=-s multibox.control=false= on the launch line, or =-s control.enabled=false=, turns it off);
+- the control layer (U22.1, [[file:commands.org][commands.org]]): the =multibox= group of commands, =box LINE= and =box.main=, =box.swap=, =box.focus=, =box.next=, =box.previous=, =box.lineup=, =box.layout=, =box.layouts=, =box.broadcast=, =box.round-robin=, =box.label=, =box.save=, =box.restore=, =box.status= (its result is the status as JSON), from =librefallctl=, the MCP bridge (U22.2) and =lf.control.run()=.  They reach the launch of the game's =multibox.group= from any client of it, windowed or headless (=src/control/lf-control-boxes.c=).  Every box has a control socket by default (=multibox.control=), its instance its profile: =librefallctl -i box-3 box.main 3=, =librefallctl -a status=.
 
 In a box, the control layer's =window.focus= and =window.raise= go to the controller (=LfControl::window-request=), so the compositor focuses the window and the controller's focus rules apply; =window.geometry= is refused: a box's place is its slot.
 
@@ -218,11 +223,42 @@ Key broadcast:       /box broadcast off bars   /box broadcast on   /box round-ro
 Labels and seating:  /box label 3 tank   /box save   /box restore
 See everything:      librefall --box-command status   (YAML: layout, outputs, slots, boxes, focus)
 From librefallctl:   librefallctl box.main 4 | box.focus 7 | box.lineup | box.status (JSON)
-                     (each box's own socket with -s control.enabled=true: librefallctl -i box-3 ...)
+                     (each box's own socket: librefallctl -i box-3 status; all: librefallctl -a pause)
 
 The broadcast follows the main box.  Commands answer with one line (or YAML for status); a refused
 command prints why and exits 4.  Own layouts: ~/.config/librefall/multibox-layouts/NAME.yaml.
 #+end_example
+
+* Try it on your gowl
+
+On the 2560x2880 monitor with ten boxes (this runs in your own gowl session; nothing here changes gowl's configuration):
+
+#+begin_src sh
+# ten boxes: box-1 main on the bottom half, a 3x3 grid on the top half
+librefall --multibox 10 -s multibox.layout=tall-16x18 -s multibox.output=DP-1   # your monitor's name: gowl-msg -c monitors.list
+# (the layout is chosen by itself on 2560x2880; DP-1 only matters with several monitors)
+
+librefall --box-command status         # layout, outputs, every slot with its box and frame
+librefall --box-command "main 4"       # box 4 swaps into the bottom half, box 1 into box 4's cell, focus follows
+librefall --box-command "focus 7"      # the keyboard to box 7
+librefall --box-command next           # and the next one
+librefall --box-command lineup         # every box window back in its slot
+librefall --box-command "layout auto"  # choose again (after changing monitors)
+#+end_src
+
+In game the same are =/box main 4=, =/box focus 7=, =/box lineup=; bind =box-main-1= .. =box-main-10= or =box-focus-next= in the key binding window (Interface) for single keys, or bind gowl keys to =librefall --box-command ...= so they work whichever box has the focus.
+
+Checking the placement from a shell (read-only queries):
+
+#+begin_src sh
+gowl-msg -c windows.list | yq -p json '.[] | select(.title | test("^librefall-box-")) | [.title, .x, .y, .width, .height, .floating, .monitor]'
+librefall --box-command status | yq '.slots[] | [.box, .x, .y, .width, .height]'   # what they should be
+gowl-msg -s -j 'window.*'                                                          # watch them open and move
+#+end_src
+
+Each box window should be floating, on your monitor, at the frame its slot names (gowl's frames include the border), and titled =librefall-box-N - Name=; =/box status= in game shows the same.  If a box opened tiled, =multibox.compositor-spawn= could not use gowl's =spawn= (the launcher says so on its terminal); =lineup= floats it.  =multibox.placement=none= turns all of this off.
+
+What was checked here: the placer against a private headless gowl built from its source tree (=WLR_BACKENDS=headless=, pixman, its own runtime directory, an empty configuration, nothing installed, the user's session untouched): ten windows started through =spawn= opened floating exactly in their slots of =wide-16x9= on its 1280x720 output, stayed there after =lineup=, =main 4= moved them, focus followed, =focus 7= focused box 7.  The real game windows and the 2560x2880 layout on your gowl are yours to try.
 
 * Options
 
@@ -240,6 +276,8 @@ command prints why and exits 4.  Own layouts: ~/.config/librefall/multibox-layou
 | =multibox.key-groups= | =movement=...;bars=...;combat=...= | the key groups |
 | =multibox.labels= | true | the box overlay |
 | =multibox.restore-slots= | true | start from, and save, the seating |
+| =multibox.compositor-spawn= | true | gowl starts the boxes floating in their slots |
+| =multibox.control= | true | each box's control socket, instance = its profile |
 | =multibox.box= | 0 | set by the launcher: this client's box number |
 
 The launcher reads its own =config.yaml= and =-s= options for these; the clients get =multibox.box= and their window's slot from it, and every other option given.
@@ -250,4 +288,4 @@ The launcher reads its own =config.yaml= and =-s= options for these; the clients
 - =tests/test-box-controller.c=: the gowl client and placer against a mock gowl socket (=tests/fixtures/lf-test-gowl.c=: answers the wire protocol from its own threads, records calls, pushes events): one =layout.apply= for ten windows, tags, an XWayland box found by title, swapping the main box, the focus following, next and previous; gowl's events (a box window reopened, moved away once and twice, the monitor changing, main following focus); the box channel with clients (slots, names and labels, the source moving, commands from a client and from =lf_box_send_command()=, a second launch refused, the launcher restarting); the saved seating; every command's errors; sway through a stand-in =swaymsg=; detection;
 - =tests/test-box-ten.c=: ten sessions on the synthetic world with their multiboxing, links and box clients, one controller: the 3x3 grid, box 1 walking all, box 5 made main and its jump relayed to the nine others, round robin through all nine, movement still to all, a key group off, the broadcast off.
 
-No test reaches the user's compositor: =$GOWL_SOCKET= and =$SWAYSOCK= are cleared and the runtime directory is the test's own.  A private headless gowl was not used: a box window needs a Wayland client in it, which a hermetic test cannot open; the mock answers every method the placer uses as gowl's =docs/ipc.org= specifies.
+No test reaches the user's compositor: =$GOWL_SOCKET= and =$SWAYSOCK= are cleared and the runtime directory is the test's own.  The mock answers every method the placer uses (=spawn= included) as gowl's =docs/ipc.org= specifies; the hermetic suite cannot start a compositor and Wayland clients, so the check against a real (private, headless) gowl was a one-off (above).
