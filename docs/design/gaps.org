@@ -228,7 +228,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 
 - U9.1 / U9.7: Overhauls picker changes apply at the next start — no live reload
 - U9.1: the music player needs a SoundFont even when every song is =.ogg= — startup dependency
-- U9.1 / U9.7: not read: texture arrays, dyed paperdoll items, terrain atlases, sky replacements, =Img/*.xml= sidecars, DFU UI window factory/button sidecars, =.ttf= fonts — each a reader of its own
+- U9.1 / U9.7: not read: texture arrays, dyed paperdoll items, terrain atlases, sky replacements, =Img/*.xml= sidecars, DFU UI window factory/button sidecars, =.ttf= fonts — each a reader of its own; =.ttf= needs a rasteriser into the FNT glyph bitmaps (graylib's font loader uploads to the GPU, so no headless test), and the others have no format reference in the repo
 - U9.1: =lf.ui.open("overhauls")= does not build the picker; no =lf.*= functions for packs — scripting scope
 - U9.2 / U9.7: Vorbis AudioClips not rebuilt (FMOD keeps only a CRC of the setup header and its table of stock headers is FMOD's own data; nothing in the bank rebuilds it) and XMA, CELT, ATRAC9 and xWMA clips need their platform decoders — format scope
 - U9.2 / U9.7: crunch textures, meshes, prefabs, materials, cross-file references, type-treeless bundles not read; C# never runs — format/licence scope
@@ -248,9 +248,9 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U10.1: the quick start leaves Privateer's Hold's dungeons undiscovered (empty dungeons filter far out) — data
 - U10.1: guild waypoints — wait for M20 (player guilds)
 - U10.2 / U10.5: a cart drawn behind a ridden horse in third person (the ridden horse is not drawn) and one caravan interior for every caravan — scope
-- U10.2 / U10.5: the travel view marks far places instead of LOD impostors — libregnum LOD past the grid
+- U10.2 / U10.5: the travel view marks far places instead of LOD impostors — an impostor needs the height of a pixel that is not streamed (a terrain sample a place, ~ms each) and an occlusion test against the horizon ring, else it floats at the player's height; the markers stay
 - U10.2 / U10.5: an accelerated journey carries the player along the route through walls — not through the capsule
-- U10.2 / U10.5: Basic Roads' rivers and streams not generated (and M14 landforms add no river beds) — terrain work
+- U10.2 / U10.5: Basic Roads' streams (water in the beds) are not generated — the beds exist (above); terrain work
 - U10.2: road painter's tiles never compared with Basic Roads' art on screen — visual check
 - U10.3 / U10.5: following steeds walk straight with no collision or path finding; horses do not fight or get hurt — could use M12's navigator
 - U10.4 / U10.5: parkour simplifications (no crack scans, no shimmy along eaves, no wall run, no climbing gate, no camera feel or sounds, free climb from the ground only) — [[file:../physics/parkour.org][physics/parkour.org]]
@@ -322,12 +322,11 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 ** M14 ([[file:m14-contract.org][m14-contract.org]])
 
 - U14.1: the torch sits at the eye (shadows mostly hidden in first person); no window shot of a daylit interior — scope/test data
-- U14.2 / U14.9: clouds are layered slices, not a raymarched volume — dfo-gap row 228 partial
 - U14.2 / U14.9: seasonal flats are tints (and the classic winter archive) — no seasonal art may be shipped; packs only
 - U14.2: =weather.snow-cover= / =seasonal-flats= apply to pixels loaded after the change; distant thunder not positional; overhead bolts fixed 150 .. 450 m — scope
 - U14.3 / U14.9: water reflects screen space only (a planar mirror is not built, and the horses and wagons drawn after the lighting ends are not in the frame it captures); harbour water inside flattened locations keeps classic tiles — renderer scope (the actors, the people and the missiles are reflected since the gaps pass: the shaded sea is deferred until they are drawn, =lf_world_look_draw_water()=)
 - U14.3: window rooms are a world-aligned grid; the horizon ring is coarse (no relief, roads, locations); grass only on full grass tiles; =video.trees= / =landforms= apply to land streamed later — scope
-- U14.3 / U14.9: landforms add no river beds or cut roads — dfo-gap row 238 partial
+- U14.3 / U10.2: river beds hold no water yet and Basic Roads' streams are not generated — the channel (=lrg_terrain_detail_sample_river()=) is there for a water pass; terrain work
 - U14.4 / U14.9: no arrows, quivers or shield animation; no face morphing; beast races' hand-to-hand groups not layered; most Morrowind effects are texture cards; interiors' static people stay sprites; the 1h sword points forward while walking — scope/art
 - U14.5 / U14.9: the Plus skin restyles around the classic art — the player's art carries the labels
 - U14.5: hover glow follows the real pointer only; shield and lights are vector shapes; carried lights are "held" — scope
@@ -441,6 +440,9 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - U14.6 / U14.9: Immersive Footsteps' MP3s would need an MP3 decoder; Better Ambience's camera shake, trilight tint, rain particles and Immersive Footsteps' swim/landing clips not ported; the rain loop stays a loose-file replacement — dfo-gap rows 242/243 partial — *closed*: Immersive Footsteps' MP3 clips play (above).
 - U8.6 / U8.9: render scale smooths with bilinear only (no sharpening) — needs a sharpening pass — *closed*: =video.sharpen= (0 .. 1, off by default): libregnum's =LrgSharpen= (a contrast-adaptive sharpening pass written from the technique's description: neighbours weighted by an amplitude that falls to zero near black and white) is the view pass chain's first pass; screenshots 08 and 09 of =tests/window/g8-render.lua= (scale 0.5 with and without).  Test: libregnum =tests/test-sharpen.c=.
 - U10.2 / U10.5: the carriage is a horse billboard; wagons are placeholder boxes (=src/steeds/lf-steeds-draw.c=); no rope harness; one inside for every caravan — needs our own models (art) and libregnum ropes — *closed*: wagons, carts and the caravan are our own procedural models (=lf_wagon_model_draw()=: boards, spoked wheels that turn with the distance, tongue and singletree, driver's bench, goods, the caravan's canvas roof) with a rope harness (libregnum's new =LrgRope=, a verlet chain: two traces from the singletree to the horse standing in front).  Tests: =tests/test-wagon-model.c=, libregnum =tests/test-rope.c=; screenshot 01 of =tests/window/m10-steeds.lua=.
+
+- U14.2 / U14.9: clouds are layered slices, not a raymarched volume — dfo-gap row 228 partial — *closed*: =video.sky-cloud-volume= (off by default): libregnum's =lrg_cloud_layer_set_volume()= raymarches the deck (twelve samples along the eye ray, a vertical profile, Beer's-law absorption, sun shading) instead of drawing slices; screenshots of =tests/window/g8-sky.lua; test: libregnum =tests/test-sky-weather.c= (=/sky-weather/cloud-volume=).
+- U14.3 / U14.9: landforms add no river beds or cut roads — dfo-gap row 238 partial — *closed*: =video.river-beds= (metres, 0 off): libregnum's =LrgTerrainDetail= cuts meandering river beds along the level line of a warped noise, continuous across pixels (dry: no water surface is drawn in them yet); roads on hillsides are cut into benches when =video.landforms= is on (=lf_terrain_cut_roads()=).  Tests: libregnum =tests/test-world-look.c= (=/world-look/detail/rivers=), =tests/test-terrain-rivers.c=.
 
 * Merged branches' seams (M18/M19/M21)
 
