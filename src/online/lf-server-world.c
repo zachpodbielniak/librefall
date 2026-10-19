@@ -1157,28 +1157,36 @@ character_load_progress(
 		memcpy(c->skill_uses, g_variant_get_data(uses), sizeof(c->skill_uses));
 }
 
-static void
-character_save(
-	LfServerWorld *self,
-	Character     *c
-){
-	g_autoptr(GError) error = NULL;
+/* the character record's sections as stored (floating) */
+static GVariant *
+character_sections(Character *c)
+{
 	GVariantDict sections;
 	GVariantDict inventory;
 
-	/* guests are not kept */
-	if (c->guest) {
-		c->dirty = FALSE;
-		return;
-	}
 	g_variant_dict_init(&inventory, NULL);
 	g_variant_dict_insert_value(&inventory, "items", items_to_variant(c->items));
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "character", character_section(c));
 	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
 	g_variant_dict_insert_value(&sections, "progress", character_progress(c));
+	return g_variant_dict_end(&sections);
+}
+
+static void
+character_save(
+	LfServerWorld *self,
+	Character     *c
+){
+	g_autoptr(GError) error = NULL;
+
+	/* guests are not kept */
+	if (c->guest) {
+		c->dirty = FALSE;
+		return;
+	}
 	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
-	                                 c->account, g_variant_dict_end(&sections), &error))
+	                                 c->account, character_sections(c), &error))
 		g_warning("online server: character %s: %s", c->account, error->message);
 	else
 		c->dirty = FALSE;
@@ -8268,6 +8276,34 @@ lf_server_world_import_crafts(
 	GVariant       *materials,
 	GError        **error
 ){
+	return lf_server_world_import_crafts_with(self, account, materials, LF_SERVER_RECORD_CHARACTER, NULL, NULL,
+	                                          error);
+}
+
+/*
+ * lf_server_world_import_crafts_with:
+ * The gaps unit (M18 left a crash between the crafter record's write and
+ * the character's leaving the materials out): the realm character's new
+ * state (the materials, the mark) and @with_sections of the record
+ * @with_kind / @with_name (the crafter's professions) are written in one
+ * store transaction (lf_server_store_save_records(): all or none), and
+ * only then take effect in memory, so an import happens exactly once:
+ * a crash before the commit leaves neither, after it both.  The
+ * character's state is built on a copy of its materials, given back when
+ * the transaction fails.
+ */
+gboolean
+lf_server_world_import_crafts_with(
+	LfServerWorld       *self,
+	const gchar         *account,
+	GVariant            *materials,
+	LfServerRecordKind   with_kind,
+	const gchar         *with_name,
+	GVariant            *with_sections,
+	GError             **error
+){
+	g_autoptr(GVariant) owned_with = NULL;
+	g_autoptr(GHashTable) before = NULL;
 	g_autofree gchar *body = NULL;
 	g_autoptr(GVariant) receipt = NULL;
 	GVariantIter iter;
@@ -8278,6 +8314,9 @@ lf_server_world_import_crafts(
 
 	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
 
+	g_return_val_if_fail(with_sections == NULL || with_name != NULL, FALSE);
+
+	owned_with = with_sections != NULL ? g_variant_ref_sink(with_sections) : NULL;
 	c = character_get(self, account);
 	if (c == NULL || !c->online || c->guest) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "guests have no realm character");
@@ -8302,14 +8341,54 @@ lf_server_world_import_crafts(
 			}
 			total += count;
 		}
+	}
+	/* --- the new state, on a copy kept to give back --- */
+	{
+		GHashTableIter it;
+		gpointer key;
+		gpointer value;
+
+		before = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+		g_hash_table_iter_init(&it, c->materials);
+		while (g_hash_table_iter_next(&it, &key, &value))
+			g_hash_table_replace(before, g_strdup((const gchar *)key), g_memdup2(value, sizeof(gint64)));
+	}
+	if (materials != NULL) {
 		g_variant_iter_init(&iter, materials);
 		while (g_variant_iter_next(&iter, "{&sx}", &resource, &count))
 			g_hash_table_replace(c->materials, g_strdup(resource), g_memdup2(&count, sizeof(count)));
 	}
 	c->crafts_imported = TRUE;
+	/* --- one transaction: the character and the companion record --- */
+	{
+		LfServerRecordKind kinds[2];
+		const gchar *names[2];
+		GVariant *sections[2];
+		guint n;
+
+		kinds[0] = LF_SERVER_RECORD_CHARACTER;
+		names[0] = c->account;
+		sections[0] = character_sections(c);
+		n = 1;
+		if (owned_with != NULL) {
+			kinds[1] = with_kind;
+			names[1] = with_name;
+			/* the store sinks and drops each (a full reference: ours stays) */
+			sections[1] = owned_with;
+			n = 2;
+		}
+		if (!lf_server_store_save_records(lf_server_get_store(self->server), n, kinds, names, sections,
+		                                  error)) {
+			/* nothing was written: the character as it was */
+			g_hash_table_unref(c->materials);
+			c->materials = g_steal_pointer(&before);
+			c->crafts_imported = FALSE;
+			return FALSE;
+		}
+	}
+	c->dirty = FALSE;
 	body = g_strdup_printf("account=%s;materials=%" G_GINT64_FORMAT, c->account, total);
 	receipt = issue_receipt(self, c, "crafts-import", body);
-	character_save(self, c);
 	send_receipt(self, c, receipt);
 	return TRUE;
 }

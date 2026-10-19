@@ -421,6 +421,21 @@ lf_server_world_import_crafts(
 	GError        **error
 );
 
+/* the gaps unit: lf_server_world_import_crafts() with another record
+ * (@with_kind, @with_name, @with_sections: transfer floating, nullable)
+ * written in the same store transaction as the character: exactly once,
+ * all or none; nothing changes in memory when the write fails */
+gboolean
+lf_server_world_import_crafts_with(
+	LfServerWorld       *self,
+	const gchar         *account,
+	GVariant            *materials,
+	LfServerRecordKind   with_kind,
+	const gchar         *with_name,
+	GVariant            *with_sections,
+	GError             **error
+);
+
 /* whether the account's playing realm character imported its crafts */
 gboolean
 lf_server_world_crafts_imported(

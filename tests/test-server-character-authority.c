@@ -852,6 +852,79 @@ test_crafts_import_refusals(void)
 	realm_teardown(&realm);
 }
 
+/*
+ * The gaps unit: the crafts import is one store transaction (the crafter
+ * and the realm character), exactly once.  A companion record the store
+ * refuses (here a section the crafter kind does not have) fails the whole
+ * import: the character keeps its materials, unmarked, and nothing of it
+ * was written; a stopped and started realm reads the same.  The real
+ * import then writes both, and both are read back after a restart.
+ */
+static void
+test_crafts_import_atomic(void)
+{
+	Realm realm;
+	Player *wren;
+	g_autoptr(LfProfessions) professions = NULL;
+	g_autoptr(GVariant) materials = NULL;
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerWorld *world;
+	LfProfessions *realm_professions;
+
+	if (!realm_setup(&realm, NULL))
+		return;
+	world = lf_server_get_world(realm.server);
+	wren = player_new(&realm, "wren", "Wren", 10.0);
+	materials = g_variant_ref_sink(g_variant_new_parsed("@a{sx} {'m-iron-ore-2': 12}"));
+
+	/* --- a refused companion record: nothing happens --- */
+	g_assert_false(lf_server_world_import_crafts_with(world, "wren", materials, LF_SERVER_RECORD_CRAFTER, "wren",
+	                                                  g_variant_new_parsed("@a{sv} {'no-such-section': <1>}"),
+	                                                  &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_assert_false(lf_server_world_crafts_imported(world, "wren"));
+	g_assert_cmpint(lf_server_world_get_materials(world, "wren", "m-iron-ore-2"), ==, 0);
+	stored = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_CHARACTER, "wren",
+	                                     &error);
+	if (stored != NULL) {
+		g_autoptr(GVariant) character = NULL;
+		gboolean done;
+
+		character = g_variant_lookup_value(stored, "character", G_VARIANT_TYPE_VARDICT);
+		done = FALSE;
+		if (character != NULL)
+			(void)g_variant_lookup(character, "crafts-imported", "b", &done);
+		g_assert_false(done);
+	}
+	g_clear_error(&error);
+
+	/* --- the import itself: both records, once --- */
+	professions = game_professions();
+	g_assert_cmpint(answer(wren, lf_online_crafting_import(wren->crafting, professions), NULL), ==,
+	                LF_MARKET_STATUS_OK);
+	g_assert_true(lf_server_world_crafts_imported(world, "wren"));
+	g_assert_cmpint(lf_server_world_get_materials(world, "wren", "m-iron-ore-2"), ==, 12);
+
+	/* --- a restart reads both back --- */
+	g_ptr_array_set_size(realm.players, 0);
+	stop_server(&realm);
+	start_server(&realm);
+	wren = player_join(&realm, LF_ONLINE_MODE_LOGIN, "wren", "Wren", 10.0);
+	world = lf_server_get_world(realm.server);
+	g_assert_true(lf_server_world_crafts_imported(world, "wren"));
+	g_assert_cmpint(lf_server_world_get_materials(world, "wren", "m-iron-ore-2"), ==, 12);
+	realm_professions = lf_server_crafting_get_professions(lf_server_get_crafting(realm.server), "wren", NULL);
+	g_assert_nonnull(realm_professions);
+	g_assert_true(lf_professions_knows(realm_professions, "mining"));
+	/* and an import again is refused, nothing doubled */
+	g_assert_cmpint(answer(wren, lf_online_crafting_import(wren->crafting, professions), NULL), ==,
+	                LF_MARKET_STATUS_DENIED);
+	g_assert_cmpint(lf_server_world_get_materials(world, "wren", "m-iron-ore-2"), ==, 12);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int    argc,
@@ -864,5 +937,6 @@ main(
 	g_test_add_func("/online/character-authority/items-and-gold", test_items_and_gold);
 	g_test_add_func("/online/character-authority/crafts-import", test_crafts_import);
 	g_test_add_func("/online/character-authority/crafts-import-refusals", test_crafts_import_refusals);
+	g_test_add_func("/online/character-authority/crafts-import-atomic", test_crafts_import_atomic);
 	return g_test_run();
 }

@@ -109,6 +109,7 @@ struct _LfServerCrafting {
 
 G_DEFINE_FINAL_TYPE(LfServerCrafting, lf_server_crafting, G_TYPE_OBJECT)
 
+static GVariant *crafter_sections(Crafter *crafter);
 static void do_import(LfServerCrafting *self, const gchar *account, guint64 request, Crafter *crafter,
                       GVariant *args);
 
@@ -545,6 +546,14 @@ crafter_save(
 	Crafter           *crafter,
 	GError           **error
 ){
+	return lf_server_store_save_record(self->store, LF_SERVER_RECORD_CRAFTER, account,
+	                                   crafter_sections(crafter), error);
+}
+
+/* the crafter record's sections as stored (floating) */
+static GVariant *
+crafter_sections(Crafter *crafter)
+{
 	GVariantBuilder journal;
 	GVariantBuilder gathered;
 	GVariantDict section;
@@ -567,8 +576,7 @@ crafter_save(
 	g_variant_dict_insert_value(&section, "gathered", g_variant_builder_end(&gathered));
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "professions", g_variant_dict_end(&section));
-	return lf_server_store_save_record(self->store, LF_SERVER_RECORD_CRAFTER, account,
-	                                     g_variant_dict_end(&sections), error);
+	return g_variant_dict_end(&sections);
 }
 
 LfProfessions *
@@ -2865,9 +2873,9 @@ import_check(
  * The game's professions and materials bag, once per account: refused
  * for a second import, once the realm professions were begun, and as a
  * whole on any lie (the restore's own checks and import_check()).  The
- * crafter record is written first, then the realm character takes the
- * materials and the mark (a crash between leaves the professions without
- * the mark: an import again brings the same state, never more).
+ * crafter record and the realm character (its materials and the mark)
+ * are written in one store transaction (the gaps unit,
+ * lf_server_world_import_crafts_with()): exactly once, all or none.
  */
 static void
 do_import(
@@ -2880,6 +2888,7 @@ do_import(
 	g_autoptr(GVariant) state = NULL;
 	g_autoptr(GVariant) materials = NULL;
 	g_autoptr(GVariant) clean = NULL;
+	g_autoptr(GVariant) old = NULL;
 	g_autoptr(LfProfessions) scratch = NULL;
 	g_autoptr(GError) error = NULL;
 	g_auto(GStrv) known = NULL;
@@ -2913,17 +2922,27 @@ do_import(
 	/* the realm materials of the crafter stay the ledger's */
 	lf_materials_bag_clear(lf_professions_get_bag(scratch));
 	clean = g_variant_ref_sink(lf_professions_save_state(scratch));
-	if (!lf_professions_restore_state(crafter->professions, clean, &error) ||
-	    !crafter_save(self, account, crafter, &error)) {
+	/* the gaps unit: the crafter's professions and the realm character's
+	 * materials and mark go in one transaction (exactly once: a crash
+	 * leaves both or neither); the professions take effect after it */
+	old = g_variant_ref_sink(lf_professions_save_state(crafter->professions));
+	if (!lf_professions_restore_state(crafter->professions, clean, &error)) {
 		g_warning("online crafting: import of %s: %s", account, error->message);
 		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT, LF_MARKET_STATUS_FAILED,
 		       "The realm could not keep your professions");
 		return;
 	}
-	if (!lf_server_world_import_crafts(world, account, materials, &error)) {
+	if (!lf_server_world_import_crafts_with(world, account, materials, LF_SERVER_RECORD_CRAFTER, account,
+	                                        crafter_sections(crafter), &error)) {
+		g_autoptr(GError) back = NULL;
+
+		/* nothing was written: the professions as they were */
+		if (!lf_professions_restore_state(crafter->professions, old, &back))
+			g_warning("online crafting: import of %s: %s", account, back->message);
 		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT,
 		       g_error_matches(error, LF_ERROR, LF_ERROR_INVALID_DATA) ? LF_MARKET_STATUS_INVALID
-		                                                               : LF_MARKET_STATUS_DENIED,
+		       : (g_error_matches(error, LF_ERROR, LF_ERROR_NOT_ALLOWED) ? LF_MARKET_STATUS_DENIED
+		                                                                 : LF_MARKET_STATUS_FAILED),
 		       error->message);
 		return;
 	}
