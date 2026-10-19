@@ -595,6 +595,10 @@ enum {
 	PROP_SEA_DETAILED_SHIPS,
 	PROP_SEA_OCEAN_HOLES,
 	PROP_SEA_OPEN_OCEAN,
+	PROP_SEA_DECK_BOARDING,
+	PROP_SEA_SEABED_LIFE,
+	PROP_SEA_WRECK_LOOT,
+	PROP_SEA_WATER_MONSTERS,
 	/* ui: (M21, U21.3) */
 	PROP_UI_ITEM_TOOLTIPS,
 
@@ -5772,6 +5776,50 @@ lf_config_class_init(LfConfigClass *klass)
 		"Sail past the edge of the map into the Eltheric Ocean: open water with weather of its "
 		"own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back "
 		"over the edge to return (inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-deck-boarding:
+	 *
+	 * Boardings fought on the decks (the gaps unit, G6).
+	 */
+	properties[PROP_SEA_DECK_BOARDING] = g_param_spec_boolean("sea-deck-boarding", NULL,
+		"A boarding is fought on the two ships' decks instead of in a hold and in numbers: the "
+		"grapples draw the ships together, the enemy's sailors, marines and captain are entities on "
+		"her deck, your own hands stand beside you as allies, and the hands who fall are your "
+		"crew's losses (needs sea.combat and sea.detailed-ships; inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-seabed-life:
+	 *
+	 * Rocks, kelp and wrecks on the seabed (the gaps unit, G6).
+	 */
+	properties[PROP_SEA_SEABED_LIFE] = g_param_spec_boolean("sea-seabed-life", NULL,
+		"Rocks, kelp beds and sunken wrecks on the deep seabed (our own shapes, the same on every "
+		"visit to a tile) instead of bare sand (terrain loaded from then on; inert while "
+		"sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-wreck-loot:
+	 *
+	 * Lootable wrecks (the gaps unit, G6).
+	 */
+	properties[PROP_SEA_WRECK_LOOT] = g_param_spec_boolean("sea-wreck-loot", NULL,
+		"With sea.seabed-life, a sunken wreck holds a chest to search once, with a little gold and "
+		"salvage (inert while sea.enabled is off) (M15)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:sea-water-monsters:
+	 *
+	 * Water monsters in the drowned dungeons (the gaps unit, G6).
+	 */
+	properties[PROP_SEA_WATER_MONSTERS] = g_param_spec_boolean("sea-water-monsters", NULL,
+		"With sea.ocean-holes, the flooded parts of a drowned dungeon hold Daggerfall's water "
+		"monsters (slaughterfish, dreugh and lamia) instead of its dry foes (inert while sea.enabled "
+		"is off) (M15)",
 		FALSE, RW_FLAGS);
 
 	/**

@@ -11,6 +11,7 @@
 
 #include "librefall.h"
 #include "sea/lf-sea-private.h"
+#include "sea/lf-naval-private.h"
 
 G_BEGIN_DECLS
 
@@ -82,6 +83,11 @@ struct _LfCaptain {
 	/* the drowned dungeon */
 	gchar       *flooded;          /* its space key, NULL elsewhere */
 	gboolean     flood_pending;    /* entered: flood once the scene is there */
+	/* the gaps unit: the drowned dungeon's water monsters (sea.water-monsters) */
+	gboolean     flood_entering;   /* the dive's dungeon is being built: its markers are filtered */
+	gfloat       flood_y;          /* the flood's surface, engine Y (valid once flooded) */
+	gboolean     flood_y_valid;
+	LfEntityManager *spawn_filtered; /* weak: the manager our spawn filter is on */
 
 	/* the Eltheric Ocean */
 	gboolean     in_ocean;
@@ -175,6 +181,17 @@ lf_captain_escort_at_sea(
 	LfCaptain     *self,
 	LfSeaContract *contract
 );
+
+
+/* lf-captain-world.c: the drowned dungeons' water monsters (the gaps unit) */
+void
+lf_captain_watch_spawns(LfCaptain *self);
+
+void
+lf_captain_unwatch_spawns(LfCaptain *self);
+
+void
+lf_captain_wet_aquatics(LfCaptain *self);
 
 G_END_DECLS
 

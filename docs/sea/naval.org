@@ -66,6 +66,18 @@ At no hull she is a wreck (=ship-sunk=).  A naval ship loses 1.5 morale a hit.  
 3. *Won*: her colours come down (=struck=), the player is back at the rail and at their own helm, the crew gains 10 morale, and =LfNaval::prize-offered= asks (the windowed game's message box: "Take her" / "Her cargo"; =lf.naval.claim()=).
 4. *Cut*: leaving her deck first (her door) parts the grapples; the crew loses 10 morale and she fights on.
 
+** Boardings on the decks (=sea.deck-boarding=)
+
+The gaps unit (G6).  With =sea.deck-boarding= (and =sea.combat= and =sea.detailed-ships=, whose walkable decks these are; with the decks off, or when the other ship cannot be brought alongside in deep enough water, the classic hold above is used) the grapples fight on the two ships' decks, in the open, and nothing is rolled (the numbers melee of step 1 does not run):
+
+- *The decks*: with =sea.detailed-ships= every AI ship within 150 m of the player has a walkable deck platform too (an =LfSceneObject= in the exterior's collision world, moved with the ship like the fleet's; its key is the naval id with =LF_CAPTAIN_NAVAL_DECK_FLAG=, =lf_captain_has_deck()=, =lf_captain_get_naval_deck()=: the AI ship whose deck the player stands on).
+- *Alongside*: the grapples draw the other ship parallel to the player's, her beam's width plus a hand off, her entry ports abreast of the player's (=lf_captain_get_deck_span()=: the main deck's span and the ports' place along each class).  The player is put on their own deck at the port and the helm is let go (the ship's state is put back, anchor included, when the fight ends).
+- *The crews are entities*: up to eight of the other ship's hands stand on her deck as hostile enemies (=LF_NAVAL_FACTION_*= decides the kinds: a captain aft, marines first, then sailors; knights, warriors and archers for the navy, rogues, barbarians and thieves for pirates, ...), up to five of the player's own hands as allies of the player's team (named after the crew roster, a knight for the first mate).  They fight as any enemies do: the AI targets the player and the allies, the allies the hostile.  Hands beyond what a deck holds stay numbers.
+- *Won*: when the last standing fighter is down, the other ship's remaining hands (those that did not fit on the deck) strike, the allies still standing go back to being numbers, each ally who fell is a hand lost from the crew (=fleet_lose_hands()=: morale -3 each), the crew gains 10 morale and the prize is offered as before.  The player is put back at the helm.
+- *Cut*: off both decks for four seconds (jumped, swept or teleported away; or the other ship sunk) the grapples part: the crew loses 10 morale, the entities leave the decks, she fights on.  A load in the middle of a deck fight cuts it the same way (the section keeps =boarding= and =fighters=; the fight itself is not resumed).
+
+The AI's own grapples at the player use the same path.
+
 A struck ship is taken without a fight.  Boarding a merchant or the navy makes the player infamous.
 
 * Prizes
@@ -132,6 +144,6 @@ Section =naval=, version 2 (=LF_SAVE_VERSION_NAVAL=, [[file:../save/conversion.o
 * What is left
 
 - Closed by the gaps unit: ramming and collisions, a lost lane merchant replaced on her voyage, the passage ambushed after the trip, the escorted merchantman (a real merchant of the sea now, [[file:captain.org][captain.org]]).
-- The player's own hands do not stand on the boarded deck as entities (their part is the melee's numbers); the deck is the ship's hold, not a model of her deck (U15.3's detailed ships and walkable decks).
+- Closed by the gaps unit: with =sea.deck-boarding= the player's own hands and the other ship's crew stand on the two ships' model decks as entities (above); the classic fight in the ship's hold remains the default and the fallback.  The dead of a deck fight lie where they fell and sink with the ship; only a ship's first eight hands and the player's first five are ever entities.
 - Merchants come into being as objects only around the player (their places are the whole bay's schedule, so nothing changes for one unseen); the AI does not seek to ram (rams happen when courses cross).
 - Letters of marque, contracts and trade goods are U15.3's (Captain's Sea); since U15.4 =LfNaval= is Captain's Sea's objective source (=LfSeaObjectiveSource=: the player's first hit on a ship and every sinking; [[file:captain.org][captain.org]], "Objective sources"), so its sinkings count for hunts and its attacks are judged by the letters of marque.
