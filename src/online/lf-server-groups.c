@@ -1087,7 +1087,7 @@ near_members(
  * The gaps unit (G4): a winner who went offline before the award keeps
  * the item: a registered account gets it in the market's mailbox (a
  * "loot" delivery, collected like any), a guest in its session mailbox
- * (lf_server_world_owe_guest(): paid when it resumes, gone with the
+ * (lf_server_world_hold_guest_award(): paid when it resumes, gone with the
  * server process, as the guest is).
  */
 static void
@@ -1119,7 +1119,7 @@ keep_for_away(
 		g_variant_builder_init(&plan, G_VARIANT_TYPE("a(syuay)"));
 		g_variant_builder_add(&plan, "(syu@ay)", item, (guint8)0, (guint32)MAX(value, 0),
 		                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state, TRUE));
-		if (world == NULL || !lf_server_world_owe_guest(world, account, 0, g_variant_builder_end(&plan), note))
+		if (world == NULL || !lf_server_world_hold_guest_award(world, account, 0, g_variant_builder_end(&plan), note))
 			g_message("online server: guest %s won %s while offline: no room to keep it", account, item);
 		return;
 	}

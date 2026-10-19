@@ -2182,6 +2182,37 @@ test_character_progress(void)
 	g_assert_cmpuint(((const guint16 *)g_variant_get_data(uses))[7], ==, 21);
 }
 
+/* the gaps unit (G4): a character record with a bank vault (v1) keeps it
+ * through the character's own steps */
+static void
+test_character_vault(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) vault = NULL;
+	g_autoptr(GVariant) items = NULL;
+	g_autoptr(GVariant) done = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *name;
+	guint64 id;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v9/character-v5-vault.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9 + 1);
+	vault = section(converted, "vault", &version);
+	g_assert_cmpuint(version, ==, 1);
+	items = g_variant_lookup_value(vault, "items", G_VARIANT_TYPE("a(tsyuay)"));
+	g_assert_cmpuint(g_variant_n_children(items), ==, 1);
+	g_variant_get_child(items, 0, "(t&syu@ay)", &id, &name, NULL, NULL, NULL);
+	g_assert_cmpuint(id, ==, 31);
+	g_assert_cmpstr(name, ==, "Silver Dagger");
+	done = g_variant_lookup_value(vault, "done", G_VARIANT_TYPE_STRING_ARRAY);
+	g_assert_cmpuint(g_variant_n_children(done), ==, 2);
+}
+
 int
 main(
 	int   argc,
@@ -2212,6 +2243,7 @@ main(
 	g_test_add_func("/online/config", test_config);
 	g_test_add_func("/online/store/world-records", test_world_records);
 	g_test_add_func("/online/store/character-progress", test_character_progress);
+	g_test_add_func("/online/store/character-vault", test_character_vault);
 
 	return g_test_run();
 }

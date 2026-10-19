@@ -1345,7 +1345,7 @@ owed_free(gpointer data)
  * waiting in the mailbox) and the renown and any mount when they next
  * come (the "owed" of the raids' section).  Both are locked out like the
  * others.  A guest that left has no mail: the gold and the loot wait in
- * its session mailbox (lf_server_world_owe_guest(), the gaps unit G4)
+ * its session mailbox (lf_server_world_hold_guest_award(), the gaps unit G4)
  * until it resumes; the renown has no character to go to.
  */
 static GPtrArray *
@@ -1416,7 +1416,7 @@ raid_pay(
 			                       "The renown is yours when you come back.", raid->name, gold,
 			                       loot != NULL ? " and the spoils" : "");
 			if (g_str_has_prefix(account, "guest-")) {
-				if (!lf_server_world_owe_guest(self->world, account, gold,
+				if (!lf_server_world_hold_guest_award(self->world, account, gold,
 				                               loot, text)) {
 					g_message("online server: guest %s's share of %s is not kept", account, raid->name);
 					continue;

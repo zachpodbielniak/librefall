@@ -206,6 +206,7 @@ enum {
 	PROP_CONTENT_RUN_SECONDS,
 	PROP_CONTENT_CATALOGUE,
 	PROP_FOE_TACTICS,
+	PROP_BANK_VAULT,
 	N_PROPS
 };
 
@@ -1468,6 +1469,11 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Foes fight with Daggerfall Unity's enhanced combat moves on the server: they size a player up and fall back for a while, and sidestep around their target",
 		FALSE, RW_FLAGS);
 
+	/* LfServerConfig:bank-vault (the gaps unit, G4) */
+	properties[PROP_BANK_VAULT] = g_param_spec_boolean("bank-vault", NULL,
+		"Banks keep a vault of items for every imported realm character (Daggerfall's banks keep gold only)",
+		FALSE, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -2312,3 +2318,4 @@ STRING_GETTER(lf_server_config_get_content_sea_pixels, PROP_CONTENT_SEA_PIXELS)
 UINT_GETTER(lf_server_config_get_content_run_seconds, PROP_CONTENT_RUN_SECONDS)
 STRING_GETTER(lf_server_config_get_content_catalogue, PROP_CONTENT_CATALOGUE)
 BOOL_GETTER(lf_server_config_get_foe_tactics, PROP_FOE_TACTICS)
+BOOL_GETTER(lf_server_config_get_bank_vault, PROP_BANK_VAULT)

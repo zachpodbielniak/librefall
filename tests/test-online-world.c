@@ -1647,6 +1647,170 @@ test_guilds(void)
 	realm_teardown(&realm);
 }
 
+/* the gaps unit (G4): a full item state the market's rules take */
+static GVariant *
+vault_item_state(guint64 uid)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "uid", "t", uid);
+	g_variant_dict_insert(&dict, "template", "i", (gint32)35);
+	g_variant_dict_insert(&dict, "group", "i", (gint32)3);
+	g_variant_dict_insert(&dict, "group-index", "i", (gint32)5);
+	g_variant_dict_insert(&dict, "material", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "condition", "i", (gint32)100);
+	g_variant_dict_insert(&dict, "max-condition", "i", (gint32)100);
+	g_variant_dict_insert(&dict, "stack", "i", (gint32)1);
+	g_variant_dict_insert(&dict, "dye", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "variant", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "message", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "value", "i", (gint32)40);
+	g_variant_dict_insert(&dict, "weight", "d", 1.0);
+	g_variant_dict_insert(&dict, "archive", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "record", "i", (gint32)0);
+	g_variant_dict_insert_value(&dict, "enchantments", g_variant_new_array(G_VARIANT_TYPE("(ii)"), NULL, 0));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/* how many items the client's last vault message names (-1: none yet) */
+static gint
+vault_size(LfOnlineClient *client)
+{
+	g_autoptr(GVariant) vault = NULL;
+
+	vault = lf_online_world_get_vault(world_of(client));
+	return vault != NULL ? (gint)g_variant_n_children(vault) : -1;
+}
+
+typedef struct {
+	LfOnlineClient *client;
+	gint            size;
+} VaultWait;
+
+static gboolean
+vault_is(gpointer data)
+{
+	VaultWait *wait;
+
+	wait = (VaultWait *)data;
+	return vault_size(wait->client) == wait->size;
+}
+
+/* the id of the realm item called @name, 0 for none */
+static guint64
+item_called(
+	LfOnlineClient *client,
+	const gchar    *name
+){
+	g_autoptr(GVariant) character = NULL;
+	g_autoptr(GVariant) items = NULL;
+	GVariantIter iter;
+	const gchar *found;
+	guint64 id;
+
+	character = lf_online_world_get_character(world_of(client));
+	if (character == NULL)
+		return 0;
+	items = g_variant_get_child_value(character, 10);
+	g_variant_iter_init(&iter, items);
+	while (g_variant_iter_next(&iter, "(t&syub)", &id, &found, NULL, NULL, NULL))
+		if (g_strcmp0(found, name) == 0)
+			return id;
+	return 0;
+}
+
+typedef struct {
+	LfOnlineClient *client;
+	const gchar    *name;
+	gboolean        held;
+} HeldWait;
+
+static gboolean
+held_is(gpointer data)
+{
+	HeldWait *wait;
+
+	wait = (HeldWait *)data;
+	return (item_called(wait->client, wait->name) != 0) == wait->held;
+}
+
+/*
+ * The gaps unit (G4): the realm character's bank vault.  Off by default
+ * (bank-vault); on, an item goes in and comes out through the market's
+ * item authority, each move once per intent, kept in the character
+ * record's "vault" section.
+ */
+static void
+test_vault(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) section = NULL;
+	g_autoptr(GVariant) items = NULL;
+	g_autoptr(GError) error = NULL;
+	VaultWait vault_wait;
+	HeldWait held_wait;
+	guint64 id;
+	guint64 kept;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "wren", "Wren");
+	b = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Brienne");
+	g_assert_true(lf_online_world_import(world_of(a), import_payload(5, 90, 60, 450)));
+	g_assert_true(run_until(&realm, imported, a, 5.0));
+	state = vault_item_state(77);
+	g_assert_true(lf_server_world_add_item(server_world(&realm), "wren", state, "Steel Longsword", 0, 40));
+	held_wait.client = a;
+	held_wait.name = "Steel Longsword";
+	held_wait.held = TRUE;
+	g_assert_true(run_until(&realm, held_is, &held_wait, 5.0));
+	id = item_called(a, "Steel Longsword");
+
+	/* classic: the realm keeps no vaults */
+	g_assert_true(lf_online_world_vault_move(world_of(a), TRUE, id));
+	g_assert_true(wait_heard(&realm, heard_of(a)->events, "refused::this realm keeps no bank vaults", 1));
+	g_object_set(realm.config, "bank-vault", TRUE, NULL);
+	/* a guest has no realm character to keep a vault for */
+	g_assert_true(lf_online_world_vault_move(world_of(b), TRUE, 5));
+	g_assert_true(wait_heard(&realm, heard_of(b)->events, "refused::only an imported realm character", 1));
+
+	/* in: out of the inventory, into the vault */
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_VAULT_PUT, id, "vault-move-1", 0));
+	vault_wait.client = a;
+	vault_wait.size = 1;
+	g_assert_true(run_until(&realm, vault_is, &vault_wait, 5.0));
+	held_wait.held = FALSE;
+	g_assert_true(run_until(&realm, held_is, &held_wait, 5.0));
+	/* the same intent again: answered, never done twice */
+	g_assert_true(lf_online_world_request(world_of(a), LF_WORLD_ACTION_VAULT_PUT, id, "vault-move-1", 0));
+	run_for(&realm, 0.3);
+	g_assert_cmpint(vault_size(a), ==, 1);
+	/* kept in the character record */
+	record = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_CHARACTER, "wren",
+	                                     &error);
+	g_assert_no_error(error);
+	section = g_variant_lookup_value(record, "vault", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(section);
+	items = g_variant_lookup_value(section, "items", G_VARIANT_TYPE("a(tsyuay)"));
+	g_assert_cmpuint(g_variant_n_children(items), ==, 1);
+	g_variant_get_child(items, 0, "(tsyuay)", &kept, NULL, NULL, NULL, NULL);
+
+	/* out again with a new intent; an unknown vault item is refused */
+	g_assert_true(lf_online_world_vault_move(world_of(a), FALSE, kept + 1000));
+	g_assert_true(wait_heard(&realm, heard_of(a)->events, "refused::your vault holds no such item", 1));
+	g_assert_true(lf_online_world_vault_move(world_of(a), FALSE, kept));
+	vault_wait.size = 0;
+	g_assert_true(run_until(&realm, vault_is, &vault_wait, 5.0));
+	held_wait.held = TRUE;
+	g_assert_true(run_until(&realm, held_is, &held_wait, 5.0));
+	realm_teardown(&realm);
+}
+
 static gboolean
 has_mailbox(gpointer data)
 {
@@ -2608,6 +2772,7 @@ main(
 	g_test_add_func("/online/world/import", test_import);
 	g_test_add_func("/online/world/inspect-renown", test_inspect_renown);
 	g_test_add_func("/online/world/guilds", test_guilds);
+	g_test_add_func("/online/world/vault", test_vault);
 	g_test_add_func("/online/world/mail", test_mail);
 	g_test_add_func("/online/world/travel", test_travel);
 	g_test_add_func("/online/world/cloud", test_cloud);

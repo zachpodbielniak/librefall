@@ -343,6 +343,9 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_CARD_GUILDS: server (the gaps unit, G4): the guilds
  *   of an inspect card's player, "(sa(sus))", sent after
  *   #LF_ONLINE_OPCODE_CARD (nick "card-guilds")
+ * @LF_ONLINE_OPCODE_VAULT: server (the gaps unit, G4): the realm
+ *   character's bank vault, "(a(tsyuay))": realm id, name, tier, value,
+ *   saved state per item (nick "vault")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -454,7 +457,9 @@ typedef enum {
 	/* the gaps unit (G4): chat item links */
 	LF_ONLINE_OPCODE_CHAT_LINKED_LINE = 108,
 	/* the gaps unit (G4): an inspect card's guilds */
-	LF_ONLINE_OPCODE_CARD_GUILDS = 109
+	LF_ONLINE_OPCODE_CARD_GUILDS = 109,
+	/* the gaps unit (G4): the realm character's bank vault */
+	LF_ONLINE_OPCODE_VAULT = 110
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

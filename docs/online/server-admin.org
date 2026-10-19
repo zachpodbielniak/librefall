@@ -234,6 +234,7 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =raids-town-watch= | =4= | guards of the town watch a town sends against a town raid or a gate's Daedra, less its dead not yet replaced (0: no watch) |
 | =raids-repair-hours= | =24= | game hours a raided town takes to rebuild one wrecked building or replace one of its dead |
 | =raids-plane-blocks= | =5= | dungeon blocks of a gate's Oblivion plane with the realm's own =arena2= (0: the gate is fought at its portal) |
+| =bank-vault= | =false= | banks keep a vault of items for every imported realm character (=LF_WORLD_VAULT_SLOTS=, 40); off, as Daggerfall's banks keep gold only ([[file:world.org][world.org]]; the gaps unit G4) |
 | =foe-tactics= | =false= | foes fight with Daggerfall Unity's enhanced combat moves: they size a player up by level and fall back for a while, and sidestep around their target ([[file:combat.org][combat.org]]; the gaps unit) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.

@@ -247,6 +247,7 @@
 #include "economy/lf-shop.h"
 #include "economy/lf-bank.h"
 #include "economy/lf-economy.h"
+#include "economy/lf-bank-vault.h"
 #include "crime/lf-crime-system.h"
 #include "crime/lf-court.h"
 #include "quest/lf-quest-lists.h"

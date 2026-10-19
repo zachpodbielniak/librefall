@@ -41,7 +41,10 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SHOOT, "shoot"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CAST, "cast"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_VAULT_LIST, "vault-list"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_VAULT_PUT, "vault-put"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_VAULT_TAKE, "vault-take"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -322,6 +325,11 @@ lf_world_validate_payload(
 		guint32 number;
 
 		g_variant_get(payload, "(yt&su)", &action, &target, &text, &number);
+		/* the gaps unit (G4): a vault move names its item and its intent */
+		if (action == LF_WORLD_ACTION_VAULT_LIST)
+			return target == 0 && text[0] == '\0';
+		if (action == LF_WORLD_ACTION_VAULT_PUT || action == LF_WORLD_ACTION_VAULT_TAKE)
+			return target != 0 && lf_online_account_is_valid(text);
 		if (action == LF_WORLD_ACTION_TRAVEL)
 			return (target >> 32) < (guint64)LF_WORLD_MAP_WIDTH &&
 			       (target & 0xffffffffu) < (guint64)LF_WORLD_MAP_HEIGHT &&
@@ -348,6 +356,13 @@ lf_world_validate_payload(
 		if (action == LF_WORLD_ACTION_CONTENT)
 			return number <= 1000000 && text[0] != '\0' && text_ok(text, 160);
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
+	}
+	/* the gaps unit (G4): the bank vault, items as an inventory's */
+	case LF_ONLINE_OPCODE_VAULT: {
+		g_autoptr(GVariant) items = NULL;
+
+		g_variant_get(payload, "(@a(tsyuay))", &items);
+		return items_ok(items, LF_WORLD_VAULT_SLOTS, TRUE);
 	}
 	/* the gaps unit (G4): guilds, bounded and clean */
 	case LF_ONLINE_OPCODE_GUILDS:
@@ -737,6 +752,7 @@ struct _LfOnlineWorld {
 	GVariant       *character;
 	GVariant       *card;
 	GVariant       *card_guilds;   /* the gaps unit (G4) */
+	GVariant       *vault;         /* the gaps unit (G4): a(tsyuay) */
 	GVariant       *mailbox;
 	GVariant       *contents;
 	guint64         contents_of;
@@ -1033,6 +1049,11 @@ on_message(
 		replace(&self->card, payload);
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
 		break;
+	case LF_ONLINE_OPCODE_VAULT:
+		g_clear_pointer(&self->vault, g_variant_unref);
+		self->vault = g_variant_get_child_value(payload, 0);
+		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
+		break;
 	case LF_ONLINE_OPCODE_CARD_GUILDS:
 		replace(&self->card_guilds, payload);
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
@@ -1144,6 +1165,7 @@ on_state(
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
 	g_clear_pointer(&self->card_guilds, g_variant_unref);
+	g_clear_pointer(&self->vault, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
 	g_clear_pointer(&self->contents, g_variant_unref);
 }
@@ -1172,6 +1194,7 @@ lf_online_world_finalize(GObject *object)
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
 	g_clear_pointer(&self->card_guilds, g_variant_unref);
+	g_clear_pointer(&self->vault, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
 	g_clear_pointer(&self->contents, g_variant_unref);
 	g_clear_pointer(&self->cloud_list, g_variant_unref);
@@ -1403,6 +1426,29 @@ lf_online_world_import_guilds(
 	if (!lf_world_validate_payload(LF_ONLINE_OPCODE_GUILDS, payload))
 		return FALSE;
 	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_GUILDS, payload);
+}
+
+gboolean
+lf_online_world_vault_move(
+	LfOnlineWorld *self,
+	gboolean       put,
+	guint64        id
+){
+	g_autofree gchar *intent = NULL;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+
+	/* an intent per move: a request sent again (a retry) is done once */
+	intent = lf_online_market_new_intent();
+	return lf_online_world_request(self, put ? LF_WORLD_ACTION_VAULT_PUT : LF_WORLD_ACTION_VAULT_TAKE, id,
+	                               intent, 0);
+}
+
+GVariant *
+lf_online_world_get_vault(LfOnlineWorld *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+	return self->vault != NULL ? g_variant_ref(self->vault) : NULL;
 }
 
 GVariant *

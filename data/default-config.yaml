@@ -628,6 +628,8 @@ wallet:
   gold-per-kilogram: 400
   # With wallet.enabled, gold above the capacity is deposited in the region's bank (false: dropped at the feet) (M11)
   overflow-to-bank: true
+  # Every region's bank keeps a vault of up to 40 items for the player, put in and taken out at the bank's window (Daggerfall's banks keep gold and letters of credit only; what is in a vault can always be taken out, also with this off) (the gaps unit)
+  bank-vault: false
 
 supply:
   # Bandages heal and healing potions are drunk with the quick-heal action and from the action bars, under a shared cooldown (M11)

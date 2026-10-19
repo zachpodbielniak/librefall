@@ -49,6 +49,16 @@ Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
 Your companion is down.,Your companion is down.
 Your companion is back on its feet.,Your companion is back on its feet.
 The delve stirs anew.,The delve stirs anew.
+This bank keeps no items.,This bank keeps no items.
+There is no bank here.,There is no bank here.
+You do not carry that.,You do not carry that.
+Take it off first.,Take it off first.
+Gold goes into your account.,Gold goes into your account.
+The bank does not keep quest items.,The bank does not keep quest items.
+Your vault here is full.,Your vault here is full.
+The bank could not take it.,The bank could not take it.
+Your vault holds no such item.,Your vault holds no such item.
+The bank could not hand it over.,The bank could not hand it over.
 Caravan merchant bound for %s,Caravan merchant bound for %s
 The %s window is not available.,The %s window is not available.
 No controller found: plug one in.,No controller found: plug one in.
@@ -181,8 +191,6 @@ waiting for the leader,waiting for the leader
 Key broadcast on.,Key broadcast on.
 Key broadcast off.,Key broadcast off.
 The auctioneer takes the item.,The auctioneer takes the item.
-You do not carry that.,You do not carry that.
-Take it off first.,Take it off first.
 Gold goes into the purse.,Gold goes into the purse.
 Quest items cannot be traded.,Quest items cannot be traded.
 There is no open trade.,There is no open trade.
@@ -198,10 +206,11 @@ To %s: %s,To %s: %s
 [Trade] %s: %s,[Trade] %s: %s
 [Region] %s: %s,[Region] %s: %s
 The server cannot be reached.,The server cannot be reached.
+Link one to three items in one line of at most 512 bytes.,Link one to three items in one line of at most 512 bytes.
+You cannot speak there.,You cannot speak there.
 "Say something (one line, at most 512 bytes).","Say something (one line, at most 512 bytes)."
 Whisper to whom?,Whisper to whom?
 Which channel?,Which channel?
-You cannot speak there.,You cannot speak there.
 %s is not a name.,%s is not a name.
 %u online: %s,%u online: %s
 /w NAME TEXT,/w NAME TEXT
@@ -356,9 +365,12 @@ You are not anywhere yet.,You are not anywhere yet.
 You are not in a party.,You are not in a party.
 Join the %s channel first (/join %s).,Join the %s channel first (/join %s).
 The realm does not know which region you are in.,The realm does not know which region you are in.
+That item cannot be linked (%s).,That item cannot be linked (%s).
+malformed,malformed
 You whisper to yourself.,You whisper to yourself.
 That line is too long.,That line is too long.
 The realm did not take that line.,The realm did not take that line.
+Those item links do not match the line.,Those item links do not match the line.
 Name a channel.,Name a channel.
 %s is not here.,%s is not here.
 You cannot report yourself.,You cannot report yourself.
@@ -429,6 +441,7 @@ You reach %s.,You reach %s.
 Cloud save %s deleted.,Cloud save %s deleted.
 Cloud save %s stored on the realm.,Cloud save %s stored on the realm.
 You receive %u gold.,You receive %u gold.
+%s's guilds: %s,%s's guilds: %s
 You are already waiting for a journey.,You are already waiting for a journey.
 This building was wrecked by raiders; the town is rebuilding it.,This building was wrecked by raiders; the town is rebuilding it.
 no free save name for %s,no free save name for %s
@@ -981,14 +994,19 @@ Pick the recipe to order.,Pick the recipe to order.
 The profession to learn (its id),The profession to learn (its id)
 The profession to train (its id),The profession to train (its id)
 ending,ending
+"  %s left at %s g each","  %s left at %s g each"
 "  buy %s g","  buy %s g"
 "  (yours)","  (yours)"
 "  (leading)","  (leading)"
+Wanted: %s x%s at %s g each  %s  %s,Wanted: %s x%s at %s g each  %s  %s
+(yours),(yours)
 Won: %s,Won: %s
 Traded: %s,Traded: %s
 Returned: %s,Returned: %s
 In a trade: %s,In a trade: %s
 Crafted: %s,Crafted: %s
+Bought: %s,Bought: %s
+Loot: %s,Loot: %s
 %s [%s]  worth %d g,%s [%s]  worth %d g
 %s  worth %d g,%s  worth %d g
 The realm's auction house,The realm's auction house
@@ -1002,28 +1020,44 @@ Slot: %s,Slot: %s
 By: %s,By: %s
 Current Bid,Current Bid
 Bid,Bid
+Buy units,Buy units
 Buy out,Buy out
 Prices,Prices
 List,List
 Runs %s,Runs %s
+By the unit,By the unit
+As one lot,As one lot
+Withdraw order,Withdraw order
 Withdraw lot,Withdraw lot
+Sell into,Sell into
+Want %s,Want %s
 Collect,Collect
 Collect all,Collect all
 "%u sold here: %s g on average, %s .. %s g; last to %s","%u sold here: %s g on average, %s .. %s g; last to %s"
 "%u sold here: %s g on average, %s .. %s g","%u sold here: %s g on average, %s .. %s g"
 None sold here yet.,None sold here yet.
+Bought %s at once; the order stands for the rest.,Bought %s at once; the order stands for the rest.
+Bought %s at once; nothing is left to order.,Bought %s at once; nothing is left to order.
 That is no amount of gold.,That is no amount of gold.
 The auctioneer looks it over...,The auctioneer looks it over...
+A unit must cost at least 1 gold.,A unit must cost at least 1 gold.
+The auctioneer counts the stack...,The auctioneer counts the stack...
+That is no number of units.,That is no number of units.
+Price of one unit in gold,Price of one unit in gold
 The first bid must be at least 1 gold.,The first bid must be at least 1 gold.
 Buy-out price (0: none),Buy-out price (0: none)
 Words in the name (empty: all),Words in the name (empty: all)
 Your bid in gold,Your bid in gold
 Lowest first bid in gold,Lowest first bid in gold
+You carry nothing this order takes.,You carry nothing this order takes.
+Units to buy,Units to buy
+Units wanted,Units wanted
 Gold to put into the purse,Gold to put into the purse
 Gold to take from the purse,Gold to take from the purse
 Browse,Browse
 Sell,Sell
 Mailbox,Mailbox
+Orders,Orders
 Deposit,Deposit
 Bank,Bank
 Trade with %s,Trade with %s

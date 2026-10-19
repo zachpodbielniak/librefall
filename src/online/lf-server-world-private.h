@@ -770,10 +770,15 @@ lf_server_world_mail_reward(
  * (lf_server_world_grant_reward()) when the guest resumes its session.
  * It lives as long as the server process: a restart ends every guest
  * session, and the guest account with it.  FALSE for an account that is
- * no guest, nothing to keep, or a full list (32 a guest, 4096 guests).
+ * no guest, bad items or a full list (32 a guest, 4096 guests); TRUE
+ * with nothing to hold.  The same name and contract as the gaps unit
+ * G5's lf_server_world_hold_guest_award() (which also expires an award
+ * with the guest token and is called from the realm's mail functions):
+ * the integrator keeps G5's and drops this one, every caller here works
+ * with either.
  */
 gboolean
-lf_server_world_owe_guest(
+lf_server_world_hold_guest_award(
 	LfServerWorld *self,
 	const gchar   *account,
 	guint          gold,
@@ -801,7 +806,7 @@ lf_server_world_get_guilds(
 
 /* how many rewards wait for the guest @account (the gaps unit, G4) */
 guint
-lf_server_world_get_guest_owed(
+lf_server_world_count_guest_awards(
 	LfServerWorld *self,
 	const gchar   *account
 );

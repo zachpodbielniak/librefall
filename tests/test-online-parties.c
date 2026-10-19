@@ -1789,7 +1789,7 @@ test_loot_away_guest(void)
 	token = g_strdup(lf_online_client_get_token(c));
 	world = lf_server_get_world(realm.server);
 	/* only guests have a session mailbox */
-	g_assert_false(lf_server_world_owe_guest(world, "aldric", 5, NULL, "no"));
+	g_assert_false(lf_server_world_hold_guest_award(world, "aldric", 5, NULL, "no"));
 
 	bytes = real_item_bytes(9002);
 	offer_real(c, "Steel Longsword", bytes);
@@ -1805,7 +1805,7 @@ test_loot_away_guest(void)
 	g_assert_true(run_until(&realm, is_offline, &wait, 10.0));
 	lf_server_groups_advance_clock(groups_of(&realm), LF_PARTY_ROLL_SECONDS + 1);
 	run_for(&realm, 0.3);
-	g_assert_cmpuint(lf_server_world_get_guest_owed(world, account), ==, 1);
+	g_assert_cmpuint(lf_server_world_count_guest_awards(world, account), ==, 1);
 
 	/* the guest resumes its session: paid, nothing left owed */
 	back = realm_client(&realm);
@@ -1814,7 +1814,7 @@ test_loot_away_guest(void)
 	g_assert_true(run_until(&realm, settled, back, 30.0));
 	g_assert_cmpint(lf_online_client_get_state(back), ==, LF_ONLINE_STATE_ONLINE);
 	run_for(&realm, 0.3);
-	g_assert_cmpuint(lf_server_world_get_guest_owed(world, account), ==, 0);
+	g_assert_cmpuint(lf_server_world_count_guest_awards(world, account), ==, 0);
 	realm_teardown(&realm);
 }
 

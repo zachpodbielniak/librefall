@@ -1557,7 +1557,7 @@ complete(
 			 * resumes) */
 			text = g_strdup_printf("Your share for %s while you were away.", inst->activity->name);
 			if (g_str_has_prefix(member, "guest-")) {
-				if ((gold > 0 || pieces != NULL) && !lf_server_world_owe_guest(world, member, gold, pieces, text))
+				if ((gold > 0 || pieces != NULL) && !lf_server_world_hold_guest_award(world, member, gold, pieces, text))
 					g_message("online server: finder reward for guest %s is not kept", member);
 			} else if (pieces != NULL) {
 				if (!lf_server_world_mail_reward(world, member, "The group finder", inst->activity->name, text,

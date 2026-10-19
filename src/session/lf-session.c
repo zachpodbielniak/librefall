@@ -1885,6 +1885,9 @@ create_m7(LfSession *self)
 	lf_transmog_attach(self);
 	/* M21 (U21.3): the item tooltip sections and the item-tooltip hook */
 	lf_item_tooltips_attach(self);
+	/* the gaps unit (G4): the banks' item vaults (save section
+	 * "bank-vault", wallet.bank-vault) */
+	lf_bank_vault_attach(self);
 }
 
 /*

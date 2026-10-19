@@ -657,6 +657,8 @@ enum {
 	PROP_PHOTO_COLLISION,
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
+	/* wallet: the gaps unit (G4) */
+	PROP_WALLET_BANK_VAULT,
 
 	N_PROPS
 };
@@ -6249,6 +6251,17 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
 		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
 		0.0, 60.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:wallet-bank-vault:
+	 *
+	 * Banks keep a vault of items (the gaps unit, G4).
+	 */
+	properties[PROP_WALLET_BANK_VAULT] = g_param_spec_boolean("wallet-bank-vault", NULL,
+		"Every region's bank keeps a vault of up to 40 items for the player, put in and taken out at "
+		"the bank's window (Daggerfall's banks keep gold and letters of credit only; what is in a vault "
+		"can always be taken out, also with this off) (the gaps unit)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

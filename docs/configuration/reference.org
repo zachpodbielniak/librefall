@@ -520,3 +520,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
+| =wallet.bank-vault= | boolean | =false= |  | Every region's bank keeps a vault of up to 40 items for the player, put in and taken out at the bank's window (Daggerfall's banks keep gold and letters of credit only; what is in a vault can always be taken out, also with this off) (the gaps unit) |

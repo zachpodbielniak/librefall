@@ -1316,6 +1316,64 @@ test_windows(
 	g_assert_false(lf_bank_owns_ship(lf_economy_get_bank(t->economy)));
 	g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "BankWindowPopup")));
 	click(ui, "BankWindowPopup");
+	/* the gaps unit (G4): the vault page, off by default */
+	g_assert_false(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "BankWindowVault")));
+	g_object_set(t->world.config, "wallet-bank-vault", TRUE, "ui-item-tooltips", TRUE, NULL);
+	{
+		g_autoptr(LfItem) blade = NULL;
+		g_autofree gchar *blade_name = NULL;
+		LfBankVault *vault;
+		LfUiFrame *row;
+		LfUiRect rect;
+		gint region;
+		guint i;
+		gboolean put;
+
+		blade = lf_item_new_weapon(lf_session_get_item_templates(t->session), 2, 0, &error);
+		g_assert_no_error(error);
+		blade_name = lf_item_get_name(blade);
+		lf_item_collection_add(lf_entity_get_items(LF_ENTITY(t->player)), blade);
+		vault = lf_bank_vault_get_for_session(t->session);
+		region = lf_economy_player_region(t->session);
+		/* any action refreshes the window: the button shows now */
+		click(ui, "BankWindowDepositGold");
+		click(ui, "BankWindowPromptCancel");
+		g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "BankWindowVault")));
+		click(ui, "BankWindowVault");
+		g_assert_true(lf_ui_frame_is_shown(lf_ui_manager_get_frame(ui, "BankWindowPicker")));
+		g_assert_cmpstr(text_of(ui, "BankWindowPickerRow0"), ==, "Put an item in...");
+		click(ui, "BankWindowPickerRow0");
+		/* the pack's items: the blade's row puts it in */
+		put = FALSE;
+		for (i = 0; i < 9 && !put; i++) {
+			g_autofree gchar *name = g_strdup_printf("BankWindowPickerRow%u", i);
+
+			if (g_strcmp0(text_of(ui, name), blade_name) == 0) {
+				click(ui, name);
+				put = TRUE;
+			}
+		}
+		g_assert_true(put);
+		g_assert_cmpuint(lf_bank_vault_get_count(vault, region), ==, 1);
+		g_assert_false(lf_item_collection_contains(lf_entity_get_items(LF_ENTITY(t->player)), blade));
+		/* the vault's row shows the item's tooltip (LF_TOOLTIP_SOURCE_BANK) */
+		g_assert_cmpstr(text_of(ui, "BankWindowPickerRow1"), ==, blade_name);
+		lf_ui_manager_update(ui, 1.0 / 60.0);
+		lf_ui_manager_layout(ui, 320, 200);
+		row = lf_ui_manager_get_frame(ui, "BankWindowPickerRow1");
+		g_assert_true(lf_ui_frame_get_rect(row, &rect));
+		lf_ui_item_tooltip_set_pointer(ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+		lf_ui_manager_pointer_move(ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+		lf_ui_manager_update(ui, 1.0 / 60.0);
+		lf_ui_item_tooltip_update(ui, 1.0);
+		g_assert_true(lf_ui_item_tooltip_get_shown(ui, NULL) != NULL);
+		/* picked: out again */
+		click(ui, "BankWindowPickerRow1");
+		g_assert_cmpuint(lf_bank_vault_get_count(vault, region), ==, 0);
+		g_assert_true(lf_item_collection_contains(lf_entity_get_items(LF_ENTITY(t->player)), blade));
+		click(ui, "BankWindowPicker");
+	}
+	g_object_set(t->world.config, "wallet-bank-vault", FALSE, "ui-item-tooltips", FALSE, NULL);
 	click(ui, "BankWindowExit");
 	g_assert_false(lf_ui_windows_any_open(ui));
 

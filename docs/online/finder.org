@@ -137,4 +137,4 @@ On the server, =lf_server_finder_queue()=, =_leave()=, =_answer()=, =_set_roles(
 * Done by the gaps unit (G4)
 
 - Personal loot: the keeper's body holds the tier's gold only; at the completion every member gets pieces of their own (=lf_server_finder_get_personal_pieces()=: the tier's count at its reward tier and item level, rolled by the session source with a seed of the instance and the member), into their bag with a signed =reward= receipt (=lf_server_world_grant_reward()=), by the realm's mail with the gold when away (=lf_server_world_mail_reward()=).
-- A guest away at the completion: the gold and the pieces wait in its session mailbox (=lf_server_world_owe_guest()=) and are paid when it resumes its session (=LF_ONLINE_MODE_RESUME=), within the guest token's life; a restart ends the guest, and its mailbox with it.
+- A guest away at the completion: the gold and the pieces wait in its session mailbox (=lf_server_world_hold_guest_award()=) and are paid when it resumes its session (=LF_ONLINE_MODE_RESUME=), within the guest token's life; a restart ends the guest, and its mailbox with it.

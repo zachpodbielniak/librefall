@@ -1837,6 +1837,15 @@ lf_server_config_list_content_catalogue(LfServerConfig *self);
 gboolean
 lf_server_config_get_foe_tactics(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_bank_vault:
+ * @self: an #LfServerConfig
+ *
+ * Returns: banks keep a vault of items for every imported realm character (Daggerfall's banks keep gold only; the gaps unit, G4)
+ */
+gboolean
+lf_server_config_get_bank_vault(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */
