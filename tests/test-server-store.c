@@ -643,8 +643,8 @@ test_market_records(void)
 	house = load_fixture("v5/house-realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, house, &steps, &error);
 	g_assert_no_error(error);
-	/* the format steps, and the gaps unit's history 1 -> 2 */
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5 + 1);
+	/* the format steps, the gaps unit's history 1 -> 2 and (G4) listings 1 -> 2 */
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5 + 2);
 	{
 		g_autoptr(GVariant) history = NULL;
 		g_autoptr(GVariant) kinds = NULL;
@@ -669,6 +669,20 @@ test_market_records(void)
 	entries = g_variant_lookup_value(listings, "entries", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
 	first = g_variant_get_child_value(entries, 0);
+	/* G4: a v1 listing is an auction lot, no bulk units */
+	{
+		guint version;
+		guint32 units;
+		guint32 sold;
+
+		g_clear_pointer(&listings, g_variant_unref);
+		listings = section(converted, "listings", &version);
+		g_assert_cmpuint(version, ==, 2);
+		g_assert_true(g_variant_lookup(first, "units", "u", &units));
+		g_assert_true(g_variant_lookup(first, "sold", "u", &sold));
+		g_assert_cmpuint(units, ==, 0);
+		g_assert_cmpuint(sold, ==, 0);
+	}
 	item_record = g_variant_lookup_value(first, "item", G_VARIANT_TYPE_VARDICT);
 	item = lf_market_item_new_from_variant(item_record, &error);
 	g_assert_no_error(error);

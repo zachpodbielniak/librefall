@@ -1416,9 +1416,9 @@ lf_online_validate(
 		gboolean ok;
 
 		g_variant_get(payload, "(tu@a{sv})", &request, &action, &args);
-		/* NOTIFY is the server's; RESOLVE comes after it */
+		/* NOTIFY is the server's; RESOLVE and the gaps unit's order actions come after it */
 		ok = request != 0 && action != LF_MARKET_ACTION_NOTIFY &&
-		     action <= LF_MARKET_ACTION_RESOLVE && dict_ok(args, 6);
+		     action <= LF_MARKET_LAST_ACTION && dict_ok(args, 6);
 		g_variant_unref(args);
 		if (!ok)
 			return invalid(error, "bad market request", opcode);
@@ -1459,7 +1459,7 @@ lf_online_validate(
 
 		g_variant_get(payload, "(tuu@a{sv})", &request, &action, &status, &body);
 		(void)request;
-		ok = action <= LF_MARKET_ACTION_RESOLVE && status <= LF_MARKET_STATUS_FAILED &&
+		ok = action <= LF_MARKET_LAST_ACTION && status <= LF_MARKET_STATUS_FAILED &&
 		     dict_ok(body, 8);
 		g_variant_unref(body);
 		if (!ok)

@@ -224,6 +224,33 @@ lf_market_item_get_kind(LfMarketItem *self)
 	return self->kind;
 }
 
+guint
+lf_market_item_get_units(LfMarketItem *self)
+{
+	gint32 stack;
+
+	g_return_val_if_fail(self != NULL, 1);
+	if (!g_variant_lookup(self->state, "stack", "i", &stack) || stack < 1)
+		return 1;
+	return (guint)stack;
+}
+
+LfMarketItem *
+lf_market_item_new_part(
+	LfMarketItem *self,
+	guint         units
+){
+	GVariantDict state;
+
+	g_return_val_if_fail(self != NULL, NULL);
+	g_return_val_if_fail(units >= 1 && units <= (guint)G_MAXINT32, NULL);
+
+	g_variant_dict_init(&state, self->state);
+	g_variant_dict_insert(&state, "stack", "i", (gint32)units);
+	return lf_market_item_new(g_variant_dict_end(&state), self->name, self->group, self->group_index,
+	                          self->tier, self->slot, self->value);
+}
+
 /* ------------------------------------------------------------------ */
 /* LfServerItemAuthority                                              */
 

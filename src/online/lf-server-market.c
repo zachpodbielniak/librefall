@@ -89,13 +89,47 @@ typedef struct {
 	gchar        *bidder;       /* "" for none */
 	gint64        bid;
 	gboolean      pending;      /* written, lot not yet created */
+	/* the gaps unit: a bulk listing (a ledger stock) sold by the unit;
+	 * minimum is the unit price, item the units left (its stack) */
+	guint         units;        /* 0: an auction lot; else the units left */
+	guint         sold;         /* units whose sale this server finished */
 } Listing;
+
+/* the gaps unit: a standing buy order (a ledger buy order) */
+typedef struct {
+	gchar    *id;
+	gchar    *buyer;
+	gchar    *buyer_name;
+	gchar    *kind;             /* GROUP:INDEX */
+	gchar    *name;
+	gint64    unit_price;
+	guint     units;            /* wanted in all */
+	guint     bought;           /* units whose purchase this server finished */
+	guint     cut;
+	gint64    created;
+	gint64    expiry;
+	gboolean  pending;          /* written, the ledger order not yet created */
+} BuyOrder;
+
+/* the gaps unit: a sale into a buy order, written before the ledger's
+ * fill so a crash between the two returns or finishes it */
+typedef struct {
+	gchar        *order;
+	gchar        *seller;
+	gchar        *buyer;
+	gint64        unit_price;
+	LfMarketItem *item;         /* the piece sold, with its market id */
+	gchar        *source;       /* the minted stack a split made it from, "" for none */
+	gchar        *operation;
+} Fill;
 
 typedef struct {
 	gchar      *id;
 	gint        region;
 	GPtrArray  *listings;       /* Listing* */
 	GHashTable *history;        /* kind -> GArray of Sale, oldest first */
+	GPtrArray  *orders;         /* BuyOrder* (the gaps unit) */
+	GPtrArray  *fills;          /* Fill* in progress (the gaps unit) */
 } House;
 
 typedef struct {
@@ -162,6 +196,35 @@ listing_free(gpointer data)
 }
 
 static void
+buy_order_free(gpointer data)
+{
+	BuyOrder *order;
+
+	order = (BuyOrder *)data;
+	g_free(order->id);
+	g_free(order->buyer);
+	g_free(order->buyer_name);
+	g_free(order->kind);
+	g_free(order->name);
+	g_free(order);
+}
+
+static void
+fill_free(gpointer data)
+{
+	Fill *fill;
+
+	fill = (Fill *)data;
+	g_free(fill->order);
+	g_free(fill->seller);
+	g_free(fill->buyer);
+	g_clear_pointer(&fill->item, lf_market_item_unref);
+	g_free(fill->source);
+	g_free(fill->operation);
+	g_free(fill);
+}
+
+static void
 house_free(gpointer data)
 {
 	House *house;
@@ -170,6 +233,8 @@ house_free(gpointer data)
 	g_free(house->id);
 	g_ptr_array_unref(house->listings);
 	g_hash_table_unref(house->history);
+	g_ptr_array_unref(house->orders);
+	g_ptr_array_unref(house->fills);
 	g_free(house);
 }
 
@@ -588,7 +653,126 @@ listing_to_variant(Listing *listing)
 	g_variant_dict_insert(&dict, "bidder", "s", listing->bidder);
 	g_variant_dict_insert(&dict, "bid", "x", listing->bid);
 	g_variant_dict_insert(&dict, "pending", "b", listing->pending);
+	/* listings v2 (the gaps unit) */
+	g_variant_dict_insert(&dict, "units", "u", (guint32)listing->units);
+	g_variant_dict_insert(&dict, "sold", "u", (guint32)listing->sold);
 	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+buy_order_to_variant(BuyOrder *order)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "order", "s", order->id);
+	g_variant_dict_insert(&dict, "buyer", "s", order->buyer);
+	g_variant_dict_insert(&dict, "buyer-name", "s", order->buyer_name);
+	g_variant_dict_insert(&dict, "kind", "s", order->kind);
+	g_variant_dict_insert(&dict, "name", "s", order->name);
+	g_variant_dict_insert(&dict, "unit-price", "x", order->unit_price);
+	g_variant_dict_insert(&dict, "units", "u", (guint32)order->units);
+	g_variant_dict_insert(&dict, "bought", "u", (guint32)order->bought);
+	g_variant_dict_insert(&dict, "cut", "u", (guint32)order->cut);
+	g_variant_dict_insert(&dict, "created", "x", order->created);
+	g_variant_dict_insert(&dict, "expiry", "x", order->expiry);
+	g_variant_dict_insert(&dict, "pending", "b", order->pending);
+	return g_variant_dict_end(&dict);
+}
+
+static BuyOrder *
+buy_order_new_from_variant(
+	GVariant  *record,
+	GError   **error
+){
+	BuyOrder *order;
+	const gchar *id;
+	const gchar *buyer;
+	const gchar *buyer_name;
+	const gchar *kind;
+	const gchar *name;
+	guint32 units;
+	guint32 bought;
+	guint32 cut;
+
+	order = g_new0(BuyOrder, 1);
+	if (!g_variant_lookup(record, "order", "&s", &id) || !g_variant_lookup(record, "buyer", "&s", &buyer) ||
+	    !g_variant_lookup(record, "buyer-name", "&s", &buyer_name) ||
+	    !g_variant_lookup(record, "kind", "&s", &kind) || !g_variant_lookup(record, "name", "&s", &name) ||
+	    !g_variant_lookup(record, "unit-price", "x", &order->unit_price) ||
+	    !g_variant_lookup(record, "units", "u", &units) || !g_variant_lookup(record, "bought", "u", &bought) ||
+	    !g_variant_lookup(record, "cut", "u", &cut) || !g_variant_lookup(record, "created", "x", &order->created) ||
+	    !g_variant_lookup(record, "expiry", "x", &order->expiry) ||
+	    !g_variant_lookup(record, "pending", "b", &order->pending) || bought > units) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "buy order: a field is missing");
+		g_free(order);
+		return NULL;
+	}
+	order->id = g_strdup(id);
+	order->buyer = g_strdup(buyer);
+	order->buyer_name = g_strdup(buyer_name);
+	order->kind = g_strdup(kind);
+	order->name = g_strdup(name);
+	order->units = units;
+	order->bought = bought;
+	order->cut = cut;
+	return order;
+}
+
+static GVariant *
+fill_to_variant(Fill *fill)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "order", "s", fill->order);
+	g_variant_dict_insert(&dict, "seller", "s", fill->seller);
+	g_variant_dict_insert(&dict, "buyer", "s", fill->buyer);
+	g_variant_dict_insert(&dict, "unit-price", "x", fill->unit_price);
+	g_variant_dict_insert_value(&dict, "item", lf_market_item_to_variant(fill->item));
+	g_variant_dict_insert(&dict, "source", "s", fill->source);
+	g_variant_dict_insert(&dict, "operation", "s", fill->operation);
+	return g_variant_dict_end(&dict);
+}
+
+static Fill *
+fill_new_from_variant(
+	GVariant  *record,
+	GError   **error
+){
+	g_autoptr(GVariant) item = NULL;
+	Fill *fill;
+	const gchar *order;
+	const gchar *seller;
+	const gchar *buyer;
+	const gchar *source;
+	const gchar *operation;
+	gint64 unit_price;
+
+	item = g_variant_lookup_value(record, "item", G_VARIANT_TYPE_VARDICT);
+	if (!g_variant_lookup(record, "order", "&s", &order) || !g_variant_lookup(record, "seller", "&s", &seller) ||
+	    !g_variant_lookup(record, "buyer", "&s", &buyer) ||
+	    !g_variant_lookup(record, "unit-price", "x", &unit_price) ||
+	    !g_variant_lookup(record, "source", "&s", &source) ||
+	    !g_variant_lookup(record, "operation", "&s", &operation) || item == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "buy order fill: a field is missing");
+		return NULL;
+	}
+	fill = g_new0(Fill, 1);
+	fill->item = lf_market_item_new_from_variant(item, error);
+	if (fill->item == NULL || lf_market_item_get_id(fill->item) == NULL) {
+		if (fill->item != NULL)
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "buy order fill: the item has no id");
+		fill_free(fill);
+		return NULL;
+	}
+	fill->order = g_strdup(order);
+	fill->seller = g_strdup(seller);
+	fill->buyer = g_strdup(buyer);
+	fill->unit_price = unit_price;
+	fill->source = g_strdup(source);
+	fill->operation = g_strdup(operation);
+	return fill;
 }
 
 static Listing *
@@ -603,6 +787,8 @@ listing_new_from_variant(
 	const gchar *seller_name;
 	const gchar *bidder;
 	guint32 cut;
+	guint32 units;
+	guint32 sold;
 
 	listing = g_new0(Listing, 1);
 	item_record = g_variant_lookup_value(record, "item", G_VARIANT_TYPE_VARDICT);
@@ -632,6 +818,11 @@ listing_new_from_variant(
 	listing->seller_name = g_strdup(seller_name);
 	listing->bidder = g_strdup(bidder);
 	listing->cut = cut;
+	/* listings v2 (the gaps unit); the store's step gives a v1 entry 0 and 0 */
+	if (g_variant_lookup(record, "units", "u", &units))
+		listing->units = units;
+	if (g_variant_lookup(record, "sold", "u", &sold))
+		listing->sold = sold;
 	return listing;
 }
 
@@ -643,6 +834,8 @@ write_house(
 ){
 	GVariantBuilder entries;
 	GVariantBuilder kinds;
+	GVariantBuilder orders;
+	GVariantBuilder fills;
 	GVariantDict section;
 	GVariantDict sections;
 	GHashTableIter iter;
@@ -671,6 +864,13 @@ write_house(
 		}
 		g_variant_builder_add(&kinds, "{sv}", (const gchar *)key, g_variant_builder_end(&list));
 	}
+	g_variant_builder_init(&orders, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; i < house->orders->len; i++)
+		g_variant_builder_add_value(&orders, buy_order_to_variant(
+			(BuyOrder *)g_ptr_array_index(house->orders, i)));
+	g_variant_builder_init(&fills, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; i < house->fills->len; i++)
+		g_variant_builder_add_value(&fills, fill_to_variant((Fill *)g_ptr_array_index(house->fills, i)));
 
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_init(&section, NULL);
@@ -683,6 +883,11 @@ write_house(
 	g_variant_dict_init(&section, NULL);
 	g_variant_dict_insert_value(&section, "kinds", g_variant_builder_end(&kinds));
 	g_variant_dict_insert_value(&sections, "history", g_variant_dict_end(&section));
+	/* the gaps unit: "orders" v1, the standing buy orders and the fills in progress */
+	g_variant_dict_init(&section, NULL);
+	g_variant_dict_insert_value(&section, "entries", g_variant_builder_end(&orders));
+	g_variant_dict_insert_value(&section, "fills", g_variant_builder_end(&fills));
+	g_variant_dict_insert_value(&sections, "orders", g_variant_dict_end(&section));
 	if (!lf_server_store_save_record(self->store, LF_SERVER_RECORD_HOUSE, house->id,
 	                                   g_variant_dict_end(&sections), error))
 		return FALSE;
@@ -714,6 +919,8 @@ house_new(
 	house->listings = g_ptr_array_new_with_free_func(listing_free);
 	house->history = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                       (GDestroyNotify)g_array_unref);
+	house->orders = g_ptr_array_new_with_free_func(buy_order_free);
+	house->fills = g_ptr_array_new_with_free_func(fill_free);
 	return house;
 }
 
@@ -780,6 +987,46 @@ load_house(
 					g_hash_table_replace(house->history, g_strdup(kind), sales);
 				}
 				g_variant_unref(list);
+			}
+		}
+		/* the gaps unit: "orders" (new: a record without it has none) */
+		{
+			g_autoptr(GVariant) orders = NULL;
+			g_autoptr(GVariant) list = NULL;
+			g_autoptr(GVariant) fills = NULL;
+
+			orders = g_variant_lookup_value(sections, "orders", G_VARIANT_TYPE_VARDICT);
+			if (orders != NULL) {
+				list = g_variant_lookup_value(orders, "entries", G_VARIANT_TYPE("aa{sv}"));
+				fills = g_variant_lookup_value(orders, "fills", G_VARIANT_TYPE("aa{sv}"));
+			}
+			if (list != NULL) {
+				g_variant_iter_init(&iter, list);
+				while ((record = g_variant_iter_next_value(&iter)) != NULL) {
+					BuyOrder *order;
+
+					order = buy_order_new_from_variant(record, error);
+					g_variant_unref(record);
+					if (order == NULL) {
+						house_free(house);
+						return FALSE;
+					}
+					g_ptr_array_add(house->orders, order);
+				}
+			}
+			if (fills != NULL) {
+				g_variant_iter_init(&iter, fills);
+				while ((record = g_variant_iter_next_value(&iter)) != NULL) {
+					Fill *fill;
+
+					fill = fill_new_from_variant(record, error);
+					g_variant_unref(record);
+					if (fill == NULL) {
+						house_free(house);
+						return FALSE;
+					}
+					g_ptr_array_add(house->fills, fill);
+				}
 			}
 		}
 	}
@@ -857,6 +1104,11 @@ account_listings(
 			if (g_strcmp0(((Listing *)g_ptr_array_index(house->listings, i))->seller, account) == 0)
 				count++;
 		}
+		/* the gaps unit: a standing buy order takes a listing's place */
+		for (i = 0; i < house->orders->len; i++) {
+			if (g_strcmp0(((BuyOrder *)g_ptr_array_index(house->orders, i))->buyer, account) == 0)
+				count++;
+		}
 	}
 	return count;
 }
@@ -926,6 +1178,475 @@ finish_return(
 	listing_free(listing);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit: bulk listings (ledger stocks)                       */
+
+/* an item's metadata bytes in the ledger: its record in normal form */
+static GBytes *
+item_metadata(LfMarketItem *item)
+{
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) normal = NULL;
+
+	record = g_variant_ref_sink(lf_market_item_to_variant(item));
+	normal = g_variant_get_normal_form(record);
+	return g_variant_get_data_as_bytes(normal);
+}
+
+/* a unique item of the ledger read back (its metadata is its record),
+ * with its owner; NULL when it does not exist or does not read */
+static LfMarketItem *
+ledger_item(
+	LfServerMarket  *self,
+	const gchar     *id,
+	gchar          **owner
+){
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) metadata = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *who;
+	LfMarketItem *item;
+
+	record = lrg_mmo_market_get_item(self->ledger, id, &error);
+	if (record == NULL)
+		return NULL;
+	g_variant_get(record, "(&s&s@ay)", &who, NULL, &metadata);
+	value = g_variant_ref_sink(g_variant_new_from_data(G_VARIANT_TYPE_VARDICT,
+		g_variant_get_data(metadata), g_variant_get_size(metadata), FALSE,
+		(GDestroyNotify)g_variant_unref, g_variant_ref(metadata)));
+	item = lf_market_item_new_from_variant(value, &error);
+	if (item == NULL) {
+		g_warning("online market: the record of %s does not read: %s", id, error->message);
+		return NULL;
+	}
+	if (owner != NULL)
+		*owner = g_strdup(who);
+	return item;
+}
+
+/* the ids of a stock sale's pieces: derived from the stock and the units
+ * sold before it, so the start can find a sale the ledger made */
+static gchar *
+stock_piece_id(
+	const gchar *lot,
+	const gchar *what,
+	guint        sold_before
+){
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *digest = NULL;
+
+	text = g_strdup_printf("%s/%s/%u", lot, what, sold_before);
+	digest = g_compute_checksum_for_string(G_CHECKSUM_SHA1, text, -1);
+	return g_strconcat("p", digest, NULL);
+}
+
+/* a stock's sale finished: the piece to the buyer (once), the seller's
+ * notice, the history (by the unit price) */
+static void
+finish_stock_sale(
+	LfServerMarket *self,
+	House          *house,
+	Listing        *listing,
+	const gchar    *buyer,
+	LfMarketItem   *piece,
+	guint           units,
+	gboolean        last
+){
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *sold = NULL;
+	gint64 price;
+	gint64 proceeds;
+
+	price = listing->minimum * (gint64)units;
+	proceeds = price - lrg_mmo_market_lot_cut(price, listing->cut) + (last ? listing->deposit : 0);
+	text = g_strdup_printf("You bought %u of %s for %" G_GINT64_FORMAT " gold", units,
+	                       lf_market_item_get_name(piece), price);
+	deliver_item(self, buyer, LF_MARKET_DELIVERY_WON, piece, price, listing->seller, house->id, text);
+	sold = g_strdup_printf("%u of %s sold for %" G_GINT64_FORMAT " gold (%" G_GINT64_FORMAT
+	                       " after the house's cut%s)", units, lf_market_item_get_name(piece), price,
+	                       proceeds, last ? ", the deposit returned" : "");
+	deliver(self, listing->seller, LF_MARKET_DELIVERY_SOLD, NULL, proceeds, buyer, house->id, sold);
+	add_history(house, lf_market_item_get_kind(piece), listing->minimum, now_seconds(self),
+	            player_name(self, buyer));
+	listing->sold += units;
+	notify(self, buyer, LF_MARKET_DELIVERY_WON, text);
+	notify(self, listing->seller, LF_MARKET_DELIVERY_SOLD, sold);
+}
+
+static gboolean
+price_ok(
+	LfServerMarket *self,
+	gint64          price,
+	gint64          value
+);
+
+/*
+ * follow_stock:
+ * Brings a bulk listing to the ledger's stock: sales the ledger made
+ * that this server did not finish (a crash between the two) are
+ * finished, piece by piece, from the ids the sales derived; the listing
+ * holds the stock's item (the units left); a closed stock is closed
+ * here (sold out: gone; unsold or withdrawn: the units left return).
+ * Returns: TRUE when the listing was closed
+ */
+static gboolean
+follow_stock(
+	LfServerMarket *self,
+	House          *house,
+	guint           index
+){
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) error = NULL;
+	Listing *listing;
+	const gchar *item;
+	guint32 units;
+	guint32 sold;
+	guchar state;
+
+	listing = (Listing *)g_ptr_array_index(house->listings, index);
+	record = lrg_mmo_market_stock_inspect(self->ledger, listing->lot, &error);
+	if (record == NULL)
+		return FALSE;
+	g_variant_get(record, "(&s&s&sxuuxxuy)", NULL, &item, NULL, NULL, &units, &sold, NULL, NULL, NULL, &state);
+	while (listing->sold < sold) {
+		g_autofree gchar *piece_id = NULL;
+		g_autofree gchar *owner = NULL;
+		g_autoptr(LfMarketItem) piece = NULL;
+		guint count;
+
+		piece_id = stock_piece_id(listing->lot, "piece", listing->sold);
+		piece = ledger_item(self, piece_id, &owner);
+		if (piece == NULL) {
+			/* the last units went whole: the stock's item itself */
+			piece = ledger_item(self, item, &owner);
+		}
+		if (piece == NULL || !lf_online_account_is_valid(owner)) {
+			g_warning("online market: a sale of %s cannot be found", listing->lot);
+			break;
+		}
+		count = MIN(lf_market_item_get_units(piece), sold - listing->sold);
+		finish_stock_sale(self, house, listing, owner, piece, count, listing->sold + count >= sold &&
+		                  state == LRG_MMO_MARKET_STOCK_SOLD);
+	}
+	listing->units = units;
+	if (g_strcmp0(lf_market_item_get_id(listing->item), item) != 0) {
+		LfMarketItem *current;
+
+		current = ledger_item(self, item, NULL);
+		if (current != NULL) {
+			lf_market_item_unref(listing->item);
+			listing->item = current;
+		}
+	}
+	switch (state) {
+	case LRG_MMO_MARKET_STOCK_SOLD:
+		listing_free(g_ptr_array_steal_index(house->listings, index));
+		store_house(self, house);
+		return TRUE;
+	case LRG_MMO_MARKET_STOCK_UNSOLD:
+		finish_return(self, house, index, "did not sell out");
+		return TRUE;
+	case LRG_MMO_MARKET_STOCK_CANCELLED:
+		finish_return(self, house, index, "was withdrawn");
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * stock_purchase:
+ * Buys @units of a bulk listing for @buyer: one ledger commit pays and
+ * splits the stack (the piece and the rest get ids derived from the
+ * units sold before), then follow_stock() finishes the sale.
+ */
+static gboolean
+stock_purchase(
+	LfServerMarket  *self,
+	House           *house,
+	guint            index,
+	const gchar     *buyer,
+	guint            units,
+	GError         **error
+){
+	g_autoptr(LfMarketItem) piece = NULL;
+	g_autoptr(LfMarketItem) rest = NULL;
+	g_autoptr(GBytes) piece_bytes = NULL;
+	g_autoptr(GBytes) rest_bytes = NULL;
+	g_autofree gchar *piece_id = NULL;
+	g_autofree gchar *rest_id = NULL;
+	g_autofree gchar *operation = NULL;
+	g_autofree gchar *what = NULL;
+	g_autofree gchar *lot = NULL;
+	Listing *listing;
+	gboolean ok;
+
+	listing = (Listing *)g_ptr_array_index(house->listings, index);
+	if (units == 0 || units > listing->units) {
+		g_set_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "Only %u are left", listing->units);
+		return FALSE;
+	}
+	lot = g_strdup(listing->lot);
+	if (units < listing->units) {
+		piece_id = stock_piece_id(lot, "piece", listing->sold);
+		rest_id = stock_piece_id(lot, "rest", listing->sold);
+		piece = lf_market_item_new_part(listing->item, units);
+		lf_market_item_set_id(piece, piece_id);
+		rest = lf_market_item_new_part(listing->item, listing->units - units);
+		lf_market_item_set_id(rest, rest_id);
+		piece_bytes = item_metadata(piece);
+		rest_bytes = item_metadata(rest);
+	}
+	what = g_strdup_printf("%s/%s/%u", buyer, lot, units);
+	operation = fresh_operation(self, "stk", what);
+	ok = lrg_mmo_market_stock_buy(self->ledger, buyer, lot, units, piece_id, piece_bytes, rest_id, rest_bytes,
+	                              operation, error);
+	if (!ok)
+		return FALSE;
+	/* the listing may close: it is found again by its lot */
+	follow_stock(self, house, index);
+	if (find_listing(house, lot) >= 0)
+		store_house(self, house);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit: buy orders                                          */
+
+static gint
+find_order(
+	House       *house,
+	const gchar *id
+){
+	guint i;
+
+	for (i = 0; id != NULL && i < house->orders->len; i++) {
+		if (g_strcmp0(((BuyOrder *)g_ptr_array_index(house->orders, i))->id, id) == 0)
+			return (gint)i;
+	}
+	return -1;
+}
+
+/* a fill's sale finished: the item to the buyer (once), the seller's
+ * notice, the history, the order's count; the fill goes */
+static void
+finish_fill(
+	LfServerMarket *self,
+	House          *house,
+	guint           index
+){
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *sold = NULL;
+	Fill *fill;
+	gint64 price;
+	gint64 proceeds;
+	guint units;
+	gint order;
+	guint cut;
+
+	fill = (Fill *)g_ptr_array_index(house->fills, index);
+	units = lf_market_item_get_units(fill->item);
+	order = find_order(house, fill->order);
+	cut = order >= 0 ? ((BuyOrder *)g_ptr_array_index(house->orders, order))->cut
+	                 : (house->region < 0 ? lf_server_config_get_market_realm_cut(self->config)
+	                                      : lf_server_config_get_market_cut(self->config));
+	price = fill->unit_price * (gint64)units;
+	proceeds = price - lrg_mmo_market_lot_cut(price, cut);
+	text = g_strdup_printf("Your buy order brought %u of %s for %" G_GINT64_FORMAT " gold", units,
+	                       lf_market_item_get_name(fill->item), price);
+	deliver_item(self, fill->buyer, LF_MARKET_DELIVERY_BOUGHT, fill->item, price, fill->seller, house->id, text);
+	sold = g_strdup_printf("%u of %s sold to a buy order for %" G_GINT64_FORMAT " gold (%" G_GINT64_FORMAT
+	                       " after the house's cut)", units, lf_market_item_get_name(fill->item), price, proceeds);
+	deliver(self, fill->seller, LF_MARKET_DELIVERY_SOLD, NULL, proceeds, fill->buyer, house->id, sold);
+	add_history(house, lf_market_item_get_kind(fill->item), fill->unit_price, now_seconds(self),
+	            player_name(self, fill->buyer));
+	if (order >= 0) {
+		BuyOrder *wanted;
+
+		wanted = (BuyOrder *)g_ptr_array_index(house->orders, order);
+		wanted->bought = MIN(wanted->bought + units, wanted->units);
+		if (wanted->bought >= wanted->units)
+			g_ptr_array_remove_index(house->orders, (guint)order);
+	}
+	fill = (Fill *)g_ptr_array_steal_index(house->fills, index);
+	store_house(self, house);
+	notify(self, fill->buyer, LF_MARKET_DELIVERY_BOUGHT, text);
+	notify(self, fill->seller, LF_MARKET_DELIVERY_SOLD, sold);
+	fill_free(fill);
+}
+
+/* follows the ledger's buy order: TRUE when it closed and went */
+static gboolean
+follow_order(
+	LfServerMarket *self,
+	House          *house,
+	guint           index
+){
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) error = NULL;
+	BuyOrder *order;
+	guint32 bought;
+	guchar state;
+
+	order = (BuyOrder *)g_ptr_array_index(house->orders, index);
+	record = lrg_mmo_market_buy_order_inspect(self->ledger, order->id, &error);
+	if (record == NULL)
+		return FALSE;
+	g_variant_get(record, "(&s&sxuuxuy)", NULL, NULL, NULL, NULL, &bought, NULL, NULL, &state);
+	switch (state) {
+	case LRG_MMO_MARKET_BUY_CANCELLED:
+	case LRG_MMO_MARKET_BUY_EXPIRED: {
+		g_autofree gchar *text = NULL;
+		gint64 refund;
+
+		refund = order->unit_price * (gint64)(order->units - MIN(bought, order->units));
+		text = g_strdup_printf("Your buy order for %s %s; %" G_GINT64_FORMAT " gold is back in your purse",
+		                       order->name, state == LRG_MMO_MARKET_BUY_EXPIRED ? "ran out" : "was withdrawn",
+		                       refund);
+		deliver(self, order->buyer, LF_MARKET_DELIVERY_ORDER_CLOSED, NULL, refund, NULL, house->id, text);
+		order = (BuyOrder *)g_ptr_array_steal_index(house->orders, index);
+		store_house(self, house);
+		notify(self, order->buyer, LF_MARKET_DELIVERY_ORDER_CLOSED, text);
+		buy_order_free(order);
+		return TRUE;
+	}
+	case LRG_MMO_MARKET_BUY_FILLED:
+		/* every fill finished already removed it; one a crash left goes */
+		if (order->bought >= order->units) {
+			g_ptr_array_remove_index(house->orders, index);
+			store_house(self, house);
+			return TRUE;
+		}
+		return FALSE;
+	default:
+		return FALSE;
+	}
+}
+
+/* returns a fill that did not happen: the piece (or, when a split never
+ * made it, the stack it came from) waits for the seller; the fill goes */
+static void
+return_fill(
+	LfServerMarket *self,
+	House          *house,
+	guint           index,
+	const gchar    *why
+){
+	g_autofree gchar *owner = NULL;
+	Fill *fill;
+
+	fill = (Fill *)g_ptr_array_index(house->fills, index);
+	owner = item_owner(self, lf_market_item_get_id(fill->item));
+	if (owner != NULL) {
+		deliver_item(self, fill->seller, LF_MARKET_DELIVERY_RETURNED, fill->item, 0, NULL, house->id, why);
+	} else if (fill->source[0] != '\0') {
+		g_autoptr(LfMarketItem) source = NULL;
+
+		source = ledger_item(self, fill->source, NULL);
+		if (source != NULL)
+			deliver_item(self, fill->seller, LF_MARKET_DELIVERY_RETURNED, source, 0, NULL, house->id, why);
+	}
+	g_ptr_array_remove_index(house->fills, index);
+	store_house(self, house);
+}
+
+/* a fill in progress (the gaps unit), not yet written */
+static Fill *
+add_fill(
+	House        *house,
+	BuyOrder     *order,
+	const gchar  *seller,
+	LfMarketItem *item,
+	const gchar  *source,
+	const gchar  *operation
+){
+	Fill *fill;
+
+	fill = g_new0(Fill, 1);
+	fill->order = g_strdup(order->id);
+	fill->seller = g_strdup(seller);
+	fill->buyer = g_strdup(order->buyer);
+	fill->unit_price = order->unit_price;
+	fill->item = lf_market_item_ref(item);
+	fill->source = g_strdup(source != NULL ? source : "");
+	fill->operation = g_strdup(operation);
+	g_ptr_array_add(house->fills, fill);
+	return fill;
+}
+
+/*
+ * run_fill:
+ * A written fill (the gaps unit): the ledger moves the item to the
+ * buyer and the escrow's coins to the seller in one commit, then the
+ * sale is finished; a refused fill returns the piece to the seller.
+ * Returns: whether the order took it
+ */
+static gboolean
+run_fill(
+	LfServerMarket *self,
+	House          *house,
+	Fill           *fill
+){
+	g_autoptr(GError) error = NULL;
+	guint index;
+
+	if (!g_ptr_array_find(house->fills, fill, &index))
+		return FALSE;
+	if (!lrg_mmo_market_buy_order_fill(self->ledger, fill->seller, fill->order, lf_market_item_get_id(fill->item),
+	                                   lf_market_item_get_units(fill->item), fill->operation, &error)) {
+		g_message("online market: %s cannot fill %s: %s", fill->seller, fill->order, error->message);
+		return_fill(self, house, index, "The buy order could not take it");
+		return FALSE;
+	}
+	finish_fill(self, house, index);
+	return TRUE;
+}
+
+/* the ledger operation of a fill, derived from the seller's intent */
+static gchar *
+fill_operation(
+	const gchar *account,
+	const gchar *intent,
+	const gchar *part
+){
+	return operation_id("fill", "%s/%s/%s", account, intent, part);
+}
+
+/* the best standing order of @kind in @house that takes @units at no
+ * less than @ask for them all, NULL for none */
+static BuyOrder *
+best_order(
+	LfServerMarket *self,
+	House          *house,
+	const gchar    *kind,
+	const gchar    *seller,
+	guint           units,
+	gint64          ask,
+	gint64          value
+){
+	BuyOrder *best;
+	gint64 now;
+	guint i;
+
+	best = NULL;
+	now = now_seconds(self);
+	for (i = 0; i < house->orders->len; i++) {
+		BuyOrder *order;
+
+		order = (BuyOrder *)g_ptr_array_index(house->orders, i);
+		if (order->pending || order->expiry <= now || g_strcmp0(order->buyer, seller) == 0 ||
+		    g_strcmp0(order->kind, kind) != 0 || order->units - order->bought < units ||
+		    order->unit_price > G_MAXINT64 / (gint64)units || order->unit_price * (gint64)units < ask ||
+		    !price_ok(self, order->unit_price, value))
+			continue;
+		if (best == NULL || order->unit_price > best->unit_price ||
+		    (order->unit_price == best->unit_price && order->created < best->created))
+			best = order;
+	}
+	return best;
+}
+
 /* follows the ledger's lot record: TRUE when the listing was closed */
 static gboolean
 follow_lot(
@@ -941,6 +1662,8 @@ follow_lot(
 	guchar state;
 
 	listing = (Listing *)g_ptr_array_index(house->listings, index);
+	if (listing->units > 0)
+		return follow_stock(self, house, index);
 	record = lrg_mmo_market_lot_inspect(self->ledger, listing->lot, &error);
 	if (record == NULL)
 		return FALSE;
@@ -1001,12 +1724,34 @@ lf_server_market_sweep(LfServerMarket *self)
 				i++;
 				continue;
 			}
-			if (!lrg_mmo_market_lot_settle(self->ledger, listing->lot, &error)) {
+			if (!(listing->units > 0 ? lrg_mmo_market_stock_settle(self->ledger, listing->lot, &error)
+			                         : lrg_mmo_market_lot_settle(self->ledger, listing->lot, &error))) {
 				g_warning("online market: cannot settle %s: %s", listing->lot, error->message);
 				i++;
 				continue;
 			}
 			if (follow_lot(self, house, i))
+				settled++;
+			else
+				i++;
+		}
+		/* the gaps unit: buy orders whose time ran out give their coins back */
+		i = 0;
+		while (i < house->orders->len) {
+			BuyOrder *order;
+			g_autoptr(GError) error = NULL;
+
+			order = (BuyOrder *)g_ptr_array_index(house->orders, i);
+			if (order->pending || order->expiry > now) {
+				i++;
+				continue;
+			}
+			if (!lrg_mmo_market_buy_order_settle(self->ledger, order->id, &error)) {
+				g_warning("online market: cannot settle %s: %s", order->id, error->message);
+				i++;
+				continue;
+			}
+			if (follow_order(self, house, i))
 				settled++;
 			else
 				i++;
@@ -1639,6 +2384,8 @@ listing_view(
 	g_variant_dict_insert(&dict, "time-left", "x", MAX(listing->expiry - now, (gint64)0));
 	g_variant_dict_insert(&dict, "mine", "b", mine);
 	g_variant_dict_insert(&dict, "leading", "b", g_strcmp0(listing->bidder, viewer) == 0);
+	/* the gaps unit: a bulk listing's units left (price: one unit's) */
+	g_variant_dict_insert(&dict, "units", "u", (guint32)listing->units);
 	if (mine)
 		g_variant_dict_insert(&dict, "deposit", "x", listing->deposit);
 	return g_variant_dict_end(&dict);
@@ -1879,6 +2626,299 @@ price_ok(
 	return TRUE;
 }
 
+/* the standing orders of @kind a seller may sell into at @unit_price or
+ * more, best first (the highest price, then the oldest); borrowed */
+static GPtrArray *
+eligible_orders(
+	LfServerMarket *self,
+	House          *house,
+	const gchar    *kind,
+	const gchar    *seller,
+	gint64          unit_price,
+	gint64          value
+){
+	GPtrArray *orders;
+	gint64 now;
+	guint i;
+	guint j;
+
+	orders = g_ptr_array_new();
+	now = now_seconds(self);
+	for (i = 0; i < house->orders->len; i++) {
+		BuyOrder *order;
+
+		order = (BuyOrder *)g_ptr_array_index(house->orders, i);
+		if (order->pending || order->expiry <= now || g_strcmp0(order->buyer, seller) == 0 ||
+		    g_strcmp0(order->kind, kind) != 0 || order->bought >= order->units ||
+		    order->unit_price < unit_price || !price_ok(self, order->unit_price, value))
+			continue;
+		/* insertion into the order of preference */
+		for (j = 0; j < orders->len; j++) {
+			BuyOrder *other;
+
+			other = (BuyOrder *)g_ptr_array_index(orders, j);
+			if (order->unit_price > other->unit_price ||
+			    (order->unit_price == other->unit_price && order->created < other->created))
+				break;
+		}
+		g_ptr_array_insert(orders, (gint)j, order);
+	}
+	return orders;
+}
+
+/* a sale into one order with the whole item (the gaps unit): the reply
+ * of a listing or a fill that an order took */
+static void
+sell_whole_to_order(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	LfMarketAction  action,
+	House          *house,
+	BuyOrder       *order,
+	LfMarketItem   *item,
+	const gchar    *intent
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *operation = NULL;
+	g_autofree gchar *order_id = NULL;
+	GVariantDict body;
+	Fill *fill;
+	guint units;
+
+	if (!mint(self, item, account, intent, &error)) {
+		g_message("online market: cannot sell for %s: %s", account, error->message);
+		refuse(self, account, request, action, LF_MARKET_STATUS_FAILED,
+		       "The auctioneer could not take it; nothing changed");
+		return;
+	}
+	units = lf_market_item_get_units(item);
+	order_id = g_strdup(order->id);
+	operation = fill_operation(account, intent, "whole");
+	fill = add_fill(house, order, account, item, NULL, operation);
+	if (!write_house(self, house, &error)) {
+		g_ptr_array_remove(house->fills, fill);
+		deliver_item(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
+		             "The auctioneer could not sell it");
+		refuse_returned(self, account, request, action, LF_MARKET_STATUS_FAILED,
+		                "The auctioneer could not sell it; it waits in your deliveries");
+		return;
+	}
+	if (!run_fill(self, house, fill)) {
+		refuse_returned(self, account, request, action, LF_MARKET_STATUS_FAILED,
+		                "The buy order could not take it; it waits in your deliveries");
+		return;
+	}
+	g_variant_dict_init(&body, NULL);
+	g_variant_dict_insert(&body, "lot", "s", "");
+	g_variant_dict_insert(&body, "order", "s", order_id);
+	g_variant_dict_insert(&body, "house", "s", house->id);
+	g_variant_dict_insert(&body, "units", "u", (guint32)units);
+	g_variant_dict_insert(&body, "filled", "u", (guint32)units);
+	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
+	send_reply(self, account, request, action, LF_MARKET_STATUS_OK, g_variant_dict_end(&body));
+}
+
+/* writes a listing pending (before its lot or stock exists) */
+static Listing *
+pending_listing(
+	LfServerMarket *self,
+	House          *house,
+	const gchar    *lot,
+	const gchar    *account,
+	LfMarketItem   *item,
+	gint64          minimum,
+	gint64          buyout,
+	gint64          deposit,
+	guint           cut,
+	LfMarketDuration duration,
+	guint           units
+){
+	Listing *listing;
+
+	listing = g_new0(Listing, 1);
+	listing->lot = g_strdup(lot);
+	listing->seller = g_strdup(account);
+	listing->seller_name = g_strdup(player_name(self, account));
+	listing->item = lf_market_item_ref(item);
+	listing->minimum = minimum;
+	listing->buyout = buyout;
+	listing->deposit = deposit;
+	listing->cut = cut;
+	listing->created = now_seconds(self);
+	listing->expiry = listing->created + lf_market_duration_get_seconds(duration);
+	listing->bidder = g_strdup("");
+	listing->pending = TRUE;
+	listing->units = units;
+	g_ptr_array_add(house->listings, listing);
+	return listing;
+}
+
+/* opens a written listing in the ledger: a lot, or a stock (units > 0) */
+static gboolean
+open_listing(
+	LfServerMarket    *self,
+	House             *house,
+	Listing           *listing,
+	LfMarketDuration   duration,
+	GError           **error
+){
+	g_autofree gchar *house_fee = NULL;
+
+	house_fee = house_account(house->id);
+	if (listing->units > 0)
+		return lrg_mmo_market_stock_create(self->ledger, listing->seller, listing->lot,
+		                                   lf_market_item_get_id(listing->item), listing->units, house_fee,
+		                                   listing->minimum, listing->deposit, listing->cut,
+		                                   lf_market_duration_get_seconds(duration), error);
+	return lrg_mmo_market_lot_create(self->ledger, listing->seller, listing->lot,
+	                                 lf_market_item_get_id(listing->item), house_fee, listing->minimum,
+	                                 listing->buyout, listing->deposit, listing->cut,
+	                                 lf_market_duration_get_seconds(duration), error);
+}
+
+/*
+ * sell_bulk_to_orders:
+ * A bulk listing that standing orders take (part of): the minted stack
+ * is split into a piece per order and the rest, every fill and the
+ * rest's listing written before the split, so the start returns or
+ * finishes what a crash cut.  Then each fill runs and the rest opens
+ * as a stock.  Returns the lot of the rest ("" for none) in @lot.
+ */
+static gboolean
+sell_bulk_to_orders(
+	LfServerMarket    *self,
+	const gchar       *account,
+	House             *house,
+	LfMarketItem      *item,
+	const gchar       *intent,
+	GPtrArray         *orders,
+	gint64             unit_price,
+	gint64             deposit,
+	guint              cut,
+	LfMarketDuration   duration,
+	guint             *filled,
+	gchar            **lot,
+	GError           **error
+){
+	g_autoptr(GPtrArray) fills = NULL;
+	g_autoptr(LfMarketItem) rest = NULL;
+	g_autofree gchar *split = NULL;
+	g_autoptr(GVariant) parts_list = NULL;
+	GVariantBuilder parts;
+	Listing *listing;
+	guint remaining;
+	guint i;
+
+	fills = g_ptr_array_new();
+	remaining = lf_market_item_get_units(item);
+	listing = NULL;
+	*filled = 0;
+	/* the pieces: one per order, at most 63 so the rest fits a split */
+	for (i = 0; i < orders->len && remaining > 0 && i < LRG_MMO_MARKET_MAX_EXCHANGE_ITEMS - 1; i++) {
+		g_autoptr(LfMarketItem) piece = NULL;
+		g_autofree gchar *part = NULL;
+		g_autofree gchar *piece_id = NULL;
+		g_autofree gchar *operation = NULL;
+		BuyOrder *order;
+		guint units;
+
+		order = (BuyOrder *)g_ptr_array_index(orders, i);
+		units = MIN(remaining, order->units - order->bought);
+		part = g_strdup_printf("%s/part-%u", intent, i);
+		piece_id = intent_item_id(account, part);
+		piece = lf_market_item_new_part(item, units);
+		lf_market_item_set_id(piece, piece_id);
+		operation = fill_operation(account, intent, part);
+		g_ptr_array_add(fills, add_fill(house, order, account, piece, lf_market_item_get_id(item), operation));
+		remaining -= units;
+	}
+	if (remaining > 0) {
+		g_autofree gchar *part = NULL;
+		g_autofree gchar *rest_id = NULL;
+
+		*lot = take_id(self, &self->next_lot, "l", error);
+		if (*lot == NULL)
+			goto unwind;
+		part = g_strdup_printf("%s/rest", intent);
+		rest_id = intent_item_id(account, part);
+		rest = lf_market_item_new_part(item, remaining);
+		lf_market_item_set_id(rest, rest_id);
+		listing = pending_listing(self, house, *lot, account, rest, unit_price, 0, deposit, cut, duration,
+		                          remaining);
+	} else {
+		*lot = g_strdup("");
+	}
+	/* 1. every fill and the rest, durable before the split */
+	if (!write_house(self, house, error))
+		goto unwind;
+	/* 2. the split: the stack burned, the pieces and the rest minted */
+	g_variant_builder_init(&parts, G_VARIANT_TYPE("a(say)"));
+	for (i = 0; i < fills->len; i++) {
+		Fill *fill;
+		g_autoptr(GBytes) bytes = NULL;
+
+		fill = (Fill *)g_ptr_array_index(fills, i);
+		bytes = item_metadata(fill->item);
+		g_variant_builder_add(&parts, "(s@ay)", lf_market_item_get_id(fill->item),
+		                      g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), bytes, TRUE));
+	}
+	if (rest != NULL) {
+		g_autoptr(GBytes) bytes = item_metadata(rest);
+
+		g_variant_builder_add(&parts, "(s@ay)", lf_market_item_get_id(rest),
+		                      g_variant_new_from_bytes(G_VARIANT_TYPE("ay"), bytes, TRUE));
+	}
+	split = operation_id("split", "%s/%s", account, intent);
+	parts_list = g_variant_ref_sink(g_variant_builder_end(&parts));
+	if (!lrg_mmo_market_split_item(self->ledger, account, lf_market_item_get_id(item), parts_list, split,
+	                               error))
+		goto unwind;
+	/* 3. the fills */
+	for (i = 0; i < fills->len; i++) {
+		Fill *fill;
+		guint units;
+
+		fill = (Fill *)g_ptr_array_index(fills, i);
+		units = lf_market_item_get_units(fill->item);
+		if (run_fill(self, house, fill))
+			*filled += units;
+	}
+	/* 4. the rest opens as a stock */
+	if (listing != NULL) {
+		g_autoptr(GError) local = NULL;
+		gint index;
+
+		if (!open_listing(self, house, listing, duration, &local)) {
+			g_message("online market: the rest of %s did not open: %s", account, local->message);
+			index = find_listing(house, *lot);
+			if (index >= 0)
+				g_ptr_array_remove_index(house->listings, (guint)index);
+			store_house(self, house);
+			deliver_item(self, account, LF_MARKET_DELIVERY_RETURNED, rest, 0, NULL, house->id,
+			             "The auctioneer could not list the rest");
+			g_free(*lot);
+			*lot = g_strdup("");
+		} else {
+			listing->pending = FALSE;
+			store_house(self, house);
+		}
+	}
+	return TRUE;
+
+unwind:
+	/* nothing reached the ledger but the minted stack: it goes back */
+	for (i = 0; i < fills->len; i++)
+		g_ptr_array_remove(house->fills, g_ptr_array_index(fills, i));
+	if (listing != NULL)
+		g_ptr_array_remove(house->listings, listing);
+	store_house(self, house);
+	deliver_item(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
+	             "The auctioneer could not sell it");
+	g_clear_pointer(lot, g_free);
+	return FALSE;
+}
+
 static void
 do_sell(
 	LfServerMarket *self,
@@ -1891,7 +2931,6 @@ do_sell(
 	g_autoptr(LfMarketItem) item = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *lot = NULL;
-	g_autofree gchar *house_fee = NULL;
 	GVariantDict body;
 	const gchar *name;
 	const gchar *slot;
@@ -1902,6 +2941,9 @@ do_sell(
 	gint64 purse;
 	guint total;
 	guint cut;
+	guint units;
+	guint filled;
+	gboolean bulk;
 	Listing *listing;
 	gint index;
 	const gchar *given;
@@ -1915,9 +2957,13 @@ do_sell(
 		name = NULL;
 	if (!g_variant_lookup(args, "slot", "&s", &slot))
 		slot = NULL;
+	/* the gaps unit: a bulk listing sells the stack by the unit */
+	if (!g_variant_lookup(args, "bulk", "b", &bulk))
+		bulk = FALSE;
 	if (intent == NULL || state == NULL || !g_variant_lookup(args, "minimum", "x", &minimum) ||
 	    !g_variant_lookup(args, "buyout", "x", &buyout) ||
-	    !g_variant_lookup(args, "duration", "u", &duration) || duration > LF_MARKET_DURATION_LONG) {
+	    !g_variant_lookup(args, "duration", "u", &duration) || duration > LF_MARKET_DURATION_LONG ||
+	    (bulk && buyout != 0)) {
 		refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_INVALID, "bad listing");
 		return;
 	}
@@ -1942,13 +2988,16 @@ do_sell(
 		refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_ITEM, error->message);
 		return;
 	}
+	units = lf_market_item_get_units(item);
 	if (!price_ok(self, minimum, lf_market_item_get_value(item)) ||
 	    (buyout != 0 && (buyout < minimum || !price_ok(self, buyout, lf_market_item_get_value(item))))) {
 		refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_PRICE,
 		       "That price is out of bounds");
 		return;
 	}
-	deposit = lf_server_market_compute_deposit(minimum, (LfMarketDuration)duration,
+	/* a bulk listing's deposit is the whole stack's */
+	deposit = lf_server_market_compute_deposit(bulk ? minimum * (gint64)units : minimum,
+	                                           (LfMarketDuration)duration,
 	                                           lf_server_config_get_market_deposit(self->config),
 	                                           lf_server_config_get_market_min_deposit(self->config));
 	purse = lf_server_market_get_purse(self, account);
@@ -1960,6 +3009,58 @@ do_sell(
 	cut = house->region < 0 ? lf_server_config_get_market_realm_cut(self->config)
 	                        : lf_server_config_get_market_cut(self->config);
 
+	/* the gaps unit: standing buy orders that pay the asking price take it first */
+	if (!bulk) {
+		BuyOrder *order;
+
+		order = best_order(self, house, lf_market_item_get_kind(item), account, units,
+		                   buyout > 0 ? buyout : minimum, lf_market_item_get_value(item));
+		if (order != NULL) {
+			sell_whole_to_order(self, account, request, LF_MARKET_ACTION_SELL, house, order, item, intent);
+			return;
+		}
+	} else {
+		g_autoptr(GPtrArray) orders = NULL;
+
+		orders = eligible_orders(self, house, lf_market_item_get_kind(item), account, minimum,
+		                         lf_market_item_get_value(item));
+		if (orders->len > 0) {
+			BuyOrder *first;
+
+			first = (BuyOrder *)g_ptr_array_index(orders, 0);
+			if (first->units - first->bought >= units) {
+				sell_whole_to_order(self, account, request, LF_MARKET_ACTION_SELL, house, first, item, intent);
+				return;
+			}
+			if (!mint(self, item, account, intent, &error)) {
+				g_message("online market: cannot list for %s: %s", account, error->message);
+				refuse(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_FAILED,
+				       "The auctioneer could not take it; nothing changed");
+				return;
+			}
+			if (!sell_bulk_to_orders(self, account, house, item, intent, orders, minimum, deposit, cut,
+			                         (LfMarketDuration)duration, &filled, &lot, &error)) {
+				g_message("online market: bulk listing of %s failed: %s", account, error->message);
+				refuse_returned(self, account, request, LF_MARKET_ACTION_SELL,
+				                g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+				                ? LF_MARKET_STATUS_INSUFFICIENT : LF_MARKET_STATUS_FAILED,
+				                "The auctioneer could not sell it; it waits in your deliveries");
+				return;
+			}
+			index = lot[0] != '\0' ? find_listing(house, lot) : -1;
+			g_variant_dict_init(&body, NULL);
+			g_variant_dict_insert(&body, "lot", "s", lot);
+			g_variant_dict_insert(&body, "house", "s", house->id);
+			g_variant_dict_insert(&body, "units", "u", (guint32)units);
+			g_variant_dict_insert(&body, "filled", "u", (guint32)filled);
+			g_variant_dict_insert(&body, "deposit", "x", index >= 0 ? deposit : (gint64)0);
+			g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
+			send_reply(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_OK,
+			           g_variant_dict_end(&body));
+			return;
+		}
+	}
+
 	/* 1. the ids and the item, minted to the seller (a repeated intent
 	 * is refused by the mint: nothing changed, the client keeps it) */
 	lot = take_id(self, &self->next_lot, "l", &error);
@@ -1970,20 +3071,8 @@ do_sell(
 		return;
 	}
 	/* 2. the listing, pending, durable before the lot */
-	listing = g_new0(Listing, 1);
-	listing->lot = g_strdup(lot);
-	listing->seller = g_strdup(account);
-	listing->seller_name = g_strdup(player_name(self, account));
-	listing->item = lf_market_item_ref(item);
-	listing->minimum = minimum;
-	listing->buyout = buyout;
-	listing->deposit = deposit;
-	listing->cut = cut;
-	listing->created = now_seconds(self);
-	listing->expiry = listing->created + lf_market_duration_get_seconds((LfMarketDuration)duration);
-	listing->bidder = g_strdup("");
-	listing->pending = TRUE;
-	g_ptr_array_add(house->listings, listing);
+	listing = pending_listing(self, house, lot, account, item, minimum, buyout, deposit, cut,
+	                          (LfMarketDuration)duration, bulk ? units : 0);
 	if (!write_house(self, house, &error)) {
 		g_ptr_array_remove(house->listings, listing);
 		deliver_item(self, account, LF_MARKET_DELIVERY_RETURNED, item, 0, NULL, house->id,
@@ -1992,11 +3081,8 @@ do_sell(
 		                "The auctioneer could not list it; it waits in your deliveries");
 		return;
 	}
-	/* 3. the lot: item and deposit escrowed in one transaction */
-	house_fee = house_account(house->id);
-	if (!lrg_mmo_market_lot_create(self->ledger, account, lot, lf_market_item_get_id(item), house_fee,
-	                               minimum, buyout, deposit, cut,
-	                               lf_market_duration_get_seconds((LfMarketDuration)duration), &error)) {
+	/* 3. the lot (or the stock): item and deposit escrowed in one transaction */
+	if (!open_listing(self, house, listing, (LfMarketDuration)duration, &error)) {
 		g_message("online market: lot %s for %s refused: %s", lot, account, error->message);
 		index = find_listing(house, lot);
 		if (index >= 0)
@@ -2019,6 +3105,8 @@ do_sell(
 	g_variant_dict_insert(&body, "house", "s", house->id);
 	g_variant_dict_insert(&body, "deposit", "x", deposit);
 	g_variant_dict_insert(&body, "expiry", "x", listing->expiry);
+	g_variant_dict_insert(&body, "units", "u", (guint32)(bulk ? units : 0));
+	g_variant_dict_insert(&body, "filled", "u", (guint32)0);
 	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
 	send_reply(self, account, request, LF_MARKET_ACTION_SELL, LF_MARKET_STATUS_OK,
 	           g_variant_dict_end(&body));
@@ -2108,6 +3196,26 @@ do_bid(
 		refuse(self, account, request, action, LF_MARKET_STATUS_DENIED, "You cannot bid on your own lot");
 		return;
 	}
+	/* the gaps unit: a bulk listing is bought by the unit, never bid on */
+	if (listing->units > 0) {
+		guint32 units;
+
+		if (action == LF_MARKET_ACTION_BID) {
+			refuse(self, account, request, action, LF_MARKET_STATUS_DENIED, "That is sold by the unit");
+			return;
+		}
+		if (!g_variant_lookup(args, "units", "u", &units))
+			units = listing->units;
+		lot = g_strdup(listing->lot);
+		if (!stock_purchase(self, house, (guint)index, account, units, &error)) {
+			refuse(self, account, request, action, ledger_status(error),
+			       g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+			       ? "Your purse does not hold that much" : error->message);
+			return;
+		}
+		lot_done(self, account, request, action, lot);
+		return;
+	}
 	if (action == LF_MARKET_ACTION_BID) {
 		if (!g_variant_lookup(args, "amount", "x", &amount)) {
 			refuse(self, account, request, action, LF_MARKET_STATUS_INVALID, "no amount");
@@ -2194,12 +3302,37 @@ do_cancel(
 		return;
 	}
 	lot = g_strdup(listing->lot);
-	if (!lrg_mmo_market_lot_cancel(self->ledger, account, lot, &error)) {
+	if (!(listing->units > 0 ? lrg_mmo_market_stock_cancel(self->ledger, account, lot, &error)
+	                         : lrg_mmo_market_lot_cancel(self->ledger, account, lot, &error))) {
 		refuse(self, account, request, LF_MARKET_ACTION_CANCEL, ledger_status(error), error->message);
 		return;
 	}
 	follow_lot(self, house, (guint)index);
 	lot_done(self, account, request, LF_MARKET_ACTION_CANCEL, lot);
+}
+
+/* the gaps unit: a buy order as the orders list and Mine show it */
+static GVariant *
+order_view(
+	House       *house,
+	BuyOrder    *order,
+	const gchar *viewer,
+	gint64       now
+){
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "order", "s", order->id);
+	g_variant_dict_insert(&dict, "house", "s", house->id);
+	g_variant_dict_insert(&dict, "kind", "s", order->kind);
+	g_variant_dict_insert(&dict, "name", "s", order->name);
+	g_variant_dict_insert(&dict, "unit-price", "x", order->unit_price);
+	g_variant_dict_insert(&dict, "units", "u", (guint32)(order->units - order->bought));
+	g_variant_dict_insert(&dict, "expiry", "x", order->expiry);
+	g_variant_dict_insert(&dict, "time-left", "x", MAX(order->expiry - now, (gint64)0));
+	g_variant_dict_insert(&dict, "buyer-name", "s", order->buyer_name);
+	g_variant_dict_insert(&dict, "mine", "b", g_strcmp0(order->buyer, viewer) == 0);
+	return g_variant_dict_end(&dict);
 }
 
 static void
@@ -2211,6 +3344,7 @@ do_mine(
 ){
 	GVariantBuilder selling;
 	GVariantBuilder bidding;
+	GVariantBuilder orders;
 	GVariantDict body;
 	GHashTableIter iter;
 	gpointer value;
@@ -2222,6 +3356,7 @@ do_mine(
 	now = now_seconds(self);
 	g_variant_builder_init(&selling, G_VARIANT_TYPE("aa{sv}"));
 	g_variant_builder_init(&bidding, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_init(&orders, G_VARIANT_TYPE("aa{sv}"));
 	g_hash_table_iter_init(&iter, self->houses);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
 		House *house;
@@ -2241,10 +3376,19 @@ do_mine(
 			else if (g_strcmp0(listing->bidder, account) == 0)
 				g_variant_builder_add_value(&bidding, listing_view(house, listing, account, now));
 		}
+		/* the gaps unit: the player's standing buy orders */
+		for (i = 0; i < house->orders->len; i++) {
+			BuyOrder *order;
+
+			order = (BuyOrder *)g_ptr_array_index(house->orders, i);
+			if (!order->pending && g_strcmp0(order->buyer, account) == 0)
+				g_variant_builder_add_value(&orders, order_view(house, order, account, now));
+		}
 	}
 	g_variant_dict_init(&body, NULL);
 	g_variant_dict_insert_value(&body, "selling", g_variant_builder_end(&selling));
 	g_variant_dict_insert_value(&body, "bidding", g_variant_builder_end(&bidding));
+	g_variant_dict_insert_value(&body, "orders", g_variant_builder_end(&orders));
 	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
 	send_reply(self, account, request, LF_MARKET_ACTION_MINE, LF_MARKET_STATUS_OK,
 	           g_variant_dict_end(&body));
@@ -2479,6 +3623,437 @@ do_collect(
 	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
 	send_reply(self, account, request, LF_MARKET_ACTION_COLLECT, LF_MARKET_STATUS_OK,
 	           g_variant_dict_end(&body));
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit: buy order requests                                  */
+
+/* "GROUP:INDEX" with two small non-negative numbers */
+static gboolean
+kind_ok(const gchar *kind)
+{
+	g_auto(GStrv) parts = NULL;
+	guint i;
+
+	if (kind == NULL || strlen(kind) > 32)
+		return FALSE;
+	parts = g_strsplit(kind, ":", -1);
+	if (g_strv_length(parts) != 2)
+		return FALSE;
+	for (i = 0; i < 2; i++) {
+		if (parts[i][0] == '\0' || strlen(parts[i]) > 5 || strspn(parts[i], "0123456789") != strlen(parts[i]))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* a listing's kind */
+static const gchar *
+listing_kind(Listing *listing)
+{
+	return lf_market_item_get_kind(listing->item);
+}
+
+/*
+ * match_listings:
+ * A new buy order first buys what the house already offers at or under
+ * its unit price, cheapest first: bulk listings by the unit, auction
+ * lots with a buy-out that fit the units still wanted.  Paid from the
+ * buyer's purse at the seller's price.
+ * Returns: the units bought
+ */
+static guint
+match_listings(
+	LfServerMarket *self,
+	const gchar    *account,
+	House          *house,
+	const gchar    *kind,
+	gint64          unit_price,
+	guint           units
+){
+	g_autoptr(GPtrArray) lots = NULL;
+	gint64 now;
+	guint bought;
+	guint i;
+
+	/* the candidates by lot id (closing a lot reorders the listings) */
+	lots = g_ptr_array_new_with_free_func(g_free);
+	now = now_seconds(self);
+	for (i = 0; i < house->listings->len; i++) {
+		Listing *listing;
+		gint64 per_unit;
+		guint count;
+		guint j;
+
+		listing = (Listing *)g_ptr_array_index(house->listings, i);
+		if (listing->pending || listing->expiry <= now || g_strcmp0(listing->seller, account) == 0 ||
+		    g_strcmp0(listing_kind(listing), kind) != 0)
+			continue;
+		if (listing->units > 0) {
+			per_unit = listing->minimum;
+		} else {
+			count = lf_market_item_get_units(listing->item);
+			if (listing->buyout <= 0 || count > units || listing->buyout > unit_price * (gint64)count)
+				continue;
+			per_unit = listing->buyout / (gint64)count;
+		}
+		if (per_unit > unit_price)
+			continue;
+		/* cheapest first: insertion by the price of a unit */
+		for (j = 0; j < lots->len; j++) {
+			gint other;
+			Listing *candidate;
+			gint64 candidate_unit;
+
+			other = find_listing(house, (const gchar *)g_ptr_array_index(lots, j));
+			candidate = (Listing *)g_ptr_array_index(house->listings, (guint)other);
+			candidate_unit = candidate->units > 0 ? candidate->minimum
+			                 : candidate->buyout / (gint64)lf_market_item_get_units(candidate->item);
+			if (per_unit < candidate_unit)
+				break;
+		}
+		g_ptr_array_insert(lots, (gint)j, g_strdup(listing->lot));
+	}
+
+	bought = 0;
+	for (i = 0; i < lots->len && bought < units; i++) {
+		g_autoptr(GError) error = NULL;
+		Listing *listing;
+		gint index;
+
+		index = find_listing(house, (const gchar *)g_ptr_array_index(lots, i));
+		if (index < 0)
+			continue;
+		listing = (Listing *)g_ptr_array_index(house->listings, (guint)index);
+		if (listing->units > 0) {
+			guint count;
+
+			count = MIN(listing->units, units - bought);
+			if (stock_purchase(self, house, (guint)index, account, count, &error))
+				bought += count;
+			else
+				g_message("online market: %s could not buy from %s: %s", account, listing->lot, error->message);
+		} else {
+			g_autofree gchar *operation = NULL;
+			g_autofree gchar *what = NULL;
+			g_autofree gchar *previous = NULL;
+			gint64 previous_bid;
+			guint count;
+
+			count = lf_market_item_get_units(listing->item);
+			if (count > units - bought)
+				continue;
+			previous = g_strdup(listing->bidder);
+			previous_bid = listing->bid;
+			what = g_strdup_printf("%s/%s/order", account, listing->lot);
+			operation = fresh_operation(self, "buy", what);
+			if (!lrg_mmo_market_lot_buyout(self->ledger, account, listing->lot, operation, &error)) {
+				g_message("online market: %s could not buy %s: %s", account, listing->lot, error->message);
+				continue;
+			}
+			if (previous[0] != '\0' && g_strcmp0(previous, account) != 0) {
+				g_autofree gchar *text = NULL;
+
+				text = g_strdup_printf("You were outbid on %s; your %" G_GINT64_FORMAT
+				                       " gold is back in your purse",
+				                       lf_market_item_get_name(listing->item), previous_bid);
+				deliver(self, previous, LF_MARKET_DELIVERY_OUTBID, NULL, previous_bid, NULL, house->id, text);
+				notify(self, previous, LF_MARKET_DELIVERY_OUTBID, text);
+			}
+			follow_lot(self, house, (guint)index);
+			bought += count;
+		}
+	}
+	return bought;
+}
+
+static void
+do_order(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	House          *house,
+	GVariant       *args
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *id = NULL;
+	g_autofree gchar *house_fee = NULL;
+	GVariantDict body;
+	const gchar *kind;
+	const gchar *name;
+	gint64 unit_price;
+	guint32 units;
+	guint32 duration;
+	guint total;
+	guint bought;
+	guint cut;
+	BuyOrder *order;
+	gint index;
+
+	if (!g_variant_lookup(args, "kind", "&s", &kind) || !kind_ok(kind) ||
+	    !g_variant_lookup(args, "unit-price", "x", &unit_price) || !g_variant_lookup(args, "units", "u", &units) ||
+	    !g_variant_lookup(args, "duration", "u", &duration) || duration > LF_MARKET_DURATION_LONG ||
+	    units == 0 || units > LF_MARKET_MAX_ORDER_UNITS) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_INVALID, "bad buy order");
+		return;
+	}
+	if (!g_variant_lookup(args, "name", "&s", &name) || g_utf8_strlen(name, -1) > 64 ||
+	    !g_utf8_validate(name, -1, NULL))
+		name = kind;
+	if (unit_price <= 0 || unit_price > (gint64)lf_server_config_get_market_max_price(self->config)) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_PRICE,
+		       "That price is out of bounds");
+		return;
+	}
+	if (account_listings(self, account) >= lf_server_config_get_market_max_listings(self->config)) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_LIMIT,
+		       "You have as many lots and orders as an auctioneer takes");
+		return;
+	}
+	collectable_count(self, account, &total);
+	if (total >= LF_SERVER_MAILBOX_MAX_ENTRIES) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_LIMIT,
+		       "Collect your deliveries first");
+		return;
+	}
+	if (lf_server_market_get_purse(self, account) < unit_price * (gint64)units) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_INSUFFICIENT,
+		       "Your purse cannot hold the order's gold");
+		return;
+	}
+	cut = house->region < 0 ? lf_server_config_get_market_realm_cut(self->config)
+	                        : lf_server_config_get_market_cut(self->config);
+
+	/* 1. what the house offers already */
+	bought = match_listings(self, account, house, kind, unit_price, units);
+	if (bought >= units) {
+		id = g_strdup("");
+		goto done;
+	}
+	/* 2. the rest stands: written pending, then escrowed in the ledger */
+	id = take_id(self, &self->next_lot, "b", &error);
+	if (id == NULL) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_FAILED, error->message);
+		return;
+	}
+	order = g_new0(BuyOrder, 1);
+	order->id = g_strdup(id);
+	order->buyer = g_strdup(account);
+	order->buyer_name = g_strdup(player_name(self, account));
+	order->kind = g_strdup(kind);
+	order->name = g_strdup(name);
+	order->unit_price = unit_price;
+	order->units = units - bought;
+	order->cut = cut;
+	order->created = now_seconds(self);
+	order->expiry = order->created + lf_market_duration_get_seconds((LfMarketDuration)duration);
+	order->pending = TRUE;
+	g_ptr_array_add(house->orders, order);
+	if (!write_house(self, house, &error)) {
+		g_ptr_array_remove(house->orders, order);
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_FAILED,
+		       "The auctioneer could not write the order down");
+		return;
+	}
+	house_fee = house_account(house->id);
+	if (!lrg_mmo_market_buy_order_create(self->ledger, account, id, house_fee, unit_price, order->units, cut,
+	                                     lf_market_duration_get_seconds((LfMarketDuration)duration), &error)) {
+		g_message("online market: buy order %s for %s refused: %s", id, account, error->message);
+		index = find_order(house, id);
+		if (index >= 0)
+			g_ptr_array_remove_index(house->orders, (guint)index);
+		store_house(self, house);
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER, ledger_status(error),
+		       g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NO_SPACE)
+		       ? "Your purse cannot hold the order's gold" : error->message);
+		return;
+	}
+	order->pending = FALSE;
+	store_house(self, house);
+
+done:
+	g_variant_dict_init(&body, NULL);
+	g_variant_dict_insert(&body, "order", "s", id);
+	g_variant_dict_insert(&body, "house", "s", house->id);
+	g_variant_dict_insert(&body, "bought", "u", (guint32)bought);
+	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
+	send_reply(self, account, request, LF_MARKET_ACTION_ORDER, LF_MARKET_STATUS_OK, g_variant_dict_end(&body));
+}
+
+static void
+do_order_cancel(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	House          *house,
+	GVariant       *args
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *id = NULL;
+	GVariantDict body;
+	const gchar *given;
+	BuyOrder *order;
+	gint index;
+
+	if (!g_variant_lookup(args, "order", "&s", &given) || (index = find_order(house, given)) < 0) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER_CANCEL, LF_MARKET_STATUS_NOT_FOUND,
+		       "That order is gone");
+		return;
+	}
+	order = (BuyOrder *)g_ptr_array_index(house->orders, (guint)index);
+	if (g_strcmp0(order->buyer, account) != 0 || order->pending) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER_CANCEL, LF_MARKET_STATUS_DENIED,
+		       "That order is not yours");
+		return;
+	}
+	id = g_strdup(order->id);
+	if (!lrg_mmo_market_buy_order_cancel(self->ledger, account, id, &error)) {
+		refuse(self, account, request, LF_MARKET_ACTION_ORDER_CANCEL, ledger_status(error), error->message);
+		return;
+	}
+	follow_order(self, house, (guint)index);
+	g_variant_dict_init(&body, NULL);
+	g_variant_dict_insert(&body, "order", "s", id);
+	g_variant_dict_insert(&body, "coins", "x", MAX(lf_server_market_get_purse(self, account), 0));
+	send_reply(self, account, request, LF_MARKET_ACTION_ORDER_CANCEL, LF_MARKET_STATUS_OK,
+	           g_variant_dict_end(&body));
+}
+
+/* a sale into a chosen buy order: the item's units must fit it */
+static void
+do_fill(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	House          *house,
+	GVariant       *args
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(LfMarketItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *intent = NULL;
+	const gchar *given;
+	const gchar *id;
+	const gchar *name;
+	const gchar *slot;
+	BuyOrder *order;
+	guint total;
+	gint index;
+
+	if (!g_variant_lookup(args, "intent", "&s", &given))
+		given = NULL;
+	intent = request_intent(given);
+	state = g_variant_lookup_value(args, "item", G_VARIANT_TYPE_VARDICT);
+	if (!g_variant_lookup(args, "name", "&s", &name))
+		name = NULL;
+	if (!g_variant_lookup(args, "slot", "&s", &slot))
+		slot = NULL;
+	if (intent == NULL || state == NULL || !g_variant_lookup(args, "order", "&s", &id)) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_INVALID, "bad sale");
+		return;
+	}
+	index = find_order(house, id);
+	if (index < 0) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_NOT_FOUND, "That order is gone");
+		return;
+	}
+	order = (BuyOrder *)g_ptr_array_index(house->orders, (guint)index);
+	if (order->pending || order->expiry <= now_seconds(self) || order->bought >= order->units) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_DENIED, "That order is closed");
+		return;
+	}
+	if (g_strcmp0(order->buyer, account) == 0) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_DENIED,
+		       "You cannot sell into your own order");
+		return;
+	}
+	collectable_count(self, account, &total);
+	if (total >= LF_SERVER_MAILBOX_MAX_ENTRIES) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_LIMIT,
+		       "Collect your deliveries first");
+		return;
+	}
+	item = lf_server_item_authority_claim_item(self->authority, account, state, name, slot, &error);
+	if (item == NULL) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_ITEM, error->message);
+		return;
+	}
+	if (g_strcmp0(lf_market_item_get_kind(item), order->kind) != 0) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_ITEM,
+		       "That is not what the order wants");
+		return;
+	}
+	if (lf_market_item_get_units(item) > order->units - order->bought) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_LIMIT,
+		       "The order wants fewer than that");
+		return;
+	}
+	if (!price_ok(self, order->unit_price, lf_market_item_get_value(item))) {
+		refuse(self, account, request, LF_MARKET_ACTION_FILL, LF_MARKET_STATUS_PRICE,
+		       "That order's price is out of bounds for this item");
+		return;
+	}
+	sell_whole_to_order(self, account, request, LF_MARKET_ACTION_FILL, house, order, item, intent);
+}
+
+static gint
+compare_orders(
+	gconstpointer a,
+	gconstpointer b
+){
+	BuyOrder *left;
+	BuyOrder *right;
+
+	left = *(BuyOrder **)a;
+	right = *(BuyOrder **)b;
+	if (left->unit_price != right->unit_price)
+		return left->unit_price > right->unit_price ? -1 : 1;
+	return g_strcmp0(left->id, right->id);
+}
+
+static void
+do_orders(
+	LfServerMarket *self,
+	const gchar    *account,
+	guint64         request,
+	House          *house,
+	GVariant       *args
+){
+	g_autoptr(GPtrArray) shown = NULL;
+	GVariantBuilder list;
+	GVariantDict body;
+	const gchar *kind;
+	guint32 page;
+	guint pages;
+	gint64 now;
+	guint i;
+
+	if (!g_variant_lookup(args, "kind", "&s", &kind) || kind[0] == '\0')
+		kind = NULL;
+	if (!g_variant_lookup(args, "page", "u", &page))
+		page = 0;
+	now = now_seconds(self);
+	shown = g_ptr_array_new();
+	for (i = 0; i < house->orders->len; i++) {
+		BuyOrder *order;
+
+		order = (BuyOrder *)g_ptr_array_index(house->orders, i);
+		if (!order->pending && order->expiry > now && order->bought < order->units &&
+		    (kind == NULL || g_strcmp0(kind, order->kind) == 0))
+			g_ptr_array_add(shown, order);
+	}
+	g_ptr_array_sort(shown, compare_orders);
+	pages = MAX((shown->len + LF_MARKET_MAX_PAGE_SIZE - 1) / LF_MARKET_MAX_PAGE_SIZE, 1u);
+	g_variant_builder_init(&list, G_VARIANT_TYPE("aa{sv}"));
+	for (i = page * LF_MARKET_MAX_PAGE_SIZE; i < shown->len && i < (page + 1) * LF_MARKET_MAX_PAGE_SIZE; i++)
+		g_variant_builder_add_value(&list, order_view(house, (BuyOrder *)g_ptr_array_index(shown, i), account,
+		                                              now));
+	g_variant_dict_init(&body, NULL);
+	g_variant_dict_insert_value(&body, "orders", g_variant_builder_end(&list));
+	g_variant_dict_insert(&body, "total", "u", (guint32)shown->len);
+	g_variant_dict_insert(&body, "pages", "u", (guint32)pages);
+	g_variant_dict_insert(&body, "page", "u", page);
+	send_reply(self, account, request, LF_MARKET_ACTION_ORDERS, LF_MARKET_STATUS_OK, g_variant_dict_end(&body));
 }
 
 /* the most pending requests one RESOLVE names */
@@ -2717,6 +4292,10 @@ lf_server_market_handle(
 	case LF_MARKET_ACTION_BUYOUT:
 	case LF_MARKET_ACTION_CANCEL:
 	case LF_MARKET_ACTION_HISTORY:
+	case LF_MARKET_ACTION_ORDER:
+	case LF_MARKET_ACTION_ORDER_CANCEL:
+	case LF_MARKET_ACTION_FILL:
+	case LF_MARKET_ACTION_ORDERS:
 		if (!g_variant_lookup(args, "house", "&s", &house_id) ||
 		    (house = find_house(self, house_id)) == NULL) {
 			refuse(self, account, request, (LfMarketAction)action, LF_MARKET_STATUS_NOT_FOUND,
@@ -2763,6 +4342,18 @@ lf_server_market_handle(
 		break;
 	case LF_MARKET_ACTION_RESOLVE:
 		do_resolve(self, account, request, args);
+		break;
+	case LF_MARKET_ACTION_ORDER:
+		do_order(self, account, request, house, args);
+		break;
+	case LF_MARKET_ACTION_ORDER_CANCEL:
+		do_order_cancel(self, account, request, house, args);
+		break;
+	case LF_MARKET_ACTION_FILL:
+		do_fill(self, account, request, house, args);
+		break;
+	case LF_MARKET_ACTION_ORDERS:
+		do_orders(self, account, request, house, args);
 		break;
 	case LF_MARKET_ACTION_NOTIFY:
 	default:
@@ -2839,6 +4430,21 @@ reconcile_houses(LfServerMarket *self)
 
 		house = (House *)value;
 		changed = FALSE;
+		/* the gaps unit: fills a crash cut, finished (the buyer has the
+		 * item) or returned (it never moved) */
+		while (house->fills->len > 0) {
+			g_autofree gchar *owner = NULL;
+			Fill *fill;
+
+			fill = (Fill *)g_ptr_array_index(house->fills, 0);
+			owner = item_owner(self, lf_market_item_get_id(fill->item));
+			g_message("online market: finishing the fill of %s into %s", lf_market_item_get_id(fill->item),
+			          fill->order);
+			if (g_strcmp0(owner, fill->buyer) == 0)
+				finish_fill(self, house, 0);
+			else
+				return_fill(self, house, 0, "The buy order did not take it");
+		}
 		i = 0;
 		while (i < house->listings->len) {
 			Listing *listing;
@@ -2846,7 +4452,8 @@ reconcile_houses(LfServerMarket *self)
 			g_autoptr(GError) error = NULL;
 
 			listing = (Listing *)g_ptr_array_index(house->listings, i);
-			lot = lrg_mmo_market_lot_inspect(self->ledger, listing->lot, &error);
+			lot = listing->units > 0 ? lrg_mmo_market_stock_inspect(self->ledger, listing->lot, &error)
+			                         : lrg_mmo_market_lot_inspect(self->ledger, listing->lot, &error);
 			if (listing->pending && lot == NULL) {
 				/* written, never opened: the item (if minted) goes back */
 				g_message("online market: lot %s never opened; returning its item", listing->lot);
@@ -2866,6 +4473,33 @@ reconcile_houses(LfServerMarket *self)
 				changed = TRUE;
 			}
 			if (follow_lot(self, house, i))
+				continue;
+			i++;
+		}
+		/* the gaps unit: buy orders written but never escrowed go; the
+		 * others follow the ledger */
+		i = 0;
+		while (i < house->orders->len) {
+			BuyOrder *order;
+			g_autoptr(GVariant) record = NULL;
+
+			order = (BuyOrder *)g_ptr_array_index(house->orders, i);
+			record = lrg_mmo_market_buy_order_inspect(self->ledger, order->id, NULL);
+			if (record == NULL) {
+				if (order->pending) {
+					g_message("online market: buy order %s never opened", order->id);
+					g_ptr_array_remove_index(house->orders, i);
+					changed = TRUE;
+					continue;
+				}
+				i++;
+				continue;
+			}
+			if (order->pending) {
+				order->pending = FALSE;
+				changed = TRUE;
+			}
+			if (follow_order(self, house, i))
 				continue;
 			i++;
 		}

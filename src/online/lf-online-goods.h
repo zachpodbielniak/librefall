@@ -177,6 +177,53 @@ lf_online_goods_sell(
 );
 
 /**
+ * lf_online_goods_sell_bulk:
+ * @self: an #LfOnlineGoods
+ * @item: a stack in the player's pack
+ * @house: the house id
+ * @unit_price: the price of one unit
+ * @duration: how long the listing runs
+ * @error: return location for a #GError
+ *
+ * The gaps unit: takes the stack out of the pack and lists it by the
+ * unit (standing buy orders at or over the unit price take it first);
+ * a refused listing puts it back.
+ *
+ * Returns: the request id, 0 with @error
+ */
+guint64
+lf_online_goods_sell_bulk(
+	LfOnlineGoods     *self,
+	LfItem            *item,
+	const gchar       *house,
+	gint64             unit_price,
+	LfMarketDuration   duration,
+	GError           **error
+);
+
+/**
+ * lf_online_goods_fill:
+ * @self: an #LfOnlineGoods
+ * @item: an item (or stack) in the player's pack
+ * @house: the house id
+ * @order: the buy order's id
+ * @error: return location for a #GError
+ *
+ * The gaps unit: takes the item out of the pack and sells it into the
+ * buy order; a refused sale puts it back.
+ *
+ * Returns: the request id, 0 with @error
+ */
+guint64
+lf_online_goods_fill(
+	LfOnlineGoods  *self,
+	LfItem         *item,
+	const gchar    *house,
+	const gchar    *order,
+	GError        **error
+);
+
+/**
  * lf_online_goods_offer:
  * @self: an #LfOnlineGoods
  * @item: an item in the player's pack
