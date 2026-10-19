@@ -47,6 +47,7 @@ struct _LfEnemy {
 	guint64            summoner;     /* the champion that called it, 0 none */
 	gchar             *kind_name;    /* the catalog's name, before any special name */
 	gboolean           defender;     /* a town watch defender (U12.4) */
+	gboolean           hidden;       /* M19: not drawn (lf_enemy_set_drawn()) */
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemy, lf_enemy, LF_TYPE_ENTITY)
@@ -295,6 +296,24 @@ lf_enemy_get_billboard(LfEnemy *self)
 	g_return_val_if_fail(LF_IS_ENEMY(self), NULL);
 
 	return self->billboard;
+}
+
+void
+lf_enemy_set_drawn(
+	LfEnemy  *self,
+	gboolean  drawn
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->hidden = !drawn;
+}
+
+gboolean
+lf_enemy_is_drawn(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return !self->hidden;
 }
 
 gboolean

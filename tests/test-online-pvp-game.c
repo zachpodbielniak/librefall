@@ -302,6 +302,8 @@ test_duel_rival(
 	}
 	g_assert_cmpuint(lf_pvp_game_get_rival_count(f->game), ==, 1);
 	g_assert_false(lf_enemy_is_hostile(rival));
+	/* the rival is drawn as its peer body, the puppet is a target only */
+	g_assert_false(lf_enemy_is_drawn(rival));
 	g_assert_cmpstr(lf_entity_get_name(LF_ENTITY(rival)), ==, "Osric");
 
 	/* the player's blow: nothing locally, the server's player is hurt */

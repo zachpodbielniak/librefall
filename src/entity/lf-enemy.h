@@ -101,6 +101,31 @@ LfMobileBillboard *
 lf_enemy_get_billboard(LfEnemy *self);
 
 /**
+ * lf_enemy_set_drawn:
+ * @self: an #LfEnemy
+ * @drawn: %FALSE to keep its billboard out of the entity manager's drawing
+ *
+ * An enemy that stands for something drawn another way (M19: a PvP
+ * rival's puppet, whose player the online feature draws as an M16 peer
+ * body) stays a target and a body, but is not drawn.  Enemies are drawn
+ * by default.
+ */
+void
+lf_enemy_set_drawn(
+	LfEnemy  *self,
+	gboolean  drawn
+);
+
+/**
+ * lf_enemy_is_drawn:
+ * @self: an #LfEnemy
+ *
+ * Returns: %FALSE when lf_enemy_set_drawn() took it out of the drawing
+ */
+gboolean
+lf_enemy_is_drawn(LfEnemy *self);
+
+/**
  * lf_enemy_is_hostile:
  * @self: an #LfEnemy
  *

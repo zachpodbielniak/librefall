@@ -25,6 +25,12 @@
 /* fewer connected floor samples than this: the hall is no field */
 #define LAYOUT_MIN_SAMPLES (12)
 
+/* M19 integration: a map point needs this share of the room's usual
+ * space above the floor (a table or a shelf over it is no place for a
+ * base); the space is measured up to LAYOUT_OPEN_MAX metres */
+#define LAYOUT_OPEN_SHARE (0.8f)
+#define LAYOUT_OPEN_MAX (20.0f)
+
 /* the blocks each map is laid out from (name prefixes), best first */
 static const struct {
 	const gchar *map;
@@ -196,6 +202,20 @@ lf_pvp_map_register(LfWorld *world)
 
 /* ------------------------------------------------------------------ */
 /* The layout                                                         */
+
+/* g_array_sort() of floats, ascending */
+static gint
+compare_floats(
+	gconstpointer a,
+	gconstpointer b
+){
+	gfloat x;
+	gfloat y;
+
+	x = *(const gfloat *)a;
+	y = *(const gfloat *)b;
+	return x < y ? -1 : (x > y ? 1 : 0);
+}
 
 static gfloat
 flat2(
@@ -379,6 +399,50 @@ lf_pvp_map_layout(
 		            floor->len);
 		(void)lf_world_exit_interior(world, NULL);
 		return FALSE;
+	}
+	/* M19 integration: the map's points stand in the open, not under a
+	 * table (the walk grid lets an agent stand anywhere with head room):
+	 * only samples whose space above reaches LAYOUT_OPEN_SHARE of the
+	 * room's usual height (the median, the ceiling for most), while
+	 * enough of them are left */
+	{
+		g_autoptr(GArray) open = NULL;
+		g_autoptr(GArray) heights = NULL;
+		g_autoptr(GArray) sorted = NULL;
+		LfCollisionWorld *collision;
+		gfloat median;
+		guint i;
+
+		collision = lf_world_get_collision(world);
+		heights = g_array_new(FALSE, FALSE, sizeof(gfloat));
+		for (i = 0; collision != NULL && i < floor->len; i++) {
+			static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+			LfCollisionHit hit;
+			const gfloat *at;
+			gfloat from[3];
+			gfloat height;
+
+			at = &g_array_index(floor, gfloat, i * 3);
+			from[0] = at[0];
+			from[1] = at[1] + 0.1f;
+			from[2] = at[2];
+			height = lf_collision_world_raycast(collision, from, up, LAYOUT_OPEN_MAX, &hit) ? hit.distance
+			                                                                                : LAYOUT_OPEN_MAX;
+			g_array_append_val(heights, height);
+		}
+		if (heights->len == floor->len && heights->len > 0) {
+			sorted = g_array_copy(heights);
+			g_array_sort(sorted, compare_floats);
+			median = g_array_index(sorted, gfloat, sorted->len / 2);
+			open = g_array_new(FALSE, FALSE, 3 * sizeof(gfloat));
+			for (i = 0; i < floor->len; i++)
+				if (g_array_index(heights, gfloat, i) >= median * LAYOUT_OPEN_SHARE)
+					g_array_append_vals(open, &g_array_index(floor, gfloat, i * 3), 1);
+			if (open->len >= LAYOUT_MIN_SAMPLES) {
+				g_array_unref(floor);
+				floor = g_steal_pointer(&open);
+			}
+		}
 	}
 
 	/* --- the bases: the two connected places furthest apart --- */

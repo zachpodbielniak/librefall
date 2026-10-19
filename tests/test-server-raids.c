@@ -883,6 +883,8 @@ test_boss(void)
 	g_assert_no_error(error);
 	id = raid->id;
 	wait_standing(&realm, id);
+	/* both tag it by standing near first (a master's blows fell it fast) */
+	run_for(&realm, 1.2);
 	g_assert_true(fight_boss(&realm, id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "paid you", 2));
 	g_assert_true(wait_heard(&realm, hb->events, "paid you", 2));

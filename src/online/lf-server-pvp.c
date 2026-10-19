@@ -1714,9 +1714,47 @@ fighter_place(
 }
 
 /*
+ * bot_group_of:
+ * A side's @count bots are ceil(@count / LF_PARTY_MAX_MEMBERS) groups of
+ * sizes as even as possible (7: 4 and 3); *@position and *@size are the
+ * place of the bot @index in its group and that group's size.
+ */
+static void
+bot_group_of(
+	guint  count,
+	guint  index,
+	guint *position,
+	guint *size
+){
+	guint groups;
+	guint base;
+	guint larger;
+	guint start;
+	guint g;
+
+	groups = MAX((count + LF_PARTY_MAX_MEMBERS - 1) / LF_PARTY_MAX_MEMBERS, 1u);
+	base = count / groups;
+	larger = count % groups;
+	start = 0;
+	for (g = 0; g < groups; g++) {
+		guint n;
+
+		n = base + (g < larger ? 1u : 0u);
+		if (index < start + n) {
+			*position = index - start;
+			*size = n;
+			return;
+		}
+		start += n;
+	}
+	*position = 0;
+	*size = 1;
+}
+
+/*
  * bot_role:
- * A side's bots: the last of two or more is a healer, every third a
- * tank, the others damage.
+ * A side's bots, by group (bot_group_of()): the last of each group of two
+ * or more is a healer, every third a tank, the others damage.
  */
 static LfBotRole
 bot_role(
@@ -1725,6 +1763,8 @@ bot_role(
 ){
 	guint index;
 	guint count;
+	guint position;
+	guint size;
 	guint i;
 
 	index = 0;
@@ -1739,9 +1779,12 @@ bot_role(
 			index = count;
 		count++;
 	}
-	if (count >= 2 && index == count - 1)
+	/* M19 integration: a side of more bots than a group holds is several
+	 * groups (bot_group_of()); the last of each group of two or more heals */
+	bot_group_of(count, index, &position, &size);
+	if (size >= 2 && position == size - 1)
 		return LF_BOT_ROLE_HEALER;
-	return index % 3 == 2 ? LF_BOT_ROLE_TANK : LF_BOT_ROLE_DAMAGE;
+	return position % 3 == 2 ? LF_BOT_ROLE_TANK : LF_BOT_ROLE_DAMAGE;
 }
 
 /* the bots of a match come once its map is laid out */
@@ -1796,12 +1839,15 @@ match_spawn_bots(
 		                   LF_BOT_COMMAND_ATTACK);
 		fighter_place(self, m, f);
 	}
-	/* each side's bots are one group: the healer heals the others */
+	/* each side's bots are groups of at most LF_PARTY_MAX_MEMBERS (M19
+	 * integration: a larger side is several groups, bot_group_of()): each
+	 * group's healer heals the others of its group */
 	{
 		guint t;
 
 		for (t = 0; t < LF_PVP_TEAMS; t++) {
 			g_autoptr(GPtrArray) side = NULL;
+			guint start;
 
 			side = g_ptr_array_new();
 			for (i = 0; i < m->fighters->len; i++) {
@@ -1811,13 +1857,25 @@ match_spawn_bots(
 				if (f->bot && !f->left && f->team == t && lf_server_account_is_bot(f->account))
 					g_ptr_array_add(side, f->account);
 			}
-			if (side->len < 2)
-				continue;
-			g_ptr_array_add(side, NULL);
-			if (!lf_server_bots_form_group(lf_server_get_bots(self->server),
-			                               (const gchar * const *)side->pdata))
-				g_debug("online server: pvp match %" G_GUINT64_FORMAT ": side %u's bots are no group",
-				        m->id, t);
+			for (start = 0; start < side->len;) {
+				g_autoptr(GPtrArray) group = NULL;
+				guint position;
+				guint size;
+				guint j;
+
+				bot_group_of(side->len, start, &position, &size);
+				group = g_ptr_array_new();
+				for (j = 0; j < size; j++)
+					g_ptr_array_add(group, g_ptr_array_index(side, start + j));
+				start += size;
+				if (group->len < 2)
+					continue;
+				g_ptr_array_add(group, NULL);
+				if (!lf_server_bots_form_group(lf_server_get_bots(self->server),
+				                               (const gchar * const *)group->pdata))
+					g_debug("online server: pvp match %" G_GUINT64_FORMAT ": side %u's bots are no group",
+					        m->id, t);
+			}
 		}
 	}
 }
@@ -2763,7 +2821,10 @@ lf_server_pvp_attack(
 		return TRUE;
 	}
 
-	/* --- a player --- */
+	/* --- a player: without PvP the world's melee asks the harm guard,
+	 * which refuses (U17.5) --- */
+	if (!enabled(self))
+		return FALSE;
 	context = fight_context(self, account, victim, &why);
 	if (context == CONTEXT_NONE) {
 		lf_server_world_refuse(world(self), account, why);
@@ -2793,6 +2854,89 @@ lf_server_pvp_attack(
 	}
 	player_fell(self, account, victim, context);
 	return TRUE;
+}
+
+/*
+ * pvp_harm:
+ * U17.5's harm guard (installed by lf_server_pvp_new()): the shots and
+ * spells of the world between players (blows come through
+ * lf_server_pvp_attack() first) are allowed in a duel's fight (the loser
+ * yields), between the sides of a running match and in the wild zone
+ * (lethal: the fall is PvP's, see on_player_harmed()); else refused.
+ */
+static LfServerHarm
+pvp_harm(
+	LfServerWorld *world,
+	const gchar   *attacker,
+	const gchar   *victim,
+	LfWorldAction  action,
+	gpointer       user_data
+){
+	LfServerPvp *self;
+	const gchar *why;
+	Context context;
+	Player *p;
+
+	(void)world;
+	(void)action;
+	self = LF_SERVER_PVP(user_data);
+	context = fight_context(self, attacker, victim, &why);
+	if (context == CONTEXT_NONE)
+		return LF_SERVER_HARM_REFUSED;
+	/* shooting or casting in the wild gives one's own protection up */
+	p = player_get(self, attacker);
+	if (p->protected_until_us != 0) {
+		p->protected_until_us = 0;
+		send_event(self, attacker, LF_PVP_EVENT_PROTECTED, NULL, "", 0);
+	}
+	return context == CONTEXT_DUEL ? LF_SERVER_HARM_YIELD : LF_SERVER_HARM_LETHAL;
+}
+
+/*
+ * on_player_harmed:
+ * LfServerWorld::player-harmed: what the guard allowed happened.  A
+ * match's damage counts; a duel's loser yields; a fall in a match or the
+ * wild zone is PvP's (kill credit, honour, the match's respawn or the
+ * arena's wait: lf_server_world_pvp_died()), taken before the world's
+ * own death.
+ */
+static void
+on_player_harmed(
+	LfServerWorld *world,
+	const gchar   *attacker,
+	const gchar   *victim,
+	gint           action,
+	guint          damage,
+	gboolean       down,
+	gpointer       user_data
+){
+	LfServerPvp *self;
+	const gchar *why;
+	Context context;
+	Fighter *f;
+	Match *m;
+
+	(void)world;
+	(void)action;
+	self = LF_SERVER_PVP(user_data);
+	context = fight_context(self, attacker, victim, &why);
+	if (context == CONTEXT_MATCH) {
+		m = match_of(self, attacker, &f);
+		if (m != NULL && f != NULL)
+			f->damage += damage;
+	}
+	if (!down)
+		return;
+	if (context == CONTEXT_DUEL) {
+		Duel *d;
+
+		d = duel_of(self, attacker);
+		if (d != NULL)
+			duel_end(self, d, attacker, "yielded");
+		return;
+	}
+	if (context != CONTEXT_NONE)
+		player_fell(self, attacker, victim, context);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3476,6 +3620,9 @@ lf_server_pvp_finalize(GObject *object)
 	LfServerPvp *self;
 
 	self = LF_SERVER_PVP(object);
+	/* the world outlives its services (lf-server.c): take the guard back */
+	if (self->server != NULL && lf_server_get_world(self->server) != NULL)
+		lf_server_world_set_harm_func(lf_server_get_world(self->server), NULL, NULL, NULL);
 	g_clear_object(&self->queue);
 	g_clear_object(&self->seasons);
 	g_hash_table_unref(self->players);
@@ -3540,5 +3687,10 @@ lf_server_pvp_new(
 	self->loaded = TRUE;
 	g_signal_connect_object(server, "player-joined", G_CALLBACK(on_player_joined), self, (GConnectFlags)0);
 	g_signal_connect_object(server, "player-left", G_CALLBACK(on_player_left), self, (GConnectFlags)0);
+	/* M19 integration: shots and spells between players through U17.5's
+	 * harm guard; the guard is taken away again when PvP goes */
+	lf_server_world_set_harm_func(lf_server_get_world(server), pvp_harm, self, NULL);
+	g_signal_connect_object(lf_server_get_world(server), "player-harmed", G_CALLBACK(on_player_harmed), self,
+	                        (GConnectFlags)0);
 	return g_steal_pointer(&self);
 }

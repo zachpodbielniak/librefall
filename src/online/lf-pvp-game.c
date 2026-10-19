@@ -15,7 +15,8 @@
  *             room and leaves it when the match is over
  *   rivals    other players where they may be struck (the match's room,
  *             the wild zone, the duel's other player) get a puppet (an
- *             LfEnemy, not hostile, of a warrior's mobile) at their
+ *             LfEnemy, not hostile, of a warrior's mobile, not drawn: the
+ *             player is drawn as its M16 peer body) at their
  *             replicated place; the damage hook (late) cancels every
  *             local blow on a puppet and sends the player's to the
  *             server (the world action "attack" on the player's body);
@@ -38,6 +39,8 @@ struct _LfPvpGame {
 	LfSession      *session;     /* weak */
 	LfHookBus      *hooks;
 	gulong          damage_id;
+	gulong          arrow_id;    /* M19 integration: shots at rivals */
+	gulong          spell_id;    /* M19 integration: spells at rivals */
 	gulong          event_id;
 	gulong          changed_id;
 	GHashTable     *rivals;      /* guint64* entity -> LfEnemy* (the manager owns it) */
@@ -236,8 +239,64 @@ on_damage(
 	if (entity == 0)
 		return FALSE;
 	lf_hook_event_set_int(event, "amount", 0);
-	if (attacker == LF_ENTITY_PLAYER_LOAD_ID)
+	/* blows only: arrows and spells reach the realm as shots and casts */
+	if (attacker == LF_ENTITY_PLAYER_LOAD_ID &&
+	    (g_strcmp0(lf_hook_event_get_string(event, "source"), "melee") == 0 ||
+	     g_strcmp0(lf_hook_event_get_string(event, "source"), "hand-to-hand") == 0))
 		lf_online_world_request(self->world, LF_WORLD_ACTION_ATTACK, entity, NULL, 0);
+	return FALSE;
+}
+
+/* M19 integration: the player's arrow landed on a rival: the realm shoots
+ * (U17.5's shot, the harm guard U19.2 installs), the arrow is not
+ * recovered locally */
+static gboolean
+on_arrow_landed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfPvpGame *self;
+	guint64 entity;
+
+	self = (LfPvpGame *)user_data;
+	if (g_hash_table_size(self->rivals) == 0 || !lf_hook_event_get_boolean(event, "hit", FALSE))
+		return FALSE;
+	entity = rival_entity(self, (guint64)lf_hook_event_get_int(event, "target-load-id", 0));
+	if (entity == 0)
+		return FALSE;
+	lf_hook_event_set_boolean(event, "recover", FALSE);
+	lf_online_world_request(self->world, LF_WORLD_ACTION_SHOOT, entity, NULL, 0);
+	return FALSE;
+}
+
+/* M19 integration: the player's spell reached a rival: the realm casts
+ * it (its cost in the realm's spell points, the harm guard decides) */
+static gboolean
+on_spell_hit(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autofree gchar *text = NULL;
+	LfEffectBundle *last;
+	LfPvpGame *self;
+	LfEntity *player;
+	guint64 entity;
+
+	self = (LfPvpGame *)user_data;
+	if (g_hash_table_size(self->rivals) == 0 || self->session == NULL ||
+	    lf_hook_event_get_int(event, "caster-load-id", 0) != (gint64)LF_ENTITY_PLAYER_LOAD_ID)
+		return FALSE;
+	entity = rival_entity(self, (guint64)lf_hook_event_get_int(event, "target-load-id", 0));
+	player = LF_ENTITY(lf_session_get_player(self->session));
+	if (entity == 0 || player == NULL)
+		return FALSE;
+	/* a touch spell hits while it is the ready spell; a missile after */
+	last = lf_effect_manager_get_ready_spell(lf_entity_get_effects(player));
+	if (last == NULL)
+		last = lf_effect_manager_get_last_spell(lf_entity_get_effects(player));
+	text = last != NULL ? lf_world_spell_to_text(lf_effect_bundle_get_settings(last)) : NULL;
+	if (text != NULL)
+		lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, entity, text, 0);
 	return FALSE;
 }
 
@@ -309,6 +368,9 @@ follow_rivals(
 				continue;
 			}
 			lf_enemy_set_hostile(rival, FALSE);
+			/* M19 integration: the rival is drawn as its M16 peer body (its
+			 * race and look); the puppet is only the target of the blows */
+			lf_enemy_set_drawn(rival, FALSE);
 			lf_entity_set_name(LF_ENTITY(rival), name);
 			/* a rival's puppet carries nothing and is never the world's */
 			lf_item_collection_clear(lf_entity_get_items(LF_ENTITY(rival)));
@@ -403,6 +465,8 @@ detach(LfPvpGame *self)
 	}
 	if (self->hooks != NULL) {
 		lf_hook_bus_disconnect(self->hooks, self->damage_id);
+		lf_hook_bus_disconnect(self->hooks, self->arrow_id);
+		lf_hook_bus_disconnect(self->hooks, self->spell_id);
 		g_clear_object(&self->hooks);
 	}
 	self->commands = FALSE;
@@ -422,6 +486,10 @@ attach(
 	/* late: after the rules changed the amount, before it is applied */
 	self->damage_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DAMAGE, on_damage, self, NULL,
 	                                      LF_HOOK_PRIORITY_LATE);
+	self->arrow_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ARROW_LANDED, on_arrow_landed, self, NULL,
+	                                     LF_HOOK_PRIORITY_LATE);
+	self->spell_id = lf_hook_bus_connect(self->hooks, LF_HOOK_SPELL_HIT, on_spell_hit, self, NULL,
+	                                     LF_HOOK_PRIORITY_DEFAULT);
 }
 
 void

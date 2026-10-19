@@ -707,8 +707,9 @@ test_off(void)
 	g_assert_true(put(&realm, b, WILD, 1.0));
 	advance(&realm, 4.0);
 	before = health_of(&realm, account_of(b));
+	/* without PvP the world's melee asks the harm guard, which refuses */
 	strike(&realm, a, account_of(b));
-	g_assert_true(heard_text(heard_of(a)->world, "no fights between players"));
+	g_assert_true(heard_text(heard_of(a)->world, "cannot attack another player here"));
 	g_assert_cmpuint(health_of(&realm, account_of(b)), ==, before);
 	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "capture-the-flag", 0);
 	g_assert_true(heard_text(heard_of(a)->pvp, "no fights between players"));
@@ -1509,6 +1510,65 @@ test_bots(void)
 	realm_teardown(&realm);
 }
 
+
+/* M19 integration: a side of more bots than a group holds is several
+ * groups of at most five, each with its own healer */
+static void
+test_bot_groups(void)
+{
+	g_autoptr(GHashTable) leaders = NULL;
+	LfOnlineClient *a;
+	Realm realm;
+	const gchar *room;
+	gchar **rivals;
+	guint healers;
+	guint i;
+
+	realm_setup(&realm);
+	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 1u, "pvp-battleground-size", 7u,
+	             "pvp-battleground-seconds", 60u, "pvp-flag-captures", 100u, NULL);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
+	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "capture-the-flag", 0);
+	advance(&realm, 3.0);
+	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 1);
+	room = lf_server_pvp_get_match_room(pvp(&realm), "ann");
+	g_assert_nonnull(room);
+	g_assert_true(put(&realm, a, room, 0.0));
+	advance(&realm, 0.5);
+	rivals = lf_server_pvp_list_match(pvp(&realm), "ann", 1u - (guint)lf_server_pvp_get_match_team(pvp(&realm), "ann"));
+	g_assert_cmpuint(g_strv_length(rivals), ==, 7);
+	leaders = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	healers = 0;
+	for (i = 0; rivals[i] != NULL; i++) {
+		const gchar *leader;
+		gpointer seen;
+		LfBot *bot;
+
+		leader = lf_server_groups_get_leader(lf_server_get_groups(realm.server), rivals[i]);
+		g_assert_nonnull(leader);
+		seen = g_hash_table_lookup(leaders, leader);
+		g_hash_table_replace(leaders, g_strdup(leader), GUINT_TO_POINTER(GPOINTER_TO_UINT(seen) + 1));
+		bot = lf_server_bots_get_bot(lf_server_get_bots(realm.server), rivals[i]);
+		g_assert_nonnull(bot);
+		if (lf_bot_get_role(bot) == LF_BOT_ROLE_HEALER)
+			healers++;
+	}
+	/* seven: a group of four and one of three, a healer in each */
+	g_assert_cmpuint(g_hash_table_size(leaders), ==, 2);
+	{
+		GHashTableIter iter;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, leaders);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			g_assert_cmpuint(GPOINTER_TO_UINT(value), <=, LF_PARTY_MAX_MEMBERS);
+	}
+	g_assert_cmpuint(healers, ==, 2);
+	g_strfreev(rivals);
+	realm_teardown(&realm);
+}
+
 /* ------------------------------------------------------------------ */
 /* Seasons                                                            */
 
@@ -1770,6 +1830,88 @@ test_character_fixture(void)
 	realm_teardown(&realm);
 }
 
+/*
+ * M19 integration: shots and spells between players go through U17.5's
+ * harm guard, which LfServerPvp installs: refused outside a fight, a
+ * duel's spells leave the last point (the loser yields), a spell that
+ * fells a player in the wild zone is PvP's death (kill credit, no loss).
+ */
+#define PVP_BOLT "target-at-range;fire;Damage-Health:1,0,1,0,0,1,10,10,0,0,1"
+
+static void
+cast_at(
+	Realm          *realm,
+	LfOnlineClient *caster,
+	const gchar    *victim
+){
+	Grew g;
+
+	g.list = heard_of(caster)->world;
+	g.before = g.list->len;
+	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(caster), LF_WORLD_ACTION_CAST,
+	                                      lf_server_get_player_entity_id(realm->server, victim), PVP_BOLT,
+	                                      0));
+	g_assert_true(run_until(realm, grew, &g, 5.0));
+	advance(realm, 0.6);
+}
+
+static void
+test_spells(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	LfPvpDuelPhase phase;
+	const gchar *ann;
+	const gchar *bors;
+	guint before;
+	guint i;
+
+	realm_setup(&realm);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_GUEST, "", "Ann");
+	b = player(&realm, LF_ONLINE_MODE_GUEST, "", "Bors");
+	ann = account_of(a);
+	bors = account_of(b);
+	g_assert_true(lf_server_world_shape_guest(lf_server_get_world(realm.server), ann, "Spellsword", 20, 100,
+	                                          60000, NULL));
+	g_assert_true(lf_server_world_shape_guest(lf_server_get_world(realm.server), bors, "Knight", 5, 40, 20,
+	                                          NULL));
+	g_assert_true(put(&realm, a, ROOM, 0.0));
+	g_assert_true(put(&realm, b, ROOM, 2.0));
+
+	/* outside a fight the guard refuses */
+	before = health_of(&realm, bors);
+	cast_at(&realm, a, bors);
+	g_assert_true(heard_text(heard_of(a)->world, "cannot cast at another player here"));
+	g_assert_cmpuint(health_of(&realm, bors), ==, before);
+
+	/* a duel: the spells hurt to the last point and the loser yields */
+	ask(&realm, a, LF_PVP_COMMAND_DUEL, "Bors", NULL, 0);
+	ask(&realm, b, LF_PVP_COMMAND_DUEL_ACCEPT, "Ann", NULL, 0);
+	advance(&realm, LF_PVP_DUEL_COUNTDOWN_SECONDS + 0.5);
+	lf_server_pvp_get_duel_opponent(pvp(&realm), ann, &phase);
+	g_assert_cmpint(phase, ==, LF_PVP_DUEL_FIGHTING);
+	for (i = 0; i < 60 && lf_server_pvp_get_duel_opponent(pvp(&realm), ann, NULL) != NULL; i++)
+		cast_at(&realm, a, bors);
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "duel-won:Bors:yielded", 1));
+	g_assert_cmpuint(health_of(&realm, bors), ==, 1);
+	g_assert_false(is_dead(&realm, bors));
+
+	/* the wild zone: a spell that fells is PvP's death */
+	g_assert_true(put(&realm, a, WILD, 0.0));
+	g_assert_true(put(&realm, b, WILD, 2.0));
+	advance(&realm, 4.0);
+	g_assert_true(lf_server_pvp_are_enemies(pvp(&realm), ann, bors));
+	for (i = 0; i < 60 && !is_dead(&realm, bors); i++)
+		cast_at(&realm, a, bors);
+	g_assert_true(is_dead(&realm, bors));
+	/* PvP's death, not the world's: both hear the kill (guests keep no tally) */
+	g_assert_true(wait_heard(&realm, heard_of(a)->pvp, "killed:", 1));
+	g_assert_true(wait_heard(&realm, heard_of(b)->pvp, "killed:", 1));
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1790,9 +1932,11 @@ main(
 	g_test_add_func("/online/pvp/siege", test_siege);
 	g_test_add_func("/online/pvp/siege-held", test_siege_held);
 	g_test_add_func("/online/pvp/bots", test_bots);
+	g_test_add_func("/online/pvp/bot-groups", test_bot_groups);
 	g_test_add_func("/online/pvp/seasons", test_seasons);
 	g_test_add_func("/online/pvp/character-v3", test_character_fixture);
 	g_test_add_func("/online/pvp/kept", test_kept);
+	g_test_add_func("/online/pvp/spells", test_spells);
 
 	return g_test_run();
 }

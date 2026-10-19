@@ -1468,7 +1468,7 @@ lf_entity_manager_draw(
 		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
 		if (!LF_IS_ENEMY(entity))
 			continue;
-		if (lf_enemy_get_billboard(LF_ENEMY(entity)) == NULL)
+		if (lf_enemy_get_billboard(LF_ENEMY(entity)) == NULL || !lf_enemy_is_drawn(LF_ENEMY(entity)))
 			continue;
 		lf_entity_get_position(entity, feet);
 		lf_mobile_billboard_draw(lf_enemy_get_billboard(LF_ENEMY(entity)), assets, feet,

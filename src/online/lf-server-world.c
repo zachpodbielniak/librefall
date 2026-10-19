@@ -2089,6 +2089,10 @@ sim_remember(
 	g_autoptr(GError) error = NULL;
 	GVariantDict sections;
 
+	/* a room with nothing of its own (an empty sim that only carried a
+	 * fight's missiles or a raid's transient foes) leaves no memory */
+	if (sim_is_empty(sim))
+		return;
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
 	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_ROOM,
@@ -2102,17 +2106,11 @@ sim_sleep(
 	LfServerWorld *self,
 	Sim           *sim
 ){
-	g_autoptr(GError) error = NULL;
-	GVariantDict sections;
 	LfServerRoom *room;
 	GHashTableIter iter;
 	gpointer key;
 
-	g_variant_dict_init(&sections, NULL);
-	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
-	if (!lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_ROOM,
-	                                 sim->key, g_variant_dict_end(&sections), &error))
-		g_warning("online server: the memory of %s: %s", sim->key, error->message);
+	sim_remember(self, sim);
 	room = lf_server_get_room(self->server, sim->key);
 	if (room != NULL) {
 		g_hash_table_iter_init(&iter, sim->foes);
@@ -2271,6 +2269,9 @@ foe_died(
 	              killer != NULL ? killer->account : "");
 }
 
+static Sim *sim_ensure(LfServerWorld *self, const gchar *key);
+static Sim *fight_sim(LfServerWorld *self, Character *c, guint64 target, gdouble *at);
+
 static void
 act_attack(
 	LfServerWorld *self,
@@ -2289,6 +2290,16 @@ act_attack(
 	/* U19.2: a player's body, or a match's object, is PvP's to judge */
 	if (lf_server_pvp_attack(lf_server_get_pvp(self->server), c->account, target))
 		return;
+	/* U17.5: a player's body (in any room: M19's fights between players):
+	 * the harm guard decides */
+	if (lf_server_find_player_by_entity(self->server, target) != NULL) {
+		if (fight_sim(self, c, target, at) == NULL) {
+			refuse(self, c->account, "nothing to fight here");
+			return;
+		}
+		melee_player(self, c, lf_server_find_player_by_entity(self->server, target), at);
+		return;
+	}
 	sim = player_sim(self, c->account, at);
 	if (sim == NULL) {
 		refuse(self, c->account, "nothing to fight here");
@@ -2840,10 +2851,13 @@ harm_player(
 		           lf_server_get_player_display_name(self->server, attacker->account),
 		           action == LF_WORLD_ACTION_CAST ? "spell"
 		           : (action == LF_WORLD_ACTION_SHOOT ? "arrow" : NULL), (gint)damage);
-	if (down && harm == LF_SERVER_HARM_LETHAL && victim->health == 0)
-		player_fell(self, sim, victim, attacker, NULL);
+	/* the guard's owner hears it first and may take a lethal fall itself
+	 * (M19 U19.2: lf_server_world_pvp_died(), no loss to another player,
+	 * a match's respawn); else it is the world's death */
 	g_signal_emit(self, signals[SIGNAL_PLAYER_HARMED], 0, attacker->account, victim->account,
 	              (gint)action, damage, down);
+	if (down && harm == LF_SERVER_HARM_LETHAL && victim->health == 0 && !victim->dead)
+		player_fell(self, sim, victim, attacker, NULL);
 }
 
 /* --- missiles --- */
@@ -3397,6 +3411,32 @@ spend_arrow(
  * at DFU's speed and lands (arrow_lands()) when the flight is over:
  * whoever moved away from where it was aimed is missed.
  */
+/*
+ * fight_sim:
+ * The sim of @c's room for a shot or spell at @target; a room that runs
+ * nothing (an exterior, a match's hall) gets an empty one when @target is
+ * another player's body, so the missiles of a fight between players fly
+ * anywhere the harm guard allows it (M19 integration: U19.2's PvP).
+ */
+static Sim *
+fight_sim(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target,
+	gdouble       *at
+){
+	const gchar *room;
+	Sim *sim;
+
+	sim = player_sim(self, c->account, at);
+	if (sim != NULL || target == 0 || lf_server_find_player_by_entity(self->server, target) == NULL)
+		return sim;
+	room = lf_server_get_player_room(self->server, c->account);
+	if (room == NULL || !lf_server_get_player_position(self->server, c->account, at))
+		return NULL;
+	return sim_ensure(self, room);
+}
+
 static void
 act_shoot(
 	LfServerWorld *self,
@@ -3417,7 +3457,7 @@ act_shoot(
 	guint left;
 	Sim *sim;
 
-	sim = player_sim(self, c->account, at);
+	sim = fight_sim(self, c, target, at);
 	if (sim == NULL) {
 		refuse(self, c->account, "nothing to shoot at here");
 		return;
@@ -3526,7 +3566,7 @@ act_cast(
 		refuse(self, c->account, "no such spell");
 		return;
 	}
-	sim = player_sim(self, c->account, at);
+	sim = fight_sim(self, c, target, at);
 	if (sim == NULL) {
 		refuse(self, c->account, "nothing to cast at here");
 		return;

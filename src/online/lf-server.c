@@ -844,6 +844,35 @@ publish_body(
 		          lf_server_identity_get_account(peer->identity), error->message);
 }
 
+/*
+ * may_enter:
+ * The M19 integration's one chain of room guards, asked before a room
+ * opens for @peer: U19.1's finder instances admit their group only (a
+ * room the player is in already is not asked again); U19.2's match rooms
+ * are their players' alone.  U19.3's planes and U19.4's wings have no
+ * guard of their own (their tags plan nothing once closed).  FALSE with
+ * @error's message for the player.
+ */
+static gboolean
+may_enter(
+	LfServer     *self,
+	Peer         *peer,
+	const gchar  *key,
+	GError      **error
+){
+	const gchar *account;
+	const gchar *why;
+
+	account = lf_server_identity_get_account(peer->identity);
+	if (g_strcmp0(peer->room, key) != 0 && !lf_server_finder_admit(self->finder, account, key, error))
+		return FALSE;
+	if (!lf_server_pvp_may_enter(self->pvp, account, key, &why)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, why);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 static void
 handle_enter(
 	LfServer *self,
@@ -865,22 +894,10 @@ handle_enter(
 		return;
 	peer->last_input = sequence;
 
-	/* U19.1: an instance admits its group only */
-	if (g_strcmp0(peer->room, key) != 0 &&
-	    !lf_server_finder_admit(self->finder, lf_server_identity_get_account(peer->identity), key,
-	                            &error)) {
+	/* M19: who may come into the room at all (one chain of guards) */
+	if (!may_enter(self, peer, key, &error)) {
 		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, error->message);
 		return;
-	}
-	/* U19.2: a match's room is its players' alone */
-	{
-		const gchar *why;
-
-		if (!lf_server_pvp_may_enter(self->pvp, lf_server_identity_get_account(peer->identity), key,
-		                             &why)) {
-			send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, why);
-			return;
-		}
 	}
 	room = open_room(self, key, &error);
 	if (room == NULL) {
