@@ -2263,6 +2263,23 @@ test_session_open_ocean(
 	/* the ocean's weather */
 	g_assert_cmpint(lf_weather_get_weather(lf_session_get_weather(t->session)), ==,
 	                lf_eltheric_get_weather(mine->world_x, mine->world_z, lf_captain_get_day(t->captain)));
+	/* the gaps unit: a floor under the open water, at its depth */
+	{
+		LfCollisionHit hit;
+		gfloat origin[3];
+		gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+		gdouble far_x;
+
+		g_assert_true(lf_captain_get_ocean_floor(t->captain, NULL));
+		far_x = mine->world_x + 60.0 * UNITS;
+		lf_streaming_plan_world_to_engine(plan, far_x, mine->world_z, origin);
+		origin[1] = sea_y - 20.0f;
+		g_assert_true(lf_collision_world_raycast(lf_world_get_collision(lf_session_get_world(t->session)),
+		                                         origin, down, 400.0f, &hit));
+		g_assert_cmpfloat(fabsf(hit.position[1] - (sea_y - (gfloat)lf_eltheric_get_depth(far_x, mine->world_z))), <,
+		                  1.0f);
+		g_assert_cmpfloat(hit.position[1], <, sea_y - 20.0f);   /* the shelf falls away to the deep */
+	}
 
 	/* --- sailing west onto the island: she runs aground on its shore --- */
 	{
@@ -2325,6 +2342,7 @@ test_session_open_ocean(
 	put_at(t, 0.5 * 32768.0, island->world_z, 1.0f);
 	ticks(t, 2);
 	g_assert_false(lf_captain_in_open_ocean(t->captain));
+	g_assert_false(lf_captain_get_ocean_floor(t->captain, NULL));
 }
 
 static void

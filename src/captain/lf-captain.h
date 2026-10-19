@@ -963,6 +963,24 @@ lf_captain_is_flooded(LfCaptain *self);
 /* --- the Eltheric Ocean --- */
 
 /**
+ * lf_captain_get_ocean_floor:
+ * @self: the captain
+ * @out_origin: (out caller-allocates) (optional) (array fixed-size=3):
+ *   the engine point of its middle at the sea level
+ *
+ * The gaps unit: whether the floor under the open ocean stands in the
+ * exterior's collision (sea.open-ocean, the player past the map's edge):
+ * a square of static ground at the ocean's depth under the player.
+ *
+ * Returns: %TRUE while it does
+ */
+gboolean
+lf_captain_get_ocean_floor(
+	LfCaptain *self,
+	gfloat    *out_origin
+);
+
+/**
  * lf_captain_in_open_ocean:
  * @self: the captain
  *

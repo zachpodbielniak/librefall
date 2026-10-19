@@ -87,6 +87,10 @@ struct _LfCaptain {
 	gboolean     in_ocean;
 	gboolean     bound_said;
 	GHashTable  *island_chunks;    /* island id -> LfCaptainIslandChunk * */
+	/* the gaps unit: the ocean floor under the player out there */
+	guint        floor_chunk;      /* its static chunk, 0 none */
+	gfloat       floor_origin[3];
+	gdouble      floor_world[2];   /* its middle, world X and Z */
 
 	/* detailed ships: the models and the walkable decks */
 	LfMesh              *ship_models[LF_CAPTAIN_SHIP_CLASSES];     /* owned, resolved once */

@@ -33,5 +33,5 @@ The islands within 900 m of the player get ground: a grid of 20 x 20 cells of st
 
 * Left
 
-- There is no terrain past the map: under the open water there is nothing to dive to, and only the islands have ground.
+- The open water has a floor (the gaps unit). While the player is past the map's edge, a 480 m square of static collision ground lies under them at the ocean's depth (~lf_eltheric_get_depth()~: 160 m in the deep, rising up the islands' shelves to their shores), in 20 m cells. It is laid again when the player is 120 m from its middle or the world origin moves, and it leaves the collision when the player returns to the map or the option goes off. ~lf_captain_get_ocean_floor()~ reports it. It is collision only: no terrain mesh is drawn, and at that depth the underwater tint hides the ground.
 - The drowned dungeon keeps its own enemies; nothing in it is turned into sea creatures.

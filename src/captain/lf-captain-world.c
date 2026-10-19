@@ -34,6 +34,11 @@
 #define UNITS           (LF_CAPTAIN_UNITS)
 /* islands get ground within this many metres of the player */
 #define ISLAND_REACH    (900.0)
+/* the gaps unit: the ocean floor's square (metres), its cells, and how far
+ * the player goes before it is laid again */
+#define OCEAN_FLOOR_SPAN  (480.0)
+#define OCEAN_FLOOR_GRID  (24)
+#define OCEAN_FLOOR_STEP  (120.0)
 /* an island's collision grid: cells a side, and its extent past the waterline */
 #define ISLAND_GRID     (20)
 #define ISLAND_SPAN     (1.35)
@@ -589,8 +594,12 @@ lf_captain_drop_islands(
 		g_hash_table_iter_init(&iter, self->island_chunks);
 		while (g_hash_table_iter_next(&iter, NULL, &value))
 			(void)lf_collision_world_remove_static(collision, ((LfCaptainIslandChunk *)value)->chunk);
+		/* the gaps unit: the ocean floor goes with them */
+		if (self->floor_chunk != 0)
+			(void)lf_collision_world_remove_static(collision, self->floor_chunk);
 	}
 	g_hash_table_remove_all(self->island_chunks);
+	self->floor_chunk = 0;
 }
 
 /* the island's ground as static triangles around @origin (its middle at the sea) */
@@ -701,6 +710,119 @@ keep_island_ground(
 	}
 }
 
+/*
+ * keep_ocean_floor:
+ * The gaps unit (U15.3 left no terrain under the open ocean but the
+ * islands: a diver sank for ever).  The Eltheric Ocean has a floor at its
+ * depth (lf_eltheric_get_depth(): LF_ELTHERIC_DEPTH, rising into the
+ * islands' shelves): a square of OCEAN_FLOOR_SPAN metres of static
+ * triangles under the player, laid again when the player is
+ * OCEAN_FLOOR_STEP metres from its middle or the world's origin moved.
+ * It is collision only: down there the underwater tint hides any ground.
+ */
+static void
+keep_ocean_floor(
+	LfCaptain *self,
+	gdouble    px,
+	gdouble    pz,
+	gfloat     sea_y
+){
+	g_autoptr(LfCollisionGeometry) geometry = NULL;
+	g_autoptr(GError) error = NULL;
+	LfCollisionWorld *collision;
+	gfloat grid[(OCEAN_FLOOR_GRID + 1) * (OCEAN_FLOOR_GRID + 1)][3];
+	gdouble cx;
+	gdouble cz;
+	gfloat origin[3];
+	gint i;
+	gint j;
+
+	collision = lf_world_get_collision(lf_session_get_world(self->session));
+	if (collision == NULL)
+		return;
+	/* the middle on a grid of steps, so a ship's wake does not re-lay it */
+	cx = floor(px / (OCEAN_FLOOR_STEP * UNITS) + 0.5) * OCEAN_FLOOR_STEP * UNITS;
+	cz = floor(pz / (OCEAN_FLOOR_STEP * UNITS) + 0.5) * OCEAN_FLOOR_STEP * UNITS;
+	if (!lf_sea_world_to_engine(self->sea, cx, cz, sea_y, origin))
+		return;
+	if (self->floor_chunk != 0 && self->floor_world[0] == cx && self->floor_world[1] == cz &&
+	    fabsf(self->floor_origin[0] - origin[0]) < 0.05f && fabsf(self->floor_origin[1] - origin[1]) < 0.05f &&
+	    fabsf(self->floor_origin[2] - origin[2]) < 0.05f)
+		return;
+	if (self->floor_chunk != 0)
+		(void)lf_collision_world_remove_static(collision, self->floor_chunk);
+	self->floor_chunk = 0;
+	for (j = 0; j <= OCEAN_FLOOR_GRID; j++) {
+		for (i = 0; i <= OCEAN_FLOOR_GRID; i++) {
+			gfloat at[3];
+			gdouble wx;
+			gdouble wz;
+
+			wx = cx + (-0.5 + (gdouble)i / OCEAN_FLOOR_GRID) * OCEAN_FLOOR_SPAN * UNITS;
+			wz = cz + (-0.5 + (gdouble)j / OCEAN_FLOOR_GRID) * OCEAN_FLOOR_SPAN * UNITS;
+			(void)lf_sea_world_to_engine(self->sea, wx, wz, sea_y, at);
+			grid[j * (OCEAN_FLOOR_GRID + 1) + i][0] = at[0] - origin[0];
+			grid[j * (OCEAN_FLOOR_GRID + 1) + i][1] = -(gfloat)lf_eltheric_get_depth(wx, wz);
+			grid[j * (OCEAN_FLOOR_GRID + 1) + i][2] = at[2] - origin[2];
+		}
+	}
+	geometry = lf_collision_geometry_new();
+	for (j = 0; j < OCEAN_FLOOR_GRID; j++) {
+		for (i = 0; i < OCEAN_FLOOR_GRID; i++) {
+			const gfloat *a;
+			const gfloat *b;
+			const gfloat *c;
+			const gfloat *d;
+
+			a = grid[j * (OCEAN_FLOOR_GRID + 1) + i];
+			b = grid[j * (OCEAN_FLOOR_GRID + 1) + i + 1];
+			c = grid[(j + 1) * (OCEAN_FLOOR_GRID + 1) + i + 1];
+			d = grid[(j + 1) * (OCEAN_FLOOR_GRID + 1) + i];
+			lf_collision_geometry_append_triangle(geometry, a, b, c, LF_COLLISION_TAG_STATIC);
+			lf_collision_geometry_append_triangle(geometry, a, c, d, LF_COLLISION_TAG_STATIC);
+			lf_collision_geometry_append_triangle(geometry, a, c, b, LF_COLLISION_TAG_STATIC);
+			lf_collision_geometry_append_triangle(geometry, a, d, c, LF_COLLISION_TAG_STATIC);
+		}
+	}
+	self->floor_chunk = lf_collision_world_add_static(collision, geometry, origin, &error);
+	if (self->floor_chunk == 0) {
+		g_debug("captain: the ocean floor: %s", error != NULL ? error->message : "refused");
+		return;
+	}
+	memcpy(self->floor_origin, origin, sizeof(self->floor_origin));
+	self->floor_world[0] = cx;
+	self->floor_world[1] = cz;
+}
+
+/* takes the ocean floor away */
+static void
+drop_ocean_floor(LfCaptain *self)
+{
+	LfCollisionWorld *collision;
+
+	if (self->floor_chunk == 0)
+		return;
+	collision = self->session != NULL && lf_session_get_world(self->session) != NULL ?
+	            lf_world_get_collision(lf_session_get_world(self->session)) : NULL;
+	if (collision != NULL)
+		(void)lf_collision_world_remove_static(collision, self->floor_chunk);
+	self->floor_chunk = 0;
+}
+
+gboolean
+lf_captain_get_ocean_floor(
+	LfCaptain *self,
+	gfloat    *out_origin
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+
+	if (self->floor_chunk == 0)
+		return FALSE;
+	if (out_origin != NULL)
+		memcpy(out_origin, self->floor_origin, sizeof(self->floor_origin));
+	return TRUE;
+}
+
 /* the player sets foot on an island: its cache, once */
 static void
 visit_islands(
@@ -769,7 +891,7 @@ update_ocean(
 	gfloat sea_y;
 
 	if (!lf_captain_is_enabled(self, "sea-open-ocean") || !lf_sea_get_sea_level(self->sea, &sea_y)) {
-		if (g_hash_table_size(self->island_chunks) > 0)
+		if (g_hash_table_size(self->island_chunks) > 0 || self->floor_chunk != 0)
 			lf_captain_drop_islands(self, TRUE);
 		self->in_ocean = FALSE;
 		return;
@@ -804,6 +926,12 @@ update_ocean(
 		if (lf_weather_get_weather(weather) != wanted)
 			lf_weather_set_weather(weather, wanted, lf_session_get_random(self->session));
 	}
+
+	/* --- the gaps unit: the floor under the open ocean --- */
+	if (inside)
+		keep_ocean_floor(self, px, pz, sea_y);
+	else
+		drop_ocean_floor(self);
 
 	/* --- the islands: ground near the player, and setting foot --- */
 	islands = lf_eltheric_get_islands_near(px, pz, ISLAND_REACH);
