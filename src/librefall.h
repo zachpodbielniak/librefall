@@ -654,6 +654,7 @@
 #include "vr/lf-vr-rig.h"
 #include "vr/lf-vr-gesture.h"
 #include "vr/lf-vr-panel.h"
+#include "vr/lf-vr-keyboard.h"
 #include "vr/lf-vr.h"
 
 /* M14 (U14.8): accessibility and the retro view */

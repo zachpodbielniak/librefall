@@ -1407,6 +1407,28 @@ climb_step(
 	return TRUE;
 }
 
+void
+lf_player_motor_set_parkour_gate(
+	LfPlayerMotor *self,
+	gint           gate
+){
+	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
+
+	self->pk_climb_gate = CLAMP(gate, 0, 100);
+}
+
+gboolean
+lf_player_motor_take_gate_refusal(LfPlayerMotor *self)
+{
+	gboolean refused;
+
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+
+	refused = self->pk_gate_refused;
+	self->pk_gate_refused = FALSE;
+	return refused;
+}
+
 /* Forward held against a wall: the free climb starts on the classic's roll */
 static gboolean
 try_free_climb(
@@ -1452,6 +1474,11 @@ try_free_climb(
 	if (self->pk_wall_timer < need)
 		return FALSE;
 	self->pk_wall_timer = 0.0f;
+	/* gaps (G10): the climbing gate: too little Climbing and the wall stays a wall */
+	if (self->pk_climb_gate > 0 && climb_skill(self) < self->pk_climb_gate) {
+		self->pk_gate_refused = TRUE;
+		return FALSE;
+	}
 	/* Daggerfall's climbing check (ClimbingMotor's start chance; it tallies Climbing) */
 	if (!lf_motor_climbing_skill_check(self, START_CLIMB_CHANCE))
 		return FALSE;
@@ -1632,6 +1659,10 @@ lf_motor_parkour_step(
 		return FALSE;
 	}
 	if ((input->jump_held || request) && self->pk_quiet <= 0.0f && try_catch(self, input))
+		return TRUE;
+	/* gaps (G10): a wall grasped in the air starts the free climb too (Forward and Jump held) */
+	if ((self->parkour_flags & LF_PARKOUR_X_AIR_CLIMB) != 0 && input->jump_held && input->forward > 0.0f &&
+	    self->pk_quiet <= 0.0f && try_free_climb(self, input, delta))
 		return TRUE;
 	return FALSE;
 }

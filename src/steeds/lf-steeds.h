@@ -90,6 +90,23 @@ GType lf_horse_coat_get_type(void) G_GNUC_CONST;
 #define LF_HORSE_COAT_COUNT (7)
 
 /**
+ * LfSteedRarity:
+ * @LF_STEED_RARITY_COMMON: a stable's horse (nick "common")
+ * @LF_STEED_RARITY_RARE: a reward of a world quest, bonded from the first
+ *   day (nick "rare"); with steeds.rare-edge it also runs faster
+ *
+ * How a horse came to the player; saved with the steed (the steeds
+ * section, version 4).
+ */
+typedef enum {
+	LF_STEED_RARITY_COMMON,
+	LF_STEED_RARITY_RARE
+} LfSteedRarity;
+
+GType lf_steed_rarity_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_STEED_RARITY (lf_steed_rarity_get_type())
+
+/**
  * LfWagonSize:
  * @LF_WAGON_SIZE_SMALL: a light cart: little load, a quick pace (nick
  *   "small")
@@ -345,6 +362,8 @@ GType lf_steed_step_get_type(void) G_GNUC_CONST;
  * @position: (array fixed-size=3): Daggerfall world X, the height and
  *   world Z of a steed outside
  * @heading: the way it faces, degrees (0 north, 90 east)
+ * @rarity: how it came to the player (a rare mount is a world quest's
+ *   reward)
  *
  * One owned steed.  Reference counted; steeds handed out are copies.
  */
@@ -369,6 +388,7 @@ typedef struct {
 	gboolean      has_position;
 	gdouble       position[3];
 	gdouble       heading;
+	LfSteedRarity rarity;
 } LfSteed;
 
 GType lf_steed_get_type(void) G_GNUC_CONST;

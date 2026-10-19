@@ -151,6 +151,9 @@ lf_living_dispose(GObject *object)
 	LfLiving *self;
 
 	self = LF_LIVING(object);
+	/* gaps (G10): the world no longer asks this object for burnt buildings */
+	if (self->session != NULL && lf_session_get_world(self->session) != NULL)
+		lf_world_set_building_tint(lf_session_get_world(self->session), NULL, NULL);
 	if (self->hooks != NULL && self->owner != NULL)
 		lf_hook_bus_disconnect_owner(self->hooks, self->owner);
 	g_clear_object(&self->hooks);
@@ -159,6 +162,36 @@ lf_living_dispose(GObject *object)
 		self->session = NULL;
 	}
 	G_OBJECT_CLASS(lf_living_parent_class)->dispose(object);
+}
+
+/* gaps (G10): the burnt look.  A wrecked building's models are drawn
+ * charred (a dark brown multiply) when the town's scene is built; with
+ * living.burnt-look off, or for a standing building, nothing changes.  The
+ * scene is built when the player comes near, so a raid's wreck shows the
+ * next time the town streams in; a repair shows the same way. */
+static gboolean
+wrecked_tint(
+	const gchar *location,
+	guint        block_x,
+	guint        block_y,
+	guint        record,
+	guint8      *rgb,
+	gpointer     user_data
+){
+	LfLiving *self;
+	gboolean enabled;
+
+	self = LF_LIVING(user_data);
+	enabled = TRUE;
+	if (self->session != NULL && lf_session_get_config(self->session) != NULL)
+		g_object_get(lf_session_get_config(self->session), "living-burnt-look", &enabled, NULL);
+	if (!enabled || !lf_town_damage_book_is_wrecked(self->damage, location,
+	                                                lf_building_directory_make_key(block_x, block_y, record)))
+		return FALSE;
+	rgb[0] = 70;
+	rgb[1] = 58;
+	rgb[2] = 52;
+	return TRUE;
 }
 
 static void
@@ -2614,6 +2647,8 @@ lf_living_attach(LfSession *session)
 		self->door_id = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTIVATE, self->owner, on_door_activate,
 		                                         self, NULL, LF_HOOK_PRIORITY_EARLY);
 	}
+	if (lf_session_get_world(session) != NULL)
+		lf_world_set_building_tint(lf_session_get_world(session), wrecked_tint, self);
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
 		lf_save_game_register_section(save, LF_LIVING_SAVE_SECTION, LF_SAVE_VERSION_LIVING, section_save,

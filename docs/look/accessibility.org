@@ -48,7 +48,7 @@ A later flash (a spell's burst, a cinematic's white-out) calls =lf_a11y_scale_fl
 =a11y.colour-blind= picks protanopia, deuteranopia or tritanopia; =a11y.colour-blind-mode= =correct= (the default, for players) daltonizes, =simulate= shows what such a viewer sees (for checking art and UI colours).  =lf_a11y_configure_colour_blind()= maps the options onto libregnum's =LrgColorblindFilter=: one 3x3 matrix in linear light, the full-severity simulation matrices of Machado, Oliveira and Fernandes (2009), corrections as =I + D (I - S)= with the error shifted into the channels the viewer still tells apart.
 
 - The 3D view: the filter is the last of the view's post passes (below), so it corrects what the player finally sees, after the colour grade and the palette.
-- The UI: =lf_ui_skin_apply_accessibility()= (called by =LfUiManager= before every UI pass) gives the skin the same filter; =lf_ui_skin_draw_text()= and =lf_ui_skin_draw_fill()= recolour their colours through its CPU reference.  This is done in the skin interface's dispatch, so both skins (and any later one) follow; textures (the classic art, icons) are drawn as they are, and text drawn with the skin's own default colour keeps it.
+- The UI: =lf_ui_skin_apply_accessibility()= (called by =LfUiManager= before every UI pass) gives the skin the same filter; =lf_ui_skin_draw_text()= and =lf_ui_skin_draw_fill()= recolour their colours through its CPU reference.  This is done in the skin interface's dispatch, so both skins (and any later one) follow; textures (the classic art, icons) are drawn as they are unless =a11y.colour-blind-textures= is on (below), and text drawn with the skin's own default colour keeps it.
 
 * High contrast
 
@@ -57,7 +57,7 @@ A later flash (a spell's burst, a cinematic's white-out) calls =lf_a11y_scale_fl
 - text is drawn at full brightness with its hue kept (=lf_a11y_high_contrast_text()=: the brightest channel raised to 1, a near-black colour white) inside a black outline: eight copies offset by =LF_UI_SKIN_OUTLINE= canvas units (at least a pixel) under the text;
 - dark translucent fills (window and plaque backdrops: alpha below 1, no channel above 0.4) become a near-black at least 90 % opaque, so text over them always reads; other fills (bars, markers, the damage flash) keep their hue and alpha at full brightness (=lf_a11y_high_contrast_fill()=);
 - the crosshair grows from 9 to =LF_A11Y_CROSSHAIR_SIZE= (15) canvas units with bars two units thick and opaque (=lf-ui-hud.c=, following the option live);
-- a large yellow pointer outlined in black is drawn at the free pointer (the gamepad's, else the mouse's), =LF_A11Y_CURSOR_SIZE= pixels at 1080 rows; the system cursor's tip sits on its tip (the template does not hand the window out to hide it).
+- a large yellow pointer outlined in black is drawn at the free pointer (the gamepad's, else the mouse's), =LF_A11Y_CURSOR_SIZE= pixels at 1080 rows; the system cursor's tip sits on its tip.  Gaps: with =a11y.hide-system-cursor= (on) the system pointer is hidden while the large one is drawn (raylib's =HideCursor()=; shown again when high contrast is off, the mouse is captured or the option is off).
 
 * The view's post passes
 
@@ -97,3 +97,9 @@ Daggerfall has no spoken lines in play (the intro's narration is in its videos, 
 - =tests/test-accessibility.c=: the options' defaults and YAML mapping (bad values refused, state unchanged), the flash intensity and its cap, the motion scales and the capped recoil, the held map's still paper, the high-contrast colours, the skin's outlined text and filtered fills through a recording skin (the fill matching the filter's CPU reference), the effects' setup (the grey palette's nearest colour), the view frames above, the damage flash honouring the intensity on a started synthetic game (classic, half, reduced, none) and the crosshair growing under high contrast.
 - libregnum =tests/test-accessibility-filters.c=: the colour-blind matrices on known colours, palettize's nearest colour, lookup table and dither, the camera's aspect override.
 - =tests/window/m14-access.lua=: a shot of each colour-blind filter, both simulated and corrected, the high-contrast UI in both skins, the palettized and dithered views (retro and full resolution) and the 4:3 view with 1.2-tall pixels (=make test-window=).
+
+* Gaps (G10)
+
+- *Textures* (=a11y.colour-blind-textures=): with =a11y.colour-blind= on, the UI's textures go through the filter too.  =lf_ui_skin_apply_accessibility()= keeps a process-wide texture filter (=lf_ui_skin_get_texture_filter()=, with a serial that moves whenever the choice changes, because the modern and plus skins draw their art through an inner classic skin that is never applied itself); the classic skin uploads a recoloured copy of each image (=lf_a11y_filter_image()=, the filter's CPU reference over every pixel with alpha, the decoded image stays) and drops its uploaded textures when the serial moves.  The plus skin's own vector shapes already pass through =lf_ui_skin_filter_color()=.
+- *Outline width* (=a11y.outline-width=, 0.1 .. 2 UI units, default 0.34): the high-contrast text outline's width; never thinner than one screen pixel.
+- *The 1.2 stretch beyond the 3D view* is not done: the HUD and the windows stay at the window's resolution.  Stretching them needs an anisotropic projection in every place that projects a world point onto the UI (hit numbers, tooltips, the compass pin label, the quest beacon, the travel view, online peers) and a pointer mapping; see docs/design/gaps.org.

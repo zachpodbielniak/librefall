@@ -183,6 +183,37 @@ lf_vr_rig_set_head_pose(
 	return TRUE;
 }
 
+static gfloat rig_phi(LfVrRig *self);
+
+/*
+ * lf_vr_rig_absorb:
+ * The mapping is world.xz = anchor.xz + R(phi) * (p.xz - centre.xz), R
+ * taking (x, z) to (x c + z s, z c - x s).  The body moved by (dx, dz) in
+ * the world; moving the centre by R^-1 (dx, dz) = (dx c - dz s, dx s + dz c)
+ * leaves the head's world position where it was while the anchor follows
+ * the body.
+ */
+void
+lf_vr_rig_absorb(
+	LfVrRig *self,
+	gfloat   dx,
+	gfloat   dz
+){
+	gfloat phi;
+	gfloat c;
+	gfloat s;
+
+	g_return_if_fail(LF_IS_VR_RIG(self));
+
+	if (!isfinite(dx) || !isfinite(dz) || !self->centred)
+		return;
+	phi = rig_phi(self);
+	c = cosf(phi);
+	s = sinf(phi);
+	self->centre[0] += dx * c - dz * s;
+	self->centre[2] += dx * s + dz * c;
+}
+
 void
 lf_vr_rig_recenter(LfVrRig *self)
 {

@@ -36,6 +36,7 @@
 #include <errno.h>
 #include <math.h>
 #include <string.h>
+#include <raylib.h>
 
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
@@ -1295,6 +1296,8 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 
 	/* M14 (U14.7): video.vr / --vr: the headset binds to this context */
 	lf_game_setup_vr(self->game);
+	/* gaps (G10): the parkour's camera feel and sounds */
+	lf_game_setup_parkour_feel(self->game);
 }
 
 static void
@@ -1309,6 +1312,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	}
 	/* GPU data goes while the window (and its context) still exists */
 	lf_game_shutdown_vr(self->game);
+	lf_game_shutdown_parkour_feel(self->game);
 	g_clear_object(&self->game->retro_target);
 	g_clear_object(&self->game->colour_grade);
 	lf_game_look_shutdown(self->game);
@@ -2062,6 +2066,31 @@ draw_pad_pointer(LfGame *game)
 }
 
 /*
+ * update_system_cursor:
+ * Gaps (G10).  Hides the operating system's pointer while the large one is
+ * drawn (a11y.hide-system-cursor, on by default) and shows it again as soon
+ * as it is not (the option off, high contrast off, the mouse captured).
+ */
+static void
+update_system_cursor(
+	LfGame   *game,
+	gboolean  large_pointer
+){
+	gboolean wanted;
+
+	wanted = FALSE;
+	if (large_pointer)
+		g_object_get(game->config, "a11y-hide-system-cursor", &wanted, NULL);
+	if (wanted && !game->cursor_hidden && !IsCursorHidden()) {
+		HideCursor();
+		game->cursor_hidden = TRUE;
+	} else if (!wanted && game->cursor_hidden) {
+		ShowCursor();
+		game->cursor_hidden = FALSE;
+	}
+}
+
+/*
  * M14 (U14.8): under a11y.high-contrast a large yellow arrow, outlined in
  * black, at the free pointer (the pad's, else the mouse's; the system
  * cursor's tip sits on its tip), scaled with the window's height.
@@ -2080,8 +2109,12 @@ draw_access_pointer(
 	gfloat x;
 	gfloat y;
 
-	if (game->captured || !lf_a11y_get_high_contrast(game->config))
+	if (game->captured || !lf_a11y_get_high_contrast(game->config)) {
+		update_system_cursor(game, FALSE);
 		return;
+	}
+	/* gaps (G10): a11y.hide-system-cursor: one pointer only */
+	update_system_cursor(game, TRUE);
 	if (game->pad_pointer) {
 		x = game->pad_pointer_at[0];
 		y = game->pad_pointer_at[1];
@@ -2274,8 +2307,10 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	lf_game_draw_ui_pad(self->game, width, height);
 	if (lf_a11y_get_high_contrast(self->game->config))
 		draw_access_pointer(self->game, height);
-	else
+	else {
+		update_system_cursor(self->game, FALSE);
 		draw_pad_pointer(self->game);
+	}
 	lf_perf_end(LF_PERF_UI);
 
 	/* last: the capture holds everything this frame drew */

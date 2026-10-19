@@ -736,6 +736,28 @@ gboolean
 lf_professions_get_last_masterwork(LfProfessions *self);
 
 /**
+ * lf_professions_enchant_masterwork:
+ * @self: an #LfProfessions
+ * @item: the item the item maker just enchanted
+ * @random: (nullable): the stream, %NULL for the session's
+ *
+ * Gaps (G10, professions.enchant-masterwork): the enchanter's craft
+ * counts.  A masterwork roll at the character's enchanting skill (the
+ * table's masterwork base and per-skill chance, past skill 10, capped like
+ * a craft's) raises the item's tier one step (an unrolled item counts as
+ * common); a legendary or artifact item is left.  Posts "Masterwork
+ * enchanting" and fires %LF_HOOK_PROFESSION_CRAFTED (recipe "enchant").
+ *
+ * Returns: %TRUE when the roll raised the tier
+ */
+gboolean
+lf_professions_enchant_masterwork(
+	LfProfessions *self,
+	LfItem        *item,
+	LfRandom      *random
+);
+
+/**
  * lf_professions_begin_craft:
  * @self: an #LfProfessions
  * @recipe: a recipe id

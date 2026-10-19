@@ -324,6 +324,30 @@ test_tooltip_objects(
 	g_assert_cmpint(lever->kind, ==, LF_WORLD_TOOLTIP_KIND_ACTION);
 	g_assert_cmpstr(lever->action, ==, "Use");
 	g_assert_cmpuint(lever->load_id, ==, lf_scene_object_get_load_id(object));
+	g_assert_cmpstr(lever->title, ==, "Mechanism");
+	/* gaps: an action object is named for what it does */
+	{
+		static const struct {
+			LfActionKind kind;
+			const gchar *title;
+		} named[] = {
+			{ LF_ACTION_KIND_ROTATION, "Lever" }, { LF_ACTION_KIND_TELEPORT, "Portal" },
+			{ LF_ACTION_KIND_HURT22, "Trap" }, { LF_ACTION_KIND_UNLOCK_DOOR, "Door lever" },
+			{ LF_ACTION_KIND_SHOW_TEXT, "Inscription" }, { LF_ACTION_KIND_POSITIVE_Y, "Gate" },
+			{ LF_ACTION_KIND_POSITIVE_X, "Sliding panel" }
+		};
+		guint n;
+
+		for (n = 0; n < G_N_ELEMENTS(named); n++) {
+			action.kind = named[n].kind;
+			lf_scene_object_set_action(object, &action);
+			lever = resolve(f, LF_ACTIVATION_MODE_GRAB);
+			g_assert_nonnull(lever);
+			g_assert_cmpstr(lever->title, ==, named[n].title);
+		}
+		action.kind = LF_ACTION_KIND_ACTIVATE;
+		lf_scene_object_set_action(object, &action);
+	}
 	/* a door nearer than the lever, then locked */
 	object = object_ahead(f, LF_SCENE_OBJECT_KIND_DOOR, 1.0f);
 	memset(&record, 0, sizeof(record));
@@ -720,6 +744,28 @@ test_hit_numbers(
 	/* a new space clears them */
 	lf_hit_numbers_clear(hud_numbers);
 	g_assert_cmpuint(lf_hit_numbers_get_count(hud_numbers), ==, 0);
+
+	/* gaps: misses and heals are numbers of their own */
+	g_assert_cmpuint(lf_hit_numbers_add_miss(numbers, feet), >, 0);
+	g_assert_cmpstr(lf_hit_numbers_get_text(numbers, 0), ==, "Miss");
+	g_assert_cmpuint(lf_hit_numbers_add_heal(numbers, 0, feet), ==, 0);
+	g_assert_cmpuint(lf_hit_numbers_add_heal(numbers, 7, feet), >, 0);
+	g_assert_cmpstr(lf_hit_numbers_get_text(numbers, 1), ==, "+7");
+	/* the session: off by default, a swing that missed and health that came back with the options on */
+	g_signal_emit_by_name(lf_session_get_melee(f->session), "miss", LF_ENTITY(enemy));
+	g_assert_cmpuint(lf_hit_numbers_get_count(hud_numbers), ==, 0);
+	g_object_set(f->world.config, "ui-hit-number-misses", TRUE, "ui-hit-number-heals", TRUE, NULL);
+	g_signal_emit_by_name(lf_session_get_melee(f->session), "miss", LF_ENTITY(enemy));
+	g_assert_cmpuint(lf_hit_numbers_get_count(hud_numbers), ==, 1);
+	g_assert_cmpstr(lf_hit_numbers_get_text(hud_numbers, 0), ==, "Miss");
+	lf_hit_numbers_clear(hud_numbers);
+	lf_entity_set_health(player, 3);
+	lf_hud_update(f->hud, 0.016);
+	g_assert_cmpuint(lf_hit_numbers_get_count(hud_numbers), ==, 0);
+	lf_entity_set_health(player, 13);
+	lf_hud_update(f->hud, 0.016);
+	g_assert_cmpuint(lf_hit_numbers_get_count(hud_numbers), ==, 1);
+	g_assert_cmpstr(lf_hit_numbers_get_text(hud_numbers, 0), ==, "+10");
 }
 
 /* damage-applied carries what the hit did */

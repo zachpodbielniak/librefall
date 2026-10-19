@@ -1306,7 +1306,7 @@ Hunts.  Offers are named by their index on the board of the player's location; d
 | =currency([marks])= | marks to set | the hunt marks | |
 | =completed(difficulty)= | a difficulty | prey slain at it | |
 | =vendor([index])= | a ware | the wares' count, or ="label:cost"= | |
-| =buy(index)= | a ware | the bought piece's uid, =true= for the lure | =lf_hunts_vendor_buy()= |
+| =buy(index [, slot])= | a ware; an armour slot nick (=any=, =cuirass=, =gauntlets=, =greaves=, =pauldron=, =helm=, =boots=, =shield=) that stays for the next buys | the bought piece's uid, =true= for the lure | =lf_hunts_vendor_buy()=, =lf_hunts_set_vendor_slot()= |
 | =open_board([anywhere [, difficulty [, vendor]]])= | truthy skips the place check | =true= when the board is open | =lf_ui_hunts_open_board()= |
 | =board_line(row)= | a row (0 .. 5) | the open board's row, =nil= empty | |
 | =tracker_line(row)= | a line (0 .. 3) | the HUD tracker's line, =nil= hidden | |

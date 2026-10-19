@@ -1819,7 +1819,7 @@ test_activities_item_layout_3(
 
 	g_assert_true(lf_save_upgrade_directory(f->dir, &results, &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 2);
+	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 3);
 	state = read_section(path, "sections");
 	text = g_variant_print(state, FALSE);
 	g_assert_nonnull(strstr(text, "'activities'"));
@@ -1827,6 +1827,8 @@ test_activities_item_layout_3(
 	g_assert_null(strstr(text, "'version': <uint32 2>"));
 	g_assert_null(strstr(text, "'look'"));
 	g_assert_nonnull(strstr(text, "'dungeon:101,200'"));
+	/* gaps: activities 3 holds the games in play, none for an old save */
+	g_assert_nonnull(strstr(text, "'games'"));
 }
 
 /* (transfer full) @value with the layout version taken off every item
@@ -1923,7 +1925,7 @@ test_steeds_cargo(
 	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
 	g_assert_no_error(error);
 	path = slot_file(f->dir, "caravan");
-	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 3);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
 
 	/* back to v0.4's layout: steeds 1, the cargo's item states unversioned */
 	{
@@ -1956,6 +1958,7 @@ test_steeds_cargo(
 		g_assert_nonnull(section);
 		printed = g_variant_print(section, FALSE);
 		g_assert_nonnull(strstr(printed, "'version': <uint32 3>"));
+		/* (steeds 4's rarity is not v0.4's either: the old layout has none) */
 		unstamped = unstamp_items(section);
 		g_clear_pointer(&printed, g_free);
 		printed = g_variant_print(unstamped, FALSE);
@@ -1976,10 +1979,156 @@ test_steeds_cargo(
 	g_assert_cmpint(lf_item_get_group(found), ==, LF_ITEM_GROUP_WEAPONS);
 	g_assert_cmpint(lf_item_get_tier(found), ==, LF_ITEM_TIER_NONE);
 
-	/* and the next save writes steeds 3 with layout 3 item states */
+	/* and the next save writes steeds 4 with layout 3 item states */
 	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 3);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
+}
+
+/*
+ * test_v2_activities_games:
+ * Gaps (G10): activities 2 -> 3.  tests/fixtures/saves/v2/
+ * activities-gaps.yaml holds a version 2 section (the arena ladder at rank
+ * 2, nothing else): it loads through the step with nothing in play, and
+ * the next save writes version 3 with the empty games dictionary.  A hand
+ * of cards in play is then saved and loaded again whole.
+ */
+static void
+test_v2_activities_games(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) games = NULL;
+	g_autofree gchar *path = NULL;
+	LfActivities *act;
+	LfCardGame *cards;
+
+	(void)data;
+	g_object_set(f->world.config, "activities-tavern-games", TRUE, "activities-anywhere", TRUE, NULL);
+	start_game(f);
+	act = lf_activities_get_for_session(f->session);
+	g_assert_nonnull(act);
+	install_fixture(f->dir, 2, "activities-gaps", "activities-gaps");
+	g_assert_true(lf_save_game_load(f->save, "activities-gaps", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_arena_league_get_player_rank(lf_activities_get_arena(act)), ==, 2);
+	cards = lf_activities_get_card_game(act);
+	g_assert_cmpint(lf_card_game_get_phase(cards), !=, LF_CARD_GAME_PHASE_PLAYER);
+	g_assert_cmpint(lf_activities_get_board_wager(act), ==, 0);
+	g_assert_cmpuint(lf_activities_get_arena_fight(act), ==, 0);
+
+	g_assert_true(lf_save_game_save(f->save, "activities-gaps", LF_SAVE_KIND_MANUAL, "Games", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "activities-gaps");
+	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 3);
+	sections = read_section(path, "sections");
+	state = g_variant_lookup_value(sections, LF_ACTIVITIES_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(state);
+	games = g_variant_lookup_value(state, "games", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(games);
+	g_assert_cmpuint(g_variant_n_children(games), ==, 0);
+}
+
+/*
+ * test_v2_steeds_rarity:
+ * Gaps (G10): steeds 3 -> 4.  tests/fixtures/saves/v2/steeds-gaps.yaml
+ * holds a version 3 steeds section (a horse bonded to 100 and a wagon,
+ * neither with a rarity).  Loading it runs the step (and no other): both
+ * steeds are common; the next save writes steeds 4 with a "rarity" in each
+ * steed.  A rare mount added after the load keeps its rarity through
+ * another save and load.  A steeds state with no list of steeds is
+ * refused by the step.
+ */
+static void
+test_v2_steeds_rarity(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(LfSteed) rare = NULL;
+	g_autoptr(LfSteed) horse = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *broken = NULL;
+	LfSteeds *steeds;
+	guint rare_id;
+	guint i;
+
+	(void)data;
+	g_object_set(f->world.config, "steeds-enabled", TRUE, NULL);
+	start_game(f);
+	steeds = lf_steeds_get_for_session(f->session);
+	g_assert_nonnull(steeds);
+	copy = install_fixture(f->dir, 2, "steeds-gaps", "steeds-gaps");
+	g_assert_true(lf_save_game_load(f->save, "steeds-gaps", &error));
+	g_assert_no_error(error);
+
+	/* --- both steeds are there, common --- */
+	g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
+	g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_WAGON), ==, 1);
+	horse = lf_steeds_get(steeds, 1);
+	g_assert_nonnull(horse);
+	g_assert_cmpstr(horse->name, ==, "Ash Courser");
+	g_assert_cmpfloat(horse->bond, ==, 100.0);
+	g_assert_cmpint(horse->rarity, ==, LF_STEED_RARITY_COMMON);
+
+	/* --- the next save: version 4, a rarity in each steed --- */
+	g_assert_true(lf_save_game_save(f->save, "steeds-gaps", LF_SAVE_KIND_MANUAL, "Steeds", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "steeds-gaps");
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
+	sections = read_section(path, "sections");
+	state = g_variant_lookup_value(sections, LF_STEEDS_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(state);
+	list = g_variant_lookup_value(state, "steeds", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(list);
+	g_assert_cmpuint(g_variant_n_children(list), ==, 2);
+	for (i = 0; i < g_variant_n_children(list); i++) {
+		g_autoptr(GVariant) record = g_variant_get_child_value(list, i);
+		const gchar *rarity;
+
+		g_assert_true(g_variant_lookup(record, "rarity", "&s", &rarity));
+		g_assert_cmpstr(rarity, ==, "common");
+	}
+
+	/* --- a rare mount keeps its rarity through a save and a load --- */
+	rare = lf_steed_new_rare("night-runner");
+	g_assert_cmpint(rare->rarity, ==, LF_STEED_RARITY_RARE);
+	rare_id = lf_steeds_add(steeds, rare, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(rare_id, >, 0);
+	g_assert_true(lf_save_game_save(f->save, "steeds-gaps", LF_SAVE_KIND_MANUAL, "Steeds", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_save_game_load(f->save, "steeds-gaps", &error));
+	g_assert_no_error(error);
+	{
+		g_autoptr(LfSteed) again = lf_steeds_get(steeds, rare_id);
+
+		g_assert_nonnull(again);
+		g_assert_cmpint(again->rarity, ==, LF_STEED_RARITY_RARE);
+	}
+
+	/* --- a v3 state with no list of steeds is refused by the step --- */
+	{
+		const gchar *at;
+
+		at = strstr(copy, "'steeds': <[{'id'");
+		g_assert_nonnull(at);
+		broken = g_strdup_printf("%.*s'steedz': <[{'id'%s", (gint)(at - copy), copy, at + strlen("'steeds': <[{'id'"));
+		{
+			g_autofree gchar *target = slot_file(f->dir, "steeds-broken");
+
+			g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+		}
+		g_assert_false(lf_save_game_load(f->save, "steeds-broken", &error));
+		g_assert_nonnull(error);
+	}
 }
 
 /*
@@ -2328,6 +2477,8 @@ main(
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);
 	ADD("/save-migration/v2/sea-gaps", test_v2_sea_gaps);
+	ADD("/save-migration/v2/steeds-rarity", test_v2_steeds_rarity);
+	ADD("/save-migration/v2/activities-games", test_v2_activities_games);
 
 #undef ADD
 	return g_test_run();

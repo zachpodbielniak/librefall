@@ -34,6 +34,7 @@
 #include "vr/lf-vr-rig.h"
 #include "vr/lf-vr-gesture.h"
 #include "vr/lf-vr-panel.h"
+#include "vr/lf-vr-keyboard.h"
 
 G_BEGIN_DECLS
 
@@ -82,6 +83,13 @@ G_BEGIN_DECLS
  *   recalibrate)
  * @swing: a swing of the main hand, %LF_SWING_DIRECTION_NONE for none
  * @vignette: the comfort vignette, 0 (open) .. 1 (closed)
+ * @teleport_aiming: (gaps, vr.locomotion teleport) the movement stick is
+ *   pushed forward: the arc from the off hand is up
+ * @teleport: the stick came back after aiming: go to the arc's end
+ * @teleport_origin: the off hand's ray origin while @teleport_aiming
+ * @teleport_direction: its unit direction
+ * @room_walk: (gaps, vr.room-scale) the head's step away from the body in
+ *   the world's X and Z this frame (Y 0); lf_vr_apply() walks the body there
  *
  * One frame of headset input, as lf_vr_update() reads it.
  */
@@ -110,7 +118,68 @@ typedef struct {
 	gboolean         recenter;
 	LfSwingDirection swing;
 	gfloat           vignette;
+	gboolean         teleport_aiming;
+	gboolean         teleport;
+	gfloat           teleport_origin[3];
+	gfloat           teleport_direction[3];
+	gfloat           room_walk[3];
 } LfVrFrame;
+
+/**
+ * LfVrAction:
+ * @LF_VR_ACTION_ACTIVATE: activate along the aim (default "main:a")
+ * @LF_VR_ACTION_JUMP: jump (default "main:b")
+ * @LF_VR_ACTION_RECENTER: recentre and recalibrate (default "main:stick")
+ * @LF_VR_ACTION_READY_WEAPON: draw or sheathe (default "off:a")
+ * @LF_VR_ACTION_MENU: Escape (default "any:menu,off:b")
+ * @LF_VR_ACTION_CAST: cast the ready spell (default "off:trigger")
+ * @LF_VR_ACTION_RUN: run while held (default "off:stick")
+ *
+ * The controller actions the vr.bind-* options rebind (gaps, M14 U14.7).
+ * Nicks: "activate", "jump", "recenter", "ready-weapon", "menu", "cast",
+ * "run".
+ */
+typedef enum {
+	LF_VR_ACTION_ACTIVATE,
+	LF_VR_ACTION_JUMP,
+	LF_VR_ACTION_RECENTER,
+	LF_VR_ACTION_READY_WEAPON,
+	LF_VR_ACTION_MENU,
+	LF_VR_ACTION_CAST,
+	LF_VR_ACTION_RUN
+} LfVrAction;
+
+GType lf_vr_action_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_VR_ACTION (lf_vr_action_get_type())
+
+/**
+ * LF_VR_ACTION_COUNT:
+ *
+ * The number of rebindable actions.
+ */
+#define LF_VR_ACTION_COUNT (7)
+
+/**
+ * LF_VR_TELEPORT_RANGE:
+ *
+ * The farthest (metres) the teleport arc may land from the off hand.
+ */
+#define LF_VR_TELEPORT_RANGE (12.0f)
+
+/**
+ * LF_VR_TELEPORT_BLINK:
+ *
+ * Seconds the view blinks shut after a teleport.
+ */
+#define LF_VR_TELEPORT_BLINK (0.15f)
+
+/**
+ * LF_VR_ROOM_WALK_MAX:
+ *
+ * The longest step (metres) room-scale walking moves the body in one
+ * frame; a bigger jump of the head (a recalibration) is no walking.
+ */
+#define LF_VR_ROOM_WALK_MAX (1.0f)
 
 #define LF_TYPE_VR (lf_vr_get_type())
 
@@ -178,6 +247,94 @@ lf_vr_get_rig(LfVr *self);
  */
 LfVrPanel *
 lf_vr_get_panel(LfVr *self);
+
+/**
+ * lf_vr_get_keyboard_panel:
+ * @self: an #LfVr
+ *
+ * Returns: (transfer none): the quad the virtual keyboard stands on
+ */
+LfVrPanel *
+lf_vr_get_keyboard_panel(LfVr *self);
+
+/**
+ * lf_vr_get_keyboard:
+ * @self: an #LfVr
+ *
+ * Returns: (transfer none): the virtual keyboard's layout
+ */
+LfVrKeyboard *
+lf_vr_get_keyboard(LfVr *self);
+
+/**
+ * lf_vr_is_keyboard_shown:
+ * @self: an #LfVr
+ *
+ * Returns: whether the last lf_vr_apply() stood the keyboard up (a frame
+ *   of the UI has keyboard focus)
+ */
+gboolean
+lf_vr_is_keyboard_shown(LfVr *self);
+
+/**
+ * lf_vr_get_teleport_arc:
+ * @self: an #LfVr
+ * @points: (out caller-allocates) (array fixed-size=3) (optional): room
+ *   for #LF_VR_ARC_POINTS points of three floats
+ * @n_points: (out) (optional): the points found, 0 while not aiming
+ * @target: (out caller-allocates) (array fixed-size=3) (optional): where
+ *   the arc would land
+ *
+ * The teleport arc of the last lf_vr_apply(): the off hand's throw,
+ * stopped at the first thing it hits.
+ *
+ * Returns: %TRUE when it lands on floor within %LF_VR_TELEPORT_RANGE
+ */
+gboolean
+lf_vr_get_teleport_arc(
+	LfVr   *self,
+	gfloat *points,
+	guint  *n_points,
+	gfloat *target
+);
+
+/**
+ * LF_VR_ARC_POINTS:
+ *
+ * The most points of a teleport arc.
+ */
+#define LF_VR_ARC_POINTS (64)
+
+/**
+ * lf_vr_binding_parse: (skip)
+ * @spec: a binding: comma separated "hand:button", hand being "main",
+ *   "off" or "any", button one of "a", "b", "x", "y", "menu", "grip",
+ *   "trigger", "stick"
+ * @error: return location for a #GError
+ *
+ * Checks a vr.bind-* value.  "none" (or empty) binds nothing.
+ *
+ * Returns: %TRUE when @spec parses
+ */
+gboolean
+lf_vr_binding_parse(
+	const gchar  *spec,
+	GError      **error
+);
+
+/**
+ * lf_vr_get_binding:
+ * @self: an #LfVr
+ * @action: an action
+ *
+ * Returns: (transfer none): the binding in force for @action, as typed
+ *   (a bad option value falls back to the default, with a warning)
+ */
+const gchar *
+lf_vr_get_binding(
+	LfVr       *self,
+	LfVrAction  action
+);
 
 /**
  * lf_vr_get_main_hand: (skip)

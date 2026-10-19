@@ -181,7 +181,15 @@ board_refresh(LfUiWindows *w)
 		text = lf_hunt_difficulty_get_label((LfHuntDifficulty)i);
 		label = (guint)state->difficulty == i ? g_strdup_printf("[%s]", lf_tr(text)) : g_strdup(text);
 		name = g_strdup_printf("%sDifficulty%u", LF_UI_HUNT_BOARD_WINDOW_NAME, i);
-		set_button(w, name, label, !state->vendor);
+		/* gaps (G10): on the vendor page the first button picks the armour slot the wares are made in */
+		if (state->vendor && i == 0 && hunts != NULL) {
+			g_autofree gchar *slot_label = NULL;
+
+			slot_label = g_strdup_printf("%s", lf_tr(lf_hunt_armor_slot_get_label(lf_hunts_get_vendor_slot(hunts))));
+			set_button(w, name, slot_label, TRUE);
+		} else {
+			set_button(w, name, label, !state->vendor);
+		}
 	}
 
 	/* --- the rows: offers at the difficulty, or the wares --- */
@@ -286,6 +294,10 @@ board_action(
 		return;
 	if (id == ID_PAGE) {
 		state->vendor = !state->vendor;
+	} else if (state->vendor && id == ID_DIFFICULTY) {
+		/* gaps (G10): the armour slot, round the eight */
+		lf_hunts_set_vendor_slot(hunts, (LfHuntArmorSlot)(((guint)lf_hunts_get_vendor_slot(hunts) + 1u) %
+		                                                    LF_HUNT_ARMOR_SLOT_COUNT));
 	} else if (id >= ID_DIFFICULTY && id < ID_DIFFICULTY + 3) {
 		state->difficulty = (LfHuntDifficulty)(id - ID_DIFFICULTY);
 	} else if (id == ID_RUMOUR) {

@@ -281,6 +281,31 @@ test_journey(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 }
 
+/* gaps (G10): travel.journey-collide sweeps the traveller through the capsule: the open road still takes it a
+ * good way, step by step, on the same clock */
+static void
+test_journey_collide(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfJourneyStop stop;
+	guint ran;
+
+	(void)data;
+	g_object_set(f->world.config, "travel-journey-collide", TRUE, NULL);
+	g_assert_true(lf_journey_travel_to(f->journey, 98, 200, LF_JOURNEY_MODE_RIDE, &error));
+	g_assert_no_error(error);
+	ran = run_journey(f, 3000);
+	g_assert_cmpuint(ran, >, 5);
+	g_assert_cmpfloat(lf_journey_get_distance(f->journey), >, 300.0);
+	/* it ended at the place on the way, the end, or a wall it met - never still travelling or in an error */
+	stop = lf_journey_get_stop(f->journey);
+	g_assert_true(stop == LF_JOURNEY_STOP_PLACE || stop == LF_JOURNEY_STOP_ARRIVED || stop == LF_JOURNEY_STOP_BLOCKED);
+	g_test_message("collide journey stopped: %s after %.0f m", lf_enum_to_nick(LF_TYPE_JOURNEY_STOP, (gint)stop),
+	               lf_journey_get_distance(f->journey));
+}
+
 /* --- the stop rules --- */
 
 static void
@@ -1002,6 +1027,7 @@ main(
 
 	g_test_add_func("/journey/laws", test_laws);
 	g_test_add("/journey/accelerated", Fixture, NULL, fixture_setup, test_journey, fixture_teardown);
+	g_test_add("/journey/collide", Fixture, NULL, fixture_setup, test_journey_collide, fixture_teardown);
 	g_test_add("/journey/stops", Fixture, NULL, fixture_setup, test_stops, fixture_teardown);
 	g_test_add("/journey/night", Fixture, NULL, fixture_setup, test_night, fixture_teardown);
 	g_test_add("/journey/autopilot", Fixture, NULL, fixture_setup, test_autopilot, fixture_teardown);

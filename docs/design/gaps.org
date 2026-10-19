@@ -430,6 +430,41 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets.
 - M18: no window script against a live realm — =tests/window/run-window.sh= starts only the game and =lf.online= has no log-in function; it needs the runner to start an isolated =librefall-server= for a script that asks for one and a scripted log-in.
 
+* (e) Closed by the gaps pass
+
+** G10 living world, UI, accessibility and VR (=feat/gaps-living-ui=)
+
+M13
+- U13.1 enchanting's masterwork does not raise an enchanted item's tier: closed.  =professions.enchant-masterwork=: =lf_professions_enchant_masterwork()= rolls at the enchanting skill when the item maker enchants and raises the tier a step ([[file:../professions/professions.org][professions/professions.org]]).
+- U13.2 the herald does not announce world quests: closed (the guidance UI connects to =LfWorldQuests::started=, =::completed=, =::expired=).
+- U13.3 a nightmare death is undone by a reload: closed behind =hunts.nightmare-permanent= (the death kept in the account's =hunt-nightmares.txt=); vendor armour random slot: closed (=lf_hunts_set_vendor_slot()=, the vendor page's slot button, =lf.hunts.buy(index, slot)=); torment minions wait outside: closed behind =hunts.minions-indoors=.
+- U13.4 the compass shows no gate or boss mark offline: closed (=HudCompassRaidMark= marks the open gate's portal, the plane's sigil stone and the nearest standing world boss offline).
+- U13.5 the furniture catalog's model ids are not checked against the data: closed (=lf_estate_check_furniture_models()=, =tests/arena2/test-arena2-furniture.c=, run against the real install: every id reads).
+- U13.7 animal bodies give no meat: closed (raw meat from skinning, the =roast-meat= recipe, survival food).
+- U13.8 probation blocks nothing: closed behind =law.probation-effects= (the guild withholds its services).
+- U13.9 activity rewards are gold only: closed behind =activities.gear-rewards= (tiered gear for a claimed bounty and a won bout); kill bounties count anywhere: closed behind =activities.bounty-region-kills=; tavern games and the arena bout not saved mid-game: closed (activities section 3, =games=); permadeath never deletes the ancestor's saves: closed behind =activities.permadeath-purge=.
+- U13.11 the rare mount has no rarity field: closed (=LfSteed.rarity=, steeds section 4, =steeds.rare-edge=); a wrecked building keeps its model whole: closed (=living.burnt-look=: the building's models are drawn charred when its town is built); furniture does not collide when a move ends on the player: closed (the piece is pushed out of the player's space).
+- Compatible-only: the quick-loot/tooltip overlap and the layout editor's boxes were moved to =feat/modern-ui= (below).
+
+M14
+- U14.8 the colour-blind filter on textures: closed (=a11y.colour-blind-textures=); the system cursor under the large pointer: closed (=a11y.hide-system-cursor=); high-contrast outline thin: closed (=a11y.outline-width=).
+- U14.7 teleport locomotion (=vr.locomotion=), the rebindable controller map (=vr.bind-*=), room-scale walking moving the body (=vr.room-scale=), weapon and spell sprites in the eyes (=vr.hand-sprites=), a virtual keyboard (=LfVrKeyboard=), third person allowed (=vr.allow-third-person=): closed, all tested on the simulated headset only.
+
+M8 U8.4
+- hit numbers for misses and heals: closed (=ui.hit-number-misses=, =ui.hit-number-heals=); world tooltips name action objects by what they do and unnamed people by trade or race.
+- The HUD layout editor boxes every piece / the quick-loot and tooltip overlap: moved to =feat/modern-ui= (it owns the default HUD layout and the no-overlap guarantee).  Not done here.
+
+M21
+- U21.4 a profession-material kind for the loot filter: closed (=material=, the smith's metals); the editor moving more than one threshold per rule: closed (the Field button).
+- U21.5 the 2D weather overlays in photos: closed; character poses: closed for the sprite body (the Pose row).
+- U21.2 the collections window previews on the first-person weapon and the Morrowind body too: closed.
+
+M10
+- U10.2 an accelerated journey carries the traveller through walls: closed behind =travel.journey-collide=.
+- U10.4 parkour: the climbing gate (=enhancements.parkour-climb-gate=), the free climb from the air (=enhancements.parkour-air-climb=), camera feel and sounds (=enhancements.parkour-feel=, =enhancements.parkour-sounds=) closed.
+
+*Seams for the integrator*: new HUD-visible things from this unit register through the existing HUD paths and place nothing by hand: the compass marks reuse =HudCompassRaidMark=, the hit-number miss/heal numbers are the existing floating numbers, the VR keyboard and hands are VR-only textures (no HUD pieces).  New config sections: none; new options are in each page's table.  Save changes: steeds 3 -> 4, activities 2 -> 3 (fixtures =steeds-gaps.yaml=, =activities-gaps.yaml=).  Enum/header additions are append-only (=LfVrAction=, =LfHuntArmorSlot=, =LfBodyPose=, =LF_PHOTO_ROW_POSE= inserted before the frame row, =LF_LOOT_KIND_MATERIAL= appended).
+
 * Merged branches' seams (M18/M19/M21)
 
 ** M18 (master =f77575af=: U18.1 .. U18.3 merged; U18.4 integration not written)

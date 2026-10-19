@@ -409,6 +409,40 @@ test_editor(
 	g_assert_nonnull(strstr(lf_ui_loot_filter_window_get_status(t->ui), "no threshold"));
 	g_assert_false(lf_ui_loot_filter_window_click(t->ui, "Row3Toggle"));    /* an empty row */
 
+	/* gaps: a rule with two thresholds moves both, by the Field button ("heavy and cheap": weight and value) */
+	{
+		guint i;
+
+		for (i = 0; i < 11; i++)
+			editor(t, "Template");
+		g_assert_nonnull(strstr(button_text(t, "LootFilterWindowTemplate"), "Heavy and cheap"));
+		editor(t, "Add");
+		rule = lf_loot_filter_get_rule(filter, 1);
+		g_assert_cmpfloat(rule->weight_min, ==, 10.0);
+		g_assert_cmpfloat(rule->value_max, ==, 50.0);
+		editor(t, "Row1More");    /* the main threshold: the first it has, the weight minimum */
+		g_assert_cmpfloat(rule->weight_min, ==, 11.0);
+		g_assert_cmpfloat(rule->value_max, ==, 50.0);
+		g_assert_cmpstr(button_text(t, "LootFilterWindowField"), ==, "- and + move: main threshold");
+		editor(t, "Field");    /* tier minimum: the rule has none */
+		g_assert_nonnull(strstr(button_text(t, "LootFilterWindowField"), "tier minimum"));
+		editor(t, "Row1More");
+		g_assert_nonnull(strstr(lf_ui_loot_filter_window_get_status(t->ui), "no tier minimum"));
+		for (i = 0; i < 5; i++)
+			editor(t, "Field");    /* value minimum .. value maximum */
+		g_assert_nonnull(strstr(button_text(t, "LootFilterWindowField"), "value maximum"));
+		editor(t, "Row1More");
+		g_assert_cmpfloat(rule->weight_min, ==, 11.0);
+		g_assert_cmpfloat(rule->value_max, ==, 60.0);
+		editor(t, "Row1Less");
+		editor(t, "Row1Less");
+		g_assert_cmpfloat(rule->value_max, ==, 40.0);
+		editor(t, "Field");    /* round to the main threshold */
+		g_assert_cmpstr(button_text(t, "LootFilterWindowField"), ==, "- and + move: main threshold");
+		editor(t, "Row1Remove");
+		g_assert_cmpuint(lf_loot_filter_get_rule_count(filter), ==, 1);
+	}
+
 	/* save: the profile file and the options (the config knows the profile) */
 	lf_loot_filter_set_name(filter, "Corpse Run");
 	editor(t, "Save");

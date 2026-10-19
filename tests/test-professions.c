@@ -1358,6 +1358,63 @@ meal_bundles(
  * fish Endurance; a better meal more and longer; one meal's buffs at a
  * time; they end on the game clock and are kept by the save.
  */
+/* gaps (G10): professions.enchant-masterwork raises an enchanted item's tier; the option off, nothing */
+static void
+test_enchant_masterwork(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autoptr(LfItem) item = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	LfProfessions *p;
+	guint rolled;
+	guint i;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	saves = g_build_filename(world.root, "saves", NULL);
+	g_object_set(world.config, "saves-dir", saves, "professions-enabled", TRUE, NULL);
+	session = lf_ts_world_new_session(&world);
+	{
+		g_autoptr(LfNewGameOptions) options = NULL;
+
+		options = lf_new_game_options_new_from_config(world.config);
+		g_assert_true(lf_new_game_start(session, options, &error));
+		g_assert_no_error(error);
+	}
+	p = lf_professions_get_for_session(session);
+	learn_at(p, "enchanting", 60);
+	item = lf_item_builder_create_random_weapon(lf_session_get_item_templates(session), 5, LF_MOBILE_GENDER_MALE,
+	                                            lf_session_get_random(session));
+	g_assert_nonnull(item);
+	lf_item_set_tier(item, LF_ITEM_TIER_COMMON);
+	random = lf_random_new(11);
+
+	/* classic: the option is off and no roll ever lifts the tier */
+	for (i = 0; i < 200; i++)
+		g_assert_false(lf_professions_enchant_masterwork(p, item, random));
+	g_assert_cmpint(lf_item_get_tier(item), ==, LF_ITEM_TIER_COMMON);
+
+	/* on: at skill 60 the chance is 20 + 3 * 50 = 170 per mille; the tier climbs one step a masterwork and stops at legendary */
+	g_object_set(world.config, "professions-enchant-masterwork", TRUE, NULL);
+	rolled = 0;
+	for (i = 0; i < 4000 && lf_item_get_tier(item) < LF_ITEM_TIER_LEGENDARY; i++) {
+		LfItemTier before = lf_item_get_tier(item);
+
+		if (lf_professions_enchant_masterwork(p, item, random)) {
+			rolled++;
+			g_assert_cmpint(lf_item_get_tier(item), ==, before + 1);
+		} else {
+			g_assert_cmpint(lf_item_get_tier(item), ==, before);
+		}
+	}
+	g_assert_cmpuint(rolled, ==, 4);    /* common -> uncommon -> rare -> epic -> legendary */
+	g_assert_cmpint(lf_item_get_tier(item), ==, LF_ITEM_TIER_LEGENDARY);
+	g_assert_false(lf_professions_enchant_masterwork(p, item, random));
+}
+
 static void
 test_meal_buffs(void)
 {
@@ -1474,5 +1531,6 @@ main(
 	g_test_add_func("/professions/gear-salvage", test_gear_bag);
 	g_test_add_func("/professions/session", test_session);
 	g_test_add_func("/professions/meal-buffs", test_meal_buffs);
+	g_test_add_func("/professions/enchant-masterwork", test_enchant_masterwork);
 	return g_test_run();
 }

@@ -92,6 +92,9 @@ GType lf_loot_tri_get_type(void) G_GNUC_CONST;
  * @LF_LOOT_KIND_DEED: house deeds
  * @LF_LOOT_KIND_DECOR: furniture, paintings, religious and useless items
  * @LF_LOOT_KIND_MISC: everything else
+ * @LF_LOOT_KIND_MATERIAL: the metals of the smith: Daggerfall's
+ *   metal ingredients, which the forge's professions treat as stock
+ *   (before it, they were %LF_LOOT_KIND_INGREDIENT)
  *
  * What an item is, for the loot filter.  Every item has exactly one
  * kind (lf_loot_classify_item()).  The nicks are YAML and script names.
@@ -113,7 +116,8 @@ typedef enum {
 	LF_LOOT_KIND_MAP,
 	LF_LOOT_KIND_DEED,
 	LF_LOOT_KIND_DECOR,
-	LF_LOOT_KIND_MISC
+	LF_LOOT_KIND_MISC,
+	LF_LOOT_KIND_MATERIAL
 } LfLootKind;
 
 GType lf_loot_kind_get_type(void) G_GNUC_CONST;

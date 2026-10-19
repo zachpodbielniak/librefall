@@ -27,6 +27,7 @@ struct _LfVrPanel {
 	gfloat   normal[3];     /* unit, towards the viewer */
 	gfloat   half_width;
 	gfloat   half_height;
+	gfloat   drop;          /* metres below the eyes */
 
 	/* the pointer */
 	gboolean on_panel;
@@ -47,6 +48,18 @@ lf_vr_panel_init(LfVrPanel *self)
 {
 	self->canvas_width = 1;
 	self->canvas_height = 1;
+	self->drop = LF_VR_PANEL_DROP;
+}
+
+void
+lf_vr_panel_set_drop(
+	LfVrPanel *self,
+	gfloat     drop
+){
+	g_return_if_fail(LF_IS_VR_PANEL(self));
+
+	if (isfinite(drop))
+		self->drop = drop;
 }
 
 LfVrPanel *
@@ -98,7 +111,7 @@ lf_vr_panel_place(
 
 	self->yaw = yaw;
 	self->centre[0] = head[0] + forward[0] * distance;
-	self->centre[1] = head[1] - LF_VR_PANEL_DROP;
+	self->centre[1] = head[1] - self->drop;
 	self->centre[2] = head[2] + forward[2] * distance;
 	/* forward x up = (-cos, 0, sin): the viewer's right */
 	self->right[0] = -forward[2];

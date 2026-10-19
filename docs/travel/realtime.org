@@ -36,7 +36,7 @@ In this order (Travel Options' =Update= keeps its own order, because the order i
 
 A pressed movement action (=move-forward=, =move-backward=, =strafe-left=, =strafe-right=, =jump=, =auto-run=; %LF_HOOK_INPUT_ACTION, early) stops it (=input=).
 
-The departure from the mod, as Daggerfall Online took it: only the traveller and the calendar are accelerated; the encounter pump, the foes and the weather stay on real time, so a journey is interrupted on its own honest clock and the terrain is never asked to load faster than it can (the hold).  The traveller is carried along the route rather than pushed through the capsule at a hundred times the step: walls and trees on the way are passed through, as the mod's x100 motor steps nearly do.
+The departure from the mod, as Daggerfall Online took it: only the traveller and the calendar are accelerated; the encounter pump, the foes and the weather stay on real time, so a journey is interrupted on its own honest clock and the terrain is never asked to load faster than it can (the hold).  The traveller is carried along the route rather than pushed through the capsule at a hundred times the step: walls and trees on the way are passed through, as the mod's x100 motor steps nearly do.  With =travel.journey-collide= (gaps, off) the traveller is swept through the character's capsule instead, two metres a step (=lf_collision_world_move_capsule()=, the motor's radius, height, step height and slope): the journey keeps to the ground the collision world lets it, and when less than half a step gets through a wall or a tree is in the way and the journey stops (=blocked=, "Something blocks the way"); a route point within half a metre counts as reached.
 
 * Stopping and going on
 

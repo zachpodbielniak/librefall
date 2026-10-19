@@ -111,6 +111,13 @@ body_follow_player(
 	lf_camera_rig_get_player_position(rig, position);
 	lf_camera_rig_get_look(rig, &yaw, NULL);
 	body_follow_character(self);
+	/* gaps (G10): photo mode's pose */
+	{
+		LfSession *session = lf_game_get_session(self->game);
+		LfPhoto *photo = session != NULL ? lf_photo_get_for_session(session) : NULL;
+
+		lf_player_body_set_pose(self->body, photo != NULL ? lf_photo_get_pose(photo) : LF_BODY_POSE_STAND);
+	}
 	lf_player_body_update(self->body, position, yaw, lf_hook_event_get_double(event, "delta", 0.0));
 	return FALSE;
 }

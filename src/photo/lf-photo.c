@@ -69,6 +69,7 @@ G_DEFINE_ENUM_TYPE(LfPhotoRow, lf_photo_row,
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_LUT, "lut"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_TIME, "time"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_WEATHER, "weather"),
+	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_POSE, "pose"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_FRAME, "frame"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_GRID, "grid"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_HUD, "hud"),
@@ -97,6 +98,7 @@ struct _LfPhoto {
 
 	guint         lut_index;
 	LrgColorLut  *luts[LF_LOOK_LUT_COUNT];
+	LfBodyPose    pose;            /* the third-person body's pose while photo mode runs (gaps) */
 
 	/* M21 integration: the look, lens and frame of the last time, read from the profile's photo.yaml on the first entering
 	 * of a run and written on every leaving */
@@ -873,6 +875,7 @@ lf_photo_exit(LfPhoto *self)
 	self->frozen = FALSE;
 	self->hud_hidden = FALSE;
 	self->exiting = FALSE;
+	self->pose = LF_BODY_POSE_STAND;
 	/* M21 integration: the look, lens and frame are there again next
 	 * time, also after a restart */
 	save_choices(self);
@@ -998,6 +1001,26 @@ lf_photo_set_lut_index(
 	lrg_photo_look_set_lut(look, self->luts[index - 1]);
 }
 
+/* --- the pose (gaps) --- */
+
+LfBodyPose
+lf_photo_get_pose(LfPhoto *self)
+{
+	g_return_val_if_fail(LF_IS_PHOTO(self), LF_BODY_POSE_STAND);
+
+	return lrg_photo_mode_is_active(self->mode) ? self->pose : LF_BODY_POSE_STAND;
+}
+
+void
+lf_photo_set_pose(
+	LfPhoto    *self,
+	LfBodyPose  pose
+){
+	g_return_if_fail(LF_IS_PHOTO(self));
+
+	self->pose = (guint)pose < LF_BODY_POSE_COUNT ? pose : LF_BODY_POSE_STAND;
+}
+
 /* --- the rows --- */
 
 guint
@@ -1057,6 +1080,7 @@ lf_photo_row_get_label(LfPhotoRow row)
 	case LF_PHOTO_ROW_LUT:        return "Colour look";
 	case LF_PHOTO_ROW_TIME:       return "Time of day";
 	case LF_PHOTO_ROW_WEATHER:    return "Weather";
+	case LF_PHOTO_ROW_POSE:       return "Pose";
 	case LF_PHOTO_ROW_FRAME:      return "Frame";
 	case LF_PHOTO_ROW_GRID:       return "Grid";
 	case LF_PHOTO_ROW_HUD:        return "Game HUD";
@@ -1156,6 +1180,8 @@ lf_photo_row_get_value(
 		text = lrg_photo_mode_get_weather(self->mode);
 		return g_strdup_printf("%s%s", text != NULL ? text : "?",
 		                       lrg_photo_mode_get_weather_override(self->mode) != NULL ? " *" : "");
+	case LF_PHOTO_ROW_POSE:
+		return g_strdup(lf_body_pose_get_label(self->pose));
 	case LF_PHOTO_ROW_FRAME:
 		return g_strdup(lrg_photo_frame_get_label(lrg_photo_mode_get_frame(self->mode)));
 	case LF_PHOTO_ROW_GRID:
@@ -1286,6 +1312,9 @@ lf_photo_row_step(
 				index = i;
 		return lrg_photo_mode_set_weather(self->mode, weather_ids[wrap_index(n, index, direction)]);
 	}
+	case LF_PHOTO_ROW_POSE:
+		lf_photo_set_pose(self, (LfBodyPose)wrap_index(LF_BODY_POSE_COUNT, (guint)self->pose, direction));
+		return TRUE;
 	case LF_PHOTO_ROW_FRAME:
 		index = wrap_index(5, (guint)lrg_photo_mode_get_frame(self->mode), direction);
 		lrg_photo_mode_set_frame(self->mode, (LrgPhotoFrame)index);

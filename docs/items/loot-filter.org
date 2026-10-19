@@ -42,7 +42,7 @@ The filter acts on corpses and treasure piles only (=lf_loot_filter_applies_to()
 | =value-min=, =value-max= | the value in gold of the whole stack is within the bounds; gold counts as its amount |
 | =weight-min=, =weight-max= | the weight in kilograms of the whole stack |
 | =value-per-weight-min=, =value-per-weight-max= | gold per kilogram; a weightless item with a value is infinitely good, a weightless worthless one is 0 |
-| =kinds= | the item's =LfLootKind= is in the list: =weapon=, =armor=, =clothing=, =jewellery=, =magic-item=, =artifact=, =book=, =potion=, =ingredient= (the plants, creature parts, metals and miscellaneous reagents M13's professions and alchemy use), =gem=, =quest=, =gold=, =currency=, =map=, =deed=, =decor=, =misc= |
+| =kinds= | the item's =LfLootKind= is in the list: =weapon=, =armor=, =clothing=, =jewellery=, =magic-item=, =artifact=, =book=, =potion=, =ingredient= (the plants, creature parts and miscellaneous reagents alchemy uses), =material= (the smith's metals: Daggerfall's metal ingredients, which were =ingredient= before the gaps pass), =gem=, =quest=, =gold=, =currency=, =map=, =deed=, =decor=, =misc= |
 | =slots= | the item's equipment slot class (=lf_loot_item_slot()=): =head=, =chest=, =arm=, =gloves=, =legs=, =feet=, =cloak=, =hand=, =amulet=, =ring=, =bracelet=, =bracer=, =mark=, =crystal= (paired slots are one) |
 | =materials= | the material nick (=lf_loot_item_material()=): =leather=, =chain= or one of the ten metals =iron= .. =daedric= of armour and weapons (arrows have none) |
 | =armor-weights= | armour of the weight class =leather=, =chain= or =plate= (=lf_armor_weight_for_item()=) |
@@ -52,7 +52,7 @@ The filter acts on corpses and treasure piles only (=lf_loot_filter_applies_to()
 | =usable= | =true= / =false=: the character can use it: see "Seams" |
 | =predicates= | every named custom predicate holds: see "Mods" |
 
-M13's profession materials (ore, hide, herbs gathered by the professions) never lie in containers: they go straight into the materials bag.  What does lie in a container, the ingredients and metals, is =kind: ingredient=.  A mod that wants to treat a particular item as "a material" uses a predicate.
+M13's profession materials (ore, hide, herbs gathered by the professions) never lie in containers: they go straight into the materials bag.  What does lie in a container, the ingredients and metals, is =kind: ingredient= and =kind: material=.  A mod that wants to treat a particular item as "a material" uses a predicate.
 
 * Seams
 
@@ -114,7 +114,7 @@ rules:
 
 * The editor window
 
-=LF_UI_WINDOW_KIND_LOOT_FILTER= (=src/ui/windows/lootfilter/lf-ui-loot-filter-window.c=, built the first time it opens like the Overhauls picker).  Eight rules a page; per rule: On / Off, the action (a click cycles =take=, =show=, =hide=, =leave=), =-= and =+= (move the rule's main threshold: the tier minimum, else the value minimum along 1, 5, 10, 25, 50, 100, 250, 500, 1000 ..., the gold-per-kilogram minimum by 5, the weight minimum by 1, the tier or value maximum), =^= and =v= (reorder) and =x= (delete).  Below: *Preset* (cycles and applies the presets), *Filter: on/off*, *Else: <action>* (the default action), *Add* with *New: <quick rule>* (a cycling list of fifteen: quest items, gold, tier thresholds, value, gold per kilogram, junk, weapons, armour, ingredients, enchanted, new looks, usable, heavy and cheap), *Save* (writes the profile file and the two options), *Profile* (loads the next saved profile) and Previous / Next / Close.  Every part is a button (no text entry, no drag), so it is playable with a pad and with the mouse; the edits act at once and the loot window behind refreshes.
+=LF_UI_WINDOW_KIND_LOOT_FILTER= (=src/ui/windows/lootfilter/lf-ui-loot-filter-window.c=, built the first time it opens like the Overhauls picker).  Eight rules a page; per rule: On / Off, the action (a click cycles =take=, =show=, =hide=, =leave=), =-= and =+= (move the rule's threshold: the main one, or the one the *Field* button picked, see below; the tier minimum, else the value minimum along 1, 5, 10, 25, 50, 100, 250, 500, 1000 ..., the gold-per-kilogram minimum by 5, the weight minimum by 1, the tier or value maximum), =^= and =v= (reorder) and =x= (delete).  Below: *Preset* (cycles and applies the presets), *Filter: on/off*, *Else: <action>* (the default action), *Add* with *New: <quick rule>* (a cycling list of fifteen: quest items, gold, tier thresholds, value, gold per kilogram, junk, weapons, armour, ingredients, enchanted, new looks, usable, heavy and cheap), *Save* (writes the profile file and the two options), *Profile* (loads the next saved profile) and Previous / Next / Close.  Every part is a button (no text entry, no drag), so it is playable with a pad and with the mouse; the edits act at once and the loot window behind refreshes.
 
 * Script API and hooks
 
@@ -128,3 +128,7 @@ Two hook points, appended ([[file:../hooks/reference.org][hooks/reference.org]])
 * Tests
 
 =tests/test-loot-filter.c=: item classification, slot and material; every predicate (rarity, value, weight, value per weight, kind, slot, material, armour weight, enchanted, text, new appearance, usable, custom predicates) and their conjunction; the built-in usable test against a career's forbidden flags; first-match order, moving, disabling, removing and the default action; quest-item and gold safety under hide and leave, rules, defaults and a mod's hook; the two hooks; the YAML round trip of a rule with every condition and of a profile; two dozen bad profiles (each failing with a message naming the key and leaving the filter unchanged); =add_rule_from_yaml= replacing by name; the four presets' behaviour; profile files (safe names, save, list, load, a saved profile beating a preset, a broken file, delete, the options written into a config file); and the loot system (classic: all listed and taken; filtered: visible lists, "show hidden", take all leaving hidden items but never gold or quest items, take on opening with the sound, auto-take off, hidden items taken on demand, dropped and shop containers never filtered; a realm's remote body filtered like a corpse, its takes asked of the realm).  =tests/test-loot-filter-window.c= drives the editor and the loot window on the synthetic session.
+
+* The editor's field button (gaps)
+
+The editor had one threshold per rule: a rule with two ("heavy and cheap": a weight minimum and a value maximum) could edit only the first.  The *Field* button (under the quick rules) cycles which threshold =-= and =+= move: the rule's main one (as before), the tier minimum, the value minimum, the gold per kilogram, the weight minimum, the tier maximum or the value maximum, for every rule in the list; a rule without the picked threshold says so in the status line.

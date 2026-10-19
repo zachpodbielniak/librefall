@@ -16,9 +16,11 @@
 
 #include "librefall.h"
 #include "save/lf-save-migrations-private.h"
+#include "items/lf-items-private.h"
 
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
 
 #define HUNTS_DATA_KEY  "lf-hunts"
 #define PREY_DATA_KEY   "lf-hunt-prey"
@@ -114,6 +116,7 @@ struct _LfHunts {
 	gint        currency;
 	guint       next_hunt;
 	guint       completed[3];
+	LfHuntArmorSlot vendor_slot;   /* the armour the vendor makes (gaps), not saved */
 	GArray     *taken;             /* guint32 offer seeds */
 	guint64     rumour_day;        /* the game day + 1 of the last rumour, 0 none */
 	Hunt       *hunt;              /* nullable */
@@ -1351,6 +1354,9 @@ foes_may_stand(LfHunts *self)
 
 	world = world_of(self);
 	space = world != NULL ? lf_world_get_space(world) : LF_SPACE_NONE;
+	/* gaps (G10): hunts.minions-indoors: the brood follows its quarry into a building */
+	if (space == LF_SPACE_INTERIOR && option_bool(self, "hunts-minions-indoors", FALSE))
+		return TRUE;
 	return space == LF_SPACE_EXTERIOR || space == LF_SPACE_DUNGEON;
 }
 
@@ -1361,6 +1367,7 @@ send_minions(LfHunts *self)
 	LfEntityManager *entities;
 	LfEntity *player;
 	gfloat feet[3];
+	gfloat ring;
 	guint count;
 	guint sent;
 	guint i;
@@ -1371,6 +1378,8 @@ send_minions(LfHunts *self)
 		return 0;
 	lf_entity_get_position(player, feet);
 	count = MIN(lf_hunt_minion_count(lf_prey_get_difficulty(self->hunt->prey)), LF_HUNT_MINIONS_MAX);
+	/* a room is small: indoors they come in at three metres, not seven */
+	ring = world_of(self) != NULL && lf_world_get_space(world_of(self)) == LF_SPACE_INTERIOR ? 3.0f : 7.0f;
 	sent = 0;
 	for (i = 0; i < count; i++) {
 		LfEnemy *minion;
@@ -1378,9 +1387,9 @@ send_minions(LfHunts *self)
 		gfloat angle;
 
 		angle = (gfloat)i * 2.0f * (gfloat)G_PI / (gfloat)count;
-		spot[0] = feet[0] + cosf(angle) * 7.0f;
+		spot[0] = feet[0] + cosf(angle) * ring;
 		spot[1] = feet[1];
-		spot[2] = feet[2] + sinf(angle) * 7.0f;
+		spot[2] = feet[2] + sinf(angle) * ring;
 		self->spawning_minion = TRUE;
 		minion = lf_entity_manager_spawn_enemy(entities, lf_prey_get_mobile_id(self->hunt->prey), spot, NULL);
 		self->spawning_minion = FALSE;
@@ -1532,13 +1541,43 @@ sync_curse_hooks(LfHunts *self)
  * The end
  * ========================================================================= */
 
-/* the kill's piece of gear: a weapon or armour of the tier at its level */
+/* the DFU Armor template indices of a vendor slot: Cuirass 0, Gauntlets 1, Greaves 2, Left and Right
+ * Pauldron 3 and 4, Helm 5, Boots 6, Buckler 7, Round, Kite and Tower Shield 8 .. 10 */
+static gint
+slot_template(
+	LfHuntArmorSlot slot,
+	LfRandom       *random
+){
+	switch (slot) {
+	case LF_HUNT_ARMOR_CUIRASS:
+		return 0;
+	case LF_HUNT_ARMOR_GAUNTLETS:
+		return 1;
+	case LF_HUNT_ARMOR_GREAVES:
+		return 2;
+	case LF_HUNT_ARMOR_PAULDRON:
+		return 3 + lf_random_range(random, 0, 2);
+	case LF_HUNT_ARMOR_HELM:
+		return 5;
+	case LF_HUNT_ARMOR_BOOTS:
+		return 6;
+	case LF_HUNT_ARMOR_SHIELD:
+		return 7 + lf_random_range(random, 0, 4);
+	case LF_HUNT_ARMOR_ANY:
+	default:
+		return -1;
+	}
+}
+
+/* the kill's piece of gear: a weapon or armour of the tier at its level; armour in the vendor's slot when
+ * one is chosen (@slot) */
 static LfItem *
 make_piece(
-	LfHunts    *self,
-	gint        kind,
-	LfItemTier  tier,
-	guint64     seed
+	LfHunts         *self,
+	gint             kind,
+	LfItemTier       tier,
+	guint64          seed,
+	LfHuntArmorSlot  slot
 ){
 	g_autoptr(LfRandom) random = NULL;
 	LfItemTemplateTable *templates;
@@ -1555,8 +1594,22 @@ make_piece(
 	level = player_level(self);
 	gender = player != NULL ? lf_entity_get_gender(player) : LF_MOBILE_GENDER_MALE;
 	random = lf_random_new(seed);
-	item = kind == 2 ? lf_item_builder_create_random_armor(templates, level, gender, random)
-	                 : lf_item_builder_create_random_weapon(templates, level, gender, random);
+	item = NULL;
+	if (kind == 2 && slot != LF_HUNT_ARMOR_ANY) {
+		g_autoptr(GError) error = NULL;
+		gint template_index;
+
+		/* the group index of the piece in the armour group: the DFU Armor order */
+		template_index = slot_template(slot, random);
+		item = lf_item_new_with_gender(templates, LF_ITEM_GROUP_ARMOR, template_index,
+		                               lf_formulas_random_armor_material(level, random),
+		                               gender == LF_MOBILE_GENDER_FEMALE, &error);
+		if (item == NULL)
+			g_warning("hunts: the vendor's %s: %s", lf_hunt_armor_slot_get_label(slot), error->message);
+	}
+	if (item == NULL)
+		item = kind == 2 ? lf_item_builder_create_random_armor(templates, level, gender, random)
+		                 : lf_item_builder_create_random_weapon(templates, level, gender, random);
 	if (item == NULL)
 		return NULL;
 	gear = lf_gear_get_for_session(self->session);
@@ -1601,7 +1654,7 @@ end_hunt(
 		if (player != NULL)
 			lf_entity_set_gold(player, lf_entity_get_gold(player) + gold);
 		reward = make_piece(self, (gint)(lf_prey_get_seed(hunt->prey) & 1u) + 1, lf_hunt_reward_tier(difficulty),
-		                    (guint64)lf_prey_get_seed(hunt->prey) ^ 0x68756e74000000ull);
+		                    (guint64)lf_prey_get_seed(hunt->prey) ^ 0x68756e74000000ull, LF_HUNT_ARMOR_ANY);
 		if (reward != NULL) {
 			lf_item_set_identified(reward, TRUE);
 			corpse = enemy != NULL && lf_prey_get_revenant_id(hunt->prey) == 0 ? lf_enemy_get_corpse(enemy) : NULL;
@@ -1697,6 +1750,58 @@ on_revenant_returned(
 	return FALSE;
 }
 
+/*
+ * Gaps (G10): hunts.nightmare-permanent.  A nightmare hunt that killed the
+ * player fails in the running session; classic death-and-reload used to
+ * restore the hunt as last saved.  The seeds of the nightmare hunts that
+ * killed the account's characters are kept in the profile's data
+ * directory (NIGHTMARE_FILE, one hex seed a line); a hunt restored by a
+ * load whose seed is there is failed again as soon as the load is done.
+ */
+#define NIGHTMARE_FILE "hunt-nightmares.txt"
+
+static gboolean
+nightmare_listed(guint32 seed)
+{
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *needle = NULL;
+
+	path = lf_profile_build_data_path(lf_profile_get_active(), NIGHTMARE_FILE);
+	if (!g_file_get_contents(path, &text, NULL, NULL))
+		return FALSE;
+	needle = g_strdup_printf("\n%08x\n", seed);
+	{
+		g_autofree gchar *framed = g_strconcat("\n", text, "\n", NULL);
+
+		return strstr(framed, needle) != NULL;
+	}
+}
+
+static void
+remember_nightmare(
+	LfHunts *self,
+	guint32  seed
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *grown = NULL;
+	g_autofree gchar *dir = NULL;
+
+	(void)self;
+	if (nightmare_listed(seed))
+		return;
+	path = lf_profile_build_data_path(lf_profile_get_active(), NIGHTMARE_FILE);
+	dir = g_path_get_dirname(path);
+	(void)g_mkdir_with_parents(dir, 0755);
+	if (!g_file_get_contents(path, &text, NULL, NULL))
+		text = g_strdup("");
+	grown = g_strdup_printf("%s%08x\n", text, seed);
+	if (!g_file_set_contents(path, grown, -1, &error))
+		g_warning("hunts: cannot keep the nightmare death in %s: %s", path, error->message);
+}
+
 static gboolean
 on_player_died(
 	LfHookEvent *event,
@@ -1706,8 +1811,12 @@ on_player_died(
 
 	(void)event;
 	self = LF_HUNTS(user_data);
-	if (self->hunt != NULL && lf_prey_get_difficulty(self->hunt->prey) == LF_HUNT_DIFFICULTY_NIGHTMARE)
+	if (self->hunt != NULL && lf_prey_get_difficulty(self->hunt->prey) == LF_HUNT_DIFFICULTY_NIGHTMARE) {
+		/* gaps (G10): hunts.nightmare-permanent: the death is written to the account so a load cannot undo it */
+		if (option_bool(self, "hunts-nightmare-permanent", FALSE))
+			remember_nightmare(self, lf_prey_get_seed(self->hunt->prey));
 		end_hunt(self, LF_HUNT_OUTCOME_FAILED, NULL);
+	}
 	return FALSE;
 }
 
@@ -1800,7 +1909,8 @@ lf_hunts_vendor_buy(
 		discover(self, LF_HUNT_SIGN_RUMOUR);
 		return TRUE;
 	}
-	item = make_piece(self, ware->kind, ware->tier, ((guint64)self->salt << 16) ^ (guint64)now_of(self) ^ index);
+	item = make_piece(self, ware->kind, ware->tier, ((guint64)self->salt << 16) ^ (guint64)now_of(self) ^ index,
+	                 self->vendor_slot);
 	if (item == NULL || player_of(self) == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "the hunt vendor has nothing to sell you");
 		return FALSE;
@@ -1812,6 +1922,34 @@ lf_hunts_vendor_buy(
 	if (out_item != NULL)
 		*out_item = (LfItem *)g_object_ref(item);
 	return TRUE;
+}
+
+void
+lf_hunts_set_vendor_slot(
+	LfHunts         *self,
+	LfHuntArmorSlot  slot
+){
+	g_return_if_fail(LF_IS_HUNTS(self));
+
+	self->vendor_slot = (guint)slot < LF_HUNT_ARMOR_SLOT_COUNT ? slot : LF_HUNT_ARMOR_ANY;
+}
+
+LfHuntArmorSlot
+lf_hunts_get_vendor_slot(LfHunts *self)
+{
+	g_return_val_if_fail(LF_IS_HUNTS(self), LF_HUNT_ARMOR_ANY);
+
+	return self->vendor_slot;
+}
+
+const gchar *
+lf_hunt_armor_slot_get_label(LfHuntArmorSlot slot)
+{
+	static const gchar *const labels[LF_HUNT_ARMOR_SLOT_COUNT] = {
+		"Any piece", "Cuirass", "Gauntlets", "Greaves", "Pauldron", "Helm", "Boots", "Shield"
+	};
+
+	return (guint)slot < LF_HUNT_ARMOR_SLOT_COUNT ? labels[slot] : labels[0];
 }
 
 /* =========================================================================
@@ -2322,6 +2460,14 @@ on_load(
 			self->hunt->prey_load_id = 0;
 			g_clear_pointer(&self->hunt->prey_space, g_free);
 		}
+	}
+	/* gaps (G10): a nightmare that already killed this account's character cannot be undone by a load */
+	if (self->hunt != NULL && option_bool(self, "hunts-nightmare-permanent", FALSE) &&
+	    lf_prey_get_difficulty(self->hunt->prey) == LF_HUNT_DIFFICULTY_NIGHTMARE &&
+	    nightmare_listed(lf_prey_get_seed(self->hunt->prey))) {
+		if (self->session != NULL)
+			lf_session_post_message(self->session, "The nightmare that killed you has taken the hunt for good.");
+		end_hunt(self, LF_HUNT_OUTCOME_FAILED, NULL);
 	}
 	touch(self);
 	return FALSE;

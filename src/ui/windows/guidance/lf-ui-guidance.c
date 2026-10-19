@@ -62,6 +62,8 @@ typedef struct {
 	/* M19 (U19.4): the big content's (gates of the Elite grades, serpents, keepers) */
 	GWeakRef   content;
 	gulong     content_id;
+	/* gaps (G10): the world quests' board and fates (connected once, with the UI as the signal's object) */
+	gboolean   quests_hooked;
 	/* the view */
 	gboolean   view_valid;
 	gfloat     eye[3];
@@ -222,6 +224,46 @@ on_event_announce(
 	gpointer     user_data
 ){
 	(void)source;
+	lf_ui_guidance_push_herald(LF_UI_MANAGER(user_data), text);
+}
+
+/* gaps (G10): the herald announces world quests: one taken up, finished and lapsed */
+static void
+on_world_quest_started(
+	LfWorldQuests *quests,
+	LfWorldQuest  *quest,
+	gpointer       user_data
+){
+	g_autofree gchar *text = NULL;
+
+	(void)quests;
+	text = g_strdup_printf("World quest: %s (%s)", lf_world_quest_get_title(quest), lf_world_quest_get_region_name(quest));
+	lf_ui_guidance_push_herald(LF_UI_MANAGER(user_data), text);
+}
+
+static void
+on_world_quest_completed(
+	LfWorldQuests *quests,
+	LfWorldQuest  *quest,
+	gpointer       user_data
+){
+	g_autofree gchar *text = NULL;
+
+	(void)quests;
+	text = g_strdup_printf("World quest done: %s", lf_world_quest_get_title(quest));
+	lf_ui_guidance_push_herald(LF_UI_MANAGER(user_data), text);
+}
+
+static void
+on_world_quest_expired(
+	LfWorldQuests *quests,
+	LfWorldQuest  *quest,
+	gpointer       user_data
+){
+	g_autofree gchar *text = NULL;
+
+	(void)quests;
+	text = g_strdup_printf("World quest lapsed: %s", lf_world_quest_get_title(quest));
 	lf_ui_guidance_push_herald(LF_UI_MANAGER(user_data), text);
 }
 
@@ -765,6 +807,16 @@ lf_ui_guidance_update(
 		g_weak_ref_set(&state->content, lf_big_content_get_for_session(session));
 		state->content_id = g_signal_connect(lf_big_content_get_for_session(session), "announce",
 		                                     G_CALLBACK(on_event_announce), ui);
+	}
+
+	/* gaps (G10): the world quests' fates reach the herald */
+	if (session != NULL && !state->quests_hooked && lf_world_quests_get_for_session(session) != NULL) {
+		LfWorldQuests *quests = lf_world_quests_get_for_session(session);
+
+		state->quests_hooked = TRUE;
+		g_signal_connect_object(quests, "started", G_CALLBACK(on_world_quest_started), ui, 0);
+		g_signal_connect_object(quests, "completed", G_CALLBACK(on_world_quest_completed), ui, 0);
+		g_signal_connect_object(quests, "expired", G_CALLBACK(on_world_quest_expired), ui, 0);
 	}
 
 	/* the herald and the questions run with or without the guidance */

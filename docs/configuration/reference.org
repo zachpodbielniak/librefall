@@ -451,6 +451,19 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =vr.ui-width= | number | =1.6000000000000001= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
 | =vr.swing-speed= | number | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
 | =vr.main-hand= | enum | =right= | left, right | The hand that aims, swings, activates and turns (right or left); the other moves and casts |
+| =vr.locomotion= | enum | =smooth= | smooth, teleport | How you move: smooth (the off hand's stick walks) or teleport (push the stick forward to aim an arc from the off hand, let go to blink there; the stick moves nothing) (gaps) |
+| =vr.room-scale= | boolean | =false= |  | Room-scale walking: stepping in your room walks the character the same step (stopped by walls), instead of moving only the view (gaps) |
+| =vr.bind-activate= | string | ="main:a"= |  | The controller button that activates along the aim: hand:button, hand main, off or any, button a, b, x, y, menu, grip, trigger or stick; several separated by commas, none for no button (gaps) |
+| =vr.bind-jump= | string | ="main:b"= |  | The controller button that jumps (same form as vr.bind-activate) (gaps) |
+| =vr.bind-recenter= | string | ="main:stick"= |  | The controller button that recentres and recalibrates the height (same form as vr.bind-activate) (gaps) |
+| =vr.bind-ready-weapon= | string | ="off:a"= |  | The controller button that draws or sheathes the weapon (same form as vr.bind-activate) (gaps) |
+| =vr.bind-menu= | string | ="any:menu,off:b"= |  | The controller button that backs out of a window or opens the pause menu (same form as vr.bind-activate) (gaps) |
+| =vr.bind-cast= | string | ="off:trigger"= |  | The controller button that casts the ready spell, or readies the last one (same form as vr.bind-activate; the off hand's thrust always casts) (gaps) |
+| =vr.bind-run= | string | ="off:stick"= |  | The controller button held to run (same form as vr.bind-activate) (gaps) |
+| =vr.allow-third-person= | boolean | =false= |  | Let the third-person camera stand in a headset (the view then follows the character from behind; off: the headset is always the character's eyes) (gaps) |
+| =vr.hand-sprites= | boolean | =true= |  | Draw the first-person weapon and the casting hand in both eyes, on the main hand (gaps) |
+| =ui.hit-number-misses= | boolean | =false= |  | With ui.hit-numbers: a blow of yours that misses shows a grey "Miss" on the foe (gaps) |
+| =ui.hit-number-heals= | boolean | =false= |  | With ui.hit-numbers: health you get back (a potion, a spell, a rest) shows a green number at your feet (gaps) |
 | =a11y.reduced-motion= | boolean | =false= |  | Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength (M14) |
 | =a11y.flash-intensity= | number | =1= | 0 .. 1 | The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); a11y.reduced-motion caps it at 0.25 (M14) |
 | =a11y.colour-blind= | enum | =off= | off, protanopia, deuteranopia, tritanopia | A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours: off, protanopia, deuteranopia or tritanopia (M14) |
@@ -520,3 +533,20 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
+| =activities.permadeath-purge= | boolean | =false= |  | With activities.permadeath: the death deletes every save slot of the dead character, so no load brings the ancestor back (the heir's saves stay) |
+| =living.burnt-look= | boolean | =true= |  | A building wrecked by a raid (living.raid-damage) is drawn charred (its models darkened) the next time its town is built |
+| =steeds.rare-edge= | integer | =0= | 0 .. 50 | Percent a rare mount (a world quest's reward) runs faster than a common horse (0: its bond is the whole edge) |
+| =activities.gear-rewards= | boolean | =false= |  | A claimed bounty and a won arena bout also pay a piece of gear that rolls a tier (with loot.tiers; otherwise a plain piece) in addition to the gold |
+| =activities.bounty-region-kills= | boolean | =false= |  | A kill bounty counts only the beasts killed in the region of the board that posted it (otherwise anywhere) |
+| =professions.enchant-masterwork= | boolean | =false= |  | With professions.enabled: an item the item maker enchants may come out a tier better (a masterwork roll at the enchanting skill) |
+| =a11y.colour-blind-textures= | boolean | =false= |  | With a11y.colour-blind: the UI's textures (the classic art, icons, borders) are recoloured by the filter too, not only its text and fills |
+| =a11y.outline-width= | number | =0.34000000000000002= | 0.1 .. 2 | With a11y.high-contrast: how thick the black outline round text is, in UI units (a unit is a pixel of the 320 x 200 canvas; never thinner than one screen pixel) (gaps) |
+| =a11y.hide-system-cursor= | boolean | =true= |  | With a11y.high-contrast: hide the operating system's mouse pointer while the large yellow pointer is drawn, so there is only one (gaps) |
+| =travel.journey-collide= | boolean | =false= |  | An accelerated journey carries the traveller through the character's collision a couple of metres at a time, so a wall or a tree on the way stops it ("blocked") instead of being passed through (gaps) |
+| =hunts.nightmare-permanent= | boolean | =false= |  | A nightmare hunt that kills you stays failed: the death is kept with the account, so loading a save from before it fails the hunt again (gaps) |
+| =hunts.minions-indoors= | boolean | =false= |  | A hard or nightmare prey's brood (torment) comes for you inside a building too, three metres from you, instead of waiting until you are outside (gaps) |
+| =law.probation-effects= | boolean | =false= |  | With law.guild-probation: while you are on probation with a guild it withholds its services (training, the spellmaker, the potion and item makers, its trade) until the probation ends (gaps) |
+| =enhancements.parkour-air-climb= | boolean | =false= |  | With enhancements.parkour-free-climb: a sheer wall grasped in a jump or a fall (Forward and Jump held) starts the free climb too, not only from the ground (gaps) |
+| =enhancements.parkour-climb-gate= | integer | =0= | 0 .. 100 | The Climbing skill the free climb asks for before it takes hold of a wall (0: none; Roleplay and Realism's climbing gate) (gaps) |
+| =enhancements.parkour-feel= | boolean | =false= |  | The view sways a little as parkour moves catch, land on top and leap (reduced by a11y.reduced-motion) (gaps) |
+| =enhancements.parkour-sounds= | boolean | =false= |  | Parkour moves sound: a hand slap on a catch, a footfall on top, a swing for a vault or a leap, handholds while climbing (Daggerfall's own clips) (gaps) |

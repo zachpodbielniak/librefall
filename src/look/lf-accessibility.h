@@ -220,6 +220,32 @@ lf_a11y_high_contrast_fill(
 );
 
 /**
+ * lf_a11y_get_colour_blind_textures:
+ * @config: an #LfConfig
+ *
+ * Returns: whether a11y.colour-blind-textures is on: the UI's textures
+ *   (the classic art, icons) are recoloured by the colour-blind filter
+ *   too, not only its text and fills
+ */
+gboolean
+lf_a11y_get_colour_blind_textures(LfConfig *config);
+
+/**
+ * lf_a11y_filter_image: (skip)
+ * @filter: a configured filter
+ * @image: a graylib image (RGBA8 pixels)
+ *
+ * Recolours every pixel of @image in place through the filter's CPU
+ * reference (alpha untouched): what a UI texture goes through under
+ * a11y.colour-blind-textures.
+ */
+void
+lf_a11y_filter_image(
+	LrgColorblindFilter *filter,
+	GrlImage            *image
+);
+
+/**
  * lf_a11y_configure_colour_blind: (skip)
  * @config: an #LfConfig
  * @filter: libregnum's filter to set

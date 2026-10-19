@@ -299,6 +299,26 @@ lf_bounty_board_record_kill(
 );
 
 /**
+ * lf_bounty_board_record_kill_in:
+ * @self: an #LfBountyBoard
+ * @mobile_id: the enemy the player killed
+ * @region: the region the kill happened in, -1 when unknown
+ *
+ * As lf_bounty_board_record_kill(), but only a bounty posted in @region
+ * counts the kill (activities.bounty-region-kills: the beasts the town
+ * wants dead are those of its own country).  An unknown region counts
+ * for every bounty.
+ *
+ * Returns: (transfer none) (nullable): the bounty that counted it
+ */
+LfBounty *
+lf_bounty_board_record_kill_in(
+	LfBountyBoard *self,
+	gint           mobile_id,
+	gint           region
+);
+
+/**
  * lf_bounty_board_expire:
  * @self: an #LfBountyBoard
  * @day: today's classic day

@@ -37,12 +37,40 @@ G_BEGIN_DECLS
 #define LF_RMB_TILE_SIDE (256.0f * LF_WORLD_SCALE)
 
 /**
+ * LfBuildingTintFunc:
+ * @location: the location's name
+ * @block_x: the building's block column
+ * @block_y: the building's block row
+ * @record: the building's subrecord index
+ * @rgb: (out caller-allocates) (array fixed-size=3): the colour its models
+ *   are multiplied by, when the function returns %TRUE
+ * @user_data: the data in #LfBuildOptions
+ *
+ * Asks whether one building of a location is drawn tinted (a wrecked
+ * building drawn burnt; lf_living_wrecked_tint()).  Called on the
+ * thread that builds the scene.
+ *
+ * Returns: %TRUE when @rgb was filled
+ */
+typedef gboolean (*LfBuildingTintFunc) (const gchar *location,
+                                        guint        block_x,
+                                        guint        block_y,
+                                        guint        record,
+                                        guint8      *rgb,
+                                        gpointer     user_data);
+
+/**
  * LfBuildOptions:
  * @climate: climate used for texture swaps and the ground archive
  * @season: season used for texture swaps
  * @nature: nature billboard set
  * @ground: add the tiled ground plane
  * @apply_climate: swap model textures for @climate and @season
+ * @location_name: (nullable): the location's name, set by
+ *   lf_location_builder_build() for @building_tint
+ * @building_tint: (nullable) (scope notified): a building's tint (burnt
+ *   buildings), %NULL for none
+ * @building_tint_data: the data for @building_tint
  *
  * Choices shared by the location, dungeon and interior builders.
  * Initialize with lf_build_options_init() or
@@ -54,6 +82,9 @@ typedef struct {
 	LfClimateNature  nature;
 	gboolean         ground;
 	gboolean         apply_climate;
+	const gchar     *location_name;
+	LfBuildingTintFunc building_tint;
+	gpointer         building_tint_data;
 } LfBuildOptions;
 
 /**

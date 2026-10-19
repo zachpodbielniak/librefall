@@ -12,7 +12,10 @@
  *   HudCompassPinMark     cyan, on HudCompass: the chosen pin
  *   HudCompassRaidMark    red, on HudCompass (M19 U19.3): online, the
  *                         realm's raid where the player is (its site, or
- *                         the sigil stone of the gate's plane)
+ *                         the sigil stone of the gate's plane); offline
+ *                         (gaps) the same mark for the open gate's portal,
+ *                         the sigil stone of the plane the player is in, or
+ *                         the nearest standing world boss
  *
  * The compass marks use the detect markers' placement
  * (lf_ui_hud_marker_lerp(), as U8.2's quest mark).
@@ -225,6 +228,65 @@ update_pin(
 	}
 }
 
+/*
+ * offline_raid_mark:
+ * Gaps (G10): the compass marks gates and bosses without a realm.  In a
+ * gate's plane it is the sigil stone; in the street of a town whose gate is
+ * open it is the portal; else the nearest world boss that stands in the
+ * loaded world.  Returns whether @where was filled (engine space).
+ */
+static gboolean
+offline_raid_mark(
+	LfSession *session,
+	gfloat    *where
+){
+	LfWorldBosses *bosses;
+	LfEntityManager *entities;
+	LfGates *gates;
+	GPtrArray *list;
+	gfloat feet[3];
+	gfloat best;
+	gboolean found;
+	guint i;
+
+	gates = lf_gates_get_for_session(session);
+	if (gates != NULL && lf_gates_is_enabled(gates)) {
+		if (lf_gates_is_in_plane(gates))
+			return lf_gates_get_sigil_position(gates, where);
+		if (lf_gates_get_position(gates, where))
+			return TRUE;
+	}
+	bosses = lf_world_bosses_get_for_session(session);
+	entities = lf_session_get_entities(session);
+	if (bosses == NULL || entities == NULL || !lf_world_bosses_is_enabled(bosses))
+		return FALSE;
+	lf_session_get_player_position(session, feet);
+	found = FALSE;
+	best = 1e30f;
+	list = lf_world_bosses_list(bosses);
+	for (i = 0; list != NULL && i < list->len; i++) {
+		LfWorldBoss *boss = (LfWorldBoss *)g_ptr_array_index(list, i);
+		LfEntity *entity;
+		gfloat at[3];
+		gfloat d;
+
+		if (boss->state != LF_WORLD_BOSS_STATE_STANDING || boss->load_id == 0)
+			continue;
+		entity = lf_entity_manager_find(entities, boss->load_id);
+		if (entity == NULL)
+			continue;
+		lf_entity_get_position(entity, at);
+		d = (at[0] - feet[0]) * (at[0] - feet[0]) + (at[2] - feet[2]) * (at[2] - feet[2]);
+		if (d < best) {
+			best = d;
+			memcpy(where, at, sizeof(gfloat) * 3);
+			found = TRUE;
+		}
+	}
+	g_clear_pointer(&list, g_ptr_array_unref);
+	return found;
+}
+
 gboolean
 lf_ui_explore_update(LfUiManager *ui)
 {
@@ -262,6 +324,9 @@ lf_ui_explore_update(LfUiManager *ui)
 
 		online = free_view ? lf_online_world_get_for_session(session) : NULL;
 		shown = online != NULL && lf_online_world_get_raid_mark(online, session, NULL, where, NULL);
+		/* gaps (G10): offline, the gates' and the world bosses' own marks */
+		if (!shown && free_view && online == NULL)
+			shown = offline_raid_mark(session, where);
 		lf_session_get_player_position(session, feet);
 		state->raid_shown = shown;
 		state->raid_lerp = place_mark(compass_mark(ui, "HudCompassRaidMark", 0.95f, 0.15f, 0.10f), session,

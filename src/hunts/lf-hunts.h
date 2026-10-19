@@ -643,6 +643,41 @@ lf_hunts_vendor_buy(
 	GError   **error
 );
 
+/**
+ * lf_hunts_set_vendor_slot:
+ * @self: an #LfHunts
+ * @slot: the armour slot the vendor's armour wares are made in
+ *
+ * Gaps (G10): "Rare armour" and "Epic armour" used to be a random piece;
+ * with a slot chosen they are a cuirass, gauntlets, greaves, a pauldron, a
+ * helm, boots or a shield (the board window's slot button; scripts pass it
+ * to lf.hunts.buy()).  %LF_HUNT_ARMOR_ANY is the old random piece.  Not
+ * saved: it is a preference of the window.
+ */
+void
+lf_hunts_set_vendor_slot(
+	LfHunts         *self,
+	LfHuntArmorSlot  slot
+);
+
+/**
+ * lf_hunts_get_vendor_slot:
+ * @self: an #LfHunts
+ *
+ * Returns: the armour slot the vendor's armour wares are made in
+ */
+LfHuntArmorSlot
+lf_hunts_get_vendor_slot(LfHunts *self);
+
+/**
+ * lf_hunt_armor_slot_get_label:
+ * @slot: a slot
+ *
+ * Returns: (transfer none): its name ("Any piece", "Helm", ...)
+ */
+const gchar *
+lf_hunt_armor_slot_get_label(LfHuntArmorSlot slot);
+
 /* --- the tick and the state --- */
 
 /**

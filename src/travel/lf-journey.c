@@ -26,6 +26,9 @@
 
 /* Daggerfall units per metre (LF_WORLD_SCALE is metres per unit) */
 #define UNITS_PER_METRE   (1.0 / (gdouble)LF_WORLD_SCALE)
+
+/* gaps (G10): the longest step (metres) of a swept accelerated journey */
+#define JOURNEY_SWEEP_STEP (2.0)
 /* one longitude / latitude unit in world units (32768 / 128) */
 #define LONLAT_UNIT       (256.0)
 /* the autopilot's reach of a pixel centre, metres */
@@ -1285,8 +1288,14 @@ static gdouble
 move_accelerated(
 	LfJourney *self,
 	gdouble    metres,
-	gboolean  *arrived
+	gboolean  *arrived,
+	gboolean  *blocked
 ){
+	LfCollisionWorld *collision;
+	LfPlayerMotor *motor;
+	gboolean collide;
+	gdouble reach;
+	gdouble step;
 	LfOverworld *ov;
 	LfStreamingPlan *plan;
 	gdouble wx;
@@ -1298,6 +1307,7 @@ move_accelerated(
 	guint n;
 
 	*arrived = FALSE;
+	*blocked = FALSE;
 	ov = overworld_of(self);
 	if (ov == NULL || !player_world(self, &wx, &wz))
 		return 0.0;
@@ -1305,6 +1315,12 @@ move_accelerated(
 	n = lf_road_route_get_length(self->route);
 	left = metres * UNITS_PER_METRE;
 	moved = 0.0;
+	/* gaps (G10): travel.journey-collide: the traveller is swept through the capsule's collision, a metre or
+	 * two a step, so walls and trees stop the journey instead of being passed through */
+	motor = lf_session_get_player_motor(self->session);
+	collision = motor != NULL ? lf_player_motor_get_collision_world(motor) : NULL;
+	collide = collision != NULL && config_bool(self, "travel-journey-collide");
+	reach = collide ? 0.5 * UNITS_PER_METRE : 1e-3;
 	while (left > 0.0 && self->next < n) {
 		gdouble tx;
 		gdouble tz;
@@ -1315,13 +1331,17 @@ move_accelerated(
 
 		target_of(self, self->next, &tx, &tz);
 		d = hypot(tx - wx, tz - wz);
-		if (d < 1e-3) {
+		if (d < reach) {
 			self->next++;
 			if (self->next >= n)
 				*arrived = TRUE;
 			continue;
 		}
-		if (d <= left) {
+		/* a swept step is short (2 m) so a wall cannot be jumped */
+		if (collide && d > JOURNEY_SWEEP_STEP * UNITS_PER_METRE && left > JOURNEY_SWEEP_STEP * UNITS_PER_METRE) {
+			nx = wx + (tx - wx) * JOURNEY_SWEEP_STEP * UNITS_PER_METRE / d;
+			nz = wz + (tz - wz) * JOURNEY_SWEEP_STEP * UNITS_PER_METRE / d;
+		} else if (d <= left) {
 			nx = tx;
 			nz = tz;
 		} else {
@@ -1334,16 +1354,52 @@ move_accelerated(
 			self->holding = TRUE;
 			break;
 		}
+		if (collide) {
+			LfCollisionMove move;
+			gfloat feet[3];
+			gfloat motion[3];
+			gfloat asked;
+			gfloat got;
+
+			lf_player_motor_get_position(motor, feet);
+			motion[0] = pos[0] - feet[0];
+			motion[1] = ground - feet[1];
+			motion[2] = pos[2] - feet[2];
+			asked = sqrtf(motion[0] * motion[0] + motion[2] * motion[2]);
+			if (asked > 1e-4f &&
+			    lf_collision_world_move_capsule(collision, feet, LF_PLAYER_MOTOR_RADIUS,
+			                                    lf_player_motor_get_height(motor), motion,
+			                                    LF_PLAYER_MOTOR_STEP_HEIGHT, LF_PLAYER_MOTOR_MAX_SLOPE, &move)) {
+				got = sqrtf((move.position[0] - feet[0]) * (move.position[0] - feet[0]) +
+				            (move.position[2] - feet[2]) * (move.position[2] - feet[2]));
+				/* less than half the step got through: a wall in the way */
+				if (got < 0.5f * asked) {
+					*blocked = TRUE;
+					break;
+				}
+				/* the place reached is where the capsule stands, which is not exactly the route point */
+				pos[0] = move.position[0];
+				pos[2] = move.position[2];
+				ground = move.position[1];
+				lf_streaming_plan_engine_to_world(plan, pos, &nx, &nz);
+			}
+		}
 		/* face the way: engine X is world X, engine Z minus world Z */
 		yaw = (gfloat)(atan2(tx - wx, -(tz - wz)) * 180.0 / G_PI);
-		left -= MIN(d, left);
+		/* the classic step is exactly what was asked (no rounding left over); a swept step is what the capsule moved */
+		step = collide ? hypot(nx - wx, nz - wz) : MIN(d, left);
+		left -= step;
 		moved += hypot(nx - wx, nz - wz);
+		if (collide && step < 1e-6) {
+			*blocked = TRUE;
+			break;
+		}
 		wx = nx;
 		wz = nz;
 		pos[1] = ground;
 		lf_player_motor_set_position(lf_session_get_player_motor(self->session), pos);
 		lf_session_set_player_look(self->session, yaw < 0.0f ? yaw + 360.0f : yaw, 0.0f);
-		if (hypot(tx - wx, tz - wz) < 1e-3) {
+		if (hypot(tx - wx, tz - wz) < reach) {
 			self->next++;
 			if (self->next >= n)
 				*arrived = TRUE;
@@ -1463,10 +1519,17 @@ on_tick(
 	if (self->accelerated) {
 		gdouble rate;
 		gdouble moved;
+		gboolean blocked;
 
 		release_input(self);
 		rate = lf_journey_road_rate(config_double(self, "travel-max-rate"), self->on_road, threat);
-		moved = move_accelerated(self, lf_journey_get_speed(self, self->mode) * delta * rate, &arrived);
+		moved = move_accelerated(self, lf_journey_get_speed(self, self->mode) * delta * rate, &arrived, &blocked);
+		if (blocked) {
+			/* gaps (G10): travel.journey-collide met a wall */
+			post(self, "Something blocks the way: the journey stops.");
+			stop(self, LF_JOURNEY_STOP_BLOCKED, NULL);
+			return FALSE;
+		}
 		/* held for the land: the clock runs at its own pace */
 		if (self->holding && moved <= 0.0)
 			rate = 1.0;

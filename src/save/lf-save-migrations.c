@@ -714,6 +714,84 @@ naval_1_to_2(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
+/*
+ * Gaps (G10): steeds 3 -> 4.
+ *
+ * Every steed record gained its "rarity" (a rare mount, a world quest's
+ * reward, runs with steeds.rare-edge).  A version 3 save never kept the
+ * difference: every steed becomes "common".  The shape (next-id, the active
+ * steeds, "steeds" as aa{sv}, "cargo") is otherwise copied as it is; a
+ * state without the list is refused with the step's name.
+ */
+static GVariant *
+steeds_3_to_4(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) list = NULL;
+	GVariantBuilder steeds;
+	GVariantDict dict;
+	gsize n;
+	gsize i;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	list = g_variant_lookup_value(state, "steeds", G_VARIANT_TYPE("aa{sv}"));
+	if (list == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the steeds state has no \"steeds\" list");
+		return NULL;
+	}
+	g_variant_builder_init(&steeds, G_VARIANT_TYPE("aa{sv}"));
+	n = g_variant_n_children(list);
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) record = NULL;
+		GVariantDict steed;
+
+		record = g_variant_get_child_value(list, i);
+		g_variant_dict_init(&steed, record);
+		if (!g_variant_dict_contains(&steed, "rarity"))
+			g_variant_dict_insert(&steed, "rarity", "s", "common");
+		g_variant_builder_add_value(&steeds, g_variant_dict_end(&steed));
+	}
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert_value(&dict, "steeds", g_variant_builder_end(&steeds));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * Gaps (G10): activities 2 -> 3.
+ *
+ * The section gained "games": the tavern games and the arena bout in
+ * play (a hand of cards, a mill board with its wager, the champion of a
+ * bout), so a save mid-game keeps the game.  A version 2 section never had
+ * one: the step adds the empty dictionary, exactly what the old save was
+ * (nothing in play).  The rest of the section is copied as it is.
+ */
+static GVariant *
+activities_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantDict dict;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	if (!g_variant_dict_contains(&dict, "games"))
+		g_variant_dict_insert_value(&dict, "games", g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -747,6 +825,9 @@ static const SectionStep section_steps[] = {
 	{ LF_TRANSPORT_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_STEEDS_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_ACTIVITIES_SAVE_SECTION, 1, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	/* the gaps unit (G10) */
+	{ LF_STEEDS_SAVE_SECTION, 3, "every steed gains its rarity, common (steeds, gaps)", steeds_3_to_4, "a{sv}" },
+	{ LF_ACTIVITIES_SAVE_SECTION, 2, "the games in play: none (activities, gaps)", activities_2_to_3, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

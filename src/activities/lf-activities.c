@@ -302,6 +302,45 @@ give_gold(
 	lf_entity_set_gold(LF_ENTITY(player), MAX(0, lf_entity_get_gold(LF_ENTITY(player)) + amount));
 }
 
+/* gaps (G10): with activities.gear-rewards a bounty and an arena bout also
+ * pay a piece of gear: a random weapon or armour for the player's level
+ * that rolls a tier through the M11 gear state (a treasure's odds, so the
+ * boards' better bounties and higher ranks lean on the same luck).  Returns
+ * the piece's name for the message, or NULL when no gear was given (the
+ * option off, no templates).  @bonus raises the level the tier rolls at
+ * (a bounty's reader tier, an arena rank). */
+static gchar *
+give_gear_reward(
+	LfActivities *self,
+	gint          bonus
+){
+	g_autoptr(LfItem) item = NULL;
+	LfPlayer *player;
+	LfGear *gear;
+	LfRandom *random;
+	gint level;
+
+	player = player_of(self);
+	if (player == NULL || self->session == NULL || !option_bool(self, "activities-gear-rewards") ||
+	    lf_session_get_item_templates(self->session) == NULL)
+		return NULL;
+	random = lf_session_get_random(self->session);
+	level = MAX(1, lf_entity_get_level(LF_ENTITY(player)));
+	if (lf_random_range(random, 0, 2) == 0)
+		item = lf_item_builder_create_random_weapon(lf_session_get_item_templates(self->session), level,
+		                                           lf_entity_get_gender(LF_ENTITY(player)), random);
+	else
+		item = lf_item_builder_create_random_armor(lf_session_get_item_templates(self->session), level,
+		                                          lf_entity_get_gender(LF_ENTITY(player)), random);
+	if (item == NULL)
+		return NULL;
+	gear = lf_gear_get_for_session(self->session);
+	if (gear != NULL)
+		lf_gear_roll_item(gear, item, MIN(100, level + MAX(bonus, 0)), LF_GEAR_SOURCE_TREASURE, NULL, 50, random);
+	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), item);
+	return lf_item_get_name(item);
+}
+
 /* =========================================================================
  * Where the player is
  * ========================================================================= */
@@ -789,7 +828,15 @@ lf_activities_claim_bounty(
 		if (faction >= 0)
 			lf_faction_table_change_reputation(factions, faction, b->reputation, FALSE, "bounty");
 	}
-	line = g_strdup_printf("The bounty is paid: %d gold.", gold);
+	{
+		g_autofree gchar *gear_name = give_gear_reward(self, (gint)lf_bounty_board_tier(
+			MAX(1, lf_entity_get_level(LF_ENTITY(player_of(self))))) * 2);
+
+		if (gear_name != NULL)
+			line = g_strdup_printf("The bounty is paid: %d gold and %s.", gold, gear_name);
+		else
+			line = g_strdup_printf("The bounty is paid: %d gold.", gold);
+	}
 	message(self, line);
 	emit_event(self, LF_ACTIVITY_BOUNTY_BOARDS, "claimed", gold, line);
 	changed(self);
@@ -1457,6 +1504,41 @@ lf_activities_heir_waits(LfActivities *self)
 	return self->heir_waits;
 }
 
+/* gaps (G10): with activities.permadeath-purge a death ends the character
+ * for good: every slot written for the ancestor (by character name) is
+ * deleted, so a load cannot bring it back.  The heir's saves carry another
+ * name and stay.  Failures to delete one slot are logged, never fatal. */
+static guint
+purge_ancestor_saves(
+	LfActivities *self,
+	const gchar  *name
+){
+	g_autoptr(GPtrArray) slots = NULL;
+	LfSaveGame *save;
+	guint removed;
+	guint i;
+
+	removed = 0;
+	save = self->session != NULL ? lf_session_get_save_game(self->session) : NULL;
+	if (save == NULL || name == NULL || name[0] == '\0')
+		return 0;
+	slots = lf_save_game_list_slots(save, NULL);
+	if (slots == NULL)
+		return 0;
+	for (i = 0; i < slots->len; i++) {
+		LfSaveSlotInfo *info = (LfSaveSlotInfo *)g_ptr_array_index(slots, i);
+		g_autoptr(GError) error = NULL;
+
+		if (info->character_name == NULL || g_strcmp0(info->character_name, name) != 0)
+			continue;
+		if (lf_save_game_delete_slot(save, info->slot, &error))
+			removed++;
+		else
+			g_warning("permadeath: cannot delete slot %s: %s", info->slot, error->message);
+	}
+	return removed;
+}
+
 LfFamilyMember *
 lf_activities_continue_line(
 	LfActivities  *self,
@@ -1539,6 +1621,8 @@ lf_activities_continue_line(
 		}
 		lf_item_collection_add(lf_entity_get_items(LF_ENTITY(next)), item);
 	}
+	if (fate == LF_FAMILY_FATE_DEAD && option_bool(self, "activities-permadeath-purge"))
+		purge_ancestor_saves(self, lf_entity_get_name(LF_ENTITY(player)));
 	lf_session_set_player(self->session, next);
 	self->heir_waits = FALSE;
 	g_clear_pointer(&self->death_cause, g_free);
@@ -1904,13 +1988,19 @@ static void
 arena_won(LfActivities *self)
 {
 	g_autofree gchar *text = NULL;
+	g_autofree gchar *gear_name = NULL;
 	gint purse;
 
 	self->arena_fight = 0;
 	purse = lf_arena_league_record_win(self->arena);
 	give_gold(self, purse);
-	text = g_strdup_printf("The crowd roars: you hold rank %u and take %d gold.",
-	                       lf_arena_league_get_player_rank(self->arena), purse);
+	gear_name = give_gear_reward(self, (gint)(12u - MIN(12u, lf_arena_league_get_player_rank(self->arena))));
+	if (gear_name != NULL)
+		text = g_strdup_printf("The crowd roars: you hold rank %u and take %d gold and %s.",
+		                       lf_arena_league_get_player_rank(self->arena), purse, gear_name);
+	else
+		text = g_strdup_printf("The crowd roars: you hold rank %u and take %d gold.",
+		                       lf_arena_league_get_player_rank(self->arena), purse);
 	message(self, text);
 	emit_event(self, LF_ACTIVITY_ARENA, "won", purse, text);
 	changed(self);
@@ -2014,6 +2104,26 @@ lf_activities_save_state(LfActivities *self)
 	g_variant_builder_add(&state, "{sv}", "items", g_variant_builder_end(&items));
 	g_variant_builder_add(&state, "{sv}", "scattered", g_variant_builder_end(&scattered));
 	g_variant_builder_add(&state, "{sv}", "arena", arena);
+	/* gaps (G10): the games in play, a hand of cards, a mill board, a bout (activities 3) */
+	{
+		GVariantBuilder games;
+
+		g_variant_builder_init(&games, G_VARIANT_TYPE_VARDICT);
+		if (lf_card_game_get_phase(self->cards) == LF_CARD_GAME_PHASE_PLAYER) {
+			g_autoptr(GVariant) cards = lf_card_game_save_state(self->cards);
+
+			g_variant_builder_add(&games, "{sv}", "cards", cards);
+		}
+		if (self->board_wager != 0) {
+			g_autoptr(GVariant) board = lf_board_game_save_state(self->board);
+
+			g_variant_builder_add(&games, "{sv}", "board", board);
+			g_variant_builder_add(&games, "{sv}", "board-wager", g_variant_new_int32(self->board_wager));
+		}
+		if (self->arena_fight != 0)
+			g_variant_builder_add(&games, "{sv}", "arena-fight", g_variant_new_uint64(self->arena_fight));
+		g_variant_builder_add(&state, "{sv}", "games", g_variant_builder_end(&games));
+	}
 	return g_variant_ref_sink(g_variant_builder_end(&state));
 }
 
@@ -2030,6 +2140,11 @@ lf_activities_restore_state(
 	g_autoptr(GVariant) arena = NULL;
 	g_autoptr(LfBountyBoard) new_bounties = NULL;
 	g_autoptr(LfArenaLeague) new_arena = NULL;
+	g_autoptr(LfCardGame) new_cards = NULL;
+	g_autoptr(LfBoardGame) new_board = NULL;
+	g_autoptr(GVariant) games = NULL;
+	gint32 new_board_wager;
+	guint64 new_fight;
 	g_autoptr(GPtrArray) new_items = NULL;
 	g_autoptr(GHashTable) new_searched = NULL;
 	LfItemTemplateTable *templates;
@@ -2054,6 +2169,33 @@ lf_activities_restore_state(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "activities: \"bounties\", \"searched\", \"items\", \"scattered\" or \"arena\" missing");
 		return FALSE;
+	}
+
+	/* --- gaps (G10): the games in play (a save of before has none) --- */
+	new_board_wager = 0;
+	new_fight = 0;
+	games = g_variant_lookup_value(state, "games", G_VARIANT_TYPE_VARDICT);
+	if (games != NULL) {
+		g_autoptr(GVariant) cards_state = NULL;
+		g_autoptr(GVariant) board_state = NULL;
+
+		cards_state = g_variant_lookup_value(games, "cards", G_VARIANT_TYPE_VARDICT);
+		if (cards_state != NULL) {
+			new_cards = lf_card_game_new(lf_activities_mix(self->seed, 0x63617264, 0));
+			if (!lf_card_game_restore_state(new_cards, cards_state, error))
+				return FALSE;
+		}
+		board_state = g_variant_lookup_value(games, "board", G_VARIANT_TYPE_VARDICT);
+		if (board_state != NULL) {
+			new_board = lf_board_game_new(lf_activities_mix(self->seed, 0x626f617264, 0));
+			if (!lf_board_game_restore_state(new_board, board_state, error))
+				return FALSE;
+			if (!g_variant_lookup(games, "board-wager", "i", &new_board_wager) || new_board_wager <= 0) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "activities: a board game without its wager");
+				return FALSE;
+			}
+		}
+		(void)g_variant_lookup(games, "arena-fight", "t", &new_fight);
 	}
 
 	/* --- every part into new objects first --- */
@@ -2116,8 +2258,19 @@ lf_activities_restore_state(
 	g_variant_iter_init(&iter, scattered);
 	while (g_variant_iter_next(&iter, "&s", &text))
 		g_hash_table_add(self->scattered, g_strdup(text));
-	self->arena_fight = 0;
-	self->board_wager = 0;
+	self->arena_fight = new_fight;
+	self->board_wager = new_board_wager;
+	/* the games: the saved ones in play, else fresh tables */
+	if (new_cards != NULL) {
+		g_set_object(&self->cards, new_cards);
+	} else {
+		g_clear_object(&self->cards);
+		self->cards = lf_card_game_new(lf_activities_mix(self->seed, 0x63617264, 0));
+	}
+	if (new_board != NULL)
+		g_set_object(&self->board, new_board);
+	else
+		lf_board_game_reset(self->board);
 	changed(self);
 	return TRUE;
 }
@@ -2275,7 +2428,9 @@ on_entity_died(
 	if (lf_hook_event_has_field(event, "mobile-id")) {
 		LfBounty *b;
 
-		b = lf_bounty_board_record_kill(self->bounties, (gint)lf_hook_event_get_int(event, "mobile-id", -1));
+		b = lf_bounty_board_record_kill_in(self->bounties, (gint)lf_hook_event_get_int(event, "mobile-id", -1),
+		                                   option_bool(self, "activities-bounty-region-kills") && self->session != NULL ?
+		                                   lf_crime_get_player_region(self->session) : -1);
 		if (b != NULL) {
 			g_autofree gchar *text = NULL;
 

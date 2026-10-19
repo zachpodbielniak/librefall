@@ -43,11 +43,106 @@ struct _LfPlayerBody {
 	gboolean            has_feet;
 	gboolean            walking;
 	gdouble             anim_time;
+	LfBodyPose          pose;      /* photo mode's pose (gaps) */
 
 	LrgBillboardBatch  *batch;     /* GPU, created on first draw */
 };
 
 G_DEFINE_FINAL_TYPE(LfPlayerBody, lf_player_body, G_TYPE_OBJECT)
+
+G_DEFINE_ENUM_TYPE(LfBodyPose, lf_body_pose,
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_STAND, "stand"),
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_BOW, "bow"),
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_SIT, "sit"),
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_CHEER, "cheer"),
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_SLUMP, "slump"),
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_WAVE, "wave"),
+	G_DEFINE_ENUM_VALUE(LF_BODY_POSE_LEAN, "lean"))
+
+const gchar *
+lf_body_pose_get_label(LfBodyPose pose)
+{
+	static const gchar *const labels[LF_BODY_POSE_COUNT] = {
+		"Standing", "Bow", "Sitting", "Cheer", "Slump", "Wave", "At ease"
+	};
+
+	return (guint)pose < LF_BODY_POSE_COUNT ? labels[pose] : labels[0];
+}
+
+/* the shape of each pose: height share, lift, lean (negative: away from the viewer) and whether it leans to the side */
+void
+lf_body_pose_get_shape(
+	LfBodyPose  pose,
+	gfloat     *height_scale,
+	gfloat     *lift,
+	gfloat     *lean,
+	gboolean   *side
+){
+	gfloat h;
+	gfloat l;
+	gfloat t;
+	gboolean sideways;
+
+	h = 1.0f;
+	l = 0.0f;
+	t = 0.0f;
+	sideways = FALSE;
+	switch (pose) {
+	case LF_BODY_POSE_BOW:
+		t = 0.30f;
+		h = 0.96f;
+		break;
+	case LF_BODY_POSE_SIT:
+		h = 0.72f;
+		break;
+	case LF_BODY_POSE_CHEER:
+		h = 1.06f;
+		l = 0.22f;
+		t = 0.10f;
+		sideways = TRUE;
+		break;
+	case LF_BODY_POSE_SLUMP:
+		h = 0.90f;
+		t = 0.18f;
+		break;
+	case LF_BODY_POSE_WAVE:
+		t = 0.12f;
+		sideways = TRUE;
+		break;
+	case LF_BODY_POSE_LEAN:
+		t = -0.14f;
+		break;
+	case LF_BODY_POSE_STAND:
+	default:
+		break;
+	}
+	if (height_scale != NULL)
+		*height_scale = h;
+	if (lift != NULL)
+		*lift = l;
+	if (lean != NULL)
+		*lean = t;
+	if (side != NULL)
+		*side = sideways;
+}
+
+void
+lf_player_body_set_pose(
+	LfPlayerBody *self,
+	LfBodyPose    pose
+){
+	g_return_if_fail(LF_IS_PLAYER_BODY(self));
+
+	self->pose = (guint)pose < LF_BODY_POSE_COUNT ? pose : LF_BODY_POSE_STAND;
+}
+
+LfBodyPose
+lf_player_body_get_pose(LfPlayerBody *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_BODY(self), LF_BODY_POSE_STAND);
+
+	return self->pose;
+}
 
 static void
 lf_player_body_finalize(GObject *object)
@@ -296,10 +391,41 @@ lf_player_body_draw(
 	if (self->batch == NULL)
 		self->batch = lrg_billboard_batch_new();
 	lrg_billboard_batch_clear(self->batch);
-	position.x = self->feet[0];
-	position.y = self->feet[1];
-	position.z = self->feet[2];
-	index = lrg_billboard_batch_add(self->batch, 0, &position, width, height);
+	{
+		/* gaps (G10): the pose's shape: a share of the height, a lift, a lean of the top */
+		gfloat scale;
+		gfloat lift;
+		gfloat lean;
+		gboolean side;
+
+		lf_body_pose_get_shape(self->pose, &scale, &lift, &lean, &side);
+		position.x = self->feet[0];
+		position.y = self->feet[1] + lift;
+		position.z = self->feet[2];
+		index = lrg_billboard_batch_add(self->batch, 0, &position, width, height * scale);
+		if (self->pose != LF_BODY_POSE_STAND) {
+			gfloat dx;
+			gfloat dz;
+			gfloat length;
+
+			/* toward the viewer, or (sideways) to the viewer's right */
+			dx = eye[0] - self->feet[0];
+			dz = eye[2] - self->feet[2];
+			length = sqrtf(dx * dx + dz * dz);
+			if (length > 1e-4f) {
+				dx /= length;
+				dz /= length;
+				if (side) {
+					gfloat tx = dx;
+
+					dx = -dz;
+					dz = tx;
+				}
+				lrg_billboard_batch_set_sway(self->batch, index, 1.0f);
+				lrg_billboard_batch_set_wind(self->batch, dx, dz, lean, 0.0f, 0.0f);
+			}
+		}
+	}
 	lrg_billboard_batch_set_material_texture(self->batch, 0, texture);
 	uv.x = flip ? 1.0f : 0.0f;
 	uv.y = 0.0f;

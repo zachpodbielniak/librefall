@@ -36,6 +36,7 @@
 #include "lf-types.h"
 #include "config/lf-config.h"
 #include "session/lf-session.h"
+#include "entity/lf-player-body.h"
 
 G_BEGIN_DECLS
 
@@ -72,6 +73,7 @@ G_BEGIN_DECLS
  * @LF_PHOTO_ROW_LUT: lookup table (none or one of M14's looks)
  * @LF_PHOTO_ROW_TIME: hour of the day (when the world has a clock)
  * @LF_PHOTO_ROW_WEATHER: weather (when the world offers a choice)
+ * @LF_PHOTO_ROW_POSE: the third-person body's pose (gaps; #LfBodyPose)
  * @LF_PHOTO_ROW_FRAME: frame baked into the photo
  * @LF_PHOTO_ROW_GRID: composition grid of the preview
  * @LF_PHOTO_ROW_HUD: the game's HUD shown or hidden
@@ -99,6 +101,7 @@ typedef enum {
 	LF_PHOTO_ROW_LUT,
 	LF_PHOTO_ROW_TIME,
 	LF_PHOTO_ROW_WEATHER,
+	LF_PHOTO_ROW_POSE,
 	LF_PHOTO_ROW_FRAME,
 	LF_PHOTO_ROW_GRID,
 	LF_PHOTO_ROW_HUD,
@@ -114,7 +117,7 @@ typedef enum {
  *
  * The number of #LfPhotoRow values.
  */
-#define LF_PHOTO_ROW_COUNT (23)
+#define LF_PHOTO_ROW_COUNT (24)
 
 GType lf_photo_row_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_PHOTO_ROW (lf_photo_row_get_type())
@@ -415,6 +418,30 @@ void
 lf_photo_set_lut_index(
 	LfPhoto *self,
 	guint    index
+);
+
+/**
+ * lf_photo_get_pose:
+ * @self: an #LfPhoto
+ *
+ * Gaps (G10): the pose the third-person body takes while photo mode is
+ * active (the Pose row); %LF_BODY_POSE_STAND otherwise.  The body feature
+ * reads it every frame (lf_player_body_set_pose()).
+ *
+ * Returns: the pose
+ */
+LfBodyPose
+lf_photo_get_pose(LfPhoto *self);
+
+/**
+ * lf_photo_set_pose:
+ * @self: an #LfPhoto
+ * @pose: the pose
+ */
+void
+lf_photo_set_pose(
+	LfPhoto    *self,
+	LfBodyPose  pose
 );
 
 /**

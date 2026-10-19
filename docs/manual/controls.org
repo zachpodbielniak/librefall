@@ -301,13 +301,15 @@ With =--vr= ([[file:../vr/00_index.org][vr/]]) the motion controllers play besid
 | main B | jump |
 | main stick left / right | turn: snap or smooth (=vr.turn=) |
 | main stick click | recentre the view and recalibrate the height |
-| off stick | walk where you look; clicked: run |
+| off stick | walk where you look; clicked: run (=vr.locomotion teleport=: push forward to aim, let go to teleport) |
 | off trigger | cast the ready spell (with none ready: ready the last one) |
 | off hand: push ahead | cast the ready spell |
 | off A (X) | draw or sheathe the weapon |
 | menu, off B (Y) | Escape: close the window, or the pause menu |
 
 The HUD and the windows are on a panel in front of you: a window stays where it opened, the HUD follows when you turn away.  Turning your head looks around; only the stick turns your body.
+
+Gaps: the buttons above are the defaults of the =vr.bind-*= options (=hand:button=, for example =main:b=; see [[file:options.org][options.org]]), so any of them can be moved; with =vr.locomotion teleport= the off stick aims an arc and letting go blinks you there; with =vr.room-scale= your own steps in the room walk the character; and when a window wants typing a virtual keyboard stands under the panel (point, pull the trigger).
 
 * Rebinding
 

@@ -31,7 +31,7 @@ Rules are tried from the top; the first one that matches an item decides.  An it
 
 * What a rule can look at
 
-A rule matches when all of its conditions hold: the rarity colour (tier) at least or at most (classic loot without tiers counts as common, so turn on =loot.tiers= to filter by colour), the value in gold, the weight, the gold per kilogram, the kind of item (weapon, armour, clothing, jewellery, magic item, artifact, book, potion, ingredient, gem, quest, gold, other currency, map, deed, decor, misc), the equipment slot (head, chest, ring and so on), the material (leather, chain, iron to daedric), the armour weight class (leather, chain, plate), enchanted or not, a piece of the name, whether you can use it (your class's forbidden weapons, metals and armour weights) and, once appearances are collected, whether the item's look is new to you.  Mods can add more.
+A rule matches when all of its conditions hold: the rarity colour (tier) at least or at most (classic loot without tiers counts as common, so turn on =loot.tiers= to filter by colour), the value in gold, the weight, the gold per kilogram, the kind of item (weapon, armour, clothing, jewellery, magic item, artifact, book, potion, ingredient, material (the smith's metals), gem, quest, gold, other currency, map, deed, decor, misc), the equipment slot (head, chest, ring and so on), the material (leather, chain, iron to daedric), the armour weight class (leather, chain, plate), enchanted or not, a piece of the name, whether you can use it (your class's forbidden weapons, metals and armour weights) and, once appearances are collected, whether the item's look is new to you.  Mods can add more.
 
 * The editor
 
@@ -49,6 +49,7 @@ Loot filter: valuables (on)
 - *On / Off* switches a rule without deleting it.  The action button cycles take, show, hide, leave.
 - *-* and *+* move the rule's main number: the tier, the value (1, 5, 10, 25, 50, 100, 250, 500, 1000 ...), the gold per kilogram or the weight.
 - *^* and *v* move a rule up or down: a rule higher up wins over the ones below.  *x* deletes it.
+- *Field* picks which threshold the rows' - and + move: the main one of each rule, or the tier minimum, value minimum, gold per kilogram, weight minimum, tier maximum or value maximum, so a rule with two thresholds edits both.
 - *Add* appends the quick rule named on the button; *New* picks the next one (quest items, gold, uncommon, rare or epic and better, worth 100 gold, 50 gold per kilogram, junk, weapons, armour, ingredients, enchanted, new looks, usable by me, heavy and cheap).  Move it up to make it win.
 - *Preset* applies the next preset: *Off* (show everything, the default), *Hoarder* (take everything), *Only valuables* (quest items, gold, rare and better and what is worth 100 gold or more; the rest hidden) and *Rare and better* (only blue and up, in their colours).  A preset replaces your rules: save yours first.
 - *Filter: on / off* is the master switch.  *Else* is what happens to items no rule matches.

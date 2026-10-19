@@ -60,7 +60,7 @@ The game window draws the ready nodes as billboards of their table flats.  Activ
 
 ** Skinning
 
-With =professions.auto-skin= (on) opening the body of a slain beast skins it once, when skinning is learned and a =corpse= node lists the foe's mobile id (rats and bats, bears and tigers, spiders and scorpions); =lf_professions_skin()= does it by hand.
+With =professions.auto-skin= (on) opening the body of a slain beast skins it once, when skinning is learned and a =corpse= node lists the foe's mobile id (rats and bats, bears and tigers, spiders and scorpions); =lf_professions_skin()= does it by hand.  Gaps: the small and great beasts also give *raw meat* (a material of kind forage), which the cooking recipe =roast-meat= at any hearth turns into *roast meat* (a meal; survival lets it be eaten from the bag for 320 minutes of hunger).
 
 * Crafting
 
@@ -81,6 +81,10 @@ A recipe names a station (forge, anvil, tanning rack, loom, alchemy table, encha
 - a specialist with a doubling chance may make twice the product.
 
 Bag products land in the bag at that tier.  Items go to the player's inventory: weapons, armour and clothes take the tier through U11.1's =lf_gear_apply_tier()= (affixes, sockets, sets, the tier's name, an item level of one fifth of the recipe's skill), potions and gems carry it as their colour.  A product that cannot be made (no item data, an unknown potion) fails before anything is taken.  The recipe's band may raise the skill; the hook =profession-crafted= and =LfProfessions::crafted= tell everyone.
+
+** Enchanting's masterwork (gaps)
+
+With =professions.enchant-masterwork= an item the item maker has enchanted may come out a tier better.  When the item maker's Enchant succeeds the professions hear =inventory-changed= with reason =enchant= (as they already did to teach the enchanting skill) and call =lf_professions_enchant_masterwork()=: one masterwork roll at the character's enchanting skill, the table's masterwork =base= plus =per-skill= for every point past 10, capped at =cap=; a masterwork raises the item's tier one step (an unrolled item counts as common; a legendary or artifact item is left), posts "Masterwork enchanting" and fires =profession-crafted= (recipe =enchant=, product =enchanted-item=, =masterwork= true).
 
 ** The classic makers
 

@@ -779,6 +779,22 @@ GStrv
 lf_estate_get_furniture_kinds(void);
 
 /**
+ * lf_estate_check_furniture_models:
+ * @assets: the #LfAssets of an install (ARCH3D)
+ *
+ * Checks the catalog against the data: every kind's model id must load
+ * from ARCH3D (or a replacement) and have a body (a non-empty bound).
+ * `make test-arena2` runs it against the real install; a session logs
+ * the kinds that fail when the first piece is drawn.
+ *
+ * Returns: (transfer full): the catalog ids whose model cannot be
+ *   loaded or has no extent, %NULL-terminated (empty when the whole
+ *   catalog is sound)
+ */
+GStrv
+lf_estate_check_furniture_models(LfAssets *assets);
+
+/**
  * lf_estate_get_furniture_price:
  * @kind: a catalog id
  *

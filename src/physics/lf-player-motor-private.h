@@ -144,6 +144,8 @@ struct _LfPlayerMotor {
 	gint              max_fatigue;
 	gfloat            pk_fatigue_owed; /* fractional fatigue not billed yet */
 	gfloat            pk_wall_timer;   /* forward held against a wall */
+	gint              pk_climb_gate;   /* gaps: the Climbing skill the free climb asks for, 0 none */
+	gboolean          pk_gate_refused; /* gaps: the last start was refused by the gate */
 	gfloat            pk_quiet;        /* seconds the air catch rests (a refusal, an eject) */
 	gfloat            pk_off_ground;   /* seconds since the feet left the ground */
 	gboolean          pk_was_running;  /* running when the feet left the ground */

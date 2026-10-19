@@ -23,6 +23,7 @@
  */
 
 #include "lf-game-private.h"
+#include "transmog/lf-transmog-private.h"
 #include "util/lf-perf-private.h"
 #include <libregnum.h>
 #include <raylib.h>
@@ -231,7 +232,14 @@ player_look(
 	weapon = NULL;
 	for (slot = 0; equipment != NULL && slot < LF_EQUIP_SLOT_COUNT; slot++) {
 		LfItem *item = lf_equip_table_get_item(equipment, (LfEquipSlot)slot);
+		LfItem *preview = lf_transmog_preview_get((LfEquipSlot)slot);
 
+		/* gaps (G10): the collections window's preview is worn in its slot over what is there, and in an
+		 * empty one */
+		if (preview != NULL && !(slot == LF_EQUIP_SLOT_RIGHT_HAND && lf_item_is_weapon(preview))) {
+			worn[n++] = preview;
+			continue;
+		}
 		if (item == NULL)
 			continue;
 		/* M21 (U21.2): the body wears the transmog looks, a hidden slot nothing */
@@ -244,11 +252,21 @@ player_look(
 	}
 	out->worn = lf_mw_item_map_get_worn(map, worn, n);
 
-	/* the weapon in the right hand, or fists */
+	/* the weapon in the right hand, or fists (gaps: a previewed weapon look stands in the hand, with the
+	 * stance of its own kind when nothing is wielded) */
 	out->stance = LF_MW_STANCE_HAND_TO_HAND;
+	{
+		LfItem *preview = lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND);
+
+		if (preview != NULL && lf_item_is_weapon(preview) && weapon == NULL)
+			weapon = preview;
+	}
 	if (weapon != NULL) {
 		gint template_index = lf_item_get_template_index(weapon);
-		LfItem *look = lf_transmog_visual_item(config, weapon);
+		LfItem *look = lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND) != NULL &&
+		               lf_item_is_weapon(lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND))
+		               ? lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND)
+		               : lf_transmog_visual_item(config, weapon);
 
 		/* the model is the look's, the stance (the animation) the weapon's */
 		out->weapon_model = lf_mw_layer_get_weapon_model(state->layer, lf_item_get_template_index(look),

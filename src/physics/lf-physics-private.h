@@ -17,6 +17,29 @@
 G_BEGIN_DECLS
 
 /*
+ * LF_PARKOUR_X_AIR_CLIMB:
+ * Gaps (G10): parkour flag beyond LfParkourFlags (kept out of the public
+ * enum): a free climb may also start from the air (Forward and Jump held
+ * against a sheer wall in a fall or a jump), not only from the ground.
+ */
+#define LF_PARKOUR_X_AIR_CLIMB (1u << 7)
+
+/*
+ * lf_player_motor_set_parkour_gate / _take_gate_refusal:
+ * Gaps (G10): the climbing gate of Roleplay and Realism: the free climb
+ * starts only with a Climbing skill of @gate or more (0: no gate).  The
+ * refusal is reported once per attempt (TRUE once) so the session can say it.
+ */
+void
+lf_player_motor_set_parkour_gate(
+	LfPlayerMotor *self,
+	gint           gate
+);
+
+gboolean
+lf_player_motor_take_gate_refusal(LfPlayerMotor *self);
+
+/*
  * LF_COLLISION_WORLD_MIN_GROUND_Y:
  * Smallest normal Y lf_collision_world_probe_ground() accepts as
  * walkable (cos 45 degrees, LF_PLAYER_MOTOR_MAX_SLOPE).

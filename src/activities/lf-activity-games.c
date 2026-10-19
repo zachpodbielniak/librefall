@@ -343,6 +343,126 @@ lf_card_game_get_cards_left(LfCardGame *self)
 	return LF_CARD_GAME_DECK_SIZE - self->next;
 }
 
+/* Gaps (G10): the hand in play as a state */
+GVariant *
+lf_card_game_save_state(LfCardGame *self)
+{
+	GVariantBuilder builder;
+	g_autoptr(GVariant) random = NULL;
+
+	g_return_val_if_fail(LF_IS_CARD_GAME(self), NULL);
+
+	random = lf_random_get_state(self->random);
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "deck",
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->deck, LF_CARD_GAME_DECK_SIZE,
+	                                                sizeof(gint32)));
+	g_variant_builder_add(&builder, "{sv}", "next", g_variant_new_uint32(self->next));
+	g_variant_builder_add(&builder, "{sv}", "player-hand",
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->hands[0], self->counts[0],
+	                                                sizeof(gint32)));
+	g_variant_builder_add(&builder, "{sv}", "patron-hand",
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, self->hands[1], self->counts[1],
+	                                                sizeof(gint32)));
+	g_variant_builder_add(&builder, "{sv}", "phase", g_variant_new_string(lf_enum_to_nick(LF_TYPE_CARD_GAME_PHASE,
+	                                                                                    (gint)self->phase)));
+	g_variant_builder_add(&builder, "{sv}", "outcome", g_variant_new_string(lf_enum_to_nick(LF_TYPE_CARD_GAME_OUTCOME,
+	                                                                                      (gint)self->outcome)));
+	g_variant_builder_add(&builder, "{sv}", "wager", g_variant_new_int32(self->wager));
+	g_variant_builder_add(&builder, "{sv}", "random", random);
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+gboolean
+lf_card_game_restore_state(
+	LfCardGame  *self,
+	GVariant    *state,
+	GError     **error
+){
+	g_autoptr(GVariant) deck = NULL;
+	g_autoptr(GVariant) player = NULL;
+	g_autoptr(GVariant) patron = NULL;
+	g_autoptr(GVariant) random = NULL;
+	const gint32 *deck_data;
+	const gint32 *player_data;
+	const gint32 *patron_data;
+	const gchar *phase_nick;
+	const gchar *outcome_nick;
+	gboolean seen[LF_CARD_GAME_DECK_SIZE];
+	gsize n_deck;
+	gsize n_player;
+	gsize n_patron;
+	guint32 next;
+	gint32 wager;
+	gint phase;
+	gint outcome;
+	gsize i;
+
+	g_return_val_if_fail(LF_IS_CARD_GAME(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT) ||
+	    (deck = g_variant_lookup_value(state, "deck", G_VARIANT_TYPE("ai"))) == NULL ||
+	    (player = g_variant_lookup_value(state, "player-hand", G_VARIANT_TYPE("ai"))) == NULL ||
+	    (patron = g_variant_lookup_value(state, "patron-hand", G_VARIANT_TYPE("ai"))) == NULL ||
+	    (random = g_variant_lookup_value(state, "random", NULL)) == NULL ||
+	    !g_variant_lookup(state, "next", "u", &next) || !g_variant_lookup(state, "wager", "i", &wager) ||
+	    !g_variant_lookup(state, "phase", "&s", &phase_nick) ||
+	    !g_variant_lookup(state, "outcome", "&s", &outcome_nick) ||
+	    !lf_enum_from_nick(LF_TYPE_CARD_GAME_PHASE, phase_nick, &phase) ||
+	    !lf_enum_from_nick(LF_TYPE_CARD_GAME_OUTCOME, outcome_nick, &outcome)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "card game: a member is missing or of the wrong type");
+		return FALSE;
+	}
+	deck_data = (const gint32 *)g_variant_get_fixed_array(deck, &n_deck, sizeof(gint32));
+	player_data = (const gint32 *)g_variant_get_fixed_array(player, &n_player, sizeof(gint32));
+	patron_data = (const gint32 *)g_variant_get_fixed_array(patron, &n_patron, sizeof(gint32));
+	if (n_deck != LF_CARD_GAME_DECK_SIZE || n_player > MAX_HAND || n_patron > MAX_HAND || next > n_deck ||
+	    wager < 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "card game: the deck or a hand is the wrong size");
+		return FALSE;
+	}
+	/* a permutation of the whole deck, and hands that were dealt from its front */
+	memset(seen, 0, sizeof(seen));
+	for (i = 0; i < n_deck; i++) {
+		if (deck_data[i] < 0 || deck_data[i] >= LF_CARD_GAME_DECK_SIZE || seen[deck_data[i]]) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "card game: the deck is not 52 different cards");
+			return FALSE;
+		}
+		seen[deck_data[i]] = TRUE;
+	}
+	if (n_player + n_patron > next) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "card game: more cards in hand than were dealt");
+		return FALSE;
+	}
+	for (i = 0; i < n_player; i++)
+		if (player_data[i] < 0 || player_data[i] >= LF_CARD_GAME_DECK_SIZE) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "card game: a card of the player's hand is no card");
+			return FALSE;
+		}
+	for (i = 0; i < n_patron; i++)
+		if (patron_data[i] < 0 || patron_data[i] >= LF_CARD_GAME_DECK_SIZE) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "card game: a card of the patron's hand is no card");
+			return FALSE;
+		}
+	if (!lf_random_set_state(self->random, random, error))
+		return FALSE;
+
+	for (i = 0; i < n_deck; i++)
+		self->deck[i] = deck_data[i];
+	self->next = next;
+	self->counts[0] = (guint)n_player;
+	self->counts[1] = (guint)n_patron;
+	for (i = 0; i < n_player; i++)
+		self->hands[0][i] = player_data[i];
+	for (i = 0; i < n_patron; i++)
+		self->hands[1][i] = patron_data[i];
+	self->phase = (LfCardGamePhase)phase;
+	self->outcome = (LfCardGameOutcome)outcome;
+	self->wager = wager;
+	return TRUE;
+}
+
 /* =========================================================================
  * The mill board
  * ========================================================================= */
@@ -932,5 +1052,114 @@ lf_board_game_patron_turn(
 	pos_apply(&self->pos, &move);
 	if (out_move != NULL)
 		*out_move = move;
+	return TRUE;
+}
+
+/* Gaps (G10): the position in play as a state */
+GVariant *
+lf_board_game_save_state(LfBoardGame *self)
+{
+	GVariantBuilder builder;
+	g_autoptr(GVariant) random = NULL;
+	guint32 in_hand[3];
+	guint32 on_board[3];
+	guint i;
+
+	g_return_val_if_fail(LF_IS_BOARD_GAME(self), NULL);
+
+	for (i = 0; i < 3; i++) {
+		in_hand[i] = self->pos.in_hand[i];
+		on_board[i] = self->pos.on_board[i];
+	}
+	random = lf_random_get_state(self->random);
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&builder, "{sv}", "points",
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, self->pos.board, LF_BOARD_GAME_POINTS, 1));
+	g_variant_builder_add(&builder, "{sv}", "in-hand", g_variant_new_fixed_array(G_VARIANT_TYPE_UINT32, in_hand, 3,
+	                                                                               sizeof(guint32)));
+	g_variant_builder_add(&builder, "{sv}", "on-board", g_variant_new_fixed_array(G_VARIANT_TYPE_UINT32, on_board, 3,
+	                                                                                sizeof(guint32)));
+	g_variant_builder_add(&builder, "{sv}", "turn", g_variant_new_byte(self->pos.turn));
+	g_variant_builder_add(&builder, "{sv}", "winner", g_variant_new_byte(self->pos.winner));
+	g_variant_builder_add(&builder, "{sv}", "over", g_variant_new_boolean(self->pos.over));
+	g_variant_builder_add(&builder, "{sv}", "plies", g_variant_new_uint32(self->pos.plies));
+	g_variant_builder_add(&builder, "{sv}", "random", random);
+	return g_variant_ref_sink(g_variant_builder_end(&builder));
+}
+
+gboolean
+lf_board_game_restore_state(
+	LfBoardGame  *self,
+	GVariant     *state,
+	GError      **error
+){
+	g_autoptr(GVariant) points = NULL;
+	g_autoptr(GVariant) in_hand = NULL;
+	g_autoptr(GVariant) on_board = NULL;
+	g_autoptr(GVariant) random = NULL;
+	const guint8 *point_data;
+	const guint32 *hand_data;
+	const guint32 *board_data;
+	Position pos;
+	gsize n_points;
+	gsize n_hand;
+	gsize n_board;
+	guint counted[3];
+	guint8 turn;
+	guint8 winner;
+	gboolean over;
+	guint32 plies;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_BOARD_GAME(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT) ||
+	    (points = g_variant_lookup_value(state, "points", G_VARIANT_TYPE("ay"))) == NULL ||
+	    (in_hand = g_variant_lookup_value(state, "in-hand", G_VARIANT_TYPE("au"))) == NULL ||
+	    (on_board = g_variant_lookup_value(state, "on-board", G_VARIANT_TYPE("au"))) == NULL ||
+	    (random = g_variant_lookup_value(state, "random", NULL)) == NULL ||
+	    !g_variant_lookup(state, "turn", "y", &turn) || !g_variant_lookup(state, "winner", "y", &winner) ||
+	    !g_variant_lookup(state, "over", "b", &over) || !g_variant_lookup(state, "plies", "u", &plies)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "board game: a member is missing or of the wrong type");
+		return FALSE;
+	}
+	point_data = (const guint8 *)g_variant_get_fixed_array(points, &n_points, 1);
+	hand_data = (const guint32 *)g_variant_get_fixed_array(in_hand, &n_hand, sizeof(guint32));
+	board_data = (const guint32 *)g_variant_get_fixed_array(on_board, &n_board, sizeof(guint32));
+	if (n_points != LF_BOARD_GAME_POINTS || n_hand != 3 || n_board != 3 || turn > LF_BOARD_GAME_SIDE_PATRON ||
+	    winner > LF_BOARD_GAME_SIDE_PATRON || plies > LF_BOARD_GAME_MAX_PLIES * 4u) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "board game: the position has the wrong shape");
+		return FALSE;
+	}
+	/* every point holds a side; each side's stones add up to the nine it started with, none lost on the way */
+	memset(counted, 0, sizeof(counted));
+	for (i = 0; i < LF_BOARD_GAME_POINTS; i++) {
+		if (point_data[i] > LF_BOARD_GAME_SIDE_PATRON) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "board game: point %u holds no side", i);
+			return FALSE;
+		}
+		counted[point_data[i]]++;
+	}
+	for (i = LF_BOARD_GAME_SIDE_PLAYER; i <= LF_BOARD_GAME_SIDE_PATRON; i++) {
+		if (board_data[i] != counted[i] || hand_data[i] + board_data[i] > LF_BOARD_GAME_STONES) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "board game: the stones of side %u do not add up", i);
+			return FALSE;
+		}
+	}
+	if (!lf_random_set_state(self->random, random, error))
+		return FALSE;
+
+	memset(&pos, 0, sizeof(pos));
+	memcpy(pos.board, point_data, LF_BOARD_GAME_POINTS);
+	for (i = 0; i < 3; i++) {
+		pos.in_hand[i] = hand_data[i];
+		pos.on_board[i] = board_data[i];
+	}
+	pos.turn = turn;
+	pos.winner = winner;
+	pos.over = over;
+	pos.plies = plies;
+	self->pos = pos;
 	return TRUE;
 }

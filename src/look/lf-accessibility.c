@@ -229,6 +229,49 @@ lf_a11y_configure_colour_blind(
 }
 
 gboolean
+lf_a11y_get_colour_blind_textures(LfConfig *config)
+{
+	gboolean value;
+
+	g_return_val_if_fail(LF_IS_CONFIG(config), FALSE);
+	value = FALSE;
+	g_object_get(config, "a11y-colour-blind-textures", &value, NULL);
+	return value;
+}
+
+void
+lf_a11y_filter_image(
+	LrgColorblindFilter *filter,
+	GrlImage            *image
+){
+	guint8 *pixels;
+	gsize size;
+	gsize i;
+
+	g_return_if_fail(LRG_IS_COLORBLIND_FILTER(filter));
+	g_return_if_fail(image != NULL);
+
+	pixels = grl_image_get_pixels(image, &size);
+	if (pixels == NULL)
+		return;
+	/* four bytes a pixel; alpha stays */
+	for (i = 0; i + 3 < size; i += 4) {
+		gfloat c[4];
+
+		if (pixels[i + 3] == 0)
+			continue;
+		c[0] = (gfloat)pixels[i] / 255.0f;
+		c[1] = (gfloat)pixels[i + 1] / 255.0f;
+		c[2] = (gfloat)pixels[i + 2] / 255.0f;
+		c[3] = 1.0f;
+		lrg_colorblind_filter_apply_rgb(filter, c, c);
+		pixels[i] = (guint8)(CLAMP(c[0], 0.0f, 1.0f) * 255.0f + 0.5f);
+		pixels[i + 1] = (guint8)(CLAMP(c[1], 0.0f, 1.0f) * 255.0f + 0.5f);
+		pixels[i + 2] = (guint8)(CLAMP(c[2], 0.0f, 1.0f) * 255.0f + 0.5f);
+	}
+}
+
+gboolean
 lf_a11y_configure_palettize(
 	LfConfig     *config,
 	LfPalette    *palette,

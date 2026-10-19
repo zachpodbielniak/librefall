@@ -1259,8 +1259,21 @@ lf_guild_manager_check_service(
 	g_return_val_if_fail(LF_IS_GUILD_MANAGER(self), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	(void)session;
 	guild = lf_guild_manager_get_guild(self, faction_id);
+	/* gaps (G10): law.probation-effects: a guild you are on probation with withholds its services */
+	if (guild != NULL && lf_guild_is_member(guild) && session != NULL && lf_session_get_config(session) != NULL) {
+		gboolean effects;
+		LfLaw *law;
+
+		effects = FALSE;
+		g_object_get(lf_session_get_config(session), "law-probation-effects", &effects, NULL);
+		law = effects ? lf_law_get_for_session(session) : NULL;
+		if (law != NULL && lf_law_get_probation(law, faction_id) > 0.0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "you are on probation: the guild withholds its services until it ends");
+			return FALSE;
+		}
+	}
 	if (guild == NULL) {
 		if (visitor_may(service))
 			return TRUE;

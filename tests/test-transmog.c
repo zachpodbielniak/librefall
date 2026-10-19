@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "items/lf-items-private.h"
+#include "transmog/lf-transmog-private.h"
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-m6.h"
@@ -1681,6 +1682,10 @@ test_windows(
 	/* picking a row previews it on the doll; closing drops the preview */
 	lf_ui_transmog_collections_set(ui, LF_EQUIP_SLOT_CHEST_ARMOR, LF_APPEARANCE_FILTER_COLLECTED);
 	g_assert_true(lf_ui_transmog_collections_select(ui, 0));
+	/* gaps: the picked look is the preview the weapon view and the Morrowind body read, in its slot only */
+	g_assert_nonnull(lf_transmog_preview_get(LF_EQUIP_SLOT_CHEST_ARMOR));
+	g_assert_null(lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND));
+	g_assert_null(lf_transmog_preview_get(LF_EQUIP_SLOT_NONE));
 	g_assert_nonnull(strstr(text_of(ui, "CollectionsWindowInfo"), "collected"));
 	click(ui, "CollectionsWindowFavorite");
 	g_assert_nonnull(strstr(lf_ui_transmog_get_line(ui, LF_UI_WINDOW_KIND_COLLECTIONS, "row", 0), "*"));
@@ -1688,6 +1693,7 @@ test_windows(
 	click(ui, "CollectionsWindowClose");
 	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_COLLECTIONS));
 	g_assert_null(lf_ui_transmog_get_line(ui, LF_UI_WINDOW_KIND_COLLECTIONS, "count", 0));
+	g_assert_null(lf_transmog_preview_get(LF_EQUIP_SLOT_CHEST_ARMOR));    /* closing drops the preview */
 
 	/* the action opens and closes it, unbound or not */
 	g_assert_true(lf_ui_windows_handle_action(ui, "collections"));

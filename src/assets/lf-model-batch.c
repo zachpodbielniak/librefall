@@ -50,6 +50,8 @@ struct _LfModelBatch {
 	gboolean        dungeon;
 	gint            dungeon_table[LF_DUNGEON_TEXTURE_TABLE_LENGTH];
 	gint            dungeon_climate_offset;
+	gboolean        tinted;      /* gaps (G10): lf_model_batch_set_tint() */
+	guint8          tint[3];
 };
 
 G_DEFINE_FINAL_TYPE(LfModelBatch, lf_model_batch, G_TYPE_OBJECT)
@@ -137,6 +139,18 @@ lf_model_batch_set_climate(
 	self->climate_apply = apply;
 	self->climate_base = base;
 	self->climate_season = season;
+}
+
+void
+lf_model_batch_set_tint(
+	LfModelBatch *self,
+	const guint8 *rgb
+){
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+
+	self->tinted = rgb != NULL && (rgb[0] != 255 || rgb[1] != 255 || rgb[2] != 255);
+	if (self->tinted)
+		memcpy(self->tint, rgb, sizeof(self->tint));
 }
 
 void
@@ -347,6 +361,12 @@ lf_model_batch_add_mesh(
 		/* a replacement material's base colour, as vertex colours (the
 		 * batch keys chunks by texture alone) */
 		lf_mesh_get_submesh_color(mesh, s, rgba);
+		/* gaps (G10): the batch's tint (a burnt building) multiplies in */
+		if (self->tinted) {
+			rgba[0] = (guint8)((guint)rgba[0] * self->tint[0] / 255u);
+			rgba[1] = (guint8)((guint)rgba[1] * self->tint[1] / 255u);
+			rgba[2] = (guint8)((guint)rgba[2] * self->tint[2] / 255u);
+		}
 		if (rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 || rgba[3] != 255) {
 			colors = g_new(guint8, (gsize)n_points * 4);
 			for (i = 0; i < n_points; i++)

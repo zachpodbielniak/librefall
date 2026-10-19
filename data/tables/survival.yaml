@@ -139,6 +139,7 @@ data:
   bag-foods:
     wild-berries:  {hunger: 45, thirst: 5}
     river-trout:   {hunger: 90}
+    roast-meat:   {hunger: 320}
     grilled-fish:  {hunger: 240}
     hunters-stew:  {hunger: 480, thirst: 10}
     glowfin-broth: {hunger: 300, thirst: 40}

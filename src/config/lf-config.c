@@ -568,6 +568,19 @@ enum {
 	PROP_VR_UI_WIDTH,
 	PROP_VR_SWING_SPEED,
 	PROP_VR_MAIN_HAND,
+	PROP_VR_LOCOMOTION,
+	PROP_VR_ROOM_SCALE,
+	PROP_VR_BIND_ACTIVATE,
+	PROP_VR_BIND_JUMP,
+	PROP_VR_BIND_RECENTER,
+	PROP_VR_BIND_READY_WEAPON,
+	PROP_VR_BIND_MENU,
+	PROP_VR_BIND_CAST,
+	PROP_VR_BIND_RUN,
+	PROP_VR_ALLOW_THIRD_PERSON,
+	PROP_VR_HAND_SPRITES,
+	PROP_UI_HIT_NUMBER_MISSES,
+	PROP_UI_HIT_NUMBER_HEALS,
 
 	/* a11y: and the retro video keys (M14 U14.8, docs/look/accessibility.org) */
 	PROP_A11Y_REDUCED_MOTION,
@@ -657,6 +670,24 @@ enum {
 	PROP_PHOTO_COLLISION,
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
+	/* gaps (G10) */
+	PROP_ACTIVITIES_PERMADEATH_PURGE,
+	PROP_LIVING_BURNT_LOOK,
+	PROP_STEEDS_RARE_EDGE,
+	PROP_ACTIVITIES_GEAR_REWARDS,
+	PROP_ACTIVITIES_BOUNTY_REGION_KILLS,
+	PROP_PROFESSIONS_ENCHANT_MASTERWORK,
+	PROP_A11Y_COLOUR_BLIND_TEXTURES,
+	PROP_A11Y_OUTLINE_WIDTH,
+	PROP_A11Y_HIDE_SYSTEM_CURSOR,
+	PROP_TRAVEL_JOURNEY_COLLIDE,
+	PROP_HUNTS_NIGHTMARE_PERMANENT,
+	PROP_HUNTS_MINIONS_INDOORS,
+	PROP_LAW_PROBATION_EFFECTS,
+	PROP_ENH_PARKOUR_AIR_CLIMB,
+	PROP_ENH_PARKOUR_CLIMB_GATE,
+	PROP_ENH_PARKOUR_FEEL,
+	PROP_ENH_PARKOUR_SOUNDS,
 
 	N_PROPS
 };
@@ -4976,6 +5007,66 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:activities-permadeath-purge:
+	 *
+	 * Permadeath deletes the dead character's saves.
+	 */
+	properties[PROP_ACTIVITIES_PERMADEATH_PURGE] = g_param_spec_boolean("activities-permadeath-purge", NULL,
+		"With activities.permadeath: the death deletes every save slot of the dead character, so no load "
+		"brings the ancestor back (the heir's saves stay)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-burnt-look:
+	 *
+	 * Wrecked buildings are drawn burnt.
+	 */
+	properties[PROP_LIVING_BURNT_LOOK] = g_param_spec_boolean("living-burnt-look", NULL,
+		"A building wrecked by a raid (living.raid-damage) is drawn charred (its models darkened) the next "
+		"time its town is built",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-rare-edge:
+	 *
+	 * A rare mount's extra speed.
+	 */
+	properties[PROP_STEEDS_RARE_EDGE] = g_param_spec_int("steeds-rare-edge", NULL,
+		"Percent a rare mount (a world quest's reward) runs faster than a common horse (0: its bond is the "
+		"whole edge)",
+		0, 50, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-gear-rewards:
+	 *
+	 * Bounties and arena bouts pay tiered gear too.
+	 */
+	properties[PROP_ACTIVITIES_GEAR_REWARDS] = g_param_spec_boolean("activities-gear-rewards", NULL,
+		"A claimed bounty and a won arena bout also pay a piece of gear that rolls a tier "
+		"(with loot.tiers; otherwise a plain piece) in addition to the gold",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:activities-bounty-region-kills:
+	 *
+	 * A kill bounty counts only in its own region.
+	 */
+	properties[PROP_ACTIVITIES_BOUNTY_REGION_KILLS] = g_param_spec_boolean("activities-bounty-region-kills", NULL,
+		"A kill bounty counts only the beasts killed in the region of the board that posted it (otherwise "
+		"anywhere)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:professions-enchant-masterwork:
+	 *
+	 * Enchanting can come out a tier better.
+	 */
+	properties[PROP_PROFESSIONS_ENCHANT_MASTERWORK] = g_param_spec_boolean("professions-enchant-masterwork", NULL,
+		"With professions.enabled: an item the item maker enchants may come out a tier better (a masterwork "
+		"roll at the enchanting skill)",
+		FALSE, RW_FLAGS);
+
+	/**
 	 * LfConfig:activities-heir-gold-percent:
 	 *
 	 * The share of the gold an heir inherits.
@@ -5540,6 +5631,126 @@ lf_config_class_init(LfConfigClass *klass)
 		"and casts", LRG_TYPE_VR_HAND, LRG_VR_HAND_RIGHT, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-hit-number-misses:
+	 *
+	 * Floating "Miss" numbers.
+	 */
+	properties[PROP_UI_HIT_NUMBER_MISSES] = g_param_spec_boolean("ui-hit-number-misses", NULL,
+		"With ui.hit-numbers: a blow of yours that misses shows a grey \"Miss\" on the foe (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-hit-number-heals:
+	 *
+	 * Floating green numbers for healing.
+	 */
+	properties[PROP_UI_HIT_NUMBER_HEALS] = g_param_spec_boolean("ui-hit-number-heals", NULL,
+		"With ui.hit-numbers: health you get back (a potion, a spell, a rest) shows a green number at "
+		"your feet (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-locomotion:
+	 *
+	 * Smooth movement or teleporting.
+	 */
+	properties[PROP_VR_LOCOMOTION] = g_param_spec_enum("vr-locomotion", NULL,
+		"How you move: smooth (the off hand's stick walks) or teleport (push the stick forward to aim an arc "
+		"from the off hand, let go to blink there; the stick moves nothing) (gaps)",
+		LRG_TYPE_VR_LOCOMOTION_MODE, LRG_VR_LOCOMOTION_SMOOTH, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-room-scale:
+	 *
+	 * Walking in the room walks the body.
+	 */
+	properties[PROP_VR_ROOM_SCALE] = g_param_spec_boolean("vr-room-scale", NULL,
+		"Room-scale walking: stepping in your room walks the character the same step (stopped by walls), "
+		"instead of moving only the view (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-activate:
+	 *
+	 * The button that activates.
+	 */
+	properties[PROP_VR_BIND_ACTIVATE] = g_param_spec_string("vr-bind-activate", NULL,
+		"The controller button that activates along the aim: hand:button, hand main, off or any, button a, "
+		"b, x, y, menu, grip, trigger or stick; several separated by commas, none for no button (gaps)",
+		"main:a", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-jump:
+	 *
+	 * The button that jumps.
+	 */
+	properties[PROP_VR_BIND_JUMP] = g_param_spec_string("vr-bind-jump", NULL,
+		"The controller button that jumps (same form as vr.bind-activate) (gaps)", "main:b", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-recenter:
+	 *
+	 * The button that recentres.
+	 */
+	properties[PROP_VR_BIND_RECENTER] = g_param_spec_string("vr-bind-recenter", NULL,
+		"The controller button that recentres and recalibrates the height (same form as vr.bind-activate) "
+		"(gaps)", "main:stick", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-ready-weapon:
+	 *
+	 * The button that draws or sheathes.
+	 */
+	properties[PROP_VR_BIND_READY_WEAPON] = g_param_spec_string("vr-bind-ready-weapon", NULL,
+		"The controller button that draws or sheathes the weapon (same form as vr.bind-activate) (gaps)",
+		"off:a", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-menu:
+	 *
+	 * The button that backs out or opens the pause menu.
+	 */
+	properties[PROP_VR_BIND_MENU] = g_param_spec_string("vr-bind-menu", NULL,
+		"The controller button that backs out of a window or opens the pause menu (same form as "
+		"vr.bind-activate) (gaps)", "any:menu,off:b", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-cast:
+	 *
+	 * The button that casts the ready spell.
+	 */
+	properties[PROP_VR_BIND_CAST] = g_param_spec_string("vr-bind-cast", NULL,
+		"The controller button that casts the ready spell, or readies the last one (same form as "
+		"vr.bind-activate; the off hand's thrust always casts) (gaps)", "off:trigger", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-bind-run:
+	 *
+	 * The button held to run.
+	 */
+	properties[PROP_VR_BIND_RUN] = g_param_spec_string("vr-bind-run", NULL,
+		"The controller button held to run (same form as vr.bind-activate) (gaps)", "off:stick", RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-allow-third-person:
+	 *
+	 * Third person in a headset.
+	 */
+	properties[PROP_VR_ALLOW_THIRD_PERSON] = g_param_spec_boolean("vr-allow-third-person", NULL,
+		"Let the third-person camera stand in a headset (the view then follows the character from behind; "
+		"off: the headset is always the character's eyes) (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:vr-hand-sprites:
+	 *
+	 * The weapon and the casting hand in the headset.
+	 */
+	properties[PROP_VR_HAND_SPRITES] = g_param_spec_boolean("vr-hand-sprites", NULL,
+		"Draw the first-person weapon and the casting hand in both eyes, on the main hand (gaps)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:a11y-reduced-motion:
 	 *
 	 * Limit the camera and view motion and the screen flashes.
@@ -5588,6 +5799,117 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_A11Y_HIGH_CONTRAST] = g_param_spec_boolean("a11y-high-contrast", NULL,
 		"High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger "
 		"crosshair and a large pointer (M14)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-colour-blind-textures:
+	 *
+	 * The colour-blind filter on the UI's textures too.
+	 */
+	properties[PROP_A11Y_COLOUR_BLIND_TEXTURES] = g_param_spec_boolean("a11y-colour-blind-textures", NULL,
+		"With a11y.colour-blind: the UI's textures (the classic art, icons, borders) are recoloured by the "
+		"filter too, not only its text and fills",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-outline-width:
+	 *
+	 * The high-contrast text outline's width.
+	 */
+	properties[PROP_A11Y_OUTLINE_WIDTH] = g_param_spec_double("a11y-outline-width", NULL,
+		"With a11y.high-contrast: how thick the black outline round text is, in UI units (a unit is a "
+		"pixel of the 320 x 200 canvas; never thinner than one screen pixel) (gaps)",
+		0.1, 2.0, 0.34, RW_FLAGS);
+
+	/**
+	 * LfConfig:a11y-hide-system-cursor:
+	 *
+	 * The operating system's pointer is hidden under the large one.
+	 */
+	properties[PROP_A11Y_HIDE_SYSTEM_CURSOR] = g_param_spec_boolean("a11y-hide-system-cursor", NULL,
+		"With a11y.high-contrast: hide the operating system's mouse pointer while the large yellow pointer "
+		"is drawn, so there is only one (gaps)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-journey-collide:
+	 *
+	 * An accelerated journey is stopped by walls.
+	 */
+	properties[PROP_TRAVEL_JOURNEY_COLLIDE] = g_param_spec_boolean("travel-journey-collide", NULL,
+		"An accelerated journey carries the traveller through the character's collision a couple of metres "
+		"at a time, so a wall or a tree on the way stops it (\"blocked\") instead of being passed through "
+		"(gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-nightmare-permanent:
+	 *
+	 * A nightmare hunt's death is not undone by a load.
+	 */
+	properties[PROP_HUNTS_NIGHTMARE_PERMANENT] = g_param_spec_boolean("hunts-nightmare-permanent", NULL,
+		"A nightmare hunt that kills you stays failed: the death is kept with the account, so loading a "
+		"save from before it fails the hunt again (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-minions-indoors:
+	 *
+	 * A torment's minions follow into buildings.
+	 */
+	properties[PROP_HUNTS_MINIONS_INDOORS] = g_param_spec_boolean("hunts-minions-indoors", NULL,
+		"A hard or nightmare prey's brood (torment) comes for you inside a building too, three metres "
+		"from you, instead of waiting until you are outside (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-probation-effects:
+	 *
+	 * Probation withholds the guild's services.
+	 */
+	properties[PROP_LAW_PROBATION_EFFECTS] = g_param_spec_boolean("law-probation-effects", NULL,
+		"With law.guild-probation: while you are on probation with a guild it withholds its services "
+		"(training, the spellmaker, the potion and item makers, its trade) until the probation ends (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-air-climb:
+	 *
+	 * The free climb may start in the air.
+	 */
+	properties[PROP_ENH_PARKOUR_AIR_CLIMB] = g_param_spec_boolean("enhancements-parkour-air-climb", NULL,
+		"With enhancements.parkour-free-climb: a sheer wall grasped in a jump or a fall (Forward and Jump "
+		"held) starts the free climb too, not only from the ground (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-climb-gate:
+	 *
+	 * The Climbing skill the free climb needs.
+	 */
+	properties[PROP_ENH_PARKOUR_CLIMB_GATE] = g_param_spec_int("enhancements-parkour-climb-gate", NULL,
+		"The Climbing skill the free climb asks for before it takes hold of a wall (0: none; Roleplay and "
+		"Realism's climbing gate) (gaps)",
+		0, 100, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-feel:
+	 *
+	 * The camera sways with the parkour moves.
+	 */
+	properties[PROP_ENH_PARKOUR_FEEL] = g_param_spec_boolean("enhancements-parkour-feel", NULL,
+		"The view sways a little as parkour moves catch, land on top and leap (reduced by a11y.reduced-motion) "
+		"(gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-sounds:
+	 *
+	 * Parkour moves are heard.
+	 */
+	properties[PROP_ENH_PARKOUR_SOUNDS] = g_param_spec_boolean("enhancements-parkour-sounds", NULL,
+		"Parkour moves sound: a hand slap on a catch, a footfall on top, a swing for a vault or a leap, "
+		"handholds while climbing (Daggerfall's own clips) (gaps)",
 		FALSE, RW_FLAGS);
 
 	/**

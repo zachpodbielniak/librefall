@@ -92,6 +92,42 @@ GType lf_hunt_torment_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_HUNT_TORMENT (lf_hunt_torment_get_type())
 
 /**
+ * LfHuntArmorSlot:
+ * @LF_HUNT_ARMOR_ANY: any piece (the vendor's armour as it was: a random one)
+ * @LF_HUNT_ARMOR_CUIRASS: a cuirass
+ * @LF_HUNT_ARMOR_GAUNTLETS: gauntlets
+ * @LF_HUNT_ARMOR_GREAVES: greaves
+ * @LF_HUNT_ARMOR_PAULDRON: a pauldron (left or right)
+ * @LF_HUNT_ARMOR_HELM: a helm
+ * @LF_HUNT_ARMOR_BOOTS: boots
+ * @LF_HUNT_ARMOR_SHIELD: a shield (a buckler, round, kite or tower shield)
+ *
+ * Gaps (G10): the armour the hunt vendor sells, chosen by slot
+ * (lf_hunts_set_vendor_slot()).  Nicks: "any", "cuirass", "gauntlets",
+ * "greaves", "pauldron", "helm", "boots", "shield".
+ */
+typedef enum {
+	LF_HUNT_ARMOR_ANY,
+	LF_HUNT_ARMOR_CUIRASS,
+	LF_HUNT_ARMOR_GAUNTLETS,
+	LF_HUNT_ARMOR_GREAVES,
+	LF_HUNT_ARMOR_PAULDRON,
+	LF_HUNT_ARMOR_HELM,
+	LF_HUNT_ARMOR_BOOTS,
+	LF_HUNT_ARMOR_SHIELD
+} LfHuntArmorSlot;
+
+GType lf_hunt_armor_slot_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_HUNT_ARMOR_SLOT (lf_hunt_armor_slot_get_type())
+
+/**
+ * LF_HUNT_ARMOR_SLOT_COUNT:
+ *
+ * The number of #LfHuntArmorSlot values.
+ */
+#define LF_HUNT_ARMOR_SLOT_COUNT (8)
+
+/**
  * LfHuntOutcome:
  * @LF_HUNT_OUTCOME_NONE: the hunt goes on
  * @LF_HUNT_OUTCOME_SLAIN: the prey was killed (full rewards)

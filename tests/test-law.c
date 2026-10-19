@@ -920,6 +920,23 @@ test_probation(
 	g_assert_true(lf_guild_manager_is_member(guilds, LF_TM6S_FIGHTERS));
 	g_assert_cmpfloat(lf_law_get_probation(law(f), LF_TM6S_FIGHTERS), >, 0.0);
 	g_assert_cmpstr(last_seen(f, LF_HOOK_GUILD_PROBATION)->reason, ==, "rank");
+	/* gaps: law.probation-effects - on probation the guild withholds its services */
+	{
+		g_autoptr(GError) service_error = NULL;
+
+		g_object_set(f->world.config, "law-probation-effects", TRUE, NULL);
+		g_assert_false(lf_guild_manager_check_service(guilds, f->session, LF_TM6S_FIGHTERS,
+		                                              LF_GUILD_SERVICE_TRAINING, &service_error));
+		g_assert_error(service_error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+		g_assert_nonnull(strstr(service_error->message, "probation"));
+		g_object_set(f->world.config, "law-probation-effects", FALSE, NULL);
+		g_clear_error(&service_error);
+		/* off: the services answer by rank as before (the same call no longer names the probation) */
+		(void)lf_guild_manager_check_service(guilds, f->session, LF_TM6S_FIGHTERS, LF_GUILD_SERVICE_TRAINING,
+		                                     &service_error);
+		if (service_error != NULL)
+			g_assert_null(strstr(service_error->message, "probation"));
+	}
 	g_assert_true(lf_law_breach_guild(law(f), f->session, LF_TM6S_FIGHTERS, "script"));
 	g_assert_false(lf_guild_manager_is_member(guilds, LF_TM6S_FIGHTERS));
 	g_assert_cmpstr(last_seen(f, LF_HOOK_GUILD_PROBATION)->state, ==, "expelled");

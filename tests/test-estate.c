@@ -1027,6 +1027,22 @@ test_furniture_solid(
 	g_assert_true(wall_blocks(t, far));
 	g_assert_cmpfloat(lf_estate_get_furniture_piece(t->estate, box)->position[0], ==, far[0]);
 
+	/* --- gaps: a move that ends on the player's space is pushed out of it --- */
+	{
+		gdouble on_player[3];
+		gdouble dx;
+		gdouble dz;
+
+		on_player[0] = (gdouble)feet[0];
+		on_player[1] = (gdouble)feet[1];
+		on_player[2] = (gdouble)feet[2];
+		g_assert_true(lf_estate_move_furniture(t->estate, box, on_player, 0.0));
+		dx = lf_estate_get_furniture_piece(t->estate, box)->position[0] - (gdouble)feet[0];
+		dz = lf_estate_get_furniture_piece(t->estate, box)->position[2] - (gdouble)feet[2];
+		g_assert_cmpfloat(sqrt(dx * dx + dz * dz), >=, 0.45);
+		g_assert_true(lf_estate_move_furniture(t->estate, box, far, 0.0));
+	}
+
 	/* --- the move mode: aim, pick up, carry, set down --- */
 	g_assert_cmpuint(lf_estate_get_held_furniture(t->estate), ==, 0);
 	g_assert_true(lf_estate_move_furniture(t->estate, box, far, 0.0));

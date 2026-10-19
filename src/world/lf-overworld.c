@@ -84,6 +84,9 @@ typedef struct {
 struct _LfOverworld {
 	GObject            parent_instance;
 
+	LfBuildingTintFunc building_tint;       /* gaps (G10): burnt buildings, nullable */
+	gpointer           building_tint_data;
+
 	LfConfig          *config;
 	LfHookBus         *hooks;
 	LfAssets          *assets;
@@ -546,6 +549,8 @@ build_location(
 	lf_build_options_from_climate(&options, &settings,
 	                              lf_world_time_get_climate_season(self->clock));
 	options.ground = FALSE;
+	options.building_tint = self->building_tint;
+	options.building_tint_data = self->building_tint_data;
 
 	scene = lf_scene_new(self->assets, self->hooks);
 	if (!lf_location_builder_build(scene, self->blocks, rec->location, &options, &error)) {
@@ -974,6 +979,18 @@ lf_overworld_load_pending(LfOverworld *self)
 {
 	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
 	return load_queued(self, G_MAXUINT, TRUE);
+}
+
+void
+lf_overworld_set_building_tint(
+	LfOverworld        *self,
+	LfBuildingTintFunc  func,
+	gpointer            user_data
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+
+	self->building_tint = func;
+	self->building_tint_data = user_data;
 }
 
 void

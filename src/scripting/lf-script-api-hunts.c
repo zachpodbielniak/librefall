@@ -742,7 +742,8 @@ host_hunts_vendor(
 	return TRUE;
 }
 
-/* lf.hunts.buy(index) -> the bought piece's uid, true for the lure */
+/* lf.hunts.buy(index[, slot]) -> the bought piece's uid, true for the lure; slot (a LfHuntArmorSlot nick:
+ * "helm", "boots", ...) picks the piece of an armour ware and stays for the next buys (gaps) */
 static gboolean
 host_hunts_buy(
 	LrgScripting  *scripting,
@@ -754,14 +755,22 @@ host_hunts_buy(
 ){
 	g_autoptr(LfItem) item = NULL;
 	LfHunts *hunts;
+	gint slot;
 	guint index;
 
 	(void)scripting;
-	if (!lf_script_check_arity("lf.hunts.buy", n_args, 1, 1, error))
+	if (!lf_script_check_arity("lf.hunts.buy", n_args, 1, 2, error))
 		return FALSE;
 	hunts = require_hunts(user_data, "lf.hunts.buy", error);
-	if (hunts == NULL || !require_index("lf.hunts.buy", args, 0, &index, error) ||
-	    !lf_hunts_vendor_buy(hunts, index, &item, error))
+	if (hunts == NULL || !require_index("lf.hunts.buy", args, 0, &index, error))
+		return FALSE;
+	if (n_args > 1) {
+		if (!lf_script_optional_nick("lf.hunts.buy", LF_TYPE_HUNT_ARMOR_SLOT, args, n_args, 1,
+		                             (gint)lf_hunts_get_vendor_slot(hunts), &slot, error))
+			return FALSE;
+		lf_hunts_set_vendor_slot(hunts, (LfHuntArmorSlot)slot);
+	}
+	if (!lf_hunts_vendor_buy(hunts, index, &item, error))
 		return FALSE;
 	if (item != NULL)
 		lf_script_return_load_id(return_value, lf_item_get_uid(item));

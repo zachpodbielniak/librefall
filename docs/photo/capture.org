@@ -34,3 +34,8 @@ The anti-aliasing of a x2 or x4 photo is the supersampling itself: the GPU's own
 Photos go under =photo.directory= (default =~/Pictures/librefall=, the desktop's pictures directory; made if missing) as =librefall-photo_<YYYYMMDD_HHMMSS>_<n>.png=.  A name is never reused within a run (and an existing file is skipped).  A failure to make the directory or write the file is shown in the panel and logged; the game goes on.
 
 PNG text chunks (readable with =exiftool= or =identify -verbose=, or =lrg_screenshot_read_png_metadata()=): =Software=, =Creation Time= (UTC), =Game=, =World.Date= (the in-game date and time), =World.Space= (exterior, interior, dungeon), =Photo.Size=, =Photo.CaptureScale=, =Camera.Position=, =Camera.YawPitchRoll=, =Camera.Fov=, =Camera.Mode=, =Look.Preset=, =Look.Exposure=, =Photo.FocusDistance= and =Photo.Aperture= (depth of field on), =World.TimeOfDay= and =World.Weather= (when overridden).  No Bethesda text is in them.
+
+* Gaps (G10): the weather overlays
+
+- *The 2D weather overlays are in the photo.*  The lightning flash and the fog veil, which the window draws over the view (=lf_weather_view_draw()=), are drawn into the capture's render texture at its size after the post passes (=lf_game_photo_capture_view()=), so a photo of a storm holds its flash.  The rain and snow were always in the 3D pass.
+- *JPEG and WebP are not offered.*  raylib is built without its JPEG writer (=SUPPORT_FILEFORMAT_JPG= is off in the vendored build, which may not be modified), and no WebP encoder is among the game's libraries; photos stay PNG.

@@ -78,7 +78,7 @@ The curses' formula handlers are connected only while a curse lasts, so a plain 
 | =abandoned= | =lf_hunts_abandon()= (the board's Abandon): its standing foe leaves the world, a revenant bides | none; the stolen gold is lost |
 | =failed= | the player died on a nightmare hunt, or a revenant prey's feud ended another way | none |
 
-A death in classic play loads the last save, and with it the hunt as saved: the nightmare failure holds in the running session (the respawn options).
+A death in classic play loads the last save, and with it the hunt as saved: the nightmare failure holds in the running session (the respawn options).  With =hunts.nightmare-permanent= (gaps) the death is written to the account (=hunt-nightmares.txt= in the profile's data directory, one hex prey seed a line, by =remember_nightmare()=) and =on_load()= fails a restored hunt whose seed is listed, with "The nightmare that killed you has taken the hunt for good."; a load from before the hunt was taken has no such hunt to fail.
 
 * The hunt vendor
 
@@ -90,6 +90,8 @@ The board's "Vendor" page sells for hunt marks (=lf_hunt_vendor_get_label()=, =l
 | Rare weapon, Rare armour | 20 | a piece of that tier at the player's level |
 | Epic weapon, Epic armour | 60 | |
 | Legendary weapon | 150 | (a legendary record of its group, else an epic) |
+
+Gaps (G10): the armour wares are made in the slot the vendor page's first button picks (=lf_hunts_set_vendor_slot()=, =LfHuntArmorSlot=: any piece, cuirass, gauntlets, greaves, pauldron, helm, boots, shield; =lf.hunts.buy(index, slot)= sets it from a script).  "Any piece" is the random piece it always was; a slot makes the DFU armour template for it (a pauldron is left or right, a shield a buckler, round, kite or tower) at the material the player's level draws.  The slot is a preference of the window and is not saved.
 
 * On screen
 
@@ -127,3 +129,7 @@ The signals of =LfHunts= (=started=, =sign-found=, =revealed=, =tormented=, =amb
 * Tests
 
 =tests/test-hunts.c=: prey per difficulty (seeded, the naming rule), the prey record's state and refusals, the sign geometry and the narrowing area, the torment schedule, the ambush roll and the rewards per difficulty; in a session: the board (seeded, the place, taking, a new day, abandon), the walk that finds signs with the pins and the reveal, rumours, the torment run on the clock with the minions, the curses on the formulas and the theft, the ambush when tracking close and the stand, kills at every difficulty with their rewards, a revenant as prey (killed, spared), the nightmare death, the vendor, the state round trip, its refusals, a save game and a save without the section, and =lf.hunts= from Lua.  =tests/window/m13-hunts.lua= shoots the board, the vendor page and the tracker.
+
+* Gaps (G10): minions indoors
+
+A hard or nightmare prey's torment of minions waited for the wilds (exterior or dungeon).  With =hunts.minions-indoors= it also comes in a building, the brood standing three metres from the player (seven outside) because a room is small.

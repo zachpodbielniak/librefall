@@ -110,6 +110,8 @@ struct _LfWorld {
 
 	/* exterior */
 	LfOverworld      *overworld;    /* owned, lazy */
+	LfBuildingTintFunc building_tint; /* gaps (G10): burnt buildings, nullable */
+	gpointer          building_tint_data;
 	gulong            loaded_id;
 	gulong            unloaded_id;
 	GHashTable       *chunks;       /* pixel id + 1 -> ExteriorChunk */
@@ -760,6 +762,8 @@ ensure_overworld(
 	                                              self->clock);
 	if (self->roads != NULL)
 		lf_terrain_sampler_set_roads(lf_overworld_get_sampler(self->overworld), self->roads);
+	if (self->building_tint != NULL)
+		lf_overworld_set_building_tint(self->overworld, self->building_tint, self->building_tint_data);
 	self->loaded_id = g_signal_connect(self->overworld, "pixel-loaded",
 	                                   G_CALLBACK(on_pixel_loaded), self);
 	self->unloaded_id = g_signal_connect(self->overworld, "pixel-unloaded",
@@ -1062,6 +1066,22 @@ build_options(
 	lf_build_options_from_climate(options, &climate,
 	                              summer ? LF_CLIMATE_SEASON_SUMMER :
 	                              lf_world_time_get_climate_season(self->clock));
+	options->building_tint = self->building_tint;
+	options->building_tint_data = self->building_tint_data;
+}
+
+void
+lf_world_set_building_tint(
+	LfWorld            *self,
+	LfBuildingTintFunc  func,
+	gpointer            user_data
+){
+	g_return_if_fail(LF_IS_WORLD(self));
+
+	self->building_tint = func;
+	self->building_tint_data = user_data;
+	if (self->overworld != NULL)
+		lf_overworld_set_building_tint(self->overworld, func, user_data);
 }
 
 /*

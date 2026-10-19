@@ -135,6 +135,12 @@ struct _LfGame {
 	GError           *vr_error;        /* why it did not start, or NULL */
 	LfVrFrame         vr_frame;        /* this frame's headset input */
 	GrlRenderTexture *vr_ui_target;    /* the panel's texture, nullable */
+	guint             pk_feel_hook;    /* the parkour feel's post-update hook (gaps) */
+	gint              pk_last_state;   /* the parkour state it saw last */
+	gdouble           pk_climb_clock;  /* seconds to the next climbing sound */
+	gboolean          cursor_hidden;   /* the system pointer is hidden under the large one (gaps) */
+	GrlRenderTexture *vr_keyboard_target; /* the virtual keyboard's texture, nullable (gaps) */
+	GrlRenderTexture *vr_hands_target; /* the weapon and the casting hand, nullable (gaps) */
 	gboolean          vr_eye_pass;     /* drawing an eye, not the desktop */
 };
 
@@ -763,6 +769,13 @@ lf_game_draw_world_scene(
 
 G_GNUC_INTERNAL void
 lf_game_setup_vr(LfGame *game);
+
+/* gaps (G10): the parkour's camera feel and sounds (lf-game-parkour.c): hooked to post-update */
+void
+lf_game_setup_parkour_feel(LfGame *game);
+
+void
+lf_game_shutdown_parkour_feel(LfGame *game);
 
 G_GNUC_INTERNAL void
 lf_game_vr_frame(

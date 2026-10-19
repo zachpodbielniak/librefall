@@ -73,6 +73,10 @@ G_DEFINE_ENUM_TYPE(LfHorseCoat, lf_horse_coat,
 	G_DEFINE_ENUM_VALUE(LF_HORSE_COAT_DUN, "dun"),
 	G_DEFINE_ENUM_VALUE(LF_HORSE_COAT_PALOMINO, "palomino"))
 
+G_DEFINE_ENUM_TYPE(LfSteedRarity, lf_steed_rarity,
+	G_DEFINE_ENUM_VALUE(LF_STEED_RARITY_COMMON, "common"),
+	G_DEFINE_ENUM_VALUE(LF_STEED_RARITY_RARE, "rare"))
+
 G_DEFINE_ENUM_TYPE(LfWagonSize, lf_wagon_size,
 	G_DEFINE_ENUM_VALUE(LF_WAGON_SIZE_SMALL, "small"),
 	G_DEFINE_ENUM_VALUE(LF_WAGON_SIZE_MEDIUM, "medium"),
@@ -204,6 +208,7 @@ lf_steed_new_rare(const gchar *id)
 	}
 	steed = lf_steed_new_horse(name->str, coat);
 	steed->bond = 100.0;
+	steed->rarity = LF_STEED_RARITY_RARE;
 	return steed;
 }
 
@@ -1090,6 +1095,14 @@ lf_steeds_get_ride_factor(
 	horse = lf_steeds_find(self, self->active_horse);
 	if (horse != NULL && config_bool(self, "steeds-care"))
 		factor = lf_steed_get_speed_factor(horse);
+	/* gaps (G10): a rare mount's gait (steeds.rare-edge percent, 0 = the bond only) */
+	if (horse != NULL && horse->rarity == LF_STEED_RARITY_RARE && self->config != NULL) {
+		gint edge;
+
+		edge = 0;
+		g_object_get(self->config, "steeds-rare-edge", &edge, NULL);
+		factor *= 1.0 + (gdouble)CLAMP(edge, 0, 50) / 100.0;
+	}
 	if (mode == LF_TRANSPORT_MODE_CART) {
 		wagon = lf_steeds_find(self, self->active_wagon);
 		if (wagon != NULL)
@@ -2233,6 +2246,7 @@ steed_save(const LfSteed *steed)
 	g_variant_dict_insert(&dict, "stamina", "d", steed->stamina);
 	g_variant_dict_insert(&dict, "hunger", "d", steed->hunger);
 	g_variant_dict_insert(&dict, "bond", "d", steed->bond);
+	g_variant_dict_insert(&dict, "rarity", "s", lf_enum_to_nick(LF_TYPE_STEED_RARITY, (gint)steed->rarity));
 	g_variant_dict_insert(&dict, "condition", "d", steed->condition);
 	g_variant_dict_insert(&dict, "distance", "d", steed->distance);
 	g_variant_dict_insert(&dict, "map-x", "i", (gint32)steed->map_x);
@@ -2307,6 +2321,7 @@ steed_restore(
 	gint coat;
 	gint size;
 	gint state;
+	gint rarity;
 	gint32 map_x;
 	gint32 map_y;
 	guint id;
@@ -2329,6 +2344,8 @@ steed_restore(
 		steed->name = g_steal_pointer(&name);
 	}
 	steed->state = (LfSteedState)state;
+	if (lookup_nick(dict, "rarity", LF_TYPE_STEED_RARITY, &rarity))
+		steed->rarity = (LfSteedRarity)rarity;
 	if (g_variant_lookup(dict, "stamina", "d", &steed->stamina))
 		steed->stamina = clamp100(steed->stamina);
 	if (g_variant_lookup(dict, "hunger", "d", &steed->hunger))

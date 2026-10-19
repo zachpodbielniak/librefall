@@ -1168,6 +1168,52 @@ test_death(
 	g_assert_cmpstr(f->last_outcome, ==, "failed");
 }
 
+/* gaps: hunts.nightmare-permanent - the death sticks through a load of the save from before it */
+static void
+test_death_permanent(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) before = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfHookEvent) load = NULL;
+	LfEnemy *killer;
+	gfloat feet[3];
+
+	(void)data;
+	g_object_set(f->world.config, "debug-god-mode", FALSE, "hunts-nightmare-permanent", TRUE, NULL);
+	take(f, 0, LF_HUNT_DIFFICULTY_NIGHTMARE);
+	before = lf_hunts_save_state(f->hunts);
+	g_variant_ref_sink(before);
+	lf_entity_get_position(player(f), feet);
+	feet[0] += 3.0f;
+	killer = lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, feet, NULL);
+	g_assert_nonnull(killer);
+	lf_entity_set_health(player(f), 5);
+	lf_entity_damage(player(f), 1000, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(killer));
+	g_assert_null(lf_hunts_get_prey(f->hunts));
+
+	/* the classic reload brings the hunt back from the older save ... */
+	g_assert_true(lf_hunts_restore_state(f->hunts, before, &error));
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_hunts_get_prey(f->hunts));
+	/* ... and the load's hook fails it again: the account remembers */
+	load = lf_hook_event_new(LF_HOOK_LOAD);
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), load);
+	g_assert_null(lf_hunts_get_prey(f->hunts));
+	g_assert_cmpstr(f->last_outcome, ==, "failed");
+
+	/* off, the load brings it back as before */
+	g_object_set(f->world.config, "hunts-nightmare-permanent", FALSE, NULL);
+	g_assert_true(lf_hunts_restore_state(f->hunts, before, &error));
+	{
+		g_autoptr(LfHookEvent) again = lf_hook_event_new(LF_HOOK_LOAD);
+
+		lf_hook_bus_emit(lf_session_get_hooks(f->session), again);
+	}
+	g_assert_nonnull(lf_hunts_get_prey(f->hunts));
+}
+
 static void
 test_vendor(
 	Fx            *f,
@@ -1203,6 +1249,38 @@ test_vendor(
 		g_assert_true(found);
 	}
 
+	/* --- gaps: armour in the slot chosen --- */
+	{
+		g_autoptr(LfItem) helm = NULL;
+		g_autoptr(LfItem) boots = NULL;
+		g_autoptr(LfItem) shield = NULL;
+
+		g_assert_cmpint(lf_hunts_get_vendor_slot(f->hunts), ==, LF_HUNT_ARMOR_ANY);
+		lf_hunts_set_vendor_slot(f->hunts, LF_HUNT_ARMOR_HELM);
+		g_assert_true(lf_hunts_vendor_buy(f->hunts, 2, &helm, &error));
+		g_assert_no_error(error);
+		g_assert_cmpint(lf_item_get_group(helm), ==, LF_ITEM_GROUP_ARMOR);
+		g_assert_cmpint(lf_item_get_equip_slot(helm), ==, LF_EQUIP_SLOT_HEAD);
+		g_assert_cmpint(lf_item_get_tier(helm), ==, LF_ITEM_TIER_RARE);
+		lf_hunts_set_vendor_slot(f->hunts, LF_HUNT_ARMOR_BOOTS);
+		g_assert_true(lf_hunts_vendor_buy(f->hunts, 2, &boots, &error));
+		g_assert_cmpint(lf_item_get_equip_slot(boots), ==, LF_EQUIP_SLOT_FEET);
+		lf_hunts_set_vendor_slot(f->hunts, LF_HUNT_ARMOR_SHIELD);
+		g_assert_true(lf_hunts_vendor_buy(f->hunts, 2, &shield, &error));
+		g_assert_true(lf_item_get_equip_slot(shield) == LF_EQUIP_SLOT_LEFT_HAND ||
+		              lf_item_get_equip_slot(shield) == LF_EQUIP_SLOT_RIGHT_HAND);
+		/* a weapon ware ignores the slot */
+		{
+			g_autoptr(LfItem) sword = NULL;
+
+			g_assert_true(lf_hunts_vendor_buy(f->hunts, 1, &sword, &error));
+			g_assert_cmpint(lf_item_get_group(sword), ==, LF_ITEM_GROUP_WEAPONS);
+		}
+		lf_hunts_set_vendor_slot(f->hunts, LF_HUNT_ARMOR_ANY);
+		g_assert_cmpstr(lf_hunt_armor_slot_get_label(LF_HUNT_ARMOR_ANY), ==, "Any piece");
+		lf_hunts_set_currency(f->hunts, 100);
+	}
+
 	/* --- the lure: a hunt with signs left --- */
 	g_assert_false(lf_hunts_vendor_buy(f->hunts, 0, NULL, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
@@ -1211,7 +1289,7 @@ test_vendor(
 	g_assert_true(lf_hunts_vendor_buy(f->hunts, 0, NULL, &error));
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_hunts_get_signs_found(f->hunts), ==, 1);
-	g_assert_cmpint(lf_hunts_get_currency(f->hunts), ==, 100 - lf_hunt_vendor_get_cost(1) - lf_hunt_vendor_get_cost(0));
+	g_assert_cmpint(lf_hunts_get_currency(f->hunts), ==, 100 - lf_hunt_vendor_get_cost(0));
 }
 
 /* =========================================================================
@@ -1433,6 +1511,7 @@ main(
 	FX_TEST("/hunts/rewards", test_rewards);
 	FX_TEST("/hunts/revenant-prey", test_revenant_prey);
 	FX_TEST("/hunts/death", test_death);
+	FX_TEST("/hunts/death-permanent", test_death_permanent);
 	FX_TEST("/hunts/vendor", test_vendor);
 	FX_TEST("/hunts/state", test_state);
 	FX_TEST("/hunts/script", test_script);

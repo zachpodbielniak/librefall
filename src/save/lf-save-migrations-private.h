@@ -75,7 +75,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SKILL_GAINS    (1)   /* character/lf-skill-tracker.c (U8.5) */
 #define LF_SAVE_VERSION_MAP_PINS       (1)   /* explore/lf-map-pins.c (U8.8) */
 #define LF_SAVE_VERSION_JOURNEY        (1)   /* travel/lf-journey.c (U10.2) */
-#define LF_SAVE_VERSION_STEEDS         (3)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2; 3: item states at layout 3 (M21) */
+#define LF_SAVE_VERSION_STEEDS         (4)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2; 3: item states at layout 3 (M21); 4: the steed's rarity (gaps) */
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
@@ -93,7 +93,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_LIVING         (2)   /* living/lf-living.c (U13.6; 2: the damage of plundered towns, U13.11) */
 #define LF_SAVE_VERSION_SURVIVAL       (1)   /* survival/lf-survival.c (U13.7) */
 #define LF_SAVE_VERSION_LAW            (1)   /* crime/lf-law.c (U13.8) */
-#define LF_SAVE_VERSION_ACTIVITIES     (2)   /* activities/lf-activities.c (U13.9); 2: the world items' states at layout 3 (M21) */
+#define LF_SAVE_VERSION_ACTIVITIES     (3)   /* activities/lf-activities.c (U13.9); 2: the world items' states at layout 3 (M21); 3: the games in play (gaps) */
 #define LF_SAVE_VERSION_ATMOSPHERE     (1)   /* world/lf-atmosphere.c (U14.2) */
 #define LF_SAVE_VERSION_SEA            (1)   /* sea/lf-sea.c (U15.1) */
 #define LF_SAVE_VERSION_NAVAL          (2)   /* sea/lf-naval.c (U15.2; 2: the gaps unit) */

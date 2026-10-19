@@ -129,6 +129,7 @@ data:
     bear-hide:      {name: Bear Hide, kind: hide, weight: 2.0, value: 15}
     tiger-pelt:     {name: Striped Pelt, kind: hide, weight: 1.5, value: 20}
     chitin:         {name: Chitin Plate, kind: hide, weight: 0.8, value: 12}
+    raw-meat:       {name: Raw Meat, kind: forage, weight: 0.5, value: 2}
     leather:        {name: Cured Leather, kind: leather, weight: 0.5, value: 8}
     # plants
     marshwort:      {name: Marshwort, kind: herb, weight: 0.05, value: 3}
@@ -162,6 +163,7 @@ data:
     old-boot:       {name: Waterlogged Boot, kind: junk, weight: 0.8, value: 0}
     # meals
     grilled-fish:   {name: Grilled Fish, kind: meal, weight: 0.3, value: 6, food: {health: 12, fatigue: 8, buffs: [{effect: Fortify-Endurance, magnitude: 3, rounds: 60}]}}
+    roast-meat:     {name: Roast Meat, kind: meal, weight: 0.4, value: 8, food: {health: 14, fatigue: 10}}
     hunters-stew:   {name: Hunter's Stew, kind: meal, weight: 0.5, value: 12, food: {health: 25, fatigue: 20, buffs: [{effect: Fortify-Strength, magnitude: 5, rounds: 120}, {effect: Fortify-Endurance, magnitude: 5, rounds: 120}]}}
     glowfin-broth:  {name: Glowfin Broth, kind: meal, weight: 0.4, value: 40, food: {health: 15, fatigue: 25, buffs: [{effect: Fortify-Intelligence, magnitude: 6, rounds: 90}, {effect: Fortify-Willpower, magnitude: 4, rounds: 90}]}}
     snapper-supper: {name: Reef Snapper Supper, kind: meal, weight: 0.5, value: 24, food: {health: 20, fatigue: 15, buffs: [{effect: Fortify-Speed, magnitude: 5, rounds: 90}, {effect: Fortify-Agility, magnitude: 4, rounds: 90}]}}
@@ -277,14 +279,14 @@ data:
       respawn: 0
       places: [corpse]
       mobiles: [0, 3]
-      yields: [{material: rat-pelt, count: [1, 2], chance: 1000}, {material: bat-wing, count: [1, 1], chance: 400}]
+      yields: [{material: rat-pelt, count: [1, 2], chance: 1000}, {material: bat-wing, count: [1, 1], chance: 400}, {material: raw-meat, count: [1, 1], chance: 500}]
     great-beast:
       profession: skinning
       skill: 30
       respawn: 0
       places: [corpse]
       mobiles: [4, 5]
-      yields: [{material: bear-hide, count: [1, 2], chance: 1000}, {material: tiger-pelt, count: [1, 1], chance: 500}]
+      yields: [{material: bear-hide, count: [1, 2], chance: 1000}, {material: tiger-pelt, count: [1, 1], chance: 500}, {material: raw-meat, count: [2, 4], chance: 1000}]
     crawler:
       profession: skinning
       skill: 45
@@ -343,6 +345,7 @@ data:
     # cooking (any hearth)
     grill-fish:      {profession: cooking, name: Grilled Fish, skill: 1, station: hearth, time: 2, source: starter, reagents: {river-trout: 1}, product: {material: grilled-fish, count: 1}}
     grill-perch:     {profession: cooking, name: Grilled Perch, skill: 1, station: hearth, time: 2, source: starter, reagents: {silver-perch: 1}, product: {material: grilled-fish, count: 1}}
+    roast-meat:      {profession: cooking, name: Roast Meat, skill: 1, station: hearth, time: 2, source: starter, reagents: {raw-meat: 1}, product: {material: roast-meat, count: 1}}
     snapper-supper:  {profession: cooking, name: Reef Snapper Supper, skill: 20, station: hearth, time: 3, source: trainer, cost: 90, reagents: {reef-snapper: 1, wild-berries: 2}, product: {material: snapper-supper, count: 1}}
     glowfin-broth:   {profession: cooking, name: Glowfin Broth, skill: 45, station: hearth, time: 3, source: trainer, cost: 220, reagents: {glowfin: 1, cap-mushroom: 1}, product: {material: glowfin-broth, count: 2}}
     hunters-stew:    {profession: cooking, name: Hunter's Stew, skill: 30, station: hearth, time: 3, source: trainer, cost: 60, reagents: {cap-mushroom: 2, mudfish: 1, wild-berries: 1}, product: {material: hunters-stew, count: 2}}

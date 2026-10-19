@@ -341,6 +341,360 @@ test_aim_activation(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* --- gaps (G10): bindings, the keyboard, teleporting, room-scale --- */
+
+static void
+test_binding_parse(void)
+{
+	g_autoptr(GError) error = NULL;
+
+	g_assert_true(lf_vr_binding_parse("main:a", &error));
+	g_assert_true(lf_vr_binding_parse("any:menu,off:b", &error));
+	g_assert_true(lf_vr_binding_parse("none", &error));
+	g_assert_true(lf_vr_binding_parse("", &error));
+	g_assert_true(lf_vr_binding_parse("off:trigger, main:grip", &error));
+	g_assert_no_error(error);
+	/* refusals say what is wrong */
+	g_assert_false(lf_vr_binding_parse("a", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_vr_binding_parse("left:a", &error));
+	g_assert_nonnull(strstr(error->message, "hand"));
+	g_clear_error(&error);
+	g_assert_false(lf_vr_binding_parse("main:z", &error));
+	g_assert_nonnull(strstr(error->message, "not a button"));
+	g_clear_error(&error);
+	g_assert_false(lf_vr_binding_parse("main:a,main:b,off:a,off:b,any:menu", &error));
+	g_assert_nonnull(strstr(error->message, "more than"));
+	g_clear_error(&error);
+}
+
+static void
+test_rebinding(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LrgVRStub) stub = NULL;
+	g_autoptr(LfVr) vr = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat anchor[3] = { 0.0f, 1.7f, 0.0f };
+	gfloat head[16];
+	LfVrFrame frame;
+
+	config = lf_config_new();
+	stub = lrg_vr_stub_new_simulated();
+	vr = lf_vr_new(config, LRG_VR_SERVICE(stub));
+	g_assert_true(lf_vr_start(vr, &error));
+	make_pose(0.0f, 0.0f, 0.0f, 1.7f, 0.0f, head);
+	lrg_vr_stub_set_hmd_pose(stub, head);
+
+	/* the defaults are the old map */
+	g_assert_cmpstr(lf_vr_get_binding(vr, LF_VR_ACTION_ACTIVATE), ==, "main:a");
+	g_assert_cmpstr(lf_vr_get_binding(vr, LF_VR_ACTION_MENU), ==, "any:menu,off:b");
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_RIGHT, LRG_VR_CONTROLLER_BUTTON_A);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.activate);
+	g_assert_false(frame.jump);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_RIGHT, 0);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+
+	/* A jumps, B activates, the old jump button does nothing, the cast moves to the off grip */
+	g_object_set(config, "vr-bind-activate", "main:b", "vr-bind-jump", "main:a", "vr-bind-cast", "off:grip", NULL);
+	g_assert_cmpstr(lf_vr_get_binding(vr, LF_VR_ACTION_JUMP), ==, "main:a");
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_RIGHT, LRG_VR_CONTROLLER_BUTTON_A);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.jump);
+	g_assert_false(frame.activate);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_RIGHT, 0);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_RIGHT, LRG_VR_CONTROLLER_BUTTON_B);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.activate);
+	g_assert_false(frame.jump);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_RIGHT, 0);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	/* the off trigger no longer casts; the off grip does */
+	lrg_vr_stub_set_controller_axis(stub, LRG_VR_HAND_LEFT, LRG_VR_AXIS_TRIGGER, 1.0f);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_false(frame.cast);
+	lrg_vr_stub_set_controller_axis(stub, LRG_VR_HAND_LEFT, LRG_VR_AXIS_TRIGGER, 0.0f);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_LEFT, LRG_VR_CONTROLLER_BUTTON_GRIP);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.cast);
+
+	/* swapping the main hand swaps what "main" means */
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_LEFT, 0);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_object_set(config, "vr-main-hand", LRG_VR_HAND_LEFT, NULL);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_LEFT, LRG_VR_CONTROLLER_BUTTON_B);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.activate);
+
+	/* a binding that does not parse keeps the default, loudly */
+	g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, "*vr-bind-jump*");
+	g_object_set(config, "vr-bind-jump", "main:nonsense", NULL);
+	g_test_assert_expected_messages();
+	g_assert_cmpstr(lf_vr_get_binding(vr, LF_VR_ACTION_JUMP), ==, "main:b");
+	/* none binds nothing */
+	g_object_set(config, "vr-bind-jump", "none", NULL);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_LEFT, 0);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	lrg_vr_stub_set_controller_buttons(stub, LRG_VR_HAND_LEFT, LRG_VR_CONTROLLER_BUTTON_A | LRG_VR_CONTROLLER_BUTTON_B);
+	lf_vr_update(vr, anchor, 1.0f / 60.0f, &frame);
+	g_assert_false(frame.jump);
+}
+
+static void
+test_keyboard_model(void)
+{
+	g_autoptr(LfVrKeyboard) keyboard = NULL;
+	gfloat x;
+	gfloat y;
+	gfloat w;
+	gfloat h;
+	const gchar *label;
+	const gchar *name;
+	guint i;
+	gint space;
+	gint key_a;
+	gint shift;
+	gint back;
+	gint enter;
+	gint esc;
+
+	keyboard = lf_vr_keyboard_new();
+	g_assert_cmpuint(lf_vr_keyboard_get_key_count(keyboard), ==, 12 + 10 + 10 + 10 + 3);
+	space = key_a = shift = back = enter = esc = -1;
+	for (i = 0; i < lf_vr_keyboard_get_key_count(keyboard); i++) {
+		label = lf_vr_keyboard_get_key(keyboard, i, &x, &y, &w, &h);
+		g_assert_nonnull(label);
+		/* every key lies on the canvas */
+		g_assert_cmpfloat(x, >=, 0.0f);
+		g_assert_cmpfloat(x + w, <=, (gfloat)LF_VR_KEYBOARD_WIDTH + 0.5f);
+		g_assert_cmpfloat(y + h, <=, (gfloat)LF_VR_KEYBOARD_HEIGHT + 0.5f);
+		/* and is found at its own middle */
+		g_assert_cmpint(lf_vr_keyboard_key_at(keyboard, x + w / 2.0f, y + h / 2.0f), ==, (gint)i);
+		if (g_strcmp0(label, "Space") == 0)
+			space = (gint)i;
+		else if (g_strcmp0(label, "a") == 0)
+			key_a = (gint)i;
+		else if (g_strcmp0(label, "Shift") == 0)
+			shift = (gint)i;
+		else if (g_strcmp0(label, "Back") == 0)
+			back = (gint)i;
+		else if (g_strcmp0(label, "Enter") == 0)
+			enter = (gint)i;
+		else if (g_strcmp0(label, "Esc") == 0)
+			esc = (gint)i;
+	}
+	g_assert_cmpint(space, >=, 0);
+	g_assert_cmpint(key_a, >=, 0);
+	g_assert_cmpint(shift, >=, 0);
+	g_assert_cmpint(lf_vr_keyboard_key_at(keyboard, -5.0f, 10.0f), ==, -1);
+	g_assert_cmpint(lf_vr_keyboard_key_at(keyboard, 500.0f, (gfloat)LF_VR_KEYBOARD_HEIGHT + 20.0f), ==, -1);
+	g_assert_null(lf_vr_keyboard_get_key(keyboard, 9999, NULL, NULL, NULL, NULL));
+	g_assert_null(lf_vr_keyboard_press(keyboard, 9999));
+
+	/* characters are their text; shift is one shot */
+	name = lf_vr_keyboard_press(keyboard, (guint)key_a);
+	g_assert_cmpstr(name, ==, "a");
+	g_assert_null(lf_vr_keyboard_press(keyboard, (guint)shift));
+	g_assert_true(lf_vr_keyboard_get_shift(keyboard));
+	g_assert_cmpstr(lf_vr_keyboard_get_key(keyboard, (guint)key_a, NULL, NULL, NULL, NULL), ==, "A");
+	name = lf_vr_keyboard_press(keyboard, (guint)key_a);
+	g_assert_cmpstr(name, ==, "A");
+	g_assert_false(lf_vr_keyboard_get_shift(keyboard));
+	/* a second shift cancels the first */
+	lf_vr_keyboard_press(keyboard, (guint)shift);
+	lf_vr_keyboard_press(keyboard, (guint)shift);
+	g_assert_false(lf_vr_keyboard_get_shift(keyboard));
+	/* the specials are UI key names */
+	g_assert_cmpstr(lf_vr_keyboard_press(keyboard, (guint)space), ==, " ");
+	g_assert_cmpstr(lf_vr_keyboard_press(keyboard, (guint)back), ==, "Backspace");
+	g_assert_cmpstr(lf_vr_keyboard_press(keyboard, (guint)enter), ==, "Enter");
+	g_assert_cmpstr(lf_vr_keyboard_press(keyboard, (guint)esc), ==, "Escape");
+}
+
+/* a session in the dungeon fixture, a started simulated headset */
+typedef struct {
+	LfTsWorld          world;
+	LfSession         *session;
+	LrgVRStub         *stub;
+	LfVr              *vr;
+} VrFx;
+
+static void
+vr_fx_setup(VrFx *f)
+{
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+
+	lf_ts_world_setup(&f->world);
+	lf_tm_add_m3_data(f->world.arena2);
+	g_object_set(f->world.config, "start-tutorial", FALSE, NULL);
+	f->session = lf_ts_world_new_session(&f->world);
+	options = lf_new_game_options_new_from_config(f->world.config);
+	g_assert_true(lf_new_game_start(f->session, options, &error));
+	g_assert_no_error(error);
+	f->stub = lrg_vr_stub_new_simulated();
+	f->vr = lf_vr_new(f->world.config, LRG_VR_SERVICE(f->stub));
+	g_assert_true(lf_vr_start(f->vr, &error));
+	g_assert_no_error(error);
+}
+
+static void
+vr_fx_teardown(VrFx *f)
+{
+	g_clear_object(&f->vr);
+	g_clear_object(&f->stub);
+	g_clear_object(&f->session);
+	lf_ts_world_teardown(&f->world);
+}
+
+static void
+test_room_scale(void)
+{
+	VrFx f;
+	LfVrFrame frame;
+	gfloat head[16];
+	gfloat eye[3];
+	gfloat before[3];
+	gfloat after[3];
+	gfloat moved;
+	LfPlayerMotor *motor;
+
+	vr_fx_setup(&f);
+	motor = lf_session_get_player_motor(f.session);
+	make_pose(0.0f, 0.0f, 0.0f, 1.7f, 0.0f, head);
+	lrg_vr_stub_set_hmd_pose(f.stub, head);
+	lf_player_motor_get_eye_position(motor, eye);
+	lf_vr_rig_set_body_yaw(lf_vr_get_rig(f.vr), 0.0f);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.head_tracked);
+
+	/* off: stepping in the room moves only the view */
+	make_pose(0.0f, 0.0f, 0.3f, 1.7f, 0.0f, head);
+	lrg_vr_stub_set_hmd_pose(f.stub, head);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_cmpfloat(fabsf(frame.room_walk[0]) + fabsf(frame.room_walk[2]), ==, 0.0f);
+
+	/* on: the same step is the body's */
+	g_object_set(f.world.config, "vr-room-scale", TRUE, NULL);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_cmpfloat_with_epsilon(sqrtf(frame.room_walk[0] * frame.room_walk[0] + frame.room_walk[2] * frame.room_walk[2]),
+	                               0.3f, 1e-3f);
+	lf_player_motor_get_position(motor, before);
+	lf_vr_apply(f.vr, f.session, NULL, FALSE, &frame);
+	lf_player_motor_get_position(motor, after);
+	moved = sqrtf((after[0] - before[0]) * (after[0] - before[0]) + (after[2] - before[2]) * (after[2] - before[2]));
+	g_test_message("room-scale walked %.3f m", moved);
+	/* the capsule walked it, or a wall stopped part of it; either way the head's offset only keeps what was refused */
+	g_assert_cmpfloat(moved, <=, 0.3f + 1e-3f);
+	lf_player_motor_get_eye_position(motor, eye);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_cmpfloat(sqrtf(frame.room_walk[0] * frame.room_walk[0] + frame.room_walk[2] * frame.room_walk[2]),
+	                  <=, 0.3f - moved + 0.05f);
+
+	/* a leap of the tracking (a recalibration) is no walking */
+	make_pose(0.0f, 0.0f, 5.0f, 1.7f, 0.0f, head);
+	lrg_vr_stub_set_hmd_pose(f.stub, head);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_cmpfloat(fabsf(frame.room_walk[0]) + fabsf(frame.room_walk[2]), ==, 0.0f);
+	vr_fx_teardown(&f);
+}
+
+/* a flat floor of a given height: the terrain of a test collision world */
+static gboolean
+flat_floor(
+	gfloat   x,
+	gfloat   z,
+	gfloat  *out_height,
+	gpointer user_data
+){
+	(void)x;
+	(void)z;
+	*out_height = *(gfloat *)user_data;
+	return TRUE;
+}
+
+static void
+test_teleport(void)
+{
+	VrFx f;
+	LfVrFrame frame;
+	gfloat head[16];
+	gfloat hand[16];
+	gfloat eye[3];
+	gfloat before[3];
+	gfloat after[3];
+	gfloat points[LF_VR_ARC_POINTS * 3];
+	gfloat target[3];
+	guint count;
+	LfPlayerMotor *motor;
+
+	vr_fx_setup(&f);
+	motor = lf_session_get_player_motor(f.session);
+	make_pose(0.0f, 0.0f, 0.0f, 1.7f, 0.0f, head);
+	lrg_vr_stub_set_hmd_pose(f.stub, head);
+	/* the off (left) hand, straight down 0.8 m to the left of the head */
+	make_pose(0.0f, -90.0f, -0.8f, 1.2f, 0.0f, hand);
+	lrg_vr_stub_set_controller(f.stub, LRG_VR_HAND_LEFT, hand, TRUE);
+	lf_player_motor_get_eye_position(motor, eye);
+	lf_vr_rig_set_body_yaw(lf_vr_get_rig(f.vr), 0.0f);
+	/* the room has a floor everywhere for the arc to land on, level with the player's feet */
+	{
+		static gfloat floor_height;
+
+		lf_player_motor_get_position(motor, before);
+		floor_height = before[1];
+		lf_collision_world_set_terrain_func(lf_player_motor_get_collision_world(motor), flat_floor, &floor_height,
+		                                    NULL);
+	}
+
+	/* smooth: the stick walks and never aims */
+	lrg_vr_stub_set_controller_axis(f.stub, LRG_VR_HAND_LEFT, LRG_VR_AXIS_THUMBSTICK_Y, 1.0f);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_cmpfloat(frame.move_forward, >, 0.9f);
+	g_assert_false(frame.teleport_aiming);
+
+	/* teleport: the stick aims, moves nothing, and letting go goes */
+	g_object_set(f.world.config, "vr-locomotion", LRG_VR_LOCOMOTION_TELEPORT, NULL);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_true(frame.teleport_aiming);
+	g_assert_false(frame.teleport);
+	g_assert_cmpfloat(frame.move_forward, ==, 0.0f);
+	g_assert_cmpfloat_with_epsilon(frame.teleport_direction[1], -1.0f, 1e-3f);
+	lf_vr_apply(f.vr, f.session, NULL, FALSE, &frame);
+	{
+		gboolean landed = lf_vr_get_teleport_arc(f.vr, points, &count, target);
+		gfloat feet0[3];
+
+		lf_player_motor_get_position(motor, feet0);
+		g_test_message("collision %p", (gpointer)lf_player_motor_get_collision_world(motor));
+		g_test_message("arc %u points, first %.2f %.2f %.2f last %.2f %.2f %.2f, feet %.2f %.2f %.2f, origin %.2f %.2f %.2f", count, points[0], points[1], points[2], points[(count - 1) * 3], points[(count - 1) * 3 + 1], points[(count - 1) * 3 + 2], feet0[0], feet0[1], feet0[2], frame.teleport_origin[0], frame.teleport_origin[1], frame.teleport_origin[2]);
+		g_assert_true(landed);
+	}
+	g_assert_cmpuint(count, >=, 2);
+	/* the arc ends on the floor under the hand */
+	g_assert_cmpfloat_with_epsilon(target[0], frame.teleport_origin[0], 0.05f);
+	g_assert_cmpfloat_with_epsilon(target[2], frame.teleport_origin[2], 0.05f);
+	lf_player_motor_get_position(motor, before);
+	g_assert_cmpfloat(target[1], <, before[1] + 0.6f);
+
+	/* let go: the body is there, the view blinked */
+	lrg_vr_stub_set_controller_axis(f.stub, LRG_VR_HAND_LEFT, LRG_VR_AXIS_THUMBSTICK_Y, 0.0f);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_false(frame.teleport_aiming);
+	g_assert_true(frame.teleport);
+	lf_vr_apply(f.vr, f.session, NULL, FALSE, &frame);
+	lf_player_motor_get_position(motor, after);
+	g_assert_cmpfloat_with_epsilon(after[0], target[0], 1e-3f);
+	g_assert_cmpfloat_with_epsilon(after[2], target[2], 1e-3f);
+	lf_vr_update(f.vr, eye, 1.0f / 60.0f, &frame);
+	g_assert_cmpfloat(frame.vignette, ==, 1.0f);
+	vr_fx_teardown(&f);
+}
+
 /* --- swings and thrusts --- */
 
 /* feeds @frames of a hand moving at @v (m/s) from @p, 60 fps */
@@ -876,6 +1230,11 @@ main(
 	g_test_add_func("/vr/rig/head-to-camera", test_rig_head_to_camera);
 	g_test_add_func("/vr/rig/eyes", test_rig_eyes);
 	g_test_add_func("/vr/aim/activation", test_aim_activation);
+	g_test_add_func("/vr/gaps/binding-parse", test_binding_parse);
+	g_test_add_func("/vr/gaps/rebinding", test_rebinding);
+	g_test_add_func("/vr/gaps/keyboard-model", test_keyboard_model);
+	g_test_add_func("/vr/gaps/room-scale", test_room_scale);
+	g_test_add_func("/vr/gaps/teleport", test_teleport);
 	g_test_add_func("/vr/swing/directions", test_swing_directions);
 	g_test_add_func("/vr/swing/through-vr", test_swing_through_vr);
 	g_test_add_func("/vr/panel/ray-to-canvas", test_panel_ray_to_canvas);

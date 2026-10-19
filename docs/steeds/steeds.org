@@ -96,15 +96,19 @@ The ridden (or, for a script's ride, the active) wagon wears with the distance i
 
 Each wagon keeps its own load: the active one's is the transport's wagon, the others' are kept by the steeds (=lf_steeds_get_cargo()=).
 
+* Rare mounts (gaps)
+
+A horse has a =rarity= (=LfSteedRarity=: =common= or =rare=; =LfSteed.rarity=).  A rare mount is a world quest's mount reward (=lf_steed_new_rare()=): bonded to 100 from the first day.  Until the gaps pass that bond was its whole edge; =steeds.rare-edge= (0 .. 50 percent, default 0, the bond alone) now also makes it run that much faster than the same horse would: =lf_steeds_get_ride_factor()= multiplies the active horse's factor by 1 + edge / 100 when it is rare, whatever =steeds.care= says.  The rarity is saved with the steed (below).
+
 * Saves
 
-The section =steeds= (version 1, new in U10.3; a save without it owns nothing):
+The section =steeds= (version 4; version 1 new in U10.3; a save without it owns nothing):
 
 | Key | Type | |
 |-----+------+--|
 | =next-id= | =u= | |
 | =active-horse=, =active-wagon= | =u= | 0 for none |
-| =steeds= | =aa{sv}= | per steed: =id= (=u=), =kind=, =name=, =coat=, =size=, =state= (=s=, nicks), =stamina=, =hunger=, =bond=, =condition=, =distance= (=d=), =map-x=, =map-y= (=i=), =place= (=s=, optional), =position= (=(ddd)=, optional: world X, height, world Z), =heading= (=d=) |
+| =steeds= | =aa{sv}= | per steed: =id= (=u=), =kind=, =name=, =coat=, =size=, =state= (=s=, nicks), =rarity= (=s=: =common= or =rare=, version 4), =stamina=, =hunger=, =bond=, =condition=, =distance= (=d=), =map-x=, =map-y= (=i=), =place= (=s=, optional), =position= (=(ddd)=, optional: world X, height, world Z), =heading= (=d=) |
 | =cargo= | =a{uv}= | the loads of the wagons that are not active (=lf_item_collection_save_state()=); the active one's is in the =transport= section |
 
 The restore checks everything first (an id of 0 or twice, a missing kind or state fail the whole section, which is then skipped with a message: the character loads without steeds); values are clamped; an active id that is not owned, of the wrong kind or stabled is dropped.  The transport's own section and layout are unchanged: its speed scales, limit and check are set again after every load.  No conversion step exists or is needed ([[file:../save/conversion.org][save/conversion.org]]).

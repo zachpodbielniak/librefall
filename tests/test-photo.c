@@ -338,6 +338,26 @@ test_rows_without_a_world(void)
 	lf_photo_exit(photo);
 }
 
+/* gaps: a pose lives while photo mode runs */
+static void
+test_pose_lifetime(void)
+{
+	g_autoptr(LfPhoto) photo = lf_photo_new(NULL);
+	g_autoptr(LrgCamera3D) camera = camera_at(0, 2, 0);
+
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	lf_photo_set_pose(photo, LF_BODY_POSE_WAVE);
+	/* not entered: the body stands whatever was set */
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	g_assert_true(lf_photo_enter(photo, camera, NULL));
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_WAVE);
+	lf_photo_exit(photo);
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	g_assert_true(lf_photo_enter(photo, camera, NULL));
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	lf_photo_exit(photo);
+}
+
 static void
 test_row_values_and_steps(void)
 {
@@ -416,6 +436,38 @@ test_row_values_and_steps(void)
 	lrg_photo_dof_set_focus_distance(lrg_photo_mode_get_dof(mode), 10.0f);
 	lf_photo_row_step(photo, LF_PHOTO_ROW_FOCUS, 1, FALSE);
 	NEAR_F(lrg_photo_dof_get_focus_distance(lrg_photo_mode_get_dof(mode)), 11.0f, 1e-4);
+
+	/* gaps: the pose row cycles the body's poses, and only while the mode is on */
+	{
+		g_autofree gchar *pose_text = NULL;
+		LfBodyPose shape_pose;
+		gfloat height_scale;
+		gfloat lift;
+		gfloat lean;
+		gboolean sideways;
+
+		g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+		g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_POSE, 1, FALSE));
+		g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_BOW);
+		pose_text = lf_photo_row_get_value(photo, LF_PHOTO_ROW_POSE);
+		g_assert_cmpstr(pose_text, ==, "Bow");
+		g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_POSE, -1, FALSE));
+		g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_POSE, -1, FALSE));
+		g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_LEAN);    /* round the end */
+		for (shape_pose = LF_BODY_POSE_STAND; shape_pose < LF_BODY_POSE_COUNT; shape_pose++) {
+			lf_body_pose_get_shape(shape_pose, &height_scale, &lift, &lean, &sideways);
+			g_assert_cmpfloat(height_scale, >, 0.5f);
+			g_assert_cmpfloat(height_scale, <=, 1.1f);
+			g_assert_cmpfloat(lift, >=, 0.0f);
+			if (shape_pose == LF_BODY_POSE_STAND) {
+				g_assert_cmpfloat(height_scale, ==, 1.0f);
+				g_assert_cmpfloat(lean, ==, 0.0f);
+			}
+		}
+		lf_body_pose_get_shape(LF_BODY_POSE_SIT, &height_scale, NULL, NULL, NULL);
+		g_assert_cmpfloat(height_scale, <, 0.8f);
+		lf_photo_set_pose(photo, LF_BODY_POSE_STAND);
+	}
 
 	/* frame, grid, resolution and timer cycle */
 	lf_photo_row_step(photo, LF_PHOTO_ROW_FRAME, 1, FALSE);
@@ -1002,6 +1054,7 @@ test_capture_path(
 	g_assert_cmpfloat(lf_photo_get_flash(t->photo), <, 1.0);
 	lf_photo_update(t->photo, 1.0);
 	NEAR_F(lf_photo_get_flash(t->photo), 0.0, 1e-9);
+
 	lf_photo_exit(t->photo);
 }
 
@@ -1121,6 +1174,7 @@ main(
 	g_test_add_func("/photo/seams/rig-force-body", test_rig_force_body);
 	g_test_add_func("/photo/panel/rows-without-a-world", test_rows_without_a_world);
 	g_test_add_func("/photo/panel/values-and-steps", test_row_values_and_steps);
+	g_test_add_func("/photo/panel/pose-lifetime", test_pose_lifetime);
 	g_test_add_func("/photo/panel/camera-row", test_camera_row_orbits_the_player);
 	g_test_add_func("/photo/panel/lut-and-reset", test_lut_row);
 	g_test_add("/photo/world/freeze-and-hud", Ph, NULL, ph_setup, test_freeze_and_hud, ph_teardown);
