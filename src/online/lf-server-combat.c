@@ -161,14 +161,21 @@ lf_server_combat_level_new(GVariant *plan)
 		floats[i] = soup_float(data, i);
 
 	level = lrg_nav_level_new();
-	/* the agent of M12's dungeon navigation mesh (LfNavMesh on master):
-	 * cells of 0.2 m, a one-cell radius so Daggerfall's doorways stay open
-	 * (the corner margin keeps paths off corners for the rest of a foe's
-	 * capsule), a metre of head room, the grid's 0.42 m step and 50
-	 * degree slope, ledges of up to 2.5 m dropped down */
-	g_object_set(lrg_nav_level_get_nav_mesh(level), "cell-size", 0.2f, "cell-height", 0.1f,
-	             "agent-radius", 0.2f, "agent-height", 1.0f, "max-climb", 0.42f, "max-slope", 50.0f,
-	             "max-drop", 2.5f, "corner-margin", 0.25f, NULL);
+	/* the agent of M12's dungeon navigation mesh (LfNavMesh's constants,
+	 * shared since the M17 integration): cells of 0.2 m, a one-cell radius
+	 * so Daggerfall's doorways stay open (the corner margin keeps paths
+	 * off corners for the rest of a foe's capsule), a metre of head room,
+	 * the grid's 0.42 m step and 50 degree slope, ledges of up to 2.5 m
+	 * dropped down */
+	g_object_set(lrg_nav_level_get_nav_mesh(level),
+	             "cell-size", (gfloat)LF_NAV_MESH_CELL_SIZE,
+	             "cell-height", (gfloat)LF_NAV_MESH_CELL_HEIGHT,
+	             "agent-radius", (gfloat)LF_NAV_MESH_AGENT_RADIUS,
+	             "agent-height", (gfloat)LF_NAV_MESH_AGENT_HEIGHT,
+	             "max-climb", (gfloat)LF_NAV_MESH_MAX_CLIMB,
+	             "max-slope", (gfloat)LF_NAV_MESH_MAX_SLOPE,
+	             "max-drop", (gfloat)LF_NAV_MESH_MAX_DROP,
+	             "corner-margin", (gfloat)LF_NAV_MESH_CORNER_MARGIN, NULL);
 	lrg_nav_level_add_triangles(level, floats, (guint)n);
 
 	doors = g_variant_lookup_value(plan, "doors", G_VARIANT_TYPE("aa{sv}"));
