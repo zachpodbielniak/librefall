@@ -973,6 +973,17 @@ test_auction_flow(void)
 	g_assert_cmpint(average, ==, 400);
 	sales = g_variant_lookup_value(body, "sales", G_VARIANT_TYPE("a(xx)"));
 	g_assert_cmpuint(g_variant_n_children(sales), ==, 1);
+	/* the gaps unit: and who bought it */
+	{
+		g_autoptr(GVariant) buyers = NULL;
+		const gchar *buyer;
+
+		buyers = g_variant_lookup_value(body, "buyers", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_nonnull(buyers);
+		g_assert_cmpuint(g_variant_n_children(buyers), ==, 1);
+		g_variant_get_child(buyers, 0, "&s", &buyer);
+		g_assert_cmpstr(buyer, ==, "Brisienna");
+	}
 	realm_teardown(&realm);
 }
 

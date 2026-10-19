@@ -69,7 +69,9 @@
  *               changes no section
  *   house record (M18 U18.1, from format 5): "house" v1 {id s,
  *               region i}, "listings" v1 {entries aa{sv}}, "history" v1
- *               {kinds a{sv}: kind -> a(xx) price and time}
+ *               {kinds a{sv}: kind -> a(xx) price and time}; v2 (the
+ *               gaps unit) a(xxs): price, time and the buyer's name
+ *               ("" for a sale the step 1 -> 2 converted)
  *   deliveries record (M18 U18.1, from format 5; U18.1 called it
  *               "mailbox", which M17's mail already was): "mailbox" v1
  *               {next t, entries aa{sv}}, the market's deliveries and
@@ -149,7 +151,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define MARKET_SECTION_VERSION     (1)
 #define HOUSE_SECTION_VERSION      (1)
 #define LISTINGS_SECTION_VERSION   (1)
-#define HISTORY_SECTION_VERSION    (1)
+#define HISTORY_SECTION_VERSION    (2)
 #define DELIVERIES_SECTION_VERSION (1)
 /* M18 (U18.2) */
 #define CRAFTING_SECTION_VERSION    (1)
@@ -959,6 +961,59 @@ wagons_section_2_to_3(
 	return g_variant_ref(state);
 }
 
+/*
+ * history v1 -> v2 (the gaps unit): a house's price history keeps who
+ * bought each sale (M18 kept prices, not buyers).  Every v1 sale (xx)
+ * becomes (xxs) with an empty buyer: who bought it was never written.
+ */
+static GVariant *
+history_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) kinds = NULL;
+	GVariantBuilder converted;
+	GVariantIter iter;
+	const gchar *kind;
+	GVariant *list;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "history v1 is not a dictionary");
+		return NULL;
+	}
+	kinds = g_variant_lookup_value(state, "kinds", NULL);
+	if (kinds == NULL)
+		return g_variant_ref(state);
+	if (!g_variant_is_of_type(kinds, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "history v1: its kinds are not a{sv}");
+		return NULL;
+	}
+	g_variant_builder_init(&converted, G_VARIANT_TYPE_VARDICT);
+	g_variant_iter_init(&iter, kinds);
+	while (g_variant_iter_next(&iter, "{&sv}", &kind, &list)) {
+		GVariantBuilder sales;
+		GVariantIter sale_iter;
+		gint64 price;
+		gint64 time;
+
+		if (!g_variant_is_of_type(list, G_VARIANT_TYPE("a(xx)"))) {
+			g_variant_unref(list);
+			g_variant_builder_clear(&converted);
+			step_failed(error, "history v1: a kind's sales are not a(xx)");
+			return NULL;
+		}
+		g_variant_builder_init(&sales, G_VARIANT_TYPE("a(xxs)"));
+		g_variant_iter_init(&sale_iter, list);
+		while (g_variant_iter_next(&sale_iter, "(xx)", &price, &time))
+			g_variant_builder_add(&sales, "(xxs)", price, time, "");
+		g_variant_builder_add(&converted, "{sv}", kind, g_variant_builder_end(&sales));
+		g_variant_unref(list);
+	}
+	return dict_set(state, "kinds", g_variant_builder_end(&converted));
+}
+
 /* a format step of a record kind it did not change */
 static gboolean
 unchanged_document_step(
@@ -1176,7 +1231,10 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "house", HOUSE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "listings", LISTINGS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "history", HISTORY_SECTION_VERSION);
-		ok = add_unchanged_steps(migrator, "house", kind_first_format(kind), 0, &error);
+		ok = add_unchanged_steps(migrator, "house", kind_first_format(kind), 0, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "history", 1,
+		         "history: the buyer of each sale (the gaps unit)",
+		         history_section_1_to_2, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_DELIVERIES) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", DELIVERIES_SECTION_VERSION);
 		ok = add_unchanged_steps(migrator, "deliveries", kind_first_format(kind), 0, &error);

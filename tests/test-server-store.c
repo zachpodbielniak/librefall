@@ -643,7 +643,28 @@ test_market_records(void)
 	house = load_fixture("v5/house-realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, house, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5);
+	/* the format steps, and the gaps unit's history 1 -> 2 */
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5 + 1);
+	{
+		g_autoptr(GVariant) history = NULL;
+		g_autoptr(GVariant) kinds = NULL;
+		g_autoptr(GVariant) sales = NULL;
+		const gchar *buyer;
+		gint64 price;
+		gint64 time;
+		guint version;
+
+		history = section(converted, "history", &version);
+		g_assert_cmpuint(version, ==, 2);
+		kinds = g_variant_lookup_value(history, "kinds", G_VARIANT_TYPE_VARDICT);
+		sales = g_variant_lookup_value(kinds, "3:5", G_VARIANT_TYPE("a(xxs)"));
+		g_assert_nonnull(sales);
+		g_assert_cmpuint(g_variant_n_children(sales), ==, 2);
+		g_variant_get_child(sales, 1, "(xx&s)", &price, &time, &buyer);
+		g_assert_cmpint(price, ==, 410);
+		g_assert_cmpint(time, ==, 1759995000);
+		g_assert_cmpstr(buyer, ==, "");
+	}
 	listings = section(converted, "listings", NULL);
 	entries = g_variant_lookup_value(listings, "entries", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);

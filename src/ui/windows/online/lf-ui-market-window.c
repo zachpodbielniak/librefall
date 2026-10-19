@@ -778,8 +778,20 @@ on_market_reply(
 				g_autofree gchar *lowest = coins_text(low);
 				g_autofree gchar *highest = coins_text(high);
 
-				text = g_strdup_printf(LF_TR("%u sold here: %s g on average, %s .. %s g"), count, mean,
-				                       lowest, highest);
+				g_autoptr(GVariant) buyers = NULL;
+				const gchar *last;
+
+				/* the gaps unit: the last buyer, when the house knows it */
+				last = "";
+				buyers = g_variant_lookup_value(body, "buyers", G_VARIANT_TYPE_STRING_ARRAY);
+				if (buyers != NULL && g_variant_n_children(buyers) > 0)
+					g_variant_get_child(buyers, g_variant_n_children(buyers) - 1, "&s", &last);
+				if (last[0] != '\0')
+					text = g_strdup_printf(LF_TR("%u sold here: %s g on average, %s .. %s g; last to %s"), count,
+					                       mean, lowest, highest, last);
+				else
+					text = g_strdup_printf(LF_TR("%u sold here: %s g on average, %s .. %s g"), count, mean,
+					                       lowest, highest);
 			}
 			else
 				text = g_strdup(LF_TR("None sold here yet."));
