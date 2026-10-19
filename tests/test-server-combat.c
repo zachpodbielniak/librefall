@@ -694,6 +694,63 @@ test_path_round_wall(void)
 	realm_teardown(&realm);
 }
 
+/* the gaps unit: a 20 x 10 room cut by a pit from x = 8 to 12 (no floor) */
+static GArray *
+pit_room(void)
+{
+	GArray *tris;
+
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 8, 10);
+	floor_rect(tris, 12, 0, 20, 10);
+	return tris;
+}
+
+/* the gaps unit: an imp flies over the pit at the player it sees; a rat
+ * finds no way and stays on its side */
+static void
+test_flying(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	gdouble pos[3];
+	gboolean over;
+	gboolean reached;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, FALSE, FALSE);
+	tris = pit_room();
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Imp", MOBILE_IMP, 15.0, 2.0, 200, 1);
+	add_foe(&foes, 11, "Rat", MOBILE_RAT, 15.0, 8.0, 200, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	realm_start(&realm);
+
+	join(&realm, "bot-aldo", ROOM, 5.0, 2.0);
+	g_assert_true(lrg_nav_level_is_baked(lf_server_world_get_room_level(world_of(&realm), ROOM)));
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_TAUNT, entity(&realm, ROOM, 10), NULL);
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_TAUNT, entity(&realm, ROOM, 11), NULL);
+	over = FALSE;
+	reached = FALSE;
+	for (i = 0; i < 300 && !reached; i++) {
+		advance(&realm, 0.05);
+		foe_state(&realm, ROOM, 10, NULL, pos);
+		if (pos[0] > 8.5 && pos[0] < 11.5)
+			over = TRUE;
+		reached = flat(pos, 5.0, 2.0) <= 2.0;
+	}
+	g_assert_true(over);
+	g_assert_true(reached);
+	/* the rat never left its floor */
+	g_assert_true(foe_state(&realm, ROOM, 11, NULL, pos));
+	g_assert_cmpfloat(pos[0], >=, 11.5);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.flights, >, 0);
+	realm_teardown(&realm);
+}
+
 static void
 test_doors(void)
 {
@@ -1698,6 +1755,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/server-combat/path-round-wall", test_path_round_wall);
 	g_test_add_func("/server-combat/doors", test_doors);
+	g_test_add_func("/server-combat/flying", test_flying);
 	g_test_add_func("/server-combat/shots", test_shots);
 	g_test_add_func("/server-combat/ranged-foes", test_ranged_foes);
 	g_test_add_func("/server-combat/spells", test_spells);

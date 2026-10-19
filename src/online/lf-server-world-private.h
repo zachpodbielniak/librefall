@@ -293,6 +293,7 @@ typedef struct {
 	guint64 strafes;         /* sidesteps of foes with the enhanced tactics */
 	guint64 retreats;        /* foes that fell back hurt */
 	guint64 landed_shots;    /* shots and casts the game's own flight had landed */
+	guint64 flights;         /* steps flying foes flew straight off the walk mesh */
 } LfServerCombatStats;
 
 void

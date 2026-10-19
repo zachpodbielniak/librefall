@@ -63,6 +63,9 @@
 #define FOE_REACH (2.0)
 #define FOE_SPEED (3.0)
 
+/* the gaps unit: the height of a flying foe's middle, the line it flies */
+#define FOE_FLY_MIDDLE (1.0)
+
 /* the chance in percent a foe's blow lands (foes of the plan's dice) */
 #define FOE_HIT_CHANCE (70)
 
@@ -145,6 +148,9 @@ typedef struct {
 	gboolean   strafe_left;
 	gdouble    strafe_timer; /* seconds of this strafe decision left */
 	gboolean   retreating;
+	/* the gaps unit: a flying (or spectral) mobile flies straight at
+	 * what it sees instead of walking the walk mesh */
+	gboolean   flies;
 } Foe;
 
 typedef struct {
@@ -2534,6 +2540,8 @@ foe_make_body(
 	mobile = lf_enemy_get_definition(enemy);
 	foe->opens_doors = mobile->can_open_doors;
 	foe->ranged = mobile->has_ranged_combat;
+	foe->flies = mobile->behaviour == LF_MOBILE_BEHAVIOUR_FLYING ||
+	             mobile->behaviour == LF_MOBILE_BEHAVIOUR_SPECTRAL;
 	if (foe->ranged)
 		foe->bow = lf_server_combat_new_bow(self->templates, self->random);
 	if (self->magic != NULL) {
@@ -3726,8 +3734,10 @@ walk_straight(
  * the room has no walk mesh yet or the straight walk stays on it through
  * open doors; else along a path (asked again every
  * LF_SERVER_COMBAT_REPATH seconds when the goal moved), opening the
- * doors on its way when the foe can, round locked ones.  Returns whether
- * it moved.
+ * doors on its way when the foe can, round locked ones.  A flying foe
+ * (the gaps unit) flies straight, over pits and off ledges, while the
+ * line between its middle and the goal's is clear; out of that line it
+ * walks the mesh like the others.  Returns whether it moved.
  */
 static gboolean
 foe_walk(
@@ -3760,6 +3770,19 @@ foe_walk(
 		foe_clear_path(foe);
 		walk_straight(foe, goal, budget);
 		return TRUE;
+	}
+	if (foe->flies) {
+		gfloat a[3];
+		gfloat b[3];
+
+		point_above(foe->pos, FOE_FLY_MIDDLE, a);
+		point_above(goal, FOE_FLY_MIDDLE, b);
+		if (lrg_nav_level_has_line_of_sight(sim->level, a, b, NULL)) {
+			foe_clear_path(foe);
+			walk_straight(foe, goal, budget);
+			self->stats.flights++;
+			return TRUE;
+		}
 	}
 
 	/* --- a path: asked again when old and the goal moved, or used up;
