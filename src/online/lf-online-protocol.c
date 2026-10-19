@@ -91,7 +91,10 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_SCOREBOARD, "pvp-scoreboard"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_RATINGS, "pvp-ratings"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOKS, "looks"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PEER_LOOKS, "peer-looks"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PEER_LOOKS, "peer-looks"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_DATAGRAM_REQUEST, "datagram-request"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_DATAGRAM_STATUS, "datagram-status"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_DATAGRAM_OFFER, "datagram-offer"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -259,7 +262,11 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_PVP_RATINGS,    LF_PVP_RATINGS_TYPE,    32 * 1024, FALSE },
 	/* M21 integration: the worn looks (32 entries of two 128 byte strings) */
 	{ LF_ONLINE_OPCODE_LOOKS,          "(a(ss))",              10 * 1024, TRUE },
-	{ LF_ONLINE_OPCODE_PEER_LOOKS,     "(ta(ss))",             10 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_PEER_LOOKS,     "(ta(ss))",             10 * 1024, FALSE },
+	/* the gaps unit: the datagram channel (two PEM certificates and a key) */
+	{ LF_ONLINE_OPCODE_DATAGRAM_REQUEST, "(b)",                16, TRUE },
+	{ LF_ONLINE_OPCODE_DATAGRAM_STATUS,  "(us)",               512, TRUE },
+	{ LF_ONLINE_OPCODE_DATAGRAM_OFFER,   "(qssssxy)",          16 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1011,6 +1018,31 @@ rule_value_ok(
 	return FALSE;
 }
 
+/*
+ * the gaps unit: a structured rule field, the facts of an entity or an
+ * item: a{sv} of at most 16 scalars under field names
+ */
+static gboolean
+rule_facts_ok(GVariant *value)
+{
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *inner;
+
+	if (!g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT) || g_variant_n_children(value) > 16)
+		return FALSE;
+	g_variant_iter_init(&iter, value);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &inner)) {
+		gboolean ok;
+
+		ok = field_key_ok(key) && rule_value_ok(inner, TRUE);
+		g_variant_unref(inner);
+		if (!ok)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 /* a command line: printable UTF-8 whose first word is a command name */
 static gboolean
 command_line_ok(const gchar *line)
@@ -1062,7 +1094,7 @@ validate_mods_message(
 		while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
 			gboolean ok;
 
-			ok = field_key_ok(key) && rule_value_ok(value, TRUE);
+			ok = field_key_ok(key) && (rule_value_ok(value, TRUE) || rule_facts_ok(value));
 			g_variant_unref(value);
 			if (!ok)
 				return invalid(error, "bad rule field", opcode);
@@ -1536,6 +1568,44 @@ lf_online_validate(
 			if (!string_ok(slot, LF_ONLINE_MAX_LOOK) || slot[0] == '\0' ||
 			    !string_ok(look, LF_ONLINE_MAX_LOOK) || look[0] == '\0')
 				return invalid(error, "bad look", opcode);
+		return TRUE;
+	}
+	/* the gaps unit: the datagram channel */
+	case LF_ONLINE_OPCODE_DATAGRAM_REQUEST:
+		return TRUE;
+	case LF_ONLINE_OPCODE_DATAGRAM_STATUS: {
+		const gchar *why;
+		guint32 status;
+
+		g_variant_get(payload, "(u&s)", &status, &why);
+		if (status > 1 || !string_ok(why, 256))
+			return invalid(error, "bad datagram status", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_DATAGRAM_OFFER: {
+		const gchar *identity;
+		const gchar *authority;
+		const gchar *certificate;
+		const gchar *key;
+		gint64 expires;
+		guint16 port;
+		guint8 family;
+
+		g_variant_get(payload, "(q&s&s&s&sxy)", &port, &identity, &authority, &certificate, &key, &expires,
+		              &family);
+		(void)expires;
+		if (family != 0 && family != 4 && family != 6)
+			return invalid(error, "bad datagram family", opcode);
+		/* port 0 refuses: everything else empty then */
+		if (port == 0)
+			return identity[0] == '\0' && authority[0] == '\0' && certificate[0] == '\0' && key[0] == '\0'
+			       ? TRUE : invalid(error, "bad datagram refusal", opcode);
+		if (!string_ok(identity, 253) || identity[0] == '\0' ||
+		    !g_str_has_prefix(authority, "-----BEGIN CERTIFICATE-----") ||
+		    !g_str_has_prefix(certificate, "-----BEGIN CERTIFICATE-----") ||
+		    !g_str_has_prefix(key, "-----BEGIN ") || strlen(authority) > 4096 ||
+		    strlen(certificate) > 4096 || strlen(key) > 4096)
+			return invalid(error, "bad datagram offer", opcode);
 		return TRUE;
 	}
 	case LF_ONLINE_OPCODE_PARTY:

@@ -7,11 +7,13 @@
 --
 -- window-start: --multibox 2 --new-game --quick-start
 -- window-size: 1920x1080
--- window-realm:
+-- window-realm: --set datagrams=true
 -- window-accounts: aldric brienne
 --
 -- Run by `make test-window` (tests/window/README.org).  run-window.sh
--- starts an isolated realm with two accounts; --multibox 2 starts two
+-- starts an isolated realm with two accounts and the datagram channel
+-- on (the room state over DTLS; server.log says when each channel came
+-- up); --multibox 2 starts two
 -- game windows (profiles box-1 and box-2) that both run this script: the
 -- leader (multibox.leader) plays aldric and takes the main screenshots,
 -- the other plays brienne and answers.  They meet in Privateer's Hold

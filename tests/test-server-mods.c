@@ -1075,6 +1075,177 @@ test_big_content(void)
 	realm_teardown(&realm);
 }
 
+/* --- the gaps unit (U16.5): rules asked in the background, structured
+ *     fields, hook handlers on a budget --- */
+
+static gint
+gold_of(gint level)
+{
+	LfHookEvent *event;
+
+	event = lf_formula_hooks_begin(LF_HOOK_FORMULA_GOLD);
+	if (event == NULL)
+		return -1;
+	lf_hook_event_set_int(event, "level", level);
+	return lf_formula_hooks_finish_int(event, 10);
+}
+
+static void
+pump_client(
+	LfOnlineClient *client,
+	gdouble         seconds
+){
+	gint64 deadline;
+
+	deadline = g_get_monotonic_time() + (gint64)(seconds * G_USEC_PER_SEC);
+	while (g_get_monotonic_time() < deadline) {
+		lf_online_client_iterate(client);
+		g_usleep(1000);
+	}
+}
+
+/* online.rule-timeout 0: no wait; the answer serves the same formula
+ * next; nothing is asked in a realm-run room */
+static void
+test_rule_async(void)
+{
+	Realm realm;
+	LfOnlineClient *client;
+	g_autoptr(LfHookBus) game_bus = NULL;
+	guint port;
+	gint64 started;
+
+	if (!realm_prepare(&realm))
+		return;
+	write_mod(&realm, "gold-rule", "1.0.0", "  {}\n", gold_lua);
+	realm.config = realm_config(&realm, "gold-rule", NULL);
+	realm.context = g_main_context_new();
+	realm.thread = g_thread_new("test-realm", realm_thread, &realm);
+	while (!g_atomic_int_get(&realm.ready))
+		g_usleep(1000);
+	port = lf_server_get_port(realm.server);
+	client = realm_client(&realm);
+	g_assert_cmpint(realm_connect(&realm, client, port), ==, LF_ONLINE_STATE_ONLINE);
+	game_bus = lf_hook_bus_new();
+	lf_formula_hooks_install(game_bus);
+	lf_online_client_set_rule_timeout(client, 0);
+	g_assert_cmpuint(lf_online_client_bind_rules(client, game_bus), ==, 1);
+
+	/* the first report does not wait: the game's own value */
+	started = g_get_monotonic_time();
+	g_assert_cmpint(gold_of(3), ==, 10);
+	g_assert_cmpint(g_get_monotonic_time() - started, <, 50 * G_TIME_SPAN_MILLISECOND);
+	/* the answer came in the background: the same fields get the realm's */
+	pump_client(client, 0.5);
+	g_assert_cmpint(gold_of(3), ==, 23);
+	/* other fields: asked again, the game's own meanwhile */
+	g_assert_cmpint(gold_of(4), ==, 10);
+	pump_client(client, 0.5);
+	g_assert_cmpint(gold_of(4), ==, 24);
+	g_assert_cmpuint(lf_online_client_get_rule_timeouts(client), ==, 0);
+
+	/* the blocking mode keeps an answer too: no second wait for the same fields */
+	lf_online_client_set_rule_timeout(client, 250);
+	g_assert_cmpint(gold_of(5), ==, 25);
+	g_assert_cmpint(gold_of(5), ==, 25);
+
+	/* a realm-run room: the realm decides its outcomes, nothing is asked */
+	g_object_set_data(G_OBJECT(client), "lf-online-realm-room", GINT_TO_POINTER(TRUE));
+	g_assert_cmpint(gold_of(3), ==, 10);
+	g_object_set_data(G_OBJECT(client), "lf-online-realm-room", NULL);
+	g_assert_cmpint(gold_of(3), ==, 23);
+
+	lf_online_client_disconnect(client);
+	lf_formula_hooks_uninstall(game_bus);
+	g_atomic_int_set(&realm.stop, 1);
+	g_thread_join(realm.thread);
+	realm.thread = NULL;
+	g_main_context_unref(realm.context);
+	realm_teardown(&realm);
+}
+
+static const gchar facts_lua[] =
+	"function by_attacker(ev) ev:set('value', ev:get('attacker-level') * 100 + #ev:get('attacker-name')) end\n"
+	"lf.on('formula-gold', 'by_attacker')\n";
+
+static const gchar slow_rule_lua[] =
+	"function slow(ev) local t = os.clock() while os.clock() - t < 0.01 do end ev:set('value', 1) end\n"
+	"lf.on('formula-gold', 'slow')\n";
+
+/* a structured field reaches the realm's rule flattened; the wire checks it */
+static void
+test_rule_facts(void)
+{
+	Realm realm;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) frame = NULL;
+
+	if (!realm_prepare(&realm))
+		return;
+	write_mod(&realm, "facts", "1.0.0", "  {}\n", facts_lua);
+	realm_start(&realm, "facts", NULL);
+	g_assert_true(lf_server_mods_evaluate_rule(realm_mods(&realm), "formula-gold",
+	              g_variant_new_parsed("{'value': <int64 10>, 'attacker': <{'level': <int64 7>, "
+	                                   "'name': <'Rat'>}>}"), &value, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(g_variant_get_int64(value), ==, 703);
+
+	/* on the wire: facts of scalars pass, deeper or odd ones do not */
+	frame = lf_online_encode(LF_ONLINE_OPCODE_RULE, 1,
+	                         g_variant_new_parsed("(uint64 1, 'formula-gold', {'value': <int64 1>, "
+	                                              "'attacker': <{'level': <int64 7>}>})"), &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(frame);
+	g_clear_pointer(&frame, g_bytes_unref);
+	frame = lf_online_encode(LF_ONLINE_OPCODE_RULE, 1,
+	                         g_variant_new_parsed("(uint64 1, 'formula-gold', {'value': <int64 1>, "
+	                                              "'attacker': <{'inner': <{'level': <int64 7>}>}>})"), &error);
+	g_assert_null(frame);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	frame = lf_online_encode(LF_ONLINE_OPCODE_RULE, 1,
+	                         g_variant_new_parsed("(uint64 1, 'formula-gold', {'value': <int64 1>, "
+	                                              "'attacker': <{'Bad Key': <int64 7>}>})"), &error);
+	g_assert_null(frame);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	realm_teardown(&realm);
+}
+
+/* a mod's hook handler over the budget: strikes, then the mod is suspended */
+static void
+test_hook_budget(void)
+{
+	static const gchar *const settings[] = {
+		"mod-tick-budget", "1000", "mod-budget-strikes", "2", NULL
+	};
+	Realm realm;
+	const gchar *reason;
+	guint i;
+
+	if (!realm_prepare(&realm))
+		return;
+	write_mod(&realm, "slow-rule", "1.0.0", "  {}\n", slow_rule_lua);
+	write_mod(&realm, "facts", "1.0.0", "  {}\n", facts_lua);
+	realm_start(&realm, "slow-rule,facts", settings);
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GVariant) value = NULL;
+
+		lf_server_mods_evaluate_rule(realm_mods(&realm), "formula-gold",
+		                             g_variant_new_parsed("{'value': <int64 10>, 'attacker': "
+		                                                  "<{'level': <int64 1>, 'name': <'Rat'>}>}"),
+		                             &value, NULL);
+	}
+	g_assert_cmpuint(lf_server_mods_get_hook_overruns(realm_mods(&realm)), >=, 2);
+	g_assert_cmpint(lf_server_mods_get_state(realm_mods(&realm), "slow-rule", &reason), ==,
+	                LF_SERVER_MOD_STATE_SUSPENDED);
+	g_assert_nonnull(strstr(reason, "handler ran over the budget"));
+	/* the quick mod stays */
+	g_assert_cmpint(lf_server_mods_get_state(realm_mods(&realm), "facts", NULL), ==,
+	                LF_SERVER_MOD_STATE_LOADED);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1092,6 +1263,9 @@ main(
 	g_test_add_func("/server-mods/rule", test_rule);
 	g_test_add_func("/server-mods/chat-and-commands", test_chat_and_commands);
 	g_test_add_func("/server-mods/budget", test_budget);
+	g_test_add_func("/server-mods/rule-async", test_rule_async);
+	g_test_add_func("/server-mods/rule-facts", test_rule_facts);
+	g_test_add_func("/server-mods/hook-budget", test_hook_budget);
 	g_test_add_func("/server-mods/state", test_state);
 	g_test_add_func("/server-mods/big-content", test_big_content);
 	return g_test_run();

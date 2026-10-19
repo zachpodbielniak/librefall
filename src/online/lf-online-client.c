@@ -12,6 +12,8 @@
  */
 
 #include "librefall.h"
+#include "online/lf-online-datagram-private.h"
+#include "online/lf-world-game-private.h"
 #include "online/lf-online-presence-private.h"
 
 #include <math.h>
@@ -105,7 +107,44 @@ struct _LfOnlineClient {
 	GArray           *rule_handlers; /* guint handler ids on rule_bus */
 	guint             rule_timeout_ms;
 	guint64           rule_timeouts;
+
+	/* the gaps unit: the room state's datagram channel */
+	gboolean          want_datagrams;
+	gchar            *host;          /* the realm's host, for the UDP end */
+	LfDatagramEnd    *datagram;
+	gboolean          datagram_reported;
+	guint64           datagram_states;
+	guint64           datagram_in_sequence;
+	gint64            datagram_keepalive_us;
+	gint              datagram_handshake_ms;
+	gint64            datagram_up_us;
+
+	/* the gaps unit: the realm's rule answers kept, and those asked in the background */
+	GHashTable       *rule_cache;    /* "hook|fields" -> RuleCached* */
+	GHashTable       *rule_async;    /* guint64* request id -> "hook|fields" */
+	GHashTable       *rule_asking;   /* "hook|fields" being asked (no second request) */
 };
+
+/* the gaps unit: how long a rule's answer stands for the same fields */
+#define RULE_CACHE_US (10 * G_TIME_SPAN_SECOND)
+
+/* the gaps unit: answers kept at most (the cache is emptied when full) */
+#define RULE_CACHE_MAX (512)
+
+typedef struct {
+	GVariant *value;
+	gint64    at_us;
+} RuleCached;
+
+static void
+rule_cached_free(gpointer data)
+{
+	RuleCached *cached;
+
+	cached = (RuleCached *)data;
+	g_variant_unref(cached->value);
+	g_free(cached);
+}
 
 G_DEFINE_FINAL_TYPE(LfOnlineClient, lf_online_client, G_TYPE_OBJECT)
 
@@ -176,6 +215,21 @@ close_connection(LfOnlineClient *self)
 	lf_online_client_unbind_rules(self);
 	self->rule_waiting = 0;
 	g_clear_pointer(&self->rule_answer, g_variant_unref);
+	/* the gaps unit: the rules' answers belong to the connection */
+	if (self->rule_cache != NULL) {
+		g_hash_table_remove_all(self->rule_cache);
+		g_hash_table_remove_all(self->rule_async);
+		g_hash_table_remove_all(self->rule_asking);
+	}
+	/* the gaps unit: so does the datagram channel */
+	g_clear_pointer(&self->datagram, lf_datagram_end_free);
+	self->datagram_reported = FALSE;
+	self->datagram_states = 0;
+	self->datagram_in_sequence = 0;
+	self->datagram_handshake_ms = -1;
+	self->rule_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, rule_cached_free);
+	self->rule_async = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->rule_asking = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
 static void
@@ -298,6 +352,143 @@ handle_welcome(
 	self->entity_id = entity;
 	set_state(self, LF_ONLINE_STATE_ONLINE);
 	lf_online_presence_welcomed(self->presence);
+	/* the gaps unit: the room state over DTLS when the realm offers it */
+	if (self->want_datagrams && self->state == LF_ONLINE_STATE_ONLINE)
+		lf_online_client_send(self, LF_ONLINE_OPCODE_DATAGRAM_REQUEST, g_variant_new("(b)", TRUE));
+}
+
+static void handle_state(LfOnlineClient *self, GVariant *payload);
+
+/* the gaps unit: keeps a rule's answer for @key */
+static void
+rule_cache_store(
+	LfOnlineClient *self,
+	const gchar    *key,
+	GVariant       *value
+){
+	RuleCached *cached;
+
+	if (g_hash_table_size(self->rule_cache) >= RULE_CACHE_MAX)
+		g_hash_table_remove_all(self->rule_cache);
+	cached = g_new0(RuleCached, 1);
+	cached->value = g_variant_ref(value);
+	cached->at_us = g_get_monotonic_time();
+	g_hash_table_replace(self->rule_cache, g_strdup(key), cached);
+}
+
+/* the gaps unit: tells the realm the channel is up or gone (the state
+ * then comes over TLS again) */
+static void
+datagram_report(
+	LfOnlineClient *self,
+	gboolean        up,
+	const gchar    *why
+){
+	lf_online_client_send(self, LF_ONLINE_OPCODE_DATAGRAM_STATUS,
+	                      g_variant_new("(us)", up ? 1u : 0u, why != NULL ? why : ""));
+}
+
+/* the gaps unit: the realm issued the channel: open the client end */
+static void
+handle_datagram_offer(
+	LfOnlineClient *self,
+	GVariant       *payload
+){
+	g_autoptr(GError) error = NULL;
+	const gchar *identity;
+	const gchar *authority;
+	const gchar *certificate;
+	gchar *key;
+	gint64 expires;
+	guint16 port;
+	guint8 family;
+
+	g_variant_get(payload, "(q&s&s&ssxy)", &port, &identity, &authority, &certificate, &key, &expires, &family);
+	(void)expires;
+	g_clear_pointer(&self->datagram, lf_datagram_end_free);
+	self->datagram_reported = FALSE;
+	if (port != 0 && self->want_datagrams && self->host != NULL &&
+	    g_strcmp0(identity, LF_ONLINE_DATAGRAM_IDENTITY) == 0)
+		self->datagram = lf_datagram_end_new_client(self->host, port, family, authority, certificate, key, &error);
+	/* the private key's text is a secret: wiped before it is freed */
+	memset(key, 0, strlen(key));
+	g_free(key);
+	if (port == 0)
+		return;
+	if (self->datagram == NULL) {
+		g_debug("online client: no datagram channel: %s",
+		        error != NULL ? error->message : "not wanted or a foreign identity");
+		datagram_report(self, FALSE, error != NULL ? error->message : "refused");
+		return;
+	}
+	self->datagram_keepalive_us = g_get_monotonic_time();
+}
+
+/* the gaps unit: the handshake, the states that came, the keep-alive and
+ * the fall back to TLS; never blocks */
+static void
+datagram_iterate(
+	LfOnlineClient *self,
+	gint64          now
+){
+	g_autoptr(GError) error = NULL;
+	LfDatagramState state;
+
+	if (self->datagram == NULL)
+		return;
+	state = lf_datagram_end_advance(self->datagram, &error);
+	if (state == LF_DATAGRAM_UP && !self->datagram_reported) {
+		self->datagram_reported = TRUE;
+		self->datagram_up_us = now;
+		self->datagram_handshake_ms = (gint)(lf_datagram_end_get_handshake_us(self->datagram) / 1000);
+		datagram_report(self, TRUE, "up");
+	}
+	while (state == LF_DATAGRAM_UP) {
+		g_autoptr(GBytes) frame = NULL;
+		g_autoptr(GVariant) payload = NULL;
+		g_autoptr(GError) bad = NULL;
+		guint opcode;
+		guint64 sequence;
+
+		frame = lf_datagram_end_receive(self->datagram);
+		if (frame == NULL)
+			break;
+		payload = lf_online_decode(frame, FALSE, &opcode, &sequence, &bad);
+		/* only room state travels here; an older one than the last is stale */
+		if (payload == NULL || opcode != LF_ONLINE_OPCODE_STATE || sequence <= self->datagram_in_sequence) {
+			g_debug("online client: datagram dropped: %s", bad != NULL ? bad->message : "stale");
+			continue;
+		}
+		self->datagram_in_sequence = sequence;
+		self->datagram_states++;
+		if (self->state == LF_ONLINE_STATE_ONLINE)
+			handle_state(self, payload);
+		state = lf_datagram_end_get_state(self->datagram);
+	}
+	state = lf_datagram_end_get_state(self->datagram);
+	if (state == LF_DATAGRAM_UP) {
+		gint64 last;
+
+		/* a keep-alive holds the NAT's mapping; the realm reads and drops it */
+		if (now - self->datagram_keepalive_us >= LF_DATAGRAM_KEEPALIVE_US) {
+			g_autoptr(GBytes) ping = g_bytes_new_static("k", 1);
+
+			self->datagram_keepalive_us = now;
+			lf_datagram_end_send(self->datagram, ping);
+		}
+		/* starved: the realm sends a state at least every second */
+		last = MAX(lf_datagram_end_get_last_receive_us(self->datagram), self->datagram_up_us);
+		if (now - last > LF_DATAGRAM_STARVED_US) {
+			g_clear_pointer(&self->datagram, lf_datagram_end_free);
+			datagram_report(self, FALSE, "no state over the datagram channel");
+		}
+		return;
+	}
+	if (state == LF_DATAGRAM_FAILED) {
+		g_debug("online client: datagram channel failed: %s", error != NULL ? error->message : "");
+		g_clear_pointer(&self->datagram, lf_datagram_end_free);
+		datagram_report(self, FALSE, error != NULL ? error->message : "the datagram channel failed");
+	}
 }
 
 /* the ids a page added and removed (the replica has no iterator) */
@@ -490,6 +681,11 @@ on_message(
 		if (self->state == LF_ONLINE_STATE_ONLINE)
 			handle_state(self, payload);
 		break;
+	case LF_ONLINE_OPCODE_DATAGRAM_OFFER:
+		/* the gaps unit */
+		if (self->state == LF_ONLINE_STATE_ONLINE)
+			handle_datagram_offer(self, payload);
+		break;
 	case LF_ONLINE_OPCODE_PONG: {
 		gint64 sent;
 		gint64 server_time;
@@ -536,6 +732,18 @@ on_message(
 		if (id != 0 && id == self->rule_waiting) {
 			g_clear_pointer(&self->rule_answer, g_variant_unref);
 			self->rule_answer = g_variant_ref(payload);
+		} else if (id != 0 && g_hash_table_contains(self->rule_async, &id)) {
+			g_autoptr(GVariant) value = NULL;
+			const gchar *key;
+			gboolean decided;
+
+			/* the gaps unit: a background answer serves the next same formula */
+			key = (const gchar *)g_hash_table_lookup(self->rule_async, &id);
+			g_variant_get(payload, "(tbv)", NULL, &decided, &value);
+			if (decided)
+				rule_cache_store(self, key, value);
+			g_hash_table_remove(self->rule_asking, key);
+			g_hash_table_remove(self->rule_async, &id);
 		}
 		break;
 	}
@@ -696,6 +904,9 @@ lf_online_client_connect(
 	lf_online_presence_reset(self->presence);
 	self->attempt++;
 	self->mode = mode;
+	/* the gaps unit: the datagram channel goes to the same host */
+	g_free(self->host);
+	self->host = g_strdup(host);
 	g_free(self->account_request);
 	self->account_request = g_strdup(account);
 	self->secret = g_strdup(secret);
@@ -886,6 +1097,7 @@ lf_online_client_iterate(LfOnlineClient *self)
 			self->last_ping_us = now;
 			lf_online_client_send(self, LF_ONLINE_OPCODE_PING, g_variant_new("(x)", now));
 		}
+		datagram_iterate(self, now);
 		poll_net(self);
 	}
 	g_object_unref(self);
@@ -1179,6 +1391,11 @@ lf_online_client_finalize(GObject *object)
 	wipe(&self->token);
 	wipe(&self->secret);
 	g_free(self->version);
+	g_free(self->host);
+	g_clear_pointer(&self->datagram, lf_datagram_end_free);
+	g_clear_pointer(&self->rule_cache, g_hash_table_unref);
+	g_clear_pointer(&self->rule_async, g_hash_table_unref);
+	g_clear_pointer(&self->rule_asking, g_hash_table_unref);
 	g_free(self->account_request);
 	g_free(self->display_request);
 	g_free(self->profile);
@@ -1233,6 +1450,7 @@ lf_online_client_init(LfOnlineClient *self)
 	self->rule_handlers = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->rule_timeout_ms = LF_ONLINE_RULE_TIMEOUT_MS;
 	self->presence = lf_online_presence_new(self);
+	self->datagram_handshake_ms = -1;
 }
 
 LfOnlinePresence *
@@ -1348,7 +1566,8 @@ lf_online_client_set_rule_timeout(
 	guint           timeout_ms
 ){
 	g_return_if_fail(LF_IS_ONLINE_CLIENT(self));
-	self->rule_timeout_ms = CLAMP(timeout_ms, 1u, 10000u);
+	/* the gaps unit: 0 never waits (the background questions) */
+	self->rule_timeout_ms = MIN(timeout_ms, 10000u);
 }
 
 guint64
@@ -1451,6 +1670,64 @@ rule_binding_free(gpointer data)
  * scalar fields travel (strings cut to their limit, objects left out)
  * and "value" comes back.  Any failure leaves the local value.
  */
+/*
+ * object_facts:
+ * The gaps unit: what a rule may know of an entity or an item the event
+ * holds, as a structured field (a{sv} of scalars; the realm's mods read
+ * them as "KEY-name", "KEY-level", ...); NULL for anything else.
+ */
+static GVariant *
+object_facts(gpointer object)
+{
+	GVariantDict dict;
+
+	if (object == NULL)
+		return NULL;
+	if (LF_IS_ENTITY(object)) {
+		LfEntity *entity;
+		const gchar *name;
+
+		entity = LF_ENTITY(object);
+		name = lf_entity_get_name(entity);
+		g_variant_dict_init(&dict, NULL);
+		if (name != NULL && strlen(name) <= 256 && g_utf8_validate(name, -1, NULL))
+			g_variant_dict_insert(&dict, "name", "s", name);
+		g_variant_dict_insert(&dict, "kind", "s",
+		                      lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)lf_entity_get_kind(entity)));
+		g_variant_dict_insert(&dict, "level", "x", (gint64)lf_entity_get_level(entity));
+		g_variant_dict_insert(&dict, "health", "x", (gint64)lf_entity_get_health(entity));
+		g_variant_dict_insert(&dict, "max-health", "x", (gint64)lf_entity_get_max_health(entity));
+		return g_variant_dict_end(&dict);
+	}
+	if (LF_IS_ITEM(object)) {
+		g_autofree gchar *name = NULL;
+		LfItem *item;
+
+		item = LF_ITEM(object);
+		name = lf_item_get_name(item);
+		g_variant_dict_init(&dict, NULL);
+		if (name != NULL && strlen(name) <= 256 && g_utf8_validate(name, -1, NULL))
+			g_variant_dict_insert(&dict, "name", "s", name);
+		g_variant_dict_insert(&dict, "value", "x", (gint64)lf_item_get_value(item));
+		g_variant_dict_insert(&dict, "group", "x", (gint64)lf_item_get_group(item));
+		g_variant_dict_insert(&dict, "tier", "s", lf_enum_to_nick(LF_TYPE_ITEM_TIER, (gint)lf_item_get_tier(item)));
+		return g_variant_dict_end(&dict);
+	}
+	return NULL;
+}
+
+/* the realm's value into the formula's "value" field */
+static void
+apply_rule_value(
+	LfHookEvent *event,
+	GVariant    *value
+){
+	if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64))
+		lf_hook_event_set_int(event, "value", g_variant_get_int64(value));
+	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE))
+		lf_hook_event_set_double(event, "value", g_variant_get_double(value));
+}
+
 static gboolean
 on_rule(
 	LfHookEvent *event,
@@ -1459,17 +1736,30 @@ on_rule(
 	g_autoptr(LfOnlineClient) client = NULL;
 	g_autoptr(GVariant) all = NULL;
 	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) sent = NULL;
 	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) objects = NULL;
+	g_autofree gchar *printed = NULL;
+	g_autofree gchar *cache_key = NULL;
 	GVariantBuilder fields;
 	GVariantIter iter;
 	RuleBinding *binding;
+	RuleCached *cached;
 	const gchar *key;
 	GVariant *field;
 	guint count;
+	guint i;
 
 	binding = (RuleBinding *)user_data;
 	client = (LfOnlineClient *)g_weak_ref_get(&binding->client);
 	if (client == NULL || client->state != LF_ONLINE_STATE_ONLINE)
+		return FALSE;
+	/*
+	 * the gaps unit: in a realm-run room the realm simulates the room and
+	 * decides its outcomes with its own rules (its mods on its own bus),
+	 * so the game asks nothing there and loses no frame to it
+	 */
+	if (GPOINTER_TO_INT(g_object_get_data(G_OBJECT(client), LF_ONLINE_REALM_ROOM_KEY)))
 		return FALSE;
 
 	all = lf_hook_event_to_variant(event);
@@ -1492,15 +1782,62 @@ on_rule(
 		}
 		g_variant_unref(field);
 	}
-	if (!lf_online_client_evaluate_rule(client, binding->hook, g_variant_builder_end(&fields),
-	                                    &value, &error)) {
+	/* the gaps unit: structured fields, the facts of the entities and items the event holds */
+	objects = lf_hook_event_list_object_keys(event);
+	for (i = 0; objects[i] != NULL && count < 32; i++) {
+		GVariant *facts;
+
+		if (strlen(objects[i]) > 32)
+			continue;
+		facts = object_facts(lf_hook_event_get_object(event, objects[i]));
+		if (facts != NULL) {
+			g_variant_builder_add(&fields, "{sv}", objects[i], facts);
+			count++;
+		}
+	}
+	if (count < 32 && lf_hook_event_get_subject(event) != NULL) {
+		GVariant *facts;
+
+		facts = object_facts(lf_hook_event_get_subject(event));
+		if (facts != NULL)
+			g_variant_builder_add(&fields, "{sv}", "subject", facts);
+	}
+	sent = g_variant_ref_sink(g_variant_builder_end(&fields));
+	printed = g_variant_print(sent, FALSE);
+	cache_key = g_strdup_printf("%s|%s", binding->hook, printed);
+
+	/* the gaps unit: the same fields lately answered: no question at all */
+	cached = (RuleCached *)g_hash_table_lookup(client->rule_cache, cache_key);
+	if (cached != NULL && g_get_monotonic_time() - cached->at_us < RULE_CACHE_US) {
+		apply_rule_value(event, cached->value);
+		return FALSE;
+	}
+	/*
+	 * the gaps unit: online.rule-timeout 0: never wait; the question goes
+	 * out in the background and its answer serves the next same formula
+	 * (the last answer, however old, stands meanwhile, else the game's own)
+	 */
+	if (client->rule_timeout_ms == 0) {
+		if (!g_hash_table_contains(client->rule_asking, cache_key)) {
+			guint64 id;
+
+			id = ++client->next_request;
+			if (lf_online_client_send(client, LF_ONLINE_OPCODE_RULE,
+			                          g_variant_new("(ts@a{sv})", id, binding->hook, sent))) {
+				g_hash_table_insert(client->rule_async, g_memdup2(&id, sizeof(id)), g_strdup(cache_key));
+				g_hash_table_add(client->rule_asking, g_strdup(cache_key));
+			}
+		}
+		if (cached != NULL)
+			apply_rule_value(event, cached->value);
+		return FALSE;
+	}
+	if (!lf_online_client_evaluate_rule(client, binding->hook, sent, &value, &error)) {
 		g_debug("online client: %s stays local: %s", binding->hook, error->message);
 		return FALSE;
 	}
-	if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64))
-		lf_hook_event_set_int(event, "value", g_variant_get_int64(value));
-	else if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE))
-		lf_hook_event_set_double(event, "value", g_variant_get_double(value));
+	rule_cache_store(client, cache_key, value);
+	apply_rule_value(event, value);
 	return FALSE;
 }
 
@@ -1551,4 +1888,47 @@ lf_online_client_unbind_rules(LfOnlineClient *self)
 	if (self->rule_handlers != NULL)
 		g_array_set_size(self->rule_handlers, 0);
 	g_clear_object(&self->rule_bus);
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit: the datagram channel                                */
+
+void
+lf_online_client_set_datagrams(
+	LfOnlineClient *self,
+	gboolean        wanted
+){
+	g_return_if_fail(LF_IS_ONLINE_CLIENT(self));
+
+	wanted = wanted != FALSE;
+	if (self->want_datagrams == wanted)
+		return;
+	self->want_datagrams = wanted;
+	if (self->state != LF_ONLINE_STATE_ONLINE)
+		return;
+	/* online already: ask now, or give the channel up */
+	if (!wanted)
+		g_clear_pointer(&self->datagram, lf_datagram_end_free);
+	lf_online_client_send(self, LF_ONLINE_OPCODE_DATAGRAM_REQUEST, g_variant_new("(b)", wanted));
+}
+
+gboolean
+lf_online_client_is_datagram_up(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), FALSE);
+	return self->datagram != NULL && lf_datagram_end_get_state(self->datagram) == LF_DATAGRAM_UP;
+}
+
+guint64
+lf_online_client_get_datagram_states(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), 0);
+	return self->datagram_states;
+}
+
+gint
+lf_online_client_get_datagram_handshake_ms(LfOnlineClient *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_CLIENT(self), -1);
+	return self->datagram_handshake_ms;
 }

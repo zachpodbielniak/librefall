@@ -10,6 +10,7 @@
 
 - Every connection is TLS (GIO with glib-networking's GnuTLS backend).  A server refuses to start without a certificate unless =allow-plaintext= is on *and* it listens on a loopback address (development only).
 - The client checks the certificate chain against the system's trust store, or only against =online.ca-file= for a private realm, and always checks the host name; an untrusted or mismatched certificate fails the connection, it is never accepted on a prompt or silently.
+- The datagram channel (the gaps unit, =datagrams=): mutual DTLS 1.2 where each end trusts only the other's certificate that the TLS session delivered (a certificate issued per session, the account as its name, a day's life; the server's own DTLS certificate renewed daily), so only that session's client can finish the handshake; it carries room state only, the client takes nothing else from it, and the key files exist only while OpenSSL reads them ([[file:architecture.org][architecture.org]], "The datagram channel").
 - =librefall-server --generate-cert HOST= makes an ECDSA P-256 key (mode 0600) and a self-signed certificate (the host as common name and subject alternative name; =localhost= adds 127.0.0.1 and ::1) that players trust by giving its file to =online.ca-file=.  Existing files are never overwritten.
 
 * Accounts and tokens

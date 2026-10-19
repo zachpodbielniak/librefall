@@ -7009,6 +7009,22 @@ lf_server_world_send_realm_mail(
 	guint           gold,
 	GError        **error
 ){
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	return lf_server_world_send_letter(self, account, "", lf_server_get_realm_name(self->server), subject,
+	                                   text, gold, error);
+}
+
+gboolean
+lf_server_world_send_letter(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *from,
+	const gchar    *from_name,
+	const gchar    *subject,
+	const gchar    *text,
+	guint           gold,
+	GError        **error
+){
 	g_autoptr(GVariant) mailbox = NULL;
 	g_autoptr(GVariant) mails = NULL;
 	g_autoptr(GVariant) record = NULL;
@@ -7049,8 +7065,8 @@ lf_server_world_send_realm_mail(
 	now = now_unix(self);
 	g_variant_dict_init(&letter, NULL);
 	g_variant_dict_insert(&letter, "id", "t", next);
-	g_variant_dict_insert(&letter, "from", "s", "");
-	g_variant_dict_insert(&letter, "from-name", "s", lf_server_get_realm_name(self->server));
+	g_variant_dict_insert(&letter, "from", "s", from != NULL ? from : "");
+	g_variant_dict_insert(&letter, "from-name", "s", from_name != NULL ? from_name : "");
 	g_variant_dict_insert(&letter, "subject", "s", subject != NULL ? subject : "");
 	g_variant_dict_insert(&letter, "text", "s", text != NULL ? text : "");
 	g_variant_dict_insert(&letter, "gold", "u", (guint32)gold);
@@ -7073,7 +7089,7 @@ lf_server_world_send_realm_mail(
 	pending = g_new0(Pending, 1);
 	pending->recipient = g_strdup(account);
 	pending->deliver = now;
-	pending->from = g_strdup(lf_server_get_realm_name(self->server));
+	pending->from = g_strdup(from_name != NULL ? from_name : "");
 	pending->subject = g_strdup(subject != NULL ? subject : "");
 	pending->wait_online = TRUE;
 	g_ptr_array_add(self->pending, pending);

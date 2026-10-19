@@ -86,6 +86,14 @@ lf_world_game_register_commands(
 );
 
 /*
+ * LF_ONLINE_REALM_ROOM_KEY:
+ * The gaps unit: object data on the LfOnlineClient, TRUE while the
+ * session defers to a realm-run room (the realm decides its outcomes,
+ * so the client asks no rule there; lf-online-client.c).
+ */
+#define LF_ONLINE_REALM_ROOM_KEY "lf-online-realm-room"
+
+/*
  * lf_world_game_find_body:
  * The gaps unit (U16.4; reusable by targeting): the session's body of
  * the realm's foe @entity (its replicated entity id, M17) while the

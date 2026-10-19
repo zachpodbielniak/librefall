@@ -1747,6 +1747,7 @@ detach(LfWorldGame *self)
 }
 
 static gboolean on_content_died(LfHookEvent *event, gpointer user_data);
+static void mark_realm_room(LfWorldGame *self);
 static gboolean on_content_picked(LfHookEvent *event, gpointer user_data);
 
 static void
@@ -1942,6 +1943,7 @@ lf_world_game_update(
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
+		mark_realm_room(self);
 		self->travelling = FALSE;
 		self->weather_dirty = TRUE;
 		drop_proxies(self);
@@ -1983,9 +1985,11 @@ lf_world_game_update(
 			drop_proxies(self);
 		}
 		self->deferring = FALSE;
+		mark_realm_room(self);
 		return;
 	}
 	self->deferring = TRUE;
+	mark_realm_room(self);
 	if (mode == 2) {
 		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
 		follow_foes(self, session, FALSE);
@@ -2451,6 +2455,14 @@ static const struct {
 	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
 	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
 };
+
+/* the gaps unit: the client's rules ask nothing while the realm runs the room */
+static void
+mark_realm_room(LfWorldGame *self)
+{
+	if (self->client != NULL)
+		g_object_set_data(G_OBJECT(self->client), LF_ONLINE_REALM_ROOM_KEY, GINT_TO_POINTER(self->deferring));
+}
 
 LfEntity *
 lf_world_game_find_body(

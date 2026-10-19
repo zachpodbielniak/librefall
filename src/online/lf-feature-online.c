@@ -550,6 +550,13 @@ online_update(
 	self = (LfFeatureOnline *)user_data;
 	if (!self->active)
 		return FALSE;
+	/* the gaps unit: online.datagrams, followed live (the client asks or gives up) */
+	{
+		gboolean datagrams;
+
+		g_object_get(lf_game_get_config(self->game), "online-datagrams", &datagrams, NULL);
+		lf_online_client_set_datagrams(self->client, datagrams);
+	}
 	lf_online_client_iterate(self->client);
 	self->iterated = TRUE;
 	/* the gaps unit: journaled wagon loads and takes, once in a room */
@@ -860,7 +867,8 @@ bind_server_mods(
 	guint i;
 
 	g_object_get(lf_game_get_config(self->game), "online-rule-timeout", &timeout, NULL);
-	lf_online_client_set_rule_timeout(self->client, (guint)MAX(timeout, 1));
+	/* the gaps unit: 0 asks in the background, never waiting */
+	lf_online_client_set_rule_timeout(self->client, (guint)MAX(timeout, 0));
 	bound = lf_online_client_bind_rules(self->client, lf_game_get_hooks(self->game));
 	if (bound > 0)
 		g_message("online: the realm decides %u formula(s)", bound);
@@ -981,6 +989,13 @@ online_activate(
 	config = lf_game_get_config(game);
 	self->game = game;
 	self->client = lf_online_client_new();
+	/* the gaps unit: before the first log-in, so the welcome asks at once */
+	{
+		gboolean datagrams;
+
+		g_object_get(config, "online-datagrams", &datagrams, NULL);
+		lf_online_client_set_datagrams(self->client, datagrams);
+	}
 	g_object_get(config, "online-ca-file", &ca_file, NULL);
 	if (ca_file != NULL && ca_file[0] != '\0' &&
 	    !lf_online_client_set_trust_file(self->client, ca_file, error)) {

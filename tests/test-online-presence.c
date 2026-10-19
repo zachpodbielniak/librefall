@@ -1317,6 +1317,103 @@ test_bot_lines(void)
 }
 
 
+/* the gaps unit: a friend request and a whisper reach a registered
+ * player who is offline: the request waits in both records, the whisper
+ * becomes a letter in the realm mailbox; an ignoring player keeps
+ * neither; nobody known is still refused */
+static void
+test_offline(void)
+{
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) mails = NULL;
+	LfTrRealm realm;
+	LfOnlineClient *alice;
+	LfOnlineClient *bob;
+	FriendWait wait;
+	gboolean found;
+	guint i;
+
+	if (!lf_tr_setup(&realm, talkative))
+		return;
+	alice = lf_tr_account(&realm, "alice", "Alice");
+	bob = lf_tr_account(&realm, "bob", "Bob");
+	lf_tr_run_for(&realm, 0.3);
+	lf_online_client_disconnect(bob);
+	lf_tr_run_for(&realm, 0.5);
+
+	/* nobody of that name: refused as before */
+	g_assert_true(execute(alice, "/w nobody-here hello"));
+	g_assert_true(lf_tr_wait_line(&realm, alice, "No player called nobody-here is online.", 1));
+
+	/* Bob is away: by account the request and the whisper are kept */
+	g_assert_true(execute(alice, "/friend bob"));
+	g_assert_true(lf_tr_wait_line(&realm, alice, "Friend request sent to Bob (offline: it waits for them).", 1));
+	wait.client = alice;
+	wait.name = "Bob";
+	wait.state = LF_ONLINE_FRIEND_OUTGOING;
+	wait.online = FALSE;
+	g_assert_true(lf_tr_run_until(&realm, friend_is, &wait, 5.0));
+	/* and now by the name Alice's own list keeps for him */
+	g_assert_true(execute(alice, "/w Bob See you at the Mole and Mug."));
+	g_assert_true(lf_tr_wait_line(&realm, alice, "Bob is offline: your whisper waits in their mailbox.", 1));
+	mailbox = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_MAILBOX, "bob",
+	                                      NULL);
+	g_assert_nonnull(mailbox);
+	{
+		g_autoptr(GVariant) section = g_variant_lookup_value(mailbox, "mailbox", G_VARIANT_TYPE_VARDICT);
+
+		g_assert_nonnull(section);
+		mails = g_variant_lookup_value(section, "mails", G_VARIANT_TYPE("aa{sv}"));
+	}
+	g_assert_nonnull(mails);
+	found = FALSE;
+	for (i = 0; i < g_variant_n_children(mails); i++) {
+		g_autoptr(GVariant) letter = g_variant_get_child_value(mails, i);
+		const gchar *text;
+		const gchar *from;
+
+		if (g_variant_lookup(letter, "text", "&s", &text) && g_variant_lookup(letter, "from", "&s", &from) &&
+		    g_strcmp0(text, "See you at the Mole and Mug.") == 0 && g_strcmp0(from, "alice") == 0)
+			found = TRUE;
+	}
+	g_assert_true(found);
+
+	/* Bob comes back: the request waits for him */
+	g_assert_cmpint(lf_tr_connect(&realm, bob, LF_ONLINE_MODE_LOGIN, "bob", LF_TR_PASSWORD, "Bob"),
+	                ==, LF_ONLINE_STATE_ONLINE);
+	g_assert_true(lf_tr_wait_line(&realm, bob, "A friend request waits for you (/friends).", 1));
+	wait.client = bob;
+	wait.name = "Alice";
+	wait.state = LF_ONLINE_FRIEND_INCOMING;
+	wait.online = FALSE;    /* a request carries no online state, as online */
+	g_assert_true(lf_tr_run_until(&realm, friend_is, &wait, 5.0));
+
+	/* Bob ignores Alice and leaves: her whisper is not kept, she is not told */
+	g_assert_true(execute(bob, "/ignore Alice"));
+	lf_tr_run_for(&realm, 0.3);
+	lf_online_client_disconnect(bob);
+	lf_tr_run_for(&realm, 0.5);
+	g_clear_pointer(&mails, g_variant_unref);
+	g_clear_pointer(&mailbox, g_variant_unref);
+	g_assert_true(execute(alice, "/w bob Are you there?"));
+	g_assert_true(lf_tr_wait_line(&realm, alice, "Bob is offline: your whisper waits in their mailbox.", 2));
+	mailbox = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_MAILBOX, "bob",
+	                                      NULL);
+	{
+		g_autoptr(GVariant) section = g_variant_lookup_value(mailbox, "mailbox", G_VARIANT_TYPE_VARDICT);
+
+		mails = g_variant_lookup_value(section, "mails", G_VARIANT_TYPE("aa{sv}"));
+	}
+	for (i = 0; i < g_variant_n_children(mails); i++) {
+		g_autoptr(GVariant) letter = g_variant_get_child_value(mails, i);
+		const gchar *text;
+
+		g_assert_true(g_variant_lookup(letter, "text", "&s", &text));
+		g_assert_cmpstr(text, !=, "Are you there?");
+	}
+	lf_tr_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1342,6 +1439,7 @@ main(
 	g_test_add_func("/online/presence/mute-persists", test_mute_persists);
 	g_test_add_func("/online/presence/region", test_region);
 	g_test_add_func("/online/presence/bot-lines", test_bot_lines);
+	g_test_add_func("/online/presence/offline", test_offline);
 
 	return g_test_run();
 }

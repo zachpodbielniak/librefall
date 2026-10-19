@@ -1120,8 +1120,10 @@ online:
   chat-lines: 6
   # Seconds a chat line stays on the HUD [1 .. 3600]
   chat-fade: 30
-  # Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands [1 .. 10000]
-  rule-timeout: 250
+  # Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands; 0 never waits: the question goes out in the background and its answer serves the next same formula (an answer stands ten seconds for the same fields; nothing is asked in a realm-run room) [0 .. 10000]
+  rule-timeout: 0
+  # Ask the realm for the room state over a DTLS datagram channel (UDP) after the log-in; the TLS stream carries it until the channel is up and again when UDP is blocked or falls silent
+  datagrams: true
 
 multibox:
   # Join a broadcast group of your own clients on this machine (features: online): the leader's presses of multibox.actions are replayed in the others; a private Unix socket, never the network

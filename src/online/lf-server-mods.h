@@ -547,6 +547,19 @@ lf_server_get_tick(LfServer *self);
  * Emitted after a mod was suspended.
  */
 
+/**
+ * lf_server_mods_get_hook_overruns:
+ * @self: an #LfServerMods
+ *
+ * The gaps unit: how many times a mod's hook handler ran longer than
+ * mod-tick-budget (each a strike; mod-budget-strikes in a row suspend
+ * the mod).
+ *
+ * Returns: the overruns since the server started
+ */
+guint64
+lf_server_mods_get_hook_overruns(LfServerMods *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_MODS_H */

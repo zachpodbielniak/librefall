@@ -442,3 +442,33 @@ lf_hook_event_peek_field(
 
 	return (const GValue *)g_hash_table_lookup(self->fields, key);
 }
+
+/* g_ptr_array_sort() hands pointers to the elements */
+static gint
+compare_keys(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+gchar **
+lf_hook_event_list_object_keys(LfHookEvent *self)
+{
+	g_autoptr(GPtrArray) keys = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer data;
+
+	g_return_val_if_fail(LF_IS_HOOK_EVENT(self), NULL);
+
+	keys = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, self->fields);
+	while (g_hash_table_iter_next(&iter, &key, &data)) {
+		if (G_VALUE_HOLDS_OBJECT((GValue *)data) && g_value_get_object((GValue *)data) != NULL)
+			g_ptr_array_add(keys, g_strdup((const gchar *)key));
+	}
+	g_ptr_array_sort(keys, compare_keys);
+	g_ptr_array_add(keys, NULL);
+	return (gchar **)g_ptr_array_free(g_steal_pointer(&keys), FALSE);
+}

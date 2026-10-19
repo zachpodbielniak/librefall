@@ -327,13 +327,18 @@ You are not playing on a realm.,You are not playing on a realm.
 The Field of Honour,The Field of Honour
 No player called %s is online.,No player called %s is online.
 Several players are called %s.,Several players are called %s.
-Guests cannot keep a friend list.,Guests cannot keep a friend list.
-You are your own friend already.,You are your own friend already.
+The request could not be kept; try again later.,The request could not be kept; try again later.
 You ignore %s.,You ignore %s.
 %s is your friend already.,%s is your friend already.
 Your friend list is full.,Your friend list is full.
+Friend request sent to %s (offline: it waits for them).,Friend request sent to %s (offline: it waits for them).
+%s is offline: your whisper waits in their mailbox.,%s is offline: your whisper waits in their mailbox.
+The whisper could not be kept; try again later.,The whisper could not be kept; try again later.
+A whisper from %s,A whisper from %s
+%s is offline and cannot take letters.,%s is offline and cannot take letters.
+Guests cannot keep a friend list.,Guests cannot keep a friend list.
+You are your own friend already.,You are your own friend already.
 Friend request sent to %s.,Friend request sent to %s.
-The request could not be kept; try again later.,The request could not be kept; try again later.
 %s did not ask to be your friend.,%s did not ask to be your friend.
 The friendship could not be kept; try again later.,The friendship could not be kept; try again later.
 %s is not on your friend list.,%s is not on your friend list.
@@ -391,6 +396,8 @@ Banned.,Banned.
 "Roles are player, moderator and admin.","Roles are player, moderator and admin."
 Guests have no role.,Guests have no role.
 %s is now %s.,%s is now %s.
+A friend request waits for you (/friends).,A friend request waits for you (/friends).
+%u friend requests wait for you (/friends).,%u friend requests wait for you (/friends).
 You cannot reach %s: %s,You cannot reach %s: %s
 "%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it.","%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it."
 "%s is yours, but your stable cannot take it: %s","%s is yours, but your stable cannot take it: %s"
@@ -446,6 +453,7 @@ nothing to loot here,nothing to loot here
 no save %s,no save %s
 /raids [list | status | lockouts | enter | sigil | towns],/raids [list | status | lockouts | enter | sigil | towns]
 /bots fill 1 .. %d,/bots fill 1 .. %d
+"/bots fill: %s is not a role (tank, healer, damage)","/bots fill: %s is not a role (tank, healer, damage)"
 /bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
 Hidden Helm,Hidden Helm
 Hidden Pauldrons,Hidden Pauldrons

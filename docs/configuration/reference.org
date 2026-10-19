@@ -490,7 +490,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =multibox.follow-distance= | number | =3= | 1 .. 20 | Metres /follow stays behind the member it follows |
 | =multibox.window-x= | integer | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
 | =multibox.window-y= | integer | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
-| =online.rule-timeout= | integer | =250= | 1 .. 10000 | Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands |
+| =online.rule-timeout= | integer | =0= | 0 .. 10000 | Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands; 0 never waits: the question goes out in the background and its answer serves the next same formula (an answer stands ten seconds for the same fields; nothing is asked in a realm-run room) |
 | =sandbox.enabled= | boolean | =false= |  | Run sandboxed (--sandbox): once the mods are loaded the game can no longer start programs, escalate privileges or write anywhere but the save directory and the saved variables (Landlock + seccomp; online play keeps only its server's port) (tooling lane) |
 | =sandbox.bubblewrap= | enum | =never= | never, auto, always | With sandbox.enabled: also run inside bubblewrap (own PID, IPC and, offline, network namespaces, a read-only root, a private /tmp): never, auto (when bwrap is installed) or always (refuse to start without it) (tooling lane) |
 | =sandbox.require-landlock= | boolean | =true= |  | With sandbox.enabled: refuse to start when the kernel has no Landlock (Linux 5.13+, landlock in lsm=); off, such a kernel gets only no_new_privs and the seccomp filter and the files are not protected (tooling lane) |
@@ -520,3 +520,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
+| =online.datagrams= | boolean | =true= |  | Ask the realm for the room state over a DTLS datagram channel (UDP) after the log-in; the TLS stream carries it until the channel is up and again when UDP is blocked or falls silent |

@@ -62,6 +62,45 @@ Room objects (=lf_server_room_publish()= / =lf_server_room_remove()=) are foes, 
 
 - U16.2 presence (landed): the peers' bodies and name plates drawn from the replicated players, the roster, chat channels, emotes, dice, friends and ignores, moderation and reports: =LfServerSocial= on the server (owned by =LfServer=, fed the presence opcodes, run every pass), =LfOnlinePresence= on the client, =LfOnlinePeers= in the feature ([[file:presence.org][presence.org]], [[file:moderation.org][moderation.org]]).  libregnum's =LrgMmoSocial= is not used: it has no way to list a player's friends or blocks and keeps them outside the versioned server state, so friends, ignores, channels, mutes and reports are sections and records of =LfServerStore= on =LrgSaveMigrator= instead.
 - U16.3 parties and raid groups on =LrgMmoGroup= ([[file:parties.org][parties.org]]): =LfServerGroups= in the server (membership, loot rules, ready checks, kill credit, the =groups= record), =LfOnlineParty= in the client, the party frames, map pins and slash commands in the game; U16.4 multiboxing through M8 profiles ([[file:multiboxing.org][multiboxing.org]]: the hello carries the profile name, =LfMultibox= in the session for =/follow=, =/assist= and =/target=, the =target= / =member-target= messages relayed by =lf_server_relay_target()=, the local key broadcast =LfMultiboxLink=); U16.5 server-side mods ([[file:server-mods.org][server-mods.org]]: =LfServerMods= on the server's own hook bus, the manifest before the welcome, rules the realm decides, commands, ticks under budget, mod state in the store).
-- Fast state over datagrams is not used yet: everything travels over the TLS stream, which is enough for the 20 Hz state of M16's rooms.  libregnum's =LrgMmoDatagram= (mutual DTLS) needs per-player client certificates; when room traffic needs it, the server will issue short-lived ones after the TLS log-in (see the contract).
+- Fast state over datagrams: M16 sent everything over the TLS stream; since the gaps unit the room state may travel over a DTLS datagram channel instead ("The datagram channel" below).
 - M17 (U17.1, [[file:world.org][world.org]]): =LfServerWorld= runs each busy room from its plan (=LfServerRoomSource=; =LfServerSessionSource= builds plans with a headless =LfSession= on the server's own data): foes, doors, loot, dungeon memory and respawns; the realm clock and scheduled events; realm characters on =LrgMmoStore=, imports, receipts, renown, inspect cards and mail.  The game defers to it inside server-run rooms (=lf-world-game.c=).
 - M17 (U17.3, [[file:bots.org][bots.org]]): =LfServerBots= plays the realm's bots after the world's tick: players without a connection (local seats of =LrgMmoRealm=), U17.2's brains on =LfServerActor=s over a mirror of each room (=LfServerBody=), in parties made of their server groups (=LfServerBotParty=); fill-ins for parties, crews for dungeons and empty places, leaving when people come.
+
+* The datagram channel
+
+Since the gaps unit the room state (=state=, the 20 Hz message with the player's acknowledged input, the authoritative position and a replication page) may travel over UDP, so a lost packet delays nothing behind it.  Everything else stays on the TLS stream, which remains the session's authority; the channel only carries what a later state replaces anyway.
+
+| Piece | Where | What |
+|-------+-------+------|
+| =LrgMmoDatagram= | libregnum (=src/mmo/lrg-mmo-datagram.h=) | mutual DTLS 1.2 over a connected UDP socket, sequence numbers with a 64-packet replay window, 1100-byte payloads; unchanged by this unit |
+| =LfDatagramEnd= | =src/online/lf-online-datagram.c= (private) | one end: the socket, the channel, its handshake deadline, counts |
+| =lf_online_tls_issue()= | =src/online/lf-online-tls.c= (private header) | an ECDSA P-256 key and a self-signed certificate made in memory |
+| the server's side | =src/online/lf-server.c= (=handle_datagram_request()=, =send_datagram_state()=, =datagrams_iterate()=) | issuing, the per-player socket, sending the state, dropping silent or failed channels |
+| the client's side | =src/online/lf-online-client.c= (=handle_datagram_offer()=, =datagram_iterate()=), =lf_online_client_set_datagrams()= | asking, the handshake, taking states, the keep-alive, falling back |
+| options | the server's =datagrams= (off by default), the game's =online.datagrams= (on) | |
+
+** How it is set up
+
+1. Once online, a client that wants it (=online.datagrams=, =lf_online_client_set_datagrams()=) sends =datagram-request= (31) over TLS.
+2. A realm with =datagrams: true= makes, for this session alone, a client certificate (the account as its name, valid a day) and a UDP socket bound to the TLS port's address on a free port, and answers =datagram-offer= (108) over TLS: the port, its own DTLS certificate (=LF_ONLINE_DATAGRAM_IDENTITY=, a two-day certificate the server issues itself at its first offer and again every day, kept with its key under =<state dir>/datagram/= (0700, writable under =--sandbox=)), and the issued certificate with its key.  A realm without datagrams (or without GnuTLS) answers port 0.
+3. The client opens a UDP socket connected to the realm's host and that port and starts the handshake; the server's socket learns its peer from the first datagram (peeked, then the socket is connected to its sender) and starts the server end.  Each end's only trust anchor is the other's certificate that came over the TLS stream: the client checks the server's against the identity, the server accepts only the certificate it issued to this session.  The PEM files OpenSSL reads exist only for that moment (0600, in a private directory) and the private key's text is wiped.
+4. When its handshake is done the client says =datagram-status= 1; from then on every state whose frame (the same LRGM frame as on TLS, taking the stream's next sequence number) fits 1100 bytes goes over the channel, a larger one over TLS.  The client takes only =state= messages from the channel and drops one older than the last it took.
+
+Why issued and pinned rather than signed by an authority: =LrgMmoDatagram= is mutual DTLS and binds nothing to an account by itself ("a trusted CA alone is not an account authorization decision").  A certificate issued per session and pinned on both ends ties the channel to the TLS session that already authenticated the player, needs no public authority for players' certificates and no revocation (it dies with the session, and with a day's life), and the key it delivers is worth nothing beyond this one channel.
+
+** Falling back
+
+- The handshake has ten seconds (=LF_DATAGRAM_HANDSHAKE_US=): UDP blocked by a firewall or a NAT fails it on both ends; the server drops its socket and says =datagram-offer= with port 0, the client says =datagram-status= 0, and the state stays on TLS.
+- Up, the client sends a one-byte keep-alive every two seconds (the NAT's mapping); the server drops a channel it heard nothing on for ten seconds.  The client gives the channel up (=datagram-status= 0) when no state came over it for three seconds (the server sends one every second at least).
+- A send that would block goes over TLS instead; a lost datagram is a lost state, the next one replaces it (an unacknowledged replication page is sent again after a second, as on TLS).
+- =online.datagrams= off, or =lf_online_client_set_datagrams(FALSE)= while online, gives the channel up at once.
+
+** Measured
+
+=tests/test-online-datagram.c= "channel" logs its numbers (loopback, the release build, 2026-10-19, a loaded 20-core host): the handshake 5 ms on the client (6.5 ms on the server, from the offer), 40 states in 2.33 s of walking (a state a tick while the player moves, one a second while still), 86 bytes a frame on average, none too large for a datagram (while a player's channel is up its replication pages are built with a budget of 900 bytes (=LF_DATAGRAM_PAGE_BUDGET=) instead of =page-budget=, so a state fits one datagram and a busy room's changes spread over the next ticks; a state that still does not fit goes over TLS).  On loopback TLS loses nothing, so the gain shows only on a lossy link: over TCP one lost segment holds every later state for a retransmission (at least the round trip, 200 ms or more at the default minimum timeout), over the channel it costs that one state (50 ms) and the next arrives on time.  The bytes are the same frames either way plus the datagram's 12-byte header and DTLS 1.2's 37 bytes a record with AES-GCM (13 of header, 8 of explicit nonce, 16 of tag; a TLS 1.3 record adds 22).
+
+** Not done
+
+- The client's input, its acknowledgements and every other message stay on TLS (a reliable, ordered stream is what they need).
+- One UDP port per player on the server: a firewall must open a range of ports (the kernel's ephemeral range) rather than one; a fixed port with a demultiplexer would need =LrgMmoDatagram= to take an unconnected socket.
+- The UDP sender is not checked against the TLS peer's address: the pinned certificate is the authentication (a stranger cannot finish the handshake), and a client behind a NAT that changes its address mid-session simply falls back.

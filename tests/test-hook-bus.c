@@ -420,6 +420,102 @@ test_default_bus(void)
 	g_assert_true(LF_IS_HOOK_BUS(lf_hook_bus_get_default()));
 }
 
+/* the gaps unit: a budget function is told each handler's owner and time */
+typedef struct {
+	guint  calls;
+	gchar *last_owner;
+	gint64 slow_us;
+} Budget;
+
+static void
+on_budget(
+	LfHookBus   *bus,
+	const gchar *owner,
+	LfHookPoint  point,
+	gint64       elapsed_us,
+	gpointer     user_data
+){
+	Budget *budget;
+
+	(void)bus;
+	g_assert_cmpint(point, ==, LF_HOOK_LOCATION_ENTER);
+	g_assert_cmpint(elapsed_us, >=, 0);
+	budget = (Budget *)user_data;
+	budget->calls++;
+	g_free(budget->last_owner);
+	budget->last_owner = g_strdup(owner);
+	if (g_strcmp0(owner, "slow") == 0)
+		budget->slow_us = elapsed_us;
+}
+
+static gboolean
+quick_handler(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	(void)user_data;
+	return FALSE;
+}
+
+static gboolean
+slow_handler(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	(void)user_data;
+	g_usleep(3000);
+	return FALSE;
+}
+
+static void
+budget_freed(gpointer data)
+{
+	*(gboolean *)data = TRUE;
+}
+
+static void
+test_budget_func(void)
+{
+	g_autoptr(LfHookBus) bus = NULL;
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(GObject) thing = NULL;
+	g_auto(GStrv) keys = NULL;
+	Budget budget = { 0, NULL, 0 };
+	gboolean freed = FALSE;
+
+	bus = lf_hook_bus_new();
+	lf_hook_bus_connect_full(bus, LF_HOOK_LOCATION_ENTER, "quick", quick_handler, NULL, NULL, 0);
+	lf_hook_bus_connect_full(bus, LF_HOOK_LOCATION_ENTER, "slow", slow_handler, NULL, NULL, 1);
+	/* nothing timed without a function */
+	lf_hook_bus_emit_simple(bus, LF_HOOK_LOCATION_ENTER);
+	g_assert_cmpuint(budget.calls, ==, 0);
+	lf_hook_bus_set_budget_func(bus, on_budget, &budget, NULL);
+	lf_hook_bus_emit_simple(bus, LF_HOOK_LOCATION_ENTER);
+	g_assert_cmpuint(budget.calls, ==, 2);
+	g_assert_cmpstr(budget.last_owner, ==, "slow");
+	g_assert_cmpint(budget.slow_us, >=, 3000);
+	/* replaced: the old data's destroy runs; NULL stops the timing */
+	lf_hook_bus_set_budget_func(bus, on_budget, &freed, budget_freed);
+	lf_hook_bus_set_budget_func(bus, NULL, NULL, NULL);
+	g_assert_true(freed);
+	lf_hook_bus_emit_simple(bus, LF_HOOK_LOCATION_ENTER);
+	g_assert_cmpuint(budget.calls, ==, 2);
+	g_free(budget.last_owner);
+
+	/* an event names its object fields */
+	event = lf_hook_event_new(LF_HOOK_LOCATION_ENTER);
+	thing = g_object_new(G_TYPE_OBJECT, NULL);
+	lf_hook_event_set_object(event, "zeta", thing);
+	lf_hook_event_set_object(event, "alpha", thing);
+	lf_hook_event_set_int(event, "count", 3);
+	keys = lf_hook_event_list_object_keys(event);
+	g_assert_cmpuint(g_strv_length(keys), ==, 2);
+	g_assert_cmpstr(keys[0], ==, "alpha");
+	g_assert_cmpstr(keys[1], ==, "zeta");
+}
+
 gint
 main(
 	gint    argc,
@@ -446,6 +542,7 @@ main(
 	g_test_add_func("/hook-bus/reduction-table", test_reduction_table);
 	g_test_add_func("/hook-event/fields", test_event_fields);
 	g_test_add_func("/hook-bus/default", test_default_bus);
+	g_test_add_func("/hook-bus/budget-func", test_budget_func);
 
 	return g_test_run();
 }
