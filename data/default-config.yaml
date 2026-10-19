@@ -110,6 +110,8 @@ video:
   billboard-shadows: true
   # Strength of the contrast-adaptive sharpening pass over the 3D view, 0 (off) to 1; it pays back the softness of video.render-scale below 1 and leaves flat areas and full-range edges alone (gaps G8) [0 .. 1]
   sharpen: 0
+  # Draw the clouds as a raymarched volume (twelve samples through the deck along the eye ray, Beer's-law absorption, sun shading) instead of stacked slices; needs video.sky-clouds (gaps G8)
+  sky-cloud-volume: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]

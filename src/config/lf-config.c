@@ -661,6 +661,7 @@ enum {
 	PROP_VIDEO_BILLBOARD_SHADOWS,
 	PROP_VIDEO_SHARPEN,
 	PROP_AUDIO_OCCLUSION,
+	PROP_VIDEO_SKY_CLOUD_VOLUME,
 
 	N_PROPS
 };
@@ -6284,6 +6285,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"Positional sound effects behind walls are muffled and quieter, per voice (one wall: a "
 		"low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when "
 		"the voice starts; needs audio.positional-sfx (gaps G8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-cloud-volume:
+	 *
+	 * The clouds raymarched as a volume.
+	 */
+	properties[PROP_VIDEO_SKY_CLOUD_VOLUME] = g_param_spec_boolean("video-sky-cloud-volume", NULL,
+		"Draw the clouds as a raymarched volume (twelve samples through the deck along the eye ray, "
+		"Beer's-law absorption, sun shading) instead of stacked slices; needs video.sky-clouds "
+		"(gaps G8)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

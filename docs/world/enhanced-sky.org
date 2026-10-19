@@ -25,6 +25,7 @@ The generic parts live upstream in libregnum (=docs/modules/weather/index.org=, 
 | =video.sky-procedural= | the procedural sky by weather preset instead of the painted SKY pictures |
 | =video.sky-clouds= | the cloud deck |
 | =video.sky-cloud-shadows= | the clouds' shadows on the ground (with =video.sky-clouds=) |
+| =video.sky-cloud-volume= | the deck raymarched as a volume instead of stacked slices (gaps G8; with =video.sky-clouds=) |
 | =video.sky-time-lapse= | the sky glides through the hours while resting |
 | =weather.fronts= | the weather comes from fronts drifting across the bay instead of the daily per-climate roll; the map's world and region tabs show them |
 | =weather.distant-storms= | storm towers and their lightning on the horizon (with =weather.fronts=) |
@@ -121,3 +122,7 @@ The atmosphere saves the section =atmosphere= (version 1, new): ="field"= (=lrg_
 - =tests/test-sky-weather.c=: the weather mapping, the winds, the fronts per place and time (two atmospheres of one seed agree whatever the steps), sightings and the weather map image, the snow by season and climate, the save state and its failures, LfWeather's slot function, the moon phases against the calendar, the presets, the seasonal tints, the option mapping, and a headless session with the fronts, the snow, the sky view and the rest time-lapse, and one with everything off.
 - libregnum's =tests/test-sky-weather.c= and =tests/test-weather-render.c= cover the upstream parts.
 - =tests/window/m14-sky.lua= photographs the day sun, the night moons and stars, the clouds, a storm with lightning on the horizon, footprints in the snow and the weather map.
+
+* The clouds as a volume (gaps G8, =video.sky-cloud-volume=)
+
+By default the deck is stacked translucent slices.  With the option libregnum's =lrg_cloud_layer_set_volume()= draws one quad deck at the base altitude and the fragment shader marches twelve samples through the deck along the eye ray: each sample's density is the slices' (coverage thinning with height) times a vertical profile that rounds the tops and lifts the bases, absorbs by Beer's law along the ray's path length (a ray through the deck at a grazing angle crosses more cloud), and is lit by the density one step toward the sun.  The clouds darken toward their middles and thin at their edges from every angle; the slices show their layers at grazing angles.  =lrg_cloud_layer_sample_volume()= is the same arithmetic on the CPU (tests); the cost is the noise of twelve samples a fragment against three slices'.  The ground's cloud shadows are unchanged.  Libregnum: =tests/test-sky-weather.c= (=/sky-weather/cloud-volume=).
