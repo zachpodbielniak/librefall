@@ -1644,6 +1644,7 @@ static GBytes *
 real_item_bytes(guint64 uid)
 {
 	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) built = NULL;
 	GVariantDict dict;
 
 	g_variant_dict_init(&dict, NULL);
@@ -1663,7 +1664,8 @@ real_item_bytes(guint64 uid)
 	g_variant_dict_insert(&dict, "archive", "i", (gint32)0);
 	g_variant_dict_insert(&dict, "record", "i", (gint32)0);
 	g_variant_dict_insert_value(&dict, "enchantments", g_variant_new_array(G_VARIANT_TYPE("(ii)"), NULL, 0));
-	state = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&dict)));
+	built = g_variant_ref_sink(g_variant_dict_end(&dict));
+	state = g_variant_get_normal_form(built);
 	return g_variant_get_data_as_bytes(state);
 }
 

@@ -1157,7 +1157,7 @@ test_travel(
 		lf_server_world_set_item_templates(lf_server_get_world(f->server), templates);
 		horse = lf_item_new(templates, LF_ITEM_GROUP_TRANSPORTATION, 1, &error);
 		g_assert_no_error(error);
-		state = g_variant_ref_sink(lf_item_save_state(horse));
+		state = lf_item_save_state(horse);
 		g_assert_true(lf_server_world_add_item(lf_server_get_world(f->server), "brienne", state, "Horse", 0, 0));
 		g_assert_true(lf_server_world_give_gold(lf_server_get_world(f->server), "brienne", 500, "test"));
 		/* the realm hears of the arrival in the town's pixel (the online feature's part) */

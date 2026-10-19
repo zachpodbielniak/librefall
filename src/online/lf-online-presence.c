@@ -704,12 +704,16 @@ resolve_links(
 		words = g_strndup(open + 1, (gsize)(close - open - 1));
 		if (count < LF_ONLINE_CHAT_MAX_LINKS && words[0] != '\0' &&
 		    !g_str_has_prefix(words, "item:"))
+			/* transfer full; a floating one is taken as ours */
 			link = self->link_resolver(words, self->link_data);
+		if (link != NULL)
+			link = g_variant_take_ref(link);
 		if (link != NULL && g_variant_is_of_type(link, G_VARIANT_TYPE_VARDICT)) {
 			count++;
 			g_string_append_len(out, from, (gssize)(open - from));
 			g_string_append_printf(out, "[item:%u]", count);
-			g_variant_builder_add_value(&found, g_variant_ref_sink(g_steal_pointer(&link)));
+			/* the builder takes its own reference; ours goes with link */
+			g_variant_builder_add_value(&found, link);
 		} else {
 			g_string_append_len(out, from, (gssize)(close + 1 - from));
 		}

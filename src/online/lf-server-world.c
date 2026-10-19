@@ -6092,7 +6092,7 @@ exterior_spawn(
 		return;
 	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
 	g_variant_builder_add_value(&foes, entry);
-	if (!sim_add_foes(self, sim, g_variant_ref_sink(g_variant_builder_end(&foes)), &error)) {
+	if (!sim_add_foes(self, sim, g_variant_builder_end(&foes), &error)) {
 		g_message("online server: an encounter in %s: %s", sim->key, error->message);
 		return;
 	}
@@ -10867,7 +10867,7 @@ guest_awards_deliver(
 		if (now >= award->expires)
 			continue;
 		if (!lf_server_world_grant_reward(self, account, award->gold,
-		                                  award->items != NULL ? g_variant_ref(award->items) : NULL,
+		                                  award->items /* borrowed: not floating */,
 		                                  award->reason))
 			continue;
 		text = g_strdup_printf("While you were away %s paid you %u gold%s.", award->reason, award->gold,
@@ -11009,6 +11009,7 @@ lf_server_world_finalize(GObject *object)
 	LfServerWorld *self;
 
 	self = LF_SERVER_WORLD(object);
+	g_clear_pointer(&self->guest_awards, g_hash_table_unref);
 	g_clear_object(&self->source);
 	g_clear_object(&self->empty);
 	g_clear_object(&self->templates);
