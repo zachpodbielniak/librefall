@@ -21,7 +21,7 @@ The code is =src/estate/=: =lf-estate-market.{h,c}= (the pure market model), =lf
 - runs the weeks after each update (=post-update=: =lf_estate_advance_to()= with the clock);
 - draws the furniture of the property the player enters (=interior-enter=).
 
-Every holding carries an owner id (=LF_ESTATE_PLAYER=, ="player"=, offline), so the online real estate of M18 can share the records.  A detached estate (=lf_estate_new()=) has no session, bank or hooks; tools and tests use it.
+Every holding carries an owner id (=LF_ESTATE_PLAYER=, ="player"=, offline), so the online real estate of M18 can share the records.  On a realm (M18 U18.3) the market model prices the realm's buildings and the business week model runs the players' businesses on the server ([[file:../online/estate.org][online/estate.org]]); the single player's holdings stay in the save.  A detached estate (=lf_estate_new()=) has no session, bank or hooks; tools and tests use it.
 
 * Region conditions and the market
 

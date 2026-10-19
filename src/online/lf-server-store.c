@@ -73,6 +73,13 @@
  *   crafter record (U18.2, from format 6): "professions" v1 {state a{sv},
  *               journal aa{sv}, gathered a{sx}}
  *   board record (U18.2, from format 6): "orders" v1 {entries aa{sv}}
+ *   format 7 (M18 U18.3, the estate): realm document step 6 -> 7 adds
+ *               "estate" v1 {week t, sweeps t, businesses as}; account
+ *               document step 6 -> 7 adds "estate" v1 {inbox a(sx),
+ *               earned x} (the income paid while the player was away);
+ *               every other kind a step that changes nothing
+ *   business record (U18.3, from format 7): "business" v1
+ *   warden record (U18.3, from format 7): "wagons" v1
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -100,7 +107,9 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_HOUSE, "house"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_DELIVERIES, "deliveries"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CRAFTER, "crafter"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BOARD, "board"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BOARD, "board"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BUSINESS, "business"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WARDEN, "warden"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -133,9 +142,13 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define CRAFTING_SECTION_VERSION    (1)
 #define PROFESSIONS_SECTION_VERSION (1)
 #define ORDERS_SECTION_VERSION      (1)
+/* M18 (U18.3): the realm's and an account's "estate", a business, the warden */
+#define ESTATE_SECTION_VERSION      (1)
+#define BUSINESS_SECTION_VERSION    (1)
+#define WAGONS_SECTION_VERSION      (1)
 
 /* how many record kinds there are (the migrators' table) */
-#define RECORD_KINDS ((guint)LF_SERVER_RECORD_BOARD + 1)
+#define RECORD_KINDS ((guint)LF_SERVER_RECORD_WARDEN + 1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -148,13 +161,16 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* M18 (U18.2) */
 #define CRAFTER_KEY_PREFIX "librefall/crafter/"
 #define BOARD_KEY_PREFIX "librefall/board/"
+/* M18 (U18.3) */
+#define BUSINESS_KEY_PREFIX "librefall/business/"
+#define WARDEN_KEY "librefall/warden"
 
 /* object data: the realm section last read or written, which a report's
  * bookkeeping writes back beside the reports section */
 #define REALM_CACHE_KEY "lf-server-store-realm"
 
 /* the sections of an account record besides the profile, in order */
-static const gchar * const account_extras[] = { "settings", "social", "moderation", NULL };
+static const gchar * const account_extras[] = { "settings", "social", "moderation", "estate", NULL };
 
 struct _LfServerStore {
 	GObject      parent_instance;
@@ -343,6 +359,18 @@ default_moderation(void)
 	return g_variant_dict_end(&dict);
 }
 
+/* an account's "estate" v1 before anything was paid to it (M18 U18.3) */
+static GVariant *
+default_account_estate(void)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "inbox", g_variant_new_array(G_VARIANT_TYPE("(sx)"), NULL, 0));
+	g_variant_dict_insert(&dict, "earned", "x", (gint64)0);
+	return g_variant_dict_end(&dict);
+}
+
 /* the realm's "reports" v1: none yet */
 static GVariant *
 default_reports(void)
@@ -365,6 +393,8 @@ default_account_section(const gchar *section)
 		return default_social();
 	if (g_strcmp0(section, "moderation") == 0)
 		return default_moderation();
+	if (g_strcmp0(section, "estate") == 0)
+		return default_account_estate();
 	return NULL;
 }
 
@@ -379,6 +409,8 @@ account_section_version(const gchar *section)
 		return SOCIAL_SECTION_VERSION;
 	if (g_strcmp0(section, "moderation") == 0)
 		return MODERATION_SECTION_VERSION;
+	if (g_strcmp0(section, "estate") == 0)
+		return ESTATE_SECTION_VERSION;
 	return 0;
 }
 
@@ -778,6 +810,50 @@ realm_document_5_to_6(
 	return TRUE;
 }
 
+/* the realm's estate section (M18 U18.3): the business week, the
+ * sweeps, the businesses */
+static GVariant *
+new_realm_estate_section(void)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "week", "t", (guint64)0);
+	g_variant_dict_insert(&dict, "sweeps", "t", (guint64)0);
+	g_variant_dict_insert_value(&dict, "businesses", g_variant_new_strv(NULL, 0));
+	return g_variant_dict_end(&dict);
+}
+
+/* realm format 6 -> 7 (M18 U18.3): the estate's clock and businesses */
+static gboolean
+realm_document_6_to_7(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "estate"))
+		lrg_save_document_set_section(document, "estate", new_realm_estate_section(),
+		                              ESTATE_SECTION_VERSION);
+	return TRUE;
+}
+
+/* account format 6 -> 7 (M18 U18.3): the estate inbox, empty */
+static gboolean
+account_document_6_to_7(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "estate"))
+		lrg_save_document_set_section(document, "estate", default_account_estate(),
+		                              ESTATE_SECTION_VERSION);
+	return TRUE;
+}
+
 /* a format step of a record kind it did not change */
 static gboolean
 unchanged_document_step(
@@ -800,6 +876,8 @@ format_change(guint from)
 		return "the market, M18 U18.1";
 	case 5:
 		return "crafting, M18 U18.2";
+	case 6:
+		return "the estate, M18 U18.3";
 	default:
 		return "a later layout";
 	}
@@ -849,6 +927,9 @@ kind_first_format(LfServerRecordKind kind)
 	case LF_SERVER_RECORD_CRAFTER:
 	case LF_SERVER_RECORD_BOARD:
 		return 6;
+	case LF_SERVER_RECORD_BUSINESS:
+	case LF_SERVER_RECORD_WARDEN:
+		return 7;
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_REPORT:
@@ -883,6 +964,7 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "reports", REPORTS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "market", MARKET_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "crafting", CRAFTING_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "estate", ESTATE_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "realm: format 2 changed account records only",
 		         realm_document_1_to_2, NULL, NULL, &error) &&
@@ -898,7 +980,10 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_document_step(migrator, 5,
 		         "realm: the crafting section (M18 U18.2: accounts with crafts to finish)",
 		         realm_document_5_to_6, NULL, NULL, &error) &&
-		     add_unchanged_steps(migrator, "realm", 4, (1u << 4) | (1u << 5), &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 6,
+		         "realm: the estate section (M18 U18.3: the business week, the businesses)",
+		         realm_document_6_to_7, NULL, NULL, &error) &&
+		     add_unchanged_steps(migrator, "realm", 4, (1u << 4) | (1u << 5) | (1u << 6), &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "realm", 1,
 		         "realm: the message of the day",
 		         realm_section_1_to_2, NULL, NULL, &error) &&
@@ -993,11 +1078,19 @@ build_migrator(LfServerRecordKind kind)
 	} else if (kind == LF_SERVER_RECORD_BOARD) {
 		lrg_save_migrator_set_section_version(migrator, "orders", ORDERS_SECTION_VERSION);
 		ok = add_unchanged_steps(migrator, "board", kind_first_format(kind), 0, &error);
+	} else if (kind == LF_SERVER_RECORD_BUSINESS) {
+		/* M18 (U18.3): begins at format 7 */
+		lrg_save_migrator_set_section_version(migrator, "business", BUSINESS_SECTION_VERSION);
+		ok = add_unchanged_steps(migrator, "business", kind_first_format(kind), 0, &error);
+	} else if (kind == LF_SERVER_RECORD_WARDEN) {
+		lrg_save_migrator_set_section_version(migrator, "wagons", WAGONS_SECTION_VERSION);
+		ok = add_unchanged_steps(migrator, "warden", kind_first_format(kind), 0, &error);
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "social", SOCIAL_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "moderation", MODERATION_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "estate", ESTATE_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "account: the player section is the profile",
 		         account_document_1_to_2, NULL, NULL, &error) &&
@@ -1013,7 +1106,10 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_section_step(migrator, "profile", 2,
 		         "profile: display name, role, created, last seen",
 		         profile_section_2_to_3, NULL, NULL, &error) &&
-		     add_unchanged_steps(migrator, "account", 4, 0, &error);
+		     lrg_save_migrator_add_document_step(migrator, 6,
+		         "account: the estate inbox (M18 U18.3)",
+		         account_document_6_to_7, NULL, NULL, &error) &&
+		     add_unchanged_steps(migrator, "account", 4, 1u << 6, &error);
 	}
 	/* the table above is constant: a failure is a programming error */
 	if (!ok)
@@ -1359,6 +1455,8 @@ lf_server_store_load_realm(
 		                     g_variant_ref_sink(new_market_section()));
 		g_hash_table_replace(self->realm_extra, g_strdup("crafting"),
 		                     g_variant_ref_sink(new_crafting_section()));
+		g_hash_table_replace(self->realm_extra, g_strdup("estate"),
+		                     g_variant_ref_sink(new_realm_estate_section()));
 		if (!lf_server_store_save_realm(self, realm_state, stats_state, error))
 			return NULL;
 		return g_variant_ref(realm_state);
@@ -2149,6 +2247,15 @@ static const SectionInfo board_sections[] = {
 	{ "orders", ORDERS_SECTION_VERSION },
 	{ NULL, 0 }
 };
+/* M18 (U18.3) */
+static const SectionInfo business_sections[] = {
+	{ "business", BUSINESS_SECTION_VERSION },
+	{ NULL, 0 }
+};
+static const SectionInfo warden_sections[] = {
+	{ "wagons", WAGONS_SECTION_VERSION },
+	{ NULL, 0 }
+};
 
 /* "ACCOUNT/SLOT/GENERATION/N": an account, a save slot, digits, N < 64 */
 static gboolean
@@ -2222,6 +2329,15 @@ world_record_key(
 		*sections = kind == LF_SERVER_RECORD_CRAFTER ? crafter_sections : board_sections;
 		return g_strconcat(kind == LF_SERVER_RECORD_CRAFTER ? CRAFTER_KEY_PREFIX : BOARD_KEY_PREFIX,
 		                   name, NULL);
+	/* M18 (U18.3): a business by its deed id; the realm's one warden */
+	case LF_SERVER_RECORD_BUSINESS:
+		if (name == NULL || !lf_online_account_is_valid(name))
+			break;
+		*sections = business_sections;
+		return g_strconcat(BUSINESS_KEY_PREFIX, name, NULL);
+	case LF_SERVER_RECORD_WARDEN:
+		*sections = warden_sections;
+		return g_strdup(WARDEN_KEY);
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_GROUPS:
@@ -2512,4 +2628,94 @@ lf_server_store_save_realm_section(
 		return FALSE;
 	}
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* M18 (U18.3): the estate's records                                  */
+
+/* the one section of a single-section record (a{sv}), or NULL */
+static GVariant *
+load_single(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	const gchar         *section,
+	GError             **error
+){
+	g_autoptr(GVariant) sections = NULL;
+	GVariant *value;
+
+	sections = lf_server_store_load_record(self, kind, name, error);
+	if (sections == NULL)
+		return NULL;
+	value = g_variant_lookup_value(sections, section, G_VARIANT_TYPE_VARDICT);
+	if (value == NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: the %s record has no %s",
+		            lf_enum_to_nick(LF_TYPE_SERVER_RECORD_KIND, (gint)kind), section);
+	return value;
+}
+
+/* writes a single-section record (@value floating, a{sv}) */
+static gboolean
+save_single(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	const gchar         *section,
+	GVariant            *value,
+	GError             **error
+){
+	g_autoptr(GVariant) owned = NULL;
+	GVariantDict sections;
+
+	owned = g_variant_ref_sink(value);
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "server store: %s is an a{sv}", section);
+		return FALSE;
+	}
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, section, owned);
+	return lf_server_store_save_record(self, kind, name, g_variant_dict_end(&sections), error);
+}
+
+GVariant *
+lf_server_store_load_business(
+	LfServerStore  *self,
+	const gchar    *deed,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return load_single(self, LF_SERVER_RECORD_BUSINESS, deed, "business", error);
+}
+
+gboolean
+lf_server_store_save_business(
+	LfServerStore  *self,
+	const gchar    *deed,
+	GVariant       *business,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(business != NULL, FALSE);
+	return save_single(self, LF_SERVER_RECORD_BUSINESS, deed, "business", business, error);
+}
+
+GVariant *
+lf_server_store_load_wagons(
+	LfServerStore  *self,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), NULL);
+	return load_single(self, LF_SERVER_RECORD_WARDEN, NULL, "wagons", error);
+}
+
+gboolean
+lf_server_store_save_wagons(
+	LfServerStore  *self,
+	GVariant       *wagons,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+	g_return_val_if_fail(wagons != NULL, FALSE);
+	return save_single(self, LF_SERVER_RECORD_WARDEN, NULL, "wagons", wagons, error);
 }

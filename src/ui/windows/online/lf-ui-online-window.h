@@ -35,7 +35,8 @@ G_BEGIN_DECLS
  * "OnlineWindowNameLabel" / "...NameValue", "OnlineWindowMods0" and
  * "OnlineWindowMods1" (the realm's server mods, M16 U16.5),
  * "OnlineWindowStatus0" and "OnlineWindowStatus1", and the buttons "OnlineWindowLogin",
- * "OnlineWindowRegister", "OnlineWindowGuest", "OnlineWindowDisconnect"
+ * "OnlineWindowRegister", "OnlineWindowGuest", "OnlineWindowDisconnect",
+ * "OnlineWindowRealty" (M18 U18.3: opens the realty window while online)
  * and "OnlineWindowClose".
  */
 #define LF_UI_ONLINE_WINDOW_NAME "OnlineWindow"

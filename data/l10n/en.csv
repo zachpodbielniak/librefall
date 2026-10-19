@@ -858,6 +858,7 @@ Register,Register
 Guest,Guest
 Disconnect,Disconnect
 Players,Players
+Realty,Realty
 "a dungeon at %d,%d","a dungeon at %d,%d"
 "outside at %d,%d","outside at %d,%d"
 " (admin)"," (admin)"

@@ -150,6 +150,8 @@ static const struct {
 	{ "trade", "Trade with the nearest player", "interface" },
 	/* M18 (U18.2): unbound by default (features: online) */
 	{ "crafting-orders", "Crafting orders (the notice board)", "interface" },
+	/* M18 (U18.3): unbound by default (online, the realm's holdings) */
+	{ "realty", "Realty: the realm's houses, businesses, shares, wagons", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

@@ -163,6 +163,27 @@ Materials made on the realm (ingots, leather) go to the realm materials of whoev
 
 As with trading, a deposit or withdrawal of materials cut off by a lost connection or a stopped game is settled the next time that account is online (a journal file =crafting-REALM-ACCOUNT.journal= in the =online= folder next to your saves): nothing is lost or doubled.
 
+* Houses, shops and wagons on a realm (M18)
+
+On a realm the buildings of the world belong to the players.  You buy an unclaimed building from the realm at its market value, and then it is yours on that realm: sell it to another player (to anyone or to one named player; the realm keeps a small cut), let it for rent by the week with a deposit, or open a business in it, hire staff and set prices; its weeks run while you are away and their profit lands in your realm purse.  Other players can buy shares of your business and receive part of its profit.  Rent you collect and a business's weeks while you were offline are told to you in one line when you next log in.
+
+Wagons you leave in the world can be put in the wagon warden's care: everyone in the area sees it as yours, nobody but you (and the players you give a key) may open it, and one left too long is towed to the yard for a fee.
+
+Everything is decided by the realm, so nothing is lost if you disconnect in the middle of a sale: ask again and the realm tells you what happened, never charging twice.  Guests can look at the market but not own anything.  The details are in [[file:../online/estate.org][online/estate.org]]; scripts and macros reach the same with =lf.realty= ([[file:../mods/scripting-api.org][scripting-api.org]]).
+
+** The realty window
+
+While you are online, the online window's *Realty* button (or the =realty= action, unbound by default: bind it in the key binding window) opens the realty window.  The top line shows your realm purse; the bottom line what the realm answered to your last click (=Done.=, or why it refused).  Six tabs along the bottom choose what the rows show; each row has up to two buttons, and where an amount, a name or a role is needed the input box asks for it.  *Refresh* asks the realm again; *Prev* and *Next* turn pages.
+
+| Tab | Rows | Buttons |
+|-----+------+---------|
+| Holdings | your buildings (for sale, let, its tenant), the homes you rent, what you earned while away | *Sell* (asks a price) / *Unsell*; *Let* (asks a weekly rent: the deposit is two weeks' rent, the term eight weeks) / *Unlet* / *Evict* (a tenant who owes rent); *Leave* (a home you rent) |
+| Market | buildings for sale, homes to let, shares on offer | *Buy* (at the asking price), *Rent*, *Invest* (asks how many shares) |
+| Claim | the buildings of the town you are in that the realm sells | *Price* (the realm names its price), *Claim* (buys it from the realm at that price) |
+| Business | your buildings and their businesses: kind, stock, last week's result, prices, the investors' share, the staff | *Open* (asks the kind: shop, tavern, smithy, caravan, alchemist, bank-branch), *Hire* (asks the role: clerk, artisan, guard, accountant), *Close*, *Price* (percent), *Payout* (the investors' percent of a week's profit), *Fire*, *Shares* (asks "how many and the price of each", e.g. =100 20=) |
+| Shares | shares you hold, the shares of your businesses | *Pay* (asks a dividend to share among the holders), *Close* (asks the price each share is bought back at) |
+| Warden | your wagons in the warden's care or at the yard | *Park* (asks which wagon; it stands where you stand), *Key* (asks the account to give a key), *Unpark*, *Fetch* (pays the yard's fee) |
+
 * Hosting a realm
 
 =librefall-server= runs a realm; it needs no Daggerfall data, but with its own ARENA2 (the =arena2= key) it runs the dungeons and buildings itself (M17).  The short version:

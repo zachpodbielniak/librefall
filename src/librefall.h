@@ -699,6 +699,10 @@
 #include "online/lf-online-crafting.h"
 #include "online/lf-server-crafting.h"
 #include "ui/windows/online/lf-ui-crafting-window.h"
+/* M18 (U18.3): online real estate, businesses, investments, the warden */
+#include "online/lf-online-estate.h"
+#include "online/lf-server-estate.h"
+#include "ui/windows/online/lf-ui-realty-window.h"
 
 /* M16 (U16.2): presence: chat, roster, friends, moderation, peers */
 #include "online/lf-online-social.h"

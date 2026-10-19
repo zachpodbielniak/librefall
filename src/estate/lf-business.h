@@ -89,6 +89,16 @@ GType lf_staff_member_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_STAFF_MEMBER (lf_staff_member_get_type())
 
 /**
+ * lf_staff_member_new:
+ *
+ * An empty record (M18: the online businesses build their staff with it).
+ *
+ * Returns: (transfer full): a member of staff with id 0
+ */
+LfStaffMember *
+lf_staff_member_new(void);
+
+/**
  * lf_staff_member_ref:
  * @self: a hire
  *
@@ -186,6 +196,19 @@ typedef struct {
 
 GType lf_business_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_BUSINESS (lf_business_get_type())
+
+/**
+ * lf_business_new:
+ *
+ * An empty business (price level 100, quality and reputation 50, no
+ * staff) outside any #LfBusinesses: M18's realm server simulates its
+ * players' businesses with lf_business_simulate_week() on records like
+ * this.
+ *
+ * Returns: (transfer full): the business
+ */
+LfBusiness *
+lf_business_new(void);
 
 /**
  * lf_business_ref:

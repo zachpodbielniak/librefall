@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (6)
+#define LF_SERVER_STATE_FORMAT (7)
 
 /**
  * LfServerRecordKind:
@@ -82,6 +82,10 @@ G_BEGIN_DECLS
  *   from format 6): section "professions" (nick "crafter")
  * @LF_SERVER_RECORD_BOARD: the notice board's crafting orders (M18
  *   U18.2, from format 6): section "orders" (nick "board")
+ * @LF_SERVER_RECORD_BUSINESS: a player business on a deed (M18 U18.3,
+ *   from format 7): section "business" (nick "business")
+ * @LF_SERVER_RECORD_WARDEN: the wagon warden's wagons (M18 U18.3, from
+ *   format 7): section "wagons" (nick "warden")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
@@ -121,7 +125,9 @@ typedef enum {
 	LF_SERVER_RECORD_HOUSE,
 	LF_SERVER_RECORD_DELIVERIES,
 	LF_SERVER_RECORD_CRAFTER,
-	LF_SERVER_RECORD_BOARD
+	LF_SERVER_RECORD_BOARD,
+	LF_SERVER_RECORD_BUSINESS,
+	LF_SERVER_RECORD_WARDEN
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -603,6 +609,70 @@ lf_server_store_save_realm_section(
 	LfServerStore  *self,
 	const gchar    *name,
 	GVariant       *value,
+	GError        **error
+);
+
+/* --- M18 (U18.3): the estate's records --- */
+
+/**
+ * lf_server_store_load_business:
+ * @self: an #LfServerStore
+ * @deed: the deed id the business runs on
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the "business" section (a{sv}),
+ *   or %NULL with %LF_ERROR_NOT_FOUND
+ */
+GVariant *
+lf_server_store_load_business(
+	LfServerStore  *self,
+	const gchar    *deed,
+	GError        **error
+);
+
+/**
+ * lf_server_store_save_business:
+ * @self: an #LfServerStore
+ * @deed: the deed id
+ * @business: (transfer floating): the "business" section (a{sv})
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_business(
+	LfServerStore  *self,
+	const gchar    *deed,
+	GVariant       *business,
+	GError        **error
+);
+
+/**
+ * lf_server_store_load_wagons:
+ * @self: an #LfServerStore
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the warden's "wagons" section
+ *   (a{sv}), or %NULL with %LF_ERROR_NOT_FOUND on a realm without one
+ */
+GVariant *
+lf_server_store_load_wagons(
+	LfServerStore  *self,
+	GError        **error
+);
+
+/**
+ * lf_server_store_save_wagons:
+ * @self: an #LfServerStore
+ * @wagons: (transfer floating): the "wagons" section (a{sv})
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_wagons(
+	LfServerStore  *self,
+	GVariant       *wagons,
 	GError        **error
 );
 

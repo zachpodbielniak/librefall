@@ -150,6 +150,14 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =crafting-writ-reward= | =25= | the base reward of a writ in gold (more for harder recipes) |
 | =crafting-rate= | =4= | crafting requests per second one player regains |
 | =crafting-burst= | =20= | crafting requests one player may make at once |
+| =estate-enabled= | =true= | M18: online real estate, player businesses, investments between players and the wagon warden ([[file:estate.org][estate.org]]) |
+| =estate-price-percent= | =100= | M18: the realm's price of an unclaimed building, in percent of its market value |
+| =estate-sale-cut= | =50= | M18: the realm's fee on a deed sold between players, per mille of the price |
+| =estate-arrears= | =2= | M18: unpaid rent periods in a row that end a lease (the deposit pays the owner) |
+| =estate-week-seconds= | =86400= | M18: real seconds of one estate week: a rent period and a business week |
+| =warden-tow-hours= | =72= | M18: hours a wagon left in the warden's care waits before it is towed to the yard |
+| =warden-tow-fee= | =50= | M18: coins the owner pays the yard to take a towed wagon back |
+| =warden-reach= | =12= | M18: how close (engine units) a player must stand to a wagon to park or open it |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.
 

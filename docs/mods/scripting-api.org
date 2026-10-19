@@ -1815,6 +1815,25 @@ Online professions and crafting orders through the session's =LfOnlineCrafting= 
 | =row(i)= | the text of row =i= of the notice board, "" |
 | =status()= | the notice board's status line, "" |
 
+** lf.realty (=src/scripting/lf-script-api-realty.c=, M18 U18.3; [[file:../online/estate.org][online/estate.org]])
+
+Online real estate, businesses, investments between players and the wagon warden on the realm.  Every request function sends one estate request through the online feature's client and returns its request id (0 when not online, as without the =online= feature); =status(id)= and =result(id, key)= read the answer once it came.  The realm decides everything; nothing here changes the game.  Arguments follow the wire's ([[file:../online/estate.org][estate.org]], "The wire"); a wrong count or a non-number where a number belongs raises an error.
+
+| Function | Returns |
+|----------+---------|
+| =state()= | ="disabled"= (no online feature), ="offline"= or ="online"= |
+| =status(id)= | the answer's status (="ok"=, ="refused"=, ="invalid"=, ="no-funds"=, ="not-found"=, ="conflict"=, ="exists"=, ="unavailable"=, ="failed"=), ="" while unanswered |
+| =result(id, key)= | a field of the answer as text (strings as they are, other values in GVariant text), ="" when absent |
+| =purse()= | the realm purse as the last answer said, -1 before any |
+| =summary()=, =market([region])= | a request id |
+| =appraise_here(key)=, =claim_here(key, price)= | a request id for building =key= of the current town (its facts from the session's building directory), 0 outside a town |
+| =sell(deed, price[, buyer[, days]])=, =cancel_sale(deed)=, =buy(deed, price)= | a request id |
+| =offer_lease(deed, rent[, weeks[, periods[, deposit[, tenant]]]])=, =take_lease(deed, rent)=, =end_lease(deed)= | a request id |
+| =open_business(deed, kind[, name])=, =hire(deed, role)=, =fire(deed, name)=, =set_business(deed[, price_level[, restock_target[, payout]]])=, =close_business(deed)= | a request id |
+| =open_venture(deed, unit_price, units)=, =invest(venture, units)=, =dividend(venture, amount)=, =close_venture(venture[, buyback])= | a request id |
+| =park_wagon(wagon, kind)= | a request id: the wagon where the server knows the player stands |
+| =wagon_key(wagon, account[, grant])=, =open_wagon(owner, wagon)=, =unpark_wagon(wagon)=, =retrieve_wagon(wagon)= | a request id |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

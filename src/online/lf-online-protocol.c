@@ -79,7 +79,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TRADE_STATE, "trade-state"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MARKET_REPLY, "market-reply"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT, "craft"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT_REPLY, "craft-reply"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT_REPLY, "craft-reply"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE, "estate"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE_REPLY, "estate-reply"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -231,7 +233,10 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_MARKET_REPLY, "(tuua{sv})", 512 * 1024, FALSE },
 	/* M18 (U18.2): professions and crafting orders */
 	{ LF_ONLINE_OPCODE_CRAFT,   "(tua{sv})",   MARKET_ITEM_LIMIT, TRUE },
-	{ LF_ONLINE_OPCODE_CRAFT_REPLY, "(tuua{sv})", 512 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_CRAFT_REPLY, "(tuua{sv})", 512 * 1024, FALSE },
+	/* M18 (U18.3): the realm's estate */
+	{ LF_ONLINE_OPCODE_ESTATE,  "(tua{sv})",   4096, TRUE },
+	{ LF_ONLINE_OPCODE_ESTATE_REPLY, "(tuua{sv})", 256 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1484,6 +1489,29 @@ lf_online_validate(
 		if (!lf_world_validate_payload(opcode, payload))
 			return invalid(error, "bad world message", opcode);
 		return TRUE;
+	case LF_ONLINE_OPCODE_ESTATE: {
+		guint64 id;
+		guint32 action;
+		g_autoptr(GVariant) args = NULL;
+
+		g_variant_get(payload, "(tu@a{sv})", &id, &action, &args);
+		if (id == 0 || action > LF_ONLINE_ESTATE_ACTION_LAST ||
+		    !lf_online_estate_args_valid(args, TRUE))
+			return invalid(error, "bad estate request", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_ESTATE_REPLY: {
+		guint64 id;
+		guint32 action;
+		guint32 status;
+		g_autoptr(GVariant) result = NULL;
+
+		g_variant_get(payload, "(tuu@a{sv})", &id, &action, &status, &result);
+		if (id == 0 || action > LF_ONLINE_ESTATE_ACTION_LAST ||
+		    status > LF_ONLINE_ESTATE_STATUS_LAST || !lf_online_estate_args_valid(result, FALSE))
+			return invalid(error, "bad estate reply", opcode);
+		return TRUE;
+	}
 	default:
 		return invalid(error, "unknown opcode", opcode);
 	}

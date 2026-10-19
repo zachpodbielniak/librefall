@@ -120,6 +120,15 @@ enum {
 	PROP_CRAFTING_WRIT_REWARD,
 	PROP_CRAFTING_RATE,
 	PROP_CRAFTING_BURST,
+	/* M18 (U18.3): the estate and the wagon warden */
+	PROP_ESTATE_ENABLED,
+	PROP_ESTATE_PRICE_PERCENT,
+	PROP_ESTATE_SALE_CUT,
+	PROP_ESTATE_ARREARS,
+	PROP_ESTATE_WEEK_SECONDS,
+	PROP_WARDEN_TOW_HOURS,
+	PROP_WARDEN_TOW_FEE,
+	PROP_WARDEN_REACH,
 	N_PROPS
 };
 
@@ -915,6 +924,81 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Crafting requests one player may make at once",
 		1, 10000, 20, RW_FLAGS);
 
+	/**
+	 * LfServerConfig:estate-enabled:
+	 *
+	 * M18: online real estate, businesses, investments and the wagon
+	 * warden.
+	 */
+	properties[PROP_ESTATE_ENABLED] = g_param_spec_boolean("estate-enabled", NULL,
+		"Online real estate, player businesses, investments between players and the wagon warden",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-price-percent:
+	 *
+	 * M18: the realm's price of an unclaimed building in percent of its
+	 * market value.
+	 */
+	properties[PROP_ESTATE_PRICE_PERCENT] = g_param_spec_uint("estate-price-percent", NULL,
+		"The realm's price of an unclaimed building, in percent of its market value",
+		1, 10000, 100, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-sale-cut:
+	 *
+	 * M18: the realm's fee on a sale between players, per mille.
+	 */
+	properties[PROP_ESTATE_SALE_CUT] = g_param_spec_uint("estate-sale-cut", NULL,
+		"The realm's fee on a deed sold between players, per mille of the price",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-arrears:
+	 *
+	 * M18: unpaid rent periods in a row that end a lease.
+	 */
+	properties[PROP_ESTATE_ARREARS] = g_param_spec_uint("estate-arrears", NULL,
+		"Unpaid rent periods in a row that end a lease (the deposit pays the owner)",
+		1, 52, 2, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-week-seconds:
+	 *
+	 * M18: real seconds per estate week (a rent period, a business week).
+	 */
+	properties[PROP_ESTATE_WEEK_SECONDS] = g_param_spec_uint("estate-week-seconds", NULL,
+		"Real seconds of one estate week online: a rent period and a business week",
+		60, 31536000, 86400, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:warden-tow-hours:
+	 *
+	 * M18: hours a parked wagon waits before the warden tows it to the yard.
+	 */
+	properties[PROP_WARDEN_TOW_HOURS] = g_param_spec_uint("warden-tow-hours", NULL,
+		"Hours a wagon left in the warden's care waits before it is towed to the yard",
+		1, 8760, 72, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:warden-tow-fee:
+	 *
+	 * M18: coins the owner pays to take a towed wagon back.
+	 */
+	properties[PROP_WARDEN_TOW_FEE] = g_param_spec_uint("warden-tow-fee", NULL,
+		"Coins the owner pays the yard to take a towed wagon back",
+		0, 1000000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:warden-reach:
+	 *
+	 * M18: how close a player must stand to park or open a wagon.
+	 */
+	properties[PROP_WARDEN_REACH] = g_param_spec_double("warden-reach", NULL,
+		"How close (engine units) a player must stand to a wagon to park or open it",
+		0.5, 1000.0, 12.0, RW_FLAGS);
+
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1449,3 +1533,11 @@ UINT_GETTER(lf_server_config_get_crafting_gather_cooldown, PROP_CRAFTING_GATHER_
 UINT_GETTER(lf_server_config_get_crafting_writ_reward, PROP_CRAFTING_WRIT_REWARD)
 DOUBLE_GETTER(lf_server_config_get_crafting_rate, PROP_CRAFTING_RATE)
 UINT_GETTER(lf_server_config_get_crafting_burst, PROP_CRAFTING_BURST)
+BOOL_GETTER(lf_server_config_get_estate_enabled, PROP_ESTATE_ENABLED)
+UINT_GETTER(lf_server_config_get_estate_price_percent, PROP_ESTATE_PRICE_PERCENT)
+UINT_GETTER(lf_server_config_get_estate_sale_cut, PROP_ESTATE_SALE_CUT)
+UINT_GETTER(lf_server_config_get_estate_arrears, PROP_ESTATE_ARREARS)
+UINT_GETTER(lf_server_config_get_estate_week_seconds, PROP_ESTATE_WEEK_SECONDS)
+UINT_GETTER(lf_server_config_get_warden_tow_hours, PROP_WARDEN_TOW_HOURS)
+UINT_GETTER(lf_server_config_get_warden_tow_fee, PROP_WARDEN_TOW_FEE)
+DOUBLE_GETTER(lf_server_config_get_warden_reach, PROP_WARDEN_REACH)

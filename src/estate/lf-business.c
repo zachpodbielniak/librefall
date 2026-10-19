@@ -74,6 +74,12 @@ staff_new(void)
 }
 
 LfStaffMember *
+lf_staff_member_new(void)
+{
+	return staff_new();
+}
+
+LfStaffMember *
 lf_staff_member_ref(LfStaffMember *self)
 {
 	g_return_val_if_fail(self != NULL, NULL);
@@ -104,6 +110,12 @@ business_new(void)
 	self->reputation = 50;
 	self->staff = g_ptr_array_new_with_free_func((GDestroyNotify)lf_staff_member_unref);
 	return self;
+}
+
+LfBusiness *
+lf_business_new(void)
+{
+	return business_new();
 }
 
 LfBusiness *

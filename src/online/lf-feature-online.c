@@ -69,6 +69,7 @@ struct _LfFeatureOnline {
 	LfOnlineGoods  *goods;       /* owned: the current session's goods */
 	LfOnlineCrafting *crafting;  /* owned: the current session's crafting end (M18 U18.2) */
 	LfProfessions  *gathering;   /* borrowed: the professions whose gathers go to the realm */
+	LfOnlineEstate *estate;      /* owned: M18, the realm's holdings */
 	guint           update_id;
 	guint           draw_id;
 	gboolean        iterated;    /* the update ran since the last draw */
@@ -509,6 +510,11 @@ online_update(
 	gathering_follow(self, session);
 	if (ui != NULL && lf_ui_market_window_get_goods(ui) != self->goods)
 		lf_ui_market_window_set_goods(ui, self->goods);
+	/* M18: the realm's holdings for the realty window and lf.realty */
+	if (ui != NULL && lf_ui_realty_window_get_estate(ui) != self->estate)
+		lf_ui_realty_window_set_estate(ui, self->estate);
+	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY) != self->estate)
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY, self->estate);
 	auto_connect(self);
 	register_commands(self, session);
 
@@ -548,6 +554,9 @@ online_update(
 	if (input != NULL && lf_input_was_pressed(input, "trade") &&
 	    lf_online_client_get_state(self->client) == LF_ONLINE_STATE_ONLINE)
 		lf_online_market_trade(self->market, LF_TRADE_ACTION_INVITE, NULL, 0, NULL);
+	/* M18: the realty key (unbound by default) */
+	if (ui != NULL && input != NULL && lf_input_was_pressed(input, "realty"))
+		lf_ui_windows_handle_action(ui, "realty");
 	follow_player(self);
 	follow_peers(self, session, lf_hook_event_get_double(event, "delta", 0.0));
 	lf_party_game_update(self->party, session);
@@ -852,6 +861,7 @@ online_activate(
 		g_clear_object(&self->client);
 		return FALSE;
 	}
+	self->estate = lf_online_estate_new(self->client);
 	self->state_id = g_signal_connect(self->client, "state-changed", G_CALLBACK(on_state), self);
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
 	self->line_id = g_signal_connect(lf_online_client_get_presence(self->client), "chat-line",
@@ -874,11 +884,15 @@ online_activate(
 	                                         self, NULL, LF_HOOK_PRIORITY_DEFAULT);
 
 	ui = lf_game_get_ui(game);
-	if (ui != NULL)
+	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, self->client, config);
+		lf_ui_realty_window_set_estate(ui, self->estate);
+	}
 	session = lf_game_get_session(game);
-	if (session != NULL)
+	if (session != NULL) {
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY, self->estate);
+	}
 	self->active = TRUE;
 	return TRUE;
 }
@@ -928,6 +942,7 @@ online_deactivate(
 	ui = lf_game_get_ui(game);
 	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
+		lf_ui_realty_window_set_estate(ui, NULL);
 		lf_ui_market_window_set_goods(ui, NULL);
 		lf_ui_crafting_window_set_crafting(ui, NULL);
 	}
@@ -935,6 +950,7 @@ online_deactivate(
 	session = lf_game_get_session(game);
 	if (session != NULL) {
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
+		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY, NULL);
 		if (self->goods != NULL &&
 		    g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY) == self->goods)
 			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, NULL);
@@ -942,6 +958,7 @@ online_deactivate(
 		    g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CRAFTING_KEY) == self->crafting)
 			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CRAFTING_KEY, NULL);
 	}
+	g_clear_object(&self->estate);
 	g_clear_object(&self->crafting);
 	g_clear_object(&self->goods);
 	g_clear_pointer(&self->party, lf_party_game_free);
@@ -976,6 +993,7 @@ lf_feature_online_finalize(GObject *object)
 	g_clear_object(&self->crafting);
 	g_clear_object(&self->goods);
 	g_clear_object(&self->market);
+	g_clear_object(&self->estate);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

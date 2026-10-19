@@ -16,8 +16,8 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 
 | Key | Kind | Sections |
 |-----+------+----------|
-| =librefall/realm= | =realm= | =realm=, =stats=, =reports= (U16.2), =market= (M18 U18.1), =crafting= (U18.2) |
-| =librefall/account/<account>= | =account= | =profile=, =settings=, =social=, =moderation= |
+| =librefall/realm= | =realm= | =realm=, =stats=, =reports= (U16.2), =market= (M18 U18.1), =crafting= (U18.2), =estate= (U18.3) |
+| =librefall/account/<account>= | =account= | =profile=, =settings=, =social=, =moderation=, =estate= (M18 U18.3) |
 | =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 | =librefall/groups= | =groups= (U16.3) | =groups= |
 | =librefall/mod/<id>= | =mod= (U16.5) | =state= (the mod's version), =meta= |
@@ -31,10 +31,25 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/mailbox/<account>= | =deliveries= (M18 U18.1; from format 5) | =mailbox= |
 | =librefall/crafter/<account>= | =crafter= (M18 U18.2; from format 6) | =professions= |
 | =librefall/board/realm= | =board= (M18 U18.2; from format 6) | =orders= |
+| =librefall/business/<deed>= | =business= (M18 U18.3; from format 7) | =business= |
+| =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
-** Format 6 (current; M18 U18.2)
+** Format 7 (current; M18 U18.3)
+
+Format 7 (M18 U18.3) adds the realm's and every account's =estate= section and two record kinds (=business=, =warden=); every other kind is unchanged (a document step that only moves the record to format 7).
+
+- =estate= v1 of the realm: =week= (t, the estate week of the last write), =sweeps= (t), =businesses= (as: the deeds with an open business).
+- =estate= v1 of an account: =inbox= (a(sx): what the account earned or paid while away, at most 64 lines, told and emptied at its next log-in), =earned= (x, the lifetime total).
+- =business= v1 (a business record): =owner=, =name=, =kind= (an =LfBusinessKind= nick) (s); =region=, =town-type=, =price-level=, =stock=, =stock-quality=, =restock-target=, =reputation=, =upkeep= (i); =rival-weeks=, =debt-weeks=, =weeks=, =payout= (u); =week= (t, the next estate week to run); =staff= (a(siii): name, =LfStaffRole=, skill, wage); =earned= (x); =open= (b); =last= ((uiiiiiiis): the last week's =LfBusinessWeek=).
+- =wagons= v1 (the warden record): =next= (t), =wagons= (aa{sv}: =owner=, =owner-name=, =kind=, =room= (s), =wagon= (u), =position= ((ddd)), =yaw= (d), =parked=, =fee= (x), =keys= (as), =towed= (b)).
+
+Beside these records the estate keeps its deeds, sales, leases and ventures in libregnum's =LrgMmoHoldings= records (=holdings/...=) and the purses in =LrgMmoMarket='s (=market/balance/...=) on the same store; those layouts are libregnum's and carry no librefall format ([[file:estate.org][estate.org]]).
+
+Business and warden records start at format 7: no older one exists, and a record of an older format of these kinds is refused (=incompatible=).
+
+** Format 6 (M18 U18.2)
 
 Format 6 (M18 U18.2) adds the realm's =crafting= section and two record kinds (=crafter=, =board=); every other kind is unchanged (a document step that only moves the record to format 6).
 
@@ -96,6 +111,7 @@ New record kinds of format 3 on U17.1's branch, written at format 4 since the M1
 | 4 | adds =reports= v1 (U16.2) | adds =social= v1 and =moderation= v1 (U16.2) |
 | 5 | adds =market= v1 (M18 U18.1) | unchanged; house and deliveries records begin |
 | 6 | adds =crafting= v1 (M18 U18.2) | unchanged; crafter and board records begin |
+| 7 | adds =estate= v1 (M18 U18.3) | adds =estate= v1 (M18 U18.3) |
 
 Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
 
@@ -125,6 +141,9 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | every other kind 4 -> 5 | document | nothing: format 5 changed realm records only |
 | realm 5 -> 6 | document | adds =crafting= v1 with no pending accounts (M18 U18.2; fixture =v5/realm.gvariant=) |
 | every other kind 5 -> 6 | document | nothing: format 6 changed realm records only |
+| realm 6 -> 7 | document | adds =estate= v1: week 0, no sweeps, no businesses (M18 U18.3; fixture =v6/realm.gvariant=) |
+| account 6 -> 7 | document | adds =estate= v1: an empty inbox, nothing earned (M18 U18.3; fixture =v6/account-wren.gvariant=) |
+| every other kind 6 -> 7 | document | nothing: format 7 changed realm and account records only |
 
 * Mod records
 
@@ -135,7 +154,7 @@ Server mods (U16.5, [[file:server-mods.org][server-mods.org]]) keep one record e
 
 Their steps are the mod's: =lf.server.state_step(from, fn)= registers a section step of =state= from /from/ to /from/ + 1, and =LfServerMods= converts the record with an =LrgSaveMigrator= of exactly those steps on the mod's first read (=lf_server_store_read_mod()= gives the stored record unconverted; =lf_server_store_convert()= refuses the =mod= kind).  A converted record is written back at once with the old one under =librefall/mod/<id>.state-v<N>= (the first time).  A stored =state= newer than the mod, a gap or a failing step leave the record untouched and the mod cannot write it.  The fixture =tests/fixtures/server/v3/mod-counter.gvariant= is a hand-written =state= v1 record converted by a test mod's step in =tests/test-server-mods.c=.
 
-House and deliveries records begin at format 5 and have no steps of their own yet; =tests/fixtures/server/v5/= holds one of each, read field by field by =tests/test-server-store.c= (=market-records=), and =v4/realm.gvariant= converts to format 5 (=realm-v4=).  U18.1 wrote them at format 4 on its branch, before M17's integration took format 4; the M18 integration moved them to format 5 and named U18.1's =mailbox= kind =deliveries= (M17's mail is the =mailbox= kind).  Crafter and board records (U18.2) begin at format 6 (U18.2 wrote them at format 5); =tests/fixtures/server/v6/= holds one of each (=crafting-records=), and =v5/realm.gvariant= converts to format 6 (=realm-v5=).
+House and deliveries records begin at format 5 and have no steps of their own yet; =tests/fixtures/server/v5/= holds one of each, read field by field by =tests/test-server-store.c= (=market-records=), and =v4/realm.gvariant= converts to format 5 (=realm-v4=).  U18.1 wrote them at format 4 on its branch, before M17's integration took format 4; the M18 integration moved them to format 5 and named U18.1's =mailbox= kind =deliveries= (M17's mail is the =mailbox= kind).  Crafter and board records (U18.2) begin at format 6 (U18.2 wrote them at format 5); =tests/fixtures/server/v6/= holds one of each (=crafting-records=), and =v5/realm.gvariant= converts to format 6 (=realm-v5=).  Business and warden records (U18.3) begin at format 7 (U18.3 wrote them at format 4 on its branch, and its realm and account steps were 3 -> 4); =tests/fixtures/server/v7/= holds one of each and an account with its inbox (=estate-records=, =account-v7=), and =v6/realm.gvariant= and =v6/account-wren.gvariant= convert to format 7.
 
 * Adding a step
 
