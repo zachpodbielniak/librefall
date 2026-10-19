@@ -27,7 +27,7 @@ Why a container on an older base: glibc runs programs built against the same or 
 
 | Part | Where |
 |------+-------|
-| =librefall=, =lf-dump= (and =librefall-server= once it exists) | =usr/bin= |
+| =librefall=, =lf-dump=, =librefallctl= (M22) (and =librefall-server= once it exists) | =usr/bin= |
 | =liblibrefall=, =liblibregnum= (graylib/raylib, yaml-glib and crispy are linked into it), and every library =ldd= finds that the host does not provide: GLib, GIO, json-glib, libyaml, libsoup, libdex, girepository, LuaJIT, OpenSSL, SQLite, libpq, LZ4, liblzma, the OpenXR loader, ... | =usr/lib= (RUNPATH =$ORIGIN=, the binaries =$ORIGIN/../lib=) |
 | the typelibs: =Librefall-1=, =Libregnum-1=, =Graylib-1= and GLib's =GLib=, =GObject=, =Gio=, =GModule= | =usr/lib/girepository-1.0= (=GI_TYPELIB_PATH=) |
 | =data/=: the default configuration, =default-config.c=, =example-config.c=, the example mods and UI addon (the tables, achievements, world quests and strings are compiled in) | =usr/share/librefall= (=LIBREFALL_DATADIR=) |
@@ -56,6 +56,7 @@ Never game data: the ARENA2 directory, Morrowind's files and any Bethesda asset 
 #+begin_src sh
 ./librefall-0.14.0-x86_64.AppImage --new-game
 ./librefall-0.14.0-x86_64.AppImage lf-dump --help
+./librefall-0.14.0-x86_64.AppImage librefallctl status   # a headless game started from the AppImage
 ./librefall-0.14.0-x86_64.AppImage --sandbox          # the in-process sandbox works inside it
 #+end_src
 
@@ -63,7 +64,7 @@ Never game data: the ARENA2 directory, Morrowind's files and any Bethesda asset 
 
 * Testing
 
-=make test-appimage= (=packaging/appimage/test-appimage.sh=) checks a built AppImage in a temporary home, never touching the user's configuration or saves: the =.sha256=, =--appimage-extract=, no bundled ELF file with a missing library (=ldd=), =--version=, =--help= (with its examples), =--license=, =lf-dump --help=, =--generate-yaml-config= (the =sandbox:= section), =--list-mods= (the bundled example mods through the bundled Lua backend), =--list-saves=, the AppImage run directly (FUSE) or with =APPIMAGE_EXTRACT_AND_RUN=1=, and, with =LIBREFALL_ARENA2= set, a headless =--no-window= quick start of 300 frames, plain and with =--sandbox=.
+=make test-appimage= (=packaging/appimage/test-appimage.sh=) checks a built AppImage in a temporary home, never touching the user's configuration or saves: the =.sha256=, =--appimage-extract=, no bundled ELF file with a missing library (=ldd=), =--version=, =--help= (with its examples), =--license=, =lf-dump --help=, =librefallctl --version=, =--generate-yaml-config= (the =sandbox:= section), =--list-mods= (the bundled example mods through the bundled Lua backend), =--list-saves=, the AppImage run directly (FUSE) or with =APPIMAGE_EXTRACT_AND_RUN=1=, and, with =LIBREFALL_ARENA2= set, a headless =--no-window= quick start of 300 frames, plain and with =--sandbox=.
 
 * Requirements on the build host
 

@@ -23,7 +23,8 @@
 #
 #   * the .sha256 beside it matches;
 #   * extracted (--appimage-extract): no bundled library is missing
-#     (ldd), and --version, --help, --license, lf-dump --help work;
+#     (ldd), and --version, --help, --license, lf-dump --help,
+#     librefallctl --version work;
 #   * the bundled data loads: --generate-yaml-config, --list-mods (the
 #     example mods, through the bundled Lua backend), --list-saves;
 #   * run as an AppImage (FUSE), or with APPIMAGE_EXTRACT_AND_RUN=1 when
@@ -167,6 +168,7 @@ main () {
 	output_has "--help (with examples)" 'Examples:' "${root}/AppRun" --help
 	output_has "--license" 'GNU Affero General Public License' "${root}/AppRun" --license
 	output_has "lf-dump --help" 'lf-dump' "${root}/AppRun" lf-dump --help
+	output_has "librefallctl --version" 'librefallctl' "${root}/AppRun" librefallctl --version
 	if [[ -x "${root}/usr/bin/librefall-server" ]]
 	then
 		output_has "librefall-server --version" 'librefall-server' "${root}/AppRun" librefall-server --version
