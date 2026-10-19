@@ -163,6 +163,16 @@ typedef struct {
 	gchar       *file_name;
 	gint32       pixel_data;
 
+	/* NiPixelData and NiPalette (gaps G8): the first mip level, kept to decode */
+	guint32      px_format;       /* 0 RGB, 1 RGBA, 2 palette, 3 palette with alpha, 4 .. 6 DXT1, 3, 5 */
+	guint32      px_bpp;
+	guint32      px_masks[4];     /* red, green, blue, alpha */
+	gint32       px_palette;
+	guint32      px_width;
+	guint32      px_height;
+	GBytes      *px_data;         /* the first mip's bytes */
+	GBytes      *palette_data;    /* NiPalette: RGBA entries */
+
 	/* NiMaterialProperty */
 	gfloat       ambient[3];
 	gfloat       diffuse[3];

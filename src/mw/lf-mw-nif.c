@@ -80,6 +80,8 @@ block_clear(NifBlock *b)
 		g_free(b->geom);
 	}
 	g_free(b->file_name);
+	g_clear_pointer(&b->px_data, g_bytes_unref);
+	g_clear_pointer(&b->palette_data, g_bytes_unref);
 	g_clear_pointer(&b->bones, g_array_unref);
 	if (b->skin_info != NULL) {
 		for (i = 0; i < b->skin_info->n_bones; i++) {
@@ -736,23 +738,46 @@ pixel_data(
 ){
 	guint32 n_mips;
 	guint32 n_pixels;
+	guint32 first[3];
+	gsize at;
+	guint i;
 
-	(void)b;
-	lf_bin_reader_u32(&c->r);  /* pixel format */
-	skip(c, 16);               /* red, green, blue, alpha masks */
-	lf_bin_reader_u32(&c->r);  /* bits per pixel */
+	b->px_format = lf_bin_reader_u32(&c->r);
+	for (i = 0; i < 4; i++)
+		b->px_masks[i] = lf_bin_reader_u32(&c->r);
+	b->px_bpp = lf_bin_reader_u32(&c->r);
 	skip(c, 8);                /* fast compare */
-	read_ref(c);               /* palette */
+	b->px_palette = read_ref(c);
 	n_mips = lf_bin_reader_u32(&c->r);
 	lf_bin_reader_u32(&c->r);  /* bytes per pixel */
 	if (!need(c, n_mips, 12))
 		return FALSE;
-	skip(c, (gsize)n_mips * 12);
+	/* the first level: width, height, offset into the pixels */
+	first[0] = first[1] = first[2] = 0;
+	for (i = 0; i < n_mips; i++) {
+		guint32 w = lf_bin_reader_u32(&c->r);
+		guint32 h = lf_bin_reader_u32(&c->r);
+		guint32 o = lf_bin_reader_u32(&c->r);
+
+		if (i == 0) {
+			first[0] = w;
+			first[1] = h;
+			first[2] = o;
+		}
+	}
 	n_pixels = lf_bin_reader_u32(&c->r);
 	if (!need(c, n_pixels, 1))
 		return FALSE;
+	at = c->r.pos;
 	skip(c, n_pixels);
-	return ok(c);
+	if (!ok(c))
+		return FALSE;
+	/* keep the first mip's bytes when they lie inside the pixels */
+	b->px_width = first[0];
+	b->px_height = first[1];
+	if (n_mips > 0 && first[2] <= n_pixels)
+		b->px_data = g_bytes_new(c->r.data + at + first[2], (gsize)n_pixels - first[2]);
+	return TRUE;
 }
 
 static gboolean
@@ -761,14 +786,18 @@ palette(
 	NifBlock *b
 ){
 	guint32 n;
+	gsize at;
 
-	(void)b;
 	lf_bin_reader_u8(&c->r);
 	n = lf_bin_reader_u32(&c->r);
 	if (!need(c, n, 4))
 		return FALSE;
+	at = c->r.pos;
 	skip(c, (gsize)n * 4);
-	return ok(c);
+	if (!ok(c))
+		return FALSE;
+	b->palette_data = g_bytes_new(c->r.data + at, (gsize)n * 4);
+	return TRUE;
 }
 
 /* --- extra data --- */
@@ -1601,6 +1630,7 @@ block_defaults(NifBlock *b)
 	b->data = -1;
 	b->skin = -1;
 	b->pixel_data = -1;
+	b->px_palette = -1;
 	b->skin_data = -1;
 	b->skeleton_root = -1;
 	b->next_controller = -1;

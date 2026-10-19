@@ -21,3 +21,9 @@ NIF files and records name textures as the original artists saved them ("tx_wood
 * Tests
 
 libregnum's =tests/test-dds-image.c= covers the decoder.  librefall's =tests/test-mw-formats.c= decodes synthetic DXT1 textures through the Morrowind VFS (and a loose file that is not a DDS); =tests/arena2/test-arena2-morrowind.c= decodes every texture the player's body part meshes use.
+
+* TGA and loose files (gaps G8)
+
+Textures that are neither DDS nor named by a DDS are read as TGA by our own decoder (=lf_tga_decode()=, =src/mw/lf-tga.c=, written from the Truevision TGA 2.0 specification): image types 1, 2, 3 and their run-length coded forms 9, 10 and 11, pixel depths 8, 15, 16, 24 and 32, the colour map's entries of 15, 16, 24 or 32 bits, bottom-up and top-down, and right-to-left files; a 32-bit file that declares no alpha bits is opaque.  A file the reader refuses falls back to graylib's loader (stb_image), then to an error.  =tests/test-mw-pixels.c= writes every variant by hand and every way to break one; =tests/arena2/test-arena2-morrowind.c= compares every TGA of an install with graylib's decoder where it reads them (the reference install has none).
+
+=lf_mw_vfs_list()= lists loose files too (every file under the data directories, case-insensitive, once per name, the prefix limiting the walk).

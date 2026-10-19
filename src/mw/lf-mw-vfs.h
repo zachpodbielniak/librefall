@@ -180,8 +180,9 @@ lf_mw_vfs_describe(
  * @prefix: (nullable): only paths starting with this, e.g. "meshes/"
  * @suffix: (nullable): only paths ending with this, e.g. ".nif"
  *
- * Every archive entry matching, each path once, sorted.  Loose files
- * are not listed (only looked up).
+ * Every archive entry and every loose file of the data directories
+ * matching (gaps G8), each path once, sorted.  Paths are normalised
+ * (lower case, forward slashes).
  *
  * Returns: (transfer full): the paths
  */

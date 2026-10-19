@@ -833,11 +833,44 @@ test_vfs(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_clear_error(&error);
 
+	/* the loose file shadows the archived texture of its name: listed once (gaps G8) */
 	list = lf_mw_vfs_list(vfs, "textures/", ".dds");
 	g_assert_cmpuint(g_strv_length(list), ==, 1);
 	g_clear_pointer(&list, g_strfreev);
+	/* a loose file no archive holds is listed too, in a subdirectory and in any case */
+	{
+		g_autofree gchar *sub = g_build_filename(loose_dir, "Sub", NULL);
+		g_autofree gchar *only = g_build_filename(sub, "TX_ONLY.DDS", NULL);
+
+		g_assert_cmpint(g_mkdir_with_parents(sub, 0700), ==, 0);
+		g_assert_true(g_file_set_contents(only, "x", -1, NULL));
+		list = lf_mw_vfs_list(vfs, "textures/", ".dds");
+		g_assert_cmpuint(g_strv_length(list), ==, 2);
+		g_assert_true(g_strv_contains((const gchar * const *)list, "textures/sub/tx_only.dds"));
+		g_clear_pointer(&list, g_strfreev);
+		list = lf_mw_vfs_list(vfs, "textures/sub/", NULL);
+		g_assert_cmpuint(g_strv_length(list), ==, 1);
+		g_clear_pointer(&list, g_strfreev);
+		g_assert_true(lf_mw_vfs_exists(vfs, "textures/sub/tx_only.dds"));
+		g_unlink(only);
+		g_rmdir(sub);
+	}
+	/* a loose file that shadows an archived name is listed once */
 	list = lf_mw_vfs_list(vfs, NULL, NULL);
-	g_assert_cmpuint(g_strv_length(list), ==, 2);
+	g_assert_cmpuint(g_strv_length(list), >=, 2);
+	{
+		guint hits;
+		guint k;
+
+		hits = 0;
+		for (k = 0; list[k] != NULL; k++)
+			hits += g_strcmp0(list[k], "textures/tx_test.dds") == 0;
+		g_assert_cmpuint(hits, ==, 1);
+	}
+	g_clear_pointer(&list, g_strfreev);
+	list = lf_mw_vfs_list(vfs, "meshes/", ".nif");
+	g_assert_cmpuint(g_strv_length(list), ==, 1);
+	g_clear_pointer(&list, g_strfreev);
 
 	/* the game VFS carries the Morrowind layer */
 	game = lf_vfs_new(root);

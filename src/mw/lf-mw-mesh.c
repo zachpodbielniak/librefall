@@ -26,6 +26,7 @@
 
 #include "librefall.h"
 #include "mw/lf-mw-nif-private.h"
+#include "mw/lf-mw-pixels-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -490,8 +491,29 @@ fill_material(
 			const NifBlock *src = lf_mw_nif_peek_block(nif, (guint)base->source);
 
 			if (src->kind == NIF_KIND_SOURCE_TEXTURE && src->external &&
-			    src->file_name != NULL && src->file_name[0] != '\0')
+			    src->file_name != NULL && src->file_name[0] != '\0') {
 				s->texture = g_strdup(src->file_name);
+			} else if (src->kind == NIF_KIND_SOURCE_TEXTURE && !src->external && src->pixel_data >= 0) {
+				/* gaps G8: pixels in the file itself, decoded and named for the loaders */
+				g_autoptr(GError) pixel_error = NULL;
+				g_autoptr(GrlImage) embedded = NULL;
+				const NifBlock *px = lf_mw_nif_peek_block(nif, (guint)src->pixel_data);
+				LfMwPixelData content;
+
+				content.format = px->px_format;
+				content.width = px->px_width;
+				content.height = px->px_height;
+				content.bpp = px->px_bpp;
+				memcpy(content.masks, px->px_masks, sizeof(content.masks));
+				content.data = px->px_data;
+				content.palette = px->px_palette >= 0 ?
+				                  lf_mw_nif_peek_block(nif, (guint)px->px_palette)->palette_data : NULL;
+				embedded = lf_mw_pixels_decode(&content, &pixel_error);
+				if (embedded != NULL)
+					s->texture = lf_mw_embedded_register(embedded);
+				else
+					g_debug("Morrowind: embedded texture skipped: %s", pixel_error->message);
+			}
 			m->clamp_mode = base->clamp_mode;
 			m->filter_mode = base->filter_mode;
 		}

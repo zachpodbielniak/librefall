@@ -11,6 +11,8 @@
  */
 
 #include "librefall.h"
+#include "mw/lf-mw-pixels-private.h"
+#include "mw/lf-tga-private.h"
 
 #include <string.h>
 
@@ -259,6 +261,64 @@ lf_mw_vfs_describe(
 	return NULL;
 }
 
+/*
+ * walk_loose:
+ * Gaps G8 (U9.4): the regular files under @dir (a directory of the VFS,
+ * below @relative), as normalised paths relative to the VFS directory
+ * @root, matching @prefix and @suffix, each added once.  Directory and
+ * file names match case-insensitively by being lower-cased.
+ */
+static void
+walk_loose(
+	const gchar *root,
+	const gchar *relative,
+	const gchar *prefix,
+	const gchar *suffix,
+	GHashTable  *seen,
+	GPtrArray   *names,
+	GPtrArray   *owned,
+	guint        depth
+){
+	g_autofree gchar *dir = NULL;
+	g_autoptr(GDir) handle = NULL;
+	const gchar *entry;
+
+	if (depth > 16)
+		return;
+	dir = relative[0] != '\0' ? g_build_filename(root, relative, NULL) : g_strdup(root);
+	handle = g_dir_open(dir, 0, NULL);
+	if (handle == NULL)
+		return;
+	while ((entry = g_dir_read_name(handle)) != NULL) {
+		g_autofree gchar *child = NULL;
+		g_autofree gchar *full = NULL;
+		g_autofree gchar *norm = NULL;
+
+		child = relative[0] != '\0' ? g_build_filename(relative, entry, NULL) : g_strdup(entry);
+		full = g_build_filename(root, child, NULL);
+		norm = lf_mw_bsa_normalize_name(child);
+		if (g_file_test(full, G_FILE_TEST_IS_DIR)) {
+			/* a subtree that cannot match the prefix is not walked */
+			if (prefix != NULL && !g_str_has_prefix(prefix, norm) && !g_str_has_prefix(norm, prefix) &&
+			    !(g_str_has_prefix(prefix, norm) ))
+				continue;
+			walk_loose(root, child, prefix, suffix, seen, names, owned, depth + 1);
+			continue;
+		}
+		if (!g_file_test(full, G_FILE_TEST_IS_REGULAR))
+			continue;
+		if (prefix != NULL && !g_str_has_prefix(norm, prefix))
+			continue;
+		if (suffix != NULL && !g_str_has_suffix(norm, suffix))
+			continue;
+		if (g_hash_table_contains(seen, norm))
+			continue;
+		g_ptr_array_add(owned, g_steal_pointer(&norm));
+		g_hash_table_add(seen, g_ptr_array_index(owned, owned->len - 1));
+		g_ptr_array_add(names, g_ptr_array_index(owned, owned->len - 1));
+	}
+}
+
 GStrv
 lf_mw_vfs_list(
 	LfMwVfs     *self,
@@ -267,6 +327,7 @@ lf_mw_vfs_list(
 ){
 	g_autoptr(GHashTable) seen = NULL;
 	g_autoptr(GPtrArray) names = NULL;
+	g_autoptr(GPtrArray) owned = NULL;
 	g_autofree gchar *norm_prefix = NULL;
 	g_autofree gchar *norm_suffix = NULL;
 	GStrv out;
@@ -279,6 +340,7 @@ lf_mw_vfs_list(
 	norm_suffix = suffix != NULL ? g_ascii_strdown(suffix, -1) : NULL;
 	seen = g_hash_table_new(g_str_hash, g_str_equal);
 	names = g_ptr_array_new();
+	owned = g_ptr_array_new_with_free_func(g_free);
 	for (a = 0; a < self->archives->len; a++) {
 		LfMwBsa *bsa = (LfMwBsa *)g_ptr_array_index(self->archives, a);
 
@@ -295,6 +357,12 @@ lf_mw_vfs_list(
 			g_ptr_array_add(names, (gpointer)name);
 		}
 	}
+
+	/* gaps G8: the loose files of the data directories (a loose file with an
+	 * archived name is listed once) */
+	for (a = 0; a < self->directories->len; a++)
+		walk_loose((const gchar *)g_ptr_array_index(self->directories, a), "", norm_prefix,
+		           norm_suffix, seen, names, owned, 0);
 	g_ptr_array_sort_values(names, (GCompareFunc)strcmp);
 
 	out = g_new0(gchar *, names->len + 1);
@@ -376,6 +444,18 @@ lf_mw_texture_load_image(
 	g_return_val_if_fail(LF_IS_MW_VFS(self), NULL);
 	g_return_val_if_fail(name != NULL, NULL);
 
+	/* a texture that lives inside a NIF file (gaps G8) */
+	if (g_str_has_prefix(name, "nif-embedded/")) {
+		GrlImage *registered;
+
+		registered = lf_mw_embedded_lookup(name);
+		if (registered == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no embedded texture \"%s\"", name);
+			return NULL;
+		}
+		return grl_image_copy(registered);
+	}
+
 	path = lf_mw_texture_resolve(self, name);
 	if (path == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no Morrowind texture \"%s\"", name);
@@ -403,8 +483,19 @@ lf_mw_texture_load_image(
 		return image;
 	}
 
-	/* TGA and BMP: graylib (stb_image) decodes from memory */
+	/* TGA: our own decoder (gaps G8), colour-mapped, run-length and 16-bit files included */
 	dot = strrchr(path, '.');
+	if (dot == NULL || g_ascii_strcasecmp(dot, ".tga") == 0) {
+		g_autoptr(GError) tga_error = NULL;
+
+		image = lf_tga_decode(bytes, &tga_error);
+		if (image != NULL)
+			return image;
+		/* a file the reader refuses may still be one graylib's loader takes */
+		g_debug("Morrowind TGA %s: %s; trying graylib's loader", path, tga_error->message);
+	}
+
+	/* BMP (and a TGA ours refused): graylib (stb_image) decodes from memory */
 	image = grl_image_new_from_memory(dot != NULL ? dot : ".tga",
 	                                  (const guint8 *)g_bytes_get_data(bytes, NULL),
 	                                  g_bytes_get_size(bytes));
