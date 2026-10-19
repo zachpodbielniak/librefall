@@ -421,6 +421,21 @@ build_location(
 	}
 }
 
+/* a message or chat event, from the hooks ("message", "chat-received")
+ * or from the control layer's stream ("messages", "chat") */
+static gboolean
+is_message_kind(const gchar *kind)
+{
+	return g_str_equal(kind, "message") || g_str_equal(kind, "chat-received") ||
+	       g_str_equal(kind, "messages") || g_str_equal(kind, "chat");
+}
+
+static gboolean
+is_chat_kind(const gchar *kind)
+{
+	return g_str_equal(kind, "chat-received") || g_str_equal(kind, "chat");
+}
+
 static void
 build_messages(
 	LfMcpServer *self,
@@ -438,7 +453,7 @@ build_messages(
 		LfMcpEvent *event;
 
 		event = (LfMcpEvent *)link->data;
-		if (g_str_equal(event->kind, "message") || g_str_equal(event->kind, "chat-received"))
+		if (is_message_kind(event->kind))
 			matching++;
 	}
 	skip = matching > LF_MCP_MESSAGE_HISTORY ? matching - LF_MCP_MESSAGE_HISTORY : 0;
@@ -450,7 +465,7 @@ build_messages(
 		JsonObject *data;
 
 		event = (LfMcpEvent *)link->data;
-		if (!g_str_equal(event->kind, "message") && !g_str_equal(event->kind, "chat-received"))
+		if (!is_message_kind(event->kind))
 			continue;
 		if (skip > 0) {
 			skip--;
@@ -460,7 +475,7 @@ build_messages(
 		json_builder_begin_object(b);
 		put_int(b, "seq", (gint64)event->seq);
 		put_double(b, "time", event->time);
-		put_string(b, "kind", g_str_equal(event->kind, "message") ? "message" : "chat");
+		put_string(b, "kind", is_chat_kind(event->kind) ? "chat" : "message");
 		if (json_object_has_member(data, "text"))
 			put_string(b, "text", json_object_get_string_member(data, "text"));
 		/* a chat line: who said it, on which channel */
@@ -748,6 +763,9 @@ static const gchar * const changes_location[] = {
 static const gchar * const changes_messages[] = {
 	"librefall://messages", NULL
 };
+static const gchar * const changes_character_nearby[] = {
+	"librefall://character", "librefall://nearby", NULL
+};
 static const gchar * const changes_nearby[] = {
 	"librefall://nearby", NULL
 };
@@ -780,7 +798,15 @@ lf_mcp_resources_for_event(const gchar *kind)
 		{ "dungeon-exit", changes_location },
 		{ "interior-enter", changes_location },
 		{ "interior-exit", changes_location },
-		{ "travel-stopped", changes_location }
+		{ "travel-stopped", changes_location },
+		/* the control layer's topics (U22.1) */
+		{ "messages", changes_messages },
+		{ "chat", changes_messages },
+		{ "combat", changes_character_nearby },
+		{ "death", changes_character },
+		{ "level-up", changes_character },
+		{ "quest", changes_quests },
+		{ "location", changes_location }
 	};
 	guint i;
 

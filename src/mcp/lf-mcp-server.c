@@ -62,6 +62,27 @@
 	"any player: no exploits, no griefing.  The prompts play-my-character, " \
 	"explore-dungeon and grind-safely describe longer plans."
 
+/*
+ * the hook points the game's control layer (U22.1, lf-control.c's
+ * event_hooks) already publishes on its registry's event stream, and the
+ * session's messages ("messages"): with a registry attached these come
+ * from there (topics combat, death, level-up, quest, location, chat,
+ * messages), so they are not recorded twice.  Seam: keep in step with
+ * lf-control.c.
+ */
+static const LfHookPoint covered_by_registry[] = {
+	LF_HOOK_PLAYER_DIED,
+	LF_HOOK_LEVEL_UP,
+	LF_HOOK_SKILL_RAISED,
+	LF_HOOK_ENTITY_DIED,
+	LF_HOOK_QUEST_STARTED,
+	LF_HOOK_QUEST_ENDED,
+	LF_HOOK_QUEST_TASK_SET,
+	LF_HOOK_LOCATION_ENTER,
+	LF_HOOK_LOCATION_EXIT,
+	LF_HOOK_CHAT_RECEIVED
+};
+
 /* the hook points recorded as events */
 static const LfHookPoint event_points[] = {
 	LF_HOOK_PLAYER_DIED,
@@ -228,6 +249,15 @@ on_event_hook(
 	JsonNode *data;
 
 	self = LF_MCP_SERVER(user_data);
+	if (self->registry != NULL) {
+		LfHookPoint point;
+		guint i;
+
+		point = lf_hook_event_get_point(hook_event);
+		for (i = 0; i < G_N_ELEMENTS(covered_by_registry); i++)
+			if (covered_by_registry[i] == point)
+				return FALSE;
+	}
 	fields = lf_hook_event_to_variant(hook_event);
 	data = json_gvariant_serialize(fields);
 	if (data == NULL || !JSON_NODE_HOLDS_OBJECT(data)) {
@@ -252,6 +282,9 @@ on_session_message(
 	JsonObject *object;
 
 	(void)session;
+	/* the control layer publishes these as "messages" */
+	if (LF_MCP_SERVER(user_data)->registry != NULL)
+		return;
 	object = json_object_new();
 	json_object_set_string_member(object, "text", text != NULL ? text : "");
 	data = json_node_init_object(json_node_alloc(), object);

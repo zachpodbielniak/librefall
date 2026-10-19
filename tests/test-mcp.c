@@ -32,6 +32,9 @@
 
 #define STEP (1.0 / 60.0)
 
+/* the fixture's data: serve no command registry */
+#define NO_REGISTRY ((gconstpointer)"no-registry")
+
 /* how long a wait may take before the test fails */
 #define WAIT_US (10 * G_USEC_PER_SEC)
 
@@ -250,7 +253,6 @@ fx_setup(
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *saves = NULL;
 
-	(void)data;
 	lf_ts_world_setup(&f->world);
 	saves = g_build_filename(f->world.root, "saves", NULL);
 	g_object_set(f->world.config, "debug-seed", 5, "saves-dir", saves, "saves-autosave", FALSE, NULL);
@@ -266,8 +268,11 @@ fx_setup(
 	f->registry = make_registry(f);
 	f->mcp = lf_mcp_server_new(f->session);
 	lf_mcp_server_set_instance(f->mcp, "fixture");
-	lf_mcp_server_set_registry(f->mcp, f->registry);
-	g_assert_true(lf_mcp_server_get_registry(f->mcp) == f->registry);
+	/* NO_REGISTRY: the server records the hooks and messages itself */
+	if (data != NO_REGISTRY) {
+		lf_mcp_server_set_registry(f->mcp, f->registry);
+		g_assert_true(lf_mcp_server_get_registry(f->mcp) == f->registry);
+	}
 	g_assert_true(lf_mcp_server_listen_socket(f->mcp, f->path, &error));
 	g_assert_no_error(error);
 	g_assert_cmpstr(lf_mcp_server_get_socket_path(f->mcp), ==, f->path);
@@ -890,6 +895,80 @@ test_notifications(
 	g_assert_cmpint(json_object_get_int_member(json_object_get_object_member(last, "data"), "level"), ==, 2);
 }
 
+/* with a registry, the control layer's stream is the source: no doubles */
+static void
+test_notifications_registry(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(JsonNode) messages = NULL;
+	g_autoptr(McpToolResult) all = NULL;
+	g_autoptr(JsonNode) page = NULL;
+	JsonArray *events;
+	JsonArray *lines;
+	JsonObject *payload;
+	guint i;
+
+	(void)data;
+	/* what the control layer covers is not recorded from the hooks too */
+	lf_session_post_message(f->session, "not twice");
+	{
+		g_autoptr(LfHookEvent) level = NULL;
+		g_autoptr(LfHookEvent) picked = NULL;
+
+		level = lf_hook_event_new(LF_HOOK_LEVEL_UP);
+		lf_hook_bus_emit(f->world.hooks, level);
+		/* ... while what it does not cover still is */
+		picked = lf_hook_event_new(LF_HOOK_ITEM_PICKED_UP);
+		lf_hook_event_set_string(picked, "name", "Dagger");
+		lf_hook_bus_emit(f->world.hooks, picked);
+	}
+	/* the control layer's message and chat topics */
+	payload = json_object_new();
+	json_object_set_string_member(payload, "text", "You feel rested.");
+	{
+		g_autoptr(JsonNode) node = NULL;
+
+		node = json_node_init_object(json_node_alloc(), payload);
+		lrg_command_registry_publish(f->registry, "messages", node);
+	}
+	json_object_unref(payload);
+	payload = json_object_new();
+	json_object_set_string_member(payload, "text", "well met");
+	json_object_set_string_member(payload, "sender", "wren");
+	json_object_set_string_member(payload, "channel", "say");
+	{
+		g_autoptr(JsonNode) node = NULL;
+
+		node = json_node_init_object(json_node_alloc(), payload);
+		lrg_command_registry_publish(f->registry, "chat", node);
+	}
+	json_object_unref(payload);
+
+	all = call_tool(f, "events", "{}");
+	page = result_json(all);
+	events = json_object_get_array_member(json_node_get_object(page), "events");
+	g_assert_cmpuint(json_array_get_length(events), ==, 3);
+	for (i = 0; i < json_array_get_length(events); i++) {
+		const gchar *kind;
+
+		kind = json_object_get_string_member(json_array_get_object_element(events, i), "event");
+		g_assert_true(g_str_equal(kind, "item-picked-up") || g_str_equal(kind, "messages") ||
+		              g_str_equal(kind, "chat"));
+	}
+
+	/* librefall://messages reads both topics */
+	messages = read_resource(f, "librefall://messages", &error);
+	g_assert_no_error(error);
+	lines = json_object_get_array_member(json_node_get_object(messages), "messages");
+	g_assert_cmpuint(json_array_get_length(lines), ==, 2);
+	g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines, 0), "text"), ==,
+	                "You feel rested.");
+	g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines, 1), "kind"), ==, "chat");
+	g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines, 1), "from"), ==, "wren");
+}
+
 /* a second game on a live socket is refused; a dead game's file is replaced */
 static void
 test_socket_rules(
@@ -1039,7 +1118,8 @@ main(
 	g_test_add("/mcp/tools/registry-live", Fx, NULL, fx_setup, test_registry_live, fx_teardown);
 	g_test_add("/mcp/resources", Fx, NULL, fx_setup, test_resources, fx_teardown);
 	g_test_add("/mcp/prompts", Fx, NULL, fx_setup, test_prompts, fx_teardown);
-	g_test_add("/mcp/notifications", Fx, NULL, fx_setup, test_notifications, fx_teardown);
+	g_test_add("/mcp/notifications", Fx, NO_REGISTRY, fx_setup, test_notifications, fx_teardown);
+	g_test_add("/mcp/notifications/registry", Fx, NULL, fx_setup, test_notifications_registry, fx_teardown);
 	g_test_add("/mcp/socket-rules", Fx, NULL, fx_setup, test_socket_rules, fx_teardown);
 	g_test_add("/mcp/http", Fx, NULL, fx_setup, test_http, fx_teardown);
 	g_test_add("/mcp/pump-on-tick", Fx, NULL, fx_setup, test_pump_on_tick, fx_teardown);
