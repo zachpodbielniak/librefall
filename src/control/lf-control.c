@@ -1396,6 +1396,14 @@ lf_control_run_headless(
 		if (lf_session_get_quit_requested(self->session, NULL))
 			break;
 		lf_control_poll(self);
+		/* what finished in worker threads (the realm connection's GTask)
+		 * completes on the main context: dispatch what is ready */
+		{
+			guint dispatched = 0;
+
+			while (dispatched < 64 && g_main_context_iteration(NULL, FALSE))
+				dispatched++;
+		}
 		lf_session_step(self->session, dt);
 
 		/* --- real time: wait for the frame's end --- */

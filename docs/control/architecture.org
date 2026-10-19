@@ -83,7 +83,7 @@ When the socket opens: =--headless= always, unless =--no-control=; a windowed ga
 
 * The sandbox
 
-=--sandbox= locks the game in after the mods load (Landlock forbids creating socket files afterwards), so =main()= opens the control socket *before* the sandbox applies; connections are accepted later on the open socket, which Landlock does not restrict.  The runtime directory stays readable and connectable (=allow_sockets()=).  With the bubblewrap layer (=sandbox.bubblewrap=), the game runs in a new mount namespace where the runtime directory is mounted read-only: the socket cannot be created there, so a sandboxed =--headless= game with bubblewrap exits 11 (run it without =sandbox.bubblewrap= or with =--no-control=); the in-process sandbox alone works.
+=--sandbox= locks the game in after the mods load (Landlock forbids creating socket files afterwards), so =main()= opens the control socket *before* the sandbox applies; connections are accepted later on the open socket, which Landlock does not restrict.  The runtime directory stays readable and connectable (=allow_sockets()=), but not writable: a sandboxed game cannot remove its socket file when it ends, so the file stays (=librefallctl list= skips sockets nobody answers on, and the next game of that instance replaces it).  With the bubblewrap layer (=sandbox.bubblewrap=), the game runs in a new mount namespace where the runtime directory is mounted read-only: the socket cannot be created there, so a sandboxed =--headless= game with bubblewrap exits 11 (run it without =sandbox.bubblewrap= or with =--no-control=); the in-process sandbox alone works.
 
 * Windowed games
 

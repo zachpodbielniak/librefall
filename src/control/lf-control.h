@@ -285,7 +285,8 @@ lf_control_poll(LfControl *self);
  *
  * The `--headless` loop: real time, one frame per tick length (the
  * session's fixed dt; 1/60 s when it has none, which it then gets), the
- * socket served every frame, lf_session_set_time_scale() running more
+ * socket served and the default main context's ready sources dispatched
+ * every frame, lf_session_set_time_scale() running more
  * ticks per frame, a paused session only answering.  A frame that ran
  * late is not caught up beyond a second.
  *
