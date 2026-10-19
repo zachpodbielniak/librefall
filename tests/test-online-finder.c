@@ -1760,8 +1760,19 @@ test_delve_instance(void)
 
 	/* --- its foe as M12 scales it for the tier and the group --- */
 	g_assert_true(lf_server_world_is_room_run(lf_server_get_world(realm.server), instance));
-	g_assert_cmpuint(foe_health(&realm, instance, 10), ==,
-	                 (guint)MAX(ceil(4.0 * lf_delve_foe_health_scale(5, 5, 0, FALSE)), 1.0));
+	{
+		guint week;
+		guint affixes;
+
+		/* the week's affixes of tier 5 on the realm's clock (M19 integration) */
+		week = lf_delve_week_of_seconds(lf_server_world_get_world_seconds(lf_server_get_world(realm.server)));
+		affixes = lf_delve_affixes_for_tier(lf_delve_week_affixes(week), week, 5);
+		g_assert_cmpuint(foe_health(&realm, instance, 10), ==,
+		                 (guint)MAX(ceil(4.0 * lf_delve_foe_health_scale(5, 5, affixes, FALSE)), 1.0));
+		/* and a week whose tier-5 affix is fortified would have a quarter more */
+		g_assert_cmpfloat(lf_delve_foe_health_scale(5, 5, 1u << LF_DELVE_AFFIX_FORTIFIED, FALSE), >,
+		                  lf_delve_foe_health_scale(5, 5, 0, FALSE));
+	}
 	g_assert_cmpuint(foe_health(&realm, instance, 10), >, 4);
 
 	/* --- bram goes offline; delia's party slays the rat --- */
@@ -1771,6 +1782,13 @@ test_delve_instance(void)
 	/* the party (delia and the bots) slays the rat */
 	if (foe_alive(&realm, instance, 10))
 		slay(&realm, a, instance, 10);
+	/* M19 integration: the objective draws out the delve's keeper (M12's
+	 * rule on the realm), with the tier's gold in its body; the delve is
+	 * done when it falls */
+	g_assert_true(foe_alive(&realm, instance, 0x7ffffff0u));
+	g_assert_cmpuint(lf_server_finder_get_completions(finder(&realm), "delia"), ==, 0);
+	g_assert_cmpuint(foe_health(&realm, instance, 0x7ffffff0u), >, 8);
+	slay(&realm, a, instance, 0x7ffffff0u);
 	g_assert_true(wait_heard(&realm, a, "events", "completed:"));
 
 	/* --- the tier's gold: in hand online, by the realm's mail offline --- */

@@ -556,6 +556,8 @@ main(
 		                                       lf_server_session_source_get_session(source)));
 		/* M19: the raids' planes, wrecked buildings, grounded and default sites */
 		lf_server_raids_set_world_source(lf_server_get_raids(server), source);
+		/* M19 integration: a finder delve's keeper carries the run's pieces */
+		lf_server_finder_set_session_source(lf_server_get_finder(server), source);
 		/* the map: the server plans, prices and decides online journeys */
 		lf_server_world_set_maps(lf_server_get_world(server),
 		                         lf_world_get_maps(lf_session_get_world(

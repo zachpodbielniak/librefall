@@ -248,6 +248,22 @@ lf_server_finder_advance(
 	gdouble         seconds
 );
 
+/**
+ * lf_server_finder_set_session_source:
+ * @self: an #LfServerFinder
+ * @source: (nullable): the realm's own session source (librefall-server
+ *   with its arena2), %NULL for none
+ *
+ * M19 integration: the session that rolls the pieces a finder delve's
+ * keeper carries in its body (the run's rewards of M12's tier table);
+ * without one the keeper carries the tier's gold only.
+ */
+void
+lf_server_finder_set_session_source(
+	LfServerFinder        *self,
+	LfServerSessionSource *source
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_FINDER_H */

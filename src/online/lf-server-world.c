@@ -1889,8 +1889,9 @@ sim_publish_all(
  */
 static GVariant *
 delve_scaled_plan(
-	const gchar *key,
-	GVariant    *plan
+	LfServerWorld *self,
+	const gchar   *key,
+	GVariant      *plan
 ){
 	g_autoptr(GVariant) owned = NULL;
 	g_autoptr(GVariant) foes = NULL;
@@ -1900,6 +1901,9 @@ delve_scaled_plan(
 	GVariant *foe;
 	gdouble health_scale;
 	gdouble damage_scale;
+	gdouble speed_scale;
+	guint affixes;
+	guint week;
 	guint tier;
 	guint party;
 
@@ -1909,8 +1913,15 @@ delve_scaled_plan(
 	foes = g_variant_lookup_value(owned, "foes", G_VARIANT_TYPE("aa{sv}"));
 	if (foes == NULL)
 		return g_steal_pointer(&owned);
-	health_scale = lf_delve_foe_health_scale((gint)tier, party, 0, FALSE);
-	damage_scale = lf_delve_foe_damage_scale((gint)tier, 0);
+	/* M19 integration: the week's affixes of the tier (the realm clock's
+	 * week, the one every member's game draws): fortified and frenzied
+	 * through M12's scales, swift as a fifth more speed; champions, the
+	 * fire aura and darkness are each game's (no ranks or light here) */
+	week = lf_delve_week_of_seconds(lf_server_world_get_world_seconds(self));
+	affixes = lf_delve_affixes_for_tier(lf_delve_week_affixes(week), week, (gint)tier);
+	health_scale = lf_delve_foe_health_scale((gint)tier, party, affixes, FALSE);
+	damage_scale = lf_delve_foe_damage_scale((gint)tier, affixes);
+	speed_scale = (affixes & (1u << LF_DELVE_AFFIX_SWIFT)) != 0 ? 1.2 : 1.0;
 	g_variant_builder_init(&scaled, G_VARIANT_TYPE("aa{sv}"));
 	g_variant_iter_init(&iter, foes);
 	while ((foe = g_variant_iter_next_value(&iter)) != NULL) {
@@ -1928,6 +1939,13 @@ delve_scaled_plan(
 		if (g_variant_dict_lookup(&d, "level", "u", &value))
 			g_variant_dict_insert(&d, "level", "u",
 			                      (guint32)MAX(lf_delve_tier_foe_level((gint)tier, (gint)value, (gint)value), 1));
+		if (speed_scale != 1.0) {
+			gdouble speed;
+
+			if (!g_variant_dict_lookup(&d, "speed", "d", &speed))
+				speed = FOE_SPEED;
+			g_variant_dict_insert(&d, "speed", "d", speed * speed_scale);
+		}
 		g_variant_builder_add_value(&scaled, g_variant_dict_end(&d));
 		g_variant_unref(foe);
 	}
@@ -2036,7 +2054,7 @@ sim_open(
 	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key,
 	                                        &error);
 	if (plan != NULL)
-		plan = delve_scaled_plan(key, plan);
+		plan = delve_scaled_plan(self, key, plan);
 	if (plan == NULL) {
 		g_warning("online server: no plan for %s: %s", key, error->message);
 		return;

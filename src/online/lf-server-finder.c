@@ -47,6 +47,7 @@
 #include "online/lf-server-finder-private.h"
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-bots-private.h"
+#include "online/lf-server-session-source.h"
 
 #include <math.h>
 #include <string.h>
@@ -108,6 +109,7 @@ typedef struct {
 	guint       progress;
 	gboolean    counted;   /* the objective was read from the room */
 	gboolean    completed;
+	guint32     keeper;    /* M19 integration: a delve's keeper (its foe id), 0 none */
 } Instance;
 
 struct _LfServerFinder {
@@ -130,6 +132,7 @@ struct _LfServerFinder {
 	gint64            last_save;
 	gboolean          dirty;
 	gboolean          stopping;
+	LfServerSessionSource *source; /* M19 integration: rolls a delve keeper's pieces (nullable) */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerFinder, lf_server_finder, G_TYPE_OBJECT)
@@ -1507,6 +1510,173 @@ complete(
 	g_signal_emit(self, signals[SIGNAL_COMPLETED], 0, inst->id, inst->room);
 }
 
+/* ------------------------------------------------------------------ */
+/* M19 integration: a delve's keeper on the realm                     */
+
+/* the keeper's foe id in its room (above any plan's and raid's ids) */
+#define KEEPER_FOE_ID (0x7ffffff0u)
+
+typedef struct {
+	gboolean found;
+	guint32  id;
+	guint    level;
+	guint    max_health;
+	gdouble  pos[3];
+	gchar   *name;
+} Strongest;
+
+static void
+find_strongest(
+	const LfServerFoeView *foe,
+	gpointer               user_data
+){
+	Strongest *s;
+
+	s = (Strongest *)user_data;
+	if (foe->id == KEEPER_FOE_ID || (s->found && foe->max_health <= s->max_health))
+		return;
+	s->found = TRUE;
+	s->id = foe->id;
+	s->level = foe->level;
+	s->max_health = foe->max_health;
+	memcpy(s->pos, foe->pos, sizeof(s->pos));
+	g_free(s->name);
+	s->name = g_strdup(foe->name);
+}
+
+/*
+ * summon_keeper:
+ * M12's rule on the realm: once a finder delve's group slew its
+ * objective, the delve's keeper comes where the last foe fell: of the
+ * room's strongest kind, M12's keeper health (twice a foe's at the tier,
+ * the party and the week's affixes) and its damage; its body holds the
+ * run's pieces (the tier's reward tier and item level, rolled by the
+ * realm's own session when it has one) and the tier's gold.  The keeper
+ * is transient: a restart calls it again (check_keeper()).  FALSE when
+ * the room runs no foe to take the kind from.
+ */
+static gboolean
+summon_keeper(
+	LfServerFinder *self,
+	Instance       *inst,
+	guint32         last
+){
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder foes;
+	GVariantBuilder items;
+	GVariantDict dict;
+	LfServerFoeView fell;
+	LfServerWorld *world;
+	LfDelveTier row;
+	Strongest strongest;
+	gdouble health_scale;
+	guint affixes;
+	guint week;
+	guint tier;
+	guint party;
+	guint health;
+	gint i;
+
+	world = lf_server_get_world(self->server);
+	memset(&strongest, 0, sizeof(strongest));
+	if (!lf_server_world_foreach_foe(world, inst->room, find_strongest, &strongest) || !strongest.found) {
+		g_free(strongest.name);
+		return FALSE;
+	}
+	if (!lf_finder_parse_delve_tag(inst->tag, &tier, &party, NULL, NULL)) {
+		tier = MAX(inst->activity->tier, 1u);
+		party = 1;
+	}
+	week = lf_delve_week_of_seconds(lf_server_world_get_world_seconds(world));
+	affixes = lf_delve_affixes_for_tier(lf_delve_week_affixes(week), week, (gint)tier);
+	/* the room's foes are scaled already (delve_scaled_plan()): the keeper
+	 * takes the keeper's share of M12's scale on top */
+	health_scale = lf_delve_foe_health_scale((gint)tier, party, affixes, TRUE) /
+	               MAX(lf_delve_foe_health_scale((gint)tier, party, affixes, FALSE), 0.01);
+	health = (guint)CLAMP((gdouble)strongest.max_health * health_scale, 1.0, 100000.0);
+	if (last != 0 && lf_server_world_find_foe(world, inst->room, last, &fell))
+		memcpy(strongest.pos, fell.pos, sizeof(strongest.pos));
+	lf_delve_tier_get((gint)tier, &row);
+
+	/* the run's pieces in the keeper's body */
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
+	for (i = 0; self->source != NULL && i < row.pieces; i++) {
+		g_autoptr(GVariant) rolled = NULL;
+
+		rolled = lf_server_session_source_roll_item(self->source, (gint)row.reward_tier, row.item_level,
+		                                            (guint64)inst->id * 131u + (guint64)i);
+		if (rolled != NULL) {
+			GVariantIter iter;
+			GVariant *one;
+
+			g_variant_ref_sink(rolled);
+			g_variant_iter_init(&iter, rolled);
+			while ((one = g_variant_iter_next_value(&iter)) != NULL) {
+				g_variant_builder_add_value(&items, one);
+				g_variant_unref(one);
+			}
+		}
+	}
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "id", "u", KEEPER_FOE_ID);
+	g_variant_dict_insert(&dict, "name", "s", strongest.name != NULL ? strongest.name : "Keeper");
+	g_variant_dict_insert(&dict, "mobile", "i",
+	                      (gint32)lf_server_world_get_foe_mobile(world, inst->room, strongest.id));
+	g_variant_dict_insert(&dict, "level", "u", MAX(strongest.level, 1u));
+	g_variant_dict_insert(&dict, "health", "u", health);
+	g_variant_dict_insert(&dict, "damage-min", "u",
+	                      (guint)CLAMP((1.0 + strongest.level / 2.0) * lf_delve_foe_damage_scale((gint)tier, affixes),
+	                                   1.0, 100000.0));
+	g_variant_dict_insert(&dict, "damage-max", "u",
+	                      (guint)CLAMP((2.0 + strongest.level) * 2.0 * lf_delve_foe_damage_scale((gint)tier, affixes),
+	                                   2.0, 100000.0));
+	g_variant_dict_insert(&dict, "armor", "u", 10u);
+	g_variant_dict_insert(&dict, "x", "d", strongest.pos[0]);
+	g_variant_dict_insert(&dict, "y", "d", strongest.pos[1]);
+	g_variant_dict_insert(&dict, "z", "d", strongest.pos[2]);
+	g_variant_dict_insert(&dict, "gold", "u", (guint32)MAX(row.gold, 0));
+	g_variant_dict_insert_value(&dict, "items", g_variant_builder_end(&items));
+	g_variant_dict_insert(&dict, "transient", "b", TRUE);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&foes, g_variant_dict_end(&dict));
+	g_free(strongest.name);
+	if (!lf_server_world_add_foes(world, inst->room, g_variant_builder_end(&foes), &error)) {
+		g_message("online server: the keeper of %s: %s", inst->room, error->message);
+		return FALSE;
+	}
+	inst->keeper = KEEPER_FOE_ID;
+	tell_instance(self, inst, LF_FINDER_EVENT_PROGRESS, NULL, "keeper", inst->progress);
+	return TRUE;
+}
+
+/*
+ * check_keeper:
+ * A delve whose objective was met has its keeper standing while its room
+ * runs: the keeper is transient (never in the room's memory), so a room
+ * that slept, or a restarted realm (the keeper is not in the finder's
+ * record), calls it again.
+ */
+static void
+check_keeper(
+	LfServerFinder *self,
+	Instance       *inst
+){
+	LfServerFoeView view;
+	LfServerWorld *world;
+
+	if (inst->completed || inst->activity->kind != LF_FINDER_KIND_DELVE || inst->objective == 0 ||
+	    inst->progress < inst->objective)
+		return;
+	world = lf_server_get_world(self->server);
+	if (!lf_server_world_is_room_run(world, inst->room))
+		return;
+	if (inst->keeper != 0 && lf_server_world_find_foe(world, inst->room, inst->keeper, &view))
+		return;
+	inst->keeper = 0;
+	if (summon_keeper(self, inst, 0))
+		send_instance_state(self, inst);
+}
+
 static void
 on_foe_died(
 	LfServerWorld *world,
@@ -1524,15 +1694,26 @@ on_foe_died(
 	inst = (Instance *)g_hash_table_lookup(self->by_room, room);
 	if (inst == NULL || inst->completed)
 		return;
+	/* M19 integration: a delve is done when its keeper falls */
+	if (inst->keeper != 0 && object_id == inst->keeper) {
+		complete(self, inst);
+		return;
+	}
 	count_objective(self, inst);
 	inst->progress++;
 	tell_instance(self, inst, LF_FINDER_EVENT_PROGRESS, killer != NULL ? display_of(self, killer) : NULL,
 	              NULL, inst->progress);
 	mark(self);
-	if (inst->objective > 0 && inst->progress >= inst->objective)
-		complete(self, inst);
-	else
+	if (inst->objective > 0 && inst->progress >= inst->objective) {
+		/* M12 on the realm: the objective draws out a delve's keeper */
+		if (inst->activity->kind == LF_FINDER_KIND_DELVE && inst->keeper == 0 &&
+		    summon_keeper(self, inst, object_id))
+			send_instance_state(self, inst);
+		else if (inst->keeper == 0)
+			complete(self, inst);
+	} else {
 		send_instance_state(self, inst);
+	}
 }
 
 gboolean
@@ -2145,8 +2326,10 @@ check_instances(LfServerFinder *self)
 			if (g_hash_table_lookup(self->instances, &id) == NULL)
 				break;
 		}
-		if (g_hash_table_lookup(self->instances, &id) != NULL)
+		if (g_hash_table_lookup(self->instances, &id) != NULL) {
 			backfill(self, inst);
+			check_keeper(self, inst);
+		}
 	}
 
 	/* empty or too old: the table closes them, the rest follows here */
@@ -2164,6 +2347,17 @@ check_instances(LfServerFinder *self)
 		if (inst != NULL)
 			close_instance(self, inst, "expired");
 	}
+}
+
+void
+lf_server_finder_set_session_source(
+	LfServerFinder        *self,
+	LfServerSessionSource *source
+){
+	g_return_if_fail(LF_IS_SERVER_FINDER(self));
+	g_return_if_fail(source == NULL || LF_IS_SERVER_SESSION_SOURCE(source));
+
+	g_set_object(&self->source, source);
 }
 
 void
@@ -2616,6 +2810,7 @@ lf_server_finder_finalize(GObject *object)
 	LfServerFinder *self;
 
 	self = LF_SERVER_FINDER(object);
+	g_clear_object(&self->source);
 	g_clear_pointer(&self->proposals, g_hash_table_unref);
 	g_clear_pointer(&self->tickets, g_ptr_array_unref);
 	g_clear_pointer(&self->parked, g_ptr_array_unref);
