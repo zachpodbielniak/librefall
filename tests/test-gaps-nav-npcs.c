@@ -20,6 +20,7 @@
 #include <librefall.h>
 #include "entity/lf-nav-mesh-private.h"
 #include "estate/lf-estate-private.h"
+#include "living/lf-living-private.h"
 #include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
@@ -348,6 +349,44 @@ test_staff_spots(void)
 	g_assert_cmpfloat(fabsf(hypotf(spots[0][0] - anchor[0], spots[0][2] - anchor[2]) - 1.4f), <, 0.01f);
 }
 
+/* ------------------------------------------------------------------ */
+/* Poses (U13.6)                                                        */
+
+/* a bench (top 0.45), a table (top 0.8) and a bed (top 0.55) on a floor at 0 */
+static void
+test_poses(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(GError) error = NULL;
+	const gfloat bench[3] = { 1.0f, 0.0f, 1.0f };
+	const gfloat table[3] = { 4.0f, 0.0f, 1.0f };
+	const gfloat floor_spot[3] = { 7.0f, 0.0f, 7.0f };
+	const gfloat bed[3] = { 1.0f, 0.0f, 6.0f };
+	gfloat seat;
+
+	box(g, -1.0f, -1.0f, -1.0f, 10.0f, 0.0f, 10.0f);
+	box(g, 0.5f, 0.0f, 0.7f, 1.5f, 0.45f, 1.3f);
+	box(g, 3.5f, 0.0f, 0.5f, 4.5f, 0.8f, 1.5f);
+	box(g, 0.5f, 0.0f, 5.0f, 1.5f, 0.55f, 7.0f);
+	collision = lf_collision_world_new();
+	g_assert_true(lf_collision_world_set_static(collision, g, &error));
+	g_assert_no_error(error);
+
+	/* a bench is a seat, a table and the floor are not */
+	g_assert_true(lf_living_find_seat(collision, bench, 0.0f, &seat));
+	g_assert_cmpfloat(fabsf(seat - 0.45f), <, 0.02f);
+	g_assert_false(lf_living_find_seat(collision, table, 0.0f, NULL));
+	g_assert_false(lf_living_find_seat(collision, floor_spot, 0.0f, NULL));
+	g_assert_false(lf_living_find_seat(NULL, bench, 0.0f, NULL));
+	/* a seated billboard of 1.8 sinks below the seat's top */
+	g_assert_cmpfloat(lf_living_sit_height(0.45f, 1.8f), <, 0.0f);
+	/* the bed's top, half a metre without one */
+	g_assert_cmpfloat(fabsf(lf_living_bed_top(collision, bed, 0.0f) - 0.55f), <, 0.02f);
+	g_assert_cmpfloat(lf_living_bed_top(collision, floor_spot, 0.0f), ==, 0.5f);
+	g_assert_cmpfloat(lf_living_bed_top(NULL, bed, 0.0f), ==, 0.5f);
+}
+
 int
 main(
 	int    argc,
@@ -358,5 +397,6 @@ main(
 	g_test_add_func("/gaps-nav-npcs/ladder-climb", test_ladder_climb);
 	g_test_add_func("/gaps-nav-npcs/steed-avoid", test_steed_avoid);
 	g_test_add_func("/gaps-nav-npcs/staff-spots", test_staff_spots);
+	g_test_add_func("/gaps-nav-npcs/poses", test_poses);
 	return g_test_run();
 }

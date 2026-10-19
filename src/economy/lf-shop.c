@@ -42,6 +42,7 @@ struct _LfShop {
 	gint              stocked;    /* CreateStockedDate of the stock, -1 never */
 	GPtrArray        *repairs;    /* Repair (owned) */
 	LfRandom         *random;     /* owned */
+	gint              purse;      /* G2: the gold it may pay out, -1 for no limit */
 };
 
 G_DEFINE_FINAL_TYPE(LfShop, lf_shop, G_TYPE_OBJECT)
@@ -81,6 +82,7 @@ lf_shop_init(LfShop *self)
 	self->stock = lf_item_collection_new();
 	self->stocked = -1;
 	self->repairs = g_ptr_array_new_with_free_func(repair_free);
+	self->purse = -1;
 }
 
 LfShop *
@@ -330,6 +332,8 @@ lf_shop_buy(
 
 	/* --- pay, take, tell --- */
 	lf_economy_deduct_gold(session, price);
+	if (self->purse >= 0)
+		self->purse = (gint)MIN((gint64)self->purse + price, (gint64)G_MAXINT);
 	for (i = 0; i < held->len; i++)
 		lf_item_collection_transfer(stock, LF_ITEM(g_ptr_array_index(held, i)),
 		                            lf_entity_get_items(player));
@@ -410,6 +414,9 @@ lf_shop_sell(
 	       LF_TRADE_MODE_SELL_MAGIC : LF_TRADE_MODE_SELL;
 	price = lf_trade_get_total_price(session, items, mode, lf_shop_get_quality(self),
 	                                 lf_shop_get_guild_faction(self));
+	/* G2: a merchant with a purse pays no more than it holds */
+	if (self->purse >= 0 && price > self->purse)
+		return refuse(error, "The merchant cannot afford that.");
 	held = g_ptr_array_new_with_free_func(g_object_unref);
 	prices = g_array_new(FALSE, FALSE, sizeof(gint));
 	for (i = 0; i < items->len; i++) {
@@ -427,6 +434,8 @@ lf_shop_sell(
 	for (i = 0; i < held->len; i++)
 		lf_item_collection_transfer(lf_entity_get_items(player), LF_ITEM(g_ptr_array_index(held, i)),
 		                            self->stock);
+	if (self->purse >= 0)
+		self->purse -= price;
 	if (lf_economy_pay_player(session, price))
 		lf_session_post_message(session, "You receive a letter of credit.");
 	tally_mercantile(session);
@@ -816,4 +825,20 @@ lf_shop_restore_state(
 	g_ptr_array_unref(self->repairs);
 	self->repairs = (GPtrArray *)g_steal_pointer(&repairs);
 	return TRUE;
+}
+
+void
+lf_shop_set_purse(
+	LfShop *self,
+	gint    purse
+){
+	g_return_if_fail(LF_IS_SHOP(self));
+	self->purse = purse < 0 ? -1 : purse;
+}
+
+gint
+lf_shop_get_purse(LfShop *self)
+{
+	g_return_val_if_fail(LF_IS_SHOP(self), -1);
+	return self->purse;
 }

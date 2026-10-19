@@ -42,6 +42,8 @@
 #define ASLEEP_KEY          "lf-living-asleep"
 #define RANDOM_STREAM       (0x4c6976696e67ull)   /* "Living" */
 #define SLICE_SECONDS       (600.0)               /* the simulation's step */
+#define PEDLAR_PURSE_MIN    (20)                  /* G2: a traveller's purse */
+#define PEDLAR_PURSE_MAX    (100)
 #define SPAWN_CHANCE        (25)                  /* percent an hour */
 #define SPAWN_RANGE         (12)                  /* map pixels about the player */
 #define TRIP_MIN            (3)                   /* map pixels between two towns */
@@ -641,7 +643,12 @@ lf_living_spawn(
 	group->origin = g_strdup(from->name);
 	group->destination = g_strdup(to->name);
 	group->seed = lf_random_next_u32(self->random);
-	lf_living_group_set_route(group, route);
+	/* G2: along the painted road's bends, not across their corners */
+	{
+		g_autoptr(LfRoadRoute) painted = lf_living_painted_route(roads, route);
+
+		lf_living_group_set_route(group, painted != NULL ? painted : route);
+	}
 	roll_party(self, group);
 	g_ptr_array_add(self->groups, group);
 	emit_spawned(self, group);
@@ -2028,8 +2035,9 @@ lf_living_get_caravan_shop(
 	g_return_val_if_fail(LF_IS_LIVING(self), NULL);
 	g_return_val_if_fail(LF_IS_LIVING_GROUP(group), NULL);
 
-	if (group->kind != LF_LIVING_GROUP_CARAVAN || group->state == LF_LIVING_STATE_ROUTED ||
-	    group->state == LF_LIVING_STATE_FIGHTING) {
+	/* G2: travellers peddle too (a pedlar's pack, a small purse) */
+	if ((group->kind != LF_LIVING_GROUP_CARAVAN && group->kind != LF_LIVING_GROUP_TRAVELLER) ||
+	    group->state == LF_LIVING_STATE_ROUTED || group->state == LF_LIVING_STATE_FIGHTING) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "living: party %u does not trade now", group->id);
 		return NULL;
 	}
@@ -2039,19 +2047,28 @@ lf_living_get_caravan_shop(
 		return NULL;
 	}
 	key = LF_LIVING_CARAVAN_KEY_BASE + (gint)group->id;
+	/* G2: a pedlar's purse, from its seed (no draw: the roads' stream
+	 * stays as it was), the first time it trades */
+	if (group->kind == LF_LIVING_GROUP_TRAVELLER && group->gold <= 0 && !group->peddled) {
+		group->gold = PEDLAR_PURSE_MIN + (gint)(group->seed % (guint32)(PEDLAR_PURSE_MAX - PEDLAR_PURSE_MIN + 1));
+		group->peddled = TRUE;
+	}
 	shop = lf_economy_get_shop(economy, key);
-	if (shop != NULL)
-		return shop;
-
-	/* --- a general store of the caravan's quality --- */
-	memset(&info, 0, sizeof(info));
-	info.key = key;
-	info.building_type = LF_BUILDING_TYPE_GENERAL_STORE;
-	info.quality = MAX(group->quality, 1);
-	info.name_seed = group->seed;
-	shop = lf_economy_add_shop(economy, &info);
-	if (shop == NULL)
+	if (shop == NULL) {
+		/* --- a general store of the caravan's quality (a pedlar's: the lowest) --- */
+		memset(&info, 0, sizeof(info));
+		info.key = key;
+		info.building_type = LF_BUILDING_TYPE_GENERAL_STORE;
+		info.quality = group->kind == LF_LIVING_GROUP_TRAVELLER ? 1 : MAX(group->quality, 1);
+		info.name_seed = group->seed;
+		shop = lf_economy_add_shop(economy, &info);
+	}
+	if (shop == NULL) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "living: the economy made no shop");
+		return NULL;
+	}
+	/* G2: the party's gold is the merchant's purse: it buys no more */
+	lf_shop_set_purse(shop, MAX(group->gold, 0));
 	return shop;
 }
 
@@ -2575,9 +2592,12 @@ on_activate(
 	group = lf_living_pick(self, eye, dir, LF_LIVING_REACH, &body);
 	if (group == NULL || is_hostile(group))
 		return FALSE;
-	if (group->kind == LF_LIVING_GROUP_CARAVAN) {
-		/* the wagon (its horse, the last body) holds the goods; its people the merchant */
-		if (!lf_living_request_trade(self, group, body + 1 == group->bodies->len, &error))
+	if (group->kind == LF_LIVING_GROUP_CARAVAN || group->kind == LF_LIVING_GROUP_TRAVELLER) {
+		/* the wagon (its horse, the last body) holds the goods; its people the
+		 * merchant; G2: a traveller's pack is a pedlar's goods */
+		if (!lf_living_request_trade(self, group,
+		                             group->kind == LF_LIVING_GROUP_TRAVELLER || body + 1 == group->bodies->len,
+		                             &error))
 			post(self, group->state == LF_LIVING_STATE_FIGHTING ? LF_TR("Not now, we are under attack!")
 			                                                    : LF_TR("We have nothing to trade."));
 		return TRUE;

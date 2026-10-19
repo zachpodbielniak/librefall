@@ -417,6 +417,23 @@ lf_npc_manager_set_draw_func(
 	GDestroyNotify  destroy
 );
 
+/**
+ * lf_npc_manager_get_pose_count:
+ * @self: an #LfNpcManager
+ * @seated: %TRUE for the seated patrons, %FALSE for the lying sleepers
+ *
+ * The gaps unit (G2): under `living.schedules` sleepers lie on their
+ * beds (their flat laid on the bed's top) and a tavern's patrons sit on
+ * its chairs and benches (their billboard sunk into the seat).
+ *
+ * Returns: how many were placed so (since the manager was made)
+ */
+guint
+lf_npc_manager_get_pose_count(
+	LfNpcManager *self,
+	gboolean      seated
+);
+
 G_END_DECLS
 
 #endif /* LF_NPC_MANAGER_H */

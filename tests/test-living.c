@@ -388,6 +388,8 @@ test_schedules_sleep(void)
 	}
 	g_assert_cmpuint(asleep, ==, 2);
 	g_assert_cmpuint(on_bed, ==, 1);   /* one bed: the other sleeps where they stand */
+	/* G2: the one on the bed lies on it (its flat laid on the bed's top) */
+	g_assert_cmpuint(lf_npc_manager_get_pose_count(npcs, FALSE), ==, 1);
 	g_assert_nonnull(sleeper);
 	g_assert_true(lf_npc_manager_click(npcs, f.session, sleeper, LF_ACTIVATION_MODE_TALK, &error));
 	g_assert_no_error(error);
@@ -959,12 +961,37 @@ test_trade(
 	g_assert_cmpuint(f->trades, ==, 2);
 	g_assert_true(f->goods);
 
-	/* --- refusals: travellers have no shop; a caravan under attack does not trade --- */
+	/* --- G2: the purse is the merchant's: it pays no more --- */
+	g_assert_cmpint(lf_shop_get_purse(shop), ==, lf_living_group_get_gold(caravan));
+	{
+		g_autoptr(LfHookEvent) drain = NULL;
+
+		drain = lf_hook_event_new(LF_HOOK_ITEM_SOLD);
+		lf_hook_event_set_int(drain, "building-key", lf_shop_get_building(shop)->key);
+		lf_hook_event_set_int(drain, "price", lf_living_group_get_gold(caravan));
+		(void)lf_hook_bus_emit(f->world.hooks, drain);
+		g_assert_cmpint(lf_living_group_get_gold(caravan), ==, 0);
+		g_assert_true(lf_living_get_caravan_shop(f->living, caravan, NULL) == shop);
+		g_assert_cmpint(lf_shop_get_purse(shop), ==, 0);
+	}
+
+	/* --- G2: travellers peddle with a small purse --- */
 	travellers = lf_living_spawn(f->living, LF_LIVING_GROUP_TRAVELLER, "Beta", "Gamma", &error);
 	g_assert_no_error(error);
-	g_assert_null(lf_living_get_caravan_shop(f->living, travellers, &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
-	g_clear_error(&error);
+	{
+		LfShop *pack;
+
+		pack = lf_living_get_caravan_shop(f->living, travellers, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(pack);
+		g_assert_true(pack != shop);
+		g_assert_cmpint(lf_shop_get_quality(pack), ==, 1);
+		g_assert_cmpint(lf_shop_get_purse(pack), >=, 20);
+		g_assert_cmpint(lf_shop_get_purse(pack), <=, 100);
+		g_assert_cmpint(lf_shop_get_purse(pack), ==, lf_living_group_get_gold(travellers));
+	}
+
+	/* --- refusals: a caravan under attack does not trade --- */
 	g_assert_true(lf_living_attack(f->living, caravan, &error));
 	g_assert_no_error(error);
 	g_assert_false(lf_living_request_trade(f->living, caravan, TRUE, &error));
