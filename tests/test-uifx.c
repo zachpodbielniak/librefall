@@ -17,6 +17,7 @@
 #include "fixtures/lf-test-items.h"
 #include "fixtures/lf-test-m5.h"
 #include "fixtures/lf-test-session.h"
+#include "effects/lf-decals-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -886,6 +887,62 @@ test_options(void)
 	g_assert_nonnull(error);
 }
 
+/*
+ * gaps G8 (U14.5): a decal is lit through the light set: the sun's Lambert
+ * term on its normal, a point light's reach, the ambient floor, and the
+ * uniform shade without lights.
+ */
+static void
+test_decal_light(void)
+{
+	g_autoptr(LrgLightSet) lights = lrg_light_set_new();
+	GrlColor ambient = { 40, 40, 60, 255 };
+	GrlColor sun = { 255, 240, 200, 255 };
+	GrlColor torch = { 255, 150, 60, 255 };
+	GrlVector3 down = { 0.0f, -1.0f, 0.0f };
+	LfDecal floor_decal;
+	LfDecal wall_decal;
+	gfloat out[3];
+	gfloat dark[3];
+
+	memset(&floor_decal, 0, sizeof(floor_decal));
+	floor_decal.position[0] = 0.0f;
+	floor_decal.position[1] = 0.0f;
+	floor_decal.position[2] = 0.0f;
+	floor_decal.normal[1] = 1.0f;
+	wall_decal = floor_decal;
+	wall_decal.normal[1] = 0.0f;
+	wall_decal.normal[0] = 1.0f;
+
+	/* no lights: the uniform shade */
+	lf_decals_light_at(&floor_decal, NULL, 0.6f, out);
+	g_assert_cmpfloat_with_epsilon(out[0], 0.6f, 1e-5f);
+	g_assert_cmpfloat_with_epsilon(out[2], 0.6f, 1e-5f);
+
+	/* ambient only: the floor and the wall get the same dim light */
+	lrg_light_set_set_ambient(lights, &ambient);
+	lf_decals_light_at(&floor_decal, lights, 1.0f, out);
+	lf_decals_light_at(&wall_decal, lights, 1.0f, dark);
+	g_assert_cmpfloat_with_epsilon(out[0], 40.0f / 255.0f, 0.02f);
+	g_assert_cmpfloat_with_epsilon(out[2], 60.0f / 255.0f, 0.02f);
+	g_assert_cmpfloat_with_epsilon(out[0], dark[0], 1e-4f);
+
+	/* the sun shines straight down: the floor takes its full term, the wall (edge on) none */
+	lrg_light_set_set_directional(lights, &down, &sun);
+	lf_decals_light_at(&floor_decal, lights, 1.0f, out);
+	lf_decals_light_at(&wall_decal, lights, 1.0f, dark);
+	g_assert_cmpfloat(out[0], >, 0.9f);
+	g_assert_cmpfloat(out[0], >, dark[0] + 0.5f);
+
+	/* a torch beside the wall decal lights it, warmly (red over blue) */
+	lrg_light_set_set_directional(lights, NULL, NULL);
+	lrg_light_set_add_point_light(lights, 3.0, 0.0, 0.0, &torch, 20.0f);
+	lrg_light_set_select(lights, 0.0, 1.0, 0.0);
+	lf_decals_light_at(&wall_decal, lights, 1.0f, out);
+	g_assert_cmpfloat(out[0], >, dark[0] + 0.1f);
+	g_assert_cmpfloat(out[0], >, out[2]);
+}
+
 int
 main(
 	int   argc,
@@ -905,6 +962,7 @@ main(
 	g_test_add_func("/uifx/widgets/session", test_widget_session);
 	g_test_add_func("/uifx/torch-flicker", test_torch_flicker);
 	g_test_add_func("/uifx/options", test_options);
+	g_test_add_func("/uifx/decal-light", test_decal_light);
 
 	return g_test_run();
 }
