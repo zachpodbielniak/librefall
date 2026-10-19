@@ -99,6 +99,11 @@ static gboolean   opt_license = FALSE;
 static gint       opt_multibox = 0;
 /* the modern UI for this run (lf_config_apply_modern_ui()), not saved */
 static gboolean   opt_modern_ui = FALSE;
+/* M22 (U22.2): the MCP server (docs/control/mcp.org) */
+static gboolean   opt_mcp = FALSE;
+static gchar     *opt_mcp_socket = NULL;
+static gboolean   opt_mcp_stdio = FALSE;
+static gchar     *opt_mcp_http = NULL;
 
 static GOptionEntry entries[] = {
 	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
@@ -220,6 +225,17 @@ static GOptionEntry entries[] = {
 	{ "tab-targeting", 0, 0, G_OPTION_ARG_NONE, &opt_tab_targeting,
 	  "Play with tab targeting for this run (combat.tab-targeting): click or Tab to target, "
 	  "right-click to auto-attack, a focus, /assist and /startattack macros", NULL },
+	{ "mcp", 0, 0, G_OPTION_ARG_NONE, &opt_mcp,
+	  "Serve MCP (AI agents play this character) on a Unix socket: "
+	  "$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock (librefall-mcp relays to it)", NULL },
+	{ "mcp-socket", 0, 0, G_OPTION_ARG_FILENAME, &opt_mcp_socket,
+	  "Serve MCP on this Unix socket (implies --mcp)", "PATH" },
+	{ "mcp-stdio", 0, 0, G_OPTION_ARG_NONE, &opt_mcp_stdio,
+	  "Serve one MCP client on standard input and output (headless agents; other output goes "
+	  "to standard error)", NULL },
+	{ "mcp-http", 0, 0, G_OPTION_ARG_STRING, &opt_mcp_http,
+	  "Serve MCP over HTTP on [HOST:]PORT (127.0.0.1 by default; another host needs "
+	  "$LIBREFALL_MCP_TOKEN)", "[HOST:]PORT" },
 	{ NULL }
 };
 
@@ -286,6 +302,8 @@ static const gchar help_description[] =
 	"  librefall --load quicksave\n"
 	"  librefall --new-game --import-classic 0\n"
 	"  librefall --list-classic-saves\n"
+	"  librefall --profile wren --mcp      (agents attach with librefall-mcp --instance wren)\n"
+	"  librefall --no-window --load wren --mcp-stdio\n"
 	"  librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity\n"
 	"  librefall --no-window --new-game --start-quest M0B00Y16 --frames 600\n"
 	"  librefall --list-saves --saves-dir ~/games/librefall-saves\n"
@@ -1653,6 +1671,67 @@ print_classic_saves(const gchar *arena2)
 }
 
 /*
+ * print_to_stderr:
+ * --mcp-stdio: stdout carries the MCP client's messages, so everything
+ * librefall prints goes to stderr instead.
+ */
+static void
+print_to_stderr(const gchar *text)
+{
+	fputs(text, stderr);
+}
+
+/*
+ * start_mcp:
+ * M22 (U22.2): --mcp / --mcp-socket / --mcp-stdio / --mcp-http.  The
+ * server is named after --profile (else the process id) and serves the
+ * session for the whole run.  Returns NULL when none was asked for, or
+ * with @error set when one could not start.
+ */
+static LfMcpServer *
+start_mcp(
+	LfSession  *session,
+	GError    **error
+){
+	g_autoptr(LfMcpServer) mcp = NULL;
+
+	if (!opt_mcp && opt_mcp_socket == NULL && !opt_mcp_stdio && opt_mcp_http == NULL)
+		return NULL;
+	mcp = lf_mcp_server_new(session);
+	lf_mcp_server_set_instance(mcp, opt_profile);
+	if ((opt_mcp || opt_mcp_socket != NULL) && !lf_mcp_server_listen_socket(mcp, opt_mcp_socket, error))
+		return NULL;
+	if (opt_mcp_stdio && !lf_mcp_server_serve_stdio(mcp, error))
+		return NULL;
+	if (opt_mcp_http != NULL) {
+		g_autofree gchar *host = NULL;
+		const gchar *colon;
+		const gchar *port_text;
+		gchar *end;
+		guint64 port;
+
+		/* [HOST:]PORT; an IPv6 host is [::1]:PORT */
+		colon = strrchr(opt_mcp_http, ':');
+		port_text = colon != NULL ? colon + 1 : opt_mcp_http;
+		if (colon != NULL) {
+			host = g_strndup(opt_mcp_http, (gsize)(colon - opt_mcp_http));
+			if (host[0] == '[' && host[strlen(host) - 1] == ']') {
+				memmove(host, host + 1, strlen(host) - 2);
+				host[strlen(host) - 2] = '\0';
+			}
+		}
+		port = g_ascii_strtoull(port_text, &end, 10);
+		if (*port_text == '\0' || *end != '\0' || port > G_MAXUINT16) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "--mcp-http %s: not [HOST:]PORT", opt_mcp_http);
+			return NULL;
+		}
+		if (!lf_mcp_server_listen_http(mcp, host, (guint)port, NULL, error))
+			return NULL;
+	}
+	return g_steal_pointer(&mcp);
+}
+
+/*
  * run_new_game:
  * The default run: an LfSession started with LfNewGame (start.* options,
  * StartNewCharacter rules), or with --load SLOT restored from a save
@@ -1688,6 +1767,7 @@ run_new_game(
 	g_autoptr(LfNewGameOptions) options = NULL;
 	g_autoptr(LfFrontEnd) front_end = NULL;
 	g_autoptr(GError) error = NULL;
+	g_autoptr(LfMcpServer) mcp = NULL;
 	ScriptLoad load;
 	NewGameExtras extras;
 	const gchar *title;
@@ -1703,6 +1783,13 @@ run_new_game(
 	if (session == NULL) {
 		g_printerr("librefall: %s\n", error->message);
 		return LF_EXIT_NO_DATA;
+	}
+
+	/* --- M22 (U22.2): the MCP server, from the first frame on --- */
+	mcp = start_mcp(session, &error);
+	if (mcp == NULL && error != NULL) {
+		g_printerr("librefall: MCP: %s\n", error->message);
+		return LF_EXIT_CONFIG;
 	}
 
 	/* --- --start-quest, --import-classic: after the new game starts --- */
@@ -1795,8 +1882,9 @@ run_new_game(
 
 		/* a script that failed or quit from its top level skips the loop */
 		exit_code = LF_EXIT_OK;
+		/* an MCP client plays until it quits the game (or goes away, on stdio) */
 		if (!lf_session_get_quit_requested(session, NULL) &&
-		    (opt_frames > 0 || opt_script != NULL) &&
+		    (opt_frames > 0 || opt_script != NULL || mcp != NULL) &&
 		    !lf_session_run_headless(session, (guint)opt_frames, &error)) {
 			g_printerr("librefall: %s\n", error->message);
 			exit_code = LF_EXIT_GAME;
@@ -2087,6 +2175,9 @@ main(
 
 	if (opt_verbose)
 		g_setenv("G_MESSAGES_DEBUG", "all", TRUE);
+	/* M22 (U22.2): stdout belongs to the MCP client */
+	if (opt_mcp_stdio)
+		g_set_print_handler(print_to_stderr);
 
 	if (opt_version) {
 		g_print("librefall %s\n", lf_get_version());
@@ -2373,6 +2464,8 @@ main(
 	g_free(opt_dfu_path);
 	g_strfreev(opt_start_quest);
 	g_strfreev(opt_set);
+	g_free(opt_mcp_socket);
+	g_free(opt_mcp_http);
 
 	return status;
 }

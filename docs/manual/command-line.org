@@ -101,6 +101,17 @@ These start a viewer of a place instead of a game (no character, no quests):
 | =--fixed-dt S= | a fixed simulation step in seconds (=debug.fixed-dt=) |
 | =--perf-log FILE= | write the frame timing breakdown to FILE, =-= for standard error (=debug.perf-log=; [[file:troubleshooting.org][troubleshooting.org]]) |
 
+* AI agents (MCP)
+
+| Option | Effect |
+|--------+--------|
+| =--mcp= | serve the Model Context Protocol so an AI agent plays this character: a Unix socket at =$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock= (=PROFILE= is =--profile=, else =pid<N>=); agent hosts reach it through =librefall-mcp --instance PROFILE= (M22; [[file:../control/mcp.org][control/mcp.org]]).  A second game on the same profile is refused (exit 3) |
+| =--mcp-socket PATH= | serve MCP on this socket instead (implies =--mcp=) |
+| =--mcp-stdio= | serve one MCP client on standard input and output (an agent host starts the game itself, usually with =--no-window=); everything librefall prints goes to standard error, and the client closing the stream quits the game |
+| =--mcp-http [HOST:]PORT= | serve MCP over HTTP on =127.0.0.1:PORT= (or =HOST=; =[::1]:PORT= for IPv6; port 0 picks one); any address but loopback needs a token in =LIBREFALL_MCP_TOKEN= |
+
+The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, =--spawn -- OPTIONS=) and the =/librefall= agent skill go with it ([[file:../control/skill.org][control/skill.org]]).
+
 * Information
 
 | Option | Effect |
@@ -120,6 +131,8 @@ These start a viewer of a place instead of a game (no character, no quests):
 | =XDG_CONFIG_HOME=, =XDG_DATA_HOME=, =XDG_CACHE_HOME= | where the configuration, saves and mods, and caches go |
 | =LIBREFALL_DATADIR= | the installed data directory (=/usr/share= in a package); the AppImage's =AppRun= points it into the image ([[file:../packaging/appimage.org][packaging/appimage.org]]) |
 | =LIBREFALL_SANDBOX_OUTER= | set by the =sandbox.bubblewrap= layer inside bubblewrap so the game does not wrap itself again; not for users |
+| =LIBREFALL_MCP_SOCKET= | the socket =--mcp= listens on and =librefall-mcp= connects to (over the profile's) |
+| =LIBREFALL_MCP_TOKEN= | the bearer token =--mcp-http= requires from clients |
 | =XR_RUNTIME_JSON= | the OpenXR loader's runtime manifest for =--vr= (else the active runtime of =/etc/xdg/openxr/1/= or =~/.config/openxr/1/=) |
 
 * Exit status
@@ -147,6 +160,7 @@ librefall --new-game --quick-start                    # straight into Privateer'
 librefall --modern-ui --new-game -s ui.hud-text-scale=1.25   # the modern UI, larger HUD text, nothing saved
 librefall --vr --new-game -s vr.turn=smooth          # in a VR headset, smooth turning
 librefall --sandbox --new-game                        # sandboxed: no programs, writes only to saves
+librefall --profile wren --mcp                        # an AI agent can play wren (librefall-mcp --instance wren)
 librefall --sandbox -s sandbox.bubblewrap=auto        # and inside bubblewrap when installed
 librefall --vr --no-window --frames 0                 # is the headset ready? (exit 0 or 9)
 librefall -s start.skip-intro=true -s start.skip-chargen=true

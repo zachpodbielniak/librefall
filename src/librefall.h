@@ -787,6 +787,9 @@
 /* tab targeting: the target, the focus, auto-attack (combat.tab-targeting) */
 #include "combat/lf-targeting.h"
 
+/* M22 (U22.2): the MCP server, AI agents playing a character */
+#include "mcp/lf-mcp-server.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

@@ -344,6 +344,10 @@ The immersive footsteps (=src/audio/lf-footsteps.c=, U14.6) port Immersive Foots
 
 The music synthesizer (=LrgMidiSynth=, M4 U4.4) is libregnum code built on the vendored, unmodified TinySoundFont (=tsf.h=, MIT) and TinyMidiLoader (=tml.h=, zlib) by Bernhard Schelling; their revision, checksums and license texts are recorded in libregnum (=docs/modules/audio/midi-synth.org=, =src/audio/vendor/=).  librefall itself contains no copy.
 
+** Submodules of librefall
+
+=deps/mcp-glib= (M22 U22.2, the MCP server's protocol library, [[file:control/mcp.org][control/mcp.org]]) is mcp-glib by Zach Podbielniak, AGPL-3.0-or-later like librefall, unmodified; it is linked into =liblibrefall.so= ([[file:building.org][building.org]] "One copy of mcp-glib").  No other project's code is ported for the MCP server: the tools, resources, prompts and the =librefall-mcp= relay are librefall's own.
+
 ** Independently written
 
 The parkour of M10 (=src/physics/lf-parkour.c=, =src/physics/lf-motor-parkour.c=, U10.4) ports the behaviour of Daggerfall Online's Parkour-Arc ("Enhanced Climbing", =src/player/parkour.js=, the parkour step of =src/player/motor.js=; Copyright (c) 2026 Lattymoy, MIT: its =LICENSE= was checked before porting): the reach, catch, grip, shimmy, mantle, vault and leap laws keep its constants, and the ledge sensor, the edge for the climb down, the running leap's drop and the move planners keep its stages, written anew in C over librefall's collision world.  The first-person hands (=src/ui/lf-parkour-hands.c=) re-derive its CLIMB4 hand poses (=src/combat/climbHands.js=) as our own procedural shapes; no art is used.  The MIT notice is in both files' headers; see [[file:physics/parkour.org][physics/parkour.org]].

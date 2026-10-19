@@ -33,7 +33,7 @@ On the host (=packaging/distrobox.sh=):
 1. creates the box, or reuses one of that name;
 2. copies the sources into =build/distrobox/<box>/= with =packaging/export-sources.sh= (tracked and untracked-not-ignored files of librefall and of =LIBREGNUM_DIR= with its submodules; content compared, so a rerun copies only what changed and the box's make stays incremental; files that stopped being sources are removed);
 3. runs itself inside the box with =--inside= under =env -i= and a plain system =PATH= (distrobox forwards the host's environment, and a host =PKG_CONFIG_PATH= or =PATH= into linuxbrew or nix would make the build find the host's libraries);
-4. exports =librefall=, =lf-dump= (and =librefall-server= when built) to =~/bin/export= (=--export-path DIR=, =--no-export=) with =distrobox-export --bin=.
+4. exports =librefall=, =lf-dump=, =librefall-mcp= (and =librefall-server= when built) to =~/bin/export= (=--export-path DIR=, =--no-export=) with =distrobox-export --bin=.
 
 In the box: checks that the box is the distribution it should be; installs the packages with =packaging/install-deps.sh --yes= (Arch upgrades first: a bare =pacman -S= on stale databases is a partial upgrade), stamped with a hash of =deps.yaml= and the installer so reruns skip it (=--force-packages=); =make all PREFIX=/usr=; =make install= of librefall and libregnum into a fresh staging directory as the user; copies it over =/= and prunes the files the previous install had and this one does not (a manifest in =/usr/share/librefall/distrobox-manifest=); =ldconfig=.
 

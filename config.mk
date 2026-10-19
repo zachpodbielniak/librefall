@@ -132,9 +132,24 @@ GRAYLIB_DIR := $(LIBREGNUM_DIR)/deps/graylib
 YAMLGLIB_DIR := $(LIBREGNUM_DIR)/deps/yaml-glib
 CRISPY_DIR := $(LIBREGNUM_DIR)/deps/crispy
 
+# M22 (U22.2): mcp-glib, the Model Context Protocol library, is librefall's
+# own submodule (deps/mcp-glib).  libregnum vendors a copy too
+# (deps/libregnum/deps/mcp-glib) for its opt-in debugging server; only
+# ONE copy may be compiled and linked, so librefall's is the canonical one:
+# its static archive goes whole into liblibrefall.so (tools and tests take
+# the symbols from there), and libregnum's sub-make is handed
+# MCP_GLIB_DIR so that, should its MCP=1 ever be turned on, it builds
+# against this same checkout instead of its own (the cmacs arrangement).
+# See docs/building.org "One copy of mcp-glib".
+MCP_GLIB_DIR ?= $(PROJECT_ROOT)/deps/mcp-glib
+MCP_GLIB_LIB := $(MCP_GLIB_DIR)/build/libmcp-glib-1.0.a
+MCP_CFLAGS := -isystem $(MCP_GLIB_DIR)/src
+
 # Flags forwarded to the libregnum sub-make.  Steam/CAD/MCP are not needed
-# by librefall, keep them off so the dependency build stays lean.
+# by librefall, keep them off so the dependency build stays lean (MCP=0:
+# librefall serves MCP itself, src/mcp/, on its own mcp-glib).
 LRG_MAKE_FLAGS := DEBUG=$(DEBUG) SANITIZE=$(SANITIZED) STEAM=0 CAD=0 MCP=0 \
+	MCP_GLIB_DIR=$(MCP_GLIB_DIR) \
 	BUILD_GIR=$(BUILD_GIR) BUILD_EXAMPLES=0 BUILD_TESTS=0
 
 # =============================================================================
@@ -142,6 +157,10 @@ LRG_MAKE_FLAGS := DEBUG=$(DEBUG) SANITIZE=$(SANITIZED) STEAM=0 CAD=0 MCP=0 \
 # =============================================================================
 
 DEPS_REQUIRED := glib-2.0 gobject-2.0 gio-2.0 gmodule-2.0 json-glib-1.0 yaml-0.1
+# M22 (U22.2): what mcp-glib links (its stdio/socket transports need
+# gio-unix, its HTTP and WebSocket ones libsoup and libdex); all three are
+# already in packaging/deps.yaml's glib group for libregnum.
+DEPS_REQUIRED += gio-unix-2.0 libsoup-3.0 libdex-1
 
 define check_dep
 $(if $(shell $(PKG_CONFIG) --exists $(1) && echo yes),,$(error Missing dependency: $(1) (install the Fedora -devel package providing $(1).pc)))
@@ -274,7 +293,7 @@ DEFINE_CFLAGS := -D_GNU_SOURCE \
 CFLAGS_INC := -I$(PROJECT_ROOT)/src
 
 BASE_CFLAGS := $(CSTD) $(WARN_CFLAGS) $(OPT_CFLAGS) $(SAN_FLAGS) \
-	$(DEFINE_CFLAGS) $(CFLAGS_INC) $(LRG_CFLAGS) $(LRG_FEATURE_CFLAGS) $(DEP_CFLAGS)
+	$(DEFINE_CFLAGS) $(CFLAGS_INC) $(LRG_CFLAGS) $(MCP_CFLAGS) $(LRG_FEATURE_CFLAGS) $(DEP_CFLAGS)
 
 LIB_CFLAGS := $(BASE_CFLAGS) -fPIC -DLIBREFALL_COMPILATION
 
@@ -283,7 +302,10 @@ LIB_CFLAGS := $(BASE_CFLAGS) -fPIC -DLIBREFALL_COMPILATION
 LRG_LIBS := -L$(LRG_LIBDIR) -llibregnum -Wl,-rpath,$(LRG_LIBDIR)
 
 LIB_LDFLAGS := -shared -Wl,-soname,liblibrefall.so.$(SO_VERSION) $(SAN_FLAGS)
-LIB_LIBS := $(LRG_LIBS) $(LRG_FEATURE_LIBS) $(DEP_LIBS) -lm
+# mcp-glib whole: the MCP client the tests and tools use lives in the
+# library too, so nothing links a second copy
+LIB_LIBS := $(LRG_LIBS) -Wl,--whole-archive $(MCP_GLIB_LIB) -Wl,--no-whole-archive \
+	$(LRG_FEATURE_LIBS) $(DEP_LIBS) -lm
 
 # Executables and tests link the shared librefall and export their symbols
 # dynamically so C configs can call back into the host.
@@ -313,6 +335,7 @@ show-config:
 	@echo "  OUTDIR       = $(OUTDIR)"
 	@echo "  LIBREGNUM    = $(LIBREGNUM_DIR)"
 	@echo "  LRG_LIBDIR   = $(LRG_LIBDIR)"
+	@echo "  MCP_GLIB_DIR = $(MCP_GLIB_DIR)"
 	@echo "  BUILD_GIR    = $(BUILD_GIR)"
 	@echo "  ASAN/UBSAN   = $(ASAN)/$(UBSAN)"
 	@echo "  scripting    = lua=$(HAS_LUAJIT) python=$(HAS_PYTHON) gjs=$(HAS_GJS) gi=$(HAS_GI) crispy=$(HAS_CRISPY)"
