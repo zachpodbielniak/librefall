@@ -440,6 +440,27 @@ guint
 lf_ui_manager_get_skin_switch_count(LfUiManager *self);
 
 /**
+ * lf_ui_manager_resolve:
+ * @self: an #LfUiManager
+ *
+ * Resolves every frame's anchors again on the canvas of the last
+ * lf_ui_manager_layout() (for a pass that moved frames after the layout,
+ * such as the HUD layout's, #LfUiManager::laid-out).
+ */
+void
+lf_ui_manager_resolve(LfUiManager *self);
+
+/**
+ * LfUiManager::laid-out:
+ * @self: the manager
+ *
+ * Emitted at the end of every lf_ui_manager_layout(), every frame's
+ * rectangle resolved: handlers may move frames by their measured
+ * rectangles and call lf_ui_manager_resolve() (the HUD layout, see
+ * docs/ui/hud-layout.org).
+ */
+
+/**
  * LfUiManager::skin-changed:
  * @self: the manager
  * @skin: the skin now active

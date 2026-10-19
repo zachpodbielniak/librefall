@@ -1,50 +1,95 @@
 #+title: HUD layout
-#+description: Moving, locking, hiding and resetting every HUD piece: LfHudLayout over libregnum's LrgHudLayout, how the older pieces are moved, the layout editor window and the account's hud-layout.yaml
+#+description: Where every HUD piece sits: the regions and their flow (no piece covers another), moving, locking, hiding and resetting pieces, the layout editor window and the account's hud-layout.yaml
 #+authors: Zach Podbielniak
 #+categories: librefall ui hud m8
 #+created: 2026-10-17T18:00:00-04:00
-#+updated: 2026-10-17T18:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-19T12:00:00-04:00
+#+version: 0.2.0
 
 M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player arranges the HUD: every piece can be moved, locked in place, hidden and reset, in the layout editor (=hud-layout=, End) or from scripts; the arrangement is the account's and kept in a small YAML file.  The pieces themselves are [[file:hud-pieces.org][hud-pieces.org]].
 
 * The pieces
 
-| Id | Label | Frame | Placed by |
-|----+-------+-------+-----------|
-| =compass= | Compass | =HudCompass= | its module ([[file:hud.org][hud.org]]) |
-| =vitals= | Vitals | =HudVitals= | its module |
-| =messages= | Messages | =HudMessages= | its module |
-| =mode-icon= | Mode icon | =HudModeIcon= | its module ([[file:hud-extras.org][hud-extras.org]]) |
-| =quest-tracker= | Quest tracker | =HudQuestTracker= | its module ([[file:../quests/quest-log.org][quests/quest-log.org]]) |
-| =quest-herald= | Herald | =HudQuestHerald= | its module |
-| =action-bars= | Action bars | =HudActionBars= | its module ([[file:action-bars.org][action-bars.org]]) |
-| =world-tooltip= | Tooltip | =HudWorldTooltip= | the layout: centre, 32 below |
-| =quick-loot= | Quick loot | =HudQuickLoot= | the layout: centre, 100 right, 8 up |
-| =target-frame= | Target | =HudTargetFrame= | the layout: top, 30 down |
-| =pickup-feed= | Pickups | =HudPickupFeed= | the layout: bottom right, 4 in, 34 up |
-| =mode-wheel= | Mode wheel | =HudModeWheel= | the layout: centre |
-| =survival= | Survival | =HudSurvival= | the layout: bottom left, 4 in, 60 up (M13; [[file:../survival/survival.org][survival/survival.org]]) |
+Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame tree whose drawing is the piece) or in pixels by the game (no frame: it claims its place, below).  Each has a region in the classic and the modern arrangement, an order in that region and a priority (what stays when space is short).
 
-Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (placed by the layout).
+| Id | Label | Frame | Classic | Modern | Order | Priority |
+|----+-------+-------+---------+--------+-------+----------|
+| =compass= | Compass | =HudCompass= | none (Daggerfall's corner) | right | 0 | 90 |
+| =vitals= | Vitals | =HudVitals= | none (Daggerfall's corner) | unit | 0 | 100 |
+| =messages= | Messages | =HudMessages= | banner | banner | 10 | 89 |
+| =mode-icon= | Mode icon | =HudModeIcon= | none (beside the vitals) | unit | 1 | 40 |
+| =quest-tracker= | Quest tracker | =HudQuestTracker= | right | right | 30 | 45 |
+| =quest-herald= | Herald | =HudQuestHerald= | banner | banner | 20 | 44 |
+| =action-bars= | Action bars | =HudActionBars= | bottom | bottom | 10 | 86 |
+| =world-tooltip= | Tooltip | =HudWorldTooltip= | crosshair | crosshair | 0 | 84 |
+| =quick-loot= | Quick loot | =HudQuickLoot= | crosshair-right | crosshair-right | 0 | 90 |
+| =target-frame= | Target | =HudTargetFrame= | banner | target | 12 | 88 |
+| =pickup-feed= | Pickups | =HudPickupFeed= | bottom-right | bottom-right | 20 | 30 |
+| =mode-wheel= | Mode wheel | =HudModeWheel= | overlay | overlay | | |
+| =crosshair= | Crosshair | =HudCrosshair= | none (stays centred) | none | | |
+| =large-hud= | Large HUD | =HudLarge= | none (docked at the bottom) | none | | |
+| =effects= | Effects | =HudActiveEffectsSelf= | none (Daggerfall's (27, 16)) | right | 10 | 65 |
+| =effects-others= | Other effects | =HudActiveEffectsOthers= | bottom-left | right | 11 | 55 |
+| =breath= | Breath | =HudBreath= | bottom-right | right | 5 | 95 |
+| =online-status= | Realm status | (pixels: =lf-feature-online.c=) | right | right | 2 | 25 |
+| =hunt-tracker= | Hunt | =HudHuntTracker= | right | right | 40 | 42 |
+| =focus-frame= | Focus | =HudFocusFrame= (reserved) | banner | target | 14 | 72 |
+| =target-of-target= | Target's target | =HudTargetOfTarget= (reserved) | banner | target | 13 | 68 |
+| =party-frames= | Party | (pixels: =lf-party-game.c=) | unit | unit | 20 | 60 |
+| =escort-faces= | Escorts | =HudEscortFaces= | left | left | 0 | 35 |
+| =debug-line= | Debug line | (pixels: the =hud= feature) | unit | unit | 90 | 5 |
+| =journey= | Journey | (pixels: =lf-game-travel.c=) | banner | banner | 0 | 74 |
+| =boss-bar= | Boss health | (pixels: =lf-game-bigcontent.c=) | banner | banner | 5 | 76 |
+| =loot-banner= | Loot banner | =HudLootBanner= | banner | banner | 30 | 58 |
+| =achievement-toast= | Achievement | =HudAchievementToast= | banner | banner | 40 | 54 |
+| =helm-line= | Helm | (pixels: =lf-game-sea.c=) | banner | banner | 50 | 48 |
+| =naval-line= | Naval | (pixels: =lf-game-sea.c=) | banner | banner | 51 | 47 |
+| =captain-line= | Contract | (pixels: =lf-game-captain.c=) | banner | banner | 52 | 46 |
+| =spirit-banner= | Spirit | =HudSpirit= | bottom | bottom | 30 | 92 |
+| =fishing= | Fishing | =HudFishing= | bottom | bottom | 20 | 86 |
+| =chat-lines= | Chat | (pixels: =lf-feature-online.c=) | bottom-left | bottom-left | 10 | 50 |
+| =condition= | Condition | (pixels: the first-person widgets) | bottom-right | bottom-right | 30 | 20 |
+| =survival= | Survival | =HudSurvival= (added by its module) | bottom-left | bottom-left | 20 | 52 |
+| =status= | Status | =HudStatus= (G9: the respawn penalty, the supply cooldown) | bottom-left | bottom-left | 20 | 60 |
 
-* The model
+Not pieces: what is drawn at points of the world (hit numbers, the quest beacon's and the map pin's labels, name plates, dungeon-sense marks), what covers the whole view (the damage flash, the near-death veil, the riding view, the weather), the large HUD's button tooltip, which follows the pointer, and the windows.
 
-=LfHudLayout= (=hud/lf-hud-layout.h=, held by the session's =LfHud=) wraps libregnum's =LrgHudLayout= ([[file:../../deps/libregnum/docs/modules/hud/index.org][docs/modules/hud]]): per piece the game's default placement (an =LrgHudAnchor= of the canvas and an offset from it) and the player's placement, lock and hidden flag on top.
+Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (an anchored piece: it stays at its anchor and the flowing pieces keep clear of it); a module that wants its piece to flow adds one line, =lf_hud_layout_set_flow(layout, id, classic_region, modern_region, order, priority)=.
 
-- =lf_hud_layout_set_position()=, =lf_hud_layout_move_by()= and =lf_hud_layout_place_rect()= (a drag: the anchor becomes the canvas third the piece's centre lies in, so a piece dragged to the bottom right keeps its distance from that corner on any screen) place a piece; a locked piece refuses all three.
-- =lf_hud_layout_set_hidden()= hides a piece whatever its module shows; =lf_hud_layout_reset()= drops the placement, the lock and the hidden flag of one piece or (=NULL=) all.
-- Pieces their module places learn their default from where the module put them (=lf_hud_layout_learn_default()=, every frame, not saved), so their default is always the classic place.
+* The regions
+
+=lf_hud_layout_solve()= lays the pieces out on the canvas (320x200 at the classic skin's scale, up to 480x270 for the modern and plus skins on large screens; [[file:skins.org][skins.org]]) in two arrangements, chosen by the skin: =classic= (=ui.skin= =classic=: Daggerfall's corners for its own pieces) and =modern= (=modern= and =plus=: an MMO's arrangement).  A region is an edge the pieces align to and a direction they stack in, inside a vertical band of the canvas:
+
+| Region | Aligns to | Stacks | Band (of the height) | For |
+|--------+-----------+--------+----------------------+-----|
+| =unit= | the left edge | down from the top | 0 .. 0.75 | the player's frame, the party frames |
+| =target= | the right of the unit region's first piece | down from the top | 0 .. 0.45 | the target, its target, the focus |
+| =right= | the right edge | down from the top | 0 .. 1 | the compass, effects, status lines, trackers |
+| =banner= | the centre | down from the top, under whatever is there | 0 .. 0.46 | messages, the herald, toasts, banners, boss bars, the journey |
+| =crosshair= | the centre | down from 7 below the centre | 0.5 .. 0.92 | the world tooltip |
+| =crosshair-right= | 10 right of the centre | down from 10 above the centre | 0.25 .. 0.92 | the quick-loot plaque |
+| =bottom= | the centre | up from the bottom | 0 .. 1 | the action bars, the fishing act, the ghost's banner |
+| =bottom-left= | the left edge | up from the bottom | 0.30 .. 1 | the chat, the survival needs, the classic vitals |
+| =bottom-right= | the right edge | up from the bottom | 0.30 .. 1 | the pickup feed, the classic compass, the condition bars |
+| =left= | the left edge | down from 0.30 | 0.25 .. 0.92 | the escorted people's faces |
+| =none= | its anchor, or where its module keeps it | | | the crosshair, the large HUD, mods' pieces |
+| =overlay= | not laid out | | | the mode wheel |
+
+The pass:
+
+1. The player's placements (moved in the editor or by =lf.hud.layout_set=), anchored pieces and the pieces their modules keep in place (the crosshair, a docked large HUD) go first, where they are.
+2. The regions in the order unit, right, target, bottom, bottom-left, bottom-right, left, crosshair, crosshair-right, banner: each region's shown pieces in their order from the region's start, %LF_HUD_LAYOUT_GAP (2) apart; a piece that would cover one already laid out slides further along its region past it.
+3. A piece that leaves its band or the canvas less %LF_HUD_LAYOUT_MARGIN (2) makes room: of it, the pieces stacked before it in its region and the pieces it slid past, the one of lowest priority shrinks to its least height (the quest tracker, the chat and the party frames can: fewer lines) or, already at it, is dropped for this frame; then the pass starts again.  A piece too large for its band alone gives way itself.
+
+So no two laid-out pieces cover each other and all lie inside the canvas, at every window size and HUD text size; when space is short the long lists and the debug line go first, the vitals, the crosshair, the target and the action bars last.  A dropped piece is faded out (its alpha 0, its module keeps updating it) and comes back when there is room.
 
 * Moving the pieces on the screen
 
-=lf_ui_hud_pieces_update()= applies the layout last in every UI update, after the modules' own updates:
+The layout's pass runs when the UI manager has laid every frame out (=LfUiManager::laid-out=, after every module's update): =measure= takes each shown piece's drawn rectangle (the union of what its frame tree draws; the action bars' union of bars), =lf_hud_layout_solve()= places them, and each piece is moved by the difference between where it drew and where it belongs (its own anchors shifted, the action bars through =lf_ui_action_bars_set_offset()=); then the manager resolves its frames again (=lf_ui_manager_resolve()=).  Modules keep placing their frames as they always did; the pass only moves them.
 
-- a piece the layout places gets its anchor and offset (=lf_ui_frame_set_point()= on the canvas);
-- a piece its module places is moved by the difference between the player's placement and where the module put it: its own anchors are saved once and set again shifted (the compass, the vitals, the tracker ...), the action bars through =lf_ui_action_bars_set_offset()= (they anchor their rows every frame, so the offset is applied there; their rectangle is the union of the bars shown, =lf_ui_action_bars_get_bounds()=); without a placement the saved anchors come back;
-- a hidden piece is hidden after its module showed it.
+Pieces drawn in pixels (the realm status, the chat lines, the party frames, the journey strip, the helm, naval and contract lines, the boss bar, the condition bars, the debug line) claim their place every frame they draw: =lf_ui_hud_pieces_claim()= (canvas units) or =lf_ui_hud_pieces_claim_pixels()= hands the size to the next pass and answers with the last pass's place, or =FALSE= when there is none (not drawn); =lf_ui_hud_pieces_draw_line()= does both for a line of text.  Their sizes are designed in canvas units times =ui.hud-text-scale= (=lf_ui_hud_pieces_get_text_pixels()=), so they follow the window's size and the HUD text size as the frames do.  A piece not claimed for four passes (a frame or two) takes no room.
 
-=lf_ui_hud_pieces_get_piece_rect()= keeps every piece's rectangle (where it is, or would be when shown) for the editor.  A piece its module never laid out (a quest tracker that never had a quest) has none yet and no box.
+=LF_HUD_LAYOUT_TRACE= set in the environment prints every piece that gives way and why (debugging).  =lf_ui_hud_pieces_get_piece_rect()= keeps every piece's place for the editor; =lf_ui_hud_pieces_is_laid_out()= says whether the last pass placed it.
 
 * The layout editor
 
@@ -60,7 +105,7 @@ Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label,
 | text size | Text - and Text + (=ui.hud-text-scale= by =LF_UI_HUD_LAYOUT_WINDOW_TEXT_STEP=, 0.25) |
 | close | Done, Escape or End |
 
-The selection is gold, the status line shows the text size.  The toolbar sits at the top, or at the bottom while the selected piece is in the upper half of the screen, so it never covers the piece being placed.  While the editor is open the pieces hide like behind any window; the boxes show where they are.
+The selection is gold, the status line shows the text size.  The toolbar sits at the top, or at the bottom while the selected piece is in the upper half of the screen, so it never covers the piece being placed.  While the editor is open the pieces hide like behind any window; the boxes show where they are: the pass then lays out every piece whose size it has seen, shown now or not (=lf_ui_hud_pieces_set_preview()=), so the boxes are the default arrangement with every piece up, none covering another.  A nudge starts from the piece's place in its region (=lf_hud_layout_learn_default()=).
 
 * The file
 
@@ -78,8 +123,15 @@ pieces:
     hidden: true
 #+end_src
 
-Only pieces with a state are written.  A missing file is the default layout; a bad file (unknown keys or anchors, non-numbers) is refused with =LF_ERROR_INVALID_DATA=, a newer =version= with =LF_ERROR_INCOMPATIBLE=, and the default layout is used with a warning.  It is not part of the save games.  Profiles (U8.6) will keep a layout per profile.
+Only pieces with a state are written.  The file keeps placements, locks and hidden flags only, which the regions did not change, so it stays at version 1: a placement saved before the regions still wins (that piece leaves the flow; the others keep clear of it).  A missing file is the default layout; a bad file (unknown keys or anchors, non-numbers) is refused with =LF_ERROR_INVALID_DATA=, a newer =version= with =LF_ERROR_INCOMPATIBLE=, and the default layout is used with a warning.  It is not part of the save games.  Profiles (U8.6) will keep a layout per profile.
 
 * Tests
 
-=tests/test-hud.c= (=/hud/layout=: pieces, learnt defaults, placements written at once, another layout reading the file, resets, refused files), =tests/test-ui-hud-pieces.c= (=/ui-hud-pieces/layout-moves=: a placed piece, the compass moved without drift and back, hidden, the action bars as one; =/ui-hud-pieces/editor=: boxes, select, lock, drag, hide, reset, text size, Done), libregnum's =tests/test-hud.c=.
+=tests/test-hud-overlap.c= (=/hud-overlap/regions=: every piece at its usual size, both arrangements, 1280x720, 1280x800, 1920x1080, 2560x1440 and 3840x2160, HUD text 1, 1.25, 1.5 and 2, with and without the large HUD: no intersections, all on the canvas, the vitals, compass, crosshair, target, tooltip, breath and action bars always laid out, the messages and the tracker too at text 1 and 1.25; =/hud-overlap/arrangements=: the modern and classic corners; =/hud-overlap/room=: shrinking, dropping, the player's placements, a module's piece flowing by one line, refused input; =/hud-overlap/frames=: the real frames and claims of a synthetic game at the five window sizes and four text sizes and in the classic skin, their drawn rectangles not intersecting), =tests/window/modern-ui.lua= and =modern-ui-720p.lua=, =-deck.lua=, =-1440p.lua=, =-4k.lua=, =-classic.lua= (screenshots of the Hold, the tooltip and plaque, combat with a target at four text sizes, the editor and the town, asserting no overlap through =lf.hud.laid_out()= and =lf.hud.rect()=).  =tests/test-hud.c= (=/hud/layout=: pieces, learnt defaults, placements written at once, another layout reading the file, resets, refused files), =tests/test-ui-hud-pieces.c= (=/ui-hud-pieces/layout-moves=: a placed piece, the compass moved without drift and back, hidden, the action bars as one; =/ui-hud-pieces/editor=: boxes, select, lock, drag, hide, reset, text size, Done), libregnum's =tests/test-hud.c=.
+
+* Seams for other units
+
+- Focus frame and target's target (the tab-targeting unit): =focus-frame= (=HudFocusFrame=) and =target-of-target= (=HudTargetOfTarget=) are registered and reserved in the target region; a frame tree of that name is laid out with no further line.
+- Achievement toast (G7): =achievement-toast= (=HudAchievementToast=) is registered in the banner; G7's own =lf_hud_layout_add_piece()= of the same id fails harmlessly, a =lf_hud_layout_set_flow()= line can change its order or priority.
+- HUD message lines over the target frame (G9, U12.6): messages and the target are both laid out by the regions now (the classic banner stacks them, the modern target has its own region).
+- Layout editor items (G10, U8.4): the editor shows the regions' arrangement as a preview of every known piece.

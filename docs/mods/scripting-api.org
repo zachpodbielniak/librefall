@@ -751,6 +751,8 @@ The session's HUD models (headless too); =rect=, =edit= and =drag= need the game
 | =edit([open])= | opens (or closes) the layout editor: boolean |
 | =drag(id, dx, dy)= | an editor drag of the piece's box (editor open): boolean |
 | =text_scale([value])= | =ui.hud-text-scale= (sets it with a value, 0.5 .. 3) |
+| =laid_out()= | the pieces the last HUD layout pass placed (shown, not hidden by the player, not dropped for room), comma separated; the game window only ([[file:../ui/hud-layout.org][ui/hud-layout.org]]) |
+| =dropped()= | the shown pieces the last pass dropped for lack of room, comma separated; the game window only |
 | =look()= | looks along the crosshair now (the tooltip, the plaque, the target), whatever the options |
 | =tooltip()=, =tooltip_action()=, =tooltip_detail()=, =tooltip_kind()= | the world tooltip after the =world-tooltip= hook, =nil= without one |
 | =loot()= | the plaque's items, one per line, =nil= without a plaque |

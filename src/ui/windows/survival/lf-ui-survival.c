@@ -309,9 +309,13 @@ lf_ui_survival_install(
 
 	/* --- the HUD layout's piece (a duplicate after a reinstall is fine) --- */
 	hud = lf_hud_get_for_session(session);
-	if (hud != NULL && lf_hud_get_layout(hud) != NULL)
+	if (hud != NULL && lf_hud_get_layout(hud) != NULL) {
 		(void)lf_hud_layout_add_piece(lf_hud_get_layout(hud), "survival", "Survival", LF_UI_SURVIVAL_HUD_NAME, TRUE,
 		                              (gint)LRG_HUD_ANCHOR_BOTTOM_LEFT, 4.0f, -60.0f);
+		/* stacked above the chat at the bottom left (docs/ui/hud-layout.org) */
+		(void)lf_hud_layout_set_flow(lf_hud_get_layout(hud), "survival", LF_HUD_REGION_BOTTOM_LEFT,
+		                             LF_HUD_REGION_BOTTOM_LEFT, 20, 52);
+	}
 
 	state = g_new0(SurvivalUiState, 1);
 	g_weak_ref_init(&state->session, session);

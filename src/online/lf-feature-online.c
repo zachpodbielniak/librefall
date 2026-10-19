@@ -430,6 +430,10 @@ draw_chat_lines(
 	gdouble fade;
 	gint wanted;
 	gint64 now;
+	gint font;
+	gint line_h;
+	gint base_x;
+	gint base_y;
 	gint i;
 	guint j;
 
@@ -450,6 +454,41 @@ draw_chat_lines(
 			break;
 		g_ptr_array_add(shown, line);
 	}
+	if (shown->len == 0)
+		return;
+	/* the HUD layout's "chat-lines" at the bottom left, newest lowest;
+	 * sized by the canvas and the HUD text size, fewer lines when space
+	 * is short (the oldest go first) */
+	font = 14;
+	line_h = 16;
+	base_x = 8;
+	base_y = height - 96;
+	if (lf_game_get_ui(self->game) != NULL) {
+		LfUiManager *ui;
+		gint widest;
+		gint x;
+		gint y;
+		gint have;
+
+		ui = lf_game_get_ui(self->game);
+		font = MAX(10, (gint)(3.0f * lf_ui_hud_pieces_get_text_pixels(ui) + 0.5f));
+		line_h = font + font / 6 + 2;
+		widest = 0;
+		for (j = 0; j < shown->len; j++) {
+			g_autofree gchar *text = NULL;
+
+			text = lf_online_chat_line_format((LfOnlineChatLine *)g_ptr_array_index(shown, j));
+			widest = MAX(widest, grl_measure_text(text, font) + 8);
+		}
+		if (!lf_ui_hud_pieces_claim_pixels(ui, "chat-lines", widest, line_h * (gint)shown->len, line_h,
+		                                   &x, &y, &have))
+			return;
+		/* the newest at the bottom of the place; lines that do not fit go */
+		base_x = x;
+		base_y = y + have - line_h + 2;
+		while (shown->len > 0 && line_h * (gint)shown->len > have)
+			g_ptr_array_remove_index(shown, shown->len - 1);
+	}
 	for (j = 0; j < shown->len; j++) {
 		g_autoptr(GrlColor) colour = NULL;
 		g_autoptr(GrlColor) shade = NULL;
@@ -459,7 +498,7 @@ draw_chat_lines(
 
 		line = (LfOnlineChatLine *)g_ptr_array_index(shown, j);
 		text = lf_online_chat_line_format(line);
-		y = height - 96 - (gint)j * 16;
+		y = base_y - (gint)j * line_h;
 		switch (lf_online_chat_line_get_channel(line)) {
 		case LF_ONLINE_CHAT_WHISPER:
 			colour = grl_color_new(235, 150, 235, 255);
@@ -485,8 +524,8 @@ draw_chat_lines(
 			break;
 		}
 		shade = grl_color_new(0, 0, 0, 110);
-		grl_draw_rectangle(8, y - 2, grl_measure_text(text, 14) + 8, 17, shade);
-		grl_draw_text(text, 12, y, 14, colour);
+		grl_draw_rectangle(base_x, y - 2, grl_measure_text(text, font) + 8, line_h + 1, shade);
+		grl_draw_text(text, base_x + 4, y, font, colour);
 	}
 }
 
@@ -725,6 +764,10 @@ online_draw(
 	self->iterated = FALSE;
 	if (lf_hook_event_get_boolean(event, "front-end", FALSE))
 		return FALSE;
+	/* photo mode and a hidden HUD show none of it */
+	if (lf_hook_event_get_boolean(event, "photo", FALSE) ||
+	    lf_hook_event_get_boolean(event, "hud-hidden", FALSE))
+		return FALSE;
 	state = lf_online_client_get_state(self->client);
 	if (state == LF_ONLINE_STATE_OFFLINE)
 		return FALSE;
@@ -787,6 +830,14 @@ online_draw(
 	/* U16.3: the party frames */
 	lf_party_game_draw(self->party, event);
 
+	/* the HUD layout's "online-status" under the compass */
+	if (lf_game_get_ui(self->game) != NULL) {
+		guint32 ink;
+
+		ink = ((guint32)colour->r << 24) | ((guint32)colour->g << 16) | ((guint32)colour->b << 8) | 0xFFu;
+		(void)lf_ui_hud_pieces_draw_line(lf_game_get_ui(self->game), "online-status", line, 3.0f, 0x0000008Cu, ink);
+		return FALSE;
+	}
 	width = lf_hook_event_get_int(event, "width", 1280);
 	text_width = grl_measure_text(line, 16);
 	shade = grl_color_new(0, 0, 0, 140);

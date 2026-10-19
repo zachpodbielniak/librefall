@@ -18,6 +18,7 @@
 | =--no-yaml-config= | skip =config.yaml=: built-in defaults only |
 | =--recompile= | compile =config.c= now, report, exit |
 | =-s=, =--set KEY=VALUE= | set any =config.yaml= key for this run (repeatable): =-s video.fov=75 -s world.time-scale=24=; lists as =a,b,c=; =features.ID=true= or =false= switches a feature (=-s features.online=true=, M16) |
+| =--modern-ui= | the modern UI for this run, without saving it: =ui.skin=plus=, =ui.modern-hud=true=, =ui.modern-talk-style=true=, =ui.item-tooltips=true=, =ui.enhanced-item-lists=true=, =ui.map-window=unified=, =ui.shop-quality=hud= (=lf_config_apply_modern_ui()=); every =-s= still overrides one of them (=--modern-ui -s ui.skin=modern=); the options window's Modern UI row sets the same and saves it ([[file:options.org][options.org]], [[file:../ui/hud-layout.org][ui/hud-layout.org]]) |
 | =--generate-yaml-config= | print the commented default =config.yaml= and exit |
 | =--generate-c-config= | print the =config.c= template and exit |
 | =--generate-config-reference= | print the option reference as org-mode and exit |
@@ -142,6 +143,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 #+begin_src sh
 librefall                                             # intro, title menu
 librefall --new-game --quick-start                    # straight into Privateer's Hold
+librefall --modern-ui --new-game -s ui.hud-text-scale=1.25   # the modern UI, larger HUD text, nothing saved
 librefall --vr --new-game -s vr.turn=smooth          # in a VR headset, smooth turning
 librefall --sandbox --new-game                        # sandboxed: no programs, writes only to saves
 librefall --sandbox -s sandbox.bubblewrap=auto        # and inside bubblewrap when installed

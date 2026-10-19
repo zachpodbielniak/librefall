@@ -199,6 +199,11 @@ lf_game_draw_ui_bigcontent(
 	if (!serpent_view(game, &view))
 		return;
 	line = g_strdup_printf("%s  %u / %u", view.name != NULL ? view.name : "", view.health, view.max_health);
+	/* the HUD layout's "boss-bar" at the head of the banner band */
+	if (game->ui != NULL) {
+		(void)lf_ui_hud_pieces_draw_line(game->ui, "boss-bar", line, 3.5f, 0x281010B4u, 0xF0DCC8FFu);
+		return;
+	}
 	x = MAX(10, (width - grl_measure_text(line, 14)) / 2);
 	grl_draw_text(line, x + 1, 43, 14, &shadow);
 	grl_draw_text(line, x, 42, 14, &ink);

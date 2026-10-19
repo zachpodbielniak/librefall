@@ -313,6 +313,58 @@ const gchar * const *
 lf_config_get_modern_hud_pieces(void);
 
 /**
+ * lf_config_get_modern_ui_settings:
+ *
+ * The option set of "the modern UI" (`--modern-ui` and the options
+ * window's Modern UI button): the plus skin, every modern HUD piece
+ * (`ui.modern-hud`), the modern talk style, the item tooltips, the
+ * enhanced item lists, the unified map window and the shop quality on
+ * the HUD, as `section.key=value` strings.
+ *
+ * Returns: (transfer none) (array zero-terminated=1): the settings, in
+ *   the order they are applied
+ */
+const gchar * const *
+lf_config_get_modern_ui_settings(void);
+
+/**
+ * lf_config_apply_modern_ui:
+ * @self: an #LfConfig
+ * @error: return location for a #GError, or %NULL
+ *
+ * Sets every option of lf_config_get_modern_ui_settings() on @self
+ * (in memory only: nothing is written to a file).  Options set
+ * afterwards (`-s`, the options window) still override them.
+ *
+ * Returns: %TRUE when every option was set
+ */
+gboolean
+lf_config_apply_modern_ui(
+	LfConfig  *self,
+	GError   **error
+);
+
+/**
+ * lf_config_is_modern_ui:
+ * @self: an #LfConfig
+ *
+ * Returns: %TRUE when every option of lf_config_get_modern_ui_settings()
+ *   has the preset's value
+ */
+gboolean
+lf_config_is_modern_ui(LfConfig *self);
+
+/**
+ * lf_config_clear_modern_ui:
+ * @self: an #LfConfig
+ *
+ * Puts every option of lf_config_get_modern_ui_settings() back to its
+ * built-in default (the classic UI).
+ */
+void
+lf_config_clear_modern_ui(LfConfig *self);
+
+/**
  * lf_config_set_camera_mode:
  * @self: an #LfConfig
  * @mode: the start camera mode

@@ -34,6 +34,89 @@ G_BEGIN_DECLS
  */
 #define LF_HUD_LAYOUT_FILE_NAME "hud-layout.yaml"
 
+/**
+ * LF_HUD_LAYOUT_MARGIN:
+ *
+ * Canvas units kept free between the pieces and the canvas's edges.
+ */
+#define LF_HUD_LAYOUT_MARGIN (2.0f)
+
+/**
+ * LF_HUD_LAYOUT_GAP:
+ *
+ * Canvas units kept free between two pieces that stack in one region.
+ */
+#define LF_HUD_LAYOUT_GAP (2.0f)
+
+/**
+ * LfHudRegion:
+ * @LF_HUD_REGION_NONE: not laid out by regions: the piece sits at its
+ *   anchor and offset (pieces mods add); the others keep clear of it
+ * @LF_HUD_REGION_UNIT: top left, stacking down: the player's frame, the
+ *   party and raid frames
+ * @LF_HUD_REGION_TARGET: right of the player's frame, stacking down: the
+ *   target frame, the target's target, the focus frame
+ * @LF_HUD_REGION_RIGHT: top right, stacking down: the compass, the
+ *   active effects, the status lines, then the quest and other trackers
+ * @LF_HUD_REGION_BANNER: the central upper band, stacking down: the
+ *   messages, the herald, toasts, banners and boss bars
+ * @LF_HUD_REGION_CROSSHAIR: under the crosshair, stacking down: the world
+ *   tooltip
+ * @LF_HUD_REGION_CROSSHAIR_RIGHT: right of the crosshair, stacking down:
+ *   the quick-loot plaque
+ * @LF_HUD_REGION_BOTTOM: bottom centre, stacking up: the large HUD, the
+ *   action bars, the controller's prompts, the breath and journey bars
+ * @LF_HUD_REGION_BOTTOM_LEFT: bottom left, stacking up: the chat, the
+ *   survival needs, the classic vitals and mode icon
+ * @LF_HUD_REGION_BOTTOM_RIGHT: bottom right, stacking up: the pickup
+ *   feed, the classic compass
+ * @LF_HUD_REGION_LEFT: the left edge below the unit frames, stacking
+ *   down: the escorted people's faces
+ * @LF_HUD_REGION_OVERLAY: drawn over the whole view or at points of the
+ *   world (the damage flash, hit numbers, the mode wheel, beacons): not
+ *   laid out and not kept clear of
+ *
+ * Where a piece flows by default (lf_hud_layout_set_flow()).  The
+ * regions' boxes and directions are in docs/ui/hud-layout.org.
+ */
+typedef enum {
+	LF_HUD_REGION_NONE,
+	LF_HUD_REGION_UNIT,
+	LF_HUD_REGION_TARGET,
+	LF_HUD_REGION_RIGHT,
+	LF_HUD_REGION_BANNER,
+	LF_HUD_REGION_CROSSHAIR,
+	LF_HUD_REGION_CROSSHAIR_RIGHT,
+	LF_HUD_REGION_BOTTOM,
+	LF_HUD_REGION_BOTTOM_LEFT,
+	LF_HUD_REGION_BOTTOM_RIGHT,
+	LF_HUD_REGION_LEFT,
+	LF_HUD_REGION_OVERLAY
+} LfHudRegion;
+
+#define LF_TYPE_HUD_REGION (lf_hud_region_get_type())
+GType lf_hud_region_get_type(void);
+
+/**
+ * LfHudArrangement:
+ * @LF_HUD_ARRANGEMENT_CLASSIC: Daggerfall's places for its own pieces
+ *   (the compass bottom right, the vitals bottom left, the messages at
+ *   the top), the modern pieces around them (the classic skin)
+ * @LF_HUD_ARRANGEMENT_MODERN: an MMO's arrangement: unit frames top
+ *   left, the target beside them, the compass, effects and trackers top
+ *   right, the chat bottom left, the action bars bottom centre (the
+ *   modern and plus skins)
+ *
+ * Which region table lf_hud_layout_solve() uses.
+ */
+typedef enum {
+	LF_HUD_ARRANGEMENT_CLASSIC,
+	LF_HUD_ARRANGEMENT_MODERN
+} LfHudArrangement;
+
+#define LF_TYPE_HUD_ARRANGEMENT (lf_hud_arrangement_get_type())
+GType lf_hud_arrangement_get_type(void);
+
 #define LF_TYPE_HUD_LAYOUT (lf_hud_layout_get_type())
 
 G_DECLARE_FINAL_TYPE(LfHudLayout, lf_hud_layout, LF, HUD_LAYOUT, GObject)
@@ -159,19 +242,21 @@ lf_hud_layout_is_placed(
 /**
  * lf_hud_layout_learn_default:
  * @self: an #LfHudLayout
- * @piece_id: a piece that places itself
- * @left: where its module put it, canvas units
+ * @piece_id: a piece
+ * @left: where the HUD layout pass put it (lf_hud_layout_solve()),
+ *   canvas units
  * @top: its top
  * @width: its width
  * @height: its height
  * @canvas_width: the canvas
  * @canvas_height: the canvas
  *
- * Records where a piece that places itself is without the player's
- * placement, as a default anchored to the third of the canvas it lies
- * in.  Not written to the file.
+ * Records where a piece is without the player's placement (where the
+ * regions put it), as a default anchored to the third of the canvas it
+ * lies in, so a nudge in the editor starts from there.  Not written to
+ * the file.
  *
- * Returns: %TRUE for such a piece
+ * Returns: %TRUE for a known piece
  */
 gboolean
 lf_hud_layout_learn_default(
@@ -401,6 +486,187 @@ gboolean
 lf_hud_layout_save(
 	LfHudLayout  *self,
 	GError      **error
+);
+
+/**
+ * lf_hud_layout_set_flow:
+ * @self: an #LfHudLayout
+ * @piece_id: a piece
+ * @classic_region: its region in %LF_HUD_ARRANGEMENT_CLASSIC
+ * @modern_region: its region in %LF_HUD_ARRANGEMENT_MODERN
+ * @order: its place in the region's stack (lower is nearer the region's
+ *   start: the canvas edge)
+ * @priority: what stays when space is short (higher stays; a piece of
+ *   lower priority is shrunk to its least height, then hidden)
+ *
+ * Makes the piece flow: unless the player placed it, lf_hud_layout_solve()
+ * stacks it in its region instead of its anchor.  Built-in pieces are
+ * flowing; pieces of other modules call this once after
+ * lf_hud_layout_add_piece().
+ *
+ * Returns: %TRUE when the piece exists
+ */
+gboolean
+lf_hud_layout_set_flow(
+	LfHudLayout  *self,
+	const gchar  *piece_id,
+	LfHudRegion   classic_region,
+	LfHudRegion   modern_region,
+	gint          order,
+	gint          priority
+);
+
+/**
+ * lf_hud_layout_get_region:
+ * @self: an #LfHudLayout
+ * @piece_id: a piece
+ * @arrangement: the arrangement
+ *
+ * Returns: the piece's region there, %LF_HUD_REGION_NONE for an unknown
+ *   or anchored piece
+ */
+LfHudRegion
+lf_hud_layout_get_region(
+	LfHudLayout      *self,
+	const gchar      *piece_id,
+	LfHudArrangement  arrangement
+);
+
+/**
+ * lf_hud_layout_get_priority:
+ * @self: an #LfHudLayout
+ * @piece_id: a piece
+ *
+ * Returns: the piece's priority (0 for an unknown piece)
+ */
+gint
+lf_hud_layout_get_priority(
+	LfHudLayout *self,
+	const gchar *piece_id
+);
+
+/**
+ * lf_hud_layout_set_extent:
+ * @self: an #LfHudLayout
+ * @piece_id: a piece
+ * @shown: whether its module shows it now
+ * @width: its width in canvas units
+ * @height: its height in canvas units
+ * @min_height: the least height it can shrink to (its @height when it
+ *   cannot shrink)
+ *
+ * What the piece needs for the next lf_hud_layout_solve().  A piece
+ * without an extent, or not @shown, takes no space.
+ *
+ * Returns: %TRUE when the piece exists and the sizes are usable
+ */
+gboolean
+lf_hud_layout_set_extent(
+	LfHudLayout *self,
+	const gchar *piece_id,
+	gboolean     shown,
+	gfloat       width,
+	gfloat       height,
+	gfloat       min_height
+);
+
+/**
+ * lf_hud_layout_set_extent_at:
+ * @self: an #LfHudLayout
+ * @piece_id: an anchored piece (%LF_HUD_REGION_NONE) its module places
+ * @shown: whether its module shows it now
+ * @x: its left edge, canvas units
+ * @y: its top edge
+ * @width: its width
+ * @height: its height
+ *
+ * As lf_hud_layout_set_extent(), for a piece that stays where its module
+ * put it (the crosshair, the large HUD): the flowing pieces keep clear.
+ *
+ * Returns: %TRUE when the piece exists and the values are usable
+ */
+gboolean
+lf_hud_layout_set_extent_at(
+	LfHudLayout *self,
+	const gchar *piece_id,
+	gboolean     shown,
+	gfloat       x,
+	gfloat       y,
+	gfloat       width,
+	gfloat       height
+);
+
+/**
+ * lf_hud_layout_clear_extents:
+ * @self: an #LfHudLayout
+ *
+ * Forgets every piece's extent (no piece takes space until set again).
+ */
+void
+lf_hud_layout_clear_extents(LfHudLayout *self);
+
+/**
+ * lf_hud_layout_solve:
+ * @self: an #LfHudLayout
+ * @arrangement: the region table
+ * @canvas_width: the canvas's width
+ * @canvas_height: the canvas's height
+ *
+ * Lays out every shown piece: the player's placements and the anchored
+ * pieces first, where they are; then each region's flowing pieces in
+ * their order from the region's start, every piece sliding along the
+ * region past whatever it would cover.  A piece that does not fit its
+ * region makes room: of it, the pieces stacked before it and the pieces
+ * it slid past, the one of lowest priority shrinks to its least height
+ * or, already at it, is dropped, and the layout starts again.  So no two
+ * laid-out pieces (other than the player's own placements and overlays)
+ * overlap and all lie inside the canvas less %LF_HUD_LAYOUT_MARGIN.
+ *
+ * Returns: the number of pieces laid out
+ */
+guint
+lf_hud_layout_solve(
+	LfHudLayout      *self,
+	LfHudArrangement  arrangement,
+	gfloat            canvas_width,
+	gfloat            canvas_height
+);
+
+/**
+ * lf_hud_layout_get_solved:
+ * @self: an #LfHudLayout
+ * @piece_id: a piece
+ * @x: (out) (optional): left edge
+ * @y: (out) (optional): top edge
+ * @width: (out) (optional): width
+ * @height: (out) (optional): height (less than asked when shrunk)
+ *
+ * Where the last lf_hud_layout_solve() put the piece.
+ *
+ * Returns: %TRUE when it was laid out; %FALSE when it was not shown,
+ *   hidden by the player, an overlay or dropped for room
+ */
+gboolean
+lf_hud_layout_get_solved(
+	LfHudLayout *self,
+	const gchar *piece_id,
+	gfloat      *x,
+	gfloat      *y,
+	gfloat      *width,
+	gfloat      *height
+);
+
+/**
+ * lf_hud_layout_is_dropped:
+ * @self: an #LfHudLayout
+ * @piece_id: a piece
+ *
+ * Returns: %TRUE when the last solve hid the shown piece for lack of room
+ */
+gboolean
+lf_hud_layout_is_dropped(
+	LfHudLayout *self,
+	const gchar *piece_id
 );
 
 G_END_DECLS

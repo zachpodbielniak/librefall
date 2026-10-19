@@ -803,6 +803,27 @@ lf_party_game_draw(
 	session = current_session(self);
 	if (session != NULL && lf_session_get_world(session) != NULL)
 		room = lf_online_room_key_for_world(lf_session_get_world(session));
+	/* the HUD layout's "party-frames" under the player's frame (the base
+	 * design is for 1920x1080 at HUD text size 1); none without a place */
+	if (lf_game_get_ui(self->game) != NULL) {
+		LfUiManager *ui;
+		gfloat scale;
+		gint need_w;
+		gint need_h;
+		gint least;
+		gint x;
+		gint y;
+		gint have;
+
+		ui = lf_game_get_ui(self->game);
+		scale = lf_ui_hud_pieces_get_text_pixels(ui) / 5.4f;
+		lf_party_frames_measure(self->party, scale, &need_w, &need_h, &least);
+		if (need_w <= 0 || !lf_ui_hud_pieces_claim_pixels(ui, "party-frames", need_w, need_h, least, &x, &y, &have)) {
+			lf_party_frames_set_placement(self->party, 0, 0, 1.0f, 0);
+			return;
+		}
+		lf_party_frames_set_placement(self->party, x, y, scale, have);
+	}
 	lf_party_frames_draw(self->party, width, height, room);
 
 	/* click to target, only with the pointer free (a held left button

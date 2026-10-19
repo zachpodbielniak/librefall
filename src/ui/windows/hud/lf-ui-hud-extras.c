@@ -43,6 +43,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/lf-ui-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -241,11 +242,23 @@ update_spirit(
 
 	spirit = lf_spirit_get_for_session(session);
 	line = spirit != NULL ? lf_spirit_describe(spirit) : NULL;
-	lf_ui_win_set_shown(w, "HudSpiritBack", line != NULL);
-	lf_ui_win_set_shown(w, "HudSpiritText", line != NULL);
-	lf_ui_win_set_shown(w, "HudSpiritButton", line != NULL);
-	if (line != NULL)
+	lf_ui_win_set_shown(w, "HudSpirit", line != NULL);
+	if (line != NULL) {
+		LfUiFrame *text;
+		LfUiFrame *holder;
+		gfloat width;
+		gfloat height;
+
 		lf_ui_win_set_text(w, "HudSpiritText", line);
+		/* the banner as wide as its line (the HUD layout stacks it) */
+		text = lf_ui_win_get(w, "HudSpiritText", LF_TYPE_UI_FONT_STRING);
+		holder = lf_ui_win_get(w, "HudSpirit", LF_TYPE_UI_FRAME);
+		if (text != NULL && holder != NULL) {
+			if (!lf_ui_font_string_measure(LF_UI_FONT_STRING(text), &width, &height))
+				width = 6.0f * (gfloat)g_utf8_strlen(line, -1);
+			lf_ui_frame_set_size(holder, width + 8.0f, 12.0f);
+		}
+	}
 }
 
 /* the banner's button: resurrect where the ghost may */
@@ -331,6 +344,7 @@ update_breath(
 	gboolean     hidden
 ){
 	LfUiFrame *bar;
+	LfUiFrame *holder;
 	LfMovement *movement;
 	LfPlayer *player;
 	gint breath;
@@ -339,27 +353,35 @@ update_breath(
 	gfloat fill;
 
 	bar = lf_ui_win_get(w, "HudBreathBar", LF_TYPE_UI_TEXTURE);
-	if (bar == NULL)
+	holder = lf_ui_win_get(w, "HudBreath", LF_TYPE_UI_TEXTURE);
+	if (bar == NULL || holder == NULL)
 		return;
 	movement = lf_session_get_movement(session);
 	player = lf_session_get_player(session);
 	if (hidden || movement == NULL || player == NULL) {
-		lf_ui_frame_hide(bar);
+		lf_ui_frame_hide(holder);
 		return;
 	}
 	breath = lf_movement_get_breath(movement);
 	max_breath = lf_movement_get_max_breath(movement);
 	if (max_breath <= 0 || breath >= max_breath) {
-		lf_ui_frame_hide(bar);
+		lf_ui_frame_hide(holder);
 		return;
 	}
 	endurance = lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_ENDURANCE);
 	fill = (gfloat)endurance * CLAMP((gfloat)breath / (gfloat)max_breath, 0.0f, 1.0f);
 	if (fill <= 0.0f) {
-		lf_ui_frame_hide(bar);
+		lf_ui_frame_hide(holder);
 		return;
 	}
-	lf_ui_win_place(bar, 306.0f, 108.0f - fill, 6.0f, fill);
+	/* the holder is the bar's full height (the live endurance), so the
+	 * HUD layout keeps one place for it while the breath runs out; the
+	 * layout moves the holder (DFU's x 306, y 108 - fill was for 320x200) */
+	lf_ui_frame_set_size(holder, 6.0f, (gfloat)MAX(endurance, 1));
+	lf_ui_frame_clear_all_points(bar);
+	lf_ui_frame_set_point(bar, LF_UI_POINT_BOTTOM, holder, LF_UI_POINT_BOTTOM, 0.0f, 0.0f);
+	lf_ui_frame_set_size(bar, 6.0f, fill);
+	lf_ui_frame_show(holder);
 	if (breath < (endurance >> 3) + 4)
 		lf_ui_texture_set_color(LF_UI_TEXTURE(bar), 148.0f / 255.0f, 12.0f / 255.0f, 0.0f, 1.0f);
 	else
@@ -594,7 +616,9 @@ update_faces(
 	guint i;
 
 	faces = lf_escort_faces_get_for_session(session);
-	y = 36.0f;
+	/* relative to HudEscortFaces, which the HUD layout places (DFU's
+	 * (8, 36) of the 320x200 screen is its default) */
+	y = 0.0f;
 	for (i = 0; i < LF_ESCORT_FACES_SHOWN; i++) {
 		LfUiFrame *frame;
 		const gchar *source;
@@ -615,7 +639,7 @@ update_faces(
 			width = 48;
 			height = 48;
 		}
-		lf_ui_win_place(frame, 8.0f, y, (gfloat)width, (gfloat)height);
+		lf_ui_win_place(frame, 0.0f, y, (gfloat)width, (gfloat)height);
 		lf_ui_frame_show(frame);
 		y += (gfloat)height > 40.0f ? 50.0f : 40.0f;
 	}
@@ -1009,6 +1033,7 @@ lf_ui_hud_extras_create(
 	LfUiWindows *w;
 	LfUiFrame *root;
 	LfUiFrame *part;
+	LfUiFrame *holder;
 	ExtrasState *state;
 
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), NULL);
@@ -1038,27 +1063,28 @@ lf_ui_hud_extras_create(
 		lf_ui_frame_set_all_points(part, NULL);
 		lf_ui_frame_hide(part);
 	}
-	/* M21 (U21.6): the ghost's banner under the veil */
-	part = texture(w, root, "HudSpiritBack", NULL, &local);
+	/* M21 (U21.6): the ghost's banner under the veil, in a holder as wide
+	 * as its line that the HUD layout stacks with the bottom pieces */
+	holder = lf_ui_win_make(w, "Frame", "HudSpirit", root, &local);
+	if (holder != NULL) {
+		lf_ui_frame_set_size(holder, 200.0f, 12.0f);
+		lf_ui_frame_set_point(holder, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -38.0f);
+		lf_ui_frame_hide(holder);
+	}
+	part = texture(w, holder, "HudSpiritBack", NULL, &local);
 	if (part != NULL) {
-		lf_ui_frame_set_size(part, 320.0f, 12.0f);
-		/* low, above the vitals and the compass: the message lines own the top */
-		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -38.0f);
+		lf_ui_frame_set_all_points(part, NULL);
 		lf_ui_texture_set_color(LF_UI_TEXTURE(part), 0.05f, 0.05f, 0.1f, 0.7f);
-		lf_ui_frame_hide(part);
 	}
-	part = lf_ui_win_make(w, "FontString", "HudSpiritText", root, &local);
+	part = lf_ui_win_make(w, "FontString", "HudSpiritText", holder, &local);
 	if (part != NULL) {
-		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -40.0f);
+		lf_ui_frame_set_point(part, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, 0.0f, 0.0f);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(part), 0.7f, 0.85f, 1.0f, 1.0f);
-		lf_ui_frame_hide(part);
 	}
-	part = lf_ui_win_make(w, "Button", "HudSpiritButton", root, &local);
+	part = lf_ui_win_make(w, "Button", "HudSpiritButton", holder, &local);
 	if (part != NULL) {
-		lf_ui_frame_set_size(part, 310.0f, 12.0f);
-		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, -38.0f);
+		lf_ui_frame_set_all_points(part, NULL);
 		lf_ui_win_on_click(part, w, spirit_action, 0);
-		lf_ui_frame_hide(part);
 	}
 	part = texture(w, root, "HudRidingView", HORSE_ART, &local);
 	if (part != NULL) {
@@ -1066,9 +1092,17 @@ lf_ui_hud_extras_create(
 		lf_ui_frame_set_point(part, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_BOTTOM, 0.0f, 0.0f);
 		lf_ui_frame_hide(part);
 	}
-	part = texture(w, root, "HudBreathBar", NULL, &local);
+	/* the breath bar in a dim holder of its full height (the layout's piece) */
+	holder = texture(w, root, "HudBreath", NULL, &local);
+	if (holder != NULL) {
+		lf_ui_frame_set_size(holder, 6.0f, 40.0f);
+		lf_ui_frame_set_point(holder, LF_UI_POINT_RIGHT, NULL, LF_UI_POINT_RIGHT, -8.0f, 0.0f);
+		lf_ui_texture_set_color(LF_UI_TEXTURE(holder), 0.0f, 0.0f, 0.0f, 0.35f);
+		lf_ui_frame_hide(holder);
+	}
+	part = texture(w, holder, "HudBreathBar", NULL, &local);
 	if (part != NULL)
-		lf_ui_frame_hide(part);
+		lf_ui_frame_set_size(part, 6.0f, 1.0f);
 	part = texture(w, root, "HudModeIcon", NULL, &local);
 	if (part != NULL) {
 		lf_ui_frame_set_size(part, ICON_W, ICON_H);
@@ -1081,13 +1115,19 @@ lf_ui_hud_extras_create(
 	{
 		guint i;
 
+		/* the faces' column, which the HUD layout places */
+		holder = local == NULL ? lf_ui_win_make(w, "Frame", "HudEscortFaces", root, &local) : NULL;
+		if (holder != NULL) {
+			lf_ui_frame_set_size(holder, 1.0f, 1.0f);
+			lf_ui_frame_set_point(holder, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 8.0f, 36.0f);
+		}
 		for (i = 0; i < LF_ESCORT_FACES_SHOWN && local == NULL; i++) {
 			g_autofree gchar *name = NULL;
 
 			name = g_strdup_printf("HudEscortFace%u", i);
-			part = texture(w, root, name, NULL, &local);
+			part = texture(w, holder, name, NULL, &local);
 			if (part != NULL) {
-				lf_ui_win_place(part, 8.0f, 36.0f + 40.0f * (gfloat)i, 48.0f, 48.0f);
+				lf_ui_win_place(part, 0.0f, 40.0f * (gfloat)i, 48.0f, 48.0f);
 				lf_ui_frame_hide(part);
 			}
 		}

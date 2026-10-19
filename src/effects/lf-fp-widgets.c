@@ -58,6 +58,8 @@ struct _LfFpWidgets {
 	gboolean         off_left;
 	gfloat           weapon_condition;   /* -1: none */
 	gfloat           shield_condition;   /* -1: none */
+	gboolean         bars_placed;        /* the HUD layout's place for the bars */
+	gfloat           bars_at[3];         /* x, y, scale (0: hidden) */
 
 	gdouble          time;        /* flame and pulse clock, seconds */
 	gfloat           bob_phase;
@@ -803,6 +805,17 @@ lf_fp_widgets_draw(
 		h = 36.0f * s;
 		x = view.mirror ? 8.0f * s : (gfloat)width - 8.0f * s - w;
 		y = (gfloat)height * 0.62f - view.lift;
+		/* the HUD layout's place: left to right from its corner */
+		if (self->bars_placed) {
+			if (!(self->bars_at[2] > 0.0f))
+				return;
+			s = self->bars_at[2];
+			w = 4.0f * s;
+			h = 36.0f * s;
+			x = self->bars_at[0];
+			y = self->bars_at[1];
+			view.mirror = TRUE;
+		}
 		if (self->weapon_condition >= 0.0f) {
 			draw_bar(x, y, w, h, self->weapon_condition);
 			x += view.mirror ? w + 3.0f * s : -(w + 3.0f * s);
@@ -846,4 +859,42 @@ lf_fp_widgets_get_for_session(LfSession *session)
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 
 	return (LfFpWidgets *)g_object_get_data(G_OBJECT(session), SESSION_KEY);
+}
+
+gboolean
+lf_fp_widgets_measure_bars(
+	LfFpWidgets *self,
+	gfloat       scale,
+	gfloat      *width,
+	gfloat      *height
+){
+	guint count;
+
+	g_return_val_if_fail(LF_IS_FP_WIDGETS(self), FALSE);
+
+	count = (self->weapon_condition >= 0.0f ? 1u : 0u) + (self->shield_condition >= 0.0f ? 1u : 0u);
+	if (!self->visible || count == 0) {
+		*width = 0.0f;
+		*height = 0.0f;
+		return FALSE;
+	}
+	*width = (gfloat)count * 4.0f * scale + (gfloat)(count - 1u) * 3.0f * scale;
+	*height = 36.0f * scale;
+	return TRUE;
+}
+
+void
+lf_fp_widgets_place_bars(
+	LfFpWidgets *self,
+	gboolean     placed,
+	gfloat       x,
+	gfloat       y,
+	gfloat       scale
+){
+	g_return_if_fail(LF_IS_FP_WIDGETS(self));
+
+	self->bars_placed = placed;
+	self->bars_at[0] = x;
+	self->bars_at[1] = y;
+	self->bars_at[2] = scale;
 }
