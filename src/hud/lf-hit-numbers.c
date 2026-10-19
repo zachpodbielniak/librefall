@@ -16,6 +16,8 @@
 
 #define KIND_HIT   (0)
 #define KIND_FATAL (1)
+#define KIND_MISS  (2)
+#define KIND_HEAL  (3)
 /* a fatal hit's number is this much larger */
 #define FATAL_SCALE (1.35f)
 /* hits of this share of the health flash at full strength */
@@ -78,6 +80,39 @@ lf_hit_numbers_add(
 	return lrg_floating_text_add(self->texts, text, feet[0], feet[1] + LF_HIT_NUMBERS_HEAD_HEIGHT,
 	                             feet[2], fatal ? fatal_color : hit_color,
 	                             fatal ? KIND_FATAL : KIND_HIT, (gfloat)LF_HIT_NUMBERS_LIFETIME);
+}
+
+guint
+lf_hit_numbers_add_miss(
+	LfHitNumbers *self,
+	const gfloat *feet
+){
+	static const guint8 miss_color[4] = { 190, 190, 200, 255 };
+
+	g_return_val_if_fail(LF_IS_HIT_NUMBERS(self), 0);
+	g_return_val_if_fail(feet != NULL, 0);
+
+	return lrg_floating_text_add(self->texts, "Miss", feet[0], feet[1] + LF_HIT_NUMBERS_HEAD_HEIGHT, feet[2],
+	                             miss_color, KIND_MISS, (gfloat)LF_HIT_NUMBERS_LIFETIME);
+}
+
+guint
+lf_hit_numbers_add_heal(
+	LfHitNumbers *self,
+	gint          amount,
+	const gfloat *feet
+){
+	static const guint8 heal_color[4] = { 120, 235, 130, 255 };
+	g_autofree gchar *text = NULL;
+
+	g_return_val_if_fail(LF_IS_HIT_NUMBERS(self), 0);
+	g_return_val_if_fail(feet != NULL, 0);
+
+	if (amount <= 0)
+		return 0;
+	text = g_strdup_printf("+%d", amount);
+	return lrg_floating_text_add(self->texts, text, feet[0], feet[1] + LF_HIT_NUMBERS_HEAD_HEIGHT, feet[2],
+	                             heal_color, KIND_HEAL, (gfloat)LF_HIT_NUMBERS_LIFETIME);
 }
 
 void

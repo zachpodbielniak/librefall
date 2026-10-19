@@ -599,6 +599,41 @@ text_width(
 }
 
 /*
+ * lf_ui_win_ellipsize:
+ * Gaps (G10): a one-line label that must not run into the buttons beside
+ * it.  Characters come off the end (whole UTF-8 characters) until the
+ * text with "..." fits; text that fits is returned as it is.
+ */
+gchar *
+lf_ui_win_ellipsize(
+	LfUiWindows *w,
+	const gchar *text,
+	gfloat       width
+){
+	GString *cut;
+	glong length;
+
+	if (text == NULL)
+		return NULL;
+	if (text_width(w, text) <= width)
+		return g_strdup(text);
+	length = g_utf8_strlen(text, -1);
+	cut = g_string_new(NULL);
+	while (length > 0) {
+		const gchar *end;
+
+		length--;
+		end = g_utf8_offset_to_pointer(text, length);
+		g_string_truncate(cut, 0);
+		g_string_append_len(cut, text, (gssize)(end - text));
+		g_string_append(cut, "...");
+		if (text_width(w, cut->str) <= width)
+			break;
+	}
+	return g_string_free(cut, FALSE);
+}
+
+/*
  * lf_ui_win_wrap:
  * Greedy word wrap: words join a line while it fits; a single word
  * longer than the width gets a line of its own.  Existing line breaks
@@ -907,6 +942,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* G9 */
 	case LF_UI_WINDOW_KIND_PERKS:
 		return LF_UI_PERKS_WINDOW_NAME;
+	/* gaps (G10, U13.7) */
+	case LF_UI_WINDOW_KIND_SURVIVAL:
+		return LF_UI_SURVIVAL_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -2221,6 +2259,10 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.8): the law page */
 	if (lf_ui_law_window_handle_action(ui, action))
+		return TRUE;
+
+	/* gaps (G10, U13.7): the survival page (unbound by default) */
+	if (lf_ui_survival_window_handle_action(ui, action))
 		return TRUE;
 
 	/* M13 (U13.9): the activities of the place (Enter) */

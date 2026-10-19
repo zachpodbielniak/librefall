@@ -296,6 +296,37 @@ lf_card_game_get_total(
 guint
 lf_card_game_get_cards_left(LfCardGame *self);
 
+/**
+ * lf_card_game_save_state:
+ * @self: an #LfCardGame
+ *
+ * Gaps (G10): the hand in play, for the activities section: the deck in
+ * its order, how far it is dealt, both hands, the phase, the outcome, the
+ * wager and the stream's state, so a reload deals the same cards.
+ *
+ * Returns: (transfer full): an `a{sv}`
+ */
+GVariant *
+lf_card_game_save_state(LfCardGame *self);
+
+/**
+ * lf_card_game_restore_state:
+ * @self: an #LfCardGame
+ * @state: a state from lf_card_game_save_state()
+ * @error: return location for a #GError
+ *
+ * Checks everything (the deck a permutation of the 52 cards, the hands
+ * inside it, the phase and outcome nicks) before it changes anything.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_INVALID_DATA (nothing changes)
+ */
+gboolean
+lf_card_game_restore_state(
+	LfCardGame  *self,
+	GVariant    *state,
+	GError     **error
+);
+
 /* =========================================================================
  * The mill board
  * ========================================================================= */
@@ -598,6 +629,37 @@ gboolean
 lf_board_game_patron_turn(
 	LfBoardGame *self,
 	LfBoardMove *out_move
+);
+
+/**
+ * lf_board_game_save_state:
+ * @self: an #LfBoardGame
+ *
+ * Gaps (G10): the position in play, for the activities section: the 24
+ * points, the stones in hand and on the board of each side, whose turn it
+ * is, the winner, the ply count and the stream's state.
+ *
+ * Returns: (transfer full): an `a{sv}`
+ */
+GVariant *
+lf_board_game_save_state(LfBoardGame *self);
+
+/**
+ * lf_board_game_restore_state:
+ * @self: an #LfBoardGame
+ * @state: a state from lf_board_game_save_state()
+ * @error: return location for a #GError
+ *
+ * Checks the shape and that no side has more stones than it started with
+ * before anything changes.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_INVALID_DATA (nothing changes)
+ */
+gboolean
+lf_board_game_restore_state(
+	LfBoardGame  *self,
+	GVariant     *state,
+	GError      **error
 );
 
 G_END_DECLS

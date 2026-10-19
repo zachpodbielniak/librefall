@@ -1563,6 +1563,44 @@ lf_estate_get_furniture_kinds(void)
 	return (GStrv)g_ptr_array_free(kinds, FALSE);
 }
 
+/* gaps (G10): the catalog's model ids against the data.  A kind fails when
+ * its model cannot be read or has no width or depth (nothing to stand on). */
+GStrv
+lf_estate_check_furniture_models(LfAssets *assets)
+{
+	g_auto(GStrv) kinds = NULL;
+	GPtrArray *bad;
+	guint i;
+
+	g_return_val_if_fail(assets != NULL, NULL);
+
+	bad = g_ptr_array_new();
+	kinds = lf_estate_get_furniture_kinds();
+	for (i = 0; kinds[i] != NULL; i++) {
+		g_autoptr(GError) error = NULL;
+		LfMesh *mesh;
+		guint32 model;
+		gfloat min[3];
+		gfloat max[3];
+
+		model = 0;
+		if (!catalog(kinds[i], NULL, &model, NULL)) {
+			g_ptr_array_add(bad, g_strdup(kinds[i]));
+			continue;
+		}
+		mesh = lf_assets_get_mesh(assets, model, &error);
+		if (mesh == NULL) {
+			g_ptr_array_add(bad, g_strdup(kinds[i]));
+			continue;
+		}
+		lf_mesh_get_bounds(lf_mesh_get_original(mesh), min, max);
+		if (max[0] - min[0] <= 0.0f || max[2] - min[2] <= 0.0f || max[1] - min[1] <= 0.0f)
+			g_ptr_array_add(bad, g_strdup(kinds[i]));
+	}
+	g_ptr_array_add(bad, NULL);
+	return (GStrv)g_ptr_array_free(bad, FALSE);
+}
+
 gint
 lf_estate_get_furniture_price(const gchar *kind)
 {
@@ -1716,6 +1754,62 @@ lf_estate_get_furniture_piece(
 	return NULL;
 }
 
+/* gaps (G10): a piece whose move ends on the player's space is pushed out
+ * along the line from the player to it (the view direction when it sits on
+ * their very feet), to the piece's half width plus the player's radius, so
+ * the solid body never appears around the player and traps them.  A piece
+ * more than a body's height above or below the feet is left. */
+static void
+clear_of_player(
+	LfEstate    *self,
+	LfFurniture *f
+){
+	LfTransform engine;
+	gfloat extent;
+	gfloat feet[3];
+	gdouble dx;
+	gdouble dz;
+	gdouble length;
+	gdouble need;
+
+	if (self->session == NULL || !piece_engine(self, f, NULL, &engine, &extent))
+		return;
+	lf_session_get_player_position(self->session, feet);
+	if (fabs(f->position[1] - (gdouble)feet[1]) > 1.8)
+		return;
+	need = (gdouble)extent + 0.45;
+	dx = f->position[0] - (gdouble)feet[0];
+	dz = f->position[2] - (gdouble)feet[2];
+	length = sqrt(dx * dx + dz * dz);
+	if (length >= need)
+		return;
+	if (length < 1e-3) {
+		gfloat eye[3];
+		gfloat dir[3];
+
+		if (!lf_session_get_player_ray(self->session, eye, dir))
+			return;
+		dx = (gdouble)dir[0];
+		dz = (gdouble)dir[2];
+		length = sqrt(dx * dx + dz * dz);
+		if (length < 1e-4) {
+			dx = 0.0;
+			dz = -1.0;
+			length = 1.0;
+		}
+	}
+	f->position[0] = (gdouble)feet[0] + dx / length * (need + 0.05);
+	f->position[2] = (gdouble)feet[2] + dz / length * (need + 0.05);
+	if (f->storage != NULL) {
+		gfloat where[3];
+
+		where[0] = (gfloat)f->position[0];
+		where[1] = (gfloat)f->position[1];
+		where[2] = (gfloat)f->position[2];
+		lf_container_set_position(f->storage, where);
+	}
+}
+
 gboolean
 lf_estate_move_furniture(
 	LfEstate      *self,
@@ -1733,6 +1827,8 @@ lf_estate_move_furniture(
 		return FALSE;
 	memcpy(f->position, position, sizeof(f->position));
 	f->yaw = yaw;
+	if (self->held != id)
+		clear_of_player(self, f);
 	/* a chest's items stay with it: its container moves too */
 	if (f->storage != NULL) {
 		gfloat where[3];
@@ -1844,8 +1940,10 @@ lf_estate_carry_furniture(
 		held = self->held;
 		self->held = 0;
 		piece = lf_estate_get_furniture_piece(self, held);
-		if (piece != NULL)
+		if (piece != NULL) {
+			clear_of_player(self, piece);
 			reposition_piece(self, piece);
+		}
 		lf_estate_emit(self, LF_HOOK_ESTATE_EVENT, "furniture-set-down", held, 0, 0, piece != NULL ? piece->kind : "");
 		lf_estate_changed(self);
 		return TRUE;

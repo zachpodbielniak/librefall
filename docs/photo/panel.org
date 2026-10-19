@@ -57,6 +57,7 @@ In order (the time row only when the world has a clock, the weather row when it 
 | Colour look | none, then M14's tables: dawn, day, dusk, night, rain, snow, fog, dungeon | steps on |
 | Time of day | half an hour (three fast), a star marks an override | steps on |
 | Weather | the seven weathers, a star marks an override | steps on |
+| Pose | stand, bow, sit, cheer, slump, wave, at ease (gaps) | steps on |
 | Frame | none, thin, wide, polaroid, cinema bars | steps on |
 | Grid | none, thirds, golden ratio, centre cross, diagonals | steps on |
 | Game HUD | shown / hidden | the same |
@@ -71,3 +72,12 @@ The mouse: hovering selects a row; a click in its left part steps down, the righ
 * The gamepad
 
 The sticks fly and look (the same =controls.joystick-*= options as the game), and the pad's UI pointer (the left stick moves it while the pointer is free, =ui-click= presses) works the panel.  Mapping the pad's buttons (bumpers to step, a face button to the shutter, a trigger to zoom) needs the controller layer of U21.1; the places to hook in are =lf_game_input_photo()= (the shutter, leaving) and =panel_input()= (selection and stepping), both in =src/game/lf-game-photo.c=.
+
+* The pose row (gaps)
+
+The Pose row shapes the third-person body while photo mode is on (=lf_photo_get_pose()=, read by the body feature when it draws, since photo mode freezes the updates, and handed to =lf_player_body_set_pose()=; leaving photo mode stands the body again).  The body is a camera-facing sprite, so a pose is a shape (=lf_body_pose_get_shape()=): a share of the sprite's height (sitting 0.72, slumping 0.9, cheering 1.06), a lift off the ground (cheering 0.22 m) and a steady lean of the top (the billboard batch's wind sway at weight 1: a bow 0.30 per metre of height toward the viewer, a slump 0.18, "at ease" -0.14 away from it, a cheer and a wave to the viewer's right).
+
+The Morrowind body (=morrowind.bodies=) takes the same poses as turned bones over its idle (=lf_mw_body_pose_apply()=, set on the actor by =lf_game_update_mw()= through =lf_mw_actor_set_body_pose()=, written in the character's frame, X right, Y forward, Z up): a bow from the waist (the three spine bones 40 degrees in all, the head 15, the arms hanging straight down), sitting on the ground (the thighs 85 degrees out in front, the hands planted behind, the body lowered 44 % of its height, =lf_mw_body_pose_get_drop()=), a cheer (both arms thrown up, the head back), a slump (the back rounded, the head hung 30 degrees, the arms a little in front), a wave (the right upper arm out to the side, the forearm up) and at ease (leaning back 8 degrees, the hands behind the back).  Bones a skeleton lacks are skipped.
+
+Expressions are not offered on either body: Daggerfall's is a sprite with no face to change, and Morrowind's heads are rigid meshes without face morphs (a head NIF has no morph targets to drive; =KF= files animate bones only).
+

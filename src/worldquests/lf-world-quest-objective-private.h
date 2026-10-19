@@ -36,6 +36,27 @@ lf_wqo_setup(
 	gint                   total
 );
 
+/*
+ * lf_wqo_set_dungeon / lf_wqo_get_dungeon:
+ * Gaps (G10, worldquests.dungeon-rescues): the objective stands inside the
+ * dungeon of map pixel (@map_x, @map_y), not in the wild: its anchor is
+ * valid only inside that dungeon, deep in it (lf_world_quest_objective_
+ * anchor_point()).
+ */
+G_GNUC_INTERNAL void
+lf_wqo_set_dungeon(
+	LfWorldQuestObjective *self,
+	gint                   map_x,
+	gint                   map_y
+);
+
+G_GNUC_INTERNAL gboolean
+lf_wqo_get_dungeon(
+	LfWorldQuestObjective *self,
+	gint                  *map_x,
+	gint                  *map_y
+);
+
 /* the template's i-th foe (cycling), else @fallback */
 G_GNUC_INTERNAL gint
 lf_wqo_foe_mobile(

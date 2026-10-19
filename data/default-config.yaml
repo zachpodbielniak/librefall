@@ -114,6 +114,8 @@ video:
   sky-cloud-volume: false
   # Depth in metres of the river beds cut into the land along meandering lines (0: none), filled with water to a little over their middle; applies from the next game or load, as video.landforms does; roads on hillsides are cut into benches whenever video.landforms is on (gaps G8) [0 .. 40]
   river-beds: 0
+  # With video.aspect-correct, the HUD and the windows go into the same 4:3 rectangle, their pixels 1.2 times as tall as wide (the classic art as a 1990s monitor showed it), the pointer mapped along (gaps)
+  aspect-correct-ui: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -234,6 +236,8 @@ travel:
   ship-ports: false
   # Streams running from the uplands down to the sea, generated from the map's heights and painted into the terrain as water in a shallow bed (Basic Roads' streams; applies from the next game or load) (gaps G8)
   streams: false
+  # An accelerated journey carries the traveller through the character's collision a couple of metres at a time, so a wall or a tree on the way stops it ("blocked") instead of being passed through (gaps)
+  journey-collide: false
 
 map:
   # Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) [1 .. 1000]
@@ -378,6 +382,10 @@ ui:
   shield-widget: false
   # Show the condition of the readied weapon (and shield) beside the first-person view
   weapon-widget: false
+  # With ui.hit-numbers: a blow of yours that misses shows a grey "Miss" on the foe (gaps)
+  hit-number-misses: false
+  # With ui.hit-numbers: health you get back (a potion, a spell, a rest) shows a green number at your feet (gaps)
+  hit-number-heals: false
   # Show a World of Warcraft style tooltip while the pointer rests on an item in the inventory, the paper doll, the loot window, shops and the action bars: the name in its tier colour, slot and kind, damage or armour, material, durability, enchantments, requirements in red, weight, stack and value, and with the compare key held (Shift, or the item-tooltip-compare action) the equipped item beside it with green and red deltas; mods add lines (lf.tooltip); off keeps the classic info box (M21)
   item-tooltips: false
 
@@ -430,6 +438,20 @@ enhancements:
   parkour-leaps: true
   # Parkour: first-person hands on the ledge while climbing, in place of the weapon
   parkour-hands: true
+  # With enhancements.parkour-free-climb: a sheer wall grasped in a jump or a fall (Forward and Jump held) starts the free climb too, not only from the ground (gaps)
+  parkour-air-climb: false
+  # The Climbing skill the free climb asks for before it takes hold of a wall (0: none; Roleplay and Realism's climbing gate) (gaps) [0 .. 100]
+  parkour-climb-gate: 0
+  # The view sways a little as parkour moves catch, land on top and leap (reduced by a11y.reduced-motion) (gaps)
+  parkour-feel: false
+  # Parkour moves sound: a hand slap on a catch, a footfall on top, a swing for a vault or a leap, handholds while climbing (Daggerfall's own clips) (gaps)
+  parkour-sounds: false
+  # With the free climb, a hand in a crack (a seam or a recess in the face, an inside corner) rests the grip and climbs a little faster (Parkour-Arc's crack scans) (gaps)
+  parkour-cracks: false
+  # Hanging from an eave, Left and Right shimmy along its edge (up and down a rake) until it ends (gaps)
+  parkour-eave-shimmy: false
+  # A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by Jumping; Jump kicks off it (gaps)
+  parkour-wall-run: false
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)
@@ -516,6 +538,8 @@ steeds:
   yards: true
   # Following horses kick the foes near them and are hurt by them; a horse beaten down stops until it mends (off: classic, horses never fight)
   combat: false
+  # Percent a rare mount (a world quest's reward) runs faster than a common horse (0: its bond is the whole edge) [0 .. 50]
+  rare-edge: 0
 
 loot:
   # Gear tiers in World of Warcraft's colours on the loot of piles and bodies: item levels, affixes, legendaries, sockets, sets, the loot codex and the item services (M11; false: Daggerfall's loot)
@@ -738,6 +762,8 @@ professions:
   bag-weight: 0
   # Skin a slain beast when its body is opened (with skinning learned)
   auto-skin: true
+  # With professions.enabled: an item the item maker enchants may come out a tier better (a masterwork roll at the enchanting skill)
+  enchant-masterwork: false
 
 fishing:
   # Fishing: cast near water with the fish key, catches by water, climate, time and bait (M13)
@@ -760,6 +786,8 @@ worldquests:
   emissary-count: 3
   # Gold the emissary's bonus pays besides a rare piece of gear (M13) [0 .. 100000]
   emissary-gold: 500
+  # A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up on entering (gaps)
+  dungeon-rescues: false
 
 hunts:
   # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)
@@ -772,6 +800,12 @@ hunts:
   map-marks: true
   # The hunt board key opens the board anywhere, not only in taverns and guild halls (M13)
   board-anywhere: false
+  # A nightmare hunt that kills you stays failed: the death is kept with the account, so loading a save from before it fails the hunt again (gaps)
+  nightmare-permanent: false
+  # A hard or nightmare prey's brood (torment) comes for you inside a building too, three metres from you, instead of waiting until you are outside (gaps)
+  minions-indoors: false
+  # A prey whose lair lies within two map pixels of a dungeon lairs in it: revealed, the lair is the dungeon, and the prey waits deep inside (gaps)
+  dungeon-lairs: false
 
 gates:
   # Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world)
@@ -850,6 +884,8 @@ living:
   raid-damage: true
   # Game days a plundered town takes to repair one wrecked building (and refill one of the lost townspeople's places) [1 .. 60]
   repair-days: 3
+  # A building wrecked by a raid (living.raid-damage) is drawn charred (its models darkened) the next time its town is built
+  burnt-look: true
 
 survival:
   # Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules)
@@ -886,6 +922,10 @@ law:
   probation-days: 14
   # Buy pardons, do penance and fence goods from the law page anywhere, not only in temples, palaces and fences (M13, with law.enabled)
   services-anywhere: false
+  # With law.guild-probation: while you are on probation with a guild it withholds its services (training, the spellmaker, the potion and item makers, its trade) until the probation ends (gaps)
+  probation-effects: false
+  # A fence sells the stolen goods it bought for this percent of what it paid (gaps) [100 .. 1000]
+  fence-markup: 200
 
 activities:
   # Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13)
@@ -912,6 +952,12 @@ activities:
   arena: false
   # Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing)
   anywhere: false
+  # With activities.permadeath: the death deletes every save slot of the dead character, so no load brings the ancestor back (the heir's saves stay)
+  permadeath-purge: false
+  # A claimed bounty and a won arena bout also pay a piece of gear that rolls a tier (with loot.tiers; otherwise a plain piece) in addition to the gold
+  gear-rewards: false
+  # A kill bounty counts only the beasts killed in the region of the board that posted it (otherwise anywhere)
+  bounty-region-kills: false
 
 weather:
   # Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them
@@ -954,6 +1000,28 @@ vr:
   swing-speed: 2
   # The hand that aims, swings, activates and turns (right or left); the other moves and casts [left, right]
   main-hand: right
+  # How you move: smooth (the off hand's stick walks) or teleport (push the stick forward to aim an arc from the off hand, let go to blink there; the stick moves nothing) (gaps) [smooth, teleport]
+  locomotion: smooth
+  # Room-scale walking: stepping in your room walks the character the same step (stopped by walls), instead of moving only the view (gaps)
+  room-scale: false
+  # The controller button that activates along the aim: hand:button, hand main, off or any, button a, b, x, y, menu, grip, trigger or stick; several separated by commas, none for no button (gaps)
+  bind-activate: "main:a"
+  # The controller button that jumps (same form as vr.bind-activate) (gaps)
+  bind-jump: "main:b"
+  # The controller button that recentres and recalibrates the height (same form as vr.bind-activate) (gaps)
+  bind-recenter: "main:stick"
+  # The controller button that draws or sheathes the weapon (same form as vr.bind-activate) (gaps)
+  bind-ready-weapon: "off:a"
+  # The controller button that backs out of a window or opens the pause menu (same form as vr.bind-activate) (gaps)
+  bind-menu: "any:menu,off:b"
+  # The controller button that casts the ready spell, or readies the last one (same form as vr.bind-activate; the off hand's thrust always casts) (gaps)
+  bind-cast: "off:trigger"
+  # The controller button held to run (same form as vr.bind-activate) (gaps)
+  bind-run: "off:stick"
+  # Let the third-person camera stand in a headset (the view then follows the character from behind; off: the headset is always the character's eyes) (gaps)
+  allow-third-person: false
+  # Draw the first-person weapon and the casting hand in both eyes, on the main hand (gaps)
+  hand-sprites: true
 
 a11y:
   # Reduced motion: no head bob, no weapon or held-map sway, the hit's camera shake at most controls.camera-recoil's low, and screen flashes (the damage flash, lightning) at most a quarter of their strength (M14)
@@ -966,6 +1034,12 @@ a11y:
   colour-blind-mode: correct
   # High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer (M14)
   high-contrast: false
+  # With a11y.colour-blind: the UI's textures (the classic art, icons, borders) are recoloured by the filter too, not only its text and fills
+  colour-blind-textures: false
+  # With a11y.high-contrast: how thick the black outline round text is, in UI units (a unit is a pixel of the 320 x 200 canvas; never thinner than one screen pixel) (gaps) [0.1 .. 2]
+  outline-width: 0.34000000000000002
+  # With a11y.high-contrast: hide the operating system's mouse pointer while the large yellow pointer is drawn, so there is only one (gaps)
+  hide-system-cursor: true
 
 sea:
   # Sail your own ships in real time, from a rowboat to a carrack: buy them at the coastal towns' shipyards, hire hands at their crew halls, take the helm at the quay (the movement keys row and steer, Run with Forward / Back sets the sails, Jump drops the anchor) and dock at the berths; Daggerfall's ship travel stays as it is (M15)
@@ -1086,6 +1160,10 @@ photo:
   grid: true
   # Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) [0 .. 60]
   timer: 0
+  # The file a photo is saved as: png (lossless, always there), jpeg or webp (smaller; need libjpeg / libwebp at build time, else the PNG is kept); the photo's text entries go along (gaps) [png, jpeg, webp]
+  format: png
+  # The quality of a JPEG or WebP photo, 1 (smallest) .. 100 (best) (gaps) [1 .. 100]
+  quality: 92
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)

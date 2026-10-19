@@ -108,6 +108,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.palettize= | =false= | boolean | Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14; [[file:../look/accessibility.org][look/accessibility.org]]) |
 | =video.dither= | =false= | boolean | With =video.palettize=, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14) |
 | =video.aspect-correct= | =false= | boolean | Show the 3D view at 4:3 in the middle of the window; with =video.retro-mode= it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14) |
+| =video.aspect-correct-ui= | =false= | boolean | With =video.aspect-correct=, the HUD and the windows go into the same 4:3 rectangle, their pixels 1.2 times as tall as wide (the classic art as a 1990s monitor showed it), the pointer mapped along (gaps) |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =video.sky-bodies= | =false= | boolean | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky (M14; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
 | =video.sky-procedural= | =false= | boolean | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) (M14) |
@@ -215,6 +216,7 @@ Fast travel ([[file:playing.org][playing.org]]).  Classic Daggerfall and Daggerf
 | =travel.discovery-radius= | =600= | number 50 .. 5000 | Metres within which a dungeon is discovered on approach |
 | =travel.portal-stone= | =false= | boolean | A new character carries a Portal Stone that binds up to five places and returns to them ([[file:../travel/portal-stone.org][travel/portal-stone.org]]) |
 | =travel.streams= | =false= | boolean | Streams running from the uplands down to the sea, generated from the map's heights and painted into the terrain as water in a shallow bed (Basic Roads' streams; from the next game or load; gaps G8; [[file:../look/world-look.org][look/world-look.org]]) |
+| =travel.journey-collide= | =false= | boolean | An accelerated journey sweeps the traveller through the character's collision a couple of metres at a time, so a wall or a tree on the way stops it ("blocked") instead of being passed through (gaps) |
 | =travel.carriages= | =false= | boolean | A carriage and its driver stand at the gates of walled cities and sell fares to other cities ([[file:../travel/carriages.org][travel/carriages.org]]) |
 
 ** =map=
@@ -291,6 +293,8 @@ The interface.  The modern UI is one switch: =--modern-ui= for a run ([[file:com
 | =ui.target-frame= | =false= | boolean | A frame at the top of the screen with the name, level and health of the foe the player looks at or hit last (M8) |
 | =ui.pickup-feed= | =false= | boolean | List the items and gold the player takes in a corner of the screen for a few seconds (M8) |
 | =ui.hit-numbers= | =false= | boolean | Damage the player deals floats up from the foe as numbers (M8) |
+| =ui.hit-number-misses= | =false= | boolean | With =ui.hit-numbers=: a blow of yours that misses shows a grey "Miss" on the foe (gaps) |
+| =ui.hit-number-heals= | =false= | boolean | With =ui.hit-numbers=: health you get back (a potion, a spell, a rest) shows a green number at your feet (gaps) |
 | =ui.damage-flash= | =false= | boolean | The edges of the screen flash red when the player is hurt, stronger for heavier hits (M8) |
 | =ui.mode-wheel= | =false= | boolean | Holding the interaction-wheel key (Tab) shows a wheel of the steal, grab, info and talk modes; point at one with the mouse and let go to choose it (M8) |
 | =ui.hud-text-scale= | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
@@ -338,6 +342,13 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 | =enhancements.parkour-climb-down= | =true= | boolean | Parkour: crouched off an edge (backwards off a roof) lowers into a hang under it |
 | =enhancements.parkour-leaps= | =true= | boolean | Parkour: Jump from a hang leaps up, sideways or back off the wall; a running Jump at an edge is a long leap, scaled by Jumping |
 | =enhancements.parkour-hands= | =true= | boolean | Parkour: first-person hands on the ledge while climbing, in place of the weapon |
+| =enhancements.parkour-air-climb= | =false= | boolean | With =enhancements.parkour-free-climb=: a sheer wall grasped in a jump or a fall (Forward and Jump held) starts the free climb too, not only from the ground (gaps) |
+| =enhancements.parkour-cracks= | =false= | boolean | With the free climb, a hand in a crack (a seam or a recess in the face, an inside corner) rests the grip and climbs a little faster (Parkour-Arc's crack scans) (gaps) |
+| =enhancements.parkour-eave-shimmy= | =false= | boolean | Hanging from an eave, Left and Right shimmy along its edge (up and down a rake) until it ends (gaps) |
+| =enhancements.parkour-wall-run= | =false= | boolean | A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by Jumping; Jump kicks off it (gaps) |
+| =enhancements.parkour-climb-gate= | =0= | 0 .. 100 | The Climbing skill the free climb asks for before it takes hold of a wall (0: none; Roleplay and Realism's climbing gate) (gaps) |
+| =enhancements.parkour-feel= | =false= | boolean | The view sways a little as parkour moves catch, land on top and leap (gaps) |
+| =enhancements.parkour-sounds= | =false= | boolean | Parkour moves sound: a hand slap on a catch, a footfall on top, a swing for a vault or a leap, handholds while climbing (gaps) |
 
 ** =magic=
 
@@ -422,6 +433,7 @@ Owned horses and wagons ([[file:../steeds/00_index.org][steeds/]]); off in a pla
 | =steeds.follow-distance= | =3.5= | 1.5 .. 20 | Metres behind you a following horse keeps (the wagon a little more) (M10) |
 | =steeds.care= | =true= | boolean | Horses tire, hunger and bond with you on game time, and a tired, hungry or neglected horse is slower (false: they never change) (M10) |
 | =steeds.combat= | =false= | boolean | Following horses kick the foes near them and are hurt by them; a horse beaten down stops and will not follow until it mends (off: classic, horses never fight) (the gaps unit) |
+| =steeds.rare-edge= | =0= | 0 .. 50 | Percent a rare mount (a world quest's reward) runs faster than a common horse; 0 leaves its full bond as the whole edge (gaps) |
 | =steeds.yards= | =true= | boolean | A stable and a wagon yard beside every town's tavern, placed through the world data (needs =mods.world-data=) (M10) |
 
 ** =loot=
@@ -600,6 +612,7 @@ Professions ([[file:../professions/professions.org][professions/professions.org]
 | =professions.stations-anywhere= | =false= | boolean | Craft anywhere, without the recipe's station |
 | =professions.bag-weight= | =0= | 0 .. 1 | How much of the materials bag's weight counts against encumbrance (0: weightless, 1: full) |
 | =professions.auto-skin= | =true= | boolean | Skin a slain beast when its body is opened (with skinning learned) |
+| =professions.enchant-masterwork= | =false= | boolean | An item the item maker enchants may come out a tier better (a masterwork roll at your enchanting skill) (gaps) |
 
 ** =fishing=
 
@@ -620,6 +633,7 @@ World quests: every region keeps a board of timed objectives that roll in as old
 | =worldquests.enabled= | =false= | boolean | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
 | =worldquests.board-size= | 4 | 1 .. 8 | World quests on a region's board at a time (M13) |
 | =worldquests.auto-start= | =true= | boolean | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
+| =worldquests.dungeon-rescues= | =false= | boolean | A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up on entering (gaps) |
 | =worldquests.show-offers= | =true= | boolean | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
 | =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
 | =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
@@ -632,6 +646,9 @@ Hunts: prey from the hunt boards of taverns and guild halls ([[file:../entity/hu
 |-----+---------+--------+---------|
 | =hunts.enabled= | =false= | boolean | Hunts: take a named prey from a hunt board at normal, hard or nightmare difficulty, follow its signs, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13) |
 | =hunts.torment= | =true= | boolean | On hard and nightmare hunts the prey harries you every few hours: minions, a curse on your steps or your aim, stolen gold (M13) |
+| =hunts.nightmare-permanent= | =false= | boolean | A nightmare hunt that kills you stays failed: the death is kept with the account, so loading a save from before it fails the hunt again (gaps) |
+| =hunts.minions-indoors= | =false= | boolean | A hard or nightmare prey's brood (torment) comes for you inside a building too, three metres from you, instead of waiting until you are outside (gaps) |
+| =hunts.dungeon-lairs= | =false= | boolean | A prey whose lair lies within two map pixels of a dungeon lairs in it: revealed, the lair is the dungeon, and the prey waits deep inside (gaps) |
 | =hunts.ambush= | =true= | boolean | A prey you track close may ambush you: it appears behind you and strikes first (M13) |
 | =hunts.map-marks= | =true= | boolean | The next sign, the found ones and the revealed lair as map pins, the next one chosen so its beacon and compass mark lead there (M13) |
 | =hunts.board-anywhere= | =false= | boolean | The hunt board key opens the board anywhere, not only in taverns and guild halls (M13) |
@@ -696,6 +713,7 @@ The living world (M13, [[file:../living/00_index.org][living/]]): day plans in t
 | =living.raid-interval= | =14= | number 1 .. 365 | Days between raids on the towns near you, on average |
 | =living.raid-damage= | =true= | boolean | A raid that plunders a town wrecks some of its buildings (their doors stay shut) and kills townspeople until the town mends or you pay for the repairs (needs =living.raids=; M13) |
 | =living.repair-days= | =3= | number 1 .. 60 | Game days a plundered town takes to repair one wrecked building and fill one of the lost townspeople's places (M13) |
+| =living.burnt-look= | =true= | boolean | A building wrecked by a raid is drawn charred (its models darkened) the next time its town is built (gaps) |
 
 ** =survival=
 
@@ -723,7 +741,9 @@ Law and standing beyond Daggerfall's crime and court ([[file:../crime/law.org][c
 | =law.stolen-goods= | =true= | boolean | Stolen items are marked: merchants refuse them, fences buy them, a guilty verdict takes them (M13) |
 | =law.report-chance= | =25= | 0 .. 100 | Percent chance a merchant offered stolen goods reports a theft (M13) |
 | =law.fence-rate= | =50= | 1 .. 100 | Percent of a shop's price a fence pays for stolen goods (M13) |
+| =law.fence-markup= | =200= | 100 .. 1000 | A fence sells the stolen goods it bought for this percent of what it paid (gaps) |
 | =law.guild-probation= | =true= | boolean | A breach of a guild's rules is probation first, expulsion on a second breach (M13) |
+| =law.probation-effects= | =false= | boolean | With =law.guild-probation=: while you are on probation with a guild it withholds its services (training, the spellmaker, the potion and item makers, its trade) until the probation ends (gaps) |
 | =law.probation-days= | =14= | 1 .. 365 | Days a guild probation lasts (M13) |
 | =law.services-anywhere= | =false= | boolean | Buy pardons, do penance and fence goods from the law page anywhere (M13) |
 
@@ -741,7 +761,10 @@ Things to do ([[file:../activities/00_index.org][activities/]]); every one off i
 | =activities.gravestones= | =false= | boolean | The activate key reads a gravestone's epitaph (M13) |
 | =activities.family-line= | =false= | boolean | The account's family tree; retiring hands the game to an heir with part of the gold, the house and an heirloom (M13) |
 | =activities.permadeath= | =false= | boolean | With the family line: after a death the heir continues instead of a load (M13) |
+| =activities.permadeath-purge= | =false= | boolean | With =activities.permadeath=: a death deletes every save of the dead character, so no load brings the ancestor back; the heir's saves stay (gaps) |
 | =activities.heir-gold-percent= | =50= | 0 .. 100 | Percent of the gold an heir inherits (M13) |
+| =activities.gear-rewards= | =false= | boolean | A claimed bounty and a won arena bout also pay a piece of gear that rolls a tier (with =loot.tiers=; otherwise a plain piece) beside the gold (gaps) |
+| =activities.bounty-region-kills= | =false= | boolean | A kill bounty counts only the beasts killed in the region of the board that posted it (otherwise anywhere) (gaps) |
 | =activities.tavern-games= | =false= | boolean | Twenty-One and the mill board against tavern patrons, for wagers (M13) |
 | =activities.arena= | =false= | boolean | The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13) |
 | =activities.anywhere= | =false= | boolean | Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing) (M13) |
@@ -884,6 +907,17 @@ Playing in a headset (M14, [[file:../vr/00_index.org][vr/]]): inert unless =vide
 | =vr.ui-width= | =1.6= | 0.4 .. 4 | The panel's width in metres (its height follows the window's shape) |
 | =vr.swing-speed= | =2= | 0.5 .. 10 | How fast (metres per second) the main hand must move to swing the weapon; the swing's direction picks the strike |
 | =vr.main-hand= | =right= | right, left | The hand that aims, swings, activates and turns; the other moves and casts |
+| =vr.locomotion= | =smooth= | smooth, teleport | How you move: smooth (the off hand's stick walks) or teleport (push the stick forward to aim an arc from the off hand, let go to blink there; the stick moves nothing) (gaps) |
+| =vr.room-scale= | =false= | boolean | Room-scale walking: stepping in your room walks the character the same step (stopped by walls), instead of moving only the view (gaps) |
+| =vr.bind-activate= | =main:a= | binding | The controller button that activates along the aim: =hand:button=, hand =main=, =off= or =any=, button =a=, =b=, =x=, =y=, =menu=, =grip=, =trigger= or =stick=; several separated by commas, =none= for no button (gaps) |
+| =vr.bind-jump= | =main:b= | binding | The controller button that jumps (gaps) |
+| =vr.bind-recenter= | =main:stick= | binding | The controller button that recentres and recalibrates the height (gaps) |
+| =vr.bind-ready-weapon= | =off:a= | binding | The controller button that draws or sheathes the weapon (gaps) |
+| =vr.bind-menu= | =any:menu,off:b= | binding | The controller button that backs out of a window or opens the pause menu (gaps) |
+| =vr.bind-cast= | =off:trigger= | binding | The controller button that casts the ready spell, or readies the last one; the off hand's thrust always casts (gaps) |
+| =vr.bind-run= | =off:stick= | binding | The controller button held to run (gaps) |
+| =vr.allow-third-person= | =false= | boolean | Let the third-person camera stand in a headset (the view then follows the character from behind); off, the headset is always the character's eyes (gaps) |
+| =vr.hand-sprites= | =true= | boolean | Draw the first-person weapon and the casting hand in both eyes, on the main hand (gaps) |
 
 ** =a11y=
 
@@ -895,7 +929,10 @@ Accessibility (M14; [[file:../look/accessibility.org][look/accessibility.org]]).
 | =a11y.flash-intensity= | =1= | 0 .. 1 | The strength of every full-screen flash (the damage flash, lightning), 0 (none) .. 1 (classic); =a11y.reduced-motion= caps it at 0.25 |
 | =a11y.colour-blind= | =off= | off, protanopia, deuteranopia, tritanopia | A colour vision filter over the 3D view (after the colour grade) and the UI's text and fill colours |
 | =a11y.colour-blind-mode= | =correct= | correct, simulate | What =a11y.colour-blind= does: correct (shift what the viewer cannot tell apart into colours they can) or simulate (show what such a viewer sees, for checking art) |
+| =a11y.colour-blind-textures= | =false= | boolean | With =a11y.colour-blind=: the UI's textures (the classic art, icons, borders) are recoloured by the filter too, not only its text and fills (gaps) |
 | =a11y.high-contrast= | =false= | boolean | High-contrast UI in both skins: bright outlined text, dark opaque backdrops, a larger crosshair and a large pointer |
+| =a11y.outline-width= | =0.34= | 0.1 .. 2 | With =a11y.high-contrast=: how thick the black outline round text is, in UI units (a unit is a pixel of the 320 x 200 canvas; never thinner than one screen pixel) (gaps) |
+| =a11y.hide-system-cursor= | =true= | boolean | With =a11y.high-contrast=: hide the operating system's mouse pointer while the large yellow pointer is drawn, so there is only one (gaps) |
 
 ** =sea=
 
@@ -1020,6 +1057,8 @@ Photo mode (M21, the =photo-mode= action, unbound by default: [[file:photo-mode.
 | =photo.collision= | =true= | boolean | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | =true= | boolean | Photo mode starts with the rule of thirds grid over the view; a grid is never in the photo (M21) |
 | =photo.timer= | =0.0= | 0 .. 60 | Seconds the shutter waits before the photo is taken (0: at once) (M21) |
+| =photo.format= | =png= | =png=, =jpeg=, =webp= | The file a photo is saved as: =png= (lossless, always there), =jpeg= or =webp= (smaller; they need libjpeg / libwebp when the game is built, else the PNG is kept and the panel says why); the photo's text entries go along (gaps) |
+| =photo.quality= | =92= | 1 .. 100 | The quality of a JPEG or WebP photo, 1 (smallest) .. 100 (best) (gaps) |
 
 ** =input=
 

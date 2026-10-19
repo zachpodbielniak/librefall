@@ -44,6 +44,7 @@ build/release/librefall --new-game --quick-start --camera third   # straight int
 | Lua scripting backend (LuaJIT) | optional | =luajit-devel= | =luajit= | =libluajit-5.1-dev= |
 | Python, PyGObject and Gjs scripting backends | optional | =python3-devel python3-gobject gjs-devel= | =python python-gobject gjs= | =python3-dev python3-gi libgjs-dev= |
 | .dfmod bundles (LZ4 / LZMA compressed Daggerfall Unity mods) | optional | =lz4-devel xz-devel= | =lz4 xz= | =liblz4-dev liblzma-dev= |
+| Photo mode's JPEG and WebP files (libjpeg-turbo, libwebp; PNG needs nothing) | optional | =libjpeg-turbo-devel libwebp-devel= | =libjpeg-turbo libwebp= | =libjpeg-dev libwebp-dev= |
 | VR (the OpenXR loader; a runtime such as Monado or SteamVR to play) | optional | =openxr-devel= | =openxr= | =libopenxr-dev= |
 | --sandbox outer layer (bubblewrap; the in-process sandbox needs nothing) | optional | =bubblewrap= | =bubblewrap= | =bubblewrap= |
 | Sanitizer builds (make DEBUG=1 ASAN=1) | dev | =libasan libubsan= |  |  |

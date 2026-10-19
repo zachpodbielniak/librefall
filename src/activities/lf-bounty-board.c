@@ -413,6 +413,15 @@ lf_bounty_board_record_kill(
 	LfBountyBoard *self,
 	gint           mobile_id
 ){
+	return lf_bounty_board_record_kill_in(self, mobile_id, -1);
+}
+
+LfBounty *
+lf_bounty_board_record_kill_in(
+	LfBountyBoard *self,
+	gint           mobile_id,
+	gint           region
+){
 	guint i;
 
 	g_return_val_if_fail(LF_IS_BOUNTY_BOARD(self), NULL);
@@ -422,6 +431,8 @@ lf_bounty_board_record_kill(
 
 		b = (LfBounty *)g_ptr_array_index(self->taken, i);
 		if (b->kind != LF_BOUNTY_KIND_KILL || b->state != LF_BOUNTY_STATE_TAKEN || b->mobile_id != mobile_id)
+			continue;
+		if (region >= 0 && b->region != region)
 			continue;
 		b->progress++;
 		if (b->progress >= b->count)

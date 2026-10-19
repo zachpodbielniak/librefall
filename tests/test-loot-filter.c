@@ -160,6 +160,7 @@ test_classify(void)
 	g_autoptr(LfItem) shirt = NULL;
 	g_autoptr(LfItem) gem = NULL;
 	g_autoptr(LfItem) herb = NULL;
+	g_autoptr(LfItem) ore = NULL;
 	g_autoptr(LfItem) book = NULL;
 	g_autoptr(LfItem) map = NULL;
 	g_autoptr(LfItem) chair = NULL;
@@ -175,6 +176,7 @@ test_classify(void)
 	shirt = make_item(templates, LF_ITEM_GROUP_MENS_CLOTHING, 0);
 	gem = make_item(templates, LF_ITEM_GROUP_GEMS, 0);
 	herb = make_item(templates, LF_ITEM_GROUP_PLANT_INGREDIENTS1, 0);
+	ore = make_item(templates, LF_ITEM_GROUP_METAL_INGREDIENTS, 0);
 	book = make_item(templates, LF_ITEM_GROUP_BOOKS, 0);
 	map = make_item(templates, LF_ITEM_GROUP_MAPS, 0);
 	chair = make_item(templates, LF_ITEM_GROUP_FURNITURE, 0);
@@ -188,6 +190,9 @@ test_classify(void)
 	g_assert_cmpint(lf_loot_classify_item(shirt), ==, LF_LOOT_KIND_CLOTHING);
 	g_assert_cmpint(lf_loot_classify_item(gem), ==, LF_LOOT_KIND_GEM);
 	g_assert_cmpint(lf_loot_classify_item(herb), ==, LF_LOOT_KIND_INGREDIENT);
+	/* gaps: the smith's metals are the profession-material kind */
+	g_assert_cmpint(lf_loot_classify_item(ore), ==, LF_LOOT_KIND_MATERIAL);
+	g_assert_cmpstr(lf_enum_to_nick(LF_TYPE_LOOT_KIND, (gint)LF_LOOT_KIND_MATERIAL), ==, "material");
 	g_assert_cmpint(lf_loot_classify_item(book), ==, LF_LOOT_KIND_BOOK);
 	g_assert_cmpint(lf_loot_classify_item(map), ==, LF_LOOT_KIND_MAP);
 	g_assert_cmpint(lf_loot_classify_item(chair), ==, LF_LOOT_KIND_DECOR);

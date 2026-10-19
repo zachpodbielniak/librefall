@@ -68,6 +68,11 @@ data:
   fire-radius: 4.0
   fire-hours: 8
   fire-flats: [[210, 0], [210, 1], [210, 20]]
+  # gaps (G10): fireplaces whose fire is the model's own texture (TEXTURE.087
+  # record 0, the animated hearth), not a flat: ARCH3D 41116 and 41117, found
+  # by scanning every RMB interior of BLOCKS.BSA (9566 placements in 568
+  # blocks, houses and taverns mostly; docs/survival/survival.org)
+  fire-models: [41116, 41117]
   # the campfire's own flat
   campfire-flat: [210, 1]
   water-flats: [[212, 0], [212, 2], [212, 8], [212, 9], [85, 0]]
@@ -139,6 +144,7 @@ data:
   bag-foods:
     wild-berries:  {hunger: 45, thirst: 5}
     river-trout:   {hunger: 90}
+    roast-meat:   {hunger: 320}
     grilled-fish:  {hunger: 240}
     hunters-stew:  {hunger: 480, thirst: 10}
     glowfin-broth: {hunger: 300, thirst: 40}

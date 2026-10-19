@@ -56,7 +56,8 @@ check_directory(const gchar *dir)
 {
 	static const LfWorldDataKind kinds[] = {
 		LF_WORLD_DATA_KIND_BLOCK, LF_WORLD_DATA_KIND_LOCATION,
-		LF_WORLD_DATA_KIND_NEW_LOCATION, LF_WORLD_DATA_KIND_BUILDING
+		LF_WORLD_DATA_KIND_NEW_LOCATION, LF_WORLD_DATA_KIND_BUILDING,
+		LF_WORLD_DATA_KIND_STATIONS
 	};
 	g_autoptr(LfWorldData) world_data = NULL;
 	g_autoptr(GError) error = NULL;

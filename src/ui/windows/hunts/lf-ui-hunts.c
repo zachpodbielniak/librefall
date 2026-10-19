@@ -181,7 +181,15 @@ board_refresh(LfUiWindows *w)
 		text = lf_hunt_difficulty_get_label((LfHuntDifficulty)i);
 		label = (guint)state->difficulty == i ? g_strdup_printf("[%s]", lf_tr(text)) : g_strdup(text);
 		name = g_strdup_printf("%sDifficulty%u", LF_UI_HUNT_BOARD_WINDOW_NAME, i);
-		set_button(w, name, label, !state->vendor);
+		/* gaps (G10): on the vendor page the first button picks the armour slot the wares are made in */
+		if (state->vendor && i == 0 && hunts != NULL) {
+			g_autofree gchar *slot_label = NULL;
+
+			slot_label = g_strdup_printf("%s", lf_tr(lf_hunt_armor_slot_get_label(lf_hunts_get_vendor_slot(hunts))));
+			set_button(w, name, slot_label, TRUE);
+		} else {
+			set_button(w, name, label, !state->vendor);
+		}
 	}
 
 	/* --- the rows: offers at the difficulty, or the wares --- */
@@ -286,6 +294,10 @@ board_action(
 		return;
 	if (id == ID_PAGE) {
 		state->vendor = !state->vendor;
+	} else if (state->vendor && id == ID_DIFFICULTY) {
+		/* gaps (G10): the armour slot, round the eight */
+		lf_hunts_set_vendor_slot(hunts, (LfHuntArmorSlot)(((guint)lf_hunts_get_vendor_slot(hunts) + 1u) %
+		                                                    LF_HUNT_ARMOR_SLOT_COUNT));
 	} else if (id >= ID_DIFFICULTY && id < ID_DIFFICULTY + 3) {
 		state->difficulty = (LfHuntDifficulty)(id - ID_DIFFICULTY);
 	} else if (id == ID_RUMOUR) {
@@ -774,6 +786,62 @@ on_changed(
 		board_refresh(w);
 }
 
+/*
+ * Gaps (G10): a town's bulletin board with the hunters' notices beside the
+ * news.  The box offers both: Hunts opens the hunt board (available there,
+ * lf_hunts_board_available()), News reads the board as the bulletin boards
+ * do (their own box), Leave does nothing.
+ */
+static void
+on_board_answered(
+	gint     button_index,
+	gpointer user_data
+){
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(LfSession) session = NULL;
+	HuntsUiState *state;
+	LfHunts *hunts;
+	gfloat centre[3];
+
+	ui = (LfUiManager *)g_weak_ref_get((GWeakRef *)user_data);
+	state = ui != NULL ? hunts_ui_state(ui) : NULL;
+	session = state != NULL ? (LfSession *)g_weak_ref_get(&state->session) : NULL;
+	hunts = session != NULL ? lf_hunts_get_for_session(session) : NULL;
+	if (hunts == NULL)
+		return;
+	if (button_index == 0) {
+		lf_ui_hunts_open_board(ui, FALSE);
+	} else if (button_index == 1 && lf_hunts_get_board_point(hunts, centre) &&
+	           lf_bulletin_boards_get_for_session(session) != NULL) {
+		lf_bulletin_boards_read(lf_bulletin_boards_get_for_session(session), session, centre, 0.0f);
+	}
+}
+
+static void
+board_weak_free(gpointer data)
+{
+	g_weak_ref_clear((GWeakRef *)data);
+	g_free(data);
+}
+
+static void
+on_board_requested(
+	LfHunts  *hunts,
+	gpointer  user_data
+){
+	static const gchar *const answers[] = { LF_N("Hunts"), LF_N("News"), LF_N("Leave"), NULL };
+	const gchar *lines[3];
+	GWeakRef *ref;
+
+	(void)hunts;
+	lines[0] = LF_TR("The town's board.");
+	lines[1] = LF_TR("Beside the news hang the hunters' notices.");
+	lines[2] = NULL;
+	ref = g_new0(GWeakRef, 1);
+	g_weak_ref_init(ref, user_data);
+	lf_ui_message_box_show(LF_UI_MANAGER(user_data), lines, answers, on_board_answered, ref, board_weak_free);
+}
+
 /* =========================================================================
  * Install
  * ========================================================================= */
@@ -863,6 +931,7 @@ lf_ui_hunts_install(
 		g_signal_connect_object(hunts, "stood", G_CALLBACK(on_stood), ui, 0);
 		g_signal_connect_object(hunts, "ended", G_CALLBACK(on_ended), ui, 0);
 		g_signal_connect_object(hunts, "changed", G_CALLBACK(on_changed), ui, 0);
+		g_signal_connect_object(hunts, "board-requested", G_CALLBACK(on_board_requested), ui, 0);
 	}
 	if (lf_session_get_hooks(session) != NULL) {
 		state->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));

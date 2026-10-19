@@ -26,6 +26,7 @@
 #include "formats/lf-blocks-file.h"
 #include "formats/lf-woods-file.h"
 #include "world/lf-scene.h"
+#include "world/lf-location-builder.h"
 #include "world/lf-scene-object.h"
 #include "world/lf-world-time.h"
 #include "world/lf-overworld.h"
@@ -357,6 +358,25 @@ lf_world_set_roads(
 );
 
 /**
+ * lf_world_set_building_tint:
+ * @self: an #LfWorld
+ * @func: (nullable) (scope call): asks whether a building is drawn tinted,
+ *   %NULL for none
+ * @user_data: the data for @func
+ *
+ * Gaps (G10): the exterior (the overworld's map pixels built from now
+ * on) and the location builders draw the buildings @func tints darker:
+ * the living world uses it for buildings wrecked by raids.  The caller
+ * clears it (%NULL) before @user_data goes.
+ */
+void
+lf_world_set_building_tint(
+	LfWorld            *self,
+	LfBuildingTintFunc  func,
+	gpointer            user_data
+);
+
+/**
  * lf_world_get_woods:
  * @self: an #LfWorld
  *
@@ -420,6 +440,18 @@ lf_world_get_interior(
 	LfBuildingKey *out_key,
 	gint          *out_building_type
 );
+
+/**
+ * lf_world_get_block_name:
+ * @self: an #LfWorld
+ *
+ * Gaps (G10): the RMB block of the interior entered (the RDB block name
+ * of a dungeon's entry, when recorded), as resolved against BLOCKS.BSA.
+ *
+ * Returns: (transfer none) (nullable): the block name, %NULL outside
+ */
+const gchar *
+lf_world_get_block_name(LfWorld *self);
 
 /**
  * lf_world_get_map_pixel:

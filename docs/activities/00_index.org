@@ -20,7 +20,10 @@ Several features are re-derived from descriptions of other projects' behaviour, 
 | =activities.gravestones= | false | gravestones are read for their epitaphs |
 | =activities.family-line= | false | the account's family tree; retiring hands on to an heir |
 | =activities.permadeath= | false | with the family line, death hands on to the heir too |
+| =activities.permadeath-purge= | false | with permadeath, a death deletes the dead character's save slots (gaps) |
 | =activities.heir-gold-percent= | 50 | the share of the gold an heir inherits |
+| =activities.gear-rewards= | false | a claimed bounty and a won arena bout also pay a piece of tiered gear (gaps) |
+| =activities.bounty-region-kills= | false | a kill bounty counts only the beasts killed in its own region (gaps) |
 | =activities.tavern-games= | false | Twenty-One and the mill board against patrons |
 | =activities.arena= | false | the arena league of the big cities |
 | =activities.anywhere= | false | tavern games and arena bouts anywhere (scripts, tests) |

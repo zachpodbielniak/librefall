@@ -730,6 +730,58 @@ test_procedural_poses(void)
 	g_assert_cmpuint(lf_mw_motion_apply_pose(skeleton, LF_MW_MOTION_WALK, 0.5f), ==, 0);
 }
 
+/* gaps (G10): photo mode's poses on the Morrowind skeleton */
+static void
+test_body_poses(void)
+{
+	g_autoptr(LfMwMesh) mesh = biped_mesh();
+	g_autoptr(LfMwSkeleton) skeleton = lf_mw_skeleton_new(mesh);
+	gfloat rest_r[3];
+	gfloat rest_l[3];
+	const gfloat *hand;
+	const gfloat *left;
+
+	lf_mw_skeleton_update(skeleton);
+	memcpy(rest_r, node_world(skeleton, "Bip01 R Hand") + 12, sizeof(rest_r));
+	memcpy(rest_l, node_world(skeleton, "Bip01 L Hand") + 12, sizeof(rest_l));
+	/* standing turns nothing */
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_STAND), ==, 0);
+
+	/* a cheer: both hands over the head */
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_CHEER), >=, 4);
+	g_assert_cmpfloat(node_world(skeleton, "Bip01 R Hand")[14], >, 110.0f);
+	g_assert_cmpfloat(node_world(skeleton, "Bip01 L Hand")[14], >, 110.0f);
+
+	/* a wave: the right hand up and out, the left where it was */
+	lf_mw_skeleton_reset(skeleton);
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_WAVE), >=, 2);
+	hand = node_world(skeleton, "Bip01 R Hand");
+	left = node_world(skeleton, "Bip01 L Hand");
+	g_assert_cmpfloat(hand[14], >, rest_r[2] + 20.0f);
+	g_assert_cmpfloat(fabsf(left[14] - rest_l[2]), <, 0.01f);
+
+	/* a bow bends the back with the arms hanging straight; a slump brings the hands in front; at ease puts
+	 * them behind */
+	lf_mw_skeleton_reset(skeleton);
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_BOW), >=, 3);
+	g_assert_cmpfloat(fabsf(node_world(skeleton, "Bip01 R Hand")[12] - rest_r[0]), <, 0.5f);
+	g_assert_cmpfloat(node_world(skeleton, "Bip01 R Hand")[13], >=, rest_r[1] - 0.5f);
+	lf_mw_skeleton_reset(skeleton);
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_SLUMP), >=, 1);
+	g_assert_cmpfloat(node_world(skeleton, "Bip01 R Hand")[13], >, rest_r[1] + 2.0f);
+	lf_mw_skeleton_reset(skeleton);
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_LEAN), >=, 2);
+	g_assert_cmpfloat(node_world(skeleton, "Bip01 R Hand")[13], <, rest_r[1] - 2.0f);
+	/* sitting: the hands planted behind, the body lowered */
+	lf_mw_skeleton_reset(skeleton);
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, LF_BODY_POSE_SIT), >=, 2);
+	g_assert_cmpfloat(node_world(skeleton, "Bip01 L Hand")[13], <, rest_l[1] - 2.0f);
+	g_assert_cmpfloat(lf_mw_body_pose_get_drop(LF_BODY_POSE_SIT), >, 0.3f);
+	g_assert_cmpfloat(lf_mw_body_pose_get_drop(LF_BODY_POSE_BOW), ==, 0.0f);
+	/* a bad pose is standing */
+	g_assert_cmpuint(lf_mw_body_pose_apply(skeleton, (LfBodyPose)99), ==, 0);
+}
+
 static void
 test_sheath_transforms(void)
 {
@@ -1218,6 +1270,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/mw-layer/race-mapping", test_race_mapping);
+	g_test_add_func("/mw-layer/body-poses", test_body_poses);
 	g_test_add_func("/mw-layer/slots", test_slots);
 	g_test_add_func("/mw-layer/catalog", test_catalog);
 	g_test_add_func("/mw-layer/catalog-override", test_catalog_override);

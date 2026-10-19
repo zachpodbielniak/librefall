@@ -38,6 +38,10 @@ As =HUDCompass.DrawTrackedObjects= / =DrawMarker=, every object the player's run
 
 U8.2 adds =HudCompassQuestMark= under =HudCompass=: a 5x5 gold fill on the box's top edge at =lf_ui_hud_marker_lerp()= of the quest waypoint's bearing, at the town and exact guidance tiers.  The rest of the guidance HUD (the tracker, the herald, the beacon's label) is =HudGuidance= ([[file:../quests/quest-log.org][quests/quest-log.org]]).
 
+** Raid, gate and boss mark (M19, gaps)
+
+=HudCompassRaidMark= (red, 5x5 on the compass box's top edge): online it is the realm's raid where the player is (M19 U19.3).  Offline (gaps) it marks the same three things from the game's own state: in an Oblivion gate's plane the sigil stone (=lf_gates_get_sigil_position()=); in the street of a town whose gate is open the portal (=lf_gates_get_position()=); else the nearest world boss that stands in the loaded world (=lf_world_bosses_list()= and its entity's position).  An open gate is marked whoever opened it (the scheduler under =gates.enabled=, a quest or a script).  Windows hide it like the other marks; =lf.explore.raid_mark()= reads where it stands (0 .. 1, -1 hidden; =tests/window/gaps-living.lua=).
+
 * Vitals
 
 Three bars of =MAIN03I0.IMG= (health), =MAIN04I0.IMG= (fatigue) and =MAIN05I0.IMG= (magicka), 4x32 each, two bar widths apart (=HUDVitals.PositionIndicators=).  A bar at fraction f is =round(32 f)= high and shows the bottom of its art (=#0,32-h,4,h=); an empty bar is hidden.  All bars are full until entities exist (M3), which call =lf_ui_hud_set_vitals(ui, health, fatigue, magicka)=.  Daggerfall Unity's loss/gain indicator animation is not ported yet.

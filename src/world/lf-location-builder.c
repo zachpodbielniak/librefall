@@ -51,6 +51,9 @@ lf_build_options_init(LfBuildOptions *options)
 	options->nature = LF_CLIMATE_NATURE_TEMPERATE_WOODLAND;
 	options->ground = TRUE;
 	options->apply_climate = TRUE;
+	options->location_name = NULL;
+	options->building_tint = NULL;
+	options->building_tint_data = NULL;
 }
 
 void
@@ -100,6 +103,7 @@ typedef struct {
 	gint         layout_y;
 	guint        door_counters[MAX_RECORDS];
 	guint        building_count;   /* the block's building records (M7) */
+	const LfBuildOptions *options; /* gaps (G10): the building tint */
 } BlockContext;
 
 /* layout position and record packed into a load id record index */
@@ -133,9 +137,23 @@ add_model(
 	LfTransform engine;
 	LfBuildingKey key;
 	LfMesh *mesh;
+	guint8 tint[3];
+	gboolean tinted;
 
+	/* gaps (G10): a wrecked building's models are drawn burnt (props, which
+	 * pass the props record, never are) */
+	tinted = FALSE;
+	if (record < ctx->building_count && ctx->options != NULL && ctx->options->building_tint != NULL &&
+	    ctx->options->location_name != NULL)
+		tinted = ctx->options->building_tint(ctx->options->location_name, (guint)ctx->layout_x,
+		                                     (guint)ctx->layout_y, record, tint,
+		                                     ctx->options->building_tint_data);
+	if (tinted)
+		lf_model_batch_set_tint(lf_scene_get_models(scene), tint);
 	lf_transform_from_unity(unity_world, &engine);
 	mesh = lf_scene_geometry_add_static_model(scene, model_id, &engine, TRUE, error);
+	if (tinted)
+		lf_model_batch_set_tint(lf_scene_get_models(scene), NULL);
 	if (mesh == NULL)
 		return FALSE;
 
@@ -595,6 +613,7 @@ add_rmb(
 	ctx.scope = scope;
 	ctx.layout_x = layout_x;
 	ctx.layout_y = layout_y;
+	ctx.options = options;
 	(void)lf_rmb_block_get_subrecords(block, &ctx.building_count);
 
 	if (!add_models(scene, block, &ctx, &origin, error))
@@ -643,12 +662,20 @@ lf_location_builder_build(
 	guint y;
 	gfloat centre[3];
 	guint starts_before;
+	LfBuildOptions scoped;
 
 	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
 	g_return_val_if_fail(LF_IS_BLOCKS_FILE(blocks), FALSE);
 	g_return_val_if_fail(location != NULL, FALSE);
 
 	starts_before = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START);
+
+	/* gaps (G10): the blocks learn the location's name for the building tint */
+	if (options != NULL && options->building_tint != NULL) {
+		scoped = *options;
+		scoped.location_name = lf_location_get_name(location);
+		options = &scoped;
+	}
 
 	width = lf_location_get_width(location);
 	height = lf_location_get_height(location);

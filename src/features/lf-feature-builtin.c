@@ -141,6 +141,13 @@ body_draw(
 	         : lf_scene_get_assets(lf_game_get_scene(self->game));
 	if (assets == NULL)
 		return FALSE;
+	/* gaps (G10): photo mode's pose, read when drawn because photo mode
+	 * freezes the simulation (no post-update runs while it is up) */
+	{
+		LfPhoto *photo = session != NULL ? lf_photo_get_for_session(session) : NULL;
+
+		lf_player_body_set_pose(self->body, photo != NULL ? lf_photo_get_pose(photo) : LF_BODY_POSE_STAND);
+	}
 	lf_camera_rig_get_eye(rig, eye);
 	lf_player_body_draw(self->body, assets, eye);
 	return FALSE;

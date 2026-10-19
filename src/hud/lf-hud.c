@@ -31,6 +31,9 @@ struct _LfHud {
 	LfWorldTooltip     *raw;        /* the last look's, owned, nullable */
 	LfWorldTooltip     *tooltip;    /* after the hook, owned, nullable */
 	gboolean            looking;    /* the last tick looked */
+	gint                last_health;/* the player's health at the last update, -1 unknown (the heal numbers) */
+	gulong              miss_id;    /* LfMelee::miss */
+	LfMelee            *melee;      /* the melee the miss handler is on, weak */
 };
 
 G_DEFINE_FINAL_TYPE(LfHud, lf_hud, G_TYPE_OBJECT)
@@ -54,6 +57,13 @@ lf_hud_dispose(GObject *object)
 			lf_hook_bus_disconnect(self->hooks, g_array_index(self->hook_ids, guint, i));
 	}
 	g_array_set_size(self->hook_ids, 0);
+	if (self->melee != NULL) {
+		if (self->miss_id != 0)
+			g_signal_handler_disconnect(self->melee, self->miss_id);
+		g_object_remove_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
+		self->melee = NULL;
+		self->miss_id = 0;
+	}
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
@@ -97,6 +107,7 @@ lf_hud_init(LfHud *self)
 	self->feed = lf_pickup_feed_new();
 	self->numbers = lf_hit_numbers_new();
 	self->wheel = lf_interaction_wheel_new();
+	self->last_health = -1;
 }
 
 gboolean
@@ -254,6 +265,79 @@ lf_hud_look(LfHud *self)
 	look(self, 0.0);
 }
 
+/* gaps (G10): a green number where the player's health came back (ui.hit-number-heals) */
+static void
+note_health(LfHud *self)
+{
+	LfPlayer *player;
+	gfloat feet[3];
+	gboolean wanted;
+	gint health;
+
+	player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
+	if (player == NULL) {
+		self->last_health = -1;
+		return;
+	}
+	health = lf_entity_get_health(LF_ENTITY(player));
+	if (self->last_health >= 0 && health > self->last_health) {
+		wanted = FALSE;
+		g_object_get(lf_session_get_config(self->session), "ui-hit-number-heals", &wanted, NULL);
+		if (wanted) {
+			gfloat eye[3];
+			gfloat dir[3];
+
+			/* a step and a half before the eyes, a little under them: at the
+			 * player's own feet the number would stand inside the first-person
+			 * camera and never show */
+			if (lf_session_get_player_ray(self->session, eye, dir)) {
+				feet[0] = eye[0] + dir[0] * 1.5f;
+				feet[1] = eye[1] - 0.35f - LF_HIT_NUMBERS_HEAD_HEIGHT;
+				feet[2] = eye[2] + dir[2] * 1.5f;
+			} else {
+				lf_session_get_player_position(self->session, feet);
+			}
+			lf_hit_numbers_add_heal(self->numbers, health - self->last_health, feet);
+		}
+	}
+	self->last_health = health;
+}
+
+/* gaps (G10): the player's swing missed: a grey number on the foe, or in front of the player for thin air */
+static void
+on_melee_miss(
+	LfMelee  *melee,
+	LfEntity *target,
+	gpointer  user_data
+){
+	LfHud *self;
+	gfloat where[3];
+	gboolean wanted;
+
+	(void)melee;
+	self = LF_HUD(user_data);
+	if (self->session == NULL)
+		return;
+	wanted = FALSE;
+	g_object_get(lf_session_get_config(self->session), "ui-hit-number-misses", &wanted, NULL);
+	if (!wanted || !lf_hud_is_enabled(self, "ui-hit-numbers"))
+		return;
+	if (target != NULL) {
+		lf_entity_get_position(target, where);
+	} else {
+		gfloat eye[3];
+		gfloat dir[3];
+
+		if (!lf_session_get_player_ray(self->session, eye, dir))
+			return;
+		/* two metres ahead, down to the feet */
+		where[0] = eye[0] + dir[0] * 2.0f;
+		where[1] = eye[1] - 1.6f;
+		where[2] = eye[2] + dir[2] * 2.0f;
+	}
+	lf_hit_numbers_add_miss(self->numbers, where);
+}
+
 void
 lf_hud_update(
 	LfHud   *self,
@@ -269,6 +353,7 @@ lf_hud_update(
 		delta = 0.0;
 	lf_hit_numbers_update(self->numbers, delta);
 	lf_pickup_feed_update(self->feed, delta);
+	note_health(self);
 
 	looking = lf_hud_is_enabled(self, "ui-world-tooltips") || lf_hud_is_enabled(self, "ui-quick-loot") ||
 	       lf_hud_is_enabled(self, "ui-target-frame");
@@ -420,6 +505,12 @@ lf_hud_attach(LfSession *session)
 	if (!lf_hud_layout_load(self->layout, &error))
 		g_warning("HUD layout %s: %s (the default layout is used)", path, error->message);
 
+	/* gaps (G10): the melee's misses */
+	if (lf_session_get_melee(session) != NULL) {
+		self->melee = lf_session_get_melee(session);
+		g_object_add_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
+		self->miss_id = g_signal_connect(self->melee, "miss", G_CALLBACK(on_melee_miss), self);
+	}
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 		connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, LF_HOOK_PRIORITY_LATE);

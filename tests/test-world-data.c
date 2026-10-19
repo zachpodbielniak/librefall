@@ -364,6 +364,9 @@ test_file_names(
 		{ "readme.json", FALSE, 0, NULL },
 		{ "locationnew-16.json", FALSE, 0, NULL },
 		{ "ARMRAM03.RMB-765-house14.json", FALSE, 0, NULL },
+		{ "stations-smithies.json", TRUE, LF_WORLD_DATA_KIND_STATIONS, "" },
+		{ "Stations-hearths.yaml", TRUE, LF_WORLD_DATA_KIND_STATIONS, "" },
+		{ "stations-.json", FALSE, 0, NULL },
 	};
 	guint i;
 
@@ -396,6 +399,94 @@ test_file_names(
 		g_assert_cmpstr(n, ==, "locationnew-Fort-16.json");
 		g_assert_cmpstr(u, ==, "TVRNAS01.RMB-371-building2.json");
 	}
+	{
+		g_autofree gchar *st = lf_world_data_stations_file_name("smithies", LF_WORLD_DATA_FORMAT_YAML);
+
+		g_assert_cmpstr(st, ==, "stations-smithies.yaml");
+	}
+}
+
+/* ================================================================== */
+/* Station records (gaps, G10)                                          */
+/* ================================================================== */
+
+static void
+test_stations(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const gchar smithies[] =
+		"{\"Stations\": ["
+		"{\"Station\": \"anvil\", \"Block\": \"blacksm1.rmb\", \"Record\": 2, \"Position\": [100, -40, 256]},"
+		"{\"Station\": \"hearth\", \"Location\": \"Daggerfall\", \"Position\": [0, 0, 0]},"
+		"{\"Station\": \"forge\", \"Block\": \"BLACKSM1.RMB\", \"Position\": [1.5, 2, 3]}]}";
+	static const gchar later[] = "Stations:\n  - {Station: loom, Block: TAILOR01.RMB, Record: 0, Position: [1, 2, 3]}\n";
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) list = NULL;
+	const LfWorldDataStation *st;
+	gfloat engine[3];
+
+	(void)data;
+	g_assert_true(lf_world_data_add_text(f->world_data, "stations-smithies.json", smithies, -1, "mod-a", 10, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_world_data_get_count(f->world_data, LF_WORLD_DATA_KIND_STATIONS), ==, 1);
+
+	/* building 2 of BLACKSM1 in Daggerfall: the anvil, the hearth (any interior there) and the forge (any building of the block) */
+	list = lf_world_data_list_stations(f->world_data, "BLACKSM1.RMB", 2, "Daggerfall");
+	g_assert_cmpuint(list->len, ==, 3);
+	st = (const LfWorldDataStation *)g_ptr_array_index(list, 0);
+	g_assert_cmpstr(st->station, ==, "anvil");
+	g_assert_cmpstr(st->block, ==, "BLACKSM1.RMB");
+	g_assert_cmpint(st->record, ==, 2);
+	lf_world_data_station_to_engine(st, engine);
+	g_assert_cmpfloat_with_epsilon(engine[0], 100.0f * LF_WORLD_SCALE, 1e-4f);
+	g_assert_cmpfloat_with_epsilon(engine[1], 40.0f * LF_WORLD_SCALE, 1e-4f);
+	g_assert_cmpfloat_with_epsilon(engine[2], -256.0f * LF_WORLD_SCALE, 1e-4f);
+	g_clear_pointer(&list, g_ptr_array_unref);
+	/* building 3 elsewhere: the forge only */
+	list = lf_world_data_list_stations(f->world_data, "BLACKSM1.RMB", 3, "Wayrest");
+	g_assert_cmpuint(list->len, ==, 1);
+	g_assert_cmpstr(((const LfWorldDataStation *)g_ptr_array_index(list, 0))->station, ==, "forge");
+	g_clear_pointer(&list, g_ptr_array_unref);
+	/* another block in Daggerfall: the hearth */
+	list = lf_world_data_list_stations(f->world_data, "TAILOR01.RMB", 0, "Daggerfall");
+	g_assert_cmpuint(list->len, ==, 1);
+	g_clear_pointer(&list, g_ptr_array_unref);
+
+	/* a second file adds; the same name by a higher priority replaces */
+	g_assert_true(lf_world_data_add_text(f->world_data, "stations-tailors.yaml", later, -1, "mod-b", 5, &error));
+	g_assert_no_error(error);
+	list = lf_world_data_list_stations(f->world_data, "TAILOR01.RMB", 0, "Daggerfall");
+	g_assert_cmpuint(list->len, ==, 2);
+	g_clear_pointer(&list, g_ptr_array_unref);
+	g_assert_true(lf_world_data_add_text(f->world_data, "stations-smithies.yaml", later, -1, "mod-c", 20, &error));
+	g_assert_no_error(error);
+	list = lf_world_data_list_stations(f->world_data, "BLACKSM1.RMB", 2, "Daggerfall");
+	g_assert_cmpuint(list->len, ==, 0);
+	g_clear_pointer(&list, g_ptr_array_unref);
+	lf_world_data_remove_owner(f->world_data, "mod-c");
+	list = lf_world_data_list_stations(f->world_data, "BLACKSM1.RMB", 2, "Daggerfall");
+	g_assert_cmpuint(list->len, ==, 3);
+	g_clear_pointer(&list, g_ptr_array_unref);
+
+	/* refusals: no list, no station, a bad position, a record past the block */
+	g_assert_false(lf_world_data_add_text(f->world_data, "stations-bad.json", "{}", -1, "x", 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_world_data_add_text(f->world_data, "stations-bad.json",
+	                                      "{\"Stations\": [{\"Position\": [0, 0, 0]}]}", -1, "x", 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_world_data_add_text(f->world_data, "stations-bad.json",
+	                                      "{\"Stations\": [{\"Station\": \"anvil\", \"Position\": [0, \"up\"]}]}", -1,
+	                                      "x", 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_world_data_add_text(f->world_data, "stations-bad.json",
+	                                      "{\"Stations\": [{\"Station\": \"anvil\", \"Record\": 99, "
+	                                      "\"Position\": [0, 0, 0]}]}", -1, "x", 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
 }
 
 /* ================================================================== */
@@ -1600,6 +1691,7 @@ main(
 	ADD("/world-data/new-block-and-location", missing_blocks, test_new_block_and_location);
 	ADD("/world-data/modified-location", NULL, test_modified_location);
 	ADD("/world-data/building", NULL, test_building);
+	ADD("/world-data/stations", NULL, test_stations);
 	ADD("/world-data/malformed", NULL, test_malformed);
 	ADD("/world-data/precedence", NULL, test_precedence);
 	ADD("/world-data/readers-follow-changes", NULL, test_readers_follow_changes);

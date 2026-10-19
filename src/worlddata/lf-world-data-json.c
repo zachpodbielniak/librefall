@@ -2312,3 +2312,87 @@ lf_wd_building_from_json(
 		return NULL;
 	return lf_world_data_building_new_private(block, automap);
 }
+
+/* ================================================================== */
+/* Station records (gaps, G10)                                          */
+/* ================================================================== */
+
+GPtrArray *
+lf_wd_stations_from_json(
+	JsonNode     *node,
+	const gchar  *what,
+	GError      **error
+){
+	g_autoptr(GPtrArray) out = NULL;
+	JsonObject *top;
+	JsonArray *list;
+	guint i;
+	Rd rd;
+
+	g_return_val_if_fail(node != NULL, NULL);
+
+	rd.what = what;
+	rd.error = error;
+	rd.failed = FALSE;
+	if (!JSON_NODE_HOLDS_OBJECT(node)) {
+		rd_fail(&rd, "(root)", "expected an object");
+		return NULL;
+	}
+	top = json_node_get_object(node);
+	list = arr_member(&rd, top, NULL, "Stations");
+	if (list == NULL && !rd.failed)
+		rd_fail(&rd, "Stations", "missing");
+	if (rd.failed)
+		return NULL;
+	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_world_data_station_free);
+	for (i = 0; i < json_array_get_length(list) && !rd.failed; i++) {
+		g_autofree gchar *ip = item_path("Stations", i);
+		g_autoptr(LfWorldDataStation) st = g_new0(LfWorldDataStation, 1);
+		JsonObject *o;
+		JsonArray *pos;
+		guint k;
+
+		o = arr_object(&rd, list, i, ip);
+		if (o == NULL)
+			break;
+		st->station = str_member(&rd, o, ip, "Station");
+		if (!rd.failed && (st->station == NULL || st->station[0] == '\0')) {
+			g_autofree gchar *pp = sub_path(ip, "Station");
+
+			rd_fail(&rd, pp, "missing");
+		}
+		st->block = str_member(&rd, o, ip, "Block");
+		if (st->block != NULL) {
+			gchar *up = g_ascii_strup(st->block, -1);
+
+			g_free(st->block);
+			st->block = up;
+		}
+		st->record = member(o, "Record") != NULL ? (gint)int_member(&rd, o, ip, "Record", -1, LF_RMB_MAX_SUBRECORDS - 1)
+		                                         : -1;
+		st->location = str_member(&rd, o, ip, "Location");
+		pos = sized_array(&rd, o, ip, "Position", 3);
+		if (pos == NULL && !rd.failed) {
+			g_autofree gchar *pp = sub_path(ip, "Position");
+
+			rd_fail(&rd, pp, "missing");
+		}
+		for (k = 0; k < 3 && !rd.failed; k++) {
+			JsonNode *v = json_array_get_element(pos, k);
+			g_autofree gchar *pp = sub_path(ip, "Position");
+
+			if (!JSON_NODE_HOLDS_VALUE(v) || (json_node_get_value_type(v) != G_TYPE_INT64 &&
+			                                  json_node_get_value_type(v) != G_TYPE_DOUBLE) ||
+			    !isfinite(json_node_get_double(v))) {
+				rd_fail(&rd, pp, "expected three numbers");
+				break;
+			}
+			st->position[k] = (gfloat)json_node_get_double(v);
+		}
+		if (!rd.failed)
+			g_ptr_array_add(out, g_steal_pointer(&st));
+	}
+	if (rd.failed)
+		return NULL;
+	return g_steal_pointer(&out);
+}

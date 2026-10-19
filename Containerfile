@@ -34,7 +34,7 @@ ARG FEDORA_VERSION=44
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
 
 ARG JOBS=4
-ARG BUILD_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,tls,audio,runtime,scripting-lua,scripting-gi,dfmod,vr
+ARG BUILD_GROUPS=toolchain,glib,introspection,graphics,wayland,engine,tls,audio,runtime,scripting-lua,scripting-gi,dfmod,photo-export,vr
 
 COPY packaging/install-deps.sh packaging/deps.yaml /opt/librefall-packaging/
 RUN /opt/librefall-packaging/install-deps.sh --yes --distro fedora --groups "${BUILD_GROUPS}" \

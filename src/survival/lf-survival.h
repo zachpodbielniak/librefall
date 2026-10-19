@@ -865,13 +865,56 @@ lf_survival_check_rest(
 /* --- the taverns --- */
 
 /**
+ * lf_survival_get_region_profile:
+ * @self: an #LfSurvival
+ * @region: a MAPNAMES region (0 .. 61)
+ * @out_climate: (out) (optional): the climate most of its land has
+ *   (CLIMATE.PAK, 223 .. 232)
+ * @out_map_row: (out) (optional): the map row (0 .. 499) of its centre
+ *
+ * Gaps (G10): a region's geography, counted once from CLIMATE.PAK and
+ * POLITIC.PAK; the tavern menus' region-climates and map-rows group
+ * the regions by it.
+ *
+ * Returns: %FALSE without the world maps or for a region with no land
+ */
+gboolean
+lf_survival_get_region_profile(
+	LfSurvival *self,
+	gint        region,
+	gint       *out_climate,
+	gint       *out_map_row
+);
+
+/**
+ * lf_survival_set_region_profile:
+ * @self: an #LfSurvival
+ * @region: a MAPNAMES region (0 .. 61)
+ * @climate: its dominant climate (223 .. 232), -1 unknown
+ * @map_row: the map row of its centre
+ *
+ * Gaps (G10): sets a region's geography instead of counting it from the
+ * world maps (tests, and a world without them); the first call stops the
+ * counting, regions not set stay unknown.
+ */
+void
+lf_survival_set_region_profile(
+	LfSurvival *self,
+	gint        region,
+	gint        climate,
+	gint        map_row
+);
+
+/**
  * lf_survival_get_menu_id:
  * @self: an #LfSurvival
  * @region: a region (MAPNAMES index), -1 unknown
  * @climate: a CLIMATE.PAK value
  *
- * The tavern menu of a place: the menu listing @region, else the menu
- * listing @climate, else "default".
+ * The tavern menu of a place: the menu listing @region, else (gaps) the
+ * first menu whose region-climates hold the region's dominant climate and
+ * whose map-rows hold its centre (lf_survival_get_region_profile()), else
+ * the menu listing @climate, else "default".
  *
  * Returns: the menu's id
  */

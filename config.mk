@@ -176,6 +176,21 @@ DEP_CFLAGS += -DLF_HAS_GNUTLS=1 $(shell $(PKG_CONFIG) --cflags gnutls)
 DEP_LIBS += $(shell $(PKG_CONFIG) --libs gnutls)
 endif
 
+# Gaps (G10, U21.5): photo mode's JPEG and WebP files are encoded with the
+# system's libjpeg (Fedora: libjpeg-turbo-devel) and libwebp (Fedora:
+# libwebp-devel); raylib's vendored build has no JPEG encoder.  Optional:
+# without one, photo.format jpeg or webp keeps the PNG and says why.
+HAS_JPEG := $(shell $(PKG_CONFIG) --exists libjpeg 2>/dev/null && echo 1 || echo 0)
+HAS_WEBP := $(shell $(PKG_CONFIG) --exists libwebp 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_JPEG),1)
+DEP_CFLAGS += -DLF_HAS_JPEG=1 $(shell $(PKG_CONFIG) --cflags libjpeg)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs libjpeg)
+endif
+ifeq ($(HAS_WEBP),1)
+DEP_CFLAGS += -DLF_HAS_WEBP=1 $(shell $(PKG_CONFIG) --cflags libwebp)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs libwebp)
+endif
+
 # =============================================================================
 # libregnum scripting backends
 # =============================================================================

@@ -25,6 +25,21 @@ typedef struct {
 
 static AccessState *access_state(LfUiSkin *self);
 
+/* gaps (G10): the filter the textures go through (a11y.colour-blind-textures), process wide because the
+ * wrapping skins (modern, plus) draw their art through an inner skin that was never applied; a serial
+ * moves whenever it changes so a skin drops its uploaded textures */
+static LrgColorblindFilter *texture_filter = NULL;
+static guint texture_serial = 0;
+static guint texture_signature = 0;
+
+LrgColorblindFilter *
+lf_ui_skin_get_texture_filter(guint *serial)
+{
+	if (serial != NULL)
+		*serial = texture_serial;
+	return texture_filter;
+}
+
 static void
 lf_ui_skin_default_init(LfUiSkinInterface *iface)
 {
@@ -298,10 +313,40 @@ lf_ui_skin_apply_accessibility(
 	} else {
 		g_clear_object(&state->filter);
 	}
+	/* gaps (G10): a11y.colour-blind-textures */
+	{
+		guint signature;
+		gint kind;
+		gint mode;
+
+		signature = 0;
+		if (state->filter != NULL && lf_a11y_get_colour_blind_textures(config)) {
+			kind = LF_COLOUR_BLIND_OFF;
+			mode = LF_COLOUR_BLIND_MODE_CORRECT;
+			g_object_get(config, "a11y-colour-blind", &kind, "a11y-colour-blind-mode", &mode, NULL);
+			signature = 1u + (guint)kind * 4u + (guint)mode;
+		}
+		if (signature != texture_signature) {
+			texture_signature = signature;
+			texture_serial++;
+			g_clear_object(&texture_filter);
+			if (signature != 0) {
+				texture_filter = lrg_colorblind_filter_new();
+				lf_a11y_configure_colour_blind(config, texture_filter);
+			}
+		}
+	}
 	scale = 1.0f;
 	if (screen_width > 0 && screen_height > 0)
 		lf_ui_skin_get_canvas(self, screen_width, screen_height, &width, &height, &scale);
-	state->outline = MAX(LF_UI_SKIN_OUTLINE, 1.0f / MAX(scale, 0.01f));
+	/* gaps (G10): a11y.outline-width, canvas units (the classic third of a unit by default) */
+	{
+		gdouble width;
+
+		width = LF_UI_SKIN_OUTLINE;
+		g_object_get(config, "a11y-outline-width", &width, NULL);
+		state->outline = MAX((gfloat)width, 1.0f / MAX(scale, 0.01f));
+	}
 }
 
 gboolean

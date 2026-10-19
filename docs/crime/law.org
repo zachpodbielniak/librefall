@@ -78,7 +78,7 @@ Entering a town of a banishing region brings the watch: a challenge with =law.ch
 
 A pardon (=lf_law_pardon()=) lifts the banishment, clears the bounty and gives a day of grace:
 
-- bought (=lf_law_buy_pardon()=) in a temple or a palace: =2500 x (pardons bought in the region + 1)= gold;
+- bought (=lf_law_buy_pardon()=) in a temple or a palace: =2500 x (pardons bought in the region + 1)= gold.  On the law page (gaps, G10) it is asked for in words: the magistrate in a palace, the priest in a temple (a clerk elsewhere with =law.services-anywhere=) reads the writ of the banishment and names the price in a message box; Pay buys it, Not now leaves it ("You keep your gold, and your banishment.");
 - earned by a quest for the region's law: a legal reputation rise with reason =quest= while banished.
 
 =banishment-changed= (=region=, =banished=, =days=, =reason=: =court=, =expired=, =pardon=, =quest=, =script=).
@@ -128,12 +128,12 @@ Coin is never marked.  =lf_law_is_stolen()=, =lf_law_mark_stolen()=, =lf_law_cle
 | Who | What |
 |-----+------|
 | merchants (=lf_shop_sell()=) | refuse a sale with a stolen piece ("The merchant will not touch stolen goods."); =law.report-chance= percent of the time they also report a witnessed theft |
-| fences (Thieves Guild halls, taverns of quality 7 or lower; =lf_law_venue_for_building()=) | buy stolen pieces carried loose for =law.fence-rate= percent (50) of what a shop of the venue's quality would pay; the pieces are gone for good and lose the mark; =item-fenced= (=uid=, =name=, =price=) per piece |
+| fences (Thieves Guild halls, taverns of quality 7 or lower; =lf_law_venue_for_building()=) | buy stolen pieces carried loose for =law.fence-rate= percent (50) of what a shop of the venue's quality would pay; the pieces lose the mark; =item-fenced= (=uid=, =name=, =price=) per piece.  Gaps (G10): the fences keep what they bought, the last =LF_LAW_FENCE_STOCK= (24) pieces, and sell them for =law.fence-markup= percent (200) of what they paid (=lf_law_get_fence_stock_*()=, =lf_law_buy_fenced()=; the page's Ware and Buy buttons at a fence; =lf.law.wares()=, =buy_ware()=); a piece bought back comes marked stolen again in the region (fenced goods are still somebody's) |
 | the court | takes every stolen piece carried loose on a guilty verdict |
 
 * Saved state
 
-Section =law=, version 1 (=LF_SAVE_VERSION_LAW=): =lf_law_save_state()= =a{sv}=: =version=, =bounties= =a(iii)=, =banished= =a(it)= (the terms; the banishment itself stays the crime section's), =regions= =a(ittii)= (last challenge, grace, penances, pardons), =deeds= =a(it)=, =service= =a(iidt)=, =probation= =a(it)=, =stolen= =a(ti)=.  Every list is optional; a state is checked whole before anything changes, and a broken section loads the empty law (the character loads).  A save without the section (older than U13.8) loads the empty law: the crime section's banishments and legal reputations are unchanged and the banishments get their terms on the first tick (fixture =tests/fixtures/saves/v2/wren-banished.yaml=).  No other section changed its layout.
+Section =law=, version 2 since the gaps pass (=LF_SAVE_VERSION_LAW=; =LF_LAW_STATE_VERSION= 2): =lf_law_save_state()= =a{sv}=: =version=, =bounties= =a(iii)=, =banished= =a(it)= (the terms; the banishment itself stays the crime section's), =regions= =a(ittii)= (last challenge, grace, penances, pardons), =deeds= =a(it)=, =service= =a(iidt)=, =probation= =a(it)=, =stolen= =a(ti)=, =stock= =a(vi)= (gaps: the fences' stock, each piece's item state at the current item layout and what was paid; future item layout steps must reach into it).  Version 1 -> 2: the step =law_1_to_2= adds the empty stock (fixture =tests/fixtures/saves/v2/law-fence.yaml=, =/save-migration/v2/law-fence=).  Every list is optional; a state is checked whole before anything changes, and a broken section loads the empty law (the character loads).  A save without the section (older than U13.8) loads the empty law: the crime section's banishments and legal reputations are unchanged and the banishments get their terms on the first tick (fixture =tests/fixtures/saves/v2/wren-banished.yaml=).  No other section changed its layout.
 
 * Scripts
 
@@ -149,3 +149,7 @@ Section =law=, version 1 (=LF_SAVE_VERSION_LAW=): =lf_law_save_state()= =a{sv}=:
 - Probation does not stop promotions or services; its conditions are no second breach and a rank at its end.
 - A stolen piece that merges into an honest stack marks the stack (the collections' stacking rule is not the law's to change).
 - The fence buys at the venue's quality; there is no fence inventory to buy back from.
+
+* Probation withholds services (gaps)
+
+With =law.probation-effects= (and =law.guild-probation=) a guild you are on probation with withholds its services: =lf_guild_manager_check_service()= refuses every service of the guild's hall (training, the spellmaker, the potion and item makers, its trade) with "you are on probation: the guild withholds its services until it ends" while =lf_law_get_probation()= of its faction is above zero.  Before this the probation only counted days towards an expulsion.

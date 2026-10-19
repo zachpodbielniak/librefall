@@ -41,6 +41,43 @@ G_BEGIN_DECLS
  */
 #define LF_PLAYER_BODY_MOVE_THRESHOLD (0.2f)
 
+/**
+ * LfBodyPose:
+ * @LF_BODY_POSE_STAND: standing as always
+ * @LF_BODY_POSE_BOW: a bow: the top of the body leans toward the viewer
+ * @LF_BODY_POSE_SIT: sitting: the body squashed to three quarters of its height
+ * @LF_BODY_POSE_CHEER: a cheer: taller, lifted off the ground, leaning to one side
+ * @LF_BODY_POSE_SLUMP: slumped: shorter and bent forward
+ * @LF_BODY_POSE_WAVE: a wave: a sway to the right
+ * @LF_BODY_POSE_LEAN: leaning back, at ease
+ *
+ * Gaps (G10): the procedural poses of the third-person body, for photo
+ * mode (the photo panel's Pose row).  The body is a camera-facing sprite, so
+ * a pose is a shape: its height, a lift off the ground and a lean of its
+ * top toward or away from the viewer or to the side (the billboard
+ * batch's wind sway, a steady lean of the part above the feet).  Nicks:
+ * "stand", "bow", "sit", "cheer", "slump", "wave", "lean".
+ */
+typedef enum {
+	LF_BODY_POSE_STAND,
+	LF_BODY_POSE_BOW,
+	LF_BODY_POSE_SIT,
+	LF_BODY_POSE_CHEER,
+	LF_BODY_POSE_SLUMP,
+	LF_BODY_POSE_WAVE,
+	LF_BODY_POSE_LEAN
+} LfBodyPose;
+
+GType lf_body_pose_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_BODY_POSE (lf_body_pose_get_type())
+
+/**
+ * LF_BODY_POSE_COUNT:
+ *
+ * The number of #LfBodyPose values.
+ */
+#define LF_BODY_POSE_COUNT (7)
+
 #define LF_TYPE_PLAYER_BODY (lf_player_body_get_type())
 
 G_DECLARE_FINAL_TYPE(LfPlayerBody, lf_player_body, LF, PLAYER_BODY, GObject)
@@ -198,6 +235,57 @@ lf_player_body_get_frame(
 	gint         *out_frame,
 	gboolean     *out_flip
 );
+
+/**
+ * lf_body_pose_get_label:
+ * @pose: a pose
+ *
+ * Returns: (transfer none): its name ("Standing", "Bow", ...)
+ */
+const gchar *
+lf_body_pose_get_label(LfBodyPose pose);
+
+/**
+ * lf_body_pose_get_shape:
+ * @pose: a pose
+ * @height_scale: (out) (optional): the share of the sprite's height shown
+ * @lift: (out) (optional): metres the body is lifted off the ground
+ * @lean: (out) (optional): the steady bend of the top per metre of
+ *   height (0.3 is a deep bow)
+ * @side: (out) (optional): how much of the lean is to the viewer's right
+ *   (1) rather than toward (0) or away from (-1) the viewer is the sign
+ *   of @lean
+ *
+ * The shape of a pose, as lf_player_body_draw() applies it.
+ */
+void
+lf_body_pose_get_shape(
+	LfBodyPose  pose,
+	gfloat     *height_scale,
+	gfloat     *lift,
+	gfloat     *lean,
+	gboolean   *side
+);
+
+/**
+ * lf_player_body_set_pose:
+ * @self: an #LfPlayerBody
+ * @pose: the pose to draw (photo mode; %LF_BODY_POSE_STAND otherwise)
+ */
+void
+lf_player_body_set_pose(
+	LfPlayerBody *self,
+	LfBodyPose    pose
+);
+
+/**
+ * lf_player_body_get_pose:
+ * @self: an #LfPlayerBody
+ *
+ * Returns: the pose drawn
+ */
+LfBodyPose
+lf_player_body_get_pose(LfPlayerBody *self);
 
 /**
  * lf_player_body_draw:

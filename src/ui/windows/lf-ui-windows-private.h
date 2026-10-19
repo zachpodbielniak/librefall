@@ -498,6 +498,15 @@ lf_ui_win_wrap(
 	gfloat       width
 );
 
+/* gaps (G10): @text cut to @width virtual units with the skin's default
+ * font, "..." where it was cut; NULL stays NULL */
+G_GNUC_INTERNAL gchar *
+lf_ui_win_ellipsize(
+	LfUiWindows *w,
+	const gchar *text,
+	gfloat       width
+);
+
 /* fires a UI event with an optional "window" field */
 G_GNUC_INTERNAL void
 lf_ui_win_fire(

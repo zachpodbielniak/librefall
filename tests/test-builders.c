@@ -130,6 +130,65 @@ test_rmb_model_placement(
 	g_assert_cmpfloat_with_epsilon(min[2], -(4096.0f - 2048.0f + 10.0f) * LF_WORLD_SCALE, EPS);
 }
 
+/* gaps (G10): the building tint is asked for each building model, with the
+ * location, block and record, and its answer darkens only that building */
+typedef struct {
+	guint  asked;
+	guint  block_x;
+	guint  record;
+	gchar *location;
+} TintLog;
+
+static gboolean
+tint_cb(
+	const gchar *location,
+	guint        block_x,
+	guint        block_y,
+	guint        record,
+	guint8      *rgb,
+	gpointer     user_data
+){
+	TintLog *log;
+
+	(void)block_y;
+	log = (TintLog *)user_data;
+	log->asked++;
+	log->block_x = block_x;
+	log->record = record;
+	g_free(log->location);
+	log->location = g_strdup(location);
+	rgb[0] = 60;
+	rgb[1] = 50;
+	rgb[2] = 40;
+	return TRUE;
+}
+
+static void
+test_rmb_building_tint(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(GError) error = NULL;
+	TintLog log = { 0, 0, 0, NULL };
+	LfBuildOptions options;
+
+	(void)data;
+	block = make_rmb(1024, 2048, 0);
+	lf_build_options_init(&options);
+	options.ground = FALSE;
+	options.location_name = "Testtown";
+	options.building_tint = tint_cb;
+	options.building_tint_data = &log;
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 1, 0, &options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(log.asked, ==, 1);
+	g_assert_cmpuint(log.block_x, ==, 1);
+	g_assert_cmpuint(log.record, ==, 0);
+	g_assert_cmpstr(log.location, ==, "Testtown");
+	g_free(log.location);
+}
+
 /* a quarter turn of the building (512 raw units = 90 degrees) */
 static void
 test_rmb_rotation(
@@ -495,6 +554,7 @@ main(
 
 	ADD("/builders/rmb/model-placement", test_rmb_model_placement);
 	ADD("/builders/rmb/rotation", test_rmb_rotation);
+	ADD("/builders/rmb/building-tint", test_rmb_building_tint);
 	ADD("/builders/rmb/flats-and-markers", test_rmb_flats_and_markers);
 	ADD("/builders/rmb/editor-markers", test_rmb_editor_markers);
 	ADD("/builders/scene/start-choice", test_scene_start_choice);

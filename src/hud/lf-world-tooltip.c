@@ -174,6 +174,100 @@ offer_container(
 	offer(pick, tooltip, distance, LF_LOOT_SYSTEM_REACH);
 }
 
+/*
+ * person_title:
+ * Gaps (G10).  The name of a person nobody named: what the data knows of
+ * them, their trade (a shopkeeper, a banker, an innkeeper, a guild member),
+ * else their race and gender ("Dark Elf woman"), "Townsperson" when even
+ * that is unknown.
+ */
+static gchar *
+person_title(LfNpc *npc)
+{
+	static const struct {
+		LfRace       race;
+		const gchar *name;
+	} races[] = {
+		{ LF_RACE_BRETON, "Breton" }, { LF_RACE_REDGUARD, "Redguard" }, { LF_RACE_NORD, "Nord" },
+		{ LF_RACE_DARK_ELF, "Dark Elf" }, { LF_RACE_HIGH_ELF, "High Elf" }, { LF_RACE_WOOD_ELF, "Wood Elf" },
+		{ LF_RACE_KHAJIIT, "Khajiit" }, { LF_RACE_ARGONIAN, "Argonian" }
+	};
+	guint i;
+
+	if (lf_npc_get_kind(npc) == LF_NPC_KIND_GUARD)
+		return g_strdup("Guard");
+	switch (lf_npc_get_service(npc)) {
+	case LF_NPC_SERVICE_MERCHANT:
+		return g_strdup("Shopkeeper");
+	case LF_NPC_SERVICE_BANK:
+		return g_strdup("Banker");
+	case LF_NPC_SERVICE_TAVERN:
+		return g_strdup("Innkeeper");
+	case LF_NPC_SERVICE_GUILD:
+		return g_strdup("Guild member");
+	default:
+		break;
+	}
+	for (i = 0; i < G_N_ELEMENTS(races); i++)
+		if (races[i].race == lf_npc_get_race(npc))
+			return g_strdup_printf("%s %s", races[i].name,
+			                       lf_npc_get_gender(npc) == LF_MOBILE_GENDER_FEMALE ? "woman" : "man");
+	return g_strdup("Townsperson");
+}
+
+/*
+ * action_title:
+ * Gaps (G10).  What an action object is called by what it does (the data
+ * has no per-model names): a portal teleports, a trap hurts or casts, a
+ * door control locks, an inscription shows text, a lever turns, a gate or
+ * a panel slides.
+ */
+static const gchar *
+action_title(LfSceneObject *object)
+{
+	const LfSceneObjectAction *action;
+
+	action = lf_scene_object_get_action(object);
+	if (action == NULL)
+		return "Mechanism";
+	switch (action->kind) {
+	case LF_ACTION_KIND_TELEPORT:
+		return "Portal";
+	case LF_ACTION_KIND_CAST_SPELL:
+	case LF_ACTION_KIND_HURT21:
+	case LF_ACTION_KIND_HURT22:
+	case LF_ACTION_KIND_HURT23:
+	case LF_ACTION_KIND_HURT24:
+	case LF_ACTION_KIND_HURT25:
+	case LF_ACTION_KIND_POISON:
+	case LF_ACTION_KIND_DRAIN_MAGICKA:
+		return "Trap";
+	case LF_ACTION_KIND_LOCK_DOOR:
+	case LF_ACTION_KIND_UNLOCK_DOOR:
+	case LF_ACTION_KIND_OPEN_DOOR:
+	case LF_ACTION_KIND_CLOSE_DOOR:
+		return "Door lever";
+	case LF_ACTION_KIND_SHOW_TEXT:
+	case LF_ACTION_KIND_SHOW_TEXT_WITH_INPUT:
+	case LF_ACTION_KIND_DOOR_TEXT:
+	case LF_ACTION_KIND_DIALOGUE:
+		return "Inscription";
+	case LF_ACTION_KIND_ROTATION:
+		return "Lever";
+	case LF_ACTION_KIND_POSITIVE_Y:
+	case LF_ACTION_KIND_NEGATIVE_Y:
+		return "Gate";
+	case LF_ACTION_KIND_TRANSLATION:
+	case LF_ACTION_KIND_POSITIVE_X:
+	case LF_ACTION_KIND_NEGATIVE_X:
+	case LF_ACTION_KIND_POSITIVE_Z:
+	case LF_ACTION_KIND_NEGATIVE_Z:
+		return "Sliding panel";
+	default:
+		return "Mechanism";
+	}
+}
+
 static void
 offer_person(
 	Pick             *pick,
@@ -183,6 +277,7 @@ offer_person(
 	LfNpcManager *npcs;
 	LfNpc *npc;
 	LfWorldTooltip *tooltip;
+	g_autofree gchar *title = NULL;
 	const gchar *name;
 	const gchar *action;
 	gfloat distance;
@@ -194,8 +289,11 @@ offer_person(
 	if (npc == NULL)
 		return;
 	name = lf_npc_get_name(npc);
-	if (name == NULL || *name == '\0')
-		name = lf_npc_get_kind(npc) == LF_NPC_KIND_GUARD ? "Guard" : "Townsperson";
+	if (name == NULL || *name == '\0') {
+		g_free(title);
+		title = person_title(npc);
+		name = title;
+	}
 	tooltip = lf_world_tooltip_new(LF_WORLD_TOOLTIP_KIND_PERSON, name);
 	tooltip->load_id = lf_npc_get_load_id(npc);
 	switch (mode) {
@@ -352,7 +450,7 @@ offer_activation(
 				          NULL);
 			break;
 		case LF_SCENE_OBJECT_KIND_ACTION:
-			tooltip = lf_world_tooltip_new(LF_WORLD_TOOLTIP_KIND_ACTION, "Mechanism");
+			tooltip = lf_world_tooltip_new(LF_WORLD_TOOLTIP_KIND_ACTION, action_title(object));
 			set_texts(tooltip, mode == LF_ACTIVATION_MODE_INFO ? "Examine" : "Use", NULL);
 			break;
 		case LF_SCENE_OBJECT_KIND_STATIC_DOOR:

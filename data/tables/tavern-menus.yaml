@@ -10,8 +10,12 @@
 # warmth: degrees of warmth for the next hours).  A menu row names a
 # dish or a provision of data/tables/survival.yaml (bought into the
 # pack) with its price in gold.  Menus are chosen by the player's region
-# (MAPNAMES index, 0 .. 61), then by the pixel's climate (CLIMATE.PAK
-# 223 .. 232), then "default".  See docs/survival/taverns.org.
+# (MAPNAMES index, 0 .. 61): a menu listing it in regions, else (gaps G10)
+# the first whose region-climates hold the region's dominant climate and
+# whose map-rows hold its centre (both counted from CLIMATE.PAK and
+# POLITIC.PAK: High Rock's north above row 100, its heartland to row 249,
+# Hammerfell's coasts and sands below), then by the pixel's climate
+# (CLIMATE.PAK 223 .. 232), then "default".  See docs/survival/taverns.org.
 provenance:
   source: "re-derived from the documented behaviour of Ralzar's Climates & Calories (Daggerfall Unity mod); librefall's own dishes, names and prices"
   license: "AGPL-3.0-or-later (librefall's own data)"
@@ -34,7 +38,8 @@ data:
   menus:
     - id: high-rock-north
       name: "Northern taproom"
-      regions: [1, 4, 15, 16, 23, 26, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
+      region-climates: [226, 230, 231, 232]
+      map-rows: [0, 99]
       items:
         - [mutton-broth, 4]
         - [barley-stew, 5]
@@ -49,7 +54,8 @@ data:
         - [sleeping-draught, 18]
     - id: high-rock-heartland
       name: "Bay-side inn"
-      regions: [2, 3, 5, 6, 9, 12, 13, 17, 18, 19, 21, 24, 27, 30, 31, 57, 58, 59, 60]
+      region-climates: [226, 230, 231, 232]
+      map-rows: [100, 249]
       items:
         - [fish-pie, 5]
         - [roast-fowl, 6]
@@ -65,7 +71,8 @@ data:
         - [sleeping-draught, 15]
     - id: hammerfell-coast
       name: "Harbour kitchen"
-      regions: [8, 14, 20, 22, 28, 29, 42, 55]
+      region-climates: [223, 227, 228, 229]
+      map-rows: [250, 499]
       items:
         - [fish-pie, 4]
         - [spiced-lamb, 7]
@@ -79,7 +86,8 @@ data:
         - [sleeping-draught, 16]
     - id: hammerfell-sands
       name: "Caravan house"
-      regions: [0, 7, 10, 11, 25, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 61]
+      region-climates: [224, 225, 226]
+      map-rows: [250, 499]
       climates: [224, 225]
       items:
         - [spiced-lamb, 6]

@@ -23,6 +23,7 @@
 
 #include "librefall.h"
 #include "save/lf-save-migrations-private.h"
+#include "physics/lf-physics-private.h"
 #include "magic/effects/lf-effects-b-private.h"
 
 #include <math.h>
@@ -50,7 +51,11 @@ static const struct {
 	{ "enhancements-parkour-free-climb", LF_PARKOUR_FREE_CLIMB },
 	{ "enhancements-parkour-climb-down", LF_PARKOUR_CLIMB_DOWN },
 	{ "enhancements-parkour-leaps", LF_PARKOUR_LEAPS },
-	{ "enhancements-parkour-hands", LF_PARKOUR_HANDS }
+	{ "enhancements-parkour-hands", LF_PARKOUR_HANDS },
+	{ "enhancements-parkour-air-climb", (LfParkourFlags)LF_PARKOUR_X_AIR_CLIMB },
+	{ "enhancements-parkour-cracks", (LfParkourFlags)LF_PARKOUR_X_CRACKS },
+	{ "enhancements-parkour-eave-shimmy", (LfParkourFlags)LF_PARKOUR_X_EAVE_SHIMMY },
+	{ "enhancements-parkour-wall-run", (LfParkourFlags)LF_PARKOUR_X_WALL_RUN }
 };
 
 struct _LfMovement {
@@ -244,8 +249,17 @@ lf_movement_sync(LfMovement *self)
 			g_object_get(config, ADVANCED_CLIMBING_KEY, &advanced, NULL);
 			lf_player_motor_set_advanced_climbing(self->motor, advanced);
 		}
-		if (config != NULL)
+		if (config != NULL) {
+			gint gate;
+
 			lf_player_motor_set_parkour(self->motor, lf_movement_parkour_flags(config));
+			gate = 0;
+			g_object_get(config, "enhancements-parkour-climb-gate", &gate, NULL);
+			lf_player_motor_set_parkour_gate(self->motor, gate);
+		}
+		/* gaps (G10): the climbing gate says so when it turns a climb away */
+		if (lf_player_motor_take_gate_refusal(self->motor))
+			lf_session_post_message(self->session, "You lack the Climbing skill to scale that wall.");
 	}
 
 	player = current_player(self);

@@ -20,6 +20,8 @@
 #include "fixtures/lf-test-items.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-m3.h"
+#include "fixtures/lf-test-m6.h"
+#include "fixtures/lf-test-world.h"
 
 /* =========================================================================
  * Helpers
@@ -1168,7 +1170,10 @@ test_session(void)
 	gint64 encumbrance;
 
 	lf_ts_world_setup(&world);
+	/* town blocks with building interiors (the world-data station record) */
+	g_free(lf_tl_make_spaces_world(world.root));
 	lf_tm_add_m3_data(world.arena2);
+	lf_tm6_add_m6_data(world.arena2);
 	saves = g_build_filename(world.root, "saves", NULL);
 	g_object_set(world.config, "saves-dir", saves, NULL);
 	session = lf_ts_world_new_session(&world);
@@ -1213,6 +1218,49 @@ test_session(void)
 	g_assert_true(lf_professions_learn(p, "blacksmithing", NULL));
 	lf_materials_bag_add(lf_professions_get_bag(p), "coal", LF_ITEM_TIER_COMMON, 5);
 	g_assert_false(lf_professions_can_craft(p, "smelt-iron", NULL));
+	/* gaps (G10): a world-data station record places an anvil in a town's building interior */
+	{
+		g_autoptr(GPtrArray) records = g_ptr_array_new_with_free_func((GDestroyNotify)lf_world_data_station_free);
+		LfWorldDataStation *st;
+		LfWorld *w = lf_session_get_world(session);
+		LfLocation *town;
+		gfloat feet[3];
+		guint region;
+		guint location;
+
+		g_assert_true(lf_maps_file_find_location(lf_world_get_maps(w), NULL, LF_TS_TOWN_NAME, &region, &location,
+		                                         &error));
+		town = lf_maps_file_get_location(lf_world_get_maps(w), region, location, &error);
+		g_assert_no_error(error);
+		g_assert_true(lf_world_enter_building(w, town, 0, 0, 1, -1, &error));
+		g_assert_no_error(error);
+		g_assert_nonnull(lf_world_get_block_name(w));
+		g_assert_false(lf_professions_station_available(p, "loom"));
+		lf_session_get_player_position(session, feet);
+		st = g_new0(LfWorldDataStation, 1);
+		st->station = g_strdup("loom");
+		st->block = g_strdup(lf_world_get_block_name(w));
+		st->record = 1;
+		st->location = g_strdup(LF_TS_TOWN_NAME);
+		/* the record units of the player's spot (the interior builder's conversion, backwards) */
+		st->position[0] = feet[0] / LF_WORLD_SCALE;
+		st->position[1] = -feet[1] / LF_WORLD_SCALE;
+		st->position[2] = -feet[2] / LF_WORLD_SCALE;
+		g_ptr_array_add(records, st);
+		lf_world_data_add_stations(lf_world_data_get_for_vfs(lf_session_get_vfs(session)), "test", records, "test",
+		                           0);
+		/* placed on the next entering of the building, gone outside it */
+		g_assert_true(lf_world_exit_interior(w, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_world_enter_building(w, town, 0, 0, 1, -1, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_professions_station_available(p, "loom"));
+		g_assert_true(lf_world_exit_interior(w, &error));
+		g_assert_no_error(error);
+		g_assert_false(lf_professions_station_available(p, "loom"));
+		lf_world_data_remove_owner(lf_world_data_get_for_vfs(lf_session_get_vfs(session)), "test");
+		lf_location_unref(town);
+	}
 	g_object_set(world.config, "professions-stations-anywhere", TRUE, NULL);
 	g_assert_true(lf_professions_can_craft(p, "smelt-iron", NULL));
 	g_object_set(world.config, "professions-timing-acts", FALSE, NULL);
@@ -1289,10 +1337,11 @@ test_session(void)
 			"assert(tier == 'common' or tier == 'uncommon')\n"
 			"assert(type(lf.professions.can_craft('grill-fish')) == 'string')\n"
 			"assert(lf.professions.masterwork_chance('grill-fish', 'perfect') >= 60)\n"
-			"assert(lf.professions.add_node('iron-vein', 1, 2, 3) == 0)\n"
-			"assert(lf.professions.nodes() == 1)\n"
-			"assert(string.find(lf.professions.node(0), '^iron%-vein 1%.00 2%.00 3%.00 true'))\n"
-			"assert(lf.professions.node(1) == nil)\n"
+			"local placed = lf.professions.nodes()\n"
+			"assert(lf.professions.add_node('iron-vein', 1, 2, 3) == placed)\n"
+			"assert(lf.professions.nodes() == placed + 1)\n"
+			"assert(string.find(lf.professions.node(placed), '^iron%-vein 1%.00 2%.00 3%.00 true'))\n"
+			"assert(lf.professions.node(placed + 1) == nil)\n"
 			"assert(lf.professions.add_station('forge', 0, 0, 0))\n"
 			"assert(lf.professions.station('forge'))\n"
 			"assert(lf.professions.bait('grubs') == 'grubs')\n"
@@ -1358,6 +1407,63 @@ meal_bundles(
  * fish Endurance; a better meal more and longer; one meal's buffs at a
  * time; they end on the game clock and are kept by the save.
  */
+/* gaps (G10): professions.enchant-masterwork raises an enchanted item's tier; the option off, nothing */
+static void
+test_enchant_masterwork(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autoptr(LfItem) item = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	LfProfessions *p;
+	guint rolled;
+	guint i;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	saves = g_build_filename(world.root, "saves", NULL);
+	g_object_set(world.config, "saves-dir", saves, "professions-enabled", TRUE, NULL);
+	session = lf_ts_world_new_session(&world);
+	{
+		g_autoptr(LfNewGameOptions) options = NULL;
+
+		options = lf_new_game_options_new_from_config(world.config);
+		g_assert_true(lf_new_game_start(session, options, &error));
+		g_assert_no_error(error);
+	}
+	p = lf_professions_get_for_session(session);
+	learn_at(p, "enchanting", 60);
+	item = lf_item_builder_create_random_weapon(lf_session_get_item_templates(session), 5, LF_MOBILE_GENDER_MALE,
+	                                            lf_session_get_random(session));
+	g_assert_nonnull(item);
+	lf_item_set_tier(item, LF_ITEM_TIER_COMMON);
+	random = lf_random_new(11);
+
+	/* classic: the option is off and no roll ever lifts the tier */
+	for (i = 0; i < 200; i++)
+		g_assert_false(lf_professions_enchant_masterwork(p, item, random));
+	g_assert_cmpint(lf_item_get_tier(item), ==, LF_ITEM_TIER_COMMON);
+
+	/* on: at skill 60 the chance is 20 + 3 * 50 = 170 per mille; the tier climbs one step a masterwork and stops at legendary */
+	g_object_set(world.config, "professions-enchant-masterwork", TRUE, NULL);
+	rolled = 0;
+	for (i = 0; i < 4000 && lf_item_get_tier(item) < LF_ITEM_TIER_LEGENDARY; i++) {
+		LfItemTier before = lf_item_get_tier(item);
+
+		if (lf_professions_enchant_masterwork(p, item, random)) {
+			rolled++;
+			g_assert_cmpint(lf_item_get_tier(item), ==, before + 1);
+		} else {
+			g_assert_cmpint(lf_item_get_tier(item), ==, before);
+		}
+	}
+	g_assert_cmpuint(rolled, ==, 4);    /* common -> uncommon -> rare -> epic -> legendary */
+	g_assert_cmpint(lf_item_get_tier(item), ==, LF_ITEM_TIER_LEGENDARY);
+	g_assert_false(lf_professions_enchant_masterwork(p, item, random));
+}
+
 static void
 test_meal_buffs(void)
 {
@@ -1595,5 +1701,6 @@ main(
 	g_test_add_func("/professions/session", test_session);
 	g_test_add_func("/professions/meal-buffs", test_meal_buffs);
 	g_test_add_func("/professions/exterior-stream", test_exterior_stream);
+	g_test_add_func("/professions/enchant-masterwork", test_enchant_masterwork);
 	return g_test_run();
 }

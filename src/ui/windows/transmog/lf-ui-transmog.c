@@ -20,6 +20,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "transmog/lf-transmog-private.h"
 
 #include <string.h>
 
@@ -130,6 +131,7 @@ state_free(gpointer data)
 
 	state = (TransmogUiState *)data;
 	lf_ui_win_doll_set_preview(LF_EQUIP_SLOT_NONE, NULL);
+	lf_transmog_preview_set(LF_EQUIP_SLOT_NONE, NULL);
 	g_weak_ref_clear(&state->session);
 	g_clear_pointer(&state->c_rows, g_ptr_array_unref);
 	g_clear_object(&state->c_preview);
@@ -413,12 +415,16 @@ collections_preview(
 	session = session_of(w->ui);
 	g_clear_object(&state->c_preview);
 	lf_ui_win_doll_set_preview(LF_EQUIP_SLOT_NONE, NULL);
+	lf_transmog_preview_set(LF_EQUIP_SLOT_NONE, NULL);
 	if (row == NULL || session == NULL || lf_transmog_is_hidden_id(lf_appearance_get_id(row)))
 		return;
 	state->c_preview = lf_transmog_new_look_item(lf_session_get_item_templates(session),
 	                                             lf_appearance_get_id(row), &error);
-	if (state->c_preview != NULL)
+	if (state->c_preview != NULL) {
 		lf_ui_win_doll_set_preview(lf_appearance_get_slot(row), state->c_preview);
+		/* gaps (G10): the first-person weapon and the Morrowind body show it too */
+		lf_transmog_preview_set(lf_appearance_get_slot(row), state->c_preview);
+	}
 }
 
 static void
@@ -515,6 +521,7 @@ collections_on_hide(
 	w = lf_ui_windows_state_ref((LfUiWindows *)user_data);
 	state = ui_state(w->ui);
 	lf_ui_win_doll_set_preview(LF_EQUIP_SLOT_NONE, NULL);
+	lf_transmog_preview_set(LF_EQUIP_SLOT_NONE, NULL);
 	if (state != NULL)
 		g_clear_object(&state->c_preview);
 	lf_ui_windows_state_unref(w);

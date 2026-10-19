@@ -90,6 +90,23 @@ GType lf_horse_coat_get_type(void) G_GNUC_CONST;
 #define LF_HORSE_COAT_COUNT (7)
 
 /**
+ * LfSteedRarity:
+ * @LF_STEED_RARITY_COMMON: a stable's horse (nick "common")
+ * @LF_STEED_RARITY_RARE: a reward of a world quest, bonded from the first
+ *   day (nick "rare"); with steeds.rare-edge it also runs faster
+ *
+ * How a horse came to the player; saved with the steed (the steeds
+ * section, since version 5).
+ */
+typedef enum {
+	LF_STEED_RARITY_COMMON,
+	LF_STEED_RARITY_RARE
+} LfSteedRarity;
+
+GType lf_steed_rarity_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_STEED_RARITY (lf_steed_rarity_get_type())
+
+/**
  * LfWagonSize:
  * @LF_WAGON_SIZE_SMALL: a light cart: little load, a quick pace (nick
  *   "small")
@@ -380,6 +397,8 @@ GType lf_steed_step_get_type(void) G_GNUC_CONST;
  * @health: a horse's health, 0 (down) .. 100 (whole) (the gaps unit G2:
  *   with `steeds.combat` foes hurt a following horse; saved since the
  *   steeds section's version 4)
+ * @rarity: how it came to the player (a rare mount is a world quest's
+ *   reward)
  *
  * One owned steed.  Reference counted; steeds handed out are copies.
  */
@@ -405,6 +424,7 @@ typedef struct {
 	gdouble       position[3];
 	gdouble       heading;
 	gdouble       health;
+	LfSteedRarity rarity;
 } LfSteed;
 
 GType lf_steed_get_type(void) G_GNUC_CONST;

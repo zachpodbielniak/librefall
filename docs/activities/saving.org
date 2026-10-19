@@ -6,7 +6,7 @@
 #+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.1.0
 
-The save section =activities= (=LF_ACTIVITIES_SAVE_SECTION=, version 3, =LF_SAVE_VERSION_ACTIVITIES=; 2: M21's item layout 3; 3: the gaps pass G1, exterior items in their map pixel's fixed frame, [[file:../save/conversion.org][save/conversion.org]]) is an =a{sv}=:
+The save section =activities= (=LF_ACTIVITIES_SAVE_SECTION=, version 4, =LF_SAVE_VERSION_ACTIVITIES=; 2: M21's item layout 3; 3: the gaps pass G1, exterior items in their map pixel's fixed frame; 4: the gaps pass G10, the games in play, [[file:../save/conversion.org][save/conversion.org]]) is an =a{sv}=:
 
 | Key | Type | What |
 |-----+------+------|
@@ -15,5 +15,6 @@ The save section =activities= (=LF_ACTIVITIES_SAVE_SECTION=, version 3, =LF_SAVE
 | =items= | =a(sdddv)= | the items lying in the world: space key, position (inside the space's own; outside, from version 3, in the map pixel's fixed frame, =lf_overworld_get_pixel_frame_origin()=, so it survives the floating origin and a load), =lf_item_save_state()= |
 | =scattered= | =as= | the buildings whose items were laid |
 | =arena= | =a{sv}= | =rank=, =wins=, =losses=, =champions= (=a(sii)=: name, mobile id, wins; best first) |
+| =games= | =a{sv}= | from version 4 (gaps G10): the games in play, each optional: =cards= (the hand of cards being played, =lf_card_game_save_state()=), =board= and =board-wager= (=i=: a mill board and its wager), =arena-fight= (=t=: the champion of the bout under way); empty when nothing is in play |
 
 =lf_activities_restore_state()= validates every part into new objects before applying any; a broken section is logged and costs the activities, never the character.  A save without the section (every save before M13) loads with empty activities.  Not saved: a card hand or mill game in play (its stake was never taken), an arena bout in progress, the ambient timer.  The family tree is the account's file ([[file:family.org][family.org]]).

@@ -63,6 +63,7 @@ menu_free(gpointer data)
 	g_free(menu->name);
 	g_clear_pointer(&menu->regions, g_array_unref);
 	g_clear_pointer(&menu->climates, g_array_unref);
+	g_clear_pointer(&menu->region_climates, g_array_unref);
 	g_clear_pointer(&menu->rows, g_ptr_array_unref);
 	g_free(menu);
 }
@@ -71,6 +72,7 @@ void
 lf_sv_data_clear(LfSvData *data)
 {
 	g_clear_pointer(&data->fire_flats, g_array_unref);
+	g_clear_pointer(&data->fire_models, g_array_unref);
 	g_clear_pointer(&data->water_flats, g_array_unref);
 	g_clear_pointer(&data->by_provision, g_hash_table_unref);
 	g_clear_pointer(&data->provisions, g_ptr_array_unref);
@@ -247,6 +249,41 @@ parse_flats(
 		if (!node_int_range(a, 0, 511, &flat.archive) || !node_int_range(r, 0, 255, &flat.record))
 			return fail(error, key, "flat %" G_GSIZE_FORMAT " is out of range", i);
 		g_array_append_val(*out, flat);
+	}
+	return TRUE;
+}
+
+/*
+ * parse_models:
+ * Gaps (G10): an optional list of ARCH3D model ids (fire-models: the
+ * fireplaces whose fire is a texture on the model, not a flat); absent
+ * is an empty list.
+ */
+static gboolean
+parse_models(
+	GVariant     *dict,
+	const gchar  *key,
+	GArray      **out,
+	GError      **error
+){
+	g_autoptr(GVariant) list = NULL;
+	gsize i;
+
+	*out = g_array_new(FALSE, FALSE, sizeof(guint32));
+	list = lf_items_node_member(dict, key);
+	if (list == NULL)
+		return TRUE;
+	if (!g_variant_is_of_type(list, G_VARIANT_TYPE("av")))
+		return fail(error, key, "not a list");
+	for (i = 0; i < lf_items_node_length(list); i++) {
+		g_autoptr(GVariant) v = lf_items_node_element(list, i);
+		gint id;
+		guint32 model;
+
+		if (v == NULL || !node_int_range(v, 0, 0xffffff, &id))
+			return fail(error, key, "model %" G_GSIZE_FORMAT " is not an ARCH3D id", i);
+		model = (guint32)id;
+		g_array_append_val(*out, model);
 	}
 	return TRUE;
 }
@@ -472,6 +509,7 @@ parse_survival(
 	    !need_number(s, "fire-radius", 0.5, 50.0, &d->fire_radius, error) ||
 	    !need_number(s, "fire-hours", 0.5, 240.0, &d->fire_hours, error) ||
 	    !parse_flats(s, "fire-flats", &d->fire_flats, error) ||
+	    !parse_models(s, "fire-models", &d->fire_models, error) ||
 	    !parse_flats(s, "water-flats", &d->water_flats, error) ||
 	    !need_number(s, "water-radius", 0.5, 50.0, &d->water_radius, error))
 		return FALSE;
@@ -653,8 +691,21 @@ parse_menus(
 		g_ptr_array_add(d->menus, menu);
 		if (!parse_int_list(dict, "regions", 0, 61, &menu->regions, menu->id, error) ||
 		    !parse_int_list(dict, "climates", LF_SV_CLIMATE_FIRST, LF_SV_CLIMATE_FIRST + LF_SV_CLIMATES - 1,
-		                    &menu->climates, menu->id, error))
+		                    &menu->climates, menu->id, error) ||
+		    !parse_int_list(dict, "region-climates", LF_SV_CLIMATE_FIRST,
+		                    LF_SV_CLIMATE_FIRST + LF_SV_CLIMATES - 1, &menu->region_climates, menu->id, error))
 			return FALSE;
+		/* gaps (G10): the map rows the region's centre lies in, all by default */
+		{
+			g_autoptr(GArray) rows = NULL;
+
+			if (!parse_int_list(dict, "map-rows", 0, LF_PAK_HEIGHT - 1, &rows, menu->id, error))
+				return FALSE;
+			if (rows->len != 0 && (rows->len != 2 || g_array_index(rows, gint, 0) > g_array_index(rows, gint, 1)))
+				return fail(error, menu->id, "map-rows is not [first, last]");
+			menu->map_rows[0] = rows->len == 2 ? g_array_index(rows, gint, 0) : 0;
+			menu->map_rows[1] = rows->len == 2 ? g_array_index(rows, gint, 1) : LF_PAK_HEIGHT - 1;
+		}
 		if (strcmp(menu->id, "default") == 0)
 			have_default = TRUE;
 		items = lf_items_node_member(dict, "items");

@@ -13,3 +13,7 @@ With =activities.arena= on, the =activities= key in a city (location type =town-
 - *A loss*: the player dies, yields (the window's Yield: the champion leaves), or leaves the space while the champion stands; the champion's wins count up.  Only the fee is lost.
 
 The ladder and the record are saved in the =activities= section; a bout in progress is not (its fee is spent).  =activity-event= reports =arena= events =challenge=, =won=, =lost=.
+
+* Tiered gear (gaps)
+
+With =activities.gear-rewards= a won bout pays a piece of gear that rolls a tier beside the purse, the better the higher the rank won ([[file:bounties.org][bounties.org]]).

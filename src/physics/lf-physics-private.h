@@ -17,6 +17,50 @@
 G_BEGIN_DECLS
 
 /*
+ * LF_PARKOUR_X_AIR_CLIMB:
+ * Gaps (G10): parkour flag beyond LfParkourFlags (kept out of the public
+ * enum): a free climb may also start from the air (Forward and Jump held
+ * against a sheer wall in a fall or a jump), not only from the ground.
+ */
+#define LF_PARKOUR_X_AIR_CLIMB (1u << 7)
+
+/*
+ * LF_PARKOUR_X_CRACKS / _EAVE_SHIMMY / _WALL_RUN:
+ * Gaps (G10, M10 U10.4): Parkour-Arc's crack scans (a free climber's hands
+ * in a seam, a recess or an inside corner rest the grip and climb a
+ * little faster), the shimmy along an eave's edge, and the wall run (a
+ * running jump alongside a wall runs on along it for a moment).
+ */
+#define LF_PARKOUR_X_CRACKS      (1u << 8)
+#define LF_PARKOUR_X_EAVE_SHIMMY (1u << 9)
+#define LF_PARKOUR_X_WALL_RUN    (1u << 10)
+
+/* every gaps flag beyond LfParkourFlags (what lf_player_motor_set_parkour() keeps) */
+#define LF_PARKOUR_X_ALL (LF_PARKOUR_X_AIR_CLIMB | LF_PARKOUR_X_CRACKS | LF_PARKOUR_X_EAVE_SHIMMY | LF_PARKOUR_X_WALL_RUN)
+
+/*
+ * lf_player_motor_get_parkour_crack:
+ * Gaps (G10): whether the free climber's hands found a crack this step.
+ */
+gboolean
+lf_player_motor_get_parkour_crack(LfPlayerMotor *self);
+
+/*
+ * lf_player_motor_set_parkour_gate / _take_gate_refusal:
+ * Gaps (G10): the climbing gate of Roleplay and Realism: the free climb
+ * starts only with a Climbing skill of @gate or more (0: no gate).  The
+ * refusal is reported once per attempt (TRUE once) so the session can say it.
+ */
+void
+lf_player_motor_set_parkour_gate(
+	LfPlayerMotor *self,
+	gint           gate
+);
+
+gboolean
+lf_player_motor_take_gate_refusal(LfPlayerMotor *self);
+
+/*
  * LF_COLLISION_WORLD_MIN_GROUND_Y:
  * Smallest normal Y lf_collision_world_probe_ground() accepts as
  * walkable (cos 45 degrees, LF_PLAYER_MOTOR_MAX_SLOPE).

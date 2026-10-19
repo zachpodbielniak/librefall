@@ -37,6 +37,7 @@ typedef struct {
 	gchar    *material;  /* its key */
 	gboolean  cutout;
 	gboolean  window;    /* M14 (U14.3): window glass with its mask set */
+	gboolean  burnt;     /* gaps (G10): a tinted (burnt) building's copy: its glass does not glow */
 } MaterialKey;
 
 struct _LfModelBatch {
@@ -54,6 +55,8 @@ struct _LfModelBatch {
 	gboolean        dungeon;
 	gint            dungeon_table[LF_DUNGEON_TEXTURE_TABLE_LENGTH];
 	gint            dungeon_climate_offset;
+	gboolean        tinted;      /* gaps (G10): lf_model_batch_set_tint() */
+	guint8          tint[3];
 };
 
 G_DEFINE_FINAL_TYPE(LfModelBatch, lf_model_batch, G_TYPE_OBJECT)
@@ -150,6 +153,18 @@ lf_model_batch_set_climate(
 }
 
 void
+lf_model_batch_set_tint(
+	LfModelBatch *self,
+	const guint8 *rgb
+){
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+
+	self->tinted = rgb != NULL && (rgb[0] != 255 || rgb[1] != 255 || rgb[2] != 255);
+	if (self->tinted)
+		memcpy(self->tint, rgb, sizeof(self->tint));
+}
+
+void
 lf_model_batch_set_dungeon_textures(
 	LfModelBatch *self,
 	const gint   *table,
@@ -225,13 +240,17 @@ static guint
 material_for(
 	LfModelBatch *self,
 	guint         archive,
-	guint         record
+	guint         record,
+	gboolean      burnt
 ){
 	guint key;
 	gpointer stored;
 	MaterialKey mk;
 
-	key = (archive << 8) | (record & 0xff);
+	/* gaps (G10): a burnt building's textures are materials of their own
+	 * (the top bit), so its window glass is not drawn again by the glowing
+	 * glass pass, which knows nothing of the tint */
+	key = (archive << 8) | (record & 0xff) | (burnt ? 0x80000000u : 0u);
 	stored = g_hash_table_lookup(self->materials, GUINT_TO_POINTER(key));
 	if (stored != NULL)
 		return GPOINTER_TO_UINT(stored) - 1;
@@ -239,6 +258,7 @@ material_for(
 	memset(&mk, 0, sizeof(mk));
 	mk.archive = archive;
 	mk.record = record;
+	mk.burnt = burnt;
 	g_array_append_val(self->keys, mk);
 	g_hash_table_insert(self->materials, GUINT_TO_POINTER(key),
 	                    GUINT_TO_POINTER(self->keys->len));
@@ -340,7 +360,7 @@ lf_model_batch_add_mesh(
 			material = image_material_for(self, material_key, image, cutout, mesh, s);
 		} else {
 			lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
-			material = material_for(self, drawn_archive(self, archive, record), record);
+			material = material_for(self, drawn_archive(self, archive, record), record, self->tinted);
 		}
 		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
 		indices = lf_mesh_triangulate_submesh(mesh, s, &n_indices);
@@ -370,6 +390,12 @@ lf_model_batch_add_mesh(
 		 * batch keys chunks by texture alone), times the points' own
 		 * colours (glTF COLOR_0, gaps G8) */
 		lf_mesh_get_submesh_color(mesh, s, rgba);
+		/* gaps (G10): the batch's tint (a burnt building) multiplies in */
+		if (self->tinted) {
+			rgba[0] = (guint8)((guint)rgba[0] * self->tint[0] / 255u);
+			rgba[1] = (guint8)((guint)rgba[1] * self->tint[1] / 255u);
+			rgba[2] = (guint8)((guint)rgba[2] * self->tint[2] / 255u);
+		}
 		point_colors = lf_mesh_get_submesh_colors(mesh, s);
 		if (point_colors != NULL || rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 ||
 		    rgba[3] != 255) {
@@ -562,7 +588,7 @@ lf_model_batch_upload(
 
 		/* window glass glows (MaterialReader window emission); the
 		 * lighting sets the colour by day, night and space */
-		if (lf_assets_is_exterior_window(mk->archive, mk->record)) {
+		if (!mk->burnt && lf_assets_is_exterior_window(mk->archive, mk->record)) {
 			GrlTexture *emission;
 			g_autoptr(GError) emission_error = NULL;
 

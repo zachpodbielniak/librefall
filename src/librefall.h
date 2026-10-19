@@ -617,6 +617,7 @@
 /* M13 (U13.7): survival */
 #include "survival/lf-survival.h"
 #include "ui/windows/survival/lf-ui-survival.h"
+#include "ui/windows/survival/lf-ui-survival-window.h"
 
 /* M13 (U13.8): law and standing */
 #include "crime/lf-law.h"
@@ -658,6 +659,7 @@
 #include "vr/lf-vr-rig.h"
 #include "vr/lf-vr-gesture.h"
 #include "vr/lf-vr-panel.h"
+#include "vr/lf-vr-keyboard.h"
 #include "vr/lf-vr.h"
 
 /* M14 (U14.8): accessibility and the retro view */
@@ -780,6 +782,8 @@
 
 /* M21 (U21.5): photo mode over libregnum's LrgPhotoMode */
 #include "photo/lf-photo.h"
+/* gaps (G10): photo mode's JPEG and WebP files */
+#include "photo/lf-photo-export.h"
 
 /* M21 (U21.6): WoW style death, spirit healers and resurrection stones */
 #include "spirit/lf-spirit-rules.h"

@@ -32,3 +32,8 @@ A slot after the first is a fetch =fetch-chance= (30) percent of the time: bring
 - =lf_activities_claim_bounty(index)= pays a done bounty at any bounty board (the window shows Claim for a ready one); =lf_activities_abandon_bounty(index)= drops one.
 
 The hook =activity-event= reports =bounty-boards= events =taken=, =kill=, =done=, =claimed=, =abandoned=.
+
+* Gear and region kills (gaps)
+
+- =activities.gear-rewards=: claiming a bounty (and winning an arena bout, [[file:arena.org][arena.org]]) also pays a piece of gear: a random weapon or armour piece for the player's level (=lf_item_builder_create_random_weapon()= / =_armor()=), rolled to a tier through the M11 gear state as a treasure (=lf_gear_roll_item()=, source =treasure=) at the level plus twice the reader's bounty tier (plus twelve less the rank for the arena).  Without =loot.tiers= the piece is plain.  The message line names it.
+- =activities.bounty-region-kills=: a kill counts only while the player is in the region of the board that posted the bounty (=lf_bounty_board_record_kill_in()=, the region of =lf_crime_get_player_region()=); an unknown region still counts.  Off, kills count anywhere as before.

@@ -24,6 +24,8 @@ Everything is off in a plain run (=hunts.enabled= is =false=): Daggerfall's tave
 
 A board stands wherever =lf_hunts_board_available()= says so: inside a tavern or a guild hall (anywhere with =hunts.board-anywhere=), with =hunts.enabled=.  The key =hunt-board= opens it there; elsewhere the HUD says to look in a tavern or a guild hall.
 
+Gaps (G10): the board is also a world object.  The towns' bulletin boards (model 41739, [[file:../interact/bulletin-boards.org][interact/bulletin-boards.org]]) carry the hunters' notices beside the news: with hunts on, activating one in reach (the hunts' activate handler at priority -4, after the activities' bounty boards and before the news) records the board (=lf_hunts_use_board()=, =lf_hunts_get_board_point()=) and emits =board-requested=; the windows ask "The town's board. Beside the news hang the hunters' notices." with Hunts (the hunt board, available within =LF_HUNTS_BOARD_REACH= (4 m) of that board), News (the board's news, as the bulletin boards read it) and Leave.  The classic tavern window has no room for a button, so the street's board is the object.
+
 - *The day's prey*: =LF_HUNTS_BOARD_PREY= (4) offers, each seeded by the character (a salt made at the new game from the session's seed and the character's name), the location's map pixel, the game day and its slot: the same board all day, a new one the next.  A prey's kind is drawn from the enemy catalog (never the city watch), up to eight levels over the player when such foes exist.  A taken offer leaves the board for good (the newest =LF_HUNTS_TAKEN_MAX= taken seeds are remembered).
 - *Revenants*: up to =LF_HUNTS_BOARD_REVENANTS= (2) living revenants of the ledger that bide (not standing anywhere), strongest first; the one being hunted is not offered.
 - *Difficulty*: the board reads every offer at the chosen difficulty (its level, rank, powers and name change with it).  Only one hunt runs at a time.
@@ -46,7 +48,8 @@ The hunt's geometry is in Daggerfall world coordinates (=LF_HUNT_WORLD_UNITS_PER
 
 - *Sign* =i= lies =LF_HUNT_SIGN_SHRINK^(i+1)= (0.55) of the board's distance from the lair, on the line from the board, set aside by up to a sixth of that distance (=lf_hunt_sign_position()=): each sign nearer than the last.  Its kind (=lf_hunt_sign_kind()=): tracks, sometimes a blood trail, a blood trail more often just before the last, the remains of its kill last.
 - *Finding*: in the wilderness, coming within =LF_HUNT_SIGN_FIND_METRES= (25 m) of the next sign finds it (=lf_hunts_find_signs()=, every post-update outside).  What the player reads names the compass point of the next sign, or of the lair (=lf_hunt_make_sign_text()=, our own lines).
-- *Rumours*: once a game day, asking at a board ("Rumours") counts as the next sign (=lf_hunts_ask_rumour()=, kind =rumour=); the hunt vendor's lure does the same at once.
+- *Rumours*: once a game day, asking at a board ("Rumours") counts as the next sign (=lf_hunts_ask_rumour()=, kind =rumour=); the hunt vendor's lure does the same at once.  Gaps (G10): a townsperson asked "Any news?" while a hunt runs answers with the prey's rumour on the same once-a-day count ("About Grawl the Cruel? A hunter lowers her voice: it was last seen north of here."; =on_topic_asked()= on the =topic-asked= hook replaces the answer); asked again that day, or with the lair known, the town's own news stands.
+- *Lairs in dungeons* (gaps, G10; =hunts.dungeon-lairs=, off): a prey whose lair lies within two map pixels of a dungeon (a labyrinth, keep, ruin, graveyard or coven) lairs in it (=lf_hunts_get_lair_dungeon()=, the nearest by pixels, found again from the lair after a load, so the save is unchanged).  Revealed, the lair moves to the dungeon's map pixel (the pin and the tracker lead there, "It lairs in /dungeon/"); at that pixel outside it does not stand; inside that dungeon it stands at the start marker farthest from the player (deep in it), as at a lair (=stood=).  Torment and the ambush roll are unchanged.
 - *The area*: the tracker tells how far the prey may lair: the board's distance shrunk once a sign, a fifth wider (=lf_hunt_search_radius()=); after the last sign it is revealed (0).
 - *The map marks* (=hunts.map-marks=, M8's pins, [[file:../explore/map-pins.org][explore/map-pins.org]]): the next sign is a spot pin "Hunt: next sign", chosen so its beacon and compass mark lead there (unless the player chose a pin of their own); every found sign stays pinned ("Hunt: Tracks 1"; rumours have no spot); once revealed the lair is the chosen pin, named for the prey.  The hunts' pins (prefix =LF_HUNTS_PIN_PREFIX=, "Hunt: ") are rewritten on every change and removed when the hunt ends.
 
@@ -78,7 +81,7 @@ The curses' formula handlers are connected only while a curse lasts, so a plain 
 | =abandoned= | =lf_hunts_abandon()= (the board's Abandon): its standing foe leaves the world, a revenant bides | none; the stolen gold is lost |
 | =failed= | the player died on a nightmare hunt, or a revenant prey's feud ended another way | none |
 
-A death in classic play loads the last save, and with it the hunt as saved: the nightmare failure holds in the running session (the respawn options).
+A death in classic play loads the last save, and with it the hunt as saved: the nightmare failure holds in the running session (the respawn options).  With =hunts.nightmare-permanent= (gaps) the death is written to the account (=hunt-nightmares.txt= in the profile's data directory, one hex prey seed a line, by =remember_nightmare()=) and =on_load()= fails a restored hunt whose seed is listed, with "The nightmare that killed you has taken the hunt for good."; a load from before the hunt was taken has no such hunt to fail.
 
 * The hunt vendor
 
@@ -90,6 +93,8 @@ The board's "Vendor" page sells for hunt marks (=lf_hunt_vendor_get_label()=, =l
 | Rare weapon, Rare armour | 20 | a piece of that tier at the player's level |
 | Epic weapon, Epic armour | 60 | |
 | Legendary weapon | 150 | (a legendary record of its group, else an epic) |
+
+Gaps (G10): the armour wares are made in the slot the vendor page's first button picks (=lf_hunts_set_vendor_slot()=, =LfHuntArmorSlot=: any piece, cuirass, gauntlets, greaves, pauldron, helm, boots, shield; =lf.hunts.buy(index, slot)= sets it from a script).  "Any piece" is the random piece it always was; a slot makes the DFU armour template for it (a pauldron is left or right, a shield a buckler, round, kite or tower) at the material the player's level draws.  The slot is a preference of the window and is not saved.
 
 * On screen
 
@@ -127,3 +132,7 @@ The signals of =LfHunts= (=started=, =sign-found=, =revealed=, =tormented=, =amb
 * Tests
 
 =tests/test-hunts.c=: prey per difficulty (seeded, the naming rule), the prey record's state and refusals, the sign geometry and the narrowing area, the torment schedule, the ambush roll and the rewards per difficulty; in a session: the board (seeded, the place, taking, a new day, abandon), the walk that finds signs with the pins and the reveal, rumours, the torment run on the clock with the minions, the curses on the formulas and the theft, the ambush when tracking close and the stand, kills at every difficulty with their rewards, a revenant as prey (killed, spared), the nightmare death, the vendor, the state round trip, its refusals, a save game and a save without the section, and =lf.hunts= from Lua.  =tests/window/m13-hunts.lua= shoots the board, the vendor page and the tracker.
+
+* Gaps (G10): minions indoors
+
+A hard or nightmare prey's torment of minions waited for the wilds (exterior or dungeon).  With =hunts.minions-indoors= it also comes in a building, the brood standing three metres from the player (seven outside) because a room is small.

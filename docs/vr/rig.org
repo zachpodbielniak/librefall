@@ -36,3 +36,7 @@ The recentre also calibrates the height (=lrg_vr_comfort_calibrate_height()=): t
 The runtime reports each eye's pose (the head's pose times the eye's offset of half the IPD along the head's X axis) and projection in =lrg_vr_service_begin_view()=.  =lf_vr_rig_get_view(rig, eye_pose, view, eye)= maps the eye's pose into the world and inverts it (a rigid inverse) into the view matrix, and gives the eye's engine position, which billboards, culling and the lights face.  The projection is the runtime's, unchanged (an asymmetric frustum per eye).
 
 =lf_vr_rig_pose_ray()= gives a controller's position and its -Z axis as a ray; =lf_vr_rig_get_head_axes()= the head's right, up and forward in the world (the swings' frame).
+
+* Absorbing a step (gaps)
+
+=lf_vr_rig_absorb(dx, dz)= takes a step the body walked (room-scale, [[file:input.org][input.org]]) out of the head's offset: the mapping's =world.xz = anchor.xz + R(phi) (p.xz - centre.xz)= keeps the head where it was when the centre moves by R^-1 (dx, dz), while the anchor follows the body.

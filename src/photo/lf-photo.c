@@ -76,7 +76,8 @@ G_DEFINE_ENUM_TYPE(LfPhotoRow, lf_photo_row,
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_TIMER, "timer"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_RESET, "reset"),
 	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_SHOOT, "shoot"),
-	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_EXIT, "exit"))
+	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_EXIT, "exit"),
+	G_DEFINE_ENUM_VALUE(LF_PHOTO_ROW_POSE, "pose"))
 
 struct _LfPhoto {
 	GObject       parent_instance;
@@ -97,6 +98,7 @@ struct _LfPhoto {
 
 	guint         lut_index;
 	LrgColorLut  *luts[LF_LOOK_LUT_COUNT];
+	LfBodyPose    pose;            /* the third-person body's pose while photo mode runs (gaps) */
 
 	/* M21 integration: the look, lens and frame of the last time, read from the profile's photo.yaml on the first entering
 	 * of a run and written on every leaving */
@@ -105,6 +107,7 @@ struct _LfPhoto {
 
 	gdouble       flash;
 	gchar        *message;
+	gchar        *last_path;       /* gaps: the last photo as written (PNG, JPEG or WebP) */
 };
 
 static void lf_photo_host_init(LrgPhotoHostInterface *iface);
@@ -448,6 +451,7 @@ static void
 lf_photo_finalize(GObject *object)
 {
 	g_free(LF_PHOTO(object)->message);
+	g_free(LF_PHOTO(object)->last_path);
 	g_free(LF_PHOTO(object)->choices_file);
 	G_OBJECT_CLASS(lf_photo_parent_class)->finalize(object);
 }
@@ -873,6 +877,7 @@ lf_photo_exit(LfPhoto *self)
 	self->frozen = FALSE;
 	self->hud_hidden = FALSE;
 	self->exiting = FALSE;
+	self->pose = LF_BODY_POSE_STAND;
 	/* M21 integration: the look, lens and frame are there again next
 	 * time, also after a restart */
 	save_choices(self);
@@ -899,6 +904,14 @@ lf_photo_get_flash(LfPhoto *self)
 	g_return_val_if_fail(LF_IS_PHOTO(self), 0.0);
 
 	return self->flash;
+}
+
+const gchar *
+lf_photo_get_last_path(LfPhoto *self)
+{
+	g_return_val_if_fail(LF_IS_PHOTO(self), NULL);
+
+	return self->last_path;
 }
 
 const gchar *
@@ -931,11 +944,43 @@ lf_photo_finish_capture(
 		g_propagate_error(error, (GError *)g_steal_pointer(&local));
 		return NULL;
 	}
+	/* gaps (G10): photo.format jpeg or webp: the PNG is turned into it,
+	 * its text entries along; a build without the encoder keeps the PNG */
+	{
+		g_autoptr(GError) convert_error = NULL;
+		gchar *converted;
+		gint format;
+		gint quality;
+
+		format = LF_PHOTO_FORMAT_PNG;
+		quality = 92;
+		if (self->config != NULL)
+			g_object_get(self->config, "photo-format", &format, "photo-quality", &quality, NULL);
+		if (format != LF_PHOTO_FORMAT_PNG) {
+			converted = lf_photo_export_convert(path, (LfPhotoFormat)format, quality, &convert_error);
+			if (converted != NULL) {
+				g_free(path);
+				path = converted;
+			} else {
+				g_autofree gchar *line = g_strdup_printf("Saved %s (kept as PNG: %s)", path,
+				                                         convert_error->message);
+
+				g_warning("photo: %s", line);
+				set_message(self, line);
+				g_free(self->last_path);
+				self->last_path = g_strdup(path);
+				self->flash = 1.0;
+				return path;
+			}
+		}
+	}
 	{
 		g_autofree gchar *line = g_strdup_printf("Saved %s", path);
 
 		set_message(self, line);
 	}
+	g_free(self->last_path);
+	self->last_path = g_strdup(path);
 	self->flash = 1.0;
 	return path;
 }
@@ -998,6 +1043,26 @@ lf_photo_set_lut_index(
 	lrg_photo_look_set_lut(look, self->luts[index - 1]);
 }
 
+/* --- the pose (gaps) --- */
+
+LfBodyPose
+lf_photo_get_pose(LfPhoto *self)
+{
+	g_return_val_if_fail(LF_IS_PHOTO(self), LF_BODY_POSE_STAND);
+
+	return lrg_photo_mode_is_active(self->mode) ? self->pose : LF_BODY_POSE_STAND;
+}
+
+void
+lf_photo_set_pose(
+	LfPhoto    *self,
+	LfBodyPose  pose
+){
+	g_return_if_fail(LF_IS_PHOTO(self));
+
+	self->pose = (guint)pose < LF_BODY_POSE_COUNT ? pose : LF_BODY_POSE_STAND;
+}
+
 /* --- the rows --- */
 
 guint
@@ -1005,9 +1070,22 @@ lf_photo_list_rows(
 	LfPhoto    *self,
 	LfPhotoRow *out_rows
 ){
+	/* the panel's order: the values' order, but the pose row (appended to
+	 * the enum by the gaps pass G10) sits with the look rows after the
+	 * weather */
+	static const LfPhotoRow panel_order[LF_PHOTO_ROW_COUNT] = {
+		LF_PHOTO_ROW_CAMERA, LF_PHOTO_ROW_FOV, LF_PHOTO_ROW_ROLL, LF_PHOTO_ROW_DOF,
+		LF_PHOTO_ROW_FOCUS, LF_PHOTO_ROW_APERTURE, LF_PHOTO_ROW_PRESET,
+		LF_PHOTO_ROW_EXPOSURE, LF_PHOTO_ROW_CONTRAST, LF_PHOTO_ROW_SATURATION,
+		LF_PHOTO_ROW_VIGNETTE, LF_PHOTO_ROW_GRAIN, LF_PHOTO_ROW_LUT, LF_PHOTO_ROW_TIME,
+		LF_PHOTO_ROW_WEATHER, LF_PHOTO_ROW_POSE, LF_PHOTO_ROW_FRAME, LF_PHOTO_ROW_GRID,
+		LF_PHOTO_ROW_HUD, LF_PHOTO_ROW_SCALE, LF_PHOTO_ROW_TIMER, LF_PHOTO_ROW_RESET,
+		LF_PHOTO_ROW_SHOOT, LF_PHOTO_ROW_EXIT
+	};
 	LrgPhotoMode *mode;
 	gfloat hour;
 	guint n;
+	guint i;
 	gint row;
 
 	g_return_val_if_fail(LF_IS_PHOTO(self), 0);
@@ -1015,7 +1093,8 @@ lf_photo_list_rows(
 
 	mode = self->mode;
 	n = 0;
-	for (row = 0; row < LF_PHOTO_ROW_COUNT; row++) {
+	for (i = 0; i < G_N_ELEMENTS(panel_order); i++) {
+		row = (gint)panel_order[i];
 		switch ((LfPhotoRow)row) {
 		case LF_PHOTO_ROW_FOCUS:
 		case LF_PHOTO_ROW_APERTURE:
@@ -1057,6 +1136,7 @@ lf_photo_row_get_label(LfPhotoRow row)
 	case LF_PHOTO_ROW_LUT:        return "Colour look";
 	case LF_PHOTO_ROW_TIME:       return "Time of day";
 	case LF_PHOTO_ROW_WEATHER:    return "Weather";
+	case LF_PHOTO_ROW_POSE:       return "Pose";
 	case LF_PHOTO_ROW_FRAME:      return "Frame";
 	case LF_PHOTO_ROW_GRID:       return "Grid";
 	case LF_PHOTO_ROW_HUD:        return "Game HUD";
@@ -1156,6 +1236,8 @@ lf_photo_row_get_value(
 		text = lrg_photo_mode_get_weather(self->mode);
 		return g_strdup_printf("%s%s", text != NULL ? text : "?",
 		                       lrg_photo_mode_get_weather_override(self->mode) != NULL ? " *" : "");
+	case LF_PHOTO_ROW_POSE:
+		return g_strdup(lf_body_pose_get_label(self->pose));
 	case LF_PHOTO_ROW_FRAME:
 		return g_strdup(lrg_photo_frame_get_label(lrg_photo_mode_get_frame(self->mode)));
 	case LF_PHOTO_ROW_GRID:
@@ -1286,6 +1368,9 @@ lf_photo_row_step(
 				index = i;
 		return lrg_photo_mode_set_weather(self->mode, weather_ids[wrap_index(n, index, direction)]);
 	}
+	case LF_PHOTO_ROW_POSE:
+		lf_photo_set_pose(self, (LfBodyPose)wrap_index(LF_BODY_POSE_COUNT, (guint)self->pose, direction));
+		return TRUE;
 	case LF_PHOTO_ROW_FRAME:
 		index = wrap_index(5, (guint)lrg_photo_mode_get_frame(self->mode), direction);
 		lrg_photo_mode_set_frame(self->mode, (LrgPhotoFrame)index);

@@ -920,6 +920,23 @@ test_probation(
 	g_assert_true(lf_guild_manager_is_member(guilds, LF_TM6S_FIGHTERS));
 	g_assert_cmpfloat(lf_law_get_probation(law(f), LF_TM6S_FIGHTERS), >, 0.0);
 	g_assert_cmpstr(last_seen(f, LF_HOOK_GUILD_PROBATION)->reason, ==, "rank");
+	/* gaps: law.probation-effects - on probation the guild withholds its services */
+	{
+		g_autoptr(GError) service_error = NULL;
+
+		g_object_set(f->world.config, "law-probation-effects", TRUE, NULL);
+		g_assert_false(lf_guild_manager_check_service(guilds, f->session, LF_TM6S_FIGHTERS,
+		                                              LF_GUILD_SERVICE_TRAINING, &service_error));
+		g_assert_error(service_error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+		g_assert_nonnull(strstr(service_error->message, "probation"));
+		g_object_set(f->world.config, "law-probation-effects", FALSE, NULL);
+		g_clear_error(&service_error);
+		/* off: the services answer by rank as before (the same call no longer names the probation) */
+		(void)lf_guild_manager_check_service(guilds, f->session, LF_TM6S_FIGHTERS, LF_GUILD_SERVICE_TRAINING,
+		                                     &service_error);
+		if (service_error != NULL)
+			g_assert_null(strstr(service_error->message, "probation"));
+	}
 	g_assert_true(lf_law_breach_guild(law(f), f->session, LF_TM6S_FIGHTERS, "script"));
 	g_assert_false(lf_guild_manager_is_member(guilds, LF_TM6S_FIGHTERS));
 	g_assert_cmpstr(last_seen(f, LF_HOOK_GUILD_PROBATION)->state, ==, "expelled");
@@ -1226,7 +1243,7 @@ test_save(
 	{
 		static const gchar *const broken[] = {
 			"{'version': <uint32 0>}",
-			"{'version': <uint32 2>}",
+			"{'version': <uint32 3>}",
 			"{'version': <uint32 1>, 'bounties': <[(99, 10, 1)]>}",
 			"{'version': <uint32 1>, 'bounties': <[(1, -10, 1)]>}",
 			"{'version': <uint32 1>, 'bounties': <[(1, 10, 99)]>}",
@@ -1236,6 +1253,8 @@ test_save(
 			"{'version': <uint32 1>, 'probation': <[(0, uint64 5)]>}",
 			"{'version': <uint32 1>, 'stolen': <[(uint64 0, 1)]>}",
 			"{'version': <uint32 1>, 'regions': <[(1, uint64 1, uint64 1, -1, 0)]>}",
+			"{'version': <uint32 2>, 'stock': <[(<'not an item'>, 5)]>}",
+			"{'version': <uint32 2>, 'stock': <'nope'>}",
 			NULL
 		};
 		guint i;
@@ -1480,6 +1499,51 @@ test_window(
 	/* fencing with nothing stolen: the reason */
 	g_assert_true(lf_ui_law_window_click(ui, "Fence"));
 	g_assert_cmpstr(lf_ui_law_window_get_status(ui), ==, "You carry no stolen goods.");
+	/* gaps (G10): no stock, no wares to show */
+	g_assert_false(lf_ui_law_window_click(ui, "Ware"));
+
+	/* gaps (G10): a pardon is asked for in words: the clerk names the price; Not now keeps the banishment */
+	lf_entity_set_gold(player(f), 100000);
+	g_assert_cmpuint(lf_ui_message_box_get_count(ui), ==, 0);
+	g_assert_true(lf_ui_law_window_click(ui, "Pardon"));
+	g_assert_cmpuint(lf_ui_message_box_get_count(ui), ==, 1);
+	{
+		g_auto(GStrv) lines = lf_ui_message_box_get_lines(ui);
+		g_autofree gchar *price = g_strdup_printf("%d gold", lf_law_get_pardon_price(law(f), OTHER_REGION));
+
+		g_assert_nonnull(strstr(lines[0], "The clerk reads the writ of your banishment"));
+		g_assert_nonnull(strstr(lines[1], price));
+	}
+	g_assert_true(lf_ui_message_box_answer(ui, 1));
+	g_assert_cmpstr(lf_ui_law_window_get_status(ui), ==, "You keep your gold, and your banishment.");
+	g_assert_cmpfloat(lf_law_get_banishment_days(law(f), OTHER_REGION), !=, 0.0);
+	g_assert_true(lf_ui_law_window_click(ui, "Pardon"));
+	g_assert_true(lf_ui_message_box_answer(ui, 0));
+	g_assert_cmpstr(lf_ui_law_window_get_status(ui), ==, "You are pardoned.");
+	g_assert_cmpfloat(lf_law_get_banishment_days(law(f), OTHER_REGION), ==, 0.0);
+	/* with nothing to pardon there is no box */
+	g_assert_true(lf_ui_law_window_click(ui, "Pardon"));
+	g_assert_cmpuint(lf_ui_message_box_get_count(ui), ==, 0);
+	g_assert_cmpstr(lf_ui_law_window_get_status(ui), ==, "You are not banished from there.");
+
+	/* gaps (G10): the fence's stock: a stolen piece fenced shows as a ware and is bought back */
+	g_object_set(f->world.config, "law-stolen-goods", TRUE, NULL);
+	{
+		g_autoptr(LfItem) loot = make_item(f, LF_ITEM_GROUP_USELESS_ITEMS2, 1);
+		LfItem *piece;
+
+		piece = lf_item_collection_add(lf_entity_get_items(player(f)), loot);
+		g_assert_nonnull(piece);
+		lf_law_mark_stolen(law(f), piece, TOWN_REGION);
+		g_assert_true(lf_ui_law_window_click(ui, "Fence"));
+		g_assert_cmpuint(lf_law_get_fence_stock_count(law(f)), ==, 1);
+		g_assert_true(lf_ui_law_window_click(ui, "Ware"));
+		g_assert_nonnull(strstr(lf_ui_law_window_get_status(ui), "For sale (1 of 1)"));
+		g_assert_true(lf_ui_law_window_click(ui, "Buy"));
+		g_assert_cmpuint(lf_law_get_fence_stock_count(law(f)), ==, 0);
+		g_assert_cmpstr(lf_ui_law_window_get_status(ui), ==, "The fence has nothing for sale.");
+		g_assert_false(lf_ui_law_window_click(ui, "Buy"));
+	}
 	g_assert_true(lf_ui_law_window_click(ui, "Close"));
 	g_assert_false(lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_LAW));
 	g_assert_null(lf_ui_law_window_get_line(ui, 0));

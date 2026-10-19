@@ -706,6 +706,15 @@ lf_game_photo_capture_view(
 		grl_render_texture_end(state->capture_rt);
 	}
 
+	/* gaps (G10): the 2D weather overlays (the lightning flash, the fog veil), which the window draws over
+	 * the view, are in the photo too: drawn into the capture at its size */
+	if (game->weather_view != NULL) {
+		grl_render_texture_begin(state->capture_rt);
+		lf_weather_view_set_flash_scale(game->weather_view, (gfloat)lf_a11y_get_flash_intensity(game->config));
+		lf_weather_view_draw(game->weather_view, cw, ch);
+		grl_render_texture_end(state->capture_rt);
+	}
+
 	/* read back (flipped the right way up) and saved with the frame baked in */
 	image = grl_texture_to_image(grl_render_texture_get_texture(state->capture_rt));
 	if (image == NULL) {

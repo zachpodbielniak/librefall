@@ -23,6 +23,7 @@ The name says what a file is; the text says what it holds.  =.json= is JSON, =.y
 | =location-R-I.json= | =location= | location =I= of region =R=, replaced (=DFLocation=) |
 | =locationnew-TAG-R.json= | =new-location= | a location added to region =R= (=DFLocation=); =TAG= is free text and may contain =-= |
 | =NAME.RMB-I-buildingN.json= | =building= | building (subrecord) =N= of block =NAME.RMB= (=BuildingReplacementData=); =I= is the block's BLOCKS.BSA index, informative only |
+| =stations-NAME.json= | =stations= | librefall's own (gaps G10): crafting station records placed in building interiors (=LfWorldDataStation=; [[file:../mods/world-data.org][mods/world-data.org]]); no variants |
 
 Text right after the numeric part (or after =.RMB= / =.RDB=) is Daggerfall Unity's /variant/ suffix, e.g. =ARMRAM03.RMB-765-building14_master.json= or =SHIPAA00.RMB_raid.json=: quests switch variants with their =WorldUpdate= action.  librefall reads and validates variant files but serves only the plain ones until the quest action exists ([[file:../mods/world-data.org][mods/world-data.org]], "Not yet").  =region-R.json=, which Daggerfall Unity defines but never reads, is not a world-data file.  Block names are compared without regard to ASCII case.
 

@@ -85,6 +85,20 @@ lf_vr_panel_place(
 );
 
 /**
+ * lf_vr_panel_set_drop:
+ * @self: an #LfVrPanel
+ * @drop: metres below the eyes (default %LF_VR_PANEL_DROP)
+ *
+ * Where the next lf_vr_panel_place() stands the quad vertically: the
+ * virtual keyboard sits lower than the window panel.
+ */
+void
+lf_vr_panel_set_drop(
+	LfVrPanel *self,
+	gfloat     drop
+);
+
+/**
  * lf_vr_panel_is_placed:
  * @self: an #LfVrPanel
  *

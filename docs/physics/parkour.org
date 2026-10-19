@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall physics player movement parkour
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-19T16:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -38,6 +38,12 @@ Four calls shape it, Daggerfall Online's own:
 | =enhancements.parkour-climb-down= | =LF_PARKOUR_CLIMB_DOWN= | =true= | crouched off an edge into a hang |
 | =enhancements.parkour-leaps= | =LF_PARKOUR_LEAPS= | =true= | leaps from holds and running leaps |
 | =enhancements.parkour-hands= | =LF_PARKOUR_HANDS= | =true= | the first-person hands |
+| =enhancements.parkour-air-climb= | =LF_PARKOUR_X_AIR_CLIMB= (gaps) | =false= | the free climb started by grasping a wall in a jump or a fall |
+| =enhancements.parkour-cracks= | =LF_PARKOUR_X_CRACKS= (gaps) | =false= | the crack scan of the free climb |
+| =enhancements.parkour-eave-shimmy= | =LF_PARKOUR_X_EAVE_SHIMMY= (gaps) | =false= | the shimmy along an eave's edge |
+| =enhancements.parkour-wall-run= | =LF_PARKOUR_X_WALL_RUN= (gaps) | =false= | the wall run |
+| =enhancements.parkour-climb-gate= | the motor's gate (gaps) | =0= | the Climbing skill the free climb asks for (Roleplay and Realism's gate; 0 none) |
+| =enhancements.parkour-feel=, =-sounds= | presentation (gaps, =lf-game-parkour.c=) | =false= | a small sway of the view on a catch, a landing and a leap; Daggerfall's own clips for them and handholds while climbing |
 
 =LfMovement= hands the flags to the motor every tick (=lf_movement_sync()=), so the features pane and =lf.parkour.set_enabled()= take effect at once.  Turning parkour off lets go of any hold (the body falls).  With =LF_PARKOUR_FREE_CLIMB= the classic climb (=ClimbingMotor=) never starts: the free climb is its replacement, and it starts on the classic climb's own skill check.
 
@@ -57,6 +63,7 @@ Four calls shape it, Daggerfall Online's own:
 | =lower= | Crouch held moving off an edge with a face under it that holds a hang | the hang under the edge, facing back at it |
 | =leap= | Jump with Left or Right from a hang (a hold along the wall), Jump with nothing to climb onto (a lip above) | the hang at the new hold |
 | =flight= | Jump with Back from a hold (the eject); a running Jump at an edge (the running leap) | the ground; a lip in reach is caught (the catch's reach + 0.25) |
+| =wall-run= (gaps) | with =enhancements.parkour-wall-run=: Jump and Forward held in the first half second of a running jump, at 3 m/s or more along a wall within 0.45 of the body's side whose face runs within 35 degrees of the way and stands at the head too | its time (0.6 s at Jumping 0 to 1.4 s at 100), Forward let go, Crouch, the wall ending or turning more than 30 degrees, something in the way (a fall with the run's velocity: =flight=); the ground; Jump (a kick off the wall: 70 % of the run's speed along it, 3.5 out, 4.5 up) |
 
 A move is scripted, not physics: before it starts, the sensor proves the whole path clear for the body at the height it will have (every 0.08, under a quarter of the radius, so a bar a centimetre thick cannot slip between two points); the body is then placed on the path every step: up the face to the radius + 0.04 off it and 0.04 over the lip, then over to the landing with a small arc.  The rise takes 45 to 75 % of a mantle's time, more the higher the lip.
 
@@ -147,12 +154,19 @@ The movement section went from version 1 to 2 with it (=LF_SAVE_VERSION_MOVEMENT
 
 =tests/play/m10-parkour.lua= (real data, headless, about 4700 ticks) is the M10 exit check: in Daggerfall it free-climbs the 8 high city wall, holds its steep coping and clambers onto the wall walk, climbs over the inner parapet into a hang and down to the town, then crosses the three nearest gently pitched roofs (up the end wall, swung out under the eave into a hang, up onto the roof, over the ridge, off the far eave).
 
+* Gaps (G10): cracks, eaves and the wall run
+
+All behind their options, off by default (=lf-motor-parkour.c=):
+
+- *Crack scans* (=enhancements.parkour-cracks=): every step of a free climb, level rays into the wall at the hands' height (85 % of the body), at the body and 0.2 and 0.35 to either side, look for a hold better than the flat face: a seam or a recess at least 0.05 (and at most 0.4) deeper than the face before the body, or an inside corner (a face turned more than 30 degrees).  A hand in one rests the grip (moving: the rest rate; still: nothing spent, the climber wedged) and climbs 1.2 times as fast (=lf_player_motor_get_parkour_crack()=).
+- *The eave shimmy* (=enhancements.parkour-eave-shimmy=): hanging from an eave, Left and Right move the hands along the wall's way at the shimmy's speed; at the new place the edge is found again on a line out from the wall (roof 0.3 inside, air 0.3 outside, bisected seven times) and the lead hand a span on must find roof; the edge may rise or fall 0.35 a step, so a rake is followed.  Where the edge ends (a gable, the roof's end) the shimmy stops, still hanging.
+- *The wall run* (=enhancements.parkour-wall-run=, state =wall-run= above): the body keeps the run's speed along the face (its way projected onto it, following gentle turns), rises at 1.2 m/s plus half its jump's rise, falling under 35 % of gravity, a hair off the face; it tallies Jumping and spends a move's Fatigue.  The Morrowind body runs (=LF_MW_MOTION_RUN=); a save mid-run stores no wall run (the body falls from where it was).
+
 * Simplifications against Daggerfall Online
 
-- No crack scans along a face's seams, no eave catch from a jump (only the free climb finds eaves), no shimmy along an eave, no wall run, no side or up leaps from a free climb (only the eject), no Roleplay & Realism climbing gate, no camera feel (dips, sway, looks), no climbing sounds.
-- The free climb starts on the ground only (not by grasping a wall in a fall).
+- No eave catch from a jump (only the free climb finds eaves), no side or up leaps from a free climb (only the eject); the camera feel is a sway of the view, not DFO's dips and looks.
 - The hands are procedural shapes, not the Morrowind arms.
 
 * Tests
 
-=tests/test-parkour.c= (25 cases, hermetic, synthetic box walls, ledges, railings, corners and roofs): the laws; the sensor's heights (0.6 to 1.9 found at their height, a 1.9 lip past a 1.5 reach is a face running on, a block under the step height is no wall) and refusals (nothing ahead, a look 70 degrees off, no room under a slab, a stair's riser); the mantle (never through the block, standing on the top, Climbing tallied, a jump's Fatigue billed), its failure by height and room and with parkour off, its pace by skill; the vault and the clamber; a steep coping held and clambered over onto a wall walk; over a parapet into a hang on its far face and down it; the catch, the hang without gravity, the climb up, Crouch and release; the shimmy along a lip and round an outside corner onto the side face, and round an inside corner; the grip lost on Fatigue and on a spent grip, its return on the ground, its rate on a tired body; the free climb up a 6 high sheer wall to the top, down to the ground, the classic climb without the flag; the climb down off a roof edge into the hang and the script call, and over a low rim at the edge; the eave (the free climb stopped under an overhang swings out into a hang under its edge and climbs up onto the roof); side, up and back leaps; the running leap's distance by Jumping against the plain jump; saving mid-hang (restored held, still hanging after the freeze, climbing up from there), a mantle saved standing on its top, bad and old states; turning parkour off and teleports letting go; the hands' poses; the session's options, Fatigue and =lf.parkour.*= in Lua.  =tests/test-save-migration.c= checks the movement step on the v1 and v2 fixtures.
+=tests/test-parkour.c= (28 cases, hermetic, synthetic box walls, ledges, railings, corners and roofs): the laws; the sensor's heights (0.6 to 1.9 found at their height, a 1.9 lip past a 1.5 reach is a face running on, a block under the step height is no wall) and refusals (nothing ahead, a look 70 degrees off, no room under a slab, a stair's riser); the mantle (never through the block, standing on the top, Climbing tallied, a jump's Fatigue billed), its failure by height and room and with parkour off, its pace by skill; the vault and the clamber; a steep coping held and clambered over onto a wall walk; over a parapet into a hang on its far face and down it; the catch, the hang without gravity, the climb up, Crouch and release; the shimmy along a lip and round an outside corner onto the side face, and round an inside corner; the grip lost on Fatigue and on a spent grip, its return on the ground, its rate on a tired body; the free climb up a 6 high sheer wall to the top, down to the ground, the classic climb without the flag; the climb down off a roof edge into the hang and the script call, and over a low rim at the edge; the eave (the free climb stopped under an overhang swings out into a hang under its edge and climbs up onto the roof); side, up and back leaps; the running leap's distance by Jumping against the plain jump; saving mid-hang (restored held, still hanging after the freeze, climbing up from there), a mantle saved standing on its top, bad and old states; turning parkour off and teleports letting go; the hands' poses; the session's options, Fatigue and =lf.parkour.*= in Lua; gaps: a seam resting the grip (and not without its flag or on a flat face), the shimmy along an eave to its end, the wall run carrying farther with Jumping and its kick off the wall.  =tests/test-save-migration.c= checks the movement step on the v1 and v2 fixtures.

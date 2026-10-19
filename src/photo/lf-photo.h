@@ -36,6 +36,7 @@
 #include "lf-types.h"
 #include "config/lf-config.h"
 #include "session/lf-session.h"
+#include "entity/lf-player-body.h"
 
 G_BEGIN_DECLS
 
@@ -80,8 +81,12 @@ G_BEGIN_DECLS
  * @LF_PHOTO_ROW_RESET: reset the look and the lens (a button)
  * @LF_PHOTO_ROW_SHOOT: take the photo (a button)
  * @LF_PHOTO_ROW_EXIT: leave photo mode (a button)
+ * @LF_PHOTO_ROW_POSE: the third-person body's pose (gaps G10; #LfBodyPose);
+ *   appended (values are append-only) but listed after the weather row
  *
- * The rows of the photo panel, in the order they are listed.
+ * The rows of the photo panel.  lf_photo_list_rows() gives them in the
+ * panel's order: the order of the values, except that the pose row comes
+ * right after the weather row.
  */
 typedef enum {
 	LF_PHOTO_ROW_CAMERA,
@@ -106,7 +111,9 @@ typedef enum {
 	LF_PHOTO_ROW_TIMER,
 	LF_PHOTO_ROW_RESET,
 	LF_PHOTO_ROW_SHOOT,
-	LF_PHOTO_ROW_EXIT
+	LF_PHOTO_ROW_EXIT,
+	/* gaps (G10) */
+	LF_PHOTO_ROW_POSE
 } LfPhotoRow;
 
 /**
@@ -114,7 +121,7 @@ typedef enum {
  *
  * The number of #LfPhotoRow values.
  */
-#define LF_PHOTO_ROW_COUNT (23)
+#define LF_PHOTO_ROW_COUNT (24)
 
 GType lf_photo_row_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_PHOTO_ROW (lf_photo_row_get_type())
@@ -344,6 +351,18 @@ const gchar *
 lf_photo_get_message(LfPhoto *self);
 
 /**
+ * lf_photo_get_last_path:
+ * @self: an #LfPhoto
+ *
+ * Gaps (G10): the last photo as it was written, after photo.format turned
+ * libregnum's PNG into a JPEG or a WebP.
+ *
+ * Returns: (transfer none) (nullable): its path, %NULL before the first
+ */
+const gchar *
+lf_photo_get_last_path(LfPhoto *self);
+
+/**
  * lf_photo_finish_capture:
  * @self: an #LfPhoto
  * @image: the rendered photo
@@ -351,7 +370,8 @@ lf_photo_get_message(LfPhoto *self);
  *
  * Finishes the capture the mode asked for (see
  * lrg_photo_mode_finish_capture()): the frame is baked, the PNG
- * written under lf_photo_get_directory() and the panel's message set.
+ * written under lf_photo_get_directory() (then turned into a JPEG or a
+ * WebP by photo.format, gaps) and the panel's message set.
  * The look was already drawn through the shaders by the game window.
  *
  * Returns: (transfer full): the path, or %NULL with @error set
@@ -415,6 +435,30 @@ void
 lf_photo_set_lut_index(
 	LfPhoto *self,
 	guint    index
+);
+
+/**
+ * lf_photo_get_pose:
+ * @self: an #LfPhoto
+ *
+ * Gaps (G10): the pose the third-person body takes while photo mode is
+ * active (the Pose row); %LF_BODY_POSE_STAND otherwise.  The body feature
+ * reads it every frame (lf_player_body_set_pose()).
+ *
+ * Returns: the pose
+ */
+LfBodyPose
+lf_photo_get_pose(LfPhoto *self);
+
+/**
+ * lf_photo_set_pose:
+ * @self: an #LfPhoto
+ * @pose: the pose
+ */
+void
+lf_photo_set_pose(
+	LfPhoto    *self,
+	LfBodyPose  pose
 );
 
 /**

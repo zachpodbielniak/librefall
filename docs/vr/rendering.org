@@ -30,3 +30,9 @@ Any OpenXR runtime with =XR_KHR_opengl_enable= (GLX) or =XR_MNDX_egl_enable= (EG
 * Testing
 
 =tests/test-vr.c= runs on libregnum's simulated headset (=lrg_vr_stub_new_simulated()=: poses, buttons, axes and the frame loop set by the test) and points the OpenXR loader at a manifest that does not exist, so no real runtime is ever touched: the head pose onto the camera (recentring, decoupled head and body yaw, crouching, seated mode, recentring), the eyes' offsets and projections, the controller ray activating along itself through the session, swings in every sector and thrusts, the panel's ray to canvas mapping and a trigger click on a real UI button, comfort snap and smooth turning and the vignette, the dashboard quit, and =--vr= without a runtime: =lf_vr_start()= and =lf_vr_probe()= fail with =LRG_VR_ERROR=, and =librefall --vr= (and =-s video.vr=true=) exits 9 with a message naming =--vr= and OpenXR.  The GL pass itself needs a real runtime and is not covered by the hermetic tests.
+
+* Gaps (G10): the hands, the arc, third person
+
+- *Weapon and spell sprites in the eyes* (=vr.hand-sprites=, on): the first-person weapon and the casting hand, which the desktop draws on the window, are drawn into a transparent texture the size of the window and shown in each eye as a quad 0.4 m along the main hand's ray, standing up and turned to the head.  Not in a window, in third person, or without the weapon view.
+- *The teleport arc and the keyboard* are drawn in each eye after the panel (see [[file:input.org][input.org]] and [[file:ui.org][ui.org]]).
+- *Third person* (=vr.allow-third-person=): the headset was always the character's eyes (a toggled third-person camera was put back to first person each frame).  With the option the camera may stand behind the character; the head still looks round it.

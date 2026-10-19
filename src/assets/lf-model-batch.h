@@ -112,6 +112,22 @@ lf_model_batch_copy_texture_settings(
 );
 
 /**
+ * lf_model_batch_set_tint:
+ * @self: an #LfModelBatch
+ * @rgb: (nullable) (array fixed-size=3): a colour multiplied into the
+ *   vertex colours of the meshes added afterwards; %NULL (or white)
+ *   clears it
+ *
+ * Draws the next models darker or tinted (a wrecked building's char).
+ * Always cleared again by the caller after the models it applies to.
+ */
+void
+lf_model_batch_set_tint(
+	LfModelBatch *self,
+	const guint8 *rgb
+);
+
+/**
  * lf_model_batch_add_mesh:
  * @self: an #LfModelBatch
  * @mesh: a decoded model

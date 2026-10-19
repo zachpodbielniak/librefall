@@ -135,6 +135,11 @@ struct _LfSurvival {
 	GObject             parent_instance;
 
 	LfSvData            data;
+	/* gaps (G10): each region's dominant climate and centre row (region_profiles()) */
+	gboolean            profiles_done;
+	gboolean            profiles_ok;
+	gint                region_climate[LF_SV_REGIONS];
+	gint                region_row[LF_SV_REGIONS];
 
 	/* the needs */
 	gdouble             hunger;       /* minutes */
@@ -1167,6 +1172,79 @@ flat_near(
 	return FALSE;
 }
 
+/* gaps (G10): a placed model of @models within @radius of @position in @scene (offset by @origin) */
+static gboolean
+scene_model_near(
+	LfScene      *scene,
+	const gfloat *origin,
+	GArray       *models,
+	const gfloat *position,
+	gdouble       radius
+){
+	guint i;
+	guint k;
+
+	for (i = 0; i < lf_scene_get_placement_count(scene); i++) {
+		guint32 id;
+		gfloat at[3];
+		gfloat extent;
+
+		if (!lf_scene_get_placement(scene, i, &id, at, &extent))
+			continue;
+		for (k = 0; k < models->len; k++) {
+			if (g_array_index(models, guint32, k) != id)
+				continue;
+			at[0] += origin[0];
+			at[1] += origin[1];
+			at[2] += origin[2];
+			/* from the hearth's face, not its middle: its half width more */
+			if (distance3(at, position) <= radius + (gdouble)extent)
+				return TRUE;
+			break;
+		}
+	}
+	return FALSE;
+}
+
+/* gaps (G10): a fireplace model in the active space (interiors; exterior pixels' too) */
+static gboolean
+model_near(
+	LfSurvival   *self,
+	GArray       *models,
+	const gfloat *position,
+	gdouble       radius
+){
+	static const gfloat zero[3] = { 0.0f, 0.0f, 0.0f };
+	g_autoptr(GArray) pixels = NULL;
+	LfOverworld *overworld;
+	LfWorld *world;
+	LfScene *scene;
+	guint i;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	if (world == NULL || models == NULL || models->len == 0)
+		return FALSE;
+	scene = lf_world_get_scene(world);
+	if (lf_world_get_space(world) != LF_SPACE_EXTERIOR)
+		return scene != NULL && scene_model_near(scene, zero, models, position, radius);
+	overworld = lf_world_get_overworld(world);
+	if (overworld == NULL)
+		return FALSE;
+	pixels = lf_overworld_list_pixels(overworld);
+	for (i = 0; pixels != NULL && i < pixels->len; i++) {
+		const LfMapPixel *pixel = &g_array_index(pixels, LfMapPixel, i);
+		LfScene *pixel_scene;
+		gfloat origin[3];
+
+		pixel_scene = lf_overworld_get_pixel_scene(overworld, pixel->x, pixel->y);
+		if (pixel_scene == NULL || !lf_overworld_get_pixel_scene_origin(overworld, pixel->x, pixel->y, origin))
+			continue;
+		if (scene_model_near(pixel_scene, origin, models, position, radius))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 gdouble
 lf_survival_get_heat_at(
 	LfSurvival   *self,
@@ -1191,6 +1269,9 @@ lf_survival_get_heat_at(
 	}
 	/* the world's own fires: braziers, fire bowls, campfire flats */
 	if (flat_near(self, self->data.fire_flats, position, self->data.fire_radius))
+		return self->data.fire_warmth;
+	/* gaps (G10): and the fireplaces that are models */
+	if (model_near(self, self->data.fire_models, position, self->data.fire_radius))
 		return self->data.fire_warmth;
 	return 0.0;
 }
@@ -2030,6 +2111,116 @@ int_listed(
 	return FALSE;
 }
 
+/*
+ * region_profiles:
+ * Gaps (G10): each region's dominant land climate and the map row of its
+ * centre, counted once from CLIMATE.PAK and POLITIC.PAK (a land pixel of
+ * POLITIC.PAK holds its region + 128).  FALSE without both maps (the
+ * menus then go by the regions' lists and the pixel's climate).
+ */
+static gboolean
+region_profiles(LfSurvival *self)
+{
+	LfWorld *world;
+	LfMapsFile *maps;
+	LfPakFile *climate;
+	LfPakFile *politic;
+	guint counts[LF_SV_REGIONS][LF_SV_CLIMATES];
+	guint64 row_sum[LF_SV_REGIONS];
+	guint pixels[LF_SV_REGIONS];
+	guint x;
+	guint y;
+	guint r;
+
+	if (self->profiles_done)
+		return self->profiles_ok;
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	climate = maps != NULL ? lf_maps_file_get_climate_pak(maps) : NULL;
+	politic = maps != NULL ? lf_maps_file_get_politic_pak(maps) : NULL;
+	if (climate == NULL || politic == NULL)
+		return FALSE;   /* asked again once the maps are there */
+	memset(counts, 0, sizeof(counts));
+	memset(row_sum, 0, sizeof(row_sum));
+	memset(pixels, 0, sizeof(pixels));
+	for (y = 0; y < LF_PAK_HEIGHT; y++) {
+		for (x = 0; x < LF_PAK_WIDTH; x++) {
+			guint8 p = lf_pak_file_get_value(politic, (gint)x, (gint)y);
+			guint8 c = lf_pak_file_get_value(climate, (gint)x, (gint)y);
+
+			if (p < 128 || (guint)(p - 128) >= LF_SV_REGIONS)
+				continue;
+			r = (guint)(p - 128);
+			pixels[r]++;
+			row_sum[r] += y;
+			if (c >= LF_SV_CLIMATE_FIRST && c < LF_SV_CLIMATE_FIRST + LF_SV_CLIMATES)
+				counts[r][c - LF_SV_CLIMATE_FIRST]++;
+		}
+	}
+	for (r = 0; r < LF_SV_REGIONS; r++) {
+		guint best;
+		guint c;
+
+		self->region_climate[r] = -1;
+		self->region_row[r] = -1;
+		if (pixels[r] == 0)
+			continue;
+		best = 0;
+		for (c = 1; c < LF_SV_CLIMATES; c++)
+			if (counts[r][c] > counts[r][best])
+				best = c;
+		if (counts[r][best] > 0)
+			self->region_climate[r] = (gint)(LF_SV_CLIMATE_FIRST + best);
+		self->region_row[r] = (gint)(row_sum[r] / pixels[r]);
+	}
+	self->profiles_done = TRUE;
+	self->profiles_ok = TRUE;
+	return TRUE;
+}
+
+void
+lf_survival_set_region_profile(
+	LfSurvival *self,
+	gint        region,
+	gint        climate,
+	gint        map_row
+){
+	g_return_if_fail(LF_IS_SURVIVAL(self));
+	g_return_if_fail(region >= 0 && region < LF_SV_REGIONS);
+
+	if (!self->profiles_done) {
+		guint r;
+
+		/* a profile set first: the others stay unknown until set */
+		for (r = 0; r < LF_SV_REGIONS; r++) {
+			self->region_climate[r] = -1;
+			self->region_row[r] = -1;
+		}
+		self->profiles_done = TRUE;
+		self->profiles_ok = TRUE;
+	}
+	self->region_climate[region] = climate;
+	self->region_row[region] = map_row;
+}
+
+gboolean
+lf_survival_get_region_profile(
+	LfSurvival *self,
+	gint        region,
+	gint       *out_climate,
+	gint       *out_map_row
+){
+	g_return_val_if_fail(LF_IS_SURVIVAL(self), FALSE);
+
+	if (region < 0 || region >= LF_SV_REGIONS || !region_profiles(self) || self->region_climate[region] < 0)
+		return FALSE;
+	if (out_climate != NULL)
+		*out_climate = self->region_climate[region];
+	if (out_map_row != NULL)
+		*out_map_row = self->region_row[region];
+	return TRUE;
+}
+
 const gchar *
 lf_survival_get_menu_id(
 	LfSurvival *self,
@@ -2045,6 +2236,21 @@ lf_survival_get_menu_id(
 
 		if (int_listed(menu->regions, region))
 			return menu->id;
+	}
+	/* gaps (G10): the region's own geography, counted from the world maps */
+	{
+		gint region_climate;
+		gint row;
+
+		if (lf_survival_get_region_profile(self, region, &region_climate, &row)) {
+			for (i = 0; i < self->data.menus->len; i++) {
+				const LfSvMenu *menu = (const LfSvMenu *)g_ptr_array_index(self->data.menus, i);
+
+				if (int_listed(menu->region_climates, region_climate) && row >= menu->map_rows[0] &&
+				    row <= menu->map_rows[1])
+					return menu->id;
+			}
+		}
 	}
 	for (i = 0; i < self->data.menus->len; i++) {
 		const LfSvMenu *menu = (const LfSvMenu *)g_ptr_array_index(self->data.menus, i);

@@ -28,6 +28,7 @@
 
 #include "librefall.h"
 #include "items/lf-items-private.h"
+#include "transmog/lf-transmog-private.h"
 #include "save/lf-save-migrations-private.h"
 
 #include <yaml-glib.h>
@@ -406,6 +407,30 @@ visual_of(LfItem *item)
 	}
 	g_object_set_data_full(G_OBJECT(item), VISUAL_DATA_KEY, cache, visual_cache_free);
 	return cache;
+}
+
+/* gaps (G10): the preview of the collections window, one slot at a time */
+static LfEquipSlot preview_slot = LF_EQUIP_SLOT_NONE;
+static LfItem *preview_item = NULL;
+
+void
+lf_transmog_preview_set(
+	LfEquipSlot  slot,
+	LfItem      *look_item
+){
+	if (look_item == NULL || slot == LF_EQUIP_SLOT_NONE) {
+		preview_slot = LF_EQUIP_SLOT_NONE;
+		preview_item = NULL;
+		return;
+	}
+	preview_slot = slot;
+	preview_item = look_item;
+}
+
+LfItem *
+lf_transmog_preview_get(LfEquipSlot slot)
+{
+	return slot != LF_EQUIP_SLOT_NONE && slot == preview_slot ? preview_item : NULL;
 }
 
 LfItem *

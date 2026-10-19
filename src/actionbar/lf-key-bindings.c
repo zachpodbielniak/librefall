@@ -203,7 +203,10 @@ static const struct {
 	{ "ui-tab-previous", "Previous tab", "gamepad" },
 	{ "ui-tab-next", "Next tab", "gamepad" },
 	/* M21 integration: the item tooltips' comparison held by the pad */
-	{ "ui-compare", "Compare an item tooltip (held)", "gamepad" }
+	{ "ui-compare", "Compare an item tooltip (held)", "gamepad" },
+	/* gaps (G10, U13.7): unbound (keypad 0, the last spare key, stays the
+	 * mods'; the survival page: needs, temperature, the pack) */
+	{ "survival-pack", "Survival pack", "interface" }
 };
 
 struct _LfKeyBindings {

@@ -41,9 +41,17 @@ G_BEGIN_DECLS
 /**
  * LF_LAW_STATE_VERSION:
  *
- * Version of lf_law_save_state()'s layout.
+ * Version of lf_law_save_state()'s layout (2: the fences' stock, gaps).
  */
-#define LF_LAW_STATE_VERSION (1u)
+#define LF_LAW_STATE_VERSION (2u)
+
+/**
+ * LF_LAW_FENCE_STOCK:
+ *
+ * Gaps (G10): the pieces the fences keep for sale; a sale past it lets
+ * the oldest go.
+ */
+#define LF_LAW_FENCE_STOCK (24)
 
 /**
  * LfLawAnswer:
@@ -790,6 +798,67 @@ lf_law_fence(
 	LfSession  *session,
 	GPtrArray  *items,
 	gint       *out_gold,
+	GError    **error
+);
+
+/**
+ * lf_law_get_fence_stock_count:
+ * @self: an #LfLaw
+ *
+ * Gaps (G10): the fences keep what they buy (lf_law_fence()), at most
+ * %LF_LAW_FENCE_STOCK pieces, for sale again.
+ *
+ * Returns: the pieces for sale
+ */
+guint
+lf_law_get_fence_stock_count(LfLaw *self);
+
+/**
+ * lf_law_get_fence_stock_item:
+ * @self: an #LfLaw
+ * @index: a piece, oldest first
+ *
+ * Returns: (transfer none) (nullable): the piece
+ */
+LfItem *
+lf_law_get_fence_stock_item(
+	LfLaw *self,
+	guint  index
+);
+
+/**
+ * lf_law_get_fence_stock_price:
+ * @self: an #LfLaw
+ * @index: a piece
+ *
+ * Returns: law.fence-markup percent of what the fence paid (at least 1),
+ *   -1 for no such piece
+ */
+gint
+lf_law_get_fence_stock_price(
+	LfLaw *self,
+	guint  index
+);
+
+/**
+ * lf_law_buy_fenced:
+ * @self: an #LfLaw
+ * @session: the session (the player, the venue)
+ * @index: a piece of the stock
+ * @error: (nullable): a location for an error
+ *
+ * Buys a piece from a fence (lf_law_get_venue() %LF_LAW_VENUE_FENCE, or
+ * law.services-anywhere): the gold goes, the piece comes into the pack
+ * marked stolen in the region (fenced goods are still somebody's).
+ *
+ * Returns: %TRUE when bought; %LF_ERROR_NOT_ALLOWED with the reason (no
+ *   fence here, no such piece, the gold, the pack)
+ */
+gboolean
+lf_law_buy_fenced(
+	LfLaw      *self,
+	LfSession  *session,
+	guint       index,
 	GError    **error
 );
 

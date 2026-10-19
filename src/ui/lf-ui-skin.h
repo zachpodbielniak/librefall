@@ -17,6 +17,7 @@
 #define LF_UI_SKIN_H
 
 #include <glib-object.h>
+#include <libregnum.h>
 #include "lf-types.h"
 #include "lf-enums.h"
 #include "assets/lf-assets.h"
@@ -306,7 +307,8 @@ lf_ui_skin_draw_fill(
  * full brightness (lf_a11y_high_contrast_text()) with a black outline of
  * %LF_UI_SKIN_OUTLINE units, fills as lf_a11y_high_contrast_fill(); a
  * colour-blind filter then recolours both (its CPU reference, the same
- * arithmetic as the 3D view's shader).  Textures are drawn unchanged.
+ * arithmetic as the 3D view's shader).  Textures are drawn unchanged unless
+ * a11y.colour-blind-textures is on (lf_ui_skin_get_texture_filter()).
  */
 void
 lf_ui_skin_apply_accessibility(
@@ -315,6 +317,21 @@ lf_ui_skin_apply_accessibility(
 	gint      screen_width,
 	gint      screen_height
 );
+
+/**
+ * lf_ui_skin_get_texture_filter: (skip)
+ * @serial: (out) (optional): a counter that moves whenever the filter
+ *   (or its absence) changes
+ *
+ * Gaps (G10): the filter the UI's textures are recoloured by
+ * (a11y.colour-blind-textures with a11y.colour-blind on), %NULL for
+ * none.  The skins that upload textures (the classic art) drop them when
+ * @serial moves and filter the copy they upload.
+ *
+ * Returns: (transfer none) (nullable): the filter
+ */
+LrgColorblindFilter *
+lf_ui_skin_get_texture_filter(guint *serial);
 
 /**
  * lf_ui_skin_get_high_contrast:

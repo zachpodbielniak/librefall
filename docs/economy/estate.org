@@ -111,3 +111,8 @@ The section ="estate"= (=lf_estate_save_state()=, =a{sv}=, version 1):
 | =ledger= | a{sv} | =next-id= (u), =totals= (ax, one per account), =entries= (=a(uuiusi)=: id, minute, account, holding, what, amount) |
 
 Everything is read and checked into fresh records first; a broken section is skipped with a message and costs the holdings, never the character.  A save without the section (every save before M13) loads with no properties.  The bank's own house and its layout are unchanged, so no conversion step is needed.
+
+* Gaps (G10): standing room and the catalog against the data
+
+- A move that ends on the player's space is pushed out of it: =lf_estate_move_furniture()= and setting a carried piece down (=lf_estate_carry_furniture()=) keep the piece half its width plus the player's radius (0.45 m) from their feet when it would land closer and within a body's height of them, along the line from the player to the piece (the view direction when it lands on their feet), so the solid body never appears round the player and traps them.  A piece still being carried is not pushed.
+- =lf_estate_check_furniture_models(assets)= checks the catalog against the data: every kind's model id must read from ARCH3D (or a replacement) and have a width, a depth and a height.  It returns the kinds that fail.  =make test-arena2= runs it against the real install (=tests/arena2/test-arena2-furniture.c=: the list must be empty).

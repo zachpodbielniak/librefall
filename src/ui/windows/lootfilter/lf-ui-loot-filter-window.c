@@ -40,7 +40,25 @@ enum {
 	ACT_PROFILE,
 	ACT_PREVIOUS,
 	ACT_NEXT,
-	ACT_CLOSE
+	ACT_CLOSE,
+	ACT_FIELD
+};
+
+/* gaps (G10): which threshold - and + move: the rule's main one, or one of them by name */
+enum {
+	FIELD_AUTO = 0,
+	FIELD_TIER_MIN,
+	FIELD_VALUE_MIN,
+	FIELD_PER_WEIGHT_MIN,
+	FIELD_WEIGHT_MIN,
+	FIELD_TIER_MAX,
+	FIELD_VALUE_MAX,
+	FIELD_COUNT
+};
+
+static const gchar *const field_labels[FIELD_COUNT] = {
+	"main threshold", "tier minimum", "value minimum", "gold per kilogram", "weight minimum", "tier maximum",
+	"value maximum"
 };
 
 typedef struct {
@@ -50,6 +68,7 @@ typedef struct {
 	guint  preset;         /* the preset the Preset button applies next */
 	guint  template_index; /* the quick rule Add appends */
 	guint  profile_index;  /* the saved profile the Profile button loads next */
+	guint  field;          /* the threshold - and + move (FIELD_*) */
 } LfwState;
 
 static void
@@ -99,7 +118,7 @@ static const QuickRule templates[] = {
 	{ "Junk", "name: \"Junk\"\naction: hide\nwhen:\n  tier-max: poor\n" },
 	{ "Weapons", "name: \"Weapons\"\naction: show\nwhen:\n  kinds: [weapon]\n" },
 	{ "Armor", "name: \"Armor\"\naction: show\nwhen:\n  kinds: [armor]\n" },
-	{ "Ingredients", "name: \"Ingredients\"\naction: take\nwhen:\n  kinds: [ingredient]\n" },
+	{ "Ingredients", "name: \"Ingredients\"\naction: take\nwhen:\n  kinds: [ingredient, material]\n" },
 	{ "Enchanted", "name: \"Enchanted\"\naction: show\nwhen:\n  enchanted: true\n" },
 	{ "New looks", "name: \"New looks\"\naction: take\nwhen:\n  new-appearance: true\n" },
 	{ "Usable by me", "name: \"Usable by me\"\naction: show\nwhen:\n  usable: true\n" },
@@ -111,53 +130,88 @@ static const gint value_ladder[] = {
 	1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000
 };
 
+/* the nearest step of the gold ladder in the direction asked */
+static gdouble
+ladder_step(
+	gdouble value,
+	gint    dir
+){
+	gint best;
+	gint i;
+
+	best = -1;
+	for (i = 0; i < (gint)G_N_ELEMENTS(value_ladder); i++)
+		if ((dir > 0 && (gdouble)value_ladder[i] > value && best < 0) ||
+		    (dir < 0 && (gdouble)value_ladder[i] < value))
+			best = i;
+	return best >= 0 ? (gdouble)value_ladder[best] : value;
+}
+
+/* moves one named threshold; FALSE when the rule does not use it */
+static gboolean
+adjust_field(
+	LfLootRule *rule,
+	guint       field,
+	gint        dir
+){
+	switch (field) {
+	case FIELD_TIER_MIN:
+		if ((rule->conditions & LF_LOOT_COND_TIER_MIN) == 0)
+			return FALSE;
+		rule->tier_min = CLAMP(rule->tier_min + dir, (gint)LF_ITEM_TIER_POOR, (gint)LF_ITEM_TIER_ARTIFACT);
+		return TRUE;
+	case FIELD_VALUE_MIN:
+		if ((rule->conditions & LF_LOOT_COND_VALUE_MIN) == 0)
+			return FALSE;
+		rule->value_min = ladder_step(rule->value_min, dir);
+		return TRUE;
+	case FIELD_PER_WEIGHT_MIN:
+		if ((rule->conditions & LF_LOOT_COND_PER_WEIGHT_MIN) == 0)
+			return FALSE;
+		rule->per_weight_min = MAX(rule->per_weight_min + 5.0 * (gdouble)dir, 1.0);
+		return TRUE;
+	case FIELD_WEIGHT_MIN:
+		if ((rule->conditions & LF_LOOT_COND_WEIGHT_MIN) == 0)
+			return FALSE;
+		rule->weight_min = MAX(rule->weight_min + (gdouble)dir, 1.0);
+		return TRUE;
+	case FIELD_TIER_MAX:
+		if ((rule->conditions & LF_LOOT_COND_TIER_MAX) == 0)
+			return FALSE;
+		rule->tier_max = CLAMP(rule->tier_max + dir, (gint)LF_ITEM_TIER_POOR, (gint)LF_ITEM_TIER_ARTIFACT);
+		return TRUE;
+	case FIELD_VALUE_MAX:
+		if ((rule->conditions & LF_LOOT_COND_VALUE_MAX) == 0)
+			return FALSE;
+		rule->value_max = MAX(rule->value_max + 10.0 * (gdouble)dir, 0.0);
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 /*
  * adjust_rule:
- * Moves the rule's main threshold one step: the tier minimum, else the
- * value minimum, the gold-per-kilogram minimum, the weight minimum, the
- * tier maximum, the value maximum.  FALSE when the rule has none.
+ * Moves a threshold one step.  With FIELD_AUTO the rule's main one: the
+ * tier minimum, else the value minimum, the gold-per-kilogram minimum, the
+ * weight minimum, the tier maximum, the value maximum; with a field named
+ * (the Field button, gaps) that one, so a rule with two thresholds ("heavy
+ * and cheap": weight minimum and value maximum) edits both.  FALSE when the
+ * rule has none.
  */
 static gboolean
 adjust_rule(
 	LfLootRule *rule,
+	guint       field,
 	gint        dir
 ){
-	gint tier;
-	gint i;
-	gint best;
+	guint f;
 
-	if ((rule->conditions & LF_LOOT_COND_TIER_MIN) != 0) {
-		tier = CLAMP(rule->tier_min + dir, (gint)LF_ITEM_TIER_POOR, (gint)LF_ITEM_TIER_ARTIFACT);
-		rule->tier_min = tier;
-		return TRUE;
-	}
-	if ((rule->conditions & LF_LOOT_COND_VALUE_MIN) != 0) {
-		/* the nearest ladder step in the direction asked */
-		best = -1;
-		for (i = 0; i < (gint)G_N_ELEMENTS(value_ladder); i++)
-			if ((dir > 0 && (gdouble)value_ladder[i] > rule->value_min && best < 0) ||
-			    (dir < 0 && (gdouble)value_ladder[i] < rule->value_min))
-				best = i;
-		if (best >= 0)
-			rule->value_min = (gdouble)value_ladder[best];
-		return TRUE;
-	}
-	if ((rule->conditions & LF_LOOT_COND_PER_WEIGHT_MIN) != 0) {
-		rule->per_weight_min = MAX(rule->per_weight_min + 5.0 * (gdouble)dir, 1.0);
-		return TRUE;
-	}
-	if ((rule->conditions & LF_LOOT_COND_WEIGHT_MIN) != 0) {
-		rule->weight_min = MAX(rule->weight_min + (gdouble)dir, 1.0);
-		return TRUE;
-	}
-	if ((rule->conditions & LF_LOOT_COND_TIER_MAX) != 0) {
-		rule->tier_max = CLAMP(rule->tier_max + dir, (gint)LF_ITEM_TIER_POOR, (gint)LF_ITEM_TIER_ARTIFACT);
-		return TRUE;
-	}
-	if ((rule->conditions & LF_LOOT_COND_VALUE_MAX) != 0) {
-		rule->value_max = MAX(rule->value_max + 10.0 * (gdouble)dir, 0.0);
-		return TRUE;
-	}
+	if (field != FIELD_AUTO)
+		return adjust_field(rule, field, dir);
+	for (f = FIELD_TIER_MIN; f < FIELD_COUNT; f++)
+		if (adjust_field(rule, f, dir))
+			return TRUE;
 	return FALSE;
 }
 
@@ -231,8 +285,10 @@ refresh(LfUiWindows *w)
 		line = row_text(rule, index);
 		{
 			g_autofree gchar *label = g_strconcat(base, "Label", NULL);
+			/* gaps (G10): a rule with several conditions is cut short of the On button (166 units) */
+			g_autofree gchar *fitted = lf_ui_win_ellipsize(w, line, 164.0f);
 
-			lf_ui_win_set_text(w, label, line);
+			lf_ui_win_set_text(w, label, fitted);
 		}
 		g_clear_pointer(&line, g_free);
 		button = lf_ui_win_getf(w, LF_TYPE_UI_BUTTON, "%sToggle", base);
@@ -254,6 +310,11 @@ refresh(LfUiWindows *w)
 		lf_ui_button_set_text(LF_UI_BUTTON(button), lf_loot_filter_get_enabled(filter) ? "Filter: on" : "Filter: off");
 	line = g_strdup_printf("Else: %s", lf_enum_to_nick(LF_TYPE_LOOT_ACTION, (gint)lf_loot_filter_get_default_action(filter)));
 	button = lf_ui_win_get(w, LF_UI_LOOT_FILTER_WINDOW_NAME "Default", LF_TYPE_UI_BUTTON);
+	if (button != NULL)
+		lf_ui_button_set_text(LF_UI_BUTTON(button), line);
+	g_clear_pointer(&line, g_free);
+	line = g_strdup_printf("- and + move: %s", field_labels[state->field]);
+	button = lf_ui_win_get(w, LF_UI_LOOT_FILTER_WINDOW_NAME "Field", LF_TYPE_UI_BUTTON);
 	if (button != NULL)
 		lf_ui_button_set_text(LF_UI_BUTTON(button), line);
 	g_clear_pointer(&line, g_free);
@@ -341,6 +402,9 @@ lfw_action(
 	case ACT_TEMPLATE:
 		state->template_index = (state->template_index + 1) % G_N_ELEMENTS(templates);
 		break;
+	case ACT_FIELD:
+		state->field = (state->field + 1) % FIELD_COUNT;
+		break;
 	case ACT_ADD:
 		rule_new = lf_loot_rule_new_from_yaml(templates[state->template_index].yaml, &error);
 		if (rule_new == NULL) {
@@ -409,14 +473,17 @@ lfw_action(
 			    state->page > 0)
 				state->page--;
 		} else if (id >= ACT_MORE || id >= ACT_LESS) {
-			if (adjust_rule(rule, id >= ACT_MORE ? 1 : -1)) {
+			if (adjust_rule(rule, state->field, id >= ACT_MORE ? 1 : -1)) {
 				g_autofree gchar *what = lf_loot_rule_describe(rule);
 
 				lf_loot_filter_rule_changed(filter);
 				text = g_strdup_printf("%s: %s", rule->name, what);
 				set_status(state, text);
 			} else {
-				set_status(state, "This rule has no threshold to move.");
+				text = state->field == FIELD_AUTO ? g_strdup("This rule has no threshold to move.")
+				                                  : g_strdup_printf("This rule has no %s to move.",
+				                                                    field_labels[state->field]);
+				set_status(state, text);
 			}
 		} else if (id >= ACT_ACTION) {
 			rule->action = next_action(rule->action);
@@ -563,6 +630,8 @@ build(
 		            ACT_SAVE, &local);
 		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Profile", "Profile", 220.0f, 155.0f, 44.0f,
 		            ACT_PROFILE, &local);
+		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Field", "Field", 8.0f, 169.0f, 140.0f,
+		            ACT_FIELD, &local);
 		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Previous", "Previous", 8.0f, 183.0f, 52.0f,
 		            ACT_PREVIOUS, &local);
 		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Next", "Next", 64.0f, 183.0f, 52.0f, ACT_NEXT,

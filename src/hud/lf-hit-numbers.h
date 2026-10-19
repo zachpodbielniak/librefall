@@ -87,6 +87,39 @@ lf_hit_numbers_add(
 );
 
 /**
+ * lf_hit_numbers_add_miss:
+ * @self: an #LfHitNumbers
+ * @feet: (array fixed-size=3): the foe's feet (or the spot in front of
+ *   the player for a swing at thin air)
+ *
+ * Gaps (G10, ui.hit-number-misses): a grey "Miss" where a blow failed.
+ *
+ * Returns: the number's id
+ */
+guint
+lf_hit_numbers_add_miss(
+	LfHitNumbers *self,
+	const gfloat *feet
+);
+
+/**
+ * lf_hit_numbers_add_heal:
+ * @self: an #LfHitNumbers
+ * @amount: health restored (0 or less adds nothing)
+ * @feet: (array fixed-size=3): where it rises (the player's feet)
+ *
+ * Gaps (G10, ui.hit-number-heals): a green "+N" where health came back.
+ *
+ * Returns: the number's id, 0 when nothing was added
+ */
+guint
+lf_hit_numbers_add_heal(
+	LfHitNumbers *self,
+	gint          amount,
+	const gfloat *feet
+);
+
+/**
  * lf_hit_numbers_flash:
  * @self: an #LfHitNumbers
  * @damage_fraction: the hit as a share of the player's maximum health

@@ -31,6 +31,7 @@
 #include "librefall.h"
 #include "combat/lf-combat-private.h"
 #include "combat/lf-casting-private.h"
+#include "transmog/lf-transmog-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -439,6 +440,15 @@ lf_weapon_view_update(
 	/* M21 (U21.2): the tint follows the weapon's transmog look (the
 	 * animation, as the stats, stay the weapon's own) */
 	self->material = weapon != NULL ? lf_item_get_material(lf_transmog_visual_item(self->config, weapon)) : -1;
+	/* gaps (G10): the collections window's preview of a weapon look tints the weapon in hand (the animation
+	 * stays the weapon's own) */
+	if (weapon != NULL) {
+		LfItem *preview;
+
+		preview = lf_transmog_preview_get(self->left ? LF_EQUIP_SLOT_LEFT_HAND : LF_EQUIP_SLOT_RIGHT_HAND);
+		if (preview != NULL && lf_item_is_weapon(preview))
+			self->material = lf_item_get_material(preview);
+	}
 
 	/* --- M5 (U5.3): hidden while the player's cast animation plays; the
 	 * session's caster announced itself to the melee on its first cast --- */

@@ -18,6 +18,7 @@ M14 unit U14.8 ([[file:../design/m14-contract.org][m14-contract.org]]) adds the 
 | =a11y.high-contrast= | the high-contrast theme of both skins, a larger crosshair, a large pointer |
 | =video.palettize=, =video.dither= | the 3D view in Daggerfall's 256 colours, with an ordered dither |
 | =video.aspect-correct= | the 3D view at 4:3; in retro mode Daggerfall's 320 x 200 grid with pixels 1.2 tall |
+| =video.aspect-correct-ui= | with it, the HUD and the windows too: in the same 4:3 rectangle with pixels 1.2 tall (gaps) |
 
 The questions the game asks are pure functions of =LfConfig= in =src/look/lf-accessibility.h= (=lf_a11y_*=), so the game window, the HUD, the weather, the skins and any later effect get the same answers; the colour arithmetic is libregnum's (=LrgColorblindFilter=, =LrgPalettize=: [[file:../../deps/libregnum/docs/modules/postprocess/accessibility.org][postprocess/accessibility.org]], [[file:../../deps/libregnum/docs/modules/postprocess/palettize.org][postprocess/palettize.org]]), the same steps in each effect's shader and its CPU reference, so what the tests check is what the screen shows.
 
@@ -48,7 +49,7 @@ A later flash (a spell's burst, a cinematic's white-out) calls =lf_a11y_scale_fl
 =a11y.colour-blind= picks protanopia, deuteranopia or tritanopia; =a11y.colour-blind-mode= =correct= (the default, for players) daltonizes, =simulate= shows what such a viewer sees (for checking art and UI colours).  =lf_a11y_configure_colour_blind()= maps the options onto libregnum's =LrgColorblindFilter=: one 3x3 matrix in linear light, the full-severity simulation matrices of Machado, Oliveira and Fernandes (2009), corrections as =I + D (I - S)= with the error shifted into the channels the viewer still tells apart.
 
 - The 3D view: the filter is the last of the view's post passes (below), so it corrects what the player finally sees, after the colour grade and the palette.
-- The UI: =lf_ui_skin_apply_accessibility()= (called by =LfUiManager= before every UI pass) gives the skin the same filter; =lf_ui_skin_draw_text()= and =lf_ui_skin_draw_fill()= recolour their colours through its CPU reference.  This is done in the skin interface's dispatch, so both skins (and any later one) follow; textures (the classic art, icons) are drawn as they are, and text drawn with the skin's own default colour keeps it.
+- The UI: =lf_ui_skin_apply_accessibility()= (called by =LfUiManager= before every UI pass) gives the skin the same filter; =lf_ui_skin_draw_text()= and =lf_ui_skin_draw_fill()= recolour their colours through its CPU reference.  This is done in the skin interface's dispatch, so both skins (and any later one) follow; textures (the classic art, icons) are drawn as they are unless =a11y.colour-blind-textures= is on (below), and text drawn with the skin's own default colour keeps it.
 
 * High contrast
 
@@ -57,7 +58,7 @@ A later flash (a spell's burst, a cinematic's white-out) calls =lf_a11y_scale_fl
 - text is drawn at full brightness with its hue kept (=lf_a11y_high_contrast_text()=: the brightest channel raised to 1, a near-black colour white) inside a black outline: eight copies offset by =LF_UI_SKIN_OUTLINE= canvas units (at least a pixel) under the text;
 - dark translucent fills (window and plaque backdrops: alpha below 1, no channel above 0.4) become a near-black at least 90 % opaque, so text over them always reads; other fills (bars, markers, the damage flash) keep their hue and alpha at full brightness (=lf_a11y_high_contrast_fill()=);
 - the crosshair grows from 9 to =LF_A11Y_CROSSHAIR_SIZE= (15) canvas units with bars two units thick and opaque (=lf-ui-hud.c=, following the option live);
-- a large yellow pointer outlined in black is drawn at the free pointer (the gamepad's, else the mouse's), =LF_A11Y_CURSOR_SIZE= pixels at 1080 rows; the system cursor's tip sits on its tip (the template does not hand the window out to hide it).
+- a large yellow pointer outlined in black is drawn at the free pointer (the gamepad's, else the mouse's), =LF_A11Y_CURSOR_SIZE= pixels at 1080 rows; the system cursor's tip sits on its tip.  Gaps: with =a11y.hide-system-cursor= (on) the system pointer is hidden while the large one is drawn (raylib's =HideCursor()=; shown again when high contrast is off, the mouse is captured or the option is off).
 
 * The view's post passes
 
@@ -84,6 +85,10 @@ The HUD and windows are drawn after the view, at the window's resolution (they g
 | 1920 x 1080 | aspect-correct, retro 320x200 | 320 x 200, point | x 240, 1440 x 1080 | 4:3 |
 | 800 x 1000 | aspect-correct | 800 x 600 | y 200, 800 x 600 | target's |
 
+** The HUD and windows stretched (gaps, G10)
+
+With =video.aspect-correct= and =video.aspect-correct-ui= the frames (HUD and windows) are laid out for a screen as wide as the view's 4:3 rectangle and 1.2 times less tall (=LF_GAME_UI_PIXEL_ASPECT=; a 1440 x 1080 rectangle gives 1440 x 900, Daggerfall's 16:10), drawn into a render texture of that size, point sampled, and stretched into the rectangle (=draw_ui_frames()= in =lf-game.c=): each UI pixel 1.2 tall, as the classic art looked on a 4:3 monitor, and the HUD and windows inside the bars with the view.  The pad's focus ring and prompts are drawn in the same pass.  The pointer is mapped back before the UI sees it (=lf_game_ui_map_pointer()=: less the rectangle's corner, the height divided by 1.2), after the pad's pointer moved (it is drawn on the window) and before the focus ring's and the action bars' snaps (they work in the UI's pixels); a pointer on the bars lands off the canvas.  The front end (title, creation), photo mode and the headset's panel are not stretched; scripts' pointers (=lf.ui.hover=) are already in the UI's pixels.
+
 * Subtitles and remapping
 
 Daggerfall has no spoken lines in play (the intro's narration is in its videos, which carry no separate track), and quests play only sound effects, so there is nothing to subtitle yet; a spoken-audio feature would add its captions through the HUD's message line.  Every key is already remappable since M8 (the options window's Keys page, =input.*=).
@@ -97,3 +102,9 @@ Daggerfall has no spoken lines in play (the intro's narration is in its videos, 
 - =tests/test-accessibility.c=: the options' defaults and YAML mapping (bad values refused, state unchanged), the flash intensity and its cap, the motion scales and the capped recoil, the held map's still paper, the high-contrast colours, the skin's outlined text and filtered fills through a recording skin (the fill matching the filter's CPU reference), the effects' setup (the grey palette's nearest colour), the view frames above, the damage flash honouring the intensity on a started synthetic game (classic, half, reduced, none) and the crosshair growing under high contrast.
 - libregnum =tests/test-accessibility-filters.c=: the colour-blind matrices on known colours, palettize's nearest colour, lookup table and dither, the camera's aspect override.
 - =tests/window/m14-access.lua=: a shot of each colour-blind filter, both simulated and corrected, the high-contrast UI in both skins, the palettized and dithered views (retro and full resolution) and the 4:3 view with 1.2-tall pixels (=make test-window=).
+
+* Gaps (G10)
+
+- *Textures* (=a11y.colour-blind-textures=): with =a11y.colour-blind= on, the UI's textures go through the filter too.  =lf_ui_skin_apply_accessibility()= keeps a process-wide texture filter (=lf_ui_skin_get_texture_filter()=, with a serial that moves whenever the choice changes, because the modern and plus skins draw their art through an inner classic skin that is never applied itself); the classic skin uploads a recoloured copy of each image (=lf_a11y_filter_image()=, the filter's CPU reference over every pixel with alpha, the decoded image stays) and drops its uploaded textures when the serial moves.  The plus skin's own vector shapes already pass through =lf_ui_skin_filter_color()=.
+- *Outline width* (=a11y.outline-width=, 0.1 .. 2 UI units, default 0.34): the high-contrast text outline's width; never thinner than one screen pixel.
+- *The 1.2 stretch beyond the 3D view* is not done: the HUD and the windows stay at the window's resolution.  Stretching them needs an anisotropic projection in every place that projects a world point onto the UI (hit numbers, tooltips, the compass pin label, the quest beacon, the travel view, online peers) and a pointer mapping; see docs/design/gaps.org.

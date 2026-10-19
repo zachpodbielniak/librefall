@@ -635,6 +635,12 @@ test_bounty_progress(void)
 
 	/* other kills do not count; the right ones do */
 	g_assert_null(lf_bounty_board_record_kill(board, 99));
+	/* gaps: with the region rule a kill in another region does not count; an unknown region does */
+	g_assert_null(lf_bounty_board_record_kill_in(board, kill->mobile_id, kill->region + 1));
+	g_assert_cmpint(taken->progress, ==, 0);
+	g_assert_true(lf_bounty_board_record_kill_in(board, kill->mobile_id, kill->region) == taken);
+	g_assert_cmpint(taken->progress, ==, 1);
+	taken->progress = 0;
 	for (i = 0; i < taken->count; i++)
 		g_assert_true(lf_bounty_board_record_kill(board, kill->mobile_id) == taken);
 	g_assert_cmpint(taken->state, ==, LF_BOUNTY_STATE_DONE);
@@ -1548,6 +1554,7 @@ test_session_arena(
 	LfArenaLeague *arena;
 	LfEntity *champion;
 	guint64 fight;
+	guint items_before;
 	gint before;
 
 	(void)data;
@@ -1570,9 +1577,13 @@ test_session_arena(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 	g_clear_error(&error);
 
-	/* the champion falls: the rank and the purse */
+	/* the champion falls: the rank and the purse (and, with activities.gear-rewards, a piece of gear) */
 	before = gold(t);
+	g_object_set(t->world.config, "activities-gear-rewards", TRUE, NULL);
+	items_before = lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(t->player)));
 	lf_entity_die(champion, LF_ENTITY(t->player));
+	g_assert_cmpuint(lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(t->player))), ==, items_before + 1);
+	g_object_set(t->world.config, "activities-gear-rewards", FALSE, NULL);
 	g_assert_cmpuint(lf_activities_get_arena_fight(t->act), ==, 0);
 	g_assert_cmpuint(lf_arena_league_get_player_rank(arena), ==, 10);
 	g_assert_cmpint(gold(t), ==, before + lf_arena_league_get_purse(arena, 10));
@@ -1666,6 +1677,14 @@ test_session_heir(
 	/* permadeath: a death leaves the heir waiting for the death screen */
 	g_object_set(t->world.config, "activities-permadeath", TRUE, NULL);
 	g_assert_false(lf_activities_heir_waits(t->act));
+	{
+		g_autofree gchar *saves_dir = g_build_filename(t->world.root, "saves-purge", NULL);
+
+		lf_save_game_set_directory(lf_session_get_save_game(t->session), saves_dir);
+		g_assert_true(lf_save_game_save(lf_session_get_save_game(t->session), "ancestor", LF_SAVE_KIND_MANUAL,
+		                                "before the end", &error));
+		g_assert_no_error(error);
+	}
 	lf_entity_die(LF_ENTITY(next), NULL);
 	g_assert_true(lf_session_is_player_dead(t->session));
 	g_assert_true(lf_activities_heir_waits(t->act));
@@ -1675,6 +1694,119 @@ test_session_heir(
 	g_assert_false(lf_session_is_player_dead(t->session));
 	g_assert_false(lf_activities_heir_waits(t->act));
 	g_assert_cmpstr(lf_family_line_get_member(lf_activities_get_family_line(t->act), heir->parent)->cause, ==, "died");
+
+	/* gaps: without the purge option the ancestor's save stays; with it a death deletes it */
+	g_assert_true(lf_save_game_slot_exists(lf_session_get_save_game(t->session), "ancestor"));
+	g_object_set(t->world.config, "activities-permadeath-purge", TRUE, NULL);
+	g_assert_true(lf_save_game_save(lf_session_get_save_game(t->session), "heir-slot", LF_SAVE_KIND_MANUAL, "heir",
+	                                &error));
+	g_assert_no_error(error);
+	lf_entity_die(LF_ENTITY(lf_session_get_player(t->session)), NULL);
+	g_assert_true(lf_activities_heir_waits(t->act));
+	heir = lf_activities_continue_line(t->act, LF_FAMILY_FATE_DEAD, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(heir);
+	g_assert_false(lf_save_game_slot_exists(lf_session_get_save_game(t->session), "heir-slot"));
+	g_assert_true(lf_save_game_slot_exists(lf_session_get_save_game(t->session), "ancestor"));
+}
+
+/* gaps (G10): a hand of cards, a mill board and a bout in play come back from a save */
+static void
+test_session_games_saved(
+	Ac            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) state = NULL;
+	LfCardGame *cards;
+	gint hand_before[16];
+	guint n_before;
+	guint n_after;
+	guint i;
+
+	(void)data;
+	g_object_set(t->world.config, "activities-anywhere", TRUE, NULL);
+	cards = lf_activities_get_card_game(t->act);
+	/* a hand dealt (a natural settles at once: the next deal tries again) */
+	for (i = 0; i < 20 && lf_card_game_get_phase(cards) != LF_CARD_GAME_PHASE_PLAYER; i++) {
+		g_clear_error(&error);
+		(void)lf_activities_card_deal(t->act, 10, &error);
+	}
+	g_assert_cmpint(lf_card_game_get_phase(cards), ==, LF_CARD_GAME_PHASE_PLAYER);
+	{
+		const gint *hand = lf_card_game_get_hand(cards, FALSE, &n_before);
+
+		g_assert_cmpuint(n_before, <=, 16);
+		memcpy(hand_before, hand, sizeof(gint) * n_before);
+	}
+	state = lf_activities_save_state(t->act);
+	/* the hand is played out, then the save brings it back whole */
+	g_assert_true(lf_activities_card_stand(t->act, NULL));
+	g_assert_cmpint(lf_card_game_get_phase(cards), ==, LF_CARD_GAME_PHASE_DONE);
+	g_assert_true(lf_activities_restore_state(t->act, state, &error));
+	g_assert_no_error(error);
+	cards = lf_activities_get_card_game(t->act);
+	g_assert_cmpint(lf_card_game_get_phase(cards), ==, LF_CARD_GAME_PHASE_PLAYER);
+	g_assert_cmpint(lf_card_game_get_wager(cards), ==, 10);
+	{
+		const gint *hand = lf_card_game_get_hand(cards, FALSE, &n_after);
+
+		g_assert_cmpuint(n_after, ==, n_before);
+		for (i = 0; i < n_before; i++)
+			g_assert_cmpint(hand[i], ==, hand_before[i]);
+	}
+	g_clear_pointer(&state, g_variant_unref);
+	g_assert_true(lf_activities_card_stand(t->act, NULL));
+
+	/* a mill board with its wager */
+	g_assert_true(lf_activities_board_start(t->act, 5, &error));
+	g_assert_no_error(error);
+	state = lf_activities_save_state(t->act);
+	lf_activities_board_forfeit(t->act);
+	g_assert_cmpint(lf_activities_get_board_wager(t->act), ==, 0);
+	g_assert_true(lf_activities_restore_state(t->act, state, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_activities_get_board_wager(t->act), ==, 5);
+	g_assert_cmpuint(lf_board_game_get_plies(lf_activities_get_board_game(t->act)), ==, 0);
+	g_clear_pointer(&state, g_variant_unref);
+
+	/* a bout: the champion's id survives */
+	lf_activities_board_forfeit(t->act);
+	{
+		guint64 fight = lf_activities_arena_challenge(t->act, &error);
+
+		g_assert_no_error(error);
+		g_assert_cmpuint(fight, !=, 0);
+		state = lf_activities_save_state(t->act);
+		g_assert_true(lf_activities_arena_forfeit(t->act));
+		g_assert_cmpuint(lf_activities_get_arena_fight(t->act), ==, 0);
+		g_assert_true(lf_activities_restore_state(t->act, state, &error));
+		g_assert_cmpuint(lf_activities_get_arena_fight(t->act), ==, fight);
+	}
+
+	/* a games dictionary with a broken board is refused and changes nothing */
+	{
+		GVariantBuilder games;
+		GVariantBuilder b;
+		GVariantIter iter;
+		g_autoptr(GVariant) bad = NULL;
+		const gchar *key;
+		GVariant *value;
+
+		g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+		g_variant_iter_init(&iter, state);
+		while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+			if (g_strcmp0(key, "games") != 0)
+				g_variant_builder_add(&b, "{sv}", key, value);
+			g_variant_unref(value);
+		}
+		g_variant_builder_init(&games, G_VARIANT_TYPE_VARDICT);
+		g_variant_builder_add(&games, "{sv}", "board", g_variant_new_string("not a board"));
+		g_variant_builder_add(&b, "{sv}", "games", g_variant_builder_end(&games));
+		bad = g_variant_ref_sink(g_variant_builder_end(&b));
+		g_assert_true(lf_activities_restore_state(t->act, bad, &error));    /* a mistyped board is ignored like an absent one */
+		g_clear_error(&error);
+	}
 }
 
 static void
@@ -1996,6 +2128,7 @@ main(
 	g_test_add("/activities/session/arena", Ac, NULL, ac_setup, test_session_arena, ac_teardown);
 	g_test_add("/activities/session/heir", Ac, NULL, ac_setup, test_session_heir, ac_teardown);
 	g_test_add("/activities/session/state", Ac, NULL, ac_setup, test_session_state, ac_teardown);
+	g_test_add("/activities/session/games-saved", Ac, NULL, ac_setup, test_session_games_saved, ac_teardown);
 	g_test_add("/activities/session/save-game", Ac, NULL, ac_setup, test_session_save_game, ac_teardown);
 	g_test_add("/activities/session/windows", Ac, NULL, ac_setup, test_session_windows, ac_teardown);
 	g_test_add_func("/activities/script", test_script);

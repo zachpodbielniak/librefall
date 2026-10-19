@@ -30,6 +30,17 @@
 /* the vignette ring's segments */
 #define LF_GAME_VR_VIGNETTE_SEGMENTS (32)
 
+/* gaps (G10): vr.allow-third-person lets the camera stand behind the character */
+static gboolean
+third_person_allowed(LfGame *game)
+{
+	gboolean allowed;
+
+	allowed = FALSE;
+	g_object_get(game->config, "vr-allow-third-person", &allowed, NULL);
+	return allowed;
+}
+
 /* --- setup and shutdown --- */
 
 void
@@ -62,8 +73,8 @@ lf_game_setup_vr(LfGame *game)
 		          ? lrg_openxr_service_get_system_name(LRG_OPENXR_SERVICE(lf_vr_get_service(game->vr)))
 		          : "a headset");
 
-	/* the headset is the player's eyes: first person, facing the look */
-	if (lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_THIRD_PERSON)
+	/* the headset is the player's eyes: first person, facing the look (gaps: unless vr.allow-third-person) */
+	if (!third_person_allowed(game) && lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_THIRD_PERSON)
 		lf_camera_rig_set_mode(game->rig, LF_CAMERA_MODE_FIRST_PERSON);
 	lf_camera_rig_get_look(game->rig, &yaw, NULL);
 	lf_vr_rig_set_body_yaw(lf_vr_get_rig(game->vr), yaw);
@@ -74,6 +85,8 @@ void
 lf_game_shutdown_vr(LfGame *game)
 {
 	g_clear_object(&game->vr_ui_target);
+	g_clear_object(&game->vr_keyboard_target);
+	g_clear_object(&game->vr_hands_target);
 	if (game->vr != NULL)
 		lf_vr_stop(game->vr);
 }
@@ -104,6 +117,10 @@ lf_game_vr_frame(
 		lrg_game_template_quit(LRG_GAME_TEMPLATE(game->window));
 		return;
 	}
+
+	/* gaps (G10): a third-person camera toggled on in the headset goes back unless allowed */
+	if (!third_person_allowed(game) && lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_THIRD_PERSON)
+		lf_camera_rig_set_mode(game->rig, LF_CAMERA_MODE_FIRST_PERSON);
 
 	/* the head sits on the camera rig's eye; the UI's pointer space is
 	 * the window */
@@ -217,6 +234,248 @@ draw_panel_texture(
 	}
 	grl_render_texture_end(game->vr_ui_target);
 	return TRUE;
+}
+
+/*
+ * draw_keyboard_texture:
+ * Gaps (G10).  The virtual keyboard into its own texture: dark keys with
+ * light lines and their labels, the key under the main hand's ray lit, a
+ * lit shift while it waits.
+ */
+static gboolean
+draw_keyboard_texture(LfGame *game)
+{
+	LfVrKeyboard *keyboard;
+	GrlColor clear;
+	GrlColor face;
+	GrlColor lit;
+	GrlColor line;
+	GrlColor ink;
+	gfloat px;
+	gfloat py;
+	gint hover;
+	guint i;
+
+	if (game->vr_keyboard_target == NULL) {
+		game->vr_keyboard_target = grl_render_texture_new(LF_VR_KEYBOARD_WIDTH, LF_VR_KEYBOARD_HEIGHT);
+		if (game->vr_keyboard_target == NULL || !grl_render_texture_is_valid(game->vr_keyboard_target)) {
+			g_clear_object(&game->vr_keyboard_target);
+			return FALSE;
+		}
+		grl_texture_set_filter(grl_render_texture_get_texture(game->vr_keyboard_target),
+		                       GRL_TEXTURE_FILTER_BILINEAR);
+	}
+	keyboard = lf_vr_get_keyboard(game->vr);
+	hover = -1;
+	if (game->vr_frame.aim_valid &&
+	    lf_vr_panel_hit(lf_vr_get_keyboard_panel(game->vr), game->vr_frame.aim_origin,
+	                    game->vr_frame.aim_direction, &px, &py, NULL))
+		hover = lf_vr_keyboard_key_at(keyboard, px, py);
+
+	clear.r = 18;
+	clear.g = 18;
+	clear.b = 24;
+	clear.a = 235;
+	face.r = 52;
+	face.g = 54;
+	face.b = 66;
+	face.a = 255;
+	lit.r = 235;
+	lit.g = 200;
+	lit.b = 110;
+	lit.a = 255;
+	line.r = 150;
+	line.g = 150;
+	line.b = 165;
+	line.a = 255;
+	ink.r = 240;
+	ink.g = 240;
+	ink.b = 245;
+	ink.a = 255;
+	grl_render_texture_begin(game->vr_keyboard_target);
+	grl_draw_clear_background(&clear);
+	for (i = 0; i < lf_vr_keyboard_get_key_count(keyboard); i++) {
+		const gchar *label;
+		GrlColor dark;
+		gfloat x;
+		gfloat y;
+		gfloat w;
+		gfloat h;
+		gint size;
+		gint text_w;
+		gboolean shift_key;
+
+		label = lf_vr_keyboard_get_key(keyboard, i, &x, &y, &w, &h);
+		shift_key = g_strcmp0(label, "Shift") == 0;
+		grl_draw_rectangle((gint)x + 3, (gint)y + 3, (gint)w - 6, (gint)h - 6,
+		                   ((gint)i == hover || (shift_key && lf_vr_keyboard_get_shift(keyboard))) ? &lit : &face);
+		grl_draw_rectangle_lines((gint)x + 3, (gint)y + 3, (gint)w - 6, (gint)h - 6, &line);
+		size = strlen(label) > 1 ? 24 : 40;
+		text_w = grl_measure_text(label, size);
+		dark.r = 20;
+		dark.g = 20;
+		dark.b = 24;
+		dark.a = 255;
+		grl_draw_text(label, (gint)(x + (w - (gfloat)text_w) * 0.5f), (gint)(y + (h - (gfloat)size) * 0.5f), size,
+		              ((gint)i == hover || (shift_key && lf_vr_keyboard_get_shift(keyboard))) ? &dark : &ink);
+	}
+	grl_render_texture_end(game->vr_keyboard_target);
+	return TRUE;
+}
+
+/* the keyboard quad in the world (inside an eye's camera) */
+static void
+draw_keyboard_quad(LfGame *game)
+{
+	gfloat centre[3];
+	gfloat right[3];
+	gfloat up[3];
+
+	if (game->vr_keyboard_target == NULL || !lf_vr_is_keyboard_shown(game->vr) ||
+	    !lf_vr_panel_is_placed(lf_vr_get_keyboard_panel(game->vr)))
+		return;
+	lf_vr_panel_get_frame(lf_vr_get_keyboard_panel(game->vr), centre, right, up);
+	lrg_vr_draw_quad(grl_render_texture_get_texture(game->vr_keyboard_target), centre, right, up, TRUE, NULL);
+}
+
+/*
+ * draw_hands_texture:
+ * Gaps (G10, vr.hand-sprites).  The first-person weapon and the casting
+ * hand, which the desktop draws on the window, go into a transparent
+ * texture the size of the window; each eye shows it on the main hand.
+ */
+static gboolean
+draw_hands_texture(
+	LfGame *game,
+	gint    width,
+	gint    height
+){
+	GrlColor clear;
+	gboolean wanted;
+
+	wanted = TRUE;
+	g_object_get(game->config, "vr-hand-sprites", &wanted, NULL);
+	if (!wanted || game->session == NULL || width <= 0 || height <= 0 || game->weapon_view == NULL ||
+	    lf_camera_rig_get_mode(game->rig) != LF_CAMERA_MODE_FIRST_PERSON)
+		return FALSE;
+	if (game->vr_hands_target != NULL &&
+	    (grl_render_texture_get_width(game->vr_hands_target) != width ||
+	     grl_render_texture_get_height(game->vr_hands_target) != height))
+		g_clear_object(&game->vr_hands_target);
+	if (game->vr_hands_target == NULL) {
+		game->vr_hands_target = grl_render_texture_new(width, height);
+		if (game->vr_hands_target == NULL || !grl_render_texture_is_valid(game->vr_hands_target)) {
+			g_clear_object(&game->vr_hands_target);
+			return FALSE;
+		}
+		grl_texture_set_filter(grl_render_texture_get_texture(game->vr_hands_target),
+		                       GRL_TEXTURE_FILTER_BILINEAR);
+	}
+	clear.r = 0;
+	clear.g = 0;
+	clear.b = 0;
+	clear.a = 0;
+	grl_render_texture_begin(game->vr_hands_target);
+	grl_draw_clear_background(&clear);
+	lf_weapon_view_set_bottom_offset(game->weapon_view, 0.0f);
+	lf_weapon_view_set_readied(game->weapon_view, lf_game_hands_readied_m11(game));
+	lf_weapon_view_draw(game->weapon_view, width, height);
+	if (lf_session_get_spell_cast(game->session) != NULL) {
+		lf_spell_cast_set_hand_offset(lf_session_get_spell_cast(game->session), 0.0f);
+		lf_spell_cast_draw_hand(lf_session_get_spell_cast(game->session),
+		                        lf_session_get_assets(game->session), width, height);
+		if (lf_game_hands_readied_m11(game))
+			lf_spell_cast_draw_readied_hands(lf_session_get_spell_cast(game->session),
+			                                 lf_session_get_assets(game->session), width, height);
+	}
+	grl_render_texture_end(game->vr_hands_target);
+	return TRUE;
+}
+
+/* the hands' quad: a little ahead of the main hand, standing up, turned to the head */
+static void
+draw_hands_quad(
+	LfGame *game,
+	gfloat  aspect
+){
+	const LfVrFrame *frame;
+	gfloat centre[3];
+	gfloat right[3];
+	gfloat up[3];
+	gfloat to_head[3];
+	gfloat length;
+	gfloat half;
+
+	frame = &game->vr_frame;
+	if (game->vr_hands_target == NULL || !frame->aim_valid || !frame->head_tracked)
+		return;
+	/* centred 0.4 m along the hand's ray, 0.1 m below it */
+	centre[0] = frame->aim_origin[0] + frame->aim_direction[0] * 0.4f;
+	centre[1] = frame->aim_origin[1] + frame->aim_direction[1] * 0.4f - 0.05f;
+	centre[2] = frame->aim_origin[2] + frame->aim_direction[2] * 0.4f;
+	to_head[0] = frame->head[0] - centre[0];
+	to_head[1] = 0.0f;
+	to_head[2] = frame->head[2] - centre[2];
+	length = sqrtf(to_head[0] * to_head[0] + to_head[2] * to_head[2]);
+	if (length < 0.05f)
+		return;
+	/* the viewer's right: up x toward-head... for a quad facing the head */
+	right[0] = -to_head[2] / length;
+	right[1] = 0.0f;
+	right[2] = to_head[0] / length;
+	half = 0.3f;
+	up[0] = 0.0f;
+	up[1] = half / aspect;
+	up[2] = 0.0f;
+	right[0] *= half;
+	right[2] *= half;
+	/* the sprites sit at the bottom of the window: lift the quad so they stand in the hand */
+	centre[1] += up[1] * 0.45f;
+	lrg_vr_draw_quad(grl_render_texture_get_texture(game->vr_hands_target), centre, right, up, TRUE, NULL);
+}
+
+/*
+ * draw_teleport_arc:
+ * The off hand's arc while the stick aims: green where it would land, red
+ * where it would not, a ring at the landing spot.
+ */
+static void
+draw_teleport_arc(LfGame *game)
+{
+	gfloat points[LF_VR_ARC_POINTS * 3];
+	gfloat target[3];
+	guint count;
+	gboolean valid;
+	guint i;
+
+	if (!game->vr_frame.teleport_aiming)
+		return;
+	valid = lf_vr_get_teleport_arc(game->vr, points, &count, target);
+	if (count < 2)
+		return;
+	rlBegin(RL_LINES);
+	if (valid)
+		rlColor4ub(120, 255, 140, 230);
+	else
+		rlColor4ub(255, 110, 100, 200);
+	for (i = 0; i + 1 < count; i++) {
+		rlVertex3f(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+		rlVertex3f(points[(i + 1) * 3], points[(i + 1) * 3 + 1], points[(i + 1) * 3 + 2]);
+	}
+	rlEnd();
+	if (valid) {
+		/* a ring on the floor, 0.3 m across */
+		rlBegin(RL_LINES);
+		rlColor4ub(120, 255, 140, 255);
+		for (i = 0; i < 16; i++) {
+			gfloat a0 = (gfloat)i / 16.0f * 2.0f * (gfloat)G_PI;
+			gfloat a1 = (gfloat)(i + 1) / 16.0f * 2.0f * (gfloat)G_PI;
+
+			rlVertex3f(target[0] + cosf(a0) * 0.3f, target[1] + 0.03f, target[2] + sinf(a0) * 0.3f);
+			rlVertex3f(target[0] + cosf(a1) * 0.3f, target[1] + 0.03f, target[2] + sinf(a1) * 0.3f);
+		}
+		rlEnd();
+	}
 }
 
 /* the panel quad in the world (inside an eye's camera) */
@@ -338,12 +597,17 @@ lf_game_vr_render(
 	guint views;
 	guint v;
 	guchar clear[3];
+	gboolean hands;
 
 	if (game->vr == NULL || !lf_vr_is_running(game->vr))
 		return;
 
 	/* --- the UI into the panel, then the desktop's state saved --- */
 	(void)draw_panel_texture(game, width, height);
+	/* gaps (G10): the keyboard and the hands, each into a texture of its own */
+	if (lf_vr_is_keyboard_shown(game->vr))
+		(void)draw_keyboard_texture(game);
+	hands = draw_hands_texture(game, width, height);
 	rlDrawRenderBatchActive();
 	saved_projection = rlGetMatrixProjection();
 	saved_view = rlGetMatrixModelview();
@@ -385,6 +649,10 @@ lf_game_vr_render(
 		if (world)
 			lf_game_draw_world_scene(game, eye);
 		draw_panel_quad(game);
+		draw_keyboard_quad(game);
+		if (hands && world && !ui_modal(game))
+			draw_hands_quad(game, (gfloat)width / (gfloat)MAX(height, 1));
+		draw_teleport_arc(game);
 		draw_controller_ray(game);
 		rlDrawRenderBatchActive();
 		if (world)

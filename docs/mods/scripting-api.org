@@ -716,7 +716,7 @@ The player motor's parkour.  Without a session or a motor every call raises an e
 
 | Function | Returns |
 |----------+---------|
-| =state()= | the parkour state: ="none"=, ="mantle"=, ="clamber"=, ="vault"=, ="hang"=, ="climb"=, ="lower"=, ="leap"=, ="flight"= |
+| =state()= | the parkour state: ="none"=, ="mantle"=, ="clamber"=, ="vault"=, ="hang"=, ="climb"=, ="lower"=, ="leap"=, ="flight"=, ="wall-run"= (gaps) |
 | =enabled()= | parkour is on for the motor |
 | =set_enabled(on)= | =true=; sets =enhancements.parkour= for this run (not saved) and applies it at once |
 | =grip()=, =set_grip(g)= | the grip left (0 .. 1); =set_grip= returns =true= |
@@ -910,6 +910,7 @@ Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions 
 | =pin_label()=, =pin_mark()= | the HUD's label (=nil= hidden), the compass mark 0 .. 1 (-1 hidden) |
 | =travel_pin()=, =travel_pin_marks()= | pins or unpins the travel map's selected location; the pin marks it shows |
 | =way_out()=, =way_out_mark()= | ="distance,bearing,walkable,x,y,z"= (an empty string outside dungeons); the compass mark 0 .. 1 (-1 hidden) |
+| =raid_mark()= | the red compass mark 0 .. 1 (-1 hidden): the realm's raid online; offline the open gate's portal, the sigil stone in its plane or the nearest standing world boss |
 | =pulse()= | ="ok"= or the refusal's text |
 | =sense_marks()=, =sense_left()=, =sense_cooldown()= | ="kind x y z;..."= nearest first; seconds shown; seconds to wait |
 | =echo(load_id)=, =echoes()=, =echo_text()= | an echo mark on an object (boolean); the marks shown; the echo's message or =nil= |
@@ -1310,7 +1311,7 @@ Hunts.  Offers are named by their index on the board of the player's location; d
 | =currency([marks])= | marks to set | the hunt marks | |
 | =completed(difficulty)= | a difficulty | prey slain at it | |
 | =vendor([index])= | a ware | the wares' count, or ="label:cost"= | |
-| =buy(index)= | a ware | the bought piece's uid, =true= for the lure | =lf_hunts_vendor_buy()= |
+| =buy(index [, slot])= | a ware; an armour slot nick (=any=, =cuirass=, =gauntlets=, =greaves=, =pauldron=, =helm=, =boots=, =shield=) that stays for the next buys | the bought piece's uid, =true= for the lure | =lf_hunts_vendor_buy()=, =lf_hunts_set_vendor_slot()= |
 | =open_board([anywhere [, difficulty [, vendor]]])= | truthy skips the place check | =true= when the board is open | =lf_ui_hunts_open_board()= |
 | =board_line(row)= | a row (0 .. 5) | the open board's row, =nil= empty | |
 | =tracker_line(row)= | a line (0 .. 3) | the HUD tracker's line, =nil= hidden | |
@@ -1388,6 +1389,7 @@ The session's survival (=LfSurvival=).  Needs are =hunger=, =thirst=, =sleep=, =
 | =campfire()=, =add_fire(x, y, z[, hours])= | boolean; integer | light one a pace ahead; one at a point (its index) |
 | =fires()=, =fire(i)=, =heat(x, y, z)= | integer; ="x y z hours"= or =nil=; number | the burning campfires, one of them, the fires' warmth at a point |
 | =menu([region, climate])=, =menu_rows(menu)=, =buy(menu, row)= | string; ="Name (price);..."= or =nil=; boolean | the tavern menu here or of a place, its rows, buying one ([[file:../survival/taverns.org][survival/taverns.org]]) |
+| =window()=, =window_lines()=, =window_click(part)=, =window_status()= | boolean; string or =nil=; boolean; string or =nil= | gaps (G10): the survival page (windowed game only): opens it, its 16 rows ="\n"= joined, clicks a button (="Item"=, ="Use"=, ="Drink"=, ="Fire"=, ="Camp"=, ="Close"=), its status line |
 
 ** lf.law (=src/scripting/lf-script-api-law.c=, M13 U13.8; [[file:../crime/law.org][crime/law.org]])
 
@@ -1415,6 +1417,7 @@ The session's law (=LfLaw=).  Regions default to the player's; item ids are uids
 | =breach(faction)= | boolean | a breach of the guild's rules |
 | =stolen(uid)=, =mark_stolen(uid)=, =stolen_count()= | boolean; boolean; integer | |
 | =fence_price(uid)=, =fence(uid)= | integer; integer | the gold paid, -1 when refused |
+| =wares()=, =buy_ware(index)= | string; boolean | gaps (G10): the fences' stock, one ="name\tprice"= line a piece (oldest first); buys piece =index= (0-based) at a fence, =false= (the reason said) when refused |
 | =confiscate()= | integer | the stacks the court takes |
 | =venue()= | =none=, =temple=, =palace=, =fence= | where the player stands |
 | =lines()= | string | the law page's lines, ="\n"= joined |
@@ -1996,7 +1999,7 @@ Photo mode.  =enter= and =exit= need the windowed game (=LF_ERROR_UNSUPPORTED= h
 | =set_time(hour)=, =set_weather(id)= | =true= when the world has the clock or lists the weather |
 | =shoot()=, =pending()= | =true= (the shutter; a refusal raises: not entered, one already on its way); a photo is requested and not rendered yet |
 | =last_path()=, =message()= | the last photo written, or =nil=; the panel's last line, or =nil= |
-| =metadata(path)= | ="key\tvalue"= lines of a PNG's text chunks, sorted (an unreadable or non-PNG file raises) |
+| =metadata(path)= | ="key\tvalue"= lines of a photo's text entries, sorted: PNG tEXt, JPEG COM or WebP XMP (gaps; an unreadable file or another format raises) |
 
 ** lf.spirit (=src/scripting/lf-script-api-spirit.c=, M21 U21.6; [[file:../combat/death.org][combat/death.org]])
 

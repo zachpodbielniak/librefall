@@ -32,3 +32,8 @@ members:
 * Events
 
 =activity-event= reports =family-line= events =heir-after-retiring= and =heir-after-death= (amount: the heir's gold).
+
+* Permadeath and the ancestor's saves (gaps)
+
+With =activities.permadeath-purge= on as well, a death that hands the game to the heir also deletes every save slot written for the dead character (the slots whose =character_name= is the ancestor's, found with =lf_save_game_list_slots()= and removed with =lf_save_game_delete_slot()=; a slot that cannot be removed is logged and skipped).  No load can bring the ancestor back; the heir's own saves (another name) stay.  A retiring ancestor is not purged: retiring is a choice, not a death.
+

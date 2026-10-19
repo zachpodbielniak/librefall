@@ -125,6 +125,20 @@ lf_wd_building_from_json(
 	GError      **error
 );
 
+/*
+ * lf_wd_stations_from_json:
+ * Gaps (G10): a `stations-NAME` file: {"Stations": [{"Station": id,
+ * "Block": "NAME.RMB" (optional), "Record": n (optional, -1 any),
+ * "Location": name (optional), "Position": [x, y, z]}]}.  Returns the
+ * records (LfWorldDataStation) or NULL with LF_ERROR_INVALID_DATA.
+ */
+G_GNUC_INTERNAL GPtrArray *
+lf_wd_stations_from_json(
+	JsonNode     *node,
+	const gchar  *what,
+	GError      **error
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_DATA_JSON_PRIVATE_H */

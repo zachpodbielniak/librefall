@@ -217,6 +217,9 @@ lf_mw_motion_for_parkour(LfParkourState state)
 		return LF_MW_MOTION_LEAP;
 	case LF_PARKOUR_STATE_FLIGHT:
 		return LF_MW_MOTION_JUMP;
+	case LF_PARKOUR_STATE_WALL_RUN:
+		/* gaps (G10): the legs run on along the wall */
+		return LF_MW_MOTION_RUN;
 	case LF_PARKOUR_STATE_NONE:
 	default:
 		return LF_MW_MOTION_IDLE;
@@ -390,6 +393,90 @@ lf_mw_motion_apply_pose(
 		break;
 	}
 	return n;
+}
+
+/* --- photo poses (gaps, G10) --- */
+
+guint
+lf_mw_body_pose_apply(
+	LfMwSkeleton *skeleton,
+	LfBodyPose    pose
+){
+	guint n;
+
+	g_return_val_if_fail(LF_IS_MW_SKELETON(skeleton), 0);
+
+	if (pose == LF_BODY_POSE_STAND || (guint)pose >= LF_BODY_POSE_COUNT)
+		return 0;
+	lf_mw_skeleton_update(skeleton);
+	n = 0;
+	/* root space: X right, Y forward, Z up; a negative turn about X bends
+	 * forward (as the mantle's lean), a positive one lifts a limb forward */
+	switch (pose) {
+	case LF_BODY_POSE_BOW:
+		/* from the waist, the head following, the arms hanging */
+		n += turn(skeleton, "Bip01 Spine", axis_x, -15.0f);
+		n += turn(skeleton, "Bip01 Spine1", axis_x, -15.0f);
+		n += turn(skeleton, "Bip01 Spine2", axis_x, -10.0f);
+		n += turn(skeleton, "Bip01 Head", axis_x, -15.0f);
+		/* the arms hang straight down from the bent back */
+		n += turn(skeleton, "Bip01 R UpperArm", axis_x, 40.0f);
+		n += turn(skeleton, "Bip01 L UpperArm", axis_x, 40.0f);
+		break;
+	case LF_BODY_POSE_SIT:
+		/* on the ground: thighs out in front, the hands planted behind */
+		n += turn(skeleton, "Bip01 R Thigh", axis_x, 85.0f);
+		n += turn(skeleton, "Bip01 L Thigh", axis_x, 85.0f);
+		n += turn(skeleton, "Bip01 R Calf", axis_x, -10.0f);
+		n += turn(skeleton, "Bip01 L Calf", axis_x, -10.0f);
+		n += turn(skeleton, "Bip01 Spine", axis_x, 10.0f);
+		n += turn(skeleton, "Bip01 R UpperArm", axis_x, -30.0f);
+		n += turn(skeleton, "Bip01 L UpperArm", axis_x, -30.0f);
+		break;
+	case LF_BODY_POSE_CHEER:
+		/* both arms thrown up, the head back */
+		n += turn(skeleton, "Bip01 R UpperArm", axis_y, -150.0f);
+		n += turn(skeleton, "Bip01 L UpperArm", axis_y, 150.0f);
+		n += turn(skeleton, "Bip01 R Forearm", axis_y, -15.0f);
+		n += turn(skeleton, "Bip01 L Forearm", axis_y, 15.0f);
+		n += turn(skeleton, "Bip01 Head", axis_x, 15.0f);
+		break;
+	case LF_BODY_POSE_SLUMP:
+		/* the back rounded, the head hung */
+		n += turn(skeleton, "Bip01 Spine1", axis_x, -15.0f);
+		n += turn(skeleton, "Bip01 Spine2", axis_x, -10.0f);
+		n += turn(skeleton, "Bip01 Head", axis_x, -30.0f);
+		/* the arms hang a little in front of the rounded back */
+		n += turn(skeleton, "Bip01 R UpperArm", axis_x, 35.0f);
+		n += turn(skeleton, "Bip01 L UpperArm", axis_x, 35.0f);
+		break;
+	case LF_BODY_POSE_WAVE:
+		/* the right upper arm out to the side, the forearm up */
+		n += turn(skeleton, "Bip01 R UpperArm", axis_y, -80.0f);
+		n += turn(skeleton, "Bip01 R Forearm", axis_y, -70.0f);
+		n += turn(skeleton, "Bip01 Head", axis_z, -10.0f);
+		break;
+	case LF_BODY_POSE_LEAN:
+		/* at ease: leaning back, the hands behind the back */
+		n += turn(skeleton, "Bip01 Spine", axis_x, 8.0f);
+		n += turn(skeleton, "Bip01 R UpperArm", axis_x, -25.0f);
+		n += turn(skeleton, "Bip01 L UpperArm", axis_x, -25.0f);
+		n += turn(skeleton, "Bip01 R Forearm", axis_z, 40.0f);
+		n += turn(skeleton, "Bip01 L Forearm", axis_z, -40.0f);
+		break;
+	case LF_BODY_POSE_STAND:
+	default:
+		break;
+	}
+	return n;
+}
+
+gfloat
+lf_mw_body_pose_get_drop(LfBodyPose pose)
+{
+	/* the hips (about half the height) come down to the ground, less the
+	 * thighs' own thickness */
+	return pose == LF_BODY_POSE_SIT ? 0.44f : 0.0f;
 }
 
 /* --- sheaths --- */

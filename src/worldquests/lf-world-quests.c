@@ -573,6 +573,47 @@ snap_to_road(
  * of its own, else the outskirts corner of a location's pixel.  Without
  * map data, the middle of a pixel named by the region.
  */
+/* gaps (G10): the location types a captive is held in */
+static gboolean
+is_dungeon_location(LfLocationType type)
+{
+	return type == LF_LOCATION_TYPE_DUNGEON_LABYRINTH || type == LF_LOCATION_TYPE_DUNGEON_KEEP ||
+	       type == LF_LOCATION_TYPE_DUNGEON_RUIN || type == LF_LOCATION_TYPE_GRAVEYARD ||
+	       type == LF_LOCATION_TYPE_COVEN;
+}
+
+/*
+ * mark_dungeon:
+ * Gaps (G10): a rescue whose spot is a dungeon location (rolled with
+ * worldquests.dungeon-rescues, or loaded so) is held inside it: its
+ * objective stands there (lf_wqo_set_dungeon()).  The spot's location is
+ * saved already, so the save layout is unchanged.
+ */
+static void
+mark_dungeon(
+	LfWorldQuests *self,
+	LfWorldQuest  *quest
+){
+	const LfWorldQuestSpot *spot;
+	g_autoptr(LfRegion) info = NULL;
+	const LfLocationSummary *locations;
+	guint n;
+
+	if (quest == NULL)
+		return;
+	spot = lf_world_quest_get_spot(quest);
+	if (lf_world_quest_get_template(quest)->kind != LF_WORLD_QUEST_KIND_RESCUE ||
+	    self->maps == NULL || spot->location < 0 || spot->region < 0 ||
+	    (guint)spot->region >= lf_maps_file_get_region_count(self->maps))
+		return;
+	info = lf_maps_file_get_region(self->maps, (guint)spot->region, NULL);
+	locations = info != NULL ? lf_region_get_locations(info, &n) : NULL;
+	if (locations == NULL || (guint)spot->location >= n ||
+	    !is_dungeon_location(locations[spot->location].location_type))
+		return;
+	lf_wqo_set_dungeon(lf_world_quest_get_objective(quest), spot->map_x, spot->map_y);
+}
+
 static gboolean
 choose_spot(
 	LfWorldQuests     *self,
@@ -614,6 +655,35 @@ choose_spot(
 	locations = info != NULL ? lf_region_get_locations(info, &n) : NULL;
 	if (locations == NULL || n == 0)
 		return FALSE;
+
+	/* --- gaps (G10): a rescue held in one of the region's dungeons --- */
+	if (kind == LF_WORLD_QUEST_KIND_RESCUE && config_bool(self, "worldquests-dungeon-rescues", FALSE)) {
+		guint dungeons;
+		guint pick;
+
+		dungeons = 0;
+		for (i = 0; i < n; i++)
+			if (is_dungeon_location(locations[i].location_type))
+				dungeons++;
+		if (dungeons > 0) {
+			pick = (guint)lf_random_range(random, 0, (gint)dungeons);
+			for (i = 0; i < n; i++) {
+				if (!is_dungeon_location(locations[i].location_type))
+					continue;
+				if (pick-- > 0)
+					continue;
+				spot->map_x = locations[i].map_pixel_x;
+				spot->map_y = locations[i].map_pixel_y;
+				spot->location = (gint)i;
+				lf_map_coords_map_pixel_to_world_coord(spot->map_x, spot->map_y, &world_x, &world_z);
+				spot->world_x = (gdouble)world_x + PIXEL_UNITS * 0.5;
+				spot->world_z = (gdouble)world_z + PIXEL_UNITS * 0.5;
+				spot->climate = lf_maps_file_get_climate_index(self->maps, spot->map_x, spot->map_y);
+				*location_name = g_strdup(locations[i].name);
+				return TRUE;
+			}
+		}
+	}
 
 	/* --- a location to start from: a town when the kind needs one --- */
 	chosen = NULL;
@@ -792,8 +862,14 @@ roll_slot(
 		}
 		hours = (guint64)lf_random_range_inclusive(random, template->min_hours, template->max_hours);
 		self->serial++;
-		return lf_world_quest_new(LF_QUEST_OBJECTIVE_SOURCE_UID_BASE + self->serial, template, &spot,
-		                          region_name(self, board->region), location_name, now, now + hours * 3600);
+		{
+			LfWorldQuest *quest;
+
+			quest = lf_world_quest_new(LF_QUEST_OBJECTIVE_SOURCE_UID_BASE + self->serial, template, &spot,
+			                           region_name(self, board->region), location_name, now, now + hours * 3600);
+			mark_dungeon(self, quest);
+			return quest;
+		}
 	}
 	return NULL;
 }
@@ -1856,6 +1932,8 @@ quest_from_variant(
 	quest = lf_world_quest_new(uid, template, &spot, region_name(self, region),
 	                           location_name[0] != '\0' ? location_name : NULL, started, expires);
 	g_variant_dict_clear(&dict);
+	/* gaps (G10): a rescue held in a dungeon */
+	mark_dungeon(self, quest);
 	if (!lf_world_quest_objective_restore_state(lf_world_quest_get_objective(quest), objective, error))
 		return FALSE;
 	lf_world_quest_set_state(quest, (LfWorldQuestState)state_value);
@@ -2082,6 +2160,57 @@ tick(
 	if (region >= 0 && find_board(self, region) == NULL)
 		lf_world_quests_roll_board(self, region, now);
 	lf_world_quests_update(self, now);
+	/* gaps (G10): inside a dungeon only the captives held there stand */
+	if (lf_world_get_space(world) == LF_SPACE_DUNGEON) {
+		/* an offered captive held in this very dungeon is taken up on
+		 * entering it: every board is searched, as a dungeon's pixel need
+		 * not resolve to a region (the player's region is -1 inside) */
+		if (config_bool(self, "worldquests-auto-start", TRUE)) {
+			g_autoptr(GArray) held = g_array_new(FALSE, FALSE, sizeof(guint64));
+			gint mx;
+			gint my;
+			gint qx;
+			gint qy;
+			guint b;
+			guint k;
+
+			for (b = 0; lf_world_get_map_pixel(world, &mx, &my) && b < self->boards->len; b++) {
+				Board *board = (Board *)g_ptr_array_index(self->boards, b);
+
+				for (k = 0; k < board->size; k++) {
+					LfWorldQuest *quest = board->slots[k];
+
+					if (quest != NULL && lf_world_quest_get_state(quest) == LF_WORLD_QUEST_STATE_OFFERED &&
+					    lf_wqo_get_dungeon(lf_world_quest_get_objective(quest), &qx, &qy) && qx == mx &&
+					    qy == my) {
+						guint64 uid = lf_world_quest_get_uid(quest);
+
+						g_array_append_val(held, uid);
+					}
+				}
+			}
+			/* started after the walk: starting changes the boards */
+			for (k = 0; k < held->len; k++)
+				lf_world_quests_start(self, g_array_index(held, guint64, k), NULL);
+		}
+		active = lf_world_quests_get_active(self);
+		for (i = 0; i < active->len; i++) {
+			LfWorldQuestObjective *objective;
+			gfloat anchor[3];
+
+			objective = lf_world_quest_get_objective((LfWorldQuest *)g_ptr_array_index(active, i));
+			if (!lf_wqo_get_dungeon(objective, NULL, NULL))
+				continue;
+			if (!lf_world_quest_objective_is_materialized(objective)) {
+				if (lf_world_quest_objective_anchor_point(objective, self->session, 0.0f, 0.0f, anchor))
+					lf_world_quest_objective_materialize(objective, self->session);
+				continue;
+			}
+			lf_world_quest_objective_update(objective, self->session, delta);
+		}
+		run_pending(self);
+		return;
+	}
 	if (lf_world_get_space(world) != LF_SPACE_EXTERIOR)
 		return;
 	lf_session_get_player_position(self->session, feet);

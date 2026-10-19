@@ -136,6 +136,23 @@ lf_vr_rig_set_head_pose(
 );
 
 /**
+ * lf_vr_rig_absorb:
+ * @self: an #LfVrRig
+ * @dx: engine X the body walked
+ * @dz: engine Z the body walked
+ *
+ * Room-scale walking (vr.room-scale): once the body has been moved by
+ * the head's own step, the step is taken out of the head's offset (the
+ * tracking centre moves with it) so the view does not count it twice.
+ */
+void
+lf_vr_rig_absorb(
+	LfVrRig *self,
+	gfloat   dx,
+	gfloat   dz
+);
+
+/**
  * lf_vr_rig_recenter:
  * @self: an #LfVrRig
  *

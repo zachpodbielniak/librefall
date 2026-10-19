@@ -111,6 +111,7 @@ struct _LfUiSkinClassic {
 	GHashTable *original;   /* key -> w << 16 | h of a replaced image's
 	                         * original (the layout's size) */
 	GHashTable *textures;   /* key -> GrlTexture */
+	guint       texture_serial; /* lf_ui_skin_get_texture_filter()'s: the uploads follow it (gaps) */
 	GHashTable *failed;     /* spec or key -> TRUE (reported once) */
 	GHashTable *palettes;   /* upper-case name -> LfPalette */
 };
@@ -1248,7 +1249,20 @@ get_texture(
 	texture = (GrlTexture *)g_hash_table_lookup(self->textures, key);
 	if (texture != NULL)
 		return texture;
-	texture = grl_texture_new_from_image(image);
+	/* gaps (G10): under a11y.colour-blind-textures the uploaded copy is recoloured, the decoded image stays */
+	{
+		LrgColorblindFilter *filter;
+		g_autoptr(GrlImage) filtered = NULL;
+		guint serial;
+
+		filter = lf_ui_skin_get_texture_filter(&serial);
+		if (filter != NULL && (filtered = grl_image_copy(image)) != NULL) {
+			lf_a11y_filter_image(filter, filtered);
+			texture = grl_texture_new_from_image(filtered);
+		} else {
+			texture = grl_texture_new_from_image(image);
+		}
+	}
 	if (texture == NULL)
 		return NULL;
 	grl_texture_set_filter(texture, self->smooth ? GRL_TEXTURE_FILTER_BILINEAR
@@ -1289,6 +1303,16 @@ classic_draw_texture(
 		            "the rectangle lies outside the image");
 		report_once(self, spec, error);
 		return;
+	}
+	/* gaps (G10): the filter changed: upload again */
+	{
+		guint serial;
+
+		(void)lf_ui_skin_get_texture_filter(&serial);
+		if (serial != self->texture_serial) {
+			g_hash_table_remove_all(self->textures);
+			self->texture_serial = serial;
+		}
 	}
 	texture = get_texture(self, source, image);
 	if (texture == NULL)

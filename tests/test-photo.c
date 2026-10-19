@@ -318,6 +318,13 @@ test_rows_without_a_world(void)
 	g_assert_false(has_row(rows, n, LF_PHOTO_ROW_APERTURE));
 	g_assert_true(has_row(rows, n, LF_PHOTO_ROW_SHOOT));
 	g_assert_cmpint(rows[n - 1], ==, LF_PHOTO_ROW_EXIT);
+	/* the pose row (appended to the enum) is listed with the look rows,
+	 * right before the frame row */
+	for (i = 0; i + 1 < (gint)n; i++)
+		if (rows[i] == LF_PHOTO_ROW_POSE)
+			break;
+	g_assert_cmpint(i + 1, <, (gint)n);
+	g_assert_cmpint(rows[i + 1], ==, LF_PHOTO_ROW_FRAME);
 
 	/* the depth of field brings its rows */
 	lrg_photo_dof_set_enabled(dof, TRUE);
@@ -335,6 +342,26 @@ test_rows_without_a_world(void)
 	}
 	g_assert_true(lf_photo_row_is_button(LF_PHOTO_ROW_SHOOT));
 	g_assert_false(lf_photo_row_is_button(LF_PHOTO_ROW_FOV));
+	lf_photo_exit(photo);
+}
+
+/* gaps: a pose lives while photo mode runs */
+static void
+test_pose_lifetime(void)
+{
+	g_autoptr(LfPhoto) photo = lf_photo_new(NULL);
+	g_autoptr(LrgCamera3D) camera = camera_at(0, 2, 0);
+
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	lf_photo_set_pose(photo, LF_BODY_POSE_WAVE);
+	/* not entered: the body stands whatever was set */
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	g_assert_true(lf_photo_enter(photo, camera, NULL));
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_WAVE);
+	lf_photo_exit(photo);
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+	g_assert_true(lf_photo_enter(photo, camera, NULL));
+	g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
 	lf_photo_exit(photo);
 }
 
@@ -416,6 +443,38 @@ test_row_values_and_steps(void)
 	lrg_photo_dof_set_focus_distance(lrg_photo_mode_get_dof(mode), 10.0f);
 	lf_photo_row_step(photo, LF_PHOTO_ROW_FOCUS, 1, FALSE);
 	NEAR_F(lrg_photo_dof_get_focus_distance(lrg_photo_mode_get_dof(mode)), 11.0f, 1e-4);
+
+	/* gaps: the pose row cycles the body's poses, and only while the mode is on */
+	{
+		g_autofree gchar *pose_text = NULL;
+		LfBodyPose shape_pose;
+		gfloat height_scale;
+		gfloat lift;
+		gfloat lean;
+		gboolean sideways;
+
+		g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_STAND);
+		g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_POSE, 1, FALSE));
+		g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_BOW);
+		pose_text = lf_photo_row_get_value(photo, LF_PHOTO_ROW_POSE);
+		g_assert_cmpstr(pose_text, ==, "Bow");
+		g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_POSE, -1, FALSE));
+		g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_POSE, -1, FALSE));
+		g_assert_cmpint(lf_photo_get_pose(photo), ==, LF_BODY_POSE_LEAN);    /* round the end */
+		for (shape_pose = LF_BODY_POSE_STAND; shape_pose < LF_BODY_POSE_COUNT; shape_pose++) {
+			lf_body_pose_get_shape(shape_pose, &height_scale, &lift, &lean, &sideways);
+			g_assert_cmpfloat(height_scale, >, 0.5f);
+			g_assert_cmpfloat(height_scale, <=, 1.1f);
+			g_assert_cmpfloat(lift, >=, 0.0f);
+			if (shape_pose == LF_BODY_POSE_STAND) {
+				g_assert_cmpfloat(height_scale, ==, 1.0f);
+				g_assert_cmpfloat(lean, ==, 0.0f);
+			}
+		}
+		lf_body_pose_get_shape(LF_BODY_POSE_SIT, &height_scale, NULL, NULL, NULL);
+		g_assert_cmpfloat(height_scale, <, 0.8f);
+		lf_photo_set_pose(photo, LF_BODY_POSE_STAND);
+	}
 
 	/* frame, grid, resolution and timer cycle */
 	lf_photo_row_step(photo, LF_PHOTO_ROW_FRAME, 1, FALSE);
@@ -1002,7 +1061,120 @@ test_capture_path(
 	g_assert_cmpfloat(lf_photo_get_flash(t->photo), <, 1.0);
 	lf_photo_update(t->photo, 1.0);
 	NEAR_F(lf_photo_get_flash(t->photo), 0.0, 1e-9);
+
 	lf_photo_exit(t->photo);
+}
+
+/* gaps (G10): photo.format jpeg / webp turn the PNG into the format with its text entries */
+static void
+capture_as(
+	Ph            *t,
+	LfPhotoFormat  format,
+	const gchar   *extension,
+	const guint8  *magic,
+	gsize          magic_len
+){
+	g_autoptr(LrgCamera3D) camera = camera_at(0, 2, 0);
+	g_autoptr(GrlImage) image = make_image(160, 90, 128);
+	g_autoptr(GHashTable) meta = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *png = NULL;
+	g_autofree gchar *data = NULL;
+	gsize size;
+
+	g_object_set(t->world.config, "photo-format", format, "photo-quality", 80, NULL);
+	g_assert_true(lf_photo_enter(t->photo, camera, NULL));
+	g_assert_true(lf_photo_row_activate(t->photo, LF_PHOTO_ROW_SHOOT));
+	path = lf_photo_finish_capture(t->photo, image, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(path);
+	g_assert_cmpstr(lf_photo_get_last_path(t->photo), ==, path);
+	if (!lf_photo_format_is_available(format)) {
+		/* without the encoder the PNG stays and the panel says why */
+		g_assert_true(g_str_has_suffix(path, ".png"));
+		g_assert_nonnull(strstr(lf_photo_get_message(t->photo), "kept as PNG"));
+		lf_photo_exit(t->photo);
+		return;
+	}
+	g_assert_true(g_str_has_suffix(path, extension));
+	g_assert_true(g_file_get_contents(path, &data, &size, NULL));
+	g_assert_cmpuint(size, >, magic_len);
+	g_assert_cmpmem(data, magic_len, magic, magic_len);
+	/* the PNG it came from is gone */
+	png = g_strndup(path, strlen(path) - strlen(extension));
+	{
+		g_autofree gchar *png_path = g_strconcat(png, ".png", NULL);
+
+		g_assert_false(g_file_test(png_path, G_FILE_TEST_EXISTS));
+	}
+	/* the text entries went along */
+	meta = lf_photo_export_read_metadata(path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(meta);
+	g_assert_true(g_str_has_prefix(g_hash_table_lookup(meta, "Game"), "librefall "));
+	g_assert_nonnull(g_hash_table_lookup(meta, "Camera.Position"));
+	g_assert_cmpstr(g_hash_table_lookup(meta, "Software"), ==, "librefall " LF_VERSION_STRING);
+	g_assert_true(g_str_has_prefix(lf_photo_get_message(t->photo), "Saved "));
+	lf_photo_exit(t->photo);
+}
+
+static void
+test_capture_jpeg(
+	Ph            *t,
+	gconstpointer  data
+){
+	static const guint8 magic[3] = { 0xFF, 0xD8, 0xFF };
+
+	(void)data;
+	capture_as(t, LF_PHOTO_FORMAT_JPEG, ".jpg", magic, sizeof(magic));
+}
+
+static void
+test_capture_webp(
+	Ph            *t,
+	gconstpointer  data
+){
+	(void)data;
+	capture_as(t, LF_PHOTO_FORMAT_WEBP, ".webp", (const guint8 *)"RIFF", 4);
+}
+
+/* the readers refuse what is not a photo, and a direct conversion of a missing file fails cleanly */
+static void
+test_export_failures(void)
+{
+	g_autofree gchar *dir = g_dir_make_tmp("lf-photo-export-XXXXXX", NULL);
+	g_autofree gchar *junk = g_build_filename(dir, "junk.jpg", NULL);
+	g_autofree gchar *cut = g_build_filename(dir, "cut.jpg", NULL);
+	g_autofree gchar *missing = g_build_filename(dir, "missing.png", NULL);
+	static const guint8 truncated[] = { 0xFF, 0xD8, 0xFF, 0xFE, 0x40, 0x00, 'a' };
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *out = NULL;
+	GHashTable *meta;
+
+	g_assert_true(g_file_set_contents(junk, "not a picture", -1, NULL));
+	meta = lf_photo_export_read_metadata(junk, &error);
+	g_assert_null(meta);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_true(g_file_set_contents(cut, (const gchar *)truncated, sizeof(truncated), NULL));
+	meta = lf_photo_export_read_metadata(cut, &error);
+	g_assert_null(meta);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	out = lf_photo_export_convert(missing, LF_PHOTO_FORMAT_JPEG, 90, &error);
+	g_assert_null(out);
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	/* PNG is no conversion at all */
+	out = lf_photo_export_convert(missing, LF_PHOTO_FORMAT_PNG, 90, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(out, ==, missing);
+	g_assert_cmpstr(lf_photo_format_get_extension(LF_PHOTO_FORMAT_JPEG), ==, "jpg");
+	g_assert_true(lf_photo_format_is_available(LF_PHOTO_FORMAT_PNG));
+	g_unlink(junk);
+	g_unlink(cut);
+	g_rmdir(dir);
 }
 
 static void
@@ -1121,6 +1293,7 @@ main(
 	g_test_add_func("/photo/seams/rig-force-body", test_rig_force_body);
 	g_test_add_func("/photo/panel/rows-without-a-world", test_rows_without_a_world);
 	g_test_add_func("/photo/panel/values-and-steps", test_row_values_and_steps);
+	g_test_add_func("/photo/panel/pose-lifetime", test_pose_lifetime);
 	g_test_add_func("/photo/panel/camera-row", test_camera_row_orbits_the_player);
 	g_test_add_func("/photo/panel/lut-and-reset", test_lut_row);
 	g_test_add("/photo/world/freeze-and-hud", Ph, NULL, ph_setup, test_freeze_and_hud, ph_teardown);
@@ -1133,6 +1306,9 @@ main(
 	g_test_add("/photo/camera/collision-is-optional", Ph, NULL, ph_setup, test_collision_is_optional, ph_teardown);
 	g_test_add("/photo/capture/path", Ph, NULL, ph_setup, test_capture_path, ph_teardown);
 	g_test_add("/photo/capture/failures", Ph, NULL, ph_setup, test_capture_failures, ph_teardown);
+	g_test_add("/photo/capture/jpeg", Ph, NULL, ph_setup, test_capture_jpeg, ph_teardown);
+	g_test_add("/photo/capture/webp", Ph, NULL, ph_setup, test_capture_webp, ph_teardown);
+	g_test_add_func("/photo/capture/export-failures", test_export_failures);
 	g_test_add("/photo/capture/timer-and-size", Ph, NULL, ph_setup, test_timer_and_capture_size, ph_teardown);
 	g_test_add("/photo/panel/choices-kept", Ph, NULL, ph_setup, test_choices_kept, ph_teardown);
 	g_test_add("/photo/world/dropped-while-entered", Ph, NULL, ph_setup, test_dropped_while_entered, ph_teardown);

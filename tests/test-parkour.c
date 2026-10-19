@@ -23,6 +23,7 @@
 
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
+#include "physics/lf-physics-private.h"
 
 #define DT    (1.0f / 60.0f)
 #define FACE  (90.0f)   /* yaw 90 looks along +X */
@@ -201,7 +202,7 @@ run_until_state(
 
 /* records parkour states and skill tallies */
 typedef struct {
-	gboolean seen[LF_PARKOUR_STATE_FLIGHT + 1];
+	gboolean seen[LF_PARKOUR_STATE_WALL_RUN + 1];
 	guint    climbing;
 	guint    jumping;
 	gint     fatigue;
@@ -217,7 +218,7 @@ on_parkour(
 	(void)motor;
 	(void)old_state;
 	g_assert_cmpint(new_state, >=, 0);
-	g_assert_cmpint(new_state, <=, LF_PARKOUR_STATE_FLIGHT);
+	g_assert_cmpint(new_state, <=, LF_PARKOUR_STATE_WALL_RUN);
 	((Watch *)user_data)->seen[new_state] = TRUE;
 }
 
@@ -1251,6 +1252,238 @@ test_run_leap(void)
 	g_assert_cmpfloat(high, >, low + 2.0f);
 }
 
+
+/* ========================================================================== */
+/*                     Gaps (G10): cracks, eaves, wall runs                   */
+/* ========================================================================== */
+
+/* the grip a free climber has left after @seconds up a wall from z @z */
+static gfloat
+climb_grip_after(
+	LfCollisionWorld *world,
+	guint             flags,
+	gfloat            z,
+	gfloat            seconds,
+	gboolean         *out_crack
+){
+	g_autoptr(LfPlayerMotor) motor = make_motor(world, 40, 0);
+	LfMotorInput in;
+	gboolean crack;
+	guint i;
+
+	lf_player_motor_set_parkour(motor, (LfParkourFlags)flags);
+	place(motor, 1.6f, 0, z);
+	input_zero(&in);
+	in.forward = 1.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_CLIMB, 3.0f));
+	crack = FALSE;
+	for (i = 0; i < (guint)(seconds / DT); i++) {
+		lf_player_motor_step(motor, &in, DT);
+		crack |= lf_player_motor_get_parkour_crack(motor);
+	}
+	g_assert_cmpint(lf_player_motor_get_parkour_state(motor), ==, LF_PARKOUR_STATE_CLIMB);
+	if (out_crack != NULL)
+		*out_crack = crack;
+	return lf_player_motor_get_grip(motor);
+}
+
+/* a seam in the face rests the climber's grip; a flat face or the flag off does not */
+static void
+test_crack(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	gboolean crack;
+	gfloat flat;
+	gfloat seam;
+	gfloat off;
+
+	floor_quad(g, -30, -30, 30, 30, 0);
+	/* a 10 m wall at x 2 with a slot 0.3 wide and 0.3 deep at z 0 */
+	box(g, 2, 0, -6, 4, 10, -0.15f);
+	box(g, 2, 0, 0.15f, 4, 10, 6);
+	box(g, 2.3f, 0, -0.15f, 4, 10, 0.15f);
+	world = finish(g);
+
+	flat = climb_grip_after(world, LF_PARKOUR_ALL | LF_PARKOUR_X_CRACKS, 3.0f, 1.5f, &crack);
+	g_assert_false(crack);
+	seam = climb_grip_after(world, LF_PARKOUR_ALL | LF_PARKOUR_X_CRACKS, 0.35f, 1.5f, &crack);
+	g_assert_true(crack);
+	off = climb_grip_after(world, LF_PARKOUR_ALL, 0.35f, 1.5f, &crack);
+	g_assert_false(crack);
+	g_test_message("grip after 1.5 s: flat %.3f, seam %.3f, seam without the flag %.3f", flat, seam, off);
+	g_assert_cmpfloat(seam, >, flat + 0.01f);
+	g_assert_cmpfloat_with_epsilon(off, flat, 0.01f);
+}
+
+/* hanging from an eave: Left and Right shimmy along its edge, which ends at the roof's end */
+static void
+test_eave_shimmy(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfPlayerMotor) motor = NULL;
+	LfMotorInput in;
+	LfLedge hold;
+	gfloat p[3];
+	gfloat start_z;
+	guint flags;
+	guint i;
+
+	floor_quad(g, -30, -30, 30, 30, 0);
+	box(g, 2, 0, -3, 4, 3.0f, 3);
+	box(g, 1.6f, 3.0f, -3, 4.4f, 3.2f, 3);
+	world = finish(g);
+	flags = LF_PARKOUR_ALL | LF_PARKOUR_X_EAVE_SHIMMY;
+	motor = make_motor(world, 100, 0);
+	lf_player_motor_set_parkour(motor, (LfParkourFlags)flags);
+	place(motor, 1.6f, 0, 0);
+	input_zero(&in);
+	in.forward = 1.0f;
+	g_assert_true(run_until_state(motor, &in, LF_PARKOUR_STATE_CLIMB, 2.0f));
+	for (i = 0; i < (guint)(4.0f / DT); i++) {
+		lf_player_motor_step(motor, &in, DT);
+		if (lf_player_motor_get_parkour_hold(motor, &hold) && hold.eave &&
+		    lf_player_motor_get_parkour_state(motor) == LF_PARKOUR_STATE_HANG &&
+		    lf_player_motor_get_parkour_progress(motor) < 0.0f)
+			break;
+	}
+	g_assert_true(lf_player_motor_get_parkour_hold(motor, &hold) && hold.eave);
+	feet_of(motor, p);
+	start_z = p[2];
+	/* facing +X the hands' right is +Z: along the edge, the edge kept */
+	input_zero(&in);
+	in.right = 1.0f;
+	run(motor, &in, 0.8f);
+	feet_of(motor, p);
+	g_assert_cmpint(lf_player_motor_get_parkour_state(motor), ==, LF_PARKOUR_STATE_HANG);
+	g_assert_cmpfloat(p[2], >, start_z + 0.5f);
+	g_assert_true(lf_player_motor_get_parkour_hold(motor, &hold) && hold.eave);
+	g_assert_cmpfloat_with_epsilon(hold.face[0], 1.6f, 0.03f);
+	g_assert_cmpfloat_with_epsilon(hold.lip_y, 3.2f, 0.03f);
+	/* to the roof's end at z 3: the shimmy stops short of it, still hanging */
+	run(motor, &in, 6.0f);
+	feet_of(motor, p);
+	g_assert_cmpint(lf_player_motor_get_parkour_state(motor), ==, LF_PARKOUR_STATE_HANG);
+	g_assert_cmpfloat(p[2], <, 3.0f);
+	g_assert_cmpfloat(p[2], >, 2.0f);
+	/* without the flag an eave's hang does not move */
+	lf_player_motor_set_parkour(motor, LF_PARKOUR_ALL);
+	in.right = -1.0f;
+	{
+		gfloat q[3];
+
+		run(motor, &in, 0.5f);
+		feet_of(motor, q);
+		g_assert_cmpfloat_with_epsilon(q[2], p[2], 0.01f);
+	}
+}
+
+/* runs along +Z beside a wall at x 1 and jumps; @out_z: how far the body went from the take-off to
+ * its first landing; returns whether the wall run started */
+static gboolean
+wall_run(
+	guint      flags,
+	gint       jumping,
+	gboolean   kick,
+	gfloat    *out_z,
+	gfloat    *out_x_after_kick,
+	Watch     *w
+){
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfPlayerMotor) motor = NULL;
+	LfMotorInput in;
+	gfloat p[3];
+	gboolean started;
+	gboolean jumped;
+	gboolean airborne;
+	gfloat take_off;
+	guint i;
+
+	floor_quad(g, -30, -40, 30, 40, 0);
+	/* a 6 m wall along z, its face at x 1 */
+	box(g, 1, 0, -40, 2, 6, 40);
+	world = finish(g);
+	motor = make_motor(world, 50, jumping);
+	lf_player_motor_set_parkour(motor, (LfParkourFlags)flags);
+	watch(motor, w);
+	place(motor, 1.0f - LF_PLAYER_MOTOR_RADIUS - 0.2f, 0, -20.0f);
+	input_zero(&in);
+	in.yaw = 0.0f;   /* along +Z */
+	in.forward = 1.0f;
+	in.run = TRUE;
+	started = FALSE;
+	jumped = FALSE;
+	airborne = FALSE;
+	take_off = 0.0f;
+	*out_z = 0.0f;
+	*out_x_after_kick = 0.0f;
+	for (i = 0; i < (guint)(6.0f / DT); i++) {
+		feet_of(motor, p);
+		in.jump = FALSE;
+		in.jump_held = jumped;
+		if (!jumped && p[2] > -14.0f) {
+			in.jump = TRUE;
+			in.jump_held = TRUE;
+			jumped = TRUE;
+			take_off = p[2];
+		}
+		if (kick && started && lf_player_motor_get_parkour_state(motor) == LF_PARKOUR_STATE_WALL_RUN &&
+		    w->seen[LF_PARKOUR_STATE_WALL_RUN] && p[1] > 0.5f) {
+			in.jump = TRUE;
+			lf_player_motor_step(motor, &in, DT);
+			in.jump = FALSE;
+			in.jump_held = FALSE;
+			run(motor, &in, 0.3f);
+			feet_of(motor, p);
+			*out_x_after_kick = p[0];
+			kick = FALSE;
+			continue;
+		}
+		lf_player_motor_step(motor, &in, DT);
+		if (lf_player_motor_get_parkour_state(motor) == LF_PARKOUR_STATE_WALL_RUN) {
+			started = TRUE;
+			feet_of(motor, p);
+			/* on the wall: off the ground, never in it */
+			g_assert_cmpfloat(p[0], <=, 1.0f - LF_PLAYER_MOTOR_RADIUS + 0.02f);
+		}
+		/* the first landing after the take-off ends the measure */
+		if (jumped && !lf_player_motor_is_grounded(motor))
+			airborne = TRUE;
+		if (airborne && lf_player_motor_is_grounded(motor))
+			break;
+	}
+	feet_of(motor, p);
+	*out_z = p[2] - take_off;
+	return started;
+}
+
+static void
+test_wall_run(void)
+{
+	Watch w;
+	gfloat z_off;
+	gfloat z_low;
+	gfloat z_high;
+	gfloat x;
+
+	/* off: a running jump lands as a jump */
+	g_assert_false(wall_run(LF_PARKOUR_ALL, 50, FALSE, &z_off, &x, &w));
+	g_assert_false(w.seen[LF_PARKOUR_STATE_WALL_RUN]);
+	/* on: the run takes the wall and carries farther, farther with Jumping */
+	g_assert_true(wall_run(LF_PARKOUR_ALL | LF_PARKOUR_X_WALL_RUN, 0, FALSE, &z_low, &x, &w));
+	g_assert_cmpuint(w.jumping, >=, 1);
+	g_assert_cmpint(w.fatigue, >=, 0);
+	g_assert_true(wall_run(LF_PARKOUR_ALL | LF_PARKOUR_X_WALL_RUN, 100, FALSE, &z_high, &x, &w));
+	g_test_message("take-off to landing: jump %.2f, wall run at Jumping 0 %.2f, at 100 %.2f", z_off, z_low, z_high);
+	g_assert_cmpfloat(z_low, >, z_off + 0.5f);
+	g_assert_cmpfloat(z_high, >, z_low + 0.5f);
+	/* Jump on the wall kicks off it, out into the open */
+	g_assert_true(wall_run(LF_PARKOUR_ALL | LF_PARKOUR_X_WALL_RUN, 100, TRUE, &z_high, &x, &w));
+	g_assert_cmpfloat(x, <, 1.0f - LF_PLAYER_MOTOR_RADIUS - 0.6f);
+}
+
 /* ========================================================================== */
 /*                                   Saving                                   */
 /* ========================================================================== */
@@ -1673,6 +1906,9 @@ main(
 	g_test_add_func("/parkour/grip", test_grip);
 	g_test_add_func("/parkour/free-climb", test_free_climb);
 	g_test_add_func("/parkour/eave", test_eave);
+	g_test_add_func("/parkour/gaps/crack", test_crack);
+	g_test_add_func("/parkour/gaps/eave-shimmy", test_eave_shimmy);
+	g_test_add_func("/parkour/gaps/wall-run", test_wall_run);
 	g_test_add_func("/parkour/climb-down", test_climb_down);
 	g_test_add_func("/parkour/climb-down-rim", test_climb_down_rim);
 	g_test_add_func("/parkour/over-parapet", test_over_parapet_into_hang);

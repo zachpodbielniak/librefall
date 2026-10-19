@@ -114,6 +114,8 @@ The herald announces, through the consumable hook =quest-herald= and then the si
 
 Quests that were already in the log when a game loads are not announced again.
 
+Gaps (G10): the world quests' fates reach the herald too (=lf_ui_guidance_update()= connects to =LfWorldQuests::started=, =::completed= and =::expired= once the world quests exist): "World quest: TITLE (REGION)" when one is taken up, "World quest done: TITLE" and "World quest lapsed: TITLE".
+
 * Places asked about
 
 Asking a person where a quest's place or person is (the talk system's =topic-asked= with the quest's uid, the caption naming the resource's bound name) marks it: from then on its building is a quest mark on the town map in its own town whatever the tier, and it is discovered there (now when the player is in that town, else when the player arrives: =location-enter=).  "add dialog" in a quest also discovers a quest place, now only in the place's own town (a building key of another town used to mark the current town's building with the same key).  =lf_quest_guidance_mark_asked()= does the same from code and scripts.

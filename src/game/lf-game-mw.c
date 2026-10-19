@@ -23,6 +23,7 @@
  */
 
 #include "lf-game-private.h"
+#include "transmog/lf-transmog-private.h"
 #include "util/lf-perf-private.h"
 #include <libregnum.h>
 #include <raylib.h>
@@ -243,7 +244,14 @@ player_look(
 	weapon = NULL;
 	for (slot = 0; equipment != NULL && slot < LF_EQUIP_SLOT_COUNT; slot++) {
 		LfItem *item = lf_equip_table_get_item(equipment, (LfEquipSlot)slot);
+		LfItem *preview = lf_transmog_preview_get((LfEquipSlot)slot);
 
+		/* gaps (G10): the collections window's preview is worn in its slot over what is there, and in an
+		 * empty one */
+		if (preview != NULL && !(slot == LF_EQUIP_SLOT_RIGHT_HAND && lf_item_is_weapon(preview))) {
+			worn[n++] = preview;
+			continue;
+		}
 		if (item == NULL)
 			continue;
 		/* M21 (U21.2): the body wears the transmog looks, a hidden slot nothing */
@@ -256,11 +264,21 @@ player_look(
 	}
 	out->worn = lf_mw_item_map_get_worn(map, worn, n);
 
-	/* the weapon in the right hand, or fists */
+	/* the weapon in the right hand, or fists (gaps: a previewed weapon look stands in the hand, with the
+	 * stance of its own kind when nothing is wielded) */
 	out->stance = LF_MW_STANCE_HAND_TO_HAND;
+	{
+		LfItem *preview = lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND);
+
+		if (preview != NULL && lf_item_is_weapon(preview) && weapon == NULL)
+			weapon = preview;
+	}
 	if (weapon != NULL) {
 		gint template_index = lf_item_get_template_index(weapon);
-		LfItem *look = lf_transmog_visual_item(config, weapon);
+		LfItem *look = lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND) != NULL &&
+		               lf_item_is_weapon(lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND))
+		               ? lf_transmog_preview_get(LF_EQUIP_SLOT_RIGHT_HAND)
+		               : lf_transmog_visual_item(config, weapon);
 
 		/* the model is the look's, the stance (the animation) the weapon's */
 		out->weapon_model = lf_mw_layer_get_weapon_model(state->layer, lf_item_get_template_index(look),
@@ -568,6 +586,10 @@ lf_game_update_mw(
 
 	if (option(game, "morrowind-bodies")) {
 		if (refresh_actor(state, &state->body, &state->body_key, &look, FALSE) != NULL) {
+			/* gaps (G10): photo mode's pose on the third-person body */
+			LfPhoto *photo = lf_photo_get_for_session(game->session);
+
+			lf_mw_actor_set_body_pose(state->body, photo != NULL ? lf_photo_get_pose(photo) : LF_BODY_POSE_STAND);
 			/* gaps G8: the arrows carried */
 			lf_mw_actor_set_ammo(state->body, look.ammo_model, NULL);
 			lf_mw_actor_set_ammo_count(state->body, look.ammo_count);
@@ -687,6 +709,9 @@ lf_game_draw_world_mw(
 		return;
 	lf_camera_rig_get_player_position(game->rig, feet);
 	lf_camera_rig_get_look(game->rig, &yaw, NULL);
+	/* gaps (G10): a seated pose brings the hips down to the ground */
+	feet[1] -= lf_mw_body_pose_get_drop(lf_mw_actor_get_body_pose(state->body)) * LF_PLAYER_MOTOR_STANDING_HEIGHT *
+	           race_scale(state, state->body);
 	placement(feet, yaw, 0.0f, race_scale(state, state->body), origin, &model);
 	lf_perf_begin(LF_PERF_MW);
 	lf_mw_actor_draw(state->body, &model);

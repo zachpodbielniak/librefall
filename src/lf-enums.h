@@ -2160,6 +2160,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   the ordered rules (M21, U21.4)
  * @LF_UI_WINDOW_KIND_PERKS: the perks window: specialisation, perk tree,
  *   signature spell, master perks (G9)
+ * @LF_UI_WINDOW_KIND_SURVIVAL: the survival page: the needs, the
+ *   temperature and the pack's provisions to use (gaps G10, U13.7)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2253,7 +2255,9 @@ typedef enum {
 	/* M21 (U21.4) */
 	LF_UI_WINDOW_KIND_LOOT_FILTER,
 	/* G9 */
-	LF_UI_WINDOW_KIND_PERKS
+	LF_UI_WINDOW_KIND_PERKS,
+	/* gaps (G10, U13.7) */
+	LF_UI_WINDOW_KIND_SURVIVAL
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

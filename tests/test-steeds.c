@@ -696,6 +696,50 @@ test_speed_effects(
 	g_assert_cmpfloat(lf_steeds_get_ride_factor(t->steeds, LF_TRANSPORT_MODE_HORSE), ==, 1.0);
 }
 
+/* gaps (G10): a rare mount carries its rarity and, with steeds.rare-edge, runs faster than a common horse */
+static void
+test_rare_mount(
+	St            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSteed) rare = NULL;
+	g_autoptr(LfSteed) copy = NULL;
+	gdouble plain;
+	gdouble rare_plain;
+	guint common;
+	guint id;
+
+	(void)data;
+	rare = lf_steed_new_rare("storm-runner");
+	g_assert_cmpint(rare->rarity, ==, LF_STEED_RARITY_RARE);
+	g_assert_cmpfloat(rare->bond, ==, 100.0);
+	copy = lf_steed_copy(rare);
+	g_assert_cmpint(copy->rarity, ==, LF_STEED_RARITY_RARE);
+	common = own_horse(t, "Bolt", LF_HORSE_COAT_BAY);
+	{
+		g_autoptr(LfSteed) bolt = lf_steeds_get(t->steeds, common);
+
+		g_assert_cmpint(bolt->rarity, ==, LF_STEED_RARITY_COMMON);
+	}
+
+	/* the edge is 0 by default: the rare horse rides as its bond says */
+	lf_steeds_set_care(t->steeds, common, 100.0, 0.0, 25.0);
+	plain = lf_steeds_get_ride_factor(t->steeds, LF_TRANSPORT_MODE_HORSE);
+	id = lf_steeds_add(t->steeds, rare, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(id, >, 0);
+	g_assert_true(lf_steeds_set_active(t->steeds, id, &error));
+	g_assert_no_error(error);
+	rare_plain = lf_steeds_get_ride_factor(t->steeds, LF_TRANSPORT_MODE_HORSE);
+	g_assert_cmpfloat(rare_plain, >, plain);    /* the bond alone: 1.05 against 0.975 */
+	g_object_set(t->world.config, "steeds-rare-edge", 20, NULL);
+	g_assert_cmpfloat_with_epsilon(lf_steeds_get_ride_factor(t->steeds, LF_TRANSPORT_MODE_HORSE), rare_plain * 1.2, 1e-9);
+	/* the common horse is not faster for it */
+	g_assert_true(lf_steeds_set_active(t->steeds, common, &error));
+	g_assert_cmpfloat_with_epsilon(lf_steeds_get_ride_factor(t->steeds, LF_TRANSPORT_MODE_HORSE), plain, 1e-9);
+}
+
 static void
 test_follow_and_park(
 	St            *t,
@@ -1385,6 +1429,7 @@ main(
 	g_test_add_func("/steeds/yards-lay-out", test_yards_lay_out);
 	g_test_add("/steeds/owning", St, NULL, st_setup, test_owning, st_teardown);
 	g_test_add("/steeds/speed-effects", St, NULL, st_setup, test_speed_effects, st_teardown);
+	g_test_add("/steeds/rare-mount", St, NULL, st_setup, test_rare_mount, st_teardown);
 	g_test_add("/steeds/follow-and-park", St, NULL, st_setup, test_follow_and_park, st_teardown);
 	g_test_add("/steeds/wagons-and-cargo", St, NULL, st_setup, test_wagons_and_cargo, st_teardown);
 	g_test_add("/steeds/yard-purchase", St, NULL, st_setup, test_yard_purchase, st_teardown);

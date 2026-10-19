@@ -40,13 +40,13 @@ The behaviour of jefetienne's World Tooltips mod for Daggerfall Unity (MIT), re-
 |------+------+-------+--------+--------|
 | =loot= | =lf_loot_system_pick()=: a treasure pile, dropped items, shelves, a container | the container's name, else "Treasure", "Dropped items", "Shelves", "Container" | Search; Search; Examine | "3 items", "1 item", "Empty" |
 | =corpse= | a body (container of kind corpse) | the foe's name ("Rat"), else "Body" | Search; Search; Examine | the items |
-| =person= | =lf_npc_manager_pick()= | the person's name, else "Guard" or "Townsperson" | Talk; Pickpocket; Examine | "Guard" for the watch |
+| =person= | =lf_npc_manager_pick()= | the person's name, else "Guard", the trade ("Shopkeeper", "Banker", "Innkeeper", "Guild member") or race and gender ("Dark Elf woman"), "Townsperson" when even that is unknown (gaps) | Talk; Pickpocket; Examine | "Guard" for the watch |
 | =enemy= | =lf_entity_manager_raycast()= (living monsters and class enemies) | the foe's name | none | "Level 4" |
 | =door= | an action door (=lf_activation_probe()=) | "Door" | Open / Close, Try when locked; Pick the lock; Examine | "Locked" |
 | =building= | a building's door outside | its name from the building directory ("The Rusty Relic", "Residence") | Enter, nothing when shut; Pick the lock; Examine | "Closed" (=lf_building_directory_is_door_locked()=) |
 | =exit= | a static door inside a dungeon or building | "Exit" | Leave; Leave; Examine | |
 | =entrance= | a dungeon's entrance outside | the location's name | Enter; Enter; Examine | "Dungeon" |
-| =action= | a lever or other action object | "Mechanism" | Use; Use; Examine | |
+| =action= | a lever or other action object | named for what the action does (gaps): "Lever", "Gate", "Sliding panel", "Portal", "Trap", "Door lever", "Inscription"; "Mechanism" for the rest | Use; Use; Examine | |
 | =ladder= | a ladder | "Ladder" | Climb; Climb; Examine | |
 
 A candidate counts only when no wall is nearer along the ray.  =in_reach= says whether activating would reach it (the tooltip greys the action line otherwise).  The texts are librefall's own.
@@ -93,6 +93,8 @@ M13 (U13.3): with =hunts.enabled= and a hunt under way, =HudHuntTracker= (=...Ba
 * The status piece (G9)
 
 =HudStatus= ("status" in the layout editor, bottom left by default) shows, while they apply, the respawn penalty ("Weakened 4:12 (-8)", =lf_combat_feel_get_debuff_remaining()=) and the healing supply's cooldown ("Supplies in 9s", =lf_combat_feel_get_cooldown()=), two lines of =HudStatusRow0= and =HudStatusRow1=; hidden when neither applies or a window is open.
+
+Gaps (G10): two more kinds of number, each behind its own option.  =ui.hit-number-misses=: a blow of the player's that misses (the melee's =miss= signal) puts a grey "Miss" on the foe, or two metres ahead for a swing at thin air.  =ui.hit-number-heals=: health the player gets back (the HUD notes the player's health every tick) rises as a green "+N" at the feet.  Both need =ui.hit-numbers=.
 
 * The interaction mode wheel
 

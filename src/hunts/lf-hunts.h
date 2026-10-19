@@ -194,15 +194,87 @@ lf_hunts_is_enabled(LfHunts *self);
 /* --- the board --- */
 
 /**
+ * lf_hunts_get_lair_dungeon:
+ * @self: an #LfHunts
+ * @out_name: (out) (optional) (transfer none): the dungeon's name
+ * @out_map_x: (out) (optional): its map pixel
+ * @out_map_y: (out) (optional): its map pixel
+ *
+ * Gaps (G10, hunts.dungeon-lairs): the dungeon the hunt's prey lairs in:
+ * the nearest dungeon within two map pixels of the lair.  Revealed, the
+ * lair moves to it (the pins and the tracker lead there) and the prey
+ * waits inside, standing deep in it when the player enters.
+ *
+ * Returns: %FALSE with the option off, without a hunt, or no dungeon near
+ */
+gboolean
+lf_hunts_get_lair_dungeon(
+	LfHunts      *self,
+	const gchar **out_name,
+	gint         *out_map_x,
+	gint         *out_map_y
+);
+
+/**
  * lf_hunts_board_available:
  * @self: an #LfHunts
  *
  * Returns: %TRUE where the player may read a hunt board: inside a
- *   tavern or a guild hall (anywhere with hunts.board-anywhere), with
- *   hunts.enabled
+ *   tavern or a guild hall, (gaps) within %LF_HUNTS_BOARD_REACH of the
+ *   town bulletin board last used for the hunts (lf_hunts_use_board()),
+ *   anywhere with hunts.board-anywhere; with hunts.enabled
  */
 gboolean
 lf_hunts_board_available(LfHunts *self);
+
+/**
+ * LF_HUNTS_BOARD_REACH:
+ *
+ * Gaps (G10): metres from a town bulletin board within which its hunt
+ * board is read.
+ */
+#define LF_HUNTS_BOARD_REACH (4.0f)
+
+/**
+ * lf_hunts_use_board:
+ * @self: an #LfHunts
+ * @centre: (array fixed-size=3): the bulletin board's centre (engine)
+ *
+ * Gaps (G10): the hunt board as a world object.  The town's bulletin
+ * boards carry the hunters' notices: activating one in reach (the
+ * session's activate hook does it) records the board, so
+ * lf_hunts_board_available() holds near it, and emits
+ * #LfHunts::board-requested for the windows.
+ *
+ * Returns: %FALSE with hunts off
+ */
+gboolean
+lf_hunts_use_board(
+	LfHunts      *self,
+	const gfloat *centre
+);
+
+/**
+ * lf_hunts_get_board_point:
+ * @self: an #LfHunts
+ * @out_centre: (out caller-allocates) (array fixed-size=3) (optional):
+ *   the centre of the bulletin board last used
+ *
+ * Returns: %TRUE once a bulletin board was used
+ */
+gboolean
+lf_hunts_get_board_point(
+	LfHunts *self,
+	gfloat  *out_centre
+);
+
+/**
+ * LfHunts::board-requested:
+ * @hunts: the #LfHunts
+ *
+ * Gaps (G10): a town bulletin board was used with hunts on; the windows
+ * offer its news and its hunt board.
+ */
 
 /**
  * lf_hunts_list_board:
@@ -642,6 +714,41 @@ lf_hunts_vendor_buy(
 	LfItem   **out_item,
 	GError   **error
 );
+
+/**
+ * lf_hunts_set_vendor_slot:
+ * @self: an #LfHunts
+ * @slot: the armour slot the vendor's armour wares are made in
+ *
+ * Gaps (G10): "Rare armour" and "Epic armour" used to be a random piece;
+ * with a slot chosen they are a cuirass, gauntlets, greaves, a pauldron, a
+ * helm, boots or a shield (the board window's slot button; scripts pass it
+ * to lf.hunts.buy()).  %LF_HUNT_ARMOR_ANY is the old random piece.  Not
+ * saved: it is a preference of the window.
+ */
+void
+lf_hunts_set_vendor_slot(
+	LfHunts         *self,
+	LfHuntArmorSlot  slot
+);
+
+/**
+ * lf_hunts_get_vendor_slot:
+ * @self: an #LfHunts
+ *
+ * Returns: the armour slot the vendor's armour wares are made in
+ */
+LfHuntArmorSlot
+lf_hunts_get_vendor_slot(LfHunts *self);
+
+/**
+ * lf_hunt_armor_slot_get_label:
+ * @slot: a slot
+ *
+ * Returns: (transfer none): its name ("Any piece", "Helm", ...)
+ */
+const gchar *
+lf_hunt_armor_slot_get_label(LfHuntArmorSlot slot);
 
 /* --- the tick and the state --- */
 

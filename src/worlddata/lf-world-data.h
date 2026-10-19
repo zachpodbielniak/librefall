@@ -93,6 +93,9 @@ GType lf_world_data_format_get_type(void) G_GNUC_CONST;
  *   `locationnew-NAME-REGION.json` (nick "new-location")
  * @LF_WORLD_DATA_KIND_BUILDING: one building of an RMB block,
  *   `NAME.RMB-INDEX-buildingRECORD.json` (nick "building")
+ * @LF_WORLD_DATA_KIND_STATIONS: librefall's crafting station records,
+ *   `stations-NAME.json` (nick "stations"; gaps G10, not a Daggerfall
+ *   Unity file): stations placed in building interiors
  *
  * What a world-data file replaces or adds.
  */
@@ -100,11 +103,73 @@ typedef enum {
 	LF_WORLD_DATA_KIND_BLOCK,
 	LF_WORLD_DATA_KIND_LOCATION,
 	LF_WORLD_DATA_KIND_NEW_LOCATION,
-	LF_WORLD_DATA_KIND_BUILDING
+	LF_WORLD_DATA_KIND_BUILDING,
+	LF_WORLD_DATA_KIND_STATIONS
 } LfWorldDataKind;
 
 GType lf_world_data_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_WORLD_DATA_KIND (lf_world_data_kind_get_type())
+
+/* ------------------------------------------------------------------ */
+/* LfWorldDataStation (gaps, G10)                                      */
+/* ------------------------------------------------------------------ */
+
+#define LF_TYPE_WORLD_DATA_STATION (lf_world_data_station_get_type())
+
+/**
+ * LfWorldDataStation:
+ * @station: the professions table's station id ("forge", "hearth", ...)
+ * @block: (nullable): the RMB block whose building interior holds it
+ *   (upper case), %NULL for the interiors of every block
+ * @record: the building's subrecord in @block, -1 for every building
+ * @location: (nullable): only in this location (by name), %NULL anywhere
+ * @position: where it stands in the interior, in the block's record
+ *   units (as RMB model and flat records place things: x, y down, z)
+ *
+ * One crafting station record of a `stations-NAME.json` world-data file
+ * (gaps, G10: M13's world-data station records): the professions place
+ * the stations of the interior the player enters.  A plain boxed copy.
+ */
+typedef struct {
+	gchar  *station;
+	gchar  *block;
+	gint    record;
+	gchar  *location;
+	gfloat  position[3];
+} LfWorldDataStation;
+
+GType
+lf_world_data_station_get_type(void) G_GNUC_CONST;
+
+/**
+ * lf_world_data_station_copy:
+ * @self: a station record
+ *
+ * Returns: (transfer full): a copy
+ */
+LfWorldDataStation *
+lf_world_data_station_copy(const LfWorldDataStation *self);
+
+/**
+ * lf_world_data_station_free:
+ * @self: (nullable): a station record
+ */
+void
+lf_world_data_station_free(LfWorldDataStation *self);
+
+/**
+ * lf_world_data_station_to_engine:
+ * @self: a station record
+ * @out: (out caller-allocates) (array fixed-size=3): its position in the
+ *   interior's engine space (as the interior builder converts records)
+ */
+void
+lf_world_data_station_to_engine(
+	const LfWorldDataStation *self,
+	gfloat                   *out
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfWorldDataStation, lf_world_data_station_free)
 
 /* ------------------------------------------------------------------ */
 /* LfWorldDataBuilding                                                 */
@@ -290,7 +355,8 @@ lf_world_data_get_for_vfs(LfVfs *vfs);
  * Classifies a file by Daggerfall Unity's naming:
  * `NAME.RMB[variant].json`, `NAME.RDB[variant].json`,
  * `location-R-I[variant].json`, `locationnew-NAME-R[variant].json` and
- * `NAME.RMB-I-buildingN[variant].json`; `.yaml` and `.yml` stand for
+ * `NAME.RMB-I-buildingN[variant].json`, and librefall's own
+ * `stations-NAME.json` (gaps); `.yaml` and `.yml` stand for
  * the same files written as YAML.  `region-R.json` (defined but never
  * read by Daggerfall Unity) is not a world-data file here either.
  *
@@ -496,6 +562,61 @@ lf_world_data_add_building(
 	LfWorldDataBuilding *building,
 	const gchar         *owner,
 	gint                 priority
+);
+
+/**
+ * lf_world_data_add_stations:
+ * @self: a registry
+ * @name: the file's NAME (`stations-NAME.json`); a later registration of
+ *   the same name by the same owner replaces it, other owners' by priority
+ * @stations: (element-type LfWorldDataStation): the records (copied)
+ * @owner: who registers them
+ * @priority: higher wins, or %LF_WORLD_DATA_PRIORITY_OWNER
+ *
+ * Gaps (G10): registers a station file programmatically.
+ */
+void
+lf_world_data_add_stations(
+	LfWorldData *self,
+	const gchar *name,
+	GPtrArray   *stations,
+	const gchar *owner,
+	gint         priority
+);
+
+/**
+ * lf_world_data_list_stations:
+ * @self: a registry
+ * @block_name: (nullable): the interior's RMB block
+ * @record: the building's subrecord
+ * @location: (nullable): the location's name
+ *
+ * Gaps (G10): the station records of the winning `stations-NAME` files
+ * that stand in this building's interior (their block and record, or
+ * every block or building, and their location or none).
+ *
+ * Returns: (transfer full) (element-type LfWorldDataStation): copies, in
+ *   file name order then file order
+ */
+GPtrArray *
+lf_world_data_list_stations(
+	LfWorldData *self,
+	const gchar *block_name,
+	guint        record,
+	const gchar *location
+);
+
+/**
+ * lf_world_data_stations_file_name:
+ * @name: the station file's name part
+ * @format: JSON or YAML
+ *
+ * Returns: (transfer full): `stations-NAME.json` (or `.yaml`)
+ */
+gchar *
+lf_world_data_stations_file_name(
+	const gchar       *name,
+	LfWorldDataFormat  format
 );
 
 /**

@@ -21,6 +21,7 @@
 #include "formats/lf-woods-file.h"
 #include "formats/lf-blocks-file.h"
 #include "world/lf-scene.h"
+#include "world/lf-location-builder.h"
 #include "world/lf-terrain-sampler.h"
 #include "world/lf-world-time.h"
 #include "world/lf-streaming-plan.h"
@@ -222,6 +223,22 @@ lf_overworld_get_world_time(LfOverworld *self);
  */
 guint
 lf_overworld_get_load_budget(LfOverworld *self);
+
+/**
+ * lf_overworld_set_building_tint:
+ * @self: an #LfOverworld
+ * @func: (nullable) (scope call): a building's tint, %NULL for none
+ * @user_data: the data for @func
+ *
+ * Gaps (G10): the map pixels built from now on draw the buildings @func
+ * names darker (lf_world_set_building_tint() sets it for the world).
+ */
+void
+lf_overworld_set_building_tint(
+	LfOverworld        *self,
+	LfBuildingTintFunc  func,
+	gpointer            user_data
+);
 
 /**
  * lf_overworld_set_threaded:
