@@ -1193,6 +1193,11 @@ on_message(
 			lf_server_relay_target(self, lf_server_identity_get_account(peer->identity), payload);
 			break;
 		}
+		/* tab targeting: what a player targets by id, for its room */
+		if (opcode == LF_ONLINE_OPCODE_TARGET_UNIT) {
+			lf_server_relay_unit_target(self, lf_server_identity_get_account(peer->identity), payload);
+			break;
+		}
 		/* U19.1: the group finder */
 		if (lf_server_finder_handle(self->finder, lf_server_identity_get_account(peer->identity),
 		                            opcode, payload))

@@ -564,6 +564,227 @@ update_target(
 	set_shown(root, TRUE);
 }
 
+/* --- tab targeting: the target, its target, the focus --- */
+
+#define SMALL_W (84.0f)
+
+/* the colour of a unit's name: hostile red, neutral gold, friendly green */
+static void
+unit_color(
+	const LfTargetUnit *unit,
+	gfloat             *rgb
+){
+	switch (unit->reaction) {
+	case LF_TARGET_REACTION_HOSTILE:
+		rgb[0] = 1.0f; rgb[1] = 0.55f; rgb[2] = 0.45f;
+		break;
+	case LF_TARGET_REACTION_FRIENDLY:
+		rgb[0] = 0.55f; rgb[1] = 0.95f; rgb[2] = 0.55f;
+		break;
+	case LF_TARGET_REACTION_NEUTRAL:
+	default:
+		rgb[0] = 0.95f; rgb[1] = 0.85f; rgb[2] = 0.4f;
+		break;
+	}
+}
+
+/* "Name  (12)", "Name" when the level is unknown; "Name (dead)" */
+static gchar *
+unit_title(const LfTargetUnit *unit)
+{
+	const gchar *name;
+
+	name = unit->name != NULL && *unit->name != '\0' ? unit->name : LF_TR("Unknown");
+	if (unit->dead)
+		return g_strdup_printf(LF_TR("%s (dead)"), name);
+	if (unit->level > 0)
+		return g_strdup_printf("%s  (%d)", name, unit->level);
+	return g_strdup(name);
+}
+
+/* a small frame (the target-of-target, the focus): its name and bar */
+static void
+update_small_frame(
+	LfUiManager        *ui,
+	const gchar        *root_name,
+	const gchar        *caption,
+	const LfTargetUnit *unit,
+	gfloat              scale
+){
+	g_autofree gchar *name_part = g_strdup_printf("%sName", root_name);
+	g_autofree gchar *bar_part = g_strdup_printf("%sBar", root_name);
+	g_autofree gchar *bar_back_part = g_strdup_printf("%sBarBack", root_name);
+	g_autofree gchar *back_part = g_strdup_printf("%sBack", root_name);
+	g_autofree gchar *title = NULL;
+	g_autofree gchar *line = NULL;
+	LfUiFrame *root;
+	LfUiFrame *text;
+	LfUiFrame *bar;
+	gfloat rgb[3];
+	gfloat width;
+	gfloat health;
+	gfloat y;
+
+	root = part(ui, root_name, LF_TYPE_UI_FRAME);
+	if (root == NULL)
+		return;
+	if (unit == NULL) {
+		set_shown(root, FALSE);
+		return;
+	}
+	width = SMALL_W * scale;
+	title = unit_title(unit);
+	line = caption != NULL ? g_strdup_printf("%s %s", caption, title) : g_strdup(title);
+	text = part(ui, name_part, LF_TYPE_UI_FONT_STRING);
+	set_text(text, line, scale * 0.85f);
+	place_line(text, 0.0f, 1.0f, width, scale * 0.85f);
+	unit_color(unit, rgb);
+	if (text != NULL)
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(text), rgb[0], rgb[1], rgb[2], 1.0f);
+	y = 1.0f + LINE_H * scale * 0.85f + 1.0f;
+	health = unit->dead ? 0.0f : unit->health < 0.0f ? 1.0f : unit->health;
+	if (part(ui, bar_back_part, LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_win_place(part(ui, bar_back_part, LF_TYPE_UI_FRAME), 3.0f, y, width - 6.0f, 3.0f);
+	bar = part(ui, bar_part, LF_TYPE_UI_TEXTURE);
+	if (bar != NULL) {
+		lf_ui_win_place(bar, 3.0f, y, MAX((width - 6.0f) * health, 0.01f), 3.0f);
+		set_shown(bar, health > 0.0f);
+	}
+	lf_ui_frame_set_size(root, width, y + 5.0f);
+	if (part(ui, back_part, LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_win_place(part(ui, back_part, LF_TYPE_UI_FRAME), 0.0f, 0.0f, width, y + 5.0f);
+	set_shown(root, TRUE);
+}
+
+/*
+ * update_tab_frames:
+ * With combat.tab-targeting the target frame shows the targeting's
+ * target (a foe, a person or another player) until it is cleared, its
+ * level and rank, a hint line with the targeting keys (the pad's glyphs
+ * while the pad is in use) and whether auto-attack is on; the
+ * target-of-target and the focus have small frames of their own.
+ * Returns TRUE when it drew the target frame (the look rule's frame
+ * stays out of it).
+ */
+static gboolean
+update_tab_frames(
+	LfUiManager *ui,
+	LfSession   *session,
+	LfHud       *hud,
+	gboolean     free_view,
+	gfloat       scale
+){
+	g_autoptr(LfTargetUnit) target = NULL;
+	g_autoptr(LfTargetUnit) of = NULL;
+	g_autoptr(LfTargetUnit) focus = NULL;
+	g_autofree gchar *title = NULL;
+	g_autofree gchar *hint = NULL;
+	g_autofree gchar *next_label = NULL;
+	g_autofree gchar *attack_label = NULL;
+	LfTargeting *targeting;
+	LfKeyBindings *keys;
+	LfUiFrame *root;
+	LfUiFrame *line;
+	LfUiFrame *bar;
+	const gchar *key;
+	gfloat rgb[3];
+	gfloat health;
+	gfloat width;
+	gfloat y;
+	gboolean shown;
+
+	targeting = session != NULL ? lf_targeting_get_for_session(session) : NULL;
+	shown = targeting != NULL && lf_targeting_is_enabled(targeting) && free_view &&
+	        hud != NULL && lf_hud_is_enabled(hud, "ui-target-frame");
+	if (targeting == NULL || !lf_targeting_is_enabled(targeting)) {
+		set_shown(part(ui, "HudTargetOfTarget", LF_TYPE_UI_FRAME), FALSE);
+		set_shown(part(ui, "HudFocusFrame", LF_TYPE_UI_FRAME), FALSE);
+		set_shown(part(ui, "HudTargetFrameHint", LF_TYPE_UI_FRAME), FALSE);
+		return FALSE;
+	}
+	if (shown) {
+		target = lf_targeting_get_target_unit(targeting);
+		of = lf_targeting_get_target_of_target(targeting);
+		focus = lf_targeting_get_focus_unit(targeting);
+	}
+	update_small_frame(ui, "HudTargetOfTarget", LF_TR("Targets"), target != NULL ? of : NULL, scale);
+	update_small_frame(ui, "HudFocusFrame", LF_TR("Focus:"), focus, scale);
+
+	root = part(ui, "HudTargetFrame", LF_TYPE_UI_FRAME);
+	if (root == NULL)
+		return TRUE;
+	if (target == NULL) {
+		set_shown(root, FALSE);
+		return TRUE;
+	}
+	width = TARGET_W * scale;
+
+	/* --- the name and level, coloured by how it stands --- */
+	title = unit_title(target);
+	line = part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING);
+	set_text(line, title, scale);
+	place_line(line, 0.0f, 2.0f, width, scale);
+	unit_color(target, rgb);
+	if (line != NULL)
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(line), rgb[0], rgb[1], rgb[2], 1.0f);
+	y = 2.0f + LINE_H * scale + 1.0f;
+
+	/* --- the rank, in its colour --- */
+	line = part(ui, "HudTargetFrameBadge", LF_TYPE_UI_FONT_STRING);
+	if (line != NULL) {
+		if (target->rank != NULL) {
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(line), 0.98f, 0.82f, 0.3f, 0.95f);
+			set_text(line, target->rank, scale * 0.85f);
+			place_line(line, 0.0f, y, width, scale * 0.85f);
+			set_shown(line, TRUE);
+			y += LINE_H * scale * 0.85f + 1.0f;
+		} else {
+			set_text(line, NULL, scale);
+			set_shown(line, FALSE);
+		}
+	}
+
+	/* --- the health bar (unknown: full) --- */
+	health = target->dead ? 0.0f : target->health < 0.0f ? 1.0f : target->health;
+	if (part(ui, "HudTargetFrameBarBack", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_win_place(part(ui, "HudTargetFrameBarBack", LF_TYPE_UI_FRAME), 4.0f, y, width - 8.0f, 5.0f);
+	bar = part(ui, "HudTargetFrameBar", LF_TYPE_UI_TEXTURE);
+	if (bar != NULL) {
+		lf_ui_win_place(bar, 4.0f, y, MAX((width - 8.0f) * health, 0.01f), 5.0f);
+		set_shown(bar, health > 0.0f);
+	}
+	y += 7.0f;
+
+	/* --- the keys: next target and auto-attack (pad glyphs on a pad) --- */
+	keys = lf_key_bindings_get_for_session(session);
+	key = keys != NULL ? pad_or_key(ui, keys, "target-next") : NULL;
+	next_label = key != NULL ? lf_key_bindings_key_label(key) : NULL;
+	key = keys != NULL ? pad_or_key(ui, keys, "auto-attack") : NULL;
+	attack_label = key != NULL ? lf_key_bindings_key_label(key) : NULL;
+	if (lf_targeting_is_attacking(targeting))
+		hint = g_strdup_printf(LF_TR("Attacking  [%s] stop"), attack_label != NULL ? attack_label : "-");
+	else if (target->reaction == LF_TARGET_REACTION_HOSTILE && !target->dead)
+		hint = g_strdup_printf(LF_TR("[%s] next  [%s] attack"), next_label != NULL ? next_label : "-",
+		                       attack_label != NULL ? attack_label : "-");
+	else
+		hint = g_strdup_printf(LF_TR("[%s] next"), next_label != NULL ? next_label : "-");
+	line = part(ui, "HudTargetFrameHint", LF_TYPE_UI_FONT_STRING);
+	if (line != NULL) {
+		set_text(line, hint, scale * 0.75f);
+		place_line(line, 0.0f, y, width, scale * 0.75f);
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(line), lf_targeting_is_attacking(targeting) ? 1.0f : 0.7f,
+		                            lf_targeting_is_attacking(targeting) ? 0.45f : 0.68f, 0.4f, 1.0f);
+		set_shown(line, TRUE);
+		y += LINE_H * scale * 0.75f + 1.0f;
+	}
+
+	lf_ui_frame_set_size(root, width, y + 1.0f);
+	if (part(ui, "HudTargetFrameBack", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_win_place(part(ui, "HudTargetFrameBack", LF_TYPE_UI_FRAME), 0.0f, 0.0f, width, y + 1.0f);
+	set_shown(root, TRUE);
+	return TRUE;
+}
+
 /* --- the pickup feed --- */
 
 static void
@@ -958,7 +1179,9 @@ lf_ui_hud_pieces_update(
 
 	update_tooltip(ui, session, hud, free_view, scale);
 	update_quick_loot(ui, session, hud, free_view, scale);
-	update_target(ui, hud, free_view, scale);
+	/* tab targeting: the targeting's frames, else the look rule's */
+	if (!update_tab_frames(ui, session, hud, free_view, scale))
+		update_target(ui, hud, free_view, scale);
 	update_feed(ui, hud, free_view, scale);
 	update_numbers(ui, state, hud, free_view, scale);
 	update_flash(ui, state, hud);
@@ -1115,6 +1338,33 @@ lf_ui_hud_pieces_install(
 		if (child != NULL)
 			lf_ui_frame_set_level(child, lf_ui_frame_get_level(piece) + 1);
 		child = fill(w, piece, "HudTargetFrameBar", 0.82f, 0.1f, 0.08f, 1.0f, &local);
+		if (child != NULL)
+			lf_ui_frame_set_level(child, lf_ui_frame_get_level(piece) + 2);
+		/* tab targeting: the keys and the auto-attack state */
+		child = text_line(w, piece, "HudTargetFrameHint", LF_UI_JUSTIFY_CENTER, &local);
+		if (child != NULL)
+			lf_ui_frame_hide(child);
+	}
+
+	/* --- tab targeting: the target-of-target and the focus --- */
+	for (i = 0; i < 2 && local == NULL; i++) {
+		const gchar *base = i == 0 ? "HudTargetOfTarget" : "HudFocusFrame";
+		g_autofree gchar *back = g_strdup_printf("%sBack", base);
+		g_autofree gchar *name = g_strdup_printf("%sName", base);
+		g_autofree gchar *bar_back = g_strdup_printf("%sBarBack", base);
+		g_autofree gchar *bar = g_strdup_printf("%sBar", base);
+
+		piece = make(w, LF_N("Frame"), base, root, &local);
+		if (piece == NULL)
+			break;
+		lf_ui_frame_set_size(piece, SMALL_W, LINE_H + 8.0f);
+		lf_ui_frame_hide(piece);
+		fill(w, piece, back, 0.05f, 0.04f, 0.04f, 0.66f, &local);
+		text_line(w, piece, name, LF_UI_JUSTIFY_CENTER, &local);
+		child = fill(w, piece, bar_back, 0.18f, 0.03f, 0.03f, 0.95f, &local);
+		if (child != NULL)
+			lf_ui_frame_set_level(child, lf_ui_frame_get_level(piece) + 1);
+		child = fill(w, piece, bar, 0.82f, 0.1f, 0.08f, 1.0f, &local);
 		if (child != NULL)
 			lf_ui_frame_set_level(child, lf_ui_frame_get_level(piece) + 2);
 	}

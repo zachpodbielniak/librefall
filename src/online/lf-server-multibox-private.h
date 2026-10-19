@@ -32,6 +32,24 @@ lf_server_relay_target(
 	GVariant    *payload
 );
 
+/*
+ * lf_server_relay_unit_target:
+ * Tab targeting: a validated %LF_ONLINE_OPCODE_TARGET_UNIT from a playing
+ * @account.  The server never trusts it: a foe must be one of the
+ * sender's running room, a player one in the same room; anything else is
+ * dropped.  It is sent on as %LF_ONLINE_OPCODE_UNIT_TARGET (the sender's
+ * body id first) to every other player of the room, so their frames show
+ * the target-of-target and their /assist finds the same unit by id.  It
+ * decides nothing: blows and spells stay the world's own.
+ * Returns: the players it was sent to
+ */
+guint
+lf_server_relay_unit_target(
+	LfServer    *server,
+	const gchar *account,
+	GVariant    *payload
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_MULTIBOX_PRIVATE_H */

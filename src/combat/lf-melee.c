@@ -107,6 +107,9 @@ struct _LfMelee {
 	gboolean           charge_next;   /* the swing being started is charged */
 	LfWeaponTechnique  technique;     /* of the current swing */
 	gboolean           was_staggered;
+
+	/* --- tab targeting: the target a swing's hit prefers --- */
+	GWeakRef           aim;
 };
 
 /*
@@ -150,6 +153,7 @@ lf_melee_dispose(GObject *object)
 	g_clear_weak_pointer(&self->session);
 	g_clear_weak_pointer(&self->blood_scene);
 	g_clear_object(&self->swing_weapon);
+	g_weak_ref_set(&self->aim, NULL);
 	G_OBJECT_CLASS(lf_melee_parent_class)->dispose(object);
 }
 
@@ -162,6 +166,7 @@ lf_melee_finalize(GObject *object)
 	g_array_unref(self->gesture);
 	g_array_unref(self->blood);
 	g_array_unref(self->arrows);
+	g_weak_ref_clear(&self->aim);
 	G_OBJECT_CLASS(lf_melee_parent_class)->finalize(object);
 }
 
@@ -218,6 +223,7 @@ lf_melee_init(LfMelee *self)
 	self->direction = LF_SWING_DIRECTION_NONE;
 	self->swing_type = LF_WEAPON_TYPE_MELEE;
 	self->screen_size = 1.0f;
+	g_weak_ref_init(&self->aim, NULL);
 }
 
 LfMelee *
@@ -535,6 +541,74 @@ arc_target(
 	if (best != NULL && out_distance != NULL)
 		*out_distance = best_distance;
 	return best;
+}
+
+/*
+ * aim_target_in_reach:
+ * Tab targeting: the target the swing prefers when it is alive, within
+ * the swing's reach of the eye (the cylinder's surface), within
+ * LF_TARGETING_FACING_DEGREES of the look and not behind a wall.  Only
+ * the aim changes: the roll and the damage stay the swing's own.
+ */
+static gboolean
+aim_target_in_reach(
+	LfCollisionWorld *collision,
+	LfEntity         *target,
+	const gfloat     *eye,
+	const gfloat     *forward,
+	gfloat           *out_distance,
+	gfloat           *out_point
+){
+	gfloat feet[3];
+	gfloat point[3];
+	gfloat dir[3];
+	gfloat dx;
+	gfloat dz;
+	gfloat horizontal;
+	gfloat flat;
+	gfloat reach;
+	gfloat length;
+
+	if (target == NULL || lf_entity_is_dead(target))
+		return FALSE;
+	reach = LF_MELEE_REACH + LF_MELEE_SPHERE_RADIUS;
+	lf_entity_get_position(target, feet);
+	dx = feet[0] - eye[0];
+	dz = feet[2] - eye[2];
+	horizontal = sqrtf(dx * dx + dz * dz);
+	if (MAX(horizontal - LF_ENEMY_AI_RADIUS, 0.0f) > reach)
+		return FALSE;
+	if (eye[1] < feet[1] - reach || eye[1] > feet[1] + LF_MELEE_TARGET_HEIGHT + reach)
+		return FALSE;
+	flat = sqrtf(forward[0] * forward[0] + forward[2] * forward[2]);
+	if (horizontal > LF_ENEMY_AI_RADIUS && flat > 1e-3f &&
+	    (dx * forward[0] + dz * forward[2]) / (horizontal * flat) < cosf(DEG2RAD((gfloat)LF_TARGETING_FACING_DEGREES)))
+		return FALSE;
+	/* the nearest point of its cylinder at eye height */
+	if (horizontal > 1e-4f) {
+		point[0] = feet[0] - dx / horizontal * MIN(LF_ENEMY_AI_RADIUS, horizontal);
+		point[2] = feet[2] - dz / horizontal * MIN(LF_ENEMY_AI_RADIUS, horizontal);
+	} else {
+		point[0] = feet[0];
+		point[2] = feet[2];
+	}
+	point[1] = CLAMP(eye[1], feet[1], feet[1] + LF_MELEE_TARGET_HEIGHT);
+	dir[0] = point[0] - eye[0];
+	dir[1] = point[1] - eye[1];
+	dir[2] = point[2] - eye[2];
+	length = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	if (length > reach)
+		return FALSE;
+	if (length > 1e-4f) {
+		dir[0] /= length;
+		dir[1] /= length;
+		dir[2] /= length;
+		if (blocked(collision, eye, dir, length))
+			return FALSE;
+	}
+	*out_distance = length;
+	memcpy(out_point, point, sizeof(point));
+	return TRUE;
 }
 
 LfEntity *
@@ -1445,6 +1519,10 @@ resolve_hit(LfMelee *self)
 			memset(&flight, 0, sizeof(flight));
 			memcpy(flight.position, eye, sizeof(flight.position));
 			memcpy(flight.direction, forward, sizeof(flight.direction));
+			/* tab targeting: the arrow flies at the target */
+			if (lf_targeting_get_for_session(self->session) != NULL)
+				(void)lf_targeting_get_aim(lf_targeting_get_for_session(self->session), flight.position,
+				                           flight.direction, (gfloat)LF_TARGETING_SHOOT_RANGE);
 			/* M14 (U14.7): a VR controller aims the arrow */
 			(void)lf_session_get_aim_ray(self->session, flight.position, flight.direction);
 			flight.tick = self->tick;
@@ -1458,10 +1536,18 @@ resolve_hit(LfMelee *self)
 	}
 
 	if (entities != NULL) {
+		g_autoptr(LfEntity) aim = NULL;
 		LfEntity *found;
 
-		found = lf_melee_find_target(entities, collision, LF_ENTITY(player), eye, forward,
-		                             &distance, point);
+		/* tab targeting: the target first, when the swing can reach it */
+		aim = (LfEntity *)g_weak_ref_get(&self->aim);
+		found = NULL;
+		if (aim != NULL && aim != LF_ENTITY(player) &&
+		    aim_target_in_reach(collision, aim, eye, forward, &distance, point))
+			found = aim;
+		if (found == NULL)
+			found = lf_melee_find_target(entities, collision, LF_ENTITY(player), eye, forward,
+			                             &distance, point);
 		/* M12 (combat.techniques): the lunge reaches further along the look */
 		if (found == NULL && self->technique == LF_WEAPON_TECHNIQUE_LUNGE) {
 			gfloat reach;
@@ -2202,4 +2288,29 @@ lf_melee_attack_technique(
 
 	self->charge_next = TRUE;
 	return start_swing(self, direction);
+}
+
+/* --- tab targeting --- */
+
+void
+lf_melee_set_aim_target(
+	LfMelee  *self,
+	LfEntity *target
+){
+	g_return_if_fail(LF_IS_MELEE(self));
+	g_return_if_fail(target == NULL || LF_IS_ENTITY(target));
+	g_weak_ref_set(&self->aim, target);
+}
+
+LfEntity *
+lf_melee_get_aim_target(LfMelee *self)
+{
+	LfEntity *target;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), NULL);
+	/* the session's entity manager keeps it alive while it is in the world */
+	target = (LfEntity *)g_weak_ref_get(&self->aim);
+	if (target != NULL)
+		g_object_unref(target);
+	return target;
 }

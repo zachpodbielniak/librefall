@@ -383,6 +383,45 @@ test_opcodes(void)
 	g_assert_cmpuint(lf_online_opcode_get_limit(63), ==, 0);
 }
 
+/* tab targeting: the target by the realm's id */
+static void
+test_unit_target(void)
+{
+	static const struct {
+		guint8   kind;
+		guint64  id;
+		gboolean ok;
+	} cases[] = {
+		{ LF_ONLINE_UNIT_TARGET_NONE, 0, TRUE },
+		{ LF_ONLINE_UNIT_TARGET_FOE, 42, TRUE },
+		{ LF_ONLINE_UNIT_TARGET_PLAYER, 7, TRUE },
+		{ LF_ONLINE_UNIT_TARGET_NONE, 5, FALSE },     /* an id without a kind */
+		{ LF_ONLINE_UNIT_TARGET_FOE, 0, FALSE },      /* a kind without an id */
+		{ 9, 3, FALSE }                               /* an unknown kind */
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(cases); i++) {
+		g_autoptr(GVariant) client = NULL;
+		g_autoptr(GVariant) server = NULL;
+
+		client = g_variant_ref_sink(g_variant_new("(yt)", cases[i].kind, cases[i].id));
+		server = g_variant_ref_sink(g_variant_new("(tyt)", G_GUINT64_CONSTANT(11), cases[i].kind, cases[i].id));
+		g_assert_cmpint(lf_online_validate(LF_ONLINE_OPCODE_TARGET_UNIT, client, NULL), ==, cases[i].ok);
+		g_assert_cmpint(lf_online_validate(LF_ONLINE_OPCODE_UNIT_TARGET, server, NULL), ==, cases[i].ok);
+	}
+	/* the relayed one names a body */
+	{
+		g_autoptr(GVariant) nobody = NULL;
+
+		nobody = g_variant_ref_sink(g_variant_new("(tyt)", G_GUINT64_CONSTANT(0),
+		                                          (guint8)LF_ONLINE_UNIT_TARGET_FOE, G_GUINT64_CONSTANT(4)));
+		g_assert_false(lf_online_validate(LF_ONLINE_OPCODE_UNIT_TARGET, nobody, NULL));
+	}
+	g_assert_true(lf_online_opcode_is_from_client(LF_ONLINE_OPCODE_TARGET_UNIT));
+	g_assert_false(lf_online_opcode_is_from_client(LF_ONLINE_OPCODE_UNIT_TARGET));
+}
+
 int
 main(
 	int   argc,
@@ -397,6 +436,7 @@ main(
 	g_test_add_func("/online/protocol/versions", test_versions);
 	g_test_add_func("/online/protocol/entity-state", test_entity_state);
 	g_test_add_func("/online/protocol/opcodes", test_opcodes);
+	g_test_add_func("/online/protocol/unit-target", test_unit_target);
 
 	return g_test_run();
 }

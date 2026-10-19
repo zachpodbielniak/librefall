@@ -85,6 +85,7 @@ static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
 static gboolean   opt_vr = FALSE;
+static gboolean   opt_tab_targeting = FALSE;
 static gboolean   opt_sandbox = FALSE;
 static gchar     *opt_quest_source = NULL;
 static gchar     *opt_dfu_path = NULL;
@@ -210,6 +211,9 @@ static GOptionEntry entries[] = {
 	  "Start N (2 .. 8) clients of your own side by side: profiles BASE-1 .. BASE-N (BASE: "
 	  "--profile, else box), one local broadcast group led by the first; the other options "
 	  "go to every client", "N" },
+	{ "tab-targeting", 0, 0, G_OPTION_ARG_NONE, &opt_tab_targeting,
+	  "Play with tab targeting for this run (combat.tab-targeting): click or Tab to target, "
+	  "right-click to auto-attack, a focus, /assist and /startattack macros", NULL },
 	{ NULL }
 };
 
@@ -262,6 +266,7 @@ static const gchar help_description[] =
 	"  librefall --new-game --quick-start\n"
 	"  librefall --vr --new-game -s vr.turn=smooth -s vr.seated=true\n"
 	"  librefall --vr --no-window --frames 0      (is the headset ready?)\n"
+	"  librefall --tab-targeting --new-game -s combat.tab-targeting-auto-face=true\n"
 	"  librefall --sandbox --new-game\n"
 	"  librefall --sandbox -s sandbox.bubblewrap=auto -s sandbox.write-paths=~/Pictures\n"
 	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka\n"
@@ -521,6 +526,9 @@ apply_cli_overrides(LfConfig *config)
 	/* M14 (U14.7): the headset */
 	if (opt_vr)
 		g_object_set(config, "video-vr", TRUE, NULL);
+	/* tab targeting for this run */
+	if (opt_tab_targeting)
+		g_object_set(config, "combat-tab-targeting", TRUE, NULL);
 	/* tooling lane: the sandbox */
 	if (opt_sandbox)
 		g_object_set(config, "sandbox-enabled", TRUE, NULL);

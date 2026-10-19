@@ -1005,6 +1005,30 @@ lf_game_draw_ui_photo(
 G_GNUC_INTERNAL void
 lf_game_shutdown_photo(LfGame *game);
 
+/*
+ * tab targeting, lf-game-targeting.c: the targeting keys, the left click
+ * that selects (TRUE: the attack is held off this frame), Escape clearing
+ * the target (TRUE: it did, the pointer stays locked), the rings under
+ * the target and the focus.
+ */
+G_GNUC_INTERNAL void
+lf_game_input_targeting(
+	LfGame   *game,
+	gboolean  ui_consumed
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_targeting_attack(LfGame *game);
+
+G_GNUC_INTERNAL gboolean
+lf_game_targeting_escape(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_draw_world_targeting(
+	LfGame       *game,
+	const gfloat *eye
+);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */

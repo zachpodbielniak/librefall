@@ -319,6 +319,13 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_PEER_LOOKS: server (M21 integration): another
  *   player's worn looks, "(ta(ss))": the body's entity id and the entries
  *   of #LF_ONLINE_OPCODE_LOOKS (nick "peer-looks")
+ * @LF_ONLINE_OPCODE_TARGET_UNIT: client (tab targeting): what the player
+ *   targets now by the realm's id, "(yt)": #LfOnlineUnitTargetKind and the
+ *   realm entity id of a foe or a player of the player's room (0 with
+ *   none); the server checks it is in the room (nick "target-unit")
+ * @LF_ONLINE_OPCODE_UNIT_TARGET: server (tab targeting): what another
+ *   player of the room targets, "(tyt)": that player's body entity id,
+ *   then the fields of %LF_ONLINE_OPCODE_TARGET_UNIT (nick "unit-target")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -368,6 +375,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP = 29,
 	/* M21 integration: the transmog looks of the worn items */
 	LF_ONLINE_OPCODE_LOOKS = 30,
+	/* tab targeting: the player's target by the realm's id */
+	LF_ONLINE_OPCODE_TARGET_UNIT = 31,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -422,11 +431,31 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP_SCOREBOARD = 105,
 	LF_ONLINE_OPCODE_PVP_RATINGS = 106,
 	/* M21 integration: another player's worn looks */
-	LF_ONLINE_OPCODE_PEER_LOOKS = 107
+	LF_ONLINE_OPCODE_PEER_LOOKS = 107,
+	/* tab targeting: another player's target by the realm's id */
+	LF_ONLINE_OPCODE_UNIT_TARGET = 108
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_ONLINE_OPCODE (lf_online_opcode_get_type())
+
+/**
+ * LfOnlineUnitTargetKind:
+ * @LF_ONLINE_UNIT_TARGET_NONE: nothing targeted (nick "none")
+ * @LF_ONLINE_UNIT_TARGET_FOE: a realm foe by its entity id (nick "foe")
+ * @LF_ONLINE_UNIT_TARGET_PLAYER: a player's body by its entity id (nick
+ *   "player")
+ *
+ * What %LF_ONLINE_OPCODE_TARGET_UNIT names (tab targeting).
+ */
+typedef enum {
+	LF_ONLINE_UNIT_TARGET_NONE,
+	LF_ONLINE_UNIT_TARGET_FOE,
+	LF_ONLINE_UNIT_TARGET_PLAYER
+} LfOnlineUnitTargetKind;
+
+GType lf_online_unit_target_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ONLINE_UNIT_TARGET_KIND (lf_online_unit_target_kind_get_type())
 
 /**
  * LfOnlineMode:

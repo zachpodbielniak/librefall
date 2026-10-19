@@ -56,7 +56,11 @@ static const struct {
 	{ "quick-loot", "Quick loot", "HudQuickLoot", TRUE, LRG_HUD_ANCHOR_CENTER, 100.0f, -8.0f },
 	{ "target-frame", "Target", "HudTargetFrame", TRUE, LRG_HUD_ANCHOR_TOP, 0.0f, 30.0f },
 	{ "pickup-feed", "Pickups", "HudPickupFeed", TRUE, LRG_HUD_ANCHOR_BOTTOM_RIGHT, -4.0f, -34.0f },
-	{ "mode-wheel", "Mode wheel", "HudModeWheel", TRUE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f }
+	{ "mode-wheel", "Mode wheel", "HudModeWheel", TRUE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f },
+	/* tab targeting (combat.tab-targeting): the modern-ui unit owns the
+	 * default places of these two and reserves their regions */
+	{ "target-of-target", "Target of target", "HudTargetOfTarget", TRUE, LRG_HUD_ANCHOR_TOP, 110.0f, 30.0f },
+	{ "focus-frame", "Focus", "HudFocusFrame", TRUE, LRG_HUD_ANCHOR_TOP_LEFT, 8.0f, 60.0f }
 };
 
 static void

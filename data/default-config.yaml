@@ -618,6 +618,14 @@ combat:
   poise: false
   # Holding attack charges a weapon technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing), a blunt weapon's stun bash (chop); each costs fatigue (M12)
   techniques: false
+  # Tab targeting: left-click selects a foe, a person or a player under the crosshair, Tab cycles the foes in front (Shift+Tab back, Control+Tab friends), right-click auto-attacks the target with Daggerfall's own swings, the side mouse button sets the focus, the target-of-target, macros like /assist and /startattack, spells and arrows aimed at the target; while on, Tab is the target key and the mode wheel moves to keypad 0; off: classic Daggerfall, a swing strikes whatever is in front (--tab-targeting)
+  tab-targeting: false
+  # While auto-attacking, the view turns toward the target; off: the player keeps the target in front (within 60 degrees) to swing (with combat.tab-targeting)
+  tab-targeting-auto-face: false
+  # With a bow, auto-attack keeps loosing arrows at the target within 40 metres (each arrow still used up); off: auto-attack only swings melee weapons (with combat.tab-targeting)
+  tab-targeting-auto-shot: false
+  # Mouse-look mode: the left click always swings as in classic Daggerfall and never selects; targets come from Tab, the right click and macros (with combat.tab-targeting)
+  tab-targeting-click-swings: false
 
 wallet:
   # The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)

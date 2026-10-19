@@ -30,6 +30,10 @@ The star %s goes dark and its points are yours again.,The star %s goes dark and 
 The run is abandoned.,The run is abandoned.
 No run to abandon.,No run to abandon.
 /content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon],/content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon]
+There is no friend to target.,There is no friend to target.
+Your last target is gone.,Your last target is gone.
+There is no one to focus.,There is no one to focus.
+You have no focus.,You have no focus.
 Select,Select
 Back,Back
 Tabs,Tabs
@@ -50,6 +54,7 @@ Your companion is down.,Your companion is down.
 Your companion is back on its feet.,Your companion is back on its feet.
 The delve stirs anew.,The delve stirs anew.
 Caravan merchant bound for %s,Caravan merchant bound for %s
+There is no enemy in sight.,There is no enemy in sight.
 The %s window is not available.,The %s window is not available.
 No controller found: plug one in.,No controller found: plug one in.
 Controller: %s,Controller: %s
@@ -707,6 +712,13 @@ HUD layout,HUD layout
 Loot,Loot
 %s take  %s all%s,%s take  %s all%s
 Foe,Foe
+Unknown,Unknown
+%s (dead),%s (dead)
+Targets,Targets
+Focus:,Focus:
+Attacking  [%s] stop,Attacking  [%s] stop
+[%s] next  [%s] attack,[%s] next  [%s] attack
+[%s] next,[%s] next
 Top,Top
 Bottom,Bottom
 Left,Left

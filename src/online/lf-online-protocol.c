@@ -91,7 +91,14 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_SCOREBOARD, "pvp-scoreboard"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_RATINGS, "pvp-ratings"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOKS, "looks"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PEER_LOOKS, "peer-looks"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PEER_LOOKS, "peer-looks"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TARGET_UNIT, "target-unit"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_UNIT_TARGET, "unit-target"))
+
+G_DEFINE_ENUM_TYPE(LfOnlineUnitTargetKind, lf_online_unit_target_kind,
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_UNIT_TARGET_NONE, "none"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_UNIT_TARGET_FOE, "foe"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_UNIT_TARGET_PLAYER, "player"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -259,7 +266,10 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_PVP_RATINGS,    LF_PVP_RATINGS_TYPE,    32 * 1024, FALSE },
 	/* M21 integration: the worn looks (32 entries of two 128 byte strings) */
 	{ LF_ONLINE_OPCODE_LOOKS,          "(a(ss))",              10 * 1024, TRUE },
-	{ LF_ONLINE_OPCODE_PEER_LOOKS,     "(ta(ss))",             10 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_PEER_LOOKS,     "(ta(ss))",             10 * 1024, FALSE },
+	/* tab targeting: the target by the realm's id */
+	{ LF_ONLINE_OPCODE_TARGET_UNIT,    "(yt)",                 64, TRUE },
+	{ LF_ONLINE_OPCODE_UNIT_TARGET,    "(tyt)",                64, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1620,6 +1630,23 @@ lf_online_validate(
 		if (!lf_pvp_validate_payload(opcode, payload))
 			return invalid(error, "bad pvp message", opcode);
 		return TRUE;
+	/* tab targeting: a known kind, an id with a kind and none without */
+	case LF_ONLINE_OPCODE_TARGET_UNIT:
+	case LF_ONLINE_OPCODE_UNIT_TARGET: {
+		guint64 body;
+		guint64 id;
+		guint8 kind;
+
+		body = 1;
+		if (opcode == LF_ONLINE_OPCODE_TARGET_UNIT)
+			g_variant_get(payload, "(yt)", &kind, &id);
+		else
+			g_variant_get(payload, "(tyt)", &body, &kind, &id);
+		if (body == 0 || kind > LF_ONLINE_UNIT_TARGET_PLAYER ||
+		    (kind == LF_ONLINE_UNIT_TARGET_NONE) != (id == 0))
+			return invalid(error, "bad unit target", opcode);
+		return TRUE;
+	}
 	default:
 		return invalid(error, "unknown opcode", opcode);
 	}

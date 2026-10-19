@@ -50,6 +50,7 @@
 | =--saves-dir DIR= | use this save directory (=saves.dir=) |
 | =--profile NAME= | use the profile NAME: its own configuration and key bindings, saves, macros, HUD layout, achievements, console history, tutorials and screenshots under =.../librefall/profiles/NAME/= (created when missing); without it the default profile's usual paths (M8; [[file:../frontend/profiles.org][frontend/profiles.org]]) |
 | =--multibox N= | start N (2 .. 8) clients of your own side by side and wait for them: profiles =BASE-1= .. =BASE-N= (=BASE= is =--profile= when given, else =box=; made when missing), windows of 960 x 540 tiled from the top left (=multibox.window-x= / =-y=, =video.width= / =-height=), one local broadcast group =BASE= led by the first (=multibox.broadcast=, =multibox.group=, =multibox.leader=); every other option given goes to each client after these, so a later =--set= wins (M16; [[file:online.org][online.org]], [[file:../online/multiboxing.org][online/multiboxing.org]]) |
+| =--tab-targeting= | play this run with tab targeting (=combat.tab-targeting=): click or Tab to target, right-click to auto-attack, a focus, =/assist= and =/startattack= macros ([[file:playing.org][playing.org]], [[file:../combat/targeting.org][combat/targeting.org]]); the option is not written to the configuration |
 | =--import-classic N= | start a new game, then import the classic save =SAVEN= (0 .. 5) beside ARENA2 |
 | =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
 | =--unlimited-magicka= | the player's spells cost nothing (=debug.unlimited-magicka=) |
@@ -155,6 +156,7 @@ librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/Daggerfa
 librefall --list-saves --saves-dir ~/games/librefall-saves
 librefall --upgrade-saves --saves-dir ~/games/librefall-saves
 librefall --profile alt
+librefall --tab-targeting --new-game -s combat.tab-targeting-auto-face=true   # WoW style targeting
 librefall --multibox 3 --set features.online=true      # box-1 leads box-2 and box-3
 librefall --new-game --perf-log - -s video.target-fps=0
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 librefall

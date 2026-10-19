@@ -657,6 +657,11 @@ enum {
 	PROP_PHOTO_COLLISION,
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
+	/* tab targeting */
+	PROP_COMBAT_TAB_TARGETING,
+	PROP_COMBAT_TAB_TARGETING_AUTO_FACE,
+	PROP_COMBAT_TAB_TARGETING_AUTO_SHOT,
+	PROP_COMBAT_TAB_TARGETING_CLICK_SWINGS,
 
 	N_PROPS
 };
@@ -6249,6 +6254,44 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
 		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
 		0.0, 60.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-tab-targeting:
+	 *
+	 * Tab targeting: a World of Warcraft style target, focus and
+	 * auto-attack (`--tab-targeting`).  Off: classic Daggerfall, a swing
+	 * strikes whatever is in front.
+	 */
+	properties[PROP_COMBAT_TAB_TARGETING] = g_param_spec_boolean("combat-tab-targeting", NULL,
+		"Tab targeting: left-click selects a foe, a person or a player under the crosshair, Tab cycles the foes in front (Shift+Tab back, Control+Tab friends), right-click auto-attacks the target with Daggerfall's own swings, the side mouse button sets the focus, the target-of-target, macros like /assist and /startattack, spells and arrows aimed at the target; while on, Tab is the target key and the mode wheel moves to keypad 0; off: classic Daggerfall, a swing strikes whatever is in front (--tab-targeting)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-tab-targeting-auto-face:
+	 *
+	 * Auto-attack turns the player toward the target.
+	 */
+	properties[PROP_COMBAT_TAB_TARGETING_AUTO_FACE] = g_param_spec_boolean("combat-tab-targeting-auto-face", NULL,
+		"While auto-attacking, the view turns toward the target; off: the player keeps the target in front (within 60 degrees) to swing (with combat.tab-targeting)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-tab-targeting-auto-shot:
+	 *
+	 * Auto-attack with a bow keeps shooting.
+	 */
+	properties[PROP_COMBAT_TAB_TARGETING_AUTO_SHOT] = g_param_spec_boolean("combat-tab-targeting-auto-shot", NULL,
+		"With a bow, auto-attack keeps loosing arrows at the target within 40 metres (each arrow still used up); off: auto-attack only swings melee weapons (with combat.tab-targeting)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-tab-targeting-click-swings:
+	 *
+	 * The mouse-look mode: the left click always swings.
+	 */
+	properties[PROP_COMBAT_TAB_TARGETING_CLICK_SWINGS] = g_param_spec_boolean("combat-tab-targeting-click-swings", NULL,
+		"Mouse-look mode: the left click always swings as in classic Daggerfall and never selects; targets come from Tab, the right click and macros (with combat.tab-targeting)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

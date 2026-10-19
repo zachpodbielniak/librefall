@@ -70,6 +70,8 @@ Every client tells its group what its player targets (=report_target()= in =lf-m
 
 It fails (=LF_ERROR_NOT_FOUND=) for no such member, a member without a target, a target in another room or not seen here; outside a group =LF_ERROR_NOT_ALLOWED=.
 
+Tab targeting ([[file:../combat/targeting.org][combat/targeting.org]]) puts =/assist= in front of this: the slash command is now the targeting's (=lf_targeting_assist()=, owner =targeting=; the multibox no longer registers it).  It first takes the unit's own target by id (another player's target as the realm relays it with =unit-target=, a foe's mind) and only then falls back to =lf_multibox_assist()= above.  With =combat.tab-targeting= every client also sends its target by the realm's id (=target-unit=, =src/online/lf-targeting-online.c=, owned by the =LfMultibox=), the other players of the room become target units, a member made the target becomes the party target, and the party target set elsewhere becomes the target.  A member's macro =/assist Aldric= then =/startattack= auto-attacks the foe Aldric targets.
+
 =/target Name= (the runner's built-in, extended by the provider of =lf_macro_runner_set_units()=) targets a member of the group first (the party target) and only then the nearest foe whose name contains =Name=; =lf_multibox_target()= is the same for scripts.  Any change of the macro target (=LfMacroRunner::target-changed=: =/target=, =/cleartarget=, =/assist= of a foe, a script) clears the party target, so the two never disagree; =/cleartarget= clears both.
 
 * Macro conditions

@@ -63,6 +63,17 @@ Details for developers: [[file:../physics/movement.org][physics/movement.org]].
 - Ghosts, wraiths and Lysandus are translucent; some enemies can only be hurt by silver or better.
 - Dead enemies leave a body or a pile to loot (activate it).  Death shows the death screen; from the title or the load window you continue from a save.
 
+* Tab targeting
+
+With =combat.tab-targeting= on (the Options window, or =--tab-targeting= for one run) fights work like World of Warcraft's, over Daggerfall's own swings ([[file:../combat/targeting.org][combat/targeting.org]]):
+
+- *Target.*  Left-click a foe, a townsperson, a party member or another player under the crosshair: it becomes your target and the click does not swing.  Tab picks the nearest enemy in front of you and steps through the others (Shift+Tab back, Control+Tab your friends); enemies behind a wall are skipped.  Escape clears the target.
+- *Fight.*  Click your target (or the open air) to swing as always; the swing's blow lands on your target when it is in reach and in front, even a little to the side.  The right mouse button starts *auto-attack*: your weapon keeps swinging at the target, at Daggerfall's own speed and with its own to-hit and damage rolls, while it is in reach and roughly in front of you; it stops when the target dies, when you clear or change it, or with another right click.  =combat.tab-targeting-auto-face= turns you toward the target; =combat.tab-targeting-auto-shot= keeps a bow shooting.  Spells and arrows fly at your target.
+- *Focus.*  The side mouse button makes your target your *focus*, a second target that stays while you switch targets (=/focus=, =/targetfocus=).
+- *Frames.*  The target frame stays until you clear the target: name, level, rank, health, the keys and "Attacking"; next to it what your target targets (target-of-target), and a focus frame.  A ring lies under your target (red: enemy, gold: neutral, green: friend) and a violet one under your focus.
+- *Macros.*  =/targetenemy=, =/targetfriend=, =/targetlasttarget=, =/assist [name]=, =/focus=, =/startattack=, =/stopattack=, =/cast [@focus] Spell= and the units =@focus=, =@targettarget=, =@mouseover=, =@party1= .. =@party4= ([[file:../ui/macros.org][ui/macros.org]]).  A multiboxed character's macro =/assist Leader= then =/startattack= attacks whatever the leader targets.
+- *Online.*  Your party sees what you target (by the realm's id) and you see what they target; the realm still decides every blow.
+
 * Travel
 
 - *On foot*: the whole Iliac Bay is one streamed world; walk anywhere.  =world.view-distance= sets how far the land is drawn (in world map pixels, 2 by default).  Day and night, the seasons and the regional weather (rain, snow, fog, storms) change as you go (=world.weather=).

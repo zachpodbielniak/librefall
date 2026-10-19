@@ -1225,6 +1225,140 @@ test_held_keys(
 	lf_multibox_set_input(f->multibox, NULL);
 }
 
+/* ------------------------------------------------------------------ */
+/* Tab targeting on the realm                                         */
+
+/* Aldric's client hears what Brienne targets by id */
+static guint64 leader_heard_unit;
+
+static void
+on_leader_unit_target(
+	LfOnlineClient *client,
+	guint           opcode,
+	GVariant       *payload,
+	gpointer        user_data
+){
+	guint64 body;
+	guint64 id;
+	guint8 kind;
+
+	(void)client;
+	(void)user_data;
+	if (opcode != LF_ONLINE_OPCODE_UNIT_TARGET)
+		return;
+	g_variant_get(payload, "(tyt)", &body, &kind, &id);
+	leader_heard_unit = kind == LF_ONLINE_UNIT_TARGET_PLAYER ? id : 0;
+}
+
+/* Brienne's targeting sees Aldric's body, targeting her */
+static gboolean
+aldric_targets_brienne(Fx *f)
+{
+	g_autoptr(LfTargetUnit) aldric = NULL;
+
+	aldric = lf_targeting_resolve(lf_targeting_get_for_session(f->session), "Aldric");
+	return aldric != NULL && aldric->kind == LF_TARGET_KIND_PEER &&
+	       aldric->target_realm_id == lf_online_client_get_entity_id(f->player);
+}
+
+static gboolean
+leader_heard_aldric(Fx *f)
+{
+	return leader_heard_unit != 0 && leader_heard_unit == lf_online_client_get_entity_id(f->leader);
+}
+
+/*
+ * The realm relays a target by id: Aldric targets Brienne, Brienne's
+ * frames see it (his target-of-target is her), a bogus foe id is dropped
+ * by the server, Brienne targeting Aldric reaches him by id and makes him
+ * the party target; then the member's macro "/assist Aldric" +
+ * "/startattack" auto-attacks the foe Aldric targets.
+ */
+static void
+test_tab_targeting(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfTargetUnit) of = NULL;
+	g_autoptr(LfTargetUnit) aldric = NULL;
+	LfTargeting *targeting;
+	LfMacroRunner *runner;
+	LfEntity *rat;
+	gfloat where[3];
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_object_set(f->world.config, "combat-tab-targeting", TRUE, NULL);
+	targeting = lf_targeting_get_for_session(f->session);
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(targeting);
+	g_assert_true(lf_macro_runner_has_command(runner, "assist"));
+	leader_heard_unit = 0;
+	g_signal_connect(f->leader, "message", G_CALLBACK(on_leader_unit_target), f);
+
+	/* --- both in the start dungeon --- */
+	run_for(f, 0.2);
+	g_assert_nonnull(f->room);
+	g_assert_true(lf_online_client_enter(f->leader, f->room, 0.0, 0.0, 0.0, 0.0));
+
+	/* --- Aldric targets Brienne by id; her frames see it --- */
+	g_assert_true(lf_online_client_send(f->leader, LF_ONLINE_OPCODE_TARGET_UNIT,
+	              g_variant_new("(yt)", (guint8)LF_ONLINE_UNIT_TARGET_PLAYER,
+	                            lf_online_client_get_entity_id(f->player))));
+	g_assert_true(run_until(f, aldric_targets_brienne));
+	aldric = lf_targeting_resolve(targeting, "Aldric");
+	g_assert_true(aldric->member);
+	g_assert_cmpint(aldric->reaction, ==, LF_TARGET_REACTION_FRIENDLY);
+	g_assert_cmpint(aldric->party_slot, ==, 1);
+	g_assert_true(lf_targeting_set_target(targeting, LF_TARGET_KIND_PEER, aldric->id));
+	of = lf_targeting_get_target_of_target(targeting);
+	g_assert_nonnull(of);
+	g_assert_cmpuint(of->id, ==, LF_ENTITY_PLAYER_LOAD_ID);
+	/* a member made the target is the party target (M17's party spells) */
+	run_for(f, 0.05);
+	g_assert_cmpstr(lf_online_party_get_target(lf_online_party_get_for_client(f->player)), ==,
+	                account_of(f->leader));
+	/* ... and Aldric hears Brienne's target by id */
+	g_assert_true(run_until(f, leader_heard_aldric));
+
+	/* --- a foe id that is not in the room is dropped by the server --- */
+	g_assert_true(lf_online_client_send(f->leader, LF_ONLINE_OPCODE_TARGET_UNIT,
+	              g_variant_new("(yt)", (guint8)LF_ONLINE_UNIT_TARGET_FOE, G_GUINT64_CONSTANT(987654321))));
+	run_for(f, 0.3);
+	g_assert_true(aldric_targets_brienne(f));
+
+	/* --- the multibox member's macro: /assist Aldric, /startattack --- */
+	lf_session_get_player_position(f->session, where);
+	where[2] += 1.5f;
+	rat = LF_ENTITY(lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, where, &error));
+	g_assert_no_error(error);
+	g_assert_nonnull(rat);
+	lf_enemy_set_hostile(LF_ENEMY(rat), TRUE);
+	lf_entity_get_position(rat, where);
+	g_assert_true(lf_online_client_send(f->leader, LF_ONLINE_OPCODE_TARGET,
+	              g_variant_new("(yssddd)", (guint8)LF_MULTIBOX_TARGET_FOE, lf_entity_get_name(rat), "",
+	                            (gdouble)where[0], (gdouble)where[1], (gdouble)where[2])));
+	g_assert_true(run_until(f, heard_rat));
+	g_assert_true(lf_macro_runner_execute(runner, "/assist Aldric", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_macro_runner_execute(runner, "/startattack", &error));
+	g_assert_no_error(error);
+	{
+		LfTargetKind kind;
+		guint64 id;
+
+		g_assert_true(lf_targeting_get_target(targeting, &kind, &id));
+		g_assert_cmpint(kind, ==, LF_TARGET_KIND_ENTITY);
+		g_assert_cmpuint(id, ==, lf_entity_get_load_id(rat));
+	}
+	g_assert_true(lf_targeting_is_attacking(targeting));
+	g_assert_true(lf_macro_runner_get_target(runner) == rat);
+}
+
 gint
 main(
 	gint    argc,
@@ -1242,5 +1376,6 @@ main(
 	g_test_add("/multibox/assist", Fx, NULL, fx_setup, test_assist, fx_teardown);
 	g_test_add("/multibox/broadcast", Fx, NULL, fx_setup, test_broadcast, fx_teardown);
 	g_test_add("/multibox/held-keys", Fx, NULL, fx_setup, test_held_keys, fx_teardown);
+	g_test_add("/multibox/tab-targeting", Fx, NULL, fx_setup, test_tab_targeting, fx_teardown);
 	return g_test_run();
 }

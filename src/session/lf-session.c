@@ -1771,6 +1771,8 @@ create_m7(LfSession *self)
 	 * pickup feed, hit numbers, mode wheel) and the account's HUD layout;
 	 * nothing saved with the character */
 	lf_hud_attach(self);
+	/* tab targeting: the target, the focus, auto-attack (nothing saved) */
+	lf_targeting_attach(self);
 
 	/* U8.5: the skills tracker's recent gains (save section
 	 * "skill-gains") and the achievements (section "achievements", the

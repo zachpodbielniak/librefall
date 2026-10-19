@@ -13,6 +13,7 @@
 
 #include "librefall.h"
 #include "online/lf-server-multibox-private.h"
+#include "online/lf-server-world-private.h"
 
 guint
 lf_server_relay_target(
@@ -48,6 +49,60 @@ lf_server_relay_target(
 		if (lf_server_send_to(server, members[i], LF_ONLINE_OPCODE_MEMBER_TARGET,
 		                      g_variant_new("(ssyssddd)", account, room != NULL ? room : "", kind, name,
 		                                    target, x, y, z)))
+			sent++;
+	}
+	return sent;
+}
+
+guint
+lf_server_relay_unit_target(
+	LfServer    *server,
+	const gchar *account,
+	GVariant    *payload
+){
+	g_autoptr(GPtrArray) players = NULL;
+	const gchar *room;
+	guint64 body;
+	guint64 id;
+	guint8 kind;
+	guint sent;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER(server), 0);
+	g_return_val_if_fail(account != NULL && payload != NULL, 0);
+
+	g_variant_get(payload, "(yt)", &kind, &id);
+	room = lf_server_get_player_room(server, account);
+	body = lf_server_get_player_entity_id(server, account);
+	if (room == NULL || body == 0)
+		return 0;
+
+	/* --- the unit must be in the sender's room --- */
+	if (kind == LF_ONLINE_UNIT_TARGET_FOE) {
+		LfServerFoeView view;
+
+		if (lf_server_get_world(server) == NULL ||
+		    !lf_server_world_get_foe(lf_server_get_world(server), room, id, &view))
+			return 0;
+	} else if (kind == LF_ONLINE_UNIT_TARGET_PLAYER) {
+		const gchar *other;
+
+		other = lf_server_find_player_by_entity(server, id);
+		if (other == NULL || g_strcmp0(lf_server_get_player_room(server, other), room) != 0)
+			return 0;
+	}
+
+	/* --- everyone else in the room hears it --- */
+	players = lf_server_list_room_players(server, room);
+	sent = 0;
+	for (i = 0; players != NULL && i < players->len; i++) {
+		const gchar *other;
+
+		other = (const gchar *)g_ptr_array_index(players, i);
+		if (g_strcmp0(other, account) == 0)
+			continue;
+		if (lf_server_send_to(server, other, LF_ONLINE_OPCODE_UNIT_TARGET,
+		                      g_variant_new("(tyt)", body, kind, id)))
 			sent++;
 	}
 	return sent;
