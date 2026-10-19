@@ -3847,8 +3847,30 @@ lf_server_raids_restore_state(
 	if (towns != NULL) {
 		g_autoptr(GError) local = NULL;
 
+		g_autoptr(GHashTable) seen = NULL;
+		GVariant *keys;
+		const gchar *name;
+		guint32 dead;
+		guint64 repair;
+
 		if (!g_variant_is_of_type(towns, G_VARIANT_TYPE("a" TOWN_TYPE)))
 			return bad_state(error, "towns are not a" TOWN_TYPE);
+		/* the realm's own rules on top of the book's: a named town once,
+		 * a bounded list, damage with a repair time */
+		seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		g_variant_iter_init(&iter, towns);
+		while (g_variant_iter_next(&iter, "(&s@aiut)", &name, &keys, &dead, &repair)) {
+			g_autofree gchar *folded = NULL;
+			gsize n;
+
+			n = g_variant_n_children(keys);
+			g_variant_unref(keys);
+			folded = g_utf8_strdown(name, -1);
+			if (!name_ok(name) || g_hash_table_contains(seen, folded) || n > 4096 ||
+			    (repair == 0 && (n > 0 || dead > 0)))
+				return bad_state(error, "a town is malformed or repeated");
+			g_hash_table_add(seen, g_steal_pointer(&folded));
+		}
 		if (!lf_town_damage_book_restore(staged_towns, towns, &local))
 			return bad_state(error, local->message);
 	}
