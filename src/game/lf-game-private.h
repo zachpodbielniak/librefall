@@ -299,6 +299,13 @@ lf_game_input_m12(
 	gboolean  ui_consumed
 );
 
+/* G9: the placed delve board and delve stone (lf-game-m12.c) */
+G_GNUC_INTERNAL void
+lf_game_draw_world_m12(
+	LfGame       *game,
+	const gfloat *eye
+);
+
 /* U11.5: TRUE when combat.readied-hands holds the hands up this frame
  * (a ready spell, first person, no window, no cast playing) */
 G_GNUC_INTERNAL gboolean

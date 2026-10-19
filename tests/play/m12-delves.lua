@@ -235,6 +235,7 @@ local function play()
 	lf.test.assert(lf.delves.companion_xp() > 0, "the companion gained experience")
 	lf.test.assert(lf.delves.journey_xp() > 0, "the journey grew")
 
+	lf.config_set("delves.grant-tiers", true)
 	lf.delves.set_best_tier(7)
 	failure = run(8)
 	if failure ~= nil then

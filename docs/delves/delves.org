@@ -30,6 +30,8 @@ The delve board is the =delve-board= action (keypad plus, =KPAdd=).  It works wh
 
 The board lists the delves of the player's region (=lf_delves_list_sites()=): every location of the region with a dungeon, the fourteen main story dungeons left out, nearest first (by map pixel), at most =LF_DELVES_BOARD_SIZE= (8), the week's bountiful one always among them.  =lf_delves_list_region_sites()= lists a whole region in location order.  Each site is an =LfDelveSite= (boxed: region, location, map id, map pixel, name, distance, bountiful).
 
+*Placed boards (G9, =delves.board-object=, on by default).*  Outside at a location the delves stand two objects of their own, drawn from primitives (=lf_game_draw_world_m12()=, our own shapes: a notice board on two posts, a standing stone, each with a glowing rune): the *delve board* =LF_DELVES_BOARD_OFFSET= (2.5 m) east of the town's first bulletin board (the pixel scene's =LF_SCENE_MARKER_BULLETIN_BOARD=), and the *delve stone* 2.5 m south of a delve dungeon's way in (the location's first start marker; never a main story dungeon).  =lf_delves_get_board_spot()= says where they stand.  Activating while looking at one within =LF_DELVES_BOARD_REACH= (3 m; the look ray passes within half its height of its middle, =lf_delves_activate_board()=, the delves' =activate= handler at priority -10, before the bulletin boards) emits =LfDelves::board-activated= and the windows open the delve window.  The key still works where a board would.
+
 Entering from the board takes the player into the delve at once: a delve is an instance of the dungeon, not the dungeon itself, so no walk to its door is needed; leaving it (its exit door, or =lf_delves_leave()=) comes out at the dungeon's entrance outside, as any dungeon does.
 
 * Layouts
@@ -52,7 +54,7 @@ Either way every open side of an interior block is closed by a border block: the
 
 Each run starts afresh: before entering, and once the player has left, the run forgets the instance's records (=lf_*_forget_space()=), so the next run meets every foe again.
 
-A save made inside a delve stores the classic dungeon as the world's space (the world section is unchanged); the =delves= section stores the run, which starts again at the delve's entrance on the first update after the load (=lf_delves_update()=): a delve is an instance, its foes come back.
+A save made inside a delve stores the classic dungeon as the world's space (the world section is unchanged); the =delves= section stores the run and (G9, section 2) what resuming needs: the layout's seed, the counts, the keeper, the companion, the player's feet and yaw.  On the first update after the load (=lf_delves_update()=) the run *resumes*: the same layout is entered again without forgetting the instance's records (the entities, loot, doors and automap of =dungeon:<x>,<y>:delve= come back from their own sections, as =lf_delves_reenter()= does for a ghost), the player is put where it stood, the kills, the keeper (when it still stands) and the companion are as they were ("You are back in the delve.").  A run saved by an older release (no "resume"), or one whose instance cannot come back, starts again at the entrance as before.
 
 * Tiers
 
@@ -100,7 +102,9 @@ The week's bountiful delve of a region is =lf_delve_week_bountiful(week, region,
 3. the foes are counted and the objective set: =delves.objective= percent (60) of the foes the walk grid joins to the entrance (=lf_nav_grid_is_connected()=, door links included: Daggerfall's blocks hide many foes behind levers, secret walls and water; all of them when the grid reaches none), at least one when there are any and at most =LF_DELVES_MAX_OBJECTIVE= (20: a delve stays short in a dungeon's crowded blocks); the darkness affix dims the light; the companion comes;
 4. a key is taken for a key tier; "Delve: <name>, tier <n>. Slay <k> of its <m> foes to draw out its keeper."; =delve-started= and =LfDelves::started=.
 
-Every hostile foe of the run that falls counts (=lf_delves_get_run_kills()=; the companion earns =LF_DELVES_KILL_XP= for each while it is there).  When the kills reach the objective the *keeper* comes on the floor near where the last foe fell (projected onto the walk grid towards the player): of the kind of the strongest reachable foe that walks (else of the last foe's kind), a champion with two powers (fire aura too with that affix), twice a champion's health, named "<name>, Keeper of the Delve" ("The delve's keeper stirs.", =LfDelves::keeper=).  A delve without foes has its keeper waiting at the entrance.
+Every hostile foe of the run that falls counts (=lf_delves_get_run_kills()=; the companion earns =LF_DELVES_KILL_XP= for each while it is there).  *Hand-made keepers (G9, =delves.hand-made-keepers=, on by default).*  Each kind of dungeon has a keeper of its own (=lf_delve_keeper_for_dungeon()=, =LfDelveKeeper=, our own names and numbers): a name ("Gorbash Ironmaw" in an orc stronghold, "The Cinder Lord" in volcanic caves, nineteen in all), its kind (its body when the game has that kind, else the delve's own keeper kind below), its champion powers (fixed, not drawn), its health and blows on top of a keeper's, and the kind it calls at half health: =LF_DELVE_KEEPER_MINIONS= (2) of them come to its side, once ("Gorbash Ironmaw calls for aid!").  It is named "<name>, Keeper of the Delve".  Off, the keeper is M12's promoted foe below.
+
+When the kills reach the objective the *keeper* comes on the floor near where the last foe fell (projected onto the walk grid towards the player): of the kind of the strongest reachable foe that walks (else of the last foe's kind), a champion with two powers (fire aura too with that affix), twice a champion's health, named "<name>, Keeper of the Delve" ("The delve's keeper stirs.", =LfDelves::keeper=).  A delve without foes has its keeper waiting at the entrance.
 
 Leaving the instance (by any way) ends the run, completed or not, with one exception (M21, U21.6): while the corpse of a WoW style death lies in the run's instance (=death.mode spirit=, =lf_spirit_holds_space()=), a ghost that walks out keeps the run, so it can run back in.  The dungeon's door outside then leads into the run's instance again (=lf_delves_reenter()=: the same layout, at its entrance, its foes, treasure, doors and map as they were left; =lf_spirit_ghost_door()= and =lf_spirit_enter_corpse_space()= call it).  The run ends on the first update after the corpse stops holding it (the ghost rose outside, by an offer or at a healer), as if the player had just left.  =lf_delves_get_run_space_key()= names the instance.
 
@@ -108,8 +112,8 @@ Leaving the instance (by any way) ends the run, completed or not, with one excep
 
 When the keeper falls (=complete_run()=, once):
 
-- gear: the tier's pieces, each a random weapon or armour piece (=lf_item_builder_create_random_weapon()= / =_armor()= at the player's level) made a piece of the tier's reward tier at its item level by =lf_gear_apply_tier()= (gear tiers' names, affixes and colours, [[file:../items/tiers.org][items/tiers.org]]), into the player's pack;
-- the tier's gold;
+- gear: the tier's pieces, each a random weapon or armour piece (=lf_item_builder_create_random_weapon()= / =_armor()= at the player's level) made a piece of the tier's reward tier at its item level by =lf_gear_apply_tier()= (gear tiers' names, affixes and colours, [[file:../items/tiers.org][items/tiers.org]]), into the *reward chest* (G9, =delves.reward-chest=, on by default: a loot pile named "Delve reward chest" where the keeper fell, beside the player in a delve without a keeper; the reward line ends "in the reward chest") or, with it off, into the player's pack;
+- the tier's gold (in the chest as gold pieces, or into the purse);
 - the *bountiful coffer*: in the week's bountiful delve, with a key (taken), one more piece of the next tier up (to legendary) at five item levels more, and twice the gold; without a key the reward line says the coffer needs one;
 - a key from tier 4 (=LF_DELVE_KEY_EARN_TIER=), keys capped at 5 (=LF_DELVE_MAX_KEYS=);
 - the best tier and the tier's completions;
@@ -162,7 +166,7 @@ The role is the player's choice (the window's role button, =lf_delves_set_compan
 | =delve-started= | broadcast | a run began (after the instance was entered, the companion came) | =tier=, =region=, =location=, =party=, =foes=, =reachable=, =objective=, =companion-level= (ints), =name=, =affixes= (nicks, comma separated), =role= (strings), =bountiful= (bool) |
 | =delve-completed= | broadcast | a run's keeper fell and its rewards were given | the same, plus =kills=, =keys=, =journey-level= (ints), =seconds= (double), =coffer= (bool), =rewards= (string) |
 
-The delves' own handlers (owner ="delves"=): =entity-spawned= at -1100 (the tier's scaling, before =LfFoes= at -1000) and -900 (the tier's promotions and the keeper), =entity-died=, =damage= at -50 (after =LfFoes=' scales), =post-update=, =space-changed=, =new-game=, =load=.
+The delves' own handlers (owner ="delves"=): =entity-spawned= at -1100 (the tier's scaling, before =LfFoes= at -1000) and -900 (the tier's promotions and the keeper), =entity-died=, =damage= at -50 (after =LfFoes=' scales), =post-update=, =space-changed=, =new-game=, =load=; =activate= at -10 (G9, the placed board and stone).
 
 * Options
 
@@ -174,6 +178,10 @@ The delves' own handlers (owner ="delves"=): =entity-spawned= at -1100 (the tier
 | =delves.size= | =2= | interior blocks, 1 .. 4 |
 | =delves.objective= | =60= | percent of the foes to slay before the keeper comes, 10 .. 100 |
 | =delves.affixes= | =true= | the week's affixes from tier 4 |
+| =delves.reward-chest= | =true= | the rewards in a chest where the keeper fell (G9) |
+| =delves.hand-made-keepers= | =true= | each kind of dungeon's own keeper (G9) |
+| =delves.grant-tiers= | =false= | =lf_delves_set_best_tier()= may raise the best tier past the completed ones (G9) |
+| =delves.board-object= | =true= | the placed delve board and delve stone (G9) |
 
 Action =delve-board= (keypad plus =KPAdd=, interface group).  No CLI flags.
 
@@ -183,7 +191,7 @@ Action =delve-board= (keypad plus =KPAdd=, interface group).  No CLI flags.
 
 * Saves
 
-Section =delves= at version 1 (=LF_SAVE_VERSION_DELVES=, =lf_delves_save_state()=): =best-tier=, =completions= (=ai=, one a tier), =keys=, =journey-xp=, =companion-role= (nick), =companion-xp=, =talents= (=a{si}=, ranked ones) and, during a run, =run= (=region=, =location=, =tier=, =party=, =affixes=, =bountiful=, =completed=).  =lf_delves_restore_state()= checks everything before it applies anything (=LF_ERROR_INVALID_DATA= for a wrong type, an out-of-range value, an unknown role or affix, a broken run); an unknown talent (a later release's) is refunded, points beyond the level's are given back.  A broken section costs the delve progress, never the character; a save without the section (before M12) has no delves done; a new game starts afresh.
+Section =delves= at version 2 (=LF_SAVE_VERSION_DELVES=, =lf_delves_save_state()=): =best-tier=, =completions= (=ai=, one a tier), =keys=, =journey-xp=, =companion-role= (nick), =companion-xp=, =talents= (=a{si}=, ranked ones) and, during a run, =run= (=region=, =location=, =tier=, =party=, =affixes=, =bountiful=, =completed=, G9: =resume= and, when true, =seed=, =foes=, =reachable=, =objective=, =kills=, =keeper-kind=, =keeper=, =keeper-called=, =seconds=, =kill-xp=, =companion=, =feet= =(ddd)=, =yaw=; [[file:../save/conversion.org][save/conversion.org]] has the step 1 -> 2).  =lf_delves_restore_state()= checks everything before it applies anything (=LF_ERROR_INVALID_DATA= for a wrong type, an out-of-range value, an unknown role or affix, a broken run); an unknown talent (a later release's) is refunded, points beyond the level's are given back.  A broken section costs the delve progress, never the character; a save without the section (before M12) has no delves done; a new game starts afresh.
 
 * Groups (M19)
 
@@ -193,8 +201,8 @@ Online (M19 U19.1, [[file:../online/finder.org][online/finder.org]]), the group 
 
 * Left for later
 
-- The board is a key and a window, not a placed board model in towns; delve entrances are the dungeons' own (no world-data entrance of their own).
+- The placed board and stone (G9) are drawn from primitives without collision; the stone stands at the location's first start marker, which is the way in for Daggerfall's dungeon sites but not proven for every one.
 - The companion follows by walking straight at the player (and catching up beside it when lost); it does not path around corners itself unless it is fighting (the enemy AI's walk grid then).
-- Rewards go straight into the pack (no reward chest model).
+- The reward chest is a loot pile (its treasure icon), not a chest model.
 - Many Daggerfall delve layouts reach only a few of their foes from the entrance (the objective counts those); the board does not yet prefer delves that reach many.
 - Delve layouts of dungeons whose interior blocks do not join on the grid (some Daggerfall layouts) can be a single block in subset mode; generated mode always reaches the size asked when the dungeon has other interior blocks.

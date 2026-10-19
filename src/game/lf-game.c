@@ -1039,6 +1039,8 @@ lf_game_draw_world_scene(
 		lf_game_draw_world_gates(game, eye);
 		/* M13 (U13.7): the campfires */
 		lf_game_draw_world_survival(game, eye);
+		/* G9 (U12.5): the placed delve board and delve stone */
+		lf_game_draw_world_m12(game, eye);
 		/* M14 (U14.4): the player's Morrowind body in third person */
 		lf_game_draw_world_mw(game, eye);
 		/* M14 (U14.5): the blood decals */

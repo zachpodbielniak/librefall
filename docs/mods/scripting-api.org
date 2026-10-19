@@ -1167,7 +1167,7 @@ The feud ledger.  Revenants are named by their ledger id (a number), foes by loa
 | =ids()= | none | ids, comma separated (="3,1"=): the living first, strongest first, then the ended, newest first | =lf_revenants_list()= |
 | =of(id)= | load id | the revenant the foe stands as, =nil= | |
 | =badge(id)= | load id | the target frame's badge (="Revenant II: Elite Orc"=; a special foe's own, =nil= for a plain foe) | =lf_revenants_describe()= |
-| =get(id, field)= | revenant id, =name=, =given=, =kind=, =grade=, =level=, =rank=, =state=, =deed=, =fate=, =kills=, =escapes=, =returns=, =due=, =lair=, =trophy= or =load-id= | the field (=due=: game seconds until due, 0 when due; =lair=, =trophy=, =load-id=: =nil= when unset) | raises for an unknown field |
+| =get(id, field)= | revenant id, =name=, =given=, =kind=, =grade=, =level=, =rank=, =state=, =deed=, =fate=, =kills=, =escapes=, =returns=, =due=, =lair=, =trophy=, =load-id=, =habit=, =weakness= or =signature= | the field (=due=: game seconds until due, 0 when due; =lair=, =trophy=, =load-id=: =nil= when unset; G9: =habit= the =LfRevenantHabit= nick it learned, =weakness= its weakness's nick, =nil= until a blow found it, =signature= its signature blow's name) | raises for an unknown field |
 | =record(id [, deed])= | load id, =slew= (default) or =fled= | the revenant's id | =lf_revenants_record()=: =revenant-created=; raises for the watch, a summon or a foe under =foes.min-level= |
 | =stand(id [, distance])= | revenant id, metres ahead of the player (4) | the load id of its foe | =lf_revenants_stand()=: =revenant-returned=; raises when it stands already |
 | =release(id)= | a standing revenant's id | =true=: its foe leaves the world and it bides | =lf_revenants_release()=; raises when it does not stand |
@@ -1208,7 +1208,8 @@ Delves: the week, the board, layouts, a run, progress, the companion and the del
 | =in_run()=, =tier()=, =run_affixes()=, =bountiful()=, =party()= | none | the run's state | =tier()= 0 without a run |
 | =foes()=, =reachable()=, =objective()=, =kills()=, =keeper()=, =complete()= | none | the foes counted at the start, those the walk grid joins to the entrance, the kills that bring the keeper, the kills, the keeper's load id (=nil= before), whether the keeper fell | |
 | =rewards()= | none | the last completion's reward line, =nil= before any | |
-| =best_tier()=, =set_best_tier(tier)=, =completions([tier])= | a tier | the highest tier completed; =true= (the tiers above it open: scripts, tests, mods granting progress); runs completed (at a tier, or all) | |
+| =board_spot(index)= | 0 the board, 1 the stone | ="x y z"= of the placed delve board or delve stone at the player's location, =nil= when it does not stand | G9, =lf_delves_get_board_spot()= |
+| =best_tier()=, =set_best_tier(tier)=, =completions([tier])= | a tier | the highest tier completed; =true= (the tiers above it open: scripts, tests, mods granting progress); runs completed (at a tier, or all) | =set_best_tier= raises when it would raise the best tier without =delves.grant-tiers= (G9) |
 | =keys()=, =add_keys(n)= | a number | keys held; keys held after adding (negative takes, 0 .. 5) | |
 | =journey_xp()=, =journey_level()=, =add_journey_xp(xp)= | a number | the journey; levels gained (their rewards given) | |
 | =role()=, =set_role(nick)= | ="healer"=, ="tank"=, ="damage"= | the companion's role; =true= | |

@@ -838,3 +838,55 @@ lf_delve_companion_mobile_id(LfDelveRole role)
 		return 143;   /* Barbarian */
 	}
 }
+
+/* =========================================================================
+ * G9: hand-made keepers (our own names and numbers; Daggerfall's mobile
+ * ids: 4 grizzly bear, 6 spider, 13 harpy, 16 giant, 17 zombie, 19
+ * mummy, 20 giant scorpion, 23 wraith, 24 orc warlord, 26 fire daedra,
+ * 27 daedroth, 29 daedra seducer, 30 vampire ancient, 32 lich, 34
+ * dragonling, 36 iron atronach, 37 flesh atronach; 143 barbarian, 145
+ * knight, 135 nightblade among the classes)
+ * ========================================================================= */
+
+#define AFX(a) (1u << LF_FOE_AFFIX_##a)
+
+static const LfDelveKeeper keepers[] = {
+	{ LF_DUNGEON_TYPE_CRYPT, 19, 17, "Ahk-Teral the Swaddled King", AFX(SUMMONER) | AFX(SHIELDING), 1.25, 1.0 },
+	{ LF_DUNGEON_TYPE_ORC_STRONGHOLD, 24, 7, "Gorbash Ironmaw", AFX(SWIFT) | AFX(SHIELDING), 1.3, 1.15 },
+	{ LF_DUNGEON_TYPE_HUMAN_STRONGHOLD, 145, 145, "Ser Aldric the Turncloak", AFX(SHIELDING) | AFX(SWIFT), 1.2, 1.1 },
+	{ LF_DUNGEON_TYPE_PRISON, 143, 143, "Brakka the Unchained", AFX(SWIFT) | AFX(TELEPORTER), 1.15, 1.2 },
+	{ LF_DUNGEON_TYPE_DESECRATED_TEMPLE, 27, 22, "The Hollow Prior", AFX(TELEPORTER) | AFX(FIRE_AURA), 1.25, 1.1 },
+	{ LF_DUNGEON_TYPE_MINE, 36, 7, "The Ore-Heart", AFX(SHIELDING) | AFX(FIRE_AURA), 1.5, 1.0 },
+	{ LF_DUNGEON_TYPE_NATURAL_CAVE, 4, 3, "Old Scar-Hide", AFX(SWIFT) | AFX(SUMMONER), 1.3, 1.1 },
+	{ LF_DUNGEON_TYPE_COVEN, 29, 1, "Mother Vesselle", AFX(SUMMONER) | AFX(TELEPORTER), 1.1, 1.15 },
+	{ LF_DUNGEON_TYPE_VAMPIRE_HAUNT, 30, 28, "Count Ilverand", AFX(TELEPORTER) | AFX(SWIFT), 1.2, 1.2 },
+	{ LF_DUNGEON_TYPE_LABORATORY, 37, 17, "The Stitched Abomination", AFX(SHIELDING) | AFX(SUMMONER), 1.5, 1.0 },
+	{ LF_DUNGEON_TYPE_HARPY_NEST, 13, 13, "Shriekmother", AFX(SWIFT) | AFX(SUMMONER), 1.1, 1.1 },
+	{ LF_DUNGEON_TYPE_RUINED_CASTLE, 23, 15, "The Pale Castellan", AFX(TELEPORTER) | AFX(SHIELDING), 1.2, 1.1 },
+	{ LF_DUNGEON_TYPE_SPIDER_NEST, 6, 6, "Weaver of Hollows", AFX(SWIFT) | AFX(SUMMONER), 1.2, 1.1 },
+	{ LF_DUNGEON_TYPE_GIANT_STRONGHOLD, 16, 16, "Thrumm the Mountainous", AFX(SHIELDING) | AFX(SWIFT), 1.4, 1.2 },
+	{ LF_DUNGEON_TYPE_DRAGONS_DEN, 34, 35, "Emberwing", AFX(FIRE_AURA) | AFX(SWIFT), 1.3, 1.2 },
+	{ LF_DUNGEON_TYPE_BARBARIAN_STRONGHOLD, 143, 143, "Hrolfa Bloodaxe", AFX(SWIFT) | AFX(SHIELDING), 1.2, 1.2 },
+	{ LF_DUNGEON_TYPE_VOLCANIC_CAVES, 26, 35, "The Cinder Lord", AFX(FIRE_AURA) | AFX(SHIELDING), 1.3, 1.15 },
+	{ LF_DUNGEON_TYPE_SCORPION_NEST, 20, 20, "The Glass Stinger", AFX(SWIFT) | AFX(TELEPORTER), 1.2, 1.15 },
+	{ LF_DUNGEON_TYPE_CEMETERY, 17, 18, "Gravewarden Mott", AFX(SUMMONER) | AFX(FIRE_AURA), 1.25, 1.0 }
+};
+
+#undef AFX
+
+const LfDelveKeeper *
+lf_delve_keeper_for_dungeon(LfDungeonType dungeon)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(keepers); i++)
+		if (keepers[i].dungeon == dungeon)
+			return &keepers[i];
+	return NULL;
+}
+
+guint
+lf_delve_keeper_count(void)
+{
+	return G_N_ELEMENTS(keepers);
+}

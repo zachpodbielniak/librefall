@@ -639,6 +639,55 @@ lf_delve_companion_stats(
 gint
 lf_delve_companion_mobile_id(LfDelveRole role);
 
+/**
+ * LfDelveKeeper:
+ * @dungeon: the #LfDungeonType it keeps
+ * @mobile_id: the kind it stands as (its body; when that kind cannot be
+ *   spawned the delve's own keeper kind stands in, with the rest kept)
+ * @minion_id: the kind it calls at half health
+ * @name: its name ("Gorbash Ironmaw")
+ * @affixes: its champion powers (#LfFoeAffix bits)
+ * @health_scale: its health on top of a keeper's
+ * @damage_scale: its blows on top of a keeper's
+ *
+ * A hand-made delve keeper (G9, delves.hand-made-keepers): one for each
+ * kind of dungeon, our own names and numbers.  At half health it calls
+ * %LF_DELVE_KEEPER_MINIONS of @minion_id to its side (once).
+ */
+typedef struct {
+	LfDungeonType  dungeon;
+	gint           mobile_id;
+	gint           minion_id;
+	const gchar   *name;
+	guint          affixes;
+	gdouble        health_scale;
+	gdouble        damage_scale;
+} LfDelveKeeper;
+
+/**
+ * LF_DELVE_KEEPER_MINIONS:
+ * The minions a hand-made keeper calls at half health.
+ */
+#define LF_DELVE_KEEPER_MINIONS (2)
+
+/**
+ * lf_delve_keeper_for_dungeon:
+ * @dungeon: a dungeon's type
+ *
+ * Returns: (nullable): the hand-made keeper of that kind of dungeon
+ *   (static), %NULL for %LF_DUNGEON_TYPE_NO_DUNGEON or an unknown type
+ */
+const LfDelveKeeper *
+lf_delve_keeper_for_dungeon(LfDungeonType dungeon);
+
+/**
+ * lf_delve_keeper_count:
+ *
+ * Returns: the number of hand-made keepers (one a dungeon type)
+ */
+guint
+lf_delve_keeper_count(void);
+
 G_END_DECLS
 
 #endif /* LF_DELVE_RULES_H */

@@ -1691,6 +1691,150 @@ test_v2_champion_clocks(
 }
 
 /*
+ * test_v2_revenants_arc:
+ * tests/fixtures/saves/v2/feud.yaml (format 2, revenants at version 1: a
+ * living grade-2 orc and an ended feud, no arc fields) loads through the
+ * revenants step 1 -> 2 (G9): both records learned no habit and hide
+ * their weakness; the next save writes version 2 with "habit" and
+ * "weakness-known" on every record.  A version 1 record that already
+ * holds "habit" is refused by the step and the load fails as a whole.
+ */
+static void
+test_v2_revenants_arc(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	LfRevenants *revenants;
+	LfRevenant *orc;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	revenants = lf_revenants_get_for_session(f->session);
+	g_assert_nonnull(revenants);
+	copy = install_fixture(f->dir, 2, "feud", "feud");
+	g_assert_true(lf_save_game_load(f->save, "feud", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+	g_assert_cmpstr(lf_revenants_get_ledger_id(revenants), ==, "00c0ffee00c0ffee");
+	orc = lf_revenants_get(revenants, 1);
+	g_assert_nonnull(orc);
+	g_assert_cmpstr(lf_revenant_get_name(orc), ==, "Grushnak the Gravedigger");
+	g_assert_cmpint(lf_revenant_get_grade(orc), ==, 2);
+	g_assert_cmpint(lf_revenant_get_habit(orc), ==, LF_REVENANT_HABIT_NONE);
+	g_assert_false(lf_revenant_is_weakness_known(orc));
+	g_assert_nonnull(lf_revenants_get(revenants, 3));
+
+	/* --- the next save: version 2, the arc's fields on every record --- */
+	g_assert_true(lf_save_game_save(f->save, "feud", LF_SAVE_KIND_MANUAL, "Feud", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_REVENANTS_SAVE_SECTION), ==, 2);
+	path = slot_file(f->dir, "feud");
+	g_assert_cmpuint(file_section_version(path, LF_REVENANTS_SAVE_SECTION), ==, 2);
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) ledger = NULL;
+		g_autofree gchar *text = NULL;
+
+		sections = read_section(path, "sections");
+		ledger = g_variant_lookup_value(sections, LF_REVENANTS_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(ledger);
+		text = g_variant_print(ledger, FALSE);
+		g_assert_nonnull(strstr(text, "'habit': <'none'>"));
+		g_assert_nonnull(strstr(text, "'weakness-known': <false>"));
+	}
+	g_assert_true(lf_save_game_load(f->save, "feud", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_revenant_get_habit(lf_revenants_get(revenants, 1)), ==, LF_REVENANT_HABIT_NONE);
+
+	/* --- a version 1 record with the arc's fields is refused --- */
+	at = strstr(copy, "'given': <'Grushnak'>");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'habit': <'magic'>, %s", (gint)(at - copy), copy, at);
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "feud-broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "feud-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
+/*
+ * test_v2_delves_resume:
+ * tests/fixtures/saves/v2/delve-run.yaml (format 2, delves at version 1
+ * inside a tier 2 run, without the section 2 fields) loads through the
+ * delves step 1 -> 2 (G9): the progress as it was, the run under way and
+ * set to restart (no "resume"); the next save writes version 2 with
+ * "resume" in the run.  A version 1 run that already holds "resume" is
+ * refused and the load fails as a whole.
+ */
+static void
+test_v2_delves_resume(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	LfDelves *delves;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	delves = lf_delves_get_for_session(f->session);
+	g_assert_nonnull(delves);
+	copy = install_fixture(f->dir, 2, "delve-run", "delve-run");
+	g_assert_true(lf_save_game_load(f->save, "delve-run", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+	g_assert_cmpint(lf_delves_get_best_tier(delves), ==, 1);
+	g_assert_cmpint(lf_delves_get_keys(delves), ==, 2);
+	g_assert_cmpuint(lf_delves_get_completions(delves, 1), ==, 1);
+	g_assert_true(lf_delves_in_run(delves));
+	g_assert_cmpint(lf_delves_get_run_tier(delves), ==, 2);
+	g_assert_cmpuint(lf_delves_get_run_kills(delves), ==, 0);
+
+	g_assert_true(lf_save_game_save(f->save, "delve-run", LF_SAVE_KIND_MANUAL, "Delve", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_DELVES_SAVE_SECTION), ==, 2);
+	path = slot_file(f->dir, "delve-run");
+	g_assert_cmpuint(file_section_version(path, LF_DELVES_SAVE_SECTION), ==, 2);
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		sections = read_section(path, "sections");
+		state = g_variant_lookup_value(sections, LF_DELVES_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(state);
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'resume'"));
+	}
+
+	/* --- a version 1 run with "resume" is refused --- */
+	at = strstr(copy, "'bountiful': <true>");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'resume': <true>, %s", (gint)(at - copy), copy, at);
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "delve-broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "delve-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
+/*
  * test_v2_player_skills:
  * tests/fixtures/saves/v2/sage.yaml (format 2, player at version 2,
  * Medical at 100) loads through the player step 2 -> 3 (M11 U11.4): the
@@ -2398,6 +2542,8 @@ main(
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);
 	ADD("/save-migration/v2/sea-gaps", test_v2_sea_gaps);
+	ADD("/save-migration/v2/revenants-arc", test_v2_revenants_arc);
+	ADD("/save-migration/v2/delves-resume", test_v2_delves_resume);
 
 #undef ADD
 	return g_test_run();

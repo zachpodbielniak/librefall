@@ -350,6 +350,30 @@ HOST(host_delves_keeper)
 	return TRUE;
 }
 
+/* lf.delves.board_spot(index) -> "x y z" of the placed board (0) or
+ * stone (1) at the player's location, nil when it does not stand (G9) */
+HOST(host_delves_board_spot)
+{
+	LfDelves *delves;
+	gint64 index;
+	gfloat at[3];
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.delves.board_spot", n_args, 1, 1, error) ||
+	    !require_int("lf.delves.board_spot", args, 0, &index, error))
+		return FALSE;
+	delves = require_delves(user_data, "lf.delves.board_spot", error);
+	if (delves == NULL)
+		return FALSE;
+	if (index >= 0 && index < LF_DELVES_N_BOARD_SPOTS && lf_delves_get_board_spot(delves, (guint)index, at)) {
+		g_autofree gchar *text = NULL;
+
+		text = g_strdup_printf("%.3f %.3f %.3f", (gdouble)at[0], (gdouble)at[1], (gdouble)at[2]);
+		lf_script_return_string(return_value, text);
+	}
+	return TRUE;
+}
+
 /* lf.delves.rewards() -> the last completion's reward line, nil before any */
 HOST(host_delves_rewards)
 {
@@ -375,7 +399,8 @@ GETTER_INT(host_delves_keys, "lf.delves.keys", lf_delves_get_keys(delves))
 GETTER_INT(host_delves_journey_xp, "lf.delves.journey_xp", lf_delves_get_journey_xp(delves))
 GETTER_INT(host_delves_journey_level, "lf.delves.journey_level", lf_delves_get_journey_level(delves))
 
-/* lf.delves.set_best_tier(tier) -> true (scripts and tests: the tiers above open) */
+/* lf.delves.set_best_tier(tier) -> true (scripts and tests: the tiers above
+ * open); raises for a grant without delves.grant-tiers (G9) */
 HOST(host_delves_set_best_tier)
 {
 	LfDelves *delves;
@@ -388,7 +413,8 @@ HOST(host_delves_set_best_tier)
 	delves = require_delves(user_data, "lf.delves.set_best_tier", error);
 	if (delves == NULL)
 		return FALSE;
-	lf_delves_set_best_tier(delves, (gint)CLAMP(tier, 0, LF_DELVE_MAX_TIER));
+	if (!lf_delves_set_best_tier(delves, (gint)CLAMP(tier, 0, LF_DELVE_MAX_TIER), error))
+		return FALSE;
 	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
 }
@@ -688,6 +714,7 @@ const LfHostFunction lf_script_api_delves_functions[] = {
 	{ "lf_delves_keeper", host_delves_keeper },
 	{ "lf_delves_complete", host_delves_complete },
 	{ "lf_delves_rewards", host_delves_rewards },
+	{ "lf_delves_board_spot", host_delves_board_spot },
 	{ "lf_delves_best_tier", host_delves_best_tier },
 	{ "lf_delves_set_best_tier", host_delves_set_best_tier },
 	{ "lf_delves_completions", host_delves_completions },

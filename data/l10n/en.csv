@@ -45,9 +45,13 @@ Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
 " (bountiful)"," (bountiful)"
 "Group delve: %s, tier %d, %u strong.","Group delve: %s, tier %d, %u strong."
 The delve's keeper stirs.,The delve's keeper stirs.
+Delve reward chest,Delve reward chest
+" in the reward chest"," in the reward chest"
 Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
 Your companion is down.,Your companion is down.
 Your companion is back on its feet.,Your companion is back on its feet.
+%s calls for aid!,%s calls for aid!
+You are back in the delve.,You are back in the delve.
 The delve stirs anew.,The delve stirs anew.
 Caravan merchant bound for %s,Caravan merchant bound for %s
 The %s window is not available.,The %s window is not available.

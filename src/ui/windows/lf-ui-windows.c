@@ -1314,6 +1314,38 @@ on_npc_activated(
 		lf_session_post_message(session, error->message);
 }
 
+/* G9 (U12.4): the town watch answering a monster says so on the HUD
+ * (the guards' "Halt!" is the simulation's sound request) */
+static void
+on_watch_called(
+	LfTownWatch *watch,
+	LfEntity    *monster,
+	guint        count,
+	gpointer     user_data
+){
+	g_autofree gchar *text = NULL;
+
+	(void)watch;
+	if (count == 1)
+		text = g_strdup_printf("The watch answers: a guard comes for the %s.", lf_entity_get_name(monster));
+	else
+		text = g_strdup_printf("The watch answers: %u guards come for the %s.", count,
+		                       lf_entity_get_name(monster));
+	lf_ui_hud_add_message(LF_UI_MANAGER(user_data), text);
+}
+
+/* G9 (U12.5): a placed delve board or stone opens the delve window */
+static void
+on_delve_board(
+	LfDelves *delves,
+	gboolean  stone,
+	gpointer  user_data
+){
+	(void)delves;
+	(void)stone;
+	lf_ui_delves_open(LF_UI_MANAGER(user_data));
+}
+
 /* M6 routing: the crime system's court opens the court window */
 static void
 on_court(
@@ -1843,6 +1875,12 @@ lf_ui_windows_install(
 	if (lf_session_get_npcs(session) != NULL)
 		g_signal_connect_object(lf_session_get_npcs(session), "npc-activated",
 		                        G_CALLBACK(on_npc_activated), ui, (GConnectFlags)0);
+	if (lf_delves_get_for_session(session) != NULL)
+		g_signal_connect_object(lf_delves_get_for_session(session), "board-activated",
+		                        G_CALLBACK(on_delve_board), ui, (GConnectFlags)0);
+	if (lf_town_watch_get_for_session(session) != NULL)
+		g_signal_connect_object(lf_town_watch_get_for_session(session), "called",
+		                        G_CALLBACK(on_watch_called), ui, (GConnectFlags)0);
 	if (lf_session_get_crime(session) != NULL) {
 		g_signal_connect_object(lf_session_get_crime(session), "court",
 		                        G_CALLBACK(on_court), ui, (GConnectFlags)0);
