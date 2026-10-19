@@ -54,6 +54,12 @@ local SAMPLE_Y = 3.0
 -- a drop: sideways within DROP_REACH, down 0.42 .. DROP_MAX
 local DROP_REACH = 1.6
 local DROP_MAX = 12.0
+-- a jump (G7): a running jump across a gap to another region's floor,
+-- JUMP_MIN .. JUMP_REACH metres sideways, at most JUMP_RISE up (a drop
+-- covers what is just below a ledge)
+local JUMP_MIN = 0.5
+local JUMP_REACH = 3.2
+local JUMP_RISE = 0.9
 -- the cost of carrying the player across a gap the map cannot join: a
 -- base far above a walk, and more per metre than any route of the
 -- Crux's own teleporters, so carries stay few and short
@@ -86,6 +92,13 @@ crux.stats = nil
 -- and their crossings pull the levers in reach once each before a carry
 -- (the walk's own rule, also what follows a fruitless search).
 crux.lever_search = true
+
+-- G7: the richer map crux.search() reads: running jumps between regions,
+-- and objects used from the floor round them as well as from the grid
+-- right under them.  It over-approximates the walk (on the real data the
+-- walk's jumps and activations from 2 m away often fail), so the walks
+-- (the certification's, tests/play/g7-crux-levers.lua's) keep it off.
+crux.rich_map = false
 
 local function log(...)
 	lf.log("crux:", ...)
@@ -123,6 +136,54 @@ local function standing_point(p, depth)
 		end
 	end
 	return nil
+end
+
+-- where a player stands to activate the object at @p (G7): the floor
+-- within ACT_REACH of it sideways and up to 3 m below, in the largest
+-- region there; an object on a pedestal or a ledge top has a few walk
+-- grid samples of its own right under it, which no walk reaches, while
+-- the player activates it from the floor round it (the nearest sample of
+-- that region; standing_point() when there is no floor round it)
+local ACT_REACH = 2.2
+local function activation_point(p, regions)
+	local best, best_size, best_d = nil, -1, nil
+	for _, radius in ipairs({ 0.0, 0.75, 1.5, ACT_REACH }) do
+		for k = 0, (radius == 0.0 and 0 or 7) do
+			local a = k * math.pi / 4
+			local x, z = p.x + radius * math.cos(a), p.z + radius * math.sin(a)
+			for drop = 0, 6 do
+				local y = p.y - drop * 0.5
+				local region = lf.nav.region(x, y, z)
+				if region ~= 0 then
+					local sx, sy, sz = parse3(lf.nav.project(x, y, z))
+					local size = regions[region] ~= nil and #regions[region] or 0
+					local d = math.sqrt((sx - p.x) ^ 2 + (sz - p.z) ^ 2)
+					if size > best_size or (size == best_size and d < best_d) then
+						best, best_size, best_d = { x = sx, y = sy, z = sz, region = region }, size, d
+					end
+					break
+				end
+			end
+		end
+	end
+	return best or standing_point(p)
+end
+
+-- the places a player may activate the object at @p from: the floor round
+-- it (activation_point()) and, when it lies in another region, the walk
+-- grid right under it (standing_point(): the top of a pedestal reached by
+-- a jump or a flight); each is its own use or lever entry
+local function stands_of(p, regions)
+	local out = {}
+	local a = activation_point(p, regions)
+	local b = standing_point(p)
+	if a ~= nil then
+		out[#out + 1] = a
+	end
+	if b ~= nil and (a == nil or b.region ~= a.region) then
+		out[#out + 1] = b
+	end
+	return out
 end
 
 local function object_pos(id)
@@ -274,9 +335,42 @@ local function find_drops(regions, cells)
 	return drops
 end
 
+-- jump edges (G7): region -> list of {to, from sample, land sample, gap};
+-- the shortest gap into each other region within a running jump, with
+-- headroom over the landing
+local function find_jumps(regions, cells)
+	local jumps = {}
+	local span = math.ceil(JUMP_REACH / DROP_REACH)
+	for region, list in pairs(regions) do
+		local best = {}
+		for _, s in ipairs(list) do
+			local cx, cz = math.floor(s.x / DROP_REACH), math.floor(s.z / DROP_REACH)
+			for dx = -span, span do
+				for dz = -span, span do
+					for _, t in ipairs(cells[(cx + dx) .. ":" .. (cz + dz)] or {}) do
+						local rise = t.y - s.y
+						local gap = math.sqrt((s.x - t.x) ^ 2 + (s.z - t.z) ^ 2)
+						if t.region ~= region and gap >= JUMP_MIN and gap <= JUMP_REACH and
+						   rise <= JUMP_RISE and rise >= -DROP_MAX and
+						   (best[t.region] == nil or gap < best[t.region].gap) and
+						   open_above(t, math.max(s.y, t.y) + 1.0) then
+							best[t.region] = { to = t.region, from = s, land = t, gap = gap, rise = rise }
+						end
+					end
+				end
+			end
+		end
+		jumps[region] = {}
+		for _, j in pairs(best) do
+			table.insert(jumps[region], j)
+		end
+	end
+	return jumps
+end
+
 -- the uses of objects: list of {region, stand, kind ("teleport", "riddle",
 -- "final"), id, arrival}
-local function find_uses(objects, global)
+local function find_uses(objects, global, regions)
 	local uses = {}
 	for _, id in ipairs(sorted_ids(objects)) do
 		local o = objects[id]
@@ -292,12 +386,11 @@ local function find_uses(objects, global)
 			how = DIRECT_TRIGGERS[o.trigger] and "activate" or "walk-on"
 		end
 		if how ~= nil and what ~= nil then
-			local stand = standing_point(o.pos)
-			if stand ~= nil then
-				local use = { id = id, how = how, what = what, stand = stand, region = stand.region }
-				if what == "teleport" then
-					use.arrival = standing_point(object_pos(target), 16)
-				end
+			local arrival = what == "teleport" and standing_point(object_pos(target), 16) or nil
+			for _, stand in ipairs((how == "walk-on" or not crux.rich_map) and { standing_point(o.pos) } or
+	                       stands_of(o.pos, regions)) do
+				local use = { id = id, how = how, what = what, stand = stand, region = stand.region,
+				              arrival = arrival }
 				if what ~= "teleport" or use.arrival ~= nil then
 					table.insert(uses, use)
 				end
@@ -316,7 +409,7 @@ local MOVERS = {
 	["open-door"] = true, ["close-door"] = true, ["unlock-door"] = true
 }
 
-local function find_levers(objects)
+local function find_levers(objects, regions)
 	local levers = {}
 	for _, id in ipairs(sorted_ids(objects)) do
 		local o = objects[id]
@@ -341,8 +434,8 @@ local function find_levers(objects)
 				cur = objects[cur].next
 			end
 			if moves and not teleports then
-				local stand = standing_point(o.pos)
-				if stand ~= nil then
+				for _, stand in ipairs((ride or not crux.rich_map) and { standing_point(o.pos) } or
+				                       stands_of(o.pos, regions)) do
 					table.insert(levers, { id = id, stand = stand, region = stand.region,
 					                       how = ride and "ride" or "activate" })
 				end
@@ -358,8 +451,9 @@ local function build_map(global)
 	local regions, cells, count = sample_map(objects)
 	local map = { objects = objects, regions = regions, count = count }
 	map.drops = find_drops(regions, cells)
-	map.uses = find_uses(objects, global)
-	map.levers = find_levers(objects)
+	map.jumps = crux.rich_map and find_jumps(regions, cells) or {}
+	map.uses = find_uses(objects, global, regions)
+	map.levers = find_levers(objects, regions)
 	map.centre = {}
 	for region, list in pairs(regions) do
 		local c = { x = 0, y = 0, z = 0 }
@@ -387,6 +481,14 @@ local function plan(map, start, goal_region, carry)
 			-- a drop that landed elsewhere before is not taken again
 			if not map.bad[region .. ">" .. d.to] then
 				add(region, { to = d.to, cost = d.fall + 2.0, move = { kind = "drop", drop = d } })
+			end
+		end
+	end
+	-- G7: running jumps over gaps, dearer than a walk off a ledge
+	for region, list in pairs(map.jumps or {}) do
+		for _, j in ipairs(list) do
+			if not map.bad["jump:" .. region .. ">" .. j.to] then
+				add(region, { to = j.to, cost = j.gap + 4.0, move = { kind = "jump", jump = j } })
 			end
 		end
 	end
@@ -681,6 +783,49 @@ local function performer(move, global)
 		if move.kind == "carry" then
 			carry(move.use.stand, move.why or "no walk, teleporter or flight joins these parts of the Crux")
 			return "done"
+		end
+		if move.kind == "jump" then
+			-- G7: to the edge, then a running jump towards the landing
+			if phase == "go" then
+				sub = sub or walker(move.jump.from, 0.3)
+				local r = sub()
+				if r == "stalled" then
+					log("the walk to a jump stalled")
+					return "failed"
+				end
+				if r == "done" then
+					phase = "leap"
+					ticks = 0
+					local yaw = math.deg(math.atan2(move.jump.land.x - move.jump.from.x,
+					                                move.jump.land.z - move.jump.from.z))
+					lf.player.look(yaw, 0)
+					lf.player.move(1, 0, true)
+				end
+				return nil
+			end
+			if phase == "leap" then
+				if ticks == 4 then
+					lf.player.jump()
+				end
+				if ticks > 12 then
+					phase = "land"
+				end
+				return nil
+			end
+			if lf.player.grounded() or ticks > FIRE_TICKS * 2 then
+				lf.player.stop()
+				local f = feet()
+				local now = lf.nav.region(f.x, f.y, f.z)
+				if now == move.jump.to then
+					crux.stats.jumps = (crux.stats.jumps or 0) + 1
+					log(string.format("jumped %.1f m to %.1f,%.1f,%.1f", move.jump.gap, f.x, f.y, f.z))
+					return "done"
+				end
+				log(string.format("the jump of %.1f m landed in region %s, not %s", move.jump.gap,
+				                  tostring(now), tostring(move.jump.to)))
+				return "failed"
+			end
+			return nil
 		end
 		if move.kind == "drop" then
 			if phase == "go" then
@@ -1001,6 +1146,342 @@ function crux.solver(global)
 	end
 end
 
+
+-- --- 5. the lever search (G7) ---
+--
+-- crux.solver() above replays the player's own walks for every order it
+-- tries, which costs minutes a candidate.  crux.search() searches the
+-- levers' orders without walking: from a save at the start, a candidate
+-- is a sequence of lever ids pulled by the levers' own activation
+-- (lf.world.activate(), wherever the player stands), the Crux left
+-- SEARCH_SETTLE ticks to move after each, the walk grid baked again and
+-- the map read (a second or three on the real data).  The order matters:
+-- the Crux's bridges turn on by a step at every pull, so A > B > A > B
+-- is not where it started (on the real data that sequence opens 516
+-- regions where none does).  A node is a sequence and the place the
+-- player stands (the start, or the standing point of the lever pulled
+-- last); its reach is every region the player gets to from there on
+-- foot (drops, running jumps, teleporters and riddles) and, unless
+-- CRUX_SEARCH_FLY=0, with Levitate (lf.nav.fly_reach floods from the
+-- place and from every teleporter arrival reached).  The search is
+-- breadth first, except that the children of a node that reached
+-- further than any before are followed first; it is pruned three
+-- ways: a node whose map and region were seen before is not expanded
+-- again; only the levers whose standing point lies in the reach are
+-- children (the player could not get to the others; one lever up to
+-- three times in a row); and a pull that
+-- changed neither the reach nor the levers in it drops its siblings
+-- queued after it.  It stops at the first node whose reach holds the
+-- last object, or after SEARCH_BUDGET maps (CRUX_SEARCH_BUDGET);
+-- crux.search_result says what it found: found, the pulls in order (with
+-- the region each is pulled from), the maps read, the nodes expanded,
+-- and whether every node was expanded (exhausted: the proof that no
+-- order of the levers the player reaches joins the start to the last
+-- object without a carry, within SEARCH_DEPTH pulls).
+local SEARCH_SLOT = "crux-lever-search"
+local SEARCH_SETTLE = 300
+local SEARCH_BUDGET = tonumber(os.getenv("CRUX_SEARCH_BUDGET") or "") or 120
+local SEARCH_DEPTH = tonumber(os.getenv("CRUX_SEARCH_DEPTH") or "") or 8
+-- whether the closure counts flights with Levitate, and how many floods a node may make
+local SEARCH_FLY = os.getenv("CRUX_SEARCH_FLY") ~= "0"
+local SEARCH_FLOODS = 8
+
+crux.search_result = nil
+
+-- the regions reachable on foot from @region in @m (drops and uses)
+local function closure(m, region)
+	local edges = {}
+	for from, list in pairs(m.drops) do
+		for _, d in ipairs(list) do
+			edges[from] = edges[from] or {}
+			table.insert(edges[from], d.to)
+		end
+	end
+	for from, list in pairs(m.jumps or {}) do
+		for _, j in ipairs(list) do
+			edges[from] = edges[from] or {}
+			table.insert(edges[from], j.to)
+		end
+	end
+	for _, u in ipairs(m.uses) do
+		edges[u.region] = edges[u.region] or {}
+		table.insert(edges[u.region], u.what == "teleport" and u.arrival.region or "goal")
+	end
+	local seen = { [region] = true }
+	local queue = { region }
+	while #queue > 0 do
+		local r = table.remove(queue, 1)
+		for _, to in ipairs(edges[r] or {}) do
+			if not seen[to] then
+				seen[to] = true
+				queue[#queue + 1] = to
+			end
+		end
+	end
+	return seen
+end
+
+-- a map's fingerprint: what the arrangement means to a walker (where
+-- every use and lever stands and where a use leads, the regions' sizes)
+local function fingerprint(m)
+	local parts = { tostring(m.count) }
+	for _, u in ipairs(m.uses) do
+		parts[#parts + 1] = u.id .. ":" .. u.region .. ">" .. (u.arrival and u.arrival.region or "g")
+	end
+	for _, l in ipairs(m.levers) do
+		parts[#parts + 1] = l.id .. "@" .. l.region
+	end
+	local sizes = {}
+	for _, list in pairs(m.regions) do
+		sizes[#sizes + 1] = #list
+	end
+	table.sort(sizes)
+	parts[#parts + 1] = table.concat(sizes, ",")
+	return table.concat(parts, ";")
+end
+
+-- the closure's signature: its regions and the levers in it
+local function reach_key(m, reach)
+	local regions = {}
+	for r, _ in pairs(reach) do
+		regions[#regions + 1] = tostring(r)
+	end
+	table.sort(regions)
+	local levers = {}
+	for _, l in ipairs(m.levers) do
+		if reach[l.region] then
+			levers[#levers + 1] = l.id
+		end
+	end
+	return table.concat(regions, ",") .. "|" .. table.concat(levers, ",")
+end
+
+function crux.search(global)
+	local co = coroutine.create(function()
+		-- the search reads the rich map (jumps, objects used from the floor
+		-- round them): an over-approximation of what a walk does, so what it
+		-- cannot reach a walk cannot either
+		local rich = crux.rich_map
+		crux.rich_map = true
+		local function frames(n)
+			for _ = 1, n do
+				coroutine.yield(nil)
+			end
+		end
+		local reads = 0
+		local expanded = 0
+		local started = os.time()
+		-- the arrangement after @seq: its map (the walk grid baked again)
+		local function arrange(seq)
+			lf.test.assert(lf.save.load(SEARCH_SLOT), "the lever search's save loads")
+			frames(10)
+			for _, id in ipairs(seq) do
+				lf.world.activate(id)
+				frames(SEARCH_SETTLE)
+			end
+			lf.nav.rebake()
+			reads = reads + 1
+			local m = build_map(global)
+			m.bad = {}
+			m.used = {}
+			return m
+		end
+
+		lf.test.assert(lf.save.save(SEARCH_SLOT), "the lever search saves its start")
+		local start = feet()
+		local base = arrange({})
+		local start_region = lf.nav.region(start.x, start.y, start.z)
+		lf.test.assert(start_region ~= 0, "the search starts on the walk grid")
+		local lever_stand = {}
+		for _, l in ipairs(base.levers) do
+			lever_stand[l.id] = l.stand
+		end
+		log(string.format("search: %d levers, %d uses, %d regions at the start", #base.levers, #base.uses,
+		                  (function() local n = 0 for _ in pairs(base.regions) do n = n + 1 end return n end)()))
+
+		local seen = {}
+		-- children already queued, by arrangement and the lever pulled last
+		local queued = {}
+		local queue = { { seq = {}, at = start, from = {}, prio = 0 } }
+		local widest = 0
+		local widest_seq = {}
+		local result = nil
+		local current = base
+		while #queue > 0 and reads < SEARCH_BUDGET do
+			-- breadth first, except that the children of a node which reached
+			-- further than any before go first (a bridge turned the right way
+			-- opens a part of the Crux: follow it before the plateau)
+			local pick = 1
+			for i = 2, #queue do
+				if queue[i].prio < queue[pick].prio then
+					pick = i
+				end
+			end
+			local node = table.remove(queue, pick)
+			local m
+			if #node.seq == 0 then
+				m = current
+			else
+				m = arrange(node.seq)
+			end
+			local region = lf.nav.region(node.at.x, node.at.y, node.at.z)
+			local key = fingerprint(m) .. "@" .. tostring(region)
+			if region ~= 0 and not seen[key] then
+				seen[key] = true
+				expanded = expanded + 1
+				local reach = closure(m, region)
+				-- flights with Levitate (lf.nav.fly_reach floods): from the place and
+				-- from every teleporter arrival reached, to every standing point the
+				-- feet do not reach yet; until nothing new is reached
+				if SEARCH_FLY then
+					local flown = {}
+					local sources = { node.at }
+					local floods = 0
+					while #sources > 0 and floods < SEARCH_FLOODS do
+						local src = table.remove(sources, 1)
+						floods = floods + 1
+						local targets, goals = {}, {}
+						local function want(p, what)
+							if p ~= nil and p.region ~= nil and not reach[p.region] then
+								targets[#targets + 1] = { p = p, what = what }
+								goals[#goals + 1] = string.format("%.3f,%.3f,%.3f", p.x, p.y + 0.05, p.z)
+							end
+						end
+						for _, u in ipairs(m.uses) do
+							want(u.stand, u)
+						end
+						for _, l in ipairs(m.levers) do
+							want(l.stand, nil)
+						end
+						if #targets > 0 then
+							local mask = lf.nav.fly_reach(src.x, src.y, src.z, table.concat(goals, ","), FLY_SEARCH)
+							for i, t in ipairs(targets) do
+								if string.sub(mask or "", i, i) == "1" and not reach[t.p.region] then
+									local more = closure(m, t.p.region)
+									for r, _ in pairs(more) do
+										reach[r] = true
+									end
+									flown[#flown + 1] = t.p
+								end
+							end
+						end
+						-- the arrivals now reached are new places to fly from
+						for _, u in ipairs(m.uses) do
+							if reach[u.region] and u.arrival ~= nil and not u.flown_from then
+								u.flown_from = true
+								sources[#sources + 1] = u.arrival
+							end
+						end
+					end
+				end
+				local n_reach, n_levers = 0, 0
+				for _ in pairs(reach) do
+					n_reach = n_reach + 1
+				end
+				for _, l in ipairs(m.levers) do
+					if reach[l.region] then
+						n_levers = n_levers + 1
+					end
+				end
+				log(string.format("search: [%s] from region %d reaches %d regions, %d levers%s",
+				                  table.concat(node.seq, " > "), region, n_reach, n_levers,
+				                  reach["goal"] and ", the last object" or ""))
+				if reach["goal"] then
+					result = node
+					break
+				end
+				local wider = n_reach > widest * 1.1 and #node.seq > 0
+				if n_reach > widest then
+					widest = n_reach
+					widest_seq = node.seq
+				end
+				if #node.seq < SEARCH_DEPTH then
+					local here = reach_key(m, reach)
+					for _, l in ipairs(m.levers) do
+						local pulled = {}
+						for i, v in ipairs(node.seq) do
+							pulled[i] = v
+						end
+						pulled[#pulled + 1] = l.id
+						local child_key = table.concat(pulled, ",") .. "@" .. tostring(l.region)
+						-- the same lever again turns its bridge on by another step: up
+						-- to three pulls in a row (a fourth is where it started)
+						local run = 0
+						for i = #node.seq, 1, -1 do
+							if node.seq[i] ~= l.id then
+								break
+							end
+							run = run + 1
+						end
+						if reach[l.region] and run < 3 and l.how == "activate" and
+						   not queued[child_key] then
+							queued[child_key] = true
+							local seq = {}
+							local from = {}
+							for i, v in ipairs(node.seq) do
+								seq[i] = v
+								from[i] = node.from[i]
+							end
+							seq[#seq + 1] = l.id
+							from[#from + 1] = l.region
+							queue[#queue + 1] = { seq = seq, at = l.stand, from = from,
+							                      parent_key = here,
+							                      prio = #seq - (wider and 1000 * #seq or 0) }
+						end
+					end
+				end
+			elseif region == 0 then
+				expanded = expanded + 1
+			end
+			-- a pull that changed nothing the player reaches is dropped: its
+			-- children are the parent's again
+			if node.parent_key ~= nil and region ~= 0 and result == nil then
+				local reach = closure(m, region)
+				if reach_key(m, reach) == node.parent_key then
+					for i = #queue, 1, -1 do
+						local q = queue[i]
+						if #q.seq == #node.seq + 1 and table.concat(q.seq, ",", 1, #node.seq) ==
+						   table.concat(node.seq, ",") then
+							table.remove(queue, i)
+						end
+					end
+				end
+			end
+		end
+		crux.search_result = { found = result ~= nil, seq = result and result.seq or nil,
+		                       widest = widest, widest_seq = widest_seq,
+		                       from = result and result.from or nil, reads = reads, expanded = expanded,
+		                       exhausted = result == nil and #queue == 0, seconds = os.time() - started }
+		if result ~= nil then
+			log(string.format("search: found %d pulls (%s) in %d arrangements, %d nodes", #result.seq,
+			                  table.concat(result.seq, " > "), reads, expanded))
+		else
+			log(string.format("search: no carry-free arrangement in %d arrangements, %d nodes (%s)", reads,
+			                  expanded, #queue == 0 and "every node reachable was expanded" or "the budget ran out"))
+		end
+		lf.test.assert(lf.save.load(SEARCH_SLOT), "the lever search's save loads")
+		frames(10)
+		lf.nav.rebake()
+		crux.rich_map = rich
+		return "done"
+	end)
+	return function()
+		local ok, r = coroutine.resume(co)
+		if not ok then
+			log("search: " .. tostring(r))
+			return "failed"
+		end
+		if coroutine.status(co) == "dead" then
+			return r or "done"
+		end
+		return nil
+	end
+end
+
+-- the levers a crossing pulls in order, before anything else (crux.search()'s answer);
+-- crux.walk() goes to each on foot (no carry) and pulls it with the player's own hand
+crux.lever_plan = nil
+
 -- a step function crossing the Crux to the object setting @global: at
 -- each decision the map is read again (after a lever, baked again), the
 -- route planned from where the player stands, and its first move made;
@@ -1018,6 +1499,8 @@ function crux.walk(global)
 	local listed = false
 	local finished = false
 	local solved = {}
+	local plan_flights = {}
+	local flights_to = {}
 	return function()
 		if finished then
 			return true
@@ -1051,7 +1534,9 @@ function crux.walk(global)
 			end
 			if r == "failed" then
 				-- the map promised a way the walk did not find: not again
-				if current.move.kind == "drop" then
+				if current.move.kind == "jump" then
+					bad["jump:" .. current.from .. ">" .. current.move.jump.to] = true
+				elseif current.move.kind == "drop" then
 					bad[current.from .. ">" .. current.move.drop.to] = true
 				elseif current.move.kind == "fly" then
 					bad["fly:" .. current.from .. ">" .. current.move.use.id] = true
@@ -1074,6 +1559,18 @@ function crux.walk(global)
 			end
 			if current.move.kind == "use" then
 				used[current.move.use.id] = (used[current.move.use.id] or 0) + 1
+			end
+			-- a flight that did not land in its use's region is not flown again
+			-- (the walk would fly the same way at every decision)
+			if current.move.kind == "fly" then
+				flights_to[current.move.use.id] = (flights_to[current.move.use.id] or 0) + 1
+			end
+			if current.move.kind == "fly" and now ~= current.move.use.region then
+				bad["fly:" .. current.from .. ">" .. current.move.use.id] = true
+				bad["flyto:" .. current.move.use.id] = (bad["flyto:" .. current.move.use.id] or 0) + 1
+				if map ~= nil and map.flyable ~= nil then
+					map.flyable[current.move.use.id] = nil
+				end
 			end
 			if current.move.kind == "use" and current.move.use.what == "global" then
 				local s = crux.stats
@@ -1129,11 +1626,74 @@ function crux.walk(global)
 				end
 			end
 			-- flown down to it when a flight finds it, else carried
-			local how = lf.nav.fly_path(f.x, f.y, f.z, near.stand.x, near.stand.y + 0.05, near.stand.z,
-			                            FLY_SEARCH) ~= nil and "fly" or "carry"
+			-- (a flight that keeps leaving the player off the grid is carried)
+			local flown = bad["offgrid:" .. near.id] or 0
+			bad["offgrid:" .. near.id] = flown + 1
+			local how = flown < 3 and lf.nav.fly_path(f.x, f.y, f.z, near.stand.x, near.stand.y + 0.05, near.stand.z,
+			                                          FLY_SEARCH) ~= nil and "fly" or "carry"
 			local move = { kind = how, use = near, why = "the player stands off the walk grid" }
 			current = { move = move, from = 0, step = performer(move, global) }
 			return false
+		end
+		-- G7: the searched lever order first, each lever reached on foot
+		if crux.lever_plan ~= nil and #crux.lever_plan > 0 then
+			local id = crux.lever_plan[1]
+			local lever = nil
+			for _, l in ipairs(map.levers) do
+				if l.id == id and (lever == nil or l.region == start or
+				   (lever.region ~= start and plan(map, start, lever.region, false) == nil)) then
+					lever = l
+				end
+			end
+			lf.test.assert(lever ~= nil, "the planned lever " .. tostring(id) .. " is on the map")
+			-- at its standing point (a flight lands beside the grid's region):
+			-- pulled from here
+			if lever ~= nil and (lever.region == start or dist(f, lever.stand) < 1.5) then
+				table.remove(crux.lever_plan, 1)
+				local move = { kind = "lever", lever = lever }
+				current = { move = move, from = start, step = performer(move, global) }
+				return false
+			end
+			local moves = plan(map, start, lever.region, false)
+			if (moves == nil or #moves == 0) and map.flyable_region ~= start then
+				-- not on foot: the uses and the lever a flight reaches from here
+				map.flyable = {}
+				map.flyable_region = start
+				map.from = f
+				local goals, candidates = {}, {}
+				for _, u in ipairs(map.uses) do
+					if u.region ~= start then
+						candidates[#candidates + 1] = u
+						goals[#goals + 1] = string.format("%.3f,%.3f,%.3f", u.stand.x, u.stand.y + 0.05, u.stand.z)
+					end
+				end
+				candidates[#candidates + 1] = { id = lever.id, stand = lever.stand, region = lever.region,
+				                                how = "fly-to-lever" }
+				goals[#goals + 1] = string.format("%.3f,%.3f,%.3f", lever.stand.x, lever.stand.y + 0.05, lever.stand.z)
+				local mask = lf.nav.fly_reach(f.x, f.y, f.z, table.concat(goals, ","), FLY_SEARCH)
+				for i, u in ipairs(candidates) do
+					if string.sub(mask or "", i, i) == "1" then
+						map.flyable[u.id] = true
+					end
+				end
+				plan_flights[id] = (plan_flights[id] or 0) + 1
+				if map.flyable[lever.id] and plan_flights[id] <= 2 then
+					local move = { kind = "fly", use = candidates[#candidates] }
+					current = { move = move, from = start, step = performer(move, global) }
+					return false
+				end
+				moves = plan(map, start, lever.region, false)
+			end
+			if moves ~= nil and #moves > 0 then
+				current = { move = moves[1], from = start, step = performer(moves[1], global) }
+				return false
+			end
+			-- the walk cannot get to it as the search's activation did: the rest
+			-- of the order is dropped and the crossing goes on by its own rules
+			log(string.format("the planned lever %s is not reached without a carry: %d planned pulls dropped",
+			                  id, #crux.lever_plan))
+			crux.stats.plan_dropped = #crux.lever_plan
+			crux.lever_plan = nil
 		end
 		local moves = plan(map, start, "goal", true)
 		lf.test.assert(moves ~= nil and #moves > 0, "a route through the Crux")
@@ -1174,7 +1734,8 @@ function crux.walk(global)
 				local candidates = {}
 				local goals = {}
 				for _, u in ipairs(map.uses) do
-					if u.region ~= start and not bad["fly:" .. start .. ">" .. u.id] then
+					if u.region ~= start and not bad["fly:" .. start .. ">" .. u.id] and
+					   (bad["flyto:" .. u.id] or 0) < 2 and (flights_to[u.id] or 0) < 3 then
 						candidates[#candidates + 1] = u
 						goals[#goals + 1] = string.format("%.3f,%.3f,%.3f", u.stand.x, u.stand.y + 0.05,
 						                                  u.stand.z)
