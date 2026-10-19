@@ -57,9 +57,19 @@ lf_online_peers_get_body(
 	guint64        entity
 );
 
+/*
+ * LF_ONLINE_PEERS_NEAR:
+ * The gaps batch 2 integration: a body whose feet stand nearer the eye
+ * than this (flat, metres) is not drawn as a billboard: the camera would
+ * stand inside its quad (a follower right behind its leader, two
+ * followers on one spot) and it would cover half the view.
+ */
+#define LF_ONLINE_PEERS_NEAR (0.9f)
+
 /* the 3D pass: bodies, each offered to "peer-body-draw" first (with the
  * worn looks @presence holds, M21); returns how many were drawn as
- * billboards */
+ * billboards (none nearer the eye than LF_ONLINE_PEERS_NEAR, which is
+ * not offered either) */
 guint
 lf_online_peers_draw(
 	LfOnlinePeers    *self,

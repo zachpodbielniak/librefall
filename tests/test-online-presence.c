@@ -307,6 +307,17 @@ looks_seen(gpointer data)
 	return looks != NULL && g_variant_n_children(looks) == wait->count;
 }
 
+/* peer-body-draw: counts the bodies offered, draws none of its own */
+static gboolean
+count_offer(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	(*(guint *)user_data)++;
+	return FALSE;
+}
+
 static void
 test_peers(void)
 {
@@ -378,6 +389,25 @@ test_peers(void)
 	g_assert_nonnull(lf_online_presence_find_entity(seen, wren_entity));
 	/* a draw without assets offers the body to the hook only */
 	g_assert_cmpuint(lf_online_peers_draw(peers, NULL, NULL, NULL, origin), ==, 0);
+	/* the gaps batch 2 integration: offered from afar, not from inside it */
+	{
+		g_autoptr(LfHookBus) hooks = lf_hook_bus_new();
+		gfloat feet[3];
+		gfloat eye[3];
+		guint offered;
+
+		offered = 0;
+		lf_hook_bus_connect(hooks, LF_HOOK_PEER_BODY_DRAW, count_offer, &offered, NULL, 0);
+		lf_player_body_get_position(body, feet, NULL);
+		eye[0] = feet[0] + 5.0f;
+		eye[1] = feet[1] + 1.6f;
+		eye[2] = feet[2];
+		lf_online_peers_draw(peers, NULL, hooks, NULL, eye);
+		g_assert_cmpuint(offered, ==, 1);
+		eye[0] = feet[0] + LF_ONLINE_PEERS_NEAR * 0.5f;
+		lf_online_peers_draw(peers, NULL, hooks, NULL, eye);
+		g_assert_cmpuint(offered, ==, 1);
+	}
 
 	/* M21 integration: her worn looks (transmog) reach Dorn, keyed by her
 	 * body; a client logging in later gets them at once */

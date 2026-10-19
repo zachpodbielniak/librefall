@@ -221,6 +221,12 @@ lf_online_peers_draw(
 		Peer *peer;
 
 		peer = (Peer *)value;
+		/* the gaps batch 2 integration: the eye inside the body (a
+		 * follower's camera at its leader's back) draws nothing, a mod's
+		 * body neither */
+		if (hypotf(peer->feet[0] - eye[0], peer->feet[2] - eye[2]) < LF_ONLINE_PEERS_NEAR &&
+		    eye[1] >= peer->feet[1] - 0.5f)
+			continue;
 		if (offer) {
 			g_autoptr(LfHookEvent) event = NULL;
 			LfRace race;
