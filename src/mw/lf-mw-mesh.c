@@ -27,6 +27,7 @@
 #include "librefall.h"
 #include "mw/lf-mw-nif-private.h"
 #include "mw/lf-mw-pixels-private.h"
+#include "mw/lf-mw-effects-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -61,6 +62,7 @@ typedef struct {
 	gfloat       *skin_normals;
 	guint8       *bone_indices;   /* 4 per vertex */
 	gfloat       *bone_weights;   /* 4 per vertex */
+	LfMwShapeControls *controls;  /* gaps G8: UV, visibility, material, morph; nullable */
 } Submesh;
 
 struct _LfMwMesh {
@@ -70,6 +72,7 @@ struct _LfMwMesh {
 	guint      n_hidden;
 	guint      n_collision;
 	guint      n_particles;
+	GPtrArray *particle_systems;  /* gaps G8: LfMwParticleSystem */
 };
 
 G_DEFINE_BOXED_TYPE(LfMwMesh, lf_mw_mesh, lf_mw_mesh_ref, lf_mw_mesh_unref)
@@ -218,6 +221,7 @@ submesh_free(gpointer data)
 	g_free(s->skin_normals);
 	g_free(s->bone_indices);
 	g_free(s->bone_weights);
+	lf_mw_shape_controls_free(s->controls);
 	g_free(s);
 }
 
@@ -244,6 +248,7 @@ lf_mw_mesh_unref(LfMwMesh *self)
 		return;
 	g_array_unref(self->nodes);
 	g_ptr_array_unref(self->submeshes);
+	g_clear_pointer(&self->particle_systems, g_ptr_array_unref);
 	g_free(self);
 }
 
@@ -264,6 +269,8 @@ typedef struct {
 	gint    node;
 	gfloat  world[16];
 	Props   props;
+	gint    vis[8];     /* gaps G8: the nodes above it with a NiVisController */
+	guint   n_vis;
 } Pending;
 
 typedef struct {
@@ -273,6 +280,8 @@ typedef struct {
 	gboolean  *on_stack;
 	gboolean  *visited;
 	GArray    *pending;   /* Pending */
+	GArray    *particles; /* Pending: particle geometry (gaps G8) */
+	GArray    *vis;       /* gint: the nodes on the walk's path with a NiVisController */
 	GError   **error;
 } Walk;
 
@@ -378,6 +387,7 @@ visit(
 	if (b->kind == NIF_KIND_NODE) {
 		MeshNode node;
 		gint index;
+		gboolean pushed;
 		guint i;
 
 		node.name = g_strdup(b->name);
@@ -393,6 +403,28 @@ visit(
 		hidden = hidden || (b->flags & 1) != 0;
 		collision = collision || g_strcmp0(b->type_name, "RootCollisionNode") == 0;
 
+		/* gaps G8: a node whose visibility is animated */
+		pushed = FALSE;
+		if (b->controller >= 0) {
+			gint32 c = b->controller;
+			guint guard;
+
+			for (guard = 0; c >= 0 && guard < 64; guard++) {
+				const NifBlock *cb = lf_mw_nif_peek_block(w->nif, (guint)c);
+
+				if (cb->kind != NIF_KIND_CONTROLLER)
+					break;
+				if (g_strcmp0(cb->type_name, "NiVisController") == 0) {
+					gint node_block = block;
+
+					g_array_append_val(w->vis, node_block);
+					pushed = TRUE;
+					break;
+				}
+				c = cb->next_controller;
+			}
+		}
+
 		w->on_stack[block] = TRUE;
 		for (i = 0; b->children != NULL && i < b->children->len; i++) {
 			if (!visit(w, g_array_index(b->children, gint32, i), index, world, props,
@@ -400,6 +432,8 @@ visit(
 				return FALSE;
 		}
 		w->on_stack[block] = FALSE;
+		if (pushed)
+			g_array_set_size(w->vis, w->vis->len - 1);
 		return TRUE;
 	}
 
@@ -419,12 +453,27 @@ visit(
 		memcpy(p.world, world, sizeof world);
 		p.props = props;
 		apply_properties(w->nif, b, &p.props);
+		p.n_vis = MIN(w->vis->len, (guint)G_N_ELEMENTS(p.vis));
+		memcpy(p.vis, w->vis->data, p.n_vis * sizeof(gint));
 		g_array_append_val(w->pending, p);
 		return TRUE;
 	}
 
-	if (b->kind == NIF_KIND_PARTICLES)
+	if (b->kind == NIF_KIND_PARTICLES) {
 		w->mesh->n_particles++;
+		/* gaps G8: kept for its particle system (built after the walk) */
+		if (!hidden && (b->flags & 1) == 0) {
+			Pending p;
+
+			memset(&p, 0, sizeof p);
+			p.block = block;
+			p.node = parent_node;
+			memcpy(p.world, world, sizeof world);
+			p.props = props;
+			apply_properties(w->nif, b, &p.props);
+			g_array_append_val(w->particles, p);
+		}
+	}
 	return TRUE;
 }
 
@@ -760,9 +809,67 @@ build_submesh(
 	for (t = 0; t < s->n_indices; t++)
 		s->indices[t] = g->triangles[t];
 
+	/* gaps G8: what moves it without a skeleton */
+	s->controls = lf_mw_shape_controls_new(w->nif, p->block, p->props.material, p->vis, p->n_vis,
+	                                       p->world);
+
 	if (shape->skin >= 0)
 		return build_skin(w, shape, g, s);
 	return TRUE;
+}
+
+/*
+ * build_particles:
+ * gaps G8: the particle system of a pending particle geometry block: its
+ * texture and blending from the properties in effect, its emitter node's
+ * placement (a node of the walk).
+ */
+static void
+build_particles(
+	Walk          *w,
+	const Pending *p
+){
+	Submesh probe;
+	NifGeomData empty;
+	const NifBlock *b;
+	const NifBlock *controller;
+	const gfloat *emitter_world;
+	LfMwParticleSystem *system;
+	gint32 c;
+	guint guard;
+
+	memset(&probe, 0, sizeof probe);
+	memset(&empty, 0, sizeof empty);
+	fill_material(w->nif, &p->props, &empty, &probe);
+	b = lf_mw_nif_peek_block(w->nif, (guint)p->block);
+	emitter_world = NULL;
+	controller = NULL;
+	for (c = b->controller, guard = 0; c >= 0 && guard < 64; guard++) {
+		const NifBlock *cb = lf_mw_nif_peek_block(w->nif, (guint)c);
+
+		if (cb->kind != NIF_KIND_CONTROLLER)
+			break;
+		if (cb->emitter != NULL) {
+			controller = cb;
+			break;
+		}
+		c = cb->next_controller;
+	}
+	if (controller != NULL && controller->emitter->emitter >= 0 &&
+	    w->node_of_block[controller->emitter->emitter] >= 0)
+		emitter_world = g_array_index(w->mesh->nodes, MeshNode,
+		                              w->node_of_block[controller->emitter->emitter]).world;
+	/* additive unless the alpha property says ordinary blending */
+	system = lf_mw_particle_system_new(w->nif, p->block, p->world, emitter_world, probe.texture,
+	                                   !probe.material.alpha_blend ||
+	                                   probe.material.dst_blend == 0);
+	g_free(probe.texture);
+	if (system == NULL)
+		return;
+	if (w->mesh->particle_systems == NULL)
+		w->mesh->particle_systems = g_ptr_array_new_with_free_func(
+			(GDestroyNotify)lf_mw_particle_system_free);
+	g_ptr_array_add(w->mesh->particle_systems, system);
 }
 
 LfMwMesh *
@@ -775,6 +882,8 @@ lf_mw_mesh_new_from_nif(
 	g_autofree gboolean *on_stack = NULL;
 	g_autofree gboolean *visited = NULL;
 	g_autoptr(GArray) pending = NULL;
+	g_autoptr(GArray) particles = NULL;
+	g_autoptr(GArray) vis = NULL;
 	Walk w;
 	gfloat identity[16];
 	Props props;
@@ -796,8 +905,12 @@ lf_mw_mesh_new_from_nif(
 	on_stack = g_new0(gboolean, MAX(n, 1u));
 	visited = g_new0(gboolean, MAX(n, 1u));
 	pending = g_array_new(FALSE, FALSE, sizeof(Pending));
+	particles = g_array_new(FALSE, FALSE, sizeof(Pending));
+	vis = g_array_new(FALSE, FALSE, sizeof(gint));
 
 	w.nif = nif;
+	w.particles = particles;
+	w.vis = vis;
 	w.mesh = mesh;
 	w.node_of_block = node_of_block;
 	w.on_stack = on_stack;
@@ -821,6 +934,8 @@ lf_mw_mesh_new_from_nif(
 		if (!build_submesh(&w, &g_array_index(pending, Pending, i)))
 			return NULL;
 	}
+	for (i = 0; i < particles->len; i++)
+		build_particles(&w, &g_array_index(particles, Pending, i));
 	return g_steal_pointer(&mesh);
 }
 
@@ -1363,4 +1478,36 @@ lf_mw_mesh_write_obj(
 			return FALSE;
 	}
 	return TRUE;
+}
+
+/* --- gaps G8: controllers and particle systems --- */
+
+const LfMwShapeControls *
+lf_mw_mesh_get_submesh_controls(
+	LfMwMesh *self,
+	guint     index
+){
+	Submesh *s;
+
+	g_return_val_if_fail(self != NULL, NULL);
+	s = submesh_at(self, index);
+	return s != NULL ? s->controls : NULL;
+}
+
+guint
+lf_mw_mesh_get_particle_system_count(LfMwMesh *self)
+{
+	g_return_val_if_fail(self != NULL, 0);
+	return self->particle_systems != NULL ? self->particle_systems->len : 0;
+}
+
+const LfMwParticleSystem *
+lf_mw_mesh_get_particle_system(
+	LfMwMesh *self,
+	guint     index
+){
+	g_return_val_if_fail(self != NULL, NULL);
+	if (self->particle_systems == NULL || index >= self->particle_systems->len)
+		return NULL;
+	return (const LfMwParticleSystem *)g_ptr_array_index(self->particle_systems, index);
 }

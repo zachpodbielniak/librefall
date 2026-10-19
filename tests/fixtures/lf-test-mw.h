@@ -82,6 +82,23 @@ GBytes *lf_test_mw_nif_quad(void);
 GBytes *lf_test_mw_nif_skinned(void);
 
 /*
+ * gaps G8: a mesh whose parts move without a skeleton: "Scene Root" holds
+ * the NiTriShape "Scroll" (the quad's vertices and UVs) with an
+ * NiUVController (u offset 0 -> 1 over 0 .. 1 s, looping), an
+ * NiVisController (shown at 0, hidden from 1 s, looping over 0 .. 2 s)
+ * and an NiGeomMorpherController (target 1 lifts every vertex by z 1,
+ * weight 0 -> 1 over 0 .. 1 s, clamped), its NiMaterialProperty an
+ * NiAlphaController (1 -> 0 over 0 .. 2 s, clamped); the
+ * NiAutoNormalParticles "Sparks" with an NiParticleSystemController
+ * (speed 10 straight up the emitter's axis, size 2, lifetime 1 s, 4 at
+ * most, emitting 0 .. 5 s at 8 a second, its controller clamped over
+ * 0 .. 10 s) from the node "Emitter" at
+ * z 5, and the modifiers planar gravity (force 2, -Z), grow / fade
+ * (0.5 s each) and a colour modifier (red -> blue, opaque -> clear)
+ */
+GBytes *lf_test_mw_nif_effects(void);
+
+/*
  * a KF: NiSequenceStreamHelper with text keys "Idle: Start" (0),
  * "Idle: Stop" (2), "Walk: Start" (2), "Walk: Stop" (4), and tracks
  * "Bone A" (linear translation 0 -> 10 over 0 .. 2 s, quaternion

@@ -15,7 +15,7 @@
 #define LF_MW_NIF_PRIVATE_H
 
 #include <glib.h>
-#include "mw/lf-mw-nif.h"
+#include "librefall.h"
 
 G_BEGIN_DECLS
 
@@ -128,6 +128,42 @@ typedef struct {
 	gchar  *text;
 } NifTextKey;
 
+/* gaps G8: one NiVisData key */
+typedef struct {
+	gfloat time;
+	gboolean visible;
+} NifVisKey;
+
+/* gaps G8: one target of NiMorphData: its weight keys and vertex offsets */
+typedef struct {
+	NifKeyGroup  weights;
+	gfloat      *offsets;   /* 3 per vertex */
+} NifMorph;
+
+/* gaps G8: a NiParticleSystemController's emitter */
+typedef struct {
+	gfloat  speed;
+	gfloat  speed_variation;
+	gfloat  declination;
+	gfloat  declination_variation;
+	gfloat  planar_angle;
+	gfloat  planar_angle_variation;
+	gfloat  initial_normal[3];
+	gfloat  initial_color[4];
+	gfloat  initial_size;
+	gfloat  emit_start;
+	gfloat  emit_stop;
+	gfloat  birth_rate;
+	gfloat  lifetime;
+	gfloat  lifetime_variation;
+	gboolean use_birth_rate;
+	gboolean spawn_on_death;
+	gfloat  emitter_dimensions[3];
+	gint32  emitter;            /* the node particles are born at */
+	guint16 max_particles;
+	gint32  modifier;           /* the first particle modifier */
+} NifEmitter;
+
 typedef struct {
 	gchar       *type_name;
 	NifKind      kind;
@@ -207,7 +243,33 @@ typedef struct {
 	/* NiStringExtraData; the next extra data of any extra data */
 	gchar       *string_value;
 	gint32       next_extra;
+
+	/* gaps G8: controller and particle data, kept for the effects */
+	NifKeyGroup *float_keys;    /* NiFloatData (1), NiPosData (3), NiColorData (4) */
+	guint        key_comps;
+	NifKeyGroup *uv_groups;     /* NiUVData: u offset, v offset, u tiling, v tiling */
+	GArray      *vis_keys;      /* NiVisData: NifVisKey */
+	NifMorph    *morphs;        /* NiMorphData */
+	guint        n_morphs;
+	guint        morph_vertices;
+	gboolean     morph_relative;
+	NifEmitter  *emitter;       /* NiParticleSystemController, NiBSPArrayController */
+	gfloat       modifier[10];  /* NiParticleGrowFade: grow, fade; NiGravity: decay,
+	                             * force, type, position xyz, direction xyz */
 } NifBlock;
+
+/*
+ * lf_mw_key_group_sample:
+ * gaps G8: a key group of @ncomp components at @time (linear, quadratic
+ * Hermite, TBC or constant, as the animation samples); FALSE without keys.
+ */
+gboolean
+lf_mw_key_group_sample(
+	const NifKeyGroup *group,
+	guint              ncomp,
+	gfloat             time,
+	gfloat            *out
+);
 
 /* the parsed block @index (no range check beyond a g_return) */
 const NifBlock *

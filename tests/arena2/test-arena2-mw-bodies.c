@@ -11,12 +11,15 @@
  * mapped weapon), and checks that parts were built and the posed body
  * stands about a man's height.  Also maps every Daggerfall armour,
  * weapon and clothing template the table names to records the
- * player's masters hold.
+ * player's masters hold.  Gaps G8: every spell effect mesh's particle
+ * systems are found and run, and give live particles.
  */
 
 #include <librefall.h>
 #include <math.h>
 #include <string.h>
+
+#include "mw/lf-mw-effects-private.h"
 
 static LfMwInstall *install = NULL;
 static LfMwLayer *layer = NULL;
@@ -142,6 +145,73 @@ test_armed_and_armoured(void)
 	                                                          LF_MW_EFFECT_CAST)));
 }
 
+/* gaps G8: the spell effects' particle systems run and fly */
+static void
+test_effect_particles(void)
+{
+	static const LfEffectElement elements[] = {
+		LF_EFFECT_ELEMENT_NONE, LF_EFFECT_ELEMENT_FIRE, LF_EFFECT_ELEMENT_COLD,
+		LF_EFFECT_ELEMENT_POISON, LF_EFFECT_ELEMENT_SHOCK, LF_EFFECT_ELEMENT_MAGIC
+	};
+	g_autoptr(GHashTable) seen = g_hash_table_new(g_str_hash, g_str_equal);
+	LfMwLayer *mw;
+	guint meshes;
+	guint with_particles;
+	guint flying;
+	guint school;
+	guint e;
+	guint stage;
+
+	if ((mw = require_layer()) == NULL)
+		return;
+	meshes = with_particles = flying = 0;
+	for (school = LF_SKILL_DESTRUCTION; school <= LF_SKILL_MYSTICISM; school++)
+		for (e = 0; e < G_N_ELEMENTS(elements); e++)
+			for (stage = LF_MW_EFFECT_CAST; stage <= LF_MW_EFFECT_AREA; stage++) {
+				g_autoptr(LfMwMesh) mesh = NULL;
+				const gchar *name;
+				guint k;
+
+				name = lf_mw_effect_get_mesh((LfSkill)school, elements[e], (LfMwEffectStage)stage);
+				if (name == NULL || g_hash_table_contains(seen, name))
+					continue;
+				g_hash_table_add(seen, (gpointer)name);
+				mesh = lf_mw_actor_load_mesh(lf_mw_layer_get_vfs(mw), name, NULL);
+				if (mesh == NULL)
+					continue;
+				meshes++;
+				if (lf_mw_mesh_get_particle_system_count(mesh) > 0)
+					with_particles++;
+				for (k = 0; k < lf_mw_mesh_get_particle_system_count(mesh); k++) {
+					LfMwParticles *run = lf_mw_particles_new(lf_mw_mesh_get_particle_system(mesh, k), k);
+					guint step;
+					guint n;
+					guint most;
+
+					most = 0;
+					for (step = 0; step < 30; step++) {
+						lf_mw_particles_advance(run, 1.0f / 15.0f);
+						(void)lf_mw_particles_get(run, &n);
+						g_assert_cmpuint(n, <=, MAX(lf_mw_particle_system_get_max(
+							lf_mw_mesh_get_particle_system(mesh, k)), 1u));
+						most = MAX(most, n);
+					}
+					if (most > 0)
+						flying++;
+					lf_mw_particles_free(run);
+				}
+				g_test_message("%s: %u particle systems, %u shapes", name,
+				               lf_mw_mesh_get_particle_system_count(mesh),
+				               lf_mw_mesh_get_submesh_count(mesh));
+			}
+	g_test_message("%u effect meshes, %u with particles, %u systems flying", meshes,
+	               with_particles, flying);
+	g_assert_cmpuint(meshes, >, 5);
+	/* most of Morrowind's effects are particle systems */
+	g_assert_cmpuint(with_particles, >, meshes / 2);
+	g_assert_cmpuint(flying, >=, with_particles);
+}
+
 /* every id the item map names is a record of the player's masters */
 static void
 test_item_map_records(void)
@@ -214,6 +284,7 @@ main(
 	g_test_add_func("/arena2/mw-bodies/every-race", test_every_race);
 	g_test_add_func("/arena2/mw-bodies/armed-and-armoured", test_armed_and_armoured);
 	g_test_add_func("/arena2/mw-bodies/item-map-records", test_item_map_records);
+	g_test_add_func("/arena2/mw-bodies/effect-particles", test_effect_particles);
 
 	result = g_test_run();
 	g_clear_object(&layer);

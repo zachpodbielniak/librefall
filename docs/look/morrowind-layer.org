@@ -100,7 +100,7 @@ A weapon put away (the melee is not ready) rides its sheath when =morrowind.shea
 
 * Spell effects
 
-=lf_mw_effect_get_mesh()= picks Morrowind's effect meshes by Daggerfall school and element: destruction by element (fire, shock and magic the destruction set, cold the frost set, poison the poison set), restoration, alteration (and thaumaturgy), illusion and mysticism their own; cast, hit and area stages.  A released spell of the player (=LfEffectManager::spell-released=) casts on the body and the arms and shows the cast effect at the right hand, additive and fading over the cast's length; a spell on the caster without an element is taken as restoration.  Most of Morrowind's effects are particle systems, which the mesh conversion skips; an effect without shapes shows its texture on a cross of two cards instead.
+=lf_mw_effect_get_mesh()= picks Morrowind's effect meshes by Daggerfall school and element: destruction by element (fire, shock and magic the destruction set, cold the frost set, poison the poison set), restoration, alteration (and thaumaturgy), illusion and mysticism their own; cast, hit and area stages.  A released spell of the player (=LfEffectManager::spell-released=) casts on the body and the arms and shows the cast effect at the right hand, additive and fading over the cast's length; a spell on the caster without an element is taken as restoration.  Most of Morrowind's effects are particle systems (gaps G8): each runs as real particles from the right hand, simulated in the effect's space ([[file:../formats/mw-nif.org][formats/mw-nif.org]]) and drawn as quads facing the camera, additive or alpha-blended as the NIF says, fading with the effect; only an effect with neither shapes nor particles shows its texture on a cross of two cards.  The NIF's other controllers run too: a part (body, weapon or effect) is skipped while its visibility keys hide it, its alpha and material colour tint it, and a rigid part whose UVs scroll or whose vertices morph is rebuilt each frame from its source; body and weapon parts run on the actor's clock, an effect's from its start.
 
 * In the game
 
@@ -126,6 +126,6 @@ A weapon put away (the melee is not ready) rides its sheath when =morrowind.shea
 - Weapons and the shield are drawn; arrows, quivers and the shield's own animation (the =shield= group) are not.
 - The beast races' first-person hand-to-hand groups are not layered over the common first-person KF (their arms play the common one).
 - Heads and hair come from the face index, not from Daggerfall's face portrait; there is no face morphing.
-- Effects are the meshes' shapes or a card of their texture; Morrowind's particle systems are not simulated.
+- Effect particles collide with nothing (=NiPlanarCollider=, =NiSphericalCollider=, =NiParticleBomb= and =NiParticleRotation= are read, not run) and spawn-on-death generations are not made; a skinned part's morph targets are not applied (rigid parts only).
 - Townspeople are the walking ones of the NPC manager; the static people of interiors stay sprites.
 - On the window tests' headless display the layer costs frame rate (the town shot runs at about 13 frames per second); the perf scenes ([[file:../world/performance.org][world/performance.org]]) have not measured it yet.
