@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "librefall-wren": {
+      "command": "librefall-mcp",
+      "args": ["--instance", "wren"]
+    },
+    "librefall-scout": {
+      "command": "librefall-mcp",
+      "args": ["--spawn", "--", "--profile", "scout", "--no-window", "--load", "quicksave"]
+    },
+    "librefall-healer": {
+      "command": "librefall",
+      "args": ["--profile", "healer", "--no-window", "--load", "quicksave", "--mcp-stdio"]
+    }
+  }
+}

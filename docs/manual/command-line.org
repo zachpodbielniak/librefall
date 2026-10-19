@@ -110,7 +110,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 
 | Option | Effect |
 |--------+--------|
-| =--mcp= | serve the Model Context Protocol so an AI agent plays this character: a Unix socket at =$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock= (=PROFILE= is =--profile=, else =pid-N=); agent hosts reach it through =librefall-mcp --instance PROFILE= (M22; [[file:../control/mcp.org][control/mcp.org]]).  A second game on the same profile is refused (exit 3) |
+| =--mcp= | serve the Model Context Protocol so an AI agent plays this character: a Unix socket at =$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock= (=PROFILE= is the instance name =librefallctl -i= takes: =control.instance=, else =--profile=, else =pid-N=; the commands are the control layer's, socket open or not); agent hosts reach it through =librefall-mcp --instance PROFILE= (M22; [[file:../control/mcp.org][control/mcp.org]]).  A second game on the same profile is refused (exit 3) |
 | =--mcp-socket PATH= | serve MCP on this socket instead (implies =--mcp=) |
 | =--mcp-stdio= | serve one MCP client on standard input and output (an agent host starts the game itself, usually with =--no-window=); everything librefall prints goes to standard error, and the client closing the stream quits the game |
 | =--mcp-http [HOST:]PORT= | serve MCP over HTTP on =127.0.0.1:PORT= (or =HOST=; =[::1]:PORT= for IPv6; port 0 picks one); any address but loopback needs a token in =LIBREFALL_MCP_TOKEN= |
