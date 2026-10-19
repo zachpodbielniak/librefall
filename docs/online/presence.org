@@ -59,7 +59,7 @@ The server sends the whole roster (=roster=) at log-in and on request (=social r
 | yell | =/y=, =/yell= | the whole room |
 | whisper | =/w NAME TEXT=, =/whisper=, =/tell=, =/r TEXT= (=/reply=) | one player online, anywhere (and the sender's own copy) |
 | party | =/p=, =/party= | the sender's party or raid group (U16.3's groups, the server's resolver); outside one "You are not in a party." |
-| realm | =/g=, =/realm= | everyone in the =realm= channel (everyone joins it at first) |
+| realm | =/g=, =/realm= | everyone in the =realm= channel (everyone joins it at first); =/realm= without text, =/realm import= and =/realm rest= go to the realm character's command instead ([[file:world.org][world.org]]; the gaps unit: both register =/realm=, the chat channel first, so the feature hands those three to =lf_world_game_run_command()=) |
 | trade | =/trade= | everyone in the =trade= channel (joined at first) |
 | custom | =/c NAME TEXT= | everyone who =/join=ed the channel NAME |
 | region | =/region= | everyone whose room lies in the sender's region of the Iliac Bay (the gaps unit; below) |
@@ -103,6 +103,8 @@ Names with spaces need no quotes when the player is on the roster or the friend 
 | =/unignore NAME= | stops ignoring |
 
 A friendship is kept on both sides in the accounts' records ("social" section: the other account, the state, the name last seen), so either record alone tells the truth and a change while the other is offline is written into its record.  A friend logging in or out tells its friends online ("Dorn is online.", "Dorn went offline."), and the friend list (=friends=) carries each friend's online state and room.  Guests keep no friends; their ignores last until they leave.  Limits: =max-friends= (100, requests included) and =max-ignores= (100) per account.  An ignored or full receiver: the request seems sent and nothing reaches it.
+
+*Players who are away (the gaps unit).*  A friend request or a whisper to a registered player who is not online is no longer refused.  The target is named by its account, or by the display name the asker's own friend list keeps for it (offline display names are not indexed by the store, so a stranger's display name only works while it is online).  A request is written into both records at once (OUTGOING and INCOMING, or a friendship when the other had asked first) and the asked player hears "A friend request waits for you (/friends)." at its next log-in; a whisper becomes a letter in the realm mailbox (M17's mail: from the whisperer, the subject "A whisper from NAME", the line as its text, read with =/mail=), the whisperer told "NAME is offline: your whisper waits in their mailbox.".  The same rules as online: an ignoring receiver keeps nothing and the sender is told the same; the friend limits hold; a muted player cannot whisper an away player (the staff is never away by this); the mods' chat filter sees the line first.  A player without a stored realm character has no mailbox ("NAME is offline and cannot take letters.").  Since state format 10 display names are unique per realm ([[file:state.org][state.org]], "Format 10"): the realm keeps an index of names; the first account to log in as a name holds it, a later one (or a guest) gets the first free numeric suffix ("Wren 2") with a notice, and an away player can be named by the name it holds (=lf_server_get_name_owner()=).  Test: =/online/presence/offline=.
 
 * Requests and limits
 

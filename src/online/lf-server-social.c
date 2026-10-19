@@ -737,6 +737,208 @@ set_side(
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit: players who are not online                         */
+
+static void remember_line(Player *player, LfOnlineChatChannel channel, const gchar *text);
+
+/*
+ * resolve_offline:
+ * A registered player who is not online, named by the account or by the
+ * display name the asker's own friend list keeps for it (offline display
+ * names are not indexed by the store).  Sets @account and @display
+ * (owned); FALSE for nobody known, a guest or a player online.
+ */
+static gboolean
+resolve_offline(
+	LfServerSocial  *self,
+	Player          *asker,
+	const gchar     *name,
+	gchar          **account,
+	gchar          **display
+){
+	g_autoptr(GVariant) profile = NULL;
+	g_autofree gchar *wanted = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	const gchar *found;
+	const gchar *stored;
+
+	if (name == NULL || name[0] == '\0')
+		return FALSE;
+	found = NULL;
+	wanted = g_utf8_casefold(name, -1);
+	g_hash_table_iter_init(&iter, asker->friends);
+	while (found == NULL && g_hash_table_iter_next(&iter, &key, &value)) {
+		g_autofree gchar *folded = NULL;
+
+		folded = g_utf8_casefold(((Friend *)value)->display != NULL ? ((Friend *)value)->display : "", -1);
+		if (g_strcmp0(folded, wanted) == 0)
+			found = (const gchar *)key;
+	}
+	/* the realm's index of display names (unique since state format 10) */
+	if (found == NULL)
+		found = lf_server_get_name_owner(self->server, name);
+	if (found == NULL && lf_online_account_is_valid(name))
+		found = name;
+	if (found == NULL || find_player(self, found) != NULL || lf_server_account_is_bot(found) ||
+	    !lf_server_store_has_account(lf_server_get_store(self->server), found))
+		return FALSE;
+	profile = lf_server_store_load_account_section(lf_server_get_store(self->server), found, "profile", NULL);
+	*account = g_strdup(found);
+	*display = g_strdup(profile != NULL && g_variant_lookup(profile, "display-name", "&s", &stored) &&
+	                    stored[0] != '\0' ? stored : found);
+	return TRUE;
+}
+
+/* what an offline player's record keeps: its friends and whom it ignores */
+static gboolean
+offline_lists(
+	LfServerSocial  *self,
+	const gchar     *account,
+	GHashTable      *friends,
+	GHashTable      *ignored
+){
+	g_autoptr(GVariant) social = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantIter iter;
+	const gchar *other;
+	const gchar *display;
+
+	social = lf_server_store_load_account_section(lf_server_get_store(self->server), account, "social", &error);
+	if (social == NULL)
+		return error == NULL || g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	read_friends(social, friends);
+	list = g_variant_lookup_value(social, "ignored", G_VARIANT_TYPE("a{ss}"));
+	if (list != NULL) {
+		g_variant_iter_init(&iter, list);
+		while (g_variant_iter_next(&iter, "{&s&s}", &other, &display))
+			g_hash_table_replace(ignored, g_strdup(other), g_strdup(display));
+	}
+	return TRUE;
+}
+
+/*
+ * offline_friend_request:
+ * A request to a registered player who is not online: written into both
+ * records at once (OUTGOING here, INCOMING there), as for a player
+ * online; the asked sees it in the friend list at the next log-in.  An
+ * ignoring or full receiver keeps nothing and the asker is not told.
+ */
+static void
+offline_friend_request(
+	LfServerSocial *self,
+	Player         *player,
+	const gchar    *account,
+	const gchar    *display
+){
+	g_autoptr(GHashTable) friends = NULL;
+	g_autoptr(GHashTable) ignored = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	Friend *mine;
+	Friend *theirs;
+	guint limit;
+
+	friends = new_friends_table();
+	ignored = new_string_table();
+	if (!offline_lists(self, account, friends, ignored)) {
+		refuse(self, player, LF_TR("The request could not be kept; try again later."));
+		return;
+	}
+	if (g_hash_table_contains(player->ignored, account)) {
+		text = g_strdup_printf(LF_TR("You ignore %s."), display);
+		refuse(self, player, text);
+		return;
+	}
+	mine = (Friend *)g_hash_table_lookup(player->friends, account);
+	theirs = (Friend *)g_hash_table_lookup(friends, player->account);
+	if (mine != NULL && mine->state == LF_ONLINE_FRIEND_FRIEND) {
+		text = g_strdup_printf(LF_TR("%s is your friend already."), display);
+		refuse(self, player, text);
+		return;
+	}
+	limit = lf_server_config_get_max_friends(config_of(self));
+	if (mine == NULL && g_hash_table_size(player->friends) >= limit) {
+		refuse(self, player, LF_TR("Your friend list is full."));
+		return;
+	}
+	/* they asked first: a friendship at once, they learn it next time */
+	if (theirs != NULL && theirs->state == LF_ONLINE_FRIEND_OUTGOING) {
+		if (!set_side(self, player->account, account, display, LF_ONLINE_FRIEND_FRIEND, &error) ||
+		    !set_side(self, account, player->account, player->display, LF_ONLINE_FRIEND_FRIEND, &error)) {
+			g_warning("online social: friend request: %s", error->message);
+			refuse(self, player, LF_TR("The request could not be kept; try again later."));
+			return;
+		}
+		send_event(self, player, LF_ONLINE_SOCIAL_EVENT_FRIEND_ADDED, display, NULL);
+		send_friends(self, player);
+		return;
+	}
+	text = g_strdup_printf(LF_TR("Friend request sent to %s (offline: it waits for them)."), display);
+	if (g_hash_table_contains(ignored, player->account) ||
+	    (theirs == NULL && g_hash_table_size(friends) >= limit)) {
+		notice(self, player, LF_ONLINE_NOTICE_INFO, text);
+		return;
+	}
+	if (!set_side(self, player->account, account, display, LF_ONLINE_FRIEND_OUTGOING, &error) ||
+	    !set_side(self, account, player->account, player->display, LF_ONLINE_FRIEND_INCOMING, &error)) {
+		g_warning("online social: friend request: %s", error->message);
+		refuse(self, player, LF_TR("The request could not be kept; try again later."));
+		return;
+	}
+	notice(self, player, LF_ONLINE_NOTICE_INFO, text);
+	send_friends(self, player);
+}
+
+/*
+ * offline_whisper:
+ * A whisper to a registered player who is not online becomes a letter in
+ * its realm mailbox (M17's mail, read with /mail): from the whisperer,
+ * the line as its text.  An ignoring receiver keeps nothing, and the
+ * whisperer is told the same as when it is kept.
+ */
+static void
+offline_whisper(
+	LfServerSocial *self,
+	Player         *sender,
+	const gchar    *account,
+	const gchar    *display,
+	const gchar    *text
+){
+	g_autoptr(GHashTable) friends = NULL;
+	g_autoptr(GHashTable) ignored = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *subject = NULL;
+	g_autofree gchar *told = NULL;
+
+	friends = new_friends_table();
+	ignored = new_string_table();
+	told = g_strdup_printf(LF_TR("%s is offline: your whisper waits in their mailbox."), display);
+	if (!offline_lists(self, account, friends, ignored)) {
+		refuse(self, sender, LF_TR("The whisper could not be kept; try again later."));
+		return;
+	}
+	if (g_hash_table_contains(ignored, sender->account)) {
+		notice(self, sender, LF_ONLINE_NOTICE_INFO, told);
+		return;
+	}
+	subject = g_strdup_printf(LF_TR("A whisper from %s"), sender->display);
+	if (!lf_server_world_send_letter(lf_server_get_world(self->server), account, sender->account,
+	                                 sender->display, subject, text, 0, &error)) {
+		g_autofree gchar *why = NULL;
+
+		g_debug("online social: offline whisper to %s: %s", account, error->message);
+		why = g_strdup_printf(LF_TR("%s is offline and cannot take letters."), display);
+		refuse(self, sender, why);
+		return;
+	}
+	remember_line(sender, LF_ONLINE_CHAT_WHISPER, text);
+	notice(self, sender, LF_ONLINE_NOTICE_INFO, told);
+}
+
 static void
 friend_request(
 	LfServerSocial *self,
@@ -757,6 +959,14 @@ friend_request(
 	}
 	other = resolve_online(self, target, &why);
 	if (other == NULL) {
+		g_autofree gchar *account = NULL;
+		g_autofree gchar *display = NULL;
+
+		/* the gaps unit: a registered player who is away gets it next time */
+		if (resolve_offline(self, player, target, &account, &display)) {
+			offline_friend_request(self, player, account, display);
+			return;
+		}
 		refuse(self, player, why);
 		return;
 	}
@@ -1253,6 +1463,8 @@ handle_chat(
 	g_autofree gchar *why = NULL;
 	g_autofree gchar *channel_name = NULL;
 	g_autofree gchar *filtered = NULL;
+	g_autofree gchar *offline_account = NULL;
+	g_autofree gchar *offline_display = NULL;
 	const gchar *target_field;
 	LfServerMods *mods;
 	Player *recipient;
@@ -1265,7 +1477,8 @@ handle_chat(
 	recipient = NULL;
 	if (channel == LF_ONLINE_CHAT_WHISPER) {
 		recipient = resolve_online(self, target, &why);
-		if (recipient == NULL) {
+		/* the gaps unit: a registered player who is away gets a letter */
+		if (recipient == NULL && !resolve_offline(self, sender, target, &offline_account, &offline_display)) {
 			refuse(self, sender, why);
 			return;
 		}
@@ -1313,6 +1526,10 @@ handle_chat(
 	}
 
 	target_field = "";
+	if (offline_account != NULL) {
+		offline_whisper(self, sender, offline_account, offline_display, text);
+		return;
+	}
 	if (channel == LF_ONLINE_CHAT_WHISPER) {
 		list = g_ptr_array_new();
 		g_ptr_array_add(list, sender);
@@ -2188,6 +2405,23 @@ lf_server_social_player_joined(
 		}
 	}
 	send_friends(self, player);
+	/* the gaps unit: requests that came while the player was away */
+	{
+		guint waiting;
+
+		waiting = 0;
+		g_hash_table_iter_init(&iter, player->friends);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			if (((Friend *)value)->state == LF_ONLINE_FRIEND_INCOMING)
+				waiting++;
+		if (waiting > 0) {
+			g_autofree gchar *text = NULL;
+
+			text = waiting == 1 ? g_strdup(LF_TR("A friend request waits for you (/friends)."))
+			                    : g_strdup_printf(LF_TR("%u friend requests wait for you (/friends)."), waiting);
+			notice(self, player, LF_ONLINE_NOTICE_INFO, text);
+		}
+	}
 	/* M21 integration: what the others wear */
 	g_hash_table_iter_init(&iter, self->players);
 	while (g_hash_table_iter_next(&iter, NULL, &value))

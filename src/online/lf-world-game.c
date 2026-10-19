@@ -103,6 +103,7 @@ struct _LfWorldGame {
 	GHashTable     *proxies;     /* guint64* entity -> LfContainer* (ref): the realm's loot */
 	GHashTable     *proxy_items; /* GUINT64 item uid -> GUINT64 realm item id (0: gold) */
 	guint64         looked_into; /* the realm container last opened */
+	guint64         slain;       /* the gaps unit: the foe a "You slay" line was shown for */
 	gint64          looked_at_us;
 	gboolean        weather_dirty;
 	GHashTable     *puppets;     /* guint64* entity -> LfEnemy* (the manager owns it) */
@@ -417,9 +418,22 @@ on_event(
 		break;
 	case LF_WORLD_EVENT_DAMAGED:
 		line = g_strcmp0(text, "dead") == 0 ? g_strdup_printf(LF_TR("You slay %s."), name) : NULL;
+		/* the gaps unit: the room's word of the same kill is not shown again */
+		if (line != NULL)
+			self->slain = entity;
 		break;
 	case LF_WORLD_EVENT_KILLED:
-		line = g_strdup_printf(LF_TR("%s falls to %s."), text, name);
+		/*
+		 * the gaps unit: the killer reads one line, "You slay", the others
+		 * "X falls to Y"; a kill the killer heard no "dead" blow of (a
+		 * spell still running, an arrow) is still its "You slay"
+		 */
+		if (self->client != NULL && name != NULL &&
+		    g_strcmp0(name, lf_online_client_get_display_name(self->client)) == 0)
+			line = entity == self->slain ? NULL : g_strdup_printf(LF_TR("You slay %s."), text);
+		else
+			line = g_strdup_printf(LF_TR("%s falls to %s."), text, name);
+		self->slain = 0;
 		break;
 	case LF_WORLD_EVENT_DIED:
 		set_health(self, 1);
@@ -602,6 +616,9 @@ on_changed(
 /* ------------------------------------------------------------------ */
 /* Puppets and doors                                                  */
 
+/* the gaps unit: where lf_world_game_find_body() finds the session's world game */
+#define LF_WORLD_GAME_SESSION_KEY "lf-world-game"
+
 static guint64
 puppet_entity(
 	LfWorldGame *self,
@@ -655,6 +672,33 @@ drop_puppets(LfWorldGame *self)
 			lf_entity_manager_remove(entities, LF_ENTITY(value));
 	g_hash_table_remove_all(self->puppets);
 	g_hash_table_remove_all(self->allies);
+}
+
+/*
+ * make_corpse:
+ * The gaps unit: a puppet whose foe the realm slew lies as its corpse
+ * (the mobile's dead picture), as a slain foe does offline, even when
+ * the realm's body holds nothing.  Restored from its own state with the
+ * dead flag rather than killed: no entity-died hook, no local loot, no
+ * kill counted; the realm owns all of that.
+ */
+static void
+make_corpse(LfEntity *puppet)
+{
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) dead = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+
+	if (lf_entity_is_dead(puppet))
+		return;
+	state = lf_entity_save_state(puppet);
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert(&dict, "dead", "b", TRUE);
+	g_variant_dict_insert(&dict, "health", "i", 0);
+	dead = g_variant_ref_sink(g_variant_dict_end(&dict));
+	if (!lf_entity_restore_state(puppet, dead, NULL, &error))
+		g_debug("online world: a corpse stays standing: %s", error->message);
 }
 
 /* the distance from the player's feet to @entity's */
@@ -1117,13 +1161,40 @@ follow_foes(
 			g_hash_table_insert(self->puppets, g_memdup2(id, sizeof(*id)), g_object_ref(puppet));
 		}
 		lf_entity_set_position(LF_ENTITY(puppet), feet);
+		/*
+		 * the gaps unit: the realm's health (in percent of its own maximum,
+		 * bits 8 .. 15 of the flags) on the puppet's own scale, so the
+		 * target frame and the health bars show the realm's blows; a
+		 * living foe keeps at least 1 (its death is the realm's: it leaves)
+		 */
+		{
+			gint max_health;
+			gint health;
+
+			max_health = lf_entity_get_max_health(LF_ENTITY(puppet));
+			health = (gint)(((gint64)max_health * (gint64)MIN(lf_world_flags_get_health_percent(flags), 100u)) /
+			                100);
+			health = CLAMP(health, 1, MAX(max_health, 1));
+			if (health != lf_entity_get_health(LF_ENTITY(puppet)))
+				lf_entity_set_health(LF_ENTITY(puppet), health);
+		}
 		g_hash_table_add(seen, id);
 	}
-	/* foes the server no longer shows as foes (slain, gone) leave */
+	/* foes the server no longer shows as foes leave; the gaps unit: a
+	 * slain one (its entity a dead body now) stays as its corpse until
+	 * the realm takes the body away */
 	g_hash_table_iter_init(&iter, self->puppets);
 	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		LfOnlineEntityKind kind;
+		guint32 flags;
+
 		if (g_hash_table_contains(seen, key))
 			continue;
+		if (lf_online_client_get_entity(self->client, *(guint64 *)key, &kind, NULL, NULL, NULL, &flags) &&
+		    kind == LF_ONLINE_ENTITY_LOOT && (flags & LF_WORLD_FOE_DEAD) != 0) {
+			make_corpse(LF_ENTITY(value));
+			continue;
+		}
 		g_hash_table_remove(self->allies, key);
 		lf_entity_manager_remove(entities, LF_ENTITY(value));
 		g_hash_table_iter_remove(&iter);
@@ -1878,6 +1949,9 @@ detach(LfWorldGame *self)
 		runner = lf_macro_runner_get_for_session(self->session);
 		if (runner != NULL)
 			lf_macro_runner_unregister_owner(runner, LF_WORLD_SLASH_OWNER);
+		/* the gaps unit: the realm id <-> body lookups end with the session */
+		if (g_object_get_data(G_OBJECT(self->session), LF_WORLD_GAME_SESSION_KEY) == self)
+			g_object_set_data(G_OBJECT(self->session), LF_WORLD_GAME_SESSION_KEY, NULL);
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
 	}
@@ -1918,6 +1992,7 @@ detach(LfWorldGame *self)
 }
 
 static gboolean on_content_died(LfHookEvent *event, gpointer user_data);
+static void mark_realm_room(LfWorldGame *self);
 static gboolean on_content_picked(LfHookEvent *event, gpointer user_data);
 
 static void
@@ -1928,6 +2003,7 @@ attach(
 	detach(self);
 	self->session = session;
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+	g_object_set_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY, self);
 	self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 	/* late: after the rules changed the amount, before it is applied */
 	self->damage_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DAMAGE, on_damage, self, NULL,
@@ -2112,6 +2188,7 @@ lf_world_game_update(
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
+		mark_realm_room(self);
 		self->travelling = FALSE;
 		self->weather_dirty = TRUE;
 		drop_proxies(self);
@@ -2157,9 +2234,11 @@ lf_world_game_update(
 			drop_proxies(self);
 		}
 		self->deferring = FALSE;
+		mark_realm_room(self);
 		return;
 	}
 	self->deferring = TRUE;
+	mark_realm_room(self);
 	if (mode == 2) {
 		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
 		follow_foes(self, session, FALSE);
@@ -2584,9 +2663,19 @@ cmd_world(
 				i = 2;
 			}
 			roles = g_string_new("fill");
-			for (; words[i] != NULL; i++)
-				if (words[i][0] != '\0')
-					g_string_append_printf(roles, " %s", words[i]);
+			for (; words[i] != NULL; i++) {
+				gint role;
+
+				if (words[i][0] == '\0')
+					continue;
+				/* the gaps unit: a word that is no role is refused here, not by the realm */
+				if (!lf_enum_from_nick(LF_TYPE_BOT_ROLE, words[i], &role)) {
+					g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+					            LF_TR("/bots fill: %s is not a role (tank, healer, damage)"), words[i]);
+					return FALSE;
+				}
+				g_string_append_printf(roles, " %s", words[i]);
+			}
 			return lf_online_world_request(world, LF_WORLD_ACTION_BOTS, 0, roles->str, (guint)count);
 		}
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
@@ -2615,6 +2704,65 @@ static const struct {
 	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
 	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
 };
+
+/* the gaps unit: the client's rules ask nothing while the realm runs the room */
+static void
+mark_realm_room(LfWorldGame *self)
+{
+	if (self->client != NULL)
+		g_object_set_data(G_OBJECT(self->client), LF_ONLINE_REALM_ROOM_KEY, GINT_TO_POINTER(self->deferring));
+}
+
+LfEntity *
+lf_world_game_find_body(
+	LfSession *session,
+	guint64    entity
+){
+	LfWorldGame *self;
+	LfEnemy *puppet;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	self = (LfWorldGame *)g_object_get_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY);
+	if (self == NULL || entity == 0 || !self->deferring)
+		return NULL;
+	puppet = (LfEnemy *)g_hash_table_lookup(self->puppets, &entity);
+	return puppet != NULL ? LF_ENTITY(puppet) : NULL;
+}
+
+guint64
+lf_world_game_find_entity(
+	LfSession *session,
+	LfEntity  *body
+){
+	LfWorldGame *self;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), 0);
+
+	self = (LfWorldGame *)g_object_get_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY);
+	if (self == NULL || body == NULL || !self->deferring)
+		return 0;
+	return puppet_entity(self, lf_entity_get_load_id(body));
+}
+
+gboolean
+lf_world_game_run_command(
+	LfMacroRunner  *runner,
+	LfOnlineWorld  *world,
+	const gchar    *command,
+	const gchar    *argument,
+	GError        **error
+){
+	Commands commands;
+
+	g_return_val_if_fail(LF_IS_MACRO_RUNNER(runner), FALSE);
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(world), FALSE);
+	g_return_val_if_fail(command != NULL, FALSE);
+
+	/* a borrowed world: cmd_world() takes no reference of its own */
+	commands.world = world;
+	return cmd_world(runner, command, argument, &commands, error);
+}
 
 void
 lf_world_game_register_commands(

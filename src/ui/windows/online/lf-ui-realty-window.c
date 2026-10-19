@@ -939,9 +939,14 @@ on_reply(
 	if (status == LF_ONLINE_ESTATE_STATUS_OK && action == LF_ONLINE_ESTATE_ACTION_SUMMARY) {
 		g_clear_pointer(&r->summary, g_variant_unref);
 		r->summary = g_variant_ref(result);
+		/* the gaps unit: the contents came, the window no longer asks */
+		if (ours && g_hash_table_size(r->pending) == 0 && g_strcmp0(r->status, "Asking the realm...") == 0)
+			set_status(r, "");
 	} else if (status == LF_ONLINE_ESTATE_STATUS_OK && action == LF_ONLINE_ESTATE_ACTION_MARKET) {
 		g_clear_pointer(&r->market, g_variant_unref);
 		r->market = g_variant_ref(result);
+		if (ours && g_hash_table_size(r->pending) == 0 && g_strcmp0(r->status, "Asking the realm...") == 0)
+			set_status(r, "");
 	} else if (action == LF_ONLINE_ESTATE_ACTION_APPRAISE && status == LF_ONLINE_ESTATE_STATUS_OK) {
 		g_autoptr(GVariant) claimed = NULL;
 		const gchar *deed;

@@ -38,7 +38,11 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
-** Format 9 (current; M19 U19.2) and format 8 (M19 U19.1)
+** Format 10 (current; the gaps unit)
+
+The realm record gains the section =names= v1 (realm document step 9 -> 10): =owners= (a{ss}), the realm's index of display names, each folded with =g_utf8_casefold()= and mapped to the registered account holding it.  The step writes it empty: every account claims its name at its next log-in, and of the accounts that shared a name before the first to log in keeps it, the others play with a numeric suffix ("Wren 2", the base shortened to fit 32 bytes) which they then hold, their profile rewritten and a notice telling them why.  A claim is written at once (=lf_server_store_save_realm_section()=); a renamed account gives up the name it held.  Guests hold nothing but never take a held name or one in play.  Every other kind takes a document step 9 -> 10 that changes nothing.  Fixture: =tests/fixtures/server/v9/realm.gvariant= (=test-server-store= "realm-v9"); behaviour: =test-online-presence= "unique-names".
+
+** Format 9 (M19 U19.2) and format 8 (M19 U19.1)
 
 Format 8 (the M19 integration, for U19.1) adds the record kind =finder= ([[*The group finder's record (U19.1)][below]]); format 9 (for U19.2) the record kind =pvp= ([[*The PvP record (U19.2)][below]]).  Every other kind takes a document step 7 -> 8 and 8 -> 9 that changes nothing; a finder record older than format 8, or a pvp record older than 9, is refused (=incompatible=).  The units wrote their kinds at format 3 on their branches; their fixtures were moved to =v8/= and =v9/=.
 
@@ -182,6 +186,8 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | every other kind 6 -> 7 | document | nothing: format 7 changed realm and account records only |
 | every kind 7 -> 8 | document | nothing: format 8 began the finder record (M19 U19.1) |
 | every kind 8 -> 9 | document | nothing: format 9 began the pvp record (M19 U19.2) |
+| realm 9 -> 10 | document | adds =names= v1 (empty owners): the index of display names (the gaps unit) |
+| every other kind 9 -> 10 | document | nothing |
 | =wagons= 2 -> 3 | section | nothing to change (v2 entries are items; v3 lets an entry be coins); the shape checked (the gaps unit; fixture =v7/warden-v2.gvariant=) |
 | =wagons= 1 -> 2 | section | every wagon gains an empty =cargo= and =taken= and =next-cargo= 1, the section an empty =returned= (the M18 integration; fixture =v7/warden.gvariant=) |
 

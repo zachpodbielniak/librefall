@@ -34,9 +34,13 @@
 #include "online/lf-server-finder-private.h"
 #include "online/lf-server-pvp-private.h"
 #include "online/lf-server-raids-private.h"
+#include "online/lf-online-datagram-private.h"
+#include "online/lf-online-tls-private.h"
 
 #include <math.h>
 #include <string.h>
+#include <unistd.h>
+#include <glib/gstdio.h>
 #include <libregnum.h>
 
 /* the realm's fixed tick is 50 ms (LrgMmoRealm) */
@@ -98,6 +102,8 @@ struct _Peer {
 	gchar            *role;
 	guint32           flags;         /* the body's flags (U16.2: look, pose, role) */
 	gboolean          bot;           /* U17.3: a local session, no connection */
+	LfDatagramEnd    *datagram;      /* the gaps unit: the room state's DTLS channel */
+	gboolean          datagram_up;   /* the client said its end is up */
 };
 
 struct _LfServer {
@@ -144,6 +150,17 @@ struct _LfServer {
 	LfServerMarket   *market;      /* M18: trade and the auction houses */
 	LfServerCrafting *crafting;    /* M18 (U18.2): professions and crafting orders */
 	LfServerEstate   *estate;      /* M18: deeds, businesses, investments, the warden */
+
+	/* the gaps unit: the datagram channel's credentials and counts */
+	GHashTable       *names;             /* the gaps unit: folded display name -> account */
+	GHashTable       *name_of;           /* account -> its folded name in @names */
+	gchar            *datagram_dir;      /* private: the server's DTLS certificate, peers' anchors */
+	gchar            *datagram_cert;     /* paths of the current certificate and key */
+	gchar            *datagram_key;
+	gchar            *datagram_cert_pem; /* sent in every offer */
+	gint64            datagram_renew;    /* Unix seconds: issue a new one after this */
+	guint             datagram_serial;
+	LfServerDatagramStats datagram_stats;
 };
 
 G_DEFINE_FINAL_TYPE(LfServer, lf_server, G_TYPE_OBJECT)
@@ -161,6 +178,8 @@ static guint signals[N_SIGNALS];
 
 static void server_refuse(LfServer *self, Peer *peer, LfOnlineRefusal reason, const gchar *message);
 static void leave_room(LfServer *self, Peer *peer);
+static void handle_datagram_request(LfServer *self, Peer *peer, GVariant *payload);
+static void handle_datagram_status(LfServer *self, Peer *peer, GVariant *payload);
 
 /* ------------------------------------------------------------------ */
 /* Rooms                                                              */
@@ -385,6 +404,7 @@ peer_free(gpointer data)
 	g_free(peer->origin);
 	g_free(peer->room);
 	g_free(peer->role);
+	lf_datagram_end_free(peer->datagram);
 	g_free(peer);
 }
 
@@ -553,6 +573,148 @@ build_stats(LfServer *self)
 	return g_variant_dict_end(&dict);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit: display names unique per realm                      */
+
+/* whether another playing account (a bot too) goes by @folded now */
+static gboolean
+name_in_play(
+	LfServer    *self,
+	const gchar *folded,
+	const gchar *account
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		g_autofree gchar *other = NULL;
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity == NULL || peer->close_at_us != 0 ||
+		    g_strcmp0(lf_server_identity_get_account(peer->identity), account) == 0)
+			continue;
+		other = g_utf8_casefold(lf_server_identity_get_display_name(peer->identity), -1);
+		if (g_strcmp0(other, folded) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* whether @account may go by @folded: nobody else holds it or plays as it */
+static gboolean
+name_free(
+	LfServer    *self,
+	const gchar *folded,
+	const gchar *account
+){
+	const gchar *owner;
+
+	owner = (const gchar *)g_hash_table_lookup(self->names, folded);
+	return (owner == NULL || g_strcmp0(owner, account) == 0) && !name_in_play(self, folded, account);
+}
+
+/* the index written at once: a claim survives a crash */
+static void
+save_names(LfServer *self)
+{
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder owners;
+	GVariantDict dict;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	g_variant_builder_init(&owners, G_VARIANT_TYPE("a{ss}"));
+	g_hash_table_iter_init(&iter, self->names);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_variant_builder_add(&owners, "{ss}", (const gchar *)key, (const gchar *)value);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "owners", g_variant_builder_end(&owners));
+	if (!lf_server_store_save_realm_section(self->store, "names", g_variant_dict_end(&dict), &error))
+		g_warning("online server: the index of names: %s", error->message);
+}
+
+/*
+ * unique_name:
+ * The name @account plays as: @wanted when nobody else holds it (a
+ * registered account then holds it in the realm's index, giving up the
+ * one it held before), else @wanted with the first free numeric suffix
+ * ("Wren 2", the base shortened to fit), which is held instead.  Guests
+ * hold nothing but never take a held name or one in play.  Returns a new
+ * string; @renamed tells whether it differs from @wanted.
+ */
+static gchar *
+unique_name(
+	LfServer    *self,
+	const gchar *account,
+	gboolean     guest,
+	const gchar *wanted,
+	gboolean    *renamed
+){
+	g_autofree gchar *folded = NULL;
+	g_autofree gchar *chosen = NULL;
+	guint n;
+
+	*renamed = FALSE;
+	folded = g_utf8_casefold(wanted, -1);
+	if (name_free(self, folded, account)) {
+		chosen = g_strdup(wanted);
+	} else {
+		for (n = 2; n < 10000 && chosen == NULL; n++) {
+			g_autofree gchar *suffix = g_strdup_printf(" %u", n);
+			g_autofree gchar *base = g_strdup(wanted);
+			g_autofree gchar *candidate = NULL;
+			g_autofree gchar *candidate_folded = NULL;
+
+			/* shorten the base by whole characters until the suffix fits */
+			while (strlen(base) + strlen(suffix) > LF_ONLINE_MAX_DISPLAY_NAME && g_utf8_strlen(base, -1) > 1) {
+				gchar *last = g_utf8_find_prev_char(base, base + strlen(base));
+
+				*last = '\0';
+				g_strchomp(base);
+			}
+			candidate = g_strconcat(base, suffix, NULL);
+			if (!lf_online_display_name_is_valid(candidate))
+				continue;
+			candidate_folded = g_utf8_casefold(candidate, -1);
+			if (name_free(self, candidate_folded, account)) {
+				chosen = g_steal_pointer(&candidate);
+				g_free(folded);
+				folded = g_steal_pointer(&candidate_folded);
+			}
+		}
+		if (chosen == NULL)
+			chosen = g_strdup(wanted);
+		*renamed = g_strcmp0(chosen, wanted) != 0;
+	}
+	if (!guest && g_strcmp0((const gchar *)g_hash_table_lookup(self->names, folded), account) != 0) {
+		const gchar *before;
+
+		before = (const gchar *)g_hash_table_lookup(self->name_of, account);
+		if (before != NULL && g_strcmp0((const gchar *)g_hash_table_lookup(self->names, before), account) == 0)
+			g_hash_table_remove(self->names, before);
+		g_hash_table_replace(self->names, g_strdup(folded), g_strdup(account));
+		g_hash_table_replace(self->name_of, g_strdup(account), g_strdup(folded));
+		save_names(self);
+	}
+	return g_steal_pointer(&chosen);
+}
+
+const gchar *
+lf_server_get_name_owner(
+	LfServer    *self,
+	const gchar *name
+){
+	g_autofree gchar *folded = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+	folded = g_utf8_casefold(name, -1);
+	return (const gchar *)g_hash_table_lookup(self->names, folded);
+}
+
 static void
 save_realm(LfServer *self)
 {
@@ -655,6 +817,8 @@ login_finished(
 	g_autoptr(GError) local = NULL;
 	g_autoptr(GVariant) profile = NULL;
 	g_autofree gchar *display = NULL;
+	g_autofree gchar *taken = NULL;
+	gboolean renamed = FALSE;
 	Peer *peer;
 	guint count;
 
@@ -723,6 +887,17 @@ login_finished(
 	}
 	if (display == NULL)
 		display = g_strdup(lf_server_identity_get_display_name(identity));
+	/* the gaps unit: one player per name on the realm */
+	{
+		gchar *unique;
+
+		unique = unique_name(self, lf_server_identity_get_account(identity),
+		                     lf_server_identity_is_guest(identity), display, &renamed);
+		if (renamed)
+			taken = g_steal_pointer(&display);
+		g_free(display);
+		display = unique;
+	}
 	peer->identity = lf_server_identity_new(lf_server_identity_get_account(identity), display,
 	                                        lf_server_identity_get_token(identity),
 	                                        lf_server_identity_get_expires(identity),
@@ -731,7 +906,7 @@ login_finished(
 	index_peer(self, peer);
 	/* U16.2: a first log-in writes the record at once, so the friends,
 	 * channels and mute of the account have a place from the start */
-	if (profile == NULL && !lf_server_identity_is_guest(peer->identity))
+	if ((profile == NULL || renamed) && !lf_server_identity_is_guest(peer->identity))
 		save_profile(self, peer);
 
 	self->logins++;
@@ -760,6 +935,13 @@ login_finished(
 	                           peer->entity_id, (guint32)TICK_HZ));
 	if (self->motd[0] != '\0')
 		send_notice(self, peer, LF_ONLINE_NOTICE_MOTD, self->motd);
+	if (renamed) {
+		g_autofree gchar *why = NULL;
+
+		why = g_strdup_printf(LF_TR("Another player holds the name %s on this realm: you are %s here."), taken,
+		                      lf_server_identity_get_display_name(peer->identity));
+		send_notice(self, peer, LF_ONLINE_NOTICE_INFO, why);
+	}
 	g_message("online server: %s joined as %s",
 	          lf_server_identity_get_account(peer->identity),
 	          lf_server_identity_get_display_name(peer->identity));
@@ -1156,6 +1338,13 @@ on_message(
 	case LF_ONLINE_OPCODE_RULE:
 		handle_rule(self, peer, payload);
 		break;
+	/* the gaps unit: the room state's datagram channel */
+	case LF_ONLINE_OPCODE_DATAGRAM_REQUEST:
+		handle_datagram_request(self, peer, payload);
+		break;
+	case LF_ONLINE_OPCODE_DATAGRAM_STATUS:
+		handle_datagram_status(self, peer, payload);
+		break;
 	case LF_ONLINE_OPCODE_TRADE:
 	case LF_ONLINE_OPCODE_MARKET:
 		/* M18: the market answers (or refuses) every one of them */
@@ -1289,6 +1478,257 @@ page_is_empty(GVariant *page)
 	return g_variant_n_children(updates) == 0 && g_variant_n_children(removed) == 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit: the room state's datagram channel                   */
+
+/*
+ * datagram_credentials:
+ * The server's DTLS certificate (LF_ONLINE_DATAGRAM_IDENTITY, two days,
+ * issued again after one) in its private directory under the state
+ * directory (writable under --sandbox).  FALSE when it cannot be made.
+ */
+static gboolean
+datagram_credentials(
+	LfServer  *self,
+	GError   **error
+){
+	g_autofree gchar *certificate = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *cert_pem = NULL;
+	g_autofree gchar *key_pem = NULL;
+	g_autofree gchar *state = NULL;
+	gint64 expires;
+	gint64 now;
+
+	now = g_get_real_time() / G_USEC_PER_SEC;
+	if (self->datagram_cert_pem != NULL && now < self->datagram_renew)
+		return TRUE;
+	if (self->datagram_dir == NULL) {
+		state = lf_sandbox_get_server_state_dir(self);
+		self->datagram_dir = g_build_filename(state, "datagram", NULL);
+		if (g_mkdir_with_parents(self->datagram_dir, 0700) != 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_IO, "%s: cannot be made", self->datagram_dir);
+			g_clear_pointer(&self->datagram_dir, g_free);
+			return FALSE;
+		}
+		g_chmod(self->datagram_dir, 0700);
+	}
+	if (!lf_online_tls_issue(LF_ONLINE_DATAGRAM_IDENTITY, 2u * 86400u, TRUE, &cert_pem, &key_pem, &expires,
+	                         error))
+		return FALSE;
+	self->datagram_serial++;
+	certificate = g_strdup_printf("%s/server-%u-%d.pem", self->datagram_dir, self->datagram_serial, (gint)getpid());
+	key = g_strdup_printf("%s/server-%u-%d.key", self->datagram_dir, self->datagram_serial, (gint)getpid());
+	g_unlink(certificate);
+	g_unlink(key);
+	if (!lf_online_tls_write_private(certificate, cert_pem, error) ||
+	    !lf_online_tls_write_private(key, key_pem, error)) {
+		memset(key_pem, 0, strlen(key_pem));
+		g_unlink(certificate);
+		return FALSE;
+	}
+	memset(key_pem, 0, strlen(key_pem));
+	/* the old pair: channels already open keep what OpenSSL read */
+	if (self->datagram_cert != NULL)
+		g_unlink(self->datagram_cert);
+	if (self->datagram_key != NULL)
+		g_unlink(self->datagram_key);
+	g_free(self->datagram_cert);
+	self->datagram_cert = g_steal_pointer(&certificate);
+	g_free(self->datagram_key);
+	self->datagram_key = g_steal_pointer(&key);
+	g_free(self->datagram_cert_pem);
+	self->datagram_cert_pem = g_steal_pointer(&cert_pem);
+	self->datagram_renew = expires - 86400;
+	return TRUE;
+}
+
+static void
+datagram_refuse(
+	LfServer *self,
+	Peer     *peer
+){
+	send_message(self, peer, LF_ONLINE_OPCODE_DATAGRAM_OFFER,
+	             g_variant_new("(qssssxy)", (guint16)0, "", "", "", "", (gint64)0, (guint8)0));
+}
+
+/* a logged-in player asks for the channel (or gives it up) */
+static void
+handle_datagram_request(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *cert_pem = NULL;
+	g_autofree gchar *key_pem = NULL;
+	const gchar *account;
+	gboolean wanted;
+	gboolean enabled;
+	gint64 expires;
+
+	g_variant_get(payload, "(b)", &wanted);
+	/* a channel given up (or asked for again) counts as a fall back */
+	if (peer->datagram != NULL)
+		self->datagram_stats.fallbacks++;
+	g_clear_pointer(&peer->datagram, lf_datagram_end_free);
+	peer->datagram_up = FALSE;
+	if (!wanted)
+		return;
+	g_object_get(self->config, "datagrams", &enabled, NULL);
+	account = lf_server_identity_get_account(peer->identity);
+	if (!enabled || peer->bot || !datagram_credentials(self, &error)) {
+		if (error != NULL)
+			g_warning("online server: no datagram channel: %s", error->message);
+		self->datagram_stats.refused++;
+		datagram_refuse(self, peer);
+		return;
+	}
+	/*
+	 * issued for this session alone: the account as its name, a day's
+	 * life, and the server end's only trust anchor (no other client can
+	 * finish this channel's handshake); the client gets the key over the
+	 * TLS stream that already authenticated it
+	 */
+	if (!lf_online_tls_issue(account, LF_DATAGRAM_CERT_SECONDS, FALSE, &cert_pem, &key_pem, &expires, &error) ||
+	    (peer->datagram = lf_datagram_end_new_server(lf_server_config_get_bind(self->config), self->datagram_dir,
+	                                                 self->datagram_cert, self->datagram_key, cert_pem,
+	                                                 &error)) == NULL) {
+		g_warning("online server: no datagram channel for %s: %s", account, error->message);
+		if (key_pem != NULL)
+			memset(key_pem, 0, strlen(key_pem));
+		self->datagram_stats.refused++;
+		datagram_refuse(self, peer);
+		return;
+	}
+	self->datagram_stats.offered++;
+	send_message(self, peer, LF_ONLINE_OPCODE_DATAGRAM_OFFER,
+	             g_variant_new("(qssssxy)", lf_datagram_end_get_port(peer->datagram), LF_ONLINE_DATAGRAM_IDENTITY,
+	                           self->datagram_cert_pem, cert_pem, key_pem, expires,
+	                           lf_datagram_end_get_family(peer->datagram)));
+	memset(key_pem, 0, strlen(key_pem));
+}
+
+/* the client's end is up, or gone: the state goes over TLS again */
+static void
+handle_datagram_status(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *payload
+){
+	const gchar *why;
+	guint32 status;
+
+	g_variant_get(payload, "(u&s)", &status, &why);
+	if (status == 1 && peer->datagram != NULL) {
+		peer->datagram_up = TRUE;
+		return;
+	}
+	if (peer->datagram != NULL) {
+		g_debug("online server: %s gave the datagram channel up: %s",
+		        lf_server_identity_get_account(peer->identity), why);
+		self->datagram_stats.fallbacks++;
+	}
+	g_clear_pointer(&peer->datagram, lf_datagram_end_free);
+	peer->datagram_up = FALSE;
+}
+
+/*
+ * send_datagram_state:
+ * The state over the datagram channel when both ends are up and its
+ * frame fits LF_ONLINE_DATAGRAM_MAX; FALSE: send it over TLS (a blocked
+ * send, a larger page).  The frame takes the stream's next sequence, so
+ * the client orders both kinds alike.
+ */
+static gboolean
+send_datagram_state(
+	LfServer *self,
+	Peer     *peer,
+	GVariant *state
+){
+	g_autoptr(GBytes) frame = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (peer->datagram == NULL || !peer->datagram_up ||
+	    lf_datagram_end_get_state(peer->datagram) != LF_DATAGRAM_UP)
+		return FALSE;
+	frame = lf_online_encode(LF_ONLINE_OPCODE_STATE, peer->out_sequence + 1, g_variant_ref(state), &error);
+	if (frame == NULL)
+		return FALSE;
+	if (g_bytes_get_size(frame) > LF_ONLINE_DATAGRAM_MAX) {
+		self->datagram_stats.too_large++;
+		return FALSE;
+	}
+	if (!lf_datagram_end_send(peer->datagram, frame))
+		return FALSE;
+	peer->out_sequence++;
+	self->datagram_stats.states++;
+	self->datagram_stats.bytes += g_bytes_get_size(frame);
+	return TRUE;
+}
+
+/* every pass: handshakes, keep-alives read, silent and failed channels dropped */
+static void
+datagrams_iterate(
+	LfServer *self,
+	gint64    now
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		g_autoptr(GError) error = NULL;
+		Peer *peer;
+		LfDatagramState state;
+		gboolean was_pending;
+
+		peer = (Peer *)value;
+		if (peer->datagram == NULL)
+			continue;
+		was_pending = lf_datagram_end_get_state(peer->datagram) == LF_DATAGRAM_PENDING;
+		state = lf_datagram_end_advance(peer->datagram, &error);
+		if (state == LF_DATAGRAM_UP) {
+			GBytes *bytes;
+			gint64 heard;
+
+			if (was_pending) {
+				self->datagram_stats.up++;
+				self->datagram_stats.handshake_us += (guint64)lf_datagram_end_get_handshake_us(peer->datagram);
+				g_message("online server: %s's datagram channel is up (%" G_GINT64_FORMAT " ms)",
+				          lf_server_identity_get_account(peer->identity),
+				          lf_datagram_end_get_handshake_us(peer->datagram) / 1000);
+			}
+			/* what the client sends is only its keep-alive: read and dropped */
+			while ((bytes = lf_datagram_end_receive(peer->datagram)) != NULL)
+				g_bytes_unref(bytes);
+			heard = lf_datagram_end_get_last_receive_us(peer->datagram);
+			if (lf_datagram_end_get_state(peer->datagram) == LF_DATAGRAM_UP &&
+			    (heard != 0 ? now - heard : 0) <= LF_DATAGRAM_SILENT_US)
+				continue;
+			g_set_error_literal(&error, LF_ERROR, LF_ERROR_IO, "the client fell silent");
+		}
+		if (state == LF_DATAGRAM_PENDING)
+			continue;
+		g_debug("online server: datagram channel of %s closed: %s",
+		        lf_server_identity_get_account(peer->identity), error != NULL ? error->message : "");
+		self->datagram_stats.fallbacks++;
+		g_clear_pointer(&peer->datagram, lf_datagram_end_free);
+		peer->datagram_up = FALSE;
+		datagram_refuse(self, peer);
+	}
+}
+
+void
+lf_server_get_datagram_stats(
+	LfServer              *self,
+	LfServerDatagramStats *stats
+){
+	g_return_if_fail(LF_IS_SERVER(self));
+	g_return_if_fail(stats != NULL);
+	*stats = self->datagram_stats;
+}
+
 static void
 send_state(
 	LfServer *self,
@@ -1296,6 +1736,7 @@ send_state(
 	gint64    now
 ){
 	g_autoptr(GVariant) page = NULL;
+	g_autoptr(GVariant) state = NULL;
 	g_autoptr(GError) error = NULL;
 	gboolean more;
 	gboolean send_page;
@@ -1306,12 +1747,18 @@ send_state(
 	/* a page: when the last one was acknowledged, or again after a while */
 	send_page = FALSE;
 	if (peer->pending_page == 0 || now - peer->pending_sent_us >= PAGE_RESEND_US) {
+		guint budget;
+
 		more = FALSE;
+		/* the gaps unit: over the datagram channel a page fits one datagram
+		 * (the rest follows in the next ticks' pages, as with a small budget) */
+		budget = lf_server_config_get_page_budget(self->config);
+		if (peer->datagram != NULL && peer->datagram_up)
+			budget = MIN(budget, (guint)LF_DATAGRAM_PAGE_BUDGET);
 		page = lrg_mmo_replicator_build_page(self->replicator, peer->peer_id, peer->room,
 		                                     peer->pos[0], peer->pos[1], peer->pos[2],
 		                                     lf_server_config_get_interest_radius(self->config),
-		                                     lf_server_config_get_page_budget(self->config),
-		                                     &more, &error);
+		                                     budget, &more, &error);
 		if (page == NULL) {
 			g_debug("online server: page for %u: %s", peer->peer_id, error->message);
 		} else {
@@ -1333,11 +1780,13 @@ send_state(
 	if (!send_page && peer->sent_ack == peer->last_input &&
 	    now - peer->last_state_us < STATE_KEEPALIVE_US)
 		return;
-	send_message(self, peer, LF_ONLINE_OPCODE_STATE,
-	             g_variant_new("(tddds@m" "(ta(ttddday)at)" ")", peer->last_input,
-	                           peer->pos[0], peer->pos[1], peer->pos[2], peer->room,
-	                           g_variant_new_maybe(G_VARIANT_TYPE("(ta(ttddday)at)"),
-	                                               send_page ? page : NULL)));
+	state = g_variant_ref_sink(g_variant_new("(tddds@m" "(ta(ttddday)at)" ")", peer->last_input,
+	                                         peer->pos[0], peer->pos[1], peer->pos[2], peer->room,
+	                                         g_variant_new_maybe(G_VARIANT_TYPE("(ta(ttddday)at)"),
+	                                                             send_page ? page : NULL)));
+	/* the gaps unit: over the datagram channel when it is up and the state fits */
+	if (!send_datagram_state(self, peer, state))
+		send_message(self, peer, LF_ONLINE_OPCODE_STATE, g_variant_ref(state));
 	peer->sent_ack = peer->last_input;
 	peer->last_state_us = now;
 }
@@ -1459,6 +1908,7 @@ lf_server_iterate(LfServer *self)
 	lrg_mmo_realm_expire(self->realm, now);
 	reap_peers(self, now);
 	lf_server_social_iterate(self->social, now);
+	datagrams_iterate(self, now);
 	if (self->estate != NULL)
 		lf_server_estate_sweep(self->estate);
 	sweep_rooms(self);
@@ -1541,6 +1991,19 @@ lf_server_finalize(GObject *object)
 	g_clear_object(&self->config);
 	g_free(self->realm_name);
 	g_free(self->motd);
+	g_clear_pointer(&self->names, g_hash_table_unref);
+	g_clear_pointer(&self->name_of, g_hash_table_unref);
+	/* the gaps unit: the server's DTLS key does not outlive the server */
+	if (self->datagram_key != NULL)
+		g_unlink(self->datagram_key);
+	if (self->datagram_cert != NULL)
+		g_unlink(self->datagram_cert);
+	if (self->datagram_dir != NULL)
+		g_rmdir(self->datagram_dir);
+	g_free(self->datagram_dir);
+	g_free(self->datagram_cert);
+	g_free(self->datagram_key);
+	g_free(self->datagram_cert_pem);
 
 	G_OBJECT_CLASS(lf_server_parent_class)->finalize(object);
 }
@@ -1667,6 +2130,26 @@ lf_server_new(
 			self->logins = 0;
 		if (g_variant_lookup(stats, "peak-players", "u", &peak))
 			self->peak_players = peak;
+	}
+	/* the gaps unit: the index of display names (empty before format 10's first log-ins) */
+	self->names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->name_of = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	{
+		g_autoptr(GVariant) names = NULL;
+		g_autoptr(GVariant) owners = NULL;
+		GVariantIter iter;
+		const gchar *folded;
+		const gchar *account;
+
+		names = lf_server_store_load_realm_section(self->store, "names", NULL);
+		owners = names != NULL ? g_variant_lookup_value(names, "owners", G_VARIANT_TYPE("a{ss}")) : NULL;
+		if (owners != NULL) {
+			g_variant_iter_init(&iter, owners);
+			while (g_variant_iter_next(&iter, "{&s&s}", &folded, &account)) {
+				g_hash_table_replace(self->names, g_strdup(folded), g_strdup(account));
+				g_hash_table_replace(self->name_of, g_strdup(account), g_strdup(folded));
+			}
+		}
 	}
 	/* the configured name and message win; the store remembers them */
 	name = lf_server_config_get_realm_name(config);

@@ -405,6 +405,53 @@ const gchar *
 lf_online_client_get_server_version(LfOnlineClient *self);
 
 /**
+ * lf_online_client_set_datagrams:
+ * @self: an #LfOnlineClient
+ * @wanted: whether to ask for the datagram channel after the log-in
+ *
+ * The gaps unit (M16): with @wanted the client asks the realm for the
+ * DTLS datagram channel of the room state once online
+ * (%LF_ONLINE_OPCODE_DATAGRAM_REQUEST); the TLS stream carries
+ * everything until the channel is up, and again when it fails or falls
+ * silent.  Off by default.
+ */
+void
+lf_online_client_set_datagrams(
+	LfOnlineClient *self,
+	gboolean        wanted
+);
+
+/**
+ * lf_online_client_is_datagram_up:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: whether the datagram channel's handshake is done and the
+ *   room state may arrive over it
+ */
+gboolean
+lf_online_client_is_datagram_up(LfOnlineClient *self);
+
+/**
+ * lf_online_client_get_datagram_states:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: the room state messages this connection took from the
+ *   datagram channel
+ */
+guint64
+lf_online_client_get_datagram_states(LfOnlineClient *self);
+
+/**
+ * lf_online_client_get_datagram_handshake_ms:
+ * @self: an #LfOnlineClient
+ *
+ * Returns: how long the datagram channel took from the offer to the end
+ *   of its handshake, -1 before it was up
+ */
+gint
+lf_online_client_get_datagram_handshake_ms(LfOnlineClient *self);
+
+/**
  * lf_online_client_get_latency:
  * @self: an #LfOnlineClient
  *
@@ -578,7 +625,13 @@ lf_online_client_send_command(
 /**
  * lf_online_client_set_rule_timeout:
  * @self: an #LfOnlineClient
- * @timeout_ms: how long a rule waits for the server (1 .. 10000 ms)
+ * @timeout_ms: how long a rule waits for the server (1 .. 10000 ms), or
+ *   0 never to wait (the gaps unit): the bound rules then ask in the
+ *   background and an answer serves the next report of the same fields
+ *
+ * Whatever the timeout, an answer is kept ten seconds for the same
+ * fields (no second question), and nothing is asked while the session
+ * defers to a realm-run room (the realm decides that room's outcomes).
  */
 void
 lf_online_client_set_rule_timeout(
@@ -626,7 +679,10 @@ lf_online_client_evaluate_rule(
  *
  * Connects a last handler (owner %LF_ONLINE_RULES_OWNER) to every rule
  * of the server's manifest: each report of that formula asks the server
- * (lf_online_client_evaluate_rule()) and takes its value.  The online
+ * (lf_online_client_evaluate_rule()) and takes its value.  The question
+ * carries the event's scalar fields and, since the gaps unit, the facts
+ * of the entities and items it holds as structured a{sv} fields (name,
+ * kind, level, health, max-health; name, value, group, tier).  The online
  * feature binds when it is online; the handlers go with the connection.
  *
  * Returns: the rules bound

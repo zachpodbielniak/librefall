@@ -1712,7 +1712,7 @@ Captain's Sea, the cabins, ocean holes and the Eltheric Ocean.  The model functi
 
 ** lf.online (=src/scripting/lf-script-api-online.c=, M16 U16.1; [[file:../online/00_index.org][online/]])
 
-The online feature's state and window.  The client belongs to the =online= feature (=features: online: true=, windowed game only); without it =state()= is ="disabled"= and the rest return empty values or =false=.  Credentials never pass through scripts: connecting is the window's job (or =online.auto-connect=).
+The online feature's state and window.  The client belongs to the =online= feature (=features: online: true=, windowed game only); without it =state()= is ="disabled"= and the rest return empty values or =false=.  Credentials never pass through scripts: connecting is the window's job (or =online.auto-connect=), and =log_in()= reads a password from the environment, never from the script.
 
 | Function | Returns |
 |----------+---------|
@@ -1731,6 +1731,7 @@ The online feature's state and window.  The client belongs to the =online= featu
 
 The chat commands themselves are slash commands of the macro runner while the =online= feature is active (owner =online=), so =lf.macro.execute("/y Help!")= works too ([[file:../online/presence.org][online/presence.org]]).
 | =raids()= | M19: how many of the realm's raids stand (its =raid-site= news), 0 offline |
+| =log_in([mode[, account]])= | the gaps unit: connects as the window's buttons do and whether the connection started; =mode= ="guest"=, ="login"= or ="register"= (default ="login"= when =online.account= is set, else ="guest"=), =account= becomes =online.account= first; the password of a log-in or registration comes from =$LIBREFALL_ONLINE_PASSWORD= (the window runner's live realm sets it, [[file:../../tests/window/README.org][tests/window/README.org]]) and raises =LF_ERROR_NOT_ALLOWED= when unset; a bad mode or account name raises.  Wait for =state()= ="online"= (or ="refused"=) |
 | =raid_mark()= | M19: ="x,y,z,what"= in engine space where the compass's raid mark points (=what=: the raid's kind, =world-boss=, =gate=, =town=, or =sigil= in a gate's plane), =nil= when no raid stands where the player is ([[file:../online/raids.org][online/raids.org]]) |
 
 ** lf.party (=src/scripting/lf-script-api-party.c=, M16 U16.3; [[file:../online/parties.org][online/parties.org]])
@@ -1823,6 +1824,7 @@ Player trade and the auction houses through the session's =LfOnlineGoods= (left 
 | =collect_all()= | the id of the mailbox request; every delivery is collected into the pack |
 | =trade(action[, arg])= | whether it was sent: ="invite"= [account, "" for the nearest], ="accept"=, ="decline"=, ="gold"= amount, ="remove"= index, ="confirm"=, ="cancel"= (an unknown action raises) |
 | =offer(uid)= | whether the item left the pack into the open trade's offer |
+| =trade_items()= | the gaps unit: the items on both sides of the last trade the realm described, 0 without one |
 | =trade_state()= | the trade's state: ="none"=, ="inviting"=, ="invited"=, ="open"=, ="done"=, ="cancelled"= |
 | =open([region])= | whether the auction house window opened on that region's house (the realm's without one) |
 | =click(part)= / =trade_click(part)= | whether a shown button of the auction house / trade window was clicked (="Browse"=, ="Row0"=, ="Action0"=, ="Deposit"=, ... / ="Accept"=, ="Offer"=, ="Mine0"=, ="Confirm"=, ...) |

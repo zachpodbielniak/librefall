@@ -32,6 +32,11 @@ struct _LfHookBus {
 	guint       next_id;
 	guint64     next_sequence;
 	gchar      *default_owner;           /* applied when owner is NULL */
+
+	/* the gaps unit: told how long each handler took (NULL: no timing) */
+	LfHookBudgetFunc budget_func;
+	gpointer         budget_data;
+	GDestroyNotify   budget_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfHookBus, lf_hook_bus, G_TYPE_OBJECT)
@@ -336,6 +341,7 @@ lf_hook_bus_dispose(GObject *object)
 	guint i;
 
 	self = LF_HOOK_BUS(object);
+	lf_hook_bus_set_budget_func(self, NULL, NULL, NULL);
 
 	/* mark every entry removed so a snapshot held by an in-progress
 	 * emission does not call into a dying bus's handlers */
@@ -633,7 +639,18 @@ lf_hook_bus_emit(
 			continue;
 
 		lf_hook_event_begin_handler(event);
-		handled = entry->func(event, entry->user_data);
+		if (self->budget_func != NULL) {
+			gint64 started;
+
+			/* the gaps unit: the handler's time for its owner's budget */
+			started = g_get_monotonic_time();
+			handled = entry->func(event, entry->user_data);
+			if (self->budget_func != NULL)
+				self->budget_func(self, entry->owner, point, g_get_monotonic_time() - started,
+				                  self->budget_data);
+		} else {
+			handled = entry->func(event, entry->user_data);
+		}
 		vote = lf_hook_event_end_handler(event);
 
 		if (reduction == LF_HOOK_REDUCTION_DECISION) {
@@ -681,4 +698,25 @@ lf_hook_bus_emit_simple(
 
 	event = lf_hook_event_new(point);
 	return lf_hook_bus_emit(self, event);
+}
+
+void
+lf_hook_bus_set_budget_func(
+	LfHookBus        *self,
+	LfHookBudgetFunc  func,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+){
+	GDestroyNotify old_destroy;
+	gpointer old_data;
+
+	g_return_if_fail(LF_IS_HOOK_BUS(self));
+
+	old_destroy = self->budget_destroy;
+	old_data = self->budget_data;
+	self->budget_func = func;
+	self->budget_data = user_data;
+	self->budget_destroy = destroy;
+	if (old_destroy != NULL)
+		old_destroy(old_data);
 }

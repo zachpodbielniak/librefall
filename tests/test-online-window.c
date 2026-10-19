@@ -20,7 +20,11 @@
  *     Test Realm as ...", the buttons swap to Disconnect;
  *   - a wrong password shows the server's refusal; Guest plays without
  *     an account; Disconnect logs out;
- *   - lf_ui_online_window_describe() for every state.
+ *   - lf_ui_online_window_describe() for every state;
+ *   - lf.online.log_in() (the gaps unit): a bad mode, "resume" and a bad
+ *     account name raise; a log-in without $LIBREFALL_ONLINE_PASSWORD
+ *     raises (no password through scripts); the account becomes
+ *     online.account.
  */
 
 #include <librefall.h>
@@ -32,6 +36,7 @@
 #include "fixtures/lf-test-m6.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-world.h"
+#include "online/lf-feature-online-private.h"
 
 #define PASSWORD "correct horse battery staple"
 
@@ -365,7 +370,65 @@ test_login(
 	g_assert_true(lf_online_client_is_guest(t->client));
 	g_clear_pointer(&status, g_free);
 	status = status_of(t);
-	g_assert_cmpstr(status, ==, "Online in Test Realm as Wren Lee (guest).");
+	/* the gaps unit: the account holds "Wren Lee" on the realm; a guest of that name is numbered */
+	g_assert_cmpstr(status, ==, "Online in Test Realm as Wren Lee 2 (guest).");
+}
+
+/* the gaps unit: lf.online.log_in()'s checks, before any connection */
+static void
+test_script_log_in(
+	Ow            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *owner = NULL;
+	g_autofree gchar *account = NULL;
+	GValue value = G_VALUE_INIT;
+	LrgScripting *scripting;
+	static const gchar source[] =
+		"assert(lf.online.state() == 'offline')\n"
+		"assert(not pcall(lf.online.log_in, 'haggle'))\n"
+		"assert(not pcall(lf.online.log_in, 'resume'))\n"
+		"assert(not pcall(lf.online.log_in, 'login', 'no spaces allowed'))\n"
+		"assert(not pcall(lf.online.log_in, 'login', 'wren'))\n"
+		"assert(not pcall(lf.online.log_in, 'register'))\n"
+		"assert(not pcall(lf.online.log_in, 'guest', 'a', 'b'))\n"
+		"assert(string.gsub(lf.config_get('online.account'), '\"', '') == 'wren')\n"
+		"ok = true\n";
+
+	(void)data;
+	if (t->server == NULL) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(), LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("no Lua backend in the linked libregnum");
+		return;
+	}
+	g_unsetenv("LIBREFALL_ONLINE_PASSWORD");
+	/* the online feature leaves its client on the session like this */
+	g_object_set_data(G_OBJECT(t->session), LF_FEATURE_ONLINE_CLIENT_KEY, t->client);
+	dir = g_build_filename(g_get_user_data_dir(), "scripts", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	path = g_build_filename(dir, "log-in.lua", NULL);
+	g_assert_true(g_file_set_contents(path, source, -1, &error));
+	host = lf_mod_host_new(t->world.config, t->world.hooks, NULL);
+	lf_mod_host_set_session(host, t->session);
+	owner = lf_mod_host_load_script_file(host, path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(owner);
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner));
+	g_assert_true(lrg_scripting_get_global(scripting, "ok", &value, &error));
+	g_assert_true(g_value_get_boolean(&value));
+	g_value_unset(&value);
+	/* nothing connected: every refusal came before the window's connect */
+	g_assert_cmpint(lf_online_client_get_state(t->client), ==, LF_ONLINE_STATE_OFFLINE);
+	g_object_get(t->world.config, "online-account", &account, NULL);
+	g_assert_cmpstr(account, ==, "wren");
+	g_object_set_data(G_OBJECT(t->session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
 }
 
 int
@@ -379,6 +442,7 @@ main(
 
 	g_test_add("/online/window/offline", Ow, NULL, ow_setup, test_offline, ow_teardown);
 	g_test_add("/online/window/login", Ow, NULL, ow_setup, test_login, ow_teardown);
+	g_test_add("/online/window/script-log-in", Ow, NULL, ow_setup, test_script_log_in, ow_teardown);
 
 	return g_test_run();
 }

@@ -51,6 +51,22 @@ lf_server_world_save(
 	GError        **error
 );
 
+/* the gaps unit: a letter from @from (an account, "" for the realm) named
+ * @from_name, with @gold, into @account's mailbox at once (an offline
+ * whisper is one); the recipient hears of it when next online; the same
+ * refusals as lf_server_world_send_realm_mail() */
+gboolean
+lf_server_world_send_letter(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *from,
+	const gchar    *from_name,
+	const gchar    *subject,
+	const gchar    *text,
+	guint           gold,
+	GError        **error
+);
+
 /* U19.1: a letter of the realm with @gold for a stored character (a
  * reward of a player who was away); FALSE with @error for a guest, a
  * full mailbox or the store failing */

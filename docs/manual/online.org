@@ -22,7 +22,7 @@ online:
   rule-timeout: 250                 # ms a formula the realm decides may wait for it
 #+end_src
 
-Every key is in [[file:options.org][options.org]] (=online=).  The online window edits =server=, =account= and =display-name= and keeps them in your configuration; the password is never written anywhere.
+Every key is in [[file:options.org][options.org]] (=online=).  The online window edits =server=, =account= and =display-name= and keeps them in your configuration; the password is never written anywhere.  A realm keeps one player per display name: the name you first played as on a realm stays yours there, and when another player holds the name you ask for you play as it with a number ("Wren 2"), told so when you log in.
 
 * The online window
 

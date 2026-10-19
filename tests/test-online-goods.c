@@ -1233,6 +1233,7 @@ test_script(
 		"assert(lf.market.sell(1, 'nowhere', 20) == 0)\n"
 		"assert(lf.market.pending() == 2)\n"
 		"assert(lf.market.trade_state() == 'none')\n"
+		"assert(lf.market.trade_items() == 0)\n"
 		"assert(lf.market.trade('invite', '') == true)\n"
 		"assert(not pcall(lf.market.trade, 'haggle'))\n"
 		"assert(lf.market.offer(424242) == false)\n"

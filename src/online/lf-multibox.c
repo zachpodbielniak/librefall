@@ -28,6 +28,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-world-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -72,6 +73,7 @@ typedef struct {
 	gchar                *account;
 	gchar                *room;
 	gdouble               position[3];
+	guint64               entity;    /* the gaps unit: the realm's foe id, 0 */
 } MemberTarget;
 
 struct _LfMultibox {
@@ -114,6 +116,7 @@ struct _LfMultibox {
 	LfMultiboxTargetKind sent_kind;
 	gchar           *sent_name;
 	gchar           *sent_account;
+	gchar           *target_id_text; /* the gaps unit: "#ID" of the realm foe reported */
 	gdouble          sent_position[3];
 	guint            sent_members;
 	gdouble          since_target;
@@ -156,6 +159,23 @@ coord_ok(gdouble value)
 }
 
 /* a kind with exactly the fields it uses */
+/*
+ * the gaps unit: a foe target's account field is empty, or "#" and the
+ * realm's entity id in decimal (a foe of a realm-run room, M17); 0 when
+ * there is none or @text is malformed
+ */
+static guint64
+realm_foe_id(const gchar *text)
+{
+	guint64 id;
+
+	if (text == NULL || text[0] != '#' || text[1] == '\0' || strlen(text) > 21 ||
+	    !g_ascii_isdigit(text[1]) ||
+	    !g_ascii_string_to_unsigned(text + 1, 10, 1, G_MAXUINT64, &id, NULL))
+		return 0;
+	return id;
+}
+
 static gboolean
 target_ok(
 	guint8       kind,
@@ -172,7 +192,7 @@ target_ok(
 	case LF_MULTIBOX_TARGET_NONE:
 		return name[0] == '\0' && account[0] == '\0';
 	case LF_MULTIBOX_TARGET_FOE:
-		return name[0] != '\0' && account[0] == '\0';
+		return name[0] != '\0' && (account[0] == '\0' || realm_foe_id(account) != 0);
 	case LF_MULTIBOX_TARGET_MEMBER:
 		return name[0] == '\0' && lf_online_account_is_valid(account);
 	default:
@@ -823,10 +843,16 @@ lf_multibox_assist(
 		            member->display_name);
 		return FALSE;
 	}
+	/* the gaps unit: in a realm-run room the realm's id names the very foe */
+	found = t->entity != 0 && self->session != NULL ? lf_world_game_find_body(self->session, t->entity) : NULL;
+	if (found != NULL && lf_entity_get_health(found) <= 0)
+		found = NULL;
+	/* no such body here (not replicated yet, a member of an older client): by name and place */
 	at[0] = (gfloat)t->position[0] + origin[0];
 	at[1] = (gfloat)t->position[1] + origin[1];
 	at[2] = (gfloat)t->position[2] + origin[2];
-	found = nearest_named(self, t->name, TRUE, at, LF_MULTIBOX_ASSIST_RADIUS);
+	if (found == NULL)
+		found = nearest_named(self, t->name, TRUE, at, LF_MULTIBOX_ASSIST_RADIUS);
 	if (found == NULL && player_entity(self) != NULL) {
 		gfloat feet[3];
 
@@ -886,6 +912,7 @@ current_target(
 ){
 	LfEntity *target;
 	const gchar *member;
+	guint64 entity;
 
 	*kind = LF_MULTIBOX_TARGET_NONE;
 	*name = "";
@@ -903,6 +930,13 @@ current_target(
 		lf_entity_get_position(target, where);
 		*kind = LF_MULTIBOX_TARGET_FOE;
 		*name = lf_entity_get_name(target);
+		/* the gaps unit: a realm's foe goes with its id, so /assist finds that very foe */
+		entity = self->session != NULL ? lf_world_game_find_entity(self->session, target) : 0;
+		if (entity != 0) {
+			g_free(self->target_id_text);
+			self->target_id_text = g_strdup_printf("#%" G_GUINT64_FORMAT, entity);
+			*account = self->target_id_text;
+		}
 		position[0] = (gdouble)(where[0] - origin[0]);
 		position[1] = (gdouble)(where[1] - origin[1]);
 		position[2] = (gdouble)(where[2] - origin[2]);
@@ -981,6 +1015,10 @@ on_message(
 	              &t->position[0], &t->position[1], &t->position[2]);
 	t->kind = (LfMultiboxTargetKind)kind;
 	t->name = g_strdup(name);
+	if (t->kind == LF_MULTIBOX_TARGET_FOE) {
+		t->entity = realm_foe_id(account);
+		account = "";
+	}
 	t->account = g_strdup(account);
 	t->room = g_strdup(room);
 	g_hash_table_replace(self->targets, g_strdup(member), t);
@@ -1672,6 +1710,7 @@ lf_multibox_finalize(GObject *object)
 	g_free(self->stop_reason);
 	g_free(self->sent_name);
 	g_free(self->sent_account);
+	g_free(self->target_id_text);
 	G_OBJECT_CLASS(lf_multibox_parent_class)->finalize(object);
 }
 

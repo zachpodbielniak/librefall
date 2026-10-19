@@ -63,6 +63,7 @@ typedef struct {
 	LrgScriptTask      *task;          /* owned: the tick running now */
 	guint               strikes;
 	guint               command_failures;
+	guint               hook_strikes;  /* the gaps unit: hook handlers over budget in a row */
 
 	/* the state */
 	guint               state_version;
@@ -97,6 +98,7 @@ struct _LfServerMods {
 	guint         busy;        /* depth of mod code running now */
 	GPtrArray    *pending;     /* "id\nreason" suspensions waiting for busy == 0 */
 	guint64       tick_number;
+	guint64       hook_overruns; /* the gaps unit: hook handlers over the budget */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerMods, lf_server_mods, G_TYPE_OBJECT)
@@ -522,6 +524,65 @@ lf_server_mods_suspend(
 	return TRUE;
 }
 
+/*
+ * on_hook_budget:
+ * The gaps unit: every handler a mod connected to the realm's bus (its
+ * rules, the chat filter, server-player-joined, ...) is timed by the
+ * bus.  One that takes longer than mod-tick-budget is a strike of its
+ * mod; mod-budget-strikes in a row suspend the mod, as an overlong tick
+ * does (after the emission: lf_server_mods_suspend() waits while the bus
+ * runs).  A handler cannot be cut inside its call; the strikes stop a
+ * mod that keeps stalling the realm.
+ */
+static void
+on_hook_budget(
+	LfHookBus   *bus,
+	const gchar *owner,
+	LfHookPoint  point,
+	gint64       elapsed_us,
+	gpointer     user_data
+){
+	LfServerMods *self;
+	ModEntry *entry;
+	LfServerConfig *config;
+	guint budget;
+	guint max_strikes;
+
+	(void)bus;
+	self = LF_SERVER_MODS(user_data);
+	if (owner == NULL || self->server == NULL)
+		return;
+	entry = (ModEntry *)g_hash_table_lookup(self->mods, owner);
+	if (entry == NULL || entry->state != LF_SERVER_MOD_STATE_LOADED)
+		return;
+	config = lf_server_get_config(self->server);
+	budget = lf_server_config_get_mod_tick_budget(config);
+	if (elapsed_us <= (gint64)budget) {
+		entry->hook_strikes = 0;
+		return;
+	}
+	entry->hook_strikes++;
+	self->hook_overruns++;
+	max_strikes = lf_server_config_get_mod_budget_strikes(config);
+	g_debug("server mod %s: its %s handler took %" G_GINT64_FORMAT " us (budget %u, strike %u)", owner,
+	        lf_enum_to_nick(LF_TYPE_HOOK_POINT, (gint)point), elapsed_us, budget, entry->hook_strikes);
+	if (entry->hook_strikes >= max_strikes) {
+		g_autofree gchar *reason = NULL;
+
+		reason = g_strdup_printf("its %s handler ran over the budget (%" G_GINT64_FORMAT " us > %u us) %u "
+		                         "times in a row", lf_enum_to_nick(LF_TYPE_HOOK_POINT, (gint)point),
+		                         elapsed_us, budget, entry->hook_strikes);
+		lf_server_mods_suspend(self, owner, reason);
+	}
+}
+
+guint64
+lf_server_mods_get_hook_overruns(LfServerMods *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_MODS(self), 0);
+	return self->hook_overruns;
+}
+
 /* ------------------------------------------------------------------ */
 /* Life cycle                                                         */
 
@@ -684,6 +745,9 @@ lf_server_mods_new(LfServer *server)
 	g_object_set(self->config, "mods-search-paths", dir[0] != '\0' ? paths : NULL, NULL);
 	self->hooks = lf_hook_bus_new();
 	g_object_set_data(G_OBJECT(self->hooks), LF_SERVER_MODS_BUS_KEY, self);
+	/* the gaps unit: the mods' hook handlers under the tick's budget (the
+	 * bus is the mods' own and goes with them, so no reference) */
+	lf_hook_bus_set_budget_func(self->hooks, on_hook_budget, self, NULL);
 	/* M19 integration: the mods' data folders are mounted as overlays of a
 	 * VFS of their own (the server reads no ARENA2 through it), so their
 	 * tables (a big-content.yaml) can be found like the game's */
@@ -1055,6 +1119,38 @@ lf_server_mods_build_manifest(LfServerMods *self)
 	return g_variant_ref_sink(g_variant_new("(a(sssas)asa(ss))", &mods, &rules, &commands));
 }
 
+/*
+ * set_facts:
+ * The gaps unit: a structured rule field (the facts of an entity or an
+ * item the game's event held) as scalar fields "KEY-NAME" of the realm's
+ * event, which carries no dictionaries: a mod reads ev:get("attacker-level").
+ */
+static void
+set_facts(
+	LfHookEvent *event,
+	const gchar *prefix,
+	GVariant    *facts
+){
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+
+	g_variant_iter_init(&iter, facts);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		g_autofree gchar *name = g_strdup_printf("%s-%s", prefix, key);
+
+		if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64))
+			lf_hook_event_set_int(event, name, g_variant_get_int64(value));
+		else if (g_variant_is_of_type(value, G_VARIANT_TYPE_DOUBLE))
+			lf_hook_event_set_double(event, name, g_variant_get_double(value));
+		else if (g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN))
+			lf_hook_event_set_boolean(event, name, g_variant_get_boolean(value));
+		else if (g_variant_is_of_type(value, G_VARIANT_TYPE_STRING))
+			lf_hook_event_set_string(event, name, g_variant_get_string(value, NULL));
+		g_variant_unref(value);
+	}
+}
+
 gboolean
 lf_server_mods_evaluate_rule(
 	LfServerMods  *self,
@@ -1090,7 +1186,7 @@ lf_server_mods_evaluate_rule(
 		return FALSE;
 	}
 
-	/* --- the event: the client's scalar fields --- */
+	/* --- the event: the client's scalar fields, and its structured ones flattened --- */
 	event = lf_hook_event_new((LfHookPoint)point);
 	g_variant_iter_init(&iter, fields);
 	while (g_variant_iter_next(&iter, "{&sv}", &key, &field)) {
@@ -1102,6 +1198,8 @@ lf_server_mods_evaluate_rule(
 			lf_hook_event_set_boolean(event, key, g_variant_get_boolean(field));
 		else if (g_variant_is_of_type(field, G_VARIANT_TYPE_STRING))
 			lf_hook_event_set_string(event, key, g_variant_get_string(field, NULL));
+		else if (g_variant_is_of_type(field, G_VARIANT_TYPE_VARDICT))
+			set_facts(event, key, field);
 		g_variant_unref(field);
 	}
 

@@ -38,6 +38,22 @@ G_BEGIN_DECLS
 #define LF_ONLINE_PROTOCOL_VERSION (1)
 
 /**
+ * LF_ONLINE_DATAGRAM_IDENTITY:
+ * The name in the server's DTLS certificate (the gaps unit): the client
+ * checks the datagram channel's server against it and the certificate
+ * the offer carried, never against a public authority.
+ */
+#define LF_ONLINE_DATAGRAM_IDENTITY "librefall-realm"
+
+/**
+ * LF_ONLINE_DATAGRAM_MAX:
+ * The largest message the datagram channel carries (libregnum's
+ * %LrgMmoDatagram payload limit); a larger room state goes over the TLS
+ * stream.
+ */
+#define LF_ONLINE_DATAGRAM_MAX (1100)
+
+/**
  * LF_ONLINE_DEFAULT_PORT:
  * The TCP port a server listens on when its configuration names none.
  */
@@ -319,6 +335,23 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_PEER_LOOKS: server (M21 integration): another
  *   player's worn looks, "(ta(ss))": the body's entity id and the entries
  *   of #LF_ONLINE_OPCODE_LOOKS (nick "peer-looks")
+ * @LF_ONLINE_OPCODE_DATAGRAM_REQUEST: client (the gaps unit): asks for
+ *   the datagram channel of the room state, "(b)": %TRUE to ask, %FALSE
+ *   to give it up (nick "datagram-request")
+ * @LF_ONLINE_OPCODE_DATAGRAM_STATUS: client (the gaps unit): the
+ *   datagram channel's state on the client, "(us)": 1 up, 0 down (the
+ *   room state goes back to the TLS stream) and why (nick
+ *   "datagram-status")
+ * @LF_ONLINE_OPCODE_DATAGRAM_OFFER: server (the gaps unit): the datagram
+ *   channel issued after the log-in, "(qssssxy)": the UDP port, the
+ *   identity of the server's DTLS certificate
+ *   (%LF_ONLINE_DATAGRAM_IDENTITY), that certificate (PEM, the client's
+ *   only trust anchor for it), the client certificate issued to this
+ *   session (PEM, the account as its name, short-lived; the server's
+ *   only trust anchor for this peer), its private key (PEM), and when
+ *   the certificate expires (Unix seconds), and the address family to
+ *   reach the port with (0 any, 4 IPv4, 6 IPv6); port 0 refuses (nick
+ *   "datagram-offer")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -368,6 +401,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP = 29,
 	/* M21 integration: the transmog looks of the worn items */
 	LF_ONLINE_OPCODE_LOOKS = 30,
+	/* the gaps unit: the datagram channel */
+	LF_ONLINE_OPCODE_DATAGRAM_REQUEST = 31,
+	LF_ONLINE_OPCODE_DATAGRAM_STATUS = 32,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -422,7 +458,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP_SCOREBOARD = 105,
 	LF_ONLINE_OPCODE_PVP_RATINGS = 106,
 	/* M21 integration: another player's worn looks */
-	LF_ONLINE_OPCODE_PEER_LOOKS = 107
+	LF_ONLINE_OPCODE_PEER_LOOKS = 107,
+	/* the gaps unit: the datagram channel */
+	LF_ONLINE_OPCODE_DATAGRAM_OFFER = 108
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

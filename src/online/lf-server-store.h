@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (9)
+#define LF_SERVER_STATE_FORMAT (10)
 
 /**
  * LfServerRecordKind:

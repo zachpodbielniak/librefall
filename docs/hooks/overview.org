@@ -44,6 +44,8 @@ The bus is single-threaded: use it from the game loop thread.
 
 Every handler may carry an owner tag.  =lf_hook_bus_set_default_owner()= scopes a tag over third-party code: the engine uses ="c-config"= while =lf_config_init()= runs and the mod id while a mod's entry point runs (=lf_hook_bus_get_default_owner()= lets the scoping code restore the previous tag).  =lf_hook_bus_disconnect_owner()= removes all of an owner's handlers, which is how a failed C configuration is rolled back and how a mod is unloaded.
 
+Since the gaps unit a bus can time its handlers: =lf_hook_bus_set_budget_func()= installs a function told, after each handler, its owner, the hook point and the microseconds it took (two clock reads per handler, nothing without a function).  The realm's server mods keep their handlers to =mod-tick-budget= with it ([[file:../online/server-mods.org][online/server-mods.org]]).  =lf_hook_event_list_object_keys()= names an event's object fields (which =lf_hook_event_to_variant()= leaves out), so the online client can send an entity's or item's facts with a rule.
+
 * From scripts
 
 Hook names are the =LfHookPoint= nicks (="location-enter"=).  =lf_hook_bus_connect_by_name()= is the entry point used by script bridges.  From PyGObject:

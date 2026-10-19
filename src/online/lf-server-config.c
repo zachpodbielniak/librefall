@@ -206,6 +206,7 @@ enum {
 	PROP_CONTENT_RUN_SECONDS,
 	PROP_CONTENT_CATALOGUE,
 	PROP_FOE_TACTICS,
+	PROP_DATAGRAMS,
 	N_PROPS
 };
 
@@ -1466,6 +1467,12 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	/* LfServerConfig:foe-tactics (the gaps unit) */
 	properties[PROP_FOE_TACTICS] = g_param_spec_boolean("foe-tactics", NULL,
 		"Foes fight with Daggerfall Unity's enhanced combat moves on the server: they size a player up and fall back for a while, and sidestep around their target",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:datagrams (the gaps unit) */
+	properties[PROP_DATAGRAMS] = g_param_spec_boolean("datagrams", NULL,
+		"Offer the room state over a DTLS datagram channel (a UDP port per player on the TLS port's address, "
+		"certificates issued per session) to clients that ask; the TLS stream stays the fallback",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

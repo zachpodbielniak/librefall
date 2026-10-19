@@ -238,6 +238,44 @@ lf_hook_bus_disconnect_owner(
 );
 
 /**
+ * LfHookBudgetFunc:
+ * @bus: the #LfHookBus that ran the handler
+ * @owner: (nullable): the handler's owner (a mod id, "c-config", ...)
+ * @point: the hook point it handled
+ * @elapsed_us: how long the handler took, in microseconds
+ * @user_data: the data given to lf_hook_bus_set_budget_func()
+ *
+ * Told after every handler ran (the gaps unit): the realm's server mods
+ * keep their hook handlers to a time budget with it.
+ */
+typedef void (*LfHookBudgetFunc)(
+	LfHookBus   *bus,
+	const gchar *owner,
+	LfHookPoint  point,
+	gint64       elapsed_us,
+	gpointer     user_data
+);
+
+/**
+ * lf_hook_bus_set_budget_func:
+ * @self: an #LfHookBus
+ * @func: (nullable) (scope notified) (closure user_data): told how long
+ *   each handler took, %NULL to stop
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data when replaced or the bus goes
+ *
+ * Times every handler from now on (two clock reads per handler; nothing
+ * is timed without a function).
+ */
+void
+lf_hook_bus_set_budget_func(
+	LfHookBus        *self,
+	LfHookBudgetFunc  func,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+);
+
+/**
  * lf_hook_bus_get_handler_count:
  * @self: an #LfHookBus
  * @point: the hook point

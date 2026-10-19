@@ -1905,6 +1905,48 @@ on_player_left(
 /* ------------------------------------------------------------------ */
 /* The tick                                                           */
 
+/*
+ * report_vitals:
+ * The gaps unit: a bot in a group tells it its vitals as a client does
+ * (the party frames' health, magicka and fatigue bars): health and
+ * magicka from its realm character, fatigue from its body (a body
+ * without fatigue shows a full bar), level from the character.
+ */
+static void
+report_vitals(LfServerBots *self)
+{
+	guint i;
+
+	for (i = 0; i < self->order->len; i++) {
+		g_autoptr(GVariant) payload = NULL;
+		LfServerVitals vitals;
+		LfEntity *body;
+		Bot *bot;
+		guint32 fatigue;
+		guint32 max_fatigue;
+
+		bot = (Bot *)g_ptr_array_index(self->order, i);
+		if (lf_server_groups_get_leader(lf_server_get_groups(self->server), bot->account) == NULL ||
+		    !lf_server_world_get_vitals(lf_server_get_world(self->server), bot->account, &vitals))
+			continue;
+		body = bot->actor != NULL ? LF_ENTITY(lf_server_actor_get_body(bot->actor)) : NULL;
+		max_fatigue = body != NULL ? (guint32)MAX(lf_entity_get_max_fatigue(body), 0) : 0;
+		fatigue = body != NULL ? (guint32)MAX(lf_entity_get_fatigue(body), 0) : 0;
+		if (max_fatigue == 0)
+			max_fatigue = fatigue = 1;
+		payload = g_variant_ref_sink(g_variant_new("(uuuuuuu)",
+		                                           MIN(vitals.health, vitals.max_health),
+		                                           MIN(vitals.max_health, (guint32)LF_PARTY_MAX_VITAL),
+		                                           MIN(vitals.magicka, vitals.max_magicka),
+		                                           MIN(vitals.max_magicka, (guint32)LF_PARTY_MAX_VITAL),
+		                                           MIN(fatigue, max_fatigue),
+		                                           MIN(max_fatigue, (guint32)LF_PARTY_MAX_VITAL),
+		                                           (guint32)CLAMP(vitals.level, 1u, 1000u)));
+		lf_server_groups_handle(lf_server_get_groups(self->server), bot->account, LF_ONLINE_OPCODE_VITALS,
+		                        payload);
+	}
+}
+
 void
 lf_server_bots_tick(
 	LfServerBots *self,
@@ -1959,6 +2001,7 @@ lf_server_bots_tick(
 	if (self->clock >= self->party_at) {
 		self->party_at = self->clock + PARTY_EVERY;
 		refresh_parties(self);
+		report_vitals(self);
 	}
 	if (self->clock >= self->balance_at) {
 		self->balance_at = self->clock + BALANCE_EVERY;

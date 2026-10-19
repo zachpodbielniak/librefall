@@ -685,6 +685,7 @@ enum {
 	PROP_AI_CLIMB_LADDERS,
 	PROP_FOES_REVENANT_COMPANION,
 	PROP_STEEDS_COMBAT,
+	PROP_ONLINE_DATAGRAMS,
 
 	N_PROPS
 };
@@ -5997,7 +5998,9 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_ONLINE_RULE_TIMEOUT] = g_param_spec_int("online-rule-timeout", NULL,
 		"Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the "
-		"server's value before the game's own value stands", 1, 10000, 250, RW_FLAGS);
+		"server's value before the game's own value stands; 0 never waits: the question goes "
+		"out in the background and its answer serves the next same formula (an answer stands "
+		"ten seconds for the same fields; nothing is asked in a realm-run room)", 0, 10000, 0, RW_FLAGS);
 
 	/**
 	 * LfConfig:sandbox-enabled:
@@ -6520,6 +6523,17 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_TRAVEL_SHIP_PORTS] = g_param_spec_boolean("travel-ship-ports", NULL,
 		"Roleplay and Realism's ship ports: a ship, hired or owned, sails only from a port town to a port town (G9)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-datagrams:
+	 *
+	 * The gaps unit (M16): ask the realm for the room state's DTLS
+	 * datagram channel.
+	 */
+	properties[PROP_ONLINE_DATAGRAMS] = g_param_spec_boolean("online-datagrams", NULL,
+		"Ask the realm for the room state over a DTLS datagram channel (UDP) after the log-in; "
+		"the TLS stream carries it until the channel is up and again when UDP is blocked or falls silent",
+		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -235,6 +235,7 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =raids-repair-hours= | =24= | game hours a raided town takes to rebuild one wrecked building or replace one of its dead |
 | =raids-plane-blocks= | =5= | dungeon blocks of a gate's Oblivion plane with the realm's own =arena2= (0: the gate is fought at its portal) |
 | =foe-tactics= | =false= | foes fight with Daggerfall Unity's enhanced combat moves: they size a player up by level and fall back for a while, and sidestep around their target ([[file:combat.org][combat.org]]; the gaps unit) |
+| =datagrams= | =false= | offer the room state over a DTLS datagram channel to clients that ask (=online.datagrams=): one UDP port per player on the TLS port's address (open the ephemeral range in the firewall), certificates issued per session; the TLS stream stays the fallback ([[file:architecture.org][architecture.org]], "The datagram channel"; the gaps unit) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.
 

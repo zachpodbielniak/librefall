@@ -192,6 +192,20 @@ lf_hook_event_set_object(
 );
 
 /**
+ * lf_hook_event_list_object_keys:
+ * @self: an #LfHookEvent
+ *
+ * The fields that hold objects (the gaps unit: the online client sends
+ * an entity's or an item's facts with a rule, which a #GVariant of the
+ * event cannot carry).
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the field names,
+ *   sorted
+ */
+gchar **
+lf_hook_event_list_object_keys(LfHookEvent *self);
+
+/**
  * lf_hook_event_get_object:
  * @self: an #LfHookEvent
  * @key: the field name
