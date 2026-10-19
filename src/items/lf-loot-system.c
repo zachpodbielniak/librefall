@@ -999,8 +999,12 @@ lf_loot_system_filter_active(
 	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), FALSE);
 	g_return_val_if_fail(LF_IS_CONTAINER(container), FALSE);
 
+	/* M21 integration: a realm's container (M17: a chest or a slain foe
+	 * the server shows, a request per take) is found loot too, whatever
+	 * kind the client gave it */
 	return lf_loot_filter_get_enabled(self->filter) &&
-	       lf_loot_filter_applies_to(lf_container_get_kind(container));
+	       (lf_loot_filter_applies_to(lf_container_get_kind(container)) ||
+	        lf_container_get_remote(container));
 }
 
 LfLootDecision *

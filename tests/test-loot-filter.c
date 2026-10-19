@@ -1201,6 +1201,63 @@ test_loot_system_filtered(void)
 	rig_teardown(&rig);
 }
 
+/* the realm's answer to a take: granted, the item leaves the pile */
+static gboolean
+on_remote_take(
+	LfLootSystem *loot,
+	LfContainer  *container,
+	LfItem       *item,
+	gpointer      user_data
+){
+	(void)loot;
+	(*(guint *)user_data)++;
+	lf_item_collection_remove(lf_container_get_items(container), item);
+	return TRUE;
+}
+
+/*
+ * test_remote_containers:
+ * M21 integration: a realm's container (M17's remote piles, a slain
+ * foe's body given the dropped-loot kind) is filtered like found loot:
+ * the hidden stay out of the list, take all asks the realm for the rest
+ * only, opening takes the take rules through the realm.
+ */
+static void
+test_remote_containers(void)
+{
+	Rig rig;
+	LfLootFilter *filter;
+	LfContainer *body;
+	g_autoptr(GPtrArray) visible = NULL;
+	g_autoptr(LfLootRule) rule = NULL;
+	guint asked;
+
+	rig_setup(&rig);
+	asked = 0;
+	g_signal_connect(rig.loot, "remote-take", G_CALLBACK(on_remote_take), &asked);
+	filter = lf_loot_system_get_filter(rig.loot);
+	lf_loot_filter_set_enabled(filter, TRUE);
+	lf_loot_filter_set_default_action(filter, LF_LOOT_ACTION_HIDE);
+	rule = rule_from("name: gems\naction: take\nwhen:\n  kinds: [gem]\n");
+	lf_loot_filter_add_rule(filter, rule);
+
+	body = make_pile(&rig, LF_CONTAINER_KIND_DROPPED_LOOT, 40);
+	lf_container_set_remote(body, TRUE);
+	g_assert_true(lf_loot_system_filter_active(rig.loot, body));
+	/* the sword and the herb hidden; the gem, the gold and the quest gem listed */
+	visible = lf_loot_system_get_visible_items(rig.loot, body);
+	g_assert_cmpuint(visible->len, ==, 3);
+	g_assert_cmpuint(lf_loot_system_count_hidden(rig.loot, body), ==, 2);
+	/* opening takes the gem: one request */
+	g_assert_cmpuint(lf_loot_system_apply_open(rig.loot, body, NULL), ==, 1);
+	g_assert_cmpuint(asked, ==, 1);
+	/* take all asks for the gold and the quest gem, never the hidden */
+	g_assert_cmpuint(lf_loot_system_take_all(rig.loot, body), ==, 2);
+	g_assert_cmpuint(asked, ==, 3);
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(body)), ==, 2);
+	rig_teardown(&rig);
+}
+
 /* the filter object notifies; the system's filter can be swapped by profile */
 static void
 on_changed(
@@ -1268,6 +1325,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/loot-filter/classify", test_classify);
+	g_test_add_func("/loot-filter/system/remote-containers", test_remote_containers);
 	g_test_add_func("/loot-filter/predicates", test_predicates);
 	g_test_add_func("/loot-filter/default-usable", test_default_usable);
 	g_test_add_func("/loot-filter/order-and-defaults", test_order_and_defaults);
