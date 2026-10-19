@@ -39,6 +39,12 @@ G_DEFINE_ENUM_TYPE(LfRevenantMercy, lf_revenant_mercy,
 	G_DEFINE_ENUM_VALUE(LF_REVENANT_MERCY_ALLY, "ally"),
 	G_DEFINE_ENUM_VALUE(LF_REVENANT_MERCY_NEMESIS, "nemesis"))
 
+G_DEFINE_ENUM_TYPE(LfRevenantHabit, lf_revenant_habit,
+	G_DEFINE_ENUM_VALUE(LF_REVENANT_HABIT_NONE, "none"),
+	G_DEFINE_ENUM_VALUE(LF_REVENANT_HABIT_MELEE, "melee"),
+	G_DEFINE_ENUM_VALUE(LF_REVENANT_HABIT_RANGED, "ranged"),
+	G_DEFINE_ENUM_VALUE(LF_REVENANT_HABIT_MAGIC, "magic"))
+
 G_DEFINE_BOXED_TYPE(LfRevenant, lf_revenant, lf_revenant_ref, lf_revenant_unref)
 
 /* the longest name or text field a record keeps */
@@ -96,6 +102,20 @@ static const gchar *const pleas[] = {
 static const gchar *const trophy_nouns[] = {
 	"Grudge", "Reckoning", "Requiem", "Spite", "Oath", "Last Word", "Memory", "Bane"
 };
+
+/* G9: the later arc's words (our own) */
+static const gchar *const person_signatures[] = {
+	"Widowmaker", "Gravecutter", "Oathbreaker", "Red Harvest", "Debt Collector", "Last Rites",
+	"Ashen Verdict", "Kinslayer's Cut"
+};
+
+static const gchar *const beast_signatures[] = {
+	"Rending Lunge", "Throat Seeker", "Bone Breaker", "Gutting Rake", "Crushing Maw", "Hamstring Bite",
+	"Skull Rattler", "Blood Frenzy"
+};
+
+static const gchar *const habit_words[] = { "fighting", "steel", "arrows", "spells" };
+
 
 /* =========================================================================
  * Hashing
@@ -156,6 +176,7 @@ lf_revenant_new_blank(void)
 	self->origin_y = -1;
 	self->lair_x = -1;
 	self->lair_y = -1;
+	self->habit = LF_REVENANT_HABIT_NONE;
 	return self;
 }
 
@@ -454,6 +475,10 @@ lf_revenant_save_state(const LfRevenant *self)
 		g_variant_builder_add(&builder, "{sv}", "load-id", g_variant_new_uint64(self->load_id));
 		g_variant_builder_add(&builder, "{sv}", "space-key", g_variant_new_string(self->space_key));
 	}
+	/* G9 (revenants section 2): the arc's learned habit and found weakness */
+	g_variant_builder_add(&builder, "{sv}", "habit",
+	                      g_variant_new_string(lf_enum_to_nick(LF_TYPE_REVENANT_HABIT, (gint)self->habit)));
+	g_variant_builder_add(&builder, "{sv}", "weakness-known", g_variant_new_boolean(self->weakness_known));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -481,6 +506,18 @@ read_text(
 	}
 	*out = g_strdup(text);
 	return TRUE;
+}
+
+/* is @key in the dictionary at all (of any type)? */
+static gboolean
+has_key(
+	GVariant    *state,
+	const gchar *key
+){
+	g_autoptr(GVariant) value = NULL;
+
+	value = g_variant_lookup_value(state, key, NULL);
+	return value != NULL;
 }
 
 /* an enum field by its nick */
@@ -597,6 +634,23 @@ lf_revenant_new_from_state(
 	}
 	if (self->space_key != NULL && !g_variant_lookup(state, "load-id", "t", &self->load_id))
 		g_clear_pointer(&self->space_key, g_free);
+
+	/* --- G9: the arc (optional: a ledger file of the first layout has
+	 * neither, and the save step of section 2 adds them) --- */
+	if (g_variant_lookup(state, "habit", "&s", NULL)) {
+		if (!read_nick(state, "habit", LF_TYPE_REVENANT_HABIT, &value, error))
+			return NULL;
+		self->habit = (LfRevenantHabit)value;
+	} else if (has_key(state, "habit")) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "revenant %u: \"habit\" is not a text", self->id);
+		return NULL;
+	}
+	if (has_key(state, "weakness-known") &&
+	    !g_variant_lookup(state, "weakness-known", "b", &self->weakness_known)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "revenant %u: \"weakness-known\" is not a boolean",
+		            self->id);
+		return NULL;
+	}
 	return (LfRevenant *)g_steal_pointer(&self);
 }
 
@@ -858,4 +912,129 @@ lf_revenant_pick_lair(
 		return -1;
 	/* --- one of them, by the seed --- */
 	return best[mix(seed, 0x1a12u) % found];
+}
+
+/* =========================================================================
+ * G9: the later arc (habits, the weakness, the signature blow)
+ * ========================================================================= */
+
+LfRevenantHabit
+lf_revenant_get_habit(const LfRevenant *self)
+{
+	g_return_val_if_fail(self != NULL, LF_REVENANT_HABIT_NONE);
+	return self->habit;
+}
+
+LfRevenantHabit
+lf_revenant_get_weakness(const LfRevenant *self)
+{
+	g_return_val_if_fail(self != NULL, LF_REVENANT_HABIT_MELEE);
+	return (LfRevenantHabit)(LF_REVENANT_HABIT_MELEE + (gint)(mix(self->seed, 0xa11ce5u) % 3u));
+}
+
+gboolean
+lf_revenant_is_weakness_known(const LfRevenant *self)
+{
+	g_return_val_if_fail(self != NULL, FALSE);
+	return self->weakness_known;
+}
+
+LfRevenantHabit
+lf_revenant_habit_for_source(LfDamageSource source)
+{
+	switch (source) {
+	case LF_DAMAGE_SOURCE_MELEE:
+	case LF_DAMAGE_SOURCE_HAND_TO_HAND:
+		return LF_REVENANT_HABIT_MELEE;
+	case LF_DAMAGE_SOURCE_RANGED:
+		return LF_REVENANT_HABIT_RANGED;
+	case LF_DAMAGE_SOURCE_SPELL:
+		return LF_REVENANT_HABIT_MAGIC;
+	case LF_DAMAGE_SOURCE_FALL:
+	case LF_DAMAGE_SOURCE_ACTION:
+	case LF_DAMAGE_SOURCE_POISON:
+	case LF_DAMAGE_SOURCE_SCRIPT:
+	case LF_DAMAGE_SOURCE_EXPOSURE:
+	default:
+		return LF_REVENANT_HABIT_NONE;
+	}
+}
+
+LfRevenantHabit
+lf_revenant_pick_habit(const guint *tallies)
+{
+	LfRevenantHabit best;
+	gint habit;
+
+	g_return_val_if_fail(tallies != NULL, LF_REVENANT_HABIT_NONE);
+
+	best = LF_REVENANT_HABIT_NONE;
+	for (habit = LF_REVENANT_HABIT_MELEE; habit < LF_REVENANT_N_HABITS; habit++)
+		if (tallies[habit] > 0 && (best == LF_REVENANT_HABIT_NONE || tallies[habit] >= tallies[best]))
+			best = (LfRevenantHabit)habit;
+	return best;
+}
+
+gdouble
+lf_revenant_blow_scale(
+	const LfRevenant *self,
+	LfRevenantHabit   habit
+){
+	gdouble scale;
+
+	g_return_val_if_fail(self != NULL, 1.0);
+
+	scale = 1.0;
+	if (habit == LF_REVENANT_HABIT_NONE)
+		return scale;
+	if (habit == self->habit)
+		scale *= LF_REVENANT_HABIT_SCALE;
+	if (habit == lf_revenant_get_weakness(self))
+		scale *= LF_REVENANT_WEAKNESS_SCALE;
+	return scale;
+}
+
+gchar *
+lf_revenant_make_signature(const LfRevenant *self)
+{
+	guint32 h;
+
+	g_return_val_if_fail(self != NULL, NULL);
+
+	h = mix(self->seed, 0x519u);
+	if (self->humanoid)
+		return g_strdup(person_signatures[h % G_N_ELEMENTS(person_signatures)]);
+	return g_strdup(beast_signatures[h % G_N_ELEMENTS(beast_signatures)]);
+}
+
+gchar *
+lf_revenant_make_arc_line(
+	const LfRevenant *self,
+	const gchar      *moment
+){
+	g_autofree gchar *signature = NULL;
+
+	g_return_val_if_fail(self != NULL, NULL);
+	g_return_val_if_fail(moment != NULL, NULL);
+
+	if (g_strcmp0(moment, "habit") == 0) {
+		if (self->humanoid)
+			return g_strdup_printf("%s: \"Your %s again? I have learned them.\"", self->name,
+			                       habit_words[CLAMP((gint)self->habit, 0, 3)]);
+		return g_strdup_printf("%s shrugs off your %s: it has learned them.", self->name,
+		                       habit_words[CLAMP((gint)self->habit, 0, 3)]);
+	}
+	if (g_strcmp0(moment, "weakness") == 0)
+		return g_strdup_printf("%s reels: it cannot stand against %s.", self->name,
+		                       habit_words[CLAMP((gint)lf_revenant_get_weakness(self), 0, 3)]);
+	if (g_strcmp0(moment, "last-stand") == 0) {
+		if (self->humanoid)
+			return g_strdup_printf("%s: \"Not again. Not this time!\" It makes its last stand.", self->name);
+		return g_strdup_printf("%s howls and makes its last stand.", self->name);
+	}
+	if (g_strcmp0(moment, "signature") == 0) {
+		signature = lf_revenant_make_signature(self);
+		return g_strdup_printf("%s strikes with its %s!", self->name, signature);
+	}
+	return NULL;
 }

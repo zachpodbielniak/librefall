@@ -1174,12 +1174,353 @@ test_lair(
 		g_assert_cmpint(mercy, ==, LF_REVENANT_MERCY_ALLY);
 	}
 
-	/* --- the automatic claim needs a dungeon of its region: the synthetic
-	 * region has towns only, so none is claimed --- */
+	/* --- the automatic claim made under Castle Test itself: its only
+	 * claimable dungeon is that very pixel, so none is claimed --- */
 	g_object_set(f->world.config, "foes-revenant-lairs", TRUE, NULL);
 	revenant = make_revenant(f, 2);
 	g_assert_null(lf_revenant_get_lair(revenant, NULL, NULL));
 	g_assert_false(lf_revenants_pick_lair(f->revenants, lf_revenant_get_id(revenant)));
+}
+
+/* G9: the automatic claim on a claimable dungeon: a revenant made at
+ * Sentinel Docks (100, 200) reaches its second grade and claims the keep
+ * Castle Test (101, 200) of its region, pinned on the map */
+static void
+test_lair_claim(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfRevenant *revenant;
+	LfMapPins *pins;
+	gint x;
+	gint y;
+	guint pin;
+
+	(void)data;
+	g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(f->session), 100, 200, LF_ARRIVAL_ORIGIN,
+	                                          &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(f->session), &x, &y));
+	g_assert_cmpint(x, ==, 100);
+	g_object_set(f->world.config, "foes-revenant-lairs", TRUE, NULL);
+
+	/* --- the first grade claims nothing --- */
+	revenant = make_revenant(f, 1);
+	g_assert_null(lf_revenant_get_lair(revenant, NULL, NULL));
+
+	/* --- the second does, on its own: the region's keep --- */
+	revenant = make_revenant(f, 2);
+	g_assert_cmpstr(lf_revenant_get_lair(revenant, &x, &y), ==, "Castle Test");
+	g_assert_cmpint(x, ==, 101);
+	g_assert_cmpint(y, ==, 200);
+	pins = lf_map_pins_get_for_session(f->session);
+	pin = lf_map_pins_find_location(pins, 101, 200);
+	g_assert_cmpuint(pin, !=, 0);
+	{
+		g_autoptr(LfMapPin) mark = lf_map_pins_get(pins, pin);
+
+		g_assert_cmpstr(mark->name, ==, "Lair: Castle Test");
+	}
+	/* a pick again finds the same lair (the seed's) */
+	g_assert_true(lf_revenants_pick_lair(f->revenants, lf_revenant_get_id(revenant)));
+	g_assert_cmpstr(lf_revenant_get_lair(revenant, NULL, NULL), ==, "Castle Test");
+}
+
+/* =========================================================================
+ * G9: the later arc
+ * ========================================================================= */
+
+static void
+test_arc_rules(void)
+{
+	guint tallies[LF_REVENANT_N_HABITS];
+	GVariantBuilder b;
+	guint32 seed;
+	gboolean seen[LF_REVENANT_N_HABITS];
+
+	g_assert_cmpint(lf_revenant_habit_for_source(LF_DAMAGE_SOURCE_MELEE), ==, LF_REVENANT_HABIT_MELEE);
+	g_assert_cmpint(lf_revenant_habit_for_source(LF_DAMAGE_SOURCE_HAND_TO_HAND), ==, LF_REVENANT_HABIT_MELEE);
+	g_assert_cmpint(lf_revenant_habit_for_source(LF_DAMAGE_SOURCE_RANGED), ==, LF_REVENANT_HABIT_RANGED);
+	g_assert_cmpint(lf_revenant_habit_for_source(LF_DAMAGE_SOURCE_SPELL), ==, LF_REVENANT_HABIT_MAGIC);
+	g_assert_cmpint(lf_revenant_habit_for_source(LF_DAMAGE_SOURCE_FALL), ==, LF_REVENANT_HABIT_NONE);
+	g_assert_cmpint(lf_revenant_habit_for_source(LF_DAMAGE_SOURCE_POISON), ==, LF_REVENANT_HABIT_NONE);
+
+	memset(tallies, 0, sizeof(tallies));
+	g_assert_cmpint(lf_revenant_pick_habit(tallies), ==, LF_REVENANT_HABIT_NONE);
+	tallies[LF_REVENANT_HABIT_MELEE] = 2;
+	tallies[LF_REVENANT_HABIT_MAGIC] = 3;
+	g_assert_cmpint(lf_revenant_pick_habit(tallies), ==, LF_REVENANT_HABIT_MAGIC);
+	tallies[LF_REVENANT_HABIT_RANGED] = 3;
+	g_assert_cmpint(lf_revenant_pick_habit(tallies), ==, LF_REVENANT_HABIT_MAGIC);   /* a tie: the later */
+	tallies[LF_REVENANT_HABIT_RANGED] = 4;
+	g_assert_cmpint(lf_revenant_pick_habit(tallies), ==, LF_REVENANT_HABIT_RANGED);
+
+	/* the weakness is the seed's, every way drawn over seeds; the
+	 * signature and the lines are our own */
+	memset(seen, 0, sizeof(seen));
+	for (seed = 0; seed < 60; seed++) {
+		g_autoptr(LfRevenant) one = NULL;
+
+		g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+		g_variant_builder_add(&b, "{sv}", "id", g_variant_new_uint32(1));
+		g_variant_builder_add(&b, "{sv}", "revision", g_variant_new_uint32(1));
+		g_variant_builder_add(&b, "{sv}", "seed", g_variant_new_uint32(seed));
+		g_variant_builder_add(&b, "{sv}", "given", g_variant_new_string("Grushnak"));
+		g_variant_builder_add(&b, "{sv}", "name", g_variant_new_string("Grushnak the Scarred"));
+		g_variant_builder_add(&b, "{sv}", "kind-name", g_variant_new_string("Orc"));
+		g_variant_builder_add(&b, "{sv}", "mobile-id", g_variant_new_int32(7));
+		g_variant_builder_add(&b, "{sv}", "humanoid", g_variant_new_boolean(seed % 2 == 0));
+		g_variant_builder_add(&b, "{sv}", "level", g_variant_new_int32(3));
+		g_variant_builder_add(&b, "{sv}", "grade", g_variant_new_int32(1));
+		g_variant_builder_add(&b, "{sv}", "rank", g_variant_new_string("plain"));
+		g_variant_builder_add(&b, "{sv}", "affixes", g_variant_new_string(""));
+		g_variant_builder_add(&b, "{sv}", "deed", g_variant_new_string("fled"));
+		g_variant_builder_add(&b, "{sv}", "state", g_variant_new_string("biding"));
+		g_variant_builder_add(&b, "{sv}", "end", g_variant_new_string("none"));
+		g_variant_builder_add(&b, "{sv}", "kills", g_variant_new_uint32(0));
+		g_variant_builder_add(&b, "{sv}", "escapes", g_variant_new_uint32(1));
+		g_variant_builder_add(&b, "{sv}", "returns", g_variant_new_uint32(0));
+		g_variant_builder_add(&b, "{sv}", "born", g_variant_new_uint64(0));
+		g_variant_builder_add(&b, "{sv}", "due", g_variant_new_uint64(0));
+		if (seed == 0)
+			g_variant_builder_add(&b, "{sv}", "habit", g_variant_new_string("ranged"));
+		/* a bad habit or weakness flag is refused */
+		if (seed == 1)
+			g_variant_builder_add(&b, "{sv}", "habit", g_variant_new_string("sideways"));
+		if (seed == 2)
+			g_variant_builder_add(&b, "{sv}", "weakness-known", g_variant_new_string("yes"));
+		if (seed == 3)
+			g_variant_builder_add(&b, "{sv}", "habit", g_variant_new_int32(2));
+		one = lf_revenant_new_from_state(g_variant_builder_end(&b), NULL);
+		if (seed >= 1 && seed <= 3) {
+			g_assert_null(one);
+			continue;
+		}
+		g_assert_nonnull(one);
+		g_assert_cmpint(lf_revenant_get_weakness(one), >=, LF_REVENANT_HABIT_MELEE);
+		g_assert_cmpint(lf_revenant_get_weakness(one), <=, LF_REVENANT_HABIT_MAGIC);
+		g_assert_cmpint(lf_revenant_get_weakness(one), ==, lf_revenant_get_weakness(one));
+		seen[lf_revenant_get_weakness(one)] = TRUE;
+		g_assert_false(lf_revenant_is_weakness_known(one));
+		if (seed == 0) {
+			g_autofree gchar *signature = NULL;
+			g_autofree gchar *line = NULL;
+			LfRevenantHabit weakness;
+			LfRevenantHabit other;
+
+			g_assert_cmpint(lf_revenant_get_habit(one), ==, LF_REVENANT_HABIT_RANGED);
+			signature = lf_revenant_make_signature(one);
+			g_assert_nonnull(signature);
+			g_assert_cmpuint(strlen(signature), >, 3);
+			line = lf_revenant_make_arc_line(one, "signature");
+			g_assert_nonnull(strstr(line, signature));
+			g_assert_null(lf_revenant_make_arc_line(one, "nope"));
+			/* the blow scale: the habit a quarter less, the weakness half again */
+			weakness = lf_revenant_get_weakness(one);
+			if (weakness == LF_REVENANT_HABIT_RANGED)
+				g_assert_cmpfloat_with_epsilon(lf_revenant_blow_scale(one, LF_REVENANT_HABIT_RANGED),
+				                               LF_REVENANT_HABIT_SCALE * LF_REVENANT_WEAKNESS_SCALE, 1e-9);
+			else {
+				g_assert_cmpfloat_with_epsilon(lf_revenant_blow_scale(one, LF_REVENANT_HABIT_RANGED),
+				                               LF_REVENANT_HABIT_SCALE, 1e-9);
+				g_assert_cmpfloat_with_epsilon(lf_revenant_blow_scale(one, weakness),
+				                               LF_REVENANT_WEAKNESS_SCALE, 1e-9);
+			}
+			for (other = LF_REVENANT_HABIT_MELEE; other <= LF_REVENANT_HABIT_MAGIC; other++)
+				if (other != weakness && other != LF_REVENANT_HABIT_RANGED)
+					g_assert_cmpfloat_with_epsilon(lf_revenant_blow_scale(one, other), 1.0, 1e-9);
+			g_assert_cmpfloat_with_epsilon(lf_revenant_blow_scale(one, LF_REVENANT_HABIT_NONE), 1.0, 1e-9);
+		}
+	}
+	g_assert_true(seen[LF_REVENANT_HABIT_MELEE] && seen[LF_REVENANT_HABIT_RANGED] && seen[LF_REVENANT_HABIT_MAGIC]);
+}
+
+/* the health @target lost to a blow of @amount from @attacker */
+static gint
+blow(
+	LfEntity       *target,
+	gint            amount,
+	LfDamageSource  source,
+	LfEntity       *attacker
+){
+	gint before;
+
+	before = lf_entity_get_health(target);
+	lf_entity_damage(target, amount, source, attacker);
+	return before - lf_entity_get_health(target);
+}
+
+static void
+test_arc(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfRevenant *revenant;
+	LfEnemy *foe;
+	LfEnemy *enemy;
+	LfRevenantHabit weakness;
+	LfRevenantHabit plain_way;
+	LfDamageSource plain_source;
+	LfDamageSource weak_source;
+	LfDamageSource sources[LF_REVENANT_N_HABITS] = {
+		LF_DAMAGE_SOURCE_SCRIPT, LF_DAMAGE_SOURCE_MELEE, LF_DAMAGE_SOURCE_RANGED, LF_DAMAGE_SOURCE_SPELL
+	};
+	gint base;
+	gint lost;
+	gint i;
+
+	(void)data;
+	g_object_set(f->world.config, "debug-god-mode", FALSE, NULL);
+
+	/* --- learned: the player burned it twice and cut it once --- */
+	foe = spawn_at(f, 0, 6.0f);
+	lf_entity_set_max_health(LF_ENTITY(foe), 1000);
+	lf_entity_set_health(LF_ENTITY(foe), 1000);
+	lf_entity_damage(LF_ENTITY(foe), 5, LF_DAMAGE_SOURCE_SPELL, player(f));
+	lf_entity_damage(LF_ENTITY(foe), 5, LF_DAMAGE_SOURCE_SPELL, player(f));
+	lf_entity_damage(LF_ENTITY(foe), 5, LF_DAMAGE_SOURCE_MELEE, player(f));
+	revenant = lf_revenants_record(f->revenants, foe, LF_REVENANT_DEED_FLED, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_revenant_get_habit(revenant), ==, LF_REVENANT_HABIT_MAGIC);
+	lf_entity_manager_remove(lf_session_get_entities(f->session), LF_ENTITY(foe));
+	weakness = lf_revenant_get_weakness(revenant);
+	weak_source = sources[weakness];
+	/* a way that is neither its habit nor its weakness */
+	for (plain_way = LF_REVENANT_HABIT_MELEE; plain_way <= LF_REVENANT_HABIT_MAGIC; plain_way++)
+		if (plain_way != weakness && plain_way != LF_REVENANT_HABIT_MAGIC)
+			break;
+	plain_source = sources[plain_way];
+
+	/* --- standing: a plain blow is whole, a blow of its habit a quarter less --- */
+	enemy = stand(f, revenant);
+	remove_band(f, lf_revenant_get_id(revenant));
+	lf_entity_set_max_health(LF_ENTITY(enemy), 100000);
+	lf_entity_set_health(LF_ENTITY(enemy), 100000);
+	base = blow(LF_ENTITY(enemy), 40, plain_source, player(f));
+	g_assert_cmpint(base, >, 0);
+	f->taunted = 0;
+	if (weakness != LF_REVENANT_HABIT_MAGIC) {
+		lost = blow(LF_ENTITY(enemy), 40, LF_DAMAGE_SOURCE_SPELL, player(f));
+		g_assert_cmpint(ABS(lost - (gint)lround(base * LF_REVENANT_HABIT_SCALE)), <=, 1);
+		g_assert_cmpint(f->taunted, ==, 1);
+		g_assert_nonnull(strstr(f->last_taunt, "learned"));
+		/* said once a return */
+		blow(LF_ENTITY(enemy), 40, LF_DAMAGE_SOURCE_SPELL, player(f));
+		g_assert_cmpint(f->taunted, ==, 1);
+	}
+
+	/* --- its weakness: half again, found and told once, remembered --- */
+	f->taunted = 0;
+	g_assert_false(lf_revenant_is_weakness_known(revenant));
+	lost = blow(LF_ENTITY(enemy), 40, weak_source, player(f));
+	g_assert_cmpint(ABS(lost - (gint)lround(base * lf_revenant_blow_scale(revenant, weakness))), <=, 1);
+	g_assert_true(lf_revenant_is_weakness_known(revenant));
+	g_assert_cmpint(f->taunted, ==, 1);
+	g_assert_nonnull(strstr(f->last_taunt, "cannot stand against"));
+	blow(LF_ENTITY(enemy), 40, weak_source, player(f));
+	g_assert_cmpint(f->taunted, ==, 1);
+
+	/* --- the arc off: every blow whole --- */
+	g_object_set(f->world.config, "foes-revenant-arc", FALSE, NULL);
+	lost = blow(LF_ENTITY(enemy), 40, weak_source, player(f));
+	g_assert_cmpint(lost, ==, base);
+	g_object_set(f->world.config, "foes-revenant-arc", TRUE, NULL);
+
+	/* --- its blows: the first starts the signature's clock --- */
+	lf_entity_set_max_health(player(f), 100000);
+	lf_entity_set_health(player(f), 100000);
+	base = blow(player(f), 20, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(enemy));
+	g_assert_cmpint(base, >, 0);
+	lost = blow(player(f), 20, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(enemy));
+	g_assert_cmpint(lost, ==, base);
+
+	/* --- under a quarter of its health: its last stand, once --- */
+	f->taunted = 0;
+	lf_entity_set_health(LF_ENTITY(enemy), 26000);
+	blow(LF_ENTITY(enemy), 2000, plain_source, player(f));
+	g_assert_cmpint(f->taunted, ==, 1);
+	g_assert_nonnull(strstr(f->last_taunt, "last stand"));
+	blow(LF_ENTITY(enemy), 2000, plain_source, player(f));
+	g_assert_cmpint(f->taunted, ==, 1);
+	lost = blow(player(f), 20, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(enemy));
+	g_assert_cmpint(ABS(lost - (gint)lround(base * LF_REVENANT_LAST_STAND_SCALE)), <=, 1);
+
+	/* --- ten seconds after its first blow: the signature blow, twice the
+	 * damage (the last stand over by then) --- */
+	for (i = 0; i < (gint)(LF_REVENANT_LAST_STAND_SECONDS * 10.0) + 2; i++)
+		lf_revenants_update(f->revenants, 0.1);
+	f->taunted = 0;
+	lost = blow(player(f), 20, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(enemy));
+	g_assert_cmpint(ABS(lost - (gint)lround(base * LF_REVENANT_SIGNATURE_SCALE)), <=, 1);
+	g_assert_cmpint(f->taunted, ==, 1);
+	g_assert_nonnull(strstr(f->last_taunt, "strikes with its"));
+	/* and not again at once */
+	lost = blow(player(f), 20, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(enemy));
+	g_assert_cmpint(lost, ==, base);
+
+	/* --- the record keeps the habit and the found weakness --- */
+	{
+		g_autoptr(GVariant) state = lf_revenant_save_state(revenant);
+		g_autoptr(LfRevenant) copy = lf_revenant_new_from_state(state, &error);
+
+		g_assert_no_error(error);
+		g_assert_cmpint(lf_revenant_get_habit(copy), ==, LF_REVENANT_HABIT_MAGIC);
+		g_assert_true(lf_revenant_is_weakness_known(copy));
+	}
+}
+
+/* G9: the band scatters when its leader falls: the followers run and
+ * leave without a deed (one caught fights on, as any fleeing foe:
+ * /revenants/flee) */
+static void
+test_band_scatter(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) band = NULL;
+	LfEntityManager *entities;
+	LfRevenant *revenant;
+	LfEnemy *enemy;
+	guint count;
+	guint i;
+	gint tick;
+
+	(void)data;
+	entities = lf_session_get_entities(f->session);
+	revenant = make_revenant(f, 3);
+	enemy = stand(f, revenant);
+	g_assert_cmpuint(lf_revenants_count_band(f->revenants, lf_revenant_get_id(revenant)), ==, 2);
+	band = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (LF_IS_ENEMY(entity) && lf_revenants_get_band_leader(LF_ENEMY(entity)) == lf_revenant_get_id(revenant))
+			g_ptr_array_add(band, g_object_ref(entity));
+	}
+	g_assert_cmpuint(band->len, ==, 2);
+	for (i = 0; i < band->len; i++)
+		g_assert_false(lf_revenants_is_fleeing(LF_ENEMY(g_ptr_array_index(band, i))));
+
+	/* --- beaten to its knees: the band breaks --- */
+	count = lf_revenants_get_count(f->revenants, FALSE);
+	beat(f, enemy);
+	g_assert_cmpint(lf_revenant_get_state(revenant), ==, LF_REVENANT_STATE_YIELDED);
+	for (i = 0; i < band->len; i++) {
+		g_assert_true(lf_revenants_is_fleeing(LF_ENEMY(g_ptr_array_index(band, i))));
+		g_assert_false(lf_enemy_is_hostile(LF_ENEMY(g_ptr_array_index(band, i))));
+	}
+
+	/* --- they run and get away: they leave the world --- */
+	for (tick = 0; tick < (gint)(LF_REVENANT_FLEE_SECONDS * 60.0) + 10; tick++)
+		lf_revenants_update(f->revenants, 1.0 / 60.0);
+	for (i = 0; i < band->len; i++)
+		g_assert_null(lf_entity_manager_find(entities, lf_entity_get_load_id(LF_ENTITY(g_ptr_array_index(band, i)))));
+	/* no deed: neither a new revenant nor the leader raised */
+	g_assert_cmpuint(lf_revenants_get_count(f->revenants, FALSE), ==, count);
+	g_assert_cmpint(lf_revenant_get_grade(revenant), ==, 3);
 }
 
 static void
@@ -1625,6 +1966,10 @@ main(
 	FX_TEST("/revenants/kill", test_kill);
 	FX_TEST("/revenants/spare", test_spare);
 	FX_TEST("/revenants/lair", test_lair);
+	FX_TEST("/revenants/lair-claim", test_lair_claim);
+	g_test_add_func("/revenants/arc-rules", test_arc_rules);
+	FX_TEST("/revenants/arc", test_arc);
+	FX_TEST("/revenants/band-scatter", test_band_scatter);
 	FX_TEST("/revenants/cap", test_cap);
 	FX_TEST("/revenants/state", test_state);
 	FX_TEST("/revenants/file", test_file);

@@ -235,7 +235,8 @@ host_revenants_badge(
  * "kind", "grade", "level", "rank", "state", "deed", "fate", "kills",
  * "escapes", "returns", "due" (game seconds until due, 0 when due),
  * "lair" (nil without), "trophy" (nil before), "load-id" (nil when not
- * standing)
+ * standing); G9: "habit" (the way it learned of the player, "none"),
+ * "weakness" (nil until found), "signature" (its signature blow's name)
  */
 static gboolean
 host_revenants_get(
@@ -302,6 +303,18 @@ host_revenants_get(
 	else if (g_strcmp0(field, "load-id") == 0) {
 		if (lf_revenant_get_load_id(revenant) != 0)
 			lf_script_return_load_id(return_value, lf_revenant_get_load_id(revenant));
+	} else if (g_strcmp0(field, "habit") == 0)
+		lf_script_return_string(return_value,
+		                        lf_enum_to_nick(LF_TYPE_REVENANT_HABIT, (gint)lf_revenant_get_habit(revenant)));
+	else if (g_strcmp0(field, "weakness") == 0) {
+		if (lf_revenant_is_weakness_known(revenant))
+			lf_script_return_string(return_value, lf_enum_to_nick(LF_TYPE_REVENANT_HABIT,
+			                                                      (gint)lf_revenant_get_weakness(revenant)));
+	} else if (g_strcmp0(field, "signature") == 0) {
+		g_autofree gchar *signature = NULL;
+
+		signature = lf_revenant_make_signature(revenant);
+		lf_script_return_string(return_value, signature);
 	} else {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "lf.revenants.get: unknown field \"%s\"", field);
 		return FALSE;

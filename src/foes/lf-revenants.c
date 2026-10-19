@@ -81,6 +81,7 @@ typedef struct {
 	gboolean running;
 	gboolean cornered;        /* caught: it never runs again */
 	gdouble  clock;
+	gboolean scatter;         /* G9: a band follower whose leader fell: no deed */
 } Flight;
 
 struct _LfRevenants {
@@ -654,6 +655,17 @@ touch(
 	g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
 }
 
+void
+lf_revenants_touch(
+	LfRevenants *self,
+	LfRevenant  *revenant
+){
+	g_return_if_fail(LF_IS_REVENANTS(self));
+	touch(self, revenant);
+}
+
+static void scatter_band(LfRevenants *self, guint id);
+
 /* emits one of the three feud hooks for @revenant */
 static void
 emit_hook(
@@ -710,6 +722,7 @@ end_feud(
 	revenant->state = LF_REVENANT_STATE_ENDED;
 	revenant->end = end;
 	unlink_enemy(revenant, enemy);
+	scatter_band(self, revenant->id);
 	sync_pin(self, revenant);
 	prune_ended(self->records, self->forgotten);
 	/* the record may be pruned: keep it alive for the hook and signal */
@@ -894,6 +907,7 @@ lf_revenants_record(
 	}
 	if (revenant != NULL && lf_revenant_is_living(revenant)) {
 		raise_grade(self, revenant, deed);
+		lf_revenants_arc_learn(revenant, enemy);
 		if (lf_revenants_find_for_enemy(enemy) == revenant)
 			lf_entity_set_name(entity, revenant->name);
 		maybe_claim(self, revenant);
@@ -935,6 +949,7 @@ lf_revenants_record(
 		                            (gsize)(strstr(lf_entity_get_name(entity), " the ") - lf_entity_get_name(entity)));
 	}
 	lf_revenant_rename(revenant, player);
+	lf_revenants_arc_learn(revenant, enemy);
 	revenant->born = now_of(self);
 	revenant->due = revenant->born + lf_revenant_return_delay(revenant->seed, revenant->grade);
 	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
@@ -1377,6 +1392,42 @@ lf_revenants_flee(
 	return TRUE;
 }
 
+/* G9: the leader fell (beaten, killed, fled): its band breaks and runs;
+ * a follower that gets away just leaves, one caught fights on */
+static void
+scatter_band(
+	LfRevenants *self,
+	guint        id
+){
+	g_autoptr(GPtrArray) band = NULL;
+	LfEntityManager *entities;
+	guint i;
+
+	entities = entities_of(self);
+	if (entities == NULL || id == 0)
+		return;
+	band = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (LF_IS_ENEMY(entity) && !lf_entity_is_dead(entity) &&
+		    lf_revenants_get_band_leader(LF_ENEMY(entity)) == id)
+			g_ptr_array_add(band, g_object_ref(entity));
+	}
+	for (i = 0; i < band->len; i++) {
+		LfEnemy *follower;
+		Flight *flight;
+
+		follower = LF_ENEMY(g_ptr_array_index(band, i));
+		flight = flight_of(follower);
+		if (flight->running || flight->cornered)
+			continue;
+		flight->scatter = TRUE;
+		lf_revenants_flee(self, follower);
+	}
+}
+
 /* damage-applied: a foe the player brought under the line may run */
 static gboolean
 on_damage_applied(
@@ -1494,6 +1545,17 @@ escape(
 	LfRevenant *revenant;
 
 	keep = (LfEnemy *)g_object_ref(enemy);
+	/* G9: a scattered follower just leaves: its leader's fall is no deed */
+	{
+		Flight *flight;
+
+		flight = (Flight *)g_object_get_data(G_OBJECT(enemy), FLEE_DATA_KEY);
+		if (flight != NULL && flight->scatter) {
+			if (entities_of(self) != NULL)
+				lf_entity_manager_remove(entities_of(self), LF_ENTITY(enemy));
+			return;
+		}
+	}
 	revenant = lf_revenants_record(self, enemy, LF_REVENANT_DEED_FLED, &error);
 	if (revenant == NULL) {
 		g_debug("revenants: %s", error->message);
@@ -1503,6 +1565,9 @@ escape(
 	unlink_enemy(revenant, enemy);
 	if (entities_of(self) != NULL)
 		lf_entity_manager_remove(entities_of(self), LF_ENTITY(enemy));
+	/* the leader got away: its band breaks too */
+	if (lf_revenants_get_band_leader(enemy) == 0)
+		scatter_band(self, revenant->id);
 	touch(self, revenant);
 }
 
@@ -1577,6 +1642,7 @@ yield(
 	lf_enemy_set_hostile(enemy, FALSE);
 	if (lf_enemy_get_ai(enemy) != NULL)
 		lf_enemy_ai_set_target(lf_enemy_get_ai(enemy), NULL);
+	scatter_band(self, revenant->id);
 	touch(self, revenant);
 	g_signal_emit(self, signals[SIGNAL_YIELDED], 0, revenant, enemy);
 }
@@ -1879,6 +1945,7 @@ lf_revenants_update(
 	if (!isfinite(delta) || delta <= 0.0 || is_loading(self))
 		return;
 	player = player_of(self);
+	lf_revenants_arc_tick(self, delta);
 	if (self->pending_id != 0)
 		run_pending(self);
 	run_flights(self, player, delta);
@@ -2563,6 +2630,8 @@ lf_revenants_attach(LfSession *session)
 		self->hook_ids[HOOK_POST_UPDATE] = connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, 0);
 		self->hook_ids[HOOK_NEW_GAME] = connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -90);
 		self->hook_ids[HOOK_LOAD] = connect_hook(self, LF_HOOK_LOAD, on_load, -90);
+		/* G9: the later arc (lf-revenant-arc.c) */
+		lf_revenants_arc_attach(self, self->hooks);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

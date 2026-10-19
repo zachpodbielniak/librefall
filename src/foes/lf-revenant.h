@@ -25,6 +25,7 @@
 #include <glib-object.h>
 
 #include "lf-types.h"
+#include "lf-enums.h"
 #include "foes/lf-foe-rank.h"
 #include "items/lf-item-tier.h"
 #include "formats/lf-maps-file.h"
@@ -106,6 +107,34 @@ typedef enum {
 
 GType lf_revenant_mercy_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_REVENANT_MERCY (lf_revenant_mercy_get_type())
+
+/**
+ * LfRevenantHabit:
+ * @LF_REVENANT_HABIT_NONE: none (it never saw the player fight)
+ * @LF_REVENANT_HABIT_MELEE: blades, blunt weapons and fists
+ * @LF_REVENANT_HABIT_RANGED: arrows and thrown missiles
+ * @LF_REVENANT_HABIT_MAGIC: spells
+ *
+ * A way of fighting (G9, the feud's later arc): the habit a revenant
+ * learned of the player (the way the player hurt it most in the fight
+ * of its last deed) and the weakness it hides.  Nicks "none", "melee",
+ * "ranged", "magic".
+ */
+typedef enum {
+	LF_REVENANT_HABIT_NONE = 0,
+	LF_REVENANT_HABIT_MELEE,
+	LF_REVENANT_HABIT_RANGED,
+	LF_REVENANT_HABIT_MAGIC
+} LfRevenantHabit;
+
+GType lf_revenant_habit_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_REVENANT_HABIT (lf_revenant_habit_get_type())
+
+/**
+ * LF_REVENANT_N_HABITS:
+ * The number of #LfRevenantHabit values (with none).
+ */
+#define LF_REVENANT_N_HABITS (4)
 
 /**
  * LF_REVENANT_MAX_GRADE:
@@ -241,6 +270,52 @@ GType lf_revenant_mercy_get_type(void) G_GNUC_CONST;
  * one spared in its own lair always does.
  */
 #define LF_REVENANT_ALLY_PER_MILLE (500)
+
+/**
+ * LF_REVENANT_HABIT_SCALE:
+ * With foes.revenant-arc, the player's blows of the habit a revenant
+ * learned do this share of their damage (it has learned to meet them).
+ */
+#define LF_REVENANT_HABIT_SCALE (0.75)
+
+/**
+ * LF_REVENANT_WEAKNESS_SCALE:
+ * The player's blows of a revenant's hidden weakness do this many times
+ * their damage.
+ */
+#define LF_REVENANT_WEAKNESS_SCALE (1.5)
+
+/**
+ * LF_REVENANT_LAST_STAND_HEALTH:
+ * Under this share of its health a standing revenant makes its last
+ * stand (once a return).
+ */
+#define LF_REVENANT_LAST_STAND_HEALTH (0.25)
+
+/**
+ * LF_REVENANT_LAST_STAND_SECONDS:
+ * How long a last stand lasts.
+ */
+#define LF_REVENANT_LAST_STAND_SECONDS (12.0)
+
+/**
+ * LF_REVENANT_LAST_STAND_SCALE:
+ * Its blows during a last stand do this many times their damage.
+ */
+#define LF_REVENANT_LAST_STAND_SCALE (1.5)
+
+/**
+ * LF_REVENANT_SIGNATURE_SECONDS:
+ * A standing revenant's signature blow comes this many seconds after it
+ * first strikes, and again as often.
+ */
+#define LF_REVENANT_SIGNATURE_SECONDS (10.0)
+
+/**
+ * LF_REVENANT_SIGNATURE_SCALE:
+ * A signature blow does this many times the blow's damage.
+ */
+#define LF_REVENANT_SIGNATURE_SCALE (2.0)
 
 #define LF_TYPE_REVENANT (lf_revenant_get_type())
 
@@ -735,6 +810,103 @@ lf_revenant_pick_lair(
 	gint                     from_x,
 	gint                     from_y,
 	guint32                  seed
+);
+
+/**
+ * lf_revenant_get_habit:
+ * @self: a revenant
+ *
+ * Returns: the habit it learned of the player (%LF_REVENANT_HABIT_NONE
+ *   before it saw the player fight)
+ */
+LfRevenantHabit
+lf_revenant_get_habit(const LfRevenant *self);
+
+/**
+ * lf_revenant_get_weakness:
+ * @self: a revenant
+ *
+ * Its hidden weakness, drawn from its seed (melee, ranged or magic; one
+ * revenant always has the same).
+ *
+ * Returns: the weakness, never %LF_REVENANT_HABIT_NONE
+ */
+LfRevenantHabit
+lf_revenant_get_weakness(const LfRevenant *self);
+
+/**
+ * lf_revenant_is_weakness_known:
+ * @self: a revenant
+ *
+ * Returns: %TRUE once a blow of its weakness has struck it (saved)
+ */
+gboolean
+lf_revenant_is_weakness_known(const LfRevenant *self);
+
+/**
+ * lf_revenant_habit_for_source:
+ * @source: an #LfDamageSource
+ *
+ * Returns: the way of fighting a blow of @source is (melee and hand to
+ *   hand, ranged, spell), %LF_REVENANT_HABIT_NONE for the rest (falls,
+ *   traps, poison, scripts)
+ */
+LfRevenantHabit
+lf_revenant_habit_for_source(LfDamageSource source);
+
+/**
+ * lf_revenant_pick_habit:
+ * @tallies: (array fixed-size=4): blows per #LfRevenantHabit
+ *
+ * The habit learned from a fight: the way that landed the most blows
+ * (on a tie the later of melee, ranged, magic).
+ *
+ * Returns: the habit, %LF_REVENANT_HABIT_NONE without a blow
+ */
+LfRevenantHabit
+lf_revenant_pick_habit(const guint *tallies);
+
+/**
+ * lf_revenant_blow_scale:
+ * @self: a revenant
+ * @habit: the way the blow was struck
+ *
+ * The arc's scale on a player's blow: %LF_REVENANT_HABIT_SCALE for its
+ * learned habit, %LF_REVENANT_WEAKNESS_SCALE for its weakness (both
+ * when they are the same way: it trained against its weakness).
+ *
+ * Returns: the factor on the blow's damage
+ */
+gdouble
+lf_revenant_blow_scale(
+	const LfRevenant *self,
+	LfRevenantHabit   habit
+);
+
+/**
+ * lf_revenant_make_signature:
+ * @self: a revenant
+ *
+ * Returns: (transfer full): the name of its signature blow, drawn from
+ *   its seed (a person's from the weapon list, a beast's from the claw
+ *   and fang list; "Widowmaker")
+ */
+gchar *
+lf_revenant_make_signature(const LfRevenant *self);
+
+/**
+ * lf_revenant_make_arc_line:
+ * @self: a revenant
+ * @moment: "habit" (it turned a blow of its habit), "weakness" (a blow
+ *   found its weakness), "last-stand" or "signature"
+ *
+ * Returns: (transfer full) (nullable): the HUD line of that moment, our
+ *   own words; %NULL for an unknown @moment
+ */
+gchar *
+lf_revenant_make_arc_line(
+	const LfRevenant *self,
+	const gchar      *moment
 );
 
 /**
