@@ -1736,22 +1736,6 @@ lf_formulas_is_template_stackable(
 	       (group == LF_ITEM_GROUP_USELESS_ITEMS2 && template_index == TEMPLATE_OIL);
 }
 
-/* G9: Roleplay and Realism: Items' stackable bandages (supply.stackable-bandages);
- * process wide, set by the combat feel of a session as its option changes */
-static gboolean stackable_bandages = FALSE;
-
-void
-lf_formulas_set_stackable_bandages(gboolean stackable)
-{
-	stackable_bandages = stackable;
-}
-
-gboolean
-lf_formulas_get_stackable_bandages(void)
-{
-	return stackable_bandages;
-}
-
 gboolean
 lf_formulas_is_item_stackable(LfItem *item)
 {
@@ -1770,8 +1754,12 @@ lf_formulas_is_item_stackable(LfItem *item)
 		if (item_template != NULL)
 			is_ingredient = item_template->is_ingredient;
 	}
-	/* the bandage is useless items 2, group index 2 */
-	if (stackable_bandages && lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS2 &&
+	/* G9: Roleplay and Realism: Items' stackable bandages, per session:
+	 * the flag lives on the session's template table (set from
+	 * supply.stackable-bandages); the bandage is useless items 2, group
+	 * index 2 */
+	if (templates != NULL && lf_item_template_table_get_stackable_bandages(templates) &&
+	    lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS2 &&
 	    lf_item_get_group_index(item) == 2)
 		return TRUE;
 	return lf_formulas_is_template_stackable(lf_item_get_group(item), template_index,

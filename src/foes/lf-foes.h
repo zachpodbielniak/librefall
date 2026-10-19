@@ -120,6 +120,14 @@ G_BEGIN_DECLS
 #define LF_FOES_TELEPORT_DROP (4.0f)
 
 /**
+ * LF_FOES_TELEPORT_RETRY_SECONDS:
+ *
+ * How soon a teleporter tries again after a blink that found no ground
+ * to land on (the player in the air, swimming, or ground nowhere near).
+ */
+#define LF_FOES_TELEPORT_RETRY_SECONDS (1.0)
+
+/**
  * LF_FOES_ELITE_DUNGEON_ELITE:
  *
  * Per mille of a marked dungeon's eligible spawns promoted to an elite

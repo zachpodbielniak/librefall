@@ -923,10 +923,10 @@ test_stackable_bandages(
 	g_assert_no_error(error);
 	g_assert_nonnull(one);
 
-	g_assert_false(lf_formulas_get_stackable_bandages());
+	g_assert_false(lf_item_template_table_get_stackable_bandages(templates(f)));
 	g_assert_false(lf_formulas_is_item_stackable(one));
 	g_object_set(f->world.config, "supply-stackable-bandages", TRUE, NULL);
-	g_assert_true(lf_formulas_get_stackable_bandages());
+	g_assert_true(lf_item_template_table_get_stackable_bandages(templates(f)));
 	g_assert_true(lf_formulas_is_item_stackable(one));
 	g_assert_true(lf_item_is_stackable_with(one, two));
 	lf_item_collection_add(lf_entity_get_items(player(f)), one);
@@ -934,7 +934,7 @@ test_stackable_bandages(
 	g_assert_cmpint(lf_item_get_stack_count(lf_item_collection_get_item(lf_entity_get_items(player(f)),
 	                lf_item_collection_get_count(lf_entity_get_items(player(f))) - 1)), >=, 1);
 	g_object_set(f->world.config, "supply-stackable-bandages", FALSE, NULL);
-	g_assert_false(lf_formulas_get_stackable_bandages());
+	g_assert_false(lf_item_template_table_get_stackable_bandages(templates(f)));
 	g_assert_false(lf_formulas_is_item_stackable(one));
 }
 

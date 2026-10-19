@@ -137,7 +137,7 @@ See [[file:../hooks/reference.org][hooks/reference.org]].
 - *The wallet caps the bank.*  With =wallet.enabled= a withdrawal of gold is refused when it would not fit the purse ("Your purse holds only N more gold."); letters of credit and loans (which go to the account) are not gold in hand.
 - *A status piece on the HUD.*  =HudStatus= (bottom left, "status" in the HUD layout editor) shows two lines while they apply: "Weakened 4:12 (-8)" for the respawn penalty and "Supplies in 9s" for the healing supply's cooldown.
 - *A thicker loot beam.*  =loot.beam-width= (1 the thin classic beam, 0.5 .. 5) widens the beams over tiered piles and lifts their tops by half as much.
-- *Stackable bandages* (=supply.stackable-bandages=, Roleplay and Realism: Items): bandages stack like arrows (=lf_formulas_set_stackable_bandages()=, process wide, set from the option by the combat feel of the session).
+- *Stackable bandages* (=supply.stackable-bandages=, Roleplay and Realism: Items): bandages stack like arrows (=lf_item_template_table_set_stackable_bandages()=: a flag on the session's item template table, so per session, set from the option by the combat feel of the session).
 - *The Medical master's Field Surgeon* heals 25 percent more with a bandage ([[file:../entity/mastery.org][entity/mastery.org]]).
 - *Readied hands* stay the first cast frame held (the hands are the game's own CIF art; there is no way to add art without shipping some, which the rules forbid), also in third person.
 

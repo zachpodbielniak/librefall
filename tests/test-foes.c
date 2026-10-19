@@ -859,6 +859,14 @@ test_power_teleporter_ground(
 	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_TELEPORTER], ==, 1);
 	lf_entity_get_position(LF_ENTITY(enemy), at);
 	g_assert_cmpfloat(at[0] - feet[0], >, 10.0f);
+
+	/* the ground comes back: the blink was retried a second at a time,
+	 * not a whole cycle later */
+	ground.hole_x = feet[0] + 1.2f;
+	run_for(f, LF_FOES_TELEPORT_RETRY_SECONDS + 0.1);
+	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_TELEPORTER], ==, 2);
+	lf_entity_get_position(LF_ENTITY(enemy), at);
+	g_assert_cmpfloat(at[0] - feet[0], <, 1.2f);
 	lf_collision_world_set_terrain_func(collision, NULL, NULL, NULL);
 }
 

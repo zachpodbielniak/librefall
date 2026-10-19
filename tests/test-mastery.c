@@ -1312,7 +1312,7 @@ test_script(
 		"assert(lf.progression.skill_progress('medical') == 0)\n"
 		"assert(lf.progression.skill_gains() == 0)\n"
 		"assert(lf.progression.master_perk('long-blade') == 'Blade Dancer')\n"
-		"assert(lf.progression.master_perk('orcish') == nil)\n"
+		"assert(lf.progression.master_perk('orcish') == 'Orc Tongue')\n"
 		"assert(not lf.progression.master('medical'))\n"
 		"assert(lf.progression.specialisation() == 'none')\n"
 		"assert(not pcall(lf.progression.specialise, 'illusion'))\n"

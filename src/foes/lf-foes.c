@@ -954,8 +954,9 @@ summon(
 	emit_power(self, champion, LF_FOE_AFFIX_SUMMONER);
 }
 
-/* a blink to the player's side, short of a wall between them */
-static void
+/* a blink to the player's side, short of a wall between them; FALSE
+ * when it found nowhere to land (the caller tries again soon) */
+static gboolean
 blink(
 	LfFoes   *self,
 	LfEnemy  *champion,
@@ -1001,9 +1002,12 @@ blink(
 	 * and no ground at all keeps the blink from happening --- */
 	landed = FALSE;
 	to[1] = from[1];
-	/* a world with no ground even under the player's feet (a bare test
-	 * world, the player in the air or swimming) cannot be probed: the
-	 * blink lands where the ray ended, as it always did */
+	/* no ground under the player's own feet: in a bare world (no
+	 * triangles, no objects: a synthetic session) there is nothing to
+	 * probe and the blink lands where the ray ended, as it always did;
+	 * anywhere else the player is in the air, swimming or over a pit,
+	 * and a landing at the player's height would leave the champion
+	 * hanging there, so the blink waits for the player to land */
 	if (collision != NULL) {
 		gfloat under[3];
 		gfloat floor_height;
@@ -1012,8 +1016,12 @@ blink(
 		under[1] = from[1] + LF_FOES_TELEPORT_STEP_UP;
 		under[2] = from[2];
 		if (!lf_collision_world_probe_ground(collision, under, LF_FOES_TELEPORT_STEP_UP + LF_FOES_TELEPORT_DROP,
-		                                     &floor_height))
+		                                     &floor_height)) {
+			if (lf_collision_world_get_triangle_count(collision) > 0 ||
+			    lf_collision_world_get_object_count(collision) > 0)
+				return FALSE;
 			collision = NULL;
+		}
 	}
 	while (reach >= 0.5f) {
 		gfloat above[3];
@@ -1037,9 +1045,10 @@ blink(
 		reach -= 0.5f;
 	}
 	if (!landed)
-		return;
+		return FALSE;
 	lf_entity_set_position(LF_ENTITY(champion), to);
 	emit_power(self, champion, LF_FOE_AFFIX_TELEPORTER);
+	return TRUE;
 }
 
 /* one champion's powers for @delta seconds */
@@ -1118,8 +1127,11 @@ run_powers(
 		lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_TELEPORT, clock);
 		if (clock >= LF_FOES_TELEPORT_SECONDS) {
 			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_TELEPORT, 0.0);
-			if (distance > LF_FOES_TELEPORT_MIN_DISTANCE)
-				blink(self, champion, player);
+			/* nowhere to land: try again in a second rather than a
+			 * whole cycle, so a jump does not cost the champion its blink */
+			if (distance > LF_FOES_TELEPORT_MIN_DISTANCE && !blink(self, champion, player))
+				lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_TELEPORT,
+				                         LF_FOES_TELEPORT_SECONDS - LF_FOES_TELEPORT_RETRY_SECONDS);
 		}
 	}
 }

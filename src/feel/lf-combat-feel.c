@@ -2142,13 +2142,18 @@ on_stackable_bandages_changed(
 	GParamSpec *pspec,
 	gpointer    user_data
 ){
+	LfCombatFeel *self;
+	LfItemTemplateTable *templates;
 	gboolean stackable;
 
 	(void)pspec;
-	(void)user_data;
+	self = LF_COMBAT_FEEL(user_data);
+	templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
+	if (templates == NULL)
+		return;
 	stackable = FALSE;
 	g_object_get(config, "supply-stackable-bandages", &stackable, NULL);
-	lf_formulas_set_stackable_bandages(stackable);
+	lf_item_template_table_set_stackable_bandages(templates, stackable);
 }
 
 LfCombatFeel *
@@ -2170,11 +2175,7 @@ lf_combat_feel_attach(LfSession *session)
 	owner = LF_COMBAT_FEEL_HOOK_OWNER;
 	/* G9: supply.stackable-bandages follows the option, now and as it changes */
 	if (lf_session_get_config(session) != NULL) {
-		gboolean stackable;
-
-		stackable = FALSE;
-		g_object_get(lf_session_get_config(session), "supply-stackable-bandages", &stackable, NULL);
-		lf_formulas_set_stackable_bandages(stackable);
+		on_stackable_bandages_changed(G_OBJECT(lf_session_get_config(session)), NULL, self);
 		g_signal_connect_object(lf_session_get_config(session), "notify::supply-stackable-bandages",
 		                        G_CALLBACK(on_stackable_bandages_changed), self, 0);
 	}
