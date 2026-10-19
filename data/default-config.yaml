@@ -921,6 +921,20 @@ sea:
   # Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (inert while sea.enabled is off) (M15)
   open-ocean: false
 
+bots:
+  # Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17)
+  enabled: false
+  # Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17)
+  companions: false
+  # With bots.companions, how many companions the party holds at once (M17) [1 .. 8]
+  max-companions: 3
+  # The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, decision quality) (M17) [easy, normal, hard, expert]
+  difficulty: normal
+  # At most this many bots decide in one frame; the others wait for the next (M17) [1 .. 256]
+  thinks-per-frame: 8
+  # Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17)
+  chat: true
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

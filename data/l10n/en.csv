@@ -154,8 +154,6 @@ You left %s.,You left %s.
 %s flexes.,%s flexes.
 %s flexes at %s.,%s flexes at %s.
 %s does nothing.,%s does nothing.
-offline,offline
-travelling,travelling
 you are not playing on a realm,you are not playing on a realm
 not a save name: %s,not a save name: %s
 an empty save,an empty save
@@ -163,7 +161,6 @@ the save is too large for the realm (%u KiB),the save is too large for the realm
 the realm could not be reached,the realm could not be reached
 offline,offline
 travelling,travelling
-here,here
 "dungeon %d,%d","dungeon %d,%d"
 "indoors %d,%d","indoors %d,%d"
 indoors,indoors
@@ -187,7 +184,6 @@ Ready check: %u ready; not ready: %s.,Ready check: %u ready; not ready: %s.
 Ready check: all %u ready.,Ready check: all %u ready.
 Party: %s.,Party: %s.
 %s is back.,%s is back.
-%s went offline.,%s went offline.
 %s opens a portal to %s: /portal to follow,%s opens a portal to %s: /portal to follow
 %s looted %s: /assign %u Name,%s looted %s: /assign %u Name
 Roll for %s: /lootroll need|greed|pass %u,Roll for %s: /lootroll need|greed|pass %u

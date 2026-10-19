@@ -2190,19 +2190,6 @@ lf_server_list_room_players(
 	return out;
 }
 
-gboolean
-lf_server_is_player_guest(
-	LfServer    *self,
-	const gchar *account
-){
-	Peer *peer;
-
-	g_return_val_if_fail(LF_IS_SERVER(self), FALSE);
-
-	peer = account != NULL ? find_account(self, account) : NULL;
-	return peer != NULL && lf_server_identity_is_guest(peer->identity);
-}
-
 /* ------------------------------------------------------------------ */
 /* U17.3: bots, players without a connection                          */
 

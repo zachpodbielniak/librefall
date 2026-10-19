@@ -1865,6 +1865,9 @@ lf_server_store_read_key(
 			g_set_error(error, LF_ERROR, LF_ERROR_IO, "server store %s: %s", key, local->message);
 	}
 	return bytes;
+}
+
+/* ------------------------------------------------------------------ */
 /* U17.1: the shared world's records                                  */
 
 typedef struct {

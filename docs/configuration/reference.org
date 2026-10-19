@@ -258,6 +258,12 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =supply.bandage-heal= | integer | =15= | 1 .. 100 | With supply.quick-heal, the percent of the maximum health a bandage restores, plus a tenth of the Medical skill (M11) |
 | =supply.repair-kits= | boolean | =false= |  | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | integer | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
+| =bots.enabled= | boolean | =false= |  | Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17) |
+| =bots.companions= | boolean | =false= |  | Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17) |
+| =bots.max-companions= | integer | =3= | 1 .. 8 | With bots.companions, how many companions the party holds at once (M17) |
+| =bots.difficulty= | enum | =normal= | easy, normal, hard, expert | The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, decision quality) (M17) |
+| =bots.thinks-per-frame= | integer | =8= | 1 .. 256 | At most this many bots decide in one frame; the others wait for the next (M17) |
+| =bots.chat= | boolean | =true= |  | Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17) |
 | =ai.navigation= | enum | =grid= | grid, navmesh | How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) |
 | =ai.tactics= | boolean | =false= |  | Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor) |
 | =ai.prop-cover= | boolean | =false= |  | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12) |

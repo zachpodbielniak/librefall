@@ -426,18 +426,6 @@ lf_server_list_room_players(
 	const gchar *key
 );
 
-/**
- * lf_server_is_player_guest:
- * @self: an #LfServer
- * @account: a playing account
- * Returns: whether @account plays as a guest
- */
-gboolean
-lf_server_is_player_guest(
-	LfServer    *self,
-	const gchar *account
-);
-
 /* --- U17.3: bots, players without a connection --- */
 
 /**
