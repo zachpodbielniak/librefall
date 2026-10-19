@@ -15,7 +15,9 @@
  *     register a bot's account; a full realm gives a bot's seat to a
  *     player who logs in;
  *   - fill-ins: a player's "/bots fill" (the world action) brings a tank
- *     and a healer into the player's group; they follow the player,
+ *     and a healer into the player's group; they follow the player
+ *     (through a door of the same map pixel, U19.1's party travel; not
+ *     to another pixel without a journey),
  *     the tank taunts the foe off the player, the healer heals, the foe
  *     falls to the bots' blows; the mirror agrees with the server; a
  *     player invited into the full party takes a bot's place; dismiss;
@@ -693,10 +695,18 @@ test_fill_party(void)
 	g_assert_cmpstr(lf_server_groups_get_leader(lf_server_get_groups(realm.server),
 	                                            lf_online_client_get_account(b)), ==, player);
 
-	/* --- the follower leaves with the leader into another room --- */
+	/* --- U19.1 party travel: another map pixel without a journey, the
+	 * follower waits; through a door of the same pixel it walks to where
+	 * the leader left and comes in where the leader stands --- */
 	enter(&realm, a, OTHER_ROOM, 0.0);
 	advance(&realm, 1.5);
-	g_assert_cmpuint(bots_in(&realm, OTHER_ROOM), ==, 1);
+	g_assert_cmpuint(bots_in(&realm, OTHER_ROOM), ==, 0);
+	g_assert_cmpuint(bots_in(&realm, ROOM), ==, 1);
+	enter(&realm, a, ROOM, 0.0);
+	advance(&realm, 1.5);
+	enter(&realm, a, "exterior:101,200", 0.0);
+	advance(&realm, 8.0);
+	g_assert_cmpuint(bots_in(&realm, "exterior:101,200"), ==, 1);
 
 	/* --- dismissed --- */
 	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(a), LF_WORLD_ACTION_BOTS, 0,

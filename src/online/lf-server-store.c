@@ -87,6 +87,15 @@
  *               takes from it ("taken" aa{sv}) and "next-cargo" t, and
  *               the section "returned" a{sv} (an account's last cargo
  *               handed back); v1 wagons held nothing
+ *   format 8 (M19 U19.1, the group finder): every kind a step that
+ *               changes nothing
+ *   finder record (U19.1, from format 8)
+ *     "queue" v1 {tickets a(sxa(suu)), activities a(syiius)}: the
+ *               queued (and proposed) tickets with their ages
+ *     "instances" v1 {table (ta(tsuxas)), extra a(tsuubba{su}a{ss})}:
+ *               LrgMmoInstances' table without bots, and per instance
+ *               its tag, objective, progress and roles
+ *     "completions" v1 {accounts a{su}, formed t, next-proposal u}
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -116,7 +125,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_CRAFTER, "crafter"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BOARD, "board"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BUSINESS, "business"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WARDEN, "warden"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WARDEN, "warden"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_FINDER, "finder"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -153,9 +163,13 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define ESTATE_SECTION_VERSION      (1)
 #define BUSINESS_SECTION_VERSION    (1)
 #define WAGONS_SECTION_VERSION      (2)
+/* M19 (U19.1): the group finder */
+#define QUEUE_SECTION_VERSION       (1)
+#define INSTANCES_SECTION_VERSION   (1)
+#define COMPLETIONS_SECTION_VERSION (1)
 
 /* how many record kinds there are (the migrators' table) */
-#define RECORD_KINDS ((guint)LF_SERVER_RECORD_WARDEN + 1)
+#define RECORD_KINDS ((guint)LF_SERVER_RECORD_FINDER + 1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -171,6 +185,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* M18 (U18.3) */
 #define BUSINESS_KEY_PREFIX "librefall/business/"
 #define WARDEN_KEY "librefall/warden"
+/* M19 (U19.1) */
+#define FINDER_KEY "librefall/finder"
 
 /* object data: the realm section last read or written, which a report's
  * bookkeeping writes back beside the reports section */
@@ -947,6 +963,8 @@ format_change(guint from)
 		return "crafting, M18 U18.2";
 	case 6:
 		return "the estate, M18 U18.3";
+	case 7:
+		return "the group finder, M19 U19.1";
 	default:
 		return "a later layout";
 	}
@@ -999,6 +1017,8 @@ kind_first_format(LfServerRecordKind kind)
 	case LF_SERVER_RECORD_BUSINESS:
 	case LF_SERVER_RECORD_WARDEN:
 		return 7;
+	case LF_SERVER_RECORD_FINDER:
+		return 8;
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_REPORT:
@@ -1160,6 +1180,12 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_section_step(migrator, "wagons", 1,
 		         "wagons: the cargo the realm holds (the M18 integration)",
 		         wagons_section_1_to_2, NULL, NULL, &error);
+	} else if (kind == LF_SERVER_RECORD_FINDER) {
+		/* M19 (U19.1): begins at format 8 */
+		lrg_save_migrator_set_section_version(migrator, "queue", QUEUE_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "instances", INSTANCES_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "completions", COMPLETIONS_SECTION_VERSION);
+		ok = add_unchanged_steps(migrator, "finder", kind_first_format(kind), 0, &error);
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
@@ -2354,6 +2380,13 @@ part_name_ok(const gchar *name)
 	return number < 64;
 }
 
+static const SectionInfo finder_sections[] = {
+	{ "queue", QUEUE_SECTION_VERSION },
+	{ "instances", INSTANCES_SECTION_VERSION },
+	{ "completions", COMPLETIONS_SECTION_VERSION },
+	{ NULL, 0 }
+};
+
 /* the store key of a shared world record, or NULL with @error */
 static gchar *
 world_record_key(
@@ -2413,6 +2446,10 @@ world_record_key(
 	case LF_SERVER_RECORD_WARDEN:
 		*sections = warden_sections;
 		return g_strdup(WARDEN_KEY);
+	/* M19 (U19.1): one record for the realm's finder */
+	case LF_SERVER_RECORD_FINDER:
+		*sections = finder_sections;
+		return g_strdup(FINDER_KEY);
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_GROUPS:

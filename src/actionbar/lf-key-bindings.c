@@ -152,6 +152,8 @@ static const struct {
 	{ "crafting-orders", "Crafting orders (the notice board)", "interface" },
 	/* M18 (U18.3): unbound by default (online, the realm's holdings) */
 	{ "realty", "Realty: the realm's houses, businesses, shares, wagons", "interface" },
+	/* M19 (U19.1): unbound by default (features: online) */
+	{ "group-finder", "Group finder", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

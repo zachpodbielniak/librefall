@@ -70,7 +70,7 @@ A player asks for bots with the slash command =/bots= ([[file:../manual/online.o
 - only a player alone or the leader of a party (not a raid) may ask; the bots take the player's level and stand beside the player;
 - the roles asked for come first (=tank=, =healer=, =damage=), then what the party lacks: a tank, a healer, then damage;
 - never more than =bots-party-size= members or =bots-max= bots;
-- each joins the player's group and follows its leader (the brain's =follow= command with the group as its party); when the leader goes to another room the bot follows at once (party travel proper is M19's);
+- each joins the player's group and follows its leader (the brain's =follow= command with the group as its party); it travels with its leader by U19.1's party travel ([[file:finder.org][finder.org]], "Party travel"): through a door of the same map pixel it walks to where the leader was last seen and comes in where the leader stands; on the leader's fast journey it arrives where the leader arrives (=LfServerWorld::travelled=); anywhere else it waits, and after five minutes left behind it leaves the party ("left-behind"); a group finder instance's bots (=lf_server_bots_join_instance()=) stay in their instance;
 - a fill-in leaves when its player and its leader are gone, when it no longer is in a group, and when people make the group larger than =bots-party-size=; when the leader invites a person into a full party, a bot leaves first so the invitation fits;
 - the answer comes as a notice ("Bots joined: ...", "Bots dismissed: N", "Your bots: ...").
 
@@ -129,6 +129,7 @@ The tick is 50 ms, so a realm of 200 bots spends about 2 % of it, and 1 000 bots
 
 - (U17.5, [[file:combat.org][combat.org]]: bots walk the room's walk mesh, damage bots shoot a bow and healers cast a bolt at range.)  No potions on the server; tanks fight in melee only.
 - A fill-in follows its leader into another room at once (instant, at the leader's spot): real party travel and shared quests are M19's group finder.
+- (Done in U19.1: fill-ins no longer follow their leader into another room at once; party travel replaced it, [[file:finder.org][finder.org]].)
 - Bots never speak on a channel players read: =LfServerBots::chat= carries their lines for U16.2's chat.
 - The brains' looting works on the server's piles (=bots-loot=), but the default is =none= so bots never take what people could; in a group, a body's items go through the group's rule (the bots pass on rolls).
 - Run once with real data (after merging U17.1's real-dungeon plans): =librefall-server --set arena2=.../ARENA2 --set bots-enabled=true --set "bots-rooms=dungeon:109,158" --set bots-level=8= brings a crew of five into Privateer's Hold, which hunts its real foes: 22 kills in the first minute, 34 after two, no death, 0 of 177 requests refused, 0.4 .. 0.65 ms of bot work per tick.  No window or play script with bots on a realm (the realm needs two processes; the GTests drive the real server and clients).

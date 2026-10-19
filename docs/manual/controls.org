@@ -109,6 +109,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =multibox-broadcast= | unbound (turns the leader client's key broadcast off and on, with =multibox.broadcast=; never broadcast itself; M16) |
 | =trade= | unbound (asks the nearest player near enough to trade, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =crafting-orders= | unbound (opens the notice board of crafting orders, with =features: online=; M18; bind it under =input:= or in the key binding window) |
+| =group-finder= | unbound (the group finder window, with =features: online=; M19; bind it under =input:= or in the key binding window) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

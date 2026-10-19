@@ -419,6 +419,10 @@ session_source_build_plan(
 	LfServerSessionSource *self;
 	LfOnlineSpaceKind kind;
 	gboolean entered;
+	guint32 seed;
+	guint size;
+	gint x;
+	gint y;
 
 	self = LF_SERVER_SESSION_SOURCE(source);
 	if (!enter_room(self, key, &kind, &entered, error))
@@ -426,6 +430,39 @@ session_source_build_plan(
 	/* the overworld's foes are each game's own encounters */
 	if (!entered)
 		return g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+	x = 0;
+	y = 0;
+	lf_online_room_key_parse(key, NULL, &x, &y);
+	/* U19.1: a finder delve's room is the delve layout its tag names (the
+	 * layout every member's game builds from the same tag) */
+	if (kind == LF_ONLINE_SPACE_DUNGEON &&
+	    lf_finder_parse_delve_tag(lf_online_room_key_get_instance(key), NULL, NULL, &seed, &size)) {
+		g_autofree LfDungeonBlock *layout = NULL;
+		const LfDungeonBlock *blocks;
+		LfLocation *location;
+		LfWorld *world;
+		guint n;
+		guint built;
+
+		world = lf_session_get_world(self->session);
+		/* our own reference: entering the layout replaces the world's */
+		location = lf_world_get_location(world);
+		if (location != NULL)
+			location = lf_location_ref(location);
+		if (location == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no dungeon at %d,%d for %s", x, y, key);
+			return NULL;
+		}
+		blocks = lf_location_get_dungeon_blocks(location, &n);
+		layout = lf_delve_layout_build(blocks, n, LF_DELVE_LAYOUT_KIND_SUBSET, size, seed, &built, error);
+		if (layout == NULL ||
+		    !lf_world_enter_dungeon_layout(world, location, layout, built,
+		                                   lf_online_room_key_get_instance(key), TRUE, error)) {
+			lf_location_unref(location);
+			return NULL;
+		}
+		lf_location_unref(location);
+	}
 	return lf_server_session_source_plan_session(self->session);
 }
 

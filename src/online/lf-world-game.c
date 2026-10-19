@@ -30,7 +30,10 @@
  *             makes the player wait in real time, and when it says
  *             "arrived" the journey runs here (the same plan, the
  *             player's own gold) and the session's clock is set back to
- *             the realm's;
+ *             the realm's; a group leader's journey takes the members
+ *             near along (U19.1 party travel: they are told
+ *             "travelling" with the leader's name and arrive with the
+ *             leader);
  *   cloud     /cloud lists, stores, fetches and deletes whole save files
  *             on the realm; a fetched save becomes a new local slot,
  *             never overwriting one;
@@ -290,7 +293,16 @@ on_event(
 		line = g_strdup_printf(LF_TR("Your letter to %s is on its way."), name);
 		break;
 	case LF_WORLD_EVENT_TRAVELLING:
-		if (number > 0) {
+		if (number > 0 && text != NULL && text[0] != '\0') {
+			/* U19.1 party travel: the leader's journey is this player's too */
+			self->travelling = TRUE;
+			self->travel_x = lf_world_travel_target_get_x(entity);
+			self->travel_y = lf_world_travel_target_get_y(entity);
+			lf_travel_options_init(&self->travel_options);
+			line = g_strdup_printf(LF_TR("%s takes the party to %s; the journey takes %d seconds "
+			                             "(stay near; moving leaves the party's journey)."), text, name,
+			                       number);
+		} else if (number > 0) {
 			line = g_strdup_printf(LF_TR("You set out for %s; the journey takes %d seconds "
 			                             "(the realm's time does not skip)."), name, number);
 		} else {

@@ -33,6 +33,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/board/realm= | =board= (M18 U18.2; from format 6) | =orders= |
 | =librefall/business/<deed>= | =business= (M18 U18.3; from format 7) | =business= |
 | =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= (v2 since the M18 integration) |
+| =librefall/finder= | =finder= (U19.1) | =queue=, =instances=, =completions= |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
@@ -101,6 +102,16 @@ New record kinds of format 3 on U17.1's branch, written at format 4 since the M1
 - =clock= v2: =seconds= (t, world seconds), =scale= (d), =weather-day= (x, the classic day the weather belongs to, -1 none), =weather= (ay, the six climate weathers, empty with no day).  v1 had no weather.  =receipts= v1: =serial= (t, the last receipt serial), =next-item= (t, the next realm item id).
 - =cloud= v1: =slots= (aa{sv}, at most =cloud-slots=): =slot= (s, a save slot name), =saved= (x, Unix seconds it was stored), =character= (s), =format= (u, the save's =LF_SAVE_FORMAT_VERSION=), =data= (ay, the whole save file, zlib).  The save inside is a save document of the game: it is converted by the game's own steps (=lf_save_upgrade_directory()= on a private copy, [[file:../save/conversion.org][save/conversion.org]]) when it is stored and every time it is fetched, and written back converted, so a save stored by an older server arrives in the current format; one that cannot be converted is refused and kept as it is.  Fixture: =v3/cloud-v1-wren.gvariant= (its slot's data is filled with the compressed =tests/fixtures/saves/v1/wren.yaml= by the test).
 - =cloud= v2: each slot also holds =parts= (u), =generation= (t) and =size= (u): the save lives in =cloud-part= records (=parts= 0: still inline as v1, rewritten as parts when next written).  =part= v1 (the =cloud-part= kind): =data= (ay, at most =LF_SERVER_CLOUD_PART= bytes, 960 KiB), written in one transaction with its =cloud= record.
+
+** The group finder's record (U19.1)
+
+A new record kind at format 8 (M19; U19.1 wrote it at format 3 on its branch) ([[file:finder.org][finder.org]]), one per realm, written five seconds after a change and when the server stops (before its bots and players leave), read when the server starts.  New sections at version 1: no earlier layouts, no steps; a later layout raises a section and registers its step in =lf-server-store.c= (=build_migrator()=) with a fixture under =tests/fixtures/server/v3/=.
+
+- =queue= v1: =tickets= (a(sxa(suu)): per ticket its mode (=dungeon-<x>-<y>=, =delve-<x>-<y>-t<tier>=, =raid-<x>-<y>=), its age in microseconds and its members (account, level, role mask); the queued tickets, those of proposals in flight and those still parked from the last restart), =activities= (a(syiius): mode, =LfFinderKind=, map x, map y, tier, name; the activities the tickets and instances use).
+- =instances= v1: =table= ((ta(tsuxas)): =lrg_mmo_instances_save()= without the bots: the next instance id and per instance its id, mode, seats, age and member accounts), =extra= (a(tsuubba{su}a{ss}): per instance its id, tag (=f<id>=), objective, foes slain, whether the objective was read, whether it is completed, each member's =LfBotRole= and display name).
+- =completions= v1: =accounts= (a{su}: finder activities each account completed), =formed= (t: groups formed), =next-proposal= (u).
+
+A damaged record (a ticket of an unknown activity, a bad member, an instance table libregnum refuses) fails the server's start and is never overwritten.  After a restart the tickets wait parked until all their players are back (then they go back in at their place with their ages) for at most =finder-offline-seconds=; the instances' members are offline (their seats kept as long) and their bots come back when the group does.  Fixture: =tests/fixtures/server/v3/finder-v1-realm.gvariant=.
 
 ** Earlier formats
 

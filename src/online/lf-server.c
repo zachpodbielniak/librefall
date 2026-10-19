@@ -31,6 +31,7 @@
 #include "online/lf-server-groups-private.h"
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-bots-private.h"
+#include "online/lf-server-finder-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -106,6 +107,7 @@ struct _LfServer {
 	LfServerGroups   *groups;      /* U16.3 */
 	LfServerWorld    *world;       /* U17.1 */
 	LfServerBots     *bots;        /* U17.3 */
+	LfServerFinder   *finder;      /* U19.1 */
 	GHashTable       *by_account;  /* account -> Peer* (borrowed), U17.3 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
@@ -569,6 +571,10 @@ leave_room(
 	if (room != NULL && room->players > 0)
 		room->players--;
 	lrg_mmo_replicator_remove(self->replicator, peer->entity_id);
+	/* U19.1: an instance knows who is inside */
+	if (self->finder != NULL && peer->identity != NULL)
+		lf_server_finder_left_room(self->finder, lf_server_identity_get_account(peer->identity),
+		                           peer->room);
 }
 
 /* the connection is gone: log out and forget it */
@@ -854,6 +860,13 @@ handle_enter(
 		return;
 	peer->last_input = sequence;
 
+	/* U19.1: an instance admits its group only */
+	if (g_strcmp0(peer->room, key) != 0 &&
+	    !lf_server_finder_admit(self->finder, lf_server_identity_get_account(peer->identity), key,
+	                            &error)) {
+		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, error->message);
+		return;
+	}
 	room = open_room(self, key, &error);
 	if (room == NULL) {
 		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, error->message);
@@ -871,6 +884,7 @@ handle_enter(
 		g_free(peer->room);
 		peer->room = g_strdup(key);
 		room->players++;
+		lf_server_finder_entered(self->finder, lf_server_identity_get_account(peer->identity), key);
 	}
 	/* a new space starts where the client arrived: its spawn is its input */
 	peer->pos[0] = x;
@@ -1145,6 +1159,10 @@ on_message(
 			lf_server_relay_target(self, lf_server_identity_get_account(peer->identity), payload);
 			break;
 		}
+		/* U19.1: the group finder */
+		if (lf_server_finder_handle(self->finder, lf_server_identity_get_account(peer->identity),
+		                            opcode, payload))
+			break;
 		/* U17.3: a player's request for bots */
 		if (lf_server_bots_handle(self->bots, lf_server_identity_get_account(peer->identity),
 		                          opcode, payload))
@@ -1309,6 +1327,8 @@ on_tick(
 	lf_server_world_tick(self->world, step);
 	/* U17.3: the bots think on the room the world just ran */
 	lf_server_bots_tick(self->bots, step);
+	/* U19.1: queues, proposals and instances */
+	lf_server_finder_tick(self->finder);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1440,6 +1460,7 @@ lf_server_dispose(GObject *object)
 	g_clear_object(&self->net);
 	g_clear_object(&self->social);
 	g_clear_object(&self->accounts);
+	g_clear_object(&self->finder);
 	g_clear_object(&self->bots);
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
@@ -1666,6 +1687,11 @@ lf_server_new(
 	/* --- U17.3: the realm's bots (after the realm: they take its seats) --- */
 	self->bots = lf_server_bots_new(self);
 
+	/* --- U19.1: the group finder, as the store kept it --- */
+	self->finder = lf_server_finder_new(self, error);
+	if (self->finder == NULL)
+		return NULL;
+
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
 	          (guint)self->logins);
@@ -1740,6 +1766,9 @@ lf_server_stop(LfServer *self)
 	if (!self->running)
 		return;
 
+	/* U19.1: the finder is stored first, before its bots and players go */
+	lf_server_finder_stop(self->finder);
+
 	/* U17.3: the bots leave first: their groups are not stored with them */
 	lf_server_bots_clear(self->bots);
 
@@ -1765,6 +1794,7 @@ lf_server_stop(LfServer *self)
 	g_clear_error(&groups_error);
 	if (!lf_server_world_save(self->world, &groups_error))
 		g_warning("online server: %s", groups_error->message);
+	lf_server_world_save_rooms(self->world);
 	save_realm(self);
 	if (self->mods != NULL) {
 		g_autoptr(GError) error = NULL;
@@ -2278,6 +2308,13 @@ gboolean
 lf_server_account_is_bot(const gchar *account)
 {
 	return account != NULL && g_str_has_prefix(account, LF_SERVER_BOT_PREFIX);
+}
+
+LfServerFinder *
+lf_server_get_finder(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->finder;
 }
 
 LfServerBots *

@@ -1071,6 +1071,182 @@ lf_server_config_get_warden_tow_fee(LfServerConfig *self);
 gdouble
 lf_server_config_get_warden_reach(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_finder_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the realm runs the group finder: role queues for dungeons, delves and raids, and their instances (U19.1)
+ */
+gboolean
+lf_server_config_get_finder_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_queue_timeout:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds a ticket waits in a finder queue before it expires (U19.1)
+ */
+guint
+lf_server_config_get_finder_queue_timeout(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_accept_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds every member has to accept a group the finder proposes; silence is a decline (U19.1)
+ */
+guint
+lf_server_config_get_finder_accept_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_fill_after:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds the oldest ticket of a queue waits before its group starts short; bots take the empty seats when bots-enabled (0: at once) (U19.1)
+ */
+guint
+lf_server_config_get_finder_fill_after(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_level_spread:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the largest difference of levels inside a group the finder forms (U19.1)
+ */
+guint
+lf_server_config_get_finder_level_spread(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_raid_size:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the seats of a finder raid: two tanks, a healer per five seats (at least two), damage in the rest (U19.1)
+ */
+guint
+lf_server_config_get_finder_raid_size(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_raids:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the dungeons the raid queue offers, as x,y=Name separated by semicolons (empty: any dungeon) (U19.1)
+ */
+const gchar *
+lf_server_config_get_finder_raids(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_instances_max:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most finder instances open at once; a group found while all are in use waits in the queue (U19.1)
+ */
+guint
+lf_server_config_get_finder_instances_max(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_instance_empty_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds an instance nobody is inside stays open (U19.1)
+ */
+guint
+lf_server_config_get_finder_instance_empty_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_instance_lifetime:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds an instance stays open at most (U19.1)
+ */
+guint
+lf_server_config_get_finder_instance_lifetime(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_objective_percent:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the share of the foes of an instance its group slays to complete the shared quest (U19.1)
+ */
+guint
+lf_server_config_get_finder_objective_percent(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_reward_gold:
+ * @self: an #LfServerConfig
+ *
+ * Returns: gold each member gets for a completed dungeon (a delve more by tier, a raid twice) (U19.1)
+ */
+guint
+lf_server_config_get_finder_reward_gold(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_offline_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds an instance member who went offline keeps the seat, and a restarted realm keeps the tickets of players not back yet (U19.1)
+ */
+guint
+lf_server_config_get_finder_offline_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_find_finder_raid:
+ * @self: an #LfServerConfig
+ * @map_x: a map pixel
+ * @map_y: a map pixel
+ * @out_name: (out) (optional) (transfer full): the raid's name in finder-raids
+ * @error: return location for a #GError (a malformed entry)
+ *
+ * Looks the dungeon at the map pixel up in finder-raids (U19.1).
+ *
+ * Returns: whether finder-raids names it; %FALSE with @error set for a
+ *   malformed finder-raids
+ */
+gboolean
+lf_server_config_find_finder_raid(
+	LfServerConfig  *self,
+	gint             map_x,
+	gint             map_y,
+	gchar          **out_name,
+	GError         **error
+);
+
+/**
+ * lf_server_config_get_finder_dungeons:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the dungeons of the random-dungeon queue, as x,y=Name separated by semicolons (U19.1)
+ */
+const gchar *
+lf_server_config_get_finder_dungeons(LfServerConfig *self);
+
+/**
+ * lf_server_config_count_finder_dungeons:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the entries of finder-dungeons, %G_MAXUINT when one is malformed (U19.1)
+ */
+guint
+lf_server_config_count_finder_dungeons(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_finder_dungeon:
+ * @self: an #LfServerConfig
+ * @index: an entry of finder-dungeons (from 0)
+ * @out_map_x: (out): its map pixel
+ * @out_map_y: (out): its map pixel
+ * @out_name: (out) (optional) (transfer full): its name
+ *
+ * Returns: whether the entry exists and reads (U19.1)
+ */
+gboolean
+lf_server_config_get_finder_dungeon(
+	LfServerConfig  *self,
+	guint            index,
+	gint            *out_map_x,
+	gint            *out_map_y,
+	gchar          **out_name
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

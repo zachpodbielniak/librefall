@@ -129,6 +129,20 @@ enum {
 	PROP_WARDEN_TOW_HOURS,
 	PROP_WARDEN_TOW_FEE,
 	PROP_WARDEN_REACH,
+	PROP_FINDER_ENABLED,
+	PROP_FINDER_QUEUE_TIMEOUT,
+	PROP_FINDER_ACCEPT_SECONDS,
+	PROP_FINDER_FILL_AFTER,
+	PROP_FINDER_LEVEL_SPREAD,
+	PROP_FINDER_RAID_SIZE,
+	PROP_FINDER_RAIDS,
+	PROP_FINDER_INSTANCES_MAX,
+	PROP_FINDER_INSTANCE_EMPTY_SECONDS,
+	PROP_FINDER_INSTANCE_LIFETIME,
+	PROP_FINDER_OBJECTIVE_PERCENT,
+	PROP_FINDER_REWARD_GOLD,
+	PROP_FINDER_OFFLINE_SECONDS,
+	PROP_FINDER_DUNGEONS,
 	N_PROPS
 };
 
@@ -999,6 +1013,76 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		0.5, 1000.0, 12.0, RW_FLAGS);
 
 
+	/* LfServerConfig:finder-enabled (U19.1) */
+	properties[PROP_FINDER_ENABLED] = g_param_spec_boolean("finder-enabled", NULL,
+		"Whether the realm runs the group finder: role queues for dungeons, delves and raids, and their instances (U19.1)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:finder-queue-timeout (U19.1) */
+	properties[PROP_FINDER_QUEUE_TIMEOUT] = g_param_spec_uint("finder-queue-timeout", NULL,
+		"Seconds a ticket waits in a finder queue before it expires (U19.1)",
+		60, 86400, 1800, RW_FLAGS);
+
+	/* LfServerConfig:finder-accept-seconds (U19.1) */
+	properties[PROP_FINDER_ACCEPT_SECONDS] = g_param_spec_uint("finder-accept-seconds", NULL,
+		"Seconds every member has to accept a group the finder proposes; silence is a decline (U19.1)",
+		5, 600, 30, RW_FLAGS);
+
+	/* LfServerConfig:finder-fill-after (U19.1) */
+	properties[PROP_FINDER_FILL_AFTER] = g_param_spec_uint("finder-fill-after", NULL,
+		"Seconds the oldest ticket of a queue waits before its group starts short; bots take the empty seats when bots-enabled (0: at once) (U19.1)",
+		0, 86400, 120, RW_FLAGS);
+
+	/* LfServerConfig:finder-level-spread (U19.1) */
+	properties[PROP_FINDER_LEVEL_SPREAD] = g_param_spec_uint("finder-level-spread", NULL,
+		"The largest difference of levels inside a group the finder forms (U19.1)",
+		0, 1000, 10, RW_FLAGS);
+
+	/* LfServerConfig:finder-raid-size (U19.1) */
+	properties[PROP_FINDER_RAID_SIZE] = g_param_spec_uint("finder-raid-size", NULL,
+		"The seats of a finder raid: two tanks, a healer per five seats (at least two), damage in the rest (U19.1)",
+		6, 40, 10, RW_FLAGS);
+
+	/* LfServerConfig:finder-raids (U19.1) */
+	properties[PROP_FINDER_RAIDS] = g_param_spec_string("finder-raids", NULL,
+		"The dungeons the raid queue offers, as x,y=Name separated by semicolons (empty: any dungeon) (U19.1)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:finder-instances-max (U19.1) */
+	properties[PROP_FINDER_INSTANCES_MAX] = g_param_spec_uint("finder-instances-max", NULL,
+		"The most finder instances open at once; a group found while all are in use waits in the queue (U19.1)",
+		1, 10000, 64, RW_FLAGS);
+
+	/* LfServerConfig:finder-instance-empty-seconds (U19.1) */
+	properties[PROP_FINDER_INSTANCE_EMPTY_SECONDS] = g_param_spec_uint("finder-instance-empty-seconds", NULL,
+		"Seconds an instance nobody is inside stays open (U19.1)",
+		30, 86400, 900, RW_FLAGS);
+
+	/* LfServerConfig:finder-instance-lifetime (U19.1) */
+	properties[PROP_FINDER_INSTANCE_LIFETIME] = g_param_spec_uint("finder-instance-lifetime", NULL,
+		"Seconds an instance stays open at most (U19.1)",
+		600, 604800, 14400, RW_FLAGS);
+
+	/* LfServerConfig:finder-objective-percent (U19.1) */
+	properties[PROP_FINDER_OBJECTIVE_PERCENT] = g_param_spec_uint("finder-objective-percent", NULL,
+		"The share of the foes of an instance its group slays to complete the shared quest (U19.1)",
+		1, 100, 60, RW_FLAGS);
+
+	/* LfServerConfig:finder-reward-gold (U19.1) */
+	properties[PROP_FINDER_REWARD_GOLD] = g_param_spec_uint("finder-reward-gold", NULL,
+		"Gold each member gets for a completed dungeon (a delve more by tier, a raid twice) (U19.1)",
+		0, 100000, 150, RW_FLAGS);
+
+	/* LfServerConfig:finder-dungeons (U19.1) */
+	properties[PROP_FINDER_DUNGEONS] = g_param_spec_string("finder-dungeons", NULL,
+		"The dungeons the random-dungeon queue picks from, as x,y=Name separated by semicolons (empty: no random queue) (U19.1)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:finder-offline-seconds (U19.1) */
+	properties[PROP_FINDER_OFFLINE_SECONDS] = g_param_spec_uint("finder-offline-seconds", NULL,
+		"Seconds an instance member who went offline keeps the seat, and a restarted realm keeps the tickets of players not back yet (U19.1)",
+		10, 86400, 300, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1332,7 +1416,92 @@ lf_server_config_validate(
 			}
 		}
 	}
+	/* U19.1: the raids the finder offers must read */
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (!lf_server_config_find_finder_raid(self, -1, -1, NULL, &local) && local != NULL) {
+			g_propagate_error(error, g_steal_pointer(&local));
+			return FALSE;
+		}
+		if (lf_server_config_count_finder_dungeons(self) == G_MAXUINT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "finder-dungeons: an entry is not x,y=Name");
+			return FALSE;
+		}
+	}
 	return TRUE;
+}
+
+/*
+ * One entry of finder-raids: "x,y=Name" (the name may be left out).
+ * FALSE for a malformed one.
+ */
+static gboolean
+parse_raid(
+	const gchar  *entry,
+	gint         *x,
+	gint         *y,
+	gchar       **name
+){
+	g_auto(GStrv) halves = NULL;
+	g_auto(GStrv) pixel = NULL;
+	gchar *end;
+	gint64 px;
+	gint64 py;
+
+	halves = g_strsplit(entry, "=", 2);
+	pixel = g_strsplit(halves[0], ",", -1);
+	if (g_strv_length(pixel) != 2)
+		return FALSE;
+	g_strstrip(pixel[0]);
+	g_strstrip(pixel[1]);
+	px = g_ascii_strtoll(pixel[0], &end, 10);
+	if (end == pixel[0] || *end != '\0' || px < 0 || px >= 1000)
+		return FALSE;
+	py = g_ascii_strtoll(pixel[1], &end, 10);
+	if (end == pixel[1] || *end != '\0' || py < 0 || py >= 500)
+		return FALSE;
+	*x = (gint)px;
+	*y = (gint)py;
+	if (name != NULL)
+		*name = g_strstrip(g_strdup(halves[1] != NULL ? halves[1] : ""));
+	return TRUE;
+}
+
+gboolean
+lf_server_config_find_finder_raid(
+	LfServerConfig  *self,
+	gint             map_x,
+	gint             map_y,
+	gchar          **out_name,
+	GError         **error
+){
+	g_auto(GStrv) parts = NULL;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), FALSE);
+
+	parts = g_strsplit(lf_server_config_get_finder_raids(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_autofree gchar *name = NULL;
+		gint x;
+		gint y;
+
+		g_strstrip(parts[i]);
+		if (parts[i][0] == '\0')
+			continue;
+		if (!parse_raid(parts[i], &x, &y, &name)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+			            "finder-raids: \"%s\" is not x,y=Name", parts[i]);
+			return FALSE;
+		}
+		if (x == map_x && y == map_y) {
+			if (out_name != NULL)
+				*out_name = g_steal_pointer(&name);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 GStrv
@@ -1541,3 +1710,69 @@ UINT_GETTER(lf_server_config_get_estate_week_seconds, PROP_ESTATE_WEEK_SECONDS)
 UINT_GETTER(lf_server_config_get_warden_tow_hours, PROP_WARDEN_TOW_HOURS)
 UINT_GETTER(lf_server_config_get_warden_tow_fee, PROP_WARDEN_TOW_FEE)
 DOUBLE_GETTER(lf_server_config_get_warden_reach, PROP_WARDEN_REACH)
+BOOL_GETTER(lf_server_config_get_finder_enabled, PROP_FINDER_ENABLED)
+UINT_GETTER(lf_server_config_get_finder_queue_timeout, PROP_FINDER_QUEUE_TIMEOUT)
+UINT_GETTER(lf_server_config_get_finder_accept_seconds, PROP_FINDER_ACCEPT_SECONDS)
+UINT_GETTER(lf_server_config_get_finder_fill_after, PROP_FINDER_FILL_AFTER)
+UINT_GETTER(lf_server_config_get_finder_level_spread, PROP_FINDER_LEVEL_SPREAD)
+UINT_GETTER(lf_server_config_get_finder_raid_size, PROP_FINDER_RAID_SIZE)
+STRING_GETTER(lf_server_config_get_finder_raids, PROP_FINDER_RAIDS)
+UINT_GETTER(lf_server_config_get_finder_instances_max, PROP_FINDER_INSTANCES_MAX)
+UINT_GETTER(lf_server_config_get_finder_instance_empty_seconds, PROP_FINDER_INSTANCE_EMPTY_SECONDS)
+UINT_GETTER(lf_server_config_get_finder_instance_lifetime, PROP_FINDER_INSTANCE_LIFETIME)
+UINT_GETTER(lf_server_config_get_finder_objective_percent, PROP_FINDER_OBJECTIVE_PERCENT)
+UINT_GETTER(lf_server_config_get_finder_reward_gold, PROP_FINDER_REWARD_GOLD)
+UINT_GETTER(lf_server_config_get_finder_offline_seconds, PROP_FINDER_OFFLINE_SECONDS)
+STRING_GETTER(lf_server_config_get_finder_dungeons, PROP_FINDER_DUNGEONS)
+
+/* U19.1: the entries of finder-dungeons (G_MAXUINT: a malformed one) */
+guint
+lf_server_config_count_finder_dungeons(LfServerConfig *self)
+{
+	g_auto(GStrv) parts = NULL;
+	guint count;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), 0);
+
+	count = 0;
+	parts = g_strsplit(lf_server_config_get_finder_dungeons(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		gint x;
+		gint y;
+
+		g_strstrip(parts[i]);
+		if (parts[i][0] == '\0')
+			continue;
+		if (!parse_raid(parts[i], &x, &y, NULL))
+			return G_MAXUINT;
+		count++;
+	}
+	return count;
+}
+
+gboolean
+lf_server_config_get_finder_dungeon(
+	LfServerConfig  *self,
+	guint            index,
+	gint            *out_map_x,
+	gint            *out_map_y,
+	gchar          **out_name
+){
+	g_auto(GStrv) parts = NULL;
+	guint seen;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), FALSE);
+
+	seen = 0;
+	parts = g_strsplit(lf_server_config_get_finder_dungeons(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_strstrip(parts[i]);
+		if (parts[i][0] == '\0')
+			continue;
+		if (seen++ == index)
+			return parse_raid(parts[i], out_map_x, out_map_y, out_name);
+	}
+	return FALSE;
+}

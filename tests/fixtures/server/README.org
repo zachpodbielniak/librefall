@@ -1,7 +1,7 @@
 #+title: Server state fixtures
 #+description: Hand-written librefall-server records of every state format, read by tests/test-server-store.c
 
-Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v7/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2), =groups= the groups record (U16.3, new in format 3).
+Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v8/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2), =groups= the groups record (U16.3, new in format 3).
 
 =v3/mod-counter.gvariant= (M16 U16.5) is a server mod's record: a =state= section of version 1 (the mod's own layout, ={text}=) and =meta= v1; =tests/test-server-mods.c= plants it and converts it with the mod's own step ([[file:../../../docs/online/state.org][docs/online/state.org]], "Mod records").
 
@@ -20,3 +20,5 @@ Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=)
 =v6/realm.gvariant= and =v6/account-wren.gvariant= (M18 U18.3) are a realm and an account record of format 6: the document step 6 -> 7 gives the realm its =estate= section (week 0, no businesses) and the account its empty estate inbox.  =v7/account-wren.gvariant= is a current account with an inbox (two lines, 528 earned), =v7/business-b207-213-40.gvariant= a player business with two staff and =v7/warden.gvariant= the warden with two wagons (one towed), its =wagons= section at U18.3's version 1 (the integration's step 1 -> 2 gives each wagon an empty cargo): the estate's record kinds begin at format 7 (U18.3 wrote them at format 4 on its branch).
 
 =v7/character-v3-oswin.gvariant= (M18 integration) is a realm character of format 7 whose =character= section is still at version 3 (no =materials=, no =crafts-imported=): its step adds empty materials and the mark unset; =tests/test-server-store.c= (=character-v3=) converts it field by field.
+
+=v8/finder-realm.gvariant= (M19 U19.1) is the group finder's record (one per realm): a queued dungeon ticket with its age, the activities, an instance table and the completions.  The finder record kind begins at format 8 (U19.1 wrote it at format 3 on its branch, before M17's and M18's formats); =tests/test-server-store.c= reads it field by field (no steps) and refuses a finder record of format 7, =tests/test-online-finder.c= starts a server on it.

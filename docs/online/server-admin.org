@@ -158,6 +158,20 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =warden-tow-hours= | =72= | M18: hours a wagon left in the warden's care waits before it is towed to the yard |
 | =warden-tow-fee= | =50= | M18: coins the owner pays the yard to take a towed wagon back |
 | =warden-reach= | =12= | M18: how close (engine units) a player must stand to a wagon to park or open it |
+| =finder-enabled= | =true= | whether the realm runs the group finder: role queues for dungeons, delves and raids, and their instances (U19.1, [[file:finder.org][finder.org]]) |
+| =finder-queue-timeout= | =1800= | seconds a ticket waits in a finder queue before it expires (60 .. 86400; U19.1) |
+| =finder-accept-seconds= | =30= | seconds every member has to accept a group the finder proposes; silence is a decline (5 .. 600; U19.1) |
+| =finder-fill-after= | =120= | seconds the oldest ticket of a queue waits before its group starts short; bots take the empty seats when =bots-enabled= (0: at once; U19.1) |
+| =finder-level-spread= | =10= | the largest difference of levels inside a group the finder forms (U19.1) |
+| =finder-raid-size= | =10= | the seats of a finder raid: two tanks, a healer per five seats (at least two), damage in the rest (6 .. 40; U19.1) |
+| =finder-raids= | (empty) | the dungeons the raid queue offers, as =x,y=Name= separated by semicolons (empty: any dungeon; U19.1) |
+| =finder-instances-max= | =64= | the most finder instances open at once; a group found while all are in use waits in the queue (U19.1) |
+| =finder-instance-empty-seconds= | =900= | seconds an instance nobody is inside stays open (30 .. 86400; U19.1) |
+| =finder-instance-lifetime= | =14400= | seconds an instance stays open at most (600 .. 604800; U19.1) |
+| =finder-objective-percent= | =60= | the share of the foes of an instance its group slays to complete the shared quest (1 .. 100; U19.1) |
+| =finder-reward-gold= | =150= | gold each member gets for a completed dungeon (a delve the tier table's gold, a raid twice; members away get it by mail; U19.1) |
+| =finder-dungeons= | (empty) | the dungeons the random-dungeon queue picks from, as =x,y=Name= separated by semicolons (empty: no random queue; U19.1) |
+| =finder-offline-seconds= | =300= | seconds an instance member who went offline keeps the seat, and a restarted realm keeps the tickets of players not back yet (10 .. 86400; U19.1) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.
 

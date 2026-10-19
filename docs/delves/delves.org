@@ -189,6 +189,8 @@ Section =delves= at version 1 (=LF_SAVE_VERSION_DELVES=, =lf_delves_save_state()
 
 Delves are solo until M19's online groups, but a run already takes a party: =lf_delves_start()='s =party= (1 .. =LF_DELVE_MAX_PARTY=, 5) scales the foes' health by =lf_delve_party_health_scale()= (+0.6 a member) and brings no companion for more than one.  M19 adds the members' entities and shares the instance; the rest (tiers, affixes, the keeper, rewards per member) is unchanged.
 
+Online (M19 U19.1, [[file:../online/finder.org][online/finder.org]]), the group finder forms delve groups: its instance tag =f<id>-t<tier>-p<party>-s<seed>-n<size>= (=lf_finder_delve_tag()=) names the tier, the group's size and the layout.  The delves take the =finder-enter= hook for a delve: =lf_delves_start_group()= starts the run at the map pixel's location with that tag as the instance's (so the space key is the group's room on the server), the layout =lf_delve_layout_build()= builds from the tag's seed and size (every member and the server's =LfServerSessionSource= build the same), the group's size, no tier gate and no key (the realm chose), and never saved (a load does not restart the group's delve alone).  On the server the room's foes are scaled as M12 scales them (=lf_delve_foe_health_scale()= by tier and size, =lf_delve_foe_damage_scale()=, =lf_delve_tier_foe_level()=), and a completed group delve pays the tier table's gold.  Leaving the finder's instance ends the run.
+
 * Left for later
 
 - The board is a key and a window, not a placed board model in towns; delve entrances are the dungeons' own (no world-data entrance of their own).

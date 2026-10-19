@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (7)
+#define LF_SERVER_STATE_FORMAT (8)
 
 /**
  * LfServerRecordKind:
@@ -128,7 +128,8 @@ typedef enum {
 	LF_SERVER_RECORD_CRAFTER,
 	LF_SERVER_RECORD_BOARD,
 	LF_SERVER_RECORD_BUSINESS,
-	LF_SERVER_RECORD_WARDEN
+	LF_SERVER_RECORD_WARDEN,
+	LF_SERVER_RECORD_FINDER
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;

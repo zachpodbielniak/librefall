@@ -332,6 +332,10 @@ G_BEGIN_DECLS
  *   (consumable, the server's bus; M16 U16.5)
  * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
  *   consumes it speaks instead (consumable; M17 U17.2, docs/bots/bots.org)
+ * @LF_HOOK_FINDER_ENTER: the player goes into a group finder instance; a
+ *   handler that consumes it takes the player in itself (an M12 delve's
+ *   layout), else the classic dungeon is entered (consumable; M19 U19.1,
+ *   docs/online/finder.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -584,6 +588,8 @@ typedef enum {
 	LF_HOOK_SERVER_COMMAND,
 	/* M17 (U17.2): bots */
 	LF_HOOK_BOT_CHAT,
+	/* M19 (U19.1): the group finder */
+	LF_HOOK_FINDER_ENTER,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -2097,6 +2103,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   orders, writs and the realm professions (M18, U18.2)
  * @LF_UI_WINDOW_KIND_REALTY: the realm's houses, businesses, shares and
  *   the wagon warden (M18, U18.3)
+ * @LF_UI_WINDOW_KIND_FINDER: the group finder: queue for a dungeon, a
+ *   delve or a raid by role, answer a proposal, the instance (M19, U19.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2179,7 +2187,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_MARKET,
 	LF_UI_WINDOW_KIND_PLAYER_TRADE,
 	LF_UI_WINDOW_KIND_CRAFTING_ORDERS,
-	LF_UI_WINDOW_KIND_REALTY
+	LF_UI_WINDOW_KIND_REALTY,
+	LF_UI_WINDOW_KIND_FINDER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

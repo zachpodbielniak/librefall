@@ -278,6 +278,14 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_ESTATE_REPLY: server (M18 U18.3): the answer to an
  *   estate request, "(tuua{sv})": its request id, the action, the
  *   #LfOnlineEstateStatus and the result (nick "estate-reply")
+ * @LF_ONLINE_OPCODE_FINDER: client (U19.1): a group finder request,
+ *   "(yyiiuus)": #LfFinderCommand, #LfFinderKind, map x, map y, delve
+ *   tier, role mask, text (lf-online-finder.h) (nick "finder")
+ * @LF_ONLINE_OPCODE_FINDER_STATE: server (U19.1): the player's queue,
+ *   proposal or instance (lf-online-finder.h) (nick "finder-state")
+ * @LF_ONLINE_OPCODE_FINDER_EVENT: server (U19.1): something happened in
+ *   the group finder, "(ysssu)": #LfFinderEventKind, who, activity,
+ *   text, number (nick "finder-event")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -321,6 +329,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_CRAFT = 26,
 	/* M18 (U18.3): the realm's estate */
 	LF_ONLINE_OPCODE_ESTATE = 27,
+	/* M19 (U19.1): the group finder */
+	LF_ONLINE_OPCODE_FINDER = 28,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -365,7 +375,10 @@ typedef enum {
 	/* M18 (U18.2): online professions and crafting orders */
 	LF_ONLINE_OPCODE_CRAFT_REPLY = 99,
 	/* M18 (U18.3): the realm's estate */
-	LF_ONLINE_OPCODE_ESTATE_REPLY = 100
+	LF_ONLINE_OPCODE_ESTATE_REPLY = 100,
+	/* M19 (U19.1): the group finder */
+	LF_ONLINE_OPCODE_FINDER_STATE = 101,
+	LF_ONLINE_OPCODE_FINDER_EVENT = 102
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;
@@ -858,6 +871,50 @@ lf_online_mod_requirement_parse(
  */
 gboolean
 lf_online_rule_is_valid(const gchar *hook);
+
+/* --- U19.1: instances (a room per group) --- */
+
+/**
+ * LF_ONLINE_MAX_INSTANCE_TAG:
+ *
+ * The longest instance tag of a dungeon room key.
+ */
+#define LF_ONLINE_MAX_INSTANCE_TAG (32)
+
+/**
+ * lf_online_room_key_get_instance:
+ * @key: a room key
+ *
+ * The instance tag of a dungeon instance's room key
+ * ("dungeon:<x>,<y>:<tag>": the group finder's instances and M12's
+ * delves; the tag is letters, digits and '-').
+ *
+ * Returns: (transfer none) (nullable): the tag inside @key, %NULL for a
+ *   room that is no instance or a bad key
+ */
+const gchar *
+lf_online_room_key_get_instance(const gchar *key);
+
+/**
+ * lf_online_room_key_get_base:
+ * @key: a room key
+ *
+ * Returns: (transfer full) (nullable): @key without its instance tag (the
+ *   classic room the instance copies), a copy of @key for a room that is
+ *   no instance, %NULL for a bad key
+ */
+gchar *
+lf_online_room_key_get_base(const gchar *key);
+
+/**
+ * lf_online_instance_tag_is_valid:
+ * @tag: (nullable): an instance tag
+ *
+ * Returns: whether @tag is 1 to %LF_ONLINE_MAX_INSTANCE_TAG letters,
+ *   digits and '-'
+ */
+gboolean
+lf_online_instance_tag_is_valid(const gchar *tag);
 
 G_END_DECLS
 

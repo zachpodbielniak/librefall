@@ -1835,6 +1835,25 @@ Online real estate, businesses, investments between players and the wagon warden
 | =park_wagon(wagon, kind)= | a request id: the wagon where the server knows the player stands |
 | =wagon_key(wagon, account[, grant])=, =open_wagon(owner, wagon)=, =unpark_wagon(wagon)=, =retrieve_wagon(wagon)= | a request id |
 
+** lf.finder (=src/scripting/lf-script-api-finder.c=, M19 U19.1; [[file:../online/finder.org][online/finder.org]])
+
+The group finder of the player's realm: what the server last said of the player's queue, proposal and instance, and the same requests as =/finder= and the finder window.  Without the =online= feature, or offline, reads answer "nothing" ("", 0, =false=) and requests =false=; the server's answers arrive as a new state (and message lines).  Kinds are =dungeon=, =delve=, =raid=, =random= (the realm picks the dungeon; the place is ignored); roles are =tank=, =healer=, =damage= (=dps= and =any= are understood).
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =status()= | =idle=, =queued=, =proposed=, =instance= | "" without the feature |
+| =activity()=, =kind()=, =place()=, =tier()= | string, nick, ="x,y"=, integer | the activity queued for, proposed or in an instance |
+| =queue(kind, x, y [, tier [, roles]])= | boolean | queue (a group's leader queues the group); roles as a text, all by default |
+| =leave()=, =accept()=, =decline()=, =quit()= | boolean | leave the queue, answer the group found, leave the instance |
+| =roles()=, =set_roles(text)= | string, boolean | the roles the server holds; a role swap (also the window's) |
+| =role()= | nick | the player's role in the proposal or instance |
+| =wait()=, =queued()= | integers | seconds queued, players waiting in that queue |
+| =members()= | ="account:role:state[:bot],..."= | states =pending=, =accepted=, =outside=, =inside=, =offline= |
+| =instance()= | room key | ="dungeon:x,y:fN"=, "" for none |
+| =progress()=, =objective()=, =completed()= | integers, boolean | the instance's shared quest |
+| =enter()= | boolean | go into the instance (the =finder-enter= hook first) |
+| =share(quest)=, =take(quest)=, =offers()= | boolean, boolean, ="sharer:quest,..."= | shared quests: offer one of the player's to the group; start an offered one here |
+| =open_window()=, =click(part)= | boolean | the finder window and its buttons (=Kind=, =Tier=, =Where=, =Here=, =Tank=, =Healer=, =Damage=, =Queue=, =Leave=, =Accept=, =Decline=, =Enter=, =Quit=, =Close=) |
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

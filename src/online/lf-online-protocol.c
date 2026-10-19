@@ -81,7 +81,10 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT, "craft"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CRAFT_REPLY, "craft-reply"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE, "estate"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE_REPLY, "estate-reply"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE_REPLY, "estate-reply"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER, "finder"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER_STATE, "finder-state"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER_EVENT, "finder-event"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -236,7 +239,11 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_CRAFT_REPLY, "(tuua{sv})", 512 * 1024, FALSE },
 	/* M18 (U18.3): the realm's estate */
 	{ LF_ONLINE_OPCODE_ESTATE,  "(tua{sv})",   16 * 1024, TRUE },  /* one item state for load-wagon */
-	{ LF_ONLINE_OPCODE_ESTATE_REPLY, "(tuua{sv})", 256 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_ESTATE_REPLY, "(tuua{sv})", 256 * 1024, FALSE },
+	/* M19 (U19.1): the group finder (lf-online-finder.h) */
+	{ LF_ONLINE_OPCODE_FINDER,       "(yyiiuus)",  1024, TRUE },
+	{ LF_ONLINE_OPCODE_FINDER_STATE, LF_FINDER_STATE_TYPE, 32 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_FINDER_EVENT, "(ysssu)",    4096, FALSE }
 };
 
 static const OpcodeInfo *
@@ -403,7 +410,12 @@ lf_online_room_key_parse(
 	} else if (g_str_has_prefix(key, "dungeon:")) {
 		found = LF_ONLINE_SPACE_DUNGEON;
 		p = key + strlen("dungeon:");
-		if (!parse_pixel(&p, &x, &y) || *p != '\0')
+		if (!parse_pixel(&p, &x, &y))
+			return FALSE;
+		/* U19.1: an instance of the dungeon ends in ":<tag>" */
+		if (*p == ':' && !lf_online_instance_tag_is_valid(p + 1))
+			return FALSE;
+		if (*p != '\0' && *p != ':')
 			return FALSE;
 	} else if (g_str_has_prefix(key, "interior:custom:")) {
 		gsize len;
@@ -443,6 +455,49 @@ lf_online_room_key_parse(
 	if (map_y != NULL)
 		*map_y = y;
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* U19.1: instances                                                   */
+
+gboolean
+lf_online_instance_tag_is_valid(const gchar *tag)
+{
+	gsize i;
+
+	if (tag == NULL || tag[0] == '\0' || strlen(tag) > LF_ONLINE_MAX_INSTANCE_TAG)
+		return FALSE;
+	for (i = 0; tag[i] != '\0'; i++) {
+		if (!g_ascii_isalnum(tag[i]) && tag[i] != '-')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+const gchar *
+lf_online_room_key_get_instance(const gchar *key)
+{
+	const gchar *tag;
+	LfOnlineSpaceKind kind;
+
+	if (!lf_online_room_key_parse(key, &kind, NULL, NULL) || kind != LF_ONLINE_SPACE_DUNGEON)
+		return NULL;
+	/* "dungeon:<x>,<y>:<tag>": the second colon starts the tag */
+	tag = strchr(key + strlen("dungeon:"), ':');
+	return tag != NULL ? tag + 1 : NULL;
+}
+
+gchar *
+lf_online_room_key_get_base(const gchar *key)
+{
+	const gchar *tag;
+
+	if (!lf_online_room_key_parse(key, NULL, NULL, NULL))
+		return NULL;
+	tag = lf_online_room_key_get_instance(key);
+	if (tag == NULL)
+		return g_strdup(key);
+	return g_strndup(key, (gsize)(tag - 1 - key));
 }
 
 gchar *
@@ -1512,6 +1567,13 @@ lf_online_validate(
 			return invalid(error, "bad estate reply", opcode);
 		return TRUE;
 	}
+	case LF_ONLINE_OPCODE_FINDER:
+	case LF_ONLINE_OPCODE_FINDER_STATE:
+	case LF_ONLINE_OPCODE_FINDER_EVENT:
+		/* U19.1: the group finder's content checks */
+		if (!lf_finder_validate_payload(opcode, payload))
+			return invalid(error, "bad finder message", opcode);
+		return TRUE;
 	default:
 		return invalid(error, "unknown opcode", opcode);
 	}
