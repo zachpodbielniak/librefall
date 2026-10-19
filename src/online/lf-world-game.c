@@ -597,6 +597,9 @@ on_changed(
 /* ------------------------------------------------------------------ */
 /* Puppets and doors                                                  */
 
+/* the gaps unit: where lf_world_game_find_body() finds the session's world game */
+#define LF_WORLD_GAME_SESSION_KEY "lf-world-game"
+
 static guint64
 puppet_entity(
 	LfWorldGame *self,
@@ -1701,6 +1704,9 @@ detach(LfWorldGame *self)
 		runner = lf_macro_runner_get_for_session(self->session);
 		if (runner != NULL)
 			lf_macro_runner_unregister_owner(runner, LF_WORLD_SLASH_OWNER);
+		/* the gaps unit: the realm id <-> body lookups end with the session */
+		if (g_object_get_data(G_OBJECT(self->session), LF_WORLD_GAME_SESSION_KEY) == self)
+			g_object_set_data(G_OBJECT(self->session), LF_WORLD_GAME_SESSION_KEY, NULL);
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
 	}
@@ -1751,6 +1757,7 @@ attach(
 	detach(self);
 	self->session = session;
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+	g_object_set_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY, self);
 	self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 	/* late: after the rules changed the amount, before it is applied */
 	self->damage_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DAMAGE, on_damage, self, NULL,
@@ -2444,6 +2451,38 @@ static const struct {
 	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
 	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
 };
+
+LfEntity *
+lf_world_game_find_body(
+	LfSession *session,
+	guint64    entity
+){
+	LfWorldGame *self;
+	LfEnemy *puppet;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	self = (LfWorldGame *)g_object_get_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY);
+	if (self == NULL || entity == 0 || !self->deferring)
+		return NULL;
+	puppet = (LfEnemy *)g_hash_table_lookup(self->puppets, &entity);
+	return puppet != NULL ? LF_ENTITY(puppet) : NULL;
+}
+
+guint64
+lf_world_game_find_entity(
+	LfSession *session,
+	LfEntity  *body
+){
+	LfWorldGame *self;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), 0);
+
+	self = (LfWorldGame *)g_object_get_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY);
+	if (self == NULL || body == NULL || !self->deferring)
+		return 0;
+	return puppet_entity(self, lf_entity_get_load_id(body));
+}
 
 gboolean
 lf_world_game_run_command(

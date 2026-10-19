@@ -366,7 +366,6 @@ Only the items not on the gaps unit's list.
 - U16.2: banning blocks the server's main context for the store write — fast, no hashing; acceptable
 - U16.3: an item won by a player who went offline before the award is lost — the server routes item states and stores none; M18's =LfServerDeliveryQueue= / mailbox is the natural seam (not wired to group loot; unverified)
 - U16.4: a member replays into its own input while one of its windows is open — design
-- U16.4: =/assist= of a foe matches by name and position — still =nearest_named()= in =lf-multibox.c=; could use M17's server foe ids
 - U16.4: the =SO_PEERCRED= check of another user cannot be exercised hermetically — needs a second local user
 - U16.5: a rule costs a round trip, blocking the frame up to =online.rule-timeout=; only scalar fields travel — "until M17's server-run rooms"; M17 did not move rule evaluation (unverified)
 - U16.5: hook handlers not time-budgeted; non-Lua ticks cannot be cut inside a call; content declared, not shipped — design
@@ -440,6 +439,9 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
   Closed: =tests/test-online-world-game.c= "bots-command" (malformed lines refused locally and nothing sent; counts, roles, the bare command, =list=, =dismiss= answered by the realm's bots); the game now refuses a role word that is not =tank=, =healer= or =damage= itself; =m17-realm-combat.lua= =04-bots= fills a party with two realm bots in the window.
 - U17.5 / U17.4: no window or play script for server combat — server-side, covered headless
   Closed: =tests/window/m17-realm-combat.lua= (a realm with =arena2=): the Hold as a realm-run room, =/realm import=, the realm's strikes and the foe's death.  The run found and fixed two bugs: =/realm=, =/realm import= and =/realm rest= never reached the realm character's command in the game (the presence's realm chat channel registered =/realm= first; the feature now hands those three over, =lf_world_game_run_command()=), and puppets kept full health whatever the realm said (the health percent the realm sends in the foe's flags now reaches the puppet, so the target frame shows the realm's blows; =test-online-world-game= "defer" asserts it).
+
+- U16.4: =/assist= of a foe matches by name and position — still =nearest_named()= in =lf-multibox.c=; could use M17's server foe ids
+  Closed: a foe of a realm-run room is reported with the realm's entity id (="#ID"= in the =target= message's account field, unused for foes until now) and =/assist= takes that very body through =lf_world_game_find_body()= (realm id in, body out; =lf_world_game_find_entity()= is the reverse, both in =lf-world-game-private.h= for the targeting code to reuse), falling back to the name and place when the id names no body here.  Tests: =test-multibox= "payloads" and "assist", =test-online-world-game= "defer".  An older client rejects a =member-target= carrying an id (its validation wanted the field empty); the protocol version is unchanged.
 
 * Merged branches' seams (M18/M19/M21)
 

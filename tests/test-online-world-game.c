@@ -457,6 +457,12 @@ test_defer(
 		g_test_message("no puppet: the catalog lacks the mobile");
 	} else {
 		g_assert_false(lf_enemy_is_hostile(puppet));
+		/* the gaps unit: the realm's id and the body name each other */
+		g_assert_true(lf_world_game_find_body(f->session, foe) == LF_ENTITY(puppet));
+		g_assert_cmpuint(lf_world_game_find_entity(f->session, LF_ENTITY(puppet)), ==, foe);
+		g_assert_cmpuint(lf_world_game_find_entity(f->session,
+		                                           LF_ENTITY(lf_session_get_player(f->session))), ==, 0);
+		g_assert_null(lf_world_game_find_body(f->session, foe + 12345));
 		for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
 			LfEntity *entity;
 

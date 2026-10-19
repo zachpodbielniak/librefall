@@ -86,6 +86,31 @@ lf_world_game_register_commands(
 );
 
 /*
+ * lf_world_game_find_body:
+ * The gaps unit (U16.4; reusable by targeting): the session's body of
+ * the realm's foe @entity (its replicated entity id, M17) while the
+ * session defers to a realm-run room: the puppet standing for it, NULL
+ * when there is none (another room, not replicated yet, slain).
+ */
+LfEntity *
+lf_world_game_find_body(
+	LfSession *session,
+	guint64    entity
+);
+
+/*
+ * lf_world_game_find_entity:
+ * The reverse of lf_world_game_find_body(): the realm's entity id of a
+ * puppet @body, 0 for anything else (the session's own entities, or no
+ * realm-run room).
+ */
+guint64
+lf_world_game_find_entity(
+	LfSession *session,
+	LfEntity  *body
+);
+
+/*
  * lf_world_game_run_command:
  * Runs one of the world's slash commands (/realm, /renown, ...) as its
  * registered handler would: the gaps unit, for "/realm import|rest" and
