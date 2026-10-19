@@ -159,6 +159,16 @@ typedef struct {
 	gboolean   flies;
 	/* the gaps unit (G2): an aquatic mobile never leaves the water */
 	gboolean   aquatic;
+	/* the gaps unit G5: a guard of the realm's law (or a revenant) fights
+	 * only the player it came for (NULL: any player) */
+	gchar     *pursues;
+	/* the gaps unit G5: a delve's elite or champion (LfFoeRank) and its
+	 * powers (LfFoeAffix bits: the fire aura burns), a revenant's ledger
+	 * id, the guards of the town watch an ordinary fight called */
+	guint      rank;
+	guint      affixes;
+	gdouble    aura_clock;
+	guint      revenant;
 } Foe;
 
 typedef struct {
@@ -168,6 +178,7 @@ typedef struct {
 	gboolean open;
 	gboolean locked;
 	guint    lock;         /* the classic lock level, 0 when not locked */
+	gchar   *key;          /* the gaps unit G5: the realm item's name that opens it, NULL none */
 } Door;
 
 typedef struct {
@@ -202,6 +213,11 @@ typedef struct {
 	gint64      empty_since; /* monotonic µs, 0 while somebody is here */
 	LrgNavLevel *level;      /* U17.5: walk and sight (NULL: walk straight, see all) */
 	gboolean    allies;      /* M19: a living guard of the town watch stands here (this tick) */
+	GArray     *stones;      /* the gaps unit G5: resurrection stones (gdouble x, y, z each;
+	                          * the first the entrance's), NULL until a dungeon's are lit */
+	gboolean    watch_called; /* the gaps unit G5: town-watch's guards stand for an ordinary fight */
+	gdouble     watch_quiet;  /* seconds since a foe last fought a player here */
+	gint        town;         /* -1 not known yet, 0 no town, 1 a town's room */
 } Sim;
 
 typedef struct {
@@ -274,6 +290,30 @@ typedef struct {
 	GPtrArray *titles;       /* gchar* */
 	gboolean   pvp_dead;
 	gboolean   respawn_never;
+	/* the gaps unit G5: the realm's WoW style death (the "spirit"
+	 * section): the state, the death's serial (its deaths count), the
+	 * corpse, where the release put the ghost, a standing offer, the
+	 * resurrection sickness and the last resurrection's answer (asked
+	 * again, it is sent again: exactly once) */
+	LfSpiritState spirit;
+	guint      spirit_serial;
+	gchar     *spirit_killer;
+	gchar     *corpse_room;
+	gdouble    corpse[3];
+	gchar     *home_room;
+	gdouble    home[3];
+	gint       home_map[2];
+	gchar     *home_name;
+	gchar     *home_kind;    /* "stone", "healer" or "place" */
+	gchar     *offer_from;   /* the account that offers */
+	gchar     *offer_name;
+	gint64     offer_until;  /* Unix seconds, 0: until declined */
+	gint64     sick_until;   /* Unix seconds, 0: not sick */
+	guint      sick_attributes;
+	guint      risen_serial;
+	gchar     *risen;        /* the "risen" text of that resurrection */
+	gchar     *spirit_room;  /* runtime: the room whose stones were sent last */
+	gchar     *woke_room;    /* runtime (the gaps unit G5): the room last made sure to run */
 } Character;
 
 typedef struct {
@@ -356,6 +396,14 @@ struct _LfServerWorld {
 	gpointer             harm_data;
 	GDestroyNotify       harm_destroy;
 	LfServerCombatStats  stats;
+	/* the gaps unit G5: the spirit healers of the server's map (built on
+	 * first use), the clock of the stones' checkpoints */
+	GPtrArray           *healers;
+	gboolean             healers_tried;
+	gdouble              spirit_clock;
+	/* the gaps unit G5: awards held for guests away (account -> GPtrArray
+	 * of GuestAward*), kept while the realm keeps guest tokens */
+	GHashTable          *guest_awards;
 };
 
 G_DEFINE_FINAL_TYPE(LfServerWorld, lf_server_world, G_TYPE_OBJECT)
@@ -393,6 +441,18 @@ static void melee_player(LfServerWorld *self, Character *c, const gchar *victim,
 static void foe_make_body(LfServerWorld *self, Foe *foe);
 static LrgNavLevel *room_level(LfServerWorld *self, const gchar *key, GVariant *plan);
 static void sim_door_changed(Sim *sim, Door *door);
+/* the gaps unit G5 */
+static gboolean spirit_enabled(LfServerWorld *self);
+static void spirit_died(LfServerWorld *self, Character *c, const gchar *room, const gchar *killer);
+static guint8 character_attribute(LfServerWorld *self, Character *c, guint i);
+static GVariant *character_spirit(Character *c);
+static gboolean character_load_spirit(Character *c, GVariant *record, GError **error);
+static void spirit_send(LfServerWorld *self, Character *c, const gchar *step, const gchar *name, gint number);
+static void act_spirit(LfServerWorld *self, Character *c, guint64 target, const gchar *request, guint serial);
+static void spirit_tick(LfServerWorld *self, gdouble step);
+static void law_tick(LfServerWorld *self, Sim *sim);
+static void room_wake(LfServerWorld *self, Character *c);
+static gboolean account_is_guest(const gchar *account);
 
 /* ------------------------------------------------------------------ */
 /* Small things                                                       */
@@ -984,6 +1044,16 @@ character_free(gpointer data)
 	g_hash_table_unref(c->materials);
 	g_clear_object(&c->body);
 	g_ptr_array_unref(c->titles);
+	g_free(c->spirit_killer);
+	g_free(c->corpse_room);
+	g_free(c->home_room);
+	g_free(c->home_name);
+	g_free(c->home_kind);
+	g_free(c->offer_from);
+	g_free(c->offer_name);
+	g_free(c->risen);
+	g_free(c->spirit_room);
+	g_free(c->woke_room);
 	if (c->ledger != NULL) {
 		g_signal_handlers_disconnect_by_data(c->ledger, c);
 		g_object_unref(c->ledger);
@@ -1028,6 +1098,10 @@ character_new(
 	c->magicka = c->max_magicka;
 	c->ledger = lf_content_ledger_new(catalogue);
 	g_signal_connect(c->ledger, "changed", G_CALLBACK(on_ledger_changed), c);
+	/* the gaps unit G5: alive, no healer chosen */
+	c->spirit = LF_SPIRIT_STATE_ALIVE;
+	c->home_map[0] = -1;
+	c->home_map[1] = -1;
 	return c;
 }
 
@@ -1298,6 +1372,7 @@ character_sections(Character *c)
 	g_variant_dict_insert_value(&sections, "character", character_section(c));
 	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
 	g_variant_dict_insert_value(&sections, "progress", character_progress(c));
+	g_variant_dict_insert_value(&sections, "spirit", character_spirit(c));
 	return g_variant_dict_end(&sections);
 }
 
@@ -1550,6 +1625,11 @@ plan_list_ok(
 			if (g_variant_lookup(owned, "speed", "d", &speed) &&
 			    (!isfinite(speed) || speed < 0.0 || speed > 100.0))
 				return plan_fail(error, "a foe's speed is not 0 .. 100");
+			/* the gaps unit G5: a rank and powers of M11's special foes */
+			if (g_variant_lookup(owned, "rank", "u", &armor) && armor > (guint32)LF_FOE_RANK_CHAMPION)
+				return plan_fail(error, "a foe's rank is not plain, elite or champion");
+			if (g_variant_lookup(owned, "affixes", "u", &armor) && (armor & ~LF_FOE_AFFIX_MASK_ALL) != 0)
+				return plan_fail(error, "a foe's powers are not M11's");
 		}
 		if (kind == 3 || kind == 4) {
 			gdouble yaw;
@@ -1568,6 +1648,10 @@ plan_list_ok(
 
 			if (g_variant_lookup(owned, "lock", "u", &lock) && lock > PLAN_MAX_LOCK)
 				return plan_fail(error, "a door's lock level is above 255");
+			/* the gaps unit G5: a key is a realm item's name */
+			if (g_variant_lookup(owned, "key", "&s", &name) &&
+			    (strlen(name) > 64 || !g_utf8_validate(name, -1, NULL)))
+				return plan_fail(error, "a door's key longer than 64 bytes");
 			box = g_variant_lookup_value(owned, "box", NULL);
 			if (box != NULL) {
 				gdouble b[6];
@@ -1624,6 +1708,7 @@ foe_free(gpointer data)
 	foe = (Foe *)data;
 	g_free(foe->name);
 	g_free(foe->target);
+	g_free(foe->pursues);
 	g_ptr_array_unref(foe->items);
 	g_clear_pointer(&foe->plan_items, g_variant_unref);
 	g_hash_table_unref(foe->damagers);
@@ -1631,6 +1716,16 @@ foe_free(gpointer data)
 	g_clear_object(&foe->bow);
 	g_free(foe->path);
 	g_free(foe);
+}
+
+static void
+door_free(gpointer data)
+{
+	Door *door;
+
+	door = (Door *)data;
+	g_free(door->key);
+	g_free(door);
 }
 
 static void
@@ -1666,6 +1761,7 @@ sim_free(gpointer data)
 	g_hash_table_unref(sim->doors);
 	g_hash_table_unref(sim->containers);
 	g_clear_object(&sim->level);
+	g_clear_pointer(&sim->stones, g_array_unref);
 	g_free(sim);
 }
 
@@ -1681,7 +1777,10 @@ foe_flags(Foe *foe)
 		return LF_WORLD_FOE_DEAD | (foe->items->len == 0 && foe->gold == 0 ? 0x2u : 0u) | mobile |
 		       (foe->ally ? LF_WORLD_FOE_ALLY : 0u);
 	percent = foe->max_health > 0 ? (foe->health * 100 + foe->max_health - 1) / foe->max_health : 0;
-	return (MIN(percent, 100u) << 8) | mobile | (foe->ally ? LF_WORLD_FOE_ALLY : 0u);
+	/* the gaps unit G5: the rank and the fire aura the games draw */
+	return (MIN(percent, 100u) << 8) | mobile | (foe->ally ? LF_WORLD_FOE_ALLY : 0u) |
+	       ((MIN(foe->rank, 3u)) << LF_WORLD_FOE_RANK_SHIFT) |
+	       ((foe->affixes & (1u << LF_FOE_AFFIX_FIRE_AURA)) != 0 ? LF_WORLD_FOE_AURA : 0u);
 }
 
 static void
@@ -1834,6 +1933,10 @@ foe_from_plan(
 	foe->plan_items = g_variant_lookup_value(owned, "items", G_VARIANT_TYPE("a(syuay)"));
 	(void)g_variant_lookup(owned, "transient", "b", &foe->transient);
 	(void)g_variant_lookup(owned, "ally", "b", &foe->ally);
+	/* the gaps unit G5: a delve's rank and powers, a revenant */
+	(void)g_variant_lookup(owned, "rank", "u", &foe->rank);
+	(void)g_variant_lookup(owned, "affixes", "u", &foe->affixes);
+	(void)g_variant_lookup(owned, "revenant", "u", &foe->revenant);
 	foe->items = g_ptr_array_new_with_free_func(item_free);
 	foe->damagers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	/* U17.5: the classic body of its mobile (NULL: the plan's dice) */
@@ -1858,8 +1961,9 @@ sim_from_plan(
 
 	sim = g_new0(Sim, 1);
 	sim->key = g_strdup(key);
+	sim->town = -1;
 	sim->foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, foe_free);
-	sim->doors = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	sim->doors = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, door_free);
 	sim->containers = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, container_free);
 	sim->figures = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, figure_free);
 	(void)g_variant_lookup(plan, "inn", "b", &sim->inn);
@@ -1925,6 +2029,13 @@ sim_from_plan(
 			if (!g_variant_lookup(owned, "lock", "u", &door->lock))
 				door->lock = door->locked ? 1u : 0u;
 			door->locked = door->lock > 0;
+			/* the gaps unit G5: the key that opens it */
+			{
+				const gchar *key;
+
+				if (g_variant_lookup(owned, "key", "&s", &key) && key[0] != '\0')
+					door->key = g_strdup(key);
+			}
 			g_hash_table_replace(sim->doors, GUINT_TO_POINTER(door->id), door);
 		}
 	}
@@ -2159,6 +2270,85 @@ sim_publish_all(
 		publish_figure(self, sim, (Figure *)value);
 }
 
+/* the gaps unit G5: M11's numbers for the ranks (foes.elite-* and
+ * foes.champion-* at their defaults: the realm has no game options) */
+#define DELVE_ELITE_HEALTH (3.0)
+#define DELVE_ELITE_DAMAGE (1.5)
+#define DELVE_CHAMPION_HEALTH (4.0)
+#define DELVE_CHAMPION_DAMAGE (1.75)
+/* per mille of plain foes the fire aura makes burning champions (LfDelves's) */
+#define DELVE_FIRE_AURA_CHANCE (100)
+
+/*
+ * delve_rank:
+ * The gaps unit G5: a delve foe's rank as LfDelves promotes it offline:
+ * the tier's elite and champion odds (champions doubled and elites half
+ * again with the champions affix), a champion's powers by its level,
+ * with the fire aura one plain foe in ten turns a burning champion and
+ * every champion burns.  The rank's health and blows (M11's defaults) and
+ * an epithet go into the plan entry, with "rank" and "affixes".
+ */
+static void
+delve_rank(
+	GVariantDict *d,
+	gint          tier,
+	guint         week_affixes,
+	LfRandom     *random
+){
+	g_autofree gchar *name = NULL;
+	LfDelveTier row;
+	LfFoeRank rank;
+	gdouble health_mult;
+	gdouble damage_mult;
+	guint32 value;
+	guint affixes;
+	gint elite;
+	gint champion;
+	gint level;
+	gint mobile;
+
+	if (g_variant_dict_lookup(d, "ally", "b", NULL) || g_variant_dict_lookup(d, "rank", "u", &value))
+		return;
+	level = g_variant_dict_lookup(d, "level", "u", &value) ? (gint)value : 1;
+	lf_delve_tier_get(tier, &row);
+	elite = row.elite_chance;
+	champion = row.champion_chance;
+	if ((week_affixes & (1u << LF_DELVE_AFFIX_CHAMPIONS)) != 0) {
+		champion *= 2;
+		elite += elite / 2;
+	}
+	rank = lf_foe_roll_rank(level, 1, elite, champion, random, &affixes);
+	if ((week_affixes & (1u << LF_DELVE_AFFIX_FIRE_AURA)) != 0) {
+		if (rank == LF_FOE_RANK_PLAIN && lf_random_range(random, 0, 1000) < DELVE_FIRE_AURA_CHANCE)
+			rank = LF_FOE_RANK_CHAMPION;
+		if (rank == LF_FOE_RANK_CHAMPION)
+			affixes |= 1u << LF_FOE_AFFIX_FIRE_AURA;
+	}
+	if (rank == LF_FOE_RANK_PLAIN)
+		return;
+	if (rank == LF_FOE_RANK_CHAMPION && affixes == 0)
+		affixes = lf_foe_roll_affixes(1, random);
+	if (rank == LF_FOE_RANK_ELITE)
+		affixes = 0;
+	health_mult = rank == LF_FOE_RANK_ELITE ? DELVE_ELITE_HEALTH : DELVE_CHAMPION_HEALTH;
+	damage_mult = rank == LF_FOE_RANK_ELITE ? DELVE_ELITE_DAMAGE : DELVE_CHAMPION_DAMAGE;
+	if (g_variant_dict_lookup(d, "health", "u", &value))
+		g_variant_dict_insert(d, "health", "u", (guint32)CLAMP(round((gdouble)value * health_mult), 1.0,
+		                                                       (gdouble)PLAN_MAX_HEALTH));
+	if (g_variant_dict_lookup(d, "damage-min", "u", &value))
+		g_variant_dict_insert(d, "damage-min", "u", (guint32)ceil((gdouble)value * damage_mult));
+	if (g_variant_dict_lookup(d, "damage-max", "u", &value))
+		g_variant_dict_insert(d, "damage-max", "u", (guint32)ceil((gdouble)value * damage_mult));
+	g_variant_dict_insert(d, "rank", "u", (guint32)rank);
+	g_variant_dict_insert(d, "affixes", "u", (guint32)affixes);
+	/* the name the games show over the puppet: "Given the Epithet", M11's rule */
+	if (!g_variant_dict_lookup(d, "mobile", "i", &mobile))
+		mobile = -1;
+	name = lf_foe_make_name(rank, affixes, mobile >= 128, (guint32)lf_random_range(random, 0, G_MAXINT));
+	if (name != NULL && name[0] != '\0' && strlen(name) <= 64)
+		g_variant_dict_insert(d, "name", "s", name);
+}
+
 /*
  * U19.1: a finder delve's foes as M12 scales them: health by the tier and
  * the group's size (lf_delve_foe_health_scale()), damage by the tier,
@@ -2174,6 +2364,7 @@ delve_scaled_plan(
 ){
 	g_autoptr(GVariant) owned = NULL;
 	g_autoptr(GVariant) foes = NULL;
+	g_autoptr(LfRandom) random = NULL;
 	GVariantBuilder scaled;
 	GVariantDict out;
 	GVariantIter iter;
@@ -2194,12 +2385,15 @@ delve_scaled_plan(
 		return g_steal_pointer(&owned);
 	/* M19 integration: the week's affixes of the tier (the realm clock's
 	 * week, the one every member's game draws): fortified and frenzied
-	 * through M12's scales, swift as a fifth more speed; champions, the
-	 * fire aura and darkness are each game's (no ranks or light here) */
+	 * through M12's scales, swift as a fifth more speed; the gaps unit
+	 * G5: champions and the fire aura as ranks of the room's own foes
+	 * (delve_rank()), darkness each game's light */
 	week = lf_delve_week_of_seconds(lf_server_world_get_world_seconds(self));
 	affixes = lf_delve_affixes_for_tier(lf_delve_week_affixes(week), week, (gint)tier);
 	health_scale = lf_delve_foe_health_scale((gint)tier, party, affixes, FALSE);
 	damage_scale = lf_delve_foe_damage_scale((gint)tier, affixes);
+	/* the same instance rolls the same ranks (the key's own stream) */
+	random = lf_random_new((guint64)g_str_hash(key) * 2654435761u + week);
 	speed_scale = (affixes & (1u << LF_DELVE_AFFIX_SWIFT)) != 0 ? 1.2 : 1.0;
 	g_variant_builder_init(&scaled, G_VARIANT_TYPE("aa{sv}"));
 	g_variant_iter_init(&iter, foes);
@@ -2225,6 +2419,7 @@ delve_scaled_plan(
 				speed = FOE_SPEED;
 			g_variant_dict_insert(&d, "speed", "d", speed * speed_scale);
 		}
+		delve_rank(&d, (gint)tier, affixes, random);
 		g_variant_builder_add_value(&scaled, g_variant_dict_end(&d));
 		g_variant_unref(foe);
 	}
@@ -2484,7 +2679,7 @@ player_damage(
 	gint bonus;
 	gint roll;
 
-	bonus = ((gint)c->attributes[0] - 50) / 10;
+	bonus = ((gint)character_attribute(self, c, 0) - 50) / 10;
 	roll = 1 + g_rand_int_range(self->rand, 0, 3 + (gint)c->level);
 	return (guint)MAX(roll + bonus, 1);
 }
@@ -2515,9 +2710,12 @@ player_died(
 	body = g_strdup_printf("account=%s;room=%s;foe=%s;gold-lost=%u;deaths=%u", c->account,
 	                       sim->key, foe_name, lost, c->deaths);
 	receipt = issue_receipt(self, c, "death", body);
-	send_event(self, c->account, LF_WORLD_EVENT_DIED, killer->entity, killer->name, NULL,
-	           (gint)lost);
+	send_event(self, c->account, LF_WORLD_EVENT_DIED, killer->entity, killer->name,
+	           spirit_enabled(self) ? "spirit" : NULL, (gint)lost);
 	send_receipt(self, c, receipt);
+	/* the gaps unit G5: the WoW style death the realm runs */
+	if (spirit_enabled(self))
+		spirit_died(self, c, sim->key, killer->name);
 	change_renown(self, c, -5, "you died");
 	send_character(self, c);
 	character_save(self, c);
@@ -2540,6 +2738,10 @@ foe_died(
 	foe->alive = FALSE;
 	foe->health = 0;
 	self->stats.foe_kills++;
+	/* the gaps unit G5: a revenant's player hears of its fall */
+	if (foe->revenant != 0 && foe->pursues != NULL)
+		send_event(self, foe->pursues, LF_WORLD_EVENT_REVENANT, foe->entity, foe->name, "slain",
+		           (gint)foe->revenant);
 	g_clear_pointer(&foe->target, g_free);
 	respawn = foe->transient ? 0 : lf_server_config_get_foe_respawn_seconds(config(self));
 	foe->respawn_at = respawn > 0 ? now_unix(self) + respawn : 0;
@@ -2691,7 +2893,10 @@ nearest_opponent(
 		gdouble d;
 
 		other = (Foe *)value;
-		if (other == foe || !other->alive || other->ally == foe->ally)
+		/* the gaps unit G5: the law's guards and revenants are a player's
+		 * business, neither the watch's nor its quarry */
+		if (other == foe || !other->alive || other->ally == foe->ally || other->pursues != NULL ||
+		    foe->pursues != NULL)
 			continue;
 		d = distance(foe->pos, other->pos);
 		if (d <= best_d) {
@@ -2897,7 +3102,8 @@ character_body(
 		c->body_stale = FALSE;
 		lf_entity_set_level(c->body, (gint)c->level);
 		for (i = 0; i < LF_WORLD_ATTRIBUTES; i++)
-			lf_entity_set_permanent_attribute(c->body, (LfAttribute)i, (gint)c->attributes[i]);
+			lf_entity_set_permanent_attribute(c->body, (LfAttribute)i,
+			                                  (gint)character_attribute(self, c, i));
 		for (i = 0; i < LF_WORLD_SKILLS; i++)
 			lf_entity_set_skill(c->body, (LfSkill)i, (gint)c->skills[i]);
 		lf_entity_set_max_health(c->body, (gint)MAX(c->max_health, 1u));
@@ -3222,8 +3428,11 @@ player_fell(
 	receipt = issue_receipt(self, victim, "death", body);
 	send_event(self, victim->account, LF_WORLD_EVENT_DIED,
 	           killer != NULL ? lf_server_get_player_entity_id(self->server, killer->account) : 0,
-	           name, NULL, 0);
+	           name, spirit_enabled(self) ? "spirit" : NULL, 0);
 	send_receipt(self, victim, receipt);
+	/* the gaps unit G5: the WoW style death the realm runs */
+	if (spirit_enabled(self))
+		spirit_died(self, victim, sim != NULL ? sim->key : NULL, name);
 	send_character(self, victim);
 	character_save(self, victim);
 	g_signal_emit(self, signals[SIGNAL_PLAYER_DIED], 0, victim->account,
@@ -4903,6 +5112,244 @@ foe_tactics(
 	return FALSE;
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: revenants on the realm                           */
+
+/*
+ * M12's revenants online: the game's feud ledger asks the realm to stand
+ * its due revenant in the realm-run room the player is in (world-action
+ * revenant, "ID|NAME|MOBILE|LEVEL|RANK|AFFIXES|GRADE").  The realm checks
+ * and bounds the record (a known mobile, a level no higher than the
+ * character's plus twice its grade, a rank and powers of M11, a grade of
+ * 1 .. 5), stands it at the room's start as a foe of that player's alone
+ * (it fights nobody else, the town watch leaves it be), every player of
+ * the room seeing it with its name and rank, and tells its game: "stands"
+ * (the foe's entity), "slain" when it falls (whoever's blow), "gone" when
+ * its player left the room, died or logged out (it leaves the world and
+ * bides again).
+ */
+
+#define REVENANT_ID_BASE (0x7fd00000u)
+#define REVENANT_MAX_GRADE (5)
+
+static void
+act_revenant(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *text
+){
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) f = NULL;
+	GVariantBuilder foes;
+	GVariantDict d;
+	GHashTableIter iter;
+	gpointer value;
+	gdouble at[3];
+	gdouble health_mult;
+	gdouble damage_mult;
+	guint64 id;
+	guint64 mobile;
+	guint64 level;
+	guint64 rank;
+	guint64 affixes;
+	guint64 grade;
+	guint32 foe_id;
+	Foe *foe;
+	Sim *sim;
+
+	sim = player_sim(self, c->account, at);
+	if (sim == NULL || c->dead) {
+		refuse(self, c->account, "no revenant can stand here");
+		return;
+	}
+	f = g_strsplit(text != NULL ? text : "", "|", -1);
+	if (g_strv_length(f) != 7 || !g_ascii_string_to_unsigned(f[0], 10, 1, G_MAXUINT32, &id, NULL) ||
+	    f[1][0] == '\0' || strlen(f[1]) > 64 || !g_utf8_validate(f[1], -1, NULL) ||
+	    !g_ascii_string_to_unsigned(f[2], 10, 0, 0xfffe, &mobile, NULL) ||
+	    !g_ascii_string_to_unsigned(f[3], 10, 1, 100, &level, NULL) ||
+	    !g_ascii_string_to_unsigned(f[4], 10, 0, LF_FOE_RANK_CHAMPION, &rank, NULL) ||
+	    !g_ascii_string_to_unsigned(f[5], 10, 0, LF_FOE_AFFIX_MASK_ALL, &affixes, NULL) ||
+	    !g_ascii_string_to_unsigned(f[6], 10, 1, REVENANT_MAX_GRADE, &grade, NULL) ||
+	    enemies(self) == NULL || lf_enemy_catalog_lookup(enemies(self), (gint)mobile) == NULL ||
+	    (gint)mobile == LF_CRIME_CITY_WATCH_MOBILE) {
+		refuse(self, c->account, "that is no revenant");
+		return;
+	}
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Foe *)value)->alive && ((Foe *)value)->revenant != 0 &&
+		    g_strcmp0(((Foe *)value)->pursues, c->account) == 0) {
+			refuse(self, c->account, "your revenant stands already");
+			return;
+		}
+	/* no stronger than the character can have met */
+	level = MIN(level, (guint64)c->level + 2u * grade);
+	health_mult = (rank == LF_FOE_RANK_ELITE ? DELVE_ELITE_HEALTH
+	               : (rank == LF_FOE_RANK_CHAMPION ? DELVE_CHAMPION_HEALTH : 1.0)) * (1.0 + 0.15 * (gdouble)grade);
+	damage_mult = rank == LF_FOE_RANK_ELITE ? DELVE_ELITE_DAMAGE
+	              : (rank == LF_FOE_RANK_CHAMPION ? DELVE_CHAMPION_DAMAGE : 1.0);
+	for (foe_id = REVENANT_ID_BASE; foe_id < REVENANT_ID_BASE + 4096u; foe_id++)
+		if (!g_hash_table_contains(sim->foes, GUINT_TO_POINTER(foe_id)) &&
+		    !g_hash_table_contains(sim->doors, GUINT_TO_POINTER(foe_id)) &&
+		    !g_hash_table_contains(sim->containers, GUINT_TO_POINTER(foe_id)))
+			break;
+	g_variant_dict_init(&d, NULL);
+	g_variant_dict_insert(&d, "id", "u", foe_id);
+	g_variant_dict_insert(&d, "name", "s", f[1]);
+	g_variant_dict_insert(&d, "mobile", "i", (gint32)mobile);
+	g_variant_dict_insert(&d, "level", "u", (guint32)level);
+	g_variant_dict_insert(&d, "health", "u", (guint32)CLAMP(round((20.0 + 10.0 * (gdouble)level) * health_mult), 1.0,
+	                                                     (gdouble)PLAN_MAX_HEALTH));
+	g_variant_dict_insert(&d, "damage-min", "u", (guint32)ceil((1.0 + (gdouble)level / 2.0) * damage_mult));
+	g_variant_dict_insert(&d, "damage-max", "u", (guint32)ceil((3.0 + (gdouble)level) * damage_mult));
+	g_variant_dict_insert(&d, "x", "d", sim->spawn[0]);
+	g_variant_dict_insert(&d, "y", "d", sim->spawn[1]);
+	g_variant_dict_insert(&d, "z", "d", sim->spawn[2]);
+	g_variant_dict_insert(&d, "transient", "b", TRUE);
+	g_variant_dict_insert(&d, "rank", "u", (guint32)rank);
+	g_variant_dict_insert(&d, "affixes", "u", (guint32)(rank == LF_FOE_RANK_CHAMPION ? affixes : 0u));
+	g_variant_dict_insert(&d, "revenant", "u", (guint32)id);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&foes, g_variant_dict_end(&d));
+	if (!sim_add_foes(self, sim, g_variant_builder_end(&foes), &error)) {
+		refuse(self, c->account, "no revenant can stand here");
+		return;
+	}
+	foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(foe_id));
+	if (foe == NULL)
+		return;
+	g_free(foe->pursues);
+	foe->pursues = g_strdup(c->account);
+	g_free(foe->target);
+	foe->target = g_strdup(c->account);
+	send_event(self, c->account, LF_WORLD_EVENT_REVENANT, foe->entity, foe->name, "stands", (gint)id);
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: the town watch of ordinary fights                */
+
+/*
+ * M12's town watch online (server key town-watch, 0 by default: none):
+ * when a foe of a realm-run room of a town (a city, hamlet or village on
+ * the server's map; an exterior pixel or a building of it) takes a
+ * player for its target, town-watch guards of the watch (Daggerfall's
+ * city watch mobile) come in at the room's start as allies, the raids'
+ * town watch (M19): they fight the room's foes, never the players, and
+ * leave when no foe has fought a player there for WATCH_QUIET seconds.
+ * A room with a raid's watch already standing calls none.
+ */
+
+#define WATCH_ID_BASE (0x7fe00000u)
+#define WATCH_QUIET (30.0)
+#define WATCH_HEALTH (80)
+
+static gboolean
+room_is_town(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	g_autoptr(LfLocation) location = NULL;
+	LfOnlineSpaceKind kind;
+	guint region;
+	guint index;
+	gint x;
+	gint y;
+
+	if (sim->town >= 0)
+		return sim->town == 1;
+	sim->town = 0;
+	if (self->maps == NULL || !lf_online_room_key_parse(sim->key, &kind, &x, &y) ||
+	    kind == LF_ONLINE_SPACE_DUNGEON || g_str_has_prefix(sim->key, "interior:custom:") ||
+	    !lf_maps_file_find_location_at_map_pixel(self->maps, x, y, &region, &index, NULL))
+		return FALSE;
+	location = lf_maps_file_get_location(self->maps, region, index, NULL);
+	if (location != NULL) {
+		LfLocationType type;
+
+		type = lf_location_get_summary(location)->location_type;
+		if (type == LF_LOCATION_TYPE_TOWN_CITY || type == LF_LOCATION_TYPE_TOWN_HAMLET ||
+		    type == LF_LOCATION_TYPE_TOWN_VILLAGE)
+			sim->town = 1;
+	}
+	return sim->town == 1;
+}
+
+static void
+town_watch_call(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder foes;
+	guint wanted;
+	guint id;
+	guint i;
+
+	wanted = lf_server_config_get_town_watch(config(self));
+	if (wanted == 0 || sim->watch_called || sim->allies || !room_is_town(self, sim))
+		return;
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	for (id = WATCH_ID_BASE, i = 0; i < wanted && id < WATCH_ID_BASE + 4096u; id++) {
+		GVariantDict d;
+
+		if (g_hash_table_contains(sim->foes, GUINT_TO_POINTER(id)) ||
+		    g_hash_table_contains(sim->doors, GUINT_TO_POINTER(id)) ||
+		    g_hash_table_contains(sim->containers, GUINT_TO_POINTER(id)))
+			continue;
+		g_variant_dict_init(&d, NULL);
+		g_variant_dict_insert(&d, "id", "u", (guint32)id);
+		g_variant_dict_insert(&d, "name", "s", "Town Watch");
+		g_variant_dict_insert(&d, "mobile", "i", (gint32)LF_CRIME_CITY_WATCH_MOBILE);
+		g_variant_dict_insert(&d, "level", "u", 8u);
+		g_variant_dict_insert(&d, "health", "u", (guint32)WATCH_HEALTH);
+		g_variant_dict_insert(&d, "damage-min", "u", 3u);
+		g_variant_dict_insert(&d, "damage-max", "u", 10u);
+		g_variant_dict_insert(&d, "speed", "d", FOE_SPEED);
+		g_variant_dict_insert(&d, "x", "d", sim->spawn[0] + 0.5 * (gdouble)i);
+		g_variant_dict_insert(&d, "y", "d", sim->spawn[1]);
+		g_variant_dict_insert(&d, "z", "d", sim->spawn[2]);
+		g_variant_dict_insert(&d, "transient", "b", TRUE);
+		g_variant_dict_insert(&d, "ally", "b", TRUE);
+		g_variant_builder_add_value(&foes, g_variant_dict_end(&d));
+		i++;
+	}
+	if (!sim_add_foes(self, sim, g_variant_builder_end(&foes), &error)) {
+		g_warning("online server: the town watch of %s: %s", sim->key, error->message);
+		return;
+	}
+	sim->watch_called = TRUE;
+	sim->watch_quiet = 0.0;
+	broadcast_room(self, sim->key, LF_WORLD_EVENT_SCHEDULED, 0, "the town watch comes", NULL, 0, NULL);
+}
+
+/* the watch leaves a room quiet for WATCH_QUIET seconds */
+static void
+town_watch_tick(
+	LfServerWorld *self,
+	Sim           *sim,
+	gdouble        step
+){
+	g_autoptr(GArray) gone = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	guint i;
+
+	if (!sim->watch_called)
+		return;
+	sim->watch_quiet += step;
+	if (sim->watch_quiet < WATCH_QUIET)
+		return;
+	gone = g_array_new(FALSE, FALSE, sizeof(guint32));
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Foe *)value)->ally && ((Foe *)value)->id >= WATCH_ID_BASE &&
+		    ((Foe *)value)->id < WATCH_ID_BASE + 4096u)
+			g_array_append_val(gone, ((Foe *)value)->id);
+	for (i = 0; i < gone->len; i++)
+		lf_server_world_remove_foe(self, sim->key, g_array_index(gone, guint32, i));
+	sim->watch_called = FALSE;
+}
+
 /*
  * foe_tick:
  * One tick of a foe: keep its target while it is here, alive and not too
@@ -4963,6 +5410,28 @@ foe_tick(
 		return;
 	}
 
+	/* the gaps unit G5: the fire aura burns every living player near it once a second */
+	if ((foe->affixes & (1u << LF_FOE_AFFIX_FIRE_AURA)) != 0) {
+		foe->aura_clock += step;
+		if (foe->aura_clock >= LF_FOES_AURA_SECONDS) {
+			foe->aura_clock = fmod(foe->aura_clock, LF_FOES_AURA_SECONDS);
+			for (i = 0; i < players->len; i++) {
+				Character *c;
+				gdouble pos[3];
+				guint32 id;
+
+				c = character_get(self, (const gchar *)g_ptr_array_index(players, i));
+				if (c == NULL || c->dead || !lf_server_get_player_position(self->server, c->account, pos) ||
+				    distance(foe->pos, pos) > LF_FOES_AURA_RANGE)
+					continue;
+				id = foe->id;
+				player_take_damage(self, sim, c, foe, 1 + foe->level / 3, "aura");
+				if (g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id)) != foe)
+					return;
+			}
+		}
+	}
+
 	/* keep the current target while it is here, alive and not too far */
 	if (foe->target != NULL) {
 		Character *c;
@@ -4988,6 +5457,9 @@ foe_tick(
 			c = character_get(self, (const gchar *)g_ptr_array_index(players, i));
 			if (c == NULL || c->dead || !lf_server_get_player_position(self->server, c->account, pos))
 				continue;
+			/* the gaps unit G5: the law's guard fights its criminal only */
+			if (foe->pursues != NULL && g_strcmp0(foe->pursues, c->account) != 0)
+				continue;
 			d = distance(foe->pos, pos);
 			if (d <= best && room_sees(sim, foe->pos, pos)) {
 				best = d;
@@ -4995,9 +5467,14 @@ foe_tick(
 				memcpy(target_at, pos, sizeof(target_at));
 			}
 		}
-		if (victim != NULL)
+		if (victim != NULL) {
 			foe->target = g_strdup(victim->account);
+			/* the gaps unit G5: a fight in a town calls its watch */
+			town_watch_call(self, sim);
+		}
 	}
+	if (victim != NULL)
+		sim->watch_quiet = 0.0;
 	/* M19: no player to fight: a guard of the town watch near it */
 	if (victim == NULL && sim->allies)
 		quarry = foe_quarry(sim, foe, aggro);
@@ -5065,6 +5542,10 @@ sim_tick(
 	gint64 now;
 	guint i;
 
+	/* the gaps unit G5: the law's guards whose criminal is gone stand down,
+	 * a quiet town's watch leaves */
+	law_tick(self, sim);
+	town_watch_tick(self, sim, step);
 	players = lf_server_list_room_players(self->server, sim->key);
 	if (players->len == 0) {
 		if (sim->empty_since == 0)
@@ -5109,6 +5590,242 @@ sim_tick(
 /* ------------------------------------------------------------------ */
 /* Doors and containers                                               */
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: the realm's law and keys                         */
+
+/*
+ * With realm-law on, picking or bashing a locked door of a realm-run
+ * building (an "interior:X,Y:..." room, never a custom one or a dungeon:
+ * Daggerfall's dungeons have no law) is a crime when somebody sees it: a
+ * failure is attempted breaking and entering, a success breaking and
+ * entering.  Witnesses are the other living players of the room and the
+ * living guards of the town watch (M19's allies) that see the criminal
+ * (the room's sight mesh).  The criminal is told (crime, with the
+ * crime's nick: the game commits it in its own crime system, the
+ * classic legal reputation and court) with a signed "crime" receipt,
+ * the witnesses hear who it was, and realm-law-guards guards of the city
+ * watch (DFU's Knight_CityWatch) come in at the room's start for the
+ * criminal alone; they stand down when it leaves the room, dies or logs
+ * out.
+ */
+
+#define LAW_GUARD_ID_BASE (0x7ff00000u)
+#define LAW_GUARD_HEALTH (60)
+#define LAW_GUARD_DAMAGE_MIN (3)
+#define LAW_GUARD_DAMAGE_MAX (12)
+
+/* whether the realm character carries an item named @name (a key) */
+static gboolean
+character_holds_named(
+	Character   *c,
+	const gchar *name
+){
+	guint i;
+
+	for (i = 0; i < c->items->len; i++)
+		if (g_strcmp0(((Item *)g_ptr_array_index(c->items, i))->name, name) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+/* the guards of the law for @account in @sim */
+static guint
+law_guards_of(
+	Sim         *sim,
+	const gchar *account
+){
+	GHashTableIter iter;
+	gpointer value;
+	guint n;
+
+	n = 0;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Foe *)value)->alive && g_strcmp0(((Foe *)value)->pursues, account) == 0)
+			n++;
+	return n;
+}
+
+/* the city watch comes for @c */
+static void
+law_send_guards(
+	LfServerWorld *self,
+	Character     *c,
+	Sim           *sim
+){
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder foes;
+	GArray *ids;
+	guint wanted;
+	guint id;
+	guint i;
+
+	wanted = lf_server_config_get_realm_law_guards(config(self));
+	if (wanted == 0 || law_guards_of(sim, c->account) > 0)
+		return;
+	ids = g_array_new(FALSE, FALSE, sizeof(guint32));
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	for (id = LAW_GUARD_ID_BASE, i = 0; i < wanted && id < LAW_GUARD_ID_BASE + 4096u; id++) {
+		GVariantDict d;
+
+		if (g_hash_table_contains(sim->foes, GUINT_TO_POINTER(id)) ||
+		    g_hash_table_contains(sim->doors, GUINT_TO_POINTER(id)) ||
+		    g_hash_table_contains(sim->containers, GUINT_TO_POINTER(id)))
+			continue;
+		g_variant_dict_init(&d, NULL);
+		g_variant_dict_insert(&d, "id", "u", (guint32)id);
+		g_variant_dict_insert(&d, "name", "s", "City Watch");
+		g_variant_dict_insert(&d, "mobile", "i", (gint32)LF_CRIME_CITY_WATCH_MOBILE);
+		g_variant_dict_insert(&d, "level", "u", (guint32)MAX(c->level, 1u));
+		g_variant_dict_insert(&d, "health", "u", (guint32)(LAW_GUARD_HEALTH + 5 * c->level));
+		g_variant_dict_insert(&d, "damage-min", "u", (guint32)LAW_GUARD_DAMAGE_MIN);
+		g_variant_dict_insert(&d, "damage-max", "u", (guint32)LAW_GUARD_DAMAGE_MAX);
+		g_variant_dict_insert(&d, "speed", "d", FOE_SPEED);
+		g_variant_dict_insert(&d, "x", "d", sim->spawn[0] + 0.5 * (gdouble)i);
+		g_variant_dict_insert(&d, "y", "d", sim->spawn[1]);
+		g_variant_dict_insert(&d, "z", "d", sim->spawn[2]);
+		g_variant_dict_insert(&d, "transient", "b", TRUE);
+		g_variant_builder_add_value(&foes, g_variant_dict_end(&d));
+		g_array_append_val(ids, id);
+		i++;
+	}
+	if (!sim_add_foes(self, sim, g_variant_builder_end(&foes), &error)) {
+		g_warning("online server: the city watch: %s", error->message);
+		g_array_unref(ids);
+		return;
+	}
+	for (i = 0; i < ids->len; i++) {
+		Foe *guard;
+
+		guard = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(g_array_index(ids, guint32, i)));
+		if (guard == NULL)
+			continue;
+		g_free(guard->pursues);
+		guard->pursues = g_strdup(c->account);
+		g_free(guard->target);
+		guard->target = g_strdup(c->account);
+	}
+	g_array_unref(ids);
+}
+
+static void
+law_door_crime(
+	LfServerWorld *self,
+	Character     *c,
+	Sim           *sim,
+	gboolean       success
+){
+	g_autofree gchar *body = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	g_autoptr(GPtrArray) players = NULL;
+	GPtrArray *witnesses;
+	GHashTableIter iter;
+	gpointer value;
+	LfOnlineSpaceKind kind;
+	const gchar *nick;
+	gdouble at[3];
+	gdouble eye[3];
+	LfCrime crime;
+	guint i;
+
+	if (!lf_server_config_get_realm_law(config(self)) || sim == NULL ||
+	    !lf_online_room_key_parse(sim->key, &kind, NULL, NULL) || kind != LF_ONLINE_SPACE_INTERIOR ||
+	    g_str_has_prefix(sim->key, "interior:custom:") ||
+	    !lf_server_get_player_position(self->server, c->account, at))
+		return;
+	at[1] += 1.0;
+
+	/* --- who saw it: the other living players, the town watch --- */
+	witnesses = g_ptr_array_new();
+	players = lf_server_list_room_players(self->server, sim->key);
+	for (i = 0; i < players->len; i++) {
+		Character *other;
+
+		other = character_get(self, (const gchar *)g_ptr_array_index(players, i));
+		if (other == NULL || other == c || other->dead ||
+		    !lf_server_get_player_position(self->server, other->account, eye))
+			continue;
+		eye[1] += 1.6;
+		if (room_sees(sim, eye, at))
+			g_ptr_array_add(witnesses, other);
+	}
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *guard;
+
+		guard = (Foe *)value;
+		if (!guard->alive || !guard->ally)
+			continue;
+		eye[0] = guard->pos[0];
+		eye[1] = guard->pos[1] + 1.6;
+		eye[2] = guard->pos[2];
+		if (room_sees(sim, eye, at)) {
+			g_ptr_array_add(witnesses, NULL);
+			break;
+		}
+	}
+	if (witnesses->len == 0) {
+		g_ptr_array_unref(witnesses);
+		return;
+	}
+
+	/* --- the crime: told, signed, the witnesses told, the watch called --- */
+	crime = success ? LF_CRIME_BREAKING_AND_ENTERING : LF_CRIME_ATTEMPTED_BREAKING_AND_ENTERING;
+	nick = lf_enum_to_nick(LF_TYPE_CRIME, (gint)crime);
+	body = g_strdup_printf("account=%s;room=%s;crime=%s;witnesses=%u", c->account, sim->key, nick,
+	                       witnesses->len);
+	receipt = issue_receipt(self, c, "crime", body);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_CRIME, 0, nick, sim->key, 1);
+	for (i = 0; i < witnesses->len; i++) {
+		Character *other;
+
+		other = (Character *)g_ptr_array_index(witnesses, i);
+		if (other != NULL)
+			send_event(self, other->account, LF_WORLD_EVENT_CRIME,
+			           lf_server_get_player_entity_id(self->server, c->account), nick,
+			           lf_server_get_player_display_name(self->server, c->account), 0);
+	}
+	g_ptr_array_unref(witnesses);
+	self->stats.crimes++;
+	law_send_guards(self, c, sim);
+}
+
+/* the guards whose criminal left the room, died or logged out stand down */
+static void
+law_tick(
+	LfServerWorld *self,
+	Sim           *sim
+){
+	g_autoptr(GArray) gone = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	guint i;
+
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Foe *guard;
+		Character *c;
+
+		guard = (Foe *)value;
+		if (guard->pursues == NULL)
+			continue;
+		c = character_get(self, guard->pursues);
+		if (guard->alive && c != NULL && c->online && !c->dead &&
+		    g_strcmp0(lf_server_get_player_room(self->server, c->account), sim->key) == 0)
+			continue;
+		/* the gaps unit G5: a revenant left behind bides again */
+		if (guard->alive && guard->revenant != 0 && c != NULL && c->online)
+			send_event(self, c->account, LF_WORLD_EVENT_REVENANT, guard->entity, guard->name, "gone",
+			           (gint)guard->revenant);
+		if (gone == NULL)
+			gone = g_array_new(FALSE, FALSE, sizeof(guint32));
+		g_array_append_val(gone, guard->id);
+	}
+	for (i = 0; gone != NULL && i < gone->len; i++)
+		lf_server_world_remove_foe(self, sim->key, g_array_index(gone, guint32, i));
+}
+
 static void
 act_use(
 	LfServerWorld *self,
@@ -5130,6 +5847,17 @@ act_use(
 	door = (Door *)found;
 	if (distance(at, door->pos) > lf_server_config_get_melee_reach(config(self))) {
 		refuse(self, c->account, "too far away");
+		return;
+	}
+	/* the gaps unit G5: the realm item that is its key opens it (and the
+	 * lock stays open); a ghost carries nothing */
+	if (door->locked && door->key != NULL && !c->dead && character_holds_named(c, door->key)) {
+		door->lock = 0;
+		door->locked = FALSE;
+		door->open = TRUE;
+		sim_door_changed(sim, door);
+		publish_door(self, sim, door);
+		send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, door->key, "unlocked", 1);
 		return;
 	}
 	if (door->locked) {
@@ -5217,6 +5945,7 @@ act_pick(
 	if (!lf_random_success_roll(self->random, chance)) {
 		g_hash_table_replace(c->failed_picks, g_steal_pointer(&key), GUINT_TO_POINTER(skill));
 		refuse(self, c->account, "you fail to pick the lock");
+		law_door_crime(self, c, sim, FALSE);
 		return;
 	}
 	door->lock = 0;
@@ -5225,6 +5954,7 @@ act_pick(
 	sim_door_changed(sim, door);
 	publish_door(self, sim, door);
 	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "picked", 1);
+	law_door_crime(self, c, sim, TRUE);
 }
 
 /*
@@ -5241,6 +5971,7 @@ act_bash(
 ){
 	Sim *sim;
 	Door *door;
+	gboolean was_locked;
 
 	door = door_in_reach(self, c, target, &sim);
 	if (door == NULL)
@@ -5255,14 +5986,20 @@ act_bash(
 	if (door->lock >= LF_ACTION_DOOR_MAGIC_LOCK ||
 	    lf_random_dice100(self->random) > 20 - (gint)door->lock) {
 		refuse(self, c->account, "the door holds");
+		/* the gaps unit G5: bashing a locked door is the attempt */
+		if (door->locked)
+			law_door_crime(self, c, sim, FALSE);
 		return;
 	}
+	was_locked = door->locked;
 	door->lock = 0;
 	door->locked = FALSE;
 	door->open = TRUE;
 	sim_door_changed(sim, door);
 	publish_door(self, sim, door);
 	send_event(self, c->account, LF_WORLD_EVENT_DOOR, door->entity, NULL, "bashed", 1);
+	if (was_locked)
+		law_door_crime(self, c, sim, TRUE);
 }
 
 /* a container, or a slain foe's body: its gold and items */
@@ -5727,6 +6464,9 @@ respawn_tick(
 	gdouble there[3];
 	gboolean full;
 
+	/* the gaps unit G5: a spirit death waits for its release and rising */
+	if (c->spirit != LF_SPIRIT_STATE_ALIVE)
+		return;
 	if (!c->dead || c->respawn_never || now_us(self) < c->respawn_at_us)
 		return;
 	c->dead = FALSE;
@@ -5755,6 +6495,1037 @@ respawn_tick(
 		                          sim->spawn[2]);
 	send_event(self, c->account, LF_WORLD_EVENT_RESPAWNED, 0, NULL, NULL, (gint)c->health);
 	send_character(self, c);
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: the realm's WoW style death                      */
+
+/*
+ * With death-spirit on, a world death (a foe's blow, another player's
+ * lethal harm, a spell still running) does not stand the player up after
+ * respawn-seconds: the realm runs the WoW style death of
+ * docs/combat/death.org ("Online seam") itself.
+ *
+ *   died       the corpse is the player's authoritative place in its
+ *              room; the state is "dead" (the release prompt), the
+ *              death's serial its deaths count;
+ *   release    a dungeon (or an instance of one) puts the ghost at the
+ *              resurrection stone with the shortest walk over the room's
+ *              walk mesh (lf_spirit_stone_choose(), the straight line
+ *              without a mesh); elsewhere the spirit healer of the
+ *              server's map nearest the corpse's map pixel
+ *              (lf_spirit_healers_collect(), straight-line map pixels:
+ *              the server has no road network); without a map the
+ *              room's start; a signed "spirit-release" receipt names the
+ *              place;
+ *   ghost      still dead to the realm (foes ignore it, nothing is
+ *              accepted but doors, looking and the spirit's steps);
+ *   rise       at the corpse (the ghost in the corpse's room within
+ *              death-spirit-corpse-radius of it), at a stone or the
+ *              healer (a stone of the ghost's room within
+ *              death-spirit-healer-reach, or the healer's map pixel; the
+ *              sickness and the wear), or by another player's offer; a
+ *              signed "spirit-resurrect" receipt carries the health and
+ *              the penalties the realm applied;
+ *   once       every step names the death's serial: a step of an older
+ *              death is refused, a step done already is answered with
+ *              the same answer again (no second receipt, no second
+ *              choice);
+ *   stones     every dungeon room has its entrance stone (the room's
+ *              start) and checkpoint stones lit where a living player
+ *              walks 60 m from every stone (at most 48); the players of
+ *              a dungeon room are told its stones.
+ *
+ * The state is the character record's "spirit" section (v1).
+ */
+
+#define SPIRIT_CHECKPOINT_SPACING (60.0)
+#define SPIRIT_MAX_STONES (48)
+#define SPIRIT_TICK (1.0)
+/* the most stones one "stones" text lists (the event's text is 1024 bytes) */
+#define SPIRIT_STONES_TEXT (900)
+
+static gboolean
+spirit_enabled(LfServerWorld *self)
+{
+	return lf_server_config_get_death_spirit(config(self));
+}
+
+static gboolean
+spirit_room_is_dungeon(const gchar *key)
+{
+	LfOnlineSpaceKind kind;
+
+	return key != NULL && lf_online_room_key_parse(key, &kind, NULL, NULL) &&
+	       kind == LF_ONLINE_SPACE_DUNGEON;
+}
+
+static gdouble
+spirit_distance(
+	const gdouble *a,
+	const gdouble *b
+){
+	return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+	            (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+/* the stones of a running dungeon room, its entrance stone lit first */
+static GArray *
+spirit_stones(Sim *sim)
+{
+	if (sim == NULL || !spirit_room_is_dungeon(sim->key))
+		return NULL;
+	if (sim->stones == NULL) {
+		sim->stones = g_array_new(FALSE, FALSE, sizeof(gdouble));
+		g_array_append_vals(sim->stones, sim->spawn, 3);
+	}
+	return sim->stones;
+}
+
+/* "stones;room=KEY;at=x,y,z|x,y,z|..." for the players of the room */
+static gchar *
+spirit_stones_text(Sim *sim)
+{
+	GString *text;
+	GArray *stones;
+	guint i;
+
+	stones = spirit_stones(sim);
+	text = g_string_new("stones;room=");
+	g_string_append(text, sim->key);
+	g_string_append(text, ";at=");
+	for (i = 0; stones != NULL && i * 3 + 2 < stones->len; i++) {
+		if (text->len > SPIRIT_STONES_TEXT)
+			break;
+		g_string_append_printf(text, "%s%.2f,%.2f,%.2f", i > 0 ? "|" : "",
+		                       g_array_index(stones, gdouble, i * 3),
+		                       g_array_index(stones, gdouble, i * 3 + 1),
+		                       g_array_index(stones, gdouble, i * 3 + 2));
+	}
+	return g_string_free(text, FALSE);
+}
+
+static void
+spirit_send_stones(
+	LfServerWorld *self,
+	Sim           *sim,
+	const gchar   *account
+){
+	g_autofree gchar *text = NULL;
+	GArray *stones;
+
+	stones = spirit_stones(sim);
+	if (stones == NULL)
+		return;
+	text = spirit_stones_text(sim);
+	if (account != NULL)
+		send_event(self, account, LF_WORLD_EVENT_SPIRIT, 0, NULL, text, (gint)(stones->len / 3));
+	else
+		broadcast_room(self, sim->key, LF_WORLD_EVENT_SPIRIT, 0, NULL, text,
+		               (gint)(stones->len / 3), NULL);
+}
+
+/* the healers of the server's map (NULL without one) */
+static GPtrArray *
+spirit_healers(LfServerWorld *self)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (self->healers == NULL && !self->healers_tried && self->maps != NULL) {
+		self->healers_tried = TRUE;
+		self->healers = lf_spirit_healers_collect(self->maps, &error);
+		if (self->healers == NULL)
+			g_warning("online server: no spirit healers: %s", error->message);
+	}
+	return self->healers;
+}
+
+/* the state as "STEP;serial=N;state=S;..." (the fields of docs/online/world.org) */
+static gchar *
+spirit_text(
+	Character   *c,
+	const gchar *step
+){
+	g_autofree gchar *killer = NULL;
+	g_autofree gchar *home_name = NULL;
+	GString *text;
+
+	killer = clean_value(c->spirit_killer);
+	text = g_string_new(step);
+	g_string_append_printf(text, ";serial=%u;state=%s;killer=%s", c->spirit_serial,
+	                       lf_enum_to_nick(LF_TYPE_SPIRIT_STATE, (gint)c->spirit), killer);
+	if (c->corpse_room != NULL)
+		g_string_append_printf(text, ";corpse-room=%s;corpse=%.3f,%.3f,%.3f", c->corpse_room,
+		                       c->corpse[0], c->corpse[1], c->corpse[2]);
+	if (c->home_room != NULL) {
+		home_name = clean_value(c->home_name);
+		g_string_append_printf(text, ";home-room=%s;home=%.3f,%.3f,%.3f;home-kind=%s;home-name=%s;"
+		                       "map-x=%d;map-y=%d", c->home_room, c->home[0], c->home[1], c->home[2],
+		                       c->home_kind != NULL ? c->home_kind : "place", home_name,
+		                       c->home_map[0], c->home_map[1]);
+	}
+	return g_string_free(text, FALSE);
+}
+
+static void
+spirit_send(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *step,
+	const gchar   *name,
+	gint           number
+){
+	g_autofree gchar *text = NULL;
+
+	text = spirit_text(c, step);
+	send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)c->spirit_serial, name, text, number);
+}
+
+static void
+spirit_clear_offer(Character *c)
+{
+	g_clear_pointer(&c->offer_from, g_free);
+	g_clear_pointer(&c->offer_name, g_free);
+	c->offer_until = 0;
+}
+
+static void
+spirit_clear_home(Character *c)
+{
+	g_clear_pointer(&c->home_room, g_free);
+	g_clear_pointer(&c->home_name, g_free);
+	g_clear_pointer(&c->home_kind, g_free);
+	memset(c->home, 0, sizeof(c->home));
+	c->home_map[0] = -1;
+	c->home_map[1] = -1;
+}
+
+/*
+ * spirit_died:
+ * The world's death of @c in @room becomes the WoW style death: the
+ * corpse where the realm last had the player, the release prompt.
+ */
+static void
+spirit_died(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *room,
+	const gchar   *killer
+){
+	c->spirit = LF_SPIRIT_STATE_DEAD;
+	c->spirit_serial = c->deaths;
+	g_free(c->spirit_killer);
+	c->spirit_killer = g_strdup(killer != NULL ? killer : "");
+	g_free(c->corpse_room);
+	c->corpse_room = g_strdup(room != NULL ? room : lf_server_get_player_room(self->server, c->account));
+	if (!lf_server_get_player_position(self->server, c->account, c->corpse))
+		memset(c->corpse, 0, sizeof(c->corpse));
+	spirit_clear_home(c);
+	spirit_clear_offer(c);
+	c->travelling = FALSE;
+	c->dirty = TRUE;
+	spirit_send(self, c, "died", c->spirit_killer, 0);
+}
+
+/* the release in a dungeon: the stone with the shortest walk from the corpse */
+typedef struct {
+	LfServerWorld *world;
+	const gchar   *key;
+} SpiritPath;
+
+static gdouble
+spirit_path_length(
+	const gfloat *from,
+	const gfloat *to,
+	gpointer      user_data
+){
+	SpiritPath *data;
+	g_autofree gfloat *points = NULL;
+	gdouble a[3];
+	gdouble b[3];
+	gdouble first;
+	guint n;
+	gboolean has_level;
+
+	data = (SpiritPath *)user_data;
+	a[0] = from[0];
+	a[1] = from[1];
+	a[2] = from[2];
+	b[0] = to[0];
+	b[1] = to[1];
+	b[2] = to[2];
+	points = lf_server_world_find_path(data->world, data->key, a, b, &n, &has_level);
+	if (points == NULL || n == 0)
+		return -1.0;
+	first = sqrt(((gdouble)points[0] - a[0]) * ((gdouble)points[0] - a[0]) +
+	             ((gdouble)points[2] - a[2]) * ((gdouble)points[2] - a[2]));
+	return first + lf_spirit_path_points_length(points, n * 3);
+}
+
+static gboolean
+spirit_release_to_stone(
+	LfServerWorld *self,
+	Character     *c,
+	Sim           *sim
+){
+	g_autofree gfloat *positions = NULL;
+	GArray *stones;
+	SpiritPath data;
+	gfloat from[3];
+	gdouble length;
+	gboolean has_level;
+	guint n;
+	guint i;
+	gint index;
+
+	stones = spirit_stones(sim);
+	if (stones == NULL || stones->len < 3)
+		return FALSE;
+	n = stones->len / 3;
+	positions = g_new(gfloat, stones->len);
+	for (i = 0; i < stones->len; i++)
+		positions[i] = (gfloat)g_array_index(stones, gdouble, i);
+	from[0] = (gfloat)c->corpse[0];
+	from[1] = (gfloat)c->corpse[1];
+	from[2] = (gfloat)c->corpse[2];
+	data.world = self;
+	data.key = sim->key;
+	has_level = sim->level != NULL && lrg_nav_level_is_baked(sim->level);
+	index = lf_spirit_stone_choose(has_level ? spirit_path_length : NULL, &data, from, positions, n,
+	                               &length);
+	if (index < 0)
+		return FALSE;
+	g_free(c->home_room);
+	c->home_room = g_strdup(sim->key);
+	for (i = 0; i < 3; i++)
+		c->home[i] = g_array_index(stones, gdouble, (guint)index * 3 + i);
+	g_free(c->home_name);
+	c->home_name = g_strdup(index == 0 ? "the entrance stone" : "a resurrection stone");
+	g_free(c->home_kind);
+	c->home_kind = g_strdup("stone");
+	return TRUE;
+}
+
+/* elsewhere: the healer nearest the corpse's map pixel */
+static gboolean
+spirit_release_to_healer(
+	LfServerWorld *self,
+	Character     *c
+){
+	const LfSpiritHealer *healer;
+	GPtrArray *healers;
+	gint map_x;
+	gint map_y;
+
+	healers = spirit_healers(self);
+	if (healers == NULL || healers->len == 0 || c->corpse_room == NULL ||
+	    !lf_online_room_key_parse(c->corpse_room, NULL, &map_x, &map_y) ||
+	    g_str_has_prefix(c->corpse_room, "interior:custom:"))
+		return FALSE;
+	healer = lf_spirit_healer_choose(healers, NULL, map_x, map_y, NULL, NULL);
+	if (healer == NULL)
+		return FALSE;
+	g_free(c->home_room);
+	c->home_room = g_strdup_printf("exterior:%d,%d", healer->map_x, healer->map_y);
+	memset(c->home, 0, sizeof(c->home));
+	c->home_map[0] = healer->map_x;
+	c->home_map[1] = healer->map_y;
+	g_free(c->home_name);
+	c->home_name = g_strdup(healer->name);
+	g_free(c->home_kind);
+	c->home_kind = g_strdup("healer");
+	return TRUE;
+}
+
+static void
+spirit_release(
+	LfServerWorld *self,
+	Character     *c
+){
+	g_autofree gchar *body = NULL;
+	g_autofree gchar *name = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	Sim *sim;
+
+	sim = c->corpse_room != NULL ? (Sim *)g_hash_table_lookup(self->sims, c->corpse_room) : NULL;
+	spirit_clear_home(c);
+	if (!(spirit_room_is_dungeon(c->corpse_room) && spirit_release_to_stone(self, c, sim)) &&
+	    !spirit_release_to_healer(self, c)) {
+		/* a map without healers, or none at all: the room's start */
+		g_free(c->home_room);
+		c->home_room = g_strdup(c->corpse_room);
+		if (sim != NULL)
+			memcpy(c->home, sim->spawn, sizeof(c->home));
+		else
+			memcpy(c->home, c->corpse, sizeof(c->home));
+		g_free(c->home_name);
+		c->home_name = g_strdup("the place of the dead");
+		g_free(c->home_kind);
+		c->home_kind = g_strdup("place");
+	}
+	c->spirit = LF_SPIRIT_STATE_GHOST;
+	c->dirty = TRUE;
+	/* the ghost stands at a stone or the room's start at once; a healer
+	 * is reached by the client's own journey to its map pixel */
+	if (g_strcmp0(c->home_kind, "healer") != 0 &&
+	    g_strcmp0(lf_server_get_player_room(self->server, c->account), c->home_room) == 0)
+		lf_server_teleport_player(self->server, c->account, c->home[0], c->home[1], c->home[2]);
+	name = clean_value(c->home_name);
+	body = g_strdup_printf("account=%s;serial=%u;room=%s;kind=%s;name=%s;x=%.3f;y=%.3f;z=%.3f;"
+	                       "map-x=%d;map-y=%d", c->account, c->spirit_serial, c->home_room, c->home_kind,
+	                       name, c->home[0], c->home[1], c->home[2], c->home_map[0], c->home_map[1]);
+	receipt = issue_receipt(self, c, "spirit-release", body);
+	send_receipt(self, c, receipt);
+	spirit_send(self, c, "released", c->home_name, 0);
+	character_save(self, c);
+}
+
+/* every attribute the sickness lowers, at least 1 */
+static guint8
+character_attribute(
+	LfServerWorld *self,
+	Character     *c,
+	guint          i
+){
+	gint value;
+
+	value = (gint)c->attributes[i];
+	if (c->sick_until != 0 && now_unix(self) < c->sick_until)
+		value -= (gint)c->sick_attributes;
+	return (guint8)CLAMP(value, 1, 100);
+}
+
+/* the healer's wear on every worn realm item the realm can read */
+static guint
+spirit_wear(
+	LfServerWorld *self,
+	Character     *c,
+	guint          percent
+){
+	guint worn;
+	guint i;
+
+	worn = 0;
+	for (i = 0; self->templates != NULL && percent > 0 && i < c->items->len; i++) {
+		g_autoptr(LfItem) item = NULL;
+		Item *stored;
+		gint loss;
+		gint condition;
+
+		stored = (Item *)g_ptr_array_index(c->items, i);
+		if (!character_wears(c, stored->id))
+			continue;
+		item = lf_server_combat_item_from_state(self->templates, stored->state);
+		if (item == NULL || lf_item_get_max_condition(item) <= 0)
+			continue;
+		loss = MAX(lf_item_get_max_condition(item) * (gint)percent / 100, 1);
+		condition = lf_item_get_condition(item);
+		/* worn down, never broken by the resurrection itself */
+		lf_item_set_condition(item, MAX(condition - loss, MIN(condition, 1)));
+		g_bytes_unref(stored->state);
+		stored->state = lf_server_combat_item_state(item);
+		worn++;
+	}
+	return worn;
+}
+
+/*
+ * spirit_rise:
+ * @c rises (@how "corpse", "healer" or "offer") at @at (NULL: where it
+ * stands) in its room: the health, the penalties of a healer, the
+ * signed receipt, the answer kept for a repeated request.
+ */
+static void
+spirit_rise(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *how,
+	const gdouble *at
+){
+	g_autofree gchar *body = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	guint percent;
+	guint durability;
+	guint sickness;
+	guint attributes;
+	guint worn;
+
+	percent = lf_server_config_get_death_spirit_health(config(self));
+	durability = 0;
+	sickness = 0;
+	attributes = 0;
+	if (g_strcmp0(how, "healer") == 0) {
+		durability = lf_server_config_get_death_spirit_durability_loss(config(self));
+		sickness = lf_server_config_get_death_spirit_sickness_seconds(config(self));
+		attributes = lf_server_config_get_death_spirit_sickness_attributes(config(self));
+	}
+
+	/* --- alive: the realm's own vitals --- */
+	c->dead = FALSE;
+	c->pvp_dead = FALSE;
+	c->spirit = LF_SPIRIT_STATE_ALIVE;
+	c->health = MAX(c->max_health * percent / 100, 1u);
+	c->magicka = c->max_magicka * percent / 100;
+	if (c->body != NULL)
+		lf_effect_manager_clear(lf_entity_get_effects(c->body));
+	worn = spirit_wear(self, c, durability);
+	if (sickness > 0 && attributes > 0) {
+		c->sick_until = now_unix(self) + (gint64)sickness;
+		c->sick_attributes = attributes;
+	}
+	c->body_stale = TRUE;
+	if (at != NULL)
+		lf_server_teleport_player(self->server, c->account, at[0], at[1], at[2]);
+
+	/* --- signed, and kept for a repeated request --- */
+	body = g_strdup_printf("account=%s;serial=%u;how=%s;health=%u;durability=%u;worn=%u;sickness=%u;"
+	                       "attributes=%u", c->account, c->spirit_serial, how, percent, durability, worn,
+	                       sickness, attributes);
+	receipt = issue_receipt(self, c, "spirit-resurrect", body);
+	g_free(c->risen);
+	c->risen = g_strdup_printf("risen;serial=%u;state=alive;how=%s;health=%u;durability=%u;sickness=%u;"
+	                           "attributes=%u", c->spirit_serial, how, percent, durability, sickness,
+	                           attributes);
+	c->risen_serial = c->spirit_serial;
+	g_clear_pointer(&c->corpse_room, g_free);
+	spirit_clear_home(c);
+	spirit_clear_offer(c);
+	c->dirty = TRUE;
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)c->spirit_serial, how, c->risen,
+	           (gint)c->health);
+	send_character(self, c);
+	character_save(self, c);
+}
+
+/* whether @c's step names the death that runs (or the one just risen from) */
+static gboolean
+spirit_serial_ok(
+	LfServerWorld *self,
+	Character     *c,
+	guint          serial
+){
+	if (serial == c->spirit_serial)
+		return TRUE;
+	refuse(self, c->account, "that death is over");
+	return FALSE;
+}
+
+/* a request done already is answered with the same answer (exactly once) */
+static gboolean
+spirit_repeated(
+	LfServerWorld *self,
+	Character     *c,
+	const gchar   *request,
+	guint          serial
+){
+	if (c->spirit == LF_SPIRIT_STATE_ALIVE && c->risen != NULL && serial == c->risen_serial &&
+	    g_strcmp0(request, "release") != 0 && g_strcmp0(request, "decline") != 0) {
+		send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)serial, "", c->risen,
+		           (gint)c->health);
+		return TRUE;
+	}
+	if (g_strcmp0(request, "release") == 0 && serial == c->spirit_serial &&
+	    (c->spirit == LF_SPIRIT_STATE_GHOST ||
+	     (c->spirit == LF_SPIRIT_STATE_ALIVE && serial == c->risen_serial && c->risen != NULL))) {
+		if (c->spirit == LF_SPIRIT_STATE_GHOST)
+			spirit_send(self, c, "released", c->home_name, 0);
+		else
+			send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)serial, "", c->risen,
+			           (gint)c->health);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* the offer of @c to resurrect the dead player @target */
+static void
+spirit_offer(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target
+){
+	const gchar *account;
+	const gchar *room;
+	Character *dead;
+	gdouble here[3];
+	guint seconds;
+
+	if (c->dead) {
+		refuse(self, c->account, "the dead cannot raise the dead");
+		return;
+	}
+	account = target != 0 ? lf_server_find_player_by_entity(self->server, target) : NULL;
+	dead = account != NULL ? character_get(self, account) : NULL;
+	/* no target: the nearest body of the room within reach */
+	if (target == 0 && lf_server_get_player_position(self->server, c->account, here)) {
+		GHashTableIter iter;
+		gpointer value;
+		gdouble best;
+
+		best = lf_server_config_get_death_spirit_corpse_radius(config(self));
+		room = lf_server_get_player_room(self->server, c->account);
+		g_hash_table_iter_init(&iter, self->characters);
+		while (g_hash_table_iter_next(&iter, NULL, &value)) {
+			Character *other;
+
+			other = (Character *)value;
+			if (other == c || !other->online || other->spirit == LF_SPIRIT_STATE_ALIVE ||
+			    g_strcmp0(other->corpse_room, room) != 0 || spirit_distance(here, other->corpse) > best)
+				continue;
+			best = spirit_distance(here, other->corpse);
+			dead = other;
+		}
+	}
+	if (dead == NULL || dead == c || dead->spirit == LF_SPIRIT_STATE_ALIVE) {
+		refuse(self, c->account, "nobody dead to raise there");
+		return;
+	}
+	room = lf_server_get_player_room(self->server, c->account);
+	if (g_strcmp0(room, dead->corpse_room) != 0 ||
+	    !lf_server_get_player_position(self->server, c->account, here) ||
+	    spirit_distance(here, dead->corpse) > lf_server_config_get_death_spirit_corpse_radius(config(self))) {
+		refuse(self, c->account, "stand by the body to raise it");
+		return;
+	}
+	seconds = lf_server_config_get_death_spirit_offer_seconds(config(self));
+	g_free(dead->offer_from);
+	dead->offer_from = g_strdup(c->account);
+	g_free(dead->offer_name);
+	dead->offer_name = g_strdup(lf_server_get_player_display_name(self->server, c->account));
+	dead->offer_until = seconds > 0 ? now_unix(self) + (gint64)seconds : 0;
+	dead->dirty = TRUE;
+	spirit_send(self, dead, "offer", dead->offer_name, (gint)seconds);
+	send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)dead->spirit_serial, dead->name,
+	           "offered", (gint)seconds);
+}
+
+/* M19 instances: a ghost goes back into the instance its corpse lies in */
+static void
+spirit_rejoin(
+	LfServerWorld *self,
+	Character     *c
+){
+	g_autofree gchar *text = NULL;
+	const gchar *instance;
+
+	if (c->spirit != LF_SPIRIT_STATE_GHOST || c->corpse_room == NULL ||
+	    lf_online_room_key_get_instance(c->corpse_room) == NULL) {
+		refuse(self, c->account, "your corpse lies in no instance");
+		return;
+	}
+	instance = lf_server_get_finder(self->server) != NULL
+	           ? lf_server_finder_get_instance_room(lf_server_get_finder(self->server), c->account) : NULL;
+	if (g_strcmp0(instance, c->corpse_room) != 0) {
+		refuse(self, c->account, "That place is gone");
+		return;
+	}
+	text = g_strdup_printf("rejoin;serial=%u;room=%s", c->spirit_serial, c->corpse_room);
+	send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)c->spirit_serial, NULL, text, 0);
+}
+
+/* the "spirit" world action */
+static void
+act_spirit(
+	LfServerWorld *self,
+	Character     *c,
+	guint64        target,
+	const gchar   *request,
+	guint          serial
+){
+	const gchar *room;
+	gdouble here[3];
+	gboolean placed;
+
+	if (!spirit_enabled(self) && c->spirit == LF_SPIRIT_STATE_ALIVE) {
+		refuse(self, c->account, "death on this realm is not a ghost's");
+		return;
+	}
+	if (g_strcmp0(request, "offer") == 0) {
+		spirit_offer(self, c, target);
+		return;
+	}
+	if (g_strcmp0(request, "state") == 0) {
+		if (c->spirit != LF_SPIRIT_STATE_ALIVE)
+			spirit_send(self, c, "state", c->spirit_killer, 0);
+		return;
+	}
+	if (g_strcmp0(request, "rejoin") == 0) {
+		spirit_rejoin(self, c);
+		return;
+	}
+	if (spirit_repeated(self, c, request, serial))
+		return;
+	if (c->spirit == LF_SPIRIT_STATE_ALIVE) {
+		refuse(self, c->account, "you are not dead");
+		return;
+	}
+	if (!spirit_serial_ok(self, c, serial))
+		return;
+	room = lf_server_get_player_room(self->server, c->account);
+	placed = lf_server_get_player_position(self->server, c->account, here);
+
+	if (g_strcmp0(request, "release") == 0) {
+		if (c->spirit != LF_SPIRIT_STATE_DEAD) {
+			refuse(self, c->account, "there is no spirit to release");
+			return;
+		}
+		spirit_release(self, c);
+		return;
+	}
+	if (g_strcmp0(request, "decline") == 0) {
+		if (c->offer_from != NULL)
+			send_event(self, c->offer_from, LF_WORLD_EVENT_SPIRIT, (guint64)c->spirit_serial, c->name,
+			           "declined", 0);
+		spirit_clear_offer(c);
+		c->dirty = TRUE;
+		spirit_send(self, c, "declined", NULL, 0);
+		return;
+	}
+	if (g_strcmp0(request, "accept") == 0) {
+		if (c->offer_from == NULL || (c->offer_until != 0 && now_unix(self) >= c->offer_until)) {
+			spirit_clear_offer(c);
+			refuse(self, c->account, "nobody offers to resurrect you");
+			return;
+		}
+		/* the dead rise at their corpse, a ghost where it stands */
+		spirit_rise(self, c, "offer", c->spirit == LF_SPIRIT_STATE_DEAD &&
+		            g_strcmp0(room, c->corpse_room) == 0 ? c->corpse : NULL);
+		return;
+	}
+	if (c->spirit != LF_SPIRIT_STATE_GHOST) {
+		refuse(self, c->account, "release your spirit first");
+		return;
+	}
+	if (g_strcmp0(request, "corpse") == 0) {
+		if (!placed || g_strcmp0(room, c->corpse_room) != 0 ||
+		    spirit_distance(here, c->corpse) > lf_server_config_get_death_spirit_corpse_radius(config(self))) {
+			refuse(self, c->account, "your corpse is too far away");
+			return;
+		}
+		spirit_rise(self, c, "corpse", c->corpse);
+		return;
+	}
+	if (g_strcmp0(request, "healer") == 0) {
+		gdouble reach;
+		gboolean ok;
+
+		reach = lf_server_config_get_death_spirit_healer_reach(config(self));
+		ok = FALSE;
+		if (g_strcmp0(c->home_kind, "healer") == 0)
+			/* the healer stands at the arrival of its map pixel (the client's frame) */
+			ok = g_strcmp0(room, c->home_room) == 0;
+		else if (placed && g_strcmp0(room, c->home_room) == 0 && spirit_distance(here, c->home) <= reach)
+			ok = TRUE;
+		if (!ok && placed && room != NULL) {
+			GArray *stones;
+			guint i;
+
+			/* any stone of the room the ghost stands at */
+			stones = spirit_stones((Sim *)g_hash_table_lookup(self->sims, room));
+			for (i = 0; stones != NULL && i * 3 + 2 < stones->len && !ok; i++)
+				ok = spirit_distance(here, &g_array_index(stones, gdouble, i * 3)) <= reach;
+		}
+		if (!ok) {
+			refuse(self, c->account, "you are not at a spirit healer");
+			return;
+		}
+		spirit_rise(self, c, "healer", NULL);
+		return;
+	}
+	refuse(self, c->account, "no such step");
+}
+
+/*
+ * spirit_tick:
+ * Once a second: offers run out, the sickness ends, the players of a
+ * dungeon room hear its stones when they come in, and the living light
+ * checkpoint stones as they walk.
+ */
+static void
+spirit_tick(
+	LfServerWorld *self,
+	gdouble        step
+){
+	GHashTableIter iter;
+	gpointer value;
+	gint64 now;
+
+	self->spirit_clock += step;
+	if (self->spirit_clock < SPIRIT_TICK)
+		return;
+	self->spirit_clock = 0.0;
+	now = now_unix(self);
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Character *c;
+		const gchar *room;
+		Sim *sim;
+		GArray *stones;
+		gdouble here[3];
+		gdouble nearest;
+		guint i;
+
+		c = (Character *)value;
+		if (!c->online)
+			continue;
+		if (c->offer_from != NULL && c->offer_until != 0 && now >= c->offer_until) {
+			spirit_clear_offer(c);
+			c->dirty = TRUE;
+			spirit_send(self, c, "declined", NULL, 0);
+		}
+		if (c->sick_until != 0 && now >= c->sick_until) {
+			c->sick_until = 0;
+			c->sick_attributes = 0;
+			c->body_stale = TRUE;
+			c->dirty = TRUE;
+			send_event(self, c->account, LF_WORLD_EVENT_SPIRIT, (guint64)c->spirit_serial, NULL,
+			           "well;state=alive", 0);
+		}
+		if (!spirit_enabled(self))
+			continue;
+		room = lf_server_get_player_room(self->server, c->account);
+		sim = room != NULL ? (Sim *)g_hash_table_lookup(self->sims, room) : NULL;
+		stones = spirit_stones(sim);
+		if (stones == NULL)
+			continue;
+		if (g_strcmp0(c->spirit_room, room) != 0) {
+			g_free(c->spirit_room);
+			c->spirit_room = g_strdup(room);
+			spirit_send_stones(self, sim, c->account);
+		}
+		if (c->dead || stones->len / 3 >= SPIRIT_MAX_STONES ||
+		    !lf_server_get_player_position(self->server, c->account, here))
+			continue;
+		nearest = G_MAXDOUBLE;
+		for (i = 0; i * 3 + 2 < stones->len; i++)
+			nearest = MIN(nearest, spirit_distance(here, &g_array_index(stones, gdouble, i * 3)));
+		if (nearest > SPIRIT_CHECKPOINT_SPACING) {
+			g_array_append_vals(stones, here, 3);
+			spirit_send_stones(self, sim, NULL);
+		}
+	}
+}
+
+/* the "spirit" section of the character record (v1) */
+static GVariant *
+character_spirit(Character *c)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "state", "s", lf_enum_to_nick(LF_TYPE_SPIRIT_STATE, (gint)c->spirit));
+	g_variant_dict_insert(&dict, "serial", "u", (guint32)c->spirit_serial);
+	g_variant_dict_insert(&dict, "killer", "s", c->spirit_killer != NULL ? c->spirit_killer : "");
+	g_variant_dict_insert(&dict, "corpse", "(sddd)", c->corpse_room != NULL ? c->corpse_room : "",
+	                      c->corpse[0], c->corpse[1], c->corpse[2]);
+	g_variant_dict_insert(&dict, "home", "(sddd)", c->home_room != NULL ? c->home_room : "",
+	                      c->home[0], c->home[1], c->home[2]);
+	g_variant_dict_insert(&dict, "home-map", "(ii)", (gint32)c->home_map[0], (gint32)c->home_map[1]);
+	g_variant_dict_insert(&dict, "home-name", "s", c->home_name != NULL ? c->home_name : "");
+	g_variant_dict_insert(&dict, "home-kind", "s", c->home_kind != NULL ? c->home_kind : "");
+	g_variant_dict_insert(&dict, "offer-from", "s", c->offer_from != NULL ? c->offer_from : "");
+	g_variant_dict_insert(&dict, "offer-name", "s", c->offer_name != NULL ? c->offer_name : "");
+	g_variant_dict_insert(&dict, "offer-until", "x", (gint64)c->offer_until);
+	g_variant_dict_insert(&dict, "sick-until", "x", (gint64)c->sick_until);
+	g_variant_dict_insert(&dict, "sick-attributes", "u", (guint32)c->sick_attributes);
+	g_variant_dict_insert(&dict, "risen-serial", "u", (guint32)c->risen_serial);
+	g_variant_dict_insert(&dict, "risen", "s", c->risen != NULL ? c->risen : "");
+	return g_variant_dict_end(&dict);
+}
+
+static gboolean
+spirit_room_ok(const gchar *room)
+{
+	return room[0] == '\0' || lf_online_room_key_parse(room, NULL, NULL, NULL);
+}
+
+/*
+ * character_load_spirit:
+ * Reads the "spirit" section of a stored character record.  A record
+ * without it (written before the gaps unit G5) holds a living
+ * character; a broken one is skipped whole (the character lives, a
+ * warning is logged): it costs the death, never the character.
+ */
+static gboolean
+character_load_spirit(
+	Character  *c,
+	GVariant   *record,
+	GError    **error
+){
+	g_autoptr(GVariant) spirit = NULL;
+	const gchar *state;
+	const gchar *killer;
+	const gchar *corpse_room;
+	const gchar *home_room;
+	const gchar *home_name;
+	const gchar *home_kind;
+	const gchar *offer_from;
+	const gchar *offer_name;
+	const gchar *risen;
+	gdouble corpse[3];
+	gdouble home[3];
+	gint32 map[2];
+	gint64 offer_until;
+	gint64 sick_until;
+	guint32 sick_attributes;
+	guint32 serial;
+	guint32 risen_serial;
+	gint value;
+
+	spirit = g_variant_lookup_value(record, "spirit", G_VARIANT_TYPE_VARDICT);
+	if (spirit == NULL)
+		return TRUE;
+	if (!g_variant_lookup(spirit, "state", "&s", &state) ||
+	    !g_variant_lookup(spirit, "serial", "u", &serial) ||
+	    !g_variant_lookup(spirit, "killer", "&s", &killer) ||
+	    !g_variant_lookup(spirit, "corpse", "(&sddd)", &corpse_room, &corpse[0], &corpse[1], &corpse[2]) ||
+	    !g_variant_lookup(spirit, "home", "(&sddd)", &home_room, &home[0], &home[1], &home[2]) ||
+	    !g_variant_lookup(spirit, "home-map", "(ii)", &map[0], &map[1]) ||
+	    !g_variant_lookup(spirit, "home-name", "&s", &home_name) ||
+	    !g_variant_lookup(spirit, "home-kind", "&s", &home_kind) ||
+	    !g_variant_lookup(spirit, "offer-from", "&s", &offer_from) ||
+	    !g_variant_lookup(spirit, "offer-name", "&s", &offer_name) ||
+	    !g_variant_lookup(spirit, "offer-until", "x", &offer_until) ||
+	    !g_variant_lookup(spirit, "sick-until", "x", &sick_until) ||
+	    !g_variant_lookup(spirit, "sick-attributes", "u", &sick_attributes) ||
+	    !g_variant_lookup(spirit, "risen-serial", "u", &risen_serial) ||
+	    !g_variant_lookup(spirit, "risen", "&s", &risen)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "spirit section: a field is missing");
+		return FALSE;
+	}
+	if (!lf_enum_from_nick(LF_TYPE_SPIRIT_STATE, state, &value) || !spirit_room_ok(corpse_room) ||
+	    !spirit_room_ok(home_room) || !isfinite(corpse[0]) || !isfinite(corpse[1]) || !isfinite(corpse[2]) ||
+	    !isfinite(home[0]) || !isfinite(home[1]) || !isfinite(home[2]) || sick_attributes > 50 ||
+	    (value != (gint)LF_SPIRIT_STATE_ALIVE && corpse_room[0] == '\0') ||
+	    (value == (gint)LF_SPIRIT_STATE_GHOST && home_room[0] == '\0') ||
+	    (home_kind[0] != '\0' && g_strcmp0(home_kind, "stone") != 0 && g_strcmp0(home_kind, "healer") != 0 &&
+	     g_strcmp0(home_kind, "place") != 0)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "spirit section: a field is out of range");
+		return FALSE;
+	}
+	c->spirit = (LfSpiritState)value;
+	c->spirit_serial = serial;
+	c->spirit_killer = g_strdup(killer);
+	c->corpse_room = corpse_room[0] != '\0' ? g_strdup(corpse_room) : NULL;
+	memcpy(c->corpse, corpse, sizeof(corpse));
+	c->home_room = home_room[0] != '\0' ? g_strdup(home_room) : NULL;
+	memcpy(c->home, home, sizeof(home));
+	c->home_map[0] = map[0];
+	c->home_map[1] = map[1];
+	c->home_name = home_name[0] != '\0' ? g_strdup(home_name) : NULL;
+	c->home_kind = home_kind[0] != '\0' ? g_strdup(home_kind) : NULL;
+	c->offer_from = offer_from[0] != '\0' ? g_strdup(offer_from) : NULL;
+	c->offer_name = offer_name[0] != '\0' ? g_strdup(offer_name) : NULL;
+	c->offer_until = offer_until;
+	c->sick_until = sick_until;
+	c->sick_attributes = sick_attributes;
+	c->risen_serial = risen_serial;
+	c->risen = risen[0] != '\0' ? g_strdup(risen) : NULL;
+	/* the dead stay dead across a log-out and a restart */
+	if (c->spirit != LF_SPIRIT_STATE_ALIVE) {
+		c->dead = TRUE;
+		c->health = 0;
+	}
+	return TRUE;
+}
+
+GVariant *
+lf_server_world_get_spirit(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	c = account != NULL ? character_get(self, account) : NULL;
+	return c != NULL ? g_variant_ref_sink(character_spirit(c)) : NULL;
+}
+
+gboolean
+lf_server_world_holds_corpse(
+	LfServerWorld  *self,
+	const gchar    *key,
+	const gchar   **out_account
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	if (out_account != NULL)
+		*out_account = NULL;
+	if (key == NULL)
+		return FALSE;
+	g_hash_table_iter_init(&iter, self->characters);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Character *c;
+
+		c = (Character *)value;
+		if (c->spirit != LF_SPIRIT_STATE_ALIVE && g_strcmp0(c->corpse_room, key) == 0) {
+			if (out_account != NULL)
+				*out_account = c->account;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+gboolean
+lf_server_world_add_stone(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *position
+){
+	GArray *stones;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	stones = spirit_stones(sim);
+	if (stones == NULL || stones->len / 3 >= SPIRIT_MAX_STONES || !isfinite(position[0]) ||
+	    !isfinite(position[1]) || !isfinite(position[2]))
+		return FALSE;
+	g_array_append_vals(stones, position, 3);
+	spirit_send_stones(self, sim, NULL);
+	return TRUE;
+}
+
+guint64
+lf_server_world_get_door_entity(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+){
+	Door *door;
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	door = sim != NULL ? (Door *)g_hash_table_lookup(sim->doors, GUINT_TO_POINTER(id)) : NULL;
+	return door != NULL ? door->entity : 0;
+}
+
+GArray *
+lf_server_world_get_stones(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	GArray *stones;
+	GArray *out;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	stones = spirit_stones(key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL);
+	if (stones == NULL)
+		return NULL;
+	out = g_array_sized_new(FALSE, FALSE, sizeof(gdouble), stones->len);
+	g_array_append_vals(out, stones->data, stones->len);
+	return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -7191,6 +8962,9 @@ lf_server_world_send_letter(
 	}
 	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
 	                                     account, NULL);
+	/* the gaps unit G5: a guest's letter is held for its next log-in */
+	if (record == NULL && account_is_guest(account))
+		return lf_server_world_hold_guest_award(self, account, gold, NULL, subject);
 	if (record == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s has no stored realm character (a guest)",
 		            account);
@@ -7504,10 +9278,13 @@ world_handle(
 		guint32 number;
 
 		g_variant_get(payload, "(yt&su)", &action, &target, &text, &number);
-		/* the dead act no more until they stand again */
+		/* the dead act no more until they stand again; the gaps unit G5:
+		 * the spirit's steps are theirs, and a ghost passes doors */
 		if (c->dead && action != LF_WORLD_ACTION_CHARACTER && action != LF_WORLD_ACTION_INSPECT &&
-		    action != LF_WORLD_ACTION_MAIL_LIST) {
-			refuse(self, account, "you are dead");
+		    action != LF_WORLD_ACTION_MAIL_LIST && action != LF_WORLD_ACTION_SPIRIT &&
+		    !(action == LF_WORLD_ACTION_USE && c->spirit == LF_SPIRIT_STATE_GHOST)) {
+			refuse(self, account, c->spirit == LF_SPIRIT_STATE_GHOST ? "a ghost touches nothing"
+			                                                          : "you are dead");
 			return TRUE;
 		}
 		switch ((LfWorldAction)action) {
@@ -7577,6 +9354,14 @@ world_handle(
 		case LF_WORLD_ACTION_CONTENT:
 			/* LfServerContent answers it first when the realm runs the big content */
 			refuse(self, account, "this realm has no big content");
+			break;
+		case LF_WORLD_ACTION_SPIRIT:
+			/* the gaps unit G5: a step of the realm's WoW style death */
+			act_spirit(self, c, target, text, (guint)number);
+			break;
+		case LF_WORLD_ACTION_REVENANT:
+			/* the gaps unit G5: the player's revenant stands in the room */
+			act_revenant(self, c, text);
 			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
@@ -7758,7 +9543,9 @@ lf_server_world_tick(
 		rest_tick(self, c, step);
 		travel_tick(self, c, step);
 		respawn_tick(self, c);
+		room_wake(self, c);
 	}
+	spirit_tick(self, step);
 	mail_tick(self);
 
 	if (now - self->last_clock_us >= CLOCK_EVERY_US) {
@@ -7847,6 +9634,132 @@ lf_server_world_advance(
 }
 
 /* ------------------------------------------------------------------ */
+/* The gaps unit G5: awards held for guests away                      */
+
+/*
+ * A guest has no stored realm character and so no mailbox: a reward it
+ * earned while away (a raid it fought in, a finder run it left before
+ * the end) would be lost.  The realm holds it instead, in memory, under
+ * the guest's account, for guest-token-seconds from when it was earned
+ * (as long as the guest's token can bring the same account back); the
+ * guest's next log-in with that token is paid with a signed reward
+ * receipt, and told.  A guest that never comes back in that time, or a
+ * restart of the server (guest tokens do not outlive it either), loses
+ * it.  lf_server_world_send_realm_mail() and lf_server_world_mail_reward()
+ * hold a guest's letter this way.
+ */
+
+typedef struct {
+	guint     gold;
+	GVariant *items;     /* a(syuay), nullable */
+	gchar    *reason;
+	gint64    expires;   /* Unix seconds */
+} GuestAward;
+
+static void
+guest_award_free(gpointer data)
+{
+	GuestAward *award;
+
+	award = (GuestAward *)data;
+	g_clear_pointer(&award->items, g_variant_unref);
+	g_free(award->reason);
+	g_free(award);
+}
+
+static gboolean
+account_is_guest(const gchar *account)
+{
+	return account != NULL && g_str_has_prefix(account, "guest-") && lf_online_account_is_valid(account);
+}
+
+gboolean
+lf_server_world_hold_guest_award(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+){
+	g_autoptr(GVariant) owned = NULL;
+	GuestAward *award;
+	GPtrArray *list;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	if (items != NULL)
+		owned = g_variant_ref_sink(items);
+	if (!account_is_guest(account) || gold > LF_WORLD_MAX_GOLD ||
+	    (owned != NULL && !g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)"))))
+		return FALSE;
+	if (gold == 0 && (owned == NULL || g_variant_n_children(owned) == 0))
+		return TRUE;
+	if (self->guest_awards == NULL)
+		self->guest_awards = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+		                                           (GDestroyNotify)g_ptr_array_unref);
+	list = (GPtrArray *)g_hash_table_lookup(self->guest_awards, account);
+	if (list == NULL) {
+		list = g_ptr_array_new_with_free_func(guest_award_free);
+		g_hash_table_replace(self->guest_awards, g_strdup(account), list);
+	}
+	award = g_new0(GuestAward, 1);
+	award->gold = gold;
+	award->items = owned != NULL ? g_variant_ref(owned) : NULL;
+	award->reason = g_strdup(reason != NULL ? reason : "the realm");
+	award->expires = now_unix(self) + (gint64)lf_server_config_get_guest_token_seconds(config(self));
+	g_ptr_array_add(list, award);
+	return TRUE;
+}
+
+guint
+lf_server_world_count_guest_awards(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	GPtrArray *list;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	list = self->guest_awards != NULL && account != NULL
+	       ? (GPtrArray *)g_hash_table_lookup(self->guest_awards, account) : NULL;
+	return list != NULL ? list->len : 0;
+}
+
+/* a guest back with its token: what it is owed, paid (the expired dropped) */
+static void
+guest_awards_deliver(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	g_autoptr(GPtrArray) list = NULL;
+	gpointer stolen;
+	gint64 now;
+	guint i;
+
+	if (self->guest_awards == NULL ||
+	    !g_hash_table_steal_extended(self->guest_awards, account, &stolen, (gpointer *)&list))
+		return;
+	g_free(stolen);
+	now = now_unix(self);
+	for (i = 0; i < list->len; i++) {
+		g_autofree gchar *text = NULL;
+		GuestAward *award;
+
+		award = (GuestAward *)g_ptr_array_index(list, i);
+		if (now >= award->expires)
+			continue;
+		if (!lf_server_world_grant_reward(self, account, award->gold,
+		                                  award->items != NULL ? g_variant_ref(award->items) : NULL,
+		                                  award->reason))
+			continue;
+		text = g_strdup_printf("While you were away %s paid you %u gold%s.", award->reason, award->gold,
+		                       award->items != NULL && g_variant_n_children(award->items) > 0
+		                       ? " and the spoils" : "");
+		send_event(self, account, LF_WORLD_EVENT_MAIL, 0, "The realm", text, 0);
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* Players come and go                                                */
 
 static void
@@ -7878,6 +9791,11 @@ on_player_joined(
 			if (section != NULL)
 				character_load_section(self, c, section, inventory);
 			character_load_progress(c, record);
+			/* the gaps unit G5: a broken death is skipped, never the character */
+			if (!character_load_spirit(c, record, &error)) {
+				g_warning("online server: character %s: %s", account, error->message);
+				g_clear_error(&error);
+			}
 		} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
 			/* never replace a character the server cannot read */
 			g_warning("online server: character %s: %s", account, error->message);
@@ -7894,6 +9812,12 @@ on_player_joined(
 	send_clock(self, account);
 	send_weather(self, account);
 	send_character(self, c);
+	/* the gaps unit G5: a death that was running runs on */
+	if (c->spirit != LF_SPIRIT_STATE_ALIVE)
+		spirit_send(self, c, "state", c->spirit_killer, 0);
+	/* the gaps unit G5: a guest back with its token is paid what it earned away */
+	if (c->guest)
+		guest_awards_deliver(self, account);
 }
 
 static void
@@ -7913,6 +9837,31 @@ on_player_left(
 	c->online = FALSE;
 	character_save(self, c);
 	g_hash_table_remove(self->characters, account);
+}
+
+/*
+ * room_wake:
+ * The gaps unit G5: a player (or a bot placed by the server) who comes
+ * into a room whose simulation went to sleep while the server's room
+ * stayed open (it closes only at the next sweep) wakes it: room-opened
+ * is not emitted again for a room that never closed.  Asked once per
+ * room change, so a room that plans nothing is not planned every tick.
+ */
+static void
+room_wake(
+	LfServerWorld *self,
+	Character     *c
+){
+	const gchar *room;
+
+	room = lf_server_get_player_room(self->server, c->account);
+	if (room == NULL || g_strcmp0(room, c->woke_room) == 0)
+		return;
+	g_free(c->woke_room);
+	c->woke_room = g_strdup(room);
+	if (!g_hash_table_contains(self->sims, room) && lf_server_get_room(self->server, room) != NULL &&
+	    !g_hash_table_contains(self->forgotten, room))
+		sim_open(self, room);
 }
 
 static void
@@ -7948,6 +9897,8 @@ lf_server_world_finalize(GObject *object)
 	g_clear_pointer(&self->rand, g_rand_free);
 	g_clear_object(&self->random);
 	g_clear_object(&self->maps);
+	g_clear_pointer(&self->healers, g_ptr_array_unref);
+	g_clear_pointer(&self->guest_awards, g_hash_table_unref);
 	g_clear_pointer(&self->catalogue, lf_content_catalogue_unref);
 	g_clear_object(&self->weather);
 	g_clear_pointer(&self->missiles, g_ptr_array_unref);
@@ -8476,6 +10427,9 @@ lf_server_world_set_maps(
 ){
 	g_return_if_fail(LF_IS_SERVER_WORLD(self));
 	g_set_object(&self->maps, maps);
+	/* the gaps unit G5: the healers stand on the new map */
+	g_clear_pointer(&self->healers, g_ptr_array_unref);
+	self->healers_tried = FALSE;
 }
 
 gint
@@ -8545,6 +10499,10 @@ lf_server_world_foreach_foe(
 		view.alive = foe->alive;
 		view.health = foe->health;
 		view.max_health = foe->max_health;
+		view.damage_min = foe->damage_min;
+		view.damage_max = foe->damage_max;
+		view.rank = foe->rank;
+		view.affixes = foe->affixes;
 		view.level = foe->level;
 		memcpy(view.pos, foe->pos, sizeof(view.pos));
 		view.yaw = foe->yaw;
@@ -8762,6 +10720,10 @@ lf_server_world_get_foe(
 	out->alive = foe->alive;
 	out->health = foe->health;
 	out->max_health = foe->max_health;
+	out->damage_min = foe->damage_min;
+	out->damage_max = foe->damage_max;
+	out->rank = foe->rank;
+	out->affixes = foe->affixes;
 	out->level = foe->level;
 	memcpy(out->pos, foe->pos, sizeof(out->pos));
 	out->yaw = foe->yaw;
@@ -9133,6 +11095,65 @@ lf_server_world_reachable(
 	    !lrg_nav_poly_mesh_find_nearest(mesh, q, extents, NULL, &b))
 		return FALSE;
 	return lrg_nav_poly_mesh_get_polygon_region(mesh, a) == lrg_nav_poly_mesh_get_polygon_region(mesh, b);
+}
+
+gint
+lf_server_world_check_points(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *anchor,
+	gdouble       *points,
+	guint          n
+){
+	static const gfloat near_box[3] = { 1.0f, 1.5f, 1.0f };
+	static const gfloat search_box[3] = { 2.0f, 2.0f, 2.0f };
+	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(LrgNavLevel) level = NULL;
+	g_autoptr(GError) error = NULL;
+	LrgNavPolyMesh *mesh;
+	gfloat a[3];
+	guint home;
+	guint poly;
+	guint i;
+	gint changed;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+	g_return_val_if_fail(key != NULL && anchor != NULL && (points != NULL || n == 0), -1);
+
+	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key, &error);
+	if (plan == NULL || g_variant_lookup_value(plan, "geometry", NULL) == NULL)
+		return -1;
+	level = room_level(self, key, plan);
+	if (level == NULL || !lrg_nav_level_is_baked(level))
+		return -1;
+	mesh = lrg_nav_level_get_nav_mesh(level);
+	point_above(anchor, 0.0, a);
+	if (!lrg_nav_poly_mesh_find_nearest(mesh, a, near_box, NULL, &poly))
+		return -1;
+	home = lrg_nav_poly_mesh_get_polygon_region(mesh, poly);
+	changed = 0;
+	for (i = 0; i < n; i++) {
+		gdouble *point;
+		gfloat p[3];
+		gfloat on[3];
+
+		point = &points[i * 3];
+		point_above(point, 0.0, p);
+		if (lrg_nav_poly_mesh_find_nearest(mesh, p, search_box, on, &poly) &&
+		    lrg_nav_poly_mesh_get_polygon_region(mesh, poly) == home) {
+			if (hypot((gdouble)on[0] - point[0], (gdouble)on[2] - point[2]) <= 0.3)
+				continue;
+			/* beside a wall or a table: onto the floor next to it */
+			point[0] = on[0];
+			point[1] = on[1];
+			point[2] = on[2];
+		} else {
+			/* in a wall, or a part of the hall the arrival cannot reach: refused */
+			memcpy(point, anchor, 3 * sizeof(gdouble));
+		}
+		changed++;
+	}
+	return changed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -9633,8 +11654,6 @@ lf_server_world_add_pvp_tally(
 	g_autoptr(GVariant) section = NULL;
 	g_autoptr(GVariant) inventory = NULL;
 	g_autoptr(GError) local = NULL;
-	GVariantDict sections;
-	GVariantDict items;
 	Character *c;
 	gboolean ok;
 
@@ -9673,14 +11692,14 @@ lf_server_world_add_pvp_tally(
 	}
 	c = character_new(account, self->catalogue);
 	character_load_section(self, c, section, inventory);
+	/* the gaps unit G5: the other sections are written back as they were
+	 * (the skill tally, a running death), never dropped */
+	character_load_progress(c, record);
+	if (!character_load_spirit(c, record, &local))
+		g_clear_error(&local);
 	tally_add(c, delta, title);
-	g_variant_dict_init(&items, NULL);
-	g_variant_dict_insert_value(&items, "items", items_to_variant(c->items));
-	g_variant_dict_init(&sections, NULL);
-	g_variant_dict_insert_value(&sections, "character", character_section(c));
-	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&items));
 	ok = lf_server_store_save_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
-	                                 account, g_variant_dict_end(&sections), error);
+	                                 account, character_sections(c), error);
 	character_free(c);
 	return ok;
 }
@@ -10063,6 +12082,10 @@ lf_server_world_find_foe(
 	out->alive = foe->alive;
 	out->health = foe->health;
 	out->max_health = foe->max_health;
+	out->damage_min = foe->damage_min;
+	out->damage_max = foe->damage_max;
+	out->rank = foe->rank;
+	out->affixes = foe->affixes;
 	out->level = foe->level;
 	memcpy(out->pos, foe->pos, sizeof(out->pos));
 	out->yaw = foe->yaw;
@@ -10250,6 +12273,7 @@ lf_server_world_mail_reward(
 	g_autoptr(GVariant) mails = NULL;
 	g_autoptr(GPtrArray) made = NULL;
 	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) missing = NULL;
 	GVariantBuilder letters;
 	GVariantDict letter;
 	GVariantDict box;
@@ -10278,9 +12302,15 @@ lf_server_world_mail_reward(
 		return FALSE;
 	}
 	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
-	                                     account, error);
-	if (record == NULL)
+	                                     account, &missing);
+	/* the gaps unit G5: a guest's reward is held for its next log-in */
+	if (record == NULL && account_is_guest(account) && g_error_matches(missing, LF_ERROR, LF_ERROR_NOT_FOUND))
+		return lf_server_world_hold_guest_award(self, account, gold,
+		                                        owned != NULL ? g_variant_ref(owned) : NULL, subject);
+	if (record == NULL) {
+		g_propagate_error(error, g_steal_pointer(&missing));
 		return FALSE;
+	}
 	mailbox = load_mailbox(self, account, error);
 	if (mailbox == NULL)
 		return FALSE;

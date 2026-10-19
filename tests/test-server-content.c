@@ -1264,7 +1264,8 @@ test_serpent(void)
 	g_assert_cmpuint(count_event(b, "serpent-state"), >=, 1);
 	g_assert_cmpuint(count_event(c, "serpent-state"), ==, 0);
 	/* M19 integration: a sailor of the sea next to its pixel sees it too
-	 * (in the serpent's room frame), but fights it only from its room */
+	 * (in the serpent's room frame); the gaps unit G5: and fights it from
+	 * there when in reach (a pixel away is not) */
 	enter(&realm, c, "exterior:301,150", 0.0, 0.0);
 	forget(c);
 	lf_server_content_tick(content, 1.1);
@@ -1278,7 +1279,7 @@ test_serpent(void)
 	}
 	forget(c);
 	say(&realm, c, "harpoon");
-	g_assert_true(has_line(c, "no serpent here"));
+	g_assert_true(has_line(c, "out of reach"));
 	enter(&realm, c, OTHER_ROOM, 0.0, 0.0);
 	{
 		g_autofree gchar *state = last_event(a, "serpent-state", &number);
@@ -1470,6 +1471,12 @@ test_shared_quests(void)
 	g_assert_false(lf_server_content_claim(content, lf_online_client_get_account(a), region, id, 1, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 	g_clear_error(&error);
+	/* the gaps unit G5: not moved since the last claim, resting, dead: refused */
+	run_for(&realm, 1.1);
+	g_assert_false(lf_server_content_claim(content, lf_online_client_get_account(a), region, id, 1, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "not moved"));
+	g_clear_error(&error);
 	run_for(&realm, 0.3);
 	g_assert_cmpuint(count_event(a, "claim"), ==, 1);
 	g_clear_pointer(&board, g_ptr_array_unref);
@@ -1490,6 +1497,8 @@ test_shared_quests(void)
 			if (((LfSharedQuestInfo *)g_ptr_array_index(now, 0))->completed)
 				break;
 			who = round % 2 == 0 ? b : a;
+			/* the gaps unit G5: a trusted claim needs the player to have moved since its last */
+			lf_online_client_update_position(who, 3.0 * (gdouble)(round + 1), 0.0, 0.0, 0.0);
 			run_for(&realm, 1.1);
 			g_assert_true(lf_server_content_claim(content, lf_online_client_get_account(who), region, id, 4, &error));
 			g_assert_no_error(error);
@@ -1900,6 +1909,62 @@ test_resume(void)
 	realm_teardown(&realm);
 }
 
+/*
+ * The gaps unit G5: the harpoon reaches the serpent from the eight sea
+ * rooms round its pixel too (their frames a whole pixel apart: open sea
+ * has no location anchor), never from further.
+ */
+static void
+test_serpent_neighbours(void)
+{
+	g_autoptr(GError) error = NULL;
+	LfServerContent *content;
+	LfSerpentFight *serpent;
+	LfOnlineClient *a;
+	LfOnlineClient *c;
+	gint number;
+	Realm realm;
+
+	realm_setup(&realm, TRUE);
+	content = content_of(&realm);
+	a = guest(&realm, "Adela");
+	c = guest(&realm, "Cade");
+	shape(&realm, a, 10);
+	shape(&realm, c, 10);
+	enter(&realm, a, SEA_ROOM, 0.0, 0.0);
+	enter(&realm, c, SEA_ROOM, 0.0, 0.0);
+	g_assert_true(lf_server_content_raise_serpent(content, "tide-wyrm", SEA_ROOM, &error));
+	g_assert_no_error(error);
+	serpent = lf_server_content_get_serpent(content);
+	g_assert_nonnull(serpent);
+	lf_server_content_tick(content, 3.0);
+	run_for(&realm, 0.3);
+
+	/* two pixels away: nothing there */
+	enter(&realm, c, "exterior:298,150", 0.0, 0.0);
+	forget(c);
+	say(&realm, c, "harpoon");
+	g_assert_true(has_line(c, "no serpent here"));
+	/* the west neighbour, at its west edge: a pixel off, out of reach */
+	enter(&realm, c, "exterior:299,150", 0.0, 0.0);
+	forget(c);
+	say(&realm, c, "harpoon");
+	g_assert_true(has_line(c, "out of reach"));
+	/* at its east edge, beside the serpent: struck */
+	enter(&realm, c, "exterior:299,150", (gdouble)LF_TERRAIN_SIZE - 0.5, 0.0);
+	forget(c);
+	say(&realm, c, "harpoon");
+	{
+		g_autofree gchar *hit = last_event(c, "serpent-hit", &number);
+
+		g_assert_nonnull(hit);
+		g_assert_cmpint(number, ==, 30 + 3 * 10);
+	}
+	g_assert_cmpuint(lf_serpent_fight_get_health(serpent), <, lf_serpent_fight_get_max_health(serpent));
+	(void)a;
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1920,6 +1985,7 @@ main(
 	g_test_add_func("/online/content/observed-kills", test_observed_kills);
 	g_test_add_func("/online/content/realm-catalogue", test_realm_catalogue);
 	g_test_add_func("/online/content/resume", test_resume);
+	g_test_add_func("/online/content/serpent-neighbours", test_serpent_neighbours);
 
 	return g_test_run();
 }

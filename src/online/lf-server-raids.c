@@ -142,6 +142,8 @@ typedef struct {
 	gboolean     warden_down;    /* gates: the warden fell, the sigil may be taken */
 	gboolean     watch_called;   /* the town watch took up arms */
 	guint        guards_fallen;  /* guards of the watch that fell in this raid */
+	GHashTable  *plane_base;     /* the gaps unit G5: a plane's own Daedra by id -> their plan's
+	                              * health and blow (guint[3]), scaled with the raid */
 } Raid;
 
 struct _LfServerRaids {
@@ -464,6 +466,7 @@ raid_free(gpointer data)
 	g_free(raid->name);
 	g_free(raid->plane_room);
 	g_clear_pointer(&raid->plane, lf_custom_dungeon_unref);
+	g_clear_pointer(&raid->plane_base, g_hash_table_unref);
 	g_ptr_array_unref(raid->foes);
 	g_free(raid);
 }
@@ -828,6 +831,9 @@ wave_foes(
 	           MAX_WAVE_FOES);
 }
 
+/* the gaps unit G5: the places of a raiders' company (melee, melee, caster, archer) */
+#define RAIDER_ROSTER (4)
+
 /* the mobile of one raider by role and place in the wave */
 static gint
 raider_mobile(
@@ -842,8 +848,21 @@ raider_mobile(
 		roster = lf_gates_roster_for_level((gint)raid->level, &n);
 		return n > 0 ? roster[mix(seed_of(self), raid->id, raid->wave, order) % n] : 7;
 	}
-	/* orcs early, skeletal warriors later (a boss's company in the offline game) */
-	return raid->level < 12 ? 7 : 15;
+	/*
+	 * The gaps unit G5: a company is not all blades.  Every fourth is an
+	 * archer and every third (of four) a spellcaster, whose bows and
+	 * spells the realm's combat runs (U17.5: a body of the mobile with a
+	 * ranged attack shoots, one with spells casts; a realm without item
+	 * templates or spells lets them fight in melee).  Orcs early with an
+	 * orc shaman and an archer, skeletal warriors and orc warlords later
+	 * with a sorcerer and a ranger (DFU MobileTypes).
+	 */
+	{
+		static const gint early[RAIDER_ROSTER] = { 7, 7, 21, 141 };
+		static const gint late[RAIDER_ROSTER] = { 15, 24, 131, 142 };
+
+		return raid->level < 12 ? early[order % RAIDER_ROSTER] : late[order % RAIDER_ROSTER];
+	}
 }
 
 /* the room the raid's boss stands in: a gate's plane, else the site's room */
@@ -901,6 +920,82 @@ raid_send_wave(
 	notice_room(self, raid, LF_RAID_NOTICE_WAVE, text);
 }
 
+/* the living foes of a gate's plane that are not the raid's own */
+typedef struct {
+	Raid   *raid;
+	GArray *views;     /* guint[4]: id, health, damage min, damage max */
+} PlaneScan;
+
+static void
+plane_scan(
+	const LfServerFoeView *foe,
+	gpointer               user_data
+){
+	PlaneScan *scan;
+	guint entry[4];
+	guint i;
+
+	scan = (PlaneScan *)user_data;
+	if (!foe->alive)
+		return;
+	for (i = 0; i < scan->raid->foes->len; i++)
+		if (((RaidFoe *)g_ptr_array_index(scan->raid->foes, i))->id == foe->id)
+			return;
+	entry[0] = foe->id;
+	entry[1] = foe->max_health;
+	entry[2] = foe->damage_min;
+	entry[3] = foe->damage_max;
+	g_array_append_vals(scan->views, entry, 1);
+}
+
+/*
+ * plane_rescale:
+ * The gaps unit G5: the Daedra a gate's plane plans scale with the raid
+ * as its waves do (lf_server_raids_scale() for the players present, as
+ * gates.party-size scales them offline): each one's plan numbers are
+ * kept the first time it is seen and scaled from them.
+ */
+static void
+plane_rescale(
+	LfServerRaids *self,
+	Raid          *raid
+){
+	g_autoptr(GArray) views = NULL;
+	PlaneScan scan;
+	gdouble health_mult;
+	gdouble damage_mult;
+	guint i;
+
+	if (raid->plane_room == NULL)
+		return;
+	if (raid->plane_base == NULL)
+		raid->plane_base = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	views = g_array_new(FALSE, FALSE, 4 * sizeof(guint));
+	scan.raid = raid;
+	scan.views = views;
+	if (!lf_server_world_foreach_foe(self->world, raid->plane_room, plane_scan, &scan))
+		return;
+	lf_server_raids_scale(raid->kind, raid->size, &health_mult, &damage_mult);
+	for (i = 0; i < views->len; i++) {
+		const guint *view;
+		guint *base;
+
+		view = &g_array_index(views, guint, i * 4);
+		base = (guint *)g_hash_table_lookup(raid->plane_base, GUINT_TO_POINTER(view[0]));
+		if (base == NULL) {
+			base = g_new(guint, 3);
+			base[0] = view[1];
+			base[1] = view[2];
+			base[2] = view[3];
+			g_hash_table_replace(raid->plane_base, GUINT_TO_POINTER(view[0]), base);
+		}
+		lf_server_world_rescale_foe(self->world, raid->plane_room, view[0],
+		                            (guint)CLAMP((gdouble)base[0] * health_mult, 1.0, 100000.0),
+		                            (guint)CLAMP((gdouble)base[1] * damage_mult, 0.0, 100000.0),
+		                            (guint)CLAMP((gdouble)base[2] * damage_mult, 0.0, 100000.0));
+	}
+}
+
 /* rescales every living foe of @raid to its size and phase */
 static void
 raid_rescale(
@@ -908,6 +1003,9 @@ raid_rescale(
 	Raid          *raid
 ){
 	guint i;
+
+	/* the gaps unit G5: a gate's plane's own Daedra too */
+	plane_rescale(self, raid);
 
 	for (i = 0; i < raid->foes->len; i++) {
 		RaidFoe *foe;
@@ -1344,7 +1442,10 @@ owed_free(gpointer data)
  * gets the gold and the loot as a letter of the realm (U17.1's mail,
  * waiting in the mailbox) and the renown and any mount when they next
  * come (the "owed" of the raids' section).  Both are locked out like the
- * others.  A guest that left takes nothing: its character left with it.
+ * others.  The gaps unit G5: a guest that left has no mailbox; the realm
+ * holds its gold and loot for its next log-in with its guest token
+ * (lf_server_world_hold_guest_award(), through the realm's mail), and
+ * its renown and mount wait in "owed" as anyone's.
  */
 static GPtrArray *
 raid_pay(

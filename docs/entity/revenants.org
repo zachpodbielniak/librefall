@@ -174,4 +174,4 @@ All three are broadcast ([[file:../hooks/reference.org][hooks/reference.org]]). 
 - The band follows its leader only by sharing its target until it breaks.
 - Outside (no navigator) a fleeing foe still runs in a straight line turned round walls by rays; a ledge does not stop it there.
 - Lairs need a claimable dungeon in the region where the revenant was made (=/revenants/lair-claim= covers the automatic claim on the synthetic region's keep since G9).
-- Online (M16 ..) the ledger is the character's; nothing here is replicated yet.
+- Online (M16 ..) the ledger is the character's.  The gaps unit G5 carries it onto the realm ([[file:../online/world.org][online/world.org]], "Ranks, the fire aura, the town watch and revenants"): a realm foe's kill is recorded; a due revenant is stood by the realm in the realm-run room the player enters, seen by every player there (=lf_revenants_realm_stood()=, =lf_revenants_realm_ended()=); its fall ends the feud.  On the realm the revenant fights to its end: no yield, no kill-or-spare choice, no band, no flight (those stay in the game's own rooms).

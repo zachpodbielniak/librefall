@@ -803,6 +803,32 @@ lf_living_damage_town(
 );
 
 /**
+ * lf_living_fold_town_damage:
+ * @self: the living world
+ * @town: a town's name
+ * @keys: (array length=n_keys) (nullable): the building keys wrecked
+ * @n_keys: how many
+ * @casualties: the townspeople lost
+ *
+ * Folds damage the town took elsewhere (a realm's raid, the gaps unit
+ * G5) into the book the save keeps: every key not yet wrecked is
+ * wrecked, and the town's dead rise to @casualties when they were fewer.
+ * Folding the same damage again changes nothing; the town repairs it on
+ * its own clock (living.repair-days).  A town the living world does not
+ * know is recorded under its name all the same.
+ *
+ * Returns: the buildings newly wrecked
+ */
+guint
+lf_living_fold_town_damage(
+	LfLiving    *self,
+	const gchar *town,
+	const gint  *keys,
+	guint        n_keys,
+	guint        casualties
+);
+
+/**
  * lf_living_get_wrecked_buildings:
  * @self: the living world
  * @town: a town's name

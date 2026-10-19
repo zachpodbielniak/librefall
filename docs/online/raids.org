@@ -99,7 +99,7 @@ On a realm with its own game data (the server key =arena2=, =lf_server_raids_set
 - a player at the portal (within 6 of the site) asks =/raids enter= (the game asks when the player walks into the portal or activates it): the realm answers with a world event =plane= carrying the sigil's place and the plane in =lf_custom_dungeon_to_text()=' form; the game builds the same plane from its own BLOCKS.BSA at the town's pixel (=lf_world_enter_custom_dungeon()=, the way back is where the player stood) and its room is the plane's;
 - the warden's death does not close the gate: "<warden> falls: the sigil stone is unguarded"; a living player within 4 of the stone then takes it (=/raids sigil=, or the activate key on the stone): the gate closes, everyone who earned it is paid ("<gate> is closed: its sigil stone is taken!"), the plane is forgotten by the source and every game in it goes back to the street.  The stone cannot be taken while its warden lives ("The warden guards the sigil stone.").
 
-Fighting anywhere in the plane counts: a player in the plane's room is in range, and a blow on any of its Daedra tags the raid.  While the gate stands, Daedra still pour into the street in waves.  Without the game data (or with =raids-plane-blocks= 0, or a site that is no exterior pixel) the gate is fought at its portal: the warden stands in the street and its death closes the gate ("its warden has fallen!").
+Fighting anywhere in the plane counts: a player in the plane's room is in range, and a blow on any of its Daedra tags the raid.  While the gate stands, Daedra still pour into the street in waves.  The plane's own Daedra (the plan's) scale with the raid as its waves do (the gaps unit G5, =plane_rescale()=: each one's plan health and blows are kept the first time the raid rescales and scaled from them by =lf_server_raids_scale()=, as =gates.party-size= scales them offline).  Without the game data (or with =raids-plane-blocks= 0, or a site that is no exterior pixel) the gate is fought at its portal: the warden stands in the street and its death closes the gate ("its warden has fallen!").
 
 ** Waves and the collapse
 
@@ -107,7 +107,7 @@ The gate's first *wave* of Daedra (=lf_gates_roster_for_level()=) stands round t
 
 * Town raids
 
-The event =raids-town= (every =raids-town-interval-hours= (96) game hours, =raids-town-chance= (500) per mille) or =lf_server_raids_start_town_raid()=: raiders (orcs below level 12, skeletal warriors later) come in =raids-town-waves= (3) waves; a wave is sent as soon as the one before it is dead; when the last is down their *captain* (the boss of the raid, with phases like any boss) comes out.  The raid is won when the captain dies and lost when =raids-town-limit-seconds= (900, real time) pass.
+The event =raids-town= (every =raids-town-interval-hours= (96) game hours, =raids-town-chance= (500) per mille) or =lf_server_raids_start_town_raid()=: raiders come in =raids-town-waves= (3) waves (the gaps unit G5: a company of four places, two fighters, a spellcaster and an archer: below level 12 two orcs, an orc shaman and an archer, later a skeletal warrior, an orc warlord, a sorcerer and a ranger; the realm's combat runs their bows and spells, U17.5, on a realm with item templates and SPELLS.STD, else they fight in melee; a boss's company is chosen the same way); a wave is sent as soon as the one before it is dead; when the last is down their *captain* (the boss of the raid, with phases like any boss) comes out.  The raid is won when the captain dies and lost when =raids-town-limit-seconds= (900, real time) pass.
 
 ** The town watch
 
@@ -122,7 +122,7 @@ A lost town raid, or a collapsed gate, leaves its town *damaged* (M13's town dam
 - half the raiders still standing, and one more, wreck as many buildings not wrecked yet: shops, taverns and houses (the rule of M13's =wreckable()=), picked by a hash of the realm and the raid from the town's buildings, which the realm reads from its game data (a fresh =LfBuildingDirectory= on the town's =LfLocation=): their keys are the players' games' building keys;
 - each wrecked building costs a life (one at least), and every guard who fell is a death too: the town's *dead* shrink the next watch;
 - every =raids-repair-hours= (24) of the realm clock the town rebuilds one building (the oldest) and replaces one of its dead, until it is whole;
-- the damage is told to every player (a world event =town=: the town's room, "TOWN|KEY,...|DEAD", the number wrecked) when it changes and when a player comes; the game keeps the doors of a wrecked building shut (=LF_HOOK_BUILDING_LOCKED= denied, "This building was wrecked by raiders; the town is rebuilding it.");
+- the damage is told to every player (a world event =town=: the town's room, "TOWN|KEY,...|DEAD", the number wrecked) when it changes and when a player comes; the game keeps the doors of a wrecked building shut (=LF_HOOK_BUILDING_LOCKED= denied, "This building was wrecked by raiders; the town is rebuilding it."), and (the gaps unit G5) folds the damage into its own living world's book (=lf_living_fold_town_damage()=: the buildings not yet wrecked there, the dead raised to the realm's count, nothing when nothing is new), so the save carries what the realm did while the game was away and the town mends it offline on its own clock;
 - =/raids towns= lists the towns that carry damage.
 
 Without the realm's game data no building is named: only the dead are counted.  The record per town is the shape of M13's town damage book (=lf-town-damage-private.h= on =feat/m13-gaps=: name, wrecked keys, dead, next repair; "Seams" below).
@@ -181,9 +181,8 @@ All off or neutral by default; see [[file:server-admin.org][server-admin.org]] f
 
 * What is left
 
-- a boss's company, the waves and the watch are the realm's ordinary foes (melee, U17.1's simulation with master's pathing); no ranged or spell foes in a raid;
-- the plane's Daedra are Daggerfall's plan values: only the warden scales with the players (offline the plane's Daedra scale with =gates.party-size=); the plane is not tinted red online (=lf_gates_apply_look()= follows the offline gate only);
-- a guest who left is paid nothing (no character, no mailbox);
+- (Closed by the gaps unit G5: a company and a town raid's waves are a quarter archers and a quarter spellcasters, see "Town raids"; the plane's own Daedra scale with the raid; the plane burns red online too, =tests/test-online-world-game.c= checks =lf_gates_apply_look()= in the realm's plane.)  The watch and the gate's waves are the realm's ordinary foes of their mobiles;
+- a guest who left: (the gaps unit G5) its gold and loot are held for its next log-in with its guest token (=lf_server_world_hold_guest_award()=, through the realm's mail) for guest-token-seconds, and lost when it does not come back in that time or the server restarts;
 - exterior rooms show puppets only; no loot window, a raid's rewards are granted to the character directly;
 - a site's height outside is read from the terrain once (the first raid there, with the realm's data); without the data an administrator's height is used as given;
 - the tests' guests fight with master skills (100) so a classic body's misses do not decide a phase in time.

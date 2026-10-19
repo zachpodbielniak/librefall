@@ -39,6 +39,25 @@
  *             never overwriting one;
  *   commands  /realm, /renown, /inspect, /loot, /take, /mail, /equip,
  *             /unequip, /cloud, /raids;
+ *   feuds     (the gaps unit G5) a realm foe that kills the player is
+ *             remembered by the feud ledger (M12's revenants); a due
+ *             revenant is stood by the realm in the room the player
+ *             enters (world-action revenant), every player there seeing
+ *             it, and its fall ends the feud;
+ *   ranks     (the gaps unit G5) a realm foe's rank and fire aura on its
+ *             puppet (M11's look), a finder delve's darkness from the
+ *             week's affixes;
+ *   law       (the gaps unit G5) the realm's law (realm-law) saw a crime
+ *             of the player's at a realm door: the game's crime system
+ *             commits it (the legal reputation, the court);
+ *   spirit    (the gaps unit G5) a realm with death-spirit runs the
+ *             WoW style death: the session's LfSpirit follows it
+ *             (lf_spirit_set_realm()): the realm's death opens the death
+ *             screen, its release puts the ghost at the stone or healer it
+ *             chose, its stones are the room's, the resurrections are
+ *             asked of it and done with its numbers; /spirit raise offers
+ *             a resurrection, /spirit rejoin goes back into the instance
+ *             the corpse lies in;
  *   raids     (M19) the news as lines; a boss's mount into the stable;
  *             puppets for a raid's foes outside (in the pixel's frame, on
  *             the ground; the town watch's guards as allies nobody
@@ -64,6 +83,9 @@
 
 /* seconds between two polls of the shared quest board of the player's region */
 #define QUEST_POLL_SECONDS (30.0)
+
+/* the gaps unit G5: a delve's darkness (LfDelves's DARKNESS_SCALE) */
+#define DELVE_DARKNESS (0.5f)
 
 /* a local door is the server's when it stands this near */
 #define DOOR_MATCH (0.75f)
@@ -139,6 +161,12 @@ struct _LfWorldGame {
 	GHashTable     *figure_npcs;   /* guint64* entity -> LfNpc* (ref) */
 	GHashTable     *figure_props;  /* guint64* entity -> GINT model index + 1 */
 	gpointer        figure_scene;  /* the scene the props were added to (compared only) */
+	/* the gaps unit G5: the realm's WoW style death */
+	gboolean        spirit_realm;  /* the session's spirit follows the realm */
+	guint           spirit_serial; /* the death the realm named last */
+	LfFinderGame   *finder;        /* weak: the instance a ghost goes back into */
+	gchar          *revenant_room; /* the room a revenant was asked for last */
+	gboolean        darkened;      /* a finder delve's darkness is on */
 };
 
 static LfSession *
@@ -158,6 +186,7 @@ post(
 
 static void fill_proxy(LfWorldGame *self);
 static void drop_proxies(LfWorldGame *self);
+static void puppet_rank(LfWorldGame *self, LfEnemy *puppet, guint64 entity, guint32 flags);
 
 static LfEntity *
 player_entity(LfWorldGame *self)
@@ -205,8 +234,397 @@ set_health(
 	player = player_entity(self);
 	if (player == NULL)
 		return;
+	/* the gaps unit G5: the dead and the ghost keep their own (the realm's 0) */
+	if (self->spirit_realm && self->session != NULL && lf_spirit_get_for_session(self->session) != NULL &&
+	    lf_spirit_get_state(lf_spirit_get_for_session(self->session)) != LF_SPIRIT_STATE_ALIVE)
+		return;
 	health = CLAMP(health, 1, MAX(lf_entity_get_max_health(player), 1));
 	lf_entity_set_health(player, health);
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: revenants and a delve's darkness on the realm     */
+
+/* the realm stands the player's first due revenant in its room (once a room) */
+static void
+revenant_ask(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	g_autoptr(GPtrArray) list = NULL;
+	LfRevenants *revenants;
+	LfWorldTime *time;
+	const gchar *room;
+	guint64 now;
+	guint i;
+
+	room = lf_online_client_get_room(self->client);
+	if (room == NULL || g_strcmp0(room, self->revenant_room) == 0)
+		return;
+	g_free(self->revenant_room);
+	self->revenant_room = g_strdup(room);
+	revenants = lf_revenants_get_for_session(session);
+	time = lf_session_get_world_time(session);
+	if (revenants == NULL || !lf_revenants_is_enabled(revenants) || time == NULL)
+		return;
+	now = lf_world_time_to_seconds(time);
+	list = lf_revenants_list(revenants);
+	for (i = 0; list != NULL && i < list->len; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *text = NULL;
+		const LfRevenant *revenant;
+
+		revenant = (const LfRevenant *)g_ptr_array_index(list, i);
+		if (!lf_revenant_is_living(revenant) || lf_revenant_get_state(revenant) != LF_REVENANT_STATE_BIDING ||
+		    lf_revenant_get_due(revenant) > now)
+			continue;
+		name = g_strdelimit(g_strdup(lf_revenant_get_name(revenant)), "|", ' ');
+		text = g_strdup_printf("%u|%s|%d|%d|%d|%u|%u", lf_revenant_get_id(revenant), name,
+		                       lf_revenant_get_mobile_id(revenant), MAX(lf_revenant_get_level(revenant), 1),
+		                       (gint)lf_revenant_get_rank(revenant), lf_revenant_get_affixes(revenant),
+		                       lf_revenant_get_grade(revenant));
+		lf_online_world_request(self->world, LF_WORLD_ACTION_REVENANT, 0, text, 0);
+		return;
+	}
+}
+
+/* what became of the revenant the realm stood */
+static gchar *
+revenant_event(
+	LfWorldGame *self,
+	const gchar *name,
+	const gchar *text,
+	gint         number
+){
+	LfRevenants *revenants;
+
+	revenants = self->session != NULL ? lf_revenants_get_for_session(self->session) : NULL;
+	if (revenants == NULL || number <= 0)
+		return NULL;
+	if (g_strcmp0(text, "stands") == 0) {
+		if (lf_revenants_realm_stood(revenants, (guint)number))
+			return g_strdup_printf(LF_TR("%s has found you again."), name);
+		return NULL;
+	}
+	if (g_strcmp0(text, "slain") == 0) {
+		if (lf_revenants_realm_ended(revenants, (guint)number, TRUE))
+			return g_strdup_printf(LF_TR("%s is slain: the feud is over."), name);
+		return NULL;
+	}
+	if (g_strcmp0(text, "gone") == 0)
+		(void)lf_revenants_realm_ended(revenants, (guint)number, FALSE);
+	return NULL;
+}
+
+/* a foe of the realm killed the player: the feud ledger remembers it */
+static void
+revenant_slew(
+	LfWorldGame *self,
+	guint64      entity
+){
+	g_autoptr(GError) error = NULL;
+	LfRevenants *revenants;
+	LfEnemy *puppet;
+
+	revenants = self->session != NULL ? lf_revenants_get_for_session(self->session) : NULL;
+	puppet = entity != 0 ? (LfEnemy *)g_hash_table_lookup(self->puppets, &entity) : NULL;
+	if (revenants == NULL || puppet == NULL || !lf_revenants_is_enabled(revenants))
+		return;
+	if (lf_revenants_record(revenants, puppet, LF_REVENANT_DEED_SLEW, &error) == NULL)
+		g_debug("online world: no revenant: %s", error->message);
+}
+
+/* a finder delve of the week with darkness is darker here too (LfDelves's rule offline) */
+static void
+delve_darkness(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	LfLighting *lighting;
+	gboolean dark;
+	guint tier;
+	guint party;
+	guint week;
+
+	dark = FALSE;
+	if (lf_online_world_has_clock(self->world) &&
+	    lf_finder_parse_delve_tag(lf_online_room_key_get_instance(lf_online_client_get_room(self->client)), &tier,
+	                              &party, NULL, NULL)) {
+		week = lf_delve_week_of_seconds(lf_online_world_get_world_seconds(self->world));
+		dark = (lf_delve_affixes_for_tier(lf_delve_week_affixes(week), week, (gint)tier) &
+		        (1u << LF_DELVE_AFFIX_DARKNESS)) != 0;
+	}
+	if (dark == self->darkened)
+		return;
+	self->darkened = dark;
+	lighting = lf_session_get_lighting(session);
+	if (lighting != NULL)
+		lf_lighting_set_dungeon_scale(lighting, dark ? DELVE_DARKNESS : 1.0f);
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: the realm's town damage in the game's own book    */
+
+/* "Town|key,key,...|dead" into the living world's book (saved) */
+static void
+fold_town(
+	LfWorldGame *self,
+	const gchar *text
+){
+	g_auto(GStrv) fields = NULL;
+	g_auto(GStrv) keys = NULL;
+	g_autoptr(GArray) wrecked = NULL;
+	LfLiving *living;
+	guint64 dead;
+	guint i;
+
+	living = self->session != NULL ? lf_living_get_for_session(self->session) : NULL;
+	if (living == NULL || text == NULL)
+		return;
+	fields = g_strsplit(text, "|", -1);
+	if (g_strv_length(fields) != 3 || fields[0][0] == '\0' ||
+	    !g_ascii_string_to_unsigned(fields[2], 10, 0, 100000, &dead, NULL))
+		return;
+	wrecked = g_array_new(FALSE, FALSE, sizeof(gint));
+	keys = g_strsplit(fields[1], ",", -1);
+	for (i = 0; fields[1][0] != '\0' && keys[i] != NULL && i < 4096; i++) {
+		guint64 key;
+		gint value;
+
+		if (!g_ascii_string_to_unsigned(keys[i], 10, 0, G_MAXINT32, &key, NULL))
+			continue;
+		value = (gint)key;
+		g_array_append_val(wrecked, value);
+	}
+	(void)lf_living_fold_town_damage(living, fields[0], (const gint *)(gpointer)wrecked->data, wrecked->len,
+	                                 (guint)dead);
+}
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: the realm's WoW style death                      */
+
+/* the realm runs the death: the spirit's steps go to it */
+static gboolean
+spirit_ask(
+	LfSpirit    *spirit,
+	const gchar *request,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+
+	(void)spirit;
+	self = (LfWorldGame *)user_data;
+	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
+		return FALSE;
+	return lf_online_world_request(self->world, LF_WORLD_ACTION_SPIRIT, 0, request, self->spirit_serial);
+}
+
+/* the session's spirit, following the realm from now on (NULL without one) */
+static LfSpirit *
+spirit_follow(LfWorldGame *self)
+{
+	LfSpirit *spirit;
+
+	spirit = self->session != NULL ? lf_spirit_get_for_session(self->session) : NULL;
+	if (spirit == NULL)
+		return NULL;
+	if (!self->spirit_realm) {
+		lf_spirit_set_realm(spirit, spirit_ask, self, NULL);
+		self->spirit_realm = TRUE;
+	}
+	return spirit;
+}
+
+/* offline again (or another session): the realm's death stays the realm's */
+static void
+spirit_leave(LfWorldGame *self)
+{
+	LfSpirit *spirit;
+
+	if (!self->spirit_realm)
+		return;
+	self->spirit_realm = FALSE;
+	spirit = self->session != NULL ? lf_spirit_get_for_session(self->session) : NULL;
+	if (spirit != NULL)
+		lf_spirit_set_realm(spirit, NULL, NULL, NULL);
+}
+
+/* "x,y,z" of the room's frame as an engine position */
+static gboolean
+spirit_point(
+	LfWorldGame *self,
+	const gchar *text,
+	gfloat      *out
+){
+	gfloat origin[3];
+	gdouble p[3];
+	gchar *end;
+	guint i;
+
+	if (text == NULL)
+		return FALSE;
+	for (i = 0; i < 3; i++) {
+		p[i] = g_ascii_strtod(text, &end);
+		if (end == text || !isfinite(p[i]))
+			return FALSE;
+		text = *end == ',' ? end + 1 : end;
+	}
+	room_frame(self, self->session, origin);
+	for (i = 0; i < 3; i++)
+		out[i] = (gfloat)p[i] + origin[i];
+	return TRUE;
+}
+
+static gint
+spirit_int(
+	const gchar *text,
+	const gchar *field,
+	gint         fallback
+){
+	g_autofree gchar *value = NULL;
+
+	value = lf_world_text_get_field(text, field);
+	return value != NULL ? (gint)g_ascii_strtoll(value, NULL, 10) : fallback;
+}
+
+/* the realm put the ghost somewhere (@move: now; else it stood there already) */
+static void
+spirit_released(
+	LfWorldGame *self,
+	LfSpirit    *spirit,
+	const gchar *text,
+	gboolean     move
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *home = NULL;
+	g_autofree gchar *home_room = NULL;
+	gfloat at[3];
+	gboolean has_point;
+	gboolean healer;
+
+	kind = lf_world_text_get_field(text, "home-kind");
+	name = lf_world_text_get_field(text, "home-name");
+	home = lf_world_text_get_field(text, "home");
+	home_room = lf_world_text_get_field(text, "home-room");
+	healer = g_strcmp0(kind, "healer") == 0;
+	/* a stone or a room's start is in the room the client is in */
+	has_point = !healer && g_strcmp0(home_room, lf_online_client_get_room(self->client)) == 0 &&
+	            spirit_point(self, home, at);
+	if (!lf_spirit_realm_released(spirit, g_strcmp0(kind, "stone") == 0, name,
+	                              healer ? spirit_int(text, "map-x", -1) : -1,
+	                              healer ? spirit_int(text, "map-y", -1) : -1,
+	                              has_point ? at : NULL, move, &error))
+		g_message("online world: the realm's release: %s", error->message);
+}
+
+/* the stones the realm lit in the player's room */
+static void
+spirit_stones(
+	LfWorldGame *self,
+	LfSpirit    *spirit,
+	const gchar *text
+){
+	g_autofree gchar *room = NULL;
+	g_autofree gchar *list = NULL;
+	g_auto(GStrv) points = NULL;
+	g_autoptr(GArray) flat = NULL;
+	guint i;
+
+	room = lf_world_text_get_field(text, "room");
+	list = lf_world_text_get_field(text, "at");
+	if (list == NULL || g_strcmp0(room, lf_online_client_get_room(self->client)) != 0)
+		return;
+	flat = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	points = g_strsplit(list, "|", -1);
+	for (i = 0; points[i] != NULL; i++) {
+		gfloat p[3];
+
+		if (spirit_point(self, points[i], p))
+			g_array_append_vals(flat, p, 3);
+	}
+	lf_spirit_realm_set_stones(spirit, NULL, (const gfloat *)(gpointer)flat->data, flat->len / 3);
+}
+
+/*
+ * spirit_event:
+ * A step of the realm's death: the local spirit follows it (the death
+ * screen, the ghost, the stones, the rising with the realm's numbers).
+ */
+static gchar *
+spirit_event(
+	LfWorldGame *self,
+	guint64      serial,
+	const gchar *name,
+	const gchar *text,
+	gint         number
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *step = NULL;
+	g_autofree gchar *state = NULL;
+	LfSpirit *spirit;
+	const gchar *semi;
+
+	semi = text != NULL ? strchr(text, ';') : NULL;
+	step = semi != NULL ? g_strndup(text, (gsize)(semi - text)) : g_strdup(text != NULL ? text : "");
+	/* the offerer's own lines carry no fields */
+	if (g_strcmp0(step, "offered") == 0)
+		return g_strdup_printf(LF_TR("You offer %s a resurrection."), name);
+	if (g_strcmp0(step, "declined") == 0 && semi == NULL)
+		return g_strdup_printf(LF_TR("%s declines your offer."), name);
+	spirit = spirit_follow(self);
+	if (spirit == NULL)
+		return NULL;
+	if (g_strcmp0(step, "stones") == 0) {
+		spirit_stones(self, spirit, text);
+		return NULL;
+	}
+	if (g_strcmp0(step, "well") == 0)
+		return g_strdup(LF_TR("The sickness of the grave leaves you."));
+	if (g_strcmp0(step, "rejoin") == 0) {
+		if (self->finder != NULL && !lf_finder_game_enter(self->finder, &error))
+			return g_strdup_printf(LF_TR("You cannot go back in: %s"), error->message);
+		return g_strdup(LF_TR("You pass back into the place where your body lies."));
+	}
+	self->spirit_serial = (guint)serial;
+	state = lf_world_text_get_field(text, "state");
+	if (g_strcmp0(step, "died") == 0 || g_strcmp0(step, "state") == 0) {
+		lf_spirit_realm_died(spirit, name);
+		if (g_strcmp0(state, "ghost") == 0)
+			spirit_released(self, spirit, text, FALSE);
+		return NULL;
+	}
+	if (g_strcmp0(step, "released") == 0) {
+		spirit_released(self, spirit, text, TRUE);
+		return NULL;
+	}
+	if (g_strcmp0(step, "risen") == 0) {
+		g_autofree gchar *how = NULL;
+		gint value;
+
+		how = lf_world_text_get_field(text, "how");
+		if (!lf_enum_from_nick(LF_TYPE_SPIRIT_HOW, how, &value))
+			value = (gint)LF_SPIRIT_HOW_CORPSE;
+		if (lf_spirit_get_state(spirit) != LF_SPIRIT_STATE_ALIVE &&
+		    !lf_spirit_realm_risen(spirit, (LfSpiritHow)value, spirit_int(text, "health", 50),
+		                           spirit_int(text, "durability", 0), spirit_int(text, "sickness", 0),
+		                           spirit_int(text, "attributes", 0), NULL, &error))
+			g_message("online world: the realm's resurrection: %s", error->message);
+		/* the realm's health, spell points and the rest follow in its character */
+		if (number > 0)
+			set_health(self, number);
+		return NULL;
+	}
+	if (g_strcmp0(step, "offer") == 0) {
+		lf_spirit_offer_resurrection(spirit, name, (gdouble)MAX(number, 0));
+		return NULL;
+	}
+	if (g_strcmp0(step, "declined") == 0) {
+		lf_spirit_realm_offer_ended(spirit);
+		return NULL;
+	}
+	return NULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -436,6 +854,16 @@ on_event(
 		self->slain = 0;
 		break;
 	case LF_WORLD_EVENT_DIED:
+		/* the gaps unit G5: the foe that killed is remembered by the feud ledger */
+		revenant_slew(self, entity);
+		/* the gaps unit G5: a realm's spirit death: the death screen and the ghost follow */
+		if (g_strcmp0(text, "spirit") == 0) {
+			line = number > 0 ? g_strdup_printf(LF_TR("%s has slain you; you lose %d gold."), name, number)
+			                  : g_strdup_printf(LF_TR("%s has slain you."), name);
+			if (player != NULL && number > 0)
+				lf_entity_set_gold(player, MAX(lf_entity_get_gold(player) - number, 0));
+			break;
+		}
 		set_health(self, 1);
 		line = number > 0
 		       ? g_strdup_printf(LF_TR("%s has slain you; you lose %d gold. You will stand again "
@@ -522,10 +950,38 @@ on_event(
 			leave_plane(self);
 		break;
 	case LF_WORLD_EVENT_TOWN:
+		/* the gaps unit G5: the realm's town damage goes into the game's own
+		 * book too, so the save keeps it offline */
+		fold_town(self, text);
+		lf_content_game_event(self->session, self->quest_board, name, text, number);
+		break;
 	case LF_WORLD_EVENT_CONTENT:
 		/* M19 (U19.4): the big content speaks (lf-content-game.c posts its own lines) */
 		lf_content_game_event(self->session, self->quest_board, name, text, number);
 		break;
+	case LF_WORLD_EVENT_SPIRIT:
+		line = spirit_event(self, entity, name, text, number);
+		break;
+	case LF_WORLD_EVENT_REVENANT:
+		line = revenant_event(self, name, text, number);
+		break;
+	case LF_WORLD_EVENT_CRIME: {
+		gint crime;
+
+		/* the gaps unit G5: the realm's law saw it; the game's own law answers */
+		if (!lf_enum_from_nick(LF_TYPE_CRIME, name, &crime))
+			break;
+		if (number != 0) {
+			line = g_strdup_printf(LF_TR("You were seen: %s."), lf_crime_get_name((LfCrime)crime));
+			if (self->session != NULL && lf_session_get_crime(self->session) != NULL)
+				lf_crime_system_commit(lf_session_get_crime(self->session), self->session, (LfCrime)crime,
+				                       TRUE);
+		} else {
+			line = g_strdup_printf(LF_TR("You see %s commit %s."), text,
+			                       lf_crime_get_name((LfCrime)crime));
+		}
+		break;
+	}
 	case LF_WORLD_EVENT_MISSED:
 	case LF_WORLD_EVENT_DOOR:
 	default:
@@ -1178,6 +1634,7 @@ follow_foes(
 			if (health != lf_entity_get_health(LF_ENTITY(puppet)))
 				lf_entity_set_health(LF_ENTITY(puppet), health);
 		}
+		puppet_rank(self, puppet, *id, flags);
 		g_hash_table_add(seen, id);
 	}
 	/* foes the server no longer shows as foes leave; the gaps unit: a
@@ -1199,6 +1656,38 @@ follow_foes(
 		lf_entity_manager_remove(entities, LF_ENTITY(value));
 		g_hash_table_iter_remove(&iter);
 	}
+}
+
+/*
+ * puppet_rank:
+ * The gaps unit G5: a realm foe's rank (a finder delve's elite or
+ * champion, a revenant) and its fire aura on its puppet: M11's look
+ * (lf_foes_apply_look(): the size and glow) and the realm's name for it
+ * ("Given the Epithet").  The puppet fights nothing (the realm does).
+ */
+static void
+puppet_rank(
+	LfWorldGame *self,
+	LfEnemy     *puppet,
+	guint64      entity,
+	guint32      flags
+){
+	g_autofree gchar *name = NULL;
+	LfFoes *foes;
+	guint affixes;
+	gint rank;
+
+	rank = lf_world_flags_get_rank(flags);
+	affixes = (flags & LF_WORLD_FOE_AURA) != 0 ? 1u << LF_FOE_AFFIX_FIRE_AURA : 0u;
+	if ((gint)lf_enemy_get_rank(puppet) == rank && lf_enemy_get_affixes(puppet) == affixes)
+		return;
+	lf_enemy_set_rank(puppet, (LfFoeRank)CLAMP(rank, 0, (gint)LF_FOE_RANK_CHAMPION), affixes, 1.0);
+	if (lf_online_client_get_entity(self->client, entity, NULL, &name, NULL, NULL, NULL) && name != NULL &&
+	    name[0] != '\0')
+		lf_entity_set_name(LF_ENTITY(puppet), name);
+	foes = self->session != NULL ? lf_foes_get_for_session(self->session) : NULL;
+	if (foes != NULL)
+		lf_foes_apply_look(foes, puppet);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1932,6 +2421,11 @@ room_mode(LfWorldGame *self)
 static void
 detach(LfWorldGame *self)
 {
+	spirit_leave(self);
+	g_clear_pointer(&self->revenant_room, g_free);
+	if (self->darkened && self->session != NULL && lf_session_get_lighting(self->session) != NULL)
+		lf_lighting_set_dungeon_scale(lf_session_get_lighting(self->session), 1.0f);
+	self->darkened = FALSE;
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
 		LfBigContent *content;
@@ -2185,6 +2679,11 @@ lf_world_game_update(
 		self->commands = TRUE;
 	}
 	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE) {
+		/* the gaps unit G5: offline the death is the game's again, and the light */
+		spirit_leave(self);
+		if (self->darkened && lf_session_get_lighting(session) != NULL)
+			lf_lighting_set_dungeon_scale(lf_session_get_lighting(session), 1.0f);
+		self->darkened = FALSE;
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
@@ -2227,6 +2726,9 @@ lf_world_game_update(
 	/* G2: the realm's people and furniture stand in every kind of room */
 	follow_figures(self, session);
 
+	/* the gaps unit G5: a finder delve's darkness, the week's */
+	delve_darkness(self, session);
+
 	mode = room_mode(self);
 	if (mode == 0) {
 		if (self->deferring) {
@@ -2239,6 +2741,8 @@ lf_world_game_update(
 	}
 	self->deferring = TRUE;
 	mark_realm_room(self);
+	/* the gaps unit G5: a due revenant stands in the realm's room */
+	revenant_ask(self, session);
 	if (mode == 2) {
 		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
 		follow_foes(self, session, FALSE);
@@ -2682,6 +3186,19 @@ cmd_world(
 		                    LF_TR("/bots [fill [N] [tank|healer|damage ...] | dismiss | list]"));
 		return FALSE;
 	}
+	if (g_strcmp0(command, "spirit") == 0) {
+		/* the gaps unit G5: the realm's death; the release and the
+		 * rising are the death screen's, the banner's and the spirit
+		 * action's */
+		if (g_strcmp0(words[0], "raise") == 0)
+			return lf_online_world_request(world, LF_WORLD_ACTION_SPIRIT, 0, "offer", 0);
+		if (g_strcmp0(words[0], "rejoin") == 0)
+			return lf_online_world_request(world, LF_WORLD_ACTION_SPIRIT, 0, "rejoin", 0);
+		if (words[0] == NULL || words[0][0] == '\0' || g_strcmp0(words[0], "state") == 0)
+			return lf_online_world_request(world, LF_WORLD_ACTION_SPIRIT, 0, "state", 0);
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, LF_TR("/spirit [raise | rejoin | state]"));
+		return FALSE;
+	}
 	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "/%s", command);
 	return FALSE;
 }
@@ -2703,6 +3220,9 @@ static const struct {
 	/* M19: "/raid" is the party's (U16.3: a party becomes a raid group); the world's raids are /raids */
 	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
 	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
+	/* the gaps unit G5 */
+	{ "spirit", "/spirit [raise | rejoin | state]: offer a resurrection to the nearest body; go back into the "
+	            "instance your corpse lies in; your death on the realm" },
 };
 
 /* the gaps unit: the client's rules ask nothing while the realm runs the room */
@@ -2823,6 +3343,16 @@ lf_world_game_new(LfOnlineClient *client)
 }
 
 void
+lf_world_game_set_finder(
+	LfWorldGame  *self,
+	LfFinderGame *finder
+){
+	g_return_if_fail(self != NULL);
+
+	self->finder = finder;
+}
+
+void
 lf_world_game_free(LfWorldGame *self)
 {
 	if (self == NULL)
@@ -2848,5 +3378,6 @@ lf_world_game_free(LfWorldGame *self)
 	g_hash_table_unref(self->figure_props);
 	g_free(self->plane);
 	g_free(self->puppet_space);
+	g_free(self->revenant_room);
 	g_free(self);
 }

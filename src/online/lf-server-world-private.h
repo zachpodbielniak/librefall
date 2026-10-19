@@ -106,6 +106,11 @@ typedef struct {
 	gdouble      pos[3];
 	gdouble      yaw;
 	const gchar *target;       /* the account it fights, NULL */
+	/* the gaps unit G5: its blow (a gate plane's Daedra scale with the raid) */
+	guint        damage_min;
+	guint        damage_max;
+	guint        rank;         /* its LfFoeRank, its LfFoeAffix bits */
+	guint        affixes;
 } LfServerFoeView;
 
 typedef struct {
@@ -358,6 +363,8 @@ typedef struct {
 	/* the gaps unit (G2) */
 	guint64 climbs;          /* steps foes took on ladders */
 	guint64 swims;           /* steps foes swam */
+	/* the gaps unit G5 */
+	guint64 crimes;          /* crimes the realm's law saw (realm-law) */
 } LfServerCombatStats;
 
 void
@@ -871,6 +878,98 @@ lf_server_world_foe_cast(
 	guint32        foe_id,
 	const gchar   *account,
 	const gchar   *spell
+);
+
+/* --- the gaps unit G5: the realm's WoW style death --- */
+
+/* the "spirit" section (v1) of the playing realm character @account (a
+ * full reference), NULL when it does not play */
+GVariant *
+lf_server_world_get_spirit(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* whether the corpse of a playing (dead or ghost) character lies in the
+ * room @key; the first such account in *@out_account (borrowed) */
+gboolean
+lf_server_world_holds_corpse(
+	LfServerWorld  *self,
+	const gchar    *key,
+	const gchar   **out_account
+);
+
+/* lights a resurrection stone at @position in the running dungeon room
+ * @key (a boss's, a test's) and tells its players; FALSE when the room
+ * does not run, is no dungeon or holds its most stones */
+gboolean
+lf_server_world_add_stone(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *position
+);
+
+/*
+ * lf_server_world_hold_guest_award:
+ * The gaps unit G5: a reward of @gold and @items (a(syuay), floating
+ * reference consumed, nullable) for the guest @account, which has no
+ * mailbox, held in memory for guest-token-seconds and paid (a signed
+ * reward receipt, a line) at the guest's next log-in with its token.
+ * FALSE for an account that is no guest or bad items; the realm's mail
+ * (lf_server_world_send_realm_mail(), lf_server_world_mail_reward())
+ * holds a guest's letter this way.  Lost when the guest does not come
+ * back in time or the server restarts (guest tokens end with it too).
+ */
+gboolean
+lf_server_world_hold_guest_award(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+);
+
+/* the awards held for the guest @account (tests) */
+guint
+lf_server_world_count_guest_awards(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/*
+ * lf_server_world_check_points:
+ * The gaps unit G5: checks @n points (three doubles each, in place)
+ * against the walk mesh of the room @key's plan (its "geometry"), the
+ * room running or not: a point must stand on the mesh in the region of
+ * @anchor.  A point off it is moved to the nearest mesh point of that
+ * region within 2 units; one with none is refused and put at @anchor.
+ * Returns the points moved or refused, -1 when the plan has no walk mesh
+ * (nothing to check against).
+ */
+gint
+lf_server_world_check_points(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *anchor,
+	gdouble       *points,
+	guint          n
+);
+
+/* the replicated entity of the door @id of the running room @key, 0 when
+ * there is none (tests) */
+guint64
+lf_server_world_get_door_entity(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+);
+
+/* the stones of the running dungeon room @key (three doubles each, a
+ * new array), NULL when it does not run or is no dungeon */
+GArray *
+lf_server_world_get_stones(
+	LfServerWorld *self,
+	const gchar   *key
 );
 
 G_END_DECLS

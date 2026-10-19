@@ -1016,6 +1016,8 @@ online_activate(
 	self->world = lf_world_game_new(self->client);
 	self->market = lf_online_market_new(self->client);
 	self->finder = lf_finder_game_new(self->client);
+	/* the gaps unit G5: a ghost goes back into its corpse's instance */
+	lf_world_game_set_finder(self->world, self->finder);
 	self->pvp = lf_pvp_game_new(self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));

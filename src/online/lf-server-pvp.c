@@ -97,6 +97,7 @@ typedef struct {
 	gdouble      spawn[LF_PVP_TEAMS][3];
 	MapPoint     points[8];
 	guint        n_points;
+	gboolean     floor_laid;  /* the gaps unit G5: laid out on the hall's real floor */
 } PvpMap;
 
 /*
@@ -108,27 +109,27 @@ static const PvpMap maps[] = {
 	{ "arena", "The Pit",
 	  { { -6.0, 0.0, 0.0 }, { 6.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -6.0, 0.0, 0.0 } },
-	    { LF_PVP_OBJECTIVE_BASE, 1, { 6.0, 0.0, 0.0 } } }, 2 },
+	    { LF_PVP_OBJECTIVE_BASE, 1, { 6.0, 0.0, 0.0 } } }, 2, FALSE },
 	{ "capture-the-flag", "Two Banners",
 	  { { -12.0, 0.0, 0.0 }, { 12.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_BASE, 1, { 12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_FLAG, 0, { -13.0, 0.0, 0.0 } },
-	    { LF_PVP_OBJECTIVE_FLAG, 1, { 13.0, 0.0, 0.0 } } }, 4 },
+	    { LF_PVP_OBJECTIVE_FLAG, 1, { 13.0, 0.0, 0.0 } } }, 4, FALSE },
 	{ "resource-control", "The Three Wells",
 	  { { -12.0, 0.0, 0.0 }, { 12.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_BASE, 1, { 12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, -7.0 } },
 	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, 0.0 } },
-	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, 7.0 } } }, 5 },
+	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, 7.0 } } }, 5, FALSE },
 	{ "iliac-siege", "The Iliac Bay Siege",
 	  { { -12.0, 0.0, 0.0 }, { 10.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_BASE, 1, { 10.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_GATE, 1, { -4.0, 0.0, -3.0 } },
 	    { LF_PVP_OBJECTIVE_GATE, 1, { -4.0, 0.0, 3.0 } },
-	    { LF_PVP_OBJECTIVE_BANNER, 1, { 8.0, 0.0, 0.0 } } }, 5 }
+	    { LF_PVP_OBJECTIVE_BANNER, 1, { 8.0, 0.0, 0.0 } } }, 5, FALSE }
 };
 
 static const PvpMap *
@@ -179,6 +180,11 @@ typedef struct {
 	guint     rating_before;
 	guint     level;
 	gdouble   swing;        /* a bot's next blow at a gate (seconds) */
+	/* the gaps unit G5: a bot's dodges and kiting against players */
+	gdouble   dodge_wait;   /* seconds to its next sidestep */
+	gdouble   dodge_left;   /* seconds of the sidestep left */
+	gint      dodge_side;   /* -1 left, 1 right */
+	gboolean  kiting;
 } Fighter;
 
 typedef struct {
@@ -193,6 +199,7 @@ typedef struct {
 	guint         score[LF_PVP_TEAMS];
 	gboolean      anchored;
 	gdouble       anchor[3];
+	gdouble       spawn[LF_PVP_TEAMS][3]; /* the gaps unit G5: the bases' offsets as checked */
 	Objective     objectives[LF_PVP_MAX_OBJECTIVES];
 	guint         n_objectives;
 	gint          winner;     /* -1 undecided, 0 or 1, 2 a draw */
@@ -233,6 +240,10 @@ struct _LfServerPvp {
 	GHashTable       *deserters;   /* account -> gint64* (Unix s; stored) */
 	GHashTable       *blocks;      /* accounts refusing every duel (stored) */
 	GHashTable       *layouts;     /* map nick -> PvpMap* laid out on real floor */
+	guint             points_checked; /* the gaps unit G5: fixed points moved or refused */
+	guint             dodges;         /* the gaps unit G5: bots' sidesteps against players */
+	guint             kites;          /* ... and their backing off */
+	guint             detours;        /* ... and their ways round a shut gate */
 	GHashTable       *matches;     /* guint64* id -> Match* */
 	GPtrArray        *duels;       /* Duel* (challenges too) */
 	guint             season;
@@ -617,6 +628,7 @@ map_for(
 			laid->points[i].team = layout.points[i].team;
 			memcpy(laid->points[i].at, layout.points[i].at, sizeof(laid->points[i].at));
 		}
+		laid->floor_laid = TRUE;
 		g_message("online server: pvp map %s laid out on its hall's floor (%u points)", nick, laid->n_points);
 	} else if (source != NULL && LF_IS_SERVER_SESSION_SOURCE(source)) {
 		g_warning("online server: pvp map %s keeps its fixed points: %s", nick,
@@ -1664,10 +1676,15 @@ match_anchor(
 	Match         *m,
 	const gdouble *at
 ){
+	gdouble checked[(LF_PVP_MAX_OBJECTIVES + LF_PVP_TEAMS) * 3];
+	guint n;
 	guint i;
+	guint t;
+	gint changed;
 
 	m->anchored = TRUE;
 	memcpy(m->anchor, at, sizeof(m->anchor));
+	memcpy(m->spawn, m->map->spawn, sizeof(m->spawn));
 	m->n_objectives = 0;
 	for (i = 0; i < m->map->n_points && m->n_objectives < LF_PVP_MAX_OBJECTIVES; i++) {
 		const MapPoint *point;
@@ -1680,11 +1697,47 @@ match_anchor(
 		o->team = point->team;
 		o->claimer = -1;
 		map_point(m, point->at, o->home);
+	}
+
+	/*
+	 * The gaps unit G5: a map that was not laid out on the hall's real
+	 * floor (a realm without world data) keeps the table's fixed offsets;
+	 * they are checked against the walk mesh of the hall's plan when it
+	 * has one (lf_server_world_check_points()): a point off the floor is
+	 * moved onto it, one in a wall or out of the arrival's reach refused
+	 * (put at the arrival).
+	 */
+	if (!m->map->floor_laid) {
+		n = 0;
+		for (i = 0; i < m->n_objectives; i++, n++)
+			memcpy(&checked[n * 3], m->objectives[i].home, 3 * sizeof(gdouble));
+		for (t = 0; t < LF_PVP_TEAMS; t++, n++)
+			map_point(m, m->spawn[t], &checked[n * 3]);
+		changed = lf_server_world_check_points(world(self), m->room, m->anchor, checked, n);
+		if (changed > 0) {
+			g_message("online server: pvp match %" G_GUINT64_FORMAT ": %d of the map's points moved onto "
+			          "the hall's floor or refused", m->id, changed);
+			self->points_checked += (guint)changed;
+			n = 0;
+			for (i = 0; i < m->n_objectives; i++, n++)
+				memcpy(m->objectives[i].home, &checked[n * 3], 3 * sizeof(gdouble));
+			for (t = 0; t < LF_PVP_TEAMS; t++, n++) {
+				m->spawn[t][0] = checked[n * 3] - m->anchor[0];
+				m->spawn[t][1] = checked[n * 3 + 1] - m->anchor[1];
+				m->spawn[t][2] = checked[n * 3 + 2] - m->anchor[2];
+			}
+		}
+	}
+
+	for (i = 0; i < m->n_objectives; i++) {
+		Objective *o;
+
+		o = &m->objectives[i];
 		memcpy(o->pos, o->home, sizeof(o->pos));
 		if (o->kind == LF_PVP_OBJECTIVE_GATE) {
 			o->health = lf_server_config_get_pvp_gate_health(config(self));
 			o->state = 100;
-			publish_gate(self, m, m->n_objectives - 1);
+			publish_gate(self, m, i);
 		}
 	}
 }
@@ -1704,7 +1757,7 @@ fighter_place(
 		return;
 	/* side by side, a unit apart */
 	g_ptr_array_find(m->fighters, f, &index);
-	memcpy(offset, m->map->spawn[f->team], sizeof(offset));
+	memcpy(offset, m->spawn[f->team], sizeof(offset));
 	offset[2] += (gdouble)(index % LF_PVP_MAX_TEAM) - (gdouble)LF_PVP_MAX_TEAM / 2.0;
 	offset[2] *= 0.5;
 	map_point(m, offset, at);
@@ -1821,7 +1874,7 @@ match_spawn_bots(
 		f = (Fighter *)g_ptr_array_index(m->fighters, i);
 		if (!f->bot || !g_str_has_prefix(f->account, PLACEHOLDER_PREFIX))
 			continue;
-		map_point(m, m->map->spawn[f->team], at);
+		map_point(m, m->spawn[f->team], at);
 		account = lf_server_bots_spawn(lf_server_get_bots(self->server), bot_role(m, f), m->room, at, level,
 		                               &error);
 		if (account == NULL) {
@@ -1849,16 +1902,21 @@ match_spawn_bots(
 
 		for (t = 0; t < LF_PVP_TEAMS; t++) {
 			g_autoptr(GPtrArray) side = NULL;
+			g_autoptr(GPtrArray) humans = NULL;
 			guint start;
 
 			side = g_ptr_array_new();
+			humans = g_ptr_array_new();
 			for (i = 0; i < m->fighters->len; i++) {
 				Fighter *f;
 
 				f = (Fighter *)g_ptr_array_index(m->fighters, i);
 				if (f->bot && !f->left && f->team == t && lf_server_account_is_bot(f->account))
 					g_ptr_array_add(side, f->account);
+				else if (!f->bot && !f->left && f->team == t)
+					g_ptr_array_add(humans, f->account);
 			}
+			g_ptr_array_add(humans, NULL);
 			for (start = 0; start < side->len;) {
 				g_autoptr(GPtrArray) group = NULL;
 				guint position;
@@ -1877,6 +1935,10 @@ match_spawn_bots(
 				                               (const gchar * const *)group->pdata))
 					g_debug("online server: pvp match %" G_GUINT64_FORMAT ": side %u's bots are no group",
 					        m->id, t);
+				/* the gaps unit G5: the group's healer looks after the side's players too */
+				lf_server_bots_set_allies(lf_server_get_bots(self->server),
+				                          (const gchar *)g_ptr_array_index(group, 0),
+				                          (const gchar * const *)humans->pdata);
 			}
 		}
 	}
@@ -2444,6 +2506,194 @@ siege_tick(
 }
 
 /* the realm's bots of a match: where they go */
+/*
+ * The gaps unit G5: what a match's bots do against players and gates,
+ * as M12's tactics make foes do offline (lf-enemy-tactics: the sidestep
+ * and the backing off):
+ *
+ *   dodge   with a player of the other side within BOT_DODGE_RANGE, a
+ *           bot sidesteps BOT_DODGE_STEP units for BOT_DODGE_SECONDS
+ *           every 1.5 .. 3 seconds, left or right in turn, then goes on;
+ *   kite    a damage dealer or a healer a player of the other side comes
+ *           within BOT_KITE_NEAR of backs off (BOT_KITE_STEP units away)
+ *           until it stands BOT_KITE_FAR from it, then turns again;
+ *   gates   the match's gates are the bots' to see: a bot whose way to
+ *           its goal passes a standing gate that is not its goal goes
+ *           round it (a broken gate is open ground), and an attacker at
+ *           its gate strikes it.
+ */
+
+#define BOT_DODGE_RANGE (10.0)
+#define BOT_DODGE_STEP (2.5)
+#define BOT_DODGE_SECONDS (0.6)
+#define BOT_KITE_NEAR (3.0)
+#define BOT_KITE_FAR (6.0)
+#define BOT_KITE_STEP (5.0)
+#define BOT_GATE_RADIUS (2.0)
+
+/* the nearest living, present fighter of the other side of @f; FALSE: none */
+static gboolean
+nearest_enemy(
+	LfServerPvp   *self,
+	Match         *m,
+	Fighter       *f,
+	const gdouble *at,
+	gdouble       *out,
+	gdouble       *out_distance
+){
+	gboolean found;
+	guint i;
+
+	found = FALSE;
+	*out_distance = G_MAXDOUBLE;
+	for (i = 0; i < m->fighters->len; i++) {
+		LfServerVitals vitals;
+		Fighter *other;
+		gdouble pos[3];
+		gdouble d;
+
+		other = (Fighter *)g_ptr_array_index(m->fighters, i);
+		if (other->team == f->team || other->left || !other->arrived || other->dead ||
+		    !lf_server_get_player_position(self->server, other->account, pos) ||
+		    (lf_server_world_get_vitals(world(self), other->account, &vitals) && vitals.dead))
+			continue;
+		d = flat(at, pos);
+		if (d < *out_distance) {
+			*out_distance = d;
+			memcpy(out, pos, sizeof(pos));
+			found = TRUE;
+		}
+	}
+	return found;
+}
+
+/* a dodge or a kite in hand: TRUE when the bot was given its step */
+static gboolean
+bot_evade(
+	LfServerPvp *self,
+	Match       *m,
+	Fighter     *f,
+	LfBot       *bot,
+	guint        index,
+	gdouble      step
+){
+	gdouble at[3];
+	gdouble enemy[3];
+	gdouble d;
+	gdouble away[2];
+	gfloat point[3];
+	LfBotRole role;
+
+	if (!lf_server_get_player_position(self->server, f->account, at) ||
+	    !nearest_enemy(self, m, f, at, enemy, &d) || d < 0.01) {
+		f->kiting = FALSE;
+		return FALSE;
+	}
+	away[0] = (at[0] - enemy[0]) / d;
+	away[1] = (at[2] - enemy[2]) / d;
+	role = lf_bot_get_role(bot);
+
+	/* --- kite: a damage dealer or a healer keeps its distance --- */
+	if (role != LF_BOT_ROLE_TANK && (d < BOT_KITE_NEAR || (f->kiting && d < BOT_KITE_FAR))) {
+		if (!f->kiting)
+			self->kites++;
+		f->kiting = TRUE;
+		point[0] = (gfloat)(at[0] + away[0] * BOT_KITE_STEP);
+		point[1] = (gfloat)at[1];
+		point[2] = (gfloat)(at[2] + away[1] * BOT_KITE_STEP);
+		if (lf_bot_get_command(bot) != LF_BOT_COMMAND_HOLD)
+			lf_bot_set_command(bot, LF_BOT_COMMAND_HOLD);
+		lf_bot_set_hold_point(bot, point);
+		return TRUE;
+	}
+	f->kiting = FALSE;
+
+	/* --- dodge: a sidestep now and then while a player is near --- */
+	if (d > BOT_DODGE_RANGE) {
+		f->dodge_left = 0.0;
+		return FALSE;
+	}
+	if (f->dodge_left > 0.0) {
+		f->dodge_left -= step;
+	} else {
+		f->dodge_wait -= step;
+		if (f->dodge_wait > 0.0)
+			return FALSE;
+		/* the next one in 1.5 .. 3 s, the bots of a side out of step */
+		f->dodge_wait = 1.5 + 0.5 * (gdouble)((index + self->dodges) % 4);
+		f->dodge_left = BOT_DODGE_SECONDS;
+		f->dodge_side = f->dodge_side >= 0 ? -1 : 1;
+		self->dodges++;
+	}
+	/* sideways: across the line to the enemy */
+	point[0] = (gfloat)(at[0] - away[1] * BOT_DODGE_STEP * (gdouble)f->dodge_side);
+	point[1] = (gfloat)at[1];
+	point[2] = (gfloat)(at[2] + away[0] * BOT_DODGE_STEP * (gdouble)f->dodge_side);
+	if (lf_bot_get_command(bot) != LF_BOT_COMMAND_HOLD)
+		lf_bot_set_command(bot, LF_BOT_COMMAND_HOLD);
+	lf_bot_set_hold_point(bot, point);
+	return TRUE;
+}
+
+/* a way to @goal round the standing gates that are not it: @point is
+ * changed to the side of the first gate on the way; TRUE when it was */
+static gboolean
+bot_gate_detour(
+	Match         *m,
+	const gdouble *at,
+	Objective     *goal,
+	gfloat        *point
+){
+	gdouble dir[2];
+	gdouble length;
+	guint j;
+
+	dir[0] = (gdouble)point[0] - at[0];
+	dir[1] = (gdouble)point[2] - at[2];
+	length = sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+	if (length < 0.01)
+		return FALSE;
+	dir[0] /= length;
+	dir[1] /= length;
+	for (j = 0; j < m->n_objectives; j++) {
+		Objective *gate;
+		gdouble along;
+		gdouble across;
+		gdouble rel[2];
+		gdouble side;
+
+		gate = &m->objectives[j];
+		if (gate == goal || gate->kind != LF_PVP_OBJECTIVE_GATE || gate->health == 0)
+			continue;
+		rel[0] = gate->pos[0] - at[0];
+		rel[1] = gate->pos[2] - at[2];
+		along = rel[0] * dir[0] + rel[1] * dir[1];
+		across = rel[0] * -dir[1] + rel[1] * dir[0];
+		if (along <= 0.0 || along >= length || fabs(across) >= BOT_GATE_RADIUS)
+			continue;
+		/* round the gate on the side the bot already leans to */
+		side = across >= 0.0 ? -1.0 : 1.0;
+		point[0] = (gfloat)(gate->pos[0] - dir[1] * side * (BOT_GATE_RADIUS + 1.0));
+		point[2] = (gfloat)(gate->pos[2] + dir[0] * side * (BOT_GATE_RADIUS + 1.0));
+		return TRUE;
+	}
+	return FALSE;
+}
+
+guint
+lf_server_pvp_get_bot_moves(
+	LfServerPvp *self,
+	guint       *out_kites,
+	guint       *out_detours
+){
+	g_return_val_if_fail(LF_IS_SERVER_PVP(self), 0);
+	if (out_kites != NULL)
+		*out_kites = self->kites;
+	if (out_detours != NULL)
+		*out_detours = self->detours;
+	return self->dodges;
+}
+
 static void
 match_steer_bots(
 	LfServerPvp *self,
@@ -2469,6 +2719,9 @@ match_steer_bots(
 			continue;
 		bot = lf_server_bots_get_bot(bots, f->account);
 		if (bot == NULL)
+			continue;
+		/* the gaps unit G5: a player of the other side near: dodge or kite */
+		if (m->phase == LF_PVP_PHASE_RUNNING && bot_evade(self, m, f, bot, index, step))
 			continue;
 		goal = NULL;
 		switch (m->mode) {
@@ -2517,10 +2770,13 @@ match_steer_bots(
 		point[0] = (gfloat)goal->pos[0];
 		point[1] = (gfloat)goal->pos[1];
 		point[2] = (gfloat)goal->pos[2];
+		/* the gaps unit G5: round a standing gate on the way */
+		if (lf_server_get_player_position(self->server, f->account, at) && bot_gate_detour(m, at, goal, point))
+			self->detours++;
 		if (lf_bot_get_command(bot) != LF_BOT_COMMAND_HOLD)
 			lf_bot_set_command(bot, LF_BOT_COMMAND_HOLD);
 		lf_bot_set_hold_point(bot, point);
-		/* an attacker at a standing gate strikes it (bots see no gates) */
+		/* an attacker at its standing gate strikes it (the bots see the gates, above) */
 		f->swing -= step;
 		if (goal->kind == LF_PVP_OBJECTIVE_GATE && goal->health > 0 && f->swing <= 0.0 &&
 		    lf_server_get_player_position(self->server, f->account, at) &&
@@ -3100,7 +3356,7 @@ lf_server_pvp_get_respawn(
 	*full = FALSE;
 	m = match_of(self, account, &f);
 	if (m != NULL && m->anchored) {
-		map_point(m, m->map->spawn[f->team], position);
+		map_point(m, m->spawn[f->team], position);
 		*full = TRUE;
 		return TRUE;
 	}
@@ -3695,4 +3951,30 @@ lf_server_pvp_new(
 	g_signal_connect_object(lf_server_get_world(server), "player-harmed", G_CALLBACK(on_player_harmed), self,
 	                        (GConnectFlags)0);
 	return g_steal_pointer(&self);
+}
+
+guint
+lf_server_pvp_get_points_checked(LfServerPvp *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_PVP(self), 0);
+	return self->points_checked;
+}
+
+gboolean
+lf_server_pvp_get_match_point(
+	LfServerPvp *self,
+	const gchar *account,
+	guint        index,
+	gdouble     *out
+){
+	Match *m;
+
+	g_return_val_if_fail(LF_IS_SERVER_PVP(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	m = match_of(self, account, NULL);
+	if (m == NULL || !m->anchored || index >= m->n_objectives)
+		return FALSE;
+	memcpy(out, m->objectives[index].home, 3 * sizeof(gdouble));
+	return TRUE;
 }

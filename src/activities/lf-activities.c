@@ -2301,6 +2301,11 @@ on_player_died(
 	self = LF_ACTIVITIES(user_data);
 	if (self->arena_fight != 0)
 		arena_lost(self, "fell in the ring");
+	/* the gaps unit G5: a realm that runs the death (online, death-spirit)
+	 * raises the character again: no permadeath of the family line */
+	if (self->session != NULL && lf_spirit_get_for_session(self->session) != NULL &&
+	    lf_spirit_is_realm(lf_spirit_get_for_session(self->session)))
+		return FALSE;
 	if (lf_activities_is_enabled(self, LF_ACTIVITY_FAMILY_LINE) && option_bool(self, "activities-permadeath")) {
 		killer = lf_hook_event_get_string(event, "killer-name");
 		g_free(self->death_cause);

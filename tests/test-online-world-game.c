@@ -1502,6 +1502,14 @@ test_plane(
 	g_assert_true(lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, "enter", 0));
 	g_assert_true(run_until(f, in_space));
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_DUNGEON);
+	/* the gaps unit G5: the realm's plane burns red as a player's own gate does */
+	{
+		g_autoptr(LfColourGrade) look = NULL;
+
+		look = lf_colour_grade_new_from_config(f->world.config);
+		g_assert_nonnull(lf_gates_get_for_session(f->session));
+		g_assert_true(lf_gates_apply_look(lf_gates_get_for_session(f->session), look));
+	}
 	g_assert_true(lf_online_room_key_parse(raid->plane_room, NULL, NULL, NULL));
 	lf_session_get_player_position(f->session, feet);
 	g_assert_true(lf_online_client_enter(f->client, raid->plane_room, feet[0], feet[1], feet[2], 0.0));
@@ -1905,6 +1913,75 @@ test_bots_command(
 	g_signal_handler_disconnect(f->client, notice_id);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit G5: the realm's WoW style death in the game          */
+
+static LfSpiritState spirit_wanted;
+
+static gboolean
+spirit_in_state(Fx *f)
+{
+	return lf_spirit_get_state(lf_spirit_get_for_session(f->session)) == spirit_wanted;
+}
+
+/*
+ * A realm with death-spirit: its foe kills the player; the game's spirit
+ * follows the realm (the local player falls, the prompt), the release is
+ * asked and the ghost stands at the room's stone the realm chose, the
+ * rising at the corpse is asked and done with the realm's numbers.
+ */
+static void
+test_spirit_death(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfSpirit *spirit;
+	const gchar *name;
+	gboolean stone;
+	gfloat corpse[3];
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_object_set(f->config, "death-spirit", TRUE, "foe-aggro-radius", 30.0, "foe-attack-interval", 0.2, NULL);
+	arrive(f);
+	spirit = lf_spirit_get_for_session(f->session);
+	g_assert_nonnull(spirit);
+	lf_session_get_player_position(f->session, corpse);
+	g_assert_true(lf_server_world_rescale_foe(lf_server_get_world(f->server), f->room, 7001, 500, 500, 500));
+
+	/* --- the realm's foe kills: the game's spirit follows --- */
+	spirit_wanted = LF_SPIRIT_STATE_DEAD;
+	g_assert_true(run_until(f, spirit_in_state));
+	g_assert_true(lf_spirit_is_realm(spirit));
+	g_assert_true(lf_session_is_player_dead(f->session));
+	g_assert_cmpstr(lf_spirit_get_killer(spirit), ==, "Ghoul");
+
+	/* --- the release is the realm's: the ghost at the room's stone --- */
+	g_assert_true(lf_spirit_release(spirit, &error));
+	g_assert_no_error(error);
+	spirit_wanted = LF_SPIRIT_STATE_GHOST;
+	g_assert_true(run_until(f, spirit_in_state));
+	g_assert_false(lf_session_is_player_dead(f->session));
+	g_assert_nonnull(lf_spirit_get_home(spirit, &name, &stone));
+	g_assert_true(stone);
+	g_assert_cmpstr(name, ==, "the entrance stone");
+	g_assert_true(heard(f, "spirit:the entrance stone:released;serial=1;state=ghost"));
+
+	/* --- back at the corpse (the realm sees the ghost there): risen --- */
+	lf_online_client_update_position(f->client, corpse[0], corpse[1], corpse[2], 0.0);
+	run_for(f, 0.5);
+	g_assert_true(lf_spirit_resurrect_at_corpse(spirit, &error));
+	g_assert_no_error(error);
+	spirit_wanted = LF_SPIRIT_STATE_ALIVE;
+	g_assert_true(run_until(f, spirit_in_state));
+	g_assert_true(heard(f, "spirit:corpse:risen;serial=1;state=alive;how=corpse"));
+	g_assert_false(lf_session_is_player_dead(f->session));
+}
+
 gint
 main(
 	gint   argc,
@@ -1929,6 +2006,7 @@ main(
 	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
 	g_test_add("/online/world-game/ranged", Fx, NULL, fx_setup, test_ranged, fx_teardown);
 	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
+	g_test_add("/online/world-game/spirit-death", Fx, NULL, fx_setup, test_spirit_death, fx_teardown);
 	g_test_add("/online/world-game/estate-authority-moves", Fx, NULL, fx_setup, test_estate_authority_moves,
 	           fx_teardown);
 	g_test_add("/online/world-game/bots-command", Fx, NULL, fx_setup, test_bots_command, fx_teardown);

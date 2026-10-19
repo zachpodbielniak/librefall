@@ -82,6 +82,27 @@ G_BEGIN_DECLS
 #define LF_WORLD_FOE_ALLY (1u << 2)
 
 /**
+ * LF_WORLD_FOE_RANK_SHIFT:
+ * Bits 3 .. 4 of a replicated foe's flags hold its #LfFoeRank (the gaps
+ * unit G5: a finder delve's elites and champions, the week's affixes).
+ */
+#define LF_WORLD_FOE_RANK_SHIFT (3)
+
+/**
+ * LF_WORLD_FOE_AURA:
+ * Flag bit of a replicated foe (the gaps unit G5): it burns with the fire
+ * aura (the realm burns the players near it; the game draws it burning).
+ */
+#define LF_WORLD_FOE_AURA (1u << 5)
+
+/**
+ * lf_world_flags_get_rank:
+ * @flags: a replicated foe's flags
+ * Returns: the foe's #LfFoeRank (bits 3 .. 4 of its flags)
+ */
+#define lf_world_flags_get_rank(flags) ((gint)(((flags) >> LF_WORLD_FOE_RANK_SHIFT) & 0x3u))
+
+/**
  * LF_WORLD_DOOR_OPEN:
  * Flag bit of a replicated door: open.
  */
@@ -179,6 +200,19 @@ G_BEGIN_DECLS
  *   "start super ID", "harpoon", "claim ID N REGION", "sigils", ...;
  *   nick "content"; M19 U19.4, answered by #LfServerContent with
  *   %LF_WORLD_EVENT_CONTENT events)
+ * @LF_WORLD_ACTION_SPIRIT: a step of a WoW style death the realm runs
+ *   (server key death-spirit): @text "release", "corpse", "healer",
+ *   "accept", "decline" (with @number the death's serial, the deaths
+ *   count the "died" step named: a step of an older death is refused),
+ *   "offer" (resurrect the dead player @target, an entity), "rejoin"
+ *   (enter again the instance the corpse lies in) or "state" (the death
+ *   again); answered with %LF_WORLD_EVENT_SPIRIT (nick "spirit"; the gaps
+ *   unit G5, appended)
+ * @LF_WORLD_ACTION_REVENANT: the player's due revenant (M12's feud
+ *   ledger) stands in the realm-run room the player is in: @text
+ *   "ID|NAME|MOBILE|LEVEL|RANK|AFFIXES|GRADE", checked and bounded by the
+ *   realm, which stands it as a foe of that player's alone (nick
+ *   "revenant"; the gaps unit G5, appended)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -208,7 +242,11 @@ typedef enum {
 	/* M19 (U19.3): world raids */
 	LF_WORLD_ACTION_RAID,
 	/* M19 (U19.4): the big content */
-	LF_WORLD_ACTION_CONTENT
+	LF_WORLD_ACTION_CONTENT,
+	/* the gaps unit G5: the realm's WoW style death */
+	LF_WORLD_ACTION_SPIRIT,
+	/* the gaps unit G5: a revenant stands in a realm room */
+	LF_WORLD_ACTION_REVENANT
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -298,6 +336,22 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   name the skill's #LfSkill nick, text "raised", number its new value
  *   (nick "skill";
  *   the gaps unit, appended after U17.5's; M19's units append too)
+ * @LF_WORLD_EVENT_SPIRIT: a step of the realm's WoW style death: entity
+ *   the death's serial, name who (the killer, the healer or stone, the
+ *   one who offers), text "STEP;key=value;..." (STEP "died", "released",
+ *   "risen", "offer", "declined", "rejoin", "stones" or "state"; the
+ *   fields in docs/online/world.org, "Spirit death"), number the step's
+ *   value (the seconds of an offer, the stones listed) (nick "spirit";
+ *   the gaps unit G5, appended)
+ * @LF_WORLD_EVENT_CRIME: the realm's law saw a crime (server key
+ *   realm-law): to the criminal name the crime's #LfCrime nick, text the
+ *   room, number 1 (its game commits the crime); to a witness entity the
+ *   criminal's, name the crime's nick, text the criminal's display name,
+ *   number 0 (nick "crime"; the gaps unit G5, appended)
+ * @LF_WORLD_EVENT_REVENANT: the player's revenant on the realm: entity
+ *   the foe it stands as, name its name, text "stands", "slain" or
+ *   "gone", number its ledger id (nick "revenant"; the gaps unit G5,
+ *   appended)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -333,7 +387,13 @@ typedef enum {
 	/* M19 (U19.4): the big content */
 	LF_WORLD_EVENT_CONTENT,
 	/* the gaps unit (M15 .. M17) */
-	LF_WORLD_EVENT_SKILL
+	LF_WORLD_EVENT_SKILL,
+	/* the gaps unit G5: the realm's WoW style death */
+	LF_WORLD_EVENT_SPIRIT,
+	/* the gaps unit G5: the realm's law */
+	LF_WORLD_EVENT_CRIME,
+	/* the gaps unit G5: a revenant on the realm */
+	LF_WORLD_EVENT_REVENANT
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
@@ -553,6 +613,29 @@ lf_world_receipt_get_field(
 	GVariant    *receipt,
 	const gchar *field
 );
+
+/**
+ * lf_world_text_get_field:
+ * @text: (nullable): "STEP;key=value;..." (a %LF_WORLD_EVENT_SPIRIT text)
+ *   or "key=value;..." (a receipt's body)
+ * @field: a field name
+ * Returns: (transfer full) (nullable): the value, %NULL when absent
+ */
+gchar *
+lf_world_text_get_field(
+	const gchar *text,
+	const gchar *field
+);
+
+/**
+ * lf_world_spirit_request_is_valid:
+ * @text: (nullable): the text of a %LF_WORLD_ACTION_SPIRIT action
+ * Returns: %TRUE for one of the requests the realm's spirit death takes
+ *   ("release", "corpse", "healer", "accept", "decline", "offer",
+ *   "rejoin", "state")
+ */
+gboolean
+lf_world_spirit_request_is_valid(const gchar *text);
 
 /* ------------------------------------------------------------------ */
 /* LfOnlineWorld                                                      */

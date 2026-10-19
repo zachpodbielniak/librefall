@@ -20,7 +20,7 @@ The client sends =LF_WORLD_ACTION_CONTENT= ("content") with a command in =text= 
 | =status= | the run the player is in, the ledger's summary and totals |
 | =start super ID=, =start elite GRADE= | the leader of the group (or a player alone) starts a run |
 | =leave= / =abandon= | the leader ends the run |
-| =harpoon= | strike the serpent of the player's room |
+| =harpoon= | strike the serpent of the player's room, or (the gaps unit G5) of one of the eight sea rooms round its pixel: their frames are a whole pixel (=LF_TERRAIN_SIZE=) apart, open sea having no location anchor, so the realm measures the reach in the serpent's frame; a neighbour whose pixel holds a location (on the server's map) is refused, its anchor unknown |
 | =quests REGION= | the region's shared quests |
 | =claim ID N REGION= | contribute to a shared quest |
 | =ledger=, =sigils=, =firmament=, =attune ID=, =unattune ID=, =unlock ID=, =refund ID=, =respec= | the character's ledger ([[file:sigils.org][sigils.org]], [[file:firmament.org][firmament.org]]); the respec costs 2 renown a point |
@@ -73,7 +73,7 @@ Each realm character's =character= section is at version 6 since the M19 integra
 
 - Kills in a room the realm runs (its foes, its blows: U17.1) are *observed*: when a foe falls to a player, every kill quest of the board of the room's region it fits (the template's foe list, the same rule as the client's, =bc_world_quest_template_fits()=) counts one for the killer, answered with =claim= (=observed=1=), no claim needed.  A claim of a kill quest from a player standing in such a room is refused ("the realm counts the kills of this place itself"), and the client does not send one there.  Bots' kills count nothing.
 - A claim names a region: with a map (=lf_server_world_set_maps()=, the session source's), the realm refuses a claim for another region than the one of the player's room.
-- Trust-based, still: kills outside rooms the realm runs (the overworld's encounters and the exteriors are each game's own) and pick-ups (gather quests): the realm checks the board, the quest, the rate (=claim-seconds=), the size (=claim-cap=) and each player's share of the goal, never the kill or the item.  A realm without a map cannot place a player in a region: it trusts the region of a claim too and credits no observed kill.
+- Trust-based, still: kills outside rooms the realm runs (the overworld's encounters and the exteriors are each game's own) and pick-ups (gather quests): the realm checks the board, the quest, the rate (=claim-seconds=), the size (=claim-cap=) and each player's share of the goal, never the kill or the item.  The gaps unit G5 tightened what the realm can see: the dead (and ghosts) claim nothing, nor a player resting, and a claim needs the player to have moved since its last accepted one (another room, or 2 units on its authoritative position: standing still is no hunt).  A realm without a map cannot place a player in a region: it trusts the region of a claim too and credits no observed kill.
 
 * Not done
 

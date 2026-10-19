@@ -2206,6 +2206,73 @@ test_realm_v9(void)
 	g_assert_cmpuint(g_variant_n_children(owners), ==, 0);
 }
 
+/*
+ * The gaps unit G5: the character record's new "spirit" section (v1, the
+ * realm's WoW style death).  The hand-written format 9 record without it
+ * (the layout before) converts with no step and has none; the one with a
+ * ghost's section keeps every field; a spirit section from the future is
+ * refused.
+ */
+static void
+test_character_spirit(void)
+{
+	g_autoptr(GVariant) old = NULL;
+	g_autoptr(GVariant) ghost = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) spirit = NULL;
+	g_autoptr(GVariant) character = NULL;
+	g_autoptr(GVariant) future = NULL;
+	g_autoptr(LrgSaveDocument) document = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+	guint32 serial;
+	guint version;
+	guint steps;
+
+	/* --- before the section: no step, no death --- */
+	old = load_fixture("v9/character-v6-sela.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, old, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 6);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Sela");
+	document = lrg_save_document_new_from_variant(converted, &error);
+	g_assert_no_error(error);
+	g_assert_false(lrg_save_document_has_section(document, "spirit"));
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* --- a ghost's section: every field kept --- */
+	ghost = load_fixture("v9/character-v6-wren-ghost.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, ghost, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	spirit = section(converted, "spirit", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(spirit, "state", "&s", &text));
+	g_assert_cmpstr(text, ==, "ghost");
+	g_assert_true(g_variant_lookup(spirit, "serial", "u", &serial));
+	g_assert_cmpuint(serial, ==, 3);
+	g_assert_true(g_variant_lookup(spirit, "corpse", "(&sddd)", &text, &x, &y, &z));
+	g_assert_cmpstr(text, ==, "dungeon:101,200");
+	g_assert_cmpfloat(x, ==, 4.0);
+	g_assert_true(g_variant_lookup(spirit, "home-kind", "&s", &text));
+	g_assert_cmpstr(text, ==, "stone");
+	g_assert_true(g_variant_lookup(spirit, "risen", "&s", &text));
+	g_assert_true(g_str_has_prefix(text, "risen;serial=2;"));
+
+	/* --- a section from the future --- */
+	future = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                         "(uint32 9, {'spirit': <@a{sv} {}>}, {'spirit': uint32 2})", NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, future, NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+}
+
 int
 main(
 	int   argc,
@@ -2236,6 +2303,7 @@ main(
 	g_test_add_func("/online/config", test_config);
 	g_test_add_func("/online/store/world-records", test_world_records);
 	g_test_add_func("/online/store/character-progress", test_character_progress);
+	g_test_add_func("/online/store/character-spirit", test_character_spirit);
 
 	g_test_add_func("/server-store/realm-v9", test_realm_v9);
 	return g_test_run();

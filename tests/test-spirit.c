@@ -2372,6 +2372,142 @@ test_script(
 	g_value_unset(&value);
 }
 
+/* =========================================================================
+ * The gaps unit G5: a realm runs the death
+ * ========================================================================= */
+
+typedef struct {
+	GPtrArray *asked;   /* gchar*: the requests sent to the "realm" */
+	gboolean   online;
+} Realm;
+
+static gboolean
+realm_ask(
+	LfSpirit    *spirit,
+	const gchar *request,
+	gpointer     user_data
+){
+	Realm *realm;
+
+	(void)spirit;
+	realm = (Realm *)user_data;
+	if (!realm->online)
+		return FALSE;
+	g_ptr_array_add(realm->asked, g_strdup(request));
+	return TRUE;
+}
+
+static const gchar *
+last_asked(Realm *realm)
+{
+	return realm->asked->len > 0 ? (const gchar *)g_ptr_array_index(realm->asked, realm->asked->len - 1) : "";
+}
+
+/*
+ * With a realm (classic death.mode, as an online game whose realm runs
+ * death-spirit): the spirit is on, the realm's death opens the prompt,
+ * every step is asked of the realm and nothing happens until it answers,
+ * the release and the rising take the realm's places and numbers (no
+ * mods' say), leaving the realm ends a death.
+ */
+static void
+test_realm(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	const gchar *name;
+	gboolean stone;
+	gfloat feet[3];
+	gfloat stone_at[3];
+	Realm realm;
+
+	(void)data;
+	realm.asked = g_ptr_array_new_with_free_func(g_free);
+	realm.online = TRUE;
+	g_assert_false(lf_spirit_is_enabled(f->spirit));
+	lf_spirit_set_realm(f->spirit, realm_ask, &realm, NULL);
+	g_assert_true(lf_spirit_is_realm(f->spirit));
+	g_assert_true(lf_spirit_is_enabled(f->spirit));
+
+	/* --- the realm's death: the prompt, the corpse here --- */
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_spirit_realm_died(f->spirit, "Rat"));
+	g_assert_true(lf_session_is_player_dead(f->session));
+	g_assert_cmpint(lf_spirit_get_state(f->spirit), ==, LF_SPIRIT_STATE_DEAD);
+	g_assert_cmpstr(lf_spirit_get_killer(f->spirit), ==, "Rat");
+	g_assert_nonnull(lf_spirit_get_corpse(f->spirit));
+	/* told again (a log-in): nothing changes but the name */
+	g_assert_true(lf_spirit_realm_died(f->spirit, "Rat Lord"));
+	g_assert_cmpstr(lf_spirit_get_killer(f->spirit), ==, "Rat Lord");
+
+	/* --- the release is asked, not done --- */
+	g_assert_true(lf_spirit_release(f->spirit, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(last_asked(&realm), ==, "release");
+	g_assert_cmpint(lf_spirit_get_state(f->spirit), ==, LF_SPIRIT_STATE_DEAD);
+	/* the realm cannot be reached: refused, still dead */
+	realm.online = FALSE;
+	g_assert_false(lf_spirit_release(f->spirit, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	realm.online = TRUE;
+
+	/* --- the realm's answer: a stone 5 m off, the ghost there --- */
+	stone_at[0] = feet[0] + 5.0f;
+	stone_at[1] = feet[1];
+	stone_at[2] = feet[2];
+	g_assert_true(lf_spirit_realm_released(f->spirit, TRUE, "the entrance stone", -1, -1, stone_at, TRUE, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_spirit_get_state(f->spirit), ==, LF_SPIRIT_STATE_GHOST);
+	g_assert_false(lf_session_is_player_dead(f->session));
+	g_assert_nonnull(lf_spirit_get_home(f->spirit, &name, &stone));
+	g_assert_cmpstr(name, ==, "the entrance stone");
+	g_assert_true(stone);
+	lf_session_get_player_position(f->session, feet);
+	g_assert_cmpfloat_with_epsilon(feet[0], stone_at[0], 1e-3);
+
+	/* --- the realm's stones replace the space's --- */
+	lf_spirit_realm_set_stones(f->spirit, NULL, stone_at, 1);
+	{
+		g_autoptr(GPtrArray) stones = lf_spirit_get_stones(f->spirit, NULL);
+
+		g_assert_cmpuint(stones->len, ==, 1);
+	}
+
+	/* --- the steps are asked: corpse, healer, the spirit action --- */
+	g_assert_true(lf_spirit_resurrect_at_corpse(f->spirit, &error));
+	g_assert_cmpstr(last_asked(&realm), ==, "corpse");
+	g_assert_true(lf_spirit_resurrect_at_healer(f->spirit, &error));
+	g_assert_cmpstr(last_asked(&realm), ==, "healer");
+	g_assert_cmpint(lf_spirit_get_state(f->spirit), ==, LF_SPIRIT_STATE_GHOST);
+
+	/* --- an offer: accepted is asked; the realm's lapse forgets it --- */
+	g_assert_true(lf_spirit_offer_resurrection(f->spirit, "Brienne", 0.0));
+	g_assert_true(lf_spirit_accept_offer(f->spirit, &error));
+	g_assert_cmpstr(last_asked(&realm), ==, "accept");
+	lf_spirit_realm_offer_ended(f->spirit);
+	g_assert_null(lf_spirit_get_offer(f->spirit, NULL));
+
+	/* --- the rising with the realm's numbers: a healer's, sick and worn --- */
+	g_assert_true(lf_spirit_realm_risen(f->spirit, LF_SPIRIT_HOW_HEALER, 50, 10, 300, 10, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_spirit_get_state(f->spirit), ==, LF_SPIRIT_STATE_ALIVE);
+	g_assert_cmpint(lf_entity_get_health(player(f)), ==, MAX(lf_entity_get_max_health(player(f)) / 2, 1));
+	g_assert_false(lf_spirit_realm_risen(f->spirit, LF_SPIRIT_HOW_HEALER, 50, 0, 0, 0, NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+
+	/* --- leaving the realm in a death: offline the character lives --- */
+	g_assert_true(lf_spirit_realm_died(f->spirit, "Rat"));
+	lf_spirit_set_realm(f->spirit, NULL, NULL, NULL);
+	g_assert_false(lf_spirit_is_realm(f->spirit));
+	g_assert_cmpint(lf_spirit_get_state(f->spirit), ==, LF_SPIRIT_STATE_ALIVE);
+	g_assert_false(lf_session_is_player_dead(f->session));
+	g_assert_false(lf_spirit_is_enabled(f->spirit));
+	g_ptr_array_unref(realm.asked);
+}
+
 gint
 main(
 	gint    argc,
@@ -2409,6 +2545,7 @@ main(
 	ADD("/spirit/save-state", 1, test_save_state);
 	ADD("/spirit/save-slot", 1, test_save_slot);
 	ADD("/spirit/script", 1, test_script);
+	ADD("/spirit/realm", 0, test_realm);
 #undef ADD
 
 	return g_test_run();

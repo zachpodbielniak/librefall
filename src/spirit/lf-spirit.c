@@ -271,6 +271,11 @@ struct _LfSpirit {
 	/* presentation (lf-spirit-draw.c) */
 	gpointer         view;
 	GDestroyNotify   view_free;
+
+	/* the gaps unit G5: a realm that runs the death (online) */
+	LfSpiritRealmFunc realm_func;
+	gpointer          realm_data;
+	GDestroyNotify    realm_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfSpirit, lf_spirit, G_TYPE_OBJECT)
@@ -296,6 +301,11 @@ lf_spirit_dispose(GObject *object)
 	if (self->view != NULL && self->view_free != NULL)
 		self->view_free(self->view);
 	self->view = NULL;
+	if (self->realm_destroy != NULL)
+		self->realm_destroy(self->realm_data);
+	self->realm_func = NULL;
+	self->realm_data = NULL;
+	self->realm_destroy = NULL;
 	if (self->session != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 	self->session = NULL;
@@ -427,6 +437,21 @@ static void
 emit_changed(LfSpirit *self)
 {
 	g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
+}
+
+/* the gaps unit G5: a step of the death asked of the realm, which answers
+ * through lf_spirit_realm_released() and lf_spirit_realm_risen() */
+static gboolean
+ask_realm(
+	LfSpirit     *self,
+	const gchar  *request,
+	GError      **error
+){
+	if (!self->realm_func(self, request, self->realm_data)) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "The realm cannot be asked now.");
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /* a space key is a dungeon's (a delve's or instance's too) */
@@ -705,6 +730,9 @@ lf_spirit_is_enabled(LfSpirit *self)
 {
 	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
 
+	/* the gaps unit G5: a realm that runs the death decides */
+	if (self->realm_func != NULL)
+		return TRUE;
 	/* hardcore (permadeath) keeps its own death: this never applies there */
 	return option_int(self, "death-mode", LF_DEATH_MODE_CLASSIC) == (gint)LF_DEATH_MODE_SPIRIT &&
 	       !option_bool(self, "activities-permadeath");
@@ -1224,7 +1252,8 @@ light_entrance(LfSpirit *self)
 	guint i;
 
 	world = world_of(self);
-	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON)
+	/* the gaps unit G5: the realm lights its rooms' stones and names them */
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON || self->realm_func != NULL)
 		return FALSE;
 	space = lf_world_get_space_key(world);
 	for (i = 0; i < self->stones->len; i++) {
@@ -1310,7 +1339,7 @@ light_checkpoint(LfSpirit *self)
 	world = world_of(self);
 	player = player_of(self);
 	if (world == NULL || player == NULL || lf_entity_is_dead(LF_ENTITY(player)) ||
-	    lf_world_get_space(world) != LF_SPACE_DUNGEON)
+	    lf_world_get_space(world) != LF_SPACE_DUNGEON || self->realm_func != NULL)
 		return;
 	space = lf_world_get_space_key(world);
 	if (stone_count_of(self, space) >= STONES_PER_SPACE)
@@ -1681,6 +1710,23 @@ on_died(
  * Release
  * ========================================================================= */
 
+/* alive again as a ghost where the release put the player */
+static void
+become_ghost(LfSpirit *self)
+{
+	LfPlayer *player;
+
+	player = player_of(self);
+	if (lf_session_is_player_dead(self->session))
+		lf_session_revive_player(self->session, MAX(lf_entity_get_max_health(LF_ENTITY(player)), 1));
+	lf_entity_set_fatigue(LF_ENTITY(player), lf_entity_get_max_fatigue(LF_ENTITY(player)));
+	self->state = LF_SPIRIT_STATE_GHOST;
+	self->near_corpse = FALSE;
+	self->near_home = TRUE;
+	apply_ghost_marks(self, TRUE);
+	mark_corpse(self);
+}
+
 typedef struct {
 	LfNavigator *navigator;
 } PathData;
@@ -1883,6 +1929,9 @@ lf_spirit_release(
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "There is no spirit to release.");
 		return FALSE;
 	}
+	/* the gaps unit G5: online the realm chooses the stone or the healer */
+	if (self->realm_func != NULL)
+		return ask_realm(self, "release", error);
 
 	/* --- the mods' say --- */
 	space = lf_world_get_space_key(world);
@@ -1911,15 +1960,7 @@ lf_spirit_release(
 		ok = release_to_healer(self, error);
 	if (!ok)
 		return FALSE;
-
-	/* --- alive again as a ghost --- */
-	lf_session_revive_player(self->session, MAX(lf_entity_get_max_health(LF_ENTITY(player)), 1));
-	lf_entity_set_fatigue(LF_ENTITY(player), lf_entity_get_max_fatigue(LF_ENTITY(player)));
-	self->state = LF_SPIRIT_STATE_GHOST;
-	self->near_corpse = FALSE;
-	self->near_home = TRUE;
-	apply_ghost_marks(self, TRUE);
-	mark_corpse(self);
+	become_ghost(self);
 	message = g_strdup_printf("You release your spirit and stand at %s.  Your corpse waits where you fell.",
 	                          self->home_name != NULL ? self->home_name : "the place of the dead");
 	post(self, message);
@@ -1940,30 +1981,27 @@ lf_spirit_release(
  * (a corpse out of this space is entered first by the caller).
  */
 static gboolean
-resurrect(
+resurrect_with(
 	LfSpirit    *self,
 	LfSpiritHow  how,
+	gint         health_pct,
+	gint         durability_pct,
+	gint         debuff_seconds,
+	gint         debuff_attributes,
+	gboolean     ask_mods,
 	GError     **error
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 	g_autofree gchar *message = NULL;
 	LfCombatFeel *feel;
 	LfEntity *player;
-	gint health_pct;
-	gint durability_pct;
-	gint debuff_seconds;
-	gint debuff_attributes;
 	gboolean was_dead;
 
 	player = LF_ENTITY(player_of(self));
 	feel = lf_combat_feel_get_for_session(self->session);
-	health_pct = option_int(self, "death-respawn-health", 50);
-	durability_pct = how == LF_SPIRIT_HOW_HEALER ? option_int(self, "death-durability-loss", 10) : 0;
-	debuff_seconds = how == LF_SPIRIT_HOW_HEALER ? option_int(self, "death-debuff-seconds", 300) : 0;
-	debuff_attributes = how == LF_SPIRIT_HOW_HEALER ? option_int(self, "death-debuff-attributes", 10) : 0;
 
-	/* --- the mods' say --- */
-	if (self->hooks != NULL) {
+	/* --- the mods' say (never over a realm's numbers) --- */
+	if (ask_mods && self->hooks != NULL) {
 		event = lf_hook_event_new(LF_HOOK_SPIRIT_RESURRECT);
 		lf_hook_event_set_subject(event, G_OBJECT(player));
 		lf_hook_event_set_string(event, "how", lf_enum_to_nick(LF_TYPE_SPIRIT_HOW, (gint)how));
@@ -2023,6 +2061,22 @@ resurrect(
 	return TRUE;
 }
 
+/* the options' numbers, the mods' say */
+static gboolean
+resurrect(
+	LfSpirit    *self,
+	LfSpiritHow  how,
+	GError     **error
+){
+	gboolean healer;
+
+	healer = how == LF_SPIRIT_HOW_HEALER;
+	return resurrect_with(self, how, option_int(self, "death-respawn-health", 50),
+	                      healer ? option_int(self, "death-durability-loss", 10) : 0,
+	                      healer ? option_int(self, "death-debuff-seconds", 300) : 0,
+	                      healer ? option_int(self, "death-debuff-attributes", 10) : 0, TRUE, error);
+}
+
 gboolean
 lf_spirit_resurrect_at_corpse(
 	LfSpirit  *self,
@@ -2038,6 +2092,9 @@ lf_spirit_resurrect_at_corpse(
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You are no ghost.");
 		return FALSE;
 	}
+	/* the gaps unit G5: online the realm measures the way to the corpse */
+	if (self->realm_func != NULL)
+		return ask_realm(self, "corpse", error);
 	if (!lf_spirit_can_resurrect_at_corpse(self)) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Your corpse is too far away.");
 		return FALSE;
@@ -2062,6 +2119,8 @@ lf_spirit_resurrect_at_healer(
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You are no ghost.");
 		return FALSE;
 	}
+	if (self->realm_func != NULL)
+		return ask_realm(self, "healer", error);
 	if (!lf_spirit_can_resurrect_at_healer(self)) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You are not at a spirit healer.");
 		return FALSE;
@@ -2085,6 +2144,9 @@ lf_spirit_resurrect(
 		return lf_spirit_accept_offer(self, error);
 	if (lf_spirit_can_resurrect_at_corpse(self))
 		return lf_spirit_resurrect_at_corpse(self, error);
+	/* the gaps unit G5: the realm decides whether a stone or healer is near */
+	if (self->realm_func != NULL && self->state == LF_SPIRIT_STATE_GHOST)
+		return ask_realm(self, "healer", error);
 	if (lf_spirit_can_resurrect_at_healer(self))
 		return lf_spirit_resurrect_at_healer(self, error);
 	g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
@@ -2169,6 +2231,9 @@ lf_spirit_decline_offer(LfSpirit *self)
 
 	if (self->offer_from == NULL)
 		return FALSE;
+	/* the gaps unit G5: the realm forgets the offer too */
+	if (self->realm_func != NULL)
+		(void)ask_realm(self, "decline", NULL);
 	g_clear_pointer(&self->offer_from, g_free);
 	self->offer_left = 0.0;
 	emit_changed(self);
@@ -2187,6 +2252,8 @@ lf_spirit_accept_offer(
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Nobody offers to resurrect you.");
 		return FALSE;
 	}
+	if (self->realm_func != NULL)
+		return ask_realm(self, "accept", error);
 	return resurrect(self, LF_SPIRIT_HOW_OFFER, error);
 }
 
@@ -2514,7 +2581,16 @@ section_save(
 	gpointer   user_data,
 	GError   **error
 ){
+	GVariantDict alive;
+
 	(void)error;
+	/* the gaps unit G5: a realm's death is the realm's record, never the
+	 * game's save (offline the character lives) */
+	if (LF_SPIRIT(user_data)->realm_func != NULL) {
+		g_variant_dict_init(&alive, NULL);
+		g_variant_dict_insert(&alive, "state", "s", "alive");
+		return g_variant_dict_end(&alive);
+	}
 	return lf_spirit_save_state(LF_SPIRIT(user_data));
 }
 
@@ -2536,6 +2612,204 @@ section_load(
 		lf_spirit_reset(self);
 	}
 	return TRUE;
+}
+
+/* =========================================================================
+ * The gaps unit G5: a realm that runs the death
+ * ========================================================================= */
+
+void
+lf_spirit_set_realm(
+	LfSpirit          *self,
+	LfSpiritRealmFunc  func,
+	gpointer           user_data,
+	GDestroyNotify     destroy
+){
+	g_return_if_fail(LF_IS_SPIRIT(self));
+
+	if (self->realm_destroy != NULL)
+		self->realm_destroy(self->realm_data);
+	self->realm_func = func;
+	self->realm_data = func != NULL ? user_data : NULL;
+	self->realm_destroy = func != NULL ? destroy : NULL;
+	/* leaving the realm leaves its death behind: offline the character lives */
+	if (func == NULL && self->state != LF_SPIRIT_STATE_ALIVE) {
+		if (self->session != NULL && lf_session_is_player_dead(self->session))
+			lf_session_revive_player(self->session, 1);
+		unmark_corpse(self);
+		lf_spirit_reset(self);
+	}
+	emit_changed(self);
+}
+
+gboolean
+lf_spirit_is_realm(LfSpirit *self)
+{
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+
+	return self->realm_func != NULL;
+}
+
+gboolean
+lf_spirit_realm_died(
+	LfSpirit    *self,
+	const gchar *killer
+){
+	LfPlayer *player;
+
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+
+	player = player_of(self);
+	if (self->realm_func == NULL || player == NULL || self->session == NULL)
+		return FALSE;
+	/* --- a repeated death (a log-in during it) changes nothing but the name --- */
+	if (self->state == LF_SPIRIT_STATE_ALIVE) {
+		/* the local player falls (the death screen, the corpse noted by on_died) */
+		if (!lf_session_is_player_dead(self->session)) {
+			lf_player_set_god_mode(player, FALSE);
+			lf_entity_die(LF_ENTITY(player), NULL);
+		}
+		if (self->state != LF_SPIRIT_STATE_DEAD) {
+			g_clear_pointer(&self->corpse, lf_spirit_place_free);
+			self->corpse = place_here(self);
+			self->state = LF_SPIRIT_STATE_DEAD;
+		}
+	}
+	g_free(self->killer);
+	self->killer = g_strdup(killer != NULL ? killer : "");
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_spirit_realm_released(
+	LfSpirit      *self,
+	gboolean       stone,
+	const gchar   *name,
+	gint           map_x,
+	gint           map_y,
+	const gfloat  *position,
+	gboolean       move,
+	GError       **error
+){
+	g_autofree gchar *message = NULL;
+	LfWorld *world;
+
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	world = world_of(self);
+	if (self->realm_func == NULL || world == NULL || player_of(self) == NULL ||
+	    self->state == LF_SPIRIT_STATE_ALIVE) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "There is no spirit to release.");
+		return FALSE;
+	}
+
+	/* --- where the realm put the ghost --- */
+	if (move && position == NULL && map_x >= 0 && map_y >= 0) {
+		if (!lf_world_teleport_map_pixel(world, map_x, map_y, LF_ARRIVAL_ORIGIN, error))
+			return FALSE;
+		stand_at_arrival(self);
+	} else if (move && position != NULL) {
+		stand_at(self, position, 0.0f);
+	}
+	g_clear_pointer(&self->home, lf_spirit_place_free);
+	if (position != NULL)
+		self->home = place_at(self, position, 0.0f);
+	else if (move || map_x < 0)
+		self->home = place_here(self);
+	else {
+		/* a ghost restored away from its healer: the healer's map pixel */
+		self->home = g_new0(LfSpiritPlace, 1);
+		self->home->space = g_strdup("exterior");
+		self->home->map_x = map_x;
+		self->home->map_y = map_y;
+	}
+	g_free(self->home_name);
+	self->home_name = g_strdup(name != NULL && name[0] != '\0' ? name : "the place of the dead");
+	self->home_stone = stone;
+	g_clear_pointer(&self->healer_spot, lf_spirit_place_free);
+
+	/* --- the ghost (once) --- */
+	if (self->state == LF_SPIRIT_STATE_DEAD) {
+		become_ghost(self);
+		message = g_strdup_printf("You release your spirit and stand at %s.  Your corpse waits where you fell.",
+		                          self->home_name);
+		post(self, message);
+		g_signal_emit(self, signals[SIGNAL_RELEASED], 0);
+	} else {
+		apply_ghost_marks(self, TRUE);
+		mark_corpse(self);
+	}
+	emit_changed(self);
+	return TRUE;
+}
+
+gboolean
+lf_spirit_realm_risen(
+	LfSpirit      *self,
+	LfSpiritHow    how,
+	gint           health_pct,
+	gint           durability_pct,
+	gint           debuff_seconds,
+	gint           debuff_attributes,
+	const gfloat  *position,
+	GError       **error
+){
+	g_return_val_if_fail(LF_IS_SPIRIT(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (self->realm_func == NULL || player_of(self) == NULL || self->state == LF_SPIRIT_STATE_ALIVE) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You are not dead.");
+		return FALSE;
+	}
+	if (position != NULL) {
+		if (lf_session_is_player_dead(self->session))
+			lf_session_revive_player(self->session, 1);
+		stand_at(self, position, 0.0f);
+	}
+	return resurrect_with(self, how, CLAMP(health_pct, 1, 100), CLAMP(durability_pct, 0, 100),
+	                      CLAMP(debuff_seconds, 0, 86400), CLAMP(debuff_attributes, 0, 50), FALSE, error);
+}
+
+void
+lf_spirit_realm_offer_ended(LfSpirit *self)
+{
+	g_return_if_fail(LF_IS_SPIRIT(self));
+
+	if (self->offer_from == NULL)
+		return;
+	g_clear_pointer(&self->offer_from, g_free);
+	self->offer_left = 0.0;
+	post(self, "The offer of resurrection lapses.");
+	emit_changed(self);
+}
+
+void
+lf_spirit_realm_set_stones(
+	LfSpirit     *self,
+	const gchar  *space,
+	const gfloat *positions,
+	guint         n_stones
+){
+	g_autofree gchar *here = NULL;
+	guint i;
+
+	g_return_if_fail(LF_IS_SPIRIT(self));
+	g_return_if_fail(positions != NULL || n_stones == 0);
+
+	if (space == NULL) {
+		if (world_of(self) == NULL)
+			return;
+		here = lf_world_get_space_key(world_of(self));
+		space = here;
+	}
+	for (i = self->stones->len; i > 0; i--)
+		if (g_strcmp0(((const LfSpiritStone *)g_ptr_array_index(self->stones, i - 1))->space, space) == 0)
+			g_ptr_array_remove_index(self->stones, i - 1);
+	for (i = 0; i < n_stones && i < STONES_PER_SPACE; i++)
+		push_stone(self, space, i == 0 ? "Entrance stone" : NULL, &positions[i * 3], i == 0);
+	emit_changed(self);
 }
 
 /* =========================================================================

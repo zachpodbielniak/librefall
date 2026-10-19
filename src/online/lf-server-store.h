@@ -59,8 +59,9 @@ G_BEGIN_DECLS
  *   vitals, gold, attributes, renown, kills, deaths, skills, worn
  *   items, the receipts; M18: the materials and the crafts import; M19
  *   U19.2: the PvP tally and titles (v5); M19 U19.4: the big content's
- *   ledger (v6)), "inventory" (v1: the items) and (the gaps unit)
- *   "progress" (v1) (nick "character")
+ *   ledger (v6)), "inventory" (v1: the items), (the gaps unit)
+ *   "progress" (v1) and (the gaps unit G5) "spirit" (v1: the realm's
+ *   WoW style death) (nick "character")
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):

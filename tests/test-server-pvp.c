@@ -45,6 +45,7 @@
 
 #include <librefall.h>
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-pvp-private.h"
 #include <libregnum.h>
 
 #include <math.h>
@@ -1264,6 +1265,74 @@ battleground(
 	return room;
 }
 
+/* a hall floor of x0 .. x1, z0 .. z1 at y 0 as a plan's geometry (little-endian float32) */
+static GVariant *
+floor_geometry(
+	gfloat x0,
+	gfloat z0,
+	gfloat x1,
+	gfloat z1
+){
+	const gfloat tris[18] = { x0, 0.0f, z0, x1, 0.0f, z0, x1, 0.0f, z1,
+	                          x0, 0.0f, z0, x1, 0.0f, z1, x0, 0.0f, z1 };
+	guint32 *data;
+	guint i;
+
+	data = g_new(guint32, 18);
+	for (i = 0; i < 18; i++) {
+		union {
+			gfloat  f;
+			guint32 u;
+		} bits;
+
+		bits.f = tris[i];
+		data[i] = GUINT32_TO_LE(bits.u);
+	}
+	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, data, 18 * sizeof(guint32), TRUE, g_free, data);
+}
+
+/*
+ * The gaps unit G5: a realm without world data keeps a map's fixed
+ * offsets; against the walk mesh of the hall's plan a point just off the
+ * floor is moved onto it and one well outside is refused (put at the
+ * arrival).
+ */
+static void
+test_fixed_points(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerPlanSource) plans = NULL;
+	g_autofree gchar *key = NULL;
+	LfOnlineClient *players[2];
+	LfOnlineClient *sides[2];
+	GVariantDict plan;
+	gdouble at[3];
+	Realm realm;
+
+	realm_setup(&realm);
+	realm_start(&realm);
+	/* the hall: a floor from -10.5 to 10.5 (the bases stand at 12, the flags at 13) */
+	plans = lf_server_plan_source_new();
+	key = lf_pvp_room_key("capture-the-flag", 1);
+	g_variant_dict_init(&plan, NULL);
+	g_variant_dict_insert_value(&plan, "geometry", floor_geometry(-10.5f, -6.0f, 10.5f, 6.0f));
+	g_assert_true(lf_server_plan_source_set_plan(plans, key, g_variant_dict_end(&plan), &error));
+	g_assert_no_error(error);
+	lf_server_world_set_room_source(lf_server_get_world(realm.server), LF_SERVER_ROOM_SOURCE(plans));
+	battleground(&realm, "capture-the-flag", players, sides);
+	g_assert_cmpstr(lf_server_pvp_get_match_room(lf_server_get_pvp(realm.server), "ann"), ==, key);
+	/* four points and two bases checked: every one moved or refused */
+	g_assert_cmpuint(lf_server_pvp_get_points_checked(lf_server_get_pvp(realm.server)), ==, 6);
+	/* side 0's base (-12): onto the floor's edge */
+	g_assert_true(lf_server_pvp_get_match_point(lf_server_get_pvp(realm.server), "ann", 0, at));
+	g_assert_cmpfloat(at[0], >, -10.6);
+	g_assert_cmpfloat(at[0], <, -9.0);
+	/* side 0's flag (-13): 2.5 off the floor, refused: at the arrival */
+	g_assert_true(lf_server_pvp_get_match_point(lf_server_get_pvp(realm.server), "ann", 2, at));
+	g_assert_cmpfloat(fabs(at[0]), <, 0.01);
+	realm_teardown(&realm);
+}
+
 static void
 test_capture_the_flag(void)
 {
@@ -1361,6 +1430,45 @@ first_gate(LfOnlineClient *client)
 			return id;
 	}
 	return 0;
+}
+
+/*
+ * The gaps unit G5: a siege's bots see its gates: an attacker bot whose
+ * way to its gate passes the other standing gate goes round it.
+ */
+static void
+test_bot_gates(void)
+{
+	LfOnlineClient *a;
+	Realm realm;
+	gchar **mates;
+	guint detours;
+	guint i;
+
+	realm_setup(&realm);
+	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 1u, "pvp-battleground-size", 2u,
+	             "pvp-battleground-seconds", 120u, "pvp-gate-health", 1000u, NULL);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
+	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "siege", 0);
+	advance(&realm, 2.5);
+	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 1);
+	g_assert_true(put(&realm, a, lf_server_pvp_get_match_room(pvp(&realm), "ann"), 0.0));
+	advance(&realm, 2.0);
+	mates = lf_server_pvp_list_match(pvp(&realm), "ann", 0u);
+	/* an attacker bot north of the gates: its gate (-4, -3) lies past the other (-4, 3) */
+	for (i = 0; mates[i] != NULL; i++) {
+		if (!lf_server_account_is_bot(mates[i]))
+			continue;
+		(void)lf_server_place_bot(realm.server, mates[i], NULL, -4.0, 0.0, 8.0, 0.0, NULL);
+		break;
+	}
+	g_assert_nonnull(mates[i]);
+	advance(&realm, 0.5);
+	(void)lf_server_pvp_get_bot_moves(pvp(&realm), NULL, &detours);
+	g_assert_cmpuint(detours, >, 0);
+	g_strfreev(mates);
+	realm_teardown(&realm);
 }
 
 static void
@@ -1507,6 +1615,38 @@ test_bots(void)
 	for (i = 0; i < 60 && count_prefix(heard_of(a)->world, "hit:") == 0; i++)
 		advance(&realm, 0.5);
 	g_assert_cmpuint(count_prefix(heard_of(a)->world, "hit:"), >, 0);
+	/* the gaps unit G5: her side's bots are a group whose healer looks
+	 * after Ann too (not its bots alone) */
+	for (i = 0; i < 120 && count_prefix(heard_of(a)->world, "healed:") == 0; i++)
+		advance(&realm, 0.5);
+	g_assert_cmpuint(count_prefix(heard_of(a)->world, "healed:"), >, 0);
+	/* the gaps unit G5: the bots sidestep a player near them, and a rival
+	 * damage dealer or healer Ann walks up to backs off */
+	{
+		guint dodges;
+		guint kites;
+
+		dodges = lf_server_pvp_get_bot_moves(pvp(&realm), &kites, NULL);
+		g_assert_cmpuint(dodges, >, 0);
+		for (i = 0; i < 40 && kites == 0; i++) {
+			gdouble at[3];
+			guint r;
+
+			for (r = 0; rivals[r] != NULL; r++) {
+				LfBot *bot;
+
+				bot = lf_server_bots_get_bot(lf_server_get_bots(realm.server), rivals[r]);
+				if (bot != NULL && lf_bot_get_role(bot) != LF_BOT_ROLE_TANK &&
+				    lf_server_get_player_position(realm.server, rivals[r], at)) {
+					(void)move_to(&realm, a, at[0] + 1.0, at[1], at[2]);
+					break;
+				}
+			}
+			advance(&realm, 0.3);
+			(void)lf_server_pvp_get_bot_moves(pvp(&realm), &kites, NULL);
+		}
+		g_assert_cmpuint(kites, >, 0);
+	}
 	g_strfreev(mates);
 	g_strfreev(rivals);
 
@@ -1948,6 +2088,8 @@ main(
 	g_test_add_func("/online/pvp/siege", test_siege);
 	g_test_add_func("/online/pvp/siege-held", test_siege_held);
 	g_test_add_func("/online/pvp/bots", test_bots);
+	g_test_add_func("/online/pvp/fixed-points", test_fixed_points);
+	g_test_add_func("/online/pvp/bot-gates", test_bot_gates);
 	g_test_add_func("/online/pvp/bot-groups", test_bot_groups);
 	g_test_add_func("/online/pvp/seasons", test_seasons);
 	g_test_add_func("/online/pvp/character-v3", test_character_fixture);

@@ -61,7 +61,7 @@ Activating a caravan (the =activate= hook, early: the player's ray against the b
 
 ** The damage of a plundered town (M13 gaps)
 
-A raid that plunders a town (=living.raid-damage=) wrecks buildings and kills townspeople (=lf_living_damage_town()=, which scripts and mods may call too: =lf.living.damage()=):
+A raid that plunders a town (=living.raid-damage=) wrecks buildings and kills townspeople (=lf_living_damage_town()=, which scripts and mods may call too: =lf.living.damage()=):  Damage a town took elsewhere is folded into the book with =lf_living_fold_town_damage()= (the gaps unit G5: the realm's raids, told at log-in and when they change, so the save keeps them): the keys not wrecked yet are wrecked, the dead raised to the given count, and a fold with nothing new leaves the book (and its repair clock) as it was.
 
 - *Buildings*: one wrecked for every two raiders (at least one, at most 40 % of the town's buildings that can be wrecked): shops, taverns, libraries, pawn shops and houses; never a temple, a guild hall, the palace, the bank, a ship, a special building or a house for sale, and never a property of the player's estate.  The town's buildings are read from the maps and BLOCKS.BSA (the town the player stands in uses its building directory); the world's seeded random source picks.  A wrecked building's doors are shut (=building-locked= is denied: the tooltip says locked, entering fails) until it is repaired.
 - *Townspeople*: a body for every raider (at most 20) is lost: the streets of the town hold that many fewer people (=lf_living_street_allowance()=; a quarter of the people stay at least) until the places are filled.
