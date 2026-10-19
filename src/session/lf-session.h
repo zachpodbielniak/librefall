@@ -46,6 +46,21 @@ G_BEGIN_DECLS
  */
 #define LF_SESSION_MAX_DELTA (0.25)
 
+/**
+ * LF_SESSION_MIN_TIME_SCALE:
+ *
+ * The slowest simulation speed lf_session_set_time_scale() accepts
+ * (M22, U22.1); 0 is pause (lf_session_set_paused()).
+ */
+#define LF_SESSION_MIN_TIME_SCALE (0.05)
+
+/**
+ * LF_SESSION_MAX_TIME_SCALE:
+ *
+ * The fastest simulation speed lf_session_set_time_scale() accepts.
+ */
+#define LF_SESSION_MAX_TIME_SCALE (64.0)
+
 #define LF_TYPE_SESSION (lf_session_get_type())
 
 G_DECLARE_FINAL_TYPE(LfSession, lf_session, LF, SESSION, GObject)
@@ -1249,6 +1264,59 @@ lf_session_set_input_filter(
 	gpointer              user_data,
 	GDestroyNotify        notify
 );
+
+/* --- M22 (U22.1): pause and simulation speed --- */
+
+/**
+ * lf_session_set_paused:
+ * @self: an #LfSession
+ * @paused: %TRUE to hold the simulation
+ *
+ * A paused session runs no tick: lf_session_step() returns 0 (the
+ * window keeps drawing, the control socket keeps answering).  Used by
+ * the control layer's `pause` and `resume` commands.
+ */
+void
+lf_session_set_paused(
+	LfSession *self,
+	gboolean   paused
+);
+
+/**
+ * lf_session_get_paused:
+ * @self: an #LfSession
+ *
+ * Returns: %TRUE while lf_session_set_paused() holds the simulation
+ */
+gboolean
+lf_session_get_paused(LfSession *self);
+
+/**
+ * lf_session_set_time_scale:
+ * @self: an #LfSession
+ * @scale: simulated seconds per real second, clamped to
+ *   %LF_SESSION_MIN_TIME_SCALE .. %LF_SESSION_MAX_TIME_SCALE (1: real
+ *   time)
+ *
+ * Speeds the simulation up or slows it down: lf_session_step() scales
+ * its delta and runs up to %LF_SESSION_MAX_TICKS_PER_STEP times the
+ * scale (rounded up) ticks per step.  The game clock's own rate
+ * (`world.time-scale`) is unchanged; everything simply runs faster.
+ */
+void
+lf_session_set_time_scale(
+	LfSession *self,
+	gdouble    scale
+);
+
+/**
+ * lf_session_get_time_scale:
+ * @self: an #LfSession
+ *
+ * Returns: the simulation speed (1 by default)
+ */
+gdouble
+lf_session_get_time_scale(LfSession *self);
 
 G_END_DECLS
 

@@ -40,6 +40,7 @@
 #define LF_EXIT_UPGRADE     (8)  /* --upgrade-saves could not convert a slot */
 #define LF_EXIT_VR          (9)  /* --vr: no OpenXR runtime, headset or VR build */
 #define LF_EXIT_SANDBOX     (10) /* --sandbox could not be applied */
+#define LF_EXIT_CONTROL     (11) /* --headless: the control socket could not be opened */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -99,6 +100,14 @@ static gboolean   opt_license = FALSE;
 static gint       opt_multibox = 0;
 /* the modern UI for this run (lf_config_apply_modern_ui()), not saved */
 static gboolean   opt_modern_ui = FALSE;
+/* M22 (U22.1): headless play, the control socket, autoplay */
+static gboolean   opt_headless = FALSE;
+static gboolean   opt_no_control = FALSE;
+static gdouble    opt_time_scale = 0.0;
+static gchar     *opt_autoplay = NULL;
+static gboolean   opt_generate_control_reference = FALSE;
+/* the game's control layer (headless always, windowed with control.enabled) */
+static LfControl *game_control = NULL;
 /* M22 (U22.2): the MCP server (docs/control/mcp.org) */
 static gboolean   opt_mcp = FALSE;
 static gchar     *opt_mcp_socket = NULL;
@@ -225,6 +234,18 @@ static GOptionEntry entries[] = {
 	{ "tab-targeting", 0, 0, G_OPTION_ARG_NONE, &opt_tab_targeting,
 	  "Play with tab targeting for this run (combat.tab-targeting): click or Tab to target, "
 	  "right-click to auto-attack, a focus, /assist and /startattack macros", NULL },
+	{ "headless", 0, 0, G_OPTION_ARG_NONE, &opt_headless,
+	  "Play without a window, GPU or sound, in real time, until quit (librefallctl quit); the "
+	  "control socket is open (librefallctl, agents, MCP) unless --no-control", NULL },
+	{ "no-control", 0, 0, G_OPTION_ARG_NONE, &opt_no_control,
+	  "Do not open the control socket (control.enabled), headless or windowed", NULL },
+	{ "time-scale", 0, 0, G_OPTION_ARG_DOUBLE, &opt_time_scale,
+	  "Run the simulation S times faster (0.05 .. 64; librefallctl time-scale changes it later)", "S" },
+	{ "autoplay", 0, 0, G_OPTION_ARG_STRING, &opt_autoplay,
+	  "Let the game play itself once it is running: grind, hunt, follow, town, quest, rest, or a "
+	  "script's path (autoplay.* limits it)", "NAME" },
+	{ "generate-control-reference", 0, 0, G_OPTION_ARG_NONE, &opt_generate_control_reference,
+	  "Print the control commands' reference (org) and exit", NULL },
 	{ "mcp", 0, 0, G_OPTION_ARG_NONE, &opt_mcp,
 	  "Serve MCP (AI agents play this character) on a Unix socket: "
 	  "$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock (librefall-mcp relays to it)", NULL },
@@ -280,7 +301,8 @@ static const gchar help_description[] =
 	"  0 ok, 1 usage, 2 data missing or unreadable, 3 configuration,\n"
 	"  4 game failed, 5 --script failed to load, 6 --script never quit,\n"
 	"  7 --load failed, 8 --upgrade-saves failed, 9 --vr found no OpenXR\n"
-	"  runtime or headset, 10 --sandbox could not be applied;\n"
+	"  runtime or headset, 10 --sandbox could not be applied, 11 the control\n"
+	"  socket could not be opened (--headless);\n"
 	"  a --script's lf.test.quit(N) exits with N\n"
 	"\n"
 	"Examples:\n"
@@ -296,6 +318,10 @@ static const gchar help_description[] =
 	"  librefall -s start.skip-intro=true -s start.skip-chargen=true\n"
 	"  librefall --new-game --no-start-in-dungeon --camera third\n"
 	"  librefall --new-game --start-cell 207,213\n"
+	"  librefall --headless --new-game                (then: librefallctl status)\n"
+	"  librefall --headless --profile agent-1 --load agent-1 --autoplay grind\n"
+	"  librefall --headless --new-game --time-scale 4 --autoplay ~/autoplay/hunt-rats.lua\n"
+	"  librefall --new-game -s control.enabled=true  (a windowed game librefallctl can drive)\n"
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600\n"
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 100000 \\\n"
 	"            --script tests/play/m2-opening.lua\n"
@@ -1671,6 +1697,30 @@ print_classic_saves(const gchar *arena2)
 }
 
 /*
+ * start_autoplay_on_ready:
+ * M22 (U22.1): `--autoplay NAME` starts once the world is ready (the
+ * first world-ready, headless or windowed); a failure is reported and
+ * the game goes on without it.
+ */
+static gboolean
+start_autoplay_on_ready(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *session = user_data;
+	g_autoptr(GError) error = NULL;
+	static gboolean started = FALSE;
+
+	(void)event;
+	if (started || opt_autoplay == NULL)
+		return FALSE;
+	started = TRUE;
+	if (!lf_autoplay_start(lf_autoplay_ensure_for_session(session), opt_autoplay, NULL, &error))
+		g_printerr("librefall: --autoplay %s: %s\n", opt_autoplay, error->message);
+	return FALSE;
+}
+
+/*
  * print_to_stderr:
  * --mcp-stdio: stdout carries the MCP client's messages, so everything
  * librefall prints goes to stderr instead.
@@ -1688,17 +1738,33 @@ print_to_stderr(const gchar *text)
  * session for the whole run.  Returns NULL when none was asked for, or
  * with @error set when one could not start.
  */
+static gboolean
+mcp_requested(void)
+{
+	return opt_mcp || opt_mcp_socket != NULL || opt_mcp_stdio || opt_mcp_http != NULL;
+}
+
 static LfMcpServer *
 start_mcp(
+	LfConfig   *config,
 	LfSession  *session,
+	LfControl  *control,
 	GError    **error
 ){
 	g_autoptr(LfMcpServer) mcp = NULL;
+	g_autofree gchar *instance = NULL;
 
-	if (!opt_mcp && opt_mcp_socket == NULL && !opt_mcp_stdio && opt_mcp_http == NULL)
+	if (!mcp_requested())
 		return NULL;
 	mcp = lf_mcp_server_new(session);
-	lf_mcp_server_set_instance(mcp, opt_profile);
+	/* the control layer's instance name (control.instance, else the
+	 * profile, else pid-N), so librefallctl -i and librefall-mcp
+	 * --instance take the same name */
+	instance = lf_control_instance_name(config, opt_profile);
+	lf_mcp_server_set_instance(mcp, instance);
+	/* the commands: the registry librefallctl reaches (U22.1) */
+	if (control != NULL)
+		lf_mcp_server_set_registry(mcp, lf_control_get_registry(control));
 	if ((opt_mcp || opt_mcp_socket != NULL) && !lf_mcp_server_listen_socket(mcp, opt_mcp_socket, error))
 		return NULL;
 	if (opt_mcp_stdio && !lf_mcp_server_serve_stdio(mcp, error))
@@ -1774,6 +1840,7 @@ run_new_game(
 	gint exit_code;
 	guint script_handler;
 	guint extras_handler;
+	guint autoplay_handler;
 
 	title = "librefall";
 
@@ -1785,8 +1852,22 @@ run_new_game(
 		return LF_EXIT_NO_DATA;
 	}
 
+	/* --- M22 (U22.1): the control layer drives this session --- */
+	if (game_control != NULL) {
+		lf_control_set_session(game_control, session);
+		if (*mods != NULL)
+			lf_control_set_mod_host(game_control, *mods);
+	}
+	if (opt_time_scale > 0.0)
+		lf_session_set_time_scale(session, opt_time_scale);
+	autoplay_handler = 0;
+	if (opt_autoplay != NULL)
+		autoplay_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_WORLD_READY, "librefall",
+		                                            start_autoplay_on_ready, session, NULL,
+		                                            LF_HOOK_PRIORITY_LATE + 10);
+
 	/* --- M22 (U22.2): the MCP server, from the first frame on --- */
-	mcp = start_mcp(session, &error);
+	mcp = start_mcp(config, session, game_control, &error);
 	if (mcp == NULL && error != NULL) {
 		g_printerr("librefall: MCP: %s\n", error->message);
 		return LF_EXIT_CONFIG;
@@ -1855,6 +1936,8 @@ run_new_game(
 		lf_ui_overhauls_window_set_store(lf_game_get_ui(game), replacement_packs, NULL);
 		if (front_end != NULL)
 			lf_game_set_front_end(game, front_end);
+		if (game_control != NULL)
+			lf_control_set_game(game_control, game);
 		/* a script for a run that opens on the front end loads now */
 		if (opt_script != NULL && front_end != NULL &&
 		    lf_front_end_get_stage(front_end) != LF_FRONT_END_STAGE_GAME) {
@@ -1880,10 +1963,17 @@ run_new_game(
 		lf_hook_event_set_object(ready, "session", G_OBJECT(session));
 		lf_hook_bus_emit(hooks, ready);
 
-		/* a script that failed or quit from its top level skips the loop */
+		/* a script that failed or quit from its top level skips the loop;
+		 * M22 (U22.1): --headless runs in real time until quit */
 		exit_code = LF_EXIT_OK;
-		/* an MCP client plays until it quits the game (or goes away, on stdio) */
-		if (!lf_session_get_quit_requested(session, NULL) &&
+		if (opt_headless && !lf_session_get_quit_requested(session, NULL)) {
+			if (!lf_control_run_headless(game_control, (guint)MAX(opt_frames, 0), &error)) {
+				g_printerr("librefall: %s\n", error->message);
+				exit_code = LF_EXIT_GAME;
+			} else if (!lf_session_get_quit_requested(session, &exit_code)) {
+				exit_code = LF_EXIT_OK;
+			}
+		} else if (!lf_session_get_quit_requested(session, NULL) &&
 		    (opt_frames > 0 || opt_script != NULL || mcp != NULL) &&
 		    !lf_session_run_headless(session, (guint)opt_frames, &error)) {
 			g_printerr("librefall: %s\n", error->message);
@@ -1904,6 +1994,13 @@ run_new_game(
 		lf_hook_bus_disconnect(hooks, script_handler);
 	if (extras_handler != 0)
 		lf_hook_bus_disconnect(hooks, extras_handler);
+	if (autoplay_handler != 0)
+		lf_hook_bus_disconnect(hooks, autoplay_handler);
+	/* M22 (U22.1): the control layer lets go of the game */
+	if (game_control != NULL) {
+		lf_control_close(game_control);
+		lf_control_set_session(game_control, NULL);
+	}
 	return exit_code;
 }
 
@@ -2211,6 +2308,23 @@ main(
 		g_print("%s", lf_l10n_get_builtin_csv());
 		return LF_EXIT_OK;
 	}
+	if (opt_generate_control_reference) {
+		g_autoptr(LfConfig) defaults = NULL;
+		g_autoptr(LfHookBus) bus = NULL;
+		g_autoptr(LfControl) reference = NULL;
+		g_autofree gchar *org = NULL;
+
+		defaults = lf_config_new();
+		bus = lf_hook_bus_new();
+		reference = lf_control_new(defaults, bus);
+		org = lf_control_generate_reference(reference);
+		g_print("%s", org);
+		return LF_EXIT_OK;
+	}
+
+	/* M22 (U22.1): headless is a windowless game run until quit */
+	if (opt_headless)
+		opt_no_window = TRUE;
 
 	if (!check_building() || !check_overworld() || !check_new_game())
 		return LF_EXIT_USAGE;
@@ -2418,6 +2532,37 @@ main(
 		mods = load_mods(config, hooks, vfs);
 	}
 
+	/* M22 (U22.1): the control socket opens before the sandbox locks in
+	 * (the socket file is created now, connections are accepted later) */
+	if (!is_viewer_run()) {
+		gboolean enabled;
+
+		g_object_get(config, "control-enabled", &enabled, NULL);
+		enabled = !opt_no_control && (opt_headless || enabled);
+		/* M22 (U22.2): MCP serves the control layer's commands, socket or not */
+		if (opt_headless || enabled || mcp_requested()) {
+			game_control = lf_control_new(config, hooks);
+			lf_control_set_headless(game_control, opt_headless);
+			lf_control_set_default(game_control);
+		}
+		if (enabled) {
+			g_autofree gchar *instance = lf_control_instance_name(config, opt_profile);
+			g_autoptr(GError) control_error = NULL;
+
+			if (!lf_control_listen(game_control, instance, &control_error)) {
+				if (opt_headless) {
+					g_printerr("librefall: control socket: %s\n", control_error->message);
+					g_clear_object(&game_control);
+					return LF_EXIT_CONTROL;
+				}
+				g_warning("control socket: %s; the game runs without it", control_error->message);
+			} else {
+				g_message("control: %s (librefallctl -i %s)", lf_control_get_socket_path(game_control),
+				          instance);
+			}
+		}
+	}
+
 	/* tooling lane: the sandbox locks in here: mods and config.c are compiled
 	 * and loaded, the window and the sound are not open yet */
 	{
@@ -2436,6 +2581,13 @@ main(
 		status = run_new_game(config, hooks, vfs, &mods);
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
+
+	/* M22 (U22.1): the socket closes with the game */
+	if (game_control != NULL) {
+		lf_control_close(game_control);
+		lf_control_set_default(NULL);
+		g_clear_object(&game_control);
+	}
 
 	/* mods unload after shutdown so their handlers saw it */
 	g_clear_object(&mods);
@@ -2462,6 +2614,7 @@ main(
 	g_free(opt_profile);
 	g_free(opt_quest_source);
 	g_free(opt_dfu_path);
+	g_free(opt_autoplay);
 	g_strfreev(opt_start_quest);
 	g_strfreev(opt_set);
 	g_free(opt_mcp_socket);

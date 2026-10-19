@@ -49,6 +49,7 @@
 - [[file:vr/00_index.org][vr/]]: playing in a VR headset (=--vr=): the OpenXR session, the tracking-to-world rig, stereo rendering, the motion controllers, the world-space UI panel, the comfort options (M14)
 - [[file:sandbox/00_index.org][sandbox/]]: =--sandbox= (tooling lane): Landlock, seccomp and no_new_privs for the game and the server, the saved variables, the bubblewrap layer
 - [[file:packaging/00_index.org][packaging/]]: the AppImage, the distroboxes, the container images, the per-distribution packages (=packaging/deps.yaml=) and the Forgejo workflows (tooling lane)
+- [[file:control/00_index.org][control/]]: headless play, the command layer (observe, act, control), the control socket (text and JSON-RPC 2.0), =librefallctl=, autoplay (M22)
 - [[file:photo/00_index.org][photo/]]: photo mode: the free and orbit camera with limits and collision, depth of field, grading, frames and grids, supersampled PNG photos with metadata, and the pause-the-world contract (M21)
 - [[file:sea/00_index.org][sea/]]: real-time sailing from rowboat to carrack, the wind, the helm, deep water and the seabed, the coast, quays, berths, shipyards, crew halls and lighthouses (M15)
 - [[file:ui/00_index.org][ui/]]: the UI frame model, the classic skin, the classic HUD, the windows (inventory, loot, pause, save/load, death, character sheet, rest, options, magic, the M6 town windows), character creation, UI addons and the UI event catalogue

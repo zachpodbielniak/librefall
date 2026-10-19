@@ -1,0 +1,74 @@
+#+title: Autoplay
+#+description: The game playing itself: the built-in behaviours (grind, hunt, follow, town, quest, rest), script behaviours on the scripting API, deaths, limits and the key that gives the game back
+#+authors: Zach Podbielniak
+#+categories: librefall control autoplay
+#+created: 2026-10-19T17:00:00-04:00
+#+updated: 2026-10-19T17:00:00-04:00
+#+version: 0.1.0
+
+* Purpose
+
+"Have the game play itself for me": while the player is away, a headless game (or a windowed one) keeps a character busy, the same way a player would: it walks, opens doors, fights, loots, rests, travels and trades through the game's own systems, never teleporting.  =LfAutoplay= (=src/control/lf-autoplay.h=) runs one behaviour at a time on the session's player.
+
+* Starting and stopping
+
+- =librefall --headless --autoplay grind= (or any behaviour, or a script's path): starts once the world is ready.
+- =librefallctl autoplay start NAME [leader=...] [radius=...] [rest-below=...] [max-minutes=...]=, =autoplay stop=, =autoplay status=, =autoplay list=.
+- C: =lf_autoplay_start (lf_autoplay_ensure_for_session (session), "grind", options, &error)=, =lf_autoplay_stop()=, =lf_autoplay_describe()= (=a{sv}=: =state=, =behaviour=, =activity=, =reason=, =kills=, =looted=, =sold=, =deaths=, =runtime=).
+- A new behaviour replaces the running one ("replaced").  The =autoplay= event topic and the =changed= signal report every start, every change of activity and the stop.
+
+* The built-in behaviours
+
+Each thinks twice a game second (on =LF_HOOK_PRE_UPDATE=, before the agent walks) and gives =LfAgent= one goal at a time ([[file:../mods/agent.org][mods/agent.org]]): it waits while the goal runs, then picks the next.
+
+| Behaviour | What it does | Ends |
+|-----------+--------------+------|
+| =grind= | rests until healed when hurt and safe; fights the hostile foes within =autoplay.radius=; loots the bodies and piles within 30 m; otherwise wanders to a random point within three quarters of the radius around where it started | when stopped |
+| =hunt= | as grind, without wandering | "done" when nothing is left to fight or loot |
+| =follow= | stays within 4 m of its leader (=leader=: a name, =party1=, =target=, a player online; the targeting's units, else an entity by name or id), fights the foes within 12 m of the leader, rests when hurt and safe | when stopped; "waiting for the leader" while there is none |
+| =town= | leaves a dungeon or building for the town (the agent's =exit= to town), walks to the nearest door of a trading building (=lf_economy_get_shop()= of its building key), opens it, collects finished repairs, sells the junk one piece at a time (unworn weapons, shields and armour that are not quest items, artifacts or enchanted), leaves worn pieces below three quarters of their condition for repair, walks out | "done", or "done: no shop in this place" |
+| =quest= | follows the focused quest's waypoint (=lf_agent_goto_waypoint()=); a step that needs travel ("travel: PLACE") is fast travelled with the player's travel options; fights foes within 10 m first; rests when hurt | "done: at the objective", "done: no quest waypoint to follow", "failed: ..." |
+| =rest= | rests until healed whenever health is below =autoplay.rest-below= and no foe is within 20 m | when stopped |
+
+What it does now is =activity=: starting, fighting, looting, resting, wandering, following, by the leader, waiting for the leader, going to town, walking to a shop, entering a shop, selling, leaving the shop, travelling, following the quest, watching, dead, back on its feet, stopped.
+
+* Script behaviours
+
+A path ending in =.lua=, =.py=, =.js= or =.c= (or any path with a =/=) is a script behaviour: it is loaded through the mod host (=lf_mod_host_load_script_file()=) with the whole =lf.*= API and plays by calling =lf.player.play_itself(fn)= in its top level, as any "play itself" script does ([[file:../mods/agent.org][mods/agent.org]], [[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Autoplay ends when the task ends ("finished"), when the script stops playing ("stopped"), or on the same safety rules; a stopped script is unloaded, so the same file can run again.  Two examples ship in =data/autoplay/= (installed to =/usr/share/librefall/autoplay/=):
+
+- =hunt-and-loot.lua=: fight, loot and rest until ten kills or nothing is left;
+- =patrol.lua=: walk a square around the start four times, fighting what crosses the path.
+
+#+begin_src lua
+lf.player.play_itself(function()
+	while true do
+		if lf.player.health() < lf.player.max_health() * 0.4 then
+			pcall(lf.player.rest, 0, "until-healed")
+		end
+		lf.agent.fight(20)
+		lf.agent.loot(20)
+		lf.wait_frames(60)
+	end
+end, "my-grind")
+#+end_src
+
+* Safety
+
+- *Death*: with =death.mode= classic a death stops the run ("died").  With =death.mode= respawn or spirit autoplay waits three seconds and brings the player back (=lf_combat_feel_respawn()=; spirit: =lf_spirit_release()= then =lf_spirit_resurrect_at_healer()=, with the resurrection sickness) and goes on, up to =autoplay.max-deaths= times (0 by default: the first death stops it); a death more stops it ("died (autoplay.max-deaths reached)"), as does a way back that fails.
+- *Time*: =autoplay.max-minutes= (or =max-minutes=) ends a run after that many minutes of simulation ("time limit"); at =--time-scale 4= that is a quarter of the real time.
+- *The player*: a built-in behaviour holds the agent's "play itself" with the owner =autoplay=, so in a window the first key, mouse button or pad button the player presses stops it ("input") and the game is theirs again.
+- *Resting* only when no foe is within 20 m; a run that stops while resting ends the rest.
+- A dead player cannot start a run; nothing starts without a game.
+
+* Options
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =autoplay.radius= | 40 | metres within which grind and hunt fight (and grind wanders) |
+| =autoplay.rest-below= | 40 | rest below this percent of health (0: never) |
+| =autoplay.max-minutes= | 0 | stop after this many simulated minutes (0: no limit) |
+| =autoplay.max-deaths= | 0 | deaths to come back from with death.mode respawn or spirit |
+
+* Tests
+
+=tests/test-autoplay.c= on the synthetic world, stepped headless: unknown names, no game and no mod host refused; hunt kills a rat and stops "done", counting the kill and holding then releasing the agent's play-itself; grind fights, then wanders on until stopped; rest watches a healthy player and rests a hurt one, and the rest ends with the run; follow waits without a leader and goes to (and fights near) a named one; quest stops without a waypoint; town stops where no shop is; a classic death stops the run and a dead player cannot start one; the minute limit; a pressed key stops it ("input"); a newer behaviour replaces the older; a Lua script behaviour plays through =lf.player.play_itself()=, finishes with its task and can run again.

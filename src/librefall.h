@@ -787,6 +787,10 @@
 /* tab targeting: the target, the focus, auto-attack (combat.tab-targeting) */
 #include "combat/lf-targeting.h"
 
+/* M22 (U22.1): headless control: the command layer, the control socket, autoplay */
+#include "control/lf-control.h"
+#include "control/lf-autoplay.h"
+
 /* M22 (U22.2): the MCP server, AI agents playing a character */
 #include "mcp/lf-mcp-server.h"
 

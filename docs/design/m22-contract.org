@@ -1,0 +1,32 @@
+#+title: M22 contract: headless play, agents and multibox layouts
+#+description: Units, ordering and shared rules of milestone 22: headless play and the command layer with its control socket and librefallctl, MCP and the /librefall skill, multibox layouts on gowl for up to ten boxes; what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m22
+#+created: 2026-10-19T17:00:00-04:00
+#+updated: 2026-10-19T17:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M22 lets the game be played without a window and without the keyboard: =librefall --headless= runs the whole game with no window, GPU or sound; a command layer (observe, act, control) serves agents, scripts and people at a shell over a per-instance control socket (text and JSON-RPC 2.0, =librefallctl=) and over MCP; the game can play itself (autoplay); and multiboxing gets ISBoxer style layouts on gowl for up to ten boxes.  The user's request: "add support to play it headless without rendering, and be able to interact with it from a command interaction style.  Also add MCP support ... I want it so AI agents can easily hook in and play characters along with us on their own characters ... Headless also lets us run scripts and 'have the game play itself for me' ... For multiboxing ... make it great and easy to switch to another character and line them up, like ISBoxer ... up to 10 accounts."
+
+Every unit creates its own copy of this file on its branch; the integration merges them into this one with every unit's Landed section.
+
+* How M22 runs
+
+As the earlier milestones: each unit works in its own worktree (=trees/m22-<unit>= on =feat/m22-<unit>=, from master =0295875d= (=v0.14.3=)), builds against its own libregnum worktree when it needs a generic change (=trees/m22-<unit>-lrg=), appends to the shared lists, and does not bump =config.mk=, tag or push.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U22.1 | =m22-control= | Headless play (=--headless=, real time or =--time-scale=, no window, GPU or sound), the command layer (libregnum's =LrgCommandRegistry=: named commands with typed parameters, JSON schemas, help, async completion, an event stream), the game's commands (observe, act, control, window, autoplay), the control socket (=$XDG_RUNTIME_DIR/librefall/<instance>.sock=, text + JSON-RPC 2.0, owner only, optional token, =--no-control=), =librefallctl=, autoplay (built-in behaviours and script behaviours) |
+| U22.2 | =m22-mcp= | MCP (mcp-glib) on top of U22.1's command registry; the =/librefall= skill |
+| U22.3 | =m22-multibox= | Multibox layouts on gowl (ISBoxer style), per-monitor layouts, ten boxes; drives the boxes through U22.1's socket (instance discovery, the =window= command group) |
+
+* Seams
+
+- U22.2 builds on the registry: libregnum's =src/control/lrg-command.h= (=LrgCommand=, =LrgCommandParam=, =LrgCommandCall=, =LrgCommandError=), =src/control/lrg-command-registry.h= (=LrgCommandRegistry=: =lrg_command_registry_list()=, =lrg_command_get_input_schema()= for an MCP tool's =inputSchema=, =lrg_command_registry_invoke()= with the call's =completed= signal, the =event= signal for notifications), first committed in libregnum =feat/m22-control= =cc781b9=.  The game's registry is =lf_control_get_registry(lf_control_get_default())= (=src/control/lf-control.h=).
+- U22.3 drives the boxes through the socket: instances are the sockets in =$XDG_RUNTIME_DIR/librefall/= (=librefallctl list=, =lrg_control_list_instances()=), and the =window= group (=window.info=, =window.focus=, =window.raise=, =window.geometry=) emits =LfControl::window-request= first so a layout manager can do it through gowl (a handler returning =TRUE= completes the call).
+
+* Landed

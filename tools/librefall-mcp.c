@@ -12,7 +12,7 @@
  * both sides), until either end closes.
  *
  * Which game: --socket PATH, else $LIBREFALL_MCP_SOCKET, else
- * --instance NAME (the game's --profile, or pid<N>), else the only game
+ * --instance NAME (the game's --profile, or pid-N), else the only game
  * serving.  --spawn starts a game of its own first (`librefall --mcp
  * --mcp-socket ...` plus the arguments after `--`), waits for its
  * socket, relays, and stops it when the client goes away: one agent,
@@ -54,7 +54,7 @@ static GOptionEntry entries[] = {
 	  "The game's MCP socket (default: $LIBREFALL_MCP_SOCKET, the --instance's, or the only game serving)",
 	  "PATH" },
 	{ "instance", 'i', 0, G_OPTION_ARG_STRING, &opt_instance,
-	  "The game to attach to: its --profile name, or pid<N>", "NAME" },
+	  "The game to attach to: its --profile name, or pid-N", "NAME" },
 	{ "list", 'l', 0, G_OPTION_ARG_NONE, &opt_list,
 	  "List the games serving MCP (instance and socket, one per line) and exit", NULL },
 	{ "spawn", 0, 0, G_OPTION_ARG_NONE, &opt_spawn,

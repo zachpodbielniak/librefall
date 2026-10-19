@@ -157,6 +157,9 @@ struct _LfSession {
 	guint32         seed;
 	gint            exit_code;
 	gboolean        quit;
+	/* M22 (U22.1): the control layer's pause and simulation speed */
+	gboolean        paused;
+	gdouble         time_scale;
 
 	/* M15 (U15.1): the helm takes the player's input */
 	LfSessionInputFilter input_filter;
@@ -343,6 +346,7 @@ lf_session_init(LfSession *self)
 	self->quests = g_ptr_array_new_with_free_func(g_free);
 	g_ptr_array_add(self->quests, NULL);
 	self->contact_times = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->time_scale = 1.0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2306,20 +2310,43 @@ lf_session_step(
 ){
 	guint ran;
 
+	guint cap;
+
 	g_return_val_if_fail(LF_IS_SESSION(self), 0);
 
 	if (!isfinite(delta) || delta < 0.0)
 		delta = 0.0;
 
+	/* M22 (U22.1): paused, nothing runs; a faster simulation runs more
+	 * ticks per step (the cap grows with the scale) */
+	if (self->paused)
+		return 0;
+	cap = LF_SESSION_MAX_TICKS_PER_STEP;
+	if (self->time_scale != 1.0) {
+		delta *= self->time_scale;
+		cap = (guint)(LF_SESSION_MAX_TICKS_PER_STEP * MAX(1.0, ceil(self->time_scale)));
+	}
+
 	if (self->fixed_dt <= 0.0) {
-		run_tick(self, MIN(delta, LF_SESSION_MAX_DELTA));
-		return 1;
+		guint pieces;
+		guint i;
+
+		/* real time: one tick, a hitch's time dropped beyond the max delta (classic) */
+		if (self->time_scale == 1.0) {
+			run_tick(self, MIN(delta, LF_SESSION_MAX_DELTA));
+			return 1;
+		}
+		/* a scaled step is cut in pieces no longer than the max delta, at most the cap */
+		pieces = delta > LF_SESSION_MAX_DELTA ? (guint)MIN(ceil(delta / LF_SESSION_MAX_DELTA), (gdouble)cap) : 1;
+		for (i = 0; i < pieces && !self->quit; i++)
+			run_tick(self, MIN(delta / (gdouble)pieces, LF_SESSION_MAX_DELTA));
+		return pieces;
 	}
 
 	ran = 0;
 	self->accumulator += delta;
 	while (self->accumulator + LF_SESSION_DT_EPSILON >= self->fixed_dt &&
-	       ran < LF_SESSION_MAX_TICKS_PER_STEP && !self->quit) {
+	       ran < cap && !self->quit) {
 		run_tick(self, self->fixed_dt);
 		self->accumulator -= self->fixed_dt;
 		ran++;
@@ -2327,7 +2354,7 @@ lf_session_step(
 
 	/* a backlog beyond the cap is dropped (keeping the partial tick);
 	 * rounding slack never leaves the accumulator negative */
-	if (ran == LF_SESSION_MAX_TICKS_PER_STEP && self->accumulator >= self->fixed_dt)
+	if (ran == cap && self->accumulator >= self->fixed_dt)
 		self->accumulator = fmod(self->accumulator, self->fixed_dt);
 	if (self->accumulator < 0.0)
 		self->accumulator = 0.0;
@@ -3443,4 +3470,45 @@ lf_session_set_input_filter(
 	self->input_filter_notify = notify;
 	if (old_notify != NULL)
 		old_notify(old_data);
+}
+
+/* ------------------------------------------------------------------ */
+/* M22 (U22.1): pause and simulation speed                              */
+
+void
+lf_session_set_paused(
+	LfSession *self,
+	gboolean   paused
+){
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	self->paused = paused ? TRUE : FALSE;
+}
+
+gboolean
+lf_session_get_paused(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
+
+	return self->paused;
+}
+
+void
+lf_session_set_time_scale(
+	LfSession *self,
+	gdouble    scale
+){
+	g_return_if_fail(LF_IS_SESSION(self));
+
+	if (!isfinite(scale))
+		scale = 1.0;
+	self->time_scale = CLAMP(scale, LF_SESSION_MIN_TIME_SCALE, LF_SESSION_MAX_TIME_SCALE);
+}
+
+gdouble
+lf_session_get_time_scale(LfSession *self)
+{
+	g_return_val_if_fail(LF_IS_SESSION(self), 1.0);
+
+	return self->time_scale;
 }

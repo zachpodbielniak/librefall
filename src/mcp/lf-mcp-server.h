@@ -112,7 +112,7 @@ lf_mcp_server_set_instance(
  * @self: an #LfMcpServer
  *
  * Returns: (transfer none): the instance name (the profile, or
- *   "pid<N>")
+ *   "pid-N")
  */
 const gchar *
 lf_mcp_server_get_instance(LfMcpServer *self);
@@ -286,7 +286,7 @@ lf_mcp_server_read_resource(
 
 /**
  * lf_mcp_default_socket_path:
- * @instance: an instance name (a profile, or "pid<N>")
+ * @instance: an instance name (a profile, or "pid-N")
  *
  * $XDG_RUNTIME_DIR/librefall/mcp/@instance.sock (the runtime directory
  * falls back to a private one under the temporary directory).

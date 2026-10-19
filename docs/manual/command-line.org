@@ -100,12 +100,17 @@ These start a viewer of a place instead of a game (no character, no quests):
 | =--seed N= | seed of the simulation's random source (=debug.seed=) |
 | =--fixed-dt S= | a fixed simulation step in seconds (=debug.fixed-dt=) |
 | =--perf-log FILE= | write the frame timing breakdown to FILE, =-= for standard error (=debug.perf-log=; [[file:troubleshooting.org][troubleshooting.org]]) |
+| =--headless= | play without a window, GPU or sound, in real time, until the game quits (=librefallctl quit=): the whole game with every rule, the quick-start character (or =--load SLOT=, =--profile NAME=), and the control socket open for =librefallctl=, agents and MCP unless =--no-control= (M22; [[file:headless.org][headless.org]], [[file:../control/00_index.org][control/]]) |
+| =--no-control= | do not open the control socket (=control.enabled=), headless or windowed |
+| =--time-scale S= | run the simulation S times faster (0.05 .. 64; =librefallctl time-scale= changes it later) |
+| =--autoplay NAME= | let the game play itself once it runs: =grind=, =hunt=, =follow=, =town=, =quest=, =rest=, or a script's path; =autoplay.*= limits it ([[file:headless.org][headless.org]], [[file:../control/autoplay.org][control/autoplay.org]]) |
+| =--generate-control-reference= | print the control commands' reference (org-mode, [[file:../control/commands.org][control/commands.org]]) and exit |
 
 * AI agents (MCP)
 
 | Option | Effect |
 |--------+--------|
-| =--mcp= | serve the Model Context Protocol so an AI agent plays this character: a Unix socket at =$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock= (=PROFILE= is =--profile=, else =pid<N>=); agent hosts reach it through =librefall-mcp --instance PROFILE= (M22; [[file:../control/mcp.org][control/mcp.org]]).  A second game on the same profile is refused (exit 3) |
+| =--mcp= | serve the Model Context Protocol so an AI agent plays this character: a Unix socket at =$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock= (=PROFILE= is =--profile=, else =pid-N=); agent hosts reach it through =librefall-mcp --instance PROFILE= (M22; [[file:../control/mcp.org][control/mcp.org]]).  A second game on the same profile is refused (exit 3) |
 | =--mcp-socket PATH= | serve MCP on this socket instead (implies =--mcp=) |
 | =--mcp-stdio= | serve one MCP client on standard input and output (an agent host starts the game itself, usually with =--no-window=); everything librefall prints goes to standard error, and the client closing the stream quits the game |
 | =--mcp-http [HOST:]PORT= | serve MCP over HTTP on =127.0.0.1:PORT= (or =HOST=; =[::1]:PORT= for IPv6; port 0 picks one); any address but loopback needs a token in =LIBREFALL_MCP_TOKEN= |
@@ -130,6 +135,8 @@ The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, 
 | =LIBREFALL_PERF_LOG= | as =--perf-log= (a file, or =1= / =stderr=); with =LIBREFALL_PERF_INTERVAL=, =LIBREFALL_PERF_SPIKE_MS=, =LIBREFALL_PERF_GPU=0=, =LIBREFALL_PERF_UNCAPPED=1= ([[file:../world/performance.org][world/performance.org]]) |
 | =XDG_CONFIG_HOME=, =XDG_DATA_HOME=, =XDG_CACHE_HOME= | where the configuration, saves and mods, and caches go |
 | =LIBREFALL_DATADIR= | the installed data directory (=/usr/share= in a package); the AppImage's =AppRun= points it into the image ([[file:../packaging/appimage.org][packaging/appimage.org]]) |
+| =XDG_RUNTIME_DIR= | where the control sockets are: =$XDG_RUNTIME_DIR/librefall/<instance>.sock= (M22; [[file:headless.org][headless.org]]) |
+| =LIBREFALL_ONLINE_PASSWORD= | the account's password for a headless game's =online connect= (M22) |
 | =LIBREFALL_SANDBOX_OUTER= | set by the =sandbox.bubblewrap= layer inside bubblewrap so the game does not wrap itself again; not for users |
 | =LIBREFALL_MCP_SOCKET= | the socket =--mcp= listens on and =librefall-mcp= connects to (over the profile's) |
 | =LIBREFALL_MCP_TOKEN= | the bearer token =--mcp-http= requires from clients |
@@ -150,11 +157,15 @@ The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, 
 | 8 | =--upgrade-saves= could not convert a slot |
 | 9 | =--vr= (or =video.vr=): no OpenXR runtime, no connected headset, or a librefall built without the OpenXR loader; the message after =librefall: --vr:= says which (M14) |
 | 10 | =--sandbox= (or =sandbox.enabled=) could not be applied: no Landlock with =sandbox.require-landlock=, an unsupported architecture, or =sandbox.bubblewrap=always= without a working =bwrap= (tooling lane) |
-| N | a script's =lf.test.quit(N)= |
+| 11 | =--headless=: the control socket could not be opened (another game uses the instance's name, or the runtime directory is not writable); =--no-control= runs without it (M22) |
+| N | a script's =lf.test.quit(N)=, or a =librefallctl quit code=N= |
 
 * Examples
 
 #+begin_src sh
+librefall --headless --new-game                       # a game without a window; librefallctl status
+librefall --headless --profile agent-1 --load agent-1 --autoplay grind --time-scale 4
+librefall --new-game -s control.enabled=true          # a windowed game librefallctl can drive
 librefall                                             # intro, title menu
 librefall --new-game --quick-start                    # straight into Privateer's Hold
 librefall --modern-ui --new-game -s ui.hud-text-scale=1.25   # the modern UI, larger HUD text, nothing saved

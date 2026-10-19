@@ -926,7 +926,7 @@ lf_mcp_server_get_instance(LfMcpServer *self)
 	g_return_val_if_fail(LF_IS_MCP_SERVER(self), NULL);
 
 	if (self->instance == NULL)
-		self->instance = g_strdup_printf("pid%d", (gint)getpid());
+		self->instance = g_strdup_printf("pid-%d", (gint)getpid());
 	return self->instance;
 }
 
