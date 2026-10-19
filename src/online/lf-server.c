@@ -939,6 +939,7 @@ handle_enter(
 	gdouble z;
 	gdouble yaw;
 	gdouble previous_pos[3];
+	gboolean journey;
 	LfServerRoom *room;
 
 	g_variant_get(payload, "(t&sdddd)", &sequence, &key, &x, &y, &z, &yaw);
@@ -973,6 +974,7 @@ handle_enter(
 		room->players++;
 		lf_server_finder_entered(self->finder, lf_server_identity_get_account(peer->identity), key);
 	}
+	journey = lf_server_world_take_arrival(self->world, lf_server_identity_get_account(peer->identity), key);
 	/*
 	 * A new space starts where the client arrived: its spawn is its input.
 	 * G1 (U16.1): walking into a neighbouring pixel is no new space: the
@@ -989,8 +991,7 @@ handle_enter(
 		if (previous != NULL && g_strcmp0(previous, key) != 0 &&
 		    lf_online_room_frame_offset(previous, key, offset) &&
 		    fabs(offset[0]) <= (gdouble)LF_TERRAIN_SIZE && fabs(offset[2]) <= (gdouble)LF_TERRAIN_SIZE &&
-		    !lf_server_world_take_arrival(self->world, lf_server_identity_get_account(peer->identity), key) &&
-		    near_border(previous_pos, offset)) {
+		    !journey && near_border(previous_pos, offset)) {
 			gdouble was[3];
 			gdouble allowed;
 			gdouble dt;
@@ -1007,6 +1008,21 @@ handle_enter(
 				z = was[2];
 				self->clamped++;
 			}
+		}
+	}
+	/* G1 (U16.1): through a door, or at a journey's end, the realm's plan places it */
+	{
+		gdouble at[3];
+
+		at[0] = x;
+		at[1] = y;
+		at[2] = z;
+		if (g_strcmp0(previous, key) != 0 &&
+		    lf_server_world_settle_arrival(self->world, previous, key, journey, at)) {
+			x = at[0];
+			y = at[1];
+			z = at[2];
+			self->clamped++;
 		}
 	}
 	peer->pos[0] = x;

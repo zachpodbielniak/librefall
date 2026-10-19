@@ -207,6 +207,7 @@ typedef struct {
 	gdouble    *heights;     /* n * n ground heights: row j at z = -j * step, column i at x = i * step */
 	guint       n_heights;   /* n, 0 without */
 	LfWalkGrid *grid;        /* G1: the exterior's walk grid ("walk"), NULL without */
+	GArray     *entrances;   /* G1: gdouble x, y, z: where players come in ("entrances"), NULL without */
 	guint64     minute;      /* the last classic minute the encounters were rolled for */
 	guint32     encounters;  /* encounter foes made (their ids) */
 	GHashTable *told;        /* accounts told that the realm runs the room */
@@ -1519,6 +1520,23 @@ plan_exterior_ok(
 		}
 	}
 	{
+		g_autoptr(GVariant) entrances = NULL;
+
+		entrances = g_variant_lookup_value(plan, "entrances", NULL);
+		if (entrances != NULL) {
+			GVariantIter iter;
+			gdouble at[3];
+
+			if (!g_variant_is_of_type(entrances, G_VARIANT_TYPE("a(ddd)")) ||
+			    g_variant_n_children(entrances) > PLAN_MAX_OBJECTS)
+				return plan_fail(error, "entrances are not a(ddd) of at most 2048");
+			g_variant_iter_init(&iter, entrances);
+			while (g_variant_iter_next(&iter, "(ddd)", &at[0], &at[1], &at[2]))
+				if (!isfinite(at[0]) || !isfinite(at[1]) || !isfinite(at[2]))
+					return plan_fail(error, "an entrance is not finite");
+		}
+	}
+	{
 		g_autoptr(GVariant) walk = NULL;
 
 		walk = g_variant_lookup_value(plan, "walk", NULL);
@@ -1747,6 +1765,7 @@ sim_free(gpointer data)
 	g_clear_object(&sim->level);
 	g_free(sim->heights);
 	g_clear_pointer(&sim->grid, lf_walk_grid_free);
+	g_clear_pointer(&sim->entrances, g_array_unref);
 	g_clear_pointer(&sim->told, g_hash_table_unref);
 	g_free(sim);
 }
@@ -2013,6 +2032,20 @@ sim_from_plan(
 				    g_variant_lookup(walk, "size", "u", &size))
 					sim->grid = lf_walk_grid_new(size, cell, (const guint8 *)g_variant_get_data(cells),
 					                             g_variant_get_size(cells));
+			}
+		}
+		{
+			g_autoptr(GVariant) entrances = NULL;
+
+			entrances = g_variant_lookup_value(plan, "entrances", G_VARIANT_TYPE("a(ddd)"));
+			if (entrances != NULL && g_variant_n_children(entrances) > 0) {
+				GVariantIter iter;
+				gdouble at[3];
+
+				sim->entrances = g_array_new(FALSE, FALSE, sizeof(gdouble));
+				g_variant_iter_init(&iter, entrances);
+				while (g_variant_iter_next(&iter, "(ddd)", &at[0], &at[1], &at[2]))
+					g_array_append_vals(sim->entrances, at, 3);
 			}
 		}
 		heights = g_variant_lookup_value(plan, "heights", G_VARIANT_TYPE("ad"));
@@ -10959,5 +10992,84 @@ lf_server_world_take_arrival(
 	    x != c->arrival_x || y != c->arrival_y)
 		return FALSE;
 	c->arrival_until_us = 0;
+	return TRUE;
+}
+
+/*
+ * lf_server_world_settle_arrival:
+ * G1 (U16.1).  See lf-server-world-private.h.
+ */
+gboolean
+lf_server_world_settle_arrival(
+	LfServerWorld *self,
+	const gchar   *previous,
+	const gchar   *key,
+	gboolean       journey,
+	gdouble       *position
+){
+	LfOnlineSpaceKind kind;
+	LfOnlineSpaceKind before;
+	Sim *sim;
+	gint x;
+	gint y;
+	gint px;
+	gint py;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || !lf_online_room_key_parse(key, &kind, &x, &y))
+		return FALSE;
+	/* the way in from outside: a dungeon's or a building's own door */
+	if (kind != LF_ONLINE_SPACE_EXTERIOR) {
+		gdouble best;
+		guint found;
+		guint i;
+
+		if (sim->entrances == NULL || previous == NULL || !lf_online_room_key_parse(previous, &before, &px, &py) ||
+		    before != LF_ONLINE_SPACE_EXTERIOR || px != x || py != y)
+			return FALSE;
+		best = G_MAXDOUBLE;
+		found = 0;
+		for (i = 0; i + 3 <= sim->entrances->len; i += 3) {
+			const gdouble *at = &g_array_index(sim->entrances, gdouble, i);
+			gdouble flat;
+
+			flat = hypot(at[0] - position[0], at[2] - position[2]);
+			if (flat <= LF_SERVER_WORLD_ENTRANCE_REACH && fabs(at[1] - position[1]) <= 3.5)
+				return FALSE;
+			if (flat < best) {
+				best = flat;
+				found = i;
+			}
+		}
+		/* nowhere a door lets in: the nearest entrance of the plan */
+		memcpy(position, &g_array_index(sim->entrances, gdouble, found), 3 * sizeof(gdouble));
+		return TRUE;
+	}
+	/* outside: a journey the realm decided, or out of a building or dungeon of the pixel */
+	if (!journey) {
+		if (previous == NULL || !lf_online_room_key_parse(previous, &before, &px, &py) ||
+		    before == LF_ONLINE_SPACE_EXTERIOR || px != x || py != y ||
+		    g_str_has_prefix(previous, "interior:custom:"))
+			return FALSE;
+	}
+	/* in the pixel, and by its town (its doors, the fast travel's arrival at its side) */
+	if (position[0] >= 0.0 && position[0] <= (gdouble)LF_TERRAIN_SIZE && position[2] <= 0.0 &&
+	    position[2] >= -(gdouble)LF_TERRAIN_SIZE &&
+	    (!sim->has_rect || (position[0] >= sim->rect[0] - LF_SERVER_WORLD_TOWN_MARGIN &&
+	                        position[0] <= sim->rect[2] + LF_SERVER_WORLD_TOWN_MARGIN &&
+	                        position[2] >= sim->rect[1] - LF_SERVER_WORLD_TOWN_MARGIN &&
+	                        position[2] <= sim->rect[3] + LF_SERVER_WORLD_TOWN_MARGIN))) {
+		gdouble ground;
+
+		/* on the ground, not over or under it */
+		if (!sim_ground(sim, position[0], position[2], &ground) || fabs(position[1] - ground) <= 6.0)
+			return FALSE;
+		position[1] = ground;
+		return TRUE;
+	}
+	memcpy(position, sim->spawn, sizeof(sim->spawn));
 	return TRUE;
 }

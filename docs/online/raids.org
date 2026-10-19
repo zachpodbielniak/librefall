@@ -70,7 +70,7 @@ Boss health is =raids-health-base + raids-health-per-level * level= times =lf_se
 
 ** Phases and the company
 
-A boss's health decides its phase (=lf_world_bosses_phase_for()=): below 66 % the second, below 33 % the third.  Entering one it hits harder (=lf_world_bosses_phase_damage()=: 1.25, then 1.5 times) and calls a company of foes to its side (at least two, half a wave), told to everyone in the room ("X calls for aid!", "X rages!"); the company are lighter foes (a sixth of the boss's health) and leave with the boss.
+A boss's health decides its phase (=lf_world_bosses_phase_for()=): below 66 % the second, below 33 % the third.  Entering one it hits harder (=lf_world_bosses_phase_damage()=: 1.25, then 1.5 times) and calls a company of foes to its side (at least two, half a wave), told to everyone in the room ("X calls for aid!", "X rages!"); blows that cross both thresholds at once (in one tick of the realm) enter each phase in turn, so no call for aid is skipped (the gaps pass G1); the company are lighter foes (a sixth of the boss's health) and leave with the boss.
 
 ** The leash and the reset
 

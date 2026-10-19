@@ -294,6 +294,8 @@ crypt_plan(void)
 	                            g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, copy, tris->len * 4, TRUE,
 	                                                    g_free, copy));
 	g_variant_dict_insert_value(&plan, "spawn", g_variant_new("(ddd)", 2.0, 0.0, 2.0));
+	/* where its door lets players in */
+	g_variant_dict_insert_value(&plan, "entrances", g_variant_new_parsed("[(2.0, 1.7, 2.0), (18.0, 1.7, 9.0)]"));
 	return g_variant_dict_end(&plan);
 }
 
@@ -817,6 +819,88 @@ test_steps(void)
 }
 
 typedef struct {
+	Realm          *realm;
+	LfOnlineClient *client;
+	const gchar    *room;
+	guint64         clamped;
+} Arriving;
+
+/* the server has the player in the room, its arrival settled */
+static gboolean
+arrived(gpointer data)
+{
+	Arriving *a;
+
+	a = (Arriving *)data;
+	return g_strcmp0(lf_server_get_player_room(a->realm->server, lf_online_client_get_account(a->client)),
+	                 a->room) == 0;
+}
+
+/* enters @room and reads the position the server settled at once (before the client walks on) */
+static void
+enter_now(
+	Realm          *realm,
+	LfOnlineClient *client,
+	const gchar    *room,
+	gdouble         x,
+	gdouble         y,
+	gdouble         z,
+	gdouble        *out
+){
+	Arriving a;
+
+	a.realm = realm;
+	a.client = client;
+	a.room = room;
+	g_assert_true(lf_online_client_enter(client, room, x, y, z, 0.0));
+	g_assert_true(run_until(realm, arrived, &a, 5.0));
+	g_assert_true(server_position(realm, client, out));
+	/* and the client is told: it stands where the realm put it from now on */
+	lf_online_client_update_position(client, out[0], out[1], out[2], 0.0);
+	run_for(realm, 0.2);
+}
+
+/* arrivals through doors and out of them are placed by the room's plan */
+static void
+test_door_arrivals(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	gdouble at[3];
+	gdouble pos[3] = { 15.0, 0.0, 8.0 };
+
+	if (!realm_setup(&realm))
+		return;
+	a = realm_join(&realm, "Aldric");
+	enter(&realm, a, HERE, 200.0, 0.0, -200.0);
+	/* in through the door, but claiming to stand deep inside: the plan's nearest entrance */
+	enter_now(&realm, a, CRYPT, 15.0, 0.0, 8.0, at);
+	g_assert_cmpfloat_with_epsilon(at[0], 18.0, 0.8);
+	g_assert_cmpfloat_with_epsilon(at[2], 9.0, 0.8);
+	/* the same rule by itself: from the pixel's exterior only */
+	g_assert_true(lf_server_world_settle_arrival(lf_server_get_world(realm.server), HERE, CRYPT, FALSE, pos));
+	g_assert_cmpfloat_with_epsilon(pos[0], 18.0, 1e-6);
+	pos[0] = 15.0;
+	g_assert_false(lf_server_world_settle_arrival(lf_server_get_world(realm.server), NULL, CRYPT, FALSE, pos));
+	g_assert_false(lf_server_world_settle_arrival(lf_server_get_world(realm.server), FAR, CRYPT, FALSE, pos));
+	/* out of the crypt to far from the pixel's town: the exterior's spawn */
+	enter_now(&realm, a, HERE, 600.0, 0.0, -700.0, at);
+	g_assert_cmpfloat_with_epsilon(at[0], 400.0, 0.8);
+	g_assert_cmpfloat_with_epsilon(at[2], -400.0, 0.8);
+	/* in at an entrance: taken as it is */
+	enter_now(&realm, a, CRYPT, 2.5, 0.0, 2.5, at);
+	g_assert_cmpfloat_with_epsilon(at[0], 2.5, 0.8);
+	/* out by the town, floating over it: set on the ground */
+	enter_now(&realm, a, HERE, 250.0, 40.0, -150.0, at);
+	g_assert_cmpfloat_with_epsilon(at[0], 250.0, 0.8);
+	g_assert_cmpfloat_with_epsilon(at[1], 0.0, 0.8);
+	/* a far pixel (a spell's teleport) is the client's own */
+	enter_now(&realm, a, FAR, 600.0, 0.0, -700.0, at);
+	g_assert_cmpfloat_with_epsilon(at[0], 600.0, 0.8);
+	realm_teardown(&realm);
+}
+
+typedef struct {
 	Realm *realm;
 } Wolf;
 
@@ -917,5 +1001,6 @@ main(
 	g_test_add_func("/online-exteriors/encounters", test_encounters);
 	g_test_add_func("/online-exteriors/steps", test_steps);
 	g_test_add_func("/online-exteriors/walk-grid", test_walk_grid);
+	g_test_add_func("/online-exteriors/door-arrivals", test_door_arrivals);
 	return g_test_run();
 }

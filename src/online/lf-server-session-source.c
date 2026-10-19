@@ -366,6 +366,27 @@ lf_server_session_source_plan_session(LfSession *session)
 	/* U17.5: walls and floors for the realm's walk and sight mesh */
 	if (scene != NULL)
 		g_variant_dict_insert_value(&plan, "geometry", plan_geometry(scene));
+	/* G1 (U16.1): where a player may come in: the start and enter markers
+	 * (eye height: the feet are checked loosely in height) and the arrival */
+	{
+		GVariantBuilder entrances;
+		LfSceneMarker kinds[2] = { LF_SCENE_MARKER_START, LF_SCENE_MARKER_ENTER };
+		guint k;
+		guint m;
+
+		g_variant_builder_init(&entrances, G_VARIANT_TYPE("a(ddd)"));
+		for (k = 0; scene != NULL && k < G_N_ELEMENTS(kinds); k++) {
+			for (m = 0; m < lf_scene_get_marker_count(scene, kinds[k]) && m < 512; m++) {
+				gfloat at[3];
+
+				if (lf_scene_get_marker(scene, kinds[k], m, at))
+					g_variant_builder_add(&entrances, "(ddd)", (gdouble)at[0], (gdouble)at[1], (gdouble)at[2]);
+			}
+		}
+		lf_session_get_player_position(session, start);
+		g_variant_builder_add(&entrances, "(ddd)", (gdouble)start[0], (gdouble)start[1], (gdouble)start[2]);
+		g_variant_dict_insert_value(&plan, "entrances", g_variant_builder_end(&entrances));
+	}
 	/* the dead stand again where the space's arrival puts a player */
 	lf_session_get_player_position(session, start);
 	g_variant_dict_insert_value(&plan, "spawn",

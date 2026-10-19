@@ -2029,8 +2029,10 @@ raid_update(
 		guint phase;
 
 		phase = lf_world_bosses_phase_for((gint)view.health, (gint)view.max_health);
-		if (phase > raid->phase)
-			raid_enter_phase(self, raid, phase);
+		/* every phase crossed in turn: blows that land in one tick (a heavy
+		 * hitter, a loaded realm) skip no call for aid */
+		while (raid->phase < phase && raid->standing)
+			raid_enter_phase(self, raid, raid->phase + 1);
 	}
 
 	/* a gate's waves pour into the street while it stands (its warden lives, or its plane is open) */

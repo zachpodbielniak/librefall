@@ -1097,7 +1097,9 @@ test_phases(void)
 
 	if (!realm_setup(&realm, TRUE, SITES))
 		return;
-	g_object_set(realm.config, "raids-health-base", 120u, "raids-wave-size", 2u, NULL);
+	/* a third of the boss's health is many master's blows: however many land
+	 * in one tick of a loaded realm, the test stops striking within a phase */
+	g_object_set(realm.config, "raids-health-base", 600u, "raids-wave-size", 2u, NULL);
 	raids = raids_of(&realm);
 	phases = g_array_new(FALSE, FALSE, sizeof(guint));
 	g_signal_connect(raids, "phase", G_CALLBACK(on_phase), phases);
@@ -1115,6 +1117,8 @@ test_phases(void)
 	phased.count = 2;
 	phased.fighters = fighters;
 	phased.last_us = 0;
+	/* tagged before the blows (the news of the phase goes to the boss's fighters) */
+	wait_present(&realm, raid->id, fighters);
 	g_assert_true(run_until(&realm, phase_two_stands, &phased, 40.0));
 	g_assert_true(wait_heard(&realm, ha->events, "calls for aid!", 1));
 	before = lf_server_raids_get_foe_count(raids, raid->id);
