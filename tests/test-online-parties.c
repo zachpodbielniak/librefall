@@ -1482,7 +1482,8 @@ test_store(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_GROUPS, document, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(converted);
-	g_assert_cmpuint(steps, ==, 0);
+	/* M18: formats 5 .. 7 changed no groups record: a step each */
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 4);
 	g_clear_pointer(&document, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 	document = g_variant_ref_sink(g_variant_new_parsed(
@@ -1491,7 +1492,7 @@ test_store(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_GROUPS, document, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(converted);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 3);
 	g_clear_pointer(&document, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 	document = g_variant_ref_sink(g_variant_new_parsed(

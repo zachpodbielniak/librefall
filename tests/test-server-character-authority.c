@@ -855,6 +855,9 @@ main(
 	int    argc,
 	char **argv
 ){
+	/* the isolated data dirs hold no GSettings schemas: GIO's desktop
+	 * proxy resolver would abort; a test realm needs no proxy */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/online/character-authority/items-and-gold", test_items_and_gold);
 	g_test_add_func("/online/character-authority/crafts-import", test_crafts_import);
