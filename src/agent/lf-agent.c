@@ -777,6 +777,17 @@ tick_waypoint(
 				follow(self, door, 0.6f, FALSE, delta);
 			return;
 		}
+		/* the batch 3 integration: a corner over the walker's head (the
+		 * plan went up onto a raised landing the walker stands under, as
+		 * at Castle Daggerfall's entrance): head for the door itself, as
+		 * before G7's planned corners; its wall is climbed (Daggerfall's
+		 * climbing) when the way up is not walked */
+		if (waypoint->has_target && waypoint->has_position &&
+		    flat_distance(feet, waypoint->position) <= DOOR_REACH &&
+		    fabsf(waypoint->position[1] - feet[1]) > 2.5f) {
+			follow(self, door, 0.6f, self->run, delta);
+			return;
+		}
 		break;
 	case LF_QUEST_WAYPOINT_STEP_TARGET:
 		if (waypoint->has_target && flat_distance(feet, waypoint->target) <= TARGET_REACH &&
