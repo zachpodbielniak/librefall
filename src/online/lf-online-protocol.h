@@ -86,6 +86,12 @@ G_BEGIN_DECLS
 #define LF_ONLINE_MAX_MOD_ID (64)
 
 /**
+ * LF_ONLINE_MAX_COINS:
+ * The largest amount of gold any market or trade message names (M18).
+ */
+#define LF_ONLINE_MAX_COINS (G_GINT64_CONSTANT(1000000000000))
+
+/**
  * LfOnlineOpcode:
  * @LF_ONLINE_OPCODE_HELLO: client: the first message, "(usyssss)":
  *   protocol, librefall version, #LfOnlineMode, account, secret (password
@@ -101,6 +107,16 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_PING: client: a latency probe, "(x)": client time in
  *   microseconds (nick "ping")
  * @LF_ONLINE_OPCODE_BYE: client: an orderly logout, "()" (nick "bye")
+ * @LF_ONLINE_OPCODE_TRADE: client (M18): a trade action, "(usxa{sv})":
+ *   #LfTradeAction, the partner's account (or ""), a number (gold, an
+ *   item index), an item state (empty unless offering an item)
+ *   (nick "trade")
+ * @LF_ONLINE_OPCODE_MARKET: client (M18): a market request, "(tua{sv})":
+ *   the client's request id (nonzero), #LfMarketAction, its arguments
+ *   (nick "market")
+ * @LF_ONLINE_OPCODE_ESTATE: client (M18 U18.3): an estate request,
+ *   "(tua{sv})": the request id (nonzero), the #LfOnlineEstateAction and
+ *   its arguments (docs/online/estate.org) (nick "estate")
  * @LF_ONLINE_OPCODE_WELCOME: server: the login succeeded,
  *   "(ussssssxbtu)": protocol, server version, realm name, message of the
  *   day, account, display name, session token, token expiry (Unix
@@ -245,6 +261,23 @@ G_BEGIN_DECLS
  *   decided, "(ttsuub)": the target asked for, the arrival target, the
  *   destination's name, game minutes, gold charged, interrupted (nick
  *   "journey")
+ * @LF_ONLINE_OPCODE_TRADE_STATE: server (M18): the player's trade,
+ *   "(tussxa(sa{sv})xa(sa{sv})bbs)": trade id, #LfTradeState, partner
+ *   account, partner name, the player's gold and items (market item id,
+ *   state), the partner's gold and items, the player's and the partner's
+ *   confirmation, a message (nick "trade-state")
+ * @LF_ONLINE_OPCODE_MARKET_REPLY: server (M18): "(tuua{sv})": the request
+ *   id (0 for a pushed notice), #LfMarketAction, #LfMarketStatus, the body
+ *   (nick "market-reply")
+ * @LF_ONLINE_OPCODE_CRAFT: client (M18, U18.2): a craft request,
+ *   "(tua{sv})": the client's request id (nonzero), #LfCraftAction, its
+ *   arguments (nick "craft")
+ * @LF_ONLINE_OPCODE_CRAFT_REPLY: server (M18, U18.2): "(tuua{sv})": the
+ *   request id (0 for a pushed notice), #LfCraftAction, #LfMarketStatus,
+ *   the body (nick "craft-reply")
+ * @LF_ONLINE_OPCODE_ESTATE_REPLY: server (M18 U18.3): the answer to an
+ *   estate request, "(tuua{sv})": its request id, the action, the
+ *   #LfOnlineEstateStatus and the result (nick "estate-reply")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -281,6 +314,13 @@ typedef enum {
 	LF_ONLINE_OPCODE_IMPORT = 21,
 	LF_ONLINE_OPCODE_MAIL = 22,
 	LF_ONLINE_OPCODE_CLOUD = 23,
+	/* M18 (U18.1): player trade and the auction houses */
+	LF_ONLINE_OPCODE_TRADE = 24,
+	LF_ONLINE_OPCODE_MARKET = 25,
+	/* M18 (U18.2): online professions and crafting orders */
+	LF_ONLINE_OPCODE_CRAFT = 26,
+	/* M18 (U18.3): the realm's estate */
+	LF_ONLINE_OPCODE_ESTATE = 27,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -318,7 +358,14 @@ typedef enum {
 	LF_ONLINE_OPCODE_CLOUD_LIST = 93,
 	LF_ONLINE_OPCODE_CLOUD_SAVE = 94,
 	LF_ONLINE_OPCODE_WEATHER = 95,
-	LF_ONLINE_OPCODE_JOURNEY = 96
+	LF_ONLINE_OPCODE_JOURNEY = 96,
+	/* M18 (U18.1): player trade and the auction houses */
+	LF_ONLINE_OPCODE_TRADE_STATE = 97,
+	LF_ONLINE_OPCODE_MARKET_REPLY = 98,
+	/* M18 (U18.2): online professions and crafting orders */
+	LF_ONLINE_OPCODE_CRAFT_REPLY = 99,
+	/* M18 (U18.3): the realm's estate */
+	LF_ONLINE_OPCODE_ESTATE_REPLY = 100
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

@@ -96,7 +96,7 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =mod-budget-strikes= | =20= | ticks in a row a mod may run over its budget before it is suspended |
 | =world-time-scale= | =12= | game seconds per real second of the realm clock (U17.1, [[file:world.org][world.org]]) |
 | =receipt-key= | (empty: =receipt.key= next to the store) | the file of the receipt signing key: 32 random bytes, created mode 0600 when missing; refused when others may read it (U17.1) |
-| =arena2= | (empty) | the server's own ARENA2 directory: a headless session builds the rooms' foes, doors and loot from it (U17.1); empty: rooms hold only what plans give them |
+| =arena2= | (empty) | the server's own ARENA2 directory: a headless session builds the rooms' foes, doors and loot from it (U17.1); empty: rooms hold only what plans give them; it also tells the crafting service where gather spots and stations are (M18, [[file:crafting.org][crafting.org]], "Where") |
 | =room-memory-seconds= | =3600= | how long an empty room remembers its slain foes, doors and taken loot (0: forgets when empty; U17.1) |
 | =foe-respawn-seconds= | =900= | seconds before a slain foe stands again (0: not while the room remembers it; U17.1) |
 | =respawn-seconds= | =5= | seconds a dead player waits before standing again at the room's start (U17.1) |
@@ -126,6 +126,38 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =foe-ranged= | =true= | foes with Daggerfall's ranged combat shoot arrows and spellcasting foes cast their spells (U17.5) |
 | =shoot-range= | =51.2= | the longest shot of a player's bow, world units (U17.5) |
 | =spell-range= | =51.2= | the longest reach of a spell cast at range, world units (U17.5) |
+| =market= | =true= | player trade and the auction houses run ([[file:market.org][market.org]]) |
+| =market-cut= | =50= | the regional houses' cut of a sale, per mille (50 = 5 %) |
+| =market-realm-cut= | =75= | the realm-wide house's cut of a sale, per mille |
+| =market-deposit= | =20= | the deposit of a 12-hour lot, per mille of its minimum bid (twice for 24 hours, four times for 48) |
+| =market-min-deposit= | =1= | the smallest deposit of a 12-hour lot, in gold |
+| =market-max-listings= | =20= | open lots one account may have in all houses together |
+| =market-house-listings= | =500= | open lots one house holds |
+| =market-max-price= | =10000000= | the highest minimum bid, buyout or bid, in gold |
+| =market-price-factor= | =1000= | the highest minimum bid or buyout as a multiple of the item's value (0: no such bound) |
+| =market-max-deposit-gold= | =1000000= | the most gold one deposit into a purse may bring |
+| =market-rate= | =4= | market and trade requests per second one player regains |
+| =market-burst= | =20= | market and trade requests one player may make at once |
+| =trade-distance= | =5= | how close two players stand to trade, in metres, in the same room |
+| =crafting= | =true= | online professions, the notice board and crafting orders run ([[file:crafting.org][crafting.org]]) |
+| =crafting-cut= | =50= | the guild's cut of a crafting order's fee, per mille (to the ledger account =house-crafting=) |
+| =crafting-claim-seconds= | =3600= | how long a crafter holds a claimed order before others may take it, in seconds |
+| =crafting-max-orders= | =10= | open crafting orders one account may post |
+| =crafting-board-size= | =500= | open crafting orders the notice board holds |
+| =crafting-max-fee= | =1000000= | the highest fee of a crafting order, in gold |
+| =crafting-max-materials= | =1000= | the most units one material deposit may bring into the realm materials |
+| =crafting-gather-cooldown= | =5= | seconds between two gathers of one node kind by one account |
+| =crafting-writ-reward= | =25= | the base reward of a writ in gold (more for harder recipes) |
+| =crafting-rate= | =4= | crafting requests per second one player regains |
+| =crafting-burst= | =20= | crafting requests one player may make at once |
+| =estate-enabled= | =true= | M18: online real estate, player businesses, investments between players and the wagon warden ([[file:estate.org][estate.org]]) |
+| =estate-price-percent= | =100= | M18: the realm's price of an unclaimed building, in percent of its market value |
+| =estate-sale-cut= | =50= | M18: the realm's fee on a deed sold between players, per mille of the price |
+| =estate-arrears= | =2= | M18: unpaid rent periods in a row that end a lease (the deposit pays the owner) |
+| =estate-week-seconds= | =86400= | M18: real seconds of one estate week: a rent period and a business week |
+| =warden-tow-hours= | =72= | M18: hours a wagon left in the warden's care waits before it is towed to the yard |
+| =warden-tow-fee= | =50= | M18: coins the owner pays the yard to take a towed wagon back |
+| =warden-reach= | =12= | M18: how close (engine units) a player must stand to a wagon to park or open it |
 | =foe-tactics= | =false= | foes fight with Daggerfall Unity's enhanced combat moves: they size a player up by level and fall back for a while, and sidestep around their target ([[file:combat.org][combat.org]]; the gaps unit) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.

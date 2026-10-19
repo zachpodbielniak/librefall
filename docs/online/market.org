@@ -1,0 +1,115 @@
+#+title: Player trade and the auction houses
+#+description: The realm's economy of M18 (U18.1): the ledger on LrgMmoMarket, purses, unique market items, direct trades as atomic exchanges, auction houses per region and realm-wide with deposits, bids, buyouts and cuts, search and history, mailboxes, intents and RESOLVE, crash recovery, the item authority and delivery queue seams, the client's goods and windows
+#+authors: Zach Podbielniak
+#+categories: librefall online market m18
+#+created: 2026-10-18T06:00:00-04:00
+#+updated: 2026-10-18T12:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M18's first unit ([[file:../design/m18-contract.org][m18-contract.org]], U18.1) puts an economy on the realm server: two players next to each other swap items and gold in a direct trade, and every region's capital has an auction house (=LrgMmoMarket= lots: listings, bids, buyouts, deposits, the house's cut, history, search with filters by tier and slot) beside one realm-wide house.  The server decides everything; the game only asks and shows.
+
+| Piece | Where | What it does |
+|-------+-------+--------------|
+| =LfServerMarket= | =src/online/lf-server-market.h= | the server's side: answers =trade= and =market= messages, settles expired lots, reconciles at the start |
+| the ledger | libregnum =LrgMmoMarket= on the server's =LrgMmoStore= | purses (the =coins= resource), unique market items, lots, exchanges; every change one transaction |
+| =LfServerItemAuthority= | =src/online/lf-server-item-authority.h= | the interface every item and every piece of gold enters and leaves the market through; =LfServerItemRules= is M18's default |
+| =LfServerDeliveryQueue= | =src/online/lf-server-delivery.h= | the interface goods wait in for their owner; =LfServerMailbox= (a store record per account) is the default |
+| =LfOnlineMarket= | =src/online/lf-online-market.h= | the client's end: requests, the trade state, the purse and mailbox last reported |
+| =LfOnlineGoods= | =src/online/lf-online-goods.h= | the player's goods: moves items and gold between the pack and the market, exactly once |
+| the windows | =src/ui/windows/online/lf-ui-market-window.h= | the auction house window and the player trade window ([[file:../manual/online.org][manual/online.org]]) |
+
+The wire is in [[file:protocol.org][protocol.org]] (opcodes =trade=, =market=, =trade-state=, =market-reply=), the stored records in [[file:state.org][state.org]] (format 4), the server's keys (=market=, =market-*=, =trade-distance=) in [[file:server-admin.org][server-admin.org]].
+
+* The ledger
+
+=LrgMmoMarket= keeps the money and the goods; each of its operations commits one store transaction or nothing:
+
+- *Purses*: the account's =coins= balance.  A deposit grants coins (gold taken from the game), a withdrawal revokes them (gold handed to the game); both refuse what the purse cannot cover.
+- *Market items*: every item that enters the market is minted as a unique item whose owner is an account (or =@lot= while a lot holds it, =@burned= once it left the market again).  Its metadata is the item record (=lf_market_item_to_variant()=: the item's saved state, name, group, tier, slot, value, kind) and never changes; a burned item keeps it as a tombstone, so an id is never minted twice.
+- *Lots*: =lrg_mmo_market_lot_create()= escrows the item and the deposit; =lot_bid()= reserves the bid and refunds the outbid bidder; =lot_buyout()= sells at once; =lot_settle()= sells to the highest bidder at expiry or returns the item; =lot_cancel()= withdraws a lot without bids.  A sale pays the seller the price less the house's cut plus the deposit back, the house the cut; an unsold or cancelled lot forfeits the deposit to the house.
+- *Exchanges*: =lrg_mmo_market_exchange()= moves every item of both offers and both gold amounts in one transaction.
+
+Houses are ledger accounts too (=house-realm=, =house-region-N=): they collect cuts and forfeited deposits (=lf_server_market_get_house_balance()=).
+
+* Direct trade
+
+1. A player *invites* another by account, or the nearest player near enough with an empty target (the =trade= action).  Both must be logged in with accounts (not guests), in the same room, within =trade-distance= metres, and neither in another trade.
+2. The invited player *accepts* (or declines).  Both see the trade (=trade-state=) with both offers.
+3. Each side *offers items* (up to 12) and *sets gold* from the purse.  An offered item is claimed through the item authority, minted to its owner and held by an =escrow= entry in the owner's mailbox (never collectable); the account is named in the realm's escrow index.  Any change withdraws both agreements.
+4. Both *agree*: one =exchange= in the ledger moves everything, or nothing moves (a purse that no longer covers its gold) and both look again.  Each received item becomes a =trade= delivery of the receiver; the escrow entries go.
+5. *Cancel*, *decline*, a player leaving the realm or a lost connection ends the trade: every escrow entry becomes a =returned= delivery of its owner.
+
+* Auction houses
+
+A house per region (=region-0= .. =region-61=) and the realm-wide house (=realm=).  In the game the banker of a region's capital is its auctioneer while online (=lf_market_capital_index()=: the city named like the region, else its first city in file order); the window switches between the region's and the realm's house.
+
+- *Sell*: an item claimed through the authority, a minimum first bid, an optional buyout (at least the minimum) and a duration: 12 h (the deposit once), 24 h (twice), 48 h (four times).  The deposit is =max(market-min-deposit, ceil(minimum x market-deposit / 1000))= times that factor, paid from the purse.  Prices are bounded by =market-max-price= and, against disguised gold transfers, by =market-price-factor= times the item's value.  At most =market-max-listings= open lots per account, =market-house-listings= per house.
+- *Bid*: at least the minimum and above the current bid; the outbid bidder's gold is back in their purse at once (an =outbid= notice).  A bid at or over the buyout is the buyout.  Nobody bids on their own lot.
+- *Buy out*: the buyout price, at once.
+- *Withdraw*: the seller's own lot without bids; the deposit is forfeited.
+- *Expiry*: =lf_server_market_sweep()= (every server pass, at most once a market second) settles lots whose time ran out: sold to the highest bidder, or returned.
+- *Cut*: =market-cut= per mille for the regional houses, =market-realm-cut= for the realm house.
+- *Search* (=browse=): words in the name, an =LfItemTier= nick, a slot class (=lf_market_slot_class()=: the equip slot without its digit, so =ring0= and =ring1= are =ring=), an item group, a price range; sorted by price, buyout, time left, name or tier, either way; pages of up to 50, ties broken by the lot number so pages are stable.
+- *History*: per house and item kind (=GROUP:INDEX=) the last 32 sale prices (at most 512 kinds a house), with the average, low and high.
+- *Mine*: the player's lots and the lots they lead on, in every house.
+
+* Mailboxes
+
+Everything that comes to a player waits in their mailbox (=LfServerDeliveryQueue=, at most 200 entries; a full mailbox refuses new listings and offers): =won= (an auction won: the item), =returned= (unsold, withdrawn, or back from a trade), =trade= (received in a trade), =sold= and =outbid= (notices: the gold is already in the purse), =escrow= (held by an open trade).  *Collect* burns the entry's item in the ledger (the item leaves the market) and takes the entry; the answer carries the item's state, which the game puts into the pack with a fresh uid.  Logged in, a player hears how many deliveries wait; the server pushes a =notify= for every sale, win, outbid and return.
+
+* At most once: intents and RESOLVE
+
+A request that moves goods between a game and the market (=sell=, a trade's =offer-item=, =deposit=, =withdraw=, =collect=) carries an *intent*: an id of 1 .. 32 characters (letters, digits, =-=, =_=) the client chooses per request (=lf_online_market_new_intent()=: 32 random hex digits).  The server derives from the account and the intent:
+
+| Request | Derived | Applied when |
+|---------+---------+--------------|
+| =sell=, =offer-item= | the item's market id: =i= + SHA-1(account/intent) | the item exists in the ledger |
+| =deposit= | the ledger operation =dep-= + SHA-1(account/intent) | the operation committed |
+| =withdraw= | the ledger operation =wd-= + SHA-1(account/intent) | the operation committed |
+| =collect= | the burn operation =col-= + SHA-1(account/intent/item) | the operation committed |
+
+So a request is carried out at most once: a second listing with the same intent is refused by the mint (nothing changes), a repeated deposit or withdrawal is answered without claiming or releasing the gold again (the ledger checks that the repeat names the same amount).  Request ids are only the client's way to match answers; they never name ledger operations (a reused request id cannot make a new deposit a no-op).  Bids, buyouts and trades, which move no goods out of a game, use operation ids from the server process's random nonce and a serial.
+
+When the connection drops before an answer, the client cannot know whether the server carried the request out.  =LfOnlineGoods= then puts nothing back; once online again it sends =resolve= with its unanswered intents, and the server answers each from the trace the intent left (the table above).  One seat per account means the old connection is gone and every message it delivered was handled before the new log-in, so what was not carried out by then never will be.  The goods put back what was not taken (a listed or offered item, deposited gold), hand over what was given (a withdrawal's gold; a collect's item, rebuilt from the ledger's tombstone, its entry taken if a crash left it), and forget the rest.  A listing or offer that was carried out comes back, if at all, as a delivery (an ended trade's escrow, a returned lot).
+
+* The journal
+
+Every pending request is also written to the account's *market journal*, =<saves dir>/online/market-<realm>-<account>.journal= (the session's saves directory: the profile's, =saves.dir= or =$XDG_DATA_HOME/librefall/saves=; realm and account with every character outside letters, digits, =-= and =_= as =_=): before the request is sent and after every answer, atomically (a temporary file renamed over it) and durably (synced), and removed when nothing is pending.  When the game stops (it first waits up to two seconds for pending answers), crashes or loses power with requests unanswered, the next log-in of that account, in that run or a later one, loads them as unresolved and resolves them through =resolve= exactly like a lost connection: what the server took stays taken, what it never received comes back into the pack (an item rebuilt from its saved state, with a fresh uid), a withdrawal or collect it carried out is handed over.
+
+| Field | Type | Meaning |
+|-------+------+---------|
+| =version= | u | the layout, =LF_ONLINE_GOODS_JOURNAL_VERSION= (1) |
+| =pending= | aa{sv} | one per request: =action= u (=LfMarketAction=; =sell= also for a trade offer), =intent= s, =offer= b, =coins= x (a deposit's or withdrawal's gold), =item-id= s (a collect's market item), =entry= t (a collect's mailbox entry), =item= a{sv} (a listed or offered item's saved state) |
+
+The file is one GVariant =a{sv}= in normal form.  A journal of another version, or one that does not read, is never overwritten or deleted (a warning names it); its requests wait for a game that reads it.  A later layout raises the version and converts version 1 when it reads it.
+
+* Crashes
+
+The ledger and the server's records (houses, mailboxes, the realm's =market= section) are separate writes, so their order is chosen and the start finishes what a crash interrupted:
+
+- A listing is written =pending= before its lot is created.  At the start a pending listing without a lot returns its item (if it was minted); one with a lot is opened.
+- A lot settled in the ledger but still listed is finished at the start: the sale (history, the winner's item, the seller's notice) or the return.
+- Deliveries are written *before* the record that closes their step (the house's listing, the giver's escrow entry), and an item's delivery is written once (=deliver_item()=: only to the account the ledger names its owner, and not when a mailbox entry holds it already).  A repeated step therefore never doubles an item, and a crash between the two writes loses none.
+- Accounts holding trade escrow are named in the realm's =market= section; at the start their escrow entries follow the ledger's owner: still theirs becomes =returned=, the partner's (the exchange committed) becomes the partner's =trade= delivery.
+- A deposit whose grant fails gives the claimed gold back to the authority; an offer whose escrow entry cannot be written burns the minted item again and is refused (the game keeps its copy).
+- Concurrent bids and buyouts on one lot are taken in order on the server's thread; each is one ledger transaction checked against the lot's current state, so exactly one of two equal bids leads and exactly one of two buyouts buys.
+
+=tests/test-online-market.c= plants every one of these states in a store and starts a server on it.
+
+* The seams for later units
+
+- =LfServerItemAuthority= (=claim_item=, =claim_gold=, =release_item=, =release_gold=): M18's =LfServerItemRules= validates item states structurally and against the item templates when the server has them (no quest items, no gold stacks, bounded fields, at most =market-max-deposit-gold= a deposit).  Alone it cannot prove that a player owns what they list.  Since the M18 integration =LfServerCharacterAuthority= (=src/online/lf-server-character-authority.h=), installed by =lf_server_new()= with =lf_server_market_set_authority()= over the rules, makes M17's realm characters the authority: for an account whose realm character is imported (=/realm import=, [[file:world.org][world.org]]) an item listed, offered or put in a trade must be one the realm character holds, matched by the item state's =uid= and =template= and not worn; the market item is made from the realm's stored state (checked by the rules again), and the item leaves the realm character; a gold deposit leaves the realm character's gold (refused when it cannot pay); items and gold leaving the market (collected deliveries, withdrawals, a failed deposit given back) go into the realm character as well as to the game, without a separate grant.  Crafting's materials follow once the account imported its crafts ([[file:crafting.org][crafting.org]]).  Guests and accounts that never imported keep U18.1's rules: the game's pack is the authority, bounded by the checks above.
+- =LfServerDeliveryQueue= (=deliver=, =list=, =take=, =update=): U17.1's mail can implement it and carry the market's deliveries.
+- U18.2 (crafting orders) and U18.3 (real estate, player shops, investments) build on the purse (=lf_server_market_get_purse()=, ledger transfers) and on market items; a player shop is a house with a player as its fee account.
+
+* The client
+
+=LfOnlineGoods= is the only code that touches the pack for the market: =sell()= and =offer()= take the item out at once (=lf_online_goods_can_trade()=: carried, not worn, not gold, not a quest item), =deposit()= the gold; a refusal puts them back; =withdraw()= and =collect()= add what the server hands over; every request is pending with its intent until answered (=get_pending_count()=, =get_unresolved_count()=).  Auto-collect (on by default) collects traded and returned items as soon as the server reports them; won items wait for the auctioneer.  The =online= feature owns the client's =LfOnlineMarket= and the session's goods, hands them to the windows and leaves the goods on the session for =lf.market= ([[file:../mods/scripting-api.org][scripting-api.org]]).
+
+* Limits and what is left
+
+- An account that never imported its character (and a guest, who cannot trade) still trades from its game's pack: a modified game can list items it does not have; the market conserves what enters it, and the server's checks bound the damage (prices against item values, deposit limits, rate limits).  An imported realm character and the game's pack diverge as the player plays offline rooms: the market only accepts what the realm character holds.
+- The journal (below) restores against the live game: a market action the player never saved afterwards is still undone by loading an older save, as with any change of the pack (the realm's own characters, U17.1, end that).
+- No buy orders, no bulk listings, no fees per search; the history keeps prices, not buyers.

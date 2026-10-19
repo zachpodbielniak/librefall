@@ -287,6 +287,20 @@ build_migrator(
 	if (!lrg_save_migrator_add_document_step(migrator, 3, "mod record: format 4 (no change)",
 	                                         mod_document_3_to_4, NULL, NULL, error))
 		return NULL;
+	{
+		guint from;
+
+		/* M18: formats 5 .. LF_SERVER_STATE_FORMAT changed other kinds
+		 * of record only; the envelope moves on, the sections stay */
+		for (from = 4; from < LF_SERVER_STATE_FORMAT; from++) {
+			g_autofree gchar *what = NULL;
+
+			what = g_strdup_printf("mod record: format %u (no change)", from + 1);
+			if (!lrg_save_migrator_add_document_step(migrator, from, what, mod_document_3_to_4,
+			                                         NULL, NULL, error))
+				return NULL;
+		}
+	}
 	g_hash_table_iter_init(&iter, entry->steps);
 	while (g_hash_table_iter_next(&iter, &key, &value)) {
 		g_autofree gchar *description = NULL;

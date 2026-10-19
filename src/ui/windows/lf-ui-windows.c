@@ -875,6 +875,17 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_CHAT_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_ROSTER:
 		return LF_UI_ROSTER_WINDOW_NAME;
+	/* M18 (U18.1) */
+	case LF_UI_WINDOW_KIND_MARKET:
+		return LF_UI_MARKET_WINDOW_NAME;
+	case LF_UI_WINDOW_KIND_PLAYER_TRADE:
+		return LF_UI_PLAYER_TRADE_WINDOW_NAME;
+	/* M18 (U18.2) */
+	case LF_UI_WINDOW_KIND_CRAFTING_ORDERS:
+		return LF_UI_CRAFTING_WINDOW_NAME;
+	/* M18 (U18.3) */
+	case LF_UI_WINDOW_KIND_REALTY:
+		return LF_UI_REALTY_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1253,7 +1264,12 @@ on_npc_activated(
 		opened = lf_ui_guild_window_open(ui, npc, &error);
 		break;
 	case LF_NPC_SERVICE_BANK:
-		opened = lf_ui_bank_window_open(ui, -1, &error);
+		/* M18 (U18.1): online, the banker of a region's capital is its
+		 * auctioneer (the auction house window has a Bank button) */
+		session = lf_ui_windows_get_session(w);
+		opened = lf_ui_market_window_open_auctioneer(ui, session);
+		if (!opened)
+			opened = lf_ui_bank_window_open(ui, -1, &error);
 		break;
 	case LF_NPC_SERVICE_TAVERN:
 		opened = lf_ui_tavern_window_open(ui, npc, &error);
@@ -1877,6 +1893,9 @@ lf_ui_windows_open(
 	/* M13 (U13.9): the activity windows are built on first open */
 	if (lf_ui_activities_is_kind(kind) && !lf_ui_activities_ensure(ui))
 		return FALSE;
+	/* M18 (U18.3): the realty window is built on first open, online only */
+	if (kind == LF_UI_WINDOW_KIND_REALTY && !lf_ui_realty_window_ensure(ui))
+		return FALSE;
 	/* the crafting stations: debug.spellmaker-anywhere, or a guild
 	 * hall's service (M6, U6.2) */
 	if ((kind == LF_UI_WINDOW_KIND_SPELLMAKER || kind == LF_UI_WINDOW_KIND_POTION_MAKER ||
@@ -2139,6 +2158,10 @@ lf_ui_windows_handle_action(
 
 	/* M15 (U15.3): go below to the cabin, or back up (unbound by default) */
 	if (lf_ui_captain_handle_action(ui, action))
+		return TRUE;
+
+	/* M18 (U18.3): the realty window (unbound) */
+	if (lf_ui_realty_window_handle_action(ui, action))
 		return TRUE;
 
 	if (strcmp(action, "pause") == 0) {

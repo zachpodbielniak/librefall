@@ -308,6 +308,126 @@ lf_server_world_get_room_level(
 	const gchar   *key
 );
 
+/* --- M18: the realm character as the market's item authority
+ * (LfServerCharacterAuthority); every function acts on a playing,
+ * non-guest account only --- */
+
+/* the most of one material a realm character holds */
+#define LF_SERVER_WORLD_MAX_MATERIALS (G_GINT64_CONSTANT(1000000))
+
+/* whether the realm character is imported: its items and gold are the
+ * server's, the market claims from and releases to it */
+gboolean
+lf_server_world_holds_goods(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* whether the realm character's crafts were imported: its materials are
+ * the server's */
+gboolean
+lf_server_world_holds_materials(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* the realm's stored state (a{sv}, full reference) of the item the
+ * realm character holds with @state's uid and template, its realm id in
+ * @out_id; NULL with LF_ERROR_NOT_FOUND (not held, or worn) or
+ * LF_ERROR_INVALID_DATA (no uid or template) */
+GVariant *
+lf_server_world_find_item(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GVariant       *state,
+	guint64        *out_id,
+	GError        **error
+);
+
+/* takes the item @id out of the realm character (saved, the character
+ * message sent) */
+gboolean
+lf_server_world_remove_item(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint64        id
+);
+
+/* puts an item into the imported realm character (a new realm id) */
+gboolean
+lf_server_world_add_item(
+	LfServerWorld *self,
+	const gchar   *account,
+	GVariant      *state,
+	const gchar   *name,
+	guint8         tier,
+	guint32        value
+);
+
+/* takes gold from the imported realm character; LF_ERROR_NOT_FOUND when
+ * it cannot pay */
+gboolean
+lf_server_world_take_gold(
+	LfServerWorld  *self,
+	const gchar    *account,
+	gint64          gold,
+	GError        **error
+);
+
+gboolean
+lf_server_world_add_gold(
+	LfServerWorld *self,
+	const gchar   *account,
+	gint64         gold
+);
+
+/* the realm character's count of a material resource ("m-MATERIAL-TIER"),
+ * -1 when the account is not playing */
+gint64
+lf_server_world_get_materials(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *resource
+);
+
+/* takes materials from a realm character with imported crafts;
+ * LF_ERROR_NOT_FOUND when it does not hold that many */
+gboolean
+lf_server_world_take_materials(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *resource,
+	gint64          count,
+	GError        **error
+);
+
+gboolean
+lf_server_world_add_materials(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *resource,
+	gint64         count
+);
+
+/* the once-only crafts import: @materials (a{sx} of resources, nullable)
+ * become the realm character's, the character marked, a "crafts-import"
+ * receipt signed.  LF_ERROR_NOT_ALLOWED for a guest or a second import,
+ * LF_ERROR_INVALID_DATA for a bad stack (nothing changes) */
+gboolean
+lf_server_world_import_crafts(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GVariant       *materials,
+	GError        **error
+);
+
+/* whether the account's playing realm character imported its crafts */
+gboolean
+lf_server_world_crafts_imported(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
 /* the gaps unit: the region of the Iliac Bay a room lies in (the region
  * of its map pixel on the server's map, lf_server_world_set_maps()); -1
  * without a map, for a custom interior, the sea or an unknown key */

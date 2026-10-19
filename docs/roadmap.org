@@ -482,6 +482,17 @@ Done (=v0.11.0=, with the integration's follow-up in =v0.11.1=).  Every item of 
 | U17.5 | Server combat depth: room geometry (walk and sight mesh, doors), classic foe combat with bows and spells, =shoot= and =cast=, bots at range ([[file:online/combat.org][online/combat.org]]) | done |
 | U17.4 | Integration: the merges with the opcodes numbered after M16's, U17.1's records moved to format 4, the bot flag beside U16.2's body flags, the party target as a body (friends' spells), the shared navigation constants, the sandbox test's children as fresh processes, every target, =v0.11.0= .. =v0.11.1= | done |
 
+** Milestone 18: online: economy and homes (v0.12.0)
+
+Done (=v0.12.0=, with the integration's follow-up in =v0.12.1=).  Every item of the M18 row above is reachable on a realm (=librefall-server=; the game with =features: online: true=, its auction house at a capital's banker, the trade, notice board and realty windows), documented ([[file:online/market.org][online/market.org]], [[file:online/crafting.org][online/crafting.org]], [[file:online/estate.org][online/estate.org]], [[file:manual/online.org][manual/online.org]]) and covered by hermetic realm tests; offline play is unchanged (the feature and =online.professions= are off by default).  Server state converts like saves (=LF_SERVER_STATE_FORMAT= 7: the market 5, crafting 6, the estate 7, each with its steps and fixtures).  M17's realm characters are the authority over what enters and leaves the market, the crafting ledger and a parked wagon once the character is imported.  The exit checks pass: the realm tests, every target and the certification with the online feature, =online.professions=, the sandbox and the bots on ([[file:design/m18-contract.org][design/m18-contract.org]], "U18.4 integration").  Not done: buy orders and bulk listings, exterior gather spots (the server checks the place and reach outside, spots in dungeons), staff NPCs and furniture placed in shared interiors, gold in a parked wagon, a window script with a running realm.
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U18.1 | Player trade and the auction houses on =LrgMmoMarket=: purses, direct trades, a house per region and a realm-wide one, lots, bids, buyouts, deposits, cuts, history, search and filters, intents and RESOLVE, the market journal ([[file:online/market.org][online/market.org]]) | done |
+| U18.2 | Online professions and crafting orders on M13's professions: realm materials, server-rolled gathers and crafts, the notice board, writs, product tickets ([[file:online/crafting.org][online/crafting.org]]) | done |
+| U18.3 | Online real estate between players, businesses with staff, shares and dividends, the wagon warden on =LrgMmoHoldings= ([[file:online/estate.org][online/estate.org]]) | done |
+| U18.4 | Integration: the merges with the opcodes numbered after M17's and the formats 5 .. 7, realm characters as the item authority with their materials and the crafts import, gather spots and stations from the server's world, the recipe picker, the estate's building authority on the server's session, wagon cargo held by the realm, the warden's Park from M10's wagons, lease deposit and term, every target, =v0.12.0= .. =v0.12.1= | done |
+
 ** Lane: tooling (micro releases at any time)
 
 - Packaging: a Flatpak manifest and an RPM spec (instead of DFO's Electron launcher and updater).

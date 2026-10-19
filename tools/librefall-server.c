@@ -540,6 +540,8 @@ main(
 			return EXIT_CONFIG;
 		}
 		lf_server_world_set_room_source(lf_server_get_world(server), LF_SERVER_ROOM_SOURCE(source));
+		/* M18: the gather spots and stations of the realm's rooms */
+		lf_server_crafting_set_world(lf_server_get_crafting(server), LF_SERVER_CRAFTING_WORLD(source));
 		lf_server_world_set_item_templates(lf_server_get_world(server),
 		                                   lf_session_get_item_templates(
 		                                       lf_server_session_source_get_session(source)));
@@ -552,6 +554,9 @@ main(
 		lf_server_world_set_maps(lf_server_get_world(server),
 		                         lf_world_get_maps(lf_session_get_world(
 		                             lf_server_session_source_get_session(source))));
+		/* M18: the buildings players claim are the towns' real ones */
+		lf_server_estate_set_authority(lf_server_get_estate(server),
+		                               LF_SERVER_ESTATE_AUTHORITY(source));
 	}
 	if (!lf_server_start(server, &error)) {
 		g_printerr("librefall-server: %s\n", error->message);

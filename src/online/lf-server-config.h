@@ -778,6 +778,298 @@ lf_server_config_get_spell_range(LfServerConfig *self);
  */
 GStrv
 lf_server_config_list_bots_rooms(LfServerConfig *self);
+/* --- M18 (U18.1): trade and the auction houses --- */
+
+/**
+ * lf_server_config_get_market:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the realm runs player trade and the auction houses (default %TRUE)
+ */
+gboolean
+lf_server_config_get_market(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the regional houses' cut of a sale, per mille
+ */
+guint
+lf_server_config_get_market_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_realm_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm-wide house's cut, per mille
+ */
+guint
+lf_server_config_get_market_realm_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_deposit:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the deposit of a 12-hour lot, per mille of its minimum bid
+ */
+guint
+lf_server_config_get_market_deposit(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_min_deposit:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the smallest deposit of a 12-hour lot
+ */
+guint
+lf_server_config_get_market_min_deposit(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_max_listings:
+ * @self: an #LfServerConfig
+ *
+ * Returns: open lots per account in all houses
+ */
+guint
+lf_server_config_get_market_max_listings(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_house_listings:
+ * @self: an #LfServerConfig
+ *
+ * Returns: open lots per house
+ */
+guint
+lf_server_config_get_market_house_listings(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_max_price:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the highest price in gold
+ */
+guint
+lf_server_config_get_market_max_price(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_price_factor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the highest price as a multiple of the item value, 0 for none
+ */
+guint
+lf_server_config_get_market_price_factor(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_max_deposit_gold:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most gold one purse deposit brings
+ */
+guint
+lf_server_config_get_market_max_deposit_gold(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: market and trade requests per second a player regains
+ */
+gdouble
+lf_server_config_get_market_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: market and trade requests a player may make at once
+ */
+guint
+lf_server_config_get_market_burst(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_trade_distance:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how close two traders stand, in metres
+ */
+gdouble
+lf_server_config_get_trade_distance(LfServerConfig *self);
+
+/* --- M18 (U18.2): professions and crafting orders --- */
+
+/**
+ * lf_server_config_get_crafting:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting key
+ */
+gboolean
+lf_server_config_get_crafting(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-cut key
+ */
+guint
+lf_server_config_get_crafting_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_claim_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-claim-seconds key
+ */
+guint
+lf_server_config_get_crafting_claim_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_max_orders:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-max-orders key
+ */
+guint
+lf_server_config_get_crafting_max_orders(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_board_size:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-board-size key
+ */
+guint
+lf_server_config_get_crafting_board_size(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_max_fee:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-max-fee key
+ */
+guint
+lf_server_config_get_crafting_max_fee(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_max_materials:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-max-materials key
+ */
+guint
+lf_server_config_get_crafting_max_materials(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_gather_cooldown:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-gather-cooldown key
+ */
+guint
+lf_server_config_get_crafting_gather_cooldown(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_writ_reward:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-writ-reward key
+ */
+guint
+lf_server_config_get_crafting_writ_reward(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-rate key
+ */
+gdouble
+lf_server_config_get_crafting_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-burst key
+ */
+guint
+lf_server_config_get_crafting_burst(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the estate (M18) answers requests
+ */
+gboolean
+lf_server_config_get_estate_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_price_percent:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm's price of an unclaimed building in percent of its
+ *   market value
+ */
+guint
+lf_server_config_get_estate_price_percent(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_sale_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm's fee on a sale between players, per mille
+ */
+guint
+lf_server_config_get_estate_sale_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_arrears:
+ * @self: an #LfServerConfig
+ *
+ * Returns: unpaid rent periods in a row that end a lease
+ */
+guint
+lf_server_config_get_estate_arrears(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_estate_week_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: real seconds of one estate week
+ */
+guint
+lf_server_config_get_estate_week_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_warden_tow_hours:
+ * @self: an #LfServerConfig
+ *
+ * Returns: hours before the warden tows a parked wagon
+ */
+guint
+lf_server_config_get_warden_tow_hours(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_warden_tow_fee:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the coins a towed wagon costs to take back
+ */
+guint
+lf_server_config_get_warden_tow_fee(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_warden_reach:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how close a player must stand to a wagon
+ */
+gdouble
+lf_server_config_get_warden_reach(LfServerConfig *self);
 
 /**
  * lf_server_config_get_foe_tactics:

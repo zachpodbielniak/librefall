@@ -134,6 +134,9 @@ struct _LfServer {
 	LfServerMods     *mods;
 	GMainContext     *context;     /* where the poll source runs */
 	guint64           tick;        /* the realm's last fixed tick */
+	LfServerMarket   *market;      /* M18: trade and the auction houses */
+	LfServerCrafting *crafting;    /* M18 (U18.2): professions and crafting orders */
+	LfServerEstate   *estate;      /* M18: deeds, businesses, investments, the warden */
 };
 
 G_DEFINE_FINAL_TYPE(LfServer, lf_server, G_TYPE_OBJECT)
@@ -1105,6 +1108,24 @@ on_message(
 	case LF_ONLINE_OPCODE_RULE:
 		handle_rule(self, peer, payload);
 		break;
+	case LF_ONLINE_OPCODE_TRADE:
+	case LF_ONLINE_OPCODE_MARKET:
+		/* M18: the market answers (or refuses) every one of them */
+		if (self->market != NULL)
+			lf_server_market_handle(self->market, lf_server_identity_get_account(peer->identity),
+			                        opcode, payload);
+		break;
+	case LF_ONLINE_OPCODE_CRAFT:
+		/* M18 (U18.2): professions and crafting orders */
+		if (self->crafting != NULL)
+			lf_server_crafting_handle(self->crafting, lf_server_identity_get_account(peer->identity), payload);
+		break;
+	case LF_ONLINE_OPCODE_ESTATE:
+		/* M18: the estate answers (or refuses) every one of them */
+		if (self->estate != NULL)
+			lf_server_estate_handle(self->estate, lf_server_identity_get_account(peer->identity),
+			                        payload);
+		break;
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_WELCOME:
 	case LF_ONLINE_OPCODE_REFUSE:
@@ -1114,6 +1135,10 @@ on_message(
 	case LF_ONLINE_OPCODE_MODS:
 	case LF_ONLINE_OPCODE_RULE_RESULT:
 	case LF_ONLINE_OPCODE_COMMAND_RESULT:
+	case LF_ONLINE_OPCODE_TRADE_STATE:
+	case LF_ONLINE_OPCODE_MARKET_REPLY:
+	case LF_ONLINE_OPCODE_CRAFT_REPLY:
+	case LF_ONLINE_OPCODE_ESTATE_REPLY:
 	default:
 		/* U16.4: what a player targets, for its group's /assist */
 		if (opcode == LF_ONLINE_OPCODE_TARGET) {
@@ -1362,7 +1387,13 @@ lf_server_iterate(LfServer *self)
 	lrg_mmo_realm_expire(self->realm, now);
 	reap_peers(self, now);
 	lf_server_social_iterate(self->social, now);
+	if (self->estate != NULL)
+		lf_server_estate_sweep(self->estate);
 	sweep_rooms(self);
+	if (self->market != NULL)
+		lf_server_market_sweep(self->market);
+	if (self->crafting != NULL)
+		lf_server_crafting_sweep(self->crafting);
 	if (now - self->last_autosave_us >= AUTOSAVE_US) {
 		self->last_autosave_us = now;
 		autosave(self);
@@ -1402,6 +1433,10 @@ lf_server_dispose(GObject *object)
 	}
 	/* M16 (U16.5): the mods go while the store is still open */
 	g_clear_object(&self->mods);
+	/* M18: the services go before the world their authority borrows */
+	g_clear_object(&self->estate);
+	g_clear_object(&self->crafting);
+	g_clear_object(&self->market);
 	g_clear_object(&self->net);
 	g_clear_object(&self->social);
 	g_clear_object(&self->accounts);
@@ -1593,6 +1628,28 @@ lf_server_new(
 	                                          radius / 2.0);
 	self->auth_gate = lrg_mmo_gate_new(GATE_ORIGINS, lf_server_config_get_auth_burst(config),
 	                                   lf_server_config_get_auth_rate(config));
+	/* --- M18: trade and the auction houses, on the same store --- */
+	self->market = lf_server_market_new(self, self->store, config, NULL, NULL, error);
+	if (self->market == NULL)
+		return NULL;
+	/* --- M18 (U18.2): professions and crafting orders, on the market's ledger --- */
+	self->crafting = lf_server_crafting_new(self, self->store, config, self->market, error);
+	if (self->crafting == NULL)
+		return NULL;
+	/* --- M18 (U18.3): the estate, on the same store --- */
+	self->estate = lf_server_estate_new(self, error);
+	if (self->estate == NULL)
+		return NULL;
+	/* --- M18 integration: M17's realm characters are the market's (and
+	 * crafting's) item authority, over the market's own rules --- */
+	{
+		g_autoptr(LfServerCharacterAuthority) authority = NULL;
+
+		authority = lf_server_character_authority_new(self->world,
+		                                              lf_server_market_get_authority(self->market));
+		lf_server_market_set_authority(self->market, LF_SERVER_ITEM_AUTHORITY(authority));
+	}
+
 	g_signal_connect_object(self->realm, "tick", G_CALLBACK(on_tick), self, (GConnectFlags)0);
 	g_signal_connect_object(self->realm, "session-ended", G_CALLBACK(on_session_ended), self,
 	                        (GConnectFlags)0);
@@ -1877,6 +1934,30 @@ lf_server_get_social(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
 	return self->social;
+}
+
+/* ------------------------------------------------------------------ */
+/* M18 (U18.1): what the services on the server need of it            */
+
+LfServerMarket *
+lf_server_get_market(LfServer *server)
+{
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+	return server->market;
+}
+
+LfServerCrafting *
+lf_server_get_crafting(LfServer *server)
+{
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+	return server->crafting;
+}
+
+LfServerEstate *
+lf_server_get_estate(LfServer *server)
+{
+	g_return_val_if_fail(LF_IS_SERVER(server), NULL);
+	return server->estate;
 }
 
 gboolean

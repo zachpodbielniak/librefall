@@ -1055,6 +1055,19 @@ lf_item_apply_damage_bonus(
 	gint    damage
 );
 
+/* --- M18 (U18.1): items arriving from the realm market --- */
+
+/**
+ * lf_item_renew_uid:
+ * @self: an #LfItem
+ *
+ * Gives the item a fresh uid from the process-wide counter: an item
+ * received from another player keeps every property but not the uid it
+ * had in the other player's game.
+ */
+void
+lf_item_renew_uid(LfItem *self);
+
 G_END_DECLS
 
 #endif /* LF_ITEM_H */

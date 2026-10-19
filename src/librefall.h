@@ -688,6 +688,24 @@
 #include "online/lf-server-mods.h"
 #include "online/lf-online-client.h"
 #include "ui/windows/online/lf-ui-online-window.h"
+/* M18 (U18.1): player trade and the auction houses */
+#include "online/lf-online-market.h"
+#include "online/lf-server-item-authority.h"
+#include "online/lf-server-delivery.h"
+#include "online/lf-server-market.h"
+#include "online/lf-online-goods.h"
+#include "ui/windows/online/lf-ui-market-window.h"
+/* M18 (U18.2): online professions and crafting orders */
+#include "online/lf-online-crafting.h"
+#include "online/lf-server-crafting-world.h"
+#include "online/lf-server-crafting.h"
+#include "ui/windows/online/lf-ui-crafting-window.h"
+/* M18 (U18.3): online real estate, businesses, investments, the warden */
+#include "online/lf-online-estate.h"
+#include "online/lf-server-estate.h"
+#include "ui/windows/online/lf-ui-realty-window.h"
+/* M18 integration: the realm characters as the market's item authority */
+#include "online/lf-server-character-authority.h"
 
 /* M16 (U16.2): presence: chat, roster, friends, moderation, peers */
 #include "online/lf-online-social.h"

@@ -146,6 +146,12 @@ static const struct {
 	{ "follow", "Follow the party target", "interaction" },
 	{ "assist", "Assist the party target", "interaction" },
 	{ "multibox-broadcast", "Key broadcast on / off", "interface" },
+	/* M18 (U18.1): unbound by default (features: online) */
+	{ "trade", "Trade with the nearest player", "interface" },
+	/* M18 (U18.2): unbound by default (features: online) */
+	{ "crafting-orders", "Crafting orders (the notice board)", "interface" },
+	/* M18 (U18.3): unbound by default (online, the realm's holdings) */
+	{ "realty", "Realty: the realm's houses, businesses, shares, wagons", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

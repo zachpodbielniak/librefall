@@ -94,6 +94,41 @@ enum {
 	PROP_FOE_RANGED,
 	PROP_SHOOT_RANGE,
 	PROP_SPELL_RANGE,
+	/* M18 (U18.1): trade and the auction houses */
+	PROP_MARKET,
+	PROP_MARKET_CUT,
+	PROP_MARKET_REALM_CUT,
+	PROP_MARKET_DEPOSIT,
+	PROP_MARKET_MIN_DEPOSIT,
+	PROP_MARKET_MAX_LISTINGS,
+	PROP_MARKET_HOUSE_LISTINGS,
+	PROP_MARKET_MAX_PRICE,
+	PROP_MARKET_PRICE_FACTOR,
+	PROP_MARKET_MAX_DEPOSIT_GOLD,
+	PROP_MARKET_RATE,
+	PROP_MARKET_BURST,
+	PROP_TRADE_DISTANCE,
+	/* M18 (U18.2): professions and crafting orders */
+	PROP_CRAFTING,
+	PROP_CRAFTING_CUT,
+	PROP_CRAFTING_CLAIM_SECONDS,
+	PROP_CRAFTING_MAX_ORDERS,
+	PROP_CRAFTING_BOARD_SIZE,
+	PROP_CRAFTING_MAX_FEE,
+	PROP_CRAFTING_MAX_MATERIALS,
+	PROP_CRAFTING_GATHER_COOLDOWN,
+	PROP_CRAFTING_WRIT_REWARD,
+	PROP_CRAFTING_RATE,
+	PROP_CRAFTING_BURST,
+	/* M18 (U18.3): the estate and the wagon warden */
+	PROP_ESTATE_ENABLED,
+	PROP_ESTATE_PRICE_PERCENT,
+	PROP_ESTATE_SALE_CUT,
+	PROP_ESTATE_ARREARS,
+	PROP_ESTATE_WEEK_SECONDS,
+	PROP_WARDEN_TOW_HOURS,
+	PROP_WARDEN_TOW_FEE,
+	PROP_WARDEN_REACH,
 	PROP_FOE_TACTICS,
 	N_PROPS
 };
@@ -670,6 +705,300 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_SPELL_RANGE] = g_param_spec_double("spell-range", NULL,
 		"The longest reach of a spell cast at range, world units (U17.5)",
 		1.0, 1000.0, 51.2, RW_FLAGS);
+	/* --- M18 (U18.1): trade and the auction houses --- */
+
+	/**
+	 * LfServerConfig:market:
+	 *
+	 * Whether the realm runs player trade and the auction houses.
+	 */
+	properties[PROP_MARKET] = g_param_spec_boolean("market", NULL,
+		"Run player trade and the auction houses",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-cut:
+	 *
+	 * The regional houses' share of a sale, per mille.
+	 */
+	properties[PROP_MARKET_CUT] = g_param_spec_uint("market-cut", NULL,
+		"The regional houses' cut of a sale, per mille (50 = 5 %)",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-realm-cut:
+	 *
+	 * The realm-wide house's share of a sale, per mille.
+	 */
+	properties[PROP_MARKET_REALM_CUT] = g_param_spec_uint("market-realm-cut", NULL,
+		"The realm-wide house's cut of a sale, per mille",
+		0, 1000, 75, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-deposit:
+	 *
+	 * The deposit of a short lot, per mille of its minimum bid.
+	 */
+	properties[PROP_MARKET_DEPOSIT] = g_param_spec_uint("market-deposit", NULL,
+		"The deposit of a 12-hour lot, per mille of its minimum bid (doubled for 24 hours, four times for 48)",
+		0, 1000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-min-deposit:
+	 *
+	 * The smallest deposit of a short lot.
+	 */
+	properties[PROP_MARKET_MIN_DEPOSIT] = g_param_spec_uint("market-min-deposit", NULL,
+		"The smallest deposit of a 12-hour lot, in gold",
+		0, 1000000, 1, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-max-listings:
+	 *
+	 * Open lots one account may have in all houses together.
+	 */
+	properties[PROP_MARKET_MAX_LISTINGS] = g_param_spec_uint("market-max-listings", NULL,
+		"Open lots one account may have in all houses together",
+		1, 1000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-house-listings:
+	 *
+	 * Open lots one house holds.
+	 */
+	properties[PROP_MARKET_HOUSE_LISTINGS] = g_param_spec_uint("market-house-listings", NULL,
+		"Open lots one house holds",
+		1, 800, 500, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-max-price:
+	 *
+	 * The highest minimum bid, buyout or bid.
+	 */
+	properties[PROP_MARKET_MAX_PRICE] = g_param_spec_uint("market-max-price", NULL,
+		"The highest minimum bid, buyout or bid, in gold",
+		1, G_MAXUINT32, 10000000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-price-factor:
+	 *
+	 * The highest price as a multiple of the item's value (0: no bound).
+	 */
+	properties[PROP_MARKET_PRICE_FACTOR] = g_param_spec_uint("market-price-factor", NULL,
+		"The highest minimum bid or buyout as a multiple of the item's value (0: no such bound)",
+		0, 1000000, 1000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-max-deposit-gold:
+	 *
+	 * The most gold one deposit into the purse may bring.
+	 */
+	properties[PROP_MARKET_MAX_DEPOSIT_GOLD] = g_param_spec_uint("market-max-deposit-gold", NULL,
+		"The most gold one deposit into a purse may bring",
+		1, G_MAXUINT32, 1000000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-rate:
+	 *
+	 * Market and trade requests per second one player regains.
+	 */
+	properties[PROP_MARKET_RATE] = g_param_spec_double("market-rate", NULL,
+		"Market and trade requests per second one player regains",
+		0.01, 1000.0, 4.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:market-burst:
+	 *
+	 * Market and trade requests one player may make at once.
+	 */
+	properties[PROP_MARKET_BURST] = g_param_spec_uint("market-burst", NULL,
+		"Market and trade requests one player may make at once",
+		1, 10000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:trade-distance:
+	 *
+	 * How close two players stand to trade.
+	 */
+	properties[PROP_TRADE_DISTANCE] = g_param_spec_double("trade-distance", NULL,
+		"How close two players stand to trade, in metres, in the same room",
+		0.5, 1000.0, 5.0, RW_FLAGS);
+
+	/* --- M18 (U18.2): professions and crafting orders --- */
+
+	/**
+	 * LfServerConfig:crafting:
+	 *
+	 * Run online professions, the notice board and crafting orders.
+	 */
+	properties[PROP_CRAFTING] = g_param_spec_boolean("crafting", NULL,
+		"Run online professions, the notice board and crafting orders",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-cut:
+	 *
+	 * The guild's cut of a crafting order's fee, per mille.
+	 */
+	properties[PROP_CRAFTING_CUT] = g_param_spec_uint("crafting-cut", NULL,
+		"The guild's cut of a crafting order's fee, per mille",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-claim-seconds:
+	 *
+	 * How long a crafter holds a claimed order before others may take it, in seconds.
+	 */
+	properties[PROP_CRAFTING_CLAIM_SECONDS] = g_param_spec_uint("crafting-claim-seconds", NULL,
+		"How long a crafter holds a claimed order before others may take it, in seconds",
+		60, 604800, 3600, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-max-orders:
+	 *
+	 * Open crafting orders one account may post.
+	 */
+	properties[PROP_CRAFTING_MAX_ORDERS] = g_param_spec_uint("crafting-max-orders", NULL,
+		"Open crafting orders one account may post",
+		1, 1000, 10, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-board-size:
+	 *
+	 * Open crafting orders the notice board holds.
+	 */
+	properties[PROP_CRAFTING_BOARD_SIZE] = g_param_spec_uint("crafting-board-size", NULL,
+		"Open crafting orders the notice board holds",
+		1, 100000, 500, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-max-fee:
+	 *
+	 * The highest fee of a crafting order, in gold.
+	 */
+	properties[PROP_CRAFTING_MAX_FEE] = g_param_spec_uint("crafting-max-fee", NULL,
+		"The highest fee of a crafting order, in gold",
+		1, G_MAXUINT32, 1000000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-max-materials:
+	 *
+	 * The most units one material deposit may bring into the realm materials.
+	 */
+	properties[PROP_CRAFTING_MAX_MATERIALS] = g_param_spec_uint("crafting-max-materials", NULL,
+		"The most units one material deposit may bring into the realm materials",
+		1, 1000000, 1000, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-gather-cooldown:
+	 *
+	 * Seconds between two gathers of one node kind by one account.
+	 */
+	properties[PROP_CRAFTING_GATHER_COOLDOWN] = g_param_spec_uint("crafting-gather-cooldown", NULL,
+		"Seconds between two gathers of one node kind by one account",
+		0, 86400, 5, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-writ-reward:
+	 *
+	 * The base reward of a writ in gold (more for harder recipes).
+	 */
+	properties[PROP_CRAFTING_WRIT_REWARD] = g_param_spec_uint("crafting-writ-reward", NULL,
+		"The base reward of a writ in gold (more for harder recipes)",
+		0, 1000000, 25, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-rate:
+	 *
+	 * Crafting requests per second one player regains.
+	 */
+	properties[PROP_CRAFTING_RATE] = g_param_spec_double("crafting-rate", NULL,
+		"Crafting requests per second one player regains",
+		0.01, 1000.0, 4.0, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:crafting-burst:
+	 *
+	 * Crafting requests one player may make at once.
+	 */
+	properties[PROP_CRAFTING_BURST] = g_param_spec_uint("crafting-burst", NULL,
+		"Crafting requests one player may make at once",
+		1, 10000, 20, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-enabled:
+	 *
+	 * M18: online real estate, businesses, investments and the wagon
+	 * warden.
+	 */
+	properties[PROP_ESTATE_ENABLED] = g_param_spec_boolean("estate-enabled", NULL,
+		"Online real estate, player businesses, investments between players and the wagon warden",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-price-percent:
+	 *
+	 * M18: the realm's price of an unclaimed building in percent of its
+	 * market value.
+	 */
+	properties[PROP_ESTATE_PRICE_PERCENT] = g_param_spec_uint("estate-price-percent", NULL,
+		"The realm's price of an unclaimed building, in percent of its market value",
+		1, 10000, 100, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-sale-cut:
+	 *
+	 * M18: the realm's fee on a sale between players, per mille.
+	 */
+	properties[PROP_ESTATE_SALE_CUT] = g_param_spec_uint("estate-sale-cut", NULL,
+		"The realm's fee on a deed sold between players, per mille of the price",
+		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-arrears:
+	 *
+	 * M18: unpaid rent periods in a row that end a lease.
+	 */
+	properties[PROP_ESTATE_ARREARS] = g_param_spec_uint("estate-arrears", NULL,
+		"Unpaid rent periods in a row that end a lease (the deposit pays the owner)",
+		1, 52, 2, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:estate-week-seconds:
+	 *
+	 * M18: real seconds per estate week (a rent period, a business week).
+	 */
+	properties[PROP_ESTATE_WEEK_SECONDS] = g_param_spec_uint("estate-week-seconds", NULL,
+		"Real seconds of one estate week online: a rent period and a business week",
+		60, 31536000, 86400, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:warden-tow-hours:
+	 *
+	 * M18: hours a parked wagon waits before the warden tows it to the yard.
+	 */
+	properties[PROP_WARDEN_TOW_HOURS] = g_param_spec_uint("warden-tow-hours", NULL,
+		"Hours a wagon left in the warden's care waits before it is towed to the yard",
+		1, 8760, 72, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:warden-tow-fee:
+	 *
+	 * M18: coins the owner pays to take a towed wagon back.
+	 */
+	properties[PROP_WARDEN_TOW_FEE] = g_param_spec_uint("warden-tow-fee", NULL,
+		"Coins the owner pays the yard to take a towed wagon back",
+		0, 1000000, 50, RW_FLAGS);
+
+	/**
+	 * LfServerConfig:warden-reach:
+	 *
+	 * M18: how close a player must stand to park or open a wagon.
+	 */
+	properties[PROP_WARDEN_REACH] = g_param_spec_double("warden-reach", NULL,
+		"How close (engine units) a player must stand to a wagon to park or open it",
+		0.5, 1000.0, 12.0, RW_FLAGS);
+
 
 	/* LfServerConfig:foe-tactics (the gaps unit) */
 	properties[PROP_FOE_TACTICS] = g_param_spec_boolean("foe-tactics", NULL,
@@ -1184,4 +1513,38 @@ BOOL_GETTER(lf_server_config_get_room_navigation, PROP_ROOM_NAVIGATION)
 BOOL_GETTER(lf_server_config_get_foe_ranged, PROP_FOE_RANGED)
 DOUBLE_GETTER(lf_server_config_get_shoot_range, PROP_SHOOT_RANGE)
 DOUBLE_GETTER(lf_server_config_get_spell_range, PROP_SPELL_RANGE)
+/* M18 (U18.1) */
+BOOL_GETTER(lf_server_config_get_market, PROP_MARKET)
+UINT_GETTER(lf_server_config_get_market_cut, PROP_MARKET_CUT)
+UINT_GETTER(lf_server_config_get_market_realm_cut, PROP_MARKET_REALM_CUT)
+UINT_GETTER(lf_server_config_get_market_deposit, PROP_MARKET_DEPOSIT)
+UINT_GETTER(lf_server_config_get_market_min_deposit, PROP_MARKET_MIN_DEPOSIT)
+UINT_GETTER(lf_server_config_get_market_max_listings, PROP_MARKET_MAX_LISTINGS)
+UINT_GETTER(lf_server_config_get_market_house_listings, PROP_MARKET_HOUSE_LISTINGS)
+UINT_GETTER(lf_server_config_get_market_max_price, PROP_MARKET_MAX_PRICE)
+UINT_GETTER(lf_server_config_get_market_price_factor, PROP_MARKET_PRICE_FACTOR)
+UINT_GETTER(lf_server_config_get_market_max_deposit_gold, PROP_MARKET_MAX_DEPOSIT_GOLD)
+DOUBLE_GETTER(lf_server_config_get_market_rate, PROP_MARKET_RATE)
+UINT_GETTER(lf_server_config_get_market_burst, PROP_MARKET_BURST)
+DOUBLE_GETTER(lf_server_config_get_trade_distance, PROP_TRADE_DISTANCE)
+/* M18 (U18.2) */
+BOOL_GETTER(lf_server_config_get_crafting, PROP_CRAFTING)
+UINT_GETTER(lf_server_config_get_crafting_cut, PROP_CRAFTING_CUT)
+UINT_GETTER(lf_server_config_get_crafting_claim_seconds, PROP_CRAFTING_CLAIM_SECONDS)
+UINT_GETTER(lf_server_config_get_crafting_max_orders, PROP_CRAFTING_MAX_ORDERS)
+UINT_GETTER(lf_server_config_get_crafting_board_size, PROP_CRAFTING_BOARD_SIZE)
+UINT_GETTER(lf_server_config_get_crafting_max_fee, PROP_CRAFTING_MAX_FEE)
+UINT_GETTER(lf_server_config_get_crafting_max_materials, PROP_CRAFTING_MAX_MATERIALS)
+UINT_GETTER(lf_server_config_get_crafting_gather_cooldown, PROP_CRAFTING_GATHER_COOLDOWN)
+UINT_GETTER(lf_server_config_get_crafting_writ_reward, PROP_CRAFTING_WRIT_REWARD)
+DOUBLE_GETTER(lf_server_config_get_crafting_rate, PROP_CRAFTING_RATE)
+UINT_GETTER(lf_server_config_get_crafting_burst, PROP_CRAFTING_BURST)
+BOOL_GETTER(lf_server_config_get_estate_enabled, PROP_ESTATE_ENABLED)
+UINT_GETTER(lf_server_config_get_estate_price_percent, PROP_ESTATE_PRICE_PERCENT)
+UINT_GETTER(lf_server_config_get_estate_sale_cut, PROP_ESTATE_SALE_CUT)
+UINT_GETTER(lf_server_config_get_estate_arrears, PROP_ESTATE_ARREARS)
+UINT_GETTER(lf_server_config_get_estate_week_seconds, PROP_ESTATE_WEEK_SECONDS)
+UINT_GETTER(lf_server_config_get_warden_tow_hours, PROP_WARDEN_TOW_HOURS)
+UINT_GETTER(lf_server_config_get_warden_tow_fee, PROP_WARDEN_TOW_FEE)
+DOUBLE_GETTER(lf_server_config_get_warden_reach, PROP_WARDEN_REACH)
 BOOL_GETTER(lf_server_config_get_foe_tactics, PROP_FOE_TACTICS)

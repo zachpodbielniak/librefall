@@ -879,6 +879,7 @@ Online play on a librefall realm (M16), used only with =features: online: true= 
 | =online.name-plate-distance= | =60= | number | How far away the other players' name plates show, in world units [1 .. 1000] |
 | =online.chat-lines= | =6= | integer | Chat lines the HUD shows at the bottom left while online (0: none; the chat window keeps them all) [0 .. 20] |
 | =online.chat-fade= | =30= | number | Seconds a chat line stays on the HUD [1 .. 3600] |
+| =online.professions= | =false= | boolean | While online, gathering a node or skinning a body goes to the realm: its server rolls the yield with your realm professions into your realm materials (off: the game's own professions; M18, [[file:online.org][online.org]]) |
 
 The last four (M16 U16.2) shape what you see of other players and of the chat ([[file:chat.org][chat.org]]).
 

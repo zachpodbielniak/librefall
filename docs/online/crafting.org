@@ -1,0 +1,104 @@
+#+title: Online professions and crafting orders
+#+description: M18 (U18.2): realm professions and realm materials on the server, gathers and crafts the server rolls, product tickets, the notice board with crafting orders on libregnum work orders, writs, intents, journals and crash recovery, the client's end, the window and lf.crafting
+#+authors: Zach Podbielniak
+#+categories: librefall online crafting professions m18
+#+created: 2026-10-18T13:00:00-04:00
+#+updated: 2026-10-18T13:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+M18's second unit ([[file:../design/m18-contract.org][m18-contract.org]], U18.2) puts M13's professions ([[file:../professions/professions.org][professions.org]]) on the realm.  A logged-in account has *realm professions* (skills, ranks, specialisations, recipes) kept by the server, and *realm materials* (the materials bag of the realm, beside the purse).  The server rolls every gather and every craft with the same rules as the offline game; the game only asks and shows.  Players post *crafting orders* on the notice board: a recipe, its reagents and a fee held in escrow; a crafter claims the order, the server crafts it, the requester gets the product.  *Writs* are the realm's own daily orders.
+
+| Piece | Where | What it does |
+|-------+-------+--------------|
+| =LfServerCrafting= | =src/online/lf-server-crafting.h= | the server's side: answers =craft= messages, settles expired orders, finishes what a crash left |
+| the ledger | libregnum =LrgMmoMarket= (the market's store and clock) | realm materials (=m-MATERIAL-TIER= balances), the purse (=coins=), product tickets (unique items), work orders; every change one commit |
+| crafter records | =librefall/crafter/<account>= | the realm professions (=LfProfessions= state) and a journal of results by intent |
+| the board record | =librefall/board/realm= | the open orders, for browsing |
+| =LfOnlineCrafting= | =src/online/lf-online-crafting.h= | the client's end: requests, the last state, board and writs, material moves with their journal |
+| the window | =src/ui/windows/online/lf-ui-crafting-window.h= | the notice board ([[file:../manual/online.org][manual/online.org]]) |
+| =lf.crafting= | =src/scripting/lf-script-api-crafting.c= | scripts ([[file:../mods/scripting-api.org][scripting-api.org]]) |
+
+The wire is in [[file:protocol.org][protocol.org]] (opcodes =craft= and =craft-reply=), the stored records in [[file:state.org][state.org]] (format 5), the server's keys (=crafting=, =crafting-*=) in [[file:server-admin.org][server-admin.org]].  The generic parts are libregnum's: =lrg_mmo_market_convert()= and the work orders (=order_create= .. =order_settle=, =docs/modules/mmo/completion.org= in libregnum).
+
+* Realm professions and materials
+
+The server keeps one =LfProfessions= per account (=lf_professions_new()= without a session, every station counting as at hand: the realm has no world), loaded from the account's crafter record when the account first asks and written after every change.  Learning a profession is free; the next rank (=train=) and a trainer's recipe (=learn-recipe=) cost purse gold at the table's prices; specialising follows the ranks as offline.  The realm professions are separate from the game's own until the player imports the game's once (below).
+
+** Importing the crafts
+
+=import= (=lf_online_crafting_import()=, =lf.crafting.import()=; M18 integration) sends the session's professions state (=lf_professions_save_state()=: skills, ranks, recipes, specialisations, the materials bag) once per account.  The server refuses a guest, a second import (the realm character's =crafts-imported=, [[file:state.org][state.org]] =character= v4) and an account whose realm professions were begun already, and refuses the whole import on any lie: the restore's own checks (known professions and recipes, skills within the caps, at most the primary professions), every cap one of the profession's ranks' caps, every known recipe within its profession's skill, every material of the bag one of the table's, at most 512 stacks and =LF_SERVER_WORLD_MAX_MATERIALS= units a stack.  On success the crafter record takes the professions (its bag empty: the realm materials are the ledger's), the realm character takes the bag's materials and the mark, and a =crafts-import= receipt is signed.  From then on the realm character's materials are the server's: a =deposit= takes them out of the realm character (refused when it does not hold that many), a =withdraw= gives them back to it (and to the game's bag, as before).  The game keeps its own bag and professions for offline play, as an imported character keeps its pack.
+
+The realm materials are ledger balances named =m-MATERIAL-TIER= (=lf_craft_material_resource()=: the tier's number, so =m-iron-ore-2= is common iron ore).  They enter from the game's bag (=deposit=, checked against the professions table and =crafting-max-materials=, through =lf_server_item_authority_claim_materials()=), leave into it (=withdraw=), come from gathers and crafts, and go into orders' escrow.
+
+* Gathers and crafts the server rolls
+
+- *Gather* (=node=, and for a placed node =offset=: where it stands from the player's feet, =(ddd)=): the account's professions gather the node kind (=lf_professions_gather()=: the skill check, every yield's chance, count and tier, the skill-up); the yields are credited to the realm materials.  Where the realm knows the room (below, "Where") the spot is checked and has its own regrowth; elsewhere one gather of a node kind per =crafting-gather-cooldown= seconds per account bounds what a modified game could ask for.  With the option =online.professions= on, the game sends every gather of a placed node and every skinning to the realm while online (=lf_professions_set_gather_handler()=), keeps the node's respawn timer, and rolls nothing itself.
+- *Craft* (=recipe=, =grade=): the reagents are taken from the realm materials, the best tiers first, and the outcome is rolled exactly as offline (=lf_professions_roll_craft()=: masterwork, a specialist's double, the reagents' mean tier, a miss one lower, a masterwork one higher, the skill-up).  A material product is credited to the realm materials.  An item, potion or gem product becomes a *product ticket*.
+
+A product ticket (=lf_craft_ticket_new()=) is the item state of a decided craft: the recipe, the tier, the count, whether a masterwork, the seed of the affix rolls and the crafter's name, under a =product= key no real item state has.  The server mints it as a unique market item (definition =crafted=) and delivers it to the mailbox as a =crafted= entry (=LF_MARKET_DELIVERY_CRAFTED=); the game's goods collect it by themselves and make the item from its ticket with the game's own item data (=lf_professions_make_product()=: the same seed gives the same affixes).  The server never needs ARENA2: item templates and potion effects are the game's.
+
+The timing grade of a craft is the game's word (=grade=: =miss=, =good=, =perfect=); the window always sends =good=.
+
+* Where: gather spots and stations
+
+With a *crafting world* (=LfServerCraftingWorld=, =src/online/lf-server-crafting-world.h=, set with =lf_server_crafting_set_world()=) the server checks where gathers and crafts happen instead of taking the game's word.  The world describes a room (=lf_server_crafting_world_describe_room()=, an =a{sv}=, checked field by field and remembered once asked): its =place= (=dungeon=, =exterior=, =interior=), its =building= (an interior's =LfBuildingType=, -1 elsewhere) and, optionally, its gather =spots= (=a(ddd)=, in the room's frame).
+
+| The world | Where it comes from |
+|-----------+---------------------|
+| =LfServerSessionSource= | =librefall-server= with its own =arena2=: a dungeon's spots are the floors under its foes' spawn points, probed like the game's own placement (=place_dungeon()= in =lf-professions.c=); an interior is entered for its building type; an exterior is known by its place, without spots; a custom interior is unknown |
+| =LfServerCraftingPlaces= | rooms given as data (tests, server mods): =lf_server_crafting_places_set_room()= |
+
+In a room the world describes:
+- A gather of a placed node needs its =offset=: the node must be within =LF_PROFESSIONS_REACH= plus =LF_SERVER_CRAFTING_SPOT_SLACK= (1.5) of the player's authoritative position, its kind must grow in the room's place (veins in dungeons, herbs outside, nothing in a building), and in a room with spots a spot must lie within the slack of it (heights within 2.5).  The spot then has its own timer on the server: the node's =respawn= game hours on the realm clock (=world-time-scale=), at least the cool-down; until then a gather there is refused ("That has not grown back yet").  A gather without an offset is refused.  Skinning a corpse is not checked (the beasts outside are the game's).
+- A craft, a writ or an order's fulfilment whose recipe needs a station is refused unless the room is a building that holds the station (the professions table's =buildings=): the realm knows no stations placed by scripts.
+
+Rooms the world does not describe, and every room without a world, are checked as before: the cool-down, no stations required.  The game sends the offset of every placed node it gathers for the realm (=lf_professions_get_gathering_position()=).  The timing grade of a craft stays the game's word.
+
+* The notice board: crafting orders
+
+| Request | Who | What happens |
+|---------+-----+--------------|
+| =post= | the requester | the recipe's reagents (the best tiers of the realm materials, or exactly the =materials= given) and the =fee= are escrowed in one commit (=lrg_mmo_market_order_create()=); the order runs =hours= (1 .. 168); =crafter= addresses it to one account |
+| =claim= | a crafter who knows the recipe at its skill (not the requester; the addressed crafter only) | exactly one crafter holds an order for =crafting-claim-seconds= (=order_claim()=: two racing claims commit against the same revision, one wins) |
+| =release= | the holder | the order is open to every crafter again |
+| =fulfil= | the holder, before the claim runs out | the server crafts from the escrow with the holder's professions; one commit (=order_fulfil()=) consumes the escrow, pays the holder the fee less =crafting-cut= per mille (the cut to =house-crafting=) and gives the requester the product: materials into their realm materials, or the ticket (delivered to their mailbox) |
+| =cancel= | the requester, while no claim holds it | the escrow and the fee come back (=order_cancel()=) |
+| expiry | the server | =lf_server_crafting_sweep()= settles an order whose time ran out, whoever held it: the escrow and the fee come back (=order_settle()=) |
+
+A crafter who disconnects keeps the claim until it runs out; then anyone may claim the order and the first crafter can no longer deliver it.  The requester and the holder hear every step (=notify=: =posted=, =claimed=, =released=, =fulfilled=, =cancelled=, =expired=).  Limits: =crafting-max-orders= open orders per account, =crafting-board-size= on the board, =crafting-max-fee=.
+
+* Writs
+
+Every realm day (Unix seconds / 86400) each profession the account knows has one writ: a recipe of that profession the account knows and can reach, not a specialist's, chosen by the day (=lf_server_crafting_writ_recipe()=).  Crafting a writ takes its reagents from the realm materials and rolls the craft (the skill rises), hands the product in and pays =crafting-writ-reward= times (1 + the recipe's skill / 25) gold into the purse.  A writ is paid once a day: its ledger operation is derived from the account and the writ id, so a second one is refused.
+
+* At most once: intents, journals, RESOLVE
+
+Every request that changes realm goods carries an intent (1 .. 32 letters, digits, =-=, =_=), as in the market ([[file:market.org][market.org]]).  The server derives from the account and the intent:
+
+| Request | Derived |
+|---------+---------|
+| =deposit=, =withdraw= | the conversion =dmat-= / =wmat-= + SHA-1(account/intent) |
+| =gather=, =craft= | the conversion =gat-= / =cr-= + SHA-1; a ticket's id =c-= + SHA-1 |
+| =train=, =learn-recipe= | the payment =tr-= / =rcp-= + SHA-1 |
+| =fulfil= | the order's delivery =ful-= + SHA-1; the ticket's id =c= + SHA-1(order) |
+| =post= | the order id =o-= + SHA-1 |
+| =writ= | the payment =writ-= + SHA-1(account/writ) |
+
+A request that changes both the realm professions (a skill-up) and the ledger is *planned* first: the crafter record is written with the new professions and a journal entry (=planned=: the ledger operation and its arguments, the reply), the account is named in the realm's =crafting= section, then the ledger operation runs, then the deliveries, then the entry becomes =applied= (or =failed= with the professions put back when the ledger refuses).  A repeated intent is answered from its journal entry; nothing runs twice.  =resolve= tells a game that lost its connection which intents were carried out.
+
+At the start the server finishes every planned entry of the accounts the =crafting= section names: an operation already committed is followed by its deliveries; one not committed runs now; one the ledger refuses now (a claim that lapsed meanwhile) is marked failed and moves nothing (the skill gained stays).  The board is reconciled too: an entry written but never created in the ledger is dropped (nothing was escrowed), an order closed in the ledger is removed, and a fulfilled one's ticket is delivered to its requester.  Ticket deliveries are written once: only to the account the ledger names the owner, and not when a mailbox entry holds the ticket already.
+
+On the client only deposits and withdrawals move goods between the game and the realm.  A deposit takes the units out of the bag when it is sent (a refusal puts them back); a withdrawal adds them when answered.  Both are journalled per realm and account in =crafting-REALM-ACCOUNT.journal= in the =online= folder next to the saves (=LF_CRAFT_JOURNAL_VERSION=, written atomically before the request is sent) and resolved at the account's next log-in: a deposit the server never took comes back, a withdrawal it paid arrives, nothing twice.  A journal of an unknown version is never touched.
+
+* The client
+
+=LfOnlineCrafting= sends requests (=lf_online_crafting_request()=, =_simple()=, =_post()=), moves materials (=_deposit()=, =_withdraw()=), remembers the last state, board and writs and the last line the server said, and emits =reply=.  When an item waits in the mailbox it asks the session's goods to check it (=lf_online_goods_check_mailbox()=), which collect =crafted= entries like traded ones.  The =online= feature makes one per session, leaves it on the session for =lf.crafting=, hands it to the notice board window and, with =online.professions=, installs the gather handler.
+
+* Limits and what is left
+
+- Material deposits of an account that never imported its crafts are still the game's word, bounded (=crafting-max-materials=, known materials only) like the market's gold deposits; after the import the realm character is the authority (=LfServerCharacterAuthority=, [[file:market.org][market.org]]).  A crash between the crafter record's write and the realm character's mark leaves the professions imported without the materials and the mark: a second import is then refused ("begun already"), never doubled.
+- Gather spots are checked in dungeons (the server's own ARENA2) and rooms given as data; outside the realm checks only the place and the reach the game reports (the herbs stand around each player's own game), and corpses are not checked.  Stations count only in the buildings that hold them; stations scripts place are unknown to the realm.  Without =arena2= nothing is checked by place.  The timing grade is the client's word.
+- Potions are made from tickets by the receiving game's magic registry; a game without magic cannot make a potion ticket (the delivery is collected and logged loudly).
+- No buy orders for materials; the board has no search beyond the profession and "mine".

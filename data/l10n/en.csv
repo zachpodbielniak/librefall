@@ -92,6 +92,14 @@ connected,connected
 waiting for the leader,waiting for the leader
 Key broadcast on.,Key broadcast on.
 Key broadcast off.,Key broadcast off.
+The auctioneer takes the item.,The auctioneer takes the item.
+You do not carry that.,You do not carry that.
+Take it off first.,Take it off first.
+Gold goes into the purse.,Gold goes into the purse.
+Quest items cannot be traded.,Quest items cannot be traded.
+You are not online.,You are not online.
+There is no open trade.,There is no open trade.
+You do not carry that much gold.,You do not carry that much gold.
 "[Admin] ","[Admin] "
 "[Mod] ","[Mod] "
 %s says: %s,%s says: %s
@@ -102,7 +110,6 @@ To %s: %s,To %s: %s
 [Realm] %s: %s,[Realm] %s: %s
 [Trade] %s: %s,[Trade] %s: %s
 [Region] %s: %s,[Region] %s: %s
-You are not online.,You are not online.
 The server cannot be reached.,The server cannot be reached.
 "Say something (one line, at most 512 bytes).","Say something (one line, at most 512 bytes)."
 Whisper to whom?,Whisper to whom?
@@ -717,6 +724,103 @@ Channel,Channel
 Type,Type
 Older,Older
 Newer,Newer
+Mine,Mine
+Writs,Writs
+Crafter,Crafter
+Materials,Materials
+No realm professions yet: Learn one.,No realm professions yet: Learn one.
+"%s  %s g  for %s, taken by %s","%s  %s g  for %s, taken by %s"
+%s  %s g  for %s  %s h left,%s  %s g  for %s  %s h left
+"%s  %s g, done today","%s  %s g, done today"
+%s  %s g,%s  %s g
+The notice board,The notice board
+Purse %s g,Purse %s g
+Order it,Order it
+By id,By id
+Claim,Claim
+Post order,Post order
+Refresh,Refresh
+Craft it,Craft it
+Give up,Give up
+Withdraw,Withdraw
+Craft writ,Craft writ
+Craft,Craft
+Learn,Learn
+Train,Train
+Deposit bag,Deposit bag
+Done.,Done.
+That is no fee.,That is no fee.
+Nothing was asked.,Nothing was asked.
+Posting the order...,Posting the order...
+The crafter's fee in gold,The crafter's fee in gold
+You carry no materials bag.,You carry no materials bag.
+The bag goes to the realm...,The bag goes to the realm...
+The bag is empty.,The bag is empty.
+The recipe to order (its id),The recipe to order (its id)
+Units to take into the bag,Units to take into the bag
+Pick the recipe to order.,Pick the recipe to order.
+The profession to learn (its id),The profession to learn (its id)
+The profession to train (its id),The profession to train (its id)
+ending,ending
+"  buy %s g","  buy %s g"
+"  (yours)","  (yours)"
+"  (leading)","  (leading)"
+Won: %s,Won: %s
+Traded: %s,Traded: %s
+Returned: %s,Returned: %s
+In a trade: %s,In a trade: %s
+Crafted: %s,Crafted: %s
+%s [%s]  worth %d g,%s [%s]  worth %d g
+%s  worth %d g,%s  worth %d g
+The realm's auction house,The realm's auction house
+Auction house of %s,Auction house of %s
+Purse %s g   Pack %d g,Purse %s g   Pack %d g
+Find: %s,Find: %s
+all,all
+Tier: %s,Tier: %s
+any,any
+Slot: %s,Slot: %s
+By: %s,By: %s
+Bid,Bid
+Buy out,Buy out
+Prices,Prices
+List,List
+Runs %s,Runs %s
+Withdraw lot,Withdraw lot
+Collect,Collect
+Collect all,Collect all
+"%u sold here: %s g on average, %s .. %s g","%u sold here: %s g on average, %s .. %s g"
+None sold here yet.,None sold here yet.
+That is no amount of gold.,That is no amount of gold.
+The auctioneer looks it over...,The auctioneer looks it over...
+The first bid must be at least 1 gold.,The first bid must be at least 1 gold.
+Buy-out price (0: none),Buy-out price (0: none)
+Words in the name (empty: all),Words in the name (empty: all)
+Your bid in gold,Your bid in gold
+Lowest first bid in gold,Lowest first bid in gold
+Gold to put into the purse,Gold to put into the purse
+Gold to take from the purse,Gold to take from the purse
+Browse,Browse
+Sell,Sell
+Mailbox,Mailbox
+Deposit,Deposit
+Bank,Bank
+Trade with %s,Trade with %s
+You give %s g%s,You give %s g%s
+" - agreed"," - agreed"
+They give %s g%s,They give %s g%s
+Pick an item to offer,Pick an item to offer
+Waiting for an answer...,Waiting for an answer...
+wants to trade with you.,wants to trade with you.
+The trade is done.,The trade is done.
+The trade is off.,The trade is off.
+More,More
+Offer item,Offer item
+Gold,Gold
+Agree,Agree
+Accept,Accept
+Decline,Decline
+Gold from your purse to give,Gold from your purse to give
 Online play is off (features: online).,Online play is off (features: online).
 Connecting to %s...,Connecting to %s...
 Logging in...,Logging in...
@@ -760,6 +864,7 @@ Register,Register
 Guest,Guest
 Disconnect,Disconnect
 Players,Players
+Realty,Realty
 "a dungeon at %d,%d","a dungeon at %d,%d"
 "outside at %d,%d","outside at %d,%d"
 " (admin)"," (admin)"

@@ -938,6 +938,136 @@ lf_professions_set_bait(
 	GError        **error
 );
 
+/* --- M18 (U18.2): online professions --- */
+
+/**
+ * LfProfessionsGatherFunc:
+ * @professions: the professions
+ * @node: the gather node kind being gathered
+ * @user_data: the data given to lf_professions_set_gather_handler()
+ *
+ * Takes a gather elsewhere (the online feature sends it to the realm,
+ * whose server rolls the yield into the realm's materials).
+ *
+ * Returns: %TRUE when taken: nothing is rolled here
+ */
+typedef gboolean (*LfProfessionsGatherFunc) (LfProfessions *professions,
+                                             const gchar   *node,
+                                             gpointer       user_data);
+
+/**
+ * lf_professions_set_gather_handler:
+ * @self: an #LfProfessions
+ * @func: (nullable) (scope notified) (closure user_data) (destroy notify):
+ *   the handler, %NULL to gather here again
+ * @user_data: data for @func
+ * @notify: (nullable): frees @user_data
+ *
+ * Every gather (a node, a corpse, lf_professions_gather()) asks @func
+ * first; a taken gather yields 0 units here and sets the node's respawn
+ * timer as usual.
+ */
+void
+lf_professions_set_gather_handler(
+	LfProfessions            *self,
+	LfProfessionsGatherFunc   func,
+	gpointer                  user_data,
+	GDestroyNotify            notify
+);
+
+/**
+ * lf_professions_get_gathering_position:
+ * @self: an #LfProfessions
+ * @out_position: (out caller-allocates) (array fixed-size=3): where the
+ *   placed node stands
+ *
+ * For the gather handler (M18): the position of the placed node being
+ * gathered while lf_professions_gather_node() runs.
+ *
+ * Returns: %FALSE outside a placed node's gather (a corpse,
+ *   lf_professions_gather())
+ */
+gboolean
+lf_professions_get_gathering_position(
+	LfProfessions *self,
+	gfloat        *out_position
+);
+
+/**
+ * lf_professions_get_last_delegated:
+ * @self: an #LfProfessions
+ *
+ * Returns: whether the last gather was taken by the gather handler
+ */
+gboolean
+lf_professions_get_last_delegated(LfProfessions *self);
+
+/**
+ * lf_professions_set_stations_anywhere:
+ * @self: an #LfProfessions
+ * @anywhere: whether every station counts as at hand
+ *
+ * For professions without a session (the realm server, which has no
+ * world): professions.stations-anywhere without a configuration.
+ */
+void
+lf_professions_set_stations_anywhere(
+	LfProfessions *self,
+	gboolean       anywhere
+);
+
+/**
+ * lf_professions_roll_craft:
+ * @self: an #LfProfessions
+ * @recipe: a recipe id
+ * @grade: the timing act's grade (%LF_TIMING_GRADE_NONE counts as good)
+ * @random: (nullable): the stream
+ * @out_count: (out) (optional): the units made (a specialist may double)
+ * @out_masterwork: (out) (optional): whether it was a masterwork
+ * @error: return location for a #GError
+ *
+ * Decides a craft without making the item: the checks, rolls, reagents
+ * taken from the bag, tier and skill-up of lf_professions_craft(); a
+ * material product goes into the bag.  An item product is made later
+ * where the item data is, with lf_professions_make_product() (the realm
+ * server decides, the player's game makes it).  No hook is emitted.
+ *
+ * Returns: the product's #LfItemTier, %LF_ITEM_TIER_NONE on error
+ */
+LfItemTier
+lf_professions_roll_craft(
+	LfProfessions  *self,
+	const gchar    *recipe,
+	LfTimingGrade   grade,
+	LfRandom       *random,
+	gint           *out_count,
+	gboolean       *out_masterwork,
+	GError        **error
+);
+
+/**
+ * lf_professions_make_product:
+ * @self: an #LfProfessions (its item templates or session's)
+ * @recipe: a recipe whose product is an item, potion or gem
+ * @tier: the tier decided (poor .. legendary)
+ * @count: the units, 1 .. 1000
+ * @seed: the seed of the affix rolls
+ * @error: return location for a #GError
+ *
+ * Makes a decided craft's item: the same seed gives the same item.
+ *
+ * Returns: (transfer full) (nullable): the item, not yet in any pack
+ */
+LfItem *
+lf_professions_make_product(
+	LfProfessions  *self,
+	const gchar    *recipe,
+	LfItemTier      tier,
+	gint            count,
+	guint64         seed,
+	GError        **error
+);
+
 G_END_DECLS
 
 #endif /* LF_PROFESSIONS_H */

@@ -1016,6 +1016,8 @@ morrowind:
   spell-effects: true
 
 online:
+  # While online, gathering a node or skinning a body goes to the realm: its server rolls the yield with your realm professions into your realm materials (off: the game's own professions)
+  professions: false
   # The realm server for online play (features: online), HOST or HOST:PORT (default port 7710); null: none
   server: null
   # The account the online window logs in with (null: play as a guest); the password is never stored

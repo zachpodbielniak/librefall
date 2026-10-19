@@ -1,0 +1,1 @@
+(uint32 4, {'realm': <{'name': <'Fourth Realm'>, 'created': <int64 1740000000>, 'motd': <'Mind the market'>, 'next-entity': <uint64 4242>, 'protocol': <uint32 1>}>, 'stats': <{'logins': <uint64 77>, 'peak-players': <uint32 9>}>, 'reports': <{'next': <uint64 3>, 'open': <[uint64 2]>}>}, {'realm': uint32 3, 'stats': uint32 1, 'reports': uint32 1})

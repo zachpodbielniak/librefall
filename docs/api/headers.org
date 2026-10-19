@@ -856,6 +856,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server.h= | [[file:../online/architecture.org][online/architecture.org]] |
 | =online/lf-server-mods.h= | [[file:../online/server-mods.org][online/server-mods.org]] |
 | =online/lf-online-client.h= | [[file:../online/architecture.org][online/architecture.org]] |
+| =online/lf-online-estate.h= | [[file:../online/estate.org][online/estate.org]] |
+| =online/lf-server-estate.h= | [[file:../online/estate.org][online/estate.org]] |
 | =ui/windows/online/lf-ui-online-window.h= | [[file:../manual/online.org][manual/online.org]] |
 | =online/lf-online-social.h= | [[file:../online/presence.org][online/presence.org]] |
 | =online/lf-server-social.h= | [[file:../online/presence.org][online/presence.org]], [[file:../online/moderation.org][online/moderation.org]] |
@@ -874,3 +876,15 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server-actor.h= | [[file:../online/bots.org][online/bots.org]] |
 | =online/lf-server-bot-party.h= | [[file:../online/bots.org][online/bots.org]] |
 | =online/lf-server-bots.h= | [[file:../online/bots.org][online/bots.org]] |
+| =online/lf-online-market.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-server-item-authority.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-server-delivery.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-server-market.h= | [[file:../online/market.org][online/market.org]] |
+| =online/lf-online-goods.h= | [[file:../online/market.org][online/market.org]] |
+| =ui/windows/online/lf-ui-market-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =online/lf-online-crafting.h= | [[file:../online/crafting.org][online/crafting.org]] |
+| =online/lf-server-crafting.h= | [[file:../online/crafting.org][online/crafting.org]] |
+| =online/lf-server-crafting-world.h= | [[file:../online/crafting.org][online/crafting.org]] |
+| =ui/windows/online/lf-ui-crafting-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =ui/windows/online/lf-ui-realty-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =online/lf-server-character-authority.h= | [[file:../online/market.org][online/market.org]] |

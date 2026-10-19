@@ -198,6 +198,11 @@ typedef struct {
 	GPtrArray *items;        /* Item* */
 	GArray    *equipped;     /* guint64 */
 	GPtrArray *history;      /* GVariant* receipts, newest last */
+	/* M18: the realm character's materials (a crafting resource name,
+	 * "m-MATERIAL-TIER", -> gint64*) and whether the game's professions
+	 * and materials bag were imported once */
+	GHashTable *materials;
+	gboolean   crafts_imported;
 	/* runtime only */
 	gboolean   online;
 	gboolean   dead;
@@ -918,6 +923,7 @@ character_free(gpointer data)
 	g_ptr_array_unref(c->items);
 	g_array_unref(c->equipped);
 	g_ptr_array_unref(c->history);
+	g_hash_table_unref(c->materials);
 	g_clear_object(&c->body);
 	g_free(c);
 }
@@ -933,6 +939,7 @@ character_new(const gchar *account)
 	c->items = g_ptr_array_new_with_free_func(item_free);
 	c->equipped = g_array_new(FALSE, FALSE, sizeof(guint64));
 	c->history = g_ptr_array_new_with_free_func((GDestroyNotify)g_variant_unref);
+	c->materials = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	c->level = 1;
 	c->health = NEW_HEALTH;
 	c->max_health = NEW_HEALTH;
@@ -1007,6 +1014,21 @@ character_section(Character *c)
 	for (i = 0; i < c->history->len; i++)
 		g_variant_builder_add_value(&history, (GVariant *)g_ptr_array_index(c->history, i));
 	g_variant_dict_insert_value(&dict, "history", g_variant_builder_end(&history));
+	/* M18 (v4): the materials and whether the crafts were imported */
+	{
+		GVariantBuilder materials;
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_variant_builder_init(&materials, G_VARIANT_TYPE("a{sx}"));
+		g_hash_table_iter_init(&iter, c->materials);
+		while (g_hash_table_iter_next(&iter, &key, &value))
+			if (*(gint64 *)value > 0)
+				g_variant_builder_add(&materials, "{sx}", (const gchar *)key, *(gint64 *)value);
+		g_variant_dict_insert_value(&dict, "materials", g_variant_builder_end(&materials));
+	}
+	g_variant_dict_insert(&dict, "crafts-imported", "b", c->crafts_imported);
 	return g_variant_dict_end(&dict);
 }
 
@@ -1051,6 +1073,24 @@ character_load_section(
 		c->deaths = u;
 	(void)g_variant_lookup(section, "imported", "b", &c->imported);
 	(void)g_variant_lookup(section, "created", "x", &c->created);
+	(void)g_variant_lookup(section, "crafts-imported", "b", &c->crafts_imported);
+	{
+		g_autoptr(GVariant) materials = NULL;
+
+		/* M18 (v4): counts above zero of well formed resource names */
+		materials = g_variant_lookup_value(section, "materials", G_VARIANT_TYPE("a{sx}"));
+		if (materials != NULL) {
+			GVariantIter iter;
+			const gchar *resource;
+			gint64 count;
+
+			g_variant_iter_init(&iter, materials);
+			while (g_variant_iter_next(&iter, "{&sx}", &resource, &count))
+				if (count > 0 && lf_craft_resource_parse(resource, NULL, NULL))
+					g_hash_table_replace(c->materials, g_strdup(resource),
+					                     g_memdup2(&count, sizeof(count)));
+		}
+	}
 	attributes = g_variant_lookup_value(section, "attributes", G_VARIANT_TYPE_BYTESTRING);
 	if (attributes != NULL && g_variant_get_size(attributes) == LF_WORLD_ATTRIBUTES)
 		memcpy(c->attributes, g_variant_get_data(attributes), LF_WORLD_ATTRIBUTES);
@@ -7952,6 +7992,338 @@ lf_server_world_reachable(
 	    !lrg_nav_poly_mesh_find_nearest(mesh, q, extents, NULL, &b))
 		return FALSE;
 	return lrg_nav_poly_mesh_get_polygon_region(mesh, a) == lrg_nav_poly_mesh_get_polygon_region(mesh, b);
+}
+
+/* ------------------------------------------------------------------ */
+/* M18: the realm character as the market's authority                 */
+
+/* the playing, non-guest realm character of @account, NULL otherwise */
+static Character *
+realm_character(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	c = character_get(self, account);
+	return c != NULL && c->online && !c->guest ? c : NULL;
+}
+
+gboolean
+lf_server_world_holds_goods(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	c = realm_character(self, account);
+	return c != NULL && c->imported;
+}
+
+gboolean
+lf_server_world_holds_materials(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	c = realm_character(self, account);
+	return c != NULL && c->crafts_imported;
+}
+
+/* the uid and template of an item state; FALSE without them */
+static gboolean
+state_identity(
+	GVariant *state,
+	guint64  *uid,
+	gint32   *template_index
+){
+	return state != NULL && g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT) &&
+	       g_variant_lookup(state, "uid", "t", uid) &&
+	       g_variant_lookup(state, "template", "i", template_index);
+}
+
+GVariant *
+lf_server_world_find_item(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GVariant       *state,
+	guint64        *out_id,
+	GError        **error
+){
+	Character *c;
+	guint64 uid;
+	gint32 template_index;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	c = realm_character(self, account);
+	if (c == NULL || !c->imported) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no imported realm character");
+		return NULL;
+	}
+	if (!state_identity(state, &uid, &template_index)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "item: no uid or template");
+		return NULL;
+	}
+	for (i = 0; i < c->items->len; i++) {
+		Item *item;
+		g_autoptr(GVariant) held = NULL;
+		guint64 held_uid;
+		gint32 held_template;
+
+		item = (Item *)g_ptr_array_index(c->items, i);
+		held = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, item->state, FALSE));
+		if (!g_variant_is_normal_form(held) || !state_identity(held, &held_uid, &held_template) ||
+		    held_uid != uid || held_template != template_index)
+			continue;
+		/* a worn item stays on the character */
+		if (character_wears(c, item->id)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "item: the realm character wears it");
+			return NULL;
+		}
+		if (out_id != NULL)
+			*out_id = item->id;
+		return g_steal_pointer(&held);
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "item: your realm character does not hold it");
+	return NULL;
+}
+
+gboolean
+lf_server_world_remove_item(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint64        id
+){
+	Character *c;
+	guint index;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = realm_character(self, account);
+	if (c == NULL || items_find(c->items, id, &index) == NULL)
+		return FALSE;
+	g_ptr_array_remove_index(c->items, index);
+	character_save(self, c);
+	send_character(self, c);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_add_item(
+	LfServerWorld *self,
+	const gchar   *account,
+	GVariant      *state,
+	const gchar   *name,
+	guint8         tier,
+	guint32        value
+){
+	g_autoptr(GVariant) normal = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(state != NULL, FALSE);
+
+	c = realm_character(self, account);
+	if (c == NULL || !c->imported)
+		return FALSE;
+	normal = g_variant_get_normal_form(state);
+	bytes = g_variant_get_data_as_bytes(normal);
+	g_ptr_array_add(c->items, item_new(self->next_item++, name != NULL ? name : "item", tier, value, bytes));
+	character_save(self, c);
+	send_character(self, c);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_take_gold(
+	LfServerWorld  *self,
+	const gchar    *account,
+	gint64          gold,
+	GError        **error
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = realm_character(self, account);
+	if (c == NULL || !c->imported) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no imported realm character");
+		return FALSE;
+	}
+	if (gold <= 0 || gold > (gint64)c->gold) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "gold: your realm character does not have %"
+		            G_GINT64_FORMAT " pieces", gold);
+		return FALSE;
+	}
+	c->gold -= (guint)gold;
+	character_save(self, c);
+	send_character(self, c);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_add_gold(
+	LfServerWorld *self,
+	const gchar   *account,
+	gint64         gold
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = realm_character(self, account);
+	if (c == NULL || !c->imported || gold <= 0)
+		return FALSE;
+	c->gold = (guint)MIN((guint64)c->gold + (guint64)gold, (guint64)LF_WORLD_MAX_GOLD);
+	character_save(self, c);
+	send_character(self, c);
+	return TRUE;
+}
+
+gint64
+lf_server_world_get_materials(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *resource
+){
+	Character *c;
+	gint64 *count;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+
+	c = realm_character(self, account);
+	if (c == NULL)
+		return -1;
+	count = (gint64 *)g_hash_table_lookup(c->materials, resource);
+	return count != NULL ? *count : 0;
+}
+
+gboolean
+lf_server_world_take_materials(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *resource,
+	gint64          count,
+	GError        **error
+){
+	Character *c;
+	gint64 *held;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = realm_character(self, account);
+	if (c == NULL || !c->crafts_imported) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no realm character with imported crafts");
+		return FALSE;
+	}
+	held = (gint64 *)g_hash_table_lookup(c->materials, resource);
+	if (count <= 0 || held == NULL || *held < count) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "materials: your realm character does not hold that many");
+		return FALSE;
+	}
+	*held -= count;
+	if (*held == 0)
+		g_hash_table_remove(c->materials, resource);
+	character_save(self, c);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_add_materials(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *resource,
+	gint64         count
+){
+	Character *c;
+	gint64 *held;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = realm_character(self, account);
+	if (c == NULL || !c->crafts_imported || count <= 0 ||
+	    !lf_craft_resource_parse(resource, NULL, NULL))
+		return FALSE;
+	held = (gint64 *)g_hash_table_lookup(c->materials, resource);
+	if (held == NULL) {
+		held = g_new0(gint64, 1);
+		g_hash_table_replace(c->materials, g_strdup(resource), held);
+	}
+	*held = MIN(*held + count, LF_SERVER_WORLD_MAX_MATERIALS);
+	character_save(self, c);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_import_crafts(
+	LfServerWorld  *self,
+	const gchar    *account,
+	GVariant       *materials,
+	GError        **error
+){
+	g_autofree gchar *body = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	GVariantIter iter;
+	const gchar *resource;
+	gint64 count;
+	gint64 total;
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = character_get(self, account);
+	if (c == NULL || !c->online || c->guest) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "guests have no realm character");
+		return FALSE;
+	}
+	if (c->crafts_imported) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the crafts were imported into this account already");
+		return FALSE;
+	}
+	if (materials != NULL && !g_variant_is_of_type(materials, G_VARIANT_TYPE("a{sx}"))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "materials: not a{sx}");
+		return FALSE;
+	}
+	total = 0;
+	if (materials != NULL) {
+		g_variant_iter_init(&iter, materials);
+		while (g_variant_iter_next(&iter, "{&sx}", &resource, &count)) {
+			if (count <= 0 || count > LF_SERVER_WORLD_MAX_MATERIALS ||
+			    !lf_craft_resource_parse(resource, NULL, NULL)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "materials: a bad stack");
+				return FALSE;
+			}
+			total += count;
+		}
+		g_variant_iter_init(&iter, materials);
+		while (g_variant_iter_next(&iter, "{&sx}", &resource, &count))
+			g_hash_table_replace(c->materials, g_strdup(resource), g_memdup2(&count, sizeof(count)));
+	}
+	c->crafts_imported = TRUE;
+	body = g_strdup_printf("account=%s;materials=%" G_GINT64_FORMAT, c->account, total);
+	receipt = issue_receipt(self, c, "crafts-import", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	return TRUE;
+}
+
+gboolean
+lf_server_world_crafts_imported(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	c = character_get(self, account);
+	return c != NULL && c->crafts_imported;
 }
 
 gint

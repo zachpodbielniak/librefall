@@ -22,11 +22,24 @@
  *     back in the current format with the old bytes kept as
  *     "<key>.v<N>", and read again without converting;
  *   - a new realm record is created, the stats section kept across saves;
- *   - U17.1's records: the character fixtures (v1: two steps, v2: one),
+ *   - U17.1's records: the character fixtures (v1: three section steps,
+ *     v2: two, M18's v3: one),
  *     the room memory v1 (two steps) and v2 (one, U17.5) and the world
  *     clock v1 (one step) fixtures, the
  *     cloud fixture's step (inline saves kept), a newer cloud section
  *     refused;
+ *   - M18 (U18.1): format 5 gives a format 4 realm its market section;
+ *     house and deliveries records begin at format 5 (older ones are
+ *     refused) and are read field by field; the realm's market section
+ *     through a store, kept across the realm's own saves;
+ *   - M18 (U18.2): format 6 gives a format 5 realm its crafting section;
+ *     crafter and board records begin at format 6 and are read field by
+ *     field;
+ *   - M18 (U18.3): format 7 gives a format 6 realm and account their
+ *     estate sections; business and warden records begin at format 7
+ *     (older ones refused) and are read field by field; the estate's
+ *     sections and records through a real store (the inbox kept across
+ *     profile saves);
  *   - the server configuration: YAML, --set, ranges, unknown keys,
  *     validation (TLS pairs, plaintext only on loopback), and every key
  *     is documented in docs/online/server-admin.org.
@@ -151,7 +164,7 @@ test_account_v1(void)
 	stored = load_fixture("v1/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 5);
+	g_assert_cmpuint(steps, ==, 8);
 	profile = section(converted, "profile", &version);
 	g_assert_cmpuint(version, ==, 3);
 	assert_profile_v3(profile, "Wren", "exterior:100,200", 1.5, 2.0, -3.25);
@@ -189,7 +202,7 @@ test_account_v2(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* the document steps 2 -> 3 -> 4 and the profile step 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 6);
 	profile = section(converted, "profile", NULL);
 	assert_profile_v3(profile, "Wren", "dungeon:101,200", 1.0, 2.0, 3.0);
 }
@@ -208,7 +221,7 @@ test_account_v3(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (U16.2): the social and moderation sections */
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 4);
 	profile = section(converted, "profile", NULL);
 	g_assert_true(g_variant_lookup(profile, "role", "&s", &role));
 	g_assert_cmpstr(role, ==, "moderator");
@@ -233,7 +246,7 @@ test_account_v4(void)
 	stored = load_fixture("v4/account-dorn.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 3);
 	social = section(converted, "social", NULL);
 	{
 		g_autoptr(GVariant) friends = g_variant_lookup_value(social, "friends",
@@ -271,7 +284,7 @@ test_report_record(void)
 	stored = load_fixture("v4/report-1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REPORT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, 3);
 	report = section(converted, "report", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(report, "target", "&s", &text));
@@ -311,7 +324,7 @@ test_groups_v3(void)
 	stored = load_fixture("v3/groups.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_GROUPS, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 4);
 	groups = section(converted, "groups", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(groups, "next-id", "t", &next));
@@ -366,7 +379,7 @@ test_realm(void)
 	stored = load_fixture("v1/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 5);
+	g_assert_cmpuint(steps, ==, 8);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "name", "&s", &text));
@@ -391,7 +404,7 @@ test_realm(void)
 	stored = load_fixture("v2/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 6);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
 	g_assert_cmpstr(text, ==, "Mind the rats");
@@ -404,7 +417,7 @@ test_realm(void)
 	stored = load_fixture("v3/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 4);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
 	g_assert_cmpuint(next, ==, 42);
@@ -566,6 +579,599 @@ test_store_sections(void)
 	}
 }
 
+/* M18 (U18.1): format 4 -> 5 gives the realm its market counters */
+static void
+test_realm_v4(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) stats = NULL;
+	g_autoptr(GVariant) reports = NULL;
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	guint64 next;
+	guint64 logins;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v4/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 3);
+	realm = section(converted, "realm", &version);
+	g_assert_cmpuint(version, ==, 3);
+	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
+	g_assert_cmpstr(text, ==, "Mind the market");
+	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
+	g_assert_cmpuint(next, ==, 4242);
+	stats = section(converted, "stats", NULL);
+	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
+	g_assert_cmpuint(logins, ==, 77);
+	reports = section(converted, "reports", NULL);
+	g_assert_true(g_variant_lookup(reports, "next", "t", &next));
+	g_assert_cmpuint(next, ==, 3);
+	market = section(converted, "market", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-lot", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-item", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-trade", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+}
+
+/* M18 (U18.1): house and deliveries records are current at format 5,
+ * refused before */
+static void
+test_market_records(void)
+{
+	g_autoptr(GVariant) house = NULL;
+	g_autoptr(GVariant) mailbox = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) listings = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) first = NULL;
+	g_autoptr(GVariant) old = NULL;
+	g_autoptr(LfMarketItem) item = NULL;
+	g_autoptr(LfServerDelivery) delivery = NULL;
+	g_autoptr(GVariant) item_record = NULL;
+	g_autoptr(GError) error = NULL;
+	guint steps;
+
+	house = load_fixture("v5/house-realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, house, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5);
+	listings = section(converted, "listings", NULL);
+	entries = g_variant_lookup_value(listings, "entries", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
+	first = g_variant_get_child_value(entries, 0);
+	item_record = g_variant_lookup_value(first, "item", G_VARIANT_TYPE_VARDICT);
+	item = lf_market_item_new_from_variant(item_record, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_market_item_get_id(item), ==, "i3");
+	g_assert_cmpstr(lf_market_item_get_name(item), ==, "Steel Longsword");
+	g_assert_cmpint(lf_market_item_get_tier(item), ==, LF_ITEM_TIER_RARE);
+	g_assert_cmpstr(lf_market_item_get_slot(item), ==, "right-hand");
+	g_assert_cmpstr(lf_market_item_get_kind(item), ==, "3:5");
+	g_assert_true(lf_server_item_rules_check_state(lf_market_item_get_state(item), &error));
+	g_assert_no_error(error);
+
+	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&entries, g_variant_unref);
+	g_clear_pointer(&first, g_variant_unref);
+	mailbox = load_fixture("v5/deliveries-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_DELIVERIES, mailbox, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5);
+	{
+		g_autoptr(GVariant) box = section(converted, "mailbox", NULL);
+
+		entries = g_variant_lookup_value(box, "entries", G_VARIANT_TYPE("aa{sv}"));
+	}
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 2);
+	first = g_variant_get_child_value(entries, 1);
+	delivery = lf_server_delivery_new_from_variant(first, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_server_delivery_get_id(delivery), ==, 2);
+	g_assert_cmpint(lf_server_delivery_get_kind(delivery), ==, LF_MARKET_DELIVERY_RETURNED);
+	g_assert_cmpstr(lf_market_item_get_name(lf_server_delivery_get_item(delivery)), ==, "Iron Dagger");
+
+	/* a market record older than the market is refused, never guessed at */
+	old = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 4, {'house': <@a{sv} {}>}, {'house': uint32 1})", NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_clear_pointer(&converted, g_variant_unref);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_HOUSE, old, NULL, &error);
+	g_assert_null(converted);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+	g_clear_error(&error);
+}
+
+/* M18 (U18.2): format 5 -> 6 gives the realm its crafting section */
+static void
+test_realm_v5(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GVariant) crafting = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) pending = NULL;
+	g_auto(GStrv) escrow = NULL;
+	guint64 next;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v5/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5);
+	market = section(converted, "market", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-lot", "t", &next));
+	g_assert_cmpuint(next, ==, 31);
+	g_assert_true(g_variant_lookup(market, "escrow", "^as", &escrow));
+	g_assert_cmpstr(escrow[0], ==, "brisienna");
+	crafting = section(converted, "crafting", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(crafting, "pending", "^as", &pending));
+	g_assert_cmpuint(g_strv_length(pending), ==, 0);
+}
+
+/* M18 (U18.2): crafter and board records are current at format 6,
+ * refused before */
+static void
+test_crafting_records(void)
+{
+	g_autoptr(GVariant) crafter = NULL;
+	g_autoptr(GVariant) board = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) professions = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) journal = NULL;
+	g_autoptr(GVariant) entry = NULL;
+	g_autoptr(GVariant) orders = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) old = NULL;
+	g_autoptr(GVariant) materials = NULL;
+	g_autoptr(LfProfessions) restored = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	gint64 count;
+	guint steps;
+
+	crafter = load_fixture("v6/crafter-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CRAFTER, crafter, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 6);
+	professions = section(converted, "professions", NULL);
+	state = g_variant_lookup_value(professions, "state", G_VARIANT_TYPE_VARDICT);
+	restored = lf_professions_new(NULL);
+	g_assert_true(lf_professions_restore_state(restored, state, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_professions_get_skill(restored, "blacksmithing"), ==, 42);
+	g_assert_cmpuint(lf_professions_get_skill(restored, "mining"), ==, 30);
+	g_assert_true(lf_professions_knows_recipe(restored, "iron-dagger"));
+	journal = g_variant_lookup_value(professions, "journal", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(journal), ==, 1);
+	entry = g_variant_get_child_value(journal, 0);
+	g_assert_true(g_variant_lookup(entry, "status", "&s", &text));
+	g_assert_cmpstr(text, ==, "applied");
+	g_clear_pointer(&converted, g_variant_unref);
+
+	board = load_fixture("v6/board-realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_BOARD, board, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 6);
+	orders = section(converted, "orders", NULL);
+	entries = g_variant_lookup_value(orders, "entries", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
+	g_clear_pointer(&entry, g_variant_unref);
+	entry = g_variant_get_child_value(entries, 0);
+	g_assert_true(g_variant_lookup(entry, "recipe", "&s", &text));
+	g_assert_cmpstr(text, ==, "iron-dagger");
+	materials = g_variant_lookup_value(entry, "materials", G_VARIANT_TYPE("a{sx}"));
+	g_assert_true(g_variant_lookup(materials, "m-iron-ingot-2", "x", &count));
+	g_assert_cmpint(count, ==, 2);
+
+	/* a crafting record older than online crafting is refused */
+	old = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 5, {'professions': <@a{sv} {}>}, {'professions': uint32 1})", NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_CRAFTER, old, NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+}
+
+/* M18 (U18.3): format 6 -> 7 gives a realm its estate section and an
+ * account its empty estate inbox */
+static void
+test_estate_v6(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) estate = NULL;
+	g_autoptr(GVariant) businesses = NULL;
+	g_autoptr(GVariant) inbox = NULL;
+	g_autoptr(GVariant) social = NULL;
+	g_autoptr(GVariant) crafting = NULL;
+	g_autoptr(GError) error = NULL;
+	guint64 next;
+	guint64 week;
+	gint64 earned;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v6/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 6);
+	realm = section(converted, "realm", NULL);
+	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
+	g_assert_cmpuint(next, ==, 4711);
+	crafting = section(converted, "crafting", &version);
+	g_assert_cmpuint(version, ==, 1);
+	estate = section(converted, "estate", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(estate, "week", "t", &week));
+	g_assert_cmpuint(week, ==, 0);
+	businesses = g_variant_lookup_value(estate, "businesses", G_VARIANT_TYPE_STRING_ARRAY);
+	g_assert_cmpuint(g_variant_n_children(businesses), ==, 0);
+
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&estate, g_variant_unref);
+	stored = load_fixture("v6/account-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 6);
+	social = section(converted, "social", NULL);
+	g_assert_nonnull(social);
+	estate = section(converted, "estate", &version);
+	g_assert_cmpuint(version, ==, 1);
+	inbox = g_variant_lookup_value(estate, "inbox", G_VARIANT_TYPE("a(sx)"));
+	g_assert_nonnull(inbox);
+	g_assert_cmpuint(g_variant_n_children(inbox), ==, 0);
+	g_assert_true(g_variant_lookup(estate, "earned", "x", &earned));
+	g_assert_cmpint(earned, ==, 0);
+}
+
+/* M18 (U18.3): a current account, its inbox read as written */
+static void
+test_account_v7(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) estate = NULL;
+	g_autoptr(GVariant) inbox = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *what;
+	gint64 amount;
+	gint64 earned;
+	guint steps;
+
+	stored = load_fixture("v7/account-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7);
+	estate = section(converted, "estate", NULL);
+	g_assert_true(g_variant_lookup(estate, "earned", "x", &earned));
+	g_assert_cmpint(earned, ==, 528);
+	inbox = g_variant_lookup_value(estate, "inbox", G_VARIANT_TYPE("a(sx)"));
+	g_assert_cmpuint(g_variant_n_children(inbox), ==, 2);
+	g_variant_get_child(inbox, 1, "(&sx)", &what, &amount);
+	g_assert_cmpstr(what, ==, "Wren's Sundries week");
+	g_assert_cmpint(amount, ==, -12);
+}
+
+/* M18 (U18.3): the estate's record kinds: current at format 7, nothing
+ * older exists */
+static void
+test_estate_records(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) business = NULL;
+	g_autoptr(GVariant) staff = NULL;
+	g_autoptr(GVariant) wagons = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GVariant) older = NULL;
+	g_autoptr(GVariant) result = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	guint64 week;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v7/business-b207-213-40.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_BUSINESS, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7);
+	business = section(converted, "business", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(business, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Wren's Sundries");
+	g_assert_true(g_variant_lookup(business, "week", "t", &week));
+	g_assert_cmpuint(week, ==, 20721);
+	staff = g_variant_lookup_value(business, "staff", G_VARIANT_TYPE("a(siii)"));
+	g_assert_cmpuint(g_variant_n_children(staff), ==, 2);
+
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+	/* "wagons" v1 (U18.3's layout): the integration's step 1 -> 2 gives
+	 * every wagon an empty cargo (v1's stayed in the owner's game) */
+	stored = load_fixture("v7/warden.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 1);
+	wagons = section(converted, "wagons", &version);
+	g_assert_cmpuint(version, ==, 2);
+	list = g_variant_lookup_value(wagons, "wagons", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(list), ==, 2);
+	{
+		g_autoptr(GVariant) returned = NULL;
+		guint i;
+
+		for (i = 0; i < 2; i++) {
+			g_autoptr(GVariant) wagon = g_variant_get_child_value(list, i);
+			g_autoptr(GVariant) cargo = g_variant_lookup_value(wagon, "cargo", G_VARIANT_TYPE("aa{sv}"));
+			g_autoptr(GVariant) taken = g_variant_lookup_value(wagon, "taken", G_VARIANT_TYPE("aa{sv}"));
+			const gchar *owner;
+			guint64 next;
+
+			g_assert_nonnull(cargo);
+			g_assert_cmpuint(g_variant_n_children(cargo), ==, 0);
+			g_assert_nonnull(taken);
+			g_assert_true(g_variant_lookup(wagon, "next-cargo", "t", &next));
+			g_assert_cmpuint(next, ==, 1);
+			/* everything v1 held is kept */
+			g_assert_true(g_variant_lookup(wagon, "owner", "&s", &owner));
+			g_assert_cmpstr(owner, ==, "wren");
+		}
+		returned = g_variant_lookup_value(wagons, "returned", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(returned);
+		g_assert_cmpuint(g_variant_n_children(returned), ==, 0);
+	}
+	/* a broken v1 section fails its step, nothing comes back */
+	{
+		g_autoptr(GVariant) broken = NULL;
+		g_autoptr(GVariant) none = NULL;
+		g_autoptr(GError) local = NULL;
+		g_autofree gchar *text = g_strdup_printf("(uint32 %u, {'wagons': <{'wagons': <'no'>}>}, {'wagons': uint32 1})",
+		                                         (guint)LF_SERVER_STATE_FORMAT);
+
+		broken = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL, &local);
+		g_assert_no_error(local);
+		none = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, broken, NULL, &local);
+		g_assert_null(none);
+		g_assert_error(local, LF_ERROR, LF_ERROR_INVALID_DATA);
+	}
+
+	/* no server wrote a business before format 7: such a record is refused */
+	older = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 6, {'business': <@a{sv} {}>}, {'business': uint32 1})", NULL, NULL, &error);
+	g_assert_no_error(error);
+	result = lf_server_store_convert(LF_SERVER_RECORD_BUSINESS, older, NULL, &error);
+	g_assert_null(result);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+}
+
+/* M18 (U18.3): the estate's sections and records through a real store */
+static void
+test_store_estate(void)
+{
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) profile = NULL;
+	g_autoptr(GVariant) estate = NULL;
+	g_autoptr(GVariant) stats = NULL;
+	g_autoptr(GVariant) business = NULL;
+	g_autoptr(GVariant) wagons = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+	GVariantBuilder inbox;
+	const gchar *text;
+	gint64 earned;
+	guint64 logins;
+	guint64 week;
+
+	store = lf_server_store_new(":memory:", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_server_store_get_backend(store));
+	realm = lf_server_store_load_realm(store, "Estate Realm", &error);
+	g_assert_no_error(error);
+	/* a new realm has an empty estate section */
+	estate = lf_server_store_load_realm_section(store, "estate", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(estate);
+	g_clear_pointer(&estate, g_variant_unref);
+	g_assert_null(lf_server_store_load_realm_section(store, "nothing", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* the realm's estate section, written beside the stats it keeps */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "logins", "t", (guint64)7);
+	g_variant_dict_insert(&dict, "peak-players", "u", (guint32)2);
+	g_assert_true(lf_server_store_save_realm(store, realm, g_variant_dict_end(&dict), &error));
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "week", "t", (guint64)99);
+	g_variant_dict_insert(&dict, "sweeps", "t", (guint64)1);
+	g_variant_dict_insert_value(&dict, "businesses", g_variant_new_strv((const gchar *[]){ "b1-1-1" }, 1));
+	g_assert_true(lf_server_store_save_realm_section(store, "estate", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_server_store_save_realm(store, realm, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&realm, g_variant_unref);
+	realm = lf_server_store_load_realm(store, "Other", &error);
+	g_assert_no_error(error);
+	estate = lf_server_store_load_realm_section(store, "estate", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(estate, "week", "t", &week));
+	g_assert_cmpuint(week, ==, 99);
+	g_clear_pointer(&estate, g_variant_unref);
+
+	/* an account with a profile: the estate inbox written while it is away,
+	 * the profile kept, and the next profile save keeping the inbox */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "display-name", "s", "Wren");
+	g_assert_true(lf_server_store_save_account(store, "wren", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	g_variant_builder_init(&inbox, G_VARIANT_TYPE("a(sx)"));
+	g_variant_builder_add(&inbox, "(sx)", "rent of a flat", (gint64)20);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "inbox", g_variant_builder_end(&inbox));
+	g_variant_dict_insert(&dict, "earned", "x", (gint64)20);
+	g_assert_true(lf_server_store_save_account_section(store, "wren", "estate", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "display-name", "s", "Wren the Second");
+	g_assert_true(lf_server_store_save_account(store, "wren", g_variant_dict_end(&dict), &error));
+	estate = lf_server_store_load_account_section(store, "wren", "estate", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(estate, "earned", "x", &earned));
+	g_assert_cmpint(earned, ==, 20);
+	profile = lf_server_store_load_account(store, "wren", &error);
+	g_assert_true(g_variant_lookup(profile, "display-name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Wren the Second");
+	/* refusals: no record, a section the server does not write, bad ids */
+	g_variant_dict_init(&dict, NULL);
+	g_assert_false(lf_server_store_save_account_section(store, "nobody", "estate", g_variant_dict_end(&dict), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_variant_dict_init(&dict, NULL);
+	g_assert_false(lf_server_store_save_account_section(store, "wren", "profile", g_variant_dict_end(&dict), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_null(lf_server_store_load_account_section(store, "../x", "estate", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	stats = lf_server_store_load_stats(store, &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
+
+	/* business and warden records: missing, written, read back */
+	g_assert_null(lf_server_store_load_business(store, "b207-213-40", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", "wren");
+	g_assert_true(lf_server_store_save_business(store, "b207-213-40", g_variant_dict_end(&dict), &error));
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", "bob");
+	g_assert_true(lf_server_store_save_business(store, "b207-213-40", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	business = lf_server_store_load_business(store, "b207-213-40", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(business, "owner", "&s", &text));
+	g_assert_cmpstr(text, ==, "bob");
+	g_variant_dict_init(&dict, NULL);
+	g_assert_false(lf_server_store_save_business(store, "../b", g_variant_dict_end(&dict), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_null(lf_server_store_load_wagons(store, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "next", "t", (guint64)3);
+	g_assert_true(lf_server_store_save_wagons(store, g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	wagons = lf_server_store_load_wagons(store, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(wagons);
+}
+
+/* M18 (U18.1): market records and the realm's market section through a
+ * store */
+static void
+test_market_store(void)
+{
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) house = NULL;
+	g_autoptr(GVariant) result = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+	GVariantDict outer;
+	guint64 next;
+	gint32 region;
+
+	store = lf_server_store_new(":memory:", &error);
+	g_assert_no_error(error);
+	/* a new realm has its market section at once */
+	realm = lf_server_store_load_realm(store, "Market Realm", &error);
+	g_assert_no_error(error);
+	market = lf_server_store_load_realm_section(store, "market", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(market, "next-lot", "t", &next));
+	g_assert_cmpuint(next, ==, 1);
+	g_clear_pointer(&market, g_variant_unref);
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "next-lot", "t", (guint64)40);
+	g_variant_dict_insert(&dict, "next-item", "t", (guint64)41);
+	g_variant_dict_insert(&dict, "next-trade", "t", (guint64)42);
+	g_assert_true(lf_server_store_save_realm_section(store, "market", g_variant_dict_end(&dict), &error));
+	g_assert_no_error(error);
+	/* the realm's own saves keep the market section */
+	g_assert_true(lf_server_store_save_realm(store, realm, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&realm, g_variant_unref);
+	realm = lf_server_store_load_realm(store, "Other", &error);
+	g_assert_no_error(error);
+	market = lf_server_store_load_realm_section(store, "market", &error);
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup(market, "next-trade", "t", &next));
+	g_assert_cmpuint(next, ==, 42);
+	/* services may not write the realm's own sections or unknown ones */
+	g_assert_false(lf_server_store_save_realm_section(store, "realm",
+		g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_server_store_save_realm_section(store, "reports",
+		g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_server_store_save_realm_section(store, "loot",
+		g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+
+	/* a house record: no record yet, written, read back */
+	result = lf_server_store_load_record(store, LF_SERVER_RECORD_HOUSE, "region-3", &error);
+	g_assert_null(result);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_variant_dict_init(&outer, NULL);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "id", "s", "region-3");
+	g_variant_dict_insert(&dict, "region", "i", (gint32)3);
+	g_variant_dict_insert_value(&outer, "house", g_variant_dict_end(&dict));
+	g_assert_true(lf_server_store_save_record(store, LF_SERVER_RECORD_HOUSE, "region-3",
+	                                          g_variant_dict_end(&outer), &error));
+	g_assert_no_error(error);
+	sections = lf_server_store_load_record(store, LF_SERVER_RECORD_HOUSE, "region-3", &error);
+	g_assert_no_error(error);
+	house = g_variant_lookup_value(sections, "house", G_VARIANT_TYPE_VARDICT);
+	g_assert_true(g_variant_lookup(house, "region", "i", &region));
+	g_assert_cmpint(region, ==, 3);
+	/* an unknown section is never written unversioned */
+	g_variant_dict_init(&outer, NULL);
+	g_variant_dict_insert(&outer, "secret", "s", "x");
+	g_assert_false(lf_server_store_save_record(store, LF_SERVER_RECORD_HOUSE, "region-3",
+	                                           g_variant_dict_end(&outer), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_null(lf_server_store_load_record(store, LF_SERVER_RECORD_DELIVERIES, "../x", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+}
+
 static void
 test_refused(void)
 {
@@ -576,8 +1182,15 @@ test_refused(void)
 	g_autoptr(GError) error = NULL;
 
 	/* a record from a newer server */
-	newer = (g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		"(uint32 4, {'profile': <@a{sv} {}>}, {'profile': uint32 4})", NULL, NULL, &error));
+	{
+		g_autofree gchar *text = NULL;
+
+		/* one format past the current one */
+		text = g_strdup_printf("(uint32 %u, {'profile': <@a{sv} {}>}, {'profile': uint32 4})",
+		                       (guint)LF_SERVER_STATE_FORMAT + 1);
+		newer = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
+		                        &error);
+	}
 	g_assert_no_error(error);
 	result = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, newer, NULL, &error);
 	g_assert_null(result);
@@ -876,8 +1489,8 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (the M17 integration: U17.1 wrote format 3), then
-	 * character 1 -> 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 3);
+	 * character 1 -> 2 -> 3 -> 4 (M18: the materials) */
+	g_assert_cmpuint(steps, ==, 7);
 	{
 		g_autoptr(LrgSaveDocument) moved = NULL;
 
@@ -886,7 +1499,7 @@ test_world_records(void)
 		g_assert_cmpuint(lrg_save_document_get_format_version(moved), ==, LF_SERVER_STATE_FORMAT);
 	}
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 3);
+	g_assert_cmpuint(version, ==, 4);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Tamsin");
 	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
@@ -908,9 +1521,9 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v2-ilse.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 6);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 3);
+	g_assert_cmpuint(version, ==, 4);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Ilse");
 	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
@@ -934,13 +1547,53 @@ test_world_records(void)
 	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&character, g_variant_unref);
+	g_clear_pointer(&equipped, g_variant_unref);
+
+	/* character v3 -> v4 (M18 integration): no materials, not imported,
+	 * everything else kept; a current-format record, one section step */
+	stored = load_fixture("v7/character-v3-oswin.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 4);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Oswin");
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 450);
+	{
+		g_autoptr(GVariant) skills = NULL;
+		g_autoptr(GVariant) materials = NULL;
+		gboolean imported;
+		const guint8 *values;
+		gsize n;
+
+		skills = g_variant_lookup_value(character, "skills", G_VARIANT_TYPE_BYTESTRING);
+		values = (const guint8 *)g_variant_get_fixed_array(skills, &n, 1);
+		g_assert_cmpuint(n, ==, LF_WORLD_SKILLS);
+		g_assert_cmpuint(values[0], ==, 20);
+		g_assert_cmpuint(values[34], ==, 54);
+		materials = g_variant_lookup_value(character, "materials", G_VARIANT_TYPE("a{sx}"));
+		g_assert_nonnull(materials);
+		g_assert_cmpuint(g_variant_n_children(materials), ==, 0);
+		g_assert_true(g_variant_lookup(character, "crafts-imported", "b", &imported));
+		g_assert_false(imported);
+		g_assert_true(g_variant_lookup(character, "imported", "b", &imported));
+		g_assert_true(imported);
+	}
+	g_clear_pointer(&inventory, g_variant_unref);
+	inventory = section(converted, "inventory", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
 
 	/* memory v1 -> v2 -> v3: each door keeps its state and takes the
 	 * plan's lock; no foe has a remembered place (U17.5) */
 	stored = load_fixture("v3/room-v1-crypt.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 6);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -980,7 +1633,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v2-hold.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 5);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -1032,7 +1685,7 @@ test_world_records(void)
 	stored = load_fixture("v3/world-v1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 5);
 	{
 		g_autoptr(GVariant) clock = NULL;
 		g_autoptr(GVariant) receipts = NULL;
@@ -1061,7 +1714,7 @@ test_world_records(void)
 	stored = load_fixture("v3/cloud-v1-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 5);
 	cloud = section(converted, "cloud", &version);
 	g_assert_cmpuint(version, ==, 2);
 	slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
@@ -1173,6 +1826,15 @@ main(
 	g_test_add_func("/online/store/groups-v3", test_groups_v3);
 	g_test_add_func("/online/store/sections", test_store_sections);
 	g_test_add_func("/online/store/realm", test_realm);
+	g_test_add_func("/online/store/realm-v4", test_realm_v4);
+	g_test_add_func("/online/store/market-records", test_market_records);
+	g_test_add_func("/online/store/market-store", test_market_store);
+	g_test_add_func("/online/store/realm-v5", test_realm_v5);
+	g_test_add_func("/online/store/crafting-records", test_crafting_records);
+	g_test_add_func("/online/store/estate-v6", test_estate_v6);
+	g_test_add_func("/online/store/account-v7", test_account_v7);
+	g_test_add_func("/online/store/estate-records", test_estate_records);
+	g_test_add_func("/online/store/estate-sections", test_store_estate);
 	g_test_add_func("/online/store/refused", test_refused);
 	g_test_add_func("/online/store/converts-on-read", test_store_converts);
 	g_test_add_func("/online/store/new-realm", test_store_new_realm);

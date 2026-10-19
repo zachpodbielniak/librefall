@@ -432,6 +432,8 @@ enum {
 	PROP_FISHING_ENABLED,
 	PROP_FISHING_REPEAT,
 	PROP_FISHING_TIMING_ACT,
+	/* M18 (U18.2) */
+	PROP_ONLINE_PROFESSIONS,
 
 	/* worldquests: (M13 U13.2, world quest boards) */
 	PROP_WORLDQUESTS_ENABLED,
@@ -5785,6 +5787,16 @@ lf_config_class_init(LfConfigClass *klass)
 		"saved variables (e.g. the screenshots directory, ~/.cache/mesa_shader_cache; a relative "
 		"path is below the working directory); created when missing (tooling lane)",
 		G_TYPE_STRV, RW_FLAGS);
+
+	/**
+	 * LfConfig:online-professions:
+	 *
+	 * M18 (U18.2): while online, gathering goes to the realm.
+	 */
+	properties[PROP_ONLINE_PROFESSIONS] = g_param_spec_boolean("online-professions", NULL,
+		"While online, gathering a node or skinning a body goes to the realm: its server rolls the "
+		"yield with your realm professions into your realm materials (off: the game's own professions)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

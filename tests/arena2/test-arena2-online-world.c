@@ -99,6 +99,25 @@ test_privateers_hold(void)
 	g_assert_no_error(error);
 	g_assert_cmpuint(plan_count(again, "foes"), ==, foes);
 
+	/* M18: the same dungeon as the realm's crafting world: its gather
+	 * spots are the floors under the spawn points */
+	{
+		g_autoptr(GVariant) described = NULL;
+		g_autoptr(GVariant) spots = NULL;
+		const gchar *place;
+
+		described = lf_server_crafting_world_describe_room(LF_SERVER_CRAFTING_WORLD(source), room, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(described);
+		g_assert_true(lf_server_crafting_description_check(described, &error));
+		g_assert_true(g_variant_lookup(described, "place", "&s", &place));
+		g_assert_cmpstr(place, ==, "dungeon");
+		spots = g_variant_lookup_value(described, "spots", G_VARIANT_TYPE("a(ddd)"));
+		g_assert_nonnull(spots);
+		g_printerr("# %s: %u gather spots\n", room, (guint)g_variant_n_children(spots));
+		g_assert_cmpuint(g_variant_n_children(spots), >, 0);
+	}
+
 	/* another real dungeon: Scourg Barrow (the server's session leaves
 	 * the Hold for it, the Hold is remembered) */
 	{

@@ -14,7 +14,13 @@
  * and items), the action doors (load id, open, locked) and the loot
  * containers.  Object ids are the scene load ids, so a client's own
  * build of the same space names the same objects.  See
- * docs/online/world.org, "Room plans".
+ * docs/online/world.org, "Room plans".  It is also the realm's
+ * #LfServerCraftingWorld (M18): a dungeon's gather spots, an interior's
+ * building type (docs/online/crafting.org, "Where").
+ *
+ * M18: it is also an #LfServerEstateAuthority: the buildings players
+ * claim are checked against the towns its session builds
+ * (docs/online/estate.org, "The authority").
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
