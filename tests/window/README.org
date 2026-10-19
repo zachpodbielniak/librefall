@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T17:00:00-04:00
-#+updated: 2026-10-18T12:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-19T12:00:00-04:00
+#+version: 0.5.0
 
 * What this is
 
@@ -46,6 +46,27 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 3. =lf.test.screenshot(path)= captures the next drawn frame after =draw-hud= (3D view, weapon, HUD and open windows); =lf.test.screenshot_done()= turns true once the PNG is written and raises when the capture failed.  Paths are relative to the working directory, the screenshot directory.
 4. Frames are real time: a step waits a number of drawn frames, not simulation ticks, and the timings depend on the machine's frame rate.  Scripts wait generously and assert on states, never on frame counts.
 
+* A live realm
+
+A script can play against a real realm (the gaps unit).  Its header lines tell =run-window.sh=:
+
+| Header line | What the runner does |
+|-------------+----------------------|
+| =-- window-realm: [SERVER FLAGS]= | starts an isolated =librefall-server= (the one next to =librefall=) before the game: =--bind 127.0.0.1 --port 0 --no-console=, a fresh self-signed certificate (=--generate-cert localhost=) and a SQLite store in a temporary directory, the realm named =Window Realm=, plus =SERVER FLAGS=; the word =@ARENA2@= in them is the game data (=$LIBREFALL_ARENA2=, else the first install =librefall --list-installs= finds), so =--set arena2=@ARENA2@= gives the realm its own copy of the world and realm-run rooms (M17) |
+| =-- window-accounts: NAME ...= | creates those accounts first (=--create-account=), all with one random password of the run; the game reads it from =$LIBREFALL_ONLINE_PASSWORD= for =lf.online.log_in()=, so scripts never see a password |
+| =-- window-size: WxH= | the private display's size (=WINDOW_SIZE= of =run-display.sh=), e.g. =1920x1080= for the windows of a =--multibox N= start, which tile 960x540 each |
+
+The runner waits for the server's "on port N" line (60 s at most), then starts the game with the start flags followed by =--set features.online=true --set online.server=localhost:N --set online.ca-file=CERT= and =--set online.account=FIRST= (the first account).  The script logs in with =lf.online.log_in([mode[, account]])= ([[file:../../docs/mods/scripting-api.org][mods/scripting-api.org]]) and waits for =lf.online.state()= to be ="online"=.  When the game ends the server is stopped with =SIGTERM= (it saves and tells its players) and its log is kept as =server.log= beside the screenshots.  =GIO_USE_PROXY_RESOLVER=dummy= is exported, as the realm tests need in isolated directories.
+
+Several clients: a =-- window-start: --multibox N ...= line starts N game windows (=librefall --multibox=, [[file:../../docs/online/multiboxing.org][online/multiboxing.org]]) that all run the script; it tells them apart by =multibox.leader= (box-1) and =multibox.window-x= / =-y= (their tiles), logs each in with its own account, and lets them talk only through the realm (chat lines, invitations).  Each writes its own PNGs into the same directory (the members' with a prefix).
+
+#+begin_src sh
+# one realm script by hand (the runner does the rest)
+tests/window/run-window.sh build/release/screenshots headless 300 "--new-game --quick-start" \
+	tests/window/m18-realm.lua -- build/release/librefall --no-yaml-config --no-c-config \
+	--no-mods --seed 1 --saves-dir "$(mktemp -d)"
+#+end_src
+
 * The scripts
 
 | Script           | Steps and screenshots |
@@ -82,6 +103,10 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 | =m15-sea.lua= | U15.1, =sea.enabled= at Daggerfall's port at noon, god mode: =01-quay= (the quay on its pilings running out to sea, the carrack and the cog at their berths, the buoys; seen from the shore beside its foot), =02-ship-at-sea= (the caravel at anchor 90 m out, seen from the lighthouse's foot), =03-helm= (at the carrack's helm: her quarterdeck, masts and the sea ahead, the helm's HUD line), =04-shipyard= (the shipyard's window; asserts the carrack listed), =05-lighthouse-night= (the striped lighthouse at 23:00, its lamp and beam lit, the ships beyond), =06-seabed= (under water at a berth: the seabed below; asserts the depth) |
 | =m15-naval.lua= | U15.2, =sea.enabled= and =sea.combat= at Daggerfall's port at noon, god mode: =01-broadside= (at a caravel's helm 150 m out, looking to starboard: her three bolts in flight towards a pirate cog with black canvas 110 m off; asserts the side reloading and the combat line), =02-deck-fight= (a pirate caravel grappled alongside with one hand aboard: on her deck, her hands standing against the player; asserts the boarding and the foes) |
 | =m15-captain.lua= | U15.3, every =sea.*= option of U15.3 on at Daggerfall's port, god mode: =01-detailed-night= (the carrack at her berth at 22:00 from the caravel's deck: the ships' models, rigging, shrouds, gun ports, pennants, lanterns lit), =02-harbourmaster= (the harbourmaster's window; asserts a chart and the market), =03-cabin= (below in the carrack's cabin), =04-open-ocean= (past the western edge at the caravel's helm, an island ahead; asserts the open ocean), =05-deck= (stepped off the caravel's helm onto her quarterdeck, looking forward along her walkable deck; asserts the player stands on it) |
+| =m16-realm-presence.lua= | the gaps unit, two clients on a live realm (=--multibox 2=, accounts aldric and brienne, a 1920x1080 display): =01-peer-plate= (brienne walked ahead and turned round: her body and name plate on aldric's screen), =02-bubble-chat= (her "Well met" as a speech bubble and the HUD's chat lines), =03-slash-commands= (=/wave=, =/roll=, a whisper and an unknown command's refusal in the HUD), =04-chat-window=, =05-roster= (both players), =06-party-frames= (=lf.party.invite()= accepted: her frame, the plate in the party's colour), =07-trade= (a trade opened and an item offered, named from the game's own templates); brienne's =m-06-party-frames= and =m-07-trade= (the item under "They give") |
+| =m16-multibox.lua= | the gaps unit, =--multibox 3= on a live realm (aldric, brienne, carl): =01-group= (the broadcast link with two authenticated members, their "ready" lines, =/multibox invite=: two party frames), =02-following= (both members =/follow aldric= while he walks ahead and turns round), =03-assist= (=/target= of the nearest foe: its target frame); each member's =m<N>-03-assist= (=/assist aldric=: the same foe its macro target, turned to it) |
+| =m17-realm-combat.lua= | the gaps unit, a live realm with its own game data (=arena2=@ARENA2@=) and bots: =01-realm-room= (logged in: the Hold is a realm-run room, its foes the realm's puppets, a hundred replicated objects), =02-strike= (the weapon skills at 100, =/realm import=, walked up to the nearest foe and struck: the realm's hit on the target frame's bar, or "You slay" when one blow did it), =03-killed= (the realm said it died: the puppet left), =04-bots= (=bots-enabled= on the realm; a bad role refused by the game, then =/bots fill 2 tank healer=: two realm bots in the party, their frames and the realm's notice) |
+| =m18-realm.lua= | the gaps unit, a live realm with the account wren, professions on: =01-online= (logged in: the HUD's indicator), =02-auction-house= (500 gold in the realm purse, an item listed: Browse shows it), =03-my-auctions= (the Mine tab), =04-notice-board= (the reagents deposited, a Smelt Iron order posted: the board), =05-realty= (the realty window's holdings), =06-realty-market= (its Market tab) |
 | =m16-online.lua= | M16 (the integration), =features.online= on with =online.server= naming a realm that does not run, god mode: =01-online-hud= (the dungeon with the online feature on and offline: the plain HUD, the indicator hidden while offline; asserts the state, no realm, nothing replicated), =02-online-window= (the online window over the game: the server, the account, the log-in buttons; asserts it opened and has a status line).  The realm itself is covered by the hermetic realm tests |
 | =sandbox.lua= | tooling lane, =--sandbox= with =sandbox.write-paths=.: =01-sandboxed-dungeon= (Privateer's Hold drawn by the sandboxed game; asserts it runs sandboxed), =02-after-quicksave= (the same view after a quicksave into the writable save directory) |
 | =m19-content.lua= | U19.4, =bigcontent.enabled= with =bigcontent.anywhere=, =sea.enabled=, the herald on, god mode, noon, a level-12 character: =01-super-wing= (inside the Drowned Reliquary's first wing), =02-keeper= (its keeper five metres away), =03-serpent-risen= (from a sloop's helm at Daggerfall's harbour: the Tide Wyrm arched out of the water in green, its name and health on the HUD, the herald's "rises" line), =04-serpent-enraged= (after harpoons: red) |

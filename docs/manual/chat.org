@@ -23,7 +23,7 @@ Bind the =chat= action (type one line) and the =chat-window= action (the chat wi
 | =/w NAME TEXT=, =/whisper=, =/tell= | one player anywhere on the realm |
 | =/r TEXT=, =/reply TEXT= | whoever whispered to you last |
 | =/p TEXT=, =/party TEXT= | your party (with groups, M16's next unit) |
-| =/g TEXT=, =/realm TEXT= | the realm channel |
+| =/g TEXT=, =/realm TEXT= | the realm channel (=/realm= alone, =/realm import= and =/realm rest= are your realm character's commands, [[file:online.org][online.org]]) |
 | =/trade TEXT= | the trade channel |
 | =/c CHANNEL TEXT= | a channel you joined |
 | =/region TEXT= | everyone in your region of the Iliac Bay (the realm must know the map; shown on the realm tab) |

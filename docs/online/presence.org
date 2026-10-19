@@ -59,7 +59,7 @@ The server sends the whole roster (=roster=) at log-in and on request (=social r
 | yell | =/y=, =/yell= | the whole room |
 | whisper | =/w NAME TEXT=, =/whisper=, =/tell=, =/r TEXT= (=/reply=) | one player online, anywhere (and the sender's own copy) |
 | party | =/p=, =/party= | the sender's party or raid group (U16.3's groups, the server's resolver); outside one "You are not in a party." |
-| realm | =/g=, =/realm= | everyone in the =realm= channel (everyone joins it at first) |
+| realm | =/g=, =/realm= | everyone in the =realm= channel (everyone joins it at first); =/realm= without text, =/realm import= and =/realm rest= go to the realm character's command instead ([[file:world.org][world.org]]; the gaps unit: both register =/realm=, the chat channel first, so the feature hands those three to =lf_world_game_run_command()=) |
 | trade | =/trade= | everyone in the =trade= channel (joined at first) |
 | custom | =/c NAME TEXT= | everyone who =/join=ed the channel NAME |
 | region | =/region= | everyone whose room lies in the sender's region of the Iliac Bay (the gaps unit; below) |

@@ -1432,9 +1432,14 @@ show_offer(
 			g_variant_get_child(items, i, "(&s@a{sv})", NULL, &record);
 			if (!g_variant_lookup(record, "name", "&s", &item_name))
 				item_name = "?";
-			text = g_strdup(item_name);
 			/* M21 integration: the offered item's tooltip */
 			item = record_item(w->ui, record);
+			/*
+			 * the gaps unit: a realm without item templates names an offer
+			 * "item" (the trade sends the state, not a name); the game's own
+			 * templates name it as the inventory does
+			 */
+			text = item != NULL ? lf_item_get_name(item) : g_strdup(item_name);
 			bind_row(w, name, item, LF_TOOLTIP_SOURCE_TRADE, NULL, -1);
 		} else {
 			bind_row(w, name, NULL, LF_TOOLTIP_SOURCE_TRADE, NULL, -1);

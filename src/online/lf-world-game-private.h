@@ -85,6 +85,22 @@ lf_world_game_register_commands(
 	LfOnlineWorld *world
 );
 
+/*
+ * lf_world_game_run_command:
+ * Runs one of the world's slash commands (/realm, /renown, ...) as its
+ * registered handler would: the gaps unit, for "/realm import|rest" and
+ * a bare "/realm", which the presence's realm chat channel (registered
+ * first under the same name) hands over.
+ */
+gboolean
+lf_world_game_run_command(
+	LfMacroRunner  *runner,
+	LfOnlineWorld  *world,
+	const gchar    *command,
+	const gchar    *argument,
+	GError        **error
+);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfWorldGame, lf_world_game_free)
 
 /* --- M19 (U19.4): the realm's big content (lf-content-game.c) --- */

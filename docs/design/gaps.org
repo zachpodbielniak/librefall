@@ -364,13 +364,10 @@ Only the items not on the gaps unit's list.
 - U16.2: friend requests and whispers reach only players online; display names not unique; offline private messages of =LrgMmoSocial= unused (M17 mail exists separately) — design
 - U16.2: the guild tag is an empty slot — waits for M20
 - U16.2: banning blocks the server's main context for the store write — fast, no hashing; acceptable
-- U16.2: the online feature's slash registration and HUD drawing (plates, bubbles, chat lines) have no window script — needs a realm in the window run
 - U16.3: an item won by a player who went offline before the award is lost — the server routes item states and stores none; M18's =LfServerDeliveryQueue= / mailbox is the natural seam (not wired to group loot; unverified)
-- U16.3: party frames drawn and hit-tested but no window script — needs two clients and a realm
 - U16.4: a member replays into its own input while one of its windows is open — design
 - U16.4: =/assist= of a foe matches by name and position — still =nearest_named()= in =lf-multibox.c=; could use M17's server foe ids
 - U16.4: the =SO_PEERCRED= check of another user cannot be exercised hermetically — needs a second local user
-- U16.4: no window script — needs several windows and a realm
 - U16.5: a rule costs a round trip, blocking the frame up to =online.rule-timeout=; only scalar fields travel — "until M17's server-run rooms"; M17 did not move rule evaluation (unverified)
 - U16.5: hook handlers not time-budgeted; non-Lua ticks cannot be cut inside a call; content declared, not shipped — design
 - Packaging: under =--sandbox= the config directory is read-only (macros, options, bindings, mod settings, profile records not saved; uncached crispy addons cannot compile) — by design
@@ -387,9 +384,7 @@ Only the items not on the gaps unit's list.
 - U17.1: a realm container is opened at 2.9 units; a pile window opened before contents arrive shows empty — latency
 - U17.2: companions looted nothing in the play run (GTest covers it); no line of sight in the brain's perception; the player actor fights in melee only and does not rest; companions' gear fixed, heal only with the brain's spell — scope
 - U17.2: the U12.5 delve companion does not plug into =LfActor= / =LfBotParty= — no actor use in =src/delves/=
-- U17.3: the =/bots= slash parsing has no test of its own; no window script — coverage
 - U17.5: real-data numbers vary between runs (smoke asserts floors) — test design
-- U17.5 / U17.4: no window or play script for server combat — server-side, covered headless
 
 ** M19 ([[file:m19-contract.org][m19-contract.org]])
 
@@ -428,7 +423,23 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - M18: buy orders and bulk listings on the market — not built: a buy order is a standing bid with escrowed coins that sales of the kind must fill (a new =LrgMmoMarket= lot shape and a matching pass at every listing), and bulk listings a stack split per sale; both need new market actions and window rows.
 - M18: exterior gather spots are checked only as place plus reach, and skinning not at all — the realm cannot see exterior nodes or a beast's body outside realm-run rooms (server-run exteriors above).
 - M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets.
+
+* (e) Closed by the gaps pass
+
+** G3 transport and live-realm test harness (=feat/gaps-transport=)
+
 - M18: no window script against a live realm — =tests/window/run-window.sh= starts only the game and =lf.online= has no log-in function; it needs the runner to start an isolated =librefall-server= for a script that asks for one and a scripted log-in.
+  Closed: a script's =-- window-realm: [SERVER FLAGS]= header makes the runner start an isolated =librefall-server= (127.0.0.1, a free port, a fresh certificate and store in a temporary directory, =@ARENA2@= for the game data), =-- window-accounts:= creates accounts with one random password the game reads from =$LIBREFALL_ONLINE_PASSWORD=, =-- window-size:= sizes the display for =--multibox=; =lf.online.log_in([mode[, account]])= logs in without a password passing through the script ([[file:../../tests/window/README.org][tests/window/README.org]], "A live realm").  =tests/window/m18-realm.lua=: the auction house (a listing in Browse and Mine), the crafting orders' board (reagents deposited, an order posted), the realty window (holdings, market); the trade window is in =m16-realm-presence.lua=.  The runs found and fixed: the realty window stayed on "Asking the realm..." after its contents came; a trade offer showed as "item" on a realm without item templates (now named from the game's own templates).
+- U16.2: the online feature's slash registration and HUD drawing (plates, bubbles, chat lines) have no window script — needs a realm in the window run
+  Closed: =tests/window/m16-realm-presence.lua= (=--multibox 2=, two accounts): the peer's body and name plate, a speech bubble and the HUD's chat lines, =/wave=, =/roll=, a whisper and an unknown command's refusal, the chat and roster windows.
+- U16.3: party frames drawn and hit-tested but no window script — needs two clients and a realm
+  Closed: =m16-realm-presence.lua= =06-party-frames= and the member's =m-06-party-frames= (an invitation accepted through the realm; the plate in the party's colour).
+- U16.4: no window script — needs several windows and a realm
+  Closed: =tests/window/m16-multibox.lua= (=--multibox 3=): the broadcast link with two authenticated members, =/multibox invite=, two party frames, =/follow= behind the walking leader, =/target= and each member's =/assist= turned to the same foe.
+- U17.3: the =/bots= slash parsing has no test of its own; no window script — coverage
+  Closed: =tests/test-online-world-game.c= "bots-command" (malformed lines refused locally and nothing sent; counts, roles, the bare command, =list=, =dismiss= answered by the realm's bots); the game now refuses a role word that is not =tank=, =healer= or =damage= itself; =m17-realm-combat.lua= =04-bots= fills a party with two realm bots in the window.
+- U17.5 / U17.4: no window or play script for server combat — server-side, covered headless
+  Closed: =tests/window/m17-realm-combat.lua= (a realm with =arena2=): the Hold as a realm-run room, =/realm import=, the realm's strikes and the foe's death.  The run found and fixed two bugs: =/realm=, =/realm import= and =/realm rest= never reached the realm character's command in the game (the presence's realm chat channel registered =/realm= first; the feature now hands those three over, =lf_world_game_run_command()=), and puppets kept full health whatever the realm said (the health percent the realm sends in the foe's flags now reaches the puppet, so the target frame shows the realm's blows; =test-online-world-game= "defer" asserts it).
 
 * Merged branches' seams (M18/M19/M21)
 

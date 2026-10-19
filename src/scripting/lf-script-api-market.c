@@ -384,6 +384,42 @@ host_market_trade_state(
 	return TRUE;
 }
 
+/*
+ * The gaps unit: lf.market.trade_items() -> the items on both sides of
+ * the last trade the server described ("(tussxa(sa{sv})xa(sa{sv})bbs)"),
+ * 0 without one: a window script's sign that an offer arrived
+ */
+static gboolean
+host_market_trade_items(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GVariant) first = NULL;
+	g_autoptr(GVariant) second = NULL;
+	LfOnlineMarket *market;
+	GVariant *trade;
+	gint64 count;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.market.trade_items", n_args, 0, 0, error))
+		return FALSE;
+	market = market_end(LF_SCRIPT_API(user_data));
+	trade = market != NULL ? lf_online_market_get_trade(market) : NULL;
+	count = 0;
+	if (trade != NULL && g_variant_is_of_type(trade, G_VARIANT_TYPE("(tussxa(sa{sv})xa(sa{sv})bbs)"))) {
+		first = g_variant_get_child_value(trade, 5);
+		second = g_variant_get_child_value(trade, 7);
+		count = (gint64)(g_variant_n_children(first) + g_variant_n_children(second));
+	}
+	return_int(return_value, count);
+	return TRUE;
+}
+
 /* lf.market.open([region]) -> whether the auction house window opened on
  * that region's house (-1 or nothing: the realm's) */
 static gboolean
@@ -519,5 +555,7 @@ const LfHostFunction lf_script_api_market_functions[] = {
 	{ "lf_market_trade_click", host_market_trade_click },
 	{ "lf_market_row", host_market_row },
 	{ "lf_market_status", host_market_status },
+	/* the gaps unit */
+	{ "lf_market_trade_items", host_market_trade_items },
 	{ NULL, NULL }
 };

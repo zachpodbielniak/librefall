@@ -1112,6 +1112,23 @@ follow_foes(
 			g_hash_table_insert(self->puppets, g_memdup2(id, sizeof(*id)), g_object_ref(puppet));
 		}
 		lf_entity_set_position(LF_ENTITY(puppet), feet);
+		/*
+		 * the gaps unit: the realm's health (in percent of its own maximum,
+		 * bits 8 .. 15 of the flags) on the puppet's own scale, so the
+		 * target frame and the health bars show the realm's blows; a
+		 * living foe keeps at least 1 (its death is the realm's: it leaves)
+		 */
+		{
+			gint max_health;
+			gint health;
+
+			max_health = lf_entity_get_max_health(LF_ENTITY(puppet));
+			health = (gint)(((gint64)max_health * (gint64)MIN(lf_world_flags_get_health_percent(flags), 100u)) /
+			                100);
+			health = CLAMP(health, 1, MAX(max_health, 1));
+			if (health != lf_entity_get_health(LF_ENTITY(puppet)))
+				lf_entity_set_health(LF_ENTITY(puppet), health);
+		}
 		g_hash_table_add(seen, id);
 	}
 	/* foes the server no longer shows as foes (slain, gone) leave */
@@ -2386,9 +2403,19 @@ cmd_world(
 				i = 2;
 			}
 			roles = g_string_new("fill");
-			for (; words[i] != NULL; i++)
-				if (words[i][0] != '\0')
-					g_string_append_printf(roles, " %s", words[i]);
+			for (; words[i] != NULL; i++) {
+				gint role;
+
+				if (words[i][0] == '\0')
+					continue;
+				/* the gaps unit: a word that is no role is refused here, not by the realm */
+				if (!lf_enum_from_nick(LF_TYPE_BOT_ROLE, words[i], &role)) {
+					g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+					            LF_TR("/bots fill: %s is not a role (tank, healer, damage)"), words[i]);
+					return FALSE;
+				}
+				g_string_append_printf(roles, " %s", words[i]);
+			}
 			return lf_online_world_request(world, LF_WORLD_ACTION_BOTS, 0, roles->str, (guint)count);
 		}
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
@@ -2417,6 +2444,25 @@ static const struct {
 	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
 	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
 };
+
+gboolean
+lf_world_game_run_command(
+	LfMacroRunner  *runner,
+	LfOnlineWorld  *world,
+	const gchar    *command,
+	const gchar    *argument,
+	GError        **error
+){
+	Commands commands;
+
+	g_return_val_if_fail(LF_IS_MACRO_RUNNER(runner), FALSE);
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(world), FALSE);
+	g_return_val_if_fail(command != NULL, FALSE);
+
+	/* a borrowed world: cmd_world() takes no reference of its own */
+	commands.world = world;
+	return cmd_world(runner, command, argument, &commands, error);
+}
 
 void
 lf_world_game_register_commands(

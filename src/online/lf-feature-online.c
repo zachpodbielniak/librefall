@@ -234,6 +234,20 @@ run_chat_command(
 			lf_session_post_message(session, argument);
 		return TRUE;
 	}
+	/*
+	 * the gaps unit: "/realm" is both the realm chat channel (registered
+	 * here first) and the world's realm character command; the bare
+	 * command and its words "import" and "rest" are the character's
+	 * (M17), any other text is a line to the realm's channel
+	 */
+	if (g_ascii_strcasecmp(command, "realm") == 0) {
+		g_autofree gchar *word = g_ascii_strdown(argument != NULL ? argument : "", -1);
+
+		g_strstrip(word);
+		if (word[0] == '\0' || strcmp(word, "import") == 0 || strcmp(word, "rest") == 0)
+			return lf_world_game_run_command(runner, lf_online_world_get_for_client(self->client),
+			                                 "realm", word, error);
+	}
 	if (!lf_online_presence_run_command(presence, command, argument, error))
 		return FALSE;
 	return TRUE;

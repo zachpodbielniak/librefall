@@ -19,6 +19,13 @@
 #include "scripting/lf-script-api-private.h"
 #include "online/lf-feature-online-private.h"
 
+/*
+ * The environment variable lf.online.log_in() reads an account's password
+ * from (the gaps unit): the window runner's live realm sets it, so
+ * scripts never carry credentials (docs/mods/scripting-api.org).
+ */
+#define LF_ONLINE_PASSWORD_ENV "LIBREFALL_ONLINE_PASSWORD"
+
 /* the feature's client, NULL when the feature is off */
 static LfOnlineClient *
 online_client(LfScriptApi *self)
@@ -512,6 +519,83 @@ host_online_raid_mark(
 	return TRUE;
 }
 
+/*
+ * The gaps unit: lf.online.log_in([mode[, account]]) -> whether the
+ * connection started.  mode is "guest", "login" or "register" (default:
+ * "login" when online.account is set, else "guest"); account, when
+ * given, becomes online.account first.  The password of "login" and
+ * "register" comes from $LIBREFALL_ONLINE_PASSWORD (the window runner's
+ * live realm sets it), so credentials still never pass through scripts;
+ * a mode that needs it without it set raises.  The rest is the window's
+ * own connect (lf_ui_online_window_connect()): the state then goes
+ * "connecting" .. "online" or "refused".
+ */
+static gboolean
+host_online_log_in(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *configured = NULL;
+	LfScriptApi *self;
+	LfUiManager *ui;
+	const gchar *mode_nick;
+	const gchar *account;
+	const gchar *secret;
+	gint mode;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.online.log_in", n_args, 0, 2, error))
+		return FALSE;
+	self = LF_SCRIPT_API(user_data);
+	mode_nick = NULL;
+	account = NULL;
+	if (n_args >= 1) {
+		mode_nick = lf_script_require_string("lf.online.log_in", args, 0, error);
+		if (mode_nick == NULL)
+			return FALSE;
+	}
+	if (n_args >= 2) {
+		account = lf_script_require_string("lf.online.log_in", args, 1, error);
+		if (account == NULL)
+			return FALSE;
+		if (!lf_online_account_is_valid(account)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "lf.online.log_in: '%s' is not an account name", account);
+			return FALSE;
+		}
+	}
+	if (account != NULL && self->config != NULL)
+		g_object_set(self->config, "online-account", account, NULL);
+	if (self->config != NULL)
+		g_object_get(self->config, "online-account", &configured, NULL);
+	if (mode_nick == NULL)
+		mode_nick = configured != NULL && configured[0] != '\0' ? "login" : "guest";
+	if (!lf_enum_from_nick(LF_TYPE_ONLINE_MODE, mode_nick, &mode) || mode == (gint)LF_ONLINE_MODE_RESUME) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.online.log_in: mode '%s' is not guest, login or register", mode_nick);
+		return FALSE;
+	}
+	secret = NULL;
+	if (mode != (gint)LF_ONLINE_MODE_GUEST) {
+		secret = g_getenv(LF_ONLINE_PASSWORD_ENV);
+		if (secret == NULL || secret[0] == '\0') {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "lf.online.log_in: %s is not set (scripts never carry passwords)",
+			            LF_ONLINE_PASSWORD_ENV);
+			return FALSE;
+		}
+	}
+	ui = online_ui(self);
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, ui != NULL && online_client(self) != NULL &&
+	                    lf_ui_online_window_connect(ui, (LfOnlineMode)mode, secret));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_online_functions[] = {
 	{ "lf_online_state", host_online_state },
 	{ "lf_online_status", host_online_status },
@@ -530,5 +614,7 @@ const LfHostFunction lf_script_api_online_functions[] = {
 	{ "lf_online_roster_click", host_online_roster_click },
 	{ "lf_online_raids", host_online_raids },
 	{ "lf_online_raid_mark", host_online_raid_mark },
+	/* the gaps unit */
+	{ "lf_online_log_in", host_online_log_in },
 	{ NULL, NULL }
 };

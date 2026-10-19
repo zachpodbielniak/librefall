@@ -399,6 +399,9 @@ test_session_source(
 	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
 }
 
+/* the realm foe's health as foe_hurt() last read it (of 500) */
+static guint32 foe_health_now;
+
 static gboolean
 foe_hurt(Fx *f)
 {
@@ -415,6 +418,7 @@ foe_hurt(Fx *f)
 	room = lf_server_world_describe_room(lf_server_get_world(f->server), f->room);
 	foes = g_variant_lookup_value(room, "foes", G_VARIANT_TYPE("a(usbuddd)"));
 	g_variant_get_child(foes, 0, "(u&sbuddd)", &id, &name, &alive, &health, &x, &y, &z);
+	foe_health_now = health;
 	return health < 500;
 }
 
@@ -470,6 +474,24 @@ test_defer(
 			run_for(f, 0.5);
 		}
 		g_assert_true(foe_hurt(f));
+		/*
+		 * the gaps unit: the realm's health in percent (rounded up) reaches
+		 * the puppet on its own scale; struck until the percent falls
+		 */
+		for (i = 0; i < 80 && foe_health_now > 495; i++) {
+			lf_entity_damage(LF_ENTITY(puppet), 5, LF_DAMAGE_SOURCE_MELEE,
+			                 LF_ENTITY(lf_session_get_player(f->session)));
+			run_for(f, 0.5);
+			foe_hurt(f);
+		}
+		g_assert_cmpuint(foe_health_now, <=, 495);
+		run_for(f, 0.3);
+		foe_hurt(f);
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==,
+		                MAX(1, lf_entity_get_max_health(LF_ENTITY(puppet)) *
+		                       (gint)((foe_health_now * 100 + 499) / 500) / 100));
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), <,
+		                lf_entity_get_max_health(LF_ENTITY(puppet)));
 		/* the puppet's blow on the player does nothing */
 		{
 			gint before;
@@ -1695,6 +1717,130 @@ test_estate_authority_moves(
 	g_free(building.name);
 }
 
+/* ------------------------------------------------------------------ */
+/* the gaps unit: the /bots slash command's parsing (U17.3)          */
+
+static void
+on_notice(
+	LfOnlineClient *client,
+	gint            kind,
+	const gchar    *text,
+	gpointer        user_data
+){
+	(void)client;
+	(void)kind;
+	g_ptr_array_add(((Fx *)user_data)->events, g_strdup_printf("notice:%s", text));
+}
+
+static gboolean
+heard_bots_joined(Fx *f)
+{
+	return heard_containing(f, "notice:Bots joined:");
+}
+
+static gboolean
+heard_bots_list(Fx *f)
+{
+	return heard_containing(f, "notice:Your bots:");
+}
+
+static gboolean
+heard_bots_dismissed(Fx *f)
+{
+	return heard_containing(f, "notice:Bots dismissed:");
+}
+
+/* the bots of the player's group (the player's own seat not counted) */
+static guint
+bots_in_group(Fx *f)
+{
+	g_auto(GStrv) members = NULL;
+	guint count;
+	guint i;
+
+	members = lf_server_groups_list_members(lf_server_get_groups(f->server), "brienne");
+	count = 0;
+	for (i = 0; members != NULL && members[i] != NULL; i++)
+		if (lf_server_is_player_bot(f->server, members[i]))
+			count++;
+	return count;
+}
+
+/*
+ * /bots [fill [N] [ROLE ...] | dismiss | list]: what the game parses
+ * (counts, roles, the words) reaches the realm as the "bots" world
+ * action; the realm's answers are notices; malformed lines are refused
+ * here with LF_ERROR_INVALID_DATA and send nothing
+ */
+static void
+test_bots_command(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfMacroRunner *runner;
+	gulong notice_id;
+	guint refusals;
+	guint i;
+	const gchar *bad[] = { "/bots fill 0", "/bots fill 99", "/bots fill 1x", "/bots frob",
+	                       "/bots fill -2", "/bots dismissall", "/bots fill 2 tank wizard" };
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_object_set(f->config, "bots-enabled", TRUE, "bots-max", 16u, "bots-party-size", 5u, NULL);
+	arrive(f);
+	notice_id = g_signal_connect(f->client, "notice", G_CALLBACK(on_notice), f);
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(runner);
+	g_assert_true(lf_macro_runner_has_command(runner, "bots"));
+
+	/* malformed: refused locally, nothing reaches the realm */
+	refusals = f->events->len;
+	for (i = 0; i < G_N_ELEMENTS(bad); i++) {
+		g_assert_false(lf_macro_runner_execute(runner, bad[i], &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+	}
+	run_for(f, 0.3);
+	g_assert_cmpuint(f->events->len, ==, refusals);
+	g_assert_cmpuint(bots_in_group(f), ==, 0);
+
+	/* a count and two roles: two bots join the player's party */
+	g_assert_true(lf_macro_runner_execute(runner, "/bots fill 2 tank healer", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_bots_joined));
+	g_assert_true(heard_containing(f, "(tank)"));
+	g_assert_true(heard_containing(f, "(healer)"));
+	g_assert_cmpuint(bots_in_group(f), ==, 2);
+
+	/* the bare command and "list" both list them */
+	g_assert_true(lf_macro_runner_execute(runner, "/bots", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_bots_list));
+	g_ptr_array_set_size(f->events, 0);
+	g_assert_true(lf_macro_runner_execute(runner, "/bots list", &error));
+	g_assert_true(run_until(f, heard_bots_list));
+
+	/* a role without a count: one bot of that role */
+	g_ptr_array_set_size(f->events, 0);
+	g_assert_true(lf_macro_runner_execute(runner, "/bots fill damage", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_bots_joined));
+	g_assert_true(heard_containing(f, "(damage)"));
+	g_assert_cmpuint(bots_in_group(f), ==, 3);
+
+	/* dismiss sends them all away */
+	g_assert_true(lf_macro_runner_execute(runner, "/bots dismiss", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_bots_dismissed));
+	g_assert_true(heard_containing(f, "notice:Bots dismissed: 3"));
+	g_assert_cmpuint(bots_in_group(f), ==, 0);
+	g_signal_handler_disconnect(f->client, notice_id);
+}
+
 gint
 main(
 	gint   argc,
@@ -1721,5 +1867,6 @@ main(
 	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
 	g_test_add("/online/world-game/estate-authority-moves", Fx, NULL, fx_setup, test_estate_authority_moves,
 	           fx_teardown);
+	g_test_add("/online/world-game/bots-command", Fx, NULL, fx_setup, test_bots_command, fx_teardown);
 	return g_test_run();
 }
