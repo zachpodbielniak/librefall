@@ -9,6 +9,13 @@
  * uses) and reads it back as a plan; the session is the source's alone,
  * so the plans are as deterministic as the session's seed.  Object ids
  * are Daggerfall's load ids folded to 32 bits (take_id()).
+ *
+ * M18 (the U18.4 integration): the source is also the estate's
+ * authority (#LfServerEstateAuthority): a building a player wants to
+ * claim is looked up in the town the session builds at its map pixel
+ * (the location's building directory and M13's economy buildings, the
+ * facts lf_online_estate_town_buildings() reads on the client) and its
+ * type, quality, region and town size are the world's, not the client's.
  */
 
 #include "librefall.h"
@@ -23,10 +30,12 @@ struct _LfServerSessionSource {
 
 static void lf_server_session_source_iface_init(LfServerRoomSourceInterface *iface);
 static void lf_server_session_source_crafting_init(LfServerCraftingWorldInterface *iface);
+static void lf_server_session_source_estate_init(LfServerEstateAuthorityInterface *iface);
 
 G_DEFINE_FINAL_TYPE_WITH_CODE(LfServerSessionSource, lf_server_session_source, G_TYPE_OBJECT,
 	G_IMPLEMENT_INTERFACE(LF_TYPE_SERVER_ROOM_SOURCE, lf_server_session_source_iface_init)
-	G_IMPLEMENT_INTERFACE(LF_TYPE_SERVER_CRAFTING_WORLD, lf_server_session_source_crafting_init))
+	G_IMPLEMENT_INTERFACE(LF_TYPE_SERVER_CRAFTING_WORLD, lf_server_session_source_crafting_init)
+	G_IMPLEMENT_INTERFACE(LF_TYPE_SERVER_ESTATE_AUTHORITY, lf_server_session_source_estate_init))
 
 /* the items of an entity or a container as a(syuay) */
 static GVariant *
@@ -506,6 +515,94 @@ static void
 lf_server_session_source_iface_init(LfServerRoomSourceInterface *iface)
 {
 	iface->build_plan = session_source_build_plan;
+}
+
+/* ------------------------------------------------------------------ */
+/* M18: the estate's authority                                        */
+
+/*
+ * session_source_verify_building:
+ * The session stands in the town at the building's map pixel (it is
+ * taken there when it is elsewhere: the next room plan restores its own
+ * space anyway), the building is found by its key among the town's
+ * buildings, and the world's facts replace the client's.  A pixel
+ * without a town, or a key the town does not have, is refused
+ * (%LF_ERROR_NOT_FOUND); what is left is the structural rules' check
+ * (a building that is never for sale is still %LF_ERROR_NOT_ALLOWED).
+ */
+static gboolean
+session_source_verify_building(
+	LfServerEstateAuthority  *authority,
+	const gchar              *account,
+	LfServerBuilding         *building,
+	GError                  **error
+){
+	g_autoptr(GPtrArray) buildings = NULL;
+	g_autoptr(LfServerEstateRules) rules = NULL;
+	LfServerSessionSource *self;
+	const LfBuildingInfo *found;
+	LfLocation *location;
+	LfWorld *world;
+	gint x;
+	gint y;
+	guint i;
+
+	self = LF_SERVER_SESSION_SOURCE(authority);
+	world = lf_session_get_world(self->session);
+	if (building->map_x < 0 || building->map_x >= 1000 || building->map_y < 0 || building->map_y >= 500) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "that is not a place of this world");
+		return FALSE;
+	}
+	x = -1;
+	y = -1;
+	lf_world_get_map_pixel(world, &x, &y);
+	if (lf_world_get_space(world) != LF_SPACE_EXTERIOR || x != building->map_x || y != building->map_y) {
+		g_autoptr(GError) local = NULL;
+
+		if (!lf_world_teleport_map_pixel(world, building->map_x, building->map_y, LF_ARRIVAL_ORIGIN,
+		                                 &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "there is no town there: %s",
+			            local->message);
+			return FALSE;
+		}
+	}
+	location = lf_world_get_location(world);
+	if (location == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "there is no town there");
+		return FALSE;
+	}
+	found = NULL;
+	buildings = lf_online_estate_town_buildings(self->session);
+	for (i = 0; i < buildings->len && found == NULL; i++) {
+		const LfBuildingInfo *info;
+
+		info = (const LfBuildingInfo *)g_ptr_array_index(buildings, i);
+		if (info != NULL && info->key == building->building_key)
+			found = info;
+	}
+	if (found == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "the town has no such building");
+		return FALSE;
+	}
+	/* the world's facts win; the name is the world's when it has one */
+	building->building_type = (gint)found->building_type;
+	building->quality = found->quality;
+	building->region = (gint)lf_location_get_region_index(location);
+	building->town_type = (gint)lf_location_get_summary(location)->location_type;
+	if (found->name != NULL && found->name[0] != '\0' && g_utf8_validate(found->name, -1, NULL) &&
+	    strlen(found->name) <= 64) {
+		g_free(building->name);
+		building->name = g_strdup(found->name);
+	}
+	rules = lf_server_estate_rules_new();
+	return lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(rules), account,
+	                                                  building, error);
+}
+
+static void
+lf_server_session_source_estate_init(LfServerEstateAuthorityInterface *iface)
+{
+	iface->verify_building = session_source_verify_building;
 }
 
 static void

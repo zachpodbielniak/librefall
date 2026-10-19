@@ -235,7 +235,7 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_CRAFT,   "(tua{sv})",   MARKET_ITEM_LIMIT, TRUE },
 	{ LF_ONLINE_OPCODE_CRAFT_REPLY, "(tuua{sv})", 512 * 1024, FALSE },
 	/* M18 (U18.3): the realm's estate */
-	{ LF_ONLINE_OPCODE_ESTATE,  "(tua{sv})",   4096, TRUE },
+	{ LF_ONLINE_OPCODE_ESTATE,  "(tua{sv})",   16 * 1024, TRUE },  /* one item state for load-wagon */
 	{ LF_ONLINE_OPCODE_ESTATE_REPLY, "(tuua{sv})", 256 * 1024, FALSE }
 };
 

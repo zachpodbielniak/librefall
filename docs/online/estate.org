@@ -19,7 +19,7 @@ The realm server (=librefall-server=, [[file:architecture.org][architecture.org]
 | =LrgMmoHoldings= | libregnum =src/mmo/lrg-mmo-holdings.h= ([[https://gitlab.com/copyleft-games/libregnum][libregnum]] =docs/modules/mmo/holdings.org=) | deeds, escrowed sales, leases settled per period, ventures with dividends: generic, written for this unit |
 | =LrgMmoMarket= | libregnum | the purses: the "coins" balance of every account, shared with U18.1's market |
 | =LfServerEstate= | =src/online/lf-server-estate.h= | the realm's estate: requests, the realm's prices, businesses, the warden, the sweep, the inboxes |
-| =LfServerEstateAuthority= | the same header | the interface that decides a building exists as a client describes it; =LfServerEstateRules= is M18's structural default |
+| =LfServerEstateAuthority= | the same header | the interface that decides a building exists as a client describes it; =LfServerEstateRules= is the structural default, =LfServerSessionSource= (M17's server session) the world's |
 | =LfOnlineEstate= | =src/online/lf-online-estate.h= | the client's service: requests with intents, retries, the last answers, the purse |
 | =lf.realty= | =src/scripting/lf-script-api-realty.c= | the script functions ([[file:../mods/scripting-api.org][scripting-api.org]]) |
 | the realty window | =src/ui/windows/online/lf-ui-realty-window.h= | the player's window: six tabs of rows and buttons over the same requests ([[file:../manual/online.org][manual/online.org]]) |
@@ -29,6 +29,10 @@ The realm server (=librefall-server=, [[file:architecture.org][architecture.org]
 Every amount is in the account's realm purse: the "coins" balance of =LrgMmoMarket= on the server's store.  U18.1's market deposits gold from a character into it and withdraws it again ([[file:../design/m18-contract.org][m18-contract.org]], seams); on this unit's branch alone the purse is filled by the trusted =lf_server_estate_grant()= (tests, administration).  Every estate answer carries ="purse"= (x), the coins left after the request.
 
 The realm's own purse is =realm-treasury= (=LF_SERVER_ESTATE_TREASURY=): it receives the realm's prices, its cut of sales, wages and losses of businesses, restocking and tow fees.
+
+* The authority
+
+Every =appraise= and =claim= first goes through the estate's =LfServerEstateAuthority=.  A realm without game data (no =arena2= key) uses =LfServerEstateRules=: the description's form and ranges, and a building type that is ever for sale.  A realm with its own ARENA2 (=librefall-server= with =arena2=, M17's server-run rooms) installs its =LfServerSessionSource= (=lf_server_estate_set_authority()=): the server's own headless session goes to the town at the building's map pixel (when it is elsewhere) and looks the building key up among the town's buildings (the location's building directory and M13's economy buildings: the facts =lf_online_estate_town_buildings()= reads in the player's game); the building's type, quality, region, town size and name are then the world's, whatever the client said, and the structural rules check what is left.  A map pixel without a town or a key the town does not have is =not-found=; a building never for sale is =refused=.  So a palace described as a cottage is appraised and claimed as the palace.
 
 * Deeds
 
@@ -60,7 +64,15 @@ An owner opens a venture on its business: =units= at a =unit-price=; the venture
 
 A player who leaves a wagon in the world (M10's steeds, [[file:../steeds/steeds.org][steeds/steeds.org]]) can leave it in the warden's care (=park-wagon=): the server records it where the player stands (the wagon must be within =warden-reach= of the player's authoritative position, in the player's room) and shows it to everyone in that room as a room object named after its owner, flagged warded, only while players are in the room (an empty room closes).  Nobody but the owner and the holders of its keys (=wagon-key=, at most eight) may open it, and only within reach (=open-wagon=; the warden turns everyone else away).  A wagon left longer than =warden-tow-hours= is towed to the yard: it disappears from the room and costs =warden-tow-fee= to take back (=retrieve-wagon=).  =unpark-wagon= takes a parked wagon back.  At most three wagons per account and 1024 per realm.
 
-The warden decides who may open a wagon; what is inside stays in the owner's game (the cargo of M10's wagons is part of the character's save), so a key holder learns that the warden lets it in, not what the cargo is.  Sharing the cargo itself needs characters held by the server (M17's realm characters).
+** The cargo (the M18 integration)
+
+What a parked wagon carries is the realm's to keep: the realty window's *Park* takes one of the player's own wagons (M10's steeds, [[file:../steeds/steeds.org][steeds/steeds.org]]: the player's wagons that are not stabled), parks it where the player stands and then sends each item of its cargo with =load-wagon=.  The server takes an item through the market's item authority (=lf_server_market_get_authority()=, [[file:market.org][market.org]]): =LfServerItemRules= validates it (every field, no gold, no quest items, the templates when the server has them), and once realm characters are the authority (U17.1's, installed by the M18 integration) the item is taken from the owner's realm character.  The item then lives in the warden record (=wagons= v2, [[file:state.org][state.org]]), not in a save: the game removes it from the wagon's cargo when the answer says the realm took it.  A load is held once per intent: a retry with the same intent is answered with the entry it made.
+
+The owner, and every holder of one of its keys standing within =warden-reach=, may =open-wagon= (the answer lists the cargo: entry ids and the items) and =take-cargo= one entry: the entry leaves the warden record first (written), then the item authority releases it to the taker and the answer carries the item, which the game puts into the pack.  The record keeps the last 16 takes with the taker and its intent, so a retried take is answered with the same item and nobody takes an item twice; an entry someone took is =not-found= for everyone else.  A towed wagon is shut until it is fetched.
+
+=unpark-wagon= and =retrieve-wagon= hand back what is still in the wagon: the record of it (the intent, the wagon, the items) replaces the account's last one and is written with the warden record before the items are released, so a retry with the same intent is answered with the same items, once the wagon is gone.  The game puts them back into the wagon's cargo (or into the pack when the wagon is no longer the player's).  The warden record is written at every change, so cargo survives a restart (=tests/test-online-estate.c=, =cargo=).
+
+Which store and why: the cargo is held in the warden record, not on the owner's realm character, because a parked wagon is shared (key holders take from it while the owner is away) and its goods must survive the owner's character being rewritten; the realm character is still the authority over what goes in and comes out (claims and releases).
 
 * The sweep
 
@@ -75,7 +87,7 @@ The warden decides who may open a wagon; what is inside stays in the owner's gam
 
 * The wire
 
-Two opcodes ([[file:protocol.org][protocol.org]]): =estate= (7, client, =(tua{sv})=: request id, =LfOnlineEstateAction=, arguments) and =estate-reply= (69, server, =(tuua{sv})=: the same id, the action, =LfOnlineEstateStatus=, the result).  A request's arguments are at most 24 flat values (booleans, integers, doubles, strings of at most 256 bytes) under keys of lowercase letters, digits and '-'; anything else is a protocol refusal.  Guests may =summary=, =market= and =appraise=; everything else is =unavailable= for them.  With =estate-enabled= off every request is =unavailable=.
+Two opcodes ([[file:protocol.org][protocol.org]]): =estate= (27, client, =(tua{sv})=, at most 16 KiB: request id, =LfOnlineEstateAction=, arguments) and =estate-reply= (100, server, =(tuua{sv})=: the same id, the action, =LfOnlineEstateStatus=, the result).  A request's arguments are at most 24 flat values (booleans, integers, doubles, strings of at most 256 bytes) under keys of lowercase letters, digits and '-', and one item state under =item= (=load-wagon=, checked by =lf_server_item_rules_check_state()=); anything else is a protocol refusal.  Guests may =summary=, =market= and =appraise=; everything else is =unavailable= for them.  With =estate-enabled= off every request is =unavailable=.
 
 | Action | Arguments | Result |
 |--------+-----------+--------|
@@ -100,9 +112,11 @@ Two opcodes ([[file:protocol.org][protocol.org]]): =estate= (7, client, =(tua{sv
 | =close-venture= | =venture=, =buyback= (x, optional), =intent= | |
 | =park-wagon= | =wagon= (u, the client's steed id), =kind= (s), =x=, =y=, =z= (d, the room's frame), =yaw= (d, optional) | =wagon= |
 | =wagon-key= | =wagon= (u), =account= (s), =grant= (b, default true) | |
-| =open-wagon= | =owner= (s), =wagon= (u) | =wagon=, or =message= |
-| =unpark-wagon= | =wagon= (u) | |
-| =retrieve-wagon= | =wagon= (u), =intent= | =room=, =fee= |
+| =open-wagon= | =owner= (s), =wagon= (u) | =wagon= (its view with =cargo=), or =message= |
+| =unpark-wagon= | =wagon= (u), =intent= | =cargo= (aa{sv}: =id= t, =item= a{sv}, the items handed back), =wagon= (u) |
+| =retrieve-wagon= | =wagon= (u), =intent= | =room=, =fee=, =cargo=, =wagon= |
+| =load-wagon= | =wagon= (u), =item= (a{sv}: an item state, the one nested value a request may carry), =name= (s), =slot= (s), =intent= | =cargo= (t, the entry), =wagon= (the view) |
+| =take-cargo= | =owner= (s), =wagon= (u), =cargo= (t), =intent= | =item= (a{sv}, a market item record), =cargo= (t) |
 
 A deed view: =deed=, =name=, =map-x=, =map-y=, =building-key=, =building-type=, =quality=, =region=, =town-type=, =owner=, =sale-price=, =sale-buyer=, =sale-expiry=, =lease= (=none=, =offered=, =active=), =tenant=, =rent=, =weeks=, =periods=, =settled=, =paid-until=, =deposit=, =arrears=, =owed=, =earned=, =business= (b).  Lists hold at most 200 entries.
 
@@ -124,8 +138,8 @@ A deed view: =deed=, =name=, =map-x=, =map-y=, =building-key=, =building-type=, 
 
 * What is left
 
-- The authority is structural: M18's server has no world data, so a cheating client could claim a palace described as a cottage (the facts are public and fixed by the first claim, so it shows).  M17's server-run rooms implement =LfServerEstateAuthority= against the real blocks.
+- A realm without its own ARENA2 keeps the structural authority: there a cheating client could claim a palace described as a cottage (the facts are public and fixed by the first claim, so it shows).  With =arena2= the server's session decides (above).
 - The purse is filled by U18.1's market deposits at integration (this branch: =lf_server_estate_grant()=).
 - The M13 windows show the single player's holdings; the online holdings have their own window (the realty window).
-- The warden guards access, not the cargo (above).
+- The cargo is only what the wagon carries when it is parked (or loaded with *Load* later); gold in a wagon stays the player's (the purse is the realm's way for coins).  The client removes a loaded item when the answer comes: a game that stops between a load and its answer keeps its copy, and a later *Load* is a new intent; with realm characters as the item authority that second claim fails (the character no longer holds the item), with the structural rules alone it would be held twice.  The client has no journal for wagon loads as the market's goods have (=LfOnlineGoods=); =lf_online_estate_retry()= resends a request with its intent while the game runs.
 - Player shops selling actual items to other players are U18.1's market listings under the shop's name (integration seam); the online business sells to the realm's customers through M13's demand model.

@@ -554,6 +554,9 @@ main(
 		lf_server_world_set_maps(lf_server_get_world(server),
 		                         lf_world_get_maps(lf_session_get_world(
 		                             lf_server_session_source_get_session(source))));
+		/* M18: the buildings players claim are the towns' real ones */
+		lf_server_estate_set_authority(lf_server_get_estate(server),
+		                               LF_SERVER_ESTATE_AUTHORITY(source));
 	}
 	if (!lf_server_start(server, &error)) {
 		g_printerr("librefall-server: %s\n", error->message);
