@@ -203,6 +203,8 @@ main(
 	else
 		g_printerr("# no Daggerfall data found; every test is skipped\n");
 
+	/* the isolated data dirs hold no GSettings schemas: no proxy resolver */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/arena2/online-exteriors/daggerfall", test_daggerfall);
 	return g_test_run();
