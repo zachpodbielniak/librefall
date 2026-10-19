@@ -263,6 +263,7 @@ lf_unity_asset_file_peek_name(
 #define LF_UNITY_CLASS_AUDIO_CLIP  (83)
 #define LF_UNITY_CLASS_MONO_SCRIPT (115)
 #define LF_UNITY_CLASS_ASSET_BUNDLE (142)
+#define LF_UNITY_CLASS_TEXTURE2D_ARRAY (187)  /* gaps G8 */
 
 /* a class name for listings ("Texture2D", ..., or NULL when unknown) */
 const gchar *

@@ -25,7 +25,9 @@ typedef enum {
 	LF_TEST_DFMOD_TEXT,      /* TextAsset: data */
 	LF_TEST_DFMOD_AUDIO,     /* AudioClip: data is the FSB5 bank */
 	LF_TEST_DFMOD_SCRIPT,    /* MonoScript */
-	LF_TEST_DFMOD_MESH       /* Mesh (only m_Name) */
+	LF_TEST_DFMOD_MESH,      /* Mesh (only m_Name) */
+	LF_TEST_DFMOD_TEXTURE_ARRAY  /* Texture2DArray (G8): format is the GraphicsFormat,
+	                              * width, height, depth, data inline */
 } LfTestDfmodKind;
 
 typedef struct {
@@ -37,6 +39,7 @@ typedef struct {
 	guint            height;
 	gboolean         streamed;   /* textures: pixels in the .resS node */
 	GBytes          *data;       /* pixels / text / FSB5 bank */
+	guint            depth;      /* texture arrays: layers */
 } LfTestDfmodAsset;
 
 typedef struct {

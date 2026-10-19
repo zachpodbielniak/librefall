@@ -61,6 +61,8 @@ GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
  * @height: sub-rectangle height (> 0)
  * @alpha_index: the palette index decoded fully transparent
  *   (%LF_TRANSPARENT_INDEX unless the source names another one)
+ * @dye: the Daggerfall Unity DyeColors value of a texture source drawn
+ *   for a dyed item (`?dye=N`), -1 for none (gaps G8)
  *
  * A parsed texture source string.  Every kind accepts an optional
  * `#x,y,w,h` suffix selecting a sub-rectangle of the image in its
@@ -79,7 +81,9 @@ GType lf_ui_texture_source_kind_get_type(void) G_GNUC_CONST;
  * before the rectangle: palette index N (0 .. 255) becomes the
  * transparent one instead of index 0, which is then opaque.  Daggerfall
  * Unity's `alternateAlphaIndex`, e.g. `classic:INFO01I0.IMG?alpha=12`
- * for the spellmaker.
+ * for the spellmaker.  Texture sources accept `?dye=N` (0 .. 255): a
+ * pack's `Textures/nnn_r-f_Dye.png` for that dye is drawn when there is
+ * one (a paper-doll item of a dye colour).
  *
  * Boxed; copy with lf_ui_texture_source_copy().
  */
@@ -96,6 +100,7 @@ typedef struct {
 	gint                   width;
 	gint                   height;
 	gint                   alpha_index;
+	gint                   dye;
 } LfUiTextureSource;
 
 GType lf_ui_texture_source_get_type(void) G_GNUC_CONST;

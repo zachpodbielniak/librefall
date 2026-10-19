@@ -152,7 +152,7 @@ tree_blob(Tree *t, GByteArray *out)
 }
 
 /* the type trees, one per class, in the order of class_ids below */
-static const gint32 class_ids[] = { 142, 28, 49, 83, 115, 43 };
+static const gint32 class_ids[] = { 142, 28, 49, 83, 115, 187, 43 };
 
 static void
 write_tree(gint32 class_id, guint32 version, GByteArray *out)
@@ -235,6 +235,31 @@ write_tree(gint32 class_id, guint32 version, GByteArray *out)
 		node(&t, 2, "UInt64", "m_Size", 8, 0, 0);
 		n_int(&t, 1, "m_CompressionFormat");
 		break;
+	case 187:
+		node(&t, 0, "Texture2DArray", "Base", -1, 0, 0x8000);
+		n_string(&t, 1, "m_Name");
+		n_int(&t, 1, "m_ColorSpace");
+		n_int(&t, 1, "m_Format");
+		n_int(&t, 1, "m_Width");
+		n_int(&t, 1, "m_Height");
+		n_int(&t, 1, "m_Depth");
+		n_int(&t, 1, "m_MipCount");
+		node(&t, 1, "unsigned int", "m_DataSize", 4, 0, 0);
+		node(&t, 1, "GLTextureSettings", "m_TextureSettings", -1, 0, 0);
+		n_int(&t, 2, "m_FilterMode");
+		n_int(&t, 2, "m_Aniso");
+		node(&t, 2, "float", "m_MipBias", 4, 0, 0);
+		n_int(&t, 2, "m_WrapU");
+		n_int(&t, 1, "m_UsageMode");
+		node(&t, 1, "bool", "m_IsReadable", 1, 0, 0x4000);
+		node(&t, 1, "TypelessData", "image data", -1, 0, 0x4001);
+		n_int(&t, 2, "size");
+		node(&t, 2, "UInt8", "data", 1, 0, 1);
+		node(&t, 1, "StreamingInfo", "m_StreamData", -1, 0, 0);
+		node(&t, 2, "unsigned int", "offset", 4, 0, 0);
+		node(&t, 2, "unsigned int", "size", 4, 0, 0);
+		n_string(&t, 2, "path");
+		break;
 	case 115:
 		node(&t, 0, "MonoScript", "Base", -1, 0, 0x8000);
 		n_string(&t, 1, "m_Name");
@@ -275,6 +300,7 @@ class_of(LfTestDfmodKind kind)
 	case LF_TEST_DFMOD_TEXT:    return 49;
 	case LF_TEST_DFMOD_AUDIO:   return 83;
 	case LF_TEST_DFMOD_SCRIPT:  return 115;
+	case LF_TEST_DFMOD_TEXTURE_ARRAY: return 187;
 	default:                    return 43;
 	}
 }
@@ -332,6 +358,28 @@ object_bytes(const LfTestDfmodAsset *a, GByteArray *ress, GByteArray *resource)
 			put(b, 0, 4, FALSE);
 			put_ustr(b, "", 0);
 		}
+		break;
+	case LF_TEST_DFMOD_TEXTURE_ARRAY:
+		put(b, 1, 4, FALSE);                  /* m_ColorSpace */
+		put(b, (guint64)(guint32)a->format, 4, FALSE);
+		put(b, a->width, 4, FALSE);
+		put(b, a->height, 4, FALSE);
+		put(b, a->depth, 4, FALSE);
+		put(b, 1, 4, FALSE);                  /* m_MipCount */
+		put(b, (guint64)n, 4, FALSE);         /* m_DataSize */
+		put(b, 0, 4, FALSE);
+		put(b, 1, 4, FALSE);
+		put(b, 0, 4, FALSE);
+		put(b, 1, 4, FALSE);
+		put(b, 0, 4, FALSE);                  /* m_UsageMode */
+		put(b, 0, 1, FALSE);
+		align(b, 4);
+		put(b, (guint64)n, 4, FALSE);
+		g_byte_array_append(b, data, (guint)n);
+		align(b, 4);
+		put(b, 0, 4, FALSE);
+		put(b, 0, 4, FALSE);
+		put_ustr(b, "", 0);
 		break;
 	case LF_TEST_DFMOD_TEXT:
 		put_ustr(b, (const gchar *)data, n);
