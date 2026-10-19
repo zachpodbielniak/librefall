@@ -743,6 +743,10 @@ static const DefaultBinding default_bindings[] = {
 	{ "ui-nav-right",       { "PadRight", NULL } },
 	{ "ui-tab-previous",    { "PadLB", NULL } },
 	{ "ui-tab-next",        { "PadRB", NULL } },
+	/* M21 integration: held, a pad compares an item tooltip with what is
+	 * worn (the item-tooltip-compare action for the window mode, where
+	 * only the "ui-" actions read the pad) */
+	{ "ui-compare",         { "PadLT", NULL } },
 	/* M8 (U8.3): the first action bar's buttons and pages; they act only
 	 * with ui.action-bars (the other bars' buttons start unbound) */
 	{ "action-bar-1-1",     { "1", NULL } },

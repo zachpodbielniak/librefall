@@ -236,6 +236,8 @@ Names are the Xbox ones; the other families' glyphs for the same button are in t
 | RB held + A, B, X, Y | action bar 1, buttons 9 to 12 | =action-bar-1-9= .. =action-bar-1-12= |
 | RB held + d-pad right / left | next / previous action bar page | =action-bar-page-next=, =action-bar-page-previous= |
 | RB held + d-pad up / down | character sheet / rest | =character-sheet=, =rest= |
+| RB held + View | photo mode | =photo-mode= |
+| LB held + View | resurrect (a ghost, =death.mode spirit=) | =spirit= |
 
 "Held + button" is a chord: a binding written =PadLB+PadA= ("Pad" names are the Xbox positions; the key binding window takes chords too).  While a chord is held its button does not also act on its own, so LB and A fire the action bar button, not a jump.
 
@@ -267,6 +269,7 @@ Every window can be driven by the pad, with a gold focus ring (the left stick st
 | =ui-middle-click= | X / Square | middle-click it |
 | =ui-back= | B / Circle | close the top window |
 | =ui-tab-previous=, =ui-tab-next= | LB, RB (L1, R1) | switch to the previous or next tab of the window (windows without tabs page with PageUp and PageDown) |
+| =ui-compare= | LT (L2) held | compare the item tooltip under the ring or pointer with what is worn (=ui.item-tooltips=; Shift's role on the keyboard) |
 
 While a window is open the pad's buttons are the window's: the d-pad that opens the inventory in the world moves the ring in it instead, and no other pad binding acts until the window closes.  While a pad is in use and a window is open the bottom of the screen reads the prompts of the connected family ("Cross Select  Circle Back  L1 / R1 Tabs"; =controller.prompts=).
 

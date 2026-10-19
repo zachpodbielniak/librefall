@@ -81,6 +81,7 @@ Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =Joystic
 | ui-click, ui-right-click, ui-middle-click, ui-back | PadA, PadY, PadX, PadB | the pad's window pointer: its buttons and Escape (M7, DFU JoystickUIActions) |
 | ui-nav-up, ui-nav-down, ui-nav-left, ui-nav-right | PadUp, PadDown, PadLeft, PadRight | the focus ring of the pad's window navigation: the d-pad (M21, U21.1; [[file:controller.org][controller.org]], [[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]]) |
 | ui-tab-previous, ui-tab-next | PadLB, PadRB | the bumpers cycle a window's tabs (M21, U21.1) |
+| ui-compare | PadLT | held: the item tooltips compare with what is worn (M21 integration; the "ui-" prefix keeps it live while a window has the pad) |
 | camera-zoom-in, camera-zoom-out | (none) | one notch of the camera zoom (M8, U8.4; [[file:camera.org][camera.org]]) |
 | quick-loot-take, quick-loot-take-all | Y, P | the quick-loot plaque: take the selected item, take everything (M8, U8.4; =ui.quick-loot=) |
 | quick-loot-next, quick-loot-previous | PageDown, PageUp | the plaque's selection (M8) |

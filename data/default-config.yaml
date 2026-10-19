@@ -1244,6 +1244,7 @@ input:
   turn-right: ["Right"]
   ui-back: ["PadB"]
   ui-click: ["PadA"]
+  ui-compare: ["PadLT"]
   ui-middle-click: ["PadX"]
   ui-nav-down: ["PadDown"]
   ui-nav-left: ["PadLeft"]

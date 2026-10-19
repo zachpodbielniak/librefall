@@ -561,7 +561,11 @@ static const struct {
 	{ "ui-nav-left",       "dpad-left" },
 	{ "ui-nav-right",      "dpad-right" },
 	{ "ui-tab-previous",   "page-previous" },
-	{ "ui-tab-next",       "page-next" }
+	{ "ui-tab-next",       "page-next" },
+	/* M21 integration: the other units' pad seams */
+	{ "ui-compare",        "trigger-left" },
+	{ "photo-mode",        "page-next+view" },
+	{ "spirit",            "page-previous+view" }
 };
 
 const gchar * const *

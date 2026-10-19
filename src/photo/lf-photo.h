@@ -199,6 +199,32 @@ void
 lf_photo_apply_config(LfPhoto *self);
 
 /**
+ * lf_photo_get_choices_file:
+ * @self: an #LfPhoto
+ *
+ * Returns: (nullable): the YAML file the panel's look, lens and frame
+ *   are kept in between runs (the active profile's
+ *   photo.yaml for a session's photo mode), %NULL for none
+ */
+const gchar *
+lf_photo_get_choices_file(LfPhoto *self);
+
+/**
+ * lf_photo_set_choices_file:
+ * @self: an #LfPhoto
+ * @path: (nullable): the file, %NULL to keep nothing
+ *
+ * Sets where the panel's choices are kept: read on the next entering
+ * (once per file), written on every leaving.  A missing file changes
+ * nothing; a broken one is reported and changes nothing.
+ */
+void
+lf_photo_set_choices_file(
+	LfPhoto     *self,
+	const gchar *path
+);
+
+/**
  * lf_photo_get_can_freeze:
  * @self: an #LfPhoto
  *

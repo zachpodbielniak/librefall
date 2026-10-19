@@ -189,7 +189,9 @@ static const struct {
 	{ "ui-nav-left", "Focus left", "gamepad" },
 	{ "ui-nav-right", "Focus right", "gamepad" },
 	{ "ui-tab-previous", "Previous tab", "gamepad" },
-	{ "ui-tab-next", "Next tab", "gamepad" }
+	{ "ui-tab-next", "Next tab", "gamepad" },
+	/* M21 integration: the item tooltips' comparison held by the pad */
+	{ "ui-compare", "Compare an item tooltip (held)", "gamepad" }
 };
 
 struct _LfKeyBindings {

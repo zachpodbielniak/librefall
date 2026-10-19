@@ -31,7 +31,7 @@ Detection (libregnum): the USB ids first (the real source reads them from Linux 
 - *chords*: a binding may be written =PadLB+PadA= (=lf_input_parse_binding()=): two different gamepad buttons, the first held.  An active chord claims its button: a plain binding of the same button reads as up while the chord is held, so LB and A fire the action bar button and not a jump.  Chord names are accepted by =lf_key_bindings_bind()= and the key binding window, and count as gamepad keys (=lf_key_bindings_key_is_gamepad()=).
 - *the window mode* (=lf_input_set_pad_ui_mode()=): while a window or a menu is up the game sets it, and every gamepad binding of an action whose name does not start with "ui-" reads as not held.  The d-pad that opens the inventory in the world is the focus ring's in a window; keyboard and mouse bindings are not affected.
 
-The six new actions =ui-nav-up=, =ui-nav-down=, =ui-nav-left=, =ui-nav-right=, =ui-tab-previous= and =ui-tab-next= are bound to the d-pad and the bumpers in the defaults and listed in the key binding window's "Gamepad" group.
+The six new actions =ui-nav-up=, =ui-nav-down=, =ui-nav-left=, =ui-nav-right=, =ui-tab-previous= and =ui-tab-next= are bound to the d-pad and the bumpers in the defaults and listed in the key binding window's "Gamepad" group.  The M21 integration added =ui-compare= (PadLT held: the item tooltips' comparison, [[file:../items/tooltips.org][items/tooltips.org]]), and the preset binds =photo-mode= to RB held + View and =spirit= to LB held + View; inside photo mode the pad's window buttons drive the camera and the panel ([[file:../manual/photo-mode.org][manual/photo-mode.org]]).
 
 * In the game window
 

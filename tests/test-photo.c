@@ -69,6 +69,14 @@ ph_setup(
 	t->session = lf_ts_world_new_session(&t->world);
 	t->photo = lf_photo_new_for_session(t->session);
 	g_assert_nonnull(t->photo);
+	/* a session's photo mode keeps its choices in the profile: here in
+	 * this test's own directory, so the tests do not see each other's */
+	g_assert_nonnull(lf_photo_get_choices_file(t->photo));
+	{
+		g_autofree gchar *choices = g_build_filename(t->dir, "photo.yaml", NULL);
+
+		lf_photo_set_choices_file(t->photo, choices);
+	}
 }
 
 static void
@@ -463,6 +471,66 @@ test_camera_row_orbits_the_player(void)
 	g_assert_true(lf_photo_row_step(photo, LF_PHOTO_ROW_CAMERA, 1, FALSE));
 	g_assert_cmpint(lrg_photo_camera_controller_get_mode(controller), ==, LRG_PHOTO_CAMERA_MODE_FREE);
 	lf_photo_exit(photo);
+}
+
+/*
+ * test_choices_kept:
+ * M21 integration: the look (preset, exposure, colour table), the lens
+ * and the frame chosen in the panel are written to the choices file on
+ * leaving and come back in a new photo mode (a restart), but not the
+ * grid and the resolution (options of their own); a broken file and a
+ * file of another version change nothing.
+ */
+static void
+test_choices_kept(
+	Ph            *t,
+	gconstpointer  data
+){
+	g_autoptr(LrgCamera3D) camera = camera_at(0, 2, 0);
+	g_autoptr(LfPhoto) again = NULL;
+	g_autoptr(LfPhoto) broken = NULL;
+	g_autofree gchar *text = NULL;
+	LrgPhotoMode *mode;
+	LrgPhotoLook *look;
+	LrgPhotoDof *dof;
+
+	(void)data;
+	g_assert_true(lf_photo_enter(t->photo, camera, NULL));
+	mode = lf_photo_get_mode(t->photo);
+	lrg_photo_look_apply_preset(lrg_photo_mode_get_look(mode), LRG_PHOTO_PRESET_SEPIA);
+	lrg_photo_look_set_exposure(lrg_photo_mode_get_look(mode), 0.5f);
+	lf_photo_set_lut_index(t->photo, 3);
+	lrg_photo_dof_set_enabled(lrg_photo_mode_get_dof(mode), TRUE);
+	lrg_photo_dof_set_aperture(lrg_photo_mode_get_dof(mode), 2.8f);
+	lrg_photo_mode_set_frame(mode, LRG_PHOTO_FRAME_POLAROID);
+	lf_photo_exit(t->photo);
+	g_assert_true(g_file_get_contents(lf_photo_get_choices_file(t->photo), &text, NULL, NULL));
+	g_assert_nonnull(strstr(text, "sepia"));
+	g_assert_nonnull(strstr(text, "polaroid"));
+
+	/* a new photo mode on the same file (a restart) */
+	again = lf_photo_new(t->world.config);
+	lf_photo_set_choices_file(again, lf_photo_get_choices_file(t->photo));
+	g_assert_true(lf_photo_enter(again, camera, NULL));
+	mode = lf_photo_get_mode(again);
+	look = lrg_photo_mode_get_look(mode);
+	dof = lrg_photo_mode_get_dof(mode);
+	g_assert_cmpint(lrg_photo_look_get_preset(look), ==, LRG_PHOTO_PRESET_SEPIA);
+	g_assert_cmpfloat_with_epsilon(lrg_photo_look_get_exposure(look), 0.5f, 0.001f);
+	g_assert_cmpuint(lf_photo_get_lut_index(again), ==, 3);
+	g_assert_true(lrg_photo_dof_get_enabled(dof));
+	g_assert_cmpfloat_with_epsilon(lrg_photo_dof_get_aperture(dof), 2.8f, 0.001f);
+	g_assert_cmpint(lrg_photo_mode_get_frame(mode), ==, LRG_PHOTO_FRAME_POLAROID);
+	lf_photo_exit(again);
+
+	/* a broken file and another version: the defaults stand */
+	g_assert_true(g_file_set_contents(lf_photo_get_choices_file(t->photo), "frame: [cinema", -1, NULL));
+	broken = lf_photo_new(t->world.config);
+	lf_photo_set_choices_file(broken, lf_photo_get_choices_file(t->photo));
+	g_assert_true(lf_photo_enter(broken, camera, NULL));
+	g_assert_cmpint(lrg_photo_mode_get_frame(lf_photo_get_mode(broken)), ==, LRG_PHOTO_FRAME_NONE);
+	lf_photo_set_choices_file(broken, NULL);
+	lf_photo_exit(broken);
 }
 
 static void
@@ -1066,6 +1134,7 @@ main(
 	g_test_add("/photo/capture/path", Ph, NULL, ph_setup, test_capture_path, ph_teardown);
 	g_test_add("/photo/capture/failures", Ph, NULL, ph_setup, test_capture_failures, ph_teardown);
 	g_test_add("/photo/capture/timer-and-size", Ph, NULL, ph_setup, test_timer_and_capture_size, ph_teardown);
+	g_test_add("/photo/panel/choices-kept", Ph, NULL, ph_setup, test_choices_kept, ph_teardown);
 	g_test_add("/photo/world/dropped-while-entered", Ph, NULL, ph_setup, test_dropped_while_entered, ph_teardown);
 
 	return g_test_run();

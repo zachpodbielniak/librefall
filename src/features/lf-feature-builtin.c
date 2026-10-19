@@ -266,6 +266,11 @@ hud_draw(
 	 * on its art (the modern skin fills the screen's height) */
 	if (lf_game_get_ui(game) != NULL && lf_ui_windows_any_open(lf_game_get_ui(game)))
 		return FALSE;
+	/* M21 integration: photo mode's view (and a hidden HUD) shows no
+	 * debug line */
+	if (lf_hook_event_get_boolean(event, "photo", FALSE) ||
+	    lf_hook_event_get_boolean(event, "hud-hidden", FALSE))
+		return FALSE;
 
 	text = grl_color_new(230, 220, 180, 255);
 	line = g_strdup_printf("%s  |  %s  |  %u flats",

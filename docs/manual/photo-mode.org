@@ -22,6 +22,8 @@ With the mouse locked (as when playing):
 - the mouse wheel and Page Up / Page Down zoom, =[= and =]= roll, Home puts the camera back where it started;
 - Enter takes the photo.
 
+With a gamepad (the window buttons of [[file:controls.org][controls.org]]): the confirm button (A, Cross) takes the photo, the d-pad up and down zooms, the bumpers roll, Y (Triangle) hands the pointer to the panel and back, and B (Circle) leaves.  On the panel the d-pad chooses a row and changes it (left less, right more) and the confirm button acts on the chosen row; moving the right stick brings the UI pointer back.  The one-click controller setup binds =photo-mode= to the right bumper held with View (Back, Share).
+
 Tab hands the pointer to the panel (the list of controls at the right of the screen) and back.  With the pointer free, hover and click a row (left part: less, right part: more, middle: do it), or use the arrow keys and Enter; the gamepad's UI pointer works too.  The panel's rows are described in [[file:../photo/panel.org][photo/panel.org]]:
 
 - *Camera*: free, or orbit the player (forward and back then zoom, sideways pans, the mouse swings you round);
@@ -32,6 +34,8 @@ Tab hands the pointer to the panel (the list of controls at the right of the scr
 - *Frame* (thin, wide, polaroid, cinema bars) and *grid* (thirds, golden ratio, cross, diagonals); the frame is in the photo, the grid is not;
 - *Game HUD*, *resolution* (x1, x2, x4) and the *self timer*.
 
+The look, the lens and the frame you leave photo mode with are there again the next time, also after a restart (the profile's =photo.yaml=); the grid and the resolution start from their options each time you start the game.
+
 The camera stays within =photo.max-distance= metres of you (60 by default; 0 is no limit) and is stopped by walls and the ground (=photo.collision=; turn it off to fly through them).
 
 * Photos
@@ -40,4 +44,4 @@ The shutter renders one more frame at the chosen resolution (a x4 photo of a 192
 
 The PNG carries text entries (the game and its version, the in-game date and time, where you were standing, the camera's position, angles and field of view, the grade, the lens when the depth of field is on, the hour and weather you set); =exiftool= or ImageMagick's =identify -verbose= show them.  Everything about photo mode is in [[file:../photo/00_index.org][photo/00_index.org]].
 
-What it cannot do (yet): pose or change the expression of your character, drive the panel with the gamepad's buttons (only its sticks and UI pointer), or save anything but PNG.
+What it cannot do (yet): pose or change the expression of your character, or save anything but PNG.

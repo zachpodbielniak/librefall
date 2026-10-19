@@ -12,9 +12,14 @@
 #include "librefall.h"
 #include "physics/lf-physics-private.h"
 
+#include <errno.h>
 #include <math.h>
 #include <string.h>
+#include <glib/gstdio.h>
+#include <yaml-glib.h>
 
+#define CHOICES_FILE         "photo.yaml"
+#define CHOICES_FILE_VERSION (1)
 #define PHOTO_DATA_KEY "lf-photo"
 
 /* what a panel step changes */
@@ -92,6 +97,11 @@ struct _LfPhoto {
 
 	guint         lut_index;
 	LrgColorLut  *luts[LF_LOOK_LUT_COUNT];
+
+	/* M21 integration: the look, lens and frame of the last time, read from the profile's photo.yaml on the first entering
+	 * of a run and written on every leaving */
+	gboolean      choices_loaded;
+	gchar        *choices_file;    /* NULL: nothing kept */
 
 	gdouble       flash;
 	gchar        *message;
@@ -438,6 +448,7 @@ static void
 lf_photo_finalize(GObject *object)
 {
 	g_free(LF_PHOTO(object)->message);
+	g_free(LF_PHOTO(object)->choices_file);
 	G_OBJECT_CLASS(lf_photo_parent_class)->finalize(object);
 }
 
@@ -491,6 +502,8 @@ lf_photo_new_for_session(LfSession *session)
 	self = lf_photo_new(lf_session_get_config(session));
 	self->session = session;
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+	/* M21 integration: the panel's choices live in the active profile */
+	self->choices_file = lf_profile_build_data_path(lf_profile_get_active(), CHOICES_FILE);
 	g_object_set_data_full(G_OBJECT(session), PHOTO_DATA_KEY, self, g_object_unref);
 	return self;
 }
@@ -616,6 +629,196 @@ lf_photo_is_hud_hidden(LfPhoto *self)
 
 /* --- entering and leaving --- */
 
+/* =========================================================================
+ * M21 integration: the panel's choices kept between runs
+ * ========================================================================= */
+
+
+const gchar *
+lf_photo_get_choices_file(LfPhoto *self)
+{
+	g_return_val_if_fail(LF_IS_PHOTO(self), NULL);
+
+	return self->choices_file;
+}
+
+void
+lf_photo_set_choices_file(
+	LfPhoto     *self,
+	const gchar *path
+){
+	g_return_if_fail(LF_IS_PHOTO(self));
+
+	g_free(self->choices_file);
+	self->choices_file = g_strdup(path);
+	/* a new file is read on the next entering */
+	self->choices_loaded = FALSE;
+}
+
+/* an enum member of @root by its nick, @fallback when missing or unknown */
+static gint
+choices_enum(
+	YamlMapping *root,
+	const gchar *key,
+	GType        type,
+	gint         fallback
+){
+	const gchar *nick;
+	gint value;
+
+	if (!yaml_mapping_has_member(root, key))
+		return fallback;
+	nick = yaml_mapping_get_string_member(root, key);
+	if (nick == NULL || !lf_enum_from_nick(type, nick, &value))
+		return fallback;
+	return value;
+}
+
+/* a number of @root clamped to [@low, @high], @fallback when missing */
+static gdouble
+choices_double(
+	YamlMapping *root,
+	const gchar *key,
+	gdouble      low,
+	gdouble      high,
+	gdouble      fallback
+){
+	gdouble value;
+
+	if (!yaml_mapping_has_member(root, key))
+		return fallback;
+	value = yaml_mapping_get_double_member(root, key);
+	if (!isfinite(value))
+		return fallback;
+	return CLAMP(value, low, high);
+}
+
+/*
+ * load_choices:
+ * Applies the profile's photo.yaml to the mode: the grade (the preset,
+ * then exposure, contrast, saturation, vignette and grain), the colour
+ * look, the lens (depth of field, focus, aperture) and the frame.  A
+ * missing file changes nothing; a broken one is reported (a message, not
+ * a warning: the user's file) and changes nothing.  Every value is
+ * clamped.
+ */
+static void
+load_choices(LfPhoto *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(YamlParser) parser = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	LrgPhotoLook *look;
+	LrgPhotoDof *dof;
+	YamlMapping *root;
+	YamlNode *node;
+	gsize length;
+
+	path = g_strdup(self->choices_file);
+	if (path == NULL || !g_file_get_contents(path, &text, &length, NULL))
+		return;
+	parser = yaml_parser_new();
+	if (!yaml_parser_load_from_data(parser, text, (gssize)length, &error)) {
+		g_message("photo mode: %s: %s", path, error->message);
+		return;
+	}
+	node = yaml_parser_get_root(parser);
+	if (node == NULL || yaml_node_get_node_type(node) != YAML_NODE_MAPPING) {
+		g_message("photo mode: %s: not a mapping", path);
+		return;
+	}
+	root = yaml_node_get_mapping(node);
+	if (yaml_mapping_has_member(root, "version") &&
+	    yaml_mapping_get_int_member(root, "version") != CHOICES_FILE_VERSION) {
+		g_message("photo mode: %s: version %" G_GINT64_FORMAT " (expected %d)", path,
+		          (gint64)yaml_mapping_get_int_member(root, "version"), CHOICES_FILE_VERSION);
+		return;
+	}
+
+	/* the grade: the preset first, then the sliders the panel moved */
+	look = lrg_photo_mode_get_look(self->mode);
+	lrg_photo_look_apply_preset(look, (LrgPhotoPreset)choices_enum(root, "preset", LRG_TYPE_PHOTO_PRESET,
+	                                                               (gint)lrg_photo_look_get_preset(look)));
+	lrg_photo_look_set_exposure(look, (gfloat)choices_double(root, "exposure", -4.0, 4.0,
+	                                                         lrg_photo_look_get_exposure(look)));
+	lrg_photo_look_set_contrast(look, (gfloat)choices_double(root, "contrast", 0.0, 4.0,
+	                                                         lrg_photo_look_get_contrast(look)));
+	lrg_photo_look_set_saturation(look, (gfloat)choices_double(root, "saturation", 0.0, 4.0,
+	                                                           lrg_photo_look_get_saturation(look)));
+	lrg_photo_look_set_vignette(look, (gfloat)choices_double(root, "vignette", 0.0, 1.0,
+	                                                         lrg_photo_look_get_vignette(look)));
+	lrg_photo_look_set_grain(look, (gfloat)choices_double(root, "grain", 0.0, 1.0,
+	                                                      lrg_photo_look_get_grain(look)));
+	if (yaml_mapping_has_member(root, "lut"))
+		lf_photo_set_lut_index(self, (guint)CLAMP(yaml_mapping_get_int_member(root, "lut"), 0,
+		                                          (gint64)lf_photo_get_lut_count() - 1));
+
+	/* the lens */
+	dof = lrg_photo_mode_get_dof(self->mode);
+	if (yaml_mapping_has_member(root, "depth-of-field"))
+		lrg_photo_dof_set_enabled(dof, yaml_mapping_get_boolean_member(root, "depth-of-field"));
+	lrg_photo_dof_set_focus_distance(dof, (gfloat)choices_double(root, "focus", 0.1, 1000.0,
+	                                                             lrg_photo_dof_get_focus_distance(dof)));
+	lrg_photo_dof_set_aperture(dof, (gfloat)choices_double(root, "aperture", 0.5, 64.0,
+	                                                       lrg_photo_dof_get_aperture(dof)));
+
+	/* the frame (the grid and the resolution are photo.grid and
+	 * photo.capture-scale, options of their own) */
+	lrg_photo_mode_set_frame(self->mode, (LrgPhotoFrame)choices_enum(root, "frame", LRG_TYPE_PHOTO_FRAME,
+	                                                                 (gint)lrg_photo_mode_get_frame(self->mode)));
+}
+
+/*
+ * save_choices:
+ * Writes what load_choices() reads into the profile's photo.yaml.  A
+ * failure is reported, never fatal: photo mode works without the file.
+ */
+static void
+save_choices(LfPhoto *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(YamlMapping) root = NULL;
+	g_autoptr(YamlNode) root_node = NULL;
+	g_autoptr(YamlGenerator) generator = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *data = NULL;
+	LrgPhotoLook *look;
+	LrgPhotoDof *dof;
+	gsize length;
+
+	path = g_strdup(self->choices_file);
+	if (path == NULL)
+		return;
+	look = lrg_photo_mode_get_look(self->mode);
+	dof = lrg_photo_mode_get_dof(self->mode);
+	root = yaml_mapping_new();
+	yaml_mapping_set_int_member(root, "version", CHOICES_FILE_VERSION);
+	yaml_mapping_set_string_member(root, "preset",
+	                               lf_enum_to_nick(LRG_TYPE_PHOTO_PRESET, (gint)lrg_photo_look_get_preset(look)));
+	yaml_mapping_set_double_member(root, "exposure", lrg_photo_look_get_exposure(look));
+	yaml_mapping_set_double_member(root, "contrast", lrg_photo_look_get_contrast(look));
+	yaml_mapping_set_double_member(root, "saturation", lrg_photo_look_get_saturation(look));
+	yaml_mapping_set_double_member(root, "vignette", lrg_photo_look_get_vignette(look));
+	yaml_mapping_set_double_member(root, "grain", lrg_photo_look_get_grain(look));
+	yaml_mapping_set_int_member(root, "lut", (gint64)self->lut_index);
+	yaml_mapping_set_boolean_member(root, "depth-of-field", lrg_photo_dof_get_enabled(dof));
+	yaml_mapping_set_double_member(root, "focus", lrg_photo_dof_get_focus_distance(dof));
+	yaml_mapping_set_double_member(root, "aperture", lrg_photo_dof_get_aperture(dof));
+	yaml_mapping_set_string_member(root, "frame",
+	                               lf_enum_to_nick(LRG_TYPE_PHOTO_FRAME, (gint)lrg_photo_mode_get_frame(self->mode)));
+	root_node = yaml_node_new_mapping(root);
+	generator = yaml_generator_new();
+	yaml_generator_set_root(generator, root_node);
+	data = yaml_generator_to_data(generator, &length, &error);
+	dir = g_path_get_dirname(path);
+	if (data == NULL || g_mkdir_with_parents(dir, 0700) != 0 ||
+	    !g_file_set_contents(path, data, (gssize)length, error == NULL ? &error : NULL))
+		g_warning("photo mode: cannot keep the panel's choices in %s: %s", path,
+		          error != NULL ? error->message : g_strerror(errno));
+}
+
 gboolean
 lf_photo_enter(
 	LfPhoto      *self,
@@ -643,6 +846,12 @@ lf_photo_enter(
 	/* the HUD option (hide-hud off) is applied after the host hid it */
 	if (config_bool(self, "photo-hide-hud", TRUE) == FALSE)
 		lrg_photo_mode_set_hud_visible(self->mode, TRUE);
+	/* M21 integration: the last run's choices, once per run (later
+	 * enterings keep what the panel holds) */
+	if (!self->choices_loaded) {
+		self->choices_loaded = TRUE;
+		load_choices(self);
+	}
 	self->flash = 0.0;
 	set_message(self, NULL);
 	return TRUE;
@@ -664,6 +873,9 @@ lf_photo_exit(LfPhoto *self)
 	self->frozen = FALSE;
 	self->hud_hidden = FALSE;
 	self->exiting = FALSE;
+	/* M21 integration: the look, lens and frame are there again next
+	 * time, also after a restart */
+	save_choices(self);
 }
 
 void

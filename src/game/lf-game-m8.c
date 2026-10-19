@@ -324,6 +324,10 @@ lf_game_input_m8(
 			lf_item_tooltips_set_compare_held(tooltips, "keyboard", shift);
 			lf_item_tooltips_set_compare_held(tooltips, "action",
 			                                  lf_input_is_down(game->input, "item-tooltip-compare"));
+			/* M21 integration (U21.1 -> U21.3): the pad's ui-compare (LT),
+			 * which still reads while a window has the pad */
+			lf_item_tooltips_set_compare_held(tooltips, "pad",
+			                                  lf_input_is_down(game->input, "ui-compare"));
 		}
 	}
 	lf_ui_hud_layout_window_set_pointer(game->ui, x / scale, y / scale);

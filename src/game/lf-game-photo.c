@@ -15,7 +15,11 @@
  *    shoots (or, with the pointer free, acts on the panel's row), Escape
  *    leaves.  The panel takes the pointer (and the pad's UI pointer, the
  *    same one the menus use) and the arrow keys, Enter and Home while the
- *    pointer is free.
+ *    pointer is free.  The pad's window buttons do the same (M21
+ *    integration, U21.1 -> U21.5): Y (ui-right-click) is Tab, B (ui-back)
+ *    leaves; flying, A (ui-click) shoots, the bumpers roll and the d-pad
+ *    zooms up and down; on the panel the d-pad chooses and changes and A
+ *    acts on the chosen row unless the stick's pointer is out.
  *  - the view: the 3D pass always draws into a render target of its own
  *    in photo mode (the grade, the vignette and grain and the depth of
  *    field are post passes); with the depth of field on it draws into a
@@ -30,6 +34,7 @@
  */
 
 #include "lf-game-private.h"
+#include "online/lf-feature-online-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -144,6 +149,18 @@ enter(LfGame *game)
 	gfloat aim[3];
 
 	photo = lf_photo_new_for_session(game->session);
+	/* M21 integration (U21.5 -> M16): on a realm the world is the
+	 * server's and runs on: photo mode only detaches the camera */
+	{
+		LfOnlineClient *client;
+		LfOnlineState online;
+
+		client = (LfOnlineClient *)g_object_get_data(G_OBJECT(game->session), LF_FEATURE_ONLINE_CLIENT_KEY);
+		online = client != NULL ? lf_online_client_get_state(client) : LF_ONLINE_STATE_OFFLINE;
+		lf_photo_set_can_freeze(photo, online != LF_ONLINE_STATE_ONLINE &&
+		                               online != LF_ONLINE_STATE_CONNECTING &&
+		                               online != LF_ONLINE_STATE_AUTHENTICATING);
+	}
 	state = photo_state(game);
 	state->saved_rig_mode = lf_camera_rig_get_mode(game->rig);
 	lf_camera_rig_set_mode(game->rig, LF_CAMERA_MODE_THIRD_PERSON);
@@ -256,18 +273,21 @@ panel_input(
 	refresh_rows(photo, state);
 	fast = lf_input_is_down(game->input, "run");
 
-	/* the keys: the arrows choose and change, Enter acts, Home resets the camera */
-	if (grl_input_is_key_pressed(GRL_KEY_DOWN) && state->rows_n > 0)
+	/* the keys (and the pad's d-pad): the arrows choose and change,
+	 * Enter acts, Home resets the camera */
+	if ((grl_input_is_key_pressed(GRL_KEY_DOWN) || lf_input_was_pressed(game->input, "ui-nav-down")) &&
+	    state->rows_n > 0)
 		state->selected = (state->selected + 1) % (guint)state->rows_n;
-	if (grl_input_is_key_pressed(GRL_KEY_UP) && state->rows_n > 0)
+	if ((grl_input_is_key_pressed(GRL_KEY_UP) || lf_input_was_pressed(game->input, "ui-nav-up")) &&
+	    state->rows_n > 0)
 		state->selected = (state->selected + (guint)state->rows_n - 1) % (guint)state->rows_n;
 	if (state->rows_n > 0) {
 		LfPhotoRow row;
 
 		row = state->rows[state->selected];
-		if (grl_input_is_key_pressed(GRL_KEY_LEFT))
+		if (grl_input_is_key_pressed(GRL_KEY_LEFT) || lf_input_was_pressed(game->input, "ui-nav-left"))
 			(void)lf_photo_row_step(photo, row, -1, fast);
-		if (grl_input_is_key_pressed(GRL_KEY_RIGHT))
+		if (grl_input_is_key_pressed(GRL_KEY_RIGHT) || lf_input_was_pressed(game->input, "ui-nav-right"))
 			(void)lf_photo_row_step(photo, row, 1, fast);
 		if (grl_input_is_key_pressed(GRL_KEY_ENTER) || grl_input_is_key_pressed(GRL_KEY_KP_ENTER))
 			(void)lf_photo_row_activate(photo, row);
@@ -277,6 +297,13 @@ panel_input(
 	 * the right third up, the middle (and a button anywhere) acts; the
 	 * wheel steps the row under it */
 	panel_pointer(game, &x, &y, &pressed);
+	/* the pad's confirm button with the stick's pointer away: the chosen row */
+	if (pressed && !game->pad_pointer && lf_input_get_last_device(game->input) == LF_INPUT_DEVICE_GAMEPAD &&
+	    lf_input_was_pressed(game->input, "ui-click")) {
+		if (state->rows_n > 0)
+			(void)lf_photo_row_activate(photo, state->rows[state->selected]);
+		return;
+	}
 	wheel = grl_input_get_mouse_wheel_move();
 	if (x >= state->panel_rect[0] && x < state->panel_rect[0] + state->panel_rect[2] &&
 	    y >= state->row_top && state->row_height > 0.0f && state->rows_n > 0) {
@@ -317,7 +344,9 @@ camera_keys(
 ){
 	gfloat wheel;
 
-	if (grl_input_is_key_pressed(GRL_KEY_ENTER) || grl_input_is_key_pressed(GRL_KEY_KP_ENTER)) {
+	/* Enter, or the pad's confirm button, shoots */
+	if (grl_input_is_key_pressed(GRL_KEY_ENTER) || grl_input_is_key_pressed(GRL_KEY_KP_ENTER) ||
+	    lf_input_was_pressed(game->input, "ui-click")) {
 		g_autoptr(GError) error = NULL;
 
 		if (!lrg_photo_mode_shoot(lf_photo_get_mode(photo), &error))
@@ -325,13 +354,14 @@ camera_keys(
 	}
 	if (grl_input_is_key_pressed(GRL_KEY_HOME))
 		lrg_photo_camera_controller_reset(camera);
-	if (grl_input_is_key_down(GRL_KEY_PAGE_UP))
+	/* zoom: Page Up / Down or the d-pad; roll: [ ] or the bumpers */
+	if (grl_input_is_key_down(GRL_KEY_PAGE_UP) || lf_input_is_down(game->input, "ui-nav-up"))
 		lrg_photo_camera_controller_zoom(camera, 0.05f);
-	if (grl_input_is_key_down(GRL_KEY_PAGE_DOWN))
+	if (grl_input_is_key_down(GRL_KEY_PAGE_DOWN) || lf_input_is_down(game->input, "ui-nav-down"))
 		lrg_photo_camera_controller_zoom(camera, -0.05f);
-	if (grl_input_is_key_down(GRL_KEY_LEFT_BRACKET))
+	if (grl_input_is_key_down(GRL_KEY_LEFT_BRACKET) || lf_input_is_down(game->input, "ui-tab-previous"))
 		lrg_photo_camera_controller_set_roll(camera, lrg_photo_camera_controller_get_roll(camera) - 0.8f);
-	if (grl_input_is_key_down(GRL_KEY_RIGHT_BRACKET))
+	if (grl_input_is_key_down(GRL_KEY_RIGHT_BRACKET) || lf_input_is_down(game->input, "ui-tab-next"))
 		lrg_photo_camera_controller_set_roll(camera, lrg_photo_camera_controller_get_roll(camera) + 0.8f);
 	wheel = grl_input_get_mouse_wheel_move();
 	if (wheel != 0.0f)
@@ -362,14 +392,15 @@ lf_game_input_photo(
 		return photo != NULL && lf_photo_is_active(photo);
 	}
 
-	/* the way out: the action again, or Escape (pause) */
-	if (toggle || lf_input_was_pressed(game->input, "pause")) {
+	/* the way out: the action again, Escape (pause) or the pad's back */
+	if (toggle || lf_input_was_pressed(game->input, "pause") || lf_input_was_pressed(game->input, "ui-back")) {
 		leave(game);
 		return FALSE;
 	}
 
 	state = photo_state(game);
-	if (grl_input_is_key_pressed(GRL_KEY_TAB))
+	/* Tab, or the pad's Y (ui-right-click), swaps the camera and the panel */
+	if (grl_input_is_key_pressed(GRL_KEY_TAB) || lf_input_was_pressed(game->input, "ui-right-click"))
 		lf_game_set_capture(game, !game->captured);
 	if (game->captured) {
 		LrgPhotoCameraController *camera;
@@ -875,6 +906,7 @@ draw_panel(
 		text_shadow("Enter: shoot   Tab: panel / look   Esc: leave", x + size / 2, hy, size - 3, &dim);
 		text_shadow("Move: your move keys   Jump / Crouch: up / down", x + size / 2, hy + size, size - 3, &dim);
 		text_shadow("PgUp / PgDn: zoom   [ ]: roll   Home: reset", x + size / 2, hy + size * 2, size - 3, &dim);
+		text_shadow("Pad: A shoot / act   Y panel / look   B leave", x + size / 2, hy + size * 3, size - 3, &dim);
 	}
 }
 
