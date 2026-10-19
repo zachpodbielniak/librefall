@@ -24,6 +24,7 @@
 #include <librefall.h>
 #include <mcp.h>
 
+#include <signal.h>
 #include <string.h>
 #include <glib/gstdio.h>
 #include <gio/gunixsocketaddress.h>
@@ -1222,6 +1223,75 @@ test_pump_on_tick(
 	g_assert_cmpuint(lf_session_get_tick_count(f->session), >, before);
 }
 
+/* SIGTERM: a headless game on the synthetic world quits cleanly (status
+ * 0) and removes its control and MCP sockets */
+static void
+test_sigterm(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GSubprocessLauncher) launcher = NULL;
+	g_autoptr(GSubprocess) game = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *self = NULL;
+	g_autofree gchar *tests = NULL;
+	g_autofree gchar *out = NULL;
+	g_autofree gchar *binary = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *control = NULL;
+	g_autofree gchar *mcp = NULL;
+	guint i;
+
+	(void)data;
+	self = g_file_read_link("/proc/self/exe", NULL);
+	tests = g_path_get_dirname(self);
+	out = g_path_get_dirname(tests);
+	binary = g_build_filename(out, "librefall", NULL);
+	saves = g_build_filename(f->world.root, "saves-sigterm", NULL);
+	control = g_build_filename(f->dir, "librefall", "sig.sock", NULL);
+	mcp = g_build_filename(f->dir, "librefall", "mcp", "sig.sock", NULL);
+
+	launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_SILENCE);
+	g_subprocess_launcher_setenv(launcher, "XDG_RUNTIME_DIR", f->dir, TRUE);
+	g_subprocess_launcher_setenv(launcher, LF_INSTALL_ENV, f->world.arena2, TRUE);
+	/* the game's own XDG tree, under the fixture's */
+	{
+		const gchar *const xdg[] = { "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME" };
+		guint x;
+
+		for (x = 0; x < G_N_ELEMENTS(xdg); x++) {
+			g_autofree gchar *path = g_build_filename(f->world.root, "sigterm-home", xdg[x], NULL);
+
+			g_assert_cmpint(g_mkdir_with_parents(path, 0700), ==, 0);
+			g_subprocess_launcher_setenv(launcher, xdg[x], path, TRUE);
+		}
+	}
+	game = g_subprocess_launcher_spawn(launcher, &error, binary, "--no-c-config", "--no-yaml-config", "--no-mods",
+	                                   "--headless", "-s", "control.instance=sig", "--new-game", "--quick-start",
+	                                   "--saves-dir", saves, "--mcp", NULL);
+	g_assert_no_error(error);
+	for (i = 0; i < 600 && !(g_file_test(control, G_FILE_TEST_EXISTS) && g_file_test(mcp, G_FILE_TEST_EXISTS));
+	     i++)
+		g_usleep(G_USEC_PER_SEC / 20);
+	g_assert_true(g_file_test(control, G_FILE_TEST_EXISTS));
+	g_assert_true(g_file_test(mcp, G_FILE_TEST_EXISTS));
+
+	g_subprocess_send_signal(game, SIGTERM);
+	g_assert_true(g_subprocess_wait(game, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_true(g_subprocess_get_if_exited(game));
+	g_assert_cmpint(g_subprocess_get_exit_status(game), ==, 0);
+	g_assert_false(g_file_test(control, G_FILE_TEST_EXISTS));
+	g_assert_false(g_file_test(mcp, G_FILE_TEST_EXISTS));
+	{
+		g_autofree gchar *dir = g_build_filename(f->dir, "librefall", "mcp", NULL);
+		g_autofree gchar *parent = g_build_filename(f->dir, "librefall", NULL);
+
+		g_rmdir(dir);
+		g_rmdir(parent);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -1243,5 +1313,6 @@ main(
 	g_test_add("/mcp/socket-rules", Fx, NULL, fx_setup, test_socket_rules, fx_teardown);
 	g_test_add("/mcp/http", Fx, NULL, fx_setup, test_http, fx_teardown);
 	g_test_add("/mcp/pump-on-tick", Fx, NULL, fx_setup, test_pump_on_tick, fx_teardown);
+	g_test_add("/mcp/sigterm", Fx, NULL, fx_setup, test_sigterm, fx_teardown);
 	return g_test_run();
 }

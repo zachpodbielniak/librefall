@@ -27,6 +27,8 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <signal.h>
+#include <glib-unix.h>
 
 /* exit codes */
 #define LF_EXIT_OK          (0)
@@ -1721,6 +1723,90 @@ start_autoplay_on_ready(
 }
 
 /*
+ * Quitting on SIGINT / SIGTERM (M22, U22.2).
+ *
+ * The game's loops do not all run a GLib main context (a windowed front
+ * end runs raylib's loop only), so the signal sources live on a context
+ * of their own, run by a small thread.  A signal asks the running
+ * session to quit (lf_session_request_quit(), exit status 0): every loop
+ * already checks that flag each frame, so the game ends the normal way:
+ * the control and MCP sockets are closed and removed, the hooks see
+ * shutdown.  A signal before the session exists is kept and honoured as
+ * soon as it does; a second signal while the first is being honoured
+ * ends the process at once (128 + the signal).
+ */
+static GMutex     quit_signal_lock;
+static LfSession *quit_signal_session = NULL;   /* strong, under the lock */
+static gint       quit_signal_count = 0;        /* under the lock */
+
+static gboolean
+on_quit_signal(gpointer user_data)
+{
+	gint signo;
+	gint count;
+
+	signo = GPOINTER_TO_INT(user_data);
+	g_mutex_lock(&quit_signal_lock);
+	count = ++quit_signal_count;
+	if (count == 1 && quit_signal_session != NULL)
+		lf_session_request_quit(quit_signal_session, LF_EXIT_OK);
+	g_mutex_unlock(&quit_signal_lock);
+	if (count > 1) {
+		g_printerr("librefall: %s again; exiting now\n", g_strsignal(signo));
+		_exit(128 + signo);
+	}
+	g_printerr("librefall: %s; quitting\n", g_strsignal(signo));
+	return G_SOURCE_CONTINUE;
+}
+
+static gpointer
+quit_signal_thread(gpointer user_data)
+{
+	GMainContext *context;
+
+	context = (GMainContext *)user_data;
+	g_main_context_push_thread_default(context);
+	for (;;)
+		g_main_context_iteration(context, TRUE);
+	return NULL;
+}
+
+/* SIGINT and SIGTERM end the game cleanly from now on */
+static void
+install_quit_signals(void)
+{
+	GMainContext *context;
+	const gint signals[] = { SIGINT, SIGTERM };
+	guint i;
+
+	context = g_main_context_new();
+	for (i = 0; i < G_N_ELEMENTS(signals); i++) {
+		GSource *source;
+
+		source = g_unix_signal_source_new(signals[i]);
+		g_source_set_callback(source, on_quit_signal, GINT_TO_POINTER(signals[i]), NULL);
+		g_source_attach(source, context);
+		g_source_unref(source);
+	}
+	g_thread_unref(g_thread_new("lf-signals", quit_signal_thread, context));
+}
+
+/* the session the signals quit (NULL to let it go) */
+static void
+set_quit_signal_session(LfSession *session)
+{
+	g_mutex_lock(&quit_signal_lock);
+	g_clear_object(&quit_signal_session);
+	if (session != NULL) {
+		quit_signal_session = g_object_ref(session);
+		/* a signal that came while loading */
+		if (quit_signal_count > 0)
+			lf_session_request_quit(session, LF_EXIT_OK);
+	}
+	g_mutex_unlock(&quit_signal_lock);
+}
+
+/*
  * print_to_stderr:
  * --mcp-stdio: stdout carries the MCP client's messages, so everything
  * librefall prints goes to stderr instead.
@@ -1851,6 +1937,8 @@ run_new_game(
 		g_printerr("librefall: %s\n", error->message);
 		return LF_EXIT_NO_DATA;
 	}
+	/* M22 (U22.2): SIGINT / SIGTERM quit this session */
+	set_quit_signal_session(session);
 
 	/* --- M22 (U22.1): the control layer drives this session --- */
 	if (game_control != NULL) {
@@ -2532,6 +2620,10 @@ main(
 		mods = load_mods(config, hooks, vfs);
 	}
 
+	/* M22 (U22.2): SIGINT / SIGTERM end a game cleanly (sockets removed) */
+	if (!is_viewer_run())
+		install_quit_signals();
+
 	/* M22 (U22.1): the control socket opens before the sandbox locks in
 	 * (the socket file is created now, connections are accepted later) */
 	if (!is_viewer_run()) {
@@ -2577,8 +2669,10 @@ main(
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_STARTUP);
 	if (is_viewer_run())
 		status = run_world(config, hooks, vfs);
-	else
+	else {
 		status = run_new_game(config, hooks, vfs, &mods);
+		set_quit_signal_session(NULL);
+	}
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
 
