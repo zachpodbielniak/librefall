@@ -529,6 +529,7 @@ Done (=v0.14.0=).  The user's request: game pad and controller friendly play wit
 - A differential parity harness against Daggerfall Unity's readers over all of ARENA2, mutation testing, change-impact test selection, a test over =licenses.org='s vendored-work table.
 - An MCP server (mcp-glib) to inspect and drive a running game, and a cmacs live hook / config REPL.
 - A contact sheet and paperdoll viewer in =lf-dump=.
+- Gaps pass over [[file:design/gaps.org][design/gaps.org]]'s backlog: batch 1 (G6 sea crews, G2 ladders and NPCs, G9 combat and foes, G3 transport and the live-realm harness, G5 online death and group content) merged and released as =v0.14.1= .. =v0.14.2= (gaps.org, (e)).
 
 ** Not planned
 
