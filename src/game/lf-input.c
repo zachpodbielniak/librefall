@@ -165,11 +165,21 @@ lf_input_parse_key(
 	return FALSE;
 }
 
+/* G7: the keys a keyboard chord may hold (modifiers: they type nothing) */
+static gboolean
+is_chord_modifier_key(gint code)
+{
+	return code == GRL_KEY_LEFT_SHIFT || code == GRL_KEY_RIGHT_SHIFT || code == GRL_KEY_LEFT_CONTROL ||
+	       code == GRL_KEY_RIGHT_CONTROL || code == GRL_KEY_LEFT_ALT || code == GRL_KEY_RIGHT_ALT ||
+	       code == GRL_KEY_LEFT_SUPER || code == GRL_KEY_RIGHT_SUPER;
+}
+
 /*
  * lf_input_parse_binding:
  * A chord is two gamepad button names joined by "+": the first is the
- * modifier held, the second the button pressed.  Anything else is one
- * key as lf_input_parse_key() reads it.
+ * modifier held, the second the button pressed.  G7: or a modifier key
+ * (Shift, Control, Alt, Super) and a key ("RightShift+1").  Anything else
+ * is one key as lf_input_parse_key() reads it.
  */
 gboolean
 lf_input_parse_binding(
@@ -193,10 +203,20 @@ lf_input_parse_binding(
 	if (plus == NULL)
 		return lf_input_parse_key(name, device, code);
 
-	/* the modifier is a gamepad button, the main input another one */
+	/* the modifier is a gamepad button and the main input another one, or
+	 * (G7) a modifier key and a key */
 	first = g_strndup(name, (gsize)(plus - name));
-	if (!lf_input_parse_key(first, &mod_device, &modifier) ||
-	    mod_device != LF_INPUT_DEVICE_GAMEPAD || modifier >= LF_INPUT_GAMEPAD_AXIS_BASE)
+	if (!lf_input_parse_key(first, &mod_device, &modifier))
+		return FALSE;
+	if (mod_device == LF_INPUT_DEVICE_KEY) {
+		if (!is_chord_modifier_key(modifier) || !lf_input_parse_key(plus + 1, device, code) ||
+		    *device != LF_INPUT_DEVICE_KEY || *code == modifier)
+			return FALSE;
+		if (mod_code != NULL)
+			*mod_code = modifier;
+		return TRUE;
+	}
+	if (mod_device != LF_INPUT_DEVICE_GAMEPAD || modifier >= LF_INPUT_GAMEPAD_AXIS_BASE)
 		return FALSE;
 	if (!lf_input_parse_key(plus + 1, device, code) || *device != LF_INPUT_DEVICE_GAMEPAD ||
 	    *code == modifier)
@@ -229,7 +249,8 @@ typedef struct {
 	LfInputDevice device;
 	gint          code;
 	/* M21 (U21.1): a chord ("PadLB+PadA"): the gamepad button held with
-	 * it, -1 for a plain binding */
+	 * it, -1 for a plain binding; G7: or the modifier key of a keyboard
+	 * chord ("RightShift+1"), on the binding's own device */
 	gint          mod_code;
 } Binding;
 
@@ -246,6 +267,10 @@ typedef struct {
 	gint          code;
 	guint         polls;
 } Injected;
+
+/* raw key codes watched (raylib's range) and mouse buttons */
+#define LF_INPUT_RAW_CODES (349)
+#define LF_INPUT_RAW_MOUSE (7)
 
 struct _LfInput {
 	GObject         parent_instance;
@@ -280,6 +305,13 @@ struct _LfInput {
 	/* M21 (U21.1): while a window is open the pad's buttons navigate it:
 	 * pad bindings of every action but the "ui-" ones read as up */
 	gboolean        pad_ui_mode;
+
+	/* G7: raw keys and mouse buttons, bound or not, for "any key stops
+	 * the macros": which were down at the last poll, and whether one
+	 * (a modifier aside) went down in it */
+	guint8          raw_down[LF_INPUT_RAW_CODES];
+	guint8          raw_mouse_down[LF_INPUT_RAW_MOUSE];
+	gboolean        raw_pressed;
 };
 
 G_DEFINE_FINAL_TYPE(LfInput, lf_input, G_TYPE_OBJECT)
@@ -628,15 +660,82 @@ binding_down(
 			return FALSE;
 	}
 	if (binding->mod_code >= 0) {
-		return input_held(self, LF_INPUT_DEVICE_GAMEPAD, binding->mod_code) &&
+		return input_held(self, binding->device, binding->mod_code) &&
 		       input_held(self, binding->device, binding->code);
 	}
-	if (binding->device == LF_INPUT_DEVICE_GAMEPAD) {
-		for (c = 0; c < n_claimed; c++)
-			if (claimed[c].code == binding->code)
-				return FALSE;
-	}
+	/* a plain button or key that an active chord holds reads as up */
+	for (c = 0; c < n_claimed; c++)
+		if (claimed[c].device == binding->device && claimed[c].code == binding->code)
+			return FALSE;
 	return input_held(self, binding->device, binding->code);
+}
+
+/* whether some action binds the key or button (alone or as a chord's part) */
+static gboolean
+raw_is_bound(
+	LfInput       *self,
+	LfInputDevice  device,
+	gint           code
+){
+	guint i;
+
+	for (i = 0; i < self->actions->len; i++) {
+		Action *a;
+		guint b;
+
+		a = (Action *)g_ptr_array_index(self->actions, i);
+		for (b = 0; b < a->bindings->len; b++) {
+			Binding *binding;
+
+			binding = &g_array_index(a->bindings, Binding, b);
+			if (binding->device == device && binding->code == code)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/*
+ * poll_raw:
+ * Samples every raw key and mouse button and notes a fresh press of one
+ * no action binds (Shift, Control, Alt and Super are held for running and
+ * sneaking, never a command to stop; a bound key already makes its
+ * action's press, which the macros handle themselves: a slot's key
+ * toggles its macro).
+ */
+static void
+poll_raw(LfInput *self)
+{
+	gint code;
+
+	self->raw_pressed = FALSE;
+	for (code = 0; code < LF_INPUT_RAW_CODES; code++) {
+		gboolean down;
+
+		/* the codes between printable and function keys are not keys */
+		if (code < 32 || (code > 96 && code < 256))
+			continue;
+		down = input_held(self, LF_INPUT_DEVICE_KEY, code);
+		if (down && !self->raw_down[code] && !(code >= 340 && code <= 347) &&
+		    !raw_is_bound(self, LF_INPUT_DEVICE_KEY, code))
+			self->raw_pressed = TRUE;
+		self->raw_down[code] = down ? 1 : 0;
+	}
+	for (code = 0; code < LF_INPUT_RAW_MOUSE; code++) {
+		gboolean down;
+
+		down = input_held(self, LF_INPUT_DEVICE_MOUSE, code);
+		if (down && !self->raw_mouse_down[code] && !raw_is_bound(self, LF_INPUT_DEVICE_MOUSE, code))
+			self->raw_pressed = TRUE;
+		self->raw_mouse_down[code] = down ? 1 : 0;
+	}
+}
+
+gboolean
+lf_input_was_raw_pressed(LfInput *self)
+{
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+	return self->raw_pressed;
 }
 
 void
@@ -649,6 +748,9 @@ lf_input_poll(LfInput *self)
 
 	g_return_if_fail(LF_IS_INPUT(self));
 
+	/* chunk 0 (G7): the raw keys */
+	poll_raw(self);
+
 	/* chunk 1: which gamepad buttons an active chord claims */
 	n_claimed = 0;
 	for (i = 0; i < self->actions->len && n_claimed < G_N_ELEMENTS(claimed); i++) {
@@ -660,9 +762,10 @@ lf_input_poll(LfInput *self)
 			Binding *binding;
 
 			binding = &g_array_index(a->bindings, Binding, b);
-			if (binding->mod_code >= 0 && self->gamepad_enabled &&
-			    input_held(self, LF_INPUT_DEVICE_GAMEPAD, binding->mod_code) &&
-			    input_held(self, LF_INPUT_DEVICE_GAMEPAD, binding->code))
+			if (binding->mod_code >= 0 &&
+			    (binding->device == LF_INPUT_DEVICE_KEY || self->gamepad_enabled) &&
+			    input_held(self, binding->device, binding->mod_code) &&
+			    input_held(self, binding->device, binding->code))
 				claimed[n_claimed++] = *binding;
 		}
 	}

@@ -281,6 +281,7 @@ struct _LfSkillTracker {
 	LfSession  *session;    /* weak */
 	LfHookBus  *hooks;      /* owned, attached trackers only */
 	GArray     *hook_ids;   /* guint */
+	gint        known[LF_SKILL_COUNT];  /* G7: the base values last seen, -1 unknown */
 };
 
 enum {
@@ -336,11 +337,22 @@ lf_skill_tracker_class_init(LfSkillTrackerClass *klass)
 	                                       0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
+/* the base values are read afresh on the next tick (a new game, a load) */
+static void
+forget_known(LfSkillTracker *self)
+{
+	gint i;
+
+	for (i = 0; i < LF_SKILL_COUNT; i++)
+		self->known[i] = -1;
+}
+
 static void
 lf_skill_tracker_init(LfSkillTracker *self)
 {
 	self->gains = g_array_new(FALSE, FALSE, sizeof(LfSkillGain));
 	self->hook_ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	forget_known(self);
 }
 
 LfSkillTracker *
@@ -533,6 +545,55 @@ on_skill_raised(
 	when = self->session != NULL && lf_session_get_world_time(self->session) != NULL ?
 	       lf_world_time_to_seconds(lf_session_get_world_time(self->session)) : 0;
 	lf_skill_tracker_record(self, (LfSkill)skill, (gint)lf_hook_event_get_int(event, "value", 0), when);
+	/* the poll below must not count the same point again */
+	self->known[skill] = MAX(self->known[skill], (gint)lf_hook_event_get_int(event, "value", 0));
+	return FALSE;
+}
+
+/*
+ * on_post_update:
+ * G7: gains beyond the skill checks.  Every tick the player's base skills
+ * are compared with the values last seen; a skill that rose without a
+ * %LF_HOOK_SKILL_RAISED (a script's lf.progression.set_base_skill(), a
+ * quest's or a mod's reward, a potion) is a gain too.  The first sight of
+ * a game (new, loaded) only takes the values.
+ */
+static gboolean
+on_post_update(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSkillTracker *self;
+	LfPlayer *player;
+	guint64 when;
+	gint skill;
+
+	(void)event;
+	self = LF_SKILL_TRACKER(user_data);
+	player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
+	if (player == NULL)
+		return FALSE;
+	when = lf_session_get_world_time(self->session) != NULL ?
+	       lf_world_time_to_seconds(lf_session_get_world_time(self->session)) : 0;
+	for (skill = 0; skill < LF_SKILL_COUNT; skill++) {
+		gint value;
+
+		value = lf_entity_get_base_skill(LF_ENTITY(player), (LfSkill)skill);
+		if (self->known[skill] >= 0 && value > self->known[skill])
+			lf_skill_tracker_record(self, (LfSkill)skill, value, when);
+		self->known[skill] = value;
+	}
+	return FALSE;
+}
+
+/* a loaded game's skills are the new baseline */
+static gboolean
+on_load(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	forget_known(LF_SKILL_TRACKER(user_data));
 	return FALSE;
 }
 
@@ -543,6 +604,7 @@ on_new_game(
 ){
 	(void)event;
 	lf_skill_tracker_reset(LF_SKILL_TRACKER(user_data));
+	forget_known(LF_SKILL_TRACKER(user_data));
 	return FALSE;
 }
 
@@ -578,6 +640,8 @@ lf_skill_tracker_attach(LfSession *session)
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 		connect_hook(self, LF_HOOK_SKILL_RAISED, on_skill_raised, 0);
 		connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -95);
+		connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, LF_HOOK_PRIORITY_LATE);
+		connect_hook(self, LF_HOOK_LOAD, on_load, LF_HOOK_PRIORITY_LATE);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

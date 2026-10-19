@@ -541,6 +541,51 @@ test_sense(
 		g_assert_cmpfloat(((LfSenseMark *)g_ptr_array_index(marks, i))->distance, <=, 100.0f);
 	g_assert_cmpfloat_with_epsilon(lf_dungeon_sense_get_reveal_left(sense), 4.0, EPS);
 	g_assert_cmpfloat_with_epsilon(lf_dungeon_sense_get_cooldown_left(sense), 20.0, EPS);
+	/* G7: what the player works by hand (a direct trigger) is a lever, a pad that is walked on a mechanism */
+	{
+		g_autoptr(LfSceneObject) hand = NULL;
+		g_autoptr(LfSceneObject) pad = NULL;
+		g_autoptr(GPtrArray) kinds = NULL;
+		LfSceneObjectAction action;
+		LfTransform at;
+		LfScene *scene;
+		gfloat feet[3];
+		guint levers;
+		guint mechanisms;
+
+		scene = lf_world_get_scene(lf_session_get_world(f->session));
+		lf_session_get_player_position(f->session, feet);
+		lf_transform_identity(&at);
+		at.m[12] = feet[0] + 4.0f;
+		at.m[13] = feet[1];
+		at.m[14] = feet[2];
+		memset(&action, 0, sizeof(action));
+		action.trigger_flags = LF_ACTION_TRIGGER_FLAG_DIRECT;
+		hand = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0,
+		                           lf_scene_object_make_load_id("TEST.RDB", 92, 3), &at);
+		lf_scene_object_set_action(hand, &action);
+		lf_scene_add_object(scene, hand);
+		at.m[12] = feet[0] + 6.0f;
+		action.trigger_flags = LF_ACTION_TRIGGER_FLAG_WALK_ON;
+		pad = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0,
+		                          lf_scene_object_make_load_id("TEST.RDB", 93, 4), &at);
+		lf_scene_object_set_action(pad, &action);
+		lf_scene_add_object(scene, pad);
+		kinds = lf_dungeon_sense_collect(f->session, 1000.0f);
+		levers = 0;
+		mechanisms = 0;
+		for (i = 0; i < kinds->len; i++) {
+			LfSenseMark *mark = (LfSenseMark *)g_ptr_array_index(kinds, i);
+
+			if (mark->kind == LF_SENSE_KIND_LEVER)
+				levers++;
+			if (mark->kind == LF_SENSE_KIND_MECHANISM)
+				mechanisms++;
+		}
+		g_assert_cmpuint(levers, ==, 1);
+		g_assert_cmpuint(mechanisms, ==, 2);
+		g_assert_cmpstr(lf_enum_to_nick(LF_TYPE_SENSE_KIND, LF_SENSE_KIND_LEVER), ==, "lever");
+	}
 	/* a radius between the two finds the door only */
 	{
 		g_autoptr(GPtrArray) near = lf_dungeon_sense_collect(f->session, 3.5f);

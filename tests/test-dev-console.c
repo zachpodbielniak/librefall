@@ -62,6 +62,16 @@ lines_of(Dc *t)
 	return g_strjoinv("\n", lines);
 }
 
+static gchar *
+lines_text(Dc *t)
+{
+	static gchar *kept = NULL;
+
+	g_free(kept);
+	kept = lines_of(t);
+	return kept;
+}
+
 static gboolean
 has_line(
 	Dc          *t,
@@ -157,10 +167,18 @@ test_runtime(
 		g_assert_true(g_strv_contains((const gchar * const *)runtimes, "python"));
 		g_assert_true(lf_dev_console_set_runtime(t->console, "python", &error));
 		g_assert_no_error(error);
-		/* other runtimes run at once */
+		/* G7: Python lines are tasks of the scheduler (a thread handed a budget a frame) */
 		g_free(lf_dev_console_run(t->console, "lf.console.print('from python')", &error));
 		g_assert_no_error(error);
+		tick(t, 0.2);
 		g_assert_true(has_line(t, "from python"));
+		/* a loop that never ends does not hold the frame, and a failing line prints its error */
+		g_free(lf_dev_console_run(t->console, "exec('while True:\\n    pass')", &error));
+		tick(t, 0.2);
+		g_assert_cmpuint(lf_dev_console_get_running(t->console), ==, 1);
+		g_free(lf_dev_console_run(t->console, "raise ValueError('console boom')", &error));
+		tick(t, 0.2);
+		g_assert_nonnull(strstr(lines_text(t), "console boom"));
 		g_assert_true(lf_dev_console_set_runtime(t->console, "lua", &error));
 	} else {
 		g_assert_false(lf_dev_console_set_runtime(t->console, "python", &error));
@@ -219,6 +237,19 @@ test_lua_tasks(
 	g_free(lf_dev_console_run(t->console, "console_x * 2, 'and', nil", &error));
 	tick(t, 0.1);
 	g_assert_true(has_line(t, "42\tand\tnil"));
+
+	/* G7: locals carry too (a statement's locals, a local function), and a global
+	 * assigned after them still works */
+	g_free(lf_dev_console_run(t->console, "local carried = 20; local function twice(n) return n * 2 end", &error));
+	tick(t, 0.1);
+	g_free(lf_dev_console_run(t->console, "twice(carried) + 2", &error));
+	tick(t, 0.1);
+	g_assert_true(has_line(t, "42"));
+	g_free(lf_dev_console_run(t->console, "carried = carried + 1", &error));
+	tick(t, 0.1);
+	g_free(lf_dev_console_run(t->console, "carried", &error));
+	tick(t, 0.1);
+	g_assert_true(has_line(t, "21"));
 
 	/* a wait is the scheduler's: the frame goes on */
 	g_free(lf_dev_console_run(t->console, "lf.wait(0.5) lf.console.print('waited')", &error));

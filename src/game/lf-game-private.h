@@ -60,6 +60,8 @@ struct _LfGame {
 	gboolean      transition_pending;
 	gboolean      ready_emitted;
 	gboolean      sneaking;      /* controls.toggle-sneak state */
+	gfloat        sneak_hold;    /* G7: seconds the sneak key has been held (zoom modifier conflict) */
+	gboolean      sneak_zoomed;  /* G7: the wheel zoomed while it was held: this hold is no sneak */
 	gfloat        synced_look[2]; /* yaw, pitch sync_rig() last gave the rig */
 
 	/* M3 presentation (wired by the M3 contract, U3.0) */

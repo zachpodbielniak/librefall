@@ -25,6 +25,7 @@
  *   pin_position(id) -> string           "x,y,z" in this space, or nil
  *   pin_label() -> string                the HUD's label, or nil
  *   pin_mark() -> number                 the compass mark, 0 .. 1, or -1
+ *   pins_window() -> bool                the pin list window (G7)
  *   travel_pin() -> bool                 pins the travel map's selection
  *   travel_pin_marks() -> int            pin marks the travel map shows
  *   way_out() -> string                  "distance,bearing,walkable,x,y,z",
@@ -442,6 +443,27 @@ host_pin_label(
 	return TRUE;
 }
 
+/* lf.explore.pins_window() -> bool: the pin list (the picker window; G7) */
+static gboolean
+host_pins_window(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfUiManager *ui;
+
+	(void)scripting;
+	(void)args;
+	ui = require_ui(user_data, "lf.explore.pins_window", n_args, error);
+	if (ui == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_ui_explore_open_pins(ui));
+	return TRUE;
+}
+
 /* lf.explore.pin_mark() -> number */
 static gboolean
 host_pin_mark(
@@ -748,6 +770,7 @@ const LfHostFunction lf_script_api_explore_functions[] = {
 	{ "lf_explore_pin_position", host_pin_position },
 	{ "lf_explore_pin_label", host_pin_label },
 	{ "lf_explore_pin_mark", host_pin_mark },
+	{ "lf_explore_pins_window", host_pins_window },
 	{ "lf_explore_travel_pin", host_travel_pin },
 	{ "lf_explore_travel_pin_marks", host_travel_pin_marks },
 	{ "lf_explore_way_out", host_way_out },

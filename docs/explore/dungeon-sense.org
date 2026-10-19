@@ -14,8 +14,8 @@ Two aids for Daggerfall's mazes, re-derived from the behaviour of Daggerfall Onl
 
 The =sense-pulse= action (Backslash), with =explore.sense-pulse= on, in a dungeon or an interior:
 
-1. =lf_dungeon_sense_collect()= finds within =explore.sense-radius= (25 m) of the player's chest: the scene's doors (action doors and static doors), its mechanisms (every object with an RDB action: levers, switches, moving platforms and walls) and the containers holding items (treasure, bodies, dropped piles); nearest first (=LfSenseMark=, =LfSenseKind=: =door=, =mechanism=, =item=, =moved=).
-2. The marks show for =explore.sense-seconds= (6), fading over the last second: small diamonds over the 3D view at their projected points (so through walls), blue for doors, orange for mechanisms, yellow for items.
+1. =lf_dungeon_sense_collect()= finds within =explore.sense-radius= (25 m) of the player's chest: the scene's doors (action doors and static doors), its mechanisms (every object with an RDB action) told by their trigger (G7): what the player works by hand (a direct trigger: the levers and switches) is a =lever=, the rest (pads, platforms and walls that move on their own) a =mechanism= and the containers holding items (treasure, bodies, dropped piles); nearest first (=LfSenseMark=, =LfSenseKind=: =door=, =mechanism=, =item=, =moved=, =lever=).
+2. The marks show for =explore.sense-seconds= (6), fading over the last second: small diamonds over the 3D view at their projected points (so through walls), blue for doors, orange for mechanisms, pink for levers (G7), yellow for items.
 3. The next pulse waits =explore.sense-cooldown= (30) seconds of game time; asked earlier, the HUD says how many are left.  Signal =pulsed=.
 
 Refusals (=LF_ERROR_NOT_ALLOWED=, said on the message line): the option off, outside ("There is nothing to sense here."), cooling down.  A new space or a load clears the marks (not the cooldown); a new game clears both.

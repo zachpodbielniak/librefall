@@ -72,6 +72,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =reputation= | Period (the reputation window, M8) |
 | =achievements= | Semicolon (the achievements window, M8) |
 | =map-pin= | Slash (a map pin where the player stands, or the pin there removed; M8) |
+| =map-pins= | unbound (the list of your map pins: choose the beacon, rename, remove; G7) |
 | =sense-pulse= | Backslash (the dungeon sense, with =explore.sense-pulse=; M8) |
 | =follow-road= | RightAlt (with =travel.autopilot=: follow the road you stand on the way you face; again stops, and after a stop goes on with the journey; M10) |
 | =travel-view= | KPSubtract (keypad minus; with =travel.view=: the lifted travel view; a left click on the ground rides there; M10) |
@@ -126,6 +127,8 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =rest= | R |
 | =transport= | T |
 | =pause= | Escape |
+
+G7: every action on the keypad or Pause has a second key for keyboards without them: hold Right Shift and press the digit (=RightShift+1= for =KP1=, and so on), =RightShift+Minus= (=KPSubtract=), =RightShift+Equal= (=KPAdd=), =RightShift+Enter= (=KPEnter=) and =RightShift+Space= (=Pause=).  A chord claims its key while it is held, so Right Shift and 1 never also press action bar 1.
 
 Every letter but F and G (kept for mods until M13), every digit and every function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  M12's one key, =delve-board=, is keypad plus (=KPAdd=): U12.5 chose RightShift, which is free as an action key but is also a Shift for Shift and the mouse wheel over an action bar, so a page turn with the right Shift would have opened the delve window.  M13 takes the last two letters and the spare keys the earlier milestones left: =fish= on F and =professions= on G, then keypad 1 .. 8 for =materials-bag=, =world-quests=, =hunt-board=, =estate=, =survival-use=, =camp=, =campfire= and =law=, and Enter for =activities= (its units chose CapsLock, KPAdd, KPSubtract, RightAlt, RightShift and RightControl, all taken; the estate's window action is =estate=, since M10's =holdings= is the steeds' window).  The M13 gaps unit added =furniture-move= on keypad 9; keypad 0 and RightShift are still free.  M21's two actions, =collections= and =transmog=, are unbound by default (every free key is taken and the binding catalogue has no chords): bind them in the key binding window (K).  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
 
@@ -327,7 +330,7 @@ input:
 
 Only the actions you list change; the others keep their defaults.  Key names are case-insensitive:
 
-- letters =A= .. =Z=, digits =0= .. =9=, =F1= .. =F12=, keypad =KP0= .. =KP9=, =KPEnter=, =KPAdd=, =KPSubtract=;
+- letters =A= .. =Z=, digits =0= .. =9=, =F1= .. =F12=, keypad =KP0= .. =KP9=, =KPEnter=, =KPAdd=, =KPSubtract=; a chord is a modifier key and a key joined by a plus (=RightShift+1=; modifiers: Shift, Control, Alt and Super, left or right);
 - =Space=, =Escape=, =Enter= (=Return=), =Tab=, =Backspace=, =Insert=, =Delete=, =Home=, =End=, =PageUp=, =PageDown=, =CapsLock=, =Pause=;
 - =Up=, =Down=, =Left=, =Right=; =LeftShift=, =RightShift=, =LeftControl=, =RightControl=, =LeftAlt=, =RightAlt=;
 - =Apostrophe=, =Comma=, =Minus=, =Period=, =Slash=, =Semicolon=, =Equal=, =LeftBracket=, =Backslash=, =RightBracket=, =Grave=;

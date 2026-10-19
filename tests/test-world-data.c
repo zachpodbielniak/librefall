@@ -971,6 +971,27 @@ test_building(
 	g_assert_cmpuint(lf_world_data_get_count(f->world_data, LF_WORLD_DATA_KIND_BUILDING), ==, 1);
 	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
 
+	/* G7: choosing the variant makes it the building the place serves; a variant nothing
+	 * registered changes nothing; "" is the plain data again */
+	g_assert_false(lf_world_data_select_variant(f->world_data, "nonsense.txt", "_master"));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_nobody"));
+	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_master"));
+	g_assert_nonnull(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	{
+		g_autofree gchar *chosen = lf_world_data_get_variant(f->world_data, "ARMRGL01.RMB-0-building1.json");
+		g_auto(GStrv) listed = lf_world_data_list_variants(f->world_data);
+
+		g_assert_cmpstr(chosen, ==, "_master");
+		g_assert_cmpuint(g_strv_length(listed), ==, 1);
+		g_assert_cmpstr(listed[0], ==, "ARMRGL01.RMB-0-building1.json\t_master");
+	}
+	lf_world_data_clear_variants(f->world_data);
+	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_master"));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", ""));
+	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+
 	/* a programmatic building: classic building 0 back onto record 0 */
 	{
 		g_autoptr(LfWorldDataBuilding) back = lf_world_data_building_new_from_block(classic, 0);

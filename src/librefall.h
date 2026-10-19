@@ -781,6 +781,12 @@
 #include "spirit/lf-spirit-rules.h"
 #include "spirit/lf-spirit.h"
 
+/* G7 (U8.2): the exterior walking planner */
+#include "world/lf-exterior-path.h"
+
+/* G7 (U8.8): the picker window (bookshelves, map pins) */
+#include "ui/windows/picker/lf-ui-picker-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

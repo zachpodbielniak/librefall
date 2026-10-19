@@ -136,7 +136,8 @@ G_BEGIN_DECLS
 	X(tooltip) \
 	X(lootfilter) \
 	X(photo) \
-	X(spirit)
+	X(spirit) \
+	X(overhauls)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -150,7 +151,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "morrowind", "fx", "a11y", "sea", "naval", "captain", "online", "party", "multibox", "server", "bots", "market", "crafting", "realty", "finder", "pvp", "bigcontent", "transmog", "tooltip", "lootfilter", "photo", "spirit", NULL }
+                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "morrowind", "fx", "a11y", "sea", "naval", "captain", "online", "party", "multibox", "server", "bots", "market", "crafting", "realty", "finder", "pvp", "bigcontent", "transmog", "tooltip", "lootfilter", "photo", "spirit", "overhauls", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {
@@ -205,6 +206,8 @@ struct _LfScriptApi {
 
 	/* lf.save.register_section() names (U8.1; owned, nullable) */
 	GPtrArray       *save_sections;
+	/* G7: options set with lf.config_set_scoped() -> their value before (text); put back when the script goes */
+	GHashTable      *scoped_config;
 
 	/* lf.mod.*: the mod host's settings (U8.7; owned, nullable) */
 	LfModSettings   *mod_settings;

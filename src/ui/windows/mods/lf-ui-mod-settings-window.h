@@ -88,6 +88,27 @@ lf_ui_mod_settings_window_open(
 );
 
 /**
+ * lf_ui_mod_settings_window_key:
+ * @ui: the UI manager
+ * @key: a key as the UI routes it ("a", "Space", "Backspace", "Enter",
+ *   "Escape")
+ *
+ * G7: types into the text setting being edited (clicking the value of a
+ * text setting starts it): Enter keeps the text
+ * (lf_mod_settings_set_text(); a value the schema refuses stays typed
+ * with the reason in the status line), Escape leaves the setting as it
+ * was.  Normally the window's own OnKeyDown calls this; scripts and tests
+ * call it directly.
+ *
+ * Returns: %TRUE when a text setting was being edited
+ */
+gboolean
+lf_ui_mod_settings_window_key(
+	LfUiManager *ui,
+	const gchar *key
+);
+
+/**
  * lf_ui_mod_settings_window_get_mod:
  * @ui: the UI manager
  *

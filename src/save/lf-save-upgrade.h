@@ -20,6 +20,8 @@
 #include "lf-types.h"
 #include "lf-enums.h"
 
+#include <libregnum.h>
+
 G_BEGIN_DECLS
 
 /**
@@ -82,7 +84,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfSaveUpgradeResult, lf_save_upgrade_result_free)
  * A slot that cannot be converted (a gap, a failing step, a newer
  * release's save, a broken file) is left untouched and reported.
  * Sections of mods are kept at their stored versions (their steps run
- * when the game loads the save with the mod installed).  A missing
+ * when the game loads the save with the mod installed); see
+ * lf_save_upgrade_directory_with() to convert them.  A missing
  * directory has no slots.
  *
  * Returns: %TRUE when no slot failed; %FALSE with @error set
@@ -94,6 +97,61 @@ lf_save_upgrade_directory(
 	const gchar  *directory,
 	GPtrArray   **results,
 	GError      **error
+);
+
+/**
+ * LfSaveUpgradeMigratorFunc: (skip)
+ * @slot: the slot being converted
+ * @mod_sections: (array zero-terminated=1): the slot's sections that no
+ *   built-in subsystem owns (a mod's)
+ * @user_data: the data given to lf_save_upgrade_directory_with()
+ * @out_holder: (out): whatever must stay alive while the migrator is used
+ *   (a headless session with its mods)
+ * @out_release: (out): frees @out_holder; called after the slot is done
+ * @error: return location for a #GError
+ *
+ * Makes the migrator for a slot that holds a mod's sections: the
+ * built-in one plus the steps the mods register once loaded (a session
+ * per slot, so one slot's mods never leak into the next).
+ *
+ * Returns: (transfer full) (nullable): the migrator, %NULL when the mods
+ *   could not be loaded (the slot then converts with the built-in steps
+ *   and its mod sections stay as they are)
+ */
+typedef LrgSaveMigrator *(*LfSaveUpgradeMigratorFunc)(
+	const gchar         *slot,
+	const gchar * const *mod_sections,
+	gpointer             user_data,
+	gpointer            *out_holder,
+	GDestroyNotify      *out_release,
+	GError             **error
+);
+
+/**
+ * lf_save_upgrade_directory_with: (skip)
+ * @directory: a save directory
+ * @func: (scope call) (nullable): asked for a migrator with the mods'
+ *   steps for each slot that holds a mod's section, %NULL for the
+ *   built-in one only
+ * @user_data: data for @func
+ * @results: (out) (optional) (transfer full) (element-type LfSaveUpgradeResult):
+ *   one result per slot, in slot name order
+ * @error: return location for a #GError
+ *
+ * lf_save_upgrade_directory() that also converts the mods' sections:
+ * `librefall --upgrade-saves` opens a headless session with the mods
+ * loaded for each slot with such a section (they register sections and
+ * steps with lf.save.register_section / register_step while they load).
+ *
+ * Returns: %TRUE when no slot failed
+ */
+gboolean
+lf_save_upgrade_directory_with(
+	const gchar               *directory,
+	LfSaveUpgradeMigratorFunc  func,
+	gpointer                   user_data,
+	GPtrArray                **results,
+	GError                   **error
 );
 
 /**

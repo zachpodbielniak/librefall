@@ -170,6 +170,8 @@ static const struct {
 	{ "screenshot", "Screenshot", "interface" },
 	/* M21 (U21.5): unbound (every spare key is taken; photo mode's own keys are listed in its panel) */
 	{ "photo-mode", "Photo mode", "interface" },
+	/* G7: the list of the map pins (unbound by default; the pin key is Slash) */
+	{ "map-pins", "Map pins list", "interface" },
 	{ "console", "Developer console", "interface" },
 	{ "pause", "Pause menu", "interface" },
 	{ "toggle-camera", "First / third person", "camera" },
@@ -630,6 +632,19 @@ lf_key_bindings_key_label(const gchar *key)
 
 	if (key == NULL)
 		return g_strdup("");
+	/* G7: a chord ("RightShift+1") is its two labels */
+	if (strchr(key, '+') != NULL && key[0] != '+' && key[strlen(key) - 1] != '+') {
+		g_autofree gchar *first_name = NULL;
+		g_autofree gchar *first = NULL;
+		g_autofree gchar *second = NULL;
+		const gchar *plus;
+
+		plus = strchr(key, '+');
+		first_name = g_strndup(key, (gsize)(plus - key));
+		first = lf_key_bindings_key_label(first_name);
+		second = lf_key_bindings_key_label(plus + 1);
+		return g_strdup_printf("%s+%s", first, second);
+	}
 	for (i = 0; i < G_N_ELEMENTS(labels); i++) {
 		if (g_ascii_strcasecmp(labels[i].key, key) == 0)
 			return g_strdup(labels[i].label);

@@ -48,7 +48,7 @@ Save section =map-pins=, version 1 (=LF_SAVE_VERSION_MAP_PINS=): an =a{sv}= with
 
 * Scripts
 
-=lf.explore.pin_add=, =pin_here=, =pin_remove=, =pin_rename=, =pin_toggle=, =pins=, =pin_count=, =pin=, =pin_choose=, =pin_chosen=, =pin_position=, =pin_label=, =pin_mark=, =travel_pin=, =travel_pin_marks= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Choosing a pin is a script's (or a mod's) call for now: the game's own windows place, remove and show pins but have no "choose" button.
+=lf.explore.pin_add=, =pin_here=, =pin_remove=, =pin_rename=, =pin_toggle=, =pins=, =pin_count=, =pin=, =pin_choose=, =pin_chosen=, =pin_position=, =pin_label=, =pin_mark=, =travel_pin=, =travel_pin_marks= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  G7: the pin list window (the picker window, [[file:../ui/picker.org][ui/picker.org]]: the =map-pins= action, unbound by default, or =lf.explore.pins_window()=) lists the pins and has Choose (the beacon; again: none), Rename (a typed name, location pins too) and Remove buttons.
 
 * Tests
 

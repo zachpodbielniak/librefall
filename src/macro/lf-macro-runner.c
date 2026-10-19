@@ -33,6 +33,7 @@
 #include "entity/lf-progression-private.h"
 #include "scripting/lf-script-api-private.h"
 #include "save/lf-save-migrations-private.h"
+#include "macro/lf-macro-python-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -97,6 +98,7 @@ struct _LfMacroRunner {
 	LfMacroUnitFunc     unit_func;
 	gpointer            units_data;
 	GDestroyNotify      units_destroy;
+	guint               python_serial;  /* G7: ids of the Python harness runs */
 };
 
 G_DEFINE_FINAL_TYPE(LfMacroRunner, lf_macro_runner, G_TYPE_OBJECT)
@@ -950,7 +952,22 @@ start_script(
 		return TRUE;
 	}
 #endif
-	/* the other runtimes: once, to the end (lf.spawn() steps for loops) */
+	/* G7: Python and PyGObject run /run code in a thread the scheduler hands one budget a
+	 * frame at a time, so a loop is preempted like a Lua one */
+	if (lf_macro_python_is_runtime(context)) {
+		g_autoptr(LrgScriptTask) task = NULL;
+
+		task = lf_macro_python_task_new(context, self->scheduler, (gint64)++self->python_serial,
+		                                chunk, code, error);
+		if (task == NULL)
+			return FALSE;
+		lrg_script_task_set_name(task, task_name);
+		lrg_script_task_set_owner(task, LF_MACRO_RUNNER_OWNER);
+		*out_child = lrg_script_scheduler_add(self->scheduler, task);
+		return TRUE;
+	}
+	/* the other runtimes (Gjs, crispy C) cannot be suspended: once, to the end (lf.spawn()
+	 * steps for loops) */
 	{
 		gint64 started;
 		gint64 took;

@@ -236,6 +236,7 @@ test_hooks(void)
 		lf_hook_bus_emit(hooks, event);
 	}
 	g_assert_true(lrg_achievement_is_unlocked(lf_achievements_get(a, "wanderer")));
+
 	c = lrg_achievement_get_criterion(lf_achievements_get(a, "well-travelled"), "places");
 	g_assert_cmpint(lrg_achievement_criterion_get_current(c), ==, 11);
 
@@ -259,6 +260,20 @@ test_hooks(void)
 		g_assert_cmpint(lrg_achievement_criterion_get_current(c), ==, 7);
 	}
 
+	/* G7: map discovery counts the distinct pixels (a pixel found twice is one) */
+	for (i = 0; i < 30; i++) {
+		g_autoptr(LfHookEvent) found = lf_hook_event_new(LF_HOOK_LOCATION_DISCOVERED);
+
+		lf_hook_event_set_int(found, "pixel", 1000 + (i % 26));
+		lf_hook_event_set_int(found, "map-x", (i % 26) + 3);
+		lf_hook_event_set_int(found, "map-y", 7);
+		lf_hook_event_set_string(found, "name", "Somewhere");
+		lf_hook_bus_emit(hooks, found);
+		if (i == 23)
+			g_assert_false(lrg_achievement_is_unlocked(lf_achievements_get(a, "charted")));
+	}
+	g_assert_true(lrg_achievement_is_unlocked(lf_achievements_get(a, "charted")));
+	g_assert_false(lrg_achievement_is_unlocked(lf_achievements_get(a, "mapmaker")));
 	/* achievements.enabled off: nothing counts */
 	g_object_set(config, "achievements-enabled", FALSE, NULL);
 	{

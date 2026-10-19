@@ -1483,6 +1483,23 @@ lf_script_api_dispose(GObject *object)
 		self->scripting = NULL;
 	}
 	g_clear_object(&self->last_location);
+	/* G7: the options lf.config_set_scoped() changed go back at once */
+	if (self->scoped_config != NULL) {
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, self->scoped_config);
+		while (self->config != NULL && g_hash_table_iter_next(&iter, &key, &value)) {
+			g_autoptr(GError) restore_error = NULL;
+
+			if (!lf_config_set_from_string(self->config, (const gchar *)key, (const gchar *)value,
+			                               &restore_error))
+				g_warning("script %s: cannot put back %s: %s", self->owner != NULL ? self->owner : "?",
+				          (const gchar *)key, restore_error->message);
+		}
+		g_clear_pointer(&self->scoped_config, g_hash_table_unref);
+	}
 	/* U8.7: "play itself" of this script ends with it */
 	lf_script_api_forget_autoplay(self);
 	/* M7: the quest recorder disconnects from the bus */

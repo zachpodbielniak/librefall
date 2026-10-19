@@ -483,6 +483,8 @@ struct _LfWorldData {
 	GHashTable  *owner_prios;  /* owner -> GINT_TO_POINTER(priority) */
 	GPtrArray   *failures;     /* GError */
 	guint64      next_serial;
+	GHashTable  *selected;     /* G7: map key -> the active variant (gchar *); lock held */
+	GHashTable  *selected_files; /* G7: map key -> the file name it was chosen by (gchar *) */
 };
 
 enum {
@@ -531,6 +533,8 @@ lf_world_data_finalize(GObject *object)
 	g_hash_table_unref(self->entries);
 	g_hash_table_unref(self->owner_prios);
 	g_ptr_array_unref(self->failures);
+	g_hash_table_unref(self->selected);
+	g_hash_table_unref(self->selected_files);
 	g_mutex_clear(&self->lock);
 
 	G_OBJECT_CLASS(lf_world_data_parent_class)->finalize(object);
@@ -561,6 +565,8 @@ lf_world_data_init(LfWorldData *self)
 	self->owner_prios = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->failures = g_ptr_array_new_with_free_func((GDestroyNotify)g_error_free);
 	self->next_serial = 1;
+	self->selected = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->selected_files = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 }
 
 LfWorldData *
@@ -736,26 +742,33 @@ winner(
 	const gchar *key,
 	LfBlockType  block_type
 ){
+	const gchar *want;
 	GPtrArray *list;
 	Entry *best;
+	guint pass;
 	guint i;
 
 	list = (GPtrArray *)g_hash_table_lookup(self->entries, key);
 	if (list == NULL)
 		return NULL;
 
+	/* G7: a chosen variant (lf_world_data_select_variant()) is looked for first; the
+	 * plain entries are the fallback, so a choice nothing registered changes nothing */
+	want = (const gchar *)g_hash_table_lookup(self->selected, key);
 	best = NULL;
-	for (i = 0; i < list->len; i++) {
-		Entry *e;
+	for (pass = want != NULL ? 0 : 1; pass < 2 && best == NULL; pass++) {
+		for (i = 0; i < list->len; i++) {
+			Entry *e;
 
-		e = (Entry *)g_ptr_array_index(list, i);
-		if (e->variant[0] != '\0')
-			continue;
-		if (block_type != LF_BLOCK_TYPE_UNKNOWN && e->block_type != block_type)
-			continue;
-		if (best == NULL || e->priority > best->priority ||
-		    (e->priority == best->priority && e->serial > best->serial))
-			best = e;
+			e = (Entry *)g_ptr_array_index(list, i);
+			if (pass == 0 ? g_strcmp0(e->variant, want) != 0 : e->variant[0] != '\0')
+				continue;
+			if (block_type != LF_BLOCK_TYPE_UNKNOWN && e->block_type != block_type)
+				continue;
+			if (best == NULL || e->priority > best->priority ||
+			    (e->priority == best->priority && e->serial > best->serial))
+				best = e;
+		}
 	}
 	return best;
 }
@@ -1143,6 +1156,141 @@ lf_world_data_remove(
 	if (removed > 0)
 		emit_changed(self);
 	return removed;
+}
+
+static gint
+compare_strings(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+/* the map key a parsed file name registers under, NULL when it holds none */
+static gchar *
+key_for_file(const FileName *fn)
+{
+	switch (fn->kind) {
+	case LF_WORLD_DATA_KIND_BLOCK:
+		return block_key(fn->block_name);
+	case LF_WORLD_DATA_KIND_LOCATION:
+		return location_key(fn->region, fn->index);
+	case LF_WORLD_DATA_KIND_BUILDING:
+		return building_key(fn->block_name, fn->record);
+	default:
+		return NULL;
+	}
+}
+
+gboolean
+lf_world_data_select_variant(
+	LfWorldData *self,
+	const gchar *file_name,
+	const gchar *variant
+){
+	g_autofree gchar *base = NULL;
+	g_autofree gchar *key = NULL;
+	const gchar *old;
+	gboolean changed;
+	FileName fn;
+
+	g_return_val_if_fail(LF_IS_WORLD_DATA(self), FALSE);
+	g_return_val_if_fail(file_name != NULL, FALSE);
+
+	base = g_path_get_basename(file_name);
+	if (!parse_file_name(base, &fn))
+		return FALSE;
+	key = key_for_file(&fn);
+	file_name_clear(&fn);
+	if (key == NULL)
+		return FALSE;
+
+	g_mutex_lock(&self->lock);
+	old = (const gchar *)g_hash_table_lookup(self->selected, key);
+	changed = g_strcmp0(old != NULL ? old : "", variant != NULL ? variant : "") != 0;
+	if (changed) {
+		if (variant == NULL || variant[0] == '\0') {
+			g_hash_table_remove(self->selected, key);
+			g_hash_table_remove(self->selected_files, key);
+		} else {
+			g_hash_table_insert(self->selected, g_strdup(key), g_strdup(variant));
+			g_hash_table_insert(self->selected_files, g_strdup(key), g_strdup(base));
+		}
+	}
+	g_mutex_unlock(&self->lock);
+	if (changed)
+		emit_changed(self);
+	return TRUE;
+}
+
+gchar *
+lf_world_data_get_variant(
+	LfWorldData *self,
+	const gchar *file_name
+){
+	g_autofree gchar *base = NULL;
+	g_autofree gchar *key = NULL;
+	const gchar *chosen;
+	gchar *out;
+	FileName fn;
+
+	g_return_val_if_fail(LF_IS_WORLD_DATA(self), NULL);
+	g_return_val_if_fail(file_name != NULL, NULL);
+
+	base = g_path_get_basename(file_name);
+	if (!parse_file_name(base, &fn))
+		return NULL;
+	key = key_for_file(&fn);
+	file_name_clear(&fn);
+	if (key == NULL)
+		return NULL;
+	g_mutex_lock(&self->lock);
+	chosen = (const gchar *)g_hash_table_lookup(self->selected, key);
+	out = g_strdup(chosen != NULL ? chosen : "");
+	g_mutex_unlock(&self->lock);
+	return out;
+}
+
+gchar **
+lf_world_data_list_variants(LfWorldData *self)
+{
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	GPtrArray *out;
+
+	g_return_val_if_fail(LF_IS_WORLD_DATA(self), NULL);
+
+	out = g_ptr_array_new();
+	g_mutex_lock(&self->lock);
+	g_hash_table_iter_init(&iter, self->selected);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		const gchar *file;
+
+		file = (const gchar *)g_hash_table_lookup(self->selected_files, key);
+		g_ptr_array_add(out, g_strdup_printf("%s\t%s", file != NULL ? file : (const gchar *)key,
+		                                     (const gchar *)value));
+	}
+	g_mutex_unlock(&self->lock);
+	g_ptr_array_sort(out, compare_strings);
+	g_ptr_array_add(out, NULL);
+	return (gchar **)g_ptr_array_free(out, FALSE);
+}
+
+void
+lf_world_data_clear_variants(LfWorldData *self)
+{
+	gboolean any;
+
+	g_return_if_fail(LF_IS_WORLD_DATA(self));
+
+	g_mutex_lock(&self->lock);
+	any = g_hash_table_size(self->selected) > 0;
+	g_hash_table_remove_all(self->selected);
+	g_hash_table_remove_all(self->selected_files);
+	g_mutex_unlock(&self->lock);
+	if (any)
+		emit_changed(self);
 }
 
 guint

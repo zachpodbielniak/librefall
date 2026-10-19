@@ -182,6 +182,197 @@ lf_map_ink_paint_world(
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* lettered names (G7): our own stroke font                             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A capital is a few strokes on a 4 x 6 grid (y down); a stroke is
+ * "x0 y0 x1 y1" in a text, so the table reads as drawn.  Drawn with the
+ * canvas's pen, scaled to the label, they stay crisp at any zoom (the
+ * classic FNT fonts have one size).  Only what region names need:
+ * A to Z, the apostrophe and the hyphen; anything else is a gap.
+ */
+static const struct {
+	gchar        letter;
+	const gchar *strokes;
+} letter_strokes[] = {
+	{ 'A', "0 6 2 0  2 0 4 6  1 4 3 4" },
+	{ 'B', "0 0 0 6  0 0 3 0  3 0 4 1.5  4 1.5 3 3  3 3 0 3  3 3 4 4.5  4 4.5 3 6  3 6 0 6" },
+	{ 'C', "4 1 3 0  3 0 1 0  1 0 0 1  0 1 0 5  0 5 1 6  1 6 3 6  3 6 4 5" },
+	{ 'D', "0 0 0 6  0 0 2.5 0  2.5 0 4 2  4 2 4 4  4 4 2.5 6  2.5 6 0 6" },
+	{ 'E', "4 0 0 0  0 0 0 6  0 6 4 6  0 3 3 3" },
+	{ 'F', "4 0 0 0  0 0 0 6  0 3 3 3" },
+	{ 'G', "4 1 3 0  3 0 1 0  1 0 0 1  0 1 0 5  0 5 1 6  1 6 3 6  3 6 4 5  4 5 4 3  4 3 2 3" },
+	{ 'H', "0 0 0 6  4 0 4 6  0 3 4 3" },
+	{ 'I', "1 0 3 0  2 0 2 6  1 6 3 6" },
+	{ 'J', "4 0 4 5  4 5 3 6  3 6 1 6  1 6 0 5" },
+	{ 'K', "0 0 0 6  4 0 0 3  0 3 4 6" },
+	{ 'L', "0 0 0 6  0 6 4 6" },
+	{ 'M', "0 6 0 0  0 0 2 3  2 3 4 0  4 0 4 6" },
+	{ 'N', "0 6 0 0  0 0 4 6  4 6 4 0" },
+	{ 'O', "1 0 3 0  3 0 4 1  4 1 4 5  4 5 3 6  3 6 1 6  1 6 0 5  0 5 0 1  0 1 1 0" },
+	{ 'P', "0 6 0 0  0 0 3 0  3 0 4 1  4 1 4 2  4 2 3 3  3 3 0 3" },
+	{ 'Q', "1 0 3 0  3 0 4 1  4 1 4 5  4 5 3 6  3 6 1 6  1 6 0 5  0 5 0 1  0 1 1 0  2 4 4 6" },
+	{ 'R', "0 6 0 0  0 0 3 0  3 0 4 1  4 1 4 2  4 2 3 3  3 3 0 3  2 3 4 6" },
+	{ 'S', "4 1 3 0  3 0 1 0  1 0 0 1  0 1 0 2  0 2 1 3  1 3 3 3  3 3 4 4  4 4 4 5  4 5 3 6  3 6 1 6  1 6 0 5" },
+	{ 'T', "0 0 4 0  2 0 2 6" },
+	{ 'U', "0 0 0 5  0 5 1 6  1 6 3 6  3 6 4 5  4 5 4 0" },
+	{ 'V', "0 0 2 6  2 6 4 0" },
+	{ 'W', "0 0 1 6  1 6 2 3  2 3 3 6  3 6 4 0" },
+	{ 'X', "0 0 4 6  4 0 0 6" },
+	{ 'Y', "0 0 2 3  4 0 2 3  2 3 2 6" },
+	{ 'Z', "0 0 4 0  4 0 0 6  0 6 4 6" },
+	{ '\'', "2 0 2 2" },
+	{ '-', "1 3 3 3" }
+};
+
+/* the strokes of a letter, NULL when the font has none */
+static const gchar *
+strokes_of(gchar letter)
+{
+	guint i;
+
+	letter = (gchar)g_ascii_toupper(letter);
+	for (i = 0; i < G_N_ELEMENTS(letter_strokes); i++)
+		if (letter_strokes[i].letter == letter)
+			return letter_strokes[i].strokes;
+	return NULL;
+}
+
+/* a letter's advance and a word space, in grid units */
+#define LETTER_ADVANCE (6.0)
+#define LETTER_SPACE   (4.0)
+
+/* the width of @text in grid units */
+static gdouble
+text_units(const gchar *text)
+{
+	gdouble units;
+	const gchar *p;
+
+	units = 0.0;
+	for (p = text; *p != '\0'; p++)
+		units += *p == ' ' ? LETTER_SPACE : LETTER_ADVANCE;
+	return units > 0.0 ? units - 2.0 : 0.0;
+}
+
+/*
+ * draw_lettered:
+ * @text centred on (@cx, @cy), one grid unit @unit sheet pixels, in the pen
+ * @width and @rgba.
+ */
+static void
+draw_lettered(
+	LfMapCanvas  *canvas,
+	const gchar  *text,
+	gdouble       cx,
+	gdouble       cy,
+	gdouble       unit,
+	gdouble       width,
+	const guint8 *rgba
+){
+	gdouble x;
+	const gchar *p;
+
+	x = cx - text_units(text) * unit * 0.5;
+	for (p = text; *p != '\0'; p++) {
+		const gchar *strokes;
+		gchar *end;
+		gdouble v[4];
+		guint n;
+
+		strokes = strokes_of(*p);
+		n = 0;
+		while (strokes != NULL && *strokes != '\0') {
+			v[n] = g_ascii_strtod(strokes, &end);
+			if (end == strokes)
+				break;
+			strokes = end;
+			if (++n == 4) {
+				lf_map_canvas_draw_line(canvas, x + v[0] * unit, cy + (v[1] - 3.0) * unit,
+				                        x + v[2] * unit, cy + (v[3] - 3.0) * unit, width, 0.0, rgba);
+				n = 0;
+			}
+		}
+		x += (*p == ' ' ? LETTER_SPACE : LETTER_ADVANCE) * unit;
+	}
+}
+
+void
+lf_map_ink_paint_region_names(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	const guint8         *regions,
+	guint                 width,
+	guint                 height,
+	gint                  highlight
+){
+	/* per region: how many map pixels, their sum of x and y, their box */
+	struct {
+		guint64 count;
+		guint64 sum_x;
+		guint64 sum_y;
+		guint   min_x;
+		guint   max_x;
+	} box[LF_MAPS_REGION_COUNT];
+	guint8 ink[4];
+	gdouble scale;
+	guint x;
+	guint y;
+	guint r;
+
+	g_return_if_fail(LF_IS_MAP_CANVAS(canvas));
+	g_return_if_fail(transform != NULL);
+	g_return_if_fail(regions != NULL);
+
+	memset(box, 0, sizeof(box));
+	for (r = 0; r < LF_MAPS_REGION_COUNT; r++)
+		box[r].min_x = G_MAXUINT;
+	for (y = 0; y < height; y++) {
+		for (x = 0; x < width; x++) {
+			guint8 region;
+
+			region = regions[(gsize)y * width + x];
+			if (region >= LF_MAPS_REGION_COUNT)
+				continue;
+			box[region].count++;
+			box[region].sum_x += x;
+			box[region].sum_y += y;
+			box[region].min_x = MIN(box[region].min_x, x);
+			box[region].max_x = MAX(box[region].max_x, x);
+		}
+	}
+	scale = sqrt(transform->xx * transform->xx + transform->yx * transform->yx);
+	lf_map_ink_get_color(LF_MAP_INK_FADED, ink);
+	ink[3] = 200;
+	for (r = 0; r < LF_MAPS_REGION_COUNT; r++) {
+		const gchar *name;
+		gdouble mx;
+		gdouble my;
+		gdouble sx;
+		gdouble sy;
+		gdouble sheet_width;
+		gdouble unit;
+
+		if (box[r].count < 12 || (highlight >= 0 && (guint)highlight != r))
+			continue;
+		name = lf_maps_file_get_region_name(r);
+		if (name == NULL || name[0] == '\0')
+			continue;
+		mx = (gdouble)box[r].sum_x / (gdouble)box[r].count + 0.5;
+		my = (gdouble)box[r].sum_y / (gdouble)box[r].count + 0.5;
+		lf_map_transform_apply(transform, mx, my, &sx, &sy);
+		/* the name spans about four fifths of the region's width, never smaller than a
+		 * readable letter nor taller than a tenth of the sheet */
+		sheet_width = (gdouble)(box[r].max_x - box[r].min_x + 1u) * scale;
+		unit = CLAMP(sheet_width * 0.8 / MAX(text_units(name), 1.0), 0.8, 5.0);
+		if (sheet_width < 10.0)
+			continue;
+		draw_lettered(canvas, name, sx, sy, unit, unit > 2.0 ? 1.4 : 1.0, ink);
+	}
+}
+
 LfMapGlyph
 lf_map_ink_place_glyph(LfLocationType location_type)
 {
@@ -1147,9 +1338,15 @@ lf_map_ink_paint_sheet(
 		guint rh;
 
 		regions = lf_map_model_get_regions(model, &rw, &rh);
-		if (regions != NULL)
-			lf_map_ink_paint_world(canvas, &transform, regions, rw, rh, (gsize)rw * rh,
-			                       tab == LF_MAP_TAB_REGION ? lf_map_model_get_region(model) : -1);
+		if (regions != NULL) {
+			gint highlighted;
+
+			highlighted = tab == LF_MAP_TAB_REGION ? lf_map_model_get_region(model) : -1;
+			lf_map_ink_paint_world(canvas, &transform, regions, rw, rh, (gsize)rw * rh, highlighted);
+			/* G7: the regions' names, lettered with our own strokes (the selected
+			 * region's only on its tab) */
+			lf_map_ink_paint_region_names(canvas, &transform, regions, rw, rh, highlighted);
+		}
 		/* M10 (U10.5): U10.2's roads and tracks, under the places */
 		if (lf_map_model_get_roads(model) != NULL)
 			lf_map_ink_paint_roads(canvas, &transform, lf_map_model_get_roads(model));

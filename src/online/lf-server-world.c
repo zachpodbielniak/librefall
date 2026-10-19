@@ -869,7 +869,7 @@ server_formulas_begin(LfServerWorld *self)
 	previous = lf_formula_hooks_get_bus();
 	bus = server_bus(self);
 	if (bus != NULL)
-		lf_formula_hooks_install(bus);
+		lf_formula_hooks_push(bus);
 	return previous;
 }
 
@@ -878,8 +878,9 @@ server_formulas_end(
 	LfServerWorld *self,
 	LfHookBus     *previous
 ){
+	(void)previous;
 	if (server_bus(self) != NULL)
-		lf_formula_hooks_install(previous);
+		lf_formula_hooks_pop();
 }
 
 /*

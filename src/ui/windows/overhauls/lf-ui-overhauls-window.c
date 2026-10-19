@@ -251,7 +251,20 @@ ovw_action(
 			g_warning("overhauls: %s", error->message);
 			set_status(state, line);
 		} else {
-			set_status(state, "Saved; used from the next start.");
+			g_autoptr(LfSession) session = NULL;
+			LfVfs *vfs;
+
+			/* G7: the pack layer is remounted at once; what is built from now on (places
+			 * entered, windows opened) takes the new files, what is on screen keeps its
+			 * textures until it is built again */
+			session = lf_ui_windows_get_session(w);
+			vfs = session != NULL ? lf_session_get_vfs(session) : NULL;
+			if (vfs != NULL) {
+				lf_overhauls_apply(store, vfs);
+				set_status(state, "Saved and mounted; new places and windows use it, the rest at the next start.");
+			} else {
+				set_status(state, "Saved; used from the next start.");
+			}
 		}
 	}
 	refresh(w);

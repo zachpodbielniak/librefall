@@ -904,6 +904,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M21 (U21.4) */
 	case LF_UI_WINDOW_KIND_LOOT_FILTER:
 		return LF_UI_LOOT_FILTER_WINDOW_NAME;
+	/* G7 */
+	case LF_UI_WINDOW_KIND_PICKER:
+		return LF_UI_PICKER_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -1913,6 +1916,9 @@ lf_ui_windows_open(
 		return FALSE;
 	if (lf_ui_win_root_name(kind) == NULL)
 		return FALSE;
+	/* G7: the Overhauls picker is built on first open (lf.ui.open("overhauls") too) */
+	if (kind == LF_UI_WINDOW_KIND_OVERHAULS && lf_ui_manager_get_frame(ui, LF_UI_OVERHAULS_WINDOW_NAME) == NULL)
+		return lf_ui_overhauls_window_open(ui);
 	/* M13 (U13.5): the estate windows are built on first open */
 	if (lf_ui_estate_is_kind(kind) && !lf_ui_estate_ensure(ui))
 		return FALSE;

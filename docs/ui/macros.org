@@ -90,11 +90,13 @@ An unknown command fails the macro with the line's number.
 | Runtime | Backend | =/run= code | Waits |
 |---------+---------+-------------+-------|
 | =lua= (default) | LuaJIT, its compiler off in the macro runtime | a coroutine task | =lf.wait(s)=, =lf.wait_frames(n)=, =lf.wait_until(fn [, timeout])=, =lf.yield()=; preempted by the budget anywhere |
-| =python=, =pygobject= | CPython | runs to its end at once | loops start step tasks: =lf.spawn("function")=, the function returns its wait |
+| =python=, =pygobject= | CPython | a task running the code in a worker thread of its own, handed one budget a frame at a time (G7, below) | =lf.spawn("function")=, the function returns its wait; a loop in the code is preempted by the budget |
 | =js= | Gjs | the same | the same |
 | =c= | crispy (compiled C, cached under =$XDG_CACHE_HOME/librefall/macros=) | the same (a complete unit) | the same |
 
-Each runtime is one context made on first use with the =lf.*= API owned by =macros= (=LF_MACRO_RUNNER_OWNER=); hook handlers its code connects go when the session ends.  =lf_macro_runner_runtime_is_available()= says what the build has.  Only Lua has coroutines and preemption here; the other runtimes' code is bounded only after the fact by the watchdog (=macros.watchdog-ms=, logged).
+Each runtime is one context made on first use with the =lf.*= API owned by =macros= (=LF_MACRO_RUNNER_OWNER=); hook handlers its code connects go when the session ends.  =lf_macro_runner_runtime_is_available()= says what the build has.  Lua has coroutines and Python (and PyGObject) is preempted since G7; =js= and =c= code is bounded only after the fact by the watchdog (=macros.watchdog-ms=, logged): Gjs/SpiderMonkey exposes no interrupt to the embedder and compiled C cannot be suspended.
+
+*Python preemption* (=src/macro/lf-macro-python.c=): a harness written in Python (loaded once into the context) starts the =/run= code in a thread of its own with a trace function that blocks the thread once the resume's deadline has passed; every frame the task's step wakes it and waits until it blocks again or ends, so exactly one of the game and the script runs at any time and the script uses =lf.*= as a coroutine would.  A loop costs three quarters of the frame budget a frame and nothing more; an exception fails the run with its text; a stop (a key, =/stop=) wakes the worker with a request to leave.  The trace makes the code several times slower than Python runs plain, which a macro can afford.
 
 ** The budget
 
@@ -102,7 +104,7 @@ Every task (macros, their scripts, and anything any script starts with =lf.spawn
 
 ** Stopping
 
-- Any key pressed (any bound input action, except the modifiers =run=, =sneak= and =slide=) stops every macro and its scripts (=lf_macro_runner_cancel_on_input()=, on =input-action=); the action bar key of a running macro's slot stops just that macro (the slot toggles it).
+- Any key pressed (any bound input action, except the modifiers =run=, =sneak= and =slide=; G7: and a key or mouse button no action binds, =lf_input_was_raw_pressed()=, read by the game window every frame; Shift, Control, Alt and Super alone never) stops every macro and its scripts (=lf_macro_runner_cancel_on_input()=, on =input-action=); the action bar key of a running macro's slot stops just that macro (the slot toggles it).
 - =/stop=, =lf.macro.stop()= and =lf_macro_runner_stop()= do the same.
 - A stopped task runs once more with =lf.cancelled()= true and its wait cut short, so =while not lf.cancelled() do ... end= ends cleanly; whatever it does then, it ends.
 - A load or a new game stops every macro.

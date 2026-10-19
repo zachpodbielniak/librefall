@@ -61,5 +61,5 @@ The session's =LfAchievements= ([[file:../achievements/achievements.org][achieve
 * Left
 
 - The windows are not pieces of the HUD layout; the toast's place is fixed (the layout editor does not move it).
-- Recent gains come from the skill checks only: skills raised by training or by scripts (=lf_entity_set_skill()=) are not gains.
+- G7: recent gains are the skill checks' (=skill-raised=) and, since the tracker compares the player's base skills every tick, whatever else raised one: a script's =lf.progression.set_base_skill()=, a quest's or a mod's reward, a potion.  The first tick of a game (new or loaded) only takes the values; a drop is not a gain.
 - The reputation window shows ranks and requirements; the reputation's own history (what changed it) is not kept.

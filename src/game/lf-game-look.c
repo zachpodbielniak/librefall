@@ -527,6 +527,9 @@ lf_game_input_look(
 		lf_ui_windows_handle_action(game->ui, "map-pin");
 	if (lf_input_was_pressed(game->input, "sense-pulse"))
 		lf_ui_windows_handle_action(game->ui, "sense-pulse");
+	/* G7: the list of the map pins (unbound until the player binds it) */
+	if (lf_input_was_pressed(game->input, "map-pins"))
+		lf_ui_windows_handle_action(game->ui, "map-pins");
 	/* M10 (U10.3): the holdings window and the call */
 	if (lf_input_was_pressed(game->input, "holdings"))
 		lf_ui_windows_handle_action(game->ui, "holdings");
@@ -546,6 +549,9 @@ mark_colour(
 		break;
 	case LF_SENSE_KIND_MECHANISM:
 		out->r = 255; out->g = 170; out->b = 60;
+		break;
+	case LF_SENSE_KIND_LEVER:
+		out->r = 255; out->g = 110; out->b = 200;
 		break;
 	case LF_SENSE_KIND_ITEM:
 		out->r = 250; out->g = 225; out->b = 90;

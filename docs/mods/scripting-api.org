@@ -45,6 +45,7 @@ Arguments are converted by the backend bridge: strings, booleans, integers (as =
 | =lf.log(...)=                     | any scalars                                  | nothing                                    | joined by spaces, logged as =[<mod-id>] ...= at message level |
 | =lf.config_get(key)=              | dotted YAML key (="camera.mode"=)            | the value as YAML scalar text (="first-person"=, ="65"=, list items comma-separated) | unknown key raises |
 | =lf.config_set(key, value)=       | key, string / number / boolean               | =true=                                     | same parser as =--set key=value=; bad values raise and change nothing |
+| =lf.config_set_scoped(key, value)= | as =config_set=                              | =true=                                     | G7: =config_set= that is undone when the script unloads (its mod switched off): the option goes back to its value before the first scoped set at once |
 | =lf.version()=                    | none                                         | librefall version string                   | |
 | =lf.mod_id()=                     | none                                         | the owner tag (mod id)                     | |
 | =lf.hooks()=                      | none                                         | the =LfHookBus=                            | an object: usable from C; Lua/Python get a property wrapper; Gjs gets =null= (use the =hooks= global) |
@@ -816,6 +817,7 @@ The session's =LfAgent=.  The goal calls start a goal and return =true= (or rais
 | =goal()=, =status()= | =LfAgentGoal= / =LfAgentStatus= nick | =point=, =waypoint=, =fight=, =loot=, =exit=, =town=; =idle=, =running=, =done=, =failed=, =cancelled= |
 | =message()= | string or =nil= | why the last goal failed or how it ended |
 | =set_running(on)=, =set_timeout(seconds)= | =true= | run or walk; game seconds a goal may take (0: 180) |
+| =travel_mode([mode])= | the mode nick | what a waypoint step across the map does (G7): =stop= (default: done with "travel: place"), =walk= (the road network's route a pixel at a time) or =fast= (an accelerated journey on foot); [[file:../world/exterior-path.org][world/exterior-path.org]] |
 | =looted()=, =kills()= | integers | stacks taken, foes seen dying |
 
 ** lf.bots (=src/scripting/lf-script-api-bots.c=, M17 U17.2; [[file:../bots/bots.org][bots/bots.org]])
@@ -906,6 +908,7 @@ Map pins, the way out, the dungeon sense and the lever echo.  The HUD functions 
 | =pin_choose(id)=, =pin_chosen()= | chooses the beacon's pin (0: none), the chosen id |
 | =pin_position(id)= | ="x,y,z"= where the pin is from this space, =nil= when not in reach |
 | =pin_label()=, =pin_mark()= | the HUD's label (=nil= hidden), the compass mark 0 .. 1 (-1 hidden) |
+| =pins_window()= | opens the pin list (the picker window: choose, rename, remove; G7); windowed game only |
 | =travel_pin()=, =travel_pin_marks()= | pins or unpins the travel map's selected location; the pin marks it shows |
 | =way_out()=, =way_out_mark()= | ="distance,bearing,walkable,x,y,z"= (an empty string outside dungeons); the compass mark 0 .. 1 (-1 hidden) |
 | =pulse()= | ="ok"= or the refusal's text |
@@ -967,10 +970,25 @@ World-data overrides from scripts, registered under the calling mod and ranked w
 | =list(kind)= | keys, comma separated | the keys with an active override, sorted |
 | =count(kind)= | integer | |
 | =owner(kind, key)= | mod id or =nil= | whose override wins |
+| =select_variant(file, variant)=, =variant(file)= | =true=, the variant | G7: makes the files registered with the variant suffix (=location-17-1231_master.json=) the data the place serves ("" for the plain data); the choice is saved with the game (section =world-variants=) |
 | =dump_block(name [, format])= | text | the block as the running game serves it (overrides applied), as a block file; needs a world |
 | =dump_location(region, index [, format])= | text | a location as a =location-R-I= file; needs a world |
 | =dump_building(block, record [, format])= | text | one building as a =NAME.RMB-I-buildingN= file; needs a world |
 | =location_index(region, name)= | index or -1 | Daggerfall Unity's =GetNewDFLocationIndex=: where a (new) location landed; needs a world |
+
+
+** lf.overhauls (=src/scripting/lf-script-api-overhauls.c=, G7, M9 U9.1; [[file:loose-files.org][loose-files.org]])
+
+The replacement packs the Overhauls picker shows; windowed game only (=LF_ERROR_UNSUPPORTED= headless).  =lf.ui.open("overhauls")= opens the picker itself (built on the first open).
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =list()= | text | one pack a line, ="id\ton|off\tcontents"= |
+| =count()= | integer | packs found |
+| =enabled(id)= | boolean | |
+| =set_enabled(id, on)= | boolean | true when the state changed |
+| =move(id, delta)= | boolean | -1 up, 1 down; true when it moved |
+| =apply()= | integer | saves the choice and remounts the pack layer now; the packs mounted |
 
 ** lf.l10n (=src/scripting/lf-script-api-l10n.c=, M9 U9.6; [[file:../l10n/localization.org][l10n/localization.org]])
 

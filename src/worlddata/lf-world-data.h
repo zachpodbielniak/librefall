@@ -304,6 +304,64 @@ lf_world_data_file_kind(
 );
 
 /**
+ * lf_world_data_select_variant:
+ * @self: a registry
+ * @file_name: the file the data was registered as, without its variant
+ *   suffix ("location-17-1231.json", "MAGEAA10.RMB.json",
+ *   "MAGEAA10.RMB-1-building3.json")
+ * @variant: the variant to make active, %NULL or "" for the plain data
+ *
+ * G7: Daggerfall Unity's quest world update, the engine's half: makes the
+ * entries registered with the variant suffix @variant the winners for the
+ * place @file_name names, instead of the plain ones (by priority as
+ * always among them).  A variant nothing registered changes nothing (the
+ * plain data stays).  Fires #LfWorldData::changed when the choice
+ * changed; a location already built keeps its look until built again.
+ * The choice is saved with the game (section "world-variants").
+ *
+ * Returns: %FALSE when @file_name names no place
+ */
+gboolean
+lf_world_data_select_variant(
+	LfWorldData *self,
+	const gchar *file_name,
+	const gchar *variant
+);
+
+/**
+ * lf_world_data_get_variant:
+ * @self: a registry
+ * @file_name: as lf_world_data_select_variant()
+ *
+ * Returns: (transfer full) (nullable): the variant chosen for the place,
+ *   "" for none, %NULL when @file_name names no place
+ */
+gchar *
+lf_world_data_get_variant(
+	LfWorldData *self,
+	const gchar *file_name
+);
+
+/**
+ * lf_world_data_list_variants:
+ * @self: a registry
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the choices made,
+ *   "file\tvariant" each, sorted
+ */
+gchar **
+lf_world_data_list_variants(LfWorldData *self);
+
+/**
+ * lf_world_data_clear_variants:
+ * @self: a registry
+ *
+ * Drops every chosen variant (a new game).
+ */
+void
+lf_world_data_clear_variants(LfWorldData *self);
+
+/**
  * lf_world_data_add_text:
  * @self: a registry
  * @file_name: the Daggerfall Unity file name the text was read as
@@ -317,7 +375,8 @@ lf_world_data_file_kind(
  * text registers nothing and is LF_ERROR_INVALID_DATA, so the game keeps
  * the classic (or the next) data; a name that is not a world-data file
  * is LF_ERROR_UNSUPPORTED.  A variant file (Daggerfall Unity's quest
- * world updates) is parsed but stays inactive.
+ * world updates) is parsed but stays inactive until
+ * lf_world_data_select_variant() chooses it.
  *
  * Returns: %TRUE when the override was registered
  */

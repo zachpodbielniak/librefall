@@ -7,7 +7,10 @@
  * U8.1 (save conversion).  Both work without a session: the migrator is
  * the built-in one (lf_save_migrations_new_migrator()), which knows every
  * built-in section, so mod sections pass through at their stored
- * versions.  A slot is converted completely in memory (read, document,
+ * versions.  G7: lf_save_upgrade_directory_with() asks its callback for
+ * a migrator with the mods' steps when a slot holds a mod's section (the
+ * caller opens a headless session per slot, so the mods register their
+ * sections and steps).  A slot is converted completely in memory (read, document,
  * conversion, the states written back) before anything is written; only
  * then the original is kept as <slot>.v<N>.yaml and the slot rewritten
  * atomically, so a failing slot is never touched.
@@ -73,10 +76,14 @@ fail(
  */
 static void
 upgrade_slot(
-	LrgSaveMigrator     *migrator,
-	const gchar         *directory,
-	LfSaveUpgradeResult *result
+	LrgSaveMigrator          *builtin,
+	const gchar              *directory,
+	LfSaveUpgradeResult      *result,
+	LfSaveUpgradeMigratorFunc func,
+	gpointer                  user_data
 ){
+	g_autoptr(LrgSaveMigrator) mods = NULL;
+	LrgSaveMigrator *migrator;
 	g_autoptr(LrgSaveDocument) document = NULL;
 	g_autoptr(GPtrArray) applied = NULL;
 	g_autofree gchar *backup = NULL;
@@ -85,7 +92,12 @@ upgrade_slot(
 	GError *error;
 	const gchar *description;
 	guint32 format;
+	gpointer holder;
+	GDestroyNotify release;
 
+	holder = NULL;
+	release = NULL;
+	migrator = builtin;
 	memset(&states, 0, sizeof(states));
 	memset(&converted, 0, sizeof(converted));
 	error = NULL;
@@ -103,17 +115,42 @@ upgrade_slot(
 		fail(result, error);
 		return;
 	}
+
+	/* --- a mod's section in the slot: the callback's migrator knows the mods' steps --- */
+	if (func != NULL) {
+		g_autoptr(GPtrArray) mod_sections = g_ptr_array_new_with_free_func(g_free);
+		g_auto(GStrv) names = NULL;
+		g_autoptr(GError) mod_error = NULL;
+		guint i;
+
+		names = lrg_save_document_get_section_names(document);
+		for (i = 0; names != NULL && names[i] != NULL; i++) {
+			if (!lf_save_file_is_builtin(names[i]) && lf_save_migrations_builtin_version(names[i]) == 0)
+				g_ptr_array_add(mod_sections, g_strdup(names[i]));
+		}
+		g_ptr_array_add(mod_sections, NULL);
+		if (mod_sections->len > 1) {
+			mods = func(result->slot, (const gchar * const *)mod_sections->pdata, user_data,
+			            &holder, &release, &mod_error);
+			if (mods != NULL)
+				migrator = mods;
+			else
+				/* the slot still converts, its mod sections stay at their versions */
+				g_message("save: %s: the mods' steps are not available (%s); mod sections kept as they are",
+				          result->slot, mod_error != NULL ? mod_error->message : "unknown");
+		}
+	}
 	if (!lrg_save_migrator_needs_migration(migrator, document)) {
 		lf_save_file_states_clear(&states);
 		result->status = LF_SAVE_UPGRADE_CURRENT;
 		result->to_format = result->from_format;
-		return;
+		goto out;
 	}
 	if (!lf_save_file_convert(migrator, document, &applied, &error) ||
 	    !lf_save_file_from_document(document, &converted, &error)) {
 		lf_save_file_states_clear(&states);
 		fail(result, error);
-		return;
+		goto out;
 	}
 
 	/* --- keep the original, then rewrite --- */
@@ -124,7 +161,7 @@ upgrade_slot(
 		lf_save_file_states_clear(&states);
 		lf_save_file_states_clear(&converted);
 		fail(result, error);
-		return;
+		goto out;
 	}
 	lf_save_file_states_clear(&states);
 	lf_save_file_states_clear(&converted);
@@ -132,6 +169,12 @@ upgrade_slot(
 	result->to_format = lrg_save_migrator_get_current_format(migrator);
 	result->steps = applied->len;
 	result->backup = (gchar *)g_steal_pointer(&backup);
+
+out:
+	/* the migrator (and the steps of its mods) goes before the session that holds them */
+	g_clear_object(&mods);
+	if (release != NULL)
+		release(holder);
 }
 
 static gint
@@ -148,6 +191,17 @@ lf_save_upgrade_directory(
 	const gchar  *directory,
 	GPtrArray   **results,
 	GError      **error
+){
+	return lf_save_upgrade_directory_with(directory, NULL, NULL, results, error);
+}
+
+gboolean
+lf_save_upgrade_directory_with(
+	const gchar               *directory,
+	LfSaveUpgradeMigratorFunc  func,
+	gpointer                   user_data,
+	GPtrArray                **results,
+	GError                   **error
 ){
 	g_autoptr(LrgSaveMigrator) migrator = NULL;
 	g_autoptr(GPtrArray) all = NULL;
@@ -199,7 +253,7 @@ lf_save_upgrade_directory(
 		LfSaveUpgradeResult *result;
 
 		result = (LfSaveUpgradeResult *)g_ptr_array_index(all, i);
-		upgrade_slot(migrator, directory, result);
+		upgrade_slot(migrator, directory, result, func, user_data);
 		if (result->status == LF_SAVE_UPGRADE_FAILED) {
 			g_string_append_printf(failed, "%s%s", failed->len > 0 ? ", " : "", result->slot);
 			g_message("save: %s not converted: %s", result->path, result->message);

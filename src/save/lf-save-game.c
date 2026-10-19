@@ -1313,6 +1313,13 @@ lf_save_game_get_section_version(
 	return lf_save_migrations_builtin_version(name);
 }
 
+gpointer
+lf_save_game_get_migrator(LfSaveGame *self)
+{
+	g_return_val_if_fail(LF_IS_SAVE_GAME(self), NULL);
+	return self->migrator;
+}
+
 gchar **
 lf_save_game_get_section_names(LfSaveGame *self)
 {

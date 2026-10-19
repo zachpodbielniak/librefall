@@ -98,6 +98,26 @@ test_catalogue(
 	g_assert_false(lf_tutorials_set_seen(t->tutorials, "nope", TRUE));
 }
 
+/* G7: a page may point at a part of its window: a highlight step before the text step, and the
+ * pages count the text steps only */
+static void
+test_targets(
+	Tu            *t,
+	gconstpointer  data
+){
+	(void)data;
+	g_assert_cmpuint(lf_tutorials_get_page_count(t->tutorials, "inventory"), ==, 2);
+	g_assert_cmpstr(lf_tutorials_get_page_target(t->tutorials, "inventory", 0), ==, "InventoryWindowLocalList");
+	g_assert_cmpstr(lf_tutorials_get_page_target(t->tutorials, "inventory", 1), ==, "InventoryWindowPaperDoll");
+	g_assert_nonnull(strstr(lf_tutorials_get_page(t->tutorials, "inventory", 0), "Click an item"));
+	g_assert_nonnull(strstr(lf_tutorials_get_page(t->tutorials, "inventory", 1), "weight"));
+	/* a tutorial with no frame to point at, an unknown one, a page past the end */
+	g_assert_null(lf_tutorials_get_page_target(t->tutorials, "first-town", 0));
+	g_assert_null(lf_tutorials_get_page_target(t->tutorials, "nope", 0));
+	g_assert_null(lf_tutorials_get_page_target(t->tutorials, "inventory", 9));
+	g_assert_cmpstr(lf_tutorials_get_page_target(t->tutorials, "talk", 0), ==, "TalkWindowTellMeAbout");
+}
+
 /* off by default (classic); ui.tutorials or the modern HUD preset on */
 static void
 test_enabled(
@@ -241,6 +261,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	ADD("/tutorials/catalogue", test_catalogue);
+	ADD("/tutorials/targets", test_targets);
 	ADD("/tutorials/enabled", test_enabled);
 	ADD("/tutorials/triggers", test_triggers);
 	ADD("/tutorials/seen-state", test_seen_state);

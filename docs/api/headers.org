@@ -642,6 +642,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =ui/windows/mods/lf-ui-mod-settings-window.h= | [[file:../mods/settings.org][mods/settings.org]] |
 
+* =src/ui/windows/picker/=
+
+| Header | Documented in |
+|--------+------|
+| =ui/windows/picker/lf-ui-picker-window.h= | [[file:../ui/picker.org][ui/picker.org]] |
+
 * =src/ui/windows/parity/=
 
 | Header | Documented in |
@@ -818,6 +824,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =hunts/lf-hunts.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
 | =ui/windows/hunts/lf-ui-hunts.h= | [[file:../entity/hunts.org][entity/hunts.org]] |
 | =world/lf-custom-dungeon.h= | [[file:../world/custom-dungeons.org][world/custom-dungeons.org]] |
+| =world/lf-exterior-path.h= | [[file:../world/exterior-path.org][world/exterior-path.org]] |
 | =events/lf-gates.h= | [[file:../events/gates.org][events/gates.org]] |
 | =events/lf-world-bosses.h= | [[file:../events/world-bosses.org][events/world-bosses.org]] |
 

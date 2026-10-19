@@ -56,7 +56,12 @@ static const struct {
 	{ "quick-loot", "Quick loot", "HudQuickLoot", TRUE, LRG_HUD_ANCHOR_CENTER, 100.0f, -8.0f },
 	{ "target-frame", "Target", "HudTargetFrame", TRUE, LRG_HUD_ANCHOR_TOP, 0.0f, 30.0f },
 	{ "pickup-feed", "Pickups", "HudPickupFeed", TRUE, LRG_HUD_ANCHOR_BOTTOM_RIGHT, -4.0f, -34.0f },
-	{ "mode-wheel", "Mode wheel", "HudModeWheel", TRUE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f }
+	{ "mode-wheel", "Mode wheel", "HudModeWheel", TRUE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f },
+	/* G7: the achievement toast, and the character windows that open over the view */
+	{ "achievement-toast", "Achievement toast", "HudAchievementToastBox", TRUE, LRG_HUD_ANCHOR_TOP, 0.0f, 26.0f },
+	{ "skills-window", "Skills window", "SkillsWindow", FALSE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f },
+	{ "reputation-window", "Reputation window", "ReputationWindow", FALSE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f },
+	{ "achievements-window", "Achievements window", "AchievementsWindow", FALSE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f }
 };
 
 static void

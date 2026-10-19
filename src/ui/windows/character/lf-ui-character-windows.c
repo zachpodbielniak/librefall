@@ -429,6 +429,124 @@ build_reputation(
 	}
 }
 
+/* --- achievement icons (G7) --- */
+
+#define ICON_SIZE (16.0f)
+
+/* the medal colour of a category: stable, taken from its id */
+static void
+category_colour(
+	const gchar *category,
+	gfloat      *r,
+	gfloat      *g,
+	gfloat      *b
+){
+	static const gfloat palette[][3] = {
+		{ 0.62f, 0.20f, 0.16f }, { 0.20f, 0.45f, 0.24f }, { 0.20f, 0.32f, 0.60f }, { 0.52f, 0.36f, 0.14f },
+		{ 0.42f, 0.22f, 0.52f }, { 0.16f, 0.46f, 0.50f }, { 0.58f, 0.46f, 0.12f }, { 0.36f, 0.36f, 0.40f }
+	};
+	guint index;
+
+	index = g_str_hash(category != NULL ? category : "") % G_N_ELEMENTS(palette);
+	*r = palette[index][0];
+	*g = palette[index][1];
+	*b = palette[index][2];
+}
+
+/*
+ * show_icon:
+ * Draws @achievement's icon in the three frames "<prefix>IconRim",
+ * "<prefix>IconBack" and "<prefix>IconImage": its own image when the
+ * catalogue gave a source (a mod's PNG: "mod:ID/icons/x.png"), else a
+ * medal of our own (a gold rim round the category's colour), dim until it
+ * is earned.  Nothing is shown for @achievement NULL or a hidden one.
+ */
+static void
+show_icon(
+	LfUiManager    *ui,
+	const gchar    *prefix,
+	LrgAchievement *achievement,
+	gboolean        secret
+){
+	g_autofree gchar *rim_name = g_strdup_printf("%sIconRim", prefix);
+	g_autofree gchar *back_name = g_strdup_printf("%sIconBack", prefix);
+	g_autofree gchar *image_name = g_strdup_printf("%sIconImage", prefix);
+	LfUiFrame *rim;
+	LfUiFrame *back;
+	LfUiFrame *image;
+	gboolean unlocked;
+	const gchar *icon;
+	gfloat r;
+	gfloat g;
+	gfloat b;
+
+	rim = lf_ui_manager_get_frame(ui, rim_name);
+	back = lf_ui_manager_get_frame(ui, back_name);
+	image = lf_ui_manager_get_frame(ui, image_name);
+	if (rim == NULL || back == NULL || image == NULL)
+		return;
+	if (achievement == NULL || secret) {
+		lf_ui_frame_hide(rim);
+		lf_ui_frame_hide(back);
+		lf_ui_frame_hide(image);
+		return;
+	}
+	unlocked = lrg_achievement_is_unlocked(achievement);
+	category_colour(lrg_achievement_get_category(achievement), &r, &g, &b);
+	lf_ui_texture_set_color(LF_UI_TEXTURE(rim), unlocked ? 0.95f : 0.45f, unlocked ? 0.78f : 0.38f,
+	                        unlocked ? 0.25f : 0.20f, 1.0f);
+	lf_ui_texture_set_color(LF_UI_TEXTURE(back), unlocked ? r : r * 0.45f, unlocked ? g : g * 0.45f,
+	                        unlocked ? b : b * 0.45f, 1.0f);
+	icon = lrg_achievement_get_icon(achievement);
+	lf_ui_frame_show(rim);
+	lf_ui_frame_show(back);
+	if (icon != NULL && icon[0] != '\0') {
+		lf_ui_texture_set_source(LF_UI_TEXTURE(image), icon);
+		lf_ui_frame_set_alpha(image, unlocked ? 1.0f : 0.45f);
+		lf_ui_frame_show(image);
+	} else {
+		lf_ui_frame_hide(image);
+	}
+}
+
+/* builds the three icon frames of @prefix inside @parent at (@x, @y) */
+static void
+build_icon(
+	LfUiWindows  *w,
+	LfUiFrame    *parent,
+	const gchar  *prefix,
+	gfloat        x,
+	gfloat        y,
+	GError      **error
+){
+	g_autofree gchar *rim_name = g_strdup_printf("%sIconRim", prefix);
+	g_autofree gchar *back_name = g_strdup_printf("%sIconBack", prefix);
+	g_autofree gchar *image_name = g_strdup_printf("%sIconImage", prefix);
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_make(w, "Texture", rim_name, parent, error);
+	if (frame != NULL) {
+		lf_ui_win_place(frame, x, y, ICON_SIZE + 2.0f, ICON_SIZE + 2.0f);
+		lf_ui_frame_set_mouse_enabled(frame, FALSE);
+		lf_ui_frame_set_level(frame, lf_ui_frame_get_level(parent) + 2);
+		lf_ui_frame_hide(frame);
+	}
+	frame = lf_ui_win_make(w, "Texture", back_name, parent, error);
+	if (frame != NULL) {
+		lf_ui_win_place(frame, x + 1.0f, y + 1.0f, ICON_SIZE, ICON_SIZE);
+		lf_ui_frame_set_mouse_enabled(frame, FALSE);
+		lf_ui_frame_set_level(frame, lf_ui_frame_get_level(parent) + 3);
+		lf_ui_frame_hide(frame);
+	}
+	frame = lf_ui_win_make(w, "Texture", image_name, parent, error);
+	if (frame != NULL) {
+		lf_ui_win_place(frame, x + 1.0f, y + 1.0f, ICON_SIZE, ICON_SIZE);
+		lf_ui_frame_set_mouse_enabled(frame, FALSE);
+		lf_ui_frame_set_level(frame, lf_ui_frame_get_level(parent) + 4);
+		lf_ui_frame_hide(frame);
+	}
+}
+
 /* --- the achievements window --- */
 
 /* the category the filter shows, NULL for all */
@@ -677,6 +795,18 @@ refresh(
 
 		lf_ui_win_set_text(w, name, details);
 		lf_ui_win_set_text(w, title, pane->title);
+	}
+	/* G7: the icon of the achievement selected */
+	if (pane->kind == LF_UI_WINDOW_KIND_ACHIEVEMENTS) {
+		g_autoptr(LfSession) icon_session = lf_ui_windows_get_session(w);
+		LfAchievements *icon_from;
+		LrgAchievement *selected;
+
+		icon_from = icon_session != NULL ? lf_achievements_get_for_session(icon_session) : NULL;
+		selected = icon_from != NULL && pane->selected != NULL ? lf_achievements_get(icon_from, pane->selected)
+		                                                       : NULL;
+		show_icon(w->ui, pane->name, selected,
+		          selected != NULL && lrg_achievement_is_hidden(selected) && !lrg_achievement_is_unlocked(selected));
 	}
 	{
 		g_autofree gchar *name = g_strdup_printf("%sFilter", pane->name);
@@ -964,6 +1094,9 @@ build_window(
 		lf_ui_win_place(child, DETAILS_X, DETAILS_Y, DETAILS_W, DETAILS_H);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_LEFT);
 	}
+	/* G7: the selected achievement's icon in the corner of the details */
+	if (pane_kinds[index] == LF_UI_WINDOW_KIND_ACHIEVEMENTS)
+		build_icon(w, panel, name, DETAILS_X + DETAILS_W - ICON_SIZE - 2.0f, DETAILS_Y, error);
 	if (pane_kinds[index] != LF_UI_WINDOW_KIND_SKILLS) {
 		child = lf_ui_win_make(w, "FontString", PART("FilterCaption"), panel, error);
 		if (child != NULL) {
@@ -1032,10 +1165,25 @@ toast_update(LfUiManager *ui)
 		if (frame != NULL && LF_IS_UI_FONT_STRING(frame))
 			lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), points);
 	}
-	/* it slides down into place and fades at both ends */
-	lf_ui_frame_clear_all_points(root);
-	lf_ui_frame_set_point(root, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f,
-	                      TOAST_Y - 12.0f * (gfloat)(1.0 - lrg_achievement_toasts_get_slide(toasts, 0)));
+	{
+		LfAchievements *shown_from;
+
+		shown_from = lf_achievements_get_for_session(session);
+		show_icon(ui, LF_UI_ACHIEVEMENT_TOAST_NAME, shown_from != NULL ?
+		          lf_achievements_get(shown_from, lrg_achievement_toast_get_id(toast)) : NULL, FALSE);
+	}
+	/* it slides down into place (inside the box, which the HUD layout places:
+	 * G7) and fades at both ends */
+	{
+		LfUiFrame *slide;
+
+		slide = lf_ui_manager_get_frame(ui, LF_UI_ACHIEVEMENT_TOAST_NAME "Slide");
+		if (slide != NULL) {
+			lf_ui_frame_clear_all_points(slide);
+			lf_ui_frame_set_point(slide, LF_UI_POINT_TOP_LEFT, root, LF_UI_POINT_TOP_LEFT, 0.0f,
+			                      -12.0f * (gfloat)(1.0 - lrg_achievement_toasts_get_slide(toasts, 0)));
+		}
+	}
 	lf_ui_frame_set_alpha(root, (gfloat)lrg_achievement_toasts_get_alpha(toasts, 0));
 	if (!lf_ui_frame_is_shown(root))
 		lf_ui_frame_show(root);
@@ -1061,6 +1209,7 @@ build_toast(
 ){
 	LfUiFrame *holder;
 	LfUiFrame *root;
+	LfUiFrame *slide;
 	LfUiFrame *child;
 
 	holder = lf_ui_win_make(w, "Frame", LF_UI_ACHIEVEMENT_TOAST_NAME, NULL, error);
@@ -1074,14 +1223,24 @@ build_toast(
 		return;
 	lf_ui_frame_set_mouse_enabled(root, FALSE);
 	lf_ui_frame_set_size(root, TOAST_W, TOAST_H);
+	/* the HUD layout places the box (piece "achievement-toast", default top centre) */
 	lf_ui_frame_set_point(root, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, TOAST_Y);
 	lf_ui_frame_hide(root);
-	child = fill(w, root, LF_UI_ACHIEVEMENT_TOAST_NAME LF_N("Rim"), 0.0f, 0.0f, TOAST_W, TOAST_H,
+	/* what slides: the box's content, so the layout's position stays put */
+	slide = lf_ui_win_make(w, "Frame", LF_UI_ACHIEVEMENT_TOAST_NAME "Slide", root, error);
+	if (slide == NULL)
+		return;
+	lf_ui_frame_set_mouse_enabled(slide, FALSE);
+	lf_ui_frame_set_size(slide, TOAST_W, TOAST_H);
+	lf_ui_frame_set_point(slide, LF_UI_POINT_TOP_LEFT, root, LF_UI_POINT_TOP_LEFT, 0.0f, 0.0f);
+	child = fill(w, slide, LF_UI_ACHIEVEMENT_TOAST_NAME LF_N("Rim"), 0.0f, 0.0f, TOAST_W, TOAST_H,
 	             0.75f, 0.58f, 0.2f, 0.95f, error);
-	child = fill(w, root, LF_UI_ACHIEVEMENT_TOAST_NAME LF_N("Back"), 1.0f, 1.0f, TOAST_W - 2.0f, TOAST_H - 2.0f,
+	child = fill(w, slide, LF_UI_ACHIEVEMENT_TOAST_NAME LF_N("Back"), 1.0f, 1.0f, TOAST_W - 2.0f, TOAST_H - 2.0f,
 	             0.08f, 0.06f, 0.04f, 0.92f, error);
 	(void)child;
-	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Title", root, error);
+	/* G7: the achievement's icon at the left */
+	build_icon(w, slide, LF_UI_ACHIEVEMENT_TOAST_NAME, 4.0f, 6.0f, error);
+	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Title", slide, error);
 	if (child != NULL) {
 		lf_ui_win_place(child, 0.0f, 2.0f, TOAST_W, 9.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
@@ -1089,13 +1248,13 @@ build_toast(
 		lf_ui_font_string_set_text(LF_UI_FONT_STRING(child), LF_N("Achievement earned"));
 		lf_ui_frame_set_level(child, lf_ui_frame_get_level(root) + 3);
 	}
-	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Name", root, error);
+	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Name", slide, error);
 	if (child != NULL) {
 		lf_ui_win_place(child, 0.0f, 11.0f, TOAST_W, 9.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);
 		lf_ui_frame_set_level(child, lf_ui_frame_get_level(root) + 3);
 	}
-	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Points", root, error);
+	child = lf_ui_win_make(w, "FontString", LF_UI_ACHIEVEMENT_TOAST_NAME "Points", slide, error);
 	if (child != NULL) {
 		lf_ui_win_place(child, 0.0f, 20.0f, TOAST_W, 9.0f);
 		lf_ui_font_string_set_justify(LF_UI_FONT_STRING(child), LF_UI_JUSTIFY_CENTER);

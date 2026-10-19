@@ -292,8 +292,16 @@ lf_quest_journal_without_date(const gchar *journal);
  * @kind: the objective's kind
  * @map_x: the target's map pixel X, -1 when unknown
  * @map_y: the target's map pixel Y, -1 when unknown
+ * @route_left: on a travel step, the map pixels the roads' route has
+ *   left to the site's pixel (lf_road_network_find_route() through
+ *   lf_journey_get_roads()); -1 without a route
+ * @on_road: on a travel step, the step onto the next route pixel runs
+ *   on a road or track
  *
- * The world guidance towards one objective.  A boxed type.
+ * The world guidance towards one objective.  Outside, @position is the
+ * next corner of the planned walk (lf_exterior_path_plan()) to the door
+ * or the target, which stays in @target; on a travel step it is the
+ * centre of the next map pixel along the road network.  A boxed type.
  */
 typedef struct {
 	guint64               uid;
@@ -308,6 +316,8 @@ typedef struct {
 	LfQuestObjectiveKind  kind;
 	gint                  map_x;
 	gint                  map_y;
+	gint                  route_left;
+	gboolean              on_road;
 } LfQuestWaypoint;
 
 GType

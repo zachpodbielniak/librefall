@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "fixtures/lf-test-m4.h"
+#include "fixtures/lf-test-m6.h"
 #include "fixtures/lf-test-writer.h"
 
 /* --- helpers --- */
@@ -643,6 +644,139 @@ test_quest_localized(void)
 	remove_tree(pack);
 }
 
+/* G7: translation packs inside mods (VFS overlays): merged under the player's pack, gone with the mod */
+static void
+test_vfs_packs(void)
+{
+	g_autoptr(LfL10n) l10n = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *mod_a = NULL;
+	g_autofree gchar *mod_b = NULL;
+	g_autofree gchar *player = NULL;
+
+	arena2 = g_dir_make_tmp("lf-l10n-arena-XXXXXX", &error);
+	mod_a = g_dir_make_tmp("lf-l10n-moda-XXXXXX", &error);
+	mod_b = g_dir_make_tmp("lf-l10n-modb-XXXXXX", &error);
+	player = g_dir_make_tmp("lf-l10n-player-XXXXXX", &error);
+	g_assert_no_error(error);
+	/* mod A translates two strings (a region's file: fr_CA over fr), mod B changes one */
+	write_file(mod_a, "Translations/fr/Text/Librefall_Strings.csv",
+		"Key,Value\nOptions,Options A\nQuit the game?,Quitter A\n");
+	write_file(mod_a, "Translations/fr_CA/Text/Librefall_Strings.csv", "Key,Value\nQuit the game?,Quitter CA\n");
+	write_file(mod_b, "Translations/fr/Text/Librefall_Strings.csv", "Key,Value\nOptions,Options B\n");
+	/* the player's own pack changes "Options" again */
+	write_file(player, "Text/Librefall_Strings.csv", "Key,Value\nOptions,Reglages\n");
+
+	vfs = lf_vfs_new(arena2);
+	l10n = lf_l10n_new();
+	lf_l10n_attach_vfs(l10n, vfs);
+	/* nothing mounted: nothing to translate */
+	g_assert_true(lf_l10n_load(l10n, "fr", NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Options"), ==, "Options");
+
+	/* mod A mounts: a reload picks it up, with no pack of the player's */
+	lf_vfs_add_overlay(vfs, mod_a, "mod-a");
+	g_assert_true(lf_l10n_reload(l10n, &error));
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Options"), ==, "Options A");
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Quit the game?"), ==, "Quitter A");
+	/* mod B above it: later wins */
+	lf_vfs_add_overlay(vfs, mod_b, "mod-b");
+	g_assert_true(lf_l10n_reload(l10n, &error));
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Options"), ==, "Options B");
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Quit the game?"), ==, "Quitter A");
+	/* a regional language: its own file over the base's */
+	g_assert_true(lf_l10n_load(l10n, "fr_CA", NULL, &error));
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Quit the game?"), ==, "Quitter CA");
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Options"), ==, "Options B");
+
+	/* the player's pack wins over every mod */
+	g_assert_true(lf_l10n_load(l10n, "fr", player, &error));
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Options"), ==, "Reglages");
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Quit the game?"), ==, "Quitter A");
+
+	/* a mod unmounted: the reload forgets it (the last load, with the player's pack, repeats) */
+	lf_vfs_remove_overlays(vfs, "mod-a");
+	lf_vfs_remove_overlays(vfs, "mod-b");
+	g_assert_true(lf_l10n_reload(l10n, &error));
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Quit the game?"), ==, "Quit the game?");
+	g_assert_cmpstr(lf_l10n_translate(l10n, "Options"), ==, "Reglages");
+
+	remove_tree(arena2);
+	remove_tree(mod_a);
+	remove_tree(mod_b);
+	remove_tree(player);
+}
+
+/* G7: a language switch re-texts the quests a library already loaded (the pack's text, else the quest's own) */
+static void
+test_quests_follow_the_language(void)
+{
+	g_autoptr(LfQuestLibrary) library = NULL;
+	g_autoptr(LfQuest) quest = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *pack = NULL;
+	const LfQuestMessage *message;
+	LfL10n *l10n;
+
+	root = g_dir_make_tmp("lf-l10n-quests-XXXXXX", &error);
+	g_assert_no_error(error);
+	lf_tm6_write_quest_pack(root);
+	library = lf_quest_library_new(NULL, root, LF_QUEST_SOURCE_MODE_DFU, &error);
+	g_assert_no_error(error);
+	pack = g_dir_make_tmp("lf-l10n-qpack-XXXXXX", &error);
+	g_assert_no_error(error);
+	write_file(pack, "Text/Librefall_Strings.csv", "Key,Value\nOptions,R\xC3\xA9glages\n");
+	write_file(pack, "Text/Quests/TQTOWN-LOC.txt",
+		"Quest: TQTOWN\n"
+		"DisplayName: La Taverne d'essai\n"
+		"QRC:\n"
+		"\n"
+		"QuestorOffer:  [1000]\n"
+		"<ce>Portez ce mot.\n"
+		"\n"
+		"QBN:\n");
+
+	l10n = lf_l10n_get_default();
+	lf_l10n_reset(l10n);
+	quest = lf_quest_library_load(library, "TQTOWN", &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_quest_get_display_name(quest), ==, "The Tavern Test");
+	g_assert_nonnull(strstr(lf_quest_get_message(quest, 1000)->lines[0], "Take this note"));
+
+	/* the loaded object itself carries the new text */
+	g_assert_true(lf_l10n_load(l10n, "fr", pack, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_quest_get_display_name(quest), ==, "La Taverne d'essai");
+	message = lf_quest_get_message(quest, 1000);
+	g_assert_nonnull(message);
+	g_assert_cmpstr(message->lines[0], ==, "<ce>Portez ce mot.");
+	/* the same object the library hands out again */
+	{
+		g_autoptr(LfQuest) again = lf_quest_library_load(library, "TQTOWN", &error);
+
+		g_assert_true(again == quest);
+	}
+	/* and back to the quest's own text */
+	lf_l10n_reset(l10n);
+	g_assert_cmpstr(lf_quest_get_display_name(quest), ==, "The Tavern Test");
+	g_assert_nonnull(strstr(lf_quest_get_message(quest, 1000)->lines[0], "Take this note"));
+	remove_tree(pack);
+	remove_tree(root);
+}
+
+/* G7: the template lists the configuration's enum nicks after the table */
+static void
+test_pack_names(void)
+{
+	/* the table itself stays the scan of the sources (test_builtin_table_current); enum nicks
+	 * are not in it, so a pack can translate them only through the template */
+	g_assert_false(lf_l10n_is_builtin_key("third-person"));
+}
+
 /* a NAMEGEN.DAT with one part per set ("B0S0", "B0S1", ...) */
 static GBytes *
 build_namegen(void)
@@ -949,6 +1083,9 @@ main(
 	g_test_add_func("/l10n/rsc-precedence", test_rsc_precedence);
 	g_test_add_func("/l10n/book-precedence", test_book_precedence);
 	g_test_add_func("/l10n/quest-localized", test_quest_localized);
+	g_test_add_func("/l10n/vfs-packs", test_vfs_packs);
+	g_test_add_func("/l10n/quests-follow-the-language", test_quests_follow_the_language);
+	g_test_add_func("/l10n/pack-names", test_pack_names);
 	g_test_add_func("/l10n/namegen", test_namegen);
 	g_test_add_func("/l10n/runtime-switch", test_runtime_switch);
 	g_test_add_func("/l10n/classic-fallback-glyphs", test_classic_fallback_glyphs);

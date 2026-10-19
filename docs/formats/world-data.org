@@ -67,7 +67,7 @@ Readers are tolerant the way hand-written and YAML files need: a number may be a
 
 ** RdbBlock
 
-=ModelReferenceList=: up to 750 ={ModelId, ModelIdNum, Description}=.  =ObjectRootList=: one ={RdbObjects}= per grid cell, =RdbObjects= null for an empty cell; librefall lays the cells out as one row (the classic width x height header is not serialised; nothing reads it).  An object is ={Position, Index, XPos, YPos, ZPos, Type, Resources}=; =Resources= holds the one of:
+=ModelReferenceList=: up to 750 ={ModelId, ModelIdNum, Description}=.  =ObjectRootList=: one ={RdbObjects}= per grid cell, =RdbObjects= null for an empty cell; Daggerfall Unity does not write the classic width x height header, so its files are read as one row; librefall writes the shape as two extra members of =RdbBlock=, =GridWidth= and =GridHeight= (Daggerfall Unity's deserializer ignores them), and reads them back when their product is the number of roots (G7), so a dump of a block keeps its grid.  An object is ={Position, Index, XPos, YPos, ZPos, Type, Resources}=; =Resources= holds the one of:
 
 | Resource | Members |
 |----------+---------|

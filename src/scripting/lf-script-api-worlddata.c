@@ -19,6 +19,10 @@
  *   list(kind) -> "a,b,c"             the keys with an active override
  *   count(kind) -> n
  *   owner(kind, key) -> id|nil        whose override wins
+ *   select_variant(file, variant) -> bool   makes the variant files of the
+ *                                     place the data it serves ("" for the
+ *                                     plain data); saved with the game (G7)
+ *   variant(file) -> string|nil       the variant chosen for the place
  *   dump_block(name[, format]) -> text        the block the game serves
  *   dump_location(region, index[, format]) -> text
  *   dump_building(block, record[, format]) -> text
@@ -244,6 +248,45 @@ WD_HOST(host_worlddata_count)
 	return TRUE;
 }
 
+/* lf.worlddata.select_variant(file_name, variant) -> bool: the quest world update's half (G7) */
+WD_HOST(host_worlddata_select_variant)
+{
+	LfWorldData *world_data;
+	const gchar *file;
+	const gchar *variant;
+
+	(void)scripting;
+	world_data = require_world_data(user_data, "lf.worlddata.select_variant", n_args, 2, 2, error);
+	if (world_data == NULL)
+		return FALSE;
+	file = lf_script_require_string("lf.worlddata.select_variant", args, 0, error);
+	variant = file != NULL ? lf_script_require_string("lf.worlddata.select_variant", args, 1, error) : NULL;
+	if (file == NULL || variant == NULL)
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_world_data_select_variant(world_data, file, variant));
+	return TRUE;
+}
+
+/* lf.worlddata.variant(file_name) -> the chosen variant, "" for none, nil for a name that is no place */
+WD_HOST(host_worlddata_variant)
+{
+	g_autofree gchar *variant = NULL;
+	LfWorldData *world_data;
+	const gchar *file;
+
+	(void)scripting;
+	world_data = require_world_data(user_data, "lf.worlddata.variant", n_args, 1, 1, error);
+	if (world_data == NULL)
+		return FALSE;
+	file = lf_script_require_string("lf.worlddata.variant", args, 0, error);
+	if (file == NULL)
+		return FALSE;
+	variant = lf_world_data_get_variant(world_data, file);
+	if (variant != NULL)
+		lf_script_return_string(return_value, variant);
+	return TRUE;
+}
+
 WD_HOST(host_worlddata_owner)
 {
 	g_autofree gchar *owner = NULL;
@@ -406,6 +449,8 @@ const LfHostFunction lf_script_api_worlddata_functions[] = {
 	{ "lf_worlddata_list", host_worlddata_list },
 	{ "lf_worlddata_count", host_worlddata_count },
 	{ "lf_worlddata_owner", host_worlddata_owner },
+	{ "lf_worlddata_select_variant", host_worlddata_select_variant },
+	{ "lf_worlddata_variant", host_worlddata_variant },
 	{ "lf_worlddata_dump_block", host_worlddata_dump_block },
 	{ "lf_worlddata_dump_location", host_worlddata_dump_location },
 	{ "lf_worlddata_dump_building", host_worlddata_dump_building },

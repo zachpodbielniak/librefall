@@ -608,6 +608,17 @@ test_parse_binding(void)
 	g_assert_false(lf_input_parse_binding("PadLB+Nope", &device, &code, &mod));
 	g_assert_false(lf_input_parse_binding("PadLB+", &device, &code, &mod));
 	g_assert_false(lf_input_parse_binding(NULL, &device, &code, &mod));
+
+	/* G7: a keyboard chord is a modifier key and a key; any other first key is no chord */
+	g_assert_true(lf_input_parse_binding("RightShift+1", &device, &code, &mod));
+	g_assert_cmpint(device, ==, LF_INPUT_DEVICE_KEY);
+	g_assert_cmpint(code, ==, '1');
+	g_assert_cmpint(mod, ==, GRL_KEY_RIGHT_SHIFT);
+	g_assert_true(lf_input_parse_binding("LeftControl+Minus", &device, &code, &mod));
+	g_assert_false(lf_input_parse_binding("A+B", &device, &code, &mod));
+	g_assert_false(lf_input_parse_binding("RightShift+RightShift", &device, &code, &mod));
+	g_assert_false(lf_input_parse_binding("RightShift+PadA", &device, &code, &mod));
+	g_assert_false(lf_input_parse_binding("RightShift+", &device, &code, &mod));
 }
 
 static LfInput *
@@ -687,6 +698,73 @@ test_chords(void)
 	lf_input_poll(input);
 	g_assert_false(lf_input_is_down(input, "action-bar-1-1"));
 	g_assert_false(lf_input_is_down(input, "jump"));
+}
+
+/* G7: a keyboard chord claims its key while held, and the keypad actions have one by default */
+static void
+test_key_chords(void)
+{
+	g_autoptr(LfConfig) config = lf_config_new();
+	g_autoptr(LfInput) input = NULL;
+	const gchar * const *keys;
+
+	/* every keypad / Pause default has a second binding for keyboards without them */
+	keys = lf_config_get_binding(config, "materials-bag");
+	g_assert_true(holds(keys, "KP1"));
+	g_assert_true(holds(keys, "RightShift+1"));
+	g_assert_true(holds(lf_config_get_binding(config, "call-steed"), "RightShift+Space"));
+	g_assert_true(holds(lf_config_get_binding(config, "travel-view"), "RightShift+Minus"));
+	g_assert_true(holds(lf_config_get_binding(config, "delve-board"), "RightShift+Equal"));
+	g_assert_true(holds(lf_config_get_binding(config, "holdings"), "RightShift+Enter"));
+
+	input = make_pad_input(config);
+	/* the chord presses the keypad action and not action bar 1 on the digit */
+	inject(input, "RightShift", 2);
+	inject(input, "1", 2);
+	lf_input_poll(input);
+	g_assert_true(lf_input_was_pressed(input, "materials-bag"));
+	g_assert_false(lf_input_is_down(input, "action-bar-1-1"));
+	lf_input_poll(input);
+	lf_input_poll(input);
+	/* the digit alone is the action bar's, the modifier alone nothing */
+	inject(input, "1", 1);
+	lf_input_poll(input);
+	g_assert_true(lf_input_was_pressed(input, "action-bar-1-1"));
+	g_assert_false(lf_input_is_down(input, "materials-bag"));
+	lf_input_poll(input);
+	inject(input, "RightShift", 1);
+	lf_input_poll(input);
+	g_assert_false(lf_input_is_down(input, "materials-bag"));
+	g_assert_false(lf_input_is_down(input, "action-bar-1-1"));
+}
+
+/* G7: "any key": a key no action binds is noticed, a bound one and a modifier are not */
+static void
+test_raw_keys(void)
+{
+	g_autoptr(LfConfig) config = lf_config_new();
+	g_autoptr(LfInput) input = NULL;
+
+	input = make_pad_input(config);
+	lf_input_poll(input);
+	g_assert_false(lf_input_was_raw_pressed(input));
+	/* "W" is bound: its action's press is the news */
+	inject(input, "W", 1);
+	lf_input_poll(input);
+	g_assert_false(lf_input_was_raw_pressed(input));
+	/* Shift alone is held for running, not pressed for stopping */
+	inject(input, "LeftShift", 1);
+	lf_input_poll(input);
+	g_assert_false(lf_input_was_raw_pressed(input));
+	/* a key nobody binds: ScrollLock */
+	lf_input_inject(input, LF_INPUT_DEVICE_KEY, GRL_KEY_SCROLL_LOCK, 1);
+	lf_input_poll(input);
+	g_assert_true(lf_input_was_raw_pressed(input));
+	/* held, it is no new press */
+	lf_input_inject(input, LF_INPUT_DEVICE_KEY, GRL_KEY_SCROLL_LOCK, 1);
+	lf_input_poll(input);
+	lf_input_poll(input);
+	g_assert_false(lf_input_was_raw_pressed(input));
 }
 
 static void
@@ -1146,6 +1224,8 @@ main(
 	g_test_add_func("/controller/prompt-line-and-hint", test_prompt_line_and_hint);
 	g_test_add_func("/controller/input/parse-binding", test_parse_binding);
 	g_test_add_func("/controller/input/chords", test_chords);
+	g_test_add_func("/controller/input/key-chords", test_key_chords);
+	g_test_add_func("/controller/input/raw-keys", test_raw_keys);
 	g_test_add_func("/controller/input/pad-ui-mode", test_pad_ui_mode);
 	g_test_add_func("/controller/input/key-bindings-take-chords", test_key_bindings_take_chords);
 	g_test_add_func("/controller/stick/look-curve-and-invert", test_look_curve_and_invert);

@@ -1042,7 +1042,9 @@ refresh(LfUiWindows *w)
 
 		if (shown && rows != NULL) {
 			restart |= (rows[index].flags & OPT_RESTART) != 0;
-			label = g_strdup_printf("%s%s", rows[index].label,
+			/* G7: the label is translated by itself, so the restart star does not hide it
+			 * from the table */
+			label = g_strdup_printf("%s%s", lf_tr(rows[index].label),
 			                        (rows[index].flags & OPT_RESTART) != 0 ? " *" : "");
 			value = row_value_text(config, &rows[index]);
 		} else if (shown) {

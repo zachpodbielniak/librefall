@@ -717,6 +717,8 @@ test_runner_runtimes(
 	gconstpointer  data
 ){
 	g_autoptr(GError) error = NULL;
+	LfUserMacro *loop;
+	LfUserMacro *bad;
 
 	(void)data;
 	g_assert_false(lf_macro_runner_runtime_is_available(f->runner, "ruby"));
@@ -739,6 +741,24 @@ test_runner_runtimes(
 		g_assert_true(herald);
 	}
 	g_assert_cmpstr(f->finished->str, ==, "Py:finished;");
+
+	/* G7: Python code is preempted by the frame budget like Lua: a loop that never ends
+	 * lets the frames go by, and a stop ends it (the worker leaves, the run is cancelled) */
+	loop = make_macro(f, "PyLoop", "#runtime python\n/run n_loop = 0\nwhile True:\n    n_loop += 1\n");
+	g_assert_cmpuint(lf_macro_runner_run(f->runner, "PyLoop", &error), >, 0);
+	g_assert_no_error(error);
+	frames(f, 6);
+	g_assert_true(lf_macro_runner_is_running(f->runner, lf_user_macro_get_id(loop)));
+	g_assert_cmpuint(lf_macro_runner_stop(f->runner, lf_user_macro_get_id(loop)), >=, 1);
+	frames(f, 4);
+	g_assert_false(lf_macro_runner_is_running(f->runner, lf_user_macro_get_id(loop)));
+
+	/* an exception ends the run with its text */
+	bad = make_macro(f, "PyBad", "#runtime python\n/run raise ValueError('nope')\n");
+	g_assert_cmpuint(lf_macro_runner_run(f->runner, "PyBad", &error), >, 0);
+	frames(f, 4);
+	g_assert_false(lf_macro_runner_is_running(f->runner, lf_user_macro_get_id(bad)));
+	g_assert_nonnull(strstr(f->finished->str, "PyBad:"));
 }
 
 static void

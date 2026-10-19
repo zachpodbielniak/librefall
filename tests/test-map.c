@@ -971,6 +971,7 @@ test_ink_world(void)
 	gdouble y;
 	guint borders;
 	guint plain;
+	guint lettered;
 	gsize n;
 
 	grid = build_regions();
@@ -1014,6 +1015,24 @@ test_ink_world(void)
 	g_assert_true(lf_map_canvas_get_pixel(canvas, (gint)x, (gint)y, faded));
 	g_assert_cmpint((gint)faded[0] + (gint)faded[1] + (gint)faded[2], >,
 	                (gint)land[0] + (gint)land[1] + (gint)land[2]);
+
+	/* G7: the regions' names are lettered over the land in a stroke font of our own;
+	 * a region that is not on the grid, or not highlighted, has none */
+	lf_map_canvas_paint_parchment(canvas, 1);
+	lf_map_ink_paint_world(canvas, &t, grid, LF_MAP_WORLD_WIDTH, LF_MAP_WORLD_HEIGHT, n, -1);
+	plain = count_dark(canvas, 180);
+	lf_map_ink_paint_region_names(canvas, &t, grid, LF_MAP_WORLD_WIDTH, LF_MAP_WORLD_HEIGHT, -1);
+	lettered = count_dark(canvas, 180);
+	g_assert_cmpuint(lettered, >, plain + 60);
+	lf_map_canvas_paint_parchment(canvas, 1);
+	lf_map_ink_paint_world(canvas, &t, grid, LF_MAP_WORLD_WIDTH, LF_MAP_WORLD_HEIGHT, n, -1);
+	lf_map_ink_paint_region_names(canvas, &t, grid, LF_MAP_WORLD_WIDTH, LF_MAP_WORLD_HEIGHT, 40);
+	g_assert_cmpuint(count_dark(canvas, 180), ==, plain);
+	lf_map_canvas_paint_parchment(canvas, 1);
+	lf_map_ink_paint_world(canvas, &t, grid, LF_MAP_WORLD_WIDTH, LF_MAP_WORLD_HEIGHT, n, 0);
+	plain = count_dark(canvas, 180);
+	lf_map_ink_paint_region_names(canvas, &t, grid, LF_MAP_WORLD_WIDTH, LF_MAP_WORLD_HEIGHT, 0);
+	g_assert_cmpuint(count_dark(canvas, 180), >, plain);
 
 	/* a grid of the wrong size paints nothing */
 	lf_map_canvas_paint_parchment(canvas, 1);

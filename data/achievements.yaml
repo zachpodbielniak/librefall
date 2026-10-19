@@ -250,6 +250,20 @@ achievements:
     points: 50
     criteria:
       - { id: places, description: Places visited, hook: location-enter, distinct: location-name, count: 200 }
+  - id: charted
+    name: Charted
+    description: Find twenty-five places on the map.
+    category: exploration
+    points: 10
+    criteria:
+      - { id: discovered, description: Places found, hook: location-discovered, distinct: pixel, count: 25 }
+  - id: mapmaker
+    name: Mapmaker
+    description: Find one hundred places on the map.
+    category: exploration
+    points: 25
+    criteria:
+      - { id: discovered, description: Places found, hook: location-discovered, distinct: pixel, count: 100 }
   - id: delver
     name: Delver
     description: Enter five different dungeons.

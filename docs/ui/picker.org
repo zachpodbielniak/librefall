@@ -1,0 +1,22 @@
+#+title: The picker window
+#+description: LfUiPickerWindow: a list to pick one row from with up to four buttons and a typed line; the bookshelf's titles and the map pins use it
+#+authors: Zach Podbielniak
+#+categories: librefall ui
+#+created: 2026-10-19T14:00:00-04:00
+#+updated: 2026-10-19T14:00:00-04:00
+#+version: 0.1.0
+
+Gaps unit G7 (U8.8).  =LF_UI_WINDOW_KIND_PICKER= (nick =picker=, frame =PickerWindow=) is one 320x200 window that callers fill: a title, eleven rows (scrolled by the arrows at the right), a status or typed line and up to four buttons.  It is built the first time it opens, on the windows state the game installed.
+
+=lf_ui_picker_show(ui, title, rows, selected, buttons, func, user_data, destroy)= opens it.  =func= (=LfUiPickerFunc=) hears the selected row and the button pressed (0 .. 3), returns =TRUE= to keep the window open and =FALSE= to close it, and is told once with =LF_UI_PICKER_CLOSED= when the window goes without a button (Escape, another picker).  While it is open the callback may
+
+- replace the rows after a change (=lf_ui_picker_set_rows()=);
+- ask for a typed line (=lf_ui_picker_edit(prompt, initial)=): the window takes the keyboard, keys type, Backspace erases, Enter keeps the line (the callback hears =LF_UI_PICKER_EDITED= with the text) and Escape leaves it;
+- say something on the status line (=lf_ui_picker_set_status()=).
+
+Scripts and tests read and press it with =lf_ui_picker_get_row_text()=, =_get_selected()=, =_click(part)= ("Row3", "Button0", "Up", "Down") and =_key()=.
+
+* Who uses it
+
+- *Bookshelves* (DFU's title picker): a library's, guild hall's or temple's shelf lists the titles it holds; Read opens the book reader on the chosen one, Close closes the shelf.  This replaced the message box that showed one book at a time.
+- *The map pins* ([[file:../explore/map-pins.org][explore/map-pins.org]]): =lf_ui_explore_open_pins()=, the =map-pins= action (unbound by default, listed in the key binding catalogue) or =lf.explore.pins_window()= lists the player's pins: Choose makes the selected one the beacon (again: none), Rename types a new name, Remove deletes it.  Location pins can be renamed here for the first time.

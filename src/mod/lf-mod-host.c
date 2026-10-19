@@ -56,6 +56,27 @@ G_DEFINE_FINAL_TYPE(LfModHost, lf_mod_host, G_TYPE_OBJECT)
 
 /* --- per-mod bookkeeping --- */
 
+/*
+ * refresh_translations:
+ * G7: the mods mounted (or unmounted) may carry translation packs
+ * (Translations/CODE/Text/Librefall_Strings.csv in their data): the
+ * default LfL10n reads them through the VFS and loads again.  Nothing
+ * happens before the game created its localization.
+ */
+static void
+refresh_translations(LfModHost *self)
+{
+	g_autoptr(GError) error = NULL;
+	LfL10n *l10n;
+
+	l10n = lf_l10n_peek_default();
+	if (self->vfs == NULL || l10n == NULL)
+		return;
+	lf_l10n_attach_vfs(l10n, self->vfs);
+	if (!lf_l10n_reload(l10n, &error))
+		g_warning("localization: %s; keeping the current language", error->message);
+}
+
 /* removes everything the host or the mod registered under its id */
 static void
 release_mod(
@@ -70,6 +91,9 @@ release_mod(
 	/* M9 (U9.5): its world-data overrides (files and scripted ones) */
 	if (self->vfs != NULL)
 		lf_world_data_remove_owner(lf_world_data_get_for_vfs(self->vfs), mod_id);
+	/* G7: and its translations, when it had an overlay with some */
+	if (overlays > 0)
+		refresh_translations(self);
 	/* M8 (U8.3): the mod's slash commands, script tasks and key actions */
 	if (self->session != NULL) {
 		if (lf_macro_runner_get_for_session(self->session) != NULL)
@@ -689,6 +713,10 @@ lf_mod_host_load_all(
 		}
 		load_one(self, mod);
 	}
+
+	/* --- G7: the strings the mods carry join the language --- */
+	if (lf_mod_host_get_loaded_count(self) > 0)
+		refresh_translations(self);
 
 	/* --- everyone may react once all mods are in --- */
 	loaded = lf_hook_event_new(LF_HOOK_MODS_LOADED);

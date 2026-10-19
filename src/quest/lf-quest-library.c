@@ -53,6 +53,16 @@ lf_quest_library_init(LfQuestLibrary *self)
 	self->cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 }
 
+/* LfL10n::changed: the quests loaded keep their objects but take the new text */
+static void
+on_l10n_changed(
+	LfQuestLibrary *self,
+	LfL10n         *l10n
+){
+	(void)l10n;
+	lf_quest_library_relocalize(self);
+}
+
 LfQuestLibrary *
 lf_quest_library_new(
 	const gchar        *arena2,
@@ -90,6 +100,9 @@ lf_quest_library_new(
 		            "quest source dfu needs a Daggerfall Unity path");
 		return NULL;
 	}
+	/* G7: a language switch re-texts the quests already loaded */
+	g_signal_connect_object(lf_l10n_get_default(), "changed", G_CALLBACK(on_l10n_changed), self,
+	                        G_CONNECT_SWAPPED);
 	return (LfQuestLibrary *)g_steal_pointer(&self);
 }
 
@@ -215,23 +228,20 @@ lf_quest_library_list(LfQuestLibrary *self)
 	return (gchar **)g_ptr_array_free(g_steal_pointer(&list), FALSE);
 }
 
-LfQuest *
-lf_quest_library_load(
+/*
+ * build_quest:
+ * @name's quest from its source, with the translation pack's text over it
+ * when @localize (M9: Text/Quests/NAME-LOC.txt); not cached.
+ */
+static LfQuest *
+build_quest(
 	LfQuestLibrary  *self,
 	const gchar     *name,
+	gboolean         localize,
 	GError         **error
 ){
-	g_autofree gchar *key = NULL;
 	LfQuest *quest;
 	gchar source;
-
-	g_return_val_if_fail(LF_IS_QUEST_LIBRARY(self), NULL);
-	g_return_val_if_fail(name != NULL, NULL);
-
-	key = g_ascii_strup(name, -1);
-	quest = (LfQuest *)g_hash_table_lookup(self->cache, key);
-	if (quest != NULL)
-		return (LfQuest *)g_object_ref(quest);
 
 	source = pick_source(self, name);
 	if (source == 'd') {
@@ -254,7 +264,7 @@ lf_quest_library_load(
 		return NULL;
 
 	/* M9: a translation pack's Text/Quests/NAME-LOC.txt replaces the text */
-	{
+	if (localize) {
 		g_autofree gchar *localized = NULL;
 
 		localized = lf_l10n_get_quest_text(lf_l10n_get_default(), name);
@@ -265,8 +275,70 @@ lf_quest_library_load(
 				g_warning("quest %s: localized text ignored: %s", name, local->message);
 		}
 	}
+	return quest;
+}
+
+LfQuest *
+lf_quest_library_load(
+	LfQuestLibrary  *self,
+	const gchar     *name,
+	GError         **error
+){
+	g_autofree gchar *key = NULL;
+	LfQuest *quest;
+
+	g_return_val_if_fail(LF_IS_QUEST_LIBRARY(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+
+	key = g_ascii_strup(name, -1);
+	quest = (LfQuest *)g_hash_table_lookup(self->cache, key);
+	if (quest != NULL)
+		return (LfQuest *)g_object_ref(quest);
+
+	quest = build_quest(self, name, TRUE, error);
+	if (quest == NULL)
+		return NULL;
 	g_hash_table_insert(self->cache, g_steal_pointer(&key), g_object_ref(quest));
 	return quest;
+}
+
+guint
+lf_quest_library_relocalize(LfQuestLibrary *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	guint changed;
+
+	g_return_val_if_fail(LF_IS_QUEST_LIBRARY(self), 0);
+
+	/* the quests the machine holds are these same objects: their display names and
+	 * messages are replaced in place, by the text of the language now (the pack's
+	 * Text/Quests, else the quest's own) */
+	changed = 0;
+	g_hash_table_iter_init(&iter, self->cache);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		g_autoptr(LfQuest) fresh = NULL;
+		g_autoptr(GError) error = NULL;
+		LfQuest *quest;
+		guint i;
+
+		quest = LF_QUEST(value);
+		fresh = build_quest(self, lf_quest_get_name(quest), TRUE, &error);
+		if (fresh == NULL) {
+			g_debug("quest %s: not re-texted: %s", lf_quest_get_name(quest), error->message);
+			continue;
+		}
+		lf_quest_set_display_name(quest, lf_quest_get_display_name(fresh));
+		for (i = 0; i < lf_quest_get_message_count(fresh); i++) {
+			const LfQuestMessage *message;
+
+			message = lf_quest_get_message_at(fresh, i);
+			if (message != NULL)
+				lf_quest_set_message(quest, message->id, (const gchar * const *)message->lines);
+		}
+		changed++;
+	}
+	return changed;
 }
 
 static LfQuest *

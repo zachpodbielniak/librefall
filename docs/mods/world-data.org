@@ -118,5 +118,5 @@ lf_world_data_add_building(world_data, "HARBAA01.RMB", 0, building, "my-mod", LF
 
 * Not yet
 
-- Variants: Daggerfall Unity's quest =WorldUpdate= action switches a location, block or building to a variant file (=..._master.json=) and saves the choice.  Variant files are read and validated but never active until that action (and its save section) exists.
+- Variants (G7): a variant file (=..._master.json=) is registered inactive and becomes the data its place serves when it is chosen: =lf_world_data_select_variant(world_data, "location-17-1231.json", "_master")= (or =lf.worlddata.select_variant()=); "" goes back to the plain data, a variant nothing registered changes nothing, and the choice is saved with the game (the section =world-variants=, =a{sv}= with =variants= =a(ss)=; a new game forgets it).  Daggerfall Unity's quest =WorldUpdate= action is not wired to it yet: the quest op keeps its text and the session world ignores it.
 - Daggerfall Unity's =region-R.json= is not read (Daggerfall Unity does not read it either).

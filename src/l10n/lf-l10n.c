@@ -47,6 +47,7 @@ typedef struct {
 	LfNamegenFile *namegen;     /* nullable */
 	gchar         *fonts[LF_L10N_FONT_COUNT]; /* nullable each */
 	gchar         *needed;      /* non-ASCII characters of the pack */
+	guint          from_vfs;    /* G7: mod and bundle tables merged into it */
 } PackState;
 
 struct _LfL10n {
@@ -59,6 +60,10 @@ struct _LfL10n {
 	gchar      *system_font;    /* found once, nullable */
 	gboolean    system_searched;
 	guint       serial;
+	LfVfs      *vfs;            /* G7: weak; mods' and bundles' translation packs, nullable */
+	gchar      *last_language;  /* G7: what lf_l10n_load() was last asked, for lf_l10n_reload() */
+	gchar      *last_pack;
+	gboolean    have_last;
 };
 
 enum {
@@ -315,7 +320,13 @@ load_pack_dir(
 		if (len <= 4 || g_ascii_strcasecmp(name + len - 4, ".csv") != 0)
 			continue;
 		path = g_build_filename(st->text_dir, name, NULL);
-		table = lrg_locale_new(st->language, name);
+		/* G7: over a table the mods' strings began, not instead of it */
+		{
+			g_autofree gchar *lower = g_ascii_strdown(name, (gssize)(len - 4));
+			LrgLocale *existing = (LrgLocale *)g_hash_table_lookup(st->tables, lower);
+
+			table = existing != NULL ? (LrgLocale *)g_object_ref(existing) : lrg_locale_new(st->language, name);
+		}
 		if (lrg_locale_merge_csv_file(table, path, &local) < 0) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "translation pack table %s: %s", path, local->message);
@@ -407,6 +418,69 @@ install_state(
 	g_signal_emit(self, signals[SIGNAL_CHANGED], 0);
 }
 
+/*
+ * merge_vfs_packs:
+ * G7: translation packs that mods and bundles carry.  Every overlay of the
+ * VFS (mods bottom first, .dfmod bundles) may hold
+ * Translations/CODE/Text/Librefall_Strings.csv for the language (its base
+ * language too); their rows are merged into the engine table, later mods
+ * over earlier ones.  The player's own pack is merged after them, so it
+ * wins.  A file that does not parse is skipped with a warning.
+ */
+static void
+merge_vfs_packs(
+	LfL10n    *self,
+	PackState *st
+){
+	g_autoptr(GPtrArray) paths = NULL;
+	g_autofree gchar *base = NULL;
+	const gchar *codes[2];
+	guint n_codes;
+	guint c;
+
+	if (self->vfs == NULL)
+		return;
+	codes[0] = st->language;
+	n_codes = 1;
+	base = g_strndup(st->language, strcspn(st->language, "_-"));
+	if (strcmp(base, st->language) != 0) {
+		/* the base language first, the regional code over it */
+		codes[1] = codes[0];
+		codes[0] = base;
+		n_codes = 2;
+	}
+	for (c = 0; c < n_codes; c++) {
+		g_autofree gchar *relative = NULL;
+		guint i;
+
+		relative = g_strdup_printf("Translations/%s/Text/%s.csv", codes[c], LF_L10N_ENGINE_TABLE);
+		paths = lf_vfs_find_override_all(self->vfs, relative, NULL);
+		for (i = 0; i < paths->len; i++) {
+			g_autoptr(GError) error = NULL;
+			const gchar *path;
+			LrgLocale *table;
+			gchar *key;
+
+			path = (const gchar *)g_ptr_array_index(paths, i);
+			key = g_ascii_strdown(LF_L10N_ENGINE_TABLE, -1);
+			table = (LrgLocale *)g_hash_table_lookup(st->tables, key);
+			if (table == NULL) {
+				table = lrg_locale_new(st->language, LF_L10N_ENGINE_TABLE ".csv");
+				g_hash_table_insert(st->tables, key, table);
+				g_hash_table_insert(st->names, g_ascii_strdown(LF_L10N_ENGINE_TABLE, -1),
+				                    g_strdup(LF_L10N_ENGINE_TABLE));
+			} else {
+				g_free(key);
+			}
+			if (lrg_locale_merge_csv_file(table, path, &error) < 0)
+				g_warning("localization: %s: %s (skipped)", path, error->message);
+			else
+				st->from_vfs++;
+		}
+		g_clear_pointer(&paths, g_ptr_array_unref);
+	}
+}
+
 gboolean
 lf_l10n_load(
 	LfL10n       *self,
@@ -464,12 +538,57 @@ lf_l10n_load(
 	}
 
 	st = pack_state_new(code);
+	/* G7: the mods' and bundles' strings, under the player's pack */
+	merge_vfs_packs(self, st);
 	if (pack != NULL && !load_pack_dir(st, pack, error))
 		return FALSE;
-	if (pack == NULL && g_ascii_strncasecmp(code, "en", 2) != 0)
+	if (pack == NULL && st->from_vfs == 0 && g_ascii_strncasecmp(code, "en", 2) != 0)
 		g_message("no translation pack for language '%s'; using English", code);
 	install_state(self, g_steal_pointer(&st));
+
+	/* what lf_l10n_reload() repeats */
+	g_free(self->last_language);
+	g_free(self->last_pack);
+	self->last_language = g_strdup(language);
+	self->last_pack = g_strdup(pack_dir);
+	self->have_last = TRUE;
 	return TRUE;
+}
+
+void
+lf_l10n_attach_vfs(
+	LfL10n *self,
+	LfVfs  *vfs
+){
+	g_return_if_fail(LF_IS_L10N(self));
+	g_return_if_fail(vfs == NULL || LF_IS_VFS(vfs));
+
+	if (self->vfs == vfs)
+		return;
+	if (self->vfs != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->vfs), (gpointer *)&self->vfs);
+	self->vfs = vfs;
+	if (self->vfs != NULL)
+		g_object_add_weak_pointer(G_OBJECT(self->vfs), (gpointer *)&self->vfs);
+}
+
+gboolean
+lf_l10n_reload(
+	LfL10n  *self,
+	GError **error
+){
+	g_autofree gchar *language = NULL;
+	g_autofree gchar *pack = NULL;
+
+	g_return_val_if_fail(LF_IS_L10N(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* nothing loaded yet: nothing to repeat */
+	if (!self->have_last)
+		return TRUE;
+	language = g_strdup(self->last_language);
+	pack = g_strdup(self->last_pack);
+	return lf_l10n_load(self, language, pack, error);
 }
 
 void
@@ -1326,6 +1445,10 @@ lf_l10n_finalize(GObject *object)
 	g_hash_table_unref(self->refused);
 	g_free(self->fallback_font);
 	g_free(self->system_font);
+	g_free(self->last_language);
+	g_free(self->last_pack);
+	if (self->vfs != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->vfs), (gpointer *)&self->vfs);
 	if (default_l10n == self)
 		default_l10n = NULL;
 

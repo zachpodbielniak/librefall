@@ -204,11 +204,11 @@ refresh(AutomapState *state)
 
 			text = lf_automap_get_note(state->automap, i, &id, NULL);
 			if (id == note && text != NULL)
-				status = g_strdup_printf("Note: %s", text);
+				status = g_strdup_printf(LF_TR("Note: %s"), text);
 		}
 	}
 	if (status == NULL)
-		status = g_strdup_printf("%u of %u revealed, %u notes",
+		status = g_strdup_printf(LF_TR("%u of %u revealed, %u notes"),
 		                         lf_automap_get_revealed_count(state->automap),
 		                         lf_automap_get_geometry(state->automap) != NULL
 		                         ? lf_automap_geometry_get_segment_count(

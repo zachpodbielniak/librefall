@@ -50,6 +50,13 @@
 /* a path goal off the walk grid is reached from the floor within this radius */
 #define PATH_NEAR_RADIUS (2.5f)
 
+/* outside: a planned path is kept while the walker stays this close to it,
+ * for at most EXT_PATH_AGE_US, and a goal this near is walked at straight */
+#define EXT_PATH_STRAY   (5.0f)
+#define EXT_PATH_AGE_US  (30 * G_USEC_PER_SEC)
+#define EXT_PATH_NEAR    (3.0f)
+#define EXT_CORNER_REACHED (1.4f)
+
 /* the title made from a journal step stops here */
 #define TITLE_MAX_CHARS      (40)
 
@@ -178,6 +185,7 @@ waypoint_new(guint64 uid)
 	w->distance = -1.0f;
 	w->map_x = -1;
 	w->map_y = -1;
+	w->route_left = -1;
 	return w;
 }
 
@@ -630,6 +638,20 @@ objective_for(
 		if (action->n_args < 1 || action->args[0].kind != LF_QUEST_ARG_INT ||
 		    !lf_main_quest_get_court((gint)action->args[0].value, &map_x, &map_y))
 			return NULL;
+		/* G7: the courts are an objective once the story has sent the player there: a new
+		 * game starts S0000999 with _BRISIEN, and until Lady Brisienna has handed
+		 * the letter over (her task S.03, or the run ended) the royals are not the
+		 * next thing to do */
+		{
+			guint64 opening;
+			LfQuestRun *letter;
+
+			opening = lf_quest_machine_find_quest(machine, "_BRISIEN");
+			letter = opening != 0 ? lf_quest_machine_find_run(machine, opening) : NULL;
+			if (letter != NULL && !letter->complete &&
+			    !lf_quest_machine_is_task_set(machine, opening, "S.03"))
+				return NULL;
+		}
 		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_TALK_TO);
 		o->site.site_kind = LF_QUEST_SITE_DUNGEON;
 		o->site.map_x = map_x;
@@ -708,6 +730,23 @@ typedef struct {
 	guint   resource;
 } Pair;
 
+/* a quest question's words, kept so a save and a load can ask it again */
+typedef struct {
+	guint64  uid;
+	guint    message;
+	gchar   *text;     /* the lines joined with newlines */
+} PromptText;
+
+static void
+prompt_text_free(gpointer data)
+{
+	PromptText *p;
+
+	p = (PromptText *)data;
+	g_free(p->text);
+	g_free(p);
+}
+
 /* the walk grid path last asked for */
 typedef struct {
 	gboolean  valid;
@@ -716,6 +755,8 @@ typedef struct {
 	gfloat    goal[3];
 	gfloat   *points;    /* corners, three floats each */
 	guint     n_floats;
+	gint64    stamp;     /* monotonic time it was planned (exteriors) */
+	guint     reached;   /* first float index not passed yet (exteriors): only grows */
 } PathCache;
 
 struct _LfQuestGuidance {
@@ -738,6 +779,11 @@ struct _LfQuestGuidance {
 	                                 * GINT_TO_POINTER(journal steps seen + 1) */
 	gint              tier;         /* the character's, -1 none */
 	PathCache         path;
+	LfRoadRoute      *route;        /* the roads' route of the travel step, owned */
+	gint              route_to[2];  /* its destination pixel */
+	gboolean          roads_tried;  /* lf_journey_ensure_roads() was asked for */
+	GHashTable       *prompts;      /* prompt id (guint) -> PromptText: the open questions' words */
+	gboolean          replay;       /* restored prompts are shown again on the next tick */
 	GPtrArray        *sources;      /* LfQuestObjectiveSource (owned refs) */
 	GArray           *source_ids;   /* gulong "changed" handlers, by index */
 };
@@ -758,6 +804,7 @@ path_clear(PathCache *path)
 	g_clear_pointer(&path->space, g_free);
 	g_clear_pointer(&path->points, g_free);
 	path->n_floats = 0;
+	path->reached = 0;
 	path->valid = FALSE;
 }
 
@@ -818,12 +865,14 @@ lf_quest_guidance_finalize(GObject *object)
 	g_array_unref(self->hook_ids);
 	g_array_unref(self->abandoned);
 	g_array_unref(self->asked);
+	g_hash_table_unref(self->prompts);
 	g_array_unref(self->heralded);
 	g_hash_table_unref(self->reached);
 	g_hash_table_unref(self->in_log);
 	g_ptr_array_unref(self->sources);
 	g_array_unref(self->source_ids);
 	path_clear(&self->path);
+	g_clear_pointer(&self->route, lf_road_route_unref);
 	G_OBJECT_CLASS(lf_quest_guidance_parent_class)->finalize(object);
 }
 
@@ -850,6 +899,7 @@ lf_quest_guidance_init(LfQuestGuidance *self)
 	self->tracker = lrg_quest_tracker_new(5);
 	self->abandoned = g_array_new(FALSE, FALSE, sizeof(guint64));
 	self->asked = g_array_new(FALSE, FALSE, sizeof(Pair));
+	self->prompts = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, prompt_text_free);
 	self->heralded = g_array_new(FALSE, FALSE, sizeof(Pair));
 	self->reached = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
@@ -1946,6 +1996,14 @@ lf_quest_guidance_set_focus(
 		if (!lf_quest_guidance_set_tracked(self, uid, TRUE))
 			return FALSE;
 	}
+	/* already the focus (a script asking every tick): nothing changes,
+	 * and the planned path is kept */
+	{
+		g_auto(GStrv) ids = lrg_quest_tracker_get_ids(self->tracker);
+
+		if (ids != NULL && ids[0] != NULL && g_strcmp0(ids[0], id) == 0)
+			return TRUE;
+	}
 	lrg_quest_tracker_move(self->tracker, id, 0);
 	emit_changed(self);
 	return TRUE;
@@ -2166,12 +2224,13 @@ dungeon_entrance(
 	return TRUE;
 }
 
-/* the middle of a location's map pixel (its start marker when loaded), engine space */
+/* the middle of map pixel (@map_x, @map_y) (its start marker when loaded), engine space */
 static gboolean
-location_point(
-	LfQuestGuidance      *self,
-	const LfQuestBinding *site,
-	gfloat               *out
+pixel_centre(
+	LfQuestGuidance *self,
+	gint             map_x,
+	gint             map_y,
+	gfloat          *out
 ){
 	LfWorld *world;
 	LfOverworld *overworld;
@@ -2182,11 +2241,11 @@ location_point(
 
 	world = lf_session_get_world(self->session);
 	overworld = lf_world_get_overworld(world);
-	if (overworld == NULL || site->map_x < 0 || site->map_y < 0)
+	if (overworld == NULL || map_x < 0 || map_y < 0)
 		return FALSE;
-	if (lf_overworld_get_map_pixel_start(overworld, site->map_x, site->map_y, out))
+	if (lf_overworld_get_map_pixel_start(overworld, map_x, map_y, out))
 		return TRUE;
-	lf_map_coords_map_pixel_to_world_coord(site->map_x, site->map_y, &world_x, &world_z);
+	lf_map_coords_map_pixel_to_world_coord(map_x, map_y, &world_x, &world_z);
 	lf_streaming_plan_world_to_engine(lf_overworld_get_streaming_plan(overworld),
 	                                  (gdouble)world_x + (gdouble)LF_WORLD_MAP_TERRAIN_DIM * 0.5,
 	                                  (gdouble)world_z + (gdouble)LF_WORLD_MAP_TERRAIN_DIM * 0.5, out);
@@ -2195,6 +2254,93 @@ location_point(
 	if (lf_overworld_get_ground_height(overworld, out[0], out[2], &height))
 		out[1] = height;
 	return TRUE;
+}
+
+/* the middle of a location's map pixel, engine space */
+static gboolean
+location_point(
+	LfQuestGuidance      *self,
+	const LfQuestBinding *site,
+	gfloat               *out
+){
+	return pixel_centre(self, site->map_x, site->map_y, out);
+}
+
+/*
+ * travel_point:
+ * The point the travel step heads for: the centre of the next map pixel
+ * of the roads' route (lf_road_network_find_route() through
+ * lf_journey_get_roads()) from the player's pixel to the site's, so the
+ * waypoint follows the road network and not the crow's flight.  The
+ * route is kept while the player's pixel stays on it.  Without a road
+ * network, a route (water) or a loaded overworld the site's own pixel
+ * centre is returned and @out_left is -1.
+ */
+static gboolean
+travel_point(
+	LfQuestGuidance      *self,
+	const LfQuestBinding *site,
+	gfloat               *out,
+	gint                 *out_left,
+	gboolean             *out_road
+){
+	LfJourney *journey;
+	LfRoadNetwork *roads;
+	gint px;
+	gint py;
+	guint i;
+	guint here;
+	guint length;
+	gint nx;
+	gint ny;
+
+	*out_left = -1;
+	*out_road = FALSE;
+	journey = lf_journey_get_for_session(self->session);
+	if (journey == NULL || !lf_world_get_map_pixel(lf_session_get_world(self->session), &px, &py))
+		return location_point(self, site, out);
+	roads = lf_journey_get_roads(journey);
+	if (roads == NULL && !self->roads_tried) {
+		g_autoptr(GError) error = NULL;
+
+		/* built or read from the cache once; a missing WOODS.WLD leaves the crow's flight */
+		self->roads_tried = TRUE;
+		roads = lf_journey_ensure_roads(journey, &error);
+	}
+	if (roads == NULL)
+		return location_point(self, site, out);
+
+	/* --- the route: kept while the player's pixel is on it and the goal stays --- */
+	here = G_MAXUINT;
+	if (self->route != NULL && self->route_to[0] == site->map_x && self->route_to[1] == site->map_y) {
+		length = lf_road_route_get_length(self->route);
+		for (i = 0; i < length; i++) {
+			lf_road_route_get_point(self->route, i, &nx, &ny);
+			if (nx == px && ny == py) {
+				here = i;
+				break;
+			}
+		}
+	}
+	if (here == G_MAXUINT) {
+		g_autoptr(GError) error = NULL;
+
+		g_clear_pointer(&self->route, lf_road_route_unref);
+		self->route = lf_road_network_find_route(roads, px, py, site->map_x, site->map_y, &error);
+		self->route_to[0] = site->map_x;
+		self->route_to[1] = site->map_y;
+		here = 0;
+		if (self->route == NULL)
+			return location_point(self, site, out);
+	}
+
+	/* --- the next pixel after the player's --- */
+	length = lf_road_route_get_length(self->route);
+	if (here + 1 >= length)
+		return location_point(self, site, out);
+	*out_road = lf_road_route_get_point(self->route, here + 1, &nx, &ny) != LF_ROAD_KIND_NONE;
+	*out_left = (gint)(length - 1 - here);
+	return pixel_centre(self, nx, ny, out);
 }
 
 /* the exit door of the building or dungeon the player is in */
@@ -2385,6 +2531,111 @@ flat_distance(
 	return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]));
 }
 
+/* flat distance from @point to the nearest point of the corner chain */
+static gfloat
+chain_distance(
+	const gfloat *points,
+	guint         n_floats,
+	const gfloat *point
+){
+	gfloat best;
+	guint i;
+
+	best = G_MAXFLOAT;
+	for (i = 0; i + 2 < n_floats; i += 3) {
+		gfloat ax = points[i];
+		gfloat az = points[i + 2];
+		gfloat bx = i + 5 < n_floats ? points[i + 3] : ax;
+		gfloat bz = i + 5 < n_floats ? points[i + 5] : az;
+		gfloat dx = bx - ax;
+		gfloat dz = bz - az;
+		gfloat len2 = dx * dx + dz * dz;
+		gfloat t = len2 > 0.0f ? ((point[0] - ax) * dx + (point[2] - az) * dz) / len2 : 0.0f;
+		gfloat cx;
+		gfloat cz;
+
+		t = CLAMP(t, 0.0f, 1.0f);
+		cx = ax + dx * t;
+		cz = az + dz * t;
+		best = MIN(best, hypotf(point[0] - cx, point[2] - cz));
+	}
+	return best;
+}
+
+/*
+ * exterior_corner:
+ * Outside, the next corner of the exterior planner's path
+ * (lf_exterior_path_plan()) from the player to @goal; the goal itself
+ * when it is near, when the exterior has no collision world or no
+ * ground.  The path is kept while the player stays near it and the goal
+ * stays (a walker is not re-planned every metre: planning is the dear
+ * part), and for EXT_PATH_AGE_US at most.
+ */
+static void
+exterior_corner(
+	LfQuestGuidance *self,
+	const gfloat    *goal,
+	gfloat          *out
+){
+	g_autofree gchar *space = NULL;
+	LfWorld *world;
+	LfCollisionWorld *collision;
+	gfloat feet[3];
+	gint64 now;
+	guint i;
+	guint nearest;
+	gfloat nearest_distance;
+
+	world = lf_session_get_world(self->session);
+	collision = lf_world_get_collision(world);
+	lf_session_get_player_position(self->session, feet);
+	memcpy(out, goal, sizeof(gfloat) * 3);
+	if (collision == NULL || flat_distance(feet, goal) <= EXT_PATH_NEAR)
+		return;
+	space = lf_world_get_space_key(world);
+	now = g_get_monotonic_time();
+	if (!self->path.valid || g_strcmp0(self->path.space, space) != 0 ||
+	    flat_distance(self->path.goal, goal) > PATH_GOAL_SLACK * 4.0f ||
+	    now - self->path.stamp > EXT_PATH_AGE_US ||
+	    (self->path.points != NULL &&
+	     chain_distance(self->path.points, self->path.n_floats, feet) > EXT_PATH_STRAY)) {
+		path_clear(&self->path);
+		self->path.valid = TRUE;
+		self->path.space = g_strdup(space);
+		self->path.stamp = now;
+		memcpy(self->path.start, feet, sizeof(feet));
+		memcpy(self->path.goal, goal, sizeof(gfloat) * 3);
+		self->path.points = lf_exterior_path_plan(collision, feet, goal, &self->path.n_floats, NULL);
+	}
+	if (self->path.points == NULL)
+		return;
+
+	/* --- from the corner nearest the player on: the first not reached --- */
+	nearest = 0;
+	nearest_distance = G_MAXFLOAT;
+	for (i = 0; i + 2 < self->path.n_floats; i += 3) {
+		gfloat d;
+
+		d = flat_distance(&self->path.points[i], feet);
+		if (d < nearest_distance) {
+			nearest_distance = d;
+			nearest = i;
+		}
+	}
+	/* a corner passed stays passed: a walker standing at the edge of
+	 * the reached circle would else make the waypoint flicker between
+	 * two corners every frame */
+	nearest = MAX(nearest, self->path.reached);
+	for (i = nearest; i + 2 < self->path.n_floats; i += 3) {
+		if (flat_distance(&self->path.points[i], feet) > EXT_CORNER_REACHED ||
+		    i + 3 >= self->path.n_floats) {
+			self->path.reached = i;
+			memcpy(out, &self->path.points[i], sizeof(gfloat) * 3);
+			return;
+		}
+	}
+}
+
 /*
  * path_corner:
  * Inside (a dungeon, an interior), the next corner of the walk grid's
@@ -2406,8 +2657,10 @@ path_corner(
 
 	memcpy(out, goal, sizeof(gfloat) * 3);
 	world = lf_session_get_world(self->session);
-	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR) {
+		exterior_corner(self, goal, out);
 		return;
+	}
 	lf_session_get_player_position(self->session, feet);
 	space = lf_world_get_space_key(world);
 
@@ -2530,8 +2783,16 @@ resolve(
 			}
 			return;
 		}
-		set_step(self, w, LF_QUEST_WAYPOINT_STEP_TRAVEL,
-		         location_point(self, site, point) ? point : NULL, town_label(site));
+		{
+			gint left;
+			gboolean road;
+
+			/* along the road network, a pixel at a time */
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_TRAVEL,
+			         travel_point(self, site, point, &left, &road) ? point : NULL, town_label(site));
+			w->route_left = left;
+			w->on_road = road;
+		}
 		return;
 	}
 
@@ -2572,22 +2833,44 @@ resolve(
 	}
 	switch (site->site_kind) {
 	case LF_QUEST_SITE_BUILDING:
-		set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER,
-		         building_door(self, site, point) ? point : NULL,
-		         site->name != NULL ? site->name : town_label(site));
+		/* the planned path to the door: its next corner */
+		if (building_door(self, site, point)) {
+			gfloat corner[3];
+
+			path_corner(self, point, corner);
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER, corner,
+			         site->name != NULL ? site->name : town_label(site));
+			w->has_target = TRUE;
+			memcpy(w->target, point, sizeof(point));
+		} else {
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER, NULL,
+			         site->name != NULL ? site->name : town_label(site));
+		}
 		return;
 	case LF_QUEST_SITE_DUNGEON:
-		set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER,
-		         dungeon_entrance(self, site, point) ? point : NULL,
-		         site->name != NULL ? site->name : town_label(site));
+		if (dungeon_entrance(self, site, point)) {
+			gfloat corner[3];
+
+			path_corner(self, point, corner);
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER, corner,
+			         site->name != NULL ? site->name : town_label(site));
+			w->has_target = TRUE;
+			memcpy(w->target, point, sizeof(point));
+		} else {
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_ENTER, NULL,
+			         site->name != NULL ? site->name : town_label(site));
+		}
 		return;
 	case LF_QUEST_SITE_EXTERIOR:
 	default:
 		/* an outdoor site the player stands in: what is placed, else the spot */
 		if (target_point(self, o, point)) {
+			gfloat corner[3];
+
 			w->has_target = TRUE;
 			memcpy(w->target, point, sizeof(point));
-			set_step(self, w, LF_QUEST_WAYPOINT_STEP_TARGET, point,
+			path_corner(self, point, corner);
+			set_step(self, w, LF_QUEST_WAYPOINT_STEP_TARGET, corner,
 			         o->target_name != NULL ? o->target_name : "?");
 		} else {
 			set_step(self, w, LF_QUEST_WAYPOINT_STEP_HERE,
@@ -3111,6 +3394,8 @@ lf_quest_guidance_reset(LfQuestGuidance *self)
 	g_array_set_size(self->heralded, 0);
 	g_hash_table_remove_all(self->reached);
 	g_hash_table_remove_all(self->in_log);
+	g_hash_table_remove_all(self->prompts);
+	self->replay = FALSE;
 	self->tier = -1;
 	emit_changed(self);
 }
@@ -3176,6 +3461,24 @@ lf_quest_guidance_save_state(LfQuestGuidance *self)
 	g_variant_builder_add(&builder, "{sv}", "asked", pairs_to_variant(self->asked));
 	g_variant_builder_add(&builder, "{sv}", "heralded", pairs_to_variant(self->heralded));
 	g_variant_builder_add(&builder, "{sv}", "tier", g_variant_new_int32(self->tier));
+
+	/* the open questions' words (G7): a load asks them again with their text */
+	if (self->machine != NULL) {
+		g_autofree guint *pending = NULL;
+		guint n_pending;
+		guint k;
+
+		g_variant_builder_init(&list, G_VARIANT_TYPE("a(utus)"));
+		pending = lf_quest_machine_get_pending_prompts(self->machine, &n_pending);
+		for (k = 0; k < n_pending; k++) {
+			PromptText *p;
+
+			p = (PromptText *)g_hash_table_lookup(self->prompts, GUINT_TO_POINTER(pending[k]));
+			if (p != NULL)
+				g_variant_builder_add(&list, "(utus)", pending[k], p->uid, p->message, p->text);
+		}
+		g_variant_builder_add(&builder, "{sv}", "prompt-text", g_variant_builder_end(&list));
+	}
 	{
 		GHashTableIter iter;
 		gpointer item;
@@ -3234,6 +3537,7 @@ lf_quest_guidance_restore_state(
 	g_autoptr(GVariant) asked = NULL;
 	g_autoptr(GVariant) heralded = NULL;
 	g_autoptr(GVariant) reached = NULL;
+	g_autoptr(GVariant) prompt_text = NULL;
 	g_autoptr(GVariant) ids = NULL;
 	GVariantBuilder strings;
 	GVariantDict dict;
@@ -3262,6 +3566,8 @@ lf_quest_guidance_restore_state(
 	asked = g_variant_dict_lookup_value(&dict, "asked", G_VARIANT_TYPE("a(tu)"));
 	heralded = g_variant_dict_lookup_value(&dict, "heralded", G_VARIANT_TYPE("a(tu)"));
 	reached = g_variant_dict_lookup_value(&dict, "reached", G_VARIANT_TYPE("a(tu)"));
+	/* optional: saves from before the questions kept their words have none */
+	prompt_text = g_variant_dict_lookup_value(&dict, "prompt-text", G_VARIANT_TYPE("a(utus)"));
 	tier = -1;
 	if (g_variant_dict_contains(&dict, "tier") && !g_variant_dict_lookup(&dict, "tier", "i", &tier))
 		tier = -2;
@@ -3301,6 +3607,26 @@ lf_quest_guidance_restore_state(
 			g_hash_table_add(self->reached, g_strdup_printf("%" G_GUINT64_FORMAT ":%u", uid, task));
 	}
 	self->tier = tier;
+	g_hash_table_remove_all(self->prompts);
+	self->replay = FALSE;
+	if (prompt_text != NULL) {
+		guint32 prompt_id;
+		guint32 message;
+		const gchar *text;
+		guint64 prompt_uid;
+
+		g_variant_iter_init(&iter, prompt_text);
+		while (g_variant_iter_next(&iter, "(utu&s)", &prompt_id, &prompt_uid, &message, &text)) {
+			PromptText *p;
+
+			p = g_new0(PromptText, 1);
+			p->uid = prompt_uid;
+			p->message = message;
+			p->text = g_strdup(text);
+			g_hash_table_insert(self->prompts, GUINT_TO_POINTER(prompt_id), p);
+			self->replay = TRUE;
+		}
+	}
 	apply_abandoned(self);
 	note_existing(self);
 	emit_changed(self);
@@ -3361,13 +3687,80 @@ on_load(
 	return FALSE;
 }
 
+/*
+ * replay_prompts:
+ * After a load the machine still waits for its open questions but the
+ * boxes that showed them are gone.  Their words were saved with the
+ * guidance; once the world runs again each is asked again through
+ * %LF_HOOK_QUEST_PROMPT, as when the quest first raised it (the message
+ * box, or a script's handler, answers it).
+ */
+static void
+replay_prompts(LfQuestGuidance *self)
+{
+	g_autofree guint *pending = NULL;
+	guint n_pending;
+	guint i;
+
+	self->replay = FALSE;
+	if (self->machine == NULL || self->hooks == NULL)
+		return;
+	pending = lf_quest_machine_get_pending_prompts(self->machine, &n_pending);
+	for (i = 0; i < n_pending; i++) {
+		g_autoptr(LfHookEvent) event = NULL;
+		PromptText *p;
+		LfQuest *quest;
+
+		p = (PromptText *)g_hash_table_lookup(self->prompts, GUINT_TO_POINTER(pending[i]));
+		if (p == NULL)
+			continue;
+		quest = lf_quest_machine_get_quest(self->machine, p->uid);
+		event = lf_hook_event_new(LF_HOOK_QUEST_PROMPT);
+		lf_hook_event_set_int(event, "uid", (gint64)p->uid);
+		lf_hook_event_set_string(event, "quest", quest != NULL ? lf_quest_get_name(quest) : "");
+		lf_hook_event_set_int(event, "prompt", (gint64)pending[i]);
+		lf_hook_event_set_int(event, "message", (gint64)p->message);
+		lf_hook_event_set_string(event, "text", p->text);
+		lf_hook_bus_emit(self->hooks, event);
+	}
+}
+
 static gboolean
 on_post_update(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
+	LfQuestGuidance *self;
+
 	(void)event;
-	lf_quest_guidance_update(LF_QUEST_GUIDANCE(user_data));
+	self = LF_QUEST_GUIDANCE(user_data);
+	lf_quest_guidance_update(self);
+	if (self->replay)
+		replay_prompts(self);
+	return FALSE;
+}
+
+/* a question the quests raised: its words are kept for the next save */
+static gboolean
+on_quest_prompt(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfQuestGuidance *self;
+	PromptText *p;
+	const gchar *text;
+	guint id;
+
+	self = LF_QUEST_GUIDANCE(user_data);
+	id = (guint)lf_hook_event_get_int(event, "prompt", 0);
+	text = lf_hook_event_get_string(event, "text");
+	if (text == NULL)
+		return FALSE;
+	p = g_new0(PromptText, 1);
+	p->uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
+	p->message = (guint)lf_hook_event_get_int(event, "message", 0);
+	p->text = g_strdup(text);
+	g_hash_table_insert(self->prompts, GUINT_TO_POINTER(id), p);
 	return FALSE;
 }
 
@@ -3460,6 +3853,8 @@ lf_quest_guidance_attach(LfSession *session)
 		connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -95);
 		connect_hook(self, LF_HOOK_LOAD, on_load, LF_HOOK_PRIORITY_LATE);
 		connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, 0);
+		/* early (before the message box consumes it), never consuming: the words of every question, for the save */
+		connect_hook(self, LF_HOOK_QUEST_PROMPT, on_quest_prompt, LF_HOOK_PRIORITY_EARLY);
 		connect_hook(self, LF_HOOK_TOPIC_ASKED, on_topic_asked, LF_HOOK_PRIORITY_LATE);
 		/* after the session pointed the building directory at the town */
 		connect_hook(self, LF_HOOK_LOCATION_ENTER, on_location_enter, LF_HOOK_PRIORITY_LATE);

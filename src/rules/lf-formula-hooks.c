@@ -18,6 +18,41 @@
 static LfHookBus *formula_bus = NULL;
 
 /*
+ * G7: the buses of the sessions running right now.  A session that ticks
+ * pushes its own for the length of the tick, so with several sessions in
+ * one process each one's formulas report to its own mods; outside any tick
+ * the installed bus is the fallback.  Plain pointers: a bus outlives the
+ * tick that pushed it.
+ */
+#define SCOPE_MAX (8)
+static LfHookBus *scope_stack[SCOPE_MAX];
+static guint scope_depth = 0;
+
+/* the bus the formulas report to now */
+static LfHookBus *
+current_bus(void)
+{
+	if (scope_depth > 0 && scope_depth <= SCOPE_MAX && scope_stack[scope_depth - 1] != NULL)
+		return scope_stack[scope_depth - 1];
+	return formula_bus;
+}
+
+void
+lf_formula_hooks_push(LfHookBus *hooks)
+{
+	if (scope_depth < SCOPE_MAX)
+		scope_stack[scope_depth] = hooks;
+	scope_depth++;
+}
+
+void
+lf_formula_hooks_pop(void)
+{
+	g_return_if_fail(scope_depth > 0);
+	scope_depth--;
+}
+
+/*
  * lf_formula_hooks_install:
  * Replaces the installed bus; the previous one's weak pointer is
  * removed first so its finalization cannot clear the new one.
@@ -49,7 +84,7 @@ lf_formula_hooks_uninstall(LfHookBus *hooks)
 LfHookBus *
 lf_formula_hooks_get_bus(void)
 {
-	return formula_bus;
+	return current_bus();
 }
 
 gboolean
@@ -70,9 +105,12 @@ lf_formula_hooks_is_formula(LfHookPoint point)
 LfHookEvent *
 lf_formula_hooks_begin(LfHookPoint point)
 {
+	LfHookBus *bus;
+
 	g_return_val_if_fail(lf_formula_hooks_is_formula(point), NULL);
 
-	if (formula_bus == NULL || lf_hook_bus_get_handler_count(formula_bus, point) == 0)
+	bus = current_bus();
+	if (bus == NULL || lf_hook_bus_get_handler_count(bus, point) == 0)
 		return NULL;
 	return lf_hook_event_new(point);
 }
@@ -81,8 +119,11 @@ lf_formula_hooks_begin(LfHookPoint point)
 static void
 emit(LfHookEvent *event)
 {
-	if (formula_bus != NULL)
-		lf_hook_bus_emit(formula_bus, event);
+	LfHookBus *bus;
+
+	bus = current_bus();
+	if (bus != NULL)
+		lf_hook_bus_emit(bus, event);
 }
 
 gint

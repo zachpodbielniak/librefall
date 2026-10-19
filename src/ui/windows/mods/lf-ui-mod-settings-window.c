@@ -21,6 +21,9 @@
 #define MSW_STATE_KEY "lf-ui-mod-settings-window"
 #define MSW_STORE_KEY "lf-ui-mod-settings-store"
 
+/* the longest text setting the window types */
+#define MSW_TEXT_MAX (256)
+
 #define ROW_TOP    (24.0f)
 #define ROW_H      (14.0f)
 #define BUTTON_H   (10.0f)
@@ -40,6 +43,8 @@ typedef struct {
 	guint  page;
 	gint   selected;  /* the setting index clicked last, -1 none */
 	gchar *status;
+	gint     editing;   /* G7: the text setting being typed, -1 none */
+	GString *draft;     /* ... and what has been typed */
 } MswState;
 
 static void
@@ -50,6 +55,8 @@ msw_state_free(gpointer data)
 	state = (MswState *)data;
 	g_free(state->mod);
 	g_free(state->status);
+	if (state->draft != NULL)
+		g_string_free(state->draft, TRUE);
 	g_free(state);
 }
 
@@ -139,7 +146,10 @@ refresh(LfUiWindows *w)
 		if (setting == NULL)
 			continue;
 		lf_ui_win_set_text(w, label, lf_mod_setting_get_label(setting));
-		text = lf_mod_settings_get_text(store, state->mod, lf_mod_setting_get_name(setting));
+		if (state->editing >= 0 && (guint)state->editing == index && state->draft != NULL)
+			text = g_strdup_printf("%s_", state->draft->str);
+		else
+			text = lf_mod_settings_get_text(store, state->mod, lf_mod_setting_get_name(setting));
 		button = lf_ui_win_get(w, value, LF_TYPE_UI_BUTTON);
 		if (button != NULL)
 			lf_ui_button_set_text(LF_UI_BUTTON(button), text != NULL ? text : "");
@@ -163,6 +173,22 @@ refresh(LfUiWindows *w)
 }
 
 /* --- changing a value --- */
+
+/* G7: leaves the text being typed (committed or not) and gives the keyboard back */
+static void
+stop_editing(
+	LfUiWindows *w,
+	MswState    *state
+){
+	LfUiFrame *root;
+
+	state->editing = -1;
+	if (state->draft != NULL)
+		g_string_truncate(state->draft, 0);
+	root = lf_ui_manager_get_frame(w->ui, LF_UI_MOD_SETTINGS_WINDOW_NAME);
+	if (root != NULL && lf_ui_manager_get_focus(w->ui) == root)
+		lf_ui_manager_set_focus(w->ui, NULL);
+}
 
 static void
 set_status(
@@ -251,6 +277,10 @@ msw_action(
 	if (state == NULL || store == NULL)
 		return;
 	set_status(state, NULL);
+	/* any other click leaves the text being typed, as it stands (not saved) */
+	if (state->editing >= 0 && !(id < ACT_LESS && state->page * LF_UI_MOD_SETTINGS_WINDOW_ROWS + (guint)id ==
+	                             (guint)state->editing))
+		stop_editing(w, state);
 
 	switch (id) {
 	case ACT_PREVIOUS:
@@ -289,14 +319,111 @@ msw_action(
 		changed = stepped_value(setting, current, -1);
 	else
 		changed = next_value(setting, current);
+	if (changed == NULL && id < ACT_LESS && lf_mod_setting_get_kind(setting) == LF_MOD_SETTING_KIND_STRING) {
+		g_autofree gchar *text = NULL;
+		LfUiFrame *root;
+
+		/* G7: a text setting: type it, Enter saves, Escape leaves it as it was */
+		text = lf_mod_settings_get_text(store, state->mod, lf_mod_setting_get_name(setting));
+		if (state->draft == NULL)
+			state->draft = g_string_new(NULL);
+		g_string_assign(state->draft, text != NULL ? text : "");
+		state->editing = (gint)index;
+		root = lf_ui_manager_get_frame(w->ui, LF_UI_MOD_SETTINGS_WINDOW_NAME);
+		if (root != NULL)
+			lf_ui_manager_set_focus(w->ui, root);
+		set_status(state, "Type the value; Enter keeps it, Escape leaves it.");
+		refresh(w);
+		return;
+	}
 	if (changed == NULL) {
-		set_status(state, "Text settings are changed by scripts or in mod-settings.yaml.");
 		refresh(w);
 		return;
 	}
 	if (!lf_mod_settings_set_value(store, state->mod, lf_mod_setting_get_name(setting), changed, &error))
 		set_status(state, error->message);
 	refresh(w);
+}
+
+/*
+ * lf_ui_mod_settings_window_key:
+ * G7: a key typed into the text setting being edited (the window's root
+ * has the keyboard while one is).  Enter keeps the text through
+ * lf_mod_settings_set_text() (a bad value says why and stays typed),
+ * Escape leaves the setting as it was.
+ */
+gboolean
+lf_ui_mod_settings_window_key(
+	LfUiManager *ui,
+	const gchar *key
+){
+	g_autoptr(GError) error = NULL;
+	LfModSettings *store;
+	GPtrArray *schema;
+	LfUiWindows *w;
+	MswState *state;
+	LfModSetting *setting;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+	g_return_val_if_fail(key != NULL, FALSE);
+
+	state = msw_state(ui);
+	store = lf_ui_mod_settings_window_get_store(ui);
+	schema = shown_schema(ui, state);
+	w = lf_ui_windows_state_peek(ui);
+	if (state == NULL || store == NULL || schema == NULL || w == NULL || state->editing < 0 ||
+	    (guint)state->editing >= schema->len || state->draft == NULL ||
+	    !lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_MOD_SETTINGS))
+		return FALSE;
+	setting = (LfModSetting *)g_ptr_array_index(schema, (guint)state->editing);
+	if (g_ascii_strcasecmp(key, "Escape") == 0) {
+		stop_editing(w, state);
+		set_status(state, NULL);
+	} else if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0) {
+		if (lf_mod_settings_set_text(store, state->mod, lf_mod_setting_get_name(setting), state->draft->str,
+		                             &error)) {
+			stop_editing(w, state);
+			set_status(state, NULL);
+		} else {
+			set_status(state, error->message);
+		}
+	} else if (g_ascii_strcasecmp(key, "Backspace") == 0) {
+		if (state->draft->len > 0) {
+			const gchar *last;
+
+			last = g_utf8_find_prev_char(state->draft->str, state->draft->str + state->draft->len);
+			g_string_truncate(state->draft, last != NULL ? (gsize)(last - state->draft->str) : 0);
+		}
+	} else if (g_ascii_strcasecmp(key, "Space") == 0) {
+		g_string_append_c(state->draft, ' ');
+	} else if (g_utf8_strlen(key, -1) == 1 && g_unichar_isprint(g_utf8_get_char(key))) {
+		if (state->draft->len + strlen(key) <= MSW_TEXT_MAX)
+			g_string_append(state->draft, key);
+	} else {
+		return TRUE;
+	}
+	refresh(w);
+	return TRUE;
+}
+
+/* OnKeyDown of the root while the keyboard is the window's */
+static void
+on_key(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	LfUiWindows *w;
+	const gchar *key;
+
+	(void)frame;
+	(void)slot;
+	w = lf_ui_windows_state_ref((LfUiWindows *)user_data);
+	key = args != NULL ? lf_hook_event_get_string(args, "key") : NULL;
+	if (key != NULL)
+		lf_ui_mod_settings_window_key(w->ui, key);
+	lf_ui_windows_state_unref(w);
 }
 
 static void
@@ -424,6 +551,9 @@ build(
 	}
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_SHOW, on_show, lf_ui_windows_state_ref(w),
 	                       lf_ui_windows_state_unref);
+	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_KEY_DOWN, on_key, lf_ui_windows_state_ref(w),
+	                       lf_ui_windows_state_unref);
+	lf_ui_frame_set_keyboard_enabled(root, TRUE);
 	return TRUE;
 }
 
@@ -454,12 +584,14 @@ lf_ui_mod_settings_window_open(
 	state = msw_state(ui);
 	if (state == NULL) {
 		state = g_new0(MswState, 1);
+		state->editing = -1;
 		g_object_set_data_full(G_OBJECT(ui), MSW_STATE_KEY, state, msw_state_free);
 	}
 	g_free(state->mod);
 	state->mod = g_strdup(mod_id);
 	state->page = 0;
 	state->selected = -1;
+	stop_editing(w, state);
 	set_status(state, NULL);
 	if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_MOD_SETTINGS)) {
 		refresh(w);

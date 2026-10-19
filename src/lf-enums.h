@@ -363,6 +363,9 @@ G_BEGIN_DECLS
  * @LF_HOOK_SPIRIT_RESURRECT: the ghost (or the dead at the prompt) is about
  *   to be resurrected; the penalties are read back and "cancel" refuses
  *   (transform; M21 U21.6)
+ * @LF_HOOK_LOCATION_DISCOVERED: a location showed on the map for the first
+ *   time (entered, found on approach, asked about, a quest's; gaps unit
+ *   G7, achievements "map discovery")
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -632,6 +635,8 @@ typedef enum {
 	LF_HOOK_SPIRIT_RELEASE,
 	LF_HOOK_SPIRIT_HEALER,
 	LF_HOOK_SPIRIT_RESURRECT,
+	/* G7: the map's discoveries */
+	LF_HOOK_LOCATION_DISCOVERED,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -2158,6 +2163,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   equipped item's look, outfits (M21, U21.2)
  * @LF_UI_WINDOW_KIND_LOOT_FILTER: the loot filter editor: profiles, presets,
  *   the ordered rules (M21, U21.4)
+ * @LF_UI_WINDOW_KIND_PICKER: a list to pick a row from with up to four
+ *   buttons: a bookshelf's titles, the map pins (G7)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2249,7 +2256,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_COLLECTIONS,
 	LF_UI_WINDOW_KIND_TRANSMOG,
 	/* M21 (U21.4) */
-	LF_UI_WINDOW_KIND_LOOT_FILTER
+	LF_UI_WINDOW_KIND_LOOT_FILTER,
+	/* G7 */
+	LF_UI_WINDOW_KIND_PICKER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;
