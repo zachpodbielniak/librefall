@@ -2329,7 +2329,7 @@ test_v2_activities_games(
 	start_game(f);
 	act = lf_activities_get_for_session(f->session);
 	g_assert_nonnull(act);
-	install_fixture(f->dir, 2, "activities-games", "activities-games");
+	g_free(install_fixture(f->dir, 2, "activities-games", "activities-games"));
 	g_assert_true(lf_save_game_load(f->save, "activities-games", &error));
 	g_assert_no_error(error);
 	g_assert_cmpuint(lf_arena_league_get_player_rank(lf_activities_get_arena(act)), ==, 2);
@@ -2382,7 +2382,7 @@ test_v2_law_fence(
 	start_game(f);
 	law = lf_law_get_for_session(f->session);
 	g_assert_nonnull(law);
-	install_fixture(f->dir, 2, "law-fence", "law-fence");
+	g_free(install_fixture(f->dir, 2, "law-fence", "law-fence"));
 	g_assert_true(lf_save_game_load(f->save, "law-fence", &error));
 	g_assert_no_error(error);
 	g_assert_cmpint(lf_law_get_bounty(law, 17), ==, 120);

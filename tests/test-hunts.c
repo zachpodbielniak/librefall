@@ -1293,7 +1293,6 @@ test_death_permanent(
 	g_object_set(f->world.config, "debug-god-mode", FALSE, "hunts-nightmare-permanent", TRUE, NULL);
 	take(f, 0, LF_HUNT_DIFFICULTY_NIGHTMARE);
 	before = lf_hunts_save_state(f->hunts);
-	g_variant_ref_sink(before);
 	lf_entity_get_position(player(f), feet);
 	feet[0] += 3.0f;
 	killer = lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, feet, NULL);

@@ -1462,6 +1462,10 @@ test_enchant_masterwork(void)
 	g_assert_cmpuint(rolled, ==, 4);    /* common -> uncommon -> rare -> epic -> legendary */
 	g_assert_cmpint(lf_item_get_tier(item), ==, LF_ITEM_TIER_LEGENDARY);
 	g_assert_false(lf_professions_enchant_masterwork(p, item, random));
+
+	g_clear_object(&item);
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
 }
 
 static void

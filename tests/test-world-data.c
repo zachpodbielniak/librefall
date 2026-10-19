@@ -1068,7 +1068,12 @@ test_building(
 	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_nobody"));
 	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
 	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_master"));
-	g_assert_nonnull(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	{
+		g_autoptr(LfWorldDataBuilding) served_building = NULL;
+
+		served_building = lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1);
+		g_assert_nonnull(served_building);
+	}
 	{
 		g_autofree gchar *chosen = lf_world_data_get_variant(f->world_data, "ARMRGL01.RMB-0-building1.json");
 		g_auto(GStrv) listed = lf_world_data_list_variants(f->world_data);
@@ -1117,7 +1122,12 @@ test_building(
 		g_assert_true(lf_world_data_apply_world_update(f->world_data,
 		              "worldupdate buildingAll ARMRGL01.RMB 1 variant _master", &error));
 		g_assert_no_error(error);
-		g_assert_nonnull(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+		{
+			g_autoptr(LfWorldDataBuilding) served_building = NULL;
+
+			served_building = lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1);
+			g_assert_nonnull(served_building);
+		}
 		lf_world_data_clear_variants(f->world_data);
 
 		/* one location: the block served by name is untouched, location 17/9 sees it */

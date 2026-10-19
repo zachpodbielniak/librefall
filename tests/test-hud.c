@@ -341,6 +341,7 @@ test_tooltip_objects(
 		for (n = 0; n < G_N_ELEMENTS(named); n++) {
 			action.kind = named[n].kind;
 			lf_scene_object_set_action(object, &action);
+			g_clear_pointer(&lever, lf_world_tooltip_free);
 			lever = resolve(f, LF_ACTIVATION_MODE_GRAB);
 			g_assert_nonnull(lever);
 			g_assert_cmpstr(lever->title, ==, named[n].title);
