@@ -84,8 +84,14 @@ With =progression.master-perks= a skill whose permanent value reached 100 grants
 | Swimming | Otter | 20% faster swimming | =formula-move-speed= |
 | Jumping | Cat's Landing | falls hurt 50% less | =formula-fall-damage= |
 | Destruction .. Thaumaturgy | Ruinous Will, Wellspring, Veilweaver, Far Sight, Shaper, Wonderworker | the school's spells cost 15% less | =formula-spell-cost= |
+| Medical (G9) | Field Surgeon | bandages heal 25% more | asked by the combat feel (=lf_mastery_get_perk_bonus()=) |
+| Climbing (G9) | Spider Grip | climbing checks +15 | =formula-climb= |
+| Stealth (G9) | Shadow Step | 25% faster sneaking | =formula-move-speed= |
+| Backstabbing (G9) | Twist the Knife | backstabs 25% harder | =formula-attack-damage= (the new =backstab= field) |
+| Pickpocket (G9) | Light Fingers | pockets +10, shelves 10 points safer | asked by the crime system and the shop lifting roll |
+| Etiquette, Streetwise and the nine languages (G9) | Courtly Grace, Street Hardened, Imp, Orc, Giant, Dragon, Daedric, Harpy, Centaur, Nymph and Spriggan Tongue | those who can be talked down are 15 points more likely to listen | asked by the foes' pacification roll |
 
-The weapon's skill comes from the event's =weapon-template= (=lf_formulas_weapon_template_skill()=; none: Hand-to-Hand).  The other skills (Medical, the languages, Stealth, ...) have no perk.  The handlers are connected only while an option needs them (=sync_hooks()=), so a plain run emits none of these formula events.
+The weapon's skill comes from the event's =weapon-template= (=lf_formulas_weapon_template_skill()=; none: Hand-to-Hand).  Since G9 every skill has a perk (below).  The handlers are connected only while an option needs them (=sync_hooks()=), so a plain run emits none of these formula events.
 
 * Leveling: classic or remastered
 
@@ -133,6 +139,14 @@ When =progression.leveling-choice= or =progression.specialisations= is on (=lf_c
 * The skills tracker
 
 The character windows' skills pane ([[file:../ui/character-windows.org][ui/character-windows.org]]) marks a skill whose master perk works with =+= and a skill climbing past 100 with =^=, prints the permanent value past 100, and its details name the milestone title, the effective value, the ladder's multiplier with the banked part of the next point, and the master perk (marked "(off)" without the option).  =LfSkillProgress= carries =base=, =past_cap= and =title= for it.
+
+* The gaps pass (G9)
+
+- *The perks window* (=LF_UI_WINDOW_KIND_PERKS=, nick =perks=, the unbound action =perks=; =src/ui/windows/mastery/lf-ui-perks.{h,c}=): the leveling mode, the specialisation and its free perk points, the four arcane perks (a click on a row buys the next rank, a refusal goes to the status line), the six schools (a click chooses the specialisation, once), the signature spell with its level and casts (the "Next signature" button makes the spell after the current one the signature) and up to six master perks earned (=lf_ui_perks_get_line()= for scripts and tests).  It needs a session with the mastery state; the options decide what works (=progression.specialisations=, =progression.signature-spells=, =progression.master-perks=).
+- *Master perks for every skill*, see the table above.  =lf_mastery_get_perk_bonus()= answers the perks no formula hook carries.
+- *Softcap titles outside the tracker.*  Crossing a milestone says so on the message line ("Your Long Blade has reached Master."); the character sheet's class line carries the best title ("Knight (Master)", =lf_mastery_get_best_title()=).
+- *The real-use law* (=progression.real-use=): re-derived from Daggerfall Online's law that skills past 100 are learned by real use.  A fighting skill (the weapon skills, Critical Strike, Backstabbing, Dodging, Destruction) at 100 or more learns only while a foe of at least =lf_mastery_real_use_level()= (4 plus a fifth of the points above 100: level 14 at 150, 24 at 200) was struck or struck the player within the last 20 seconds; every other skill, and every skill below 100, learns as ever.  Via =formula-skill-gain=.
+- *Tougher dungeons past 100*: =foes.tough-dungeons= ([[file:foes.org][foes.org]]).
 
 * Save data
 

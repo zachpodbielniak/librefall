@@ -101,9 +101,21 @@ test_rules(void)
 	g_assert_cmpint(lf_master_perk_get_kind(LF_SKILL_LONG_BLADE), ==,
 	                LF_MASTER_PERK_KIND_WEAPON_DAMAGE);
 	g_assert_cmpint(lf_master_perk_get_amount(LF_SKILL_HAND_TO_HAND), ==, 25);
-	g_assert_cmpint(lf_master_perk_get_kind(LF_SKILL_ORCISH), ==, LF_MASTER_PERK_KIND_NONE);
-	g_assert_null(lf_master_perk_get_name(LF_SKILL_ORCISH));
-	g_assert_null(lf_master_perk_describe(LF_SKILL_ORCISH));
+	/* G9: every one of the 35 skills has a master perk now; no skill has none */
+	g_assert_cmpint(lf_master_perk_get_kind(LF_SKILL_ORCISH), ==, LF_MASTER_PERK_KIND_PACIFY);
+	g_assert_cmpstr(lf_master_perk_get_name(LF_SKILL_ORCISH), ==, "Orc Tongue");
+	{
+		gint skill;
+
+		for (skill = 0; skill < LF_SKILL_COUNT; skill++) {
+			g_assert_cmpint(lf_master_perk_get_kind((LfSkill)skill), !=, LF_MASTER_PERK_KIND_NONE);
+			g_assert_cmpint(lf_master_perk_get_amount((LfSkill)skill), >, 0);
+			g_assert_nonnull(lf_master_perk_get_name((LfSkill)skill));
+		}
+	}
+	g_assert_cmpint(lf_master_perk_get_kind(LF_SKILL_NONE), ==, LF_MASTER_PERK_KIND_NONE);
+	g_assert_null(lf_master_perk_get_name(LF_SKILL_NONE));
+	g_assert_null(lf_master_perk_describe(LF_SKILL_NONE));
 	{
 		g_autofree gchar *line = NULL;
 
@@ -557,6 +569,146 @@ test_master_perks(
 	g_object_set(f->world.config, "progression-master-perks", FALSE, NULL);
 	g_assert_cmpuint(lf_hook_bus_get_handler_count(hooks, LF_HOOK_FORMULA_LOCKPICK), ==, before);
 	g_assert_false(lf_mastery_is_master(f->mastery, LF_SKILL_LOCKPICKING));
+}
+
+/* G9: the sixteen perks of the remaining skills */
+static void
+test_master_perks_rest(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfEntity *entity;
+
+	(void)data;
+	entity = LF_ENTITY(f->player);
+	g_object_set(f->world.config, "progression-master-perks", TRUE, NULL);
+
+	/* below 100 nothing */
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_MEDICAL), ==, 0);
+
+	/* the places that roll them ask */
+	lf_entity_set_skill(entity, LF_SKILL_MEDICAL, 100);
+	lf_entity_set_skill(entity, LF_SKILL_PICKPOCKET, 100);
+	lf_entity_set_skill(entity, LF_SKILL_ORCISH, 100);
+	lf_entity_set_skill(entity, LF_SKILL_STREETWISE, 100);
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_MEDICAL), ==, 25);
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_PICKPOCKET), ==, 10);
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_ORCISH), ==, 15);
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_STREETWISE), ==, 15);
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_GIANTISH), ==, 0);
+
+	/* climbing checks, sneaking, backstabs: through their formulas */
+	lf_entity_set_skill(entity, LF_SKILL_CLIMBING, 100);
+	lf_entity_set_skill(entity, LF_SKILL_STEALTH, 100);
+	lf_entity_set_skill(entity, LF_SKILL_BACKSTABBING, 100);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_CLIMB, 50.0, NULL), ==, 65.0);
+	g_assert_cmpfloat_with_epsilon(run_formula(LF_HOOK_FORMULA_MOVE_SPEED, 10.0, "sneaking", "b", TRUE, NULL),
+	                               12.5, 1e-9);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_ATTACK_DAMAGE, 20.0, "player", "b", TRUE, "hit", "b", TRUE,
+	                              "backstab", "b", TRUE, "weapon-template", "i", -1, NULL), ==, 25.0);
+	/* a blow that is no backstab keeps its damage (bare hands are not mastered) */
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_ATTACK_DAMAGE, 20.0, "player", "b", TRUE, "hit", "b", TRUE,
+	                              "backstab", "b", FALSE, "weapon-template", "i", -1, NULL), ==, 20.0);
+
+	/* the perk switched off: nothing is asked of it */
+	g_object_set(f->world.config, "progression-master-perks", FALSE, NULL);
+	g_assert_cmpint(lf_mastery_get_perk_bonus(f->mastery, LF_SKILL_MEDICAL), ==, 0);
+}
+
+/* G9: the softcap title is told, and offered to the character sheet */
+static void
+test_titles(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfEntity *entity;
+	LfSkill skill;
+
+	(void)data;
+	entity = LF_ENTITY(f->player);
+	g_object_set(f->world.config, "progression-softcap", TRUE, NULL);
+	g_assert_null(lf_mastery_get_best_title(f->mastery, NULL));
+	lf_entity_set_skill(entity, LF_SKILL_LONG_BLADE, 130);
+	lf_entity_set_skill(entity, LF_SKILL_AXE, 126);
+	g_assert_cmpstr(lf_mastery_get_best_title(f->mastery, &skill), ==, "Expert");
+	g_assert_cmpint(skill, ==, LF_SKILL_LONG_BLADE);
+	lf_entity_set_skill(entity, LF_SKILL_AXE, 152);
+	g_assert_cmpstr(lf_mastery_get_best_title(f->mastery, &skill), ==, "Master");
+	g_assert_cmpint(skill, ==, LF_SKILL_AXE);
+	g_assert_cmpint(lf_mastery_get_best_base(f->mastery), ==, 152);
+
+	/* crossing a milestone says so on the message line, once */
+	g_ptr_array_set_size(f->messages, 0);
+	{
+		g_autoptr(LfHookEvent) event = NULL;
+
+		event = lf_hook_event_new(LF_HOOK_SKILL_RAISED);
+		lf_hook_event_set_string(event, "skill", "long-blade");
+		lf_hook_event_set_int(event, "value", 150);
+		lf_hook_bus_emit(lf_session_get_hooks(f->session), event);
+	}
+	g_assert_true(saw_message(f, "has reached Master"));
+	g_ptr_array_set_size(f->messages, 0);
+	{
+		g_autoptr(LfHookEvent) event = NULL;
+
+		event = lf_hook_event_new(LF_HOOK_SKILL_RAISED);
+		lf_hook_event_set_string(event, "skill", "long-blade");
+		lf_hook_event_set_int(event, "value", 151);
+		lf_hook_bus_emit(lf_session_get_hooks(f->session), event);
+	}
+	g_assert_false(saw_message(f, "has reached"));
+
+	/* the softcap off: no title */
+	g_object_set(f->world.config, "progression-softcap", FALSE, NULL);
+	g_assert_null(lf_mastery_get_best_title(f->mastery, NULL));
+}
+
+/* G9: the real-use law: past 100 a fighting skill learns only from fights against foes worth it */
+static void
+test_real_use(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfEntity *entity;
+	LfEntity *rat;
+	gfloat feet[3];
+
+	(void)data;
+	entity = LF_ENTITY(f->player);
+	g_assert_cmpint(lf_mastery_real_use_level(100), ==, 4);
+	g_assert_cmpint(lf_mastery_real_use_level(150), ==, 14);
+	g_assert_cmpint(lf_mastery_real_use_level(200), ==, 24);
+	g_assert_cmpint(lf_mastery_real_use_level(60), ==, 4);
+
+	/* off: a use counts as ever */
+	g_object_set(f->world.config, "progression-softcap", TRUE, NULL);
+	lf_entity_set_skill(entity, LF_SKILL_LONG_BLADE, 120);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_SKILL_GAIN, 3.0, "skill", "s", "long-blade", NULL), ==, 3.0);
+
+	/* on, no fight lately: nothing is learned past 100, below 100 as ever, and
+	 * a skill no fight teaches is never held back */
+	g_object_set(f->world.config, "progression-real-use", TRUE, NULL);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_SKILL_GAIN, 3.0, "skill", "s", "long-blade", NULL), ==, 0.0);
+	lf_entity_set_skill(entity, LF_SKILL_AXE, 80);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_SKILL_GAIN, 3.0, "skill", "s", "axe", NULL), ==, 3.0);
+	lf_entity_set_skill(entity, LF_SKILL_LOCKPICKING, 130);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_SKILL_GAIN, 3.0, "skill", "s", "lockpicking", NULL), ==, 3.0);
+
+	/* a fight against a rat (level 1) is not worth it at 120 (needs level 8) */
+	lf_entity_get_position(entity, feet);
+	rat = LF_ENTITY(lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, feet, NULL));
+	g_assert_nonnull(rat);
+	lf_entity_set_max_health(rat, 1000);
+	lf_entity_set_health(rat, 1000);
+	lf_entity_set_level(rat, 3);
+	lf_entity_damage(rat, 2, LF_DAMAGE_SOURCE_MELEE, entity);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_SKILL_GAIN, 3.0, "skill", "s", "long-blade", NULL), ==, 0.0);
+
+	/* a level-9 foe is: the use counts */
+	lf_entity_set_level(rat, 9);
+	lf_entity_damage(rat, 2, LF_DAMAGE_SOURCE_MELEE, entity);
+	g_assert_cmpfloat(run_formula(LF_HOOK_FORMULA_SKILL_GAIN, 3.0, "skill", "s", "long-blade", NULL), ==, 3.0);
 }
 
 /* =========================================================================
@@ -1043,8 +1195,8 @@ test_save_state(
 		g_assert_nonnull(strstr(text, "'signature': <'Ember Kiss'>"));
 		g_assert_nonnull(strstr(text, "'signature-level': <2>"));
 		g_assert_nonnull(strstr(text, "'signature-casts': <3>"));
-		/* Medical reached 100 but has no master perk: nothing announced */
-		g_assert_nonnull(strstr(text, "'announced': <@as []>"));
+		/* Medical reached 100 and has a master perk since G9 (Field Surgeon): announced */
+		g_assert_nonnull(strstr(text, "'announced': <['medical']>"));
 	}
 	lf_mastery_reset(f->mastery);
 	g_assert_cmpint(lf_mastery_get_specialisation(f->mastery), ==, LF_SPECIALISATION_NONE);
@@ -1225,6 +1377,9 @@ main(
 	ADD("/mastery/softcap/off", test_softcap_off);
 	ADD("/mastery/softcap/curve", test_softcap_curve);
 	ADD("/mastery/master-perks", test_master_perks);
+	ADD("/mastery/master-perks-rest", test_master_perks_rest);
+	ADD("/mastery/titles", test_titles);
+	ADD("/mastery/real-use", test_real_use);
 	ADD("/mastery/leveling/remastered", test_remastered);
 	ADD("/mastery/specialisation", test_specialisation);
 	ADD("/mastery/signature", test_signature);

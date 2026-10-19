@@ -2158,6 +2158,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   equipped item's look, outfits (M21, U21.2)
  * @LF_UI_WINDOW_KIND_LOOT_FILTER: the loot filter editor: profiles, presets,
  *   the ordered rules (M21, U21.4)
+ * @LF_UI_WINDOW_KIND_PERKS: the perks window: specialisation, perk tree,
+ *   signature spell, master perks (G9)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2249,7 +2251,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_COLLECTIONS,
 	LF_UI_WINDOW_KIND_TRANSMOG,
 	/* M21 (U21.4) */
-	LF_UI_WINDOW_KIND_LOOT_FILTER
+	LF_UI_WINDOW_KIND_LOOT_FILTER,
+	/* G9 */
+	LF_UI_WINDOW_KIND_PERKS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

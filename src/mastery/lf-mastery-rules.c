@@ -47,7 +47,13 @@ G_DEFINE_ENUM_TYPE(LfMasterPerkKind, lf_master_perk_kind,
 	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_RUN_SPEED, "run-speed"),
 	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_SWIM_SPEED, "swim-speed"),
 	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_FALL_DAMAGE, "fall-damage"),
-	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_SPELL_COST, "spell-cost"))
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_SPELL_COST, "spell-cost"),
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_HEALING, "healing"),
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_CLIMB, "climb"),
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_SNEAK_SPEED, "sneak-speed"),
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_BACKSTAB, "backstab"),
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_PICKPOCKET, "pickpocket"),
+	G_DEFINE_ENUM_VALUE(LF_MASTER_PERK_KIND_PACIFY, "pacify"))
 
 /* --- the softcap (DFO skillSoftcap.js: SOFTCAP_TIERS, SKILL_MILESTONES) --- */
 
@@ -243,7 +249,40 @@ static const MasterPerk master_perks[] = {
 	{ LF_SKILL_ALTERATION, LF_MASTER_PERK_KIND_SPELL_COST, 15, "Shaper",
 	  "Alteration spells cost you %d% less." },
 	{ LF_SKILL_THAUMATURGY, LF_MASTER_PERK_KIND_SPELL_COST, 15, "Wonderworker",
-	  "Thaumaturgy spells cost you %d% less." }
+	  "Thaumaturgy spells cost you %d% less." },
+	/* G9: the other sixteen skills */
+	{ LF_SKILL_MEDICAL, LF_MASTER_PERK_KIND_HEALING, 25, "Field Surgeon",
+	  "Your bandages and healing potions heal %d% more." },
+	{ LF_SKILL_CLIMBING, LF_MASTER_PERK_KIND_CLIMB, 15, "Spider Grip",
+	  "Climbing checks are %d points easier." },
+	{ LF_SKILL_STEALTH, LF_MASTER_PERK_KIND_SNEAK_SPEED, 25, "Shadow Step",
+	  "You sneak %d% faster." },
+	{ LF_SKILL_BACKSTABBING, LF_MASTER_PERK_KIND_BACKSTAB, 25, "Twist the Knife",
+	  "Your backstabs strike %d% harder." },
+	{ LF_SKILL_PICKPOCKET, LF_MASTER_PERK_KIND_PICKPOCKET, 10, "Light Fingers",
+	  "Pockets and shelves are %d points easier to rob." },
+	{ LF_SKILL_ETIQUETTE, LF_MASTER_PERK_KIND_PACIFY, 15, "Courtly Grace",
+	  "Those who can be talked down are %d points more likely to listen." },
+	{ LF_SKILL_STREETWISE, LF_MASTER_PERK_KIND_PACIFY, 15, "Street Hardened",
+	  "Those who can be talked down are %d points more likely to listen." },
+	{ LF_SKILL_IMPISH, LF_MASTER_PERK_KIND_PACIFY, 15, "Imp Tongue",
+	  "Imps and dreugh are %d points more likely to listen." },
+	{ LF_SKILL_ORCISH, LF_MASTER_PERK_KIND_PACIFY, 15, "Orc Tongue",
+	  "Orcs are %d points more likely to listen." },
+	{ LF_SKILL_GIANTISH, LF_MASTER_PERK_KIND_PACIFY, 15, "Giant Tongue",
+	  "Giants are %d points more likely to listen." },
+	{ LF_SKILL_DRAGONISH, LF_MASTER_PERK_KIND_PACIFY, 15, "Dragon Tongue",
+	  "Dragons are %d points more likely to listen." },
+	{ LF_SKILL_DAEDRIC, LF_MASTER_PERK_KIND_PACIFY, 15, "Daedric Tongue",
+	  "Daedra are %d points more likely to listen." },
+	{ LF_SKILL_HARPY, LF_MASTER_PERK_KIND_PACIFY, 15, "Harpy Tongue",
+	  "Harpies are %d points more likely to listen." },
+	{ LF_SKILL_CENTAURIAN, LF_MASTER_PERK_KIND_PACIFY, 15, "Centaur Tongue",
+	  "Centaurs are %d points more likely to listen." },
+	{ LF_SKILL_NYMPH, LF_MASTER_PERK_KIND_PACIFY, 15, "Nymph Tongue",
+	  "Nymphs are %d points more likely to listen." },
+	{ LF_SKILL_SPRIGGAN, LF_MASTER_PERK_KIND_PACIFY, 15, "Spriggan Tongue",
+	  "Spriggans are %d points more likely to listen." }
 };
 
 static const MasterPerk *

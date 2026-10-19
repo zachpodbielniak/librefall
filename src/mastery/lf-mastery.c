@@ -56,6 +56,8 @@ enum {
 	HOOK_SKILL_GAIN,
 	HOOK_SPELL_COST,
 	HOOK_SPELL_MAGNITUDE,
+	HOOK_CLIMB,
+	HOOK_DAMAGE_SEEN,
 	N_FORMULA_HOOKS
 };
 
@@ -87,6 +89,10 @@ struct _LfMastery {
 	gint              signature_level;
 	gint              signature_casts;
 	guint64           announced;   /* 1 << skill: mastery announced */
+
+	/* the real-use law (G9): the best foe fought lately, not saved */
+	gint              foe_level;
+	gdouble           foe_time;
 
 	/* character-created's choices wait for new-game, which resets */
 	gboolean          pending;
@@ -350,6 +356,63 @@ perk_amount(
 	LfSkill    skill
 ){
 	return lf_mastery_is_master(self, skill) ? lf_master_perk_get_amount(skill) : 0;
+}
+
+const gchar *
+lf_mastery_get_best_title(
+	LfMastery *self,
+	LfSkill   *out_skill
+){
+	const gchar *title;
+	gint best;
+	gint i;
+
+	g_return_val_if_fail(LF_IS_MASTERY(self), NULL);
+
+	if (out_skill != NULL)
+		*out_skill = LF_SKILL_NONE;
+	if (!option_bool(self, "progression-softcap"))
+		return NULL;
+	best = 0;
+	title = NULL;
+	for (i = 0; i < LF_SKILL_COUNT; i++) {
+		gint value;
+
+		value = base_skill(self, (LfSkill)i);
+		if (value > best && lf_skill_softcap_title(value) != NULL) {
+			best = value;
+			title = lf_skill_softcap_title(value);
+			if (out_skill != NULL)
+				*out_skill = (LfSkill)i;
+		}
+	}
+	return title;
+}
+
+gint
+lf_mastery_get_best_base(LfMastery *self)
+{
+	gint best;
+	gint i;
+
+	g_return_val_if_fail(LF_IS_MASTERY(self), 0);
+
+	best = 0;
+	for (i = 0; i < LF_SKILL_COUNT; i++)
+		best = MAX(best, base_skill(self, (LfSkill)i));
+	return best;
+}
+
+gint
+lf_mastery_get_perk_bonus(
+	LfMastery *self,
+	LfSkill    skill
+){
+	g_return_val_if_fail(LF_IS_MASTERY(self), 0);
+
+	if (!option_bool(self, "progression-master-perks"))
+		return 0;
+	return perk_amount(self, skill);
 }
 
 /* --- specialisations --- */
@@ -764,6 +827,22 @@ on_attack_damage(
 	skill = attack_skill(event);
 	if (lf_master_perk_get_kind(skill) == LF_MASTER_PERK_KIND_WEAPON_DAMAGE)
 		scale_value(event, perk_amount(self, skill));
+	/* G9: a backstab strikes harder for the master of the knife */
+	if (lf_hook_event_get_boolean(event, "backstab", FALSE))
+		scale_value(event, perk_amount(self, LF_SKILL_BACKSTABBING));
+	return FALSE;
+}
+
+/* G9: the climbing master's checks are easier */
+static gboolean
+on_climb(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	gint64 value;
+
+	value = (gint64)floor(lf_hook_event_get_double(event, "value", 0.0) + 0.5);
+	lf_hook_event_set_int(event, "value", value + perk_amount(LF_MASTERY(user_data), LF_SKILL_CLIMBING));
 	return FALSE;
 }
 
@@ -807,6 +886,8 @@ on_move_speed(
 	percent = 0;
 	if (lf_hook_event_get_boolean(event, "swimming", FALSE))
 		percent = perk_amount(self, LF_SKILL_SWIMMING);
+	else if (lf_hook_event_get_boolean(event, "sneaking", FALSE))
+		percent = perk_amount(self, LF_SKILL_STEALTH);
 	else if (lf_hook_event_get_boolean(event, "running", FALSE))
 		percent = perk_amount(self, LF_SKILL_RUNNING);
 	if (percent != 0)
@@ -824,6 +905,73 @@ on_fall_damage(
 	return FALSE;
 }
 
+/* is @skill one only a fight teaches (the weapon skills, dodging, the
+ * schools of spells)? */
+static gboolean
+is_combat_skill(LfSkill skill)
+{
+	switch (skill) {
+	case LF_SKILL_SHORT_BLADE:
+	case LF_SKILL_LONG_BLADE:
+	case LF_SKILL_AXE:
+	case LF_SKILL_BLUNT_WEAPON:
+	case LF_SKILL_HAND_TO_HAND:
+	case LF_SKILL_ARCHERY:
+	case LF_SKILL_CRITICAL_STRIKE:
+	case LF_SKILL_BACKSTABBING:
+	case LF_SKILL_DODGING:
+	case LF_SKILL_DESTRUCTION:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * on_damage_seen:
+ * The real-use law's memory: the level of the strongest foe the player
+ * struck or was struck by, and when.  A foe is the other side of any
+ * blow with the player on one side.
+ */
+static gboolean
+on_damage_seen(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfMastery *self;
+	LfEntityManager *entities;
+	LfEntity *player;
+	LfEntity *other;
+	GObject *subject;
+
+	self = LF_MASTERY(user_data);
+	player = player_of(self) != NULL ? LF_ENTITY(player_of(self)) : NULL;
+	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
+	subject = lf_hook_event_get_subject(event);
+	if (player == NULL || entities == NULL || !LF_IS_ENTITY(subject))
+		return FALSE;
+	other = NULL;
+	if (subject == (GObject *)player && lf_hook_event_has_field(event, "attacker-load-id"))
+		other = lf_entity_manager_find(entities, (guint64)lf_hook_event_get_int(event, "attacker-load-id", 0));
+	else if (LF_IS_ENEMY(subject) && lf_hook_event_has_field(event, "attacker-load-id") &&
+	         (guint64)lf_hook_event_get_int(event, "attacker-load-id", 0) == lf_entity_get_load_id(player))
+		other = LF_ENTITY(subject);
+	if (other == NULL || !LF_IS_ENEMY(other))
+		return FALSE;
+	self->foe_level = MAX(lf_entity_get_level(other), 1);
+	self->foe_time = lf_session_get_time(self->session);
+	return FALSE;
+}
+
+/* a use past 100 counts when a foe worth the trouble was fought lately */
+#define REAL_USE_WINDOW_SECONDS (20.0)
+
+gint
+lf_mastery_real_use_level(gint skill_value)
+{
+	return 4 + MAX(skill_value - LF_SKILL_SOFT_CAP, 0) / 5;
+}
+
 /* studious: the specialised school's skill counts every use twice */
 static gboolean
 on_skill_gain(
@@ -834,6 +982,22 @@ on_skill_gain(
 	LfSpecialisation specialisation;
 
 	self = LF_MASTERY(user_data);
+
+	/* --- G9: the real-use law (progression.real-use): past 100 a
+	 * fighting skill learns only from fights against foes of at least
+	 * lf_mastery_real_use_level() --- */
+	if (option_bool(self, "progression-real-use")) {
+		LfSkill used;
+
+		used = skill_of_nick(lf_hook_event_get_string(event, "skill"));
+		if (is_combat_skill(used) && base_skill(self, used) >= LF_SKILL_SOFT_CAP &&
+		    (self->session == NULL ||
+		     lf_session_get_time(self->session) - self->foe_time > REAL_USE_WINDOW_SECONDS ||
+		     self->foe_level < lf_mastery_real_use_level(base_skill(self, used)))) {
+			lf_hook_event_set_int(event, "value", 0);
+			return FALSE;
+		}
+	}
 	specialisation = active_specialisation(self);
 	if (specialisation == LF_SPECIALISATION_NONE || self->perks[LF_ARCANE_PERK_STUDIOUS] <= 0 ||
 	    skill_of_nick(lf_hook_event_get_string(event, "skill")) !=
@@ -920,7 +1084,11 @@ sync_hooks(LfMastery *self)
 	want_hook(self, HOOK_LOCKPICK, LF_HOOK_FORMULA_LOCKPICK, on_lockpick, perks);
 	want_hook(self, HOOK_MOVE_SPEED, LF_HOOK_FORMULA_MOVE_SPEED, on_move_speed, perks);
 	want_hook(self, HOOK_FALL_DAMAGE, LF_HOOK_FORMULA_FALL_DAMAGE, on_fall_damage, perks);
-	want_hook(self, HOOK_SKILL_GAIN, LF_HOOK_FORMULA_SKILL_GAIN, on_skill_gain, specialisations);
+	want_hook(self, HOOK_CLIMB, LF_HOOK_FORMULA_CLIMB, on_climb, perks);
+	want_hook(self, HOOK_SKILL_GAIN, LF_HOOK_FORMULA_SKILL_GAIN, on_skill_gain,
+	          specialisations || option_bool(self, "progression-real-use"));
+	want_hook(self, HOOK_DAMAGE_SEEN, LF_HOOK_DAMAGE_APPLIED, on_damage_seen,
+	          option_bool(self, "progression-real-use"));
 	want_hook(self, HOOK_SPELL_COST, LF_HOOK_FORMULA_SPELL_COST, on_spell_cost, magic);
 	want_hook(self, HOOK_SPELL_MAGNITUDE, LF_HOOK_FORMULA_SPELL_MAGNITUDE, on_spell_magnitude,
 	          magic);
@@ -957,6 +1125,22 @@ on_skill_raised(
 
 	self = LF_MASTERY(user_data);
 	skill = skill_of_nick(lf_hook_event_get_string(event, "skill"));
+
+	/* G9: a softcap title earned is told on the message line, not only in
+	 * the skills tracker */
+	if (skill != LF_SKILL_NONE && option_bool(self, "progression-softcap") &&
+	    lf_hook_event_get_int(event, "value", 0) > LF_SKILL_SOFT_CAP &&
+	    g_strcmp0(lf_skill_softcap_title((gint)lf_hook_event_get_int(event, "value", 0)),
+	              lf_skill_softcap_title((gint)lf_hook_event_get_int(event, "value", 0) - 1)) != 0) {
+		g_autofree gchar *title_name = NULL;
+		g_autofree gchar *title_text = NULL;
+
+		title_name = lf_skill_get_display_name(skill);
+		title_text = g_strdup_printf("Your %s has reached %s.", title_name,
+		                             lf_skill_softcap_title((gint)lf_hook_event_get_int(event, "value", 0)));
+		post(self, title_text);
+	}
+
 	if (skill == LF_SKILL_NONE || lf_hook_event_get_int(event, "value", 0) < LF_SKILL_SOFT_CAP ||
 	    !option_bool(self, "progression-master-perks") ||
 	    lf_master_perk_get_kind(skill) == LF_MASTER_PERK_KIND_NONE ||
@@ -1344,7 +1528,8 @@ section_load(
 
 static const gchar * const followed_options[] = {
 	"notify::progression-softcap", "notify::progression-master-perks",
-	"notify::progression-specialisations", "notify::progression-signature-spells"
+	"notify::progression-specialisations", "notify::progression-signature-spells",
+	"notify::progression-real-use"
 };
 
 LfMastery *

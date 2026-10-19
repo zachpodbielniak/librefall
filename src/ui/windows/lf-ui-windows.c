@@ -904,6 +904,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 	/* M21 (U21.4) */
 	case LF_UI_WINDOW_KIND_LOOT_FILTER:
 		return LF_UI_LOOT_FILTER_WINDOW_NAME;
+	/* G9 */
+	case LF_UI_WINDOW_KIND_PERKS:
+		return LF_UI_PERKS_WINDOW_NAME;
 	default:
 		return NULL;
 	}
@@ -2151,6 +2154,10 @@ lf_ui_windows_handle_action(
 
 	/* M12 (U12.5): the delve window (keypad plus) */
 	if (lf_ui_delves_handle_action(ui, action))
+		return TRUE;
+
+	/* G9: the perks window */
+	if (lf_ui_perks_handle_action(ui, action))
 		return TRUE;
 
 	/* M13 (U13.1): professions (G), the materials bag (keypad 1), the

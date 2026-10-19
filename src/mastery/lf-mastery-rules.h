@@ -201,6 +201,16 @@ GType lf_arcane_perk_get_type(void) G_GNUC_CONST;
  * @LF_MASTER_PERK_KIND_FALL_DAMAGE: less damage from falls (percent)
  * @LF_MASTER_PERK_KIND_SPELL_COST: the school's spells cost less
  *   (percent)
+ * @LF_MASTER_PERK_KIND_HEALING: bandages and healing potions heal more
+ *   (percent, G9)
+ * @LF_MASTER_PERK_KIND_CLIMB: climbing checks succeed more often
+ *   (points of the chance, G9)
+ * @LF_MASTER_PERK_KIND_SNEAK_SPEED: sneaking is faster (percent, G9)
+ * @LF_MASTER_PERK_KIND_BACKSTAB: backstabs strike harder (percent, G9)
+ * @LF_MASTER_PERK_KIND_PICKPOCKET: pockets and shelves are easier to
+ *   rob (points of the chance, G9)
+ * @LF_MASTER_PERK_KIND_PACIFY: a foe's language, or the right words for
+ *   a vampire or a man, pacify it more often (points of the chance, G9)
  *
  * What a skill's master perk does once the skill reaches 100 (with
  * `progression.master-perks`).  Every perk works through a formula hook
@@ -216,7 +226,13 @@ typedef enum {
 	LF_MASTER_PERK_KIND_RUN_SPEED,
 	LF_MASTER_PERK_KIND_SWIM_SPEED,
 	LF_MASTER_PERK_KIND_FALL_DAMAGE,
-	LF_MASTER_PERK_KIND_SPELL_COST
+	LF_MASTER_PERK_KIND_SPELL_COST,
+	LF_MASTER_PERK_KIND_HEALING,
+	LF_MASTER_PERK_KIND_CLIMB,
+	LF_MASTER_PERK_KIND_SNEAK_SPEED,
+	LF_MASTER_PERK_KIND_BACKSTAB,
+	LF_MASTER_PERK_KIND_PICKPOCKET,
+	LF_MASTER_PERK_KIND_PACIFY
 } LfMasterPerkKind;
 
 GType lf_master_perk_kind_get_type(void) G_GNUC_CONST;
