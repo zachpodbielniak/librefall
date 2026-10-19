@@ -108,7 +108,7 @@ A built-in example, =tooltip-extras= (=data/mods/tooltip-extras=, off until swit
 C and native mods and the engine itself use the same objects ([[file:../items/tooltips.org][items/tooltips.org]]):
 
 - =lf_item_tooltips_get_for_session(session)= is the service.
-- =lf_item_tooltips_add_provider(service, provider, owner, &error)= adds an object that implements the =LfTooltipProvider= interface (=get_id=, =get_priority=, =add_lines=); =lf_item_tooltips_add_section(service, id, priority, owner, func, user_data, notify, &error)= adds one made of a function.  An empty or duplicate id is refused with =LF_ERROR_INVALID_DATA=.  Pass an owner and call =lf_item_tooltips_remove_owner(service, owner)= when the mod unloads (the host does not know the service).
+- =lf_item_tooltips_add_provider(service, provider, owner, &error)= adds an object that implements the =LfTooltipProvider= interface (=get_id=, =get_priority=, =add_lines=); =lf_item_tooltips_add_section(service, id, priority, owner, func, user_data, notify, &error)= adds one made of a function.  An empty or duplicate id is refused with =LF_ERROR_INVALID_DATA=.  Pass the mod id as the owner: when the mod unloads the mod host takes its sections out (=lf_item_tooltips_remove_owner()=, with its hooks and its other registrations; M21 integration, test =/item-tooltips/mods/unload-removes-sections=); call it yourself for any other owner.
 - The =built= signal and the =item-tooltip= hook run after the sections; =lf_item_tooltips_get_building(service)= is the =LrgTooltip= being built, and every =lrg_tooltip_*()= call edits it.
 - =lf_item_tooltips_set_hidden()=, =lf_item_tooltips_set_priority()=, =lf_item_tooltips_get_provider_ids()=.
 

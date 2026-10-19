@@ -82,6 +82,9 @@ release_mod(
 		/* M13 (U13.2): its world quest templates (rolled quests stay) */
 		if (lf_world_quests_get_for_session(self->session) != NULL)
 			lf_world_quests_remove_owner(lf_world_quests_get_for_session(self->session), mod_id);
+		/* M21 (U21.3, wired at the integration): its item tooltip sections */
+		if (lf_item_tooltips_get_for_session(self->session) != NULL)
+			lf_item_tooltips_remove_owner(lf_item_tooltips_get_for_session(self->session), mod_id);
 	}
 	g_debug("mod %s released: %u hook handler(s), %u overlay(s)", mod_id, handlers, overlays);
 }

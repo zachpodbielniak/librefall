@@ -1435,6 +1435,76 @@ test_input_action_catalogued(void)
 	g_assert_true(keys == NULL || keys[0] == NULL);
 }
 
+/* a section that adds one line */
+static void
+section_marker(
+	LfTooltipContext *context,
+	LrgTooltip       *tooltip,
+	gpointer          user_data
+){
+	(void)context;
+	(void)user_data;
+	lrg_tooltip_add_line(tooltip, "a mod's line", LF_TOOLTIP_COLOR_WHITE);
+}
+
+/* how many sections @service builds */
+static guint
+section_count(LfItemTooltips *service)
+{
+	g_auto(GStrv) ids = lf_item_tooltips_get_provider_ids(service);
+
+	return g_strv_length(ids);
+}
+
+/*
+ * test_unload_removes_sections:
+ * M21 integration: unloading a mod takes the item tooltip sections it
+ * owns out of the session's service (LfModHost's release of a mod), and
+ * leaves the built-in ones.
+ */
+static void
+test_unload_removes_sections(
+	Wt            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	LfItemTooltips *service;
+	guint before;
+
+	(void)data;
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(), LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+	service = lf_item_tooltips_attach(t->session);
+	before = section_count(service);
+	dir = g_build_filename(g_get_user_data_dir(), "librefall", "mods", "sectioned", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	path = g_build_filename(dir, "mod.yaml", NULL);
+	g_assert_true(g_file_set_contents(path, "id: sectioned\nversion: 0.1.0\ntype: script\nentry_point: main.lua\n",
+	                                  -1, &error));
+	g_free(path);
+	path = g_build_filename(dir, "main.lua", NULL);
+	g_assert_true(g_file_set_contents(path, "-- nothing\n", -1, &error));
+	host = lf_mod_host_new(t->world.config, t->world.hooks, NULL);
+	lf_mod_host_set_session(host, t->session);
+	lf_mod_host_discover(host, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_mod_host_load_all(host, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_mod_host_is_loaded(host, "sectioned"));
+
+	g_assert_true(lf_item_tooltips_add_section(service, "sectioned.marker", 700, "sectioned", section_marker,
+	                                           NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(section_count(service), ==, before + 1);
+	g_assert_true(lf_mod_host_unload_mod(host, "sectioned"));
+	g_assert_cmpuint(section_count(service), ==, before);
+}
+
 gint
 main(
 	gint    argc,
@@ -1464,5 +1534,7 @@ main(
 	g_test_add("/item-tooltips/window/accessory", Wt, NULL, wt_setup, test_window_accessory_and_install_twice,
 	           wt_teardown);
 	g_test_add_func("/item-tooltips/option-and-action", test_input_action_catalogued);
+	g_test_add("/item-tooltips/mods/unload-removes-sections", Wt, NULL, wt_setup, test_unload_removes_sections,
+	           wt_teardown);
 	return g_test_run();
 }
