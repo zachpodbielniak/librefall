@@ -746,6 +746,199 @@ test_wallet(
 }
 
 /* =========================================================================
+ * G9: combat wear, arrows in foes, the wallet and the bank, bandages
+ * ========================================================================= */
+
+static void
+test_wear(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfItem) sword = NULL;
+	g_autoptr(LfItem) cuirass = NULL;
+	g_autofree gchar *line = NULL;
+	LfEnemy *foe;
+	LfEntity *wearer;
+	gfloat feet[3];
+	gint sword_before;
+	gint cuirass_before;
+
+	(void)data;
+	/* the pure numbers */
+	g_assert_cmpint(lf_combat_wear_weapon_amount(0), ==, 0);
+	g_assert_cmpint(lf_combat_wear_weapon_amount(5), ==, 1);
+	g_assert_cmpint(lf_combat_wear_weapon_amount(24), ==, 2);
+	g_assert_cmpint(lf_combat_wear_armor_amount(0), ==, 0);
+	g_assert_cmpint(lf_combat_wear_armor_amount(5), ==, 1);
+	g_assert_cmpint(lf_combat_wear_armor_amount(24), ==, 4);
+
+	/* the pieces: a sword in the player's hand, a cuirass on a foe's chest */
+	lf_session_get_player_position(f->session, feet);
+	feet[0] += 2.0f;
+	foe = lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, feet, &error);
+	g_assert_no_error(error);
+	wearer = LF_ENTITY(foe);
+	sword = lf_item_new(templates(f), LF_ITEM_GROUP_WEAPONS, 2, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(sword);
+	lf_item_collection_add(lf_entity_get_items(player(f)), sword);
+	cuirass = lf_item_new(templates(f), LF_ITEM_GROUP_ARMOR, 0, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(cuirass);
+	lf_item_collection_add(lf_entity_get_items(wearer), cuirass);
+	g_assert_cmpint(lf_equip_table_equip(lf_entity_get_equipment(wearer), cuirass, NULL), !=, LF_EQUIP_SLOT_NONE);
+	sword_before = lf_item_get_condition(sword);
+	cuirass_before = lf_item_get_condition(cuirass);
+
+	/* a blow of 24 on the chest: 2 off the sword, 4 off the cuirass */
+	line = lf_combat_wear_blow(player(f), sword, wearer, 24, LF_BODY_PART_CHEST);
+	g_assert_null(line);
+	g_assert_cmpint(sword_before - lf_item_get_condition(sword), ==, 2);
+	g_assert_cmpint(cuirass_before - lf_item_get_condition(cuirass), ==, 4);
+
+	/* the helm is bare: nothing there to wear; fists wear no weapon */
+	line = lf_combat_wear_blow(player(f), NULL, wearer, 24, LF_BODY_PART_HEAD);
+	g_assert_null(line);
+	g_assert_cmpint(sword_before - lf_item_get_condition(sword), ==, 2);
+	g_assert_cmpint(cuirass_before - lf_item_get_condition(cuirass), ==, 4);
+	/* no damage, no wear */
+	line = lf_combat_wear_blow(player(f), sword, wearer, 0, LF_BODY_PART_CHEST);
+	g_assert_null(line);
+	g_assert_cmpint(sword_before - lf_item_get_condition(sword), ==, 2);
+
+	/* the sword breaks: the player is told, and it leaves the pack */
+	lf_item_set_condition(sword, 1);
+	line = lf_combat_wear_blow(player(f), sword, wearer, 24, LF_BODY_PART_CHEST);
+	g_assert_nonnull(line);
+	g_assert_nonnull(strstr(line, "breaks"));
+	g_assert_false(lf_item_collection_contains(lf_entity_get_items(player(f)), sword));
+
+	/* the player's own armour breaking is the line the player hears */
+	{
+		g_autoptr(LfItem) mail = NULL;
+
+		mail = lf_item_new(templates(f), LF_ITEM_GROUP_ARMOR, 0, &error);
+		g_assert_no_error(error);
+		lf_item_collection_add(lf_entity_get_items(player(f)), mail);
+		lf_equip_table_equip(lf_entity_get_equipment(player(f)), mail, NULL);
+		lf_item_set_condition(mail, 1);
+		g_free(line);
+		line = lf_combat_wear_blow(wearer, NULL, player(f), 12, LF_BODY_PART_CHEST);
+		g_assert_nonnull(line);
+		g_assert_nonnull(strstr(line, "breaks"));
+		g_assert_false(lf_item_collection_contains(lf_entity_get_items(player(f)), mail));
+	}
+}
+
+static void
+test_foe_arrows(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfEnemy *foe;
+	gfloat feet[3];
+	gfloat wall[3];
+	guint i;
+
+	(void)data;
+	lf_session_get_player_position(f->session, feet);
+	feet[0] += 3.0f;
+	foe = lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, feet, &error);
+	g_assert_no_error(error);
+	memcpy(wall, feet, sizeof(wall));
+	wall[1] += 1.0f;
+
+	/* classic: the arrow goes into the body and nothing is drawn */
+	g_assert_cmpuint(lf_combat_feel_get_foe_arrow_count(f->feel), ==, 0);
+	g_assert_true(lf_combat_feel_land_arrow(f->feel, LF_ENTITY(foe), wall));
+	g_assert_cmpuint(lf_combat_feel_get_foe_arrow_count(f->feel), ==, 1);
+
+	/* four at most in one foe */
+	for (i = 0; i < 10; i++)
+		lf_combat_feel_land_arrow(f->feel, LF_ENTITY(foe), wall);
+	g_assert_cmpuint(lf_combat_feel_get_foe_arrow_count(f->feel), ==, 4);
+
+	/* a missed arrow is no arrow in a foe */
+	g_object_set(f->world.config, "arrows-recovery", TRUE, "arrows-miss-recovery", 100, NULL);
+	lf_combat_feel_land_arrow(f->feel, NULL, wall);
+	g_assert_cmpuint(lf_combat_feel_get_foe_arrow_count(f->feel), ==, 4);
+
+	/* a new game starts clean (the foes are gone) */
+	{
+		g_autoptr(LfHookEvent) event = NULL;
+
+		event = lf_hook_event_new(LF_HOOK_NEW_GAME);
+		lf_hook_bus_emit(f->world.hooks, event);
+	}
+	g_assert_cmpuint(lf_combat_feel_get_foe_arrow_count(f->feel), ==, 0);
+}
+
+static void
+test_wallet_bank(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfBank *bank;
+
+	(void)data;
+	bank = lf_economy_get_bank(lf_session_get_economy(f->session));
+	lf_entity_set_gold(player(f), 5000);
+	g_assert_true(lf_bank_transact(bank, f->session, LF_BANK_TRANSACTION_DEPOSIT_GOLD, 0, 4000, &error));
+	g_assert_no_error(error);
+
+	/* no wallet: everything comes out */
+	g_assert_true(lf_bank_transact(bank, f->session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, 0, 1000, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_entity_get_gold(player(f)), ==, 2000);
+
+	/* a 2400 purse holding 2000: 400 more fit, 500 do not */
+	g_object_set(f->world.config, "wallet-enabled", TRUE, "wallet-capacity", 2400, NULL);
+	g_assert_false(lf_bank_transact(bank, f->session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, 0, 500, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "purse holds only 400"));
+	g_clear_error(&error);
+	g_assert_cmpint(lf_entity_get_gold(player(f)), ==, 2000);
+	g_assert_cmpint(lf_bank_get_balance(bank, 0), ==, 3000);
+	g_assert_true(lf_bank_transact(bank, f->session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, 0, 400, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_entity_get_gold(player(f)), ==, 2400);
+}
+
+static void
+test_stackable_bandages(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfItem) one = NULL;
+	g_autoptr(LfItem) two = NULL;
+
+	(void)data;
+	one = lf_item_new(templates(f), LF_ITEM_GROUP_USELESS_ITEMS2, 2, &error);
+	g_assert_no_error(error);
+	two = lf_item_new(templates(f), LF_ITEM_GROUP_USELESS_ITEMS2, 2, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(one);
+
+	g_assert_false(lf_formulas_get_stackable_bandages());
+	g_assert_false(lf_formulas_is_item_stackable(one));
+	g_object_set(f->world.config, "supply-stackable-bandages", TRUE, NULL);
+	g_assert_true(lf_formulas_get_stackable_bandages());
+	g_assert_true(lf_formulas_is_item_stackable(one));
+	g_assert_true(lf_item_is_stackable_with(one, two));
+	lf_item_collection_add(lf_entity_get_items(player(f)), one);
+	lf_item_collection_add(lf_entity_get_items(player(f)), two);
+	g_assert_cmpint(lf_item_get_stack_count(lf_item_collection_get_item(lf_entity_get_items(player(f)),
+	                lf_item_collection_get_count(lf_entity_get_items(player(f))) - 1)), >=, 1);
+	g_object_set(f->world.config, "supply-stackable-bandages", FALSE, NULL);
+	g_assert_false(lf_formulas_get_stackable_bandages());
+	g_assert_false(lf_formulas_is_item_stackable(one));
+}
+
+/* =========================================================================
  * The healing supply and repair kits
  * ========================================================================= */
 
@@ -1368,6 +1561,10 @@ main(
 	ADD("/combat-feel/arrows", test_arrows);
 	ADD("/combat-feel/fletching", test_fletching);
 	ADD("/combat-feel/wallet", test_wallet);
+	ADD("/combat-feel/wear", test_wear);
+	ADD("/combat-feel/foe-arrows", test_foe_arrows);
+	ADD("/combat-feel/wallet-bank", test_wallet_bank);
+	ADD("/combat-feel/stackable-bandages", test_stackable_bandages);
 	ADD("/combat-feel/healing", test_healing);
 	ADD("/combat-feel/one-item-path", test_one_item_path);
 	ADD("/combat-feel/repair", test_repair);

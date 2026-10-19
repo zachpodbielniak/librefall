@@ -56,7 +56,9 @@ static const struct {
 	{ "quick-loot", "Quick loot", "HudQuickLoot", TRUE, LRG_HUD_ANCHOR_CENTER, 100.0f, -8.0f },
 	{ "target-frame", "Target", "HudTargetFrame", TRUE, LRG_HUD_ANCHOR_TOP, 0.0f, 30.0f },
 	{ "pickup-feed", "Pickups", "HudPickupFeed", TRUE, LRG_HUD_ANCHOR_BOTTOM_RIGHT, -4.0f, -34.0f },
-	{ "mode-wheel", "Mode wheel", "HudModeWheel", TRUE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f }
+	{ "mode-wheel", "Mode wheel", "HudModeWheel", TRUE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f },
+	/* G9: the respawn penalty and the supply cooldown */
+	{ "status", "Status", "HudStatus", TRUE, LRG_HUD_ANCHOR_BOTTOM_LEFT, 4.0f, -52.0f }
 };
 
 static void

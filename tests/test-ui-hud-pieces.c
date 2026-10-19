@@ -348,6 +348,40 @@ test_target_numbers_flash(
 	g_assert_false(visible(f, "HudDamageFlash"));
 }
 
+/* --- G9: the status piece: the respawn penalty and the supply cooldown --- */
+
+static void
+test_status(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfCombatFeel *feel;
+	LfUiRect rect;
+
+	(void)data;
+	feel = lf_combat_feel_get_for_session(f->session);
+	g_assert_nonnull(feel);
+
+	/* nothing to tell: hidden */
+	tick(f);
+	g_assert_false(visible(f, "HudStatus"));
+
+	/* the respawn penalty: minutes and seconds, the points lost */
+	lf_combat_feel_start_debuff(feel, 252.0, 8);
+	tick(f);
+	g_assert_true(visible(f, "HudStatus"));
+	g_assert_cmpstr(text_of(f, "HudStatusRow0"), ==, "Weakened 4:12 (-8)");
+	rect_of(f, "HudStatus", &rect);
+	g_assert_cmpfloat(rect.x, <, 160.0f);
+
+	/* cleared: hidden again (the supply's cooldown row is the second line) */
+	lf_combat_feel_start_debuff(feel, 0.0, 0);
+	tick(f);
+	g_assert_false(visible(f, "HudStatus"));
+	g_assert_true(lf_hud_layout_get_frame_name(lf_hud_get_layout(f->hud), "status") != NULL);
+	g_assert_cmpstr(lf_hud_layout_get_frame_name(lf_hud_get_layout(f->hud), "status"), ==, "HudStatus");
+}
+
 static void
 test_mode_wheel(
 	Fx            *f,
@@ -554,6 +588,7 @@ main(
 	g_test_add("/ui-hud-pieces/classic", Fx, NULL, fx_setup_classic, test_classic, fx_teardown);
 	g_test_add("/ui-hud-pieces/tooltip-and-plaque", Fx, NULL, fx_setup, test_tooltip_and_plaque, fx_teardown);
 	g_test_add("/ui-hud-pieces/target-numbers-flash", Fx, NULL, fx_setup, test_target_numbers_flash, fx_teardown);
+	g_test_add("/ui-hud-pieces/status", Fx, NULL, fx_setup, test_status, fx_teardown);
 	g_test_add("/ui-hud-pieces/mode-wheel", Fx, NULL, fx_setup, test_mode_wheel, fx_teardown);
 	g_test_add("/ui-hud-pieces/layout-moves", Fx, NULL, fx_setup, test_layout_moves, fx_teardown);
 	g_test_add("/ui-hud-pieces/editor", Fx, NULL, fx_setup, test_editor, fx_teardown);

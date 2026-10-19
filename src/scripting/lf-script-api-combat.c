@@ -316,7 +316,9 @@ host_combat_sprays(
 	lf_script_return_int(return_value,
 	                     (gint64)lf_combat_feel_get_spray_particles(feel, LF_IMPACT_KIND_BLOOD) +
 	                     lf_combat_feel_get_spray_particles(feel, LF_IMPACT_KIND_DUST) +
-	                     lf_combat_feel_get_spray_particles(feel, LF_IMPACT_KIND_SPARKS));
+	                     lf_combat_feel_get_spray_particles(feel, LF_IMPACT_KIND_SPARKS) +
+	                     lf_combat_feel_get_spray_particles(feel, LF_IMPACT_KIND_FLAME) +
+	                     lf_combat_feel_get_spray_particles(feel, LF_IMPACT_KIND_WARD));
 	return TRUE;
 }
 

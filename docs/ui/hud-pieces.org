@@ -88,6 +88,10 @@ M13 (U13.3): with =hunts.enabled= and a hunt under way, =HudHuntTracker= (=...Ba
 
 =ui.damage-flash=: damage the player takes flashes the screen's four edges red, three strips each so the red shades inwards; a quarter strength for the lightest hit up to full for a fifth of the health or more, fading over =LF_HIT_NUMBERS_FLASH_SECONDS= (0.6 s); a weaker hit never dims a stronger flash.  God mode applies no damage and so no flash.  It is apart from the near-death warning (=enhancements.near-death-warning=, [[file:hud-extras.org][hud-extras.org]]).
 
+* The status piece (G9)
+
+=HudStatus= ("status" in the layout editor, bottom left by default) shows, while they apply, the respawn penalty ("Weakened 4:12 (-8)", =lf_combat_feel_get_debuff_remaining()=) and the healing supply's cooldown ("Supplies in 9s", =lf_combat_feel_get_cooldown()=), two lines of =HudStatusRow0= and =HudStatusRow1=; hidden when neither applies or a window is open.
+
 * The interaction mode wheel
 
 =ui.mode-wheel=: holding =interaction-wheel= (Tab) opens a wheel of Daggerfall's activation modes in their order clockwise from the top: steal, grab, info, talk, with the current mode selected.  While it is open the mouse moves its pointer instead of the view (=lf_game_mouse_look_m8()=), the wheel steps it; letting the key go sets the mode pointed at (=lf_activation_set_mode()=) and posts "Talk mode." on the message line.  The four mode keys (F1 .. F4) keep working.  The mode icon of the large HUD and =ui.interaction-mode-icon= show the result as before.

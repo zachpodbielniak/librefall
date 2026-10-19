@@ -23,7 +23,9 @@
 -- the last shot: enough for the foes (or a wilderness encounter before)
 -- to kill the level-1 quick-start character, whose death window then
 -- stays open.  The run plays in god mode, so no amount of simulated
--- time decides the result, and step 06 checks the refusal's foes.
+-- time decides the result, and step 06 checks the refusal's foes.  The
+-- last check also closes any message box the wall clock let open before
+-- it asks whether a window is left (G9: the flake's other cause).
 
 local SHOT_LIMIT = 600
 
@@ -107,6 +109,12 @@ local steps = {
 		lf.test.assert(not lf.ui.is_open("daedra-summoned"), "06: closed")
 		lf.test.assert(lf.entity.count() >= before_refusal + 3, "06: the refusal's foes came")
 		lf.test.assert(not lf.player.dead(), "06: alive (god mode)")
+		-- the quick start's quests, an encounter's notice or a level-up
+		-- may have put a message box up between the shot and this check
+		-- (the wall clock decides when): they are none of the Daedra
+		-- window's business, so they are closed before the question
+		-- "is any window left open" is asked
+		dismiss_messages()
 		-- name what is still open when something is (a diagnosis for a
 		-- flaky run)
 		if lf.ui.any_open() then

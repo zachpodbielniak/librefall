@@ -43,6 +43,7 @@
 #define LOOT_W             (132.0f)
 #define TARGET_W           (120.0f)
 #define FEED_W             (110.0f)
+#define STATUS_W           (110.0f)
 #define WHEEL_SIZE         (100.0f)
 #define WHEEL_RADIUS       (32.0f)
 #define WHEEL_ITEM_W       (40.0f)
@@ -613,6 +614,61 @@ update_feed(
 	set_shown(root, TRUE);
 }
 
+/* --- the status: the respawn penalty and the supply cooldown (G9) --- */
+
+static void
+update_status(
+	LfUiManager *ui,
+	LfSession   *session,
+	gboolean     free_view,
+	gfloat       scale
+){
+	g_autofree gchar *penalty = NULL;
+	g_autofree gchar *supply = NULL;
+	LfCombatFeel *feel;
+	LfUiFrame *root;
+	LfUiFrame *row;
+	gdouble left;
+	gint attributes;
+
+	root = part(ui, "HudStatus", LF_TYPE_UI_FRAME);
+	if (root == NULL)
+		return;
+	feel = session != NULL ? lf_combat_feel_get_for_session(session) : NULL;
+	if (feel == NULL || !free_view) {
+		set_shown(root, FALSE);
+		return;
+	}
+
+	/* --- the respawn penalty: "Weakened 4:12 (-8)" --- */
+	attributes = 0;
+	left = lf_combat_feel_get_debuff_remaining(feel, &attributes);
+	if (left > 0.0)
+		penalty = g_strdup_printf(LF_TR("Weakened %d:%02d (-%d)"), (gint)left / 60, (gint)left % 60, attributes);
+
+	/* --- the supply cooldown: "Supplies in 9s" --- */
+	left = lf_combat_feel_get_cooldown(feel, NULL);
+	if (left > 0.0)
+		supply = g_strdup_printf(LF_TR("Supplies in %ds"), (gint)ceil(left));
+
+	if (penalty == NULL && supply == NULL) {
+		set_shown(root, FALSE);
+		return;
+	}
+	lf_ui_frame_set_size(root, STATUS_W * scale, LINE_H * scale * 2.0f);
+	row = partf(ui, LF_TYPE_UI_FONT_STRING, "HudStatusRow", 0);
+	set_text(row, penalty, scale);
+	place_line(row, 0.0f, 0.0f, STATUS_W * scale, scale);
+	if (row != NULL)
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(row), 0.95f, 0.5f, 0.45f, 1.0f);
+	row = partf(ui, LF_TYPE_UI_FONT_STRING, "HudStatusRow", 1);
+	set_text(row, supply, scale);
+	place_line(row, 0.0f, LINE_H * scale, STATUS_W * scale, scale);
+	if (row != NULL)
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(row), 0.6f, 0.85f, 0.95f, 1.0f);
+	set_shown(root, TRUE);
+}
+
 /* --- the hit numbers --- */
 
 static void
@@ -960,6 +1016,7 @@ lf_ui_hud_pieces_update(
 	update_quick_loot(ui, session, hud, free_view, scale);
 	update_target(ui, hud, free_view, scale);
 	update_feed(ui, hud, free_view, scale);
+	update_status(ui, session, free_view, scale);
 	update_numbers(ui, state, hud, free_view, scale);
 	update_flash(ui, state, hud);
 	update_wheel(ui, hud, scale);
@@ -1128,6 +1185,18 @@ lf_ui_hud_pieces_install(
 			g_autofree gchar *name = g_strdup_printf("HudPickupFeedRow%u", i);
 
 			text_line(w, piece, name, LF_UI_JUSTIFY_RIGHT, &local);
+		}
+	}
+
+	/* --- the status: the respawn penalty and the supply cooldown (G9) --- */
+	piece = make(w, LF_N("Frame"), "HudStatus", root, &local);
+	if (piece != NULL) {
+		lf_ui_frame_set_size(piece, STATUS_W, LINE_H * 2.0f);
+		lf_ui_frame_hide(piece);
+		for (i = 0; i < 2 && local == NULL; i++) {
+			g_autofree gchar *name = g_strdup_printf("HudStatusRow%u", i);
+
+			text_line(w, piece, name, LF_UI_JUSTIFY_LEFT, &local);
 		}
 	}
 
