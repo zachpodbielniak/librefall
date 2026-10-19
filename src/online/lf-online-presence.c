@@ -30,6 +30,7 @@ struct _LfOnlineChatLine {
 	guint64              entity;
 	gboolean             outgoing;
 	gboolean             hidden;
+	GVariant            *links;       /* the gaps unit (G4): aa{sv} or NULL */
 };
 
 G_DEFINE_BOXED_TYPE(LfOnlineChatLine, lf_online_chat_line, lf_online_chat_line_ref,
@@ -75,7 +76,65 @@ lf_online_chat_line_unref(LfOnlineChatLine *self)
 	g_free(self->sender);
 	g_free(self->target);
 	g_free(self->text);
+	g_clear_pointer(&self->links, g_variant_unref);
 	g_free(self);
+}
+
+GVariant *
+lf_online_chat_line_get_links(LfOnlineChatLine *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->links;
+}
+
+void
+lf_online_chat_line_set_links(
+	LfOnlineChatLine *self,
+	GVariant         *links
+){
+	g_return_if_fail(self != NULL);
+
+	g_clear_pointer(&self->links, g_variant_unref);
+	if (links != NULL && g_variant_is_of_type(links, G_VARIANT_TYPE("aa{sv}")) &&
+	    g_variant_n_children(links) > 0)
+		self->links = g_variant_ref_sink(links);
+}
+
+/* the text with each "[item:N]" shown as "[name]" (the gaps unit, G4) */
+static gchar *
+linked_text(LfOnlineChatLine *self)
+{
+	GString *out;
+	const gchar *at;
+	const gchar *from;
+
+	if (self->links == NULL)
+		return g_strdup(self->text);
+	out = g_string_new(NULL);
+	from = self->text;
+	for (at = strstr(from, "[item:"); at != NULL; at = strstr(from, "[item:")) {
+		gchar *end;
+		guint64 n;
+
+		n = g_ascii_strtoull(at + 6, &end, 10);
+		if (end == at + 6 || *end != ']' || n == 0 || n > g_variant_n_children(self->links)) {
+			g_string_append_len(out, from, (gssize)(at + 1 - from));
+			from = at + 1;
+			continue;
+		}
+		g_string_append_len(out, from, (gssize)(at - from));
+		{
+			g_autoptr(GVariant) link = g_variant_get_child_value(self->links, (gsize)(n - 1));
+			const gchar *name;
+
+			if (!g_variant_lookup(link, "name", "&s", &name) || name[0] == '\0')
+				name = "?";
+			g_string_append_printf(out, "[%s]", name);
+		}
+		from = end + 1;
+	}
+	g_string_append(out, from);
+	return g_string_free(out, FALSE);
 }
 
 LfOnlineChatChannel
@@ -146,29 +205,32 @@ lf_online_chat_line_set_hidden(
 gchar *
 lf_online_chat_line_format(LfOnlineChatLine *self)
 {
+	g_autofree gchar *text = NULL;
+
 	g_return_val_if_fail(self != NULL, NULL);
 
+	text = linked_text(self);
 	switch (self->channel) {
 	case LF_ONLINE_CHAT_SAY:
-		return g_strdup_printf(LF_TR("%s says: %s"), self->sender, self->text);
+		return g_strdup_printf(LF_TR("%s says: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_YELL:
-		return g_strdup_printf(LF_TR("%s yells: %s"), self->sender, self->text);
+		return g_strdup_printf(LF_TR("%s yells: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_WHISPER:
-		return self->outgoing ? g_strdup_printf(LF_TR("To %s: %s"), self->target, self->text)
-		                      : g_strdup_printf(LF_TR("%s whispers: %s"), self->sender, self->text);
+		return self->outgoing ? g_strdup_printf(LF_TR("To %s: %s"), self->target, text)
+		                      : g_strdup_printf(LF_TR("%s whispers: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_PARTY:
-		return g_strdup_printf(LF_TR("[Party] %s: %s"), self->sender, self->text);
+		return g_strdup_printf(LF_TR("[Party] %s: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_REALM:
-		return g_strdup_printf(LF_TR("[Realm] %s: %s"), self->sender, self->text);
+		return g_strdup_printf(LF_TR("[Realm] %s: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_TRADE:
-		return g_strdup_printf(LF_TR("[Trade] %s: %s"), self->sender, self->text);
+		return g_strdup_printf(LF_TR("[Trade] %s: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_CUSTOM:
-		return g_strdup_printf("[%s] %s: %s", self->target, self->sender, self->text);
+		return g_strdup_printf("[%s] %s: %s", self->target, self->sender, text);
 	case LF_ONLINE_CHAT_REGION:
-		return g_strdup_printf(LF_TR("[Region] %s: %s"), self->sender, self->text);
+		return g_strdup_printf(LF_TR("[Region] %s: %s"), self->sender, text);
 	case LF_ONLINE_CHAT_SYSTEM:
 	default:
-		return g_strdup(self->text);
+		return g_strdup(text);
 	}
 }
 
@@ -348,6 +410,10 @@ struct _LfOnlinePresence {
 	guint                variant;
 	GVariant            *looks;       /* M21 integration: this player's a(ss), NULL: none */
 	GHashTable          *peer_looks;  /* guint64* entity -> GVariant* a(ss) */
+	/* the gaps unit (G4): "[words]" in a line to item links */
+	LfOnlineLinkResolver link_resolver;
+	gpointer             link_data;
+	GDestroyNotify       link_notify;
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlinePresence, lf_online_presence, G_TYPE_OBJECT)
@@ -585,6 +651,111 @@ lf_online_presence_get_channel(
 /* ------------------------------------------------------------------ */
 /* Requests                                                           */
 
+void
+lf_online_presence_set_link_resolver(
+	LfOnlinePresence     *self,
+	LfOnlineLinkResolver  resolver,
+	gpointer              user_data,
+	GDestroyNotify        notify
+){
+	g_return_if_fail(LF_IS_ONLINE_PRESENCE(self));
+
+	if (self->link_notify != NULL)
+		self->link_notify(self->link_data);
+	self->link_resolver = resolver;
+	self->link_data = user_data;
+	self->link_notify = notify;
+}
+
+/*
+ * resolve_links:
+ * The gaps unit (G4): each "[words]" of @text the resolver knows becomes
+ * "[item:N]" with its link, up to LF_ONLINE_CHAT_MAX_LINKS; the rest
+ * stays as written.  Returns the new text and the links in @links (a
+ * full reference), or NULL when nothing was linked.
+ */
+static gchar *
+resolve_links(
+	LfOnlinePresence  *self,
+	const gchar       *text,
+	GVariant         **links
+){
+	GVariantBuilder found;
+	GString *out;
+	const gchar *from;
+	const gchar *open;
+	guint count;
+
+	*links = NULL;
+	if (self->link_resolver == NULL || strchr(text, '[') == NULL)
+		return NULL;
+	g_variant_builder_init(&found, G_VARIANT_TYPE("aa{sv}"));
+	out = g_string_new(NULL);
+	count = 0;
+	from = text;
+	while ((open = strchr(from, '[')) != NULL) {
+		g_autofree gchar *words = NULL;
+		g_autoptr(GVariant) link = NULL;
+		const gchar *close;
+
+		close = strchr(open + 1, ']');
+		if (close == NULL)
+			break;
+		words = g_strndup(open + 1, (gsize)(close - open - 1));
+		if (count < LF_ONLINE_CHAT_MAX_LINKS && words[0] != '\0' &&
+		    !g_str_has_prefix(words, "item:"))
+			link = self->link_resolver(words, self->link_data);
+		if (link != NULL && g_variant_is_of_type(link, G_VARIANT_TYPE_VARDICT)) {
+			count++;
+			g_string_append_len(out, from, (gssize)(open - from));
+			g_string_append_printf(out, "[item:%u]", count);
+			g_variant_builder_add_value(&found, g_variant_ref_sink(g_steal_pointer(&link)));
+		} else {
+			g_string_append_len(out, from, (gssize)(close + 1 - from));
+		}
+		from = close + 1;
+	}
+	g_string_append(out, from);
+	if (count == 0) {
+		g_variant_builder_clear(&found);
+		g_string_free(out, TRUE);
+		return NULL;
+	}
+	*links = g_variant_ref_sink(g_variant_builder_end(&found));
+	return g_string_free(out, FALSE);
+}
+
+gboolean
+lf_online_presence_send_chat_linked(
+	LfOnlinePresence     *self,
+	LfOnlineChatChannel   channel,
+	const gchar          *target,
+	const gchar          *text,
+	GVariant             *links,
+	GError              **error
+){
+	g_autofree gchar *trimmed = NULL;
+
+	g_return_val_if_fail(LF_IS_ONLINE_PRESENCE(self), FALSE);
+	g_return_val_if_fail(links != NULL, FALSE);
+
+	trimmed = g_strstrip(g_strdup(text != NULL ? text : ""));
+	if (trimmed[0] == '\0' || !lf_online_text_is_clean(trimmed, LF_ONLINE_MAX_CHAT) ||
+	    !g_variant_is_of_type(links, G_VARIANT_TYPE("aa{sv}")) || g_variant_n_children(links) == 0 ||
+	    g_variant_n_children(links) > LF_ONLINE_CHAT_MAX_LINKS) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s",
+		            LF_TR("Link one to three items in one line of at most 512 bytes."));
+		return FALSE;
+	}
+	if (!lf_online_chat_channel_is_sendable((gint)channel)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s", LF_TR("You cannot speak there."));
+		return FALSE;
+	}
+	return send_request(self, LF_ONLINE_OPCODE_CHAT_LINKED,
+	            g_variant_new("(yss@aa{sv})", (guint8)channel, target != NULL ? target : "", trimmed, links),
+	            error);
+}
+
 gboolean
 lf_online_presence_send_chat(
 	LfOnlinePresence     *self,
@@ -594,6 +765,8 @@ lf_online_presence_send_chat(
 	GError              **error
 ){
 	g_autofree gchar *trimmed = NULL;
+	g_autofree gchar *linked = NULL;
+	g_autoptr(GVariant) links = NULL;
 
 	g_return_val_if_fail(LF_IS_ONLINE_PRESENCE(self), FALSE);
 
@@ -614,6 +787,10 @@ lf_online_presence_send_chat(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s", LF_TR("You cannot speak there."));
 		return FALSE;
 	}
+	/* the gaps unit (G4): "[an item carried]" travels as an item link */
+	linked = resolve_links(self, trimmed, &links);
+	if (linked != NULL)
+		return lf_online_presence_send_chat_linked(self, channel, target, linked, links, error);
 	return send_request(self, LF_ONLINE_OPCODE_CHAT,
 	            g_variant_new("(yss)", (guint8)channel, target != NULL ? target : "", trimmed),
 	            error);
@@ -1192,7 +1369,7 @@ gboolean
 lf_online_presence_handles(guint opcode)
 {
 	return (opcode >= LF_ONLINE_OPCODE_CHAT_LINE && opcode <= LF_ONLINE_OPCODE_SOCIAL_EVENT) ||
-	       opcode == LF_ONLINE_OPCODE_PEER_LOOKS;
+	       opcode == LF_ONLINE_OPCODE_PEER_LOOKS || opcode == LF_ONLINE_OPCODE_CHAT_LINKED_LINE;
 }
 
 static const gchar *
@@ -1215,7 +1392,8 @@ put_entry(
 static void
 handle_chat_line(
 	LfOnlinePresence *self,
-	GVariant         *payload
+	GVariant         *payload,
+	GVariant         *links
 ){
 	g_autoptr(LfOnlineChatLine) line = NULL;
 	guint8 channel;
@@ -1241,6 +1419,7 @@ handle_chat_line(
 	}
 	line = lf_online_chat_line_new((LfOnlineChatChannel)channel, sender, target, text, time, entity,
 	                               outgoing);
+	lf_online_chat_line_set_links(line, links);
 	lf_online_presence_add_line(self, line);
 }
 
@@ -1314,8 +1493,24 @@ lf_online_presence_handle(
 
 	switch ((LfOnlineOpcode)opcode) {
 	case LF_ONLINE_OPCODE_CHAT_LINE:
-		handle_chat_line(self, payload);
+		handle_chat_line(self, payload, NULL);
 		break;
+	/* the gaps unit (G4): a line with item links */
+	case LF_ONLINE_OPCODE_CHAT_LINKED_LINE: {
+		g_autoptr(GVariant) line = NULL;
+		g_autoptr(GVariant) links = NULL;
+		guint8 channel;
+		const gchar *sender;
+		const gchar *target;
+		const gchar *text;
+		gint64 time;
+		guint64 entity;
+
+		g_variant_get(payload, "(y&s&s&sxt@aa{sv})", &channel, &sender, &target, &text, &time, &entity, &links);
+		line = g_variant_ref_sink(g_variant_new("(ysssxt)", channel, sender, target, text, time, entity));
+		handle_chat_line(self, line, links);
+		break;
+	}
 	case LF_ONLINE_OPCODE_EMOTE_SHOWN: {
 		g_autoptr(LfOnlineChatLine) line = NULL;
 		g_autofree gchar *text = NULL;
@@ -1482,6 +1677,11 @@ lf_online_presence_dispose(GObject *object)
 		g_object_remove_weak_pointer(G_OBJECT(self->client), (gpointer *)&self->client);
 		self->client = NULL;
 	}
+	if (self->link_notify != NULL)
+		self->link_notify(self->link_data);
+	self->link_resolver = NULL;
+	self->link_notify = NULL;
+	self->link_data = NULL;
 	G_OBJECT_CLASS(lf_online_presence_parent_class)->dispose(object);
 }
 

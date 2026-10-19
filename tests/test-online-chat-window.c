@@ -229,6 +229,133 @@ test_chat_window(
 	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_CHAT));
 }
 
+/* the gaps unit (G4): Dorn's carried weapon, for his link resolver */
+static GVariant *
+dorn_resolver(
+	const gchar *name,
+	gpointer     user_data
+){
+	LfItem *item;
+	g_autofree gchar *item_name = NULL;
+	g_autoptr(GVariant) state = NULL;
+	GVariantDict link;
+
+	item = LF_ITEM(user_data);
+	item_name = lf_item_get_name(item);
+	if (g_ascii_strcasecmp(name, item_name) != 0)
+		return NULL;
+	state = lf_item_save_state(item);
+	g_variant_dict_init(&link, NULL);
+	g_variant_dict_insert_value(&link, "state", state);
+	g_variant_dict_insert(&link, "name", "s", item_name);
+	return g_variant_ref_sink(g_variant_dict_end(&link));
+}
+
+/* a link of @state named @name, as an aa{sv} of one */
+static GVariant *
+one_link(
+	GVariant    *state,
+	const gchar *name
+){
+	GVariantBuilder links;
+	GVariantDict link;
+
+	g_variant_dict_init(&link, NULL);
+	g_variant_dict_insert_value(&link, "state", state);
+	g_variant_dict_insert(&link, "name", "s", name);
+	g_variant_builder_init(&links, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&links, g_variant_dict_end(&link));
+	return g_variant_ref_sink(g_variant_builder_end(&links));
+}
+
+/*
+ * The gaps unit (G4): chat item links.  "[name]" of a carried item
+ * travels as a link the server checks; the receiver's line shows
+ * "[name]" and the chat window's span over it opens the item's tooltip.
+ */
+static void
+test_chat_links(
+	Cw            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfItem) blade = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) links = NULL;
+	g_autoptr(GVariant) gold = NULL;
+	g_autofree gchar *blade_name = NULL;
+	g_autofree gchar *said = NULL;
+	g_autofree gchar *line = NULL;
+	LfOnlinePresence *dorn;
+	LfItem *shown;
+
+	(void)data;
+	if (!t->have_realm)
+		return;
+	lf_ui_online_window_set_client(t->ui, t->wren, t->world.config);
+	g_assert_true(lf_ui_chat_window_open(t->ui));
+	blade = lf_item_new_weapon(lf_session_get_item_templates(t->session), 0, 0, &error);
+	g_assert_no_error(error);
+	blade_name = lf_item_get_name(blade);
+	dorn = lf_online_client_get_presence(t->dorn);
+	lf_online_presence_set_link_resolver(dorn, dorn_resolver, g_object_ref(blade), g_object_unref);
+
+	/* "[the blade]" is linked, "[nothing]" stays words */
+	said = g_strdup_printf("selling [%s] and [nothing]", blade_name);
+	g_assert_true(lf_online_presence_execute(dorn, said, NULL));
+	line = g_strdup_printf("Old Dorn says: selling [%s] and [nothing]", blade_name);
+	g_assert_true(lf_tr_wait_line(&t->realm, t->wren, line, 1));
+	{
+		g_autoptr(GPtrArray) lines = lf_online_presence_get_lines(lf_online_client_get_presence(t->wren));
+		LfOnlineChatLine *last = (LfOnlineChatLine *)g_ptr_array_index(lines, lines->len - 1);
+
+		g_assert_nonnull(lf_online_chat_line_get_links(last));
+		g_assert_cmpuint(g_variant_n_children(lf_online_chat_line_get_links(last)), ==, 1);
+		g_assert_cmpstr(lf_online_chat_line_get_text(last), ==, "selling [item:1] and [nothing]");
+	}
+
+	/* the span over it opens the item's tooltip (ui.item-tooltips on) */
+	g_object_set(t->world.config, "ui-item-tooltips", TRUE, NULL);
+	lf_ui_manager_update(t->ui, 1.0 / 60.0);
+	lf_ui_manager_layout(t->ui, 320, 200);
+	g_assert_true(lf_ui_chat_window_open(t->ui));
+	g_assert_true(lf_ui_chat_window_click_link(t->ui, LF_UI_CHAT_WINDOW_ROWS - 1, 0));
+	shown = lf_ui_item_tooltip_get_shown(t->ui, NULL);
+	g_assert_nonnull(shown);
+	{
+		g_autofree gchar *shown_name = lf_item_get_name(shown);
+
+		g_assert_cmpstr(shown_name, ==, blade_name);
+	}
+	/* a row without a link has no span */
+	g_assert_false(lf_ui_chat_window_click_link(t->ui, LF_UI_CHAT_WINDOW_ROWS - 1, 1));
+	g_object_set(t->world.config, "ui-item-tooltips", FALSE, NULL);
+
+	/* the server's checks: a link the text does not name, gold */
+	state = lf_item_save_state(blade);
+	links = one_link(state, blade_name);
+	g_assert_true(lf_online_presence_send_chat_linked(dorn, LF_ONLINE_CHAT_SAY, NULL, "no token here", links,
+	                                                  &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_tr_wait_line(&t->realm, t->dorn, "Those item links do not match the line.", 1));
+	{
+		g_autoptr(LfItem) coins = lf_item_new_gold(lf_session_get_item_templates(t->session), 25);
+		g_autoptr(GVariant) coin_state = NULL;
+
+		g_assert_nonnull(coins);
+		coin_state = lf_item_save_state(coins);
+		gold = one_link(coin_state, "Gold");
+	}
+	g_assert_true(lf_online_presence_send_chat_linked(dorn, LF_ONLINE_CHAT_SAY, NULL, "take [item:1]", gold,
+	                                                  &error));
+	g_assert_true(lf_tr_wait_line(&t->realm, t->dorn, "That item cannot be linked", 1));
+	/* the client refuses an empty link list */
+	g_clear_pointer(&links, g_variant_unref);
+	links = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));
+	g_assert_false(lf_online_presence_send_chat_linked(dorn, LF_ONLINE_CHAT_SAY, NULL, "x", links, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+}
+
 static void
 test_roster_window(
 	Cw            *t,
@@ -295,6 +422,7 @@ main(
 
 	g_test_add("/online/chat-window/chat", Cw, NULL, cw_setup, test_chat_window, cw_teardown);
 	g_test_add("/online/chat-window/roster", Cw, NULL, cw_setup, test_roster_window, cw_teardown);
+	g_test_add("/online/chat-window/links", Cw, NULL, cw_setup, test_chat_links, cw_teardown);
 
 	return g_test_run();
 }

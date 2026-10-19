@@ -32,6 +32,8 @@ Bind the =chat= action (type one line) and the =chat-window= action (the chat wi
 
 Names with spaces work as typed (=/w old dorn hello=) when the player is online or on your friend list, or in quotes.  Lines are one line of at most 255 characters; sending many quickly is slowed down, and flooding mutes you for a few minutes.  The newest lines show at the bottom left of the screen (=online.chat-lines=, =online.chat-fade=); the chat window keeps the last 200 by tab ([[file:../ui/chat-window.org][ui/chat-window.org]]).
 
+*Item links*: write the name of an item you carry in brackets, =/trade selling [Steel Longsword]=, and the line shows it as a link (up to three a line); everyone who sees the line can rest the pointer on (or click) the =[Steel Longsword]= in the chat window to see its tooltip (=ui.item-tooltips=).  Brackets that name nothing you carry stay plain words; gold and quest items cannot be linked.
+
 The chat commands are slash commands of macros too ([[file:../ui/macros.org][ui/macros.org]]): =/y [combat] Help!= works in a macro, and =/say= posts to the message line as before when you are offline.
 
 * Emotes and dice

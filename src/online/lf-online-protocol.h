@@ -82,6 +82,14 @@ G_BEGIN_DECLS
 #define LF_ONLINE_MAX_LOOKS (32)
 
 /**
+ * LF_ONLINE_CHAT_MAX_LINKS:
+ *
+ * The gaps unit (G4): the most item links one chat line carries.  A
+ * link is written "[item:N]" in the line's text, N from 1.
+ */
+#define LF_ONLINE_CHAT_MAX_LINKS (3)
+
+/**
  * LF_ONLINE_MAX_LOOK:
  *
  * The longest slot nick or appearance id of a looks message.
@@ -319,6 +327,15 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_PEER_LOOKS: server (M21 integration): another
  *   player's worn looks, "(ta(ss))": the body's entity id and the entries
  *   of #LF_ONLINE_OPCODE_LOOKS (nick "peer-looks")
+ * @LF_ONLINE_OPCODE_CHAT_LINKED: client (the gaps unit, G4): a chat line
+ *   with item links, "(yssaa{sv})": as #LF_ONLINE_OPCODE_CHAT, then the
+ *   links (at most %LF_ONLINE_CHAT_MAX_LINKS): "state" a{sv} (the item's
+ *   saved state), "name" s; the text names each as "[item:N]" (nick
+ *   "chat-linked")
+ * @LF_ONLINE_OPCODE_CHAT_LINKED_LINE: server (the gaps unit, G4): a chat
+ *   line with the links the server checked, "(ysssxtaa{sv})": as
+ *   #LF_ONLINE_OPCODE_CHAT_LINE, then the links (nick
+ *   "chat-linked-line")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -368,6 +385,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP = 29,
 	/* M21 integration: the transmog looks of the worn items */
 	LF_ONLINE_OPCODE_LOOKS = 30,
+	/* the gaps unit (G4): chat item links */
+	LF_ONLINE_OPCODE_CHAT_LINKED = 31,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -422,7 +441,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP_SCOREBOARD = 105,
 	LF_ONLINE_OPCODE_PVP_RATINGS = 106,
 	/* M21 integration: another player's worn looks */
-	LF_ONLINE_OPCODE_PEER_LOOKS = 107
+	LF_ONLINE_OPCODE_PEER_LOOKS = 107,
+	/* the gaps unit (G4): chat item links */
+	LF_ONLINE_OPCODE_CHAT_LINKED_LINE = 108
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

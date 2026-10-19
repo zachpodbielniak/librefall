@@ -190,6 +190,34 @@ lf_online_chat_line_set_hidden(
 gchar *
 lf_online_chat_line_format(LfOnlineChatLine *self);
 
+/**
+ * lf_online_chat_line_get_links:
+ * @self: a line
+ *
+ * The gaps unit (G4): the item links the line carries, as the server
+ * checked them: "state" a{sv} (the item's saved state) and "name" s
+ * (the sender's name for it).  The text names link N as "[item:N]";
+ * lf_online_chat_line_format() shows it as "[name]".
+ *
+ * Returns: (transfer none) (nullable): an aa{sv}, %NULL without links
+ */
+GVariant *
+lf_online_chat_line_get_links(LfOnlineChatLine *self);
+
+/**
+ * lf_online_chat_line_set_links:
+ * @self: a line
+ * @links: (nullable): an aa{sv} of links (see
+ *   lf_online_chat_line_get_links()), %NULL for none
+ *
+ * The gaps unit (G4): what a received line links.
+ */
+void
+lf_online_chat_line_set_links(
+	LfOnlineChatLine *self,
+	GVariant         *links
+);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfOnlineChatLine, lf_online_chat_line_unref)
 
 /* ------------------------------------------------------------------ */
@@ -488,6 +516,65 @@ LfOnlineChatChannel
 lf_online_presence_get_channel(
 	LfOnlinePresence  *self,
 	const gchar      **name
+);
+
+/**
+ * LfOnlineLinkResolver:
+ * @name: the words a player wrote between brackets ("[Steel Longsword]")
+ * @user_data: (closure): the data given to
+ *   lf_online_presence_set_link_resolver()
+ *
+ * The gaps unit (G4): names an item the player carries for a chat link.
+ *
+ * Returns: (transfer full) (nullable): a link a{sv} ("state" a{sv},
+ *   "name" s), %NULL when nothing carried is called that
+ */
+typedef GVariant *(*LfOnlineLinkResolver)(const gchar *name,
+                                         gpointer     user_data);
+
+/**
+ * lf_online_presence_set_link_resolver:
+ * @self: an #LfOnlinePresence
+ * @resolver: (nullable) (scope notified) (closure user_data) (destroy notify): the resolver
+ * @user_data: data for @resolver
+ * @notify: (nullable): frees @user_data
+ *
+ * The gaps unit (G4): with a resolver, a chat line's "[words]" that name
+ * a carried item travel as item links (at most
+ * %LF_ONLINE_CHAT_MAX_LINKS a line); the online feature installs one
+ * over the player's pack.
+ */
+void
+lf_online_presence_set_link_resolver(
+	LfOnlinePresence     *self,
+	LfOnlineLinkResolver  resolver,
+	gpointer              user_data,
+	GDestroyNotify        notify
+);
+
+/**
+ * lf_online_presence_send_chat_linked:
+ * @self: an #LfOnlinePresence
+ * @channel: the channel (not system)
+ * @target: (nullable): the whisper's recipient or the custom channel
+ * @text: the line, naming link N as "[item:N]"
+ * @links: (transfer none): an aa{sv} of 1 .. %LF_ONLINE_CHAT_MAX_LINKS
+ *   links ("state" a{sv}, "name" s)
+ * @error: return location for a #GError
+ *
+ * The gaps unit (G4): a chat line with item links; the server checks
+ * the items and that the text names each link.
+ *
+ * Returns: %TRUE when sent
+ */
+gboolean
+lf_online_presence_send_chat_linked(
+	LfOnlinePresence     *self,
+	LfOnlineChatChannel   channel,
+	const gchar          *target,
+	const gchar          *text,
+	GVariant             *links,
+	GError              **error
 );
 
 /**

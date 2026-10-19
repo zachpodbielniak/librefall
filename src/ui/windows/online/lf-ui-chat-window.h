@@ -149,6 +149,24 @@ gchar **
 lf_ui_chat_window_get_rows(LfUiManager *ui);
 
 /**
+ * lf_ui_chat_window_click_link:
+ * @ui: an #LfUiManager
+ * @row: a line row, 0 .. %LF_UI_CHAT_WINDOW_ROWS - 1 (the top first)
+ * @link: the link in the row, 0 .. %LF_ONLINE_CHAT_MAX_LINKS - 1
+ *
+ * The gaps unit (G4): clicks an item link's span: its item tooltip
+ * opens (%LF_TOOLTIP_SOURCE_LINK; needs `ui.item-tooltips`).
+ *
+ * Returns: %TRUE when a tooltip is shown
+ */
+gboolean
+lf_ui_chat_window_click_link(
+	LfUiManager *ui,
+	guint        row,
+	guint        link
+);
+
+/**
  * lf_ui_chat_window_click:
  * @ui: the UI manager
  * @part: a button's name without the window's ("TabAll", "TabWhisper",

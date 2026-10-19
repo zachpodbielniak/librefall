@@ -40,7 +40,9 @@ enum {
 	ACT_TYPE = 16,
 	ACT_OLDER,
 	ACT_NEWER,
-	ACT_CLOSE
+	ACT_CLOSE,
+	/* the gaps unit (G4): the item link spans, row * LF_ONLINE_CHAT_MAX_LINKS + link */
+	ACT_LINK0 = 32
 };
 
 /* the tabs' buttons, in LfUiChatTab order */
@@ -132,43 +134,131 @@ lf_ui_chat_tab_shows(
 	}
 }
 
-/* the lines of the tab, newest last, @scroll lines back */
-static gchar **
-visible_rows(LfUiManager *ui)
+/* the lines of the tab, newest last, @scroll lines back (references) */
+static GPtrArray *
+visible_lines(LfUiManager *ui)
 {
 	g_autoptr(GPtrArray) lines = NULL;
-	GPtrArray *rows;
 	GPtrArray *picked;
 	LfOnlinePresence *presence;
 	CwState *state;
 	guint skip;
 	gint i;
 
-	rows = g_ptr_array_new();
+	picked = g_ptr_array_new_with_free_func((GDestroyNotify)lf_online_chat_line_unref);
 	presence = presence_of(ui);
 	state = cw_state(ui);
-	if (presence != NULL) {
-		lines = lf_online_presence_get_lines(presence);
-		picked = g_ptr_array_new();
-		skip = state->scroll;
-		for (i = (gint)lines->len - 1; i >= 0 && picked->len < LF_UI_CHAT_WINDOW_ROWS; i--) {
-			LfOnlineChatLine *line;
+	if (presence == NULL)
+		return picked;
+	lines = lf_online_presence_get_lines(presence);
+	skip = state->scroll;
+	for (i = (gint)lines->len - 1; i >= 0 && picked->len < LF_UI_CHAT_WINDOW_ROWS; i--) {
+		LfOnlineChatLine *line;
 
-			line = (LfOnlineChatLine *)g_ptr_array_index(lines, (guint)i);
-			if (!lf_ui_chat_tab_shows(state->tab, line))
-				continue;
-			if (skip > 0) {
-				skip--;
-				continue;
-			}
-			g_ptr_array_add(picked, line);
+		line = (LfOnlineChatLine *)g_ptr_array_index(lines, (guint)i);
+		if (!lf_ui_chat_tab_shows(state->tab, line))
+			continue;
+		if (skip > 0) {
+			skip--;
+			continue;
 		}
-		for (i = (gint)picked->len - 1; i >= 0; i--)
-			g_ptr_array_add(rows, lf_online_chat_line_format(g_ptr_array_index(picked, (guint)i)));
-		g_ptr_array_unref(picked);
+		g_ptr_array_insert(picked, 0, lf_online_chat_line_ref(line));
 	}
+	return picked;
+}
+
+static gchar **
+visible_rows(LfUiManager *ui)
+{
+	g_autoptr(GPtrArray) lines = NULL;
+	GPtrArray *rows;
+	guint i;
+
+	rows = g_ptr_array_new();
+	lines = visible_lines(ui);
+	for (i = 0; i < lines->len; i++)
+		g_ptr_array_add(rows, lf_online_chat_line_format(g_ptr_array_index(lines, i)));
 	g_ptr_array_add(rows, NULL);
 	return (gchar **)g_ptr_array_free(rows, FALSE);
+}
+
+/* the width of @text as the line labels draw it (a guess without a font) */
+static gfloat
+text_width(
+	LfUiManager *ui,
+	const gchar *text
+){
+	LfUiSkin *skin;
+	gfloat width;
+
+	skin = lf_ui_manager_get_skin(ui);
+	if (skin != NULL && lf_ui_skin_measure_text(skin, NULL, text, &width, NULL))
+		return width;
+	return 5.0f * (gfloat)g_utf8_strlen(text, -1);
+}
+
+/*
+ * bind_links:
+ * The gaps unit (G4): over each "[name]" an item link shows in row @row
+ * lies a span frame bound to the item's tooltip (LF_TOOLTIP_SOURCE_LINK),
+ * the item rebuilt from the link's saved state with the session's
+ * templates; a click on it opens the tooltip.  Spans of a row without
+ * links (or cut off) are hidden.
+ */
+static void
+bind_links(
+	LfUiWindows      *w,
+	guint             row,
+	LfOnlineChatLine *line,
+	const gchar      *shown
+){
+	GVariant *links;
+	LfSession *session;
+	const gchar *from;
+	guint k;
+
+	links = line != NULL ? lf_online_chat_line_get_links(line) : NULL;
+	session = lf_ui_windows_get_session(w);
+	from = shown;
+	for (k = 0; k < LF_ONLINE_CHAT_MAX_LINKS; k++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *span = NULL;
+		g_autoptr(LfItem) item = NULL;
+		LfUiFrame *frame;
+		const gchar *at;
+
+		name = g_strdup_printf(LF_UI_CHAT_WINDOW_NAME "Line%uLink%u", row, k);
+		frame = lf_ui_win_get(w, name, LF_TYPE_UI_FRAME);
+		if (frame == NULL)
+			continue;
+		at = NULL;
+		if (links != NULL && k < g_variant_n_children(links) && session != NULL &&
+		    lf_session_get_item_templates(session) != NULL) {
+			g_autoptr(GVariant) link = g_variant_get_child_value(links, k);
+			g_autoptr(GVariant) state = g_variant_lookup_value(link, "state", G_VARIANT_TYPE_VARDICT);
+			const gchar *sent;
+
+			if (g_variant_lookup(link, "name", "&s", &sent) && state != NULL) {
+				span = g_strdup_printf("[%s]", sent);
+				at = strstr(from, span);
+				item = lf_item_new_from_state(lf_session_get_item_templates(session), state, NULL);
+			}
+		}
+		if (at == NULL || item == NULL) {
+			lf_ui_item_tooltip_unbind(frame);
+			lf_ui_frame_hide(frame);
+			continue;
+		}
+		{
+			g_autofree gchar *before = g_strndup(shown, (gsize)(at - shown));
+
+			lf_ui_win_place(frame, 8.0f + text_width(w->ui, before), LINE_TOP + (gfloat)row * LINE_H,
+			                MAX(text_width(w->ui, span), 4.0f), LINE_H);
+		}
+		lf_ui_item_tooltip_bind(frame, item, LF_TOOLTIP_SOURCE_LINK, NULL, -1);
+		lf_ui_frame_show(frame);
+		from = at + strlen(span);
+	}
 }
 
 gchar **
@@ -211,6 +301,7 @@ static void
 refresh(LfUiWindows *w)
 {
 	g_auto(GStrv) rows = NULL;
+	g_autoptr(GPtrArray) lines = NULL;
 	g_autofree gchar *label = NULL;
 	LfOnlinePresence *presence;
 	CwState *state;
@@ -219,6 +310,7 @@ refresh(LfUiWindows *w)
 
 	state = cw_state(w->ui);
 	rows = visible_rows(w->ui);
+	lines = visible_lines(w->ui);
 	count = g_strv_length(rows);
 	for (i = 0; i < LF_UI_CHAT_WINDOW_ROWS; i++) {
 		g_autofree gchar *name = NULL;
@@ -235,6 +327,10 @@ refresh(LfUiWindows *w)
 			text = cut;
 		}
 		lf_ui_win_set_text(w, name, text);
+		/* the gaps unit (G4): the row's item links */
+		bind_links(w, i, i + count >= LF_UI_CHAT_WINDOW_ROWS && i + count - LF_UI_CHAT_WINDOW_ROWS < lines->len
+		           ? (LfOnlineChatLine *)g_ptr_array_index(lines, i + count - LF_UI_CHAT_WINDOW_ROWS) : NULL,
+		           text);
 	}
 	for (i = 0; i < G_N_ELEMENTS(tabs); i++) {
 		g_autofree gchar *name = NULL;
@@ -442,6 +538,11 @@ cw_action(
 		lf_ui_chat_window_set_tab(w->ui, (LfUiChatTab)(id - ACT_TAB0));
 		return;
 	}
+	if (id >= ACT_LINK0 && id < ACT_LINK0 + LF_UI_CHAT_WINDOW_ROWS * LF_ONLINE_CHAT_MAX_LINKS) {
+		lf_ui_chat_window_click_link(w->ui, (guint)(id - ACT_LINK0) / LF_ONLINE_CHAT_MAX_LINKS,
+		                             (guint)(id - ACT_LINK0) % LF_ONLINE_CHAT_MAX_LINKS);
+		return;
+	}
 	switch (id) {
 	case ACT_TYPE:
 		lf_ui_chat_window_type(w->ui);
@@ -569,9 +670,23 @@ build(
 		for (i = 0; i < LF_UI_CHAT_WINDOW_ROWS; i++) {
 			g_autofree gchar *name = g_strdup_printf(LF_UI_CHAT_WINDOW_NAME "Line%u", i);
 
+			guint k;
+
 			child = label(w, panel, name, NULL, 8.0f, LINE_TOP + (gfloat)i * LINE_H, 304.0f, &local);
 			if (child != NULL)
 				lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.90f, 0.89f, 0.84f, 1.0f);
+			/* the gaps unit (G4): the spans of the row's item links */
+			for (k = 0; k < LF_ONLINE_CHAT_MAX_LINKS; k++) {
+				g_autofree gchar *span = g_strdup_printf("%sLink%u", name, k);
+
+				child = lf_ui_win_make(w, "Frame", span, panel, &local);
+				if (child == NULL)
+					break;
+				lf_ui_win_place(child, 8.0f, LINE_TOP + (gfloat)i * LINE_H, 4.0f, LINE_H);
+				lf_ui_frame_set_level(child, lf_ui_frame_get_level(panel) + 6);
+				lf_ui_win_on_click(child, w, cw_action, ACT_LINK0 + (gint)(i * LF_ONLINE_CHAT_MAX_LINKS + k));
+				lf_ui_frame_hide(child);
+			}
 		}
 		button(w, panel, LF_N("Type"), LF_TR("Type"), 8.0f, 182.0f, 60.0f, ACT_TYPE, &local);
 		button(w, panel, LF_N("Older"), LF_TR("Older"), 74.0f, 182.0f, 50.0f, ACT_OLDER, &local);
@@ -617,6 +732,32 @@ lf_ui_chat_window_open(LfUiManager *ui)
 		return TRUE;
 	}
 	return lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_CHAT);
+}
+
+gboolean
+lf_ui_chat_window_click_link(
+	LfUiManager *ui,
+	guint        row,
+	guint        link
+){
+	g_autofree gchar *name = NULL;
+	LfUiFrame *frame;
+	LfUiRect rect;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	if (!lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CHAT) || row >= LF_UI_CHAT_WINDOW_ROWS ||
+	    link >= LF_ONLINE_CHAT_MAX_LINKS)
+		return FALSE;
+	name = g_strdup_printf(LF_UI_CHAT_WINDOW_NAME "Line%uLink%u", row, link);
+	frame = lf_ui_manager_get_frame(ui, name);
+	if (frame == NULL || !lf_ui_frame_is_shown(frame) || !lf_ui_frame_get_rect(frame, &rect))
+		return FALSE;
+	/* the tooltip opens where the span is, as if the pointer rested there */
+	lf_ui_item_tooltip_set_pointer(ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+	lf_ui_manager_pointer_move(ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+	lf_ui_item_tooltip_update(ui, 1.0);
+	return lf_ui_item_tooltip_get_shown(ui, NULL) != NULL;
 }
 
 gboolean
