@@ -261,43 +261,30 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 
 ** M11 ([[file:m11-contract.org][m11-contract.org]])
 
-- U11.1: shops' stock and quest rewards never roll; cursed pieces can be taken off; curses visible at once; services' place checks are the windows' only; info box services act on inventory/loot windows only; equipment sets show no set bonus line — by design / UI scope
-- U11.1: no resistance affix kind — the effect manager has no direct resistance modifier
-- U11.2 / U11.6: champions' power clocks not saved (a reload restarts their cycles) — still "not saved" in =src/foes/lf-foes.c=
-- U11.2: the teleporter's blink has no ground probe; fire aura/shield have no particles or sounds; summons have no shared aggro; Meaner Monsters' rows apply at spawn; its corpse sprites not carried — scope
-- U11.2: special foes only promoted from fresh spawns, never per dungeon (no Elite Dungeons) — M19 U19.4's Elite Gates are gates, not dungeons
-- U11.3 / U11.6: no combat wear per blow, so R&R's =equipDamage= is not ported — a rule change of its own
-- U11.3: most of R&R and R&R Items not ported (ship ports, expulsion, enemy appearance, purification potion, light douse, loan size, NPC variants, riding, refined training, Master Armorer quests, loot-table rewrite, condition prices, kits, spells, weapon balance, stackable bandages, alchemists' potions); custom pieces draw their base's pictures, shops never stock them; the bandage tallies no Medical use; the bed opens rest only in a windowed game; Unleveled Loot reads the current dungeon; negative-fatigue quirk; bow draw time approximated — porting scope (dfo-gap rows 159, 161 partial)
-- U11.3 / U11.6: DFO's balance ports BAL3, FULL-GUARD and the Master Skills floor only; BAL1/2/4..9 not ported — dfo-gap row 161
-- U11.4 / U11.6: the signature spell, specialising later and the perk tree have no window (script only) — no perk or signature UI in =src/ui= (the skills tracker only describes the master perk)
-- U11.4 / U11.6: DFO's real-use law past 100 and its tougher dungeons not ported — skills past 100 learn from any use
-- U11.4: master perks for 19 skills only; bonus points applied at once; leveling mode changeable by script any time; softcap titles only in the tracker — scope
+- U11.1: shops' stock and quest rewards never roll; services' place checks are the windows' only; info box services act on inventory/loot windows only — by design / UI scope (G9 closed the cursed pieces, the visible curses and the set bonus line, (e))
+- U11.2: Meaner Monsters' corpse sprites not carried — they are the mod's art (G9 closed the rest, (e))
+- U11.3: R&R's underworld expulsion (the mod's own guild ranks), enemy appearance and NPC variants (the mod's art), purification potion and light douse (=autoExtinguishLight=: librefall has no lit-torch state and no purification recipe), riding, refined training (the mod's training tables), the Master Armorer quests (its world data), and from Items the loot-table rewrite, the enemy and starting kits, spells and weapon balance (the mod's per-weapon rows) — the numbers and data live in the mod, not in any description here (G9 ported loan size, condition prices, stackable bandages, alchemists' potions and ship ports, (e)); custom pieces draw their base's pictures, shops never stock them; the bandage tallies no Medical use; the bed opens rest only in a windowed game; Unleveled Loot reads the current dungeon; negative-fatigue quirk; bow draw time approximated — porting scope (dfo-gap rows 159, 161 partial)
+- U11.3 / U11.6: DFO's balance ports BAL1, BAL2, BAL4 .. BAL9 — too vague to re-derive (G9): docs/mods/dfo-balance.org and dfo-gap row 164 name them in a phrase each ("sharp-edge", "one-striker", "the offline defaults of its elites and AI", "the paid-back blow", "curses", "loot that wins alone", "PvP", "Destruction's channels") with no rule, number or trigger; each would be an invented rule, not a port.  BAL4 is moot (librefall's own =foes.*= defaults); the softcap laws of the arc are ported as =progression.real-use= and =foes.tough-dungeons=.  Needs Daggerfall Online's source on the host.
+- U11.4: bonus points applied at once; leveling mode changeable by script any time — scope (G9 closed the perk window, the real-use law, tougher dungeons, master perks for every skill and the softcap titles, (e))
 - U11.5 / U11.6: the respawn point of a town is its map pixel's origin — the floating origin keeps exterior feet from being saved
-- U11.5 / U11.6: stuck arrows draw as treasure icons and float where they struck; arrows in a living foe not drawn — no stuck-arrow art
 - U11.5: readied hands are the first cast frame held; also drawn in third person — art/scope
-- U11.5: the wallet does not cap bank withdrawals itself; reward gold past capacity leaves via bank or ground — rule simplification
-- U11.5: no HUD indicator of the respawn penalty or the supply's cooldown outside the action bars — UI scope
-- U11.6: the loot beam is thin; no M11 play script (=tests/play= has none; window scripts =m11-*= exist) — coverage
-- U11.6: =m7-curses= stays a wall-clock flake under load — partly mitigated in U12.6 (god mode); test timing
+- U11.5: reward gold past the purse's capacity leaves via bank or ground — rule simplification (G9 made the purse cap bank withdrawals, (e))
 
 ** M12 ([[file:m12-contract.org][m12-contract.org]])
 
 - U12.1 / U12.6: ladder links baked but off — =lf_nav_mesh_set_ladders_enabled()= is never called; walkers have no ladder climb
 - U12.1 / U12.6: =ai.navigation= applies to the next space entered — design
 - U12.1: a door's closed-pose box may not gate a far-off doorway — none seen; theoretical
-- U12.2 / U12.6: spells do not wear poise; enemies have no weapon techniques of their own; the tell is a sprite tint — scope
 - U12.2: walking townspeople's flats keep their first prop-index position — size threshold keeps most out
-- U12.3 / U12.6: revenants have no learned habits, weakness, last stand or signature blow; a spared ally does not join as a companion; the band does not scatter when the leader falls — DFO's later feud arc; companion could use M17's =LfActor=
+- U12.3: the later arc (G9) changes blows only: no wind-up of the signature's own, the last stand neither speeds the revenant nor stops a flight roll — scope (G2 made a spared ally a companion; G9 closed the arc and the band's scatter, (e))
 - U12.3: a revenant's flight runs straight unless a tactic's walk takes the navigator — partial after U12.6
-- U12.3: the automatic lair claim tested only on synthetic summaries — needs a claimable dungeon in the test world
 - U12.3: nothing replicated online — no online revenants
-- U12.4 / U12.6: the watch has no HUD message or sound, defends streets only, does not tell quest foes apart — scope
+- U12.4: indoors the guards come in at the door all at once, with no walk from the street — scope (G9 closed the HUD line, the sound, indoors and quest foes, (e))
 - U12.4: online only the local player's monsters bring defenders — M19 U19.3 adds a server town watch for raids only (seam)
-- U12.5 / U12.6: the delve board is a key and a window (no board model in towns, no world-data entrances) — needs placement
+- U12.5: the placed delve board and stone (G9) are primitives without collision; the stone stands at the location's first start marker — scope
 - U12.5 / U12.6: the delve companion walks straight at the player — not on the walk grid / navigator, nor on M17's =LfActor= (no actor use in =src/delves/=)
-- U12.5: rewards go straight into the pack (no chest); the objective counts walk-grid-reachable foes only; the keeper is a promoted foe, no hand-made bosses; =set_best_tier()= lets scripts skip tiers; a save inside a delve restarts the run — design / scope
+- U12.5: the objective counts walk-grid-reachable foes only; the reward chest is a loot pile (its icon), not a chest model — design / art (G9 closed the chest, hand-made keepers, the guarded =set_best_tier()= and resuming a run, (e))
 - U12.6: the HUD's message lines run over the target frame when several stack — layout; moved to feat/modern-ui (G9 dropped it: that unit owns the default HUD layout and the no-overlap guarantee)
-- U12.6: no window scripts for tactics, the watch or delves — only =m12-revenants.lua= exists (play scripts =m12-tactics=, =m12-delves= do)
 
 ** M13 ([[file:m13-contract.org][m13-contract.org]])
 
@@ -434,19 +421,32 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 
 ** G9 combat, loot and foes rules (feat/gaps-combat)
 
-- U11.1: no resistance affix kind (the effect manager has no direct resistance modifier): closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.1: equipment sets show no set bonus line; cursed pieces can be taken off; curses visible at once (as options): closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.2 / U11.6: champions' power clocks not saved: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.2: the teleporter's blink ground probe; fire aura/shield particles and sounds; summons' shared aggro; Meaner Monsters' rows beyond the spawn: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.2: Elite Dungeons: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.3 / U11.6: combat wear per blow (R&R's equipDamage): closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.3: R&R ports of loan size, condition prices, stackable bandages and alchemists' potions: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.4 / U11.6: the perk tree, signature spell and specialisation window; DFO's real-use law and tougher dungeons (own re-derivations); master perks for the remaining skills; softcap titles outside the tracker: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.5 / U11.6: stuck arrows drawn as arrows in walls and living foes; the wallet caps bank withdrawals; the HUD status piece: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U11.6: a thicker loot beam; the m7-curses race: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
-- U12.2: spells wear poise; enemy weapon techniques; the tell as a pose and outline: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+Two passes on one branch.  Every new rule is an option that keeps the classic game by default (the revenants', the watch's and the delves' new options default on, but only act inside systems that are themselves off by default).
 
-Left in (d), with reasons: BAL1/2/4..9 (source not at hand, docs/mods/dfo-balance.org); the other R&R ports (ship ports, expulsion, enemy appearance, purification potion, light douse, refined training, weapon balance: art, data or systems missing, docs/mods/roleplay-realism.org); readied hands art; Meaner corpse sprites; the M11 play script; U12.3, U12.4, U12.5 and U12.6 window scripts not reached; the HUD message stacking moved to feat/modern-ui.
+- U11.1: no resistance affix kind: closed, a resistance affix through =lf_effect_manager= resistances ([[file:../items/tiers.org][items/tiers.org]]).
+- U11.1: equipment sets show no set bonus line; cursed pieces can be taken off; curses visible at once: closed, the tooltip's set line; =loot.curses-bind= (a curse shows when worn and binds until lifted).
+- U11.2 / U11.6: champions' power clocks not saved: closed, saved in the foe dictionary (entities section 5, fixture =v2/champion.yaml=).
+- U11.2: the teleporter's blink ground probe; fire aura and shield particles and sounds; summons' shared aggro; Meaner Monsters' rows beyond the spawn: closed ([[file:../entity/foes.org][entity/foes.org]]).  Second pass: the blink without ground under the player's feet (in the air, swimming) now waits and retries a second later instead of landing at the player's height; only a bare world without geometry keeps the plain landing (=LF_FOES_TELEPORT_RETRY_SECONDS=).
+- U11.2: Elite Dungeons: closed (=foes.elite-dungeons=).
+- U11.3 / U11.6: combat wear per blow (R&R's =equipDamage=): closed (=combat.wear=, [[file:../combat/wear.org][combat/wear.org]]).
+- U11.3: R&R ports of loan size, condition prices, stackable bandages, alchemists' potions: closed as options ([[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]).  Second pass: the stackable bandages are a flag of the session's item template table (=lf_item_template_table_set_stackable_bandages()=), no longer process wide; R&R's ship ports as =travel.ship-ports= (a ship sails only from a port town to a port town).
+- U11.4 / U11.6: the perks window (specialisation, perk tree, signature spell), DFO's real-use law (=progression.real-use=) and tougher dungeons (=foes.tough-dungeons=) as re-derivations, master perks for every skill, softcap titles outside the tracker: closed ([[file:../entity/mastery.org][entity/mastery.org]]).
+- U11.5 / U11.6: stuck arrows drawn as arrows in walls and living foes; the purse caps bank withdrawals; the HUD status piece (=HudStatus=: the respawn penalty and the supply's cooldown): closed.
+- U11.6: a thicker loot beam (=loot.beam-width=); the =m7-curses= race (the window script waits on the curse rather than the wall clock): closed.  Second pass: the M11 play script =tests/play/m11-loot.lua= (gear tiers on the starting weapon, an elite and a champion promoted, fought and looted, a tiered piece with affixes in their bodies, the beam's width) on real data.
+- U12.2: spells wear poise; enemy weapon techniques (=combat.enemy-techniques=); the tell as a held pose and an outline: closed ([[file:../combat/techniques.org][combat/techniques.org]]).
+- U12.3: revenants' learned habits, hidden weakness, last stand and signature blow; the band scatters when the leader falls; the automatic lair claim on a claimable dungeon: closed (second pass).  =foes.revenant-arc= (=src/foes/lf-revenant-arc.c=; the habit and the found weakness saved, revenants section 2, fixture =v2/feud.yaml=); a scattered follower runs and leaves without a deed; =/revenants/lair-claim= claims the synthetic keep Castle Test from Sentinel Docks ([[file:../entity/revenants.org][entity/revenants.org]]).
+- U12.4: the watch's HUD line and sound; defending beyond the streets; telling quest foes apart: closed (second pass).  =LfTownWatch::called= shows "The watch answers: N guards come for the X." and the guards call DAGGER.SND's "Halt!"; =ai.town-watch-indoors= brings them into the town's shops, taverns and houses at the door; a quest's foe (=lf_enemy_is_quest_foe()=) is never a threat nor a defender's foe ([[file:../crime/town-watch.org][crime/town-watch.org]]).
+- U12.5: the delve board object and world-data entrances; rewards in a chest; a save inside a delve resumes; =set_best_tier= guarded; hand-made keepers: closed (second pass).  =delves.board-object= (a board beside the town's bulletin board, a stone at a delve dungeon's way in, drawn from primitives, activated by a look), =delves.reward-chest=, =delves.hand-made-keepers= (nineteen, one per dungeon type, calling minions at half health), =delves.grant-tiers= (=lf_delves_set_best_tier()= returns a =GError= now), delves section 2 with the run's resume fields (fixture =v2/delve-run.yaml=) ([[file:../delves/delves.org][delves/delves.org]]).
+- U12.6: window scripts for tactics, the watch and delves: closed (second pass): =tests/window/m12-tactics.lua=, =m12-watch.lua=, =m12-delves.lua=.
+
+Left in (d), with reasons: BAL1/2/4..9 (too vague to re-derive without DFO's source); the R&R ports needing the mod's art, tables or world data, and the light douse and purification potion (no lit-torch state, no recipe); readied hands art; Meaner corpse sprites; the HUD message stacking (feat/modern-ui).
+
+Seams for the integrator:
+- feat/modern-ui adds regions and priorities to the HUD layout's piece table; G9's row ={ "status", "Status", "HudStatus", TRUE, LRG_HUD_ANCHOR_BOTTOM_LEFT, 4.0f, -52.0f }= takes =LF_HUD_REGION_BOTTOM_LEFT, LF_HUD_REGION_BOTTOM_LEFT, 20, 60= (above the chat lines' order 10, a priority above the chat's 50 and below the vitals); its frame sizes itself to its two lines, so the layout's =measure()= needs nothing more and its offsets only matter for the classic placement without modern-ui.
+- feat/gaps-nav-npcs (G2) edits =lf-revenants.c= (the companion, the flight's navigator) and =lf-delves.c= (the companion): G9's changes there are the arc's call sites (=lf_revenants_arc_attach/learn/tick=), =scatter_band()= and the =Flight.scatter= flag, and the delves' board, chest, keepers and resume; the arc itself is a file of its own.
+- Save versions: entities 5 (first pass), revenants 2, delves 2; three new steps in =section_steps= (append-only); =test-save-migration= gains =v2/revenants-arc= and =v2/delves-resume=.
+- Options appended: =foes.revenant-arc=, =ai.town-watch-indoors=, =delves.reward-chest=, =delves.hand-made-keepers=, =delves.grant-tiers=, =delves.board-object=, =travel.ship-ports= (after the first pass's).
+- API changes: =lf_formulas_set/get_stackable_bandages()= removed (unreleased) for =lf_item_template_table_set/get_stackable_bandages()=; =lf_delves_set_best_tier()= gains a =GError= and returns =gboolean=; new =lf_enemy_is/set_quest_foe()=, =lf_delves_get_board_spot()=, =lf_delves_activate_board()=, =LfDelves::board-activated=, =lf_delve_keeper_for_dungeon()=, =LfRevenantHabit= and the =lf_revenant_*= arc functions, =lf.delves.board_spot()=, =lf.revenants.get(.., habit/weakness/signature)=.
 
 * Merged branches' seams (M18/M19/M21)
 
