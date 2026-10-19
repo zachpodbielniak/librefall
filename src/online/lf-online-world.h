@@ -187,6 +187,9 @@ G_BEGIN_DECLS
  *   "start super ID", "harpoon", "claim ID N REGION", "sigils", ...;
  *   nick "content"; M19 U19.4, answered by #LfServerContent with
  *   %LF_WORLD_EVENT_CONTENT events)
+ * @LF_WORLD_ACTION_SHIP: bring the game's owned ship to the realm
+ *   character, once: @number 1 when the game owns one, 0 when it does
+ *   not (nick "ship"; the gaps pass G1, appended)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -216,7 +219,9 @@ typedef enum {
 	/* M19 (U19.3): world raids */
 	LF_WORLD_ACTION_RAID,
 	/* M19 (U19.4): the big content */
-	LF_WORLD_ACTION_CONTENT
+	LF_WORLD_ACTION_CONTENT,
+	/* the gaps pass G1 */
+	LF_WORLD_ACTION_SHIP
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;

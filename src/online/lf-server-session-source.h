@@ -198,6 +198,28 @@ lf_server_session_source_foe_maker(
 	gpointer       user_data
 );
 
+/**
+ * lf_server_session_source_guild_travel: (skip)
+ * @guilds: a realm character's guilds, a(sus) (guild, rank, title)
+ * @region: the region the journey starts in, -1 unknown
+ * @options: (nullable): the journey's options to fill (free passage on
+ *   ships, free tavern rooms)
+ * @minutes: the journey's minutes, -1 when only @options are asked
+ * @user_data: an #LfServerSessionSource
+ * The gaps pass G1 (U17.1): the guilds' travel benefits as the game's
+ * travel takes them, each guild found by its faction's name in the
+ * session's FACTION.TXT and given the character's rank.
+ * Returns: @minutes shortened by the temples' fast travel
+ */
+gint
+lf_server_session_source_guild_travel(
+	GVariant        *guilds,
+	gint             region,
+	LfTravelOptions *options,
+	gint             minutes,
+	gpointer         user_data
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_SESSION_SOURCE_H */

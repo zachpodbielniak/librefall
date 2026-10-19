@@ -20,6 +20,8 @@
 
 #include "librefall.h"
 #include "online/lf-walk-grid-private.h"
+#include "online/lf-server-world-private.h"
+#include "society/lf-guild-private.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1162,4 +1164,59 @@ lf_server_session_source_remove_custom_dungeon(
 	g_return_val_if_fail(key != NULL, FALSE);
 
 	return g_hash_table_remove(self->customs, key);
+}
+
+gint
+lf_server_session_source_guild_travel(
+	GVariant        *guilds,
+	gint             region,
+	LfTravelOptions *options,
+	gint             minutes,
+	gpointer         user_data
+){
+	LfServerSessionSource *self;
+	LfFactionTable *factions;
+	LfGuildManager *manager;
+	GVariantIter iter;
+	const gchar *name;
+	const gchar *title;
+	guint32 rank;
+
+	self = LF_SERVER_SESSION_SOURCE(user_data);
+	factions = lf_session_get_factions(self->session);
+	manager = lf_session_get_guilds(self->session);
+	if (guilds == NULL || factions == NULL || manager == NULL)
+		return minutes;
+	/*
+	 * Each guild by its faction's name, made fresh with the realm
+	 * character's rank (the session's own guilds stay untouched): the
+	 * benefits the game's travel takes (lf-travel.c guild_benefits()).
+	 */
+	g_variant_iter_init(&iter, guilds);
+	while (g_variant_iter_next(&iter, "(&su&s)", &name, &rank, &title)) {
+		g_autoptr(LfGuild) guild = NULL;
+		const LfFactionData *data;
+		LfGuild *shape;
+		gint faction;
+
+		faction = lf_faction_table_find(factions, name);
+		shape = faction >= 0 ? lf_guild_manager_get_guild(manager, faction) : NULL;
+		if (shape == NULL)
+			continue;
+		guild = lf_guild_new(lf_guild_get_kind(shape), lf_guild_get_faction_id(shape));
+		data = lf_faction_table_get_faction(factions, lf_guild_get_faction_id(shape));
+		if (data != NULL)
+			lf_guild_set_region(guild, data->region);
+		lf_guild_set_membership(guild, (gint)MIN(rank, 9u), 0);
+		if (options != NULL) {
+			if (lf_guild_free_ship_travel(guild))
+				options->has_ship = TRUE;
+			if (lf_guild_get_kind(guild) == LF_GUILD_KIND_KNIGHTLY_ORDER &&
+			    lf_guild_free_tavern_rooms(guild, region))
+				options->free_tavern_rooms = TRUE;
+		}
+		if (minutes >= 0)
+			minutes = lf_guild_fast_travel(guild, minutes);
+	}
+	return minutes;
 }

@@ -2168,6 +2168,44 @@ test_character_progress(void)
 	g_assert_cmpuint(((const guint16 *)g_variant_get_data(uses))[7], ==, 21);
 }
 
+/*
+ * The gaps pass G1: the character record's new "ship" section (v1: the
+ * game's owned ship, brought once).  The hand-written record of Odra
+ * (tests/fixtures/server/v9/character-ship-odra.gvariant) is current: it
+ * converts in no step and keeps its ship; a newer ship section is refused.
+ */
+static void
+test_character_ship(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) ship = NULL;
+	g_autoptr(GVariant) newer = NULL;
+	g_autoptr(GVariant) refused = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean owned;
+	gint64 imported;
+	guint version;
+	guint steps;
+
+	stored = load_fixture("v9/character-ship-odra.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 0);
+	ship = section(converted, "ship", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(ship, "owned", "b", &owned));
+	g_assert_true(owned);
+	g_assert_true(g_variant_lookup(ship, "imported", "x", &imported));
+	g_assert_cmpint(imported, ==, 1791000000);
+	newer = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 9, {'ship': <@a{sv} {}>}, {'ship': uint32 2})", NULL, NULL, &error);
+	g_assert_no_error(error);
+	refused = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, newer, &steps, &error);
+	g_assert_null(refused);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+}
+
 int
 main(
 	int   argc,
@@ -2198,6 +2236,7 @@ main(
 	g_test_add_func("/online/config", test_config);
 	g_test_add_func("/online/store/world-records", test_world_records);
 	g_test_add_func("/online/store/character-progress", test_character_progress);
+	g_test_add_func("/online/store/character-ship", test_character_ship);
 
 	return g_test_run();
 }

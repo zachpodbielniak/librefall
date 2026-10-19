@@ -57,6 +57,9 @@
  *               record): skill-uses aq (35, the uses tallied towards
  *               each skill's next point on the server); a record
  *               without it has tallied nothing
+ *     "ship" v1 (the gaps pass G1, a new section of the character
+ *               record): owned b (the game's ship), imported x (when it
+ *               was brought, once); a record without it never brought one
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
  *     "memory" v3 (U17.5) adds places a(uddddu): where each living foe
@@ -205,6 +208,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define RECORD_KINDS ((guint)LF_SERVER_RECORD_PVP + 1)
 /* the gaps unit (M15 .. M17): a new section of the character record */
 #define PROGRESS_SECTION_VERSION  (1)
+/* the gaps pass G1: the ship a character brought (new: no step) */
+#define SHIP_SECTION_VERSION      (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -1333,6 +1338,7 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "character", CHARACTER_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "progress", PROGRESS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "ship", SHIP_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "character: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"character", NULL, &error) &&
@@ -2569,6 +2575,7 @@ static const SectionInfo character_sections[] = {
 	{ "character", CHARACTER_SECTION_VERSION },
 	{ "inventory", INVENTORY_SECTION_VERSION },
 	{ "progress", PROGRESS_SECTION_VERSION },
+	{ "ship", SHIP_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo mailbox_sections[] = {

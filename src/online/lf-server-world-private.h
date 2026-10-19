@@ -480,6 +480,54 @@ lf_server_world_crafts_imported(
 
 /* --- U19.2: what PvP needs of the world --- */
 
+/*
+ * G1 (U17.1): the guilds' travel benefits for a realm character's guilds
+ * @guilds (a(sus): guild, rank, title, G4's "guilds" section) in the
+ * region @region (-1 unknown): with @options it sets the free passage on
+ * ships and the free tavern rooms; with @minutes >= 0 (and @options
+ * NULL) it returns the trip's minutes the temples shorten.
+ */
+typedef gint (*LfServerGuildTravelFunc)(GVariant        *guilds,
+                                        gint             region,
+                                        LfTravelOptions *options,
+                                        gint             minutes,
+                                        gpointer         user_data);
+
+/* G1: who reads the guilds' travel benefits (the server's session:
+ * lf_server_session_source_guild_travel()); NULL: none */
+void
+lf_server_world_set_guild_travel_func(
+	LfServerWorld           *self,
+	LfServerGuildTravelFunc  func,
+	gpointer                 user_data,
+	GDestroyNotify           destroy
+);
+
+/* G1 (U17.1): the journey options the realm knows of @account at the
+ * pixel (@from_x, @from_y): the horse and cart its realm items hold, the
+ * ship it brought, its guilds' free passage and rooms */
+void
+lf_server_world_journey_options(
+	LfServerWorld   *self,
+	const gchar     *account,
+	gint             from_x,
+	gint             from_y,
+	LfTravelOptions *options
+);
+
+/*
+ * The gaps pass G4's accessor (the "guilds" section of a realm
+ * character: a(sus), guild, rank, title; transfer full, NULL without).
+ * G1 travels with it; on G1's branch it is the stand-in of
+ * lf-server-world-guilds-seam.c (none), which the integrator deletes
+ * when G4's lf_server_world_get_guilds() is merged.
+ */
+GVariant *
+lf_server_world_get_guilds(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
 /* G1 (U16.1): how near (horizontally) an entrance of a dungeon's or a
  * building's plan an arrival through its door must stand */
 #define LF_SERVER_WORLD_ENTRANCE_REACH (3.0)

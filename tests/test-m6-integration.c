@@ -347,6 +347,36 @@ test_knights(
 	g_assert_cmpint(faster.pieces_cost, ==, 0);
 	/* knights travel no faster than anyone (no fast-travel benefit) */
 	g_assert_cmpint(faster.minutes, ==, plan.minutes);
+
+	/* G1 (U17.1): the realm reads the same benefits from a realm character's
+	 * guilds (G4's section: guild, rank, title) through the server's session */
+	{
+		g_autoptr(LfServerSessionSource) source = NULL;
+		g_autoptr(GVariant) high = NULL;
+		g_autoptr(GVariant) novice = NULL;
+		g_autoptr(GVariant) strange = NULL;
+		const gchar *name;
+
+		source = lf_server_session_source_new(f->session);
+		name = lf_faction_table_get_name(lf_session_get_factions(f->session), KNIGHTS);
+		g_assert_nonnull(name);
+		high = g_variant_ref_sink(g_variant_new_parsed("[(%s, uint32 9, 'Lord')]", name));
+		novice = g_variant_ref_sink(g_variant_new_parsed("[(%s, uint32 0, 'Squire')]", name));
+		strange = g_variant_ref_sink(g_variant_new_parsed("[('Nobody of Nowhere', uint32 9, '')]"));
+		lf_travel_options_init(&options);
+		g_assert_cmpint(lf_server_session_source_guild_travel(high, -1, &options, -1, source), ==, -1);
+		g_assert_true(options.has_ship);
+		g_assert_true(options.free_tavern_rooms);
+		lf_travel_options_init(&options);
+		lf_server_session_source_guild_travel(novice, -1, &options, -1, source);
+		g_assert_false(options.has_ship);
+		g_assert_false(options.free_tavern_rooms);
+		lf_travel_options_init(&options);
+		lf_server_session_source_guild_travel(strange, -1, &options, -1, source);
+		g_assert_false(options.has_ship);
+		/* and no faster */
+		g_assert_cmpint(lf_server_session_source_guild_travel(high, -1, NULL, 300, source), ==, 300);
+	}
 }
 
 /* ------------------------------------------------------------------ */

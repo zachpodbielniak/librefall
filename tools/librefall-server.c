@@ -12,6 +12,7 @@
  */
 
 #include <librefall.h>
+#include "online/lf-server-world-private.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -553,6 +554,9 @@ main(
 		/* G1: the exteriors' random encounters are the session's spawns */
 		lf_server_world_set_foe_maker(lf_server_get_world(server), lf_server_session_source_foe_maker,
 		                              g_object_ref(source), g_object_unref);
+		/* G1: the guilds' travel benefits from the install's factions */
+		lf_server_world_set_guild_travel_func(lf_server_get_world(server), lf_server_session_source_guild_travel,
+		                                      g_object_ref(source), g_object_unref);
 		/* M19: the raids' personal loot is rolled from the same templates */
 		lf_server_raids_use_item_templates(lf_server_get_raids(server),
 		                                   lf_session_get_item_templates(

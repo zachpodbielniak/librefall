@@ -2373,6 +2373,16 @@ cmd_world(
 		}
 		if (g_strcmp0(words[0], "rest") == 0)
 			return lf_online_world_request(world, LF_WORLD_ACTION_REST, 0, NULL, 0);
+		/* G1 (U17.1): the game's owned ship comes to the realm character, once */
+		if (g_strcmp0(words[0], "ship") == 0) {
+			LfSession *session;
+			LfTravel *travel;
+
+			session = lf_macro_runner_get_session(runner);
+			travel = session != NULL ? lf_travel_get_for_session(session) : NULL;
+			return lf_online_world_request(world, LF_WORLD_ACTION_SHIP, 0, NULL,
+			                               travel != NULL && lf_travel_get_owns_ship(travel) ? 1u : 0u);
+		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_CHARACTER, 0, NULL, 0);
 	}
 	if (g_strcmp0(command, "renown") == 0) {

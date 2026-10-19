@@ -255,6 +255,8 @@ typedef struct {
 	gchar     *upload_slot;
 	guint      upload_next;
 	gboolean   travelling;
+	gboolean   owns_ship;    /* G1: the "ship" section: the game's ship, brought once */
+	gint64     ship_imported; /* G1: when it was brought (Unix seconds), 0: never */
 	gint       arrival_x;    /* G1: the pixel the realm's last journey arrived at */
 	gint       arrival_y;
 	gint64     arrival_until_us; /* G1: until when its arrival may come (0: none) */
@@ -369,6 +371,9 @@ struct _LfServerWorld {
 	GDestroyNotify       harm_destroy;
 	LfServerCombatStats  stats;
 	/* G1: who makes an exterior encounter's foe (the server's session) */
+	LfServerGuildTravelFunc guild_travel;   /* G1: the guilds' travel benefits */
+	gpointer             guild_travel_data;
+	GDestroyNotify       guild_travel_destroy;
 	LfServerFoeMaker     foe_maker;
 	gpointer             foe_maker_data;
 	GDestroyNotify       foe_maker_destroy;
@@ -1303,6 +1308,25 @@ character_load_progress(
 		memcpy(c->skill_uses, g_variant_get_data(uses), sizeof(c->skill_uses));
 }
 
+/* G1: reads the "ship" section (v1: owned b, imported x); a record
+ * without it never brought a ship */
+static void
+character_load_ship(
+	Character *c,
+	GVariant  *record
+){
+	g_autoptr(GVariant) ship = NULL;
+	gboolean owned;
+	gint64 imported;
+
+	ship = g_variant_lookup_value(record, "ship", G_VARIANT_TYPE_VARDICT);
+	if (ship == NULL || !g_variant_lookup(ship, "owned", "b", &owned) ||
+	    !g_variant_lookup(ship, "imported", "x", &imported) || imported <= 0)
+		return;
+	c->owns_ship = owned;
+	c->ship_imported = imported;
+}
+
 /* the character record's sections as stored (floating) */
 static GVariant *
 character_sections(Character *c)
@@ -1316,6 +1340,15 @@ character_sections(Character *c)
 	g_variant_dict_insert_value(&sections, "character", character_section(c));
 	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
 	g_variant_dict_insert_value(&sections, "progress", character_progress(c));
+	/* G1: the ship, once it was brought */
+	if (c->ship_imported > 0) {
+		GVariantDict ship;
+
+		g_variant_dict_init(&ship, NULL);
+		g_variant_dict_insert(&ship, "owned", "b", c->owns_ship);
+		g_variant_dict_insert(&ship, "imported", "x", c->ship_imported);
+		g_variant_dict_insert_value(&sections, "ship", g_variant_dict_end(&ship));
+	}
 	return g_variant_dict_end(&sections);
 }
 
@@ -6293,6 +6326,39 @@ party_travel(
  * a pixel: a reckless crossing by ship) and nothing is charged.
  */
 /*
+ * act_ship:
+ * G1 (U17.1): the game's owned ship comes to the realm character once
+ * (like the import: the realm takes the game's word within its bounds,
+ * the receipt "ship" signs it); a guest keeps nothing, a second time is
+ * refused.
+ */
+static void
+act_ship(
+	LfServerWorld *self,
+	Character     *c,
+	guint          owned
+){
+	g_autoptr(GVariant) receipt = NULL;
+	g_autofree gchar *body = NULL;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests have no realm character: log in with an account");
+		return;
+	}
+	if (c->ship_imported > 0) {
+		refuse(self, c->account, "your ship was brought over already");
+		return;
+	}
+	c->owns_ship = owned != 0;
+	c->ship_imported = now_unix(self);
+	body = g_strdup_printf("account=%s;ship=%u", c->account, owned != 0 ? 1u : 0u);
+	receipt = issue_receipt(self, c, "ship", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_IMPORTED, 0, "ship", NULL, owned != 0 ? 1 : 0);
+}
+
+/*
  * character_transport:
  * G1 (U17.1): the horse and the small cart the realm character holds
  * (its realm items, an import brings the game's; read with the server's
@@ -6330,6 +6396,66 @@ character_transport(
 	}
 }
 
+/*
+ * guilds_of:
+ * G1 (U17.1): the thin adapter to the realm character's guilds, a(sus)
+ * (guild, rank, title): G4's lf_server_world_get_guilds() (the "guilds"
+ * section, the gaps pass G4), whose stand-in on this branch has none.
+ */
+static GVariant *
+guilds_of(
+	LfServerWorld *self,
+	Character     *c
+){
+	return lf_server_world_get_guilds(self, c->account);
+}
+
+void
+lf_server_world_journey_options(
+	LfServerWorld   *self,
+	const gchar     *account,
+	gint             from_x,
+	gint             from_y,
+	LfTravelOptions *options
+){
+	g_autoptr(GVariant) guilds = NULL;
+	Character *c;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(options != NULL);
+
+	c = account != NULL ? (Character *)g_hash_table_lookup(self->characters, account) : NULL;
+	if (c == NULL)
+		return;
+	character_transport(self, c, options);
+	/* G1 (U17.1): the ship the character brought */
+	if (c->owns_ship)
+		options->has_ship = TRUE;
+	/* G1 (U17.1): the guilds' benefits: free passage, free rooms */
+	guilds = guilds_of(self, c);
+	if (guilds != NULL && self->guild_travel != NULL)
+		(void)self->guild_travel(guilds, self->maps != NULL ? lf_maps_file_get_region_for_map_pixel(self->maps,
+		                                                                                         from_x, from_y)
+		                                                     : -1,
+		                         options, -1, self->guild_travel_data);
+}
+
+void
+lf_server_world_set_guild_travel_func(
+	LfServerWorld           *self,
+	LfServerGuildTravelFunc  func,
+	gpointer                 user_data,
+	GDestroyNotify           destroy
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	if (self->guild_travel_destroy != NULL)
+		self->guild_travel_destroy(self->guild_travel_data);
+	self->guild_travel = func;
+	self->guild_travel_data = user_data;
+	self->guild_travel_destroy = destroy;
+}
+
 static gboolean
 plan_journey(
 	LfServerWorld *self,
@@ -6348,9 +6474,25 @@ plan_journey(
 	options.speed_cautious = (flags & LF_WORLD_TRAVEL_CAUTIOUS) != 0;
 	options.sleep_inn = (flags & LF_WORLD_TRAVEL_INN) != 0;
 	options.travel_ship = (flags & LF_WORLD_TRAVEL_SHIP) != 0;
-	character_transport(self, c, &options);
+	lf_server_world_journey_options(self, c->account, from_x, from_y, &options);
 	if (self->maps != NULL) {
+		g_autoptr(GVariant) guilds = NULL;
+
 		lf_travel_plan_compute(self->maps, from_x, from_y, to_x, to_y, &options, plan);
+		/* G1 (U17.1): a temple's members travel faster (Akatosh's), then repriced */
+		guilds = guilds_of(self, c);
+		if (plan->minutes > 0 && guilds != NULL && self->guild_travel != NULL) {
+			gint minutes;
+
+			minutes = self->guild_travel(guilds, lf_maps_file_get_region_for_map_pixel(self->maps, from_x, from_y),
+			                             NULL, plan->minutes, self->guild_travel_data);
+			if (minutes > 0 && minutes != plan->minutes) {
+				plan->minutes = minutes;
+				plan->days = lf_travel_time_days(minutes);
+				lf_travel_time_calculate_cost(minutes, plan->ocean_pixels, &options, &plan->pieces_cost,
+				                              &plan->total_cost);
+			}
+		}
 		return plan->minutes > 0;
 	}
 	memset(plan, 0, sizeof(*plan));
@@ -8025,6 +8167,9 @@ world_handle(
 			/* LfServerContent answers it first when the realm runs the big content */
 			refuse(self, account, "this realm has no big content");
 			break;
+		case LF_WORLD_ACTION_SHIP:
+			act_ship(self, c, number);
+			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
 			send_character(self, c);
@@ -8325,6 +8470,7 @@ on_player_joined(
 			if (section != NULL)
 				character_load_section(self, c, section, inventory);
 			character_load_progress(c, record);
+			character_load_ship(c, record);
 		} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
 			/* never replace a character the server cannot read */
 			g_warning("online server: character %s: %s", account, error->message);
@@ -8405,6 +8551,8 @@ lf_server_world_finalize(GObject *object)
 		self->harm_destroy(self->harm_data);
 	if (self->foe_maker_destroy != NULL)
 		self->foe_maker_destroy(self->foe_maker_data);
+	if (self->guild_travel_destroy != NULL)
+		self->guild_travel_destroy(self->guild_travel_data);
 	memset(self->key, 0, sizeof(self->key));
 	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
 }

@@ -41,7 +41,8 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SHOOT, "shoot"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CAST, "cast"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SHIP, "ship"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -348,6 +349,9 @@ lf_world_validate_payload(
 		/* M19 (U19.4): a command of the big content, a number for a claim's count */
 		if (action == LF_WORLD_ACTION_CONTENT)
 			return number <= 1000000 && text[0] != '\0' && text_ok(text, 160);
+		/* G1: the owned ship, 0 or 1 */
+		if (action == LF_WORLD_ACTION_SHIP)
+			return number <= 1 && text[0] == '\0' && target == 0;
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {

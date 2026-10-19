@@ -906,6 +906,23 @@ rich(Fx *f)
  * denied, the server's wait passes in real time, then the journey runs
  * in the session and the session's clock stays the realm's.
  */
+static gboolean
+ship_imported(Fx *f)
+{
+	return heard(f, "imported:ship:");
+}
+
+static gboolean
+ship_refused(Fx *f)
+{
+	guint i;
+
+	for (i = 0; i < f->events->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(f->events, i), "brought over already") != NULL)
+			return TRUE;
+	return FALSE;
+}
+
 /* the last travel receipt of the session (NULL: none) */
 static GVariant *
 last_travel_receipt(GVariant *receipts)
@@ -1079,6 +1096,35 @@ test_travel(
 		minutes = lf_world_receipt_get_field(receipt, "minutes");
 		g_assert_nonnull(minutes);
 		g_assert_cmpint(atoi(minutes), <, walking.minutes);
+
+		/* G1 (U17.1): the game's owned ship comes to the realm character, once, kept in its record */
+		{
+			g_autoptr(GVariant) record = NULL;
+			g_autoptr(GVariant) ship = NULL;
+			LfTravelOptions options;
+			gboolean owned;
+
+			lf_travel_set_owns_ship(travel, TRUE);
+			g_assert_true(lf_macro_runner_execute(runner, "/realm ship", &error));
+			g_assert_no_error(error);
+			g_assert_true(run_until(f, ship_imported));
+			lf_travel_options_init(&options);
+			lf_server_world_journey_options(lf_server_get_world(f->server), "brienne", LF_TS_TOWN_X, LF_TS_TOWN_Y,
+			                                &options);
+			g_assert_true(options.has_ship);
+			g_assert_true(options.has_horse);
+			record = lf_server_store_load_record(lf_server_get_store(f->server), LF_SERVER_RECORD_CHARACTER,
+			                                     "brienne", &error);
+			g_assert_no_error(error);
+			ship = g_variant_lookup_value(record, "ship", G_VARIANT_TYPE_VARDICT);
+			g_assert_nonnull(ship);
+			g_assert_true(g_variant_lookup(ship, "owned", "b", &owned));
+			g_assert_true(owned);
+			/* a second time is refused */
+			g_assert_true(lf_macro_runner_execute(runner, "/realm ship", &error));
+			g_assert_true(run_until(f, ship_refused));
+			lf_travel_set_owns_ship(travel, FALSE);
+		}
 	}
 
 	/* offline the journey is the classic one again */
