@@ -112,8 +112,8 @@ call_resource(
 	name = arguments != NULL && json_object_has_member(arguments, "name")
 	       ? json_object_get_string_member_with_default(arguments, "name", NULL) : NULL;
 	if (name == NULL)
-		return result_text("resource: give \"name\" (character, inventory, quests, location, "
-		                   "messages, nearby, instance)", TRUE);
+		return result_text("resource: give \"name\" (status, vitals, position, map, nearby, inventory, "
+		                   "equipment, spells, quests, messages, party, time, info, mcp)", TRUE);
 	uri = g_strconcat("librefall://", name, NULL);
 	text = lf_mcp_resources_read(self, uri, &error);
 	if (text == NULL)
@@ -505,7 +505,7 @@ on_command_tool(
 	pending->completed_handler = g_signal_connect(call, "completed", G_CALLBACK(on_command_completed), pending);
 	pending->cancelled_handler = g_signal_connect(mcp, "cancelled", G_CALLBACK(on_mcp_cancelled), pending);
 	if (mcp_tool_call_has_progress_token(mcp))
-		pending->heartbeat = g_timeout_add_seconds(1, on_heartbeat, pending);
+		pending->heartbeat = g_timeout_add(1000, on_heartbeat, pending);
 }
 
 static McpToolResult *
@@ -574,9 +574,10 @@ lf_mcp_tools_register(
 	g_autoptr(JsonNode) resource_input = NULL;
 	g_autoptr(JsonNode) events_input = NULL;
 
-	resource = mcp_tool_new("resource", "Read the game state: one of the librefall:// resources "
-	                        "(character sheet, inventory, quest log, location, recent messages, "
-	                        "what is nearby, this game instance) as JSON.");
+	resource = mcp_tool_new("resource", "Read the game state: one of the librefall:// resources as "
+	                        "JSON, each the result of the read-only command of the same name (status, "
+	                        "vitals, position, map, nearby, inventory, equipment, spells, quests, "
+	                        "messages, party, time, info), or mcp (this server).");
 	resource_input = resource_schema();
 	mcp_tool_set_input_schema(resource, resource_input);
 	mcp_tool_set_read_only_hint(resource, TRUE);

@@ -9,7 +9,7 @@
  * and the saves in the test's isolated tree, and mcp-glib's own client
  * on the game's standard input and output, the way an MCP host starts a
  * game itself.  The client plays the opening in Privateer's Hold through
- * the tools generated from the command registry: the character resource,
+ * the tools generated from the command registry: the status resource,
  * the foes nearby, a walk towards the nearest (approach: the tools/call
  * stays open until the walk ends), an attack answered when the foe is
  * dead (the game fast-forwarded with time-scale), looting the bodies
@@ -137,8 +137,7 @@ test_play_over_mcp(void)
 	g_autoptr(GSubprocess) game = NULL;
 	g_autoptr(McpStdioTransport) transport = NULL;
 	g_autoptr(GError) error = NULL;
-	g_autoptr(JsonNode) sheet = NULL;
-	g_autoptr(JsonNode) location = NULL;
+	g_autoptr(JsonNode) status = NULL;
 	g_autoptr(JsonNode) nearby = NULL;
 	g_autoptr(JsonNode) answer = NULL;
 	g_autoptr(JsonObject) params = NULL;
@@ -177,18 +176,16 @@ test_play_over_mcp(void)
 	g_assert_no_error(error);
 	g_object_unref(wait.result);
 
-	/* --- the state: a character in Privateer's Hold --- */
+	/* --- the state: a character in Privateer's Hold (the status
+	 * resource, the same JSON as the status tool) --- */
 	params = json_object_new();
-	json_object_set_string_member(params, "name", "character");
-	sheet = tool(&play, "resource", params);
+	json_object_set_string_member(params, "name", "status");
+	status = tool(&play, "resource", params);
 	g_clear_pointer(&params, json_object_unref);
-	g_assert_true(json_object_get_boolean_member(json_node_get_object(sheet), "present"));
-	g_assert_cmpint(json_object_get_int_member(json_node_get_object(sheet), "level"), >=, 1);
-	params = json_object_new();
-	json_object_set_string_member(params, "name", "location");
-	location = tool(&play, "resource", params);
-	g_clear_pointer(&params, json_object_unref);
-	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(location), "space"), ==, "dungeon");
+	g_assert_cmpint(json_object_get_int_member(json_object_get_object_member(json_node_get_object(status),
+	                                                                         "character"), "level"), >=, 1);
+	g_assert_cmpstr(json_object_get_string_member(json_object_get_object_member(json_node_get_object(status),
+	                                                                            "place"), "space"), ==, "dungeon");
 
 	/* --- faster than real time from here (time-scale's parameter is "scale") --- */
 	params = json_object_new();
@@ -206,15 +203,15 @@ test_play_over_mcp(void)
 	units = json_object_get_array_member(json_node_get_object(nearby), "units");
 	g_assert_cmpuint(json_array_get_length(units), >=, 1);
 	{
-		JsonArray *feet;
+		JsonObject *feet;
 		JsonObject *chosen = NULL;
 
-		feet = json_object_get_array_member(json_node_get_object(location), "position");
+		feet = json_object_get_object_member(json_node_get_object(status), "position");
 		for (i = 0; i < json_array_get_length(units) && chosen == NULL; i++) {
 			JsonObject *unit = json_array_get_object_element(units, i);
 			JsonObject *at = json_object_get_object_member(unit, "position");
 
-			if (fabs(json_object_get_double_member(at, "y") - json_array_get_double_element(feet, 1)) < 3.0)
+			if (fabs(json_object_get_double_member(at, "y") - json_object_get_double_member(feet, "y")) < 3.0)
 				chosen = unit;
 		}
 		g_assert_nonnull(chosen);

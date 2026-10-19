@@ -56,7 +56,8 @@
 	"librefall: The Elder Scrolls II: Daggerfall, running on the librefall engine.  " \
 	"You play one character in this running game, through the same commands a player " \
 	"or librefallctl has (the tools).  Loop: observe (the resources, or the tool " \
-	"\"resource\"), decide, act (one tool call), then read \"events\" for what happened.  " \
+	"\"resource\"; status first), decide, act (one tool call: walks, fights and rests " \
+	"answer when they end), then read \"events\" for what happened.  " \
 	"Keep the character alive: rest when health is low, flee fights you are losing, " \
 	"sell loot when encumbered, save often.  Online, play by the realm's rules like " \
 	"any player: no exploits, no griefing.  The prompts play-my-character, " \

@@ -23,7 +23,7 @@ const gchar * const lf_mcp_prompt_names[] = {
 
 /* the rules every plan shares */
 #define SAFETY_RULES \
-	"Safety rules, always: read librefall://character before and after every fight; below " \
+	"Safety rules, always: read vitals (or status) before and after every fight; below " \
 	"half health stop attacking and rest (or drink a potion) somewhere no foe is near; below " \
 	"a quarter, flee: walk away from the nearest hostile creature and leave the dungeon if " \
 	"you must.  Do not rest with a hostile creature within 20 metres.  Sell or drop junk " \
@@ -34,11 +34,11 @@ const gchar * const lf_mcp_prompt_names[] = {
 
 /* the loop every plan shares */
 #define PLAY_LOOP \
-	"Play in a loop: observe (call the tool \"resource\" with character, location and nearby, " \
-	"or read the librefall:// resources), decide one step, act with one command tool, then " \
+	"Play in a loop: observe (the status and nearby tools, the same JSON as the librefall:// " \
+	"resources of those names), decide one step, act with one command tool, then " \
 	"call \"events\" with the last sequence number you saw to learn what happened (deaths, " \
-	"loot, quest steps, messages).  Commands that take time (walking, fighting, resting) run " \
-	"in the game after they return: poll \"events\" and the resources until they are done.\n"
+	"loot, quest steps, messages).  Commands that take time (walking, fighting, resting) " \
+	"answer when they end; the game keeps running meanwhile, so read the events after.\n"
 
 /* "Name, level 3 Battlemage, 40/52 health, in Daggerfall (exterior)." */
 static gchar *
@@ -96,7 +96,7 @@ text_play(
 	return g_strdup_printf(
 		"You are playing my character in librefall (Daggerfall) for me.  Goal: %s.  Style: %s.\n"
 		PLAY_LOOP
-		"Between fights follow the active quest: read librefall://quests; the journal says "
+		"Between fights follow the active quest: read quests; the journal says "
 		"where to go and whom to see.  Talk to people for directions, buy what the character "
 		"needs (potions, repairs), and keep the main quest's deadlines in mind.  When nothing "
 		"is pending, explore the nearest dungeon at the character's level.\n"
@@ -120,7 +120,7 @@ text_explore(
 		"Explore a dungeon with my character: %s.\n"
 		PLAY_LOOP
 		"Plan: get there (travel or walk), go in, then sweep it room by room: fight what is "
-		"hostile one foe at a time, loot bodies and treasure (librefall://nearby lists them), "
+		"hostile one foe at a time, loot bodies and treasure (nearby lists them), "
 		"open doors, take stairs and lifts.  Keep a mental map of the way back (the automap "
 		"commands help); when the quest target or the deepest room is reached, or after %s "
 		"minutes, walk out the way you came and sell the loot in town.\n"

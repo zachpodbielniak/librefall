@@ -482,17 +482,14 @@ test_tools_call(
 	JsonObject *object;
 
 	(void)data;
-	result = call_tool(f, "resource", "{\"name\":\"character\"}");
+	/* the MCP layer's own resource through the tool (the command
+	 * resources are checked in /mcp/resources) */
+	result = call_tool(f, "resource", "{\"name\":\"mcp\"}");
 	g_assert_false(mcp_tool_result_get_is_error(result));
 	sheet = result_json(result);
 	object = json_node_get_object(sheet);
-	g_assert_cmpstr(json_object_get_string_member(object, "resource"), ==, "character");
-	g_assert_true(json_object_get_boolean_member(object, "present"));
-	g_assert_cmpstr(json_object_get_string_member(object, "name"), ==,
-	                lf_entity_get_name(LF_ENTITY(lf_session_get_player(f->session))));
-	g_assert_cmpint(json_object_get_int_member(object, "health"), ==,
-	                lf_entity_get_health(LF_ENTITY(lf_session_get_player(f->session))));
-	g_assert_true(json_object_has_member(json_object_get_object_member(object, "attributes"), "strength"));
+	g_assert_cmpstr(json_object_get_string_member(object, "instance"), ==, "fixture");
+	g_assert_true(json_object_get_boolean_member(object, "commands"));
 
 	/* a resource that does not exist, and none named: errors, not crashes */
 	bad = call_tool(f, "resource", "{\"name\":\"treasure\"}");
@@ -780,21 +777,28 @@ test_resources(
 	Fx            *f,
 	gconstpointer  data
 ){
+	g_autoptr(LfControl) control = NULL;
 	g_autoptr(GError) error = NULL;
-	g_autoptr(JsonNode) inventory = NULL;
-	g_autoptr(JsonNode) location = NULL;
-	g_autoptr(JsonNode) nearby = NULL;
-	g_autoptr(JsonNode) quests = NULL;
-	g_autoptr(JsonNode) instance = NULL;
+	g_autoptr(JsonNode) own = NULL;
 	g_autoptr(JsonNode) none = NULL;
+	g_autoptr(JsonNode) messages = NULL;
 	g_autofree gchar *direct = NULL;
+	const gchar * const commands[] = {
+		"status", "vitals", "position", "map", "nearby", "inventory", "equipment", "spells", "quests",
+		"messages", "party", "time", "info"
+	};
 	GList *resources;
 	GList *l;
 	guint found;
+	guint i;
 	Wait wait = { NULL };
-	LfEntity *player;
 
 	(void)data;
+	/* the game's own command layer: the resources are its commands */
+	control = lf_control_new(f->world.config, f->world.hooks);
+	lf_control_set_session(control, f->session);
+	lf_mcp_server_set_registry(f->mcp, lf_control_get_registry(control));
+
 	mcp_client_list_resources_async(f->client, NULL, on_done, &wait);
 	wait_for(&wait);
 	resources = mcp_client_list_resources_finish(f->client, wait.result, &error);
@@ -809,39 +813,52 @@ test_resources(
 		g_assert_cmpstr(mcp_resource_get_mime_type(MCP_RESOURCE(l->data)), ==, "application/json");
 		found++;
 	}
-	g_assert_cmpuint(found, ==, 7);
+	g_assert_cmpuint(found, ==, G_N_ELEMENTS(commands) + 1);
 	g_list_free_full(resources, g_object_unref);
 
-	/* --- the inventory: the quick character's items, their sum of weights --- */
-	player = LF_ENTITY(lf_session_get_player(f->session));
-	inventory = read_resource(f, "librefall://inventory", &error);
-	g_assert_no_error(error);
-	g_assert_cmpint(json_object_get_int_member(json_node_get_object(inventory), "count"), ==,
-	                (gint64)lf_item_collection_get_count(lf_entity_get_items(player)));
-	g_assert_cmpuint(json_array_get_length(json_object_get_array_member(json_node_get_object(inventory), "items")),
-	                 ==, lf_item_collection_get_count(lf_entity_get_items(player)));
-	g_assert_cmpint(json_object_get_int_member(json_node_get_object(inventory), "gold"), ==,
-	                lf_entity_get_gold(player));
+	/* --- each is exactly its command's result: one shape to learn --- */
+	for (i = 0; i < G_N_ELEMENTS(commands); i++) {
+		g_autoptr(JsonNode) resource = NULL;
+		g_autoptr(JsonNode) command = NULL;
+		g_autofree gchar *uri = NULL;
 
-	/* --- the location: the fixture starts in the dungeon --- */
-	location = read_resource(f, "librefall://location", &error);
-	g_assert_no_error(error);
-	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(location), "space"), ==, "dungeon");
-	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(location), "place"), ==, LF_TS_DUNGEON_NAME);
-	g_assert_true(json_object_has_member(json_node_get_object(location), "date"));
+		uri = g_strconcat("librefall://", commands[i], NULL);
+		resource = read_resource(f, uri, &error);
+		g_assert_no_error(error);
+		command = lrg_command_registry_call_sync(lf_control_get_registry(control), commands[i], NULL, &error);
+		g_assert_no_error(error);
+		/* time moves between two reads of the clock: compare the members */
+		if (g_str_equal(commands[i], "time") || g_str_equal(commands[i], "info") ||
+		    g_str_equal(commands[i], "status")) {
+			GList *members = json_object_get_members(json_node_get_object(command));
+			GList *m;
 
-	/* --- nearby and quests answer with their arrays --- */
-	nearby = read_resource(f, "librefall://nearby", &error);
+			for (m = members; m != NULL; m = m->next)
+				g_assert_true(json_object_has_member(json_node_get_object(resource), (const gchar *)m->data));
+			g_list_free(members);
+		} else {
+			g_assert_true(json_node_equal(resource, command));
+		}
+	}
+
+	/* --- a message shows in librefall://messages as in `messages` --- */
+	lf_session_post_message(f->session, "The rat bites you.");
+	messages = read_resource(f, "librefall://messages", &error);
 	g_assert_no_error(error);
-	g_assert_true(json_object_has_member(json_node_get_object(nearby), "creatures"));
-	g_assert_true(json_object_has_member(json_node_get_object(nearby), "loot"));
-	quests = read_resource(f, "librefall://quests", &error);
+	{
+		JsonArray *lines = json_object_get_array_member(json_node_get_object(messages), "messages");
+
+		g_assert_cmpuint(json_array_get_length(lines), >=, 1);
+		g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines,
+		                json_array_get_length(lines) - 1), "text"), ==, "The rat bites you.");
+	}
+
+	/* --- the MCP layer's own --- */
+	own = read_resource(f, "librefall://mcp", &error);
 	g_assert_no_error(error);
-	g_assert_true(json_object_has_member(json_node_get_object(quests), "journal"));
-	instance = read_resource(f, "librefall://instance", &error);
-	g_assert_no_error(error);
-	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(instance), "instance"), ==, "fixture");
-	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(instance), "socket"), ==, f->path);
+	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(own), "instance"), ==, "fixture");
+	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(own), "socket"), ==, f->path);
+	g_assert_true(json_object_get_boolean_member(json_node_get_object(own), "commands"));
 
 	/* --- an unknown URI is an error to the client and to C --- */
 	none = read_resource(f, "librefall://treasure", &error);
@@ -851,6 +868,9 @@ test_resources(
 	direct = lf_mcp_server_read_resource(f->mcp, "librefall://treasure", &error);
 	g_assert_null(direct);
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+
+	lf_mcp_server_set_registry(f->mcp, NULL);
+	lf_control_set_session(control, NULL);
 }
 
 static void
@@ -965,13 +985,11 @@ test_notifications(
 	lf_session_post_message(f->session, "The rat bites you.");
 	g_assert_true(spin_until(has_message_event, f));
 	g_assert_true(spin_until(has_messages_update, f));
+	/* without the command layer the command resources do not read */
 	messages = read_resource(f, "librefall://messages", &error);
-	g_assert_no_error(error);
-	events = json_object_get_array_member(json_node_get_object(messages), "messages");
-	g_assert_cmpuint(json_array_get_length(events), >=, 1);
-	last = json_array_get_object_element(events, json_array_get_length(events) - 1);
-	g_assert_cmpstr(json_object_get_string_member(last, "text"), ==, "The rat bites you.");
-	g_assert_cmpstr(json_object_get_string_member(last, "kind"), ==, "message");
+	g_assert_null(messages);
+	g_assert_nonnull(error);
+	g_clear_error(&error);
 
 	/* --- a hook point the server listens to becomes an event too --- */
 	{
@@ -1020,12 +1038,9 @@ test_notifications_registry(
 	Fx            *f,
 	gconstpointer  data
 ){
-	g_autoptr(GError) error = NULL;
-	g_autoptr(JsonNode) messages = NULL;
 	g_autoptr(McpToolResult) all = NULL;
 	g_autoptr(JsonNode) page = NULL;
 	JsonArray *events;
-	JsonArray *lines;
 	JsonObject *payload;
 	guint i;
 
@@ -1076,16 +1091,6 @@ test_notifications_registry(
 		g_assert_true(g_str_equal(kind, "item-picked-up") || g_str_equal(kind, "messages") ||
 		              g_str_equal(kind, "chat"));
 	}
-
-	/* librefall://messages reads both topics */
-	messages = read_resource(f, "librefall://messages", &error);
-	g_assert_no_error(error);
-	lines = json_object_get_array_member(json_node_get_object(messages), "messages");
-	g_assert_cmpuint(json_array_get_length(lines), ==, 2);
-	g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines, 0), "text"), ==,
-	                "You feel rested.");
-	g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines, 1), "kind"), ==, "chat");
-	g_assert_cmpstr(json_object_get_string_member(json_array_get_object_element(lines, 1), "from"), ==, "wren");
 }
 
 /* a second game on a live socket is refused; a dead game's file is replaced */
