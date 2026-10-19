@@ -875,8 +875,16 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v1-tamsin.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	/* character 1 -> 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 2);
+	/* format 3 -> 4 (the M17 integration: U17.1 wrote format 3), then
+	 * character 1 -> 2 -> 3 */
+	g_assert_cmpuint(steps, ==, 3);
+	{
+		g_autoptr(LrgSaveDocument) moved = NULL;
+
+		moved = lrg_save_document_new_from_variant(converted, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(lrg_save_document_get_format_version(moved), ==, LF_SERVER_STATE_FORMAT);
+	}
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -900,7 +908,7 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v2-ilse.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -932,7 +940,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v1-crypt.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -972,7 +980,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v2-hold.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -1024,7 +1032,7 @@ test_world_records(void)
 	stored = load_fixture("v3/world-v1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	{
 		g_autoptr(GVariant) clock = NULL;
 		g_autoptr(GVariant) receipts = NULL;
@@ -1053,7 +1061,7 @@ test_world_records(void)
 	stored = load_fixture("v3/cloud-v1-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	cloud = section(converted, "cloud", &version);
 	g_assert_cmpuint(version, ==, 2);
 	slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));

@@ -6,7 +6,7 @@
  *
  * The policy is checked without applying it (which paths are readable,
  * which writable, the network, the bubblewrap command line); the sandbox
- * itself is applied in forked child processes, since it cannot be undone: a Lua mod loaded before the lock writes its saved
+ * itself is applied in child processes, since it cannot be undone: a Lua mod loaded before the lock writes its saved
  * variables but can neither write the configuration nor start a program,
  * the process cannot exec, write outside the saves and saved variables or
  * open IP sockets, and still reads ARENA2.  The server's policy binds only
@@ -16,15 +16,30 @@
  * over TLS while it can neither bind another port, write outside its
  * store's directory nor start a program.  Cases that need Landlock skip on
  * a kernel without it.
+ *
+ * Every child is a freshly executed process of this binary running one
+ * child test ("-p /sandbox/...-child"), never a fork() of the test
+ * process: the test process has GLib's threads by then (the worker, the
+ * GTask pool, GIO), and a forked copy that runs GLib code can block for
+ * ever on a lock one of those threads held at the fork (one such child
+ * was found in a futex, its parent gone, an hour later).  A child dies
+ * with the test process (PR_SET_PDEATHSIG), ends itself after
+ * CHILD_SECONDS (alarm()), and the test process kills a child that runs
+ * past its deadline and fails.  The only fork() left is try_exec()'s,
+ * whose child calls nothing but execve() and _exit().
  */
 
 #include <librefall.h>
 #include <libregnum.h>
 
+#include "fixtures/lf-test-data.h"
+
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/prctl.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -60,18 +75,22 @@ try_create(const gchar *path)
 	return 0;
 }
 
-/* execve() in a forked child: the errno it failed with, -1 if it ran */
+/*
+ * execve() in a forked child: the errno it failed with, -1 if it ran.
+ * The caller has threads, so the forked child calls only async-signal
+ * safe functions (execve(), _exit()); its arguments are made before the
+ * fork.
+ */
 static gint
 try_exec(void)
 {
+	char *args[] = { (char *)"/bin/true", NULL };
+	char *env[] = { NULL };
 	pid_t pid;
 	gint status = 0;
 
 	pid = fork();
 	if (pid == 0) {
-		char *args[] = { (char *)"/bin/true", NULL };
-		char *env[] = { NULL };
-
 		execve("/bin/true", args, env);
 		_exit(errno);
 	}
@@ -81,30 +100,137 @@ try_exec(void)
 	return WEXITSTATUS(status) == 0 ? -1 : WEXITSTATUS(status);
 }
 
+/* --- child processes --- */
+
+/* the child test a process of this binary runs ("/sandbox/game-child") */
+#define CHILD_ENV "LF_TEST_SANDBOX_CHILD"
+/* the test process's pid, which the child checks is still its parent */
+#define PARENT_ENV "LF_TEST_SANDBOX_PARENT"
+/* the longest a child may run, and the parent waits for it */
+#define CHILD_SECONDS (120)
+
 /*
- * run_forked:
- * Runs @body in a forked child and asserts it exited 0.  Applying the
- * sandbox cannot be undone, so it only ever happens in the child; the
- * test process stays free to clean up its temporary directories.
+ * child_guard:
+ * The first thing a child test does: it dies with the test process
+ * (an assertion there, a kill), even when that went before the guard
+ * was set, and ends itself after CHILD_SECONDS (SIGALRM's default
+ * action), so no child can outlive its test or hang for ever.
  */
 static void
-run_forked(void (*body)(void))
+child_guard(void)
 {
-	pid_t pid;
-	gint status = 0;
+	const gchar *parent;
+	guint64 pid;
 
-	pid = fork();
-	g_assert_cmpint(pid, >=, 0);
-	if (pid == 0) {
-		body();
-		_exit(0);
+	pid = 0;
+	(void)prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+	parent = g_getenv(PARENT_ENV);
+	if (parent == NULL || !g_ascii_string_to_unsigned(parent, 10, 1, G_MAXINT, &pid, NULL) ||
+	    getppid() != (pid_t)pid)
+		_exit(3);
+	alarm(CHILD_SECONDS);
+}
+
+/*
+ * child_leave:
+ * The last thing a passing child test does.  A sandboxed process cannot
+ * be inspected by LeakSanitizer's exit check (it needs /proc and
+ * ptrace), and the test's isolated directories are the parent's to
+ * remove: leave at once; a failed check has aborted already.
+ */
+static void
+child_leave(void)
+{
+	fflush(stdout);
+	fflush(stderr);
+	_exit(0);
+}
+
+/*
+ * spawn_child:
+ * Starts this binary on the child test @path in a fresh process, with
+ * @name=@value in its environment when @name is not %NULL.  The child's
+ * isolated directories (G_TEST_OPTION_ISOLATE_DIRS) are below this
+ * process's G_TEST_TMPDIR, which g_test_run() removes.
+ */
+static GPid
+spawn_child(
+	const gchar *path,
+	const gchar *name,
+	const gchar *value
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *exe = NULL;
+	g_autofree gchar *parent = NULL;
+	g_auto(GStrv) envp = NULL;
+	const gchar *argv[4];
+	GPid pid;
+
+	exe = g_file_read_link("/proc/self/exe", &error);
+	g_assert_no_error(error);
+	argv[0] = exe;
+	argv[1] = "-p";
+	argv[2] = path;
+	argv[3] = NULL;
+	parent = g_strdup_printf("%d", (gint)getpid());
+	envp = g_get_environ();
+	envp = g_environ_setenv(envp, CHILD_ENV, path, TRUE);
+	envp = g_environ_setenv(envp, PARENT_ENV, parent, TRUE);
+	if (name != NULL)
+		envp = g_environ_setenv(envp, name, value, TRUE);
+	g_assert_true(g_spawn_async(NULL, (gchar **)argv, envp, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
+	                            &pid, &error));
+	g_assert_no_error(error);
+	return pid;
+}
+
+/*
+ * wait_child:
+ * Waits at most CHILD_SECONDS for @pid and asserts it exited 0; a child
+ * still running then is killed and the test fails (never a hang).
+ */
+static void
+wait_child(
+	GPid         pid,
+	const gchar *what
+){
+	gint64 deadline;
+	gint status;
+	pid_t got;
+
+	status = 0;
+	deadline = g_get_monotonic_time() + (gint64)CHILD_SECONDS * G_USEC_PER_SEC;
+	for (;;) {
+		got = waitpid(pid, &status, WNOHANG);
+		if (got == pid)
+			break;
+		if (got < 0 && errno != EINTR)
+			g_error("%s: waitpid: %s", what, g_strerror(errno));
+		if (g_get_monotonic_time() > deadline) {
+			kill(pid, SIGKILL);
+			(void)waitpid(pid, &status, 0);
+			g_spawn_close_pid(pid);
+			g_error("%s ran past %d s: killed", what, CHILD_SECONDS);
+		}
+		g_usleep(10000);
 	}
-	g_assert_cmpint(waitpid(pid, &status, 0), ==, pid);
+	g_spawn_close_pid(pid);
 	if (WIFSIGNALED(status))
-		g_error("the sandboxed child died of signal %d (an assertion failed: see above)",
-		        WTERMSIG(status));
+		g_error("%s died of signal %d (an assertion failed: see above)", what, WTERMSIG(status));
 	g_assert_true(WIFEXITED(status));
 	g_assert_cmpint(WEXITSTATUS(status), ==, 0);
+}
+
+/*
+ * run_child:
+ * Runs the child test @path in a fresh process and asserts it passed.
+ * Applying the sandbox cannot be undone, so it only ever happens in the
+ * child.
+ */
+static void
+run_child(const gchar *path)
+{
+	wait_child(spawn_child(path, NULL, NULL), path);
 }
 
 static gboolean
@@ -437,7 +563,7 @@ test_apply_game(void)
 		g_test_skip("the kernel has no Landlock");
 		return;
 	}
-	run_forked(game_child);
+	run_child("/sandbox/game-child");
 }
 
 /* a loopback TCP socket bound to @port: its fd, or -errno */
@@ -533,7 +659,7 @@ test_apply_server(void)
 		g_test_skip("Landlock TCP port rules need ABI 4 (Linux 6.7)");
 		return;
 	}
-	run_forked(server_child);
+	run_child("/sandbox/server-child");
 }
 
 /* --- librefall-server --sandbox (M16): a real realm server --- */
@@ -661,9 +787,10 @@ server_paths_init(
  * neither bind another port, write outside the store's directory nor
  * start a program.  A forked child of the test process would inherit
  * GLib's thread pool state without its threads (the TLS handshake hangs).
+ * Run by test_realm_child(), the child test.
  */
 static void
-test_realm_child(void)
+realm_child(void)
 {
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfServerConfig) config = NULL;
@@ -748,12 +875,6 @@ test_realm_child(void)
 	g_assert_true(g_variant_lookup(stats, "logins", "t", &logins));
 	g_assert_cmpuint(logins, >=, 1);
 	server_paths_clear(&paths);
-	/* a sandboxed process cannot be inspected by LeakSanitizer's exit
-	 * check (it needs /proc and ptrace): leave without it, as the forked
-	 * children above do; a failed check above has aborted already */
-	fflush(stdout);
-	fflush(stderr);
-	_exit(0);
 }
 
 static void
@@ -762,14 +883,10 @@ test_apply_realm_server(void)
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfOnlineClient) client = NULL;
 	g_autofree gchar *dir = NULL;
-	g_autofree gchar *exe = NULL;
 	g_autofree gchar *port_file = NULL;
-	g_auto(GStrv) envp = NULL;
 	ServerPaths paths;
-	const gchar *argv[4];
 	guint64 port;
 	GPid pid;
-	gint status = 0;
 	gint64 deadline;
 
 	if (lrg_sandbox_get_landlock_abi() < 4) {
@@ -789,18 +906,9 @@ test_apply_realm_server(void)
 		return;
 	}
 
-	/* the server in a fresh process of this binary */
-	exe = g_file_read_link("/proc/self/exe", &error);
-	g_assert_no_error(error);
-	argv[0] = exe;
-	argv[1] = "-p";
-	argv[2] = "/sandbox/realm-child";
-	argv[3] = NULL;
-	envp = g_get_environ();
-	envp = g_environ_setenv(envp, REALM_CHILD_ENV, dir, TRUE);
-	g_assert_true(g_spawn_async(NULL, (gchar **)argv, envp, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
-	                            &pid, &error));
-	g_assert_no_error(error);
+	/* the server in a fresh process of this binary (it dies with this
+	 * one if a check below fails) */
+	pid = spawn_child("/sandbox/realm-child", REALM_CHILD_ENV, dir);
 
 	/* its port, written once it is sandboxed */
 	port_file = g_build_filename(paths.state, "port", NULL);
@@ -837,11 +945,35 @@ test_apply_realm_server(void)
 		g_usleep(1000);
 	}
 
-	g_assert_cmpint(waitpid(pid, &status, 0), ==, pid);
-	g_spawn_close_pid(pid);
-	g_assert_true(WIFEXITED(status));
-	g_assert_cmpint(WEXITSTATUS(status), ==, 0);
+	wait_child(pid, "/sandbox/realm-child");
 	server_paths_clear(&paths);
+	lf_td_rm_rf(dir);
+}
+
+/* the child tests: only in the processes run_child() and
+ * test_apply_realm_server() start */
+static void
+test_game_child(void)
+{
+	child_guard();
+	game_child();
+	child_leave();
+}
+
+static void
+test_server_child(void)
+{
+	child_guard();
+	server_child();
+	child_leave();
+}
+
+static void
+test_realm_child(void)
+{
+	child_guard();
+	realm_child();
+	child_leave();
 }
 
 gint
@@ -861,9 +993,11 @@ main(
 	g_test_add_func("/sandbox/apply/server", test_apply_server);
 	g_test_add_func("/sandbox/server-policy-for", test_server_policy_for);
 	g_test_add_func("/sandbox/apply/realm-server", test_apply_realm_server);
-	/* the server's side of /sandbox/apply/realm-server, only in the
-	 * process that test starts */
-	if (g_getenv(REALM_CHILD_ENV) != NULL)
+	/* the children's sides, only in the processes the tests start */
+	if (g_getenv(CHILD_ENV) != NULL) {
+		g_test_add_func("/sandbox/game-child", test_game_child);
+		g_test_add_func("/sandbox/server-child", test_server_child);
 		g_test_add_func("/sandbox/realm-child", test_realm_child);
+	}
 	return g_test_run();
 }
