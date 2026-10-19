@@ -254,7 +254,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U10.2 / U10.5: an accelerated journey carries the player along the route through walls — not through the capsule
 - U10.2 / U10.5: Basic Roads' rivers and streams not generated (and M14 landforms add no river beds) — terrain work
 - U10.2: road painter's tiles never compared with Basic Roads' art on screen — visual check
-- U10.3 / U10.5: following steeds walk straight with no collision or path finding; horses do not fight or get hurt — could use M12's navigator
+- U10.3 / U10.5: following steeds do not path round a block (a local turn only); horses do not fight or get hurt — the path is the exterior planner's (G7 seam); a horse fighting needs a combat body for a steed and a steed save v2 (health), not built by G2 (G2 closed the collision: =lf_steed_avoid()=, test =test-gaps-nav-npcs= "steed-avoid")
 - U10.4 / U10.5: parkour simplifications (no crack scans, no shimmy along eaves, no wall run, no climbing gate, no camera feel or sounds, free climb from the ground only) — [[file:../physics/parkour.org][physics/parkour.org]]
 - U10.4: the running roof-to-roof leap is covered only by unit tests on real data — Daggerfall's roofs stand far apart
 - U10.5: keypad and Pause defaults need a rebind on keyboards without them — every letter/digit/F-key is taken
@@ -282,19 +282,16 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 
 ** M12 ([[file:m12-contract.org][m12-contract.org]])
 
-- U12.1 / U12.6: ladder links baked but off — =lf_nav_mesh_set_ladders_enabled()= is never called; walkers have no ladder climb
 - U12.1 / U12.6: =ai.navigation= applies to the next space entered — design
 - U12.1: a door's closed-pose box may not gate a far-off doorway — none seen; theoretical
 - U12.2 / U12.6: spells do not wear poise; enemies have no weapon techniques of their own; the tell is a sprite tint — scope
 - U12.2: walking townspeople's flats keep their first prop-index position — size threshold keeps most out
-- U12.3 / U12.6: revenants have no learned habits, weakness, last stand or signature blow; a spared ally does not join as a companion; the band does not scatter when the leader falls — DFO's later feud arc; companion could use M17's =LfActor=
-- U12.3: a revenant's flight runs straight unless a tactic's walk takes the navigator — partial after U12.6
+- U12.3 / U12.6: revenants have no learned habits, weakness, last stand or signature blow; the band does not scatter when the leader falls — DFO's later feud arc (G2 closed the companion part: with =foes.revenant-companion= a spared ally fights at the player's side as a bot-driven companion, =lf_revenants_get_ally_count()=)
 - U12.3: the automatic lair claim tested only on synthetic summaries — needs a claimable dungeon in the test world
 - U12.3: nothing replicated online — no online revenants
 - U12.4 / U12.6: the watch has no HUD message or sound, defends streets only, does not tell quest foes apart — scope
 - U12.4: online only the local player's monsters bring defenders — M19 U19.3 adds a server town watch for raids only (seam)
 - U12.5 / U12.6: the delve board is a key and a window (no board model in towns, no world-data entrances) — needs placement
-- U12.5 / U12.6: the delve companion walks straight at the player — not on the walk grid / navigator, nor on M17's =LfActor= (no actor use in =src/delves/=)
 - U12.5: rewards go straight into the pack (no chest); the objective counts walk-grid-reachable foes only; the keeper is a promoted foe, no hand-made bosses; =set_best_tier()= lets scripts skip tiers; a save inside a delve restarts the run — design / scope
 - U12.6: the HUD's message lines run over the target frame when several stack — layout
 - U12.6: no window scripts for tactics, the watch or delves — only =m12-revenants.lua= exists (play scripts =m12-tactics=, =m12-delves= do)
@@ -307,9 +304,8 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U13.3 / U13.10 / U13.11: hunts happen in the wilderness only; a nightmare death is undone by a reload; the board is a key (no popup or object); rumours at the board only; torment minions wait; vendor armour random slot — "not gaps of the roadmap's text" (U13.11)
 - U13.4 / U13.10 / U13.11: the plane uses the town's climate textures, red from the grade only — art
 - U13.4: the compass shows no gate or boss mark offline — M19 U19.3 adds =HudCompassRaidMark= for online raids only
-- U13.5 / U13.10 / U13.11: NPC staff do not stand in their business — M18 U18.3 lists placing staff NPCs in shared interiors as an M17 seam, not done
 - U13.5: the furniture catalog's model ids beyond the bed and chest not checked against the data — data check
-- U13.6 / U13.10: caravans and parties walk pixel centres off the painted bends; bodies do not collide or path; only the caravan trades; its purse does not cap; sleepers lie hidden; tavern patrons stand; no watch roles placed in towns — scope
+- U13.6 / U13.10: caravans and parties walk pixel centres off the painted bends (the painter's arms run centre to edge and corner, so the mismatch needs a real-data comparison G2 did not make); only the caravan trades; its purse does not cap; sleepers lie hidden and tavern patrons stand (no lying or sitting billboards: a drawing change); bodies do not path round a block — scope (G2 closed: bodies keep clear of walls from their leader, =keep_clear()=; the watch patrols with =living.schedules=, =lf_living_watch_on_patrol()=)
 - U13.7 / U13.10: provisions are a pack, not inventory items; no survival window — no custom item templates
 - U13.7: animal bodies give no meat; interior fireplaces that are models do not count; the menus' region groups approximate — scope
 - U13.8 / U13.10: guards exist only when the watch is called — Daggerfall has no wandering guards (by design)
@@ -385,8 +381,7 @@ Only the items not on the gaps unit's list.
 - U17.1: realm journeys price without the player's horse, cart, owned ship or guild discounts — the realm cannot see them
 - U17.1: the realm weather can differ for a moment at a day's turn — client clock vs the =weather= message
 - U17.1: a realm container is opened at 2.9 units; a pile window opened before contents arrive shows empty — latency
-- U17.2: companions looted nothing in the play run (GTest covers it); no line of sight in the brain's perception; the player actor fights in melee only and does not rest; companions' gear fixed, heal only with the brain's spell — scope
-- U17.2: the U12.5 delve companion does not plug into =LfActor= / =LfBotParty= — no actor use in =src/delves/=
+- U17.2: companions looted nothing in the play run (GTest covers it; not rerun by G2: the play run needs real data); the player actor fights in melee only; companions' gear fixed, heal only with the brain's spell — scope (G2 closed: bots perceive by line of sight in a session, =in_sight()= in =lf-bot.c=; the player actor rests through =lf_rest_start()=, =lf_player_actor_get_rests()=)
 - U17.3: the =/bots= slash parsing has no test of its own; no window script — coverage
 - U17.5: real-data numbers vary between runs (smoke asserts floors) — test design
 - U17.5 / U17.4: no window or play script for server combat — server-side, covered headless
@@ -423,12 +418,22 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - M16: datagram transport (DTLS over UDP with TLS fallback) — not built, by decision: libregnum's =LrgMmoDatagram= is mutual DTLS and needs a client certificate per player, which the server would have to issue after the TLS log-in (short-lived, bound to the account), and the 20 Hz room state fits the TLS stream ([[file:../online/architecture.org][online/architecture.org]]).  It needs that issuing step, a session token tying the channel to the stream, and the fallback when UDP is blocked.
 - M16: rooms are one map pixel each — interest across a pixel border needs both pixels' positions in one frame, and an exterior room's frame is the pixel's scene origin anchored where the player entered (the client's overworld decides it); the server has no overworld to convert a neighbour's position.  It needs a fixed per-pixel anchor on the wire, after server-run exteriors.
 - M17: exteriors are not server-run — the server's session source builds dungeon and interior plans; an exterior needs the server to read ARENA2's blocks and terrain heights for a pixel and a fixed frame for it (see the rooms item above).  The exterior gather spots and skinning of M18 wait on it (below).
-- M17: foes and bots do not climb ladders or swim on the server — the walk mesh (=LrgNavLevel=) bakes floors only; ladders need off-mesh links and water a swim volume in libregnum's nav level, and room plans carry no ladder or water tags.
 - M17: Daggerfall's guild and renown titles on realm characters — the realm character has no guild memberships or ranks; only M19's PvP titles exist.
 - M18: buy orders and bulk listings on the market — not built: a buy order is a standing bid with escrowed coins that sales of the kind must fill (a new =LrgMmoMarket= lot shape and a matching pass at every listing), and bulk listings a stack split per sale; both need new market actions and window rows.
 - M18: exterior gather spots are checked only as place plus reach, and skinning not at all — the realm cannot see exterior nodes or a beast's body outside realm-run rooms (server-run exteriors above).
-- M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets.
 - M18: no window script against a live realm — =tests/window/run-window.sh= starts only the game and =lf.online= has no log-in function; it needs the runner to start an isolated =librefall-server= for a script that asks for one and a scripted log-in.
+
+* (e) Closed by the gaps pass
+
+** G2: navigation, non-combatants and followers (=feat/gaps-nav-npcs=)
+
+- M17: foes and bots do not climb ladders or swim on the server — the walk mesh (=LrgNavLevel=) bakes floors only; ladders need off-mesh links and water a swim volume in libregnum's nav level, and room plans carry no ladder or water tags. — closed: libregnum =LrgNavLevel= gained ladders (=lrg_nav_level_add_ladder()=: off-mesh links with =LRG_NAV_LEVEL_LADDER_TAG=), swim volumes (=lrg_nav_level_add_water()=: the surface walkable, the box the water area), =lrg_nav_level_find_path_full()= (climbs, swims), =is_ladder_leg()=, =in_water()=; room plans carry =ladders= and =water= (the session source reads the ladder-tagged triangles and each block's water plane), the plan check refuses malformed ones; foes path climbing and swimming at =LF_SERVER_COMBAT_CLIMB_FACTOR= / =SWIM_FACTOR= of their speed (aquatic foes stay in the water, =LfServerCombatStats= =climbs= / =swims=), bots too (=lf_server_world_leg_factor()=, a ladder top is reached at its height). [[file:../online/combat.org][online/combat.org]]; tests =test-server-combat= "ladders", "water", "terrain-check", libregnum =test-nav-level= "ladders", "water".
+- U12.1 / U12.6: ladder links baked but off — =lf_nav_mesh_set_ladders_enabled()= is never called; walkers have no ladder climb — closed: option =ai.climb-ladders= (off: classic) switches the mesh's ladder links through =lf_navigator_ensure_for_world()=; =LfEnemyAi= climbs a ladder leg of its path kinematically (foes and =LfBodyActor= companions; =lf_enemy_ai_is_climbing()=, =lf_enemy_ai_get_climb_count()=, =lf_nav_mesh_is_ladder_leg()=). [[file:../entity/navigation.org][entity/navigation.org]]; test =test-gaps-nav-npcs= "ladder-climb".
+- M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets. — closed: appended entity kinds =npc= and =prop=; plans carry =npcs= (look) and =props= (model), published when the room wakes and listed by the room description; the estate publishes each open business's hires as =npc= entities in its interior room while players are there (=lf_server_estate_get_staff_shown()=); clients stand them as static people with that look and draw props with their models (=follow_figures()=). Left: the realm keeps no record of a player's placed furniture (the offline =LfEstate= does), so props come from plans (sources, mods) only. [[file:../online/world.org][online/world.org]]; tests =test-server-combat= "figures", =test-online-estate= "business-staff".
+- U13.5 / U13.10 / U13.11: NPC staff do not stand in their business — M18 U18.3 lists placing staff NPCs in shared interiors as an M17 seam, not done — closed: entering the property places one static person per hire (=lf_staff_npc_new()=, =lf_staff_npc_spot()= round the shopkeeper; =src/estate/lf-staff-npcs.c=). [[file:../economy/business.org][economy/business.org]]; test =test-estate= "business-staff".
+- U12.5 / U12.6: the delve companion walks straight at the player — not on the walk grid / navigator, nor on M17's =LfActor= (no actor use in =src/delves/=) — closed: its figure is an =LfBodyActor= driven by a guest bot of the session's =LfBots= (=lf_bots_add_guest()=, the delve role's bot role): it walks the navigator, perceives, fights, loots and rests; downed, the brain holds. [[file:../delves/delves.org][delves/delves.org]]; =test-delves= passes unchanged.
+- U17.2: the U12.5 delve companion does not plug into =LfActor= / =LfBotParty= — no actor use in =src/delves/= — closed: see the U12.5 item above (=lf_bots_add_guest()=).
+- U12.3: a revenant's flight runs straight unless a tactic's walk takes the navigator — partial after U12.6 — closed: in dungeons and interiors the flight runs a navigator path to the reachable floor nearest a point 12 m away from the player, replanned every second (=flee_by_navigator()=); outside, the straight run. [[file:../entity/revenants.org][entity/revenants.org]]; =test-revenants= passes.
 
 * Merged branches' seams (M18/M19/M21)
 
