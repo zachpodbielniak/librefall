@@ -52,6 +52,8 @@ struct _LfSteeds {
 	gboolean         journey_cart;
 
 	gboolean         restored;      /* the section was read in this load */
+	gdouble          combat_clock;  /* G2: seconds since the horses' last fight round */
+	guint            kicks;         /* G2: kicks the horses dealt */
 	gboolean         reconciling;   /* our own inventory changes */
 	gboolean         yards_placed;
 

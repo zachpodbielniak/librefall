@@ -35,6 +35,9 @@
 #include <math.h>
 #include <string.h>
 
+/* G2: a foe this close is heard: noticed without a line of sight */
+#define HEAR_RADIUS (8.0f)
+
 /* a foe within this many metres counts as near (flee, rest, loot) */
 #define THREAT_RADIUS (10.0f)
 
@@ -384,13 +387,16 @@ foe_target(
 	return lf_actor_get_foe_target(self->actor, foe);
 }
 
-/* a body that fights at range (bows) */
+/* a body that fights at range (bows; G2: the player with a bow or a spell) */
 static gboolean
 is_ranged(LfBot *self)
 {
 	LfEntity *body;
 	const LfMobileEnemy *definition;
 
+	/* G2: the driven player with a bow or a spell at range */
+	if (LF_IS_PLAYER_ACTOR(self->actor))
+		return lf_player_actor_get_range(LF_PLAYER_ACTOR(self->actor)) > 0.0f;
 	body = my_body(self);
 	if (body == NULL || !LF_IS_ENEMY(body))
 		return FALSE;
@@ -518,9 +524,54 @@ is_foe(
 }
 
 /*
+ * in_sight:
+ * The gaps unit (G2): in a session a foe is perceived only when a line
+ * from an eye at @from (feet) to its chest is clear of the space's walls
+ * (the collision world): a foe behind a wall is not noticed until it
+ * shows itself or fights the party.  A server body's senses are its
+ * actor's (lf_actor_list_bodies() lists only what it sees), and without
+ * a collision world everything is in sight.
+ */
+static gboolean
+in_sight(
+	LfBot        *self,
+	const gfloat *from,
+	LfEntity     *entity
+){
+	LfSession *session;
+	LfWorld *world;
+	LfCollisionWorld *collision;
+	gfloat eye[3];
+	gfloat chest[3];
+	gfloat direction[3];
+	gfloat length;
+	guint k;
+
+	session = lf_actor_get_session(self->actor);
+	world = session != NULL ? lf_session_get_world(session) : NULL;
+	collision = world != NULL ? lf_world_get_collision(world) : NULL;
+	if (collision == NULL)
+		return TRUE;
+	memcpy(eye, from, sizeof(eye));
+	eye[1] += 1.5f;
+	lf_entity_get_position(entity, chest);
+	chest[1] += 1.0f;
+	for (k = 0; k < 3; k++)
+		direction[k] = chest[k] - eye[k];
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+	if (length < 1e-3f)
+		return TRUE;
+	for (k = 0; k < 3; k++)
+		direction[k] /= length;
+	/* the foe's own body is no wall: stop a little short of its chest */
+	return !lf_collision_world_raycast(collision, eye, direction, MAX(length - 0.5f, 0.0f), NULL);
+}
+
+/*
  * perceive:
  * The foes noticed: perceived (within the sense radius of the bot or
- * its leader, at most 6 m above or below) for at least the reaction
+ * its leader, at most 6 m above or below, and in sight of the one that
+ * is near it unless it fights the party: G2) for at least the reaction
  * time.  Foes no longer perceived are forgotten, so one that comes back
  * takes the reaction time again.
  */
@@ -549,6 +600,7 @@ perceive(
 		LfEntity *entity;
 		gfloat position[3];
 		gboolean near;
+		gboolean known;
 		gint64 load_id;
 		gdouble *first;
 
@@ -556,10 +608,27 @@ perceive(
 		if (entity == NULL || !is_foe(self, entity))
 			continue;
 		lf_entity_get_position(entity, position);
-		near = flat_distance(position, feet) <= LF_BOT_SENSE_RADIUS && fabsf(position[1] - feet[1]) <= 6.0f;
+		/* G2: a foe already perceived stays so while in the radius (a
+		 * corner does not make the brain forget it); a new one must be
+		 * heard (near) or seen */
+		load_id = (gint64)lf_entity_get_load_id(entity);
+		known = g_hash_table_contains(self->seen, &load_id);
+		near = flat_distance(position, feet) <= LF_BOT_SENSE_RADIUS && fabsf(position[1] - feet[1]) <= 6.0f &&
+		       (known || flat_distance(position, feet) <= HEAR_RADIUS || in_sight(self, feet, entity));
 		if (!near && leader_feet != NULL)
 			near = flat_distance(position, leader_feet) <= LF_BOT_SENSE_RADIUS &&
-			       fabsf(position[1] - leader_feet[1]) <= 6.0f;
+			       fabsf(position[1] - leader_feet[1]) <= 6.0f &&
+			       (known || flat_distance(position, leader_feet) <= HEAR_RADIUS ||
+			        in_sight(self, leader_feet, entity));
+		/* one that fights the party is noticed wherever it stands in reach of the senses */
+		if (!near) {
+			LfEntity *target;
+
+			target = foe_target(self, entity);
+			near = target != NULL && is_friend(self, target) &&
+			       (flat_distance(position, feet) <= LF_BOT_SENSE_RADIUS ||
+			        (leader_feet != NULL && flat_distance(position, leader_feet) <= LF_BOT_SENSE_RADIUS));
+		}
 		if (!near)
 			continue;
 		load_id = (gint64)lf_entity_get_load_id(entity);

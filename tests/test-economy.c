@@ -372,8 +372,18 @@ test_shop_trade(
 	g_ptr_array_add(basket, blade);
 	price = lf_trade_get_total_price(t->session, basket, LF_TRADE_MODE_SELL, 10, 0);
 	gold = lf_entity_get_gold(LF_ENTITY(t->player));
+	/* G2: a merchant with a purse too small cannot buy; one that can pays from it */
+	g_assert_cmpint(lf_shop_get_purse(shop), ==, -1);
+	lf_shop_set_purse(shop, price - 1);
+	g_assert_false(lf_shop_sell(shop, t->session, basket, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, gold);
+	lf_shop_set_purse(shop, price + 5);
 	g_assert_true(lf_shop_sell(shop, t->session, basket, &error));
 	g_assert_no_error(error);
+	g_assert_cmpint(lf_shop_get_purse(shop), ==, 5);
+	lf_shop_set_purse(shop, -1);
 	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, gold + price);
 	g_assert_true(lf_item_collection_contains(stock, blade));
 	g_assert_cmpuint(t->sold->len, ==, 1);

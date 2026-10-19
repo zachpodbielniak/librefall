@@ -158,6 +158,26 @@ lf_bots_add(
 );
 
 /**
+ * lf_bots_add_guest:
+ * @self: an #LfBots
+ * @actor: the actor of a companion the game brings itself (a delve's)
+ * @role: its role
+ *
+ * The gaps unit (G2): a brain on @actor in the offline party whatever
+ * `bots.enabled` and `bots.companions` say: the bots run while a guest
+ * is among them.  Guests are never saved; their owner removes them
+ * (lf_bots_remove()).
+ *
+ * Returns: (transfer none): the bot
+ */
+LfBot *
+lf_bots_add_guest(
+	LfBots    *self,
+	LfActor   *actor,
+	LfBotRole  role
+);
+
+/**
  * lf_bots_remove:
  * @self: an #LfBots
  * @id: a bot's id

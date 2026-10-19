@@ -84,6 +84,8 @@ typedef struct {
 	gfloat   width;
 	gfloat   height;
 	gboolean action;         /* a ShowText flat: the activation runs it */
+	gint     pose_model;     /* G2: the lying mesh's scene model + 1, 0 for none */
+	gboolean seated;         /* G2: a patron on a seat */
 } Body;
 
 /* a quest person kept across visits (lf_npc_set_quest_person) */
@@ -120,6 +122,8 @@ struct _LfNpcManager {
 	guint               max_population;
 	gdouble             population_timer;
 	guint64             next_mobile;
+	guint               lying;        /* G2: sleepers laid on beds so far */
+	guint               seated;       /* G2: patrons seated so far */
 
 	LfNpcDrawFunc       draw_func;    /* M14: the Morrowind bodies, nullable */
 	gpointer            draw_data;
@@ -305,9 +309,14 @@ hide_flat(
 	LfScene *scene;
 
 	body = (Body *)g_hash_table_lookup(self->bodies, npc);
-	if (body == NULL || !body->has_flat)
+	if (body == NULL)
 		return;
 	scene = body_scene(self, body);
+	/* G2: a sleeper's lying mesh goes with it */
+	if (scene != NULL && body->pose_model > 0 && (guint)(body->pose_model - 1) < lf_scene_get_model_count(scene))
+		lf_scene_set_model_visible(scene, (guint)(body->pose_model - 1), FALSE);
+	if (!body->has_flat)
+		return;
 	if (scene != NULL && body->flat_index < lf_scene_get_flat_count(scene))
 		lf_scene_set_flat_visible(scene, body->flat_index, FALSE);
 }
@@ -751,6 +760,8 @@ place_patrons(
 		guint index;
 		guint64 load_id;
 		Body *body;
+		gboolean seated;
+		gfloat seat_y;
 
 		like = &people[(attempt * 7u + (guint)building_key) % n_people];
 		record_to_engine(like->x_pos, like->y_pos, like->z_pos, base);
@@ -760,8 +771,16 @@ place_patrons(
 		at[1] = base[1];
 		at[2] = base[2] + sinf(angle) * radius;
 
-		/* --- open floor, level with the person's, nothing in between --- */
-		if (collision != NULL) {
+		/* --- G2: a seat (a chair's, a bench's top) first; else open floor,
+		 * level with the person's; nothing in between --- */
+		seated = FALSE;
+		if (collision != NULL && lf_living_find_seat(collision, at, base[1], &seat_y)) {
+			seated = TRUE;
+			at[1] = seat_y;
+		} else if (collision != NULL && attempt < wanted * 6u) {
+			continue;   /* the first tries look for seats only */
+		}
+		if (collision != NULL && !seated) {
 			from[0] = at[0];
 			from[1] = base[1] + 1.0f;
 			from[2] = at[2];
@@ -769,6 +788,8 @@ place_patrons(
 			    fabsf(from[1] - hit.distance - base[1]) > 0.3f)
 				continue;
 			at[1] = from[1] - hit.distance;
+		}
+		if (collision != NULL) {
 			from[0] = base[0];
 			from[1] = base[1] + 1.0f;
 			from[2] = base[2];
@@ -784,9 +805,22 @@ place_patrons(
 		if (is_dead_id(self, load_id))
 			continue;
 		index = lf_scene_get_flat_count(scene);
-		if (!lf_scene_add_flat(scene, (guint)like->texture_archive, (guint)like->texture_record, at, &error)) {
-			g_debug("npcs: no patron billboard: %s", error->message);
-			return;
+		{
+			gfloat flat_at[3];
+			gfloat width;
+			gfloat height;
+
+			/* G2: a seated patron's billboard sinks into the seat */
+			memcpy(flat_at, at, sizeof(flat_at));
+			if (seated && lf_scene_get_assets(scene) != NULL &&
+			    lf_assets_get_billboard_size(lf_scene_get_assets(scene), (guint)like->texture_archive,
+			                                 (guint)like->texture_record, &width, &height, NULL))
+				flat_at[1] = lf_living_sit_height(at[1], height);
+			if (!lf_scene_add_flat(scene, (guint)like->texture_archive, (guint)like->texture_record, flat_at,
+			                       &error)) {
+				g_debug("npcs: no patron billboard: %s", error->message);
+				return;
+			}
 		}
 		npc = make_static(self, load_id, like->faction_id, like->flags, like->texture_archive,
 		                  like->texture_record,
@@ -798,6 +832,9 @@ place_patrons(
 		body = body_of(self, npc);
 		body->has_flat = index < lf_scene_get_flat_count(scene);
 		body->flat_index = index;
+		body->seated = seated;
+		if (seated)
+			self->seated++;
 		placed++;
 	}
 }
@@ -867,7 +904,7 @@ place_interior(
 	living = self->session != NULL ? lf_living_get_for_session(self->session) : NULL;
 	if (living != NULL && !lf_living_schedules_enabled(living))
 		living = NULL;
-	beds = living != NULL ? lf_living_collect_beds(block, key.record) : NULL;
+	beds = living != NULL ? lf_living_collect_bed_poses(block, key.record) : NULL;
 	next_bed = 0;
 	for (i = 0; i < n_people; i++) {
 		g_autoptr(LfNpc) npc = NULL;
@@ -877,6 +914,7 @@ place_interior(
 		guint64 load_id;
 		LfLivingPresence presence;
 		Body *body;
+		gint lying;
 
 		record_to_engine(people[i].x_pos, people[i].y_pos, people[i].z_pos, base);
 		has_flat = find_flat(scene, people[i].texture_archive, people[i].texture_record, base,
@@ -918,15 +956,35 @@ place_interior(
 				lf_scene_set_flat_visible(scene, flat_index, FALSE);
 			continue;
 		}
+		lying = -1;
 		if (presence == LF_LIVING_PRESENCE_ASLEEP) {
 			if (beds != NULL && next_bed < beds->len) {
-				const gfloat *bed;
+				LfLivingBed bed;
+				gfloat floor_y;
 
-				bed = (const gfloat *)(void *)(beds->data + (gsize)next_bed * g_array_get_element_size(beds));
-				base[0] = bed[0];
-				base[2] = bed[2];
+				bed = g_array_index(beds, LfLivingBed, next_bed);
+				floor_y = base[1];
+				base[0] = bed.at[0];
+				base[2] = bed.at[2];
 				next_bed++;
 				lf_npc_set_position(npc, base);
+				/* G2: lying on the bed: the person's flat laid on its top */
+				if (scene != NULL && lf_scene_get_assets(scene) != NULL) {
+					g_autoptr(LfMesh) mesh = NULL;
+					g_autoptr(GError) pose_error = NULL;
+
+					bed.at[1] = floor_y;
+					bed.yaw = lf_living_bed_long_yaw(lf_scene_get_assets(scene), &bed);
+					mesh = lf_living_lying_mesh(lf_scene_get_assets(scene), (guint)people[i].texture_archive,
+					                            (guint)people[i].texture_record, &pose_error);
+					if (mesh != NULL)
+						lying = lf_living_place_lying(scene, mesh, &bed,
+						                              lf_living_bed_top(lf_world_get_collision(world), bed.at,
+						                                                floor_y), &pose_error);
+					if (lying < 0)
+						g_debug("npcs: a sleeper lies hidden: %s",
+						        pose_error != NULL ? pose_error->message : "no mesh");
+				}
 			}
 			lf_npc_set_service(npc, LF_NPC_SERVICE_NONE);
 			if (has_flat)
@@ -936,6 +994,10 @@ place_interior(
 		body = body_of(self, npc);
 		body->has_flat = has_flat;
 		body->flat_index = flat_index;
+		if (lying >= 0) {
+			body->pose_model = lying + 1;
+			self->lying++;
+		}
 	}
 	if (beds != NULL)
 		g_array_unref(beds);
@@ -1652,10 +1714,29 @@ lf_npc_manager_click(
  * outfit.
  */
 static void
+spawn_mobile_as(
+	LfNpcManager *self,
+	gint          x,
+	gint          y,
+	gboolean      watch
+);
+
+static void
 spawn_mobile(
 	LfNpcManager *self,
 	gint          x,
 	gint          y
+){
+	spawn_mobile_as(self, x, y, FALSE);
+}
+
+/* G2: @watch makes the walker one of the town watch (a guard) */
+static void
+spawn_mobile_as(
+	LfNpcManager *self,
+	gint          x,
+	gint          y,
+	gboolean      watch
 ){
 	g_autoptr(LfNpc) npc = NULL;
 	g_autoptr(LfMobileNpc) walker = NULL;
@@ -1667,7 +1748,7 @@ spawn_mobile(
 	gint variant;
 	gint face_variant;
 
-	guard = lf_random_range(self->stream, 0, LF_NPC_GUARD_CHANCE) == 0;
+	guard = lf_random_range(self->stream, 0, LF_NPC_GUARD_CHANCE) == 0 || watch;
 	if (guard) {
 		gender = LF_MOBILE_GENDER_MALE;
 		variant = 0;
@@ -1799,9 +1880,35 @@ population_pass(
 	const gfloat *player,
 	gfloat        yaw,
 	gboolean      in_range,
-	guint         allowed
+	guint         allowed,
+	guint         watch
 ){
+	guint guards;
 	guint i;
+
+	/* G2: the watch on patrol walks beside the hour's townsfolk */
+	guards = 0;
+	for (i = 0; i < self->mobiles->len; i++)
+		if (lf_npc_get_kind(lf_mobile_npc_get_npc((LfMobileNpc *)g_ptr_array_index(self->mobiles, i))) ==
+		    LF_NPC_KIND_GUARD)
+			guards++;
+	if (in_range && guards < watch && self->mobiles->len < self->max_population + watch) {
+		gint x;
+		gint y;
+
+		if (lf_city_navigation_find_spawn_cell(self->navigation, self->stream, player, 0.0f,
+		                                       (gfloat)LF_NPC_SPAWN_RADIUS_CELLS *
+		                                       LF_CITY_NAVIGATION_TILE_SIDE, &x, &y)) {
+			gfloat at[3];
+
+			lf_city_navigation_cell_to_world(self->navigation, x, y, at);
+			if (pop_allowed(at, player, yaw)) {
+				spawn_mobile_as(self, x, y, TRUE);
+				guards++;
+			}
+		}
+	}
+	allowed += MIN(guards, watch);
 
 	/* --- SpawnAvailableMobile: one at a time, by day, near the town;
 	 * M7 (special lane request 7): nobody comes out while the player is
@@ -1935,7 +2042,8 @@ lf_npc_manager_update(
 	day = lf_world_time_is_day(lf_session_get_world_time(session));
 	/* M13 (U13.6): living.schedules sets the hour's share of walkers */
 	population_pass(self, player, yaw, in_range,
-	                lf_living_street_allowance(session, self->max_population, day));
+	                lf_living_street_allowance(session, self->max_population, day),
+	                lf_living_watch_on_patrol(session));
 }
 
 void
@@ -2891,4 +2999,13 @@ lf_npc_manager_get_flat_index(
 	if (index != NULL)
 		*index = body->flat_index;
 	return TRUE;
+}
+
+guint
+lf_npc_manager_get_pose_count(
+	LfNpcManager *self,
+	gboolean      seated
+){
+	g_return_val_if_fail(LF_IS_NPC_MANAGER(self), 0);
+	return seated ? self->seated : self->lying;
 }

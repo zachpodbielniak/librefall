@@ -136,6 +136,7 @@ steed_alloc(LfSteedKind kind)
 	steed->state = LF_STEED_STATE_FOLLOWING;
 	steed->stamina = 100.0;
 	steed->condition = 100.0;
+	steed->health = 100.0;
 	steed->map_x = -1;
 	steed->map_y = -1;
 	return steed;
@@ -286,6 +287,10 @@ lf_steed_care_advance(
 	if (!(ridden_km > 0.0))
 		ridden_km = 0.0;
 
+	/* --- G2: wounds mend (faster in a stable) --- */
+	steed->health = clamp100(steed->health + LF_STEED_HEAL_PER_HOUR * hours *
+	                         (steed->state == LF_STEED_STATE_STABLED ? 4.0 : 1.0));
+
 	/* --- the stable: fed and rested --- */
 	if (steed->state == LF_STEED_STATE_STABLED) {
 		steed->hunger = 0.0;
@@ -328,7 +333,8 @@ lf_steed_get_speed_factor(const LfSteed *steed)
 	stamina = steed->stamina >= 25.0 ? 1.0 : 0.6 + 0.4 * clamp100(steed->stamina) / 25.0;
 	hunger = steed->hunger <= 50.0 ? 1.0 : 1.0 - 0.3 * (clamp100(steed->hunger) - 50.0) / 50.0;
 	bond = 0.95 + 0.1 * clamp100(steed->bond) / 100.0;
-	return stamina * hunger * bond;
+	/* G2: a hurt horse goes slower: from half its health down to half its pace */
+	return stamina * hunger * bond * (steed->health >= 50.0 ? 1.0 : 0.5 + clamp100(steed->health) / 100.0);
 }
 
 void
@@ -1677,6 +1683,11 @@ lf_steeds_follow(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s cannot hear you.", steed->name);
 		return FALSE;
 	}
+	/* G2: a horse beaten down mends first */
+	if (steed->kind == LF_STEED_KIND_HORSE && steed->health < LF_STEED_LAME_HEALTH) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s is too badly hurt to go on.", steed->name);
+		return FALSE;
+	}
 	steed->state = LF_STEED_STATE_FOLLOWING;
 	lf_steeds_emit_changed(self);
 	return TRUE;
@@ -1698,6 +1709,7 @@ lf_steeds_call(LfSteeds *self)
 
 		steed = (LfSteed *)g_ptr_array_index(self->steeds, i);
 		if (steed->state == LF_STEED_STATE_PARKED &&
+		    !(steed->kind == LF_STEED_KIND_HORSE && steed->health < LF_STEED_LAME_HEALTH) &&
 		    lf_steeds_is_near(self, steed->id, LF_STEED_CALL_DISTANCE)) {
 			steed->state = LF_STEED_STATE_FOLLOWING;
 			answered++;
@@ -1831,6 +1843,242 @@ ride_distance(LfSteeds *self)
 	return units / 1000.0;
 }
 
+/* G2: the hostile, living foes within reach of @at (engine), nearest first */
+static GPtrArray *
+foes_near(
+	LfSteeds     *self,
+	const gfloat *at,
+	gfloat        reach
+){
+	LfEntityManager *entities;
+	GPtrArray *near;
+	guint i;
+
+	near = g_ptr_array_new();
+	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
+	for (i = 0; entities != NULL && i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+		gfloat p[3];
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
+		    !lf_enemy_is_hostile(LF_ENEMY(entity)))
+			continue;
+		lf_entity_get_position(entity, p);
+		if ((p[0] - at[0]) * (p[0] - at[0]) + (p[2] - at[2]) * (p[2] - at[2]) <= reach * reach &&
+		    fabsf(p[1] - at[1]) <= 2.0f)
+			g_ptr_array_add(near, entity);
+	}
+	return near;
+}
+
+/*
+ * steed_fight:
+ * G2 (steeds.combat): one round of a following horse's fight: it kicks
+ * the nearest hostile foe within LF_STEED_KICK_REACH (2 .. 8, a point
+ * more per 25 bond, a horse's hooves: a blunt blow), and every such foe
+ * strikes back, landing one blow in two for its classic damage roll.  A
+ * horse beaten to 0 health stops (parked, "will not go on") until it
+ * mended back to LF_STEED_LAME_HEALTH.  Returns the damage it took.
+ */
+gdouble
+lf_steeds_fight_round(
+	LfSteeds *self,
+	guint     id,
+	LfRandom *random
+){
+	g_autoptr(GPtrArray) near = NULL;
+	LfSteed *steed;
+	gfloat at[3];
+	gdouble taken;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_STEEDS(self), 0.0);
+	g_return_val_if_fail(random != NULL, 0.0);
+
+	steed = lf_steeds_find(self, id);
+	if (steed == NULL || steed->kind != LF_STEED_KIND_HORSE || steed->state != LF_STEED_STATE_FOLLOWING ||
+	    !lf_steeds_resolve(self, steed, at))
+		return 0.0;
+	near = foes_near(self, at, LF_STEED_KICK_REACH);
+	if (near->len == 0)
+		return 0.0;
+
+	/* --- the kick --- */
+	{
+		LfEntity *target;
+		gfloat best;
+
+		target = NULL;
+		best = G_MAXFLOAT;
+		for (i = 0; i < near->len; i++) {
+			LfEntity *foe;
+			gfloat p[3];
+			gfloat d;
+
+			foe = (LfEntity *)g_ptr_array_index(near, i);
+			lf_entity_get_position(foe, p);
+			d = (p[0] - at[0]) * (p[0] - at[0]) + (p[2] - at[2]) * (p[2] - at[2]);
+			if (d < best) {
+				best = d;
+				target = foe;
+			}
+		}
+		if (target != NULL) {
+			gint damage;
+
+			damage = lf_random_range_inclusive(random, 2, 8) + (gint)(steed->bond / 25.0);
+			(void)lf_entity_damage(target, damage, LF_DAMAGE_SOURCE_HAND_TO_HAND, NULL);
+			self->kicks++;
+		}
+	}
+
+	/* --- the foes strike back --- */
+	taken = 0.0;
+	for (i = 0; i < near->len; i++) {
+		const LfMobileEnemy *mobile;
+		LfEntity *foe;
+		gint low;
+		gint high;
+
+		foe = (LfEntity *)g_ptr_array_index(near, i);
+		if (lf_entity_is_dead(foe) || lf_random_range(random, 0, 2) != 0)
+			continue;
+		mobile = lf_enemy_get_definition(LF_ENEMY(foe));
+		low = mobile != NULL ? MAX(mobile->min_damage, 1) : 1;
+		high = mobile != NULL ? MAX(mobile->max_damage, low) : 4;
+		taken += (gdouble)lf_random_range_inclusive(random, low, high);
+	}
+	if (taken > 0.0) {
+		steed->health = clamp100(steed->health - taken);
+		if (steed->health <= 0.0) {
+			g_autofree gchar *text = NULL;
+
+			steed->state = LF_STEED_STATE_PARKED;
+			text = g_strdup_printf(LF_TR("%s is badly hurt and will not go on."), steed->name);
+			lf_session_post_message(self->session, text);
+		}
+		lf_steeds_emit_changed(self);
+	}
+	return taken;
+}
+
+/* G2: steeds.combat: a round for every following horse every few seconds */
+static void
+combat_round(
+	LfSteeds *self,
+	gdouble   delta
+){
+	LfRandom *random;
+	guint i;
+
+	self->combat_clock += delta;
+	if (self->combat_clock < LF_STEED_COMBAT_SECONDS)
+		return;
+	self->combat_clock = 0.0;
+	random = lf_session_get_random(self->session);
+	if (random == NULL)
+		return;
+	for (i = 0; i < self->steeds->len; i++)
+		(void)lf_steeds_fight_round(self, ((LfSteed *)g_ptr_array_index(self->steeds, i))->id, random);
+}
+
+guint
+lf_steeds_get_kicks(LfSteeds *self)
+{
+	g_return_val_if_fail(LF_IS_STEEDS(self), 0);
+	return self->kicks;
+}
+
+/* G2: a following steed's body: its half width and the height of its chest */
+#define STEED_RADIUS (0.7f)
+#define STEED_CHEST  (1.1f)
+
+/* G2: whether the walk from @from to @to keeps the steed's body clear of
+ * the space's collision (houses, walls, fences, trees with bodies) */
+static gboolean
+steed_way_clear(
+	LfCollisionWorld *collision,
+	const gfloat     *from,
+	const gfloat     *to
+){
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat length;
+
+	if (collision == NULL)
+		return TRUE;
+	direction[0] = to[0] - from[0];
+	direction[1] = 0.0f;
+	direction[2] = to[2] - from[2];
+	length = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+	if (length < 1e-4f)
+		return TRUE;
+	direction[0] /= length;
+	direction[2] /= length;
+	origin[0] = from[0];
+	origin[1] = MAX(from[1], to[1]) + STEED_CHEST;
+	origin[2] = from[2];
+	return !lf_collision_world_raycast(collision, origin, direction, length + STEED_RADIUS, NULL);
+}
+
+/*
+ * lf_steed_avoid:
+ * G2: a follow step into something solid is taken round it at the same
+ * length, turned 45, 90 and 135 degrees to either side, on the ground
+ * (no steeper than LF_STEED_MAX_SLOPE) and clear; else the steed stays.
+ */
+gboolean
+lf_steed_avoid(
+	LfCollisionWorld  *collision,
+	const gfloat      *before,
+	gfloat            *where,
+	gfloat            *heading,
+	LfSteedGroundFunc  ground,
+	gpointer           user_data
+){
+	static const gfloat turns[] = { 0.785f, -0.785f, 1.571f, -1.571f, 2.356f, -2.356f };
+	gfloat dx;
+	gfloat dz;
+	gfloat step;
+	guint t;
+
+	g_return_val_if_fail(collision == NULL || LF_IS_COLLISION_WORLD(collision), FALSE);
+	g_return_val_if_fail(before != NULL && where != NULL && heading != NULL, FALSE);
+
+	if (steed_way_clear(collision, before, where))
+		return TRUE;
+	dx = where[0] - before[0];
+	dz = where[2] - before[2];
+	step = sqrtf(dx * dx + dz * dz);
+	if (step < 1e-4f) {
+		memcpy(where, before, sizeof(gfloat) * 3);
+		return FALSE;
+	}
+	dx /= step;
+	dz /= step;
+	for (t = 0; t < G_N_ELEMENTS(turns); t++) {
+		gfloat next[3];
+		gfloat height;
+
+		next[0] = before[0] + (dx * cosf(turns[t]) - dz * sinf(turns[t])) * step;
+		next[2] = before[2] + (dx * sinf(turns[t]) + dz * cosf(turns[t])) * step;
+		next[1] = before[1];
+		if (ground != NULL && ground(next[0], next[2], &height, user_data)) {
+			if (fabsf(height - before[1]) > LF_STEED_MAX_SLOPE * step + 0.05f)
+				continue;
+			next[1] = height;
+		}
+		if (!steed_way_clear(collision, before, next))
+			continue;
+		memcpy(where, next, sizeof(next));
+		*heading = yaw_of(next[0] - before[0], next[2] - before[2]);
+		return TRUE;
+	}
+	memcpy(where, before, sizeof(gfloat) * 3);
+	return FALSE;
+}
+
 /* outside: the ridden steeds go with the player, the others follow */
 static void
 follow_player(
@@ -1853,6 +2101,9 @@ follow_player(
 	if (!lf_steeds_player_outside(self, feet))
 		return;
 	overworld = lf_world_get_overworld(world_of(self));
+	/* G2: steeds.combat: the following horses fight the foes near them */
+	if (config_bool(self, "steeds-combat"))
+		combat_round(self, delta);
 	/* M10 (U10.5): an accelerated real-time journey (U10.2) carries the
 	 * player faster than a steed can walk: the following steeds keep
 	 * their place behind the player every tick instead of trotting
@@ -1913,8 +2164,20 @@ follow_player(
 				where[1] = height;
 			heading = yaw;
 		} else {
-			lf_steed_follow_step(where, &heading, leader, yaw, gap, delta,
-			                     overworld != NULL ? world_ground : NULL, overworld);
+			gfloat before[3];
+			LfSteedStep step;
+
+			memcpy(before, where, sizeof(before));
+			step = lf_steed_follow_step(where, &heading, leader, yaw, gap, delta,
+			                            overworld != NULL ? world_ground : NULL, overworld);
+			/* G2: never through a house or a wall: round it, or it waits */
+			if (step == LF_STEED_STEP_MOVED) {
+				LfWorld *world;
+
+				world = world_of(self);
+				(void)lf_steed_avoid(world != NULL ? lf_world_get_collision(world) : NULL, before, where,
+				                     &heading, overworld != NULL ? world_ground : NULL, overworld);
+			}
 		}
 		steed->heading = heading;
 		lf_steeds_store(self, steed, where);
@@ -2243,6 +2506,8 @@ steed_save(const LfSteed *steed)
 		g_variant_dict_insert(&dict, "position", "(ddd)", steed->position[0], steed->position[1],
 		                      steed->position[2]);
 	g_variant_dict_insert(&dict, "heading", "d", steed->heading);
+	/* G2 (version 4): the horse's health */
+	g_variant_dict_insert(&dict, "health", "d", steed->health);
 	return g_variant_dict_end(&dict);
 }
 
@@ -2352,6 +2617,10 @@ steed_restore(
 	                      isfinite(steed->position[2]);
 	if (!g_variant_lookup(dict, "heading", "d", &steed->heading) || !isfinite(steed->heading))
 		steed->heading = 0.0;
+	/* version 4 (G2): its health; the 3 -> 4 step gives every steed 100 */
+	if (!g_variant_lookup(dict, "health", "d", &steed->health) || !isfinite(steed->health))
+		steed->health = 100.0;
+	steed->health = clamp100(steed->health);
 	return g_steal_pointer(&steed);
 }
 

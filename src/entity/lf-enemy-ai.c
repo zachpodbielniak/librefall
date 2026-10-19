@@ -145,6 +145,13 @@
 #define PATH_BUDGET_MAX  (120000.0f)
 #define PATH_BUDGET_KEY  "lf-enemy-ai-path-budget"
 
+/* the gaps unit (G2): a walker this close (flat) to a ladder's end
+ * mounts it; it climbs at CLIMB_SPEED and gets off onto the floor
+ * nearest the other end within CLIMB_EXIT_RADIUS */
+#define LADDER_REACH       (1.0f)
+#define CLIMB_SPEED        (1.6f)
+#define CLIMB_EXIT_RADIUS  (1.5f)
+
 /* water an aquatic enemy looks for above itself */
 #define WATER_PROBE_RISE (60.0f)
 
@@ -284,6 +291,13 @@ struct _LfEnemyAi {
 	gfloat           path_best;
 	guint            paths_found;
 	gboolean         following_path;
+
+	/* --- the gaps unit (G2): a ladder climbed (ai.climb-ladders) --- */
+	gboolean         climbing;
+	gfloat           climb_points[9];   /* up to three kinematic legs */
+	guint            climb_n;
+	guint            climb_i;
+	guint            climbs;            /* ladders climbed (tests) */
 
 	/* --- attack --- */
 	gfloat           melee_timer;
@@ -2274,6 +2288,143 @@ plan_path(
 }
 
 /*
+ * start_climb:
+ * The gaps unit (G2): the walker at @feet mounts the ladder whose end
+ * near it is @from and climbs to @to.  The climb is kinematic, like
+ * Daggerfall Unity's climbing motor holding the body to the wall: up
+ * (or, from the top, over the edge to the ladder and down) and then off
+ * onto the floor nearest the far end.
+ */
+static void
+start_climb(
+	LfEnemyAi    *self,
+	LfNavigator  *navigator,
+	const gfloat *feet,
+	const gfloat *from,
+	const gfloat *to
+){
+	gfloat exit[3];
+	gfloat *p;
+
+	if (!lf_navigator_project_near(navigator, to, NULL, CLIMB_EXIT_RADIUS, exit))
+		memcpy(exit, to, sizeof(exit));
+	p = self->climb_points;
+	if (to[1] > from[1]) {
+		/* up: straight up where it stands, then onto the ledge */
+		p[0] = feet[0];
+		p[1] = to[1] + 0.05f;
+		p[2] = feet[2];
+		memcpy(p + 3, exit, sizeof(exit));
+		self->climb_n = 2;
+	} else {
+		/* down: over the edge to the ladder, down it, off at the foot */
+		p[0] = from[0];
+		p[1] = feet[1];
+		p[2] = from[2];
+		p[3] = from[0];
+		p[4] = to[1];
+		p[5] = from[2];
+		memcpy(p + 6, exit, sizeof(exit));
+		self->climb_n = 3;
+	}
+	self->climb_i = 0;
+	self->climbing = TRUE;
+	self->velocity_y = 0.0f;
+}
+
+/* one update on a ladder: along the climb's legs at CLIMB_SPEED; off the
+ * ladder it stands on the floor again */
+static void
+climb_step(
+	LfEnemyAi *self,
+	gfloat     delta
+){
+	LfEntity *entity;
+	gfloat feet[3];
+	gfloat budget;
+
+	entity = LF_ENTITY(self->enemy);
+	lf_entity_get_position(entity, feet);
+	budget = CLIMB_SPEED * delta;
+	while (budget > 1e-6f && self->climb_i < self->climb_n) {
+		const gfloat *point;
+		gfloat d;
+		guint k;
+
+		point = self->climb_points + self->climb_i * 3;
+		d = lf_entity_distance(feet, point);
+		if (d <= budget) {
+			memcpy(feet, point, sizeof(feet));
+			budget -= d;
+			self->climb_i++;
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+			feet[k] += (point[k] - feet[k]) * budget / d;
+		budget = 0.0f;
+	}
+	lf_entity_set_position(entity, feet);
+	self->moving = TRUE;
+	if (self->climb_i >= self->climb_n) {
+		self->climbing = FALSE;
+		self->climbs++;
+		self->grounded = TRUE;
+		self->velocity_y = 0.0f;
+		self->path_progress_timer = PATH_STUCK_TIME;
+		self->path_best = G_MAXFLOAT;
+	}
+}
+
+/*
+ * ladder_ahead:
+ * The gaps unit (G2): with ai.climb-ladders the path's next leg may be a
+ * ladder of the navigation mesh; the walker within LADDER_REACH of its
+ * near end mounts it (the path goes on after the far end).  TRUE when a
+ * climb started.
+ */
+static gboolean
+ladder_ahead(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	const gfloat    *feet
+){
+	LfNavigator *navigator;
+	LfNavMesh *mesh;
+	const gfloat *points;
+	guint count;
+	guint i;
+
+	if (flies(self) || levitating(self) || swims(self))
+		return FALSE;
+	navigator = nav_grid(self, manager);
+	if (navigator == NULL || !LF_IS_NAV_MESH(navigator))
+		return FALSE;
+	mesh = LF_NAV_MESH(navigator);
+	if (!lf_nav_mesh_get_ladders_enabled(mesh))
+		return FALSE;
+	points = (const gfloat *)(gpointer)self->path->data;
+	count = self->path->len / 3;
+	i = self->path_index;
+	/* the walker heads for a ladder's end and the next point is the other */
+	if (i + 1 < count && lf_nav_mesh_is_ladder_leg(mesh, points + i * 3, points + (i + 1) * 3) &&
+	    lf_entity_distance_xz(feet, points + i * 3) <= LADDER_REACH &&
+	    fabsf(feet[1] - points[i * 3 + 1]) <= 1.5f) {
+		start_climb(self, navigator, feet, points + i * 3, points + (i + 1) * 3);
+		self->path_index = i + 2;
+		return TRUE;
+	}
+	/* it reached the near end already and heads for the far one */
+	if (i > 0 && i < count && lf_nav_mesh_is_ladder_leg(mesh, points + (i - 1) * 3, points + i * 3) &&
+	    lf_entity_distance_xz(feet, points + (i - 1) * 3) <= LADDER_REACH &&
+	    fabsf(feet[1] - points[(i - 1) * 3 + 1]) <= 1.5f) {
+		start_climb(self, navigator, feet, points + (i - 1) * 3, points + i * 3);
+		self->path_index = i + 1;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/*
  * follow_path:
  * The next waypoint towards @goal (planned or replanned when the goal
  * moved, the replan timer ran out or the enemy made no progress); FALSE
@@ -2342,6 +2493,13 @@ follow_path(
 	if (self->path_index >= count) {
 		self->following_path = FALSE;
 		return FALSE;
+	}
+
+	/* --- the gaps unit (G2): a ladder on the way is climbed --- */
+	if (ladder_ahead(self, manager, feet)) {
+		self->following_path = TRUE;
+		memcpy(out, self->climb_points + (self->climb_n - 1) * 3, sizeof(gfloat) * 3);
+		return TRUE;
 	}
 
 	/* --- progress: half a metre towards the waypoint restarts the clock --- */
@@ -4679,6 +4837,7 @@ lf_enemy_ai_update(
 		g_clear_weak_pointer(&self->target);
 		self->has_last_known = FALSE;
 		clear_path(self);
+		self->climbing = FALSE;
 		if (self->arrows->len > 0) {
 			g_set_weak_pointer(&self->manager, manager);
 			step_arrows(self, manager, delta);
@@ -4834,9 +4993,16 @@ lf_enemy_ai_update(
 	}
 
 	/* --- the motor --- */
-	can_act = !knockback_movement(self, manager, enhanced, delta);
-	gravity_done = !can_act;
-	if (self->knockback_speed <= 0.0f && !airborne) {
+	if (self->climbing) {
+		/* the gaps unit (G2): on a ladder it only climbs */
+		climb_step(self, delta);
+		can_act = FALSE;
+		gravity_done = TRUE;
+	} else {
+		can_act = !knockback_movement(self, manager, enhanced, delta);
+		gravity_done = !can_act;
+	}
+	if (!self->climbing && self->knockback_speed <= 0.0f && !airborne) {
 		gfloat still[3] = { 0.0f, 0.0f, 0.0f };
 
 		/* gravity: walkers fall until grounded and do not act while falling */
@@ -5002,4 +5168,20 @@ lf_enemy_ai_get_aim_error(LfEnemyAi *self)
 	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0.0f);
 
 	return self->aim_error;
+}
+
+gboolean
+lf_enemy_ai_is_climbing(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->climbing;
+}
+
+guint
+lf_enemy_ai_get_climb_count(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0);
+
+	return self->climbs;
 }

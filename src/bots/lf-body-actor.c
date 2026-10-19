@@ -19,6 +19,7 @@ struct _LfBodyActor {
 	LfSession *session;   /* weak pointer */
 	LfEnemy   *body;      /* owned */
 	gchar     *name;
+	guint      upgrades;  /* G2: found pieces it put on itself */
 };
 
 static void lf_body_actor_actor_init(LfActorInterface *iface);
@@ -97,6 +98,68 @@ body_get_engaged(LfActor *actor)
 	return ai != NULL ? lf_enemy_ai_get_target(ai) : NULL;
 }
 
+/*
+ * better_gear:
+ * G2: whether @item beats what the body wears in the item's slot: armour
+ * with more armour points (a shield too), a weapon of a better material
+ * (else of a higher value) that is no bow for a body that fights in
+ * melee.  Cursed and locked pieces are never put on.
+ */
+static gboolean
+better_gear(
+	LfBodyActor *self,
+	LfItem      *item
+){
+	LfEquipTable *equipment;
+	LfEquipSlot slot;
+	LfItem *worn;
+	const LfMobileEnemy *definition;
+
+	if (lf_item_is_cursed(item) || lf_item_is_locked(item))
+		return FALSE;
+	slot = lf_item_get_equip_slot(item);
+	equipment = lf_entity_get_equipment(LF_ENTITY(self->body));
+	if (slot == LF_EQUIP_SLOT_NONE || equipment == NULL)
+		return FALSE;
+	worn = lf_equip_table_get_item(equipment, slot);
+	if (lf_item_is_weapon(item)) {
+		definition = lf_enemy_get_definition(self->body);
+		if (lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW &&
+		    (definition == NULL || !definition->has_ranged_combat))
+			return FALSE;
+		if (worn == NULL)
+			return TRUE;
+		if ((gint)lf_item_get_material(item) != (gint)lf_item_get_material(worn))
+			return (gint)lf_item_get_material(item) > (gint)lf_item_get_material(worn);
+		return lf_item_get_value(item) > lf_item_get_value(worn);
+	}
+	if (lf_item_get_armor_value(item) <= 0)
+		return FALSE;
+	return worn == NULL || lf_item_get_armor_value(item) > lf_item_get_armor_value(worn);
+}
+
+/* G2: the body puts @item on (it is in its items) and its armour follows */
+static void
+wear(
+	LfBodyActor *self,
+	LfItem      *item
+){
+	LfEquipTable *equipment;
+	gint values[LF_BODY_PART_COUNT];
+	guint i;
+
+	equipment = lf_entity_get_equipment(LF_ENTITY(self->body));
+	if (lf_equip_table_equip(equipment, item, NULL) == LF_EQUIP_SLOT_NONE)
+		return;
+	self->upgrades++;
+	for (i = 0; i < LF_BODY_PART_COUNT; i++)
+		values[i] = 100;
+	lf_equip_table_get_armor_values(equipment, values);
+	for (i = 0; i < LF_BODY_PART_COUNT; i++)
+		if (values[i] < lf_entity_get_armor_value(LF_ENTITY(self->body), (LfBodyPart)i))
+			lf_entity_set_armor_value(LF_ENTITY(self->body), (LfBodyPart)i, values[i]);
+}
+
 static gboolean
 body_take(
 	LfActor     *actor,
@@ -109,11 +172,20 @@ body_take(
 
 	self = LF_BODY_ACTOR(actor);
 	loot = self->session != NULL ? lf_session_get_loot(self->session) : NULL;
+	items = lf_container_get_items(container);
+	/* G2: a piece better than what it wears it puts on itself */
+	if (lf_item_collection_contains(items, item) && better_gear(self, item)) {
+		g_object_ref(item);
+		lf_item_collection_remove(items, item);
+		lf_item_collection_add(lf_entity_get_items(LF_ENTITY(self->body)), item);
+		wear(self, item);
+		g_object_unref(item);
+		return TRUE;
+	}
 	/* the local party's loot goes to its leader, the player */
 	if (loot != NULL && lf_session_get_player(self->session) != NULL)
 		return lf_loot_system_take(loot, container, item);
 	/* no player (a server room, a bare test): the body keeps it */
-	items = lf_container_get_items(container);
 	if (!lf_item_collection_contains(items, item))
 		return FALSE;
 	g_object_ref(item);
@@ -245,4 +317,11 @@ lf_body_actor_release(LfBodyActor *self)
 	ai = body_ai(self);
 	if (ai != NULL)
 		lf_enemy_ai_set_commanded(ai, FALSE);
+}
+
+guint
+lf_body_actor_get_upgrades(LfBodyActor *self)
+{
+	g_return_val_if_fail(LF_IS_BODY_ACTOR(self), 0);
+	return self->upgrades;
 }

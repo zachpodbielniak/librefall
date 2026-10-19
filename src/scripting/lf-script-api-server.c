@@ -581,7 +581,7 @@ host_publish(
 	if (!lf_enum_from_nick(LF_TYPE_ONLINE_ENTITY_KIND, kind_nick, &kind) ||
 	    kind == LF_ONLINE_ENTITY_PLAYER) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-		            "lf.server.publish: kind is foe, door, loot or object");
+		            "lf.server.publish: kind is foe, door, loot, object, npc or prop");
 		return FALSE;
 	}
 	if (numbers[0] < 1.0 || numbers[0] > (gdouble)G_MAXUINT32 || numbers[0] != floor(numbers[0]) ||

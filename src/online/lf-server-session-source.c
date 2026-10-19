@@ -19,7 +19,10 @@
  */
 
 #include "librefall.h"
+#include "entity/lf-nav-mesh-private.h"
+#include "online/lf-server-combat-private.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -209,6 +212,122 @@ plan_geometry(LfScene *scene)
 	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, copy, soup->len, TRUE, g_free, copy);
 }
 
+/*
+ * plan_ladders:
+ * The gaps unit (G2): the space's ladders (its ladder-tagged collision
+ * triangles grouped as the offline navigation mesh groups them), each a
+ * foot and a top for an off-mesh link of the realm's walk mesh.
+ */
+static GVariant *
+plan_ladders(LfScene *scene)
+{
+	g_autoptr(GArray) boxes = NULL;
+	GVariantBuilder ladders;
+	LfCollisionGeometry *geometry;
+	const gfloat *vertices;
+	const guint32 *tags;
+	guint n_floats;
+	guint n_tags;
+	guint i;
+
+	g_variant_builder_init(&ladders, G_VARIANT_TYPE("aa{sv}"));
+	geometry = lf_scene_get_collision_geometry(scene);
+	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	tags = lf_collision_geometry_get_tags(geometry, &n_tags);
+	boxes = lf_nav_mesh_collect_ladders(vertices, n_floats, tags, n_tags);
+	for (i = 0; i + 6 <= boxes->len && i / 6 < LF_SERVER_COMBAT_MAX_LADDERS; i += 6) {
+		GVariantDict ladder;
+		gfloat foot[3];
+		gfloat top[3];
+
+		lf_nav_mesh_ladder_ends(&g_array_index(boxes, gfloat, i), foot, top);
+		if (!(top[1] > foot[1]))
+			continue;
+		g_variant_dict_init(&ladder, NULL);
+		g_variant_dict_insert(&ladder, "foot", "(ddd)", (gdouble)foot[0], (gdouble)foot[1],
+		                      (gdouble)foot[2]);
+		g_variant_dict_insert(&ladder, "top", "(ddd)", (gdouble)top[0], (gdouble)top[1],
+		                      (gdouble)top[2]);
+		g_variant_builder_add_value(&ladders, g_variant_dict_end(&ladder));
+	}
+	return g_variant_builder_end(&ladders);
+}
+
+/*
+ * plan_water:
+ * The gaps unit (G2): the space's water (Daggerfall's water level of a
+ * block: a pair of water-tagged triangles over the block square, see
+ * docs/physics/water.org) as swim volumes: the triangles' X/Z bounds
+ * up to their surface, down to below the lowest triangle of the space.
+ */
+static GVariant *
+plan_water(LfScene *scene)
+{
+	g_autoptr(GArray) boxes = NULL;
+	GVariantBuilder water;
+	LfCollisionGeometry *geometry;
+	const gfloat *vertices;
+	const guint32 *tags;
+	gfloat bottom;
+	guint n_floats;
+	guint n_tags;
+	guint t;
+	guint i;
+
+	g_variant_builder_init(&water, G_VARIANT_TYPE("aa{sv}"));
+	geometry = lf_scene_get_collision_geometry(scene);
+	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	tags = lf_collision_geometry_get_tags(geometry, &n_tags);
+	boxes = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	bottom = G_MAXFLOAT;
+	for (t = 0; vertices != NULL && t + 9u <= n_floats; t += 9u) {
+		gfloat lo[3];
+		gfloat hi[3];
+		gboolean merged;
+		guint k;
+
+		for (k = 0; k < 3; k++) {
+			lo[k] = MIN(vertices[t + k], MIN(vertices[t + 3 + k], vertices[t + 6 + k]));
+			hi[k] = MAX(vertices[t + k], MAX(vertices[t + 3 + k], vertices[t + 6 + k]));
+		}
+		bottom = MIN(bottom, lo[1]);
+		if (tags == NULL || t / 9u >= n_tags || tags[t / 9u] != LF_COLLISION_TAG_WATER)
+			continue;
+		/* the two halves of a block's quad are one volume */
+		merged = FALSE;
+		for (i = 0; i + 6 <= boxes->len && !merged; i += 6) {
+			gfloat *b;
+
+			b = &g_array_index(boxes, gfloat, i);
+			if (fabsf(b[4] - hi[1]) < 0.01f && lo[0] <= b[3] + 0.01f && b[0] <= hi[0] + 0.01f &&
+			    lo[2] <= b[5] + 0.01f && b[2] <= hi[2] + 0.01f) {
+				b[0] = MIN(b[0], lo[0]);
+				b[2] = MIN(b[2], lo[2]);
+				b[3] = MAX(b[3], hi[0]);
+				b[5] = MAX(b[5], hi[2]);
+				merged = TRUE;
+			}
+		}
+		if (!merged) {
+			g_array_append_vals(boxes, lo, 3);
+			g_array_append_vals(boxes, hi, 3);
+		}
+	}
+	for (i = 0; i + 6 <= boxes->len && i / 6 < LF_SERVER_COMBAT_MAX_WATER; i += 6) {
+		const gfloat *b;
+		GVariantDict volume;
+
+		b = &g_array_index(boxes, gfloat, i);
+		if (!(b[0] < b[3]) || !(b[2] < b[5]) || !(bottom < b[4]))
+			continue;
+		g_variant_dict_init(&volume, NULL);
+		g_variant_dict_insert(&volume, "box", "(dddddd)", (gdouble)b[0], (gdouble)(bottom - 1.0f),
+		                      (gdouble)b[2], (gdouble)b[3], (gdouble)b[4], (gdouble)b[5]);
+		g_variant_builder_add_value(&water, g_variant_dict_end(&volume));
+	}
+	return g_variant_builder_end(&water);
+}
+
 static void
 add_position(
 	GVariantDict *dict,
@@ -344,8 +463,12 @@ lf_server_session_source_plan_session(LfSession *session)
 	g_variant_dict_insert_value(&plan, "doors", g_variant_builder_end(&doors));
 	g_variant_dict_insert_value(&plan, "containers", g_variant_builder_end(&containers));
 	/* U17.5: walls and floors for the realm's walk and sight mesh */
-	if (scene != NULL)
+	if (scene != NULL) {
 		g_variant_dict_insert_value(&plan, "geometry", plan_geometry(scene));
+		/* the gaps unit (G2): ladders and water for climbing and swimming */
+		g_variant_dict_insert_value(&plan, "ladders", plan_ladders(scene));
+		g_variant_dict_insert_value(&plan, "water", plan_water(scene));
+	}
 	/* the dead stand again where the space's arrival puts a player */
 	lf_session_get_player_position(session, start);
 	g_variant_dict_insert_value(&plan, "spawn",

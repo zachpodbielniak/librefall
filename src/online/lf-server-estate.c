@@ -32,11 +32,13 @@
  */
 
 #include "librefall.h"
+#include <libregnum.h>
 #include "estate/lf-estate-private.h"
+#include "online/lf-server-world-private.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
-#include <libregnum.h>
 
 /* the estate's work runs at most this often (seconds of its clock) */
 #define SWEEP_SECONDS (5)
@@ -72,6 +74,11 @@
 
 /* the room objects of wagons: high ids no scene load id reaches */
 #define WAGON_OBJECT_BASE (0x57000000u)
+
+/* the gaps unit (G2): the room objects of a business's staff, the i-th
+ * hire's is STAFF_OBJECT_BASE + i (one business per building) */
+#define STAFF_OBJECT_BASE (0x53000000u)
+#define STAFF_OBJECTS_MAX (64u)
 
 /* what lf_estate_market_hash() rolls for the online businesses */
 #define ROLL_ID     (0x4800u)
@@ -239,6 +246,7 @@ struct _LfServerEstate {
 	GPtrArray               *wagons;       /* Wagon* */
 	guint64                  next_wagon;
 	GHashTable              *returned;     /* account -> GVariant: its last cargo handed back */
+	GHashTable              *staff_shown;  /* G2: room -> StaffShown* */
 	gulong                   joined;
 };
 
@@ -1946,6 +1954,220 @@ publish_wagons(LfServerEstate *self)
 	}
 }
 
+/* --- G2: the staff of the businesses stand in their buildings --- */
+
+/* what a room shows of a business's staff: how many, and a signature of
+ * who (a hire fired and another hired changes it) */
+typedef struct {
+	guint   count;
+	guint32 signature;
+	gboolean wanted;     /* this pass */
+} StaffShown;
+
+/* the interior room of a deed ("b<X>-<Y>-<KEY>"), NULL for another id */
+static gchar *
+deed_room(const gchar *deed)
+{
+	guint bx;
+	guint by;
+	guint record;
+	gint x;
+	gint y;
+	gint key;
+
+	if (deed == NULL || sscanf(deed, "b%d-%d-%d", &x, &y, &key) != 3 || key < 0)
+		return NULL;
+	lf_building_directory_split_key(key, &bx, &by, &record);
+	return g_strdup_printf("interior:%d,%d:%u,%u:%u", x, y, bx, by, record);
+}
+
+/*
+ * staff_spot:
+ * Where the @index-th hire stands in @room: round the room's spawn (where
+ * players come in), snapped onto the room's walk mesh within reach of the
+ * spawn when the room has one, else on a plain ring at the spawn's height.
+ */
+static void
+staff_spot(
+	LfServerWorld *world,
+	const gchar   *room,
+	guint          index,
+	gdouble       *out
+){
+	static const gfloat extents[3] = { 1.0f, 1.5f, 1.0f };
+	LrgNavLevel *level;
+	gdouble spawn[3];
+	guint tries;
+	guint n;
+
+	if (!lf_server_world_get_spawn(world, room, spawn))
+		spawn[0] = spawn[1] = spawn[2] = 0.0;
+	level = lf_server_world_get_room_level(world, room);
+	n = 0;
+	for (tries = 0; tries < 24u * (index + 1u); tries++) {
+		gdouble angle;
+		gdouble radius;
+		gdouble spot[3];
+
+		angle = (gdouble)tries * 2.39996;
+		radius = 1.6 + 0.9 * (gdouble)(tries / 6u);
+		spot[0] = spawn[0] + sin(angle) * radius;
+		spot[1] = spawn[1];
+		spot[2] = spawn[2] + cos(angle) * radius;
+		if (level != NULL && lrg_nav_level_is_baked(level)) {
+			gfloat p[3];
+			gfloat q[3];
+
+			p[0] = (gfloat)spot[0];
+			p[1] = (gfloat)spot[1];
+			p[2] = (gfloat)spot[2];
+			if (!lrg_nav_poly_mesh_find_nearest(lrg_nav_level_get_nav_mesh(level), p, extents, q, NULL))
+				continue;
+			spot[0] = q[0];
+			spot[1] = q[1];
+			spot[2] = q[2];
+			if (!lf_server_world_can_walk(world, room, spawn, spot))
+				continue;
+		}
+		if (n == index) {
+			memcpy(out, spot, sizeof(spot));
+			return;
+		}
+		n++;
+	}
+	memcpy(out, spawn, sizeof(spawn));
+}
+
+/* the signature of a business's staff (their names and roles) */
+static guint32
+staff_signature(Business *b)
+{
+	guint32 h;
+	guint i;
+
+	h = 5381u;
+	for (i = 0; i < b->staff->len; i++) {
+		const LfStaffMember *m;
+
+		m = (const LfStaffMember *)g_ptr_array_index(b->staff, i);
+		h = h * 33u ^ g_str_hash(m->name != NULL ? m->name : "");
+		h = h * 33u ^ (guint32)m->role;
+	}
+	return h;
+}
+
+/* takes the staff objects @from .. @count - 1 out of @room */
+static void
+staff_remove(
+	LfServerEstate *self,
+	const gchar    *room,
+	guint           from,
+	guint           count
+){
+	LfServerRoom *r;
+	guint i;
+
+	r = lf_server_get_room(self->server, room);
+	for (i = from; r != NULL && i < count; i++)
+		lf_server_room_remove(r, STAFF_OBJECT_BASE + i);
+}
+
+/*
+ * publish_staff:
+ * Every open business's hires stand in its building's interior while
+ * players are there (published as LF_ONLINE_ENTITY_NPC with their look,
+ * lf_staff_npc_pack_look()); a room nobody is in shows nobody (it may
+ * close), a changed staff is shown anew, a closed business's go.
+ */
+static void
+publish_staff(LfServerEstate *self)
+{
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	LfServerWorld *world;
+
+	world = lf_server_get_world(self->server);
+	g_hash_table_iter_init(&iter, self->staff_shown);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		((StaffShown *)value)->wanted = FALSE;
+
+	g_hash_table_iter_init(&iter, self->businesses);
+	while (world != NULL && g_hash_table_iter_next(&iter, NULL, &value)) {
+		g_autofree gchar *room = NULL;
+		LfServerRoom *r;
+		StaffShown *shown;
+		Business *b;
+		guint32 signature;
+		gboolean redguard;
+		guint count;
+		guint i;
+
+		b = (Business *)value;
+		room = deed_room(b->deed);
+		r = room != NULL ? lf_server_get_room(self->server, room) : NULL;
+		if (!b->open || r == NULL || lf_server_room_get_player_count(r) == 0 || b->staff->len == 0)
+			continue;
+		count = MIN(b->staff->len, STAFF_OBJECTS_MAX);
+		signature = staff_signature(b);
+		shown = (StaffShown *)g_hash_table_lookup(self->staff_shown, room);
+		if (shown != NULL && shown->count == count && shown->signature == signature) {
+			shown->wanted = TRUE;
+			continue;
+		}
+		if (shown == NULL) {
+			shown = g_new0(StaffShown, 1);
+			g_hash_table_replace(self->staff_shown, g_strdup(room), shown);
+		} else if (shown->count > count) {
+			staff_remove(self, room, count, shown->count);
+		}
+		redguard = b->region >= 0 && lf_maps_file_get_region_race((guint)b->region) == 1;
+		for (i = 0; i < count; i++) {
+			g_autoptr(GError) error = NULL;
+			const LfStaffMember *m;
+			gdouble at[3];
+			const gchar *name;
+
+			m = (const LfStaffMember *)g_ptr_array_index(b->staff, i);
+			name = m->name != NULL && g_utf8_validate(m->name, -1, NULL) && strlen(m->name) <= 64
+			       ? m->name : "Clerk";
+			staff_spot(world, room, i, at);
+			if (lf_server_room_publish(r, STAFF_OBJECT_BASE + i, LF_ONLINE_ENTITY_NPC, name, at[0], at[1],
+			                           at[2], 0.0, lf_staff_npc_pack_look(m->role, name, redguard),
+			                           &error) == 0)
+				g_debug("estate: staff of %s: %s", b->deed, error->message);
+		}
+		shown->count = count;
+		shown->signature = signature;
+		shown->wanted = TRUE;
+	}
+
+	/* rooms whose staff are no longer wanted (nobody there, closed) */
+	g_hash_table_iter_init(&iter, self->staff_shown);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		StaffShown *shown;
+
+		shown = (StaffShown *)value;
+		if (shown->wanted)
+			continue;
+		staff_remove(self, (const gchar *)key, 0, shown->count);
+		g_hash_table_iter_remove(&iter);
+	}
+}
+
+guint
+lf_server_estate_get_staff_shown(
+	LfServerEstate *self,
+	const gchar    *room
+){
+	StaffShown *shown;
+
+	g_return_val_if_fail(LF_IS_SERVER_ESTATE(self), 0);
+
+	shown = room != NULL ? (StaffShown *)g_hash_table_lookup(self->staff_shown, room) : NULL;
+	return shown != NULL ? shown->count : 0;
+}
+
 /* the player's authoritative room and position, and @w within reach */
 static gboolean
 within_reach(
@@ -2862,8 +3084,9 @@ lf_server_estate_sweep(LfServerEstate *self)
 
 	if (!lf_server_config_get_estate_enabled(self->config))
 		return;
-	/* the wagons follow the players at every pass */
+	/* the wagons follow the players at every pass, and so do the staff (G2) */
 	publish_wagons(self);
+	publish_staff(self);
 	now = lf_server_estate_get_time(self);
 	if (self->last_sweep != 0 && now >= self->last_sweep && now - self->last_sweep < SWEEP_SECONDS)
 		return;
@@ -3066,6 +3289,7 @@ lf_server_estate_finalize(GObject *object)
 	g_clear_pointer(&self->businesses, g_hash_table_unref);
 	g_clear_pointer(&self->wagons, g_ptr_array_unref);
 	g_clear_pointer(&self->returned, g_hash_table_unref);
+	g_clear_pointer(&self->staff_shown, g_hash_table_unref);
 	G_OBJECT_CLASS(lf_server_estate_parent_class)->finalize(object);
 }
 
@@ -3084,6 +3308,7 @@ lf_server_estate_init(LfServerEstate *self)
 {
 	self->businesses = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, business_free);
 	self->wagons = g_ptr_array_new_with_free_func(wagon_free);
+	self->staff_shown = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->returned = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                       (GDestroyNotify)g_variant_unref);
 }

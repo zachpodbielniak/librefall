@@ -291,6 +291,38 @@ GType lf_steed_step_get_type(void) G_GNUC_CONST;
 #define LF_STEED_MAX_SLOPE (1.2f)
 
 /**
+ * LF_STEED_KICK_REACH:
+ *
+ * The gaps unit (G2, `steeds.combat`): a following horse fights the
+ * hostile foes within this many units of it.
+ */
+#define LF_STEED_KICK_REACH (2.2f)
+
+/**
+ * LF_STEED_COMBAT_SECONDS:
+ *
+ * A following horse's fight (`steeds.combat`) takes a round this often:
+ * it kicks the nearest foe in reach, each foe in reach strikes at it.
+ */
+#define LF_STEED_COMBAT_SECONDS (2.0)
+
+/**
+ * LF_STEED_LAME_HEALTH:
+ *
+ * A horse beaten down to no health stops and will not follow (it is
+ * parked) until it mended back to this much.
+ */
+#define LF_STEED_LAME_HEALTH (25.0)
+
+/**
+ * LF_STEED_HEAL_PER_HOUR:
+ *
+ * Health a hurt horse mends per game hour (four times as much in a
+ * stable).
+ */
+#define LF_STEED_HEAL_PER_HOUR (5.0)
+
+/**
  * LF_STEED_SNAP_DISTANCE:
  *
  * A following steed farther than this from its leader is placed behind
@@ -345,6 +377,9 @@ GType lf_steed_step_get_type(void) G_GNUC_CONST;
  * @position: (array fixed-size=3): Daggerfall world X, the height and
  *   world Z of a steed outside
  * @heading: the way it faces, degrees (0 north, 90 east)
+ * @health: a horse's health, 0 (down) .. 100 (whole) (the gaps unit G2:
+ *   with `steeds.combat` foes hurt a following horse; saved since the
+ *   steeds section's version 4)
  *
  * One owned steed.  Reference counted; steeds handed out are copies.
  */
@@ -369,6 +404,7 @@ typedef struct {
 	gboolean      has_position;
 	gdouble       position[3];
 	gdouble       heading;
+	gdouble       health;
 } LfSteed;
 
 GType lf_steed_get_type(void) G_GNUC_CONST;
@@ -692,6 +728,35 @@ lf_steed_follow_step(
 	gdouble             delta,
 	LfSteedGroundFunc   ground,
 	gpointer            user_data
+);
+
+/**
+ * lf_steed_avoid:
+ * @collision: (nullable): the space's collision world
+ * @before: (array fixed-size=3): where the steed stood before its step
+ * @where: (inout) (array fixed-size=3): where the step took it
+ * @heading: (inout): the way it faces, degrees
+ * @ground: (nullable) (scope call) (closure user_data): the ground
+ * @user_data: data for @ground
+ *
+ * The gaps unit (G2): a following steed's step (lf_steed_follow_step())
+ * that would take its body (0.7 units wide at the chest) into the
+ * collision (a house, a wall) is turned 45, 90 or 135 degrees to either
+ * side at the same length, onto ground no steeper than
+ * %LF_STEED_MAX_SLOPE; when every turn is blocked it stays at @before.
+ * A local turn: walking round a whole block is the exterior planner's.
+ *
+ * Returns: %TRUE when @where is clear (moved or turned), %FALSE when the
+ *   steed stays at @before
+ */
+gboolean
+lf_steed_avoid(
+	LfCollisionWorld  *collision,
+	const gfloat      *before,
+	gfloat            *where,
+	gfloat            *heading,
+	LfSteedGroundFunc  ground,
+	gpointer           user_data
 );
 
 /* ------------------------------------------------------------------ */
@@ -1383,6 +1448,40 @@ lf_steeds_draw(
  */
 void
 lf_steeds_release_gpu(LfSteeds *self);
+
+/**
+ * lf_steeds_fight_round:
+ * @self: an #LfSteeds
+ * @id: an owned steed
+ * @random: the dice
+ *
+ * The gaps unit (G2): one round of a following horse's fight, as
+ * `steeds.combat` runs every %LF_STEED_COMBAT_SECONDS outside: the horse
+ * kicks the nearest hostile foe within %LF_STEED_KICK_REACH (2 .. 8 and
+ * a point per 25 bond) and every such foe strikes back, one blow in two
+ * landing for its classic damage roll.  Beaten to no health the horse
+ * stops (parked; it will not follow or answer a call until it mended
+ * back to %LF_STEED_LAME_HEALTH, %LF_STEED_HEAL_PER_HOUR an hour); a
+ * hurt horse rides slower (lf_steed_get_speed_factor()).  Does nothing
+ * for a wagon, a horse that does not follow or no such steed.
+ *
+ * Returns: the health the horse lost
+ */
+gdouble
+lf_steeds_fight_round(
+	LfSteeds *self,
+	guint     id,
+	LfRandom *random
+);
+
+/**
+ * lf_steeds_get_kicks:
+ * @self: an #LfSteeds
+ *
+ * Returns: the kicks the horses dealt
+ */
+guint
+lf_steeds_get_kicks(LfSteeds *self);
 
 G_END_DECLS
 

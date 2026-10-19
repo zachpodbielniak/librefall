@@ -1790,7 +1790,7 @@ What a server-side mod reaches inside =librefall-server=: the server is found th
 | =notify(account, text)= | an account, a line | number | a notice to that player; how many it reached (0 or 1) |
 | =broadcast(text)= | a line | number | a notice to every player |
 | =kick(account [, reason])= | an account, a message | boolean | =lf_server_kick()= |
-| =publish(room, id, kind, name, x, y, z, yaw, flags)= | a room key, an id (1 .. 2^32 - 1), =foe=, =door=, =loot= or =object=, a name, a position in the room's frame, a heading, flags | number | the entity id: a replicated room object (=lf_server_room_publish()=), the room opened for it |
+| =publish(room, id, kind, name, x, y, z, yaw, flags)= | a room key, an id (1 .. 2^32 - 1), =foe=, =door=, =loot=, =object=, =npc= or =prop= (G2), a name, a position in the room's frame, a heading, flags | number | the entity id: a replicated room object (=lf_server_room_publish()=), the room opened for it |
 | =remove(room, id)= | a room key, an id | boolean | whether the object existed |
 | =state_version(n)= | a whole number from 1 | =true= | the layout version of the mod's state; before the first read |
 | =state_step(from, fn)= | a version, a function name | =true= | =fn(text)= converts the state from =from= to =from + 1= (the server-side =lf.save.register_step=) |

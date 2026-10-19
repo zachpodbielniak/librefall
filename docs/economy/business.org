@@ -25,6 +25,8 @@ With =business.enabled= (off by default) the player starts a business in a prope
 | =guard= | =guard-theft= (4) points off the theft chance |
 | =accountant= | no inspection fine for missing books |
 
+*In the building* (the gaps unit G2): the hires stand in the business's building.  Entering the property (=space-changed=, once the space's own people stand) puts one static person per hire in the space: a townsperson's billboard (the city watch's for a guard), the hire's name and a talk service, round the building's shopkeeper (else where the player came in) on the floor and in sight of it (=lf_staff_npc_spot()=, =lf_staff_npc_new()= in =src/estate/lf-staff-npcs.c=; load ids =LF_STAFF_NPC_LOAD_ID_FLAG= | property << 8 | hire).  A hire's look (=lf_staff_npc_pack_look()=: role, gender, Breton or Redguard by the region, outfit and face) is stable for its name, so online the realm sends the same people ([[file:../online/world.org][online/world.org]]).  They are the space's people: they go with it and come again at the next entering; they are not saved.
+
 * Prices and stock
 
 =lf_businesses_set_price_level(id, percent)= sets the prices at 50 .. 200 % of the usual; each point above 100 costs =price-elasticity= (9) ‰ of demand, each point below wins as much, and prices above 150 % lose reputation every week and draw fines at inspections.

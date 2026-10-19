@@ -42,6 +42,8 @@
 #define ASLEEP_KEY          "lf-living-asleep"
 #define RANDOM_STREAM       (0x4c6976696e67ull)   /* "Living" */
 #define SLICE_SECONDS       (600.0)               /* the simulation's step */
+#define PEDLAR_PURSE_MIN    (20)                  /* G2: a traveller's purse */
+#define PEDLAR_PURSE_MAX    (100)
 #define SPAWN_CHANCE        (25)                  /* percent an hour */
 #define SPAWN_RANGE         (12)                  /* map pixels about the player */
 #define TRIP_MIN            (3)                   /* map pixels between two towns */
@@ -641,7 +643,12 @@ lf_living_spawn(
 	group->origin = g_strdup(from->name);
 	group->destination = g_strdup(to->name);
 	group->seed = lf_random_next_u32(self->random);
-	lf_living_group_set_route(group, route);
+	/* G2: along the painted road's bends, not across their corners */
+	{
+		g_autoptr(LfRoadRoute) painted = lf_living_painted_route(roads, route);
+
+		lf_living_group_set_route(group, painted != NULL ? painted : route);
+	}
 	roll_party(self, group);
 	g_ptr_array_add(self->groups, group);
 	emit_spawned(self, group);
@@ -1280,6 +1287,48 @@ lf_living_attack(
 	return TRUE;
 }
 
+/*
+ * lf_living_watch_on_patrol:
+ * G2: the town's watch is a fifth of its defence (a city 8, a hamlet 4,
+ * a village 2, else 1), each member a seeded day plan of the watch role:
+ * those whose plan says patrol this hour walk the streets.
+ */
+guint
+lf_living_watch_on_patrol(LfSession *session)
+{
+	LfLiving *self;
+	LfLocation *location;
+	LfWorld *world;
+	const LfLocationSummary *summary;
+	const gchar *name;
+	guint32 town_seed;
+	gint total;
+	gint hour;
+	gint i;
+	guint on;
+
+	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
+
+	self = session != NULL ? lf_living_get_for_session(session) : NULL;
+	if (self == NULL || !lf_living_schedules_enabled(self))
+		return 0;
+	world = lf_session_get_world(session);
+	location = world != NULL ? lf_world_get_location(world) : NULL;
+	if (location == NULL)
+		return 0;
+	summary = lf_location_get_summary(location);
+	total = MAX(1, lf_living_get_town_defence(summary != NULL ? summary->location_type : LF_LOCATION_TYPE_NONE) / 5);
+	name = lf_location_get_name(location);
+	town_seed = g_str_hash(name != NULL ? name : "");
+	hour = lf_living_session_hour(session);
+	on = 0;
+	for (i = 0; i < total; i++)
+		if (lf_day_plan_get_activity(LF_LIVING_ROLE_WATCH, hour, -1, 25, town_seed * 31u + (guint32)i) ==
+		    LF_LIVING_ACTIVITY_PATROL)
+			on++;
+	return on;
+}
+
 gint
 lf_living_get_town_defence(LfLocationType type)
 {
@@ -1621,6 +1670,51 @@ place_body(
 		out[1] = fallback != NULL ? fallback[1] : out[1];
 }
 
+/*
+ * keep_clear:
+ * G2: a body never stands inside a house or behind a wall from its party:
+ * the chest-high line from the first body (the leader, on the route) to
+ * @out is cast against the space's collision; a hit pulls the body back
+ * along it to half a unit short of what it met, onto the ground there.
+ */
+static void
+keep_clear(
+	LfCollisionWorld *collision,
+	LfOverworld      *ov,
+	const gfloat     *leader,
+	gfloat           *out
+){
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat length;
+	gfloat keep;
+	gfloat ground;
+	guint k;
+
+	if (collision == NULL)
+		return;
+	for (k = 0; k < 3; k++) {
+		origin[k] = leader[k];
+		direction[k] = out[k] - leader[k];
+	}
+	origin[1] += 1.0f;
+	direction[1] = 0.0f;
+	length = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+	if (length < 1e-3f)
+		return;
+	direction[0] /= length;
+	direction[2] /= length;
+	if (!lf_collision_world_raycast(collision, origin, direction, length + 0.4f, &hit))
+		return;
+	keep = MAX(hit.distance - 0.5f, 0.0f);
+	out[0] = leader[0] + direction[0] * keep;
+	out[2] = leader[2] + direction[2] * keep;
+	out[1] = leader[1];
+	if (lf_overworld_get_ground_height(ov, out[0], out[2], &ground))
+		out[1] = ground;
+}
+
 /* a peaceful party's bodies: in file by day, a ring at camp or in a fight */
 static void
 stand_bodies(
@@ -1628,6 +1722,7 @@ stand_bodies(
 	LfLivingGroup *group,
 	LfOverworld   *ov
 ){
+	LfCollisionWorld *collision;
 	gfloat player[3];
 	gdouble lx;
 	gdouble lz;
@@ -1637,6 +1732,8 @@ stand_bodies(
 	gint i;
 
 	lf_session_get_player_position(self->session, player);
+	collision = lf_session_get_world(self->session) != NULL
+	            ? lf_world_get_collision(lf_session_get_world(self->session)) : NULL;
 	g_array_set_size(group->bodies, 0);
 	walking = group->state == LF_LIVING_STATE_TRAVELLING;
 	count = MAX(group->members, 0);
@@ -1675,6 +1772,9 @@ stand_bodies(
 			body.yaw = (gfloat)fmod(atan2(cos(angle), sin(angle)) * 180.0 / G_PI + 360.0, 360.0);
 		}
 		place_body(ov, wx, wz, player, body.position);
+		/* G2: round a corner of the route, not through the house on it */
+		if (i > 0)
+			keep_clear(collision, ov, g_array_index(group->bodies, LfLivingBody, 0).position, body.position);
 		body_look(group, (guint)i, i < group->guards, &body);
 		g_array_append_val(group->bodies, body);
 	}
@@ -1935,8 +2035,9 @@ lf_living_get_caravan_shop(
 	g_return_val_if_fail(LF_IS_LIVING(self), NULL);
 	g_return_val_if_fail(LF_IS_LIVING_GROUP(group), NULL);
 
-	if (group->kind != LF_LIVING_GROUP_CARAVAN || group->state == LF_LIVING_STATE_ROUTED ||
-	    group->state == LF_LIVING_STATE_FIGHTING) {
+	/* G2: travellers peddle too (a pedlar's pack, a small purse) */
+	if ((group->kind != LF_LIVING_GROUP_CARAVAN && group->kind != LF_LIVING_GROUP_TRAVELLER) ||
+	    group->state == LF_LIVING_STATE_ROUTED || group->state == LF_LIVING_STATE_FIGHTING) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "living: party %u does not trade now", group->id);
 		return NULL;
 	}
@@ -1946,19 +2047,28 @@ lf_living_get_caravan_shop(
 		return NULL;
 	}
 	key = LF_LIVING_CARAVAN_KEY_BASE + (gint)group->id;
+	/* G2: a pedlar's purse, from its seed (no draw: the roads' stream
+	 * stays as it was), the first time it trades */
+	if (group->kind == LF_LIVING_GROUP_TRAVELLER && group->gold <= 0 && !group->peddled) {
+		group->gold = PEDLAR_PURSE_MIN + (gint)(group->seed % (guint32)(PEDLAR_PURSE_MAX - PEDLAR_PURSE_MIN + 1));
+		group->peddled = TRUE;
+	}
 	shop = lf_economy_get_shop(economy, key);
-	if (shop != NULL)
-		return shop;
-
-	/* --- a general store of the caravan's quality --- */
-	memset(&info, 0, sizeof(info));
-	info.key = key;
-	info.building_type = LF_BUILDING_TYPE_GENERAL_STORE;
-	info.quality = MAX(group->quality, 1);
-	info.name_seed = group->seed;
-	shop = lf_economy_add_shop(economy, &info);
-	if (shop == NULL)
+	if (shop == NULL) {
+		/* --- a general store of the caravan's quality (a pedlar's: the lowest) --- */
+		memset(&info, 0, sizeof(info));
+		info.key = key;
+		info.building_type = LF_BUILDING_TYPE_GENERAL_STORE;
+		info.quality = group->kind == LF_LIVING_GROUP_TRAVELLER ? 1 : MAX(group->quality, 1);
+		info.name_seed = group->seed;
+		shop = lf_economy_add_shop(economy, &info);
+	}
+	if (shop == NULL) {
 		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "living: the economy made no shop");
+		return NULL;
+	}
+	/* G2: the party's gold is the merchant's purse: it buys no more */
+	lf_shop_set_purse(shop, MAX(group->gold, 0));
 	return shop;
 }
 
@@ -2482,9 +2592,12 @@ on_activate(
 	group = lf_living_pick(self, eye, dir, LF_LIVING_REACH, &body);
 	if (group == NULL || is_hostile(group))
 		return FALSE;
-	if (group->kind == LF_LIVING_GROUP_CARAVAN) {
-		/* the wagon (its horse, the last body) holds the goods; its people the merchant */
-		if (!lf_living_request_trade(self, group, body + 1 == group->bodies->len, &error))
+	if (group->kind == LF_LIVING_GROUP_CARAVAN || group->kind == LF_LIVING_GROUP_TRAVELLER) {
+		/* the wagon (its horse, the last body) holds the goods; its people the
+		 * merchant; G2: a traveller's pack is a pedlar's goods */
+		if (!lf_living_request_trade(self, group,
+		                             group->kind == LF_LIVING_GROUP_TRAVELLER || body + 1 == group->bodies->len,
+		                             &error))
 			post(self, group->state == LF_LIVING_STATE_FIGHTING ? LF_TR("Not now, we are under attack!")
 			                                                    : LF_TR("We have nothing to trade."));
 		return TRUE;

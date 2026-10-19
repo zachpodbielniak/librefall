@@ -45,6 +45,14 @@ lf_world_game_update(
 gboolean
 lf_world_game_is_deferring(LfWorldGame *self);
 
+/* G2: how many of the realm's people (LF_ONLINE_ENTITY_NPC) or props
+ * (LF_ONLINE_ENTITY_PROP) stand in the session now */
+guint
+lf_world_game_get_figure_count(
+	LfWorldGame        *self,
+	LfOnlineEntityKind  kind
+);
+
 /* the puppet of a replicated foe, or NULL */
 LfEnemy *
 lf_world_game_get_puppet(

@@ -131,6 +131,9 @@ struct _LfDelves {
 	gdouble      heal_clock;
 	gdouble      taunt_clock;
 	gdouble      lost_clock;
+	/* G2: the brain that drives it (the session's bots, a guest) */
+	LfBodyActor *companion_actor;  /* owned */
+	guint        companion_bot;    /* the bot's id, 0 none */
 
 	gboolean     section_seen;   /* the last load had the section */
 };
@@ -175,6 +178,8 @@ run_clear(Run *run)
 	memset(run, 0, sizeof(*run));
 }
 
+static void drop_brain(LfDelves *self);
+
 static void
 lf_delves_dispose(GObject *object)
 {
@@ -188,6 +193,8 @@ lf_delves_dispose(GObject *object)
 				lf_hook_bus_disconnect(self->hooks, self->hook_ids[i]);
 	memset(self->hook_ids, 0, sizeof(self->hook_ids));
 	g_clear_object(&self->hooks);
+	/* G2: the brain goes with the delves (the bots may already be gone) */
+	drop_brain(self);
 	if (self->session != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 	self->session = NULL;
@@ -706,11 +713,44 @@ beside_player(
 	out[2] -= cosf(yaw) * 1.0f;
 }
 
+/* G2: the session's bots, NULL without a session */
+static LfBots *
+bots_of(LfDelves *self)
+{
+	return self->session != NULL ? lf_bots_get_for_session(self->session) : NULL;
+}
+
+/* G2: the companion's brain goes (its body stays to the caller) */
+static void
+drop_brain(LfDelves *self)
+{
+	LfBots *bots;
+
+	bots = bots_of(self);
+	if (self->companion_bot != 0 && bots != NULL)
+		(void)lf_bots_remove(bots, self->companion_bot);
+	self->companion_bot = 0;
+	if (self->companion_actor != NULL)
+		lf_body_actor_release(self->companion_actor);
+	g_clear_object(&self->companion_actor);
+}
+
+/* G2: the bot brain of the companion, NULL when it has none */
+static LfBot *
+companion_brain(LfDelves *self)
+{
+	LfBots *bots;
+
+	bots = bots_of(self);
+	return self->companion_bot != 0 && bots != NULL ? lf_bots_find(bots, self->companion_bot) : NULL;
+}
+
 static void
 despawn_companion(LfDelves *self)
 {
 	LfEnemy *enemy;
 
+	drop_brain(self);
 	enemy = lf_delves_get_companion(self);
 	if (enemy != NULL && entities_of(self) != NULL)
 		lf_entity_manager_remove(entities_of(self), LF_ENTITY(enemy));
@@ -741,6 +781,24 @@ spawn_companion(LfDelves *self)
 	self->companion = lf_entity_get_load_id(LF_ENTITY(enemy));
 	apply_companion_stats(self, enemy);
 	lf_entity_set_health(LF_ENTITY(enemy), lf_entity_get_max_health(LF_ENTITY(enemy)));
+	/*
+	 * G2: a bot brain drives it (LfBodyActor, a guest of the session's
+	 * LfBots): it walks the space's navigator to its place beside the
+	 * player (ladders too with ai.climb-ladders), perceives what it sees,
+	 * fights by its role, loots for the player and rests; the delve's own
+	 * rules (its numbers, the healer's mending, the tank's taunt, being
+	 * downed) stay here
+	 */
+	if (bots_of(self) != NULL) {
+		LfBot *bot;
+		LfBotRole role;
+
+		role = self->role == LF_DELVE_ROLE_HEALER ? LF_BOT_ROLE_HEALER
+		       : self->role == LF_DELVE_ROLE_TANK ? LF_BOT_ROLE_TANK : LF_BOT_ROLE_DAMAGE;
+		self->companion_actor = lf_body_actor_new(self->session, enemy, NULL);
+		bot = lf_bots_add_guest(bots_of(self), LF_ACTOR(self->companion_actor), role);
+		self->companion_bot = lf_bot_get_id(bot);
+	}
 	self->downed = FALSE;
 	self->heal_clock = 0.0;
 	self->taunt_clock = 0.0;
@@ -1987,13 +2045,20 @@ companion_tick(
 		target = NULL;
 	}
 
-	/* --- down: no fighting until it rises --- */
+	/* --- down: no fighting until it rises (its brain holds) --- */
 	if (self->downed) {
 		self->downed_left -= delta;
 		if (ai != NULL)
 			lf_enemy_ai_set_target(ai, NULL);
+		if (companion_brain(self) != NULL) {
+			lf_bot_set_command(companion_brain(self), LF_BOT_COMMAND_HOLD);
+			lf_actor_engage(LF_ACTOR(self->companion_actor), NULL, 0.0f);
+			lf_actor_move_to(LF_ACTOR(self->companion_actor), NULL, 0.0f, FALSE);
+		}
 		if (self->downed_left > 0.0)
 			return;
+		if (companion_brain(self) != NULL)
+			lf_bot_set_command(companion_brain(self), LF_BOT_COMMAND_FOLLOW);
 		self->downed = FALSE;
 		lf_entity_set_health(body, MAX(1, lf_entity_get_max_health(body) / 2));
 		post(self, LF_TR("Your companion is back on its feet."));
@@ -2060,6 +2125,8 @@ companion_tick(
 		beside_player(self, feet);
 		lf_entity_set_position(body, feet);
 		self->lost_clock = 0.0;
+	} else if (companion_brain(self) != NULL) {
+		/* G2: its brain walks it to its place along the navigator */
 	} else if (distance > LF_DELVES_FOLLOW_DISTANCE) {
 		gfloat from[3];
 		gfloat to[3];

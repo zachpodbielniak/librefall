@@ -43,6 +43,7 @@ struct _LfLivingGroup {
 	gint                 gold;
 	gint                 quality;
 	guint32              seed;
+	gboolean             peddled;      /* G2: a traveller's pedlar purse was given (not saved) */
 	LfRaidOutcome        outcome;
 	gint                 defenders;
 	gint                 foes;         /* the bandits' strength in a fight */
@@ -69,6 +70,15 @@ lf_living_group_position_at(
 void
 lf_living_group_set_route(
 	LfLivingGroup *self,
+	LfRoadRoute   *route
+);
+
+/* G2: @route walked along the painter's arms: a diagonal step the
+ * painter draws as an elbow through a side pixel goes through that
+ * pixel (full reference; @roads nullable: @route itself) */
+LfRoadRoute *
+lf_living_painted_route(
+	LfRoadNetwork *roads,
 	LfRoadRoute   *route
 );
 
@@ -114,6 +124,77 @@ GArray *
 lf_living_collect_beds(
 	LfRmbBlock *block,
 	guint       record
+);
+
+/* --- G2: poses (lf-poses.c) --- */
+
+/* a bed of an interior: its model record's engine x, z (y unset), its
+ * yaw (degrees, engine) and model id */
+typedef struct {
+	gfloat  at[3];
+	gfloat  yaw;
+	guint32 model;
+} LfLivingBed;
+
+/* the beds (models 41000 .. 41002) of an interior with their yaws, in record order */
+GArray *
+lf_living_collect_bed_poses(
+	LfRmbBlock *block,
+	guint       record
+);
+
+/* @bed's yaw turned so the bed model's long side (its mesh bounds, from
+ * @assets; nullable: unturned) runs along the yaw */
+gfloat
+lf_living_bed_long_yaw(
+	LfAssets          *assets,
+	const LfLivingBed *bed
+);
+
+/* the seat under @at: a surface 0.3 .. 0.7 above @floor_y found by a ray
+ * down (a chair's, a bench's); FALSE without one (or without collision) */
+gboolean
+lf_living_find_seat(
+	LfCollisionWorld *collision,
+	const gfloat     *at,
+	gfloat            floor_y,
+	gfloat           *out_seat_y
+);
+
+/* the top of the bed at @bed (a ray down; half a metre without one) */
+gfloat
+lf_living_bed_top(
+	LfCollisionWorld *collision,
+	const gfloat     *bed,
+	gfloat            floor_y
+);
+
+/* where a seated person's billboard stands: sunk into the seat */
+gfloat
+lf_living_sit_height(
+	gfloat seat_y,
+	gfloat billboard_height
+);
+
+/* a horizontal, two-faced cutout quad of a flat's texture: a person lying
+ * (head at local +Z); NULL with the assets' error */
+LfMesh *
+lf_living_lying_mesh(
+	LfAssets  *assets,
+	guint      archive,
+	guint      record,
+	GError   **error
+);
+
+/* adds @mesh lying on @bed's top (@top_y) along its yaw; the scene's
+ * model index, -1 with @error */
+gint
+lf_living_place_lying(
+	LfScene           *scene,
+	LfMesh            *mesh,
+	const LfLivingBed *bed,
+	gfloat             top_y,
+	GError           **error
 );
 
 /*

@@ -222,6 +222,17 @@ lf_server_world_find_path(
 	gboolean      *out_has_level
 );
 
+/* the gaps unit (G2): the speed factor of the leg @from .. @to in the
+ * room @key (lf_server_combat_leg_factor(): a ladder is climbed, water
+ * swum slower; 1 without a mesh) */
+gdouble
+lf_server_world_leg_factor(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+);
+
 /* whether the straight walk from @from to @to stays on the room's walk
  * mesh through open doors (TRUE without a mesh) */
 gboolean
@@ -328,6 +339,9 @@ typedef struct {
 	guint64 retreats;        /* foes that fell back hurt */
 	guint64 landed_shots;    /* shots and casts the game's own flight had landed */
 	guint64 flights;         /* steps flying foes flew straight off the walk mesh */
+	/* the gaps unit (G2) */
+	guint64 climbs;          /* steps foes took on ladders */
+	guint64 swims;           /* steps foes swam */
 } LfServerCombatStats;
 
 void

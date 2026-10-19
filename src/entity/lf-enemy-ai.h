@@ -707,6 +707,27 @@ lf_enemy_ai_set_aim_error(
 gfloat
 lf_enemy_ai_get_aim_error(LfEnemyAi *self);
 
+/**
+ * lf_enemy_ai_is_climbing:
+ * @self: an #LfEnemyAi
+ *
+ * The gaps unit (G2): with `ai.climb-ladders` (and `ai.navigation`
+ * navmesh) a walker whose path takes a ladder climbs it.
+ *
+ * Returns: %TRUE while the enemy is on a ladder
+ */
+gboolean
+lf_enemy_ai_is_climbing(LfEnemyAi *self);
+
+/**
+ * lf_enemy_ai_get_climb_count:
+ * @self: an #LfEnemyAi
+ *
+ * Returns: how many ladders the enemy climbed (up or down) so far
+ */
+guint
+lf_enemy_ai_get_climb_count(LfEnemyAi *self);
+
 G_END_DECLS
 
 #endif /* LF_ENEMY_AI_H */

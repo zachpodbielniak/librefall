@@ -290,6 +290,31 @@ lf_shop_steal(
 	GError    **error
 );
 
+/**
+ * lf_shop_set_purse:
+ * @self: an #LfShop
+ * @purse: the gold the merchant may pay out, -1 for no limit
+ *
+ * The gaps unit (G2): a merchant with a purse (a caravan's, a pedlar's)
+ * buys from the player only what it can pay (lf_shop_sell() refuses a
+ * sale above it: "The merchant cannot afford that."); a sale takes the
+ * price from the purse, a purchase adds it.  The town's shops have none.
+ */
+void
+lf_shop_set_purse(
+	LfShop *self,
+	gint    purse
+);
+
+/**
+ * lf_shop_get_purse:
+ * @self: an #LfShop
+ *
+ * Returns: the merchant's gold, -1 without a purse
+ */
+gint
+lf_shop_get_purse(LfShop *self);
+
 G_END_DECLS
 
 #endif /* LF_SHOP_H */

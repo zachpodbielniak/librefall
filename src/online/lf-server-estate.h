@@ -297,6 +297,22 @@ guint
 lf_server_estate_get_business_count(LfServerEstate *self);
 
 /**
+ * lf_server_estate_get_staff_shown:
+ * @self: an #LfServerEstate
+ * @room: a room key
+ *
+ * The gaps unit (G2): the hires of the business in @room's building
+ * standing there now (published while players are in the room).
+ *
+ * Returns: how many stand in @room
+ */
+guint
+lf_server_estate_get_staff_shown(
+	LfServerEstate *self,
+	const gchar    *room
+);
+
+/**
  * lf_server_estate_get_wagon_count:
  * @self: an #LfServerEstate
  *

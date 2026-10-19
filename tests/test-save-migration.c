@@ -1923,7 +1923,7 @@ test_steeds_cargo(
 	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
 	g_assert_no_error(error);
 	path = slot_file(f->dir, "caravan");
-	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 3);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
 
 	/* back to v0.4's layout: steeds 1, the cargo's item states unversioned */
 	{
@@ -1976,10 +1976,10 @@ test_steeds_cargo(
 	g_assert_cmpint(lf_item_get_group(found), ==, LF_ITEM_GROUP_WEAPONS);
 	g_assert_cmpint(lf_item_get_tier(found), ==, LF_ITEM_TIER_NONE);
 
-	/* and the next save writes steeds 3 with layout 3 item states */
+	/* and the next save writes steeds 4 (G2: health) with layout 3 item states */
 	g_assert_true(lf_save_game_save(f->save, "caravan", LF_SAVE_KIND_MANUAL, "Caravan", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 3);
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
 }
 
 /*
@@ -2296,6 +2296,86 @@ test_v2_sea_gaps(
 	g_test_message("refused: %s", error->message);
 }
 
+/*
+ * test_v2_steeds_health:
+ * The gaps unit G2: steeds 3 -> 4.  tests/fixtures/saves/v2/steeds-gaps.yaml
+ * holds a version 3 steeds section (a stabled horse, a parked wagon,
+ * neither with health).  Loading it runs the step (every steed whole)
+ * and keeps the rest; the next save writes version 4 with the health.
+ * A steeds section whose steeds are no aa{sv} is refused by the step.
+ */
+static void
+test_v2_steeds_health(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(LfSteed) horse = NULL;
+	g_autoptr(LfSteed) wagon = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	g_autofree gchar *target = NULL;
+	LfSteeds *steeds;
+	gdouble health;
+	guint i;
+	gchar *at;
+	gchar *end;
+
+	(void)data;
+	start_game(f);
+	steeds = lf_steeds_get_for_session(f->session);
+	g_assert_nonnull(steeds);
+	copy = install_fixture(f->dir, 2, "steeds-gaps", "steeds-gaps");
+	g_assert_true(lf_save_game_load(f->save, "steeds-gaps", &error));
+	g_assert_no_error(error);
+
+	/* --- the version 3 state is kept, every steed whole --- */
+	horse = lf_steeds_get(steeds, 1);
+	wagon = lf_steeds_get(steeds, 2);
+	g_assert_nonnull(horse);
+	g_assert_nonnull(wagon);
+	g_assert_cmpstr(horse->name, ==, "Brisk");
+	g_assert_cmpint(horse->state, ==, LF_STEED_STATE_STABLED);
+	g_assert_cmpfloat(horse->bond, ==, 40.0);
+	g_assert_cmpfloat(horse->health, ==, 100.0);
+	g_assert_cmpfloat(wagon->condition, ==, 75.0);
+	g_assert_cmpfloat(wagon->health, ==, 100.0);
+
+	/* --- the next save: version 4 with the health --- */
+	g_assert_true(lf_save_game_save(f->save, "steeds-gaps", LF_SAVE_KIND_MANUAL, "Steeds gaps", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "steeds-gaps");
+	g_assert_cmpuint(file_section_version(path, LF_STEEDS_SAVE_SECTION), ==, 4);
+	sections = read_section(path, "sections");
+	state = g_variant_lookup_value(sections, LF_STEEDS_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(state);
+	list = g_variant_lookup_value(state, "steeds", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(list);
+	g_assert_cmpuint(g_variant_n_children(list), ==, 2);
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GVariant) one = g_variant_get_child_value(list, i);
+
+		g_assert_true(g_variant_lookup(one, "health", "d", &health));
+		g_assert_cmpfloat(health, ==, 100.0);
+	}
+
+	/* --- steeds that are no aa{sv} are refused --- */
+	at = strstr(copy, "'steeds': <[{");
+	g_assert_nonnull(at);
+	end = strstr(at, "]>, 'cargo'");
+	g_assert_nonnull(end);
+	broken = g_strdup_printf("%.*s'steeds': <'a herd'>%s", (gint)(at - copy), copy, end + strlen("]>"));
+	target = slot_file(f->dir, "steeds-gaps-broken");
+	g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	g_assert_false(lf_save_game_load(f->save, "steeds-gaps-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
 gint
 main(
 	gint    argc,
@@ -2308,6 +2388,7 @@ main(
 
 	ADD("/save-migration/fixtures/every-version", test_every_fixture);
 	ADD("/save-migration/v2/player-skills", test_v2_player_skills);
+	ADD("/save-migration/v2/steeds-health", test_v2_steeds_health);
 	ADD("/save-migration/v2/item-layout-3", test_v2_item_layout_3);
 	ADD("/save-migration/v2/activities-item-layout-3", test_activities_item_layout_3);
 	ADD("/save-migration/v1/five-step-jump", test_v1_jump);

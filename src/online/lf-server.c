@@ -242,9 +242,9 @@ lf_server_room_publish(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "room %s is closed", self->key);
 		return 0;
 	}
-	if (kind == LF_ONLINE_ENTITY_PLAYER || kind > LF_ONLINE_ENTITY_OBJECT) {
+	if (kind == LF_ONLINE_ENTITY_PLAYER || kind > LF_ONLINE_ENTITY_PROP) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-		            "room objects are foes, doors, loot or objects");
+		            "room objects are foes, doors, loot, objects, people or props");
 		return 0;
 	}
 	if (name != NULL && (strlen(name) > 64 || !g_utf8_validate(name, -1, NULL))) {

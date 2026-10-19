@@ -643,6 +643,53 @@ heal_settings(void)
 	return settings;
 }
 
+/* G2: how much a heal spell mends at its best (base plus bonus maxima) */
+static gint
+heal_strength(const LfEffectBundleSettings *spell)
+{
+	guint i;
+
+	for (i = 0; i < lf_effect_bundle_settings_get_effect_count(spell); i++) {
+		const LfEffectEntry *entry;
+
+		entry = lf_effect_bundle_settings_get_effect(spell, i);
+		if (entry != NULL && g_strcmp0(entry->key, LF_EFFECT_KEY_HEAL_HEALTH) == 0)
+			return entry->settings.magnitude_base_max + entry->settings.magnitude_plus_max;
+	}
+	return -1;
+}
+
+/*
+ * caster_heal_settings:
+ * G2: the heal a caster casts: the strongest spell of its own spellbook
+ * that heals health (its classic spells, ones it learned), else the
+ * realm's own Mend.  A copy: the caller may change it.
+ */
+static LfEffectBundleSettings *
+caster_heal_settings(LfEntity *caster)
+{
+	LfSpellbook *book;
+	const LfEffectBundleSettings *best;
+	gint best_strength;
+	guint i;
+
+	book = caster != NULL ? lf_entity_get_spellbook(caster) : NULL;
+	best = NULL;
+	best_strength = HEAL_BASE_MAX + HEAL_PLUS_MAX;
+	for (i = 0; book != NULL && i < lf_spellbook_get_count(book); i++) {
+		const LfEffectBundleSettings *spell;
+		gint strength;
+
+		spell = lf_spellbook_get_spell(book, i);
+		strength = spell != NULL ? heal_strength(spell) : -1;
+		if (strength > best_strength) {
+			best = spell;
+			best_strength = strength;
+		}
+	}
+	return best != NULL ? lf_effect_bundle_settings_copy(best) : heal_settings();
+}
+
 /* the caster's registry, NULL without magic */
 static LfEffectRegistry *
 actor_registry(LfActor *self)
@@ -669,7 +716,7 @@ lf_actor_get_heal_cost(LfActor *self)
 	registry = actor_registry(self);
 	if (registry == NULL)
 		return -1;
-	settings = heal_settings();
+	settings = caster_heal_settings(lf_actor_get_entity(self));
 	points = 0;
 	lf_magic_total_costs(registry, settings, lf_actor_get_entity(self), NULL, &points);
 	return points;
@@ -723,7 +770,7 @@ lf_actor_cast_heal(
 	/* priced at range above; delivered as a caster-only bundle, which is
 	 * what keeps the target's saving throw (lf_effect_get_magnitude()
 	 * rolls one for every other target) off a friend's heal */
-	settings = heal_settings();
+	settings = caster_heal_settings(caster);
 	settings->target = LF_EFFECT_TARGET_CASTER;
 	bundle = lf_effect_bundle_new(settings, caster);
 	effects = lf_entity_get_effects(target);

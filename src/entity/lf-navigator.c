@@ -162,8 +162,22 @@ lf_navigator_ensure_for_world(
 	g_return_val_if_fail(LF_IS_WORLD(world), NULL);
 	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
 
-	if (lf_navigator_get_configured_kind(world) == LF_NAVIGATOR_KIND_NAVMESH)
-		return (LfNavigator *)lf_nav_mesh_ensure_for_world(world, error);
+	if (lf_navigator_get_configured_kind(world) == LF_NAVIGATOR_KIND_NAVMESH) {
+		LfNavMesh *mesh;
+		LfConfig *config;
+		gboolean climb;
+
+		mesh = lf_nav_mesh_ensure_for_world(world, error);
+		/* the gaps unit (G2): ai.climb-ladders switches the ladder links */
+		config = lf_world_get_config(world);
+		climb = FALSE;
+		if (mesh != NULL && config != NULL &&
+		    g_object_class_find_property(G_OBJECT_GET_CLASS(config), "ai-climb-ladders") != NULL)
+			g_object_get(config, "ai-climb-ladders", &climb, NULL);
+		if (mesh != NULL && lf_nav_mesh_get_ladders_enabled(mesh) != climb)
+			lf_nav_mesh_set_ladders_enabled(mesh, climb);
+		return (LfNavigator *)mesh;
+	}
 	return (LfNavigator *)lf_nav_grid_ensure_for_world(world, error);
 }
 

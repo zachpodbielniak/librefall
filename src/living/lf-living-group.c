@@ -337,3 +337,191 @@ lf_living_group_get_defenders(LfLivingGroup *self)
 	g_return_val_if_fail(LF_IS_LIVING_GROUP(self), 0);
 	return self->defenders;
 }
+
+/* G2: the compass bit of the step (dx, dy) on the map (y grows south) */
+static guint8
+step_bit(
+	gint dx,
+	gint dy
+){
+	if (dx == 0 && dy == -1)
+		return LF_ROAD_DIR_N;
+	if (dx == 1 && dy == -1)
+		return LF_ROAD_DIR_NE;
+	if (dx == 1 && dy == 0)
+		return LF_ROAD_DIR_E;
+	if (dx == 1 && dy == 1)
+		return LF_ROAD_DIR_SE;
+	if (dx == 0 && dy == 1)
+		return LF_ROAD_DIR_S;
+	if (dx == -1 && dy == 1)
+		return LF_ROAD_DIR_SW;
+	if (dx == -1 && dy == 0)
+		return LF_ROAD_DIR_W;
+	if (dx == -1 && dy == -1)
+		return LF_ROAD_DIR_NW;
+	return 0;
+}
+
+/* the painted arms (roads and tracks) leaving a pixel */
+static guint8
+arms(
+	LfRoadNetwork *roads,
+	gint           x,
+	gint           y
+){
+	return (guint8)(lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_ROAD) |
+	                lf_road_network_get_mask(roads, x, y, LF_ROAD_KIND_TRACK));
+}
+
+/* whether the painter joins @a to @b (each has its arm to the other) */
+static gboolean
+painted_step(
+	LfRoadNetwork *roads,
+	gint           ax,
+	gint           ay,
+	gint           bx,
+	gint           by
+){
+	return (arms(roads, ax, ay) & step_bit(bx - ax, by - ay)) != 0 &&
+	       (arms(roads, bx, by) & step_bit(ax - bx, ay - by)) != 0;
+}
+
+/* G2: the painted way between two pixels that the route steps across
+ * open ground: a breadth-first search over the painter's arms within
+ * PAINTED_DETOUR pixels of @a (each way), appended to @xs / @ys without
+ * @a itself and with @b; FALSE when the painted roads do not join there */
+#define PAINTED_DETOUR (4)
+
+static gboolean
+painted_detour(
+	LfRoadNetwork *roads,
+	gint           ax,
+	gint           ay,
+	gint           bx,
+	gint           by,
+	GArray        *xs,
+	GArray        *ys
+){
+	enum { SIDE = 2 * PAINTED_DETOUR + 1 };
+	static const gint8 steps[8][2] = { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 },
+	                                   { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 } };
+	gint from[SIDE * SIDE];
+	gint queue[SIDE * SIDE];
+	gint path[SIDE * SIDE];
+	guint head;
+	guint tail;
+	gint goal;
+	gint start;
+	gint n;
+	gint i;
+
+	if (ABS(bx - ax) > PAINTED_DETOUR || ABS(by - ay) > PAINTED_DETOUR)
+		return FALSE;
+	for (i = 0; i < SIDE * SIDE; i++)
+		from[i] = -2;
+	start = PAINTED_DETOUR * SIDE + PAINTED_DETOUR;
+	goal = (by - ay + PAINTED_DETOUR) * SIDE + (bx - ax + PAINTED_DETOUR);
+	from[start] = -1;
+	head = 0;
+	tail = 0;
+	queue[tail++] = start;
+	while (head < tail && from[goal] == -2) {
+		gint cell;
+		gint cx;
+		gint cy;
+		guint k;
+
+		cell = queue[head++];
+		cx = cell % SIDE;
+		cy = cell / SIDE;
+		for (k = 0; k < 8; k++) {
+			gint nx;
+			gint ny;
+
+			nx = cx + steps[k][0];
+			ny = cy + steps[k][1];
+			if (nx < 0 || ny < 0 || nx >= SIDE || ny >= SIDE || from[ny * SIDE + nx] != -2)
+				continue;
+			if (!painted_step(roads, ax + cx - PAINTED_DETOUR, ay + cy - PAINTED_DETOUR,
+			                  ax + nx - PAINTED_DETOUR, ay + ny - PAINTED_DETOUR))
+				continue;
+			from[ny * SIDE + nx] = cell;
+			queue[tail++] = ny * SIDE + nx;
+		}
+	}
+	if (from[goal] == -2)
+		return FALSE;
+	n = 0;
+	for (i = goal; i != start; i = from[i])
+		path[n++] = i;
+	while (n > 0) {
+		gint x;
+		gint y;
+
+		n--;
+		x = ax + path[n] % SIDE - PAINTED_DETOUR;
+		y = ay + path[n] / SIDE - PAINTED_DETOUR;
+		g_array_append_val(xs, x);
+		g_array_append_val(ys, y);
+	}
+	return TRUE;
+}
+
+LfRoadRoute *
+lf_living_painted_route(
+	LfRoadNetwork *roads,
+	LfRoadRoute   *route
+){
+	g_autoptr(GArray) xs = NULL;
+	g_autoptr(GArray) ys = NULL;
+	g_autoptr(GArray) kinds = NULL;
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(route != NULL, NULL);
+
+	n = lf_road_route_get_length(route);
+	if (roads == NULL || n < 2)
+		return lf_road_route_ref(route);
+	xs = g_array_new(FALSE, FALSE, sizeof(gint));
+	ys = g_array_new(FALSE, FALSE, sizeof(gint));
+	kinds = g_array_new(FALSE, FALSE, sizeof(LfRoadKind));
+	for (i = 0; i < n; i++) {
+		LfRoadKind kind;
+		gint x;
+		gint y;
+
+		kind = lf_road_route_get_point(route, i, &x, &y);
+		if (i > 0) {
+			gint px;
+			gint py;
+
+			px = g_array_index(xs, gint, xs->len - 1);
+			py = g_array_index(ys, gint, ys->len - 1);
+			/*
+			 * a step the painter does not draw, between two pixels that
+			 * have painted roads, is walked along the painted roads that
+			 * join them nearby (the road's bends, a road meeting a track)
+			 * when there are such; otherwise as routed, across open ground
+			 */
+			if (!painted_step(roads, px, py, x, y) && arms(roads, px, py) != 0 && arms(roads, x, y) != 0) {
+				guint before;
+
+				before = xs->len;
+				if (painted_detour(roads, px, py, x, y, xs, ys)) {
+					guint k;
+
+					for (k = before; k < xs->len; k++)
+						g_array_append_val(kinds, kind);
+					continue;
+				}
+			}
+		}
+		g_array_append_val(xs, x);
+		g_array_append_val(ys, y);
+		g_array_append_val(kinds, kind);
+	}
+	return lf_road_route_new((const gint *)(gpointer)xs->data, (const gint *)(gpointer)ys->data,
+	                         (const LfRoadKind *)(gpointer)kinds->data, xs->len);
+}

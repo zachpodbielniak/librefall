@@ -35,7 +35,10 @@
  *   - malformed requests: bad arguments answered "invalid", a request
  *     that breaks the wire's rules refused as a protocol error;
  *   - lf.realty in a headless game without the online feature: every
- *     request returns 0, bad arguments raise.
+ *     request returns 0, bad arguments raise;
+ *   - the gaps unit (G2): a business's hires stand in its building's
+ *     interior while a player is there (non-combatant entities with the
+ *     clerks' look on the player's client), and leave with the player.
  */
 
 #include <librefall.h>
@@ -47,6 +50,7 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-world.h"
+#include "estate/lf-estate-private.h"
 
 #define PASSWORD "correct horse battery staple"
 
@@ -882,6 +886,94 @@ wagon_args(
 	return g_variant_dict_end(&dict);
 }
 
+/* G2: whether alice's client sees @count people of the realm */
+typedef struct {
+	Realm          *realm;
+	LfOnlineClient *client;
+	guint           count;
+} PeopleSeen;
+
+static gboolean
+client_sees_people(gpointer data)
+{
+	g_autoptr(GArray) ids = NULL;
+	PeopleSeen *p;
+	guint n;
+	guint i;
+
+	p = (PeopleSeen *)data;
+	ids = lf_online_client_list_entities(p->client);
+	n = 0;
+	for (i = 0; i < ids->len; i++) {
+		LfOnlineEntityKind kind;
+		guint32 flags;
+
+		if (lf_online_client_get_entity(p->client, g_array_index(ids, guint64, i), &kind, NULL, NULL, NULL,
+		                                &flags) &&
+		    kind == LF_ONLINE_ENTITY_NPC && lf_staff_npc_look_role(flags) == LF_STAFF_ROLE_CLERK)
+			n++;
+	}
+	return n == p->count;
+}
+
+static gboolean
+staff_shown(gpointer data)
+{
+	PeopleSeen *p;
+
+	p = (PeopleSeen *)data;
+	return lf_server_estate_get_staff_shown(estate_of(p->realm), "interior:207,213:0,0:41") == p->count;
+}
+
+static void
+test_business_staff(void)
+{
+	Realm realm;
+	LfOnlineClient *mia;
+	g_autofree gchar *deed = NULL;
+	GVariantDict dict;
+	PeopleSeen seen;
+	guint i;
+
+	if (!realm_setup(&realm))
+		goto out;
+	mia = login(&realm, "mia", TRUE);
+	grant(&realm, "mia", 100000);
+	deed = claim(&realm, "mia", 41);
+	g_assert_cmpstr(deed, ==, "b207-213-41");
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "deed", "s", deed);
+	g_variant_dict_insert(&dict, "kind", "s", "shop");
+	g_assert_cmpint(call(&realm, "mia", LF_ONLINE_ESTATE_ACTION_OPEN_BUSINESS, g_variant_dict_end(&dict), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	for (i = 0; i < 2; i++) {
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert(&dict, "deed", "s", deed);
+		g_variant_dict_insert(&dict, "role", "s", "clerk");
+		g_assert_cmpint(call(&realm, "mia", LF_ONLINE_ESTATE_ACTION_HIRE, g_variant_dict_end(&dict), NULL),
+		                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	}
+	/* nobody in the building: nobody stands there */
+	seen.realm = &realm;
+	seen.client = mia;
+	seen.count = 0;
+	lf_server_estate_sweep(estate_of(&realm));
+	g_assert_true(staff_shown(&seen));
+
+	/* mia walks in: both clerks stand there, and her client sees them */
+	g_assert_true(lf_online_client_enter(mia, "interior:207,213:0,0:41", 2.0, 0.0, 2.0, 0.0));
+	seen.count = 2;
+	g_assert_true(run_until(&realm, staff_shown, &seen, 5.0));
+	g_assert_true(run_until(&realm, client_sees_people, &seen, 5.0));
+
+	/* she leaves: they go */
+	g_assert_true(lf_online_client_enter(mia, "exterior:207,213", 10.0, 0.0, 10.0, 0.0));
+	seen.count = 0;
+	g_assert_true(run_until(&realm, staff_shown, &seen, 5.0));
+out:
+	realm_teardown(&realm);
+}
+
 /* the warden: parking, showing, keys, towing */
 static void
 test_warden(void)
@@ -1495,6 +1587,7 @@ main(
 	g_test_add_func("/online/estate/lease-offline", test_lease_offline);
 	g_test_add_func("/online/estate/business", test_business);
 	g_test_add_func("/online/estate/warden", test_warden);
+	g_test_add_func("/online/estate/business-staff", test_business_staff);
 	g_test_add_func("/online/estate/cargo", test_cargo);
 	g_test_add_func("/online/estate/cargo-gold", test_cargo_gold);
 	g_test_add_func("/online/estate/cargo-journal", test_cargo_journal);

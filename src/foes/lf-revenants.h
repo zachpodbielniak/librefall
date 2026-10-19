@@ -584,6 +584,20 @@ lf_revenants_merge_file(
 	GError      **error
 );
 
+/**
+ * lf_revenants_get_ally_count:
+ * @self: an #LfRevenants
+ *
+ * The gaps unit (G2): with `foes.revenant-companion` a spared revenant
+ * that becomes an ally fights at the player's side in the space it was
+ * spared in (driven by a bot brain); it leaves when it falls or the
+ * player leaves the space.
+ *
+ * Returns: the spared allies at the player's side now
+ */
+guint
+lf_revenants_get_ally_count(LfRevenants *self);
+
 G_END_DECLS
 
 #endif /* LF_REVENANTS_H */

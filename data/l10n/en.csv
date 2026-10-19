@@ -447,6 +447,7 @@ no save %s,no save %s
 /raids [list | status | lockouts | enter | sigil | towns],/raids [list | status | lockouts | enter | sigil | towns]
 /bots fill 1 .. %d,/bots fill 1 .. %d
 /bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
+%s is badly hurt and will not go on.,%s is badly hurt and will not go on.
 Hidden Helm,Hidden Helm
 Hidden Pauldrons,Hidden Pauldrons
 Hidden Cloak,Hidden Cloak

@@ -564,6 +564,11 @@ GType lf_online_notice_kind_get_type(void) G_GNUC_CONST;
  * @LF_ONLINE_ENTITY_DOOR: a door or another moving object (nick "door")
  * @LF_ONLINE_ENTITY_LOOT: a loot pile or container (nick "loot")
  * @LF_ONLINE_ENTITY_OBJECT: anything else a room publishes (nick "object")
+ * @LF_ONLINE_ENTITY_NPC: a non-combatant person standing in the room (a
+ *   business's staff; flags: its look, lf_staff_npc_pack_look(); nick
+ *   "npc"; the gaps unit G2)
+ * @LF_ONLINE_ENTITY_PROP: a piece of furniture (flags: its model id;
+ *   nick "prop"; G2)
  *
  * What a replicated entity is: the first field of its public state
  * (lf_online_entity_state_new()).
@@ -573,7 +578,9 @@ typedef enum {
 	LF_ONLINE_ENTITY_FOE,
 	LF_ONLINE_ENTITY_DOOR,
 	LF_ONLINE_ENTITY_LOOT,
-	LF_ONLINE_ENTITY_OBJECT
+	LF_ONLINE_ENTITY_OBJECT,
+	LF_ONLINE_ENTITY_NPC,
+	LF_ONLINE_ENTITY_PROP
 } LfOnlineEntityKind;
 
 GType lf_online_entity_kind_get_type(void) G_GNUC_CONST;

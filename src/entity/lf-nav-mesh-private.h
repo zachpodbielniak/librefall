@@ -48,6 +48,35 @@ lf_nav_mesh_bake_with_cache(
 LrgNavPolyMeshCache *
 lf_nav_mesh_get_world_cache(LfWorld *world);
 
+/*
+ * lf_nav_mesh_collect_ladders:
+ * The gaps unit (G2): the ladders of a space's static triangles: the
+ * triangles tagged LF_COLLISION_TAG_LADDER grouped into one box per
+ * ladder (bounds overlapping within 0.2 m), six floats each (min, max).
+ * The offline mesh and the realm's room plans (lf-server-session-source.c)
+ * read ladders the same way.
+ * Returns: (transfer full): the boxes (gfloat), possibly empty
+ */
+GArray *
+lf_nav_mesh_collect_ladders(
+	const gfloat  *vertices,
+	guint          n_floats,
+	const guint32 *tags,
+	guint          n_tags
+);
+
+/*
+ * lf_nav_mesh_ladder_ends:
+ * A ladder box's foot (its bottom, in the middle of its X/Z bounds) and
+ * top (its top there): the ends of its off-mesh link.
+ */
+void
+lf_nav_mesh_ladder_ends(
+	const gfloat *box,
+	gfloat       *foot,
+	gfloat       *top
+);
+
 G_END_DECLS
 
 #endif /* LF_NAV_MESH_PRIVATE_H */

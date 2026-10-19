@@ -35,7 +35,7 @@ At most =LF_STEEDS_MAX= (12) steeds are owned.
 Outside, every tick (the session's =post-update=):
 
 - ridden steeds take the player's position;
-- following horses walk after the player and following wagons after the active horse when it walks with the player, else after the player (=lf_steed_follow_step()=): a steed farther than its distance plus =LF_STEED_FOLLOW_SLACK= walks straight at its leader, faster the farther it is (up to =LF_STEED_RUN_SPEED=), stopping its distance short; it stands on the streamed terrain and will not climb a rise steeper than =LF_STEED_MAX_SLOPE= (it slides along the free axis or waits); farther than =LF_STEED_SNAP_DISTANCE= it is placed behind its leader.  While an accelerated real-time journey (U10.2) carries the player, following steeds are placed at their distance behind the player every tick instead (M10 U10.5), so they arrive with the player.  The horses keep =steeds.follow-distance= (plus 2.5 units per further horse), the wagons 1.5 more;
+- following horses walk after the player and following wagons after the active horse when it walks with the player, else after the player (=lf_steed_follow_step()=): a steed farther than its distance plus =LF_STEED_FOLLOW_SLACK= walks straight at its leader, faster the farther it is (up to =LF_STEED_RUN_SPEED=), stopping its distance short; it stands on the streamed terrain and will not climb a rise steeper than =LF_STEED_MAX_SLOPE= (it slides along the free axis or waits); farther than =LF_STEED_SNAP_DISTANCE= it is placed behind its leader.  Since the gaps unit (G2) a step that would take its body (=STEED_RADIUS= 0.7 units at the chest, 1.1 up) into the space's collision (a house, a wall, a fence) is turned 45, 90 or 135 degrees to either side at the same length onto ground no steeper than =LF_STEED_MAX_SLOPE= (=lf_steed_avoid()=), else the steed waits where it stood: it walks round a corner and never through a wall.  While an accelerated real-time journey (U10.2) carries the player, following steeds are placed at their distance behind the player every tick instead (M10 U10.5), so they arrive with the player.  The horses keep =steeds.follow-distance= (plus 2.5 units per further horse), the wagons 1.5 more;
 - parked steeds stay.
 
 Dismounting puts the horse beside the player (to the right) and a ridden wagon behind; they follow with =steeds.follow= and park without it.  Going into a building or a dungeon leaves the steeds outside at the door (the transport puts the player on foot first).  On an arrival outside (a fast-travel journey, a teleport, Recall), following steeds farther than =LF_STEED_CALL_DISTANCE= come along and stand beside the player; parked and stabled ones stay where they are.
@@ -96,6 +96,10 @@ The ridden (or, for a script's ride, the active) wagon wears with the distance i
 
 Each wagon keeps its own load: the active one's is the transport's wagon, the others' are kept by the steeds (=lf_steeds_get_cargo()=).
 
+* Fighting (=steeds.combat=, the gaps unit G2)
+
+With =steeds.combat= (off: classic, horses never fight) a following horse fights the hostile foes that come within =LF_STEED_KICK_REACH= (2.2 units) of it, a round every =LF_STEED_COMBAT_SECONDS= (2 s; =lf_steeds_fight_round()=): it kicks the nearest for 2 .. 8 and a point per 25 bond (=hand-to-hand=, through =lf_entity_damage()=, so the damage hooks see it; =lf_steeds_get_kicks()=), and every foe in reach strikes back, one blow in two landing for its classic damage roll.  A horse has =health= (0 .. 100, in the steed record and the save since version 4); hurt below half it rides slower (=lf_steed_get_speed_factor()= falls to half its pace at 0); beaten to 0 it stops ("/name/ is badly hurt and will not go on.", parked) and refuses to follow or answer a call until it mended back to =LF_STEED_LAME_HEALTH= (25).  It mends =LF_STEED_HEAL_PER_HOUR= (5) an hour, four times as much in a stable.  Wagons never fight; a ridden horse is not struck.
+
 * Saves
 
 The section =steeds= (version 1, new in U10.3; a save without it owns nothing):
@@ -104,10 +108,10 @@ The section =steeds= (version 1, new in U10.3; a save without it owns nothing):
 |-----+------+--|
 | =next-id= | =u= | |
 | =active-horse=, =active-wagon= | =u= | 0 for none |
-| =steeds= | =aa{sv}= | per steed: =id= (=u=), =kind=, =name=, =coat=, =size=, =state= (=s=, nicks), =stamina=, =hunger=, =bond=, =condition=, =distance= (=d=), =map-x=, =map-y= (=i=), =place= (=s=, optional), =position= (=(ddd)=, optional: world X, height, world Z), =heading= (=d=) |
+| =steeds= | =aa{sv}= | per steed: =id= (=u=), =kind=, =name=, =coat=, =size=, =state= (=s=, nicks), =stamina=, =hunger=, =bond=, =condition=, =distance= (=d=), =map-x=, =map-y= (=i=), =place= (=s=, optional), =position= (=(ddd)=, optional: world X, height, world Z), =heading= (=d=), =health= (=d=, since version 4) |
 | =cargo= | =a{uv}= | the loads of the wagons that are not active (=lf_item_collection_save_state()=); the active one's is in the =transport= section |
 
-The restore checks everything first (an id of 0 or twice, a missing kind or state fail the whole section, which is then skipped with a message: the character loads without steeds); values are clamped; an active id that is not owned, of the wrong kind or stabled is dropped.  The transport's own section and layout are unchanged: its speed scales, limit and check are set again after every load.  No conversion step exists or is needed ([[file:../save/conversion.org][save/conversion.org]]).
+The restore checks everything first (an id of 0 or twice, a missing kind or state fail the whole section, which is then skipped with a message: the character loads without steeds); values are clamped; an active id that is not owned, of the wrong kind or stabled is dropped.  The transport's own section and layout are unchanged: its speed scales, limit and check are set again after every load.  The section is at version 4 now: 2 (M11) and 3 (M21) are the item steps of the wagons' cargo; 4 (the gaps unit G2) gives every steed its =health=, 100 for a version 3 section (=steeds_3_to_4=; fixture =tests/fixtures/saves/v2/steeds-gaps.yaml=; [[file:../save/conversion.org][save/conversion.org]]).
 
 * Presentation
 
@@ -131,5 +135,5 @@ gfloat speed = lf_transport_get_ride_speed(lf_transport_get_for_session(session)
 * Not yet
 
 - Wagons are placeholder boxes; a wagon model of our own (and a cart drawn behind a ridden horse in third person) is left for the bodies of M14.
-- Following steeds take the straight line (sliding along steep ground); they do not path round buildings, and they pass through walls and town props (they have no collision).
-- Horses do not fight, flee or get hurt; there is no horse armour or saddlebags beyond the wagons.
+- Following steeds walk round a whole block only as far as a local turn takes them (the gaps unit G2 gave them collision, below); a path round a town is the exterior planner's (the gaps unit G7).
+- There is no horse armour or saddlebags beyond the wagons; a ridden horse is not struck (its rider is).

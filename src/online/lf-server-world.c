@@ -157,6 +157,8 @@ typedef struct {
 	/* the gaps unit: a flying (or spectral) mobile flies straight at
 	 * what it sees instead of walking the walk mesh */
 	gboolean   flies;
+	/* the gaps unit (G2): an aquatic mobile never leaves the water */
+	gboolean   aquatic;
 } Foe;
 
 typedef struct {
@@ -177,8 +179,21 @@ typedef struct {
 	GPtrArray *items;        /* Item* */
 } Container;
 
+/* the gaps unit (G2): a non-combatant (a standing person) or a prop
+ * (furniture) of a plan: published, never touched */
+typedef struct {
+	guint32             id;
+	LfOnlineEntityKind  kind;     /* NPC or PROP */
+	gchar              *name;
+	gdouble             pos[3];
+	gdouble             yaw;
+	guint32             flags;    /* a person's look, a prop's model */
+	guint64             entity;
+} Figure;
+
 typedef struct {
 	gchar      *key;
+	GHashTable *figures;     /* GUINT id -> Figure* (G2) */
 	GHashTable *foes;        /* GUINT id -> Foe* */
 	GHashTable *doors;       /* GUINT id -> Door* */
 	GHashTable *containers;  /* GUINT id -> Container* */
@@ -1536,6 +1551,16 @@ plan_list_ok(
 			    (!isfinite(speed) || speed < 0.0 || speed > 100.0))
 				return plan_fail(error, "a foe's speed is not 0 .. 100");
 		}
+		if (kind == 3 || kind == 4) {
+			gdouble yaw;
+			guint32 model;
+
+			/* G2: people and props: a finite heading; a prop names its model */
+			if (g_variant_lookup(owned, "yaw", "d", &yaw) && !isfinite(yaw))
+				return plan_fail(error, "a figure's yaw is not finite");
+			if (kind == 4 && (!g_variant_lookup(owned, "model", "u", &model) || model == 0))
+				return plan_fail(error, "a prop without a model");
+		}
 		if (kind == 1) {
 			guint32 lock;
 
@@ -1583,7 +1608,9 @@ lf_server_world_check_plan(
 	}
 	return plan_list_ok(plan, "foes", 0, ids, error) && plan_list_ok(plan, "doors", 1, ids, error) &&
 	       plan_list_ok(plan, "containers", 2, ids, error) &&
-	       lf_server_combat_check_geometry(plan, error);
+	       plan_list_ok(plan, "npcs", 3, ids, error) && plan_list_ok(plan, "props", 4, ids, error) &&
+	       lf_server_combat_check_geometry(plan, error) &&
+	       lf_server_combat_check_terrain(plan, error);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1618,12 +1645,23 @@ container_free(gpointer data)
 }
 
 static void
+figure_free(gpointer data)
+{
+	Figure *figure;
+
+	figure = (Figure *)data;
+	g_free(figure->name);
+	g_free(figure);
+}
+
+static void
 sim_free(gpointer data)
 {
 	Sim *sim;
 
 	sim = (Sim *)data;
 	g_free(sim->key);
+	g_hash_table_unref(sim->figures);
 	g_hash_table_unref(sim->foes);
 	g_hash_table_unref(sim->doors);
 	g_hash_table_unref(sim->containers);
@@ -1668,6 +1706,25 @@ publish_foe(
 		g_warning("online server: foe %u of %s: %s", foe->id, sim->key, error->message);
 	else
 		foe->entity = entity;
+}
+
+/* G2: a person or a prop of the plan, as it stands */
+static void
+publish_figure(
+	LfServerWorld *self,
+	Sim           *sim,
+	Figure        *figure
+){
+	g_autoptr(GError) error = NULL;
+	LfServerRoom *room;
+
+	room = lf_server_get_room(self->server, sim->key);
+	if (room == NULL)
+		return;
+	figure->entity = lf_server_room_publish(room, figure->id, figure->kind, figure->name, figure->pos[0],
+	                                        figure->pos[1], figure->pos[2], figure->yaw, figure->flags, &error);
+	if (figure->entity == 0)
+		g_warning("online server: figure %u of %s: %s", figure->id, sim->key, error->message);
 }
 
 static void
@@ -1804,7 +1861,38 @@ sim_from_plan(
 	sim->foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, foe_free);
 	sim->doors = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 	sim->containers = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, container_free);
+	sim->figures = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, figure_free);
 	(void)g_variant_lookup(plan, "inn", "b", &sim->inn);
+	/* G2: the standing people and the furniture */
+	{
+		static const gchar * const lists[2] = { "npcs", "props" };
+		guint l;
+
+		for (l = 0; l < 2; l++) {
+			g_autoptr(GVariant) figures = NULL;
+
+			figures = g_variant_lookup_value(plan, lists[l], G_VARIANT_TYPE("aa{sv}"));
+			if (figures == NULL)
+				continue;
+			g_variant_iter_init(&iter, figures);
+			while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+				g_autoptr(GVariant) owned = entry;
+				Figure *figure;
+				const gchar *name;
+
+				figure = g_new0(Figure, 1);
+				g_variant_lookup(owned, "id", "u", &figure->id);
+				figure->kind = l == 0 ? LF_ONLINE_ENTITY_NPC : LF_ONLINE_ENTITY_PROP;
+				figure->name = g_strdup(g_variant_lookup(owned, "name", "&s", &name)
+				                        ? name : (l == 0 ? "Person" : "Furniture"));
+				plan_coords(owned, figure->pos);
+				(void)g_variant_lookup(owned, "yaw", "d", &figure->yaw);
+				if (!g_variant_lookup(owned, l == 0 ? "look" : "model", "u", &figure->flags))
+					figure->flags = 0;
+				g_hash_table_replace(sim->figures, GUINT_TO_POINTER(figure->id), figure);
+			}
+		}
+	}
 	spawn = g_variant_lookup_value(plan, "spawn", G_VARIANT_TYPE("(ddd)"));
 	if (spawn != NULL)
 		g_variant_get(spawn, "(ddd)", &sim->spawn[0], &sim->spawn[1], &sim->spawn[2]);
@@ -1870,7 +1958,7 @@ static gboolean
 sim_is_empty(Sim *sim)
 {
 	return g_hash_table_size(sim->foes) == 0 && g_hash_table_size(sim->doors) == 0 &&
-	       g_hash_table_size(sim->containers) == 0;
+	       g_hash_table_size(sim->containers) == 0 && g_hash_table_size(sim->figures) == 0;
 }
 
 /* the memory record: what changed since the plan, and when it lapses */
@@ -2066,6 +2154,9 @@ sim_publish_all(
 	g_hash_table_iter_init(&iter, sim->containers);
 	while (g_hash_table_iter_next(&iter, NULL, &value))
 		publish_container(self, sim, (Container *)value);
+	g_hash_table_iter_init(&iter, sim->figures);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		publish_figure(self, sim, (Figure *)value);
 }
 
 /*
@@ -2327,6 +2418,9 @@ sim_sleep(
 		while (g_hash_table_iter_next(&iter, &key, NULL))
 			lf_server_room_remove(room, GPOINTER_TO_UINT(key));
 		g_hash_table_iter_init(&iter, sim->containers);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			lf_server_room_remove(room, GPOINTER_TO_UINT(key));
+		g_hash_table_iter_init(&iter, sim->figures);
 		while (g_hash_table_iter_next(&iter, &key, NULL))
 			lf_server_room_remove(room, GPOINTER_TO_UINT(key));
 	}
@@ -2957,6 +3051,7 @@ foe_make_body(
 	foe->ranged = mobile->has_ranged_combat;
 	foe->flies = mobile->behaviour == LF_MOBILE_BEHAVIOUR_FLYING ||
 	             mobile->behaviour == LF_MOBILE_BEHAVIOUR_SPECTRAL;
+	foe->aquatic = mobile->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC;
 	if (foe->ranged)
 		foe->bow = lf_server_combat_new_bow(self->templates, self->random);
 	if (self->magic != NULL) {
@@ -4221,8 +4316,14 @@ foe_walk(
 	}
 	point_above(foe->pos, 0.0, from);
 	point_above(goal, 0.0, to);
-	if (lrg_nav_level_can_walk(sim->level, from, to, extents, NULL)) {
+	if (lrg_nav_level_can_walk(sim->level, from, to, extents, NULL) &&
+	    (!foe->aquatic || lrg_nav_level_in_water(sim->level, to, NULL))) {
 		foe_clear_path(foe);
+		/* the gaps unit (G2): water is swum slower */
+		if (lrg_nav_level_in_water(sim->level, from, NULL)) {
+			budget *= LF_SERVER_COMBAT_SWIM_FACTOR;
+			self->stats.swims++;
+		}
 		walk_straight(foe, goal, budget);
 		return TRUE;
 	}
@@ -4253,10 +4354,12 @@ foe_walk(
 		foe_clear_path(foe);
 		foe->path_age = 0.0;
 		memcpy(foe->path_goal, goal, sizeof(foe->path_goal));
-		foe->path = lrg_nav_level_find_path(sim->level, from, to, snap,
-		                                    foe->opens_doors ? LRG_NAV_DOOR_STATE_CLOSED
-		                                                     : LRG_NAV_DOOR_STATE_OPEN,
-		                                    4096, &n, &error);
+		/* the gaps unit (G2): walkers climb ladders and swim; an aquatic
+		 * foe swims and climbs nothing */
+		foe->path = lrg_nav_level_find_path_full(sim->level, from, to, snap,
+		                                         foe->opens_doors ? LRG_NAV_DOOR_STATE_CLOSED
+		                                                          : LRG_NAV_DOOR_STATE_OPEN,
+		                                         !foe->aquatic, TRUE, 4096, &n, &error);
 		self->stats.paths++;
 		if (foe->path == NULL) {
 			self->stats.paths_failed++;
@@ -4281,24 +4384,65 @@ foe_walk(
 		/* a closed door it cannot open still bars the way */
 		if (foe->opens_doors == FALSE) {
 			gfloat w[3];
+			gfloat leg_from[3];
 
 			point_above(foe->pos, 0.0, from);
 			point_above(waypoint, 0.0, w);
-			if (!lrg_nav_level_can_walk(sim->level, from, w, extents, NULL) &&
+			/* G2: a ladder's leg is climbed, never walked */
+			if (foe->path_i > 0)
+				memcpy(leg_from, foe->path + (foe->path_i - 1) * 3, sizeof(leg_from));
+			else
+				memcpy(leg_from, from, sizeof(leg_from));
+			if (!lrg_nav_level_is_ladder_leg(sim->level, leg_from, w) &&
+			    !lrg_nav_level_can_walk(sim->level, from, w, extents, NULL) &&
 			    distance(foe->pos, waypoint) > 0.5) {
 				foe_clear_path(foe);
 				return FALSE;
 			}
 		}
+		/* the gaps unit (G2): an aquatic foe stops at the water's edge */
+		if (foe->aquatic) {
+			gfloat w[3];
+
+			point_above(waypoint, 0.0, w);
+			if (!lrg_nav_level_in_water(sim->level, w, NULL)) {
+				foe_clear_path(foe);
+				return FALSE;
+			}
+		}
 		leg = distance(foe->pos, waypoint);
-		foe->yaw = atan2(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]) * 180.0 / G_PI;
-		if (leg <= budget) {
-			memcpy(foe->pos, waypoint, sizeof(foe->pos));
-			budget -= leg;
-			foe->path_i++;
-		} else {
-			walk_straight(foe, waypoint, budget);
-			budget = 0.0;
+		if (fabs(waypoint[0] - foe->pos[0]) > 1e-6 || fabs(waypoint[2] - foe->pos[2]) > 1e-6)
+			foe->yaw = atan2(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]) * 180.0 / G_PI;
+		/* the gaps unit (G2): ladders are climbed and water swum slower;
+		 * the budget is walking distance, the leg costs more of it */
+		{
+			gfloat a[3];
+			gfloat b[3];
+			gdouble factor;
+
+			point_above(foe->pos, 0.0, a);
+			point_above(waypoint, 0.0, b);
+			if (foe->path_i > 0) {
+				/* a ladder leg runs from the previous path point */
+				a[0] = foe->path[(foe->path_i - 1) * 3];
+				a[1] = foe->path[(foe->path_i - 1) * 3 + 1];
+				a[2] = foe->path[(foe->path_i - 1) * 3 + 2];
+			}
+			factor = lf_server_combat_leg_factor(sim->level, a, b);
+			if (factor < 1.0) {
+				if (lrg_nav_level_is_ladder_leg(sim->level, a, b))
+					self->stats.climbs++;
+				else
+					self->stats.swims++;
+			}
+			if (leg <= budget * factor) {
+				memcpy(foe->pos, waypoint, sizeof(foe->pos));
+				budget -= leg / factor;
+				foe->path_i++;
+			} else {
+				walk_straight(foe, waypoint, budget * factor);
+				budget = 0.0;
+			}
 		}
 	}
 	return TRUE;
@@ -7986,6 +8130,8 @@ lf_server_world_describe_room(
 	GVariantBuilder foes;
 	GVariantBuilder doors;
 	GVariantBuilder containers;
+	GVariantBuilder npcs;
+	GVariantBuilder props;
 	GVariantDict dict;
 	GHashTableIter iter;
 	gpointer value;
@@ -8022,8 +8168,21 @@ lf_server_world_describe_room(
 		g_variant_builder_add(&containers, "(usuu)", container->id, container->name,
 		                      (guint32)container->gold, (guint32)container->items->len);
 	}
+	/* G2: the people and the props */
+	g_variant_builder_init(&npcs, G_VARIANT_TYPE("a(usuddd)"));
+	g_variant_builder_init(&props, G_VARIANT_TYPE("a(usuddd)"));
+	g_hash_table_iter_init(&iter, sim->figures);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Figure *figure;
+
+		figure = (Figure *)value;
+		g_variant_builder_add(figure->kind == LF_ONLINE_ENTITY_NPC ? &npcs : &props, "(usuddd)", figure->id,
+		                      figure->name, figure->flags, figure->pos[0], figure->pos[1], figure->pos[2]);
+	}
 	players = lf_server_list_room_players(self->server, key);
 	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "npcs", g_variant_builder_end(&npcs));
+	g_variant_dict_insert_value(&dict, "props", g_variant_builder_end(&props));
 	g_variant_dict_insert_value(&dict, "foes", g_variant_builder_end(&foes));
 	g_variant_dict_insert_value(&dict, "doors", g_variant_builder_end(&doors));
 	g_variant_dict_insert_value(&dict, "containers", g_variant_builder_end(&containers));
@@ -8052,7 +8211,10 @@ lf_server_world_get_entity_id(
 	if (found != NULL)
 		return ((Door *)found)->entity;
 	found = g_hash_table_lookup(sim->containers, GUINT_TO_POINTER(object_id));
-	return found != NULL ? ((Container *)found)->entity : 0;
+	if (found != NULL)
+		return ((Container *)found)->entity;
+	found = g_hash_table_lookup(sim->figures, GUINT_TO_POINTER(object_id));
+	return found != NULL ? ((Figure *)found)->entity : 0;
 }
 
 guint64
@@ -8678,6 +8840,28 @@ lf_server_world_find_path(
 	if (path != NULL)
 		*n_points = n / 3;
 	return path;
+}
+
+gdouble
+lf_server_world_leg_factor(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+){
+	gfloat a[3];
+	gfloat b[3];
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 1.0);
+	g_return_val_if_fail(from != NULL && to != NULL, 1.0);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || sim->level == NULL)
+		return 1.0;
+	point_above(from, 0.0, a);
+	point_above(to, 0.0, b);
+	return lf_server_combat_leg_factor(sim->level, a, b);
 }
 
 gboolean
