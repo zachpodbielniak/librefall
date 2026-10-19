@@ -27,6 +27,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "fixtures/lf-test-blocks.h"
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-gltf.h"
 #include "fixtures/lf-test-m3.h"
@@ -848,6 +849,39 @@ go_to_pixel(
 	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
 }
 
+/* the gaps unit: BLOCKS.BSA with every RDB block replaced by the spawn fixture (a fixed imp, a random enemy) */
+static gboolean spawn_blocks_wanted = FALSE;
+
+static void
+use_spawn_blocks(const gchar *arena2)
+{
+	g_autoptr(LfBsaFile) bsa = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) names = NULL;
+	g_autoptr(GPtrArray) records = NULL;
+	g_autoptr(GBytes) out = NULL;
+	g_autofree gchar *path = NULL;
+	guint i;
+
+	path = g_build_filename(arena2, "BLOCKS.BSA", NULL);
+	bsa = lf_bsa_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	names = g_ptr_array_new_with_free_func(g_free);
+	records = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
+	for (i = 0; i < lf_bsa_file_get_count(bsa); i++) {
+		const gchar *name;
+
+		name = lf_bsa_file_get_record_name(bsa, i);
+		g_ptr_array_add(names, g_strdup(name));
+		if (g_str_has_suffix(name, ".RDB"))
+			g_ptr_array_add(records, lf_tb_rdb_spawns());
+		else
+			g_ptr_array_add(records, lf_bsa_file_get_record(bsa, i));
+	}
+	out = lf_tw_bsa_names(names->len, (const gchar * const *)names->pdata, (GBytes * const *)records->pdata);
+	g_assert_true(g_file_set_contents(path, g_bytes_get_data(out, NULL), (gssize)g_bytes_get_size(out), NULL));
+}
+
 static void
 ca_setup_with(
 	Ca       *t,
@@ -865,6 +899,8 @@ ca_setup_with(
 	g_free(lf_tl_make_spaces_world(t->world.root));
 	lf_tm_add_m3_data(t->world.arena2);
 	lf_tm6_add_m6_data(t->world.arena2);
+	if (spawn_blocks_wanted)
+		use_spawn_blocks(t->world.arena2);
 	woods = build_woods();
 	climate = build_climate();
 	factions = g_bytes_new_static(faction_text, strlen(faction_text));
@@ -2759,6 +2795,225 @@ test_session_masts(
 	g_assert_cmpfloat(move.position[2], <, z);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* The gaps unit (G6): lootable wrecks, water monsters, terrain reload */
+/* ------------------------------------------------------------------ */
+
+/* the wreck of the town's chart area, the player at the bottom beside it */
+static LfSeaFeature *
+dive_to_wreck(Ca *t)
+{
+	g_autoptr(GPtrArray) features = NULL;
+	LfSeaFeature *wreck;
+	LfStreamingPlan *plan;
+	gfloat feet[3];
+	gint area;
+	guint i;
+
+	area = lf_sea_chart_area_for_pixel(LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	features = lf_sea_chart_scan_area(lf_sea_get_seabed(t->sea), area);
+	wreck = NULL;
+	for (i = 0; i < features->len && wreck == NULL; i++) {
+		if (((LfSeaFeature *)g_ptr_array_index(features, i))->kind == LF_SEA_FEATURE_WRECK)
+			wreck = lf_sea_feature_ref((LfSeaFeature *)g_ptr_array_index(features, i));
+	}
+	g_assert_nonnull(wreck);
+	go_to_pixel(t, wreck->map_x, wreck->map_y);
+	plan = lf_overworld_get_streaming_plan(lf_world_get_overworld(lf_session_get_world(t->session)));
+	lf_streaming_plan_world_to_engine(plan, wreck->world_x, wreck->world_z + 2.0 * UNITS, feet);
+	feet[1] = seabed_y(t, wreck->world_x, wreck->world_z + 2.0 * UNITS) + 1.0f;
+	lf_session_teleport_player(t->session, feet);
+	return wreck;
+}
+
+/*
+ * A seabed wreck is lootable with sea.seabed-life and sea.wreck-loot even
+ * with Captain's Sea off; with the loot option off the diver finds nothing.
+ */
+static void
+test_session_wreck_loot(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfSeaFeature) wreck = NULL;
+	LfConfig *config;
+	gint gold;
+
+	(void)data;
+	config = lf_session_get_config(t->session);
+	/* Captain's Sea off: no chart, no wreck to search */
+	g_object_set(config, "sea-captain", FALSE, NULL);
+	wreck = dive_to_wreck(t);
+	gold = lf_entity_get_gold(LF_ENTITY(t->player));
+	ticks(t, 2);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, gold);
+	/* the seabed's life with the loot off: still nothing */
+	g_object_set(config, "sea-seabed-life", TRUE, NULL);
+	ticks(t, 2);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, gold);
+	/* lootable: gold, once */
+	g_object_set(config, "sea-wreck-loot", TRUE, NULL);
+	ticks(t, 2);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), >, gold);
+	gold = lf_entity_get_gold(LF_ENTITY(t->player));
+	ticks(t, 2);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, gold);
+	/* and it is known as found (saved with the captain's section) */
+	{
+		g_autoptr(GPtrArray) known = NULL;
+		gboolean seen;
+		guint i;
+
+		known = lf_captain_get_known_features(t->captain);
+		seen = FALSE;
+		for (i = 0; i < known->len; i++)
+			seen |= strcmp(((LfSeaFeature *)g_ptr_array_index(known, i))->id, wreck->id) == 0;
+		g_assert_true(seen);
+	}
+}
+
+static void
+water_monsters_dive(
+	Ca *t,
+	gboolean want
+){
+	g_autoptr(LfSeaFeature) hole = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEntityManager *entities;
+	LfStreamingPlan *plan;
+	LfWorld *world;
+	gfloat feet[3];
+	guint water;
+	guint dry;
+	guint i;
+
+	world = lf_session_get_world(t->session);
+	g_object_set(lf_session_get_config(t->session), "sea-water-monsters", want, NULL);
+	hole = find_hole(t);
+	g_assert_nonnull(hole);
+	go_to_pixel(t, hole->map_x, hole->map_y);
+	plan = lf_overworld_get_streaming_plan(lf_world_get_overworld(world));
+	lf_streaming_plan_world_to_engine(plan, hole->world_x + 3.0 * UNITS, hole->world_z, feet);
+	feet[1] = seabed_y(t, hole->world_x + 3.0 * UNITS, hole->world_z) + 1.0f;
+	lf_session_teleport_player(t->session, feet);
+	ticks(t, 3);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_DUNGEON);
+	g_assert_true(lf_captain_is_flooded(t->captain));
+
+	/* --- the dungeon's own markers: water monsters, or its dry foes --- */
+	entities = lf_session_get_entities(t->session);
+	water = 0;
+	dry = 0;
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+		const LfMobileEnemy *definition;
+		gint id;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_get_load_id(entity) >= LF_ENTITY_DYNAMIC_LOAD_ID_BASE)
+			continue;
+		definition = lf_enemy_get_definition(LF_ENEMY(entity));
+		id = lf_enemy_get_mobile_id(LF_ENEMY(entity));
+		if (definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC) {
+			LfEnemyAi *ai;
+
+			water++;
+			/* slaughterfish, dreugh or lamia, who know the flood's surface */
+			g_assert_true(id == 11 || id == 41 || id == 42);
+			ai = lf_enemy_get_ai(LF_ENEMY(entity));
+			g_assert_nonnull(ai);
+			g_assert_cmpfloat(lf_enemy_ai_get_water_level(ai), ==, t->captain->flood_y);
+		} else {
+			dry++;
+		}
+	}
+	if (want) {
+		g_assert_cmpuint(water, >=, 1);
+		g_assert_cmpuint(dry, ==, 0);
+	} else {
+		g_assert_cmpuint(water, ==, 0);
+		g_assert_cmpuint(dry, >=, 1);
+	}
+}
+
+static void
+test_session_water_monsters(
+	Ca            *t,
+	gconstpointer  data
+){
+	(void)data;
+	water_monsters_dive(t, TRUE);
+}
+
+static void
+test_session_water_monsters_off(
+	Ca            *t,
+	gconstpointer  data
+){
+	(void)data;
+	water_monsters_dive(t, FALSE);
+}
+
+/* a setup with the spawn fixture's dungeon blocks */
+static void
+ca_setup_spawns(
+	Ca            *t,
+	gconstpointer  data
+){
+	(void)data;
+	spawn_blocks_wanted = TRUE;
+	ca_setup_with(t, TRUE);
+	spawn_blocks_wanted = FALSE;
+}
+
+/*
+ * Terrain already built keeps its flat sea until it streams in again:
+ * turning sea.deep-water on rebuilds the coast's pixels, turning it off
+ * puts the flat sea back.
+ */
+static void
+test_session_terrain_reload(
+	Ca            *t,
+	gconstpointer  data
+){
+	LfStreamingPlan *plan;
+	LfOverworld *overworld;
+	gdouble x;
+	gdouble z;
+	gfloat at[3];
+	gfloat ground;
+	gfloat sea_y;
+
+	(void)data;
+	overworld = lf_world_get_overworld(lf_session_get_world(t->session));
+	plan = lf_overworld_get_streaming_plan(overworld);
+	deep_water_off_harbour(t, &x, &z);
+	g_assert_true(lf_sea_get_sea_level(t->sea, &sea_y));
+	lf_streaming_plan_world_to_engine(plan, x, z, at);
+
+	/* --- off: the terrain built meanwhile is flat --- */
+	g_object_set(t->world.config, "sea-deep-water", FALSE, NULL);
+	ticks(t, 2);
+	lf_overworld_load_pending(overworld);
+	g_assert_true(lf_overworld_get_ground_height(overworld, at[0], at[2], &ground));
+	g_assert_cmpfloat(fabsf(ground - sea_y), <, 0.05f);
+
+	/* --- on again: the loaded coast is rebuilt, the floor is down --- */
+	g_object_set(t->world.config, "sea-deep-water", TRUE, NULL);
+	ticks(t, 2);
+	lf_overworld_load_pending(overworld);
+	g_assert_true(lf_overworld_get_ground_height(overworld, at[0], at[2], &ground));
+	g_assert_cmpfloat(ground, <, sea_y - 2.0f);
+
+	/* --- and off once more: flat again, without a restart --- */
+	g_object_set(t->world.config, "sea-deep-water", FALSE, NULL);
+	ticks(t, 2);
+	lf_overworld_load_pending(overworld);
+	g_assert_true(lf_overworld_get_ground_height(overworld, at[0], at[2], &ground));
+	g_assert_cmpfloat(fabsf(ground - sea_y), <, 0.05f);
+}
+
 int
 main(
 	int    argc,
@@ -2788,6 +3043,11 @@ main(
 	g_test_add("/captain/session/ocean-hole", Ca, NULL, ca_setup, test_session_ocean_hole, ca_teardown);
 	g_test_add("/captain/session/wreck", Ca, NULL, ca_setup, test_session_wreck, ca_teardown);
 	g_test_add("/captain/session/open-ocean", Ca, NULL, ca_setup, test_session_open_ocean, ca_teardown);
+	g_test_add("/captain/session/wreck-loot", Ca, NULL, ca_setup, test_session_wreck_loot, ca_teardown);
+	g_test_add("/captain/session/water-monsters", Ca, NULL, ca_setup_spawns, test_session_water_monsters, ca_teardown);
+	g_test_add("/captain/session/water-monsters-off", Ca, NULL, ca_setup_spawns, test_session_water_monsters_off,
+	           ca_teardown);
+	g_test_add("/captain/session/terrain-reload", Ca, NULL, ca_setup, test_session_terrain_reload, ca_teardown);
 	g_test_add("/captain/session/save", Ca, NULL, ca_setup, test_session_save, ca_teardown);
 	g_test_add("/captain/session/window-and-lua", Ca, NULL, ca_setup, test_session_window_and_lua, ca_teardown);
 	return g_test_run();

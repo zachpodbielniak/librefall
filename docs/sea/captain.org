@@ -89,7 +89,7 @@ A chart is bought at the harbourmaster's (200 gold and 40 a mark, =lf_captain_ge
 
 ** Wrecks
 
-A diver near the seabed (within 4 m of it, 1.5 m or more under the surface, not at a helm) within =LF_CAPTAIN_DIVE_REACH= (14 m) of a wreck searches it once: 20 .. 99 gold and the chart of its area if the player lacks it.  Searched wrecks are saved.
+A diver near the seabed (within 4 m of it, 1.5 m or more under the surface, not at a helm) within =LF_CAPTAIN_DIVE_REACH= (14 m) of a wreck searches it once: 20 .. 99 gold and the chart of its area if the player lacks it.  Searched wrecks are saved.  Since the gaps unit the wreck is also *drawn* on the floor with =sea.seabed-life= ([[file:seabed.org][seabed.org]], "Rocks, kelp and wrecks"), and with =sea.seabed-life= and =sea.wreck-loot= a diver searches it the same way without =sea.captain= (the charts are what the chart is, but the wreck is there).
 
 * Trade goods
 
@@ -149,7 +149,7 @@ Over the models (and the escorted merchantman), by distance (=lf_captain_get_det
 | Level | Within | Details |
 |-------+--------+---------|
 | 3 | 120 m | shrouds (three a side a mast) with ratlines, the rail's stanchions, a wheel (a tiller on the small boats), the crow's nest of a caravel's or carrack's main mast |
-| 2 | 400 m | the forestays and backstays, a pennant at each masthead, the bowsprit of the cog and up, gun ports along both sides (2 a side on a cog, 4 on a caravel, 6 on a carrack) and the guns' muzzles in them (caravel and carrack) |
+| 2 | 400 m | the forestays and backstays, a pennant at each masthead, the bowsprit of the cog and up, gun ports along both sides (2 a side on a cog, 4 on a caravel, 6 on a carrack) and the guns' muzzles in them (caravel and carrack), an ensign on a staff at the stern and an anchor hung off the bow (the gaps unit) |
 | 1 | 1200 m | the lanterns: at the stern and the main masthead, lit from dusk to dawn (the city lights' hours) |
 | 0 | beyond | none |
 
@@ -166,7 +166,7 @@ The section =captain=, version 1 (=LF_SAVE_VERSION_CAPTAIN=, [[file:../save/conv
 * Left
 
 - The harbourmasters stand in their own huts: Daggerfall's people do not talk about contracts.
-- Naval combat's ships are models when drawn but have no walkable decks (the deck fight is U15.2's hold); a privateer is judged as a pirate, not by her kingdom.
+- Naval combat's ships are models when drawn and, since the gaps unit, have walkable decks in the collision world too (=LF_CAPTAIN_NAVAL_DECK_FLAG= keys, [[file:naval.org][naval.org]], "Boardings on the decks"); a privateer is judged as a pirate, not by her kingdom.
 - Closed by the gaps unit: the decks ride the swell; the built-in model's masts collide (a post round each to its height where the sea draws it, =lf_ship_type_get_mast_z()= / =_get_mast_height()=, =lf_captain_get_deck_geometry()=; a mod's model collides as its sidecar says); the quay is walked on ([[file:harbours.org][harbours.org]]).
-- U15.2's deck fight is still laid out in the ship's hold (its own custom interior), not on these decks.
+- U15.2's classic deck fight in the ship's hold is the default; with =sea.deck-boarding= the fight is on these decks (the gaps unit, [[file:naval.org][naval.org]]).
 - With =sea.combat= off the escorted merchantman still makes her way as a drawn cog on a straight line (nothing at sea could attack her then).

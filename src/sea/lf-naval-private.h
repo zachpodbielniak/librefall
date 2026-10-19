@@ -51,6 +51,13 @@ struct _LfNaval {
 	guint        prize;            /* a won ship waiting for a claim */
 	GArray      *prizes;           /* guint fleet ids taken as prizes */
 	guint        reboard;          /* fleet id to take the helm of once outside */
+	/* the gaps unit (G6): a boarding fought on the decks (runtime only: a
+	 * load cuts the grapples) */
+	gboolean     deck_mode;        /* the fight is on the two ships' decks */
+	guint        deck_allies;      /* the player's hands put on the decks */
+	gint         deck_helm_state;  /* the player's ship's state before the fight (LfShipState) */
+	gdouble      deck_off_since;   /* the clock when the player left both decks, <0 on them */
+	gboolean     reboard_anchor;   /* the player's ship was at anchor: put it down again at the helm */
 
 	/* lanes */
 	GPtrArray   *lanes;            /* LfSeaLane *, owned */

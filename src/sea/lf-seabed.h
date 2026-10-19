@@ -108,6 +108,15 @@ GType lf_coast_kind_get_type(void) G_GNUC_CONST;
  */
 #define LF_SEABED_STONE_DEPTH (1.5)
 
+/**
+ * LF_SEABED_SHELF_CELLS:
+ *
+ * Height cells: a town's flattened rectangle that reaches into the sea
+ * keeps its sea-level shelf this far from its land, sloping down to
+ * the floor over this many cells (the gaps unit).
+ */
+#define LF_SEABED_SHELF_CELLS (6)
+
 #define LF_TYPE_SHORE_POINT (lf_shore_point_get_type())
 
 /**
@@ -147,6 +156,74 @@ lf_shore_point_copy(const LfShorePoint *self);
  */
 void
 lf_shore_point_free(LfShorePoint *self);
+
+/**
+ * LF_SEABED_TILE:
+ *
+ * Daggerfall world units: the seabed's props are laid out per tile of
+ * this size (an eighth of a map pixel, about 102 m).
+ */
+#define LF_SEABED_TILE (4096.0)
+
+/**
+ * LfSeabedPropKind:
+ * @LF_SEABED_PROP_ROCK: a cluster of boulders
+ * @LF_SEABED_PROP_KELP: a bed of kelp, rooted on the floor and reaching up
+ *
+ * What lies on the seabed (lf_seabed_get_props()).  Value nicks ("rock",
+ * "kelp") are stable.  Sunken wrecks are the chart's
+ * (lf_sea_chart_feature_at_pixel()).
+ */
+typedef enum {
+	LF_SEABED_PROP_ROCK,
+	LF_SEABED_PROP_KELP
+} LfSeabedPropKind;
+
+GType lf_seabed_prop_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SEABED_PROP_KIND (lf_seabed_prop_kind_get_type())
+
+#define LF_TYPE_SEABED_PROP (lf_seabed_prop_get_type())
+
+/**
+ * LfSeabedProp:
+ * @kind: what it is
+ * @world_x: Daggerfall world X of its middle
+ * @world_z: Daggerfall world Z
+ * @depth: metres of water over the floor there
+ * @size: metres: a rock cluster's radius, a kelp bed's height
+ * @yaw: degrees about the vertical, for the shape
+ * @variant: picks the shape's details (stable per prop)
+ *
+ * One thing on the seabed.  A plain value.
+ */
+typedef struct {
+	LfSeabedPropKind kind;
+	gdouble          world_x;
+	gdouble          world_z;
+	gdouble          depth;
+	gdouble          size;
+	gdouble          yaw;
+	guint            variant;
+} LfSeabedProp;
+
+GType
+lf_seabed_prop_get_type(void) G_GNUC_CONST;
+
+/**
+ * lf_seabed_prop_copy:
+ * @self: a prop
+ *
+ * Returns: (transfer full): a copy
+ */
+LfSeabedProp *
+lf_seabed_prop_copy(const LfSeabedProp *self);
+
+/**
+ * lf_seabed_prop_free:
+ * @self: (transfer full): a prop
+ */
+void
+lf_seabed_prop_free(LfSeabedProp *self);
 
 #define LF_TYPE_SEABED (lf_seabed_get_type())
 
@@ -375,7 +452,11 @@ lf_seabed_find_shore(
  * What the terrain sampler does with a seabed: each height the ocean
  * clamp raised goes down to its floor (the raw height deepened by
  * %LF_SEABED_DEPTH_GAIN), and each tile whose four corners are deeper
- * than %LF_SEABED_STONE_DEPTH shows stone (record 3).
+ * than %LF_SEABED_STONE_DEPTH shows stone (record 3).  The sea cells of
+ * @keep (a town's flattened rectangle reaching into the sea) are not
+ * kept flat: they hold a shelf at the sea level within a cell of the
+ * rectangle's land and slope down to the floor over
+ * %LF_SEABED_SHELF_CELLS cells.
  */
 void
 lf_seabed_lower_terrain(
@@ -384,6 +465,28 @@ lf_seabed_lower_terrain(
 	gfloat       *heights,
 	guint8       *tilemap,
 	const gfloat *keep
+);
+
+/**
+ * lf_seabed_get_props:
+ * @self: a seabed
+ * @tile_x: the tile's X (the world X over %LF_SEABED_TILE, floored)
+ * @tile_z: the tile's Z
+ *
+ * The gaps unit (G6): what lies on the floor in one tile, our own
+ * rocks and kelp, deterministic (the same WOODS.WLD and tile always
+ * give the same props, in the same order): up to three boulder
+ * clusters where the water is at least 1.5 m deep and up to two kelp
+ * beds in 2.5 .. 24 m, never within 3 m of the tile's edge.  Props
+ * are placed on the floor only where the seabed has water.
+ *
+ * Returns: (transfer full) (element-type LfSeabedProp): the props
+ */
+GPtrArray *
+lf_seabed_get_props(
+	LfSeabed *self,
+	gint      tile_x,
+	gint      tile_z
 );
 
 G_END_DECLS

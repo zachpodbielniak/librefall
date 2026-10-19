@@ -1334,6 +1334,38 @@ lf_overworld_list_pixels(LfOverworld *self)
 	return pixels;
 }
 
+guint
+lf_overworld_reload_pixels(
+	LfOverworld            *self,
+	LfOverworldPixelFilter  filter,
+	gpointer                user_data
+){
+	g_autoptr(GArray) loaded = NULL;
+	guint queued;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	g_return_val_if_fail(filter != NULL, 0);
+
+	/* the list is a copy: unloading changes the table */
+	loaded = lf_overworld_list_pixels(self);
+	queued = 0;
+	for (i = 0; i < loaded->len; i++) {
+		LfMapPixel p;
+
+		p = g_array_index(loaded, LfMapPixel, i);
+		if (!filter(p.x, p.y, user_data))
+			continue;
+		unqueue(self, p.x, p.y);
+		unload_pixel(self, p.x, p.y);
+		g_array_append_val(self->pending, p);
+		queued++;
+	}
+	if (queued > 0)
+		sort_pending(self);
+	return queued;
+}
+
 gboolean
 lf_overworld_is_pixel_loaded(
 	LfOverworld *self,

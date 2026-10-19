@@ -980,6 +980,256 @@ test_lower_terrain(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* The gaps unit (G6): the floor's props, the shelf, the test world's sea */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The seabed's rocks and kelp are deterministic per tile, lie only where
+ * there is water of their depth, stay inside their tile, and both kinds
+ * appear across a sea; dry tiles hold nothing.
+ */
+static void
+test_seabed_props(void)
+{
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfSeabed) seabed = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *path = NULL;
+	guint rocks;
+	guint kelp;
+	gint tx0;
+	gint tz0;
+	gint x;
+	gint z;
+
+	/* the synthetic test world's sea: a floor 13 to 32 m down, so both kinds fit */
+	root = g_dir_make_tmp("lf-test-sea-props-XXXXXX", NULL);
+	g_assert_nonnull(root);
+	arena2 = lf_tl_make_overworld(root);
+	lf_tl_add_sea(arena2, SEA_ROW);
+	path = g_build_filename(arena2, "WOODS.WLD", NULL);
+	woods = lf_woods_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	maps = open_maps();
+	seabed = lf_seabed_new(woods, maps, 1.25f);
+	/* the tiles of the sea pixel (100, SEA_ROW + 2): eight a side */
+	tx0 = 100 * 8;
+	tz0 = (LF_MAP_PIXEL_HEIGHT - 1 - (SEA_ROW + 2)) * 8;
+	rocks = 0;
+	kelp = 0;
+	for (z = tz0; z < tz0 + 8; z++) {
+		for (x = tx0; x < tx0 + 8; x++) {
+			g_autoptr(GPtrArray) props = NULL;
+			g_autoptr(GPtrArray) again = NULL;
+			guint i;
+
+			props = lf_seabed_get_props(seabed, x, z);
+			again = lf_seabed_get_props(seabed, x, z);
+			g_assert_cmpuint(props->len, ==, again->len);
+			g_assert_cmpuint(props->len, <=, 5);
+			for (i = 0; i < props->len; i++) {
+				const LfSeabedProp *a;
+				const LfSeabedProp *b;
+				gdouble depth;
+
+				a = (const LfSeabedProp *)g_ptr_array_index(props, i);
+				b = (const LfSeabedProp *)g_ptr_array_index(again, i);
+				g_assert_cmpint(a->kind, ==, b->kind);
+				g_assert_cmpfloat(a->world_x, ==, b->world_x);
+				g_assert_cmpfloat(a->world_z, ==, b->world_z);
+				g_assert_cmpuint(a->variant, ==, b->variant);
+				/* inside its tile, a few metres from the edge */
+				g_assert_cmpfloat(a->world_x, >, (gdouble)x * LF_SEABED_TILE);
+				g_assert_cmpfloat(a->world_x, <, (gdouble)(x + 1) * LF_SEABED_TILE);
+				g_assert_cmpfloat(a->world_z, >, (gdouble)z * LF_SEABED_TILE);
+				g_assert_cmpfloat(a->world_z, <, (gdouble)(z + 1) * LF_SEABED_TILE);
+				depth = lf_seabed_get_depth(seabed, a->world_x, a->world_z);
+				g_assert_cmpfloat(a->depth, ==, depth);
+				if (a->kind == LF_SEABED_PROP_KELP) {
+					kelp++;
+					g_assert_cmpfloat(depth, >=, 2.5);
+					g_assert_cmpfloat(depth, <=, 24.0);
+					/* never to the surface */
+					g_assert_cmpfloat(a->size, <=, depth - 0.8 + 1e-9);
+				} else {
+					rocks++;
+					g_assert_cmpfloat(depth, >=, 1.5);
+					g_assert_cmpfloat(a->size, >=, 0.6);
+					g_assert_cmpfloat(a->size, <=, 3.0);
+				}
+			}
+		}
+	}
+	g_assert_cmpuint(rocks, >, 0);
+	g_assert_cmpuint(kelp, >, 0);
+
+	/* --- dry land holds none; the nicks are stable --- */
+	for (z = 0; z < 8; z++) {
+		for (x = 0; x < 8; x++) {
+			g_autoptr(GPtrArray) props = NULL;
+
+			props = lf_seabed_get_props(seabed, 100 * 8 + x, (LF_MAP_PIXEL_HEIGHT - 1 - 100) * 8 + z);
+			g_assert_cmpuint(props->len, ==, 0);
+		}
+	}
+	g_assert_cmpstr(lf_enum_to_nick(LF_TYPE_SEABED_PROP_KIND, LF_SEABED_PROP_ROCK), ==, "rock");
+	g_assert_cmpstr(lf_enum_to_nick(LF_TYPE_SEABED_PROP_KIND, LF_SEABED_PROP_KELP), ==, "kelp");
+	{
+		g_autoptr(GPtrArray) props = NULL;
+		LfSeabedProp *copy;
+
+		props = lf_seabed_get_props(seabed, tx0, tz0);
+		if (props->len > 0) {
+			copy = lf_seabed_prop_copy((const LfSeabedProp *)g_ptr_array_index(props, 0));
+			g_assert_cmpfloat(copy->world_x, ==, ((const LfSeabedProp *)g_ptr_array_index(props, 0))->world_x);
+			lf_seabed_prop_free(copy);
+		}
+	}
+	lf_td_rm_rf(root);
+}
+
+/*
+ * A town's flattened rectangle that reaches into the sea keeps a shelf
+ * at the sea level within a cell of its land, then slopes down to the
+ * floor; a rectangle of only sea stays flat.
+ */
+static void
+test_shelf(void)
+{
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfSeabed) seabed = NULL;
+	g_autofree gfloat *raw = NULL;
+	g_autofree gfloat *heights = NULL;
+	gfloat keep[4];
+	gfloat ocean;
+	gfloat floor_h;
+	gfloat last;
+	gint n;
+	gint i;
+	gint j;
+
+	woods = open_woods();
+	maps = open_maps();
+	seabed = lf_seabed_new(woods, maps, 1.25f);
+	n = LF_TERRAIN_HEIGHTMAP_DIM;
+	raw = g_new(gfloat, n * n);
+	heights = g_new(gfloat, n * n);
+	ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
+	for (i = 0; i < n * n; i++) {
+		raw[i] = 5.0f;
+		heights[i] = ocean;
+	}
+	/* the town's rectangle: land in its west eight columns, the rest sea */
+	keep[0] = 40.0f;
+	keep[1] = 60.0f;
+	keep[2] = 40.0f;
+	keep[3] = 60.0f;
+	for (j = 40; j <= 60; j++) {
+		for (i = 40; i <= 47; i++) {
+			raw[j * n + i] = LF_TERRAIN_OCEAN_ELEVATION + 4.0f;
+			heights[j * n + i] = ocean + 0.01f;
+		}
+	}
+	lf_seabed_lower_terrain(seabed, raw, heights, NULL, keep);
+	floor_h = (gfloat)((LF_TERRAIN_OCEAN_ELEVATION - lf_seabed_depth_from_raw(5.0f, 1.25f) / 1.25) /
+	                   LF_TERRAIN_MAX_HEIGHT);
+	/* the land is untouched */
+	g_assert_cmpfloat(heights[50 * n + 44], ==, ocean + 0.01f);
+	/* the shelf: flat at the sea level beside the land ... */
+	g_assert_cmpfloat(fabsf(heights[50 * n + 48] - ocean), <, 1e-5f);
+	/* ... then sloping down, never up, to the floor and staying there */
+	last = heights[50 * n + 48];
+	for (i = 49; i <= 60; i++) {
+		g_assert_cmpfloat(heights[50 * n + i], <=, last);
+		last = heights[50 * n + i];
+	}
+	g_assert_cmpfloat(heights[50 * n + 49], <, heights[50 * n + 48]);
+	g_assert_cmpfloat(fabsf(heights[50 * n + 60] - floor_h), <, 1e-5f);
+	/* the slope reaches the floor six cells past the first shelf cell */
+	g_assert_cmpfloat(heights[50 * n + 52], >, floor_h);
+	g_assert_cmpfloat(heights[50 * n + 52], <, ocean);
+	g_assert_cmpfloat(fabsf(heights[50 * n + 55] - floor_h), <, 1e-5f);
+	/* outside the rectangle the sea went to its floor as always */
+	g_assert_cmpfloat(fabsf(heights[50 * n + 61] - floor_h), <, 1e-5f);
+	g_assert_cmpfloat(fabsf(heights[70 * n + 50] - floor_h), <, 1e-5f);
+	/* the rows follow the same shelf (the land's north and south ends) */
+	g_assert_cmpfloat(fabsf(heights[40 * n + 48] - ocean), <, 1e-5f);
+	g_assert_cmpfloat(heights[40 * n + 50], <, heights[40 * n + 48]);
+}
+
+/*
+ * The synthetic test world's sea (lf_tl_add_sea()) has a floor with
+ * relief: the sampler with the seabed lowers it unevenly pixel to
+ * pixel, where it used to be Daggerfall's flat clamped plane.
+ */
+static void
+test_world_sea(void)
+{
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfSeabed) seabed = NULL;
+	g_autoptr(LfTerrainSampler) sampler = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *path = NULL;
+	gdouble lo;
+	gdouble hi;
+	gint x;
+
+	root = g_dir_make_tmp("lf-test-sea-world-XXXXXX", NULL);
+	g_assert_nonnull(root);
+	arena2 = lf_tl_make_overworld(root);
+	lf_tl_add_sea(arena2, SEA_ROW);
+	path = g_build_filename(arena2, "WOODS.WLD", NULL);
+	woods = lf_woods_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	maps = open_maps();
+	seabed = lf_seabed_new(woods, maps, 1.25f);
+
+	/* the floor varies from pixel to pixel (the ridge and the trench) */
+	lo = G_MAXDOUBLE;
+	hi = 0.0;
+	for (x = 90; x < 100; x++) {
+		gdouble d;
+
+		d = lf_seabed_get_depth_at_pixel(seabed, x, SEA_ROW + 3, 0.5, 0.5);
+		g_assert_cmpfloat(d, >, 0.0);
+		lo = MIN(lo, d);
+		hi = MAX(hi, d);
+	}
+	g_assert_cmpfloat(hi - lo, >, 2.0);
+	g_assert_true(lf_seabed_is_sea_pixel(seabed, 100, SEA_ROW + 3));
+	g_assert_cmpint(lf_seabed_classify_pixel(seabed, 100, SEA_ROW + 3), ==, LF_COAST_OPEN_SEA);
+
+	/* the sampler: flat without the seabed, relief with it */
+	sampler = lf_terrain_sampler_new(woods, maps, NULL);
+	{
+		g_autoptr(LfTerrainSample) flat = NULL;
+		g_autoptr(LfTerrainSample) deep = NULL;
+		gfloat a;
+		gfloat b;
+
+		flat = lf_terrain_sampler_sample(sampler, 94, SEA_ROW + 3, &error);
+		g_assert_no_error(error);
+		lf_terrain_sampler_set_seabed(sampler, seabed);
+		deep = lf_terrain_sampler_sample(sampler, 94, SEA_ROW + 3, &error);
+		g_assert_no_error(error);
+		a = lf_terrain_sample_sample_height(deep, 0.2f, 0.3f);
+		b = lf_terrain_sample_sample_height(deep, 0.8f, 0.7f);
+		g_assert_cmpfloat(lf_terrain_sample_sample_height(flat, 0.2f, 0.3f), ==,
+		                  lf_terrain_sample_sample_height(flat, 0.8f, 0.7f));
+		g_assert_cmpfloat(a, <, lf_terrain_sample_sample_height(flat, 0.2f, 0.3f) - 3.0f);
+		g_assert_cmpfloat(fabsf(a - b), >, 0.05f);
+	}
+	lf_td_rm_rf(root);
+}
+
+/* ------------------------------------------------------------------ */
 /* Harbours                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -2032,6 +2282,9 @@ main(
 	g_test_add_func("/sea/seabed", test_seabed);
 	g_test_add_func("/sea/coast", test_coast);
 	g_test_add_func("/sea/lower-terrain", test_lower_terrain);
+	g_test_add_func("/sea/seabed-props", test_seabed_props);
+	g_test_add_func("/sea/shelf", test_shelf);
+	g_test_add_func("/sea/world-sea", test_world_sea);
 	g_test_add_func("/sea/harbour", test_harbour);
 	g_test_add("/sea/session/shipyard", Se, NULL, se_setup, test_session_shipyard, se_teardown);
 	g_test_add("/sea/session/voyage", Se, NULL, se_setup, test_session_voyage, se_teardown);

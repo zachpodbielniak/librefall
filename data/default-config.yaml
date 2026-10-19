@@ -936,6 +936,14 @@ sea:
   ocean-holes: false
   # Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (inert while sea.enabled is off) (M15)
   open-ocean: false
+  # A boarding is fought on the two ships' decks instead of in a hold and in numbers: the grapples draw the ships together, the enemy's sailors, marines and captain are entities on her deck, your own hands stand beside you as allies, and the hands who fall are your crew's losses (needs sea.combat and sea.detailed-ships; inert while sea.enabled is off) (M15)
+  deck-boarding: false
+  # Rocks, kelp beds and sunken wrecks on the deep seabed (our own shapes, the same on every visit to a tile) instead of bare sand (terrain loaded from then on; inert while sea.enabled is off) (M15)
+  seabed-life: false
+  # With sea.seabed-life, a sunken wreck holds a chest to search once, with a little gold and salvage (inert while sea.enabled is off) (M15)
+  wreck-loot: false
+  # With sea.ocean-holes, the flooded parts of a drowned dungeon hold Daggerfall's water monsters (slaughterfish, dreugh and lamia) instead of its dry foes (inert while sea.enabled is off) (M15)
+  water-monsters: false
 
 bots:
   # Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17)

@@ -886,6 +886,10 @@ Real-time sailing, deep water and the harbours ([[file:../sea/00_index.org][sea/
 | =sea.detailed-ships= | =false= | boolean | Ships as models (ours, or a mod's =models/ship-NICK.glb=) with walkable decks, stays, shrouds and ratlines, gun ports with their guns, a bowsprit, a crow's nest, pennants and lanterns lit from dusk to dawn, less of it farther off; Activate at the helm steps onto her deck (M15) |
 | =sea.ocean-holes= | =false= | boolean | Rare holes in the deep seabed: dive into one to come out in a drowned dungeon, flooded to its roof (M15) |
 | =sea.open-ocean= | =false= | boolean | Sail past the edge of the map into the Eltheric Ocean: open water with weather of its own and rare small islands with a camp or a ruin, up to 24 map pixels out; sail back over the edge to return (M15) |
+| =sea.deck-boarding= | =false= | boolean | A boarding is fought on the two ships' decks instead of in a hold and in numbers: the grapples draw the ships together, the enemy's sailors, marines and captain are entities on her deck, your own hands stand beside you as allies, and the hands who fall are your crew's losses (needs =sea.combat= and =sea.detailed-ships=) (gaps) |
+| =sea.seabed-life= | =false= | boolean | Rocks, kelp beds and sunken wrecks on the deep seabed (our own shapes, the same on every visit to a tile) instead of bare sand (gaps) |
+| =sea.wreck-loot= | =false= | boolean | With =sea.seabed-life=, a sunken wreck holds a chest to search once, with a little gold and a sea chart (gaps) |
+| =sea.water-monsters= | =false= | boolean | With =sea.ocean-holes=, the flooded parts of a drowned dungeon hold Daggerfall's water monsters (slaughterfish, dreugh and lamia) instead of its dry foes (gaps) |
 
 ** =online=
 

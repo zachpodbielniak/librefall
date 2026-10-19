@@ -1941,6 +1941,243 @@ test_session_passage_cut(
 	g_assert_cmpint(at_y, ==, LF_TS_TOWN_Y + 3);
 }
 
+/* ------------------------------------------------------------------ */
+/* Boardings on the decks (the gaps unit, G6)                          */
+/* ------------------------------------------------------------------ */
+
+/* the foes (hostile) and the allies (the player's team) standing on the decks */
+static void
+count_crews(
+	Na    *t,
+	guint *foes,
+	guint *allies
+){
+	LfEntityManager *entities;
+	guint i;
+
+	entities = lf_session_get_entities(t->session);
+	*foes = 0;
+	*allies = 0;
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (entity == NULL || entity == LF_ENTITY(t->player) || lf_entity_is_dead(entity) || !LF_IS_ENEMY(entity))
+			continue;
+		if (lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY)
+			(*allies)++;
+		else if (lf_enemy_is_hostile(LF_ENEMY(entity)))
+			(*foes)++;
+	}
+}
+
+/* kills the standing hostile (or, with @allies, the first ally) */
+static guint
+kill_crew(
+	Na       *t,
+	gboolean  allies
+){
+	LfEntityManager *entities;
+	guint killed;
+	guint i;
+
+	entities = lf_session_get_entities(t->session);
+	killed = 0;
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+		gboolean ally;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (entity == NULL || entity == LF_ENTITY(t->player) || lf_entity_is_dead(entity) || !LF_IS_ENEMY(entity))
+			continue;
+		ally = lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY;
+		if (ally != allies || (!ally && !lf_enemy_is_hostile(LF_ENEMY(entity))))
+			continue;
+		lf_entity_die(entity, ally ? NULL : LF_ENTITY(t->player));
+		killed++;
+		if (allies)
+			break;
+	}
+	return killed;
+}
+
+/* the ships alongside for a deck fight: our cog, a pirate caravel 10 m off her port side */
+static LfNavalShip *
+deck_pair(
+	Na      *t,
+	LfShip **out_helm
+){
+	g_autoptr(GError) error = NULL;
+	LfNavalShip *pirate;
+	LfShip *helm;
+	gdouble x;
+	gdouble z;
+	guint id;
+
+	g_object_set(lf_session_get_config(t->session), "sea-detailed-ships", TRUE, "sea-deck-boarding", TRUE, NULL);
+	helm = at_helm(t, LF_SHIP_CLASS_COG, 8, 0.0);
+	ticks(t, 2);
+	off_ship(helm, 270.0, 10.0, &x, &z);
+	id = lf_naval_spawn_ship(t->naval, LF_NAVAL_FACTION_PIRATE, LF_SHIP_CLASS_CARAVEL, x, z, 0.0, &error);
+	g_assert_no_error(error);
+	pirate = lf_naval_find_ship(t->naval, id);
+	pirate->ship->crew = 14;
+	pirate->ship->speed = 0.0;
+	pirate->state = LF_NAVAL_STATE_ENGAGING;
+	pirate->morale = 50.0;
+	/* her own grapples would fall first (the AI boards the player): hold her off */
+	pirate->grapple_wait = 1.0e6;
+	pirate->reload[0] = 1.0e6;
+	pirate->reload[1] = 1.0e6;
+	ticks(t, 2);
+	*out_helm = helm;
+	return pirate;
+}
+
+static void
+test_session_deck_boarding(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	const LfShipType *th;
+	const LfShipType *te;
+	LfNavalShip *pirate;
+	LfCaptain *captain;
+	LfShip *helm;
+	guint helm_id;
+	guint id;
+	guint foes;
+	guint allies;
+
+	(void)data;
+	captain = lf_captain_get_for_session(t->session);
+	g_assert_nonnull(captain);
+	pirate = deck_pair(t, &helm);
+	helm_id = helm->id;
+	id = pirate->id;
+	th = lf_ship_table_get_ship_type(table(), helm->klass);
+	te = lf_ship_table_get_ship_type(table(), pirate->ship->klass);
+
+	/* --- an AI ship near the player has a deck platform in the collision world --- */
+	g_assert_true(lf_captain_has_deck(captain, id | LF_CAPTAIN_NAVAL_DECK_FLAG));
+	g_assert_true(lf_captain_has_deck(captain, helm_id));
+
+	/* --- the grapples: the ships close side to side, nothing is rolled --- */
+	g_assert_true(lf_naval_grapple(t->naval, 0, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_naval_get_boarding(t->naval), ==, id);
+	g_assert_cmpint(pirate->state, ==, LF_NAVAL_STATE_GRAPPLED);
+	/* no hold: the fight is on the decks, in the open */
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(t->session)), ==, LF_SPACE_EXTERIOR);
+	g_assert_null(lf_world_get_custom_interior(lf_session_get_world(t->session)));
+	/* parallel, the hulls' sides touching */
+	g_assert_cmpfloat(fabs(pirate->ship->heading - helm->heading), <, 0.001);
+	g_assert_cmpfloat(fabs(fabs(pirate->ship->world_x - helm->world_x) / 40.0 -
+	                       ((gdouble)th->beam + (gdouble)te->beam) * 0.5 - 0.1), <, 0.01);
+	/* the numbers melee did not run: nobody is lost yet */
+	g_assert_cmpuint(helm->crew, ==, 8);
+	g_assert_cmpuint(pirate->ship->crew, ==, 14);
+	/* the crews are entities: her best eight against the player's five hands */
+	count_crews(t, &foes, &allies);
+	g_assert_cmpuint(foes, ==, 8);
+	g_assert_cmpuint(allies, ==, 5);
+	g_assert_cmpuint(lf_naval_get_fighters_left(t->naval), >, 0);
+	/* the player stands on her own deck, helm let go */
+	ticks(t, 1);
+	ticks(t, 1);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, 0);
+	g_assert_cmpuint(lf_captain_get_deck_ship(captain), ==, helm_id);
+	g_assert_cmpuint(lf_naval_get_boarding(t->naval), ==, id);
+
+	/* --- one of the player's hands falls; the foes all fall: the deck is won --- */
+	g_assert_cmpuint(kill_crew(t, TRUE), ==, 1);
+	g_assert_cmpuint(kill_crew(t, FALSE), >=, 1);
+	ticks(t, 2);
+	count_crews(t, &foes, &allies);
+	g_assert_cmpuint(foes, ==, 0);
+	g_assert_cmpuint(lf_naval_get_boarding(t->naval), ==, 0);
+	g_assert_cmpuint(lf_naval_get_prize(t->naval), ==, id);
+	g_assert_cmpint(pirate->state, ==, LF_NAVAL_STATE_STRUCK);
+	/* the hands who stood are numbers again; the fallen hand is lost */
+	g_assert_cmpuint(allies, ==, 0);
+	g_assert_cmpuint(helm->crew, ==, 7);
+	/* the hands beyond the deck's eight strike when theirs fall */
+	g_assert_cmpuint(pirate->ship->crew, ==, 6);
+	/* back at the helm */
+	ticks(t, 2);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, helm_id);
+	g_assert_cmpint(helm->state, ==, LF_SHIP_STATE_ANCHORED);
+	g_assert_true(lf_naval_claim_prize(t->naval, LF_NAVAL_PRIZE_CARGO, &error) == 0);
+	g_assert_no_error(error);
+}
+
+/* leaving both decks for a few seconds cuts the grapples and sends the crews away */
+static void
+test_session_deck_cut(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfNavalShip *pirate;
+	LfShip *helm;
+	gfloat feet[3];
+	guint foes;
+	guint allies;
+	guint id;
+	guint helm_id;
+	gdouble morale;
+
+	(void)data;
+	pirate = deck_pair(t, &helm);
+	id = pirate->id;
+	helm_id = helm->id;
+	morale = lf_naval_get_morale(t->naval, helm_id);
+	g_assert_true(lf_naval_grapple(t->naval, id, &error));
+	g_assert_no_error(error);
+	ticks(t, 2);
+	count_crews(t, &foes, &allies);
+	g_assert_cmpuint(foes, >, 0);
+	g_assert_cmpuint(allies, >, 0);
+
+	/* over the side and into the sea, away from both decks */
+	g_assert_true(lf_sea_get_deck_position(t->sea, helm_id, feet));
+	feet[0] += 60.0f;
+	lf_session_teleport_player(t->session, feet);
+	ticks(t, 60 * 3);
+	g_assert_cmpuint(lf_naval_get_boarding(t->naval), ==, id);
+	ticks(t, 60 * 3);
+	g_assert_cmpuint(lf_naval_get_boarding(t->naval), ==, 0);
+	g_assert_cmpuint(lf_naval_get_prize(t->naval), ==, 0);
+	g_assert_cmpint(pirate->state, ==, LF_NAVAL_STATE_ENGAGING);
+	g_assert_cmpfloat(lf_naval_get_morale(t->naval, helm_id), <, morale);
+	count_crews(t, &foes, &allies);
+	g_assert_cmpuint(foes, ==, 0);
+	g_assert_cmpuint(allies, ==, 0);
+	ticks(t, 2);
+	g_assert_cmpuint(lf_sea_get_helm_ship(t->sea), ==, helm_id);
+}
+
+/* with the option off (the default) the classic hold is used */
+static void
+test_session_deck_off(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfNavalShip *pirate;
+	LfShip *helm;
+
+	(void)data;
+	pirate = deck_pair(t, &helm);
+	g_object_set(lf_session_get_config(t->session), "sea-deck-boarding", FALSE, NULL);
+	g_assert_true(lf_naval_grapple(t->naval, pirate->id, &error));
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_world_get_custom_interior(lf_session_get_world(t->session)));
+	/* and the numbers melee ran */
+	g_assert_cmpuint(pirate->ship->crew, <, 14);
+}
+
 int
 main(
 	int    argc,
@@ -1966,5 +2203,8 @@ main(
 	g_test_add("/naval/session/ram", Na, NULL, na_setup, test_session_ram, na_teardown);
 	g_test_add("/naval/session/lost-merchant", Na, NULL, na_setup, test_session_lost_merchant, na_teardown);
 	g_test_add("/naval/session/passage-cut", Na, NULL, na_setup, test_session_passage_cut, na_teardown);
+	g_test_add("/naval/session/deck-boarding", Na, NULL, na_setup, test_session_deck_boarding, na_teardown);
+	g_test_add("/naval/session/deck-cut", Na, NULL, na_setup, test_session_deck_cut, na_teardown);
+	g_test_add("/naval/session/deck-off", Na, NULL, na_setup, test_session_deck_off, na_teardown);
 	return g_test_run();
 }

@@ -347,13 +347,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 
 Only the items not on the gaps unit's list.
 
-- U15.1 / U15.4: huts and lighthouses (and the ships' rigging) are our own procedural shapes — no art
-- U15.1: the seabed is bare (no rocks or wrecks) — scope (=lf-seabed.c= has neither)
-- U15.1: terrain loaded before =sea.deep-water= turns on keeps its flat sea until it streams in again; a town whose flattened rectangle reaches into the sea keeps that shelf — streaming / data
-- U15.2 / U15.4: the player's own hands are numbers in the melee, not entities on the boarded deck — needs crew entities (related to the gaps unit's AI walkable decks)
 - U15.3: the harbourmasters stand in their own huts — Daggerfall's people do not talk about contracts (by design)
-- U15.3: drowned dungeons keep their own enemies — scope
-- U15.3: the test world's overworld sea stays the flat clamped terrain away from the town's shelf — test-world limit
 
 ** M16 ([[file:m16-contract.org][m16-contract.org]], [[file:packaging.org][packaging.org]])
 
@@ -419,7 +413,6 @@ What the M21 units and their integration left, each with what it would take.
 
 Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not close, each with what it would take.
 
-- M15: AI ships' walkable decks — a boarding is still LfNaval's numbers melee: AI ships are naval records without an =LfSceneObject= deck platform or crew entities, and the player's own hands are numbers too (U15.2 / U15.4 above).  It needs crew entities spawned on a deck object for both ships during a boarding.
 - M16: datagram transport (DTLS over UDP with TLS fallback) — not built, by decision: libregnum's =LrgMmoDatagram= is mutual DTLS and needs a client certificate per player, which the server would have to issue after the TLS log-in (short-lived, bound to the account), and the 20 Hz room state fits the TLS stream ([[file:../online/architecture.org][online/architecture.org]]).  It needs that issuing step, a session token tying the channel to the stream, and the fallback when UDP is blocked.
 - M16: rooms are one map pixel each — interest across a pixel border needs both pixels' positions in one frame, and an exterior room's frame is the pixel's scene origin anchored where the player entered (the client's overworld decides it); the server has no overworld to convert a neighbour's position.  It needs a fixed per-pixel anchor on the wire, after server-run exteriors.
 - M17: exteriors are not server-run — the server's session source builds dungeon and interior plans; an exterior needs the server to read ARENA2's blocks and terrain heights for a pixel and a fixed frame for it (see the rooms item above).  The exterior gather spots and skinning of M18 wait on it (below).
@@ -429,6 +422,20 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - M18: exterior gather spots are checked only as place plus reach, and skinning not at all — the realm cannot see exterior nodes or a beast's body outside realm-run rooms (server-run exteriors above).
 - M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets.
 - M18: no window script against a live realm — =tests/window/run-window.sh= starts only the game and =lf.online= has no log-in function; it needs the runner to start an isolated =librefall-server= for a script that asks for one and a scripted log-in.
+
+* (e) Closed by the gaps pass
+
+** G6 sea crews (=feat/gaps-sea=)
+
+Each item keeps its text from (d); "closed" says how.
+
+- M15: AI ships' walkable decks — a boarding is still LfNaval's numbers melee: AI ships are naval records without an =LfSceneObject= deck platform or crew entities, and the player's own hands are numbers too (U15.2 / U15.4 above).  It needs crew entities spawned on a deck object for both ships during a boarding.  /Closed/: with =sea.detailed-ships= every AI ship near the player has a deck platform in the collision world (=LF_CAPTAIN_NAVAL_DECK_FLAG= keys of =lf-captain-deck.c=), and with the new option =sea.deck-boarding= (default off: classic hold) the grapples draw the ship alongside with the entry ports abreast, put the player on their own deck, spawn the other ship's captain, marines and sailors (up to eight) as hostile entities on her deck and up to five of the player's hands as allies of the player's team on theirs, roll nothing, and resolve by who falls: lost allies are the crew's losses, her last fighter down is the prize, off both decks for four seconds cuts the grapples ([[file:../sea/naval.org][sea/naval.org]], "Boardings on the decks"; tests =/naval/session/deck-boarding=, =deck-cut=, =deck-off=).
+- U15.2 / U15.4: the player's own hands are numbers in the melee, not entities on the boarded deck — needs crew entities (related to the gaps unit's AI walkable decks).  /Closed/: the same option puts the player's own hands on the deck as allies (above).
+- U15.1: the seabed is bare (no rocks or wrecks) — scope (=lf-seabed.c= has neither).  /Closed/: =sea.seabed-life= lays out our own rocks and kelp per tile of 4096 units from a hash (=lf_seabed_get_props()=, deterministic) and draws them with the charted wrecks lying on the floor (=lf-sea-draw.c=); =sea.wreck-loot= makes the wrecks searchable once for gold and the chart without Captain's Sea (tests =/sea/seabed-props=, =/captain/session/wreck-loot=; [[file:../sea/seabed.org][sea/seabed.org]]).  Rocks and kelp have no collision.
+- U15.1: terrain loaded before =sea.deep-water= turns on keeps its flat sea until it streams in again; a town whose flattened rectangle reaches into the sea keeps that shelf — streaming / data.  /Closed/: turning =sea.deep-water= (or =sea.enabled=) on or off unloads and rebuilds the coast's loaded pixels at once (=lf_overworld_reload_pixels()=, test =/captain/session/terrain-reload=); a flattened rectangle with land in it keeps the sea-level shelf only within a cell of its land and slopes to the floor over six cells (=lf_seabed_lower_terrain()=, test =/sea/shelf=).
+- U15.3: drowned dungeons keep their own enemies — scope.  /Closed/: =sea.water-monsters=: the dive's dungeon markers build slaughterfish, dreugh and lamia (a spawn filter on the entity manager, =lf_entity_manager_set_spawn_filter()=) who know the flood's surface as their water (tests =/captain/session/water-monsters=, =water-monsters-off=, =/entities/manager/spawn-filter=; [[file:../sea/ocean.org][sea/ocean.org]]).
+- U15.1 / U15.4: huts and lighthouses (and the ships' rigging) are our own procedural shapes — no art.  /Closed as far as our own art goes/: they are still our own procedural shapes (no Bethesda art may be shipped) but richer: huts with a footing, beams, door, lantern, shuttered windows, chimney and the trade's yard; the lighthouse with a plinth, door, spiral of windows, railed gallery, mullioned lamp room, vane and keeper's cottage; the rigging with reefing bands, seams, topsails, furled canvas, a jib, cross-trees, an ensign and an anchor ([[file:../sea/ships.org][sea/ships.org]], "Presentation").  Checked in the window script =tests/window/gaps-sea.lua=.
+- U15.3: the test world's overworld sea stays the flat clamped terrain away from the town's shelf — test-world limit.  /Closed/: =lf_tl_add_sea()= (=tests/fixtures/lf-test-world.c=) gives the synthetic test world a sea with a floor of 13 to 32 m of varying depth; =/sea/world-sea= and =/sea/seabed-props= run on it.
 
 * Merged branches' seams (M18/M19/M21)
 

@@ -1121,6 +1121,16 @@ lf_captain_release_gpu(LfCaptain *self);
 #define LF_CAPTAIN_DECK_LOAD_ID (G_GUINT64_CONSTANT(0xdec0000000000000))
 
 /**
+ * LF_CAPTAIN_NAVAL_DECK_FLAG:
+ *
+ * Or'd into a naval id to name an AI ship's deck where a deck key is
+ * wanted (lf_captain_get_deck_transform(), lf_captain_deck_to_engine()):
+ * the gaps unit gives the AI ships near the player decks in the
+ * collision world too, the ones a deck boarding fights on.
+ */
+#define LF_CAPTAIN_NAVAL_DECK_FLAG (0x40000000u)
+
+/**
  * lf_captain_build_ship_model:
  * @table: the ship table
  * @klass: the ship's class
@@ -1241,6 +1251,91 @@ lf_captain_step_on_deck(
 	LfCaptain  *self,
 	GError    **error
 );
+
+/**
+ * lf_captain_deck_to_engine:
+ * @self: the captain
+ * @key: a fleet ship's id, or a naval id with %LF_CAPTAIN_NAVAL_DECK_FLAG
+ * @local: (array fixed-size=3): a point of her deck's frame (metres, +Z
+ *   to the bow)
+ * @out: (out caller-allocates) (array fixed-size=3): the engine point
+ *
+ * Returns: %TRUE outside for a ship that exists
+ */
+gboolean
+lf_captain_deck_to_engine(
+	LfCaptain    *self,
+	guint         key,
+	const gfloat *local,
+	gfloat       *out
+);
+
+/**
+ * lf_captain_deck_from_engine:
+ * @self: the captain
+ * @key: a fleet ship's id, or a naval id with %LF_CAPTAIN_NAVAL_DECK_FLAG
+ * @engine: (array fixed-size=3): an engine point
+ * @local: (out caller-allocates) (array fixed-size=3): the point in her
+ *   deck's frame
+ *
+ * Returns: %TRUE outside for a ship that exists
+ */
+gboolean
+lf_captain_deck_from_engine(
+	LfCaptain    *self,
+	guint         key,
+	const gfloat *engine,
+	gfloat       *local
+);
+
+/**
+ * lf_captain_has_deck:
+ * @self: the captain
+ * @key: a fleet ship's id, or a naval id with %LF_CAPTAIN_NAVAL_DECK_FLAG
+ *
+ * Returns: %TRUE when her deck is in the exterior's collision world now
+ */
+gboolean
+lf_captain_has_deck(
+	LfCaptain *self,
+	guint      key
+);
+
+/**
+ * lf_captain_get_deck_span:
+ * @self: the captain
+ * @klass: a ship class
+ * @out_z_min: (out) (optional): the main deck's after end (metres along
+ *   her length, clear of a quarterdeck and its steps)
+ * @out_z_max: (out) (optional): its forward end
+ * @out_half: (out) (optional): the walkable half width at the entry
+ *   ports (clear of the bulwarks)
+ * @out_port_z: (out) (optional): where the entry ports are along her
+ *   length (an opening in each bulwark)
+ *
+ * Where a crew can stand and cross: the deck fight's places.
+ *
+ * Returns: %TRUE for a class of the table
+ */
+gboolean
+lf_captain_get_deck_span(
+	LfCaptain   *self,
+	LfShipClass  klass,
+	gfloat      *out_z_min,
+	gfloat      *out_z_max,
+	gfloat      *out_half,
+	gfloat      *out_port_z
+);
+
+/**
+ * lf_captain_get_naval_deck:
+ * @self: the captain
+ *
+ * Returns: the naval id of the AI ship whose deck the player's feet are
+ *   on, 0 for none
+ */
+guint
+lf_captain_get_naval_deck(LfCaptain *self);
 
 /**
  * lf_captain_near_cabin_door:

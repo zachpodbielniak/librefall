@@ -1708,6 +1708,16 @@ lf_sea_take_offer(
 /* Deep water                                                         */
 /* ================================================================== */
 
+/* the pixels whose terrain the seabed changes: the coast's (sea or shore) */
+static gboolean
+coastal_pixel(
+	gint     map_x,
+	gint     map_y,
+	gpointer user_data
+){
+	return lf_seabed_classify_pixel(LF_SEABED(user_data), map_x, map_y) != LF_COAST_INLAND;
+}
+
 /* the seabed on the terrain sampler while sea.deep-water is on */
 static void
 apply_seabed(LfSea *self)
@@ -1716,13 +1726,22 @@ apply_seabed(LfSea *self)
 	LfTerrainSampler *sampler;
 	g_autoptr(LfSeabed) current = NULL;
 	gboolean want;
+	gboolean changed;
 
+	changed = FALSE;
 	world = world_of(self);
 	if (world == NULL || lf_world_get_overworld(world) == NULL)
 		return;
 	sampler = lf_overworld_get_sampler(lf_world_get_overworld(world));
 	want = deep_water(self) && lf_sea_get_seabed(self) != NULL;
 	current = lf_terrain_sampler_get_seabed(sampler);
+	if ((want && current != self->seabed) || (!want && current != NULL && current == self->seabed)) {
+		/* the gaps unit: the terrain already built keeps the old ground
+		 * until it streams in again; the coast's pixels are built again
+		 * now (the streaming loads them nearest first) */
+		changed = self->seabed != NULL &&
+		          lf_overworld_reload_pixels(lf_world_get_overworld(world), coastal_pixel, self->seabed) > 0;
+	}
 	if (want && current != self->seabed) {
 		lf_terrain_sampler_set_seabed(sampler, self->seabed);
 		if (self->sampler != sampler) {
@@ -1734,6 +1753,10 @@ apply_seabed(LfSea *self)
 	} else if (!want && current != NULL && current == self->seabed) {
 		lf_terrain_sampler_set_seabed(sampler, NULL);
 	}
+	/* the pixels taken are built again at once, with the sampler as it now
+	 * is, so the ground under the player is never missing for a frame */
+	if (changed)
+		lf_overworld_load_pending(lf_world_get_overworld(world));
 }
 
 /* the sea's surface in the player's water, around the player */

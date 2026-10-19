@@ -741,26 +741,39 @@ lf_captain_deck_free(gpointer data)
 	g_free(deck);
 }
 
-gboolean
-lf_captain_get_deck_transform(
+/* the ship behind a deck key: a fleet ship, or (flagged) an AI ship */
+static LfShip *
+ship_of_key(
+	LfCaptain *self,
+	guint      key
+){
+	if ((key & LF_CAPTAIN_NAVAL_DECK_FLAG) != 0) {
+		LfNaval *naval;
+		LfNavalShip *ns;
+
+		naval = self->session != NULL ? lf_naval_get_for_session(self->session) : NULL;
+		ns = naval != NULL ? lf_naval_find_ship(naval, key & ~LF_CAPTAIN_NAVAL_DECK_FLAG) : NULL;
+		return ns != NULL ? ns->ship : NULL;
+	}
+	return self->sea != NULL ? lf_sea_find_ship(self->sea, key) : NULL;
+}
+
+/* the deck transform of @ship (the sea's bob and heel included) */
+static gboolean
+deck_transform_of(
 	LfCaptain   *self,
-	guint        id,
+	LfShip      *ship,
 	LfTransform *out
 ){
 	LfTransform turn;
 	LfTransform roll;
 	LfShipTable *table;
-	LfShip *ship;
 	LfWind wind;
 	gfloat at[3];
 	gfloat sea_y;
 	gdouble bob;
 	gdouble heel;
 
-	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
-	g_return_val_if_fail(out != NULL, FALSE);
-
-	ship = self->sea != NULL ? lf_sea_find_ship(self->sea, id) : NULL;
 	table = self->sea != NULL ? lf_sea_get_table(self->sea) : NULL;
 	if (ship == NULL || table == NULL || !lf_sea_get_sea_level(self->sea, &sea_y))
 		return FALSE;
@@ -793,6 +806,18 @@ lf_captain_get_deck_transform(
 	out->m[14] = at[2];
 	lf_transform_multiply(out, &turn, out);
 	return TRUE;
+}
+
+gboolean
+lf_captain_get_deck_transform(
+	LfCaptain   *self,
+	guint        id,
+	LfTransform *out
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	return deck_transform_of(self, ship_of_key(self, id), out);
 }
 
 /* a point of her deck's frame in the engine */
@@ -887,33 +912,38 @@ lf_captain_drop_decks(LfCaptain *self)
 	g_clear_object(&self->deck_world);
 }
 
-/* puts @ship's deck into the collision world, or moves it with her */
+/*
+ * puts @ship's deck into the collision world, or moves it with her;
+ * @key is her id (a fleet ship) or her naval id with the naval flag (an
+ * AI ship: the gaps unit's decks for boardings)
+ */
 static void
 keep_deck(
 	LfCaptain *self,
-	LfShip    *ship
+	LfShip    *ship,
+	guint      key
 ){
 	g_autoptr(GError) error = NULL;
 	LfCollisionGeometry *geometry;
 	LfCaptainDeck *deck;
 	LfTransform transform;
 
-	if (!lf_captain_get_deck_transform(self, ship->id, &transform))
+	if (!deck_transform_of(self, ship, &transform))
 		return;
-	deck = (LfCaptainDeck *)g_hash_table_lookup(self->decks, GUINT_TO_POINTER(ship->id));
+	deck = (LfCaptainDeck *)g_hash_table_lookup(self->decks, GUINT_TO_POINTER(key));
 	if (deck != NULL && deck->klass == ship->klass) {
 		lf_scene_object_set_transform(deck->object, &transform);
 		lf_collision_world_update_object(self->deck_world, deck->object);
 		return;
 	}
 	if (deck != NULL)
-		remove_deck(self, ship->id);
+		remove_deck(self, key);
 	geometry = deck_geometry(self, ship->klass);
 	if (geometry == NULL)
 		return;
 	deck = g_new0(LfCaptainDeck, 1);
 	deck->klass = ship->klass;
-	deck->object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, LF_CAPTAIN_DECK_LOAD_ID + ship->id, &transform);
+	deck->object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, LF_CAPTAIN_DECK_LOAD_ID + key, &transform);
 	lf_scene_object_set_collision(deck->object, geometry);
 	{
 		gfloat lo[3];
@@ -927,7 +957,7 @@ keep_deck(
 		lf_captain_deck_free(deck);
 		return;
 	}
-	g_hash_table_replace(self->decks, GUINT_TO_POINTER(ship->id), deck);
+	g_hash_table_replace(self->decks, GUINT_TO_POINTER(key), deck);
 }
 
 /* LfShipDepthFunc of the unattended ship: the sea's depth (open water first) */
@@ -989,6 +1019,9 @@ ship_underfoot(LfCaptain *self)
 		LfShip *ship;
 		gfloat local[3];
 
+		/* an AI ship's deck is not the player's own (the mate's) */
+		if ((GPOINTER_TO_UINT(key) & LF_CAPTAIN_NAVAL_DECK_FLAG) != 0)
+			continue;
 		ship = lf_sea_find_ship(self->sea, GPOINTER_TO_UINT(key));
 		if (ship == NULL || !to_deck_frame(self, ship->id, feet, local))
 			continue;
@@ -1053,12 +1086,30 @@ lf_captain_update_decks(LfCaptain *self)
 			remove_deck(self, ship->id);
 			continue;
 		}
-		keep_deck(self, ship);
+		keep_deck(self, ship, ship->id);
 	}
-	/* the decks of ships sold or lost */
+	/* the gaps unit: the AI ships near the player have decks too (the
+	 * ones a boarding fights on), keyed by their naval ids with the flag */
+	{
+		LfNaval *naval;
+
+		naval = lf_naval_get_for_session(self->session);
+		for (i = 0; naval != NULL && i < naval->ships->len; i++) {
+			LfNavalShip *ns;
+
+			ns = (LfNavalShip *)g_ptr_array_index(naval->ships, i);
+			if (ns->state == LF_NAVAL_STATE_SUNK || ns->ship->state == LF_SHIP_STATE_WRECKED ||
+			    hypot(ns->ship->world_x - px, ns->ship->world_z - pz) / UNITS > LF_CAPTAIN_DECK_REACH) {
+				remove_deck(self, ns->id | LF_CAPTAIN_NAVAL_DECK_FLAG);
+				continue;
+			}
+			keep_deck(self, ns->ship, ns->id | LF_CAPTAIN_NAVAL_DECK_FLAG);
+		}
+	}
+	/* the decks of ships sold, lost or sunk */
 	ids = g_hash_table_get_keys(self->decks);
 	for (l = ids; l != NULL; l = l->next) {
-		if (lf_sea_find_ship(self->sea, GPOINTER_TO_UINT(l->data)) == NULL)
+		if (ship_of_key(self, GPOINTER_TO_UINT(l->data)) == NULL)
 			remove_deck(self, GPOINTER_TO_UINT(l->data));
 	}
 
@@ -1186,4 +1237,113 @@ lf_captain_near_cabin_door(LfCaptain *self)
 	    local[1] < -ABOARD_BELOW || local[1] > 1.0f)
 		return 0u;
 	return ship->id;
+}
+
+/* ================================================================== */
+/* The gaps unit: AI ships' decks and the boarding's places            */
+/* ================================================================== */
+
+gboolean
+lf_captain_deck_to_engine(
+	LfCaptain    *self,
+	guint         key,
+	const gfloat *local,
+	gfloat       *out
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+	g_return_val_if_fail(local != NULL && out != NULL, FALSE);
+
+	return deck_point(self, key, local, out);
+}
+
+gboolean
+lf_captain_deck_from_engine(
+	LfCaptain    *self,
+	guint         key,
+	const gfloat *engine,
+	gfloat       *local
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+	g_return_val_if_fail(engine != NULL && local != NULL, FALSE);
+
+	return to_deck_frame(self, key, engine, local);
+}
+
+gboolean
+lf_captain_has_deck(
+	LfCaptain *self,
+	guint      key
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+	return self->decks != NULL && g_hash_table_lookup(self->decks, GUINT_TO_POINTER(key)) != NULL;
+}
+
+gboolean
+lf_captain_get_deck_span(
+	LfCaptain   *self,
+	LfShipClass  klass,
+	gfloat      *out_z_min,
+	gfloat      *out_z_max,
+	gfloat      *out_half,
+	gfloat      *out_port_z
+){
+	const LfShipType *type;
+	HullPlan plan;
+	gfloat z_min;
+	gfloat z_max;
+
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+
+	if (self->sea == NULL || lf_sea_get_table(self->sea) == NULL || (guint)klass >= LF_CAPTAIN_SHIP_CLASSES)
+		return FALSE;
+	type = lf_ship_table_get_ship_type(lf_sea_get_table(self->sea), klass);
+	if (type == NULL)
+		return FALSE;
+	plan_hull(type, klass, &plan);
+	/* the main deck: abaft the bow's taper, forward of the quarterdeck
+	 * and its steps, clear of the bulwarks */
+	z_min = plan.quarterdeck ? plan.quarter_fore + 1.4f : -0.3f * plan.length;
+	z_max = 0.3f * plan.length;
+	if (out_z_min != NULL)
+		*out_z_min = z_min;
+	if (out_z_max != NULL)
+		*out_z_max = z_max;
+	if (out_half != NULL)
+		*out_half = edge_half(&plan, plan.port_z) - 0.25f;
+	if (out_port_z != NULL)
+		*out_port_z = plan.port_z;
+	return TRUE;
+}
+
+guint
+lf_captain_get_naval_deck(LfCaptain *self)
+{
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	gfloat feet[3];
+
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), 0u);
+
+	if (self->session == NULL || self->decks == NULL)
+		return 0u;
+	lf_session_get_player_position(self->session, feet);
+	g_hash_table_iter_init(&iter, self->decks);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		const LfShipType *type;
+		LfShip *ship;
+		gfloat local[3];
+
+		if ((GPOINTER_TO_UINT(key) & LF_CAPTAIN_NAVAL_DECK_FLAG) == 0)
+			continue;
+		ship = ship_of_key(self, GPOINTER_TO_UINT(key));
+		if (ship == NULL || !to_deck_frame(self, GPOINTER_TO_UINT(key), feet, local))
+			continue;
+		type = lf_ship_table_get_ship_type(lf_sea_get_table(self->sea), ship->klass);
+		if (fabsf(local[2]) <= (gfloat)type->length * 0.5f + 0.3f &&
+		    fabsf(local[0]) <= (gfloat)type->beam * 0.5f + 0.3f &&
+		    local[1] >= -ABOARD_BELOW && local[1] <= ABOARD_ABOVE)
+			return GPOINTER_TO_UINT(key) & ~LF_CAPTAIN_NAVAL_DECK_FLAG;
+	}
+	return 0u;
 }

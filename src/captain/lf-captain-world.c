@@ -378,6 +378,98 @@ flood(LfCaptain *self)
 	lf_water_add_region(water, min[0] - 10.0f, min[2] - 10.0f, max[0] + 10.0f, max[2] + 10.0f, max[1] - 0.5f,
 	                    LF_CAPTAIN_FLOOD_LEVEL);
 	self->flood_pending = FALSE;
+	self->flood_y = max[1] - 0.5f;
+	self->flood_y_valid = TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* The drowned dungeons' water monsters (the gaps unit, G6)           */
+/* ------------------------------------------------------------------ */
+
+/* DFU MobileTypes of Daggerfall's water monsters */
+#define MOBILE_SLAUGHTERFISH (11)
+#define MOBILE_DREUGH        (41)
+#define MOBILE_LAMIA         (42)
+
+/*
+ * flood_spawn_filter:
+ * With sea.water-monsters, every dry enemy marker of a dungeon being
+ * dived into (or already drowned) builds a water monster instead: half
+ * slaughterfish, three in ten dreugh, two in ten lamia, by the marker's
+ * load id (so a load builds the same ones).  Aquatic markers keep their
+ * kind, and quest foes (placed at run time) are not markers at all.
+ */
+static gint
+flood_spawn_filter(
+	LfEntityManager    *manager,
+	const LfSceneSpawn *spawn,
+	gint                mobile_id,
+	gpointer            user_data
+){
+	LfCaptain *self;
+	const LfMobileEnemy *definition;
+	guint32 roll;
+
+	self = LF_CAPTAIN(user_data);
+	if (!lf_captain_is_enabled(self, "sea-water-monsters") || !lf_captain_is_enabled(self, "sea-ocean-holes"))
+		return mobile_id;
+	if (!self->flood_entering && !(self->flooded != NULL && lf_captain_is_flooded(self)))
+		return mobile_id;
+	definition = lf_enemy_catalog_lookup(lf_entity_manager_get_catalog(manager), mobile_id);
+	if (definition == NULL || definition->behaviour == LF_MOBILE_BEHAVIOUR_AQUATIC)
+		return mobile_id;
+	roll = (guint32)(spawn->load_id * G_GUINT64_CONSTANT(0x9e3779b97f4a7c15) >> 40) % 10u;
+	if (roll < 5u)
+		return MOBILE_SLAUGHTERFISH;
+	return roll < 8u ? MOBILE_DREUGH : MOBILE_LAMIA;
+}
+
+void
+lf_captain_watch_spawns(LfCaptain *self)
+{
+	LfEntityManager *entities;
+
+	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
+	if (entities == NULL || entities == self->spawn_filtered)
+		return;
+	if (self->spawn_filtered != NULL)
+		lf_entity_manager_set_spawn_filter(self->spawn_filtered, NULL, NULL);
+	g_clear_weak_pointer(&self->spawn_filtered);
+	lf_entity_manager_set_spawn_filter(entities, flood_spawn_filter, self);
+	g_set_weak_pointer(&self->spawn_filtered, entities);
+}
+
+void
+lf_captain_unwatch_spawns(LfCaptain *self)
+{
+	if (self->spawn_filtered != NULL)
+		lf_entity_manager_set_spawn_filter(self->spawn_filtered, NULL, NULL);
+	g_clear_weak_pointer(&self->spawn_filtered);
+}
+
+/* the flood is water to the monsters in it: they know its surface */
+void
+lf_captain_wet_aquatics(LfCaptain *self)
+{
+	LfEntityManager *entities;
+	guint i;
+
+	if (!self->flood_y_valid || self->session == NULL || !lf_captain_is_enabled(self, "sea-water-monsters"))
+		return;
+	entities = lf_session_get_entities(self->session);
+	for (i = 0; entities != NULL && i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+		LfEnemyAi *ai;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity))
+			continue;
+		if (lf_enemy_get_definition(LF_ENEMY(entity))->behaviour != LF_MOBILE_BEHAVIOUR_AQUATIC)
+			continue;
+		ai = lf_enemy_get_ai(LF_ENEMY(entity));
+		if (ai != NULL && lf_enemy_ai_get_water_level(ai) == LF_ENEMY_AI_NO_WATER)
+			lf_enemy_ai_set_water_level(ai, self->flood_y);
+	}
 }
 
 gboolean
@@ -417,8 +509,15 @@ lf_captain_dive_hole(
 		return FALSE;
 	}
 	g_clear_pointer(&self->flooded, g_free);
-	if (!lf_world_enter_dungeon(world, location, FALSE, error))
+	/* the gaps unit: the dungeon's markers build water monsters as it is built */
+	lf_captain_watch_spawns(self);
+	self->flood_entering = TRUE;
+	self->flood_y_valid = FALSE;
+	if (!lf_world_enter_dungeon(world, location, FALSE, error)) {
+		self->flood_entering = FALSE;
 		return FALSE;
+	}
+	self->flood_entering = FALSE;
 	self->flooded = lf_world_get_space_key(world);
 	self->flood_pending = TRUE;
 	flood(self);
@@ -475,8 +574,9 @@ check_dive(
 	if (feet[1] > sea_y - 1.5f || feet[1] - ground > SEABED_NEAR)
 		return;
 
-	/* --- a wreck (Captain's Sea's charts) --- */
-	if (lf_captain_is_enabled(self, "sea-captain")) {
+	/* --- a wreck (Captain's Sea's charts, or the seabed's lootable wrecks) --- */
+	if (lf_captain_is_enabled(self, "sea-captain") ||
+	    (lf_captain_is_enabled(self, "sea-seabed-life") && lf_captain_is_enabled(self, "sea-wreck-loot"))) {
 		g_autoptr(GPtrArray) wrecks = NULL;
 
 		wrecks = features_near(self, px, pz, LF_SEA_FEATURE_WRECK);
@@ -990,6 +1090,7 @@ lf_captain_space_changed(LfCaptain *self)
 	/* --- out of the drowned dungeon --- */
 	if (self->flooded != NULL && !self->flood_pending && !lf_captain_is_flooded(self)) {
 		g_clear_pointer(&self->flooded, g_free);
+		self->flood_y_valid = FALSE;
 		lf_captain_say(self, "You leave the drowned halls behind.");
 		lf_captain_emit_changed(self);
 	} else if (self->flooded != NULL && lf_captain_is_flooded(self)) {
@@ -1010,9 +1111,12 @@ lf_captain_update(LfCaptain *self)
 		return;
 
 	/* --- the drowned dungeon keeps its water --- */
+	lf_captain_watch_spawns(self);
 	if (self->flooded != NULL) {
-		if (lf_captain_is_flooded(self))
+		if (lf_captain_is_flooded(self)) {
 			flood(self);
+			lf_captain_wet_aquatics(self);
+		}
 		return;
 	}
 	if (!lf_sea_is_enabled(self->sea))

@@ -20,6 +20,7 @@
 
 #include "sea/lf-sea-private.h"
 #include "sea/lf-naval-private.h"
+#include "captain/lf-captain-private.h"
 #include "save/lf-save-migrations-private.h"
 #include "formats/lf-map-coords.h"
 
@@ -3095,6 +3096,391 @@ won(
 	g_signal_emit(self, signals[SIGNAL_PRIZE_OFFERED], 0, ns->id);
 }
 
+/* ================================================================== */
+/* Boardings on the decks (the gaps unit, G6)                          */
+/* ================================================================== */
+
+/*
+ * With sea.deck-boarding (and sea.detailed-ships, whose decks they are)
+ * a grapple draws the two ships together side to side with their entry
+ * ports abreast, puts the player on her own deck with her hands beside
+ * her as allies (entities of the player's team) and the other ship's
+ * sailors, marines and captain on the other deck as hostile entities.
+ * Nothing is rolled: the hands who fall are the crew's losses, the
+ * boarded ship's last fighter falling is the prize.  Hands beyond what
+ * a deck holds stay numbers (the other side's strike when its fighters
+ * fall).  Leaving both decks for a few seconds cuts the grapples.
+ */
+
+/* the most foes and allies a deck holds as entities */
+#define DECK_MAX_FOES   (8)
+#define DECK_MAX_ALLIES (5)
+/* seconds off both decks before the grapples part */
+#define DECK_QUIET      (4.0)
+
+static gboolean
+deck_boarding_enabled(LfNaval *self)
+{
+	return sailing(self) && lf_naval_config_bool(self, "sea-deck-boarding") &&
+	       lf_naval_config_bool(self, "sea-detailed-ships");
+}
+
+/* removes every entity the deck fight put on a deck (dead ones too) */
+static void
+despawn_deck_crews(LfNaval *self)
+{
+	LfEntityManager *entities;
+	guint i;
+
+	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
+	for (i = 0; entities != NULL && i < self->fighters->len; i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_find(entities, g_array_index(self->fighters, guint64, i));
+		if (entity != NULL)
+			(void)lf_entity_manager_remove(entities, entity);
+	}
+	g_array_set_size(self->fighters, 0);
+	self->deck_allies = 0;
+}
+
+/* a crew member of a deck: mobile ids (the class enemies) by role */
+static gint
+deck_kind(
+	LfNavalFaction faction,
+	guint          index,
+	guint          marines
+){
+	/* captain, marine, sailor, sailor */
+	static const gint pirates[4] = { 143, 136, 138, 136 };      /* barbarian, rogue, thief */
+	static const gint privateers[4] = { 129, 144, 136, 138 };   /* spellsword, warrior */
+	static const gint navy[4] = { 145, 144, 141, 144 };         /* knight, warrior, archer */
+	static const gint merchants[4] = { 144, 138, 136, 138 };
+	const gint *kinds;
+
+	switch (faction) {
+	case LF_NAVAL_FACTION_PIRATE:
+		kinds = pirates;
+		break;
+	case LF_NAVAL_FACTION_PRIVATEER:
+		kinds = privateers;
+		break;
+	case LF_NAVAL_FACTION_NAVY:
+		kinds = navy;
+		break;
+	case LF_NAVAL_FACTION_MERCHANT:
+	default:
+		kinds = merchants;
+		break;
+	}
+	if (index == 0)
+		return kinds[0];
+	if (index <= marines)
+		return kinds[1];
+	return kinds[2 + (index & 1u)];
+}
+
+/* the engine point of a crew place of a deck: @slot'th place, the near
+ * side first; @toward the way (+1 forward, -1 aft) from @from_z */
+static gboolean
+deck_place(
+	LfCaptain    *captain,
+	guint         key,
+	gfloat        half,
+	gfloat        z_min,
+	gfloat        z_max,
+	gfloat        from_z,
+	gfloat        toward,
+	guint         slot,
+	gfloat       *out
+){
+	gfloat local[3];
+	gfloat x;
+
+	/* two files either side of the mast line, further apart row by row */
+	x = ((slot & 1u) == 0 ? 1.0f : -1.0f) * half * (0.35f + 0.3f * (gfloat)((slot / 2u) % 2u));
+	local[0] = x;
+	local[1] = 0.12f;
+	local[2] = CLAMP(from_z + toward * (1.0f + 1.1f * (gfloat)(slot / 4u)), z_min, z_max);
+	return lf_captain_deck_to_engine(captain, key, local, out);
+}
+
+static gboolean
+begin_deck_boarding(
+	LfNaval     *self,
+	LfNavalShip *ns,
+	LfShip      *helm
+){
+	const LfShipType *th;
+	const LfShipType *te;
+	LfShipTable *tbl;
+	LfEntityManager *entities;
+	LfCaptain *captain;
+	LfWorld *world;
+	LfNavalFleetState *state;
+	g_autoptr(GError) error = NULL;
+	gfloat zmin_p;
+	gfloat zmax_p;
+	gfloat half_p;
+	gfloat port_p;
+	gfloat zmin_e;
+	gfloat zmax_e;
+	gfloat half_e;
+	gfloat port_e;
+	gfloat origin[3];
+	gfloat across[3];
+	gfloat local[3];
+	gfloat side_x;
+	gfloat feet[3];
+	gdouble rad;
+	gdouble fx;
+	gdouble fz;
+	gdouble rx;
+	gdouble rz;
+	gdouble side;
+	gdouble gap;
+	gdouble off;
+	gdouble tx;
+	gdouble tz;
+	guint key_e;
+	guint marines;
+	guint lost_marker;
+	guint i;
+
+	tbl = table_of(self);
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	captain = self->session != NULL ? lf_captain_get_for_session(self->session) : NULL;
+	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
+	if (tbl == NULL || world == NULL || captain == NULL || entities == NULL ||
+	    lf_world_get_space(world) != LF_SPACE_EXTERIOR || lf_sea_plan(self->sea) == NULL)
+		return FALSE;
+	key_e = ns->id | LF_CAPTAIN_NAVAL_DECK_FLAG;
+	th = lf_ship_table_get_ship_type(tbl, helm->klass);
+	te = lf_ship_table_get_ship_type(tbl, ns->ship->klass);
+	if (!lf_captain_get_deck_span(captain, helm->klass, &zmin_p, &zmax_p, &half_p, &port_p) ||
+	    !lf_captain_get_deck_span(captain, ns->ship->klass, &zmin_e, &zmax_e, &half_e, &port_e))
+		return FALSE;
+
+	/* --- both ships must have decks in the world now --- */
+	lf_captain_update_decks(captain);
+	if (!lf_captain_has_deck(captain, helm->id) || !lf_captain_has_deck(captain, key_e))
+		return FALSE;
+
+	/* --- the other ship lashed alongside: parallel, ports abreast --- */
+	rad = helm->heading * G_PI / 180.0;
+	fx = sin(rad);
+	fz = -cos(rad);
+	rx = cos(rad);
+	rz = sin(rad);
+	side = ((ns->ship->world_x - helm->world_x) * rx + (ns->ship->world_z - helm->world_z) * rz) >= 0.0 ? 1.0 : -1.0;
+	gap = ((gdouble)th->beam + (gdouble)te->beam) * 0.5 + 0.1;
+	off = (gdouble)port_p - (gdouble)port_e;
+	tx = helm->world_x + (fx * off + rx * side * gap) * UNITS;
+	tz = helm->world_z + (fz * off + rz * side * gap) * UNITS;
+	if (lf_sea_get_depth(self->sea, tx, tz) < lf_ship_get_draft(tbl, ns->ship) + 0.5)
+		return FALSE;
+	ns->ship->world_x = tx;
+	ns->ship->world_z = tz;
+	ns->ship->heading = helm->heading;
+	ns->ship->speed = 0.0;
+	ns->state = LF_NAVAL_STATE_GRAPPLED;
+	helm->speed = 0.0;
+
+	/* --- the player off the helm onto her own deck --- */
+	if (!lf_captain_step_on_deck(captain, &error)) {
+		g_debug("naval: no deck to board from: %s", error->message);
+		ns->state = LF_NAVAL_STATE_ENGAGING;
+		return FALSE;
+	}
+	self->deck_helm_state = (gint)helm->state;
+	helm->state = LF_SHIP_STATE_ANCHORED;
+	lf_captain_update_decks(captain);
+
+	/* the side the other deck lies on, in her own frame */
+	origin[0] = 0.0f;
+	origin[1] = 0.0f;
+	origin[2] = 0.0f;
+	side_x = 1.0f;
+	if (lf_captain_deck_to_engine(captain, key_e, origin, across) &&
+	    lf_captain_deck_from_engine(captain, helm->id, across, local))
+		side_x = local[0] >= 0.0f ? 1.0f : -1.0f;
+	local[0] = side_x * MAX(half_p * 0.5f, 0.4f);
+	local[1] = 0.12f;
+	local[2] = port_p - 0.5f;
+	if (lf_captain_deck_to_engine(captain, helm->id, local, feet))
+		lf_session_teleport_player(self->session, feet);
+
+	/* --- the crews: the other deck's foes, the player's own hands --- */
+	self->boarding_fleet = helm->id;
+	self->fighters_wanted = MIN(ns->ship->crew, (guint)DECK_MAX_FOES);
+	self->fighters_after = ns->ship->crew - self->fighters_wanted;
+	g_array_set_size(self->fighters, 0);
+	self->spawned = FALSE;
+	self->won = FALSE;
+	self->deck_allies = 0;
+	self->boarding = ns->id;
+	self->deck_mode = TRUE;
+	self->deck_off_since = -1.0;
+	if (self->fighters_wanted == 0) {
+		/* nobody left aboard her: she strikes at once */
+		helm->state = (LfShipState)self->deck_helm_state;
+		self->boarding = 0;
+		self->deck_mode = FALSE;
+		self->reboard = helm->id;
+		self->reboard_anchor = self->deck_helm_state == (gint)LF_SHIP_STATE_ANCHORED;
+		won(self, ns);
+		return TRUE;
+	}
+	marines = (self->fighters_wanted - 1u) / 3u;
+	lost_marker = 0;
+	for (i = 0; i < self->fighters_wanted; i++) {
+		LfEnemy *enemy;
+		gfloat at[3];
+		guint64 load_id;
+
+		/* the captain aft, the rest in files by her port, marines first */
+		if (!deck_place(captain, key_e, half_e, zmin_e, zmax_e, i == 0 ? port_e - 2.5f : port_e + 0.5f,
+		                i == 0 ? -1.0f : 1.0f, i, at))
+			continue;
+		enemy = lf_entity_manager_spawn_enemy(entities, deck_kind(ns->faction, i, marines), at, NULL);
+		if (enemy == NULL) {
+			lost_marker++;
+			continue;
+		}
+		lf_enemy_set_hostile(enemy, TRUE);
+		load_id = lf_entity_get_load_id(LF_ENTITY(enemy));
+		g_array_append_val(self->fighters, load_id);
+	}
+	if (lost_marker > 0)
+		g_debug("naval: %u foes could not be put on the deck", lost_marker);
+	state = fleet_state(self, helm->id);
+	self->deck_allies = MIN(helm->crew, (guint)DECK_MAX_ALLIES);
+	for (i = 0; i < self->deck_allies; i++) {
+		static const gint ally_kinds[3] = { 145, 144, 141 };   /* the mate, then sailors */
+		LfEnemy *enemy;
+		gfloat at[3];
+		guint64 load_id;
+
+		if (!deck_place(captain, helm->id, half_p, zmin_p, zmax_p, port_p - 1.8f, -1.0f, i, at)) {
+			self->deck_allies = i;
+			break;
+		}
+		enemy = lf_entity_manager_spawn_enemy(entities, ally_kinds[i == 0 ? 0 : 1 + (i & 1u)], at, NULL);
+		if (enemy == NULL) {
+			self->deck_allies = i;
+			break;
+		}
+		/* the player's team: fights the hostile, is fought by them */
+		lf_entity_set_team(LF_ENTITY(enemy), LF_MOBILE_TEAM_PLAYER_ALLY);
+		lf_enemy_set_hostile(enemy, FALSE);
+		if (i < state->roster->len)
+			lf_entity_set_name(LF_ENTITY(enemy), ((LfCrewMember *)g_ptr_array_index(state->roster, i))->name);
+		load_id = lf_entity_get_load_id(LF_ENTITY(enemy));
+		g_array_append_val(self->fighters, load_id);
+	}
+	self->spawned = TRUE;
+	{
+		g_autofree gchar *line = NULL;
+
+		line = g_strdup_printf("Grapples fly and the ships close!  You lead %u hands across to the %s's deck "
+		                       "(%u of hers stand against you).", self->deck_allies, ns->ship->name,
+		                       self->fighters_wanted);
+		say(self, line);
+	}
+	emit_changed(self);
+	return TRUE;
+}
+
+/* the grapples part: the player left both decks (or the sea) with the
+ * fight undecided */
+static void
+cut_deck_boarding(LfNaval *self)
+{
+	LfNavalShip *ns;
+	LfShip *helm;
+
+	ns = lf_naval_find_ship(self, self->boarding);
+	helm = lf_sea_find_ship(self->sea, self->boarding_fleet);
+	if (ns != NULL) {
+		ns->state = LF_NAVAL_STATE_ENGAGING;
+		ns->grapple_wait = 30.0;
+	}
+	if (helm != NULL)
+		helm->state = (LfShipState)self->deck_helm_state;
+	lf_naval_change_morale(self, self->boarding_fleet, -10.0);
+	despawn_deck_crews(self);
+	self->boarding = 0;
+	self->deck_mode = FALSE;
+	self->spawned = FALSE;
+	self->reboard = self->boarding_fleet;
+	self->reboard_anchor = self->deck_helm_state == (gint)LF_SHIP_STATE_ANCHORED;
+	say(self, "You cut the grapples and fall back to your own deck.");
+	emit_changed(self);
+}
+
+/* the deck fight on the decks, every post-update */
+static void
+step_deck_decks(LfNaval *self)
+{
+	g_autofree gchar *line = NULL;
+	LfEntityManager *entities;
+	LfCaptain *captain;
+	LfNavalShip *ns;
+	LfShip *helm;
+	guint alive;
+	guint i;
+
+	ns = lf_naval_find_ship(self, self->boarding);
+	helm = lf_sea_find_ship(self->sea, self->boarding_fleet);
+	captain = lf_captain_get_for_session(self->session);
+	entities = lf_session_get_entities(self->session);
+	if (ns == NULL || helm == NULL || captain == NULL || entities == NULL || lf_sea_plan(self->sea) == NULL ||
+	    ns->state == LF_NAVAL_STATE_SUNK) {
+		cut_deck_boarding(self);
+		return;
+	}
+
+	/* --- off both decks too long: the grapples part --- */
+	if (lf_captain_get_deck_ship(captain) == helm->id || lf_captain_get_naval_deck(captain) == ns->id) {
+		self->deck_off_since = -1.0;
+	} else if (self->deck_off_since < 0.0) {
+		self->deck_off_since = self->clock;
+	} else if (self->clock - self->deck_off_since >= DECK_QUIET) {
+		cut_deck_boarding(self);
+		return;
+	}
+	if (lf_naval_get_fighters_left(self) > 0)
+		return;
+
+	/* --- her last fighter fell: the rest strike; the fallen hands are lost --- */
+	alive = 0;
+	for (i = 0; i < self->fighters->len; i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_find(entities, g_array_index(self->fighters, guint64, i));
+		if (entity != NULL && !lf_entity_is_dead(entity) &&
+		    lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY) {
+			alive++;
+			/* a surviving hand goes back to being a number */
+			(void)lf_entity_manager_remove(entities, entity);
+		}
+	}
+	fleet_lose_hands(self, helm, self->deck_allies > alive ? self->deck_allies - alive : 0u);
+	line = g_strdup_printf("The deck is yours; %u of your hands fell.",
+	                       self->deck_allies > alive ? self->deck_allies - alive : 0u);
+	g_array_set_size(self->fighters, 0);
+	helm->state = (LfShipState)self->deck_helm_state;
+	self->boarding = 0;
+	self->deck_mode = FALSE;
+	self->spawned = FALSE;
+	self->deck_allies = 0;
+	ns->ship->crew = self->fighters_after;
+	self->reboard = helm->id;
+	self->reboard_anchor = self->deck_helm_state == (gint)LF_SHIP_STATE_ANCHORED;
+	say(self, line);
+	won(self, ns);
+}
+
 gboolean
 lf_naval_grapple(
 	LfNaval  *self,
@@ -3160,6 +3546,10 @@ lf_naval_grapple(
 		self->infamous = TRUE;
 	/* M15 (U15.4): grappling her is an attack */
 	objective_attacked(self, ns);
+
+	/* --- the gaps unit: a boarding fought on the decks (sea.deck-boarding) --- */
+	if (deck_boarding_enabled(self) && begin_deck_boarding(self, ns, helm))
+		return TRUE;
 
 	/* --- the crews fight; the player crosses to her deck --- */
 	left = lf_naval_resolve_melee(helm->crew, lf_naval_get_morale(self, helm->id), ns->ship->crew, ns->morale,
@@ -3330,6 +3720,10 @@ step_deck(LfNaval *self)
 	LfNavalShip *ns;
 	g_autoptr(GError) error = NULL;
 
+	if (self->boarding != 0 && self->deck_mode) {
+		step_deck_decks(self);
+		return;
+	}
 	if (self->boarding == 0 || !in_boarding_interior(self))
 		return;
 	if (!self->spawned) {
@@ -3893,7 +4287,10 @@ lf_naval_step(
 				lf_session_teleport_player(self->session, feet);
 			if (!lf_sea_board(self->sea, fleet_id, &error))
 				g_debug("naval: no helm after the deck: %s", error->message);
+			else if (self->reboard_anchor)
+				(void)lf_sea_set_anchor(self->sea, TRUE);
 		}
+		self->reboard_anchor = FALSE;
 		if (self->boarding != 0) {
 			LfNavalShip *ns;
 
@@ -3907,7 +4304,8 @@ lf_naval_step(
 			say(self, "You cut the grapples and fall back to your own deck.");
 			self->boarding = 0;
 			self->spawned = FALSE;
-			g_array_set_size(self->fighters, 0);
+			/* the gaps unit: a deck fight loaded from a save has its crews standing on decks */
+			despawn_deck_crews(self);
 			emit_changed(self);
 		}
 	}
@@ -4137,6 +4535,8 @@ lf_naval_reset(LfNaval *self)
 	self->infamous = FALSE;
 	self->boarding = 0;
 	self->boarding_fleet = 0;
+	self->deck_mode = FALSE;
+	self->deck_allies = 0;
 	self->spawned = FALSE;
 	self->prize = 0;
 	self->reboard = 0;
@@ -4553,6 +4953,9 @@ lf_naval_restore_state(
 		self->boarding = 0;
 	if (!g_variant_lookup(state, "boarding-fleet", "u", &self->boarding_fleet))
 		self->boarding_fleet = 0;
+	/* the gaps unit: a fight on the decks is cut by a load (see lf_naval_step()) */
+	self->deck_mode = FALSE;
+	self->deck_allies = 0;
 	if (!g_variant_lookup(state, "fighters-wanted", "u", &self->fighters_wanted))
 		self->fighters_wanted = 0;
 	if (!g_variant_lookup(state, "fighters-after", "u", &self->fighters_after))

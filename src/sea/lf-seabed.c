@@ -42,6 +42,25 @@ G_DEFINE_ENUM_TYPE(LfCoastKind, lf_coast_kind,
 	G_DEFINE_ENUM_VALUE(LF_COAST_COASTAL_SEA, "coastal-sea"),
 	G_DEFINE_ENUM_VALUE(LF_COAST_OPEN_SEA, "open-sea"))
 
+G_DEFINE_ENUM_TYPE(LfSeabedPropKind, lf_seabed_prop_kind,
+	G_DEFINE_ENUM_VALUE(LF_SEABED_PROP_ROCK, "rock"),
+	G_DEFINE_ENUM_VALUE(LF_SEABED_PROP_KELP, "kelp"))
+
+G_DEFINE_BOXED_TYPE(LfSeabedProp, lf_seabed_prop, lf_seabed_prop_copy, lf_seabed_prop_free)
+
+LfSeabedProp *
+lf_seabed_prop_copy(const LfSeabedProp *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return (LfSeabedProp *)g_memdup2(self, sizeof(LfSeabedProp));
+}
+
+void
+lf_seabed_prop_free(LfSeabedProp *self)
+{
+	g_free(self);
+}
+
 G_DEFINE_BOXED_TYPE(LfShorePoint, lf_shore_point, lf_shore_point_copy, lf_shore_point_free)
 
 LfShorePoint *
@@ -558,6 +577,57 @@ lf_seabed_find_shore(
 	return points;
 }
 
+/*
+ * shape_shelf:
+ * One sea cell (@i, @j) of a town's flattened rectangle @keep: flat at
+ * the sea level within a cell of the rectangle's land (the quays and
+ * the shallows the town was drawn for), then sloping down along a
+ * smoothstep over %LF_SEABED_SHELF_CELLS cells to the cell's floor; a
+ * cell farther from the land goes to its floor.  Land cells (the
+ * clamp's, where Daggerfall's heights stand above the sea) are left.
+ */
+static void
+shape_shelf(
+	LfSeabed     *self,
+	const gfloat *raw,
+	gfloat       *heights,
+	const gfloat *keep,
+	gint          i,
+	gint          j,
+	gfloat        clamp_level
+){
+	gdouble nearest;
+	gdouble depth;
+	gdouble floor_units;
+	gdouble floor_height;
+	gdouble t;
+	gint ni;
+	gint nj;
+
+	/* the distance (in cells) to the nearest land cell of the rectangle */
+	nearest = (gdouble)(LF_SEABED_SHELF_CELLS + 2);
+	for (nj = MAX(j - LF_SEABED_SHELF_CELLS - 1, (gint)keep[2]); nj <= MIN(j + LF_SEABED_SHELF_CELLS + 1, (gint)keep[3]); nj++) {
+		for (ni = MAX(i - LF_SEABED_SHELF_CELLS - 1, (gint)keep[0]); ni <= MIN(i + LF_SEABED_SHELF_CELLS + 1, (gint)keep[1]); ni++) {
+			gdouble d;
+
+			if (nj < 0 || ni < 0 || nj >= HDIM || ni >= HDIM)
+				continue;
+			if (heights[nj * HDIM + ni] <= clamp_level && raw[nj * HDIM + ni] < LF_TERRAIN_OCEAN_ELEVATION)
+				continue;
+			d = hypot((gdouble)(ni - i), (gdouble)(nj - j));
+			nearest = MIN(nearest, d);
+		}
+	}
+	t = CLAMP((nearest - 1.0) / (gdouble)LF_SEABED_SHELF_CELLS, 0.0, 1.0);
+	t = t * t * (3.0 - 2.0 * t);
+	if (t <= 0.0)
+		return;
+	depth = lf_seabed_depth_from_raw(raw[j * HDIM + i], self->terrain_scale);
+	floor_units = (gdouble)LF_TERRAIN_OCEAN_ELEVATION - depth / (gdouble)self->terrain_scale;
+	floor_height = floor_units / (gdouble)LF_TERRAIN_MAX_HEIGHT;
+	heights[j * HDIM + i] = (gfloat)((gdouble)clamp_level + ((gdouble)floor_height - (gdouble)clamp_level) * t);
+}
+
 /* --- the sampler's side --- */
 
 void
@@ -570,6 +640,7 @@ lf_seabed_lower_terrain(
 ){
 	gfloat clamp_level;
 	gfloat ocean;
+	gboolean rect_land;
 	gint i;
 	gint j;
 
@@ -578,6 +649,20 @@ lf_seabed_lower_terrain(
 
 	ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
 	clamp_level = ocean + 1e-6f;
+
+	/* --- a flattened rectangle with land in it keeps a shelf; one that is
+	 * all sea (no land to taper from) stays flat as Daggerfall left it --- */
+	rect_land = FALSE;
+	if (keep != NULL) {
+		for (j = MAX((gint)keep[2], 0); j <= MIN((gint)keep[3], HDIM - 1) && !rect_land; j++) {
+			for (i = MAX((gint)keep[0], 0); i <= MIN((gint)keep[1], HDIM - 1); i++) {
+				if (heights[j * HDIM + i] > clamp_level || raw[j * HDIM + i] >= LF_TERRAIN_OCEAN_ELEVATION) {
+					rect_land = TRUE;
+					break;
+				}
+			}
+		}
+	}
 
 	/* --- the heights the clamp raised go down to the floor --- */
 	for (j = 0; j < HDIM; j++) {
@@ -588,8 +673,14 @@ lf_seabed_lower_terrain(
 			if (heights[j * HDIM + i] > clamp_level || raw[j * HDIM + i] >= LF_TERRAIN_OCEAN_ELEVATION)
 				continue;
 			if (keep != NULL && (gfloat)i >= keep[0] && (gfloat)i <= keep[1] &&
-			    (gfloat)j >= keep[2] && (gfloat)j <= keep[3])
+			    (gfloat)j >= keep[2] && (gfloat)j <= keep[3]) {
+				/* the gaps unit: a town's flattened rectangle that reaches into
+				 * the sea keeps a shelf at the sea level beside its land and
+				 * slopes down from there to the floor */
+				if (rect_land)
+					shape_shelf(self, raw, heights, keep, i, j, clamp_level);
 				continue;
+			}
 			depth = lf_seabed_depth_from_raw(raw[j * HDIM + i], self->terrain_scale);
 			floor_units = (gdouble)LF_TERRAIN_OCEAN_ELEVATION - depth / (gdouble)self->terrain_scale;
 			heights[j * HDIM + i] = (gfloat)(floor_units / (gdouble)LF_TERRAIN_MAX_HEIGHT);
@@ -620,4 +711,78 @@ lf_seabed_lower_terrain(
 				tilemap[j * TDIM + i] = lf_terrain_tile_make(STONE_RECORD, FALSE, FALSE);
 		}
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* The floor's props (the gaps unit, G6)                              */
+/* ------------------------------------------------------------------ */
+
+/* a well-mixed 32-bit hash of a tile and a salt */
+static guint32
+tile_hash(
+	gint    tile_x,
+	gint    tile_z,
+	guint32 salt
+){
+	guint32 h;
+
+	h = (guint32)tile_x * 0x9e3779b1u ^ (guint32)tile_z * 0x85ebca77u ^ salt * 0xc2b2ae3du;
+	h ^= h >> 16;
+	h *= 0x7feb352du;
+	h ^= h >> 15;
+	h *= 0x846ca68bu;
+	h ^= h >> 16;
+	return h;
+}
+
+GPtrArray *
+lf_seabed_get_props(
+	LfSeabed *self,
+	gint      tile_x,
+	gint      tile_z
+){
+	GPtrArray *props;
+	guint32 h;
+	guint rocks;
+	guint kelps;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SEABED(self), NULL);
+
+	props = g_ptr_array_new_with_free_func((GDestroyNotify)lf_seabed_prop_free);
+	h = tile_hash(tile_x, tile_z, 0x5ea8edu);
+	/* most tiles hold a little: 0 .. 3 boulder clusters, 0 .. 2 kelp beds */
+	rocks = (h & 0xffu) % 4u;
+	kelps = ((h >> 8) & 0xffu) % 3u;
+	for (i = 0; i < rocks + kelps; i++) {
+		LfSeabedProp prop;
+		guint32 ph;
+		gdouble depth;
+		gdouble margin;
+		gboolean kelp;
+
+		kelp = i >= rocks;
+		ph = tile_hash(tile_x, tile_z, 0x1000u + i);
+		margin = 120.0 / LF_SEABED_TILE;
+		prop.world_x = ((gdouble)tile_x + margin + (1.0 - 2.0 * margin) * (gdouble)(ph & 0xffffu) / 65535.0) *
+		               LF_SEABED_TILE;
+		prop.world_z = ((gdouble)tile_z + margin + (1.0 - 2.0 * margin) * (gdouble)((ph >> 16) & 0xffffu) /
+		                65535.0) * LF_SEABED_TILE;
+		depth = lf_seabed_get_depth(self, prop.world_x, prop.world_z);
+		if (kelp ? (depth < 2.5 || depth > 24.0) : depth < 1.5)
+			continue;
+		ph = tile_hash(tile_x, tile_z, 0x2000u + i);
+		prop.kind = kelp ? LF_SEABED_PROP_KELP : LF_SEABED_PROP_ROCK;
+		prop.depth = depth;
+		prop.yaw = (gdouble)(ph & 0x1ffu) * 360.0 / 512.0;
+		prop.variant = ph >> 9;
+		if (kelp) {
+			/* the bed reaches up 3 .. 8 m, never to the surface */
+			prop.size = MIN(3.0 + 5.0 * (gdouble)((ph >> 9) & 0xffu) / 255.0, depth - 0.8);
+		} else {
+			prop.size = 0.6 + 2.4 * (gdouble)((ph >> 9) & 0xffu) / 255.0;
+		}
+		g_ptr_array_add(props, lf_seabed_prop_copy(&prop));
+	}
+	return props;
 }

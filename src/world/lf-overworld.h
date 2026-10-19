@@ -405,6 +405,42 @@ GArray *
 lf_overworld_list_pixels(LfOverworld *self);
 
 /**
+ * LfOverworldPixelFilter:
+ * @map_pixel_x: map pixel X
+ * @map_pixel_y: map pixel Y
+ * @user_data: the data given to lf_overworld_reload_pixels()
+ *
+ * Returns: %TRUE to take the pixel
+ */
+typedef gboolean (*LfOverworldPixelFilter)(
+	gint     map_pixel_x,
+	gint     map_pixel_y,
+	gpointer user_data
+);
+
+/**
+ * lf_overworld_reload_pixels:
+ * @self: an #LfOverworld
+ * @filter: (scope call): which loaded pixels to build again
+ * @user_data: data for @filter
+ *
+ * The gaps unit (G6): the loaded pixels @filter takes are unloaded
+ * (announced as a streaming unload is) and queued to be sampled and
+ * built again, nearest first, as the streaming loads them; used when
+ * an option that shapes the terrain changes (sea.deep-water), so the
+ * terrain already in memory does not keep the old ground until it
+ * streams out and in.
+ *
+ * Returns: how many pixels were queued
+ */
+guint
+lf_overworld_reload_pixels(
+	LfOverworld            *self,
+	LfOverworldPixelFilter  filter,
+	gpointer                user_data
+);
+
+/**
  * lf_overworld_is_pixel_loaded:
  * @self: an #LfOverworld
  * @map_pixel_x: map pixel X

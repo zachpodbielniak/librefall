@@ -62,6 +62,8 @@ struct _LfEntityManager {
 	GHashTable       *spaces;
 	gchar            *space_key;   /* the space whose entities are active, NULL none */
 	guint64           next_dynamic_id;
+	LfEntitySpawnFilter spawn_filter;   /* the gaps unit: may change a marker's enemy */
+	gpointer          spawn_filter_data;
 	gulong            space_handler;
 	guint             landed_hook;
 	guint             action_hook;
@@ -757,6 +759,17 @@ enemy_from_spawn(
 		return NULL;
 	}
 
+	/* the gaps unit: a feature may change the marker's enemy (a drowned
+	 * dungeon's water monsters); the water it puts them in is its own */
+	if (self->spawn_filter != NULL) {
+		gint changed;
+
+		changed = self->spawn_filter(self, spawn, mobile_id, self->spawn_filter_data);
+		if (changed != mobile_id && changed >= 0) {
+			mobile_id = changed;
+			water = TRUE;
+		}
+	}
 	definition = lf_enemy_catalog_lookup(self->catalog, mobile_id);
 	if (definition == NULL) {
 		g_debug("entity manager: marker %" G_GUINT64_FORMAT " names unknown mobile id %d",
@@ -1493,6 +1506,18 @@ lf_entity_manager_release_gpu(LfEntityManager *self)
 }
 
 /* M12 (U12.5): a delve run's instance starts afresh */
+void
+lf_entity_manager_set_spawn_filter(
+	LfEntityManager     *self,
+	LfEntitySpawnFilter  filter,
+	gpointer             user_data
+){
+	g_return_if_fail(LF_IS_ENTITY_MANAGER(self));
+
+	self->spawn_filter = filter;
+	self->spawn_filter_data = filter != NULL ? user_data : NULL;
+}
+
 gboolean
 lf_entity_manager_forget_space(
 	LfEntityManager *self,
