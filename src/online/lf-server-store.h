@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (5)
+#define LF_SERVER_STATE_FORMAT (6)
 
 /**
  * LfServerRecordKind:
@@ -78,6 +78,10 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_DELIVERIES: an account's market deliveries and trade
  *   escrow (M18 U18.1, from format 5): section "mailbox" (nick
  *   "deliveries"; U18.1's "mailbox" kind, renamed beside M17's mail)
+ * @LF_SERVER_RECORD_CRAFTER: an account's realm professions (M18 U18.2,
+ *   from format 6): section "professions" (nick "crafter")
+ * @LF_SERVER_RECORD_BOARD: the notice board's crafting orders (M18
+ *   U18.2, from format 6): section "orders" (nick "board")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
@@ -115,7 +119,9 @@ typedef enum {
 	LF_SERVER_RECORD_CLOUD,
 	LF_SERVER_RECORD_CLOUD_PART,
 	LF_SERVER_RECORD_HOUSE,
-	LF_SERVER_RECORD_DELIVERIES
+	LF_SERVER_RECORD_DELIVERIES,
+	LF_SERVER_RECORD_CRAFTER,
+	LF_SERVER_RECORD_BOARD
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;

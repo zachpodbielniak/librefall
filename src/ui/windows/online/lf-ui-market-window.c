@@ -358,8 +358,12 @@ listing_text(GVariant *listing)
 	if (g_strcmp0(tier, "none") != 0)
 		g_string_append_printf(text, " [%s]", tier);
 	g_string_append_printf(text, "  %s g", price);
-	if (buyout > 0)
-		g_string_append_printf(text, LF_TR("  buy %" G_GINT64_FORMAT " g"), buyout);
+	if (buyout > 0) {
+		g_autofree gchar *amount = coins_text(buyout);
+
+		/* a marked string holds no format macro: numbers go in as text */
+		g_string_append_printf(text, LF_TR("  buy %s g"), amount);
+	}
 	g_string_append_printf(text, "  %s", left);
 	if (mine)
 		g_string_append(text, LF_TR("  (yours)"));
@@ -395,6 +399,8 @@ entry_text(GVariant *entry)
 		return g_strdup_printf(LF_TR("Returned: %s"), name);
 	case LF_MARKET_DELIVERY_ESCROW:
 		return g_strdup_printf(LF_TR("In a trade: %s"), name);
+	case LF_MARKET_DELIVERY_CRAFTED:
+		return g_strdup_printf(LF_TR("Crafted: %s"), name);
 	case LF_MARKET_DELIVERY_SOLD:
 	case LF_MARKET_DELIVERY_OUTBID:
 	default:
@@ -559,9 +565,13 @@ mw_refresh(LfUiWindows *w)
 		title = g_strdup_printf(LF_TR("Auction house of %s"),
 		                        state->region_name != NULL ? state->region_name : "");
 	lf_ui_win_set_text(w, LF_UI_MARKET_WINDOW_NAME "Title", title);
-	purse = g_strdup_printf(LF_TR("Purse %" G_GINT64_FORMAT " g   Pack %d g"),
-	                        market != NULL ? MAX(lf_online_market_get_purse(market), (gint64)0) : 0,
-	                        player != NULL ? lf_entity_get_gold(player) : 0);
+	{
+		g_autofree gchar *amount = coins_text(market != NULL ? MAX(lf_online_market_get_purse(market), (gint64)0)
+		                                                      : 0);
+
+		purse = g_strdup_printf(LF_TR("Purse %s g   Pack %d g"), amount,
+		                        player != NULL ? lf_entity_get_gold(player) : 0);
+	}
 	lf_ui_win_set_text(w, LF_UI_MARKET_WINDOW_NAME "Purse", purse);
 	set_button(w, LF_UI_MARKET_WINDOW_NAME "House",
 	           state->realm || state->region < 0 ? LF_TR("Realm") : LF_TR("Region"), state->region >= 0);
@@ -763,9 +773,14 @@ on_market_reply(
 			if (g_variant_lookup(body, "count", "u", &count) && count > 0 &&
 			    g_variant_lookup(body, "average", "x", &average) && g_variant_lookup(body, "low", "x", &low) &&
 			    g_variant_lookup(body, "high", "x", &high))
-				text = g_strdup_printf(LF_TR("%u sold here: %" G_GINT64_FORMAT " g on average, %"
-				                             G_GINT64_FORMAT " .. %" G_GINT64_FORMAT " g"),
-				                       count, average, low, high);
+			{
+				g_autofree gchar *mean = coins_text(average);
+				g_autofree gchar *lowest = coins_text(low);
+				g_autofree gchar *highest = coins_text(high);
+
+				text = g_strdup_printf(LF_TR("%u sold here: %s g on average, %s .. %s g"), count, mean,
+				                       lowest, highest);
+			}
 			else
 				text = g_strdup(LF_TR("None sold here yet."));
 			set_status(ui, text);
@@ -1255,7 +1270,7 @@ build_market(
 	for (i = 0; i < G_N_ELEMENTS(tabs); i++) {
 		g_autofree gchar *name = g_strconcat(LF_UI_MARKET_WINDOW_NAME, tab_parts[i], NULL);
 
-		make_button(w, panel, name, LF_TR(tabs[i]), 8.0f + 54.0f * (gfloat)i, 16.0f, 50.0f, mw_action,
+		make_button(w, panel, name, lf_tr(tabs[i]), 8.0f + 54.0f * (gfloat)i, 16.0f, 50.0f, mw_action,
 		            MW_TAB_BROWSE + (gint)i, &local);
 	}
 	make_button(w, panel, LF_UI_MARKET_WINDOW_NAME "House", "", 262.0f, 16.0f, 50.0f, mw_action, MW_HOUSE,
@@ -1385,10 +1400,14 @@ tw_refresh(LfUiWindows *w)
 	title = partner[0] != '\0' ? g_strdup_printf(LF_TR("Trade with %s"), partner)
 	                           : g_strdup(LF_TR("Trade"));
 	lf_ui_win_set_text(w, LF_UI_PLAYER_TRADE_WINDOW_NAME "Title", title);
-	mine_line = g_strdup_printf(LF_TR("You give %" G_GINT64_FORMAT " g%s"), my_gold,
-	                            my_ok ? LF_TR(" - agreed") : "");
-	theirs_line = g_strdup_printf(LF_TR("They give %" G_GINT64_FORMAT " g%s"), their_gold,
-	                              their_ok ? LF_TR(" - agreed") : "");
+	{
+		g_autofree gchar *mine_gold = coins_text(my_gold);
+		g_autofree gchar *their_amount = coins_text(their_gold);
+
+		mine_line = g_strdup_printf(LF_TR("You give %s g%s"), mine_gold, my_ok ? LF_TR(" - agreed") : "");
+		theirs_line = g_strdup_printf(LF_TR("They give %s g%s"), their_amount,
+		                              their_ok ? LF_TR(" - agreed") : "");
+	}
 	lf_ui_win_set_text(w, LF_UI_PLAYER_TRADE_WINDOW_NAME "Mine", tw->picking ? LF_TR("Pick an item to offer")
 	                                                                  : mine_line);
 	lf_ui_win_set_text(w, LF_UI_PLAYER_TRADE_WINDOW_NAME "Theirs", theirs_line);

@@ -82,7 +82,8 @@ G_DEFINE_ENUM_TYPE(LfMarketDeliveryKind, lf_market_delivery_kind,
 	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_RETURNED, "returned"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_OUTBID, "outbid"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_TRADE, "trade"),
-	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_ESCROW, "escrow"))
+	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_ESCROW, "escrow"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_CRAFTED, "crafted"))
 
 guint
 lf_market_duration_get_seconds(LfMarketDuration duration)

@@ -126,7 +126,8 @@ G_BEGIN_DECLS
 	X(multibox) \
 	X(server) \
 	X(bots) \
-	X(market)
+	X(market) \
+	X(crafting)
 
 /*
  * Areas whose functions also form a nested namespace: every flat name
@@ -140,7 +141,7 @@ G_BEGIN_DECLS
                                      "talk", "society", "economy", "crime", "special", "nav", \
                                      "mainquest", "guidance", "actionbar", "macro", "slash", "camera", \
                                      "hud", "character", "achievements", "agent", "mod", "console", "look", \
-                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "morrowind", "fx", "a11y", "sea", "naval", "captain", "online", "party", "multibox", "server", "bots", "market", NULL }
+                                     "explore", "models", "worlddata", "l10n", "map", "roads", "steeds", "parkour", "gear", "foes", "rules", "combat", "revenants", "watch", "delves", "professions", "fish", "worldquests", "hunts", "gates", "bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "morrowind", "fx", "a11y", "sea", "naval", "captain", "online", "party", "multibox", "server", "bots", "market", "crafting", NULL }
 
 /* how events are handed to script functions; see lf-script-api.c */
 typedef enum {

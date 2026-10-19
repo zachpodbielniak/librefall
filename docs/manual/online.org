@@ -1,5 +1,5 @@
 #+title: Playing online
-#+description: Playing librefall on a realm server (M16, M18): enabling online play, the online window, accounts, guests and passwords, the HUD indicator, trading with other players and the auction houses, what a realm shares, hosting your own
+#+description: Playing librefall on a realm server (M16, M18): enabling online play, the online window, accounts, guests and passwords, the HUD indicator, trading with other players and the auction houses, realm professions and crafting orders, what a realm shares, hosting your own
 #+authors: Zach Podbielniak
 #+categories: librefall manual online m16
 #+created: 2026-10-18T00:00:00-04:00
@@ -146,6 +146,22 @@ The banker of a region's capital (the city named like the region, else its first
 - *Deposit* and *Withdraw* move gold between your pack and your purse.
 
 If the connection drops, or the game stops or crashes, in the middle of a sale, a deposit or a collect, the game puts nothing back until that account is online again and has asked the realm what happened: nothing is lost or doubled.  Meanwhile the unanswered requests wait in a small journal file in the =online= folder next to your saves (=market-REALM-ACCOUNT.journal=); leave it there.
+
+* Professions on the realm and crafting orders
+
+Logged in with an account, you also have *realm professions*: skills, ranks, specialisations and recipes the realm keeps for you, apart from your own game's (M13's professions; your offline skills are not carried over).  Your *realm materials* are a materials bag kept on the realm, beside your purse.  The realm decides every gather and every craft with the same rules as your game.
+
+Open the *notice board* with the =crafting-orders= action (it has no default key; bind it like =online=):
+
+- *Board*: the open crafting orders (the recipe, the fee, who asks, how long it runs).  Select one and *Claim* it if you know the recipe and have its skill: the order is yours to craft for an hour, nobody else's.  *Post order* asks for a recipe (its id, as in the recipes window) and a fee: the recipe's reagents (the best tiers of your realm materials) and the fee from your purse are held until the order is done, withdrawn or runs out (24 hours from the window).  *Refresh* reloads the board.
+- *Mine*: what you asked for and what you hold.  *Craft it* crafts a claimed order from the reagents the requester left: you get the fee less the guild's cut (5 % on a default realm), the requester gets the product.  *Give up* hands the order back to the board.  *Withdraw* takes back an order of yours nobody holds: the reagents and the fee come back.  An order that runs out comes back to you by itself; a crafter who goes away loses the claim when the hour is over.
+- *Writs*: today's writs, one per profession you know: craft one from your realm materials for the reward in gold, once a day.
+- *Crafter*: your realm recipes; *Craft* makes one from your realm materials.  *Learn* and *Train* take a profession's id (=mining=, =blacksmithing=, ...); training costs gold from your purse.
+- *Materials*: your realm materials.  *Withdraw* puts units into your game's bag; *Deposit bag* sends your whole bag to the realm.
+
+Materials made on the realm (ingots, leather) go to the realm materials of whoever ordered them.  Items (weapons, armour, arrows, potions, gems) arrive in your mailbox and are collected into your pack by themselves, made by your game from what the realm decided.  With the option =online.professions= on, gathering a node or skinning a body while online gathers for the realm instead of your bag.
+
+As with trading, a deposit or withdrawal of materials cut off by a lost connection or a stopped game is settled the next time that account is online (a journal file =crafting-REALM-ACCOUNT.journal= in the =online= folder next to your saves): nothing is lost or doubled.
 
 * Hosting a realm
 

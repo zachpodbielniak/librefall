@@ -67,6 +67,8 @@ struct _LfFeatureOnline {
 	LfWorldGame    *world;       /* owned: U17.1 the shared world */
 	LfOnlineMarket *market;      /* owned: the client's market end */
 	LfOnlineGoods  *goods;       /* owned: the current session's goods */
+	LfOnlineCrafting *crafting;  /* owned: the current session's crafting end (M18 U18.2) */
+	LfProfessions  *gathering;   /* borrowed: the professions whose gathers go to the realm */
 	guint           update_id;
 	guint           draw_id;
 	gboolean        iterated;    /* the update ran since the last draw */
@@ -413,6 +415,41 @@ draw_chat_lines(
 	}
 }
 
+/* M18 (U18.2): stops sending gathers to the realm */
+static void
+gathering_off(LfFeatureOnline *self)
+{
+	if (self->gathering == NULL)
+		return;
+	lf_professions_set_gather_handler(self->gathering, NULL, NULL, NULL);
+	g_object_remove_weak_pointer(G_OBJECT(self->gathering), (gpointer *)&self->gathering);
+	self->gathering = NULL;
+}
+
+/* online.professions on and the session's professions there: their
+ * gathers go to the realm (the handler sends only while online) */
+static void
+gathering_follow(
+	LfFeatureOnline *self,
+	LfSession       *session
+){
+	LfProfessions *professions;
+	gboolean wanted;
+
+	wanted = FALSE;
+	g_object_get(lf_game_get_config(self->game), "online-professions", &wanted, NULL);
+	professions = wanted && self->crafting != NULL ? lf_professions_get_for_session(session) : NULL;
+	if (professions == self->gathering)
+		return;
+	gathering_off(self);
+	if (professions == NULL)
+		return;
+	self->gathering = professions;
+	g_object_add_weak_pointer(G_OBJECT(professions), (gpointer *)&self->gathering);
+	lf_professions_set_gather_handler(professions, lf_online_crafting_gather_handler,
+	                                  g_object_ref(self->crafting), g_object_unref);
+}
+
 static gboolean
 online_update(
 	LfHookEvent *event,
@@ -457,9 +494,19 @@ online_update(
 			}
 			journals = g_build_filename(saves, "online", NULL);
 			lf_online_goods_set_journal_dir(self->goods, journals);
+			/* M18 (U18.2): the crafting end follows the session too */
+			gathering_off(self);
+			g_clear_object(&self->crafting);
+			self->crafting = lf_online_crafting_new(self->client, session);
+			lf_online_crafting_set_goods(self->crafting, self->goods);
+			lf_online_crafting_set_journal_dir(self->crafting, journals);
+			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CRAFTING_KEY, self->crafting);
 		}
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, self->goods);
 	}
+	if (ui != NULL && lf_ui_crafting_window_get_crafting(ui) != self->crafting)
+		lf_ui_crafting_window_set_crafting(ui, self->crafting);
+	gathering_follow(self, session);
 	if (ui != NULL && lf_ui_market_window_get_goods(ui) != self->goods)
 		lf_ui_market_window_set_goods(ui, self->goods);
 	auto_connect(self);
@@ -489,6 +536,13 @@ online_update(
 			else if (!lf_ui_windows_any_open(ui))
 				lf_ui_roster_window_open(ui);
 		}
+	}
+	/* M18 (U18.2): the crafting-orders key opens the notice board */
+	if (ui != NULL && input != NULL && lf_input_was_pressed(input, "crafting-orders")) {
+		if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_CRAFTING_ORDERS))
+			lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_CRAFTING_ORDERS);
+		else if (!lf_ui_windows_any_open(ui))
+			lf_ui_crafting_window_open(ui);
 	}
 	/* the trade key asks the nearest player near enough */
 	if (input != NULL && lf_input_was_pressed(input, "trade") &&
@@ -863,7 +917,8 @@ online_deactivate(
 		gint64 deadline;
 
 		deadline = g_get_monotonic_time() + GOODS_DRAIN_US;
-		while (lf_online_goods_get_pending_count(self->goods) > 0 &&
+		while ((lf_online_goods_get_pending_count(self->goods) > 0 ||
+		        (self->crafting != NULL && lf_online_crafting_get_pending_count(self->crafting) > 0)) &&
 		       lf_online_client_get_state(self->client) == LF_ONLINE_STATE_ONLINE &&
 		       g_get_monotonic_time() < deadline) {
 			lf_online_client_iterate(self->client);
@@ -874,14 +929,20 @@ online_deactivate(
 	if (ui != NULL) {
 		lf_ui_online_window_set_client(ui, NULL, NULL);
 		lf_ui_market_window_set_goods(ui, NULL);
+		lf_ui_crafting_window_set_crafting(ui, NULL);
 	}
+	gathering_off(self);
 	session = lf_game_get_session(game);
 	if (session != NULL) {
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
 		if (self->goods != NULL &&
 		    g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY) == self->goods)
 			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_GOODS_KEY, NULL);
+		if (self->crafting != NULL &&
+		    g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CRAFTING_KEY) == self->crafting)
+			g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CRAFTING_KEY, NULL);
 	}
+	g_clear_object(&self->crafting);
 	g_clear_object(&self->goods);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->multibox, lf_multibox_game_free);
@@ -911,6 +972,8 @@ lf_feature_online_finalize(GObject *object)
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->multibox, lf_multibox_game_free);
 	g_clear_pointer(&self->world, lf_world_game_free);
+	gathering_off(self);
+	g_clear_object(&self->crafting);
 	g_clear_object(&self->goods);
 	g_clear_object(&self->market);
 	g_clear_object(&self->client);

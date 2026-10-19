@@ -1,7 +1,7 @@
 #+title: Server state fixtures
 #+description: Hand-written librefall-server records of every state format, read by tests/test-server-store.c
 
-Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v5/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2), =groups= the groups record (U16.3, new in format 3).
+Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=) in GVariant text form, written by hand from the layout of its format ([[file:../../../docs/online/state.org][docs/online/state.org]]) with invented data.  =v1/= .. =v6/= are the formats; =account-*= are account records, =realm= the realm record, =report-*= report records (format 4, U16.2), =groups= the groups record (U16.3, new in format 3).
 
 =v3/mod-counter.gvariant= (M16 U16.5) is a server mod's record: a =state= section of version 1 (the mod's own layout, ={text}=) and =meta= v1; =tests/test-server-mods.c= plants it and converts it with the mod's own step ([[file:../../../docs/online/state.org][docs/online/state.org]], "Mod records").
 
@@ -14,3 +14,5 @@ Each file is one stored record (an =LrgSaveDocument= variant, ="(ua{sv}a{su})"=)
 =v3/room-v2-hold.gvariant= (U17.5) is a room memory of version 2 (doors with their lock levels, no foe places): its step adds an empty =places= (every living foe stands at its plan's place with full spell points, as v2 meant); =tests/test-server-store.c= checks every field, and =room-v1-crypt= now converts through both steps.
 
 =v4/realm.gvariant= (M18 U18.1) is a realm record of format 4 (with U16.2's =reports=): the document step 4 -> 5 gives it the market's =market= section (counters at 1); =tests/test-server-store.c= (=realm-v4=) checks every field.  =v5/house-realm.gvariant= (an auction house with one open lot) and =v5/deliveries-wren.gvariant= (an account's market deliveries: a sale's coins and a returned item) are the market's record kinds, which begin at format 5 (U18.1 wrote them at format 4 on its branch, before M17's integration took format 4; its =mailbox= kind is =deliveries= since M17's mail is =mailbox=); =market-records= reads both field by field and refuses a house record older than format 5.
+
+=v5/realm.gvariant= (M18 U18.2) is a realm record of format 5 (with the market's section): the document step 5 -> 6 gives it the =crafting= section; =v6/crafter-wren.gvariant= (an account's realm professions) and =v6/board-realm.gvariant= (the notice board) are the crafting record kinds, which begin at format 6 (U18.2 wrote them at format 5 on its branch).

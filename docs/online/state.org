@@ -1,5 +1,5 @@
 #+title: Server state
-#+description: The persistent state of librefall-server (M16, U16.1; M18, U18.1): records, their layouts in every format, the conversion steps on LrgSaveMigrator, backups, adding a step
+#+description: The persistent state of librefall-server (M16, U16.1; M18, U18.1 and U18.2): records, their layouts in every format, the conversion steps on LrgSaveMigrator, backups, adding a step
 #+authors: Zach Podbielniak
 #+categories: librefall online server save m16
 #+created: 2026-10-18T00:00:00-04:00
@@ -16,7 +16,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 
 | Key | Kind | Sections |
 |-----+------+----------|
-| =librefall/realm= | =realm= | =realm=, =stats=, =reports= (U16.2), =market= (M18) |
+| =librefall/realm= | =realm= | =realm=, =stats=, =reports= (U16.2), =market= (M18 U18.1), =crafting= (U18.2) |
 | =librefall/account/<account>= | =account= | =profile=, =settings=, =social=, =moderation= |
 | =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 | =librefall/groups= | =groups= (U16.3) | =groups= |
@@ -29,10 +29,22 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/cloud-part/<account>/<slot>/<generation>/<N>= | =cloud-part= (U17.1) | =part= |
 | =librefall/house/<house>= | =house= (M18 U18.1; from format 5) | =house=, =listings=, =history= |
 | =librefall/mailbox/<account>= | =deliveries= (M18 U18.1; from format 5) | =mailbox= |
+| =librefall/crafter/<account>= | =crafter= (M18 U18.2; from format 6) | =professions= |
+| =librefall/board/realm= | =board= (M18 U18.2; from format 6) | =orders= |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
-** Format 5 (current; M18)
+** Format 6 (current; M18 U18.2)
+
+Format 6 (M18 U18.2) adds the realm's =crafting= section and two record kinds (=crafter=, =board=); every other kind is unchanged (a document step that only moves the record to format 6).
+
+- =crafting= v1 (realm): =pending= (as: the accounts whose crafter journal holds planned entries, finished at the start).
+- =professions= v1 (crafter): =state= (a{sv}: =lf_professions_save_state()=, the bag always empty: the realm materials are ledger balances), =journal= (aa{sv}, oldest first, at most 32 finished entries kept: =intent= s, =action= u (=LfCraftAction=), =kind= s (=convert=, =fulfil= or =none=), =op= s (the ledger operation), optional =take= / =give= a{sx}, =item= a{sv} (a ticket's market item record), =order= s, =requester= s, =body= a{sv} (the reply), =status= s (=planned=, =applied=, =failed=), =created= x), =gathered= (a{sx}: the last gather time per node kind).
+- =orders= v1 (board): =entries= (aa{sv}, one per open order: =order= s, =requester= s, =requester-name= s, =recipe= s, =profession= s, =crafter= s (addressed, "" for anyone), =worker= s, =worker-name= s, =note= s, =materials= a{sx} (the escrow), =fee= x, =created= x, =expiry= x, =claimed-until= x, =cut= u, =pending= b (written, not yet created in the ledger)).
+
+The realm materials, product tickets and work orders are libregnum's =LrgMmoMarket= records (=market/balance/...=, =market/item/...=, =market/order/...=).
+
+** Format 5 (M18 U18.1)
 
 Format 5 (M18 U18.1) adds the realm's =market= section and two record kinds (=house=, =deliveries=); every other kind is unchanged (a document step that only moves the record to format 5).
 
@@ -83,6 +95,7 @@ New record kinds of format 3 on U17.1's branch, written at format 4 since the M1
 | 3 | adds =stats=; =realm= v3 | adds =settings=; =profile= v3 |
 | 4 | adds =reports= v1 (U16.2) | adds =social= v1 and =moderation= v1 (U16.2) |
 | 5 | adds =market= v1 (M18 U18.1) | unchanged; house and deliveries records begin |
+| 6 | adds =crafting= v1 (M18 U18.2) | unchanged; crafter and board records begin |
 
 Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
 
@@ -110,6 +123,8 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | character, mailbox, room, world, cloud, cloud-part 3 -> 4 | document | nothing: no section changes; U17.1 wrote its records at format 3 on its branch, before M16's format 4, and the M17 integration moved them to format 4 (each U17.1 fixture under =v3/= passes it) |
 | realm 4 -> 5 | document | adds =market= v1 with the counters at 1 and no escrow (M18 U18.1; fixture =v4/realm.gvariant=) |
 | every other kind 4 -> 5 | document | nothing: format 5 changed realm records only |
+| realm 5 -> 6 | document | adds =crafting= v1 with no pending accounts (M18 U18.2; fixture =v5/realm.gvariant=) |
+| every other kind 5 -> 6 | document | nothing: format 6 changed realm records only |
 
 * Mod records
 
@@ -120,7 +135,7 @@ Server mods (U16.5, [[file:server-mods.org][server-mods.org]]) keep one record e
 
 Their steps are the mod's: =lf.server.state_step(from, fn)= registers a section step of =state= from /from/ to /from/ + 1, and =LfServerMods= converts the record with an =LrgSaveMigrator= of exactly those steps on the mod's first read (=lf_server_store_read_mod()= gives the stored record unconverted; =lf_server_store_convert()= refuses the =mod= kind).  A converted record is written back at once with the old one under =librefall/mod/<id>.state-v<N>= (the first time).  A stored =state= newer than the mod, a gap or a failing step leave the record untouched and the mod cannot write it.  The fixture =tests/fixtures/server/v3/mod-counter.gvariant= is a hand-written =state= v1 record converted by a test mod's step in =tests/test-server-mods.c=.
 
-House and deliveries records begin at format 5 and have no steps of their own yet; =tests/fixtures/server/v5/= holds one of each, read field by field by =tests/test-server-store.c= (=market-records=), and =v4/realm.gvariant= converts to format 5 (=realm-v4=).  U18.1 wrote them at format 4 on its branch, before M17's integration took format 4; the M18 integration moved them to format 5 and named U18.1's =mailbox= kind =deliveries= (M17's mail is the =mailbox= kind).
+House and deliveries records begin at format 5 and have no steps of their own yet; =tests/fixtures/server/v5/= holds one of each, read field by field by =tests/test-server-store.c= (=market-records=), and =v4/realm.gvariant= converts to format 5 (=realm-v4=).  U18.1 wrote them at format 4 on its branch, before M17's integration took format 4; the M18 integration moved them to format 5 and named U18.1's =mailbox= kind =deliveries= (M17's mail is the =mailbox= kind).  Crafter and board records (U18.2) begin at format 6 (U18.2 wrote them at format 5); =tests/fixtures/server/v6/= holds one of each (=crafting-records=), and =v5/realm.gvariant= converts to format 6 (=realm-v5=).
 
 * Adding a step
 

@@ -556,6 +556,7 @@ on_message(
 	case LF_ONLINE_OPCODE_RULE:
 	case LF_ONLINE_OPCODE_TRADE:
 	case LF_ONLINE_OPCODE_MARKET:
+	case LF_ONLINE_OPCODE_CRAFT:
 		break;
 	default:
 		/* the later units' messages (U16.3 groups): validated, then

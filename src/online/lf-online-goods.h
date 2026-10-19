@@ -251,6 +251,19 @@ guint64
 lf_online_goods_collect_all(LfOnlineGoods *self);
 
 /**
+ * lf_online_goods_check_mailbox:
+ * @self: an #LfOnlineGoods
+ *
+ * Asks for the mailbox and collects what auto-collect takes (traded,
+ * returned and crafted items; M18 U18.2 calls it when the realm says a
+ * crafted item waits).  Nothing with auto-collect off.
+ *
+ * Returns: the request id, 0 when nothing was asked
+ */
+guint64
+lf_online_goods_check_mailbox(LfOnlineGoods *self);
+
+/**
  * lf_online_goods_get_pending_count:
  * @self: an #LfOnlineGoods
  *

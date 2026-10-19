@@ -897,6 +897,107 @@ lf_server_config_get_market_burst(LfServerConfig *self);
 gdouble
 lf_server_config_get_trade_distance(LfServerConfig *self);
 
+/* --- M18 (U18.2): professions and crafting orders --- */
+
+/**
+ * lf_server_config_get_crafting:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting key
+ */
+gboolean
+lf_server_config_get_crafting(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-cut key
+ */
+guint
+lf_server_config_get_crafting_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_claim_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-claim-seconds key
+ */
+guint
+lf_server_config_get_crafting_claim_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_max_orders:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-max-orders key
+ */
+guint
+lf_server_config_get_crafting_max_orders(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_board_size:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-board-size key
+ */
+guint
+lf_server_config_get_crafting_board_size(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_max_fee:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-max-fee key
+ */
+guint
+lf_server_config_get_crafting_max_fee(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_max_materials:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-max-materials key
+ */
+guint
+lf_server_config_get_crafting_max_materials(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_gather_cooldown:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-gather-cooldown key
+ */
+guint
+lf_server_config_get_crafting_gather_cooldown(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_writ_reward:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-writ-reward key
+ */
+guint
+lf_server_config_get_crafting_writ_reward(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-rate key
+ */
+gdouble
+lf_server_config_get_crafting_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_crafting_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the crafting-burst key
+ */
+guint
+lf_server_config_get_crafting_burst(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

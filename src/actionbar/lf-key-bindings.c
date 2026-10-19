@@ -148,6 +148,8 @@ static const struct {
 	{ "multibox-broadcast", "Key broadcast on / off", "interface" },
 	/* M18 (U18.1): unbound by default (features: online) */
 	{ "trade", "Trade with the nearest player", "interface" },
+	/* M18 (U18.2): unbound by default (features: online) */
+	{ "crafting-orders", "Crafting orders (the notice board)", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

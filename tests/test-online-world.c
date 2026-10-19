@@ -1255,7 +1255,7 @@ test_character_fixture(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (M17 integration), v1 -> v2 (renown, worn items) -> v3 (skills) */
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	document = lrg_save_document_new_from_variant(converted, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 3);
@@ -2109,7 +2109,7 @@ test_cloud_fixture(void)
 	 * cloud v1 -> v2 (the save stays inline) */
 	record = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 4);
 	wren = save_fixture("v1", "wren.yaml");
 	packed = lf_world_cloud_compress(wren, &error);
 	g_assert_no_error(error);

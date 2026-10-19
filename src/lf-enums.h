@@ -2093,6 +2093,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  * @LF_UI_WINDOW_KIND_MARKET: the auction house window (M18, U18.1)
  * @LF_UI_WINDOW_KIND_PLAYER_TRADE: the trade window between two players
  *   (M18, U18.1)
+ * @LF_UI_WINDOW_KIND_CRAFTING_ORDERS: the notice board of crafting
+ *   orders, writs and the realm professions (M18, U18.2)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2173,7 +2175,8 @@ typedef enum {
 	LF_UI_WINDOW_KIND_CHAT,
 	LF_UI_WINDOW_KIND_ROSTER,
 	LF_UI_WINDOW_KIND_MARKET,
-	LF_UI_WINDOW_KIND_PLAYER_TRADE
+	LF_UI_WINDOW_KIND_PLAYER_TRADE,
+	LF_UI_WINDOW_KIND_CRAFTING_ORDERS
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

@@ -1794,6 +1794,27 @@ Player trade and the auction houses through the session's =LfOnlineGoods= (left 
 | =row(i)= | the text of row =i= of the auction house window, "" |
 | =status()= | the auction house window's status line, "" |
 
+** lf.crafting (=src/scripting/lf-script-api-crafting.c=, M18 U18.2; [[file:../online/crafting.org][online/crafting.org]])
+
+Online professions and crafting orders through the session's =LfOnlineCrafting= (left by the =online= feature).  The server answers later: the functions that send return the request id (0 when nothing was sent); what it said last is read back with the getters (a =state=, =board= or =writs= request refreshes them).  Without the feature =state()= is ="disabled"= and the rest return 0, -1 or "".
+
+| Function | Returns |
+|----------+---------|
+| =state()= | ="disabled"= or the client's state (="online"=, ...) |
+| =request(action[, key, value[, grade]])= | the request id of any request but =deposit= and =withdraw= by its =LfCraftAction= nick (="state"=, ="learn"=, ="unlearn"=, ="train"=, ="specialise"=, ="learn-recipe"=, ="gather"=, ="craft"=, ="board"=, ="claim"=, ="release"=, ="fulfil"=, ="cancel"=, ="writs"=, ="writ"=; =post= has its own function) with one argument (="profession"=, ="recipe"=, ="node"=, ="order"=, ="writ"=) and, for =craft=, =fulfil= and =writ=, a =LfTimingGrade= nick (="good"= by default); an intent is made where the request carries one; an unknown request or a key without a value raises |
+| =post(recipe, fee[, hours[, crafter]])= | the request id of a crafting order (24 hours by default, 1 .. 168) |
+| =deposit(material, tier, count)= / =withdraw(material, tier, count)= | the request id; units leave the bag at once (deposit) or arrive with the answer (withdraw); an unknown tier nick raises |
+| =pending()= | the material moves not answered yet |
+| =text()= | the last line the server said |
+| =skill(profession)= | the realm skill last reported, -1 |
+| =materials(material, tier)= | the realm units last reported |
+| =orders([i])= | the last board's size, or order =i='s id (1-based), "" |
+| =writs([i])= | the last writs' count, or writ =i='s id, "" |
+| =open()= | whether the notice board window opened |
+| =click(part)= | whether a shown button of the notice board was clicked (="Board"=, ="Mine"=, ="Writs"=, ="Crafter"=, ="Materials"=, ="Row0"=, ="Action0"=, ...) |
+| =row(i)= | the text of row =i= of the notice board, "" |
+| =status()= | the notice board's status line, "" |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

@@ -309,6 +309,44 @@ lf_server_item_authority_release_gold(
 		iface->release_gold(self, account, coins);
 }
 
+gboolean
+lf_server_item_authority_claim_materials(
+	LfServerItemAuthority  *self,
+	const gchar            *account,
+	const gchar            *material,
+	LfItemTier              tier,
+	gint64                  count,
+	GError                **error
+){
+	LfServerItemAuthorityInterface *iface;
+
+	g_return_val_if_fail(LF_IS_SERVER_ITEM_AUTHORITY(self), FALSE);
+	g_return_val_if_fail(account != NULL && material != NULL, FALSE);
+
+	iface = LF_SERVER_ITEM_AUTHORITY_GET_IFACE(self);
+	if (iface->claim_materials == NULL)
+		return TRUE;
+	return iface->claim_materials(self, account, material, tier, count, error);
+}
+
+void
+lf_server_item_authority_release_materials(
+	LfServerItemAuthority *self,
+	const gchar           *account,
+	const gchar           *material,
+	LfItemTier             tier,
+	gint64                 count
+){
+	LfServerItemAuthorityInterface *iface;
+
+	g_return_if_fail(LF_IS_SERVER_ITEM_AUTHORITY(self));
+	g_return_if_fail(account != NULL && material != NULL);
+
+	iface = LF_SERVER_ITEM_AUTHORITY_GET_IFACE(self);
+	if (iface->release_materials != NULL)
+		iface->release_materials(self, account, material, tier, count);
+}
+
 /* ------------------------------------------------------------------ */
 /* LfServerItemRules                                                  */
 
@@ -568,6 +606,9 @@ lf_server_item_rules_authority_init(LfServerItemAuthorityInterface *iface)
 	iface->claim_gold = rules_claim_gold;
 	iface->release_item = NULL;
 	iface->release_gold = NULL;
+	/* materials: the crafting server checks them against the table */
+	iface->claim_materials = NULL;
+	iface->release_materials = NULL;
 }
 
 static void

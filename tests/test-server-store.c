@@ -31,6 +31,9 @@
  *     house and deliveries records begin at format 5 (older ones are
  *     refused) and are read field by field; the realm's market section
  *     through a store, kept across the realm's own saves;
+ *   - M18 (U18.2): format 6 gives a format 5 realm its crafting section;
+ *     crafter and board records begin at format 6 and are read field by
+ *     field;
  *   - the server configuration: YAML, --set, ranges, unknown keys,
  *     validation (TLS pairs, plaintext only on loopback), and every key
  *     is documented in docs/online/server-admin.org.
@@ -155,7 +158,7 @@ test_account_v1(void)
 	stored = load_fixture("v1/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 6);
+	g_assert_cmpuint(steps, ==, 7);
 	profile = section(converted, "profile", &version);
 	g_assert_cmpuint(version, ==, 3);
 	assert_profile_v3(profile, "Wren", "exterior:100,200", 1.5, 2.0, -3.25);
@@ -193,7 +196,7 @@ test_account_v2(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* the document steps 2 -> 3 -> 4 and the profile step 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	profile = section(converted, "profile", NULL);
 	assert_profile_v3(profile, "Wren", "dungeon:101,200", 1.0, 2.0, 3.0);
 }
@@ -212,7 +215,7 @@ test_account_v3(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (U16.2): the social and moderation sections */
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	profile = section(converted, "profile", NULL);
 	g_assert_true(g_variant_lookup(profile, "role", "&s", &role));
 	g_assert_cmpstr(role, ==, "moderator");
@@ -237,7 +240,7 @@ test_account_v4(void)
 	stored = load_fixture("v4/account-dorn.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	social = section(converted, "social", NULL);
 	{
 		g_autoptr(GVariant) friends = g_variant_lookup_value(social, "friends",
@@ -275,7 +278,7 @@ test_report_record(void)
 	stored = load_fixture("v4/report-1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REPORT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	report = section(converted, "report", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(report, "target", "&s", &text));
@@ -315,7 +318,7 @@ test_groups_v3(void)
 	stored = load_fixture("v3/groups.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_GROUPS, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	groups = section(converted, "groups", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(groups, "next-id", "t", &next));
@@ -370,7 +373,7 @@ test_realm(void)
 	stored = load_fixture("v1/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 6);
+	g_assert_cmpuint(steps, ==, 7);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "name", "&s", &text));
@@ -395,7 +398,7 @@ test_realm(void)
 	stored = load_fixture("v2/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
 	g_assert_cmpstr(text, ==, "Mind the rats");
@@ -408,7 +411,7 @@ test_realm(void)
 	stored = load_fixture("v3/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2);
+	g_assert_cmpuint(steps, ==, 3);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
 	g_assert_cmpuint(next, ==, 42);
@@ -590,7 +593,7 @@ test_realm_v4(void)
 	stored = load_fixture("v4/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
@@ -679,6 +682,101 @@ test_market_records(void)
 	g_assert_null(converted);
 	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 	g_clear_error(&error);
+}
+
+/* M18 (U18.2): format 5 -> 6 gives the realm its crafting section */
+static void
+test_realm_v5(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GVariant) crafting = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) pending = NULL;
+	g_auto(GStrv) escrow = NULL;
+	guint64 next;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v5/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 5);
+	market = section(converted, "market", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(market, "next-lot", "t", &next));
+	g_assert_cmpuint(next, ==, 31);
+	g_assert_true(g_variant_lookup(market, "escrow", "^as", &escrow));
+	g_assert_cmpstr(escrow[0], ==, "brisienna");
+	crafting = section(converted, "crafting", &version);
+	g_assert_cmpuint(version, ==, 1);
+	g_assert_true(g_variant_lookup(crafting, "pending", "^as", &pending));
+	g_assert_cmpuint(g_strv_length(pending), ==, 0);
+}
+
+/* M18 (U18.2): crafter and board records are current at format 6,
+ * refused before */
+static void
+test_crafting_records(void)
+{
+	g_autoptr(GVariant) crafter = NULL;
+	g_autoptr(GVariant) board = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) professions = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) journal = NULL;
+	g_autoptr(GVariant) entry = NULL;
+	g_autoptr(GVariant) orders = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) old = NULL;
+	g_autoptr(GVariant) materials = NULL;
+	g_autoptr(LfProfessions) restored = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *text;
+	gint64 count;
+	guint steps;
+
+	crafter = load_fixture("v6/crafter-wren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CRAFTER, crafter, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 6);
+	professions = section(converted, "professions", NULL);
+	state = g_variant_lookup_value(professions, "state", G_VARIANT_TYPE_VARDICT);
+	restored = lf_professions_new(NULL);
+	g_assert_true(lf_professions_restore_state(restored, state, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_professions_get_skill(restored, "blacksmithing"), ==, 42);
+	g_assert_cmpuint(lf_professions_get_skill(restored, "mining"), ==, 30);
+	g_assert_true(lf_professions_knows_recipe(restored, "iron-dagger"));
+	journal = g_variant_lookup_value(professions, "journal", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(journal), ==, 1);
+	entry = g_variant_get_child_value(journal, 0);
+	g_assert_true(g_variant_lookup(entry, "status", "&s", &text));
+	g_assert_cmpstr(text, ==, "applied");
+	g_clear_pointer(&converted, g_variant_unref);
+
+	board = load_fixture("v6/board-realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_BOARD, board, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 6);
+	orders = section(converted, "orders", NULL);
+	entries = g_variant_lookup_value(orders, "entries", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 1);
+	g_clear_pointer(&entry, g_variant_unref);
+	entry = g_variant_get_child_value(entries, 0);
+	g_assert_true(g_variant_lookup(entry, "recipe", "&s", &text));
+	g_assert_cmpstr(text, ==, "iron-dagger");
+	materials = g_variant_lookup_value(entry, "materials", G_VARIANT_TYPE("a{sx}"));
+	g_assert_true(g_variant_lookup(materials, "m-iron-ingot-2", "x", &count));
+	g_assert_cmpint(count, ==, 2);
+
+	/* a crafting record older than online crafting is refused */
+	old = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 5, {'professions': <@a{sv} {}>}, {'professions': uint32 1})", NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_CRAFTER, old, NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 }
 
 /* M18 (U18.1): market records and the realm's market section through a
@@ -1087,7 +1185,7 @@ test_world_records(void)
 	g_assert_no_error(error);
 	/* format 3 -> 4 (the M17 integration: U17.1 wrote format 3), then
 	 * character 1 -> 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	{
 		g_autoptr(LrgSaveDocument) moved = NULL;
 
@@ -1118,7 +1216,7 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v2-ilse.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 4);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -1150,7 +1248,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v1-crypt.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 5);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -1190,7 +1288,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v2-hold.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 4);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -1242,7 +1340,7 @@ test_world_records(void)
 	stored = load_fixture("v3/world-v1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 4);
 	{
 		g_autoptr(GVariant) clock = NULL;
 		g_autoptr(GVariant) receipts = NULL;
@@ -1271,7 +1369,7 @@ test_world_records(void)
 	stored = load_fixture("v3/cloud-v1-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 4);
 	cloud = section(converted, "cloud", &version);
 	g_assert_cmpuint(version, ==, 2);
 	slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
@@ -1323,6 +1421,8 @@ main(
 	g_test_add_func("/online/store/realm-v4", test_realm_v4);
 	g_test_add_func("/online/store/market-records", test_market_records);
 	g_test_add_func("/online/store/market-store", test_market_store);
+	g_test_add_func("/online/store/realm-v5", test_realm_v5);
+	g_test_add_func("/online/store/crafting-records", test_crafting_records);
 	g_test_add_func("/online/store/refused", test_refused);
 	g_test_add_func("/online/store/converts-on-read", test_store_converts);
 	g_test_add_func("/online/store/new-realm", test_store_new_realm);
