@@ -742,6 +742,8 @@ hunts:
   nightmare-permanent: false
   # A hard or nightmare prey's brood (torment) comes for you inside a building too, three metres from you, instead of waiting until you are outside (gaps)
   minions-indoors: false
+  # A prey whose lair lies within two map pixels of a dungeon lairs in it: revealed, the lair is the dungeon, and the prey waits deep inside (gaps)
+  dungeon-lairs: false
 
 gates:
   # Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world)

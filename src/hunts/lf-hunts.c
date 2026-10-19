@@ -59,6 +59,8 @@ enum {
 	HOOK_TO_HIT,
 	HOOK_NEW_GAME,
 	HOOK_LOAD,
+	HOOK_TOPIC,      /* gaps (G10): "Any news?" carries the hunt's rumours */
+	HOOK_ACTIVATE,   /* gaps (G10): the town's bulletin boards carry the hunters' notices */
 	N_HOOKS
 };
 
@@ -71,6 +73,7 @@ enum {
 	SIGNAL_STOOD,
 	SIGNAL_ENDED,
 	SIGNAL_CHANGED,
+	SIGNAL_BOARD_REQUESTED,  /* gaps (G10) */
 	N_SIGNALS
 };
 
@@ -102,6 +105,13 @@ typedef struct {
 	gboolean  close;            /* inside the close zone (the roll is spent) */
 	guint64   prey_load_id;     /* its foe, 0 not standing */
 	gchar    *prey_space;       /* the space key it stands in */
+	/* gaps (G10, hunts.dungeon-lairs): the dungeon the lair is in, found
+	 * from the lair's map pixel (not saved: the lair's place finds it again) */
+	gboolean  dungeon_checked;
+	gboolean  in_dungeon;
+	gint      dungeon_mx;
+	gint      dungeon_my;
+	gchar    *dungeon_name;
 } Hunt;
 
 struct _LfHunts {
@@ -125,6 +135,8 @@ struct _LfHunts {
 	gboolean    spawning;          /* a prey's spawn is running */
 	gboolean    spawning_minion;
 	gboolean    syncing;           /* the pins are being rewritten */
+	gchar      *board_space;       /* gaps (G10): the space of the bulletin board last used, nullable */
+	gfloat      board_at[3];       /* its centre */
 };
 
 G_DEFINE_FINAL_TYPE(LfHunts, lf_hunts, G_TYPE_OBJECT)
@@ -135,6 +147,7 @@ hunt_free(Hunt *hunt)
 	if (hunt == NULL)
 		return;
 	lf_prey_unref(hunt->prey);
+	g_free(hunt->dungeon_name);
 	g_array_unref(hunt->signs);
 	g_free(hunt->prey_space);
 	g_free(hunt);
@@ -179,6 +192,7 @@ lf_hunts_finalize(GObject *object)
 	self = LF_HUNTS(object);
 	g_array_unref(self->taken);
 	g_clear_pointer(&self->hunt, hunt_free);
+	g_free(self->board_space);
 	G_OBJECT_CLASS(lf_hunts_parent_class)->finalize(object);
 }
 
@@ -210,6 +224,9 @@ lf_hunts_class_init(LfHuntsClass *klass)
 	                                     LF_TYPE_HUNT_OUTCOME, G_TYPE_STRING);
 	signals[SIGNAL_CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
 	                                       NULL, NULL, NULL, G_TYPE_NONE, 0);
+	/* gaps (G10): a town's bulletin board was used for the hunts (documented in lf-hunts.h) */
+	signals[SIGNAL_BOARD_REQUESTED] = g_signal_new("board-requested", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+	                                               NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void
@@ -760,9 +777,84 @@ lf_hunts_board_available(LfHunts *self)
 		return FALSE;
 	if (option_bool(self, "hunts-board-anywhere", FALSE))
 		return TRUE;
+	/* gaps (G10): standing at the town bulletin board the hunts were read at */
+	if (self->board_space != NULL && self->session != NULL && lf_session_get_player(self->session) != NULL) {
+		g_autofree gchar *space = space_key_of(self);
+		gfloat feet[3];
+		gfloat dx;
+		gfloat dz;
+
+		lf_session_get_player_position(self->session, feet);
+		dx = feet[0] - self->board_at[0];
+		dz = feet[2] - self->board_at[2];
+		if (g_strcmp0(space, self->board_space) == 0 &&
+		    dx * dx + dz * dz <= LF_HUNTS_BOARD_REACH * LF_HUNTS_BOARD_REACH)
+			return TRUE;
+	}
 	if (!lf_world_get_interior(world, NULL, &type))
 		return FALSE;
 	return type == LF_BUILDING_TYPE_TAVERN || type == LF_BUILDING_TYPE_GUILD_HALL;
+}
+
+gboolean
+lf_hunts_use_board(
+	LfHunts      *self,
+	const gfloat *centre
+){
+	g_return_val_if_fail(LF_IS_HUNTS(self), FALSE);
+	g_return_val_if_fail(centre != NULL, FALSE);
+
+	if (!lf_hunts_is_enabled(self))
+		return FALSE;
+	g_free(self->board_space);
+	self->board_space = space_key_of(self);
+	memcpy(self->board_at, centre, sizeof(self->board_at));
+	g_signal_emit(self, signals[SIGNAL_BOARD_REQUESTED], 0);
+	return TRUE;
+}
+
+gboolean
+lf_hunts_get_board_point(
+	LfHunts *self,
+	gfloat  *out_centre
+){
+	g_return_val_if_fail(LF_IS_HUNTS(self), FALSE);
+
+	if (self->board_space == NULL)
+		return FALSE;
+	if (out_centre != NULL)
+		memcpy(out_centre, self->board_at, sizeof(self->board_at));
+	return TRUE;
+}
+
+/*
+ * on_activate:
+ * Gaps (G10, U13.3): the hunt board as a world object.  With hunts on, a
+ * town's bulletin board in reach (lf_bulletin_board_find(); the
+ * activities' bounty boards answered before, at -5) carries the hunters'
+ * notices beside the news: the click is spent and board-requested asks
+ * the windows to offer both.  Out of reach the bulletin boards say so.
+ */
+static gboolean
+on_activate(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfHunts *self;
+	gfloat point[3];
+	gfloat centre[3];
+
+	self = LF_HUNTS(user_data);
+	if (self->session == NULL || !lf_hunts_is_enabled(self) || !lf_hook_event_get_boolean(event, "hit", FALSE) ||
+	    lf_hook_event_get_int(event, "load-id", -1) != -1 ||
+	    lf_hook_event_get_double(event, "distance", 1e9) > LF_ACTIVATION_NPC_DISTANCE)
+		return FALSE;
+	point[0] = (gfloat)lf_hook_event_get_double(event, "x", 0.0);
+	point[1] = (gfloat)lf_hook_event_get_double(event, "y", 0.0);
+	point[2] = (gfloat)lf_hook_event_get_double(event, "z", 0.0);
+	if (!lf_bulletin_board_find(self->session, point, centre))
+		return FALSE;
+	return lf_hunts_use_board(self, centre);
 }
 
 /* the player's location: its map pixel and the pixel's middle in world units */
@@ -1035,13 +1127,168 @@ bearing_on(
 	return lf_hunt_bearing(x - from_x, z - from_z);
 }
 
-/* the next sign is found (as @kind); its words, the signals */
+/* --- gaps (G10): lairs in dungeons (hunts.dungeon-lairs) --- */
+
+#define DUNGEON_LAIR_PIXELS (2)
+
+static gboolean
+is_dungeon_type(LfLocationType type)
+{
+	return type == LF_LOCATION_TYPE_DUNGEON_LABYRINTH || type == LF_LOCATION_TYPE_DUNGEON_KEEP ||
+	       type == LF_LOCATION_TYPE_DUNGEON_RUIN || type == LF_LOCATION_TYPE_GRAVEYARD ||
+	       type == LF_LOCATION_TYPE_COVEN;
+}
+
+/*
+ * hunt_dungeon:
+ * The dungeon nearest the lair, within DUNGEON_LAIR_PIXELS map pixels of
+ * the lair's (the square round it, the nearest first, then the lowest
+ * row and column): the prey lairs in it.  FALSE with the option off, no
+ * world maps, or none near.  Asked once a hunt (and again after a load).
+ */
+static gboolean
+hunt_dungeon(LfHunts *self)
+{
+	LfWorld *world;
+	LfMapsFile *maps;
+	gint cx;
+	gint cy;
+	gint best;
+	gint dx;
+	gint dy;
+
+	if (self->hunt == NULL || !option_bool(self, "hunts-dungeon-lairs", FALSE))
+		return FALSE;
+	if (self->hunt->dungeon_checked)
+		return self->hunt->in_dungeon;
+	world = world_of(self);
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	if (maps == NULL)
+		return FALSE;   /* asked again once there is a world */
+	self->hunt->dungeon_checked = TRUE;
+	lf_map_coords_world_coord_to_map_pixel((gint)self->hunt->lair_x, (gint)self->hunt->lair_z, &cx, &cy);
+	best = G_MAXINT;
+	for (dy = -DUNGEON_LAIR_PIXELS; dy <= DUNGEON_LAIR_PIXELS; dy++) {
+		for (dx = -DUNGEON_LAIR_PIXELS; dx <= DUNGEON_LAIR_PIXELS; dx++) {
+			g_autoptr(LfLocation) location = NULL;
+			const LfLocationSummary *summary;
+			guint region;
+			guint index;
+
+			if (dx * dx + dy * dy >= best ||
+			    !lf_maps_file_find_location_at_map_pixel(maps, cx + dx, cy + dy, &region, &index, NULL))
+				continue;
+			location = lf_maps_file_get_location(maps, region, index, NULL);
+			summary = location != NULL ? lf_location_get_summary(location) : NULL;
+			if (summary == NULL || !is_dungeon_type(summary->location_type))
+				continue;
+			best = dx * dx + dy * dy;
+			self->hunt->in_dungeon = TRUE;
+			self->hunt->dungeon_mx = cx + dx;
+			self->hunt->dungeon_my = cy + dy;
+			g_free(self->hunt->dungeon_name);
+			self->hunt->dungeon_name = g_strdup(lf_location_get_name(location));
+		}
+	}
+	return self->hunt->in_dungeon;
+}
+
+/* revealed in a dungeon: the lair moves to the dungeon's map pixel (its middle), so the pins and the tracker lead there */
 static void
+lair_to_dungeon(LfHunts *self)
+{
+	gint wx;
+	gint wz;
+
+	if (!hunt_dungeon(self))
+		return;
+	lf_map_coords_map_pixel_to_world_coord(self->hunt->dungeon_mx, self->hunt->dungeon_my, &wx, &wz);
+	self->hunt->lair_x = (gdouble)wx + 16384.0;
+	self->hunt->lair_z = (gdouble)wz + 16384.0;
+}
+
+gboolean
+lf_hunts_get_lair_dungeon(
+	LfHunts      *self,
+	const gchar **out_name,
+	gint         *out_map_x,
+	gint         *out_map_y
+){
+	g_return_val_if_fail(LF_IS_HUNTS(self), FALSE);
+
+	if (!hunt_dungeon(self))
+		return FALSE;
+	if (out_name != NULL)
+		*out_name = self->hunt->dungeon_name;
+	if (out_map_x != NULL)
+		*out_map_x = self->hunt->dungeon_mx;
+	if (out_map_y != NULL)
+		*out_map_y = self->hunt->dungeon_my;
+	return TRUE;
+}
+
+/*
+ * dungeon_stand:
+ * The revealed prey of a dungeon lair stands when the player is inside
+ * that dungeon: at the start marker farthest from the player (deep in
+ * it, away from the way in), else beside the player.
+ */
+static void
+dungeon_stand(LfHunts *self)
+{
+	g_autoptr(GError) error = NULL;
+	LfWorld *world;
+	LfScene *scene;
+	LfEnemy *enemy;
+	gfloat feet[3];
+	gfloat best[3];
+	gfloat far;
+	gint mx;
+	gint my;
+	guint n;
+	guint i;
+
+	if (self->hunt == NULL || !lf_hunts_is_revealed(self) || !hunt_dungeon(self) ||
+	    lf_hunts_get_prey_enemy(self) != NULL)
+		return;
+	world = world_of(self);
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON ||
+	    !lf_world_get_map_pixel(world, &mx, &my) || mx != self->hunt->dungeon_mx || my != self->hunt->dungeon_my)
+		return;
+	scene = lf_world_get_scene(world);
+	if (scene == NULL || player_of(self) == NULL)
+		return;
+	lf_entity_get_position(player_of(self), feet);
+	memcpy(best, feet, sizeof(best));
+	best[0] += 2.0f;
+	far = -1.0f;
+	n = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START);
+	for (i = 0; i < n; i++) {
+		gfloat at[3];
+		gfloat d;
+
+		if (!lf_scene_get_marker(scene, LF_SCENE_MARKER_START, i, at))
+			continue;
+		d = (at[0] - feet[0]) * (at[0] - feet[0]) + (at[2] - feet[2]) * (at[2] - feet[2]);
+		if (d > far) {
+			far = d;
+			memcpy(best, at, sizeof(best));
+		}
+	}
+	enemy = lf_hunts_stand_prey(self, best, &error);
+	if (enemy == NULL)
+		g_message("hunts: the prey does not stand in its dungeon: %s", error->message);
+	else if (self->hunt != NULL)
+		g_signal_emit(self, signals[SIGNAL_STOOD], 0, self->hunt->prey, enemy);
+}
+
+/* the next sign is found (as @kind); its words, the signals */
+static gchar *
 discover(
 	LfHunts        *self,
 	LfHuntSignKind  kind
 ){
-	g_autofree gchar *text = NULL;
+	gchar *text;
 	Sign sign;
 	guint index;
 
@@ -1051,9 +1298,13 @@ discover(
 	g_array_append_val(self->hunt->signs, sign);
 	text = lf_hunt_make_sign_text(self->hunt->prey, kind, index, bearing_on(self, sign.x, sign.z));
 	g_signal_emit(self, signals[SIGNAL_SIGN_FOUND], 0, self->hunt->prey, kind, index, text);
-	if (lf_hunts_is_revealed(self))
+	if (lf_hunts_is_revealed(self)) {
+		/* gaps (G10): a lair in a dungeon: the lair is the dungeon's */
+		lair_to_dungeon(self);
 		g_signal_emit(self, signals[SIGNAL_REVEALED], 0, self->hunt->prey);
+	}
 	touch(self);
+	return text;
 }
 
 gboolean
@@ -1073,7 +1324,7 @@ lf_hunts_find_signs(
 	if (metres_between(world_x, world_z, x, z) > LF_HUNT_SIGN_FIND_METRES)
 		return FALSE;
 	index = self->hunt->signs->len;
-	discover(self, lf_hunt_sign_kind(lf_prey_get_seed(self->hunt->prey), index, lf_hunts_get_signs_needed(self)));
+	g_free(discover(self, lf_hunt_sign_kind(lf_prey_get_seed(self->hunt->prey), index, lf_hunts_get_signs_needed(self))));
 	return TRUE;
 }
 
@@ -1102,8 +1353,42 @@ lf_hunts_ask_rumour(
 		return FALSE;
 	}
 	self->rumour_day = day;
-	discover(self, LF_HUNT_SIGN_RUMOUR);
+	g_free(discover(self, LF_HUNT_SIGN_RUMOUR));
 	return TRUE;
+}
+
+/*
+ * on_topic_asked:
+ * Gaps (G10, U13.3): rumours beyond the board.  A townsperson asked "Any
+ * news?" while a hunt runs answers with the prey's rumour, once a game day
+ * (the same day the board's Rumours counts): the next sign is found as a
+ * rumour and the answer is its words.  Refused (no hunt, the lair known,
+ * already heard today) the answer stays the town's own news.
+ */
+static gboolean
+on_topic_asked(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autofree gchar *text = NULL;
+	LfHunts *self;
+	guint64 day;
+
+	self = LF_HUNTS(user_data);
+	if (!lf_hunts_is_enabled(self) || self->hunt == NULL || lf_hunts_is_revealed(self) ||
+	    g_strcmp0(lf_hook_event_get_string(event, "question"), "news") != 0)
+		return FALSE;
+	day = now_of(self) / DAY_SECONDS + 1;
+	if (self->rumour_day == day)
+		return FALSE;
+	self->rumour_day = day;
+	text = discover(self, LF_HUNT_SIGN_RUMOUR);
+	if (text != NULL) {
+		g_autofree gchar *answer = g_strdup_printf(LF_TR("About %s? %s"), lf_prey_get_name(self->hunt->prey), text);
+
+		lf_hook_event_set_string(event, "answer", answer);
+	}
+	return FALSE;
 }
 
 /* =========================================================================
@@ -1906,7 +2191,7 @@ lf_hunts_vendor_buy(
 			return FALSE;
 		}
 		self->currency -= ware->cost;
-		discover(self, LF_HUNT_SIGN_RUMOUR);
+		g_free(discover(self, LF_HUNT_SIGN_RUMOUR));
 		return TRUE;
 	}
 	item = make_piece(self, ware->kind, ware->tier, ((guint64)self->salt << 16) ^ (guint64)now_of(self) ^ index,
@@ -1990,8 +2275,8 @@ walk(LfHunts *self)
 		self->hunt->close = FALSE;
 	}
 
-	/* --- revealed and near: it stands at its lair --- */
-	if (lf_hunts_is_revealed(self) && to_lair <= LF_HUNT_STAND_METRES) {
+	/* --- revealed and near: it stands at its lair (gaps: unless it lairs in a dungeon, where it waits) --- */
+	if (lf_hunts_is_revealed(self) && to_lair <= LF_HUNT_STAND_METRES && !hunt_dungeon(self)) {
 		g_autoptr(GError) error = NULL;
 		LfEnemy *enemy;
 		gfloat feet[3];
@@ -2022,6 +2307,8 @@ lf_hunts_update(
 		return;
 	sync_curse_hooks(self);
 	walk(self);
+	/* gaps (G10): a dungeon lair's prey waits inside */
+	dungeon_stand(self);
 
 	/* --- torment on its schedule (minions wait for the wilds) --- */
 	if (self->hunt != NULL && option_bool(self, "hunts-torment", TRUE) && self->hunt->next_torment != 0 &&
@@ -2090,6 +2377,8 @@ lf_hunts_describe(LfHunts *self)
 	if (lf_hunts_get_prey_enemy(self) != NULL) {
 		g_ptr_array_add(lines, g_strdup(LF_N("It is here. Kill it!")));
 	} else if (lf_hunts_is_revealed(self)) {
+		if (hunt_dungeon(self))
+			g_ptr_array_add(lines, g_strdup_printf(LF_TR("It lairs in %s"), self->hunt->dungeon_name));
 		if (outside)
 			add_distance(lines, LF_N("Its lair"), px, pz, self->hunt->lair_x, self->hunt->lair_z);
 		else
@@ -2510,6 +2799,9 @@ lf_hunts_attach(LfSession *session)
 		self->hook_ids[HOOK_POST_UPDATE] = connect_hook(self, LF_HOOK_POST_UPDATE, on_post_update, 0);
 		self->hook_ids[HOOK_NEW_GAME] = connect_hook(self, LF_HOOK_NEW_GAME, on_new_game, -90);
 		self->hook_ids[HOOK_LOAD] = connect_hook(self, LF_HOOK_LOAD, on_load, -80);
+		self->hook_ids[HOOK_TOPIC] = connect_hook(self, LF_HOOK_TOPIC_ASKED, on_topic_asked, 0);
+		/* after the bounty boards (-5), before the news (0) */
+		self->hook_ids[HOOK_ACTIVATE] = connect_hook(self, LF_HOOK_ACTIVATE, on_activate, -4);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

@@ -553,6 +553,13 @@ kill_prey(
  * The board
  * ========================================================================= */
 
+/* counts a signal's emissions */
+static void
+count_calls(guint *count)
+{
+	(*count)++;
+}
+
 static void
 test_board(
 	Fx            *f,
@@ -571,6 +578,30 @@ test_board(
 	g_assert_true(lf_hunts_board_available(f->hunts));
 	g_object_set(f->world.config, "hunts-board-anywhere", FALSE, NULL);
 	g_assert_false(lf_hunts_board_available(f->hunts));
+	/* gaps (G10): a town's bulletin board carries the hunters' notices: near it the board is there */
+	{
+		gfloat feet[3];
+		guint requested = 0;
+		gulong handler;
+
+		handler = g_signal_connect_swapped(f->hunts, "board-requested", G_CALLBACK(count_calls), &requested);
+		go_outside(f);
+		lf_entity_get_position(player(f), feet);
+		g_assert_false(lf_hunts_get_board_point(f->hunts, NULL));
+		g_assert_false(lf_hunts_board_available(f->hunts));
+		feet[0] += 1.5f;
+		g_assert_true(lf_hunts_use_board(f->hunts, feet));
+		g_assert_cmpuint(requested, ==, 1);
+		g_assert_true(lf_hunts_board_available(f->hunts));
+		feet[0] += 20.0f;
+		lf_session_teleport_player(f->session, feet);
+		g_assert_false(lf_hunts_board_available(f->hunts));
+		g_object_set(f->world.config, "hunts-enabled", FALSE, NULL);
+		g_assert_false(lf_hunts_use_board(f->hunts, feet));
+		g_assert_cmpuint(requested, ==, 1);
+		g_object_set(f->world.config, "hunts-enabled", TRUE, NULL);
+		g_signal_handler_disconnect(f->hunts, handler);
+	}
 	g_object_set(f->world.config, "hunts-board-anywhere", TRUE, "hunts-enabled", FALSE, NULL);
 	g_assert_false(lf_hunts_board_available(f->hunts));
 	g_object_set(f->world.config, "hunts-enabled", TRUE, NULL);
@@ -689,9 +720,25 @@ test_signs(
 	plan = go_outside(f);
 	last_radius = lf_hunts_get_search_radius(f->hunts);
 
-	/* --- a rumour once a day --- */
-	g_assert_true(lf_hunts_ask_rumour(f->hunts, &error));
-	g_assert_no_error(error);
+	/* --- a rumour once a day: gaps (G10), from a townsperson's "Any news?" (topic-asked) --- */
+	{
+		g_autoptr(LfHookEvent) asked = lf_hook_event_new(LF_HOOK_TOPIC_ASKED);
+		g_autofree gchar *about = g_strdup_printf("About %s? ", lf_prey_get_name(prey));
+
+		lf_hook_event_set_string(asked, "question", "where-am-i");
+		lf_hook_event_set_string(asked, "answer", "You are in a town.");
+		lf_hook_bus_emit(lf_session_get_hooks(f->session), asked);
+		g_assert_cmpstr(lf_hook_event_get_string(asked, "answer"), ==, "You are in a town.");
+		g_assert_cmpuint(lf_hunts_get_signs_found(f->hunts), ==, 0);
+		lf_hook_event_set_string(asked, "question", "news");
+		lf_hook_event_set_string(asked, "answer", "Nothing new.");
+		lf_hook_bus_emit(lf_session_get_hooks(f->session), asked);
+		g_assert_true(g_str_has_prefix(lf_hook_event_get_string(asked, "answer"), about));
+		/* asked again the same day: the town's own news */
+		lf_hook_event_set_string(asked, "answer", "Nothing new.");
+		lf_hook_bus_emit(lf_session_get_hooks(f->session), asked);
+		g_assert_cmpstr(lf_hook_event_get_string(asked, "answer"), ==, "Nothing new.");
+	}
 	g_assert_cmpuint(lf_hunts_get_signs_found(f->hunts), ==, 1);
 	{
 		LfHuntSignKind kind;
@@ -866,6 +913,68 @@ reveal(Fx *f)
 		g_assert_true(lf_hunts_get_next_sign(f->hunts, &x, &z));
 		g_assert_true(lf_hunts_find_signs(f->hunts, x, z));
 	}
+}
+
+/* gaps (G10): hunts.dungeon-lairs: the lair in the dungeon near it, the prey waiting inside */
+static void
+test_dungeon_lair(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfLocation) castle = NULL;
+	g_auto(GStrv) lines = NULL;
+	LfStreamingPlan *plan;
+	LfArrivalPoint arrival;
+	LfWorld *world;
+	const gchar *name;
+	gdouble x;
+	gdouble z;
+	gint mx;
+	gint my;
+	guint r;
+	guint l;
+	guint i;
+	gboolean said;
+
+	(void)data;
+	plan = go_outside(f);
+	(void)take(f, 0, LF_HUNT_DIFFICULTY_NORMAL);
+	g_assert_false(lf_hunts_get_lair_dungeon(f->hunts, NULL, NULL, NULL));
+	g_object_set(f->world.config, "hunts-dungeon-lairs", TRUE, NULL);
+	reveal(f);
+	g_assert_true(lf_hunts_get_lair_dungeon(f->hunts, &name, &mx, &my));
+	g_assert_cmpstr(name, ==, LF_TS_DUNGEON_NAME);
+	g_assert_cmpint(mx, ==, LF_TS_DUNGEON_X);
+	g_assert_cmpint(my, ==, LF_TS_DUNGEON_Y);
+	/* the lair is the dungeon's pixel */
+	g_assert_true(lf_hunts_get_lair(f->hunts, &x, &z));
+	g_assert_cmpfloat_with_epsilon(x, LF_TS_DUNGEON_X * 32768.0 + 16384.0, 1.0);
+	g_assert_cmpfloat_with_epsilon(z, (499 - LF_TS_DUNGEON_Y) * 32768.0 + 16384.0, 1.0);
+	lines = lf_hunts_describe(f->hunts);
+	said = FALSE;
+	for (i = 0; lines[i] != NULL; i++)
+		if (strstr(lines[i], "It lairs in " LF_TS_DUNGEON_NAME) != NULL)
+			said = TRUE;
+	g_assert_true(said);
+	/* outside at the lair it does not stand */
+	stand_at(f, plan, x, z);
+	lf_hunts_update(f->hunts, 0.016);
+	g_assert_null(lf_hunts_get_prey_enemy(f->hunts));
+	/* inside the dungeon it does, deep in it */
+	world = lf_session_get_world(f->session);
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), NULL, LF_TS_DUNGEON_NAME, &r, &l, &error));
+	castle = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_enter_dungeon(world, castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	lf_session_teleport_player(f->session, arrival.position);
+	lf_hunts_update(f->hunts, 0.016);
+	g_assert_nonnull(lf_hunts_get_prey_enemy(f->hunts));
+	/* the option off: no dungeon */
+	g_object_set(f->world.config, "hunts-dungeon-lairs", FALSE, NULL);
+	g_assert_false(lf_hunts_get_lair_dungeon(f->hunts, NULL, NULL, NULL));
 }
 
 static void
@@ -1508,6 +1617,7 @@ main(
 	FX_TEST("/hunts/signs", test_signs);
 	FX_TEST("/hunts/torment", test_torment);
 	FX_TEST("/hunts/ambush", test_ambush);
+	FX_TEST("/hunts/dungeon-lair", test_dungeon_lair);
 	FX_TEST("/hunts/rewards", test_rewards);
 	FX_TEST("/hunts/revenant-prey", test_revenant_prey);
 	FX_TEST("/hunts/death", test_death);

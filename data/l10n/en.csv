@@ -57,6 +57,7 @@ Controller: %s,Controller: %s
 Controller set up,Controller set up
 Use controller,Use controller
 Options,Options
+About %s? %s,About %s? %s
 %s sends its brood after you!,%s sends its brood after you!
 A curse of %s drags at your legs. You are hobbled.,A curse of %s drags at your legs. You are hobbled.
 You feel %s watching you. Your hands will not steady.,You feel %s watching you. Your hands will not steady.
@@ -68,6 +69,7 @@ You spared %s. The hunt pays %d hunt marks.,You spared %s. The hunt pays %d hunt
 You give up the hunt for %s.,You give up the hunt for %s.
 The hunt for %s has failed.,The hunt for %s has failed.
 It is here. Kill it!,It is here. Kill it!
+It lairs in %s,It lairs in %s
 Its lair,Its lair
 Its lair is marked on your map,Its lair is marked on your map
 "Signs %u of %u, lair within %.0f m","Signs %u of %u, lair within %.0f m"
@@ -733,6 +735,10 @@ You take up the hunt for %s (%s).,You take up the hunt for %s (%s).
 You know where %s lairs now. It is marked on your map.,You know where %s lairs now. It is marked on your map.
 %s was hunting you! It strikes from behind.,%s was hunting you! It strikes from behind.
 %s rises from its lair.,%s rises from its lair.
+Hunts,Hunts
+News,News
+The town's board.,The town's board.
+Beside the news hang the hunters' notices.,Beside the news hang the hunters' notices.
 Video,Video
 Audio,Audio
 Controls,Controls

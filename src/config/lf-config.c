@@ -695,6 +695,7 @@ enum {
 	PROP_ENH_PARKOUR_EAVE_SHIMMY,
 	PROP_ENH_PARKOUR_WALL_RUN,
 	PROP_LAW_FENCE_MARKUP,
+	PROP_HUNTS_DUNGEON_LAIRS,
 
 	N_PROPS
 };
@@ -6646,6 +6647,16 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_LAW_FENCE_MARKUP] = g_param_spec_int("law-fence-markup", NULL,
 		"A fence sells the stolen goods it bought for this percent of what it paid (gaps)",
 		100, 1000, 200, RW_FLAGS);
+
+	/**
+	 * LfConfig:hunts-dungeon-lairs:
+	 *
+	 * Prey lair in dungeons.
+	 */
+	properties[PROP_HUNTS_DUNGEON_LAIRS] = g_param_spec_boolean("hunts-dungeon-lairs", NULL,
+		"A prey whose lair lies within two map pixels of a dungeon lairs in it: revealed, the lair is the dungeon, "
+		"and the prey waits deep inside (gaps)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
