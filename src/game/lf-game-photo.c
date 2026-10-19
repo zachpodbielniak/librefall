@@ -904,7 +904,7 @@ draw_panel(
 
 		hy = (gint)state->row_top + state->rows_n * row_h + size / 2;
 		text_shadow("Enter: shoot   Tab: panel / look   Esc: leave", x + size / 2, hy, size - 3, &dim);
-		text_shadow("Move: your move keys   Jump / Crouch: up / down", x + size / 2, hy + size, size - 3, &dim);
+		text_shadow("Move keys fly   Jump / Crouch: up / down", x + size / 2, hy + size, size - 3, &dim);
 		text_shadow("PgUp / PgDn: zoom   [ ]: roll   Home: reset", x + size / 2, hy + size * 2, size - 3, &dim);
 		text_shadow("Pad: A shoot / act   Y panel / look   B leave", x + size / 2, hy + size * 3, size - 3, &dim);
 	}
