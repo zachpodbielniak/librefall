@@ -1159,6 +1159,59 @@ test_rescue(
 	assert_completed(f, quest, gold);
 }
 
+/* gaps (G10): worldquests.dungeon-rescues: the captive and the guards held deep in one of the region's dungeons */
+static void
+test_dungeon_rescue(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfLocation) castle = NULL;
+	const LfWorldQuestSpot *spot;
+	LfArrivalPoint arrival;
+	LfWorldQuest *quest;
+	LfWorld *world;
+	guint64 uid;
+	gint gold;
+	guint r;
+	guint l;
+
+	(void)data;
+	g_object_set(f->world.config, "worldquests-dungeon-rescues", TRUE, NULL);
+	quest = only(f, KIND_YAML("t-held", "rescue", "    count: 2\n    foes: [0]\n"), FALSE);
+	uid = lf_world_quest_get_uid(quest);
+	spot = lf_world_quest_get_spot(quest);
+	g_assert_cmpint(spot->map_x, ==, LF_TS_DUNGEON_X);
+	g_assert_cmpint(spot->map_y, ==, LF_TS_DUNGEON_Y);
+	g_assert_cmpstr(lf_world_quest_get_location_name(quest), ==, LF_TS_DUNGEON_NAME);
+	/* outside at its pixel nothing stands, and it is not taken up even
+	 * with worldquests.auto-start */
+	g_object_set(f->world.config, "worldquests-auto-start", TRUE, NULL);
+	world = lf_session_get_world(f->session);
+	g_assert_true(lf_world_teleport_map_pixel(world, spot->map_x, spot->map_y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	run(f, 6);
+	g_assert_cmpint(lf_world_quest_get_state(quest), ==, LF_WORLD_QUEST_STATE_OFFERED);
+	g_assert_null(lf_npc_manager_find(lf_session_get_npcs(f->session), LF_WORLD_QUEST_LOAD_ID(uid, 0)));
+	/* inside the dungeon: taken up, the captive and the guards deep in it */
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), NULL, LF_TS_DUNGEON_NAME, &r, &l, &error));
+	castle = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_enter_dungeon(world, castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	lf_session_teleport_player(f->session, arrival.position);
+	run(f, 3);
+	g_assert_cmpint(lf_world_quest_get_state(quest), ==, LF_WORLD_QUEST_STATE_ACTIVE);
+	g_assert_nonnull(lf_npc_manager_find(lf_session_get_npcs(f->session), LF_WORLD_QUEST_LOAD_ID(uid, 0)));
+	g_assert_cmpuint(alive_enemies(f), >=, 2);
+	gold = lf_entity_get_gold(player(f));
+	g_assert_cmpuint(kill_all(f), >=, 2);
+	g_assert_true(click(f, uid));
+	run(f, 1);
+	assert_completed(f, quest, gold);
+}
+
 static void
 test_escort(
 	Fx            *f,
@@ -1772,6 +1825,7 @@ main(
 	ADD("/world-quests/session/kill-guidance-save", test_kill_and_guidance);
 	ADD("/world-quests/session/gather", test_gather);
 	ADD("/world-quests/session/rescue", test_rescue);
+	ADD("/world-quests/session/dungeon-rescue", test_dungeon_rescue);
 	ADD("/world-quests/session/escort", test_escort);
 	ADD("/world-quests/session/escort-road", test_escort_road);
 	ADD("/world-quests/session/deliver", test_deliver);

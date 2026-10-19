@@ -558,3 +558,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.parkour-wall-run= | boolean | =false= |  | A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by Jumping; Jump kicks off it (gaps) |
 | =law.fence-markup= | integer | =200= | 100 .. 1000 | A fence sells the stolen goods it bought for this percent of what it paid (gaps) |
 | =hunts.dungeon-lairs= | boolean | =false= |  | A prey whose lair lies within two map pixels of a dungeon lairs in it: revealed, the lair is the dungeon, and the prey waits deep inside (gaps) |
+| =worldquests.dungeon-rescues= | boolean | =false= |  | A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up on entering (gaps) |

@@ -27,6 +27,13 @@ typedef struct {
 	gint                  total;
 	gchar                *target_name;
 	gboolean              materialized;
+	/* gaps (G10): a rescue held in a dungeon */
+	gboolean              in_dungeon;
+	gint                  dungeon_x;
+	gint                  dungeon_y;
+	gboolean              deep_valid;   /* the spot deep inside, found on the first visit */
+	gfloat                deep[3];
+	gchar                *deep_space;
 } LfWorldQuestObjectivePrivate;
 
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE(LfWorldQuestObjective, lf_world_quest_objective, G_TYPE_OBJECT)
@@ -47,6 +54,7 @@ lf_world_quest_objective_finalize(GObject *object)
 		LF_WORLD_QUEST_OBJECTIVE(object));
 	g_clear_pointer(&priv->template, lf_world_quest_template_unref);
 	g_free(priv->target_name);
+	g_free(priv->deep_space);
 	G_OBJECT_CLASS(lf_world_quest_objective_parent_class)->finalize(object);
 }
 
@@ -274,6 +282,52 @@ lf_world_quest_objective_anchor_point(
 
 	priv = private_of(self);
 	world = session != NULL ? lf_session_get_world(session) : NULL;
+	/* gaps (G10): a dungeon's objective stands deep inside that dungeon only */
+	if (priv->in_dungeon) {
+		g_autofree gchar *space = NULL;
+		gint mx;
+		gint my;
+
+		if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON ||
+		    !lf_world_get_map_pixel(world, &mx, &my) || mx != priv->dungeon_x || my != priv->dungeon_y)
+			return FALSE;
+		space = lf_world_get_space_key(world);
+		if (!priv->deep_valid || g_strcmp0(space, priv->deep_space) != 0) {
+			LfScene *scene = lf_world_get_scene(world);
+			gfloat feet[3];
+			gfloat far;
+			guint n;
+			guint i;
+
+			if (scene == NULL || lf_session_get_player(session) == NULL)
+				return FALSE;
+			/* the start marker farthest from where the player stands now (the way in) */
+			lf_session_get_player_position(session, feet);
+			memcpy(priv->deep, feet, sizeof(priv->deep));
+			far = -1.0f;
+			n = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START);
+			for (i = 0; i < n; i++) {
+				gfloat at[3];
+				gfloat d;
+
+				if (!lf_scene_get_marker(scene, LF_SCENE_MARKER_START, i, at))
+					continue;
+				d = (at[0] - feet[0]) * (at[0] - feet[0]) + (at[2] - feet[2]) * (at[2] - feet[2]);
+				if (d > far) {
+					far = d;
+					memcpy(priv->deep, at, sizeof(priv->deep));
+				}
+			}
+			g_free(priv->deep_space);
+			priv->deep_space = g_steal_pointer(&space);
+			priv->deep_valid = TRUE;
+		}
+		/* indoors the ring closes in: a third of its distance */
+		out_position[0] = priv->deep[0] + east / 3.0f;
+		out_position[1] = priv->deep[1];
+		out_position[2] = priv->deep[2] - north / 3.0f;
+		return TRUE;
+	}
 	overworld = world != NULL ? lf_world_get_overworld(world) : NULL;
 	if (overworld == NULL || lf_world_get_space(world) != LF_SPACE_EXTERIOR)
 		return FALSE;
@@ -284,6 +338,39 @@ lf_world_quest_objective_anchor_point(
 	out_position[2] -= north;
 	if (lf_overworld_get_ground_height(overworld, out_position[0], out_position[2], &height))
 		out_position[1] = height;
+	return TRUE;
+}
+
+void
+lf_wqo_set_dungeon(
+	LfWorldQuestObjective *self,
+	gint                   map_x,
+	gint                   map_y
+){
+	LfWorldQuestObjectivePrivate *priv;
+
+	priv = private_of(self);
+	priv->in_dungeon = TRUE;
+	priv->dungeon_x = map_x;
+	priv->dungeon_y = map_y;
+	priv->deep_valid = FALSE;
+}
+
+gboolean
+lf_wqo_get_dungeon(
+	LfWorldQuestObjective *self,
+	gint                  *map_x,
+	gint                  *map_y
+){
+	LfWorldQuestObjectivePrivate *priv;
+
+	priv = private_of(self);
+	if (!priv->in_dungeon)
+		return FALSE;
+	if (map_x != NULL)
+		*map_x = priv->dungeon_x;
+	if (map_y != NULL)
+		*map_y = priv->dungeon_y;
 	return TRUE;
 }
 

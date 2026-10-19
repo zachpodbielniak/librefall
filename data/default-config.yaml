@@ -726,6 +726,8 @@ worldquests:
   emissary-count: 3
   # Gold the emissary's bonus pays besides a rare piece of gear (M13) [0 .. 100000]
   emissary-gold: 500
+  # A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up on entering (gaps)
+  dungeon-rescues: false
 
 hunts:
   # Hunts: take a named prey from the hunt board of a tavern or guild hall at normal, hard or nightmare difficulty, follow its signs across the wilderness, survive its torment and ambush, kill it for gold, a tiered piece of gear and hunt marks for the hunt vendor (M13; false: Daggerfall's taverns)

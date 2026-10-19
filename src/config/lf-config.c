@@ -696,6 +696,7 @@ enum {
 	PROP_ENH_PARKOUR_WALL_RUN,
 	PROP_LAW_FENCE_MARKUP,
 	PROP_HUNTS_DUNGEON_LAIRS,
+	PROP_WORLDQUESTS_DUNGEON_RESCUES,
 
 	N_PROPS
 };
@@ -6656,6 +6657,16 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_HUNTS_DUNGEON_LAIRS] = g_param_spec_boolean("hunts-dungeon-lairs", NULL,
 		"A prey whose lair lies within two map pixels of a dungeon lairs in it: revealed, the lair is the dungeon, "
 		"and the prey waits deep inside (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:worldquests-dungeon-rescues:
+	 *
+	 * Captives held in dungeons.
+	 */
+	properties[PROP_WORLDQUESTS_DUNGEON_RESCUES] = g_param_spec_boolean("worldquests-dungeon-rescues", NULL,
+		"A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up "
+		"on entering (gaps)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

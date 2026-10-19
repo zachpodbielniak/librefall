@@ -603,6 +603,7 @@ World quests: every region keeps a board of timed objectives that roll in as old
 | =worldquests.enabled= | =false= | boolean | World quests: every region keeps a board of timed objectives on the map (kill, gather, rescue, escort, deliver, clear a camp, defend a town) that roll in as old ones expire, in the quest log, on the travel map and with the 3D waypoint (M13; false: Daggerfall's quests only) |
 | =worldquests.board-size= | 4 | 1 .. 8 | World quests on a region's board at a time (M13) |
 | =worldquests.auto-start= | =true= | boolean | A world quest on offer is taken up when the player comes within about 110 m of its spot, without the board (M13) |
+| =worldquests.dungeon-rescues= | =false= | boolean | A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up on entering (gaps) |
 | =worldquests.show-offers= | =true= | boolean | Mark every world quest on offer on the travel map, not only the tracked ones (M13) |
 | =worldquests.emissary-count= | 3 | 0 .. 8 | World quests done in one region on one game day that earn the emissary's bonus (0: no emissary) (M13) |
 | =worldquests.emissary-gold= | 500 | 0 .. 100000 | Gold the emissary's bonus pays besides a rare piece of gear (M13) |
