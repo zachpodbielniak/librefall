@@ -275,6 +275,132 @@ lf_online_estate_request(
 );
 
 /**
+ * LF_ONLINE_ESTATE_JOURNAL_VERSION:
+ *
+ * The layout version of the wagon journal file
+ * ("estate-REALM-ACCOUNT.journal" in the journal directory: a GVariant
+ * a{sv} in normal form, "version" u and "carries" aa{sv}, each with
+ * "action" u, "args" a{sv} (the request with its intent), "steed" u and
+ * "uid" t).  The gaps unit.
+ */
+#define LF_ONLINE_ESTATE_JOURNAL_VERSION (1)
+
+/**
+ * lf_online_estate_set_journal_dir:
+ * @self: an #LfOnlineEstate
+ * @dir: (nullable): the directory of the wagon journals (the online
+ *   feature passes "online" beside the saves, as the market's)
+ *
+ * The gaps unit: wagon loads and takes (lf_online_estate_load_wagon(),
+ * lf_online_estate_take_cargo()) are journaled there, per realm and
+ * account, before they are sent, and applied to the game once when
+ * answered; what a stopped game left is sent again (same intent) at the
+ * next log-in.
+ */
+void
+lf_online_estate_set_journal_dir(
+	LfOnlineEstate *self,
+	const gchar    *dir
+);
+
+/**
+ * lf_online_estate_get_journal_path:
+ * @self: an #LfOnlineEstate
+ *
+ * Returns: (transfer none) (nullable): the journal of the account logged
+ *   in, %NULL without a directory or before a log-in
+ */
+const gchar *
+lf_online_estate_get_journal_path(LfOnlineEstate *self);
+
+/**
+ * lf_online_estate_set_session:
+ * @self: an #LfOnlineEstate
+ * @session: (nullable): the game the wagon loads and takes apply to
+ *   (kept weakly)
+ */
+void
+lf_online_estate_set_session(
+	LfOnlineEstate *self,
+	LfSession      *session
+);
+
+/**
+ * lf_online_estate_load_wagon:
+ * @self: an #LfOnlineEstate
+ * @steed: the player's M10 wagon, parked with the warden
+ *
+ * The gaps unit (M18's window did this unjournaled, and left the gold):
+ * sends each item of the wagon's cargo with load-wagon (at most 64, one
+ * intent each, journaled first), its gold pieces as coins ("gold");
+ * when the warden answers that it holds one, it leaves the wagon's
+ * cargo.  An item already on its way is not sent again.
+ *
+ * Returns: how many loads were sent or kept for the next log-in
+ */
+guint
+lf_online_estate_load_wagon(
+	LfOnlineEstate *self,
+	guint           steed
+);
+
+/**
+ * lf_online_estate_is_loading:
+ * @self: an #LfOnlineEstate
+ * @steed: an M10 wagon
+ * @uid: an item of its cargo
+ *
+ * Returns: whether a load of that item awaits its answer
+ */
+gboolean
+lf_online_estate_is_loading(
+	LfOnlineEstate *self,
+	guint           steed,
+	guint64         uid
+);
+
+/**
+ * lf_online_estate_take_cargo:
+ * @self: an #LfOnlineEstate
+ * @owner: the wagon's owner
+ * @wagon: the owner's wagon number
+ * @cargo: the cargo entry's id (an item, or coins)
+ *
+ * The gaps unit: take-cargo, journaled; the answer's item joins the
+ * player's pack, its coins the player's gold, once.
+ *
+ * Returns: the request id, 0 when not sent now (kept for the next log-in
+ *   when journaled)
+ */
+guint64
+lf_online_estate_take_cargo(
+	LfOnlineEstate *self,
+	const gchar    *owner,
+	guint           wagon,
+	guint64         cargo
+);
+
+/**
+ * lf_online_estate_poll:
+ * @self: an #LfOnlineEstate
+ *
+ * Sends the journaled loads and takes waiting for the player to stand in
+ * a room (after a log-in); the online feature calls it every frame, and
+ * any message from the realm does it too.
+ */
+void
+lf_online_estate_poll(LfOnlineEstate *self);
+
+/**
+ * lf_online_estate_get_pending_carries:
+ * @self: an #LfOnlineEstate
+ *
+ * Returns: the journaled loads and takes not answered yet
+ */
+guint
+lf_online_estate_get_pending_carries(LfOnlineEstate *self);
+
+/**
  * lf_online_estate_retry:
  * @self: an #LfOnlineEstate
  * @request: an earlier request id of this service

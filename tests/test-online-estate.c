@@ -1294,6 +1294,194 @@ test_script(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* the gaps unit: coins in a wagon */
+static GVariant *
+gold_args(
+	guint32      wagon,
+	const gchar *intent,
+	gint64       gold
+){
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", wagon);
+	g_variant_dict_insert(&dict, "gold", "x", gold);
+	g_variant_dict_insert(&dict, "intent", "s", intent);
+	return g_variant_dict_end(&dict);
+}
+
+static void
+test_cargo_gold(void)
+{
+	Realm realm;
+	LfOnlineClient *alice;
+	LfOnlineClient *bob;
+	g_autoptr(GVariant) result = NULL;
+	g_autoptr(GVariant) cargo = NULL;
+	GVariantDict dict;
+	gint64 gold;
+	guint64 id;
+
+	if (!realm_setup(&realm))
+		goto out;
+	alice = login(&realm, "alice", TRUE);
+	bob = login(&realm, "bob", TRUE);
+	enter_town(&realm, alice, "alice", 10.0);
+	enter_town(&realm, bob, "bob", 14.0);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_PARK_WAGON, wagon_args(1, 12.0), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+
+	/* --- 250 gold in, once per intent; an item and coins together, none,
+	 * or a negative sum are malformed --- */
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, gold_args(1, "gold-1", 250),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_true(g_variant_lookup(result, "cargo", "t", &id));
+	g_assert_cmpuint(cargo_count(result), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, gold_args(1, "gold-1", 250),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpuint(cargo_count(result), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, gold_args(1, "gold-bad", -5),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_INVALID);
+	{
+		GVariant *both;
+
+		both = load_args(1, "gold-both", SWORD_STATE);
+		g_variant_dict_init(&dict, both);
+		g_variant_unref(g_variant_ref_sink(both));
+		g_variant_dict_insert(&dict, "gold", "x", (gint64)5);
+		g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, g_variant_dict_end(&dict),
+		                     NULL), ==, LF_ONLINE_ESTATE_STATUS_INVALID);
+	}
+
+	/* --- a key holder takes the coins, once --- */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_variant_dict_insert(&dict, "account", "s", "bob");
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_WAGON_KEY, g_variant_dict_end(&dict), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "tg-1"),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_true(g_variant_lookup(result, "gold", "x", &gold));
+	g_assert_cmpint(gold, ==, 250);
+	g_assert_null(g_variant_lookup_value(result, "item", NULL));
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "tg-1"),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_true(g_variant_lookup(result, "gold", "x", &gold));
+	g_assert_cmpint(gold, ==, 250);
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "tg-2"),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_NOT_FOUND);
+
+	/* --- coins left in a wagon survive a restart and come back on unpark --- */
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, gold_args(1, "gold-2", 40),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	stop_server(&realm);
+	start_server(&realm);
+	alice = login(&realm, "alice", FALSE);
+	enter_town(&realm, alice, "alice", 10.0);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_variant_dict_insert(&dict, "intent", "s", "back-g");
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON, g_variant_dict_end(&dict),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	cargo = g_variant_lookup_value(result, "cargo", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(cargo);
+	g_assert_cmpuint(g_variant_n_children(cargo), ==, 1);
+	{
+		g_autoptr(GVariant) entry = g_variant_get_child_value(cargo, 0);
+
+		g_assert_true(g_variant_lookup(entry, "gold", "x", &gold));
+		g_assert_cmpint(gold, ==, 40);
+	}
+out:
+	realm_teardown(&realm);
+}
+
+static gboolean
+no_carries(gpointer data)
+{
+	return lf_online_estate_get_pending_carries(LF_ONLINE_ESTATE(data)) == 0;
+}
+
+/* the gaps unit: the client journals a take before sending it; a take
+ * asked while offline is kept in the journal and sent at the log-in, and
+ * answered once */
+static void
+test_cargo_journal(void)
+{
+	Realm realm;
+	LfOnlineClient *alice;
+	LfOnlineClient *later;
+	g_autoptr(LfOnlineEstate) estate = NULL;
+	g_autoptr(LfOnlineEstate) again = NULL;
+	g_autoptr(GVariant) result = NULL;
+	g_autofree gchar *journals = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+	guint64 first;
+	guint64 second;
+	guint64 id;
+
+	if (!realm_setup(&realm))
+		goto out;
+	journals = g_build_filename(realm.dir, "journals", NULL);
+	alice = login(&realm, "alice", TRUE);
+	enter_town(&realm, alice, "alice", 10.0);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_PARK_WAGON, wagon_args(1, 12.0), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, gold_args(1, "j-1", 30), &result),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_true(g_variant_lookup(result, "cargo", "t", &first));
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, gold_args(1, "j-2", 70), &result),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_true(g_variant_lookup(result, "cargo", "t", &second));
+	g_clear_pointer(&result, g_variant_unref);
+
+	/* --- online: journaled before it goes, dropped once answered --- */
+	estate = lf_online_estate_new(alice);
+	lf_online_estate_set_journal_dir(estate, journals);
+	g_assert_nonnull(lf_online_estate_get_journal_path(estate));
+	id = lf_online_estate_take_cargo(estate, "alice", 1, first);
+	g_assert_cmpuint(id, !=, 0);
+	g_assert_cmpuint(lf_online_estate_get_pending_carries(estate), ==, 1);
+	g_assert_true(g_file_test(lf_online_estate_get_journal_path(estate), G_FILE_TEST_EXISTS));
+	g_assert_true(run_until(&realm, no_carries, estate, 10.0));
+	g_assert_false(g_file_test(lf_online_estate_get_journal_path(estate), G_FILE_TEST_EXISTS));
+
+	/* --- a take while the game is not online: kept in the journal --- */
+	logout(&realm, alice);
+	g_clear_object(&estate);
+	later = lf_online_client_new();
+	g_assert_true(lf_online_client_set_trust_file(later, realm.cert, &error));
+	g_ptr_array_add(realm.clients, later);
+	again = lf_online_estate_new(later);
+	lf_online_estate_set_journal_dir(again, journals);
+	g_assert_cmpuint(lf_online_estate_take_cargo(again, "alice", 1, second), ==, 0);
+	g_assert_cmpuint(lf_online_estate_get_pending_carries(again), ==, 1);
+	/* --- the log-in sends it with its intent once the player stands in
+	 * a room; the warden answers once --- */
+	g_assert_true(lf_online_client_connect(later, "localhost", lf_server_get_port(realm.server),
+	                                       LF_ONLINE_MODE_LOGIN, "alice", PASSWORD, "Alice", NULL));
+	g_assert_true(run_until(&realm, settled, later, 30.0));
+	g_assert_cmpint(lf_online_client_get_state(later), ==, LF_ONLINE_STATE_ONLINE);
+	enter_town(&realm, later, "alice", 10.0);
+	/* it waited for the room (the warden checks the reach); then it went */
+	lf_online_estate_poll(again);
+	g_assert_true(run_until(&realm, no_carries, again, 10.0));
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", "alice");
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, g_variant_dict_end(&dict), &result),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpuint(cargo_count(result), ==, 0);
+out:
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1308,6 +1496,8 @@ main(
 	g_test_add_func("/online/estate/business", test_business);
 	g_test_add_func("/online/estate/warden", test_warden);
 	g_test_add_func("/online/estate/cargo", test_cargo);
+	g_test_add_func("/online/estate/cargo-gold", test_cargo_gold);
+	g_test_add_func("/online/estate/cargo-journal", test_cargo_journal);
 	g_test_add_func("/online/estate/malformed", test_malformed);
 	g_test_add_func("/online/estate/script", test_script);
 

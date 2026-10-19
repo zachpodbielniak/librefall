@@ -906,9 +906,10 @@ test_estate_records(void)
 	stored = load_fixture("v7/warden.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 1);
+	/* the format steps after 7, then wagons 1 -> 2 -> 3 (the gaps unit) */
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 2);
 	wagons = section(converted, "wagons", &version);
-	g_assert_cmpuint(version, ==, 2);
+	g_assert_cmpuint(version, ==, 3);
 	list = g_variant_lookup_value(wagons, "wagons", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(list), ==, 2);
 	{
@@ -934,6 +935,28 @@ test_estate_records(void)
 		returned = g_variant_lookup_value(wagons, "returned", G_VARIANT_TYPE_VARDICT);
 		g_assert_nonnull(returned);
 		g_assert_cmpuint(g_variant_n_children(returned), ==, 0);
+	}
+	/* the gaps unit: "wagons" v2 (the M18 integration's) takes the step
+	 * 2 -> 3 alone (coins may be cargo now; its items are kept) */
+	{
+		g_autoptr(GVariant) v2 = NULL;
+		g_autoptr(GVariant) moved = NULL;
+		g_autoptr(GVariant) moved_wagons = NULL;
+		g_autoptr(GVariant) moved_list = NULL;
+		g_autoptr(GVariant) first = NULL;
+		guint64 next;
+
+		v2 = load_fixture("v7/warden-v2.gvariant");
+		moved = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, v2, &steps, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 1);
+		moved_wagons = section(moved, "wagons", &version);
+		g_assert_cmpuint(version, ==, 3);
+		moved_list = g_variant_lookup_value(moved_wagons, "wagons", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(moved_list), ==, 1);
+		first = g_variant_get_child_value(moved_list, 0);
+		g_assert_true(g_variant_lookup(first, "next-cargo", "t", &next));
+		g_assert_cmpuint(next, ==, 5);
 	}
 	/* a broken v1 section fails its step, nothing comes back */
 	{

@@ -1834,6 +1834,9 @@ Online real estate, businesses, investments between players and the wagon warden
 | =open_venture(deed, unit_price, units)=, =invest(venture, units)=, =dividend(venture, amount)=, =close_venture(venture[, buyback])= | a request id |
 | =park_wagon(wagon, kind)= | a request id: the wagon where the server knows the player stands |
 | =wagon_key(wagon, account[, grant])=, =open_wagon(owner, wagon)=, =unpark_wagon(wagon)=, =retrieve_wagon(wagon)= | a request id |
+| =load_wagon(wagon)= | how many loads went (the gaps unit): every item of the player's M10 wagon (its gold pieces as coins) into the warden's keeping, each journaled and taken out of the wagon's cargo when the realm holds it (=lf_online_estate_load_wagon()=) |
+| =take_cargo(owner, wagon, cargo)= | a request id (the gaps unit): one cargo entry out (an item into the pack, coins into the gold), journaled (=lf_online_estate_take_cargo()=) |
+| =pending_carries()= | the journaled loads and takes not answered yet |
 
 ** Script files: lf_mod_host_load_script_file()
 

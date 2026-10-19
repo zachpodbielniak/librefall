@@ -274,6 +274,107 @@ host_realty_park_wagon(
 	return TRUE;
 }
 
+/*
+ * The gaps unit: lf.realty.load_wagon(wagon) sends each item of the
+ * player's M10 wagon (and its gold) into the warden's keeping, journaled
+ * (lf_online_estate_load_wagon()); returns how many went.
+ * lf.realty.take_cargo(owner, wagon, cargo) takes one entry out,
+ * journaled (lf_online_estate_take_cargo()); returns the request id.
+ * lf.realty.pending_carries() counts the loads and takes unanswered.
+ */
+static gboolean
+host_realty_load_wagon(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfScriptApi *self;
+	LfOnlineEstate *estate;
+	gint64 wagon;
+
+	(void)scripting;
+	self = LF_SCRIPT_API(user_data);
+	if (!lf_script_check_arity("lf.realty.load_wagon", n_args, 1, 1, error))
+		return FALSE;
+	if (!lf_script_value_get_int64(&args[0], &wagon) || wagon < 0 || wagon > G_MAXUINT32) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "lf.realty.load_wagon: (wagon) expected");
+		return FALSE;
+	}
+	g_value_init(return_value, G_TYPE_INT64);
+	g_value_set_int64(return_value, 0);
+	estate = realty(self);
+	if (estate == NULL ||
+	    lf_online_client_get_state(lf_online_estate_get_client(estate)) != LF_ONLINE_STATE_ONLINE)
+		return TRUE;
+	if (self->session != NULL)
+		lf_online_estate_set_session(estate, self->session);
+	g_value_set_int64(return_value, (gint64)lf_online_estate_load_wagon(estate, (guint)wagon));
+	return TRUE;
+}
+
+static gboolean
+host_realty_take_cargo(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *owner = NULL;
+	LfScriptApi *self;
+	LfOnlineEstate *estate;
+	gint64 wagon;
+	gint64 cargo;
+
+	(void)scripting;
+	self = LF_SCRIPT_API(user_data);
+	if (!lf_script_check_arity("lf.realty.take_cargo", n_args, 3, 3, error))
+		return FALSE;
+	owner = lf_script_value_to_text(&args[0]);
+	if (owner == NULL || !lf_script_value_get_int64(&args[1], &wagon) || wagon < 0 || wagon > G_MAXUINT32 ||
+	    !lf_script_value_get_int64(&args[2], &cargo) || cargo <= 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "lf.realty.take_cargo: (owner, wagon, cargo) expected");
+		return FALSE;
+	}
+	g_value_init(return_value, G_TYPE_INT64);
+	g_value_set_int64(return_value, 0);
+	estate = realty(self);
+	if (estate == NULL ||
+	    lf_online_client_get_state(lf_online_estate_get_client(estate)) != LF_ONLINE_STATE_ONLINE)
+		return TRUE;
+	if (self->session != NULL)
+		lf_online_estate_set_session(estate, self->session);
+	g_value_set_int64(return_value,
+	                  (gint64)lf_online_estate_take_cargo(estate, owner, (guint)wagon, (guint64)cargo));
+	return TRUE;
+}
+
+static gboolean
+host_realty_pending_carries(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfOnlineEstate *estate;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.realty.pending_carries", n_args, 0, 0, error))
+		return FALSE;
+	estate = realty(LF_SCRIPT_API(user_data));
+	g_value_init(return_value, G_TYPE_INT64);
+	g_value_set_int64(return_value, estate != NULL ? (gint64)lf_online_estate_get_pending_carries(estate) : 0);
+	return TRUE;
+}
+
 /* lf.realty.state() -> "disabled" | "offline" | "online" */
 static gboolean
 host_realty_state(
@@ -418,5 +519,8 @@ const LfHostFunction lf_script_api_realty_functions[] = {
 	{ "lf_realty_open_wagon", host_realty_open_wagon },
 	{ "lf_realty_unpark_wagon", host_realty_unpark_wagon },
 	{ "lf_realty_retrieve_wagon", host_realty_retrieve_wagon },
+	{ "lf_realty_load_wagon", host_realty_load_wagon },
+	{ "lf_realty_take_cargo", host_realty_take_cargo },
+	{ "lf_realty_pending_carries", host_realty_pending_carries },
 	{ NULL, NULL }
 };
