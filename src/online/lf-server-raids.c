@@ -4150,3 +4150,15 @@ lf_server_raids_new(LfServer *server)
 	}
 	return self;
 }
+
+gdouble
+lf_server_raids_get_presence(
+	LfServerRaids *self,
+	guint          raid,
+	const gchar   *account
+){
+	g_return_val_if_fail(LF_IS_SERVER_RAIDS(self), 0.0);
+	g_return_val_if_fail(account != NULL, 0.0);
+
+	return lrg_mmo_tag_board_get_presence(self->board, (guint64)raid, account);
+}

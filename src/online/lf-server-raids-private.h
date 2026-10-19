@@ -42,6 +42,15 @@ lf_server_raids_handle(
 	GVariant      *payload
 );
 
+/* the seconds @account has stood in the fight of the raid @raid (its tag
+ * board's presence; tests wait on it rather than on time) */
+gdouble
+lf_server_raids_get_presence(
+	LfServerRaids *self,
+	guint          raid,
+	const gchar   *account
+);
+
 /* ends every raid without paying anyone and takes its foes out (the server stops) */
 void
 lf_server_raids_clear(LfServerRaids *self);

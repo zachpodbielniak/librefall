@@ -491,6 +491,44 @@ wait_standing(
 	g_assert_true(run_until(realm, boss_stands, &standing, 10.0));
 }
 
+typedef struct {
+	Realm     *realm;
+	guint      raid;
+	GPtrArray *fighters;
+} Present;
+
+/* every fighter has stood in the fight for raids-tag-seconds (the tag board's
+ * own count, so the payment does not hang on how fast the fight goes) */
+static gboolean
+all_present(gpointer data)
+{
+	Present *p;
+	guint i;
+
+	p = (Present *)data;
+	for (i = 0; i < p->fighters->len; i++)
+		if (lf_server_raids_get_presence(raids_of(p->realm), p->raid,
+		                                 lf_online_client_get_account(
+		                                     (LfOnlineClient *)g_ptr_array_index(p->fighters, i))) <
+		    lf_server_config_get_raids_tag_seconds(p->realm->config))
+			return FALSE;
+	return TRUE;
+}
+
+static void
+wait_present(
+	Realm     *realm,
+	guint      raid,
+	GPtrArray *fighters
+){
+	Present present;
+
+	present.realm = realm;
+	present.raid = raid;
+	present.fighters = fighters;
+	g_assert_true(run_until(realm, all_present, &present, 20.0));
+}
+
 static GPtrArray *
 fighters_of(
 	LfOnlineClient *a,
@@ -1389,6 +1427,7 @@ test_mount(void)
 	raid = lf_server_raids_stir_boss(raids, 3, &error);
 	g_assert_no_error(error);
 	wait_standing(&realm, raid->id);
+	wait_present(&realm, raid->id, fighters);
 	g_assert_true(fight_boss(&realm, raid->id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "paid you", 2));
 	run_for(&realm, 0.3);
@@ -2163,6 +2202,9 @@ test_loot(void)
 	g_assert_no_error(error);
 	wait_standing(&realm, raid->id);
 	fighters = fighters_of(a, b, NULL);
+	/* both stand in the fight long enough to be tagged, however fast the
+	 * blows land (a loaded host: the boss could fall before one is) */
+	wait_present(&realm, raid->id, fighters);
 	g_assert_true(fight_boss(&realm, raid->id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "paid you", 1));
 	g_assert_true(wait_heard(&realm, hb->events, "paid you", 1));
@@ -2178,6 +2220,7 @@ test_loot(void)
 	raid = lf_server_raids_stir_boss(raids, 3, &error);
 	g_assert_no_error(error);
 	wait_standing(&realm, raid->id);
+	wait_present(&realm, raid->id, fighters);
 	g_assert_true(fight_boss(&realm, raid->id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "paid you", 2));
 	run_for(&realm, 0.3);
