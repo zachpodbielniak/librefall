@@ -112,7 +112,7 @@ video:
   sharpen: 0
   # Draw the clouds as a raymarched volume (twelve samples through the deck along the eye ray, Beer's-law absorption, sun shading) instead of stacked slices; needs video.sky-clouds (gaps G8)
   sky-cloud-volume: false
-  # Depth in metres of the river beds cut into the land along meandering lines (0: none); applies to land streamed after the change; roads on hillsides are cut into benches whenever video.landforms is on (gaps G8) [0 .. 40]
+  # Depth in metres of the river beds cut into the land along meandering lines (0: none), filled with water to a little over their middle; applies from the next game or load, as video.landforms does; roads on hillsides are cut into benches whenever video.landforms is on (gaps G8) [0 .. 40]
   river-beds: 0
 
 camera:
@@ -230,6 +230,8 @@ travel:
   portal-stone: false
   # A carriage and its driver stand at the gates of walled cities and sell fares to other cities (Immersive Travel, re-derived; M10)
   carriages: false
+  # Streams running from the uplands down to the sea, generated from the map's heights and painted into the terrain as water in a shallow bed (Basic Roads' streams; applies from the next game or load) (gaps G8)
+  streams: false
 
 map:
   # Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) [1 .. 1000]

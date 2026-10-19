@@ -663,6 +663,7 @@ enum {
 	PROP_AUDIO_OCCLUSION,
 	PROP_VIDEO_SKY_CLOUD_VOLUME,
 	PROP_VIDEO_RIVER_BEDS,
+	PROP_TRAVEL_STREAMS,
 
 	N_PROPS
 };
@@ -6305,10 +6306,21 @@ lf_config_class_init(LfConfigClass *klass)
 	 * River beds cut into the landforms.
 	 */
 	properties[PROP_VIDEO_RIVER_BEDS] = g_param_spec_double("video-river-beds", NULL,
-		"Depth in metres of the river beds cut into the land along meandering lines (0: none); "
-		"applies to land streamed after the change; roads on hillsides are cut into benches "
-		"whenever video.landforms is on (gaps G8)",
+		"Depth in metres of the river beds cut into the land along meandering lines (0: none), "
+		"filled with water to a little over their middle; applies from the next game or load, "
+		"as video.landforms does; roads on hillsides are cut into benches whenever video.landforms is on (gaps G8)",
 		0.0, 40.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-streams:
+	 *
+	 * Streams generated from the map and painted into the terrain (gaps G8).
+	 */
+	properties[PROP_TRAVEL_STREAMS] = g_param_spec_boolean("travel-streams", NULL,
+		"Streams running from the uplands down to the sea, generated from the map's heights and "
+		"painted into the terrain as water in a shallow bed (Basic Roads' streams; applies from "
+		"the next game or load) (gaps G8)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

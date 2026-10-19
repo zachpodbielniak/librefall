@@ -359,6 +359,15 @@ overworld_new(
 		g_object_get(config, "video-river-beds", &river_depth, NULL);
 		lf_terrain_sampler_set_river_depth(self->sampler, river_depth);
 	}
+	{
+		gboolean streams;
+
+		/* gaps G8: Basic Roads' streams, generated */
+		streams = FALSE;
+		g_object_get(config, "travel-streams", &streams, NULL);
+		if (streams)
+			lf_terrain_sampler_set_streams(self->sampler, TRUE);
+	}
 	self->look = lf_world_look_new(config);
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);

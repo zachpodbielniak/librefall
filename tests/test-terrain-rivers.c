@@ -93,6 +93,41 @@ test_location_is_kept(void)
 	g_assert_cmpfloat(heights[10 * HD + 59], !=, before[10 * HD + 59]);
 }
 
+/* gaps G8: a stream through a pixel from north to south and on to the east
+ * lays water corners along the middle and the eastern half-line, lowers the
+ * bed, and leaves the location rectangle and the far corners alone */
+static void
+test_streams_paint(void)
+{
+	g_autofree guint8 *masks = g_new0(guint8, (gsize)LF_MAP_PIXEL_WIDTH * LF_MAP_PIXEL_HEIGHT);
+	g_autofree guint8 *tile_data = g_new(guint8, HD * HD);
+	g_autofree gfloat *heights = g_new0(gfloat, HD * HD);
+	guint painted;
+
+	memset(tile_data, LF_TERRAIN_TILE_GRASS, HD * HD);
+	masks[10 * LF_MAP_PIXEL_WIDTH + 20] = LF_ROAD_DIR_N | LF_ROAD_DIR_E;
+	painted = lf_terrain_streams_paint(masks, 20, 10, tile_data, heights, 0.01f, TRUE,
+	                                   0.0f, 10.0f, 0.0f, 10.0f);
+	g_assert_cmpuint(painted, >, 0);
+	/* north: the middle column from the centre to the north edge */
+	g_assert_cmpuint(tile_data[120 * HD + 64], ==, LF_TERRAIN_TILE_WATER);
+	g_assert_cmpuint(tile_data[128 * HD + 64], ==, LF_TERRAIN_TILE_WATER);
+	g_assert_cmpfloat(heights[120 * HD + 64], <, 0.0f);
+	/* east: the middle row to the east edge */
+	g_assert_cmpuint(tile_data[64 * HD + 128], ==, LF_TERRAIN_TILE_WATER);
+	/* no stream to the south or the west */
+	g_assert_cmpuint(tile_data[10 * HD + 64], ==, LF_TERRAIN_TILE_GRASS);
+	g_assert_cmpuint(tile_data[64 * HD + 10], ==, LF_TERRAIN_TILE_GRASS);
+	g_assert_cmpfloat(heights[10 * HD + 64], ==, 0.0f);
+	/* far from the lines: dry */
+	g_assert_cmpuint(tile_data[100 * HD + 100], ==, LF_TERRAIN_TILE_GRASS);
+	/* a pixel without a stream, and one off the map */
+	g_assert_cmpuint(lf_terrain_streams_paint(masks, 21, 10, tile_data, NULL, 0.01f, FALSE,
+	                                          0, 0, 0, 0), ==, 0);
+	g_assert_cmpuint(lf_terrain_streams_paint(masks, -1, 10, tile_data, NULL, 0.01f, FALSE,
+	                                          0, 0, 0, 0), ==, 0);
+}
+
 static void
 test_option(void)
 {
@@ -105,6 +140,13 @@ test_option(void)
 	g_object_set(config, "video-river-beds", 12.0, NULL);
 	g_object_get(config, "video-river-beds", &depth, NULL);
 	g_assert_cmpfloat_with_epsilon(depth, 12.0, 1e-9);
+	{
+		gboolean streams;
+
+		streams = TRUE;
+		g_object_get(config, "travel-streams", &streams, NULL);
+		g_assert_false(streams);
+	}
 }
 
 int
@@ -117,5 +159,6 @@ main(
 	g_test_add_func("/terrain-rivers/no-road", test_no_road_no_change);
 	g_test_add_func("/terrain-rivers/location", test_location_is_kept);
 	g_test_add_func("/terrain-rivers/option", test_option);
+	g_test_add_func("/terrain-rivers/streams-paint", test_streams_paint);
 	return g_test_run();
 }

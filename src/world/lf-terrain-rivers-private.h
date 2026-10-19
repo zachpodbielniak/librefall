@@ -51,6 +51,81 @@ lf_terrain_cut_roads(
 	gfloat        rect_y_max
 );
 
+/* the streams' sources: WOODS heights at or above this (uplands) */
+#define LF_TERRAIN_STREAM_SOURCE_HEIGHT (40)
+/* about one source in LF_TERRAIN_STREAM_SPACING squared upland pixels */
+#define LF_TERRAIN_STREAM_SPACING       (9)
+/* tile corners either side of a stream's line that are water */
+#define LF_TERRAIN_STREAM_HALF_WIDTH    (1.2f)
+/* metres a stream's bed is lowered at its middle */
+#define LF_TERRAIN_STREAM_DIP           (1.2f)
+
+/*
+ * lf_terrain_streams_build:
+ * gaps G8 (U10.2): the stream network of the map from WOODS.WLD's small
+ * height map: one compass byte (LF_ROAD_DIR_*) per map pixel, 1000 x 500,
+ * row-major by map Y.  Sources are scattered over the uplands (a stable
+ * hash, LF_TERRAIN_STREAM_SOURCE_HEIGHT and up); each runs down the
+ * steepest neighbour until it reaches the sea (LF_ROADS_WATER_HEIGHT),
+ * joins a stream or ends in a hollow after eight pixels or more; shorter
+ * runs into a hollow are dropped.  @out_streams (optional) gets the count.
+ * Deterministic for one WOODS.WLD.  Free with g_free().
+ */
+guint8 *
+lf_terrain_streams_build(
+	LfWoodsFile *woods,
+	guint       *out_streams
+);
+
+/*
+ * lf_terrain_streams_paint:
+ * Lays the streams of map pixel (@map_x, @map_y) into its tile corner
+ * types (@tile_data, LF_TERRAIN_TILE_DATA_DIM squared, rows north): every
+ * corner within LF_TERRAIN_STREAM_HALF_WIDTH of a line from the pixel's
+ * middle towards an edge or corner its mask names becomes water, and
+ * @heights (nullable, normalized, rows north) are lowered by up to @dip
+ * (normalized) along the line and its banks.  Corners inside the location
+ * rectangle (tile units) are left alone.  Returns the corners turned to
+ * water.
+ */
+guint
+lf_terrain_streams_paint(
+	const guint8 *masks,
+	gint          map_x,
+	gint          map_y,
+	guint8       *tile_data,
+	gfloat       *heights,
+	gfloat        dip,
+	gboolean      has_rect,
+	gfloat        rect_x_min,
+	gfloat        rect_x_max,
+	gfloat        rect_y_min,
+	gfloat        rect_y_max
+);
+
+/*
+ * lf_terrain_sampler_set_streams:
+ * Paints the generated streams (travel.streams) into samples taken from
+ * now on; the network is built on the first call that turns them on.
+ */
+void
+lf_terrain_sampler_set_streams(
+	LfTerrainSampler *self,
+	gboolean          streams
+);
+
+/*
+ * lf_terrain_sample_get_river_water:
+ * gaps G8: the water level a river bed holds at each height sample
+ * (LF_TERRAIN_HEIGHTMAP_DIM squared, laid out like the heights and
+ * normalized like them), NaN where no channel runs or inside a location's
+ * flattened rectangle; NULL when video.river-beds is 0 or no channel
+ * crosses the pixel.  Where the level is above the sample's height the
+ * bed holds water.
+ */
+const gfloat *
+lf_terrain_sample_get_river_water(LfTerrainSample *self);
+
 G_END_DECLS
 
 #endif /* LF_TERRAIN_RIVERS_PRIVATE_H */

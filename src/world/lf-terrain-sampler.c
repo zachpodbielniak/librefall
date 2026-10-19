@@ -63,6 +63,7 @@ struct _LfTerrainSample {
 	LfTerrainRect     rect;
 	gint              tile_origin_x;
 	gint              tile_origin_y;
+	gfloat           *river_water;   /* gaps G8: water level per height sample, NaN dry; nullable */
 };
 
 struct _LfTerrainSampler {
@@ -80,6 +81,8 @@ struct _LfTerrainSampler {
 	LrgTerrainDetail *landforms;
 	gdouble           landform_relief;
 	gdouble           river_depth;      /* gaps G8: river beds, metres (0 off) */
+	gboolean          streams;          /* gaps G8: travel.streams (under roads_lock) */
+	guint8           *stream_masks;     /* built once, never freed before the sampler */
 	/* M15 (U15.1): the seabed lowered under the sea (under roads_lock) */
 	LfSeabed     *seabed;
 };
@@ -590,6 +593,7 @@ lf_terrain_sample_unref(LfTerrainSample *self)
 		return;
 	g_free(self->heights);
 	g_free(self->tilemap);
+	g_free(self->river_water);
 	g_clear_pointer(&self->location, lf_location_unref);
 	g_free(self);
 }
@@ -677,6 +681,13 @@ lf_terrain_sample_get_tilemap(
 	if (n_tiles != NULL)
 		*n_tiles = N_TILES;
 	return self->tilemap;
+}
+
+const gfloat *
+lf_terrain_sample_get_river_water(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->river_water;
 }
 
 guint8
@@ -930,6 +941,7 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->blocks);
 	g_clear_object(&self->roads);
 	g_clear_object(&self->landforms);
+	g_clear_pointer(&self->stream_masks, g_free);
 	g_clear_object(&self->seabed);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
@@ -1043,6 +1055,25 @@ lf_terrain_sampler_set_landform_relief(
 	g_clear_object(&self->landforms);
 	self->landforms = detail;
 	self->landform_relief = relief;
+	g_mutex_unlock(&self->roads_lock);
+}
+
+void
+lf_terrain_sampler_set_streams(
+	LfTerrainSampler *self,
+	gboolean          streams
+){
+	g_autofree guint8 *built = NULL;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+
+	/* built outside the lock (a few milliseconds), installed under it */
+	if (streams && self->stream_masks == NULL)
+		built = lf_terrain_streams_build(self->woods, NULL);
+	g_mutex_lock(&self->roads_lock);
+	if (self->stream_masks == NULL && built != NULL)
+		self->stream_masks = (guint8 *)g_steal_pointer(&built);
+	self->streams = streams;
 	g_mutex_unlock(&self->roads_lock);
 }
 
@@ -1182,6 +1213,71 @@ apply_landforms(
 		floor_height = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
 		heights[i] = CLAMP(heights[i], floor_height, 1.0f);
 	}
+}
+
+/*
+ * river_levels:
+ * gaps G8 (U14.3 / U10.2): the water level a river bed holds at every
+ * height sample, from the landformed heights (@heights, the bed already
+ * cut) and the classic ones (@classic, which give the coast fade the cut
+ * was weighted by): the bank's height before the cut (the height plus the
+ * cut) less 55 % of the bed's full depth, so a bed fills to a little over
+ * its middle and the water meets the banks where the channel is 0.55 deep.
+ * NaN outside the channel.  The levels are normalized like the heights.
+ */
+static gfloat *
+river_levels(
+	LrgTerrainDetail *detail,
+	const gfloat     *heights,
+	const gfloat     *classic,
+	gint              map_pixel_x,
+	gint              map_pixel_y,
+	gfloat            terrain_scale
+){
+	gfloat *levels;
+	gdouble step;
+	gdouble ox;
+	gdouble oz;
+	gfloat depth;
+	gfloat norm;
+	gboolean any;
+	gint r;
+	gint c;
+
+	depth = lrg_terrain_detail_get_river_depth(detail);
+	if (depth <= 0.0f)
+		return NULL;
+	levels = g_new(gfloat, N_HEIGHTS);
+	step = (gdouble)LF_TERRAIN_SIZE / (gdouble)(HDIM - 1);
+	ox = (gdouble)map_pixel_x * (gdouble)LF_TERRAIN_SIZE;
+	oz = (gdouble)(LF_MAP_PIXEL_HEIGHT - map_pixel_y) * (gdouble)LF_TERRAIN_SIZE;
+	norm = 1.0f / (LF_TERRAIN_MAX_HEIGHT * terrain_scale);
+	any = FALSE;
+	for (r = 0; r < HDIM; r++) {
+		for (c = 0; c < HDIM; c++) {
+			gsize i;
+			gfloat channel;
+			gfloat t;
+			gfloat w;
+
+			i = (gsize)r * HDIM + c;
+			channel = lrg_terrain_detail_sample_river(detail, ox + (gdouble)c * step,
+			                                          oz + (gdouble)r * step);
+			t = (classic[i] * LF_TERRAIN_MAX_HEIGHT - LF_TERRAIN_OCEAN_ELEVATION) /
+			    LF_WORLD_LOOK_LANDFORM_FADE;
+			t = CLAMP(t, 0.0f, 1.0f);
+			w = t * t * (3.0f - 2.0f * t);
+			if (channel <= 0.0f || w <= 0.0f) {
+				levels[i] = NAN;
+				continue;
+			}
+			levels[i] = heights[i] + (channel - 0.55f) * depth * w * norm;
+			any = TRUE;
+		}
+	}
+	if (!any)
+		g_clear_pointer(&levels, g_free);
+	return levels;
 }
 
 LfTerrainSampler *
@@ -1357,6 +1453,7 @@ lf_terrain_sampler_sample(
 	g_autofree guint8 *tile_data = NULL;
 	g_autoptr(LfRoadNetwork) roads = NULL;
 	g_autoptr(LrgTerrainDetail) landforms = NULL;
+	const guint8 *stream_masks;
 	guint painted;
 	g_autofree gfloat *classic = NULL;
 	g_autoptr(LfSeabed) seabed = NULL;
@@ -1413,10 +1510,15 @@ lf_terrain_sampler_sample(
 	 * numbers.  A location flattens both the same way. */
 	g_mutex_lock(&self->roads_lock);
 	landforms = self->landforms != NULL ? (LrgTerrainDetail *)g_object_ref(self->landforms) : NULL;
+	/* gaps G8: the masks are installed once and kept, so the pointer
+	 * read under the lock stays valid */
+	stream_masks = self->streams ? self->stream_masks : NULL;
 	g_mutex_unlock(&self->roads_lock);
 	if (landforms != NULL) {
 		classic = (gfloat *)g_memdup2(sample->heights, N_HEIGHTS * sizeof(gfloat));
 		apply_landforms(landforms, sample->heights, map_pixel_x, map_pixel_y, sample->terrain_scale);
+		sample->river_water = river_levels(landforms, sample->heights, classic, map_pixel_x,
+		                                   map_pixel_y, sample->terrain_scale);
 	}
 
 	/* location: average, ground tiles, flatten */
@@ -1437,6 +1539,18 @@ lf_terrain_sampler_sample(
 				lf_terrain_blend_location(classic, N_HEIGHTS, &sample->rect,
 				                          sample->average_height);
 		}
+	}
+
+	/* gaps G8: a town's flattened ground holds no river water */
+	if (sample->river_water != NULL && sample->location != NULL && sample->has_rect) {
+		gint r;
+		gint c;
+
+		for (r = 0; r < HDIM; r++)
+			for (c = 0; c < HDIM; c++)
+				if ((gfloat)c >= sample->rect.x_min && (gfloat)c <= sample->rect.x_max &&
+				    (gfloat)r >= sample->rect.y_min && (gfloat)r <= sample->rect.y_max)
+					sample->river_water[(gsize)r * HDIM + c] = NAN;
 	}
 
 	/* DefaultTerrainTexturing, then the 0xff placeholders back to 0
@@ -1461,6 +1575,15 @@ lf_terrain_sampler_sample(
 		(void)lf_terrain_cut_roads(sample->heights, sample->tilemap, sample->location != NULL,
 		                           sample->rect.x_min, sample->rect.x_max, sample->rect.y_min,
 		                           sample->rect.y_max);
+	/* gaps G8: the generated streams, water corners along their courses
+	 * in a lowered bed, before the marching squares draw their shores */
+	if (stream_masks != NULL && tile_data != NULL)
+		(void)lf_terrain_streams_paint(stream_masks, map_pixel_x, map_pixel_y, tile_data,
+		                               sample->heights,
+		                               LF_TERRAIN_STREAM_DIP / (LF_TERRAIN_MAX_HEIGHT * sample->terrain_scale),
+		                               sample->location != NULL && sample->has_rect,
+		                               sample->rect.x_min, sample->rect.x_max,
+		                               sample->rect.y_min, sample->rect.y_max);
 	lf_terrain_tiles_assign(tile_data, n_tile_data, sample->tilemap, N_TILES, TRUE);
 	for (i = 0; i < N_TILES; i++) {
 		if (sample->tilemap[i] == 0xff)

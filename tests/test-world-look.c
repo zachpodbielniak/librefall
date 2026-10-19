@@ -16,6 +16,8 @@
 #include "fixtures/lf-test-world.h"
 #include "fixtures/lf-test-session.h"
 #include "fixtures/lf-test-data.h"
+#include "look/lf-world-look-private.h"
+#include "world/lf-terrain-rivers-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -587,6 +589,138 @@ test_look_lifetime(void)
 	lf_world_look_release_gpu(look);
 }
 
+/* gaps G8: river beds hold water: a pixel the channel crosses has levels
+ * in the channel, wet cells whose water stands over the ground, none in
+ * the dry land; no levels without river beds */
+static void
+test_river_water(void)
+{
+	World w;
+	gboolean found;
+	gint px;
+	gint py;
+
+	world_open(&w, FALSE);
+	found = FALSE;
+	for (py = WILD_Y - 3; py <= WILD_Y + 3 && !found; py++) {
+		for (px = WILD_X - 3; px <= WILD_X + 3 && !found; px++) {
+			g_autoptr(LfTerrainSampler) sampler = NULL;
+			g_autoptr(LfTerrainSample) sample = NULL;
+			g_autoptr(LfTerrainSample) dry = NULL;
+			g_autoptr(GError) error = NULL;
+			g_autofree gfloat *y = NULL;
+			g_autofree guint8 *cells = NULL;
+			const gfloat *levels;
+			const gfloat *heights;
+			gfloat scale;
+			guint wet;
+			guint checked;
+			gint k;
+			gint c;
+
+			sampler = lf_terrain_sampler_new(w.woods, w.maps, w.blocks);
+			dry = lf_terrain_sampler_sample(sampler, px, py, &error);
+			g_assert_no_error(error);
+			g_assert_null(lf_terrain_sample_get_river_water(dry));
+			lf_terrain_sampler_set_river_depth(sampler, 8.0);
+			sample = lf_terrain_sampler_sample(sampler, px, py, &error);
+			g_assert_no_error(error);
+			levels = lf_terrain_sample_get_river_water(sample);
+			if (levels == NULL)
+				continue;
+			wet = lf_world_look_river_water(sample, &y, &cells);
+			if (wet == 0)
+				continue;
+			found = TRUE;
+			heights = lf_terrain_sample_get_heights(sample, NULL);
+			scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+			/* every wet cell (draw order: rows from the north) has its
+			 * corners in the channel and water over the ground at one */
+			checked = 0;
+			for (k = 0; k < LF_TERRAIN_TILEMAP_DIM; k++) {
+				for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++) {
+					gsize at;
+					gboolean above;
+					gint corner;
+
+					if (cells[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] == 0)
+						continue;
+					above = FALSE;
+					for (corner = 0; corner < 4; corner++) {
+						gint ck = k + corner / 2;
+						gint cc = c + corner % 2;
+
+						at = (gsize)(HDIM - 1 - ck) * HDIM + (gsize)cc;
+						g_assert_false(isnan(levels[at]));
+						g_assert_cmpfloat_with_epsilon(y[(gsize)ck * HDIM + cc],
+						                               levels[at] * scale, 1e-3f);
+						above = above || (levels[at] - heights[at]) * scale > 0.05f;
+					}
+					g_assert_true(above);
+					checked++;
+				}
+			}
+			g_assert_cmpuint(checked, ==, wet);
+			/* a beds' water does not cover the whole pixel */
+			g_assert_cmpuint(wet, <, (guint)(LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM));
+		}
+	}
+	g_assert_true(found);
+	world_close(&w);
+}
+
+/* gaps G8: streams run down a ramp to the sea: every stream pixel's
+ * compass bits are matched by its neighbour's, and a stream reaches the
+ * coast; the build is deterministic */
+static void
+test_streams_build(void)
+{
+	static const gint DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+	static const gint DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	static const guint8 BIT[8] = { LF_ROAD_DIR_N, LF_ROAD_DIR_NE, LF_ROAD_DIR_E, LF_ROAD_DIR_SE,
+	                               LF_ROAD_DIR_S, LF_ROAD_DIR_SW, LF_ROAD_DIR_W, LF_ROAD_DIR_NW };
+	World w;
+	g_autofree guint8 *masks = NULL;
+	g_autofree guint8 *again = NULL;
+	guint streams;
+	guint at_coast;
+	gint x;
+	gint y;
+
+	world_open(&w, FALSE);
+	/* the fixture's height map flat sea, and a ramp rising two steps a
+	 * pixel east of x = 20 in a band of rows */
+	for (y = 0; y < LF_TL_WOODS_HEIGHT; y++)
+		for (x = 0; x < LF_TL_WOODS_WIDTH; x++)
+			lf_woods_file_set_height_value(w.woods, x, y,
+			                               (guint8)(x > 20 && y > 100 && y < 200 ? (x - 20) * 2 : 0));
+	masks = lf_terrain_streams_build(w.woods, &streams);
+	g_assert_nonnull(masks);
+	g_assert_cmpuint(streams, >, 0);
+	at_coast = 0;
+	for (y = 1; y < LF_MAP_PIXEL_HEIGHT - 1; y++) {
+		for (x = 1; x < LF_MAP_PIXEL_WIDTH - 1; x++) {
+			guint8 m = masks[(gsize)y * LF_MAP_PIXEL_WIDTH + x];
+			gint d;
+
+			for (d = 0; d < 8; d++) {
+				if ((m & BIT[d]) == 0)
+					continue;
+				/* the neighbour links back */
+				g_assert_cmpuint(masks[(gsize)(y + DY[d]) * LF_MAP_PIXEL_WIDTH + x + DX[d]] &
+				                 BIT[(d + 4) % 8], !=, 0);
+			}
+			if (m != 0 && lf_woods_file_get_height_value(w.woods, x, y) <= LF_ROADS_WATER_HEIGHT)
+				at_coast++;
+		}
+	}
+	g_assert_cmpuint(at_coast, >, 0);
+	again = lf_terrain_streams_build(w.woods, NULL);
+	g_assert_cmpmem(masks, LF_MAP_PIXEL_WIDTH * LF_MAP_PIXEL_HEIGHT, again,
+	                LF_MAP_PIXEL_WIDTH * LF_MAP_PIXEL_HEIGHT);
+	world_close(&w);
+}
+
 int
 main(
 	int    argc,
@@ -605,6 +739,8 @@ main(
 	g_test_add_func("/world-look/grass-and-shore", test_grass_and_shore);
 	g_test_add_func("/world-look/water/dungeon", test_shaded_dungeon_water);
 	g_test_add_func("/world-look/lifetime", test_look_lifetime);
+	g_test_add_func("/world-look/river-water", test_river_water);
+	g_test_add_func("/world-look/streams-build", test_streams_build);
 
 	return g_test_run();
 }

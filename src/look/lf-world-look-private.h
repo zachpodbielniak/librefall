@@ -41,6 +41,23 @@ lf_world_look_draw_water(
 	const gfloat *eye
 );
 
+/*
+ * lf_world_look_river_water:
+ * gaps G8: the river water of a streamed pixel in the world look's draw
+ * order (rows from the north edge): @out_y gets the water's engine Y at
+ * each of the LF_TERRAIN_HEIGHTMAP_DIM squared samples (NaN outside the
+ * channel), @out_cells one flag per tile cell that holds water (its four
+ * corners in the channel, the water 5 cm above the ground at one of
+ * them).  Both NULL (and 0 returned) without water.  Returns the wet
+ * cells.
+ */
+guint
+lf_world_look_river_water(
+	LfTerrainSample  *sample,
+	gfloat          **out_y,
+	guint8          **out_cells
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_LOOK_PRIVATE_H */
