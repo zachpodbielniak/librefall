@@ -18,6 +18,7 @@
 #include <librefall.h>
 #include <libregnum.h>
 #include <math.h>
+#include <string.h>
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-blocks.h"
 #include "fixtures/lf-test-gltf.h"
@@ -597,6 +598,83 @@ test_flat_replacement(
  * metallic-gloss maps on its submesh and the U shifted, and carries a rig
  * that poses the clip.
  */
+/* gaps G8: COLOR_0 reaches the mesh's points, and the emissive map and
+ * factor (times its strength) its emission */
+static void
+test_colored_model(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) glb = NULL;
+	LfModelRegistry *registry;
+	LfMesh *mesh;
+	const guint8 *colors;
+	gfloat emission[3];
+	guint n_points;
+
+	(void)data;
+	glb = lf_tg_colored_glb();
+	lf_tg_write(f->models, "sign.glb", glb);
+	registry = lf_assets_get_model_registry(f->assets);
+	mesh = lf_model_registry_lookup(registry, "sign", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(mesh);
+	g_assert_cmpuint(lf_mesh_get_submesh_count(mesh), ==, 1);
+	(void)lf_mesh_get_submesh_points(mesh, 0, &n_points);
+	g_assert_cmpuint(n_points, ==, 6);
+
+	/* the first triangle is corners 0, 1, 2: red, green, blue */
+	colors = lf_mesh_get_submesh_colors(mesh, 0);
+	g_assert_nonnull(colors);
+	g_assert_cmpuint(colors[0], ==, 255);
+	g_assert_cmpuint(colors[1], ==, 0);
+	g_assert_cmpuint(colors[5], ==, 255);
+	g_assert_cmpuint(colors[10], ==, 255);
+	/* the second is 0, 2, 3: the last corner white at half alpha */
+	g_assert_cmpuint(colors[20], ==, 255);
+	g_assert_cmpuint(colors[23], ==, 128);
+
+	g_assert_true(lf_mesh_get_submesh_emission(mesh, 0, emission));
+	g_assert_cmpfloat_with_epsilon(emission[0], 2.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(emission[1], 1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(emission[2], 0.0f, EPS);
+	g_assert_nonnull(lf_mesh_get_submesh_map(mesh, 0, LF_MESH_MAP_EMISSION));
+}
+
+/* points added without colours to a coloured submesh are white, and the
+ * points before the first coloured face too */
+static void
+test_mesh_colors(void)
+{
+	LfMesh *mesh;
+	LfMeshPoint face[3];
+	guint8 rgba[12];
+	const guint8 *colors;
+	guint s;
+
+	mesh = lf_mesh_new(1, 1.0f);
+	s = lf_mesh_submesh_for_texture(mesh, 1, 2);
+	memset(face, 0, sizeof(face));
+	face[1].x = 1.0f;
+	face[2].y = 1.0f;
+	lf_mesh_add_face(mesh, s, face, 3);
+	g_assert_null(lf_mesh_get_submesh_colors(mesh, s));
+	memset(rgba, 10, sizeof(rgba));
+	lf_mesh_add_face_colored(mesh, s, face, rgba, 3);
+	lf_mesh_add_face(mesh, s, face, 3);
+	colors = lf_mesh_get_submesh_colors(mesh, s);
+	g_assert_nonnull(colors);
+	g_assert_cmpuint(colors[0], ==, 255);
+	g_assert_cmpuint(colors[11], ==, 255);
+	g_assert_cmpuint(colors[12], ==, 10);
+	g_assert_cmpuint(colors[23], ==, 10);
+	g_assert_cmpuint(colors[24], ==, 255);
+	g_assert_cmpuint(colors[35], ==, 255);
+	g_assert_false(lf_mesh_get_submesh_emission(mesh, s, NULL));
+	lf_mesh_unref(mesh);
+}
+
 static void
 test_rigged_model(
 	Fixture       *f,
@@ -840,6 +918,9 @@ main(
 	           fixture_teardown);
 	g_test_add("/m9-models/rigged", Fixture, NULL, fixture_setup, test_rigged_model,
 	           fixture_teardown);
+	g_test_add("/m9-models/colored", Fixture, NULL, fixture_setup, test_colored_model,
+	           fixture_teardown);
+	g_test_add_func("/m9-models/mesh-colors", test_mesh_colors);
 	g_test_add("/m9-models/malformed-fallback", Fixture, NULL, fixture_setup,
 	           test_malformed_fallback, fixture_teardown);
 

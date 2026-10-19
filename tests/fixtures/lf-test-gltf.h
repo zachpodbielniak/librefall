@@ -53,6 +53,17 @@ lf_tg_cube_glb(
 GBytes *
 lf_tg_rigged_glb(void);
 
+/*
+ * lf_tg_colored_glb:
+ *
+ * Gaps G8.  A 2 x 2 m quad with COLOR_0 (normalized u8 RGBA: red, green,
+ * blue, white at half alpha on its four corners), no texture coordinates,
+ * a white base colour and an emissive texture (an embedded 2x2 PNG) with
+ * emissiveFactor (1, 0.5, 0) at KHR_materials_emissive_strength 2.
+ */
+GBytes *
+lf_tg_colored_glb(void);
+
 /* writes @bytes to @dir/@name (creating @dir), asserting success */
 void
 lf_tg_write(

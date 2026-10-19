@@ -31,7 +31,9 @@ typedef struct {
 	guint     archive;
 	guint     record;
 	GrlImage *image;     /* own texture of a replacement material, nullable */
-	GrlImage *maps[LF_MESH_MAP_COUNT];  /* its normal, metallic-gloss and height maps (G8) */
+	GrlImage *maps[LF_MESH_MAP_COUNT];  /* its normal, metallic-gloss, height and emission maps (G8) */
+	gboolean  emits;     /* its own emission colour (glTF emissiveFactor, G8) */
+	gfloat    emission[3];
 	gchar    *material;  /* its key */
 	gboolean  cutout;
 	gboolean  window;    /* M14 (U14.3): window glass with its mask set */
@@ -272,6 +274,7 @@ image_material_for(
 		if (map != NULL)
 			mk.maps[k] = (GrlImage *)g_object_ref(map);
 	}
+	mk.emits = lf_mesh_get_submesh_emission(mesh, submesh, mk.emission);
 	mk.material = g_strdup(material);
 	mk.cutout = cutout;
 	g_array_append_val(self->keys, mk);
@@ -314,6 +317,7 @@ lf_model_batch_add_mesh(
 		g_autofree gfloat *normals = NULL;
 		g_autofree gfloat *texcoords = NULL;
 		g_autofree guint8 *colors = NULL;
+		const guint8 *point_colors;
 		GrlImage *image;
 		const gchar *material_key;
 		gboolean cutout;
@@ -363,12 +367,20 @@ lf_model_batch_add_mesh(
 		}
 
 		/* a replacement material's base colour, as vertex colours (the
-		 * batch keys chunks by texture alone) */
+		 * batch keys chunks by texture alone), times the points' own
+		 * colours (glTF COLOR_0, gaps G8) */
 		lf_mesh_get_submesh_color(mesh, s, rgba);
-		if (rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 || rgba[3] != 255) {
+		point_colors = lf_mesh_get_submesh_colors(mesh, s);
+		if (point_colors != NULL || rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 ||
+		    rgba[3] != 255) {
 			colors = g_new(guint8, (gsize)n_points * 4);
-			for (i = 0; i < n_points; i++)
-				memcpy(&colors[i * 4], rgba, 4);
+			for (i = 0; i < n_points; i++) {
+				guint c;
+
+				for (c = 0; c < 4; c++)
+					colors[i * 4 + c] = point_colors == NULL ? rgba[c] :
+					                    (guint8)(((guint)point_colors[i * 4 + c] * rgba[c] + 127u) / 255u);
+			}
 		}
 
 		if (!lrg_static_batch_add_mesh(self->batch, positions, normals, texcoords, colors,
@@ -499,8 +511,24 @@ lf_model_batch_upload(
 					lrg_static_batch_set_material_normal(self->batch, m, map);
 				else if (k == LF_MESH_MAP_METALLIC)
 					lrg_static_batch_set_material_metallic(self->batch, m, map);
+				else if (k == LF_MESH_MAP_EMISSION)
+					lrg_static_batch_set_material_emission(self->batch, m, map);
 				else
 					lrg_static_batch_set_material_height(self->batch, m, map);
+			}
+			/* glTF emission glows in its own colour (the map, or the
+			 * whole material without one, times emissiveFactor) */
+			if (mk->emits) {
+				GrlColor colour;
+				gfloat peak;
+
+				/* the colour's bytes carry the hue, the strength its peak */
+				peak = MAX(mk->emission[0], MAX(mk->emission[1], mk->emission[2]));
+				colour.r = (guint8)CLAMP(mk->emission[0] / peak * 255.0f + 0.5f, 0.0f, 255.0f);
+				colour.g = (guint8)CLAMP(mk->emission[1] / peak * 255.0f + 0.5f, 0.0f, 255.0f);
+				colour.b = (guint8)CLAMP(mk->emission[2] / peak * 255.0f + 0.5f, 0.0f, 255.0f);
+				colour.a = 255;
+				lrg_static_batch_set_material_emission_color(self->batch, m, &colour, peak);
 			}
 			continue;
 		}

@@ -603,8 +603,9 @@ resolve_material(
 
 	/* the other PBR slots (gaps G8): the normal map and the metallic-roughness
 	 * map (as metallic-gloss) go to the lit shader's material slots; the
-	 * occlusion map darkens a copy of the base colour.  Emissive maps are
-	 * not drawn (the lit shader's emission is the windows' glow). */
+	 * occlusion map darkens a copy of the base colour; the emissive map and
+	 * factor glow in the material's own colour (the static batch's own
+	 * emission colour, not the windows' shared glow). */
 	if (index >= 0) {
 		GrlImage *map;
 		gfloat metallic;
@@ -624,6 +625,17 @@ resolve_material(
 			gloss = metallic_gloss_image(map, metallic, roughness);
 			if (gloss != NULL)
 				lf_mesh_set_submesh_map(mesh, m->submesh, LF_MESH_MAP_METALLIC, gloss);
+		}
+		{
+			gfloat emissive[3];
+
+			slot = lrg_gltf_geometry_get_material_emissive_image(geometry, (guint)index, emissive);
+			if (emissive[0] > 0.0f || emissive[1] > 0.0f || emissive[2] > 0.0f) {
+				map = map_image(geometry, images, slot, path);
+				if (map != NULL)
+					lf_mesh_set_submesh_map(mesh, m->submesh, LF_MESH_MAP_EMISSION, map);
+				lf_mesh_set_submesh_emission(mesh, m->submesh, emissive);
+			}
 		}
 	}
 	return TRUE;
@@ -729,6 +741,7 @@ lf_model_registry_load_file(
 		const gfloat *positions;
 		const gfloat *normals;
 		const gfloat *uvs;
+		const guint8 *colors;
 		const guint32 *indices;
 		Material *m;
 		guint n_vertices;
@@ -739,6 +752,7 @@ lf_model_registry_load_file(
 		positions = lrg_gltf_geometry_get_positions(geometry, p, &n_vertices);
 		normals = lrg_gltf_geometry_get_normals(geometry, p);
 		uvs = lrg_gltf_geometry_get_texcoords(geometry, p);
+		colors = lrg_gltf_geometry_get_colors(geometry, p);   /* COLOR_0 (gaps G8) */
 		indices = lrg_gltf_geometry_get_indices(geometry, p, &n_indices);
 		material = lrg_gltf_geometry_get_primitive_material(geometry, p);
 		m = material >= 0 ? &materials[material] : &none;
@@ -816,7 +830,15 @@ lf_model_registry_load_file(
 					face[k].v = 0.0f;
 				}
 			}
-			lf_mesh_add_face(mesh, m->submesh, face, 3);
+			if (colors != NULL) {
+				guint8 rgba[12];
+
+				for (k = 0; k < 3; k++)
+					memcpy(&rgba[k * 4], &colors[corner[k] * 4], 4);
+				lf_mesh_add_face_colored(mesh, m->submesh, face, rgba, 3);
+			} else {
+				lf_mesh_add_face(mesh, m->submesh, face, 3);
+			}
 		}
 	}
 

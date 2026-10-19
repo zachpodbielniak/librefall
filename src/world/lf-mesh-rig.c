@@ -176,7 +176,10 @@ rebuild(
 		}
 		material = lrg_gltf_geometry_get_primitive_material(self->geometry, p);
 		if (!lrg_static_batch_add_mesh(self->batch, self->positions, self->normals,
-		                               self->texcoords, NULL, n_vertices, indices, n_indices, NULL,
+		                               self->texcoords,
+		                               /* gaps G8: COLOR_0 (NULL: white) */
+		                               lrg_gltf_geometry_get_colors(self->geometry, p),
+		                               n_vertices, indices, n_indices, NULL,
 		                               material >= 0 && (guint)material < self->n_materials ?
 		                               (guint)material : self->n_materials, 0, &error)) {
 			g_warning("rig: %s", error->message);

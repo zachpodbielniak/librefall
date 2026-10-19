@@ -19,7 +19,8 @@ G_BEGIN_DECLS
 #define LF_MESH_MAP_NORMAL   (0)
 #define LF_MESH_MAP_METALLIC (1)   /* metallic in red, smoothness in alpha */
 #define LF_MESH_MAP_HEIGHT   (2)
-#define LF_MESH_MAP_COUNT    (3)
+#define LF_MESH_MAP_EMISSION (3)   /* glTF emissiveTexture; its colour is the submesh's emission */
+#define LF_MESH_MAP_COUNT    (4)
 
 LfMesh *
 lf_mesh_new(
@@ -90,6 +91,50 @@ lf_mesh_get_submesh_map(
 	LfMesh *self,
 	guint   submesh,
 	guint   kind
+);
+
+/*
+ * lf_mesh_add_face_colored:
+ * gaps G8: lf_mesh_add_face() with a colour per point (@colors: 4 bytes,
+ * RGBA, per point; glTF COLOR_0).  The submesh keeps colours from then
+ * on; points added before or without colours are white.  The colours
+ * multiply the submesh's base colour and texture when drawn.
+ */
+void
+lf_mesh_add_face_colored(
+	LfMesh            *self,
+	guint              submesh,
+	const LfMeshPoint *points,
+	const guint8      *colors,
+	guint              n_points
+);
+
+/* the submesh's per-point colours (4 bytes a point), NULL when it has none */
+const guint8 *
+lf_mesh_get_submesh_colors(
+	LfMesh *self,
+	guint   submesh
+);
+
+/*
+ * lf_mesh_set_submesh_emission:
+ * gaps G8: the submesh's own emission colour (@rgb, linear 0 .. n; NULL or
+ * black for none): with an emission map (LF_MESH_MAP_EMISSION) the map
+ * times it glows, without one the whole submesh glows in it.
+ */
+void
+lf_mesh_set_submesh_emission(
+	LfMesh       *self,
+	guint         submesh,
+	const gfloat *rgb
+);
+
+/* whether the submesh emits; @out_rgb (3 floats, optional) gets the colour */
+gboolean
+lf_mesh_get_submesh_emission(
+	LfMesh *self,
+	guint   submesh,
+	gfloat *out_rgb
 );
 
 /* gaps G8: the moving glTF behind a rest-pose mesh; the mesh owns @rig */
