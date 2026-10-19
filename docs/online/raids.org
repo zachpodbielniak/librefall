@@ -182,7 +182,7 @@ All off or neutral by default; see [[file:server-admin.org][server-admin.org]] f
 * What is left
 
 - (Closed by the gaps unit G5: a company and a town raid's waves are a quarter archers and a quarter spellcasters, see "Town raids"; the plane's own Daedra scale with the raid; the plane burns red online too, =tests/test-online-world-game.c= checks =lf_gates_apply_look()= in the realm's plane.)  The watch and the gate's waves are the realm's ordinary foes of their mobiles;
-- a guest who left is paid nothing (no character, no mailbox);
+- a guest who left: (the gaps unit G5) its gold and loot are held for its next log-in with its guest token (=lf_server_world_hold_guest_award()=, through the realm's mail) for guest-token-seconds, and lost when it does not come back in that time or the server restarts;
 - exterior rooms show puppets only; no loot window, a raid's rewards are granted to the character directly;
 - a site's height outside is read from the terrain once (the first raid there, with the realm's data); without the data an administrator's height is used as given;
 - the tests' guests fight with master skills (100) so a classic body's misses do not decide a phase in time.

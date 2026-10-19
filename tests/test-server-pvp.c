@@ -1432,6 +1432,45 @@ first_gate(LfOnlineClient *client)
 	return 0;
 }
 
+/*
+ * The gaps unit G5: a siege's bots see its gates: an attacker bot whose
+ * way to its gate passes the other standing gate goes round it.
+ */
+static void
+test_bot_gates(void)
+{
+	LfOnlineClient *a;
+	Realm realm;
+	gchar **mates;
+	guint detours;
+	guint i;
+
+	realm_setup(&realm);
+	g_object_set(realm.config, "bots-enabled", TRUE, "pvp-bot-fill-seconds", 1u, "pvp-battleground-size", 2u,
+	             "pvp-battleground-seconds", 120u, "pvp-gate-health", 1000u, NULL);
+	realm_start(&realm);
+	a = player(&realm, LF_ONLINE_MODE_REGISTER, "ann", "Ann");
+	ask(&realm, a, LF_PVP_COMMAND_QUEUE, NULL, "siege", 0);
+	advance(&realm, 2.5);
+	g_assert_cmpuint(lf_server_pvp_get_match_count(pvp(&realm)), ==, 1);
+	g_assert_true(put(&realm, a, lf_server_pvp_get_match_room(pvp(&realm), "ann"), 0.0));
+	advance(&realm, 2.0);
+	mates = lf_server_pvp_list_match(pvp(&realm), "ann", 0u);
+	/* an attacker bot north of the gates: its gate (-4, -3) lies past the other (-4, 3) */
+	for (i = 0; mates[i] != NULL; i++) {
+		if (!lf_server_account_is_bot(mates[i]))
+			continue;
+		(void)lf_server_place_bot(realm.server, mates[i], NULL, -4.0, 0.0, 8.0, 0.0, NULL);
+		break;
+	}
+	g_assert_nonnull(mates[i]);
+	advance(&realm, 0.5);
+	(void)lf_server_pvp_get_bot_moves(pvp(&realm), NULL, &detours);
+	g_assert_cmpuint(detours, >, 0);
+	g_strfreev(mates);
+	realm_teardown(&realm);
+}
+
 static void
 test_siege(void)
 {
@@ -1581,6 +1620,33 @@ test_bots(void)
 	for (i = 0; i < 120 && count_prefix(heard_of(a)->world, "healed:") == 0; i++)
 		advance(&realm, 0.5);
 	g_assert_cmpuint(count_prefix(heard_of(a)->world, "healed:"), >, 0);
+	/* the gaps unit G5: the bots sidestep a player near them, and a rival
+	 * damage dealer or healer Ann walks up to backs off */
+	{
+		guint dodges;
+		guint kites;
+
+		dodges = lf_server_pvp_get_bot_moves(pvp(&realm), &kites, NULL);
+		g_assert_cmpuint(dodges, >, 0);
+		for (i = 0; i < 40 && kites == 0; i++) {
+			gdouble at[3];
+			guint r;
+
+			for (r = 0; rivals[r] != NULL; r++) {
+				LfBot *bot;
+
+				bot = lf_server_bots_get_bot(lf_server_get_bots(realm.server), rivals[r]);
+				if (bot != NULL && lf_bot_get_role(bot) != LF_BOT_ROLE_TANK &&
+				    lf_server_get_player_position(realm.server, rivals[r], at)) {
+					(void)move_to(&realm, a, at[0] + 1.0, at[1], at[2]);
+					break;
+				}
+			}
+			advance(&realm, 0.3);
+			(void)lf_server_pvp_get_bot_moves(pvp(&realm), &kites, NULL);
+		}
+		g_assert_cmpuint(kites, >, 0);
+	}
 	g_strfreev(mates);
 	g_strfreev(rivals);
 
@@ -2023,6 +2089,7 @@ main(
 	g_test_add_func("/online/pvp/siege-held", test_siege_held);
 	g_test_add_func("/online/pvp/bots", test_bots);
 	g_test_add_func("/online/pvp/fixed-points", test_fixed_points);
+	g_test_add_func("/online/pvp/bot-gates", test_bot_gates);
 	g_test_add_func("/online/pvp/bot-groups", test_bot_groups);
 	g_test_add_func("/online/pvp/seasons", test_seasons);
 	g_test_add_func("/online/pvp/character-v3", test_character_fixture);

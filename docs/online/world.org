@@ -31,7 +31,7 @@ Nothing a client says is trusted: every request is checked against the server's 
 
 ** Room plans
 
-When a room opens (=LfServer::room-opened=), the world asks its room source (=lf_server_world_set_room_source()=, the GInterface =LfServerRoomSource=) for the room's *plan*: what stands there when nobody has been there.  A plan is an =a{sv}= (=lf_server_room_source_build_plan()=):
+When a room opens (=LfServer::room-opened=; the gaps unit G5: or a player comes into a room whose simulation slept while the server kept the room open, =room_wake()=), the world asks its room source (=lf_server_world_set_room_source()=, the GInterface =LfServerRoomSource=) for the room's *plan*: what stands there when nobody has been there.  A plan is an =a{sv}= (=lf_server_room_source_build_plan()=):
 
 | Key | Type | What |
 |-----+------+------|
@@ -115,6 +115,8 @@ Every resurrection is at =death-spirit-health= percent (50) of the health and sp
 *Stones*: every running dungeon room has its entrance stone at the room's start, lit when the room runs, and checkpoint stones lit once a second where a living player stands 60 m from every stone (at most 48); =lf_server_world_add_stone()= lights more (a boss's).  A player coming into a dungeon room hears its stones (=stones=), and everybody in it hears a new one.  The stones live with the running room (rebuilt when it wakes: the entrance first).
 
 *Instances*: while a member's corpse lies in a group finder instance, the finder keeps the instance from closing for being empty (its lifetime still ends it), so the ghost can run back in; the client maps the dungeon to the instance while it is a member, and =rejoin= takes it in after a log-in.
+
+*Guests*: a guest has no stored character and no mailbox; the realm holds a guest's reward (the realm's letter of a raid or a finder run it was away for) in memory for guest-token-seconds and pays it at the guest's next log-in with its token (=lf_server_world_hold_guest_award()=, a signed reward receipt and a =mail= line "While you were away ..."); a guest who never comes back in that time, or a server restart, loses it.
 
 *State*: the character record's =spirit= section (v1, [[file:state.org][state.org]]) keeps the death across a log-out and a restart: a dead or ghost character logs in dead, told the death again (=state=); a section the server cannot read is skipped with a warning (the character lives).  A guest's death ends with its session.
 

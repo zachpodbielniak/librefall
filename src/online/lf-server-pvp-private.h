@@ -126,6 +126,16 @@ lf_server_pvp_get_match_point(
 	gdouble     *out
 );
 
+/* the gaps unit G5 (tests): the match bots' sidesteps against players,
+ * their backing off (*@out_kites) and their ways round a shut gate
+ * (*@out_detours) since the server started */
+guint
+lf_server_pvp_get_bot_moves(
+	LfServerPvp *self,
+	guint       *out_kites,
+	guint       *out_detours
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_PVP_PRIVATE_H */
