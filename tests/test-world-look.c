@@ -721,6 +721,62 @@ test_streams_build(void)
 	world_close(&w);
 }
 
+/* gaps G8: water tiles above the sea are drawn on their ground: a stream
+ * painted over a hillside (travel.streams) gives raised water cells at
+ * the tiles' own height; the sea's tiles do not */
+static void
+test_raised_water(void)
+{
+	World w;
+	gint x;
+	gint y;
+	guint total;
+
+	world_open(&w, FALSE);
+	/* a hillside band crossed by the streams' sources */
+	for (y = 0; y < LF_TL_WOODS_HEIGHT; y++)
+		for (x = 0; x < LF_TL_WOODS_WIDTH; x++)
+			lf_woods_file_set_height_value(w.woods, x, y,
+			                               (guint8)(x > 20 && y > 30 && y < 120 ? (x - 20) * 2 : 0));
+	total = 0;
+	for (y = 31; y < 119 && total == 0; y++) {
+		for (x = 30; x < 100 && total == 0; x++) {
+			g_autoptr(LfTerrainSampler) sampler = lf_terrain_sampler_new(w.woods, w.maps, w.blocks);
+			g_autoptr(LfTerrainSample) sample = NULL;
+			g_autoptr(GError) error = NULL;
+			g_autofree gfloat *wy = NULL;
+			g_autofree guint8 *cells = NULL;
+			const gfloat *heights;
+			gfloat scale;
+			gint k;
+			gint c;
+
+			lf_terrain_sampler_set_streams(sampler, TRUE);
+			sample = lf_terrain_sampler_sample(sampler, x, y, &error);
+			g_assert_no_error(error);
+			total = lf_world_look_raised_water(sample, &wy, &cells);
+			if (total == 0)
+				continue;
+			heights = lf_terrain_sample_get_heights(sample, NULL);
+			scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+			for (k = 0; k < LF_TERRAIN_TILEMAP_DIM; k++) {
+				for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++) {
+					if (cells[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] == 0)
+						continue;
+					/* the water lies on the tile's own ground, above the sea */
+					g_assert_cmpfloat_with_epsilon(wy[(gsize)k * HDIM + c],
+					                               heights[(gsize)(HDIM - 1 - k) * HDIM + c] * scale,
+					                               1e-3f);
+					g_assert_cmpfloat(wy[(gsize)k * HDIM + c], >,
+					                  LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample));
+				}
+			}
+		}
+	}
+	g_assert_cmpuint(total, >, 0);
+	world_close(&w);
+}
+
 int
 main(
 	int    argc,
@@ -741,6 +797,7 @@ main(
 	g_test_add_func("/world-look/lifetime", test_look_lifetime);
 	g_test_add_func("/world-look/river-water", test_river_water);
 	g_test_add_func("/world-look/streams-build", test_streams_build);
+	g_test_add_func("/world-look/raised-water", test_raised_water);
 
 	return g_test_run();
 }

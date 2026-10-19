@@ -58,6 +58,21 @@ lf_world_look_river_water(
 	guint8          **out_cells
 );
 
+/*
+ * lf_world_look_raised_water:
+ * gaps G8: adds to a pixel's river water (lf_world_look_river_water()'s
+ * arrays, created when NULL) the water tiles that lie more than 25 cm
+ * above the sea: a harbour in a town's flattened ground, a stream's tiles
+ * on a hillside.  Their water lies on the tile's own ground; a vertex a
+ * river already set keeps the river's level.  Returns the cells added.
+ */
+guint
+lf_world_look_raised_water(
+	LfTerrainSample  *sample,
+	gfloat          **inout_y,
+	guint8          **inout_cells
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_LOOK_PRIVATE_H */

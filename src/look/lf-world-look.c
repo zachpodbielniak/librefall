@@ -38,6 +38,7 @@
 #define HDIM_LOOK       (LF_TERRAIN_HEIGHTMAP_DIM)
 #define RIVER_MIN_DEPTH (0.05f)   /* metres of water a cell needs at one corner (G8) */
 #define RIVER_LIFT      (0.03f)   /* the river surface over its level, against z-fighting */
+#define RAISED_WATER_MARGIN (0.25f) /* water tiles this far over the sea are drawn on their ground (G8) */
 #define N_TILES         ((gsize)TDIM * TDIM)
 
 /* CLIMATE.PAK values (MapsFile.Climates) */
@@ -836,6 +837,9 @@ lf_world_look_pixel_loaded(
 	g_clear_pointer(&pixel->river_y, g_free);
 	g_clear_pointer(&pixel->river_cells, g_free);
 	(void)lf_world_look_river_water(sample, &pixel->river_y, &pixel->river_cells);
+	/* and the water tiles that lie above the sea: a harbour in a town's
+	 * flattened ground, a stream's tiles on a hillside */
+	(void)lf_world_look_raised_water(sample, &pixel->river_y, &pixel->river_cells);
 	self->serial++;
 }
 
@@ -1392,6 +1396,75 @@ lf_world_look_river_water(
 	*out_y = (gfloat *)g_steal_pointer(&y);
 	*out_cells = (guint8 *)g_steal_pointer(&cells);
 	return wet;
+}
+
+guint
+lf_world_look_raised_water(
+	LfTerrainSample  *sample,
+	gfloat          **inout_y,
+	guint8          **inout_cells
+){
+	const guint8 *tiles;
+	const gfloat *heights;
+	gfloat scale;
+	gfloat sea;
+	guint added;
+	gsize n_tiles;
+	gint k;
+	gint c;
+
+	g_return_val_if_fail(sample != NULL, 0);
+	g_return_val_if_fail(inout_y != NULL && inout_cells != NULL, 0);
+
+	tiles = lf_terrain_sample_get_tilemap(sample, &n_tiles);
+	heights = lf_terrain_sample_get_heights(sample, NULL);
+	if (tiles == NULL || heights == NULL || n_tiles != N_TILES)
+		return 0;
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	sea = LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample);
+	added = 0;
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat lowest;
+			gint corner;
+
+			/* draw order row k is the tilemap's row TDIM - 1 - k */
+			if ((tiles[(gsize)(TDIM - 1 - k) * TDIM + c] & LF_TERRAIN_TILE_RECORD_MASK) !=
+			    LF_TERRAIN_TILE_WATER)
+				continue;
+			lowest = G_MAXFLOAT;
+			for (corner = 0; corner < 4; corner++) {
+				gint ck = k + corner / 2;
+				gint cc = c + corner % 2;
+
+				lowest = MIN(lowest, heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale);
+			}
+			if (lowest <= sea + RAISED_WATER_MARGIN)
+				continue;   /* the sea's own water */
+			if (*inout_y == NULL) {
+				gsize i;
+
+				*inout_y = g_new(gfloat, (gsize)HDIM_LOOK * HDIM_LOOK);
+				for (i = 0; i < (gsize)HDIM_LOOK * HDIM_LOOK; i++)
+					(*inout_y)[i] = NAN;
+				*inout_cells = g_new0(guint8, N_TILES);
+			}
+			/* the water lies on the tile's own ground (a river's level wins) */
+			for (corner = 0; corner < 4; corner++) {
+				gint ck = k + corner / 2;
+				gint cc = c + corner % 2;
+				gsize at = (gsize)ck * HDIM_LOOK + (gsize)cc;
+
+				if (isnan((*inout_y)[at]))
+					(*inout_y)[at] = heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale;
+			}
+			if ((*inout_cells)[(gsize)k * TDIM + c] == 0) {
+				(*inout_cells)[(gsize)k * TDIM + c] = 1;
+				added++;
+			}
+		}
+	}
+	return added;
 }
 
 /*
