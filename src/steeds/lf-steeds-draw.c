@@ -42,6 +42,9 @@ typedef struct {
 	GHashTable        *wagons;     /* id -> LfWagonState: wheels and harness (gaps G8) */
 	gdouble            clock;
 	gint               frame;
+	gboolean           have_rider;     /* gaps G8: the rider's way, for a ridden wagon */
+	gfloat             rider_last[3];
+	gfloat             rider_yaw;
 } SteedsView;
 
 static void
@@ -170,6 +173,54 @@ puller_of(
 }
 
 void
+lf_steeds_set_rider_view(
+	LfSteeds *self,
+	gboolean  third_person,
+	gfloat    yaw
+){
+	g_return_if_fail(LF_IS_STEEDS(self));
+
+	self->view_third_person = third_person;
+	self->view_yaw = yaw;
+}
+
+void
+lf_steeds_rider_wagon_pose(
+	const gfloat *feet,
+	gfloat        yaw,
+	LfWagonSize   size,
+	gpointer      out_pose
+){
+	LfWagonPose *pose;
+	gfloat left[3];
+	gfloat right[3];
+	gfloat forward[2];
+	guint k;
+
+	g_return_if_fail(feet != NULL && out_pose != NULL);
+
+	pose = (LfWagonPose *)out_pose;
+	/* the rig looks along (sin yaw, cos yaw); the model's heading is
+	 * 0 north (-Z), 90 east (+X) */
+	forward[0] = sinf(yaw * (gfloat)G_PI / 180.0f);
+	forward[1] = cosf(yaw * (gfloat)G_PI / 180.0f);
+	memcpy(pose->feet, feet, sizeof(pose->feet));
+	pose->heading = 180.0f - yaw;
+	pose->size = size;
+	pose->ruined = FALSE;
+	/* move the wagon so its singletree lies behind the rider */
+	lf_wagon_model_hitch_points(pose, left, right);
+	for (k = 0; k < 3; k += 2) {
+		gfloat hitch;
+		gfloat want;
+
+		hitch = (left[k] + right[k]) * 0.5f;
+		want = feet[k] - forward[k / 2] * LF_STEEDS_RIDDEN_HITCH;
+		pose->feet[k] += want - hitch;
+	}
+}
+
+void
 lf_steeds_draw(
 	LfSteeds     *self,
 	LfAssets     *assets,
@@ -264,6 +315,45 @@ lf_steeds_draw(
 			position.y = feet[1];
 			position.z = feet[2];
 			lrg_billboard_batch_add(view->batch, material, &position, width, height);
+		}
+	}
+	/* gaps G8: in cart mode, seen from behind, the ridden wagon follows
+	 * the player with its harness on the horse under them */
+	if (self->view_third_person) {
+		LfSteed *wagon;
+		gfloat feet[3];
+
+		wagon = lf_steeds_find(self, self->active_wagon);
+		if (wagon != NULL && wagon->kind == LF_STEED_KIND_WAGON &&
+		    wagon->state == LF_STEED_STATE_RIDDEN && lf_steeds_player_outside(self, feet)) {
+			LfWagonPose pose;
+			LfWagonState *state;
+
+			/* the wagon trails the way the rider goes (the camera may
+			 * look elsewhere); standing still keeps the last way */
+			if (!view->have_rider) {
+				view->rider_yaw = self->view_yaw;
+				memcpy(view->rider_last, feet, sizeof(view->rider_last));
+				view->have_rider = TRUE;
+			} else {
+				gfloat dx = feet[0] - view->rider_last[0];
+				gfloat dz = feet[2] - view->rider_last[2];
+
+				if (dx * dx + dz * dz > 0.25f * 0.25f) {
+					view->rider_yaw = atan2f(dx, dz) * 180.0f / (gfloat)G_PI;
+					memcpy(view->rider_last, feet, sizeof(view->rider_last));
+				}
+			}
+			lf_steeds_rider_wagon_pose(feet, view->rider_yaw, wagon->size, &pose);
+			pose.ruined = wagon->condition <= 0.0;
+			state = (LfWagonState *)g_hash_table_lookup(view->wagons, GUINT_TO_POINTER(wagon->id));
+			if (state == NULL) {
+				state = g_new0(LfWagonState, 1);
+				g_hash_table_insert(view->wagons, GUINT_TO_POINTER(wagon->id), state);
+			}
+			lf_wagon_model_draw(&pose, state, feet, height, delta);
+		} else {
+			view->have_rider = FALSE;
 		}
 	}
 	if (!any_moving)

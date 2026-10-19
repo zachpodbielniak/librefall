@@ -1040,6 +1040,7 @@ Owned horses and wagons.  The model functions need a session (headless too) and,
 | =cargo(id)=, =cargo_weight(id)=, =capacity()= | the wagon's stacks, kilograms; the transport's wagon limit |
 | =open_yard(yard)=, =yard_take(index)= | the yard window; a row taken as a click and Take |
 | =open_holdings([cargo])=, =holdings_lines()= | the holdings window (the Cargo tab when true); its rows joined by ="\n"=, =nil= closed |
+| =ride(mode)= | =true=: the transport's mode (=foot=, =horse=, =cart=, =ship=; =lf_transport_set_mode()=), refusals raise (gaps G8) |
 
 ** lf.gear and the lf.items tier accessors (=src/scripting/lf-script-api-gear.c=, M11 U11.1; [[file:../items/tiers.org][items/tiers.org]])
 

@@ -30,6 +30,7 @@
  */
 
 #include "lf-game-private.h"
+#include "steeds/lf-steeds-private.h"
 #include "game/states/lf-states-private.h"
 #include "util/lf-perf-private.h"
 #include "look/lf-world-look-private.h"
@@ -1011,9 +1012,26 @@ lf_game_draw_world_scene(
 		if (lf_session_get_spell_cast(game->session) != NULL)
 			lf_spell_cast_draw(lf_session_get_spell_cast(game->session),
 			                   lf_session_get_assets(game->session), eye);
+		/* M10 (U10.3): the horses and wagons outside; gaps G8: inside the
+		 * lighting (the horses are lit) and before the water, so the sea
+		 * and the rivers reflect them */
+		if (lf_steeds_get_for_session(game->session) != NULL) {
+			gfloat yaw;
+
+			lf_camera_rig_get_look(game->rig, &yaw, NULL);
+			lf_steeds_set_rider_view(lf_steeds_get_for_session(game->session),
+			                         lf_camera_rig_get_mode(game->rig) == LF_CAMERA_MODE_THIRD_PERSON,
+			                         yaw);
+		}
+		if (lf_steeds_get_for_session(game->session) != NULL)
+			lf_steeds_draw(lf_steeds_get_for_session(game->session),
+			               lf_session_get_assets(game->session), eye,
+			               game->vr_eye_pass ? 0.0 :
+			               lf_session_get_fixed_dt(game->session) > 0.0 ?
+			               lf_session_get_fixed_dt(game->session) : 1.0 / 60.0);
 		lf_perf_end(LF_PERF_ACTORS);
 		/* gaps G8 (U14.3): the shaded sea, now that the monsters, the people,
-		 * the loot and the missiles are in the frame it captures */
+		 * the loot, the missiles and the steeds are in the frame it captures */
 		if (lf_game_get_world_look(game) != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR &&
 		    lf_world_get_overworld(world) != NULL)
 			(void)lf_world_look_draw_water(lf_game_get_world_look(game),
@@ -1036,13 +1054,6 @@ lf_game_draw_world_scene(
 		}
 		/* M13 (U13.9): items lying in the world */
 		lf_game_draw_world_activities(game, eye);
-		/* M10 (U10.3): the horses and wagons outside */
-		if (lf_steeds_get_for_session(game->session) != NULL)
-			lf_steeds_draw(lf_steeds_get_for_session(game->session),
-			               lf_session_get_assets(game->session), eye,
-			               game->vr_eye_pass ? 0.0 :
-			               lf_session_get_fixed_dt(game->session) > 0.0 ?
-			               lf_session_get_fixed_dt(game->session) : 1.0 / 60.0);
 		/* M11 (U11.1): the loot beams; (U11.5) the impact sprays */
 		lf_game_draw_world_m11(game, eye);
 		/* M13 (U13.1): the gather nodes */
