@@ -1323,6 +1323,9 @@ test_instance_failures(void)
 static void
 test_instance_expiry(void)
 {
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *room = NULL;
+	GVariant *record;
 	LfOnlineClient *a;
 	LfOnlineClient *b;
 	Realm realm;
@@ -1344,6 +1347,12 @@ test_instance_expiry(void)
 	lf_server_finder_advance(finder(&realm), 61.0);
 	step(&realm);
 	g_assert_cmpuint(lf_server_finder_get_instance_count(finder(&realm)), ==, 1);
+	/* its room's memory is written (as when the realm stops) */
+	room = g_strdup(lf_server_finder_get_instance_room(finder(&realm), account_of(a)));
+	lf_server_world_save_rooms(lf_server_get_world(realm.server));
+	record = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_ROOM, room, &error);
+	g_assert_no_error(error);
+	g_clear_pointer(&record, g_variant_unref);
 	/* nobody inside for a minute: it closes */
 	enter(&realm, a, OUTSIDE, 0.0);
 	lf_server_finder_advance(finder(&realm), 61.0);
@@ -1351,6 +1360,12 @@ test_instance_expiry(void)
 	g_assert_true(wait_heard(&realm, b, "events", "closed::expired"));
 	g_assert_true(wait_status(&realm, a, LF_FINDER_STATUS_IDLE));
 	g_assert_cmpuint(lf_server_finder_get_instance_count(finder(&realm)), ==, 0);
+	/* M19 integration: a closed instance leaves no room memory, then or later */
+	lf_server_world_save_rooms(lf_server_get_world(realm.server));
+	record = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_ROOM, room, &error);
+	g_assert_null(record);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
 	realm_teardown(&realm);
 }
 

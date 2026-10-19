@@ -2733,6 +2733,37 @@ world_record_key(
 	return NULL;
 }
 
+gboolean
+lf_server_store_remove_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+){
+	g_autoptr(GError) local = NULL;
+	g_autofree gchar *key = NULL;
+	const SectionInfo *sections;
+	guint64 *revision;
+
+	g_return_val_if_fail(LF_IS_SERVER_STORE(self), FALSE);
+
+	sections = NULL;
+	key = world_record_key(kind, name, &sections, error);
+	if (key == NULL)
+		return FALSE;
+	revision = (guint64 *)g_hash_table_lookup(self->revisions, key);
+	if (!lrg_mmo_store_remove(self->store, key, revision != NULL ? *revision : 0, &local)) {
+		if (g_error_matches(local, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)) {
+			g_hash_table_remove(self->revisions, key);
+			return TRUE;
+		}
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "server store: %s: %s", key, local->message);
+		return FALSE;
+	}
+	g_hash_table_remove(self->revisions, key);
+	return TRUE;
+}
+
 GVariant *
 lf_server_store_load_record(
 	LfServerStore       *self,

@@ -1363,6 +1363,8 @@ close_instance(
 	tell_instance(self, inst, LF_FINDER_EVENT_CLOSED, NULL, why, 0);
 	/* the table may have closed it already (lrg_mmo_instances_expire()) */
 	lrg_mmo_instances_close(self->table, id);
+	/* M19 integration: a closed instance leaves no room memory behind */
+	lf_server_world_forget_room(lf_server_get_world(self->server), room);
 	g_hash_table_remove(self->by_room, room);
 	g_hash_table_remove(self->instances, &id);
 	/* the instance's bots go with it */

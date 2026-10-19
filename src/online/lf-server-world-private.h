@@ -64,6 +64,14 @@ lf_server_world_send_realm_mail(
 	GError        **error
 );
 
+/* M19 integration: the room @key's memory is deleted and never written
+ * again (a closed group finder instance) */
+void
+lf_server_world_forget_room(
+	LfServerWorld *self,
+	const gchar   *key
+);
+
 /* U19.1: writes the memory of every running room (the server stops) */
 void
 lf_server_world_save_rooms(LfServerWorld *self);

@@ -444,6 +444,27 @@ lf_server_store_load_record(
 );
 
 /**
+ * lf_server_store_remove_record:
+ * @self: an #LfServerStore
+ * @kind: a shared world record kind (U17.1's and later)
+ * @name: (nullable): the record's name (the room key of a room record)
+ * @error: return location for a #GError
+ *
+ * M19 integration: deletes the record (lrg_mmo_store_remove(), at the
+ * revision this store read or wrote, or whatever it has when it was
+ * never read): a closed group finder instance leaves no room memory.
+ *
+ * Returns: %TRUE when removed or when there was none
+ */
+gboolean
+lf_server_store_remove_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+);
+
+/**
  * lf_server_store_save_records:
  * @self: an #LfServerStore
  * @n: how many records

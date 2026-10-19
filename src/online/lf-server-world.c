@@ -313,6 +313,7 @@ struct _LfServerWorld {
 	LfWorldTime         *clock;
 	gdouble              clock_frac;
 	GHashTable          *sims;        /* room key -> Sim* */
+	GHashTable          *forgotten;   /* M19 integration: room keys whose memory is never kept (closed instances) */
 	GHashTable          *characters;  /* account -> Character* */
 	GPtrArray           *schedules;   /* Schedule* */
 	GPtrArray           *pending;     /* Pending*: undelivered letters */
@@ -2290,8 +2291,9 @@ sim_remember(
 	GVariantDict sections;
 
 	/* a room with nothing of its own (an empty sim that only carried a
-	 * fight's missiles or a raid's transient foes) leaves no memory */
-	if (sim_is_empty(sim))
+	 * fight's missiles or a raid's transient foes) leaves no memory, nor
+	 * does a forgotten one (a closed instance) */
+	if (sim_is_empty(sim) || g_hash_table_contains(self->forgotten, sim->key))
 		return;
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
@@ -7629,6 +7631,21 @@ lf_server_world_save(
 }
 
 void
+lf_server_world_forget_room(
+	LfServerWorld *self,
+	const gchar   *key
+){
+	g_autoptr(GError) error = NULL;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(key != NULL);
+
+	g_hash_table_add(self->forgotten, g_strdup(key));
+	if (!lf_server_store_remove_record(lf_server_get_store(self->server), LF_SERVER_RECORD_ROOM, key, &error))
+		g_warning("online server: the memory of %s stays: %s", key, error->message);
+}
+
+void
 lf_server_world_save_rooms(LfServerWorld *self)
 {
 	GHashTableIter iter;
@@ -7757,6 +7774,7 @@ lf_server_world_finalize(GObject *object)
 	g_clear_object(&self->templates);
 	g_clear_object(&self->clock);
 	g_clear_pointer(&self->sims, g_hash_table_unref);
+	g_clear_pointer(&self->forgotten, g_hash_table_unref);
 	g_clear_pointer(&self->characters, g_hash_table_unref);
 	g_clear_pointer(&self->schedules, g_ptr_array_unref);
 	g_clear_pointer(&self->pending, g_ptr_array_unref);
@@ -7817,6 +7835,7 @@ static void
 lf_server_world_init(LfServerWorld *self)
 {
 	self->sims = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, sim_free);
+	self->forgotten = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->characters = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, character_free);
 	self->schedules = g_ptr_array_new_with_free_func(schedule_free);
 	self->pending = g_ptr_array_new_with_free_func(pending_free);
