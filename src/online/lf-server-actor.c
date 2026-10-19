@@ -253,6 +253,17 @@ request(
 	world = actor_world(self);
 	if (world == NULL || !self->driven)
 		return FALSE;
+	/* the gaps batch 2 integration: the realm's own word on the bot's
+	 * death, not the mirror's (synced at the start of the bots' tick): a
+	 * bot slain since in the same tick (another's spell, a burning foe)
+	 * asks nothing the realm would refuse as "you are dead" */
+	{
+		LfServerVitals vitals;
+
+		if (action != LF_WORLD_ACTION_CHARACTER && action != LF_WORLD_ACTION_INSPECT &&
+		    lf_server_world_get_vitals(world, self->account, &vitals) && vitals.dead)
+			return FALSE;
+	}
 	payload = g_variant_ref_sink(g_variant_new("(ytsu)", (guint8)action, target,
 	                                           text != NULL ? text : "", number));
 	before = self->refusals;
