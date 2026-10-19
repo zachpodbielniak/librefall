@@ -1412,6 +1412,7 @@ The session's law (=LfLaw=).  Regions default to the player's; item ids are uids
 | =breach(faction)= | boolean | a breach of the guild's rules |
 | =stolen(uid)=, =mark_stolen(uid)=, =stolen_count()= | boolean; boolean; integer | |
 | =fence_price(uid)=, =fence(uid)= | integer; integer | the gold paid, -1 when refused |
+| =wares()=, =buy_ware(index)= | string; boolean | gaps (G10): the fences' stock, one ="name\tprice"= line a piece (oldest first); buys piece =index= (0-based) at a fence, =false= (the reason said) when refused |
 | =confiscate()= | integer | the stacks the court takes |
 | =venue()= | =none=, =temple=, =palace=, =fence= | where the player stands |
 | =lines()= | string | the law page's lines, ="\n"= joined |

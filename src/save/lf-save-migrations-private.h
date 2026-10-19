@@ -92,7 +92,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */
 #define LF_SAVE_VERSION_LIVING         (2)   /* living/lf-living.c (U13.6; 2: the damage of plundered towns, U13.11) */
 #define LF_SAVE_VERSION_SURVIVAL       (1)   /* survival/lf-survival.c (U13.7) */
-#define LF_SAVE_VERSION_LAW            (1)   /* crime/lf-law.c (U13.8) */
+#define LF_SAVE_VERSION_LAW            (2)   /* crime/lf-law.c (U13.8); 2: the fences' stock (gaps) */
 #define LF_SAVE_VERSION_ACTIVITIES     (3)   /* activities/lf-activities.c (U13.9); 2: the world items' states at layout 3 (M21); 3: the games in play (gaps) */
 #define LF_SAVE_VERSION_ATMOSPHERE     (1)   /* world/lf-atmosphere.c (U14.2) */
 #define LF_SAVE_VERSION_SEA            (1)   /* sea/lf-sea.c (U15.1) */

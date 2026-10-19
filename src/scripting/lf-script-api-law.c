@@ -39,6 +39,10 @@
  *   stolen_count() -> int
  *   fence_price(uid) -> int
  *   fence(uid) -> int                 the gold paid, -1 when refused
+ *   wares() -> string                 gaps: the fences' stock, one
+ *                                     "name<TAB>price" line a piece
+ *   buy_ware(index) -> bool           gaps: buys piece @index (0-based);
+ *                                     false (and the reason said) when refused
  *   confiscate() -> int               stacks the court takes
  *   venue() -> string                 "none", "temple", "palace", "fence"
  *   lines() -> string                 the law page's lines, "\n" joined
@@ -570,6 +574,55 @@ HOST(host_fence_price)
 	return TRUE;
 }
 
+/* gaps (G10): lf.law.wares() -> "name\tprice" lines */
+HOST(host_wares)
+{
+	g_autoptr(GString) out = NULL;
+	LfSession *session;
+	LfLaw *law;
+	guint i;
+
+	(void)scripting;
+	(void)args;
+	law = require_law(user_data, "lf.law.wares", n_args, 0, 0, &session, error);
+	if (law == NULL)
+		return FALSE;
+	out = g_string_new(NULL);
+	for (i = 0; i < lf_law_get_fence_stock_count(law); i++) {
+		g_autofree gchar *name = lf_item_get_name(lf_law_get_fence_stock_item(law, i));
+
+		g_string_append_printf(out, "%s%s\t%d", i > 0 ? "\n" : "", name, lf_law_get_fence_stock_price(law, i));
+	}
+	lf_script_return_string(return_value, out->str);
+	return TRUE;
+}
+
+/* gaps (G10): lf.law.buy_ware(index) -> bool */
+HOST(host_buy_ware)
+{
+	g_autoptr(GError) local = NULL;
+	LfSession *session;
+	gdouble index;
+	LfLaw *law;
+
+	(void)scripting;
+	law = require_law(user_data, "lf.law.buy_ware", n_args, 1, 1, &session, error);
+	if (law == NULL || !lf_script_require_number("lf.law.buy_ware", args, 0, &index, error))
+		return FALSE;
+	if (index < 0.0 || !lf_law_buy_fenced(law, session, (guint)index, &local)) {
+		if (local != NULL && !g_error_matches(local, LF_ERROR, LF_ERROR_NOT_ALLOWED)) {
+			g_propagate_error(error, g_steal_pointer(&local));
+			return FALSE;
+		}
+		if (local != NULL)
+			lf_session_post_message(session, local->message);
+		lf_script_return_boolean(return_value, FALSE);
+		return TRUE;
+	}
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
 HOST(host_fence)
 {
 	g_autoptr(GPtrArray) items = NULL;
@@ -702,6 +755,8 @@ const LfHostFunction lf_script_api_law_functions[] = {
 	{ "lf_law_stolen_count", host_stolen_count },
 	{ "lf_law_fence_price", host_fence_price },
 	{ "lf_law_fence", host_fence },
+	{ "lf_law_wares", host_wares },
+	{ "lf_law_buy_ware", host_buy_ware },
 	{ "lf_law_confiscate", host_confiscate },
 	{ "lf_law_venue", host_venue },
 	{ "lf_law_lines", host_lines },

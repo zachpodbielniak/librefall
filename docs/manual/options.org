@@ -709,6 +709,7 @@ Law and standing beyond Daggerfall's crime and court ([[file:../crime/law.org][c
 | =law.stolen-goods= | =true= | boolean | Stolen items are marked: merchants refuse them, fences buy them, a guilty verdict takes them (M13) |
 | =law.report-chance= | =25= | 0 .. 100 | Percent chance a merchant offered stolen goods reports a theft (M13) |
 | =law.fence-rate= | =50= | 1 .. 100 | Percent of a shop's price a fence pays for stolen goods (M13) |
+| =law.fence-markup= | =200= | 100 .. 1000 | A fence sells the stolen goods it bought for this percent of what it paid (gaps) |
 | =law.guild-probation= | =true= | boolean | A breach of a guild's rules is probation first, expulsion on a second breach (M13) |
 | =law.probation-effects= | =false= | boolean | With =law.guild-probation=: while you are on probation with a guild it withholds its services (training, the spellmaker, the potion and item makers, its trade) until the probation ends (gaps) |
 | =law.probation-days= | =14= | 1 .. 365 | Days a guild probation lasts (M13) |

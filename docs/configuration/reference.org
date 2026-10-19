@@ -556,3 +556,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.parkour-cracks= | boolean | =false= |  | With the free climb, a hand in a crack (a seam or a recess in the face, an inside corner) rests the grip and climbs a little faster (Parkour-Arc's crack scans) (gaps) |
 | =enhancements.parkour-eave-shimmy= | boolean | =false= |  | Hanging from an eave, Left and Right shimmy along its edge (up and down a rake) until it ends (gaps) |
 | =enhancements.parkour-wall-run= | boolean | =false= |  | A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by Jumping; Jump kicks off it (gaps) |
+| =law.fence-markup= | integer | =200= | 100 .. 1000 | A fence sells the stolen goods it bought for this percent of what it paid (gaps) |

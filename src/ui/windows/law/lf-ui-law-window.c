@@ -33,13 +33,16 @@ enum {
 	ACT_FENCE,
 	ACT_PREVIOUS,
 	ACT_NEXT,
-	ACT_CLOSE
+	ACT_CLOSE,
+	ACT_WARE,
+	ACT_BUY
 };
 
 typedef struct {
 	GStrv  lines;
 	guint  page;
 	gchar *status;
+	guint  ware;    /* gaps (G10): the fence's piece the Buy button buys */
 } LawState;
 
 static void
@@ -124,6 +127,11 @@ refresh(LfUiWindows *w)
 	                                venue == LF_LAW_VENUE_PALACE));
 	lf_ui_win_set_shown(w, LF_UI_LAW_WINDOW_NAME "Fence",
 	                    enabled && (anywhere || venue == LF_LAW_VENUE_FENCE));
+	/* gaps (G10): the fence's own stock: Ware picks a piece, Buy buys it */
+	lf_ui_win_set_shown(w, LF_UI_LAW_WINDOW_NAME "Ware", enabled && (anywhere || venue == LF_LAW_VENUE_FENCE) &&
+	                                                     lf_law_get_fence_stock_count(law) > 0);
+	lf_ui_win_set_shown(w, LF_UI_LAW_WINDOW_NAME "Buy", enabled && (anywhere || venue == LF_LAW_VENUE_FENCE) &&
+	                                                    lf_law_get_fence_stock_count(law) > 0);
 	lf_ui_win_set_shown(w, LF_UI_LAW_WINDOW_NAME "Previous", state->page > 0);
 	lf_ui_win_set_shown(w, LF_UI_LAW_WINDOW_NAME "Next", state->page + 1 < pages);
 }
@@ -185,6 +193,126 @@ fence_all(
 	return lf_law_fence(law, session, items, out_gold, error);
 }
 
+/* --- gaps (G10): the pardon asked for in words --- */
+
+typedef struct {
+	GWeakRef ui;
+	gint     region;
+} PardonAsk;
+
+static void
+pardon_ask_free(gpointer data)
+{
+	PardonAsk *ask;
+
+	ask = (PardonAsk *)data;
+	g_weak_ref_clear(&ask->ui);
+	g_free(ask);
+}
+
+/* button 0 pays; anything else declines */
+static void
+on_pardon_answered(
+	gint     button_index,
+	gpointer user_data
+){
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	PardonAsk *ask;
+	LfUiWindows *w;
+	LawState *state;
+	LfLaw *law;
+
+	ask = (PardonAsk *)user_data;
+	ui = (LfUiManager *)g_weak_ref_get(&ask->ui);
+	w = ui != NULL ? lf_ui_windows_state_peek(ui) : NULL;
+	session = w != NULL ? lf_ui_windows_get_session(w) : NULL;
+	law = session != NULL ? lf_law_get_for_session(session) : NULL;
+	state = ui != NULL ? law_state(ui) : NULL;
+	if (law == NULL || state == NULL)
+		return;
+	if (button_index != 0)
+		set_status(state, "You keep your gold, and your banishment.");
+	else if (lf_law_buy_pardon(law, session, ask->region, &error))
+		set_status(state, "You are pardoned.");
+	else
+		set_status(state, error->message);
+	if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_LAW))
+		refresh(w);
+}
+
+/*
+ * ask_pardon:
+ * Gaps (G10, U13.8): a pardon is no longer a button press.  In a palace
+ * the magistrate, in a temple the priest (anywhere else, law.services-
+ * anywhere, a clerk) reads the banishment and names the price; the box's
+ * Pay buys the pardon (lf_law_buy_pardon(), which checks the venue and the
+ * gold again), Not now leaves it.  Nothing to pardon is said at once.
+ */
+static gboolean
+ask_pardon(
+	LfUiWindows  *w,
+	LfLaw        *law,
+	LfSession    *session,
+	GError      **error
+){
+	static const gchar *const answers[] = { "Pay", "Not now", NULL };
+	g_autofree gchar *first = NULL;
+	g_autofree gchar *second = NULL;
+	const gchar *lines[3];
+	const gchar *name;
+	const gchar *who;
+	PardonAsk *ask;
+	LfLawVenue venue;
+	gint region;
+	gint price;
+
+	region = pardon_region(law, session);
+	if (region < 0 || lf_law_get_banishment_days(law, region) == 0.0) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You are not banished from there.");
+		return FALSE;
+	}
+	price = lf_law_get_pardon_price(law, region);
+	name = lf_maps_file_get_region_name((guint)region);
+	venue = lf_law_get_venue(law, session);
+	who = venue == LF_LAW_VENUE_PALACE ? "The magistrate" : venue == LF_LAW_VENUE_TEMPLE ? "The priest" : "The clerk";
+	first = g_strdup_printf("%s reads the writ of your banishment from %s.", who, name != NULL ? name : "the region");
+	second = venue == LF_LAW_VENUE_TEMPLE
+	         ? g_strdup_printf("\"The gods forgive, and the crown listens to them, for %d gold. Will you give it?\"", price)
+	         : g_strdup_printf("\"The crown will lift it for %d gold. Will you pay?\"", price);
+	lines[0] = first;
+	lines[1] = second;
+	lines[2] = NULL;
+	ask = g_new0(PardonAsk, 1);
+	g_weak_ref_init(&ask->ui, w->ui);
+	ask->region = region;
+	lf_ui_message_box_show(w->ui, lines, answers, on_pardon_answered, ask, pardon_ask_free);
+	return TRUE;
+}
+
+/* the status line naming the fence's chosen piece */
+static void
+show_ware(
+	LawState *state,
+	LfLaw    *law
+){
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *text = NULL;
+	LfItem *item;
+
+	if (lf_law_get_fence_stock_count(law) == 0) {
+		set_status(state, "The fence has nothing for sale.");
+		return;
+	}
+	state->ware %= lf_law_get_fence_stock_count(law);
+	item = lf_law_get_fence_stock_item(law, state->ware);
+	name = lf_item_get_name(item);
+	text = g_strdup_printf("For sale (%u of %u): %s, %d gold.", state->ware + 1, lf_law_get_fence_stock_count(law),
+	                       name, lf_law_get_fence_stock_price(law, state->ware));
+	set_status(state, text);
+}
+
 static void
 law_action(
 	LfUiWindows *w,
@@ -231,8 +359,21 @@ law_action(
 		set_status(state, done ? "You serve the temple; your penance is accepted." : NULL);
 		break;
 	case ACT_PARDON:
-		done = lf_law_buy_pardon(law, session, pardon_region(law, session), &error);
-		set_status(state, done ? "You are pardoned." : NULL);
+		/* gaps (G10): asked in words; the box's answer buys it */
+		done = ask_pardon(w, law, session, &error);
+		set_status(state, NULL);
+		break;
+	case ACT_WARE:
+		state->ware++;
+		show_ware(state, law);
+		done = TRUE;
+		break;
+	case ACT_BUY:
+		if (lf_law_get_fence_stock_count(law) > 0)
+			state->ware %= lf_law_get_fence_stock_count(law);
+		done = lf_law_buy_fenced(law, session, state->ware, &error);
+		if (done)
+			show_ware(state, law);
 		break;
 	case ACT_FENCE:
 		done = fence_all(law, session, &gold, &error);
@@ -346,9 +487,12 @@ build(
 		button(w, panel, LF_UI_LAW_WINDOW_NAME "Deed", "Deed", 56.0f, 34.0f, ACT_DEED, &local);
 		button(w, panel, LF_UI_LAW_WINDOW_NAME "Pardon", "Pardon", 94.0f, 40.0f, ACT_PARDON, &local);
 		button(w, panel, LF_UI_LAW_WINDOW_NAME "Fence", "Fence", 138.0f, 36.0f, ACT_FENCE, &local);
+		/* gaps (G10): the fence's wares, between the pages and Close */
+		button(w, panel, LF_UI_LAW_WINDOW_NAME "Ware", "Ware", 230.0f, 22.0f, ACT_WARE, &local);
+		button(w, panel, LF_UI_LAW_WINDOW_NAME "Buy", "Buy", 254.0f, 16.0f, ACT_BUY, &local);
 		button(w, panel, LF_UI_LAW_WINDOW_NAME "Previous", "<", 186.0f, 18.0f, ACT_PREVIOUS, &local);
 		button(w, panel, LF_UI_LAW_WINDOW_NAME "Next", ">", 208.0f, 18.0f, ACT_NEXT, &local);
-		button(w, panel, LF_UI_LAW_WINDOW_NAME "Close", "Close", 264.0f, 48.0f, ACT_CLOSE, &local);
+		button(w, panel, LF_UI_LAW_WINDOW_NAME "Close", "Close", 272.0f, 40.0f, ACT_CLOSE, &local);
 	}
 	if (local != NULL || root == NULL) {
 		root = lf_ui_manager_get_frame(w->ui, LF_UI_LAW_WINDOW_NAME);

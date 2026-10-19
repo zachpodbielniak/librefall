@@ -792,6 +792,35 @@ activities_2_to_3(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
+/*
+ * Gaps (G10): law 1 -> 2.
+ *
+ * The section gained "stock": the stolen goods the fences bought, kept
+ * for sale (item states with what was paid).  A version 1 save never had
+ * a stock: the step adds the empty list and raises the state's own
+ * "version" to 2; the rest is copied as it is.
+ */
+static GVariant *
+law_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	GVariantDict dict;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	if (!g_variant_dict_contains(&dict, "stock"))
+		g_variant_dict_insert_value(&dict, "stock", g_variant_new_array(G_VARIANT_TYPE("(vi)"), NULL, 0));
+	g_variant_dict_insert(&dict, "version", "u", (guint32)2);
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -828,6 +857,7 @@ static const SectionStep section_steps[] = {
 	/* the gaps unit (G10) */
 	{ LF_STEEDS_SAVE_SECTION, 3, "every steed gains its rarity, common (steeds, gaps)", steeds_3_to_4, "a{sv}" },
 	{ LF_ACTIVITIES_SAVE_SECTION, 2, "the games in play: none (activities, gaps)", activities_2_to_3, "a{sv}" },
+	{ LF_LAW_SAVE_SECTION, 1, "the fences' stock: empty (law, gaps)", law_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

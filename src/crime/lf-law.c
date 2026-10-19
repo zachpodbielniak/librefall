@@ -97,6 +97,8 @@ struct _LfLaw {
 	LawRegion    regions[LF_REGION_COUNT];
 	GHashTable  *probation;   /* faction id -> guint64 * end */
 	GHashTable  *stolen;      /* guint64 * uid -> region */
+	GPtrArray   *stock;       /* gaps (G10): LfItem the fences bought, oldest first, at most LF_LAW_FENCE_STOCK */
+	GArray      *stock_paid;  /* gint: what the fence paid for each */
 
 	/* the community service (at most one) */
 	gboolean     serving;
@@ -310,6 +312,8 @@ lf_law_finalize(GObject *object)
 	self = LF_LAW(object);
 	g_hash_table_unref(self->probation);
 	g_hash_table_unref(self->stolen);
+	g_ptr_array_unref(self->stock);
+	g_array_unref(self->stock_paid);
 	G_OBJECT_CLASS(lf_law_parent_class)->finalize(object);
 }
 
@@ -343,6 +347,8 @@ lf_law_init(LfLaw *self)
 {
 	self->probation = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 	self->stolen = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->stock = g_ptr_array_new_with_free_func(g_object_unref);
+	self->stock_paid = g_array_new(FALSE, FALSE, sizeof(gint));
 	clear_regions(self);
 	self->was_region = -1;
 }
@@ -355,6 +361,8 @@ lf_law_reset(LfLaw *self)
 	clear_regions(self);
 	g_hash_table_remove_all(self->probation);
 	g_hash_table_remove_all(self->stolen);
+	g_ptr_array_set_size(self->stock, 0);
+	g_array_set_size(self->stock_paid, 0);
 	self->serving = FALSE;
 	self->service_region = -1;
 	self->service_hours = 0.0;
@@ -1604,10 +1612,19 @@ lf_law_fence(
 	}
 	for (i = 0; i < held->len; i++) {
 		LfItem *item;
+		gint paid;
 
 		item = LF_ITEM(g_ptr_array_index(held, i));
+		paid = lf_law_get_fence_price(self, session, item);
 		lf_law_clear_stolen(self, item);
 		lf_item_collection_remove(lf_entity_get_items(player), item);
+		/* gaps (G10): the fence keeps what it bought, for sale (the oldest goes) */
+		g_ptr_array_add(self->stock, g_object_ref(item));
+		g_array_append_val(self->stock_paid, paid);
+		while (self->stock->len > LF_LAW_FENCE_STOCK) {
+			g_ptr_array_remove_index(self->stock, 0);
+			g_array_remove_index(self->stock_paid, 0);
+		}
 	}
 	lf_entity_set_gold(player, lf_entity_get_gold(player) + total);
 	{
@@ -1618,6 +1635,91 @@ lf_law_fence(
 	}
 	if (out_gold != NULL)
 		*out_gold = total;
+	emit_changed(self);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* the fence's stock (gaps, G10)                                        */
+/* ------------------------------------------------------------------ */
+
+guint
+lf_law_get_fence_stock_count(LfLaw *self)
+{
+	g_return_val_if_fail(LF_IS_LAW(self), 0);
+	return self->stock->len;
+}
+
+LfItem *
+lf_law_get_fence_stock_item(
+	LfLaw *self,
+	guint  index
+){
+	g_return_val_if_fail(LF_IS_LAW(self), NULL);
+	return index < self->stock->len ? LF_ITEM(g_ptr_array_index(self->stock, index)) : NULL;
+}
+
+gint
+lf_law_get_fence_stock_price(
+	LfLaw *self,
+	guint  index
+){
+	gint markup;
+	gint paid;
+
+	g_return_val_if_fail(LF_IS_LAW(self), -1);
+	if (index >= self->stock->len)
+		return -1;
+	markup = 200;
+	if (self->config != NULL)
+		g_object_get(self->config, "law-fence-markup", &markup, NULL);
+	paid = g_array_index(self->stock_paid, gint, index);
+	return MAX(1, (gint)(((gint64)paid * markup + 99) / 100));
+}
+
+gboolean
+lf_law_buy_fenced(
+	LfLaw      *self,
+	LfSession  *session,
+	guint       index,
+	GError    **error
+){
+	g_autoptr(LfItem) item = NULL;
+	LfEntity *player;
+	LfItem *held;
+	gint price;
+	gint region;
+
+	g_return_val_if_fail(LF_IS_LAW(self), FALSE);
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (!law_on(self, "law-stolen-goods"))
+		return refuse(error, "law: fences need law.enabled and law.stolen-goods");
+	if (lf_law_get_venue(self, session) != LF_LAW_VENUE_FENCE && !config_bool(self, "law-services-anywhere"))
+		return refuse(error, "There is no fence here.");
+	if (index >= self->stock->len)
+		return refuse(error, "The fence has nothing like that.");
+	player = player_of(session);
+	price = lf_law_get_fence_stock_price(self, index);
+	if (player == NULL || lf_entity_get_gold(player) < price)
+		return refuse(error, "You do not have the gold for that.");
+	if (lf_entity_get_items(player) == NULL)
+		return refuse(error, "You cannot carry that.");
+	item = (LfItem *)g_object_ref(g_ptr_array_index(self->stock, index));
+	g_ptr_array_remove_index(self->stock, index);
+	g_array_remove_index(self->stock_paid, index);
+	lf_entity_set_gold(player, lf_entity_get_gold(player) - price);
+	held = lf_item_collection_add(lf_entity_get_items(player), item);
+	/* fenced goods are still somebody's: marked stolen where they were bought */
+	region = lf_crime_get_player_region(session);
+	lf_law_mark_stolen(self, held != NULL ? held : item, region >= 0 ? region : 0);
+	{
+		g_autofree gchar *name = lf_item_get_name(item);
+		g_autofree gchar *text = g_strdup_printf("You buy %s from the fence for %d gold.", name, price);
+
+		post(session, text);
+	}
 	emit_changed(self);
 	return TRUE;
 }
@@ -2112,10 +2214,12 @@ lf_law_save_state(LfLaw *self)
 	GVariantBuilder service;
 	GVariantBuilder probation;
 	GVariantBuilder stolen;
+	GVariantBuilder stock;
 	GHashTableIter iter;
 	gpointer key;
 	gpointer value;
 	gint region;
+	guint i;
 
 	g_return_val_if_fail(LF_IS_LAW(self), NULL);
 
@@ -2159,6 +2263,14 @@ lf_law_save_state(LfLaw *self)
 	g_variant_builder_add(&builder, "{sv}", "service", g_variant_builder_end(&service));
 	g_variant_builder_add(&builder, "{sv}", "probation", g_variant_builder_end(&probation));
 	g_variant_builder_add(&builder, "{sv}", "stolen", g_variant_builder_end(&stolen));
+	/* gaps (G10, version 2): the fences' stock, the item states with what was paid */
+	g_variant_builder_init(&stock, G_VARIANT_TYPE("a(vi)"));
+	for (i = 0; i < self->stock->len; i++) {
+		g_autoptr(GVariant) item = lf_item_save_state(LF_ITEM(g_ptr_array_index(self->stock, i)));
+
+		g_variant_builder_add(&stock, "(vi)", item, g_array_index(self->stock_paid, gint, i));
+	}
+	g_variant_builder_add(&builder, "{sv}", "stock", g_variant_builder_end(&stock));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -2201,6 +2313,9 @@ lf_law_restore_state(
 	g_autoptr(GVariant) stolen = NULL;
 	g_autoptr(GHashTable) probation_table = NULL;
 	g_autoptr(GHashTable) stolen_table = NULL;
+	g_autoptr(GVariant) stock = NULL;
+	g_autoptr(GPtrArray) stock_items = NULL;
+	g_autoptr(GArray) stock_paid = NULL;
 	LawRegion fresh[LF_REGION_COUNT];
 	GVariantIter iter;
 	guint32 version;
@@ -2239,7 +2354,8 @@ lf_law_restore_state(
 	    !lookup_list(state, "deeds", "a(it)", &deeds, error) ||
 	    !lookup_list(state, "service", "a(iidt)", &service, error) ||
 	    !lookup_list(state, "probation", "a(it)", &probation, error) ||
-	    !lookup_list(state, "stolen", "a(ti)", &stolen, error))
+	    !lookup_list(state, "stolen", "a(ti)", &stolen, error) ||
+	    !lookup_list(state, "stock", "a(vi)", &stock, error))
 		return FALSE;
 
 	memset(fresh, 0, sizeof(fresh));
@@ -2331,8 +2447,43 @@ lf_law_restore_state(
 		g_hash_table_replace(stolen_table, uid, GINT_TO_POINTER(valid_region(region)));
 	}
 
+	/* gaps (G10): the fences' stock (items need the session's templates) */
+	stock_items = g_ptr_array_new_with_free_func(g_object_unref);
+	stock_paid = g_array_new(FALSE, FALSE, sizeof(gint));
+	if (g_variant_n_children(stock) > LF_LAW_FENCE_STOCK) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "law: more than %d pieces in the fences' stock",
+		            LF_LAW_FENCE_STOCK);
+		return FALSE;
+	}
+	g_variant_iter_init(&iter, stock);
+	{
+		GVariant *item_state;
+		gint paid;
+
+		while (g_variant_iter_next(&iter, "(vi)", &item_state, &paid)) {
+			g_autoptr(GVariant) owned = item_state;
+			LfItemTemplateTable *templates;
+			LfItem *item;
+
+			templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
+			if (templates == NULL || paid < 0) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "law: the fences' stock cannot be read here");
+				return FALSE;
+			}
+			item = lf_item_new_from_state(templates, owned, error);
+			if (item == NULL)
+				return FALSE;
+			g_ptr_array_add(stock_items, item);
+			g_array_append_val(stock_paid, paid);
+		}
+	}
+
 	/* --- then applied --- */
 	memcpy(self->regions, fresh, sizeof(fresh));
+	g_ptr_array_unref(self->stock);
+	self->stock = g_steal_pointer(&stock_items);
+	g_array_unref(self->stock_paid);
+	self->stock_paid = g_steal_pointer(&stock_paid);
 	g_hash_table_unref(self->probation);
 	self->probation = g_steal_pointer(&probation_table);
 	g_hash_table_unref(self->stolen);

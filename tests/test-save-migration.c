@@ -2033,6 +2033,96 @@ test_v2_activities_games(
 }
 
 /*
+ * test_v2_law_fence:
+ * Gaps (G10): law 1 -> 2.  tests/fixtures/saves/v2/law-fence.yaml holds a
+ * version 1 law section (a bounty of 120 for theft in region 17, uid 4
+ * marked stolen there).  Loading it runs the step: the bounty and the mark
+ * stay, the fences' stock is empty; the next save writes law 2 with an
+ * empty "stock".  A piece fenced afterwards is in the stock through a save
+ * and a load, and can be bought back (marked stolen again).
+ */
+static void
+test_v2_law_fence(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) sections = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) stock = NULL;
+	g_autoptr(GPtrArray) pieces = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *name = NULL;
+	LfItemCollection *items;
+	LfEntity *player;
+	LfItem *lamp;
+	LfLaw *law;
+	gint gold;
+	guint32 version;
+
+	(void)data;
+	start_game(f);
+	law = lf_law_get_for_session(f->session);
+	g_assert_nonnull(law);
+	install_fixture(f->dir, 2, "law-fence", "law-fence");
+	g_assert_true(lf_save_game_load(f->save, "law-fence", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_law_get_bounty(law, 17), ==, 120);
+	g_assert_cmpuint(lf_law_get_fence_stock_count(law), ==, 0);
+
+	g_assert_true(lf_save_game_save(f->save, "law-fence", LF_SAVE_KIND_MANUAL, "Hot Goods", &error));
+	g_assert_no_error(error);
+	path = slot_file(f->dir, "law-fence");
+	g_assert_cmpuint(file_section_version(path, LF_LAW_SAVE_SECTION), ==, 2);
+	sections = read_section(path, "sections");
+	state = g_variant_lookup_value(sections, LF_LAW_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(state);
+	g_assert_true(g_variant_lookup(state, "version", "u", &version));
+	g_assert_cmpuint(version, ==, 2);
+	stock = g_variant_lookup_value(state, "stock", G_VARIANT_TYPE("a(vi)"));
+	g_assert_nonnull(stock);
+	g_assert_cmpuint(g_variant_n_children(stock), ==, 0);
+
+	/* a piece fenced, saved, loaded and bought back */
+	g_object_set(f->world.config, "law-enabled", TRUE, "law-stolen-goods", TRUE, "law-services-anywhere", TRUE, NULL);
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	items = lf_entity_get_items(player);
+	lamp = lf_item_collection_find(items, 1);
+	g_assert_nonnull(lamp);
+	name = lf_item_get_name(lamp);
+	lf_law_mark_stolen(law, lamp, 17);
+	pieces = g_ptr_array_new();
+	g_ptr_array_add(pieces, lamp);
+	g_assert_true(lf_law_fence(law, f->session, pieces, &gold, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_law_get_fence_stock_count(law), ==, 1);
+	g_assert_true(lf_save_game_save(f->save, "law-fence", LF_SAVE_KIND_MANUAL, "Hot Goods", &error));
+	g_assert_no_error(error);
+	lf_law_reset(law);
+	g_assert_cmpuint(lf_law_get_fence_stock_count(law), ==, 0);
+	g_assert_true(lf_save_game_load(f->save, "law-fence", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_law_get_fence_stock_count(law), ==, 1);
+	{
+		g_autofree gchar *back = lf_item_get_name(lf_law_get_fence_stock_item(law, 0));
+
+		g_assert_cmpstr(back, ==, name);
+	}
+	g_assert_cmpint(lf_law_get_fence_stock_price(law, 0), >=, gold);
+	lf_entity_set_gold(LF_ENTITY(lf_session_get_player(f->session)), 0);
+	g_assert_false(lf_law_buy_fenced(law, f->session, 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	lf_entity_set_gold(LF_ENTITY(lf_session_get_player(f->session)), 10000);
+	g_assert_true(lf_law_buy_fenced(law, f->session, 0, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_law_get_fence_stock_count(law), ==, 0);
+	g_assert_false(lf_law_buy_fenced(law, f->session, 0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+}
+
+/*
  * test_v2_steeds_rarity:
  * Gaps (G10): steeds 3 -> 4.  tests/fixtures/saves/v2/steeds-rarity.yaml
  * holds a version 3 steeds section (a horse bonded to 100 and a wagon,
@@ -2479,6 +2569,7 @@ main(
 	ADD("/save-migration/v2/sea-gaps", test_v2_sea_gaps);
 	ADD("/save-migration/v2/steeds-rarity", test_v2_steeds_rarity);
 	ADD("/save-migration/v2/activities-games", test_v2_activities_games);
+	ADD("/save-migration/v2/law-fence", test_v2_law_fence);
 
 #undef ADD
 	return g_test_run();

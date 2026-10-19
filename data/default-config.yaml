@@ -860,6 +860,8 @@ law:
   services-anywhere: false
   # With law.guild-probation: while you are on probation with a guild it withholds its services (training, the spellmaker, the potion and item makers, its trade) until the probation ends (gaps)
   probation-effects: false
+  # A fence sells the stolen goods it bought for this percent of what it paid (gaps) [100 .. 1000]
+  fence-markup: 200
 
 activities:
   # Bounty boards: every other bulletin board of a town posts kill and fetch bounties for gold and reputation (M13)

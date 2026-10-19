@@ -694,6 +694,7 @@ enum {
 	PROP_ENH_PARKOUR_CRACKS,
 	PROP_ENH_PARKOUR_EAVE_SHIMMY,
 	PROP_ENH_PARKOUR_WALL_RUN,
+	PROP_LAW_FENCE_MARKUP,
 
 	N_PROPS
 };
@@ -6636,6 +6637,15 @@ lf_config_class_init(LfConfigClass *klass)
 		"A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by "
 		"Jumping; Jump kicks off it (gaps)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:law-fence-markup:
+	 *
+	 * What a fence asks for its stock.
+	 */
+	properties[PROP_LAW_FENCE_MARKUP] = g_param_spec_int("law-fence-markup", NULL,
+		"A fence sells the stolen goods it bought for this percent of what it paid (gaps)",
+		100, 1000, 200, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 
