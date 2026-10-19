@@ -256,6 +256,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	/* M21 (U21.2): appearances collected and applied */
 	case LF_HOOK_APPEARANCE_UNLOCKED:
 	case LF_HOOK_TRANSMOG_APPLIED:
+	/* M21 (U21.3): an item tooltip was assembled */
+	case LF_HOOK_ITEM_TOOLTIP:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

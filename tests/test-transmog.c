@@ -1925,6 +1925,64 @@ test_script(
 	g_assert_true(lf_transmog_is_hidden_item(t->world.config, helm));
 }
 
+/*
+ * test_tooltip_section:
+ * M21 integration (U21.2 -> U21.3): the item tooltips' built-in
+ * "appearance" section says what lf_transmog_describe_item() says:
+ * "Appearance not collected" for a helm on the ground, "Appearance
+ * collected" once it is in the pack, nothing on the worn item shown
+ * beside the hovered one, nothing with transmog.enabled off.
+ */
+static gboolean
+tooltip_has(
+	LfItemTooltips *service,
+	LfSession      *session,
+	LfItem         *item,
+	gboolean        comparison,
+	const gchar    *text
+){
+	g_autoptr(LfTooltipContext) context = NULL;
+	g_autoptr(LrgTooltip) tooltip = NULL;
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	context = lf_tooltip_context_new(session, item, LF_TOOLTIP_SOURCE_INVENTORY);
+	lf_tooltip_context_set_comparison(context, comparison);
+	tooltip = lf_item_tooltips_build(service, context, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(tooltip);
+	for (i = 0; i < lrg_tooltip_get_n_lines(tooltip); i++) {
+		const gchar *left;
+
+		left = lrg_tooltip_line_get_left(lrg_tooltip_get_line(tooltip, i));
+		if (g_strcmp0(left, text) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+test_tooltip_section(
+	Tm            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfItem) helm = NULL;
+	LfItemTooltips *service;
+
+	(void)data;
+	service = lf_item_tooltips_attach(t->session);
+	g_assert_nonnull(service);
+	helm = make_armor(t, ARMOR_HELM, PLATE_STEEL);
+	g_assert_true(tooltip_has(service, t->session, helm, FALSE, "Appearance not collected"));
+	g_assert_false(tooltip_has(service, t->session, helm, FALSE, "Appearance collected"));
+	lf_item_collection_add(pack_of(t), helm);
+	g_assert_true(tooltip_has(service, t->session, helm, FALSE, "Appearance collected"));
+	g_assert_false(tooltip_has(service, t->session, helm, TRUE, "Appearance collected"));
+	g_object_set(lf_session_get_config(t->session), "transmog-enabled", FALSE, NULL);
+	g_assert_false(tooltip_has(service, t->session, helm, FALSE, "Appearance collected"));
+	g_assert_false(tooltip_has(service, t->session, helm, FALSE, "Appearance not collected"));
+}
+
 int
 main(
 	int    argc,
@@ -1954,6 +2012,7 @@ main(
 	ADD_TM("/transmog/windows", test_windows);
 	ADD_SHOP("/transmog/windows/shopkeeper-button", test_shopkeeper_button);
 	ADD_TM("/transmog/script", test_script);
+	ADD_TM("/transmog/tooltip-section", test_tooltip_section);
 
 #undef ADD_TM
 #undef ADD_SHOP

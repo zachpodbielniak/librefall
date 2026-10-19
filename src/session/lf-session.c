@@ -1832,6 +1832,8 @@ create_m7(LfSession *self)
 	/* M21 (U21.2): the appearance collection and transmogrification (save
 	 * section "transmog", the profile's appearances.yaml, transmog.*) */
 	lf_transmog_attach(self);
+	/* M21 (U21.3): the item tooltip sections and the item-tooltip hook */
+	lf_item_tooltips_attach(self);
 }
 
 /*

@@ -345,6 +345,10 @@ G_BEGIN_DECLS
  *   (broadcast; M21 U21.2, docs/items/transmog.org)
  * @LF_HOOK_TRANSMOG_APPLIED: an item's look was changed, reset or hidden at
  *   a transmogrifier (broadcast; M21 U21.2)
+ * @LF_HOOK_ITEM_TOOLTIP: an item's tooltip was assembled; handlers add,
+ *   replace or remove lines through lf.tooltip or
+ *   lf_item_tooltips_get_building() (broadcast; M21 U21.3,
+ *   docs/mods/tooltips.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -604,6 +608,9 @@ typedef enum {
 	/* M21 (U21.2): appearance collection and transmog */
 	LF_HOOK_APPEARANCE_UNLOCKED,
 	LF_HOOK_TRANSMOG_APPLIED,
+
+	/* M21 (U21.3): item tooltips */
+	LF_HOOK_ITEM_TOOLTIP,
 
 	LF_HOOK_LAST
 } LfHookPoint;

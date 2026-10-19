@@ -114,6 +114,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =harpoon= | unbound (throw a harpoon at the sea serpent in reach of your ship, with =bigcontent.serpents=; the realm's harpoon while you play on one; M19) |
 | =collections= | unbound (the appearance collection window: every look you have collected, by slot, with a preview on the paper doll; with =transmog.enabled=; M21) |
 | =transmog= | unbound (the transmog window while you stand in a tailor's, an armourer's or a weapon smith's, or anywhere with =transmog.anywhere=; the shopkeepers' counter has a button for it; with =transmog.enabled=; M21) |
+| =item-tooltip-compare= | unbound (hold it, or Shift, while resting on an item with =ui.item-tooltips= on to show what is worn beside it; a pad button can be bound to it; M21) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

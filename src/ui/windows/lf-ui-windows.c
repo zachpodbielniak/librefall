@@ -1712,7 +1712,9 @@ lf_ui_windows_install(
 		/* M15 (U15.3) */
 		LF_UI_HARBOURMASTER_WINDOW_NAME,
 		/* M21 (U21.2) */
-		LF_UI_COLLECTIONS_WINDOW_NAME, LF_UI_TRANSMOG_WINDOW_NAME
+		LF_UI_COLLECTIONS_WINDOW_NAME, LF_UI_TRANSMOG_WINDOW_NAME,
+		/* M21 (U21.3) */
+		LF_UI_ITEM_TOOLTIP_NAME
 	};
 	g_autoptr(GError) local = NULL;
 	LfUiWindows *w;
@@ -1811,7 +1813,9 @@ lf_ui_windows_install(
 	    /* M15 (U15.3): the harbourmaster's window, the cabin's locker */
 	    !lf_ui_captain_install(ui, session, &local) ||
 	    /* M21 (U21.2): the appearance collection and the transmog window */
-	    !lf_ui_transmog_install(ui, session, &local)) {
+	    !lf_ui_transmog_install(ui, session, &local) ||
+	    /* M21 (U21.3): the item tooltip overlay (ui.item-tooltips) */
+	    !lf_ui_item_tooltip_install(ui, session, &local)) {
 		for (i = 0; i < G_N_ELEMENTS(roots); i++) {
 			LfUiFrame *partial;
 

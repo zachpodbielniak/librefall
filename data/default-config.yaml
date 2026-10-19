@@ -364,6 +364,8 @@ ui:
   shield-widget: false
   # Show the condition of the readied weapon (and shield) beside the first-person view
   weapon-widget: false
+  # Show a World of Warcraft style tooltip while the pointer rests on an item in the inventory, the paper doll, the loot window, shops and the action bars: the name in its tier colour, slot and kind, damage or armour, material, durability, enchantments, requirements in red, weight, stack and value, and with the compare key held (Shift, or the item-tooltip-compare action) the equipped item beside it with green and red deltas; mods add lines (lf.tooltip); off keeps the classic info box (M21)
+  item-tooltips: false
 
 enhancements:
   # Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting)

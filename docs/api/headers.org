@@ -770,6 +770,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =sandbox/lf-sandbox.h= | [[file:../sandbox/sandbox.org][sandbox/sandbox.org]] |
 | =ui/windows/sea/lf-ui-sea.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
 | =sea/lf-naval.h= | [[file:../sea/naval.org][sea/naval.org]] |
+| =tooltip/lf-tooltip-provider.h= | [[file:../items/tooltips.org][items/tooltips.org]] |
+| =tooltip/lf-item-tooltips.h= | [[file:../items/tooltips.org][items/tooltips.org]] |
+| =ui/windows/tooltip/lf-ui-item-tooltip.h= | [[file:../items/tooltips.org][items/tooltips.org]] |
 | =captain/lf-sea-objective.h= | [[file:../sea/captain.org][sea/captain.org]] |
 | =captain/lf-sea-trade.h= | [[file:../sea/captain.org][sea/captain.org]] |
 | =captain/lf-sea-contract.h= | [[file:../sea/captain.org][sea/captain.org]] |

@@ -607,6 +607,7 @@ show_list(
 			if (button != NULL) {
 				lf_ui_button_set_enabled(LF_UI_BUTTON(button), FALSE);
 				lf_ui_magic_set_button_text(w, row, NULL);
+				lf_ui_item_tooltip_unbind(button);
 			}
 			if (icon != NULL)
 				lf_ui_frame_hide(icon);
@@ -616,6 +617,26 @@ show_list(
 		}
 		if (button != NULL)
 			lf_ui_button_set_enabled(LF_UI_BUTTON(button), TRUE);
+
+		/* M21 (U21.3): the WoW style tooltip, with the price this trade will use */
+		if (button != NULL) {
+			gboolean selling;
+			gboolean buying;
+
+			selling = !remote && (state->mode == LF_TRADE_MODE_SELL || state->mode == LF_TRADE_MODE_SELL_MAGIC);
+			buying = remote && state->mode == LF_TRADE_MODE_BUY;
+			if ((selling || buying) && shop != NULL)
+				lf_ui_item_tooltip_bind(button, item,
+				                        buying ? LF_TOOLTIP_SOURCE_SHOP_BUY : LF_TOOLTIP_SOURCE_SHOP_SELL,
+				                        buying ? "Buy Price" : "Sell Price",
+				                        lf_trade_get_price(session, item, state->mode,
+				                                           lf_shop_get_quality(shop),
+				                                           lf_shop_get_guild_faction(shop)));
+			else
+				lf_ui_item_tooltip_bind(button, item,
+				                        remote ? LF_TOOLTIP_SOURCE_SHOP_BUY : LF_TOOLTIP_SOURCE_SHOP_SELL,
+				                        NULL, -1);
+		}
 
 		/* the repair's time: hours left or done */
 		due = remote && state->mode == LF_TRADE_MODE_REPAIR && shop != NULL ?

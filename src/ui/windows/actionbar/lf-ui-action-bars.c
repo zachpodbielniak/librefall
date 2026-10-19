@@ -735,6 +735,18 @@ update_slot(
 			                               g_ascii_strtoull(id, NULL, 10));
 		button_name = slot_name(bar, index, NULL);
 		lf_ui_gear_border_show(w, button_name, item);
+		/* M21 (U21.3): an item on the bar shows its tooltip */
+		{
+			LfUiFrame *slot_button;
+
+			slot_button = lf_ui_manager_get_frame(ui, button_name);
+			if (slot_button != NULL) {
+				if (item != NULL)
+					lf_ui_item_tooltip_bind(slot_button, item, LF_TOOLTIP_SOURCE_ACTION_BAR, NULL, -1);
+				else
+					lf_ui_item_tooltip_unbind(slot_button);
+			}
+		}
 	}
 
 	/* --- the shades --- */

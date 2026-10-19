@@ -97,6 +97,9 @@ struct _LfGame {
 	LfControlsFrame  frame_controls;   /* this frame's, from pre_update */
 	gboolean         pad_pointer;      /* the pad has the UI pointer */
 	gfloat           pad_pointer_at[2];
+	/* M21 (U21.3): a pointer a script holds (lf.ui.hover), in screen pixels */
+	gboolean         script_pointer;
+	gfloat           script_pointer_at[2];
 	guint            pad_clicks_down;  /* ui-click .. ui-middle-click bits */
 	/* M21 (U21.1): the controller watch, the real gamepad source it reads,
 	 * the rumble hook, and the offer waiting for the UI (lf-game-pad.c) */

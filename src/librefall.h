@@ -765,6 +765,11 @@
 #include "transmog/lf-transmog.h"
 #include "ui/windows/transmog/lf-ui-transmog.h"
 
+/* M21 (U21.3): WoW style item tooltips, extensible by mods */
+#include "tooltip/lf-tooltip-provider.h"
+#include "tooltip/lf-item-tooltips.h"
+#include "ui/windows/tooltip/lf-ui-item-tooltip.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

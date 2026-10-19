@@ -593,6 +593,8 @@ enum {
 	PROP_SEA_DETAILED_SHIPS,
 	PROP_SEA_OCEAN_HOLES,
 	PROP_SEA_OPEN_OCEAN,
+	/* ui: (M21, U21.3) */
+	PROP_UI_ITEM_TOOLTIPS,
 
 	/* online: (M16 U16.1, the online feature's connection) */
 	PROP_ONLINE_SERVER,
@@ -6085,6 +6087,20 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_TRANSMOG_ANYWHERE] = g_param_spec_boolean("transmog-anywhere", NULL,
 		"The transmog window opens anywhere (its key, lf.transmog.open()), not only at the tailors' "
 		"and armourers' counters (M21)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ui-item-tooltips:
+	 *
+	 * World of Warcraft style item tooltips (M21, U21.3).
+	 */
+	properties[PROP_UI_ITEM_TOOLTIPS] = g_param_spec_boolean("ui-item-tooltips", NULL,
+		"Show a World of Warcraft style tooltip while the pointer rests on an item in the "
+		"inventory, the paper doll, the loot window, shops and the action bars: the name in "
+		"its tier colour, slot and kind, damage or armour, material, durability, enchantments, "
+		"requirements in red, weight, stack and value, and with the compare key held (Shift, "
+		"or the item-tooltip-compare action) the equipped item beside it with green and red "
+		"deltas; mods add lines (lf.tooltip); off keeps the classic info box (M21)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

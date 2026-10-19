@@ -1,0 +1,32 @@
+# tooltip-extras/mod.yaml - a built-in example mod: extra item tooltip lines
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Built in (data/mods): off until switched on.  See docs/mods/tooltips.org
+# and docs/mods/builtin-mods.org.  Needs ui.item-tooltips.
+
+id: tooltip-extras
+name: "Tooltip extras"
+version: "0.1.0"
+author: "Zach Podbielniak"
+description: "Adds the vendor price per kilogram, an appearance placeholder and an optional price-first order to the WoW style item tooltips."
+type: script
+entry_point: main.lua
+
+settings:
+  - name: value-per-weight
+    type: bool
+    default: true
+    label: "Value per kilogram"
+    description: "A line under the price: the gold the stack is worth for each kilogram it weighs."
+  - name: appearance
+    type: bool
+    default: false
+    label: "Appearance line"
+    description: "A line for worn gear: Appearance not collected (the placeholder for the appearance collection)."
+  - name: price-first
+    type: bool
+    default: false
+    label: "Price first"
+    description: "Moves the price section above the item's name."

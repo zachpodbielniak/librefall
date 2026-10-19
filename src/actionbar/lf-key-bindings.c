@@ -161,6 +161,8 @@ static const struct {
 	/* M21 (U21.2): unbound (the appearance collection, the transmogrifier) */
 	{ "collections", "Appearance collection", "interface" },
 	{ "transmog", "Transmogrifier", "interface" },
+	/* M21 (U21.3): unbound; Shift holds the comparison already, this is the seam for a pad button */
+	{ "item-tooltip-compare", "Hold to compare an item tooltip with what is worn", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

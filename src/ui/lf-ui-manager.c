@@ -84,7 +84,9 @@ static const LfUiWidgetType widget_types[] = {
 	{ "AutomapView", lf_ui_automap_view_get_type },
 	/* M10 (U10.1): the map sheets */
 	{ "MapView", lf_ui_map_view_get_type },
-	{ "HeldMapView", lf_ui_held_map_view_get_type }
+	{ "HeldMapView", lf_ui_held_map_view_get_type },
+	/* M21 (U21.3): the item tooltip overlay */
+	{ "ItemTooltip", lf_ui_item_tooltip_frame_get_type }
 };
 
 /* --- argument bags --- */

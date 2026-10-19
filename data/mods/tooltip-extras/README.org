@@ -1,0 +1,13 @@
+#+title: tooltip-extras
+#+description: Example mod: extra lines in the WoW style item tooltips
+#+authors: Zach Podbielniak
+#+categories: librefall mods
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+A built-in example of the tooltip hooks ([[file:../../../docs/mods/tooltips.org][docs/mods/tooltips.org]]).  Switch it on in the Mods page (or =mods.builtin-enabled: [tooltip-extras]=) with =ui.item-tooltips= on.
+
+- value per kilogram: a grey line under the price, added with =lf.tooltip.insert_after("price", ...)=;
+- appearance placeholder: "Appearance not collected" on worn gear; the =lf.transmog.describe= check is the seam the appearance collection (U21.2) fills, and since the M21 integration the built-in =appearance= section gives that line itself, so the mod adds none when it is there;
+- price first: =lf.tooltip.set_section_priority("price", 60)= moves a built-in section.
