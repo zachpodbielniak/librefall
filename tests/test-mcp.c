@@ -590,6 +590,69 @@ test_tools_async(
 	g_assert_true(json_object_get_boolean_member(json_object_get_object_member(outcome, "result"), "arrived"));
 }
 
+/* the game's own registry (U22.1's control layer): every listed command
+ * is a tool, and a command runs on the synthetic session through MCP */
+static void
+test_game_registry(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfControl) control = NULL;
+	g_autoptr(GPtrArray) commands = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(McpToolResult) status = NULL;
+	g_autoptr(McpToolResult) vitals = NULL;
+	g_autoptr(JsonNode) parsed = NULL;
+	g_autoptr(JsonNode) health = NULL;
+	g_auto(GStrv) names = NULL;
+	GList *tools;
+	guint i;
+	Wait wait = { NULL };
+
+	(void)data;
+	control = lf_control_new(f->world.config, f->world.hooks);
+	lf_control_set_session(control, f->session);
+	lf_mcp_server_set_registry(f->mcp, lf_control_get_registry(control));
+
+	/* --- tools/list: the two MCP tools and one per listed command --- */
+	commands = lrg_command_registry_list(lf_control_get_registry(control), FALSE);
+	g_assert_cmpuint(commands->len, >, 20);
+	names = lf_mcp_server_list_tool_names(f->mcp);
+	g_assert_cmpuint(g_strv_length(names), ==, commands->len + 2);
+	for (i = 0; i < commands->len; i++) {
+		g_autofree gchar *expected = NULL;
+		gchar **parts;
+
+		parts = g_strsplit(lrg_command_get_name(LRG_COMMAND(g_ptr_array_index(commands, i))), ".", -1);
+		expected = g_strjoinv("_", parts);
+		g_strfreev(parts);
+		g_assert_true(g_strv_contains((const gchar * const *)names, expected));
+	}
+	g_assert_true(spin_until(on_tools_changed_seen, f));
+	mcp_client_list_tools_async(f->client, NULL, on_done, &wait);
+	wait_for(&wait);
+	tools = mcp_client_list_tools_finish(f->client, wait.result, &error);
+	g_assert_no_error(error);
+	g_object_unref(wait.result);
+	g_assert_cmpuint(g_list_length(tools), ==, commands->len + 2);
+	g_list_free_full(tools, g_object_unref);
+
+	/* --- the commands run on the session --- */
+	status = call_tool(f, "status", NULL);
+	g_assert_false(mcp_tool_result_get_is_error(status));
+	parsed = result_json(status);
+	g_assert_cmpstr(json_object_get_string_member(json_object_get_object_member(json_node_get_object(parsed),
+	                                                                           "character"), "name"), ==,
+	                lf_entity_get_name(LF_ENTITY(lf_session_get_player(f->session))));
+	vitals = call_tool(f, "vitals", NULL);
+	health = result_json(vitals);
+	g_assert_cmpint(json_object_get_int_member(json_node_get_object(health), "health"), ==,
+	                lf_entity_get_health(LF_ENTITY(lf_session_get_player(f->session))));
+
+	lf_mcp_server_set_registry(f->mcp, NULL);
+	lf_control_set_session(control, NULL);
+}
+
 /* the registry's events are notifications; new commands are new tools */
 static void
 test_registry_live(
@@ -1116,6 +1179,7 @@ main(
 	g_test_add("/mcp/tools/call", Fx, NULL, fx_setup, test_tools_call, fx_teardown);
 	g_test_add("/mcp/tools/async", Fx, NULL, fx_setup, test_tools_async, fx_teardown);
 	g_test_add("/mcp/tools/registry-live", Fx, NULL, fx_setup, test_registry_live, fx_teardown);
+	g_test_add("/mcp/tools/game-registry", Fx, NULL, fx_setup, test_game_registry, fx_teardown);
 	g_test_add("/mcp/resources", Fx, NULL, fx_setup, test_resources, fx_teardown);
 	g_test_add("/mcp/prompts", Fx, NULL, fx_setup, test_prompts, fx_teardown);
 	g_test_add("/mcp/notifications", Fx, NO_REGISTRY, fx_setup, test_notifications, fx_teardown);
