@@ -325,7 +325,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U14.2 / U14.9: clouds are layered slices, not a raymarched volume — dfo-gap row 228 partial
 - U14.2 / U14.9: seasonal flats are tints (and the classic winter archive) — no seasonal art may be shipped; packs only
 - U14.2: =weather.snow-cover= / =seasonal-flats= apply to pixels loaded after the change; distant thunder not positional; overhead bolts fixed 150 .. 450 m — scope
-- U14.3 / U14.9: water reflects screen space only (no actors, steeds, missiles; no planar mirror); harbour water inside flattened locations keeps classic tiles — renderer scope
+- U14.3 / U14.9: water reflects screen space only (a planar mirror is not built, and the horses and wagons drawn after the lighting ends are not in the frame it captures); harbour water inside flattened locations keeps classic tiles — renderer scope (the actors, the people and the missiles are reflected since the gaps pass: the shaded sea is deferred until they are drawn, =lf_world_look_draw_water()=)
 - U14.3: window rooms are a world-aligned grid; the horizon ring is coarse (no relief, roads, locations); grass only on full grass tiles; =video.trees= / =landforms= apply to land streamed later — scope
 - U14.3 / U14.9: landforms add no river beds or cut roads — dfo-gap row 238 partial
 - U14.4 / U14.9: no arrows, quivers or shield animation; no face morphing; beast races' hand-to-hand groups not layered; most Morrowind effects are texture cards; interiors' static people stay sprites; the 1h sword points forward while walking — scope/art

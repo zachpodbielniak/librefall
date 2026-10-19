@@ -21,6 +21,7 @@
  */
 
 #include "librefall.h"
+#include "look/lf-world-look-private.h"
 #include "world/lf-lighting-private.h"
 #include "world/lf-scene-private.h"
 #include "world/lf-sky-private.h"
@@ -193,6 +194,8 @@ struct _LfWorldLook {
 
 	LfConfig            *config;
 	LfWorldLookSettings  settings;
+
+	gboolean             water_deferred;   /* the game draws the sea after the actors (G8) */
 
 	/* the frame (lf_world_look_prepare()) */
 	gdouble              time;
@@ -1783,9 +1786,37 @@ lf_world_look_draw(
 		g_array_set_size(self->blades, 0);
 		lrg_grass_field_set_blades(self->grass, NULL, 0);
 	}
-	if (self->settings.water == LF_WATER_LOOK_SHADER)
+	if (self->settings.water == LF_WATER_LOOK_SHADER && !self->water_deferred)
 		draw_water(self, overworld, eye);
 	lf_perf_end(LF_PERF_WORLD_LOOK);
+}
+
+void
+lf_world_look_set_water_deferred(
+	LfWorldLook *self,
+	gboolean     deferred
+){
+	g_return_if_fail(LF_IS_WORLD_LOOK(self));
+
+	self->water_deferred = deferred;
+}
+
+gboolean
+lf_world_look_draw_water(
+	LfWorldLook  *self,
+	LfOverworld  *overworld,
+	const gfloat *eye
+){
+	g_return_val_if_fail(LF_IS_WORLD_LOOK(self), FALSE);
+	g_return_val_if_fail(LF_IS_OVERWORLD(overworld), FALSE);
+	g_return_val_if_fail(eye != NULL, FALSE);
+
+	if (!self->water_deferred || self->settings.water != LF_WATER_LOOK_SHADER)
+		return FALSE;
+	lf_perf_begin(LF_PERF_WORLD_LOOK);
+	draw_water(self, overworld, eye);
+	lf_perf_end(LF_PERF_WORLD_LOOK);
+	return TRUE;
 }
 
 /* ================================================================== */

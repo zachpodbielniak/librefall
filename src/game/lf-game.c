@@ -32,6 +32,7 @@
 #include "lf-game-private.h"
 #include "game/states/lf-states-private.h"
 #include "util/lf-perf-private.h"
+#include "look/lf-world-look-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -982,6 +983,11 @@ lf_game_draw_world_scene(
 		lf_perf_begin(LF_PERF_LIGHTING);
 		lf_lighting_begin_draw(lf_session_get_lighting(game->session), eye);
 		lf_perf_end(LF_PERF_LIGHTING);
+		/* gaps G8 (U14.3): the shaded sea waits until the actors are in the
+		 * frame it captures (below, still inside the lighting) */
+		if (lf_game_get_world_look(game) != NULL)
+			lf_world_look_set_water_deferred(lf_game_get_world_look(game),
+			                                 lf_world_get_space(world) == LF_SPACE_EXTERIOR);
 		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR)
 			lf_overworld_draw(lf_world_get_overworld(world), eye);
 		else if (game->shown != NULL)
@@ -1006,6 +1012,12 @@ lf_game_draw_world_scene(
 			lf_spell_cast_draw(lf_session_get_spell_cast(game->session),
 			                   lf_session_get_assets(game->session), eye);
 		lf_perf_end(LF_PERF_ACTORS);
+		/* gaps G8 (U14.3): the shaded sea, now that the monsters, the people,
+		 * the loot and the missiles are in the frame it captures */
+		if (lf_game_get_world_look(game) != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR &&
+		    lf_world_get_overworld(world) != NULL)
+			(void)lf_world_look_draw_water(lf_game_get_world_look(game),
+			                               lf_world_get_overworld(world), eye);
 		lf_lighting_end_draw(lf_session_get_lighting(game->session));
 		/* M15 (U15.1): the ships and harbours, before the sea's surface */
 		lf_game_draw_world_sea(game, eye);
