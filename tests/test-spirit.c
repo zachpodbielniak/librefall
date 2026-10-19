@@ -1108,6 +1108,8 @@ test_ghost_restrictions(
 		                                       lf_session_get_random(f->session), NULL);
 		g_assert_nonnull(dagger);
 		lf_item_collection_add(lf_entity_get_items(player(f)), dagger);
+		/* the builder's reference: the pack holds its own */
+		g_object_unref(dagger);
 		g_assert_null(lf_player_actions_use_item(f->session, dagger, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 		g_clear_error(&error);
@@ -1150,6 +1152,8 @@ test_corpse_resurrection(
 	                                       lf_session_get_random(f->session), NULL);
 	g_assert_nonnull(dagger);
 	lf_item_collection_add(lf_entity_get_items(player(f)), dagger);
+	/* the builder's reference: the pack holds its own */
+	g_object_unref(dagger);
 	g_assert_cmpint(lf_equip_table_equip(equipment, dagger, NULL), !=, LF_EQUIP_SLOT_NONE);
 	max_condition = lf_item_get_max_condition(dagger);
 	lf_item_set_condition(dagger, max_condition);
@@ -1231,7 +1235,11 @@ test_corpse_resurrection(
 
 	/* the corpse pin is gone and the chosen pin is the player's own again */
 	g_assert_cmpuint(lf_map_pins_get_count(pins), ==, 1);
-	g_assert_nonnull(lf_map_pins_get(pins, lf_map_pins_get_chosen(pins)));
+	{
+		g_autoptr(LfMapPin) chosen = lf_map_pins_get(pins, lf_map_pins_get_chosen(pins));
+
+		g_assert_nonnull(chosen);
+	}
 	lf_hook_bus_disconnect(f->world.hooks, id);
 	spy_clear(&spy);
 
@@ -1266,6 +1274,8 @@ test_healer_resurrection(
 	                                       lf_entity_get_gender(player(f)),
 	                                       lf_session_get_random(f->session), NULL);
 	lf_item_collection_add(lf_entity_get_items(player(f)), dagger);
+	/* the builder's reference: the pack holds its own */
+	g_object_unref(dagger);
 	g_assert_cmpint(lf_equip_table_equip(equipment, dagger, NULL), !=, LF_EQUIP_SLOT_NONE);
 	max_condition = lf_item_get_max_condition(dagger);
 	lf_item_set_condition(dagger, max_condition);
@@ -2270,7 +2280,11 @@ test_save_slot(
 	/* the corpse pin came back with the pins and still is the compass mark */
 	pins = lf_map_pins_get_for_session(f->session);
 	g_assert_cmpuint(lf_map_pins_get_count(pins), ==, 1);
-	g_assert_nonnull(lf_map_pins_get(pins, lf_map_pins_get_chosen(pins)));
+	{
+		g_autoptr(LfMapPin) chosen = lf_map_pins_get(pins, lf_map_pins_get_chosen(pins));
+
+		g_assert_nonnull(chosen);
+	}
 	/* the player stands at the stone and can walk back and rise */
 	lf_session_get_player_position(f->session, feet);
 	g_assert_cmpfloat(distance(feet, dead_at), <, 8.0f);
@@ -2334,7 +2348,7 @@ test_script(
 	g_autoptr(LfModHost) host = NULL;
 	g_autofree gchar *dir = NULL;
 	g_autofree gchar *path = NULL;
-	const gchar *owner;
+	g_autofree gchar *owner = NULL;
 	LrgScripting *scripting;
 	GValue value = G_VALUE_INIT;
 

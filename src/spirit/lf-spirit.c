@@ -2314,7 +2314,8 @@ place_from_variant(GVariant *variant)
 	gdouble z;
 	gdouble yaw;
 
-	g_variant_get(variant, PLACE_TYPE, &space, &values[0], &values[1], &values[2], &values[3], &values[4],
+	/* "&s": the text stays the variant's (PLACE_TYPE with a borrowed string) */
+	g_variant_get(variant, "(&siiiiidddd)", &space, &values[0], &values[1], &values[2], &values[3], &values[4],
 	              &x, &y, &z, &yaw);
 	if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || space[0] == '\0' ||
 	    values[0] < -1 || values[0] > 999 || values[1] < -1 || values[1] > 499)
@@ -2468,7 +2469,7 @@ lf_spirit_restore_state(
 		gboolean entrance;
 
 		child = g_variant_get_child_value(stones_v, i);
-		g_variant_get(child, STONE_TYPE, &space, &x, &y, &z, &name, &entrance);
+		g_variant_get(child, "(&sddd&sb)", &space, &x, &y, &z, &name, &entrance);
 		if (!isfinite(x) || !isfinite(y) || !isfinite(z) || space[0] == '\0') {
 			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA, "spirit: a broken stone");
 			return FALSE;

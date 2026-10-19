@@ -559,11 +559,12 @@ test_every_fixture(
 				g_autoptr(GVariant) ghost = NULL;
 				g_autoptr(GError) ghost_error = NULL;
 
-				ghost = g_variant_ref_sink(g_variant_parse(NULL,
+				/* g_variant_parse() is (transfer full, not floating): no sink */
+				ghost = g_variant_parse(NULL,
 					"{'state': <'ghost'>, "
 					"'corpse': <('dungeon:1,1', 5, 5, 0, 0, 0, 1.0, 2.0, 3.0, 0.0)>, "
 					"'home': <('dungeon:1,1', 5, 5, 0, 0, 0, 1.0, 2.0, 3.0, 0.0)>}",
-					NULL, NULL, &ghost_error));
+					NULL, NULL, &ghost_error);
 				g_assert_no_error(ghost_error);
 				g_assert_true(lf_spirit_restore_state(lf_spirit_get_for_session(f->session), ghost,
 				                                      &ghost_error));

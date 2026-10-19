@@ -189,6 +189,7 @@ set_status(
 static void
 refresh(LfUiWindows *w)
 {
+	g_autofree gchar *page_text = NULL;
 	g_autofree gchar *title = NULL;
 	g_autofree gchar *line = NULL;
 	LfLootFilter *filter;
@@ -205,9 +206,9 @@ refresh(LfUiWindows *w)
 	count = lf_loot_filter_get_rule_count(filter);
 	pages = MAX(1u, (count + LF_UI_LOOT_FILTER_WINDOW_ROWS - 1) / LF_UI_LOOT_FILTER_WINDOW_ROWS);
 	state->page = MIN(state->page, pages - 1);
+	page_text = pages > 1 ? g_strdup_printf("  %u/%u", state->page + 1, pages) : g_strdup("");
 	title = g_strdup_printf("Loot filter: %s (%s)%s", lf_loot_filter_get_name(filter),
-	                        lf_loot_filter_get_enabled(filter) ? "on" : "off",
-	                        pages > 1 ? g_strdup_printf("  %u/%u", state->page + 1, pages) : "");
+	                        lf_loot_filter_get_enabled(filter) ? "on" : "off", page_text);
 	lf_ui_win_set_text(w, LF_UI_LOOT_FILTER_WINDOW_NAME "Title", title);
 
 	for (row = 0; row < LF_UI_LOOT_FILTER_WINDOW_ROWS; row++) {

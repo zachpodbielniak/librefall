@@ -110,6 +110,18 @@ on_connected(
 	((Seen *)user_data)->connects++;
 }
 
+
+/* the controller profile the configuration names (the call is transfer full) */
+static void
+assert_profile(
+	LfConfig    *config,
+	const gchar *expected
+){
+	g_autofree gchar *profile = lf_controller_get_profile(config);
+
+	g_assert_cmpstr(profile, ==, expected);
+}
+
 static void
 test_watch_families(void)
 {
@@ -235,7 +247,7 @@ test_preset_applies_pad_only(void)
 	before_jump = keyboard_keys(config, "jump");
 	before_attack = keyboard_keys(config, "attack");
 	before_inventory = keyboard_keys(config, "inventory");
-	g_assert_null(lf_controller_get_profile(config));
+	assert_profile(config, NULL);
 
 	g_assert_true(lf_controller_apply_preset(config, LF_CONTROLLER_FAMILY_DUALSENSE, FALSE, &error));
 	g_assert_no_error(error);
@@ -364,9 +376,9 @@ test_preset_per_family(void)
 	g_assert_true(holds(lf_config_get_binding(nintendo, "ui-back"), "PadA"));
 
 	/* the profile names the family; unknown and generic both say generic */
-	g_assert_cmpstr(lf_controller_get_profile(xbox), ==, "steam-deck");
+	assert_profile(xbox, "steam-deck");
 	g_assert_true(lf_controller_apply_preset(xbox, LF_CONTROLLER_FAMILY_UNKNOWN, FALSE, &error));
-	g_assert_cmpstr(lf_controller_get_profile(xbox), ==, "generic");
+	assert_profile(xbox, "generic");
 
 	/* the keys of one action, per family */
 	keys = lf_controller_preset_get_keys(LF_CONTROLLER_FAMILY_XBOX_ONE, "action-bar-1-3");
@@ -385,10 +397,14 @@ test_preset_clear(void)
 
 	before_jump = keyboard_keys(config, "jump");
 	g_assert_true(lf_controller_apply_preset(config, LF_CONTROLLER_FAMILY_DUALSHOCK4, FALSE, &error));
-	g_assert_nonnull(lf_controller_get_profile(config));
+	{
+		g_autofree gchar *some = lf_controller_get_profile(config);
+
+		g_assert_nonnull(some);
+	}
 
 	g_assert_true(lf_controller_clear_preset(config, FALSE, &error));
-	g_assert_null(lf_controller_get_profile(config));
+	assert_profile(config, NULL);
 	/* the keyboard is untouched, the pad's action keys are gone, the pointer's defaults are back */
 	{
 		g_autofree gchar *after_jump = keyboard_keys(config, "jump");
@@ -446,7 +462,7 @@ test_preset_refuses_broken_file(void)
 	/* applied in memory, but the broken file is never overwritten */
 	g_assert_false(lf_controller_apply_preset(config, LF_CONTROLLER_FAMILY_XBOX_ONE, TRUE, &error));
 	g_assert_nonnull(error);
-	g_assert_cmpstr(lf_controller_get_profile(config), ==, "xbox-one");
+	assert_profile(config, "xbox-one");
 	g_assert_true(g_file_get_contents(path, &after, NULL, NULL));
 	g_assert_cmpstr(after, ==, "video: [this is: not valid\n  yaml");
 	g_assert_true(g_remove(path) == 0);
@@ -467,14 +483,14 @@ test_apply_for_pad(void)
 	g_assert_false(lf_controller_apply_for_pad(controller, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_clear_error(&error);
-	g_assert_null(lf_controller_get_profile(config));
+	assert_profile(config, NULL);
 
 	lrg_input_mock_set_gamepad_available(mock, 0, TRUE);
 	lrg_input_mock_set_gamepad_name(mock, 0, "Sony Interactive Entertainment DualSense Wireless Controller");
 	lf_controller_poll(controller);
 	g_assert_true(lf_controller_apply_for_pad(controller, &error));
 	g_assert_no_error(error);
-	g_assert_cmpstr(lf_controller_get_profile(config), ==, "dualsense");
+	assert_profile(config, "dualsense");
 }
 
 /* ------------------------------------------------------------------ */
@@ -517,7 +533,9 @@ test_labels(void)
 	/* keyboard keys are the key bindings' own labels */
 	keyboard = lf_controller_key_label(LF_CONTROLLER_FAMILY_XBOX_ONE, "LeftShift", FALSE);
 	g_assert_cmpstr(keyboard, ==, "Sh");
-	g_assert_cmpstr(lf_controller_key_label(LF_CONTROLLER_FAMILY_XBOX_ONE, NULL, FALSE), ==, "");
+	g_clear_pointer(&keyboard, g_free);
+	keyboard = lf_controller_key_label(LF_CONTROLLER_FAMILY_XBOX_ONE, NULL, FALSE);
+	g_assert_cmpstr(keyboard, ==, "");
 }
 
 static void
@@ -1017,7 +1035,7 @@ test_offer_yes(
 
 	/* Yes applies the preset; the keyboard's keys stay */
 	g_assert_true(lf_ui_message_box_answer(t->ui, 0));
-	g_assert_cmpstr(lf_controller_get_profile(t->world.config), ==, "xbox-series");
+	assert_profile(t->world.config, "xbox-series");
 	g_assert_true(holds(lf_config_get_binding(t->world.config, "jump"), "PadA"));
 	g_assert_true(holds(lf_config_get_binding(t->world.config, "jump"), "Space"));
 	g_object_get(t->world.config, "controller-offered", &offered, NULL);
@@ -1049,7 +1067,7 @@ test_offer_no(
 
 	/* No leaves the bindings and is remembered, in the user's file too */
 	g_assert_true(lf_ui_message_box_answer(t->ui, 1));
-	g_assert_null(lf_controller_get_profile(t->world.config));
+	assert_profile(t->world.config, NULL);
 	g_assert_false(holds(lf_config_get_binding(t->world.config, "jump"), "PadA"));
 	g_object_get(t->world.config, "controller-offered", &offered, NULL);
 	g_assert_true(offered);
@@ -1082,7 +1100,7 @@ test_offer_dismissed(
 
 	/* a dismissed box (-1) is "no": nothing applied, never asked again */
 	g_assert_true(lf_ui_message_box_answer(t->ui, -1));
-	g_assert_null(lf_controller_get_profile(t->world.config));
+	assert_profile(t->world.config, NULL);
 	g_assert_false(lf_controller_should_offer(controller));
 
 	/* a UI with a controller attached finds it again */

@@ -1986,7 +1986,12 @@ lf_transmog_save_state(LfTransmog *self)
 	}
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "version", g_variant_new_uint32(LF_TRANSMOG_STATE_VERSION));
-	g_variant_builder_add(&builder, "{sv}", "collection", lrg_collection_to_variant(self->collection));
+	{
+		/* (transfer full, not floating): the builder takes its own reference */
+		g_autoptr(GVariant) collection = lrg_collection_to_variant(self->collection);
+
+		g_variant_builder_add(&builder, "{sv}", "collection", collection);
+	}
 	g_variant_builder_add(&builder, "{sv}", "tiers", g_variant_builder_end(&tiers));
 	g_variant_builder_add(&builder, "{sv}", "outfits", g_variant_builder_end(&outfits));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));

@@ -1306,8 +1306,9 @@ test_state(
 		g_variant_dict_init(&dict, state);
 		g_variant_dict_insert_value(&dict, "collection", g_variant_new("(a(usb)a(us))", NULL, NULL));
 		g_variant_dict_remove(&dict, "version");
-		g_assert_false(lf_transmog_restore_state(t->transmog,
-		                                         g_variant_ref_sink(g_variant_dict_end(&dict)), &error));
+		g_clear_pointer(&partial, g_variant_unref);
+		partial = g_variant_ref_sink(g_variant_dict_end(&dict));
+		g_assert_false(lf_transmog_restore_state(t->transmog, partial, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 		g_clear_error(&error);
 	}

@@ -167,6 +167,18 @@ focus_name(Nav *t)
 	return focus != NULL ? lf_ui_frame_get_name(focus) : NULL;
 }
 
+
+/* the controller profile the configuration names (the call is transfer full) */
+static void
+assert_profile(
+	LfConfig    *config,
+	const gchar *expected
+){
+	g_autofree gchar *profile = lf_controller_get_profile(config);
+
+	g_assert_cmpstr(profile, ==, expected);
+}
+
 static void
 test_stops(
 	Nav           *t,
@@ -655,7 +667,7 @@ test_options_use_controller(
 	/* no pad and no type chosen: it says so and binds nothing */
 	click_row(t, row, "");
 	g_assert_true(g_str_has_prefix(status_text(t), "No controller found"));
-	g_assert_null(lf_controller_get_profile(t->world.config));
+	assert_profile(t->world.config, NULL);
 
 	/* a type chosen below sets that layout up without a pad */
 	{
@@ -679,7 +691,7 @@ test_options_use_controller(
 		g_assert_cmpstr(saved, ==, "steam-frame");
 		click_row(t, row, "");
 		g_assert_nonnull(strstr(status_text(t), "Steam Frame controllers set up"));
-		g_assert_cmpstr(lf_controller_get_profile(t->world.config), ==, "steam-frame");
+		assert_profile(t->world.config, "steam-frame");
 		click_row(t, type_row, "More");   /* back to auto */
 	}
 
@@ -689,10 +701,10 @@ test_options_use_controller(
 	lf_controller_poll(t->controller);
 	click_row(t, row, "More");
 	g_assert_nonnull(strstr(status_text(t), "DualSense set up and saved"));
-	g_assert_cmpstr(lf_controller_get_profile(t->world.config), ==, "dualsense");
+	assert_profile(t->world.config, "dualsense");
 	g_assert_cmpstr(lf_ui_button_get_text(LF_UI_BUTTON(frame_of(t, "OptionsWindowRow0"))), !=, NULL);
 	click_row(t, row, "Less");
-	g_assert_null(lf_controller_get_profile(t->world.config));
+	assert_profile(t->world.config, NULL);
 	g_assert_nonnull(strstr(status_text(t), "reset"));
 }
 
@@ -726,8 +738,12 @@ test_title_menu_controller_button(
 
 	/* one click: the preset is applied and saved, and the button says so */
 	click(t, "TitleMenuController");
-	g_assert_cmpstr(lf_controller_get_profile(t->world.config), ==, "xbox-series");
-	g_assert_true(g_file_test(lf_config_get_user_yaml_path(), G_FILE_TEST_EXISTS));
+	assert_profile(t->world.config, "xbox-series");
+	{
+		g_autofree gchar *yaml = lf_config_get_user_yaml_path();
+
+		g_assert_true(g_file_test(yaml, G_FILE_TEST_EXISTS));
+	}
 	lf_ui_manager_update(t->ui, 0.016);
 	g_assert_cmpstr(lf_ui_button_get_text(LF_UI_BUTTON(button)), ==, "Controller set up");
 
@@ -757,7 +773,7 @@ test_title_menu_without_pad_click(
 
 	/* a click with no pad (a script, a stale hotspot) says so and binds nothing */
 	click(t, "TitleMenuController");
-	g_assert_null(lf_controller_get_profile(t->world.config));
+	assert_profile(t->world.config, NULL);
 }
 
 int
