@@ -309,6 +309,7 @@ static void
 journal_write(LfOnlineCrafting *self)
 {
 	g_autoptr(GVariant) document = NULL;
+	g_autoptr(GVariant) root_value = NULL;
 	g_autoptr(GError) error = NULL;
 	GVariantBuilder records;
 	GVariantDict root;
@@ -337,7 +338,8 @@ journal_write(LfOnlineCrafting *self)
 	g_variant_dict_init(&root, NULL);
 	g_variant_dict_insert(&root, "version", "u", (guint32)LF_CRAFT_JOURNAL_VERSION);
 	g_variant_dict_insert_value(&root, "pending", g_variant_builder_end(&records));
-	document = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&root)));
+	root_value = g_variant_ref_sink(g_variant_dict_end(&root));
+	document = g_variant_get_normal_form(root_value);
 	if (!g_file_set_contents_full(self->journal, (const gchar *)g_variant_get_data(document),
 	                              (gssize)g_variant_get_size(document),
 	                              (GFileSetContentsFlags)(G_FILE_SET_CONTENTS_CONSISTENT |

@@ -835,7 +835,11 @@ test_journal(
 		g_variant_dict_init(&root, NULL);
 		g_variant_dict_insert(&root, "version", "u", (guint32)99);
 		g_variant_dict_insert(&root, "pending", "s", kept);
-		future = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&root)));
+		{
+			g_autoptr(GVariant) built = g_variant_ref_sink(g_variant_dict_end(&root));
+
+			future = g_variant_get_normal_form(built);
+		}
 		g_assert_true(g_file_set_contents(path, (const gchar *)g_variant_get_data(future),
 		                                  (gssize)g_variant_get_size(future), &error));
 		g_clear_pointer(&kept, g_free);
@@ -1076,7 +1080,7 @@ test_market_window(
 	/* brisienna lists a blade in region 3 */
 	sword = give_weapon(t, 0);
 	name = lf_item_get_name(sword);
-	state = g_variant_ref_sink(lf_item_save_state(sword));
+	state = lf_item_save_state(sword);
 	g_assert_cmpint(partner_answer(t, lf_online_market_coins_request(t->partner_market,
 	                LF_MARKET_ACTION_DEPOSIT, 10, NULL)), ==, LF_MARKET_STATUS_OK);
 	g_assert_cmpint(partner_answer(t, lf_online_market_sell(t->partner_market, "region-3", state, name,

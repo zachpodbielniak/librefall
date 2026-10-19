@@ -885,7 +885,11 @@ test_orders(void)
 	g_assert_cmpint(held(&realm, "alice", "coal", LF_ITEM_TIER_COMMON), ==, 0);
 	g_assert_cmpuint(lf_server_crafting_get_order_count(crafting_of(&realm)), ==, 1);
 	g_assert_cmpint(craft_args(bob, LF_CRAFT_ACTION_BOARD, NULL, &body), ==, LF_MARKET_STATUS_OK);
-	g_assert_cmpuint(g_variant_n_children(g_variant_lookup_value(body, "orders", G_VARIANT_TYPE("aa{sv}"))), ==, 1);
+	{
+		g_autoptr(GVariant) orders = g_variant_lookup_value(body, "orders", G_VARIANT_TYPE("aa{sv}"));
+
+		g_assert_cmpuint(g_variant_n_children(orders), ==, 1);
+	}
 	g_clear_pointer(&body, g_variant_unref);
 
 	/* the requester cannot claim; one crafter at a time; no withdrawing while held */
@@ -1443,7 +1447,11 @@ test_crash_board(void)
 		/* the ledger fulfilled the order (the crash came before the board) */
 		store = lf_server_store_new(realm.store, &error);
 		g_assert_no_error(error);
-		g_assert_nonnull(lf_server_store_load_realm(store, "x", NULL));
+		{
+			g_autoptr(GVariant) loaded = lf_server_store_load_realm(store, "x", NULL);
+
+			g_assert_nonnull(loaded);
+		}
 		ledger = lrg_mmo_market_new((LrgMmoStore *)lf_server_store_get_backend(store));
 		lrg_mmo_market_set_clock(ledger, test_clock, &realm, NULL);
 		digest = g_compute_checksum_for_string(G_CHECKSUM_SHA1, order, -1);
@@ -1522,7 +1530,7 @@ test_wire_and_helpers(void)
 	g_variant_dict_insert(&args, "recipe", "s", "smelt-iron");
 	good = g_variant_ref_sink(g_variant_new("(tu@a{sv})", (guint64)3, (guint32)LF_CRAFT_ACTION_CRAFT,
 	                                        g_variant_dict_end(&args)));
-	frame = lf_online_encode(LF_ONLINE_OPCODE_CRAFT, 1, g_variant_ref(good), &error);
+	frame = lf_online_encode(LF_ONLINE_OPCODE_CRAFT, 1, good, &error);
 	g_assert_no_error(error);
 	decoded = lf_online_decode(frame, TRUE, &opcode, &sequence, &error);
 	g_assert_no_error(error);
@@ -1533,7 +1541,7 @@ test_wire_and_helpers(void)
 
 #define REFUSED(op, text) \
 	G_STMT_START { \
-		g_autoptr(GVariant) bad = g_variant_ref_sink(g_variant_parse(NULL, text, NULL, NULL, &error)); \
+		g_autoptr(GVariant) bad = g_variant_parse(NULL, text, NULL, NULL, &error); \
 		g_assert_no_error(error); \
 		g_assert_false(lf_online_validate(op, bad, &error)); \
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA); \
@@ -1567,7 +1575,11 @@ test_wire_and_helpers(void)
 	g_assert_cmpint(tier, ==, LF_ITEM_TIER_EPIC);
 	g_assert_cmpint(count, ==, 2);
 	g_assert_cmpuint(seed, ==, 99);
-	g_assert_false(lf_craft_ticket_parse(g_variant_new_parsed("{'product': <'x'>}"), NULL, NULL, NULL, NULL));
+	{
+		g_autoptr(GVariant) bad = g_variant_ref_sink(g_variant_new_parsed("{'product': <'x'>}"));
+
+		g_assert_false(lf_craft_ticket_parse(bad, NULL, NULL, NULL, NULL));
+	}
 }
 
 /* ------------------------------------------------------------------ */

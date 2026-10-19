@@ -1147,7 +1147,7 @@ answer_repeat(
 		return FALSE;
 	if (g_variant_lookup(entry, "status", "&s", &status) && g_strcmp0(status, "applied") == 0) {
 		body = g_variant_lookup_value(entry, "body", G_VARIANT_TYPE_VARDICT);
-		send_reply(self, account, request, action, LF_MARKET_STATUS_OK, body != NULL ? g_variant_ref(body) : NULL);
+		send_reply(self, account, request, action, LF_MARKET_STATUS_OK, body);
 	} else {
 		refuse(self, account, request, action, LF_MARKET_STATUS_DENIED, "That request was refused before");
 	}

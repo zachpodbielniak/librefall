@@ -2516,13 +2516,16 @@ do_summary(
 	g_variant_builder_init(&businesses, G_VARIANT_TYPE("aa{sv}"));
 	g_hash_table_iter_init(&iter, self->businesses);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		g_autoptr(GVariant) base = NULL;
 		Business *b;
 		GVariantDict dict;
 
 		b = (Business *)value;
 		if (g_strcmp0(b->owner, account) != 0)
 			continue;
-		g_variant_dict_init(&dict, business_to_variant(b));
+		/* the dictionary only reads its base: a full reference, dropped here */
+		base = g_variant_ref_sink(business_to_variant(b));
+		g_variant_dict_init(&dict, base);
 		g_variant_dict_insert(&dict, "deed", "s", b->deed);
 		g_variant_builder_add_value(&businesses, g_variant_dict_end(&dict));
 	}

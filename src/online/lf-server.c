@@ -1433,7 +1433,10 @@ lf_server_dispose(GObject *object)
 	}
 	/* M16 (U16.5): the mods go while the store is still open */
 	g_clear_object(&self->mods);
+	/* M18: the services go before the world their authority borrows */
 	g_clear_object(&self->estate);
+	g_clear_object(&self->crafting);
+	g_clear_object(&self->market);
 	g_clear_object(&self->net);
 	g_clear_object(&self->social);
 	g_clear_object(&self->accounts);
@@ -1441,8 +1444,6 @@ lf_server_dispose(GObject *object)
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
 	g_clear_pointer(&self->context, g_main_context_unref);
-	g_clear_object(&self->crafting);
-	g_clear_object(&self->market);
 	G_OBJECT_CLASS(lf_server_parent_class)->dispose(object);
 }
 

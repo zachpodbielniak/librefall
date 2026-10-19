@@ -386,7 +386,11 @@ journal_record(Pending *pending)
 	g_variant_dict_insert(&dict, "item-id", "s", pending->item_id != NULL ? pending->item_id : "");
 	g_variant_dict_insert(&dict, "entry", "t", pending->entry);
 	if (pending->item != NULL)
-		g_variant_dict_insert_value(&dict, "item", lf_item_save_state(pending->item));
+		{
+			g_autoptr(GVariant) state = lf_item_save_state(pending->item);
+
+			g_variant_dict_insert_value(&dict, "item", state);
+		}
 	return g_variant_dict_end(&dict);
 }
 
@@ -401,6 +405,7 @@ static void
 journal_write(LfOnlineGoods *self)
 {
 	g_autoptr(GVariant) document = NULL;
+	g_autoptr(GVariant) root_value = NULL;
 	g_autoptr(GError) error = NULL;
 	GVariantBuilder records;
 	GVariantDict root;
@@ -419,7 +424,8 @@ journal_write(LfOnlineGoods *self)
 	g_variant_dict_init(&root, NULL);
 	g_variant_dict_insert(&root, "version", "u", (guint32)LF_ONLINE_GOODS_JOURNAL_VERSION);
 	g_variant_dict_insert_value(&root, "pending", g_variant_builder_end(&records));
-	document = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&root)));
+	root_value = g_variant_ref_sink(g_variant_dict_end(&root));
+	document = g_variant_get_normal_form(root_value);
 	if (!g_file_set_contents_full(self->journal, (const gchar *)g_variant_get_data(document),
 	                              (gssize)g_variant_get_size(document),
 	                              (GFileSetContentsFlags)(G_FILE_SET_CONTENTS_CONSISTENT |
@@ -1079,7 +1085,7 @@ lf_online_goods_sell(
 
 	if (!online(self, error) || !lf_online_goods_can_trade(self, item, error))
 		return 0;
-	state = g_variant_ref_sink(lf_item_save_state(item));
+	state = lf_item_save_state(item);
 	name = lf_item_get_name(item);
 	/* journalled before it is sent */
 	intent = lf_online_market_new_intent();
@@ -1119,7 +1125,7 @@ lf_online_goods_offer(
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("There is no open trade."));
 		return FALSE;
 	}
-	state = g_variant_ref_sink(lf_item_save_state(item));
+	state = lf_item_save_state(item);
 	intent = lf_online_market_new_intent();
 	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
 	pending->offer = TRUE;

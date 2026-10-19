@@ -1961,7 +1961,7 @@ test_rules_templates(void)
 	rules = lf_server_item_rules_new(table, 100);
 	dagger = lf_item_new(table, LF_ITEM_GROUP_WEAPONS, 0, &error);
 	g_assert_no_error(error);
-	state = g_variant_ref_sink(lf_item_save_state(dagger));
+	state = lf_item_save_state(dagger);
 	/* the templates name it; the client's name and slot are ignored */
 	item = lf_server_item_authority_claim_item(LF_SERVER_ITEM_AUTHORITY(rules), "wren", state,
 	                                           "Excalibur", "head", &error);
@@ -2005,7 +2005,7 @@ test_wire(void)
 	g_variant_dict_insert(&args, "house", "s", "realm");
 	good = g_variant_ref_sink(g_variant_new("(tu@a{sv})", (guint64)9, (guint32)LF_MARKET_ACTION_BROWSE,
 	                                        g_variant_dict_end(&args)));
-	frame = lf_online_encode(LF_ONLINE_OPCODE_MARKET, 1, g_variant_ref(good), &error);
+	frame = lf_online_encode(LF_ONLINE_OPCODE_MARKET, 1, good, &error);
 	g_assert_no_error(error);
 	decoded = lf_online_decode(frame, TRUE, &opcode, &sequence, &error);
 	g_assert_no_error(error);
@@ -2018,7 +2018,7 @@ test_wire(void)
 
 #define REFUSED(op, text) \
 	G_STMT_START { \
-		g_autoptr(GVariant) bad = g_variant_ref_sink(g_variant_parse(NULL, text, NULL, NULL, &error)); \
+		g_autoptr(GVariant) bad = g_variant_parse(NULL, text, NULL, NULL, &error); \
 		g_assert_no_error(error); \
 		g_assert_false(lf_online_validate(op, bad, &error)); \
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA); \

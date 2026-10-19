@@ -362,7 +362,7 @@ test_window(
 		lf_server_estate_set_authority(server_estate, LF_SERVER_ESTATE_AUTHORITY(source));
 		honest = g_variant_ref_sink(lf_online_estate_building_here(t->session, t->house));
 		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_APPRAISE,
-		                                      g_variant_ref(honest), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		                                      honest, &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
 		g_assert_true(g_variant_lookup(result, "price", "x", &right));
 		g_clear_pointer(&result, g_variant_unref);
 		/* a palace of quality 20 in a city, says the client: the town says otherwise */
@@ -372,7 +372,7 @@ test_window(
 		g_variant_dict_insert(&facts, "town-type", "i", (gint)LF_LOCATION_TYPE_TOWN_CITY);
 		lying = g_variant_ref_sink(g_variant_dict_end(&facts));
 		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_APPRAISE,
-		                                      g_variant_ref(lying), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		                                      lying, &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
 		g_assert_true(g_variant_lookup(result, "price", "x", &told));
 		g_assert_cmpint(told, ==, right);
 		g_clear_pointer(&result, g_variant_unref);
@@ -485,7 +485,7 @@ test_window(
 		facts = g_variant_ref_sink(lf_online_estate_building_here(t->session, t->other));
 		g_assert_nonnull(facts);
 		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_APPRAISE,
-		                                      g_variant_ref(facts), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		                                      facts, &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
 		g_assert_true(g_variant_lookup(result, "price", "x", &price));
 		g_variant_dict_init(&dict, facts);
 		g_variant_dict_insert(&dict, "price", "x", price);

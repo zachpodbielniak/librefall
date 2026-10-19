@@ -529,10 +529,11 @@ realm_holds(
 	while (g_variant_iter_next(&iter, "(t&syu@ay)", NULL, NULL, NULL, NULL, &state)) {
 		g_autoptr(GVariant) bytes = state;
 		g_autoptr(GVariant) dict = NULL;
+		g_autoptr(GBytes) data = NULL;
 		guint64 held;
 
-		dict = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT,
-		                                                   g_variant_get_data_as_bytes(bytes), FALSE));
+		data = g_variant_get_data_as_bytes(bytes);
+		dict = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, data, FALSE));
 		if (g_variant_lookup(dict, "uid", "t", &held) && held == uid)
 			found = TRUE;
 	}
@@ -577,13 +578,14 @@ import_character(
 	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
 	for (i = 0; i < n_states; i++) {
 		g_autoptr(GVariant) normal = NULL;
+		g_autoptr(GBytes) bytes = NULL;
 		gint32 value;
 
 		g_assert_true(g_variant_lookup(states[i], "value", "i", &value));
 		normal = g_variant_get_normal_form(states[i]);
+		bytes = g_variant_get_data_as_bytes(normal);
 		g_variant_builder_add(&items, "(syu@ay)", "Thing", (guint8)LF_ITEM_TIER_COMMON, (guint32)value,
-		                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING,
-		                                               g_variant_get_data_as_bytes(normal), TRUE));
+		                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, bytes, TRUE));
 	}
 	g_assert_true(lf_online_client_send(player->client, LF_ONLINE_OPCODE_IMPORT,
 		g_variant_new("(ssuuuu@ay@ay@a(syuay))", "Imported", "Warrior", (guint32)5, (guint32)50,

@@ -446,7 +446,11 @@ test_claim_and_sale(void)
 	                ==, LF_ONLINE_ESTATE_STATUS_EXISTS);
 	g_assert_cmpint(purse(&realm, "bob"), ==, 20000);
 	/* a temple is never for sale */
-	g_variant_dict_init(&dict, building_args(9, price, NULL));
+	{
+		g_autoptr(GVariant) base = g_variant_ref_sink(building_args(9, price, NULL));
+
+		g_variant_dict_init(&dict, base);
+	}
 	g_variant_dict_insert(&dict, "building-type", "i", (gint)LF_BUILDING_TYPE_TEMPLE);
 	g_assert_cmpint(ask(&realm, bob, lf_online_estate_request(bob, LF_ONLINE_ESTATE_ACTION_CLAIM,
 	                                                     g_variant_dict_end(&dict)), NULL),
@@ -489,8 +493,11 @@ test_claim_and_sale(void)
 	deeds = g_variant_lookup_value(summary, "deeds", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_nonnull(deeds);
 	g_assert_cmpuint(g_variant_n_children(deeds), ==, 1);
-	g_assert_nonnull(lf_online_estate_get_summary(bob));
-	g_variant_unref(lf_online_estate_get_summary(bob));
+	{
+		g_autoptr(GVariant) summary = lf_online_estate_get_summary(bob);
+
+		g_assert_nonnull(summary);
+	}
 
 	/* a guest may look but not own */
 	client = lf_online_client_new();
@@ -993,7 +1000,7 @@ load_args(
 ){
 	g_autoptr(GError) error = NULL;
 	GVariantDict dict;
-	GVariant *parsed;
+	g_autoptr(GVariant) parsed = NULL;
 
 	parsed = g_variant_parse(G_VARIANT_TYPE_VARDICT, state, NULL, NULL, &error);
 	g_assert_no_error(error);

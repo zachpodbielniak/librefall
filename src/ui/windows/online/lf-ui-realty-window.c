@@ -304,7 +304,11 @@ load_cargo(
 		slot = lf_market_slot_class(lf_enum_to_nick(LF_TYPE_EQUIP_SLOT, (gint)lf_item_get_equip_slot(item)));
 		g_variant_dict_init(&dict, NULL);
 		g_variant_dict_insert(&dict, "wagon", "u", (guint32)steed);
-		g_variant_dict_insert_value(&dict, "item", lf_item_save_state(item));
+		{
+			g_autoptr(GVariant) state = lf_item_save_state(item);
+
+			g_variant_dict_insert_value(&dict, "item", state);
+		}
 		if (name != NULL && strlen(name) <= 64 && g_utf8_validate(name, -1, NULL))
 			g_variant_dict_insert(&dict, "name", "s", name);
 		g_variant_dict_insert(&dict, "slot", "s", slot);
