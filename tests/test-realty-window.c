@@ -21,7 +21,13 @@
  *   - Business: Open (a typed kind), Hire, Price, Shares;
  *   - Shares: an investor's units shown, Pay shares a typed dividend;
  *   - Market: bob's house for sale bought with Buy;
- *   - Warden: Park where the player stands, Key, Unpark;
+ *   - Holdings: Let with a typed deposit and term ("rent deposit weeks");
+ *   - the estate's authority on the server's session (the M18
+ *     integration): a lying description is corrected to the town's
+ *     facts, an unknown building is not found;
+ *   - Warden: M10's wagon parked where the player stands with its cargo
+ *     going to the realm, Key, a key holder sees the cargo, Open and Take
+ *     into the pack, Unpark bringing the rest back into the wagon;
  *   - the window closes when the feature's estate service goes.
  */
 
@@ -50,6 +56,7 @@ typedef struct {
 	LfServer       *server;
 	gint            house;
 	gint            other;
+	guint           wagon;
 	gboolean        ready;
 } Rw;
 
@@ -84,6 +91,28 @@ rw_setup(
 	lf_session_teleport_player(t->session, arrival.position);
 	lf_world_update(world, arrival.position, 0.0, NULL);
 	t->house = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_HOUSE_FOR_SALE, 7, 7, 0, 12, 0, "Hilltop Cottage");
+	/* M10: a wagon of the player's with two swords in it */
+	{
+		g_autoptr(LfSteed) steed = NULL;
+		LfSteeds *steeds;
+		guint i;
+
+		g_object_set(t->world.config, "steeds-enabled", TRUE, NULL);
+		steeds = lf_steeds_get_for_session(t->session);
+		g_assert_nonnull(steeds);
+		steed = lf_steed_new_wagon(LF_WAGON_SIZE_MEDIUM);
+		t->wagon = lf_steeds_add(steeds, steed, &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(t->wagon, !=, 0);
+		for (i = 0; i < 2; i++) {
+			g_autoptr(LfItem) sword = lf_item_new(lf_session_get_item_templates(t->session),
+			                                      LF_ITEM_GROUP_WEAPONS, 3, NULL);
+
+			g_assert_nonnull(sword);
+			lf_item_collection_add(lf_steeds_get_cargo(steeds, t->wagon), sword);
+		}
+		g_assert_cmpuint(lf_item_collection_get_count(lf_steeds_get_cargo(steeds, t->wagon)), ==, 2);
+	}
 	t->other = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_HOUSE2, 7, 7, 1, 8, 0, "Riverside House");
 
 	t->ui = lf_ui_manager_new(t->world.config, t->world.hooks);
@@ -319,6 +348,42 @@ test_window(
 	}
 	server_estate = lf_server_get_estate(t->server);
 
+	/* the M18 integration: the server's own session decides what a
+	 * building is (here the game's session stands in for the server's) */
+	{
+		g_autoptr(LfServerSessionSource) source = lf_server_session_source_new(t->session);
+		g_autoptr(GVariant) honest = NULL;
+		g_autoptr(GVariant) lying = NULL;
+		g_autoptr(GVariant) result = NULL;
+		GVariantDict facts;
+		gint64 right;
+		gint64 told;
+
+		lf_server_estate_set_authority(server_estate, LF_SERVER_ESTATE_AUTHORITY(source));
+		honest = g_variant_ref_sink(lf_online_estate_building_here(t->session, t->house));
+		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_APPRAISE,
+		                                      g_variant_ref(honest), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		g_assert_true(g_variant_lookup(result, "price", "x", &right));
+		g_clear_pointer(&result, g_variant_unref);
+		/* a palace of quality 20 in a city, says the client: the town says otherwise */
+		g_variant_dict_init(&facts, honest);
+		g_variant_dict_insert(&facts, "quality", "i", 20);
+		g_variant_dict_insert(&facts, "building-type", "i", (gint)LF_BUILDING_TYPE_HOUSE1);
+		g_variant_dict_insert(&facts, "town-type", "i", (gint)LF_LOCATION_TYPE_TOWN_CITY);
+		lying = g_variant_ref_sink(g_variant_dict_end(&facts));
+		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_APPRAISE,
+		                                      g_variant_ref(lying), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		g_assert_true(g_variant_lookup(result, "price", "x", &told));
+		g_assert_cmpint(told, ==, right);
+		g_clear_pointer(&result, g_variant_unref);
+		/* a building the town does not have */
+		g_variant_dict_init(&facts, honest);
+		g_variant_dict_insert(&facts, "building-key", "i", 0x7fff00);
+		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_APPRAISE,
+		                                      g_variant_dict_end(&facts), NULL), ==,
+		                LF_ONLINE_ESTATE_STATUS_NOT_FOUND);
+	}
+
 	/* offline: no window, the action says so */
 	g_assert_true(lf_ui_windows_handle_action(t->ui, "realty"));
 	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_REALTY));
@@ -351,9 +416,28 @@ test_window(
 	/* Holdings: a typed non-number is refused, a rent lets it, a price sells it */
 	answer_row(t, LF_UI_REALTY_TAB_HOLDINGS, "Hilltop Cottage", "A", "abc");
 	g_assert_cmpstr(lf_ui_realty_window_get_status(t->ui), ==, "That is not a number the realm takes.");
-	answer_row(t, LF_UI_REALTY_TAB_HOLDINGS, "Hilltop Cottage", "B", "20");
+	answer_row(t, LF_UI_REALTY_TAB_HOLDINGS, "Hilltop Cottage", "B", "20 60 x");
+	g_assert_cmpstr(lf_ui_realty_window_get_status(t->ui), ==, "That is not a number the realm takes.");
+	answer_row(t, LF_UI_REALTY_TAB_HOLDINGS, "Hilltop Cottage", "B", "20 60 4");
 	assert_done(t);
 	g_assert_true(has_row(t, LF_UI_REALTY_TAB_HOLDINGS, "to let 20"));
+	{
+		g_autoptr(GVariant) summary = NULL;
+		g_autoptr(GVariant) deeds = NULL;
+		g_autoptr(GVariant) first = NULL;
+		gint64 deposit;
+		guint32 periods;
+
+		g_assert_cmpint(lf_server_estate_call(server_estate, "wren", LF_ONLINE_ESTATE_ACTION_SUMMARY, NULL,
+		                                      &summary), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		deeds = g_variant_lookup_value(summary, "deeds", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(deeds), ==, 1);
+		first = g_variant_get_child_value(deeds, 0);
+		g_assert_true(g_variant_lookup(first, "deposit", "x", &deposit));
+		g_assert_cmpint(deposit, ==, 60);
+		g_assert_true(g_variant_lookup(first, "periods", "u", &periods));
+		g_assert_cmpuint(periods, ==, 4);
+	}
 	answer_row(t, LF_UI_REALTY_TAB_HOLDINGS, "Hilltop Cottage", "A", "900");
 	assert_done(t);
 	g_assert_true(has_row(t, LF_UI_REALTY_TAB_HOLDINGS, "for sale 900"));
@@ -435,15 +519,52 @@ test_window(
 		while (!lf_online_client_get_server_position(t->client, at, NULL) && g_get_monotonic_time() < deadline)
 			iterate(t);
 	}
-	answer_row(t, LF_UI_REALTY_TAB_WARDEN, "Leave a wagon", "A", "1");
-	assert_done(t);
-	g_assert_cmpuint(lf_server_estate_get_wagon_count(server_estate), ==, 1);
-	answer_row(t, LF_UI_REALTY_TAB_WARDEN, "in the warden's care", "B", "bob");
-	assert_done(t);
-	click_row(t, LF_UI_REALTY_TAB_WARDEN, "in the warden's care", "A");
-	wait_answers(t);
-	assert_done(t);
-	g_assert_cmpuint(lf_server_estate_get_wagon_count(server_estate), ==, 0);
+	{
+		LfSteeds *steeds = lf_steeds_get_for_session(t->session);
+		LfItemCollection *pack = lf_entity_get_items(LF_ENTITY(lf_session_get_player(t->session)));
+		LfItemCollection *cargo = lf_steeds_get_cargo(steeds, t->wagon);
+		g_autoptr(GVariant) result = NULL;
+		g_autoptr(GVariant) view = NULL;
+		g_autoptr(GVariant) held = NULL;
+		GVariantDict args;
+		guint packed;
+
+		/* Park reads M10's wagon; its cargo goes to the realm with it */
+		click_row(t, LF_UI_REALTY_TAB_WARDEN, "leave it where you stand", "A");
+		wait_answers(t);
+		wait_answers(t);
+		g_assert_cmpuint(lf_server_estate_get_wagon_count(server_estate), ==, 1);
+		g_assert_cmpuint(lf_item_collection_get_count(cargo), ==, 0);
+		g_assert_false(has_row(t, LF_UI_REALTY_TAB_WARDEN, "leave it where you stand"));
+		g_assert_true(has_row(t, LF_UI_REALTY_TAB_WARDEN, "holds 2 items"));
+		/* a key: bob sees both swords */
+		answer_row(t, LF_UI_REALTY_TAB_WARDEN, "in the warden's care", "B", "bob");
+		assert_done(t);
+		g_variant_dict_init(&args, NULL);
+		g_variant_dict_insert(&args, "wagon", "u", (guint32)t->wagon);
+		g_variant_dict_insert(&args, "owner", "s", "wren");
+		g_assert_cmpint(lf_server_estate_call(server_estate, "wren", LF_ONLINE_ESTATE_ACTION_OPEN_WAGON,
+		                                      g_variant_dict_end(&args), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+		view = g_variant_lookup_value(result, "wagon", G_VARIANT_TYPE_VARDICT);
+		held = g_variant_lookup_value(view, "cargo", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(held), ==, 2);
+		/* Open, then Take one into the pack */
+		click_row(t, LF_UI_REALTY_TAB_WARDEN, "holds 2 items", "B");
+		wait_answers(t);
+		g_assert_cmpstr(lf_ui_realty_window_get_status(t->ui), ==, "The warden opens the wagon.");
+		packed = lf_item_collection_get_count(pack);
+		click_row(t, LF_UI_REALTY_TAB_WARDEN, "In Wren's medium", "A");
+		wait_answers(t);
+		assert_done(t);
+		g_assert_cmpuint(lf_item_collection_get_count(pack), ==, packed + 1);
+		g_assert_true(has_row(t, LF_UI_REALTY_TAB_WARDEN, "holds 1 items"));
+		/* Unpark: the other sword is back in the wagon */
+		click_row(t, LF_UI_REALTY_TAB_WARDEN, "in the warden's care", "A");
+		wait_answers(t);
+		assert_done(t);
+		g_assert_cmpuint(lf_server_estate_get_wagon_count(server_estate), ==, 0);
+		g_assert_cmpuint(lf_item_collection_get_count(cargo), ==, 1);
+	}
 
 	/* the feature stops: the window closes */
 	g_assert_true(lf_ui_realty_window_click(t->ui, "Close"));

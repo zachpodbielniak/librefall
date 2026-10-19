@@ -79,7 +79,11 @@
  *               earned x} (the income paid while the player was away);
  *               every other kind a step that changes nothing
  *   business record (U18.3, from format 7): "business" v1
- *   warden record (U18.3, from format 7): "wagons" v1
+ *   warden record (U18.3, from format 7): "wagons" v1; v2 (the M18
+ *               integration) gives each wagon its cargo aa{sv}, the last
+ *               takes from it ("taken" aa{sv}) and "next-cargo" t, and
+ *               the section "returned" a{sv} (an account's last cargo
+ *               handed back); v1 wagons held nothing
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -145,7 +149,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* M18 (U18.3): the realm's and an account's "estate", a business, the warden */
 #define ESTATE_SECTION_VERSION      (1)
 #define BUSINESS_SECTION_VERSION    (1)
-#define WAGONS_SECTION_VERSION      (1)
+#define WAGONS_SECTION_VERSION      (2)
 
 /* how many record kinds there are (the migrators' table) */
 #define RECORD_KINDS ((guint)LF_SERVER_RECORD_WARDEN + 1)
@@ -854,6 +858,49 @@ account_document_6_to_7(
 	return TRUE;
 }
 
+/* wagons v1 -> v2 (the M18 integration): every wagon holds no cargo yet
+ * (v1's cargo stayed in the owner's game), nothing taken, nothing handed
+ * back */
+static GVariant *
+wagons_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) wagons = NULL;
+	g_autoptr(GVariant) with_wagons = NULL;
+	GVariantBuilder converted;
+	GVariantIter iter;
+	GVariant *entry;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "wagons v1 is not a dictionary");
+		return NULL;
+	}
+	wagons = g_variant_lookup_value(state, "wagons", NULL);
+	if (wagons != NULL && !g_variant_is_of_type(wagons, G_VARIANT_TYPE("aa{sv}"))) {
+		step_failed(error, "wagons v1: the wagons are not aa{sv}");
+		return NULL;
+	}
+	g_variant_builder_init(&converted, G_VARIANT_TYPE("aa{sv}"));
+	if (wagons != NULL) {
+		g_variant_iter_init(&iter, wagons);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			GVariantDict dict;
+
+			g_variant_dict_init(&dict, owned);
+			g_variant_dict_insert_value(&dict, "cargo", g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));
+			g_variant_dict_insert_value(&dict, "taken", g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));
+			g_variant_dict_insert(&dict, "next-cargo", "t", (guint64)1);
+			g_variant_builder_add_value(&converted, g_variant_dict_end(&dict));
+		}
+	}
+	with_wagons = dict_set(state, "wagons", g_variant_builder_end(&converted));
+	return dict_set(with_wagons, "returned", g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+}
+
 /* a format step of a record kind it did not change */
 static gboolean
 unchanged_document_step(
@@ -1084,7 +1131,10 @@ build_migrator(LfServerRecordKind kind)
 		ok = add_unchanged_steps(migrator, "business", kind_first_format(kind), 0, &error);
 	} else if (kind == LF_SERVER_RECORD_WARDEN) {
 		lrg_save_migrator_set_section_version(migrator, "wagons", WAGONS_SECTION_VERSION);
-		ok = add_unchanged_steps(migrator, "warden", kind_first_format(kind), 0, &error);
+		ok = add_unchanged_steps(migrator, "warden", kind_first_format(kind), 0, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "wagons", 1,
+		         "wagons: the cargo the realm holds (the M18 integration)",
+		         wagons_section_1_to_2, NULL, NULL, &error);
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);

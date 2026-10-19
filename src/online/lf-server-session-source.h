@@ -15,6 +15,10 @@
  * containers.  Object ids are the scene load ids, so a client's own
  * build of the same space names the same objects.  See
  * docs/online/world.org, "Room plans".
+ *
+ * M18: it is also an #LfServerEstateAuthority: the buildings players
+ * claim are checked against the towns its session builds
+ * (docs/online/estate.org, "The authority").
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)

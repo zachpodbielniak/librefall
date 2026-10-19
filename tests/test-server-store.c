@@ -900,14 +900,54 @@ test_estate_records(void)
 
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
+	/* "wagons" v1 (U18.3's layout): the integration's step 1 -> 2 gives
+	 * every wagon an empty cargo (v1's stayed in the owner's game) */
 	stored = load_fixture("v7/warden.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 7 + 1);
 	wagons = section(converted, "wagons", &version);
-	g_assert_cmpuint(version, ==, 1);
+	g_assert_cmpuint(version, ==, 2);
 	list = g_variant_lookup_value(wagons, "wagons", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_cmpuint(g_variant_n_children(list), ==, 2);
+	{
+		g_autoptr(GVariant) returned = NULL;
+		guint i;
+
+		for (i = 0; i < 2; i++) {
+			g_autoptr(GVariant) wagon = g_variant_get_child_value(list, i);
+			g_autoptr(GVariant) cargo = g_variant_lookup_value(wagon, "cargo", G_VARIANT_TYPE("aa{sv}"));
+			g_autoptr(GVariant) taken = g_variant_lookup_value(wagon, "taken", G_VARIANT_TYPE("aa{sv}"));
+			const gchar *owner;
+			guint64 next;
+
+			g_assert_nonnull(cargo);
+			g_assert_cmpuint(g_variant_n_children(cargo), ==, 0);
+			g_assert_nonnull(taken);
+			g_assert_true(g_variant_lookup(wagon, "next-cargo", "t", &next));
+			g_assert_cmpuint(next, ==, 1);
+			/* everything v1 held is kept */
+			g_assert_true(g_variant_lookup(wagon, "owner", "&s", &owner));
+			g_assert_cmpstr(owner, ==, "wren");
+		}
+		returned = g_variant_lookup_value(wagons, "returned", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(returned);
+		g_assert_cmpuint(g_variant_n_children(returned), ==, 0);
+	}
+	/* a broken v1 section fails its step, nothing comes back */
+	{
+		g_autoptr(GVariant) broken = NULL;
+		g_autoptr(GVariant) none = NULL;
+		g_autoptr(GError) local = NULL;
+		g_autofree gchar *text = g_strdup_printf("(uint32 %u, {'wagons': <{'wagons': <'no'>}>}, {'wagons': uint32 1})",
+		                                         (guint)LF_SERVER_STATE_FORMAT);
+
+		broken = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL, &local);
+		g_assert_no_error(local);
+		none = lf_server_store_convert(LF_SERVER_RECORD_WARDEN, broken, NULL, &local);
+		g_assert_null(none);
+		g_assert_error(local, LF_ERROR, LF_ERROR_INVALID_DATA);
+	}
 
 	/* no server wrote a business before format 7: such a record is refused */
 	older = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),

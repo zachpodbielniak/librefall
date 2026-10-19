@@ -13,7 +13,10 @@
  *               leases; ventures "v<deed>" are a business's shares
  *   businesses  "librefall/business/<deed>" records (format 4, section
  *               "business" v1), listed in the realm's "estate" section
- *   wagons      the "librefall/warden" record (section "wagons" v1)
+ *   wagons      the "librefall/warden" record (section "wagons" v2: v1
+ *               plus each wagon's cargo, the last takes from it and the
+ *               last cargo handed back to each account; the M18
+ *               integration moved the cargo onto the server)
  *   inboxes     each account's "estate" section: what it earned while
  *               away, told and emptied at its next log-in
  *
@@ -53,6 +56,11 @@
 /* wagons in the warden's care across the realm, keys per wagon */
 #define REALM_WAGONS (1024)
 #define WAGON_KEYS   (8)
+
+/* items one wagon holds in the warden's care, takes remembered per
+ * wagon (a retried take is answered again) */
+#define WAGON_CARGO  (64)
+#define WAGON_TAKEN  (16)
 
 /* rent periods of an offer, in estate weeks */
 #define LEASE_WEEKS_MAX (4)
@@ -198,7 +206,19 @@ typedef struct {
 	gint64     fee;
 	guint32    object;         /* its room object id */
 	gchar     *published;      /* the room it is shown in, or NULL */
+	GPtrArray *cargo;          /* Cargo*: what the realm holds in it */
+	GPtrArray *taken;          /* Cargo*: the last takes (intent, taker) */
+	guint64    next_cargo;
 } Wagon;
+
+/* one item in a wagon, or one taken from it: the item authority's
+ * market item, the intent that loaded (or took) it, who took it */
+typedef struct {
+	guint64       id;
+	gchar        *intent;
+	gchar        *taker;
+	LfMarketItem *item;
+} Cargo;
 
 struct _LfServerEstate {
 	GObject                  parent_instance;
@@ -215,6 +235,7 @@ struct _LfServerEstate {
 	GHashTable              *businesses;   /* deed -> Business* (open ones) */
 	GPtrArray               *wagons;       /* Wagon* */
 	guint64                  next_wagon;
+	GHashTable              *returned;     /* account -> GVariant: its last cargo handed back */
 	gulong                   joined;
 };
 
@@ -234,11 +255,42 @@ business_free(gpointer data)
 }
 
 static void
+cargo_free(gpointer data)
+{
+	Cargo *c;
+
+	c = (Cargo *)data;
+	g_free(c->intent);
+	g_free(c->taker);
+	g_clear_pointer(&c->item, lf_market_item_unref);
+	g_free(c);
+}
+
+static Cargo *
+cargo_new(
+	guint64       id,
+	const gchar  *intent,
+	const gchar  *taker,
+	LfMarketItem *item
+){
+	Cargo *c;
+
+	c = g_new0(Cargo, 1);
+	c->id = id;
+	c->intent = g_strdup(intent != NULL ? intent : "");
+	c->taker = g_strdup(taker != NULL ? taker : "");
+	c->item = lf_market_item_ref(item);
+	return c;
+}
+
+static void
 wagon_free(gpointer data)
 {
 	Wagon *w;
 
 	w = (Wagon *)data;
+	g_ptr_array_unref(w->cargo);
+	g_ptr_array_unref(w->taken);
 	g_free(w->id);
 	g_free(w->owner);
 	g_free(w->owner_name);
@@ -678,8 +730,11 @@ read_building(
 	if (g_variant_lookup(args, "name", "&s", &text) && text[0] != '\0')
 		b->name = g_strdup(text);
 	if (!lf_server_estate_authority_verify_building(self->authority, account, b, &error)) {
-		*status = error->domain == LF_ERROR && error->code == LF_ERROR_NOT_ALLOWED
-		          ? LF_ONLINE_ESTATE_STATUS_REFUSED : LF_ONLINE_ESTATE_STATUS_INVALID;
+		/* the world's authority: a building it does not know is not found */
+		*status = error->domain != LF_ERROR ? LF_ONLINE_ESTATE_STATUS_INVALID
+		          : error->code == LF_ERROR_NOT_ALLOWED ? LF_ONLINE_ESTATE_STATUS_REFUSED
+		          : error->code == LF_ERROR_NOT_FOUND ? LF_ONLINE_ESTATE_STATUS_NOT_FOUND
+		          : LF_ONLINE_ESTATE_STATUS_INVALID;
 		g_variant_dict_insert(result, "message", "s", error->message);
 		g_clear_pointer(&b->name, g_free);
 		return FALSE;
@@ -1681,6 +1736,8 @@ count_wagons(
 	return n;
 }
 
+static GVariant *cargo_list(GPtrArray *list, gboolean stored);
+
 static GVariant *
 wagon_view(const Wagon *w)
 {
@@ -1699,7 +1756,84 @@ wagon_view(const Wagon *w)
 		g_variant_new_strv((const gchar * const *)w->keys->pdata, (gssize)w->keys->len));
 	g_variant_dict_insert(&dict, "towed", "b", w->towed);
 	g_variant_dict_insert(&dict, "fee", "x", w->fee);
+	g_variant_dict_insert_value(&dict, "cargo", cargo_list(w->cargo, FALSE));
 	return g_variant_dict_end(&dict);
+}
+
+/* the stored form: the view, the cargo with its intents, the last takes */
+static GVariant *
+wagon_record(const Wagon *w)
+{
+	GVariantDict dict;
+	g_autoptr(GVariant) view = NULL;
+
+	view = g_variant_ref_sink(wagon_view(w));
+	g_variant_dict_init(&dict, view);
+	g_variant_dict_insert_value(&dict, "cargo", cargo_list(w->cargo, TRUE));
+	g_variant_dict_insert_value(&dict, "taken", cargo_list(w->taken, TRUE));
+	g_variant_dict_insert(&dict, "next-cargo", "t", w->next_cargo);
+	return g_variant_dict_end(&dict);
+}
+
+/* the market items of a cargo list, aa{sv}: "id" t and "item" a{sv};
+ * stored also "intent" s and "taker" s */
+static GVariant *
+cargo_list(
+	GPtrArray *list,
+	gboolean   stored
+){
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; list != NULL && i < list->len; i++) {
+		Cargo *c;
+		GVariantDict entry;
+
+		c = (Cargo *)g_ptr_array_index(list, i);
+		g_variant_dict_init(&entry, NULL);
+		g_variant_dict_insert(&entry, "id", "t", c->id);
+		g_variant_dict_insert_value(&entry, "item", lf_market_item_to_variant(c->item));
+		if (stored) {
+			g_variant_dict_insert(&entry, "intent", "s", c->intent);
+			g_variant_dict_insert(&entry, "taker", "s", c->taker);
+		}
+		g_variant_builder_add_value(&builder, g_variant_dict_end(&entry));
+	}
+	return g_variant_builder_end(&builder);
+}
+
+/* a stored cargo list back into Cargo* (bad entries are dropped) */
+static GPtrArray *
+cargo_from_variant(GVariant *list)
+{
+	GPtrArray *out;
+	GVariantIter iter;
+	GVariant *entry;
+
+	out = g_ptr_array_new_with_free_func(cargo_free);
+	if (list == NULL)
+		return out;
+	g_variant_iter_init(&iter, list);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		g_autoptr(GVariant) record = NULL;
+		g_autoptr(LfMarketItem) item = NULL;
+		const gchar *intent;
+		const gchar *taker;
+		guint64 id;
+
+		record = g_variant_lookup_value(owned, "item", G_VARIANT_TYPE_VARDICT);
+		item = record != NULL ? lf_market_item_new_from_variant(record, NULL) : NULL;
+		if (item == NULL || !g_variant_lookup(owned, "id", "t", &id) || out->len >= WAGON_CARGO)
+			continue;
+		if (!g_variant_lookup(owned, "intent", "&s", &intent))
+			intent = "";
+		if (!g_variant_lookup(owned, "taker", "&s", &taker))
+			taker = "";
+		g_ptr_array_add(out, cargo_new(id, intent, taker, item));
+	}
+	return out;
 }
 
 static gboolean
@@ -1712,10 +1846,22 @@ save_wagons(LfServerEstate *self)
 
 	g_variant_builder_init(&list, G_VARIANT_TYPE("aa{sv}"));
 	for (i = 0; i < self->wagons->len; i++)
-		g_variant_builder_add_value(&list, wagon_view((Wagon *)g_ptr_array_index(self->wagons, i)));
+		g_variant_builder_add_value(&list, wagon_record((Wagon *)g_ptr_array_index(self->wagons, i)));
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "next", "t", self->next_wagon);
 	g_variant_dict_insert_value(&dict, "wagons", g_variant_builder_end(&list));
+	{
+		GVariantBuilder returned;
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_variant_builder_init(&returned, G_VARIANT_TYPE_VARDICT);
+		g_hash_table_iter_init(&iter, self->returned);
+		while (g_hash_table_iter_next(&iter, &key, &value))
+			g_variant_builder_add(&returned, "{sv}", (const gchar *)key, (GVariant *)value);
+		g_variant_dict_insert_value(&dict, "returned", g_variant_builder_end(&returned));
+	}
 	if (lf_server_store_save_wagons(self->store, g_variant_dict_end(&dict), &error))
 		return TRUE;
 	g_warning("estate: the warden's record: %s", error->message);
@@ -1841,6 +1987,9 @@ do_park_wagon(
 		w->owner = g_strdup(account);
 		w->wagon = wagon;
 		w->keys = g_ptr_array_new_with_free_func(g_free);
+		w->cargo = g_ptr_array_new_with_free_func(cargo_free);
+		w->taken = g_ptr_array_new_with_free_func(cargo_free);
+		w->next_cargo = 1;
 		w->object = WAGON_OBJECT_BASE + (guint32)(self->next_wagon & 0xffffffu);
 		g_ptr_array_add(self->wagons, w);
 	}
@@ -1899,6 +2048,261 @@ do_wagon_key(
 	return save_wagons(self) ? LF_ONLINE_ESTATE_STATUS_OK : LF_ONLINE_ESTATE_STATUS_FAILED;
 }
 
+/* the owner or a holder of one of its keys */
+static gboolean
+wagon_keyed(
+	const Wagon *w,
+	const gchar *account
+){
+	guint i;
+
+	if (g_strcmp0(w->owner, account) == 0)
+		return TRUE;
+	for (i = 0; i < w->keys->len; i++)
+		if (g_strcmp0(g_ptr_array_index(w->keys, i), account) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+/* the market's item authority: what proves an item and takes it from
+ * (or gives it to) a character (U17.1's realm characters once installed) */
+static LfServerItemAuthority *
+item_authority(LfServerEstate *self)
+{
+	LfServerMarket *market;
+
+	market = lf_server_get_market(self->server);
+	return market != NULL ? lf_server_market_get_authority(market) : NULL;
+}
+
+/*
+ * do_load_wagon:
+ * The owner puts one item of its own into a parked wagon within reach:
+ * the item authority claims it (validates it and, with realm characters,
+ * takes it from the character), the warden record holds it.  A retry
+ * with the same intent is answered with the entry it made.
+ */
+static LfOnlineEstateStatus
+do_load_wagon(
+	LfServerEstate *self,
+	const gchar    *account,
+	GVariant       *args,
+	GVariantDict   *result
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(LfMarketItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerItemAuthority *authority;
+	const gchar *intent;
+	const gchar *name;
+	const gchar *slot;
+	guint32 wagon;
+	Wagon *w;
+	Cargo *c;
+	guint i;
+
+	state = g_variant_lookup_value(args, "item", G_VARIANT_TYPE_VARDICT);
+	if (state == NULL || !g_variant_lookup(args, "wagon", "u", &wagon) ||
+	    !g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
+		return LF_ONLINE_ESTATE_STATUS_INVALID;
+	if (!g_variant_lookup(args, "name", "&s", &name))
+		name = NULL;
+	if (!g_variant_lookup(args, "slot", "&s", &slot))
+		slot = NULL;
+	w = find_wagon(self, account, wagon);
+	if (w == NULL)
+		return LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
+	/* a retry of a load that went in */
+	for (i = 0; i < w->cargo->len; i++) {
+		c = (Cargo *)g_ptr_array_index(w->cargo, i);
+		if (g_strcmp0(c->intent, intent) == 0) {
+			g_variant_dict_insert(result, "cargo", "t", c->id);
+			g_variant_dict_insert_value(result, "wagon", wagon_view(w));
+			return LF_ONLINE_ESTATE_STATUS_OK;
+		}
+	}
+	if (w->towed)
+		return LF_ONLINE_ESTATE_STATUS_REFUSED;
+	if (!within_reach(self, account, w->room, w->pos)) {
+		g_variant_dict_insert(result, "message", "s", "you are too far from the wagon");
+		return LF_ONLINE_ESTATE_STATUS_REFUSED;
+	}
+	if (w->cargo->len >= WAGON_CARGO)
+		return LF_ONLINE_ESTATE_STATUS_NO_FUNDS;
+	authority = item_authority(self);
+	if (authority == NULL)
+		return LF_ONLINE_ESTATE_STATUS_UNAVAILABLE;
+	item = lf_server_item_authority_claim_item(authority, account, state, name, slot, &error);
+	if (item == NULL) {
+		g_variant_dict_insert(result, "message", "s", error->message);
+		return g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND) ? LF_ONLINE_ESTATE_STATUS_NOT_FOUND
+		                                                            : LF_ONLINE_ESTATE_STATUS_INVALID;
+	}
+	c = cargo_new(w->next_cargo++, intent, NULL, item);
+	g_ptr_array_add(w->cargo, c);
+	if (!save_wagons(self)) {
+		/* not held: the character keeps it */
+		g_ptr_array_remove(w->cargo, c);
+		lf_server_item_authority_release_item(authority, account, item);
+		return LF_ONLINE_ESTATE_STATUS_FAILED;
+	}
+	g_variant_dict_insert(result, "cargo", "t", c->id);
+	g_variant_dict_insert_value(result, "wagon", wagon_view(w));
+	return LF_ONLINE_ESTATE_STATUS_OK;
+}
+
+/*
+ * do_take_cargo:
+ * The owner or a key holder within reach takes one item out: the entry
+ * goes from the warden record first (written), then the item authority
+ * releases it to the taker, and the answer carries it.  A retry by the
+ * same taker with the same intent is answered again with the same item;
+ * an item someone else took is not found.
+ */
+static LfOnlineEstateStatus
+do_take_cargo(
+	LfServerEstate *self,
+	const gchar    *account,
+	GVariant       *args,
+	GVariantDict   *result
+){
+	LfServerItemAuthority *authority;
+	const gchar *owner;
+	const gchar *intent;
+	guint64 id;
+	guint32 wagon;
+	Wagon *w;
+	Cargo *c;
+	guint i;
+
+	if (!g_variant_lookup(args, "owner", "&s", &owner) || !lf_online_account_is_valid(owner) ||
+	    !g_variant_lookup(args, "wagon", "u", &wagon) || !g_variant_lookup(args, "cargo", "t", &id) ||
+	    !g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
+		return LF_ONLINE_ESTATE_STATUS_INVALID;
+	w = find_wagon(self, owner, wagon);
+	if (w == NULL)
+		return LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
+	if (!wagon_keyed(w, account)) {
+		g_variant_dict_insert(result, "message", "s", "the warden turns you away");
+		return LF_ONLINE_ESTATE_STATUS_REFUSED;
+	}
+	for (i = 0; i < w->taken->len; i++) {
+		c = (Cargo *)g_ptr_array_index(w->taken, i);
+		if (g_strcmp0(c->intent, intent) == 0 && g_strcmp0(c->taker, account) == 0) {
+			g_variant_dict_insert_value(result, "item", lf_market_item_to_variant(c->item));
+			g_variant_dict_insert(result, "cargo", "t", c->id);
+			return LF_ONLINE_ESTATE_STATUS_OK;
+		}
+	}
+	if (w->towed) {
+		g_variant_dict_insert(result, "message", "s", "the warden took it to the yard");
+		return LF_ONLINE_ESTATE_STATUS_REFUSED;
+	}
+	if (!within_reach(self, account, w->room, w->pos)) {
+		g_variant_dict_insert(result, "message", "s", "you are too far from the wagon");
+		return LF_ONLINE_ESTATE_STATUS_REFUSED;
+	}
+	c = NULL;
+	for (i = 0; i < w->cargo->len; i++) {
+		if (((Cargo *)g_ptr_array_index(w->cargo, i))->id == id) {
+			c = (Cargo *)g_ptr_array_index(w->cargo, i);
+			break;
+		}
+	}
+	if (c == NULL)
+		return LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
+	authority = item_authority(self);
+	if (authority == NULL)
+		return LF_ONLINE_ESTATE_STATUS_UNAVAILABLE;
+	/* out of the wagon first: written before anyone receives it */
+	(void)g_ptr_array_steal_index(w->cargo, i);
+	g_free(c->intent);
+	c->intent = g_strdup(intent);
+	g_free(c->taker);
+	c->taker = g_strdup(account);
+	g_ptr_array_add(w->taken, c);
+	while (w->taken->len > WAGON_TAKEN)
+		g_ptr_array_remove_index(w->taken, 0);
+	if (!save_wagons(self)) {
+		(void)g_ptr_array_steal_index(w->taken, w->taken->len - 1);
+		g_ptr_array_add(w->cargo, c);
+		return LF_ONLINE_ESTATE_STATUS_FAILED;
+	}
+	lf_server_item_authority_release_item(authority, account, c->item);
+	g_variant_dict_insert_value(result, "item", lf_market_item_to_variant(c->item));
+	g_variant_dict_insert(result, "cargo", "t", c->id);
+	return LF_ONLINE_ESTATE_STATUS_OK;
+}
+
+/*
+ * hand_back:
+ * A wagon leaving the warden's care (unparked, or fetched from the yard)
+ * gives what it still holds back to its owner: the record of what was
+ * handed back (with the intent, when the client sent one) replaces the
+ * account's last one and is written with the warden record before the
+ * items are released.  Returns the a{sv} handed back (floating), the
+ * answer's "cargo".
+ */
+static GVariant *
+hand_back(
+	LfServerEstate *self,
+	Wagon          *w,
+	const gchar    *intent
+){
+	GVariantDict record;
+	GVariant *cargo;
+
+	cargo = g_variant_ref_sink(cargo_list(w->cargo, FALSE));
+	g_variant_dict_init(&record, NULL);
+	g_variant_dict_insert(&record, "intent", "s", intent != NULL ? intent : "");
+	g_variant_dict_insert(&record, "wagon", "u", w->wagon);
+	g_variant_dict_insert_value(&record, "cargo", cargo);
+	g_hash_table_replace(self->returned, g_strdup(w->owner),
+	                     g_variant_ref_sink(g_variant_dict_end(&record)));
+	return cargo;
+}
+
+/* releases every item of a handed-back cargo to its owner */
+static void
+release_cargo(
+	LfServerEstate *self,
+	const gchar    *owner,
+	GPtrArray      *cargo
+){
+	LfServerItemAuthority *authority;
+	guint i;
+
+	authority = item_authority(self);
+	for (i = 0; authority != NULL && cargo != NULL && i < cargo->len; i++)
+		lf_server_item_authority_release_item(authority, owner,
+		                                      ((Cargo *)g_ptr_array_index(cargo, i))->item);
+}
+
+/* a retried unpark or fetch: the cargo handed back with that intent */
+static gboolean
+returned_again(
+	LfServerEstate *self,
+	const gchar    *account,
+	guint32         wagon,
+	const gchar    *intent,
+	GVariantDict   *result
+){
+	GVariant *record;
+	g_autoptr(GVariant) cargo = NULL;
+	const gchar *was;
+	guint32 which;
+
+	record = intent != NULL ? (GVariant *)g_hash_table_lookup(self->returned, account) : NULL;
+	if (record == NULL || !g_variant_lookup(record, "intent", "&s", &was) || g_strcmp0(was, intent) != 0 ||
+	    !g_variant_lookup(record, "wagon", "u", &which) || which != wagon)
+		return FALSE;
+	cargo = g_variant_lookup_value(record, "cargo", G_VARIANT_TYPE("aa{sv}"));
+	if (cargo != NULL)
+		g_variant_dict_insert_value(result, "cargo", cargo);
+	g_variant_dict_insert(result, "wagon", "u", wagon);
+	return TRUE;
+}
+
 static LfOnlineEstateStatus
 do_open_wagon(
 	LfServerEstate *self,
@@ -1922,9 +2326,8 @@ do_open_wagon(
 		g_variant_dict_insert(result, "message", "s", "the warden took it to the yard");
 		return LF_ONLINE_ESTATE_STATUS_REFUSED;
 	}
-	keyed = g_strcmp0(owner, account) == 0;
-	for (i = 0; !keyed && i < w->keys->len; i++)
-		keyed = g_strcmp0(g_ptr_array_index(w->keys, i), account) == 0;
+	keyed = wagon_keyed(w, account);
+	(void)i;
 	if (!keyed) {
 		g_variant_dict_insert(result, "message", "s", "the warden turns you away");
 		return LF_ONLINE_ESTATE_STATUS_REFUSED;
@@ -1941,21 +2344,36 @@ static LfOnlineEstateStatus
 do_unpark_wagon(
 	LfServerEstate *self,
 	const gchar    *account,
-	GVariant       *args
+	GVariant       *args,
+	GVariantDict   *result
 ){
+	g_autoptr(GVariant) cargo = NULL;
+	g_autoptr(GPtrArray) held = NULL;
+	const gchar *intent;
 	guint32 wagon;
 	Wagon *w;
 
 	if (!g_variant_lookup(args, "wagon", "u", &wagon))
 		return LF_ONLINE_ESTATE_STATUS_INVALID;
+	if (!g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
+		intent = NULL;
 	w = find_wagon(self, account, wagon);
 	if (w == NULL)
-		return LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
+		return returned_again(self, account, wagon, intent, result) ? LF_ONLINE_ESTATE_STATUS_OK
+		                                                             : LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
 	if (w->towed)
 		return LF_ONLINE_ESTATE_STATUS_REFUSED;
 	wagon_unpublish(self, w);
+	cargo = hand_back(self, w, intent);
+	held = g_ptr_array_ref(w->cargo);
 	g_ptr_array_remove(self->wagons, w);
-	return save_wagons(self) ? LF_ONLINE_ESTATE_STATUS_OK : LF_ONLINE_ESTATE_STATUS_FAILED;
+	if (!save_wagons(self))
+		return LF_ONLINE_ESTATE_STATUS_FAILED;
+	/* written: the owner has its goods back */
+	release_cargo(self, account, held);
+	g_variant_dict_insert_value(result, "cargo", cargo);
+	g_variant_dict_insert(result, "wagon", "u", wagon);
+	return LF_ONLINE_ESTATE_STATUS_OK;
 }
 
 static LfOnlineEstateStatus
@@ -1975,9 +2393,10 @@ do_retrieve_wagon(
 	    !g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
 		return LF_ONLINE_ESTATE_STATUS_INVALID;
 	w = find_wagon(self, account, wagon);
-	/* a retry after the wagon came back: done already */
+	/* a retry after the wagon came back: its cargo answered again */
 	if (w == NULL)
-		return LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
+		return returned_again(self, account, wagon, intent, result) ? LF_ONLINE_ESTATE_STATUS_OK
+		                                                             : LF_ONLINE_ESTATE_STATUS_NOT_FOUND;
 	if (!w->towed)
 		return LF_ONLINE_ESTATE_STATUS_REFUSED;
 	operation = operation_id("retrieve", account, intent);
@@ -1987,8 +2406,20 @@ do_retrieve_wagon(
 		return status_from_error(error);
 	g_variant_dict_insert(result, "room", "s", w->room);
 	g_variant_dict_insert(result, "fee", "x", w->fee);
-	g_ptr_array_remove(self->wagons, w);
-	return save_wagons(self) ? LF_ONLINE_ESTATE_STATUS_OK : LF_ONLINE_ESTATE_STATUS_FAILED;
+	{
+		g_autoptr(GVariant) cargo = NULL;
+		g_autoptr(GPtrArray) held = NULL;
+
+		cargo = hand_back(self, w, intent);
+		held = g_ptr_array_ref(w->cargo);
+		g_ptr_array_remove(self->wagons, w);
+		if (!save_wagons(self))
+			return LF_ONLINE_ESTATE_STATUS_FAILED;
+		release_cargo(self, account, held);
+		g_variant_dict_insert_value(result, "cargo", cargo);
+		g_variant_dict_insert(result, "wagon", "u", wagon);
+	}
+	return LF_ONLINE_ESTATE_STATUS_OK;
 }
 
 /* the warden tows wagons left too long */
@@ -2246,10 +2677,17 @@ lf_server_estate_call(
 		status = do_open_wagon(self, account, owned, &out);
 		break;
 	case LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON:
-		status = do_unpark_wagon(self, account, owned);
+		status = do_unpark_wagon(self, account, owned, &out);
 		break;
 	case LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON:
 		status = do_retrieve_wagon(self, account, owned, &out);
+		break;
+	/* the M18 integration: the cargo the realm holds */
+	case LF_ONLINE_ESTATE_ACTION_LOAD_WAGON:
+		status = do_load_wagon(self, account, owned, &out);
+		break;
+	case LF_ONLINE_ESTATE_ACTION_TAKE_CARGO:
+		status = do_take_cargo(self, account, owned, &out);
 		break;
 	default:
 		status = LF_ONLINE_ESTATE_STATUS_INVALID;
@@ -2450,6 +2888,23 @@ load_wagons(LfServerEstate *self)
 		return;
 	}
 	g_variant_lookup(section, "next", "t", &self->next_wagon);
+	{
+		g_autoptr(GVariant) returned = NULL;
+
+		returned = g_variant_lookup_value(section, "returned", G_VARIANT_TYPE_VARDICT);
+		if (returned != NULL) {
+			GVariantIter ri;
+			const gchar *who;
+			GVariant *what;
+
+			g_variant_iter_init(&ri, returned);
+			while (g_variant_iter_next(&ri, "{&sv}", &who, &what)) {
+				if (lf_online_account_is_valid(who) && g_variant_is_of_type(what, G_VARIANT_TYPE_VARDICT))
+					g_hash_table_replace(self->returned, g_strdup(who), g_variant_ref(what));
+				g_variant_unref(what);
+			}
+		}
+	}
 	list = g_variant_lookup_value(section, "wagons", G_VARIANT_TYPE("aa{sv}"));
 	if (list == NULL)
 		return;
@@ -2493,6 +2948,21 @@ load_wagons(LfServerEstate *self)
 				if (lf_online_account_is_valid(key))
 					g_ptr_array_add(w->keys, g_strdup(key));
 		}
+		{
+			g_autoptr(GVariant) cargo = NULL;
+			g_autoptr(GVariant) taken = NULL;
+			guint j;
+
+			/* v2: what the realm holds in it (a v1 wagon converted holds nothing) */
+			cargo = g_variant_lookup_value(entry, "cargo", G_VARIANT_TYPE("aa{sv}"));
+			taken = g_variant_lookup_value(entry, "taken", G_VARIANT_TYPE("aa{sv}"));
+			w->cargo = cargo_from_variant(cargo);
+			w->taken = cargo_from_variant(taken);
+			if (!g_variant_lookup(entry, "next-cargo", "t", &w->next_cargo))
+				w->next_cargo = 1;
+			for (j = 0; j < w->cargo->len; j++)
+				w->next_cargo = MAX(w->next_cargo, ((Cargo *)g_ptr_array_index(w->cargo, j))->id + 1);
+		}
 		w->id = g_strdup_printf("w%u", self->wagons->len + 1);
 		w->object = WAGON_OBJECT_BASE + self->wagons->len + 1;
 		g_ptr_array_add(self->wagons, w);
@@ -2526,6 +2996,7 @@ lf_server_estate_finalize(GObject *object)
 	self = LF_SERVER_ESTATE(object);
 	g_clear_pointer(&self->businesses, g_hash_table_unref);
 	g_clear_pointer(&self->wagons, g_ptr_array_unref);
+	g_clear_pointer(&self->returned, g_hash_table_unref);
 	G_OBJECT_CLASS(lf_server_estate_parent_class)->finalize(object);
 }
 
@@ -2544,6 +3015,8 @@ lf_server_estate_init(LfServerEstate *self)
 {
 	self->businesses = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, business_free);
 	self->wagons = g_ptr_array_new_with_free_func(wagon_free);
+	self->returned = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                       (GDestroyNotify)g_variant_unref);
 }
 
 LfServerEstate *

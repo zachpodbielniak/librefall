@@ -27,7 +27,11 @@
  *     paying twice;
  *   - the wagon warden: parking beside the player only, the wagon shown
  *     in its room while players are there, strangers turned away, keys,
- *     towing and the fee;
+ *     towing and the fee (a retried fetch answered, never charged twice);
+ *   - the cargo the realm holds (the M18 integration): loaded once per
+ *     intent through the item authority, a bad item, someone else's
+ *     wagon, a stranger refused, a key holder taking once, the cargo
+ *     across a restart and handed back on unparking;
  *   - malformed requests: bad arguments answered "invalid", a request
  *     that breaks the wire's rules refused as a protocol error;
  *   - lf.realty in a headless game without the online feature: every
@@ -957,8 +961,9 @@ test_warden(void)
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "wagon", "u", 1u);
 	g_variant_dict_insert(&dict, "intent", "s", "yard-1");
+	/* a retry is answered again (the cargo handed back), never charged twice */
 	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON, g_variant_dict_end(&dict), NULL),
-	                ==, LF_ONLINE_ESTATE_STATUS_NOT_FOUND);
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
 	g_assert_cmpint(purse(&realm, "alice"), ==, 150);
 	/* the second wagon back the same way */
 	g_variant_dict_init(&dict, NULL);
@@ -972,6 +977,195 @@ test_warden(void)
 	stop_server(&realm);
 	start_server(&realm);
 	g_assert_cmpuint(lf_server_estate_get_wagon_count(estate_of(&realm)), ==, 0);
+	(void)bob;
+out:
+	realm_teardown(&realm);
+}
+
+/* a Steel Longsword's state, as the market's fixtures hold it */
+#define SWORD_STATE "{'uid': <uint64 9>, 'template': <int32 12>, 'group': <int32 3>, 'group-index': <int32 5>, 'material': <int32 2>, 'condition': <int32 900>, 'max-condition': <int32 1000>, 'stack': <int32 1>, 'dye': <int32 0>, 'variant': <int32 0>, 'message': <int32 0>, 'value': <int32 120>, 'weight': <0.5>, 'archive': <int32 0>, 'record': <int32 0>, 'enchantments': <@a(ii) []>}"
+
+static GVariant *
+load_args(
+	guint32      wagon,
+	const gchar *intent,
+	const gchar *state
+){
+	g_autoptr(GError) error = NULL;
+	GVariantDict dict;
+	GVariant *parsed;
+
+	parsed = g_variant_parse(G_VARIANT_TYPE_VARDICT, state, NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", wagon);
+	g_variant_dict_insert_value(&dict, "item", parsed);
+	g_variant_dict_insert(&dict, "name", "s", "Steel Longsword");
+	g_variant_dict_insert(&dict, "slot", "s", "right-hand");
+	g_variant_dict_insert(&dict, "intent", "s", intent);
+	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+take_args(
+	const gchar *owner,
+	guint32      wagon,
+	guint64      cargo,
+	const gchar *intent
+){
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", owner);
+	g_variant_dict_insert(&dict, "wagon", "u", wagon);
+	g_variant_dict_insert(&dict, "cargo", "t", cargo);
+	g_variant_dict_insert(&dict, "intent", "s", intent);
+	return g_variant_dict_end(&dict);
+}
+
+/* the number of items a wagon's view holds */
+static guint
+cargo_count(GVariant *result)
+{
+	g_autoptr(GVariant) view = NULL;
+	g_autoptr(GVariant) cargo = NULL;
+
+	view = g_variant_lookup_value(result, "wagon", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(view);
+	cargo = g_variant_lookup_value(view, "cargo", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(cargo);
+	return (guint)g_variant_n_children(cargo);
+}
+
+static void
+enter_town(
+	Realm          *realm,
+	LfOnlineClient *client,
+	const gchar    *account,
+	gdouble         x
+){
+	gpointer pair[2];
+
+	g_assert_true(lf_online_client_enter(client, "exterior:207,213", x, 0.0, 10.0, 0.0));
+	pair[0] = realm;
+	pair[1] = (gpointer)account;
+	g_assert_true(run_until(realm, in_room, pair, 5.0));
+}
+
+/* the M18 integration: a wagon's cargo held by the realm: loaded once
+ * per intent through the item authority, opened by the owner or a key
+ * holder, taken once (a retry answered with the same item), handed back
+ * when the wagon leaves, kept across a restart */
+static void
+test_cargo(void)
+{
+	Realm realm;
+	LfOnlineClient *alice;
+	LfOnlineClient *bob;
+	g_autoptr(GVariant) result = NULL;
+	g_autoptr(GVariant) item = NULL;
+	g_autoptr(GVariant) cargo = NULL;
+	GVariantDict dict;
+	const gchar *name;
+	guint64 id;
+	guint32 wagon;
+
+	if (!realm_setup(&realm))
+		goto out;
+	alice = login(&realm, "alice", TRUE);
+	bob = login(&realm, "bob", TRUE);
+	enter_town(&realm, alice, "alice", 10.0);
+	enter_town(&realm, bob, "bob", 14.0);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_PARK_WAGON, wagon_args(1, 12.0), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+
+	/* loaded through the item authority, once per intent */
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON,
+	                     load_args(1, "load-1", SWORD_STATE), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_true(g_variant_lookup(result, "cargo", "t", &id));
+	g_assert_cmpuint(cargo_count(result), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON,
+	                     load_args(1, "load-1", SWORD_STATE), &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpuint(cargo_count(result), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	/* an item the authority refuses; somebody else's wagon; a stranger */
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON,
+	                     load_args(1, "load-bad", "{'uid': <uint64 3>}"), NULL), ==,
+	                LF_ONLINE_ESTATE_STATUS_INVALID);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON,
+	                     load_args(1, "load-bob", SWORD_STATE), NULL), ==, LF_ONLINE_ESTATE_STATUS_NOT_FOUND);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "take-1"),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_REFUSED);
+
+	/* a key: bob opens it, sees the sword and takes it, once */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_variant_dict_insert(&dict, "account", "s", "bob");
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_WAGON_KEY, g_variant_dict_end(&dict), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", "alice");
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, g_variant_dict_end(&dict), &result),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpuint(cargo_count(result), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "take-1"),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	item = g_variant_lookup_value(result, "item", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(item);
+	g_assert_true(g_variant_lookup(item, "name", "&s", &name));
+	g_assert_cmpstr(name, ==, "Steel Longsword");
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "take-1"),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_clear_pointer(&result, g_variant_unref);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, take_args("alice", 1, id, "take-2"),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_NOT_FOUND);
+
+	/* the cargo survives a restart */
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_LOAD_WAGON,
+	                     load_args(1, "load-2", SWORD_STATE), NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	stop_server(&realm);
+	start_server(&realm);
+	alice = login(&realm, "alice", FALSE);
+	enter_town(&realm, alice, "alice", 10.0);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "owner", "s", "alice");
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, g_variant_dict_end(&dict), &result),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpuint(cargo_count(result), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+
+	/* unparked: the cargo comes back, a retry answers the same */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_variant_dict_insert(&dict, "intent", "s", "back-1");
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON, g_variant_dict_end(&dict),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	cargo = g_variant_lookup_value(result, "cargo", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(cargo);
+	g_assert_cmpuint(g_variant_n_children(cargo), ==, 1);
+	g_assert_true(g_variant_lookup(result, "wagon", "u", &wagon));
+	g_assert_cmpuint(wagon, ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	g_clear_pointer(&cargo, g_variant_unref);
+	g_assert_cmpuint(lf_server_estate_get_wagon_count(estate_of(&realm)), ==, 0);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_variant_dict_insert(&dict, "intent", "s", "back-1");
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON, g_variant_dict_end(&dict),
+	                     &result), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	cargo = g_variant_lookup_value(result, "cargo", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_cmpuint(g_variant_n_children(cargo), ==, 1);
+	g_clear_pointer(&result, g_variant_unref);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "wagon", "u", 1u);
+	g_variant_dict_insert(&dict, "intent", "s", "back-2");
+	g_assert_cmpint(call(&realm, "alice", LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON, g_variant_dict_end(&dict), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_NOT_FOUND);
 	(void)bob;
 out:
 	realm_teardown(&realm);
@@ -1008,6 +1202,21 @@ test_malformed(void)
 	g_assert_true(lf_online_estate_args_valid(child, FALSE));
 	empty = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
 	g_assert_true(lf_online_estate_args_valid(empty, TRUE));
+	/* but one item state under "item" (load-wagon), checked as the market checks it */
+	{
+		g_autoptr(GVariant) good = g_variant_ref_sink(load_args(1, "i", SWORD_STATE));
+		g_autoptr(GVariant) junk = g_variant_ref_sink(load_args(1, "i", "{'uid': <uint64 3>}"));
+		g_autoptr(GVariant) wrapped = NULL;
+		g_autoptr(GBytes) encoded = NULL;
+
+		g_assert_true(lf_online_estate_args_valid(good, TRUE));
+		g_assert_false(lf_online_estate_args_valid(junk, TRUE));
+		wrapped = g_variant_ref_sink(g_variant_new("(tu@a{sv})", (guint64)2,
+		                                           (guint32)LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, good));
+		encoded = lf_online_encode(LF_ONLINE_OPCODE_ESTATE, 2, wrapped, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(encoded);
+	}
 
 	if (!realm_setup(&realm))
 		goto out;
@@ -1091,6 +1300,7 @@ main(
 	g_test_add_func("/online/estate/lease-offline", test_lease_offline);
 	g_test_add_func("/online/estate/business", test_business);
 	g_test_add_func("/online/estate/warden", test_warden);
+	g_test_add_func("/online/estate/cargo", test_cargo);
 	g_test_add_func("/online/estate/malformed", test_malformed);
 	g_test_add_func("/online/estate/script", test_script);
 

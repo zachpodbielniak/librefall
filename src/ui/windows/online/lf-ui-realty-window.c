@@ -79,7 +79,12 @@ typedef enum {
 	DO_PARK,          /* ask a wagon number */
 	DO_UNPARK,        /* wagon */
 	DO_FETCH,         /* wagon */
-	DO_KEY            /* wagon: ask an account */
+	DO_KEY,           /* wagon: ask an account */
+	/* the M18 integration: the cargo the realm holds */
+	DO_LOAD,          /* wagon: its cargo in the game goes to the realm */
+	DO_LOOK,          /* wagon: open one of the player's own */
+	DO_LOOK_OTHER,    /* ask "owner wagon": open another player's */
+	DO_TAKE           /* id owner, deed wagon, amount the cargo entry */
 } Do;
 
 typedef struct {
@@ -105,7 +110,16 @@ typedef struct {
 	GHashTable     *prices;      /* building key -> gint64* realm price */
 	GHashTable     *owners;      /* building key -> gchar* owner of a claimed one */
 	GHashTable     *pending;     /* request id -> GINT action */
+	GHashTable     *loads;       /* request id -> Load*: an item sent into a wagon */
+	GVariant       *opened;      /* the wagon last opened (open-wagon's view) */
 } RealtyUi;
+
+/* an item of a wagon's cargo in the game sent to the realm: which wagon
+ * (M10's steed id) and which item (its uid), removed when it went in */
+typedef struct {
+	guint   steed;
+	guint64 uid;
+} Load;
 
 static void refresh(LfUiWindows *w);
 
@@ -163,6 +177,8 @@ realty_ui_free(gpointer data)
 	g_hash_table_unref(r->prices);
 	g_hash_table_unref(r->owners);
 	g_hash_table_unref(r->pending);
+	g_hash_table_unref(r->loads);
+	g_clear_pointer(&r->opened, g_variant_unref);
 	g_free(r);
 }
 
@@ -178,6 +194,7 @@ realty_ui(LfUiManager *ui)
 		r->prices = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 		r->owners = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 		r->pending = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+		r->loads = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
 		g_object_set_data_full(G_OBJECT(ui), REALTY_UI_KEY, r, realty_ui_free);
 	}
 	return r;
@@ -208,9 +225,10 @@ online(RealtyUi *r)
 	       lf_online_client_get_state(lf_online_estate_get_client(r->estate)) == LF_ONLINE_STATE_ONLINE;
 }
 
-/* sends a request of the window; FALSE (and a status) when it cannot */
-static gboolean
-ask(
+/* sends a request of the window; its id, or 0 (and a status) when it
+ * cannot */
+static guint64
+ask_id(
 	RealtyUi             *r,
 	LfOnlineEstateAction  action,
 	GVariant             *args
@@ -222,17 +240,113 @@ ask(
 		if (args != NULL)
 			g_variant_unref(g_variant_ref_sink(args));
 		set_status(r, "Not online.");
-		return FALSE;
+		return 0;
 	}
 	id = lf_online_estate_request(r->estate, action, args);
 	if (id == 0) {
 		set_status(r, "The request could not be sent.");
-		return FALSE;
+		return 0;
 	}
 	key = g_new(gint64, 1);
 	*key = (gint64)id;
 	g_hash_table_replace(r->pending, key, GINT_TO_POINTER((gint)action));
-	return TRUE;
+	return id;
+}
+
+static gboolean
+ask(
+	RealtyUi             *r,
+	LfOnlineEstateAction  action,
+	GVariant             *args
+){
+	return ask_id(r, action, args) != 0;
+}
+
+/* the session of the open window (a new reference), or NULL */
+static LfSession *
+window_session(RealtyUi *r)
+{
+	LfUiWindows *w;
+
+	w = lf_ui_windows_state_peek(r->ui);
+	return w != NULL ? (LfSession *)g_weak_ref_get(&w->session) : NULL;
+}
+
+/* sends every item of a wagon's cargo in the game into the realm's
+ * keeping (M10's wagon @steed, parked in the warden's care as @wagon);
+ * each leaves the cargo when the realm took it.  Returns how many went */
+static guint
+load_cargo(
+	RealtyUi *r,
+	guint     steed
+){
+	g_autoptr(LfSession) session = NULL;
+	LfItemCollection *cargo;
+	LfSteeds *steeds;
+	guint sent;
+	guint i;
+
+	session = window_session(r);
+	steeds = session != NULL ? lf_steeds_get_for_session(session) : NULL;
+	cargo = steeds != NULL ? lf_steeds_get_cargo(steeds, steed) : NULL;
+	sent = 0;
+	for (i = 0; cargo != NULL && i < lf_item_collection_get_count(cargo) && sent < 64; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *slot = NULL;
+		GVariantDict dict;
+		LfItem *item;
+		Load *load;
+		gint64 *key;
+		guint64 id;
+
+		item = lf_item_collection_get_item(cargo, i);
+		name = lf_item_get_name(item);
+		slot = lf_market_slot_class(lf_enum_to_nick(LF_TYPE_EQUIP_SLOT, (gint)lf_item_get_equip_slot(item)));
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert(&dict, "wagon", "u", (guint32)steed);
+		g_variant_dict_insert_value(&dict, "item", lf_item_save_state(item));
+		if (name != NULL && strlen(name) <= 64 && g_utf8_validate(name, -1, NULL))
+			g_variant_dict_insert(&dict, "name", "s", name);
+		g_variant_dict_insert(&dict, "slot", "s", slot);
+		id = ask_id(r, LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, g_variant_dict_end(&dict));
+		if (id == 0)
+			break;
+		load = g_new0(Load, 1);
+		load->steed = steed;
+		load->uid = lf_item_get_uid(item);
+		key = g_new(gint64, 1);
+		*key = (gint64)id;
+		g_hash_table_replace(r->loads, key, load);
+		sent++;
+	}
+	return sent;
+}
+
+/* puts the items of a cargo list (aa{sv} of market item records under
+ * "item") into @into */
+static guint
+receive_cargo(
+	LfSession        *session,
+	GVariant         *list,
+	LfItemCollection *into
+){
+	GVariantIter iter;
+	GVariant *entry;
+	guint got;
+
+	got = 0;
+	if (list == NULL || into == NULL)
+		return 0;
+	g_variant_iter_init(&iter, list);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		g_autoptr(GVariant) record = NULL;
+
+		record = g_variant_lookup_value(owned, "item", G_VARIANT_TYPE_VARDICT);
+		if (record != NULL && lf_online_estate_receive_item(session, record, into))
+			got++;
+	}
+	return got;
 }
 
 /* asks for what the current tab shows */
@@ -616,31 +730,111 @@ shares_rows(
 	}
 }
 
-static void
-warden_rows(
-	RealtyUi  *r,
-	GPtrArray *rows
+/* whether the summary lists the player's wagon @steed in the warden's care */
+static gboolean
+in_care(
+	RealtyUi *r,
+	guint     steed
 ){
 	g_autoptr(GVariant) wagons = NULL;
 	GVariantIter iter;
 	GVariant *d;
+	gboolean found;
 
-	add_row(rows, g_strdup("Leave a wagon where you stand"), "Park", DO_PARK, NULL, DO_NONE, NULL, 0);
 	wagons = list_of(r->summary, "wagons");
+	found = FALSE;
 	if (wagons == NULL)
-		return;
+		return FALSE;
 	g_variant_iter_init(&iter, wagons);
-	while ((d = g_variant_iter_next_value(&iter)) != NULL) {
-		gboolean towed = FALSE;
-
-		g_variant_lookup(d, "towed", "b", &towed);
-		add_row(rows, towed ? g_strdup_printf("%s %u: at the yard, fee %" G_GINT64_FORMAT, str_of(d, "kind"),
-		                                      u_of(d, "wagon"), x_of(d, "fee"))
-		                    : g_strdup_printf("%s %u: in the warden's care at %s", str_of(d, "kind"),
-		                                      u_of(d, "wagon"), str_of(d, "room")),
-		        towed ? "Fetch" : "Unpark", towed ? DO_FETCH : DO_UNPARK, towed ? NULL : "Key", DO_KEY,
-		        NULL, u_of(d, "wagon"));
+	while (!found && (d = g_variant_iter_next_value(&iter)) != NULL) {
+		found = u_of(d, "wagon") == steed;
 		g_variant_unref(d);
+	}
+	return found;
+}
+
+static void
+warden_rows(
+	LfUiWindows *w,
+	RealtyUi    *r,
+	GPtrArray   *rows
+){
+	g_autoptr(GVariant) wagons = NULL;
+	g_autoptr(LfSession) session = NULL;
+	LfSteeds *steeds;
+	GVariantIter iter;
+	GVariant *d;
+
+	/* M10's wagons the player owns and has with it (M18 integration:
+	 * Park reads them; their cargo goes to the realm with them) */
+	session = (LfSession *)g_weak_ref_get(&w->session);
+	steeds = session != NULL ? lf_steeds_get_for_session(session) : NULL;
+	if (steeds != NULL) {
+		g_autoptr(GPtrArray) owned = lf_steeds_list(steeds);
+		guint i;
+
+		for (i = 0; i < owned->len; i++) {
+			LfSteed *steed;
+			LfItemCollection *cargo;
+
+			steed = (LfSteed *)g_ptr_array_index(owned, i);
+			if (steed->kind != LF_STEED_KIND_WAGON || steed->state == LF_STEED_STATE_STABLED ||
+			    in_care(r, steed->id))
+				continue;
+			cargo = lf_steeds_get_cargo(steeds, steed->id);
+			add_row(rows, g_strdup_printf("Your %s %u (%s, %u items): leave it where you stand",
+			                              steed->name != NULL ? steed->name : "wagon", steed->id,
+			                              lf_enum_to_nick(LF_TYPE_WAGON_SIZE, (gint)steed->size),
+			                              cargo != NULL ? lf_item_collection_get_count(cargo) : 0u),
+			        "Park", DO_PARK, NULL, DO_NONE, NULL, steed->id);
+		}
+	}
+	add_row(rows, g_strdup("Another player's wagon you hold a key to"), "Open", DO_LOOK_OTHER, NULL,
+	        DO_NONE, NULL, 0);
+	wagons = list_of(r->summary, "wagons");
+	if (wagons != NULL) {
+		g_variant_iter_init(&iter, wagons);
+		while ((d = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) cargo = NULL;
+			gboolean towed = FALSE;
+
+			g_variant_lookup(d, "towed", "b", &towed);
+			cargo = list_of(d, "cargo");
+			add_row(rows, towed ? g_strdup_printf("%s %u: at the yard, fee %" G_GINT64_FORMAT, str_of(d, "kind"),
+			                                      u_of(d, "wagon"), x_of(d, "fee"))
+			                    : g_strdup_printf("%s %u: in the warden's care at %s", str_of(d, "kind"),
+			                                      u_of(d, "wagon"), str_of(d, "room")),
+			        towed ? "Fetch" : "Unpark", towed ? DO_FETCH : DO_UNPARK, towed ? NULL : "Key", DO_KEY,
+			        NULL, u_of(d, "wagon"));
+			if (!towed)
+				add_row(rows, g_strdup_printf("%s %u holds %u items for the realm", str_of(d, "kind"),
+				                              u_of(d, "wagon"),
+				                              cargo != NULL ? (guint)g_variant_n_children(cargo) : 0u),
+				        "Load", DO_LOAD, "Open", DO_LOOK, NULL, u_of(d, "wagon"));
+			g_variant_unref(d);
+		}
+	}
+	/* the wagon last opened: its cargo, each to take */
+	if (r->opened != NULL) {
+		g_autoptr(GVariant) cargo = list_of(r->opened, "cargo");
+		g_autofree gchar *wagon = g_strdup_printf("%u", u_of(r->opened, "wagon"));
+
+		if (cargo != NULL) {
+			g_variant_iter_init(&iter, cargo);
+			while ((d = g_variant_iter_next_value(&iter)) != NULL) {
+				g_autoptr(GVariant) record = g_variant_lookup_value(d, "item", G_VARIANT_TYPE_VARDICT);
+				guint64 entry = 0;
+				Row *row;
+
+				g_variant_lookup(d, "id", "t", &entry);
+				row = add_row(rows, g_strdup_printf("In %s's %s %u: %s", str_of(r->opened, "owner-name"),
+				                                    str_of(r->opened, "kind"), u_of(r->opened, "wagon"),
+				                                    record != NULL ? str_of(record, "name") : "?"),
+				              "Take", DO_TAKE, NULL, DO_NONE, str_of(r->opened, "owner"), (gint64)entry);
+				row->deed = g_strdup(wagon);
+				g_variant_unref(d);
+			}
+		}
 	}
 }
 
@@ -670,7 +864,7 @@ rows_of(
 		break;
 	case LF_UI_REALTY_TAB_WARDEN:
 	default:
-		warden_rows(r, rows);
+		warden_rows(w, r, rows);
 		break;
 	}
 	return rows;
@@ -679,6 +873,79 @@ rows_of(
 /* =========================================================================
  * Answers
  * ========================================================================= */
+
+/*
+ * cargo_answer:
+ * What a wagon's answer changes in the game: a parked wagon stays (M10)
+ * and its cargo goes into the realm's keeping; an item the realm took
+ * leaves the wagon's cargo here; a taken item goes into the pack; a
+ * wagon back from the warden (or the yard) has its cargo again.
+ */
+static void
+cargo_answer(
+	RealtyUi *r,
+	gint64    key,
+	gint      action,
+	GVariant *result
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GVariant) view = NULL;
+	g_autoptr(GVariant) cargo = NULL;
+	g_autoptr(GVariant) record = NULL;
+	LfSteeds *steeds;
+	LfEntity *player;
+	Load *load;
+
+	session = window_session(r);
+	steeds = session != NULL ? lf_steeds_get_for_session(session) : NULL;
+	player = session != NULL ? LF_ENTITY(lf_session_get_player(session)) : NULL;
+	switch (action) {
+	case LF_ONLINE_ESTATE_ACTION_PARK_WAGON:
+		view = g_variant_lookup_value(result, "wagon", G_VARIANT_TYPE_VARDICT);
+		if (view != NULL && steeds != NULL) {
+			(void)lf_steeds_park(steeds, u_of(view, "wagon"), NULL);
+			load_cargo(r, u_of(view, "wagon"));
+		}
+		break;
+	case LF_ONLINE_ESTATE_ACTION_LOAD_WAGON:
+		load = (Load *)g_hash_table_lookup(r->loads, &key);
+		if (load != NULL && steeds != NULL) {
+			LfItemCollection *held;
+			LfItem *item;
+
+			held = lf_steeds_get_cargo(steeds, load->steed);
+			item = held != NULL ? lf_item_collection_find(held, load->uid) : NULL;
+			if (item != NULL)
+				lf_item_collection_remove(held, item);
+		}
+		g_hash_table_remove(r->loads, &key);
+		break;
+	case LF_ONLINE_ESTATE_ACTION_TAKE_CARGO:
+		record = g_variant_lookup_value(result, "item", G_VARIANT_TYPE_VARDICT);
+		if (record != NULL && player != NULL)
+			lf_online_estate_receive_item(session, record, lf_entity_get_items(player));
+		g_clear_pointer(&r->opened, g_variant_unref);
+		break;
+	case LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON:
+	case LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON: {
+		LfItemCollection *into;
+		guint32 wagon;
+
+		cargo = g_variant_lookup_value(result, "cargo", G_VARIANT_TYPE("aa{sv}"));
+		/* back into M10's wagon, or into the pack when the wagon is gone */
+		into = NULL;
+		if (g_variant_lookup(result, "wagon", "u", &wagon) && steeds != NULL)
+			into = lf_steeds_get_cargo(steeds, wagon);
+		if (into == NULL && player != NULL)
+			into = lf_entity_get_items(player);
+		if (cargo != NULL && session != NULL)
+			receive_cargo(session, cargo, into);
+		break;
+	}
+	default:
+		break;
+	}
+}
 
 static void
 on_reply(
@@ -727,9 +994,16 @@ on_reply(
 		}
 		if (ours)
 			set_status(r, "The realm named its price.");
+	} else if (ours && status == LF_ONLINE_ESTATE_STATUS_OK && action == LF_ONLINE_ESTATE_ACTION_OPEN_WAGON) {
+		/* its cargo is shown on the warden's tab, each to take */
+		g_clear_pointer(&r->opened, g_variant_unref);
+		r->opened = g_variant_lookup_value(result, "wagon", G_VARIANT_TYPE_VARDICT);
+		set_status(r, "The warden opens the wagon.");
 	} else if (ours) {
 		const gchar *message;
 
+		if (status == LF_ONLINE_ESTATE_STATUS_OK)
+			cargo_answer(r, key, action, result);
 		if (status == LF_ONLINE_ESTATE_STATUS_OK) {
 			set_status(r, "Done.");
 			/* a change: what the window shows is old now */
@@ -807,16 +1081,33 @@ on_answer(
 		g_variant_dict_insert(&dict, "price", "x", value);
 		ask(r, LF_ONLINE_ESTATE_ACTION_SELL, g_variant_dict_end(&dict));
 		break;
-	case DO_LET:
-		if (!number(text, 1, G_MAXINT64, &value))
+	case DO_LET: {
+		g_auto(GStrv) parts = NULL;
+		gint64 deposit;
+		gint64 term;
+		guint n;
+
+		/* "rent [deposit [weeks]]": a deposit of two weeks' rent and a
+		 * term of eight weeks unless the player names them */
+		parts = g_strsplit_set(g_strstrip((gchar *)text), " ,", -1);
+		n = 0;
+		while (parts[n] != NULL)
+			n++;
+		if (n < 1 || n > 3 || !number(parts[0], 1, G_MAXINT64 / 4, &value))
+			goto bad;
+		deposit = value * 2;
+		term = 8;
+		if (n >= 2 && !number(parts[1], 0, G_MAXINT64, &deposit))
+			goto bad;
+		if (n == 3 && !number(parts[2], 1, 520, &term))
 			goto bad;
 		g_variant_dict_insert(&dict, "deed", "s", q->id);
 		g_variant_dict_insert(&dict, "rent", "x", value);
-		/* a deposit of two weeks' rent, a term of eight weeks */
-		g_variant_dict_insert(&dict, "deposit", "x", value * 2);
-		g_variant_dict_insert(&dict, "periods", "u", 8u);
+		g_variant_dict_insert(&dict, "deposit", "x", deposit);
+		g_variant_dict_insert(&dict, "periods", "u", (guint32)term);
 		ask(r, LF_ONLINE_ESTATE_ACTION_OFFER_LEASE, g_variant_dict_end(&dict));
 		break;
+	}
 	case DO_INVEST:
 		if (!number(text, 1, G_MAXUINT32, &value))
 			goto bad;
@@ -875,24 +1166,15 @@ on_answer(
 		g_variant_dict_insert(&dict, "buyback", "x", value);
 		ask(r, LF_ONLINE_ESTATE_ACTION_CLOSE_VENTURE, g_variant_dict_end(&dict));
 		break;
-	case DO_PARK: {
-		LfOnlineClient *client;
-		gdouble at[3];
+	case DO_LOOK_OTHER: {
+		g_auto(GStrv) parts = g_strsplit(g_strstrip((gchar *)text), " ", 2);
 
-		client = lf_online_estate_get_client(r->estate);
-		if (!number(text, 0, G_MAXUINT32, &value))
+		if (g_strv_length(parts) != 2 || !lf_online_account_is_valid(parts[0]) ||
+		    !number(g_strstrip(parts[1]), 0, G_MAXUINT32, &value))
 			goto bad;
-		/* where the realm knows the player stands */
-		if (!lf_online_client_get_server_position(client, at, NULL)) {
-			set_status(r, "Enter a place first.");
-			break;
-		}
+		g_variant_dict_insert(&dict, "owner", "s", parts[0]);
 		g_variant_dict_insert(&dict, "wagon", "u", (guint32)value);
-		g_variant_dict_insert(&dict, "kind", "s", "wagon");
-		g_variant_dict_insert(&dict, "x", "d", at[0]);
-		g_variant_dict_insert(&dict, "y", "d", at[1]);
-		g_variant_dict_insert(&dict, "z", "d", at[2]);
-		ask(r, LF_ONLINE_ESTATE_ACTION_PARK_WAGON, g_variant_dict_end(&dict));
+		ask(r, LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, g_variant_dict_end(&dict));
 		break;
 	}
 	case DO_KEY:
@@ -954,7 +1236,7 @@ act(
 		set_status(r, "");
 		break;
 	case DO_LET:
-		question(w->ui, "Rent a week in gold", NULL, what, row->id, 0);
+		question(w->ui, "Rent a week, deposit and weeks, e.g. 20 40 8", NULL, what, row->id, 0);
 		set_status(r, "");
 		break;
 	case DO_INVEST:
@@ -989,10 +1271,56 @@ act(
 		question(w->ui, "Buy back each share at (gold)", "0", what, row->id, 0);
 		set_status(r, "");
 		break;
-	case DO_PARK:
-		question(w->ui, "Which wagon (number)", "1", what, NULL, 0);
+	case DO_PARK: {
+		LfOnlineClient *client;
+		LfSteeds *steeds;
+		g_autoptr(LfSteed) steed = NULL;
+		gdouble at[3];
+
+		/* M10's wagon, where the realm knows the player stands */
+		session = (LfSession *)g_weak_ref_get(&w->session);
+		steeds = session != NULL ? lf_steeds_get_for_session(session) : NULL;
+		steed = steeds != NULL ? lf_steeds_get(steeds, (guint)row->amount) : NULL;
+		client = lf_online_estate_get_client(r->estate);
+		if (steed == NULL || steed->kind != LF_STEED_KIND_WAGON) {
+			set_status(r, "That wagon is not yours any more.");
+			break;
+		}
+		if (!lf_online_client_get_server_position(client, at, NULL)) {
+			set_status(r, "Enter a place first.");
+			break;
+		}
+		g_variant_dict_insert(&dict, "wagon", "u", (guint32)steed->id);
+		g_variant_dict_insert(&dict, "kind", "s", lf_enum_to_nick(LF_TYPE_WAGON_SIZE, (gint)steed->size));
+		g_variant_dict_insert(&dict, "x", "d", at[0]);
+		g_variant_dict_insert(&dict, "y", "d", at[1]);
+		g_variant_dict_insert(&dict, "z", "d", at[2]);
+		g_variant_dict_insert(&dict, "yaw", "d", steed->heading);
+		ask(r, LF_ONLINE_ESTATE_ACTION_PARK_WAGON, g_variant_dict_end(&dict));
+		return;
+	}
+	case DO_LOAD:
+		if (load_cargo(r, (guint)row->amount) == 0)
+			set_status(r, "That wagon carries nothing here.");
+		break;
+	case DO_LOOK: {
+		const gchar *account = account_of(r);
+
+		g_variant_dict_insert(&dict, "owner", "s", account != NULL ? account : "");
+		g_variant_dict_insert(&dict, "wagon", "u", (guint32)row->amount);
+		ask(r, LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, g_variant_dict_end(&dict));
+		return;
+	}
+	case DO_LOOK_OTHER:
+		question(w->ui, "Owner and wagon, e.g. bob 1", NULL, what, NULL, 0);
 		set_status(r, "");
 		break;
+	case DO_TAKE:
+		g_variant_dict_insert(&dict, "owner", "s", row->id);
+		g_variant_dict_insert(&dict, "wagon", "u", (guint32)atoi(row->deed));
+		g_variant_dict_insert(&dict, "cargo", "t", (guint64)row->amount);
+		ask(r, LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, g_variant_dict_end(&dict));
+		return;
 	case DO_KEY:
 		question(w->ui, "Give a key to (account)", NULL, what, NULL, row->amount);
 		set_status(r, "");

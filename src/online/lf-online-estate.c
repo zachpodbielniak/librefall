@@ -39,7 +39,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineEstateAction, lf_online_estate_action,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_WAGON_KEY, "wagon-key"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_OPEN_WAGON, "open-wagon"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON, "unpark-wagon"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON, "retrieve-wagon"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON, "retrieve-wagon"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_LOAD_WAGON, "load-wagon"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_ACTION_TAKE_CARGO, "take-cargo"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineEstateStatus, lf_online_estate_status,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ESTATE_STATUS_OK, "ok"),
@@ -103,9 +105,13 @@ lf_online_estate_args_valid(
 		if (ok && from_client) {
 			const GVariantType *type;
 
-			/* requests carry flat values only */
+			/* requests carry flat values only, but for one item's state
+			 * under "item" (load-wagon), checked like the market's */
 			type = g_variant_get_type(value);
-			if (g_variant_type_equal(type, G_VARIANT_TYPE_STRING))
+			if (strcmp(key, "item") == 0)
+				ok = g_variant_type_equal(type, G_VARIANT_TYPE_VARDICT) &&
+				     lf_server_item_rules_check_state(value, NULL);
+			else if (g_variant_type_equal(type, G_VARIANT_TYPE_STRING))
 				ok = strlen(g_variant_get_string(value, NULL)) <= MAX_ARG_STRING;
 			else
 				ok = g_variant_type_equal(type, G_VARIANT_TYPE_BOOLEAN) ||
@@ -204,6 +210,10 @@ needs_intent(LfOnlineEstateAction action)
 	case LF_ONLINE_ESTATE_ACTION_PAY_DIVIDEND:
 	case LF_ONLINE_ESTATE_ACTION_CLOSE_VENTURE:
 	case LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON:
+	/* the M18 integration: goods into and out of a wagon, and back */
+	case LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON:
+	case LF_ONLINE_ESTATE_ACTION_LOAD_WAGON:
+	case LF_ONLINE_ESTATE_ACTION_TAKE_CARGO:
 		return TRUE;
 	case LF_ONLINE_ESTATE_ACTION_SUMMARY:
 	case LF_ONLINE_ESTATE_ACTION_MARKET:
@@ -221,7 +231,6 @@ needs_intent(LfOnlineEstateAction action)
 	case LF_ONLINE_ESTATE_ACTION_PARK_WAGON:
 	case LF_ONLINE_ESTATE_ACTION_WAGON_KEY:
 	case LF_ONLINE_ESTATE_ACTION_OPEN_WAGON:
-	case LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON:
 	default:
 		return FALSE;
 	}
@@ -542,4 +551,34 @@ lf_online_estate_get_for_session(LfSession *session)
 {
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 	return (LfOnlineEstate *)g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_ESTATE_KEY);
+}
+
+gboolean
+lf_online_estate_receive_item(
+	LfSession        *session,
+	GVariant         *record,
+	LfItemCollection *into
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(LfItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+	LfItemTemplateTable *templates;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	g_return_val_if_fail(record != NULL && into != NULL, FALSE);
+
+	templates = lf_session_get_item_templates(session);
+	state = g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT)
+	        ? g_variant_lookup_value(record, "state", G_VARIANT_TYPE_VARDICT) : NULL;
+	if (templates == NULL || state == NULL)
+		return FALSE;
+	item = lf_item_new_from_state(templates, state, &error);
+	if (item == NULL) {
+		/* the realm keeps no copy once handed over: say it loudly */
+		g_warning("online estate: an item from the warden does not fit this game: %s", error->message);
+		return FALSE;
+	}
+	lf_item_renew_uid(item);
+	lf_item_collection_add(into, item);
+	return TRUE;
 }

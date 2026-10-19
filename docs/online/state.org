@@ -32,7 +32,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/crafter/<account>= | =crafter= (M18 U18.2; from format 6) | =professions= |
 | =librefall/board/realm= | =board= (M18 U18.2; from format 6) | =orders= |
 | =librefall/business/<deed>= | =business= (M18 U18.3; from format 7) | =business= |
-| =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= |
+| =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= (v2 since the M18 integration) |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
@@ -44,6 +44,7 @@ Format 7 (M18 U18.3) adds the realm's and every account's =estate= section and t
 - =estate= v1 of an account: =inbox= (a(sx): what the account earned or paid while away, at most 64 lines, told and emptied at its next log-in), =earned= (x, the lifetime total).
 - =business= v1 (a business record): =owner=, =name=, =kind= (an =LfBusinessKind= nick) (s); =region=, =town-type=, =price-level=, =stock=, =stock-quality=, =restock-target=, =reputation=, =upkeep= (i); =rival-weeks=, =debt-weeks=, =weeks=, =payout= (u); =week= (t, the next estate week to run); =staff= (a(siii): name, =LfStaffRole=, skill, wage); =earned= (x); =open= (b); =last= ((uiiiiiiis): the last week's =LfBusinessWeek=).
 - =wagons= v1 (the warden record): =next= (t), =wagons= (aa{sv}: =owner=, =owner-name=, =kind=, =room= (s), =wagon= (u), =position= ((ddd)), =yaw= (d), =parked=, =fee= (x), =keys= (as), =towed= (b)).
+- =wagons= v2 (the M18 integration: the cargo the realm holds): every wagon of v1 plus =cargo= (aa{sv}: =id= t, =intent= s, the loader's intent, =item= a{sv}, the item authority's market item record), =taken= (aa{sv}: the last 16 items taken, with =taker= s and the taker's =intent=, so a retried take is answered again) and =next-cargo= (t); the section gains =returned= (a{sv}: account to its last cargo handed back, ={intent s, wagon u, cargo aa{sv}}=, so a retried unpark or fetch is answered again).  Step 1 -> 2 gives every wagon an empty cargo (v1's cargo stayed in the owner's game) and an empty =returned=; fixture =v7/warden.gvariant= (=estate-records=).
 
 Beside these records the estate keeps its deeds, sales, leases and ventures in libregnum's =LrgMmoHoldings= records (=holdings/...=) and the purses in =LrgMmoMarket='s (=market/balance/...=) on the same store; those layouts are libregnum's and carry no librefall format ([[file:estate.org][estate.org]]).
 
@@ -144,6 +145,7 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | realm 6 -> 7 | document | adds =estate= v1: week 0, no sweeps, no businesses (M18 U18.3; fixture =v6/realm.gvariant=) |
 | account 6 -> 7 | document | adds =estate= v1: an empty inbox, nothing earned (M18 U18.3; fixture =v6/account-wren.gvariant=) |
 | every other kind 6 -> 7 | document | nothing: format 7 changed realm and account records only |
+| =wagons= 1 -> 2 | section | every wagon gains an empty =cargo= and =taken= and =next-cargo= 1, the section an empty =returned= (the M18 integration; fixture =v7/warden.gvariant=) |
 
 * Mod records
 

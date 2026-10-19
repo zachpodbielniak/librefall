@@ -71,6 +71,12 @@ G_BEGIN_DECLS
  *   (nick "unpark-wagon")
  * @LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON: pay the tow fee for a wagon
  *   the warden took to the yard (nick "retrieve-wagon")
+ * @LF_ONLINE_ESTATE_ACTION_LOAD_WAGON: put an item into a parked wagon,
+ *   held by the realm from then on (nick "load-wagon"; the M18
+ *   integration)
+ * @LF_ONLINE_ESTATE_ACTION_TAKE_CARGO: take an item out of a parked
+ *   wagon, as its owner or a key holder (nick "take-cargo"; the M18
+ *   integration)
  *
  * What an estate request asks for; the arguments and results of each are
  * in docs/online/estate.org.  Values are append-only.
@@ -99,14 +105,16 @@ typedef enum {
 	LF_ONLINE_ESTATE_ACTION_WAGON_KEY,
 	LF_ONLINE_ESTATE_ACTION_OPEN_WAGON,
 	LF_ONLINE_ESTATE_ACTION_UNPARK_WAGON,
-	LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON
+	LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON,
+	LF_ONLINE_ESTATE_ACTION_LOAD_WAGON,
+	LF_ONLINE_ESTATE_ACTION_TAKE_CARGO
 } LfOnlineEstateAction;
 
 /**
  * LF_ONLINE_ESTATE_ACTION_LAST:
  * The highest #LfOnlineEstateAction value.
  */
-#define LF_ONLINE_ESTATE_ACTION_LAST (LF_ONLINE_ESTATE_ACTION_RETRIEVE_WAGON)
+#define LF_ONLINE_ESTATE_ACTION_LAST (LF_ONLINE_ESTATE_ACTION_TAKE_CARGO)
 
 GType lf_online_estate_action_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_ONLINE_ESTATE_ACTION (lf_online_estate_action_get_type())
@@ -158,7 +166,9 @@ GType lf_online_estate_status_get_type(void) G_GNUC_CONST;
  * lf_online_estate_args_valid:
  * @args: an a{sv} dictionary of a request or a reply
  * @from_client: %TRUE for a request: at most 24 entries whose values are
- *   booleans, integers, doubles or strings of at most 256 bytes; %FALSE
+ *   booleans, integers, doubles or strings of at most 256 bytes, and
+ *   under "item" one item state (load-wagon, checked by
+ *   lf_server_item_rules_check_state()); %FALSE
  *   for a reply (any value types)
  *
  * The wire's check of a request's arguments or a reply's result: every
@@ -328,6 +338,26 @@ lf_online_estate_get_purse(LfOnlineEstate *self);
  */
 LfOnlineEstate *
 lf_online_estate_get_for_session(LfSession *session);
+
+/**
+ * lf_online_estate_receive_item:
+ * @session: the game's session (its item templates)
+ * @record: a market item record (a{sv} with its "state"), as the warden's
+ *   answers carry them (take-cargo, unpark-wagon, retrieve-wagon)
+ * @into: the collection that receives it (the pack, a wagon's cargo)
+ *
+ * Makes the item the realm handed over and puts it into @into with a
+ * fresh uid (the stored one may be another game's).  The M18
+ * integration: the warden holds a wagon's cargo.
+ *
+ * Returns: %TRUE when the item fits this game and went in
+ */
+gboolean
+lf_online_estate_receive_item(
+	LfSession        *session,
+	GVariant         *record,
+	LfItemCollection *into
+);
 
 /**
  * LfOnlineEstate::reply:
