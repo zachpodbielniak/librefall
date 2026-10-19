@@ -177,12 +177,34 @@ lf_online_peers_update(
 	}
 }
 
+gchar *
+lf_online_peers_looks_text(
+	LfOnlinePresence *presence,
+	guint64           entity
+){
+	GVariant *looks;
+	GVariantIter iter;
+	const gchar *slot;
+	const gchar *look;
+	GString *text;
+
+	text = g_string_new(NULL);
+	looks = presence != NULL ? lf_online_presence_get_peer_looks(presence, entity) : NULL;
+	if (looks != NULL) {
+		g_variant_iter_init(&iter, looks);
+		while (g_variant_iter_next(&iter, "(&s&s)", &slot, &look))
+			g_string_append_printf(text, "%s%s=%s", text->len > 0 ? ";" : "", slot, look);
+	}
+	return g_string_free(text, FALSE);
+}
+
 guint
 lf_online_peers_draw(
-	LfOnlinePeers *self,
-	LfHookBus     *hooks,
-	LfAssets      *assets,
-	const gfloat  *eye
+	LfOnlinePeers    *self,
+	LfOnlinePresence *presence,
+	LfHookBus        *hooks,
+	LfAssets         *assets,
+	const gfloat     *eye
 ){
 	GHashTableIter iter;
 	gpointer value;
@@ -222,6 +244,14 @@ lf_online_peers_draw(
 			lf_hook_event_set_double(event, "z", peer->feet[2]);
 			lf_hook_event_set_double(event, "yaw", peer->yaw);
 			lf_hook_event_set_boolean(event, "walking", lf_player_body_is_walking(peer->body));
+			/* M21 integration: the worn looks (transmog) a body of a
+			 * mod's own can draw: "slot=appearance;..." */
+			{
+				g_autofree gchar *looks = NULL;
+
+				looks = lf_online_peers_looks_text(presence, peer->entity);
+				lf_hook_event_set_string(event, "looks", looks);
+			}
 			/* consumed: a mod drew this body its own way */
 			if (lf_hook_bus_emit(hooks, event))
 				continue;

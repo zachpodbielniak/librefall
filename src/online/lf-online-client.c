@@ -518,6 +518,8 @@ on_message(
 	case LF_ONLINE_OPCODE_PRESENCE:
 	case LF_ONLINE_OPCODE_FRIENDS:
 	case LF_ONLINE_OPCODE_SOCIAL_EVENT:
+	/* M21 integration: another player's worn looks */
+	case LF_ONLINE_OPCODE_PEER_LOOKS:
 		/* U16.2: presence, only while logged in */
 		if (self->state == LF_ONLINE_STATE_ONLINE)
 			lf_online_presence_handle(self->presence, opcode, payload);

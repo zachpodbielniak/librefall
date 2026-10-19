@@ -608,6 +608,38 @@ lf_online_presence_set_appearance(
 );
 
 /**
+ * lf_online_presence_set_looks:
+ * @self: an #LfOnlinePresence
+ * @looks: (nullable): an "a(ss)" of the worn items' looks: an #LfEquipSlot
+ *   nick and the appearance id drawn there per equipped slot (floating
+ *   references are sunk); %NULL for none
+ *
+ * M21 integration (transmog): sends what this player's worn items look
+ * like to the others (a looks message) when it changed, and again after
+ * every log-in.  More than %LF_ONLINE_MAX_LOOKS entries or an entry the
+ * wire refuses is dropped.
+ */
+void
+lf_online_presence_set_looks(
+	LfOnlinePresence *self,
+	GVariant         *looks
+);
+
+/**
+ * lf_online_presence_get_peer_looks:
+ * @self: an #LfOnlinePresence
+ * @entity: another player's body (its entity id)
+ *
+ * Returns: (transfer none) (nullable): that player's worn looks as the
+ *   realm last sent them ("a(ss)"), %NULL when none came
+ */
+GVariant *
+lf_online_presence_get_peer_looks(
+	LfOnlinePresence *self,
+	guint64           entity
+);
+
+/**
  * lf_online_presence_run_command:
  * @self: an #LfOnlinePresence
  * @command: a slash command without the slash, any case ("w", "wave")

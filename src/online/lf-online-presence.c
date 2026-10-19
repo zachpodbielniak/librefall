@@ -346,6 +346,8 @@ struct _LfOnlinePresence {
 	LfRace               race;
 	LfMobileGender       gender;
 	guint                variant;
+	GVariant            *looks;       /* M21 integration: this player's a(ss), NULL: none */
+	GHashTable          *peer_looks;  /* guint64* entity -> GVariant* a(ss) */
 };
 
 G_DEFINE_FINAL_TYPE(LfOnlinePresence, lf_online_presence, G_TYPE_OBJECT)
@@ -688,6 +690,57 @@ send_look(LfOnlinePresence *self)
 	lf_online_client_send(self->client, LF_ONLINE_OPCODE_APPEARANCE,
 	                      g_variant_new("(yyy)", (guint8)self->race, (guint8)self->gender,
 	                                    (guint8)self->variant));
+}
+
+/* M21 integration: the worn looks, when there are any and we are online */
+static void
+send_looks(LfOnlinePresence *self)
+{
+	if (self->looks == NULL || !online(self))
+		return;
+	lf_online_client_send(self->client, LF_ONLINE_OPCODE_LOOKS, g_variant_new("(@a(ss))", self->looks));
+}
+
+void
+lf_online_presence_set_looks(
+	LfOnlinePresence *self,
+	GVariant         *looks
+){
+	g_autoptr(GVariant) sunk = NULL;
+	g_autoptr(GVariant) wrapped = NULL;
+
+	g_return_if_fail(LF_IS_ONLINE_PRESENCE(self));
+
+	if (looks != NULL)
+		sunk = g_variant_ref_sink(looks);
+	if (sunk != NULL && !g_variant_is_of_type(sunk, G_VARIANT_TYPE("a(ss)")))
+		return;
+	/* what the wire would refuse is not sent at all */
+	if (sunk != NULL) {
+		wrapped = g_variant_ref_sink(g_variant_new("(@a(ss))", sunk));
+		if (!lf_online_validate(LF_ONLINE_OPCODE_LOOKS, wrapped, NULL))
+			return;
+	}
+	if ((sunk == NULL && self->looks == NULL) ||
+	    (sunk != NULL && self->looks != NULL && g_variant_equal(sunk, self->looks)))
+		return;
+	g_clear_pointer(&self->looks, g_variant_unref);
+	/* none: an empty list tells the others the worn looks are gone */
+	if (sunk != NULL)
+		self->looks = g_variant_ref(sunk);
+	else
+		self->looks = g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("(ss)"), NULL, 0));
+	send_looks(self);
+}
+
+GVariant *
+lf_online_presence_get_peer_looks(
+	LfOnlinePresence *self,
+	guint64           entity
+){
+	g_return_val_if_fail(LF_IS_ONLINE_PRESENCE(self), NULL);
+
+	return (GVariant *)g_hash_table_lookup(self->peer_looks, &entity);
 }
 
 void
@@ -1138,7 +1191,8 @@ lf_online_presence_execute(
 gboolean
 lf_online_presence_handles(guint opcode)
 {
-	return opcode >= LF_ONLINE_OPCODE_CHAT_LINE && opcode <= LF_ONLINE_OPCODE_SOCIAL_EVENT;
+	return (opcode >= LF_ONLINE_OPCODE_CHAT_LINE && opcode <= LF_ONLINE_OPCODE_SOCIAL_EVENT) ||
+	       opcode == LF_ONLINE_OPCODE_PEER_LOOKS;
 }
 
 static const gchar *
@@ -1360,6 +1414,15 @@ lf_online_presence_handle(
 	case LF_ONLINE_OPCODE_SOCIAL_EVENT:
 		handle_social_event(self, payload);
 		break;
+	/* M21 integration: another player's worn looks */
+	case LF_ONLINE_OPCODE_PEER_LOOKS: {
+		guint64 entity;
+		GVariant *looks;
+
+		g_variant_get(payload, "(t@a(ss))", &entity, &looks);
+		g_hash_table_replace(self->peer_looks, g_memdup2(&entity, sizeof(entity)), looks);
+		break;
+	}
 	case LF_ONLINE_OPCODE_HELLO:
 	case LF_ONLINE_OPCODE_INPUT:
 	case LF_ONLINE_OPCODE_ENTER:
@@ -1390,6 +1453,7 @@ lf_online_presence_reset(LfOnlinePresence *self)
 	g_hash_table_remove_all(self->roster);
 	g_ptr_array_set_size(self->friends, 0);
 	g_hash_table_remove_all(self->channels);
+	g_hash_table_remove_all(self->peer_looks);
 	g_clear_pointer(&self->reply, g_free);
 	g_clear_pointer(&self->joining, g_free);
 	self->muted = FALSE;
@@ -1402,6 +1466,7 @@ lf_online_presence_welcomed(LfOnlinePresence *self)
 {
 	g_return_if_fail(LF_IS_ONLINE_PRESENCE(self));
 	send_look(self);
+	send_looks(self);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1430,6 +1495,8 @@ lf_online_presence_finalize(GObject *object)
 	g_clear_pointer(&self->roster, g_hash_table_unref);
 	g_clear_pointer(&self->friends, g_ptr_array_unref);
 	g_clear_pointer(&self->channels, g_hash_table_unref);
+	g_clear_pointer(&self->peer_looks, g_hash_table_unref);
+	g_clear_pointer(&self->looks, g_variant_unref);
 	g_free(self->reply);
 	g_free(self->joining);
 	g_free(self->channel_name);
@@ -1475,6 +1542,8 @@ lf_online_presence_init(LfOnlinePresence *self)
 	                                     (GDestroyNotify)lf_online_roster_entry_unref);
 	self->friends = g_ptr_array_new_with_free_func((GDestroyNotify)lf_online_friend_unref);
 	self->channels = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->peer_looks = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free,
+	                                         (GDestroyNotify)g_variant_unref);
 	self->channel = LF_ONLINE_CHAT_SAY;
 }
 

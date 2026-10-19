@@ -197,6 +197,12 @@ test_protocol(void)
 		{ LF_ONLINE_OPCODE_APPEARANCE, "(byte 3, byte 1, byte 2)", TRUE },
 		{ LF_ONLINE_OPCODE_APPEARANCE, "(byte 9, byte 1, byte 2)", FALSE },
 		{ LF_ONLINE_OPCODE_APPEARANCE, "(byte 3, byte 3, byte 2)", FALSE },
+		/* M21 integration: the worn looks */
+		{ LF_ONLINE_OPCODE_LOOKS, "([('head', 'g2.t102.m513.v0'), ('cloak1', 'hidden.cloak')],)", TRUE },
+		{ LF_ONLINE_OPCODE_LOOKS, "(@a(ss) [],)", TRUE },
+		{ LF_ONLINE_OPCODE_LOOKS, "([('head', '')],)", FALSE },
+		{ LF_ONLINE_OPCODE_LOOKS, "([('', 'g2.t102.m513.v0')],)", FALSE },
+		{ LF_ONLINE_OPCODE_PEER_LOOKS, "(uint64 7, [('head', 'g2.t102.m513.v0')])", TRUE },
 		{ LF_ONLINE_OPCODE_CHAT, "(byte 0, '', 'hello')", TRUE },
 		{ LF_ONLINE_OPCODE_CHAT, "(byte 2, 'Old Dorn', 'psst')", TRUE },
 		{ LF_ONLINE_OPCODE_CHAT, "(byte 0, '', '')", FALSE },
@@ -283,6 +289,24 @@ peer_seen(gpointer data)
 	return FALSE;
 }
 
+/* M21 integration: a client holds @count worn looks of @entity */
+typedef struct {
+	LfOnlineClient *client;
+	guint64         entity;
+	gsize           count;
+} LooksWait;
+
+static gboolean
+looks_seen(gpointer data)
+{
+	LooksWait *wait;
+	GVariant *looks;
+
+	wait = (LooksWait *)data;
+	looks = lf_online_presence_get_peer_looks(lf_online_client_get_presence(wait->client), wait->entity);
+	return looks != NULL && g_variant_n_children(looks) == wait->count;
+}
+
 static void
 test_peers(void)
 {
@@ -353,7 +377,38 @@ test_peers(void)
 	g_assert_cmpstr(plate, ==, "Wren");
 	g_assert_nonnull(lf_online_presence_find_entity(seen, wren_entity));
 	/* a draw without assets offers the body to the hook only */
-	g_assert_cmpuint(lf_online_peers_draw(peers, NULL, NULL, origin), ==, 0);
+	g_assert_cmpuint(lf_online_peers_draw(peers, NULL, NULL, NULL, origin), ==, 0);
+
+	/* M21 integration: her worn looks (transmog) reach Dorn, keyed by her
+	 * body; a client logging in later gets them at once */
+	{
+		g_autofree gchar *text = NULL;
+		LfOnlineClient *late;
+		LooksWait looks;
+
+		lf_online_presence_set_looks(lf_online_client_get_presence(wren),
+		                             g_variant_new_parsed("[('head', 'g2.t102.m513.v0'), ('cloak1', 'hidden.cloak')]"));
+		looks.client = dorn;
+		looks.entity = wren_entity;
+		looks.count = 2;
+		g_assert_true(lf_tr_run_until(&realm, looks_seen, &looks, 10.0));
+		text = lf_online_peers_looks_text(seen, wren_entity);
+		g_assert_cmpstr(text, ==, "head=g2.t102.m513.v0;cloak1=hidden.cloak");
+		late = lf_tr_guest(&realm, "Late Lyra");
+		looks.client = late;
+		g_assert_true(lf_tr_run_until(&realm, looks_seen, &looks, 10.0));
+		/* she takes the cloak off: one entry left */
+		lf_online_presence_set_looks(lf_online_client_get_presence(wren),
+		                             g_variant_new_parsed("[('head', 'g2.t102.m513.v0')]"));
+		looks.client = dorn;
+		looks.count = 1;
+		g_assert_true(lf_tr_run_until(&realm, looks_seen, &looks, 10.0));
+		/* a list the wire refuses is never sent: Dorn keeps the last */
+		lf_online_presence_set_looks(lf_online_client_get_presence(wren),
+		                             g_variant_new_parsed("[('head', '')]"));
+		lf_tr_run_for(&realm, 0.3);
+		g_assert_true(looks_seen(&looks));
+	}
 
 	/* she leaves the room: her body goes */
 	lf_tr_enter(&realm, wren, OTHER_ROOM, 1.0, 0.0, 1.0);

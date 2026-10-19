@@ -69,6 +69,7 @@ typedef struct {
 	guint           drops;
 	gint64          drops_since_us;
 	GQueue         *recent;       /* gchar* "channel: text", newest last */
+	GVariant       *looks;        /* M21 integration: a(ss) worn looks, NULL: none sent */
 } Player;
 
 struct _LfServerSocial {
@@ -139,6 +140,7 @@ player_free(gpointer data)
 	g_free(player->room);
 	if (player->recent != NULL)
 		g_queue_free_full(player->recent, g_free);
+	g_clear_pointer(&player->looks, g_variant_unref);
 	g_free(player);
 }
 
@@ -1947,7 +1949,32 @@ lf_server_social_moderate(
 gboolean
 lf_server_social_handles(guint opcode)
 {
-	return opcode >= LF_ONLINE_OPCODE_APPEARANCE && opcode <= LF_ONLINE_OPCODE_MODERATE;
+	return (opcode >= LF_ONLINE_OPCODE_APPEARANCE && opcode <= LF_ONLINE_OPCODE_MODERATE) ||
+	       opcode == LF_ONLINE_OPCODE_LOOKS;
+}
+
+/*
+ * send_looks:
+ * M21 integration: @player's worn looks to @to (a peer-looks message:
+ * the body's entity and the entries).  Nothing before the player sent
+ * any.
+ */
+static void
+send_looks(
+	LfServerSocial *self,
+	Player         *player,
+	Player         *to
+){
+	guint64 entity;
+
+	if (player->looks == NULL || player == to)
+		return;
+	/* the login's entity, a room or not: the body takes it in any room */
+	entity = lf_server_get_player_entity_id(self->server, player->account);
+	if (entity == 0)
+		return;
+	lf_server_send_to(self->server, to->account, LF_ONLINE_OPCODE_PEER_LOOKS,
+	                  g_variant_new("(t@a(ss))", entity, player->looks));
 }
 
 void
@@ -1981,6 +2008,20 @@ lf_server_social_handle(
 		player->gender = (LfMobileGender)gender;
 		player->variant = variant;
 		update_flags(self, player, now_us);
+		break;
+	}
+	/* M21 integration: the worn looks (transmog), for every other player */
+	case LF_ONLINE_OPCODE_LOOKS: {
+		GHashTableIter iter;
+		gpointer value;
+
+		if (!admit_social(self, player, now_us))
+			return;
+		g_clear_pointer(&player->looks, g_variant_unref);
+		player->looks = g_variant_get_child_value(payload, 0);
+		g_hash_table_iter_init(&iter, self->players);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			send_looks(self, player, (Player *)value);
 		break;
 	}
 	case LF_ONLINE_OPCODE_CHAT: {
@@ -2147,6 +2188,10 @@ lf_server_social_player_joined(
 		}
 	}
 	send_friends(self, player);
+	/* M21 integration: what the others wear */
+	g_hash_table_iter_init(&iter, self->players);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		send_looks(self, (Player *)value, player);
 	g_hash_table_iter_init(&iter, player->channels);
 	while (g_hash_table_iter_next(&iter, &key, NULL))
 		send_event(self, player, LF_ONLINE_SOCIAL_EVENT_CHANNEL_JOINED, NULL, (const gchar *)key);

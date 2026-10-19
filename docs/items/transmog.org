@@ -10,7 +10,7 @@
 
 Nothing here is ported: the shape is World of Warcraft's transmogrification and appearance collection, taken from how that game plays.  World of Warcraft is not open source and none of its code, text, art or data is used.
 
-Every piece of armour, shield, weapon and garment has an *appearance*: what it looks like, named by an id.  The session's =LfTransmog= (=src/transmog/lf-transmog.h=) collects an appearance the moment an item with it comes into the player's keeping, however it got there.  At a tailor's or an armourer's counter an equipped item can then be drawn as any collected appearance of its own slot and kind, for gold; the item's stats, condition, enchantments and value never change.  The paper doll, the first person weapon, the Morrowind bodies and (once M16 carries it) online peers draw the look.
+Every piece of armour, shield, weapon and garment has an *appearance*: what it looks like, named by an id.  The session's =LfTransmog= (=src/transmog/lf-transmog.h=) collects an appearance the moment an item with it comes into the player's keeping, however it got there.  At a tailor's or an armourer's counter an equipped item can then be drawn as any collected appearance of its own slot and kind, for gold; the item's stats, condition, enchantments and value never change.  The paper doll, the first person weapon, the Morrowind bodies draw the look, and online the others learn it (M21 integration: the =looks= message, see below).
 
 | Part | Where |
 |------+-------|
@@ -77,7 +77,7 @@ The weapon rule is the first person view's: all long blades share one set of swi
 
 *Tooltips.*  U21.3's item tooltips call =lf_transmog_get_item_state(transmog, item)= (=collected=, =not-collected=, =none= when the item has no appearance or the feature is off) or =lf_transmog_describe_item()= (the translated line "Appearance collected" / "Appearance not collected", NULL for none).  Script: =lf.transmog.item_state(uid)=, =lf.transmog.describe(uid)=.
 
-*Online peers (M16).*  The presence bodies are drawn from =lf_transmog_visual_item()= like the player's.  When M16's wire carries a peer's equipment it needs one more field per equipped slot, the item's =lf_item_get_look()= string (an appearance id, at most 128 bytes, empty for none); the receiving side keeps it on the stand-in item it draws, and the drawing code needs nothing else.
+*Online peers (M16).*  Since the M21 integration the online feature sends the worn items' looks to the realm, one appearance id per equipped slot (=looks=, [[file:../online/presence.org][online/presence.org]]): the transmogrified look (a =hidden.= one too), else the item's own.  The others receive them as =peer-looks= and hand them to =peer-body-draw= (field =looks=): a body that draws equipment (a mod's Morrowind body) builds each slot's stand-in with =lf_transmog_new_look_item()=.  The base game's peers are Daggerfall's townsfolk billboards, which draw no equipment.
 
 * Options, hooks, script API
 
@@ -102,6 +102,6 @@ Item states moved from layout 2 to 3 (=LF_ITEM_STATE_VERSION=): the six sections
 * What is left
 
 - Artifacts keep their own look and have no collectible appearance.
-- Peers' looks need the M16 wire field named above; nothing draws a peer here.
+- Peers' looks travel since the M21 integration, but the base game draws peers as townsfolk billboards without equipment: only a mod's body (=peer-body-draw=) shows them.
 - Appearances of Morrowind gear are the Daggerfall item's ids: the Morrowind layer maps a template and material to meshes, so a transmogrified item shows the look's meshes; Morrowind items that are not Daggerfall templates do not exist here.
 - The collections window previews on the doll only; the first person weapon and the Morrowind body follow the look once it is applied.

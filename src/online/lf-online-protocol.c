@@ -89,7 +89,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_STATE, "pvp-state"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_EVENT, "pvp-event"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_SCOREBOARD, "pvp-scoreboard"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_RATINGS, "pvp-ratings"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_RATINGS, "pvp-ratings"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOKS, "looks"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PEER_LOOKS, "peer-looks"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -254,7 +256,10 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_PVP_STATE,      LF_PVP_STATE_TYPE,      4096, FALSE },
 	{ LF_ONLINE_OPCODE_PVP_EVENT,      "(yssi)",               2048, FALSE },
 	{ LF_ONLINE_OPCODE_PVP_SCOREBOARD, LF_PVP_SCOREBOARD_TYPE, 16 * 1024, FALSE },
-	{ LF_ONLINE_OPCODE_PVP_RATINGS,    LF_PVP_RATINGS_TYPE,    32 * 1024, FALSE }
+	{ LF_ONLINE_OPCODE_PVP_RATINGS,    LF_PVP_RATINGS_TYPE,    32 * 1024, FALSE },
+	/* M21 integration: the worn looks (32 entries of two 128 byte strings) */
+	{ LF_ONLINE_OPCODE_LOOKS,          "(a(ss))",              10 * 1024, TRUE },
+	{ LF_ONLINE_OPCODE_PEER_LOOKS,     "(ta(ss))",             10 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1514,6 +1519,25 @@ lf_online_validate(
 	case LF_ONLINE_OPCODE_FRIENDS:
 	case LF_ONLINE_OPCODE_SOCIAL_EVENT:
 		return validate_presence(opcode, payload, error);
+	/* M21 integration: the worn looks; the strings are checked here, the
+	 * nicks and ids where they are used (an unknown one draws nothing) */
+	case LF_ONLINE_OPCODE_LOOKS:
+	case LF_ONLINE_OPCODE_PEER_LOOKS: {
+		g_autoptr(GVariant) entries = NULL;
+		GVariantIter iter;
+		const gchar *slot;
+		const gchar *look;
+
+		entries = g_variant_get_child_value(payload, opcode == LF_ONLINE_OPCODE_LOOKS ? 0 : 1);
+		if (g_variant_n_children(entries) > LF_ONLINE_MAX_LOOKS)
+			return invalid(error, "too many looks", opcode);
+		g_variant_iter_init(&iter, entries);
+		while (g_variant_iter_next(&iter, "(&s&s)", &slot, &look))
+			if (!string_ok(slot, LF_ONLINE_MAX_LOOK) || slot[0] == '\0' ||
+			    !string_ok(look, LF_ONLINE_MAX_LOOK) || look[0] == '\0')
+				return invalid(error, "bad look", opcode);
+		return TRUE;
+	}
 	case LF_ONLINE_OPCODE_PARTY:
 	case LF_ONLINE_OPCODE_VITALS:
 	case LF_ONLINE_OPCODE_KILL:

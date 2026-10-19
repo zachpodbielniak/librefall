@@ -74,6 +74,21 @@ G_BEGIN_DECLS
 #define LF_ONLINE_MAX_TEXT (2048)
 
 /**
+ * LF_ONLINE_MAX_LOOKS:
+ *
+ * The most entries of a looks message (one per equipped slot), each
+ * string at most %LF_ONLINE_MAX_LOOK bytes (M21 integration).
+ */
+#define LF_ONLINE_MAX_LOOKS (32)
+
+/**
+ * LF_ONLINE_MAX_LOOK:
+ *
+ * The longest slot nick or appearance id of a looks message.
+ */
+#define LF_ONLINE_MAX_LOOK (128)
+
+/**
  * LF_ONLINE_MAX_COMMAND:
  * The longest slash command line a client sends, in bytes (M16 U16.5).
  */
@@ -296,6 +311,14 @@ G_BEGIN_DECLS
  *   %LF_PVP_SCOREBOARD_TYPE (nick "pvp-scoreboard")
  * @LF_ONLINE_OPCODE_PVP_RATINGS: server (U19.2): the season's ratings and
  *   the player's tally, %LF_PVP_RATINGS_TYPE (nick "pvp-ratings")
+ * @LF_ONLINE_OPCODE_LOOKS: client (M21 integration, transmog): what the
+ *   player's worn items look like, "(a(ss))": one entry per equipped
+ *   slot, the #LfEquipSlot nick and the appearance id drawn there (a
+ *   transmogrified look, a "hidden." look, or the item's own), at most
+ *   %LF_ONLINE_MAX_LOOKS (nick "looks")
+ * @LF_ONLINE_OPCODE_PEER_LOOKS: server (M21 integration): another
+ *   player's worn looks, "(ta(ss))": the body's entity id and the entries
+ *   of #LF_ONLINE_OPCODE_LOOKS (nick "peer-looks")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -343,6 +366,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_FINDER = 28,
 	/* M19 (U19.2): player against player */
 	LF_ONLINE_OPCODE_PVP = 29,
+	/* M21 integration: the transmog looks of the worn items */
+	LF_ONLINE_OPCODE_LOOKS = 30,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -395,7 +420,9 @@ typedef enum {
 	LF_ONLINE_OPCODE_PVP_STATE = 103,
 	LF_ONLINE_OPCODE_PVP_EVENT = 104,
 	LF_ONLINE_OPCODE_PVP_SCOREBOARD = 105,
-	LF_ONLINE_OPCODE_PVP_RATINGS = 106
+	LF_ONLINE_OPCODE_PVP_RATINGS = 106,
+	/* M21 integration: another player's worn looks */
+	LF_ONLINE_OPCODE_PEER_LOOKS = 107
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

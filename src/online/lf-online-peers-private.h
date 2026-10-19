@@ -57,14 +57,24 @@ lf_online_peers_get_body(
 	guint64        entity
 );
 
-/* the 3D pass: bodies, each offered to "peer-body-draw" first; returns
- * how many were drawn as billboards */
+/* the 3D pass: bodies, each offered to "peer-body-draw" first (with the
+ * worn looks @presence holds, M21); returns how many were drawn as
+ * billboards */
 guint
 lf_online_peers_draw(
-	LfOnlinePeers *self,
-	LfHookBus     *hooks,
-	LfAssets      *assets,
-	const gfloat  *eye
+	LfOnlinePeers    *self,
+	LfOnlinePresence *presence,
+	LfHookBus        *hooks,
+	LfAssets         *assets,
+	const gfloat     *eye
+);
+
+/* "slot=appearance;..." of the worn looks @presence holds for @entity
+ * ("" for none; transfer full) */
+gchar *
+lf_online_peers_looks_text(
+	LfOnlinePresence *presence,
+	guint64           entity
 );
 
 /* the HUD pass: name plates within @max_distance of @eye */

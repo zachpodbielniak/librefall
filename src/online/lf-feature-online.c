@@ -314,6 +314,45 @@ on_chat_line(
 		lf_online_chat_line_set_hidden(line, TRUE);
 }
 
+/*
+ * worn_looks:
+ * M21 integration (transmog on M16's peers): one entry per equipped
+ * slot, the slot's nick and the appearance id drawn there: the item's
+ * transmogrified look (a "hidden." one too) while transmog.enabled is
+ * on, else its own; slots whose item has no appearance are left out.
+ * (transfer floating)
+ */
+static GVariant *
+worn_looks(LfSession *session)
+{
+	GVariantBuilder builder;
+	LfEquipTable *equipment;
+	LfTransmog *transmog;
+	LfPlayer *player;
+	gint slot;
+
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a(ss)"));
+	player = lf_session_get_player(session);
+	equipment = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	transmog = lf_transmog_get_for_session(session);
+	for (slot = 0; equipment != NULL && slot < LF_EQUIP_SLOT_COUNT; slot++) {
+		g_autofree gchar *own = NULL;
+		const gchar *look;
+		LfItem *item;
+
+		item = lf_equip_table_get_item(equipment, (LfEquipSlot)slot);
+		if (item == NULL)
+			continue;
+		look = transmog != NULL && lf_transmog_is_enabled(transmog) ? lf_item_get_look(item) : NULL;
+		if (look == NULL)
+			look = own = lf_transmog_get_appearance_id(item);
+		if (look == NULL || look[0] == '\0')
+			continue;
+		g_variant_builder_add(&builder, "(ss)", lf_enum_to_nick(LF_TYPE_EQUIP_SLOT, slot), look);
+	}
+	return g_variant_builder_end(&builder);
+}
+
 /* the other players of the room follow the replication */
 static void
 follow_peers(
@@ -338,6 +377,8 @@ follow_peers(
 		                                  lf_player_get_race(player),
 		                                  lf_entity_get_gender(LF_ENTITY(player)),
 		                                  (guint)(lf_player_get_face_index(player) % 4));
+	/* M21 integration: the worn items' looks (sent when they change) */
+	lf_online_presence_set_looks(lf_online_client_get_presence(self->client), worn_looks(session));
 }
 
 /* the 3D pass: the other players' bodies */
@@ -358,7 +399,8 @@ online_draw_bodies(
 	if (session == NULL || lf_session_get_assets(session) == NULL)
 		return FALSE;
 	lf_camera_rig_get_eye(lf_game_get_rig(self->game), eye);
-	lf_online_peers_draw(self->peers, self->hooks, lf_session_get_assets(session), eye);
+	lf_online_peers_draw(self->peers, lf_online_client_get_presence(self->client), self->hooks,
+	                     lf_session_get_assets(session), eye);
 	return FALSE;
 }
 
