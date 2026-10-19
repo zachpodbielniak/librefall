@@ -24,7 +24,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory=, =progress= (the gaps unit) |
 | =librefall/mail/<account>= | =mailbox= (U17.1) | =mailbox= |
 | =librefall/room/<room key>= | =room= (U17.1) | =memory= |
-| =librefall/world= | =world= (U17.1) | =clock=, =receipts=, =raids= (M19) |
+| =librefall/world= | =world= (U17.1) | =clock=, =receipts=, =raids= (M19 U19.3), =bigcontent= (the M19 integration) |
 | =librefall/cloud/<account>= | =cloud= (U17.1) | =cloud= |
 | =librefall/cloud-part/<account>/<slot>/<generation>/<N>= | =cloud-part= (U17.1) | =part= |
 | =librefall/house/<house>= | =house= (M18 U18.1; from format 5) | =house=, =listings=, =history= |
@@ -32,13 +32,19 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/crafter/<account>= | =crafter= (M18 U18.2; from format 6) | =professions= |
 | =librefall/board/realm= | =board= (M18 U18.2; from format 6) | =orders= |
 | =librefall/business/<deed>= | =business= (M18 U18.3; from format 7) | =business= |
-| =librefall/finder= | =finder= (U19.1) | =queue=, =instances=, =completions= |
-| =librefall/pvp= | =pvp= (U19.2) | =season= |
+| =librefall/finder= | =finder= (M19 U19.1; from format 8) | =queue=, =instances=, =completions= |
+| =librefall/pvp= | =pvp= (M19 U19.2; from format 9) | =season= |
 | =librefall/warden= | =warden= (M18 U18.3; from format 7) | =wagons= (v2 since the M18 integration, v3 since the gaps unit) |
 
 The market's money and goods (purses, unique items, lots, exchanges, operation receipts) are libregnum's =LrgMmoMarket= records in the same store (=market/...=, =service/operation/...=); they are libregnum's layout, not these documents ([[file:market.org][market.org]]).
 
-** Format 7 (current; M18 U18.3)
+** Format 9 (current; M19 U19.2) and format 8 (M19 U19.1)
+
+Format 8 (the M19 integration, for U19.1) adds the record kind =finder= ([[*The group finder's record (U19.1)][below]]); format 9 (for U19.2) the record kind =pvp= ([[*The PvP record (U19.2)][below]]).  Every other kind takes a document step 7 -> 8 and 8 -> 9 that changes nothing; a finder record older than format 8, or a pvp record older than 9, is refused (=incompatible=).  The units wrote their kinds at format 3 on their branches; their fixtures were moved to =v8/= and =v9/=.
+
+The M19 sections of older kinds need no format: the character section moved to v5 (U19.2's PvP tally) and v6 (U19.4's ledger) with section steps; the world record gained =raids= (v2, U19.3) and =bigcontent= (v1: the realm's big content runs and open Elite Gates kept across a restart: =next-run= u, =runs= aa{sv} (=serial= u, =kind=, =def=, =leader= s, =members=, =locked= as, =size= u, =level= i, =seed= t, =wing=, =cleared= u, =age= x microseconds, =keepers= au), =gates= a(stt) (grade, opened, closes)), both new sections that a record without them loads with the defaults; a room record is deleted when its group finder instance closes (=lf_server_store_remove_record()=).
+
+** Format 7 (M18 U18.3)
 
 Format 7 (M18 U18.3) adds the realm's and every account's =estate= section and two record kinds (=business=, =warden=); every other kind is unchanged (a document step that only moves the record to format 7).
 
@@ -136,6 +142,8 @@ A damaged record (a ticket of an unknown activity, a bad member, an instance tab
 | 5 | adds =market= v1 (M18 U18.1) | unchanged; house and deliveries records begin |
 | 6 | adds =crafting= v1 (M18 U18.2) | unchanged; crafter and board records begin |
 | 7 | adds =estate= v1 (M18 U18.3) | adds =estate= v1 (M18 U18.3) |
+| 8 | unchanged; the finder record begins (M19 U19.1) | unchanged |
+| 9 | unchanged; the pvp record begins (M19 U19.2) | unchanged |
 
 Formats 1 and 2 are the development layouts of U16.1; no released server wrote them, and the fixtures keep their conversion honest for the steps that follow.
 
@@ -172,6 +180,8 @@ Formats 1 and 2 are the development layouts of U16.1; no released server wrote t
 | realm 6 -> 7 | document | adds =estate= v1: week 0, no sweeps, no businesses (M18 U18.3; fixture =v6/realm.gvariant=) |
 | account 6 -> 7 | document | adds =estate= v1: an empty inbox, nothing earned (M18 U18.3; fixture =v6/account-wren.gvariant=) |
 | every other kind 6 -> 7 | document | nothing: format 7 changed realm and account records only |
+| every kind 7 -> 8 | document | nothing: format 8 began the finder record (M19 U19.1) |
+| every kind 8 -> 9 | document | nothing: format 9 began the pvp record (M19 U19.2) |
 | =wagons= 2 -> 3 | section | nothing to change (v2 entries are items; v3 lets an entry be coins); the shape checked (the gaps unit; fixture =v7/warden-v2.gvariant=) |
 | =wagons= 1 -> 2 | section | every wagon gains an empty =cargo= and =taken= and =next-cargo= 1, the section an empty =returned= (the M18 integration; fixture =v7/warden.gvariant=) |
 

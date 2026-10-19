@@ -123,8 +123,13 @@ On the server, =lf_server_finder_queue()=, =_leave()=, =_answer()=, =_set_roles(
 - =tests/test-server-store.c=: the finder record's conversion (no steps at format 8, a format 7 one refused) and its fixture (=v8/finder-realm.gvariant=).
 - =tests/test-online-world.c= and =tests/test-server-bots.c=: party journeys and the bots' party travel.
 
+* Done in the M19 integration
+
+- A delve instance's foes take the week's affixes of its tier on the realm clock (=delve_scaled_plan()=: fortified and frenzied through M12's scales, swift as a fifth more speed).
+- The delve's keeper is the server's: when the group has slain the objective, the keeper comes where the last foe fell (=summon_keeper()=: the room's strongest kind, M12's keeper health for the tier, the party and the affixes, its damage), with the run's pieces (rolled by the realm's own session, =lf_server_finder_set_session_source()=, at the tier's reward tier and item level) and the tier's gold in its body; the delve completes when it falls.  The keeper is transient: a room that slept or a restarted realm calls it again (=check_keeper()=).
+- A closed instance leaves no room memory: =lf_server_world_forget_room()= deletes its record (=lf_server_store_remove_record()=, libregnum's =lrg_mmo_store_remove()=) and keeps the room from writing one again.
+
 * Left
 
-- A delve instance's affixes (the week's) are not applied to the server's foes; the delve's keeper and the M12 run's own rewards stay each game's (the server's objective is the finder's share of foes).  =LfServerPlanSource= (tests, mods) has no blocks, so its delve rooms run the base dungeon's plan, scaled.
-- Instance rooms' memory records stay in the store after the instance closes (LrgMmoStore deletes nothing; their keys are never reused).
+- Champions, the fire aura and darkness (affixes) stay each game's: the server's foes have no ranks or light.  The keeper's pieces land in its body for the group's loot rules, not in each member's bag; journey and companion experience stay each game's.  =LfServerPlanSource= (tests, mods) has no blocks, so its delve rooms run the base dungeon's plan, scaled, and its keeper carries gold only.
 - A guest away at completion loses the gold (no mailbox).
