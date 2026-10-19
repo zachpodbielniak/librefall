@@ -1778,6 +1778,56 @@ test_v2_item_layout_3(
 	g_assert_cmpuint(lf_item_collection_get_count(pack), ==, count);
 }
 
+/*
+ * test_activities_item_layout_3:
+ * The M21 integration: the activities section (M13 U13.9) keeps the
+ * items lying in the world as item states too, so it takes the item step
+ * 1 -> 2.  tests/fixtures/saves/v2/transmog.yaml with a hand-written
+ * version 1 activities section (one layout 2 item lying in the world)
+ * added to its subsystems' sections goes through lf_save_upgrade_directory(): the section comes
+ * out at version 2, its item state at layout 3 with no look, the rest as
+ * it was.
+ */
+static void
+test_activities_item_layout_3(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) results = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	GString *edited;
+
+	(void)data;
+	original = install_fixture(f->dir, 2, "transmog", "activities");
+	path = slot_file(f->dir, "activities");
+	edited = g_string_new(original);
+	g_assert_cmpuint(g_string_replace(edited, "'actions': uint32 1,", "'actions': uint32 1, 'activities': uint32 1,", 1), ==, 1);
+	/* the subsystems' sections live in the file's "sections" dictionary */
+	g_assert_cmpuint(g_string_replace(edited, "      'wren-notes': <",
+		"      'activities': <{'searched': <@a{st} {}>, 'scattered': <@as []>, "
+		"'items': <[('dungeon:101,200', 1.0, 2.0, 3.0, <{'template': <7>, 'group-index': <1>, "
+		"'enchantments': <@ai []>, 'magic': <@as []>, 'version': <uint32 2>}>)]>}>,\n"
+		"      'wren-notes': <", 1), ==, 1);
+	g_assert_true(g_file_set_contents(path, edited->str, -1, &error));
+	g_assert_no_error(error);
+	g_string_free(edited, TRUE);
+
+	g_assert_true(lf_save_upgrade_directory(f->dir, &results, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 2);
+	state = read_section(path, "sections");
+	text = g_variant_print(state, FALSE);
+	g_assert_nonnull(strstr(text, "'activities'"));
+	g_assert_nonnull(strstr(text, "'version': <uint32 3>"));
+	g_assert_null(strstr(text, "'version': <uint32 2>"));
+	g_assert_null(strstr(text, "'look'"));
+	g_assert_nonnull(strstr(text, "'dungeon:101,200'"));
+}
+
 /* (transfer full) @value with the layout version taken off every item
  * state (an a{sv} with "template" and "group-index"), as v0.4 wrote them */
 static GVariant *
@@ -2258,6 +2308,7 @@ main(
 	ADD("/save-migration/fixtures/every-version", test_every_fixture);
 	ADD("/save-migration/v2/player-skills", test_v2_player_skills);
 	ADD("/save-migration/v2/item-layout-3", test_v2_item_layout_3);
+	ADD("/save-migration/v2/activities-item-layout-3", test_activities_item_layout_3);
 	ADD("/save-migration/v1/five-step-jump", test_v1_jump);
 	ADD("/save-migration/v2/partial-chain", test_v2_partial);
 	ADD("/save-migration/carried-sections", test_carried_sections);
